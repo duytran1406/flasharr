@@ -36,7 +36,7 @@
 - **Tests, against a fake library manager:** imported; rejected with a reason shown to the user; timeout; restart while importing; a hook speeds up confirmation.
 
 ### M5-3. Newznab emulation
-- **Read:** `specs/emulation.md`; legacy `api/indexer.rs` (2,687 lines, 51 tests); AUDIT R3 (some tests read source text and cannot be ported as they are).
+- **Read:** `specs/emulation.md`; legacy `api/indexer.rs` (2,687 lines, 51 tests, of which 33 exercise the indexer; `specs/emulation.md` section 6 lists them by group); AUDIT R3 (some tests read source text and cannot be ported as they are).
 - **Create:** `server/src/emulation/newznab/{mod,params,caps,ids,search,categories,xml,nzb,auth}.rs` and `tests/` beside them with golden XML files.
 - **Do:**
   - Mount at the paths in the spec. Authenticate with the API key, in constant time.

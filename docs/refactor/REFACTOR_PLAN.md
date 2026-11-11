@@ -49,7 +49,7 @@ From the survey of 2026-11-10.
 ## 3. Why keep the edges
 
 1. **Provider clients hold knowledge that is expensive to rediscover**: how Fshare, TorBox, qBittorrent, Sonarr, Radarr and Stremio add-ons really behave.
-2. **Parsing, scoring and emulation are the best-tested code**: 51 tests on the indexer, 38 on search, 31 on smart search. Sonarr and Radarr need the emulation to be protocol-exact.
+2. **Parsing, scoring and emulation are the best-tested code**: 51 tests in the indexer file (33 of them exercise the indexer, per `specs/emulation.md` section 6), 38 on search, 31 on smart search. Sonarr and Radarr need the emulation to be protocol-exact.
 
 | Part | Treatment |
 |---|---|
@@ -70,7 +70,7 @@ From the survey of 2026-11-10.
 | Edge-case handling buried in the old orchestrator is lost (restart recovery, file placement, error classes) | Task M0-9 writes a behaviour spec per area from the old code before anything is rewritten. Small tested helpers are ported, not rewritten |
 | The rewrite grows into a second system that never ships | Vertical slices. Every milestone ends with something you can use on staging. Scope outside the survey answers is a non-goal |
 | New code reproduces the old bugs because nobody wrote them down | Task M0-8 derives a bug list from the specs, the legacy tests, production logs and read-only probing, and turns it into acceptance scenarios; each slice must pass its scenarios. Accepted risk: a failure only you have seen can be missing until you try the new version |
-| Sonarr and Radarr break on a subtle protocol difference | The 51 indexer tests are ported as golden tests; M5 ends with a test against your real Sonarr and Radarr |
+| Sonarr and Radarr break on a subtle protocol difference | The 33 legacy tests that exercise the indexer (`specs/emulation.md` section 6) are ported as golden tests; M5 ends with a test against your real Sonarr and Radarr |
 | Staging interferes with production (shared Fshare account, shared qBittorrent, shared Sonarr/Radarr) | Separate data and download folders, a staging category in qBittorrent, and decisions D3 and D4 below |
 | More total work than restructuring | Accepted. Inference: no estimate was made; milestone exit criteria are the control |
 

@@ -1,0 +1,37 @@
+# Results
+
+What each milestone's checks found, and every change made to the plan along the way. Newest milestone at the bottom.
+
+## M0. Ground rules
+
+Run 2026-11-10 and 2026-11-11 by the main session, without the user (decision D10).
+
+### Tasks
+
+| Task | Result | Evidence |
+|---|---|---|
+| M0-1 Branch and move | Done. Branch `v2` from `recovery/2026-09-02` at `1d97f27`; `backend/` moved to `backend-legacy/` with a README | Commit `c810618`. `cargo check` in `backend-legacy/` passes (135 warnings, as before the move) |
+| M0-2 Workspace | Done. Five crates, binary `flasharr`, `GET /api/health`, port and data directory from the environment | Commit `f17a9cc`. `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` (6 tests) pass. Local run answered `/api/health`; `FLASHARR_PORT=abc` exits with `InvalidPort("abc")`, code 1; SIGTERM stops it cleanly |
+| M0-3 Guard script | Done. Six rules; frontend offenders allowlisted with their counts (26 files over 500 lines, 27 files calling `fetch(` outside `lib/api/`) | Commit `0f62d58`. Self-test: 28 cases pass. Clippy rejected a 92-line function and an `unwrap()` outside tests |
+| M0-4 CI | Written, **not run**: nothing is pushed (Common brief), so GitHub Actions has not executed it | `.github/workflows/ci.yml` parses as YAML. `actionlint` is not installed here |
+| M0-5 Build stamp and Dockerfile | Done. `Dockerfile` builds the workspace and passes `VCS_REF` and `BUILD_DATE`; `Dockerfile.production` removed | `docker build --build-arg VCS_REF=test123 …` succeeded; the container answered `{"status":"ok","version":"2.0.0-alpha.0","commit":"test123","built_at":"2026-11-11T00:00:00Z"}` |
+| M0-6 Staging deploy | Done. `deploy.sh --staging` added to the deploy skill; production mode refuses to run from the v2 checkout | First run 2026-11-11 08:37 UTC: `flasharr-staging` healthy at `http://192.168.1.112:8585`, reporting commit `168605a`. Production container `flasharr` unchanged: same image `sha256:e410e0aa…03bf`, same start time |
+| M0-7 Decision records | Done. `adr/0001` to `0007`, each naming what it was checked against | Commit `168605a` |
+| M0-8 Bug list and acceptance | In progress | Evidence so far: `evidence/2026-11-11-production-and-tests.md` |
+| M0-9 Specs | In progress | |
+| M0-10 Production patch | Removed (decision D5) | |
+
+### Findings so far that change the picture
+
+1. **The automatic path returns nothing today.** In 29 hours of production logs, all 189 searches from Sonarr and Radarr got zero results. Three manual searches for well-known titles also returned zero results after 20 to 30 seconds. Details in the evidence file.
+2. **Prowlarr and Stremio wait out a fixed 20-second deadline in every search.** Prowlarr itself answers a ping in under a millisecond; whether its indexers are slow has not been measured yet.
+3. **The legacy unit tests pass** (522 of 527, the other 4 need the missing fixture). The broken behaviour is not covered by any failing test, which supports rewriting the search and acquisition core rather than restructuring it.
+4. **Torrent candidates never reach Sonarr and Radarr**: the Newznab layer drops them (`specs/emulation.md`). This contradicts the user's decision that Sonarr and Radarr choose from candidates of all sources.
+
+### Plan changes
+
+| Date | Change | Reason |
+|---|---|---|
+| 2026-11-11 | Generated TypeScript types go to the directory `frontend/src/lib/api/generated/`, not one file `types.gen.ts` (ARCHITECTURE section 9, M1-8) | ts-rs writes one file per type (`adr/0004`) |
+| 2026-11-11 | Subagents run as forks on the session's model (D9, BRIEF) | The cheaper tiers resolve to unreachable gateway aliases; the Fable credits ran out mid-milestone |
+| 2026-11-11 | "51 indexer tests" corrected to 33 that exercise the indexer (REFACTOR_PLAN sections 3 and 4, AUDIT, M5-3) | `specs/emulation.md` section 6 |

@@ -104,7 +104,7 @@ Provider clients that hold external-API knowledge:
 | `stremio/client.rs`, `service.rs`, `registry.rs` | 1,535 | 27 | 1 database reference |
 | `services/tmdb_service.rs`, `tvdb_service.rs` | 689 | 6 | none |
 
-Protocol emulation, the best-tested part: `api/indexer.rs` (2,687 lines, 51 tests) and `api/sabnzbd.rs` (965 lines, 2 tests; modes `addurl`, `addfile`, `queue`, `history`, `qstatus`).
+Protocol emulation, the best-tested part: `api/indexer.rs` (2,687 lines, 51 tests, of which 33 exercise the indexer; correction from `specs/emulation.md`, 2026-11-11) and `api/sabnzbd.rs` (965 lines, 2 tests; modes `addurl`, `addfile`, `queue`, `history`, `qstatus`).
 
 The parts with the weakest case for keeping: `downloader/orchestrator.rs` (5,487 lines, 20 tests), `api/search.rs` and `api/smart_search.rs` orchestration, `db/sqlite.rs`.
 
