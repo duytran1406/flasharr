@@ -1,0 +1,32 @@
+[package]
+name = "flasharr-server"
+description = "Flasharr HTTP API, realtime feed, Sonarr/Radarr emulation and wiring."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+build = "build.rs"
+
+[[bin]]
+name = "flasharr"
+path = "src/main.rs"
+
+[dependencies]
+flasharr-core.workspace = true
+flasharr-engine.workspace = true
+flasharr-providers.workspace = true
+flasharr-store.workspace = true
+
+axum.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tower.workspace = true
+
+[lints]
+workspace = true

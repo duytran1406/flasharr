@@ -1,0 +1,48 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/core",
+    "crates/store",
+    "crates/engine",
+    "crates/providers",
+    "crates/server",
+]
+
+[workspace.package]
+version = "2.0.0-alpha.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/duytran1406/flasharr"
+
+# One place for versions. They are the legacy backend's requirements
+# (backend-legacy/Cargo.toml); nothing was upgraded when the workspace was created.
+# Dependency rules between the crates: docs/refactor/ARCHITECTURE.md section 2.
+[workspace.dependencies]
+flasharr-core = { path = "crates/core" }
+flasharr-store = { path = "crates/store" }
+flasharr-engine = { path = "crates/engine" }
+flasharr-providers = { path = "crates/providers" }
+
+axum = { version = "0.7", features = ["ws", "multipart"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "1"
+tokio = { version = "1", features = ["full"] }
+tower = { version = "0.4", features = ["util"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+# Threshold is set in clippy.toml (80 lines).
+too_many_lines = "deny"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
