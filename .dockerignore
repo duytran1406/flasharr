@@ -13,6 +13,9 @@ appData/
 *.log
 *.pid
 
+# Legacy backend: reference only, never built into the image
+backend-legacy/
+
 # Backend build artifacts
 backend/target/
 backend/flasharr.db

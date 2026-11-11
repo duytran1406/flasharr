@@ -17,8 +17,7 @@ WORKDIR /build
 
 # ── Planner stage: compute the dependency recipe ─────────────────────────────
 FROM chef AS planner
-COPY backend/Cargo.toml backend/Cargo.lock ./
-COPY backend/src ./src
+COPY backend/ ./
 RUN cargo chef prepare --recipe-path recipe.json
 
 # ── Backend builder: cook deps (cached unless Cargo.toml/lock change) ─────────
@@ -29,12 +28,18 @@ COPY --from=planner /build/recipe.json recipe.json
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo chef cook --release --recipe-path recipe.json
 
-# Now copy real source and do the final incremental compile (just flasharr crate)
-COPY backend/Cargo.toml backend/Cargo.lock ./
-COPY backend/src ./src
+# Now copy the real workspace and compile the server binary.
+# The build stamp is declared here, after the dependency layer, so a new commit
+# does not invalidate the cached dependencies. The server's build.rs reads
+# VCS_REF and BUILD_DATE and /api/health reports them.
+COPY backend/ ./
+ARG VERSION
+ARG BUILD_DATE
+ARG VCS_REF
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/build/target \
-    cargo build --release && \
+    VCS_REF="${VCS_REF:-unknown}" BUILD_DATE="${BUILD_DATE:-unknown}" \
+    cargo build --release --locked --bin flasharr && \
     cp /build/target/release/flasharr /build/flasharr-binary
 
 # Frontend builder stage
