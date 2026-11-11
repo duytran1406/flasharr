@@ -224,7 +224,7 @@ Decision D2: WebSocket. Recorded with what it was checked against in `adr/0003`.
 - Every route requires a session, except an explicit public list (health, login, setup while no user exists). Emulation routes require the API key. A test walks the router and fails on an unlisted public route.
 - Errors: the HTTP status says what kind, and the body is always `{"error": {"code": "...", "message": "...", "details": {...}}}`. No `200` with `success: false`.
 - Lists accept `sort`, `filter`, `limit`, `cursor` and return `{"items": [...], "total": n, "next_cursor": "..."}`. Sorting and filtering happen on the server.
-- Request and response types live in `server/src/http/dto/`. TypeScript types are generated from them into `frontend/src/lib/api/types.gen.ts`, and CI fails if the generated file is stale.
+- Request and response types live in `server/src/http/dto/`. TypeScript types are generated from them into `frontend/src/lib/api/generated/` (`adr/0004`), and CI fails if the generated files are stale.
 - Handlers are thin: parse, call one app service, map the result. No handler builds a `reqwest` client or runs SQL.
 
 ## 10. Store

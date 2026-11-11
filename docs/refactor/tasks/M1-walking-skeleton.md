@@ -83,8 +83,8 @@ After M1-2 the traits are frozen and the adapter lane (tasks marked so in M3, M4
 
 ### M1-8. API types to TypeScript
 - **Read:** `adr/0004`.
-- **Create:** `server/src/http/dto/{mod,common,auth,settings,capabilities}.rs`; a generation command (a test or a small binary, as the ADR decides); `frontend/src/lib/api/types.gen.ts`.
-- **Do:** every request and response type derives the generator. The generated file has a header saying it is generated. CI runs the generator and fails if the committed file differs.
+- **Create:** `server/src/http/dto/{mod,common,auth,settings,capabilities}.rs`; `scripts/generate-api-types.sh`; the generated files in `frontend/src/lib/api/generated/`.
+- **Do:** every request and response type derives `ts_rs::TS` with `#[ts(export)]`; `u64` and `i64` fields carry `#[ts(type = "number")]` (`adr/0004`). The script runs the server crate's tests with `TS_RS_EXPORT_DIR` pointing at `frontend/src/lib/api/generated/`. CI runs the script and fails if `git diff` shows a change.
 - **Verify:** change a field name in a DTO, run the check, see it fail; revert.
 
 ### M1-9. Frontend foundations
