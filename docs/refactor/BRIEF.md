@@ -10,7 +10,7 @@ Prepend the "Common brief" below to every delegated task, followed by the task b
 - **Mid**: porting and implementing inside one module with a spec to follow.
 - **Top**: design tasks whose output other tasks copy, and the few tasks where a wrong decision is expensive. Do these in the main session or with the strongest model, and review the result yourself.
 
-**Models (decision D9, 2026-11-10).** In the desktop session every subagent runs on the main session's model, requested explicitly on each call. The cheaper tiers are mapped in `~/.claude/settings.json` to gateway aliases that this session cannot reach. Until that changes, a tier says how much review a task needs, not what it costs, and delegating pays only where it keeps a large read out of the main context or lets work run in parallel. A fresh subagent used about 39,000 tokens to answer a one-line test, before reading anything.
+**Models (decision D9, updated 2026-11-11).** In the desktop session every subagent runs as a fork on the main session's model. A fork starts with the main session's whole conversation, so its brief can point at earlier text instead of repeating it. The cheaper tiers are mapped in `~/.claude/settings.json` to gateway aliases that this session cannot reach. Until that changes, a tier says how much review a task needs, not what it costs, and delegating pays only where it keeps a large read out of the main context or lets work run in parallel. A fresh subagent used about 39,000 tokens to answer a one-line test, before reading anything.
 
 **Four things keep the cost down:**
 

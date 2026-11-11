@@ -124,7 +124,7 @@ Recorded 2026-11-10. "My default" means you were not asked again and I took my r
 | D6 | Bug list | **Derived without you** (M0-8) | M0-8 |
 | D7 | Tailwind | **Remove** (my default); it is imported and effectively unused (R20) | M8-4 |
 | D8 | Is core-ui used by another app | Still unknown. Treated as shared and kept as its own package until you say otherwise | M7-2, M8-4 |
-| D9 | Subagent model | **Every subagent runs on the main session's model.** The cheaper tiers cannot work in this desktop session: `~/.claude/settings.json` maps them to gateway aliases (`doer-combo`, `executor-combo`, `architect-combo`) that the session cannot reach. A project-level override was tested, did not take effect, and was removed | all delegated tasks |
+| D9 | Subagent model | **Every subagent runs on the main session's model, as a fork.** The cheaper tiers cannot work in this desktop session: `~/.claude/settings.json` maps them to gateway aliases (`doer-combo`, `executor-combo`, `architect-combo`) that the session cannot reach. A project-level override was tested, did not take effect, and was removed. On 2026-11-11 the Fable credits ran out and the session moved to Opus 5.5; a fork inherits the session's model, so forks keep working when the session model changes | all delegated tasks |
 | D10 | Run mode | **Run through.** Stop only before the production cutover (M8-5) | all |
 | D11 | Staging deploys | **Standing approval** to create and redeploy `flasharr-staging` on LXC 112. The production container is not touched before M8-5 | M0-6, staging checks |
 | D12 | Credentials for staging | **Copied from production on LXC 112** by a script that does not print them | M1-11 |
