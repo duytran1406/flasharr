@@ -9,5 +9,18 @@ repository.workspace = true
 [dependencies]
 flasharr-core.workspace = true
 
+aes-gcm.workspace = true
+async-trait.workspace = true
+r2d2.workspace = true
+r2d2_sqlite.workspace = true
+rand.workspace = true
+rusqlite.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
 [lints]
 workspace = true
