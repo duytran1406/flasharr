@@ -12,6 +12,27 @@ The legacy API has 185 routes with four error shapes (AUDIT R14), `200` response
 6. **Handlers are thin.** Parse, call one application service, map the result. A handler does not build an HTTP client or run SQL.
 7. **Secrets never leave.** A response shows whether a secret is set, never its value. Download URLs that contain provider keys stay on the server; the browser sends back a candidate id.
 
+### Error codes and statuses (added in M1-6)
+
+`CoreError` classes map to statuses and codes in `server/src/http/error.rs`:
+
+| Source | Status | `code` | Notes |
+|---|---|---|---|
+| `Invalid` | 422 | `invalid` | Field errors go in `details.fields` as `[{"field", "message"}]` |
+| `NotFound` | 404 | `not_found` | Also every unknown path under `/api`, never the frontend's `index.html` |
+| `Auth` | 401 | `auth_failed` | Credentials sent with the request, or held for a provider, were refused |
+| `RateLimited` | 429 | `rate_limited` | `Retry-After` header in whole seconds, rounded up |
+| `Transient` | 503 | `temporarily_unavailable` | |
+| `Unavailable` | 503 | `unavailable` | |
+| `Permanent` | 500 | `failed` | Logged at warn level with its message (messages carry no secrets) |
+| No session, or an expired one | 401 | `session_required` | |
+| Malformed JSON body, missing JSON content type, bad query string or path parameter | 400 | `bad_request` | Handlers use `ApiJson`, `ApiQuery`, `ApiPath` from `http/extract.rs` instead of axum's extractors, whose rejections are plain text |
+| Wrong method on an existing path | 405 | `method_not_allowed` | The `Allow` header is kept |
+
+There are two 401 codes on purpose. The frontend sends the user to the login page only on `session_required`. On `auth_failed` it shows the message where the action was taken, for example "Prowlarr refused the API key" on the settings form, and keeps the user where they are.
+
+The session cookie is `flasharr_session`. Routes are public only when listed by exact method and path in `PUBLIC_ROUTES` (`server/src/http/auth_layer.rs`); there are no prefix or suffix rules.
+
 ## Reasons
 - One error shape lets `lib/api/client.ts` turn every failure into one `ApiError` class.
 - A router-walk test makes an unauthenticated route a failing build instead of a finding in an audit.

@@ -1,0 +1,181 @@
+//! Session check for every route that is not public.
+//!
+//! The router puts each route either behind [`require_session`] or not, by looking
+//! it up in [`PUBLIC_ROUTES`]. That list is the only place a route is made public;
+//! the router-walk test in `routes` fails if a route answers without a session and
+//! is not on it.
+
+use async_trait::async_trait;
+use axum::{
+    extract::{Request, State},
+    http::{header, HeaderMap},
+    middleware::Next,
+    response::{IntoResponse, Response},
+};
+
+use super::{error::ApiError, routes::Verb, state::AppState};
+
+/// Name of the session cookie.
+pub const SESSION_COOKIE: &str = "flasharr_session";
+
+/// Routes that answer without a session. Keep this list short and reviewed.
+///
+/// Setup routes are added here by task M1-5, each by exact method and path; their
+/// handlers refuse to act once a user exists. Do not add path prefixes or suffixes.
+pub const PUBLIC_ROUTES: &[(Verb, &str)] = &[
+    (Verb::Get, "/api/health"),
+    (Verb::Get, "/api/capabilities"),
+    (Verb::Post, "/api/auth/login"),
+];
+
+/// True when the route answers without a session.
+pub fn is_public(verb: Verb, path: &str) -> bool {
+    PUBLIC_ROUTES
+        .iter()
+        .any(|(public_verb, public_path)| *public_verb == verb && *public_path == path)
+}
+
+/// The logged-in user, placed in the request extensions by [`require_session`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SessionUser {
+    pub user_id: i64,
+}
+
+/// Checks a session token. The auth service implements it in task M1-5.
+#[async_trait]
+pub trait SessionValidator: Send + Sync {
+    /// The user the token belongs to, or `None` if it is unknown or expired.
+    async fn validate(&self, token: &str) -> Option<SessionUser>;
+}
+
+/// The validator used until the auth service exists: every session is rejected.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RejectAllSessions;
+
+#[async_trait]
+impl SessionValidator for RejectAllSessions {
+    async fn validate(&self, _token: &str) -> Option<SessionUser> {
+        None
+    }
+}
+
+/// Middleware: answers `401 session_required` unless the request carries a valid
+/// session cookie, and otherwise passes the [`SessionUser`] to the handler.
+pub async fn require_session(
+    State(state): State<AppState>,
+    mut request: Request,
+    next: Next,
+) -> Response {
+    let user = match session_token(request.headers()) {
+        Some(token) => state.sessions.validate(token).await,
+        None => None,
+    };
+    match user {
+        Some(user) => {
+            request.extensions_mut().insert(user);
+            next.run(request).await
+        }
+        None => ApiError::session_required().into_response(),
+    }
+}
+
+/// The value of the session cookie, from any `Cookie` header.
+pub fn session_token(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(';'))
+        .filter_map(|pair| pair.trim().split_once('='))
+        .find(|(name, value)| *name == SESSION_COOKIE && !value.is_empty())
+        .map(|(_, value)| value)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use axum::{
+        body::{to_bytes, Body},
+        http::{HeaderValue, Request as HttpRequest, StatusCode},
+        middleware,
+        routing::get,
+        Extension, Router,
+    };
+    use tower::ServiceExt;
+
+    use super::*;
+
+    struct AcceptToken(&'static str);
+
+    #[async_trait]
+    impl SessionValidator for AcceptToken {
+        async fn validate(&self, token: &str) -> Option<SessionUser> {
+            (token == self.0).then_some(SessionUser { user_id: 7 })
+        }
+    }
+
+    fn app(validator: Arc<dyn SessionValidator>) -> Router {
+        let state = AppState::new(validator, Vec::new());
+        Router::new()
+            .route(
+                "/private",
+                get(|Extension(user): Extension<SessionUser>| async move {
+                    user.user_id.to_string()
+                }),
+            )
+            .route_layer(middleware::from_fn_with_state(state.clone(), require_session))
+            .with_state(state)
+    }
+
+    async fn call(
+        validator: Arc<dyn SessionValidator>,
+        cookie: Option<&str>,
+    ) -> (StatusCode, String) {
+        let mut request = HttpRequest::get("/private").body(Body::empty()).unwrap();
+        if let Some(cookie) = cookie {
+            let value = HeaderValue::from_str(cookie).unwrap();
+            request.headers_mut().insert(header::COOKIE, value);
+        }
+        let response = app(validator).oneshot(request).await.unwrap();
+        let status = response.status();
+        let body = to_bytes(response.into_body(), 64 * 1024).await.unwrap();
+        (status, String::from_utf8(body.to_vec()).unwrap())
+    }
+
+    #[tokio::test]
+    async fn a_valid_session_reaches_the_handler_with_its_user() {
+        let validator = Arc::new(AcceptToken("good"));
+        let (status, body) = call(validator, Some("theme=dark; flasharr_session=good")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body, "7");
+    }
+
+    #[tokio::test]
+    async fn no_cookie_a_wrong_token_or_an_empty_value_is_401_session_required() {
+        for cookie in [
+            None,
+            Some("flasharr_session=bad"),
+            Some("flasharr_session="),
+            Some("other=good"),
+        ] {
+            let (status, body) = call(Arc::new(AcceptToken("good")), cookie).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED, "{cookie:?}");
+            assert!(body.contains("\"session_required\""), "{body}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_placeholder_validator_rejects_everything() {
+        let (status, _) = call(Arc::new(RejectAllSessions), Some("flasharr_session=x")).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[test]
+    fn the_public_list_is_exact_by_method_and_path() {
+        assert!(is_public(Verb::Get, "/api/health"));
+        assert!(!is_public(Verb::Post, "/api/health"));
+        assert!(!is_public(Verb::Get, "/api/health/"));
+        assert!(!is_public(Verb::Get, "/api/healthz"));
+    }
+}
