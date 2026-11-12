@@ -133,9 +133,10 @@ Recorded 2026-11-10. "My default" means you were not asked again and I took my r
 
 ## 8. What was not verified
 
-- How many of the 527 legacy tests pass, because the suite does not compile (R1).
+Answered since the first version: 522 of 527 legacy unit tests pass once the missing fixture is stubbed, and the 4 failures are the fixture's own tests; the frontend type check reports 0 errors and 5 warnings (`RESULTS.md`, M0).
+
+
 - Whether `api/search.rs` and `sources/search.rs` duplicate logic, and whether `torbox/`, `debrid/` and `sources/torbox.rs` overlap. The spec tasks in M0-9 answer this.
-- The frontend type-check error count; dependencies were not installed.
 - The cause of the image size increase (R26).
 - Claims about external products made from memory: that qBittorrent has no push webhooks, and that browsers send cookies on a WebSocket upgrade and offer no automatic reconnect. Task M0-7 checks them against documentation before the decisions are recorded.
 - What you experienced as updates that are "spamming and not realtime". The current frontend has six `setInterval` timers, one of them a 30-second poll, which does not explain it. Task M0-8 looks for the cause.

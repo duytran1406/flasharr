@@ -163,7 +163,9 @@ pub trait ProviderHealth: Send + Sync {               // shown in settings
 }
 ```
 
-Storage and infrastructure ports: `AcquisitionRepo`, `SettingsRepo`, `SecretStore`, `UserRepo`, `SessionRepo`, `CatalogIndex`, `EventBus`, `FileOps`, `Clock`.
+Storage and infrastructure ports: `AcquisitionRepo`, `SettingsRepo`, `SecretStore`, `UserRepo`, `SessionRepo`, `PluginInstanceRepo`, `FileOps`, `Clock`, `IdGenerator`. `CatalogIndex` arrives in M3-4.
+
+The signatures above are sketches. The frozen ones are in `backend/crates/core/src/ports/`, and `adr/0008` lists how they differ from these sketches and why.
 
 `CatalogIndex` is a searchable index of items crawled from a source that publishes folder lists. Fshare folders use it now; it is general because you expect more file hosts.
 
@@ -236,7 +238,7 @@ Decision D2: WebSocket. Recorded with what it was checked against in `adr/0003`.
 
 | Migration | Tables | Slice |
 |---|---|---|
-| 0001 | `users`, `sessions`, `api_keys`, `settings`, `secrets`, `plugin_instances` | M1 |
+| 0001 | `users`, `sessions`, `settings`, `secrets`, `plugin_instances` (the API key is a secret, `adr/0008`) | M1 |
 | 0002 | `acquisitions`, `acquisition_steps`, `acquisition_files` | M2 |
 | 0003 | `catalog_sources`, `catalog_items`, `catalog_media_index` | M3 |
 | 0004 | `metadata_cache` | M3 |

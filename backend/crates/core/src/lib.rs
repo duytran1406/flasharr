@@ -4,3 +4,4 @@
 //! see `docs/refactor/ARCHITECTURE.md` section 2.
 
 pub mod domain;
+pub mod ports;

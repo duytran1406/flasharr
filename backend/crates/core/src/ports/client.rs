@@ -1,0 +1,116 @@
+//! Download clients: the internal engine and external clients such as qBittorrent.
+
+use std::pin::Pin;
+
+use async_trait::async_trait;
+use futures_util::Stream;
+
+use crate::domain::{
+    event::Progress,
+    ids::{AcquisitionId, ClientId},
+    locator::Locator,
+    CoreError,
+};
+
+use super::resolver::DirectLink;
+
+/// What a client is asked to fetch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum JobPayload {
+    /// Plain HTTP links, for the internal engine.
+    Links(Vec<DirectLink>),
+    /// A torrent, for a torrent client.
+    Torrent(Locator),
+}
+
+/// One job handed to a client.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClientJob {
+    pub acquisition: AcquisitionId,
+    pub payload: JobPayload,
+    /// Folder for the files, relative to the client's download root.
+    pub folder: String,
+    /// Label shown in the client, where it has one (a qBittorrent category).
+    pub label: String,
+}
+
+/// A client's handle for a job.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ClientRef {
+    pub client: ClientId,
+    /// The client's own id: an info hash for qBittorrent, a job id for the engine.
+    pub remote_id: String,
+}
+
+/// A control action on one job.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClientCommand {
+    Pause,
+    Resume,
+    Remove { delete_files: bool },
+}
+
+/// Where a job stands inside the client.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClientItemState {
+    Queued,
+    Downloading,
+    Paused,
+    /// All bytes are on disk. A torrent may still be seeding.
+    Finished,
+    Errored {
+        message: String,
+    },
+}
+
+/// One job as the client reports it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClientItem {
+    pub reference: ClientRef,
+    /// The acquisition, when the client can tell (from a tag or the job record).
+    pub acquisition: Option<AcquisitionId>,
+    pub state: ClientItemState,
+    pub progress: Progress,
+    /// Where the files are, as the client sees the path.
+    pub content_path: Option<String>,
+}
+
+/// Something that changed in a client.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClientEvent {
+    Changed(ClientItem),
+    Removed(ClientRef),
+    /// The connection to the client was lost or came back.
+    Health {
+        healthy: bool,
+        message: String,
+    },
+}
+
+/// The stream returned by [`DownloadClient::events`].
+pub type ClientEventStream = Pin<Box<dyn Stream<Item = ClientEvent> + Send + 'static>>;
+
+/// One configured download client.
+#[async_trait]
+pub trait DownloadClient: Send + Sync {
+    /// The configured instance.
+    fn id(&self) -> ClientId;
+
+    /// True when the client can take this payload (links, or torrents). Pure and cheap.
+    fn accepts(&self, payload: &JobPayload) -> bool;
+
+    /// Starts a job. Submitting the same acquisition again returns the existing
+    /// reference instead of starting a second job.
+    async fn submit(&self, job: &ClientJob) -> Result<ClientRef, CoreError>;
+
+    /// Pauses, resumes or removes a job. `NotFound` when the client no longer has it.
+    async fn control(&self, item: &ClientRef, command: ClientCommand) -> Result<(), CoreError>;
+
+    /// Every job this client holds for Flasharr, for reconciliation at startup.
+    async fn snapshot(&self) -> Result<Vec<ClientItem>, CoreError>;
+
+    /// Changes from now on, for Flasharr's jobs only. Each call returns a new
+    /// stream; a subscriber that falls behind may miss events and should call
+    /// [`DownloadClient::snapshot`] again.
+    fn events(&self) -> ClientEventStream;
+}

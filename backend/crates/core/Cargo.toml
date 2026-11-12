@@ -6,10 +6,17 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+# In-memory fakes of every port, for tests in this and other crates.
+testing = []
+
 [dependencies]
+async-trait.workspace = true
+futures-util.workspace = true
 serde.workspace = true
 sha1.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

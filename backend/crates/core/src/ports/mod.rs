@@ -1,0 +1,45 @@
+//! Ports: the traits adapters implement and application services depend on.
+//!
+//! Frozen in task M1-2 (`docs/refactor/adr/0008-ports.md`). After that, changing a
+//! method signature needs a new decision record. Adding a field to a data struct
+//! defined here does not.
+//!
+//! Common contract for every async method unless its doc says otherwise:
+//! - It may wait on the network or disk, but must not block the thread.
+//! - Dropping the future cancels the work; no detached task keeps running.
+//! - Errors use the classes of [`crate::domain::ErrorClass`]: `Unavailable` means
+//!   "this way cannot work now, try another", `Auth` means credentials are wrong.
+//! - Messages never contain secrets.
+
+pub mod cache;
+pub mod client;
+pub mod clock;
+pub mod files;
+pub mod health;
+pub mod library;
+pub mod metadata;
+pub mod repos;
+pub mod resolver;
+pub mod search;
+pub mod secrets;
+
+pub use cache::{CacheChecker, CacheStatus};
+pub use client::{
+    ClientCommand, ClientEvent, ClientEventStream, ClientItem, ClientItemState, ClientJob,
+    ClientRef, DownloadClient, JobPayload,
+};
+pub use clock::{Clock, IdGenerator};
+pub use files::{FileOps, LinkKind};
+pub use health::{ProviderHealth, ProviderStatus};
+pub use library::{
+    ImportStatus, ImportTicket, LibraryItem, LibraryKind, LibraryManager, PlacedFiles,
+};
+pub use metadata::{DiscoverQuery, MediaDetails, MediaSummary, MetadataProvider, Page, SeasonInfo};
+pub use repos::{
+    AcquisitionFilter, AcquisitionRepo, NewUser, PageRequest, PluginInstanceRecord,
+    PluginInstanceRepo, SaveOutcome, SessionRecord, SessionRepo, SettingsRepo, UserRecord,
+    UserRepo,
+};
+pub use resolver::{DirectLink, LinkResolver, ResolveOutcome};
+pub use search::{RawCandidate, SearchCaps, SearchQuery, SearchSource};
+pub use secrets::{Secret, SecretStore};

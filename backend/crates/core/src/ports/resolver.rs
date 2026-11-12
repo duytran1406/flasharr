@@ -1,0 +1,55 @@
+//! Link resolvers: turn a locator into direct HTTP links for the engine.
+
+use std::time::Duration;
+
+use async_trait::async_trait;
+
+use crate::domain::{
+    ids::ProviderId,
+    locator::{Locator, SensitiveUrl},
+    time::Timestamp,
+    CoreError,
+};
+
+/// A link the engine can download with plain HTTP.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirectLink {
+    pub url: SensitiveUrl,
+    /// Path of the file relative to the acquisition's folder.
+    pub file_name: String,
+    pub size_bytes: Option<u64>,
+    /// When the provider says the link stops working, if it says.
+    pub expires_at: Option<Timestamp>,
+}
+
+/// The result of asking a resolver for links.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ResolveOutcome {
+    /// The links are ready.
+    Ready(Vec<DirectLink>),
+    /// The remote side is preparing them (for example a debrid service fetching a
+    /// cached torrent). Ask again after `retry_after`.
+    Pending { retry_after: Duration },
+}
+
+/// One configured file host or debrid account.
+#[async_trait]
+pub trait LinkResolver: Send + Sync {
+    /// The configured instance.
+    fn id(&self) -> ProviderId;
+
+    /// True when this resolver can resolve the locator. Pure and cheap.
+    fn handles(&self, locator: &Locator) -> bool;
+
+    /// Resolves the locator. Calling it again for the same locator continues the
+    /// same remote work; it must not create a second remote item.
+    /// `Unavailable` means this resolver cannot fetch it (not cached, file gone).
+    async fn resolve(&self, locator: &Locator) -> Result<ResolveOutcome, CoreError>;
+
+    /// A fresh link for one that expired or was refused.
+    async fn refresh(&self, link: &DirectLink) -> Result<DirectLink, CoreError>;
+
+    /// Removes anything the resolver created remotely for this locator.
+    /// Idempotent: releasing twice, or releasing something never resolved, is `Ok`.
+    async fn release(&self, locator: &Locator) -> Result<(), CoreError>;
+}

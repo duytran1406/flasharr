@@ -13,3 +13,4 @@ After M1-2 freezes the port signatures, a change to anything recorded here needs
 | [0005](0005-api-conventions.md) | Error shape, list shape, auth rule, route naming |
 | [0006](0006-settings-and-secrets.md) | Typed settings sections and encrypted secrets |
 | [0007](0007-plugin-registry.md) | Plugin descriptors, configured instances, the registry |
+| [0008](0008-ports.md) | Ports as frozen in M1-2, and how they differ from the sketch |
