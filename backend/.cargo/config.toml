@@ -1,0 +1,4 @@
+[env]
+# ts-rs writes the TypeScript types of the API here whenever the server's tests
+# run (adr/0004). CI fails if the committed files differ from what the tests write.
+TS_RS_EXPORT_DIR = { value = "../frontend/src/lib/api/generated", relative = true }

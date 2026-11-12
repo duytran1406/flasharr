@@ -3,11 +3,13 @@
 
 use axum::{extract::State, Json};
 use serde::Serialize;
+use ts_rs::TS;
 
 use crate::http::state::AppState;
 
 /// Body of `GET /api/capabilities`.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
 pub struct CapabilitiesResponse {
     /// Feature names, for example `search`. Pages for missing features show
     /// "not in this build" instead of calling endpoints that do not exist.

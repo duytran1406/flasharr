@@ -11,12 +11,14 @@ use axum::{
     Json,
 };
 use flasharr_core::domain::{CoreError, ErrorClass};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use ts_rs::TS;
 
 /// Stable error codes the frontend can switch on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
+#[ts(export)]
 pub enum ErrorCode {
     /// The request was understood but its content is not acceptable (422).
     Invalid,

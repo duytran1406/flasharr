@@ -2,6 +2,7 @@
 //! for every other path.
 
 pub mod auth_layer;
+pub mod dto;
 pub mod error;
 pub mod extract;
 pub mod routes;

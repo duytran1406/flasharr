@@ -2,11 +2,13 @@
 
 use axum::Json;
 use serde::Serialize;
+use ts_rs::TS;
 
 use crate::build_info;
 
 /// Body of `GET /api/health`.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
 pub struct HealthResponse {
     pub status: &'static str,
     pub version: &'static str,
