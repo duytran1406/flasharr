@@ -6,6 +6,7 @@
 use std::sync::Arc;
 
 use flasharr_core::app::auth::AuthService;
+use flasharr_core::app::registry::Registry;
 use flasharr_core::app::settings::SettingsService;
 use flasharr_core::app::{events::EventBus, plugins::HealthMonitor, plugins::PluginService};
 
@@ -29,6 +30,8 @@ pub struct ConfigServices {
     pub health: Arc<HealthMonitor>,
     /// The same bus as [`AppState::events`]; wiring passes one bus to both.
     pub bus: Arc<EventBus>,
+    /// The live plugin instances, for services that look up a port by id.
+    pub registry: Arc<Registry>,
 }
 
 /// Cheap to clone: every field is shared.

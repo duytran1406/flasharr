@@ -1,0 +1,213 @@
+//! One engine job: the files of one acquisition and their byte counters.
+
+use std::{
+    path::{Component, Path, PathBuf},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Mutex,
+    },
+};
+
+use flasharr_core::{
+    domain::ids::{AcquisitionId, ProviderId},
+    ports::{ClientJob, DirectLink, JobPayload},
+};
+
+use crate::retry::Failure;
+
+/// One file to fetch and where it goes.
+#[derive(Debug)]
+pub struct FileTarget {
+    /// The current link; replaced when the resolver hands out a fresh one.
+    pub link: Mutex<DirectLink>,
+    /// The final path. Bytes go to [`FileTarget::part_path`] first.
+    pub path: PathBuf,
+    /// Bytes on disk for this file, including what an earlier run left.
+    pub done: AtomicU64,
+    /// The size, from the provider or the server; 0 while unknown.
+    pub size: AtomicU64,
+}
+
+impl FileTarget {
+    /// The file the bytes are written to until the transfer is complete.
+    pub fn part_path(&self) -> PathBuf {
+        part_path_for(&self.path)
+    }
+
+    /// The current link.
+    pub fn link(&self) -> DirectLink {
+        self.link
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Replaces the link after a refresh.
+    pub fn set_link(&self, link: DirectLink) {
+        *self
+            .link
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = link;
+    }
+}
+
+/// `<path>.part`, next to the final file.
+pub fn part_path_for(path: &Path) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".part");
+    path.with_file_name(name)
+}
+
+/// What an engine job is: built once at submit, shared by the runner and the
+/// scheduler.
+#[derive(Debug)]
+pub struct Job {
+    pub acquisition: AcquisitionId,
+    pub resolver: Option<ProviderId>,
+    /// The acquisition's folder: download root plus the job's folder.
+    pub folder: PathBuf,
+    pub files: Vec<FileTarget>,
+}
+
+impl Job {
+    /// Builds the job, checking that every path stays inside `root`.
+    pub fn from_client_job(job: &ClientJob, root: &Path) -> Result<Self, Failure> {
+        let JobPayload::Links(links) = &job.payload else {
+            return Err(Failure::InvalidPath(
+                "The download engine only takes direct links.".to_owned(),
+            ));
+        };
+        if links.is_empty() {
+            return Err(Failure::InvalidPath("The job has no files.".to_owned()));
+        }
+        let folder = root.join(relative_path(&job.folder, "folder")?);
+        let mut files = Vec::with_capacity(links.len());
+        for link in links {
+            let path = folder.join(relative_path(&link.file_name, "file name")?);
+            files.push(FileTarget {
+                done: AtomicU64::new(0),
+                size: AtomicU64::new(link.size_bytes.unwrap_or(0)),
+                link: Mutex::new(link.clone()),
+                path,
+            });
+        }
+        Ok(Self {
+            acquisition: job.acquisition.clone(),
+            resolver: job.resolver.clone(),
+            folder,
+            files,
+        })
+    }
+
+    /// Bytes on disk over all files.
+    pub fn done_bytes(&self) -> u64 {
+        self.files
+            .iter()
+            .map(|file| file.done.load(Ordering::Relaxed))
+            .sum()
+    }
+
+    /// Total size when every file's size is known.
+    pub fn total_bytes(&self) -> Option<u64> {
+        self.files
+            .iter()
+            .map(|file| Some(file.size.load(Ordering::Relaxed)).filter(|size| *size > 0))
+            .sum()
+    }
+
+    /// Bytes still to fetch, for queue order; `None` when a size is unknown.
+    pub fn remaining_bytes(&self) -> Option<u64> {
+        self.total_bytes()
+            .map(|total| total.saturating_sub(self.done_bytes()))
+    }
+}
+
+/// A non-empty relative path with no `..`, no root and no prefix.
+fn relative_path(value: &str, what: &str) -> Result<PathBuf, Failure> {
+    let path = Path::new(value);
+    let mut clean = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::Normal(part) => clean.push(part),
+            Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                return Err(Failure::InvalidPath(format!(
+                    "The {what} \"{value}\" would leave the download folder."
+                )));
+            }
+        }
+    }
+    if clean.as_os_str().is_empty() && what == "file name" {
+        return Err(Failure::InvalidPath("A file has no name.".to_owned()));
+    }
+    Ok(clean)
+}
+
+#[cfg(test)]
+mod tests {
+    use flasharr_core::domain::locator::SensitiveUrl;
+
+    use super::*;
+
+    fn client_job(folder: &str, names: &[&str]) -> ClientJob {
+        let links = names
+            .iter()
+            .map(|name| DirectLink {
+                url: SensitiveUrl::new("http://host/f"),
+                file_name: (*name).to_owned(),
+                size_bytes: Some(10),
+                expires_at: None,
+            })
+            .collect();
+        ClientJob {
+            acquisition: AcquisitionId::new("a1").unwrap(),
+            payload: JobPayload::Links(links),
+            folder: folder.to_owned(),
+            label: "flasharr".to_owned(),
+            resolver: None,
+        }
+    }
+
+    #[test]
+    fn files_go_under_the_root_and_folder() {
+        let job = Job::from_client_job(
+            &client_job("Movie (2010)", &["sub/a.mkv"]),
+            Path::new("/dl"),
+        )
+        .unwrap();
+        assert_eq!(job.files[0].path, Path::new("/dl/Movie (2010)/sub/a.mkv"));
+        assert_eq!(
+            job.files[0].part_path(),
+            Path::new("/dl/Movie (2010)/sub/a.mkv.part")
+        );
+        assert_eq!(job.total_bytes(), Some(10));
+    }
+
+    #[test]
+    fn paths_that_leave_the_root_are_rejected() {
+        for (folder, name) in [
+            ("../etc", "a.mkv"),
+            ("/etc", "a.mkv"),
+            ("ok", "../../a.mkv"),
+            ("ok", "/etc/passwd"),
+            ("ok", ""),
+        ] {
+            let result = Job::from_client_job(&client_job(folder, &[name]), Path::new("/dl"));
+            assert!(
+                matches!(result, Err(Failure::InvalidPath(_))),
+                "{folder} {name}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_unknown_size_makes_the_total_unknown() {
+        let mut job = client_job("f", &["a", "b"]);
+        if let JobPayload::Links(links) = &mut job.payload {
+            links[1].size_bytes = None;
+        }
+        let job = Job::from_client_job(&job, Path::new("/dl")).unwrap();
+        assert_eq!(job.total_bytes(), None);
+        assert_eq!(job.remaining_bytes(), None);
+    }
+}

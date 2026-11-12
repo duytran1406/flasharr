@@ -36,6 +36,14 @@ impl SettingsService {
         }
     }
 
+    /// Adds a section defined outside the core, such as the download engine's.
+    #[must_use]
+    pub fn with_section<S: SettingsSection>(mut self) -> Self {
+        self.sections
+            .insert(S::NAME, Box::new(Section::<S>(PhantomData)));
+        self
+    }
+
     /// The names of every section.
     pub fn section_names(&self) -> Vec<&'static str> {
         self.sections.keys().copied().collect()
