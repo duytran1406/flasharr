@@ -58,7 +58,7 @@ Run 2026-11-10 and 2026-11-11 by the main session, without the user (decision D1
 
 ## M1. Walking skeleton
 
-In progress, 2026-11-12. Kickoff (M1-0) changes are listed under M0 "Plan changes".
+Done 2026-11-12. Kickoff (M1-0) changes are listed under M0 "Plan changes".
 
 ### Tasks so far
 
@@ -73,8 +73,8 @@ In progress, 2026-11-12. Kickoff (M1-0) changes are listed under M0 "Plan change
 | M1-7 Event bus and WebSocket | Bus in the main session, feed by a fork | Commits `8fc474f`, merge `923c401`. 22 WebSocket tests, 25 consecutive passing runs after a batching race was fixed |
 | M1-8 API types | Main session | Commit `0692efb`. Changing a Rust doc comment without regenerating makes the check fail |
 | M1-9 Frontend foundations | Fork, socket client in the main session | Merge `fb587d3`, commit `753d9a1`. 45 frontend tests |
-| M1-10 Screens | In progress | |
-| M1-11 Staging check | Not started | |
+| M1-10 Screens | Fork | Merge `f463f31`. 63 frontend tests; a headless browser walk of 24 steps; the settings page went from 2,540 to 143 lines; every page of a later slice shows "not in this build" and calls nothing |
+| M1-11 Staging check | Main session | See below. The credential seed script was not needed: M1 has no provider plugin |
 
 Local smoke test of the merged build on a fresh data directory, 2026-11-12: setup, login, settings read, write, validation (422 with field errors) and persistence across a restart, demo plugin instance with a secret (reported as set; the value is not in any file in the data directory), provider status, 404 JSON for unknown API paths, the app page served for other paths.
 
@@ -83,3 +83,24 @@ Local smoke test of the merged build on a fresh data directory, 2026-11-12: setu
 - Each of two branches opened its own connection pool on the same database file; the merge opens the store once and shares it.
 - A new database logged `ERROR r2d2: database is locked` on first start: pooled connections raced to switch the file to WAL. Fixed in `06dca12`; five fresh starts log nothing.
 - A merge was committed with one failing test because the check command's exit status came from `awk`, not from `cargo test`. The test expectation was fixed in `7f33859`, and the check script now stops on a failing test.
+
+### Staging check, 2026-11-12
+
+Build `flasharr:v2-20261112T080154Z-f463f31`, commit `f463f31`, at http://192.168.1.112:8585. Production container unchanged (checked by the deploy script). Run with `scripts/staging/m1-acceptance.mjs` (API calls and a headless Chromium):
+
+| Scenario | Result | Observed |
+|---|---|---|
+| A-M1-8 Build stamp | pass | health reports `f463f31` |
+| A-M1-1 Setup on a fresh install | pass | setup returned the account, a session cookie and the API key |
+| A-M1-4 Setup closes | pass | a second setup answers 404 |
+| A-M1-3 Routes need a session | pass | six protected routes answer 401 `session_required` without a cookie; the router-walk test covers the rest |
+| A-M1-2 Login and logout | pass | wrong password 401 `auth_failed` with no cookie; right password 200; 401 after logout |
+| A-M1-6 Secrets stay secret | pass | the API key route returns only `is_set`; no file in the staging data directory holds the key or the password in plaintext |
+| A-M1-7 Realtime connection | pass | one WebSocket per tab; upgrade without a session 401, from a foreign origin 403, same origin 101; a new socket 2 s after `docker restart` returned |
+| A-M1-5 Settings round trip | pass | a change made through the API reached the open page as a `settings_changed` event and survived a container restart |
+| B-RT-09 No requests on focus | pass | 0 requests after focus, visibilitychange and online events |
+| No legacy calls | pass | every API request the page made was to an M1 endpoint |
+
+Part B scenarios tagged M1 that are automated (B-RT-01, -02, -03, -07, -08, -10, -14; B-SEC-02, -04, -08, -09, -10, -14, -18; B-OTH-01) pass in the test suites: 248 Rust tests and 63 frontend tests on `f463f31`. B-OTH-01's staging half has nothing to show yet: staging has no plugin instance in M1.
+
+The staging administrator was created by the script. Its password and the API key are in `~/.config/flasharr-staging/credentials.json` on VM200, mode 0600; they were not printed.
