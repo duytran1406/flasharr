@@ -24,7 +24,7 @@ Prepend the "Common brief" below to every delegated task, followed by the task b
 ## Common brief
 
 ```text
-Repo: /mnt/ssd/agent-workspace/flasharr. Work on branch v2/<task-id>, created from branch v2.
+Repo: /mnt/ssd/agent-workspace/flasharr. Work on branch v2-<task-id>, created from branch v2 (git cannot hold both `v2` and `v2/...`).
 Do not push. Do not deploy. Do not touch LXC 112 or the production container.
 
 Read first: docs/refactor/ARCHITECTURE.md sections named in the task, then the files under "Read".
