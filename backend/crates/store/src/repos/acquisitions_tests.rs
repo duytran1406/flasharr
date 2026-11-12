@@ -39,6 +39,7 @@ fn sample(id: &str, title: &str, created: i64, state: AcquisitionState) -> Acqui
         },
         state,
         progress: None,
+        files: Vec::new(),
         plan: Plan::new(vec![engine]).unwrap(),
         error: None,
         created_at: Timestamp(created),

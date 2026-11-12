@@ -180,6 +180,16 @@ pub enum Origin {
     Radarr,
 }
 
+/// One file of an acquisition.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AcquisitionFile {
+    /// Path relative to the acquisition's download folder.
+    pub name: String,
+    pub size_bytes: Option<u64>,
+    /// Where placement put it, once placed.
+    pub placed_path: Option<String>,
+}
+
 /// One thing Flasharr is fetching or has fetched, whichever executor does it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Acquisition {
@@ -193,6 +203,10 @@ pub struct Acquisition {
     pub state: AcquisitionState,
     /// The last progress recorded; `None` before any byte moved.
     pub progress: Option<Progress>,
+    /// The files of this acquisition, known once its links are resolved. Placement
+    /// records where each one was put.
+    #[serde(default)]
+    pub files: Vec<AcquisitionFile>,
     pub plan: Plan,
     /// The last failure, shown with its class.
     pub error: Option<CoreError>,

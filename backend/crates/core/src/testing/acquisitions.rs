@@ -273,6 +273,7 @@ mod tests {
             locator,
             state,
             progress: None,
+            files: Vec::new(),
             plan: Plan::new(vec![Executor::External { client }]).unwrap(),
             error: None,
             created_at: Timestamp(created),

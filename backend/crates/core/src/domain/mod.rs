@@ -14,7 +14,9 @@ pub mod plan;
 pub mod release;
 pub mod time;
 
-pub use acquisition::{transition, AcquisitionEvent, AcquisitionState, InvalidTransition};
+pub use acquisition::{
+    transition, AcquisitionEvent, AcquisitionFile, AcquisitionState, InvalidTransition,
+};
 pub use error::{CoreError, ErrorClass, FieldError};
 pub use ids::{AcquisitionId, CandidateId, ClientId, ProviderId, SearchId, SourceId};
 pub use info_hash::InfoHash;

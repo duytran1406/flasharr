@@ -37,3 +37,16 @@ Not added now, though the sketch lists them:
 ## Checked against
 - `specs/search.md`, `specs/torrent-debrid.md`, `specs/emulation.md`, `specs/placement-import.md`, `specs/acquisition.md`, `specs/settings-auth.md`, as cited above.
 - `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test -p flasharr-core` pass with the traits in place.
+
+## Field additions since the freeze
+
+Allowed by this record without a new one; listed so nobody has to diff for them.
+
+| Date | Type | Field | Why |
+|---|---|---|---|
+| 2026-11-12 | `ClientJob` | `resolver: Option<ProviderId>` | The engine refreshes expired links through the resolver that issued them (M2-3) |
+| 2026-11-12 | `ClientItemState::Errored` | `class: ErrorClass` | The supervisor tells "wait and retry" from "fail" without parsing messages (M2-3) |
+| 2026-11-12 | `Acquisition` | `progress: Option<Progress>` | Lists show progress without a second query (M2-4) |
+| 2026-11-12 | `Acquisition` | `files: Vec<AcquisitionFile>` | Placement records where each file went (M2-6); stored in `acquisition_files` |
+
+Known gap: `DirectLink` does not carry the locator it came from, so the Fshare resolver keeps a bounded in-memory map for `refresh`. After a restart the supervisor resolves again from the acquisition's locator. Adding a `source` field would remove the map; it was not needed for M2.

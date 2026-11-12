@@ -97,6 +97,8 @@ impl RawRow {
             locator: serde_json::from_str(&self.locator).map_err(|_| bad("locator"))?,
             state,
             progress,
+            // Persisted in `acquisition_files` from task M2-6 on.
+            files: Vec::new(),
             plan: serde_json::from_str(&self.plan).map_err(|_| bad("plan"))?,
             error,
             created_at: Timestamp(self.created_at),
