@@ -65,9 +65,39 @@ pub enum DomainEvent {
     },
 }
 
+impl DomainEvent {
+    /// The item this event is about, within its topic. Within one batching tick
+    /// only the newest event per item is sent (`ACCEPTANCE.md` B-RT-01).
+    pub fn item_key(&self) -> String {
+        match self {
+            Self::AcquisitionChanged { id, .. } | Self::AcquisitionRemoved { id } => {
+                format!("acquisition:{id}")
+            }
+            Self::SettingsChanged { section } => format!("settings:{section}"),
+            Self::ProviderStatusChanged { instance, .. } => format!("provider:{instance}"),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn changes_and_removal_of_one_acquisition_share_an_item_key() {
+        let id = AcquisitionId::new("a1").unwrap();
+        let changed = DomainEvent::AcquisitionChanged {
+            id: id.clone(),
+            state: AcquisitionState::Downloading,
+            progress: None,
+        };
+        let removed = DomainEvent::AcquisitionRemoved { id };
+        assert_eq!(changed.item_key(), removed.item_key());
+        let other = DomainEvent::SettingsChanged {
+            section: "a1".into(),
+        };
+        assert_ne!(changed.item_key(), other.item_key());
+    }
 
     #[test]
     fn topic_keys_are_stable() {
