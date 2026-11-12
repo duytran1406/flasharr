@@ -8,7 +8,7 @@ use axum::Router;
 
 use crate::{
     config::ServerConfig,
-    http::{self, auth_layer::RejectAllSessions, state::AppState, RouterOptions},
+    http::{self, auth_layer::RejectAllSessions, state::AppState, ws::WsSettings, RouterOptions},
 };
 
 use super::tasks::TaskSupervisor;
@@ -24,7 +24,12 @@ pub fn build(config: &ServerConfig) -> App {
     let supervisor = TaskSupervisor::new();
     // Task M1-5 replaces this with the auth service.
     let sessions = Arc::new(RejectAllSessions);
-    let state = AppState::new(sessions, capabilities());
+    let state = AppState::new(sessions, capabilities())
+        .with_tasks(supervisor.clone())
+        .with_ws(WsSettings {
+            allowed_origins: config.cors_origins.clone(),
+            ..WsSettings::default()
+        });
     let options = RouterOptions {
         static_dir: config.static_dir.clone(),
         cors_origins: config.cors_origins.clone(),

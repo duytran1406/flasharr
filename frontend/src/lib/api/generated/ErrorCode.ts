@@ -3,4 +3,4 @@
 /**
  * Stable error codes the frontend can switch on.
  */
-export type ErrorCode = "invalid" | "bad_request" | "not_found" | "method_not_allowed" | "session_required" | "auth_failed" | "rate_limited" | "temporarily_unavailable" | "unavailable" | "failed";
+export type ErrorCode = "invalid" | "bad_request" | "not_found" | "method_not_allowed" | "session_required" | "auth_failed" | "forbidden" | "rate_limited" | "temporarily_unavailable" | "unavailable" | "failed";

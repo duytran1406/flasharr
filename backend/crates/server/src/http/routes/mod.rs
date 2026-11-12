@@ -72,6 +72,7 @@ pub fn table() -> Vec<RouteEntry> {
     vec![
         entry(Verb::Get, "/api/health", health::health),
         entry(Verb::Get, "/api/capabilities", capabilities::capabilities),
+        entry(Verb::Get, "/api/ws", crate::http::ws::upgrade),
     ]
 }
 
