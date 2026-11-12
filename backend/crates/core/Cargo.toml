@@ -20,6 +20,8 @@ tokio.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
+# Paused time for deadline tests.
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

@@ -3,6 +3,7 @@
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
+use sha1::{Digest, Sha1};
 
 use super::{ids::ProviderId, info_hash::InfoHash};
 
@@ -98,6 +99,39 @@ impl Locator {
             _ => None,
         }
     }
+
+    /// The key used to recognise a second request for the same thing.
+    ///
+    /// A torrent with a known hash is keyed by the hash, whichever source offered
+    /// it. Anything else is keyed by a SHA-1 of its location, so a stored key never
+    /// contains a provider credential carried in a URL.
+    pub fn dedupe_key(&self) -> String {
+        let (kind, location) = match self {
+            Self::Torrent {
+                info_hash: Some(hash),
+                ..
+            } => return format!("btih:{hash}"),
+            Self::HostedFile { url } => ("file", url.expose()),
+            Self::HostedFolder { url } => ("folder", url.expose()),
+            Self::Torrent {
+                info_hash: None,
+                source: TorrentSource::Magnet { uri },
+            } => ("magnet", uri.expose()),
+            Self::Torrent {
+                info_hash: None,
+                source: TorrentSource::TorrentUrl { url },
+            } => ("torrent", url.expose()),
+            Self::DebridItem {
+                provider,
+                remote_id,
+            } => {
+                return format!("debrid:{provider}:{remote_id}");
+            }
+        };
+        let digest = Sha1::digest(location.trim().as_bytes());
+        let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+        format!("{kind}:{hex}")
+    }
 }
 
 #[cfg(test)]
@@ -121,6 +155,44 @@ mod tests {
     fn a_magnet_is_redacted_entirely() {
         let url = SensitiveUrl::new("magnet:?xt=urn:btih:abc&tr=http://tracker/announce?passkey=K");
         assert_eq!(url.redacted(), "<url>");
+    }
+
+    #[test]
+    fn dedupe_keys_hide_urls_and_prefer_the_hash() {
+        let secret_url = "https://indexer.example/dl?apikey=SECRET123&id=7";
+        let by_url = Locator::Torrent {
+            info_hash: None,
+            source: TorrentSource::TorrentUrl {
+                url: SensitiveUrl::new(secret_url),
+            },
+        };
+        let key = by_url.dedupe_key();
+        assert!(
+            key.starts_with("torrent:") && !key.contains("SECRET123"),
+            "{key}"
+        );
+        assert_eq!(key.len(), "torrent:".len() + 40);
+        let hash = InfoHash::parse("6162636465666768696a6b6c6d6e6f7071727374").unwrap();
+        let magnet = Locator::Torrent {
+            info_hash: Some(hash.clone()),
+            source: TorrentSource::Magnet {
+                uri: SensitiveUrl::new("magnet:?xt=urn:btih:x"),
+            },
+        };
+        let indexer = Locator::Torrent {
+            info_hash: Some(hash),
+            source: TorrentSource::TorrentUrl {
+                url: SensitiveUrl::new(secret_url),
+            },
+        };
+        assert_eq!(magnet.dedupe_key(), indexer.dedupe_key());
+        let file = Locator::HostedFile {
+            url: SensitiveUrl::new("https://host/file/A"),
+        };
+        let folder = Locator::HostedFolder {
+            url: SensitiveUrl::new("https://host/file/A"),
+        };
+        assert_ne!(file.dedupe_key(), folder.dedupe_key());
     }
 
     #[test]

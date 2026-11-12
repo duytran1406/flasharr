@@ -15,7 +15,7 @@ use crate::{
         acquisition::{Acquisition, AcquisitionState},
         event::Progress,
         ids::AcquisitionId,
-        locator::{Locator, TorrentSource},
+        locator::Locator,
         CoreError,
     },
     ports::{AcquisitionFilter, AcquisitionRepo, PageRequest, SaveOutcome},
@@ -25,33 +25,9 @@ use super::script::lock;
 
 const CURSOR_PREFIX: &str = "offset:";
 
-/// The duplicate-detection key this fake uses for a locator: the info hash for a
-/// torrent whose hash is known, otherwise the kind and the full location.
+/// The duplicate-detection key: [`Locator::dedupe_key`], the same rule the store uses.
 pub fn default_locator_key(locator: &Locator) -> String {
-    match locator {
-        Locator::HostedFile { url } => format!("file:{}", url.expose()),
-        Locator::HostedFolder { url } => format!("folder:{}", url.expose()),
-        Locator::Torrent {
-            info_hash: Some(hash),
-            ..
-        } => format!("btih:{hash}"),
-        Locator::Torrent {
-            info_hash: None,
-            source: TorrentSource::Magnet { uri },
-        } => {
-            format!("magnet:{}", uri.expose())
-        }
-        Locator::Torrent {
-            info_hash: None,
-            source: TorrentSource::TorrentUrl { url },
-        } => {
-            format!("torrent:{}", url.expose())
-        }
-        Locator::DebridItem {
-            provider,
-            remote_id,
-        } => format!("debrid:{provider}:{remote_id}"),
-    }
+    locator.dedupe_key()
 }
 
 struct Stored {
@@ -234,6 +210,7 @@ impl AcquisitionRepo for InMemoryAcquisitionRepo {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::locator::TorrentSource;
     use crate::domain::{
         acquisition::Origin,
         ids::ClientId,
