@@ -1,4 +1,26 @@
 //! Adapters for external systems, one module per system.
 //!
-//! Depends on `flasharr-core` only. A provider module must not import another
-//! provider's module; shared helpers live in `common`. Modules arrive from milestone M2.
+//! Depends on `flasharr-core` only (ARCHITECTURE section 2). Every provider
+//! follows the layout Fshare set in task M2-1:
+//!
+//! - `src/<provider>/` holds everything about one system. A provider never
+//!   imports another provider's module; shared helpers live in [`common`].
+//! - `descriptor.rs` describes the plugin (its fields, which are secret, the
+//!   ports it provides) and holds the factory the registry calls. The factory
+//!   does no network I/O. The server registers the descriptor with one line in
+//!   `bootstrap/wiring.rs`.
+//! - `client.rs` has one method per endpoint and returns typed models from
+//!   `models.rs`; `errors.rs` turns failures into `CoreError` classes and keeps
+//!   their cause in the message, without secrets.
+//! - Port implementations get a file each (`resolver.rs`, `health.rs`, ...).
+//! - HTTP clients are built only with [`common::http::build_client`], so every
+//!   request has a timeout and credentials never follow a redirect to another
+//!   origin.
+//! - Tests: unit tests next to the code; contract tests in
+//!   `tests/<provider>_contract.rs` against a local fake server answering with
+//!   the fixtures in `tests/fixtures/<provider>/`, which hold no real
+//!   credentials, tokens, emails or session ids; one live test marked
+//!   `#[ignore]` that reads credentials from the environment.
+
+pub mod common;
+pub mod fshare;

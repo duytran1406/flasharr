@@ -1,0 +1,26 @@
+//! Fshare: login, direct links for file links, and account health
+//! (`specs/fshare.md`). Folder crawling and search arrive in M3.
+//!
+//! | File | Holds |
+//! |---|---|
+//! | `descriptor.rs` | the `fshare` plugin and its factory |
+//! | `client.rs` | one method per API endpoint, timeouts, session types |
+//! | `web.rs` | the web site tier: form login, profile check, download form |
+//! | `session.rs` | login, reuse, re-login and back-off |
+//! | `links.rs` | the one parser for Fshare links |
+//! | `models.rs` | response shapes |
+//! | `errors.rs` | failures to `CoreError` classes |
+//! | `resolver.rs` | `LinkResolver` |
+//! | `health.rs` | `ProviderHealth` |
+
+pub mod client;
+pub mod descriptor;
+pub mod errors;
+pub mod health;
+pub mod links;
+pub mod models;
+pub mod resolver;
+pub mod session;
+pub mod web;
+
+pub use descriptor::{descriptor, FshareFactory, PLUGIN};
