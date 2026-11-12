@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     error::CoreError,
+    event::Progress,
     ids::AcquisitionId,
     locator::Locator,
     media::{MediaRef, Target},
@@ -190,6 +191,8 @@ pub struct Acquisition {
     pub target: Option<Target>,
     pub locator: Locator,
     pub state: AcquisitionState,
+    /// The last progress recorded; `None` before any byte moved.
+    pub progress: Option<Progress>,
     pub plan: Plan,
     /// The last failure, shown with its class.
     pub error: Option<CoreError>,

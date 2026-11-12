@@ -17,11 +17,18 @@ pub struct Migration {
 }
 
 /// Every migration of this build, in order.
-pub static MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    name: "init",
-    sql: include_str!("../migrations/0001_init.sql"),
-}];
+pub static MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        name: "init",
+        sql: include_str!("../migrations/0001_init.sql"),
+    },
+    Migration {
+        version: 2,
+        name: "acquisitions",
+        sql: include_str!("../migrations/0002_acquisitions.sql"),
+    },
+];
 
 const CREATE_TABLE: &str = "CREATE TABLE IF NOT EXISTS schema_migrations (
     version    INTEGER PRIMARY KEY,
@@ -172,18 +179,21 @@ mod tests {
     #[test]
     fn migrates_from_empty_then_is_a_no_op() {
         let (_dir, mut conn) = open();
-        assert_eq!(migrate(&mut conn, MIGRATIONS).unwrap(), 1);
+        assert_eq!(migrate(&mut conn, MIGRATIONS).unwrap(), MIGRATIONS.len());
         for table in [
             "users",
             "sessions",
             "settings",
             "secrets",
             "plugin_instances",
+            "acquisitions",
+            "acquisition_files",
         ] {
             assert!(table_exists(&conn, table), "{table}");
         }
         assert!(!table_exists(&conn, "api_keys"));
         assert_eq!(recorded(&conn, 1).as_deref(), Some("init"));
+        assert_eq!(recorded(&conn, 2).as_deref(), Some("acquisitions"));
         assert_eq!(migrate(&mut conn, MIGRATIONS).unwrap(), 0);
     }
 
@@ -219,10 +229,13 @@ mod tests {
 
     #[test]
     fn an_unknown_version_in_the_database_is_refused() {
+        // A build newer than this one: every migration of this build, then one
+        // with a version this build does not have.
         static NEWER: &[Migration] = &[
             MIGRATIONS[0],
+            MIGRATIONS[1],
             Migration {
-                version: 2,
+                version: 999,
                 name: "later",
                 sql: "CREATE TABLE later (id INTEGER);",
             },
