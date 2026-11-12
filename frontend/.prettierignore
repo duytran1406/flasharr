@@ -1,0 +1,2 @@
+# Written by ts-rs from the Rust DTOs (scripts/generate-api-types.sh).
+src/lib/api/generated

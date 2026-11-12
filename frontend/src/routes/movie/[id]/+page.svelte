@@ -13,7 +13,7 @@
   } from "$lib/services/tmdb";
   import { toasts } from "$lib/stores/toasts";
   import { ui } from "$lib/stores/ui.svelte";
-  import { MediaCard } from "$lib/components";
+  import MediaCard from "$lib/components/cards/MediaCard.svelte";
   import { Button, Badge } from "@media-set/core-ui";
   import {
     fetchAllMovies,
