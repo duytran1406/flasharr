@@ -51,5 +51,35 @@ Run 2026-11-10 and 2026-11-11 by the main session, without the user (decision D1
 | 2026-11-11 | Subagents run as forks on the session's model (D9, BRIEF) | The cheaper tiers resolve to unreachable gateway aliases; the Fable credits ran out mid-milestone |
 | 2026-11-11 | M1 kickoff: WebSocket wording; legacy state mapping already in `specs/acquisition.md`; trait review recorded in `adr/0008` instead of by the user; M1-6 changes files that exist since M0-2; legacy ciphertext need not stay readable (fresh start); seed script risk noted | M1-0 against M0 results and decisions D2, D10 |
 | 2026-11-12 | M1 kickoff, step 4: five bug scenarios tagged M1 retagged to the milestone that builds their code (B-SEC-11, -13, -21 to M2; B-SEC-15 to M3; B-SEC-17 to M5); every remaining M1 scenario assigned to a task with a "Must pass" line | Their code (provider HTTP client, engine settings, TMDB and Sonarr adapters) does not exist in M1 |
+| 2026-11-12 | Task branches are `v2-<task-id>`; fork worktrees start from the repository's default branch, so each brief names its base commit | Git cannot hold both `v2` and `v2/...`; two forks started on an unrelated commit |
+| 2026-11-12 | Plugin instance changes are published on topic `settings` (section `plugin_instances`); only health changes use `provider` | `DomainEvent` has no variant for instance changes; adding one is a port change that was not needed yet |
 | 2026-11-12 | API keys: no `api_keys` table; the key is a secret (`adr/0008`) | It must be shown to the user, so it cannot be stored hashed |
 | 2026-11-11 | "51 indexer tests" corrected to 33 that exercise the indexer (REFACTOR_PLAN sections 3 and 4, AUDIT, M5-3) | `specs/emulation.md` section 6 |
+
+## M1. Walking skeleton
+
+In progress, 2026-11-12. Kickoff (M1-0) changes are listed under M0 "Plan changes".
+
+### Tasks so far
+
+| Task | Result | Evidence |
+|---|---|---|
+| M1-1 Domain types | Done in the main session | Commit `de85e70`. The transition table test checks all 160 state and event pairs against 33 allowed transitions. A test caught a leak in URL redaction (a magnet's tracker URL was taken for the scheme), fixed before commit |
+| M1-2 Ports and fakes | Ports frozen in the main session (`adr/0008`); fakes by a fork | Commits `da1e7b3`, merge `76efab0`. `Locator::dedupe_key` added after the fork noted the key was undefined and would store URLs with credentials |
+| M1-3 Store | Fork | Merge `90128ee`. 31 store tests; 8 racing setups create one user |
+| M1-4 Settings, M1-12 Registry | Fork | Merge `dddda9d`. A test scans the data directory for a stored secret and finds none (B-SEC-04) |
+| M1-5 Auth and setup | Fork | Merge `caa4da9`. Live run: setup, wrong and right password, logout, setup refused afterwards |
+| M1-6 HTTP shell | Fork | Merge `6b8b3d4`. Unknown `/api` paths answer 404 JSON (B-RT-14) |
+| M1-7 Event bus and WebSocket | Bus in the main session, feed by a fork | Commits `8fc474f`, merge `923c401`. 22 WebSocket tests, 25 consecutive passing runs after a batching race was fixed |
+| M1-8 API types | Main session | Commit `0692efb`. Changing a Rust doc comment without regenerating makes the check fail |
+| M1-9 Frontend foundations | Fork, socket client in the main session | Merge `fb587d3`, commit `753d9a1`. 45 frontend tests |
+| M1-10 Screens | In progress | |
+| M1-11 Staging check | Not started | |
+
+Local smoke test of the merged build on a fresh data directory, 2026-11-12: setup, login, settings read, write, validation (422 with field errors) and persistence across a restart, demo plugin instance with a secret (reported as set; the value is not in any file in the data directory), provider status, 404 JSON for unknown API paths, the app page served for other paths.
+
+### Defects found while merging
+
+- Each of two branches opened its own connection pool on the same database file; the merge opens the store once and shares it.
+- A new database logged `ERROR r2d2: database is locked` on first start: pooled connections raced to switch the file to WAL. Fixed in `06dca12`; five fresh starts log nothing.
+- A merge was committed with one failing test because the check command's exit status came from `awk`, not from `cargo test`. The test expectation was fixed in `7f33859`, and the check script now stops on a failing test.
