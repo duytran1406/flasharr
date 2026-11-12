@@ -26,6 +26,7 @@ The legacy API has 185 routes with four error shapes (AUDIT R14), `200` response
 | `Unavailable` | 503 | `unavailable` | |
 | `Permanent` | 500 | `failed` | Logged at warn level with its message (messages carry no secrets) |
 | No session, or an expired one | 401 | `session_required` | |
+| A WebSocket upgrade from an `Origin` that is neither the request's host nor a configured CORS origin | 403 | `forbidden` | Added with the WebSocket feed (M1-7) |
 | Malformed JSON body, missing JSON content type, bad query string or path parameter | 400 | `bad_request` | Handlers use `ApiJson`, `ApiQuery`, `ApiPath` from `http/extract.rs` instead of axum's extractors, whose rejections are plain text |
 | Wrong method on an existing path | 405 | `method_not_allowed` | The `Allow` header is kept |
 
