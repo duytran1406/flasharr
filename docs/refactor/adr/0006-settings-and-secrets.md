@@ -6,7 +6,7 @@ The legacy backend keeps settings as loose key and value rows, and stores `fshar
 ## Decision
 1. **Typed sections.** Settings are grouped into sections, each a Rust struct with defaults, stored as one JSON document per section in `settings`. Reading returns the struct; an unknown or invalid field is rejected on write.
 2. **Secrets are separate.** Passwords, API keys, tokens and add-on URLs that carry a token are stored in `secrets`, encrypted with AES-256-GCM, each value with its own random nonce. The API never returns a secret, only whether it is set.
-3. **The key.** A 32-byte key is read from the environment variable `FLASHARR_SECRET_KEY` (base64) if set; otherwise from the file `secret.key` in the data directory, which is created with random bytes and mode `0600` on first start.
+3. **The key.** A 32-byte key is read from the environment variable `FLASHARR_SECRET_KEY` (64 hex characters, which needs no extra decoding crate) if set; otherwise from the file `secret.key` in the data directory, which is created with 32 random bytes and mode `0600` on first start. A key file of any other length is refused.
 4. **Change notification.** Writing a section publishes a `settings` event naming the section, so the plugin registry rebuilds only what changed (record 0007).
 5. **Never logged.** Types that hold a secret do not implement `Debug` or `Display` with the value.
 
