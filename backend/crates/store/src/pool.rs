@@ -81,6 +81,16 @@ fn open_blocking(path: &Path, migrations: &[Migration]) -> Result<Store, CoreErr
             CoreError::permanent("cannot create the data directory")
         })?;
     }
+    // Switch the file to WAL once, before the pool opens several connections at
+    // the same time. WAL is stored in the file, so the per-connection setting is
+    // then a no-op; without this, connections racing to switch a new file log
+    // "database is locked" (seen on first start, 2026-11-12).
+    Connection::open(path)
+        .and_then(|mut conn| configure_connection(&mut conn))
+        .map_err(|error| {
+            tracing::error!(%error, path = %path.display(), "cannot open the database");
+            CoreError::permanent("cannot open the database")
+        })?;
     let manager = SqliteConnectionManager::file(path).with_init(configure_connection);
     let pool = Pool::builder()
         .max_size(POOL_SIZE)
