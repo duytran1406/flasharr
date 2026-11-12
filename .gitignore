@@ -67,3 +67,6 @@ backend/config.toml
 frame_*.png
 frontend/check_log.txt
 frontend/check_output.txt
+
+# ts-rs output when cargo runs outside backend/ (the export folder is set in backend/.cargo/config.toml)
+backend/crates/server/bindings/
