@@ -3,7 +3,7 @@
 use std::{
     collections::BTreeMap,
     sync::{
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicI64, Ordering},
         Mutex,
     },
 };
@@ -23,24 +23,61 @@ use crate::{
 
 use super::script::lock;
 
-const CURSOR_PREFIX: &str = "offset:";
-
 /// The duplicate-detection key: [`Locator::dedupe_key`], the same rule the store uses.
 pub fn default_locator_key(locator: &Locator) -> String {
     locator.dedupe_key()
 }
 
+/// A position in the newest-first order: creation time, then insertion order.
+///
+/// Pages are cut by position, not by offset, so rows inserted between two page
+/// requests neither repeat nor push rows off the next page. The SQLite store
+/// writes the same cursor text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ListPosition {
+    pub created_at: i64,
+    pub seq: i64,
+}
+
+impl ListPosition {
+    const PREFIX: &'static str = "v1.";
+
+    /// The opaque cursor text for the page after this position.
+    pub fn to_cursor(self) -> String {
+        format!("{}{}.{}", Self::PREFIX, self.created_at, self.seq)
+    }
+
+    /// Reads a cursor made by [`ListPosition::to_cursor`].
+    pub fn from_cursor(cursor: &str) -> Result<Self, CoreError> {
+        let unknown = || CoreError::invalid("unknown cursor");
+        let rest = cursor.strip_prefix(Self::PREFIX).ok_or_else(unknown)?;
+        let (created, seq) = rest.split_once('.').ok_or_else(unknown)?;
+        Ok(Self {
+            created_at: created.parse().map_err(|_| unknown())?,
+            seq: seq.parse().map_err(|_| unknown())?,
+        })
+    }
+}
+
 struct Stored {
     acquisition: Acquisition,
-    progress: Option<Progress>,
     /// Insertion order, to break ties between equal creation times.
-    seq: u64,
+    seq: i64,
+}
+
+impl Stored {
+    fn position(&self) -> ListPosition {
+        ListPosition {
+            created_at: self.acquisition.created_at.millis(),
+            seq: self.seq,
+        }
+    }
 }
 
 /// Acquisitions in memory. `save_if_state` is a real compare-and-set.
 pub struct InMemoryAcquisitionRepo {
     rows: Mutex<BTreeMap<AcquisitionId, Stored>>,
-    next_seq: AtomicU64,
+    next_seq: AtomicI64,
     locator_key: fn(&Locator) -> String,
 }
 
@@ -48,7 +85,7 @@ impl Default for InMemoryAcquisitionRepo {
     fn default() -> Self {
         Self {
             rows: Mutex::new(BTreeMap::new()),
-            next_seq: AtomicU64::new(0),
+            next_seq: AtomicI64::new(1),
             locator_key: default_locator_key,
         }
     }
@@ -67,11 +104,15 @@ impl InMemoryAcquisitionRepo {
 
     /// The last progress recorded for an acquisition.
     pub fn progress(&self, id: &AcquisitionId) -> Option<Progress> {
-        lock(&self.rows).get(id).and_then(|stored| stored.progress)
+        lock(&self.rows)
+            .get(id)
+            .and_then(|stored| stored.acquisition.progress)
     }
 }
 
-fn matches(filter: &AcquisitionFilter, acquisition: &Acquisition) -> bool {
+/// True when the acquisition passes the filter. Text matches case-insensitively
+/// and Unicode-aware, as the SQLite store does.
+pub fn filter_matches(filter: &AcquisitionFilter, acquisition: &Acquisition) -> bool {
     let state_ok = filter.states.is_empty() || filter.states.contains(&acquisition.state);
     let origin_ok = filter
         .origin
@@ -83,16 +124,6 @@ fn matches(filter: &AcquisitionFilter, acquisition: &Acquisition) -> bool {
             .contains(&text.to_lowercase())
     });
     state_ok && origin_ok && text_ok
-}
-
-fn parse_cursor(cursor: Option<&str>) -> Result<usize, CoreError> {
-    let Some(cursor) = cursor else {
-        return Ok(0);
-    };
-    cursor
-        .strip_prefix(CURSOR_PREFIX)
-        .and_then(|offset| offset.parse().ok())
-        .ok_or_else(|| CoreError::invalid("unknown cursor"))
 }
 
 #[async_trait]
@@ -108,7 +139,6 @@ impl AcquisitionRepo for InMemoryAcquisitionRepo {
         let seq = self.next_seq.fetch_add(1, Ordering::SeqCst);
         let stored = Stored {
             acquisition: acquisition.clone(),
-            progress: None,
             seq,
         };
         rows.insert(acquisition.id.clone(), stored);
@@ -151,7 +181,7 @@ impl AcquisitionRepo for InMemoryAcquisitionRepo {
         let stored = rows
             .get_mut(id)
             .ok_or_else(|| CoreError::not_found(format!("acquisition {id}")))?;
-        stored.progress = Some(progress);
+        stored.acquisition.progress = Some(progress);
         Ok(())
     }
 
@@ -163,27 +193,31 @@ impl AcquisitionRepo for InMemoryAcquisitionRepo {
         if page.limit == 0 {
             return Err(CoreError::invalid("limit must be at least 1"));
         }
-        let offset = parse_cursor(page.cursor.as_deref())?;
+        let after = page
+            .cursor
+            .as_deref()
+            .map(ListPosition::from_cursor)
+            .transpose()?;
         let limit = usize::try_from(page.limit).unwrap_or(usize::MAX);
         let rows = lock(&self.rows);
         let mut matching: Vec<&Stored> = rows
             .values()
-            .filter(|stored| matches(filter, &stored.acquisition))
+            .filter(|stored| filter_matches(filter, &stored.acquisition))
+            .filter(|stored| after.is_none_or(|after| stored.position() < after))
             .collect();
-        matching.sort_by(|a, b| {
-            b.acquisition
-                .created_at
-                .cmp(&a.acquisition.created_at)
-                .then(b.seq.cmp(&a.seq))
-        });
-        let items: Vec<Acquisition> = matching
-            .iter()
-            .skip(offset)
+        matching.sort_by_key(|stored| std::cmp::Reverse(stored.position()));
+        let next = if matching.len() > limit {
+            matching
+                .get(limit - 1)
+                .map(|last| last.position().to_cursor())
+        } else {
+            None
+        };
+        let items = matching
+            .into_iter()
             .take(limit)
             .map(|stored| stored.acquisition.clone())
             .collect();
-        let end = offset.saturating_add(limit);
-        let next = (end < matching.len()).then(|| format!("{CURSOR_PREFIX}{end}"));
         Ok((items, next))
     }
 
@@ -238,6 +272,7 @@ mod tests {
             target: None,
             locator,
             state,
+            progress: None,
             plan: Plan::new(vec![Executor::External { client }]).unwrap(),
             error: None,
             created_at: Timestamp(created),
@@ -351,6 +386,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_cursor_is_stable_when_rows_are_inserted_between_pages() {
+        let repo = InMemoryAcquisitionRepo::new();
+        for created in 1..=4 {
+            let id = format!("a{created}");
+            repo.insert(&acquisition(&id, "x", created, AcquisitionState::Queued))
+                .await
+                .unwrap();
+        }
+        let all = AcquisitionFilter::default();
+        let (first, next) = repo
+            .list(
+                &all,
+                &PageRequest {
+                    limit: 2,
+                    cursor: None,
+                },
+            )
+            .await
+            .unwrap();
+        repo.insert(&acquisition("new", "x", 99, AcquisitionState::Queued))
+            .await
+            .unwrap();
+        let (second, end) = repo
+            .list(
+                &all,
+                &PageRequest {
+                    limit: 2,
+                    cursor: next,
+                },
+            )
+            .await
+            .unwrap();
+        let ids: Vec<&str> = first.iter().chain(&second).map(|a| a.id.as_str()).collect();
+        assert_eq!(ids, ["a4", "a3", "a2", "a1"]);
+        assert_eq!(end, None);
+    }
+
+    #[tokio::test]
     async fn duplicates_are_found_among_unfinished_only() {
         let repo = InMemoryAcquisitionRepo::new();
         let active = acquisition("a1", "Film", 1, AcquisitionState::Downloading);
@@ -378,10 +451,25 @@ mod tests {
         };
         repo.record_progress(&item.id, progress).await.unwrap();
         assert_eq!(repo.progress(&item.id), Some(progress));
+        let stored = repo.get(&item.id).await.unwrap().unwrap();
+        assert_eq!(stored.progress, Some(progress));
         repo.delete(&item.id).await.unwrap();
         repo.delete(&item.id).await.unwrap();
         assert_eq!(repo.get(&item.id).await.unwrap(), None);
         let error = repo.record_progress(&item.id, progress).await.unwrap_err();
         assert_eq!(error.class(), &ErrorClass::NotFound);
+    }
+
+    #[test]
+    fn cursors_round_trip_and_reject_garbage() {
+        let position = ListPosition {
+            created_at: 1_700_000_000_000,
+            seq: 42,
+        };
+        let cursor = position.to_cursor();
+        assert_eq!(ListPosition::from_cursor(&cursor).unwrap(), position);
+        for bad in ["", "v1.", "v1.1", "v1.x.2", "v2.1.2", "offset:3"] {
+            assert!(ListPosition::from_cursor(bad).is_err(), "{bad}");
+        }
     }
 }

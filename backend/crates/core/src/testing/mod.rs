@@ -15,7 +15,9 @@ mod providers;
 mod script;
 mod stores;
 
-pub use acquisitions::{default_locator_key, InMemoryAcquisitionRepo};
+pub use acquisitions::{
+    default_locator_key, filter_matches, InMemoryAcquisitionRepo, ListPosition,
+};
 pub use auth::{InMemorySessionRepo, InMemoryUserRepo};
 pub use client::FakeDownloadClient;
 pub use clock::{FakeClock, SequentialIds};

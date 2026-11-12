@@ -15,11 +15,13 @@ r2d2.workspace = true
 r2d2_sqlite.workspace = true
 rand.workspace = true
 rusqlite.workspace = true
+serde_json.workspace = true
 sha2.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+flasharr-core = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
 
 [lints]

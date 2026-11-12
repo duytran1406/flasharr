@@ -1,12 +1,15 @@
 //! Implementations of the storage ports in `flasharr_core::ports`, one file per
 //! aggregate. Rows are mapped to core types here; SQL does not leave the crate.
 
+mod acquisition_rows;
+mod acquisitions;
 mod plugin_instances;
 mod secrets;
 mod sessions;
 mod settings;
 mod users;
 
+pub use acquisitions::SqliteAcquisitionRepo;
 pub use plugin_instances::SqlitePluginInstanceRepo;
 pub use secrets::SqliteSecretStore;
 pub use sessions::SqliteSessionRepo;
