@@ -2,7 +2,6 @@
 556 frontend/src/lib/components/Carousel3D.svelte
 1144 frontend/src/lib/components/DiscoverFilterBar.svelte
 740 frontend/src/lib/components/MediaCard.svelte
-689 frontend/src/lib/components/StatusChecker.svelte
 555 frontend/src/lib/components/cards/MediaCard.svelte
 944 frontend/src/lib/components/downloads/DownloadsMobileView.svelte
 940 frontend/src/lib/components/downloads/DownloadsModals.svelte
@@ -23,5 +22,4 @@
 763 frontend/src/routes/downloads/+page.svelte
 668 frontend/src/routes/library/series/[id]/+page.svelte
 1156 frontend/src/routes/movie/[id]/+page.svelte
-2540 frontend/src/routes/settings/+page.svelte
 580 frontend/src/routes/tv/[id]/+page.svelte
