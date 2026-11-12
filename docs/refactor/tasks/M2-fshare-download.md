@@ -38,6 +38,7 @@ M2-1, M2-3 and M2-4 run in parallel. M2-1 sets the layout that every later provi
   - Fixtures: recorded responses with email, tokens and session ids replaced. If no recording is available, build them from the legacy response structs and mark the file as reconstructed.
 - **Tests:** contract test per endpoint from fixtures; session expiry then re-login; each error code maps to the right class. One live test marked `#[ignore]` reading credentials from the environment.
 - **Do not:** port folder crawling or search here (M3).
+- **Must pass** (`ACCEPTANCE.md` part B): B-SEC-11 (in `providers/src/common/http.rs`: never forward credentials across a redirect).
 
 ### M2-2. Fshare accounts and settings
 - **Read:** `specs/fshare.md` (accounts); legacy `providers/fshare/accounts.rs`.
@@ -58,6 +59,7 @@ M2-1, M2-3 and M2-4 run in parallel. M2-1 sets the layout that every later provi
   - `progress.rs`: emits `ClientEvent::Progress` at most once per second per job.
 - **Tests:** against a local test server: full download; resume after cancel; server ignores `Range`; link expires mid-transfer and is refreshed; server drops the connection and the engine retries; size mismatch fails; concurrency limit holds.
 - **Do not:** add segmented downloads (non-goal).
+- **Must pass** (`ACCEPTANCE.md` part B): B-SEC-13, B-SEC-21.
 
 ### M2-4. Acquisition store
 - **Read:** ARCHITECTURE sections 3 and 10.

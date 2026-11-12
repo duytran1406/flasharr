@@ -28,6 +28,7 @@
 - **Do:** shared HTTP in `http.rs`; one file each for Sonarr and Radarr implementing `LibraryManager`: look up a series or movie by ids, list library items, list the calendar, read queue and history, request an import of placed files, and report import status. Fixtures are recorded from the user's servers with the API key, host names and library paths replaced; ask the user to run the recording commands.
 - **Check and report:** the three legacy `poll_*_import_confirmation` functions (97 to 113 lines each) look alike; this was not verified. Compare them and say whether one implementation covers all three.
 - **Tests:** contract tests for every call; this module had none before.
+- **Must pass** (`ACCEPTANCE.md` part B): B-SEC-17.
 
 ### M5-2. Import request and confirmation
 - **Read:** `specs/placement-import.md` (import); ARCHITECTURE section 7.

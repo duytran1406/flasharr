@@ -235,14 +235,14 @@ Each scenario names the bug it guards against and says how it is run: `automated
 - **B-SEC-08** [M1, automated] Eight failed logins from one address throttle that address only; a changing `X-Forwarded-For` from an untrusted peer is ignored.
 - **B-SEC-09** [M1, automated] The API key comparison is constant-time, and the query-parameter form is accepted only on the emulation routes.
 - **B-SEC-10** [M1, automated] By default, a cross-origin request with credentials is refused; allowed origins come from configuration.
-- **B-SEC-11** [M1, automated] A connection test to a URL that redirects does not send the API key to the redirect target.
+- **B-SEC-11** [M2, automated] A connection test to a URL that redirects does not send the API key to the redirect target.
 - **B-SEC-12** [M3, automated] The URL guard refuses `198.18.0.1`, `240.0.0.1`, `64:ff9b::a00:1` and `2002:a00:1::`, and the folder-list fetch goes through it.
-- **B-SEC-13** [M1, staging] Change the download directory and concurrency in settings, restart the container, and the new values are in effect.
+- **B-SEC-13** [M2, staging] Change the download directory and concurrency in settings, restart the container, and the new values are in effect.
 - **B-SEC-14** [M1, automated] Every documented environment variable, including the port, the data directory and nested settings, takes effect; the data directory has one default.
-- **B-SEC-15** [M1, automated] The TMDB key has one source of truth; settings report where it came from correctly.
-- **B-SEC-17** [M1, automated] A Sonarr URL with a base path (`/sonarr`) passes the connection test; test and save resolve a masked key the same way.
+- **B-SEC-15** [M3, automated] The TMDB key has one source of truth; settings report where it came from correctly.
+- **B-SEC-17** [M5, automated] A Sonarr URL with a base path (`/sonarr`) passes the connection test; test and save resolve a masked key the same way.
 - **B-SEC-18** [M1, automated] A setup completion with one invalid integration writes nothing and answers an error naming it; a database failure is reported as a failure.
-- **B-SEC-21** [M1, automated] Concurrency 0 and negative values are rejected with a validation error.
+- **B-SEC-21** [M2, automated] Concurrency 0 and negative values are rejected with a validation error.
 
 ### Other
 

@@ -33,6 +33,7 @@ Tasks in the adapter lane may start as soon as M1-2 is accepted. They follow the
 - **Create:** `providers/src/tmdb/{mod,client,models,mapper,settings}.rs`, `providers/src/tvdb/{mod,client,models,settings}.rs`, fixtures and contract tests; `store/migrations/0004_metadata_cache.sql`, `store/src/repos/metadata_cache.rs`.
 - **Do:** implement `MetadataProvider`: details with alternative titles and external ids, seasons and episodes, id resolution (TVDB or IMDb to TMDB), trending, discover with filters, title search. API keys are secrets. Responses are cached in `metadata_cache` with an expiry per kind. Port the tests in `api/tmdb.rs` that test mapping.
 - **Do not:** build the image proxy here; it is a server route in M7-1.
+- **Must pass** (`ACCEPTANCE.md` part B): B-SEC-15.
 
 ### M3-2. Release parsing and scoring
 - **Read:** `specs/search.md` (scoring); AUDIT section 3 "What is worth porting".

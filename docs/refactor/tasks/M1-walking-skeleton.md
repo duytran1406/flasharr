@@ -60,18 +60,21 @@ After M1-2 the traits are frozen and the adapter lane (tasks marked so in M3, M4
 - **Tests:** round trip; wrong key fails cleanly; change notification fires once per write; validation rejects bad values with a field-level error.
 - **Fresh start:** nothing is migrated, so the legacy ciphertext format (`specs/settings-auth.md` R33 and open question 3) need not stay readable. Use the legacy code only as a reference for the AES-GCM calls.
 - **Do not:** log a secret or include one in an error message.
+- **Must pass** (`ACCEPTANCE.md` part B): B-SEC-04.
 
 ### M1-5. Auth and setup
 - **Read:** `specs/settings-auth.md`; AUDIT R6, R8; legacy `api/auth.rs`, `api/setup/*`.
 - **Create:** `core/src/app/auth/{mod,service,password,session,throttle}.rs`; `store/src/repos/{users,sessions,api_keys}.rs`.
 - **Do:** port the behaviour in the spec: argon2 password hashing, random session token stored hashed, `HttpOnly; SameSite=Lax` cookie, login throttling. Fix as the spec marks: compare API keys in constant time; throttle by socket address unless a trusted-proxy list is configured; setup endpoints are public only while no user exists, with no rule based on path suffix.
 - **Tests:** login success and failure; throttle; session expiry; setup closes after the first user.
+- **Must pass** (`ACCEPTANCE.md` part B): B-SEC-02, B-SEC-08, B-SEC-09, B-SEC-18.
 
 ### M1-6. HTTP shell and error type
 - **Read:** ARCHITECTURE sections 9 and 13; `adr/0005`.
 - **Change:** `server/src/{main,config,lib}.rs`, `server/src/http/mod.rs`, `server/src/http/routes/{mod,health}.rs` (they exist since M0-2). **Create:** `server/src/bootstrap/{mod,wiring,tasks}.rs`, `server/src/http/{error,auth_layer,static_files}.rs`, `server/src/http/routes/{auth,setup,settings,capabilities}.rs`.
 - **Do:** `ApiError` implements `IntoResponse` with the one error shape and maps every `CoreError` class to a status. The router applies the session layer to everything; public routes are an explicit list in one place. CORS origins come from configuration, default none. `TaskSupervisor` in `bootstrap/tasks.rs` is the only place background tasks are spawned; it hands each a shutdown token and logs exits. Graceful shutdown on SIGTERM. Serves the frontend build with an `index.html` fallback, path from configuration.
 - **Tests:** a test walks every registered route and asserts 401 without a session unless the route is on the public list; error-shape test per `CoreError` class.
+- **Must pass** (`ACCEPTANCE.md` part B): B-RT-14, B-SEC-10, B-SEC-14.
 
 ### M1-7. Event bus and WebSocket feed
 - **Read:** ARCHITECTURE section 8; `adr/0003`.
@@ -82,6 +85,7 @@ After M1-2 the traits are frozen and the adapter lane (tasks marked so in M3, M4
   - `protocol.rs` holds the typed client and server messages of ARCHITECTURE section 8, exported to TypeScript like the other DTOs.
   - `session.rs` runs one socket: handles `subscribe` and `unsubscribe`, batches events per topic into one frame per tick, sends `resync` on a gap or when the socket's bounded queue overflows, and pings every 15 seconds.
 - **Tests:** ordering; replay; gap; batching (many changes to one item within a tick give one entry); a slow socket does not block publishers and is told to resync; an upgrade without a session or with a foreign `Origin` is refused.
+- **Must pass** (`ACCEPTANCE.md` part B): B-RT-01, B-RT-02, B-RT-03.
 
 ### M1-8. API types to TypeScript
 - **Read:** `adr/0004`.
@@ -99,6 +103,7 @@ After M1-2 the traits are frozen and the adapter lane (tasks marked so in M3, M4
   - Add dev dependencies `eslint`, `eslint-plugin-svelte`, `typescript-eslint`, `prettier`, `prettier-plugin-svelte`, `vitest`. No repo-wide reformat in this task.
   - Delete `components/StatCard.svelte`, `components/HeroSpeed.svelte` and the barrel `components/index.ts` after moving its one importer to direct imports.
 - **Verify:** `npm run check`, `npm run lint`, `npm test`, `npm run build`.
+- **Must pass** (`ACCEPTANCE.md` part B): B-RT-07, B-RT-08.
 
 ### M1-10. Frontend: login, setup and settings on the new API
 - **Read:** `specs/api-frontend-map.md`; `specs/settings-auth.md`.
@@ -106,6 +111,7 @@ After M1-2 the traits are frozen and the adapter lane (tasks marked so in M3, M4
 - **Create:** `lib/components/settings/tabs/{General,Accounts,Integrations}Tab.svelte`, `lib/components/settings/PluginInstanceForm.svelte`, `lib/stores/plugins.svelte.ts`, `lib/stores/capabilities.svelte.ts`, `lib/components/ui/NotInThisBuild.svelte`.
 - **Do:** the settings page becomes a tab switcher under 200 lines; General, Accounts and Integrations tabs work on the new API; the other tabs render `NotInThisBuild` until their slice. The Integrations tab lists plugin types and instances from the M1-12 endpoints and edits them with one generic form driven by the settings schema. It replaces the three near-identical Sonarr, Radarr and Prowlarr form groups (AUDIT R21) and `components/settings/IntegrationCards.svelte`; a plugin appears there as soon as its adapter is registered, with no frontend change. Every page whose feature is missing from `GET /api/capabilities` renders `NotInThisBuild` in place of calling the old endpoints. Remove `lib/stores/websocket.ts` consumers from the layout and use `lib/api/socket.ts`.
 - **Verify:** on a local run, setup, login, logout, change password, change a general setting.
+- **Must pass** (`ACCEPTANCE.md` part B): B-RT-09.
 
 ### M1-11. Staging check
 - **Main session.** Deploy with `deploy.sh --staging`. Run the M1 scenarios in `ACCEPTANCE.md` with `curl` and a browser session. Record results in `docs/refactor/RESULTS.md` under M1.
@@ -122,3 +128,5 @@ After M1-2 the traits are frozen and the adapter lane (tasks marked so in M3, M4
   - Register one built-in test plugin behind a debug flag so the endpoints and the form can be exercised before the first real adapter exists.
 - **Tests:** create and test an instance; an update rebuilds only that instance; secret fields are never returned, only "set" or "not set"; deleting an instance removes its secrets.
 - **Later adapters** add a descriptor and one registration line in `server/src/bootstrap/wiring.rs`, and nothing else outside their folder.
+- **Must pass** (`ACCEPTANCE.md` part B): B-RT-10, B-OTH-01.
+
