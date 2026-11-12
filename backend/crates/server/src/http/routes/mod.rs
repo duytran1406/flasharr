@@ -1,3 +1,243 @@
-//! Route handlers, one module per resource.
+//! Route handlers, one module per resource, and the route table.
+//!
+//! [`table`] is the only place API routes are registered. The router is built
+//! from it, and the router-walk test calls every entry without a session.
 
+pub mod capabilities;
 pub mod health;
+
+use axum::{
+    handler::Handler,
+    http::Method,
+    routing::{on, MethodFilter, MethodRouter},
+};
+
+use super::state::AppState;
+
+/// HTTP methods the API uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Verb {
+    Get,
+    Post,
+    Put,
+    Patch,
+    Delete,
+}
+
+impl Verb {
+    /// The HTTP method.
+    pub fn method(self) -> Method {
+        match self {
+            Self::Get => Method::GET,
+            Self::Post => Method::POST,
+            Self::Put => Method::PUT,
+            Self::Patch => Method::PATCH,
+            Self::Delete => Method::DELETE,
+        }
+    }
+
+    fn filter(self) -> MethodFilter {
+        match self {
+            Self::Get => MethodFilter::GET,
+            Self::Post => MethodFilter::POST,
+            Self::Put => MethodFilter::PUT,
+            Self::Patch => MethodFilter::PATCH,
+            Self::Delete => MethodFilter::DELETE,
+        }
+    }
+}
+
+/// One API route: method, path pattern and handler.
+pub struct RouteEntry {
+    pub verb: Verb,
+    pub path: &'static str,
+    pub handler: MethodRouter<AppState>,
+}
+
+/// Builds an entry whose handler answers only the given method.
+pub fn entry<H, T>(verb: Verb, path: &'static str, handler: H) -> RouteEntry
+where
+    H: Handler<T, AppState>,
+    T: 'static,
+{
+    RouteEntry {
+        verb,
+        path,
+        handler: on(verb.filter(), handler),
+    }
+}
+
+/// Every API route of this build. Later tasks append their entries here.
+pub fn table() -> Vec<RouteEntry> {
+    vec![
+        entry(Verb::Get, "/api/health", health::health),
+        entry(Verb::Get, "/api/capabilities", capabilities::capabilities),
+    ]
+}
+
+/// Helpers for handler tests.
+#[cfg(test)]
+pub(crate) mod testing {
+    use std::sync::Arc;
+
+    use axum::{
+        body::{to_bytes, Body},
+        http::{header, Method, Request, StatusCode},
+    };
+    use serde_json::Value;
+    use tower::ServiceExt;
+
+    use crate::http::{api_router, auth_layer::RejectAllSessions, state::AppState};
+
+    /// State with no session accepted and no features.
+    pub fn state() -> AppState {
+        AppState::new(Arc::new(RejectAllSessions), Vec::new())
+    }
+
+    /// Calls the API router without a session and parses the JSON body
+    /// (`Value::Null` when the body is not JSON).
+    pub async fn call(method: Method, path: &str) -> (StatusCode, Value) {
+        let request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from("{}"))
+            .unwrap();
+        let response = api_router(state()).oneshot(request).await.unwrap();
+        let status = response.status();
+        let bytes = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use axum::{
+        body::{to_bytes, Body},
+        http::{header, Request, StatusCode},
+    };
+    use serde_json::Value;
+    use tower::ServiceExt;
+
+    use super::{testing::call, *};
+    use crate::http::{auth_layer::is_public, build_api};
+
+    /// A concrete path for a pattern: every `:param` and `*rest` becomes `x`.
+    fn sample_path(pattern: &str) -> String {
+        pattern
+            .split('/')
+            .map(|segment| match segment.chars().next() {
+                Some(':' | '*') => "x",
+                _ => segment,
+            })
+            .collect::<Vec<_>>()
+            .join("/")
+    }
+
+    #[tokio::test]
+    async fn every_route_needs_a_session_unless_it_is_on_the_public_list() {
+        for route in table() {
+            let path = sample_path(route.path);
+            let (status, body) = call(route.verb.method(), &path).await;
+            if is_public(route.verb, route.path) {
+                assert_ne!(status, StatusCode::UNAUTHORIZED, "{:?} {path}", route.verb);
+            } else {
+                assert_eq!(
+                    status,
+                    StatusCode::UNAUTHORIZED,
+                    "{:?} {path} answered without a session",
+                    route.verb
+                );
+                assert_eq!(
+                    body["error"]["code"], "session_required",
+                    "{:?} {path}",
+                    route.verb
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_table_has_no_duplicate_routes() {
+        let mut seen = HashSet::new();
+        for route in table() {
+            assert!(
+                seen.insert((route.verb, route.path)),
+                "{:?} {}",
+                route.verb,
+                route.path
+            );
+        }
+    }
+
+    async fn status_of(entries: Vec<RouteEntry>, verb: Verb, path: &str) -> StatusCode {
+        let request = Request::builder()
+            .method(verb.method())
+            .uri(path)
+            .body(Body::empty())
+            .unwrap();
+        let response = build_api(testing::state(), entries)
+            .oneshot(request)
+            .await
+            .unwrap();
+        response.status()
+    }
+
+    #[tokio::test]
+    async fn a_route_not_on_the_public_list_is_protected_even_beside_a_public_one() {
+        async fn ok() -> &'static str {
+            "ok"
+        }
+        let entries = || {
+            vec![
+                entry(Verb::Get, "/api/health", ok),
+                entry(Verb::Post, "/api/health", ok),
+                entry(Verb::Get, "/api/probe", ok),
+            ]
+        };
+        assert_eq!(
+            status_of(entries(), Verb::Get, "/api/health").await,
+            StatusCode::OK
+        );
+        assert_eq!(
+            status_of(entries(), Verb::Post, "/api/health").await,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            status_of(entries(), Verb::Get, "/api/probe").await,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+
+    #[tokio::test]
+    async fn unknown_api_paths_are_404_json_never_html() {
+        for path in ["/api", "/api/", "/api/nope", "/api/nope/deeper?x=1"] {
+            let (status, body) = call(Method::GET, path).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+            assert_eq!(body["error"]["code"], "not_found", "{path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_wrong_method_is_405_in_the_error_shape_with_an_allow_header() {
+        let request = Request::builder()
+            .method(Method::DELETE)
+            .uri("/api/health")
+            .body(Body::empty())
+            .unwrap();
+        let response = crate::http::api_router(testing::state())
+            .oneshot(request)
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
+        assert!(response.headers().contains_key(header::ALLOW));
+        let bytes = to_bytes(response.into_body(), 64 * 1024).await.unwrap();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["error"]["code"], "method_not_allowed");
+    }
+}
