@@ -5,6 +5,8 @@
 //! `frontend/src/lib/api/generated/` (see `backend/.cargo/config.toml`).
 //! Fields of type `u64` or `i64` carry `#[ts(type = "number")]`.
 
+pub mod auth;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;

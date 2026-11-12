@@ -20,12 +20,15 @@ pub const SESSION_COOKIE: &str = "flasharr_session";
 
 /// Routes that answer without a session. Keep this list short and reviewed.
 ///
-/// Setup routes are added here by task M1-5, each by exact method and path; their
-/// handlers refuse to act once a user exists. Do not add path prefixes or suffixes.
+/// The setup routes are public by exact method and path; `POST /api/setup` refuses
+/// to act once a user exists (decided by the user count, never by the path).
+/// Do not add path prefixes or suffixes.
 pub const PUBLIC_ROUTES: &[(Verb, &str)] = &[
     (Verb::Get, "/api/health"),
     (Verb::Get, "/api/capabilities"),
     (Verb::Post, "/api/auth/login"),
+    (Verb::Get, "/api/setup/status"),
+    (Verb::Post, "/api/setup"),
 ];
 
 /// True when the route answers without a session.

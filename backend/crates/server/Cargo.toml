@@ -30,6 +30,7 @@ tracing-subscriber.workspace = true
 ts-rs.workspace = true
 
 [dev-dependencies]
+flasharr-core = { workspace = true, features = ["testing"] }
 tower.workspace = true
 
 [lints]

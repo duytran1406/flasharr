@@ -11,12 +11,16 @@ repository.workspace = true
 testing = []
 
 [dependencies]
+argon2.workspace = true
 async-trait.workspace = true
 futures-util.workspace = true
+rand.workspace = true
 serde.workspace = true
 sha1.workspace = true
+sha2.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+tracing.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

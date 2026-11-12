@@ -1,5 +1,6 @@
 //! Process startup and shutdown: wiring, the task supervisor, signals.
 
+pub mod clock;
 pub mod tasks;
 pub mod wiring;
 

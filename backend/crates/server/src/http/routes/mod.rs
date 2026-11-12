@@ -3,8 +3,12 @@
 //! [`table`] is the only place API routes are registered. The router is built
 //! from it, and the router-walk test calls every entry without a session.
 
+pub mod auth;
+#[cfg(test)]
+mod auth_tests;
 pub mod capabilities;
 pub mod health;
+pub mod setup;
 
 use axum::{
     handler::Handler,
@@ -72,6 +76,14 @@ pub fn table() -> Vec<RouteEntry> {
     vec![
         entry(Verb::Get, "/api/health", health::health),
         entry(Verb::Get, "/api/capabilities", capabilities::capabilities),
+        entry(Verb::Get, "/api/setup/status", setup::status),
+        entry(Verb::Post, "/api/setup", setup::setup),
+        entry(Verb::Post, "/api/auth/login", auth::login),
+        entry(Verb::Post, "/api/auth/logout", auth::logout),
+        entry(Verb::Get, "/api/auth/me", auth::me),
+        entry(Verb::Put, "/api/auth/password", auth::change_password),
+        entry(Verb::Get, "/api/auth/api-key", auth::api_key_status),
+        entry(Verb::Post, "/api/auth/api-key/rotate", auth::rotate_api_key),
     ]
 }
 
