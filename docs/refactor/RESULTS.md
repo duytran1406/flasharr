@@ -17,11 +17,26 @@ Run 2026-11-10 and 2026-11-11 by the main session, without the user (decision D1
 | M0-5 Build stamp and Dockerfile | Done. `Dockerfile` builds the workspace and passes `VCS_REF` and `BUILD_DATE`; `Dockerfile.production` removed | `docker build --build-arg VCS_REF=test123 …` succeeded; the container answered `{"status":"ok","version":"2.0.0-alpha.0","commit":"test123","built_at":"2026-11-11T00:00:00Z"}` |
 | M0-6 Staging deploy | Done. `deploy.sh --staging` added to the deploy skill; production mode refuses to run from the v2 checkout | First run 2026-11-11 08:37 UTC: `flasharr-staging` healthy at `http://192.168.1.112:8585`, reporting commit `168605a`. Production container `flasharr` unchanged: same image `sha256:e410e0aa…03bf`, same start time |
 | M0-7 Decision records | Done. `adr/0001` to `0007`, each naming what it was checked against | Commit `168605a` |
-| M0-8 Bug list and acceptance | In progress | Evidence so far: `evidence/2026-11-11-production-and-tests.md` |
-| M0-9 Specs | In progress | |
+| M0-8 Bug list and acceptance | Done, without the user (D6). `BUGS.md`: 182 bugs (8 observed, 81 certain, 76 suspected; 47 high severity), 17 of them minor. `ACCEPTANCE.md`: 44 baseline scenarios and 139 bug scenarios; 26 more bugs map to existing scenarios | Every bug ID cross-checked between the two files; all 209 legacy citations in `BUGS.md` resolve. Evidence: `evidence/2026-11-11-production-and-tests.md` |
+| M0-9 Specs | Done. Nine specs, 2,120 lines, about 250 rules tagged `FIX` | A script checked every citation: all resolve to an existing file and line, except two that cite third-party crate sources (figment, tower-http), which is intended |
 | M0-10 Production patch | Removed (decision D5) | |
 
-### Findings so far that change the picture
+### Exit criteria
+
+| Criterion | Met? |
+|---|---|
+| Branch `v2` has an empty five-crate workspace that passes CI | Locally yes; GitHub Actions has not run (nothing pushed) |
+| The guard fails a file over 500 lines and a forbidden import | Yes, self-test |
+| An empty server on staging reports its commit; production untouched | Yes |
+| `adr/0001` to `0007` written, naming what they were checked against | Yes (accepted by nobody: D10) |
+| `BUGS.md` and `ACCEPTANCE.md` exist, every bug tagged | Yes |
+| All nine specs exist | Yes |
+
+### Not done in M0
+
+- Timing Prowlarr's indexers directly: refused by the session's permission check as a production read (evidence file). B-SRCH-03 stays partly unexplained until M3 tests Prowlarr from staging with its own credentials.
+
+### Findings that change the picture
 
 1. **The automatic path returns nothing today.** In 29 hours of production logs, all 189 searches from Sonarr and Radarr got zero results. Three manual searches for well-known titles also returned zero results after 20 to 30 seconds. Details in the evidence file.
 2. **Prowlarr and Stremio wait out a fixed 20-second deadline in every search.** Prowlarr itself answers a ping in under a millisecond; whether its indexers are slow has not been measured yet.
