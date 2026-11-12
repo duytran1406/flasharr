@@ -5,6 +5,8 @@
 
 pub mod capabilities;
 pub mod health;
+pub mod plugins;
+pub mod settings;
 
 use axum::{
     handler::Handler,
@@ -72,6 +74,45 @@ pub fn table() -> Vec<RouteEntry> {
     vec![
         entry(Verb::Get, "/api/health", health::health),
         entry(Verb::Get, "/api/capabilities", capabilities::capabilities),
+        entry(Verb::Get, "/api/settings/:section", settings::get_section),
+        entry(Verb::Put, "/api/settings/:section", settings::put_section),
+        entry(Verb::Get, "/api/plugins", plugins::list_plugins),
+        entry(
+            Verb::Post,
+            "/api/plugins/:plugin/test",
+            plugins::test_unsaved,
+        ),
+        entry(Verb::Get, "/api/plugin-instances", plugins::list_instances),
+        entry(
+            Verb::Post,
+            "/api/plugin-instances",
+            plugins::create_instance,
+        ),
+        entry(
+            Verb::Get,
+            "/api/plugin-instances/:id",
+            plugins::get_instance,
+        ),
+        entry(
+            Verb::Put,
+            "/api/plugin-instances/:id",
+            plugins::update_instance,
+        ),
+        entry(
+            Verb::Delete,
+            "/api/plugin-instances/:id",
+            plugins::delete_instance,
+        ),
+        entry(
+            Verb::Post,
+            "/api/plugin-instances/:id/test",
+            plugins::test_instance,
+        ),
+        entry(
+            Verb::Get,
+            "/api/providers/status",
+            plugins::provider_statuses,
+        ),
     ]
 }
 

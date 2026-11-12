@@ -329,6 +329,7 @@ dependencies = [
  "sha1",
  "thiserror 1.0.69",
  "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -355,8 +356,10 @@ dependencies = [
  "flasharr-engine",
  "flasharr-providers",
  "flasharr-store",
+ "rand 0.8.8",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror 1.0.69",
  "tokio",
  "tokio-util",

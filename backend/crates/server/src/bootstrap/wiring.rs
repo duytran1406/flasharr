@@ -1,17 +1,46 @@
 //! The composition root: builds every service and adapter and hands them to the
 //! HTTP layer. Later tasks construct their services here; a new plugin adds one
-//! registration line.
+//! registration line in [`plugin_descriptors`].
 
-use std::sync::Arc;
+use std::{path::Path, sync::Arc, time::Duration};
 
 use axum::Router;
-
-use crate::{
-    config::ServerConfig,
-    http::{self, auth_layer::RejectAllSessions, state::AppState, RouterOptions},
+use flasharr_core::{
+    app::{
+        events::EventBus,
+        plugins::{HealthMonitor, PluginDescriptor, PluginService, PluginServiceParts},
+        registry::Registry,
+        settings::SettingsService,
+    },
+    domain::CoreError,
+    ports::{Clock, PluginInstanceRepo, SecretStore},
+};
+use flasharr_store::{
+    SecretKey, SqlitePluginInstanceRepo, SqliteSecretStore, SqliteSettingsRepo, Store,
 };
 
-use super::tasks::TaskSupervisor;
+use super::{
+    demo_plugin,
+    system::{RandomIds, SystemClock},
+    tasks::TaskSupervisor,
+};
+use crate::{
+    config::ServerConfig,
+    http::{
+        self,
+        auth_layer::RejectAllSessions,
+        state::{AppState, ConfigServices},
+        RouterOptions,
+    },
+};
+
+/// How often every plugin instance's health is checked. A constant for M1; it
+/// becomes a setting when a slice needs it tuned.
+pub const HEALTH_INTERVAL: Duration = Duration::from_secs(60);
+
+/// Events kept per topic for clients that reconnect, and the live channel size.
+const EVENT_RING: usize = 256;
+const EVENT_CHANNEL: usize = 1024;
 
 /// Everything the process runs.
 pub struct App {
@@ -19,23 +48,93 @@ pub struct App {
     pub supervisor: TaskSupervisor,
 }
 
-/// Builds the application from its configuration.
-pub fn build(config: &ServerConfig) -> App {
+/// Builds the application from its configuration: opens the store, builds the
+/// services and starts the background tasks.
+pub async fn build(config: &ServerConfig) -> Result<App, CoreError> {
     let supervisor = TaskSupervisor::new();
+    let key = SecretKey::load(&config.data_dir)?;
+    let services = Arc::new(config_services(&config.data_dir, key, demo_enabled()).await?);
+    start_health_checks(&supervisor, Arc::clone(&services.health));
     // Task M1-5 replaces this with the auth service.
     let sessions = Arc::new(RejectAllSessions);
-    let state = AppState::new(sessions, capabilities());
+    let state = AppState::new(sessions, capabilities()).with_config(services);
     let options = RouterOptions {
         static_dir: config.static_dir.clone(),
         cors_origins: config.cors_origins.clone(),
     };
-    App {
+    Ok(App {
         router: http::router(state, &options),
         supervisor,
+    })
+}
+
+/// Settings, plugins and their health over the store in `data_dir`.
+pub async fn config_services(
+    data_dir: &Path,
+    key: SecretKey,
+    demo_plugin: bool,
+) -> Result<ConfigServices, CoreError> {
+    let store = Store::open(data_dir).await?;
+    let bus = Arc::new(EventBus::new(EVENT_RING, EVENT_CHANNEL));
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let repo: Arc<dyn PluginInstanceRepo> = Arc::new(SqlitePluginInstanceRepo::new(store.clone()));
+    let secrets: Arc<dyn SecretStore> = Arc::new(SqliteSecretStore::new(store.clone(), key));
+    let settings = SettingsService::new(Arc::new(SqliteSettingsRepo::new(store)), Arc::clone(&bus));
+    let registry = Arc::new(Registry::new(
+        plugin_descriptors(demo_plugin),
+        Arc::clone(&repo),
+        Arc::clone(&secrets),
+    ));
+    let built = registry.load_all().await?;
+    tracing::info!(instances = built, "plugin instances loaded");
+    let health = Arc::new(HealthMonitor::new(
+        Arc::clone(&registry),
+        Arc::clone(&bus),
+        Arc::clone(&clock),
+    ));
+    let plugins = PluginService::new(PluginServiceParts {
+        registry,
+        repo,
+        secrets,
+        bus: Arc::clone(&bus),
+        clock,
+        ids: Arc::new(RandomIds),
+        health: Arc::clone(&health),
+    });
+    Ok(ConfigServices {
+        settings: Arc::new(settings),
+        plugins: Arc::new(plugins),
+        health,
+        bus,
+    })
+}
+
+/// Every plugin type of this build. Each adapter adds one line here.
+fn plugin_descriptors(demo_plugin: bool) -> Vec<PluginDescriptor> {
+    let mut descriptors = Vec::new();
+    if demo_plugin {
+        descriptors.push(demo_plugin::descriptor());
     }
+    descriptors
+}
+
+/// Runs the health checks on their own schedule (`ACCEPTANCE.md` B-RT-10).
+fn start_health_checks(supervisor: &TaskSupervisor, health: Arc<HealthMonitor>) {
+    supervisor.spawn("provider-health", move |token| async move {
+        health.run(HEALTH_INTERVAL, token.cancelled_owned()).await;
+        Ok(())
+    });
+}
+
+fn demo_enabled() -> bool {
+    std::env::var(demo_plugin::DEMO_PLUGIN_VAR).is_ok_and(|value| value.trim() == "1")
 }
 
 /// Features this build offers. Each slice adds its name when it is wired.
 fn capabilities() -> Vec<String> {
-    Vec::new()
+    vec!["settings".to_owned(), "plugins".to_owned()]
 }
+
+#[cfg(test)]
+#[path = "wiring_tests.rs"]
+mod tests;

@@ -19,6 +19,7 @@ flasharr-store.workspace = true
 
 async-trait.workspace = true
 axum.workspace = true
+rand.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -30,6 +31,8 @@ tracing-subscriber.workspace = true
 ts-rs.workspace = true
 
 [dev-dependencies]
+flasharr-core = { workspace = true, features = ["testing"] }
+tempfile.workspace = true
 tower.workspace = true
 
 [lints]
