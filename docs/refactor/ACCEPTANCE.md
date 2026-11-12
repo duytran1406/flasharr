@@ -147,7 +147,7 @@ Each scenario names the bug it guards against and says how it is run: `automated
 - **B-ACQ-16** [M2, automated] Given the link resolver fails twice with a transient error and then succeeds, the acquisition completes.
 - **B-ACQ-17** [M2, automated] Given a running download, when it is deleted or downloaded again, then the old transfer stops before anything is removed, and a file in the library is never deleted.
 - **B-ACQ-18** [M2, automated] A stored acquisition with an unknown state is reported at start and not restarted.
-- **B-ACQ-20** [M2, staging] Given a movie already in Radarr with a file, when the user grabs it from the Flasharr UI, then a warning is shown that can be overridden; a grab from Radarr itself is never blocked.
+- **B-ACQ-20** [M5, staging] Given a movie already in Radarr with a file, when the user grabs it from the Flasharr UI, then a warning is shown that can be overridden; a grab from Radarr itself is never blocked.
 - **B-ACQ-21** [M2, automated] CI: clippy with `expect_used`, `unwrap_used` and `panic` denied passes on the workspace.
 
 ### Placement and import

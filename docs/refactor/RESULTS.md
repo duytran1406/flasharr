@@ -104,3 +104,13 @@ Build `flasharr:v2-20261112T080154Z-f463f31`, commit `f463f31`, at http://192.16
 Part B scenarios tagged M1 that are automated (B-RT-01, -02, -03, -07, -08, -10, -14; B-SEC-02, -04, -08, -09, -10, -14, -18; B-OTH-01) pass in the test suites: 248 Rust tests and 63 frontend tests on `f463f31`. B-OTH-01's staging half has nothing to show yet: staging has no plugin instance in M1.
 
 The staging administrator was created by the script. Its password and the API key are in `~/.config/flasharr-staging/credentials.json` on VM200, mode 0600; they were not printed.
+
+## M2. Fshare download
+
+### Kickoff (M2-0), 2026-11-12
+
+- M2-2 folded into M2-1: an Fshare account is a plugin instance of type `fshare`, edited with M1's generic form and endpoints.
+- `ClientJob` gains `resolver: Option<ProviderId>` so the engine can refresh links; `Acquisition` gains `progress`. Both are field additions, allowed under `adr/0008`.
+- The engine keeps no database; recovery resubmits and the engine resumes from `.part` files.
+- B-ACQ-20 retagged to M5 (needs Radarr). B-ACQ-07 and B-ACQ-21 are met by M1-1's transition test and the workspace lints.
+- Every other M2 scenario is assigned to a task with a "Must pass" line.

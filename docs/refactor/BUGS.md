@@ -189,7 +189,7 @@ Format: **title.** what happens. *Should:* what should happen.
 | B-ACQ-17 | **Old worker keeps writing.** Replace, delete and re-download do not cancel the running worker; re-download deletes `destination`, which after placement can be the library file. *Should:* cancel first; never delete library files. | acq r44; `downloader/manager.rs:114-135`; `downloader/orchestrator.rs:2500-2568` | suspected | high | M2 |
 | B-ACQ-18 | **Unknown stored state restarts a download.** An unknown state string is read back as `QUEUED`. *Should:* refuse and report. | acq r5; `db/sqlite.rs:995-1008` | suspected | low | M2 |
 | B-ACQ-19 | **No cancelled state.** Cancelling ends `FAILED` "Download cancelled". *Should:* `Cancelled`. | acq r66; `downloader/orchestrator.rs:3826-3852` | certain | low | M2 |
-| B-ACQ-20 | **Library check never wired.** The check that rejects a grab already in the library has no caller. *Should:* a warning the user can override on the UI path; never on the Sonarr/Radarr path. | acq r46, Q2; `downloader/orchestrator.rs:2264-2357` | certain | low | M2 |
+| B-ACQ-20 | **Library check never wired.** The check that rejects a grab already in the library has no caller. *Should:* a warning the user can override on the UI path; never on the Sonarr/Radarr path. | acq r46, Q2; `downloader/orchestrator.rs:2264-2357` | certain | low | M5 |
 | B-ACQ-21 | **Panics in production paths.** `.expect` on HTTP client build, qBittorrent add and Fshare locks. *Should:* typed errors. | acq r69; fshare E10; stremio e1; `downloader/engine_simple.rs:35` | certain | low | M2 |
 
 ### 3.4 Placement and import (IMP)
