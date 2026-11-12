@@ -141,6 +141,7 @@ mod tests {
             payload: JobPayload::Links(vec![link]),
             folder: "movies".into(),
             label: "flasharr".into(),
+            resolver: None,
         }
     }
 

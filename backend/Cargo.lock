@@ -537,7 +537,17 @@ dependencies = [
 name = "flasharr-engine"
 version = "2.0.0-alpha.0"
 dependencies = [
+ "async-trait",
+ "axum",
  "flasharr-core",
+ "futures-util",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "tracing",
 ]
 
 [[package]]

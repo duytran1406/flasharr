@@ -7,9 +7,9 @@ use futures_util::Stream;
 
 use crate::domain::{
     event::Progress,
-    ids::{AcquisitionId, ClientId},
+    ids::{AcquisitionId, ClientId, ProviderId},
     locator::Locator,
-    CoreError,
+    CoreError, ErrorClass,
 };
 
 use super::resolver::DirectLink;
@@ -32,6 +32,9 @@ pub struct ClientJob {
     pub folder: String,
     /// Label shown in the client, where it has one (a qBittorrent category).
     pub label: String,
+    /// The resolver that produced the links, so the client can ask it for fresh
+    /// ones when a link expires. `None` for payloads that need no resolver.
+    pub resolver: Option<ProviderId>,
 }
 
 /// A client's handle for a job.
@@ -58,8 +61,11 @@ pub enum ClientItemState {
     Paused,
     /// All bytes are on disk. A torrent may still be seeding.
     Finished,
+    /// The client gave up. `class` tells the supervisor whether to wait and
+    /// retry, try the next plan step, or fail.
     Errored {
         message: String,
+        class: ErrorClass,
     },
 }
 

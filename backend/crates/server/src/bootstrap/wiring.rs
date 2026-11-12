@@ -13,9 +13,13 @@ use flasharr_core::{
         registry::Registry,
         settings::SettingsService,
     },
-    domain::CoreError,
+    domain::{
+        ids::{ClientId, ProviderId},
+        CoreError,
+    },
     ports::{Clock, PluginInstanceRepo, SecretStore},
 };
+use flasharr_engine::{follow_settings, DownloadSettings, Engine, EngineConfig, ResolverLookup};
 use flasharr_store::{
     SecretKey, SqlitePluginInstanceRepo, SqliteSecretStore, SqliteSessionRepo, SqliteSettingsRepo,
     SqliteUserRepo, Store,
@@ -57,6 +61,8 @@ pub async fn build(config: &ServerConfig) -> Result<App, CoreError> {
     let key = SecretKey::load(&config.data_dir)?;
     let services = Arc::new(config_services_on(store.clone(), key.clone(), demo_enabled()).await?);
     start_health_checks(&supervisor, Arc::clone(&services.health));
+    // Kept alive by its tasks until the acquisition supervisor (M2-5) holds it.
+    let _engine = start_engine(&supervisor, &services)?;
     let auth = Arc::new(build_auth(&store, key));
     let client_options = ClientOptions {
         trusted_proxies: config.trusted_proxies.clone(),
@@ -100,7 +106,8 @@ pub async fn config_services_on(
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let repo: Arc<dyn PluginInstanceRepo> = Arc::new(SqlitePluginInstanceRepo::new(store.clone()));
     let secrets: Arc<dyn SecretStore> = Arc::new(SqliteSecretStore::new(store.clone(), key));
-    let settings = SettingsService::new(Arc::new(SqliteSettingsRepo::new(store)), Arc::clone(&bus));
+    let settings = SettingsService::new(Arc::new(SqliteSettingsRepo::new(store)), Arc::clone(&bus))
+        .with_section::<DownloadSettings>();
     let registry = Arc::new(Registry::new(
         plugin_descriptors(demo_plugin),
         Arc::clone(&repo),
@@ -114,7 +121,7 @@ pub async fn config_services_on(
         Arc::clone(&clock),
     ));
     let plugins = PluginService::new(PluginServiceParts {
-        registry,
+        registry: Arc::clone(&registry),
         repo,
         secrets,
         bus: Arc::clone(&bus),
@@ -127,7 +134,40 @@ pub async fn config_services_on(
         plugins: Arc::new(plugins),
         health,
         bus,
+        registry,
     })
+}
+
+/// The download engine (task M2-3). Links are refreshed through the registry's
+/// resolvers; its settings follow the `downloads` section; its progress ticker
+/// and settings follower run under the supervisor. Routes arrive with M2-7.
+fn start_engine(
+    supervisor: &TaskSupervisor,
+    services: &ConfigServices,
+) -> Result<Arc<Engine>, CoreError> {
+    let registry = Arc::clone(&services.registry);
+    let lookup: ResolverLookup = Arc::new(move |id: &ProviderId| {
+        registry
+            .link_resolvers()
+            .into_iter()
+            .find(|resolver| &resolver.id() == id)
+    });
+    let engine = Engine::new(ClientId::new("engine")?, EngineConfig::default(), lookup)?;
+    let ticker = Arc::clone(&engine);
+    supervisor.spawn("engine-progress", move |token| async move {
+        ticker.run_ticker(token).await;
+        Ok(())
+    });
+    let (follower, settings, bus) = (
+        Arc::clone(&engine),
+        Arc::clone(&services.settings),
+        Arc::clone(&services.bus),
+    );
+    supervisor.spawn("engine-settings", move |token| async move {
+        follow_settings(follower, settings, bus, token).await;
+        Ok(())
+    });
+    Ok(engine)
 }
 
 fn build_auth(store: &Store, key: SecretKey) -> AuthService {
