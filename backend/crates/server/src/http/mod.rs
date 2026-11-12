@@ -1,11 +1,14 @@
 //! The HTTP surface of the server: the API under `/api` and the frontend build
 //! for every other path.
 
+pub mod auth_adapters;
 pub mod auth_layer;
+pub mod client;
 pub mod dto;
 pub mod error;
 pub mod extract;
 pub mod routes;
+pub mod session_cookie;
 pub mod state;
 pub mod static_files;
 pub mod ws;

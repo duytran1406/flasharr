@@ -5,6 +5,7 @@
 //! `frontend/src/lib/api/generated/` (see `backend/.cargo/config.toml`).
 //! Fields of type `u64` or `i64` carry `#[ts(type = "number")]`.
 
+pub mod auth;
 pub mod events;
 pub mod plugins;
 pub mod settings;

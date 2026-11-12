@@ -5,10 +5,16 @@
 
 use std::sync::Arc;
 
+use flasharr_core::app::auth::AuthService;
 use flasharr_core::app::settings::SettingsService;
 use flasharr_core::app::{events::EventBus, plugins::HealthMonitor, plugins::PluginService};
 
-use super::{auth_layer::SessionValidator, error::ApiError, ws::WsSettings};
+use super::{
+    auth_layer::SessionValidator,
+    client::ClientOptions,
+    error::{ApiError, ErrorCode},
+    ws::WsSettings,
+};
 use crate::bootstrap::tasks::TaskSupervisor;
 
 /// Events kept per topic for clients that reconnect.
@@ -40,6 +46,10 @@ pub struct AppState {
     pub ws: Arc<WsSettings>,
     /// Settings and plugins. `None` only in tests that do not need them.
     pub config: Option<Arc<ConfigServices>>,
+    /// Users, sessions and the API key. `None` only in tests that do not need it.
+    pub auth: Option<Arc<AuthService>>,
+    /// Trusted proxies and cookie security.
+    pub client_options: Arc<ClientOptions>,
 }
 
 impl AppState {
@@ -53,6 +63,8 @@ impl AppState {
             tasks: TaskSupervisor::new(),
             ws: Arc::new(WsSettings::default()),
             config: None,
+            auth: None,
+            client_options: Arc::new(ClientOptions::default()),
         }
     }
 
@@ -83,14 +95,28 @@ impl AppState {
         self
     }
 
+    /// The same state with the auth service and client options set.
+    pub fn with_auth(mut self, auth: Arc<AuthService>, options: ClientOptions) -> Self {
+        self.auth = Some(auth);
+        self.client_options = Arc::new(options);
+        self
+    }
+
     /// The settings and plugin services, or `503 unavailable` when this state
     /// was built without them.
     pub fn config(&self) -> Result<&ConfigServices, ApiError> {
         self.config.as_deref().ok_or_else(|| {
             ApiError::new(
-                super::error::ErrorCode::Unavailable,
+                ErrorCode::Unavailable,
                 "Settings are not available in this build.",
             )
         })
+    }
+
+    /// The auth service, or `503 unavailable` if this build has none.
+    pub fn auth(&self) -> Result<&Arc<AuthService>, ApiError> {
+        self.auth
+            .as_ref()
+            .ok_or_else(|| ApiError::new(ErrorCode::Unavailable, "Login is not available."))
     }
 }

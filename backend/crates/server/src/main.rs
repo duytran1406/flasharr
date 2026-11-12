@@ -33,7 +33,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let supervisor = app.supervisor;
     let trigger = supervisor.clone();
-    axum::serve(listener, app.router)
+    // The peer address feeds login throttling (B-SEC-08).
+    let service = app
+        .router
+        .into_make_service_with_connect_info::<SocketAddr>();
+    axum::serve(listener, service)
         .with_graceful_shutdown(async move {
             shutdown_signal().await;
             tracing::info!("shutdown requested");

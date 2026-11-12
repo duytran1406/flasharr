@@ -24,7 +24,8 @@ flasharr-engine = { path = "crates/engine" }
 flasharr-providers = { path = "crates/providers" }
 
 aes-gcm = "0.10"
-axum = { version = "0.7", features = ["ws", "multipart"] }
+argon2 = "0.5"
+axum ={ version = "0.7", features = ["ws", "multipart"] }
 async-trait = "0.1"
 futures-util = "0.3"
 r2d2 = "0.8"
@@ -56,6 +57,14 @@ expect_used = "deny"
 panic = "deny"
 # Threshold is set in clippy.toml (80 lines).
 too_many_lines = "deny"
+
+# Argon2 is slow by design; unoptimised it makes every test that hashes a
+# password take seconds.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
 
 [profile.release]
 lto = true

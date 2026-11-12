@@ -1,6 +1,6 @@
 //! Process configuration read from the environment at startup.
 
-use std::{env, path::PathBuf};
+use std::{env, net::IpAddr, path::PathBuf};
 
 use thiserror::Error;
 
@@ -15,6 +15,8 @@ const PORT_VAR: &str = "FLASHARR_PORT";
 const DATA_DIR_VAR: &str = "FLASHARR_APPDATA_DIR";
 const STATIC_DIR_VAR: &str = "FLASHARR_STATIC_DIR";
 const CORS_ORIGINS_VAR: &str = "FLASHARR_CORS_ORIGINS";
+const TRUSTED_PROXIES_VAR: &str = "FLASHARR_TRUSTED_PROXIES";
+const COOKIE_SECURE_VAR: &str = "FLASHARR_COOKIE_SECURE";
 
 /// Settings the process needs before it can read anything from the store.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,6 +30,14 @@ pub struct ServerConfig {
     /// Origins allowed to call the API from another site. Empty means no CORS
     /// headers at all, which is right when this server also serves the frontend.
     pub cors_origins: Vec<String>,
+    /// Reverse proxies whose `X-Forwarded-For` and `X-Forwarded-Proto` are believed
+    /// (`FLASHARR_TRUSTED_PROXIES`, comma-separated addresses). Empty by default: the
+    /// client is the socket peer, and forwarded headers are ignored.
+    pub trusted_proxies: Vec<IpAddr>,
+    /// Marks the session cookie `Secure` (`FLASHARR_COOKIE_SECURE=true`). Default
+    /// false, because a LAN install is usually reached over plain HTTP. A request
+    /// that a trusted proxy marks as HTTPS gets a `Secure` cookie either way.
+    pub cookie_secure: bool,
 }
 
 /// Why the environment could not be turned into a [`ServerConfig`].
@@ -37,6 +47,10 @@ pub enum ConfigError {
     InvalidPort(String),
     #[error("FLASHARR_CORS_ORIGINS entries must look like https://host[:port], got {0:?}")]
     InvalidCorsOrigin(String),
+    #[error("FLASHARR_TRUSTED_PROXIES entries must be IP addresses, got {0:?}")]
+    InvalidTrustedProxy(String),
+    #[error("{0} must be true or false, got {1:?}")]
+    InvalidBool(&'static str, String),
 }
 
 impl ServerConfig {
@@ -61,12 +75,42 @@ impl ServerConfig {
             Some(raw) => parse_origins(&raw)?,
             None => Vec::new(),
         };
+        let trusted_proxies = match lookup(TRUSTED_PROXIES_VAR) {
+            Some(raw) => parse_proxies(&raw)?,
+            None => Vec::new(),
+        };
+        let cookie_secure = match lookup(COOKIE_SECURE_VAR) {
+            Some(raw) => parse_bool(COOKIE_SECURE_VAR, &raw)?,
+            None => false,
+        };
         Ok(Self {
             port,
             data_dir: path_or(DATA_DIR_VAR, DEFAULT_DATA_DIR),
             static_dir: path_or(STATIC_DIR_VAR, DEFAULT_STATIC_DIR),
             cors_origins,
+            trusted_proxies,
+            cookie_secure,
         })
+    }
+}
+
+fn parse_proxies(raw: &str) -> Result<Vec<IpAddr>, ConfigError> {
+    raw.split(',')
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty())
+        .map(|entry| {
+            entry
+                .parse::<IpAddr>()
+                .map_err(|_| ConfigError::InvalidTrustedProxy(entry.to_owned()))
+        })
+        .collect()
+}
+
+fn parse_bool(var: &'static str, raw: &str) -> Result<bool, ConfigError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "true" | "1" | "yes" => Ok(true),
+        "false" | "0" | "no" | "" => Ok(false),
+        _ => Err(ConfigError::InvalidBool(var, raw.to_owned())),
     }
 }
 
@@ -165,6 +209,30 @@ mod tests {
     fn an_empty_data_dir_falls_back_to_the_default() {
         let config = ServerConfig::from_lookup(single("FLASHARR_APPDATA_DIR", "  ")).unwrap();
         assert_eq!(config.data_dir, PathBuf::from(DEFAULT_DATA_DIR));
+    }
+
+    #[test]
+    fn trusted_proxies_and_secure_cookies_default_off_and_parse() {
+        let config = ServerConfig::from_lookup(lookup_from(&[])).unwrap();
+        assert!(config.trusted_proxies.is_empty());
+        assert!(!config.cookie_secure);
+        let pairs = &[
+            ("FLASHARR_TRUSTED_PROXIES", "10.0.0.1, ::1,"),
+            ("FLASHARR_COOKIE_SECURE", "TRUE"),
+        ];
+        let config = ServerConfig::from_lookup(lookup_from(pairs)).unwrap();
+        let expected: Vec<IpAddr> = vec!["10.0.0.1".parse().unwrap(), "::1".parse().unwrap()];
+        assert_eq!(config.trusted_proxies, expected);
+        assert!(config.cookie_secure);
+        let error = ServerConfig::from_lookup(single("FLASHARR_TRUSTED_PROXIES", "10.0.0.0/8"))
+            .unwrap_err();
+        assert_eq!(error, ConfigError::InvalidTrustedProxy("10.0.0.0/8".into()));
+        let error =
+            ServerConfig::from_lookup(single("FLASHARR_COOKIE_SECURE", "maybe")).unwrap_err();
+        assert_eq!(
+            error,
+            ConfigError::InvalidBool("FLASHARR_COOKIE_SECURE", "maybe".into())
+        );
     }
 
     #[test]
