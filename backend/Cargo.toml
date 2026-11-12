@@ -39,6 +39,8 @@ tempfile = "3"
 thiserror = "1"
 tokio = { version = "1", features = ["full"] }
 tokio-util = { version = "0.7", features = ["rt"] }
+# WebSocket client for tests only (the legacy version).
+tokio-tungstenite = "0.21"
 tower = { version = "0.4", features = ["util"] }
 ts-rs = { version = "12.0.1", features = ["serde-json-impl"] }
 tower-http = { version = "0.5", features = ["cors", "fs", "trace"] }

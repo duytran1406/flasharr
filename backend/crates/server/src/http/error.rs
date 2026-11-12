@@ -30,6 +30,9 @@ pub enum ErrorCode {
     SessionRequired,
     /// Credentials sent to the server, or held for a provider, were refused.
     AuthFailed,
+    /// The caller is known but may not do this, for example a WebSocket upgrade
+    /// from a foreign origin (403).
+    Forbidden,
     RateLimited,
     TemporarilyUnavailable,
     Unavailable,
@@ -45,6 +48,7 @@ impl ErrorCode {
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
             Self::SessionRequired | Self::AuthFailed => StatusCode::UNAUTHORIZED,
+            Self::Forbidden => StatusCode::FORBIDDEN,
             Self::RateLimited => StatusCode::TOO_MANY_REQUESTS,
             Self::TemporarilyUnavailable | Self::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
             Self::Failed => StatusCode::INTERNAL_SERVER_ERROR,

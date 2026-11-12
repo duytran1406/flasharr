@@ -8,6 +8,7 @@ pub mod extract;
 pub mod routes;
 pub mod state;
 pub mod static_files;
+pub mod ws;
 
 use std::path::PathBuf;
 
