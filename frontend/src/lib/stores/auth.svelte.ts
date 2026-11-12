@@ -1,89 +1,121 @@
 /**
- * Admin authentication session (Svelte 5 runes).
+ * Who is using the app: first-run setup, login, the session and logout.
  *
- * Backed by /api/auth/*. Used by the root layout's auth gate and by the
- * settings page (change password / logout). The websocket is connected after
- * a successful login/registration and disconnected on logout/password change.
+ * The root layout shows the setup wizard, the login form or the app according to
+ * `phase`. The API client calls `sessionExpired()` when the server answers
+ * `session_required`, which brings the login form back without a page reload.
  */
-import { wsClient } from './websocket';
 
-/** GET /api/auth/setup-status (also the body of login/setup responses). */
-export interface AuthSession {
-  /** An administrator account exists. */
-  configured: boolean;
-  authenticated: boolean;
-  username: string | null;
-}
+import { get, post, put, rearmSessionRedirect } from '$lib/api/client';
+import { ApiError } from '$lib/api/errors';
+import type { ApiKeyResponse } from '$lib/api/generated/ApiKeyResponse';
+import type { ApiKeyStatusResponse } from '$lib/api/generated/ApiKeyStatusResponse';
+import type { SessionResponse } from '$lib/api/generated/SessionResponse';
+import type { SetupResponse } from '$lib/api/generated/SetupResponse';
+import type { SetupStatusResponse } from '$lib/api/generated/SetupStatusResponse';
+import type { UserResponse } from '$lib/api/generated/UserResponse';
 
-/** `setup` creates the first administrator; `login` signs in. */
-export type AuthMode = 'login' | 'setup';
+/**
+ * - `loading`: asking the server where things stand.
+ * - `unreachable`: the server did not answer; offer a retry.
+ * - `setup`: no account exists yet (and, after creating it, the API key is shown once).
+ * - `login`: an account exists and there is no valid session.
+ * - `ready`: logged in.
+ */
+export type AuthPhase = 'loading' | 'unreachable' | 'setup' | 'login' | 'ready';
 
-const SIGNED_OUT: AuthSession = { configured: true, authenticated: false, username: null };
-
-class AuthStore {
-  session = $state<AuthSession | null>(null);
-  /** True until the first refresh() completes (only while session is null). */
-  loading = $state(true);
+export class AuthStore {
+  phase = $state<AuthPhase>('loading');
+  user = $state<UserResponse | null>(null);
+  /** The Sonarr/Radarr API key returned by setup, shown once, then cleared. */
+  setupApiKey = $state<string | null>(null);
   error = $state<string | null>(null);
 
-  /** Re-check the session. On failure the user is treated as signed out. */
-  async refresh(): Promise<void> {
-    this.loading = this.session === null;
-    try {
-      const response = await fetch('/api/auth/setup-status');
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      this.session = await response.json();
-      this.error = null;
-    } catch (err) {
-      this.error = err instanceof Error ? err.message : 'Authentication check failed';
-      this.session = { ...SIGNED_OUT };
-    } finally {
-      this.loading = false;
-    }
-  }
-
-  /** POST /api/auth/{login|setup}. Throws a user-facing Error on failure. */
-  async submit(mode: AuthMode, username: string, password: string): Promise<void> {
-    const response = await fetch(`/api/auth/${mode}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, password }),
-    });
-    if (!response.ok) {
-      throw new Error(mode === 'login' ? 'Invalid credentials' : 'Unable to create administrator');
-    }
-    this.session = { configured: true, ...(await response.json()) };
+  /** Decides the phase: setup needed, logged in, or login required. */
+  async init(): Promise<void> {
+    this.phase = 'loading';
     this.error = null;
-    wsClient.connect();
+    try {
+      const status = await get<SetupStatusResponse>('/api/setup/status');
+      if (status.setup_needed) {
+        this.phase = 'setup';
+        return;
+      }
+      const session = await get<SessionResponse>('/api/auth/me');
+      this.signedIn(session.user);
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'session_required') {
+        this.signedOut();
+        return;
+      }
+      this.phase = 'unreachable';
+      this.error = error instanceof ApiError ? error.message : 'The server could not be reached.';
+    }
   }
 
-  /**
-   * Change the admin password. Signs the user out on success (the backend
-   * revokes sessions). Throws a user-facing Error on failure.
-   */
+  /** Throws the server's `ApiError` (for example `auth_failed`) for the form to show. */
+  async login(username: string, password: string): Promise<void> {
+    const session = await post<SessionResponse>('/api/auth/login', { username, password });
+    this.signedIn(session.user);
+  }
+
+  /** Creates the first account. The phase stays `setup` until the key was seen. */
+  async setup(username: string, password: string): Promise<void> {
+    const result = await post<SetupResponse>('/api/setup', { username, password });
+    this.user = result.user;
+    this.setupApiKey = result.api_key;
+  }
+
+  /** The user has seen the API key: enter the app. */
+  finishSetup(): void {
+    this.setupApiKey = null;
+    if (this.user) this.signedIn(this.user);
+    else this.signedOut();
+  }
+
+  /** Other sessions of the user end; this one gets a new cookie and stays. */
   async changePassword(currentPassword: string, newPassword: string): Promise<void> {
-    const response = await fetch('/api/auth/change-password', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+    await put('/api/auth/password', {
+      current_password: currentPassword,
+      new_password: newPassword,
     });
-    if (!response.ok) {
-      const message =
-        response.status === 401
-          ? 'Current password is incorrect.'
-          : response.status === 400
-            ? 'Use a different password with at least 12 characters.'
-            : 'Unable to change password.';
-      throw new Error(message);
-    }
-    wsClient.disconnect();
-    this.session = { ...SIGNED_OUT };
+  }
+
+  /** Whether a Sonarr/Radarr API key exists. Its value is never readable again. */
+  async apiKeyIsSet(): Promise<boolean> {
+    const status = await get<ApiKeyStatusResponse>('/api/auth/api-key');
+    return status.is_set;
+  }
+
+  /** Replaces the API key and returns the new one, to be shown once. */
+  async rotateApiKey(): Promise<string> {
+    const result = await post<ApiKeyResponse>('/api/auth/api-key/rotate');
+    return result.api_key;
   }
 
   async logout(): Promise<void> {
-    wsClient.disconnect();
-    await fetch('/api/auth/logout', { method: 'POST' });
-    this.session = { ...SIGNED_OUT };
+    try {
+      await post('/api/auth/logout');
+    } finally {
+      this.signedOut();
+    }
+  }
+
+  /** The server says the session is gone: show the login form. */
+  sessionExpired(): void {
+    if (this.phase === 'ready') this.signedOut();
+  }
+
+  private signedIn(user: UserResponse): void {
+    this.user = user;
+    this.error = null;
+    this.phase = 'ready';
+    rearmSessionRedirect();
+  }
+
+  private signedOut(): void {
+    this.user = null;
+    this.phase = 'login';
   }
 }
 
