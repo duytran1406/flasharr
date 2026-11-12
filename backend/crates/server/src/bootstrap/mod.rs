@@ -1,5 +1,7 @@
 //! Process startup and shutdown: wiring, the task supervisor, signals.
 
+pub mod demo_plugin;
+pub mod system;
 pub mod tasks;
 pub mod wiring;
 

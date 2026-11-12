@@ -20,6 +20,7 @@ flasharr-store.workspace = true
 async-trait.workspace = true
 axum.workspace = true
 futures-util.workspace = true
+rand.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -32,6 +33,8 @@ ts-rs.workspace = true
 
 [dev-dependencies]
 tokio-tungstenite.workspace = true
+flasharr-core = { workspace = true, features = ["testing"] }
+tempfile.workspace = true
 tower.workspace = true
 
 [lints]

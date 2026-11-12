@@ -5,15 +5,25 @@
 
 use std::sync::Arc;
 
-use flasharr_core::app::events::EventBus;
+use flasharr_core::app::settings::SettingsService;
+use flasharr_core::app::{events::EventBus, plugins::HealthMonitor, plugins::PluginService};
 
-use super::{auth_layer::SessionValidator, ws::WsSettings};
+use super::{auth_layer::SessionValidator, error::ApiError, ws::WsSettings};
 use crate::bootstrap::tasks::TaskSupervisor;
 
 /// Events kept per topic for clients that reconnect.
 pub const EVENT_RING_CAPACITY: usize = 256;
 /// Events the live channel holds before a slow WebSocket starts missing them.
 pub const EVENT_CHANNEL_CAPACITY: usize = 1024;
+
+/// Settings, plugin instances and their health (tasks M1-4 and M1-12).
+pub struct ConfigServices {
+    pub settings: Arc<SettingsService>,
+    pub plugins: Arc<PluginService>,
+    pub health: Arc<HealthMonitor>,
+    /// The same bus as [`AppState::events`]; wiring passes one bus to both.
+    pub bus: Arc<EventBus>,
+}
 
 /// Cheap to clone: every field is shared.
 #[derive(Clone)]
@@ -28,6 +38,8 @@ pub struct AppState {
     pub tasks: TaskSupervisor,
     /// Timings and allowed origins of the WebSocket feed.
     pub ws: Arc<WsSettings>,
+    /// Settings and plugins. `None` only in tests that do not need them.
+    pub config: Option<Arc<ConfigServices>>,
 }
 
 impl AppState {
@@ -40,6 +52,7 @@ impl AppState {
             events: Arc::new(EventBus::new(EVENT_RING_CAPACITY, EVENT_CHANNEL_CAPACITY)),
             tasks: TaskSupervisor::new(),
             ws: Arc::new(WsSettings::default()),
+            config: None,
         }
     }
 
@@ -59,5 +72,25 @@ impl AppState {
     pub fn with_ws(mut self, ws: WsSettings) -> Self {
         self.ws = Arc::new(ws);
         self
+    }
+
+    /// The same state with settings and plugin services. Their event bus becomes
+    /// the state's bus, so events they publish reach WebSocket clients.
+    #[must_use]
+    pub fn with_config(mut self, config: Arc<ConfigServices>) -> Self {
+        self.events = Arc::clone(&config.bus);
+        self.config = Some(config);
+        self
+    }
+
+    /// The settings and plugin services, or `503 unavailable` when this state
+    /// was built without them.
+    pub fn config(&self) -> Result<&ConfigServices, ApiError> {
+        self.config.as_deref().ok_or_else(|| {
+            ApiError::new(
+                super::error::ErrorCode::Unavailable,
+                "Settings are not available in this build.",
+            )
+        })
     }
 }
