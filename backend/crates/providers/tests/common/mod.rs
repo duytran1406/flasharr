@@ -3,3 +3,5 @@
 #![allow(dead_code)]
 
 pub mod fake_fshare;
+pub mod fake_tmdb;
+pub mod fake_tvdb;

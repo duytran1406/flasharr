@@ -1,0 +1,30 @@
+{
+  "id": 1399,
+  "name": "Game of Thrones",
+  "original_name": "Game of Thrones",
+  "overview": "Seven noble families fight for control of the mythical land of Westeros.",
+  "poster_path": "/1u1z6vHkwvC7NnHlMnKZWgsDRtZ.jpg",
+  "first_air_date": "2011-04-17",
+  "original_language": "en",
+  "vote_average": 8.4,
+  "seasons": [
+    { "season_number": 0, "episode_count": 26, "name": "Specials" },
+    { "season_number": 1, "episode_count": 10 },
+    { "season_number": 2, "episode_count": 10 }
+  ],
+  "alternative_titles": {
+    "results": [
+      { "title": "权利游戏", "iso_3166_1": "CN" }
+    ]
+  },
+  "translations": {
+    "translations": [
+      { "iso_3166_1": "VN", "data": { "name": "Cuộc chiến ngôi vương" } },
+      { "iso_3166_1": "KR", "data": { "name": "Game of Thrones" } }
+    ]
+  },
+  "external_ids": {
+    "imdb_id": "tt0944947",
+    "tvdb_id": 121361
+  }
+}

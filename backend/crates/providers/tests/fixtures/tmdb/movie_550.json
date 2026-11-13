@@ -1,0 +1,19 @@
+{
+  "id": 550,
+  "title": "Fight Club",
+  "original_title": "Fight Club",
+  "overview": "A ticking-time-bomb insomniac and a slippery soap salesman channel primal male aggression into a shocking new form of therapy.",
+  "poster_path": "/pB8BM7pdSp6B6Ih7QZ4DrQ3PmJK.jpg",
+  "release_date": "1999-10-15",
+  "vote_average": 8.4,
+  "alternative_titles": {
+    "titles": [
+      { "title": "Клуб бійців", "iso_3166_1": "UA" },
+      { "title": "Fight Club", "iso_3166_1": "US" }
+    ]
+  },
+  "external_ids": {
+    "imdb_id": "tt0137523",
+    "tvdb_id": null
+  }
+}
