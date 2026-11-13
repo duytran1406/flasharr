@@ -1,10 +1,9 @@
 //! TMDB records to the port's domain types.
 //!
-//! Ported from `backend-legacy/src/api/tmdb.rs` and
-//! `backend-legacy/src/services/tmdb_service.rs`, which read untyped JSON. The
-//! mapping tests of `api/tmdb.rs` live here; the enrichment alias rules are the
-//! legacy ones (`specs/search.md` rule 14): the official title, the original
-//! name, every alternative title and every non-empty translated name, deduped.
+//! Ported enrichment logic (task M3-1): the mapper produces aliases per
+//! `specs/search.md` rule 14 — the official title, the original name, every
+//! alternative title and every non-empty translated name, deduped. The ported
+//! mapping tests now exercise the typed models instead of untyped JSON.
 
 use flasharr_core::{
     domain::media::{ExternalIds, MediaKind, MediaRef},
@@ -302,11 +301,7 @@ mod tests {
         );
         assert_eq!(
             details.aliases,
-            vec![
-                "权力游戏",
-                "Cuộc chiến ngôi vương",
-                "Game of Thrones"
-            ],
+            vec!["权力游戏", "Cuộc chiến ngôi vương", "Game of Thrones"],
             "aliases: alternative titles, translations, original name; empty ones dropped"
         );
     }
@@ -318,14 +313,8 @@ mod tests {
             "tv_results": [{"id": 1399, "name": "Game of Thrones"}]
         }))
         .unwrap();
-        assert_eq!(
-            resolve_from_find(&find, MediaKind::Movie).tmdb,
-            Some(550)
-        );
-        assert_eq!(
-            resolve_from_find(&find, MediaKind::Series).tmdb,
-            Some(1399)
-        );
+        assert_eq!(resolve_from_find(&find, MediaKind::Movie).tmdb, Some(550));
+        assert_eq!(resolve_from_find(&find, MediaKind::Series).tmdb, Some(1399));
         let empty: FindResults = serde_json::from_value(json_empty()).unwrap();
         assert_eq!(resolve_from_find(&empty, MediaKind::Movie).tmdb, None);
     }

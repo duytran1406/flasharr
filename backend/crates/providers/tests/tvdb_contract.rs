@@ -1,6 +1,10 @@
 //! Contract tests of the TVDB plugin against a local fake: login, the token,
 //! series details with aliases and seasons, and id resolution.
 
+// Test code: the workspace lints allow these only inside #[test] functions,
+// but a fake server needs them in its helpers too.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::sync::Arc;
 
 use flasharr_core::{
@@ -110,10 +114,7 @@ async fn an_imdb_id_resolves_to_a_tvdb_id() {
         tvdb: None,
         imdb: Some("tt0944947".to_owned()),
     };
-    let resolved = provider
-        .resolve_ids(MediaKind::Series, &ids)
-        .await
-        .unwrap();
+    let resolved = provider.resolve_ids(MediaKind::Series, &ids).await.unwrap();
     assert_eq!(resolved.tvdb, Some(121361));
 }
 

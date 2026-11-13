@@ -4,5 +4,6 @@
 
 pub mod fake_fshare;
 pub mod fake_prowlarr;
+pub mod fake_stremio;
 pub mod fake_tmdb;
 pub mod fake_tvdb;

@@ -1,6 +1,10 @@
 //! Contract tests of the TMDB plugin against a local fake: the mapping, the
 //! caching and the failure answers.
 
+// Test code: the workspace lints allow these only inside #[test] functions,
+// but a fake server needs them in its helpers too.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -12,10 +16,7 @@ use flasharr_core::{
     },
     ports::{MetadataCache, MetadataProvider, Secret},
 };
-use flasharr_providers::tmdb::{
-    client::TmdbClient,
-    provider::TmdbProvider,
-};
+use flasharr_providers::tmdb::{client::TmdbClient, provider::TmdbProvider};
 use reqwest::Url;
 
 mod common;
@@ -168,10 +169,7 @@ async fn resolve_ids_returns_what_the_provider_knows() {
         tvdb: None,
         imdb: Some("tt0944947".to_owned()),
     };
-    let resolved = provider
-        .resolve_ids(MediaKind::Series, &ids)
-        .await
-        .unwrap();
+    let resolved = provider.resolve_ids(MediaKind::Series, &ids).await.unwrap();
     assert_eq!(resolved.tmdb, Some(1399));
     assert_eq!(resolved.imdb.as_deref(), Some("tt0944947"), "no id is lost");
 }

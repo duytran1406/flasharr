@@ -19,11 +19,7 @@ use flasharr_core::{
     ports::{DiscoverQuery, MediaDetails, MediaSummary, MetadataProvider, Page},
 };
 
-use super::{
-    client::TvdbClient,
-    mapper::series_details_with_counts,
-    PROVIDER,
-};
+use super::{client::TvdbClient, mapper::series_details_with_counts, PROVIDER};
 
 /// `MetadataProvider` of one TVDB key.
 pub struct TvdbProvider {
@@ -52,9 +48,7 @@ impl TvdbProvider {
 impl MetadataProvider for TvdbProvider {
     async fn details(&self, media: &MediaRef) -> Result<MediaDetails, CoreError> {
         if media.kind == MediaKind::Movie {
-            return Err(CoreError::unavailable(format!(
-                "{PROVIDER} has no movies"
-            )));
+            return Err(CoreError::unavailable(format!("{PROVIDER} has no movies")));
         }
         let id = self.tvdb_id(media).await?;
         let record = self.client.series(id).await?;

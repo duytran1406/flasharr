@@ -23,9 +23,7 @@ use reqwest::{Client, StatusCode, Url};
 use serde::de::DeserializeOwned;
 
 use super::{
-    models::{
-        FindResults, MovieDetails, MovieSummary, Page, SeriesDetails, SeriesSummary,
-    },
+    models::{FindResults, MovieDetails, MovieSummary, Page, SeriesDetails, SeriesSummary},
     PROVIDER,
 };
 use crate::common::http::{build_client, transport_error, HttpProfile, RedirectRule};
@@ -149,22 +147,14 @@ impl TmdbClient {
 
     /// `/trending/{movie|tv}/{window}` as a movie page.
     pub async fn trending_movies(&self, window: &str) -> Result<Page<MovieSummary>, CoreError> {
-        self.get_json_pairs(
-            &format!("/trending/movie/{window}"),
-            &[],
-            CacheKind::List,
-        )
-        .await
+        self.get_json_pairs(&format!("/trending/movie/{window}"), &[], CacheKind::List)
+            .await
     }
 
     /// `/trending/{movie|tv}/{window}` as a series page.
     pub async fn trending_series(&self, window: &str) -> Result<Page<SeriesSummary>, CoreError> {
-        self.get_json_pairs(
-            &format!("/trending/tv/{window}"),
-            &[],
-            CacheKind::List,
-        )
-        .await
+        self.get_json_pairs(&format!("/trending/tv/{window}"), &[], CacheKind::List)
+            .await
     }
 
     /// `/discover/movie` with the query string already built.
@@ -250,13 +240,9 @@ impl TmdbClient {
             .text()
             .await
             .map_err(|error| transport_error(PROVIDER, action(path), &error))?;
-        let value: T = serde_json::from_str(&body)
-            .map_err(|_| CoreError::unavailable(unreadable(path)))?;
-        if let Err(error) = self
-            .cache
-            .put(&key, &body, expiry(kind))
-            .await
-        {
+        let value: T =
+            serde_json::from_str(&body).map_err(|_| CoreError::unavailable(unreadable(path)))?;
+        if let Err(error) = self.cache.put(&key, &body, expiry(kind)).await {
             tracing::warn!(%error, "the TMDB response cache is unavailable; continuing");
         }
         Ok(value)

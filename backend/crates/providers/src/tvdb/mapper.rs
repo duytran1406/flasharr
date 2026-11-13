@@ -15,12 +15,7 @@ use super::models::{first_name, year_of, Alias, SearchResult, SeriesRecord};
 
 /// Details of one series from a TVDB record.
 pub fn series_details(record: &SeriesRecord, tvdb_id: u64) -> MediaDetails {
-    let title = record
-        .name
-        .as_deref()
-        .unwrap_or("")
-        .trim()
-        .to_owned();
+    let title = record.name.as_deref().unwrap_or("").trim().to_owned();
     let media = MediaRef {
         kind: MediaKind::Series,
         ids: ExternalIds {
@@ -191,7 +186,10 @@ mod tests {
             "Korean alias present"
         );
         assert!(
-            details.aliases.iter().any(|alias| alias == "Cuộc chiến ngôi vương"),
+            details
+                .aliases
+                .iter()
+                .any(|alias| alias == "Cuộc chiến ngôi vương"),
             "Vietnamese translation present"
         );
         assert!(
@@ -211,8 +209,8 @@ mod tests {
         let summary = search_summary(&result).unwrap();
         assert_eq!(summary.media.ids.tvdb, Some(121361));
         assert_eq!(summary.media.year, Some(2011));
-        let no_name: SearchResult = serde_json::from_value(serde_json::json!({ "name": null }))
-            .unwrap();
+        let no_name: SearchResult =
+            serde_json::from_value(serde_json::json!({ "name": null })).unwrap();
         assert!(search_summary(&no_name).is_none());
     }
 }

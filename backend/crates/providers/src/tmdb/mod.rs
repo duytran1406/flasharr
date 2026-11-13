@@ -25,7 +25,10 @@ pub const PROVIDER: &str = "TMDB";
 /// instance built outside the composition root still works, uncached.
 pub(super) mod no_cache {
     use async_trait::async_trait;
-    use flasharr_core::{domain::{time::Timestamp, CoreError}, ports::MetadataCache};
+    use flasharr_core::{
+        domain::{time::Timestamp, CoreError},
+        ports::MetadataCache,
+    };
 
     /// [`MetadataCache`] that keeps nothing.
     pub struct NoCache;

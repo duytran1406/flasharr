@@ -23,11 +23,7 @@ use flasharr_core::{
 };
 use reqwest::Url;
 
-use super::{
-    client::TvdbClient,
-    health::TvdbHealth,
-    provider::TvdbProvider,
-};
+use super::{client::TvdbClient, health::TvdbHealth, provider::TvdbProvider};
 
 /// The plugin identifier.
 pub const PLUGIN: &str = "tvdb";

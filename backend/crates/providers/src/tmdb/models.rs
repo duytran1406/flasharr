@@ -5,9 +5,11 @@
 //! a missing overview and, for some titles, no `external_ids` block at all; the
 //! mapper treats those as "not known", never as a failure.
 //!
-//! Reference: `https://developer.themoviedb.org/reference`. The legacy code
-//! read these endpoints as untyped JSON (`backend-legacy/src/services/tmdb_service.rs`);
-//! the field names here are the ones it read.
+//! Reference: `https://developer.themoviedb.org/reference`. These endpoints can
+//! answer without a tagline, a runtime, a missing overview and, for some titles,
+//! no `external_ids` block at all; the mapper treats those as "not known", never
+//! as a failure. The field names are the ones the legacy reader consumed, kept
+//! as typed serde models here.
 
 use serde::Deserialize;
 

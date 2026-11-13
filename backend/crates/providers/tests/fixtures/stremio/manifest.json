@@ -1,0 +1,10 @@
+{
+  "id": "community.stremio.fixture",
+  "name": "Fixture Addon",
+  "version": "1.0.0",
+  "description": "A sanitized fixture for contract tests.",
+  "logo": null,
+  "resources": ["stream"],
+  "types": ["movie", "series"],
+  "idPrefixes": ["tt"]
+}

@@ -1,6 +1,10 @@
 //! A local stand-in for both Fshare hosts, answering with the reconstructed
 //! fixtures. Tests switch its behaviour and read what each request carried.
 
+// Test code: the workspace lints allow these only inside #[test] functions,
+// but a fake server needs them in its helpers too.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::{
     collections::HashMap,
     net::SocketAddr,

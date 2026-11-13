@@ -6,6 +6,10 @@
 //! says where the key comes from. An instance with no key at all is refused
 //! when it is built, with `Auth`.
 
+// Test code: the workspace lints allow these only inside #[test] functions,
+// but a fake server needs them in its helpers too.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},

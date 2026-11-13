@@ -44,10 +44,7 @@ impl TmdbProvider {
     /// The series id from a TVDB or IMDb id, through `/find`.
     async fn find_series(&self, ids: &ExternalIds) -> Result<Option<u32>, CoreError> {
         if let Some(tvdb) = ids.tvdb {
-            let find = self
-                .client
-                .find(&tvdb.to_string(), "tvdb_id")
-                .await?;
+            let find = self.client.find(&tvdb.to_string(), "tvdb_id").await?;
             if let Some(id) = find.tv_results.first().map(|series| series.id) {
                 return Ok(Some(id));
             }

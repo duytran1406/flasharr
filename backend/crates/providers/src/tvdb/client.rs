@@ -108,9 +108,7 @@ impl TvdbClient {
             .map_err(|error| transport_error(PROVIDER, "login", &error))?;
         let status = response.status();
         if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
-            return Err(CoreError::auth(format!(
-                "{PROVIDER} refused the API key"
-            )));
+            return Err(CoreError::auth(format!("{PROVIDER} refused the API key")));
         }
         if !status.is_success() {
             return Err(CoreError::unavailable(format!(
@@ -205,7 +203,7 @@ impl TvdbClient {
         params: &[(&str, &str)],
         token: &str,
     ) -> Result<String, CoreError> {
-        let (status, body) = self.send(path, params, &token).await?;
+        let (status, body) = self.send(path, params, token).await?;
         if status != StatusCode::UNAUTHORIZED {
             return self.read(status, body).await;
         }

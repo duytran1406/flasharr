@@ -1,6 +1,7 @@
 //! A local stand-in for the TMDB API, answering with sanitized fixtures.
 
 #![allow(dead_code)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use axum::{
     extract::{Path, Query},
@@ -73,11 +74,7 @@ async fn find(Path(id): Path<String>, Query(params): Query<Value>) -> impl IntoR
         ("imdb_id", "tt0944947") => (StatusCode::OK, FIND_SERIES_BY_IMDB).into_response(),
         // The IMDb id of the movie.
         ("imdb_id", "tt0137523") => (StatusCode::OK, FIND_IMDB).into_response(),
-        _ => (
-            StatusCode::OK,
-            r#"{"movie_results":[],"tv_results":[]}"#,
-        )
-            .into_response(),
+        _ => (StatusCode::OK, r#"{"movie_results":[],"tv_results":[]}"#).into_response(),
     }
 }
 

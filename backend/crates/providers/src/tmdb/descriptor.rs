@@ -23,11 +23,7 @@ use flasharr_core::{
 };
 use reqwest::Url;
 
-use super::{
-    client::TmdbClient,
-    health::TmdbHealth,
-    provider::TmdbProvider,
-};
+use super::{client::TmdbClient, health::TmdbHealth, provider::TmdbProvider};
 
 /// The plugin identifier.
 pub const PLUGIN: &str = "tmdb";

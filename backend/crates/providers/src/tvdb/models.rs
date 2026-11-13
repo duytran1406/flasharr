@@ -2,9 +2,8 @@
 //!
 //! TVDB wraps every answer in `{ "status", "data": … }`; [`Envelope`] is that
 //! wrapper. `data` is declared as the concrete shape for each endpoint. The
-//! legacy code read the same endpoints as untyped JSON
-//! (`backend-legacy/src/services/tvdb_service.rs`); the field names here are the
-//! ones it read.
+//! field names are the ones the legacy untyped reader consumed, kept as typed
+//! serde models here.
 
 use serde::Deserialize;
 
@@ -138,7 +137,9 @@ pub fn year_of(record: &SeriesRecord) -> Option<u16> {
 
 fn prefix_year(date: &str) -> Option<u16> {
     let date = date.trim();
-    (date.len() >= 4).then(|| date.get(0..4)?.parse().ok()).flatten()
+    (date.len() >= 4)
+        .then(|| date.get(0..4)?.parse().ok())
+        .flatten()
 }
 
 #[cfg(test)]
@@ -171,7 +172,10 @@ mod tests {
     fn the_envelope_reads_with_or_without_data() {
         let full: Envelope<LoginData> =
             serde_json::from_str(r#"{"status":"success","data":{"token":"TOKEN-TEST"}}"#).unwrap();
-        assert_eq!(full.data.map(|data| data.token).as_deref(), Some("TOKEN-TEST"));
+        assert_eq!(
+            full.data.map(|data| data.token).as_deref(),
+            Some("TOKEN-TEST")
+        );
         let failed: Envelope<LoginData> =
             serde_json::from_str(r#"{"status":"failure","data":null}"#).unwrap();
         assert!(failed.data.is_none());
@@ -184,9 +188,6 @@ mod tests {
         )
         .unwrap();
         assert_eq!(page.links.next, Some(2));
-        assert_eq!(
-            page.data.unwrap().episodes[0].number,
-            Some(1)
-        );
+        assert_eq!(page.data.unwrap().episodes[0].number, Some(1));
     }
 }

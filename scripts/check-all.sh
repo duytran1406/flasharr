@@ -13,7 +13,12 @@ trap 'rm -f "$LOG"' EXIT
 
 cd "$ROOT/backend"
 cargo fmt --check
-cargo clippy --workspace --all-targets -- -D warnings 2>&1 | tail -1
+if ! cargo clippy --workspace --all-targets -- -D warnings > "$LOG" 2>&1; then
+  grep -E "^error" "$LOG" | head -20
+  echo "CLIPPY FAILED"
+  exit 1
+fi
+echo "clippy: clean"
 if ! cargo test --workspace > "$LOG" 2>&1; then
   grep -E 'FAILED|panicked|error(\[|:)' "$LOG" | head -20
   echo "TESTS FAILED"

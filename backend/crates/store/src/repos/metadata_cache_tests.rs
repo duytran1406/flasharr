@@ -18,19 +18,35 @@ async fn a_fresh_entry_reads_back_and_is_overwritten() {
     let cache = cache().await;
     assert_eq!(cache.get("tmdb:details:movie:550").await.unwrap(), None);
     cache
-        .put("tmdb:details:movie:550", r#"{"id":550}"#, Timestamp(FAR_FUTURE))
+        .put(
+            "tmdb:details:movie:550",
+            r#"{"id":550}"#,
+            Timestamp(FAR_FUTURE),
+        )
         .await
         .unwrap();
     assert_eq!(
-        cache.get("tmdb:details:movie:550").await.unwrap().as_deref(),
+        cache
+            .get("tmdb:details:movie:550")
+            .await
+            .unwrap()
+            .as_deref(),
         Some(r#"{"id":550}"#)
     );
     cache
-        .put("tmdb:details:movie:550", r#"{"id":551}"#, Timestamp(FAR_FUTURE))
+        .put(
+            "tmdb:details:movie:550",
+            r#"{"id":551}"#,
+            Timestamp(FAR_FUTURE),
+        )
         .await
         .unwrap();
     assert_eq!(
-        cache.get("tmdb:details:movie:550").await.unwrap().as_deref(),
+        cache
+            .get("tmdb:details:movie:550")
+            .await
+            .unwrap()
+            .as_deref(),
         Some(r#"{"id":551}"#)
     );
 }
@@ -49,7 +65,10 @@ async fn an_expired_entry_reads_as_missing() {
 async fn removing_expired_drops_only_those() {
     let cache = cache().await;
     cache.put("a:old", "1", Timestamp(PAST)).await.unwrap();
-    cache.put("a:new", "2", Timestamp(FAR_FUTURE)).await.unwrap();
+    cache
+        .put("a:new", "2", Timestamp(FAR_FUTURE))
+        .await
+        .unwrap();
     let removed = cache.remove_expired(Timestamp(1_500)).await.unwrap();
     assert_eq!(removed, 1);
     assert_eq!(cache.get("a:old").await.unwrap(), None);

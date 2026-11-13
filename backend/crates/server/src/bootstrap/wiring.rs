@@ -116,8 +116,8 @@ pub async fn config_services_on(
         Arc::new(SqliteSettingsRepo::new(store.clone())),
         Arc::clone(&bus),
     )
-        .with_section::<DownloadSettings>()
-        .with_section::<LibrarySettings>();
+    .with_section::<DownloadSettings>()
+    .with_section::<LibrarySettings>();
     let metadata_cache: Arc<dyn flasharr_core::ports::MetadataCache> =
         Arc::new(SqliteMetadataCache::new(store.clone()));
     let registry = Arc::new(Registry::new(
@@ -236,6 +236,7 @@ fn plugin_descriptors(
     let mut descriptors = vec![
         flasharr_providers::fshare::descriptor(),
         flasharr_providers::prowlarr::descriptor(),
+        flasharr_providers::stremio::descriptor(),
         flasharr_providers::tmdb::descriptor(Arc::clone(&cache)),
         flasharr_providers::tvdb::descriptor(cache),
     ];

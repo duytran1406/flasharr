@@ -1,6 +1,7 @@
 //! A local stand-in for the TVDB API.
 
 #![allow(dead_code)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use axum::{
     extract::{Path, Query},
