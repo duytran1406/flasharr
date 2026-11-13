@@ -2,6 +2,7 @@
 
 pub mod auth;
 pub mod events;
+pub mod import;
 pub mod plugins;
 pub mod registry;
 pub mod settings;

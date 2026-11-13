@@ -48,5 +48,7 @@ Allowed by this record without a new one; listed so nobody has to diff for them.
 | 2026-11-12 | `ClientItemState::Errored` | `class: ErrorClass` | The supervisor tells "wait and retry" from "fail" without parsing messages (M2-3) |
 | 2026-11-12 | `Acquisition` | `progress: Option<Progress>` | Lists show progress without a second query (M2-4) |
 | 2026-11-12 | `Acquisition` | `files: Vec<AcquisitionFile>` | Placement records where each file went (M2-6); stored in `acquisition_files` |
+| 2026-11-13 | `FileOps` | methods `is_placed(source, target, kind)` and `confined(root, path)` | Placement must be safe to run twice (recognise its own symlink, hard link, copy or move after a crash) and must refuse a library folder that is a symlink leading outside the root (legacy `artifact_placement.rs` did both on the real filesystem; the port could express neither). Required, not defaulted: a default `false` would silently break idempotency in a new implementation. Only `RealFileOps` and `FakeFileOps` implement the port (M2-6) |
+| 2026-11-13 | `LinkKind` | `Serialize`, `Deserialize` (snake_case) | The `library` settings section stores the chosen kind |
 
 Known gap: `DirectLink` does not carry the locator it came from, so the Fshare resolver keeps a bounded in-memory map for `refresh`. After a restart the supervisor resolves again from the acquisition's locator. Adding a `source` field would remove the map; it was not needed for M2.

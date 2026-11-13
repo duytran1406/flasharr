@@ -11,7 +11,7 @@ use flasharr_core::{
         events::EventBus,
         plugins::{HealthMonitor, PluginDescriptor, PluginService, PluginServiceParts},
         registry::Registry,
-        settings::SettingsService,
+        settings::{LibrarySettings, SettingsService},
     },
     domain::{
         ids::{ClientId, ProviderId},
@@ -107,7 +107,8 @@ pub async fn config_services_on(
     let repo: Arc<dyn PluginInstanceRepo> = Arc::new(SqlitePluginInstanceRepo::new(store.clone()));
     let secrets: Arc<dyn SecretStore> = Arc::new(SqliteSecretStore::new(store.clone(), key));
     let settings = SettingsService::new(Arc::new(SqliteSettingsRepo::new(store)), Arc::clone(&bus))
-        .with_section::<DownloadSettings>();
+        .with_section::<DownloadSettings>()
+        .with_section::<LibrarySettings>();
     let registry = Arc::new(Registry::new(
         plugin_descriptors(demo_plugin),
         Arc::clone(&repo),

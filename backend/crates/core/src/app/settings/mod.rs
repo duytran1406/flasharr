@@ -4,8 +4,10 @@
 //! as JSON text under its name. Secrets never live in a section: they go to the
 //! [`crate::ports::SecretStore`].
 
+mod library;
 mod sections;
 mod service;
 
+pub use library::LibrarySettings;
 pub use sections::{check_http_url, GeneralSettings, SettingsSection};
 pub use service::SettingsService;

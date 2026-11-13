@@ -1,0 +1,358 @@
+//! The placement planner: from an acquisition, its files and the settings to the
+//! list of files to put in the library, where, and how. Pure: it touches no file.
+//!
+//! Rules: `specs/placement-import.md` sections 2.1 and 2.6, with these fixes of
+//! legacy behaviour: every name is sanitised (rule 7); the folder comes from the
+//! acquisition's media, never from a file name, so a better file name arriving
+//! later cannot change the year of the folder (rule 8); a file that cannot be
+//! placed is skipped and reported instead of failing the whole pack (rule 33);
+//! only paths that really are under the download root are re-rooted for symlinks
+//! (rule 28).
+
+use std::path::{Path, PathBuf};
+
+use super::{
+    config::PlacementConfig,
+    naming::{
+        classify, episode_file_name, episode_number, is_inside, movie_file_name, movie_folder,
+        safe_relative, season_folder, series_folder, FileKind,
+    },
+};
+use crate::{
+    domain::{
+        acquisition::Acquisition,
+        media::{MediaKind, MediaRef, Target},
+        plan::Executor,
+        CoreError,
+    },
+    ports::LinkKind,
+};
+
+/// Why an acquisition has nothing to place at all. Its files stay where they are.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotApplicable {
+    /// The acquisition says nothing about what it is, for example a pasted link.
+    NoMediaInfo,
+    /// A series without an episode or a season to name the files after.
+    NoTarget,
+    /// The library root for this kind of media is not configured.
+    RootNotSet(MediaKind),
+    /// The acquisition has no files yet.
+    NoFiles,
+}
+
+/// Why one file is not placed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SkipReason {
+    /// Subtitles, images, checksums and the like.
+    NotVideo,
+    /// A sample, a trailer or an extra.
+    Extra,
+    /// A video that is not the one wanted: another file is larger.
+    NotTheMainVideo,
+    /// A video in a season pack whose name says no season and episode.
+    NoEpisodeNumber,
+    /// A video of another season than the one asked for.
+    OtherSeason { found: u32 },
+    /// Another file in the pack is the same episode and is larger.
+    DuplicateEpisode { season: u32, episode: u32 },
+}
+
+/// One file to place.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlannedMove {
+    /// Position in `Acquisition::files`.
+    pub index: usize,
+    /// The file's name in the acquisition.
+    pub name: String,
+    /// Where the file is now.
+    pub source: PathBuf,
+    /// What [`crate::ports::FileOps::place`] is given as the source. The same as
+    /// `source`, except for a symlink when a real base is configured.
+    pub link_source: PathBuf,
+    /// Where the file goes.
+    pub target: PathBuf,
+    /// The library root `target` must stay inside.
+    pub root: PathBuf,
+    pub kind: LinkKind,
+}
+
+/// A file left out, and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Skipped {
+    pub index: usize,
+    pub name: String,
+    pub reason: SkipReason,
+}
+
+/// A file whose name or target is not acceptable.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rejected {
+    pub index: usize,
+    pub name: String,
+    pub error: CoreError,
+}
+
+/// What to do with the files of one acquisition. Every file is in exactly one of
+/// the three lists.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Plan {
+    pub moves: Vec<PlannedMove>,
+    pub skipped: Vec<Skipped>,
+    pub rejected: Vec<Rejected>,
+}
+
+/// The result of planning.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlanOutcome {
+    NotApplicable(NotApplicable),
+    Plan(Plan),
+}
+
+/// The folder an acquisition's files are downloaded into, below the download
+/// root: its id. The supervisor gives this as `ClientJob::folder`, so placement
+/// finds the files again.
+pub fn download_folder(acquisition: &Acquisition) -> String {
+    super::naming::sanitize_name(acquisition.id.as_str())
+}
+
+/// Plans the placement of `acquisition`, whose files are in `source_dir`.
+pub fn plan(acquisition: &Acquisition, source_dir: &Path, config: &PlacementConfig) -> PlanOutcome {
+    let Some(media) = &acquisition.media else {
+        return PlanOutcome::NotApplicable(NotApplicable::NoMediaInfo);
+    };
+    let library = &config.library;
+    let configured = match media.kind {
+        MediaKind::Movie => &library.movies_root,
+        MediaKind::Series => &library.series_root,
+    };
+    if configured.trim().is_empty() {
+        return PlanOutcome::NotApplicable(NotApplicable::RootNotSet(media.kind));
+    }
+    if acquisition.files.is_empty() {
+        return PlanOutcome::NotApplicable(NotApplicable::NoFiles);
+    }
+    let mut builder = Builder {
+        acquisition,
+        source_dir,
+        config,
+        root: PathBuf::from(configured.trim()),
+        kind: link_kind(acquisition, config),
+        plan: Plan::default(),
+    };
+    let candidates = builder.classify_files();
+    match (media.kind, acquisition.target) {
+        (MediaKind::Movie, _) => builder.movie(media, &candidates),
+        (MediaKind::Series, Some(Target::Episode { season, episode })) => {
+            builder.episode(media, season, episode, &candidates);
+        }
+        (MediaKind::Series, Some(Target::Season { season })) => {
+            builder.season(media, season, candidates);
+        }
+        (MediaKind::Series, _) => return PlanOutcome::NotApplicable(NotApplicable::NoTarget),
+    }
+    // Every list in file order, whatever order the rules found them in.
+    builder.plan.skipped.sort_by_key(|s| s.index);
+    builder.plan.rejected.sort_by_key(|r| r.index);
+    PlanOutcome::Plan(builder.plan)
+}
+
+/// The configured link kind, except that files an external client downloads are
+/// never moved: the client keeps seeding them (rule 33).
+fn link_kind(acquisition: &Acquisition, config: &PlacementConfig) -> LinkKind {
+    let external = matches!(
+        acquisition.plan.current().map(|step| &step.executor),
+        Some(Executor::External { .. })
+    );
+    match config.library.link_kind {
+        LinkKind::Move if external => LinkKind::Symlink,
+        kind => kind,
+    }
+}
+
+/// A video file of the acquisition that may be placed.
+#[derive(Debug, Clone)]
+struct Candidate {
+    index: usize,
+    name: String,
+    relative: PathBuf,
+    ext: String,
+    size: u64,
+}
+
+struct Builder<'a> {
+    acquisition: &'a Acquisition,
+    source_dir: &'a Path,
+    config: &'a PlacementConfig,
+    root: PathBuf,
+    kind: LinkKind,
+    plan: Plan,
+}
+
+impl Builder<'_> {
+    /// Sorts the files into candidates, skipped and rejected files.
+    fn classify_files(&mut self) -> Vec<Candidate> {
+        let mut candidates = Vec::new();
+        for (index, file) in self.acquisition.files.iter().enumerate() {
+            let name = file.name.clone();
+            let relative = match safe_relative(&name) {
+                Ok(relative) => relative,
+                Err(error) => {
+                    self.plan.rejected.push(Rejected { index, name, error });
+                    continue;
+                }
+            };
+            match classify(&name) {
+                FileKind::NotVideo => self.skip(index, name, SkipReason::NotVideo),
+                FileKind::Extra => self.skip(index, name, SkipReason::Extra),
+                FileKind::Video { ext } => candidates.push(Candidate {
+                    index,
+                    name,
+                    relative,
+                    ext,
+                    size: file.size_bytes.unwrap_or(0),
+                }),
+            }
+        }
+        candidates
+    }
+
+    fn skip(&mut self, index: usize, name: String, reason: SkipReason) {
+        self.plan.skipped.push(Skipped {
+            index,
+            name,
+            reason,
+        });
+    }
+
+    /// The main video becomes `Title (Year)/Title (Year).ext`; other videos are skipped.
+    fn movie(&mut self, media: &MediaRef, candidates: &[Candidate]) {
+        let Some(main) = largest(candidates) else {
+            return;
+        };
+        self.skip_others(candidates, main);
+        let relative = movie_folder(&media.title, media.year, None).join(movie_file_name(
+            &media.title,
+            media.year,
+            &candidates[main].ext,
+        ));
+        self.add_move(&candidates[main], relative);
+    }
+
+    /// The main video becomes `Series (Year)/Season n/Series (Year) - SnnEnn.ext`.
+    fn episode(&mut self, media: &MediaRef, season: u32, episode: u32, candidates: &[Candidate]) {
+        let Some(main) = largest(candidates) else {
+            return;
+        };
+        self.skip_others(candidates, main);
+        let relative = self.episode_path(media, season, episode, &candidates[main].ext);
+        self.add_move(&candidates[main], relative);
+    }
+
+    /// Every video with an episode number of the wanted season is placed. Videos
+    /// without one, of another season, or that repeat an episode are skipped.
+    fn season(&mut self, media: &MediaRef, season: u32, candidates: Vec<Candidate>) {
+        let mut chosen: Vec<(u32, Candidate)> = Vec::new();
+        for candidate in candidates {
+            let Some((found, episode)) = episode_number(&candidate.name) else {
+                self.skip(candidate.index, candidate.name, SkipReason::NoEpisodeNumber);
+                continue;
+            };
+            if found != season {
+                let reason = SkipReason::OtherSeason { found };
+                self.skip(candidate.index, candidate.name, reason);
+                continue;
+            }
+            match chosen.iter().position(|(seen, _)| *seen == episode) {
+                None => chosen.push((episode, candidate)),
+                Some(at) if candidate.size > chosen[at].1.size => {
+                    let loser = std::mem::replace(&mut chosen[at], (episode, candidate)).1;
+                    self.skip_duplicate(loser, season, episode);
+                }
+                Some(_) => self.skip_duplicate(candidate, season, episode),
+            }
+        }
+        chosen.sort_by_key(|(_, candidate)| candidate.index);
+        for (episode, candidate) in chosen {
+            let relative = self.episode_path(media, season, episode, &candidate.ext);
+            self.add_move(&candidate, relative);
+        }
+    }
+
+    fn skip_duplicate(&mut self, candidate: Candidate, season: u32, episode: u32) {
+        let reason = SkipReason::DuplicateEpisode { season, episode };
+        self.skip(candidate.index, candidate.name, reason);
+    }
+
+    fn skip_others(&mut self, candidates: &[Candidate], keep: usize) {
+        for (at, candidate) in candidates.iter().enumerate() {
+            if at != keep {
+                let (index, name) = (candidate.index, candidate.name.clone());
+                self.skip(index, name, SkipReason::NotTheMainVideo);
+            }
+        }
+    }
+
+    fn episode_path(&self, media: &MediaRef, season: u32, episode: u32, ext: &str) -> PathBuf {
+        PathBuf::from(series_folder(&media.title, media.year))
+            .join(season_folder(season))
+            .join(episode_file_name(
+                &media.title,
+                media.year,
+                season,
+                episode,
+                ext,
+            ))
+    }
+
+    /// Adds a move to `root/relative_target`, or rejects it if that would leave the root.
+    fn add_move(&mut self, candidate: &Candidate, relative_target: PathBuf) {
+        let target = self.root.join(relative_target);
+        if !is_inside(&self.root, &target) {
+            self.plan.rejected.push(Rejected {
+                index: candidate.index,
+                name: candidate.name.clone(),
+                error: CoreError::invalid("The library path would leave the library folder."),
+            });
+            return;
+        }
+        let source = self.source_dir.join(&candidate.relative);
+        let link_source = self.link_source(&source);
+        self.plan.moves.push(PlannedMove {
+            index: candidate.index,
+            name: candidate.name.clone(),
+            source,
+            link_source,
+            target,
+            root: self.root.clone(),
+            kind: self.kind,
+        });
+    }
+
+    /// For a symlink with a real base configured: the same file as the library
+    /// manager sees it. Only a path under the download root is re-rooted.
+    fn link_source(&self, source: &Path) -> PathBuf {
+        let base = self.config.library.symlink_real_base.as_deref();
+        match (self.kind, base) {
+            (LinkKind::Symlink, Some(base)) => source
+                .strip_prefix(&self.config.download_root)
+                .map_or_else(|_| source.to_path_buf(), |rest| Path::new(base).join(rest)),
+            _ => source.to_path_buf(),
+        }
+    }
+}
+
+/// The index of the largest candidate; the first one when sizes are equal.
+fn largest(candidates: &[Candidate]) -> Option<usize> {
+    let mut best: Option<usize> = None;
+    for (at, candidate) in candidates.iter().enumerate() {
+        if best.is_none_or(|b| candidate.size > candidates[b].size) {
+            best = Some(at);
+        }
+    }
+    best
+}
+
+#[cfg(test)]
+#[path = "plan_tests.rs"]
+mod tests;
