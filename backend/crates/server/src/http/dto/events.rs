@@ -6,6 +6,9 @@
 use flasharr_core::domain::{
     acquisition::AcquisitionState,
     event::{DomainEvent, Progress},
+    ids::CandidateId,
+    release::{CacheState, Coverage},
+    search::SearchRow,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -67,6 +70,117 @@ impl From<Progress> for ProgressDto {
     }
 }
 
+/// What a release covers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export)]
+pub enum CoverageDto {
+    Movie,
+    Episodes { season: u32, episodes: Vec<u32> },
+    SeasonPack { season: u32 },
+    MultiSeason { seasons: Vec<u32> },
+    Unknown,
+}
+
+impl From<&Coverage> for CoverageDto {
+    fn from(coverage: &Coverage) -> Self {
+        match coverage {
+            Coverage::Movie => Self::Movie,
+            Coverage::Episodes { season, episodes } => Self::Episodes {
+                season: *season,
+                episodes: episodes.clone(),
+            },
+            Coverage::SeasonPack { season } => Self::SeasonPack { season: *season },
+            Coverage::MultiSeason { seasons } => Self::MultiSeason {
+                seasons: seasons.clone(),
+            },
+            Coverage::Unknown => Self::Unknown,
+        }
+    }
+}
+
+/// Whether a debrid service already holds a torrent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export)]
+pub enum CacheStateDto {
+    Unknown,
+    Cached { provider: String },
+    NotCached,
+}
+
+impl From<&CacheState> for CacheStateDto {
+    fn from(cache: &CacheState) -> Self {
+        match cache {
+            CacheState::Unknown => Self::Unknown,
+            CacheState::Cached { provider } => Self::Cached {
+                provider: provider.to_string(),
+            },
+            CacheState::NotCached => Self::NotCached,
+        }
+    }
+}
+
+/// One release in the result list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SearchRowDto {
+    pub id: String,
+    pub name: String,
+    pub coverage: CoverageDto,
+    #[ts(type = "number")]
+    pub quality: i32,
+    #[ts(type = "number | null")]
+    pub size_bytes: Option<u64>,
+    #[ts(type = "number | null")]
+    pub seeders: Option<u32>,
+    pub cache: CacheStateDto,
+    pub candidates: Vec<String>,
+    pub sources: Vec<String>,
+}
+
+impl From<&SearchRow> for SearchRowDto {
+    fn from(row: &SearchRow) -> Self {
+        Self {
+            id: row.id.to_string(),
+            name: row.name.clone(),
+            coverage: (&row.coverage).into(),
+            quality: row.quality,
+            size_bytes: row.size_bytes,
+            seeders: row.seeders,
+            cache: (&row.cache).into(),
+            candidates: row.candidates.iter().map(ToString::to_string).collect(),
+            sources: row.sources.clone(),
+        }
+    }
+}
+
+/// Where one new candidate goes in the display order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SearchPlacementDto {
+    #[ts(type = "number")]
+    pub index: usize,
+    pub candidate: String,
+}
+
+impl From<&(usize, CandidateId)> for SearchPlacementDto {
+    fn from((index, candidate): &(usize, CandidateId)) -> Self {
+        Self {
+            index: *index,
+            candidate: candidate.to_string(),
+        }
+    }
+}
+
+/// The cache answer of one candidate.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct CacheUpdateDto {
+    pub candidate: String,
+    pub cache: CacheStateDto,
+}
+
 /// Something that happened, as sent to the browser.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -87,6 +201,37 @@ pub enum EventDto {
         instance: String,
         healthy: bool,
         message: String,
+    },
+    SearchSourceStarted {
+        search: String,
+        source: String,
+        label: String,
+    },
+    SearchCandidates {
+        search: String,
+        source: String,
+        rows: Vec<SearchRowDto>,
+        placements: Vec<SearchPlacementDto>,
+    },
+    SearchSourceFinished {
+        search: String,
+        source: String,
+        #[ts(type = "number")]
+        count: usize,
+    },
+    SearchSourceFailed {
+        search: String,
+        source: String,
+        message: String,
+    },
+    SearchCacheUpdated {
+        search: String,
+        updates: Vec<CacheUpdateDto>,
+    },
+    SearchDone {
+        search: String,
+        #[ts(type = "number")]
+        total: usize,
     },
 }
 
@@ -116,6 +261,58 @@ impl From<&DomainEvent> for EventDto {
                 instance: instance.clone(),
                 healthy: *healthy,
                 message: message.clone(),
+            },
+            DomainEvent::SearchSourceStarted {
+                search,
+                source,
+                label,
+            } => Self::SearchSourceStarted {
+                search: search.to_string(),
+                source: source.to_string(),
+                label: label.clone(),
+            },
+            DomainEvent::SearchCandidates {
+                search,
+                source,
+                rows,
+                placements,
+            } => Self::SearchCandidates {
+                search: search.to_string(),
+                source: source.to_string(),
+                rows: rows.iter().map(SearchRowDto::from).collect(),
+                placements: placements.iter().map(SearchPlacementDto::from).collect(),
+            },
+            DomainEvent::SearchSourceFinished {
+                search,
+                source,
+                count,
+            } => Self::SearchSourceFinished {
+                search: search.to_string(),
+                source: source.to_string(),
+                count: *count,
+            },
+            DomainEvent::SearchSourceFailed {
+                search,
+                source,
+                message,
+            } => Self::SearchSourceFailed {
+                search: search.to_string(),
+                source: source.to_string(),
+                message: message.clone(),
+            },
+            DomainEvent::SearchCacheUpdated { search, updates } => Self::SearchCacheUpdated {
+                search: search.to_string(),
+                updates: updates
+                    .iter()
+                    .map(|(candidate, cache)| CacheUpdateDto {
+                        candidate: candidate.to_string(),
+                        cache: cache.into(),
+                    })
+                    .collect(),
+            },
+            DomainEvent::SearchDone { search, total } => Self::SearchDone {
+                search: search.to_string(),
+                total: *total,
             },
         }
     }

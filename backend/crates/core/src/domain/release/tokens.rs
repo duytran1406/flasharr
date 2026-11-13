@@ -213,8 +213,11 @@ fn split_by_separators(s: &str) -> Vec<String> {
             }
 
             let current_lower = current.to_lowercase();
-            let looks_like_episode_marker = current_lower.starts_with('e')
-                && current_lower[1..].chars().all(|ch| ch.is_ascii_digit());
+            // An episode marker must never glue to the token after it: `E18.4K`
+            // splits as E18 + 4K, and `S01E01.720p` as S01E01 + 720p. Without
+            // this, a 720p episode is parsed as one unknown token and its
+            // season and episode are lost.
+            let looks_like_episode_marker = looks_like_episode_marker(&current_lower);
 
             // Protect pattern matching H.264 or x.264 or 5.1, but do not glue
             // episode markers to quality tokens: E18.4K must split as E18 + 4K.
@@ -256,6 +259,32 @@ fn split_by_separators(s: &str) -> Vec<String> {
         }
     }
     result
+}
+
+/// Whether a token is an episode marker (`E18`, `S01E01`, `S01`).
+///
+/// The marker must not glue to what follows it, so `E18.4K` splits into E18
+/// and 4K and `S01E01.720p` into S01E01 and 720p.
+fn looks_like_episode_marker(lower: &str) -> bool {
+    // `e18`: an episode number.
+    if lower.starts_with('e') && lower.len() > 1 && lower[1..].chars().all(|ch| ch.is_ascii_digit())
+    {
+        return true;
+    }
+    // `s01e01` and `s01`: a season, with or without an episode.
+    if let Some(rest) = lower.strip_prefix('s') {
+        let digits = rest.chars().take_while(|ch| ch.is_ascii_digit()).count();
+        if digits > 0 && digits <= 2 {
+            let after = &rest[digits..];
+            if after.is_empty() || after == "e" {
+                return true;
+            }
+            if let Some(episode) = after.strip_prefix('e') {
+                return !episode.is_empty() && episode.chars().all(|ch| ch.is_ascii_digit());
+            }
+        }
+    }
+    false
 }
 
 fn is_known_dash_compound(lower: &str) -> bool {

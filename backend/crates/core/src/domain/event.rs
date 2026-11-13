@@ -5,7 +5,9 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     acquisition::AcquisitionState,
-    ids::{AcquisitionId, ClientId, SearchId},
+    ids::{AcquisitionId, CandidateId, ClientId, SearchId, SourceId},
+    release::CacheState,
+    search::SearchRow,
 };
 
 /// A stream of related events that a browser subscribes to.
@@ -63,6 +65,44 @@ pub enum DomainEvent {
         healthy: bool,
         message: String,
     },
+    /// A source of one search has been asked (search events, M3-7).
+    SearchSourceStarted {
+        search: SearchId,
+        source: SourceId,
+        label: String,
+    },
+    /// Rows arrived for one search.
+    SearchCandidates {
+        search: SearchId,
+        source: SourceId,
+        /// The rows, in display order.
+        rows: Vec<SearchRow>,
+        /// Where each new candidate goes in the display order.
+        placements: Vec<(usize, CandidateId)>,
+    },
+    /// A source of one search has answered.
+    SearchSourceFinished {
+        search: SearchId,
+        source: SourceId,
+        count: usize,
+    },
+    /// A source of one search failed or timed out.
+    SearchSourceFailed {
+        search: SearchId,
+        source: SourceId,
+        message: String,
+    },
+    /// The debrid cache answers of one search.
+    SearchCacheUpdated {
+        search: SearchId,
+        /// The candidates whose cache state changed.
+        updates: Vec<(CandidateId, CacheState)>,
+    },
+    /// Every source of one search has answered.
+    SearchDone {
+        search: SearchId,
+        total: usize,
+    },
 }
 
 impl DomainEvent {
@@ -75,6 +115,23 @@ impl DomainEvent {
             }
             Self::SettingsChanged { section } => format!("settings:{section}"),
             Self::ProviderStatusChanged { instance, .. } => format!("provider:{instance}"),
+            // Each per-source event is a one-shot step, so each gets its own
+            // item key: coalescing them would drop the "searching" state and
+            // the browser would never show a source starting (A-M3-1).
+            Self::SearchSourceStarted { search, source, .. } => {
+                format!("search:{search}:source-started:{source}")
+            }
+            Self::SearchSourceFinished { search, source, .. } => {
+                format!("search:{search}:source-finished:{source}")
+            }
+            Self::SearchSourceFailed { search, source, .. } => {
+                format!("search:{search}:source-failed:{source}")
+            }
+            Self::SearchCandidates { search, source, .. } => {
+                format!("search:{search}:rows:{source}")
+            }
+            Self::SearchCacheUpdated { search, .. } => format!("search:{search}:cache"),
+            Self::SearchDone { search, .. } => format!("search:{search}:done"),
         }
     }
 }
