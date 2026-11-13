@@ -167,7 +167,15 @@ Storage and infrastructure ports: `AcquisitionRepo`, `SettingsRepo`, `SecretStor
 
 The signatures above are sketches. The frozen ones are in `backend/crates/core/src/ports/`, and `adr/0008` lists how they differ from these sketches and why.
 
-`CatalogIndex` is a searchable index of items crawled from a source that publishes folder lists. Fshare folders use it now; it is general because you expect more file hosts.
+`CatalogIndex` is a searchable index of items crawled from a source that publishes folder lists. Fshare folders use it now; it is general because you expect more file hosts. Its shape (frozen in `core/src/ports/catalog.rs`, decided in `adr/0008`):
+
+- `upsert(&[CatalogItem])` — batch add-or-replace keyed by `(source_id, source_item_id)`.
+- `remove_missing(source, keep_ids)` — after a successful crawl, drops the source's items not named; a failed source keeps its items by default (`specs/fshare.md` rule 41, FIX).
+- `remove_source(source)` — deleting or disabling a source clears its items.
+- `search(&CatalogQuery)` — text with optional kind, year, season and episode, limit; hits carry a relevance rank. Release names are parsed in the domain (M3-2), so the index stores raw names only.
+- `has_items(source)` — existence without a search.
+
+No media-identity lookup by provider id: the legacy `folder_tmdb_map` answered that and its `tv`-always mapping hid movie results (rule 46, FIX). The `catalog_media_index` table stores the *parsed* name's values for fast season queries, not a provider mapping.
 
 Rules for ports:
 
