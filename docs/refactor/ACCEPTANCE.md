@@ -26,7 +26,7 @@ Part A holds the baseline scenarios from the milestone table in REFACTOR_PLAN se
 - **A-M2-3 Expired link.** Given a download whose direct link expires, then the engine gets a new link and continues without user action.
 - **A-M2-4 Pause, resume, cancel.** Each works from the UI, is reflected in the list within a second, and cancel removes the partial file.
 - **A-M2-5 Duplicate.** Given an acquisition for a file is active, when the same link is pasted again, then the user is told it already exists and no second download starts.
-- **A-M2-6 Folder link.** Given an Fshare folder link, then the user can choose files from it and each becomes an acquisition.
+- **A-M3-8 Folder link.** [moved from M2 as A-M2-6 at the M3 kickoff] Given an Fshare folder link, then the user can choose files from it and each becomes an acquisition.
 - **A-M2-7 Errors are named.** Given a dead link, a wrong password, or an account without quota, then the acquisition fails with a message that says which, not a generic error.
 
 ### M3. Search

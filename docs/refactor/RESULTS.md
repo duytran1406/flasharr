@@ -124,9 +124,29 @@ The staging administrator was created by the script. Its password and the API ke
 | M2-4 Store | Fork. Contract tests run against both the SQLite store and the in-memory fake | Merge `5ad637f` |
 | M2-5 Service and supervisor | Fork (restarted once after the Opus weekly limit). 77 pipeline tests, five consecutive runs, and an end-to-end test where a restarted process resumes a download from the `.part` file | Merge of `6579c47` |
 | M2-6 Placement | Fork. Naming, the planner, the real `FileOps`, and `acquisition_files` persistence | Merge `94cc732`; integrated with the supervisor in `cbb84a2` |
-| M2-7 API | In progress | |
+| M2-7 API | Main session. Ten routes: list (filter by state, origin, text; `sort=created_desc` only; cursor paging, no `total`), one row, create from a pasted link, pause, resume, cancel, retry, retry-placement, DELETE, batch with per-item results. A link no resolver claims is `422 unsupported_link` naming the host only; a duplicate is `409 conflict` with `details.existing_id`; a transition the state refuses is `409 conflict` with that state. Client-facing wire types never carry a locator or direct link. Fixed a race in `Supervisor::remove` found by the new end-to-end test: a download finishing between the load and the cancel answered 422 instead of removing the row | Commit `5e65917`, merge into `v2`. 515 Rust tests pass; `server/tests/acquisitions_api.rs` creates through the API over the real store and engine and waits for `completed` on the WebSocket |
 
-Rust tests on `v2` after the integration: 484 passed, 1 ignored (the live Fshare test).
+Rust tests on `v2` after the integration: 515 passed, 1 ignored (the live Fshare test).
+
+### Plan changes, M2-7 (2026-11-13)
+
+- `GET /api/acquisitions` answers without `total`. The frozen `AcquisitionRepo` port cannot count a filtered list without reading all of it, and the task block said to record that in `adr/0005`; it is recorded there with `sort=created_desc` as the only sort.
+- The response DTO has no plan mirror. The wip fork's draft carried the plan steps to the browser; the downloads screen and the add dialog read state, progress, files and the last error, so the plan stays internal and the DTO stays small. Add it back when a screen shows which executor is running.
+- A-M2-6 (picking files from a folder link) is not reachable in M2: `FshareResolver::handles` claims file links only, and a folder link resolves to "an Fshare folder link cannot be downloaded as a file". The scenario moves to M3-4 (folder crawling) in `ACCEPTANCE.md`.
+- An unsupported link and a duplicate are answered by the API layer before `AcquisitionService::create` runs, because `create` reports "no resolver handles it" as `Unavailable` (503) and a duplicate as a normal outcome. The route turns the first into 422 by asking `locator_for_url` first, and the second into 409.
+
+### M3 kickoff (M3-0), 2026-11-13
+
+Checked every M3 task block against `v2` after M2-7. Changes, all in `tasks/M3-search.md`:
+
+- **Every M3 scenario now has a "Must pass" line.** Before the kickoff only M3-1 had one; the 30 part B scenarios tagged M3 and the 7 part A scenarios were assigned across M3-2 to M3-10. The mapping is in the task file next to each task.
+- **A-M2-6 becomes A-M3-8** and is assigned to M3-4. An Fshare folder link is claimed by no resolver (`FshareResolver::handles` accepts file links only), so choosing files from a folder needs the catalog and the crawler.
+- `core/src/domain/release/` already exists (`model.rs`: `Release`, `ReleaseCandidate`, `Coverage`, `Resolution`, `CacheState`). M3-2 adds parsing and scoring beside those types rather than redefining them.
+- `providers/src/common/net_guard.rs` already exists with `is_disallowed_ip`, `check_resolved` and `plan_redirect` from M2-1. M3-5 adds the resolving fetch wrapper and the remaining guard tests; it does not create the file.
+- No port changes are needed in M3: `SearchSource`, `SearchQuery`, `SearchCaps`, `RawCandidate`, `MetadataProvider`, `CacheChecker` and `LibraryPort` are all frozen and sufficient. `Topic::Search { search: SearchId }` already exists.
+- Legacy test counts corrected against the code: `fshare/search.rs` has 2 tests, not 6 (the other 4 are in `season_search.rs`); the rest of the block's counts were right.
+- The lock question M3-4 asks about is already answered: `folder_cache.rs` holds a `std::sync::Mutex` over `SyncProgress` but drops the guard before any await, and the lock at line 35 is `tokio::sync::Mutex`. There is no lock held across an await to remove; Part B must still not introduce one.
+- M3-1's `store/migrations/0004_metadata_cache.sql` keeps its number, but `0003_catalog.sql` is created by M3-4, which may run before or after M3-1. The migration numbers are reserved in the order `0003` catalog, `0004` metadata cache; a task that lands second takes the next free number and says so in its commit.
 
 ### Deliberate departures from the legacy behaviour (M2)
 
