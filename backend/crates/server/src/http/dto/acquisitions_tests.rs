@@ -1,0 +1,137 @@
+//! Tests of the acquisitions wire types: what they show and what they never show.
+
+use flasharr_core::domain::{
+    acquisition::{Acquisition, AcquisitionState},
+    event::Progress,
+    ids::{AcquisitionId, ClientId, ProviderId},
+    locator::TorrentSource,
+    plan::{Executor, Plan},
+    time::Timestamp,
+};
+
+use super::*;
+
+fn acquisition() -> Acquisition {
+    let plan = Plan::new(vec![Executor::Engine {
+        client: ClientId::new("engine").unwrap(),
+        resolver: ProviderId::new("host-1").unwrap(),
+    }])
+    .unwrap();
+    Acquisition {
+        id: AcquisitionId::new("a1").unwrap(),
+        origin: Origin::Ui,
+        title: "File from host.example".to_owned(),
+        media: None,
+        target: None,
+        locator: Locator::HostedFile {
+            url: SensitiveUrl::new("https://user:pw@host.example/file/ABC?token=SECRET123"),
+        },
+        state: AcquisitionState::Downloading,
+        plan,
+        error: None,
+        created_at: Timestamp(1_000),
+        updated_at: Timestamp(2_000),
+        progress: Some(Progress {
+            done_bytes: 250,
+            total_bytes: Some(1_000),
+            bytes_per_sec: 50,
+        }),
+        files: vec![AcquisitionFile {
+            name: "movie.mkv".to_owned(),
+            size_bytes: Some(1_000),
+            placed_path: None,
+        }],
+    }
+}
+
+#[test]
+fn the_dto_shows_progress_and_never_the_link() {
+    let dto = AcquisitionDto::from(&acquisition());
+    let json = serde_json::to_string(&dto).unwrap();
+    assert!(!json.contains("SECRET123"), "{json}");
+    assert!(!json.contains("pw"), "{json}");
+    assert_eq!(dto.source.display, "https://host.example/…");
+    assert_eq!(dto.progress.unwrap().percent, Some(25.0));
+    assert_eq!(dto.state, AcquisitionStateDto::Downloading);
+    assert_eq!(dto.created_at, 1_000);
+}
+
+#[test]
+fn percent_is_absent_without_a_total_and_never_above_100() {
+    let unknown = TransferDto::from(Progress {
+        done_bytes: 5,
+        total_bytes: None,
+        bytes_per_sec: 0,
+    });
+    assert_eq!(unknown.percent, None);
+    let over = TransferDto::from(Progress {
+        done_bytes: 2_000,
+        total_bytes: Some(1_000),
+        bytes_per_sec: 0,
+    });
+    assert_eq!(over.percent, Some(100.0));
+    let empty = TransferDto::from(Progress {
+        done_bytes: 0,
+        total_bytes: Some(0),
+        bytes_per_sec: 0,
+    });
+    assert_eq!(empty.percent, None);
+}
+
+#[test]
+fn failure_reasons_and_errors_are_scrubbed_of_urls() {
+    let mut acq = acquisition();
+    acq.error = Some(CoreError::transient(
+        "GET https://cdn.example/dl/9f8e?token=SECRET123 failed. Try magnet:?xt=urn:btih:abc again",
+    ));
+    let json = serde_json::to_string(&AcquisitionDto::from(&acq)).unwrap();
+    for secret in ["SECRET123", "9f8e", "btih"] {
+        assert!(!json.contains(secret), "{secret} leaked: {json}");
+    }
+    assert!(json.contains("https://cdn.example/…"), "{json}");
+    assert!(json.contains("\"class\":\"transient\""), "{json}");
+}
+
+#[test]
+fn a_long_message_is_cut() {
+    let long = "word ".repeat(200);
+    let scrubbed = scrub_message(&long);
+    assert_eq!(scrubbed.chars().count(), MAX_MESSAGE_CHARS + 1);
+    assert!(scrubbed.ends_with('…'));
+}
+
+#[test]
+fn every_error_class_has_a_name() {
+    let cases = [
+        (CoreError::transient("t"), "transient"),
+        (
+            CoreError::rate_limited(std::time::Duration::from_secs(1), "r"),
+            "rate_limited",
+        ),
+        (CoreError::auth("a"), "auth"),
+        (CoreError::unavailable("u"), "unavailable"),
+        (CoreError::invalid("i"), "invalid"),
+        (CoreError::not_found("n"), "not_found"),
+        (CoreError::permanent("p"), "permanent"),
+    ];
+    for (error, name) in cases {
+        assert_eq!(AcquisitionErrorDto::from(&error).class, name);
+    }
+}
+
+#[test]
+fn locators_of_every_kind_have_a_safe_display() {
+    let torrent = Locator::Torrent {
+        info_hash: None,
+        source: TorrentSource::Magnet {
+            uri: SensitiveUrl::new("magnet:?xt=urn:btih:abc&tr=http://t/announce?passkey=K"),
+        },
+    };
+    assert_eq!(source_of(&torrent).display, "torrent");
+    let debrid = Locator::DebridItem {
+        provider: ProviderId::new("p").unwrap(),
+        remote_id: "12345".to_owned(),
+    };
+    assert_eq!(source_of(&debrid).kind, SourceKindDto::DebridItem);
+    assert!(!source_of(&debrid).display.contains("12345"));
+}

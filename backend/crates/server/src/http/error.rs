@@ -33,6 +33,11 @@ pub enum ErrorCode {
     /// The caller is known but may not do this, for example a WebSocket upgrade
     /// from a foreign origin (403).
     Forbidden,
+    /// The request is fine but the current state of the thing does not allow it:
+    /// pausing a finished download, adding a link that is already being fetched (409).
+    Conflict,
+    /// A pasted link that no enabled account or plugin can fetch (422).
+    UnsupportedLink,
     RateLimited,
     TemporarilyUnavailable,
     Unavailable,
@@ -43,12 +48,13 @@ impl ErrorCode {
     /// The HTTP status sent with this code.
     pub fn status(self) -> StatusCode {
         match self {
-            Self::Invalid => StatusCode::UNPROCESSABLE_ENTITY,
+            Self::Invalid | Self::UnsupportedLink => StatusCode::UNPROCESSABLE_ENTITY,
             Self::BadRequest => StatusCode::BAD_REQUEST,
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
             Self::SessionRequired | Self::AuthFailed => StatusCode::UNAUTHORIZED,
             Self::Forbidden => StatusCode::FORBIDDEN,
+            Self::Conflict => StatusCode::CONFLICT,
             Self::RateLimited => StatusCode::TOO_MANY_REQUESTS,
             Self::TemporarilyUnavailable | Self::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
             Self::Failed => StatusCode::INTERNAL_SERVER_ERROR,
@@ -102,6 +108,23 @@ impl ApiError {
     /// Nothing at this path.
     pub fn not_found(message: impl Into<String>) -> Self {
         Self::new(ErrorCode::NotFound, message)
+    }
+
+    /// The same error with `details` attached to the body.
+    #[must_use]
+    pub fn with_details(mut self, details: Value) -> Self {
+        self.details = Some(details);
+        self
+    }
+
+    /// The request conflicts with the current state of the thing it names.
+    pub fn conflict(message: impl Into<String>, details: Value) -> Self {
+        Self::new(ErrorCode::Conflict, message).with_details(details)
+    }
+
+    /// The message, for people.
+    pub fn message(&self) -> &str {
+        &self.message
     }
 
     /// The code, for tests and logging.

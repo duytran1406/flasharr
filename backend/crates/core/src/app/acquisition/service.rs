@@ -17,7 +17,7 @@ use crate::{
     domain::{
         acquisition::{Acquisition, AcquisitionState, Origin},
         ids::AcquisitionId,
-        locator::Locator,
+        locator::{Locator, SensitiveUrl},
         media::{MediaRef, Target},
         CoreError,
     },
@@ -68,6 +68,24 @@ impl AcquisitionService {
     /// The supervisor behind this service, for starting its loop.
     pub fn supervisor(&self) -> &Arc<Supervisor> {
         &self.supervisor
+    }
+
+    /// The locator for a pasted link, when some link resolver handles it.
+    ///
+    /// A folder is tried before a file. The service names no provider: it asks
+    /// every resolver whether it `handles` the locator. `None` when nothing does.
+    pub fn locator_for_url(&self, url: &str) -> Option<Locator> {
+        let resolvers = self.supervisor.providers.resolvers();
+        [
+            Locator::HostedFolder {
+                url: SensitiveUrl::new(url),
+            },
+            Locator::HostedFile {
+                url: SensitiveUrl::new(url),
+            },
+        ]
+        .into_iter()
+        .find(|locator| resolvers.iter().any(|resolver| resolver.handles(locator)))
     }
 
     /// Creates an acquisition, unless the same thing is already being fetched.

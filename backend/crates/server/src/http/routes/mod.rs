@@ -3,6 +3,7 @@
 //! [`table`] is the only place API routes are registered. The router is built
 //! from it, and the router-walk test calls every entry without a session.
 
+pub mod acquisitions;
 pub mod auth;
 #[cfg(test)]
 mod auth_tests;
@@ -75,10 +76,25 @@ where
 
 /// Every API route of this build. Later tasks append their entries here.
 pub fn table() -> Vec<RouteEntry> {
+    let mut entries = core_routes();
+    entries.extend(settings_and_plugin_routes());
+    entries.extend(acquisition_routes());
+    entries.extend(auth_routes());
+    entries
+}
+
+/// Health, capabilities and the realtime feed.
+fn core_routes() -> Vec<RouteEntry> {
     vec![
         entry(Verb::Get, "/api/health", health::health),
         entry(Verb::Get, "/api/capabilities", capabilities::capabilities),
         entry(Verb::Get, "/api/ws", crate::http::ws::upgrade),
+    ]
+}
+
+/// Typed settings sections and plugin instances.
+fn settings_and_plugin_routes() -> Vec<RouteEntry> {
+    vec![
         entry(Verb::Get, "/api/settings/:section", settings::get_section),
         entry(Verb::Put, "/api/settings/:section", settings::put_section),
         entry(Verb::Get, "/api/plugins", plugins::list_plugins),
@@ -118,6 +134,48 @@ pub fn table() -> Vec<RouteEntry> {
             "/api/providers/status",
             plugins::provider_statuses,
         ),
+    ]
+}
+
+/// The acquisitions API: the list, one row, creation and the actions on it.
+fn acquisition_routes() -> Vec<RouteEntry> {
+    vec![
+        entry(Verb::Get, "/api/acquisitions", acquisitions::list),
+        entry(Verb::Post, "/api/acquisitions", acquisitions::create),
+        entry(Verb::Post, "/api/acquisitions/batch", acquisitions::batch),
+        entry(Verb::Get, "/api/acquisitions/:id", acquisitions::get),
+        entry(Verb::Delete, "/api/acquisitions/:id", acquisitions::remove),
+        entry(
+            Verb::Post,
+            "/api/acquisitions/:id/pause",
+            acquisitions::pause,
+        ),
+        entry(
+            Verb::Post,
+            "/api/acquisitions/:id/resume",
+            acquisitions::resume,
+        ),
+        entry(
+            Verb::Post,
+            "/api/acquisitions/:id/cancel",
+            acquisitions::cancel,
+        ),
+        entry(
+            Verb::Post,
+            "/api/acquisitions/:id/retry",
+            acquisitions::retry,
+        ),
+        entry(
+            Verb::Post,
+            "/api/acquisitions/:id/retry-placement",
+            acquisitions::retry_placement,
+        ),
+    ]
+}
+
+/// Setup and the account.
+fn auth_routes() -> Vec<RouteEntry> {
+    vec![
         entry(Verb::Get, "/api/setup/status", setup::status),
         entry(Verb::Post, "/api/setup", setup::setup),
         entry(Verb::Post, "/api/auth/login", auth::login),

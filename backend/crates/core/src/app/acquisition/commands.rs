@@ -100,15 +100,30 @@ impl Supervisor {
     /// first: the client ends the transfer before anything is deleted
     /// (bug B-ACQ-17). A completed download's files are left alone.
     pub async fn remove(&self, id: &AcquisitionId) -> Result<(), CoreError> {
-        let current = self.load(id).await?;
-        let to_clean = if current.state.is_finished() {
-            current
-        } else {
-            let (before, _) = self
+        // The download can finish between the load and the cancel. Then there is
+        // nothing left to stop, so look again instead of answering `Invalid`.
+        let mut to_clean = None;
+        for _ in 0..RACE_RETRIES {
+            let current = self.load(id).await?;
+            if current.state.is_finished() {
+                to_clean = Some(current);
+                break;
+            }
+            match self
                 .change(id, "removed", AcquisitionEvent::Cancel, |_| {})
-                .await?;
-            before
-        };
+                .await
+            {
+                Ok((before, _)) => {
+                    to_clean = Some(before);
+                    break;
+                }
+                Err(error) if error.class() == &crate::domain::ErrorClass::Invalid => {}
+                Err(error) => return Err(error),
+            }
+        }
+        let to_clean = to_clean.ok_or_else(|| {
+            CoreError::transient("This download keeps changing. Try again in a moment.")
+        })?;
         if to_clean.state != AcquisitionState::Completed {
             self.remove_job(&to_clean, true).await;
         }

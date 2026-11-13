@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use super::{
-    test_support::{drain, request, Harness, ENGINE, LINK, RESOLVER},
-    CreateOutcome, NewAcquisition,
+    test_support::{drain, request, test_config, Harness, ENGINE, LINK, RESOLVER},
+    AcquisitionService, CreateOutcome, NewAcquisition, PipelineParts, Supervisor,
 };
 use crate::{
     domain::{
@@ -15,7 +15,8 @@ use crate::{
         plan::Executor,
         ErrorClass,
     },
-    ports::{AcquisitionFilter, AcquisitionRepo},
+    ports::{AcquisitionFilter, AcquisitionRepo, LinkResolver},
+    testing::{FakeLinkResolver, FixedProviders, SequentialIds},
 };
 
 #[tokio::test]
@@ -173,4 +174,44 @@ async fn get_of_an_unknown_id_is_not_found() {
     let missing = crate::domain::ids::AcquisitionId::new("nope").unwrap();
     let error = harness.service.get(&missing).await.unwrap_err();
     assert_eq!(error.class(), &ErrorClass::NotFound);
+}
+
+/// A service over resolvers that accept only the locators `handles` allows.
+fn service_with(handles: fn(&Locator) -> bool) -> AcquisitionService {
+    let harness = Harness::new();
+    let resolver = FakeLinkResolver::new(ProviderId::new(RESOLVER).unwrap()).with_handles(handles);
+    let providers = FixedProviders::new(vec![Arc::new(resolver) as Arc<dyn LinkResolver>], vec![]);
+    let parts = PipelineParts {
+        repo: harness.repo.clone(),
+        providers: Arc::new(providers),
+        placement: harness.placement.clone(),
+        bus: harness.bus.clone(),
+        clock: harness.clock.clone(),
+    };
+    let supervisor = Supervisor::new(parts, test_config());
+    AcquisitionService::new(supervisor, Arc::new(SequentialIds::new("acq")))
+}
+
+#[tokio::test]
+async fn a_pasted_link_becomes_the_locator_a_resolver_accepts() {
+    let files_only = service_with(|locator| matches!(locator, Locator::HostedFile { .. }));
+    assert_eq!(
+        files_only.locator_for_url(LINK),
+        Some(Locator::HostedFile {
+            url: SensitiveUrl::new(LINK)
+        })
+    );
+    let folders_only = service_with(|locator| matches!(locator, Locator::HostedFolder { .. }));
+    assert_eq!(
+        folders_only.locator_for_url(LINK),
+        Some(Locator::HostedFolder {
+            url: SensitiveUrl::new(LINK)
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_pasted_link_no_resolver_accepts_has_no_locator() {
+    let nothing = service_with(|_| false);
+    assert_eq!(nothing.locator_for_url(LINK), None);
 }

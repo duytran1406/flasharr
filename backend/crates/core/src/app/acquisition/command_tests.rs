@@ -355,6 +355,23 @@ async fn when_a_user_and_a_worker_change_the_same_download_one_wins_and_the_othe
 }
 
 #[tokio::test]
+async fn a_download_that_finishes_while_it_is_being_removed_is_removed_anyway() {
+    let inner = Arc::new(InMemoryAcquisitionRepo::new());
+    let racy = Arc::new(RacyRepo {
+        inner: inner.clone(),
+        steal_next_save: Mutex::new(None),
+    });
+    let harness = Harness::build(inner.clone(), Some(racy.clone()), None);
+    let id = harness.downloading().await.id;
+
+    // The transfer finishes between `remove`'s load and its cancel: there is
+    // nothing left to stop, and the row still goes.
+    *racy.steal_next_save.lock().unwrap() = Some(S::Completed);
+    harness.service.remove(&id).await.unwrap();
+    assert!(inner.get(&id).await.unwrap().is_none());
+}
+
+#[tokio::test]
 async fn a_pause_that_arrives_while_the_job_is_being_submitted_pauses_the_new_job() {
     let repo = Arc::new(InMemoryAcquisitionRepo::new());
     let inner = Arc::new(FakeDownloadClient::new(ClientId::new(ENGINE).unwrap()));
