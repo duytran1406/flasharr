@@ -15,6 +15,7 @@ use super::{
     auth_layer::SessionValidator,
     client::ClientOptions,
     error::{ApiError, ErrorCode},
+    routes::catalog::CatalogServices,
     ws::WsSettings,
 };
 use crate::bootstrap::tasks::TaskSupervisor;
@@ -56,6 +57,9 @@ pub struct AppState {
     pub client_options: Arc<ClientOptions>,
     /// The acquisition pipeline. `None` only in tests that do not need it.
     pub acquisitions: Option<Arc<AcquisitionService>>,
+    /// The catalog index, its folder sources and the sync service.
+    /// `None` only in tests that do not need it.
+    pub catalog: Option<Arc<CatalogServices>>,
 }
 
 impl AppState {
@@ -72,6 +76,7 @@ impl AppState {
             auth: None,
             client_options: Arc::new(ClientOptions::default()),
             acquisitions: None,
+            catalog: None,
         }
     }
 
@@ -112,6 +117,12 @@ impl AppState {
     /// The same state with the acquisition service.
     pub fn with_acquisitions(mut self, acquisitions: Arc<AcquisitionService>) -> Self {
         self.acquisitions = Some(acquisitions);
+        self
+    }
+
+    /// The same state with the catalog services.
+    pub fn with_catalog(mut self, catalog: Arc<CatalogServices>) -> Self {
+        self.catalog = Some(catalog);
         self
     }
 

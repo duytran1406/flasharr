@@ -8,6 +8,7 @@ pub mod auth;
 #[cfg(test)]
 mod auth_tests;
 pub mod capabilities;
+pub mod catalog;
 pub mod health;
 pub mod plugins;
 pub mod settings;
@@ -80,7 +81,23 @@ pub fn table() -> Vec<RouteEntry> {
     entries.extend(settings_and_plugin_routes());
     entries.extend(acquisition_routes());
     entries.extend(auth_routes());
+    entries.extend(catalog_routes());
     entries
+}
+
+/// The catalog API: folder sources and the sync status.
+fn catalog_routes() -> Vec<RouteEntry> {
+    vec![
+        entry(Verb::Get, "/api/catalog/sources", catalog::list_sources),
+        entry(Verb::Post, "/api/catalog/sources", catalog::add_source),
+        entry(
+            Verb::Delete,
+            "/api/catalog/sources/:id",
+            catalog::remove_source,
+        ),
+        entry(Verb::Get, "/api/catalog/sync-status", catalog::sync_status),
+        entry(Verb::Post, "/api/catalog/sync", catalog::sync_now),
+    ]
 }
 
 /// Health, capabilities and the realtime feed.

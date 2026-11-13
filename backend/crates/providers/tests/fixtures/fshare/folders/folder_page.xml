@@ -1,0 +1,22 @@
+<root>
+  <items>
+    <item>
+      <linkcode>FILE000010</linkcode>
+      <name>Series.S01E01.1080p.mkv</name>
+      <type>1</type>
+      <size>1073741824</size>
+      <mimetype>video/x-matroska</mimetype>
+      <path>/file/FILE000010</path>
+      <modified>1700001000</modified>
+    </item>
+    <item>
+      <linkcode>FILE000011</linkcode>
+      <name>Series.S01E02.1080p.mkv</name>
+      <type>1</type>
+      <size>1073741824</size>
+      <mimetype>video/x-matroska</mimetype>
+      <path>/file/FILE000011</path>
+      <modified>1700001100</modified>
+    </item>
+  </items>
+</root>

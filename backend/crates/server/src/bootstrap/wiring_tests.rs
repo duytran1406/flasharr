@@ -225,7 +225,7 @@ async fn plugin_types_and_unsaved_tests_are_available() {
     let (_, features) = call(&state, Method::GET, "/api/capabilities", None).await;
     assert_eq!(
         features["features"],
-        json!(["auth", "settings", "plugins", "acquisitions"])
+        json!(["auth", "settings", "plugins", "acquisitions", "catalog"])
     );
 }
 
@@ -250,9 +250,9 @@ async fn the_acquisition_supervisor_runs_under_the_task_supervisor_and_stops_wit
 
     let app = build(&config).await.unwrap();
 
-    // The health checks, the engine's progress ticker and settings follower, and
-    // the acquisition supervisor.
-    assert_eq!(app.supervisor.running(), 4);
+    // The health checks, the engine's progress ticker and settings follower, the
+    // acquisition supervisor, and the catalog sync.
+    assert_eq!(app.supervisor.running(), 5);
     assert!(
         app.supervisor.shutdown(Duration::from_secs(5)).await,
         "every background task, the acquisition supervisor included, stops on shutdown"

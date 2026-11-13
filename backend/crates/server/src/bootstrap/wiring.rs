@@ -24,9 +24,11 @@ use flasharr_core::{
     ports::{AcquisitionRepo, Clock, DownloadClient, PluginInstanceRepo, SecretStore},
 };
 use flasharr_engine::{follow_settings, DownloadSettings, Engine, EngineConfig, ResolverLookup};
+use flasharr_providers::fshare::folders::sync::SyncService;
 use flasharr_store::{
-    SecretKey, SqliteAcquisitionRepo, SqliteMetadataCache, SqlitePluginInstanceRepo,
-    SqliteSecretStore, SqliteSessionRepo, SqliteSettingsRepo, SqliteUserRepo, Store,
+    SecretKey, SqliteAcquisitionRepo, SqliteCatalogIndex, SqliteCatalogSourceRepo,
+    SqliteMetadataCache, SqlitePluginInstanceRepo, SqliteSecretStore, SqliteSessionRepo,
+    SqliteSettingsRepo, SqliteUserRepo, Store,
 };
 
 use super::{
@@ -40,6 +42,7 @@ use crate::{
         self,
         auth_adapters::AuthSessions,
         client::ClientOptions,
+        routes::catalog::{self, CatalogServices},
         state::{AppState, ConfigServices, EVENT_CHANNEL_CAPACITY, EVENT_RING_CAPACITY},
         ws::WsSettings,
         RouterOptions,
@@ -74,10 +77,12 @@ pub async fn build(config: &ServerConfig) -> Result<App, CoreError> {
         cookie_secure: config.cookie_secure,
     };
     let sessions = Arc::new(AuthSessions(Arc::clone(&auth)));
+    let catalog = start_catalog(&supervisor, &store)?;
     let state = AppState::new(sessions, capabilities())
         .with_config(services)
         .with_auth(auth, client_options)
         .with_acquisitions(acquisitions)
+        .with_catalog(catalog)
         .with_tasks(supervisor.clone())
         .with_ws(WsSettings {
             allowed_origins: config.cors_origins.clone(),
@@ -254,6 +259,92 @@ fn start_health_checks(supervisor: &TaskSupervisor, health: Arc<HealthMonitor>) 
     });
 }
 
+/// The catalog index and folder sources (task M3-4 part B), with the background
+/// sync task: at startup the stale "syncing" status is reset (rule 47, FIX) and
+/// the catalog re-syncs when empty or older than 24 h; afterwards it syncs
+/// daily at 01:00 (`specs/fshare.md` rule 36).
+fn start_catalog(
+    supervisor: &TaskSupervisor,
+    store: &Store,
+) -> Result<Arc<CatalogServices>, CoreError> {
+    let index = Arc::new(SqliteCatalogIndex::new(store.clone()));
+    let source_repo = Arc::new(SqliteCatalogSourceRepo::new(store.clone()));
+    let sync = Arc::new(SyncService::new(
+        Arc::clone(&source_repo),
+        Arc::clone(&index),
+    )?);
+    let services = Arc::new(CatalogServices {
+        index,
+        source_repo: Arc::clone(&source_repo),
+        sync: Arc::clone(&sync),
+    });
+    // The task reads the configured sources before each sync, so a source
+    // added through the API is picked up without a restart.
+    let runner = Arc::clone(&sync);
+    let reader = Arc::clone(&source_repo);
+    supervisor.spawn("catalog-sync", move |token| async move {
+        // Rule 47 FIX: a crash mid-sync leaves "syncing" behind; reset it.
+        runner.reset_stale_status().await;
+        if runner.is_stale().await {
+            tracing::info!("the catalog is stale; running the initial sync");
+            run_one_sync(&runner, &reader, false).await;
+        }
+        loop {
+            // Daily at ~01:00 UTC (`specs/fshare.md` rule 36).
+            let next = daily_wait();
+            tokio::select! {
+                _ = tokio::time::sleep(next) => {
+                    run_one_sync(&runner, &reader, true).await;
+                }
+                () = token.cancelled() => {
+                    tracing::debug!("the catalog sync task is stopping");
+                    return Ok(());
+                }
+            }
+        }
+    });
+    Ok(services)
+}
+
+/// Reads the configured sources and runs one sync. A source failure is
+/// recorded by the sync service, which keeps that source's previous items
+/// (rules 41 and 48).
+async fn run_one_sync(
+    sync: &Arc<SyncService<SqliteCatalogSourceRepo, SqliteCatalogIndex>>,
+    repo: &Arc<SqliteCatalogSourceRepo>,
+    incremental: bool,
+) {
+    let records = match catalog::source_records(repo).await {
+        Ok(records) => records,
+        Err(error) => {
+            tracing::error!(%error, "cannot read the catalog sources");
+            return;
+        }
+    };
+    if records.is_empty() {
+        tracing::info!("no folder sources configured; the catalog sync is skipped");
+        return;
+    }
+    if let Err(error) = sync.sync_with_mode(records, incremental).await {
+        tracing::error!(%error, "the catalog sync failed");
+    }
+}
+
+/// Time until the next 01:00 UTC.
+fn daily_wait() -> std::time::Duration {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs());
+    let secs = secs.unwrap_or(0) % 86_400;
+    let target: u64 = 3_600;
+    let remaining = if secs < target {
+        target - secs
+    } else {
+        86_400 - secs + target
+    };
+    std::time::Duration::from_secs(remaining.max(60))
+}
+
 fn demo_enabled() -> bool {
     std::env::var(demo_plugin::DEMO_PLUGIN_VAR).is_ok_and(|value| value.trim() == "1")
 }
@@ -265,6 +356,7 @@ fn capabilities() -> Vec<String> {
         "settings".to_owned(),
         "plugins".to_owned(),
         "acquisitions".to_owned(),
+        "catalog".to_owned(),
     ]
 }
 

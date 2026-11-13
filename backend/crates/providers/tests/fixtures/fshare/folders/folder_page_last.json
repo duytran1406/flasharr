@@ -1,0 +1,14 @@
+{
+  "items": [
+    {
+      "linkcode": "FILE000003",
+      "name": "Another.Movie.2023.720p.mkv",
+      "type": "1",
+      "size": "4294967296",
+      "mimetype": "video/x-matroska",
+      "path": "/file/FILE000003",
+      "modified": 1700000300
+    }
+  ],
+  "_links": {}
+}

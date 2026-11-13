@@ -29,6 +29,11 @@ pub static MIGRATIONS: &[Migration] = &[
         sql: include_str!("../migrations/0002_acquisitions.sql"),
     },
     Migration {
+        version: 3,
+        name: "catalog",
+        sql: include_str!("../migrations/0003_catalog.sql"),
+    },
+    Migration {
         version: 4,
         name: "metadata_cache",
         sql: include_str!("../migrations/0004_metadata_cache.sql"),

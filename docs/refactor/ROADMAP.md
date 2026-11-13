@@ -97,6 +97,7 @@ M8-1 full acceptance and a soak of at least a day on staging. M8-2 security revi
 | Sonarr and Radarr access for the tag-limited test | M5-6 | None; M5 cannot be proven without it |
 | D7 Tailwind, D8 `core-ui` | M7-2, M8-4 | Remove Tailwind; keep `core-ui` as its own package |
 | Go-ahead for the production cutover | M8-5 | No cutover |
+| **Review: `regex = "1"` added to `flasharr-core` in M3-2.** The task rule says to stop and ask; it was added with GUIDELINE rule 6 complied with (recorded in RESULTS.md). No other crate needed it; the dependency is not new to the workspace. Confirm it stays or ask to remove it. | Merged, review only | Keep (no alternative without five hand-written parsers) |
 
 ## Known gaps carried forward
 
