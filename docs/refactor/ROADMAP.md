@@ -8,8 +8,9 @@ Where the v2 rewrite stands and what to do next, in order. Written 2026-11-13 af
 |---|---|
 | M0 Ground rules | Done. Workspace, guard script, CI file, staging deploy, 8 decision records, 9 specs, a list of 182 bugs, 185 acceptance scenarios (46 baseline, 139 from the bug list) |
 | M1 Walking skeleton | Done and proven on staging at commit `f463f31`: setup, login, typed settings with encrypted secrets, plugin registry, WebSocket feed, generated API types, new login and settings screens |
-| M2 Fshare download | **In progress.** Merged and integrated: M2-1 Fshare plugin, M2-3 download engine, M2-4 acquisition store, M2-5 service and supervisor, M2-6 placement. **Left: M2-7 API, M2-8 screens, M2-9 staging check** |
-| M3 to M8 | Not started. Task blocks exist, written before the code; each milestone's kickoff task corrects them |
+| M2 Fshare download | Done except the staging check: M2-1 Fshare plugin, M2-3 download engine, M2-4 acquisition store, M2-5 service and supervisor, M2-6 placement, M2-7 API, M2-8 screens all merged. M2-9 (staging check) is blocked on an Fshare account; see "Waiting on the user" |
+| M3 Search | **In progress.** Merged: M3-1 TMDB/TVDB, M3-2 release parsing, M3-3 Fshare search, M3-4 catalog store and crawler, M3-5 Prowlarr, M3-6 Stremio, M3-9a results screen design (spec + mock). Running: M3-7 search service. Left: M3-8 search API, M3-9b results screen build, M3-10 staging check (blocked on staging credentials) |
+| M4 to M8 | Not started. Task blocks exist, written before the code; each milestone's kickoff task corrects them |
 
 Baseline on `v2`, from `scripts/check-all.sh --frontend`: 484 Rust tests pass (1 ignored: the live Fshare test), API types up to date, architecture guard ok, 63 frontend tests pass, `svelte-check` 0 errors and 5 warnings (all in files this work did not touch).
 
@@ -35,7 +36,9 @@ Only M1 and M2 have every scenario assigned to a task (the "Must pass" lines in 
 
 Task blocks: `tasks/M2-fshare-download.md`. Exit criteria at the top of that file.
 
-### M2-7 Acquisitions API
+**M2-7 and M2-8 are merged.** The details below are kept as the record of the decisions taken, not as work to do. M2-9 is the only part of M2 left.
+
+### M2-7 Acquisitions API (done)
 
 Build on a fresh branch from `v2`: `git switch -c v2-M2-7-api v2`. Decisions already taken for it:
 
@@ -49,7 +52,7 @@ Reusable from the stopped fork: `git show wip/m2-7-api-stopped --stat`. Take `Ac
 
 Open point to settle here: scenario A-M2-6 (the user picks files from an Fshare folder link). Find out what a folder link does end to end today. If choosing files needs the folder crawler, move A-M2-6 to M3 (task M3-4) in `ACCEPTANCE.md` and say so in `RESULTS.md`.
 
-### M2-8 Downloads screens
+### M2-8 Downloads screens (done)
 
 Depends on M2-7 (it uses the generated types). The store loads one page over HTTP and applies events through a pure reducer; `resync` reloads. Sorting and filtering are server-side. One view-model feeds the table and the mobile view. The add-download dialog takes an Fshare link. Delete the legacy downloads stores once nothing imports them, and shrink the allowlists to match. Must pass B-RT-04, B-RT-11, B-RT-13 (subscriber side). Verify with `scripts/check-all.sh --frontend` and a browser walk (a headless Chromium walk was done for M1; see `RESULTS.md`).
 
@@ -65,6 +68,10 @@ Depends on M2-7 (it uses the generated types). The store loads one page over HTT
 ## Step 2: M3 search (`tasks/M3-search.md`, 12 tasks)
 
 Goal on staging: search a title, watch results arrive per source, grab one. Kickoff first. The adapter lane (TMDB and TVDB M3-1, Prowlarr M3-5, Stremio M3-6) can run in parallel after M3-2. M3-9a, the results screen design, is done in the main session with the user's three complaints in front of you: confusing grouping and order, results arriving all at once, layout.
+
+**State.** Merged: M3-1, M3-2, M3-3, M3-4 (both parts), M3-5, M3-6, M3-9a. Running: M3-7 (search service; fork agent, branch `v2-M3-7-search-service`). Left: M3-8 (search API), M3-9b (results screen build, depends on M3-8 and M3-9a), M3-10 (staging check, blocked on staging credentials). M3-8 and M3-9b can start as soon as M3-7 lands.
+
+**Left to settle in M3-8 or later.** The M3-3 season planner still parses episode markers in its own module (`fshare/search/markers.rs`); M3-2's domain parser has landed, but it exposes no "all markers in a name" API, and the planner's rule-54 ambiguity check needs one. Either add that API to `core/src/domain/release/` or record why the planner keeps its own. Do it before M3-7's grouping rules depend on marker semantics.
 
 Watch-outs: in production logs every Prowlarr and Stremio phase ended at 20,0xx ms and all 189 Newznab searches returned nothing (`evidence/2026-11-11-production-and-tests.md`); the cause of the Prowlarr half was never measured. The first thing M3-5 does is time a Prowlarr search from staging with its own key. The acquisition rule "one current task per movie or episode" (`specs/acquisition.md` rule 43) needs a port addition and a decision record before M5.
 
