@@ -1,0 +1,1232 @@
+<title>Search Results Mock</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+
+<style>
+/*
+  Layout: a review bench around the real dialog. Toolbar on top, the dialog
+  itself centred in a stage that can shrink to a 390px phone frame.
+  Palette and type come from the app's own Cyber-Dark tokens
+  (core-ui/styles/tokens.css), so the mock reads as the product, not as a pitch.
+*/
+:root {
+  color-scheme: dark;
+  --bg: #010203;
+  --panel: #050810;
+  --panel-2: #0a0c12;
+  --panel-3: #0e1018;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-2: rgba(255, 255, 255, 0.14);
+  --fg: #e2e8f0;
+  --fg-2: #94a3b8;
+  --fg-3: #718096;
+  --cyan: #00f3ff;
+  --cyan-dim: rgba(0, 243, 255, 0.14);
+  --green: #22c55e;
+  --red: #ff5252;
+  --gold: #ffb700;
+  --violet: #8b5cf6;
+  --body: "Inter", system-ui, -apple-system, sans-serif;
+  --head: "Outfit", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--body);
+  font-size: 14px;
+  line-height: 1.45;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 24px 48px;
+}
+
+.wrap { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+
+.caption { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
+.caption h1 {
+  margin: 0;
+  font: 600 17px/1.2 var(--head);
+  letter-spacing: 0.01em;
+}
+.caption p { margin: 0; color: var(--fg-3); font-size: 12.5px; }
+.caption code { font-family: var(--mono); color: var(--fg-2); font-size: 11.5px; }
+
+/* ---- bench toolbar ---- */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+.group { display: flex; align-items: center; gap: 6px; }
+.group > .label {
+  font-size: 10.5px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--fg-3);
+  margin-right: 2px;
+}
+.seg {
+  display: flex;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+}
+.seg button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--fg-2);
+  font: 600 12px var(--body);
+  padding: 7px 12px;
+  min-height: 34px;
+  cursor: pointer;
+}
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--cyan-dim); color: var(--cyan); }
+.seg button:hover { color: var(--fg); }
+.seg button:focus-visible, .btn:focus-visible, .chip:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+
+.btn {
+  appearance: none;
+  border: 1px solid var(--line-2);
+  background: var(--panel-2);
+  color: var(--fg);
+  font: 600 12px var(--body);
+  padding: 7px 14px;
+  min-height: 34px;
+  cursor: pointer;
+}
+.btn:hover { border-color: rgba(0, 243, 255, 0.5); color: var(--cyan); }
+.btn.primary { border-color: rgba(0, 243, 255, 0.5); color: var(--cyan); background: var(--cyan-dim); }
+.spacer { flex: 1 1 20px; }
+
+/* ---- stage ---- */
+.stage { display: flex; justify-content: center; }
+.stage.phone .dialog { width: 390px; max-width: 100%; }
+
+.dialog {
+  width: 100%;
+  max-width: 1000px;
+  container-type: inline-size;
+  background: linear-gradient(180deg, rgba(10, 12, 18, 0.98), rgba(5, 8, 16, 0.98));
+  border: 1px solid var(--line-2);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7), 0 0 40px rgba(0, 243, 255, 0.06);
+  display: flex;
+  flex-direction: column;
+  min-height: 520px;
+}
+
+.dlg-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 16px 0;
+}
+.dlg-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.dlg-title .eyebrow {
+  font: 600 10px var(--mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--fg-3);
+}
+.dlg-title h2 {
+  margin: 0;
+  font: 600 19px/1.2 var(--head);
+  overflow-wrap: anywhere;
+}
+.dlg-title .sub { color: var(--fg-2); font-size: 12.5px; }
+.dlg-close {
+  margin-left: auto;
+  appearance: none;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--fg-2);
+  width: 32px; height: 32px;
+  cursor: pointer;
+  font-size: 15px;
+  line-height: 1;
+}
+.dlg-close:hover { color: var(--fg); border-color: var(--line-2); }
+
+/* ---- status region ---- */
+.status { padding: 14px 16px 0; }
+.status-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 8px;
+}
+.src {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  min-width: 0;
+}
+.dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--fg-3); }
+.src[data-state="searching"] .dot { background: var(--cyan); animation: pulse 1.1s ease-in-out infinite; }
+.src[data-state="done"] .dot { background: var(--green); }
+.src[data-state="failed"] .dot { background: var(--red); }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+
+.src .nm { font-weight: 600; font-size: 12px; white-space: nowrap; }
+.src .st {
+  margin-left: auto;
+  font: 500 11px var(--mono);
+  color: var(--fg-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.src[data-state="searching"] .st { color: var(--cyan); }
+.src[data-state="done"] .st { color: var(--fg-2); }
+.src[data-state="failed"] .st { color: var(--red); }
+
+.session-line {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--fg-2);
+}
+.session-line strong { color: var(--fg); font-weight: 600; }
+.session-line .spinner {
+  width: 12px; height: 12px; flex: none;
+  border: 2px solid rgba(0, 243, 255, 0.25);
+  border-top-color: var(--cyan);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+.session-line.complete .spinner { display: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ---- controls ---- */
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  align-items: center;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.chips-filter { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.chip {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--fg-2);
+  font: 600 11px var(--body);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.chip b { font-family: var(--mono); font-weight: 600; color: var(--fg-3); font-size: 10.5px; }
+.chip[aria-pressed="true"] { color: var(--cyan); border-color: rgba(0, 243, 255, 0.5); background: var(--cyan-dim); }
+.chip[aria-pressed="true"] b { color: var(--cyan); }
+.chip:hover { color: var(--fg); }
+
+.sort { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.sort label { font-size: 10.5px; letter-spacing: 0.09em; text-transform: uppercase; color: var(--fg-3); }
+.sort select {
+  appearance: none;
+  background: var(--panel-2);
+  color: var(--fg);
+  border: 1px solid var(--line);
+  font: 500 12px var(--body);
+  padding: 6px 26px 6px 9px;
+  min-height: 30px;
+  cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, var(--fg-3) 50%), linear-gradient(135deg, var(--fg-3) 50%, transparent 50%);
+  background-position: calc(100% - 13px) 13px, calc(100% - 8px) 13px;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
+
+/* ---- results ---- */
+.results { padding: 12px 16px 16px; display: flex; flex-direction: column; gap: 8px; }
+.list { display: flex; flex-direction: column; gap: 8px; }
+
+.row {
+  position: relative;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  padding: 11px 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px 14px;
+  align-items: start;
+}
+.row::before {
+  content: "";
+  position: absolute;
+  left: 0; top: 0; bottom: 0;
+  width: 2px;
+  background: var(--cyan);
+  opacity: 0;
+}
+.row.new::before { animation: arrive 2.4s ease-out forwards; }
+@keyframes arrive { 0% { opacity: 1; } 70% { opacity: 0.8; } 100% { opacity: 0; } }
+
+.row-main { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.name-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+.name {
+  margin: 0;
+  font: 600 13px/1.35 var(--body);
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+.pack {
+  font: 600 9.5px var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--gold);
+  border: 1px solid rgba(255, 183, 0, 0.35);
+  background: rgba(255, 183, 0, 0.08);
+  padding: 1px 5px;
+  white-space: nowrap;
+}
+
+.badges { display: flex; flex-wrap: wrap; gap: 4px; }
+.badge {
+  font: 600 10px var(--mono);
+  letter-spacing: 0.04em;
+  padding: 1px 5px;
+  border: 1px solid var(--line-2);
+  color: var(--fg-2);
+  white-space: nowrap;
+}
+.badge.q { color: var(--cyan); border-color: rgba(0, 243, 255, 0.4); }
+.badge.dv { color: var(--violet); border-color: rgba(139, 92, 246, 0.4); }
+.badge.hdr { color: var(--gold); border-color: rgba(255, 183, 0, 0.35); }
+.badge.sub { color: var(--green); border-color: rgba(34, 197, 94, 0.35); }
+
+.signals {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  font: 500 11.5px var(--mono);
+  color: var(--fg-2);
+  font-variant-numeric: tabular-nums;
+}
+.signals .sep { color: var(--fg-3); opacity: 0.6; }
+.signals .low { color: var(--red); }
+
+.chips-src { display: flex; flex-wrap: wrap; gap: 4px; }
+.srcchip {
+  font: 600 9.5px var(--mono);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border: 1px solid var(--line-2);
+  color: var(--fg-2);
+  white-space: nowrap;
+}
+.srcchip.torbox { color: var(--green); border-color: rgba(34, 197, 94, 0.35); }
+.srcchip.torbox.partial { color: var(--gold); border-color: rgba(255, 183, 0, 0.35); }
+.srcchip.torbox.unknown { color: var(--fg-3); }
+
+.actions { display: flex; gap: 6px; align-items: center; }
+.btn-sm {
+  appearance: none;
+  min-height: 30px;
+  padding: 5px 11px;
+  border: 1px solid var(--line-2);
+  background: transparent;
+  color: var(--fg);
+  font: 600 11.5px var(--body);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.btn-sm:hover { border-color: rgba(0, 243, 255, 0.5); color: var(--cyan); }
+.btn-sm.grab { border-color: rgba(0, 243, 255, 0.5); color: var(--cyan); background: var(--cyan-dim); }
+.btn-sm.grab:hover { background: rgba(0, 243, 255, 0.2); }
+.btn-sm.grab[disabled] { color: var(--fg-3); border-color: var(--line); background: transparent; cursor: default; }
+
+.grab-note {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: 500 11.5px var(--mono);
+  color: var(--green);
+}
+.grab-note::before { content: "✓"; }
+
+.details-panel {
+  grid-column: 1 / -1;
+  border-top: 1px solid var(--line);
+  padding-top: 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.details-panel .dt {
+  font: 600 9.5px var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-3);
+}
+.offer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  font-size: 11.5px;
+  color: var(--fg-2);
+  padding: 4px 0;
+}
+.offer .oname { overflow-wrap: anywhere; color: var(--fg-2); }
+.offer .ometa { font-family: var(--mono); font-size: 11px; color: var(--fg-3); white-space: nowrap; }
+
+/* ---- coverage strip ---- */
+.coverage {
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.coverage .ct {
+  font: 600 9.5px var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-3);
+}
+.cov-row { display: flex; flex-wrap: wrap; gap: 5px; }
+.cov {
+  font: 600 10.5px var(--mono);
+  padding: 3px 7px;
+  border: 1px solid var(--line);
+  color: var(--fg-3);
+}
+.cov.file { color: var(--cyan); border-color: rgba(0, 243, 255, 0.45); background: var(--cyan-dim); }
+.cov.pack { color: var(--gold); border-color: rgba(255, 183, 0, 0.35); }
+.cov.missing { color: var(--red); border-color: rgba(255, 82, 82, 0.4); }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 11px; color: var(--fg-3); }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+.legend i { width: 8px; height: 8px; display: inline-block; border: 1px solid currentColor; }
+
+.empty {
+  padding: 28px 12px;
+  text-align: center;
+  color: var(--fg-3);
+  font-size: 12.5px;
+  border: 1px dashed var(--line-2);
+}
+
+/* ---- narrow frame (phone) ---- */
+@container (max-width: 560px) {
+  .dlg-head { padding: 13px 12px 0; }
+  .dlg-title h2 { font-size: 16.5px; }
+  .status { padding: 12px 12px 0; }
+  .status-grid { grid-template-columns: 1fr 1fr; }
+  .controls { padding: 10px 12px; }
+  .sort { margin-left: 0; width: 100%; }
+  .sort select { flex: 1; }
+  .results { padding: 10px 12px 14px; }
+  .row { grid-template-columns: minmax(0, 1fr); }
+  .actions { width: 100%; }
+  .actions .btn-sm { flex: 1; }
+  .signals { font-size: 11px; }
+  .offer { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 520px) {
+  .toolbar { padding: 8px 10px; }
+  .spacer { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .src[data-state="searching"] .dot,
+  .session-line .spinner { animation: none; }
+  .row.new::before { animation: none; opacity: 0.9; }
+}
+</style>
+
+<div class="wrap">
+  <div class="caption">
+    <h1>Search results dialog — clickable mock</h1>
+    <p>M3-9a · companion to <code>docs/refactor/specs/search-results-screen.md</code></p>
+  </div>
+
+  <div class="toolbar" role="toolbar" aria-label="Mock controls">
+    <div class="group">
+      <span class="label">Search</span>
+      <div class="seg" id="scenarios">
+        <button type="button" data-scn="movie" aria-pressed="true">Movie</button>
+        <button type="button" data-scn="episode" aria-pressed="false">Episode</button>
+        <button type="button" data-scn="season" aria-pressed="false">Season</button>
+      </div>
+    </div>
+    <div class="group">
+      <span class="label">Width</span>
+      <div class="seg" id="widths">
+        <button type="button" data-w="desktop" aria-pressed="true">Desktop</button>
+        <button type="button" data-w="phone" aria-pressed="false">Phone</button>
+      </div>
+    </div>
+    <div class="spacer"></div>
+    <button type="button" class="btn primary" id="replay">Replay arrival</button>
+  </div>
+
+  <div class="stage" id="stage">
+    <div class="dialog" role="dialog" aria-modal="false" aria-labelledby="dlg-title">
+      <div class="dlg-head">
+        <div class="dlg-title">
+          <span class="eyebrow" id="dlg-eyebrow">SEARCH · MOVIE</span>
+          <h2 id="dlg-title">Dune: Part Two</h2>
+          <span class="sub" id="dlg-sub">2024 · TMDB 693134</span>
+        </div>
+        <button type="button" class="dlg-close" aria-label="Close search" title="Close search (stops the session)">✕</button>
+      </div>
+
+      <div class="status">
+        <div class="status-grid" id="status-grid"></div>
+        <div class="session-line" id="session-line"></div>
+      </div>
+
+      <div class="controls">
+        <div class="chips-filter" id="filters" role="group" aria-label="Filter by source"></div>
+        <div class="sort">
+          <label for="sort">Sort</label>
+          <select id="sort">
+            <option value="best">Best (server order)</option>
+            <option value="size">Size</option>
+            <option value="seeders">Seeders</option>
+            <option value="cache">Cached first</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="results">
+        <div class="list" id="list"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  "use strict";
+
+  const SOURCE_LABEL = { fshare: "Fshare", prowlarr: "Prowlarr", stremio: "Stremio", torbox: "TorBox" };
+
+  const SCENARIOS = {
+    movie: {
+      eyebrow: "SEARCH · MOVIE",
+      title: "Dune: Part Two",
+      sub: "2024 · TMDB 693134 · 7 releases from 3 sources",
+      sources: [
+        { id: "fshare", name: "Fshare", results: 2, done: 1180 },
+        { id: "prowlarr", name: "Prowlarr", results: 4, done: 1420 },
+        { id: "stremio", name: "Stremio", results: 2, done: 1900 },
+        { id: "torbox", name: "TorBox", results: 6, done: 2150, cache: true },
+      ],
+      groups: [
+        {
+          id: "m1",
+          name: "Dune.Part.Two.2024.2160p.UHD.BluRay.REMUX.DV.HDR.HEVC.TrueHD.7.1.Atmos-FraMeSToR",
+          badges: [["2160p", "q"], ["REMUX", ""], ["DV", "dv"], ["HDR", "hdr"], ["Atmos 7.1", ""]],
+          size: "78.4 GB", sizeBytes: 84180000000, seeders: 142, match: "Exact match",
+          sources: ["fshare", "prowlarr", "torbox"], cache: "cached",
+          offers: [
+            ["Fshare", "Dune.Part.Two.2024.2160p.UHD.BluRay.REMUX-FraMeSToR.mkv", "fshare.vn · folder 2160p"],
+            ["Prowlarr", "Dune.Part.Two.2024.2160p.UHD.BluRay.REMUX-FraMeSToR", "TorrentLeech · 142 seed"],
+            ["TorBox", "TorBox cache hit", "cached 4 days ago"],
+          ],
+        },
+        {
+          id: "m2",
+          name: "Dune.Part.Two.2024.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265",
+          badges: [["2160p", "q"], ["WEB-DL", ""], ["DV", "dv"], ["HDR", "hdr"], ["Atmos", ""]],
+          size: "24.1 GB", sizeBytes: 25870000000, seeders: 318, match: "Exact match",
+          sources: ["prowlarr", "torbox"], cache: "cached",
+          offers: [
+            ["Prowlarr", "Dune.Part.Two.2024.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265", "1337x · 318 seed"],
+            ["TorBox", "TorBox cache hit", "cached 2 days ago"],
+          ],
+        },
+        {
+          id: "m3",
+          name: "Dune.Part.Two.2024.2160p.WEB-DL.H.265-NTb",
+          badges: [["2160p", "q"], ["WEB-DL", ""], ["H.265", ""]],
+          size: "19.6 GB", sizeBytes: 21040000000, seeders: 64, match: "Exact match",
+          sources: ["stremio"], cache: "unknown",
+          offers: [["Stremio", "Torrentio · Dune.Part.Two.2024.2160p.WEB-DL.H.265-NTb", "64 seed"]],
+        },
+        {
+          id: "m4",
+          name: "Dune.Part.Two.2024.1080p.BluRay.x264.DTS-HD.MA.7.1",
+          badges: [["1080p", "q"], ["BluRay", ""], ["x264", ""]],
+          size: "14.2 GB", sizeBytes: 15248000000, seeders: 0, match: "Alias match",
+          sources: ["fshare"], cache: "unknown",
+          offers: [["Fshare", "Dune.Phan.Hai.2024.1080p.BluRay.x264.mkv", "fshare.vn · folder 1080p"]],
+        },
+        {
+          id: "m5",
+          name: "Dune.Part.Two.2024.1080p.WEB-DL.DDP5.1.H.264",
+          badges: [["1080p", "q"], ["WEB-DL", ""], ["H.264", ""]],
+          size: "9.8 GB", sizeBytes: 10523000000, seeders: 806, match: "Exact match",
+          sources: ["prowlarr", "stremio", "torbox"], cache: "partial",
+          offers: [
+            ["Prowlarr", "Dune.Part.Two.2024.1080p.WEB-DL.DDP5.1.H.264", "RARBG · 806 seed"],
+            ["Stremio", "Torrentio · Dune.Part.Two.2024.1080p.WEB-DL", "806 seed"],
+            ["TorBox", "partially cached", "2 of 3 files present"],
+          ],
+        },
+        {
+          id: "m6",
+          name: "Dune.Part.Two.2024.1080p.BluRay.x264-Vietsub",
+          badges: [["1080p", "q"], ["BluRay", ""], ["x264", ""], ["SUB", "sub"]],
+          size: "3.1 GB", sizeBytes: 3329000000, seeders: 0, match: "Alias match",
+          sources: ["fshare"], cache: "unknown",
+          offers: [["Fshare", "Dune.Hanh.Tinh.Cat.2.2024.Vietsub.mkv", "fshare.vn · folder Vietsub"]],
+        },
+        {
+          id: "m7",
+          name: "Dune.Part.Two.2024.HDCAM.x264.AAC",
+          badges: [["CAM", "q"], ["x264", ""]],
+          size: "1.8 GB", sizeBytes: 1932735283, seeders: 12, match: "Exact match",
+          sources: ["prowlarr"], cache: "unknown",
+          offers: [["Prowlarr", "Dune.Part.Two.2024.HDCAM.x264.AAC", "ExtraTorrent · 12 seed"]],
+        },
+      ],
+    },
+
+    episode: {
+      eyebrow: "SEARCH · EPISODE",
+      title: "Severance",
+      sub: "S02E03 · 2025 · TMDB 95396 · TVDB 371980",
+      sources: [
+        { id: "fshare", name: "Fshare", results: 1, done: 1080 },
+        { id: "prowlarr", name: "Prowlarr", results: 3, done: 1360 },
+        { id: "stremio", name: "Stremio", results: 0, done: 5000, state: "failed", reason: "timed out after 5 s — Torrentio addon" },
+        { id: "torbox", name: "TorBox", results: 5, done: 2040, cache: true },
+      ],
+      groups: [
+        {
+          id: "e1",
+          name: "Severance.S02E03.2160p.ATVP.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265",
+          badges: [["2160p", "q"], ["WEB-DL", ""], ["DV", "dv"], ["HDR", "hdr"], ["Atmos", ""]],
+          size: "8.4 GB", sizeBytes: 9020000000, seeders: 221, match: "Exact match",
+          sources: ["fshare", "prowlarr", "torbox"], cache: "cached",
+          offers: [
+            ["Fshare", "Severance.S02E03.2160p.ATVP.WEB-DL.mkv", "fshare.vn · folder Severance S02"],
+            ["Prowlarr", "Severance.S02E03.2160p.ATVP.WEB-DL.DV.HDR.H.265", "TorrentLeech · 221 seed"],
+            ["TorBox", "TorBox cache hit", "cached 1 day ago"],
+          ],
+        },
+        {
+          id: "e2",
+          name: "Severance.S02E03.1080p.ATVP.WEB-DL.DDP5.1.Atmos.H.264",
+          badges: [["1080p", "q"], ["WEB-DL", ""], ["Atmos", ""], ["H.264", ""]],
+          size: "3.2 GB", sizeBytes: 3435973837, seeders: 512, match: "Exact match",
+          sources: ["prowlarr", "stremio", "torbox"], cache: "cached",
+          offers: [
+            ["Prowlarr", "Severance.S02E03.1080p.ATVP.WEB-DL.DDP5.1.Atmos.H.264", "1337x · 512 seed"],
+            ["Stremio", "Torrentio · Severance S02E03 1080p", "512 seed"],
+            ["TorBox", "TorBox cache hit", "cached today"],
+          ],
+        },
+        {
+          id: "e3",
+          name: "Severance.S02E01-S02E04.2160p.ATVP.WEB-DL.DDP5.1.DV.HDR.H.265",
+          pack: "SEASON PACK · covers S02E03",
+          badges: [["2160p", "q"], ["WEB-DL", ""], ["DV", "dv"], ["HDR", "hdr"]],
+          size: "34.7 GB", sizeBytes: 37270000000, seeders: 96, match: "Exact match",
+          sources: ["prowlarr", "torbox"], cache: "partial",
+          offers: [
+            ["Prowlarr", "Severance.S02E01-S02E04.2160p.ATVP.WEB-DL", "TorrentLeech · 96 seed"],
+            ["TorBox", "partially cached", "S02E01–E02 present"],
+          ],
+        },
+        {
+          id: "e4",
+          name: "Severance.S02.2160p.ATVP.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265",
+          pack: "SEASON PACK · covers S02E03",
+          badges: [["2160p", "q"], ["WEB-DL", ""], ["DV", "dv"], ["HDR", "hdr"], ["Atmos", ""]],
+          size: "62.8 GB", sizeBytes: 67430000000, seeders: 303, match: "Exact match",
+          sources: ["prowlarr", "torbox"], cache: "cached",
+          offers: [
+            ["Prowlarr", "Severance.S02.2160p.ATVP.WEB-DL.DDP5.1.Atmos", "TorrentLeech · 303 seed"],
+            ["TorBox", "TorBox cache hit", "cached 5 days ago"],
+          ],
+        },
+        {
+          id: "e5",
+          name: "Severance.S02E03.720p.WEB-DL.AAC2.0.H.264-Vietsub",
+          badges: [["720p", "q"], ["WEB-DL", ""], ["SUB", "sub"]],
+          size: "1.1 GB", sizeBytes: 1181116006, seeders: 0, match: "Alias match",
+          sources: ["fshare"], cache: "unknown",
+          offers: [["Fshare", "Severance.S02E03.720p.Vietsub.mkv", "fshare.vn · folder Vietsub"]],
+        },
+        {
+          id: "e6",
+          name: "Severance.S02E03.1080p.WEB.H264-CAKES",
+          badges: [["1080p", "q"], ["WEB", ""], ["H.264", ""]],
+          size: "2.6 GB", sizeBytes: 2791728742, seeders: 38, match: "Exact match",
+          sources: ["stremio"], cache: "unknown",
+          offers: [["Stremio", "Torrentio · Severance S02E03 1080p WEB", "38 seed"]],
+        },
+      ],
+    },
+
+    season: {
+      eyebrow: "SEARCH · SEASON",
+      title: "Severance",
+      sub: "Season 2 · 2025 · 10 episodes · TMDB 95396",
+      sources: [
+        { id: "fshare", name: "Fshare", results: 1, done: 1220 },
+        { id: "prowlarr", name: "Prowlarr", results: 2, done: 1490 },
+        { id: "stremio", name: "Stremio", results: 2, done: 1980 },
+        { id: "torbox", name: "TorBox", results: 4, done: 2210, cache: true },
+      ],
+      coverage: [
+        ["E01", "file"], ["E02", "file"], ["E03", "file"], ["E04", "pack"], ["E05", "pack"],
+        ["E06", "file"], ["E07", "file"], ["E08", "pack"], ["E09", "missing"], ["E10", "missing"],
+      ],
+      groups: [
+        {
+          id: "s1",
+          name: "Severance.S02.2160p.ATVP.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265",
+          pack: "SEASON PACK · 10 episodes",
+          badges: [["2160p", "q"], ["WEB-DL", ""], ["DV", "dv"], ["HDR", "hdr"], ["Atmos", ""]],
+          size: "62.8 GB", sizeBytes: 67430000000, seeders: 303, match: "Exact match",
+          sources: ["prowlarr", "torbox"], cache: "cached",
+          offers: [
+            ["Prowlarr", "Severance.S02.2160p.ATVP.WEB-DL.DDP5.1.Atmos", "TorrentLeech · 303 seed"],
+            ["TorBox", "TorBox cache hit", "cached 5 days ago"],
+          ],
+        },
+        {
+          id: "s2",
+          name: "Severance.S02.1080p.ATVP.WEB-DL.DDP5.1.H.264",
+          pack: "SEASON PACK · 10 episodes",
+          badges: [["1080p", "q"], ["WEB-DL", ""], ["H.264", ""]],
+          size: "24.6 GB", sizeBytes: 26414000000, seeders: 618, match: "Exact match",
+          sources: ["fshare", "prowlarr", "torbox"], cache: "cached",
+          offers: [
+            ["Fshare", "Severance.S02.Complete.1080p.WEB-DL", "fshare.vn · folder Severance S02"],
+            ["Prowlarr", "Severance.S02.1080p.ATVP.WEB-DL.DDP5.1.H.264", "1337x · 618 seed"],
+            ["TorBox", "TorBox cache hit", "cached today"],
+          ],
+        },
+        {
+          id: "s3",
+          name: "Severance.S02E06.2160p.ATVP.WEB-DL.DDP5.1.Atmos.H.265",
+          badges: [["2160p", "q"], ["WEB-DL", ""], ["Atmos", ""]],
+          size: "7.9 GB", sizeBytes: 8483000000, seeders: 187, match: "Exact match",
+          sources: ["prowlarr", "torbox"], cache: "cached",
+          offers: [
+            ["Prowlarr", "Severance.S02E06.2160p.ATVP.WEB-DL", "TorrentLeech · 187 seed"],
+            ["TorBox", "TorBox cache hit", "cached 3 days ago"],
+          ],
+        },
+        {
+          id: "s4",
+          name: "Severance.S02E07.2160p.ATVP.WEB-DL.DDP5.1.Atmos.H.265",
+          badges: [["2160p", "q"], ["WEB-DL", ""], ["Atmos", ""]],
+          size: "8.1 GB", sizeBytes: 8697000000, seeders: 154, match: "Exact match",
+          sources: ["prowlarr"], cache: "unknown",
+          offers: [["Prowlarr", "Severance.S02E07.2160p.ATVP.WEB-DL", "TorrentLeech · 154 seed"]],
+        },
+        {
+          id: "s5",
+          name: "Severance.S02.720p.WEB-DL.AAC2.0.H.264-Vietsub",
+          pack: "SEASON PACK · 10 episodes",
+          badges: [["720p", "q"], ["WEB-DL", ""], ["SUB", "sub"]],
+          size: "8.2 GB", sizeBytes: 8804682956, seeders: 0, match: "Alias match",
+          sources: ["fshare"], cache: "unknown",
+          offers: [["Fshare", "Severance.S02.Vietsub.720p", "fshare.vn · folder Vietsub"]],
+        },
+        {
+          id: "s6",
+          name: "Severance.S02.1080p.WEB.H264-NTb",
+          pack: "SEASON PACK · 10 episodes",
+          badges: [["1080p", "q"], ["WEB", ""], ["H.264", ""]],
+          size: "21.4 GB", sizeBytes: 22978000000, seeders: 74, match: "Exact match",
+          sources: ["stremio"], cache: "unknown",
+          offers: [["Stremio", "Torrentio · Severance S02 1080p WEB", "74 seed"]],
+        },
+      ],
+    },
+  };
+
+  const GROUPS_BY_SCN = {};
+  const el = (id) => document.getElementById(id);
+  const stage = el("stage");
+  const statusGrid = el("status-grid");
+  const sessionLine = el("session-line");
+  const filters = el("filters");
+  const list = el("list");
+  const sortSel = el("sort");
+
+  let scenario = "movie";
+  let filter = "all";
+  let sort = "best";
+  let arrived = new Set();
+  let arrivedAt = new Map();
+  let sourceState = {};
+  let grabbed = new Set();
+  let expanded = new Set();
+  let timers = [];
+  let cacheSettled = true;
+  let running = false;
+
+  const later = (ms, fn) => { timers.push(setTimeout(fn, ms)); };
+  const clearTimers = () => { timers.forEach(clearTimeout); timers = []; };
+
+  function scn() { return SCENARIOS[scenario]; }
+
+  function allGroups() { return scn().groups; }
+
+  function sourceDoneOrder() {
+    const map = {};
+    scn().sources.forEach((s) => { map[s.id] = s.done; });
+    return map;
+  }
+
+  /* ---------- status region ---------- */
+  function renderStatus() {
+    const s = scn();
+    statusGrid.textContent = "";
+    s.sources.forEach((src) => {
+      const st = sourceState[src.id] || { state: "queued" };
+      const row = document.createElement("div");
+      row.className = "src";
+      row.dataset.state = st.state;
+
+      const dot = document.createElement("span");
+      dot.className = "dot";
+
+      const nm = document.createElement("span");
+      nm.className = "nm";
+      nm.textContent = src.name;
+
+      const txt = document.createElement("span");
+      txt.className = "st";
+      txt.textContent = statusText(src, st);
+
+      row.append(dot, nm, txt);
+      statusGrid.append(row);
+    });
+    renderSessionLine();
+  }
+
+  function statusText(src, st) {
+    if (st.state === "queued") return "queued";
+    if (st.state === "searching") return "searching… " + clock(st.elapsed || 0);
+    if (st.state === "failed") return st.reason || "failed";
+    if (src.cache) return src.results + " cached";
+    return src.results + (src.results === 1 ? " result" : " results");
+  }
+
+  function clock(ms) {
+    const total = Math.floor(ms / 1000);
+    const s = total % 60;
+    return total < 60 ? s + "s" : Math.floor(total / 60) + ":" + String(s).padStart(2, "0");
+  }
+
+  function renderSessionLine() {
+    const s = scn();
+    const answered = s.sources.filter((x) => ["done", "failed"].includes((sourceState[x.id] || {}).state)).length;
+    const total = s.sources.length;
+    const shown = allGroups().filter((g) => arrived.has(g.id)).length;
+    sessionLine.textContent = "";
+    const dot = document.createElement("span");
+    dot.className = "spinner";
+    const p = document.createElement("span");
+    if (answered < total) {
+      sessionLine.classList.remove("complete");
+      p.innerHTML = "";
+      p.append(text("Searching… "));
+      const b = document.createElement("strong");
+      b.textContent = answered + " of " + total + " sources answered";
+      p.append(b);
+      sessionLine.append(dot, p);
+    } else {
+      sessionLine.classList.add("complete");
+      p.append(text("Search finished · "));
+      const b = document.createElement("strong");
+      b.textContent = shown + (shown === 1 ? " release" : " releases");
+      p.append(b);
+      p.append(text(" · " + total + " sources"));
+      sessionLine.append(p);
+    }
+  }
+
+  function text(t) { return document.createTextNode(t); }
+
+  /* ---------- filters ---------- */
+  function renderFilters() {
+    const counts = { all: allGroups().length };
+    ["fshare", "prowlarr", "stremio", "torbox"].forEach((id) => {
+      counts[id] = allGroups().filter((g) => g.sources.includes(id)).length;
+    });
+    filters.textContent = "";
+    [["all", "All"], ["fshare", "Fshare"], ["prowlarr", "Prowlarr"], ["stremio", "Stremio"], ["torbox", "Cached"]]
+      .forEach(([id, label]) => {
+        if (id !== "all" && counts[id] === 0) return;
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "chip";
+        b.setAttribute("aria-pressed", String(filter === id));
+        b.append(text(label));
+        const n = document.createElement("b");
+        n.textContent = String(counts[id]);
+        b.append(n);
+        b.addEventListener("click", () => { filter = id; renderFilters(); renderList(); });
+        filters.append(b);
+      });
+  }
+
+  /* ---------- results ---------- */
+  function sortedGroups() {
+    const groups = allGroups().slice();
+    if (sort === "size") {
+      groups.sort((a, b) => b.sizeBytes - a.sizeBytes);
+    } else if (sort === "seeders") {
+      groups.sort((a, b) => (b.seeders || 0) - (a.seeders || 0));
+    } else if (sort === "cache") {
+      const rank = (g) => (g.cache === "cached" ? 0 : g.cache === "partial" ? 1 : 2);
+      groups.sort((a, b) => rank(a) - rank(b));
+    }
+    return groups;
+  }
+
+  function passes(g) {
+    if (filter === "all") return true;
+    return g.sources.includes(filter);
+  }
+
+  function renderList() {
+    list.textContent = "";
+    const visible = sortedGroups().filter((g) => arrived.has(g.id) && passes(g));
+    if (visible.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "empty";
+      empty.textContent = arrived.size === 0
+        ? "Waiting for the first source to answer…"
+        : "No releases from this source yet.";
+      list.append(empty);
+    }
+    visible.forEach((g) => list.append(renderRow(g)));
+
+    if (scenario === "season" && filter === "all") {
+      list.append(renderCoverage());
+    }
+  }
+
+  function renderRow(g) {
+    const row = document.createElement("article");
+    row.className = "row";
+    row.dataset.id = g.id;
+    const age = performance.now() - (arrivedAt.get(g.id) ?? -Infinity);
+    if (age < 2200) row.classList.add("new");
+
+    const main = document.createElement("div");
+    main.className = "row-main";
+
+    const nameLine = document.createElement("div");
+    nameLine.className = "name-line";
+    const h3 = document.createElement("h3");
+    h3.className = "name";
+    h3.textContent = g.name;
+    nameLine.append(h3);
+    if (g.pack) {
+      const p = document.createElement("span");
+      p.className = "pack";
+      p.textContent = g.pack;
+      nameLine.append(p);
+    }
+
+    const badges = document.createElement("div");
+    badges.className = "badges";
+    g.badges.forEach(([t, v]) => {
+      const s = document.createElement("span");
+      s.className = "badge " + v;
+      s.textContent = t;
+      badges.append(s);
+    });
+
+    const signals = document.createElement("div");
+    signals.className = "signals";
+    const addSignal = (t, cls) => {
+      if (signals.childNodes.length) {
+        const sep = document.createElement("span");
+        sep.className = "sep";
+        sep.textContent = "/";
+        signals.append(sep);
+      }
+      const sp = document.createElement("span");
+      if (cls) sp.className = cls;
+      sp.textContent = t;
+      signals.append(sp);
+    };
+    addSignal(g.size);
+    if (g.sources.includes("torbox") || g.seeders === 0) {
+      addSignal(g.seeders ? g.seeders + " seeders" : "no seeders", g.seeders ? "" : "low");
+    }
+    addSignal(g.match);
+
+    const chips = document.createElement("div");
+    chips.className = "chips-src";
+    g.sources.forEach((id) => {
+      const c = document.createElement("span");
+      if (id === "torbox") {
+        c.className = "srcchip torbox " + (cacheSettled ? (g.cache || "unknown") : "checking");
+        c.textContent = cacheSettled
+          ? (g.cache === "cached" ? "TORBOX ✓" : g.cache === "partial" ? "TORBOX ~" : "TORBOX ?")
+          : "TORBOX …";
+      } else {
+        c.className = "srcchip";
+        c.textContent = id === "fshare" ? "FSHARE" : id === "prowlarr" ? "PROWLARR" : "STREMIO";
+      }
+      chips.append(c);
+    });
+
+    main.append(nameLine, badges, signals, chips);
+
+    const actions = document.createElement("div");
+    actions.className = "actions";
+    const det = document.createElement("button");
+    det.type = "button";
+    det.className = "btn-sm";
+    det.textContent = expanded.has(g.id) ? "Hide" : "Details";
+    det.addEventListener("click", () => {
+      if (expanded.has(g.id)) expanded.delete(g.id); else expanded.add(g.id);
+      renderList();
+    });
+
+    const get = document.createElement("button");
+    get.type = "button";
+    get.className = "btn-sm grab";
+    get.textContent = grabbed.has(g.id) ? "Grabbed" : "Get";
+    get.disabled = grabbed.has(g.id);
+    get.addEventListener("click", () => {
+      grabbed.add(g.id);
+      renderList();
+    });
+    actions.append(det, get);
+
+    row.append(main, actions);
+
+    if (grabbed.has(g.id)) {
+      const note = document.createElement("div");
+      note.className = "grab-note";
+      note.textContent = "Sent to downloads · acquisition #" + (1480 + Array.from(grabbed).indexOf(g.id)) + " created";
+      row.append(note);
+    }
+
+    if (expanded.has(g.id)) {
+      const panel = document.createElement("div");
+      panel.className = "details-panel";
+      const dt = document.createElement("div");
+      dt.className = "dt";
+      dt.textContent = "Offers for this release";
+      panel.append(dt);
+      g.offers.forEach(([src, nm, meta]) => {
+        const o = document.createElement("div");
+        o.className = "offer";
+        const a = document.createElement("span");
+        a.className = "oname";
+        a.textContent = src + " · " + nm;
+        const b = document.createElement("span");
+        b.className = "ometa";
+        b.textContent = meta;
+        o.append(a, b);
+        panel.append(o);
+      });
+      row.append(panel);
+    }
+
+    return row;
+  }
+
+  function renderCoverage() {
+    const box = document.createElement("div");
+    box.className = "coverage";
+    const t = document.createElement("div");
+    t.className = "ct";
+    t.textContent = "Episode coverage";
+    box.append(t);
+
+    const row = document.createElement("div");
+    row.className = "cov-row";
+    scn().coverage.forEach(([ep, kind]) => {
+      const c = document.createElement("span");
+      c.className = "cov " + kind;
+      c.textContent = ep;
+      c.title = kind === "file"
+        ? "Individual release found"
+        : kind === "pack"
+          ? "Covered by a season pack only"
+          : "No release found";
+      row.append(c);
+    });
+    box.append(row);
+
+    const legend = document.createElement("div");
+    legend.className = "legend";
+    [["file", "Individual release"], ["pack", "Pack only"], ["missing", "Missing"]].forEach(([k, label]) => {
+      const s = document.createElement("span");
+      const i = document.createElement("i");
+      i.className = "cov " + k;
+      i.style.width = "9px";
+      i.style.height = "9px";
+      i.textContent = "";
+      s.append(i, text(label));
+      legend.append(s);
+    });
+    box.append(legend);
+    return box;
+  }
+
+  /* ---------- scenario + replay ---------- */
+  function setScenario(id, replay) {
+    scenario = id;
+    filter = "all";
+    sort = "best";
+    sortSel.value = "best";
+    grabbed = new Set();
+    expanded = new Set();
+    const s = scn();
+    el("dlg-eyebrow").textContent = s.eyebrow;
+    el("dlg-title").textContent = s.title;
+    el("dlg-sub").textContent = s.sub;
+    if (replay) replayArrival();
+    else finishState();
+  }
+
+  function finishState() {
+    clearTimers();
+    running = false;
+    cacheSettled = true;
+    sourceState = {};
+    scn().sources.forEach((src) => {
+      sourceState[src.id] = { state: "done" };
+    });
+    arrived = new Set(allGroups().map((g) => g.id));
+    arrivedAt = new Map(allGroups().map((g) => [g.id, -Infinity]));
+    renderStatus();
+    renderFilters();
+    renderList();
+  }
+
+  function replayArrival() {
+    clearTimers();
+    running = true;
+    cacheSettled = false;
+    arrived = new Set();
+    arrivedAt = new Map();
+    grabbed = new Set();
+    expanded = new Set();
+    sourceState = {};
+    scn().sources.forEach((src) => { sourceState[src.id] = { state: "queued" }; });
+
+    renderStatus();
+    renderFilters();
+    renderList();
+
+    const doneAt = sourceDoneOrder();
+    const groups = allGroups();
+
+    scn().sources.forEach((src, i) => {
+      const startAt = 140 + i * 150;
+      later(startAt, () => {
+        sourceState[src.id] = { state: "searching", elapsed: 0 };
+        renderStatus();
+        if (src.state === "failed") {
+          // keep searching until the source's own timeout
+          const stop = setInterval(() => {
+            const st = sourceState[src.id];
+            if (!st || st.state !== "searching") { clearInterval(stop); return; }
+            st.elapsed = (st.elapsed || 0) + 200;
+            renderStatus();
+          }, 200);
+          timers.push(stop);
+          later(src.done - startAt, () => {
+            clearInterval(stop);
+            sourceState[src.id] = { state: "failed", reason: src.reason };
+            renderStatus();
+          });
+          return;
+        }
+        const tick = setInterval(() => {
+          const st = sourceState[src.id];
+          if (!st || st.state !== "searching") { clearInterval(tick); return; }
+          st.elapsed = (st.elapsed || 0) + 200;
+          renderStatus();
+        }, 200);
+        timers.push(tick);
+      });
+    });
+
+    groups.forEach((g) => {
+      const at = Math.min(...g.sources.map((id) => doneAt[id] || 2000));
+      later(at, () => {
+        arrived.add(g.id);
+        arrivedAt.set(g.id, performance.now());
+        renderStatus();
+        renderFilters();
+        renderList();
+      });
+    });
+
+    scn().sources.forEach((src) => {
+      if (src.state === "failed") return;
+      later(src.done, () => {
+        sourceState[src.id] = { state: "done" };
+        renderStatus();
+      });
+    });
+
+    const last = Math.max(...scn().sources.map((s) => s.done));
+    later(last, () => {
+      cacheSettled = true;
+      running = false;
+      renderStatus();
+      renderList();
+    });
+  }
+
+  /* ---------- wiring ---------- */
+  document.querySelectorAll("#scenarios button").forEach((b) => {
+    b.addEventListener("click", () => {
+      document.querySelectorAll("#scenarios button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      setScenario(b.dataset.scn, false);
+    });
+  });
+
+  document.querySelectorAll("#widths button").forEach((b) => {
+    b.addEventListener("click", () => {
+      document.querySelectorAll("#widths button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      stage.classList.toggle("phone", b.dataset.w === "phone");
+    });
+  });
+
+  el("replay").addEventListener("click", replayArrival);
+  sortSel.addEventListener("change", () => { sort = sortSel.value; renderList(); });
+
+  setScenario("movie", false);
+})();
+</script>
