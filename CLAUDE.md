@@ -61,6 +61,8 @@ npm run format
 Repo root:
 
 ```bash
+scripts/check-all.sh                   # everything CI runs (fmt, clippy, tests, API types, guard); stops at the first failure
+scripts/check-all.sh --frontend        # the same plus frontend check, lint, tests and build
 scripts/check-architecture.sh          # guard rails, run before each commit
 scripts/check-architecture.test.sh     # self-test of the guard
 scripts/generate-api-types.sh          # regenerate frontend/src/lib/api/generated/
