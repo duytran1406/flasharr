@@ -19,7 +19,6 @@
 1010 frontend/src/lib/stores/system.ts
 1467 frontend/src/routes/+page.svelte
 1237 frontend/src/routes/collection/[id]/+page.svelte
-763 frontend/src/routes/downloads/+page.svelte
 668 frontend/src/routes/library/series/[id]/+page.svelte
 1156 frontend/src/routes/movie/[id]/+page.svelte
 580 frontend/src/routes/tv/[id]/+page.svelte

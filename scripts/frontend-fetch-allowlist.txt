@@ -17,7 +17,6 @@
 1 frontend/src/routes/+page.svelte
 2 frontend/src/routes/collection/[id]/+page.svelte
 1 frontend/src/routes/discover/+page.svelte
-3 frontend/src/routes/downloads/+page.svelte
 1 frontend/src/routes/library/series/[id]/+page.svelte
 1 frontend/src/routes/movie/[id]/+page.svelte
 1 frontend/src/routes/tv/[id]/+page.svelte
