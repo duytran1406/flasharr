@@ -85,6 +85,36 @@ pub fn canonical_info_hash(value: &str) -> Option<InfoHash> {
     InfoHash::parse(value).ok()
 }
 
+/// Builds `magnet:?xt=urn:btih:<hash>` with an optional display name.
+///
+/// Ported from `torrent/normalize.rs:30-38`. Hash normalization is
+/// [`crate::domain::info_hash::InfoHash::parse`]; a bad hash returns `None`.
+pub fn build_magnet_url(info_hash: &str, filename: Option<&str>) -> Option<String> {
+    let hash = InfoHash::parse(info_hash).ok()?;
+    let mut magnet = format!("magnet:?xt=urn:btih:{}", hash.as_str());
+    if let Some(filename) = filename.map(str::trim).filter(|value| !value.is_empty()) {
+        magnet.push_str("&dn=");
+        magnet.push_str(&urlencode(filename));
+    }
+    Some(magnet)
+}
+
+/// Percent-encoding for the `dn` parameter. The legacy used the `urlencoding`
+/// crate; the domain keeps the minimal set the magnet needs (everything
+/// outside unreserved ASCII).
+fn urlencode(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(byte as char)
+            }
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 #[path = "identity_tests.rs"]
 mod tests;

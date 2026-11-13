@@ -177,7 +177,29 @@ pub fn inspect_metainfo(input: &[u8]) -> Result<Metainfo, String> {
     let root_name = text(field(info, b"name")?.ok_or("missing name")?)?;
     validate_component(&root_name)?;
 
-    let mut files = Vec::new();
+    let files = parse_files(info, &root_name)?;
+    let total_size = files.iter().try_fold(0u64, |sum, file| {
+        sum.checked_add(file.length).ok_or("total size overflow")
+    })?;
+    let media_file_count = files
+        .iter()
+        .filter(|file| is_media_path(&file.path))
+        .count();
+    Ok(Metainfo {
+        root_name,
+        file_count: files.len(),
+        media_file_count,
+        total_size,
+        files,
+    })
+}
+
+/// Reads the file list from the `info` dict: either `files` (multi-file) or
+/// `length` (single-file).
+fn parse_files<'a>(
+    info: &'a [(&'a [u8], Value<'a>)],
+    root_name: &str,
+) -> Result<Vec<MetainfoFile>, String> {
     if let Some(value) = field(info, b"files")? {
         let Value::List(entries) = value else {
             return Err("files is not a list".into());
@@ -186,6 +208,7 @@ pub fn inspect_metainfo(input: &[u8]) -> Result<Metainfo, String> {
             return Err("invalid file count".into());
         }
         let mut paths = std::collections::HashSet::with_capacity(entries.len());
+        let mut files = Vec::with_capacity(entries.len());
         for entry in entries {
             let Value::Dict(entry) = entry else {
                 return Err("file is not a dictionary".into());
@@ -215,33 +238,19 @@ pub fn inspect_metainfo(input: &[u8]) -> Result<Metainfo, String> {
                 index: files.len(),
             });
         }
+        Ok(files)
     } else {
         let length = match field(info, b"length")?.ok_or("missing length")? {
             Value::Integer(value) => *value,
             _ => return Err("invalid length".into()),
         };
-        files.push(MetainfoFile {
-            path_components: vec![root_name.clone()],
-            path: root_name.clone(),
+        Ok(vec![MetainfoFile {
+            path_components: vec![root_name.to_string()],
+            path: root_name.to_string(),
             length,
             index: 0,
-        });
+        }])
     }
-
-    let total_size = files.iter().try_fold(0u64, |sum, file| {
-        sum.checked_add(file.length).ok_or("total size overflow")
-    })?;
-    let media_file_count = files
-        .iter()
-        .filter(|file| is_media_path(&file.path))
-        .count();
-    Ok(Metainfo {
-        root_name,
-        file_count: files.len(),
-        media_file_count,
-        total_size,
-        files,
-    })
 }
 
 fn validate_component(component: &str) -> Result<(), String> {

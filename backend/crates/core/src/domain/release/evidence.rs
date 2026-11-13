@@ -11,11 +11,11 @@ use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
+use super::claims::{explicit_claims, folder_season};
 use super::metainfo::{is_media_path, Metainfo};
 use super::parse::smart_parse;
 
 pub const SCHEMA_VERSION: u16 = 1;
-const MAX_EPISODES_PER_FILE: u32 = 100;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -159,10 +159,7 @@ pub struct TorrentEvidence {
 }
 
 fn build_regex(pattern: &str) -> Regex {
-    match Regex::new(pattern) {
-        Ok(regex) => regex,
-        Err(_) => Regex::new("").ok().unwrap(),
-    }
+    super::regex_util::build(pattern)
 }
 
 fn role(path: &str, bytes: u64) -> PayloadRole {
@@ -201,75 +198,6 @@ fn role(path: &str, bytes: u64) -> PayloadRole {
     } else {
         PayloadRole::PrimaryMedia
     }
-}
-
-/// The explicit `S<ss>E<ep>[E<ep>…]` claim in a basename.
-///
-/// `Ok(None)` = no claim, `Err(())` = a claim that cannot be trusted (an
-/// ambiguous or out-of-bounds pattern).
-fn explicit_claims(name: &str) -> Result<Option<(u32, Vec<u32>)>, ()> {
-    static START: OnceLock<Regex> = OnceLock::new();
-    let start = START.get_or_init(|| build_regex(r"(?i)(?:^|[^A-Za-z0-9])S(\d{1,2})E"));
-    let Some(c) = start.captures(name) else {
-        return Ok(None);
-    };
-    let season = c[1].parse().map_err(|_| ())?;
-    let Some(full) = c.get(0) else {
-        return Ok(None);
-    };
-    let start_at = full.end() - 1;
-    let tail = &name[start_at..];
-    static TOKEN: OnceLock<Regex> = OnceLock::new();
-    let token = TOKEN
-        .get_or_init(|| build_regex(r"(?i)^E(\d{1,4})((?:E|\+E)(\d{1,4}))*(?:[^A-Za-z0-9]|$)"));
-    static RANGE: OnceLock<Regex> = OnceLock::new();
-    let range =
-        RANGE.get_or_init(|| build_regex(r"(?i)^E(\d{1,4})-(?:E)?(\d{1,4})(?:[^A-Za-z0-9]|$)"));
-    if tail.starts_with('E')
-        && (tail.contains("EAA") || tail.contains("E01-") && range.captures(tail).is_none())
-    {
-        return Err(());
-    }
-    let mut episodes: Vec<u32> = if let Some(r) = range.captures(tail) {
-        let a: u32 = r[1].parse().map_err(|_| ())?;
-        let b: u32 = r[2].parse().map_err(|_| ())?;
-        if a == 0 || b < a || b - a + 1 > MAX_EPISODES_PER_FILE {
-            return Err(());
-        }
-        (a..=b).collect()
-    } else if let Some(m) = token.find(tail) {
-        // Count the E<digits> groups inside the matched compound ("E01E02+E05").
-        m.as_str()
-            .match_indices('E')
-            .filter_map(|(i, _)| {
-                let after = &m.as_str()[i + 1..];
-                let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
-                if digits.is_empty() {
-                    None
-                } else {
-                    digits.parse::<u32>().ok()
-                }
-            })
-            .collect()
-    } else {
-        return Err(());
-    };
-    if episodes.iter().any(|e| *e == 0) {
-        return Err(());
-    }
-    episodes.sort_unstable();
-    episodes.dedup();
-    Ok(Some((season, episodes)))
-}
-
-fn folder_season(parts: &[String]) -> Option<u32> {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    let re = RE.get_or_init(|| build_regex(r"(?i)(?:season\s*|^S)(\d{1,2})(?:\D|$)"));
-    parts
-        .iter()
-        .rev()
-        .skip(1)
-        .find_map(|p| re.captures(p).and_then(|c| c[1].parse().ok()))
 }
 
 /// Analyzes a torrent's file list into evidence.
@@ -318,56 +246,15 @@ pub fn analyze_metainfo(meta: &Metainfo, declared_size: Option<u64>) -> TorrentE
         .filter(|f| f.mapping_state == MappingState::Unmapped)
         .map(|f| f.file_idx)
         .collect::<Vec<usize>>();
-    let seasons = map.keys().filter_map(|x| x.0).collect::<BTreeSet<_>>();
-    let multi_file = eligible.iter().any(|f| f.episodes.len() > 1);
-    let scope = if map.is_empty() {
-        if eligible.len() == 1 {
-            TorrentScope::Movie
-        } else {
-            TorrentScope::Unknown
-        }
-    } else if multi_file && eligible.len() == 1 {
-        TorrentScope::MultiEpisode
-    } else if map.len() == 1 {
-        TorrentScope::SingleEpisode
-    } else if seasons.len() > 1 {
-        TorrentScope::MultiSeasonPack
-    } else {
-        TorrentScope::SeasonPack
-    };
-    let size_check = declared_size.map_or(SizeCheck::Unavailable, |d| {
-        let delta = d.abs_diff(meta.total_size);
-        if delta == 0 {
-            SizeCheck::Match
-        } else if delta <= (meta.total_size / 100).max(1024 * 1024) {
-            SizeCheck::WithinTolerance
-        } else {
-            SizeCheck::Mismatch
-        }
-    });
-    let qualities = eligible
-        .iter()
-        .filter_map(|f| f.parsed.as_ref())
-        .map(|p| (p.quality.resolution.clone(), p.quality.source.clone()))
-        .filter(|q| q.0.is_some() || q.1.is_some())
-        .collect::<BTreeSet<_>>();
-    let quality_consistency = if qualities.is_empty() {
-        QualityConsistency::Unknown
-    } else if qualities.len() == 1 {
-        QualityConsistency::Consistent
-    } else {
-        QualityConsistency::Mixed
-    };
-    let confidence = if !ambiguous_files.is_empty()
-        || !duplicate_mappings.is_empty()
-        || size_check == SizeCheck::Mismatch
-    {
-        EvidenceConfidence::Low
-    } else if !unmapped_media_files.is_empty() {
-        EvidenceConfidence::Medium
-    } else {
-        EvidenceConfidence::High
-    };
+    let scope = determine_scope(&map, &eligible);
+    let size_check = check_size(declared_size, meta.total_size);
+    let quality_consistency = consistency(&eligible);
+    let confidence = confidence_level(
+        &ambiguous_files,
+        &duplicate_mappings,
+        &unmapped_media_files,
+        size_check.clone(),
+    );
     TorrentEvidence {
         schema_version: SCHEMA_VERSION,
         root_name: meta.root_name.clone(),
@@ -384,6 +271,81 @@ pub fn analyze_metainfo(meta: &Metainfo, declared_size: Option<u64>) -> TorrentE
     }
 }
 
+/// The scope of the torrent, from the episode map and the media files.
+fn determine_scope(
+    map: &BTreeMap<(Option<u32>, u32), Vec<usize>>,
+    eligible: &[&TorrentFileEvidence],
+) -> TorrentScope {
+    let seasons = map.keys().filter_map(|x| x.0).collect::<BTreeSet<_>>();
+    let multi_file = eligible.iter().any(|f| f.episodes.len() > 1);
+    if map.is_empty() {
+        if eligible.len() == 1 {
+            TorrentScope::Movie
+        } else {
+            TorrentScope::Unknown
+        }
+    } else if multi_file && eligible.len() == 1 {
+        TorrentScope::MultiEpisode
+    } else if map.len() == 1 {
+        TorrentScope::SingleEpisode
+    } else if seasons.len() > 1 {
+        TorrentScope::MultiSeasonPack
+    } else {
+        TorrentScope::SeasonPack
+    }
+}
+
+/// Compares the declared size with the size the metainfo claims.
+fn check_size(declared_size: Option<u64>, total_size: u64) -> SizeCheck {
+    declared_size.map_or(SizeCheck::Unavailable, |d| {
+        let delta = d.abs_diff(total_size);
+        if delta == 0 {
+            SizeCheck::Match
+        } else if delta <= (total_size / 100).max(1024 * 1024) {
+            SizeCheck::WithinTolerance
+        } else {
+            SizeCheck::Mismatch
+        }
+    })
+}
+
+/// Whether all media files carry the same quality.
+fn consistency(eligible: &[&TorrentFileEvidence]) -> QualityConsistency {
+    let qualities = eligible
+        .iter()
+        .filter_map(|f| f.parsed.as_ref())
+        .map(|p| (p.quality.resolution.clone(), p.quality.source.clone()))
+        .filter(|q| q.0.is_some() || q.1.is_some())
+        .collect::<BTreeSet<_>>();
+    if qualities.is_empty() {
+        QualityConsistency::Unknown
+    } else if qualities.len() == 1 {
+        QualityConsistency::Consistent
+    } else {
+        QualityConsistency::Mixed
+    }
+}
+
+/// The confidence in the evidence, from the conflicts found.
+fn confidence_level(
+    ambiguous_files: &[usize],
+    duplicate_mappings: &[EpisodeConflict],
+    unmapped_media_files: &[usize],
+    size_check: SizeCheck,
+) -> EvidenceConfidence {
+    if !ambiguous_files.is_empty()
+        || !duplicate_mappings.is_empty()
+        || size_check == SizeCheck::Mismatch
+    {
+        EvidenceConfidence::Low
+    } else if !unmapped_media_files.is_empty() {
+        EvidenceConfidence::Medium
+    } else {
+        EvidenceConfidence::High
+    }
+}
+
+/// One file of the torrent, analyzed in isolation.
 fn analyze_file(file: &super::metainfo::MetainfoFile) -> TorrentFileEvidence {
     let basename = file.path_components.last().cloned().unwrap_or_default();
     let role = role(&file.path, file.length);
@@ -400,60 +362,7 @@ fn analyze_file(file: &super::metainfo::MetainfoFile) -> TorrentFileEvidence {
             source: smart.source,
         },
     });
-    let parent = folder_season(&file.path_components);
-    let (episodes, mapping_state, conflict) = if role != PayloadRole::PrimaryMedia {
-        (vec![], MappingState::Unmapped, None)
-    } else {
-        match explicit_claims(&basename) {
-            Err(()) => (vec![], MappingState::Ambiguous, None),
-            Ok(Some((season, eps))) if parent.is_some_and(|p| p != season) => (
-                vec![],
-                MappingState::Ambiguous,
-                Some(FileClaimConflict {
-                    basename_season: season,
-                    folder_season: parent.unwrap_or(0),
-                    episodes: eps,
-                }),
-            ),
-            Ok(Some((season, eps))) => (
-                eps.into_iter()
-                    .map(|episode| EpisodeClaim {
-                        season: Some(season),
-                        episode,
-                        basis: if parent == Some(season) {
-                            EvidenceBasis::FilenameAndFolder
-                        } else {
-                            EvidenceBasis::Filename
-                        },
-                    })
-                    .collect(),
-                MappingState::Exact,
-                None,
-            ),
-            Ok(None) => {
-                static E: OnceLock<Regex> = OnceLock::new();
-                let e_re = E.get_or_init(|| build_regex(r"(?i)(?:^|\D)E(\d{1,4})(?:\D|$)"));
-                if let (Some(season), Some(c)) = (parent, e_re.captures(&basename)) {
-                    let ep = c[1].parse().unwrap_or(0);
-                    if ep > 0 {
-                        (
-                            vec![EpisodeClaim {
-                                season: Some(season),
-                                episode: ep,
-                                basis: EvidenceBasis::ParentFolder,
-                            }],
-                            MappingState::Contextual,
-                            None,
-                        )
-                    } else {
-                        (vec![], MappingState::Ambiguous, None)
-                    }
-                } else {
-                    (vec![], MappingState::Unmapped, None)
-                }
-            }
-        }
-    };
+    let (episodes, mapping_state, conflict) = claims_of(&role, &basename, &file.path_components);
     TorrentFileEvidence {
         file_idx: file.index,
         path_components: file.path_components.clone(),
@@ -467,34 +376,69 @@ fn analyze_file(file: &super::metainfo::MetainfoFile) -> TorrentFileEvidence {
     }
 }
 
-/// Builds `magnet:?xt=urn:btih:<hash>` with an optional display name.
-///
-/// Ported from `torrent/normalize.rs:30-38`. Hash normalization is
-/// [`crate::domain::info_hash::InfoHash::parse`]; a bad hash returns `None`.
-pub fn build_magnet_url(info_hash: &str, filename: Option<&str>) -> Option<String> {
-    let hash = super::super::InfoHash::parse(info_hash).ok()?;
-    let mut magnet = format!("magnet:?xt=urn:btih:{}", hash.as_str());
-    if let Some(filename) = filename.map(str::trim).filter(|value| !value.is_empty()) {
-        magnet.push_str("&dn=");
-        magnet.push_str(&urlencode(filename));
+/// The episode claims a single file makes, and how they were read.
+fn claims_of(
+    role: &PayloadRole,
+    basename: &str,
+    path_components: &[String],
+) -> (Vec<EpisodeClaim>, MappingState, Option<FileClaimConflict>) {
+    if *role != PayloadRole::PrimaryMedia {
+        return (vec![], MappingState::Unmapped, None);
     }
-    Some(magnet)
+    let parent = folder_season(path_components);
+    match explicit_claims(basename) {
+        Err(()) => (vec![], MappingState::Ambiguous, None),
+        Ok(Some((season, eps))) if parent.is_some_and(|p| p != season) => (
+            vec![],
+            MappingState::Ambiguous,
+            Some(FileClaimConflict {
+                basename_season: season,
+                folder_season: parent.unwrap_or(0),
+                episodes: eps,
+            }),
+        ),
+        Ok(Some((season, eps))) => (
+            eps.into_iter()
+                .map(|episode| EpisodeClaim {
+                    season: Some(season),
+                    episode,
+                    basis: if parent == Some(season) {
+                        EvidenceBasis::FilenameAndFolder
+                    } else {
+                        EvidenceBasis::Filename
+                    },
+                })
+                .collect(),
+            MappingState::Exact,
+            None,
+        ),
+        Ok(None) => contextual_claim(parent, basename),
+    }
 }
 
-/// Percent-encoding for the `dn` parameter. The legacy used the `urlencoding`
-/// crate; the domain keeps the minimal set the magnet needs (everything
-/// outside unreserved ASCII).
-fn urlencode(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for byte in value.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(byte as char)
-            }
-            _ => out.push_str(&format!("%{byte:02X}")),
-        }
+/// A basename with no `S<ss>E<ep>` marker, read through the folder season.
+fn contextual_claim(
+    parent: Option<u32>,
+    basename: &str,
+) -> (Vec<EpisodeClaim>, MappingState, Option<FileClaimConflict>) {
+    static E: OnceLock<Regex> = OnceLock::new();
+    let e_re = E.get_or_init(|| build_regex(r"(?i)(?:^|\D)E(\d{1,4})(?:\D|$)"));
+    let (Some(season), Some(c)) = (parent, e_re.captures(basename)) else {
+        return (vec![], MappingState::Unmapped, None);
+    };
+    let ep = c[1].parse().unwrap_or(0);
+    if ep == 0 {
+        return (vec![], MappingState::Ambiguous, None);
     }
-    out
+    (
+        vec![EpisodeClaim {
+            season: Some(season),
+            episode: ep,
+            basis: EvidenceBasis::ParentFolder,
+        }],
+        MappingState::Contextual,
+        None,
+    )
 }
 
 #[cfg(test)]

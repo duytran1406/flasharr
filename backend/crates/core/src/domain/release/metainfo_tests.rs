@@ -49,8 +49,8 @@ fn rejects_malformed_negative_overflow_and_excessive_depth() {
     assert!(inspect_metainfo(b"d4:infod6:lengthi-1e4:name1:xee").is_err());
     assert!(inspect_metainfo(b"d4:infod6:lengthi18446744073709551616e4:name1:xee").is_err());
     let mut deep = b"d4:info".to_vec();
-    deep.extend(std::iter::repeat(b'l').take(129));
-    deep.extend(std::iter::repeat(b'e').take(129));
+    deep.extend(std::iter::repeat_n(b'l', 129));
+    deep.extend(std::iter::repeat_n(b'e', 129));
     deep.push(b'e');
     assert!(inspect_metainfo(&deep).is_err());
 }

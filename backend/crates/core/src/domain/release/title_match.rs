@@ -7,123 +7,139 @@
 //! is [`crate::domain::release::ReleaseCandidate`], grouping and ordering belong
 //! to the search service (M3-7), and Stremio's behaviour hints belong to the
 //! Stremio source (M3-6) — they are not ported here.
+//!
+//! Vietnamese diacritic folding and `detect_badges` live in `vietnamese.rs`.
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::sync::OnceLock;
 
-use super::parse::smart_parse;
+use super::vietnamese::normalize_vietnamese;
 
 static FRANCHISE_CONFLICTS: OnceLock<Vec<(&'static str, Vec<&'static str>)>> = OnceLock::new();
 
 /// Titles that share a franchise but are different entries.
 pub fn franchise_conflicts() -> &'static [(&'static str, Vec<&'static str>)] {
     FRANCHISE_CONFLICTS.get_or_init(|| {
-        vec![
-            (
-                "predator",
-                vec![
-                    "killer of killers",
-                    "prey",
-                    "dark ages",
-                    "alien vs",
-                    "requiem",
-                ],
-            ),
-            (
-                "alien",
-                vec![
-                    "romulus",
-                    "resurrection",
-                    "covenant",
-                    "prometheus",
-                    "vs predator",
-                ],
-            ),
-            (
-                "terminator",
-                vec!["genisys", "dark fate", "salvation", "rise of the machines"],
-            ),
-            ("matrix", vec!["resurrections", "reloaded", "revolutions"]),
-            (
-                "star wars",
-                vec!["rogue one", "solo", "mandalorian", "andor", "clone wars"],
-            ),
-            ("jurassic", vec!["world", "dominion", "fallen kingdom"]),
-            ("fast", vec!["furious", "hobbs", "shaw"]),
-            (
-                "mission impossible",
-                vec![
-                    "dead reckoning",
-                    "fallout",
-                    "rogue nation",
-                    "ghost protocol",
-                ],
-            ),
-            (
-                "john wick",
-                vec!["chapter 2", "chapter 3", "chapter 4", "parabellum"],
-            ),
-            (
-                "spider-man",
-                vec![
-                    "homecoming",
-                    "far from home",
-                    "no way home",
-                    "into the verse",
-                ],
-            ),
-            ("avengers", vec!["ultron", "infinity war", "endgame"]),
-            (
-                "batman",
-                vec!["begins", "dark knight", "rises", "forever", "robin"],
-            ),
-            (
-                "transformers",
-                vec![
-                    "revenge",
-                    "dark of the moon",
-                    "age of extinction",
-                    "last knight",
-                ],
-            ),
-            (
-                "dragon ball",
-                vec![
-                    "dragon ball z",
-                    "dragon ball gt",
-                    "dragon ball super",
-                    "dragonball z",
-                    "dragonball gt",
-                    "dragonball super",
-                    "bảy viên ngọc rồng siêu cấp",
-                    "bay vien ngoc rong sieu cap",
-                ],
-            ),
-            (
-                "pirates",
-                vec!["dead man", "world's end", "stranger tides", "dead men"],
-            ),
-            (
-                "harry potter",
-                vec![
-                    "chamber", "prisoner", "goblet", "phoenix", "prince", "hallows",
-                ],
-            ),
-            (
-                "lord of the rings",
-                vec!["two towers", "return of the king", "fellowship"],
-            ),
-            ("hobbit", vec!["unexpected", "desolation", "five armies"]),
-            (
-                "hunger games",
-                vec!["catching fire", "mockingjay", "ballad"],
-            ),
-            ("twilight", vec!["new moon", "eclipse", "breaking dawn"]),
-            ("scarlet heart", vec!["ryeo", "thailand"]),
-        ]
+        let mut entries = Vec::new();
+        entries.extend(franchise_entries_part_one());
+        entries.extend(franchise_entries_part_two());
+        entries
     })
+}
+
+/// Franchise conflicts: science-fiction and action series.
+fn franchise_entries_part_one() -> Vec<(&'static str, Vec<&'static str>)> {
+    vec![
+        (
+            "predator",
+            vec![
+                "killer of killers",
+                "prey",
+                "dark ages",
+                "alien vs",
+                "requiem",
+            ],
+        ),
+        (
+            "alien",
+            vec![
+                "romulus",
+                "resurrection",
+                "covenant",
+                "prometheus",
+                "vs predator",
+            ],
+        ),
+        (
+            "terminator",
+            vec!["genisys", "dark fate", "salvation", "rise of the machines"],
+        ),
+        ("matrix", vec!["resurrections", "reloaded", "revolutions"]),
+        (
+            "star wars",
+            vec!["rogue one", "solo", "mandalorian", "andor", "clone wars"],
+        ),
+        ("jurassic", vec!["world", "dominion", "fallen kingdom"]),
+        ("fast", vec!["furious", "hobbs", "shaw"]),
+    ]
+}
+
+/// Franchise conflicts: spy, hero and fantasy series.
+fn franchise_entries_part_two() -> Vec<(&'static str, Vec<&'static str>)> {
+    vec![
+        (
+            "mission impossible",
+            vec![
+                "dead reckoning",
+                "fallout",
+                "rogue nation",
+                "ghost protocol",
+            ],
+        ),
+        (
+            "john wick",
+            vec!["chapter 2", "chapter 3", "chapter 4", "parabellum"],
+        ),
+        (
+            "spider-man",
+            vec![
+                "homecoming",
+                "far from home",
+                "no way home",
+                "into the verse",
+            ],
+        ),
+        ("avengers", vec!["ultron", "infinity war", "endgame"]),
+        (
+            "batman",
+            vec!["begins", "dark knight", "rises", "forever", "robin"],
+        ),
+        (
+            "transformers",
+            vec![
+                "revenge",
+                "dark of the moon",
+                "age of extinction",
+                "last knight",
+            ],
+        ),
+        (
+            "dragon ball",
+            vec![
+                "dragon ball z",
+                "dragon ball gt",
+                "dragon ball super",
+                "dragonball z",
+                "dragonball gt",
+                "dragonball super",
+                "bảy viên ngọc rồng siêu cấp",
+                "bay vien ngoc rong sieu cap",
+            ],
+        ),
+        (
+            "pirates",
+            vec!["dead man", "world's end", "stranger tides", "dead men"],
+        ),
+        (
+            "harry potter",
+            vec![
+                "chamber", "prisoner", "goblet", "phoenix", "prince", "hallows",
+            ],
+        ),
+        (
+            "lord of the rings",
+            vec!["two towers", "return of the king", "fellowship"],
+        ),
+        ("hobbit", vec!["unexpected", "desolation", "five armies"]),
+        (
+            "hunger games",
+            vec!["catching fire", "mockingjay", "ballad"],
+        ),
+        ("twilight", vec!["new moon", "eclipse", "breaking dawn"]),
+        ("scarlet heart", vec!["ryeo", "thailand"]),
+    ]
 }
 
 static CORE_EXT_RE: OnceLock<Regex> = OnceLock::new();
@@ -141,121 +157,108 @@ static YEAR_RE: OnceLock<Regex> = OnceLock::new();
 /// legacy second parser built this same pattern; there is now one copy.
 pub fn quality_pattern() -> &'static Regex {
     QUALITY_RE.get_or_init(|| {
-        let keywords = [
-            // Resolutions
-            "2160p",
-            "4k",
-            "uhd",
-            "8k",
-            "4320p",
-            "1080p",
-            "1080i",
-            "720p",
-            "576p",
-            "480p",
-            "360p",
-            // Sources
-            "bluray",
-            "blu-ray",
-            "bdrip",
-            "brrip",
-            "bd25",
-            "bd50",
-            "web-dl",
-            "webdl",
-            "web-rip",
-            "webrip",
-            "hdtv",
-            "pdtv",
-            "tvrip",
-            "dvdrip",
-            "dvd",
-            "dvd5",
-            "dvd9",
-            "remux",
-            "cam",
-            "ts",
-            "tc",
-            // Codecs
-            "x265",
-            "x264",
-            "hevc",
-            "avc",
-            "h\\.265",
-            "h\\.264",
-            "h265",
-            "h264",
-            "mpeg2",
-            "xvid",
-            "divx",
-            "vp9",
-            "av1",
-            // Audio
-            "aac",
-            "ac3",
-            "dts",
-            "dts-hd",
-            "dtshd",
-            "dts-x",
-            "truehd",
-            "atmos",
-            "d[\\s.]*d[p\\s.]*[0-9]\\.[0-9]",
-            "d[\\s.]*d[p\\s.]*[0-9][0-9]",
-            "ddp",
-            "dd\\+",
-            "eac3",
-            "flac",
-            "mp3",
-            "5\\.1",
-            "7\\.1",
-            "2\\.0",
-            "2\\.1",
-            // HDR/Bit Depth
-            "hdr",
-            "hdr10",
-            "hdr10\\+",
-            "dv",
-            "dolby vision",
-            "sdr",
-            "10bit",
-            "10-bit",
-            "12bit",
-            // Language/Dub Tags
-            "vie",
-            "eng",
-            "vietsub",
-            "thuyet minh",
-            "long tieng",
-            "phim long tieng",
-            "phim thuyet minh",
-            "tmph",
-            "tvp",
-            "tmpd",
-            "sub viet",
-            "phu de",
-            "dub",
-            "non-dub",
-            "vietdub",
-            // Group/Release Tags
-            "jadvie",
-            "proper",
-            "repack",
-            "real",
-            "rerip",
-            "hybrid",
-            "dual-audio",
-            "dual",
-            "audio",
-            "multi",
-            "internal",
-            "amzn",
-            "nf",
-            "hulu",
-            "dsnp",
-        ];
-        let pattern = format!(r"(?i)\b({})\b", keywords.join("|"));
+        let pattern = format!(r"(?i)\b({})\b", quality_keywords().join("|"));
         build_regex(&pattern)
     })
+}
+
+/// The noise keywords `quality_pattern` strips, grouped as in the legacy
+/// parser's table.
+fn quality_keywords() -> Vec<&'static str> {
+    let mut keywords = Vec::new();
+    keywords.extend(resolution_and_source_keywords());
+    keywords.extend(codec_keywords());
+    keywords.extend(audio_keywords());
+    keywords.extend(hdr_and_tag_keywords());
+    keywords
+}
+
+/// Resolution and source keywords.
+fn resolution_and_source_keywords() -> Vec<&'static str> {
+    vec![
+        "2160p", "4k", "uhd", "8k", "4320p", "1080p", "1080i", "720p", "576p", "480p", "360p",
+        "bluray", "blu-ray", "bdrip", "brrip", "bd25", "bd50", "web-dl", "webdl", "web-rip",
+        "webrip", "hdtv", "pdtv", "tvrip", "dvdrip", "dvd", "dvd5", "dvd9", "remux", "cam", "ts",
+        "tc",
+    ]
+}
+
+/// Video codec keywords.
+fn codec_keywords() -> Vec<&'static str> {
+    vec![
+        "x265", "x264", "hevc", "avc", "h\\.265", "h\\.264", "h265", "h264", "mpeg2", "xvid",
+        "divx", "vp9", "av1",
+    ]
+}
+
+/// Audio codec and channel keywords.
+fn audio_keywords() -> Vec<&'static str> {
+    vec![
+        "aac",
+        "ac3",
+        "dts",
+        "dts-hd",
+        "dtshd",
+        "dts-x",
+        "truehd",
+        "atmos",
+        "d[\\s.]*d[p\\s.]*[0-9]\\.[0-9]",
+        "d[\\s.]*d[p\\s.]*[0-9][0-9]",
+        "ddp",
+        "dd\\+",
+        "eac3",
+        "flac",
+        "mp3",
+        "5\\.1",
+        "7\\.1",
+        "2\\.0",
+        "2\\.1",
+    ]
+}
+
+/// HDR, bit depth, language/dub and group/release tag keywords.
+fn hdr_and_tag_keywords() -> Vec<&'static str> {
+    vec![
+        "hdr",
+        "hdr10",
+        "hdr10\\+",
+        "dv",
+        "dolby vision",
+        "sdr",
+        "10bit",
+        "10-bit",
+        "12bit",
+        "vie",
+        "eng",
+        "vietsub",
+        "thuyet minh",
+        "long tieng",
+        "phim long tieng",
+        "phim thuyet minh",
+        "tmph",
+        "tvp",
+        "tmpd",
+        "sub viet",
+        "phu de",
+        "dub",
+        "non-dub",
+        "vietdub",
+        "jadvie",
+        "proper",
+        "repack",
+        "real",
+        "rerip",
+        "hybrid",
+        "dual-audio",
+        "dual",
+        "audio",
+        "multi",
+        "internal",
+        "amzn",
+        "nf",
+        "hulu",
+        "dsnp",
+    ]
 }
 
 /// The year pattern from `utils/parser.rs:270-272` (4-digit 19xx/20xx).
@@ -265,22 +268,26 @@ pub fn year_pattern() -> &'static Regex {
 
 /// Compiles a constant pattern. Every caller's pattern is a literal assembled
 /// once, and the test suite parses through them; a failure here is a
-/// programming error, so the empty pattern is returned as the safe fallback.
+/// programming error, so the never-matching pattern is returned as the safe
+/// fallback.
 fn build_regex(pattern: &str) -> Regex {
-    match Regex::new(pattern) {
-        Ok(regex) => regex,
-        // The patterns are compile-time constants covered by the tests; this
-        // arm is unreachable in a correct build and matches nothing.
-        Err(_) => Regex::new("").ok().unwrap(),
-    }
+    super::regex_util::build(pattern)
 }
 
 /// Reduce a name to its comparable core: lowercase, quality and year noise
 /// removed, punctuation and separators turned into spaces.
 pub fn extract_core_title(text: &str) -> String {
-    let mut name = text.to_lowercase();
+    let name = strip_release_noise(&text.to_lowercase());
+    let name = normalize_separators(&name);
+    name.split_whitespace().collect::<Vec<_>>().join(" ")
+}
 
-    // 1. Remove obvious quality/source/year noise first to isolate the titles
+/// Removes quality, source and year noise, plus the file extension, so that
+/// only the title words remain.
+fn strip_release_noise(name: &str) -> String {
+    let mut name = name.to_string();
+
+    // Quality/source/year noise first, to isolate the titles.
     name = quality_pattern().replace_all(&name, " ").to_string();
     name = year_pattern().replace_all(&name, " ").to_string();
     name = CORE_EXT_RE
@@ -288,38 +295,45 @@ pub fn extract_core_title(text: &str) -> String {
         .replace_all(&name, "")
         .to_string();
 
-    // 2. Handle dual titles ("Doraemon và Đảo Kho Báu - Doraemon the Movie 2018")
-    // Keep both halves as words, separated by spaces.
+    // Dual titles ("Doraemon và Đảo Kho Báu - Doraemon the Movie 2018"):
+    // keep both halves as words, separated by spaces.
     let dual_re = CORE_DUAL_TITLE_RE.get_or_init(|| build_regex(r"\s+[-|]\s+"));
     if dual_re.is_match(&name) {
         name = dual_re.replace_all(&name, " ").to_string();
     }
 
-    // 3. Normalized possessives (Nobita's -> Nobitas): drop the quote, keep the s
+    // Normalized possessives (Nobita's -> Nobitas): drop the quote, keep the s.
     name = CORE_POSS_RE
         .get_or_init(|| build_regex(r"(?i)['’]s\b"))
         .replace_all(&name, "s ")
         .to_string();
 
-    // 4. Punctuation
+    name
+}
+
+/// Turns punctuation and separators into spaces and drops a leading
+/// episode/chapter number.
+fn normalize_separators(name: &str) -> String {
+    let mut name = name.to_string();
+
     name = CORE_PUNC_RE
         .get_or_init(|| build_regex(r#"[:'\"!?,;]"#))
         .replace_all(&name, " ")
         .to_string();
 
-    // 5. Separators (dots, underscores, dashes)
+    // Separators (dots, underscores, dashes)
     name = CORE_SEP_RE
         .get_or_init(|| build_regex(r"[._-]+"))
         .replace_all(&name, " ")
         .to_string();
 
-    // 6. Remove leading episode/chapter numbers
+    // Remove leading episode/chapter numbers
     name = CORE_TV_NUM_RE
         .get_or_init(|| build_regex(r"(?i)^(?:tap|ep|episode|chapter)?\s?\d{1,3}[._\s-]"))
         .replace(&name, " ")
         .to_string();
 
-    name.split_whitespace().collect::<Vec<_>>().join(" ")
+    name
 }
 
 /// The significant words of a title: core title minus stop words and
@@ -475,64 +489,6 @@ fn match_against_title(search_title: &str, filename: &str) -> SimilarityResult {
     };
 
     similarity(score, true, "all_keywords")
-}
-
-/// Whether the text contains Vietnamese-specific characters.
-pub fn is_vietnamese_title(text: &str) -> bool {
-    // Unicode literals to avoid editor/tooling character corruption
-    let vietnamese_specific = "\u{0103}\u{00E2}\u{0111}\u{00EA}\u{00F4}\u{01A1}\u{01B0}\u{1EB3}\u{1EB5}\u{1EB7}\u{1EA9}\u{1EAB}\u{1EAD}\u{1EC3}\u{1EC5}\u{1EC7}\u{1EC9}\u{1ECB}\u{1EED}\u{1EF1}\u{1ECC}\u{1ED5}\u{1ED7}\u{1ED9}\u{1EDF}\u{1EE1}\u{1EE3}\u{1EE7}\u{1EE9}\u{1EE5}\u{1EED}\u{1EEF}\u{1EF1}";
-    text.to_lowercase()
-        .chars()
-        .any(|c| vietnamese_specific.contains(c))
-}
-
-/// Fold Vietnamese diacritics to their base letters (rule 43).
-pub fn normalize_vietnamese(text: &str) -> String {
-    let mut result = text.to_lowercase();
-    let mappings = [
-        (
-            "\u{00E0}\u{00E1}\u{1EA3}\u{00E3}\u{1EA1}\u{0103}\u{1EB1}\u{1EB3}\u{1EB5}\u{1EB7}\u{00E2}\u{1EA7}\u{1EA5}\u{1EA9}\u{1EAB}\u{1EAD}",
-            'a',
-        ),
-        (
-            "\u{00E8}\u{00E9}\u{1EBB}\u{1EBD}\u{1EB9}\u{00EA}\u{1EC1}\u{1EBF}\u{1EC3}\u{1EC5}\u{1EC7}",
-            'e',
-        ),
-        ("\u{00EC}\u{00ED}\u{1EC9}\u{0129}\u{1ECB}", 'i'),
-        (
-            "\u{00F2}\u{00F3}\u{1ECF}\u{00F5}\u{1ECD}\u{00F4}\u{1ED3}\u{1ED5}\u{1ED7}\u{1ED9}\u{01A1}\u{1EDD}\u{1EDB}\u{1EDF}\u{1EE1}\u{1EE3}",
-            'o',
-        ),
-        (
-            "\u{00F9}\u{00FA}\u{1EE7}\u{0169}\u{1EE5}\u{01B0}\u{1EEB}\u{1EED}\u{1EEF}\u{1EF1}",
-            'u',
-        ),
-        ("\u{1EF3}\u{00FD}\u{1EF7}\u{1EF9}\u{1EF1}", 'y'),
-        ("\u{0111}", 'd'),
-    ];
-    for (chars, replacement) in mappings {
-        for c in chars.chars() {
-            result = result.replace(c, &replacement.to_string());
-        }
-    }
-    result
-}
-
-/// Badges for display: `(vietdub, vietsub, hdr, dolby_vision)`.
-///
-/// Spec rule 2.7/42, **FIX**: legacy matched `contains("dv")` (so `DVDRip`
-/// counted) and `contains("hdr")` against the whole filename, and could
-/// disagree with the parser's own flags. The badges now come from the parsed
-/// name: dolby vision and HDR from the parser's token classification, and the
-/// Vietnamese flags from the same parse.
-pub fn detect_badges(filename: &str) -> (bool, bool, bool, bool) {
-    let parsed = smart_parse(filename);
-    (
-        parsed.viet_dub,
-        parsed.viet_sub,
-        parsed.hdr,
-        parsed.dolby_vision,
-    )
 }
 
 #[cfg(test)]

@@ -67,63 +67,70 @@ static LANGUAGE_RE: OnceLock<Regex> = OnceLock::new();
 static BRACKET_RE: OnceLock<Regex> = OnceLock::new();
 static RELEASE_GROUP_RE: OnceLock<Regex> = OnceLock::new();
 
+/// Compiles a constant pattern. The patterns here are literals covered by
+/// tests; an invalid one is a programming error, and the fallback matches
+/// nothing.
+fn rx(pattern: &str) -> Regex {
+    super::regex_util::build(pattern)
+}
+
 fn classifiers() -> Vec<(TokenType, &'static Regex)> {
     vec![
         // High priority patterns
         (TokenType::Extension, EXTENSION_RE.get_or_init(||
-            Regex::new(r"(?i)^(mkv|mp4|avi|mov|wmv|flv|webm|ts|m2ts|m4v|iso|rar|zip|7z)$").unwrap())),
+            rx(r"(?i)^(mkv|mp4|avi|mov|wmv|flv|webm|ts|m2ts|m4v|iso|rar|zip|7z)$"))),
         (TokenType::SeasonEpisode, SE_RE.get_or_init(||
-            Regex::new(r"(?i)^S(\d{1,2})E(\d{1,4})$").unwrap())),
+            rx(r"(?i)^S(\d{1,2})E(\d{1,4})$"))),
         (TokenType::Season, SEASON_RE.get_or_init(||
-            Regex::new(r"(?i)^(?:S(\d{1,2})|Season\s*(\d{1,2}))$").unwrap())),
+            rx(r"(?i)^(?:S(\d{1,2})|Season\s*(\d{1,2}))$"))),
         (TokenType::Episode, EPISODE_RE.get_or_init(||
-            Regex::new(r"(?i)^(?:E\s*(\d{1,4})|EP\s*(\d{1,4})|Tap\s*(\d{1,4})|Chapter\s*(\d{1,4})|Ep\s*(\d{1,4}))$").unwrap())),
+            rx(r"(?i)^(?:E\s*(\d{1,4})|EP\s*(\d{1,4})|Tap\s*(\d{1,4})|Chapter\s*(\d{1,4})|Ep\s*(\d{1,4}))$"))),
         (TokenType::Year, YEAR_RE.get_or_init(||
-            Regex::new(r"^(19[2-9]\d|20[0-4]\d)$").unwrap())),
+            rx(r"^(19[2-9]\d|20[0-4]\d)$"))),
 
         // Resolution
         (TokenType::Resolution, RESOLUTION_RE.get_or_init(||
-            Regex::new(r"(?i)^(2160p|4k|uhd|1080p|1080i|720p|576p|480p|360p|fhd|hd)$").unwrap())),
+            rx(r"(?i)^(2160p|4k|uhd|1080p|1080i|720p|576p|480p|360p|fhd|hd)$"))),
 
         // Source
         (TokenType::Source, SOURCE_RE.get_or_init(||
-            Regex::new(r"(?i)^(bluray|blu-ray|bdrip|brrip|bd25|bd50|web-dl|webdl|webrip|web-rip|hdtv|pdtv|tvrip|dvdrip|dvd|remux|cam|ts|tc|hdcam|webscreener|screener|scr|webscr)$").unwrap())),
+            rx(r"(?i)^(bluray|blu-ray|bdrip|brrip|bd25|bd50|web-dl|webdl|webrip|web-rip|hdtv|pdtv|tvrip|dvdrip|dvd|remux|cam|ts|tc|hdcam|webscreener|screener|scr|webscr)$"))),
 
         // Video Codec
         (TokenType::VideoCodec, VIDEO_CODEC_RE.get_or_init(||
-            Regex::new(r"(?i)^(x265|x264|hevc|avc|h\.?265|h\.?264|mpeg-?2|mpeg-?4|xvid|divx|vp9|av1)$").unwrap())),
+            rx(r"(?i)^(x265|x264|hevc|avc|h\.?265|h\.?264|mpeg-?2|mpeg-?4|xvid|divx|vp9|av1)$"))),
 
         // Audio Codec
         (TokenType::AudioCodec, AUDIO_CODEC_RE.get_or_init(||
-            Regex::new(r"(?i)^(aac.*|ac3|dts|dts-hd|dtshd|dts-x|truehd|atmos|eac3|dd\+?|ddp|flac|mp3|opus)$").unwrap())),
+            rx(r"(?i)^(aac.*|ac3|dts|dts-hd|dtshd|dts-x|truehd|atmos|eac3|dd\+?|ddp|flac|mp3|opus)$"))),
 
         // Audio Channels
         (TokenType::AudioChannels, AUDIO_CHANNELS_RE.get_or_init(||
-            Regex::new(r"^([257]\.[01])$").unwrap())),
+            rx(r"^([257]\.[01])$"))),
 
         // Bit Depth
         (TokenType::BitDepth, BIT_DEPTH_RE.get_or_init(||
-            Regex::new(r"(?i)^(10bit|10-bit|12bit|12-bit|8bit)$").unwrap())),
+            rx(r"(?i)^(10bit|10-bit|12bit|12-bit|8bit)$"))),
 
         // HDR
         (TokenType::HDR, HDR_RE.get_or_init(||
-            Regex::new(r"(?i)^(hdr|hdr10|hdr10\+|dv|dolby\s*vision|sdr)$").unwrap())),
+            rx(r"(?i)^(hdr|hdr10|hdr10\+|dv|dolby\s*vision|sdr)$"))),
 
         // Vietnamese Audio
         (TokenType::VietDub, VIETDUB_RE.get_or_init(||
-            Regex::new(r"(?i)^(lồng\s*tiếng|long\s*tieng|thuyết\s*minh|thuyet\s*minh|vietdub|vie\.?dub|tmph|tvp|tmpd|tm|lt)$").unwrap())),
+            rx(r"(?i)^(lồng\s*tiếng|long\s*tieng|thuyết\s*minh|thuyet\s*minh|vietdub|vie\.?dub|tmph|tvp|tmpd|tm|lt)$"))),
 
         // Vietnamese Subtitles
         (TokenType::VietSub, VIETSUB_RE.get_or_init(||
-            Regex::new(r"(?i)^(vietsub|sub\s*viet|phụ\s*đề|phu\s*de|vs)$").unwrap())),
+            rx(r"(?i)^(vietsub|sub\s*viet|phụ\s*đề|phu\s*de|vs)$"))),
 
         // Language codes
         (TokenType::Language, LANGUAGE_RE.get_or_init(||
-            Regex::new(r"(?i)^(vie|eng|jpn|kor|chi|chn|tha|vn|dub|dual)$").unwrap())),
+            rx(r"(?i)^(vie|eng|jpn|kor|chi|chn|tha|vn|dub|dual)$"))),
 
         // Release group (must start with dash, e.g. -GROUP)
         (TokenType::ReleaseGroup, RELEASE_GROUP_RE.get_or_init(||
-            Regex::new(r"^-[A-Za-z0-9]+$").unwrap())),
+            rx(r"^-[A-Za-z0-9]+$"))),
     ]
 }
 
@@ -133,8 +140,7 @@ pub fn tokenize(filename: &str) -> Vec<String> {
     let (name, ext) = split_extension(filename);
 
     // Step 2: Extract bracketed groups first [Group], (Group), 【Group】
-    let bracket_re =
-        BRACKET_RE.get_or_init(|| Regex::new(r"\[([^\]]+)\]|\(([^\)]+)\)|【([^】]+)】").unwrap());
+    let bracket_re = BRACKET_RE.get_or_init(|| rx(r"\[([^\]]+)\]|\(([^\)]+)\)|【([^】]+)】"));
 
     let mut tokens = Vec::new();
     let mut last_end = 0;
@@ -192,9 +198,9 @@ fn split_by_separators(s: &str) -> Vec<String> {
         // Treat dot as separator UNLESS it looks like a float or a codec version
         else if c == '.' {
             let prev_char = current.chars().last();
-            let prev_is_digit = prev_char.map_or(false, |l| l.is_ascii_digit());
+            let prev_is_digit = prev_char.is_some_and(|l| l.is_ascii_digit());
             // Codec protection: H.264, h.264, x.264
-            let prev_is_codec_start = prev_char.map_or(false, |l| l == 'H' || l == 'h' || l == 'x');
+            let prev_is_codec_start = prev_char.is_some_and(|l| l == 'H' || l == 'h' || l == 'x');
 
             // Look ahead to find digits
             let mut digits_after = 0;
@@ -269,9 +275,8 @@ fn is_known_dash_compound(lower: &str) -> bool {
 
 /// Split extension from filename.
 fn split_extension(filename: &str) -> (String, String) {
-    let ext_re = EXTENSION_RE.get_or_init(|| {
-        Regex::new(r"(?i)^(mkv|mp4|avi|mov|wmv|flv|webm|ts|m2ts|m4v|iso|rar|zip|7z)$").unwrap()
-    });
+    let ext_re = EXTENSION_RE
+        .get_or_init(|| rx(r"(?i)^(mkv|mp4|avi|mov|wmv|flv|webm|ts|m2ts|m4v|iso|rar|zip|7z)$"));
 
     if let Some(dot_pos) = filename.rfind('.') {
         let ext = &filename[dot_pos + 1..];
@@ -288,37 +293,7 @@ pub fn classify_token(token: &str, position: usize, is_last: bool) -> Classified
 
     // Handle bracket groups specially
     if token.starts_with('[') && token.ends_with(']') && token.len() >= 2 {
-        let inner = &token[1..token.len() - 1];
-
-        // Try to classify the inner content first
-        for (token_type, regex) in &classifier_list {
-            // Skip structural types for inner check
-            if *token_type == TokenType::BracketGroup || *token_type == TokenType::ReleaseGroup {
-                continue;
-            }
-            if regex.is_match(inner) {
-                return classify_token(inner, position, is_last);
-            }
-        }
-
-        // If not metadata, check if it's a Release Group (strict) or Title
-        // If it contains spaces, it's likely a Title (or composite info check later)
-        if inner.contains(' ') {
-            return ClassifiedToken {
-                text: token.to_string(),
-                token_type: TokenType::BracketGroup,
-                value: Some(inner.to_string()),
-                position,
-            };
-        }
-
-        // Single word in brackets - likely Release Group or Hash
-        return ClassifiedToken {
-            text: token.to_string(),
-            token_type: TokenType::ReleaseGroup,
-            value: Some(inner.to_string()),
-            position,
-        };
+        return classify_bracket_group(token, position, is_last, &classifier_list);
     }
 
     // Try each classifier
@@ -336,46 +311,10 @@ pub fn classify_token(token: &str, position: usize, is_last: bool) -> Classified
                 }
             }
 
-            // Extract value based on token type
-            let value = match token_type {
-                TokenType::Year => Some(token.to_string()),
-                TokenType::SeasonEpisode => regex.captures(token).map(|caps| {
-                    let s = caps.get(1).map(|m| m.as_str()).unwrap_or("1");
-                    let e = caps.get(2).map(|m| m.as_str()).unwrap_or("0");
-                    format!("S{s}E{e}")
-                }),
-                TokenType::Season => regex.captures(token).map(|caps| {
-                    let s = caps
-                        .get(1)
-                        .or(caps.get(2))
-                        .map(|m| m.as_str())
-                        .unwrap_or("1");
-                    s.to_string()
-                }),
-                TokenType::Episode => regex.captures(token).map(|caps| {
-                    let e = caps
-                        .get(1)
-                        .or(caps.get(2))
-                        .or(caps.get(3))
-                        .or(caps.get(4))
-                        .map(|m| m.as_str())
-                        .unwrap_or("0");
-                    e.to_string()
-                }),
-                TokenType::Resolution
-                | TokenType::Source
-                | TokenType::VideoCodec
-                | TokenType::AudioCodec
-                | TokenType::AudioChannels
-                | TokenType::BitDepth
-                | TokenType::HDR => Some(token.to_lowercase()),
-                _ => Some(token.to_string()),
-            };
-
             return ClassifiedToken {
                 text: token.to_string(),
                 token_type: token_type.clone(),
-                value,
+                value: extract_value(token_type, regex, token),
                 position,
             };
         }
@@ -396,28 +335,13 @@ pub fn classify_token(token: &str, position: usize, is_last: bool) -> Classified
     // Pattern-based fallback: Extract leading digits from tokens like "40End",
     // "22Fixed". Only when the remaining part looks like metadata.
     if token.len() >= 2 {
-        let leading_digits: String = token.chars().take_while(|c| c.is_ascii_digit()).collect();
-
-        if !leading_digits.is_empty() {
-            if let Ok(num) = leading_digits.parse::<u32>() {
-                if (1..=999).contains(&num) {
-                    let remaining = &token[leading_digits.len()..];
-                    let metadata_keywords =
-                        ["end", "fixed", "repack", "proper", "final", "complete"];
-
-                    if metadata_keywords
-                        .iter()
-                        .any(|&kw| remaining.to_lowercase().starts_with(kw))
-                    {
-                        return ClassifiedToken {
-                            text: token.to_string(),
-                            token_type: TokenType::Episode,
-                            value: Some(num.to_string()),
-                            position,
-                        };
-                    }
-                }
-            }
+        if let Some(num) = leading_episode_number(token) {
+            return ClassifiedToken {
+                text: token.to_string(),
+                token_type: TokenType::Episode,
+                value: Some(num.to_string()),
+                position,
+            };
         }
     }
 
@@ -427,6 +351,108 @@ pub fn classify_token(token: &str, position: usize, is_last: bool) -> Classified
         token_type: TokenType::Unknown,
         value: None,
         position,
+    }
+}
+
+/// Classifies `[token]`: the inner text first, then release-group or title
+/// fallbacks.
+fn classify_bracket_group(
+    token: &str,
+    position: usize,
+    is_last: bool,
+    classifier_list: &[(TokenType, &Regex)],
+) -> ClassifiedToken {
+    let inner = &token[1..token.len() - 1];
+
+    // Try to classify the inner content first
+    for (token_type, regex) in classifier_list {
+        // Skip structural types for inner check
+        if *token_type == TokenType::BracketGroup || *token_type == TokenType::ReleaseGroup {
+            continue;
+        }
+        if regex.is_match(inner) {
+            return classify_token(inner, position, is_last);
+        }
+    }
+
+    // If not metadata, check if it's a Release Group (strict) or Title
+    // If it contains spaces, it's likely a Title (or composite info check later)
+    if inner.contains(' ') {
+        return ClassifiedToken {
+            text: token.to_string(),
+            token_type: TokenType::BracketGroup,
+            value: Some(inner.to_string()),
+            position,
+        };
+    }
+
+    // Single word in brackets - likely Release Group or Hash
+    ClassifiedToken {
+        text: token.to_string(),
+        token_type: TokenType::ReleaseGroup,
+        value: Some(inner.to_string()),
+        position,
+    }
+}
+
+/// Extracts the value of a matched token, per token type.
+fn extract_value(token_type: &TokenType, regex: &Regex, token: &str) -> Option<String> {
+    match token_type {
+        TokenType::Year => Some(token.to_string()),
+        TokenType::SeasonEpisode => regex.captures(token).map(|caps| {
+            let s = caps.get(1).map(|m| m.as_str()).unwrap_or("1");
+            let e = caps.get(2).map(|m| m.as_str()).unwrap_or("0");
+            format!("S{s}E{e}")
+        }),
+        TokenType::Season => regex.captures(token).map(|caps| {
+            let s = caps
+                .get(1)
+                .or(caps.get(2))
+                .map(|m| m.as_str())
+                .unwrap_or("1");
+            s.to_string()
+        }),
+        TokenType::Episode => regex.captures(token).map(|caps| {
+            let e = caps
+                .get(1)
+                .or(caps.get(2))
+                .or(caps.get(3))
+                .or(caps.get(4))
+                .map(|m| m.as_str())
+                .unwrap_or("0");
+            e.to_string()
+        }),
+        TokenType::Resolution
+        | TokenType::Source
+        | TokenType::VideoCodec
+        | TokenType::AudioCodec
+        | TokenType::AudioChannels
+        | TokenType::BitDepth
+        | TokenType::HDR => Some(token.to_lowercase()),
+        _ => Some(token.to_string()),
+    }
+}
+
+/// The episode number of a "40End"-style token, when its remaining part looks
+/// like metadata.
+fn leading_episode_number(token: &str) -> Option<u32> {
+    let leading_digits: String = token.chars().take_while(|c| c.is_ascii_digit()).collect();
+    if leading_digits.is_empty() {
+        return None;
+    }
+    let num = leading_digits.parse().ok()?;
+    if !(1..=999).contains(&num) {
+        return None;
+    }
+    let remaining = &token[leading_digits.len()..];
+    let metadata_keywords = ["end", "fixed", "repack", "proper", "final", "complete"];
+    if metadata_keywords
+        .iter()
+        .any(|&kw| remaining.to_lowercase().starts_with(kw))
+    {
+        Some(num)
+    } else {
+        None
     }
 }
 

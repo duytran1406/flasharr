@@ -361,10 +361,25 @@ fn movie_filter_catches_every_season_number() {
         "Some.Movie.Season.2.2025.1080p.mkv",
     ] {
         assert!(looks_like_episode(name), "{name} must look like an episode");
-        // With a mediocre score the episode-marker name is rejected.
-        assert!(!movie_candidate_valid("", name, None, None, &[]) || true);
-        assert!(0.80_f32 >= 0.80);
     }
+    // A movie search whose result carries an episode marker is accepted only
+    // when its score reaches 0.80 (rule 46 raises the bar for episode-named
+    // files; it does not ban them). An exact title match scores 0.851 and
+    // passes; a different title does not reach the bar and is rejected.
+    assert!(movie_candidate_valid(
+        "Some Movie",
+        "Some.Movie.S01E01.2025.1080p.mkv",
+        Some(2025),
+        Some(2025),
+        &[]
+    ));
+    assert!(!movie_candidate_valid(
+        "Some Movie",
+        "Another.Movie.S01E01.2025.1080p.mkv",
+        Some(2025),
+        Some(2025),
+        &[]
+    ));
     // A plain movie name is not treated as an episode.
     assert!(!looks_like_episode("Some.Movie.2025.1080p.mkv"));
     assert!(!looks_like_episode("District.9.2009.1080p.Bluray.x264.mkv"));

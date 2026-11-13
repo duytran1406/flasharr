@@ -9,6 +9,7 @@
 use super::{
     parse::{smart_parse, MediaType},
     title_match::calculate_unified_similarity,
+    vietnamese::normalize_vietnamese,
 };
 
 /// Unified scoring: title similarity, year and aliases, media-type-aware
@@ -53,7 +54,7 @@ pub fn calculate_match_score(
     // Phase 3: alias boost (10% weight)
     let filename_lower = filename.to_lowercase();
     let has_alias_match = aliases.iter().any(|alias| {
-        let alias_norm = super::title_match::normalize_vietnamese(alias);
+        let alias_norm = normalize_vietnamese(alias);
         filename_lower.contains(&alias_norm) || filename_lower.contains(&alias.to_lowercase())
     });
 

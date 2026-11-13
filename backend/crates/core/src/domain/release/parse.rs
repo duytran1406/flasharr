@@ -283,6 +283,124 @@ fn determine_media_type(media: &ParsedMedia) -> (MediaType, f32) {
     }
 }
 
+/// Extract the metadata fields from the classified tokens into a
+/// [`ParsedMedia`] shell.
+fn collect_metadata(filename: &str, classified: &[ClassifiedToken], title: String) -> ParsedMedia {
+    let mut result = ParsedMedia {
+        original: filename.to_string(),
+        title,
+        year: None,
+        season: None,
+        episode: None,
+        resolution: None,
+        source: None,
+        video_codec: None,
+        audio_codec: None,
+        audio_channels: None,
+        hdr: false,
+        dolby_vision: false,
+        viet_dub: false,
+        viet_sub: false,
+        release_group: None,
+        tokens: classified.to_vec(),
+        media_type: MediaType::Unknown,
+        confidence: 0.0,
+    };
+
+    for token in classified {
+        apply_token(&mut result, token);
+    }
+
+    // Default season to 1 if an episode is found but no season
+    if result.episode.is_some() && result.season.is_none() {
+        result.season = Some(1);
+    }
+    result
+}
+
+/// Folds one classified token into the running result.
+fn apply_token(result: &mut ParsedMedia, token: &ClassifiedToken) {
+    match token.token_type {
+        TokenType::Year => {
+            if let Some(v) = &token.value {
+                result.year = v.parse().ok();
+            }
+        }
+        TokenType::SeasonEpisode => {
+            if let Some(v) = &token.value {
+                // Parse the normalized S1E2 form
+                let parts: Vec<&str> = v.split(['S', 'E']).filter(|s| !s.is_empty()).collect();
+                if parts.len() >= 2 {
+                    result.season = parts.first().and_then(|s| s.parse().ok());
+                    result.episode = parts.get(1).and_then(|s| s.parse().ok());
+                }
+            }
+        }
+        TokenType::Season => {
+            if let Some(v) = &token.value {
+                result.season = v.parse().ok();
+            }
+        }
+        TokenType::Episode => {
+            if result.episode.is_none() {
+                if let Some(v) = &token.value {
+                    result.episode = v.parse().ok();
+                }
+            }
+        }
+        TokenType::Resolution => {
+            if result.resolution.is_none() {
+                result.resolution = token.value.clone();
+            }
+        }
+        TokenType::Source => {
+            let new_val = token.value.clone().unwrap_or_default().to_lowercase();
+            let current_val = result.source.clone().unwrap_or_default().to_lowercase();
+
+            // Priority refinement: REMUX always wins
+            if current_val == "remux" {
+                // Keep existing
+            } else if new_val == "remux" {
+                result.source = Some("remux".to_string());
+            } else if result.source.is_none() {
+                result.source = Some(new_val);
+            }
+        }
+        TokenType::VideoCodec => {
+            if result.video_codec.is_none() {
+                result.video_codec = token.value.clone();
+            }
+        }
+        TokenType::AudioCodec => {
+            if result.audio_codec.is_none() {
+                result.audio_codec = token.value.clone();
+            }
+        }
+        TokenType::AudioChannels => {
+            if result.audio_channels.is_none() {
+                result.audio_channels = token.value.clone();
+            }
+        }
+        TokenType::HDR => {
+            if let Some(v) = &token.value {
+                let lower = v.to_lowercase();
+                if lower.contains("dv") || lower.contains("dolby") {
+                    result.dolby_vision = true;
+                    result.hdr = true;
+                } else if lower.contains("hdr") {
+                    result.hdr = true;
+                }
+            }
+        }
+        TokenType::VietDub => result.viet_dub = true,
+        TokenType::VietSub => result.viet_sub = true,
+        TokenType::BracketGroup | TokenType::ReleaseGroup if result.release_group.is_none() => {
+            result.release_group = token.value.clone();
+        }
+        _ => {}
+    }
+}
+
 /// Parse a filename using smart tokenization.
 pub fn smart_parse(filename: &str) -> ParsedMedia {
     // Step 1: Tokenize, Step 2: classify
@@ -304,115 +422,7 @@ pub fn smart_parse(filename: &str) -> ParsedMedia {
     }
 
     // Step 5: extract metadata from classified tokens
-    let mut result = ParsedMedia {
-        original: filename.to_string(),
-        title,
-        year: None,
-        season: None,
-        episode: None,
-        resolution: None,
-        source: None,
-        video_codec: None,
-        audio_codec: None,
-        audio_channels: None,
-        hdr: false,
-        dolby_vision: false,
-        viet_dub: false,
-        viet_sub: false,
-        release_group: None,
-        tokens: classified.clone(),
-        media_type: MediaType::Unknown,
-        confidence: 0.0,
-    };
-
-    for token in &classified {
-        match token.token_type {
-            TokenType::Year => {
-                if let Some(v) = &token.value {
-                    result.year = v.parse().ok();
-                }
-            }
-            TokenType::SeasonEpisode => {
-                if let Some(v) = &token.value {
-                    // Parse the normalized S1E2 form
-                    let parts: Vec<&str> = v.split(['S', 'E']).filter(|s| !s.is_empty()).collect();
-                    if parts.len() >= 2 {
-                        result.season = parts.first().and_then(|s| s.parse().ok());
-                        result.episode = parts.get(1).and_then(|s| s.parse().ok());
-                    }
-                }
-            }
-            TokenType::Season => {
-                if let Some(v) = &token.value {
-                    result.season = v.parse().ok();
-                }
-            }
-            TokenType::Episode => {
-                if result.episode.is_none() {
-                    if let Some(v) = &token.value {
-                        result.episode = v.parse().ok();
-                    }
-                }
-            }
-            TokenType::Resolution => {
-                if result.resolution.is_none() {
-                    result.resolution = token.value.clone();
-                }
-            }
-            TokenType::Source => {
-                let new_val = token.value.clone().unwrap_or_default().to_lowercase();
-                let current_val = result.source.clone().unwrap_or_default().to_lowercase();
-
-                // Priority refinement: REMUX always wins
-                if current_val == "remux" {
-                    // Keep existing
-                } else if new_val == "remux" {
-                    result.source = Some("remux".to_string());
-                } else if result.source.is_none() {
-                    result.source = Some(new_val);
-                }
-            }
-            TokenType::VideoCodec => {
-                if result.video_codec.is_none() {
-                    result.video_codec = token.value.clone();
-                }
-            }
-            TokenType::AudioCodec => {
-                if result.audio_codec.is_none() {
-                    result.audio_codec = token.value.clone();
-                }
-            }
-            TokenType::AudioChannels => {
-                if result.audio_channels.is_none() {
-                    result.audio_channels = token.value.clone();
-                }
-            }
-            TokenType::HDR => {
-                if let Some(v) = &token.value {
-                    let lower = v.to_lowercase();
-                    if lower.contains("dv") || lower.contains("dolby") {
-                        result.dolby_vision = true;
-                        result.hdr = true;
-                    } else if lower.contains("hdr") {
-                        result.hdr = true;
-                    }
-                }
-            }
-            TokenType::VietDub => result.viet_dub = true,
-            TokenType::VietSub => result.viet_sub = true,
-            TokenType::BracketGroup | TokenType::ReleaseGroup => {
-                if result.release_group.is_none() {
-                    result.release_group = token.value.clone();
-                }
-            }
-            _ => {}
-        }
-    }
-
-    // Default season to 1 if an episode is found but no season
-    if result.episode.is_some() && result.season.is_none() {
-        result.season = Some(1);
-    }
+    let mut result = collect_metadata(filename, &classified, title);
 
     // Step 6: determine media type
     let (media_type, confidence) = determine_media_type(&result);

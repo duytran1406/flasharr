@@ -2,6 +2,7 @@
 //! same assertions.
 
 use super::*;
+use crate::domain::release::identity::build_magnet_url;
 use crate::domain::release::metainfo::{is_media_path, Metainfo, MetainfoFile};
 
 fn meta(paths: &[(&str, u64)]) -> Metainfo {
