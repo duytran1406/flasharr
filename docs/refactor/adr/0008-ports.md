@@ -32,6 +32,22 @@ Not added now, though the sketch lists them:
 
 ## Consequences
 - Every port gets an in-memory fake in `core/src/testing/`, compiled for tests and behind the `testing` feature for other crates.
+
+## `CatalogIndex` (added 2026-11-13, M3-4 part A)
+
+Added under this record's own allowance (the record reserved it for M3-4). The port lives in `core/src/ports/catalog.rs` with the in-memory fake in `core/src/testing/catalog.rs`:
+
+| Method | Decision | Why |
+|---|---|---|
+| `upsert(&[CatalogItem])` | Batch upsert keyed by `(source_id, source_item_id)` | The crawler writes page-sized batches; a whole-sync replace is the caller's `remove_missing` call, not a second write mode |
+| `remove_missing(source, keep_ids)` | Drops a source's items not named in `keep_ids` | The "full sync keeps a failed source's old items" rule (`specs/fshare.md` rule 41, FIX): the crawler says what to keep after a successful crawl, so a failed source keeps its items by default |
+| `remove_source(source)` | Clears a source entirely | Deleting or disabling a source must remove its results from search |
+| `search(&CatalogQuery)` | Text query with optional kind/year/season/episode and a limit; returns hits with a rank | The `SearchSource` for a file host is a read of this port (M3-3). Release-name parsing stays in the domain (M3-2), so the index stores only raw names |
+| `has_items(source)` | Existence check | The crawler's first crawl and the settings UI both ask "is this source usable" without a full search |
+
+Deliberately absent: a media-identity query by TMDB id (`folder_tmdb_map` in the legacy schema). The legacy mapping stored media type and TMDB id per item, and its `tv`-always bug hid movie results (rule 46, FIX). The new index answers `kind`/`year`/`season`/`episode` from the parsed name, not a stored mapping; if a later milestone needs id-based lookup it is a new port method with its own record. The media index columns still exist in the store (`catalog_media_index`) for fast season queries; they hold the parsed values, not a provider mapping.
+
+Schema (migration `0003_catalog.sql`, M3-4 part B): `catalog_sources` (source id and state), `catalog_items` (the upsert target, FTS5 over `name`), `catalog_media_index` (parsed title, year, season, episode per item, for the season planner).
 - Adapters return `RawCandidate` and never parse release names themselves.
 
 ## Checked against

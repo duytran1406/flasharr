@@ -7,6 +7,7 @@
 
 mod acquisitions;
 mod auth;
+mod catalog;
 mod client;
 mod clock;
 mod directory;
@@ -20,6 +21,7 @@ pub use acquisitions::{
     default_locator_key, filter_matches, InMemoryAcquisitionRepo, ListPosition,
 };
 pub use auth::{InMemorySessionRepo, InMemoryUserRepo};
+pub use catalog::InMemoryCatalogIndex;
 pub use client::FakeDownloadClient;
 pub use clock::{FakeClock, SequentialIds};
 pub use directory::FixedProviders;
