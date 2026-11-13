@@ -114,3 +114,36 @@ The staging administrator was created by the script. Its password and the API ke
 - The engine keeps no database; recovery resubmits and the engine resumes from `.part` files.
 - B-ACQ-20 retagged to M5 (needs Radarr). B-ACQ-07 and B-ACQ-21 are met by M1-1's transition test and the workspace lints.
 - Every other M2 scenario is assigned to a task with a "Must pass" line.
+
+### Progress, 2026-11-13
+
+| Task | Result | Evidence |
+|---|---|---|
+| M2-1 Fshare plugin | Fork. All fixtures are reconstructed from the legacy code, none recorded; several Fshare behaviours stay unconfirmed until the staging check with a real account (refused-login code, expired-session status, `Retry-After`, link lifetime) | Merge `e386dda` |
+| M2-3 Engine | Fork. 46 engine tests, five consecutive runs; retry numbers taken from `specs/acquisition.md` rule 27 | Merge `abf0784` |
+| M2-4 Store | Fork. Contract tests run against both the SQLite store and the in-memory fake | Merge `5ad637f` |
+| M2-5 Service and supervisor | Fork (restarted once after the Opus weekly limit). 77 pipeline tests, five consecutive runs, and an end-to-end test where a restarted process resumes a download from the `.part` file | Merge of `6579c47` |
+| M2-6 Placement | Fork. Naming, the planner, the real `FileOps`, and `acquisition_files` persistence | Merge `94cc732`; integrated with the supervisor in `cbb84a2` |
+| M2-7 API | In progress | |
+
+Rust tests on `v2` after the integration: 484 passed, 1 ignored (the live Fshare test).
+
+### Deliberate departures from the legacy behaviour (M2)
+
+| Spec rule | What the new code does | Why |
+|---|---|---|
+| acquisition 42 | A completed download does not block a new request for the same link; old failed or cancelled rows are kept | The frozen repository port cannot find finished rows by locator |
+| acquisition 43 | "One current task per movie or episode" is **not** implemented | No media-key query in the port, and M2 only has raw links. M3 or M5 needs a port addition and a decision record |
+| acquisition 36 | A job the client lost goes to `Waiting`, then `Queued` | The transition table has no direct path |
+| acquisition (retry) | Transient errors wait 30 s, 2 min, 10 min, then fail or move on; up to 10 rate limits, each capped at 1 hour | Numbers chosen in the supervisor; not in the spec |
+| placement 31 | "sample", "trailer", "extra", "extras" match whole words only | The legacy substring match would skip `Extraordinary.S01E01.mkv` |
+| placement | A source file missing at placement is an error, not a success; a missing library root is an error naming it | Legacy treated both as skipped |
+| placement | An error while placing fails the acquisition and the user retries the placement step alone | No retry-later transition from `Placing` |
+
+### Known gaps carried forward
+
+- Compare-and-set is on the state only. A same-state write (title, file list, attempt counter) can overwrite a concurrent same-state change. A version column would fix it; it needs a port change.
+- Refused Fshare credentials publish "provider unhealthy" at once; the 60-second health monitor may overwrite it with its own result.
+- Clients that appear after start are subscribed within 10 s but not reconciled. M4 needs this once qBittorrent instances can be added at runtime.
+- `Importing` is never advanced by anything until M5; placed acquisitions complete directly.
+- The Fshare resolver's link-refresh map is in memory; after a restart the supervisor resolves again from the locator.
