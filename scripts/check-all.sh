@@ -28,12 +28,28 @@ grep -E '^test result' "$LOG" | awk '{p+=$4; f+=$6; i+=$8} END {print "rust test
 
 cd "$ROOT"
 scripts/generate-api-types.sh --check
-scripts/check-architecture.sh | tail -1
+if ! scripts/check-architecture.sh > "$LOG" 2>&1; then
+  grep -E "^FAIL" "$LOG" | head -20
+  echo "ARCHITECTURE CHECK FAILED"
+  exit 1
+fi
+tail -1 "$LOG"
 
 if [ "${1:-}" = "--frontend" ]; then
   cd "$ROOT/frontend"
-  npm run check 2>&1 | tail -1
-  npm run lint 2>&1 | tail -1
-  npm test 2>&1 | grep -E 'Test Files|Tests '
-  npm run build 2>&1 | tail -1
+  # `| tail -1` would swallow the exit code, so each step is checked separately.
+  for step in check lint build; do
+    if ! npm run "$step" > "$LOG" 2>&1; then
+      tail -20 "$LOG"
+      echo "FRONTEND $step FAILED"
+      exit 1
+    fi
+    echo "frontend $step: ok"
+  done
+  if ! npm test > "$LOG" 2>&1; then
+    grep -E 'FAIL|✕|Error' "$LOG" | head -20
+    echo "FRONTEND TESTS FAILED"
+    exit 1
+  fi
+  grep -E 'Test Files|Tests ' "$LOG"
 fi
