@@ -1,0 +1,384 @@
+//! `SearchSource` over Prowlarr (`specs/torrent-debrid.md` rules P1-P10).
+//!
+//! The search shape (B-SRCH-04): the indexer list first, then one native
+//! `GET /api/v1/search` request per lane for every indexer that names it —
+//! never the same request twice — and one aggregate `type=search` request.
+//! A response is JSON or Torznab XML (P6); both parse to the same items.
+//! Download urls hide behind opaque references (P8, B-SEC-06); magnets are
+//! kept as they are, because they carry no key.
+
+use std::collections::HashSet;
+
+use async_trait::async_trait;
+use flasharr_core::{
+    domain::{
+        ids::SourceId,
+        locator::{Locator, TorrentSource},
+        CoreError, InfoHash, SensitiveUrl,
+    },
+    ports::{RawCandidate, SearchCaps, SearchQuery, SearchSource},
+};
+
+use super::{
+    client::{ProwlarrClient, SearchRequest},
+    download_ref::DownloadRefs,
+    models::{Indexer, Item},
+};
+
+/// How many lane requests one search makes at most, as the legacy code did.
+const MAX_LANE_REQUESTS: usize = 15;
+
+/// One configured Prowlarr instance as a search source.
+pub struct ProwlarrSource {
+    id: SourceId,
+    client: ProwlarrClient,
+    refs: DownloadRefs,
+    limit: usize,
+    categories: Option<String>,
+}
+
+impl ProwlarrSource {
+    pub fn new(
+        id: SourceId,
+        client: ProwlarrClient,
+        refs: DownloadRefs,
+        limit: usize,
+        categories: Option<String>,
+    ) -> Self {
+        Self {
+            id,
+            client,
+            refs,
+            limit: limit.max(1),
+            categories,
+        }
+    }
+
+    /// The reference store, for the fetch side of a grab.
+    pub fn refs(&self) -> &DownloadRefs {
+        &self.refs
+    }
+
+    /// The client, for the health check and the fetch side.
+    pub fn client(&self) -> &ProwlarrClient {
+        &self.client
+    }
+}
+
+#[async_trait]
+impl SearchSource for ProwlarrSource {
+    fn id(&self) -> SourceId {
+        self.id.clone()
+    }
+
+    fn capabilities(&self) -> SearchCaps {
+        SearchCaps {
+            movies: true,
+            episodes: true,
+            season_packs: true,
+            needs_external_ids: false,
+        }
+    }
+
+    async fn search(&self, query: &SearchQuery) -> Result<Vec<RawCandidate>, CoreError> {
+        let indexers = self.client.indexers().await?;
+        let query_text = query.media.title.clone();
+        let mut candidates = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
+        // Each request is keyed by its query shape: a lane projected for one
+        // indexer is skipped when an earlier indexer projected the same shape,
+        // so no byte-identical request leaves the source (B-SRCH-04).
+        let mut issued: HashSet<String> = HashSet::new();
+        let mut requests = 0usize;
+        for lane in lanes(query) {
+            for indexer in &indexers {
+                if requests >= MAX_LANE_REQUESTS {
+                    break;
+                }
+                if !indexer_supports_lane(indexer, &lane) {
+                    continue;
+                }
+                let projected = lane.for_indexer(indexer);
+                if !issued.insert(request_key(&projected, &query_text, self.limit)) {
+                    continue;
+                }
+                requests += 1;
+                let items = self.search_once(projected, &query_text).await?;
+                add_items(&self.refs, &mut candidates, &mut seen, items);
+            }
+        }
+        // The aggregate query catches anything the lanes missed.
+        let aggregate = SearchRequest {
+            query: query_text,
+            search_type: "search".to_owned(),
+            limit: self.limit,
+            categories: self.categories.clone(),
+            tmdb_id: None,
+            imdb_id: None,
+            tvdb_id: None,
+            season: None,
+            episode: None,
+        };
+        let items = self.request_items(&aggregate).await?;
+        add_items(&self.refs, &mut candidates, &mut seen, items);
+        Ok(candidates)
+    }
+}
+
+impl ProwlarrSource {
+    async fn search_once(&self, lane: Lane, query_text: &str) -> Result<Vec<Item>, CoreError> {
+        let request = SearchRequest {
+            query: query_text.to_owned(),
+            search_type: lane.search_type.to_owned(),
+            limit: self.limit,
+            categories: self.categories.clone(),
+            tmdb_id: lane.tmdb_id,
+            imdb_id: lane.imdb_id,
+            tvdb_id: lane.tvdb_id,
+            season: lane.season,
+            episode: lane.episode,
+        };
+        self.request_items(&request).await
+    }
+
+    async fn request_items(&self, request: &SearchRequest) -> Result<Vec<Item>, CoreError> {
+        let body = self.client.search(request).await?;
+        let items = match Item::from_json_items(&body, self.limit) {
+            Ok((items, _discarded)) => items,
+            Err(_not_json) => Item::from_torznab_items(&body, self.limit),
+        };
+        Ok(items)
+    }
+}
+
+/// One shaped query for a set of indexers (P2, B-SRCH-04).
+#[derive(Debug, Clone)]
+struct Lane {
+    search_type: &'static str,
+    tmdb_id: Option<String>,
+    imdb_id: Option<String>,
+    tvdb_id: Option<String>,
+    season: Option<u32>,
+    episode: Option<u32>,
+}
+
+/// The lanes a query needs (the legacy `prowlarr_lanes`): movie one lane;
+/// a season one season-level lane; an episode two lanes, the episode-specific
+/// one and the season-level one, so a season pack can still surface.
+fn lanes(query: &SearchQuery) -> Vec<Lane> {
+    let ids = &query.media.ids;
+    let imdb = ids.imdb.clone();
+    match query.target {
+        flasharr_core::domain::media::Target::Movie => vec![Lane {
+            search_type: "movie",
+            tmdb_id: ids.tmdb.map(|id| id.to_string()),
+            imdb_id: imdb,
+            tvdb_id: None,
+            season: None,
+            episode: None,
+        }],
+        flasharr_core::domain::media::Target::Season { season } => {
+            vec![tv_lane(imdb, ids.tvdb, season, None)]
+        }
+        flasharr_core::domain::media::Target::Episode { season, episode } => {
+            vec![
+                tv_lane(imdb.clone(), ids.tvdb, season, Some(episode)),
+                tv_lane(imdb, ids.tvdb, season, None),
+            ]
+        }
+    }
+}
+
+fn tv_lane(
+    imdb_id: Option<String>,
+    tvdb_id: Option<u32>,
+    season: u32,
+    episode: Option<u32>,
+) -> Lane {
+    Lane {
+        search_type: "tvsearch",
+        tmdb_id: None,
+        imdb_id,
+        tvdb_id: tvdb_id.map(|id| id.to_string()),
+        season: Some(season),
+        episode,
+    }
+}
+
+/// The identity of one search request: two indexers producing the same key
+/// produce the same bytes on the wire, so only the first is sent.
+fn request_key(lane: &Lane, query_text: &str, limit: usize) -> String {
+    format!(
+        "{}\u{1f}{query_text}\u{1f}{limit}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{:?}\u{1f}{:?}",
+        lane.search_type,
+        lane.tmdb_id.as_deref().unwrap_or(""),
+        lane.imdb_id.as_deref().unwrap_or(""),
+        lane.tvdb_id.as_deref().unwrap_or(""),
+        lane.season,
+        lane.episode,
+    )
+}
+
+/// Whether an indexer answers a lane at all (legacy `indexer_supports_lane`).
+fn indexer_supports_lane(indexer: &Indexer, lane: &Lane) -> bool {
+    !indexer.params_for(lane.search_type).is_empty()
+        && lane
+            .season
+            .is_none_or(|_| indexer.supports(lane.search_type, "season"))
+        && lane
+            .episode
+            .is_none_or(|_| indexer.supports(lane.search_type, "ep"))
+}
+
+impl Lane {
+    /// The lane with the ids an indexer does not support removed
+    /// (legacy `lane_for_indexer`).
+    fn for_indexer(&self, indexer: &Indexer) -> Lane {
+        Lane {
+            search_type: self.search_type,
+            tmdb_id: self
+                .tmdb_id
+                .clone()
+                .filter(|_| indexer.supports(self.search_type, "tmdbid")),
+            imdb_id: self
+                .imdb_id
+                .clone()
+                .filter(|_| indexer.supports(self.search_type, "imdbid")),
+            tvdb_id: self
+                .tvdb_id
+                .clone()
+                .filter(|_| indexer.supports(self.search_type, "tvdbid")),
+            season: self.season,
+            episode: self.episode,
+        }
+    }
+}
+
+/// Adds items as candidates, deduped by info hash or name+size (P7), with
+/// download urls hidden behind references (P8).
+fn add_items(
+    refs: &DownloadRefs,
+    candidates: &mut Vec<RawCandidate>,
+    seen: &mut HashSet<String>,
+    items: Vec<Item>,
+) {
+    for item in items {
+        let key = match &item.info_hash {
+            Some(hash) => format!("btih:{hash}"),
+            None => format!("{}:{}", item.title.to_lowercase(), item.size.unwrap_or(0)),
+        };
+        if !seen.insert(key) {
+            continue;
+        }
+        candidates.push(candidate_of(refs, item));
+    }
+}
+
+fn candidate_of(refs: &DownloadRefs, item: Item) -> RawCandidate {
+    let info_hash = item.info_hash.or_else(|| InfoHash::from_magnet(&item.url));
+    let source = if item.url.starts_with("magnet:") {
+        TorrentSource::Magnet {
+            uri: SensitiveUrl::new(item.url),
+        }
+    } else {
+        TorrentSource::TorrentUrl {
+            url: SensitiveUrl::new(format!("prowlarr-ref://{}", refs.insert(item.url))),
+        }
+    };
+    RawCandidate {
+        name: item.title,
+        file_name: None,
+        size_bytes: item.size,
+        locator: Locator::Torrent {
+            info_hash: info_hash.clone(),
+            source,
+        },
+        info_hash,
+        seeders: item.seeders,
+        origin_label: item.indexer,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use flasharr_core::domain::media::{ExternalIds, MediaKind, MediaRef, Target};
+
+    fn query(target: Target) -> SearchQuery {
+        SearchQuery {
+            media: MediaRef {
+                kind: MediaKind::Series,
+                ids: ExternalIds {
+                    tmdb: Some(42),
+                    tvdb: Some(7),
+                    imdb: Some("tt0123456".to_owned()),
+                },
+                title: "A Show".to_owned(),
+                year: None,
+            },
+            target,
+            aliases: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn an_episode_has_two_lanes_and_a_season_one() {
+        let found = lanes(&query(Target::Episode {
+            season: 2,
+            episode: 3,
+        }));
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].search_type, "tvsearch");
+        assert_eq!(found[0].season, Some(2));
+        assert_eq!(found[0].episode, Some(3));
+        assert_eq!(found[1].episode, None);
+        let found = lanes(&query(Target::Season { season: 2 }));
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].episode, None);
+    }
+
+    #[test]
+    fn lane_ids_are_dropped_for_indexers_that_do_not_list_them() {
+        let mut indexer = Indexer {
+            id: 1,
+            name: "I".to_owned(),
+            enable: true,
+            protocol: "torrent".to_owned(),
+            capabilities: super::super::models::IndexerCapabilities::default(),
+        };
+        indexer.capabilities.tv_search_params = vec!["q".to_owned(), "season".to_owned()];
+        let lane = tv_lane(Some("tt0123456".to_owned()), Some(7), 2, Some(3));
+        let projected = lane.for_indexer(&indexer);
+        assert_eq!(projected.tvdb_id, None);
+        assert_eq!(projected.imdb_id, None);
+        assert_eq!(projected.season, Some(2));
+        indexer.capabilities.tv_search_params.push("ep".to_owned());
+        assert!(indexer_supports_lane(&indexer, &lane));
+        indexer.capabilities.tv_search_params.pop();
+        assert!(!indexer_supports_lane(&indexer, &lane));
+    }
+
+    #[test]
+    fn candidates_carry_references_and_dedupe() {
+        let refs = DownloadRefs::new();
+        let mut candidates = Vec::new();
+        let mut seen = HashSet::new();
+        let hash = InfoHash::parse("abcdef0123456789abcdef0123456789abcdef01").unwrap();
+        let item = |url: String| Item {
+            title: "A Movie 2010 1080p".to_owned(),
+            url,
+            size: Some(2048),
+            seeders: Some(12),
+            info_hash: Some(hash.clone()),
+            indexer: Some("I".to_owned()),
+        };
+        let items = vec![
+            item("magnet:?xt=urn:btih:abcdef0123456789abcdef0123456789abcdef01".to_owned()),
+            item("https://indexer.test/download/1?apikey=KEYTEST".to_owned()),
+            item("https://indexer.test/download/2?apikey=KEYTEST".to_owned()),
+        ];
+        add_items(&refs, &mut candidates, &mut seen, items);
+        assert_eq!(candidates.len(), 1, "the same hash is one candidate");
+        assert!(candidates[0].locator.info_hash().is_some());
+    }
+}

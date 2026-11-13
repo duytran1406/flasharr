@@ -3,3 +3,6 @@
 
 pub mod http;
 pub mod net_guard;
+
+#[cfg(test)]
+mod net_guard_tests;

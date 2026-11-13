@@ -225,7 +225,10 @@ fn build_auth(store: &Store, key: SecretKey) -> AuthService {
 
 /// Every plugin type of this build. Each adapter adds one line here.
 fn plugin_descriptors(demo_plugin: bool) -> Vec<PluginDescriptor> {
-    let mut descriptors = vec![flasharr_providers::fshare::descriptor()];
+    let mut descriptors = vec![
+        flasharr_providers::fshare::descriptor(),
+        flasharr_providers::prowlarr::descriptor(),
+    ];
     if demo_plugin {
         descriptors.push(demo_plugin::descriptor());
     }

@@ -1,19 +1,29 @@
 //! Guards for URLs the server fetches on behalf of a user or an indexer.
 //!
-//! Ported from the legacy `sources/torrent.rs` (its private-address check and
-//! redirect planning). Pure functions; the adapter that fetches resolves DNS
-//! and calls [`check_resolved`] before connecting (from M3, for Prowlarr links).
+//! Ported from the legacy `sources/torrent.rs` (its private-address check,
+//! redirect planning and resolving fetch loop, rules S1-S7 of
+//! `specs/torrent-debrid.md`). The pure functions plan a fetch; the
+//! [`fetch_checked`] wrapper runs it: DNS is resolved first and every address
+//! is checked, the connection is pinned to the checked addresses, redirects
+//! are re-checked hop by hop, and the body is bounded.
 
-use std::net::IpAddr;
+use std::{net::IpAddr, net::SocketAddr, time::Duration};
 
 use flasharr_core::domain::CoreError;
 use reqwest::Url;
 
 use super::http::same_origin;
 
+/// The whole fetch, redirects included (`specs/torrent-debrid.md` S6).
+pub const FETCH_TIMEOUT: Duration = Duration::from_secs(15);
+/// Hops a redirect chain may take (S4).
+pub const MAX_REDIRECTS: usize = 4;
+
 /// True for addresses the server must never connect to on someone else's
 /// behalf: private, loopback, link-local, multicast, unspecified, broadcast,
-/// `0.0.0.0/8`, carrier-grade NAT `100.64.0.0/10`, and the IPv6 equivalents.
+/// `0.0.0.0/8`, carrier-grade NAT `100.64.0.0/10`, benchmark `198.18.0.0/15`,
+/// reserved `240.0.0.0/4`, and the IPv6 equivalents, including the prefixes
+/// that embed IPv4 (`::ffff:0:0/96`, `64:ff9b::/96`, `2002::/16`).
 pub fn is_disallowed_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(ip) => {
@@ -26,12 +36,18 @@ pub fn is_disallowed_ip(ip: IpAddr) -> bool {
                 || ip.is_broadcast()
                 || a == 0
                 || (a == 100 && (64..=127).contains(&b))
+                || (a == 198 && (18..=19).contains(&b))
+                || a >= 240
         }
         IpAddr::V6(ip) => {
             if let Some(mapped) = ip.to_ipv4_mapped() {
                 return is_disallowed_ip(IpAddr::V4(mapped));
             }
-            let first = ip.segments()[0];
+            let segments = ip.segments();
+            let first = segments[0];
+            if is_ipv4_translated(&ip) || first == 0x2002 {
+                return true;
+            }
             ip.is_loopback()
                 || ip.is_multicast()
                 || ip.is_unspecified()
@@ -39,6 +55,18 @@ pub fn is_disallowed_ip(ip: IpAddr) -> bool {
                 || (first & 0xffc0) == 0xfe80
         }
     }
+}
+
+/// `64:ff9b::/96` embeds an IPv4 address in the last 32 bits.
+fn is_ipv4_translated(ip: &std::net::Ipv6Addr) -> bool {
+    let segments = ip.segments();
+    let embedded = std::net::Ipv4Addr::new(
+        (segments[6] >> 8) as u8,
+        segments[6] as u8,
+        (segments[7] >> 8) as u8,
+        segments[7] as u8,
+    );
+    segments[..6] == [0x0064, 0xff9b, 0, 0, 0, 0] && is_disallowed_ip(IpAddr::V4(embedded))
 }
 
 /// Rejects a host whose resolved addresses include a disallowed one, or that
@@ -119,80 +147,183 @@ pub fn plan_redirect(
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// How a [`fetch_checked`] call may behave (`specs/torrent-debrid.md` S1-S6).
+#[derive(Debug, Clone)]
+pub struct FetchPolicy<'a> {
+    /// The one origin whose private addresses are allowed: the configured
+    /// indexer host itself (S3). `None` means every address must be public.
+    pub allow_private_origin: Option<&'a Url>,
+    /// Whether a redirect may leave the origin (S5). Credentials never follow it.
+    pub allow_cross_origin: bool,
+    /// Sent as `X-Api-Key` on same-origin hops only.
+    pub api_key: Option<&'a str>,
+    /// The body limit; also checked against `Content-Length` (S6).
+    pub max_bytes: u64,
+    /// Content types accepted when the response names one (S6).
+    pub content_types: &'a [&'a str],
+}
 
-    fn ip(text: &str) -> IpAddr {
-        text.parse().unwrap()
-    }
+/// A body read to the end, and where it finally came from.
+#[derive(Debug, Clone)]
+pub struct Fetched {
+    pub bytes: Vec<u8>,
+    pub url: Url,
+}
 
-    #[test]
-    fn private_and_special_addresses_are_disallowed() {
-        for text in [
-            "10.1.2.3",
-            "172.16.0.1",
-            "192.168.1.1",
-            "127.0.0.1",
-            "169.254.1.1",
-            "0.1.2.3",
-            "100.64.0.1",
-            "224.0.0.1",
-            "255.255.255.255",
-            "::1",
-            "fc00::1",
-            "fe80::1",
-            "::ffff:192.168.1.1",
-        ] {
-            assert!(is_disallowed_ip(ip(text)), "{text}");
+/// Fetches `url` through the guard: resolves first, checks every address,
+/// pins the connection to the checked ones, follows at most
+/// [`MAX_REDIRECTS`] redirects with the rules of [`plan_redirect`], and bounds
+/// the body and the whole call.
+pub async fn fetch_checked(url: &str, policy: &FetchPolicy<'_>) -> Result<Fetched, CoreError> {
+    tokio::time::timeout(FETCH_TIMEOUT, fetch_inner(url, policy))
+        .await
+        .map_err(|_| CoreError::transient("fetch timed out"))?
+}
+
+async fn fetch_inner(url: &str, policy: &FetchPolicy<'_>) -> Result<Fetched, CoreError> {
+    let initial = Url::parse(url).map_err(|_| CoreError::invalid("fetch rejected: not a URL"))?;
+    ensure_http(&initial)?;
+    let pin = Pin::resolve(&initial, policy.allow_private_origin).await?;
+    let mut current = (initial.clone(), pin);
+    let mut forward_credentials = true;
+    for hop in 0..=MAX_REDIRECTS {
+        let response = send(&current, policy, forward_credentials).await?;
+        if !response.status().is_redirection() {
+            return read_body(response, current.0, policy).await;
         }
-        for text in [
-            "1.1.1.1",
-            "100.63.255.255",
-            "100.128.0.1",
-            "2606:4700::1111",
-        ] {
-            assert!(!is_disallowed_ip(ip(text)), "{text}");
+        if hop == MAX_REDIRECTS {
+            return Err(CoreError::invalid("redirect rejected: too many hops"));
+        }
+        let location = response
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .and_then(|value| value.to_str().ok())
+            .ok_or_else(|| CoreError::invalid("redirect rejected: no location"))?;
+        let target = current
+            .0
+            .join(location)
+            .map_err(|_| CoreError::invalid("redirect rejected: bad location"))?;
+        let plan = plan_redirect(&initial, target.as_str(), policy.allow_cross_origin)?;
+        let pin = if plan.forward_credentials {
+            current.1
+        } else {
+            Pin::resolve(&plan.url, None).await?
+        };
+        forward_credentials = plan.forward_credentials;
+        current = (plan.url, pin);
+    }
+    Err(CoreError::invalid("redirect rejected: too many hops"))
+}
+
+fn ensure_http(url: &Url) -> Result<(), CoreError> {
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(CoreError::invalid("fetch rejected: not http or https"));
+    }
+    if url.host_str().is_none() {
+        return Err(CoreError::invalid("fetch rejected: no host"));
+    }
+    Ok(())
+}
+
+/// The resolved addresses a host is pinned to, or `None` for an allowed
+/// private origin, which keeps its existing connection target.
+#[derive(Debug, Clone)]
+struct Pin(Option<(String, Vec<SocketAddr>)>);
+
+impl Pin {
+    async fn resolve(url: &Url, allowed_private: Option<&Url>) -> Result<Self, CoreError> {
+        let host = url
+            .host_str()
+            .ok_or_else(|| CoreError::invalid("fetch rejected: no host"))?
+            .to_owned();
+        let port = url.port_or_known_default().unwrap_or(443);
+        let addrs = resolve(&host, port).await?;
+        if !allowed_private.is_some_and(|origin| same_origin(origin, url)) {
+            check_resolved(addrs.iter().map(SocketAddr::ip))?;
+        }
+        Ok(Self(Some((host, addrs))))
+    }
+}
+
+/// Resolves a host to its addresses, so the OS cannot answer a second,
+/// different time before the connection.
+pub async fn resolve(host: &str, port: u16) -> Result<Vec<SocketAddr>, CoreError> {
+    let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host, port))
+        .await
+        .map_err(|_| CoreError::invalid("fetch rejected: the host did not resolve"))?
+        .collect();
+    if addrs.is_empty() {
+        return Err(CoreError::invalid(
+            "fetch rejected: the host did not resolve",
+        ));
+    }
+    Ok(addrs)
+}
+
+async fn send(
+    (url, pin): &(Url, Pin),
+    policy: &FetchPolicy<'_>,
+    forward_credentials: bool,
+) -> Result<reqwest::Response, CoreError> {
+    let mut builder = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none());
+    if let Some((host, addrs)) = &pin.0 {
+        builder = builder.resolve_to_addrs(host, addrs);
+    }
+    let client = builder
+        .build()
+        .map_err(|_| CoreError::permanent("cannot build the fetch HTTP client"))?;
+    let mut request = client.get(url.clone());
+    if forward_credentials {
+        if let Some(key) = policy.api_key {
+            request = request.header("X-Api-Key", key);
         }
     }
+    request
+        .send()
+        .await
+        .map_err(|error| super::http::transport_error("indexer", "the fetch", &error))
+}
 
-    #[test]
-    fn resolved_addresses_must_exist_and_be_public() {
-        assert!(check_resolved([ip("1.1.1.1")]).is_ok());
-        assert!(check_resolved([ip("1.1.1.1"), ip("10.0.0.1")]).is_err());
-        assert!(check_resolved(Vec::new()).is_err());
+async fn read_body(
+    response: reqwest::Response,
+    url: Url,
+    policy: &FetchPolicy<'_>,
+) -> Result<Fetched, CoreError> {
+    if !response.status().is_success() {
+        return Err(CoreError::unavailable(format!(
+            "the fetch answered HTTP {}",
+            response.status().as_u16()
+        )));
     }
-
-    #[test]
-    fn same_origin_redirects_keep_credentials() {
-        let origin = Url::parse("http://indexer.test:9696/api").unwrap();
-        let plan = plan_redirect(&origin, "http://indexer.test:9696/dl?apikey=K", false).unwrap();
-        assert!(plan.forward_credentials);
-        assert_eq!(plan.url.query(), Some("apikey=K"));
-    }
-
-    #[test]
-    fn cross_origin_redirects_drop_the_key_or_are_refused() {
-        let origin = Url::parse("http://indexer.test:9696/api").unwrap();
-        assert!(plan_redirect(&origin, "https://cdn.test/f?apikey=K&id=1", false).is_err());
-        assert!(plan_redirect(&origin, "http://cdn.test/f", true).is_err());
-        let plan = plan_redirect(&origin, "https://cdn.test/f?apikey=K&id=1", true).unwrap();
-        assert!(!plan.forward_credentials);
-        assert_eq!(plan.url.as_str(), "https://cdn.test/f?id=1");
-        let bare = plan_redirect(&origin, "https://cdn.test/f?ApiKey=K", true).unwrap();
-        assert_eq!(bare.url.query(), None);
-    }
-
-    #[test]
-    fn bad_targets_are_refused() {
-        let origin = Url::parse("https://indexer.test/").unwrap();
-        for target in [
-            "magnet:?xt=urn:btih:x",
-            "ftp://a.test/f",
-            "https://u:p@a.test/",
-            "nope",
-        ] {
-            assert!(plan_redirect(&origin, target, true).is_err(), "{target}");
+    if let Some(content_type) = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+    {
+        let kind = content_type.split(';').next().unwrap_or("").trim();
+        if !policy.content_types.is_empty() && !policy.content_types.contains(&kind) {
+            return Err(CoreError::invalid(
+                "the fetch answered an unexpected content type",
+            ));
         }
     }
+    if response
+        .content_length()
+        .is_some_and(|size| size > policy.max_bytes)
+    {
+        return Err(CoreError::invalid("the fetch body is too large"));
+    }
+    let mut bytes = Vec::new();
+    let mut response = response;
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_| CoreError::unavailable("the fetch body could not be read"))?
+    {
+        if bytes.len().saturating_add(chunk.len()) as u64 > policy.max_bytes {
+            return Err(CoreError::invalid("the fetch body is too large"));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(Fetched { bytes, url })
 }

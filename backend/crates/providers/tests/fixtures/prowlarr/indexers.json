@@ -1,0 +1,64 @@
+[
+  {
+    "id": 1,
+    "name": "Example TV",
+    "enable": true,
+    "protocol": "Torrent",
+    "capabilities": {
+      "searchParams": ["q"],
+      "tvSearchParams": ["q", "season", "ep", "tvdbid", "imdbid"],
+      "movieSearchParams": ["q", "tmdbid", "imdbid"]
+    }
+  },
+  {
+    "id": 2,
+    "name": "Example Movies",
+    "enable": true,
+    "protocol": "Torrent",
+    "capabilities": {
+      "searchParams": ["q"],
+      "tvSearchParams": [],
+      "movieSearchParams": ["q", "tmdbid"]
+    }
+  },
+  {
+    "id": 3,
+    "name": "Example General",
+    "enable": true,
+    "protocol": "Torrent",
+    "capabilities": {
+      "searchParams": ["q"],
+      "tvSearchParams": ["q", "season"],
+      "movieSearchParams": ["q"]
+    }
+  },
+  {
+    "id": 6,
+    "name": "Example General Mirror",
+    "enable": true,
+    "protocol": "Torrent",
+    "capabilities": {
+      "searchParams": ["q"],
+      "tvSearchParams": ["q", "season"],
+      "movieSearchParams": ["q"]
+    }
+  },
+  {
+    "id": 4,
+    "name": "Disabled Indexer",
+    "enable": false,
+    "protocol": "Torrent",
+    "capabilities": {
+      "searchParams": ["q"]
+    }
+  },
+  {
+    "id": 5,
+    "name": "Usenet Indexer",
+    "enable": true,
+    "protocol": "Usenet",
+    "capabilities": {
+      "searchParams": ["q"]
+    }
+  }
+]

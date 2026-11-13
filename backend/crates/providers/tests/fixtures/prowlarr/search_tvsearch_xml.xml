@@ -1,0 +1,25 @@
+<rss xmlns:torznab="http://torznab.com/schemas/2015/feed">
+  <channel>
+    <title>Example TV</title>
+    <item>
+      <title>Example Show S02E03 1080p WEB-DL</title>
+      <link>https://indexer.example.test/download/episode?apikey=TESTKEY</link>
+      <prowlarrindexer>Example TV</prowlarrindexer>
+      <torznab:attr name="size" value="1468006400"/>
+      <torznab:attr name="seeders" value="34"/>
+      <torznab:attr name="peers" value="36"/>
+    </item>
+    <item>
+      <title>Example Show S02 1080p WEB-DL</title>
+      <enclosure url="https://indexer.example.test/download/season.torrent" length="21474836480" type="application/x-bittorrent"/>
+      <prowlarrindexer>Example TV</prowlarrindexer>
+      <torznab:attr name="infohash" value="567890123456789abcdef0123456789012345678"/>
+    </item>
+    <item>
+      <title>Example Show &amp; Special S01 &#39;Best&#39; &quot;Episode&quot; 720p</title>
+      <link>https://indexer.example.test/download/special.php?id=7</link>
+      <jackettindexer>Example General</jackettindexer>
+      <torznab:attr value="7" name="seeders"/>
+    </item>
+  </channel>
+</rss>
