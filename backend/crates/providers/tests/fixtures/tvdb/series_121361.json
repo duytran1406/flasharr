@@ -1,0 +1,25 @@
+{
+  "status": "success",
+  "data": {
+    "id": 121361,
+    "name": "Game of Thrones",
+    "slug": "game-of-thrones",
+    "image": "https://artworks.thetvdb.com/banners/posters/121361-1.jpg",
+    "year": "2011",
+    "firstAired": "2011-04-17",
+    "nameTranslations": ["Game of Thrones", "權力遊戲"],
+    "aliases": [
+      { "name": "권력의 게임", "language": "kor" },
+      { "name": "Game of Thrones", "language": "eng" }
+    ],
+    "translations": {
+      "vie": { "name": "Cuộc chiến ngôi vương" },
+      "kor": { "name": "Game of Thrones" }
+    },
+    "seasons": [
+      { "id": 497521, "number": 0, "name": "Specials" },
+      { "id": 497522, "number": 1 },
+      { "id": 497523, "number": 2 }
+    ]
+  }
+}

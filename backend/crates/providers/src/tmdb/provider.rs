@@ -1,0 +1,182 @@
+//! `MetadataProvider` over the TMDB client.
+//!
+//! `details` asks the endpoint that matches the kind and chooses the id it
+//! knows: a TMDB id directly, otherwise one resolved from IMDb or TVDB first.
+//! `resolve_ids` offers whatever is missing and returns the ids it could add;
+//! it does not invent ids and does not fail when a mapping does not exist.
+//! `discover` takes `trending`, `popular`, `top_rated` or `upcoming` in
+//! `DiscoverQuery::list`, mapped to the matching TMDB endpoint.
+
+use async_trait::async_trait;
+use flasharr_core::{
+    domain::{
+        media::{ExternalIds, MediaKind, MediaRef},
+        CoreError,
+    },
+    ports::{DiscoverQuery, MediaDetails, MediaSummary, MetadataProvider, Page},
+};
+
+use super::{
+    client::TmdbClient,
+    mapper::{movie_page, series_page},
+    PROVIDER,
+};
+
+/// `MetadataProvider` of one TMDB key.
+pub struct TmdbProvider {
+    client: TmdbClient,
+}
+
+impl TmdbProvider {
+    pub fn new(client: TmdbClient) -> Self {
+        Self { client }
+    }
+
+    /// The TMDB id to use for `media`, resolving one from the ids it has.
+    async fn tmdb_id(&self, media: &MediaRef) -> Result<u32, CoreError> {
+        if let Some(id) = media.ids.tmdb {
+            return Ok(id);
+        }
+        let resolved = self.resolve_ids(media.kind, &media.ids).await?;
+        resolved.tmdb.ok_or_else(|| not_found(media))
+    }
+
+    /// The series id from a TVDB or IMDb id, through `/find`.
+    async fn find_series(&self, ids: &ExternalIds) -> Result<Option<u32>, CoreError> {
+        if let Some(tvdb) = ids.tvdb {
+            let find = self
+                .client
+                .find(&tvdb.to_string(), "tvdb_id")
+                .await?;
+            if let Some(id) = find.tv_results.first().map(|series| series.id) {
+                return Ok(Some(id));
+            }
+        }
+        if let Some(imdb) = ids.imdb.as_deref().filter(|id| !id.trim().is_empty()) {
+            let find = self.client.find(imdb, "imdb_id").await?;
+            if let Some(id) = find.tv_results.first().map(|series| series.id) {
+                return Ok(Some(id));
+            }
+        }
+        Ok(None)
+    }
+
+    /// The movie id from an IMDb id, through `/find`.
+    async fn find_movie(&self, ids: &ExternalIds) -> Result<Option<u32>, CoreError> {
+        let Some(imdb) = ids.imdb.as_deref().filter(|id| !id.trim().is_empty()) else {
+            return Ok(None);
+        };
+        let find = self.client.find(imdb, "imdb_id").await?;
+        Ok(find.movie_results.first().map(|movie| movie.id))
+    }
+}
+
+#[async_trait]
+impl MetadataProvider for TmdbProvider {
+    async fn details(&self, media: &MediaRef) -> Result<MediaDetails, CoreError> {
+        let id = self.tmdb_id(media).await?;
+        match media.kind {
+            MediaKind::Movie => Ok(super::mapper::movie_details(
+                &self.client.movie_details(id).await?,
+            )),
+            MediaKind::Series => Ok(super::mapper::series_details(
+                &self.client.series_details(id).await?,
+            )),
+        }
+    }
+
+    async fn discover(&self, query: &DiscoverQuery) -> Result<Page<MediaSummary>, CoreError> {
+        let list = query.list.trim().to_ascii_lowercase();
+        let params = discover_params(query, &list);
+        match query.kind {
+            MediaKind::Movie => {
+                let page = match trend_window(&list) {
+                    Some(window) => self.client.trending_movies(window).await?,
+                    None => self.client.discover_movies(&params).await?,
+                };
+                Ok(movie_page(page))
+            }
+            MediaKind::Series => {
+                let page = match trend_window(&list) {
+                    Some(window) => self.client.trending_series(window).await?,
+                    None => self.client.discover_series(&params).await?,
+                };
+                Ok(series_page(page))
+            }
+        }
+    }
+
+    async fn resolve_ids(
+        &self,
+        kind: MediaKind,
+        ids: &ExternalIds,
+    ) -> Result<ExternalIds, CoreError> {
+        let mut out = ids.clone();
+        if out.tmdb.is_some() {
+            return Ok(out);
+        }
+        let id = match kind {
+            MediaKind::Movie => self.find_movie(ids).await?,
+            MediaKind::Series => self.find_series(ids).await?,
+        };
+        out.tmdb = id;
+        Ok(out)
+    }
+}
+
+/// `trending` and `popular` map to TMDB lists; `None` means "use discover".
+///
+/// `trending` is TMDB's own `/trending/{kind}/{window}`; a list name of the
+/// form `trending:week` selects the week window, `trending` or `trending:day`
+/// the day.
+fn trend_window(list: &str) -> Option<&'static str> {
+    match list {
+        "trending" | "trending:day" => Some("day"),
+        "trending:week" => Some("week"),
+        _ => None,
+    }
+}
+
+/// The query string of a `/discover` call: filters, then the sort TMDB expects.
+fn discover_params(query: &DiscoverQuery, list: &str) -> Vec<(String, String)> {
+    let mut params = vec![("page".to_owned(), query.page.max(1).to_string())];
+    if !query.genre_ids.is_empty() {
+        let genres = query
+            .genre_ids
+            .iter()
+            .map(u32::to_string)
+            .collect::<Vec<_>>()
+            .join(",");
+        params.push(("with_genres".to_owned(), genres));
+    }
+    if let Some(year) = query.year {
+        let key = match query.kind {
+            MediaKind::Movie => "primary_release_year",
+            MediaKind::Series => "first_air_date_year",
+        };
+        params.push((key.to_owned(), year.to_string()));
+    }
+    params.push(("sort_by".to_owned(), sort_key(query.kind, list)));
+    params
+}
+
+fn sort_key(kind: MediaKind, list: &str) -> String {
+    let field = match list {
+        "top_rated" => "vote_average.desc",
+        "upcoming" => "primary_release_date.asc",
+        "popular" | "" => "popularity.desc",
+        _ => "popularity.desc",
+    };
+    if kind == MediaKind::Series && field == "primary_release_date.asc" {
+        return "first_air_date.asc".to_owned();
+    }
+    field.to_owned()
+}
+
+fn not_found(media: &MediaRef) -> CoreError {
+    let what = match media.kind {
+        MediaKind::Movie => "movie",
+        MediaKind::Series => "series",
+    };
+    CoreError::not_found(format!("{PROVIDER} has no {what} for this title"))
+}

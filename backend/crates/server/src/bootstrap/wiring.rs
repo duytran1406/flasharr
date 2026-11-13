@@ -25,8 +25,8 @@ use flasharr_core::{
 };
 use flasharr_engine::{follow_settings, DownloadSettings, Engine, EngineConfig, ResolverLookup};
 use flasharr_store::{
-    SecretKey, SqliteAcquisitionRepo, SqlitePluginInstanceRepo, SqliteSecretStore,
-    SqliteSessionRepo, SqliteSettingsRepo, SqliteUserRepo, Store,
+    SecretKey, SqliteAcquisitionRepo, SqliteMetadataCache, SqlitePluginInstanceRepo,
+    SqliteSecretStore, SqliteSessionRepo, SqliteSettingsRepo, SqliteUserRepo, Store,
 };
 
 use super::{
@@ -112,11 +112,16 @@ pub async fn config_services_on(
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let repo: Arc<dyn PluginInstanceRepo> = Arc::new(SqlitePluginInstanceRepo::new(store.clone()));
     let secrets: Arc<dyn SecretStore> = Arc::new(SqliteSecretStore::new(store.clone(), key));
-    let settings = SettingsService::new(Arc::new(SqliteSettingsRepo::new(store)), Arc::clone(&bus))
+    let settings = SettingsService::new(
+        Arc::new(SqliteSettingsRepo::new(store.clone())),
+        Arc::clone(&bus),
+    )
         .with_section::<DownloadSettings>()
         .with_section::<LibrarySettings>();
+    let metadata_cache: Arc<dyn flasharr_core::ports::MetadataCache> =
+        Arc::new(SqliteMetadataCache::new(store.clone()));
     let registry = Arc::new(Registry::new(
-        plugin_descriptors(demo_plugin),
+        plugin_descriptors(demo_plugin, metadata_cache),
         Arc::clone(&repo),
         Arc::clone(&secrets),
     ));
@@ -224,10 +229,15 @@ fn build_auth(store: &Store, key: SecretKey) -> AuthService {
 }
 
 /// Every plugin type of this build. Each adapter adds one line here.
-fn plugin_descriptors(demo_plugin: bool) -> Vec<PluginDescriptor> {
+fn plugin_descriptors(
+    demo_plugin: bool,
+    cache: Arc<dyn flasharr_core::ports::MetadataCache>,
+) -> Vec<PluginDescriptor> {
     let mut descriptors = vec![
         flasharr_providers::fshare::descriptor(),
         flasharr_providers::prowlarr::descriptor(),
+        flasharr_providers::tmdb::descriptor(Arc::clone(&cache)),
+        flasharr_providers::tvdb::descriptor(cache),
     ];
     if demo_plugin {
         descriptors.push(demo_plugin::descriptor());

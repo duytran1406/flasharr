@@ -25,3 +25,5 @@
 pub mod common;
 pub mod fshare;
 pub mod prowlarr;
+pub mod tmdb;
+pub mod tvdb;

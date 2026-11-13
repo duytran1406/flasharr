@@ -11,6 +11,7 @@
 //!   "this way cannot work now, try another", `Auth` means credentials are wrong.
 //! - Messages never contain secrets.
 
+pub mod api_key;
 pub mod cache;
 pub mod catalog;
 pub mod client;
@@ -19,11 +20,13 @@ pub mod files;
 pub mod health;
 pub mod library;
 pub mod metadata;
+pub mod metadata_cache;
 pub mod repos;
 pub mod resolver;
 pub mod search;
 pub mod secrets;
 
+pub use api_key::{key_from_env, KeySource, Keyed, ProcessKeyProvider};
 pub use cache::{CacheChecker, CacheStatus};
 pub use catalog::{CatalogHit, CatalogIndex, CatalogItem, CatalogQuery};
 pub use client::{
@@ -37,6 +40,7 @@ pub use library::{
     ImportStatus, ImportTicket, LibraryItem, LibraryKind, LibraryManager, PlacedFiles,
 };
 pub use metadata::{DiscoverQuery, MediaDetails, MediaSummary, MetadataProvider, Page, SeasonInfo};
+pub use metadata_cache::MetadataCache;
 pub use repos::{
     AcquisitionFilter, AcquisitionRepo, NewUser, PageRequest, PluginInstanceRecord,
     PluginInstanceRepo, SaveOutcome, SessionRecord, SessionRepo, SettingsRepo, UserRecord,

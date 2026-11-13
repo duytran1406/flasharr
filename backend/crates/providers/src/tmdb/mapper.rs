@@ -1,0 +1,372 @@
+//! TMDB records to the port's domain types.
+//!
+//! Ported from `backend-legacy/src/api/tmdb.rs` and
+//! `backend-legacy/src/services/tmdb_service.rs`, which read untyped JSON. The
+//! mapping tests of `api/tmdb.rs` live here; the enrichment alias rules are the
+//! legacy ones (`specs/search.md` rule 14): the official title, the original
+//! name, every alternative title and every non-empty translated name, deduped.
+
+use flasharr_core::{
+    domain::media::{ExternalIds, MediaKind, MediaRef},
+    ports::{MediaDetails, MediaSummary, Page, SeasonInfo},
+};
+
+use super::models::{
+    year_of, AlternativeTitle, FindResults, MovieDetails, MovieSummary, SeriesDetails,
+    SeriesSummary, Translations,
+};
+
+/// The kind of a name field in TMDB JSON: a movie uses `title` and
+/// `original_title`, a series `name` and `original_name`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Naming {
+    Movie,
+    Series,
+}
+
+impl Naming {
+    /// The main title field of this kind.
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Movie => "title",
+            Self::Series => "name",
+        }
+    }
+}
+
+/// Details of one movie, with ids and aliases.
+pub fn movie_details(record: &MovieDetails) -> MediaDetails {
+    let media = MediaRef {
+        kind: MediaKind::Movie,
+        ids: external_ids(&record.external_ids, Some(record.id)),
+        title: record.title.trim().to_owned(),
+        year: year_of(record.release_date.as_deref()),
+    };
+    let mut aliases = alternative_titles(&record.alternative_titles);
+    aliases.push(record.original_title.clone().unwrap_or_default());
+    MediaDetails {
+        media,
+        original_title: clean(record.original_title.as_deref()),
+        aliases: dedupe(aliases),
+        overview: clean(record.overview.as_deref()),
+        poster: clean(record.poster_path.as_deref()),
+        seasons: Vec::new(),
+    }
+}
+
+/// Details of one series, with ids, seasons and aliases.
+pub fn series_details(record: &SeriesDetails) -> MediaDetails {
+    let media = MediaRef {
+        kind: MediaKind::Series,
+        ids: external_ids(&record.external_ids, Some(record.id)),
+        title: record.name.trim().to_owned(),
+        year: year_of(record.first_air_date.as_deref()),
+    };
+    let mut aliases = alternative_titles(&record.alternative_titles);
+    for translation in &record.translations.translations {
+        aliases.push(translation.data.name.clone().unwrap_or_default());
+    }
+    aliases.push(record.original_name.clone().unwrap_or_default());
+    MediaDetails {
+        media,
+        original_title: clean(record.original_name.as_deref()),
+        aliases: dedupe(aliases),
+        overview: clean(record.overview.as_deref()),
+        poster: clean(record.poster_path.as_deref()),
+        seasons: seasons_of(record),
+    }
+}
+
+/// One page of movie summaries.
+pub fn movie_page(page: super::models::Page<MovieSummary>) -> Page<MediaSummary> {
+    Page {
+        items: page.results.iter().map(movie_summary).collect(),
+        page: page.page,
+        total_pages: page.total_pages,
+    }
+}
+
+/// One page of series summaries.
+pub fn series_page(page: super::models::Page<SeriesSummary>) -> Page<MediaSummary> {
+    Page {
+        items: page.results.iter().map(series_summary).collect(),
+        page: page.page,
+        total_pages: page.total_pages,
+    }
+}
+
+/// A movie summary.
+pub fn movie_summary(record: &MovieSummary) -> MediaSummary {
+    MediaSummary {
+        media: MediaRef {
+            kind: MediaKind::Movie,
+            ids: ExternalIds {
+                tmdb: Some(record.id),
+                tvdb: None,
+                imdb: None,
+            },
+            title: record.title.trim().to_owned(),
+            year: year_of(record.release_date.as_deref()),
+        },
+        poster: clean(record.poster_path.as_deref()),
+        rating: record.vote_average,
+    }
+}
+
+/// A series summary.
+pub fn series_summary(record: &SeriesSummary) -> MediaSummary {
+    MediaSummary {
+        media: MediaRef {
+            kind: MediaKind::Series,
+            ids: ExternalIds {
+                tmdb: Some(record.id),
+                tvdb: None,
+                imdb: None,
+            },
+            title: record.name.trim().to_owned(),
+            year: year_of(record.first_air_date.as_deref()),
+        },
+        poster: clean(record.poster_path.as_deref()),
+        rating: record.vote_average,
+    }
+}
+
+/// The seasons of a series, ignoring specials (season 0), as the legacy
+/// episode index did (`api/smart_search.rs:1500`).
+pub fn seasons_of(record: &SeriesDetails) -> Vec<SeasonInfo> {
+    record
+        .seasons
+        .iter()
+        .filter(|season| season.season_number > 0)
+        .map(|season| SeasonInfo {
+            number: season.season_number,
+            episode_count: season.episode_count,
+        })
+        .collect()
+}
+
+/// The ids the `/find` endpoint could map, as `resolve_ids` answers.
+pub fn resolve_from_find(find: &FindResults, wanted: MediaKind) -> ExternalIds {
+    let tmdb = match wanted {
+        MediaKind::Movie => find.movie_results.first().map(|movie| movie.id),
+        MediaKind::Series => find.tv_results.first().map(|series| series.id),
+    };
+    ExternalIds {
+        tmdb,
+        tvdb: None,
+        imdb: None,
+    }
+}
+
+/// Fills the ids TMDB knows into the domain's `ExternalIds`.
+pub fn external_ids(record: &super::models::ExternalIds, tmdb: Option<u32>) -> ExternalIds {
+    ExternalIds {
+        tmdb,
+        tvdb: record.tvdb_id,
+        imdb: record
+            .imdb_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned),
+    }
+}
+
+/// All alternative titles of one record, deduped, in the order TMDB lists them.
+pub fn alternative_titles(titles: &super::models::AlternativeTitles) -> Vec<String> {
+    collected(titles.titles.iter().chain(&titles.results).map(title_of))
+}
+
+/// The translated names of a series, deduped.
+pub fn translation_names(translations: &Translations) -> Vec<String> {
+    collected(
+        translations
+            .translations
+            .iter()
+            .map(|translation| translation.data.name.clone().unwrap_or_default()),
+    )
+}
+
+fn collected(values: impl Iterator<Item = String>) -> Vec<String> {
+    dedupe(values.collect())
+}
+
+fn title_of(title: &AlternativeTitle) -> String {
+    title
+        .title
+        .clone()
+        .or_else(|| title.name.clone())
+        .unwrap_or_default()
+}
+
+/// Drops empty, whitespace-only and repeated titles, keeping the first.
+fn dedupe(titles: Vec<String>) -> Vec<String> {
+    let mut seen: Vec<String> = Vec::with_capacity(titles.len());
+    for title in titles.into_iter().map(|title| title.trim().to_owned()) {
+        if title.is_empty() || seen.contains(&title) {
+            continue;
+        }
+        seen.push(title);
+    }
+    seen
+}
+
+fn clean(value: Option<&str>) -> Option<String> {
+    let value = value?.trim();
+    (!value.is_empty()).then(|| value.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn movie_record() -> MovieDetails {
+        serde_json::from_value(serde_json::json!({
+            "id": 550,
+            "title": " Fight Club ",
+            "original_title": "Fight Club",
+            "overview": "A ticking-time-bomb insomniac.",
+            "poster_path": "/pB8BM7pdSp6B6Ih7QZ4DrQ3PmJK.jpg",
+            "release_date": "1999-10-15",
+            "vote_average": 8.4,
+            "alternative_titles": { "titles": [
+                { "title": "Клуб бійців", "iso_3166_1": "UA" },
+                { "title": "", "iso_3166_1": "US" }
+            ]},
+            "external_ids": { "imdb_id": "tt0137523", "tvdb_id": null }
+        }))
+        .unwrap()
+    }
+
+    fn series_record() -> SeriesDetails {
+        serde_json::from_value(serde_json::json!({
+            "id": 1399,
+            "name": "Game of Thrones",
+            "original_name": "Game of Thrones",
+            "overview": "Seven noble families fight for control.",
+            "poster_path": "/1u1z6vHkwvC7NnHlMnKZWgsDRtZ.jpg",
+            "first_air_date": "2011-04-17",
+            "original_language": "en",
+            "seasons": [
+                { "season_number": 0, "episode_count": 26 },
+                { "season_number": 1, "episode_count": 10 },
+                { "season_number": 2, "episode_count": 10 }
+            ],
+            "alternative_titles": { "results": [
+                { "title": "权力游戏", "iso_3166_1": "CN" }
+            ]},
+            "translations": { "translations": [
+                { "iso_3166_1": "VN", "data": { "name": "Cuộc chiến ngôi vương" } },
+                { "iso_3166_1": "KR", "data": { "name": "" } }
+            ]},
+            "external_ids": { "imdb_id": "tt0944947", "tvdb_id": 121361 }
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_movie_maps_with_aliases_and_ids() {
+        let details = movie_details(&movie_record());
+        assert_eq!(details.media.title, "Fight Club");
+        assert_eq!(details.media.year, Some(1999));
+        assert_eq!(details.media.ids.imdb.as_deref(), Some("tt0137523"));
+        assert_eq!(details.media.ids.tmdb, Some(550));
+        assert_eq!(details.media.ids.tvdb, None);
+        assert_eq!(details.aliases, vec!["Клуб бійців", "Fight Club"]);
+        assert_eq!(
+            details.poster.as_deref(),
+            Some("/pB8BM7pdSp6B6Ih7QZ4DrQ3PmJK.jpg")
+        );
+        assert_eq!(details.seasons, Vec::new());
+    }
+
+    #[test]
+    fn a_series_maps_with_translations_and_seasons() {
+        let details = series_details(&series_record());
+        assert_eq!(details.media.title, "Game of Thrones");
+        assert_eq!(details.media.year, Some(2011));
+        assert_eq!(details.media.ids.tvdb, Some(121361));
+        assert_eq!(
+            details.seasons,
+            vec![
+                SeasonInfo {
+                    number: 1,
+                    episode_count: 10
+                },
+                SeasonInfo {
+                    number: 2,
+                    episode_count: 10
+                }
+            ],
+            "season 0 is not a season"
+        );
+        assert_eq!(
+            details.aliases,
+            vec![
+                "权力游戏",
+                "Cuộc chiến ngôi vương",
+                "Game of Thrones"
+            ],
+            "aliases: alternative titles, translations, original name; empty ones dropped"
+        );
+    }
+
+    #[test]
+    fn find_maps_each_kind_to_its_first_result() {
+        let find: FindResults = serde_json::from_value(serde_json::json!({
+            "movie_results": [{"id": 550, "title": "Fight Club"}],
+            "tv_results": [{"id": 1399, "name": "Game of Thrones"}]
+        }))
+        .unwrap();
+        assert_eq!(
+            resolve_from_find(&find, MediaKind::Movie).tmdb,
+            Some(550)
+        );
+        assert_eq!(
+            resolve_from_find(&find, MediaKind::Series).tmdb,
+            Some(1399)
+        );
+        let empty: FindResults = serde_json::from_value(json_empty()).unwrap();
+        assert_eq!(resolve_from_find(&empty, MediaKind::Movie).tmdb, None);
+    }
+
+    fn json_empty() -> serde_json::Value {
+        serde_json::json!({})
+    }
+
+    #[test]
+    fn summaries_map_by_kind() {
+        let movie: MovieSummary = serde_json::from_value(serde_json::json!({
+            "id": 27205, "title": "Inception", "release_date": "2010-07-16",
+            "poster_path": "/9gk7adHYeDvHkCSEqAvQNLV5Uge.jpg", "vote_average": 8.4
+        }))
+        .unwrap();
+        let summary = movie_summary(&movie);
+        assert_eq!(summary.media.ids.tmdb, Some(27205));
+        assert_eq!(summary.media.title, "Inception");
+        assert_eq!(summary.rating, Some(8.4));
+
+        let series: SeriesSummary = serde_json::from_value(serde_json::json!({
+            "id": 1399, "name": "Game of Thrones", "first_air_date": "2011-04-17"
+        }))
+        .unwrap();
+        assert_eq!(series_summary(&series).media.year, Some(2011));
+        assert_eq!(series_summary(&series).poster, None);
+    }
+
+    #[test]
+    fn title_search_answers_by_exact_name_or_original_name() {
+        // Ported from TmdbService::resolve_tv_search_id (services/tmdb_service.rs:353).
+        let results = serde_json::json!({"results": [
+            {"id": 1, "name": "Shopaholics"},
+            {"id": 215072, "name": "A Shop for Killers", "original_name": "킬러들의 쇼핑몰"}
+        ]});
+        let page: crate::tmdb::models::Page<SeriesSummary> =
+            serde_json::from_value(results).unwrap();
+        let items = series_page(page).items;
+        let exact = items.iter().find(|s| s.media.title == "A Shop for Killers");
+        assert!(exact.is_some());
+        let first = items.first().map(|s| s.media.title.as_str());
+        assert_eq!(first, Some("Shopaholics"));
+    }
+}

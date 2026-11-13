@@ -1,0 +1,177 @@
+//! Contract tests of the TMDB plugin against a local fake: the mapping, the
+//! caching and the failure answers.
+
+use std::sync::{Arc, Mutex};
+
+use async_trait::async_trait;
+use flasharr_core::{
+    domain::{
+        media::{ExternalIds, MediaKind, MediaRef},
+        time::Timestamp,
+        CoreError,
+    },
+    ports::{MetadataCache, MetadataProvider, Secret},
+};
+use flasharr_providers::tmdb::{
+    client::TmdbClient,
+    provider::TmdbProvider,
+};
+use reqwest::Url;
+
+mod common;
+use common::fake_tmdb;
+
+/// A cache that keeps everything in memory and counts the reads and writes.
+#[derive(Default)]
+struct FakeCache {
+    entries: Mutex<Vec<(String, String, i64)>>,
+    reads: Mutex<usize>,
+    writes: Mutex<usize>,
+}
+
+#[async_trait]
+impl MetadataCache for FakeCache {
+    async fn get(&self, key: &str) -> Result<Option<String>, CoreError> {
+        *self.reads.lock().unwrap() += 1;
+        let entries = self.entries.lock().unwrap();
+        Ok(entries
+            .iter()
+            .find(|(stored, _, _)| stored == key)
+            .map(|(_, value, _)| value.clone()))
+    }
+
+    async fn put(&self, key: &str, value: &str, expires_at: Timestamp) -> Result<(), CoreError> {
+        *self.writes.lock().unwrap() += 1;
+        let mut entries = self.entries.lock().unwrap();
+        entries.retain(|(stored, _, _)| stored != key);
+        entries.push((key.to_owned(), value.to_owned(), expires_at.millis()));
+        Ok(())
+    }
+
+    async fn remove_expired(&self, now: Timestamp) -> Result<u64, CoreError> {
+        let mut entries = self.entries.lock().unwrap();
+        let before = entries.len();
+        entries.retain(|(_, _, expires_at)| *expires_at > now.millis());
+        Ok(u64::try_from(before - entries.len()).unwrap_or(0))
+    }
+}
+
+async fn provider(cache: Arc<FakeCache>) -> TmdbProvider {
+    let base = Url::parse(&fake_tmdb::start().await).unwrap();
+    let client = TmdbClient::new(base, Secret::new("test-key"), cache).unwrap();
+    TmdbProvider::new(client)
+}
+
+fn movie_ref() -> MediaRef {
+    MediaRef {
+        kind: MediaKind::Movie,
+        ids: ExternalIds {
+            tmdb: Some(550),
+            tvdb: None,
+            imdb: None,
+        },
+        title: "Fight Club".to_owned(),
+        year: Some(1999),
+    }
+}
+
+#[tokio::test]
+async fn details_of_a_movie_carry_aliases_and_ids() {
+    let cache = Arc::new(FakeCache::default());
+    let provider = provider(Arc::clone(&cache)).await;
+    let details = provider.details(&movie_ref()).await.unwrap();
+    assert_eq!(details.media.title, "Fight Club");
+    assert_eq!(details.media.year, Some(1999));
+    assert_eq!(details.media.ids.imdb.as_deref(), Some("tt0137523"));
+    assert!(details.aliases.contains(&"Клуб бійців".to_owned()));
+}
+
+#[tokio::test]
+async fn details_of_a_series_carry_seasons_and_translations() {
+    let cache = Arc::new(FakeCache::default());
+    let provider = provider(cache).await;
+    let media = MediaRef {
+        kind: MediaKind::Series,
+        ids: ExternalIds {
+            tmdb: Some(1399),
+            tvdb: None,
+            imdb: None,
+        },
+        title: "Game of Thrones".to_owned(),
+        year: Some(2011),
+    };
+    let details = provider.details(&media).await.unwrap();
+    assert_eq!(details.media.ids.tvdb, Some(121361));
+    assert_eq!(details.seasons.len(), 2, "season 0 is not a season");
+    assert!(details
+        .aliases
+        .contains(&"Cuộc chiến ngôi vương".to_owned()));
+}
+
+#[tokio::test]
+async fn a_second_call_comes_from_the_cache() {
+    let cache = Arc::new(FakeCache::default());
+    let provider = provider(Arc::clone(&cache)).await;
+    provider.details(&movie_ref()).await.unwrap();
+    assert_eq!(*cache.writes.lock().unwrap(), 1);
+    provider.details(&movie_ref()).await.unwrap();
+    assert_eq!(
+        *cache.writes.lock().unwrap(),
+        1,
+        "the second call did not reach the provider again"
+    );
+    assert_eq!(*cache.reads.lock().unwrap(), 2);
+}
+
+#[tokio::test]
+async fn a_title_without_a_tmdb_id_is_resolved_first() {
+    let cache = Arc::new(FakeCache::default());
+    let provider = provider(cache).await;
+    let media = MediaRef {
+        kind: MediaKind::Movie,
+        ids: ExternalIds {
+            tmdb: None,
+            tvdb: None,
+            imdb: Some("tt0137523".to_owned()),
+        },
+        title: "Fight Club".to_owned(),
+        year: None,
+    };
+    let details = provider.details(&media).await.unwrap();
+    assert_eq!(details.media.ids.tmdb, Some(550));
+}
+
+#[tokio::test]
+async fn a_title_the_provider_does_not_know_is_not_found() {
+    let cache = Arc::new(FakeCache::default());
+    let provider = provider(cache).await;
+    let media = MediaRef {
+        kind: MediaKind::Movie,
+        ids: ExternalIds {
+            tmdb: Some(999_999),
+            tvdb: None,
+            imdb: None,
+        },
+        title: "Nothing".to_owned(),
+        year: None,
+    };
+    let error = provider.details(&media).await.unwrap_err();
+    assert_eq!(error.class(), &flasharr_core::domain::ErrorClass::NotFound);
+}
+
+#[tokio::test]
+async fn resolve_ids_returns_what_the_provider_knows() {
+    let cache = Arc::new(FakeCache::default());
+    let provider = provider(cache).await;
+    let ids = ExternalIds {
+        tmdb: None,
+        tvdb: None,
+        imdb: Some("tt0944947".to_owned()),
+    };
+    let resolved = provider
+        .resolve_ids(MediaKind::Series, &ids)
+        .await
+        .unwrap();
+    assert_eq!(resolved.tmdb, Some(1399));
+    assert_eq!(resolved.imdb.as_deref(), Some("tt0944947"), "no id is lost");
+}

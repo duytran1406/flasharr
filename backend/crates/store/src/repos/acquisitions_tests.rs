@@ -474,7 +474,8 @@ async fn migration_0002_applies_to_a_database_made_by_0001() {
         .run(|conn| Ok(conn.query_row("SELECT count(*) FROM schema_migrations", [], |r| r.get(0))?))
         .await
         .unwrap();
-    assert_eq!(versions, 2);
+    // 0001, 0002 and the metadata cache of M3-1 (numbered 0004).
+    assert_eq!(versions, 3);
     let repo = SqliteAcquisitionRepo::new(store);
     let item = rich("after-upgrade");
     repo.insert(&item).await.unwrap();
