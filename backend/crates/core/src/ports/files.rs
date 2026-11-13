@@ -4,11 +4,13 @@
 use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
 
 use crate::domain::CoreError;
 
 /// How a finished file is put into the library path.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum LinkKind {
     Hardlink,
     Symlink,
@@ -28,6 +30,24 @@ pub trait FileOps: Send + Sync {
 
     /// Removes a file. Removing a missing file is `Ok`.
     async fn remove_file(&self, path: &Path) -> Result<(), CoreError>;
+
+    /// True when `target` already holds the result of placing `source` with `kind`,
+    /// so a second run after a crash is a no-op instead of a conflict: a symlink
+    /// that points at `source`, a hard link to the same file, a copy of the same
+    /// size, or, for a move, a target that exists while `source` is gone. A target
+    /// that does not exist is `false`.
+    async fn is_placed(
+        &self,
+        source: &Path,
+        target: &Path,
+        kind: LinkKind,
+    ) -> Result<bool, CoreError>;
+
+    /// True when `path`, with the symbolic links of its existing ancestors
+    /// resolved, lies inside `root` (also resolved). Called after the folder is
+    /// created and before a file is placed, so a symlink inside the library cannot
+    /// lead a file outside it. `Invalid` when `root` does not exist.
+    async fn confined(&self, root: &Path, path: &Path) -> Result<bool, CoreError>;
 
     /// True when both paths are on the same filesystem, so a hardlink can work.
     async fn same_filesystem(&self, a: &Path, b: &Path) -> Result<bool, CoreError>;

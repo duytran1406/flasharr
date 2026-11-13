@@ -4,7 +4,7 @@
 
 use flasharr_core::{
     domain::{
-        acquisition::{Acquisition, AcquisitionState, Origin},
+        acquisition::{Acquisition, AcquisitionFile, AcquisitionState, Origin},
         event::Progress,
         ids::{AcquisitionId, ClientId, ProviderId},
         locator::{Locator, SensitiveUrl},
@@ -82,7 +82,27 @@ fn rich(id: &str) -> Acquisition {
         total_bytes: Some(5_000_000_000),
         bytes_per_sec: 250,
     });
+    acquisition.files = vec![
+        AcquisitionFile {
+            name: "Breaking Bad/S01E01.mkv".into(),
+            size_bytes: Some(5_000_000_000),
+            placed_path: Some("/media/TV/Breaking Bad (2008)/Season 1/S01E01.mkv".into()),
+        },
+        AcquisitionFile {
+            name: "Breaking Bad/S01E01.srt".into(),
+            size_bytes: None,
+            placed_path: None,
+        },
+    ];
     acquisition
+}
+
+fn file(name: &str, size: Option<u64>, placed: Option<&str>) -> AcquisitionFile {
+    AcquisitionFile {
+        name: name.into(),
+        size_bytes: size,
+        placed_path: placed.map(Into::into),
+    }
 }
 
 fn page(limit: u32, cursor: Option<String>) -> PageRequest {
@@ -309,6 +329,84 @@ contract!(
     progress_and_delete
 );
 
+async fn files_follow_the_acquisition(kind: &str, repo: &dyn AcquisitionRepo) {
+    let mut first = sample("f1", "Pack", 1, AcquisitionState::Placing);
+    first.files = vec![
+        file("e1.mkv", Some(10), None),
+        file("e2.mkv", Some(20), None),
+        file("e3.mkv", None, None),
+    ];
+    let other = sample("f2", "Other", 2, AcquisitionState::Placing);
+    repo.insert(&first).await.unwrap();
+    repo.insert(&other).await.unwrap();
+    let stored = repo.get(&first.id).await.unwrap().unwrap();
+    assert_eq!(stored.files, first.files, "{kind}: order is kept");
+
+    // Placement records where each file went, with the state change.
+    let mut placed = stored.clone();
+    placed.files[0].placed_path = Some("/lib/e1.mkv".into());
+    placed.files[1].placed_path = Some("/lib/e2.mkv".into());
+    placed.state = AcquisitionState::Importing;
+    let outcome = repo.save_if_state(&placed, AcquisitionState::Placing).await;
+    assert_eq!(outcome.unwrap(), SaveOutcome::Saved, "{kind}");
+    assert_eq!(
+        repo.get(&first.id).await.unwrap(),
+        Some(placed.clone()),
+        "{kind}"
+    );
+
+    // A lost compare-and-set writes no files either.
+    let mut stale = placed.clone();
+    stale.files.truncate(1);
+    let lost = repo.save_if_state(&stale, AcquisitionState::Placing).await;
+    assert_eq!(
+        lost.unwrap(),
+        SaveOutcome::StateChanged {
+            actual: AcquisitionState::Importing
+        },
+        "{kind}"
+    );
+    assert_eq!(
+        repo.get(&first.id).await.unwrap().unwrap().files.len(),
+        3,
+        "{kind}"
+    );
+
+    // Lists and the duplicate lookup carry the files too, each with its own.
+    let (items, _) = repo
+        .list(&AcquisitionFilter::default(), &page(10, None))
+        .await
+        .unwrap();
+    let by_id = |id: &str| items.iter().find(|a| a.id.as_str() == id).unwrap();
+    assert_eq!(by_id("f1").files, placed.files, "{kind}");
+    assert!(by_id("f2").files.is_empty(), "{kind}");
+    let active = repo
+        .find_active_by_locator(&first.locator.dedupe_key())
+        .await
+        .unwrap();
+    assert_eq!(
+        active.iter().find(|a| a.id == first.id).unwrap().files,
+        placed.files,
+        "{kind}"
+    );
+
+    // Saving fewer files leaves exactly those.
+    let mut fewer = placed.clone();
+    fewer.files.truncate(2);
+    repo.save_if_state(&fewer, AcquisitionState::Importing)
+        .await
+        .unwrap();
+    assert_eq!(
+        repo.get(&first.id).await.unwrap().unwrap().files,
+        fewer.files,
+        "{kind}"
+    );
+}
+contract!(
+    files_are_stored_loaded_and_saved_with_the_acquisition,
+    files_follow_the_acquisition
+);
+
 async fn sqlite_repo() -> (tempfile::TempDir, Store, SqliteAcquisitionRepo) {
     let (dir, store) = test_store().await;
     let repo = SqliteAcquisitionRepo::new(store.clone());
@@ -445,4 +543,39 @@ async fn the_duplicate_lookup_uses_the_dedupe_key_index_and_stores_no_url() {
         key.starts_with("file:") && !key.contains("SECRET123"),
         "{key}"
     );
+}
+
+#[tokio::test]
+async fn a_file_size_the_column_cannot_hold_is_refused_and_nothing_is_stored() {
+    let (_dir, _store, repo) = sqlite_repo().await;
+    let mut item = sample("a1", "Film", 1, AcquisitionState::Placing);
+    item.files = vec![file("huge.mkv", Some(u64::MAX), None)];
+    let error = repo.insert(&item).await.unwrap_err();
+    assert_eq!(error.class(), &ErrorClass::Invalid);
+    assert_eq!(
+        repo.get(&item.id).await.unwrap(),
+        None,
+        "the row was rolled back"
+    );
+}
+
+#[tokio::test]
+async fn a_stored_negative_size_is_an_error_naming_the_row() {
+    let (_dir, store, repo) = sqlite_repo().await;
+    let item = sample("a1", "Film", 1, AcquisitionState::Placing);
+    repo.insert(&item).await.unwrap();
+    store
+        .run(|conn| {
+            conn.execute(
+                "INSERT INTO acquisition_files (acquisition_id, position, name, size_bytes)
+                 VALUES ('a1', 0, 'x.mkv', -5)",
+                [],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let error = repo.get(&item.id).await.unwrap_err();
+    assert!(error.message().contains("a1"), "{}", error.message());
+    assert!(!error.message().contains("-5"), "{}", error.message());
 }

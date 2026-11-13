@@ -1,6 +1,7 @@
 //! Implementations of the storage ports in `flasharr_core::ports`, one file per
 //! aggregate. Rows are mapped to core types here; SQL does not leave the crate.
 
+mod acquisition_files;
 mod acquisition_rows;
 mod acquisitions;
 mod plugin_instances;

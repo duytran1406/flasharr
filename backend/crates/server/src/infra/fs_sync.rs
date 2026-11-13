@@ -1,0 +1,268 @@
+//! The blocking filesystem operations behind [`super::RealFileOps`].
+//!
+//! Ported from the legacy `downloader/artifact_placement.rs` (`move_exact`,
+//! `symlink_exact`, the library-escape check). Every function here may block;
+//! the async wrapper runs them on a blocking thread.
+
+use std::{
+    fs, io,
+    path::{Component, Path, PathBuf},
+};
+
+use flasharr_core::{domain::CoreError, ports::LinkKind};
+
+/// A failed filesystem call as a [`CoreError`]. The message names the action,
+/// the path and the kind of failure, never an OS error number.
+pub(super) fn io_error(action: &str, path: &Path, error: &io::Error) -> CoreError {
+    let message = format!("Cannot {action} {}: {}.", path.display(), error.kind());
+    match error.kind() {
+        io::ErrorKind::NotFound => CoreError::not_found(message),
+        io::ErrorKind::AlreadyExists => CoreError::invalid(message),
+        io::ErrorKind::Interrupted | io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => {
+            CoreError::transient(message)
+        }
+        _ => CoreError::permanent(message),
+    }
+}
+
+pub(super) fn exists(path: &Path) -> Result<bool, CoreError> {
+    match fs::metadata(path) {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(io_error("look at", path, &error)),
+    }
+}
+
+pub(super) fn create_dir_all(path: &Path) -> Result<(), CoreError> {
+    fs::create_dir_all(path).map_err(|error| io_error("create the folder", path, &error))
+}
+
+pub(super) fn remove_file(path: &Path) -> Result<(), CoreError> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(io_error("remove", path, &error)),
+    }
+}
+
+/// Puts `source` at `target`. Never overwrites: an existing `target` of any kind,
+/// a dangling symlink included, is `Invalid`.
+pub(super) fn place(source: &Path, target: &Path, kind: LinkKind) -> Result<(), CoreError> {
+    check_source(source, kind)?;
+    if fs::symlink_metadata(target).is_ok() {
+        return Err(CoreError::invalid(format!(
+            "{} already exists.",
+            target.display()
+        )));
+    }
+    if let Some(parent) = target.parent() {
+        create_dir_all(parent)?;
+    }
+    match kind {
+        LinkKind::Symlink => symlink(source, target),
+        LinkKind::Hardlink => {
+            fs::hard_link(source, target).map_err(|error| io_error("link", target, &error))
+        }
+        LinkKind::Copy => copy_new(source, target),
+        LinkKind::Move => move_file(source, target),
+    }
+}
+
+/// A symlink may point through other symlinks; every other way needs the real file.
+fn check_source(source: &Path, kind: LinkKind) -> Result<(), CoreError> {
+    let metadata = if kind == LinkKind::Symlink {
+        fs::metadata(source)
+    } else {
+        fs::symlink_metadata(source)
+    }
+    .map_err(|error| io_error("read", source, &error))?;
+    if metadata.is_file() {
+        Ok(())
+    } else {
+        Err(CoreError::invalid(format!(
+            "{} is not a regular file.",
+            source.display()
+        )))
+    }
+}
+
+#[cfg(unix)]
+fn symlink(source: &Path, target: &Path) -> Result<(), CoreError> {
+    std::os::unix::fs::symlink(source, target).map_err(|error| io_error("link", target, &error))
+}
+
+#[cfg(not(unix))]
+fn symlink(_source: &Path, _target: &Path) -> Result<(), CoreError> {
+    Err(CoreError::permanent(
+        "Symbolic links are not supported on this system.",
+    ))
+}
+
+/// Copies to a new file, flushes it to disk, and removes the partial file if
+/// anything fails (`specs/placement-import.md` rule 63).
+fn copy_new(source: &Path, target: &Path) -> Result<(), CoreError> {
+    let mut input = fs::File::open(source).map_err(|error| io_error("open", source, &error))?;
+    let mut output = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(target)
+        .map_err(|error| io_error("create", target, &error))?;
+    if let Err(error) = io::copy(&mut input, &mut output).and_then(|_| output.sync_all()) {
+        drop(output);
+        let _ = fs::remove_file(target);
+        return Err(io_error("copy to", target, &error));
+    }
+    Ok(())
+}
+
+/// Renames; across filesystems copies and then deletes the source. If the source
+/// cannot be deleted the copy is removed again, so the move either happened or
+/// left everything as it was.
+fn move_file(source: &Path, target: &Path) -> Result<(), CoreError> {
+    match fs::rename(source, target) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::CrossesDevices => {
+            copy_new(source, target)?;
+            if let Err(error) = fs::remove_file(source) {
+                let _ = fs::remove_file(target);
+                return Err(io_error("remove the source", source, &error));
+            }
+            Ok(())
+        }
+        Err(error) => Err(io_error("move to", target, &error)),
+    }
+}
+
+/// True when `target` already holds the result of placing `source` with `kind`.
+pub(super) fn is_placed(source: &Path, target: &Path, kind: LinkKind) -> Result<bool, CoreError> {
+    let Ok(target_meta) = fs::symlink_metadata(target) else {
+        return Ok(false);
+    };
+    Ok(match kind {
+        LinkKind::Symlink => {
+            target_meta.file_type().is_symlink()
+                && fs::read_link(target).is_ok_and(|link| link == source)
+        }
+        LinkKind::Hardlink => target_meta.is_file() && same_file(source, target),
+        LinkKind::Copy => {
+            target_meta.is_file()
+                && fs::symlink_metadata(source)
+                    .is_ok_and(|m| m.is_file() && m.len() == target_meta.len())
+        }
+        LinkKind::Move => target_meta.is_file() && fs::symlink_metadata(source).is_err(),
+    })
+}
+
+#[cfg(unix)]
+fn same_file(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (fs::symlink_metadata(a), fs::symlink_metadata(b)) {
+        (Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
+        _ => false,
+    }
+}
+
+#[cfg(not(unix))]
+fn same_file(_a: &Path, _b: &Path) -> bool {
+    false
+}
+
+/// True when `path`, with the symlinks of its existing ancestors resolved, is
+/// inside `root`. `Invalid` when `root` does not exist.
+pub(super) fn confined(root: &Path, path: &Path) -> Result<bool, CoreError> {
+    let root = fs::canonicalize(root).map_err(|error| match error.kind() {
+        io::ErrorKind::NotFound => CoreError::invalid(format!(
+            "The library folder {} does not exist.",
+            root.display()
+        )),
+        _ => io_error("resolve", root, &error),
+    })?;
+    Ok(resolve_existing(path)?.is_some_and(|resolved| resolved.starts_with(&root)))
+}
+
+/// Canonicalises the deepest ancestor of `path` that exists and appends what
+/// does not exist yet. `None` when the rest would climb with `..`.
+fn resolve_existing(path: &Path) -> Result<Option<PathBuf>, CoreError> {
+    let mut rest: Vec<std::ffi::OsString> = Vec::new();
+    let mut at = path;
+    loop {
+        match fs::symlink_metadata(at) {
+            Ok(_) => break,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                let Some(name) = at.file_name() else {
+                    return Ok(None);
+                };
+                rest.push(name.to_owned());
+                let Some(parent) = at.parent() else {
+                    return Ok(None);
+                };
+                at = parent;
+            }
+            Err(error) => return Err(io_error("look at", at, &error)),
+        }
+    }
+    let mut resolved = fs::canonicalize(at).map_err(|error| io_error("resolve", at, &error))?;
+    if Path::new(path)
+        .components()
+        .any(|c| c == Component::ParentDir)
+    {
+        return Ok(None);
+    }
+    resolved.extend(rest.iter().rev());
+    Ok(Some(resolved))
+}
+
+/// True when both paths are on one filesystem, judged by their nearest existing
+/// ancestors. Always false where the system gives no device number.
+#[cfg(unix)]
+pub(super) fn same_filesystem(a: &Path, b: &Path) -> Result<bool, CoreError> {
+    use std::os::unix::fs::MetadataExt;
+    let device = |path: &Path| -> Result<u64, CoreError> {
+        let existing = path
+            .ancestors()
+            .find(|ancestor| fs::symlink_metadata(ancestor).is_ok())
+            .ok_or_else(|| CoreError::not_found(format!("{} has no folder.", path.display())))?;
+        fs::metadata(existing)
+            .map(|metadata| metadata.dev())
+            .map_err(|error| io_error("look at", existing, &error))
+    };
+    Ok(device(a)? == device(b)?)
+}
+
+#[cfg(not(unix))]
+pub(super) fn same_filesystem(_a: &Path, _b: &Path) -> Result<bool, CoreError> {
+    Ok(false)
+}
+
+/// Every regular file under `folder`, symlinks skipped, with sizes, sorted by path.
+/// A folder that does not exist has no files.
+pub(super) fn list_files(folder: &Path) -> Result<Vec<(PathBuf, u64)>, CoreError> {
+    let mut found = Vec::new();
+    walk(folder, &mut found)?;
+    found.sort();
+    Ok(found)
+}
+
+fn walk(folder: &Path, found: &mut Vec<(PathBuf, u64)>) -> Result<(), CoreError> {
+    let entries = match fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(io_error("read the folder", folder, &error)),
+    };
+    for entry in entries {
+        let path = entry
+            .map_err(|error| io_error("read the folder", folder, &error))?
+            .path();
+        let metadata =
+            fs::symlink_metadata(&path).map_err(|error| io_error("look at", &path, &error))?;
+        if metadata.file_type().is_symlink() {
+            continue;
+        }
+        if metadata.is_dir() {
+            walk(&path, found)?;
+        } else if metadata.is_file() {
+            found.push((path, metadata.len()));
+        }
+    }
+    Ok(())
+}

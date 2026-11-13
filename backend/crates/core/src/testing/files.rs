@@ -35,8 +35,12 @@ pub enum FileOp {
 pub struct FakeFileOps {
     files: Mutex<BTreeMap<PathBuf, u64>>,
     dirs: Mutex<BTreeSet<PathBuf>>,
+    /// What `place` did, by target: the source and kind it was placed with.
+    placed: Mutex<BTreeMap<PathBuf, (PathBuf, LinkKind)>>,
     pub failures: Script<CoreError>,
     pub same_fs: Script<Result<bool, CoreError>>,
+    /// Answers for `confined`; `true` unless scripted.
+    pub confined: Script<Result<bool, CoreError>>,
     pub ops: Recorder<FileOp>,
 }
 
@@ -48,6 +52,18 @@ impl FakeFileOps {
     /// Creates a file of the given size, without recording an operation.
     pub fn add_file(&self, path: impl Into<PathBuf>, size: u64) {
         lock(&self.files).insert(path.into(), size);
+    }
+
+    /// Creates a folder and its ancestors, without recording an operation.
+    pub fn add_dir(&self, path: impl AsRef<Path>) {
+        let mut dirs = lock(&self.dirs);
+        for ancestor in path
+            .as_ref()
+            .ancestors()
+            .filter(|a| !a.as_os_str().is_empty())
+        {
+            dirs.insert(ancestor.to_path_buf());
+        }
     }
 
     /// The size of a file, if it exists.
@@ -99,6 +115,7 @@ impl FileOps for FakeFileOps {
             files.remove(source);
         }
         files.insert(target.to_path_buf(), size);
+        lock(&self.placed).insert(target.to_path_buf(), (source.to_path_buf(), kind));
         Ok(())
     }
 
@@ -107,6 +124,21 @@ impl FileOps for FakeFileOps {
         self.scripted_failure()?;
         lock(&self.files).remove(path);
         Ok(())
+    }
+
+    async fn is_placed(
+        &self,
+        source: &Path,
+        target: &Path,
+        kind: LinkKind,
+    ) -> Result<bool, CoreError> {
+        let exists = lock(&self.files).contains_key(target);
+        let same = lock(&self.placed).get(target) == Some(&(source.to_path_buf(), kind));
+        Ok(exists && same)
+    }
+
+    async fn confined(&self, _root: &Path, _path: &Path) -> Result<bool, CoreError> {
+        self.confined.next().unwrap_or(Ok(true))
     }
 
     async fn same_filesystem(&self, _a: &Path, _b: &Path) -> Result<bool, CoreError> {
@@ -189,6 +221,28 @@ mod tests {
         assert!(fs.exists(Path::new("/lib/Show")).await.unwrap());
         let expected = FileOp::CreateDirAll(PathBuf::from("/lib/Show/Season 01"));
         assert_eq!(fs.ops.calls(), vec![expected.clone(), expected]);
+    }
+
+    #[tokio::test]
+    async fn is_placed_knows_its_own_placements_and_confined_is_scriptable() {
+        let fs = FakeFileOps::new();
+        fs.add_file("/dl/a.mkv", 100);
+        let (source, target) = (Path::new("/dl/a.mkv"), Path::new("/lib/a.mkv"));
+        assert!(!fs.is_placed(source, target, LinkKind::Move).await.unwrap());
+        fs.place(source, target, LinkKind::Move).await.unwrap();
+        assert!(fs.is_placed(source, target, LinkKind::Move).await.unwrap());
+        assert!(!fs.is_placed(source, target, LinkKind::Copy).await.unwrap());
+        assert!(!fs
+            .is_placed(Path::new("/dl/other.mkv"), target, LinkKind::Move)
+            .await
+            .unwrap());
+        fs.remove_file(target).await.unwrap();
+        assert!(!fs.is_placed(source, target, LinkKind::Move).await.unwrap());
+
+        assert!(fs.confined(Path::new("/lib"), target).await.unwrap());
+        fs.confined.push(Ok(false));
+        assert!(!fs.confined(Path::new("/lib"), target).await.unwrap());
+        assert!(fs.confined(Path::new("/lib"), target).await.unwrap());
     }
 
     #[tokio::test]

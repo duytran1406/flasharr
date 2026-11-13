@@ -12,7 +12,10 @@ use flasharr_core::{
 };
 use rusqlite::{params, params_from_iter, types::Value, Connection, OptionalExtension};
 
-use super::acquisition_rows::{encode, encode_progress, origin_text, state_text, RawRow, COLUMNS};
+use super::{
+    acquisition_files::{attach_files, write_files},
+    acquisition_rows::{encode, encode_progress, origin_text, state_text, RawRow, COLUMNS},
+};
 use crate::{error::DbError, Store};
 
 /// States that end an acquisition; `find_active_by_locator` skips them.
@@ -23,6 +26,9 @@ const FINISHED: [AcquisitionState; 3] = [
 ];
 
 /// [`AcquisitionRepo`] over SQLite.
+///
+/// `save_if_state` writes the whole acquisition, its files included, so a caller
+/// must save the version it loaded and changed, never one built from scratch.
 #[derive(Clone, Debug)]
 pub struct SqliteAcquisitionRepo {
     store: Store,
@@ -105,6 +111,7 @@ fn insert_row(conn: &Connection, acquisition: &Acquisition) -> Result<(), DbErro
             row.updated_at
         ],
     )?;
+    write_files(conn, &row.id, &acquisition.files)?;
     Ok(())
 }
 
@@ -141,6 +148,7 @@ fn update_if_state(
         ],
     )?;
     if changed == 1 {
+        write_files(conn, &row.id, &acquisition.files)?;
         return Ok(SaveOutcome::Saved);
     }
     current_state(conn, &row.id)
@@ -237,12 +245,12 @@ fn list_page(
     } else {
         None
     };
-    Ok((
-        rows.into_iter()
-            .map(|(acquisition, _)| acquisition)
-            .collect(),
-        next,
-    ))
+    let mut items: Vec<Acquisition> = rows
+        .into_iter()
+        .map(|(acquisition, _)| acquisition)
+        .collect();
+    attach_files(conn, &mut items)?;
+    Ok((items, next))
 }
 
 #[async_trait]
@@ -258,7 +266,11 @@ impl AcquisitionRepo for SqliteAcquisitionRepo {
             .run(move |conn| {
                 let sql = format!("SELECT {COLUMNS} FROM acquisitions WHERE id = ?1");
                 let raw = conn.query_row(&sql, [id], RawRow::read).optional()?;
-                Ok(raw.map(RawRow::decode).transpose()?)
+                let mut found = raw.map(RawRow::decode).transpose()?;
+                if let Some(acquisition) = found.as_mut() {
+                    attach_files(conn, std::slice::from_mut(acquisition))?;
+                }
+                Ok(found)
             })
             .await
     }
@@ -336,10 +348,12 @@ impl AcquisitionRepo for SqliteAcquisitionRepo {
                 let raws = statement
                     .query_map(params![key, completed, failed, cancelled], RawRow::read)?
                     .collect::<Result<Vec<_>, _>>()?;
-                Ok(decode_all(raws)?
+                let mut items: Vec<Acquisition> = decode_all(raws)?
                     .into_iter()
                     .map(|(acquisition, _)| acquisition)
-                    .collect())
+                    .collect();
+                attach_files(conn, &mut items)?;
+                Ok(items)
             })
             .await
     }

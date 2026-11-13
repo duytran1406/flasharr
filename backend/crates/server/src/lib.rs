@@ -6,3 +6,4 @@ pub mod bootstrap;
 pub mod build_info;
 pub mod config;
 pub mod http;
+pub mod infra;
