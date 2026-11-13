@@ -135,6 +135,24 @@ Rust tests on `v2` after the integration: 515 passed, 1 ignored (the live Fshare
 - A-M2-6 (picking files from a folder link) is not reachable in M2: `FshareResolver::handles` claims file links only, and a folder link resolves to "an Fshare folder link cannot be downloaded as a file". The scenario moves to M3-4 (folder crawling) in `ACCEPTANCE.md`.
 - An unsupported link and a duplicate are answered by the API layer before `AcquisitionService::create` runs, because `create` reports "no resolver handles it" as `Unavailable` (503) and a duplicate as a normal outcome. The route turns the first into 422 by asking `locator_for_url` first, and the second into 409.
 
+### M3-5 Prowlarr source, 2026-11-14
+
+Assumptions made:
+
+- `descriptor.rs` as the plugin file: the M3-5 task block names it and the kickoff block names `settings.rs`; I followed the M3-5 block, as Fshare's plugin keeps its settings schema in `descriptor.rs`.
+- The opaque download references live in a `DownloadRefs` store owned by the source instance (`capacity 50,000`, TTL 30 min, rule P9). M3-7 replaces this with the session-scoped store of `refs.rs`.
+- The `.torrent` fetch goes through `net_guard::fetch_checked`; the Prowlarr origin is the one private target allowed (S3), and a reference keeps resolving until its TTL ends.
+
+Deliberate departures from the spec and the legacy code:
+
+| Rule | What M3-5 does | Why |
+|---|---|---|
+| P14 (search-time hash enrichment) | Not done: a candidate carries the info hash only when the Prowlarr response or its magnet has one. No `.torrent` is downloaded during search. | Enrichment needs the search deadline and the session's file-inspection budget; M3-7 owns both. The fetch path (`download_ref::fetch_torrent`) already returns the derived hash for the grab side |
+| S4 (magnet redirect target) | A redirect whose target is a magnet is refused by `plan_redirect`, not turned into a hash. | `fetch_checked` returns a body; only the grab path could act on a hash, and a magnet in the middle of a byte fetch has nothing to read |
+| free text | No intent type in the port: every query runs its target's lanes plus one aggregate `type=search` request. | `SearchQuery` carries a `Target`, so there is no free-text shape to reproduce |
+| S2, `2002::/16` | Every 6to4 address is refused, including one embedding a public IPv4. | The acceptance rule (B-SEC-12) asks for `2002:a00:1::` to be refused; a blanket refusal is simpler to reason about than an embedded-address check and no indexer is known to live on 6to4 |
+| S2, `64:ff9b::/96` | Refused only when the embedded IPv4 is itself disallowed (`64:ff9b::a00:1` yes, `64:ff9b::101:101` no). | A NAT64 translator to a public address is ordinary IPv6 |
+
 ### M3 kickoff (M3-0), 2026-11-13
 
 Checked every M3 task block against `v2` after M2-7. Changes, all in `tasks/M3-search.md`:

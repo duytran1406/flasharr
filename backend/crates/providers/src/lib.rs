@@ -24,3 +24,4 @@
 
 pub mod common;
 pub mod fshare;
+pub mod prowlarr;
