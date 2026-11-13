@@ -20,6 +20,7 @@ pub mod health;
 pub mod links;
 pub mod models;
 pub mod resolver;
+pub mod search;
 pub mod session;
 pub mod web;
 

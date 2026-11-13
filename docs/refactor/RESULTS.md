@@ -130,6 +130,15 @@ The staging administrator was created by the script. Its password and the API ke
 
 Rust tests on `v2` after the integration: 515 passed, 1 ignored (the live Fshare test).
 
+### M3 progress (2026-11-13)
+
+| Task | Result | Evidence |
+|---|---|---|
+| M3-4 Part A, `CatalogIndex` port | Main session. The port (`core/src/ports/catalog.rs`) with `upsert`, `remove_missing`, `remove_source`, `search` and `has_items`, and the in-memory fake. Deliberately no media-identity lookup by provider id: the legacy `folder_tmdb_map` answered that and its `tv`-always mapping hid movie results (rule 46). `adr/0008` records each method's decision | Commits `cd0358d`, `7c97da6`, merge `f9f8602` |
+| M3-3 Fshare search | Main session. `fshare/search/`: `query.rs` (the variant expansion of rule 50), `markers.rs` (episode markers), `planner.rs` (the season planner of rules 53–54), `source.rs` (the `SearchSource` over `CatalogIndex`). Rule 54 is fixed: a marker must not run into a longer token, so a release group like `E3D3` is no longer read as an episode marker | Commit `b51f074`. 21 new tests; 541 Rust tests pass |
+
+Plan change, M3-3: the season planner parses episode markers in its own module (`fshare/search/markers.rs`) instead of using the domain parser, because the domain parser (M3-2) is being written in parallel and the planner could not wait for it. When M3-2 lands, the domain parser replaces this module and the planner is switched over; the marker rules are the same.
+
 ### Plan changes, M2-7 (2026-11-13)
 
 - `GET /api/acquisitions` answers without `total`. The frozen `AcquisitionRepo` port cannot count a filtered list without reading all of it, and the task block said to record that in `adr/0005`; it is recorded there with `sort=created_desc` as the only sort.
