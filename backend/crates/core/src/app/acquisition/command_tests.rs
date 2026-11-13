@@ -1,0 +1,458 @@
+//! Tests of what users ask for: cancel, remove, retry, retry placement, and the
+//! races between a user and a worker.
+
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+use async_trait::async_trait;
+
+use super::{
+    test_support::{drain, reference, secs, Harness, SpyClient, ENGINE},
+    NewAcquisition,
+};
+use crate::{
+    domain::{
+        acquisition::{Acquisition, AcquisitionState as S},
+        event::{DomainEvent, Progress},
+        ids::{AcquisitionId, ClientId},
+        plan::StepStatus,
+        CoreError, ErrorClass,
+    },
+    ports::{
+        AcquisitionFilter, AcquisitionRepo, ClientCommand, ClientEvent, ClientItemState,
+        DownloadClient, PageRequest, SaveOutcome,
+    },
+    testing::{FakeDownloadClient, InMemoryAcquisitionRepo},
+};
+
+const UNFINISHED: [S; 7] = [
+    S::Queued,
+    S::Resolving,
+    S::Downloading,
+    S::Placing,
+    S::Importing,
+    S::Paused,
+    S::Waiting,
+];
+
+#[tokio::test]
+async fn cancel_works_in_every_unfinished_state_and_cleans_up() {
+    for state in UNFINISHED {
+        let harness = Harness::new();
+        let acquisition = harness.insert("c1", state, Some("c1")).await;
+        let cancelled = harness.service.cancel(&acquisition.id).await.unwrap();
+        assert_eq!(cancelled.state, S::Cancelled, "{state:?}");
+        assert_eq!(
+            harness.client.control_calls.calls(),
+            vec![(
+                reference(&acquisition.id),
+                ClientCommand::Remove { delete_files: true }
+            )],
+            "{state:?}"
+        );
+        assert_eq!(harness.resolver.release_calls.count(), 1, "{state:?}");
+    }
+}
+
+#[tokio::test]
+async fn what_the_state_does_not_allow_is_refused_with_a_message_that_names_the_state() {
+    let harness = Harness::new();
+    for (state, id) in [
+        (S::Completed, "done"),
+        (S::Failed, "bad"),
+        (S::Cancelled, "off"),
+    ] {
+        let acquisition = harness.insert(id, state, None).await;
+        let error = harness.service.cancel(&acquisition.id).await.unwrap_err();
+        assert_eq!(error.class(), &ErrorClass::Invalid);
+        let word = format!("{state:?}").to_lowercase();
+        assert_eq!(
+            error.message(),
+            format!("A download that is {word} cannot be cancelled.")
+        );
+        let error = harness.service.pause(&acquisition.id).await.unwrap_err();
+        assert_eq!(
+            error.message(),
+            format!("A download that is {word} cannot be paused.")
+        );
+    }
+    let queued = harness.insert("q", S::Queued, None).await;
+    let error = harness.service.resume(&queued.id).await.unwrap_err();
+    assert_eq!(
+        error.message(),
+        "A download that is queued cannot be resumed."
+    );
+    let error = harness.service.retry(&queued.id).await.unwrap_err();
+    assert_eq!(
+        error.message(),
+        "A download that is queued cannot be retried."
+    );
+    let missing = AcquisitionId::new("nope").unwrap();
+    assert_eq!(
+        harness.service.pause(&missing).await.unwrap_err().class(),
+        &ErrorClass::NotFound
+    );
+}
+
+#[tokio::test]
+async fn removing_a_running_download_stops_the_transfer_before_anything_is_deleted() {
+    let repo = Arc::new(InMemoryAcquisitionRepo::new());
+    let inner = Arc::new(FakeDownloadClient::new(ClientId::new(ENGINE).unwrap()));
+    let spy = SpyClient::new(inner.clone(), repo.clone());
+    let harness = Harness::build(repo, None, Some(spy.clone() as Arc<dyn DownloadClient>));
+    let id = harness.downloading().await.id;
+    let mut events = harness.listen();
+
+    harness.service.remove(&id).await.unwrap();
+
+    // When the client was told to remove the job, the download was already
+    // cancelled (nothing else would move it) but its row still existed.
+    assert_eq!(
+        *spy.state_at_remove.lock().unwrap(),
+        vec![Some(S::Cancelled)]
+    );
+    assert_eq!(
+        inner.control_calls.last().unwrap(),
+        (reference(&id), ClientCommand::Remove { delete_files: true })
+    );
+    assert!(harness.repo.get(&id).await.unwrap().is_none());
+    assert_eq!(harness.resolver.release_calls.count(), 1);
+    let announced = drain(&mut events);
+    assert_eq!(
+        announced.last(),
+        Some(&DomainEvent::AcquisitionRemoved { id: id.clone() })
+    );
+}
+
+#[tokio::test]
+async fn removing_a_completed_download_leaves_its_files_alone() {
+    let harness = Harness::new();
+    let done = harness.insert("done", S::Completed, Some("done")).await;
+    harness.service.remove(&done.id).await.unwrap();
+    assert_eq!(harness.client.control_calls.count(), 0);
+    assert!(harness.repo.get(&done.id).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn removing_a_failed_download_removes_its_partial_files() {
+    let harness = Harness::new();
+    let failed = harness.insert("bad", S::Failed, Some("bad")).await;
+    harness.service.remove(&failed.id).await.unwrap();
+    assert_eq!(
+        harness.client.control_calls.last().unwrap(),
+        (
+            reference(&failed.id),
+            ClientCommand::Remove { delete_files: true }
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_failed_download_can_be_retried_long_afterwards() {
+    let harness = Harness::new();
+    let id = harness.downloading().await.id;
+    harness
+        .report(harness.item(
+            &id,
+            ClientItemState::Errored {
+                message: "refused".into(),
+                class: ErrorClass::Permanent,
+            },
+            300,
+        ))
+        .await;
+    assert_eq!(harness.state(&id).await, S::Failed);
+
+    // Ten minutes later (legacy: "task not found or cannot be retried").
+    harness.clock.advance(secs(600));
+    let retried = harness.service.retry(&id).await.unwrap();
+    assert_eq!(retried.state, S::Queued);
+    assert!(retried.error.is_none());
+    let step = retried.plan.current().unwrap();
+    assert_eq!(step.status, StepStatus::Pending);
+    assert_eq!(step.attempts, 0);
+    // Bytes already on disk are kept, so the job is found again by its id.
+    assert_eq!(step.remote_id.as_deref(), Some(id.as_str()));
+
+    harness.resolves_to(&[("movie.mkv", 1_000)]);
+    harness.supervisor.advance(&id).await.unwrap();
+    assert_eq!(harness.state(&id).await, S::Downloading);
+}
+
+#[tokio::test]
+async fn a_cancelled_download_can_be_retried_too() {
+    let harness = Harness::new();
+    let id = harness.downloading().await.id;
+    harness.service.cancel(&id).await.unwrap();
+    let retried = harness.service.retry(&id).await.unwrap();
+    assert_eq!(retried.state, S::Queued);
+}
+
+#[tokio::test]
+async fn a_failed_placement_is_shown_as_the_failed_step_and_can_be_retried_alone() {
+    let harness = Harness::new();
+    let id = harness.downloading().await.id;
+    harness.placement.results.push(Err(CoreError::permanent(
+        "The library folder is not writable.",
+    )));
+    harness
+        .report(harness.item(&id, ClientItemState::Finished, 1_000))
+        .await;
+    harness.supervisor.advance(&id).await.unwrap();
+
+    let failed = harness.get(&id).await;
+    assert_eq!(failed.state, S::Failed);
+    assert_eq!(
+        failed.plan.post().placement,
+        StepStatus::Failed {
+            reason: "The library folder is not writable.".into()
+        }
+    );
+    assert_eq!(
+        failed.error.as_ref().unwrap().message(),
+        "The library folder is not writable."
+    );
+    // The download itself is done and is not repeated.
+    assert_eq!(failed.plan.current().unwrap().status, StepStatus::Done);
+
+    let retrying = harness.service.retry_placement(&id).await.unwrap();
+    assert_eq!(retrying.state, S::Placing);
+    assert_eq!(retrying.plan.post().placement, StepStatus::Pending);
+    harness.supervisor.advance(&id).await.unwrap();
+    let done = harness.get(&id).await;
+    assert_eq!(done.state, S::Completed);
+    assert_eq!(harness.placement.calls.count(), 2);
+    assert_eq!(harness.client.submit_calls.count(), 1);
+}
+
+#[tokio::test]
+async fn only_a_download_whose_placement_failed_can_retry_placement() {
+    let harness = Harness::new();
+    let id = harness.downloading().await.id;
+    harness
+        .report(harness.item(
+            &id,
+            ClientItemState::Errored {
+                message: "refused".into(),
+                class: ErrorClass::Permanent,
+            },
+            0,
+        ))
+        .await;
+    let error = harness.service.retry_placement(&id).await.unwrap_err();
+    assert_eq!(error.class(), &ErrorClass::Invalid);
+    let running = harness.insert("run", S::Downloading, Some("run")).await;
+    assert!(harness.service.retry_placement(&running.id).await.is_err());
+}
+
+#[tokio::test]
+async fn resuming_after_a_pause_during_a_wait_does_not_wait_any_longer() {
+    let harness = Harness::new();
+    let id = harness.downloading().await.id;
+    let limited = ErrorClass::RateLimited {
+        retry_after: secs(60),
+    };
+    harness
+        .report(harness.item(
+            &id,
+            ClientItemState::Errored {
+                message: "slow down".into(),
+                class: limited,
+            },
+            0,
+        ))
+        .await;
+    assert_eq!(harness.state(&id).await, S::Waiting);
+    harness.service.pause(&id).await.unwrap();
+    assert_eq!(harness.state(&id).await, S::Paused);
+    harness.service.resume(&id).await.unwrap();
+
+    harness.resolves_to(&[("movie.mkv", 1_000)]);
+    harness.supervisor.advance(&id).await.unwrap();
+    assert_eq!(harness.state(&id).await, S::Downloading);
+}
+
+// ---- races ------------------------------------------------------------------
+
+/// A store that lets a competing writer win the next save, to show what the
+/// supervisor does when its compare-and-set loses.
+struct RacyRepo {
+    inner: Arc<InMemoryAcquisitionRepo>,
+    steal_next_save: Mutex<Option<S>>,
+}
+
+#[async_trait]
+impl AcquisitionRepo for RacyRepo {
+    async fn insert(&self, acquisition: &Acquisition) -> Result<(), CoreError> {
+        self.inner.insert(acquisition).await
+    }
+
+    async fn get(&self, id: &AcquisitionId) -> Result<Option<Acquisition>, CoreError> {
+        self.inner.get(id).await
+    }
+
+    async fn save_if_state(
+        &self,
+        acquisition: &Acquisition,
+        expected: S,
+    ) -> Result<SaveOutcome, CoreError> {
+        let stolen = self.steal_next_save.lock().unwrap().take();
+        if let Some(state) = stolen {
+            let current = self.inner.get(&acquisition.id).await?.unwrap();
+            let mut rival = current.clone();
+            rival.state = state;
+            self.inner.save_if_state(&rival, current.state).await?;
+        }
+        self.inner.save_if_state(acquisition, expected).await
+    }
+
+    async fn record_progress(
+        &self,
+        id: &AcquisitionId,
+        progress: Progress,
+    ) -> Result<(), CoreError> {
+        self.inner.record_progress(id, progress).await
+    }
+
+    async fn list(
+        &self,
+        filter: &AcquisitionFilter,
+        page: &PageRequest,
+    ) -> Result<(Vec<Acquisition>, Option<String>), CoreError> {
+        self.inner.list(filter, page).await
+    }
+
+    async fn find_active_by_locator(&self, key: &str) -> Result<Vec<Acquisition>, CoreError> {
+        self.inner.find_active_by_locator(key).await
+    }
+
+    async fn delete(&self, id: &AcquisitionId) -> Result<(), CoreError> {
+        self.inner.delete(id).await
+    }
+}
+
+#[tokio::test]
+async fn when_a_user_and_a_worker_change_the_same_download_one_wins_and_the_other_looks_again() {
+    let inner = Arc::new(InMemoryAcquisitionRepo::new());
+    let racy = Arc::new(RacyRepo {
+        inner: inner.clone(),
+        steal_next_save: Mutex::new(None),
+    });
+    let harness = Harness::build(inner, Some(racy.clone()), None);
+    let id = harness.downloading().await.id;
+
+    // Just before the pause is saved, something else cancels the download.
+    *racy.steal_next_save.lock().unwrap() = Some(S::Cancelled);
+    let error = harness.service.pause(&id).await.unwrap_err();
+
+    assert_eq!(harness.state(&id).await, S::Cancelled);
+    assert_eq!(
+        error.message(),
+        "A download that is cancelled cannot be paused."
+    );
+}
+
+#[tokio::test]
+async fn a_pause_that_arrives_while_the_job_is_being_submitted_pauses_the_new_job() {
+    let repo = Arc::new(InMemoryAcquisitionRepo::new());
+    let inner = Arc::new(FakeDownloadClient::new(ClientId::new(ENGINE).unwrap()));
+    let spy = SpyClient::new(inner.clone(), repo.clone());
+    let harness = Harness::build(repo, None, Some(spy.clone() as Arc<dyn DownloadClient>));
+    harness.resolves_to(&[("movie.mkv", 1_000)]);
+    let id = harness.create().await.id;
+
+    *spy.change_on_submit.lock().unwrap() = Some(S::Paused);
+    harness.supervisor.advance(&id).await.unwrap();
+
+    assert_eq!(harness.state(&id).await, S::Paused);
+    assert_eq!(
+        inner.control_calls.last().unwrap(),
+        (reference(&id), ClientCommand::Pause)
+    );
+}
+
+#[tokio::test]
+async fn a_cancel_that_arrives_while_the_job_is_being_submitted_removes_the_new_job() {
+    let repo = Arc::new(InMemoryAcquisitionRepo::new());
+    let inner = Arc::new(FakeDownloadClient::new(ClientId::new(ENGINE).unwrap()));
+    let spy = SpyClient::new(inner.clone(), repo.clone());
+    let harness = Harness::build(repo, None, Some(spy.clone() as Arc<dyn DownloadClient>));
+    harness.resolves_to(&[("movie.mkv", 1_000)]);
+    let id = harness.create().await.id;
+
+    *spy.change_on_submit.lock().unwrap() = Some(S::Cancelled);
+    harness.supervisor.advance(&id).await.unwrap();
+
+    assert_eq!(harness.state(&id).await, S::Cancelled);
+    assert_eq!(
+        inner.control_calls.last().unwrap(),
+        (reference(&id), ClientCommand::Remove { delete_files: true })
+    );
+}
+
+// ---- the loop ------------------------------------------------------------------
+
+async fn eventually<F, Fut>(what: &str, mut check: F)
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = bool>,
+{
+    for _ in 0..400 {
+        if check().await {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    panic!("gave up waiting for: {what}");
+}
+
+#[tokio::test]
+async fn the_loop_drives_a_download_from_a_wake_up_to_completion() {
+    let harness = Harness::new();
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let running = tokio::spawn(harness.supervisor.clone().run(async {
+        let _ = stopped.await;
+    }));
+    harness.resolves_to(&[("movie.mkv", 1_000)]);
+    let created = harness
+        .service
+        .create(NewAcquisition {
+            ..super::test_support::request(super::test_support::LINK)
+        })
+        .await
+        .unwrap();
+    let super::CreateOutcome::Created(created) = created else {
+        panic!("expected a new acquisition");
+    };
+    let id = created.id.clone();
+    eventually("the download starts", || async {
+        harness.state(&id).await == S::Downloading
+    })
+    .await;
+    // A second loop is refused instead of fighting the first.
+    tokio::time::timeout(
+        secs(2),
+        harness.supervisor.clone().run(std::future::pending()),
+    )
+    .await
+    .expect("a second run returns at once");
+
+    // The client finishes; the event reaches the loop through its stream.
+    harness.client.emit(ClientEvent::Changed(harness.item(
+        &id,
+        ClientItemState::Finished,
+        1_000,
+    )));
+    eventually("the download completes", || async {
+        harness.state(&id).await == S::Completed
+    })
+    .await;
+
+    stop.send(()).unwrap();
+    tokio::time::timeout(secs(2), running)
+        .await
+        .expect("the loop stops when asked")
+        .unwrap();
+}

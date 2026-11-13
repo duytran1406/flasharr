@@ -7,6 +7,10 @@ use std::{path::Path, sync::Arc, time::Duration};
 use axum::Router;
 use flasharr_core::{
     app::{
+        acquisition::{
+            AcquisitionService, KeepInDownloadFolder, PipelineConfig, PipelineParts,
+            RegistryProviders, Supervisor,
+        },
         auth::{AuthPorts, AuthService, SessionPolicy},
         events::EventBus,
         plugins::{HealthMonitor, PluginDescriptor, PluginService, PluginServiceParts},
@@ -17,12 +21,12 @@ use flasharr_core::{
         ids::{ClientId, ProviderId},
         CoreError,
     },
-    ports::{Clock, PluginInstanceRepo, SecretStore},
+    ports::{AcquisitionRepo, Clock, DownloadClient, PluginInstanceRepo, SecretStore},
 };
 use flasharr_engine::{follow_settings, DownloadSettings, Engine, EngineConfig, ResolverLookup};
 use flasharr_store::{
-    SecretKey, SqlitePluginInstanceRepo, SqliteSecretStore, SqliteSessionRepo, SqliteSettingsRepo,
-    SqliteUserRepo, Store,
+    SecretKey, SqliteAcquisitionRepo, SqlitePluginInstanceRepo, SqliteSecretStore,
+    SqliteSessionRepo, SqliteSettingsRepo, SqliteUserRepo, Store,
 };
 
 use super::{
@@ -61,8 +65,8 @@ pub async fn build(config: &ServerConfig) -> Result<App, CoreError> {
     let key = SecretKey::load(&config.data_dir)?;
     let services = Arc::new(config_services_on(store.clone(), key.clone(), demo_enabled()).await?);
     start_health_checks(&supervisor, Arc::clone(&services.health));
-    // Kept alive by its tasks until the acquisition supervisor (M2-5) holds it.
-    let _engine = start_engine(&supervisor, &services)?;
+    let engine = start_engine(&supervisor, &services)?;
+    let acquisitions = start_acquisitions(&supervisor, &store, &services, engine);
     let auth = Arc::new(build_auth(&store, key));
     let client_options = ClientOptions {
         trusted_proxies: config.trusted_proxies.clone(),
@@ -72,6 +76,7 @@ pub async fn build(config: &ServerConfig) -> Result<App, CoreError> {
     let state = AppState::new(sessions, capabilities())
         .with_config(services)
         .with_auth(auth, client_options)
+        .with_acquisitions(acquisitions)
         .with_tasks(supervisor.clone())
         .with_ws(WsSettings {
             allowed_origins: config.cors_origins.clone(),
@@ -169,6 +174,38 @@ fn start_engine(
         Ok(())
     });
     Ok(engine)
+}
+
+/// The acquisition pipeline (task M2-5): the service the HTTP layer will call
+/// (routes arrive with M2-7) and the supervisor loop that drives acquisitions,
+/// started under the task supervisor and stopped with it. The engine is held by
+/// the pipeline's provider lookup. Placement keeps files where the engine put
+/// them until task M2-6 provides the real step.
+fn start_acquisitions(
+    tasks: &TaskSupervisor,
+    store: &Store,
+    services: &ConfigServices,
+    engine: Arc<Engine>,
+) -> Arc<AcquisitionService> {
+    let repo: Arc<dyn AcquisitionRepo> = Arc::new(SqliteAcquisitionRepo::new(store.clone()));
+    let providers = RegistryProviders::new(
+        Arc::clone(&services.registry),
+        vec![engine as Arc<dyn DownloadClient>],
+    );
+    let parts = PipelineParts {
+        repo,
+        providers: Arc::new(providers),
+        placement: Arc::new(KeepInDownloadFolder),
+        bus: Arc::clone(&services.bus),
+        clock: Arc::new(SystemClock),
+    };
+    let pipeline = Supervisor::new(parts, PipelineConfig::default());
+    let runner = Arc::clone(&pipeline);
+    tasks.spawn("acquisitions", move |token| async move {
+        runner.run(token.cancelled_owned()).await;
+        Ok(())
+    });
+    Arc::new(AcquisitionService::new(pipeline, Arc::new(RandomIds)))
 }
 
 fn build_auth(store: &Store, key: SecretKey) -> AuthService {

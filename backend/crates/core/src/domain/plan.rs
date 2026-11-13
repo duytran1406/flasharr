@@ -1,13 +1,15 @@
 //! The ordered ways to fetch one acquisition (ARCHITECTURE section 7).
 //!
 //! The planner that builds a plan and the supervisor that advances it live in
-//! `app/acquisition`; this module only holds the data and its invariants.
+//! `app/acquisition`; this module only holds the data and its invariants. The
+//! whole plan is stored with the acquisition, so every step survives a restart.
 
 use serde::{Deserialize, Serialize};
 
 use super::{
     error::CoreError,
     ids::{ClientId, ProviderId},
+    time::Timestamp,
 };
 
 /// What moves the bytes for one step.
@@ -31,6 +33,12 @@ pub enum StepStatus {
     Pending,
     Running,
     Done,
+    /// Asked again later: a retry after a failure, or a remote side that is
+    /// still preparing. `reason` is shown to the user.
+    Waiting {
+        until: Timestamp,
+        reason: String,
+    },
     /// Abandoned; `reason` is shown to the user.
     Failed {
         reason: String,
@@ -42,6 +50,31 @@ pub enum StepStatus {
 pub struct PlanStep {
     pub executor: Executor,
     pub status: StepStatus,
+    /// Failures of this step in a row, reset when bytes move again.
+    #[serde(default)]
+    pub attempts: u32,
+    /// The executor's own id for the job, once it accepted one.
+    #[serde(default)]
+    pub remote_id: Option<String>,
+    /// Where the executor left the finished files, once the step is done.
+    #[serde(default)]
+    pub content_path: Option<String>,
+}
+
+/// The steps after the download. Each is stored and can be retried alone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PostSteps {
+    pub placement: StepStatus,
+    pub import: StepStatus,
+}
+
+impl Default for PostSteps {
+    fn default() -> Self {
+        Self {
+            placement: StepStatus::Pending,
+            import: StepStatus::Pending,
+        }
+    }
 }
 
 /// The steps in the order they are tried, and which one is current.
@@ -49,6 +82,8 @@ pub struct PlanStep {
 pub struct Plan {
     steps: Vec<PlanStep>,
     current: usize,
+    #[serde(default)]
+    post: PostSteps,
 }
 
 impl Plan {
@@ -62,9 +97,16 @@ impl Plan {
             .map(|executor| PlanStep {
                 executor,
                 status: StepStatus::Pending,
+                attempts: 0,
+                remote_id: None,
+                content_path: None,
             })
             .collect();
-        Ok(Self { steps, current: 0 })
+        Ok(Self {
+            steps,
+            current: 0,
+            post: PostSteps::default(),
+        })
     }
 
     /// Every step, in order.
@@ -82,9 +124,59 @@ impl Plan {
         self.steps.get(self.current)
     }
 
+    /// The current step, for changing its status and counters.
+    pub fn current_mut(&mut self) -> Option<&mut PlanStep> {
+        self.steps.get_mut(self.current)
+    }
+
     /// True when a step after the current one exists.
     pub fn has_next(&self) -> bool {
         self.current + 1 < self.steps.len()
+    }
+
+    /// Marks the current step failed and makes the next one current.
+    /// Returns `false`, leaving the plan with a failed current step, when there
+    /// is no next step.
+    pub fn advance(&mut self, reason: &str) -> bool {
+        if let Some(step) = self.current_mut() {
+            step.status = StepStatus::Failed {
+                reason: reason.to_owned(),
+            };
+        }
+        if !self.has_next() {
+            return false;
+        }
+        self.current += 1;
+        true
+    }
+
+    /// Starts over from the first step, for a retry the user asked for. The
+    /// executors' job ids are kept so a job left behind is found and reused.
+    pub fn restart(&mut self) {
+        for step in &mut self.steps {
+            step.status = StepStatus::Pending;
+            step.attempts = 0;
+            step.content_path = None;
+        }
+        self.current = 0;
+        self.post = PostSteps::default();
+    }
+
+    /// The steps after the download.
+    pub fn post(&self) -> &PostSteps {
+        &self.post
+    }
+
+    /// The steps after the download, for changing their status.
+    pub fn post_mut(&mut self) -> &mut PostSteps {
+        &mut self.post
+    }
+
+    /// True when the download of the current step is done, so a failure after
+    /// that point belongs to placement or import and the files are on disk.
+    pub fn download_done(&self) -> bool {
+        self.current()
+            .is_some_and(|step| step.status == StepStatus::Done)
     }
 }
 
@@ -99,6 +191,12 @@ mod tests {
         }
     }
 
+    fn qbit() -> Executor {
+        Executor::External {
+            client: ClientId::new("qbit").unwrap(),
+        }
+    }
+
     #[test]
     fn a_plan_needs_a_step() {
         assert!(Plan::new(Vec::new()).is_err());
@@ -106,10 +204,7 @@ mod tests {
 
     #[test]
     fn a_new_plan_starts_at_its_first_pending_step() {
-        let qbit = Executor::External {
-            client: ClientId::new("qbit").unwrap(),
-        };
-        let plan = Plan::new(vec![engine(), qbit]).unwrap();
+        let plan = Plan::new(vec![engine(), qbit()]).unwrap();
         assert_eq!(plan.current_index(), 0);
         assert_eq!(plan.current().unwrap().executor, engine());
         assert!(plan
@@ -117,5 +212,62 @@ mod tests {
             .iter()
             .all(|step| step.status == StepStatus::Pending));
         assert!(plan.has_next());
+        assert_eq!(plan.post(), &PostSteps::default());
+        assert!(!plan.download_done());
+    }
+
+    #[test]
+    fn advance_fails_the_current_step_and_moves_on_until_none_is_left() {
+        let mut plan = Plan::new(vec![engine(), qbit()]).unwrap();
+        assert!(plan.advance("not cached"));
+        assert_eq!(plan.current_index(), 1);
+        assert_eq!(plan.current().unwrap().executor, qbit());
+        assert_eq!(
+            plan.steps()[0].status,
+            StepStatus::Failed {
+                reason: "not cached".into()
+            }
+        );
+        assert!(!plan.advance("refused"));
+        assert_eq!(plan.current_index(), 1);
+        assert!(matches!(
+            plan.current().unwrap().status,
+            StepStatus::Failed { .. }
+        ));
+    }
+
+    #[test]
+    fn restart_goes_back_to_the_first_step_and_keeps_job_ids() {
+        let mut plan = Plan::new(vec![engine(), qbit()]).unwrap();
+        plan.current_mut().unwrap().remote_id = Some("job-1".into());
+        plan.current_mut().unwrap().attempts = 3;
+        plan.advance("x");
+        plan.post_mut().placement = StepStatus::Done;
+        plan.restart();
+        assert_eq!(plan.current_index(), 0);
+        let first = plan.current().unwrap();
+        assert_eq!(first.status, StepStatus::Pending);
+        assert_eq!(first.attempts, 0);
+        assert_eq!(first.remote_id.as_deref(), Some("job-1"));
+        assert_eq!(plan.post(), &PostSteps::default());
+    }
+
+    #[test]
+    fn plans_stored_before_the_new_fields_still_load() {
+        let old = r#"{"steps":[{"executor":{"kind":"external","client":"qbit"},"status":{"kind":"pending"}}],"current":0}"#;
+        let plan: Plan = serde_json::from_str(old).unwrap();
+        assert_eq!(plan.current().unwrap().attempts, 0);
+        assert!(plan.current().unwrap().remote_id.is_none());
+        assert_eq!(plan.post(), &PostSteps::default());
+    }
+
+    #[test]
+    fn a_waiting_status_keeps_its_due_time_through_serde() {
+        let status = StepStatus::Waiting {
+            until: Timestamp(1_500),
+            reason: "slow down".into(),
+        };
+        let json = serde_json::to_string(&status).unwrap();
+        assert_eq!(serde_json::from_str::<StepStatus>(&json).unwrap(), status);
     }
 }

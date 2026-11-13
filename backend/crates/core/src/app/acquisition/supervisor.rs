@@ -1,0 +1,408 @@
+//! The acquisition supervisor: the one place that changes an acquisition's state.
+//!
+//! Every change follows the same order (ARCHITECTURE section 3): compute the next
+//! state with `transition()`, write it with a compare-and-set on the stored state,
+//! then perform the side effect, then publish the event. A crash between two of
+//! these leaves a state that recovery knows how to continue from, because every
+//! side effect is idempotent: resolving the same locator again continues the same
+//! remote work, and submitting the same acquisition again returns the same job.
+//!
+//! The work is spread over several files, all `impl Supervisor`:
+//! `advance.rs` (the next step of an acquisition), `reactions.rs` (failures and
+//! clean-up), `client_events.rs` (what download clients report), `commands.rs`
+//! (what users ask for) and `recovery.rs` (the start of the process).
+
+use std::{
+    collections::{HashMap, HashSet},
+    future::Future,
+    sync::{Arc, Mutex, PoisonError},
+    time::Duration,
+};
+
+use futures_util::{
+    stream::{FuturesUnordered, SelectAll},
+    StreamExt,
+};
+use tokio::sync::mpsc;
+
+use super::{
+    failure::RetryPolicy, placement::PlacementStep, progress::ProgressBuffer, providers::Providers,
+};
+use crate::{
+    app::events::EventBus,
+    domain::{
+        acquisition::{transition, Acquisition, AcquisitionEvent, AcquisitionState},
+        event::{DomainEvent, Progress, Topic},
+        ids::{AcquisitionId, ClientId},
+        time::Timestamp,
+        CoreError,
+    },
+    ports::{AcquisitionRepo, ClientEventStream, Clock, SaveOutcome},
+};
+
+/// The ports the pipeline works with.
+pub struct PipelineParts {
+    pub repo: Arc<dyn AcquisitionRepo>,
+    pub providers: Arc<dyn Providers>,
+    pub placement: Arc<dyn PlacementStep>,
+    pub bus: Arc<EventBus>,
+    pub clock: Arc<dyn Clock>,
+}
+
+/// Timings and labels. The defaults are for production; tests shorten them.
+#[derive(Debug, Clone)]
+pub struct PipelineConfig {
+    pub retry: RetryPolicy,
+    /// How often timers are checked and progress is considered for writing.
+    pub tick: Duration,
+    /// How old the stored progress of a download may get (B-ACQ-10).
+    pub progress_flush: Duration,
+    /// How often to look for download clients that appeared after start.
+    pub client_rescan: Duration,
+    /// The label given to jobs, shown in clients that have labels.
+    pub label: String,
+}
+
+impl Default for PipelineConfig {
+    fn default() -> Self {
+        Self {
+            retry: RetryPolicy::default(),
+            tick: Duration::from_secs(1),
+            progress_flush: Duration::from_secs(3),
+            client_rescan: Duration::from_secs(10),
+            label: "flasharr".to_owned(),
+        }
+    }
+}
+
+/// The result of a conditional save.
+pub(super) enum Applied {
+    Saved(Box<Acquisition>),
+    /// Someone else changed the state first; nothing was written.
+    Lost {
+        actual: AcquisitionState,
+    },
+}
+
+/// Drives acquisitions through their states.
+pub struct Supervisor {
+    pub(super) repo: Arc<dyn AcquisitionRepo>,
+    pub(super) providers: Arc<dyn Providers>,
+    pub(super) placement: Arc<dyn PlacementStep>,
+    bus: Arc<EventBus>,
+    clock: Arc<dyn Clock>,
+    pub(super) config: PipelineConfig,
+    pub(super) progress: ProgressBuffer,
+    timers: Mutex<HashMap<AcquisitionId, Timestamp>>,
+    driving: Mutex<HashMap<AcquisitionId, bool>>,
+    last_flush: Mutex<Timestamp>,
+    wake_tx: mpsc::UnboundedSender<AcquisitionId>,
+    wake_rx: Mutex<Option<mpsc::UnboundedReceiver<AcquisitionId>>>,
+}
+
+impl Supervisor {
+    /// A supervisor that does nothing until [`Supervisor::run`] is started.
+    pub fn new(parts: PipelineParts, config: PipelineConfig) -> Arc<Self> {
+        let (wake_tx, wake_rx) = mpsc::unbounded_channel();
+        let now = parts.clock.now();
+        Arc::new(Self {
+            repo: parts.repo,
+            providers: parts.providers,
+            placement: parts.placement,
+            bus: parts.bus,
+            clock: parts.clock,
+            config,
+            progress: ProgressBuffer::default(),
+            timers: Mutex::new(HashMap::new()),
+            driving: Mutex::new(HashMap::new()),
+            last_flush: Mutex::new(now),
+            wake_tx,
+            wake_rx: Mutex::new(Some(wake_rx)),
+        })
+    }
+
+    /// Asks the run loop to look at an acquisition and do whatever it needs next.
+    pub fn wake(&self, id: &AcquisitionId) {
+        // An error only means the loop is not running (tests).
+        let _ = self.wake_tx.send(id.clone());
+    }
+
+    pub(super) fn now(&self) -> Timestamp {
+        self.clock.now()
+    }
+
+    /// The time `delay` from now.
+    pub(super) fn after(&self, delay: Duration) -> Timestamp {
+        self.now()
+            .plus_millis(i64::try_from(delay.as_millis()).unwrap_or(i64::MAX))
+    }
+
+    /// The stored acquisition, or `NotFound`.
+    pub(super) async fn load(&self, id: &AcquisitionId) -> Result<Acquisition, CoreError> {
+        self.repo
+            .get(id)
+            .await?
+            .ok_or_else(|| CoreError::not_found("There is no such download."))
+    }
+
+    /// Moves an acquisition to the state `event` leads to, applying `edit` to the
+    /// copy that is saved. The save is a compare-and-set on `current.state`.
+    pub(super) async fn apply(
+        &self,
+        current: &Acquisition,
+        event: AcquisitionEvent,
+        edit: impl FnOnce(&mut Acquisition),
+    ) -> Result<Applied, CoreError> {
+        let to = transition(current.state, event)?;
+        self.save(current, to, edit).await
+    }
+
+    /// Changes an acquisition without changing its state.
+    pub(super) async fn save_same_state(
+        &self,
+        current: &Acquisition,
+        edit: impl FnOnce(&mut Acquisition),
+    ) -> Result<Applied, CoreError> {
+        self.save(current, current.state, edit).await
+    }
+
+    async fn save(
+        &self,
+        current: &Acquisition,
+        to: AcquisitionState,
+        edit: impl FnOnce(&mut Acquisition),
+    ) -> Result<Applied, CoreError> {
+        let mut next = current.clone();
+        next.state = to;
+        next.updated_at = self.now();
+        if let Some(progress) = self.progress.latest(&next.id) {
+            next.progress = Some(progress);
+        }
+        edit(&mut next);
+        match self.repo.save_if_state(&next, current.state).await? {
+            SaveOutcome::Saved => {
+                self.progress.mark_saved(&next.id);
+                self.after_save(&next);
+                Ok(Applied::Saved(Box::new(next)))
+            }
+            SaveOutcome::StateChanged { actual } => Ok(Applied::Lost { actual }),
+        }
+    }
+
+    fn after_save(&self, saved: &Acquisition) {
+        self.publish_changed(saved);
+        if saved.state.is_finished() {
+            self.progress.forget(&saved.id);
+            self.cancel_timer(&saved.id);
+        }
+    }
+
+    /// Publishes the state and progress of an acquisition.
+    pub(super) fn publish_changed(&self, acquisition: &Acquisition) {
+        self.publish_progress(&acquisition.id, acquisition.state, acquisition.progress);
+    }
+
+    pub(super) fn publish_progress(
+        &self,
+        id: &AcquisitionId,
+        state: AcquisitionState,
+        progress: Option<Progress>,
+    ) {
+        self.bus.publish(
+            Topic::Acquisition,
+            DomainEvent::AcquisitionChanged {
+                id: id.clone(),
+                state,
+                progress,
+            },
+        );
+    }
+
+    pub(super) fn publish_removed(&self, id: &AcquisitionId) {
+        self.bus.publish(
+            Topic::Acquisition,
+            DomainEvent::AcquisitionRemoved { id: id.clone() },
+        );
+    }
+
+    pub(super) fn publish_provider_unhealthy(&self, instance: &str, message: &str) {
+        self.bus.publish(
+            Topic::Provider,
+            DomainEvent::ProviderStatusChanged {
+                instance: instance.to_owned(),
+                healthy: false,
+                message: message.to_owned(),
+            },
+        );
+    }
+
+    // ---- timers -----------------------------------------------------------
+
+    /// Looks at the acquisition again at `at`.
+    pub(super) fn schedule(&self, id: &AcquisitionId, at: Timestamp) {
+        lock(&self.timers).insert(id.clone(), at);
+    }
+
+    pub(super) fn cancel_timer(&self, id: &AcquisitionId) {
+        lock(&self.timers).remove(id);
+    }
+
+    fn take_due(&self, now: Timestamp) -> Vec<AcquisitionId> {
+        let mut timers = lock(&self.timers);
+        let due: Vec<AcquisitionId> = timers
+            .iter()
+            .filter(|(_, at)| **at <= now)
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in &due {
+            timers.remove(id);
+        }
+        due
+    }
+
+    // ---- one driver per acquisition ----------------------------------------
+
+    /// Claims an acquisition for [`Supervisor::advance`]. When it is already
+    /// being driven, asks that driver to look once more and returns `false`.
+    pub(super) fn begin_drive(&self, id: &AcquisitionId) -> bool {
+        let mut driving = lock(&self.driving);
+        match driving.get_mut(id) {
+            Some(again) => {
+                *again = true;
+                false
+            }
+            None => {
+                driving.insert(id.clone(), false);
+                true
+            }
+        }
+    }
+
+    /// Releases the claim. Returns `true` when someone asked for another look
+    /// in the meantime, in which case the claim is kept.
+    pub(super) fn finish_drive(&self, id: &AcquisitionId) -> bool {
+        let mut driving = lock(&self.driving);
+        match driving.get_mut(id) {
+            Some(again) if *again => {
+                *again = false;
+                true
+            }
+            _ => {
+                driving.remove(id);
+                false
+            }
+        }
+    }
+
+    // ---- the clock-driven part ----------------------------------------------
+
+    /// One pass of the timers: acquisitions whose wait is over are looked at
+    /// again, and progress that is old enough is written to the store.
+    pub async fn tick(&self) -> Result<(), CoreError> {
+        let now = self.now();
+        for id in self.take_due(now) {
+            if let Err(error) = self.timer_due(&id).await {
+                tracing::warn!(acquisition = %id, %error, "could not resume a waiting download");
+            }
+        }
+        self.flush_progress(now).await;
+        Ok(())
+    }
+
+    async fn flush_progress(&self, now: Timestamp) {
+        let flush_ms = i64::try_from(self.config.progress_flush.as_millis()).unwrap_or(i64::MAX);
+        {
+            let mut last = lock(&self.last_flush);
+            if now.millis().saturating_sub(last.millis()) < flush_ms {
+                return;
+            }
+            *last = now;
+        }
+        for (id, progress) in self.progress.take_dirty() {
+            match self.repo.record_progress(&id, progress).await {
+                Ok(()) => {}
+                // The acquisition was removed while bytes were still moving.
+                Err(error) if error.class() == &crate::domain::ErrorClass::NotFound => {
+                    self.progress.forget(&id);
+                }
+                Err(error) => tracing::warn!(acquisition = %id, %error, "could not store progress"),
+            }
+        }
+    }
+
+    // ---- the loop ------------------------------------------------------------
+
+    /// Runs until `shutdown` completes: subscribes to every download client,
+    /// recovers what a restart interrupted, then reacts to wake-ups, client
+    /// events and the clock. Slow work (resolving a link) runs alongside the
+    /// loop, never inside it.
+    pub async fn run(self: Arc<Self>, shutdown: impl Future<Output = ()> + Send) {
+        let Some(mut wake_rx) = lock(&self.wake_rx).take() else {
+            tracing::error!("the acquisition supervisor was started twice");
+            return;
+        };
+        let mut streams: SelectAll<ClientEventStream> = SelectAll::new();
+        let mut subscribed: HashMap<ClientId, usize> = HashMap::new();
+        self.subscribe_new_clients(&mut streams, &mut subscribed);
+        // Subscribed before recovering, so nothing that happens meanwhile is missed.
+        match self.recover().await {
+            Ok(report) => tracing::info!(?report, "acquisitions recovered"),
+            Err(error) => tracing::error!(%error, "could not recover acquisitions"),
+        }
+        let mut in_flight = FuturesUnordered::new();
+        let mut ticker = tokio::time::interval(self.config.tick);
+        let mut last_scan = tokio::time::Instant::now();
+        tokio::pin!(shutdown);
+        loop {
+            tokio::select! {
+                () = &mut shutdown => break,
+                Some(id) = wake_rx.recv() => in_flight.push(Arc::clone(&self).drive(id)),
+                Some(event) = streams.next() => {
+                    if let Err(error) = self.on_client_event(event).await {
+                        tracing::warn!(%error, "could not apply a download client event");
+                    }
+                }
+                Some(()) = in_flight.next() => {}
+                _ = ticker.tick() => {
+                    if let Err(error) = self.tick().await {
+                        tracing::warn!(%error, "the acquisition timers failed");
+                    }
+                    if last_scan.elapsed() >= self.config.client_rescan {
+                        last_scan = tokio::time::Instant::now();
+                        self.subscribe_new_clients(&mut streams, &mut subscribed);
+                    }
+                }
+            }
+        }
+    }
+
+    async fn drive(self: Arc<Self>, id: AcquisitionId) {
+        if let Err(error) = self.advance(&id).await {
+            tracing::warn!(acquisition = %id, %error, "could not advance a download");
+        }
+    }
+
+    /// Starts listening to download clients we are not listening to yet, or whose
+    /// instance was rebuilt.
+    fn subscribe_new_clients(
+        &self,
+        streams: &mut SelectAll<ClientEventStream>,
+        subscribed: &mut HashMap<ClientId, usize>,
+    ) {
+        let mut seen = HashSet::new();
+        for client in self.providers.clients() {
+            let identity = Arc::as_ptr(&client).cast::<()>() as usize;
+            seen.insert(client.id());
+            if subscribed.get(&client.id()) != Some(&identity) {
+                subscribed.insert(client.id(), identity);
+                streams.push(client.events());
+            }
+        }
+        subscribed.retain(|id, _| seen.contains(id));
+    }
+}
+
+/// Locks a mutex, keeping the data if another thread panicked while holding it.
+pub(super) fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}

@@ -235,3 +235,23 @@ async fn the_health_task_runs_under_the_supervisor_and_stops_on_shutdown() {
     assert_eq!(supervisor.running(), 1);
     assert!(supervisor.shutdown(Duration::from_secs(5)).await);
 }
+
+#[tokio::test]
+async fn the_acquisition_supervisor_runs_under_the_task_supervisor_and_stops_with_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let data_dir = dir.path().display().to_string();
+    let config = ServerConfig::from_lookup(|name| {
+        (name == "FLASHARR_APPDATA_DIR").then(|| data_dir.clone())
+    })
+    .unwrap();
+
+    let app = build(&config).await.unwrap();
+
+    // The health checks, the engine's progress ticker and settings follower, and
+    // the acquisition supervisor.
+    assert_eq!(app.supervisor.running(), 4);
+    assert!(
+        app.supervisor.shutdown(Duration::from_secs(5)).await,
+        "every background task, the acquisition supervisor included, stops on shutdown"
+    );
+}

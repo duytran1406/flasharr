@@ -9,6 +9,7 @@ mod acquisitions;
 mod auth;
 mod client;
 mod clock;
+mod directory;
 mod files;
 mod media;
 mod providers;
@@ -21,6 +22,7 @@ pub use acquisitions::{
 pub use auth::{InMemorySessionRepo, InMemoryUserRepo};
 pub use client::FakeDownloadClient;
 pub use clock::{FakeClock, SequentialIds};
+pub use directory::FixedProviders;
 pub use files::{FakeFileOps, FileOp};
 pub use media::{FakeLibraryManager, FakeMetadataProvider, FakeProviderHealth};
 pub use providers::{FakeCacheChecker, FakeLinkResolver, FakeSearchSource};

@@ -1,0 +1,176 @@
+//! Tests of creating acquisitions: the duplicate rules, planning, validation.
+
+use std::sync::Arc;
+
+use super::{
+    test_support::{drain, request, Harness, ENGINE, LINK, RESOLVER},
+    CreateOutcome, NewAcquisition,
+};
+use crate::{
+    domain::{
+        acquisition::{AcquisitionState, Origin},
+        event::DomainEvent,
+        ids::{ClientId, ProviderId},
+        locator::{Locator, SensitiveUrl},
+        plan::Executor,
+        ErrorClass,
+    },
+    ports::{AcquisitionFilter, AcquisitionRepo},
+};
+
+#[tokio::test]
+async fn a_new_link_is_stored_queued_with_a_plan_and_announced() {
+    let harness = Harness::new();
+    let mut events = harness.listen();
+    let created = harness.create().await;
+
+    assert_eq!(created.state, AcquisitionState::Queued);
+    assert_eq!(created.origin, Origin::Ui);
+    assert_eq!(created.title, "File from host.example");
+    assert_eq!(
+        created.plan.current().unwrap().executor,
+        Executor::Engine {
+            client: ClientId::new(ENGINE).unwrap(),
+            resolver: ProviderId::new(RESOLVER).unwrap(),
+        }
+    );
+    assert_eq!(harness.get(&created.id).await, created);
+    assert_eq!(
+        drain(&mut events),
+        vec![DomainEvent::AcquisitionChanged {
+            id: created.id.clone(),
+            state: AcquisitionState::Queued,
+            progress: None,
+        }]
+    );
+}
+
+#[tokio::test]
+async fn a_given_title_is_kept_and_trimmed() {
+    let harness = Harness::new();
+    let outcome = harness
+        .service
+        .create(NewAcquisition {
+            title: Some("  My film  ".into()),
+            ..request(LINK)
+        })
+        .await
+        .unwrap();
+    let CreateOutcome::Created(created) = outcome else {
+        panic!("expected a new acquisition");
+    };
+    assert_eq!(created.title, "My film");
+}
+
+#[tokio::test]
+async fn asking_again_for_something_unfinished_returns_the_existing_acquisition() {
+    let harness = Harness::new();
+    let first = harness.create().await;
+    for state in [
+        AcquisitionState::Queued,
+        AcquisitionState::Downloading,
+        AcquisitionState::Paused,
+        AcquisitionState::Waiting,
+    ] {
+        let mut stored = harness.get(&first.id).await;
+        stored.state = state;
+        harness
+            .repo
+            .save_if_state(&stored, harness.state(&first.id).await)
+            .await
+            .unwrap();
+        let outcome = harness.service.create(request(LINK)).await.unwrap();
+        let CreateOutcome::Duplicate(existing) = outcome else {
+            panic!("{state:?}: expected a duplicate");
+        };
+        assert_eq!(existing.id, first.id);
+    }
+    let (all, _) = harness
+        .service
+        .list(
+            &AcquisitionFilter::default(),
+            &crate::ports::PageRequest {
+                limit: 10,
+                cursor: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(all.len(), 1);
+}
+
+#[tokio::test]
+async fn a_failed_or_cancelled_acquisition_does_not_block_a_new_request() {
+    let harness = Harness::new();
+    let first = harness.create().await;
+    harness.service.cancel(&first.id).await.unwrap();
+    let second = harness.create().await;
+    assert_ne!(second.id, first.id);
+    harness.supervisor.advance(&second.id).await.ok();
+    let mut stored = harness.get(&second.id).await;
+    let expected = stored.state;
+    stored.state = AcquisitionState::Failed;
+    harness.repo.save_if_state(&stored, expected).await.unwrap();
+    let third = harness.create().await;
+    assert_ne!(third.id, second.id);
+}
+
+#[tokio::test]
+async fn two_requests_at_the_same_moment_create_one_acquisition() {
+    let harness = Arc::new(Harness::new());
+    let (a, b) = tokio::join!(
+        harness.service.create(request(LINK)),
+        harness.service.create(request(LINK)),
+    );
+    let outcomes = [a.unwrap(), b.unwrap()];
+    let created = outcomes
+        .iter()
+        .filter(|outcome| matches!(outcome, CreateOutcome::Created(_)))
+        .count();
+    assert_eq!(created, 1);
+}
+
+#[tokio::test]
+async fn a_link_no_account_can_fetch_is_unavailable_and_nothing_is_stored() {
+    let harness = Harness::new();
+    harness.providers.set_resolvers(Vec::new());
+    let error = harness.service.create(request(LINK)).await.unwrap_err();
+    assert_eq!(error.class(), &ErrorClass::Unavailable);
+    assert!(error.message().contains("Settings"), "{error}");
+    let (all, _) = harness
+        .service
+        .list(
+            &AcquisitionFilter::default(),
+            &crate::ports::PageRequest {
+                limit: 10,
+                cursor: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert!(all.is_empty());
+}
+
+#[tokio::test]
+async fn a_blank_link_and_an_overlong_title_are_invalid() {
+    let harness = Harness::new();
+    let error = harness.service.create(request("   ")).await.unwrap_err();
+    assert_eq!(error.class(), &ErrorClass::Invalid);
+    let long = NewAcquisition {
+        title: Some("x".repeat(201)),
+        locator: Locator::HostedFile {
+            url: SensitiveUrl::new(LINK),
+        },
+        ..request(LINK)
+    };
+    let error = harness.service.create(long).await.unwrap_err();
+    assert_eq!(error.class(), &ErrorClass::Invalid);
+}
+
+#[tokio::test]
+async fn get_of_an_unknown_id_is_not_found() {
+    let harness = Harness::new();
+    let missing = crate::domain::ids::AcquisitionId::new("nope").unwrap();
+    let error = harness.service.get(&missing).await.unwrap_err();
+    assert_eq!(error.class(), &ErrorClass::NotFound);
+}
