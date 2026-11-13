@@ -8,11 +8,11 @@ use axum::Router;
 use flasharr_core::{
     app::{
         acquisition::{
-            AcquisitionService, KeepInDownloadFolder, PipelineConfig, PipelineParts,
-            RegistryProviders, Supervisor,
+            AcquisitionService, PipelineConfig, PipelineParts, RegistryProviders, Supervisor,
         },
         auth::{AuthPorts, AuthService, SessionPolicy},
         events::EventBus,
+        import::Placement,
         plugins::{HealthMonitor, PluginDescriptor, PluginService, PluginServiceParts},
         registry::Registry,
         settings::{LibrarySettings, SettingsService},
@@ -44,6 +44,7 @@ use crate::{
         ws::WsSettings,
         RouterOptions,
     },
+    infra::{RealFileOps, SettingsPlacementConfig},
 };
 
 /// How often every plugin instance's health is checked. A constant for M1; it
@@ -179,8 +180,9 @@ fn start_engine(
 /// The acquisition pipeline (task M2-5): the service the HTTP layer will call
 /// (routes arrive with M2-7) and the supervisor loop that drives acquisitions,
 /// started under the task supervisor and stopped with it. The engine is held by
-/// the pipeline's provider lookup. Placement keeps files where the engine put
-/// them until task M2-6 provides the real step.
+/// the pipeline's provider lookup. Placement moves or links finished files into
+/// the library roots from the `library` settings; with no roots set they stay
+/// in the download folder.
 fn start_acquisitions(
     tasks: &TaskSupervisor,
     store: &Store,
@@ -195,7 +197,10 @@ fn start_acquisitions(
     let parts = PipelineParts {
         repo,
         providers: Arc::new(providers),
-        placement: Arc::new(KeepInDownloadFolder),
+        placement: Arc::new(Placement::new(
+            Arc::new(RealFileOps),
+            Arc::new(SettingsPlacementConfig::new(Arc::clone(&services.settings))),
+        )),
         bus: Arc::clone(&services.bus),
         clock: Arc::new(SystemClock),
     };

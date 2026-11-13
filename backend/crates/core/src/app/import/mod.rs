@@ -11,6 +11,7 @@ mod config;
 mod naming;
 mod placement;
 mod plan;
+mod step;
 
 #[cfg(test)]
 mod test_support;
