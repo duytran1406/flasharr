@@ -68,7 +68,7 @@ M0-10 (a production patch for the open search routes) was removed: decision D5 l
 - **Verify:** `docker build --build-arg VCS_REF=test123 -t flasharr:v2-test .`, run it, and `curl` health shows `test123`.
 
 ### M0-6. Staging deploy
-- **Read:** `~/.claude/skills/deploy-flasharr-lxc112/SKILL.md` and `deploy.sh`.
+- **Read:** `/mnt/ssd/queen-home/claude/skills/deploy-flasharr-lxc112/SKILL.md` and `deploy.sh`.
 - **Change:** those two files (they are outside the repository).
 - **Do:** add `--staging` to `deploy.sh`. In staging mode: image tag `flasharr:v2-<timestamp>-<sha>`; container name `flasharr-staging`; compose project in `/opt/flasharr-staging`; a free host port (check with `ss -ltn` on the LXC first; 8585 if free); data directory `/mnt/appdata/flasharr-staging`; its own download directory. Pass `VCS_REF` as a build argument and, after starting, compare `/api/health` `commit` with the local `git rev-parse --short HEAD`. Staging mode must never tag `flasharr:latest`, never touch the `flasharr` container, and never read or write `/mnt/appdata/flasharr`. Staging mode runs only when the checkout is on `v2` or a branch made from it. Production mode refuses to run from such a branch until cutover (M8-5), so a routine production deploy cannot ship the unfinished rewrite by accident.
 - **Approval:** the user gave standing approval on 2026-11-10 to create and redeploy the staging container (decision D11). The main session runs it; subagents never touch LXC 112.

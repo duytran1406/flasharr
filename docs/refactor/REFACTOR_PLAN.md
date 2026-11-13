@@ -9,6 +9,9 @@ The approach is **rewrite the core, keep the edges**: a new backend workspace bu
 | File | What it holds | Who reads it |
 |---|---|---|
 | `REFACTOR_PLAN.md` | Decisions, reasons, milestones, open items | You |
+| `ROADMAP.md` | Where the work stands and what to do next, in order; what is waiting on you | You; whoever continues the work |
+| `GUIDELINE.md` | How to work: the four principles, the loop for a task and a milestone, when to ask, delegation and cost, merge traps | Every session |
+| `GOAL_PROMPT.md` | The `/goal` prompt to start a working session, and its variants for later milestones | You |
 | `AUDIT.md` | Measured findings R1 to R33 about the current code | You; agents when a task cites a finding |
 | `ARCHITECTURE.md` | Target layout, traits, state model, API and event conventions | Every agent |
 | `BRIEF.md` | Common rules and report format for subagents; model tiers | Every agent |
