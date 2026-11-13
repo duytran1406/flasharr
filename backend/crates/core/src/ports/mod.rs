@@ -25,6 +25,7 @@ pub mod search;
 pub mod secrets;
 
 pub use cache::{CacheChecker, CacheStatus};
+pub use catalog::{CatalogHit, CatalogIndex, CatalogItem, CatalogQuery};
 pub use client::{
     ClientCommand, ClientEvent, ClientEventStream, ClientItem, ClientItemState, ClientJob,
     ClientRef, DownloadClient, JobPayload,

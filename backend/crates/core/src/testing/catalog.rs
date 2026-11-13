@@ -67,10 +67,10 @@ impl CatalogIndex for InMemoryCatalogIndex {
 
     async fn search(&self, query: &CatalogQuery) -> Result<Vec<CatalogHit>, CoreError> {
         let items = self.items.lock().unwrap_or_else(PoisonError::into_inner);
-        let needle = query.text.to_lowercase();
+        let needle = normalize(&query.text);
         let mut hits: Vec<CatalogHit> = items
             .iter()
-            .filter(|item| item.name.to_lowercase().contains(&needle))
+            .filter(|item| normalize(&item.name).contains(&needle))
             .map(|item| CatalogHit {
                 item: item.clone(),
                 // Simple fake rank: longer name = lower relevance, to give a
@@ -94,6 +94,12 @@ impl CatalogIndex for InMemoryCatalogIndex {
         let items = self.items.lock().unwrap_or_else(PoisonError::into_inner);
         Ok(items.iter().any(|item| &item.source_id == source_id))
     }
+}
+
+/// Separators the real index treats as word boundaries: a dot or underscore
+/// between words is not part of a word.
+fn normalize(text: &str) -> String {
+    text.replace(['.', '_'], " ").to_lowercase()
 }
 
 #[cfg(test)]
