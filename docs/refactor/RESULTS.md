@@ -198,3 +198,41 @@ Checked every M3 task block against `v2` after M2-7. Changes, all in `tasks/M3-s
 - Clients that appear after start are subscribed within 10 s but not reconciled. M4 needs this once qBittorrent instances can be added at runtime.
 - `Importing` is never advanced by anything until M5; placed acquisitions complete directly.
 - The Fshare resolver's link-refresh map is in memory; after a restart the supervisor resolves again from the locator.
+
+## M3. Search
+
+### M3-2. Release parsing and scoring (2026-11-14)
+
+Branch `v2-M3-2-release-parsing`, from `9d7ac8d` (the `v2` tip). All work in `core/src/domain/release/`.
+
+| Item | Result |
+|---|---|
+| Parser, tokenizer, matcher, scorer, evidence, identity | Ported. `parse.rs` (one `smart_parse`), `tokens.rs` (from the 1,143-line `smart_tokenizer.rs`), `quality.rs`, `episodes.rs` (absolute-episode arithmetic), `title_match.rs`, `score.rs`, `evidence.rs`, `metainfo.rs` (bencode file list), `identity.rs`, `vietnamese.rs`, plus private `claims.rs` and `regex_util.rs` |
+| Tests | 318 pass in `flasharr-core` (the ported 14 `search_scoring_tests`, 4 `unified_scorer` tests, the tokenizer, title-matcher, quality, evidence, metainfo and identity suites, with their legacy assertions) |
+| Checks | `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked`, `scripts/check-architecture.sh` all pass; every file under 500 lines, every function under 80 |
+
+**New dependency the task did not name:** `regex = "1"` (workspace, `flasharr-core`). The legacy tokenizer, matcher and evidence readers are regex-driven; porting them without it means hand-writing five parsers. Reported here per the task's rule 6 rather than added silently.
+
+**FIX-rule behaviour changes** (each listed with its rule):
+
+| Spec rule | Change |
+|---|---|
+| search 40 (one parser) | `smart_parse` in `parse.rs` is the only quality extractor; the legacy `FilenameParser::extract_quality_attributes` second parser is not ported. The quality table lives once in `quality.rs` |
+| search 42 / 2.7 (B-SRCH-19) | `detect_badges` reads the parsed name instead of substring-matching the filename: `DVDRip` no longer carries a Dolby Vision badge, and the badges agree with the parser's own flags |
+| search 46 (B-SRCH-19) | `looks_like_episode` reads the parsed season/episode instead of the hard-coded `s01e`/`s02e`/`s03e` strings, so `Show.S04E01` is caught by the movie filter |
+| search 47 | The episode and season filters compare the parsed (absolute-mapped) season and episode against the request; a season pack without an episode number stays rejected for an episode search |
+| search 3.8 | One `is_archive` predicate serves every intent, so archive handling cannot disagree between them |
+
+**Not ported, with reasons:**
+
+- `utils/batch_utils.rs`, `utils/status_utils.rs` — acquisition/download helpers, not search; left to the acquisition slice per spec §6 and the task doc.
+- `stremio/parser.rs` — install-URL and stream sanitization; provider mapping for M3-6, not domain parsing.
+- `torrent/normalize.rs` — only the pure `build_magnet_url` (and a small `urlencode`) is ported, into `identity.rs`; the Prowlarr URL rewriting and TorBox fallback are I/O for M3-5.
+- Legacy `title_matcher.rs`'s `SmartSearchResult`, `QualityGroup`, `group_by_quality`, `StreamBehaviorHints` — row types and grouping; the row is `ReleaseCandidate`, grouping belongs to the search service (M3-7), Stremio hints to the Stremio source (M3-6).
+- Legacy test `tvdb_absolute_mapping_uses_inferred_flat_season_only` — an app-level TVDB-adapter test; the domain half (the absolute mapping arithmetic) is in `episodes.rs` with its own tests.
+
+**Assumptions recorded:**
+
+- The rule 46 movie filter raises the bar for episode-named files to 0.80; it does not ban them (an exact match like `Some.Movie.S01E01.2025` scores 0.851 and passes). The probe scores are in `score_tests.rs`.
+- The regex fallback (`regex_util.rs`) uses `[^\s\S]`, a character class that can never match, so a broken constant pattern fails closed. The first attempt used `a{0}`, which matches the empty string everywhere — a real bug the fallback test caught.
+- `quality_keywords` and the franchise table were split into grouped sub-tables (and the Vietnamese helpers into `vietnamese.rs`, the magnet builder into `identity.rs`, the claim readers into `claims.rs`) only to respect the 500-line and 80-line guards; the behaviour is unchanged.
