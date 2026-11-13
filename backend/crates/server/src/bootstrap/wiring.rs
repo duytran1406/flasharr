@@ -250,6 +250,7 @@ fn capabilities() -> Vec<String> {
         "auth".to_owned(),
         "settings".to_owned(),
         "plugins".to_owned(),
+        "acquisitions".to_owned(),
     ]
 }
 

@@ -126,6 +126,16 @@ impl AppState {
         })
     }
 
+    /// The acquisition service, or `503 unavailable` if this build has none.
+    pub fn acquisitions(&self) -> Result<&Arc<AcquisitionService>, ApiError> {
+        self.acquisitions.as_ref().ok_or_else(|| {
+            ApiError::new(
+                ErrorCode::Unavailable,
+                "Downloads are not available in this build.",
+            )
+        })
+    }
+
     /// The auth service, or `503 unavailable` if this build has none.
     pub fn auth(&self) -> Result<&Arc<AuthService>, ApiError> {
         self.auth

@@ -223,7 +223,10 @@ async fn plugin_types_and_unsaved_tests_are_available() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(check["healthy"], false);
     let (_, features) = call(&state, Method::GET, "/api/capabilities", None).await;
-    assert_eq!(features["features"], json!(["auth", "settings", "plugins"]));
+    assert_eq!(
+        features["features"],
+        json!(["auth", "settings", "plugins", "acquisitions"])
+    );
 }
 
 #[tokio::test]
