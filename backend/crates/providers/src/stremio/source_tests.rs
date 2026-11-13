@@ -1,0 +1,152 @@
+//! Tests of `StremioSource` that need no network.
+
+use std::sync::Arc;
+
+use flasharr_core::{
+    domain::{
+        ids::SourceId,
+        media::{ExternalIds, MediaKind, MediaRef, Target},
+    },
+    ports::{SearchCaps, SearchQuery, SearchSource, Secret},
+};
+use tokio::sync::Semaphore;
+
+use crate::stremio::{
+    manifest::Manifest,
+    source::{StremioSource, PER_ADDON_CONCURRENCY},
+};
+
+fn manifest(types: &[&str], id_prefixes: Option<&[&str]>) -> Manifest {
+    Manifest {
+        id: "test-addon".into(),
+        name: "Test".into(),
+        version: "1".into(),
+        description: String::new(),
+        logo: None,
+        resources: vec![serde_json::json!("stream")],
+        types: types.iter().map(|t| (*t).to_owned()).collect(),
+        id_prefixes: id_prefixes.map(|p| p.iter().map(|s| (*s).to_owned()).collect()),
+    }
+}
+
+fn source(manifest: Manifest) -> StremioSource {
+    StremioSource::without_library(
+        SourceId::new("test-addon").unwrap(),
+        "test-addon".into(),
+        "Test".into(),
+        Secret::new("https://example.com/addon/manifest.json"),
+        manifest,
+        Arc::new(Semaphore::new(PER_ADDON_CONCURRENCY)),
+    )
+}
+
+fn query(imdb: Option<&str>, tmdb: Option<u32>) -> SearchQuery {
+    SearchQuery {
+        media: MediaRef {
+            kind: MediaKind::Movie,
+            ids: ExternalIds {
+                imdb: imdb.map(str::to_owned),
+                tmdb,
+                tvdb: None,
+            },
+            title: "Test".into(),
+            year: None,
+        },
+        target: Target::Movie,
+        aliases: Vec::new(),
+    }
+}
+
+#[test]
+fn a_tmdb_only_addon_is_asked_with_the_tmdb_id() {
+    let source = source(manifest(&["movie"], Some(&["tmdb:"])));
+    assert!(source.accepts_only_tmdb());
+    assert_eq!(
+        source.pick_id(&query(Some("tt1234"), Some(567))),
+        Some("tmdb:567".to_owned())
+    );
+}
+
+#[test]
+fn a_tmdb_only_addon_is_skipped_without_a_tmdb_id() {
+    let source = source(manifest(&["movie"], Some(&["tmdb:"])));
+    assert_eq!(source.pick_id(&query(Some("tt1234"), None)), None);
+}
+
+#[test]
+fn an_addon_without_prefixes_is_asked_with_the_imdb_id() {
+    let source = source(manifest(&["movie"], None));
+    assert!(!source.accepts_only_tmdb());
+    assert_eq!(
+        source.pick_id(&query(Some("tt1234"), Some(567))),
+        Some("tt1234".to_owned())
+    );
+}
+
+#[test]
+fn an_addon_with_imdb_and_tmdb_prefixes_is_asked_with_imdb() {
+    let source = source(manifest(&["movie"], Some(&["tt", "tmdb:"])));
+    assert!(!source.accepts_only_tmdb());
+    assert_eq!(
+        source.pick_id(&query(Some("tt1234"), Some(567))),
+        Some("tt1234".to_owned())
+    );
+}
+
+#[test]
+fn capabilities_follow_the_manifest_types() {
+    let movie = source(manifest(&["movie"], None)).capabilities();
+    let series = source(manifest(&["series"], None)).capabilities();
+    assert_eq!(
+        movie,
+        SearchCaps {
+            movies: true,
+            episodes: false,
+            season_packs: false,
+            needs_external_ids: true
+        }
+    );
+    assert_eq!(
+        series,
+        SearchCaps {
+            movies: false,
+            episodes: true,
+            season_packs: false,
+            needs_external_ids: true
+        }
+    );
+}
+
+#[test]
+fn a_base32_hash_becomes_hexadecimal() {
+    use crate::stremio::streams::{BehaviorHints, StreamCandidate};
+
+    let source = source(manifest(&["movie"], None));
+    let candidates = source.streams_to_candidates(vec![StreamCandidate {
+        info_hash: "abcdefghijklmnopqrstuvwxyz234567".into(),
+        file_idx: Some(1),
+        behavior_hints: BehaviorHints {
+            filename: Some("x.mkv".into()),
+            ..BehaviorHints::default()
+        },
+    }]);
+    assert_eq!(candidates.len(), 1);
+    let hash = candidates[0].info_hash.as_ref().unwrap().as_str();
+    assert_eq!(hash.len(), 40);
+    assert!(hash.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    assert_eq!(candidates[0].name, "x.mkv");
+}
+
+#[test]
+fn a_stream_without_a_filename_is_named_after_the_addon() {
+    use crate::stremio::streams::StreamCandidate;
+
+    let source = source(manifest(&["movie"], None));
+    let candidates = source.streams_to_candidates(vec![StreamCandidate {
+        info_hash: "a".repeat(40),
+        file_idx: None,
+        behavior_hints: Default::default(),
+    }]);
+    assert_eq!(candidates[0].name, "Test stream");
+    assert_eq!(candidates[0].file_name, None);
+}

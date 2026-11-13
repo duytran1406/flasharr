@@ -1,0 +1,24 @@
+{
+  "streams": [
+    {
+      "infoHash": "0123456789abcdef0123456789abcdef01234567",
+      "fileIdx": 2,
+      "sources": ["tracker:x"],
+      "behaviorHints": {
+        "filename": "Show.S01E02.1080p.x264-TEST.mkv",
+        "bingeGroup": "fixture-group",
+        "videoSize": 1434497959
+      }
+    },
+    {
+      "infoHash": "abcdefghijklmnopqrstuvwxyz234567",
+      "fileIdx": 3,
+      "behaviorHints": {
+        "filename": "Show.S01E03.720p.x264-TEST.mkv"
+      }
+    },
+    {
+      "url": "https://stream.example.test/x"
+    }
+  ]
+}
