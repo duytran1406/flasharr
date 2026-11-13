@@ -1,5 +1,6 @@
 //! Application services. Each depends on ports, never on adapters.
 
+pub mod acquisition;
 pub mod auth;
 pub mod events;
 pub mod plugins;

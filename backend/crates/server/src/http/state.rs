@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 
+use flasharr_core::app::acquisition::AcquisitionService;
 use flasharr_core::app::auth::AuthService;
 use flasharr_core::app::registry::Registry;
 use flasharr_core::app::settings::SettingsService;
@@ -53,6 +54,8 @@ pub struct AppState {
     pub auth: Option<Arc<AuthService>>,
     /// Trusted proxies and cookie security.
     pub client_options: Arc<ClientOptions>,
+    /// The acquisition pipeline. `None` only in tests that do not need it.
+    pub acquisitions: Option<Arc<AcquisitionService>>,
 }
 
 impl AppState {
@@ -68,6 +71,7 @@ impl AppState {
             config: None,
             auth: None,
             client_options: Arc::new(ClientOptions::default()),
+            acquisitions: None,
         }
     }
 
@@ -102,6 +106,12 @@ impl AppState {
     pub fn with_auth(mut self, auth: Arc<AuthService>, options: ClientOptions) -> Self {
         self.auth = Some(auth);
         self.client_options = Arc::new(options);
+        self
+    }
+
+    /// The same state with the acquisition service.
+    pub fn with_acquisitions(mut self, acquisitions: Arc<AcquisitionService>) -> Self {
+        self.acquisitions = Some(acquisitions);
         self
     }
 

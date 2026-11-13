@@ -1,0 +1,164 @@
+//! What users ask for: pause, resume, cancel, retry, retry placement, remove.
+//!
+//! Each command changes the stored state first (compare-and-set, so a worker and
+//! a user cannot both win, `specs/acquisition.md` rule 9) and only then touches
+//! the download client, so a crash in between leaves a state recovery understands.
+
+use super::{
+    reactions::current_job,
+    supervisor::{Applied, Supervisor},
+};
+use crate::{
+    domain::{
+        acquisition::{transition, Acquisition, AcquisitionEvent, AcquisitionState},
+        ids::AcquisitionId,
+        plan::StepStatus,
+        CoreError,
+    },
+    ports::ClientCommand,
+};
+
+/// How often a command is tried again after a worker changed the acquisition
+/// at the same moment.
+const RACE_RETRIES: usize = 3;
+
+impl Supervisor {
+    /// Pauses a download that has not finished. Its job is paused at the client
+    /// and its place in the queue is given up until it is resumed.
+    pub async fn pause(&self, id: &AcquisitionId) -> Result<Acquisition, CoreError> {
+        let (before, after) = self
+            .change(id, "paused", AcquisitionEvent::Pause, |_| {})
+            .await?;
+        if let Some(reference) = current_job(&before) {
+            self.control(&reference, ClientCommand::Pause).await;
+        }
+        Ok(after)
+    }
+
+    /// Resumes a paused download. It resolves its links again, so an expired
+    /// link is replaced, and continues from the bytes already on disk.
+    pub async fn resume(&self, id: &AcquisitionId) -> Result<Acquisition, CoreError> {
+        let (_, after) = self
+            .change(id, "resumed", AcquisitionEvent::Resume, |a| {
+                // A pause during a wait must not keep waiting.
+                if let Some(step) = a.plan.current_mut() {
+                    if matches!(step.status, StepStatus::Waiting { .. }) {
+                        step.status = StepStatus::Pending;
+                    }
+                }
+            })
+            .await?;
+        self.wake(id);
+        Ok(after)
+    }
+
+    /// Cancels a download that has not finished and removes what it downloaded.
+    pub async fn cancel(&self, id: &AcquisitionId) -> Result<Acquisition, CoreError> {
+        let (before, after) = self
+            .change(id, "cancelled", AcquisitionEvent::Cancel, |_| {})
+            .await?;
+        self.cancel_timer(id);
+        self.remove_job(&before, true).await;
+        self.release_remote(&before).await;
+        Ok(after)
+    }
+
+    /// Starts a failed or cancelled download again from the first step. Bytes
+    /// already on disk are kept and continued.
+    pub async fn retry(&self, id: &AcquisitionId) -> Result<Acquisition, CoreError> {
+        let (_, after) = self
+            .change(id, "retried", AcquisitionEvent::Retry, |a| {
+                a.plan.restart();
+                a.error = None;
+            })
+            .await?;
+        self.wake(id);
+        Ok(after)
+    }
+
+    /// Runs placement again for a download whose files are on disk but could not
+    /// be placed. Nothing is downloaded again.
+    pub async fn retry_placement(&self, id: &AcquisitionId) -> Result<Acquisition, CoreError> {
+        let current = self.load(id).await?;
+        let placement_failed = matches!(current.plan.post().placement, StepStatus::Failed { .. });
+        if !(current.plan.download_done() && placement_failed) {
+            return Err(CoreError::invalid(
+                "Only a download whose files could not be placed can retry placement.",
+            ));
+        }
+        let (_, after) = self
+            .change(id, "retried", AcquisitionEvent::RetryPlacement, |a| {
+                a.plan.post_mut().placement = StepStatus::Pending;
+                a.error = None;
+            })
+            .await?;
+        self.wake(id);
+        Ok(after)
+    }
+
+    /// Removes a download from the list. One that is still running is stopped
+    /// first: the client ends the transfer before anything is deleted
+    /// (bug B-ACQ-17). A completed download's files are left alone.
+    pub async fn remove(&self, id: &AcquisitionId) -> Result<(), CoreError> {
+        let current = self.load(id).await?;
+        let to_clean = if current.state.is_finished() {
+            current
+        } else {
+            let (before, _) = self
+                .change(id, "removed", AcquisitionEvent::Cancel, |_| {})
+                .await?;
+            before
+        };
+        if to_clean.state != AcquisitionState::Completed {
+            self.remove_job(&to_clean, true).await;
+        }
+        self.release_remote(&to_clean).await;
+        self.repo.delete(id).await?;
+        self.progress.forget(id);
+        self.cancel_timer(id);
+        self.publish_removed(id);
+        Ok(())
+    }
+
+    /// Applies `event` to the stored acquisition. Returns the acquisition as it
+    /// was and as it is now. A request the state does not allow is `Invalid`,
+    /// with a message that says what state the download is in.
+    async fn change(
+        &self,
+        id: &AcquisitionId,
+        verb: &str,
+        event: AcquisitionEvent,
+        edit: impl Fn(&mut Acquisition),
+    ) -> Result<(Acquisition, Acquisition), CoreError> {
+        for _ in 0..RACE_RETRIES {
+            let before = self.load(id).await?;
+            if transition(before.state, event).is_err() {
+                return Err(CoreError::invalid(format!(
+                    "A download that is {} cannot be {verb}.",
+                    state_words(before.state)
+                )));
+            }
+            if let Applied::Saved(after) = self.apply(&before, event, &edit).await? {
+                return Ok((before, *after));
+            }
+        }
+        Err(CoreError::transient(
+            "This download keeps changing. Try again in a moment.",
+        ))
+    }
+}
+
+fn state_words(state: AcquisitionState) -> &'static str {
+    match state {
+        AcquisitionState::Queued => "queued",
+        AcquisitionState::Resolving => "starting",
+        AcquisitionState::Downloading => "downloading",
+        AcquisitionState::Placing => "being placed",
+        AcquisitionState::Importing => "being imported",
+        AcquisitionState::Completed => "completed",
+        AcquisitionState::Paused => "paused",
+        AcquisitionState::Waiting => "waiting to retry",
+        AcquisitionState::Failed => "failed",
+        AcquisitionState::Cancelled => "cancelled",
+    }
+}
