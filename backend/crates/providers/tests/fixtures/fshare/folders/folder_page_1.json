@@ -1,0 +1,36 @@
+{
+  "items": [
+    {
+      "linkcode": "FOLDER0001",
+      "name": "Movies 2024",
+      "type": "0",
+      "size": "0",
+      "mimetype": "application/vnd.fshare-folder",
+      "path": "/folder/FOLDER0001",
+      "modified": 1700000000
+    },
+    {
+      "linkcode": "FILE000001",
+      "name": "The.Movie.2024.1080p.mkv",
+      "type": "1",
+      "size": "8589934592",
+      "mimetype": "video/x-matroska",
+      "path": "/file/FILE000001",
+      "modified": 1700000100
+    },
+    {
+      "linkcode": "FILE000002",
+      "name": "The.Movie.2024.2160p.mkv",
+      "type": "1",
+      "size": "25769803776",
+      "mimetype": "video/x-matroska",
+      "path": "/file/FILE000002",
+      "modified": 1700000200
+    }
+  ],
+  "_links": {
+    "next": {
+      "href": "/api/v3/files/folder?linkcode=FOLDER0001&page=2"
+    }
+  }
+}

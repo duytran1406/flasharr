@@ -78,3 +78,17 @@ pub trait CatalogIndex: Send + Sync {
     /// True when any item exists for this source.
     async fn has_items(&self, source_id: &SourceId) -> Result<bool, CoreError>;
 }
+
+/// The small key/value table that holds the sync state (status, last-sync
+/// time, item count, last error).
+///
+/// It lives in core so the store implements it and the providers' sync service
+/// can depend on it without depending on the store.
+#[async_trait]
+pub trait CatalogMeta: Send + Sync {
+    /// Reads a value; `None` when the key is absent.
+    async fn get_meta(&self, key: &str) -> Result<Option<String>, CoreError>;
+
+    /// Writes a value, replacing any previous one.
+    async fn set_meta(&self, key: &str, value: &str) -> Result<(), CoreError>;
+}

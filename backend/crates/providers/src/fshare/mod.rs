@@ -1,5 +1,5 @@
-//! Fshare: login, direct links for file links, and account health
-//! (`specs/fshare.md`). Folder crawling and search arrive in M3.
+//! Fshare: login, direct links for file links, account health, and the folder
+//! catalog crawler and search source (`specs/fshare.md`).
 //!
 //! | File | Holds |
 //! |---|---|
@@ -12,10 +12,12 @@
 //! | `errors.rs` | failures to `CoreError` classes |
 //! | `resolver.rs` | `LinkResolver` |
 //! | `health.rs` | `ProviderHealth` |
+//! | `folders/` | folder crawler, sync, catalog search source (M3-4) |
 
 pub mod client;
 pub mod descriptor;
 pub mod errors;
+pub mod folders;
 pub mod health;
 pub mod links;
 pub mod models;
