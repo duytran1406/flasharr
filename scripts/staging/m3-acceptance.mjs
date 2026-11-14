@@ -55,6 +55,9 @@ try {
   await page.getByRole('button', { name: 'Search sources', exact: true }).click();
   await page.getByRole('dialog').waitFor();
   record('M3 dialog opens from title form', await page.getByRole('dialog').count() === 1);
+  const dialogFits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+  record('M3 phone dialog fits', dialogFits);
+  if (process.env.M3_SCREENSHOT) await page.screenshot({ path: process.env.M3_SCREENSHOT, fullPage: true });
   await page.getByLabel('Sort', { exact: true }).selectOption('Size');
   await page.getByLabel('Sort', { exact: true }).selectOption('Best');
   await page.getByRole('button', { name: 'Close', exact: true }).click();
