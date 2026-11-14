@@ -225,3 +225,47 @@ fn a_single_episode_torrent_and_a_hosted_file_are_two_rows_that_are_not_packs() 
     sources.sort();
     assert_eq!(sources, vec!["host".to_owned(), "indexer".to_owned()]);
 }
+
+#[test]
+fn a_movie_name_with_a_year_answers_a_request_without_one() {
+    // B-SRCH-11 FIX: the request's year is the target, the file's year comes
+    // from its own name, and a request without a year rejects nothing on the
+    // year axis — the file's year stands in so the year bonus still applies.
+    use crate::app::search::group::candidate_from_raw;
+    use crate::domain::locator::SensitiveUrl;
+    use crate::domain::media::{ExternalIds, MediaKind, MediaRef, Target};
+    let raw = RawCandidate {
+        name: "Eragon.2006.1080p.NF.WEB-DL.DDP5.1.x264_Viet Sub.mkv".to_owned(),
+        file_name: None,
+        size_bytes: Some(6_061_607_420),
+        locator: crate::domain::Locator::HostedFile {
+            url: SensitiveUrl::new("https://host/file/eragon".to_owned()),
+        },
+        info_hash: None,
+        seeders: None,
+        origin_label: None,
+    };
+    let intent = SearchIntent::from_request(&crate::app::search::intent::SearchRequest {
+        media: MediaRef {
+            kind: MediaKind::Movie,
+            ids: ExternalIds {
+                tmdb: None,
+                tvdb: None,
+                imdb: None,
+            },
+            title: "Eragon".to_owned(),
+            year: None,
+        },
+        target: Target::Movie,
+    });
+    let candidate = candidate_from_raw(
+        &raw,
+        &SourceId::new("fshare-catalog").unwrap(),
+        CandidateId::new("c-1").unwrap(),
+        &intent,
+    );
+    assert!(
+        candidate.is_some(),
+        "a movie with its year must answer a year-less request"
+    );
+}

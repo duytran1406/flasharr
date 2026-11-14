@@ -76,7 +76,15 @@ fn answers_intent(name: &str, intent: &SearchIntent) -> bool {
     let year = intent.media.year.map(u32::from);
     let aliases = &intent.aliases;
     match intent.target {
-        Target::Movie => movie_candidate_valid(title, name, year, year, aliases),
+        Target::Movie => {
+            // The year of the candidate comes from its own name (rule 45); the
+            // request year is the target. A request without a year constrains
+            // nothing, so the file year stands in as its own target and the
+            // year bonus still applies (B-SRCH-11, FIX).
+            let file_year = smart_parse(name).year;
+            let target_year = year.or(file_year);
+            movie_candidate_valid(title, name, file_year, target_year, aliases)
+        }
         Target::Episode { season, episode } => {
             episode_candidate_valid(title, name, season, episode, aliases)
                 || season_candidate_valid(title, name, season, aliases)
