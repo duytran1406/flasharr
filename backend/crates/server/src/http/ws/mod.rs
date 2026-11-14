@@ -9,6 +9,7 @@ mod feed;
 pub mod protocol;
 mod session;
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::{
@@ -75,13 +76,14 @@ pub async fn upgrade(
         Err(rejection) => return ApiError::bad_request(rejection.body_text()).into_response(),
     };
     let bus = state.events.clone();
+    let runs = Arc::clone(&state.search_runs);
     let settings = (*state.ws).clone();
     let tasks = state.tasks.clone();
     upgrade
         .max_message_size(MAX_CLIENT_MESSAGE)
         .on_upgrade(move |socket| async move {
             tasks.spawn("websocket", move |shutdown| {
-                session::run(socket, bus, settings, shutdown)
+                session::run(socket, bus, runs, settings, shutdown)
             });
         })
 }

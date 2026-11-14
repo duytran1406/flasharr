@@ -29,18 +29,20 @@ use super::{
     protocol::{parse_topic, ClientMessage, ServerMessage},
     WsSettings,
 };
+use crate::http::routes::searches::SearchRuns;
 
 /// Runs one connection until the client leaves, misses pings, or shutdown begins.
 pub async fn run(
     socket: WebSocket,
     bus: Arc<EventBus>,
+    runs: Arc<SearchRuns>,
     settings: WsSettings,
     shutdown: CancellationToken,
 ) -> Result<(), CoreError> {
     let (sink, stream) = socket.split();
     let (queue, outgoing) = mpsc::channel(settings.queue_capacity.max(1));
     let writer = write_loop(sink, outgoing, settings.write_timeout, shutdown.clone());
-    let reader = read_loop(stream, queue, bus, &settings, shutdown);
+    let reader = read_loop(stream, queue, bus, runs, &settings, shutdown);
     tokio::join!(reader, writer);
     Ok(())
 }
@@ -57,6 +59,7 @@ async fn read_loop(
     mut stream: SplitStream<WebSocket>,
     queue: mpsc::Sender<Message>,
     bus: Arc<EventBus>,
+    runs: Arc<SearchRuns>,
     settings: &WsSettings,
     shutdown: CancellationToken,
 ) {
@@ -74,7 +77,7 @@ async fn read_loop(
             () = shutdown.cancelled() => break End::Shutdown,
             incoming = stream.next() => match incoming {
                 Some(Ok(Message::Text(text))) => {
-                    if handle_client(&text, &mut feed, &queue, &mut unanswered).is_err() {
+                    if handle_client(&text, &mut feed, &runs, &queue, &mut unanswered).is_err() {
                         feed.lost_events();
                     }
                 }
@@ -104,6 +107,10 @@ async fn read_loop(
             }
         }
     };
+    // Disconnect: remove subscriptions from any search runs so the grace rule can run.
+    for topic in feed.subscriptions() {
+        runs.unwatch(&topic);
+    }
     let (code, reason) = match end {
         End::ClientLeft => return,
         End::Shutdown | End::BusClosed => (close_code::AWAY, "server shutting down"),
@@ -146,15 +153,27 @@ const MAX_DRAIN: usize = 4096;
 fn handle_client(
     text: &str,
     feed: &mut Feed,
+    runs: &Arc<SearchRuns>,
     queue: &mpsc::Sender<Message>,
     unanswered: &mut u32,
 ) -> Result<(), QueueFull> {
     let replies = match serde_json::from_str::<ClientMessage>(text) {
         Ok(ClientMessage::Subscribe { topic, after }) => match parse_topic(&topic) {
-            Some(topic) => feed.subscribe(topic, after),
+            Some(topic) => {
+                // Recording the subscription here is what tells a running
+                // search that somebody is watching it, so the no-subscriber
+                // grace period does not cancel it (A-M3-6).
+                if !feed.is_subscribed(&topic) {
+                    runs.watch(&topic);
+                }
+                feed.subscribe(topic, after)
+            }
             None => vec![error(format!("unknown topic {topic:?}"))],
         },
         Ok(ClientMessage::Unsubscribe { topic }) => {
+            if feed.is_subscribed(&topic) {
+                runs.unwatch(&topic);
+            }
             feed.unsubscribe(&topic);
             Vec::new()
         }

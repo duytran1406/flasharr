@@ -1,0 +1,341 @@
+//! `/api/searches`: one search is one session (task M3-8, `adr/0005`).
+//!
+//! - `POST /api/searches` starts a session and answers its id.
+//! - `GET /api/searches/{id}` answers the session as it stands, for a reconnect
+//!   whose replay is gone.
+//! - `DELETE /api/searches/{id}` cancels it: closing the dialog stops the search
+//!   on the server (A-M3-6).
+//! - `POST /api/searches/{id}/grab` turns one candidate id into an acquisition
+//!   (A-M3-5).
+//!
+//! The results do not travel in the response: the session publishes its events
+//! on topic `search:<id>` and the browser reads them over the WebSocket of M1-7.
+//! A late subscriber gets the bus's replay of what already happened, which is
+//! what makes results arrive per source after a reconnect (B-SRCH-02).
+//!
+//! A session that no socket subscribed to within [`NO_SUBSCRIBER_GRACE`] is
+//! cancelled, so a tab closed before it subscribed does not leave a search
+//! running against the sources for its whole deadline. When a socket drops its
+//! subscription (or the socket closes), the session is cancelled the same way
+//! (A-M3-6).
+
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, PoisonError},
+    time::Duration,
+};
+
+use axum::{extract::State, http::StatusCode, Json};
+use flasharr_core::{
+    app::acquisition::{CreateOutcome, NewAcquisition},
+    app::search::{intent::SearchRequest, FanoutFuture, SearchSession, SourceState},
+    domain::{
+        acquisition::Origin,
+        event::Topic,
+        ids::{CandidateId, SearchId, SourceId},
+        media::{MediaKind, MediaRef, Target},
+    },
+};
+use tokio_util::sync::CancellationToken;
+
+use crate::http::{
+    dto::searches::{
+        GrabRequest, GrabResponse, MediaKindDto, MediaRefDto, SearchLifecycleDto, SearchSessionDto,
+        SearchSourceLifecycleDto, SearchSourceStatusDto, SearchStatusDto, StartSearchRequest,
+    },
+    error::{ApiError, ErrorCode},
+    extract::{ApiJson, ApiPath},
+    state::AppState,
+};
+
+/// How long a new session may go without a subscriber before it is cancelled.
+///
+/// Long enough for the browser to receive the session id, reuse or open the
+/// socket and send `subscribe` — a cold page load takes a few hundred
+/// milliseconds. Short enough that a tab closed in that window does not keep a
+/// search running against the sources until its deadline.
+pub const NO_SUBSCRIBER_GRACE: Duration = Duration::from_secs(10);
+
+/// The fan-out tasks of the running searches, and which topics a socket watches.
+///
+/// The fan-out is a supervised task, so shutdown stops it; this adds the two
+/// other ways it ends: the caller cancels (`DELETE`), or nobody is watching
+/// any more.
+#[derive(Debug, Default)]
+pub struct SearchRuns {
+    running: Mutex<HashMap<SearchId, CancellationToken>>,
+    /// How many sockets are subscribed to each topic key.
+    watching: Mutex<HashMap<String, usize>>,
+}
+
+impl SearchRuns {
+    /// Remembers a session's cancellation token so it can be stopped.
+    pub fn start(&self, id: SearchId, token: CancellationToken) {
+        self.lock_running().insert(id, token);
+    }
+
+    /// Stops a session's fan-out and forgets it. True when it was running.
+    pub fn stop(&self, id: &SearchId) -> bool {
+        match self.lock_running().remove(id) {
+            Some(token) => {
+                token.cancel();
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Records that a socket subscribed to `topic`.
+    pub fn watch(&self, topic: &str) {
+        *self.lock_watching().entry(topic.to_owned()).or_insert(0) += 1;
+    }
+
+    /// Records that a socket stopped subscribing to `topic`.
+    pub fn unwatch(&self, topic: &str) {
+        let mut watching = self.lock_watching();
+        if let Some(count) = watching.get_mut(topic) {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                watching.remove(topic);
+            }
+        }
+    }
+
+    /// Whether any socket is subscribed to `topic`.
+    pub fn is_watched(&self, topic: &str) -> bool {
+        self.lock_watching().contains_key(topic)
+    }
+
+    fn lock_running(&self) -> std::sync::MutexGuard<'_, HashMap<SearchId, CancellationToken>> {
+        self.running.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn lock_watching(&self) -> std::sync::MutexGuard<'_, HashMap<String, usize>> {
+        self.watching.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// Starts a search session.
+pub async fn start(
+    State(state): State<AppState>,
+    ApiJson(body): ApiJson<StartSearchRequest>,
+) -> Result<(StatusCode, Json<SearchSessionDto>), ApiError> {
+    let service = state.searches()?;
+    let request = request_of(&body)?;
+    let (session, fanout) = service.start_request(request).await?;
+    let token = CancellationToken::new();
+    state.search_runs.start(session.id.clone(), token.clone());
+    spawn_fanout(&state, fanout, token);
+    spawn_no_subscriber_watch(&state, Arc::clone(&session));
+    Ok((StatusCode::CREATED, Json(session_dto(&session))))
+}
+
+/// The session as it stands.
+pub async fn status(
+    State(state): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Json<SearchStatusDto>, ApiError> {
+    let service = state.searches()?;
+    let id = session_id_of(&id)?;
+    let session = service.session(&id).ok_or_else(unknown_session)?;
+    Ok(Json(status_dto(&session)))
+}
+
+/// Cancels a session: the fan-out stops and the sources are released (A-M3-6).
+pub async fn cancel(
+    State(state): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<StatusCode, ApiError> {
+    let service = state.searches()?;
+    let id = session_id_of(&id)?;
+    if service.session(&id).is_none() {
+        return Err(unknown_session());
+    }
+    state.search_runs.stop(&id);
+    service.cancel(&id);
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Turns a candidate of this session into an acquisition (A-M3-5).
+///
+/// The browser sends the candidate id it was given; the locator never left the
+/// server (spec rule 4.6), so no request here can carry a provider key.
+pub async fn grab(
+    State(state): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+    ApiJson(body): ApiJson<GrabRequest>,
+) -> Result<(StatusCode, Json<GrabResponse>), ApiError> {
+    let searches = state.searches()?;
+    let session_id = session_id_of(&id)?;
+    let candidate_id = CandidateId::new(body.candidate.trim()).map_err(ApiError::from)?;
+    // An unknown candidate, an ended session, and a candidate of another
+    // session are all 404: the id is only valid inside its own session.
+    let candidate = searches
+        .candidate(&session_id, &candidate_id)
+        .ok_or_else(|| {
+            ApiError::new(
+                ErrorCode::NotFound,
+                "There is no such result in this search. Search again.",
+            )
+        })?;
+    // The acquisition service is needed only for a candidate that exists, so
+    // an unknown candidate answers 404 without a build error about it.
+    let acquisitions = state.acquisitions()?;
+    let request = NewAcquisition {
+        locator: candidate.locator,
+        origin: Origin::Ui,
+        title: Some(candidate.release.name.clone()),
+        media: None,
+        target: None,
+    };
+    let (acquisition, duplicate) = match acquisitions.create(request).await? {
+        CreateOutcome::Created(created) => (*created, false),
+        CreateOutcome::Duplicate(existing) => (*existing, true),
+    };
+    let status = if duplicate {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
+    Ok((
+        status,
+        Json(GrabResponse {
+            acquisition: (&acquisition).into(),
+            duplicate,
+        }),
+    ))
+}
+
+/// The validated request, or 422 naming the field that was wrong.
+fn request_of(body: &StartSearchRequest) -> Result<SearchRequest, ApiError> {
+    let media =
+        MediaRef::try_from(&body.media).map_err(|message| field_error("media.title", &message))?;
+    let target =
+        Target::try_from(&body.target).map_err(|message| field_error("target", &message))?;
+    Ok(SearchRequest { media, target })
+}
+
+fn field_error(field: &str, message: &str) -> ApiError {
+    ApiError::new(ErrorCode::Invalid, message.to_owned())
+        .with_details(serde_json::json!({ "fields": [{ "field": field, "message": message }] }))
+}
+
+fn session_id_of(raw: &str) -> Result<SearchId, ApiError> {
+    SearchId::new(raw.trim()).map_err(ApiError::from)
+}
+
+fn unknown_session() -> ApiError {
+    ApiError::new(ErrorCode::NotFound, "That search has ended. Search again.")
+}
+
+fn session_dto(session: &SearchSession) -> SearchSessionDto {
+    SearchSessionDto {
+        id: session.id.to_string(),
+        topic: search_topic(&session.id).key(),
+        media: media_dto(&session.intent.media),
+        target: (&session.intent.target).into(),
+    }
+}
+
+fn search_topic(id: &SearchId) -> Topic {
+    Topic::Search { search: id.clone() }
+}
+
+fn media_dto(media: &MediaRef) -> MediaRefDto {
+    MediaRefDto {
+        kind: match media.kind {
+            MediaKind::Movie => MediaKindDto::Movie,
+            MediaKind::Series => MediaKindDto::Series,
+        },
+        tmdb: media.ids.tmdb,
+        tvdb: media.ids.tvdb,
+        imdb: media.ids.imdb.clone(),
+        title: media.title.clone(),
+        year: media.year,
+    }
+}
+
+fn status_dto(session: &SearchSession) -> SearchStatusDto {
+    SearchStatusDto {
+        id: session.id.to_string(),
+        state: if session.is_finished() {
+            SearchLifecycleDto::Finished
+        } else {
+            SearchLifecycleDto::Running
+        },
+        rows: session
+            .all_groups()
+            .iter()
+            .filter_map(|group| group.to_row())
+            .map(|row| (&row).into())
+            .collect(),
+        sources: session
+            .source_states()
+            .into_iter()
+            .map(|(source, state)| source_status_dto(&source, &state))
+            .collect(),
+    }
+}
+
+fn source_status_dto(source: &SourceId, state: &SourceState) -> SearchSourceStatusDto {
+    let (lifecycle, count, message) = match state {
+        SourceState::Searching => (SearchSourceLifecycleDto::Searching, None, None),
+        SourceState::Done { count } => (SearchSourceLifecycleDto::Done, Some(*count), None),
+        SourceState::TimedOut => (SearchSourceLifecycleDto::TimedOut, None, None),
+        SourceState::Failed { message } => (
+            SearchSourceLifecycleDto::Failed,
+            None,
+            Some(message.clone()),
+        ),
+    };
+    SearchSourceStatusDto {
+        source: source.to_string(),
+        state: lifecycle,
+        count,
+        message,
+    }
+}
+
+/// Runs the fan-out on the task supervisor, so shutdown stops it.
+///
+/// Dropping the fan-out future aborts the outstanding source calls, so a
+/// cancelled session really stops asking the sources rather than running to
+/// its deadline in the background.
+fn spawn_fanout(state: &AppState, fanout: FanoutFuture, cancel: CancellationToken) {
+    state.tasks.spawn("search", move |shutdown| async move {
+        tokio::select! {
+            () = cancel.cancelled() => {}
+            () = shutdown.cancelled() => {}
+            _ = fanout.run() => {}
+        }
+        Ok(())
+    });
+}
+
+/// Cancels a session nobody subscribed to within the grace period.
+fn spawn_no_subscriber_watch(state: &AppState, session: Arc<SearchSession>) {
+    let runs = Arc::clone(&state.search_runs);
+    let service = state.searches.clone();
+    let topic = search_topic(&session.id).key();
+    state
+        .tasks
+        .spawn("search-grace", move |shutdown| async move {
+            tokio::select! {
+                () = shutdown.cancelled() => return Ok(()),
+                () = tokio::time::sleep(NO_SUBSCRIBER_GRACE) => {}
+            }
+            // A finished search is not cancelled: its retention is what lets a
+            // grab resolve a candidate the user is still looking at.
+            if session.is_finished() || runs.is_watched(&topic) {
+                return Ok(());
+            }
+            tracing::debug!(search = %session.id, "no subscriber; cancelling the search");
+            runs.stop(&session.id);
+            if let Some(service) = service {
+                service.cancel(&session.id);
+            }
+            Ok(())
+        });
+}
+
+// Integration tests are in `backend/crates/server/tests/search_api.rs`.

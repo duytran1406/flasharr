@@ -11,6 +11,7 @@ pub mod capabilities;
 pub mod catalog;
 pub mod health;
 pub mod plugins;
+pub mod searches;
 pub mod settings;
 pub mod setup;
 
@@ -82,7 +83,18 @@ pub fn table() -> Vec<RouteEntry> {
     entries.extend(acquisition_routes());
     entries.extend(auth_routes());
     entries.extend(catalog_routes());
+    entries.extend(search_routes());
     entries
+}
+
+/// The search API: one session per search, its events on `search:<id>`.
+fn search_routes() -> Vec<RouteEntry> {
+    vec![
+        entry(Verb::Post, "/api/searches", searches::start),
+        entry(Verb::Get, "/api/searches/:id", searches::status),
+        entry(Verb::Delete, "/api/searches/:id", searches::cancel),
+        entry(Verb::Post, "/api/searches/:id/grab", searches::grab),
+    ]
 }
 
 /// The catalog API: folder sources and the sync status.

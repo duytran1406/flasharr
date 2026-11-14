@@ -10,6 +10,7 @@ pub mod auth;
 pub mod catalog;
 pub mod events;
 pub mod plugins;
+pub mod searches;
 pub mod settings;
 
 use serde::{Deserialize, Serialize};
