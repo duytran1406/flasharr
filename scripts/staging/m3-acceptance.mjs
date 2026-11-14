@@ -63,7 +63,7 @@ try {
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
   record('M3 dialog closes without reopening', await page.getByRole('dialog').count() === 0);
-  const titles = ['Inception', 'Interstellar', 'Dune', 'Avatar', 'Severance'];
+  const titles = ['Inception', 'Interstellar', 'Dune', 'Avatar', 'Severance', 'Eragon'];
   for (const title of titles) {
     const created = await call('POST', '/api/searches', {
       media: { type: 'movie', tmdb: null, tvdb: null, imdb: null, title, year: null },
@@ -96,6 +96,7 @@ try {
       const wireRows = frames.events.filter(e => e.kind === 'search_candidates').flatMap(e => e.rows);
       const safe = [...rows, ...wireRows].every(row => !/(https?:\/\/|magnet:|api[_-]?key[=:])/i.test(JSON.stringify(row)));
       record(`M3 replay and finish ${title}`, frames.done && status.status === 200);
+      if (title === 'Eragon') record('B-FSH-03 cached movie is searchable', rows.length > 0);
       record(`A-M3-5 no download URLs ${title}`, safe);
       console.log(`INFO ${title}: ${rows.length} groups, ${status.json?.sources?.length ?? 0} source states`);
       const unknown = await call('POST', `/api/searches/${id}/grab`, { candidate: 'missing-candidate' });
