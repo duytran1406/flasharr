@@ -8,6 +8,7 @@ use std::sync::Arc;
 use flasharr_core::app::acquisition::AcquisitionService;
 use flasharr_core::app::auth::AuthService;
 use flasharr_core::app::registry::Registry;
+use flasharr_core::app::search::SearchService;
 use flasharr_core::app::settings::SettingsService;
 use flasharr_core::app::{events::EventBus, plugins::HealthMonitor, plugins::PluginService};
 
@@ -15,7 +16,7 @@ use super::{
     auth_layer::SessionValidator,
     client::ClientOptions,
     error::{ApiError, ErrorCode},
-    routes::catalog::CatalogServices,
+    routes::{catalog::CatalogServices, searches::SearchRuns},
     ws::WsSettings,
 };
 use crate::bootstrap::tasks::TaskSupervisor;
@@ -60,6 +61,11 @@ pub struct AppState {
     /// The catalog index, its folder sources and the sync service.
     /// `None` only in tests that do not need it.
     pub catalog: Option<Arc<CatalogServices>>,
+    /// The search sessions and their fan-outs. `None` only in tests that do not
+    /// need it.
+    pub searches: Option<Arc<SearchService>>,
+    /// The running searches and the topics the sockets watch.
+    pub search_runs: Arc<SearchRuns>,
 }
 
 impl AppState {
@@ -77,6 +83,8 @@ impl AppState {
             client_options: Arc::new(ClientOptions::default()),
             acquisitions: None,
             catalog: None,
+            searches: None,
+            search_runs: Arc::new(SearchRuns::default()),
         }
     }
 
@@ -126,6 +134,12 @@ impl AppState {
         self
     }
 
+    /// The same state with the search service.
+    pub fn with_searches(mut self, searches: Arc<SearchService>) -> Self {
+        self.searches = Some(searches);
+        self
+    }
+
     /// The settings and plugin services, or `503 unavailable` when this state
     /// was built without them.
     pub fn config(&self) -> Result<&ConfigServices, ApiError> {
@@ -152,5 +166,15 @@ impl AppState {
         self.auth
             .as_ref()
             .ok_or_else(|| ApiError::new(ErrorCode::Unavailable, "Login is not available."))
+    }
+
+    /// The search service, or `503 unavailable` if this build has none.
+    pub fn searches(&self) -> Result<&Arc<SearchService>, ApiError> {
+        self.searches.as_ref().ok_or_else(|| {
+            ApiError::new(
+                ErrorCode::Unavailable,
+                "Search is not available in this build.",
+            )
+        })
     }
 }

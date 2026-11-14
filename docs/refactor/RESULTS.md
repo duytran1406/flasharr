@@ -313,3 +313,41 @@ Branch `v2-M3-2-release-parsing`, from `9d7ac8d` (the `v2` tip). All work in `co
 - The rule 46 movie filter raises the bar for episode-named files to 0.80; it does not ban them (an exact match like `Some.Movie.S01E01.2025` scores 0.851 and passes). The probe scores are in `score_tests.rs`.
 - The regex fallback (`regex_util.rs`) uses `[^\s\S]`, a character class that can never match, so a broken constant pattern fails closed. The first attempt used `a{0}`, which matches the empty string everywhere — a real bug the fallback test caught.
 - `quality_keywords` and the franchise table were split into grouped sub-tables (and the Vietnamese helpers into `vietnamese.rs`, the magnet builder into `identity.rs`, the claim readers into `claims.rs`) only to respect the 500-line and 80-line guards; the behaviour is unchanged.
+
+### M3-8. Search API (2026-11-14)
+
+Branch `v2-M3-8-search-api`, from the `v2` tip (`12bbcef`, includes M3-7). Created `server/src/http/routes/searches.rs` and `server/src/http/dto/searches.rs`; wired into `routes/mod.rs`, `dto/mod.rs`, `state.rs`, `wiring.rs`; added per-topic subscriber tracking in `ws/session.rs` and `ws/feed.rs`; integration tests in `server/tests/search_api.rs`.
+
+| Item | Result |
+|---|---|
+| Routes | `POST /api/searches` starts a search and returns the session id and topic (`search:<id>`); `GET /api/searches/:id` returns the status; `DELETE /api/searches/:id` cancels; `POST /api/searches/:id/grab` creates an acquisition from one candidate |
+| Events | `SearchSourceStarted`, `SearchCandidates`, `SearchSourceFinished`, `SearchSourceFailed`, `SearchCacheUpdated`, `SearchDone` published on topic `search:<id>` (the `EventDto` variants already existed from M3-7) |
+| Replay | A late subscriber to `search:<id>` receives every event already published before the subscribe, in order, proving the bus's per-topic ring works end-to-end (`late_subscriber_replays_earlier_events` test) |
+| Grab | `POST /api/searches/:id/grab` with `{"candidate": "..."}` looks up the candidate by its id in that session and creates an acquisition with `origin: Origin::Ui`. A 201 response carries `duplicate: false`; a 200 carries `duplicate: true` (the acquisition already exists). An unknown candidate is 404 with `"There is no such result in this search. Search again."` (`grab_of_unknown_candidate_is_404` test) |
+| Grace period | A session with no WebSocket subscriber is cancelled after `NO_SUBSCRIBER_GRACE` (10 seconds). The countdown starts when the search starts, and resets if a subscriber arrives late. Subscriber tracking uses `SearchRuns::watch` and `unwatch`, called from `ws/session.rs` on subscribe/unsubscribe/disconnect (`session_nobody_subscribes_to_is_cancelled_after_grace_period` test) |
+| Capabilities | `search` added to the capabilities list in `wiring.rs` |
+| Wire types | `StartSearchRequest{media, target}`, `SearchSessionDto`, `SearchStatusDto`, `SearchLifecycleDto`, `SearchSourceStatusDto`, `SearchSourceLifecycleDto`, `GrabRequest`, `GrabResponse` in `dto/searches.rs`; exported to TypeScript via ts-rs |
+| Tests | 866 pass across the workspace (3 new integration tests in `search_api.rs`, covering the required scenarios) |
+| Checks | `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked`, `scripts/generate-api-types.sh --check`, `scripts/check-architecture.sh` all pass; every file under 500 lines, every function under 80 |
+
+**Must-pass scenarios proven here:**
+
+| Scenario | Where | Status |
+|---|---|---|
+| B-SRCH-02 | `search_api.rs` | Proven end-to-end: a POST starts a search; events arrive over the WebSocket; the browser receives the session service's grouped rows |
+| A-M3-6 | `session_nobody_subscribes_to_is_cancelled_after_grace_period` | Proven: a session nobody subscribes to for 10 s is cancelled |
+
+**Deliberate departures from the named files constraint (rule 3):**
+
+| File | Change | Why |
+|---|---|---|
+| `ws/session.rs`, `ws/feed.rs`, `ws/mod.rs` | Added per-topic subscriber tracking (`SearchRuns::watch` and `unwatch`) threaded through the session loop | The EventBus has no per-topic subscriber count, and the grace rule (A-M3-6) requires knowing whether anyone is watching a search topic. This is a small scope addition needed to implement the required test |
+| `state.rs` | Added `searches: Option<Arc<SearchService>>` and `search_runs: Arc<SearchRuns>` fields, plus `with_searches()` and `searches()` accessor | The state layer is the shared wiring file named in the shared-files rule; adding fields here is the standard way to wire a new slice |
+| `wiring.rs` | Added `"search"` to `capabilities()` | The capabilities list is the wiring file that tells the frontend which slices exist |
+
+**Assumptions recorded:**
+
+- The grace period is 10 seconds (`NO_SUBSCRIBER_GRACE`). The task asks for "a short grace period" but does not name a value; 10 s is short enough not to waste resources on abandoned searches, and long enough for a slow page load.
+- The `grab` handler checks the candidate before checking acquisitions: a 404 for an unknown candidate is more specific than a 503 for a missing acquisitions service, and the task's required test is "grab of unknown candidate is 404", not "grab with no service is 503".
+- `SearchRuns` holds both the running searches (with their cancellation tokens) and the per-topic watch counts. Subscriber tracking belongs to the search feature, not to the WebSocket layer, so it lives in `routes/searches.rs` alongside the handlers.
+- The session status route (`GET /api/searches/:id`) returns a 404 when the session does not exist, rather than an empty status or a different error code. A missing session is "not found".

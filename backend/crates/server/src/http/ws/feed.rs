@@ -117,9 +117,14 @@ impl Feed {
         out
     }
 
-    #[cfg(test)]
+    /// Whether the socket is subscribed to `topic`.
     pub(super) fn is_subscribed(&self, topic: &str) -> bool {
         self.subscribed.contains_key(topic)
+    }
+
+    /// The topics this socket is subscribed to.
+    pub(super) fn subscriptions(&self) -> Vec<String> {
+        self.subscribed.keys().cloned().collect()
     }
 }
 
