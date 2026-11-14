@@ -30,6 +30,7 @@
   import Toasts from '$lib/components/Toasts.svelte';
   import NotInThisBuild from '$lib/components/ui/NotInThisBuild.svelte';
   import { NAV_ITEMS, viewNameFor } from '$lib/components/layout/navigation';
+  import SearchHost from '$lib/components/search/SearchHost.svelte';
 
   interface Props {
     children: Snippet;
@@ -218,6 +219,7 @@
 
   <MobileNav inert={sidebarOpen} onMore={openMobileDrawer} />
   <Toasts />
+  <SearchHost />
 {/if}
 
 <style>

@@ -1,4 +1,4 @@
-/** What the Smart Search modal is searching for. IDs are strings (route params). */
+/** What the search dialog is searching for. IDs are strings (route params). */
 export interface SmartSearchData {
   tmdbId: string;
   /** Canonical TV identity when known. */
@@ -37,8 +37,7 @@ export interface SmartSearchOptions {
    * Download outcome callback. Stored on the store; the 2026-09-02 build sets
    * it (collection page) but no deployed code invokes it.
    */
-  onDownloadResult?: ((result: SmartSearchDownloadResult) => void) | null;
-}
+  onDownloadResult?: ((result: SmartSearchDownloadResult) => void) | null;}
 
 export interface SmartGrabData {
   tmdbId: string;
