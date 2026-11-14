@@ -78,11 +78,26 @@ pub async fn build(config: &ServerConfig) -> Result<App, CoreError> {
     };
     let sessions = Arc::new(AuthSessions(Arc::clone(&auth)));
     let catalog = start_catalog(&supervisor, &store)?;
+    let searches = Arc::new(
+        flasharr_core::app::search::SearchService::new(
+            vec![Arc::new(
+                flasharr_providers::fshare::search::FshareSearch::new(
+                    flasharr_core::domain::ids::SourceId::new("fshare-catalog")?,
+                    catalog.index.clone(),
+                ),
+            )],
+            Vec::new(),
+            Arc::clone(&services.bus),
+            Arc::new(RandomIds),
+        )
+        .with_registry(Arc::clone(&services.registry)),
+    );
     let state = AppState::new(sessions, capabilities())
         .with_config(services)
         .with_auth(auth, client_options)
         .with_acquisitions(acquisitions)
         .with_catalog(catalog)
+        .with_searches(searches)
         .with_tasks(supervisor.clone())
         .with_ws(WsSettings {
             allowed_origins: config.cors_origins.clone(),

@@ -66,6 +66,70 @@ fn candidate_id_of(row: &ReleaseCandidate) -> CandidateId {
 }
 
 #[tokio::test]
+async fn subsequent_searches_use_rebuilt_registry_sources() {
+    use crate::{
+        app::{
+            plugins::{InstanceConfig, PluginFactory, PluginInstance},
+            registry::Registry,
+        },
+        domain::time::Timestamp,
+        ports::{PluginInstanceRecord, PluginInstanceRepo},
+        testing::{InMemoryPluginInstanceRepo, InMemorySecretStore},
+    };
+    struct Factory(Arc<FakeSearchSource>);
+    impl PluginFactory for Factory {
+        fn build(&self, _: &InstanceConfig) -> Result<PluginInstance, CoreError> {
+            let mut instance = PluginInstance::health_only(Arc::new(
+                crate::app::plugins::test_plugin::FlagHealth(true),
+            ));
+            instance.search = Some(self.0.clone());
+            Ok(instance)
+        }
+    }
+    let source = Arc::new(FakeSearchSource::new(SourceId::new("dynamic").unwrap()));
+    let mut descriptor = crate::app::plugins::test_plugin::descriptor();
+    descriptor.fields.clear();
+    descriptor.factory = Arc::new(Factory(source.clone()));
+    let repo = Arc::new(InMemoryPluginInstanceRepo::new());
+    let registry = Arc::new(Registry::new(
+        vec![descriptor],
+        repo.clone(),
+        Arc::new(InMemorySecretStore::new()),
+    ));
+    let service = SearchService::new(
+        Vec::new(),
+        Vec::new(),
+        Arc::new(EventBus::new(64, 64)),
+        Arc::new(SequentialIds::new("search-")),
+    )
+    .with_registry(registry.clone());
+    let (_, before) = service.start(movie_intent()).unwrap();
+    repo.upsert(&PluginInstanceRecord {
+        id: "dynamic".into(),
+        plugin: "test".into(),
+        name: "Dynamic".into(),
+        enabled: true,
+        settings_json: "{}".into(),
+        created_at: Timestamp(0),
+        updated_at: Timestamp(0),
+    })
+    .await
+    .unwrap();
+    registry.rebuild("dynamic").await.unwrap();
+    source.results.push(Ok(vec![raw_candidate()]));
+    let (session, after) = service.start(movie_intent()).unwrap();
+    before.run().await;
+    assert!(source.calls.calls().is_empty());
+    after.run().await;
+    assert_eq!(source.calls.calls().len(), 1);
+    assert_eq!(session.all_groups().len(), 1);
+    registry.remove("dynamic");
+    let (_, removed) = service.start(movie_intent()).unwrap();
+    removed.run().await;
+    assert_eq!(source.calls.calls().len(), 1);
+}
+
+#[tokio::test]
 async fn a_session_is_kept_and_resolves_a_grab() {
     let source = Arc::new(FakeSearchSource::new(SourceId::new("a").unwrap()));
     source.results.push(Ok(vec![raw_candidate()]));

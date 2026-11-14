@@ -247,6 +247,51 @@ async fn the_health_task_runs_under_the_supervisor_and_stops_on_shutdown() {
 }
 
 #[tokio::test]
+async fn built_app_starts_a_search_without_configured_sources() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = ServerConfig::from_lookup(|name| {
+        (name == "FLASHARR_APPDATA_DIR").then(|| dir.path().display().to_string())
+    })
+    .unwrap();
+    let app = build(&config).await.unwrap();
+    let setup = Request::post("/api/setup")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({
+                "username": "admin", "password": "a long enough test password"
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    let response = app.router.clone().oneshot(setup).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let cookie = response.headers()[header::SET_COOKIE]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned();
+    let request = Request::post("/api/searches")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::COOKIE, cookie)
+        .body(Body::from(
+            json!({
+                "media": { "type": "movie", "title": "Inception", "year": 2010 },
+                "target": { "kind": "movie" }
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    let response = app.router.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let bytes = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+    let session: Value = serde_json::from_slice(&bytes).unwrap();
+    assert!(session["id"].as_str().is_some());
+    assert!(app.supervisor.shutdown(Duration::from_secs(5)).await);
+}
+
+#[tokio::test]
 async fn the_acquisition_supervisor_runs_under_the_task_supervisor_and_stops_with_it() {
     let dir = tempfile::tempdir().unwrap();
     let data_dir = dir.path().display().to_string();

@@ -84,7 +84,7 @@ impl Feed {
             return;
         }
         *known = envelope.seq;
-        let item = envelope.event.item_key();
+        let item = batching_key(&envelope);
         self.pending
             .entry(envelope.topic_key.clone())
             .or_default()
@@ -138,9 +138,20 @@ fn latest_of(bus: &EventBus, topic: &str) -> u64 {
 fn coalesce(events: Vec<Arc<Envelope>>) -> Vec<Arc<Envelope>> {
     let mut by_item: HashMap<String, Arc<Envelope>> = HashMap::new();
     for envelope in events {
-        by_item.insert(envelope.event.item_key(), envelope);
+        by_item.insert(batching_key(&envelope), envelope);
     }
     sorted(by_item.into_values().collect())
+}
+
+/// Search batches are additive deltas, not replaceable snapshots.
+fn batching_key(envelope: &Envelope) -> String {
+    use flasharr_core::domain::event::DomainEvent;
+    match &envelope.event {
+        DomainEvent::SearchCandidates { .. } | DomainEvent::SearchCacheUpdated { .. } => {
+            format!("delta:{}", envelope.seq)
+        }
+        event => event.item_key(),
+    }
 }
 
 fn sorted(mut events: Vec<Arc<Envelope>>) -> Vec<Arc<Envelope>> {
@@ -194,6 +205,44 @@ mod tests {
             ServerMessage::Events { items, .. } => items.iter().map(|item| item.seq).collect(),
             other => panic!("expected events, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn search_delta_batches_survive_live_ticks_and_replay() {
+        use flasharr_core::domain::ids::{SearchId, SourceId};
+        let bus = Arc::new(EventBus::new(64, 64));
+        let mut rx = bus.receiver();
+        let mut feed = Feed::new(Arc::clone(&bus));
+        let search = SearchId::new("season").unwrap();
+        let topic = Topic::Search {
+            search: search.clone(),
+        };
+        feed.subscribe(topic.key(), Some(0));
+        for _ in 0..2 {
+            bus.publish(
+                topic.clone(),
+                DomainEvent::SearchCandidates {
+                    search: search.clone(),
+                    source: SourceId::new("addon").unwrap(),
+                    rows: Vec::new(),
+                    placements: Vec::new(),
+                },
+            );
+            feed.on_event(rx.try_recv().unwrap());
+            bus.publish(
+                topic.clone(),
+                DomainEvent::SearchCacheUpdated {
+                    search: search.clone(),
+                    updates: Vec::new(),
+                },
+            );
+            feed.on_event(rx.try_recv().unwrap());
+        }
+        let frames = feed.take_frames();
+        assert_eq!(frames.len(), 1);
+        assert_eq!(items_of(&frames[0]), vec![1, 2, 3, 4]);
+        let replay = feed.subscribe(topic.key(), Some(0));
+        assert_eq!(items_of(&replay[1]), vec![1, 2, 3, 4]);
     }
 
     #[test]
