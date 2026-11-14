@@ -52,7 +52,11 @@ export interface ApplyResult {
 const empty: SearchState = { lifecycle: 'running', sources: [], rows: [], total: 0 };
 
 /** Applies one batch of events, oldest first, and returns the next state. */
-export function applyEvents(current: SearchState, items: EventItem[]): ApplyResult {
+export function applyEvents(
+  current: SearchState,
+  items: EventItem[],
+  now = Date.now(),
+): ApplyResult {
   if (items.length === 0) return { state: current, newIds: [] };
   let state = current;
   const newIds: string[] = [];
@@ -63,9 +67,11 @@ export function applyEvents(current: SearchState, items: EventItem[]): ApplyResu
         source: event.source,
         label: event.label,
         state: 'searching',
-        startedAt: Date.now(),
+        startedAt: now,
       };
-      state = { ...state, sources: [...state.sources, source] };
+      if (!state.sources.some((shown) => shown.source === event.source)) {
+        state = { ...state, sources: [...state.sources, source] };
+      }
     } else if (event.kind === 'search_candidates') {
       const { rows, additions } = insertCandidates(state.rows, event.rows, event.placements);
       state = { ...state, rows };
@@ -92,8 +98,7 @@ export function applyEvents(current: SearchState, items: EventItem[]): ApplyResu
  * The backend sends the touched rows (an already-shown group that gained an
  * offer is sent again, with the new source merged in) and a placement for
  * every added candidate. Rows whose id is already shown are replaced in
- * place; only unseen ids are inserted at their placement index, newest
- * arrivals applied in event order so indices stay correct (stability,
+ * place; unseen rows insert by ascending final placement index (stability,
  * ARCHITECTURE section 6).
  */
 function insertCandidates(
@@ -101,25 +106,23 @@ function insertCandidates(
   newRows: SearchRowDto[],
   placements: SearchPlacementDto[],
 ): { rows: ResultRow[]; additions: string[] } {
-  const byId = new Map(newRows.map((row) => [row.id, row]));
-  let rows = current;
-  const additions: string[] = [];
-  for (const p of placements) {
-    const row = byId.get(p.candidate);
-    if (!row) continue;
-    const index = rows.findIndex((r) => r.id === row.id);
-    if (index !== -1) {
-      // A group already shown keeps its position and gains the offer.
-      const shown = rows[index];
-      rows = [...rows];
-      rows[index] = { ...row, new: shown.new };
-      continue;
-    }
-    rows = [...rows];
-    rows.splice(p.index, 0, { ...row, new: true });
-    additions.push(row.id);
-  }
-  return { rows, additions };
+  const updates = new Map(newRows.map((row) => [row.id, row]));
+  const shown = new Set(current.map((row) => row.id));
+  const rows = current.map((row) => {
+    const update = updates.get(row.id);
+    return update ? { ...update, new: row.new } : row;
+  });
+  // Placements name individual offers and use FINAL group indices, not
+  // sequential insertion indices. Merge shown rows before inserting new ones.
+  const additions = newRows
+    .filter((row) => !shown.has(row.id))
+    .flatMap((row) => {
+      const placement = placements.find((p) => row.candidates.includes(p.candidate));
+      return placement ? [{ row, index: placement.index }] : [];
+    })
+    .sort((a, b) => a.index - b.index);
+  for (const { row, index } of additions) rows.splice(index, 0, { ...row, new: true });
+  return { rows, additions: additions.map(({ row }) => row.id) };
 }
 
 /** Updates one source's state in the sources list. */
@@ -130,17 +133,22 @@ function markSource(
   count?: number,
   message?: string,
 ): SourceRow[] {
-  return sources.map((s) =>
-    s.source === source ? { ...s, state, count, message } : s,
-  );
+  return sources.map((s) => (s.source === source ? { ...s, state, count, message } : s));
 }
 
 /** Updates cache state of matching rows. */
 function updateCache(rows: ResultRow[], updates: CacheUpdateDto[]): ResultRow[] {
   const byId = new Map(updates.map((u) => [u.candidate, u.cache]));
   return rows.map((row) => {
-    const cache = byId.get(row.id);
-    return cache ? { ...row, cache } : row;
+    const answers = row.candidates.map((id) => byId.get(id));
+    if (answers.every((answer) => answer === undefined)) return row;
+    const cached = answers.find((answer) => answer?.kind === 'cached');
+    const cache =
+      cached ??
+      (answers.every((answer) => answer?.kind === 'not_cached')
+        ? { kind: 'not_cached' as const }
+        : row.cache);
+    return { ...row, cache };
   });
 }
 

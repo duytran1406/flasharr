@@ -9,8 +9,6 @@
 577 frontend/src/lib/components/layout/AppSidebar.svelte
 504 frontend/src/lib/components/settings/IntegrationCards.svelte
 966 frontend/src/lib/components/settings/StremioAddonsSettings.svelte
-555 frontend/src/lib/components/smart-grab/smartGrabUtils.ts
-502 frontend/src/lib/components/smart-search/resultUtils.ts
 801 frontend/src/lib/components/torrents/TorrentInspector.svelte
 859 frontend/src/lib/components/torrents/TorrentQueueTable.svelte
 861 frontend/src/lib/components/ui/IntroOverlay.svelte
