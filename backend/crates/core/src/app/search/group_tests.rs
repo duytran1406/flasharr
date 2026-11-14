@@ -193,3 +193,35 @@ fn a_late_offer_of_a_shown_release_keeps_the_lead_id() {
         ReleaseIdentity::of(&group.candidates[1])
     );
 }
+
+#[test]
+fn a_single_episode_torrent_and_a_hosted_file_are_two_rows_that_are_not_packs() {
+    // B-SRCH-11: a one-episode torrent and a hosted file for the same episode
+    // both appear (as two rows, since they are two different releases), and
+    // neither is labelled a season pack.
+    let mut groups = GroupSet::new();
+    let torrent = torrent_candidate("indexer", "Show.S01E02.1080p.WEB-DL", Some(HASH_HEX));
+    let file = movie_candidate("host", "Show.S01E02.1080p.WEB-DL");
+    groups.insert(torrent);
+    groups.insert(file);
+
+    let rows: Vec<_> = groups
+        .into_vec()
+        .iter()
+        .filter_map(|g| g.to_row())
+        .collect();
+    assert_eq!(rows.len(), 2);
+    for row in &rows {
+        assert_eq!(
+            row.coverage,
+            Coverage::Episodes {
+                season: 1,
+                episodes: vec![2]
+            },
+            "a one-episode release is not a pack: {row:?}"
+        );
+    }
+    let mut sources: Vec<_> = rows.iter().flat_map(|row| row.sources.clone()).collect();
+    sources.sort();
+    assert_eq!(sources, vec!["host".to_owned(), "indexer".to_owned()]);
+}

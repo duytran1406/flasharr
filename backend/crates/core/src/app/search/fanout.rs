@@ -14,7 +14,7 @@
 use std::{collections::HashSet, sync::Arc, time::Duration};
 
 use tokio::{
-    sync::{mpsc, Semaphore},
+    sync::{mpsc, OwnedSemaphorePermit, Semaphore},
     task::JoinSet,
     time::timeout,
 };
@@ -65,7 +65,13 @@ impl Default for FanoutConfig {
 /// One source's answer.
 struct SourceAnswer {
     source: SourceId,
+    /// Every query this source was asked (more than one when a season was
+    /// expanded into episodes).
     outcome: Result<Vec<RawCandidate>, CoreError>,
+    /// Queries that never answered within the source's own bound.
+    unfinished: usize,
+    /// How many queries the source was asked in total.
+    asked: usize,
 }
 
 /// Runs the fan-out for a session to completion.
@@ -90,13 +96,13 @@ pub async fn run_fanout(
     let mut running: Vec<SourceId> = Vec::new();
 
     for source in sources {
-        let Some(query) =
-            super::intent::SearchIntent::query_for(&session.intent, &source.capabilities())
-        else {
+        let queries =
+            super::intent::SearchIntent::queries_for(&session.intent, &source.capabilities());
+        if queries.is_empty() {
             // The source cannot answer this intent, so it is never called
             // (B-SRCH-05). It is not an error and not a row.
             continue;
-        };
+        }
         let source_id = source.id();
         publish(
             &bus,
@@ -110,9 +116,10 @@ pub async fn run_fanout(
         running.push(source_id.clone());
         tasks.spawn(run_source(
             source,
-            query,
+            queries,
             Arc::clone(&permits),
             config.source_timeout,
+            config.deadline,
             tx.clone(),
         ));
     }
@@ -120,20 +127,18 @@ pub async fn run_fanout(
 
     let mut answered: HashSet<SourceId> = HashSet::new();
     let mut timed_out: Vec<SourceId> = Vec::new();
-    let mut timed_out_by_bound: HashSet<SourceId> = HashSet::new();
+    let mut published_timeout: HashSet<SourceId> = HashSet::new();
     let started = std::time::Instant::now();
     while let Some(answer) =
         next_answer(&mut rx, config.deadline.saturating_sub(started.elapsed())).await
     {
         answered.insert(answer.source.clone());
         // A source that ran past its own bound is timed out even though it
-        // answered (the answer carries the timeout as its error). Its state
-        // and event are published by `apply_answer`.
-        if let Err(error) = &answer.outcome {
-            if error.message() == TIMED_OUT {
-                timed_out.push(answer.source.clone());
-                timed_out_by_bound.insert(answer.source.clone());
-            }
+        // answered (the answer carries the unfinished queries). Its state and
+        // event are published by `apply_answer`.
+        if answer.unfinished > 0 {
+            timed_out.push(answer.source.clone());
+            published_timeout.insert(answer.source.clone());
         }
         apply_answer(&session, &bus, &ids, answer);
     }
@@ -145,7 +150,7 @@ pub async fn run_fanout(
     }
     abort_outstanding(&mut tasks).await;
     for source in &timed_out {
-        if timed_out_by_bound.contains(source) {
+        if published_timeout.contains(source) {
             continue;
         }
         session.set_source_state(source.clone(), SourceState::TimedOut);
@@ -155,7 +160,7 @@ pub async fn run_fanout(
             DomainEvent::SearchSourceFailed {
                 search: session.id.clone(),
                 source: source.clone(),
-                message: "timed out".to_owned(),
+                message: TIMED_OUT_REASON.to_owned(),
             },
         );
     }
@@ -172,29 +177,75 @@ pub async fn run_fanout(
     timed_out
 }
 
-/// One source call, bounded by its own timeout and the shared concurrency.
+/// One source's calls, each bounded by its own timeout; the queries of one
+/// source run one after another under the shared concurrency.
+///
+/// A query that hits its own bound is reported as unfinished, not as an
+/// error: a 24-episode season whose add-on answers 9 s per episode ends with
+/// the unfinished part as a timeout, never as "source unavailable"
+/// (B-SRCH-15). Waiting for a slot does not count against a query's own
+/// bound (B-SRCH-16): the permit is taken before the clock starts.
+///
+/// The overall deadline bounds the whole batch, so a source that is part way
+/// through a season when the deadline passes stops there: the rest of its
+/// queries count as unfinished.
 async fn run_source(
     source: Arc<dyn SearchSource>,
-    query: SearchQuery,
+    queries: Vec<SearchQuery>,
     permits: Arc<Semaphore>,
     bound: Duration,
+    deadline: Duration,
     tx: mpsc::Sender<SourceAnswer>,
 ) {
     let source_id = source.id();
-    // Waiting for a slot does not count against the source's own bound
-    // (B-SRCH-16): the permit is taken before the clock starts.
-    let outcome = timeout(bound, async {
-        let _permit = permits.acquire_owned().await;
-        source.search(&query).await
-    })
-    .await
-    .unwrap_or_else(|_| Err(CoreError::unavailable(TIMED_OUT)));
+    let asked = queries.len();
+    let mut candidates = Vec::new();
+    let mut unfinished = 0;
+    let mut failure: Option<CoreError> = None;
+    let started = std::time::Instant::now();
+    for query in queries {
+        // The query is bounded by its own limit and by what is left of the
+        // search, so it never runs past the deadline.
+        let left = deadline.saturating_sub(started.elapsed());
+        if left.is_zero() {
+            unfinished += 1;
+            continue;
+        }
+        let permit = acquire_slot(&permits).await;
+        let outcome = timeout(bound.min(left), source.search(&query)).await;
+        drop(permit);
+        match outcome {
+            Ok(Ok(found)) => candidates.extend(found),
+            Ok(Err(error)) => failure = Some(error),
+            Err(_) => unfinished += 1,
+        }
+    }
+    let outcome = match failure {
+        // Every query failed the same way: that is the source's state.
+        Some(error) if candidates.is_empty() && unfinished == 0 => Err(error),
+        // Some queries answered: the source served what it could.
+        Some(_) | None => Ok(candidates),
+    };
     let _ = tx
         .send(SourceAnswer {
             source: source_id,
             outcome,
+            unfinished,
+            asked,
         })
         .await;
+}
+
+/// Waits for one of the shared slots.
+///
+/// The semaphore is never closed, so this cannot fail; if it somehow did, the
+/// future stays pending and the overall deadline ends the search, rather than
+/// the search panicking or spinning.
+async fn acquire_slot(permits: &Arc<Semaphore>) -> OwnedSemaphorePermit {
+    match Arc::clone(permits).acquire_owned().await {
+        Ok(permit) => permit,
+        Err(_) => futures_util::future::pending::<OwnedSemaphorePermit>().await,
+    }
 }
 
 /// Waits for the next source answer, or `None` at the deadline.
@@ -223,8 +274,8 @@ async fn abort_outstanding(tasks: &mut JoinSet<()>) {
     while tasks.join_next().await.is_some() {}
 }
 
-/// The message a timed-out source carries.
-const TIMED_OUT: &str = "source timed out";
+/// What the browser is told when a source did not answer in time.
+const TIMED_OUT_REASON: &str = "timed out";
 
 /// Applies one answer to the session and publishes what changed.
 fn apply_answer(
@@ -245,25 +296,42 @@ fn apply_answer(
             let count = candidates.len();
             let batch: Batch = session.add_candidates(candidates);
             publish_candidates(bus, session, &answer.source, &batch);
-            session.set_source_state(answer.source.clone(), SourceState::Done { count });
-            publish(
-                bus,
-                session,
-                DomainEvent::SearchSourceFinished {
-                    search: session.id.clone(),
-                    source: answer.source.clone(),
-                    count,
-                },
-            );
-        }
-        Err(error) => {
-            let timed = error.message() == TIMED_OUT;
-            let state = if timed {
+            // A source that answered every query is done; one that left some
+            // unanswered has timed out, and says so (B-SRCH-15).
+            let state = if answer.unfinished > 0 {
                 SourceState::TimedOut
             } else {
-                SourceState::Failed {
-                    message: error.to_string(),
-                }
+                SourceState::Done { count }
+            };
+            session.set_source_state(answer.source.clone(), state);
+            if answer.unfinished > 0 {
+                publish(
+                    bus,
+                    session,
+                    DomainEvent::SearchSourceFailed {
+                        search: session.id.clone(),
+                        source: answer.source.clone(),
+                        message: format!(
+                            "{} of {} searches did not answer in time",
+                            answer.unfinished, answer.asked
+                        ),
+                    },
+                );
+            } else {
+                publish(
+                    bus,
+                    session,
+                    DomainEvent::SearchSourceFinished {
+                        search: session.id.clone(),
+                        source: answer.source.clone(),
+                        count,
+                    },
+                );
+            }
+        }
+        Err(error) => {
+            let state = SourceState::Failed {
+                message: error.to_string(),
             };
             session.set_source_state(answer.source.clone(), state);
             publish(
@@ -272,11 +340,7 @@ fn apply_answer(
                 DomainEvent::SearchSourceFailed {
                     search: session.id.clone(),
                     source: answer.source.clone(),
-                    message: if timed {
-                        "timed out".to_owned()
-                    } else {
-                        error.to_string()
-                    },
+                    message: error.to_string(),
                 },
             );
         }

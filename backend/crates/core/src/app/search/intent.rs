@@ -11,8 +11,20 @@
 
 use crate::{
     domain::media::{MediaRef, Target},
-    ports::{SearchCaps, SearchQuery},
+    ports::{MediaDetails, SearchCaps, SearchQuery},
 };
+
+/// What a caller asks for, before any metadata is resolved.
+///
+/// The request carries only what the UI or the emulation knows. Resolving it
+/// into a [`SearchIntent`] adds the alternative titles and, for a season, the
+/// episode count; that step is bounded so it never delays the sources
+/// (B-SRCH-05).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchRequest {
+    pub media: MediaRef,
+    pub target: Target,
+}
 
 /// One search: a media title, the part of it wanted, and the titles to try.
 ///
@@ -25,6 +37,10 @@ pub struct SearchIntent {
     pub target: Target,
     /// Other titles of the same media (translations, original title), best first.
     pub aliases: Vec<String>,
+    /// The number of episodes in the wanted season, when the metadata said.
+    /// A source without season packs is expanded into this many episode
+    /// searches (B-SRCH-15); without it the source is skipped.
+    pub season_episodes: Option<u32>,
 }
 
 impl SearchIntent {
@@ -34,6 +50,50 @@ impl SearchIntent {
             media,
             target,
             aliases,
+            season_episodes: None,
+        }
+    }
+
+    /// The intent a request resolves to before metadata is asked.
+    pub fn from_request(request: &SearchRequest) -> Self {
+        Self::from_media(request.media.clone(), request.target, Vec::new())
+    }
+
+    /// The same intent with the metadata's alternative titles and, for a
+    /// season, its episode count.
+    ///
+    /// Only successful details reach here, so a failed lookup leaves the
+    /// request's own title and the next search asks again (B-SRCH-06: an
+    /// outage is not remembered).
+    pub fn with_details(self, details: &MediaDetails) -> Self {
+        let mut aliases = self.aliases;
+        for alias in &details.aliases {
+            let alias = alias.trim();
+            // The media title itself is not an alternative title, whether or
+            // not the caller padded it; the provider often echoes it back.
+            let title = self.media.title.trim();
+            if !alias.is_empty()
+                && !alias.eq_ignore_ascii_case(title)
+                && !aliases
+                    .iter()
+                    .any(|known| known.eq_ignore_ascii_case(alias))
+            {
+                aliases.push(alias.to_owned());
+            }
+        }
+        let season_episodes = match self.target {
+            Target::Season { season } => details
+                .seasons
+                .iter()
+                .find(|info| info.number == season)
+                .map(|info| info.episode_count),
+            _ => None,
+        };
+        Self {
+            media: self.media,
+            target: self.target,
+            aliases,
+            season_episodes,
         }
     }
 
@@ -50,33 +110,61 @@ impl SearchIntent {
             media,
             target: Target::Movie,
             aliases: Vec::new(),
+            season_episodes: None,
         }
     }
 
-    /// The query one source should be asked, or `None` when the source cannot
-    /// answer this intent and must not be called.
+    /// The queries one source should be asked, or an empty list when the
+    /// source cannot answer this intent.
     ///
-    /// A source that cannot search the wanted target kind is skipped outright;
-    /// a source that needs external ids (and a title alone will not do) is
-    /// skipped when no id is known. Everything else gets the same query, so
-    /// grouping later sees one shared identity per source.
-    pub fn query_for(&self, caps: &SearchCaps) -> Option<SearchQuery> {
+    /// A source that can search the target gets that one query. A source that
+    /// cannot search a season but can search episodes is expanded into one
+    /// query per episode, using the metadata's episode count; without a count
+    /// it is skipped rather than asked blindly (B-SRCH-15).
+    pub fn queries_for(&self, caps: &SearchCaps) -> Vec<SearchQuery> {
+        if caps.needs_external_ids && !has_any_id(&self.media) {
+            return Vec::new();
+        }
         let supported = match self.target {
             Target::Movie => caps.movies,
             Target::Episode { .. } => caps.episodes,
             Target::Season { .. } => caps.season_packs,
         };
-        if !supported {
-            return None;
+        if supported {
+            return vec![self.query(self.target)];
         }
+        match (self.target, caps.episodes, self.season_episodes) {
+            (Target::Season { season }, true, Some(count)) => (1..=count)
+                .map(|episode| self.query(Target::Episode { season, episode }))
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The one query a source should be asked, or `None` when the source
+    /// cannot answer this intent and must not be called.
+    ///
+    /// This is only the right shape for a source that answers the target in
+    /// one query. When a season was expanded into several episode queries,
+    /// use [`SearchIntent::queries_for`] and ask all of them.
+    pub fn query_for(&self, caps: &SearchCaps) -> Option<SearchQuery> {
         if caps.needs_external_ids && !has_any_id(&self.media) {
             return None;
         }
-        Some(SearchQuery {
+        let supported = match self.target {
+            Target::Movie => caps.movies,
+            Target::Episode { .. } => caps.episodes,
+            Target::Season { .. } => caps.season_packs,
+        };
+        supported.then(|| self.query(self.target))
+    }
+
+    fn query(&self, target: Target) -> SearchQuery {
+        SearchQuery {
             media: self.media.clone(),
-            target: self.target,
+            target,
             aliases: self.aliases.clone(),
-        })
+        }
     }
 }
 

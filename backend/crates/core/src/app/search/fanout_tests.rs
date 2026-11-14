@@ -18,11 +18,26 @@ use crate::{
         locator::{SensitiveUrl, TorrentSource},
         CoreError,
     },
-    ports::{CacheStatus, RawCandidate},
+    ports::{CacheStatus, RawCandidate, SearchCaps},
     testing::{FakeCacheChecker, FakeSearchSource, SequentialIds},
 };
 
 const HASH: &str = "6162636465666768696a6b6c6d6e6f7071727374";
+
+fn season_intent(episodes: u32) -> SearchIntent {
+    use crate::domain::media::{ExternalIds, MediaKind, MediaRef, Target};
+    SearchIntent {
+        media: MediaRef {
+            kind: MediaKind::Series,
+            ids: ExternalIds::default(),
+            title: "Show".into(),
+            year: None,
+        },
+        target: Target::Season { season: 1 },
+        aliases: Vec::new(),
+        season_episodes: Some(episodes),
+    }
+}
 
 fn movie_intent() -> SearchIntent {
     use crate::domain::media::{ExternalIds, MediaKind, MediaRef, Target};
@@ -390,4 +405,41 @@ async fn the_events_carry_the_topic_of_the_session() {
     assert!(
         events.replay(&topic.key(), None) != crate::app::events::Replay::Gap { latest: u64::MAX }
     );
+}
+
+#[tokio::test]
+async fn a_season_whose_episodes_run_out_of_time_reports_a_timeout_not_unavailable() {
+    // B-SRCH-15: a 24-episode season whose add-on takes 9 s per episode ends
+    // within the deadline, and the episodes that did not answer are reported
+    // as a timeout, never as "add-on unavailable".
+    let caps = SearchCaps {
+        movies: false,
+        episodes: true,
+        season_packs: false,
+        needs_external_ids: false,
+    };
+    let addon = Arc::new(FakeSearchSource::new(SourceId::new("addon").unwrap()).with_caps(caps));
+    // Every episode query takes longer than the whole deadline.
+    addon.set_delay(Some(Duration::from_secs(9)));
+
+    let mut config = fast_config();
+    config.deadline = Duration::from_millis(600);
+    config.source_timeout = Duration::from_secs(2);
+
+    let session = session(season_intent(24));
+    let timed_out = run_fanout(
+        session.clone(),
+        vec![Arc::clone(&addon) as Arc<dyn SearchSource>],
+        Vec::new(),
+        bus(),
+        Arc::new(SequentialIds::new("c-")),
+        config,
+    )
+    .await;
+
+    assert_eq!(timed_out, vec![SourceId::new("addon").unwrap()]);
+    let state = session.source_states()[&SourceId::new("addon").unwrap()].clone();
+    assert_eq!(state, SourceState::TimedOut, "not a failure: {state:?}");
+    // The source was asked and did not answer: a timeout, not "unavailable".
+    assert!(addon.calls.count() >= 1);
 }

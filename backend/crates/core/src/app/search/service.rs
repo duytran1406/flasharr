@@ -19,12 +19,12 @@ use crate::{
         release::ReleaseCandidate,
         CoreError,
     },
-    ports::{CacheChecker, IdGenerator, SearchSource},
+    ports::{CacheChecker, IdGenerator, MetadataProvider, SearchSource},
 };
 
 use super::{
     fanout::{run_fanout, FanoutConfig},
-    intent::SearchIntent,
+    intent::{SearchIntent, SearchRequest},
     session::SearchSession,
 };
 
@@ -32,11 +32,15 @@ use super::{
 pub struct SearchService {
     sources: Vec<Arc<dyn SearchSource>>,
     cache_checkers: Vec<Arc<dyn CacheChecker>>,
+    metadata: Vec<Arc<dyn MetadataProvider>>,
     bus: Arc<EventBus>,
     ids: Arc<dyn IdGenerator>,
     fanout: FanoutConfig,
     /// How long a finished session stays resolvable.
     retention: Duration,
+    /// How long the metadata step may take before the sources are asked
+    /// without its answers (B-SRCH-05).
+    enrich_bound: Duration,
     sessions: Arc<Mutex<HashMap<SearchId, Arc<SearchSession>>>>,
 }
 
@@ -51,12 +55,24 @@ impl SearchService {
         Self {
             sources,
             cache_checkers,
+            metadata: Vec::new(),
             bus,
             ids,
             fanout: FanoutConfig::default(),
             retention: super::session::DEFAULT_RETENTION,
+            enrich_bound: DEFAULT_ENRICH_BOUND,
             sessions: Arc::new(Mutex::new(HashMap::new())),
         }
+    }
+
+    /// The metadata providers that resolve a request's alternative titles.
+    ///
+    /// Without any, a request is searched as it was given; with one, the
+    /// aliases (and a season's episode count) are resolved under a short
+    /// bound so they never delay the first source request (B-SRCH-05).
+    pub fn with_metadata(mut self, metadata: Vec<Arc<dyn MetadataProvider>>) -> Self {
+        self.metadata = metadata;
+        self
     }
 
     /// Sets how long a finished session stays resolvable (a grab may still
@@ -64,6 +80,57 @@ impl SearchService {
     pub fn with_retention(mut self, retention: Duration) -> Self {
         self.retention = retention;
         self
+    }
+
+    /// Sets how long the metadata step may take. The sources are asked with
+    /// whatever the step resolved, so a slow or failing provider costs at most
+    /// this long (B-SRCH-05, B-SRCH-06).
+    pub fn with_enrich_bound(mut self, bound: Duration) -> Self {
+        self.enrich_bound = bound;
+        self
+    }
+
+    /// Resolves a request's alternative titles, bounded.
+    ///
+    /// A provider that fails or does not answer leaves the intent as it was;
+    /// nothing is cached here, so the next search asks again and picks the
+    /// titles up once the provider recovers (B-SRCH-06). The episode index is
+    /// resolved the same way, once per search (B-SRCH-07).
+    pub async fn resolve(&self, request: &SearchRequest) -> SearchIntent {
+        let base = SearchIntent::from_request(request);
+        if self.metadata.is_empty() || self.enrich_bound.is_zero() {
+            return base;
+        }
+        let details = self.details(request, self.enrich_bound).await;
+        match details {
+            Some(details) => base.with_details(&details),
+            None => base,
+        }
+    }
+
+    /// Asks the providers for one title's details, first answer wins.
+    async fn details(
+        &self,
+        request: &SearchRequest,
+        bound: Duration,
+    ) -> Option<crate::ports::MediaDetails> {
+        let asks: Vec<_> = self
+            .metadata
+            .iter()
+            .map(|provider| {
+                let media = request.media.clone();
+                let provider = Arc::clone(provider);
+                Box::pin(async move { provider.details(&media).await })
+            })
+            .collect();
+        // The bound covers the whole step: the first provider that answers
+        // wins, and a provider that does not answer costs the search nothing
+        // beyond the bound.
+        let winner = tokio::time::timeout(bound, futures_util::future::select_ok(asks)).await;
+        match winner {
+            Ok(Ok((details, _))) => Some(details),
+            _ => None,
+        }
     }
 
     /// Overrides the fan-out limits (the season variant runs a longer deadline,
@@ -96,6 +163,19 @@ impl SearchService {
             config: self.fanout,
         };
         Ok((session, future))
+    }
+
+    /// Resolves a request's metadata, then starts the search for it.
+    ///
+    /// The resolution is bounded by [`SearchService::with_enrich_bound`], so
+    /// the first source request is sent within that bound however slow the
+    /// metadata providers are (B-SRCH-05).
+    pub async fn start_request(
+        &self,
+        request: SearchRequest,
+    ) -> Result<(Arc<SearchSession>, FanoutFuture), CoreError> {
+        let intent = self.resolve(&request).await;
+        self.start(intent)
     }
 
     /// The session with the given id, when it exists and is still alive.
@@ -164,6 +244,14 @@ impl FanoutFuture {
 /// How long a search session stays resolvable after it finishes; exported for
 /// the API layer's session lifetime documentation.
 pub const SESSION_RETENTION: Duration = super::session::DEFAULT_RETENTION;
+
+/// How long the metadata step may take before the sources are asked without
+/// its answers.
+///
+/// The acceptance scenario asks for the first source request within 500 ms
+/// (B-SRCH-05), so the bound is below that: a slow provider costs the search
+/// this much, not more.
+pub const DEFAULT_ENRICH_BOUND: Duration = Duration::from_millis(400);
 
 #[cfg(test)]
 #[path = "service_tests.rs"]

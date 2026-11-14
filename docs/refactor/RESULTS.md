@@ -205,10 +205,11 @@ Checked every M3 task block against `v2` after M2-7. Changes, all in `tasks/M3-s
 
 ### M3-7. Search session, grouping, ordering (2026-11-14)
 
-Branch `v2-M3-7-search`, from the `v2` tip. All work in `core/src/app/search/`
+Branch `v2-M3-7-search-service`, from the `v2` tip (`dcf36dd`). All work in
+`core/src/app/search/`
 (`intent.rs`, `group.rs`, `rank.rs`, `order.rs`, `session.rs`, `fanout.rs`,
-`service.rs`), each under 500 lines, with its test module in a sibling
-`*_tests.rs` file.
+`service.rs`, `refs.rs`), each under 500 lines, with its test module in a
+sibling `*_tests.rs` file.
 
 | Item | Result |
 |---|---|
@@ -219,8 +220,25 @@ Branch `v2-M3-7-search`, from the `v2` tip. All work in `core/src/app/search/`
 | Fan-out | Every source in parallel, bounded by a per-source timeout, an overall deadline and a concurrency cap. Each source's state is published the moment it is known; a failing source is one failed source |
 | Cache check | After the sources, every checker is asked once per batch of hashes. A failing check is skipped, never fatal |
 | Service | `SearchService`: starts a session and hands the fan-out to the caller. Dropping the fan-out future cancels the outstanding source calls |
-| Tests | 374 pass in `flasharr-core` (the search suite is 56 of them: `intent`, `group`, `rank`, `order`, `session`, `fanout`, `service`) |
+| Metadata | `SearchService::resolve` resolves a request's aliases (and a season's episode count) under a short bound (`DEFAULT_ENRICH_BOUND`, 400 ms) before the fan-out. A provider that fails or does not answer leaves the intent as it was, and nothing is cached, so the next search asks again |
+| Season expansion | A source without season packs but with episodes is expanded into one query per episode of the wanted season, using the metadata's episode count. Without a count it is skipped rather than asked blindly |
+| Tests | 383 pass in `flasharr-core` (the search suite is 60 of them: `intent`, `group`, `rank`, `order`, `session`, `fanout`, `service`; 812 across the workspace) |
 | Checks | `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked`, `scripts/check-all.sh` all pass |
+
+**Must-pass scenarios (part B) — what is proven here and what is not:**
+
+| Scenario | Where | Status |
+|---|---|---|
+| B-SRCH-02 | `fanout_tests` | Proven: one failed source is one failed source; the deadline keeps what arrived |
+| B-SRCH-05 | `service_tests` | Proven at the service: a provider taking 2 s does not delay the first source request past the bound |
+| B-SRCH-06 | `service_tests` | Proven at the service: a failed enrichment is not remembered, and the recovered provider's aliases are used |
+| B-SRCH-07 | `service_tests` | Proven at the service: the metadata is asked once per search, not once per source. The legacy "fetch Sonarr's series list at most once" needs the Sonarr adapter, which is M5's |
+| B-SRCH-09 | `order_tests`, `session_tests` | Proven: a shown row never moves |
+| B-SRCH-11 | `group_tests` | Proven: a one-episode torrent and a hosted file for the same episode are two rows and neither is labelled a pack |
+| B-SRCH-13 | `group_tests`, `fanout_tests` | Proven (grouping half): the same hash, hex and base32, is one group listing both sources |
+| B-SRCH-15 | `fanout_tests` | Proven: a 24-episode season whose add-on is too slow ends within the deadline and reports the unfinished part as a timeout, not as "add-on unavailable" |
+
+Scenarios A-M3-1 to A-M3-6 (part A) are proven here against fake sources, and are proven again on staging in M3-10.
 
 **Bugs found and fixed while testing** (all in this branch, all with a test):
 
@@ -230,6 +248,8 @@ Branch `v2-M3-7-search`, from the `v2` tip. All work in `core/src/app/search/`
 | `app/search/session.rs` | A cache answer updated the candidate map but not the group the row is built from, so the cached badge never reached the screen | `GroupSet::set_cache` writes the state into the group's own copy of the candidate too |
 | `app/search/fanout.rs` | A source that hit its own per-source timeout answered with the timeout error, so it was counted as "answered" and never appeared in the returned list of timed-out sources | A timeout answer is recorded as timed out, and the source's state and event are published once, not twice |
 | `app/search/rank.rs` | The weights (quality 0.7, seeders 0.2, cache 0.1) let seeders outrank quality: a 720p release with 10,000 seeders ranked above a 1080p one, contradicting B-SRCH-17 | Quality carries weight 1.0; seeders (0.1) and the cache bonus (0.05) are small enough never to outrank a quality step |
+| `app/search/fanout.rs` | The per-source timeout wrapped the semaphore wait as well as the call, so a source queued behind the concurrency cap lost part of its own budget waiting for a slot | The permit is taken before the clock starts: the bound covers the call only (B-SRCH-16) |
+| `app/search/intent.rs` | A season search skipped every source that cannot search season packs, so a source that only knows episodes never received the season at all — the season was silently empty | A source with episodes but without season packs is expanded into one query per episode of the wanted season, and the count comes from the metadata's episode index (B-SRCH-15) |
 
 **Deliberate departures from the spec and the legacy code:**
 
@@ -254,7 +274,7 @@ Branch `v2-M3-7-search`, from the `v2` tip. All work in `core/src/app/search/`
 
 - The Newznab emulation route and the `SearchRow` HTTP DTO wiring — API layer work (M3-8).
 - The per-source `SearchCaps` from the settings: `SearchSource::capabilities()` is the frozen port's own answer, and the settings filter is the API layer's.
-- The search cache (`refs.rs` from M3-5): the session holds the candidates and their locators for the retention, which is what a grab needs; the opaque download references stay with the sources.
+- Wiring `refs.rs` into a source: the store exists and is tested (`DownloadRefStore`), but no source uses it yet. Each source still owns its own reference store (M3-5), which is correct under the frozen ports: the source hides the URL when it parses the response, before the search service ever sees a locator. Replacing the source-owned stores with this one is a provider change, not a search change, and is not part of M3-7.
 
 ### M3-2. Release parsing and scoring (2026-11-14)
 

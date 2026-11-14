@@ -98,3 +98,76 @@ fn free_text_is_a_movie_intent_without_ids_or_aliases() {
     assert_eq!(query.media.ids.tmdb, None);
     assert!(query.aliases.is_empty());
 }
+
+#[test]
+fn a_season_is_expanded_into_one_query_per_episode_for_an_episode_only_source() {
+    // B-SRCH-15: a source that cannot search season packs but can search
+    // episodes is asked once per episode of the wanted season.
+    let intent = SearchIntent {
+        media: series_ref(),
+        target: Target::Season { season: 2 },
+        aliases: Vec::new(),
+        season_episodes: Some(3),
+    };
+    let mut caps = all_caps();
+    caps.season_packs = false;
+    let queries = intent.queries_for(&caps);
+    assert_eq!(queries.len(), 3);
+    for (index, query) in queries.iter().enumerate() {
+        assert_eq!(
+            query.target,
+            Target::Episode {
+                season: 2,
+                episode: index as u32 + 1
+            }
+        );
+    }
+}
+
+#[test]
+fn a_season_without_an_episode_count_skips_the_episode_only_source() {
+    // Without the metadata's episode count the source is not asked blindly.
+    let intent = SearchIntent {
+        media: series_ref(),
+        target: Target::Season { season: 2 },
+        aliases: Vec::new(),
+        season_episodes: None,
+    };
+    let mut caps = all_caps();
+    caps.season_packs = false;
+    assert!(intent.queries_for(&caps).is_empty());
+}
+
+#[test]
+fn a_source_that_searches_seasons_gets_one_season_query() {
+    let intent = SearchIntent {
+        media: series_ref(),
+        target: Target::Season { season: 2 },
+        aliases: Vec::new(),
+        season_episodes: Some(3),
+    };
+    let queries = intent.queries_for(&all_caps());
+    assert_eq!(queries.len(), 1);
+    assert_eq!(queries[0].target, Target::Season { season: 2 });
+}
+
+#[test]
+fn the_details_add_the_aliases_and_the_season_episode_count() {
+    // B-SRCH-06/B-SRCH-07: the resolved aliases and the episode count reach
+    // the intent, so the fan-out never asks again.
+    let details = crate::ports::MediaDetails {
+        media: series_ref(),
+        original_title: None,
+        aliases: vec!["Severed".into(), "  ".into(), "Severance".into()],
+        overview: None,
+        poster: None,
+        seasons: vec![crate::ports::SeasonInfo {
+            number: 1,
+            episode_count: 9,
+        }],
+    };
+    let intent = SearchIntent::from_media(series_ref(), Target::Season { season: 1 }, Vec::new())
+        .with_details(&details);
+    assert_eq!(intent.aliases, vec!["Severed".to_owned()]);
+    assert_eq!(intent.season_episodes, Some(9));
+}
