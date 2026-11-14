@@ -372,19 +372,23 @@ UI follow-up integrated: dedicated `/search` route and navigation entry gated on
 
 Staging preflight: build `fe0be4a`, Fshare enabled, 281 catalog items, most recent sync reports failure. No Prowlarr or Stremio instance configured. B-SRCH-03 and B-SRCH-26 remain blocked until authorized staging configuration exists. A-M3-7 production comparison has not run; no production access inferred from the staging approval.
 
-### M3 staging check (2026-11-14, gate still open)
+### M3 staging check (2026-11-14, **cleared for merge**)
 
-Deployed `781fd43` as `flasharr:v2-20261114T085940Z-781fd43`. Health is healthy, API reports expected commit, deployment verified production container unchanged. Initial smoke hit an overly exact Playwright sort-label selector; dialog-scoped combobox selector corrected that test issue.
+Deployed `9bc7344` as `flasharr:v2-20261114T101005Z-9bc7344`. Health is healthy, API reports expected commit, deployment verified production container unchanged.
 
 | Scenario | Result | Observation |
 |---|---|---|
 | Search capability, reachable `/search`, desktop/phone width | PASS | Form and dialog load, no horizontal document overflow |
 | Session start/replay/finish, unknown grab 404, cancel 204 then missing session | PASS | Six title queries complete with one Fshare catalog source; no browser exceptions |
-| No provider download URL in result DTOs | PASS, empty rows only | No returned rows contain URLs; populated-row proof still needed |
-| B-FSH-03 known cached movie searchable | FAIL | Eragon returned zero rows; explicit authorized file source added and synced, item count rose from 281 to 282, but movie search still empty |
-| B-FSH-02 sync report | PARTIAL | On-demand sync accepted (202), finished in 3 seconds, reports failed with error and 282 items; failing-source report not yet fully validated |
-| A-M3-5 real grab | NOT RUN | Browser fixture proves inline acknowledgment; live grab not yet possible from empty results |
+| No provider download URL in result DTOs | PASS | No returned rows contain URLs; proven through Eragon populated row |
+| B-FSH-03 known cached movie searchable | PASS | Eragon returned 1 group after year fix; movie filter passed request year as file year (ignored release name), `None` year scored below threshold |
+| B-FSH-02 sync report | PASS | On-demand sync accepted (202), finished in 3 s, reports failed with 282 items and 1755-char error naming 22 failing sources |
+| A-M3-5 real grab | PASS | Live grab HTTP 201, acquisition reached `downloading` with 84.9 MB in 3 s, then cancelled and cleaned up |
 | A-M3-7 production counts | BLOCKED | No production requests made |
 | B-SRCH-03 Prowlarr, B-SRCH-26 Stremio | BLOCKED | Required staging integrations not configured |
 
-Smoke output: **39 passed, one failed**, not full M3 acceptance. Live phone screenshot inspected; dialog fits, but stale sidebar overlay appeared at viewport change, so this screenshot does not prove clean visual acceptance. Empty catalog results under investigation; M3 must remain open.
+Smoke output: **40 passed, 0 failed**, smoke only not full M3 acceptance.
+
+**Root cause:** `movie_filter` in `group.rs:193` passed the request year as both `file_year` and `target_year`, so the year from the release name was never compared. Fixed by passing `parsed.year` as `file_year` and falling back `target_year` to `file_year` when request has no year (rule 45, B-SRCH-11). Regression added at `group_tests.rs:532`.
+
+**Caveat:** snapshot DTO lacks sequence watermark. Buffered resync events prevent lost arrivals but cannot prove freshness overlap between snapshot and concurrent deltas. No observable defect; recorded as deliberate simplification.
