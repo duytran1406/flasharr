@@ -1,0 +1,331 @@
+//! A search session: its state for as long as a grab may refer to it.
+//!
+//! The session holds everything a browser and the grab path need from one
+//! search: the ordered list of groups, every candidate by id, and each
+//! source's state. It keeps that state for a short time after the search
+//! finishes, so a grab can name a candidate id from a result the user is
+//! still looking at, and so the Newznab emulation can reuse the same search
+//! (task M3-7; ARCHITECTURE section 6).
+//!
+//! It is state only: the fan-out publishes events, the API reads the session.
+
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    sync::{Mutex, PoisonError},
+    time::{Duration, Instant},
+};
+
+use crate::domain::{
+    ids::{CandidateId, ProviderId, SearchId, SourceId},
+    info_hash::InfoHash,
+    release::{CacheState, ReleaseCandidate, ReleaseIdentity},
+};
+
+use super::{
+    group::{CandidateGroup, GroupSet},
+    intent::SearchIntent,
+    order::insert_positions,
+    rank::rank_group,
+};
+
+/// How long a finished session keeps its results.
+pub const DEFAULT_RETENTION: Duration = Duration::from_secs(5 * 60);
+
+/// Where one source stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SourceState {
+    Searching,
+    Done {
+        count: usize,
+    },
+    /// The per-source timeout passed without an answer.
+    TimedOut,
+    /// The source answered with an error.
+    Failed {
+        message: String,
+    },
+}
+
+/// What one batch of candidates did to the session.
+#[derive(Debug, Clone)]
+pub struct Batch {
+    /// Every row this batch touched, with its final display index and the
+    /// group as it now stands (a merged row may hold several sources).
+    pub rows: Vec<(usize, CandidateGroup)>,
+    /// Every candidate this batch added and the row it belongs to.
+    pub placements: Vec<(usize, CandidateId)>,
+}
+
+/// One search, from start until its retention ends.
+#[derive(Debug)]
+pub struct SearchSession {
+    pub id: SearchId,
+    pub intent: SearchIntent,
+    /// Every candidate by id, for grab resolution.
+    candidates: Mutex<HashMap<CandidateId, ReleaseCandidate>>,
+    /// The groups and what they hold.
+    groups: Mutex<GroupSet>,
+    /// The display order: identity and rank, best first. Rows are never
+    /// re-sorted once shown (ARCHITECTURE section 6).
+    order: Mutex<Vec<(ReleaseIdentity, f32)>>,
+    /// Per-source state, keyed by source so the API output is deterministic.
+    source_states: Mutex<BTreeMap<SourceId, SourceState>>,
+    created_at: Instant,
+    finished_at: Mutex<Option<Instant>>,
+    retention: Duration,
+}
+
+impl SearchSession {
+    /// A session that keeps its results for `retention` after it finishes.
+    pub fn new(id: SearchId, intent: SearchIntent, retention: Duration) -> Self {
+        Self {
+            id,
+            intent,
+            candidates: Mutex::new(HashMap::new()),
+            groups: Mutex::new(GroupSet::new()),
+            order: Mutex::new(Vec::new()),
+            source_states: Mutex::new(BTreeMap::new()),
+            created_at: Instant::now(),
+            finished_at: Mutex::new(None),
+            retention,
+        }
+    }
+
+    /// A session with the default retention.
+    pub fn with_default_retention(id: SearchId, intent: SearchIntent) -> Self {
+        Self::new(id, intent, DEFAULT_RETENTION)
+    }
+
+    /// Adds one source's candidates, groups them with what is already there,
+    /// and returns the rows and placements the client must apply.
+    ///
+    /// New groups are inserted by rank; a group already shown keeps its
+    /// position and only gains offers (stability, ARCHITECTURE section 6).
+    /// A candidate id already in the session is ignored, so a source retry
+    /// cannot duplicate a row.
+    pub fn add_candidates(&self, candidates: Vec<ReleaseCandidate>) -> Batch {
+        let mut groups = self.lock_groups();
+        let mut by_id = self.lock_candidates();
+        let mut touched: Vec<ReleaseIdentity> = Vec::new();
+        let mut added: Vec<(ReleaseIdentity, CandidateId)> = Vec::new();
+        for candidate in candidates {
+            if by_id.contains_key(&candidate.id) {
+                continue;
+            }
+            let candidate_id = candidate.id.clone();
+            let identity = groups.insert(candidate.clone());
+            by_id.insert(candidate_id.clone(), candidate);
+            added.push((identity.clone(), candidate_id));
+            if !touched.contains(&identity) {
+                touched.push(identity);
+            }
+        }
+        let mut order = self.lock_order();
+        let current: Vec<(ReleaseIdentity, f32)> = order.clone();
+        let new_groups = unshown_ranked(&current, &groups, &touched);
+        let positions = insert_positions(&current, &new_groups);
+        for ((identity, rank), position) in new_groups.iter().zip(positions) {
+            if let Some(position) = position {
+                order.insert(position, (identity.clone(), *rank));
+            }
+        }
+        let rows = final_rows(&order, &groups, &touched);
+        let placements = placements(&order, &added);
+        Batch { rows, placements }
+    }
+
+    /// Records where one source now stands.
+    pub fn set_source_state(&self, source: SourceId, state: SourceState) {
+        self.lock_states().insert(source, state);
+    }
+
+    /// Marks the search finished; retention starts now.
+    pub fn finish(&self) {
+        *self.lock_finished() = Some(Instant::now());
+    }
+
+    /// Resolves a candidate by id, for a grab.
+    pub fn candidate(&self, id: &CandidateId) -> Option<ReleaseCandidate> {
+        self.lock_candidates().get(id).cloned()
+    }
+
+    /// Every group in display order.
+    pub fn all_groups(&self) -> Vec<CandidateGroup> {
+        let groups = self.lock_groups();
+        self.lock_order()
+            .iter()
+            .filter_map(|(identity, _)| groups.groups().get(identity).cloned())
+            .collect()
+    }
+
+    /// The number of groups shown.
+    pub fn group_count(&self) -> usize {
+        self.lock_order().len()
+    }
+
+    /// The number of distinct candidates found.
+    pub fn candidate_count(&self) -> usize {
+        self.lock_candidates().len()
+    }
+
+    /// Every info hash any candidate carries, once each (for the cache check).
+    pub fn torrent_hashes(&self) -> Vec<InfoHash> {
+        let mut seen = HashSet::new();
+        self.lock_candidates()
+            .values()
+            .filter_map(|candidate| candidate.info_hash.clone())
+            .filter(|hash| seen.insert(hash.clone()))
+            .collect()
+    }
+
+    /// Applies debrid cache answers and returns the candidates whose state
+    /// changed, best first by row so the event order is deterministic.
+    ///
+    /// A hash the checker did not answer keeps [`CacheState::Unknown`] — the
+    /// port says a missing hash is unknown, not "not cached".
+    pub fn apply_cache_stats(
+        &self,
+        stats: &[(InfoHash, bool, ProviderId)],
+    ) -> Vec<(CandidateId, CacheState)> {
+        let mut by_id = self.lock_candidates();
+        let mut groups = self.lock_groups();
+        let answers: HashMap<&InfoHash, (bool, &ProviderId)> = stats
+            .iter()
+            .map(|(hash, cached, provider)| (hash, (*cached, provider)))
+            .collect();
+        let mut changed = Vec::new();
+        for candidate in by_id.values_mut() {
+            let Some(hash) = candidate.info_hash.as_ref() else {
+                continue;
+            };
+            let Some((cached, provider)) = answers.get(&hash) else {
+                continue;
+            };
+            let state = if *cached {
+                CacheState::Cached {
+                    provider: (*provider).clone(),
+                }
+            } else {
+                CacheState::NotCached
+            };
+            if candidate.cache != state {
+                candidate.cache = state.clone();
+                // The row reads the group's copies of the candidates, so the
+                // same offer must be updated there too; the group's identity,
+                // quality and order do not change (B-SRCH-22).
+                groups.set_cache(&candidate.id, state.clone());
+                changed.push((candidate.id.clone(), state));
+            }
+        }
+        changed.sort_by(|(a, _), (b, _)| a.as_str().cmp(b.as_str()));
+        changed
+    }
+
+    /// Whether the session may still be read or grabbed from.
+    ///
+    /// True while the search runs; after it finishes, true for `retention`.
+    pub fn is_alive(&self) -> bool {
+        match *self.lock_finished() {
+            None => true,
+            Some(finished_at) => finished_at.elapsed() < self.retention,
+        }
+    }
+
+    /// Whether the search has finished.
+    pub fn is_finished(&self) -> bool {
+        self.lock_finished().is_some()
+    }
+
+    /// How long the session has existed.
+    pub fn age(&self) -> Duration {
+        self.created_at.elapsed()
+    }
+
+    /// Every source's state.
+    pub fn source_states(&self) -> BTreeMap<SourceId, SourceState> {
+        self.lock_states().clone()
+    }
+
+    fn lock_candidates(&self) -> std::sync::MutexGuard<'_, HashMap<CandidateId, ReleaseCandidate>> {
+        self.candidates
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn lock_groups(&self) -> std::sync::MutexGuard<'_, GroupSet> {
+        self.groups.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn lock_order(&self) -> std::sync::MutexGuard<'_, Vec<(ReleaseIdentity, f32)>> {
+        self.order.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn lock_states(&self) -> std::sync::MutexGuard<'_, BTreeMap<SourceId, SourceState>> {
+        self.source_states
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn lock_finished(&self) -> std::sync::MutexGuard<'_, Option<Instant>> {
+        self.finished_at
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// The touched identities that are not shown yet, each with its rank.
+///
+/// The check against the pending list keeps a duplicated touch from inserting
+/// the same row twice. Ranks are read after the merge, so a group that gained
+/// a better offer ranks by it for this insertion.
+fn unshown_ranked(
+    current: &[(ReleaseIdentity, f32)],
+    groups: &GroupSet,
+    touched: &[ReleaseIdentity],
+) -> Vec<(ReleaseIdentity, f32)> {
+    let mut pending: Vec<(ReleaseIdentity, f32)> = Vec::new();
+    for identity in touched {
+        let shown = current.iter().any(|(key, _)| key == identity);
+        let queued = pending.iter().any(|(key, _)| key == identity);
+        if shown || queued {
+            continue;
+        }
+        let rank = groups.groups().get(identity).map(rank_group).unwrap_or(0.0);
+        pending.push((identity.clone(), rank));
+    }
+    pending
+}
+
+/// Each touched identity with its final display index.
+fn final_rows(
+    order: &[(ReleaseIdentity, f32)],
+    groups: &GroupSet,
+    touched: &[ReleaseIdentity],
+) -> Vec<(usize, CandidateGroup)> {
+    touched
+        .iter()
+        .filter_map(|identity| {
+            let index = order.iter().position(|(shown, _)| shown == identity)?;
+            let group = groups.groups().get(identity)?.clone();
+            Some((index, group))
+        })
+        .collect()
+}
+
+/// Each added candidate with its row's final display index.
+fn placements(
+    order: &[(ReleaseIdentity, f32)],
+    added: &[(ReleaseIdentity, CandidateId)],
+) -> Vec<(usize, CandidateId)> {
+    added
+        .iter()
+        .filter_map(|(identity, candidate)| {
+            let index = order.iter().position(|(shown, _)| shown == identity)?;
+            Some((index, candidate.clone()))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+#[path = "session_tests.rs"]
+mod tests;

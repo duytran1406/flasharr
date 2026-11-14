@@ -204,6 +204,79 @@ Checked every M3 task block against `v2` after M2-7. Changes, all in `tasks/M3-s
 
 ## M3. Search
 
+### M3-7. Search session, grouping, ordering (2026-11-14)
+
+Branch `v2-M3-7-search-service`, from the `v2` tip (`dcf36dd`). All work in
+`core/src/app/search/`
+(`intent.rs`, `group.rs`, `rank.rs`, `order.rs`, `session.rs`, `fanout.rs`,
+`service.rs`, `refs.rs`), each under 500 lines, with its test module in a
+sibling `*_tests.rs` file.
+
+| Item | Result |
+|---|---|
+| Session | `SearchSession`: the groups in display order, every candidate by id, and each source's state. Kept for a retention after the search finishes, so a grab can still resolve a candidate id |
+| Grouping | `GroupSet` over `ReleaseIdentity` (info hash, else hosted file id, else name and size). One release offered by three sources is one group listing three sources |
+| Ordering | `insert_positions`: a new group is placed by rank; a group already shown keeps its place and only gains offers. `IndexMap` keeps the iteration order, so no hash-seed order ever reaches the screen |
+| Ranking | `rank_group`: quality first, seeders second, a cache bonus third |
+| Fan-out | Every source in parallel, bounded by a per-source timeout, an overall deadline and a concurrency cap. Each source's state is published the moment it is known; a failing source is one failed source |
+| Cache check | After the sources, every checker is asked once per batch of hashes. A failing check is skipped, never fatal |
+| Service | `SearchService`: starts a session and hands the fan-out to the caller. Dropping the fan-out future cancels the outstanding source calls |
+| Metadata | `SearchService::resolve` resolves a request's aliases (and a season's episode count) under a short bound (`DEFAULT_ENRICH_BOUND`, 400 ms) before the fan-out. A provider that fails or does not answer leaves the intent as it was, and nothing is cached, so the next search asks again |
+| Season expansion | A source without season packs but with episodes is expanded into one query per episode of the wanted season, using the metadata's episode count. Without a count it is skipped rather than asked blindly |
+| Tests | 383 pass in `flasharr-core` (the search suite is 60 of them: `intent`, `group`, `rank`, `order`, `session`, `fanout`, `service`; 812 across the workspace) |
+| Checks | `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked`, `scripts/check-all.sh` all pass |
+
+**Must-pass scenarios (part B) — what is proven here and what is not:**
+
+| Scenario | Where | Status |
+|---|---|---|
+| B-SRCH-02 | `fanout_tests` | Proven: one failed source is one failed source; the deadline keeps what arrived |
+| B-SRCH-05 | `service_tests` | Proven at the service: a provider taking 2 s does not delay the first source request past the bound |
+| B-SRCH-06 | `service_tests` | Proven at the service: a failed enrichment is not remembered, and the recovered provider's aliases are used |
+| B-SRCH-07 | `service_tests` | Proven at the service: the metadata is asked once per search, not once per source. The legacy "fetch Sonarr's series list at most once" needs the Sonarr adapter, which is M5's |
+| B-SRCH-09 | `order_tests`, `session_tests` | Proven: a shown row never moves |
+| B-SRCH-11 | `group_tests` | Proven: a one-episode torrent and a hosted file for the same episode are two rows and neither is labelled a pack |
+| B-SRCH-13 | `group_tests`, `fanout_tests` | Proven (grouping half): the same hash, hex and base32, is one group listing both sources |
+| B-SRCH-15 | `fanout_tests` | Proven: a 24-episode season whose add-on is too slow ends within the deadline and reports the unfinished part as a timeout, not as "add-on unavailable" |
+
+Scenarios A-M3-1 to A-M3-6 (part A) are proven here against fake sources, and are proven again on staging in M3-10.
+
+**Bugs found and fixed while testing** (all in this branch, all with a test):
+
+| Where | Bug | Fix |
+|---|---|---|
+| `domain/release/tokens.rs` | `Show.S01E01.720p` tokenized as one token (`S01E01.720p`), so the episode marker and the resolution were lost and the release parsed as `Unknown` — no season, no episode, no quality. `1080p` worked because the digit-glue rule allows four digits but not three | The episode-marker rule now covers `S01E01`, `S01` and `E18`, not only `E18`, so an episode marker never glues to the token after it. A 720p episode is now an episode |
+| `app/search/session.rs` | A cache answer updated the candidate map but not the group the row is built from, so the cached badge never reached the screen | `GroupSet::set_cache` writes the state into the group's own copy of the candidate too |
+| `app/search/fanout.rs` | A source that hit its own per-source timeout answered with the timeout error, so it was counted as "answered" and never appeared in the returned list of timed-out sources | A timeout answer is recorded as timed out, and the source's state and event are published once, not twice |
+| `app/search/rank.rs` | The weights (quality 0.7, seeders 0.2, cache 0.1) let seeders outrank quality: a 720p release with 10,000 seeders ranked above a 1080p one, contradicting B-SRCH-17 | Quality carries weight 1.0; seeders (0.1) and the cache bonus (0.05) are small enough never to outrank a quality step |
+| `app/search/fanout.rs` | The per-source timeout wrapped the semaphore wait as well as the call, so a source queued behind the concurrency cap lost part of its own budget waiting for a slot | The permit is taken before the clock starts: the bound covers the call only (B-SRCH-16) |
+| `app/search/intent.rs` | A season search skipped every source that cannot search season packs, so a source that only knows episodes never received the season at all — the season was silently empty | A source with episodes but without season packs is expanded into one query per episode of the wanted season, and the count comes from the metadata's episode index (B-SRCH-15) |
+
+**Deliberate departures from the spec and the legacy code:**
+
+| Rule | What M3-7 does | Why |
+|---|---|---|
+| search 24 (FIX) | The overall deadline discards nothing: every answer that arrived before the deadline is kept and shown, and the sources that had not answered are reported as timed out | The legacy handler threw away everything it had found when the deadline passed (rule 24). Keeping what arrived is the point of the deadline |
+| search 26 | A failed source never fails the search. Each source reports its own state (`done`, `timed out`, `failed`) | Kept from the legacy code, as the spec says |
+| B-SRCH-09 | A shown row never moves. New groups are inserted by rank into the list as it stands | The spec asks for a stable order; the legacy code re-sorted the whole list on every arrival, which moved rows under the user's cursor |
+| B-SRCH-22 | A cache answer changes the badge only: the identity, the quality and the order of a row do not change | The cache check runs after the sources, so a re-ranked row would move under the user for a badge |
+| Newznab emulation (task M3-7) | Not in this branch. The session is the piece the emulation needs — it can look up a candidate id and the same search can be reused — but the route belongs to the API layer | The task block names the session store and the ordering as this task's output; the route is M3-8's work |
+| Retention | Five minutes after the search finishes (the session's `DEFAULT_RETENTION`), configurable per service | The task block asks for "a short retention"; the value is not specified anywhere |
+
+**Assumptions recorded:**
+
+- A source that cannot answer the intent (no capability for the target, or it needs external ids and none are known) is skipped before any call is made and is not reported as a failure. The first source request therefore happens within the deadline's first moments (B-SRCH-05).
+- The per-source timeout is 20 s and the overall deadline 30 s (45 s for a season, `specs/search.md` rule 22). A source that hits its own bound is timed out; the sources still running at the overall deadline are timed out too.
+- The rank is a `f32` composite of the row's own attributes (quality total, seeders, cache state), so the order is explained by what is on screen. The quality total comes from the domain scorer (M3-2) over its 300-point scale.
+- A group that gains a better offer from a second source is not re-ranked: the row keeps its place, only its quality and seeders change. The spec asks for a stable order; re-ranking would move it.
+- `SearchService::start` returns the session and the fan-out future instead of spawning a task: the core holds no spawning policy, so the server decides where the search runs and dropping the future cancels it.
+
+**Not built here, with reasons:**
+
+- The Newznab emulation route and the `SearchRow` HTTP DTO wiring — API layer work (M3-8).
+- The per-source `SearchCaps` from the settings: `SearchSource::capabilities()` is the frozen port's own answer, and the settings filter is the API layer's.
+- Wiring `refs.rs` into a source: the store exists and is tested (`DownloadRefStore`), but no source uses it yet. Each source still owns its own reference store (M3-5), which is correct under the frozen ports: the source hides the URL when it parses the response, before the search service ever sees a locator. Replacing the source-owned stores with this one is a provider change, not a search change, and is not part of M3-7.
+
 ### M3-2. Release parsing and scoring (2026-11-14)
 
 Branch `v2-M3-2-release-parsing`, from `9d7ac8d` (the `v2` tip). All work in `core/src/domain/release/`.

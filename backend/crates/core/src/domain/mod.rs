@@ -12,6 +12,7 @@ pub mod locator;
 pub mod media;
 pub mod plan;
 pub mod release;
+pub mod search;
 pub mod time;
 
 pub use acquisition::{
