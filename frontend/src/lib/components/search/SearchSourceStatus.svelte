@@ -1,120 +1,95 @@
 <script lang="ts">
-  /**
-   * Per-source status region (search-results-screen.md section 2).
-   * Shows one row per source as it starts, finishes or fails.
-   * Bottom line gives the session summary while running and after.
-   */
-  import type { SearchState, SourceRow } from '$lib/stores/search.reducer';
-
-  interface Props {
-    state: SearchState;
-  }
-
-  const { state }: Props = $props();
-
-  const doneCount = $derived(
-    state.sources.filter((s) => s.state === 'done').length,
+  import { onMount } from 'svelte';
+  import type { SearchState } from '$lib/stores/search.reducer';
+  let { state: searchState }: { state: SearchState } = $props();
+  let now = $state(Date.now());
+  onMount(() => {
+    const timer = setInterval(() => {
+      now = Date.now();
+    }, 1000);
+    return () => clearInterval(timer);
+  });
+  const answered = $derived(
+    searchState.sources.filter((s) => ['done', 'failed', 'timed_out'].includes(s.state)).length,
   );
-
-  function elapsedLabel(src: SourceRow): string {
-    if (src.state !== 'searching') return '';
-    const secs = Math.floor((Date.now() - src.startedAt) / 1000);
-    const mm = String(Math.floor(secs / 60)).padStart(2, '0');
-    const ss = String(secs % 60).padStart(2, '0');
-    return ` ${mm}:${ss}`;
+  function elapsed(start: number) {
+    const seconds = Math.max(0, Math.floor((now - start) / 1000));
+    return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
   }
 </script>
 
 <div class="sources">
-  {#each state.sources as src (src.source)}
-    <div class="source-row" class:searching={src.state === 'searching'}>
+  {#each searchState.sources as source (source.source)}
+    <div
+      class="source"
+      class:searching={source.state === 'searching'}
+      class:done={source.state === 'done'}
+      class:failed={source.state === 'failed' || source.state === 'timed_out'}
+    >
+      <span class="dot" aria-hidden="true"></span><strong>{source.label}</strong>
       <span
-        class="dot"
-        class:dot-cyan={src.state === 'searching'}
-        class:dot-green={src.state === 'done'}
-        class:dot-red={src.state === 'failed' || src.state === 'timed_out'}
-        aria-hidden="true"
-      ></span>
-      <span class="src-label">{src.label}</span>
-      {#if src.state === 'searching'}
-        <span class="src-detail" aria-live="polite">{elapsedLabel(src)}</span>
-      {:else if src.state === 'done'}
-        <span class="src-detail">{src.count ?? 0} results</span>
-      {:else if src.state === 'failed'}
-        <span class="src-detail src-err">{src.message ?? 'failed'}</span>
-      {:else if src.state === 'timed_out'}
-        <span class="src-detail src-err">{src.message ?? 'timed out'}</span>
-      {/if}
+        >{source.state === 'searching'
+          ? `Searching · ${elapsed(source.startedAt)}`
+          : source.state === 'done'
+            ? `${source.count ?? 0} results`
+            : (source.message ?? source.state.replaceAll('_', ' '))}</span
+      >
     </div>
   {/each}
-
-  <div class="session-line" role="status" aria-live="polite">
-    {#if state.lifecycle === 'finished'}
-      Search finished · {state.total} result{state.total !== 1 ? 's' : ''} in {state.rows.length} group{state.rows.length !== 1 ? 's' : ''}
-    {:else if state.sources.length}
-      Searching… {doneCount} of {state.sources.length} sources answered
-    {:else}
-      Searching…
-    {/if}
-  </div>
+  <p role="status">
+    {#if searchState.lifecycle === 'finished'}Search finished · {searchState.total} results in {searchState
+        .rows.length} groups
+    {:else if searchState.lifecycle === 'cancelled'}Search cancelled
+    {:else}Searching… {answered} of {searchState.sources.length} sources answered{/if}
+  </p>
 </div>
 
 <style>
   .sources {
-    display: flex;
-    flex-direction: column;
-    gap: 0;
-    padding: 10px 0 6px;
+    padding: 8px 0;
+    color: var(--cui-text-secondary);
+    font: 12px var(--cui-font-mono);
   }
-
-  .source-row {
+  .source {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
-    padding: 3px 0;
-    font-size: 12.5px;
-    color: var(--cui-fg-2, #94a3b8);
+    gap: 8px;
+    padding: 4px 0;
   }
-
+  strong {
+    color: var(--cui-text-primary);
+  }
   .dot {
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    flex-shrink: 0;
-    background: var(--cui-fg-3, #718096);
+    background: var(--cui-text-tertiary);
   }
-  .dot-cyan {
-    background: var(--cui-primary, #00f3ff);
-    box-shadow: 0 0 6px var(--cui-primary, #00f3ff);
+  .searching .dot {
+    background: var(--cui-primary);
   }
-  .dot-green { background: var(--cui-success, #22c55e); }
-  .dot-red   { background: var(--cui-danger, #ff5252); }
-
+  .done .dot {
+    background: var(--cui-success);
+  }
+  .failed .dot {
+    background: var(--cui-danger);
+  }
+  .failed {
+    color: var(--cui-danger);
+  }
+  p {
+    border-top: 1px solid var(--cui-glass-border);
+    padding-top: 8px;
+  }
   @media (prefers-reduced-motion: no-preference) {
-    .searching .dot-cyan {
-      animation: pulse 1s ease-in-out infinite;
+    .searching .dot {
+      animation: pulse 1s infinite;
     }
   }
   @keyframes pulse {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.4; }
-  }
-
-  .src-label {
-    color: var(--cui-fg, #e2e8f0);
-    font-weight: 500;
-  }
-  .src-detail {
-    color: var(--cui-fg-3, #718096);
-    font-variant-numeric: tabular-nums;
-  }
-  .src-err { color: var(--cui-danger, #ff5252); }
-
-  .session-line {
-    margin-top: 6px;
-    padding-top: 6px;
-    border-top: 1px solid var(--cui-line, rgba(255,255,255,0.08));
-    font-size: 12px;
-    color: var(--cui-fg-3, #718096);
+    50% {
+      opacity: 0.4;
+    }
   }
 </style>

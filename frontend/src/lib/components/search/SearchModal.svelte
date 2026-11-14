@@ -1,225 +1,182 @@
 <script lang="ts">
-  /**
-   * The search dialog (search-results-screen.md, replaces SmartSearchModal).
-   * Opens a server-side search session, subscribes to `search:<id>`, and
-   * closes it when the dialog closes (A-M3-6). Accepts a `media` ref and a
-   * `target` (movie, season, series). Filters: All, Fshare, Torrent,
-   * Episodes, Packs (section 3).
-   */
+  import { untrack } from 'svelte';
   import { Modal } from '@media-set/core-ui';
   import type { MediaRefDto } from '$lib/api/generated/MediaRefDto';
   import type { TargetDto } from '$lib/api/generated/TargetDto';
-  import { search } from '$lib/stores/search.svelte';
+  import { SearchStore } from '$lib/stores/search.svelte';
   import SearchSourceStatus from './SearchSourceStatus.svelte';
   import SearchResultRow from './SearchResultRow.svelte';
-  import type { ResultRow } from '$lib/stores/search.reducer';
-
-  interface Props {
-    open: boolean;
-    media: MediaRefDto;
-    target: TargetDto;
-    onClose: () => void;
-  }
-
-  const { open, media, target, onClose }: Props = $props();
-
-  let filter = $state<'all' | 'fshare' | 'torrent' | 'episodes' | 'packs'>('all');
-
-  const filterOptions: Array<{ value: typeof filter; label: string }> = [
-    { value: 'all', label: 'All' },
-    { value: 'fshare', label: 'Fshare' },
-    { value: 'torrent', label: 'Torrent' },
-    { value: 'episodes', label: 'Episodes' },
-    { value: 'packs', label: 'Packs' },
-  ];
-
-  /** Filters the result rows per section 3. */
-  const filteredRows = $derived.by((): ResultRow[] => {
-    const rows = search.state.rows;
-    if (filter === 'all') return rows;
-    if (filter === 'fshare')
-      return rows.filter((r) => r.sources.some((s) => s.toLowerCase() === 'fshare'));
-    if (filter === 'torrent')
-      return rows.filter((r) => r.sources.some((s) => s.toLowerCase() !== 'fshare'));
-    if (filter === 'episodes')
-      return rows.filter((r) => r.coverage.kind === 'episodes');
-    if (filter === 'packs')
-      return rows.filter((r) => r.coverage.kind === 'season_pack' || r.coverage.kind === 'multi_season');
+  let {
+    open,
+    media,
+    target,
+    onClose,
+  }: { open: boolean; media: MediaRefDto; target: TargetDto; onClose: () => void } = $props();
+  const search = new SearchStore();
+  let filter = $state('');
+  let sort = $state('Best');
+  const sources = $derived([
+    ...new Set([
+      ...search.state.sources.map((s) => s.source),
+      ...search.state.rows.flatMap((r) => r.sources),
+    ]),
+  ]);
+  const rows = $derived.by(() => {
+    const rows = search.state.rows.filter((r) => !filter || r.sources.includes(filter));
+    if (sort === 'Size') rows.sort((a, b) => (b.size_bytes ?? -1) - (a.size_bytes ?? -1));
+    if (sort === 'Seeders') rows.sort((a, b) => (b.seeders ?? -1) - (a.seeders ?? -1));
+    if (sort === 'Cache')
+      rows.sort((a, b) => Number(b.cache.kind === 'cached') - Number(a.cache.kind === 'cached'));
     return rows;
   });
-
-  const title = $derived(titleFor(media, target));
-
-  function titleFor(m: MediaRefDto, t: TargetDto): string {
-    if (t.kind === 'movie') return m.title;
-    if (t.kind === 'season') return `${m.title} — Season ${t.season}`;
-    return m.title;
-  }
-
-  $effect(() => {
-    if (open && !search.session) {
-      void search.start(media, target);
-    }
+  const episodes = $derived.by(() => {
+    if (target.kind !== 'season') return [];
+    const season = target.season;
+    return [
+      ...new Set(
+        rows.flatMap((r) =>
+          r.coverage.kind === 'episodes' && r.coverage.season === season ? r.coverage.episodes : [],
+        ),
+      ),
+    ].sort((a, b) => a - b);
   });
-
-  function handleClose() {
-    void search.close();
-    onClose();
-  }
+  const pack = $derived(
+    target.kind === 'season' &&
+      rows.some(
+        (r) =>
+          (r.coverage.kind === 'season_pack' && r.coverage.season === target.season) ||
+          (r.coverage.kind === 'multi_season' && r.coverage.seasons.includes(target.season)),
+      ),
+  );
+  $effect(() => {
+    if (!open) return;
+    const m = media;
+    const t = target;
+    // Session I/O belongs to lifecycle; untrack prevents response state from restarting it.
+    untrack(() => {
+      void search.start(m, t);
+    });
+    return () => {
+      void search.close();
+    };
+  });
 </script>
 
-<Modal {open} onClose={handleClose} maxWidth="800px" accent="var(--cui-primary, #00f3ff)">
-  {#snippet header()}
-    <div class="header">
-      <h2 class="title">{title}</h2>
-      <button type="button" class="close-btn" onclick={handleClose} aria-label="Close">×</button>
-    </div>
-  {/snippet}
-
+<Modal {open} {onClose} maxWidth="800px" accent="var(--cui-primary)">
+  {#snippet header()}<h2>
+      {media.title}{target.kind !== 'movie' ? ` · Season ${target.season}` : ''}
+    </h2>{/snippet}
   <div class="body">
-    {#if search.error}
-      <div class="err-banner" role="alert">{search.error}</div>
-    {:else}
-      <SearchSourceStatus state={search.state} />
-
-      <div class="filters">
-        {#each filterOptions as opt (opt.value)}
+    {#if search.error}<p role="alert" class="error">{search.error}</p>{/if}
+    <SearchSourceStatus state={search.state} />
+    <div class="controls">
+      <div class="filters" aria-label="Filter sources">
+        <button class:active={!filter} aria-pressed={!filter} onclick={() => (filter = '')}
+          >All · {search.state.rows.length}</button
+        >
+        {#each sources as source (source)}
           <button
-            type="button"
-            class="filter-btn"
-            class:filter-active={filter === opt.value}
-            onclick={() => (filter = opt.value)}
+            class:active={filter === source}
+            aria-pressed={filter === source}
+            onclick={() => (filter = source)}
           >
-            {opt.label}
+            {search.state.sources.find((s) => s.source === source)?.label ?? source} · {search.state.rows.filter(
+              (r) => r.sources.includes(source),
+            ).length}
           </button>
         {/each}
       </div>
-
-      <div class="results" role="region" aria-live="polite" aria-label="Search results">
-        {#if filteredRows.length === 0 && search.state.lifecycle === 'finished'}
-          <div class="empty">No results found.</div>
-        {:else if filteredRows.length === 0 && search.state.sources.length > 0}
-          <div class="empty">Waiting for results…</div>
-        {:else}
-          {#each filteredRows as row (row.id)}
-            <SearchResultRow
-              {row}
-              grabbed={search.grabbed[row.candidates[0]]}
-              busy={search.busy.has(row.candidates[0])}
-              onGrab={(c) => search.grab(c)}
-            />
-          {/each}
-        {/if}
-      </div>
-    {/if}
-  </div>
-
-  {#snippet footer()}
-    <div class="footer">
-      <button type="button" class="btn-close" onclick={handleClose}>Close</button>
+      <label
+        >Sort <select bind:value={sort}
+          >{#each ['Best', 'Size', 'Seeders', 'Cache'] as value (value)}<option>{value}</option
+            >{/each}</select
+        ></label
+      >
     </div>
-  {/snippet}
+    <div class="results" role="region" aria-label="Search results" aria-busy={search.starting}>
+      {#each rows as row (row.id)}
+        <SearchResultRow
+          {row}
+          {target}
+          grabbed={search.grabbed[row.candidates[0]]}
+          busy={search.busy.has(row.candidates[0])}
+          onGrab={(candidate) => search.grab(candidate)}
+        />
+      {:else}<p>
+          {search.starting
+            ? 'Starting search…'
+            : search.state.lifecycle === 'finished'
+              ? 'No matching results.'
+              : 'Waiting for results…'}
+        </p>{/each}
+      {#if target.kind === 'season' && (episodes.length || pack)}
+        <section aria-label="Season coverage" class="coverage">
+          <h3>Season {target.season} coverage</h3>
+          {#each episodes as episode (episode)}<span>E{String(episode).padStart(2, '0')}</span
+            >{/each}
+          {#if pack}<p>Season pack available. Episode count not supplied.</p>{:else}<p>
+              Known episodes only; full season episode count not supplied.
+            </p>{/if}
+        </section>
+      {/if}
+    </div>
+  </div>
+  {#snippet footer()}<button onclick={onClose}>Close</button>{/snippet}
 </Modal>
 
 <style>
-  .header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 14px 18px 10px;
-  }
-  .title {
-    font-size: 18px;
-    font-weight: 700;
-    color: var(--cui-fg, #e2e8f0);
+  h2 {
     margin: 0;
+    font-size: 1.1rem;
+    color: var(--cui-text-primary);
   }
-  .close-btn {
-    width: 30px;
-    height: 30px;
-    border: none;
-    background: transparent;
-    color: var(--cui-fg-2, #94a3b8);
-    font-size: 28px;
-    line-height: 1;
-    cursor: pointer;
-    padding: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-  .close-btn:hover { color: var(--cui-fg, #e2e8f0); }
-
   .body {
-    padding: 0 18px 12px;
-    max-height: 70vh;
-    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    max-height: 70dvh;
+    min-height: 0;
+    color: var(--cui-text-secondary);
   }
-
-  .err-banner {
-    padding: 12px;
-    background: rgba(255,82,82,0.14);
-    border-left: 3px solid var(--cui-danger, #ff5252);
-    color: var(--cui-danger, #ff5252);
-    border-radius: 3px;
-    font-size: 13px;
-  }
-
+  .controls,
   .filters {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
-    padding: 10px 0;
-    border-bottom: 1px solid var(--cui-line, rgba(255,255,255,0.08));
+    gap: 8px;
+    align-items: center;
   }
-  .filter-btn {
-    padding: 4px 11px;
-    border-radius: 14px;
-    border: 1px solid var(--cui-line-2, rgba(255,255,255,0.14));
-    background: transparent;
-    color: var(--cui-fg-2, #94a3b8);
-    font-size: 12px;
-    font-weight: 600;
+  .controls {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--cui-glass-border);
+  }
+  button,
+  select {
+    padding: 8px;
+    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-surface-2);
+    color: var(--cui-text-primary);
     cursor: pointer;
-    transition: all 0.12s;
   }
-  .filter-active {
-    border-color: var(--cui-primary, #00f3ff);
-    background: rgba(0,243,255,0.12);
-    color: var(--cui-primary, #00f3ff);
+  .active {
+    border-color: var(--cui-primary);
+    color: var(--cui-primary);
+    background: var(--cui-surface-active);
   }
-  .filter-btn:hover:not(.filter-active) {
-    border-color: var(--cui-primary, #00f3ff);
-  }
-
   .results {
-    min-height: 200px;
+    overflow-y: auto;
+    min-height: 160px;
   }
-  .empty {
-    padding: 40px 20px;
-    text-align: center;
-    color: var(--cui-fg-3, #718096);
-    font-size: 13px;
+  .error {
+    color: var(--cui-danger);
   }
-
-  .footer {
-    padding: 10px 18px 14px;
-    border-top: 1px solid var(--cui-line, rgba(255,255,255,0.08));
-    display: flex;
-    justify-content: flex-end;
+  .coverage {
+    padding: 12px;
+    font: 12px var(--cui-font-mono);
   }
-  .btn-close {
-    padding: 6px 16px;
-    border-radius: 4px;
-    border: 1px solid var(--cui-line-2, rgba(255,255,255,0.14));
-    background: transparent;
-    color: var(--cui-fg, #e2e8f0);
-    font-size: 13px;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .btn-close:hover {
-    border-color: var(--cui-primary, #00f3ff);
-    background: rgba(0,243,255,0.08);
+  .coverage span {
+    display: inline-block;
+    padding: 6px;
+    margin: 2px;
+    border: 1px solid var(--cui-success);
+    color: var(--cui-success);
   }
 </style>

@@ -51,7 +51,7 @@
 
 {#if open && request}
   <SearchModal
-    open={open}
+    {open}
     media={request.media}
     target={request.target}
     onClose={() => ui.closeSmartSearch()}

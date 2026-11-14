@@ -1,263 +1,149 @@
 <script lang="ts">
-  /**
-   * One release group row (search-results-screen.md section 6).
-   * Shows name, quality badges, size/seeders/cache, source chips,
-   * and inline grab feedback. "Details" expands the row in place.
-   */
   import type { ResultRow } from '$lib/stores/search.reducer';
+  import type { TargetDto } from '$lib/api/generated/TargetDto';
   import { byteStyles, formatBytes } from '$lib/utils/format';
-  import type { CoverageDto } from '$lib/api/generated/CoverageDto';
-
-  interface Props {
+  let {
+    row,
+    target,
+    grabbed,
+    busy,
+    onGrab,
+  }: {
     row: ResultRow;
+    target: TargetDto;
     grabbed: 'sent' | 'duplicate' | 'error' | undefined;
     busy: boolean;
     onGrab: (candidate: string) => void;
-  }
-
-  const { row, grabbed, busy, onGrab }: Props = $props();
-
+  } = $props();
   let expanded = $state(false);
-
-  const qualityLabel = $derived(qualityName(row.quality));
-  const sizeLabel = $derived(row.size_bytes != null ? formatBytes(row.size_bytes, byteStyles.results) : null);
-  const cacheLabel = $derived(cacheText(row));
-
-  function qualityName(q: number): string {
-    if (q >= 2160) return '4K';
-    if (q >= 1080) return '1080p';
-    if (q >= 720)  return '720p';
-    if (q >= 576)  return '576p';
-    if (q >= 480)  return '480p';
-    return `${q}p`;
-  }
-
-  function cacheText(r: ResultRow): string | null {
-    if (r.cache.kind === 'cached') return `${r.cache.provider} ✓`;
-    if (r.cache.kind === 'not_cached') return null;
-    return null;
-  }
-
-  function coverageLabel(c: CoverageDto): string | null {
-    if (c.kind === 'season_pack') return `SEASON PACK · S${String(c.season).padStart(2, '0')}`;
-    if (c.kind === 'episodes') {
-      if (c.episodes.length === 1) return `S${String(c.season).padStart(2, '0')}E${String(c.episodes[0]).padStart(2, '0')}`;
-      return `S${String(c.season).padStart(2, '0')} · ${c.episodes.length} eps`;
-    }
-    if (c.kind === 'multi_season') return `Seasons ${c.seasons.join(', ')}`;
-    return null;
-  }
-
-  const covLabel = $derived(coverageLabel(row.coverage));
-
-  /** The first candidate id is used to send the grab (spec §6: grab by candidate id). */
-  const firstCandidate = $derived(row.candidates[0] ?? null);
-
-  function handleGrab() {
-    if (firstCandidate) onGrab(firstCandidate);
-  }
+  const candidate = $derived(row.candidates[0]);
+  const coverage = $derived.by(() => {
+    const c = row.coverage;
+    if (c.kind === 'season_pack')
+      return target.kind === 'episode' && target.season === c.season
+        ? `SEASON PACK · covers S${String(target.season).padStart(2, '0')}E${String(target.episode).padStart(2, '0')}`
+        : `SEASON PACK · S${String(c.season).padStart(2, '0')}`;
+    if (c.kind === 'multi_season') return `Season packs · ${c.seasons.join(', ')}`;
+    if (c.kind === 'episodes')
+      return `S${String(c.season).padStart(2, '0')} · ${c.episodes.map((e) => `E${String(e).padStart(2, '0')}`).join(', ')}`;
+    return '';
+  });
 </script>
 
-<div class="row" class:row-new={row.new} aria-label={row.name}>
-  <div class="row-main">
-    <div class="row-name">
-      <span class="name">{row.name}</span>
-      <div class="badges">
-        <span class="badge badge-quality">{qualityLabel}</span>
-        {#if sizeLabel}<span class="badge">{sizeLabel}</span>{/if}
-        {#if row.seeders != null}<span class="badge">{row.seeders} ✦</span>{/if}
-        {#if cacheLabel}<span class="badge badge-cache">{cacheLabel}</span>{/if}
-        {#if covLabel}<span class="badge badge-cov">{covLabel}</span>{/if}
-      </div>
-    </div>
-
-    <div class="row-actions">
-      <div class="chips">
-        {#each row.sources as src (src)}
-          <span class="chip">{src.toUpperCase()}</span>
-        {/each}
-      </div>
-
-      <div class="btns">
-        <button
-          type="button"
-          class="btn-secondary"
-          onclick={() => (expanded = !expanded)}
-          aria-expanded={expanded}
-        >
-          {expanded ? 'Hide' : 'Details'}
-        </button>
-
-        {#if grabbed === 'sent'}
-          <span class="grab-ok">Sent to downloads</span>
-        {:else if grabbed === 'duplicate'}
-          <span class="grab-ok">Already downloading</span>
-        {:else if grabbed === 'error'}
-          <button type="button" class="btn-primary" onclick={handleGrab} disabled={busy}>
-            Retry
-          </button>
-        {:else}
-          <button
-            type="button"
-            class="btn-primary"
-            onclick={handleGrab}
-            disabled={busy || !firstCandidate}
-            aria-busy={busy}
-          >
-            {busy ? '…' : 'Get'}
-          </button>
-        {/if}
-      </div>
-    </div>
+<article class:new={row.new} aria-label={row.name}>
+  <strong>{row.name}</strong>
+  <div class="signals">
+    <span>Quality score {row.quality}</span>
+    {#if row.size_bytes !== null}<span>{formatBytes(row.size_bytes, byteStyles.results)}</span>{/if}
+    {#if row.seeders !== null}<span>{row.seeders} seeders</span>{/if}
+    {#if coverage}<span>{coverage}</span>{/if}
   </div>
-
+  <div class="offers">
+    {#each [...new Set(row.sources)] as source (source)}<span class="chip">{source}</span>{/each}
+    {#if row.cache.kind === 'cached'}<span class="chip cached">{row.cache.provider} · cached</span
+      >{/if}
+  </div>
+  <div class="actions">
+    <button onclick={() => (expanded = !expanded)} aria-expanded={expanded}
+      >{expanded ? 'Hide' : 'Details'}</button
+    >
+    {#if grabbed === 'sent' || grabbed === 'duplicate'}
+      <span role="status" class="cached"
+        >{grabbed === 'sent' ? 'Sent to downloads' : 'Already downloading'}</span
+      >
+    {:else}
+      {#if grabbed === 'error'}<span role="alert">Grab failed.</span>{/if}
+      <button
+        class="get"
+        disabled={busy || !candidate}
+        aria-busy={busy}
+        onclick={() => candidate && onGrab(candidate)}
+        >{busy ? 'Sending…' : grabbed === 'error' ? 'Retry' : 'Get'}</button
+      >
+    {/if}
+  </div>
   {#if expanded}
-    <div class="row-detail">
-      <div class="detail-row"><span class="detail-label">Sources</span> {row.sources.join(', ')}</div>
-      {#if row.size_bytes != null}
-        <div class="detail-row"><span class="detail-label">Size</span> {formatBytes(row.size_bytes, byteStyles.results)}</div>
-      {/if}
-      {#if row.seeders != null}
-        <div class="detail-row"><span class="detail-label">Seeders</span> {row.seeders}</div>
-      {/if}
-      <div class="detail-row"><span class="detail-label">Cache</span>
-        {row.cache.kind === 'cached' ? row.cache.provider + ' (cached)' : row.cache.kind}
-      </div>
-      {#if row.coverage.kind === 'episodes'}
-        <div class="detail-row">
-          <span class="detail-label">Episodes</span>
-          S{String(row.coverage.season).padStart(2,'0')}: {row.coverage.episodes.map((e) => `E${String(e).padStart(2,'0')}`).join(', ')}
-        </div>
-      {:else if row.coverage.kind === 'season_pack'}
-        <div class="detail-row">
-          <span class="detail-label">Season pack</span> Season {row.coverage.season}
-        </div>
-      {/if}
+    <div class="details">
+      <p>Group summary · Sources: {row.sources.join(', ')}</p>
+      <p>
+        Cache: {row.cache.kind === 'cached'
+          ? `${row.cache.provider} · cached`
+          : row.cache.kind.replaceAll('_', ' ')}
+      </p>
+      {#if coverage}<p>{coverage}</p>{/if}
+      <p>Per-source offer details, indexer, language and HDR tokens not supplied.</p>
     </div>
   {/if}
-</div>
+</article>
 
 <style>
-  .row {
-    position: relative;
-    padding: 10px 12px;
-    border-bottom: 1px solid var(--cui-line, rgba(255,255,255,0.08));
-    transition: background 0.15s;
+  article {
+    padding: 12px;
+    border-bottom: 1px solid var(--cui-glass-border);
+    border-left: 3px solid transparent;
+    background: var(--cui-glass);
   }
-  .row:last-child { border-bottom: none; }
-  .row-new::before {
-    content: '';
-    position: absolute;
-    left: 0; top: 0; bottom: 0;
-    width: 3px;
-    background: var(--cui-primary, #00f3ff);
-    animation: fade-edge 2.5s ease forwards;
+  article.new {
+    border-left-color: var(--cui-primary);
   }
-  @keyframes fade-edge {
-    0%   { opacity: 1; }
-    70%  { opacity: 1; }
-    100% { opacity: 0; }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .row-new::before { animation: none; opacity: 0; }
-  }
-
-  .row-main {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    gap: 8px;
-  }
-  .row-name { flex: 1 1 0; min-width: 0; }
-  .name {
+  strong {
     display: block;
-    font-size: 13.5px;
-    font-weight: 500;
-    color: var(--cui-fg, #e2e8f0);
-    overflow-wrap: break-word;
+    overflow-wrap: anywhere;
+    color: var(--cui-text-primary);
+    font-size: 14px;
   }
-  .badges {
+  .signals,
+  .offers,
+  .actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px;
-    margin-top: 4px;
-  }
-  .badge {
-    display: inline-flex;
-    align-items: center;
-    padding: 1px 6px;
-    border-radius: 3px;
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    background: var(--cui-panel-2, rgba(255,255,255,0.07));
-    color: var(--cui-fg-2, #94a3b8);
-  }
-  .badge-quality { background: rgba(0,243,255,0.12); color: var(--cui-primary, #00f3ff); }
-  .badge-cache   { background: rgba(34,197,94,0.14); color: var(--cui-success, #22c55e); }
-  .badge-cov     { background: rgba(255,183,0,0.12); color: #ffb700; }
-
-  .row-actions {
-    display: flex;
-    align-items: center;
     gap: 8px;
-    flex-wrap: wrap;
-  }
-  .chips { display: flex; flex-wrap: wrap; gap: 4px; }
-  .chip {
-    padding: 2px 7px;
-    border-radius: 10px;
-    border: 1px solid var(--cui-primary, #00f3ff);
-    color: var(--cui-primary, #00f3ff);
-    font-size: 10.5px;
-    font-weight: 600;
-    letter-spacing: 0.06em;
-  }
-  .btns { display: flex; align-items: center; gap: 6px; }
-  .btn-secondary {
-    padding: 4px 10px;
-    border-radius: 4px;
-    border: 1px solid var(--cui-line-2, rgba(255,255,255,0.14));
-    background: transparent;
-    color: var(--cui-fg-2, #94a3b8);
-    font-size: 12px;
-    cursor: pointer;
-  }
-  .btn-primary {
-    padding: 4px 12px;
-    border-radius: 4px;
-    border: none;
-    background: var(--cui-primary, #00f3ff);
-    color: #000;
-    font-size: 12px;
-    font-weight: 700;
-    cursor: pointer;
-    letter-spacing: 0.04em;
-  }
-  .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
-  .btn-secondary:hover:not(:disabled) { border-color: var(--cui-primary, #00f3ff); color: var(--cui-fg, #e2e8f0); }
-  .grab-ok {
-    font-size: 12px;
-    color: var(--cui-success, #22c55e);
-    font-weight: 600;
-  }
-
-  .row-detail {
     margin-top: 8px;
-    padding: 8px 10px;
-    background: var(--cui-panel-2, rgba(255,255,255,0.04));
-    border-radius: 4px;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    font-size: 12px;
-    color: var(--cui-fg-2, #94a3b8);
+    align-items: center;
   }
-  .detail-row { display: flex; gap: 8px; }
-  .detail-label { color: var(--cui-fg-3, #718096); min-width: 60px; font-weight: 500; }
-
+  .signals,
+  .chip {
+    font: 12px var(--cui-font-mono);
+    color: var(--cui-text-secondary);
+  }
+  .chip {
+    padding: 4px 6px;
+    border: 1px solid var(--cui-glass-border);
+  }
+  .cached {
+    color: var(--cui-success);
+  }
+  .actions {
+    justify-content: flex-end;
+  }
+  button {
+    min-height: 36px;
+    padding: 6px 12px;
+    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-surface-2);
+    color: var(--cui-text-primary);
+    cursor: pointer;
+  }
+  button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .get {
+    color: var(--cui-surface-0);
+    background: var(--cui-primary);
+  }
+  .details {
+    color: var(--cui-text-secondary);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
   @media (max-width: 540px) {
-    .row-actions { width: 100%; }
-    .btns .btn-primary { flex: 1; }
+    .get {
+      width: 100%;
+      min-height: 44px;
+    }
+    .actions {
+      width: 100%;
+    }
   }
 </style>

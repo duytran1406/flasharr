@@ -51,6 +51,15 @@ try {
     const fits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
     record(`M3 ${label} page fits`, fits);
   }
+  await page.getByLabel('Title', { exact: true }).fill('Inception');
+  await page.getByRole('button', { name: 'Search sources', exact: true }).click();
+  await page.getByRole('dialog').waitFor();
+  record('M3 dialog opens from title form', await page.getByRole('dialog').count() === 1);
+  await page.getByLabel('Sort', { exact: true }).selectOption('Size');
+  await page.getByLabel('Sort', { exact: true }).selectOption('Best');
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  record('M3 dialog closes without reopening', await page.getByRole('dialog').count() === 0);
   const titles = ['Inception', 'Interstellar', 'Dune', 'Avatar', 'Severance'];
   for (const title of titles) {
     const created = await call('POST', '/api/searches', {
