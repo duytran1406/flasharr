@@ -8,15 +8,15 @@ Where the v2 rewrite stands and what to do next, in order. Written 2026-11-13 af
 |---|---|
 | M0 Ground rules | Done. Workspace, guard script, CI file, staging deploy, 8 decision records, 9 specs, a list of 182 bugs, 185 acceptance scenarios (46 baseline, 139 from the bug list) |
 | M1 Walking skeleton | Done and proven on staging at commit `f463f31`: setup, login, typed settings with encrypted secrets, plugin registry, WebSocket feed, generated API types, new login and settings screens |
-| M2 Fshare download | Done except the staging check: M2-1 Fshare plugin, M2-3 download engine, M2-4 acquisition store, M2-5 service and supervisor, M2-6 placement, M2-7 API, M2-8 screens all merged. M2-9 (staging check) is blocked on an Fshare account; see "Waiting on the user" |
-| M3 Search | **In progress.** Merged: M3-1 TMDB/TVDB, M3-2 release parsing, M3-3 Fshare search, M3-4 catalog store and crawler, M3-5 Prowlarr, M3-6 Stremio, M3-9a results screen design (spec + mock). Running: M3-7 search service. Left: M3-8 search API, M3-9b results screen build, M3-10 staging check (blocked on staging credentials) |
+| M2 Fshare download | Implemented and checked on staging at `fe0be4a`, including real Fshare pause/resume/cancel and restart-resume. Initial script failure/skip superseded by manual live checks; see `RESULTS.md`. |
+| M3 Search | **Code merged; staging acceptance in progress.** M3-1 through M3-9b integrated at `781fd43`, including live service composition, replay/delta fixes and reachable `/search` screen. M3-10 remains open: live Prowlarr/Stremio checks need staging configuration; production count comparison not run. |
 | M4 to M8 | Not started. Task blocks exist, written before the code; each milestone's kickoff task corrects them |
 
-Baseline on `v2`, from `scripts/check-all.sh --frontend`: 484 Rust tests pass (1 ignored: the live Fshare test), API types up to date, architecture guard ok, 63 frontend tests pass, `svelte-check` 0 errors and 5 warnings (all in files this work did not touch).
+Baseline on `v2` after M3 integration, from `scripts/check-all.sh --frontend`: 866 Rust tests pass (1 ignored: live Fshare), API types current, architecture guard ok (40 allowlisted offenders), 88 frontend tests pass, frontend check/lint/build pass. `svelte-check`: 0 errors, 4 existing warnings outside search.
 
 Environment:
 
-- **Staging** runs the M1 build (`f463f31`) at http://192.168.1.112:8585. It has none of the M2 code until M2-9 redeploys it.
+- **Staging** at http://192.168.1.112:8585 passed the M2 live checks on `fe0be4a`; M3 build `781fd43` deployment is in progress. See `RESULTS.md` for latest verified stamp.
 - **Production** (`flasharr` on LXC 112) has not been touched since the rewrite began.
 - **Branch `wip/m2-7-api-stopped`** holds the unverified partial work of the stopped M2-7 fork. See step 1.
 - **Worktrees** of merged forks occupy about 34 GB under `.claude/worktrees/`; `GUIDELINE.md` section 8 has the cleanup.
@@ -69,7 +69,7 @@ Depends on M2-7 (it uses the generated types). The store loads one page over HTT
 
 Goal on staging: search a title, watch results arrive per source, grab one. Kickoff first. The adapter lane (TMDB and TVDB M3-1, Prowlarr M3-5, Stremio M3-6) can run in parallel after M3-2. M3-9a, the results screen design, is done in the main session with the user's three complaints in front of you: confusing grouping and order, results arriving all at once, layout.
 
-**State.** Merged: M3-1, M3-2, M3-3, M3-4 (both parts), M3-5, M3-6, M3-7, M3-9a. Running: M3-8 (search API; fork agent, branch `v2-M3-8-search-api`). Left: M3-9b (results screen build, depends on M3-8 and M3-9a), M3-10 (staging check, blocked on staging credentials). M3-9b can start as soon as M3-8 lands.
+**State.** M3-1 through M3-9b merged, including M3-8 API and M3-9b results screen. `/search` provides title-based movie/season/episode searches while discovery remains unavailable. M3-10 staging acceptance is the remaining gate; do not call M3 complete until its live checks and five-title production comparison are evidenced. No M4 work started.
 
 **M3-7 shipped more than it first appeared to.** The agent reviewed its own branch against `ACCEPTANCE.md` and found five of the eight required scenarios were not actually met by the first draft, plus two real bugs. The substantive fix was B-SRCH-15: a season search had skipped every source that cannot search season packs (Stremio declares `season_packs: false`), so those seasons came back silently empty. A source with episodes but without season packs is now expanded into one query per episode of the wanted season, using the metadata's episode count. The other bug worth knowing about: the per-source timeout wrapped the semaphore wait, so a source queued behind the concurrency cap lost part of its own budget; the permit is now taken before the clock starts (B-SRCH-16). Full detail, including a table of five more bugs found and fixed, is in `RESULTS.md`, section "M3-7".
 
