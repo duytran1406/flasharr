@@ -86,7 +86,8 @@ export class RealtimeSocket {
   subscribe(topic: string, handlers: TopicHandlers): () => void {
     let state = this.topics.get(topic);
     if (!state) {
-      state = { handlers: new Set(), lastSeq: undefined };
+      // Search sessions can publish before POST returns; replay from their start.
+      state = { handlers: new Set(), lastSeq: topic.startsWith('search:') ? 0 : undefined };
       this.topics.set(topic, state);
       this.sendSubscribe(topic, state);
     }

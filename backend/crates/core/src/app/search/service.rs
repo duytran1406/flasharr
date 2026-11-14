@@ -33,6 +33,7 @@ pub struct SearchService {
     sources: Vec<Arc<dyn SearchSource>>,
     cache_checkers: Vec<Arc<dyn CacheChecker>>,
     metadata: Vec<Arc<dyn MetadataProvider>>,
+    registry: Option<Arc<crate::app::registry::Registry>>,
     bus: Arc<EventBus>,
     ids: Arc<dyn IdGenerator>,
     fanout: FanoutConfig,
@@ -56,6 +57,7 @@ impl SearchService {
             sources,
             cache_checkers,
             metadata: Vec::new(),
+            registry: None,
             bus,
             ids,
             fanout: FanoutConfig::default(),
@@ -63,6 +65,12 @@ impl SearchService {
             enrich_bound: DEFAULT_ENRICH_BOUND,
             sessions: Arc::new(Mutex::new(HashMap::new())),
         }
+    }
+
+    /// Reads enabled plugin ports for each search; running searches keep their adapters.
+    pub fn with_registry(mut self, registry: Arc<crate::app::registry::Registry>) -> Self {
+        self.registry = Some(registry);
+        self
     }
 
     /// The metadata providers that resolve a request's alternative titles.
@@ -98,7 +106,7 @@ impl SearchService {
     /// resolved the same way, once per search (B-SRCH-07).
     pub async fn resolve(&self, request: &SearchRequest) -> SearchIntent {
         let base = SearchIntent::from_request(request);
-        if self.metadata.is_empty() || self.enrich_bound.is_zero() {
+        if self.enrich_bound.is_zero() {
             return base;
         }
         let details = self.details(request, self.enrich_bound).await;
@@ -114,8 +122,14 @@ impl SearchService {
         request: &SearchRequest,
         bound: Duration,
     ) -> Option<crate::ports::MediaDetails> {
-        let asks: Vec<_> = self
-            .metadata
+        let mut metadata = self.metadata.clone();
+        if let Some(registry) = &self.registry {
+            metadata.extend(registry.metadata_providers());
+        }
+        if metadata.is_empty() {
+            return None;
+        }
+        let asks: Vec<_> = metadata
             .iter()
             .map(|provider| {
                 let media = request.media.clone();
@@ -154,10 +168,16 @@ impl SearchService {
         let id = SearchId::new(self.ids.new_id())?;
         let session = Arc::new(SearchSession::new(id.clone(), intent, self.retention));
         self.lock_sessions().insert(id, Arc::clone(&session));
+        let mut sources = self.sources.clone();
+        let mut cache_checkers = self.cache_checkers.clone();
+        if let Some(registry) = &self.registry {
+            sources.extend(registry.search_sources());
+            cache_checkers.extend(registry.cache_checkers());
+        }
         let future = FanoutFuture {
             session: Arc::clone(&session),
-            sources: self.sources.clone(),
-            cache_checkers: self.cache_checkers.clone(),
+            sources,
+            cache_checkers,
             bus: Arc::clone(&self.bus),
             ids: Arc::clone(&self.ids),
             config: self.fanout,

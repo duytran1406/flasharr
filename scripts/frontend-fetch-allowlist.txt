@@ -1,10 +1,8 @@
 # <count> <path>: frontend files outside lib/api/ that call fetch(. May shrink, never grow.
-2 frontend/src/lib/components/SmartSearchModal.svelte
 1 frontend/src/lib/components/SwitchAccountModal.svelte
 1 frontend/src/lib/components/add-download/TorboxManualAddModal.svelte
 1 frontend/src/lib/components/fshare/FshareAddDownloadModal.svelte
 7 frontend/src/lib/components/settings/StremioAddonsSettings.svelte
-1 frontend/src/lib/components/smart-grab/SmartGrabModal.svelte
 1 frontend/src/lib/components/torbox/TorboxAddDownloadModal.svelte
 1 frontend/src/lib/components/torrents/TorrentAddModal.svelte
 10 frontend/src/lib/services/tmdb.ts

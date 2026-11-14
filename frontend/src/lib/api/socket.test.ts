@@ -80,6 +80,22 @@ describe('RealtimeSocket', () => {
     expect(sockets[0].sent).toEqual([{ type: 'subscribe', topic: 'settings' }]);
   });
 
+  it('receives search events published before the first subscription', () => {
+    const { realtime, sockets } = setup();
+    const h = handlers();
+    realtime.subscribe('search:s1', h);
+    sockets[0].open();
+    expect(sockets[0].sent).toEqual([{ type: 'subscribe', topic: 'search:s1', after: 0 }]);
+    sockets[0].serverSends({ type: 'subscribed', topic: 'search:s1', latest: 2 });
+    sockets[0].serverSends({
+      type: 'events',
+      topic: 'search:s1',
+      latest: 2,
+      items: [item(1), item(2)],
+    });
+    expect(h.events).toEqual([[item(1), item(2)]]);
+  });
+
   it('delivers each event once to every handler and answers pings', () => {
     const { realtime, sockets } = setup();
     const a = handlers();

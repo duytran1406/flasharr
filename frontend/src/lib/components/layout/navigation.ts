@@ -4,6 +4,7 @@ import type { NavItem } from './AppSidebar.svelte';
 
 /** Every page stays in the navigation; pages not in this build show `NotInThisBuild`. */
 export const NAV_ITEMS: NavItem[] = [
+  { href: '/search', label: 'Search', icon: 'search', route: 'search' },
   { href: '/', label: 'Dashboard', icon: 'dashboard', route: 'dashboard' },
   { href: '/discover', label: 'Discover', icon: 'movie_filter', route: 'discover' },
   { href: '/library', label: 'Library', icon: 'video_library', route: 'library' },
