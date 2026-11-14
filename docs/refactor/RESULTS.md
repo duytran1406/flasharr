@@ -371,3 +371,20 @@ Assumptions: the design permits local source filtering and alternate display sor
 UI follow-up integrated: dedicated `/search` route and navigation entry gated on `search`, movie/season/episode form, per-modal store, cancellation on unmount, generation guards for late POST/grab responses, source filters with counts, alternate display sorts, elapsed source status, known-episode coverage strip and pack labels. Source chips deduplicate offers; quality is explicitly a score, not a fabricated resolution. DTO limitations remain visible: no total episode count, per-offer metadata or parser badges. Resync buffers arrivals, but the snapshot carries no sequence watermark, so freshness of overlapping snapshot/events remains a known limitation. Full integrated checks: 863 Rust tests pass (one ignored), 88 frontend tests pass, API types current, architecture guard passes, frontend check/lint/build pass. Svelte check has four unchanged warnings outside search. After backend integration: 866 Rust tests pass, one ignored; 88 frontend tests pass and full gates remain green. A real Chromium walk of the actual local app with deterministic API/WebSocket fixtures verified title form, pre-subscribe replay, duplicate-source rendering, inline acquisition acknowledgment, 390px layout (screenshot inspected), and cancellation without reopen. This is browser fixture evidence, not live provider acceptance.
 
 Staging preflight: build `fe0be4a`, Fshare enabled, 281 catalog items, most recent sync reports failure. No Prowlarr or Stremio instance configured. B-SRCH-03 and B-SRCH-26 remain blocked until authorized staging configuration exists. A-M3-7 production comparison has not run; no production access inferred from the staging approval.
+
+### M3 staging check (2026-11-14, gate still open)
+
+Deployed `781fd43` as `flasharr:v2-20261114T085940Z-781fd43`. Health is healthy, API reports expected commit, deployment verified production container unchanged. Initial smoke hit an overly exact Playwright sort-label selector; dialog-scoped combobox selector corrected that test issue.
+
+| Scenario | Result | Observation |
+|---|---|---|
+| Search capability, reachable `/search`, desktop/phone width | PASS | Form and dialog load, no horizontal document overflow |
+| Session start/replay/finish, unknown grab 404, cancel 204 then missing session | PASS | Six title queries complete with one Fshare catalog source; no browser exceptions |
+| No provider download URL in result DTOs | PASS, empty rows only | No returned rows contain URLs; populated-row proof still needed |
+| B-FSH-03 known cached movie searchable | FAIL | Eragon returned zero rows; explicit authorized file source added and synced, item count rose from 281 to 282, but movie search still empty |
+| B-FSH-02 sync report | PARTIAL | On-demand sync accepted (202), finished in 3 seconds, reports failed with error and 282 items; failing-source report not yet fully validated |
+| A-M3-5 real grab | NOT RUN | Browser fixture proves inline acknowledgment; live grab not yet possible from empty results |
+| A-M3-7 production counts | BLOCKED | No production requests made |
+| B-SRCH-03 Prowlarr, B-SRCH-26 Stremio | BLOCKED | Required staging integrations not configured |
+
+Smoke output: **39 passed, one failed**, not full M3 acceptance. Live phone screenshot inspected; dialog fits, but stale sidebar overlay appeared at viewport change, so this screenshot does not prove clean visual acceptance. Empty catalog results under investigation; M3 must remain open.

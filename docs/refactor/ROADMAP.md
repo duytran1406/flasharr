@@ -16,7 +16,7 @@ Baseline on `v2` after M3 integration, from `scripts/check-all.sh --frontend`: 8
 
 Environment:
 
-- **Staging** at http://192.168.1.112:8585 passed the M2 live checks on `fe0be4a`; M3 build `781fd43` deployment is in progress. See `RESULTS.md` for latest verified stamp.
+- **Staging** at http://192.168.1.112:8585 now runs M3 build `781fd43`, healthy; deploy verified production container unchanged. Initial live smoke: 39 pass, one fail (expected cached movie search empty); investigation open. See `RESULTS.md`.
 - **Production** (`flasharr` on LXC 112) has not been touched since the rewrite began.
 - **Branch `wip/m2-7-api-stopped`** holds the unverified partial work of the stopped M2-7 fork. See step 1.
 - **Worktrees** of merged forks occupy about 34 GB under `.claude/worktrees/`; `GUIDELINE.md` section 8 has the cleanup.
@@ -101,7 +101,7 @@ M8-1 full acceptance and a soak of at least a day on staging. M8-2 security revi
 
 | What | Needed before | Default if unanswered |
 |---|---|---|
-| An Fshare account on staging (type it into the Integrations tab, or allow a read of production's stored one) | M2-9 | Test against the fake host only |
+| Fshare staging account | Already configured and tested in M2-9 | Never read production secrets |
 | Prowlarr, TorBox, qBittorrent credentials on staging | M3-5, M4 | Fakes only |
 | Sonarr and Radarr access for the tag-limited test | M5-6 | None; M5 cannot be proven without it |
 | D7 Tailwind, D8 `core-ui` | M7-2, M8-4 | Remove Tailwind; keep `core-ui` as its own package |
@@ -127,4 +127,4 @@ git status --short
 scripts/check-all.sh --frontend
 ```
 
-Expect: `rust tests passed 484 failed 0 ignored 1`, `API types are up to date.`, `architecture check: ok (46 allowlisted frontend offender(s) remain)`, `Tests  63 passed (63)`. If not, fix that first. Then start `claude` in this folder and paste the prompt from `GOAL_PROMPT.md`.
+Expect after M3 integration: `rust tests passed 866 failed 0 ignored 1`, `API types are up to date.`, `architecture check: ok (40 allowlisted frontend offender(s) remain)`, frontend `Tests  88 passed (88)`. If not, fix that first. Then start `claude` in this folder and paste the prompt from `GOAL_PROMPT.md`.

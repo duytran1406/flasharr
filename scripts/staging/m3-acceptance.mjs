@@ -58,8 +58,8 @@ try {
   const dialogFits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
   record('M3 phone dialog fits', dialogFits);
   if (process.env.M3_SCREENSHOT) await page.screenshot({ path: process.env.M3_SCREENSHOT, fullPage: true });
-  await page.getByLabel('Sort', { exact: true }).selectOption('Size');
-  await page.getByLabel('Sort', { exact: true }).selectOption('Best');
+  await page.getByRole('dialog').getByRole('combobox').selectOption('Size');
+  await page.getByRole('dialog').getByRole('combobox').selectOption('Best');
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
   record('M3 dialog closes without reopening', await page.getByRole('dialog').count() === 0);
