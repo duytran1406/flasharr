@@ -15,6 +15,9 @@ function row(overrides: Partial<AcquisitionDto> = {}): AcquisitionDto {
     error: null,
     created_at: 1,
     updated_at: 1,
+    step_index: 0,
+    step_total: 1,
+    fallback_reason: null,
     ...overrides,
   };
 }

@@ -31,6 +31,16 @@ export interface DownloadRow {
   addedAt: string;
   /** Actions the current state allows. */
   actions: AcquisitionAction[];
+  /**
+   * `Step 2 of 2` while a plan has more than one step; `null` for a
+   * single-step plan, where the label would say nothing.
+   */
+  stepLabel: string | null;
+  /**
+   * Set when an earlier step was abandoned, so this one is a fallback: the
+   * note names the step that failed and why (A-M4-4).
+   */
+  fallbackNote: string | null;
 }
 
 const STATE_LABELS: Record<AcquisitionStateDto, StatusView> = {
@@ -106,6 +116,14 @@ export function rowOf(acquisition: AcquisitionDto): DownloadRow {
   const { progress } = acquisition;
   const error =
     acquisition.error && acquisition.state === 'failed' ? acquisition.error.message : null;
+  const stepLabel =
+    acquisition.step_total > 1
+      ? `Step ${acquisition.step_index + 1} of ${acquisition.step_total}`
+      : null;
+  const fallbackNote =
+    acquisition.fallback_reason !== null
+      ? `Fell back to step ${acquisition.step_index + 1}: ${acquisition.fallback_reason}`
+      : null;
   return {
     id: acquisition.id,
     title: acquisition.title,
@@ -120,6 +138,8 @@ export function rowOf(acquisition: AcquisitionDto): DownloadRow {
     error,
     addedAt: new Date(acquisition.created_at).toLocaleDateString(),
     actions: actionsFor(acquisition.state),
+    stepLabel,
+    fallbackNote,
   };
 }
 

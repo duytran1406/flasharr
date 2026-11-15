@@ -192,6 +192,13 @@ pub struct AcquisitionDto {
     pub created_at: i64,
     #[ts(type = "number")]
     pub updated_at: i64,
+    /// Zero-based index of the current plan step (0 = first attempt).
+    pub step_index: usize,
+    /// Total number of plan steps.
+    pub step_total: usize,
+    /// Why the step before the current one was abandoned, when this step is a
+    /// fallback (A-M4-4: "the list shows which step failed and why").
+    pub fallback_reason: Option<String>,
 }
 
 impl From<&Acquisition> for AcquisitionDto {
@@ -207,8 +214,28 @@ impl From<&Acquisition> for AcquisitionDto {
             error: acquisition.error.as_ref().map(Into::into),
             created_at: acquisition.created_at.millis(),
             updated_at: acquisition.updated_at.millis(),
+            step_index: acquisition.plan.current_index(),
+            step_total: acquisition.plan.steps().len(),
+            fallback_reason: fallback_reason(&acquisition.plan),
         }
     }
+}
+
+/// The reason the step before the current one failed, when there is one.
+fn fallback_reason(plan: &flasharr_core::domain::plan::Plan) -> Option<String> {
+    let index = plan.current_index();
+    if index == 0 {
+        return None;
+    }
+    plan.steps()[..index]
+        .iter()
+        .rev()
+        .find_map(|step| match &step.status {
+            flasharr_core::domain::plan::StepStatus::Failed { reason } => {
+                Some(scrub_message(reason))
+            }
+            _ => None,
+        })
 }
 
 /// Query string of `GET /api/acquisitions`.

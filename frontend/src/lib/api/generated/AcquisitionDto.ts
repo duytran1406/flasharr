@@ -10,4 +10,17 @@ import type { TransferDto } from "./TransferDto";
  * One acquisition, as the list, the detail view, the create and action
  * responses show it.
  */
-export type AcquisitionDto = { id: string, origin: OriginDto, title: string, state: AcquisitionStateDto, source: SourceDto, progress: TransferDto | null, files: Array<FileDto>, error: AcquisitionErrorDto | null, created_at: number, updated_at: number, };
+export type AcquisitionDto = { id: string, origin: OriginDto, title: string, state: AcquisitionStateDto, source: SourceDto, progress: TransferDto | null, files: Array<FileDto>, error: AcquisitionErrorDto | null, created_at: number, updated_at: number, 
+/**
+ * Zero-based index of the current plan step (0 = first attempt).
+ */
+step_index: number, 
+/**
+ * Total number of plan steps.
+ */
+step_total: number, 
+/**
+ * Why the step before the current one was abandoned, when this step is a
+ * fallback (A-M4-4: "the list shows which step failed and why").
+ */
+fallback_reason: string | null, };
