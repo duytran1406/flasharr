@@ -1,18 +1,23 @@
 //! The `qbittorrent` plugin descriptor (`adr/0007`, decision D1: several
 //! instances per type).
 //!
-//! M4-2 registers the descriptor with its health check only; the
-//! `DownloadClient` port arrives in M4-3 so the planner has a client to fall
-//! back to.
+//! M4-3 adds the sync task, mirror and `DownloadClient` port.
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use flasharr_core::{
-    app::plugins::{InstanceConfig, PluginDescriptor, PluginFactory, PluginInstance},
-    domain::CoreError,
+    app::plugins::{InstanceConfig, PluginDescriptor, PluginFactory, PluginInstance, PortKind},
+    domain::{ids::ClientId, CoreError},
 };
 
-use super::{client::QBitClient, health::QBitHealth, settings::QBitSettings};
+use super::{
+    client::QBitClient,
+    download_client::QBitDownloadClient,
+    health::QBitHealth,
+    mirror::Mirror,
+    settings::QBitSettings,
+    sync::{Intervals, QBitSync},
+};
 
 /// The plugin identifier.
 pub const PLUGIN: &str = "qbittorrent";
@@ -22,8 +27,7 @@ pub fn descriptor() -> PluginDescriptor {
     PluginDescriptor {
         plugin: PLUGIN,
         name: "qBittorrent",
-        // `DownloadClient` is added in M4-3 alongside the client itself.
-        ports: vec![],
+        ports: vec![PortKind::DownloadClient],
         fields: super::settings::field_specs(),
         factory: Arc::new(QBitFactory),
     }
@@ -35,18 +39,36 @@ pub struct QBitFactory;
 impl PluginFactory for QBitFactory {
     fn build(&self, config: &InstanceConfig) -> Result<PluginInstance, CoreError> {
         let settings = QBitSettings::from_config(config)?;
-        // An empty password is `Auth`, like an empty TorBox key: it is a
-        // credential that cannot work, and the message says so.
         if settings.password.expose().is_empty() {
             return Err(CoreError::auth("The qBittorrent password is empty."));
         }
-        let client = Arc::new(QBitClient::new(
+        let client_id = ClientId::new(format!("qbittorrent:{}", config.id))?;
+        let http = Arc::new(QBitClient::new(
             &settings.base_url,
             &settings.username,
             settings.password.clone(),
         )?);
-        let health = Arc::new(QBitHealth::new(client));
-        Ok(PluginInstance::health_only(health))
+        let mirror = Arc::new(tokio::sync::Mutex::new(Mirror::new(client_id.clone())));
+        let intervals = Intervals::new(
+            Duration::from_secs(settings.poll_interval_secs),
+            Duration::from_secs(settings.poll_interval_secs.saturating_mul(3)),
+        );
+        let sync = Arc::new(QBitSync::new(
+            Arc::clone(&http),
+            Arc::clone(&mirror),
+            intervals,
+        ));
+        let download_client = Arc::new(QBitDownloadClient::new(
+            client_id,
+            Arc::clone(&http),
+            Arc::clone(&sync),
+            settings.category,
+            settings.save_path,
+        ));
+        let health = Arc::new(QBitHealth::new(http));
+        let mut instance = PluginInstance::health_only(health);
+        instance.client = Some(download_client);
+        Ok(instance)
     }
 }
 
@@ -99,15 +121,15 @@ mod tests {
     }
 
     #[test]
-    fn a_valid_config_builds_a_health_check() {
+    fn a_valid_config_builds_a_download_client() {
         let instance = QBitFactory
             .build(&config("http://localhost:8080", "pw"))
             .unwrap();
         assert!(instance.search.is_none());
         assert!(instance.cache.is_none());
         assert!(instance.resolver.is_none());
-        // The client port arrives in M4-3.
-        assert!(instance.client.is_none());
+        // M4-3: the instance is a download client, nothing else.
+        assert!(instance.client.is_some());
     }
 
     #[test]

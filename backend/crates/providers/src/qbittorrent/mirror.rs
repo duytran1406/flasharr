@@ -1,0 +1,303 @@
+//! In-memory state of one qBittorrent instance, updated from each
+//! `sync/maindata` delta (R31, `specs/torrent-debrid.md` Q14).
+//!
+//! The mirror is the source of truth for the supervisor: `snapshot` and
+//! `events` both read from it. All writes go through `apply`, which is called
+//! by the sync task.
+
+use std::collections::HashMap;
+
+use flasharr_core::ports::{ClientItem, ClientItemState, ClientRef};
+
+use super::{
+    models::{SyncData, TransferInfo},
+    state,
+};
+
+/// An item in the mirror table, plus the last `ClientItem` it produced.
+#[derive(Debug, Clone)]
+struct Row {
+    item: ClientItem,
+}
+
+/// Connection health of this instance.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConnectionHealth {
+    pub healthy: bool,
+    pub message: String,
+}
+
+/// What changed when `apply` was called.
+#[derive(Debug)]
+pub struct Delta {
+    pub changed: Vec<ClientItem>,
+    pub removed: Vec<ClientRef>,
+    pub health: Option<ConnectionHealth>,
+}
+
+impl Delta {
+    pub fn is_empty(&self) -> bool {
+        self.changed.is_empty() && self.removed.is_empty() && self.health.is_none()
+    }
+}
+
+/// One qBittorrent instance's state in memory.
+pub struct Mirror {
+    client_id: flasharr_core::domain::ids::ClientId,
+    /// Lower-case info hash → row.
+    rows: HashMap<String, Row>,
+    last_health: Option<ConnectionHealth>,
+    last_transfer: Option<TransferInfo>,
+    /// The rid used in the last successful sync.
+    pub last_rid: i64,
+}
+
+impl Mirror {
+    pub fn new(client_id: flasharr_core::domain::ids::ClientId) -> Self {
+        Self {
+            client_id,
+            rows: HashMap::new(),
+            last_health: None,
+            last_transfer: None,
+            last_rid: 0,
+        }
+    }
+
+    /// Resets the mirror so the next sync sends `rid=0` (a full sync).
+    pub fn reset(&mut self) {
+        self.rows.clear();
+        self.last_rid = 0;
+    }
+
+    /// Applies a maindata delta and returns what changed from Flasharr's view.
+    ///
+    /// A full update (`full_update: true`) replaces every row; a partial update
+    /// merges: adds new keys, updates existing ones, removes the removed list.
+    pub fn apply(&mut self, sync: SyncData) -> Delta {
+        self.last_rid = sync.rid;
+        if sync.full_update {
+            self.rows.clear();
+        }
+        let mut changed = Vec::new();
+        let mut removed = Vec::new();
+
+        // Apply additions and updates.
+        for (hash, torrent) in sync.torrents {
+            let item = make_item(&self.client_id, &hash, &torrent);
+            match self.rows.get(&hash) {
+                Some(existing) if existing.item == item => {}
+                _ => changed.push(item.clone()),
+            }
+            self.rows.insert(hash, Row { item });
+        }
+
+        // Apply removals.
+        for hash in sync.torrents_removed {
+            if self.rows.remove(&hash).is_some() {
+                removed.push(ClientRef {
+                    client: self.client_id.clone(),
+                    remote_id: hash,
+                });
+            }
+        }
+
+        Delta {
+            changed,
+            removed,
+            health: None,
+        }
+    }
+
+    /// Applies a transfer info update (no events emitted for this).
+    pub fn set_transfer(&mut self, info: TransferInfo) {
+        self.last_transfer = Some(info);
+    }
+
+    /// Records a health change and returns a delta with only the health field.
+    pub fn set_health(&mut self, healthy: bool, message: String) -> Delta {
+        let health = ConnectionHealth {
+            healthy,
+            message: message.clone(),
+        };
+        if self.last_health.as_ref() == Some(&health) {
+            return Delta {
+                changed: vec![],
+                removed: vec![],
+                health: None,
+            };
+        }
+        self.last_health = Some(health.clone());
+        Delta {
+            changed: vec![],
+            removed: vec![],
+            health: Some(health),
+        }
+    }
+
+    /// All items currently tracked.
+    pub fn snapshot(&self) -> Vec<ClientItem> {
+        self.rows.values().map(|r| r.item.clone()).collect()
+    }
+
+    /// One item by hash, or `None` if not tracked.
+    pub fn get(&self, hash: &str) -> Option<&ClientItem> {
+        self.rows.get(hash).map(|r| &r.item)
+    }
+
+    /// How many items are in a non-terminal state (Queued or Downloading).
+    pub fn active_count(&self) -> usize {
+        self.rows
+            .values()
+            .filter(|r| {
+                matches!(
+                    r.item.state,
+                    ClientItemState::Queued | ClientItemState::Downloading
+                )
+            })
+            .count()
+    }
+
+    pub fn transfer_info(&self) -> Option<&TransferInfo> {
+        self.last_transfer.as_ref()
+    }
+}
+
+fn make_item(
+    client_id: &flasharr_core::domain::ids::ClientId,
+    hash: &str,
+    torrent: &super::models::Torrent,
+) -> ClientItem {
+    let reference = ClientRef {
+        client: client_id.clone(),
+        remote_id: hash.to_owned(),
+    };
+    let content_path = if torrent.content_path.is_empty() {
+        None
+    } else {
+        Some(torrent.content_path.clone())
+    };
+    ClientItem {
+        reference,
+        acquisition: None,
+        state: state::map(torrent),
+        progress: state::progress_of(torrent),
+        content_path,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use flasharr_core::domain::ids::ClientId;
+
+    use crate::qbittorrent::models::{SyncData, Torrent};
+
+    fn id() -> ClientId {
+        ClientId::new("qbit-test").unwrap()
+    }
+
+    fn torrent(hash: &str, state: &str, progress: f64) -> Torrent {
+        Torrent {
+            hash: hash.into(),
+            state: state.into(),
+            progress,
+            size: 100,
+            amount_left: ((1.0 - progress) * 100.0) as i64,
+            downloaded: (progress * 100.0) as i64,
+            ..Torrent::default()
+        }
+    }
+
+    fn sync(full: bool, hashes: &[(&str, &str, f64)], removed: Vec<String>) -> SyncData {
+        let mut torrents = std::collections::HashMap::new();
+        for (hash, state, progress) in hashes {
+            torrents.insert(hash.to_string(), torrent(hash, state, *progress));
+        }
+        SyncData {
+            rid: 1,
+            full_update: full,
+            torrents,
+            torrents_removed: removed,
+            ..SyncData::default()
+        }
+    }
+
+    #[test]
+    fn full_update_replaces_all_rows() {
+        let mut m = Mirror::new(id());
+        m.apply(sync(true, &[("aaa", "downloading", 0.5)], vec![]));
+        let delta = m.apply(sync(true, &[("bbb", "uploading", 1.0)], vec![]));
+        assert_eq!(m.snapshot().len(), 1);
+        assert!(m.get("aaa").is_none());
+        assert!(m.get("bbb").is_some());
+        // No delta for the row that was replaced because it is new in this full update.
+        assert_eq!(delta.changed.len(), 1);
+    }
+
+    #[test]
+    fn partial_update_merges_rows() {
+        let mut m = Mirror::new(id());
+        m.apply(sync(true, &[("aaa", "downloading", 0.4)], vec![]));
+        let delta = m.apply(sync(false, &[("bbb", "downloading", 0.1)], vec![]));
+        assert_eq!(m.snapshot().len(), 2);
+        // Only bbb is new.
+        assert_eq!(delta.changed.len(), 1);
+        assert_eq!(delta.changed[0].reference.remote_id, "bbb");
+    }
+
+    #[test]
+    fn removed_hashes_leave_the_mirror() {
+        let mut m = Mirror::new(id());
+        m.apply(sync(true, &[("aaa", "uploading", 1.0)], vec![]));
+        let delta = m.apply(sync(false, &[], vec!["aaa".into()]));
+        assert!(m.get("aaa").is_none());
+        assert_eq!(delta.removed.len(), 1);
+    }
+
+    #[test]
+    fn unchanged_rows_produce_no_delta() {
+        let mut m = Mirror::new(id());
+        m.apply(sync(true, &[("aaa", "downloading", 0.4)], vec![]));
+        let delta = m.apply(sync(false, &[("aaa", "downloading", 0.4)], vec![]));
+        assert!(delta.changed.is_empty());
+        assert!(delta.removed.is_empty());
+    }
+
+    #[test]
+    fn reset_clears_the_mirror_and_the_rid() {
+        let mut m = Mirror::new(id());
+        m.apply(sync(true, &[("aaa", "downloading", 0.4)], vec![]));
+        m.reset();
+        assert_eq!(m.last_rid, 0);
+        assert!(m.snapshot().is_empty());
+    }
+
+    #[test]
+    fn active_count_counts_non_terminal_items() {
+        let mut m = Mirror::new(id());
+        m.apply(sync(
+            true,
+            &[
+                ("a1", "downloading", 0.4),
+                ("a2", "queuedDL", 0.0),
+                ("a3", "uploading", 1.0),
+                ("a4", "pausedDL", 0.3),
+            ],
+            vec![],
+        ));
+        // "downloading" and "queuedDL" map to Queued; "uploading" → Finished;
+        // "pausedDL" → Paused. Active = Queued + Downloading = 2.
+        assert_eq!(m.active_count(), 2);
+    }
+
+    #[test]
+    fn health_delta_suppressed_when_unchanged() {
+        let mut m = Mirror::new(id());
+        m.set_health(true, "ok".into());
+        let delta = m.set_health(true, "ok".into());
+        assert!(delta.health.is_none());
+        // A change in message is a new health event.
+        let delta2 = m.set_health(true, "ok 2".into());
+        assert!(delta2.health.is_some());
+    }
+}
