@@ -433,3 +433,39 @@ Checked every M4 task block against `v2` after M3-9b and the year-filter fix
   client reports, and the plan step index plays the role the legacy
   `execution_strategy` string played. M4-6 adds the step-index cases its tests
   lack, rather than porting the string comparison.
+
+### M4-1. TorBox adapter (2026-11-15)
+
+Branch `v2-M4-1-torbox-adapter`. `providers/src/torbox/` with
+`{client, models, errors, cache, selection, resolver, health, descriptor}.rs`,
+each under 500 lines, tests beside them.
+
+**What it does.** `CacheChecker` batches hashes at 100 per `checkcached` call
+(T4; the spec has no documented limit, so the batch size is the safety valve)
+and reports only hits, as the port asks — a hash missing from the answer is
+unknown, not "not cached". `LinkResolver` handles torrent locators only: it
+adds the torrent, waits for a ready manifest within its own 20 s deadline
+(T13 FIX: this used to reuse the 1-10 s cache-check timeout), returns one
+`DirectLink` per non-empty file, and removes the remote item on release.
+
+**Decisions taken.**
+
+| Choice | Why |
+|---|---|
+| The API base is a constant, not a setting | T2: the legacy setting was ignored by the client anyway; one default used by every call (B-TOR-11) |
+| `requestdl`'s URL never reaches an error message | The key is a query parameter there (T3); `common::http::transport_error` names only the provider and the action (B-SEC-05, T20) |
+| A refused envelope and a cache miss are both `Unavailable` | So the planner advances to the next step (T24, M4-6) |
+| `refresh` re-issues the same link with a fresh expiry | The port's `refresh` carries no locator, and TorBox's ids are not in the `DirectLink`; a 403 is the real refresh trigger, and the acquisition re-resolves from its locator |
+| Selection is path → episode pattern → index-that-must-agree | T14-T16, B-TOR-03, B-TOR-04: a file index alone never decides |
+| No fixture files; the manifest and cache payloads are inline strings | The four legacy fixtures are missing (AUDIT R1). Reconstructing them as files would add false provenance; the inline payloads carry the same asserted values, with the important one (`file_id 0`) called out in the test name |
+
+**Gates.** 60 TorBox tests pass, covering T3-T26's parse rules, the 100-hash
+batching, auth/rate-limit/refusal class mapping, the bearer header on every
+call, and "a transport failure on a key-carrying URL does not leak the key".
+Workspace: **928 Rust tests pass, 0 failed, 1 ignored**; clippy clean; API
+types current; architecture guard ok (40 allowlisted frontend offenders).
+
+**Not done here.** No polling (M4-3), no planner change (M4-6), no screens
+(M4-7). The descriptor is registered in `plugin_descriptors`; nothing
+constructs a TorBox instance until one is configured through the plugin
+instance API.
