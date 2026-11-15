@@ -513,3 +513,44 @@ yet; that is M4-3's job.
 
 **Gate.** `scripts/check-all.sh`: clippy clean, 976 tests pass, API types up to
 date, architecture check ok. 48 qBittorrent tests.
+
+### M4-3. qBittorrent sync, mirror and DownloadClient (2026-11-15)
+
+Branch `v2-M4-2-qbittorrent-client` (continued). Added `mirror.rs`,
+`sync.rs`, `sync/tests.rs`, `download_client.rs`; updated `mod.rs` and
+`descriptor.rs`.
+
+**What it does.** One `QBitSync` task per instance polls `sync/maindata` with
+the incremental `rid` (B-TOR-16). Failed poll resets `rid=0` for a full sync
+on reconnect. `poke()` triggers an immediate poll. The interval switches
+between active and idle based on `active_count`. Two independent instances
+each run their own loop (B-TOR-15). The `Mirror` holds the in-memory torrent
+state; full updates replace all rows, partial updates merge. `QBitDownloadClient`
+implements the `DownloadClient` port: `accepts()` is `Torrent`-only;
+`submit()` tags every torrent with `flasharr` and an acquisition id for
+restarts; `snapshot()` and `events()` report Flasharr-owned items only
+(B-IMP-17). Descriptor updated: `ports` now includes `DownloadClient`; the
+factory builds the full instance.
+
+**Gate.** `scripts/check-all.sh`: clippy clean, 992 tests pass, API types up
+to date, architecture ok. 16 new tests.
+
+### M4-6. Two-step torrent plan with debrid fallback (2026-11-15)
+
+Branch `v2-M4-2-qbittorrent-client` (continued).
+
+**What it does.** `NewAcquisition` gains `cache_hint: Option<ProviderId>`.
+`plan_for` builds two steps (engine through debrid, then torrent client) when
+the hint names a resolver that is installed, and one step otherwise. The grab
+route passes `candidate.cache` as the hint; direct URL grabs pass `None`.
+`plan_for` makes no live provider calls (B-TOR-06, B-TOR-07). The existing
+supervisor test at `supervisor_tests.rs:372` covers A-M4-4 and B-TOR-08:
+`Unavailable` on the debrid step calls `release_remote` and advances to the
+torrent client. 10 planner tests total (6 original + 4 new M4-6 cases).
+
+**Not done in M4-6.** `recovery.rs::decide` already handles restart in every
+state (the legacy `debrid/restart.rs` decision table is superseded by it —
+confirmed by reading both). No new recovery code was needed.
+
+**Gate.** `scripts/check-all.sh`: clippy clean, 997 tests pass, API types up
+to date, architecture ok.
