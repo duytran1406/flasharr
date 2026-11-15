@@ -469,3 +469,47 @@ types current; architecture guard ok (40 allowlisted frontend offenders).
 (M4-7). The descriptor is registered in `plugin_descriptors`; nothing
 constructs a TorBox instance until one is configured through the plugin
 instance API.
+
+### M4-2. qBittorrent client (2026-11-15)
+
+Branch `v2-M4-2-qbittorrent-client`. `providers/src/qbittorrent/` with
+`{client, models, auth, state, settings, health, descriptor}.rs`, plus
+`client/tests.rs`.
+
+**What it does.** One `QBitClient` per instance, holding the base URL, the
+username, the password as a `Secret`, and one cached session cookie behind a
+`tokio::sync::Mutex`. Methods for the calls M4 needs: `app_info` (the two
+version endpoints, called on connect only, B-TOR-16), `transfer_info`,
+`sync_maindata`, `torrent_info`, `add_by_url`, `add_by_file`, `pause`,
+`resume`, `delete`, `recheck`, `reannounce`, `set_category`, `add_tags`.
+
+`state.rs` maps state words to `ClientItemState` with the two FIX Q21
+deviations from the legacy mapper: `queuedUP` and `checkingUP` are `Finished`,
+and completion is decided by progress (`progress >= 1.0`, or `amount_left == 0`
+with bytes downloaded) rather than by the word alone.
+
+**Decisions.**
+
+- *Q2 FIX*: the base URL is the instance's `url` setting. Nothing reads a
+  workspace-wide qBittorrent URL.
+- *Q3 FIX*: `password` is a `FieldSpec` with `secret: true`; the factory reads
+  it from `InstanceConfig::secret` and an empty password is `Auth`, the same
+  shape as an empty TorBox key.
+- *Q7*: `pause` tries `torrents/pause`, and retries `torrents/stop` when the
+  first answers 404; `resume` does the same with `start`. qBittorrent 5 renamed
+  the endpoints and older servers 404 the new names.
+- *Q13 FIX*: `torrent_info` returns `NotFound` on an empty list and errors on a
+  non-success status instead of reporting "absent" (B-TOR-14).
+- *Q6*: one cached cookie per instance, cleared and re-fetched once on 401/403;
+  a second 401 is returned to the caller rather than retried.
+- The password never reaches a message: `transport_error` names provider and
+  action only, and the login form is the only place `expose()` is called.
+- `multipart` was added to the workspace reqwest features — `add_by_file` needs
+  it, and it is a feature on an existing dependency, not a new one.
+
+**Not done here.** No polling, no `DownloadClient` port, no mirror (M4-3). The
+descriptor's `ports` list is empty so the planner cannot select qBittorrent
+yet; that is M4-3's job.
+
+**Gate.** `scripts/check-all.sh`: clippy clean, 976 tests pass, API types up to
+date, architecture check ok. 48 qBittorrent tests.
