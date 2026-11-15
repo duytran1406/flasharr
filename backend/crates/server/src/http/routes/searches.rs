@@ -187,6 +187,10 @@ pub async fn grab(
         title: Some(candidate.release.name.clone()),
         media: None,
         target: None,
+        cache_hint: match candidate.cache {
+            flasharr_core::domain::release::CacheState::Cached { provider } => Some(provider),
+            _ => None,
+        },
     };
     let (acquisition, duplicate) = match acquisitions.create(request).await? {
         CreateOutcome::Created(created) => (*created, false),

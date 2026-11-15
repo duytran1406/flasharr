@@ -278,6 +278,7 @@ pub(super) fn request(url: &str) -> NewAcquisition {
         title: None,
         media: None,
         target: None,
+        cache_hint: None,
     }
 }
 
