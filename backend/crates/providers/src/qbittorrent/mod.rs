@@ -16,3 +16,25 @@ pub mod state;
 pub mod sync;
 
 pub use descriptor::{descriptor, PLUGIN};
+
+use std::sync::Arc;
+
+use flasharr_core::app::registry::Registry;
+
+use sync::QBitSync;
+
+/// Every live qBittorrent instance's sync task, for the composition root to
+/// run under its supervisor (M4-3).
+pub fn sync_tasks(registry: &Registry) -> Vec<Arc<QBitSync>> {
+    registry
+        .instances()
+        .into_iter()
+        .filter(|live| live.plugin == PLUGIN)
+        .filter_map(|live| {
+            live.instance
+                .extensions
+                .get("qbit_sync")
+                .and_then(|any| any.downcast_ref::<Arc<QBitSync>>().cloned())
+        })
+        .collect()
+}

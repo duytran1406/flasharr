@@ -105,6 +105,10 @@ pub struct PluginInstance {
     pub client: Option<Arc<dyn DownloadClient>>,
     pub metadata: Option<Arc<dyn MetadataProvider>>,
     pub library: Option<Arc<dyn LibraryManager>>,
+    /// Provider-specific extensions, keyed by a stable string.
+    /// Factories use this to hand the composition root something the port
+    /// abstraction cannot carry — for example a background-task runner.
+    pub extensions: std::collections::HashMap<String, Arc<dyn std::any::Any + Send + Sync>>,
 }
 
 impl PluginInstance {
@@ -118,6 +122,7 @@ impl PluginInstance {
             client: None,
             metadata: None,
             library: None,
+            extensions: std::collections::HashMap::new(),
         }
     }
 }

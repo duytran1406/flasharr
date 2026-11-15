@@ -173,6 +173,10 @@ pub async fn config_services_on(
 /// The download engine (task M2-3). Links are refreshed through the registry's
 /// resolvers; its settings follow the `downloads` section; its progress ticker
 /// and settings follower run under the supervisor. Routes arrive with M2-7.
+///
+/// M4-3 addition: also starts every `DownloadClient`'s polling task (qBittorrent
+/// sync) under the supervisor. The engine itself is a download client (the
+/// internal HTTP downloader) but does not poll itself.
 fn start_engine(
     supervisor: &TaskSupervisor,
     services: &ConfigServices,
@@ -199,6 +203,15 @@ fn start_engine(
         follow_settings(follower, settings, bus, token).await;
         Ok(())
     });
+
+    // M4-3: start the qBittorrent sync tasks.
+    for sync in flasharr_providers::qbittorrent::sync_tasks(&services.registry) {
+        supervisor.spawn("qbit-sync", move |token| async move {
+            sync.run(token).await?;
+            Ok(())
+        });
+    }
+
     Ok(engine)
 }
 

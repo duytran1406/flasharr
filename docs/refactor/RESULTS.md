@@ -554,3 +554,87 @@ confirmed by reading both). No new recovery code was needed.
 
 **Gate.** `scripts/check-all.sh`: clippy clean, 997 tests pass, API types up
 to date, architecture ok.
+
+### M4-7. Screens, path choice, and the runtime gaps it exposed (2026-11-15)
+
+Branch `v2-M4-2-qbittorrent-client` (continued).
+
+**Screens.** `AcquisitionDto` gains `step_index`, `step_total` and
+`fallback_reason`; the downloads view-model turns them into a `Step 2 of 2`
+chip and a `Fell back to step 2: …` note, rendered in both the table row and
+the mobile card (A-M4-4 UI half). `Plan::fallback_reason()` is the one place
+that reads the failed step, and both the REST DTO and the WebSocket event use
+it.
+
+**Live fallback (a gap found while wiring the note).** The step and fallback
+fields existed only in HTTP responses: a downloads page open during a fallback
+kept the stale step until a reload. `DomainEvent::AcquisitionChanged` now
+carries `step_index`, `step_total` and `fallback_reason`, the DTO scrubs the
+reason the same way `AcquisitionDto` does, and the acquisitions reducer merges
+all three. Regression test first: the new reducer test failed against the old
+merge, then passed.
+
+**Path choice.** `GrabRequest` gains `path: Option<GrabPathDto>` (`cached` |
+`torrent_client`), which the grab route turns into the `cache_hint`.
+`torrent_client` sends no hint; `cached`, and an absent field, use the
+candidate's cache provider. `canChoosePath` in `lib/stores/search.paths.ts`
+shows the chooser only when an enabled qBittorrent instance and the enabled
+debrid instance that reported the hit both exist; the cached path is
+preselected. The chooser is a native radio group inside a `fieldset`.
+
+*Assumption (recorded here as the task asks):* the frontend infers "this row
+is a torrent" from "the cache check reported it cached". M4's cache fan-out
+only ever sends torrent info hashes (`fanout.rs::run_cache_checks`), so a
+`Cached` state implies a torrent locator. No `is_torrent` field was added to
+`SearchRowDto` for that reason. If a later milestone marks non-torrent rows
+cached, the chooser must gate on a positive torrent flag instead.
+
+`cache.provider` is the plugin instance id (TorBox's descriptor builds
+`ProviderId::new(config.id)`), not a `torbox:<instance>` composite, which is
+what the chooser matches against.
+
+**Two runtime blockers, found by tracing the M4 path end to end.**
+
+1. `QBitSync::run` had no production caller. The sync task, the mirror and the
+   event stream were all built by the descriptor and then never polled: no
+   progress, no completion, no snapshot. `PluginInstance` gains an
+   `extensions` map (provider-specific values the port abstraction cannot
+   carry); the qBittorrent factory puts its `Arc<QBitSync>` there under
+   `qbit_sync`, and `qbittorrent::sync_tasks()` hands them to `wiring.rs`,
+   which starts each under the task supervisor with the shutdown token.
+2. `mirror::make_item` set `acquisition: None` for every item, so
+   `QBitDownloadClient::snapshot` — which keeps only items with an acquisition
+   — returned nothing and the supervisor ignored every event. It now reads the
+   `flasharr:<id>` tag. `Snapshot` and `events` report Flasharr's items only,
+   as B-IMP-17 asks.
+
+**A third bug, fixed with a regression test.** `sync/maindata` deltas are
+sparse: a progress update carries only the fields that changed. The mirror
+replaced whole torrent rows, so every poll zeroed `tags`, `content_path` and
+`name` — which also erased the acquisition tag the fix above reads. `Torrent`
+gains a `TorrentPatch` companion that merges only the present fields, and the
+mirror keeps the merged `Torrent` beside the item. Test
+`partial_delta_merges_with_existing_fields` fails against the old `apply`.
+
+**Known remaining gaps (not part of M4's exit criteria, recorded so they are
+not lost).**
+
+- A restart resumes from the current step's beginning. The executor snapshot
+  is written but not read at startup, so a restart during the qBittorrent step
+  re-submits to the same client (the tag makes it adopt the existing torrent)
+  but cannot skip an already-failed TorBox step, and the "fell back" note is
+  lost. Recommended for M5.
+- `TorBoxResolver::resolve` turns an `Unavailable` error into
+  `ResolveOutcome::Pending { retry_after: 0 }`, which the planner treats as
+  "wait and ask again" rather than "fall back". A TorBox cache miss therefore
+  spins instead of advancing to qBittorrent, which is A-M4-4's scenario. This
+  is a correctness bug for the fallback path and must be fixed before M4-8.
+- TorBox remote torrent ids are held in memory only, so a restart re-creates
+  the remote item instead of recovering it (T22's leak, in part), and
+  `refresh` returns the same URL.
+
+**Gate.** `scripts/check-all.sh --frontend`: clippy clean, 999 Rust tests pass,
+API types up to date, architecture ok, svelte-check 0 errors, lint clean, build
+ok, 93 vitest tests. 65 qBittorrent provider tests, including the two new
+regression tests.
+

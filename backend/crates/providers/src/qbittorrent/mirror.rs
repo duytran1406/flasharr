@@ -10,13 +10,15 @@ use std::collections::HashMap;
 use flasharr_core::ports::{ClientItem, ClientItemState, ClientRef};
 
 use super::{
-    models::{SyncData, TransferInfo},
+    download_client::acquisition_from_tags,
+    models::{SyncData, Torrent, TransferInfo},
     state,
 };
 
 /// An item in the mirror table, plus the last `ClientItem` it produced.
 #[derive(Debug, Clone)]
 struct Row {
+    torrent: Torrent,
     item: ClientItem,
 }
 
@@ -81,14 +83,20 @@ impl Mirror {
         let mut changed = Vec::new();
         let mut removed = Vec::new();
 
-        // Apply additions and updates.
-        for (hash, torrent) in sync.torrents {
+        // Apply additions and updates: a delta carries only changed fields.
+        for (hash, patch) in sync.torrents {
+            let mut torrent = self
+                .rows
+                .get(&hash)
+                .map(|row| row.torrent.clone())
+                .unwrap_or_default();
+            patch.apply_to(&mut torrent);
             let item = make_item(&self.client_id, &hash, &torrent);
             match self.rows.get(&hash) {
                 Some(existing) if existing.item == item => {}
                 _ => changed.push(item.clone()),
             }
-            self.rows.insert(hash, Row { item });
+            self.rows.insert(hash, Row { torrent, item });
         }
 
         // Apply removals.
@@ -178,7 +186,7 @@ fn make_item(
     };
     ClientItem {
         reference,
-        acquisition: None,
+        acquisition: acquisition_from_tags(&torrent.tags),
         state: state::map(torrent),
         progress: state::progress_of(torrent),
         content_path,
@@ -211,7 +219,7 @@ mod tests {
     fn sync(full: bool, hashes: &[(&str, &str, f64)], removed: Vec<String>) -> SyncData {
         let mut torrents = std::collections::HashMap::new();
         for (hash, state, progress) in hashes {
-            torrents.insert(hash.to_string(), torrent(hash, state, *progress));
+            torrents.insert(hash.to_string(), torrent(hash, state, *progress).into());
         }
         SyncData {
             rid: 1,
@@ -299,5 +307,52 @@ mod tests {
         // A change in message is a new health event.
         let delta2 = m.set_health(true, "ok 2".into());
         assert!(delta2.health.is_some());
+    }
+
+    #[test]
+    fn partial_delta_merges_with_existing_fields() {
+        let mut m = Mirror::new(id());
+        // Full sync: establish aaa with name, content_path, tags
+        let mut full_torrent = torrent("aaa", "downloading", 0.4);
+        full_torrent.name = "Release.mkv".into();
+        full_torrent.content_path = "/data/aaa/Release.mkv".into();
+        full_torrent.tags = "flasharr,flasharr:ACQ1".into();
+        full_torrent.size = 100;
+        full_torrent.downloaded = 40;
+        full_torrent.amount_left = 60;
+        let mut sync_full = SyncData {
+            rid: 1,
+            full_update: true,
+            torrents: std::collections::HashMap::new(),
+            ..SyncData::default()
+        };
+        sync_full.torrents.insert("aaa".into(), full_torrent.into());
+        m.apply(sync_full);
+
+        // Partial delta: only progress and state change, everything else default/empty
+        let delta_torrent = crate::qbittorrent::models::TorrentPatch {
+            progress: Some(0.6),
+            downloaded: Some(60),
+            amount_left: Some(40),
+            dlspeed: Some(1024),
+            ..Default::default()
+        };
+        let mut sync_partial = SyncData {
+            rid: 2,
+            full_update: false,
+            torrents: std::collections::HashMap::new(),
+            ..SyncData::default()
+        };
+        sync_partial.torrents.insert("aaa".into(), delta_torrent);
+        m.apply(sync_partial);
+
+        let item = m.get("aaa").unwrap();
+        // Progress updated
+        assert_eq!(item.progress.done_bytes, 60);
+        assert_eq!(item.progress.bytes_per_sec, 1024);
+        // Tags preserved from full sync, mapped to acquisition
+        assert!(item.acquisition.is_some());
+        // Content path preserved
+        assert_eq!(item.content_path.as_deref(), Some("/data/aaa/Release.mkv"));
     }
 }

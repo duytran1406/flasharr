@@ -60,6 +60,84 @@ impl Torrent {
     }
 }
 
+/// A torrent as `sync/maindata` sends it: only the fields that changed are
+/// present, so absence (`None`) means "unchanged", not "zero".
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
+pub struct TorrentPatch {
+    pub hash: Option<String>,
+    pub name: Option<String>,
+    pub size: Option<i64>,
+    pub progress: Option<f64>,
+    pub dlspeed: Option<i64>,
+    pub upspeed: Option<i64>,
+    pub eta: Option<i64>,
+    pub state: Option<String>,
+    pub category: Option<String>,
+    pub tags: Option<String>,
+    pub save_path: Option<String>,
+    pub content_path: Option<String>,
+    pub downloaded: Option<i64>,
+    pub amount_left: Option<i64>,
+    pub num_seeds: Option<i64>,
+    pub num_leechs: Option<i64>,
+    pub added_on: Option<i64>,
+    pub completion_on: Option<i64>,
+}
+
+impl TorrentPatch {
+    /// Writes the present fields over `torrent`.
+    pub fn apply_to(self, torrent: &mut Torrent) {
+        macro_rules! set {
+            ($($f:ident),*) => { $(if let Some(v) = self.$f { torrent.$f = v; })* };
+        }
+        set!(
+            hash,
+            name,
+            size,
+            progress,
+            dlspeed,
+            upspeed,
+            eta,
+            state,
+            category,
+            tags,
+            save_path,
+            content_path,
+            downloaded,
+            amount_left,
+            num_seeds,
+            num_leechs,
+            added_on,
+            completion_on
+        );
+    }
+}
+
+impl From<Torrent> for TorrentPatch {
+    fn from(t: Torrent) -> Self {
+        Self {
+            hash: Some(t.hash),
+            name: Some(t.name),
+            size: Some(t.size),
+            progress: Some(t.progress),
+            dlspeed: Some(t.dlspeed),
+            upspeed: Some(t.upspeed),
+            eta: Some(t.eta),
+            state: Some(t.state),
+            category: Some(t.category),
+            tags: Some(t.tags),
+            save_path: Some(t.save_path),
+            content_path: Some(t.content_path),
+            downloaded: Some(t.downloaded),
+            amount_left: Some(t.amount_left),
+            num_seeds: Some(t.num_seeds),
+            num_leechs: Some(t.num_leechs),
+            added_on: Some(t.added_on),
+            completion_on: Some(t.completion_on),
+        }
+    }
+}
+
 /// One `sync/maindata` answer (`Q14`): a delta, or a full update.
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
 pub struct SyncData {
@@ -69,7 +147,7 @@ pub struct SyncData {
     #[serde(default)]
     pub full_update: bool,
     #[serde(default)]
-    pub torrents: HashMap<String, Torrent>,
+    pub torrents: HashMap<String, TorrentPatch>,
     /// Hashes the server removed since the last `rid`.
     #[serde(default)]
     pub torrents_removed: Vec<String>,
@@ -86,14 +164,17 @@ impl SyncData {
     /// Lower-cases every torrent key and fills in a missing `hash` from it, so
     /// the map and the row agree on the hash's case.
     pub fn normalize(&mut self) {
-        let entries: Vec<(String, Torrent)> = std::mem::take(&mut self.torrents)
+        let entries: Vec<(String, TorrentPatch)> = std::mem::take(&mut self.torrents)
             .into_iter()
-            .map(|(hash, mut torrent)| {
-                if torrent.hash.is_empty() {
-                    torrent.hash = hash.clone();
-                }
-                torrent.hash.make_ascii_lowercase();
-                (torrent.hash.clone(), torrent)
+            .map(|(key, mut torrent)| {
+                let hash = torrent
+                    .hash
+                    .take()
+                    .filter(|hash| !hash.is_empty())
+                    .unwrap_or(key)
+                    .to_ascii_lowercase();
+                torrent.hash = Some(hash.clone());
+                (hash, torrent)
             })
             .collect();
         self.torrents = entries.into_iter().collect();
@@ -138,7 +219,7 @@ mod tests {
                 .unwrap();
         sync.normalize();
         let torrent = sync.torrents.get("abcdef").unwrap();
-        assert_eq!(torrent.hash, "abcdef");
+        assert_eq!(torrent.hash, Some("abcdef".to_owned()));
         assert_eq!(sync.rid, 5);
     }
 

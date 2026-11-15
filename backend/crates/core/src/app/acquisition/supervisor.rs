@@ -199,21 +199,19 @@ impl Supervisor {
 
     /// Publishes the state and progress of an acquisition.
     pub(super) fn publish_changed(&self, acquisition: &Acquisition) {
-        self.publish_progress(&acquisition.id, acquisition.state, acquisition.progress);
+        self.publish_progress(acquisition, acquisition.progress);
     }
 
-    pub(super) fn publish_progress(
-        &self,
-        id: &AcquisitionId,
-        state: AcquisitionState,
-        progress: Option<Progress>,
-    ) {
+    pub(super) fn publish_progress(&self, acquisition: &Acquisition, progress: Option<Progress>) {
         self.bus.publish(
             Topic::Acquisition,
             DomainEvent::AcquisitionChanged {
-                id: id.clone(),
-                state,
+                id: acquisition.id.clone(),
+                state: acquisition.state,
                 progress,
+                step_index: acquisition.plan.current_index(),
+                step_total: acquisition.plan.steps().len(),
+                fallback_reason: acquisition.plan.fallback_reason().map(str::to_owned),
             },
         );
     }

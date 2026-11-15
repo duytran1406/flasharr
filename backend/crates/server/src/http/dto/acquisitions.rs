@@ -223,19 +223,7 @@ impl From<&Acquisition> for AcquisitionDto {
 
 /// The reason the step before the current one failed, when there is one.
 fn fallback_reason(plan: &flasharr_core::domain::plan::Plan) -> Option<String> {
-    let index = plan.current_index();
-    if index == 0 {
-        return None;
-    }
-    plan.steps()[..index]
-        .iter()
-        .rev()
-        .find_map(|step| match &step.status {
-            flasharr_core::domain::plan::StepStatus::Failed { reason } => {
-                Some(scrub_message(reason))
-            }
-            _ => None,
-        })
+    plan.fallback_reason().map(scrub_message)
 }
 
 /// Query string of `GET /api/acquisitions`.

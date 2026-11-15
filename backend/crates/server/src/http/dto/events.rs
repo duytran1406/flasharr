@@ -190,6 +190,9 @@ pub enum EventDto {
         id: String,
         state: AcquisitionStateDto,
         progress: Option<ProgressDto>,
+        step_index: usize,
+        step_total: usize,
+        fallback_reason: Option<String>,
     },
     AcquisitionRemoved {
         id: String,
@@ -238,83 +241,108 @@ pub enum EventDto {
 impl From<&DomainEvent> for EventDto {
     fn from(event: &DomainEvent) -> Self {
         match event {
-            DomainEvent::AcquisitionChanged {
-                id,
-                state,
-                progress,
-            } => Self::AcquisitionChanged {
-                id: id.to_string(),
-                state: (*state).into(),
-                progress: progress.map(Into::into),
-            },
-            DomainEvent::AcquisitionRemoved { id } => {
-                Self::AcquisitionRemoved { id: id.to_string() }
-            }
-            DomainEvent::SettingsChanged { section } => Self::SettingsChanged {
-                section: section.clone(),
-            },
-            DomainEvent::ProviderStatusChanged {
-                instance,
-                healthy,
-                message,
-            } => Self::ProviderStatusChanged {
-                instance: instance.clone(),
-                healthy: *healthy,
-                message: message.clone(),
-            },
-            DomainEvent::SearchSourceStarted {
-                search,
-                source,
-                label,
-            } => Self::SearchSourceStarted {
-                search: search.to_string(),
-                source: source.to_string(),
-                label: label.clone(),
-            },
-            DomainEvent::SearchCandidates {
-                search,
-                source,
-                rows,
-                placements,
-            } => Self::SearchCandidates {
-                search: search.to_string(),
-                source: source.to_string(),
-                rows: rows.iter().map(SearchRowDto::from).collect(),
-                placements: placements.iter().map(SearchPlacementDto::from).collect(),
-            },
-            DomainEvent::SearchSourceFinished {
-                search,
-                source,
-                count,
-            } => Self::SearchSourceFinished {
-                search: search.to_string(),
-                source: source.to_string(),
-                count: *count,
-            },
-            DomainEvent::SearchSourceFailed {
-                search,
-                source,
-                message,
-            } => Self::SearchSourceFailed {
-                search: search.to_string(),
-                source: source.to_string(),
-                message: message.clone(),
-            },
-            DomainEvent::SearchCacheUpdated { search, updates } => Self::SearchCacheUpdated {
-                search: search.to_string(),
-                updates: updates
-                    .iter()
-                    .map(|(candidate, cache)| CacheUpdateDto {
-                        candidate: candidate.to_string(),
-                        cache: cache.into(),
-                    })
-                    .collect(),
-            },
-            DomainEvent::SearchDone { search, total } => Self::SearchDone {
-                search: search.to_string(),
-                total: *total,
-            },
+            DomainEvent::AcquisitionChanged { .. }
+            | DomainEvent::AcquisitionRemoved { .. }
+            | DomainEvent::SettingsChanged { .. }
+            | DomainEvent::ProviderStatusChanged { .. } => acquisition_or_settings_event(event),
+            _ => search_event(event),
         }
+    }
+}
+
+fn acquisition_or_settings_event(event: &DomainEvent) -> EventDto {
+    match event {
+        DomainEvent::AcquisitionChanged {
+            id,
+            state,
+            progress,
+            step_index,
+            step_total,
+            fallback_reason,
+        } => EventDto::AcquisitionChanged {
+            id: id.to_string(),
+            state: (*state).into(),
+            progress: progress.map(Into::into),
+            step_index: *step_index,
+            step_total: *step_total,
+            fallback_reason: fallback_reason
+                .as_deref()
+                .map(super::acquisitions::scrub_message),
+        },
+        DomainEvent::AcquisitionRemoved { id } => {
+            EventDto::AcquisitionRemoved { id: id.to_string() }
+        }
+        DomainEvent::SettingsChanged { section } => EventDto::SettingsChanged {
+            section: section.clone(),
+        },
+        DomainEvent::ProviderStatusChanged {
+            instance,
+            healthy,
+            message,
+        } => EventDto::ProviderStatusChanged {
+            instance: instance.clone(),
+            healthy: *healthy,
+            message: message.clone(),
+        },
+        _ => search_event(event),
+    }
+}
+
+fn search_event(event: &DomainEvent) -> EventDto {
+    match event {
+        DomainEvent::SearchSourceStarted {
+            search,
+            source,
+            label,
+        } => EventDto::SearchSourceStarted {
+            search: search.to_string(),
+            source: source.to_string(),
+            label: label.clone(),
+        },
+        DomainEvent::SearchCandidates {
+            search,
+            source,
+            rows,
+            placements,
+        } => EventDto::SearchCandidates {
+            search: search.to_string(),
+            source: source.to_string(),
+            rows: rows.iter().map(SearchRowDto::from).collect(),
+            placements: placements.iter().map(SearchPlacementDto::from).collect(),
+        },
+        DomainEvent::SearchSourceFinished {
+            search,
+            source,
+            count,
+        } => EventDto::SearchSourceFinished {
+            search: search.to_string(),
+            source: source.to_string(),
+            count: *count,
+        },
+        DomainEvent::SearchSourceFailed {
+            search,
+            source,
+            message,
+        } => EventDto::SearchSourceFailed {
+            search: search.to_string(),
+            source: source.to_string(),
+            message: message.clone(),
+        },
+        DomainEvent::SearchCacheUpdated { search, updates } => EventDto::SearchCacheUpdated {
+            search: search.to_string(),
+            updates: updates
+                .iter()
+                .map(|(candidate, cache)| CacheUpdateDto {
+                    candidate: candidate.to_string(),
+                    cache: cache.into(),
+                })
+                .collect(),
+        },
+        DomainEvent::SearchDone { search, total } => EventDto::SearchDone {
+            search: search.to_string(),
+            total: *total,
+        },
+        _ => acquisition_or_settings_event(event),
     }
 }
 
@@ -337,12 +365,18 @@ mod tests {
                 id: id.clone(),
                 state: *state,
                 progress: Some(progress),
+                step_index: 0,
+                step_total: 1,
+                fallback_reason: None,
             })
             .collect();
         events.push(DomainEvent::AcquisitionChanged {
             id: id.clone(),
             state: AcquisitionState::Queued,
             progress: None,
+            step_index: 0,
+            step_total: 1,
+            fallback_reason: None,
         });
         events.push(DomainEvent::AcquisitionRemoved { id });
         events.push(DomainEvent::SettingsChanged {

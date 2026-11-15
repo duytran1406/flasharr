@@ -1,6 +1,7 @@
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { del, get, post } from '$lib/api/client';
 import type { GrabResponse } from '$lib/api/generated/GrabResponse';
+import type { GrabPath } from './search.paths';
 import type { SearchSessionDto } from '$lib/api/generated/SearchSessionDto';
 import type { SearchStatusDto } from '$lib/api/generated/SearchStatusDto';
 import type { MediaRefDto } from '$lib/api/generated/MediaRefDto';
@@ -82,7 +83,7 @@ export class SearchStore {
     }
   }
 
-  async grab(candidate: string): Promise<void> {
+  async grab(candidate: string, path?: GrabPath): Promise<void> {
     if (!this.session || this.busy.has(candidate)) return;
     const generation = this.generation;
     const id = this.session.id;
@@ -90,6 +91,7 @@ export class SearchStore {
     try {
       const res = await post<GrabResponse>(`/api/searches/${encodeURIComponent(id)}/grab`, {
         candidate,
+        ...(path ? { path } : {}),
       });
       if (generation === this.generation)
         this.grabbed = { ...this.grabbed, [candidate]: res.duplicate ? 'duplicate' : 'sent' };

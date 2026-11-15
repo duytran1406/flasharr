@@ -120,6 +120,9 @@ fn changed(id: &str) -> DomainEvent {
         id: AcquisitionId::new(id).unwrap(),
         state: AcquisitionState::Downloading,
         progress: None,
+        step_index: 0,
+        step_total: 1,
+        fallback_reason: None,
     }
 }
 

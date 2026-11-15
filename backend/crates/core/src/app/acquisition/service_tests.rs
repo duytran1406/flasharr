@@ -42,6 +42,9 @@ async fn a_new_link_is_stored_queued_with_a_plan_and_announced() {
             id: created.id.clone(),
             state: AcquisitionState::Queued,
             progress: None,
+            step_index: 0,
+            step_total: 1,
+            fallback_reason: None,
         }]
     );
 }

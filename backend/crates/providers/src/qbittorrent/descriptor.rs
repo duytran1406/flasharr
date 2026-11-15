@@ -68,6 +68,11 @@ impl PluginFactory for QBitFactory {
         let health = Arc::new(QBitHealth::new(http));
         let mut instance = PluginInstance::health_only(health);
         instance.client = Some(download_client);
+        // The sync task is not a port; hand it to the composition root.
+        instance.extensions.insert(
+            "qbit_sync".into(),
+            Arc::new(sync) as Arc<dyn std::any::Any + Send + Sync>,
+        );
         Ok(instance)
     }
 }

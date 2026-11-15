@@ -1,21 +1,26 @@
 <script lang="ts">
   import type { ResultRow } from '$lib/stores/search.reducer';
   import type { TargetDto } from '$lib/api/generated/TargetDto';
+  import type { GrabPath } from '$lib/stores/search.paths';
   import { byteStyles, formatBytes } from '$lib/utils/format';
   let {
     row,
     target,
+    choosePath,
     grabbed,
     busy,
     onGrab,
   }: {
     row: ResultRow;
     target: TargetDto;
+    choosePath: boolean;
     grabbed: 'sent' | 'duplicate' | 'error' | undefined;
     busy: boolean;
-    onGrab: (candidate: string) => void;
+    onGrab: (candidate: string, path?: GrabPath) => void;
   } = $props();
   let expanded = $state(false);
+  let path = $state<GrabPath>('cached');
+  const uid = $props.id();
   const candidate = $derived(row.candidates[0]);
   const coverage = $derived.by(() => {
     const c = row.coverage;
@@ -52,12 +57,24 @@
         >{grabbed === 'sent' ? 'Sent to downloads' : 'Already downloading'}</span
       >
     {:else}
+      {#if choosePath}
+        <fieldset class="path">
+          <legend>Download path</legend>
+          <label
+            ><input type="radio" name="path-{uid}" value="cached" bind:group={path} /> Cached torrent</label
+          >
+          <label
+            ><input type="radio" name="path-{uid}" value="torrent_client" bind:group={path} /> Torrent
+            client</label
+          >
+        </fieldset>
+      {/if}
       {#if grabbed === 'error'}<span role="alert">Grab failed.</span>{/if}
       <button
         class="get"
         disabled={busy || !candidate}
         aria-busy={busy}
-        onclick={() => candidate && onGrab(candidate)}
+        onclick={() => candidate && onGrab(candidate, choosePath ? path : undefined)}
         >{busy ? 'Sending…' : grabbed === 'error' ? 'Retry' : 'Get'}</button
       >
     {/if}
@@ -112,6 +129,24 @@
   }
   .cached {
     color: var(--cui-success);
+  }
+  .path {
+    display: flex;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    font-size: 12px;
+    color: var(--cui-text-secondary);
+  }
+  .path legend {
+    padding: 0;
+  }
+  .path label {
+    display: inline-flex;
+    gap: 4px;
+    align-items: center;
+    min-height: 36px;
   }
   .actions {
     justify-content: flex-end;

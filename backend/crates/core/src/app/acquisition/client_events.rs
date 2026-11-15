@@ -149,7 +149,7 @@ impl Supervisor {
         reported: Option<Progress>,
     ) -> Result<(), CoreError> {
         if let Some(progress) = reported {
-            self.publish_progress(&acquisition.id, acquisition.state, Some(progress));
+            self.publish_progress(&acquisition, Some(progress));
         }
         let stored = acquisition
             .progress

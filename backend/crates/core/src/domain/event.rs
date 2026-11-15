@@ -53,6 +53,9 @@ pub enum DomainEvent {
         id: AcquisitionId,
         state: AcquisitionState,
         progress: Option<Progress>,
+        step_index: usize,
+        step_total: usize,
+        fallback_reason: Option<String>,
     },
     AcquisitionRemoved {
         id: AcquisitionId,
@@ -147,6 +150,9 @@ mod tests {
             id: id.clone(),
             state: AcquisitionState::Downloading,
             progress: None,
+            step_index: 0,
+            step_total: 1,
+            fallback_reason: None,
         };
         let removed = DomainEvent::AcquisitionRemoved { id };
         assert_eq!(changed.item_key(), removed.item_key());

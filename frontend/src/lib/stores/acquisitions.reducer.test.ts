@@ -23,7 +23,7 @@ function row(overrides: Partial<AcquisitionDto> = {}): AcquisitionDto {
 }
 
 function item(id: string, kind: string, extra: Record<string, unknown> = {}): EventItem {
-  return { seq: 1, event: { kind, id, ...extra } } as unknown as EventItem;
+  return { seq: 1, event: { kind, id, step_index: 0, step_total: 1, fallback_reason: null, ...extra } } as unknown as EventItem;
 }
 
 describe('acquisitions reducer', () => {
@@ -35,6 +35,18 @@ describe('acquisitions reducer', () => {
     expect(result.state.rows[0].state).toBe('completed');
     expect(result.state.rows[0].progress).toBeNull();
     expect(result.unknownIds).toEqual([]);
+  });
+
+  it('updates the step and fallback note without reloading (A-M4-4)', () => {
+    const result = applyEvents({ rows: [row({ step_total: 2 })] }, [
+      item('a1', 'acquisition_changed', {
+        state: 'downloading', progress: null,
+        step_index: 1, step_total: 2, fallback_reason: 'Cache unavailable',
+      }),
+    ]);
+    expect(result.state.rows[0]).toMatchObject({
+      step_index: 1, step_total: 2, fallback_reason: 'Cache unavailable',
+    });
   });
 
   it('progress never decreases (B-RT-13)', () => {

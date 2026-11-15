@@ -40,8 +40,9 @@ use tokio_util::sync::CancellationToken;
 
 use crate::http::{
     dto::searches::{
-        GrabRequest, GrabResponse, MediaKindDto, MediaRefDto, SearchLifecycleDto, SearchSessionDto,
-        SearchSourceLifecycleDto, SearchSourceStatusDto, SearchStatusDto, StartSearchRequest,
+        GrabPathDto, GrabRequest, GrabResponse, MediaKindDto, MediaRefDto, SearchLifecycleDto,
+        SearchSessionDto, SearchSourceLifecycleDto, SearchSourceStatusDto, SearchStatusDto,
+        StartSearchRequest,
     },
     error::{ApiError, ErrorCode},
     extract::{ApiJson, ApiPath},
@@ -181,16 +182,22 @@ pub async fn grab(
     // The acquisition service is needed only for a candidate that exists, so
     // an unknown candidate answers 404 without a build error about it.
     let acquisitions = state.acquisitions()?;
+    let cache_hint = match body.path {
+        // User explicitly chose the torrent client: no debrid step.
+        Some(GrabPathDto::TorrentClient) => None,
+        // Cached is also the default when the checker reported a hit.
+        Some(GrabPathDto::Cached) | None => match candidate.cache {
+            flasharr_core::domain::release::CacheState::Cached { provider } => Some(provider),
+            _ => None,
+        },
+    };
     let request = NewAcquisition {
         locator: candidate.locator,
         origin: Origin::Ui,
         title: Some(candidate.release.name.clone()),
         media: None,
         target: None,
-        cache_hint: match candidate.cache {
-            flasharr_core::domain::release::CacheState::Cached { provider } => Some(provider),
-            _ => None,
-        },
+        cache_hint,
     };
     let (acquisition, duplicate) = match acquisitions.create(request).await? {
         CreateOutcome::Created(created) => (*created, false),

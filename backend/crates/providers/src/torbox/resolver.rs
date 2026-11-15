@@ -189,19 +189,11 @@ impl LinkResolver for TorBoxResolver {
 
     async fn resolve(&self, locator: &Locator) -> Result<ResolveOutcome, CoreError> {
         let hash = self.hash_of(locator)?;
-        let outcome = self.prepare(&hash).await;
-        // An `Unavailable` outcome is reported as-is so the planner can fall
-        // back; other classes propagate unchanged.
-        match outcome {
-            Ok(outcome) => Ok(outcome),
-            Err(error) if error.class() == &ErrorClass::Unavailable => {
-                Ok(ResolveOutcome::Pending {
-                    // A real cache miss: the planner should not spin on TorBox.
-                    retry_after: Duration::from_secs(0),
-                })
-            }
-            Err(error) => Err(error),
-        }
+        // A cache miss, a TorBox outage or a dead remote item is an error the
+        // supervisor turns into "advance to the next plan step" (A-M4-2,
+        // A-M4-4, T24). Only a manifest that is still being prepared is
+        // `Pending`; `prepare` returns that itself.
+        self.prepare(&hash).await
     }
 
     async fn refresh(&self, link: &DirectLink) -> Result<DirectLink, CoreError> {

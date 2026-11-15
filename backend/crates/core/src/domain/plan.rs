@@ -129,6 +129,17 @@ impl Plan {
         self.steps.get_mut(self.current)
     }
 
+    /// Why the most recent abandoned step failed.
+    pub fn fallback_reason(&self) -> Option<&str> {
+        self.steps[..self.current].iter().rev().find_map(|step| {
+            if let StepStatus::Failed { reason } = &step.status {
+                Some(reason.as_str())
+            } else {
+                None
+            }
+        })
+    }
+
     /// True when a step after the current one exists.
     pub fn has_next(&self) -> bool {
         self.current + 1 < self.steps.len()

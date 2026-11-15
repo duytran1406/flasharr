@@ -68,6 +68,12 @@ impl QBitDownloadClient {
             save_path: self.save_path.clone(),
         }
     }
+
+    /// The sync task that fills this client's mirror, for the composition root
+    /// to run under the task supervisor (M4-3).
+    pub fn sync(&self) -> Arc<QBitSync> {
+        Arc::clone(&self.sync)
+    }
 }
 
 /// The tag that identifies one acquisition's torrent.
