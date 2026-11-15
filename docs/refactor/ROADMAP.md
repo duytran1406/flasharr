@@ -10,7 +10,8 @@ Where the v2 rewrite stands and what to do next, in order. Written 2026-11-13 af
 | M1 Walking skeleton | Done and proven on staging at commit `f463f31`: setup, login, typed settings with encrypted secrets, plugin registry, WebSocket feed, generated API types, new login and settings screens |
 | M2 Fshare download | Implemented and checked on staging at `fe0be4a`, including real Fshare pause/resume/cancel and restart-resume. Initial script failure/skip superseded by manual live checks; see `RESULTS.md`. |
 | M3 Search | **Code merged; staging acceptance in progress.** M3-1 through M3-9b integrated at `781fd43`, including live service composition, replay/delta fixes and reachable `/search` screen. M3-10 remains open: live Prowlarr/Stremio checks need staging configuration; production count comparison not run. |
-| M4 to M8 | Not started. Task blocks exist, written before the code; each milestone's kickoff task corrects them |
+| M4 Torrent path | **Kickoff done.** M4-4 (metainfo) and M4-5 (cache checks) already done in M3-2/M3-7. M4-1 (TorBox), M4-2/M4-3 (qBittorrent), M4-6 (planner fallback), M4-7 (screens) remain. |
+| M5 to M8 | Not started. Task blocks exist, written before the code; each milestone's kickoff task corrects them |
 
 Baseline on `v2` after M3 integration, from `scripts/check-all.sh --frontend`: 866 Rust tests pass (1 ignored: live Fshare), API types current, architecture guard ok (40 allowlisted offenders), 88 frontend tests pass, frontend check/lint/build pass. `svelte-check`: 0 errors, 4 existing warnings outside search.
 
@@ -80,6 +81,8 @@ Watch-outs: in production logs every Prowlarr and Stremio phase ended at 20,0xx 
 ## Step 3: M4 torrent path (9 tasks)
 
 TorBox cached first, qBittorrent as the fallback, progress in one list. Decision D1 (several qBittorrent instances) defaults to yes. The supervisor reconciles clients only at start: clients added at runtime are subscribed but not reconciled, and M4 must fix that. `adr/0003` records that the qBittorrent Web API documents no push mechanism, so the adapter polls `sync/maindata` with the incremental `rid`.
+
+**State.** Kickoff done 2026-11-15. M4-4 and M4-5 are already built (M3-2 and M3-7); they shrink to verification. M4-1 (TorBox adapter), M4-2/M4-3 (qBittorrent client and sync), M4-6 (two-step plan and fallback tests) and M4-7 (screens) remain. M4-1 and M4-2 can run in parallel; M4-3 depends on M4-2; M4-6 depends on M4-1 and M4-3.
 
 ## Step 4: M5 Sonarr and Radarr (7 tasks)
 

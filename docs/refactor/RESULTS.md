@@ -392,3 +392,44 @@ Smoke output: **40 passed, 0 failed**, smoke only not full M3 acceptance.
 **Root cause:** `movie_filter` in `group.rs:193` passed the request year as both `file_year` and `target_year`, so the year from the release name was never compared. Fixed by passing `parsed.year` as `file_year` and falling back `target_year` to `file_year` when request has no year (rule 45, B-SRCH-11). Regression added at `group_tests.rs:532`.
 
 **Caveat:** snapshot DTO lacks sequence watermark. Buffered resync events prevent lost arrivals but cannot prove freshness overlap between snapshot and concurrent deltas. No observable defect; recorded as deliberate simplification.
+
+## M4. Torrent path
+
+### M4 kickoff (M4-0), 2026-11-15
+
+Checked every M4 task block against `v2` after M3-9b and the year-filter fix
+(`bee82dd`). Changes, all in `tasks/M4-torrent-path.md`:
+
+- **M4-4 is already done.** The metainfo helpers were ported in M3-2
+  (`78c0af1`) into `core/src/domain/release/metainfo.rs` with all 7 legacy
+  tests, including a malformed/truncated-input case. M4-4 shrinks to a
+  verification.
+- **M4-5 is already done.** `core/src/app/search/fanout.rs` already batches
+  every torrent info hash to every configured `CacheChecker` after the sources
+  answer, publishes `SearchCacheUpdated`, and `session.apply_cache_stats`
+  updates the badge without moving the row (B-SRCH-22). Tests for batching,
+  checker failure and late-cache update already exist. M4-5 shrinks to a
+  verification, with one open question: the spec's rule 2.11 puts the check
+  after the sources, which is what the code does; if the user wants checks to
+  start as candidates arrive, that is a change to `fanout.rs` and a spec note.
+- **M4-6 is partly done.** `reactions.rs` already advances to the next step on
+  `Unavailable`, already calls `LinkResolver::release` when a step is
+  abandoned, and already releases after completion. The supervisor's
+  "TorBox fails, qBittorrent completes" case has no test yet. The planner
+  (`planner.rs:24`) still builds a one-step plan for a torrent; M4-6 must build
+  the two-step plan and read the cache result to choose it.
+- **B-SRCH-22, B-IMP-02 and B-IMP-15 are already guarded** by M3's reducer and
+  M2's placement; they need no new M4 code, only their staging/automated
+  evidence.
+- **B-IMP-17 lands in M4-3**, not M4-6: the qBittorrent sync must not report a
+  removed torrent as a failure once the acquisition is `Placing` or
+  `Importing`.
+- **TorBox batch size** is the spec's open question 2. M4-1 checks the TorBox
+  documentation and picks a limit; the code uses 100 per call until then.
+- Every M4 part A and part B scenario now has a "Must pass" line on a task.
+  M4-4 and M4-5 carry verification lines rather than new work.
+- The legacy `debrid/restart.rs` decision table is not ported as such: the new
+  `recovery.rs` decides from the stored `AcquisitionState` and the job the
+  client reports, and the plan step index plays the role the legacy
+  `execution_strategy` string played. M4-6 adds the step-index cases its tests
+  lack, rather than porting the string comparison.
