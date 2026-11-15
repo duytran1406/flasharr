@@ -258,6 +258,7 @@ fn plugin_descriptors(
         flasharr_providers::prowlarr::descriptor(),
         flasharr_providers::stremio::descriptor(),
         flasharr_providers::tmdb::descriptor(Arc::clone(&cache)),
+        flasharr_providers::torbox::descriptor(),
         flasharr_providers::tvdb::descriptor(cache),
     ];
     if demo_plugin {
