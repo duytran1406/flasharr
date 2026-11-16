@@ -4,6 +4,7 @@ pub mod acquisition;
 pub mod auth;
 pub mod events;
 pub mod import;
+pub mod library;
 pub mod plugins;
 pub mod registry;
 pub mod search;

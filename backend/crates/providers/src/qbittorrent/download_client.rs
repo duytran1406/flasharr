@@ -110,6 +110,10 @@ impl DownloadClient for QBitDownloadClient {
                 ))
             }
         };
+        // Validate before the remote add: otherwise an untrackable torrent is orphaned.
+        let remote_id = locator_hash(locator).ok_or_else(|| {
+            CoreError::invalid("qBittorrent needs an info hash to track the torrent")
+        })?;
         let options = self.add_options(job);
         match locator {
             Locator::Torrent {
@@ -128,18 +132,6 @@ impl DownloadClient for QBitDownloadClient {
                 ))
             }
         }
-        // qBittorrent's add call answers 200 with no body naming the torrent, so
-        // the reference is the info hash when the locator has one. A magnet
-        // without a hash cannot be submitted: the caller should have resolved
-        // it first.
-        let remote_id = match locator_hash(locator) {
-            Some(hash) => hash,
-            None => {
-                return Err(CoreError::invalid(
-                    "qBittorrent needs an info hash to track the torrent",
-                ))
-            }
-        };
         Ok(ClientRef {
             client: self.id.clone(),
             remote_id,
@@ -160,6 +152,8 @@ impl DownloadClient for QBitDownloadClient {
     /// acquisition tag (B-IMP-17: a removal the user makes by hand must not
     /// fail the acquisition; the supervisor records it).
     async fn snapshot(&self) -> Result<Vec<ClientItem>, CoreError> {
+        // Recovery must not mistake an uninitialised or stale mirror for an empty client.
+        self.sync.poll_once().await?;
         let mut items = self.sync.snapshot().await;
         items.retain(|item| item.acquisition.is_some());
         Ok(items)
@@ -203,6 +197,49 @@ mod tests {
     fn other_tags_are_ignored() {
         assert_eq!(acquisition_from_tags("flasharr, other"), None);
         assert!(acquisition_from_tags("flasharr,flasharr:ACQ1,x").is_some());
+    }
+
+    #[tokio::test]
+    async fn missing_hash_is_rejected_before_remote_add() {
+        use super::super::{mirror::Mirror, sync::Intervals};
+        use flasharr_core::ports::Secret;
+        let id = ClientId::new("qbit-test").unwrap();
+        let http =
+            Arc::new(QBitClient::new("http://127.0.0.1:1", "admin", Secret::new("test")).unwrap());
+        let mirror = Arc::new(tokio::sync::Mutex::new(Mirror::new(id.clone())));
+        let sync = Arc::new(QBitSync::new(http.clone(), mirror, Intervals::default()));
+        let client = QBitDownloadClient::new(id, http, sync, None, None);
+        let job = ClientJob {
+            acquisition: AcquisitionId::new("a1").unwrap(),
+            payload: JobPayload::Torrent(Locator::Torrent {
+                info_hash: None,
+                source: TorrentSource::TorrentUrl {
+                    url: flasharr_core::domain::SensitiveUrl::new(
+                        "https://example.invalid/file.torrent",
+                    ),
+                },
+            }),
+            folder: "a1".into(),
+            label: String::new(),
+            resolver: None,
+        };
+        assert_eq!(
+            client.submit(&job).await.unwrap_err().class(),
+            &flasharr_core::domain::ErrorClass::Invalid
+        );
+    }
+
+    #[tokio::test]
+    async fn snapshot_reports_unreachable_client_instead_of_empty_mirror() {
+        use super::super::{mirror::Mirror, sync::Intervals};
+        use flasharr_core::ports::Secret;
+        let id = ClientId::new("qbit-test").unwrap();
+        let http =
+            Arc::new(QBitClient::new("http://127.0.0.1:1", "admin", Secret::new("test")).unwrap());
+        let mirror = Arc::new(tokio::sync::Mutex::new(Mirror::new(id.clone())));
+        let sync = Arc::new(QBitSync::new(http.clone(), mirror, Intervals::default()));
+        let client = QBitDownloadClient::new(id, http, sync, None, None);
+        assert!(client.snapshot().await.is_err());
     }
 
     #[test]

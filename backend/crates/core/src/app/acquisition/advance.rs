@@ -71,6 +71,10 @@ impl Supervisor {
                 AcquisitionState::Queued => self.start(&acquisition).await?,
                 AcquisitionState::Resolving => self.resolve_step(acquisition).await?,
                 AcquisitionState::Placing => self.place_step(acquisition).await?,
+                AcquisitionState::Importing => {
+                    self.start_import(acquisition.id);
+                    false
+                }
                 _ => false,
             };
             if !again {
@@ -366,7 +370,11 @@ impl Supervisor {
         acquisition: Acquisition,
         outcome: PlacementOutcome,
     ) -> Result<bool, CoreError> {
-        let import_needed = outcome.import_needed;
+        let import_needed = outcome.import_needed
+            && self
+                .import
+                .as_ref()
+                .is_some_and(|service| service.supports(acquisition.media.as_ref()));
         let event = if import_needed {
             AcquisitionEvent::Placed
         } else {
@@ -385,6 +393,8 @@ impl Supervisor {
         if let Applied::Saved(done) = applied {
             if done.state == AcquisitionState::Completed {
                 self.after_completed(&done).await;
+            } else if done.state == AcquisitionState::Importing {
+                self.start_import(done.id.clone());
             }
         }
         Ok(false)

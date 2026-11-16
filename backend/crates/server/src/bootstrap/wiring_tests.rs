@@ -91,6 +91,60 @@ fn files_containing(dir: &Path, needle: &[u8]) -> Vec<String> {
 }
 
 #[tokio::test]
+async fn sabnzbd_config_uses_current_download_root() {
+    let dir = tempfile::tempdir().unwrap();
+    let services = services(dir.path(), 7).await;
+    let state = state(Arc::clone(&services));
+    let settings =
+        json!({"download_root": "/custom/downloads", "max_concurrent": 3, "speed_limit_kib": null});
+    assert_eq!(
+        call(
+            &state,
+            Method::PUT,
+            "/api/settings/downloads",
+            Some(settings)
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    let response = crate::emulation::sabnzbd::get_config(axum::extract::State(state))
+        .await
+        .unwrap()
+        .0;
+    assert_eq!(
+        response["config"]["misc"]["complete_dir"],
+        "/custom/downloads"
+    );
+    assert_eq!(
+        response["config"]["misc"]["download_dir"],
+        "/custom/downloads"
+    );
+}
+
+#[tokio::test]
+async fn arr_plugins_are_registered_and_secret_keys_remain_private() {
+    let dir = tempfile::tempdir().unwrap();
+    let services = services(dir.path(), 7).await;
+    let state = state(Arc::clone(&services));
+    for plugin in ["sonarr", "radarr"] {
+        let body = json!({
+            "plugin": plugin,
+            "name": plugin,
+            "enabled": true,
+            "settings": { "url": "http://localhost:8989" },
+            "secrets": { "api_key": TOKEN },
+        });
+        let (status, created) =
+            call(&state, Method::POST, "/api/plugin-instances", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        assert!(!created.to_string().contains(TOKEN));
+    }
+    assert_eq!(services.registry.library_managers().len(), 2);
+    assert!(files_containing(dir.path(), TOKEN.as_bytes()).is_empty());
+}
+
+#[tokio::test]
 async fn no_secret_is_stored_in_plaintext_anywhere_in_the_data_directory() {
     let dir = tempfile::tempdir().unwrap();
     let state = state(services(dir.path(), 7).await);
@@ -231,7 +285,8 @@ async fn plugin_types_and_unsaved_tests_are_available() {
             "plugins",
             "acquisitions",
             "catalog",
-            "search"
+            "search",
+            "library"
         ])
     );
 }
@@ -303,8 +358,8 @@ async fn the_acquisition_supervisor_runs_under_the_task_supervisor_and_stops_wit
     let app = build(&config).await.unwrap();
 
     // The health checks, the engine's progress ticker and settings follower, the
-    // acquisition supervisor, and the catalog sync.
-    assert_eq!(app.supervisor.running(), 5);
+    // acquisition supervisor, catalog sync, and qBittorrent instance watcher.
+    assert_eq!(app.supervisor.running(), 6);
     assert!(
         app.supervisor.shutdown(Duration::from_secs(5)).await,
         "every background task, the acquisition supervisor included, stops on shutdown"

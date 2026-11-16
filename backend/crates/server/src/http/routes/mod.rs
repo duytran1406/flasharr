@@ -10,6 +10,8 @@ mod auth_tests;
 pub mod capabilities;
 pub mod catalog;
 pub mod health;
+pub mod library;
+pub mod library_read;
 pub mod plugins;
 pub mod searches;
 pub mod settings;
@@ -84,7 +86,22 @@ pub fn table() -> Vec<RouteEntry> {
     entries.extend(auth_routes());
     entries.extend(catalog_routes());
     entries.extend(search_routes());
+    entries.extend(library_routes());
     entries
+}
+
+/// The library API: what Sonarr and Radarr hold (M5-5, ADR 0010).
+fn library_routes() -> Vec<RouteEntry> {
+    vec![
+        entry(Verb::Get, "/api/library/movies", library_read::movies),
+        entry(Verb::Get, "/api/library/series", library_read::series),
+        entry(
+            Verb::Get,
+            "/api/library/series/:id",
+            library_read::one_series,
+        ),
+        entry(Verb::Get, "/api/library/calendar", library_read::calendar),
+    ]
 }
 
 /// The search API: one session per search, its events on `search:<id>`.

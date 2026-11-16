@@ -153,21 +153,20 @@ impl QBitSync {
             Err(error) => {
                 *needs_full = true;
                 self.mirror.lock().await.reset();
-                drop(needs_full);
                 let delta = self
                     .mirror
                     .lock()
                     .await
                     .set_health(false, error.message().to_owned());
                 self.publish(&delta);
+                drop(needs_full);
                 return Err(error);
             }
         };
-        *needs_full = false;
-        drop(needs_full);
-
         let delta = self.mirror.lock().await.apply(sync);
+        *needs_full = false;
         self.publish(&delta);
+        drop(needs_full);
 
         // Transfer info is best effort: it does not fail a poll that succeeded.
         if let Ok(info) = self.client.transfer_info().await {

@@ -3,14 +3,15 @@
 use async_trait::async_trait;
 
 use crate::{
+    domain::time::Timestamp,
     domain::{
         media::{ExternalIds, MediaKind, MediaRef},
         CoreError,
     },
     ports::{
-        DiscoverQuery, ImportStatus, ImportTicket, LibraryItem, LibraryKind, LibraryManager,
-        MediaDetails, MediaSummary, MetadataProvider, Page, PlacedFiles, ProviderHealth,
-        ProviderStatus,
+        DiscoverQuery, ImportStatus, ImportTicket, LibraryEntry, LibraryEpisode, LibraryItem,
+        LibraryKind, LibraryManager, MediaDetails, MediaSummary, MetadataProvider, Page,
+        PlacedFiles, ProviderHealth, ProviderStatus,
     },
 };
 
@@ -69,24 +70,42 @@ impl MetadataProvider for FakeMetadataProvider {
 /// `import_status` is `Pending`.
 pub struct FakeLibraryManager {
     kind: LibraryKind,
+    /// What `all` answers; unset means an empty library.
+    pub entries: Script<Result<Vec<LibraryEntry>, CoreError>>,
+    /// What `episodes` answers; unset means the series has none.
+    pub episode_list: Script<Result<Vec<LibraryEpisode>, CoreError>>,
+    /// What `calendar` answers; unset means nothing airs.
+    pub calendar_items: Script<Result<Vec<LibraryEntry>, CoreError>>,
+    /// The TTL `cache_ttl` reports.
+    pub ttl: std::time::Duration,
     pub lookups: Script<Result<Option<LibraryItem>, CoreError>>,
     pub imports: Script<Result<ImportTicket, CoreError>>,
     pub statuses: Script<Result<ImportStatus, CoreError>>,
     pub lookup_calls: Recorder<MediaRef>,
     pub import_calls: Recorder<PlacedFiles>,
     pub status_calls: Recorder<ImportTicket>,
+    pub all_calls: Recorder<LibraryKind>,
+    pub episode_calls: Recorder<i64>,
+    pub calendar_calls: Recorder<(Timestamp, Timestamp)>,
 }
 
 impl FakeLibraryManager {
     pub fn new(kind: LibraryKind) -> Self {
         Self {
             kind,
+            entries: Script::new(),
+            episode_list: Script::new(),
+            calendar_items: Script::new(),
+            ttl: std::time::Duration::from_secs(60),
             lookups: Script::new(),
             imports: Script::new(),
             statuses: Script::new(),
             lookup_calls: Recorder::new(),
             import_calls: Recorder::new(),
             status_calls: Recorder::new(),
+            all_calls: Recorder::new(),
+            episode_calls: Recorder::new(),
+            calendar_calls: Recorder::new(),
         }
     }
 }
@@ -111,6 +130,34 @@ impl LibraryManager for FakeLibraryManager {
     async fn import_status(&self, ticket: &ImportTicket) -> Result<ImportStatus, CoreError> {
         self.status_calls.record(ticket.clone());
         self.statuses.next().unwrap_or(Ok(ImportStatus::Pending))
+    }
+
+    async fn all(&self, kind: LibraryKind) -> Result<Vec<LibraryEntry>, CoreError> {
+        self.all_calls.record(kind);
+        if kind != self.kind {
+            return Err(CoreError::invalid(
+                "the library manager was asked for the wrong kind",
+            ));
+        }
+        self.entries.next().unwrap_or_else(|| Ok(Vec::new()))
+    }
+
+    async fn episodes(&self, library_id: i64) -> Result<Vec<LibraryEpisode>, CoreError> {
+        self.episode_calls.record(library_id);
+        self.episode_list.next().unwrap_or_else(|| Ok(Vec::new()))
+    }
+
+    async fn calendar(
+        &self,
+        from: Timestamp,
+        to: Timestamp,
+    ) -> Result<Vec<LibraryEntry>, CoreError> {
+        self.calendar_calls.record((from, to));
+        self.calendar_items.next().unwrap_or_else(|| Ok(Vec::new()))
+    }
+
+    fn cache_ttl(&self) -> std::time::Duration {
+        self.ttl
     }
 }
 

@@ -175,6 +175,7 @@ impl Process {
             placement: Arc::new(flasharr_core::app::acquisition::KeepInDownloadFolder),
             bus: Arc::clone(&bus),
             clock: Arc::new(WallClock),
+            import: None,
         };
         let supervisor = Supervisor::new(
             parts,

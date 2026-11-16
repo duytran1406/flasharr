@@ -100,7 +100,7 @@ Queued → Resolving → Downloading → Placing → Importing → Completed
 |---|---|
 | `Transient` | Retry with backoff |
 | `RateLimited { retry_after }` | `Waiting` until the time given |
-| `Auth` | Fail the step and mark the provider unhealthy |
+| `Auth` | Fail the step and mark the provider unhealthy; a torrent resolver with an external next step advances after marking unhealthy (ADR 0009) |
 | `Unavailable` | Advance to the next plan step if there is one |
 | `Invalid`, `NotFound`, `Permanent` | `Failed` |
 

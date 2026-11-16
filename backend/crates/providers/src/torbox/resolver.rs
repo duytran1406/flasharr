@@ -39,6 +39,7 @@ const READY_DEADLINE: Duration = Duration::from_secs(20);
 struct Resolved {
     torrent_id: u64,
     files: Vec<super::models::TorBoxFile>,
+    started: tokio::time::Instant,
 }
 
 /// Resolves torrent locators through one TorBox account.
@@ -49,6 +50,7 @@ pub struct TorBoxResolver {
     /// always resolves the same remote item (T11). Mutex: the port is
     /// `Send + Sync` and `resolve` is async.
     state: Mutex<HashMap<String, Resolved>>,
+    links: Mutex<HashMap<String, Option<(u64, u64)>>>,
 }
 
 impl TorBoxResolver {
@@ -57,6 +59,7 @@ impl TorBoxResolver {
             id,
             client,
             state: Mutex::new(HashMap::new()),
+            links: Mutex::new(HashMap::new()),
         }
     }
 
@@ -107,12 +110,32 @@ impl TorBoxResolver {
                         Resolved {
                             torrent_id: id,
                             files: Vec::new(),
+                            started: tokio::time::Instant::now(),
                         },
                     );
                 id
             }
         };
-        let details = tokio::time::timeout(READY_DEADLINE, self.client.torrent_details(torrent_id))
+        let resolved = self
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(hash)
+            .cloned()
+            .ok_or_else(|| super::errors::not_available("TorBox torrent was released"))?;
+        if !resolved.files.is_empty() {
+            return Ok(ResolveOutcome::Ready(
+                self.links_for(torrent_id, &resolved.files).await?,
+            ));
+        }
+        let started = resolved.started;
+        let remaining = READY_DEADLINE.saturating_sub(started.elapsed());
+        if remaining.is_zero() {
+            return Err(super::errors::not_available(
+                "TorBox torrent readiness deadline expired",
+            ));
+        }
+        let details = tokio::time::timeout(remaining, self.client.torrent_details(torrent_id))
             .await
             .map_err(|_| {
                 super::errors::not_available(
@@ -120,11 +143,6 @@ impl TorBoxResolver {
                 )
             })??;
         if let Some(error) = details.terminal_error() {
-            // The remote item is dead; forget it so the next try starts fresh.
-            self.state
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .remove(hash);
             return Err(super::errors::not_available(&error));
         }
         if !details.is_ready() {
@@ -140,6 +158,7 @@ impl TorBoxResolver {
                 Resolved {
                     torrent_id,
                     files: details.files.clone(),
+                    started,
                 },
             );
         // The selection rules decide the files (T14); with no caller input,
@@ -166,6 +185,16 @@ impl TorBoxResolver {
         let mut links = Vec::with_capacity(selected.len());
         for file in &selected {
             let url = self.client.download_link(torrent_id, file.id).await?;
+            self.links
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .entry(url.clone())
+                .and_modify(|entry| {
+                    if *entry != Some((torrent_id, file.id)) {
+                        *entry = None;
+                    }
+                })
+                .or_insert(Some((torrent_id, file.id)));
             links.push(DirectLink {
                 url: flasharr_core::domain::SensitiveUrl::new(url),
                 file_name: basename(&file.name),
@@ -197,12 +226,27 @@ impl LinkResolver for TorBoxResolver {
     }
 
     async fn refresh(&self, link: &DirectLink) -> Result<DirectLink, CoreError> {
-        // TorBox links do not carry the torrent id or file id; refresh re-resolves
-        // by finding the locator whose hash we stored. The port has no locator on
-        // refresh, so the simplest correct behaviour is a fresh link with the same
-        // name and an extended expiry. A 403 later is the real refresh trigger.
+        let (torrent_id, file_id) = self
+            .links
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(link.url.expose())
+            .copied()
+            .flatten()
+            .ok_or_else(|| super::errors::not_available("TorBox link cannot be refreshed"))?;
+        let url = self.client.download_link(torrent_id, file_id).await?;
+        self.links
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(url.clone())
+            .and_modify(|entry| {
+                if *entry != Some((torrent_id, file_id)) {
+                    *entry = None;
+                }
+            })
+            .or_insert(Some((torrent_id, file_id)));
         Ok(DirectLink {
-            url: link.url.clone(),
+            url: flasharr_core::domain::SensitiveUrl::new(url),
             file_name: link.file_name.clone(),
             size_bytes: link.size_bytes,
             expires_at: Some(freshness()),
@@ -221,6 +265,10 @@ impl LinkResolver for TorBoxResolver {
         else {
             return Ok(());
         };
+        self.links
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|_, ids| ids.is_none_or(|(torrent_id, _)| torrent_id != resolved.torrent_id));
         match self.client.delete_torrent(resolved.torrent_id).await {
             Ok(()) => Ok(()),
             // Already gone, or TorBox is down: still a success (B-TOR-08).
@@ -300,6 +348,103 @@ mod tests {
             },
         };
         assert!(resolver.handles(&torrent));
+    }
+
+    #[tokio::test]
+    async fn terminal_item_remains_releasable() {
+        use axum::{
+            routing::{get, post},
+            Router,
+        };
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let deletes = Arc::new(AtomicUsize::new(0));
+        let count = deletes.clone();
+        let router = Router::new()
+            .route("/torrents/mylist", get(|| async { axum::Json(serde_json::json!({"success":true,"data":{"id":42,"download_state":"error"}})) }))
+            .route("/torrents/controltorrent", post(move || { let count = count.clone(); async move { count.fetch_add(1, Ordering::SeqCst); axum::Json(serde_json::json!({"success":true,"data":null})) } }));
+        let resolver = test_resolver(router).await;
+        let locator = test_locator();
+        resolver.state.lock().unwrap().insert(
+            resolver.hash_of(&locator).unwrap(),
+            Resolved {
+                torrent_id: 42,
+                files: vec![],
+                started: tokio::time::Instant::now(),
+            },
+        );
+        assert!(resolver.resolve(&locator).await.is_err());
+        resolver.release(&locator).await.unwrap();
+        assert_eq!(deletes.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn refresh_requests_new_link_and_rejects_unknown() {
+        use axum::{routing::get, Router};
+        let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let resolver = test_resolver(Router::new().route("/torrents/requestdl", get(move || { let count = count.clone(); async move {
+            let n = count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            axum::Json(serde_json::json!({"success":true,"data":format!("https://example.test/{n}")}))
+        }}))).await;
+        let file = super::super::models::TorBoxFile {
+            id: 7,
+            name: "movie.mkv".into(),
+            size: 10,
+            mimetype: None,
+        };
+        let old = resolver.links_for(42, &[file]).await.unwrap().remove(0);
+        let refreshed = resolver.refresh(&old).await.unwrap();
+        assert_eq!(refreshed.url.expose(), "https://example.test/1");
+        let mut unknown = old;
+        unknown.url = flasharr_core::domain::SensitiveUrl::new("https://example.test/unknown");
+        assert!(resolver.refresh(&unknown).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn pending_eventually_expires() {
+        use axum::{routing::get, Router};
+        let resolver = test_resolver(Router::new().route("/torrents/mylist", get(|| async { axum::Json(serde_json::json!({"success":true,"data":{"id":42,"download_state":"processing"}})) }))).await;
+        let locator = test_locator();
+        resolver.state.lock().unwrap().insert(
+            resolver.hash_of(&locator).unwrap(),
+            Resolved {
+                torrent_id: 42,
+                files: vec![],
+                started: tokio::time::Instant::now(),
+            },
+        );
+        assert!(matches!(
+            resolver.resolve(&locator).await.unwrap(),
+            ResolveOutcome::Pending { .. }
+        ));
+        resolver
+            .state
+            .lock()
+            .unwrap()
+            .get_mut(&resolver.hash_of(&locator).unwrap())
+            .unwrap()
+            .started -= READY_DEADLINE;
+        assert!(resolver.resolve(&locator).await.is_err());
+    }
+
+    async fn test_resolver(router: axum::Router) -> TorBoxResolver {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        TorBoxResolver::new(
+            ProviderId::new("torbox").unwrap(),
+            Arc::new(TorBoxClient::with_base(&format!("http://{addr}"), test_secret("k")).unwrap()),
+        )
+    }
+
+    fn test_locator() -> Locator {
+        Locator::Torrent {
+            info_hash: Some(InfoHash::parse("abcdef0123456789abcdef0123456789abcdef01").unwrap()),
+            source: TorrentSource::Magnet {
+                uri: flasharr_core::domain::SensitiveUrl::new(
+                    "magnet:?xt=urn:btih:abcdef0123456789abcdef0123456789abcdef01",
+                ),
+            },
+        }
     }
 
     use flasharr_core::ports::Secret;

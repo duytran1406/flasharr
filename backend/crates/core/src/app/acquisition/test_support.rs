@@ -125,6 +125,7 @@ impl Harness {
             placement: placement.clone(),
             bus: bus.clone(),
             clock: clock.clone(),
+            import: None,
         };
         let supervisor = Supervisor::new(parts, test_config());
         let service =

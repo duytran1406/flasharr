@@ -388,6 +388,13 @@ async fn an_unavailable_step_hands_over_to_the_next_one_and_releases_the_remote_
         },
     ])
     .unwrap();
+    stored
+        .files
+        .push(crate::domain::acquisition::AcquisitionFile {
+            name: "old.mkv".into(),
+            size_bytes: Some(10),
+            placed_path: None,
+        });
     harness
         .repo
         .save_if_state(&stored, S::Queued)
@@ -403,6 +410,7 @@ async fn an_unavailable_step_hands_over_to_the_next_one_and_releases_the_remote_
     let after = harness.get(&id).await;
     assert_eq!(after.state, S::Downloading);
     assert_eq!(after.plan.current_index(), 1);
+    assert!(after.files.is_empty());
     assert_eq!(
         after.plan.steps()[0].status,
         StepStatus::Failed {
@@ -419,6 +427,117 @@ async fn an_unavailable_step_hands_over_to_the_next_one_and_releases_the_remote_
         after.plan.current().unwrap().remote_id.as_deref(),
         Some(id.as_str())
     );
+}
+
+#[tokio::test]
+async fn torrent_resolver_auth_advances_and_reports_unhealthy() {
+    let harness = Harness::new();
+    let second = Arc::new(FakeDownloadClient::new(ClientId::new("client-2").unwrap()));
+    harness
+        .providers
+        .set_clients(vec![harness.client.clone(), second.clone()]);
+    let id = harness.create().await.id;
+    let mut stored = harness.get(&id).await;
+    stored.locator = crate::domain::locator::Locator::Torrent {
+        info_hash: None,
+        source: crate::domain::locator::TorrentSource::Magnet {
+            uri: crate::domain::locator::SensitiveUrl::new(
+                "magnet:?xt=urn:btih:abcdef0123456789abcdef0123456789abcdef01",
+            ),
+        },
+    };
+    stored.plan = Plan::new(vec![
+        Executor::Engine {
+            client: ClientId::new(ENGINE).unwrap(),
+            resolver: ProviderId::new(RESOLVER).unwrap(),
+        },
+        Executor::External {
+            client: ClientId::new("client-2").unwrap(),
+        },
+    ])
+    .unwrap();
+    harness
+        .repo
+        .save_if_state(&stored, S::Queued)
+        .await
+        .unwrap();
+    let mut events = harness.listen();
+    harness
+        .resolver
+        .resolves
+        .push(Err(CoreError::auth("Credentials refused.")));
+    harness.supervisor.advance(&id).await.unwrap();
+    let after = harness.get(&id).await;
+    assert_eq!(after.state, S::Downloading);
+    assert_eq!(after.plan.current_index(), 1);
+    assert_eq!(after.plan.fallback_reason(), Some("Credentials refused."));
+    assert_eq!(harness.resolver.release_calls.count(), 1);
+    assert_eq!(second.submit_calls.count(), 1);
+    assert!(drain(&mut events).iter().any(|event| matches!(event,
+        DomainEvent::ProviderStatusChanged { instance, healthy: false, .. } if instance == RESOLVER
+    )));
+}
+
+#[tokio::test]
+async fn torrent_resolver_auth_without_fallback_fails_and_reports_unhealthy() {
+    let harness = Harness::new();
+    let id = harness.create().await.id;
+    let mut stored = harness.get(&id).await;
+    stored.locator = crate::domain::locator::Locator::Torrent {
+        info_hash: None,
+        source: crate::domain::locator::TorrentSource::Magnet {
+            uri: crate::domain::locator::SensitiveUrl::new(
+                "magnet:?xt=urn:btih:abcdef0123456789abcdef0123456789abcdef01",
+            ),
+        },
+    };
+    harness
+        .repo
+        .save_if_state(&stored, S::Queued)
+        .await
+        .unwrap();
+    let mut events = harness.listen();
+    harness
+        .resolver
+        .resolves
+        .push(Err(CoreError::auth("Credentials refused.")));
+    harness.supervisor.advance(&id).await.unwrap();
+    let after = harness.get(&id).await;
+    assert_eq!(after.state, S::Failed);
+    assert_eq!(after.plan.current_index(), 0);
+    assert_eq!(harness.client.submit_calls.count(), 0);
+    assert!(drain(&mut events).iter().any(|event| matches!(event,
+        DomainEvent::ProviderStatusChanged { instance, healthy: false, .. } if instance == RESOLVER
+    )));
+}
+
+#[tokio::test]
+async fn old_client_events_cannot_finish_a_fallback_step() {
+    let harness = Harness::new();
+    let id = harness.downloading().await.id;
+    let mut stored = harness.get(&id).await;
+    let mut plan = Plan::new(vec![
+        Executor::Engine {
+            client: ClientId::new("old-client").unwrap(),
+            resolver: ProviderId::new(RESOLVER).unwrap(),
+        },
+        Executor::External {
+            client: ClientId::new(ENGINE).unwrap(),
+        },
+    ])
+    .unwrap();
+    assert!(plan.advance("unavailable"));
+    plan.current_mut().unwrap().remote_id = Some(id.to_string());
+    stored.plan = plan;
+    harness
+        .repo
+        .save_if_state(&stored, S::Downloading)
+        .await
+        .unwrap();
+    let mut stale = harness.item(&id, ClientItemState::Finished, 1_000);
+    stale.reference.client = ClientId::new("old-client").unwrap();
+    harness.report(stale).await;
+    assert_eq!(harness.state(&id).await, S::Downloading);
 }
 
 #[tokio::test]
@@ -496,6 +615,21 @@ async fn reports_about_jobs_we_do_not_know_are_ignored() {
         .await
         .unwrap();
     assert_eq!(harness.client.control_calls.count(), 0);
+}
+
+#[tokio::test]
+async fn placement_completes_when_no_library_manager_is_configured() {
+    let harness = Harness::new();
+    let placing = harness.insert("no-manager", S::Placing, Some("job")).await;
+    harness
+        .placement
+        .results
+        .push(Ok(crate::app::acquisition::PlacementOutcome {
+            import_needed: true,
+            files: vec![],
+        }));
+    harness.supervisor.advance(&placing.id).await.unwrap();
+    assert_eq!(harness.state(&placing.id).await, S::Completed);
 }
 
 #[tokio::test]

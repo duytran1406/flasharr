@@ -1,0 +1,10 @@
+[
+  {
+    "id": 42,
+    "monitored": true,
+    "statistics": {
+      "episodeFileCount": 3
+    },
+    "path": "/tv/Example Show"
+  }
+]

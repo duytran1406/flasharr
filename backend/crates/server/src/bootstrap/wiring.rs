@@ -68,6 +68,11 @@ pub async fn build(config: &ServerConfig) -> Result<App, CoreError> {
     let store = Store::open(&config.data_dir).await?;
     let key = SecretKey::load(&config.data_dir)?;
     let services = Arc::new(config_services_on(store.clone(), key.clone(), demo_enabled()).await?);
+    super::qbit_tasks::start(
+        &supervisor,
+        Arc::clone(&services.registry),
+        Arc::clone(&services.bus),
+    );
     start_health_checks(&supervisor, Arc::clone(&services.health));
     let engine = start_engine(&supervisor, &services)?;
     let acquisitions = start_acquisitions(&supervisor, &store, &services, engine);
@@ -92,12 +97,26 @@ pub async fn build(config: &ServerConfig) -> Result<App, CoreError> {
         )
         .with_registry(Arc::clone(&services.registry)),
     );
+    // M5-5: the library API reads through the same managers import uses.
+    let library = {
+        let managers = services.registry.library_managers();
+        (!managers.is_empty()).then(|| {
+            Arc::new(flasharr_core::app::library::LibraryService::new(
+                flasharr_core::app::library::LibraryParts {
+                    libraries: managers,
+                    acquisitions: Arc::new(SqliteAcquisitionRepo::new(store.clone())),
+                    clock: Arc::new(SystemClock),
+                },
+            ))
+        })
+    };
     let state = AppState::new(sessions, capabilities())
         .with_config(services)
         .with_auth(auth, client_options)
         .with_acquisitions(acquisitions)
         .with_catalog(catalog)
         .with_searches(searches)
+        .with_library_if(library)
         .with_tasks(supervisor.clone())
         .with_ws(WsSettings {
             allowed_origins: config.cors_origins.clone(),
@@ -232,6 +251,23 @@ fn start_acquisitions(
         Arc::clone(&services.registry),
         vec![engine as Arc<dyn DownloadClient>],
     );
+    // Every configured manager, so a movie goes to Radarr and a series to
+    // Sonarr even when both are set up.
+    let libraries = services.registry.library_managers();
+    let import = if libraries.is_empty() {
+        None
+    } else {
+        Some(Arc::new(
+            flasharr_core::app::import::service::ImportService::new(
+                flasharr_core::app::import::service::ImportParts {
+                    repo: Arc::clone(&repo),
+                    libraries,
+                    clock: Arc::new(SystemClock),
+                    bus: Arc::clone(&services.bus),
+                },
+            ),
+        ))
+    };
     let parts = PipelineParts {
         repo,
         providers: Arc::new(providers),
@@ -241,6 +277,7 @@ fn start_acquisitions(
         )),
         bus: Arc::clone(&services.bus),
         clock: Arc::new(SystemClock),
+        import,
     };
     let pipeline = Supervisor::new(parts, PipelineConfig::default());
     let runner = Arc::clone(&pipeline);
@@ -268,6 +305,8 @@ fn plugin_descriptors(
 ) -> Vec<PluginDescriptor> {
     let mut descriptors = vec![
         flasharr_providers::fshare::descriptor(),
+        flasharr_providers::arr::descriptor::sonarr(),
+        flasharr_providers::arr::descriptor::radarr(),
         flasharr_providers::prowlarr::descriptor(),
         flasharr_providers::stremio::descriptor(),
         flasharr_providers::tmdb::descriptor(Arc::clone(&cache)),
@@ -388,6 +427,7 @@ fn capabilities() -> Vec<String> {
         "acquisitions".to_owned(),
         "catalog".to_owned(),
         "search".to_owned(),
+        "library".to_owned(),
     ]
 }
 

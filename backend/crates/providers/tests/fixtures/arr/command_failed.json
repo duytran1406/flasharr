@@ -1,0 +1,6 @@
+{
+  "id": 125,
+  "name": "RescanSeries",
+  "status": "failed",
+  "message": "Series not found on disk"
+}

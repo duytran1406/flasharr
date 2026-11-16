@@ -13,6 +13,13 @@ mod placement;
 mod plan;
 mod step;
 
+pub mod confirm;
+pub mod service;
+
+#[cfg(test)]
+mod confirm_tests;
+#[cfg(test)]
+mod service_tests;
 #[cfg(test)]
 mod test_support;
 

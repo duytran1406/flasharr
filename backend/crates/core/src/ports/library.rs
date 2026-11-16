@@ -1,10 +1,13 @@
 //! Library managers: Sonarr and Radarr.
 
+use std::time::Duration;
+
 use async_trait::async_trait;
 
 use crate::domain::{
     ids::AcquisitionId,
     media::{MediaRef, Target},
+    time::Timestamp,
     CoreError,
 };
 
@@ -49,6 +52,39 @@ pub enum ImportStatus {
     Failed { message: String },
 }
 
+/// One title in the library, as a list shows it (ADR 0010).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibraryEntry {
+    /// The manager's own id for the series or movie.
+    pub library_id: i64,
+    pub kind: LibraryKind,
+    pub title: String,
+    pub year: Option<u16>,
+    pub monitored: bool,
+    /// True when the manager has at least one file for it.
+    pub has_file: bool,
+    /// The manager's folder for this title.
+    pub path: Option<String>,
+    /// Series only.
+    pub season_count: Option<u32>,
+    /// Series only: how many episodes have a file.
+    pub episode_file_count: Option<u32>,
+    /// Movies only.
+    pub runtime_minutes: Option<u32>,
+    /// When the next episode airs, or when the movie came out.
+    pub air_date: Option<Timestamp>,
+}
+
+/// One episode of a series (ADR 0010).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibraryEpisode {
+    pub season: u32,
+    pub episode: u32,
+    pub title: String,
+    pub air_date: Option<Timestamp>,
+    pub has_file: bool,
+}
+
 /// One configured library manager.
 #[async_trait]
 pub trait LibraryManager: Send + Sync {
@@ -66,4 +102,21 @@ pub trait LibraryManager: Send + Sync {
     /// Where an import stands. Read-only. An upgrade counts as imported only when
     /// the new file replaced the old one, not because a file already existed.
     async fn import_status(&self, ticket: &ImportTicket) -> Result<ImportStatus, CoreError>;
+
+    /// The whole library of one kind. `kind` must be this manager's own; a
+    /// mismatch is an error, never an empty list (ADR 0010).
+    async fn all(&self, kind: LibraryKind) -> Result<Vec<LibraryEntry>, CoreError>;
+
+    /// The episodes of one series. A movie manager has none.
+    async fn episodes(&self, library_id: i64) -> Result<Vec<LibraryEpisode>, CoreError>;
+
+    /// Titles airing (or releasing) between `from` and `to`, inclusive.
+    async fn calendar(
+        &self,
+        from: Timestamp,
+        to: Timestamp,
+    ) -> Result<Vec<LibraryEntry>, CoreError>;
+
+    /// How long a caller may hold a list from this manager before asking again.
+    fn cache_ttl(&self) -> Duration;
 }

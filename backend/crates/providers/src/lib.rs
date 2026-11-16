@@ -22,6 +22,7 @@
 //!   credentials, tokens, emails or session ids; one live test marked
 //!   `#[ignore]` that reads credentials from the environment.
 
+pub mod arr;
 pub mod common;
 pub mod fshare;
 pub mod prowlarr;

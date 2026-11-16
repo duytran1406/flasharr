@@ -71,6 +71,21 @@ impl Supervisor {
         acquisition: Acquisition,
         item: &ClientItem,
     ) -> Result<Flow, CoreError> {
+        let Some(step) = acquisition.plan.current() else {
+            return Ok(Flow::Done);
+        };
+        let client = match &step.executor {
+            crate::domain::plan::Executor::Engine { client, .. }
+            | crate::domain::plan::Executor::External { client } => client,
+        };
+        if client != &item.reference.client
+            || step
+                .remote_id
+                .as_ref()
+                .is_some_and(|id| id != &item.reference.remote_id)
+        {
+            return Ok(Flow::Done);
+        }
         match acquisition.state {
             AcquisitionState::Resolving => self.adopt_job(acquisition, item).await,
             AcquisitionState::Downloading => {

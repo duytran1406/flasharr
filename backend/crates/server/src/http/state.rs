@@ -66,6 +66,9 @@ pub struct AppState {
     pub searches: Option<Arc<SearchService>>,
     /// The running searches and the topics the sockets watch.
     pub search_runs: Arc<SearchRuns>,
+    /// The library service: what Sonarr and Radarr hold, marked with in-flight
+    /// acquisitions. `None` only in tests that do not need it.
+    pub library: Option<Arc<flasharr_core::app::library::LibraryService>>,
 }
 
 impl AppState {
@@ -85,6 +88,7 @@ impl AppState {
             catalog: None,
             searches: None,
             search_runs: Arc::new(SearchRuns::default()),
+            library: None,
         }
     }
 
@@ -138,6 +142,36 @@ impl AppState {
     pub fn with_searches(mut self, searches: Arc<SearchService>) -> Self {
         self.searches = Some(searches);
         self
+    }
+
+    /// Attaches the library service when this build has managers.
+    pub fn with_library_if(
+        self,
+        library: Option<Arc<flasharr_core::app::library::LibraryService>>,
+    ) -> Self {
+        match library {
+            Some(library) => self.with_library(library),
+            None => self,
+        }
+    }
+
+    /// Attaches the library service (M5-5).
+    pub fn with_library(
+        mut self,
+        library: Arc<flasharr_core::app::library::LibraryService>,
+    ) -> Self {
+        self.library = Some(library);
+        self
+    }
+
+    /// The library service, or `503 unavailable` if this build has none.
+    pub fn library(&self) -> Result<&Arc<flasharr_core::app::library::LibraryService>, ApiError> {
+        self.library.as_ref().ok_or_else(|| {
+            ApiError::new(
+                ErrorCode::Unavailable,
+                "The library is not available in this build.",
+            )
+        })
     }
 
     /// The settings and plugin services, or `503 unavailable` when this state

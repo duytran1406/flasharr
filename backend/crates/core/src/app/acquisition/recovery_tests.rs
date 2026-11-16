@@ -90,8 +90,142 @@ async fn seed_every_unfinished_state(harness: &Harness) {
     ]));
 }
 
+/// The media a stored import is for; its kind picks the library manager.
+fn movie() -> crate::domain::media::MediaRef {
+    crate::domain::media::MediaRef {
+        kind: crate::domain::media::MediaKind::Movie,
+        ids: crate::domain::media::ExternalIds {
+            tmdb: Some(550),
+            ..Default::default()
+        },
+        title: "Fight Club".into(),
+        year: Some(1999),
+    }
+}
+
 async fn state_of(harness: &Harness, id: &str) -> S {
     harness.state(&AcquisitionId::new(id).unwrap()).await
+}
+
+#[tokio::test]
+async fn restart_drives_stored_import_against_manager() {
+    use crate::app::{
+        acquisition::{PipelineConfig, PipelineParts, Supervisor},
+        import::service::{ImportParts, ImportService},
+    };
+    use crate::ports::{ImportStatus, LibraryKind};
+    use crate::testing::FakeLibraryManager;
+    let harness = Harness::new();
+    let acq = harness
+        .insert("resume-import", S::Importing, Some("job"))
+        .await;
+    let mut stored = acq.clone();
+    stored.plan.post_mut().import = StepStatus::Waiting {
+        until: Timestamp(0),
+        reason: "v1:ticket-123:0:0".into(),
+    };
+    // Import confirmation picks the manager by media kind, so a stored import
+    // always has its media.
+    stored.media = Some(movie());
+    harness
+        .repo
+        .save_if_state(&stored, S::Importing)
+        .await
+        .unwrap();
+    let library = Arc::new(FakeLibraryManager::new(LibraryKind::Radarr));
+    library.statuses.push(Ok(ImportStatus::Imported));
+    let import = Arc::new(ImportService::new(ImportParts {
+        repo: harness.repo.clone(),
+        libraries: vec![library.clone()],
+        clock: harness.clock.clone(),
+        bus: harness.bus.clone(),
+    }));
+    let supervisor = Supervisor::new(
+        PipelineParts {
+            repo: harness.repo.clone(),
+            providers: harness.providers.clone(),
+            placement: harness.placement.clone(),
+            bus: harness.bus.clone(),
+            clock: harness.clock.clone(),
+            import: Some(import),
+        },
+        PipelineConfig::default(),
+    );
+    let (stop, stopped) = tokio::sync::oneshot::channel();
+    let runner = tokio::spawn(supervisor.run(async {
+        let _ = stopped.await;
+    }));
+    tokio::time::timeout(secs(2), async {
+        loop {
+            if harness.state(&acq.id).await == S::Completed {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let _ = stop.send(());
+    runner.await.unwrap();
+    assert_eq!(library.import_calls.count(), 0);
+    assert_eq!(library.status_calls.count(), 1);
+}
+
+#[tokio::test]
+async fn shutdown_stops_pending_import_workers() {
+    use crate::app::{
+        acquisition::{PipelineConfig, PipelineParts, Supervisor},
+        import::service::{ImportParts, ImportService},
+    };
+    use crate::ports::LibraryKind;
+    use crate::testing::FakeLibraryManager;
+    let harness = Harness::new();
+    let acq = harness
+        .insert("pending-import", S::Importing, Some("job"))
+        .await;
+    let mut stored = acq.clone();
+    stored.plan.post_mut().import = StepStatus::Waiting {
+        until: Timestamp(0),
+        reason: "v1:ticket-123:0:1000000".into(),
+    };
+    stored.media = Some(movie());
+    harness
+        .repo
+        .save_if_state(&stored, S::Importing)
+        .await
+        .unwrap();
+    let library = Arc::new(FakeLibraryManager::new(LibraryKind::Radarr));
+    let import = Arc::new(ImportService::new(ImportParts {
+        repo: harness.repo.clone(),
+        libraries: vec![library.clone()],
+        clock: harness.clock.clone(),
+        bus: harness.bus.clone(),
+    }));
+    let supervisor = Supervisor::new(
+        PipelineParts {
+            repo: harness.repo.clone(),
+            providers: harness.providers.clone(),
+            placement: harness.placement.clone(),
+            bus: harness.bus.clone(),
+            clock: harness.clock.clone(),
+            import: Some(import),
+        },
+        PipelineConfig::default(),
+    );
+    let (stop, stopped) = tokio::sync::oneshot::channel();
+    let runner = tokio::spawn(supervisor.clone().run(async {
+        let _ = stopped.await;
+    }));
+    tokio::time::timeout(secs(2), async {
+        while library.status_calls.count() == 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    stop.send(()).unwrap();
+    runner.await.unwrap();
+    assert_eq!(supervisor.confirm_pending_imports(), 0);
 }
 
 #[tokio::test]
@@ -105,7 +239,7 @@ async fn a_restart_continues_an_acquisition_in_every_unfinished_state() {
         report,
         RecoveryReport {
             examined: 12,
-            advanced: 3,
+            advanced: 4,
             followed: 4,
             resubmitted: 1,
             waiting: 2,

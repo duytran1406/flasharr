@@ -15,7 +15,7 @@
 use std::{
     collections::{HashMap, HashSet},
     future::Future,
-    sync::{Arc, Mutex, PoisonError},
+    sync::{Arc, Mutex, PoisonError, Weak},
     time::Duration,
 };
 
@@ -29,7 +29,10 @@ use super::{
     failure::RetryPolicy, placement::PlacementStep, progress::ProgressBuffer, providers::Providers,
 };
 use crate::{
-    app::events::EventBus,
+    app::{
+        events::EventBus,
+        import::{confirm::HookTx, service::ImportService},
+    },
     domain::{
         acquisition::{transition, Acquisition, AcquisitionEvent, AcquisitionState},
         event::{DomainEvent, Progress, Topic},
@@ -47,6 +50,10 @@ pub struct PipelineParts {
     pub placement: Arc<dyn PlacementStep>,
     pub bus: Arc<EventBus>,
     pub clock: Arc<dyn Clock>,
+    /// Drives the `Importing` phase with Sonarr or Radarr. `None` when no library
+    /// manager is configured, in which case placement completes the acquisition
+    /// (spec `placement-import.md` rule 13).
+    pub import: Option<Arc<ImportService>>,
 }
 
 /// Timings and labels. The defaults are for production; tests shorten them.
@@ -89,6 +96,12 @@ pub struct Supervisor {
     pub(super) repo: Arc<dyn AcquisitionRepo>,
     pub(super) providers: Arc<dyn Providers>,
     pub(super) placement: Arc<dyn PlacementStep>,
+    pub(super) import: Option<Arc<ImportService>>,
+    import_hooks: Mutex<HashMap<AcquisitionId, HookTx>>,
+    import_shutdown: tokio::sync::watch::Sender<bool>,
+    /// A weak self-reference, so an import running alongside the loop can wake the
+    /// supervisor to clean up when it finishes.
+    me: Weak<Supervisor>,
     bus: Arc<EventBus>,
     clock: Arc<dyn Clock>,
     pub(super) config: PipelineConfig,
@@ -104,11 +117,16 @@ impl Supervisor {
     /// A supervisor that does nothing until [`Supervisor::run`] is started.
     pub fn new(parts: PipelineParts, config: PipelineConfig) -> Arc<Self> {
         let (wake_tx, wake_rx) = mpsc::unbounded_channel();
+        let (import_shutdown, _) = tokio::sync::watch::channel(false);
         let now = parts.clock.now();
-        Arc::new(Self {
+        Arc::new_cyclic(|me| Self {
             repo: parts.repo,
             providers: parts.providers,
             placement: parts.placement,
+            import: parts.import,
+            import_hooks: Mutex::new(HashMap::new()),
+            import_shutdown,
+            me: me.clone(),
             bus: parts.bus,
             clock: parts.clock,
             config,
@@ -125,6 +143,62 @@ impl Supervisor {
     pub fn wake(&self, id: &AcquisitionId) {
         // An error only means the loop is not running (tests).
         let _ = self.wake_tx.send(id.clone());
+    }
+
+    /// Fires the import hook for one acquisition and wakes the supervisor to drive
+    /// it through the import confirmation. The hook must exist (the acquisition
+    /// must be in the `Importing` state for this to be called), otherwise it does
+    /// nothing.
+    pub fn fire_import_hook(&self, id: &AcquisitionId) {
+        let hooks = lock(&self.import_hooks);
+        if let Some(tx) = hooks.get(id) {
+            // A monotonically increasing tick; the value is not read, only the change.
+            tx.send_modify(|tick| *tick = tick.wrapping_add(1));
+        }
+        self.wake(id);
+    }
+
+    /// Tells every running import to check now rather than at its next timer.
+    ///
+    /// A library manager calls this when it has imported something; it cannot say
+    /// which acquisition, so every pending import polls. Returns how many were
+    /// signalled.
+    pub fn confirm_pending_imports(&self) -> usize {
+        let hooks = lock(&self.import_hooks);
+        for tx in hooks.values() {
+            tx.send_modify(|tick| *tick = tick.wrapping_add(1));
+        }
+        hooks.len()
+    }
+
+    pub(super) fn start_import(&self, id: AcquisitionId) {
+        let Some(service) = &self.import else {
+            tracing::warn!(acquisition = %id, "cannot import without a library manager");
+            return;
+        };
+        let (hook_tx, hook_rx) = crate::app::import::confirm::hook_channel();
+        {
+            let mut hooks = lock(&self.import_hooks);
+            if hooks.contains_key(&id) {
+                return;
+            }
+            hooks.insert(id.clone(), hook_tx);
+        }
+        let service = Arc::clone(service);
+        let mut shutdown = self.import_shutdown.subscribe();
+        let me = self.me.clone();
+        tokio::spawn(async move {
+            let result = tokio::select! {
+                result = service.run(&id, Some(hook_rx)) => Some(result),
+                _ = shutdown.wait_for(|stopping| *stopping) => None,
+            };
+            if let Some(supervisor) = me.upgrade() {
+                if let Some(Err(error)) = result {
+                    tracing::warn!(acquisition = %id, %error, "import worker failed");
+                }
+                let _ = lock(&supervisor.import_hooks).remove(&id);
+            }
+        });
     }
 
     pub(super) fn now(&self) -> Timestamp {
@@ -353,7 +427,11 @@ impl Supervisor {
         tokio::pin!(shutdown);
         loop {
             tokio::select! {
-                () = &mut shutdown => break,
+                () = &mut shutdown => {
+                    self.import_shutdown.send_replace(true);
+                    lock(&self.import_hooks).clear();
+                    break;
+                },
                 Some(id) = wake_rx.recv() => in_flight.push(Arc::clone(&self).drive(id)),
                 Some(event) = streams.next() => {
                     if let Err(error) = self.on_client_event(event).await {

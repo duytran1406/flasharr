@@ -190,6 +190,7 @@ fn service_with(handles: fn(&Locator) -> bool) -> AcquisitionService {
         placement: harness.placement.clone(),
         bus: harness.bus.clone(),
         clock: harness.clock.clone(),
+        import: None,
     };
     let supervisor = Supervisor::new(parts, test_config());
     AcquisitionService::new(supervisor, Arc::new(SequentialIds::new("acq")))

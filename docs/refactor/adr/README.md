@@ -14,3 +14,5 @@ After M1-2 freezes the port signatures, a change to anything recorded here needs
 | [0006](0006-settings-and-secrets.md) | Typed settings sections and encrypted secrets |
 | [0007](0007-plugin-registry.md) | Plugin descriptors, configured instances, the registry |
 | [0008](0008-ports.md) | Ports as frozen in M1-2, and how they differ from the sketch |
+| [0009](0009-torrent-auth-fallback.md) | Torrent resolver authentication fallback |
+| [0010](0010-library-read-methods.md) | Library read methods on `LibraryManager` (M5-5) |

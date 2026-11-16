@@ -182,6 +182,7 @@ impl Process {
             placement: Arc::new(KeepInDownloadFolder),
             bus: Arc::new(EventBus::new(256, 256)),
             clock: Arc::new(WallClock),
+            import: None,
         };
         let config = PipelineConfig {
             tick: Duration::from_millis(50),

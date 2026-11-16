@@ -2,6 +2,8 @@
 
 What each milestone's checks found, and every change made to the plan along the way. Newest milestone at the bottom.
 
+**M5 in progress (2026-11-16):** SABnzbd non-multipart POSTs dispatch like GETs; assumption: API-key authentication remains mandatory before mode handling. Regressions: `post_without_multipart_still_authenticates`, `configured_https_public_url_is_not_prefixed_with_http`, `pagination_keeps_total_and_caps_page_size`, and `sabnzbd_config_uses_current_download_root` passed in `flasharr-server` library tests. SABnzbd complete and incomplete directories both report the configured download root; the engine does not configure a separate incomplete directory. Placement completes without an import when no library manager is configured (spec rule 13). Newznab links retain media IDs and episode metadata; movie uploads retain the movie target. HTTP trace spans omit query strings to avoid recording API keys. Import confirmation implemented in Sonarr and Radarr adapters via per-episode `hasFile` / per-movie `hasFile` checks; baseline file IDs recorded before requesting the import (spec rule 45: an existing file alone is not proof this download was imported). Recovery schedules saved imports independently of download-client availability; a fake manager confirms a saved ticket without a second request. Shutdown signals pending import workers. Manager selection remains unfinished; API types current; architecture guard passed. Library API (M5-5): `GET /api/library/movies`, `/series`, `/series/:id/episodes`, `/calendar`, and `LibraryManager::{all, episodes, calendar, cache_ttl}` implemented for Sonarr and Radarr; items include their acquisition state. `LibraryStore` and public route test added. `library.svelte.ts` observes acquisition events. Capability `"library"` appears in `/api/capabilities` when at least one manager is configured. M5-5 exits with `arr.ts` still imported by 20 legacy files. `scripts/check-all.sh --frontend`: clippy clean; 1,190 Rust tests passed, one ignored (`CARGO_INCREMENTAL=0`); frontend check/lint/build ok; 93 frontend tests passed. M5 is not complete; manager selection, tracker preservation and staging acceptance remain open.
+
 ## M0. Ground rules
 
 Run 2026-11-10 and 2026-11-11 by the main session, without the user (decision D10).
@@ -582,12 +584,11 @@ shows the chooser only when an enabled qBittorrent instance and the enabled
 debrid instance that reported the hit both exist; the cached path is
 preselected. The chooser is a native radio group inside a `fieldset`.
 
-*Assumption (recorded here as the task asks):* the frontend infers "this row
-is a torrent" from "the cache check reported it cached". M4's cache fan-out
-only ever sends torrent info hashes (`fanout.rs::run_cache_checks`), so a
-`Cached` state implies a torrent locator. No `is_torrent` field was added to
-`SearchRowDto` for that reason. If a later milestone marks non-torrent rows
-cached, the chooser must gate on a positive torrent flag instead.
+*Chooser assumption, not proven:* the frontend infers a torrent from a cached
+row. `SearchSession::torrent_hashes` collects any candidate's `info_hash`
+without checking its locator, and cache updates use the same hash. A cached
+row therefore does not itself prove a torrent locator; the chooser needs an
+explicit path-availability signal before this assumption can be relied on.
 
 `cache.provider` is the plugin instance id (TorBox's descriptor builds
 `ProviderId::new(config.id)`), not a `torbox:<instance>` composite, which is
@@ -616,25 +617,35 @@ gains a `TorrentPatch` companion that merges only the present fields, and the
 mirror keeps the merged `Torrent` beside the item. Test
 `partial_delta_merges_with_existing_fields` fails against the old `apply`.
 
-**Known remaining gaps (not part of M4's exit criteria, recorded so they are
-not lost).**
+**Corrections and remaining M4 blockers.**
 
-- A restart resumes from the current step's beginning. The executor snapshot
-  is written but not read at startup, so a restart during the qBittorrent step
-  re-submits to the same client (the tag makes it adopt the existing torrent)
-  but cannot skip an already-failed TorBox step, and the "fell back" note is
-  lost. Recommended for M5.
-- `TorBoxResolver::resolve` turns an `Unavailable` error into
-  `ResolveOutcome::Pending { retry_after: 0 }`, which the planner treats as
-  "wait and ask again" rather than "fall back". A TorBox cache miss therefore
-  spins instead of advancing to qBittorrent, which is A-M4-4's scenario. This
-  is a correctness bug for the fallback path and must be fixed before M4-8.
-- TorBox remote torrent ids are held in memory only, so a restart re-creates
-  the remote item instead of recovering it (T22's leak, in part), and
-  `refresh` returns the same URL.
+- `TorBoxResolver::resolve` now propagates `Unavailable`; the prior claim that
+  it still converts it to `Pending` was stale at commit time.
+- Restart and fallback persistence require end-to-end verification; the earlier
+  claim that the current plan step and fallback note are necessarily lost was
+  not established. M4 explicitly requires restart on either path (A-M4-5).
+- TorBox remote torrent IDs and refreshed-link mappings are held only in memory;
+  restart can create another item and lose the mapping needed for refresh.
+  Follow-up code requests a fresh URL and preserves terminal IDs for cleanup,
+  but durable remote recovery and external placement still need verification.
+- The initial poller wiring starts only instances present at process startup;
+  the current uncommitted follow-up adds lifecycle handling.
+- The user chose fallback on torrent resolver `Auth` when an external next step
+  exists; ADR 0009 records the exception. An invalid-key staging run still needs
+  verification; without a cached search hit, an invalid key alone cannot build
+  the cached-first plan.
+- External torrent discovery currently scans the content path's parent using
+  the frozen `FileOps` interface. Large or unreadable sibling trees may make
+  discovery slow or fail; do not treat it as verified against real staging data.
 
-**Gate.** `scripts/check-all.sh --frontend`: clippy clean, 999 Rust tests pass,
-API types up to date, architecture ok, svelte-check 0 errors, lint clean, build
-ok, 93 vitest tests. 65 qBittorrent provider tests, including the two new
-regression tests.
+**Gate at commit `875dd31`.** `scripts/check-all.sh --frontend`: clippy clean,
+999 Rust tests pass, API types up to date, architecture ok, svelte-check 0
+errors, lint clean, build ok, 93 vitest tests. Passing gates did not establish
+staging acceptance or rule out the runtime gaps above.
+
+**Follow-up local gate.** `scripts/check-all.sh --frontend`: clippy clean,
+1,012 Rust tests passed, 1 ignored, API types and architecture checks passed,
+frontend check, lint and build passed, 93 frontend tests passed. Earlier full
+runs hit the timing-sensitive engine concurrency test; it passed in isolation
+and in this full run. M4 staging acceptance remains unrun.
 

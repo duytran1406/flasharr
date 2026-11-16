@@ -37,7 +37,8 @@ pub use clock::{Clock, IdGenerator};
 pub use files::{FileOps, LinkKind};
 pub use health::{ProviderHealth, ProviderStatus};
 pub use library::{
-    ImportStatus, ImportTicket, LibraryItem, LibraryKind, LibraryManager, PlacedFiles,
+    ImportStatus, ImportTicket, LibraryEntry, LibraryEpisode, LibraryItem, LibraryKind,
+    LibraryManager, PlacedFiles,
 };
 pub use metadata::{DiscoverQuery, MediaDetails, MediaSummary, MetadataProvider, Page, SeasonInfo};
 pub use metadata_cache::MetadataCache;
