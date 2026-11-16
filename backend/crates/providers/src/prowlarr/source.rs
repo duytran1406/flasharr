@@ -184,6 +184,11 @@ impl ProwlarrSource {
         if pending.is_empty() {
             return;
         }
+        tracing::warn!(
+            pending = pending.len(),
+            total = candidates.len(),
+            "DIAG hash probes starting"
+        );
         let probes = pending.into_iter().map(|(index, reference)| {
             let client = self.client.clone();
             let refs = self.refs.clone();
@@ -203,7 +208,25 @@ impl ProwlarrSource {
                         ),
                     )
                     .await;
-                    if let Ok(Ok(Some(magnet))) = peeked {
+                    let magnet = match peeked {
+                        Ok(Ok(Some(magnet))) => {
+                            tracing::warn!(index, hash = %magnet.info_hash, "DIAG peek magnet");
+                            Some(magnet)
+                        }
+                        Ok(Ok(None)) => {
+                            tracing::warn!(index, "DIAG peek none");
+                            None
+                        }
+                        Ok(Err(error)) => {
+                            tracing::warn!(index, error = %error, "DIAG peek err");
+                            None
+                        }
+                        Err(_) => {
+                            tracing::warn!(index, "DIAG peek timeout");
+                            None
+                        }
+                    };
+                    if let Some(magnet) = magnet {
                         return Ok::<_, flasharr_core::domain::CoreError>(Some(magnet));
                     }
                     // Otherwise: fetch the .torrent and hash its info dict.
@@ -215,10 +238,19 @@ impl ProwlarrSource {
                         client.api_key(),
                         &reference,
                     )
-                    .await?;
+                    .await;
+                    let fetched = match fetched {
+                        Ok(fetched) => fetched,
+                        Err(error) => {
+                            tracing::warn!(index, error = %error, "DIAG fetch err");
+                            return Err(error);
+                        }
+                    };
                     let Some(hash) = fetched.info_hash else {
+                        tracing::warn!(index, bytes = fetched.bytes.len(), "DIAG fetch no hash");
                         return Ok(None);
                     };
+                    tracing::warn!(index, hash = %hash, "DIAG fetch ok");
                     Ok(Some(download_ref::MagnetRedirect {
                         info_hash: hash,
                         trackers: Vec::new(),
@@ -228,7 +260,18 @@ impl ProwlarrSource {
                 .await;
                 match found {
                     Ok(Ok(Some(magnet))) => Some((index, magnet)),
-                    _ => None,
+                    Ok(Ok(None)) => {
+                        tracing::warn!(index, "DIAG probe none");
+                        None
+                    }
+                    Ok(Err(error)) => {
+                        tracing::warn!(index, error = %error, "DIAG probe err");
+                        None
+                    }
+                    Err(_) => {
+                        tracing::warn!(index, "DIAG probe timeout");
+                        None
+                    }
                 }
             }
         });
