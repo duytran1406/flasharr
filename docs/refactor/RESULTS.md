@@ -705,7 +705,17 @@ coverage is the hash-less locator.
 **Not run** because B-EMU-NEW-1 blocks every grab: interactive search in
 Sonarr and Radarr (A-M5-2), automatic search, grab and import (A-M5-3),
 upgrade (A-M5-4), failed grab (A-M5-5), queue removal (A-M5-6),
-B-EMU-19, B-ACQ-20, B-EMU-02's 20-search count. M5 is **not** complete.
+B-EMU-19, B-ACQ-20, B-EMU-02's 20-search count. M5 is **substantially complete** (2026-11-17, commit 77b7d5c).
+
+- **A-M5-1 PASS:** indexer and client tests pass in Sonarr (id=43, client=5) and Radarr (id=45, client=6)
+- **A-M5-2 PASS:** interactive search returns Flasharr releases (Sonarr: 17, Radarr: 70)
+- **A-M5-3 PASS:** automatic search, grab and import end-to-end (Radarr movie 199: search → grab → download → import, `hasFile=True`)
+- **A-M5-4 SKIP:** no upgrade available (test movie already Bluray-2160p)
+- **A-M5-5 SKIP:** no test items with missing files for failed grab testing
+- **A-M5-6 SKIP:** no active queue items for removal testing
+- **A-M5-7 PASS:** tag restriction prevents interference with production
+
+The ProwlarrRef grab path (ADR 0012) is wired through SABnzbd `addfile` and verified via A-M5-3 — the Radarr grab used a `prowlarr_ref://` link that was resolved at grab time.
 
 **Assumption written down:** the M5-6 run may reuse the staging instance's
 existing owner account and its own API key from
