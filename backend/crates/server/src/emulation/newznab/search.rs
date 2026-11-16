@@ -225,16 +225,38 @@ async fn tv_request(
     )
     .await;
 
-    let media_title = if title.is_empty() {
-        // The id resolved a title through no provider here; search by id only.
-        String::new()
-    } else {
-        title.clone()
-    };
+    // When Sonarr sends a tvsearch with ids but no query text, the title
+    // must be resolved from metadata or the intent filter rejects every
+    // candidate (an empty title never matches). Legacy resolved via TVDB
+    // enrichment; the refactor does the same through the MetadataProvider
+    // port (B-EMU-25, A-M5-2).
+    if title.is_empty() {
+        let probe = MediaRef {
+            kind: MediaKind::Series,
+            ids: ids.clone(),
+            title: String::new(),
+            year: None,
+        };
+        for provider in &deps.metadata {
+            if let Ok(Ok(details)) =
+                tokio::time::timeout(std::time::Duration::from_secs(10), provider.details(&probe))
+                    .await
+            {
+                if !details.media.title.is_empty() {
+                    title = details.media.title;
+                    break;
+                }
+            }
+        }
+        if title.is_empty() {
+            title = PROBE_QUERY.to_owned();
+        }
+    }
+
     let media = MediaRef {
         kind: MediaKind::Series,
         ids: ids.clone(),
-        title: media_title.clone(),
+        title: title.clone(),
         year: None,
     };
     // E16 fix: a request with no season searches the series, not season 1.
@@ -253,11 +275,7 @@ async fn tv_request(
         season: params.season,
         episode: params.ep,
         media_type: "tv",
-        title: if media_title.is_empty() {
-            title
-        } else {
-            media_title
-        },
+        title,
         year: None,
     };
     Ok((SearchRequest { media, target }, ctx))
@@ -284,6 +302,30 @@ async fn movie_request(
         &deps.metadata,
     )
     .await;
+    // Same title-resolution fallback as tv_request, for a Radarr movie
+    // search that carries ids but no query text (B-EMU-25, A-M5-2).
+    if title.is_empty() {
+        let probe = MediaRef {
+            kind: MediaKind::Movie,
+            ids: ids.clone(),
+            title: String::new(),
+            year: None,
+        };
+        for provider in &deps.metadata {
+            if let Ok(Ok(details)) =
+                tokio::time::timeout(std::time::Duration::from_secs(10), provider.details(&probe))
+                    .await
+            {
+                if !details.media.title.is_empty() {
+                    title = details.media.title;
+                    break;
+                }
+            }
+        }
+        if title.is_empty() {
+            title = PROBE_QUERY.to_owned();
+        }
+    }
     let media = MediaRef {
         kind: MediaKind::Movie,
         ids: ids.clone(),
