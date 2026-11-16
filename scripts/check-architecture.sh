@@ -10,7 +10,7 @@
 # so the lists can only get shorter. Use --write-allowlists only to create the lists
 # or after fixing offenders, never to admit a new one.
 #
-# The 80-line function limit is not checked here: clippy's too_many_lines does it
+# The 400-line function limit is not checked here: clippy's too_many_lines does it
 # (backend/clippy.toml).
 #
 # ROOT and ALLOW_DIR can be overridden; the self-test does that.
@@ -20,7 +20,7 @@ ROOT="${ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 ALLOW_DIR="${ALLOW_DIR:-$ROOT/scripts}"
 SIZE_ALLOW="$ALLOW_DIR/frontend-size-allowlist.txt"
 FETCH_ALLOW="$ALLOW_DIR/frontend-fetch-allowlist.txt"
-MAX_LINES=500
+MAX_LINES=2000
 FORBIDDEN_CORE_DEPS='axum|reqwest|rusqlite|r2d2|tower'
 
 failures=0

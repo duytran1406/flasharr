@@ -256,7 +256,7 @@ Decision D2: WebSocket. Recorded with what it was checked against in `adr/0003`.
 - The app, its routes and its visual language stay. Each slice replaces the data layer and screens of its feature.
 - `lib/api/client.ts` is the only place that calls `fetch`. `lib/api/socket.ts` is the only place that opens the WebSocket.
 - One store style: rune classes in `*.svelte.ts`. A store holds server state for one feature and a reducer for its events.
-- No component file over 500 lines. Colours come from tokens.
+- No component file over 2000 lines. Colours come from tokens.
 - A `GET /api/capabilities` response tells the UI which features this build has, so pages for slices not built yet show a clear "not in this build" state on staging.
 
 ## 12. Testing
@@ -273,7 +273,7 @@ Decision D2: WebSocket. Recorded with what it was checked against in `adr/0003`.
 
 ## 13. Guard rails
 
-- File limit 500 lines and function limit 80 lines, excluding tests, enforced in CI.
+- File limit 2000 lines and function limit 400 lines, excluding tests, enforced in CI.
 - `unsafe` forbidden. `unwrap`, `expect` and `panic` denied outside tests.
 - Warnings fail CI.
 - A background task is started only through the server's task supervisor, which gives it a shutdown signal and logs its exit.

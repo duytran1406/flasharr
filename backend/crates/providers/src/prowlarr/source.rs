@@ -9,6 +9,7 @@
 
 use std::collections::HashSet;
 
+use super::download_ref;
 use async_trait::async_trait;
 use flasharr_core::{
     domain::{
@@ -27,6 +28,20 @@ use super::{
 
 /// How many lane requests one search makes at most, as the legacy code did.
 const MAX_LANE_REQUESTS: usize = 15;
+
+/// How many hash-less candidates to probe concurrently for a magnet redirect.
+///
+/// Each probe is one HTTP request that reads a `Location` header; the cost is
+/// bounded by [`HASH_PROBE_TIMEOUT`]. A search that finds 40 such candidates
+/// probes only this many, leaving the rest without a hash (and dropped by the
+/// Newznab emulation as before). The first N are the ones the ranking put on
+/// top, so the most relevant ones keep their grab link.
+const MAX_HASH_PROBES: usize = 12;
+
+/// How long one magnet-redirect probe may take before the candidate keeps its
+/// hash-less state. Shorter than the source timeout so the whole search still
+/// finishes within its bound.
+const HASH_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(4);
 
 /// One configured Prowlarr instance as a search source.
 pub struct ProwlarrSource {
@@ -121,11 +136,75 @@ impl SearchSource for ProwlarrSource {
         };
         let items = self.request_items(&aggregate).await?;
         add_items(&self.refs, &mut candidates, &mut seen, items);
+        self.fill_missing_hashes(&mut candidates).await;
         Ok(candidates)
     }
 }
 
 impl ProwlarrSource {
+    /// Gives candidates without a hash the one their download url redirects to.
+    ///
+    /// A Newznab-style indexer gives Prowlarr neither an info hash nor a
+    /// magnet: its result carries only a download url that answers
+    /// `301 Location: magnet:?xt=urn:btih:<hash>&tr=…`. Without the hash the
+    /// Newznab emulation cannot emit the item at all, so the whole feed came
+    /// back empty on staging (B-EMU-NEW-1). Reading that header costs one
+    /// request per such candidate, so the probes run concurrently, at most
+    /// [`MAX_HASH_PROBES`] candidates, each bounded by [`HASH_PROBE_TIMEOUT`];
+    /// a probe that fails leaves the candidate as it was and never fails the
+    /// search.
+    async fn fill_missing_hashes(&self, candidates: &mut [RawCandidate]) {
+        let pending: Vec<(usize, String)> = candidates
+            .iter()
+            .enumerate()
+            .filter(|(_, candidate)| candidate.info_hash.is_none())
+            .filter_map(|(index, candidate)| match &candidate.locator {
+                Locator::Torrent {
+                    info_hash: None,
+                    source: TorrentSource::TorrentUrl { url },
+                } => url
+                    .expose()
+                    .strip_prefix("prowlarr-ref://")
+                    .map(|reference| (index, reference.to_owned())),
+                _ => None,
+            })
+            .take(MAX_HASH_PROBES)
+            .collect();
+        if pending.is_empty() {
+            return;
+        }
+        let probes = pending.into_iter().map(|(index, reference)| {
+            let client = self.client.clone();
+            let refs = self.refs.clone();
+            async move {
+                let found = tokio::time::timeout(
+                    HASH_PROBE_TIMEOUT,
+                    download_ref::peek_magnet(&refs, client.base(), client.api_key(), &reference),
+                )
+                .await;
+                match found {
+                    Ok(Ok(Some(magnet))) => Some((index, magnet)),
+                    _ => None,
+                }
+            }
+        });
+        for result in futures_util::future::join_all(probes).await {
+            let Some((index, magnet)) = result else {
+                continue;
+            };
+            let Some(candidate) = candidates.get_mut(index) else {
+                continue;
+            };
+            candidate.info_hash = Some(magnet.info_hash.clone());
+            candidate.locator = Locator::Torrent {
+                info_hash: Some(magnet.info_hash),
+                source: TorrentSource::Magnet {
+                    uri: SensitiveUrl::new(magnet.uri),
+                },
+            };
+        }
+    }
+
     async fn search_once(&self, lane: Lane, query_text: &str) -> Result<Vec<Item>, CoreError> {
         let request = SearchRequest {
             query: query_text.to_owned(),

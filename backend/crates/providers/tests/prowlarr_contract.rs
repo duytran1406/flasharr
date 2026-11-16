@@ -328,3 +328,72 @@ async fn the_source_declares_what_it_can_search() {
     assert!(caps.episodes);
     assert!(caps.season_packs);
 }
+
+/// A Newznab-style indexer gives Prowlarr a download url with no info hash
+/// (B-EMU-NEW-1, found on staging in M5-6). Reading the redirect's magnet is
+/// what gives such a candidate its hash, so the Newznab feed can emit it.
+#[tokio::test]
+async fn peeking_a_download_url_returns_the_magnet_it_redirects_to() {
+    let (base, fake) = fake_prowlarr::start().await;
+    let hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    *fake.magnet_redirect.lock().unwrap() = Some(format!(
+        "magnet:?xt=urn:btih:{hash}&dn=Example+Show+S02&tr=udp%3A%2F%2Ftracker.example.test%3A80%2Fannounce"
+    ));
+    let client = ProwlarrClient::new(
+        &base,
+        flasharr_core::ports::Secret::new(fake_prowlarr::API_KEY),
+    )
+    .unwrap();
+    let refs = DownloadRefs::new();
+    let reference = refs.insert(format!("{base}/download?ref=season"));
+    let peeked = download_ref::peek_magnet(&refs, client.base(), client.api_key(), &reference)
+        .await
+        .unwrap()
+        .expect("a magnet redirect");
+    assert_eq!(peeked.info_hash.as_str(), hash);
+    assert_eq!(
+        peeked.trackers,
+        vec!["udp://tracker.example.test:80/announce"]
+    );
+    assert!(peeked.uri.starts_with("magnet:?xt=urn:btih:"));
+    // The key the probe carried never comes back in the magnet.
+    assert!(!peeked.uri.contains(fake_prowlarr::API_KEY));
+}
+
+/// A download url that answers a body rather than a redirect has no magnet to
+/// read: the probe reports nothing and the search is unaffected.
+#[tokio::test]
+async fn peeking_a_download_url_without_a_redirect_finds_no_magnet() {
+    let (base, _fake) = fake_prowlarr::start().await;
+    let client = ProwlarrClient::new(
+        &base,
+        flasharr_core::ports::Secret::new(fake_prowlarr::API_KEY),
+    )
+    .unwrap();
+    let refs = DownloadRefs::new();
+    let reference = refs.insert(format!("{base}/download?ref=season"));
+    assert!(
+        download_ref::peek_magnet(&refs, client.base(), client.api_key(), &reference)
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+/// An unknown reference has nothing to peek at.
+#[tokio::test]
+async fn peeking_an_unknown_reference_is_none_not_an_error() {
+    let (base, _fake) = fake_prowlarr::start().await;
+    let client = ProwlarrClient::new(
+        &base,
+        flasharr_core::ports::Secret::new(fake_prowlarr::API_KEY),
+    )
+    .unwrap();
+    let refs = DownloadRefs::new();
+    assert!(
+        download_ref::peek_magnet(&refs, client.base(), client.api_key(), "no-such")
+            .await
+            .unwrap()
+            .is_none()
+    );
+}

@@ -292,7 +292,7 @@ fn category_filter_matches_parent_and_subcat() {
 /// item was dropped before the feed.
 #[test]
 fn prowlarr_shaped_movie_names_survive_the_intent_filter() {
-    use flasharr_core::app::search::intent::{SearchRequest, SearchIntent};
+    use flasharr_core::app::search::intent::{SearchIntent, SearchRequest};
     use flasharr_core::domain::media::{ExternalIds, MediaKind, MediaRef};
     let intent = SearchIntent::from_request(&SearchRequest {
         media: MediaRef {
