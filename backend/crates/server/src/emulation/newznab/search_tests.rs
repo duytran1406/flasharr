@@ -199,6 +199,75 @@ async fn an_empty_search_returns_a_feed_not_an_error() {
     assert!(!xml.contains("<error"), "{xml}");
 }
 
+/// B-EMU-02: a search that a source answers must produce feed items.
+///
+/// Regression: on staging every search answered "No results found" while the
+/// browser's own search of the same query showed 26 rows.
+#[tokio::test]
+async fn a_source_that_answers_produces_feed_items() {
+    let source = Arc::new(flasharr_core::testing::FakeSearchSource::new(
+        flasharr_core::domain::ids::SourceId::new("prowlarr").unwrap(),
+    ));
+    source.results.push(Ok(vec![raw_torrent(
+        "Inception.2010.1080p.BluRay.x264-GRP",
+    )]));
+    let mut service = SearchService::new(
+        vec![source],
+        Vec::new(),
+        Arc::new(flasharr_core::app::events::EventBus::new(8, 8)),
+        Arc::new(SequentialIds::new("t-")),
+    );
+    service = service.with_enrich_bound(std::time::Duration::ZERO);
+    let mut search = deps();
+    search.service = Arc::new(service);
+
+    let params = NewznabParams::from_query(Some("t=search&q=Inception"));
+    let xml = handle_search(&params, &search).await.expect("feed");
+    assert!(xml.contains("<item>"), "no item in: {xml}");
+}
+
+/// The same, through `t=movie` with a title.
+#[tokio::test]
+async fn a_movie_request_produces_feed_items() {
+    let source = Arc::new(flasharr_core::testing::FakeSearchSource::new(
+        flasharr_core::domain::ids::SourceId::new("prowlarr").unwrap(),
+    ));
+    source.results.push(Ok(vec![raw_torrent(
+        "Inception.2010.1080p.BluRay.x264-GRP",
+    )]));
+    let mut service = SearchService::new(
+        vec![source],
+        Vec::new(),
+        Arc::new(flasharr_core::app::events::EventBus::new(8, 8)),
+        Arc::new(SequentialIds::new("t-")),
+    );
+    service = service.with_enrich_bound(std::time::Duration::ZERO);
+    let mut search = deps();
+    search.service = Arc::new(service);
+
+    let params = NewznabParams::from_query(Some("t=movie&q=Inception"));
+    let xml = handle_search(&params, &search).await.expect("feed");
+    assert!(xml.contains("<item>"), "no item in: {xml}");
+}
+
+fn raw_torrent(name: &str) -> flasharr_core::ports::RawCandidate {
+    let hash = "aabbccddeeff00112233445566778899aabbccdd";
+    flasharr_core::ports::RawCandidate {
+        name: name.to_owned(),
+        file_name: None,
+        size_bytes: Some(1024),
+        seeders: Some(10),
+        info_hash: Some(flasharr_core::domain::info_hash::InfoHash::parse(hash).unwrap()),
+        locator: Locator::Torrent {
+            info_hash: Some(flasharr_core::domain::info_hash::InfoHash::parse(hash).unwrap()),
+            source: TorrentSource::Magnet {
+                uri: flasharr_core::domain::locator::SensitiveUrl::new("magnet:?xt=urn:btih:x"),
+            },
+        },
+        origin_label: None,
+    }
+}
+
 #[test]
 fn category_filter_matches_parent_and_subcat() {
     let item = FeedItem {

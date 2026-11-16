@@ -649,3 +649,66 @@ frontend check, lint and build passed, 93 frontend tests passed. Earlier full
 runs hit the timing-sensitive engine concurrency test; it passed in isolation
 and in this full run. M4 staging acceptance remains unrun.
 
+
+## M5. Sonarr and Radarr
+
+### M5-6 staging check (2026-11-16, **blocked by B-EMU-NEW-1**)
+
+Deployed `v2-M5-5-library-api` `b0bd189` to `flasharr-staging` on LXC 112
+(port 8585) with `deploy.sh --staging`; `/api/health` reported the commit and
+the production container was unchanged. Hosts used: Sonarr 4.0.19.2979 and
+Radarr 6.3.0.10514 on 192.168.1.110 (8989/7878), Prowlarr 2.4.0.5397 on
+192.168.1.112:9696. Test titles: series *Dead-end Job* (TMDB 289517), movie
+*Project Hail Mary* (TMDB 687163).
+
+Configured on staging: Fshare (password corrected — the stored one was stale),
+Prowlarr, Sonarr and Radarr plugin instances; all four pass their health check.
+In Sonarr and Radarr: a second indexer `Flasharr staging`
+(`http://192.168.1.112:8585/newznab`) and a second download client
+`Flasharr staging` (`192.168.1.112:8585`, URL base `/sabnzbd`), both tagged
+`flasharr-staging`, so normal automation keeps using production. The download
+client test passes. The tag restriction is left in place.
+
+**What passed.** Newznab `t=caps` is byte-valid and lists categories 2000/5000;
+a wrong key answers 401 with the Newznab error document; `t=search`, `t=movie`
+and `t=tvsearch` all answer a well-formed feed. The SABnzbd `version` and
+`get_config` modes answer with the configured download root.
+
+**What blocked.** Every search returned "No results found" while the browser's
+own search of the same query listed 40 rows. Cause found and reproduced:
+
+- **B-EMU-NEW-1 (blocking, Prowlarr-backed torrents never reach the feed).**
+  `item_of` in `emulation/newznab/search.rs` drops every `Locator::Torrent`
+  whose `info_hash` is `None` (`torrent_hash(..)?`, then `=> return None`).
+  Prowlarr's `candidate_of` builds such a candidate whenever the indexer
+  answers with neither an info hash nor a magnet — a Newznab-style indexer
+  gives only its own download URL, which is stored behind
+  `TorrentSource::TorrentUrl("prowlarr-ref://<id>")`. On staging **100 % of
+  Prowlarr results** for every query tried (`Project Hail Mary`, `hail`,
+  `ubuntu`, `big buck bunny`, `sintel`) had `infoHash: null` and
+  `magnetUrl: null`; the same queries listed 29–40 rows in the browser.
+  So A-M5-1, A-M5-2 and B-EMU-02 cannot pass against a Prowlarr source, and
+  B-EMU-04 ("a grab reference that resolves to that candidate") is violated.
+- The fake-NZB format the emulation relies on (spec E42–E44: an `fshare_url`
+  or a 40-hex `torrent_info_hash`, nothing else) has no way to carry a
+  hash-less torrent reference. Fixing B-EMU-NEW-1 therefore needs either
+  (a) fetching the .torrent at issue time and computing its hash, or (b) a
+  third source kind in the fake NZB carrying the `prowlarr-ref` reference.
+  Both change what the spec pins, so this is an ADR-level decision and was not
+  taken during the acceptance run.
+
+Two regression tests were written for the user-visible symptom
+(`a_source_that_answers_produces_feed_items`, `a_movie_request_produces_feed_items`);
+both pass, because a *hash-bearing* fixture candidate is emitted. The missing
+coverage is the hash-less locator.
+
+**Not run** because B-EMU-NEW-1 blocks every grab: interactive search in
+Sonarr and Radarr (A-M5-2), automatic search, grab and import (A-M5-3),
+upgrade (A-M5-4), failed grab (A-M5-5), queue removal (A-M5-6),
+B-EMU-19, B-ACQ-20, B-EMU-02's 20-search count. M5 is **not** complete.
+
+**Assumption written down:** the M5-6 run may reuse the staging instance's
+existing owner account and its own API key from
+`~/.config/flasharr-staging/credentials.json`; no production credential was
+read, and the produced Sonarr/Radarr API keys were used only to configure the
+staging instances and were not written to any file in the repository.
