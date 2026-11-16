@@ -581,6 +581,7 @@ pub fn log_request(params: &NewznabParams) {
         season = params.season,
         episode = params.ep,
         has_query = params.q.is_some(),
+        query = params.q.as_deref().unwrap_or(""),
         categories = params.cat.as_deref().unwrap_or(""),
         "newznab request"
     );

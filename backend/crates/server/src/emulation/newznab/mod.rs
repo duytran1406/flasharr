@@ -36,7 +36,7 @@ use std::{
     time::Duration,
 };
 use tokio::time::sleep;
-use tracing::{debug, warn};
+use tracing::warn;
 
 use self::{
     auth::{check_key, presented_key, AuthFailure, MISMATCH_DELAY},
@@ -304,7 +304,9 @@ async fn handle_get(
         Some(params::TValue::Search)
         | Some(params::TValue::TvSearch)
         | Some(params::TValue::Movie) => {
-            debug!(function = ?params.t, "newznab search request");
+            // X8: the request shape without its key or urls, so a client's
+            // real probe is visible in the log.
+            search::log_request(&params);
             match handle_search(&params, &deps.search).await {
                 Ok(xml) => xml_response(xml),
                 Err(err) => error_response(StatusCode::BAD_REQUEST, err.code, err.message).await,

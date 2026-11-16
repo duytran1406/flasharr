@@ -246,15 +246,17 @@ async fn an_empty_search_returns_a_feed_not_an_error() {
 
 /// B-EMU-25: Sonarr's indexer probe sends `t=search` with no `q` at all.
 /// The feed must still carry items or the probe sees an empty feed and
-/// refuses to save the indexer.
+/// refuses to save the indexer. The default query is "test", and the
+/// candidate must clear the movie filter the free-text intent uses — an
+/// episode marker needs a score the default query cannot reach.
 #[tokio::test]
 async fn a_probe_without_a_query_still_returns_items() {
     let source = Arc::new(flasharr_core::testing::FakeSearchSource::new(
         flasharr_core::domain::ids::SourceId::new("prowlarr").unwrap(),
     ));
-    source.results.push(Ok(vec![raw_torrent(
-        "Dead.End.Job.2026.1080p.WEB-DL.mkv",
-    )]));
+    source
+        .results
+        .push(Ok(vec![raw_torrent("Test.2026.1080p.WEB-DL-GRP")]));
     let mut service = SearchService::new(
         vec![source],
         Vec::new(),
