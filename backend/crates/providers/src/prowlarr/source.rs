@@ -177,20 +177,25 @@ impl ProwlarrSource {
         if pending.is_empty() {
             return;
         }
+        tracing::warn!(
+            pending = pending.len(),
+            total = candidates.len(),
+            "DIAG hash probes starting"
+        );
         let probes = pending.into_iter().map(|(index, reference)| {
             let client = self.client.clone();
             let refs = self.refs.clone();
             async move {
                 let found = tokio::time::timeout(HASH_PROBE_TIMEOUT, async {
                     // First: a redirect to a magnet is the cheapest answer.
-                    if let Some(magnet) = download_ref::peek_magnet(
+                    let peeked = download_ref::peek_magnet(
                         &refs,
                         client.base(),
                         client.api_key(),
                         &reference,
                     )
-                    .await?
-                    {
+                    .await;
+                    if let Some(magnet) = peeked? {
                         return Ok::<_, flasharr_core::domain::CoreError>(Some(magnet));
                     }
                     // Otherwise: fetch the .torrent and hash its info dict.
@@ -214,8 +219,22 @@ impl ProwlarrSource {
                 })
                 .await;
                 match found {
-                    Ok(Ok(Some(magnet))) => Some((index, magnet)),
-                    _ => None,
+                    Ok(Ok(Some(magnet))) => {
+                        tracing::warn!(index, hash = %magnet.info_hash, "DIAG probe ok");
+                        Some((index, magnet))
+                    }
+                    Ok(Ok(None)) => {
+                        tracing::warn!(index, "DIAG probe none");
+                        None
+                    }
+                    Ok(Err(error)) => {
+                        tracing::warn!(index, error = %error, "DIAG probe err");
+                        None
+                    }
+                    Err(_) => {
+                        tracing::warn!(index, "DIAG probe timeout");
+                        None
+                    }
                 }
             }
         });
