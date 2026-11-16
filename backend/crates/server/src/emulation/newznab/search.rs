@@ -157,16 +157,21 @@ fn search_request(params: &NewznabParams) -> Result<(SearchRequest, MediaCtx), E
         return Ok(empty_search());
     };
     // A free-text `t=search` can ask for anything. When the caller names a
-    // season or episode, honour it as a TV query; otherwise treat it as a
-    // movie. Prowlarr's own Newznab search uses `t=search` with no type hint,
-    // so the default stays movie (B-EMU-25).
-    let media_type = if params.season.is_some() || params.ep.is_some() {
-        "tv"
-    } else {
-        "movie"
-    };
+    // season or episode, honour it as a TV query. When it names only TV
+    // categories, honour that too: Sonarr's indexer probe is exactly
+    // `t=search` with `cat=5000,5040,5045`, and a movie-pinned answer is
+    // filtered away by the category filter, so the probe sees an empty feed
+    // and refuses to save the indexer (B-EMU-25). Otherwise treat it as a
+    // movie, which is what Prowlarr's own Newznab search sends.
+    let is_tv =
+        params.season.is_some() || params.ep.is_some() || asks_for_tv(params.cat.as_deref());
+    let media_type = if is_tv { "tv" } else { "movie" };
     let media = MediaRef {
-        kind: MediaKind::Movie,
+        kind: if is_tv {
+            MediaKind::Series
+        } else {
+            MediaKind::Movie
+        },
         ids: ExternalIds::default(),
         title: title.clone(),
         year: None,
@@ -317,6 +322,21 @@ async fn movie_request(
         },
         ctx,
     ))
+}
+
+/// Whether the category filter string names any TV category (parent 5000 or
+/// a 5xxx subcat). Sonarr's indexer test probe is `t=search` with a TV-only
+/// category list, so the answer must carry TV categories or the probe sees
+/// an empty feed (B-EMU-25).
+fn asks_for_tv(cat: Option<&str>) -> bool {
+    let Some(cat) = cat else { return false };
+    cat.split(',').any(|part| {
+        let trimmed = part.trim();
+        trimmed == "5000"
+            || (trimmed.len() == 4
+                && trimmed.starts_with('5')
+                && trimmed.bytes().all(|b| b.is_ascii_digit()))
+    })
 }
 
 /// The file code of an Fshare file locator.

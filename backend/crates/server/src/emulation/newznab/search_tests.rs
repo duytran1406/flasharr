@@ -271,6 +271,37 @@ async fn a_source_that_answers_produces_feed_items() {
     assert!(xml.contains("<item>"), "no item in: {xml}");
 }
 
+/// B-EMU-25: Sonarr's indexer probe sends `t=search` with a TV-only `cat` list
+/// (e.g. `cat=5000,5040,5045`). The response must carry TV categories or the
+/// probe sees an empty feed and refuses to save the indexer.
+#[tokio::test]
+async fn sonarr_tv_probe_returns_tv_categorized_items() {
+    let source = Arc::new(flasharr_core::testing::FakeSearchSource::new(
+        flasharr_core::domain::ids::SourceId::new("prowlarr").unwrap(),
+    ));
+    source
+        .results
+        .push(Ok(vec![raw_torrent("Dead.End.Job.2026.1080p.WEB-DL.mkv")]));
+    let mut service = SearchService::new(
+        vec![source],
+        Vec::new(),
+        Arc::new(flasharr_core::app::events::EventBus::new(8, 8)),
+        Arc::new(SequentialIds::new("t-")),
+    );
+    service = service.with_enrich_bound(std::time::Duration::ZERO);
+    let mut search = deps();
+    search.service = Arc::new(service);
+
+    let params = NewznabParams::from_query(Some("t=search&q=dead+end+job&cat=5000,5040,5045"));
+    let xml = handle_search(&params, &search).await.expect("feed");
+    assert!(xml.contains("<item>"), "no item in: {xml}");
+    assert!(
+        xml.contains("value=\"5040\"") || xml.contains("value=\"5045\""),
+        "no TV subcat in: {xml}"
+    );
+    assert!(xml.contains("value=\"5000\""), "no TV parent in: {xml}");
+}
+
 /// The same, through `t=movie` with a title.
 #[tokio::test]
 async fn a_movie_request_produces_feed_items() {
