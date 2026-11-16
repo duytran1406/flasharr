@@ -30,26 +30,29 @@ use super::{
 /// How many lane requests one search makes at most, as the legacy code did.
 const MAX_LANE_REQUESTS: usize = 15;
 
-/// How many hash-less candidates to probe concurrently for a magnet redirect.
+/// How many hash-less candidates to probe for a magnet redirect.
 ///
-/// Each probe is one HTTP request that reads a `Location` header; the cost is
-/// bounded by [`HASH_PROBE_TIMEOUT`]. A search that finds 40 such candidates
-/// probes only this many, leaving the rest without a hash (and dropped by the
-/// Newznab emulation as before). The first N are the ones the ranking put on
-/// top, so the most relevant ones keep their grab link.
-const MAX_HASH_PROBES: usize = 12;
+/// Each probe is one request that reads a `Location` header. A search that
+/// finds 40 hash-less candidates probes only this many; the first N are the
+/// ones the ranking put on top, so the most relevant keep their grab link.
+/// Bounded by the per-source timeout: 8 probes at concurrency 4 is two rounds
+/// of [`HASH_PROBE_TIMEOUT`], which fits inside the fan-out's 20 s.
+const MAX_HASH_PROBES: usize = 8;
 
-/// How long one magnet-redirect probe may take before the candidate keeps its
-/// hash-less state. The whole probe — peek, then a `.torrent` fetch when the
-/// peek is not a magnet — has to fit inside this, so it is larger than the
-/// source timeout's share per candidate but smaller than the fan-out's 30 s
-/// deadline (B-EMU-NEW-1).
+/// How long one probe may take, peek included (B-EMU-NEW-1).
 const HASH_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
 
-/// How long the redirect peek alone may take. Most Newznab-style download urls
-/// answer the peek with either a `Location:` or a non-redirect status in well
-/// under a second; a slow one should not eat the `.torrent` fetch's budget.
-const HASH_PEEK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+/// How long at most this many probes run at once. Prowlarr scrapes its
+/// upstream indexer per request, so a dozen at once starve each other.
+const HASH_PROBE_CONCURRENCY: usize = 4;
+
+/// How long the redirect peek may take.
+///
+/// Prowlarr answers a download url only after scraping the indexer behind it,
+/// which measured ~3 s on staging: a 2 s bound timed out on most candidates
+/// and the `.torrent` fallback then failed too (a magnet redirect cannot be
+/// fetched). The peek gets most of the probe's budget for that reason.
+const HASH_PEEK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(6);
 
 /// One configured Prowlarr instance as a search source.
 pub struct ProwlarrSource {
@@ -280,7 +283,7 @@ impl ProwlarrSource {
         // upstream scrape and starve each other. Three at a time keeps the
         // fan-out fast without the stampede (B-EMU-NEW-1).
         let results: Vec<_> = futures_util::stream::iter(probes)
-            .buffer_unordered(3)
+            .buffer_unordered(HASH_PROBE_CONCURRENCY)
             .collect()
             .await;
         for result in results {
