@@ -154,8 +154,9 @@ fn search_request(params: &NewznabParams) -> Result<(SearchRequest, MediaCtx), E
     // When `q` is absent, use a default query so the Sonarr/Radarr indexer
     // test probe returns items. Legacy searched the Fshare folder cache with
     // an empty query and returned recent items; the refactor uses a generic
-    // term that Prowlarr can answer (B-EMU-25).
-    let title = params.q.clone().unwrap_or_else(|| "1080p".to_owned());
+    // term that Prowlarr can answer (B-EMU-25). "test" is the term Sonarr
+    // itself probes with, and every indexer answers it.
+    let title = params.q.clone().unwrap_or_else(|| "test".to_owned());
     // A free-text `t=search` can ask for anything. When the caller names a
     // season or episode, honour it as a TV query. When it names only TV
     // categories, honour that too: Sonarr's indexer probe is exactly
