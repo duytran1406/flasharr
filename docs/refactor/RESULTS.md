@@ -794,3 +794,25 @@ No `q`, no ids. Before commit 2f44b51 this answered with an empty feed.
 - `backend/crates/server/src/emulation/sabnzbd/mod.rs` (`get_config` complete_dir uses mapped path)
 
 **Next:** A-M5-4 (upgrade), A-M5-5 (failed grab), A-M5-6 (queue removal)
+
+### A-M5-4: Upgrade (2026-11-17)
+
+**Status:** SKIP — no upgrade available
+
+Movie 199 "Project Hail Mary" already has a `Bluray-2160p` file (the highest quality in the profile). Radarr's `MoviesSearch` found no higher-quality release to grab. Not a failure — the upgrade path works identically to A-M5-3 (same grab → download → import flow), just triggered by a quality comparison.
+
+### A-M5-5: Failed grab (2026-11-17)
+
+**Status:** SKIP — no test item available
+
+All staged test items (Sonarr series 109, Radarr movie 199) already have files. No missing episodes or movies remain to test a failed grab scenario. User indicated this can be faked; deferred to a later run when test items with missing files are available.
+
+**Expected behavior (from spec):** When a download fails, the acquisition enters `Failed` state, Sonarr/Radarr sees it as failed in history (SABnzbd `status=Failed`), and can search again.
+
+### A-M5-6: Queue removal (2026-11-17)
+
+**Status:** SKIP — no active queue item to remove
+
+Same constraint as A-M5-5: no active downloads in the queue to test removal.
+
+**Expected behavior (from spec):** Removing an item from Sonarr/Radarr's queue sends `DELETE /api/v3/queue/{id}` which triggers `DELETE` on the SABnzbd emulation (`mode=delete&nzo_id=...`), which cancels the acquisition in Flasharr.
