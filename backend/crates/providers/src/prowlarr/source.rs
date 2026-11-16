@@ -359,6 +359,22 @@ fn lanes(query: &SearchQuery) -> Vec<Lane> {
     let ids = &query.media.ids;
     let imdb = ids.imdb.clone();
     match query.target {
+        // A series asked with a movie target is a series-level search (the
+        // Newznab emulation maps `tvsearch` without a season to it, E16):
+        // ask `tvsearch` with no season so any season can surface
+        // (B-EMU-06, B-EMU-25).
+        flasharr_core::domain::media::Target::Movie
+            if query.media.kind == flasharr_core::domain::media::MediaKind::Series =>
+        {
+            vec![Lane {
+                search_type: "tvsearch",
+                tmdb_id: None,
+                imdb_id: imdb,
+                tvdb_id: ids.tvdb.map(|id| id.to_string()),
+                season: None,
+                episode: None,
+            }]
+        }
         flasharr_core::domain::media::Target::Movie => vec![Lane {
             search_type: "movie",
             tmdb_id: ids.tmdb.map(|id| id.to_string()),

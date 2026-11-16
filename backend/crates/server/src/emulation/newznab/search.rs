@@ -17,7 +17,7 @@ use flasharr_core::{
 };
 
 use super::{
-    categories::detect_category,
+    categories::{self, detect_category},
     ids::{normalize_imdb_id, resolve_ids},
     params::{decode_component, NewznabParams, TValue},
     xml::{
@@ -155,6 +155,15 @@ fn search_request(params: &NewznabParams) -> Result<(SearchRequest, MediaCtx), E
         // into an empty feed.
         return Ok(empty_search());
     };
+    // A free-text `t=search` can ask for anything. When the caller names a
+    // season or episode, honour it as a TV query; otherwise treat it as a
+    // movie. Prowlarr's own Newznab search uses `t=search` with no type hint,
+    // so the default stays movie (B-EMU-25).
+    let media_type = if params.season.is_some() || params.ep.is_some() {
+        "tv"
+    } else {
+        "movie"
+    };
     let media = MediaRef {
         kind: MediaKind::Movie,
         ids: ExternalIds::default(),
@@ -164,9 +173,9 @@ fn search_request(params: &NewznabParams) -> Result<(SearchRequest, MediaCtx), E
     let ctx = MediaCtx {
         tmdb_id: None,
         tvdb_id: None,
-        season: None,
-        episode: None,
-        media_type: "movie",
+        season: params.season,
+        episode: params.ep,
+        media_type,
         title,
         year: None,
     };
@@ -240,6 +249,10 @@ async fn tv_request(
         year: None,
     };
     // E16 fix: a request with no season searches the series, not season 1.
+    // `Target::Movie` here reads "the whole thing": group validation stays
+    // lenient so any season can surface (B-EMU-06). The Prowlarr source maps
+    // a series with this target to a season-less `tvsearch` lane, so the
+    // indexer is still asked as a TV indexer (B-EMU-25).
     let target = match (params.season, params.ep) {
         (Some(season), Some(episode)) => Target::Episode { season, episode },
         (Some(season), None) => Target::Season { season },
@@ -326,7 +339,13 @@ fn item_of(
     deps: &SearchDeps,
 ) -> Option<FeedItem> {
     let name = candidate.release.name.as_str();
-    let category = detect_category(name);
+    // The release name alone may not carry a season/episode marker, so
+    // `detect_category` can mis-classify a TV candidate as a movie (and vice
+    // versa). The request already knows the media type, so use it to pin the
+    // parent category: a `t=tvsearch` answer is TV, a `t=movie` answer is a
+    // movie. Sonarr and Radarr both reject an indexer whose probe returns
+    // items in the wrong parent (B-EMU-25).
+    let category = category_for(ctx.media_type, detect_category(name));
     let size_bytes = candidate.release.size_bytes.unwrap_or(0);
     let title = synthesize_title(&TitleParts {
         release_name: name,
@@ -469,6 +488,33 @@ pub fn is_downloadable_source(source: &TorrentSource) -> bool {
     }
 }
 
+/// Pins the category parent to the media type the request asked for.
+///
+/// A release name without a season/episode marker (`dead.end.job.1080p...`)
+/// parses as a movie even when the client asked for TV, and Sonarr rejects an
+/// indexer whose probe returns items outside its configured categories
+/// (B-EMU-25). The request's media type wins over the name's shape; the HD/
+/// UHD class survives the move.
+fn category_for(media_type: &str, detected: categories::Category) -> categories::Category {
+    let uhd = matches!(detected.subcategory, 2045 | 5045);
+    match media_type {
+        "tv" => {
+            if uhd {
+                categories::Category::TV_UHD
+            } else {
+                categories::Category::TV_HD
+            }
+        }
+        _ => {
+            if uhd {
+                categories::Category::MOVIE_UHD
+            } else {
+                categories::Category::MOVIE_HD
+            }
+        }
+    }
+}
+
 /// Logs a request without its key or URLs (X8).
 pub fn log_request(params: &NewznabParams) {
     let function = match params.t.as_ref() {
@@ -479,11 +525,12 @@ pub fn log_request(params: &NewznabParams) {
         Some(TValue::Unknown(_)) => "unknown",
         None => "missing",
     };
-    tracing::debug!(
+    tracing::info!(
         function,
         season = params.season,
         episode = params.ep,
         has_query = params.q.is_some(),
+        categories = params.cat.as_deref().unwrap_or(""),
         "newznab request"
     );
 }
