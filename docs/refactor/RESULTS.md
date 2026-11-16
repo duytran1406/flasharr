@@ -757,3 +757,20 @@ No `q`, no ids. Before commit 2f44b51 this answered with an empty feed.
 **Gap analysis:** `docs/refactor/GAP-ANALYSIS-M5.md` — legacy vs refactor comparison, three parity gaps identified (category derivation, SABnzbd history path remap, placement verification). The first is closed by the commits above; the other two are the blockers for A-M5-3 (auto search + grab + import).
 
 **Next:** A-M5-2 (interactive search), then A-M5-3
+
+### A-M5-2: Interactive search (2026-11-17, commit d5937ed)
+
+**Status:** PASS
+
+**What was done:**
+- Fixed title resolution for tvsearch/movie requests with ids but no `q` parameter (commit d5937ed). Captured Sonarr interactive search probe: `t=tvsearch&tvdbid=462838&season=1&cat=5000,5040,5045` — no `q` text. Previously the title stayed empty, `answers_intent` rejected every candidate (empty title never matches a name), and the feed had 0 items. Now calls `MetadataProvider::details` when ids are present but `q` is absent; falls back to `PROBE_QUERY` if all providers fail. Same fix applied to movie_request for Radarr parity.
+
+**Verification:**
+1. Captured Sonarr probe shape (`t=tvsearch&tvdbid=462838&season=1&cat=5000,5040,5045`) → **6 items** (was 0 before fix)
+2. Sonarr interactive search (series id=109 "Dead-End Job") → **17 Flasharr releases** out of 249 total
+3. Radarr interactive search (movie id=199 "Project Hail Mary") → **70 Flasharr releases** out of 70 total
+
+**Files changed:**
+- `backend/crates/server/src/emulation/newznab/search.rs` (metadata title resolution in tv_request and movie_request)
+
+**Next:** A-M5-3 (automatic search, grab, and import)
