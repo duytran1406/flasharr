@@ -774,3 +774,23 @@ No `q`, no ids. Before commit 2f44b51 this answered with an empty feed.
 - `backend/crates/server/src/emulation/newznab/search.rs` (metadata title resolution in tv_request and movie_request)
 
 **Next:** A-M5-3 (automatic search, grab, and import)
+
+### A-M5-3: Automatic search, grab and import (2026-11-17, commit e05b5e4)
+
+**Status:** PASS
+
+**What was done:**
+- Fixed SABnzbd history path remap (commit e05b5e4). Flasharr downloads to `/appData/downloads/` but Sonarr/Radarr see `/data/flasharr-download/` through their remote path mappings. The history handler now remaps the path, matching legacy `api/sabnzbd.rs:657-675`. Also fixed `get_config` `complete_dir` to report the mapped path and history `category` to read from acquisition media kind.
+
+**Verification (Radarr movie id=199 "Project Hail Mary"):**
+1. Radarr auto-search → grabbed from Flasharr staging indexer (protocol=usenet)
+2. Flasharr acquisition: `Queued` → `Downloading` → `Placing` → `Importing` → `Completed` — all four steps (`Fetch`, `Place`, `RequestImport`, `ConfirmImport`) completed
+3. SABnzbd history: `path=/data/flasharr-download/Project.Hail.Mary.2026.2160p.amzn.web-dl.dtsx5.1.h265.mkv` (remapped from internal `/appData/downloads/`)
+4. Radarr import: `hasFile=True`, file at `/data/media/movies/Project Hail Mary (2026)/`, quality `Bluray-2160p`, size 51.7GB
+5. Radarr history: `grabbed` event from `Flasharr staging`
+
+**Files changed:**
+- `backend/crates/server/src/emulation/sabnzbd/history.rs` (path remap, category from media kind, 4 unit tests)
+- `backend/crates/server/src/emulation/sabnzbd/mod.rs` (`get_config` complete_dir uses mapped path)
+
+**Next:** A-M5-4 (upgrade), A-M5-5 (failed grab), A-M5-6 (queue removal)
