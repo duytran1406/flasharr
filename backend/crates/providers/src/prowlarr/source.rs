@@ -142,17 +142,21 @@ impl SearchSource for ProwlarrSource {
 }
 
 impl ProwlarrSource {
-    /// Gives candidates without a hash the one their download url redirects to.
+    /// Gives candidates without a hash the one their download url carries.
     ///
     /// A Newznab-style indexer gives Prowlarr neither an info hash nor a
-    /// magnet: its result carries only a download url that answers
-    /// `301 Location: magnet:?xt=urn:btih:<hash>&tr=…`. Without the hash the
-    /// Newznab emulation cannot emit the item at all, so the whole feed came
-    /// back empty on staging (B-EMU-NEW-1). Reading that header costs one
-    /// request per such candidate, so the probes run concurrently, at most
-    /// [`MAX_HASH_PROBES`] candidates, each bounded by [`HASH_PROBE_TIMEOUT`];
-    /// a probe that fails leaves the candidate as it was and never fails the
-    /// search.
+    /// magnet: its result carries only a download url. That url either
+    /// answers `301 Location: magnet:?xt=urn:btih:<hash>&tr=…` (a redirect
+    /// the header alone reveals) or serves a `.torrent` body whose info
+    /// dict hashes to the answer. Without the hash the Newznab emulation
+    /// cannot emit the item at all, so the whole feed came back empty on
+    /// staging (B-EMU-NEW-1).
+    ///
+    /// Each probe first peeks the redirect; if that is not a magnet, it
+    /// fetches the `.torrent` and reads the hash from its bytes. At most
+    /// [`MAX_HASH_PROBES`] candidates, each bounded by
+    /// [`HASH_PROBE_TIMEOUT`]; a probe that fails leaves the candidate as
+    /// it was and never fails the search.
     async fn fill_missing_hashes(&self, candidates: &mut [RawCandidate]) {
         let pending: Vec<(usize, String)> = candidates
             .iter()
@@ -177,10 +181,37 @@ impl ProwlarrSource {
             let client = self.client.clone();
             let refs = self.refs.clone();
             async move {
-                let found = tokio::time::timeout(
-                    HASH_PROBE_TIMEOUT,
-                    download_ref::peek_magnet(&refs, client.base(), client.api_key(), &reference),
-                )
+                let found = tokio::time::timeout(HASH_PROBE_TIMEOUT, async {
+                    // First: a redirect to a magnet is the cheapest answer.
+                    if let Some(magnet) = download_ref::peek_magnet(
+                        &refs,
+                        client.base(),
+                        client.api_key(),
+                        &reference,
+                    )
+                    .await?
+                    {
+                        return Ok::<_, flasharr_core::domain::CoreError>(Some(magnet));
+                    }
+                    // Otherwise: fetch the .torrent and hash its info dict.
+                    // The body stays in the OS cache for the grab that
+                    // follows; only the info bytes are read here.
+                    let fetched = download_ref::fetch_torrent(
+                        &refs,
+                        client.base(),
+                        client.api_key(),
+                        &reference,
+                    )
+                    .await?;
+                    let Some(hash) = fetched.info_hash else {
+                        return Ok(None);
+                    };
+                    Ok(Some(download_ref::MagnetRedirect {
+                        info_hash: hash,
+                        trackers: Vec::new(),
+                        uri: String::new(),
+                    }))
+                })
                 .await;
                 match found {
                     Ok(Ok(Some(magnet))) => Some((index, magnet)),
@@ -195,13 +226,26 @@ impl ProwlarrSource {
             let Some(candidate) = candidates.get_mut(index) else {
                 continue;
             };
+            // A magnet redirect rewrites the source; a .torrent fetch
+            // keeps the original url (the grab will reuse the reference)
+            // and only fills the hash.
             candidate.info_hash = Some(magnet.info_hash.clone());
-            candidate.locator = Locator::Torrent {
-                info_hash: Some(magnet.info_hash),
-                source: TorrentSource::Magnet {
-                    uri: SensitiveUrl::new(magnet.uri),
-                },
-            };
+            if !magnet.uri.is_empty() {
+                candidate.locator = Locator::Torrent {
+                    info_hash: Some(magnet.info_hash),
+                    source: TorrentSource::Magnet {
+                        uri: SensitiveUrl::new(magnet.uri),
+                    },
+                };
+            } else {
+                candidate.locator = Locator::Torrent {
+                    info_hash: Some(magnet.info_hash),
+                    source: match &candidate.locator {
+                        Locator::Torrent { source, .. } => source.clone(),
+                        _ => continue,
+                    },
+                };
+            }
         }
     }
 
