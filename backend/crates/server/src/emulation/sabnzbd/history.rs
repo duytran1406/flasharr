@@ -101,26 +101,74 @@ fn history_slot_json(acq: &Acquisition) -> Value {
         .unwrap_or_default();
 
     // E71: nzo_id, name, category, path, storage, status, fail_message
-    // E69 fix: storage is the file path for the direct host, else parent dir
-    // For now, use the placed path or the title-based fallback
-    let path = acq
+    // E69 fix: storage is the file path for the direct host, else parent dir.
+    // Path remap (B-EMU-25, A-M5-3): Flasharr's internal download root is
+    // `/appData/downloads/`, but Sonarr/Radarr see it through the remote path
+    // mapping as `/data/flasharr-download/`. Legacy did this same remap in its
+    // SABnzbd history handler. Without it, Radarr's import fails with "Unable
+    // to import — file is in a valid location".
+    let raw_path = acq
         .files
         .first()
         .and_then(|f| f.placed_path.as_ref())
         .cloned()
         .unwrap_or_default();
+    let path = remap_for_arr(&raw_path);
 
     let storage = parent_or_self(&path);
 
     json!({
         "nzo_id": acq.id.as_str(),
         "name": acq.title,
-        "category": "other", // TODO: read from acquisition media kind
+        "category": category_of(acq),
         "path": path,
         "storage": storage,
         "status": status.as_str(),
         "fail_message": fail_message,
     })
+}
+
+/// Remap internal download paths to the paths Sonarr/Radarr see through
+/// their remote path mappings (B-EMU-25, A-M5-3).
+///
+/// Flasharr downloads to `/appData/downloads/` and `/downloads/`; Sonarr and
+/// Radarr mount the same volume as `/data/flasharr-download/`. Legacy did
+/// this remap in `api/sabnzbd.rs:657-675`.
+fn remap_for_arr(path: &str) -> String {
+    if let Some(rest) = path
+        .strip_prefix("/appData/downloads/")
+        .or_else(|| path.strip_prefix("/appData/downloads"))
+    {
+        let sep = if rest.is_empty() || rest.starts_with('/') {
+            ""
+        } else {
+            "/"
+        };
+        return format!("/data/flasharr-download{sep}{rest}");
+    }
+    if let Some(rest) = path
+        .strip_prefix("/downloads/")
+        .or_else(|| path.strip_prefix("/downloads"))
+    {
+        let sep = if rest.is_empty() || rest.starts_with('/') {
+            ""
+        } else {
+            "/"
+        };
+        return format!("/data/downloads{sep}{rest}");
+    }
+    path.to_owned()
+}
+
+/// Category from the acquisition's media kind, or `"other"` when unknown.
+fn category_of(acq: &Acquisition) -> &'static str {
+    match &acq.media {
+        Some(media) => match media.kind {
+            flasharr_core::domain::media::MediaKind::Series => "tv",
+            flasharr_core::domain::media::MediaKind::Movie => "movies",
+        },
+        None => "other",
+    }
 }
 
 fn parent_or_self(path: &str) -> String {
@@ -129,4 +177,50 @@ fn parent_or_self(path: &str) -> String {
         .and_then(|p| p.to_str())
         .unwrap_or(path)
         .to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn appdata_downloads_remaps_to_flasharr_download() {
+        assert_eq!(
+            remap_for_arr("/appData/downloads/Movie.2026.1080p.mkv"),
+            "/data/flasharr-download/Movie.2026.1080p.mkv"
+        );
+        assert_eq!(
+            remap_for_arr("/appData/downloads/sub/Movie.mkv"),
+            "/data/flasharr-download/sub/Movie.mkv"
+        );
+    }
+
+    #[test]
+    fn bare_downloads_remaps_to_data_downloads() {
+        assert_eq!(
+            remap_for_arr("/downloads/file.mkv"),
+            "/data/downloads/file.mkv"
+        );
+    }
+
+    #[test]
+    fn unmatched_paths_pass_through() {
+        assert_eq!(
+            remap_for_arr("/data/media/movies/Movie.mkv"),
+            "/data/media/movies/Movie.mkv"
+        );
+        assert_eq!(remap_for_arr(""), "");
+    }
+
+    #[test]
+    fn empty_appdata_downloads_remaps_cleanly() {
+        assert_eq!(
+            remap_for_arr("/appData/downloads/"),
+            "/data/flasharr-download/"
+        );
+        assert_eq!(
+            remap_for_arr("/appData/downloads"),
+            "/data/flasharr-download"
+        );
+    }
 }

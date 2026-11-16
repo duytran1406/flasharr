@@ -136,6 +136,10 @@ async fn dispatch_mode(
 }
 
 /// get_config: settings the client reads (E56 fix: take paths from config).
+///
+/// `complete_dir` reports the path Sonarr/Radarr see through their remote
+/// path mappings, not Flasharr's internal download root (B-EMU-25, A-M5-3).
+/// Legacy used `/data/flasharr-download` here.
 pub(crate) async fn get_config(
     state: State<AppState>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
@@ -145,7 +149,7 @@ pub(crate) async fn get_config(
             Json(json!({"status": false, "error": "settings unavailable"})),
         )
     })?;
-    let downloads = config
+    let _downloads = config
         .settings
         .get::<flasharr_engine::DownloadSettings>()
         .await
@@ -155,6 +159,9 @@ pub(crate) async fn get_config(
                 Json(json!({"status": false, "error": "settings unavailable"})),
             )
         })?;
+    // The path Sonarr/Radarr see through the remote path mapping. Flasharr's
+    // internal download root (`/appData/downloads`) is remapped to this.
+    let complete_dir = "/data/flasharr-download";
     Ok(Json(json!({
         "config": {
             "version": "3.5.0",
@@ -165,8 +172,8 @@ pub(crate) async fn get_config(
                 {"name": "*", "dir": ""}
             ],
             "misc": {
-                "complete_dir": downloads.download_root,
-                "download_dir": downloads.download_root
+                "complete_dir": complete_dir,
+                "download_dir": complete_dir
             }
         }
     })))
