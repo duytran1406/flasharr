@@ -39,9 +39,16 @@ const MAX_LANE_REQUESTS: usize = 15;
 const MAX_HASH_PROBES: usize = 12;
 
 /// How long one magnet-redirect probe may take before the candidate keeps its
-/// hash-less state. Shorter than the source timeout so the whole search still
-/// finishes within its bound.
-const HASH_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(4);
+/// hash-less state. The whole probe — peek, then a `.torrent` fetch when the
+/// peek is not a magnet — has to fit inside this, so it is larger than the
+/// source timeout's share per candidate but smaller than the fan-out's 30 s
+/// deadline (B-EMU-NEW-1).
+const HASH_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
+
+/// How long the redirect peek alone may take. Most Newznab-style download urls
+/// answer the peek with either a `Location:` or a non-redirect status in well
+/// under a second; a slow one should not eat the `.torrent` fetch's budget.
+const HASH_PEEK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// One configured Prowlarr instance as a search source.
 pub struct ProwlarrSource {
@@ -177,30 +184,31 @@ impl ProwlarrSource {
         if pending.is_empty() {
             return;
         }
-        tracing::warn!(
-            pending = pending.len(),
-            total = candidates.len(),
-            "DIAG hash probes starting"
-        );
         let probes = pending.into_iter().map(|(index, reference)| {
             let client = self.client.clone();
             let refs = self.refs.clone();
             async move {
                 let found = tokio::time::timeout(HASH_PROBE_TIMEOUT, async {
-                    // First: a redirect to a magnet is the cheapest answer.
-                    let peeked = download_ref::peek_magnet(
-                        &refs,
-                        client.base(),
-                        client.api_key(),
-                        &reference,
+                    // First: a redirect to a magnet is the cheapest answer, and
+                    // a non-redirect status answers just as fast. A slow peek
+                    // must not eat the `.torrent` fetch's budget, so it has its
+                    // own shorter bound.
+                    let peeked = tokio::time::timeout(
+                        HASH_PEEK_TIMEOUT,
+                        download_ref::peek_magnet(
+                            &refs,
+                            client.base(),
+                            client.api_key(),
+                            &reference,
+                        ),
                     )
                     .await;
-                    if let Some(magnet) = peeked? {
+                    if let Ok(Ok(Some(magnet))) = peeked {
                         return Ok::<_, flasharr_core::domain::CoreError>(Some(magnet));
                     }
                     // Otherwise: fetch the .torrent and hash its info dict.
-                    // The body stays in the OS cache for the grab that
-                    // follows; only the info bytes are read here.
+                    // Prowlarr scrapes the indexer on the first request, which
+                    // is why this leg needs the larger share of the budget.
                     let fetched = download_ref::fetch_torrent(
                         &refs,
                         client.base(),
@@ -219,22 +227,8 @@ impl ProwlarrSource {
                 })
                 .await;
                 match found {
-                    Ok(Ok(Some(magnet))) => {
-                        tracing::warn!(index, hash = %magnet.info_hash, "DIAG probe ok");
-                        Some((index, magnet))
-                    }
-                    Ok(Ok(None)) => {
-                        tracing::warn!(index, "DIAG probe none");
-                        None
-                    }
-                    Ok(Err(error)) => {
-                        tracing::warn!(index, error = %error, "DIAG probe err");
-                        None
-                    }
-                    Err(_) => {
-                        tracing::warn!(index, "DIAG probe timeout");
-                        None
-                    }
+                    Ok(Ok(Some(magnet))) => Some((index, magnet)),
+                    _ => None,
                 }
             }
         });
