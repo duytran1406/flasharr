@@ -19,6 +19,7 @@ use flasharr_core::{
     },
     ports::{RawCandidate, SearchCaps, SearchQuery, SearchSource},
 };
+use futures_util::StreamExt;
 
 use super::{
     client::{ProwlarrClient, SearchRequest},
@@ -275,7 +276,14 @@ impl ProwlarrSource {
                 }
             }
         });
-        for result in futures_util::future::join_all(probes).await {
+        // Cap probe concurrency: 12 simultaneous probes overwhelm Prowlarr's
+        // upstream scrape and starve each other. Three at a time keeps the
+        // fan-out fast without the stampede (B-EMU-NEW-1).
+        let results: Vec<_> = futures_util::stream::iter(probes)
+            .buffer_unordered(3)
+            .collect()
+            .await;
+        for result in results {
             let Some((index, magnet)) = result else {
                 continue;
             };
