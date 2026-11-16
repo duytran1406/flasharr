@@ -95,7 +95,24 @@ pub async fn handle_search(params: &NewznabParams, deps: &SearchDeps) -> Result<
 
     let pub_date = rfc2822_now();
     let mut items = Vec::new();
-    for group in session.all_groups() {
+    let groups = session.all_groups();
+    let sample = groups
+        .first()
+        .and_then(|group| group.candidates.first())
+        .map(|candidate| {
+            format!(
+                "name={} info_hash={:?} locator={:?}",
+                candidate.release.name, candidate.info_hash, candidate.locator
+            )
+        });
+    tracing::warn!(
+        groups = groups.len(),
+        candidates = session.candidate_count(),
+        title = %ctx.title,
+        sample = ?sample,
+        "DIAG newznab fan-out finished"
+    );
+    for group in groups {
         // E21 fix: a candidate from every source becomes an item.
         for candidate in &group.candidates {
             if let Some(item) = item_of(candidate, &ctx, &pub_date, deps) {

@@ -285,3 +285,53 @@ fn category_filter_matches_parent_and_subcat() {
     assert!(!matches_category(&item, "2000"));
     assert!(!matches_category(&item, "2040"));
 }
+
+/// The names Prowlarr's indexers actually return, filtered by a movie intent.
+///
+/// Regression: on staging the indexer was searched and answered, but every
+/// item was dropped before the feed.
+#[test]
+fn prowlarr_shaped_movie_names_survive_the_intent_filter() {
+    use flasharr_core::app::search::intent::{SearchRequest, SearchIntent};
+    use flasharr_core::domain::media::{ExternalIds, MediaKind, MediaRef};
+    let intent = SearchIntent::from_request(&SearchRequest {
+        media: MediaRef {
+            kind: MediaKind::Movie,
+            ids: ExternalIds::default(),
+            title: "Inception".to_owned(),
+            year: None,
+        },
+        target: flasharr_core::domain::media::Target::Movie,
+    });
+    for name in [
+        "Inception 2010 UHD BluRay 2160p DTS HD MA 5 1 DV HEVC HYBRID REMUX FraMeSToR",
+        "Inception 2010 UHD BluRay 2160p HDR10 DV HEVC DTS HD MA 5 1 x265",
+        "Inception 2010 ViE 2160p UHD Blu-ray REMUX HEVC HDR DTS-HD MA 5.1-c0kE",
+        "Inception 2010 SPECIAL HYBRID 2160p REMUX DV HDR10 DTS HD MA 5 1 jennaortegaUHD",
+    ] {
+        let item = item_of(
+            &candidate(
+                Locator::HostedFile {
+                    url: flasharr_core::domain::locator::SensitiveUrl::new(
+                        "https://www.fshare.vn/file/ABC",
+                    ),
+                },
+                name,
+                Some(1024),
+            ),
+            &MediaCtx {
+                tmdb_id: None,
+                tvdb_id: None,
+                season: None,
+                episode: None,
+                media_type: "movie",
+                title: "Inception".to_owned(),
+                year: None,
+            },
+            "Thu, 01 Jan 2026 00:00:00 +0000",
+            &deps(),
+        );
+        assert!(item.is_some(), "dropped: {name}");
+    }
+    let _ = intent;
+}
