@@ -276,6 +276,63 @@ async fn a_probe_without_a_query_still_returns_items() {
     );
 }
 
+/// The captured Sonarr probe (tcpdump on staging): bare `t=tvsearch` with
+/// categories, no query and no ids. It must return TV-categorized items or
+/// Sonarr refuses to save the indexer (B-EMU-25).
+#[tokio::test]
+async fn a_bare_tvsearch_probe_returns_tv_items() {
+    let source = Arc::new(flasharr_core::testing::FakeSearchSource::new(
+        flasharr_core::domain::ids::SourceId::new("prowlarr").unwrap(),
+    ));
+    source
+        .results
+        .push(Ok(vec![raw_torrent("Test.2026.1080p.WEB-DL-GRP")]));
+    let mut service = SearchService::new(
+        vec![source],
+        Vec::new(),
+        Arc::new(flasharr_core::app::events::EventBus::new(8, 8)),
+        Arc::new(SequentialIds::new("t-")),
+    );
+    service = service.with_enrich_bound(std::time::Duration::ZERO);
+    let mut search = deps();
+    search.service = Arc::new(service);
+
+    let params = NewznabParams::from_query(Some(
+        "t=tvsearch&cat=5000,5040,5045&extended=1&offset=0&limit=100",
+    ));
+    let xml = handle_search(&params, &search).await.expect("feed");
+    assert!(xml.contains("<item>"), "no item in: {xml}");
+    assert!(xml.contains("value=\"5000\""), "no TV parent in: {xml}");
+}
+
+/// The Radarr counterpart: bare `t=movie` with movie categories, no query
+/// and no ids (B-EMU-25).
+#[tokio::test]
+async fn a_bare_movie_probe_returns_movie_items() {
+    let source = Arc::new(flasharr_core::testing::FakeSearchSource::new(
+        flasharr_core::domain::ids::SourceId::new("prowlarr").unwrap(),
+    ));
+    source
+        .results
+        .push(Ok(vec![raw_torrent("Test.2026.1080p.WEB-DL-GRP")]));
+    let mut service = SearchService::new(
+        vec![source],
+        Vec::new(),
+        Arc::new(flasharr_core::app::events::EventBus::new(8, 8)),
+        Arc::new(SequentialIds::new("t-")),
+    );
+    service = service.with_enrich_bound(std::time::Duration::ZERO);
+    let mut search = deps();
+    search.service = Arc::new(service);
+
+    let params = NewznabParams::from_query(Some(
+        "t=movie&cat=2000,2040,2045&extended=1&offset=0&limit=100",
+    ));
+    let xml = handle_search(&params, &search).await.expect("feed");
+    assert!(xml.contains("<item>"), "no item in: {xml}");
+    assert!(xml.contains("value=\"2000\""), "no movie parent in: {xml}");
+}
+
 /// B-EMU-02: a search that a source answers must produce feed items.
 ///
 /// Regression: on staging every search answered "No results found" while the

@@ -148,15 +148,21 @@ async fn build_request(
     }
 }
 
-/// `t=search`: a free-text search; an empty `q` is an empty feed, not an
-/// error (E12).
+/// The term a probe-shaped request (no query, no ids) searches with.
+///
+/// Sonarr's indexer test is a bare `t=tvsearch&cat=5000,…` and Radarr's a
+/// bare `t=movie&cat=2000,…` (captured on staging). Legacy answered such a
+/// request with a fallback term (`phim`); the refactor's empty-feed rules
+/// (E12, E17, Q5) made the probe see zero items and refuse the indexer.
+/// "test" is a term the configured indexers answer (B-EMU-25).
+/// ponytail: a fixed term depends on upstream indexers having "test" releases;
+/// upgrade to a recent-items feed once the Fshare folder cache is ported (M7).
+const PROBE_QUERY: &str = "test";
+
+/// `t=search`: a free-text search; a missing `q` falls back to the probe
+/// term so an indexer test still gets items (B-EMU-25, supersedes E12).
 fn search_request(params: &NewznabParams) -> Result<(SearchRequest, MediaCtx), ErrorDoc> {
-    // When `q` is absent, use a default query so the Sonarr/Radarr indexer
-    // test probe returns items. Legacy searched the Fshare folder cache with
-    // an empty query and returned recent items; the refactor uses a generic
-    // term that Prowlarr can answer (B-EMU-25). "test" is the term Sonarr
-    // itself probes with, and every indexer answers it.
-    let title = params.q.clone().unwrap_or_else(|| "test".to_owned());
+    let title = params.q.clone().unwrap_or_else(|| PROBE_QUERY.to_owned());
     // A free-text `t=search` can ask for anything. When the caller names a
     // season or episode, honour it as a TV query. When it names only TV
     // categories, honour that too: Sonarr's indexer probe is exactly
@@ -195,41 +201,17 @@ fn search_request(params: &NewznabParams) -> Result<(SearchRequest, MediaCtx), E
     ))
 }
 
-/// An intent that finds nothing, used where the protocol asks for an empty feed.
-fn empty_search() -> (SearchRequest, MediaCtx) {
-    let media = MediaRef {
-        kind: MediaKind::Movie,
-        ids: ExternalIds::default(),
-        title: String::new(),
-        year: None,
-    };
-    let ctx = MediaCtx {
-        tmdb_id: None,
-        tvdb_id: None,
-        season: None,
-        episode: None,
-        media_type: "movie",
-        title: String::new(),
-        year: None,
-    };
-    (
-        SearchRequest {
-            media,
-            target: Target::Movie,
-        },
-        ctx,
-    )
-}
-
-/// `t=tvsearch` (E15, E16, Q5 fix).
+/// `t=tvsearch` (E15, E16).
 async fn tv_request(
     params: &NewznabParams,
     deps: &SearchDeps,
 ) -> Result<(SearchRequest, MediaCtx), ErrorDoc> {
-    let title = params.q.clone().unwrap_or_default();
-    // Q5: no query and no id is an empty feed, never the legacy `phim`.
+    let mut title = params.q.clone().unwrap_or_default();
+    // A bare probe (no query, no ids) gets the fallback term, as legacy did
+    // with `phim`; the Q5 empty-feed rule broke Sonarr's indexer test
+    // (B-EMU-25).
     if title.is_empty() && params.tvdbid.is_none() && params.tmdbid.is_none() {
-        return Ok(empty_search());
+        title = PROBE_QUERY.to_owned();
     }
 
     let ids = resolve_ids(
@@ -286,10 +268,11 @@ async fn movie_request(
     params: &NewznabParams,
     deps: &SearchDeps,
 ) -> Result<(SearchRequest, MediaCtx), ErrorDoc> {
-    let title = params.q.clone().unwrap_or_default();
-    // E17: no title and no id has nothing to search.
+    let mut title = params.q.clone().unwrap_or_default();
+    // Radarr's bare probe gets the same fallback term (B-EMU-25, supersedes
+    // E17's empty-feed rule for the probe shape).
     if title.is_empty() && params.tmdbid.is_none() && params.imdbid.is_none() {
-        return Ok(empty_search());
+        title = PROBE_QUERY.to_owned();
     }
     let ids = resolve_ids(
         ExternalIds {
