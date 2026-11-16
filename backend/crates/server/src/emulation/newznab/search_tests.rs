@@ -131,6 +131,51 @@ fn torrent_item_links_through_the_nzb_endpoint() {
     assert_eq!(item.category_subcat, 5040);
 }
 
+/// B-EMU-24: a magnet percent-encodes its trackers, so the link must encode
+/// them once, not twice. `%3A` in the magnet would otherwise reach the client
+/// as `%253A`, an announce url no client can parse.
+#[test]
+fn a_magnet_tracker_is_encoded_once_not_twice() {
+    let hash = "aabbccddeeff00112233445566778899aabbccdd";
+    let info_hash = flasharr_core::domain::info_hash::InfoHash::parse(hash).unwrap();
+    let locator = Locator::Torrent {
+        info_hash: Some(info_hash.clone()),
+        source: TorrentSource::Magnet {
+            uri: flasharr_core::domain::locator::SensitiveUrl::new(
+                "magnet:?xt=urn:btih:x&tr=udp%3A%2F%2Ftracker.example.test%3A80%2Fannounce",
+            ),
+        },
+    };
+    let mut cand = candidate(locator, "Show.S01E02.1080p.mkv", Some(2048));
+    cand.info_hash = Some(info_hash);
+    let item = item_of(
+        &cand,
+        &MediaCtx {
+            tmdb_id: Some(7),
+            tvdb_id: Some(42),
+            season: Some(1),
+            episode: Some(2),
+            media_type: "tv",
+            title: "Show Name".to_owned(),
+            year: Some(2020),
+        },
+        "Thu, 01 Jan 2026 00:00:00 +0000",
+        &deps(),
+    )
+    .expect("item");
+    assert!(
+        item.link
+            .contains("tracker=udp%3A%2F%2Ftracker.example.test%3A80%2Fannounce"),
+        "{}",
+        item.link
+    );
+    assert!(
+        !item.link.contains("%253A"),
+        "double-encoded tracker in {}",
+        item.link
+    );
+}
+
 #[test]
 fn title_is_synthesized_with_the_media_title() {
     let title = synthesize_title(&TitleParts {

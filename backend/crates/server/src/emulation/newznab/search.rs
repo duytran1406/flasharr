@@ -19,7 +19,7 @@ use flasharr_core::{
 use super::{
     categories::detect_category,
     ids::{normalize_imdb_id, resolve_ids},
-    params::{NewznabParams, TValue},
+    params::{decode_component, NewznabParams, TValue},
     xml::{
         build_error, build_feed, error_codes, extension_of, rfc2822_now, synthesize_title,
         FeedItem, TitleParts,
@@ -399,7 +399,11 @@ pub fn trackers_of(source: &TorrentSource) -> Vec<String> {
         .split('&')
         .filter_map(|pair| pair.strip_prefix("tr="))
         .filter(|value| !value.is_empty())
-        .map(ToString::to_string)
+        // A magnet percent-encodes its trackers; decoding here means the link
+        // builder's `url_encode` encodes them exactly once. Skipping this
+        // double-encoded them (`%253A` for `:`), so the client received
+        // announce urls it could not parse (B-EMU-24).
+        .map(decode_component)
         .collect()
 }
 
