@@ -9,7 +9,6 @@
 
 use std::collections::HashSet;
 
-use super::download_ref;
 use async_trait::async_trait;
 use flasharr_core::{
     domain::{
@@ -19,7 +18,6 @@ use flasharr_core::{
     },
     ports::{RawCandidate, SearchCaps, SearchQuery, SearchSource},
 };
-use futures_util::StreamExt;
 
 use super::{
     client::{ProwlarrClient, SearchRequest},
@@ -29,30 +27,6 @@ use super::{
 
 /// How many lane requests one search makes at most, as the legacy code did.
 const MAX_LANE_REQUESTS: usize = 15;
-
-/// How many hash-less candidates to probe for a magnet redirect.
-///
-/// Each probe is one request that reads a `Location` header. A search that
-/// finds 40 hash-less candidates probes only this many; the first N are the
-/// ones the ranking put on top, so the most relevant keep their grab link.
-/// Bounded by the per-source timeout: 8 probes at concurrency 4 is two rounds
-/// of [`HASH_PROBE_TIMEOUT`], which fits inside the fan-out's 20 s.
-const MAX_HASH_PROBES: usize = 8;
-
-/// How long one probe may take, peek included (B-EMU-NEW-1).
-const HASH_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
-
-/// How long at most this many probes run at once. Prowlarr scrapes its
-/// upstream indexer per request, so a dozen at once starve each other.
-const HASH_PROBE_CONCURRENCY: usize = 4;
-
-/// How long the redirect peek may take.
-///
-/// Prowlarr answers a download url only after scraping the indexer behind it,
-/// which measured ~3 s on staging: a 2 s bound timed out on most candidates
-/// and the `.torrent` fallback then failed too (a magnet redirect cannot be
-/// fetched). The peek gets most of the probe's budget for that reason.
-const HASH_PEEK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(6);
 
 /// One configured Prowlarr instance as a search source.
 pub struct ProwlarrSource {
@@ -147,175 +121,16 @@ impl SearchSource for ProwlarrSource {
         };
         let items = self.request_items(&aggregate).await?;
         add_items(&self.refs, &mut candidates, &mut seen, items);
-        self.fill_missing_hashes(&mut candidates).await;
+        // B-EMU-NEW-1: hash-less torrents (Prowlarr download urls without an
+        // info hash or magnet) stay as they are. The Newznab layer emits them
+        // carrying their `prowlarr-ref://<id>` reference, and the SABnzbd
+        // addfile handler resolves the hash at grab time through
+        // `ProwlarrResolver` (one `.torrent` fetch per grab, no stampede).
         Ok(candidates)
     }
 }
 
 impl ProwlarrSource {
-    /// Gives candidates without a hash the one their download url carries.
-    ///
-    /// A Newznab-style indexer gives Prowlarr neither an info hash nor a
-    /// magnet: its result carries only a download url. That url either
-    /// answers `301 Location: magnet:?xt=urn:btih:<hash>&tr=…` (a redirect
-    /// the header alone reveals) or serves a `.torrent` body whose info
-    /// dict hashes to the answer. Without the hash the Newznab emulation
-    /// cannot emit the item at all, so the whole feed came back empty on
-    /// staging (B-EMU-NEW-1).
-    ///
-    /// Each probe first peeks the redirect; if that is not a magnet, it
-    /// fetches the `.torrent` and reads the hash from its bytes. At most
-    /// [`MAX_HASH_PROBES`] candidates, each bounded by
-    /// [`HASH_PROBE_TIMEOUT`]; a probe that fails leaves the candidate as
-    /// it was and never fails the search.
-    async fn fill_missing_hashes(&self, candidates: &mut [RawCandidate]) {
-        let pending: Vec<(usize, String)> = candidates
-            .iter()
-            .enumerate()
-            .filter(|(_, candidate)| candidate.info_hash.is_none())
-            .filter_map(|(index, candidate)| match &candidate.locator {
-                Locator::Torrent {
-                    info_hash: None,
-                    source: TorrentSource::TorrentUrl { url },
-                } => url
-                    .expose()
-                    .strip_prefix("prowlarr-ref://")
-                    .map(|reference| (index, reference.to_owned())),
-                _ => None,
-            })
-            .take(MAX_HASH_PROBES)
-            .collect();
-        if pending.is_empty() {
-            return;
-        }
-        tracing::warn!(
-            pending = pending.len(),
-            total = candidates.len(),
-            "DIAG hash probes starting"
-        );
-        let probes = pending.into_iter().map(|(index, reference)| {
-            let client = self.client.clone();
-            let refs = self.refs.clone();
-            async move {
-                let found = tokio::time::timeout(HASH_PROBE_TIMEOUT, async {
-                    // First: a redirect to a magnet is the cheapest answer, and
-                    // a non-redirect status answers just as fast. A slow peek
-                    // must not eat the `.torrent` fetch's budget, so it has its
-                    // own shorter bound.
-                    let peeked = tokio::time::timeout(
-                        HASH_PEEK_TIMEOUT,
-                        download_ref::peek_magnet(
-                            &refs,
-                            client.base(),
-                            client.api_key(),
-                            &reference,
-                        ),
-                    )
-                    .await;
-                    let magnet = match peeked {
-                        Ok(Ok(Some(magnet))) => {
-                            tracing::warn!(index, hash = %magnet.info_hash, "DIAG peek magnet");
-                            Some(magnet)
-                        }
-                        Ok(Ok(None)) => {
-                            tracing::warn!(index, "DIAG peek none");
-                            None
-                        }
-                        Ok(Err(error)) => {
-                            tracing::warn!(index, error = %error, "DIAG peek err");
-                            None
-                        }
-                        Err(_) => {
-                            tracing::warn!(index, "DIAG peek timeout");
-                            None
-                        }
-                    };
-                    if let Some(magnet) = magnet {
-                        return Ok::<_, flasharr_core::domain::CoreError>(Some(magnet));
-                    }
-                    // Otherwise: fetch the .torrent and hash its info dict.
-                    // Prowlarr scrapes the indexer on the first request, which
-                    // is why this leg needs the larger share of the budget.
-                    let fetched = download_ref::fetch_torrent(
-                        &refs,
-                        client.base(),
-                        client.api_key(),
-                        &reference,
-                    )
-                    .await;
-                    let fetched = match fetched {
-                        Ok(fetched) => fetched,
-                        Err(error) => {
-                            tracing::warn!(index, error = %error, "DIAG fetch err");
-                            return Err(error);
-                        }
-                    };
-                    let Some(hash) = fetched.info_hash else {
-                        tracing::warn!(index, bytes = fetched.bytes.len(), "DIAG fetch no hash");
-                        return Ok(None);
-                    };
-                    tracing::warn!(index, hash = %hash, "DIAG fetch ok");
-                    Ok(Some(download_ref::MagnetRedirect {
-                        info_hash: hash,
-                        trackers: Vec::new(),
-                        uri: String::new(),
-                    }))
-                })
-                .await;
-                match found {
-                    Ok(Ok(Some(magnet))) => Some((index, magnet)),
-                    Ok(Ok(None)) => {
-                        tracing::warn!(index, "DIAG probe none");
-                        None
-                    }
-                    Ok(Err(error)) => {
-                        tracing::warn!(index, error = %error, "DIAG probe err");
-                        None
-                    }
-                    Err(_) => {
-                        tracing::warn!(index, "DIAG probe timeout");
-                        None
-                    }
-                }
-            }
-        });
-        // Cap probe concurrency: 12 simultaneous probes overwhelm Prowlarr's
-        // upstream scrape and starve each other. Three at a time keeps the
-        // fan-out fast without the stampede (B-EMU-NEW-1).
-        let results: Vec<_> = futures_util::stream::iter(probes)
-            .buffer_unordered(HASH_PROBE_CONCURRENCY)
-            .collect()
-            .await;
-        for result in results {
-            let Some((index, magnet)) = result else {
-                continue;
-            };
-            let Some(candidate) = candidates.get_mut(index) else {
-                continue;
-            };
-            // A magnet redirect rewrites the source; a .torrent fetch
-            // keeps the original url (the grab will reuse the reference)
-            // and only fills the hash.
-            candidate.info_hash = Some(magnet.info_hash.clone());
-            if !magnet.uri.is_empty() {
-                candidate.locator = Locator::Torrent {
-                    info_hash: Some(magnet.info_hash),
-                    source: TorrentSource::Magnet {
-                        uri: SensitiveUrl::new(magnet.uri),
-                    },
-                };
-            } else {
-                candidate.locator = Locator::Torrent {
-                    info_hash: Some(magnet.info_hash),
-                    source: match &candidate.locator {
-                        Locator::Torrent { source, .. } => source.clone(),
-                        _ => continue,
-                    },
-                };
-            }
-        }
-    }
-
     async fn search_once(&self, lane: Lane, query_text: &str) -> Result<Vec<Item>, CoreError> {
         let request = SearchRequest {
             query: query_text.to_owned(),

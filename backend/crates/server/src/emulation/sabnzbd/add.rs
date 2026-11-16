@@ -1,5 +1,7 @@
 //! SABnzbd add handlers (emulation.md E48-E54, plus addurl).
 
+use std::sync::Arc;
+
 use axum::extract::{Multipart, State};
 use axum::http::StatusCode;
 use axum::Json;
@@ -9,6 +11,8 @@ use flasharr_core::domain::locator::{Locator, SensitiveUrl, TorrentSource};
 use flasharr_core::domain::CoreError;
 use serde_json::json;
 use tracing::warn;
+
+use flasharr_providers::prowlarr::resolver::{ProwlarrResolver, EXTENSION_KEY};
 
 use crate::emulation::newznab::nzb::{FakeNzb, NzbSource};
 use crate::http::state::AppState;
@@ -52,13 +56,19 @@ pub async fn add_file(
         )
     })?;
 
-    let locator = locator_from_nzb(&nzb).ok_or_else(|| {
-        warn!("addfile: NZB has no usable locator");
-        (
-            StatusCode::BAD_REQUEST,
-            Json(json!({"status": false, "error": "invalid NZB"})),
-        )
-    })?;
+    let locator = match locator_from_nzb(&nzb) {
+        Some(locator) => locator,
+        None => match resolve_prowlarr_ref(&state, &nzb).await {
+            Ok(locator) => locator,
+            Err(error) => {
+                warn!("addfile: {error}");
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({"status": false, "error": error.message()})),
+                ));
+            }
+        },
+    };
 
     let request = NewAcquisition {
         locator,
@@ -183,6 +193,69 @@ async fn read_nzb(multipart: &mut Multipart) -> Result<String, CoreError> {
     Err(CoreError::invalid("no nzbfile or name field"))
 }
 
+/// Resolves a `ProwlarrRef` NZB at grab time (ADR 0012).
+///
+/// The search emitted the candidate with only an opaque reference because
+/// Prowlarr gave no info hash. Here — once, for this grab — the reference is
+/// exchanged for the real `.torrent`, whose info dict supplies the hash, so
+/// the acquisition is created with a torrent locator the client can track.
+async fn resolve_prowlarr_ref(state: &AppState, nzb: &FakeNzb) -> Result<Locator, CoreError> {
+    let NzbSource::ProwlarrRef(reference) = &nzb.source else {
+        return Err(CoreError::invalid("invalid NZB"));
+    };
+    let resolvers = prowlarr_resolvers(state);
+    if resolvers.is_empty() {
+        return Err(CoreError::unavailable(
+            "Prowlarr is not configured, so this reference cannot be resolved.",
+        ));
+    }
+    // More than one Prowlarr instance may be configured; the reference lives
+    // in exactly one store. The store check is in-memory, so trying each
+    // resolver costs nothing until the right one fetches the .torrent.
+    for resolver in resolvers {
+        let Some(resolved) = resolver.resolve(reference).await? else {
+            continue;
+        };
+        let dn = nzb.title.as_deref().unwrap_or("");
+        let mut uri = format!(
+            "magnet:?xt=urn:btih:{}&dn={}",
+            resolved.info_hash,
+            crate::emulation::newznab::search::url_encode(dn)
+        );
+        for tracker in &nzb.trackers {
+            uri.push_str("&tr=");
+            uri.push_str(&crate::emulation::newznab::search::url_encode(tracker));
+        }
+        return Ok(Locator::Torrent {
+            info_hash: Some(resolved.info_hash),
+            source: TorrentSource::Magnet {
+                uri: SensitiveUrl::new(uri),
+            },
+        });
+    }
+    Err(CoreError::invalid(
+        "the Prowlarr reference expired; search again",
+    ))
+}
+
+/// Every configured Prowlarr resolver, when this build has any.
+fn prowlarr_resolvers(state: &AppState) -> Vec<Arc<ProwlarrResolver>> {
+    let Ok(config) = state.config() else {
+        return Vec::new();
+    };
+    config
+        .registry
+        .instances()
+        .into_iter()
+        .filter_map(|live| {
+            live.instance
+                .extensions
+                .get(EXTENSION_KEY)
+                .and_then(|any| any.clone().downcast::<ProwlarrResolver>().ok())
+        })
+        .collect()
+}
+
 /// Builds a `Locator` from the decoded NZB (E51).
 fn locator_from_nzb(nzb: &FakeNzb) -> Option<Locator> {
     match &nzb.source {
@@ -207,6 +280,13 @@ fn locator_from_nzb(nzb: &FakeNzb) -> Option<Locator> {
                     uri: SensitiveUrl::new(uri),
                 },
             })
+        }
+        NzbSource::ProwlarrRef(_) => {
+            // Resolved at grab time through ProwlarrResolver (ADR 0012).
+            // The NZB carries only the opaque reference; resolve_prowlarr_ref
+            // fetches the .torrent and returns the info hash before the
+            // acquisition is created.
+            None
         }
     }
 }

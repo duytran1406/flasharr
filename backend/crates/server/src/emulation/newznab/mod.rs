@@ -356,9 +356,10 @@ fn download_response(raw: &HashMap<String, String>, query: Option<&str>) -> Resp
     // E39: exactly one source is required
     let fcode = raw.get("fcode").map(|s| s.as_str());
     let hash = raw.get("info_hash").map(|s| s.as_str());
+    let prowlarr_ref = raw.get("prowlarr_ref").map(|s| s.as_str());
 
-    let nzb = match (fcode, hash) {
-        (Some(fc), None) if !fc.is_empty() => nzb::FakeNzb {
+    let nzb = match (fcode, hash, prowlarr_ref) {
+        (Some(fc), None, None) if !fc.is_empty() => nzb::FakeNzb {
             source: nzb::NzbSource::Fshare(format!("https://www.fshare.vn/file/{fc}")),
             tmdb_id: raw.get("tmdb_id").cloned(),
             tvdb_id: raw.get("tvdb_id").cloned(),
@@ -369,7 +370,7 @@ fn download_response(raw: &HashMap<String, String>, query: Option<&str>) -> Resp
             category: raw.get("cat").cloned(),
             trackers: Vec::new(),
         },
-        (None, Some(h)) if !h.is_empty() => {
+        (None, Some(h), None) if !h.is_empty() => {
             if let Some(normalized) = normalize_hash(h) {
                 nzb::FakeNzb {
                     source: nzb::NzbSource::Torrent(normalized),
@@ -394,6 +395,17 @@ fn download_response(raw: &HashMap<String, String>, query: Option<&str>) -> Resp
                     .into_response();
             }
         }
+        (None, None, Some(reference)) if nzb::is_prowlarr_reference(reference) => nzb::FakeNzb {
+            source: nzb::NzbSource::ProwlarrRef(reference.to_owned()),
+            tmdb_id: raw.get("tmdb_id").cloned(),
+            tvdb_id: raw.get("tvdb_id").cloned(),
+            title: raw.get("title").cloned(),
+            media_type: raw.get("media_type").cloned(),
+            season: raw.get("season").and_then(|s| s.parse().ok()),
+            episode: raw.get("episode").and_then(|s| s.parse().ok()),
+            category: raw.get("cat").cloned(),
+            trackers: tracker_params(query),
+        },
         _ => {
             return (
                 StatusCode::BAD_REQUEST,
@@ -421,6 +433,9 @@ fn download_response(raw: &HashMap<String, String>, query: Option<&str>) -> Resp
         }
         nzb::NzbSource::Torrent(hash) => {
             format!("{hash}.nzb")
+        }
+        nzb::NzbSource::ProwlarrRef(reference) => {
+            format!("prowlarr-{reference}.nzb")
         }
     };
 

@@ -712,3 +712,15 @@ existing owner account and its own API key from
 `~/.config/flasharr-staging/credentials.json`; no production credential was
 read, and the produced Sonarr/Radarr API keys were used only to configure the
 staging instances and were not written to any file in the repository.
+
+### B-EMU-NEW-1 fix: Prowlarr reference as third fake-NZB source (2026-11-16)
+
+**What was wrong.** Prowlarr on staging (indexers: NetHD, LimeTorrents, BTdirectory — all Newznab-backed) returned `infoHash: null` and `magnetUrl: null` on every result. The Newznab emulation's `item_of` dropped every `Locator::Torrent` with `info_hash: None` (`torrent_hash(candidate)?` → `None`), so Sonarr/Radarr saw empty feeds while the UI listed 40+ rows.
+
+**What was tried first.** A search-time probe (`fill_missing_hashes`) that fetched up to 8 download URLs concurrently (peek redirect → magnet, fallback `.torrent` fetch → SHA1). Probes were unreliable: Prowlarr scrapes the upstream indexer per request (2–6 s each), so 8 concurrent probes caused a stampede; most timed out; only 1–2 of 8 succeeded. The cap meant 6 of 8 candidates were still dropped.
+
+**What was done.** ADR 0012: `NzbSource::ProwlarrRef(String)` (32-hex opaque reference) added as a third fake-NZB source kind. `item_of` emits hash-less Prowlarr candidates with a `prowlarr_ref=` link instead of dropping them. The download endpoint encodes the reference into the NZB. The SABnzbd addfile handler resolves it at grab time through `ProwlarrResolver::resolve()` (one `.torrent` fetch, guarded by net_guard, no stampede). The probe machinery (`fill_missing_hashes`, `peek_magnet`, probe constants) is removed.
+
+**Files changed.** `providers/src/prowlarr/resolver.rs` (new), `providers/src/prowlarr/mod.rs`, `providers/src/prowlarr/descriptor.rs`, `providers/src/prowlarr/source.rs` (remove probes), `server/src/emulation/newznab/nzb.rs` (new variant), `server/src/emulation/newznab/mod.rs` (download endpoint + filename), `server/src/emulation/newznab/search.rs` (item_of emits prowlarr_ref), `server/src/emulation/sabnzbd/add.rs` (locator_from_nzb arm).
+
+**Not yet done.** The SABnzbd addfile handler currently returns `None` for `ProwlarrRef` (no locator built). The next step is to wire `ProwlarrResolver` into the SABnzbd addfile path: look up the resolver from the registry's extensions, call `resolve()`, build a `Locator::Torrent` with the returned `InfoHash`. Until then, grabbing a Prowlarr torrent through SABnzbd will fail with "invalid NZB".

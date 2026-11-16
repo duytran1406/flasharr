@@ -19,6 +19,7 @@ use flasharr_core::{
 use super::{
     categories::{self, detect_category},
     ids::{normalize_imdb_id, resolve_ids},
+    nzb,
     params::{decode_component, NewznabParams, TValue},
     xml::{
         build_error, build_feed, error_codes, extension_of, rfc2822_now, synthesize_title,
@@ -367,17 +368,32 @@ fn item_of(
             let link = build_link(deps, "fcode", &fcode, &ctx.title);
             (format!("fshare://{fcode}"), link)
         }
-        Locator::Torrent { source, .. } => {
-            let hash = torrent_hash(candidate)?;
+        Locator::Torrent {
+            source: torrent_src,
+            ..
+        } => {
             let file_name = ctx.title.clone();
-            let mut link = build_link(deps, "info_hash", &hash, &file_name);
-            // B-EMU-20: the grabbed download reaches the client with the
-            // candidate's own trackers, so they travel in the link.
-            for tracker in trackers_of(source) {
-                link.push_str("&tracker=");
-                link.push_str(&url_encode(&tracker));
+            // B-EMU-NEW-1 (ADR 0012): a candidate without a known hash that
+            // came from Prowlarr carries its download reference instead. The
+            // NZB handed to Sonarr at grab time resolves the hash through
+            // `ProwlarrResolver`, so the feed item uses `prowlarr_ref=` here.
+            match torrent_hash(candidate) {
+                Some(hash) => {
+                    let mut link = build_link(deps, "info_hash", &hash, &file_name);
+                    // B-EMU-20: the grabbed download reaches the client with
+                    // the candidate's own trackers, so they travel in the link.
+                    for tracker in trackers_of(torrent_src) {
+                        link.push_str("&tracker=");
+                        link.push_str(&url_encode(&tracker));
+                    }
+                    (format!("torrent://{hash}"), link)
+                }
+                None => {
+                    let reference = prowlarr_reference_of(torrent_src)?;
+                    let link = build_link(deps, "prowlarr_ref", &reference, &file_name);
+                    (format!("prowlarr-ref://{reference}"), link)
+                }
             }
-            (format!("torrent://{hash}"), link)
         }
         _ => return None,
     };
@@ -432,6 +448,20 @@ fn torrent_hash(candidate: &ReleaseCandidate) -> Option<String> {
         return Some(hash.to_string());
     }
     candidate.locator.info_hash().map(ToString::to_string)
+}
+
+/// The opaque Prowlarr download reference of a torrent source, when it is
+/// one. Used by `item_of` to build a grab link that resolves the hash at
+/// download time instead of dropping a hash-less candidate (B-EMU-NEW-1,
+/// ADR 0012).
+fn prowlarr_reference_of(source: &TorrentSource) -> Option<String> {
+    let TorrentSource::TorrentUrl { url } = source else {
+        return None;
+    };
+    url.expose()
+        .strip_prefix("prowlarr-ref://")
+        .filter(|r| nzb::is_prowlarr_reference(r))
+        .map(ToString::to_string)
 }
 
 fn resolution_label(resolution: flasharr_core::domain::release::Resolution) -> &'static str {

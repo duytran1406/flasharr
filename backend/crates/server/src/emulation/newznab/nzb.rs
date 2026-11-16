@@ -5,12 +5,19 @@
 //! - XML declaration
 //! - `<nzb xmlns="http://www.newznab.com/DTD/2010/nzb">`
 //! - `<head>` with `<meta>` lines indented 8 spaces, in this order:
-//!   `fshare_url` or `torrent_info_hash`, then `tmdb_id`, `tvdb_id`, `title`,
-//!   `media_type`, `season`, `episode`, `category` (absent fields omitted).
+//!   `fshare_url` or `torrent_info_hash` or `prowlarr_ref`, then `tmdb_id`,
+//!   `tvdb_id`, `title`, `media_type`, `season`, `episode`, `category`
+//!   (absent fields omitted).
 //! - One `<file>` with a fixed poster, date and subject.
 //!
 //! Encoding validates the Fshare URL (E43). Decoding requires exactly one source
 //! meta (E44).
+//!
+//! ADR 0012: a third source kind `prowlarr_ref` carries the 32-hex opaque
+//! reference from `ProwlarrSource` when the indexer answered without an info
+//! hash. The SABnzbd addfile handler resolves it at grab time through the
+//! `ProwlarrResolver` extension and creates the acquisition with a real
+//! torrent locator.
 
 /// The parsed contents of a fake NZB.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,6 +43,9 @@ pub struct FakeNzb {
 pub enum NzbSource {
     Fshare(String),
     Torrent(String),
+    /// An opaque reference into `ProwlarrResolver` (ADR 0012). Resolved at
+    /// grab time: the resolver fetches the `.torrent` and reads the info hash.
+    ProwlarrRef(String),
 }
 
 impl FakeNzb {
@@ -50,6 +60,15 @@ impl FakeNzb {
                 let hash = normalize_hash(hash)?;
                 (
                     format!("        <meta type=\"torrent_info_hash\">{hash}</meta>\n"),
+                    "Torrent_Download",
+                )
+            }
+            NzbSource::ProwlarrRef(reference) => {
+                if !is_prowlarr_reference(reference) {
+                    return None;
+                }
+                (
+                    format!("        <meta type=\"prowlarr_ref\">{reference}</meta>\n"),
                     "Torrent_Download",
                 )
             }
@@ -97,10 +116,18 @@ impl FakeNzb {
     pub fn decode(content: &str) -> Option<Self> {
         let fshare_urls = extract_all(content, "fshare_url");
         let hashes = extract_all(content, "torrent_info_hash");
+        let prowlarr_refs = extract_all(content, "prowlarr_ref");
 
-        let source = match (fshare_urls.as_slice(), hashes.as_slice()) {
-            ([url], []) if is_fshare_url(url) => NzbSource::Fshare(url.clone()),
-            ([], [hash]) => NzbSource::Torrent(normalize_hash(hash)?),
+        let source = match (
+            fshare_urls.as_slice(),
+            hashes.as_slice(),
+            prowlarr_refs.as_slice(),
+        ) {
+            ([url], [], []) if is_fshare_url(url) => NzbSource::Fshare(url.clone()),
+            ([], [hash], []) => NzbSource::Torrent(normalize_hash(hash)?),
+            ([], [], [reference]) if is_prowlarr_reference(reference) => {
+                NzbSource::ProwlarrRef(reference.clone())
+            }
             _ => return None,
         };
 
@@ -143,6 +170,13 @@ fn normalize_hash(value: &str) -> Option<String> {
     let value = value.trim();
     (value.len() == 40 && value.bytes().all(|b| b.is_ascii_hexdigit()))
         .then(|| value.to_ascii_lowercase())
+}
+
+/// True when the value looks like a `DownloadRefs` reference: 32 lowercase
+/// hex chars (16 random bytes from `new_reference`).
+pub fn is_prowlarr_reference(value: &str) -> bool {
+    let value = value.trim();
+    value.len() == 32 && value.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 fn xml_escape(s: &str) -> String {
