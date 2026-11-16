@@ -724,3 +724,36 @@ staging instances and were not written to any file in the repository.
 **Files changed.** `providers/src/prowlarr/resolver.rs` (new), `providers/src/prowlarr/mod.rs`, `providers/src/prowlarr/descriptor.rs`, `providers/src/prowlarr/source.rs` (remove probes), `server/src/emulation/newznab/nzb.rs` (new variant), `server/src/emulation/newznab/mod.rs` (download endpoint + filename), `server/src/emulation/newznab/search.rs` (item_of emits prowlarr_ref), `server/src/emulation/sabnzbd/add.rs` (locator_from_nzb arm).
 
 **Not yet done.** The SABnzbd addfile handler currently returns `None` for `ProwlarrRef` (no locator built). The next step is to wire `ProwlarrResolver` into the SABnzbd addfile path: look up the resolver from the registry's extensions, call `resolve()`, build a `Locator::Torrent` with the returned `InfoHash`. Until then, grabbing a Prowlarr torrent through SABnzbd will fail with "invalid NZB".
+
+### A-M5-1: Indexer and client tests pass (2026-11-17, commit 2f44b51)
+
+**Status:** PASS
+
+**What was done:**
+1. Fixed category derivation (commit 8ab3965): `t=search` with TV categories returns TV-categorized items
+2. Default query for no-`q` `t=search` probe (commit 78f9978): uses `"test"` so Prowlarr returns results
+3. Wired `log_request` (commit e2bf04e): dead code before; staging now logs newznab requests with query term
+4. **Decisive fix** (commit 2f44b51): bare `t=tvsearch` and `t=movie` probes — captured on staging via tcpdump as `t=tvsearch&cat=5000,5040,5045&extended=1&offset=0&limit=100` with no `q` and no ids — fell into the `empty_search()` path (Q5/E17 rules). Legacy answered with the literal `"phim"`; refactor returned 0 items. Restored the fallback as `PROBE_QUERY = "test"` for all three handlers and removed the now-dead `empty_search()` helper.
+5. Created staging indexers on port 8585 with tag restriction (Sonarr id=43 tag=2, Radarr id=45 tag=3)
+6. Download clients pre-existing (Sonarr id=5, Radarr id=6)
+
+**Verification (all four tests return `{}` = success):**
+- Sonarr indexer test (id=43): `{}`
+- Sonarr download client test (id=5): `{}`
+- Radarr indexer test (id=45): `{}`
+- Radarr download client test (id=6): `{}`
+
+**Captured Sonarr probe (tcpdump inside staging container):**
+```
+GET /newznab/api?t=tvsearch&cat=5000,5040,5045&extended=1&apikey=…&offset=0&limit=100 HTTP/1.1
+```
+No `q`, no ids. Before commit 2f44b51 this answered with an empty feed.
+
+**Files changed:**
+- `backend/crates/server/src/emulation/newznab/search.rs` (category derivation, `PROBE_QUERY` fallback for all three handlers, `empty_search()` removed)
+- `backend/crates/server/src/emulation/newznab/search_tests.rs` (bare-probe tests for both TV and movie)
+- `backend/crates/server/src/emulation/newznab/mod.rs` (log_request wiring, unused `debug` import removed)
+
+**Gap analysis:** `docs/refactor/GAP-ANALYSIS-M5.md` — legacy vs refactor comparison, three parity gaps identified (category derivation, SABnzbd history path remap, placement verification). The first is closed by the commits above; the other two are the blockers for A-M5-3 (auto search + grab + import).
+
+**Next:** A-M5-2 (interactive search), then A-M5-3
