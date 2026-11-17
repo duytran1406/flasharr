@@ -45,6 +45,28 @@ pub struct AddonConfig {
     pub origin: String,
 }
 
+/// Parses a string array from a JSON value that may be either a real array
+/// (`["movie","series"]`) or a JSON-encoded string (`"[\"movie\",\"series\"]"`).
+/// The FieldSpec declares `Text`, so the API sends a string; the reader accepts
+/// both so that programmatic callers passing arrays also work.
+fn parse_string_array(value: Option<&serde_json::Value>) -> Option<Vec<String>> {
+    match value {
+        Some(v) => v
+            .as_array()
+            .map(|array| {
+                array
+                    .iter()
+                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .or_else(|| {
+                v.as_str()
+                    .and_then(|s| serde_json::from_str::<Vec<String>>(s).ok())
+            }),
+        _ => None,
+    }
+}
+
 /// Builds a Stremio add-on config from the plugin instance's settings.
 ///
 /// The settings and the secret were written when the add-on was installed;
@@ -64,25 +86,8 @@ pub fn addon_config_from_settings(
         .and_then(|v| v.as_str())
         .unwrap_or(&manifest_id)
         .to_owned();
-    let types = settings
-        .get(TYPES_SETTING)
-        .and_then(|v| v.as_array())
-        .map(|array| {
-            array
-                .iter()
-                .filter_map(|v| v.as_str().map(str::to_owned))
-                .collect::<Vec<String>>()
-        })
-        .unwrap_or_default();
-    let id_prefixes = settings
-        .get(ID_PREFIXES_SETTING)
-        .and_then(|v| v.as_array())
-        .map(|array| {
-            array
-                .iter()
-                .filter_map(|v| v.as_str().map(str::to_owned))
-                .collect::<Vec<String>>()
-        });
+    let types = parse_string_array(settings.get(TYPES_SETTING)).unwrap_or_default();
+    let id_prefixes = parse_string_array(settings.get(ID_PREFIXES_SETTING));
     let origin = origin_of(&url);
     Ok(AddonConfig {
         manifest_id,
@@ -183,6 +188,31 @@ mod tests {
         assert_eq!(config.types, vec!["movie", "series"]);
         assert_eq!(config.id_prefixes, Some(vec!["tmdb:".to_owned()]));
         assert_eq!(config.origin, "https://example.com");
+    }
+
+    #[test]
+    fn addon_config_accepts_string_encoded_types() {
+        // The descriptor declares `types` as Text, so the API stores a JSON
+        // string. Before this fix the reader only accepted a real array, so no
+        // Stremio instance could be created through the API at all.
+        let mut s = serde_json::Map::new();
+        s.insert("manifest_id".into(), json!("addon-y"));
+        s.insert("name".into(), json!("Addon Y"));
+        s.insert("types".into(), json!(r#"["movie","series"]"#));
+        s.insert("id_prefixes".into(), json!(r#"["tmdb:"]"#));
+        let config = addon_config_from_settings(&s, "https://example.com/a/manifest.json").unwrap();
+        assert_eq!(config.types, vec!["movie", "series"]);
+        assert_eq!(config.id_prefixes, Some(vec!["tmdb:".to_owned()]));
+    }
+
+    #[test]
+    fn addon_config_accepts_a_single_type_as_string() {
+        let mut s = serde_json::Map::new();
+        s.insert("manifest_id".into(), json!("addon-z"));
+        s.insert("types".into(), json!(r#"["series"]"#));
+        let config = addon_config_from_settings(&s, "https://example.com/manifest.json").unwrap();
+        assert_eq!(config.types, vec!["series"]);
+        assert!(config.id_prefixes.is_none());
     }
 
     #[test]
