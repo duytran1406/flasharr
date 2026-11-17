@@ -349,16 +349,16 @@ async fn enrich_hashes(
     items: Vec<Item>,
 ) -> Vec<Item> {
     /// How many hash-less items one search peeks at most.
-    const PEEK_LIMIT: usize = 30;
+    const PEEK_LIMIT: usize = 20;
     /// Concurrent peek requests.
     const PEEK_CONCURRENCY: usize = 6;
     /// Per-peek timeout. Each peek is a header read on the Prowlarr origin,
-    /// typically fast. A 1s bound keeps the whole enrichment phase under 5s
-    /// (30 items ÷ 6 concurrency = 5 waves × 1s), leaving the 20s source
-    /// budget room for the real search requests. A peek that times out or
-    /// fails leaves the item unchanged — the grab-time resolver can still
-    /// fetch the `.torrent`.
-    const PEEK_BOUND: std::time::Duration = std::time::Duration::from_secs(1);
+    /// typically sub-200ms. A 500ms bound keeps the whole enrichment phase
+    /// under 2s (20 items ÷ 6 concurrency = 4 waves × 500ms), leaving the
+    /// 20s source budget room for the real search requests (~14s observed on
+    /// staging). A peek that times out or fails leaves the item unchanged —
+    /// the grab-time resolver can still fetch the `.torrent`.
+    const PEEK_BOUND: std::time::Duration = std::time::Duration::from_millis(500);
 
     let (mut out, no_hash): (Vec<Item>, Vec<Item>) = items
         .into_iter()
