@@ -78,8 +78,12 @@ impl QBitDownloadClient {
 
 /// The tag that identifies one acquisition's torrent.
 pub fn tag_for(acquisition: &AcquisitionId) -> String {
-    format!("flasharr:{}", acquisition.as_str())
+    format!("{ACQUISITION_TAG_PREFIX}{acquisition}")
 }
+
+/// The prefix of a per-acquisition tag (`flasharr:<id>`). Kept separate from
+/// [`tag_for`] so an adoption can recognise a stale tag from an earlier grab.
+const ACQUISITION_TAG_PREFIX: &str = "flasharr:";
 
 /// The acquisition id in a torrent's tags, if it has one.
 pub fn acquisition_from_tags(tags: &str) -> Option<AcquisitionId> {
@@ -133,14 +137,25 @@ impl DownloadClient for QBitDownloadClient {
             }
         };
         // A duplicate hash means the torrent is already downloading (a retried
-        // grab, or one an earlier acquisition left behind). Adopt it: re-tag
-        // with this acquisition's id so the sync reports it here (A-M5-3).
+        // grab, or one an earlier acquisition left behind). Adopt it: drop any
+        // acquisition tags left by earlier attempts, add this acquisition's, so
+        // the sync attributes the torrent here and never twice (A-M5-3).
         if outcome == AddOutcome::Duplicate {
+            if let Ok(torrent) = self.client.torrent_info(&remote_id).await {
+                let stale: Vec<&str> = torrent
+                    .tags
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|tag| tag.starts_with(ACQUISITION_TAG_PREFIX))
+                    .collect();
+                if !stale.is_empty() {
+                    self.client
+                        .remove_tags(&remote_id, &stale.join(","))
+                        .await?;
+                }
+            }
             self.client
-                .add_tags(
-                    &remote_id,
-                    &format!("{} {}", FLASHARR_TAG, tag_for(&job.acquisition)),
-                )
+                .add_tags(&remote_id, &tag_for(&job.acquisition))
                 .await?;
         }
         Ok(ClientRef {

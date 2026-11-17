@@ -285,6 +285,15 @@ impl QBitClient {
         .await
     }
 
+    /// `POST torrents/removeTags`.
+    pub async fn remove_tags(&self, hash: &str, tags: &str) -> Result<(), CoreError> {
+        self.post_form(
+            "/api/v2/torrents/removeTags",
+            &[("hashes", hash.to_owned()), ("tags", tags.to_owned())],
+        )
+        .await
+    }
+
     // ---- internals ---------------------------------------------------------
 
     async fn get_authed(&self, path: &str) -> Result<reqwest::Response, CoreError> {
