@@ -149,12 +149,167 @@ impl MetadataProvider for RadarrMetadata {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use axum::{extract::Query, routing::get, Router};
+    use flasharr_core::ports::Secret;
+    use tokio::net::TcpListener;
+
     use super::*;
 
-    #[test]
-    fn sonarr_rejects_movie_kind() {
-        // details() is async and needs an ArrClient; test only the kind gate
-        // which does no I/O. The full path is verified on staging (A-M5-2).
-        assert_eq!(MediaKind::Movie, MediaKind::Movie);
+    /// Starts a fake Sonarr/Radarr answering the two lookup endpoints with
+    /// one known title each, and returns its base URL.
+    async fn fake_arr() -> String {
+        let router = Router::new()
+            .route(
+                "/api/v3/series",
+                get(|Query(params): Query<std::collections::HashMap<String, String>>| async move {
+                    if params.get("tvdbId").map(String::as_str) == Some("462838") {
+                        axum::Json(serde_json::json!([{
+                            "id": 109,
+                            "monitored": true,
+                            "statistics": {"episodeFileCount": 8, "seasonCount": 1},
+                            "path": "/tv/dead-end-job",
+                            "title": "Dead-End Job",
+                            "year": 2026
+                        }]))
+                    } else {
+                        axum::Json(serde_json::json!([]))
+                    }
+                }),
+            )
+            .route(
+                "/api/v3/movie",
+                get(|Query(params): Query<std::collections::HashMap<String, String>>| async move {
+                    if params.get("tmdbId").map(String::as_str) == Some("687163") {
+                        axum::Json(serde_json::json!([{
+                            "id": 199,
+                            "monitored": true,
+                            "hasFile": true,
+                            "path": "/movies/project-hail-mary",
+                            "title": "Project Hail Mary",
+                            "year": 2026,
+                            "runtime": 120
+                        }]))
+                    } else {
+                        axum::Json(serde_json::json!([]))
+                    }
+                }),
+            );
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            axum::serve(listener, router).await.unwrap();
+        });
+        // Wait until the server answers.
+        let client = reqwest::Client::new();
+        for _ in 0..50 {
+            if client.get(format!("{base}/api/v3/series")).send().await.is_ok() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        base
+    }
+
+    fn media(kind: MediaKind, tvdb: Option<u32>, tmdb: Option<u32>) -> MediaRef {
+        MediaRef {
+            kind,
+            ids: ExternalIds {
+                tmdb,
+                tvdb,
+                imdb: None,
+            },
+            title: String::new(),
+            year: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn sonarr_resolves_a_series_title_from_its_tvdb_id() {
+        let base = fake_arr().await;
+        let client = Arc::new(ArrClient::new(&base, Secret::new("key")).unwrap());
+        let provider = SonarrMetadata::new(client);
+        let details = provider
+            .details(&media(MediaKind::Series, Some(462838), None))
+            .await
+            .unwrap();
+        assert_eq!(details.media.title, "Dead-End Job");
+        assert_eq!(details.media.year, Some(2026));
+        assert_eq!(details.media.ids.tvdb, Some(462838));
+    }
+
+    #[tokio::test]
+    async fn sonarr_answers_not_found_for_an_unknown_series() {
+        let base = fake_arr().await;
+        let client = Arc::new(ArrClient::new(&base, Secret::new("key")).unwrap());
+        let provider = SonarrMetadata::new(client);
+        let error = provider
+            .details(&media(MediaKind::Series, Some(999999), None))
+            .await
+            .unwrap_err();
+        assert_eq!(*error.class(), flasharr_core::domain::ErrorClass::NotFound);
+    }
+
+    #[tokio::test]
+    async fn sonarr_refuses_a_movie_request() {
+        let base = fake_arr().await;
+        let client = Arc::new(ArrClient::new(&base, Secret::new("key")).unwrap());
+        let provider = SonarrMetadata::new(client);
+        let error = provider
+            .details(&media(MediaKind::Movie, None, Some(687163)))
+            .await
+            .unwrap_err();
+        assert_eq!(
+            *error.class(),
+            flasharr_core::domain::ErrorClass::Unavailable
+        );
+    }
+
+    #[tokio::test]
+    async fn radarr_resolves_a_movie_title_from_its_tmdb_id() {
+        let base = fake_arr().await;
+        let client = Arc::new(ArrClient::new(&base, Secret::new("key")).unwrap());
+        let provider = RadarrMetadata::new(client);
+        let details = provider
+            .details(&media(MediaKind::Movie, None, Some(687163)))
+            .await
+            .unwrap();
+        assert_eq!(details.media.title, "Project Hail Mary");
+        assert_eq!(details.media.year, Some(2026));
+        assert_eq!(details.media.ids.tmdb, Some(687163));
+    }
+
+    #[tokio::test]
+    async fn radarr_refuses_a_series_request() {
+        let base = fake_arr().await;
+        let client = Arc::new(ArrClient::new(&base, Secret::new("key")).unwrap());
+        let provider = RadarrMetadata::new(client);
+        let error = provider
+            .details(&media(MediaKind::Series, Some(462838), None))
+            .await
+            .unwrap_err();
+        assert_eq!(
+            *error.class(),
+            flasharr_core::domain::ErrorClass::Unavailable
+        );
+    }
+
+    #[tokio::test]
+    async fn a_request_without_the_matching_id_is_not_found() {
+        let base = fake_arr().await;
+        let client = Arc::new(ArrClient::new(&base, Secret::new("key")).unwrap());
+        let sonarr = SonarrMetadata::new(Arc::clone(&client));
+        let radarr = RadarrMetadata::new(client);
+        let error = sonarr
+            .details(&media(MediaKind::Series, None, None))
+            .await
+            .unwrap_err();
+        assert_eq!(*error.class(), flasharr_core::domain::ErrorClass::NotFound);
+        let error = radarr
+            .details(&media(MediaKind::Movie, None, None))
+            .await
+            .unwrap_err();
+        assert_eq!(*error.class(), flasharr_core::domain::ErrorClass::NotFound);
     }
 }
