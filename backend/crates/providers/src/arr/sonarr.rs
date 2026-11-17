@@ -176,8 +176,8 @@ fn ticket_target(target: &flasharr_core::domain::media::Target) -> Result<Ticket
 fn series_to_entry(series: super::models::ArrSeries) -> LibraryEntry {
     let air_date = series
         .next_airing
-        .and_then(|a| a.air_date)
-        .and_then(|date| super::dates::parse_rfc3339(&date));
+        .as_deref()
+        .and_then(super::dates::parse_rfc3339);
     LibraryEntry {
         library_id: series.id,
         kind: LibraryKind::Sonarr,

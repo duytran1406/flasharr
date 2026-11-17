@@ -21,9 +21,14 @@ pub struct ArrSeries {
     pub title: String,
     #[serde(default)]
     pub year: u16,
-    /// The most recent episode that aired, for the calendar.
+    /// When the next episode airs, as Sonarr writes it.
+    ///
+    /// Sonarr reports this as a bare RFC 3339 **string**
+    /// (`"2026-11-22T03:20:00Z"`), not as an object. Declaring it as a struct
+    /// failed the whole series list with "unexpected response for the series
+    /// list" (503) as soon as any series had a future airing.
     #[serde(default)]
-    pub next_airing: Option<ArrAiring>,
+    pub next_airing: Option<String>,
 }
 
 /// The `statistics` sub-object inside a series entry.
@@ -33,15 +38,6 @@ pub struct SeriesStatistics {
     pub episode_file_count: u32,
     #[serde(default)]
     pub season_count: u32,
-}
-
-/// An airing date, as a series or episode reports it.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ArrAiring {
-    /// ISO 8601, UTC, as Sonarr writes it.
-    #[serde(default)]
-    pub air_date: Option<String>,
 }
 
 /// One episode from `GET /api/v3/episode?seriesId={id}`.
@@ -206,4 +202,63 @@ pub struct HistoryRecord {
     pub event_type: Option<String>,
     /// The download client's id for the grab; ours is the acquisition id.
     pub download_id: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Sonarr reports `nextAiring` as a bare RFC 3339 string. Declaring it a
+    /// struct made the whole series list fail to deserialize, so
+    /// `GET /api/library/series` answered 503 instead of listing anything.
+    #[test]
+    fn a_series_with_a_string_next_airing_deserializes() {
+        let raw = r#"[{
+            "id": 109,
+            "title": "Dead-End Job",
+            "year": 2026,
+            "monitored": true,
+            "path": "/tv/dead-end-job",
+            "nextAiring": "2026-11-22T03:20:00Z",
+            "statistics": {"seasonCount": 1, "episodeFileCount": 8}
+        }]"#;
+        let series: Vec<ArrSeries> = serde_json::from_str(raw).unwrap();
+        assert_eq!(series.len(), 1);
+        assert_eq!(series[0].title, "Dead-End Job");
+        assert_eq!(
+            series[0].next_airing.as_deref(),
+            Some("2026-11-22T03:20:00Z")
+        );
+    }
+
+    /// A series that has not announced its next airing keeps `nextAiring: null`,
+    /// which is what most of a library looks like.
+    #[test]
+    fn a_series_without_next_airing_deserializes() {
+        let raw = r#"[{
+            "id": 62,
+            "title": "Tales of Herding Gods",
+            "year": 2025,
+            "monitored": true,
+            "nextAiring": null
+        }]"#;
+        let series: Vec<ArrSeries> = serde_json::from_str(raw).unwrap();
+        assert!(series[0].next_airing.is_none());
+        assert!(series[0].statistics.is_none());
+    }
+
+    /// Sonarr also sends an object form on some endpoints; only the string form
+    /// is accepted, and an object is a hard failure rather than a silent drop,
+    /// so the mismatch surfaces instead of quietly losing the date.
+    #[test]
+    fn an_object_next_airing_is_rejected() {
+        let raw = r#"[{
+            "id": 1,
+            "title": "X",
+            "monitored": true,
+            "nextAiring": {"airDate": "2026-11-22T03:20:00Z"}
+        }]"#;
+        let parsed: Result<Vec<ArrSeries>, _> = serde_json::from_str(raw);
+        assert!(parsed.is_err(), "an object must not parse as a string");
+    }
 }
