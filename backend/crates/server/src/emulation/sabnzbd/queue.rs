@@ -289,9 +289,22 @@ fn slot_json(acq: &Acquisition, status: &SabStatus) -> Value {
         "0:00:00".to_owned()
     };
 
+    // Radarr's `GetItems` drops queue slots whose `cat` does not match
+    // `Settings.MovieCategory` (default `"movies"`). Without this field the
+    // slot is silently filtered out, leaving Radarr's queue empty even when
+    // a grab is downloading (A-M5-3).
+    let cat = match &acq.media {
+        Some(media) => match media.kind {
+            flasharr_core::domain::media::MediaKind::Series => "tv",
+            flasharr_core::domain::media::MediaKind::Movie => "movies",
+        },
+        None => "movies",
+    };
+
     json!({
         "nzo_id": acq.id.as_str(),
         "filename": acq.title,
+        "cat": cat,
         "percentage": percentage,
         "mb": format!("{:.2}", mb),
         "mbleft": format!("{:.2}", mb_left),

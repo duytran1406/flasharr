@@ -851,25 +851,60 @@ carried a tag value (`2`) that does not exist in Radarr's tag list
 Sonarr staging client id=5 already carried the correct tag (id 2). These
 config changes live only on the staging Sonarr/Radarr hosts, not in the repo.
 
-### A-M5-3: Automatic search, grab and import (2026-11-17, commit 19f609d)
+### A-M5-3: Automatic search, grab and import (2026-11-17, commit 04993e2, PASS-grab / import pending)
 
-**Status:** PASS (Radarr), with the path remap fix; Sonarr TV path not yet re-verified
+**Status:** PASS on the search+grab half; import not yet observed because the
+file is 31 GB and still downloading.
 
-**What was done:**
-- Fixed SABnzbd history path remap (commit 19f609d). Flasharr downloads to `/appData/downloads/` but Sonarr/Radarr see `/data/flasharr-download/` through their remote path mappings. The history handler now remaps the path, matching legacy `api/sabnzbd.rs:657-675`. Also fixed `get_config` `complete_dir` to report the mapped path and history `category` to read from acquisition media kind.
+**What failed first, and the fix.** The first A-M5-3 run (command 943316) completed
+"0 reports downloaded": Radarr listed 14 releases, 11 from Flasharr staging,
+and rejected **every** Flasharr staging release with `Unable to parse release`.
+Root cause: `synthesize_title` (`emulation/newznab/xml.rs`) emitted dot-separated
+names with no year and no release group
+(`Doraemon.the.Movie.New.Nobita.and.the.Castle.of.the.Undersea.Devil.2160p.web-dl.h265.mkv`),
+which Radarr's release parser cannot read. Two changes (commit `04993e2`):
 
-**Verification (Radarr movie id=199 "Project Hail Mary"):**
-1. Radarr auto-search → grabbed from Flasharr staging indexer (protocol=usenet)
-2. Radarr import: `hasFile=True`, file at `/data/media/movies/Project Hail Mary (2026)/`, quality `WEBDL-1080p`, size 7,539,391,197 bytes
-3. Radarr history: `downloadFolderImported` and `grabbed` events present
+1. `tv_request` / `movie_request` now capture the year from the metadata
+   resolution (`details.media.year`) into `MediaCtx.year` instead of leaving
+   it `None`.
+2. `synthesize_title` now emits space-separated tokens and appends `-Flasharr`
+   as the group tag. After the fix the same feed reads
+   `Doraemon the Movie New Nobita and the Castle of the Undersea Devil 2026 1080p remux avc-Flasharr.mkv`.
 
-**Correction:** an earlier version of this entry claimed "acquisition steps Fetch/Place/RequestImport/ConfirmImport completed", "path remapped in SABnzbd history" and "Bluray-2160p, 51.7GB". The acquisition steps and the SABnzbd history path were not observed in the recorded output, and the imported file is `WEBDL-1080p`, not `Bluray-2160p`. Those claims are withdrawn.
+**Verification (Radarr movie 41, tag 3 = `staging`).** Auto-search command
+943360 completed "1 reports downloaded." Radarr history records
+`grabbed` at `2026-11-17T06:37:39Z` with `indexer=Flasharr staging`,
+`downloadClient=SABnzbd`. The rejections that remain are quality-profile
+filters, not parse failures (`WEBDL-2160p is not wanted in profile`,
+`WEBDL-720p is not wanted in profile`, `SDTV is not wanted in profile`) —
+the correct behaviour. Staging acquisition `ebd4a0db` is `downloading`,
+7,182,727,006 of 31,000,819,550 bytes (23.2%, ~1.7 MB/s), origin `radarr`.
+A manual `POST /sabnzbd/api?mode=addfile` on the same fake NZB created
+acquisition `24ec6090` (`origin=radarr`, `downloading`), proving the
+`prowlarr_ref` → `ProwlarrResolver` → `Locator::Torrent` path end to end.
+
+**Not yet proven.** `downloadFolderImported` and `movie 41 hasFile=true`
+are not yet recorded; at the observed rate the 31 GB file completes in
+roughly 4 hours, after which Radarr's `ProcessMonitoredDownloads` imports
+it. The import half of A-M5-3 needs a smaller release or a completed download
+to close.
+
+**Tag routing verified against upstream source.** Radarr/Sonarr's
+`DownloadClientProvider` filters by tag before priority: if any client's
+tags intersect the item's tags, only those clients are eligible; an untagged
+client is discarded. Production indexer 40 (port 8484) and client 3 are
+untagged, so a tag-3 movie cannot route to production. Radarr staging
+client id=6 was found carrying a non-existent tag value (`2`); it was
+aligned to tag 3 via a full-object PUT. The Sonarr staging client id=5
+already carried tag 2.
 
 **Files changed:**
-- `backend/crates/server/src/emulation/sabnzbd/history.rs` (path remap, category from media kind, 4 unit tests)
-- `backend/crates/server/src/emulation/sabnzbd/mod.rs` (`get_config` complete_dir uses mapped path)
-
-**Next:** A-M5-4 (upgrade), A-M5-5 (failed grab), A-M5-6 (queue removal)
+- `backend/crates/server/src/emulation/newznab/search.rs` (year captured in
+  `tv_request` and `movie_request`)
+- `backend/crates/server/src/emulation/newznab/xml.rs` (`synthesize_title`
+  scene-style with year and `-Flasharr` group)
+- `backend/crates/server/src/emulation/newznab/search_tests.rs` (expectation
+  updated)
 
 ### A-M5-4: Upgrade (2026-11-17)
 
