@@ -134,28 +134,18 @@ fn history_slot_json(acq: &Acquisition) -> Value {
 /// Flasharr downloads to `/appData/downloads/` and `/downloads/`; Sonarr and
 /// Radarr mount the same volume as `/data/flasharr-download/`. Legacy did
 /// this remap in `api/sabnzbd.rs:657-675`.
-fn remap_for_arr(path: &str) -> String {
-    if let Some(rest) = path
-        .strip_prefix("/appData/downloads/")
-        .or_else(|| path.strip_prefix("/appData/downloads"))
-    {
-        let sep = if rest.is_empty() || rest.starts_with('/') {
-            ""
-        } else {
-            "/"
-        };
-        return format!("/data/flasharr-download{sep}{rest}");
+pub(crate) fn remap_for_arr(path: &str) -> String {
+    if path.starts_with("/appData/downloads/") {
+        return path.replacen("/appData/downloads/", "/data/flasharr-download/", 1);
     }
-    if let Some(rest) = path
-        .strip_prefix("/downloads/")
-        .or_else(|| path.strip_prefix("/downloads"))
-    {
-        let sep = if rest.is_empty() || rest.starts_with('/') {
-            ""
-        } else {
-            "/"
-        };
-        return format!("/data/downloads{sep}{rest}");
+    if path == "/appData/downloads" {
+        return "/data/flasharr-download".to_owned();
+    }
+    if path.starts_with("/downloads/") {
+        return path.replacen("/downloads/", "/data/downloads/", 1);
+    }
+    if path == "/downloads" {
+        return "/data/downloads".to_owned();
     }
     path.to_owned()
 }
