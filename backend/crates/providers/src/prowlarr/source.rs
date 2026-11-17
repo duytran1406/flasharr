@@ -360,11 +360,22 @@ async fn enrich_hashes(
     /// the grab-time resolver can still fetch the `.torrent`.
     const PEEK_BOUND: std::time::Duration = std::time::Duration::from_millis(500);
 
+    let total = items.len();
     let (mut out, no_hash): (Vec<Item>, Vec<Item>) = items
         .into_iter()
         .partition(|item| item.info_hash.is_some() || InfoHash::from_magnet(&item.url).is_some());
+    let _with_hash_before = out.len();
+    let no_hash_count = no_hash.len();
+
+    tracing::info!(
+        total,
+        with_hash = out.len(),
+        hash_less = no_hash.len(),
+        "enrich_hashes: partition"
+    );
 
     if no_hash.is_empty() {
+        tracing::info!("enrich_hashes: early return, nothing to peek");
         return out;
     }
 
@@ -436,6 +447,12 @@ async fn enrich_hashes(
         .await;
 
     out.extend(enriched);
+    let resolved = out.iter().filter(|i| i.info_hash.is_some()).count() - (total - no_hash_count);
+    tracing::info!(
+        enriched = out.len(),
+        resolved,
+        "enrich_hashes: done"
+    );
     out
 }
 
