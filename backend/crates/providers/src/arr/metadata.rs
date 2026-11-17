@@ -163,38 +163,42 @@ mod tests {
         let router = Router::new()
             .route(
                 "/api/v3/series",
-                get(|Query(params): Query<std::collections::HashMap<String, String>>| async move {
-                    if params.get("tvdbId").map(String::as_str) == Some("462838") {
-                        axum::Json(serde_json::json!([{
-                            "id": 109,
-                            "monitored": true,
-                            "statistics": {"episodeFileCount": 8, "seasonCount": 1},
-                            "path": "/tv/dead-end-job",
-                            "title": "Dead-End Job",
-                            "year": 2026
-                        }]))
-                    } else {
-                        axum::Json(serde_json::json!([]))
-                    }
-                }),
+                get(
+                    |Query(params): Query<std::collections::HashMap<String, String>>| async move {
+                        if params.get("tvdbId").map(String::as_str) == Some("462838") {
+                            axum::Json(serde_json::json!([{
+                                "id": 109,
+                                "monitored": true,
+                                "statistics": {"episodeFileCount": 8, "seasonCount": 1},
+                                "path": "/tv/dead-end-job",
+                                "title": "Dead-End Job",
+                                "year": 2026
+                            }]))
+                        } else {
+                            axum::Json(serde_json::json!([]))
+                        }
+                    },
+                ),
             )
             .route(
                 "/api/v3/movie",
-                get(|Query(params): Query<std::collections::HashMap<String, String>>| async move {
-                    if params.get("tmdbId").map(String::as_str) == Some("687163") {
-                        axum::Json(serde_json::json!([{
-                            "id": 199,
-                            "monitored": true,
-                            "hasFile": true,
-                            "path": "/movies/project-hail-mary",
-                            "title": "Project Hail Mary",
-                            "year": 2026,
-                            "runtime": 120
-                        }]))
-                    } else {
-                        axum::Json(serde_json::json!([]))
-                    }
-                }),
+                get(
+                    |Query(params): Query<std::collections::HashMap<String, String>>| async move {
+                        if params.get("tmdbId").map(String::as_str) == Some("687163") {
+                            axum::Json(serde_json::json!([{
+                                "id": 199,
+                                "monitored": true,
+                                "hasFile": true,
+                                "path": "/movies/project-hail-mary",
+                                "title": "Project Hail Mary",
+                                "year": 2026,
+                                "runtime": 120
+                            }]))
+                        } else {
+                            axum::Json(serde_json::json!([]))
+                        }
+                    },
+                ),
             );
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
@@ -204,7 +208,12 @@ mod tests {
         // Wait until the server answers.
         let client = reqwest::Client::new();
         for _ in 0..50 {
-            if client.get(format!("{base}/api/v3/series")).send().await.is_ok() {
+            if client
+                .get(format!("{base}/api/v3/series"))
+                .send()
+                .await
+                .is_ok()
+            {
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
