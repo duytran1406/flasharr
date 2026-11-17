@@ -8,8 +8,8 @@ use flasharr_core::{
 };
 
 use super::{
-    health::ArrHealth, http::ArrClient, radarr::RadarrManager, settings::ArrSettings,
-    sonarr::SonarrManager,
+    health::ArrHealth, http::ArrClient, metadata::RadarrMetadata, metadata::SonarrMetadata,
+    radarr::RadarrManager, settings::ArrSettings, sonarr::SonarrManager,
 };
 
 /// The Sonarr plugin descriptor.
@@ -17,7 +17,7 @@ pub fn sonarr() -> PluginDescriptor {
     PluginDescriptor {
         plugin: "sonarr",
         name: "Sonarr",
-        ports: vec![PortKind::LibraryManager],
+        ports: vec![PortKind::LibraryManager, PortKind::MetadataProvider],
         fields: super::settings::sonarr_fields(),
         factory: Arc::new(ArrFactory { sonarr: true }),
     }
@@ -28,7 +28,7 @@ pub fn radarr() -> PluginDescriptor {
     PluginDescriptor {
         plugin: "radarr",
         name: "Radarr",
-        ports: vec![PortKind::LibraryManager],
+        ports: vec![PortKind::LibraryManager, PortKind::MetadataProvider],
         fields: super::settings::radarr_fields(),
         factory: Arc::new(ArrFactory { sonarr: false }),
     }
@@ -48,11 +48,13 @@ impl PluginFactory for ArrFactory {
         let name = if self.sonarr { "Sonarr" } else { "Radarr" };
         let mut instance =
             PluginInstance::health_only(Arc::new(ArrHealth::new(Arc::clone(&client), name)));
-        instance.library = Some(if self.sonarr {
-            Arc::new(SonarrManager::new(client))
+        if self.sonarr {
+            instance.library = Some(Arc::new(SonarrManager::new(Arc::clone(&client))));
+            instance.metadata = Some(Arc::new(SonarrMetadata::new(client)));
         } else {
-            Arc::new(RadarrManager::new(client))
-        });
+            instance.library = Some(Arc::new(RadarrManager::new(Arc::clone(&client))));
+            instance.metadata = Some(Arc::new(RadarrMetadata::new(client)));
+        }
         Ok(instance)
     }
 }
@@ -83,17 +85,13 @@ mod tests {
             (radarr(), LibraryKind::Radarr),
         ] {
             assert!(descriptor.field("api_key").unwrap().secret);
-            assert_eq!(descriptor.ports, vec![PortKind::LibraryManager]);
             assert_eq!(
-                descriptor
-                    .factory
-                    .build(&config("test-key"))
-                    .unwrap()
-                    .library
-                    .unwrap()
-                    .kind(),
-                kind
+                descriptor.ports,
+                vec![PortKind::LibraryManager, PortKind::MetadataProvider]
             );
+            let instance = descriptor.factory.build(&config("test-key")).unwrap();
+            assert_eq!(instance.library.unwrap().kind(), kind);
+            assert!(instance.metadata.is_some());
             assert!(descriptor.factory.build(&config("")).is_err());
         }
     }

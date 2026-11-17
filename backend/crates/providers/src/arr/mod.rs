@@ -16,6 +16,7 @@ pub mod dates;
 pub mod descriptor;
 pub mod health;
 pub mod http;
+pub mod metadata;
 pub mod models;
 pub mod radarr;
 pub mod settings;
