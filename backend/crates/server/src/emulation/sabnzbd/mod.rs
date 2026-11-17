@@ -149,7 +149,7 @@ pub(crate) async fn get_config(
             Json(json!({"status": false, "error": "settings unavailable"})),
         )
     })?;
-    let _downloads = config
+    let downloads = config
         .settings
         .get::<flasharr_engine::DownloadSettings>()
         .await
@@ -163,7 +163,7 @@ pub(crate) async fn get_config(
     // internal download root (`/appData/downloads`) is remapped to this.
     // Apply the same remap the history handler uses, so get_config and history
     // agree on the path (B-EMU-25, A-M5-3).
-    let complete_dir = super::history::remap_for_arr(&downloads.download_root);
+    let complete_dir = history::remap_for_arr(&downloads.download_root);
     Ok(Json(json!({
         "config": {
             "version": "3.5.0",
