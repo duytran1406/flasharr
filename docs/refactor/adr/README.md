@@ -17,3 +17,7 @@ After M1-2 freezes the port signatures, a change to anything recorded here needs
 | [0009](0009-torrent-auth-fallback.md) | Torrent resolver authentication fallback |
 | [0010](0010-library-read-methods.md) | Library read methods on `LibraryManager` (M5-5) |
 | [0011](0011-raised-size-thresholds.md) | Raised size thresholds: 2000 lines per file, 400 per function |
+| [0012](0012-prowlarr-ref-nzb-source.md) | A Prowlarr download reference as a third fake-NZB source |
+| [0013](0013-library-write-methods.md) | Library write methods on `LibraryManager`, and a `LibraryAdmin` port |
+| [0012](0012-prowlarr-ref-nzb-source.md) | A Prowlarr download reference as a third fake-NZB source |
+| [0013](0013-library-write-methods.md) | Library write methods on `LibraryManager`, and a `LibraryAdmin` port |

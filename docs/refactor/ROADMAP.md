@@ -92,7 +92,11 @@ Needs the user's real Sonarr and Radarr and decision D4 (staging added as a seco
 
 Learn from qui; do not copy it (GPL-2.0-or-later, Flasharr is MIT). Server-side sort and filter, bound the row set at 20,000 in a test. Design the screens in the main session.
 
-## Step 6: M7 discovery and library (8 tasks)
+## Step 6: M7 discovery and library (15 tasks)
+
+Two halves: the browsing pages on the new API, and **full outbound control of Sonarr and Radarr** (ADR 0013) — add, edit, delete, monitor, search, refresh, rename a title, plus the queue, blocklist, wanted list, profiles, root folders, tags and Radarr collections. The write half (M7-8 to M7-14) is new work: the audit against `backend-legacy/src/arr/client.rs` shows the legacy only ever had add-series, add-movie, root-folder listing, queue list and queue delete, so this is not a port. M7-8 depends only on M5-5 and can start immediately.
+
+Out of scope by ADR 0013, and needing a new record to change: system shutdown, restart and backup restore; indexer and download-client CRUD (circular — Flasharr is both); notification and metadata credentials (a second copy of a secret); import lists; diagnostics such as `/parse` and log files.
 
 Needs decision D8 (is `core-ui` used by another app? Treated as yes until the user says otherwise) before M7-2 and M8-4, and D7 (remove Tailwind; default yes).
 
