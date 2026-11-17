@@ -399,13 +399,15 @@ async fn run_one_sync(
     }
 }
 
-/// Time until the next 01:00 UTC.
+/// Time until the next scheduled catalog sync: 02:00 Vietnam time (UTC+7),
+/// i.e. 19:00 UTC the previous day. Keeps the legacy nightly window.
 fn daily_wait() -> std::time::Duration {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs());
     let secs = secs.unwrap_or(0) % 86_400;
-    let target: u64 = 3_600;
+    // 19:00 UTC = 02:00 ICT (UTC+7) the next calendar day.
+    let target: u64 = 19 * 3_600;
     let remaining = if secs < target {
         target - secs
     } else {
