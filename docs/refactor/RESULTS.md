@@ -949,3 +949,68 @@ Same constraint as A-M5-5: no active downloads in the queue to test removal.
 
 **No new API keys needed.** The fix reuses the already-configured Sonarr and Radarr instances.
 
+
+### 2026-11-17 second pass: inbound chain and outbound library foundation
+
+**User direction recorded.** Integrating Sonarr/Radarr *into* Flasharr is not the
+goal. The arr integration is the foundation for **M7 outbound library
+management** — Flasharr using the arr API keys to add, edit, delete and manage
+titles in those libraries. Inbound (the *arr apps driving Flasharr as indexer
+and download client) was verified only as far as M5 needs; further debugging of
+the import callback is explicitly deprioritised.
+
+**M3 staging acceptance at `04993e2`:** `scripts/staging/m3-acceptance.mjs`
+reported **40 passed, 0 failed** (smoke only). Six title sessions
+(Inception, Interstellar, Dune, Avatar, Severance, Eragon) all finished with
+no download URLs in result DTOs, unknown grab 404 and cancel 204 verified,
+B-FSH-03 (Eragon cached movie) searchable, no browser exceptions.
+B-SRCH-03: Prowlarr answered for Inception (29 groups), Interstellar (34) and
+Severance (9); Dune and Avatar returned no source states in a 22 s window, so
+the five-title check is PARTIAL, not PASS. B-SRCH-26: five Stremio add-ons
+(Torrentio, Comet, DebridStatus, Meteor, TorrentsDB) were configured and one
+unreachable add-on was added; a search still reported only two source states,
+so the three-add-on failure-class check remains UNVERIFIED. A-M3-7 still
+BLOCKED — no production requests made.
+
+**M5 A-M5-3 grab half PASS; import half NOT CONFIRMED.** With the fixes below,
+Radarr auto-search grabbed via `Flasharr staging` / SABnzbd, the acquisition
+reached `downloading`, the torrent completed in qBittorrent, the file was
+placed at `/data/flasharr-download/…` (the mapped path Radarr reads), and
+SABnzbd history reported it `Completed` with `cat=movies` and the mapped path.
+Radarr never produced a matching import confirmation: it held a failed queue
+entry for the adopted grab, refused further grabs with "Quality for release in
+queue already meets cutoff", and the acquisition ended `Failed` on the
+600 s import deadline. No `downloadFolderImported` event or `hasFile=true` was
+observed for a Flasharr-sourced grab. Recorded as FAIL for the import half, not
+PASS.
+
+**Four real defects found and fixed on the inbound path (all verified by
+tests/gates):**
+
+| Defect | Fix | Commit / config |
+|---|---|---|
+| SABnzbd queue slots omitted `cat`; Radarr's `GetItems` silently drops slots whose category differs from `MovieCategory`, so an active download looked like no download and Radarr emitted repeated `downloadFailed` events | Slot JSON now carries `cat` (`tv`/`movies`) | `1f7f493` |
+| feed titles were dot-separated with no year/group; Radarr rejected all 11 Flasharr releases with "Unable to parse release" | `synthesize_title` emits scene-style names with year and `-Flasharr`; `MediaCtx.year` populated from metadata | `04993e2` |
+| qBittorrent answers 409 on a retried hash; the client mapped it to `Unavailable`, failing the acquisition and orphaning the running torrent | `AddOutcome::{Added,Duplicate}`; on duplicate, re-tag the existing torrent with the current acquisition id and remove stale acquisition tags | `e4f6314`, `220c15d` |
+| qBittorrent and Flasharr had different mount views, so placement found no files; Flasharr's `movies_root` also pointed at its private library, not the arr-mapped path | staging compose override mounts `/data/downloads:/downloads:ro`; library roots set to `/appData/downloads` (mapped by Radarr to `/data/flasharr-download`), `link_kind=copy` | staging config only |
+
+Staging config changes live in `/opt/flasharr-staging/docker-compose.override.yml`
+and the staging settings store; nothing in production was touched.
+
+**Outbound library read — the M7 foundation.** `GET /api/library/movies`
+returned real Radarr data (161 movies with titles, years, files, paths,
+monitored flags). `GET /api/library/series` returned 503. Cause: Sonarr sends
+`nextAiring` as a bare RFC 3339 **string**, but `ArrSeries` declared it as an
+object with `air_date`; three series with future airings broke deserialization
+of the whole 59-series list. `nextAiring` is now `Option<String>`, parsed with
+the existing RFC 3339 helper; `ArrAiring` removed. Three regression tests cover
+string, null and object shapes. Full gate: **1222 Rust tests pass, 0 failed**.
+Commit `000d0c6`.
+
+**Milestone status after this pass:** M1 and M2 closed. M3 smoke 40/40 with
+A-M3-7 and the full five-title Prowlarr/Stremio checks still open. M4 code
+complete; staging runtime acceptance only partly exercised through the M5
+grab — restart persistence, TorBox remote-id durability and external placement
+against real data remain unverified. M5 Part A: A-M5-1, A-M5-2, A-M5-7 PASS;
+A-M5-3 grab PASS / import FAIL; A-M5-4/5/6 unrun. M7 outbound is the next
+focus.
