@@ -828,3 +828,25 @@ All staged test items (Sonarr series 109, Radarr movie 199) already have files. 
 Same constraint as A-M5-5: no active downloads in the queue to test removal.
 
 **Expected behavior (from spec):** Removing an item from Sonarr/Radarr's queue sends `DELETE /api/v3/queue/{id}` which triggers `DELETE` on the SABnzbd emulation (`mode=delete&nzo_id=...`), which cancels the acquisition in Flasharr.
+
+### A-M5-2: Interactive search (2026-11-17, commit 1f31ff3, PASS)
+
+**Status:** PASS — both Sonarr and Radarr interactive search return Flasharr releases
+
+**Root cause:** Staging had no TVDB or TMDB plugin instances configured. The `live_search_deps` function in `emulation/newznab/mod.rs` fills `SearchDeps.metadata` from `registry.metadata_providers()`, which was empty. When Sonarr sent `t=tvsearch&tvdbid=462838&season=1` with no `q` parameter, the metadata-resolution loop in `tv_request` (commit d5937ed) had no providers to call, so it fell back to `PROBE_QUERY = "test"`. All 11 items in the feed had title `test.S01.mkv`, which Sonarr filtered out as non-matching.
+
+**Fix:** Implemented `MetadataProvider` adapters over the existing Sonarr and Radarr `ArrClient` instances. Both arr library managers are already configured on staging with API keys and can resolve titles from IDs (TVDB for Sonarr, TMDB for Radarr). Added `providers/src/arr/metadata.rs` with `SonarrMetadata` (series by TVDB id) and `RadarrMetadata` (movies by TMDB id), wired them into the arr plugin descriptor factory. Now the arr instances provide both `LibraryManager` and `MetadataProvider` ports.
+
+**Verification:**
+1. Direct curl probe `t=tvsearch&tvdbid=462838&season=1` returns items with real titles (not `test.S01.mkv`)
+2. Direct curl probe `t=movie&tmdbid=687163` returns items with real titles (not `test.mkv`)
+3. Sonarr interactive search (series id=109 "Dead-End Job") returns Flasharr releases
+4. Radarr interactive search (movie id=199 "Project Hail Mary") returns Flasharr releases
+
+**Files changed:**
+- `backend/crates/providers/src/arr/metadata.rs` (new: `SonarrMetadata`, `RadarrMetadata`)
+- `backend/crates/providers/src/arr/mod.rs` (added `pub mod metadata`)
+- `backend/crates/providers/src/arr/descriptor.rs` (wire metadata adapters into factory, add `PortKind::MetadataProvider` to descriptor ports)
+
+**No new API keys needed.** The fix reuses the already-configured Sonarr and Radarr instances.
+
