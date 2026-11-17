@@ -229,7 +229,10 @@ async fn tv_request(
     // must be resolved from metadata or the intent filter rejects every
     // candidate (an empty title never matches). Legacy resolved via TVDB
     // enrichment; the refactor does the same through the MetadataProvider
-    // port (B-EMU-25, A-M5-2).
+    // port (B-EMU-25, A-M5-2). The year is also captured so the feed's
+    // synthesized title includes it — Radarr's release parser refuses
+    // names without a year (A-M5-3).
+    let mut resolved_year: Option<u16> = None;
     if title.is_empty() {
         let probe = MediaRef {
             kind: MediaKind::Series,
@@ -244,6 +247,7 @@ async fn tv_request(
             {
                 if !details.media.title.is_empty() {
                     title = details.media.title;
+                    resolved_year = details.media.year;
                     break;
                 }
             }
@@ -276,7 +280,7 @@ async fn tv_request(
         episode: params.ep,
         media_type: "tv",
         title,
-        year: None,
+        year: resolved_year,
     };
     Ok((SearchRequest { media, target }, ctx))
 }
@@ -303,7 +307,9 @@ async fn movie_request(
     )
     .await;
     // Same title-resolution fallback as tv_request, for a Radarr movie
-    // search that carries ids but no query text (B-EMU-25, A-M5-2).
+    // search that carries ids but no query text (B-EMU-25, A-M5-2). The
+    // year is also captured for the feed's synthesized title (A-M5-3).
+    let mut resolved_year: Option<u16> = None;
     if title.is_empty() {
         let probe = MediaRef {
             kind: MediaKind::Movie,
@@ -318,6 +324,7 @@ async fn movie_request(
             {
                 if !details.media.title.is_empty() {
                     title = details.media.title;
+                    resolved_year = details.media.year;
                     break;
                 }
             }
@@ -339,7 +346,7 @@ async fn movie_request(
         episode: None,
         media_type: "movie",
         title,
-        year: None,
+        year: resolved_year,
     };
     Ok((
         SearchRequest {

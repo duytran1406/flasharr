@@ -94,10 +94,13 @@ pub struct TitleParts<'a> {
 
 /// Builds a Sonarr/Radarr parseable item title (E27).
 ///
-/// With a media title: punctuation stripped, dots for spaces, then year,
-/// `SxxEyy`/`Sxx`, resolution, source, video and audio codec, `-FShare`, then
-/// the extension. Without one, the raw release name is kept (E28 — the fix
-/// keeps the name rather than inventing `Unknown`).
+/// With a media title: punctuation stripped, spaces between tokens, then
+/// year, `SxxEyy`/`Sxx`, resolution, source, video and audio codec, and a
+/// `-Flasharr` group tag before the extension. Radarr's release parser
+/// needs the year and a group tag to accept the name (A-M5-3: prior dot-
+/// separated names without a year were rejected as "Unable to parse
+/// release"). Without a media title, the raw release name is kept (E28 —
+/// the fix keeps the name rather than inventing `Unknown`).
 pub fn synthesize_title(parts: &TitleParts<'_>) -> String {
     let Some(media_title) = parts.media_title.filter(|t| !t.trim().is_empty()) else {
         return parts.release_name.to_owned();
@@ -130,7 +133,7 @@ pub fn synthesize_title(parts: &TitleParts<'_>) -> String {
         }
     }
     let extension = parts.extension.unwrap_or("mkv");
-    format!("{}.{}", tokens.join("."), extension)
+    format!("{}-Flasharr.{}", tokens.join(" "), extension)
 }
 
 /// The file extension of a release name, when it has one.

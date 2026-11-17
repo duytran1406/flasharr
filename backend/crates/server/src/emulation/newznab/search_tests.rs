@@ -190,9 +190,11 @@ fn title_is_synthesized_with_the_media_title() {
         audio_codec: Some("AAC"),
         extension: Some("mkv"),
     });
+    // Scene-style with a year and a release group: Radarr's parser refuses
+    // names without them ("Unable to parse release", A-M5-3).
     assert_eq!(
         title,
-        "Test.Series.The.Beginning.2008.S01E03.1080p.WEB-DL.H264.AAC.mkv"
+        "Test Series The Beginning 2008 S01E03 1080p WEB-DL H264 AAC-Flasharr.mkv"
     );
 }
 

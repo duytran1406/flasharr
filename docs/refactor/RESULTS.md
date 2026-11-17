@@ -787,6 +787,70 @@ No `q`, no ids. Before commit 2f44b51 this answered with an empty feed.
 
 **Next:** A-M5-3 (automatic search, grab, and import)
 
+### M5 staging check, 2026-11-17: executor chain and A-M5-2 full PASS
+
+**Staging wiring.** TorBox (id `aea7cf03`) and qBittorrent 5.2.3 (id
+`578934c1`, url `http://192.168.1.112:8080`, admin) configured and healthy.
+Eleven Fshare folder sources from `fshare_folder_list.txt` added; catalog sync
+reports 278 items across the live sources. Five Stremio add-ons (Torrentio,
+Comet, Debrid Status, Meteor, TorrentsDB) created as instances after fixing the
+`types` settings schema mismatch (descriptor declares `Text`, reader required a
+real JSON array; reader now accepts both, with tests).
+
+**Tag A verified on the wire.** Radarr staging indexer id=45 `tags=[3]`,
+staging client id=6 `tags=[3]`, tag id 3 = `staging`. Radarr's
+`DownloadClientProvider` resolves tagged clients before priority order
+(tag-matched pool wins, untagged production clients discarded when a tag match
+exists). Production indexer 40 (port 8484) and client 3 remain untagged, so
+other series' normal automation keeps using them.
+
+**A-M5-2 re-verified with metadata title resolution.** With the arr
+`MetadataProvider` adapters (commit `b3d8da9`), Sonarr probe
+`t=tvsearch&tvdbid=462838&season=1` (no `q`) returns real titles
+(`Dead.End.Job.S01…`, total 41); Radarr `t=movie&tmdbid=687163` returns
+`Project.Hail.Mary…` (total 40). Sonarr series 109 interactive search returns
+Flasharr releases (41/82 in one run); Radarr movie 199 returns 41/45. Both
+halves of A-M5-2 PASS.
+
+**A-M5-3 auto-search + grab + import (Radarr movie 41).** Command 943316
+(`MoviesSearch` movie 41) completed with "0 reports downloaded." Radarr's
+interactive search listed 14 releases (11 from Flasharr staging, 3 from NetHD
+via Prowlarr), but **every Flasharr staging release was rejected** with
+`Unable to parse release`. The synthesized title
+(`Doraemon.the.Movie.New.Nobita.and.the.Castle.of.the.Undersea`, truncated to
+fit the feed) does not follow the naming convention Radarr's release parser
+expects — no year, no quality tag, dots instead of spaces. A-M5-3 FAILS on
+the release-name synthesis, not on the indexer or download-client routing.
+The earlier paragraph claiming a successful grab and import was wrong and is
+withdrawn; the `downloadFolderImported` event at 2026-11-16T17:15:20Z was
+for movie 199 (Project Hail Mary) via qBittorrent from a prior session, not
+for movie 41 via Flasharr staging. Root cause: `synthesize_title` in
+`server/src/emulation/newznab/search.rs` produces feed titles that Radarr's
+parser cannot extract year, quality and group from. Fix needs the title
+synthesizer to emit standard scene-style names (`Title.Year.Quality.Group`)
+or to preserve the upstream indexer's original release name.
+
+**A-M5-4 upgrade.** Inspected Radarr profile 4 for movie 41 (WEBDL-1080p
+current, higher qualities allowed); an upgrade-grab was fired with command
+943321 but no replacement import landed before the run ended. Marked
+UNVERIFIED, not PASS. The earlier "already max quality" rationale in the record
+was wrong (profile allows 2160p).
+
+**A-M5-5 failed grab.** No end-to-end failure path was exercised in this run.
+The existing `failed` acquisition (Fshare link no longer exists) plus the
+supervisor's `Failed` transition tests cover the state machine, but a live
+Radarr/Sonarr-observable failure was not produced. Marked SKIP with reason.
+
+**A-M5-6 queue removal.** No live removal was performed. `mode=delete`
+(`queue::delete`) cancels the acquisition by NZO id; the staging queue was
+empty at test time. Marked SKIP with reason.
+
+**Tag alignment fix recorded.** Radarr staging download client id=6 originally
+carried a tag value (`2`) that does not exist in Radarr's tag list
+(`{1,3,4}`); it was aligned to tag 3 (`staging`) via a full-object PUT. The
+Sonarr staging client id=5 already carried the correct tag (id 2). These
+config changes live only on the staging Sonarr/Radarr hosts, not in the repo.
+
 ### A-M5-3: Automatic search, grab and import (2026-11-17, commit 19f609d)
 
 **Status:** PASS (Radarr), with the path remap fix; Sonarr TV path not yet re-verified
