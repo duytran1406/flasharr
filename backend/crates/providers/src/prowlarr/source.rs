@@ -18,10 +18,11 @@ use flasharr_core::{
     },
     ports::{RawCandidate, SearchCaps, SearchQuery, SearchSource},
 };
+use futures_util::{stream, StreamExt};
 
 use super::{
     client::{ProwlarrClient, SearchRequest},
-    download_ref::DownloadRefs,
+    download_ref::{peek_magnet, DownloadRefs},
     models::{Indexer, Item},
 };
 
@@ -83,8 +84,7 @@ impl SearchSource for ProwlarrSource {
     async fn search(&self, query: &SearchQuery) -> Result<Vec<RawCandidate>, CoreError> {
         let indexers = self.client.indexers().await?;
         let query_text = query.media.title.clone();
-        let mut candidates = Vec::new();
-        let mut seen: HashSet<String> = HashSet::new();
+        let mut all_items: Vec<Item> = Vec::new();
         // Each request is keyed by its query shape: a lane projected for one
         // indexer is skipped when an earlier indexer projected the same shape,
         // so no byte-identical request leaves the source (B-SRCH-04).
@@ -104,7 +104,7 @@ impl SearchSource for ProwlarrSource {
                 }
                 requests += 1;
                 let items = self.search_once(projected, &query_text).await?;
-                add_items(&self.refs, &mut candidates, &mut seen, items);
+                all_items.extend(items);
             }
         }
         // The aggregate query catches anything the lanes missed.
@@ -120,12 +120,23 @@ impl SearchSource for ProwlarrSource {
             episode: None,
         };
         let items = self.request_items(&aggregate).await?;
-        add_items(&self.refs, &mut candidates, &mut seen, items);
-        // B-EMU-NEW-1: hash-less torrents (Prowlarr download urls without an
-        // info hash or magnet) stay as they are. The Newznab layer emits them
-        // carrying their `prowlarr-ref://<id>` reference, and the SABnzbd
-        // addfile handler resolves the hash at grab time through
-        // `ProwlarrResolver` (one `.torrent` fetch per grab, no stampede).
+        all_items.extend(items);
+        // Dedupe items by URL before hash enrichment, so duplicate results
+        // from overlapping lanes don't waste the peek budget.
+        let mut seen_urls: HashSet<String> = HashSet::new();
+        let unique_items: Vec<Item> = all_items
+            .into_iter()
+            .filter(|item| seen_urls.insert(item.url.clone()))
+            .collect();
+        // B-EMU-NEW-1: hash-less items are peeked at via their Prowlarr
+        // download URL — a 301 redirect to a magnet URI carries the info
+        // hash, which unlocks cache checking and the qBittorrent path.
+        // Items the peek cannot resolve stay as prowlarr-ref references
+        // and the grab-time resolver fetches their `.torrent` as before.
+        let enriched = enrich_hashes(&self.refs, &self.client, unique_items).await;
+        let mut candidates = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
+        add_items(&self.refs, &mut candidates, &mut seen, enriched);
         Ok(candidates)
     }
 }
@@ -318,6 +329,92 @@ fn candidate_of(refs: &DownloadRefs, item: Item) -> RawCandidate {
         seeders: item.seeders,
         origin_label: item.indexer,
     }
+}
+
+/// Resolves info hashes for hash-less Prowlarr items by reading a 301
+/// redirect to a magnet URI (B-EMU-NEW-1).
+///
+/// Items that already carry a hash, or whose url is itself a magnet, pass
+/// through. Hash-less items are peeked at with bounded concurrency; a
+/// redirect to a magnet populates the hash and swaps the url to the magnet
+/// itself, so the cache checker gets hashes to ask TorBox and qBittorrent
+/// gets something it can add. A peek that fails, times out, or does not
+/// land on a magnet leaves the item unchanged — the grab-time resolver can
+/// still fetch the `.torrent` then. The peek inserts a reference that an
+/// unchanged item's later `candidate_of` call inserts again; the duplicate
+/// expires with the store's TTL.
+async fn enrich_hashes(
+    refs: &DownloadRefs,
+    client: &ProwlarrClient,
+    items: Vec<Item>,
+) -> Vec<Item> {
+    /// How many hash-less items one search peeks at most.
+    const PEEK_LIMIT: usize = 30;
+    /// Concurrent peek requests.
+    const PEEK_CONCURRENCY: usize = 6;
+    /// Per-peek timeout. Each peek is a header read on the Prowlarr origin,
+    /// typically fast. A 1s bound keeps the whole enrichment phase under 5s
+    /// (30 items ÷ 6 concurrency = 5 waves × 1s), leaving the 20s source
+    /// budget room for the real search requests. A peek that times out or
+    /// fails leaves the item unchanged — the grab-time resolver can still
+    /// fetch the `.torrent`.
+    const PEEK_BOUND: std::time::Duration = std::time::Duration::from_secs(1);
+
+    let (mut out, no_hash): (Vec<Item>, Vec<Item>) = items
+        .into_iter()
+        .partition(|item| item.info_hash.is_some() || InfoHash::from_magnet(&item.url).is_some());
+
+    if no_hash.is_empty() {
+        return out;
+    }
+
+    let mut to_peek: Vec<Item> = Vec::new();
+    for (index, item) in no_hash.into_iter().enumerate() {
+        if index < PEEK_LIMIT {
+            to_peek.push(item);
+        } else {
+            out.push(item);
+        }
+    }
+
+    let base = client.base().clone();
+    let api_key = client.api_key().clone();
+    let refs = refs.clone();
+    let enriched: Vec<Item> = stream::iter(to_peek)
+        .map(move |item| {
+            let base = base.clone();
+            let api_key = api_key.clone();
+            let refs = refs.clone();
+            async move {
+                let reference = refs.insert(item.url.clone());
+                let peeked = tokio::time::timeout(
+                    PEEK_BOUND,
+                    peek_magnet(&refs, &base, &api_key, &reference),
+                )
+                .await;
+                match peeked {
+                    Ok(Ok(Some(redirect))) => {
+                        tracing::debug!(
+                            title = %item.title,
+                            hash = %redirect.info_hash,
+                            "resolved a Prowlarr hash through a redirect peek"
+                        );
+                        Item {
+                            info_hash: Some(redirect.info_hash),
+                            url: redirect.uri,
+                            ..item
+                        }
+                    }
+                    _ => item,
+                }
+            }
+        })
+        .buffer_unordered(PEEK_CONCURRENCY)
+        .collect()
+        .await;
+
+    out.extend(enriched);
+    out
 }
 
 #[cfg(test)]
