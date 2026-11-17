@@ -405,7 +405,29 @@ async fn enrich_hashes(
                             ..item
                         }
                     }
-                    _ => item,
+                    Ok(Ok(None)) => {
+                        tracing::debug!(
+                            title = %item.title,
+                            "Prowlarr peek found no magnet redirect"
+                        );
+                        item
+                    }
+                    Ok(Err(error)) => {
+                        tracing::debug!(
+                            title = %item.title,
+                            error = %error,
+                            "Prowlarr peek failed"
+                        );
+                        item
+                    }
+                    Err(_) => {
+                        tracing::debug!(
+                            title = %item.title,
+                            bound_ms = PEEK_BOUND.as_millis() as u64,
+                            "Prowlarr peek timed out"
+                        );
+                        item
+                    }
                 }
             }
         })
