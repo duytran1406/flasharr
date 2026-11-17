@@ -35,6 +35,16 @@ const USER_AGENT: &str = "Flasharr/2.0";
 /// Flasharr tag added to every torrent it submits (B-TOR-13).
 pub const FLASHARR_TAG: &str = "flasharr";
 
+/// What a `torrents/add` call did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AddOutcome {
+    /// The torrent was accepted as new.
+    Added,
+    /// A torrent with the same hash already exists (HTTP 409). The existing
+    /// download keeps running; the caller adopts it (A-M5-3).
+    Duplicate,
+}
+
 /// The HTTP client for one qBittorrent instance. Clones share the cookie.
 #[derive(Clone)]
 pub struct QBitClient {
@@ -148,26 +158,36 @@ impl QBitClient {
     }
 
     /// Adds a torrent by magnet or URL (Q8, Q10, B-TOR-13).
+    ///
+    /// A torrent whose hash already exists answers `Duplicate` (HTTP 409), not
+    /// an error: re-submitting a grab Radarr retried must adopt the running
+    /// download instead of failing the acquisition (A-M5-3).
     pub async fn add_by_url(
         &self,
         url_or_magnet: &str,
         options: &AddOptions,
-    ) -> Result<(), CoreError> {
+    ) -> Result<AddOutcome, CoreError> {
         let mut form = vec![("urls", url_or_magnet.to_owned())];
         add_options_to_form(&mut form, options);
-        self.post_form("/api/v2/torrents/add", &form).await
+        let status = self.post_form_status("/api/v2/torrents/add", &form).await?;
+        Ok(if status == StatusCode::CONFLICT {
+            AddOutcome::Duplicate
+        } else {
+            AddOutcome::Added
+        })
     }
 
     /// Adds a torrent from a `.torrent` file (Q9, B-TOR-13).
     ///
     /// The file is uploaded as a multipart form; `name` is sanitized to avoid
-    /// path traversal in older qBittorrent versions.
+    /// path traversal in older qBittorrent versions. A duplicate answers
+    /// `Duplicate` like [`add_by_url`].
     pub async fn add_by_file(
         &self,
         bytes: Vec<u8>,
         name: &str,
         options: &AddOptions,
-    ) -> Result<(), CoreError> {
+    ) -> Result<AddOutcome, CoreError> {
         let safe_name = sanitize_filename(name);
         let part = reqwest::multipart::Part::bytes(bytes)
             .file_name(safe_name)
@@ -184,8 +204,11 @@ impl QBitClient {
             form = form.text("tags", tags.clone());
         }
         let resp = self.post_multipart("/api/v2/torrents/add", form).await?;
+        if resp.status() == StatusCode::CONFLICT {
+            return Ok(AddOutcome::Duplicate);
+        }
         require_success(resp.status(), "torrents/add (file)")?;
-        Ok(())
+        Ok(AddOutcome::Added)
     }
 
     /// `POST torrents/pause` with fallback to `torrents/stop` on 404 (Q7).
@@ -298,6 +321,16 @@ impl QBitClient {
     }
 
     async fn post_form(&self, path: &str, fields: &[(&str, String)]) -> Result<(), CoreError> {
+        self.post_form_status(path, fields).await.map(|_| ())
+    }
+
+    /// Like [`post_form`], for the one caller that must tell a duplicate (409)
+    /// apart from a real failure: `torrents/add` (A-M5-3).
+    async fn post_form_status(
+        &self,
+        path: &str,
+        fields: &[(&str, String)],
+    ) -> Result<StatusCode, CoreError> {
         let cookie = self.cookie().await?;
         let resp = self
             .inner
@@ -330,7 +363,14 @@ impl QBitClient {
         } else {
             resp
         };
-        require_success(resp.status(), path)
+        let status = resp.status();
+        // A duplicate torrent (409) is an outcome the caller decides on, not an
+        // error: `torrents/add` returns it without touching the client.
+        if status == StatusCode::CONFLICT {
+            return Ok(status);
+        }
+        require_success(status, path)?;
+        Ok(status)
     }
 
     async fn post_multipart(

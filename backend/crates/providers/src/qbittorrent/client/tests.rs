@@ -334,3 +334,77 @@ fn urlencoded_leaves_hex_hashes_unchanged() {
     let hash = "abcdef0123456789abcdef0123456789abcdef01";
     assert_eq!(urlencoded(hash), hash);
 }
+
+// ---- torrents/add outcomes (A-M5-3) ----------------------------------------
+
+#[tokio::test]
+async fn add_by_url_reports_added_on_success() {
+    let app = Router::new()
+        .route("/api/v2/auth/login", post(ok_login))
+        .route(
+            "/api/v2/torrents/add",
+            post(|| async { "Ok.".into_response() }),
+        );
+    let base = serve(app).await;
+    let outcome = client_for(&base)
+        .add_by_url(
+            "magnet:?xt=urn:btih:abc",
+            &AddOptions {
+                tags: None,
+                category: None,
+                save_path: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(outcome, AddOutcome::Added);
+}
+
+#[tokio::test]
+async fn add_by_url_reports_duplicate_on_409() {
+    // qBittorrent answers 409 when the hash already exists. That is an outcome
+    // for the caller, not a failure: a retried grab must adopt the running
+    // download instead of failing the acquisition (A-M5-3).
+    let app = Router::new()
+        .route("/api/v2/auth/login", post(ok_login))
+        .route(
+            "/api/v2/torrents/add",
+            post(|| async { StatusCode::CONFLICT.into_response() }),
+        );
+    let base = serve(app).await;
+    let outcome = client_for(&base)
+        .add_by_url(
+            "magnet:?xt=urn:btih:abc",
+            &AddOptions {
+                tags: None,
+                category: None,
+                save_path: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(outcome, AddOutcome::Duplicate);
+}
+
+#[tokio::test]
+async fn add_by_url_still_errors_on_a_server_failure() {
+    let app = Router::new()
+        .route("/api/v2/auth/login", post(ok_login))
+        .route(
+            "/api/v2/torrents/add",
+            post(|| async { StatusCode::INTERNAL_SERVER_ERROR.into_response() }),
+        );
+    let base = serve(app).await;
+    let err = client_for(&base)
+        .add_by_url(
+            "magnet:?xt=urn:btih:abc",
+            &AddOptions {
+                tags: None,
+                category: None,
+                save_path: None,
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(*err.class(), ErrorClass::Unavailable);
+}

@@ -25,7 +25,7 @@ use flasharr_core::{
 };
 
 use super::{
-    client::{AddOptions, QBitClient, FLASHARR_TAG},
+    client::{AddOptions, AddOutcome, QBitClient, FLASHARR_TAG},
     sync::QBitSync,
 };
 
@@ -115,7 +115,7 @@ impl DownloadClient for QBitDownloadClient {
             CoreError::invalid("qBittorrent needs an info hash to track the torrent")
         })?;
         let options = self.add_options(job);
-        match locator {
+        let outcome = match locator {
             Locator::Torrent {
                 source: TorrentSource::Magnet { uri },
                 ..
@@ -131,6 +131,17 @@ impl DownloadClient for QBitDownloadClient {
                     "qBittorrent cannot take this locator as a torrent",
                 ))
             }
+        };
+        // A duplicate hash means the torrent is already downloading (a retried
+        // grab, or one an earlier acquisition left behind). Adopt it: re-tag
+        // with this acquisition's id so the sync reports it here (A-M5-3).
+        if outcome == AddOutcome::Duplicate {
+            self.client
+                .add_tags(
+                    &remote_id,
+                    &format!("{} {}", FLASHARR_TAG, tag_for(&job.acquisition)),
+                )
+                .await?;
         }
         Ok(ClientRef {
             client: self.id.clone(),
