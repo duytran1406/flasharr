@@ -17,6 +17,8 @@ pub mod searches;
 pub mod settings;
 pub mod setup;
 pub mod torrents;
+pub mod torrents_admin;
+pub mod torrents_upload;
 
 use axum::{
     handler::Handler,
@@ -116,6 +118,34 @@ fn torrent_routes() -> Vec<RouteEntry> {
         ),
         entry(Verb::Post, "/api/torrents/actions", torrents::actions),
         entry(Verb::Post, "/api/torrents", torrents::add),
+        entry(Verb::Post, "/api/torrents/upload", torrents_upload::upload),
+        // Category and tag management (spec 15.5).
+        entry(
+            Verb::Get,
+            "/api/torrents/categories",
+            torrents_admin::list_categories,
+        ),
+        entry(
+            Verb::Post,
+            "/api/torrents/categories",
+            torrents_admin::create_category,
+        ),
+        entry(
+            Verb::Delete,
+            "/api/torrents/categories/:name",
+            torrents_admin::remove_category,
+        ),
+        entry(Verb::Get, "/api/torrents/tags", torrents_admin::list_tags),
+        entry(
+            Verb::Post,
+            "/api/torrents/tags",
+            torrents_admin::create_tags,
+        ),
+        entry(
+            Verb::Delete,
+            "/api/torrents/tags/:name",
+            torrents_admin::remove_tag,
+        ),
     ]
 }
 

@@ -55,9 +55,10 @@ export function applyFrame(current: TorrentListState, frame: TorrentFrame): Torr
 	} else {
 		const byKey = new Map<string, TorrentRowDto>();
 		for (const row of current.rows) byKey.set(rowKey(row), row);
-		for (const hash of frame.removed) {
+		for (const entry of frame.removed) {
 			for (const key of byKey.keys()) {
-				if (key.endsWith(`:${hash}`)) byKey.delete(key);
+				// Accept bare hashes (spec 16.1) and qualified instance:hash keys.
+				if (key === entry || key.endsWith(`:${entry}`)) byKey.delete(key);
 			}
 		}
 		for (const row of frame.changed) byKey.set(rowKey(row), row);

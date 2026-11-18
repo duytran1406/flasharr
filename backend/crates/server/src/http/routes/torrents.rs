@@ -380,16 +380,15 @@ pub async fn add(
 
 /// Body of `GET /api/torrents/instances`.
 pub async fn instances(State(state): State<AppState>) -> Result<Json<Vec<InstanceDto>>, ApiError> {
+    let names = state.torrent_instance_names();
     let mut result = Vec::new();
     for sync in state.torrent_syncs() {
         let transfer = sync.transfer_info().await;
         let id = sync.client_id().await.to_string();
+        let name = names.get(&id).cloned().unwrap_or_else(|| id.clone());
         result.push(InstanceDto {
-            id: id.clone(),
-            // The plugin instance's own name is not carried on the sync task;
-            // the id is what the UI keys on, so it stands in until settings
-            // expose a display name.
-            name: id,
+            id,
+            name,
             healthy: transfer.is_some(),
             message: if transfer.is_some() {
                 String::new()

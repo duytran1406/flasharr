@@ -120,7 +120,7 @@ impl TorrentListQuery {
 // ---- list response ---------------------------------------------------------
 
 /// One row in the torrent list response.
-#[derive(Debug, Serialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct TorrentRowDto {
     pub instance_id: String,
@@ -175,7 +175,7 @@ impl From<TorrentRow> for TorrentRowDto {
 }
 
 /// One facet value with its count.
-#[derive(Debug, Serialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct FacetValueDto {
     pub value: String,
@@ -184,7 +184,7 @@ pub struct FacetValueDto {
 }
 
 /// One instance facet value with its count and health info.
-#[derive(Debug, Serialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct InstanceFacetDto {
     pub value: String,
@@ -198,7 +198,7 @@ pub struct InstanceFacetDto {
 }
 
 /// The facets block in the list response.
-#[derive(Debug, Serialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct FacetsDto {
     pub states: Vec<FacetValueDto>,
@@ -439,4 +439,26 @@ pub struct PeerDto {
     pub uploaded: i64,
     pub relevance: f64,
     pub flags: String,
+}
+
+// ---- realtime view frames (M6-4) -------------------------------------------
+
+/// The payload of one `torrent_view` frame: what changed inside the window the
+/// client has open.
+///
+/// With `reset`, the client replaces its whole window with `changed`. Without
+/// it, it upserts `changed` by key and drops `removed`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ViewFrameDto {
+    pub changed: Vec<TorrentRowDto>,
+    /// Row keys (`instance:hash`) that left the window.
+    pub removed: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub facets: Option<FacetsDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub total: Option<usize>,
+    pub reset: bool,
 }

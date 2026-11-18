@@ -10,7 +10,10 @@ use flasharr_core::domain::{
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::http::dto::EventDto;
+use crate::http::dto::{
+    torrents::{TorrentListQuery, ViewFrameDto},
+    EventDto,
+};
 
 /// What the browser sends.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -27,6 +30,17 @@ pub enum ClientMessage {
     },
     /// Stop receiving a topic.
     Unsubscribe { topic: String },
+    /// Register or replace a filtered view over a topic's data. The server
+    /// recomputes the window on every tick and pushes only rows inside it.
+    View {
+        topic: String,
+        query: TorrentListQuery,
+        #[serde(default)]
+        #[ts(type = "number")]
+        seq: u64,
+    },
+    /// Drop a previously registered view.
+    Unview { topic: String },
     /// The answer to `ping`.
     Pong,
 }
@@ -63,6 +77,14 @@ pub enum ServerMessage {
     },
     /// Events of this topic were missed: reload its data over HTTP.
     Resync { topic: String },
+    /// A filtered view over a topic's data changed. Carries only the rows
+    /// inside the client's current window plus updated facets/total.
+    TorrentView {
+        topic: String,
+        #[ts(type = "number")]
+        seq: u64,
+        data: ViewFrameDto,
+    },
     /// Answer with `pong`. Two unanswered pings close the socket.
     Ping,
     /// The last client message was not understood. The socket stays open.
