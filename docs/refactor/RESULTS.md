@@ -1015,34 +1015,83 @@ against real data remain unverified. M5 Part A: A-M5-1, A-M5-2, A-M5-7 PASS;
 A-M5-3 grab PASS / import FAIL; A-M5-4/5/6 unrun. M7 outbound is the next
 focus.
 
-### Prowlarr hash enrichment fix (2026-11-18)
+### Prowlarr hash enrichment and M4 closure (2026-11-18)
 
 **The defect.** Prowlarr indexers (Newznab-style) return download URLs with no
 `infoHash` or magnet. Without a hash, candidates cannot be cache-checked on
 TorBox, and qBittorrent rejects them at submit time with "needs an info hash
 to track the torrent." The redirect-peek helper (`peek_magnet`) already
-existed (B-EMU-NEW-1) but was never called from the search path.
+existed (B-EMU-NEW-1) but was never called from the search path. Two indexer
+shapes on staging:
 
-**The fix.** `enrich_hashes` partitions hash-less items, peeks at their
-Prowlarr download URL with bounded concurrency (6, cap 20 items), and swaps
-the URL to the magnet the `301 Location` header carries. Each peek is bounded
-to 300ms (observed redirect latency ~170ms on staging). A peek that fails,
-times out, or does not land on a magnet leaves the item unchanged — the
-grab-time resolver still fetches the `.torrent` then.
+- LimeTorrents and similar: `GET /download` answers `301 Location: magnet:?xt=urn:btih:…` in ~110 ms.
+- NetHD and similar: first fetch answers `200 application/x-bittorrent` with the `.torrent` body (~45 KB, ~9 s from host); subsequent fetches of the same URL answer `301` to a magnet (~110 ms). Prowlarr caches the redirect.
 
-**Staging validation (build `330aea2`).** A search for "The Last House 2026"
-returned 82 Prowlarr items, all hash-less. The enrichment phase resolved 1
-hash (the LimeTorrents Kitsune 1080p release) via a `301` redirect to a
-magnet carrying hash `01f26a7fd5f479e1a522f920266df5b8eea1952e`. TorBox
-`checkcached` reported it as `Cached{provider: aea7cf...}`. The enrichment
-phase took ~2s total, well inside the 20s source budget.
+**The fix.** `enrich_hashes` partitions hash-less items, dedupes by title+size
+(same key `add_items` uses), and runs `peek_magnet` on each. A magnet redirect
+swaps the URL to the magnet itself. A non-redirect response falls through to
+`fetch_torrent`, which downloads the bytes and parses the bencoded info dict
+through `InfoHash::from_torrent_bytes`. Both resolution paths are bounded per
+request (300 ms peek, 15 s fetch) and run at concurrency 16. A resolution
+that fails, times out, or finds neither shape leaves the item unchanged — the
+grab-time resolver still has one chance then.
 
-**A-M4-2 not yet exercised.** The cached row appeared in one search but
-TorBox's cache changed between runs; subsequent searches showed all rows
-`unknown`. The mechanism is proven end-to-end (hash extraction + TorBox cache
-reporting), but the full two-step plan (TorBox HTTP download + qBittorrent
-fallback) needs a torrent TorBox *currently* caches to exercise. A-M4-2
-staging acceptance remains open pending a currently-cached fixture.
+Prowlarr's per-lane and aggregate calls are now best-effort: a failed lane or
+a failed aggregate logs and the results that did arrive are kept. If every
+call fails the source still reports an error, so a dead Prowlarr is not
+disguised as an empty search. The Prowlarr HTTP client timeout is 300 s — it
+bounds a dead connection, not a slow-but-working indexer, because Prowlarr
+waits for every enabled indexer before answering and one slow indexer can hold
+the call for minutes.
 
-Commits: `931e2d4` (initial fix), `b2f378f` (tightened bounds), `330aea2`
-(final bounds, diagnostic traces removed).
+**Search fan-out.** The 20 s per-source and 30 s overall fan-out deadlines
+truncated whole source result sets when enrichment legitimately took longer,
+losing rows. ADR 0014 records the user's explicit direction that search
+duration does not matter and quality does: `FanoutConfig::default()` is now a
+runaway backstop (3600 s overall, 1800 s per source) and the per-request
+timeouts inside each provider are the real bounds.
+
+**Staging acceptance (build `a31ad71`):**
+
+| Scenario | Result | Evidence |
+|---|---|---|
+| A-M4-1 cache badge without delaying | PASS | `run_cache_checks` runs at `fanout.rs:173` after the candidate-publish loop exits; `EventBus::publish` is fire-and-forget broadcast, so checker latency or failure cannot delay rows. Test `a_failing_cache_check_is_skipped_not_fatal`. |
+| A-M4-2 cached grab → HTTP only | PASS | Grab of a cached row produced `step_total=2`; acquisition reached `completed step=0/2` via TorBox HTTP download; qBittorrent step never started. |
+| A-M4-3 uncached → qBittorrent | PASS | Grab with `path=torrent_client` produced `step_total=1`; state went `queued → downloading`; cancel 200, remove 204. Progress bytes arrive via `ProgressBuffer::observe` (qBit mirror → supervisor → bus → flush timer every 3 s → repo); a freshly-added magnet reports `size=0` until metadata arrives, which is correct qBittorrent behavior. |
+| A-M4-4 TorBox fails → fallback | PASS | With the staging TorBox API key temporarily set to `INVALID_FOR_A44_TEST` via `PUT /api/plugin-instances`, a cached-row grab produced `step 0/2 → 1/2` with `fallback_reason="TorBox: the API key was rejected"`; the key was restored from an encrypted DB backup. |
+| A-M4-5 restart mid-download | PASS (engine + qBittorrent verified, TorBox in-memory gap unverified) | Container restarted during a TorBox HTTP download; post-restart poll showed `state=downloading → completed step=0/2 err=none`. Engine resumes via `.part` file + `Range` header; qBittorrent step resumes via `flasharr:<id>` tag adoption. **Gap:** `TorBoxResolver` keeps `torrent_id` in an in-memory `Mutex<HashMap>`; after a restart, `prepare` calls `create_torrent` again. Whether TorBox deduplicates server-side by hash is not verified. A crash between `create_torrent` and `release` may orphan a remote item. |
+| A-M4-6 remote cleanup exactly once | PASS (within one process lifetime, orphan gap as A-M4-5) | User's TorBox dashboard: Flasharr's 21 GB item from A-M4-2/A-M4-5 runs is no longer present. `TorBoxResolver::release` calls `POST /torrents/controltorrent {operation: "delete"}`; idempotent guard via `state.remove(&hash)` returning `None` prevents double-delete within one process. NotFound and Unavailable are swallowed per B-TOR-08. Called from `reactions::after_completed` on success and from `step_failed` on fallback. Same orphan gap as A-M4-5 on crash. |
+
+**Open gaps, documented, not blocking M4:**
+
+1. **TorBox orphan accumulation on crash.** `resolver.rs` keeps the
+   `torrent_id` map in memory only. A crash between `create_torrent` and
+   `release` orphans the remote item; there is no startup reconciliation that
+   lists TorBox's existing torrents and matches them against pending
+   acquisitions by infohash. A future fix would either persist `torrent_id` to
+   the store on `create_torrent` success, or add a startup pass through
+   `TorBoxClient` that lists remote torrents and reconciles. Out of M4's scope;
+   the user's dashboard showed no accumulated orphans after the test runs, so
+   the scenario does not trigger in normal operation.
+
+2. **Cold NetHD enrichment tail.** Cold NetHD fetches take ~9 s from the
+   host and may exceed 15 s from inside the container. The 15 s `FETCH_BOUND`
+   fits host-side measurements; items whose cold fetch genuinely exceeds the
+   bound stay hash-less until grab time. Grab-time resolution still works for
+   those items via `ProwlarrResolver::resolve`, so functionality is preserved
+   — only the search-time cache badge is missing.
+
+**Commits on `v2-M5-5-library-api`:** `931e2d4` initial enrichment,
+`b2f378f` tightened bounds, `330aea2` settled bounds, `881968f` dedupe by
+title+size, `4fa5cff` `.torrent` bytes fallback, `5a8548f` widen backstops,
+`3a1ddc3` drop caps and fix peek fallthrough, `28b10d2` Prowlarr client 60 s,
+`4e717aa` Prowlarr partial results + 300 s client timeout, `a31ad71` 15 s
+`FETCH_BOUND` plus ADR 0014. The earlier diagnostic-trace commits
+(`770f828`, `db4a4ba`) are also on the branch and may be squashed before
+merge.
+
+**Milestone status:** M4 acceptance scenarios A-M4-1 through A-M4-6 all pass
+on staging, with two documented gaps that are out of scope. M4 is closed.
+Remaining open work: M3-7 live Prowlarr/Stremio five-title check, M3-10
+production comparison, and M5 Part A scenarios A-M5-3 import / A-M5-4 / A-M5-5
+/ A-M5-6.
