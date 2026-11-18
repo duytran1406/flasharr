@@ -143,7 +143,7 @@ mod tests {
     }
 
     #[test]
-    fn the_descriptor_declares_its_fields_and_marks_the_password_secret() {
+    fn the_descriptor_declares_its_fields_and_marks_secrets() {
         let descriptor = descriptor();
         assert_eq!(descriptor.plugin, "qbittorrent");
         let url = descriptor.field("url").unwrap();
@@ -151,7 +151,18 @@ mod tests {
         assert!(!url.secret);
         let password = descriptor.field("password").unwrap();
         assert!(password.secret, "the password must be a secret field");
-        assert!(password.required);
+        // Password is no longer required on its own: an API key may be used
+        // instead, and `QBitSettings::from_config` rejects configs that have
+        // neither.
+        assert!(
+            !password.required,
+            "password is optional when an api_key is set"
+        );
+        let api_key = descriptor
+            .field("api_key")
+            .expect("api_key is a declared field");
+        assert!(api_key.secret, "the api_key must be a secret field");
+        assert!(!api_key.required);
         assert!(
             descriptor.field("save_path").is_some(),
             "save_path is a setting"

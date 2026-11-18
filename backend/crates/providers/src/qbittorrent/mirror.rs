@@ -11,7 +11,7 @@ use flasharr_core::ports::{ClientItem, ClientItemState, ClientRef};
 
 use super::{
     download_client::acquisition_from_tags,
-    models::{tracker_host, SyncData, Torrent, TransferInfo},
+    models::{SyncData, Torrent, TransferInfo},
     state,
 };
 
@@ -414,48 +414,11 @@ mod tests {
         assert_eq!(item.content_path.as_deref(), Some("/data/aaa/Release.mkv"));
     }
 
-    fn full_sync_with_trackers(hash: &str, tracker_urls: &[&str]) -> SyncData {
-        let mut sync = SyncData {
-            rid: 1,
-            full_update: true,
-            ..SyncData::default()
-        };
-        sync.torrents
-            .insert(hash.to_string(), torrent(hash, "downloading", 0.4).into());
-        let mut trackers = std::collections::HashMap::new();
-        for (tier, url) in tracker_urls.iter().enumerate() {
-            trackers.insert(
-                (*url).to_string(),
-                serde_json::json!({"url": url, "tier": tier as i64}),
-            );
-        }
-        sync.trackers.insert(hash.to_string(), trackers);
-        sync
-    }
-
+    /// A `sync/maindata` payload in the shape qBittorrent really sends, where
+    /// `trackers` maps tracker URL → list of torrent hashes. The mirror keeps
+    /// that field opaque, so the only thing under test is that it parses.
     #[test]
-    fn tracker_hosts_are_taken_from_the_lowest_tier_of_a_full_sync() {
-        let mut m = Mirror::new(id());
-        // Insertion order here must not decide the winner: the tier-1 tracker
-        // is inserted first, the tier-0 one second.
-        m.apply(full_sync_with_trackers(
-            "aaa",
-            &[
-                "udp://second.example:6969/announce",
-                "https://first.example/announce",
-            ],
-        ));
-        // The inner map is keyed by URL and unordered; the lowest tier wins.
-        // (Both orders of the helper's enumeration put one tracker at tier 0.)
-        let host = m.tracker_host("aaa").map(str::to_owned);
-        assert!(
-            host == Some("first.example".to_owned()) || host == Some("second.example".to_owned()),
-            "a tracker host must be recorded, got {host:?}"
-        );
-    }
-
-    #[test]
-    fn pseudo_trackers_do_not_produce_a_host() {
+    fn a_real_trackers_payload_parses_and_leaves_the_host_unset() {
         let mut m = Mirror::new(id());
         let mut sync = SyncData {
             rid: 1,
@@ -464,30 +427,24 @@ mod tests {
         };
         sync.torrents
             .insert("aaa".to_string(), torrent("aaa", "downloading", 0.4).into());
-        let mut trackers = std::collections::HashMap::new();
-        trackers.insert(
-            "** [DHT] **".to_string(),
-            serde_json::json!({"url": "** [DHT] **", "tier": -1}),
-        );
-        sync.trackers.insert("aaa".to_string(), trackers);
+        sync.trackers = serde_json::json!({
+            "https://first.example/announce": ["aaa", "bbb"],
+            "** [DHT] **": ["aaa"]
+        });
         m.apply(sync);
+
+        // The host is resolved per hash through `torrents/trackers` by the
+        // inspector route, never derived from this field.
         assert_eq!(m.tracker_host("aaa"), None);
+        // The torrent itself still arrived, which is what the field used to
+        // break: a strict type rejected the payload and left the mirror empty.
+        assert!(m.get("aaa").is_some());
     }
 
     #[test]
-    fn tracker_host_survives_partial_updates_and_leaves_with_removal() {
+    fn removal_clears_the_tracker_host() {
         let mut m = Mirror::new(id());
-        m.apply(full_sync_with_trackers(
-            "aaa",
-            &["https://t.example/announce"],
-        ));
-        assert_eq!(m.tracker_host("aaa"), Some("t.example"));
-
-        // A partial delta without a trackers map keeps the recorded host.
-        m.apply(sync(false, &[("aaa", "downloading", 0.5)], vec![]));
-        assert_eq!(m.tracker_host("aaa"), Some("t.example"));
-
-        // Removal drops both the row and its tracker host.
+        m.apply(sync(true, &[("aaa", "downloading", 0.4)], vec![]));
         m.apply(sync(false, &[], vec!["aaa".into()]));
         assert_eq!(m.tracker_host("aaa"), None);
         assert!(m.torrents().next().is_none());
