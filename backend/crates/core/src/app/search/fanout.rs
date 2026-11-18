@@ -37,13 +37,20 @@ use super::{
 
 /// Fan-out limits.
 ///
-/// The defaults follow `specs/search.md` rule 22: an overall deadline of 30 s,
-/// a per-source bound of 20 s and 4 concurrent source calls.
+/// The per-request timeout inside each provider (15 s in net_guard) is the
+/// real safety bound against a dead connection. The source and overall
+/// deadlines here are set very high so they never truncate legitimate work:
+/// hash enrichment, slow indexers, many add-ons and large season expansions
+/// all get to finish. A source that genuinely hangs is stopped by its own
+/// per-request timeout, not by these.
 #[derive(Debug, Clone, Copy)]
 pub struct FanoutConfig {
-    /// Wall-clock deadline for the whole search.
+    /// Wall-clock deadline for the whole search. Set high enough that it
+    /// never fires in practice; the per-request timeout inside each provider
+    /// is the real bound.
     pub deadline: Duration,
-    /// One source never runs longer than this.
+    /// Per-source bound. Same rationale as `deadline`: high enough to never
+    /// truncate, per-request timeout does the real work.
     pub source_timeout: Duration,
     /// How many sources run at once.
     pub concurrency: usize,
@@ -54,10 +61,10 @@ pub struct FanoutConfig {
 impl Default for FanoutConfig {
     fn default() -> Self {
         Self {
-            deadline: Duration::from_secs(30),
-            source_timeout: Duration::from_secs(20),
+            deadline: Duration::from_secs(300),
+            source_timeout: Duration::from_secs(120),
             concurrency: 4,
-            cache_timeout: Duration::from_secs(10),
+            cache_timeout: Duration::from_secs(30),
         }
     }
 }

@@ -372,15 +372,11 @@ async fn enrich_hashes(
     /// Per-item bound for a redirect peek. Observed redirect latency on
     /// staging is ~170ms, so 300ms is generous.
     const PEEK_BOUND: std::time::Duration = std::time::Duration::from_millis(300);
-    /// Per-item bound for a `.torrent` download when no redirect was found.
-    /// A `.torrent` is typically under 1 MB and downloads in well under a
-    /// second; 2 s leaves headroom without eating the 20 s source budget.
-    /// After dedupe by title+size, the unique set is typically 20-30 items;
-    /// at concurrency 6 the worst case (every item needs a fetch, all hit
-    /// the bound) is ~10 s, still inside the 20 s budget after the real
-    /// search requests (~14 s observed). Most items resolve via the faster
-    /// redirect peek, so the phase is usually near 1.5 s.
-    const FETCH_BOUND: std::time::Duration = std::time::Duration::from_secs(2);
+    /// Per-item bound for a `.torrent` download when the peek found no
+    /// magnet. A `.torrent` is typically under 1 MB and downloads in well
+    /// under a second. This bound is per request, so a dead indexer cannot
+    /// hang the search; it does not cap how many items are resolved.
+    const FETCH_BOUND: std::time::Duration = std::time::Duration::from_secs(10);
 
     let (mut out, no_hash): (Vec<Item>, Vec<Item>) = items
         .into_iter()
@@ -407,83 +403,75 @@ async fn enrich_hashes(
                     peek_magnet(&refs, &base, &api_key, &reference),
                 )
                 .await;
-                match peeked {
-                    Ok(Ok(Some(redirect))) => {
-                        tracing::debug!(
-                            title = %item.title,
-                            hash = %redirect.info_hash,
-                            "resolved a Prowlarr hash through a redirect peek"
-                        );
-                        Item {
-                            info_hash: Some(redirect.info_hash),
-                            url: redirect.uri,
-                            ..item
-                        }
-                    }
-                    Ok(Ok(None)) => {
-                        // No redirect: the indexer serves `.torrent` bytes
-                        // directly (e.g. NetHD). Download and parse the
-                        // info dict. The url stays as the raw Prowlarr one
-                        // so candidate_of wraps it in a fresh reference
-                        // and the grab-time resolver can re-fetch.
-                        let fetched = tokio::time::timeout(
-                            FETCH_BOUND,
-                            fetch_torrent(&refs, &base, &api_key, &reference),
-                        )
-                        .await;
-                        match fetched {
-                            Ok(Ok(torrent)) => match torrent.info_hash {
-                                Some(hash) => {
-                                    tracing::debug!(
-                                        title = %item.title,
-                                        hash = %hash,
-                                        bytes = torrent.bytes.len(),
-                                        "resolved a Prowlarr hash from .torrent bytes"
-                                    );
-                                    Item {
-                                        info_hash: Some(hash),
-                                        ..item
-                                    }
-                                }
-                                None => {
-                                    tracing::debug!(
-                                        title = %item.title,
-                                        "Prowlarr .torrent has no readable info dict"
-                                    );
-                                    item
-                                }
-                            },
-                            Ok(Err(error)) => {
-                                tracing::debug!(
-                                    title = %item.title,
-                                    error = %error,
-                                    "Prowlarr .torrent fetch failed"
-                                );
-                                item
-                            }
-                            Err(_) => {
-                                tracing::debug!(
-                                    title = %item.title,
-                                    bound_ms = FETCH_BOUND.as_millis() as u64,
-                                    "Prowlarr .torrent fetch timed out"
-                                );
-                                item
+                // A magnet redirect is the cheap path. Everything else — no
+                // redirect, a peek error, a peek timeout — falls through to
+                // the `.torrent` fetch, because "the peek did not answer" is
+                // not the same as "this indexer serves no torrent": a slow
+                // answer would otherwise leave the item permanently hash-less.
+                if let Ok(Ok(Some(redirect))) = peeked {
+                    tracing::debug!(
+                        title = %item.title,
+                        hash = %redirect.info_hash,
+                        "resolved a Prowlarr hash through a redirect peek"
+                    );
+                    return Item {
+                        info_hash: Some(redirect.info_hash),
+                        url: redirect.uri,
+                        ..item
+                    };
+                }
+                if let Err(error) = &peeked {
+                    tracing::debug!(
+                        title = %item.title,
+                        bound_ms = PEEK_BOUND.as_millis() as u64,
+                        "Prowlarr peek timed out, trying the .torrent"
+                    );
+                    let _ = error;
+                }
+                // No magnet: the indexer serves `.torrent` bytes directly
+                // (e.g. NetHD). Download and parse the info dict. The url
+                // stays the raw Prowlarr one, so candidate_of wraps it in a
+                // fresh reference and the grab-time resolver can re-fetch.
+                let fetched = tokio::time::timeout(
+                    FETCH_BOUND,
+                    fetch_torrent(&refs, &base, &api_key, &reference),
+                )
+                .await;
+                match fetched {
+                    Ok(Ok(torrent)) => match torrent.info_hash {
+                        Some(hash) => {
+                            tracing::debug!(
+                                title = %item.title,
+                                hash = %hash,
+                                bytes = torrent.bytes.len(),
+                                "resolved a Prowlarr hash from .torrent bytes"
+                            );
+                            Item {
+                                info_hash: Some(hash),
+                                ..item
                             }
                         }
-                    }
+                        None => {
+                            tracing::debug!(
+                                title = %item.title,
+                                "Prowlarr .torrent has no readable info dict"
+                            );
+                            item
+                        }
+                    },
                     Ok(Err(error)) => {
                         tracing::debug!(
                             title = %item.title,
                             error = %error,
-                            "Prowlarr peek failed"
+                            "Prowlarr .torrent fetch failed"
                         );
                         item
                     }
                     Err(_) => {
                         tracing::debug!(
                             title = %item.title,
-                            bound_ms = PEEK_BOUND.as_millis() as u64,
-                            "Prowlarr peek timed out"
+                            bound_ms = FETCH_BOUND.as_millis() as u64,
+                            "Prowlarr .torrent fetch timed out"
                         );
                         item
                     }
