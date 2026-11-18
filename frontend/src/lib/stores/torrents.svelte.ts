@@ -7,13 +7,19 @@
  * the `torrent:<instance>` websocket topic). No polling (ACCEPTANCE B-RT-09).
  */
 
-import { actionTorrents, listTorrents, listTorrentInstances } from '$lib/api/client';
+import {
+	actionTorrents,
+	listTorrents,
+	listTorrentInstances
+} from '$lib/api/client';
+import { realtime, type ViewHandlers } from '$lib/api/socket';
 import type { ActionRequest } from '$lib/api/generated/ActionRequest';
 import type { ActionResponse } from '$lib/api/generated/ActionResponse';
 import type { FacetsDto } from '$lib/api/generated/FacetsDto';
 import type { InstanceDto } from '$lib/api/generated/InstanceDto';
 import type { TorrentListQuery } from '$lib/api/generated/TorrentListQuery';
 import type { TorrentRowDto } from '$lib/api/generated/TorrentRowDto';
+import type { ViewFrameDto } from '$lib/api/generated/ViewFrameDto';
 import { toasts } from '$lib/stores/toasts';
 import {
 	applyFrame as reduceFrame,
@@ -88,6 +94,8 @@ class TorrentsStore {
 	loading = $state(false);
 	error = $state<string | null>(null);
 	busy = $state(false);
+	/** Non-null while a live view is registered on `torrent:<instance>`. */
+	liveTopic = $state<string | null>(null);
 
 	/** True when more than one qBittorrent instance is configured. */
 	multiInstance = $derived(this.instances.length > 1);
@@ -140,12 +148,45 @@ class TorrentsStore {
 		this.allMatching = next.allMatching;
 	}
 
+	// ----- Live view ---------------------------------------------------------
+
+	/**
+	 * Registers a live filtered window on `torrent:<instanceId>` (spec §11, §16).
+	 * After the first HTTP load, deltas arrive as `torrent_view` frames until
+	 * `stopLive()`. No polling.
+	 */
+	connectLive(instanceId: string): void {
+		if (!instanceId) return;
+		const topic = `torrent:${instanceId}`;
+		if (this.liveTopic === topic) return;
+		this.stopLive();
+		this.liveTopic = topic;
+		const handlers: ViewHandlers = {
+			onFrame: (frame: ViewFrameDto) => this.applyFrame(toTorrentFrame(frame)),
+			onResync: () => void this.load()
+		};
+		realtime().openView(topic, toWireQuery(this.query), handlers);
+	}
+
+	/** Drops the live view. Idempotent. */
+	stopLive(): void {
+		if (!this.liveTopic) return;
+		realtime().closeView(this.liveTopic);
+		this.liveTopic = null;
+	}
+
+	/** Re-registers the window with the current query (no socket reopen). */
+	private pushView(): void {
+		if (!this.liveTopic) return;
+		realtime().updateView(this.liveTopic, toWireQuery(this.query));
+	}
+
 	// ----- Query mutations ---------------------------------------------------
 
 	/** Replace one facet of the query and reload from offset 0. */
 	async setQuery(patch: Partial<TorrentQuery>): Promise<void> {
 		this.query = { ...this.query, ...patch, offset: 0 };
-		await this.load();
+		await this.reloadOrPush();
 	}
 
 	setSort(key: string): void {
@@ -154,7 +195,7 @@ class TorrentsStore {
 		} else {
 			this.query = { ...this.query, sort: key, order: 'desc', offset: 0 };
 		}
-		void this.load();
+		void this.reloadOrPush();
 	}
 
 	nextPage(): void {
@@ -162,14 +203,26 @@ class TorrentsStore {
 		const next = this.query.offset + this.query.limit;
 		if (next >= this.total) return;
 		this.query = { ...this.query, offset: next };
-		void this.load();
+		void this.reloadOrPush();
 	}
 
 	prevPage(): void {
 		const next = Math.max(0, this.query.offset - this.query.limit);
 		if (next === this.query.offset) return;
 		this.query = { ...this.query, offset: next };
-		void this.load();
+		void this.reloadOrPush();
+	}
+
+	/**
+	 * When live, only re-send the view (server pushes `reset: true` frame).
+	 * Otherwise, fall back to HTTP load.
+	 */
+	private async reloadOrPush(): Promise<void> {
+		if (this.liveTopic) {
+			this.pushView();
+		} else {
+			await this.load();
+		}
 	}
 
 	toggleFacet(kind: FacetKind, value: string): void {
@@ -276,6 +329,17 @@ function toWireQuery(q: TorrentQuery): TorrentListQuery {
 		instance: q.instances,
 		text: q.text || null,
 		text_field: q.text_field === 'name' ? null : q.text_field
+	};
+}
+
+/** `torrent_view` payload → reducer frame (spec §16.1). */
+function toTorrentFrame(frame: ViewFrameDto): TorrentFrame {
+	return {
+		changed: frame.changed,
+		removed: frame.removed,
+		facets: frame.facets ?? null,
+		total: frame.total ?? null,
+		reset: frame.reset
 	};
 }
 

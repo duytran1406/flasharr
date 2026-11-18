@@ -11,9 +11,16 @@
 import { ApiError, errorFromResponse } from './errors';
 import type { ActionRequest } from './generated/ActionRequest';
 import type { ActionResponse } from './generated/ActionResponse';
+import type { AddRequest } from './generated/AddRequest';
+import type { AddResponse } from './generated/AddResponse';
+import type { CategoryListResponse } from './generated/CategoryListResponse';
 import type { InstanceDto } from './generated/InstanceDto';
+import type { PeerDto } from './generated/PeerDto';
+import type { TagListResponse } from './generated/TagListResponse';
+import type { TorrentFileDto } from './generated/TorrentFileDto';
 import type { TorrentListQuery } from './generated/TorrentListQuery';
 import type { TorrentListResponse } from './generated/TorrentListResponse';
+import type { TrackerDto } from './generated/TrackerDto';
 
 /** Query string values; `undefined` and `null` are left out. */
 export type Query = Record<string, string | number | boolean | null | undefined>;
@@ -202,4 +209,80 @@ export function actionTorrents(body: ActionRequest): Promise<ActionResponse> {
 /** `GET /api/torrents/instances` (spec section 15.6). */
 export function listTorrentInstances(): Promise<InstanceDto[]> {
   return get<InstanceDto[]>('/api/torrents/instances');
+}
+
+// ----- Inspector sub-resources (spec section 15.2) -------------------------
+
+/** `GET /api/torrents/:instance/:hash/files`. */
+export function torrentFiles(instance: string, hash: string): Promise<TorrentFileDto[]> {
+  return get<TorrentFileDto[]>(`/api/torrents/${segment(instance)}/${segment(hash)}/files`);
+}
+
+/** `GET /api/torrents/:instance/:hash/trackers`. */
+export function torrentTrackers(instance: string, hash: string): Promise<TrackerDto[]> {
+  return get<TrackerDto[]>(`/api/torrents/${segment(instance)}/${segment(hash)}/trackers`);
+}
+
+/** `GET /api/torrents/:instance/:hash/peers`. */
+export function torrentPeers(instance: string, hash: string): Promise<PeerDto[]> {
+  return get<PeerDto[]>(`/api/torrents/${segment(instance)}/${segment(hash)}/peers`);
+}
+
+// ----- Categories and tags (spec section 15.5) -----------------------------
+
+/** `GET /api/torrents/categories?instance=...`. */
+export function torrentCategories(instance?: string): Promise<CategoryListResponse> {
+  return get<CategoryListResponse>('/api/torrents/categories', {
+    query: { instance: instance || undefined },
+  });
+}
+
+/** `GET /api/torrents/tags?instance=...`. */
+export function torrentTags(instance?: string): Promise<TagListResponse> {
+  return get<TagListResponse>('/api/torrents/tags', {
+    query: { instance: instance || undefined },
+  });
+}
+
+// ----- Add (spec section 15.4) ---------------------------------------------
+
+/** `POST /api/torrents` with a magnet (JSON body). */
+export function addTorrentMagnet(body: AddRequest): Promise<AddResponse> {
+  return post<AddResponse>('/api/torrents', body);
+}
+
+/** `POST /api/torrents/upload` with a `.torrent` file (multipart). */
+export async function uploadTorrentFile(
+  file: File,
+  fields: { instance?: string; category?: string; tags?: string; save_path?: string } = {},
+): Promise<AddResponse> {
+  const form = new FormData();
+  form.append('file', file);
+  if (fields.instance) form.append('instance', fields.instance);
+  if (fields.category) form.append('category', fields.category);
+  if (fields.tags) form.append('tags', fields.tags);
+  if (fields.save_path) form.append('save_path', fields.save_path);
+
+  let response: Response;
+  try {
+    response = await config.fetch(buildUrl('/api/torrents/upload'), {
+      method: 'POST',
+      body: form,
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' },
+    });
+  } catch {
+    throw new ApiError('network_error', 'The server could not be reached.', 0);
+  }
+  if (!response.ok) {
+    const error = await errorFromResponse(response);
+    if (error.code === 'session_required') handleSessionRequired();
+    throw error;
+  }
+  return parseBody<AddResponse>(response);
+}
+
+/** Encode one path segment, keeping the instance id's colon readable. */
+function segment(value: string): string {
+  return encodeURIComponent(value);
 }
