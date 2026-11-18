@@ -19,3 +19,4 @@ After M1-2 freezes the port signatures, a change to anything recorded here needs
 | [0011](0011-raised-size-thresholds.md) | Raised size thresholds: 2000 lines per file, 400 per function |
 | [0012](0012-prowlarr-ref-nzb-source.md) | A Prowlarr download reference as a third fake-NZB source |
 | [0013](0013-library-write-methods.md) | Library write methods on `LibraryManager`, and a `LibraryAdmin` port |
+| [0014](0014-search-without-wall-clock-limit.md) | Search fan-out has no practical wall-clock limit |

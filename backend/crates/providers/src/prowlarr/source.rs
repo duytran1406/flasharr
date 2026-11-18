@@ -411,10 +411,14 @@ async fn enrich_hashes(
     /// staging is ~170ms, so 300ms is generous.
     const PEEK_BOUND: std::time::Duration = std::time::Duration::from_millis(300);
     /// Per-item bound for a `.torrent` download when the peek found no
-    /// magnet. A `.torrent` is typically under 1 MB and downloads in well
-    /// under a second. This bound is per request, so a dead indexer cannot
-    /// hang the search; it does not cap how many items are resolved.
-    const FETCH_BOUND: std::time::Duration = std::time::Duration::from_secs(10);
+    /// magnet. A cold NetHD fetch takes ~9 s from the host and can be slower
+    /// from inside the container; 15 s matches the inner net_guard timeout
+    /// so a genuinely dead connection still fails there, while a slow-but-
+    /// working indexer gets headroom. After dedupe by title+size, the unique
+    /// set is typically 20-30 items; at concurrency 16 the worst case (every
+    /// item needs a fetch, all hit the bound) is ~30 s, well inside the
+    /// widened source backstop.
+    const FETCH_BOUND: std::time::Duration = std::time::Duration::from_secs(15);
 
     let (mut out, no_hash): (Vec<Item>, Vec<Item>) = items
         .into_iter()
