@@ -346,7 +346,10 @@ impl QBitClient {
     pub async fn create_category(&self, name: &str, save_path: &str) -> Result<(), CoreError> {
         self.post_form(
             "/api/v2/torrents/createCategory",
-            &[("category", name.to_owned()), ("savePath", save_path.to_owned())],
+            &[
+                ("category", name.to_owned()),
+                ("savePath", save_path.to_owned()),
+            ],
         )
         .await
     }
@@ -362,11 +365,8 @@ impl QBitClient {
 
     /// `POST /api/v2/torrents/deleteTags`.
     pub async fn delete_tags(&self, tags: &[&str]) -> Result<(), CoreError> {
-        self.post_form(
-            "/api/v2/torrents/deleteTags",
-            &[("tags", tags.join(","))],
-        )
-        .await
+        self.post_form("/api/v2/torrents/deleteTags", &[("tags", tags.join(","))])
+            .await
     }
 
     // ---- bulk actions (M6) ------------------------------------------------
@@ -418,7 +418,11 @@ impl QBitClient {
     }
 
     /// Sets the category for every hash in the list (pipe-separated).
-    pub async fn set_category_bulk(&self, hashes: &[&str], category: &str) -> Result<(), CoreError> {
+    pub async fn set_category_bulk(
+        &self,
+        hashes: &[&str],
+        category: &str,
+    ) -> Result<(), CoreError> {
         self.post_form(
             "/api/v2/torrents/setCategory",
             &[

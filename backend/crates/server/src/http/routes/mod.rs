@@ -98,11 +98,7 @@ fn torrent_routes() -> Vec<RouteEntry> {
     vec![
         entry(Verb::Get, "/api/torrents", torrents::list),
         entry(Verb::Get, "/api/torrents/instances", torrents::instances),
-        entry(
-            Verb::Get,
-            "/api/torrents/:instance/:hash",
-            torrents::detail,
-        ),
+        entry(Verb::Get, "/api/torrents/:instance/:hash", torrents::detail),
         entry(
             Verb::Get,
             "/api/torrents/:instance/:hash/files",

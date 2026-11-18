@@ -30,9 +30,7 @@ pub async fn list(
     State(state): State<AppState>,
     ApiQuery(query): ApiQuery<TorrentListQuery>,
 ) -> Result<Json<TorrentListResponse>, ApiError> {
-    let (filter, sort, offset, limit) = query
-        .into_query()
-        .map_err(|message| ApiError::bad_request(message))?;
+    let (filter, sort, offset, limit) = query.into_query().map_err(ApiError::bad_request)?;
 
     let mut all_rows = Vec::new();
     let mut instance_health: HashMap<String, InstanceHealthInfo> = HashMap::new();
@@ -178,9 +176,7 @@ pub async fn actions(
     let hashes = match (request.hashes, request.filter) {
         (Some(hashes), _) => hashes,
         (None, Some(filter_query)) => {
-            let (filter, sort, _, _) = filter_query
-                .into_query()
-                .map_err(|message| ApiError::bad_request(message))?;
+            let (filter, sort, _, _) = filter_query.into_query().map_err(ApiError::bad_request)?;
             let query = TorrentQuery {
                 filter,
                 sort,
@@ -246,7 +242,10 @@ pub async fn actions(
                     .await
             }
             "set_tags" => {
-                let tags = request.tags.as_ref().map_or_else(String::new, |tags| tags.join(","));
+                let tags = request
+                    .tags
+                    .as_ref()
+                    .map_or_else(String::new, |tags| tags.join(","));
                 client.add_tags(hash, &tags).await
             }
             other => {

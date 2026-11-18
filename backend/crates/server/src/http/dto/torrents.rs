@@ -7,8 +7,8 @@ use std::collections::HashMap;
 
 use flasharr_core::{
     app::torrents::{
-        Facets, Filter, Sort, SortDir, SortKey, TextField, TextFilter, TorrentRow,
-        DEFAULT_LIMIT, MAX_LIMIT,
+        Facets, Filter, Sort, SortDir, SortKey, TextField, TextFilter, TorrentRow, DEFAULT_LIMIT,
+        MAX_LIMIT,
     },
     domain::ids::ClientId,
 };
@@ -82,19 +82,14 @@ impl TorrentListQuery {
             Some("hash_v2") => TextField::InfoHash, // v2 not available; treat as v1
             Some(other) => return Err(format!("unknown text_field: {other}")),
         };
-        let text = self
-            .text
-            .filter(|s| !s.is_empty())
-            .map(|query| TextFilter {
-                field: text_field,
-                query,
-            });
+        let text = self.text.filter(|s| !s.is_empty()).map(|query| TextFilter {
+            field: text_field,
+            query,
+        });
         let instance_ids: Result<Vec<ClientId>, String> = self
             .instance
             .into_iter()
-            .map(|s| {
-                ClientId::new(&s).map_err(|_| format!("unknown instance id: {s}"))
-            })
+            .map(|s| ClientId::new(&s).map_err(|_| format!("unknown instance id: {s}")))
             .collect();
         let instance_ids = instance_ids?;
         let filter = Filter {
@@ -110,7 +105,15 @@ impl TorrentListQuery {
             .unwrap_or(DEFAULT_LIMIT as u32)
             .min(MAX_LIMIT as u32) as usize;
         let offset = self.offset.unwrap_or(0) as usize;
-        Ok((filter, Sort { key: sort_key, dir: sort_dir }, offset, limit))
+        Ok((
+            filter,
+            Sort {
+                key: sort_key,
+                dir: sort_dir,
+            },
+            offset,
+            limit,
+        ))
     }
 }
 

@@ -472,8 +472,7 @@ mod tests {
         // (Both orders of the helper's enumeration put one tracker at tier 0.)
         let host = m.tracker_host("aaa").map(str::to_owned);
         assert!(
-            host == Some("first.example".to_owned())
-                || host == Some("second.example".to_owned()),
+            host == Some("first.example".to_owned()) || host == Some("second.example".to_owned()),
             "a tracker host must be recorded, got {host:?}"
         );
     }
@@ -501,7 +500,10 @@ mod tests {
     #[test]
     fn tracker_host_survives_partial_updates_and_leaves_with_removal() {
         let mut m = Mirror::new(id());
-        m.apply(full_sync_with_trackers("aaa", &["https://t.example/announce"]));
+        m.apply(full_sync_with_trackers(
+            "aaa",
+            &["https://t.example/announce"],
+        ));
         assert_eq!(m.tracker_host("aaa"), Some("t.example"));
 
         // A partial delta without a trackers map keeps the recorded host.

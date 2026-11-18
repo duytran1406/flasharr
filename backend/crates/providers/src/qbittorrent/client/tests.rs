@@ -515,9 +515,7 @@ async fn bulk_probe() -> (String, Arc<std::sync::Mutex<Vec<(String, String)>>>) 
                 move |body: String| {
                     let seen = seen.clone();
                     async move {
-                        seen.lock()
-                            .unwrap()
-                            .push(("pause".to_owned(), body));
+                        seen.lock().unwrap().push(("pause".to_owned(), body));
                         StatusCode::OK.into_response()
                     }
                 }
@@ -530,9 +528,7 @@ async fn bulk_probe() -> (String, Arc<std::sync::Mutex<Vec<(String, String)>>>) 
                 move |body: String| {
                     let seen = seen.clone();
                     async move {
-                        seen.lock()
-                            .unwrap()
-                            .push(("resume".to_owned(), body));
+                        seen.lock().unwrap().push(("resume".to_owned(), body));
                         StatusCode::OK.into_response()
                     }
                 }
@@ -545,9 +541,7 @@ async fn bulk_probe() -> (String, Arc<std::sync::Mutex<Vec<(String, String)>>>) 
                 move |body: String| {
                     let seen = seen.clone();
                     async move {
-                        seen.lock()
-                            .unwrap()
-                            .push(("delete".to_owned(), body));
+                        seen.lock().unwrap().push(("delete".to_owned(), body));
                         StatusCode::OK.into_response()
                     }
                 }
@@ -560,9 +554,7 @@ async fn bulk_probe() -> (String, Arc<std::sync::Mutex<Vec<(String, String)>>>) 
                 move |body: String| {
                     let seen = seen.clone();
                     async move {
-                        seen.lock()
-                            .unwrap()
-                            .push(("setCategory".to_owned(), body));
+                        seen.lock().unwrap().push(("setCategory".to_owned(), body));
                         StatusCode::OK.into_response()
                     }
                 }
@@ -616,4 +608,3 @@ fn url_decode_form(body: &str) -> std::collections::HashMap<String, String> {
 fn percent_decode(value: &str) -> String {
     value.replace("%7C", "|").replace('+', " ")
 }
-
