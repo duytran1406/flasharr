@@ -1014,3 +1014,35 @@ grab — restart persistence, TorBox remote-id durability and external placement
 against real data remain unverified. M5 Part A: A-M5-1, A-M5-2, A-M5-7 PASS;
 A-M5-3 grab PASS / import FAIL; A-M5-4/5/6 unrun. M7 outbound is the next
 focus.
+
+### Prowlarr hash enrichment fix (2026-11-18)
+
+**The defect.** Prowlarr indexers (Newznab-style) return download URLs with no
+`infoHash` or magnet. Without a hash, candidates cannot be cache-checked on
+TorBox, and qBittorrent rejects them at submit time with "needs an info hash
+to track the torrent." The redirect-peek helper (`peek_magnet`) already
+existed (B-EMU-NEW-1) but was never called from the search path.
+
+**The fix.** `enrich_hashes` partitions hash-less items, peeks at their
+Prowlarr download URL with bounded concurrency (6, cap 20 items), and swaps
+the URL to the magnet the `301 Location` header carries. Each peek is bounded
+to 300ms (observed redirect latency ~170ms on staging). A peek that fails,
+times out, or does not land on a magnet leaves the item unchanged — the
+grab-time resolver still fetches the `.torrent` then.
+
+**Staging validation (build `330aea2`).** A search for "The Last House 2026"
+returned 82 Prowlarr items, all hash-less. The enrichment phase resolved 1
+hash (the LimeTorrents Kitsune 1080p release) via a `301` redirect to a
+magnet carrying hash `01f26a7fd5f479e1a522f920266df5b8eea1952e`. TorBox
+`checkcached` reported it as `Cached{provider: aea7cf...}`. The enrichment
+phase took ~2s total, well inside the 20s source budget.
+
+**A-M4-2 not yet exercised.** The cached row appeared in one search but
+TorBox's cache changed between runs; subsequent searches showed all rows
+`unknown`. The mechanism is proven end-to-end (hash extraction + TorBox cache
+reporting), but the full two-step plan (TorBox HTTP download + qBittorrent
+fallback) needs a torrent TorBox *currently* caches to exercise. A-M4-2
+staging acceptance remains open pending a currently-cached fixture.
+
+Commits: `931e2d4` (initial fix), `b2f378f` (tightened bounds), `330aea2`
+(final bounds, diagnostic traces removed).
