@@ -367,8 +367,12 @@ async fn enrich_hashes(
     client: &ProwlarrClient,
     items: Vec<Item>,
 ) -> Vec<Item> {
-    /// Concurrent resolution requests.
-    const PEEK_CONCURRENCY: usize = 6;
+    /// Concurrent resolution requests. Prowlarr can return hundreds of
+    /// results; at 6 at a time the enrichment phase took over two minutes on
+    /// staging and was cut off. These are cheap header reads or small
+    /// `.torrent` downloads, each bounded below, so 16 in flight is safe and
+    /// keeps a large result set finishing in reasonable time.
+    const PEEK_CONCURRENCY: usize = 16;
     /// Per-item bound for a redirect peek. Observed redirect latency on
     /// staging is ~170ms, so 300ms is generous.
     const PEEK_BOUND: std::time::Duration = std::time::Duration::from_millis(300);

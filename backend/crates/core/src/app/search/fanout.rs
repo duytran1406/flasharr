@@ -37,34 +37,33 @@ use super::{
 
 /// Fan-out limits.
 ///
-/// The per-request timeout inside each provider (15 s in net_guard) is the
-/// real safety bound against a dead connection. The source and overall
-/// deadlines here are set very high so they never truncate legitimate work:
-/// hash enrichment, slow indexers, many add-ons and large season expansions
-/// all get to finish. A source that genuinely hangs is stopped by its own
-/// per-request timeout, not by these.
+/// These are runaway backstops, not work limits. The real bound against a
+/// dead connection is the per-request timeout inside each provider (15 s in
+/// net_guard, 15 s in the Prowlarr client). A search is allowed to take as
+/// long as the indexers and add-ons take: truncating a source's results to
+/// hit a deadline loses quality, which is the wrong trade.
 #[derive(Debug, Clone, Copy)]
 pub struct FanoutConfig {
-    /// Wall-clock deadline for the whole search. Set high enough that it
-    /// never fires in practice; the per-request timeout inside each provider
-    /// is the real bound.
+    /// Wall-clock backstop for the whole search. Set far above any real run
+    /// so it never truncates results; a genuinely stuck source is stopped by
+    /// its own per-request timeouts instead.
     pub deadline: Duration,
-    /// Per-source bound. Same rationale as `deadline`: high enough to never
-    /// truncate, per-request timeout does the real work.
+    /// Per-source backstop, same rationale as `deadline`.
     pub source_timeout: Duration,
     /// How many sources run at once.
     pub concurrency: usize,
-    /// The cache check after the sources.
+    /// The cache check after the sources. Bounded per batch by the caller's
+    /// own timeout; this is the backstop for the whole check.
     pub cache_timeout: Duration,
 }
 
 impl Default for FanoutConfig {
     fn default() -> Self {
         Self {
-            deadline: Duration::from_secs(300),
-            source_timeout: Duration::from_secs(120),
+            deadline: Duration::from_secs(3600),
+            source_timeout: Duration::from_secs(1800),
             concurrency: 4,
-            cache_timeout: Duration::from_secs(30),
+            cache_timeout: Duration::from_secs(120),
         }
     }
 }
