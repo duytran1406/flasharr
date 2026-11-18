@@ -193,9 +193,11 @@ pub async fn config_services_on(
 /// resolvers; its settings follow the `downloads` section; its progress ticker
 /// and settings follower run under the supervisor. Routes arrive with M2-7.
 ///
-/// M4-3 addition: also starts every `DownloadClient`'s polling task (qBittorrent
-/// sync) under the supervisor. The engine itself is a download client (the
-/// internal HTTP downloader) but does not poll itself.
+/// qBittorrent pollers are deliberately **not** started here:
+/// [`super::qbit_tasks::start`] already owns them and reconciles them when the
+/// instances section changes. Starting them in both places gave every instance
+/// two pollers, and only the reconciled one was ever cancelled — so a stale
+/// poller outlived a credential change and kept retrying with the old secret.
 fn start_engine(
     supervisor: &TaskSupervisor,
     services: &ConfigServices,
@@ -222,14 +224,6 @@ fn start_engine(
         follow_settings(follower, settings, bus, token).await;
         Ok(())
     });
-
-    // M4-3: start the qBittorrent sync tasks.
-    for sync in flasharr_providers::qbittorrent::sync_tasks(&services.registry) {
-        supervisor.spawn("qbit-sync", move |token| async move {
-            sync.run(token).await?;
-            Ok(())
-        });
-    }
 
     Ok(engine)
 }

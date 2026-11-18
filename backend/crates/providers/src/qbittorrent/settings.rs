@@ -16,7 +16,11 @@ use flasharr_core::{
 pub struct QBitSettings {
     pub base_url: String,
     pub username: String,
-    pub password: Secret,
+    /// Password for cookie auth. `None` when the instance uses an API key.
+    pub password: Option<Secret>,
+    /// Bearer token for stateless API-key auth. Takes precedence over the
+    /// password when both are set.
+    pub api_key: Option<Secret>,
     pub category: Option<String>,
     pub save_path: Option<String>,
     /// Seconds between full syncs when no active torrent is tracked.
@@ -41,7 +45,23 @@ impl QBitSettings {
             .filter(|s| !s.trim().is_empty())
             .unwrap_or("admin")
             .to_owned();
-        let password = config.secret("password")?.clone();
+        let api_key = config
+            .secret("api_key")
+            .ok()
+            .map(|value| value.expose().trim().to_owned())
+            .filter(|value| !value.is_empty())
+            .map(Secret::new);
+        let password = config
+            .secret("password")
+            .ok()
+            .map(|value| value.expose().trim().to_owned())
+            .filter(|value| !value.is_empty())
+            .map(Secret::new);
+        if api_key.is_none() && password.is_none() {
+            return Err(CoreError::auth(
+                "qBittorrent: set either an API key or a password.",
+            ));
+        }
         let category = config
             .text("category")
             .filter(|s| !s.trim().is_empty())
@@ -59,6 +79,7 @@ impl QBitSettings {
             base_url,
             username,
             password,
+            api_key,
             category,
             save_path,
             poll_interval_secs,
@@ -89,9 +110,23 @@ pub fn field_specs() -> Vec<FieldSpec> {
             name: "password",
             label: "Password",
             kind: FieldKind::Text,
-            required: true,
+            required: false,
             secret: true,
-            help: Some("The login password. Stored encrypted."),
+            help: Some(
+                "The login password. Stored encrypted. Leave empty when using an API key.",
+            ),
+        },
+        FieldSpec {
+            name: "api_key",
+            label: "API key",
+            kind: FieldKind::Text,
+            required: false,
+            secret: true,
+            help: Some(
+                "qBittorrent v5+ API key (Tools → Options → Web UI → Authentication). \
+                 When set, every request uses it and no login call is made, so a wrong \
+                 password can never lock the account. Takes precedence over the password.",
+            ),
         },
         FieldSpec {
             name: "category",
