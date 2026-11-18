@@ -90,6 +90,8 @@ impl SearchSource for ProwlarrSource {
         // so no byte-identical request leaves the source (B-SRCH-04).
         let mut issued: HashSet<String> = HashSet::new();
         let mut requests = 0usize;
+        let mut any_ok = false;
+        let mut last_error: Option<CoreError> = None;
         for lane in lanes(query) {
             for indexer in &indexers {
                 if requests >= MAX_LANE_REQUESTS {
@@ -103,11 +105,25 @@ impl SearchSource for ProwlarrSource {
                     continue;
                 }
                 requests += 1;
-                let items = self.search_once(projected, &query_text).await?;
-                all_items.extend(items);
+                // Best-effort like the aggregate: one slow indexer timing a
+                // lane out must not discard the lanes that already answered.
+                match self.search_once(projected, &query_text).await {
+                    Ok(items) => {
+                        any_ok = true;
+                        all_items.extend(items);
+                    }
+                    Err(error) => {
+                        tracing::debug!(%error, "Prowlarr lane search failed; keeping other results");
+                        last_error = Some(error);
+                    }
+                }
             }
         }
-        // The aggregate query catches anything the lanes missed.
+        // The aggregate query catches anything the lanes missed. It is
+        // best-effort: Prowlarr waits for every enabled indexer before
+        // answering, so one slow indexer can hold this call past the client
+        // timeout. Losing the lane results (which already succeeded) to a
+        // failed aggregate is the wrong trade — keep them.
         let aggregate = SearchRequest {
             query: query_text,
             search_type: "search".to_owned(),
@@ -119,8 +135,26 @@ impl SearchSource for ProwlarrSource {
             season: None,
             episode: None,
         };
-        let items = self.request_items(&aggregate).await?;
-        all_items.extend(items);
+        match self.request_items(&aggregate).await {
+            Ok(items) => {
+                any_ok = true;
+                all_items.extend(items);
+            }
+            Err(error) => {
+                tracing::debug!(
+                    error = %error,
+                    "Prowlarr aggregate search failed; keeping lane results"
+                );
+                last_error = Some(error);
+            }
+        }
+        // Every request failed: report the source as failed, not as an empty
+        // success. Partial success keeps what answered.
+        if !any_ok {
+            if let Some(error) = last_error {
+                return Err(error);
+            }
+        }
         // Dedupe before enrichment, by the same key `add_items` uses (hash,
         // else title+size). Overlapping lanes return the same torrent under a
         // different encrypted download url each time, so deduping by url left

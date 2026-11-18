@@ -20,10 +20,11 @@ pub type Base = Url;
 pub const DEFAULT_BASE: &str = "http://localhost:9696";
 
 /// Search and indexer list calls. Prowlarr waits for all its enabled indexers
-/// before answering; a single slow indexer can hold a search for tens of
-/// seconds. Timeout stays to bound a dead connection, but is generous enough
-/// that a slow-but-working indexer still contributes results (P1).
-pub const API_TIMEOUT: Duration = Duration::from_secs(60);
+/// before answering; a single slow indexer can hold a search for minutes
+/// (staging: the same aggregate took 9.9 s from one host and >140 s from
+/// another). The timeout bounds a dead connection only — per the user's
+/// direction, a slow-but-working indexer must still contribute results.
+pub const API_TIMEOUT: Duration = Duration::from_secs(300);
 /// Connecting: 10 s.
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
