@@ -82,7 +82,7 @@ Watch-outs: in production logs every Prowlarr and Stremio phase ended at 20,0xx 
 
 TorBox cached first, qBittorrent as the fallback, progress in one list. Decision D1 (several qBittorrent instances) defaults to yes. The supervisor reconciles clients only at start: clients added at runtime are subscribed but not reconciled, and M4 must fix that. `adr/0003` records that the qBittorrent Web API documents no push mechanism, so the adapter polls `sync/maindata` with the incremental `rid`.
 
-**State.** Kickoff done 2026-11-15. M4-4 and M4-5 were already built (M3-2 and M3-7) and shrunk to verification. M4-1 (TorBox adapter) is done at `22891d5`: cache checker, link resolver, selection rules, error classes, descriptor, 60 tests. Remaining: M4-2/M4-3 (qBittorrent client and sync), M4-6 (two-step plan and fallback tests), M4-7 (screens). M4-2 can start now; M4-3 depends on M4-2; M4-6 depends on M4-1 and M4-3.
+**State.** Closed 2026-11-18 at `a31ad71`. All six part A scenarios pass on staging; see `RESULTS.md` for evidence and two documented gaps (TorBox orphan on crash, cold NetHD enrichment tail). ADR 0014 removes the search fan-out wall-clock limits. M4-7 screens were folded into M4-6 during the kickoff and ship with the grab path chooser and fallback reason display.
 
 ## Step 4: M5 Sonarr and Radarr (7 tasks)
 
