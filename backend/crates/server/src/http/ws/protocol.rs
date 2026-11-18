@@ -110,9 +110,7 @@ pub fn parse_topic(name: &str) -> Option<String> {
             _ => return None,
         },
         Some(("torrent", client)) => Topic::Torrent {
-            // `client` is e.g. `qbittorrent:578934c1…`; the full string is a
-            // valid ClientId (colons are allowed by the constructor).
-            ClientId::new(client).ok()?,
+            client: ClientId::new(client).ok()?,
         },
         Some(("search", search)) => Topic::Search {
             search: SearchId::new(search).ok()?,

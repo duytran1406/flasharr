@@ -15,7 +15,7 @@ use flasharr_core::{
     ports::Secret,
 };
 use reqwest::{
-    header::{HeaderValue, COOKIE},
+    header::{HeaderValue, AUTHORIZATION, COOKIE},
     Client, StatusCode, Url,
 };
 use tokio::sync::Mutex;
@@ -45,6 +45,24 @@ pub enum AddOutcome {
     Duplicate,
 }
 
+/// How the client authenticates with qBittorrent.
+///
+/// `ApiKey` is stateless — every request carries a Bearer token and no login
+/// call is ever made. `Password` caches a session cookie from
+/// `/api/v2/auth/login` and refreshes it once on a 401/403.
+#[derive(Clone)]
+enum AuthMode {
+    ApiKey {
+        /// Pre-built header value; `HeaderValue::from_str` rejects on build,
+        /// not on every request.
+        header: HeaderValue,
+    },
+    Password {
+        username: String,
+        password: Secret,
+    },
+}
+
 /// The HTTP client for one qBittorrent instance. Clones share the cookie.
 #[derive(Clone)]
 pub struct QBitClient {
@@ -53,9 +71,9 @@ pub struct QBitClient {
 
 struct Inner {
     base: Url,
-    username: String,
-    password: Secret,
+    auth: AuthMode,
     client: Client,
+    /// Cached session cookie for password auth. Unused for API-key auth.
     sid: Mutex<Option<String>>,
 }
 
@@ -71,8 +89,34 @@ pub struct AddOptions {
 }
 
 impl QBitClient {
-    /// Builds the client. No network I/O.
+    /// Builds the client with username/password auth. No network I/O.
     pub fn new(base: &str, username: &str, password: Secret) -> Result<Self, CoreError> {
+        Self::with_password(base, username, password)
+    }
+
+    /// Builds the client with username/password auth.
+    pub fn with_password(base: &str, username: &str, password: Secret) -> Result<Self, CoreError> {
+        Self::build(
+            base,
+            AuthMode::Password {
+                username: username.to_owned(),
+                password,
+            },
+        )
+    }
+
+    /// Builds the client with API-key (Bearer token) auth. The key is
+    /// validated as a header value at construction time; no login call is
+    /// ever made. Supported by qBittorrent v5+.
+    pub fn with_api_key(base: &str, api_key: Secret) -> Result<Self, CoreError> {
+        let header = HeaderValue::from_str(&format!("Bearer {}", api_key.expose().trim()))
+            .map_err(|_| {
+                CoreError::invalid("qBittorrent: the API key is not a valid header value")
+            })?;
+        Self::build(base, AuthMode::ApiKey { header })
+    }
+
+    fn build(base: &str, auth: AuthMode) -> Result<Self, CoreError> {
         let base = Url::parse(base.trim())
             .map_err(|_| CoreError::invalid("qBittorrent: the base URL is not valid"))?;
         if !matches!(base.scheme(), "http" | "https") {
@@ -90,8 +134,7 @@ impl QBitClient {
         Ok(Self {
             inner: Arc::new(Inner {
                 base,
-                username: username.to_owned(),
-                password,
+                auth,
                 client: build_client(&profile)?,
                 sid: Mutex::new(None),
             }),
@@ -453,28 +496,70 @@ impl QBitClient {
 
     // ---- internals ---------------------------------------------------------
 
-    async fn get_authed(&self, path: &str) -> Result<reqwest::Response, CoreError> {
-        let cookie = self.cookie().await?;
-        let resp = self
-            .inner
-            .client
-            .get(self.url(path)?)
-            .header(COOKIE, cookie_header(&cookie)?)
-            .send()
-            .await
-            .map_err(|err| transport_err("GET", &err))?;
-        if is_auth_status(resp.status()) {
-            self.clear_cookie(&cookie).await;
-            let cookie = self.cookie().await?;
-            self.inner
+    /// Attaches the auth header (Bearer token or cookie) to a request builder.
+    /// For API-key auth this is stateless; for password auth it fetches the
+    /// session cookie on first use.
+    fn auth_get(&self, path: &str) -> Result<reqwest::RequestBuilder, CoreError> {
+        let url = self.url(path)?;
+        match &self.inner.auth {
+            AuthMode::ApiKey { header } => Ok(self
+                .inner
                 .client
-                .get(self.url(path)?)
-                .header(COOKIE, cookie_header(&cookie)?)
-                .send()
-                .await
-                .map_err(|err| transport_err("GET", &err))
-        } else {
-            Ok(resp)
+                .get(url)
+                .header(AUTHORIZATION, header.clone())),
+            AuthMode::Password { .. } => {
+                // Cookie is fetched lazily by the caller via `cookie()`.
+                Ok(self.inner.client.get(url))
+            }
+        }
+    }
+
+    fn auth_post(&self, path: &str) -> Result<reqwest::RequestBuilder, CoreError> {
+        let url = self.url(path)?;
+        match &self.inner.auth {
+            AuthMode::ApiKey { header } => Ok(self
+                .inner
+                .client
+                .post(url)
+                .header(AUTHORIZATION, header.clone())),
+            AuthMode::Password { .. } => Ok(self.inner.client.post(url)),
+        }
+    }
+
+    async fn get_authed(&self, path: &str) -> Result<reqwest::Response, CoreError> {
+        match &self.inner.auth {
+            AuthMode::ApiKey { .. } => {
+                let resp = self
+                    .auth_get(path)?
+                    .send()
+                    .await
+                    .map_err(|err| transport_err("GET", &err))?;
+                Ok(resp)
+            }
+            AuthMode::Password { .. } => {
+                let cookie = self.cookie().await?;
+                let resp = self
+                    .inner
+                    .client
+                    .get(self.url(path)?)
+                    .header(COOKIE, cookie_header(&cookie)?)
+                    .send()
+                    .await
+                    .map_err(|err| transport_err("GET", &err))?;
+                if is_auth_status(resp.status()) {
+                    self.clear_cookie(&cookie).await;
+                    let cookie = self.cookie().await?;
+                    self.inner
+                        .client
+                        .get(self.url(path)?)
+                        .header(COOKIE, cookie_header(&cookie)?)
+                        .send()
+                        .await
+                        .map_err(|err| transport_err("GET", &err))
+                } else {
+                    Ok(resp)
+                }
+            }
         }
     }
 
@@ -497,46 +582,62 @@ impl QBitClient {
         path: &str,
         fields: &[(&str, String)],
     ) -> Result<StatusCode, CoreError> {
-        let cookie = self.cookie().await?;
-        let resp = self
-            .inner
-            .client
-            .post(self.url(path)?)
-            .header(COOKIE, cookie_header(&cookie)?)
-            .form(fields)
-            .send()
-            .await
-            .map_err(|err| transport_err("POST", &err))?;
-        let resp = if is_auth_status(resp.status()) {
-            self.clear_cookie(&cookie).await;
-            let cookie = self.cookie().await?;
-            let fields_cloned: Vec<(String, String)> = fields
-                .iter()
-                .map(|(k, v)| (k.to_string(), v.clone()))
-                .collect();
-            let str_fields: Vec<(&str, &str)> = fields_cloned
-                .iter()
-                .map(|(k, v)| (k.as_str(), v.as_str()))
-                .collect();
-            self.inner
-                .client
-                .post(self.url(path)?)
-                .header(COOKIE, cookie_header(&cookie)?)
-                .form(&str_fields)
-                .send()
-                .await
-                .map_err(|err| transport_err("POST", &err))?
-        } else {
-            resp
-        };
-        let status = resp.status();
-        // A duplicate torrent (409) is an outcome the caller decides on, not an
-        // error: `torrents/add` returns it without touching the client.
-        if status == StatusCode::CONFLICT {
-            return Ok(status);
+        match &self.inner.auth {
+            AuthMode::ApiKey { .. } => {
+                let resp = self
+                    .auth_post(path)?
+                    .form(fields)
+                    .send()
+                    .await
+                    .map_err(|err| transport_err("POST", &err))?;
+                let status = resp.status();
+                if status == StatusCode::CONFLICT {
+                    return Ok(status);
+                }
+                require_success(status, path)?;
+                Ok(status)
+            }
+            AuthMode::Password { .. } => {
+                let cookie = self.cookie().await?;
+                let resp = self
+                    .inner
+                    .client
+                    .post(self.url(path)?)
+                    .header(COOKIE, cookie_header(&cookie)?)
+                    .form(fields)
+                    .send()
+                    .await
+                    .map_err(|err| transport_err("POST", &err))?;
+                let resp = if is_auth_status(resp.status()) {
+                    self.clear_cookie(&cookie).await;
+                    let cookie = self.cookie().await?;
+                    let fields_cloned: Vec<(String, String)> = fields
+                        .iter()
+                        .map(|(k, v)| (k.to_string(), v.clone()))
+                        .collect();
+                    let str_fields: Vec<(&str, &str)> = fields_cloned
+                        .iter()
+                        .map(|(k, v)| (k.as_str(), v.as_str()))
+                        .collect();
+                    self.inner
+                        .client
+                        .post(self.url(path)?)
+                        .header(COOKIE, cookie_header(&cookie)?)
+                        .form(&str_fields)
+                        .send()
+                        .await
+                        .map_err(|err| transport_err("POST", &err))?
+                } else {
+                    resp
+                };
+                let status = resp.status();
+                if status == StatusCode::CONFLICT {
+                    return Ok(status);
+                }
+                require_success(status, path)?;
+                Ok(status)
+            }
         }
-        require_success(status, path)?;
-        Ok(status)
     }
 
     async fn post_multipart(
@@ -544,18 +645,41 @@ impl QBitClient {
         path: &str,
         form: reqwest::multipart::Form,
     ) -> Result<reqwest::Response, CoreError> {
-        let cookie = self.cookie().await?;
-        self.inner
-            .client
-            .post(self.url(path)?)
-            .header(COOKIE, cookie_header(&cookie)?)
-            .multipart(form)
-            .send()
-            .await
-            .map_err(|err| transport_err("POST multipart", &err))
+        let result = match &self.inner.auth {
+            AuthMode::ApiKey { .. } => self
+                .auth_post(path)?
+                .multipart(form)
+                .send()
+                .await
+                .map_err(|err| transport_err("POST multipart", &err)),
+            AuthMode::Password { .. } => {
+                let cookie = self.cookie().await?;
+                self.inner
+                    .client
+                    .post(self.url(path)?)
+                    .header(COOKIE, cookie_header(&cookie)?)
+                    .multipart(form)
+                    .send()
+                    .await
+                    .map_err(|err| transport_err("POST multipart", &err))
+            }
+        };
+        result
+    }
+
+    /// True when this client authenticates with an API key (Bearer token)
+    /// rather than a session cookie.
+    pub fn uses_api_key(&self) -> bool {
+        matches!(self.inner.auth, AuthMode::ApiKey { .. })
     }
 
     async fn cookie(&self) -> Result<String, CoreError> {
+        let AuthMode::Password { .. } = &self.inner.auth else {
+            // Should never be called for API-key clients; callers check first.
+            return Err(CoreError::auth(
+                "qBittorrent: cookie auth requested but API key is configured",
+            ));
+        };
         let mut sid = self.inner.sid.lock().await;
         if let Some(cookie) = sid.clone() {
             return Ok(cookie);
@@ -573,13 +697,21 @@ impl QBitClient {
     }
 
     async fn login(&self) -> Result<String, CoreError> {
+        let (username, password) = match &self.inner.auth {
+            AuthMode::Password { username, password } => (username, password),
+            AuthMode::ApiKey { .. } => {
+                return Err(CoreError::auth(
+                    "qBittorrent: login called but API key is configured",
+                ));
+            }
+        };
         let resp = self
             .inner
             .client
             .post(self.url("/api/v2/auth/login")?)
             .form(&[
-                ("username", self.inner.username.as_str()),
-                ("password", self.inner.password.expose()),
+                ("username", username.as_str()),
+                ("password", password.expose()),
             ])
             .send()
             .await

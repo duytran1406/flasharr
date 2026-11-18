@@ -39,15 +39,20 @@ pub struct QBitFactory;
 impl PluginFactory for QBitFactory {
     fn build(&self, config: &InstanceConfig) -> Result<PluginInstance, CoreError> {
         let settings = QBitSettings::from_config(config)?;
-        if settings.password.expose().is_empty() {
-            return Err(CoreError::auth("The qBittorrent password is empty."));
-        }
         let client_id = ClientId::new(format!("qbittorrent:{}", config.id))?;
-        let http = Arc::new(QBitClient::new(
-            &settings.base_url,
-            &settings.username,
-            settings.password.clone(),
-        )?);
+        let http = Arc::new(match &settings.api_key {
+            Some(api_key) => QBitClient::with_api_key(&settings.base_url, api_key.clone())?,
+            None => {
+                let password = settings
+                    .password
+                    .clone()
+                    .ok_or_else(|| CoreError::auth("The qBittorrent password is empty."))?;
+                if password.expose().is_empty() {
+                    return Err(CoreError::auth("The qBittorrent password is empty."));
+                }
+                QBitClient::with_password(&settings.base_url, &settings.username, password)?
+            }
+        });
         let mirror = Arc::new(tokio::sync::Mutex::new(Mirror::new(client_id.clone())));
         let intervals = Intervals::new(
             Duration::from_secs(settings.poll_interval_secs),

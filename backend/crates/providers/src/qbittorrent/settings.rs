@@ -138,11 +138,26 @@ mod tests {
         }
     }
 
+    fn config_with_api_key(url: &str, api_key: &str) -> InstanceConfig {
+        let mut settings = serde_json::Map::new();
+        settings.insert("url".into(), url.into());
+        let mut secrets = std::collections::HashMap::new();
+        secrets.insert("api_key".into(), Secret::new(api_key));
+        InstanceConfig {
+            id: "qbit-1".into(),
+            name: "qBit".into(),
+            settings,
+            secrets,
+        }
+    }
+
     #[test]
     fn valid_config_round_trips() {
         let s = QBitSettings::from_config(&config("http://localhost:8080", "pass")).unwrap();
         assert_eq!(s.base_url, "http://localhost:8080");
         assert_eq!(s.poll_interval_secs, 10);
+        assert!(s.api_key.is_none());
+        assert!(s.password.is_some());
     }
 
     #[test]
@@ -164,5 +179,47 @@ mod tests {
             .insert("poll_interval_secs".into(), 1.0_f64.into());
         let s = QBitSettings::from_config(&c).unwrap();
         assert_eq!(s.poll_interval_secs, 5);
+    }
+
+    #[test]
+    fn api_key_alone_is_valid_and_skips_password() {
+        let s = QBitSettings::from_config(&config_with_api_key("http://localhost:8080", "qbt_abc"))
+            .unwrap();
+        assert!(s.api_key.is_some());
+        assert_eq!(s.api_key.unwrap().expose(), "qbt_abc");
+        assert!(s.password.is_none());
+    }
+
+    #[test]
+    fn neither_password_nor_api_key_is_an_auth_error() {
+        let mut settings = serde_json::Map::new();
+        settings.insert("url".into(), "http://localhost:8080".into());
+        let c = InstanceConfig {
+            id: "qbit-1".into(),
+            name: "qBit".into(),
+            settings,
+            secrets: std::collections::HashMap::new(),
+        };
+        let err = QBitSettings::from_config(&c).unwrap_err();
+        assert_eq!(err.class(), &flasharr_core::domain::ErrorClass::Auth);
+    }
+
+    #[test]
+    fn api_key_takes_precedence_over_password() {
+        let mut settings = serde_json::Map::new();
+        settings.insert("url".into(), "http://localhost:8080".into());
+        let mut secrets = std::collections::HashMap::new();
+        secrets.insert("password".into(), Secret::new("pass"));
+        secrets.insert("api_key".into(), Secret::new("qbt_key"));
+        let c = InstanceConfig {
+            id: "qbit-1".into(),
+            name: "qBit".into(),
+            settings,
+            secrets,
+        };
+        let s = QBitSettings::from_config(&c).unwrap();
+        assert!(s.api_key.is_some());
+        assert!(s.password.is_some());
+        // Both are stored; the client decides which to use.
     }
 }
