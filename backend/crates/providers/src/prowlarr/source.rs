@@ -121,12 +121,14 @@ impl SearchSource for ProwlarrSource {
         };
         let items = self.request_items(&aggregate).await?;
         all_items.extend(items);
-        // Dedupe items by URL before hash enrichment, so duplicate results
-        // from overlapping lanes don't waste the peek budget.
-        let mut seen_urls: HashSet<String> = HashSet::new();
+        // Dedupe before enrichment, by the same key `add_items` uses (hash,
+        // else title+size). Overlapping lanes return the same torrent under a
+        // different encrypted download url each time, so deduping by url left
+        // every copy in place and pushed real items past the peek cap.
+        let mut seen: HashSet<String> = HashSet::new();
         let unique_items: Vec<Item> = all_items
             .into_iter()
-            .filter(|item| seen_urls.insert(item.url.clone()))
+            .filter(|item| seen.insert(dedupe_key(item)))
             .collect();
         // B-EMU-NEW-1: hash-less items are peeked at via their Prowlarr
         // download URL — a 301 redirect to a magnet URI carries the info
@@ -138,6 +140,16 @@ impl SearchSource for ProwlarrSource {
         let mut seen: HashSet<String> = HashSet::new();
         add_items(&self.refs, &mut candidates, &mut seen, enriched);
         Ok(candidates)
+    }
+}
+
+/// How two results are recognised as the same torrent: the info hash when one
+/// is known, else the lower-cased title with its size. The same key
+/// `add_items` dedupes by, so pre-peek and post-peek agreement is exact.
+fn dedupe_key(item: &Item) -> String {
+    match &item.info_hash {
+        Some(hash) => format!("btih:{hash}"),
+        None => format!("{}:{}", item.title.to_lowercase(), item.size.unwrap_or(0)),
     }
 }
 
@@ -348,13 +360,12 @@ async fn enrich_hashes(
     client: &ProwlarrClient,
     items: Vec<Item>,
 ) -> Vec<Item> {
-    /// How many hash-less items one search peeks at most.
-    const PEEK_LIMIT: usize = 20;
     /// Concurrent peek requests.
     const PEEK_CONCURRENCY: usize = 6;
     /// Per-peek timeout. Observed redirect latency on staging is ~170ms, so
-    /// 300ms is generous. 20 items ÷ 6 concurrency = 4 waves × 300ms = 1.2s
-    /// worst case, well inside the 20 s source budget after the real search
+    /// 300ms is generous. After dedupe by title+size, the unique set is
+    /// typically 20-30 items; at concurrency 6 with 300ms bound, worst case
+    /// is ~1.5s, well inside the 20s source budget after the real search
     /// requests (~14s observed). A peek that times out or fails leaves the
     /// item unchanged — the grab-time resolver still fetches the `.torrent`.
     const PEEK_BOUND: std::time::Duration = std::time::Duration::from_millis(300);
@@ -367,14 +378,7 @@ async fn enrich_hashes(
         return out;
     }
 
-    let mut to_peek: Vec<Item> = Vec::new();
-    for (index, item) in no_hash.into_iter().enumerate() {
-        if index < PEEK_LIMIT {
-            to_peek.push(item);
-        } else {
-            out.push(item);
-        }
-    }
+    let to_peek = no_hash;
 
     let base = client.base().clone();
     let api_key = client.api_key().clone();
