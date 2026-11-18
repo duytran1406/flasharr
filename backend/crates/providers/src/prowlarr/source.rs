@@ -352,30 +352,18 @@ async fn enrich_hashes(
     const PEEK_LIMIT: usize = 20;
     /// Concurrent peek requests.
     const PEEK_CONCURRENCY: usize = 6;
-    /// Per-peek timeout. Each peek is a header read on the Prowlarr origin,
-    /// typically sub-200ms. A 500ms bound keeps the whole enrichment phase
-    /// under 2s (20 items ÷ 6 concurrency = 4 waves × 500ms), leaving the
-    /// 20s source budget room for the real search requests (~14s observed on
-    /// staging). A peek that times out or fails leaves the item unchanged —
-    /// the grab-time resolver can still fetch the `.torrent`.
-    const PEEK_BOUND: std::time::Duration = std::time::Duration::from_millis(500);
+    /// Per-peek timeout. Observed redirect latency on staging is ~170ms, so
+    /// 300ms is generous. 20 items ÷ 6 concurrency = 4 waves × 300ms = 1.2s
+    /// worst case, well inside the 20 s source budget after the real search
+    /// requests (~14s observed). A peek that times out or fails leaves the
+    /// item unchanged — the grab-time resolver still fetches the `.torrent`.
+    const PEEK_BOUND: std::time::Duration = std::time::Duration::from_millis(300);
 
-    let total = items.len();
     let (mut out, no_hash): (Vec<Item>, Vec<Item>) = items
         .into_iter()
         .partition(|item| item.info_hash.is_some() || InfoHash::from_magnet(&item.url).is_some());
-    let _with_hash_before = out.len();
-    let no_hash_count = no_hash.len();
-
-    tracing::info!(
-        total,
-        with_hash = out.len(),
-        hash_less = no_hash.len(),
-        "enrich_hashes: partition"
-    );
 
     if no_hash.is_empty() {
-        tracing::info!("enrich_hashes: early return, nothing to peek");
         return out;
     }
 
@@ -447,12 +435,6 @@ async fn enrich_hashes(
         .await;
 
     out.extend(enriched);
-    let resolved = out.iter().filter(|i| i.info_hash.is_some()).count() - (total - no_hash_count);
-    tracing::info!(
-        enriched = out.len(),
-        resolved,
-        "enrich_hashes: done"
-    );
     out
 }
 
