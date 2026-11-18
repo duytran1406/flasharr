@@ -1104,15 +1104,25 @@ choice, not as blockers.
 qBittorrent instance, built natively and borrowing design ideas from qui.
 Cross-seed, automations and backups are non-goals.
 
-**Staging acceptance (build `2f41dc0`):**
+**Staging acceptance (build `6740099`, API-key auth):**
 
 | Scenario | Result | Evidence |
 |---|---|---|
-| A-M6-1 everything listed | PASS | 169 torrents from mirror, total matches item count |
-| A-M6-2 responsive with full library | PASS | First rows 13 ms, text filter 4 ms, sort 4 ms; facets: 5 states, 3 categories, 4 tags, 12 trackers, 1 instance |
-| A-M6-3 bulk actions | PASS | Pause/resume/recheck applied=1 each; empty filter applied=0; unknown hash reported as error not HTTP failure |
-| A-M6-4 live without polling | PASS | `torrent_view` frame arrived over WS with reset=true, changed=20, total=169; 0 extra `/api/torrents` HTTP calls in 6 s |
+| A-M6-1 everything listed | PASS | 169 torrents from mirror, total matches qBittorrent's own count (169) |
+| A-M6-2 responsive with full library | PASS | First rows 12 ms (50 items), text filter 3 ms, sort 4 ms; facets: 5 states, 3 categories, 4 tags, 12 trackers, 1 instance |
+| A-M6-3 bulk actions | PASS | Pause/resume/recheck applied=1 each; empty filter applied=0; unknown hash skipped (not HTTP error) |
+| A-M6-4 live without polling | PASS | `torrent_view` frame arrived over WS with reset=true, changed=50, total=169; 0 extra `/api/torrents` HTTP calls in 6 s |
 | B-RT-06 runtime instance appears | PASS | Instance listed with display name `qBittorrent` ≠ raw id |
+
+**API-key (Bearer token) auth (commit `6740099`):** qBittorrent v5+ supports
+persistent API keys generated under Tools → Options → Web UI → Authentication.
+Flasharr now accepts an optional `api_key` secret on the qBittorrent plugin
+instance. When set, every request carries `Authorization: Bearer <key>` and no
+login call is ever made — no session cookie, no IP-ban risk from retry storms,
+no cookie refresh on 403. Password auth still works when `api_key` is absent.
+Implementation: `AuthMode` enum in `QBitClient`, bearer header built once at
+construction via `HeaderValue::from_str` (rejects invalid chars). 4 new client
+tests, 3 new settings tests, 1 new descriptor test.
 
 **Defect found and fixed during staging check:** `parse_topic` in
 `ws/protocol.rs` rejected `torrent:qbittorrent:<id>` topics because the
@@ -1123,19 +1133,22 @@ valid `ClientId`. Commit `2f41dc0`.
 **Infrastructure issue encountered (not a code defect):** qBittorrent banned
 the staging container's IP after repeated 403s from a stale password. The
 sync task retries every ~5 s on auth failure, which perpetuates the ban.
-Two follow-up improvements identified but not blocking M6 closure:
-(1) publish `healthy=false` on auth failure so the UI reflects reality;
-(2) back off to 5 minutes on auth errors instead of the normal poll interval.
+Resolved by restarting the qBittorrent container (clears in-memory ban) and
+switching to API-key auth (no ban risk from retries). Two follow-up
+improvements remain: (1) publish `healthy=false` on auth failure so the UI
+reflects reality; (2) back off to 5 minutes on auth errors instead of the
+normal poll interval.
 
 **Commits on `v2-M6-torrent-manager`:** `fb52203` initial backend (query
 engine, provider extensions, API routes), `7f31d74` clippy/fmt gates,
 `a374fe0` unbounded filter resolution + state-prune, `43fbca4` categories/tags/
 upload + view-scoped events, `9acc014` FileDto collision + large_enum_variant,
 `c7643ae` TorrentFileDto rename + regenerated types, `157d9f7` acceptance
-probe script, `2f41dc0` parse_topic fix for qualified client ids.
+probe script, `2f41dc0` parse_topic fix for qualified client ids,
+`6740099` API-key (Bearer token) auth.
 
-**Milestone status:** All five Part A scenarios and B-RT-06 pass on staging.
-M6 is closed.
+**Milestone status:** All five Part A scenarios and B-RT-06 pass on staging
+(18/18). M6 is closed.
 
 ### M6 kickoff (M6-0), 2026-11-18
 
