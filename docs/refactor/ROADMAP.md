@@ -12,6 +12,7 @@ Where the v2 rewrite stands and what to do next, in order. Written 2026-11-13 af
 | M3 Search | **Code merged; staging acceptance in progress.** M3-1 through M3-9b integrated at `781fd43`, including live service composition, replay/delta fixes and reachable `/search` screen. M3-10 remains open: live Prowlarr/Stremio checks need staging configuration; production count comparison not run. |
 | M4 Torrent path | **Done.** All six part A scenarios (A-M4-1 to A-M4-6) pass on staging at `a31ad71`. Two documented gaps in `RESULTS.md`: TorBox orphan accumulation if the process crashes between `create_torrent` and `release`, and a cold-fetch tail where some NetHD items stay hash-less at search time (grab-time resolution still works). ADR 0014 removes the search fan-out wall-clock limits. |
 | M5 to M8 | Not started. Task blocks exist, written before the code; each milestone's kickoff task corrects them |
+| M6 qBittorrent manager | **Done.** All five Part A scenarios (A-M6-1 to A-M6-4) and B-RT-06 pass on staging at `2f41dc0`. Two follow-up improvements identified (auth-failure health reporting, backoff on auth errors) but not blocking. |
 
 Baseline on `v2` after M3 integration, from `scripts/check-all.sh --frontend`: 866 Rust tests pass (1 ignored: live Fshare), API types current, architecture guard ok (40 allowlisted offenders), 88 frontend tests pass, frontend check/lint/build pass. `svelte-check`: 0 errors, 4 existing warnings outside search.
 
