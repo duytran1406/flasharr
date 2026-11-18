@@ -8,7 +8,7 @@
 //! Calls needed for M6 (rename, peers, priorities, etc.) are not here; the
 //! task block restricts M4-2 to the M4 path.
 
-use std::{sync::Arc, time::Duration};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use flasharr_core::{
     domain::{CoreError, ErrorClass},
@@ -290,6 +290,159 @@ impl QBitClient {
         self.post_form(
             "/api/v2/torrents/removeTags",
             &[("hashes", hash.to_owned()), ("tags", tags.to_owned())],
+        )
+        .await
+    }
+
+    // ---- inspector endpoints (M6) -----------------------------------------
+
+    /// `GET /api/v2/torrents/files?hash=<hash>`.
+    pub async fn torrent_files(
+        &self,
+        hash: &str,
+    ) -> Result<Vec<super::models::TorrentFile>, CoreError> {
+        let path = format!("/api/v2/torrents/files?hash={}", urlencoded(hash));
+        let resp = self.get_authed(&path).await?;
+        ok_json(resp, "torrents/files").await
+    }
+
+    /// `GET /api/v2/torrents/trackers?hash=<hash>`.
+    pub async fn torrent_trackers(
+        &self,
+        hash: &str,
+    ) -> Result<Vec<super::models::TorrentTracker>, CoreError> {
+        let path = format!("/api/v2/torrents/trackers?hash={}", urlencoded(hash));
+        let resp = self.get_authed(&path).await?;
+        ok_json(resp, "torrents/trackers").await
+    }
+
+    /// `GET /api/v2/sync/torrentPeers?hash=<hash>&rid=<rid>`.
+    pub async fn torrent_peers(
+        &self,
+        hash: &str,
+        rid: i64,
+    ) -> Result<super::models::PeersData, CoreError> {
+        let path = format!(
+            "/api/v2/sync/torrentPeers?hash={}&rid={rid}",
+            urlencoded(hash)
+        );
+        let resp = self.get_authed(&path).await?;
+        ok_json(resp, "sync/torrentPeers").await
+    }
+
+    /// `GET /api/v2/torrents/categories`.
+    pub async fn categories(&self) -> Result<HashMap<String, serde_json::Value>, CoreError> {
+        let resp = self.get_authed("/api/v2/torrents/categories").await?;
+        ok_json(resp, "torrents/categories").await
+    }
+
+    /// `GET /api/v2/torrents/tags`.
+    pub async fn tags(&self) -> Result<Vec<String>, CoreError> {
+        let resp = self.get_authed("/api/v2/torrents/tags").await?;
+        ok_json(resp, "torrents/tags").await
+    }
+
+    /// `POST /api/v2/torrents/createCategory`.
+    pub async fn create_category(&self, name: &str, save_path: &str) -> Result<(), CoreError> {
+        self.post_form(
+            "/api/v2/torrents/createCategory",
+            &[("category", name.to_owned()), ("savePath", save_path.to_owned())],
+        )
+        .await
+    }
+
+    /// `POST /api/v2/torrents/removeCategories`.
+    pub async fn remove_categories(&self, names: &[&str]) -> Result<(), CoreError> {
+        self.post_form(
+            "/api/v2/torrents/removeCategories",
+            &[("categories", names.join("\n"))],
+        )
+        .await
+    }
+
+    /// `POST /api/v2/torrents/deleteTags`.
+    pub async fn delete_tags(&self, tags: &[&str]) -> Result<(), CoreError> {
+        self.post_form(
+            "/api/v2/torrents/deleteTags",
+            &[("tags", tags.join(","))],
+        )
+        .await
+    }
+
+    // ---- bulk actions (M6) ------------------------------------------------
+
+    /// Pauses every hash in the list (pipe-separated).
+    pub async fn pause_bulk(&self, hashes: &[&str]) -> Result<(), CoreError> {
+        let joined = hashes.join("|");
+        let result = self
+            .post_form("/api/v2/torrents/pause", &[("hashes", joined.clone())])
+            .await;
+        if needs_fallback(&result) {
+            self.post_form("/api/v2/torrents/stop", &[("hashes", joined)])
+                .await
+        } else {
+            result
+        }
+    }
+
+    /// Resumes every hash in the list (pipe-separated).
+    pub async fn resume_bulk(&self, hashes: &[&str]) -> Result<(), CoreError> {
+        let joined = hashes.join("|");
+        let result = self
+            .post_form("/api/v2/torrents/resume", &[("hashes", joined.clone())])
+            .await;
+        if needs_fallback(&result) {
+            self.post_form("/api/v2/torrents/start", &[("hashes", joined)])
+                .await
+        } else {
+            result
+        }
+    }
+
+    /// Deletes every hash in the list (pipe-separated).
+    pub async fn delete_bulk(&self, hashes: &[&str], delete_files: bool) -> Result<(), CoreError> {
+        self.post_form(
+            "/api/v2/torrents/delete",
+            &[
+                ("hashes", hashes.join("|")),
+                ("deleteFiles", delete_files.to_string()),
+            ],
+        )
+        .await
+    }
+
+    /// Rechecks every hash in the list (pipe-separated).
+    pub async fn recheck_bulk(&self, hashes: &[&str]) -> Result<(), CoreError> {
+        self.post_form("/api/v2/torrents/recheck", &[("hashes", hashes.join("|"))])
+            .await
+    }
+
+    /// Sets the category for every hash in the list (pipe-separated).
+    pub async fn set_category_bulk(&self, hashes: &[&str], category: &str) -> Result<(), CoreError> {
+        self.post_form(
+            "/api/v2/torrents/setCategory",
+            &[
+                ("hashes", hashes.join("|")),
+                ("category", category.to_owned()),
+            ],
+        )
+        .await
+    }
+
+    /// Adds the given tags to every hash in the list (pipe-separated).
+    pub async fn add_tags_bulk(&self, hashes: &[&str], tags: &str) -> Result<(), CoreError> {
+        self.post_form(
+            "/api/v2/torrents/addTags",
+            &[("hashes", hashes.join("|")), ("tags", tags.to_owned())],
+        )
+        .await
+    }
+
+    /// Removes the given tags from every hash in the list (pipe-separated).
+    pub async fn remove_tags_bulk(&self, hashes: &[&str], tags: &str) -> Result<(), CoreError> {
+        self.post_form(
+            "/api/v2/torrents/removeTags",
+            &[("hashes", hashes.join("|")), ("tags", tags.to_owned())],
         )
         .await
     }

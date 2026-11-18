@@ -16,6 +16,7 @@ pub mod plugins;
 pub mod searches;
 pub mod settings;
 pub mod setup;
+pub mod torrents;
 
 use axum::{
     handler::Handler,
@@ -87,7 +88,39 @@ pub fn table() -> Vec<RouteEntry> {
     entries.extend(catalog_routes());
     entries.extend(search_routes());
     entries.extend(library_routes());
+    entries.extend(torrent_routes());
     entries
+}
+
+/// The M6 torrent manager: list, detail, actions, inspector sub-resources and
+/// the add-by-magnet endpoint.
+fn torrent_routes() -> Vec<RouteEntry> {
+    vec![
+        entry(Verb::Get, "/api/torrents", torrents::list),
+        entry(Verb::Get, "/api/torrents/instances", torrents::instances),
+        entry(
+            Verb::Get,
+            "/api/torrents/:instance/:hash",
+            torrents::detail,
+        ),
+        entry(
+            Verb::Get,
+            "/api/torrents/:instance/:hash/files",
+            torrents::files,
+        ),
+        entry(
+            Verb::Get,
+            "/api/torrents/:instance/:hash/trackers",
+            torrents::trackers,
+        ),
+        entry(
+            Verb::Get,
+            "/api/torrents/:instance/:hash/peers",
+            torrents::peers,
+        ),
+        entry(Verb::Post, "/api/torrents/actions", torrents::actions),
+        entry(Verb::Post, "/api/torrents", torrents::add),
+    ]
 }
 
 /// The library API: what Sonarr and Radarr hold (M5-5, ADR 0010).

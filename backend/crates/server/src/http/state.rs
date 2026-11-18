@@ -164,6 +164,18 @@ impl AppState {
         self
     }
 
+    /// The qBittorrent sync tasks, looked up live from the registry.
+    ///
+    /// Read on every request rather than captured at startup, so an instance
+    /// added while a page is open is visible without a restart (B-RT-06).
+    /// Empty when this build has no qBittorrent instances.
+    pub fn torrent_syncs(&self) -> Vec<Arc<flasharr_providers::qbittorrent::sync::QBitSync>> {
+        match self.config.as_deref() {
+            Some(config) => flasharr_providers::qbittorrent::sync_tasks(&config.registry),
+            None => Vec::new(),
+        }
+    }
+
     /// The library service, or `503 unavailable` if this build has none.
     pub fn library(&self) -> Result<&Arc<flasharr_core::app::library::LibraryService>, ApiError> {
         self.library.as_ref().ok_or_else(|| {

@@ -13,6 +13,7 @@ pub mod library;
 pub mod plugins;
 pub mod searches;
 pub mod settings;
+pub mod torrents;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

@@ -135,6 +135,60 @@ impl QBitSync {
         self.mirror.lock().await.snapshot()
     }
 
+    /// The instance these rows belong to.
+    pub async fn client_id(&self) -> flasharr_core::domain::ids::ClientId {
+        self.mirror.lock().await.client_id().clone()
+    }
+
+    /// The HTTP client, for the M6 action and inspector endpoints.
+    pub fn client(&self) -> super::client::QBitClient {
+        (*self.client).clone()
+    }
+
+    /// Every torrent as a rich row for the M6 query engine.
+    ///
+    /// The conversion lives in the provider, where the raw qBittorrent model
+    /// is known; the server only composes rows from all instances into one
+    /// iterator and lets core do the pure filter/sort/facet work.
+    pub async fn torrent_rows(&self) -> Vec<flasharr_core::app::torrents::TorrentRow> {
+        let mirror = self.mirror.lock().await;
+        let client_id = mirror.client_id().clone();
+        mirror
+            .torrents()
+            .map(|(hash, torrent)| {
+                use flasharr_core::app::torrents::TorrentRow;
+                TorrentRow {
+                    instance_id: client_id.clone(),
+                    hash: hash.to_owned(),
+                    name: torrent.name.clone(),
+                    size: torrent.size,
+                    progress: torrent.progress,
+                    dlspeed: torrent.dlspeed,
+                    upspeed: torrent.upspeed,
+                    eta: torrent.eta,
+                    state: torrent.state.clone(),
+                    category: torrent.category.clone(),
+                    tags: torrent
+                        .tags
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|tag| !tag.is_empty())
+                        .map(str::to_owned)
+                        .collect(),
+                    tracker_host: mirror.tracker_host(hash).map(str::to_owned),
+                    save_path: torrent.save_path.clone(),
+                    content_path: torrent.content_path.clone(),
+                    downloaded: torrent.downloaded,
+                    amount_left: torrent.amount_left,
+                    num_seeds: torrent.num_seeds,
+                    num_leechs: torrent.num_leechs,
+                    added_on: torrent.added_on,
+                    completion_on: torrent.completion_on,
+                }
+            })
+            .collect()
+    }
+
     /// One poll: `sync/maindata` with the current `rid`, then transfer info.
     ///
     /// On an error the mirror is reset so the next call is a full sync, and the

@@ -408,3 +408,212 @@ async fn add_by_url_still_errors_on_a_server_failure() {
         .unwrap_err();
     assert_eq!(*err.class(), ErrorClass::Unavailable);
 }
+
+// ---- M6 inspector endpoints ------------------------------------------------
+
+#[tokio::test]
+async fn torrent_files_parses_the_list() {
+    let app = Router::new()
+        .route("/api/v2/auth/login", post(ok_login))
+        .route(
+            "/api/v2/torrents/files",
+            get(|| async {
+                axum::Json(serde_json::json!([
+                    {"index": 0, "name": "a.mkv", "size": 900, "priority": 1},
+                    {"index": 1, "name": "b.srt", "size": 40, "priority": 0}
+                ]))
+                .into_response()
+            }),
+        );
+    let base = serve(app).await;
+    let files = client_for(&base).torrent_files("abc").await.unwrap();
+    assert_eq!(files.len(), 2);
+    assert_eq!(files[1].priority, 0);
+}
+
+#[tokio::test]
+async fn torrent_trackers_parses_the_list() {
+    let app = Router::new()
+        .route("/api/v2/auth/login", post(ok_login))
+        .route(
+            "/api/v2/torrents/trackers",
+            get(|| async {
+                axum::Json(serde_json::json!([
+                    {"url": "** [DHT] **", "status": 0, "tier": -1},
+                    {"url": "https://t.example/announce", "status": 2, "tier": 0, "num_peers": 7}
+                ]))
+                .into_response()
+            }),
+        );
+    let base = serve(app).await;
+    let trackers = client_for(&base).torrent_trackers("abc").await.unwrap();
+    assert_eq!(trackers.len(), 2);
+    assert!(trackers[0].is_pseudo());
+    assert_eq!(trackers[1].num_peers, 7);
+}
+
+#[tokio::test]
+async fn torrent_peers_parses_the_map() {
+    let app = Router::new()
+        .route("/api/v2/auth/login", post(ok_login))
+        .route(
+            "/api/v2/sync/torrentPeers",
+            get(|| async {
+                axum::Json(serde_json::json!({
+                    "rid": 4,
+                    "full_update": true,
+                    "peers": {"10.0.0.1:6881": {"ip": "10.0.0.1", "port": 6881, "dl_speed": 900}}
+                }))
+                .into_response()
+            }),
+        );
+    let base = serve(app).await;
+    let peers = client_for(&base).torrent_peers("abc", 0).await.unwrap();
+    assert_eq!(peers.rid, 4);
+    assert_eq!(peers.peers.len(), 1);
+    // The URL must carry the hash and the rid.
+    assert_eq!(peers.peers["10.0.0.1:6881"].dl_speed, 900);
+}
+
+#[tokio::test]
+async fn categories_and_tags_parse() {
+    let app = Router::new()
+        .route("/api/v2/auth/login", post(ok_login))
+        .route(
+            "/api/v2/torrents/categories",
+            get(|| async {
+                axum::Json(serde_json::json!({
+                    "tv": {"name": "tv", "savePath": "/data/tv"}
+                }))
+                .into_response()
+            }),
+        )
+        .route(
+            "/api/v2/torrents/tags",
+            get(|| async { axum::Json(serde_json::json!(["flasharr", "keep"])).into_response() }),
+        );
+    let base = serve(app).await;
+    let client = client_for(&base);
+    let categories = client.categories().await.unwrap();
+    assert!(categories.contains_key("tv"));
+    let tags = client.tags().await.unwrap();
+    assert_eq!(tags, vec!["flasharr".to_owned(), "keep".to_owned()]);
+}
+
+// ---- M6 bulk actions -------------------------------------------------------
+
+/// Records the `hashes` field of the last bulk POST and the endpoint it hit.
+async fn bulk_probe() -> (String, Arc<std::sync::Mutex<Vec<(String, String)>>>) {
+    use std::sync::Mutex;
+    let seen: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(Vec::new()));
+    let app = Router::new()
+        .route("/api/v2/auth/login", post(ok_login))
+        .route(
+            "/api/v2/torrents/pause",
+            post({
+                let seen = seen.clone();
+                move |body: String| {
+                    let seen = seen.clone();
+                    async move {
+                        seen.lock()
+                            .unwrap()
+                            .push(("pause".to_owned(), body));
+                        StatusCode::OK.into_response()
+                    }
+                }
+            }),
+        )
+        .route(
+            "/api/v2/torrents/resume",
+            post({
+                let seen = seen.clone();
+                move |body: String| {
+                    let seen = seen.clone();
+                    async move {
+                        seen.lock()
+                            .unwrap()
+                            .push(("resume".to_owned(), body));
+                        StatusCode::OK.into_response()
+                    }
+                }
+            }),
+        )
+        .route(
+            "/api/v2/torrents/delete",
+            post({
+                let seen = seen.clone();
+                move |body: String| {
+                    let seen = seen.clone();
+                    async move {
+                        seen.lock()
+                            .unwrap()
+                            .push(("delete".to_owned(), body));
+                        StatusCode::OK.into_response()
+                    }
+                }
+            }),
+        )
+        .route(
+            "/api/v2/torrents/setCategory",
+            post({
+                let seen = seen.clone();
+                move |body: String| {
+                    let seen = seen.clone();
+                    async move {
+                        seen.lock()
+                            .unwrap()
+                            .push(("setCategory".to_owned(), body));
+                        StatusCode::OK.into_response()
+                    }
+                }
+            }),
+        );
+    (serve(app).await, seen)
+}
+
+#[tokio::test]
+async fn bulk_actions_pipe_separate_hashes_and_keep_the_fields() {
+    let (base, seen) = bulk_probe().await;
+    let client = client_for(&base);
+    let hashes = ["aaa", "bbb", "ccc"];
+
+    client.pause_bulk(&hashes).await.unwrap();
+    client.resume_bulk(&hashes).await.unwrap();
+    client.delete_bulk(&hashes, true).await.unwrap();
+    client.set_category_bulk(&hashes, "tv").await.unwrap();
+
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 4);
+    for (endpoint, body) in seen.iter() {
+        let decoded = url_decode_form(body);
+        let hashes_field = decoded
+            .get("hashes")
+            .unwrap_or_else(|| panic!("{endpoint} must carry hashes, body was {body}"));
+        assert_eq!(
+            hashes_field, "aaa|bbb|ccc",
+            "{endpoint} must pipe-separate the hashes"
+        );
+        if endpoint == "delete" {
+            assert_eq!(decoded.get("deleteFiles"), Some(&"true".to_owned()));
+        }
+        if endpoint == "setCategory" {
+            assert_eq!(decoded.get("category"), Some(&"tv".to_owned()));
+        }
+    }
+}
+
+/// Decodes an `application/x-www-form-urlencoded` body for assertions.
+fn url_decode_form(body: &str) -> std::collections::HashMap<String, String> {
+    body.split('&')
+        .filter(|pair| !pair.is_empty())
+        .filter_map(|pair| {
+            let (key, value) = pair.split_once('=')?;
+            Some((percent_decode(key), percent_decode(value)))
+        })
+        .collect()
+}
+
+fn percent_decode(value: &str) -> String {
+    value.replace("%7C", "|").replace('+', " ")
+}
+

@@ -158,6 +158,10 @@ pub struct SyncData {
     pub categories: serde_json::Value,
     #[serde(default)]
     pub tags: Vec<String>,
+    /// Per-torrent tracker rows, only present on a full update. qBittorrent
+    /// keys them by hash and gives each tracker its full object.
+    #[serde(default)]
+    pub trackers: HashMap<String, HashMap<String, serde_json::Value>>,
 }
 
 impl SyncData {
@@ -181,6 +185,141 @@ impl SyncData {
         for hash in &mut self.torrents_removed {
             hash.make_ascii_lowercase();
         }
+    }
+}
+
+/// One file in a torrent, as `/api/v2/torrents/files` reports it.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
+pub struct TorrentFile {
+    #[serde(default)]
+    pub index: i64,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub size: i64,
+    #[serde(default)]
+    pub progress: f64,
+    /// 0 = skip, 1 = normal, 6 = high, 7 = maximum.
+    #[serde(default)]
+    pub priority: i8,
+    #[serde(default)]
+    pub is_seed: bool,
+    /// `[first, last]` piece indices; kept for the inspector's detail line.
+    #[serde(default)]
+    pub piece_range: Vec<i64>,
+    #[serde(default)]
+    pub availability: f64,
+}
+
+/// One tracker, as `/api/v2/torrents/trackers` reports it.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
+pub struct TorrentTracker {
+    #[serde(default)]
+    pub url: String,
+    /// 0 = disabled, 1 = not contacted, 2 = working, 3 = updating, 4 = not working.
+    #[serde(default)]
+    pub status: i64,
+    /// Tracker tier, or -1 for the DHT/PeX/LSD pseudo-entries.
+    #[serde(default)]
+    pub tier: i64,
+    #[serde(default)]
+    pub num_peers: i64,
+    #[serde(default)]
+    pub num_seeds: i64,
+    #[serde(default)]
+    pub num_leeches: i64,
+    #[serde(default)]
+    pub num_downloaded: i64,
+    #[serde(default)]
+    pub msg: String,
+}
+
+impl TorrentTracker {
+    /// True for the DHT, PeX and LSD pseudo-entries qBittorrent interleaves
+    /// with real trackers (`** [DHT] **`, `** [PeX] **`, `** [LSD] **`).
+    pub fn is_pseudo(&self) -> bool {
+        self.url.starts_with("**")
+    }
+
+    /// The host of a real tracker URL, or `None` for a pseudo-entry.
+    pub fn host(&self) -> Option<String> {
+        tracker_host(&self.url)
+    }
+}
+
+/// One peer, as `/api/v2/sync/torrentPeers` reports it.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
+pub struct TorrentPeer {
+    #[serde(default)]
+    pub ip: String,
+    #[serde(default)]
+    pub port: i64,
+    #[serde(default)]
+    pub client: String,
+    #[serde(default)]
+    pub progress: f64,
+    #[serde(default, rename = "dl_speed")]
+    pub dl_speed: i64,
+    #[serde(default, rename = "up_speed")]
+    pub up_speed: i64,
+    #[serde(default)]
+    pub downloaded: i64,
+    #[serde(default)]
+    pub uploaded: i64,
+    #[serde(default)]
+    pub connection: String,
+    #[serde(default)]
+    pub flags: String,
+    #[serde(default, rename = "flags_desc")]
+    pub flags_desc: String,
+    #[serde(default)]
+    pub relevance: f64,
+    #[serde(default)]
+    pub country: String,
+    #[serde(default, rename = "country_code")]
+    pub country_code: String,
+}
+
+/// The body of `/api/v2/sync/torrentPeers`.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+pub struct PeersData {
+    #[serde(default)]
+    pub peers: HashMap<String, TorrentPeer>,
+    /// `show_flags`/`rid` differ between versions; kept for the caller's cache.
+    #[serde(default)]
+    pub rid: i64,
+    #[serde(default)]
+    pub full_update: bool,
+    #[serde(default)]
+    pub peers_removed: Vec<String>,
+}
+
+/// Extracts the host from a tracker URL. `None` for the DHT/PeX/LSD
+/// pseudo-entries and for anything that is not a URL with an authority.
+///
+/// Lives here rather than in the client so the mirror can call it while
+/// folding a sync delta, and so it is unit-tested next to the model.
+pub fn tracker_host(url: &str) -> Option<String> {
+    let url = url.trim();
+    if url.is_empty() || url.starts_with("**") {
+        return None;
+    }
+    // Scheme and host are case-insensitive; lower-case before matching schemes.
+    let url = url.to_ascii_lowercase();
+    let after_scheme = url
+        .strip_prefix("http://")
+        .or_else(|| url.strip_prefix("https://"))
+        .or_else(|| url.strip_prefix("udp://"))
+        .or_else(|| url.strip_prefix("ws://"))
+        .or_else(|| url.strip_prefix("wss://"))?;
+    let authority = after_scheme.split('/').next()?;
+    // Drop userinfo (`user:pass@host`) and the port.
+    let authority = authority.rsplit('@').next()?;
+    let host = authority.split(':').next()?;
+    if host.is_empty() {
+        None
+    } else {
+        Some(host.to_ascii_lowercase())
     }
 }
 
@@ -249,5 +388,70 @@ mod tests {
         assert!(torrent.has_tag("flasharr"));
         assert!(!torrent.has_tag("flash"));
         assert!(!torrent.has_tag("oth"));
+    }
+
+    #[test]
+    fn tracker_host_is_extracted_from_common_schemes() {
+        assert_eq!(
+            tracker_host("https://tracker.example/announce"),
+            Some("tracker.example".to_owned())
+        );
+        assert_eq!(
+            tracker_host("udp://tracker.example:6969/announce"),
+            Some("tracker.example".to_owned())
+        );
+        assert_eq!(
+            tracker_host("http://user:pass@tracker.example/announce"),
+            Some("tracker.example".to_owned())
+        );
+        assert_eq!(
+            tracker_host("HTTPS://Tracker.Example/announce"),
+            Some("tracker.example".to_owned())
+        );
+    }
+
+    #[test]
+    fn tracker_host_ignores_pseudo_entries_and_junk() {
+        assert_eq!(tracker_host("** [DHT] **"), None);
+        assert_eq!(tracker_host("** [PeX] **"), None);
+        assert_eq!(tracker_host(""), None);
+        assert_eq!(tracker_host("not a url"), None);
+        assert_eq!(tracker_host("magnet:?xt=urn:btih:abc"), None);
+    }
+
+    #[test]
+    fn a_tracker_flags_its_pseudo_entries() {
+        let pseudo: TorrentTracker =
+            serde_json::from_str(r#"{"url":"** [LSD] **","tier":-1}"#).unwrap();
+        assert!(pseudo.is_pseudo());
+        assert_eq!(pseudo.host(), None);
+        let real: TorrentTracker =
+            serde_json::from_str(r#"{"url":"https://t.example/announce","tier":0}"#).unwrap();
+        assert!(!real.is_pseudo());
+        assert_eq!(real.host(), Some("t.example".to_owned()));
+    }
+
+    #[test]
+    fn inspector_models_parse_their_wire_shapes() {
+        let file: TorrentFile = serde_json::from_str(
+            r#"{"index":0,"name":"movie.mkv","size":1000,"progress":0.5,"priority":7,"is_seed":false,"piece_range":[0,9],"availability":1.5}"#,
+        )
+        .unwrap();
+        assert_eq!(file.priority, 7);
+        assert_eq!(file.piece_range, vec![0, 9]);
+
+        let peer: TorrentPeer = serde_json::from_str(
+            r#"{"ip":"10.0.0.1","port":6881,"client":"qBittorrent/5.0.0","progress":0.9,"dl_speed":1024,"up_speed":512,"connection":"BT","flags":"uH","flags_desc":"desc","country":"Vietnam","country_code":"vn"}"#,
+        )
+        .unwrap();
+        assert_eq!(peer.dl_speed, 1024);
+        assert_eq!(peer.flags_desc, "desc");
+
+        let peers: PeersData = serde_json::from_str(
+            r#"{"rid":3,"full_update":true,"peers":{"10.0.0.1:6881":{"ip":"10.0.0.1","port":6881}},"peers_removed":["10.0.0.2:6882"]}"#,
+        )
+        .unwrap();
+        assert_eq!(peers.peers.len(), 1);
+        assert_eq!(peers.peers_removed, vec!["10.0.0.2:6882".to_owned()]);
     }
 }

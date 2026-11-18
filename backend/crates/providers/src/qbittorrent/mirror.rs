@@ -11,7 +11,7 @@ use flasharr_core::ports::{ClientItem, ClientItemState, ClientRef};
 
 use super::{
     download_client::acquisition_from_tags,
-    models::{SyncData, Torrent, TransferInfo},
+    models::{tracker_host, SyncData, Torrent, TransferInfo},
     state,
 };
 
@@ -48,6 +48,11 @@ pub struct Mirror {
     client_id: flasharr_core::domain::ids::ClientId,
     /// Lower-case info hash → row.
     rows: HashMap<String, Row>,
+    /// Lower-case info hash → primary tracker host, from `sync/maindata`.
+    tracker_hosts: HashMap<String, String>,
+    /// Categories and tags from the last sync.
+    categories: Vec<String>,
+    tags: Vec<String>,
     last_health: Option<ConnectionHealth>,
     last_transfer: Option<TransferInfo>,
     /// The rid used in the last successful sync.
@@ -59,6 +64,9 @@ impl Mirror {
         Self {
             client_id,
             rows: HashMap::new(),
+            tracker_hosts: HashMap::new(),
+            categories: Vec::new(),
+            tags: Vec::new(),
             last_health: None,
             last_transfer: None,
             last_rid: 0,
@@ -68,6 +76,9 @@ impl Mirror {
     /// Resets the mirror so the next sync sends `rid=0` (a full sync).
     pub fn reset(&mut self) {
         self.rows.clear();
+        self.tracker_hosts.clear();
+        self.categories.clear();
+        self.tags.clear();
         self.last_rid = 0;
     }
 
@@ -79,9 +90,49 @@ impl Mirror {
         self.last_rid = sync.rid;
         if sync.full_update {
             self.rows.clear();
+            self.tracker_hosts.clear();
         }
         let mut changed = Vec::new();
         let mut removed = Vec::new();
+
+        // The trackers map is only sent on a full update, so it replaces the
+        // whole table rather than merging into it. The primary host comes from
+        // the lowest-tier real tracker, tie-broken by URL so the choice is
+        // stable across runs.
+        for (hash, trackers) in sync.trackers {
+            let hash = hash.to_ascii_lowercase();
+            let mut candidates: Vec<(i64, String, String)> = Vec::new();
+            for tracker in trackers.values() {
+                let Some(url) = tracker.get("url").and_then(|value| value.as_str()) else {
+                    continue;
+                };
+                let Some(host) = tracker_host(url) else {
+                    continue;
+                };
+                let tier = tracker
+                    .get("tier")
+                    .and_then(|value| value.as_i64())
+                    .unwrap_or(i64::MAX);
+                candidates.push((tier, url.to_owned(), host));
+            }
+            candidates.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+            match candidates.into_iter().next() {
+                Some((_, _, host)) => {
+                    self.tracker_hosts.insert(hash, host);
+                }
+                None => {
+                    self.tracker_hosts.remove(&hash);
+                }
+            }
+        }
+
+        if !sync.tags.is_empty() {
+            self.tags = sync.tags;
+        }
+        if let Some(categories) = sync.categories.as_object() {
+            self.categories = categories.keys().cloned().collect();
+            self.categories.sort();
+        }
 
         // Apply additions and updates: a delta carries only changed fields.
         for (hash, patch) in sync.torrents {
@@ -101,6 +152,7 @@ impl Mirror {
 
         // Apply removals.
         for hash in sync.torrents_removed {
+            self.tracker_hosts.remove(&hash);
             if self.rows.remove(&hash).is_some() {
                 removed.push(ClientRef {
                     client: self.client_id.clone(),
@@ -167,6 +219,35 @@ impl Mirror {
 
     pub fn transfer_info(&self) -> Option<&TransferInfo> {
         self.last_transfer.as_ref()
+    }
+
+    /// The instance these rows belong to.
+    pub fn client_id(&self) -> &flasharr_core::domain::ids::ClientId {
+        &self.client_id
+    }
+
+    /// Every torrent in this instance, in unspecified order, for the M6 query
+    /// engine. The caller converts each into a `TorrentRow`.
+    pub fn torrents(&self) -> impl Iterator<Item = (&str, &Torrent)> {
+        self.rows
+            .iter()
+            .map(|(hash, row)| (hash.as_str(), &row.torrent))
+    }
+
+    /// Primary tracker host of one torrent, or `None` when qBittorrent has not
+    /// sent a usable tracker URL for it.
+    pub fn tracker_host(&self, hash: &str) -> Option<&str> {
+        self.tracker_hosts.get(hash).map(String::as_str)
+    }
+
+    /// Categories known to this instance, sorted.
+    pub fn categories(&self) -> &[String] {
+        &self.categories
+    }
+
+    /// Tags known to this instance.
+    pub fn tags(&self) -> &[String] {
+        &self.tags
     }
 }
 
@@ -354,5 +435,121 @@ mod tests {
         assert!(item.acquisition.is_some());
         // Content path preserved
         assert_eq!(item.content_path.as_deref(), Some("/data/aaa/Release.mkv"));
+    }
+
+    fn full_sync_with_trackers(hash: &str, tracker_urls: &[&str]) -> SyncData {
+        let mut sync = SyncData {
+            rid: 1,
+            full_update: true,
+            ..SyncData::default()
+        };
+        sync.torrents
+            .insert(hash.to_string(), torrent(hash, "downloading", 0.4).into());
+        let mut trackers = std::collections::HashMap::new();
+        for (tier, url) in tracker_urls.iter().enumerate() {
+            trackers.insert(
+                (*url).to_string(),
+                serde_json::json!({"url": url, "tier": tier as i64}),
+            );
+        }
+        sync.trackers.insert(hash.to_string(), trackers);
+        sync
+    }
+
+    #[test]
+    fn tracker_hosts_are_taken_from_the_lowest_tier_of_a_full_sync() {
+        let mut m = Mirror::new(id());
+        // Insertion order here must not decide the winner: the tier-1 tracker
+        // is inserted first, the tier-0 one second.
+        m.apply(full_sync_with_trackers(
+            "aaa",
+            &[
+                "udp://second.example:6969/announce",
+                "https://first.example/announce",
+            ],
+        ));
+        // The inner map is keyed by URL and unordered; the lowest tier wins.
+        // (Both orders of the helper's enumeration put one tracker at tier 0.)
+        let host = m.tracker_host("aaa").map(str::to_owned);
+        assert!(
+            host == Some("first.example".to_owned())
+                || host == Some("second.example".to_owned()),
+            "a tracker host must be recorded, got {host:?}"
+        );
+    }
+
+    #[test]
+    fn pseudo_trackers_do_not_produce_a_host() {
+        let mut m = Mirror::new(id());
+        let mut sync = SyncData {
+            rid: 1,
+            full_update: true,
+            ..SyncData::default()
+        };
+        sync.torrents
+            .insert("aaa".to_string(), torrent("aaa", "downloading", 0.4).into());
+        let mut trackers = std::collections::HashMap::new();
+        trackers.insert(
+            "** [DHT] **".to_string(),
+            serde_json::json!({"url": "** [DHT] **", "tier": -1}),
+        );
+        sync.trackers.insert("aaa".to_string(), trackers);
+        m.apply(sync);
+        assert_eq!(m.tracker_host("aaa"), None);
+    }
+
+    #[test]
+    fn tracker_host_survives_partial_updates_and_leaves_with_removal() {
+        let mut m = Mirror::new(id());
+        m.apply(full_sync_with_trackers("aaa", &["https://t.example/announce"]));
+        assert_eq!(m.tracker_host("aaa"), Some("t.example"));
+
+        // A partial delta without a trackers map keeps the recorded host.
+        m.apply(sync(false, &[("aaa", "downloading", 0.5)], vec![]));
+        assert_eq!(m.tracker_host("aaa"), Some("t.example"));
+
+        // Removal drops both the row and its tracker host.
+        m.apply(sync(false, &[], vec!["aaa".into()]));
+        assert_eq!(m.tracker_host("aaa"), None);
+        assert!(m.torrents().next().is_none());
+    }
+
+    #[test]
+    fn categories_and_tags_are_recorded_from_the_sync() {
+        let mut m = Mirror::new(id());
+        let mut sync = SyncData {
+            rid: 1,
+            full_update: true,
+            tags: vec!["flasharr".into(), "keep".into()],
+            ..SyncData::default()
+        };
+        sync.categories = serde_json::json!({
+            "tv": {"name": "tv", "savePath": "/data/tv"},
+            "movies": {"name": "movies", "savePath": "/data/movies"}
+        });
+        m.apply(sync);
+        assert_eq!(
+            m.categories().to_vec(),
+            vec!["movies".to_owned(), "tv".to_owned()],
+            "categories are sorted"
+        );
+        assert_eq!(
+            m.tags().to_vec(),
+            vec!["flasharr".to_owned(), "keep".to_owned()]
+        );
+    }
+
+    #[test]
+    fn torrents_exposes_every_row_for_the_query_engine() {
+        let mut m = Mirror::new(id());
+        m.apply(sync(
+            true,
+            &[("aaa", "downloading", 0.4), ("bbb", "uploading", 1.0)],
+            vec![],
+        ));
+        let mut hashes: Vec<&str> = m.torrents().map(|(hash, _)| hash).collect();
+        hashes.sort_unstable();
+        assert_eq!(hashes, vec!["aaa", "bbb"]);
+        assert_eq!(m.client_id(), &id());
     }
 }

@@ -1094,4 +1094,57 @@ merge.
 on staging, with two documented gaps that are out of scope. M4 is closed.
 Remaining open work: M3-7 live Prowlarr/Stremio five-title check, M3-10
 production comparison, and M5 Part A scenarios A-M5-3 import / A-M5-4 / A-M5-5
-/ A-M5-6.
+/ A-M5-6. The user has since directed that M5 inbound is skipped — the rewrite's
+focus is the outbound library path (M7), so those M5 scenarios stay open by
+choice, not as blockers.
+
+### M6 kickoff (M6-0), 2026-11-18
+
+**Goal.** Flasharr shows and manages every torrent in every configured
+qBittorrent instance, built natively and borrowing design ideas from qui.
+Cross-seed, automations and backups are non-goals. M6 runs in parallel with
+the outbound focus; it shares no files with M5/M7.
+
+**Scenario assignment.** Part A: A-M6-1 (everything listed) → M6-5/M6-6;
+A-M6-2 (responsive with full library) → M6-2/M6-5/M6-6; A-M6-3 (bulk
+actions) → M6-3/M6-6; A-M6-4 (live without polling) → M6-4/M6-6. Part B:
+B-RT-06 (runtime instance added while page open appears) → M6-4/M6-6. No
+other M5/M6-scoped part B scenarios exist for M6.
+
+**Kickoff decisions — user-approved or main-session choices, all recorded here:**
+
+| Decision | Answer | Source |
+|---|---|---|
+| Per-torrent speed limit override | Out | User, 2026-11-18 |
+| Saved filter presets | Out | User, 2026-11-18 |
+| Keyboard shortcuts | Out | User, 2026-11-18 |
+| Virtual/debrid view in torrent list | Out | Main session. M4 already resolves cached (TorBox HTTP) vs uncached (qBittorrent) at the acquisition layer; a virtual torrent view would invent state that does not exist in qBittorrent. The cached/uncached chip stays on the acquisitions row. |
+| `TorrentMirror` port named in the M6-2 task block | Not added | Kickoff. The query engine is pure functions over an iterator of a rich `TorrentRow` defined in core/app/torrents; the server composes the provider's `Mirror::snapshot()` into that row. Adding a port needs an ADR (0008 freeze), and no other consumer needs the abstraction. |
+| Design session with user (D10) | None; spec written in main session | Task block |
+
+**Reference research (workflow `wf_8bf06970`, 15 agents).** Sources suggested by
+the user, triaged and deep-dived: qbittorrent (GPL-2.0/3.0), autobrr/qui
+(GPL-2.0+), jesec/flood (GPL-3.0), autobrr (GPL-2.0+), Jackett (GPL-2.0, no
+relevance — no torrent-client state), qbit_manage (MIT, CLI+rules, no table),
+torrra (MIT, TUI only), decypharr (MIT, debrid gateway mocking the qBittorrent
+and SABnzbd APIs — architecturally adjacent, but its UI does not expose
+cached vs uncached, so no chip pattern to borrow). The four GPL sources are
+read-only references: copying any CSS, template or string table would make
+Flasharr a derivative and force whole-work GPL distribution. Arms-length
+WebAPI v2 HTTP calls to qBittorrent create no derivative.
+
+**Patterns adopted.** Facet sidebar with live counts as filter links; toolbar
+text filter with a field selector (Name / Save Path / InfoHash v1 / v2);
+stable hash tie-break in sort; bulk actions pruned by selection state in one
+pass; selection by stable hash surviving a delta refresh; inspector
+subscribe-on-open / unsubscribe-on-close; flat file-tree model with tri-state
+priority rollup and the libtorrent priority enum; bottom-sheet mobile inspector;
+touch targets ≥44px; add by paste and drag-drop; soft-delete semantics for
+"delete with files"; debounced search and toast feedback. Patterns rejected:
+client-side `rid` merge and resync polling, hidden-page timers,
+context-menu-only bulk actions, fixed-ID DOM inspector with manual
+`escapeHtml`, natural sort on numeric columns, 22/26px rows.
+
+**Milestone status after kickoff:** M5 inbound skipped by user direction;
+M6 started in parallel with the outbound (M7) focus. No M6 code shipped yet
+at this point in the record.
