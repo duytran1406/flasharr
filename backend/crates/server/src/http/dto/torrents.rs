@@ -393,7 +393,7 @@ pub struct InstanceDto {
 /// One file for `GET /api/torrents/:instance/:hash/files`.
 #[derive(Debug, Serialize, TS)]
 #[ts(export)]
-pub struct FileDto {
+pub struct TorrentFileDto {
     #[ts(type = "number")]
     pub index: i64,
     pub name: String,

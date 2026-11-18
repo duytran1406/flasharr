@@ -17,9 +17,9 @@ use flasharr_providers::qbittorrent::{
 
 use crate::http::{
     dto::torrents::{
-        ActionRequest, ActionResponse, AddRequest, AddResponse, ErrorItem, FacetsDto, FileDto,
-        InstanceDto, InstanceHealthInfo, PeerDto, SkippedItem, TorrentDetailResponse,
-        TorrentFileDto, TorrentListQuery, TorrentListResponse, TorrentRowDto, TrackerDto,
+        ActionRequest, ActionResponse, AddRequest, AddResponse, ErrorItem, FacetsDto, InstanceDto,
+        InstanceHealthInfo, PeerDto, SkippedItem, TorrentDetailResponse, TorrentFileDto,
+        TorrentListQuery, TorrentListResponse, TorrentRowDto, TrackerDto,
     },
     error::{ApiError, ErrorCode},
     extract::{ApiJson, ApiPath, ApiQuery},
