@@ -16,7 +16,7 @@ use crate::http::dto::{
 };
 
 /// What the browser sends.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[ts(export)]
 pub enum ClientMessage {
@@ -34,7 +34,10 @@ pub enum ClientMessage {
     /// recomputes the window on every tick and pushes only rows inside it.
     View {
         topic: String,
-        query: TorrentListQuery,
+        /// Boxed: the query is much larger than the other message payloads;
+        /// boxing keeps every variant small.
+        #[ts(type = "TorrentListQuery")]
+        query: Box<TorrentListQuery>,
         #[serde(default)]
         #[ts(type = "number")]
         seq: u64,
@@ -46,7 +49,7 @@ pub enum ClientMessage {
 }
 
 /// One event within an `events` frame.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct EventItem {
     /// Position in the topic.
@@ -56,7 +59,7 @@ pub struct EventItem {
 }
 
 /// What the server sends.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[ts(export)]
 pub enum ServerMessage {

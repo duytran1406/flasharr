@@ -19,7 +19,7 @@ use crate::http::{
     dto::torrents::{
         ActionRequest, ActionResponse, AddRequest, AddResponse, ErrorItem, FacetsDto, FileDto,
         InstanceDto, InstanceHealthInfo, PeerDto, SkippedItem, TorrentDetailResponse,
-        TorrentListQuery, TorrentListResponse, TorrentRowDto, TrackerDto,
+        TorrentFileDto, TorrentListQuery, TorrentListResponse, TorrentRowDto, TrackerDto,
     },
     error::{ApiError, ErrorCode},
     extract::{ApiJson, ApiPath, ApiQuery},
@@ -94,13 +94,13 @@ pub async fn detail(
 pub async fn files(
     State(state): State<AppState>,
     ApiPath((instance, hash)): ApiPath<(String, String)>,
-) -> Result<Json<Vec<FileDto>>, ApiError> {
+) -> Result<Json<Vec<TorrentFileDto>>, ApiError> {
     let client = find_client(&state, &instance).await?;
     let files = client.torrent_files(&hash).await?;
     Ok(Json(
         files
             .into_iter()
-            .map(|file| FileDto {
+            .map(|file| TorrentFileDto {
                 index: file.index,
                 name: file.name,
                 size: file.size,

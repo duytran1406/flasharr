@@ -13,7 +13,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use flasharr_core::app::{registry::Registry, torrents::Query as TorrentQuery};
+use flasharr_core::app::torrents::Query as TorrentQuery;
 use flasharr_providers::qbittorrent::sync::QBitSync;
 
 use crate::http::dto::torrents::{
@@ -51,17 +51,16 @@ impl Views {
         query: TorrentListQuery,
         seq: u64,
     ) -> Option<ServerMessage> {
-        let frame = compute_frame(
+        let frame = compute_frame(FrameInputs {
             syncs,
             instance_health,
-            &topic,
-            &query,
-            seq,
-            true,
-            None,
-            None,
-            None,
-        )
+            topic: &topic,
+            query: &query,
+            reset: true,
+            last_rows: None,
+            last_total: None,
+            last_facets_json: None,
+        })
         .await;
         let last_rows = frame
             .data
@@ -111,17 +110,16 @@ impl Views {
             let Some(view) = self.by_topic.get_mut(&topic) else {
                 continue;
             };
-            let frame = compute_frame(
+            let frame = compute_frame(FrameInputs {
                 syncs,
                 instance_health,
-                &view.topic,
-                &view.query,
-                view.seq,
-                false,
-                Some(&view.last_rows),
-                view.last_total,
-                view.last_facets_json.as_deref(),
-            )
+                topic: &view.topic,
+                query: &view.query,
+                reset: false,
+                last_rows: Some(&view.last_rows),
+                last_total: view.last_total,
+                last_facets_json: view.last_facets_json.as_deref(),
+            })
             .await;
             if frame.data.changed.is_empty()
                 && frame.data.removed.is_empty()
@@ -164,21 +162,33 @@ struct Frame {
     data: ViewFrameDto,
 }
 
-/// Builds one frame for a topic. `reset` is true for the first frame after
-/// `view` or `resync`, false for tick deltas. When not reset, `last_rows`,
-/// `last_total` and `last_facets_json` drive the diff.
-async fn compute_frame(
-    syncs: &[Arc<QBitSync>],
-    instance_health: &HashMap<String, InstanceHealthInfo>,
-    topic: &str,
-    query: &TorrentListQuery,
-    seq: u64,
+/// Inputs for one view frame. Bundled so `compute_frame` stays under the
+/// seven-argument clippy limit.
+struct FrameInputs<'a> {
+    syncs: &'a [Arc<QBitSync>],
+    instance_health: &'a HashMap<String, InstanceHealthInfo>,
+    topic: &'a str,
+    query: &'a TorrentListQuery,
     reset: bool,
-    last_rows: Option<&HashMap<String, TorrentRowDto>>,
+    last_rows: Option<&'a HashMap<String, TorrentRowDto>>,
     last_total: Option<usize>,
-    last_facets_json: Option<&str>,
-) -> Frame {
-    let _ = seq;
+    last_facets_json: Option<&'a str>,
+}
+
+/// Builds one frame for a topic. `reset` is true for the first frame after
+/// `view` or `resync`, false for tick deltas. When not reset, the `last_*`
+/// fields drive the diff.
+async fn compute_frame(inputs: FrameInputs<'_>) -> Frame {
+    let FrameInputs {
+        syncs,
+        instance_health,
+        topic,
+        query,
+        reset,
+        last_rows,
+        last_total,
+        last_facets_json,
+    } = inputs;
     let rows = rows_for_topic(syncs, topic).await;
     let Ok((filter, sort, offset, limit)) = query.clone().into_query() else {
         return Frame {

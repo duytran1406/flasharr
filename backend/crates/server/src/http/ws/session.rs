@@ -242,7 +242,7 @@ async fn handle_client(
             } else {
                 let syncs = state.torrent_syncs();
                 let health = instance_health(&syncs).await;
-                match views.set(&syncs, &health, topic, query, seq).await {
+                match views.set(&syncs, &health, topic, *query, seq).await {
                     Some(frame) => vec![frame],
                     None => Vec::new(),
                 }

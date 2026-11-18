@@ -18,7 +18,7 @@ use ts_rs::TS;
 // ---- list query ------------------------------------------------------------
 
 /// Query parameters for `GET /api/torrents`.
-#[derive(Debug, Default, Deserialize, TS)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct TorrentListQuery {
     pub sort: Option<String>,
@@ -120,7 +120,7 @@ impl TorrentListQuery {
 // ---- list response ---------------------------------------------------------
 
 /// One row in the torrent list response.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct TorrentRowDto {
     pub instance_id: String,
@@ -175,7 +175,7 @@ impl From<TorrentRow> for TorrentRowDto {
 }
 
 /// One facet value with its count.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct FacetValueDto {
     pub value: String,
@@ -184,7 +184,7 @@ pub struct FacetValueDto {
 }
 
 /// One instance facet value with its count and health info.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct InstanceFacetDto {
     pub value: String,
@@ -198,7 +198,7 @@ pub struct InstanceFacetDto {
 }
 
 /// The facets block in the list response.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct FacetsDto {
     pub states: Vec<FacetValueDto>,
@@ -448,7 +448,7 @@ pub struct PeerDto {
 ///
 /// With `reset`, the client replaces its whole window with `changed`. Without
 /// it, it upserts `changed` by key and drops `removed`.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct ViewFrameDto {
     pub changed: Vec<TorrentRowDto>,
