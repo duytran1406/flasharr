@@ -95,36 +95,13 @@ impl Mirror {
         let mut changed = Vec::new();
         let mut removed = Vec::new();
 
-        // The trackers map is only sent on a full update, so it replaces the
-        // whole table rather than merging into it. The primary host comes from
-        // the lowest-tier real tracker, tie-broken by URL so the choice is
-        // stable across runs.
-        for (hash, trackers) in sync.trackers {
-            let hash = hash.to_ascii_lowercase();
-            let mut candidates: Vec<(i64, String, String)> = Vec::new();
-            for tracker in trackers.values() {
-                let Some(url) = tracker.get("url").and_then(|value| value.as_str()) else {
-                    continue;
-                };
-                let Some(host) = tracker_host(url) else {
-                    continue;
-                };
-                let tier = tracker
-                    .get("tier")
-                    .and_then(|value| value.as_i64())
-                    .unwrap_or(i64::MAX);
-                candidates.push((tier, url.to_owned(), host));
-            }
-            candidates.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-            match candidates.into_iter().next() {
-                Some((_, _, host)) => {
-                    self.tracker_hosts.insert(hash, host);
-                }
-                None => {
-                    self.tracker_hosts.remove(&hash);
-                }
-            }
-        }
+        // qBittorrent's `trackers` field maps tracker URL → list of torrent
+        // hashes (the inverse of what the inspector needs). It is kept opaque
+        // in `SyncData`; the per-torrent tracker host comes from
+        // `torrents/trackers` on demand (see the route's inspector tab).
+        // Leaving `tracker_hosts` empty here means the tracker facet stays
+        // unpopulated until a follow-up pass resolves them per hash.
+        let _ = &sync.trackers;
 
         if !sync.tags.is_empty() {
             self.tags = sync.tags;

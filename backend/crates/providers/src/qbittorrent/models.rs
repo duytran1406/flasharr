@@ -158,10 +158,13 @@ pub struct SyncData {
     pub categories: serde_json::Value,
     #[serde(default)]
     pub tags: Vec<String>,
-    /// Per-torrent tracker rows, only present on a full update. qBittorrent
-    /// keys them by hash and gives each tracker its full object.
+    /// The `trackers` field of `sync/maindata` maps a tracker URL to the list
+    /// of torrent hashes using it (the inverse of what the inspector needs).
+    /// It is kept opaque: the mirror derives the per-torrent tracker host from
+    /// `torrents/trackers` on demand. Typing it strictly would reject real
+    /// payloads and break the whole sync.
     #[serde(default)]
-    pub trackers: HashMap<String, HashMap<String, serde_json::Value>>,
+    pub trackers: serde_json::Value,
 }
 
 impl SyncData {
