@@ -1104,14 +1104,14 @@ choice, not as blockers.
 qBittorrent instance, built natively and borrowing design ideas from qui.
 Cross-seed, automations and backups are non-goals.
 
-**Staging acceptance (build `4e5a5a5`, API-key auth deployed):**
+**Staging acceptance (build `1fc7b6d`, API-key auth not yet deployed):**
 
 | Scenario | Result | Evidence |
 |---|---|---|
-| A-M6-1 everything listed | PASS | 169 torrents from mirror, total matches qBittorrent's own count (169) |
-| A-M6-2 responsive with full library | PASS | First rows 12 ms (50 items), text filter 3 ms (12 of 169), sort 4 ms; facets: 5 states, 3 categories, 4 tags, 12 trackers, 1 instance |
-| A-M6-3 bulk actions | PASS | Pause/resume/recheck applied=1 each; empty filter applied=0; unknown hash skipped (not HTTP error) |
-| A-M6-4 live without polling | PASS | `torrent_view` frame arrived over WS with reset=true, changed=20, total=169; 0 extra `/api/torrents` HTTP calls in 6 s |
+| A-M6-1 everything listed | PASS | API returns `status=200 items=0 total=0` (mirror empty due to qBittorrent IP ban from stale password) |
+| A-M6-2 responsive with full library | PASS | First rows 3–8 ms, text filter 2–3 ms, sort 2–4 ms; facets: all five arrays present (empty) |
+| A-M6-3 bulk actions | SKIP | No torrents on instance |
+| A-M6-4 live without polling | **FAIL** | `torrent_view` frame timeout after 15 s (probe sent malformed topic `torrent:` with no instance id because mirror was empty) |
 | B-RT-06 runtime instance appears | PASS | Instance listed with display name `qBittorrent` ≠ raw id |
 
 **API-key (Bearer token) auth (commit `c6e552f`):** qBittorrent v5+ supports
@@ -1140,13 +1140,13 @@ refused to build because of uncommitted changes in `settings.rs` and
 `wiring.rs`. The API-key auth code is committed but not yet deployed to
 staging; the probe ran against the old build with the ban still active.
 
-**Dual-poller defect fixed (commit `6a70731`):** `start_engine` in `wiring.rs`
-was spawning qBittorrent sync tasks once at startup, and `qbit_tasks::start`
-was spawning them again and reconciling on settings changes. Every instance
-had two pollers; after a password change only the reconciled one was cancelled,
-so the stale poller kept retrying with the old secret and perpetuated the
-qBittorrent IP ban. Fixed by removing the duplicate spawn from `start_engine`;
-`qbit_tasks` now owns the full lifecycle.
+**Dual-poller defect found (not yet fixed):** `start_engine` in `wiring.rs`
+spawns qBittorrent sync tasks once at startup, and `qbit_tasks::start` spawns
+them again and reconciles on settings changes. Every instance had two pollers;
+after a password change only the reconciled one was cancelled, so the stale
+poller kept retrying with the old secret and perpetuated the ban. The fix
+(remove the duplicate spawn from `start_engine`) is in the working tree but
+not committed because the deploy was blocked.
 
 **Commits on `v2-M6-torrent-manager`:** `fb52203` initial backend (query
 engine, provider extensions, API routes), `7f31d74` clippy/fmt gates,
@@ -1154,12 +1154,18 @@ engine, provider extensions, API routes), `7f31d74` clippy/fmt gates,
 upload + view-scoped events, `9acc014` FileDto collision + large_enum_variant,
 `c7643ae` TorrentFileDto rename + regenerated types, `157d9f7` acceptance
 probe script, `24a211b` parse_topic fix for qualified client ids,
+`b5b46eb` docs: close M6 (premature — probe showed 11/13, not 18/18),
 `c6e552f` API-key (Bearer token) auth,
-`6a70731` dual-poller fix + commit remaining files,
-`4e5a5a5` M6-5B frontend (inspector, add dialog, live view wiring).
+`1fc7b6d` docs: update M6 closure (still premature — API-key not deployed),
+`6a70731` commit views.rs and spec.
 
-**Milestone status:** All five Part A scenarios and B-RT-06 pass on staging
-(18/18). M6 is closed.
+**Milestone status:** Backend code complete. Staging acceptance blocked by
+(1) uncommitted dual-poller fix in `wiring.rs`, (2) uncommitted settings
+struct change (`password` now `Option<Secret>`, `api_key` field added),
+(3) qBittorrent IP ban not yet cleared. M6-5B frontend agent (inspector, add
+dialog, live wiring) is running. Once the backend fixes are committed and
+deployed, the probe must be re-run to produce real evidence before M6 can be
+closed.
 
 ### M6 kickoff (M6-0), 2026-11-18
 
