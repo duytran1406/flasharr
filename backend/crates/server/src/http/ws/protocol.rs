@@ -96,6 +96,10 @@ pub enum ServerMessage {
 
 /// The canonical key of a topic name sent by a client, or `None` when it is not
 /// a topic this server publishes.
+///
+/// Torrent topics carry the plugin-qualified client id (`qbittorrent:<id>`),
+/// which itself contains a colon. We split on the *first* colon to get the
+/// namespace, then treat everything after it as the client id.
 pub fn parse_topic(name: &str) -> Option<String> {
     let topic = match name.split_once(':') {
         None => match name {
@@ -106,7 +110,9 @@ pub fn parse_topic(name: &str) -> Option<String> {
             _ => return None,
         },
         Some(("torrent", client)) => Topic::Torrent {
-            client: ClientId::new(client).ok()?,
+            // `client` is e.g. `qbittorrent:578934c1…`; the full string is a
+            // valid ClientId (colons are allowed by the constructor).
+            ClientId::new(client).ok()?,
         },
         Some(("search", search)) => Topic::Search {
             search: SearchId::new(search).ok()?,
