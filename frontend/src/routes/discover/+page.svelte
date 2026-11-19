@@ -1,5 +1,6 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import { onMount } from 'svelte';
   import MediaTypeFilter from '$lib/components/discover/MediaTypeFilter.svelte';
@@ -30,25 +31,25 @@
     }
   });
 
-  function syncUrl(): void {
+  async function syncUrl(): Promise<void> {
     const params = filtersToParams(store.filters);
     const query = params.toString();
-    goto(query ? `/discover?${query}` : '/discover', { keepFocus: true, replaceState: true });
+    const target = query ? `/discover?${query}` : '/discover';
+    await goto(resolve(target), { keepFocus: true, replaceState: true });
   }
 
-  function runReset(): void {
-    void store.search(true);
-    syncUrl();
+  async function runReset(): Promise<void> {
+    await Promise.all([store.search(true), syncUrl()]);
   }
 
   function handleKindChange(kind: DiscoverKind): void {
     store.filters = { ...store.filters, kind };
-    runReset();
+    void runReset();
   }
 
   function handleListChange(list: DiscoverList): void {
     store.filters = { ...store.filters, list };
-    runReset();
+    void runReset();
   }
 
   function handleGenreToggle(genre: UnifiedGenre): void {
@@ -58,12 +59,12 @@
         ? store.filters.genres.filter((_, idx) => idx !== i)
         : [...store.filters.genres, genre];
     store.filters = { ...store.filters, genres: next };
-    runReset();
+    void runReset();
   }
 
   function handleClearAll(): void {
     store.clearFilters();
-    runReset();
+    void runReset();
   }
 
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
@@ -72,23 +73,23 @@
     if (searchTimer) clearTimeout(searchTimer);
     searchTimer = setTimeout(() => {
       store.filters = { ...store.filters, q };
-      runReset();
+      void runReset();
     }, 400);
   }
 
   function handleYearChange(year: number | null): void {
     store.filters = { ...store.filters, year };
-    runReset();
+    void runReset();
   }
 
   function handleRatingMin(n: number): void {
     store.filters = { ...store.filters, minRating: n };
-    runReset();
+    void runReset();
   }
 
   function handleRatingMax(n: number): void {
     store.filters = { ...store.filters, maxRating: n };
-    runReset();
+    void runReset();
   }
 </script>
 
