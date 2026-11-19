@@ -12,7 +12,5 @@
 13 frontend/src/lib/stores/qbit.svelte.ts
 7 frontend/src/lib/stores/settings.ts
 32 frontend/src/lib/stores/system.ts
-2 frontend/src/routes/collection/[id]/+page.svelte
 1 frontend/src/routes/library/series/[id]/+page.svelte
-1 frontend/src/routes/movie/[id]/+page.svelte
 1 frontend/src/routes/tv/[id]/+page.svelte

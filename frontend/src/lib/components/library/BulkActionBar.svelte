@@ -1,12 +1,12 @@
 <script lang="ts">
-	import { Button } from '@media-set/core-ui';
+	import { Button, Modal } from '@media-set/core-ui';
 	import { libraryWrite } from '$lib/stores/library-write.svelte';
 	import type { LibraryKindDto } from '$lib/api/generated/LibraryKindDto';
 	import type { BulkEditRequest } from '$lib/api/generated/BulkEditRequest';
 	import type { BulkDeleteRequest } from '$lib/api/generated/BulkDeleteRequest';
 
 	/**
-	 * Props for BulkActionBar component.
+	 * BulkActionBar — appears when several library items are selected.
 	 * @property kind - Library kind: 'series' or 'movies'
 	 * @property selectedIds - Array of selected library IDs
 	 * @property onClear - Callback to clear selection
@@ -28,13 +28,11 @@
 	const isVisible = $derived(count > 0);
 
 	let editMonitored = $state<boolean | null>(null);
-	let editTags = $state<string[]>([]);
 	let deleteFiles = $state(false);
 	let addExclusion = $state(false);
 
 	function openEdit() {
 		editMonitored = null;
-		editTags = [];
 		showEditDialog = true;
 	}
 
@@ -50,7 +48,7 @@
 			monitored: editMonitored,
 			quality_profile_id: null,
 			root_folder_id: null,
-			tags: editTags.length > 0 ? editTags : null,
+			tags: null,
 			move_files: null
 		};
 
@@ -58,7 +56,7 @@
 		if (result) {
 			showEditDialog = false;
 			onClear();
-			if (onRefresh) onRefresh();
+			onRefresh?.();
 		}
 	}
 
@@ -73,7 +71,7 @@
 		if (result) {
 			showDeleteDialog = false;
 			onClear();
-			if (onRefresh) onRefresh();
+			onRefresh?.();
 		}
 	}
 </script>
@@ -94,81 +92,97 @@
 				<span class="material-icons">delete</span>
 				Delete
 			</Button>
-			<Button variant="ghost" onclick={onClear}>
-				<span class="material-icons">close</span>
-				Clear
+			<Button variant="ghost" onclick={onClear}>Clear</Button>
+		</div>
+	</div>
+{/if}
+
+<Modal
+	open={showEditDialog}
+	onClose={() => (showEditDialog = false)}
+	ariaLabel="Bulk edit"
+	maxWidth="440px"
+>
+	{#snippet header()}
+		<span class="modal-icon material-icons">edit</span>
+		<h2 class="modal-title">Bulk Edit {count} Title{count === 1 ? '' : 's'}</h2>
+		<button class="close-btn" aria-label="Close" onclick={() => (showEditDialog = false)}>
+			<span class="material-icons">close</span>
+		</button>
+	{/snippet}
+
+	<div class="form-section">
+		<span class="label">Monitoring</span>
+		<div class="radio-group">
+			<label>
+				<input type="radio" bind:group={editMonitored} value={true} />
+				Monitored
+			</label>
+			<label>
+				<input type="radio" bind:group={editMonitored} value={false} />
+				Unmonitored
+			</label>
+			<label>
+				<input type="radio" bind:group={editMonitored} value={null} />
+				No change
+			</label>
+		</div>
+	</div>
+
+	{#snippet footer()}
+		<div class="dialog-actions">
+			<Button variant="ghost" onclick={() => (showEditDialog = false)} disabled={libraryWrite.busy}>
+				Cancel
+			</Button>
+			<Button variant="primary" onclick={handleBulkEdit} disabled={libraryWrite.busy} loading={libraryWrite.busy}>
+				Apply Changes
 			</Button>
 		</div>
-	</div>
-{/if}
+	{/snippet}
+</Modal>
 
-{#if showEditDialog}
-	<div class="dialog-overlay" onclick={() => (showEditDialog = false)} role="presentation">
-		<div class="dialog" onclick={(e) => e.stopPropagation()} role="dialog" aria-label="Bulk edit">
-			<h3>Bulk Edit {count} Title{count === 1 ? '' : 's'}</h3>
+<Modal
+	open={showDeleteDialog}
+	onClose={() => (showDeleteDialog = false)}
+	ariaLabel="Bulk delete"
+	accent="var(--cui-danger)"
+	maxWidth="440px"
+>
+	{#snippet header()}
+		<span class="modal-icon material-icons danger">delete</span>
+		<h2 class="modal-title">Delete {count} Title{count === 1 ? '' : 's'}?</h2>
+		<button class="close-btn" aria-label="Close" onclick={() => (showDeleteDialog = false)}>
+			<span class="material-icons">close</span>
+		</button>
+	{/snippet}
 
-			<div class="form-section">
-				<span class="label">Monitoring</span>
-				<div class="radio-group">
-					<label>
-						<input type="radio" bind:group={editMonitored} value={true} />
-						Monitored
-					</label>
-					<label>
-						<input type="radio" bind:group={editMonitored} value={false} />
-						Unmonitored
-					</label>
-					<label>
-						<input type="radio" bind:group={editMonitored} value={null} />
-						No change
-					</label>
-				</div>
-			</div>
+	<p class="warning">This will remove the titles from your library.</p>
 
-			<div class="dialog-actions">
-				<Button variant="ghost" onclick={() => (showEditDialog = false)} disabled={libraryWrite.busy}>
-					Cancel
-				</Button>
-				<Button variant="primary" onclick={handleBulkEdit} disabled={libraryWrite.busy} loading={libraryWrite.busy}>
-					Apply Changes
-				</Button>
-			</div>
+	<label class="check-row danger">
+		<input type="checkbox" bind:checked={deleteFiles} />
+		Also permanently delete files
+	</label>
+
+	{#if deleteFiles}
+		<p class="danger-text" role="alert">Files will be permanently deleted.</p>
+	{/if}
+
+	<label class="check-row">
+		<input type="checkbox" bind:checked={addExclusion} />
+		Add to import list exclusion
+	</label>
+
+	{#snippet footer()}
+		<div class="dialog-actions">
+			<Button variant="ghost" onclick={() => (showDeleteDialog = false)} disabled={libraryWrite.busy}>
+				Cancel
+			</Button>
+			<Button variant="danger" onclick={handleBulkDelete} disabled={libraryWrite.busy} loading={libraryWrite.busy}>
+				{deleteFiles ? 'Delete Files' : 'Remove from Library'}
+			</Button>
 		</div>
-	</div>
-{/if}
-
-{#if showDeleteDialog}
-	<div class="dialog-overlay" onclick={() => (showDeleteDialog = false)} role="presentation">
-		<div class="dialog" onclick={(e) => e.stopPropagation()} role="dialog" aria-label="Bulk delete">
-			<h3>Delete {count} Title{count === 1 ? '' : 's'}?</h3>
-
-			<p class="warning">This will remove the titles from your library.</p>
-
-			<label class="check-row danger">
-				<input type="checkbox" bind:checked={deleteFiles} />
-				Also permanently delete files
-			</label>
-
-			{#if deleteFiles}
-				<p class="danger-text" role="alert">Files will be permanently deleted.</p>
-			{/if}
-
-			<label class="check-row">
-				<input type="checkbox" bind:checked={addExclusion} />
-				Add to import list exclusion
-			</label>
-
-			<div class="dialog-actions">
-				<Button variant="ghost" onclick={() => (showDeleteDialog = false)} disabled={libraryWrite.busy}>
-					Cancel
-				</Button>
-				<Button variant="danger" onclick={handleBulkDelete} disabled={libraryWrite.busy} loading={libraryWrite.busy}>
-					{deleteFiles ? 'Delete Files' : 'Remove from Library'}
-				</Button>
-			</div>
-		</div>
-	</div>
-{/if}
+	{/snippet}
+</Modal>
 
 <style>
 	.bulk-action-bar {
@@ -177,7 +191,7 @@
 		align-items: center;
 		background: var(--cui-surface-elevated, rgba(255, 255, 255, 0.05));
 		border: 1px solid var(--cui-border-subtle, rgba(255, 255, 255, 0.1));
-		border-radius: 8px;
+		border-radius: var(--cui-radius-md);
 		padding: 0.75rem 1rem;
 		margin-bottom: 1rem;
 	}
@@ -203,37 +217,12 @@
 		gap: 0.5rem;
 	}
 
-	.actions button {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.4rem;
-	}
-
 	.actions .material-icons {
 		font-size: 1rem;
 	}
 
-	.dialog-overlay {
-		position: fixed;
-		inset: 0;
-		background: rgba(0, 0, 0, 0.7);
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		z-index: 1000;
-	}
-
-	.dialog {
-		background: var(--cui-surface-base, #1a1a1a);
-		border: 1px solid var(--cui-border-subtle, rgba(255, 255, 255, 0.1));
-		border-radius: 12px;
-		padding: 1.5rem;
-		max-width: 480px;
-		width: 90%;
-	}
-
-	.dialog h3 {
-		margin: 0 0 1rem 0;
+	.modal-title {
+		margin: 0;
 		font-size: 1rem;
 		font-weight: 800;
 		color: var(--cui-text-primary, #fff);
@@ -243,7 +232,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: 0.5rem;
-		margin-bottom: 1.25rem;
+		margin-bottom: 1rem;
 	}
 
 	.label {
@@ -298,7 +287,6 @@
 		display: flex;
 		justify-content: flex-end;
 		gap: 0.6rem;
-		margin-top: 1.5rem;
 	}
 
 	input[type='checkbox'],

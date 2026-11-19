@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import { ErrorState } from '@media-set/core-ui';
   import {
+    fetchAllSeries,
     formatDiskSize,
     getSeriesPoster,
     getSeriesBanner,
@@ -215,7 +216,7 @@
       </div>
       <div class="season-stats">
         <span>{seasonStats.withFile}/{seasonStats.total} episodes</span>
-        {#if seasonStats().missing > 0}
+        {#if seasonStats.missing > 0}
           <span class="missing-count">{seasonStats.missing} missing</span>
         {/if}
       </div>

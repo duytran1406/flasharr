@@ -182,12 +182,6 @@
 		gap: 0.5rem;
 	}
 
-	.monitor-actions button {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.4rem;
-	}
-
 	.monitor-actions .material-icons {
 		font-size: 1rem;
 	}
@@ -252,10 +246,6 @@
 		font-size: 0.75rem;
 		color: var(--cui-text-secondary, #94a3b8);
 		font-weight: 600;
-	}
-
-	.episode-row button {
-		padding: 0.25rem;
 	}
 
 	.episode-row .material-icons {

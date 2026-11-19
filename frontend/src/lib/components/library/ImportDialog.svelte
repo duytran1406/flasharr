@@ -166,7 +166,6 @@
 		font-weight: 600;
 	}
 
-	input[type='text'],
 	input:not([type]) {
 		background: rgba(0, 0, 0, 0.3);
 		border: 1px solid var(--cui-border-subtle, rgba(255, 255, 255, 0.1));
