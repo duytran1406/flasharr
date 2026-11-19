@@ -95,6 +95,14 @@ impl MetadataProvider for TmdbProvider {
                 MediaKind::Series => Ok(series_page(self.client.search_series(q).await?)),
             };
         }
+        // Trending uses the /trending endpoints, not discover.
+        if list == "trending" {
+            let window = "day";
+            return match query.kind {
+                MediaKind::Movie => Ok(movie_page(self.client.trending_movies(window).await?)),
+                MediaKind::Series => Ok(series_page(self.client.trending_series(window).await?)),
+            };
+        }
         // Similar and recommended titles need the id they belong to.
         if list == "similar" || list == "recommended" {
             let id = query.source_id.ok_or_else(|| {
