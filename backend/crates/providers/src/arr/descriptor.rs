@@ -5,6 +5,7 @@ use std::sync::Arc;
 use flasharr_core::{
     app::plugins::{InstanceConfig, PluginDescriptor, PluginFactory, PluginInstance, PortKind},
     domain::CoreError,
+    ports::{LibraryAdmin, LibraryManager},
 };
 
 use super::{
@@ -49,7 +50,9 @@ impl PluginFactory for ArrFactory {
         let mut instance =
             PluginInstance::health_only(Arc::new(ArrHealth::new(Arc::clone(&client), name)));
         if self.sonarr {
-            instance.library = Some(Arc::new(SonarrManager::new(Arc::clone(&client))));
+            let manager = Arc::new(SonarrManager::new(Arc::clone(&client)));
+            instance.library = Some(manager.clone() as Arc<dyn LibraryManager>);
+            instance.library_admin = Some(manager as Arc<dyn LibraryAdmin>);
             instance.metadata = Some(Arc::new(SonarrMetadata::new(client)));
         } else {
             instance.library = Some(Arc::new(RadarrManager::new(Arc::clone(&client))));
