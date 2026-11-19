@@ -1,14 +1,13 @@
 <script lang="ts">
-  import { page } from "$app/stores";
-  import { onMount } from "svelte";
-  import { ErrorState } from "@media-set/core-ui";
+  import { page } from '$app/state';
+  import { onMount } from 'svelte';
+  import { ErrorState } from '@media-set/core-ui';
   import {
-    fetchAllSeries,
     formatDiskSize,
     getSeriesPoster,
     getSeriesBanner,
     type SonarrSeries,
-  } from "$lib/stores/arr";
+  } from '$lib/stores/arr';
 
   interface SonarrEpisode {
     id: number;
@@ -20,7 +19,7 @@
     overview?: string;
   }
 
-  let seriesId = $derived(Number($page.params.id));
+  let seriesId = $derived(Number(page.params.id));
   let series = $state<SonarrSeries | null>(null);
   let episodes = $state<SonarrEpisode[]>([]);
   let loading = $state(true);
@@ -63,27 +62,27 @@
   }
 
   // Available seasons
-  let seasons = $derived(() => {
+  let seasons = $derived.by(() => {
     const set = new Set(episodes.map((e) => e.seasonNumber));
     return [...set].sort((a, b) => a - b);
   });
 
   // Filtered episodes by season
-  let filteredEpisodes = $derived(() => {
+  let filteredEpisodes = $derived.by(() => {
     if (activeSeason === "all") return episodes;
     return episodes.filter((e) => e.seasonNumber === activeSeason);
   });
 
   // Season stats
-  let seasonStats = $derived(() => {
-    const eps = filteredEpisodes();
+  let seasonStats = $derived.by(() => {
+    const eps = filteredEpisodes;
     const total = eps.length;
     const withFile = eps.filter((e) => e.hasFile).length;
     return { total, withFile, missing: total - withFile };
   });
 
   // Overall progress
-  let overallProgress = $derived(() => {
+  let overallProgress = $derived.by(() => {
     if (episodes.length === 0) return 0;
     return Math.round(
       (episodes.filter((e) => e.hasFile).length / episodes.length) * 100,
@@ -177,14 +176,14 @@
             </div>
             <div class="h-stat">
               <span class="hl">PROGRESS</span>
-              <span class="hv">{overallProgress()}%</span>
+              <span class="hv">{overallProgress}%</span>
             </div>
           </div>
           <!-- Progress Bar -->
           <div class="hero-progress">
             <div
               class="hero-progress-fill"
-              style="width: {overallProgress()}%"
+              style="width: {overallProgress}%"
             ></div>
           </div>
           {#if series.overview}
@@ -204,7 +203,7 @@
         >
           ALL
         </button>
-        {#each seasons() as sn}
+        {#each seasons as sn (sn)}
           <button
             class="season-tab"
             class:active={activeSeason === sn}
@@ -215,16 +214,16 @@
         {/each}
       </div>
       <div class="season-stats">
-        <span>{seasonStats().withFile}/{seasonStats().total} episodes</span>
+        <span>{seasonStats.withFile}/{seasonStats.total} episodes</span>
         {#if seasonStats().missing > 0}
-          <span class="missing-count">{seasonStats().missing} missing</span>
+          <span class="missing-count">{seasonStats.missing} missing</span>
         {/if}
       </div>
     </div>
 
     <!-- Episode Grid -->
     <div class="episode-list">
-      {#each filteredEpisodes() as ep (ep.id)}
+      {#each filteredEpisodes as ep (ep.id)}
         <div
           class="episode-row"
           class:has-file={ep.hasFile}
