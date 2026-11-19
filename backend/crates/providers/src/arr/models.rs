@@ -158,6 +158,14 @@ pub struct MonitorEpisodesRequest {
     pub monitored: bool,
 }
 
+/// Body sent to `PUT /api/v3/movie/monitor`.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MonitorMoviesRequest {
+    pub movie_ids: Vec<i64>,
+    pub monitored: bool,
+}
+
 /// Body sent to `POST /api/v3/seasonpass`.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -786,6 +794,22 @@ pub struct ManualImportReprocess {
     pub episode_ids: Option<Vec<i64>>,
 }
 
+/// Body sent to `POST /api/v3/rootfolder`.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddRootFolderRequest {
+    pub path: String,
+}
+
+/// Body sent to `PUT /api/v3/collection` for a bulk update.
+///
+/// Radarr's bulk collection endpoint takes only the ids; the single-collection
+/// `PUT /api/v3/collection/{id}` takes the collection resource itself.
+pub type CollectionUpdateResource = CollectionUpdateAllRequest;
+
+/// Body sent to `POST /api/v3/manualimport`: the reprocess resources to apply.
+pub type ManualImportRequest = Vec<ManualImportReprocess>;
+
 /// Body sent to `DELETE /api/v3/blocklist/bulk`.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -912,10 +936,7 @@ mod tests {
             movie.collection.as_ref().and_then(|c| c.title.as_deref()),
             Some("The Matrix")
         );
-        assert_eq!(
-            movie.collection.as_ref().and_then(|c| c.tmdb_id),
-            Some(123)
-        );
+        assert_eq!(movie.collection.as_ref().and_then(|c| c.tmdb_id), Some(123));
     }
 
     /// Command bodies serialize to the v3 shapes, including `run_task`.
