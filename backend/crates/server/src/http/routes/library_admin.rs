@@ -19,12 +19,12 @@ use crate::http::{
     dto::library_admin::{
         AdminCommandDto, BlocklistDto, BlocklistItemDto, DiskSpaceDto, DiskSpaceListDto,
         HealthItemDto, HealthListDto, HistoryItemDto, HistoryListDto, InstanceActionResultDto,
-        InstanceStatusDto, InstanceStatusListDto, QueueItemDto, QueueListDto, RunTaskRequest,
-        ScheduledTaskDto, SweepResultDto, SyncResultDto, TaskListDto, WantedItemDto, WantedListDto,
-        WantedSearchRequest,
+        InstanceStatusDto, InstanceStatusListDto, LibraryInstanceQuery, QueueItemDto, QueueListDto,
+        RunTaskRequest, ScheduledTaskDto, SweepResultDto, SyncResultDto, TaskListDto,
+        WantedItemDto, WantedListDto, WantedSearchRequest,
     },
     error::{ApiError, ErrorCode},
-    extract::{ApiJson, ApiPath},
+    extract::{ApiJson, ApiPath, ApiQuery},
     state::AppState,
 };
 
@@ -44,6 +44,46 @@ fn all_admins(state: &AppState) -> Result<Vec<Arc<dyn LibraryAdmin>>, ApiError> 
         ));
     }
     Ok(admins)
+}
+
+/// The instances an id-targeted action may act on.
+///
+/// Sonarr and Radarr number their queue, history and blocklist rows
+/// independently, so a bare id is ambiguous when both apps are configured:
+/// without a `library` filter, id 3 exists in both apps. The filter names the
+/// instance; an unknown name is a 400, and a name no instance has is a 503.
+fn target_admins(
+    state: &AppState,
+    library: Option<&str>,
+) -> Result<Vec<Arc<dyn LibraryAdmin>>, ApiError> {
+    let admins = all_admins(state)?;
+    let Some(name) = library else {
+        return Ok(admins);
+    };
+    let kind = match name.to_ascii_lowercase().as_str() {
+        "sonarr" => LibraryKind::Sonarr,
+        "radarr" => LibraryKind::Radarr,
+        other => {
+            return Err(ApiError::bad_request(format!(
+                "Unknown library `{other}`. Expected sonarr or radarr."
+            )))
+        }
+    };
+    let kept: Vec<Arc<dyn LibraryAdmin>> = admins
+        .into_iter()
+        .filter(|admin| admin.kind() == kind)
+        .collect();
+    if kept.is_empty() {
+        let app = match kind {
+            LibraryKind::Sonarr => "Sonarr",
+            LibraryKind::Radarr => "Radarr",
+        };
+        return Err(ApiError::new(
+            ErrorCode::Unavailable,
+            format!("{app} is not configured on this server."),
+        ));
+    }
+    Ok(kept)
 }
 
 fn acted_on(admin: &Arc<dyn LibraryAdmin>) -> InstanceActionResultDto {
@@ -81,8 +121,9 @@ fn queue_item_dto(q: QueueItem) -> QueueItemDto {
 pub async fn remove_queue_item(
     State(state): State<AppState>,
     ApiPath(id): ApiPath<i64>,
+    ApiQuery(query): ApiQuery<LibraryInstanceQuery>,
 ) -> Result<Json<InstanceActionResultDto>, ApiError> {
-    let admins = all_admins(&state)?;
+    let admins = target_admins(&state, query.library.as_deref())?;
     for admin in &admins {
         if admin.remove_from_queue(id).await.is_ok() {
             return Ok(Json(acted_on(admin)));
@@ -95,8 +136,9 @@ pub async fn remove_queue_item(
 pub async fn grab_queue_item(
     State(state): State<AppState>,
     ApiPath(id): ApiPath<i64>,
+    ApiQuery(query): ApiQuery<LibraryInstanceQuery>,
 ) -> Result<Json<InstanceActionResultDto>, ApiError> {
-    let admins = all_admins(&state)?;
+    let admins = target_admins(&state, query.library.as_deref())?;
     for admin in &admins {
         if admin.grab(id).await.is_ok() {
             return Ok(Json(acted_on(admin)));
@@ -143,8 +185,9 @@ fn history_item_dto(h: HistoryItem) -> HistoryItemDto {
 pub async fn mark_history_failed(
     State(state): State<AppState>,
     ApiPath(id): ApiPath<i64>,
+    ApiQuery(query): ApiQuery<LibraryInstanceQuery>,
 ) -> Result<Json<InstanceActionResultDto>, ApiError> {
-    let admins = all_admins(&state)?;
+    let admins = target_admins(&state, query.library.as_deref())?;
     for admin in &admins {
         if admin.resolve_failed_import(id).await.is_ok() {
             return Ok(Json(acted_on(admin)));
@@ -180,8 +223,9 @@ fn blocklist_item_dto(b: BlocklistItem) -> BlocklistItemDto {
 pub async fn remove_blocklist_item(
     State(state): State<AppState>,
     ApiPath(id): ApiPath<i64>,
+    ApiQuery(query): ApiQuery<LibraryInstanceQuery>,
 ) -> Result<Json<InstanceActionResultDto>, ApiError> {
-    let admins = all_admins(&state)?;
+    let admins = target_admins(&state, query.library.as_deref())?;
     for admin in &admins {
         if admin.remove_blocklist(id).await.is_ok() {
             return Ok(Json(acted_on(admin)));

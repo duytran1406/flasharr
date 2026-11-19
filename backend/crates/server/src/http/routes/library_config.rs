@@ -16,22 +16,52 @@ use crate::http::{
         AddRootFolderRequest, BulkCollectionRequest, CollectionDto, DelayProfileDto,
         QualityProfileDto, RootFolderDto, SaveTagRequest, TagDto,
     },
-    error::ApiError,
-    extract::{ApiJson, ApiPath},
+    dto::library_admin::LibraryInstanceQuery,
+    error::{ApiError, ErrorCode},
+    extract::{ApiJson, ApiPath, ApiQuery},
     state::AppState,
 };
 
-fn one_admin(state: &AppState) -> Result<std::sync::Arc<dyn flasharr_core::ports::LibraryAdmin>, ApiError> {
-    state
-        .config()?
-        .registry
-        .library_admins()
-        .into_iter()
-        .next()
-        .ok_or_else(|| {
+/// The instance a configuration call applies to, by `library` query param.
+///
+/// Profiles, tags and root folders are per-instance, so a name is ambiguous
+/// when Sonarr and Radarr are both configured: Sonarr and Radarr each have
+/// their own tag 1 and their own profile 1. Omitting the filter acts on the
+/// first configured instance, which is what a single-instance deployment
+/// (the common case) wants.
+fn one_admin(
+    state: &AppState,
+    library: Option<&str>,
+) -> Result<std::sync::Arc<dyn flasharr_core::ports::LibraryAdmin>, ApiError> {
+    let admins = state.config()?.registry.library_admins();
+    let Some(name) = library else {
+        return admins.into_iter().next().ok_or_else(|| {
             ApiError::new(
-                crate::http::error::ErrorCode::Unavailable,
+                ErrorCode::Unavailable,
                 "No Sonarr or Radarr instance is configured.",
+            )
+        });
+    };
+    let kind = match name.to_ascii_lowercase().as_str() {
+        "sonarr" => flasharr_core::ports::LibraryKind::Sonarr,
+        "radarr" => flasharr_core::ports::LibraryKind::Radarr,
+        other => {
+            return Err(ApiError::bad_request(format!(
+                "Unknown library `{other}`. Expected sonarr or radarr."
+            )))
+        }
+    };
+    admins
+        .into_iter()
+        .find(|admin| admin.kind() == kind)
+        .ok_or_else(|| {
+            let app = match kind {
+                flasharr_core::ports::LibraryKind::Sonarr => "Sonarr",
+                flasharr_core::ports::LibraryKind::Radarr => "Radarr",
+            };
+            ApiError::new(
+                ErrorCode::Unavailable,
+                format!("{app} is not configured on this server."),
             )
         })
 }
@@ -47,8 +77,11 @@ fn root_folder_dto(f: RootFolder) -> RootFolderDto {
 }
 
 /// `GET /api/arr/config/root-folders`
-pub async fn root_folders(State(state): State<AppState>) -> Result<Json<Vec<RootFolderDto>>, ApiError> {
-    let admin = one_admin(&state)?;
+pub async fn root_folders(
+    State(state): State<AppState>,
+    ApiQuery(query): ApiQuery<LibraryInstanceQuery>,
+) -> Result<Json<Vec<RootFolderDto>>, ApiError> {
+    let admin = one_admin(&state, query.library.as_deref())?;
     Ok(Json(
         admin
             .root_folders()
@@ -62,9 +95,10 @@ pub async fn root_folders(State(state): State<AppState>) -> Result<Json<Vec<Root
 /// `POST /api/arr/config/root-folders`
 pub async fn add_root_folder(
     State(state): State<AppState>,
+    ApiQuery(query): ApiQuery<LibraryInstanceQuery>,
     ApiJson(body): ApiJson<AddRootFolderRequest>,
 ) -> Result<Json<RootFolderDto>, ApiError> {
-    let admin = one_admin(&state)?;
+    let admin = one_admin(&state, query.library.as_deref())?;
     Ok(Json(root_folder_dto(
         admin.add_root_folder(&body.path).await?,
     )))
@@ -74,8 +108,9 @@ pub async fn add_root_folder(
 pub async fn delete_root_folder(
     State(state): State<AppState>,
     ApiPath(id): ApiPath<i64>,
+    ApiQuery(query): ApiQuery<LibraryInstanceQuery>,
 ) -> Result<Json<()>, ApiError> {
-    let admin = one_admin(&state)?;
+    let admin = one_admin(&state, query.library.as_deref())?;
     admin.remove_root_folder(id).await?;
     Ok(Json(()))
 }
@@ -93,8 +128,9 @@ fn quality_profile_dto(p: QualityProfile) -> QualityProfileDto {
 /// `GET /api/arr/config/quality-profiles`
 pub async fn quality_profiles(
     State(state): State<AppState>,
+    ApiQuery(query): ApiQuery<LibraryInstanceQuery>,
 ) -> Result<Json<Vec<QualityProfileDto>>, ApiError> {
-    let admin = one_admin(&state)?;
+    let admin = one_admin(&state, query.library.as_deref())?;
     Ok(Json(
         admin
             .quality_profiles()
@@ -108,9 +144,10 @@ pub async fn quality_profiles(
 /// `POST /api/arr/config/quality-profiles`
 pub async fn save_quality_profile(
     State(state): State<AppState>,
+    ApiQuery(query): ApiQuery<LibraryInstanceQuery>,
     ApiJson(body): ApiJson<QualityProfileDto>,
 ) -> Result<Json<QualityProfileDto>, ApiError> {
-    let admin = one_admin(&state)?;
+    let admin = one_admin(&state, query.library.as_deref())?;
     let profile = QualityProfile {
         id: body.id,
         name: body.name,
@@ -125,8 +162,9 @@ pub async fn save_quality_profile(
 pub async fn delete_quality_profile(
     State(state): State<AppState>,
     ApiPath(id): ApiPath<i64>,
+    ApiQuery(query): ApiQuery<LibraryInstanceQuery>,
 ) -> Result<Json<()>, ApiError> {
-    let admin = one_admin(&state)?;
+    let admin = one_admin(&state, query.library.as_deref())?;
     admin.delete_quality_profile(id).await?;
     Ok(Json(()))
 }
@@ -145,8 +183,9 @@ fn delay_profile_dto(p: DelayProfile) -> DelayProfileDto {
 /// `GET /api/arr/config/delay-profiles`
 pub async fn delay_profiles(
     State(state): State<AppState>,
+    ApiQuery(query): ApiQuery<LibraryInstanceQuery>,
 ) -> Result<Json<Vec<DelayProfileDto>>, ApiError> {
-    let admin = one_admin(&state)?;
+    let admin = one_admin(&state, query.library.as_deref())?;
     Ok(Json(
         admin
             .delay_profiles()
@@ -160,9 +199,10 @@ pub async fn delay_profiles(
 /// `POST /api/arr/config/delay-profiles`
 pub async fn save_delay_profile(
     State(state): State<AppState>,
+    ApiQuery(query): ApiQuery<LibraryInstanceQuery>,
     ApiJson(body): ApiJson<DelayProfileDto>,
 ) -> Result<Json<DelayProfileDto>, ApiError> {
-    let admin = one_admin(&state)?;
+    let admin = one_admin(&state, query.library.as_deref())?;
     let profile = DelayProfile {
         id: body.id,
         name: body.name,
@@ -178,8 +218,9 @@ pub async fn save_delay_profile(
 pub async fn delete_delay_profile(
     State(state): State<AppState>,
     ApiPath(id): ApiPath<i64>,
+    ApiQuery(query): ApiQuery<LibraryInstanceQuery>,
 ) -> Result<Json<()>, ApiError> {
-    let admin = one_admin(&state)?;
+    let admin = one_admin(&state, query.library.as_deref())?;
     admin.delete_delay_profile(id).await?;
     Ok(Json(()))
 }
@@ -194,8 +235,11 @@ fn tag_dto(t: Tag) -> TagDto {
 }
 
 /// `GET /api/arr/config/tags`
-pub async fn tags(State(state): State<AppState>) -> Result<Json<Vec<TagDto>>, ApiError> {
-    let admin = one_admin(&state)?;
+pub async fn tags(
+    State(state): State<AppState>,
+    ApiQuery(query): ApiQuery<LibraryInstanceQuery>,
+) -> Result<Json<Vec<TagDto>>, ApiError> {
+    let admin = one_admin(&state, query.library.as_deref())?;
     Ok(Json(
         admin.tags().await?.into_iter().map(tag_dto).collect(),
     ))
@@ -204,9 +248,10 @@ pub async fn tags(State(state): State<AppState>) -> Result<Json<Vec<TagDto>>, Ap
 /// `POST /api/arr/config/tags`
 pub async fn add_tag(
     State(state): State<AppState>,
+    ApiQuery(query): ApiQuery<LibraryInstanceQuery>,
     ApiJson(body): ApiJson<SaveTagRequest>,
 ) -> Result<Json<TagDto>, ApiError> {
-    let admin = one_admin(&state)?;
+    let admin = one_admin(&state, query.library.as_deref())?;
     Ok(Json(tag_dto(admin.add_tag(&body.label).await?)))
 }
 
@@ -214,9 +259,10 @@ pub async fn add_tag(
 pub async fn rename_tag(
     State(state): State<AppState>,
     ApiPath(id): ApiPath<i64>,
+    ApiQuery(query): ApiQuery<LibraryInstanceQuery>,
     ApiJson(body): ApiJson<SaveTagRequest>,
 ) -> Result<Json<TagDto>, ApiError> {
-    let admin = one_admin(&state)?;
+    let admin = one_admin(&state, query.library.as_deref())?;
     Ok(Json(tag_dto(admin.rename_tag(id, &body.label).await?)))
 }
 
@@ -224,8 +270,9 @@ pub async fn rename_tag(
 pub async fn delete_tag(
     State(state): State<AppState>,
     ApiPath(id): ApiPath<i64>,
+    ApiQuery(query): ApiQuery<LibraryInstanceQuery>,
 ) -> Result<Json<()>, ApiError> {
-    let admin = one_admin(&state)?;
+    let admin = one_admin(&state, query.library.as_deref())?;
     admin.remove_tag(id).await?;
     Ok(Json(()))
 }
@@ -242,8 +289,11 @@ fn collection_dto(c: Collection) -> CollectionDto {
 }
 
 /// `GET /api/arr/config/collections`
-pub async fn collections(State(state): State<AppState>) -> Result<Json<Vec<CollectionDto>>, ApiError> {
-    let admin = one_admin(&state)?;
+pub async fn collections(
+    State(state): State<AppState>,
+    ApiQuery(query): ApiQuery<LibraryInstanceQuery>,
+) -> Result<Json<Vec<CollectionDto>>, ApiError> {
+    let admin = one_admin(&state, query.library.as_deref())?;
     Ok(Json(
         admin
             .collections()
@@ -258,6 +308,7 @@ pub async fn collections(State(state): State<AppState>) -> Result<Json<Vec<Colle
 pub async fn update_collection(
     State(state): State<AppState>,
     ApiPath(id): ApiPath<i64>,
+    ApiQuery(query): ApiQuery<LibraryInstanceQuery>,
     ApiJson(body): ApiJson<CollectionDto>,
 ) -> Result<Json<CollectionDto>, ApiError> {
     if body.id != id {
@@ -265,7 +316,7 @@ pub async fn update_collection(
             "The collection id in the path must match the body.",
         ));
     }
-    let admin = one_admin(&state)?;
+    let admin = one_admin(&state, query.library.as_deref())?;
     let collection = Collection {
         id: body.id,
         title: body.title,
@@ -280,8 +331,9 @@ pub async fn update_collection(
 /// `PUT /api/arr/config/collections` — bulk update by id.
 pub async fn bulk_update_collections(
     State(state): State<AppState>,
+    ApiQuery(query): ApiQuery<LibraryInstanceQuery>,
     ApiJson(body): ApiJson<BulkCollectionRequest>,
 ) -> Result<Json<usize>, ApiError> {
-    let admin = one_admin(&state)?;
+    let admin = one_admin(&state, query.library.as_deref())?;
     Ok(Json(admin.bulk_update_collections(&body.ids).await?))
 }

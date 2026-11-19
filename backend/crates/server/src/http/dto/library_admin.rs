@@ -6,6 +6,19 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+/// Which instance an id-targeted action applies to. Sonarr and Radarr
+/// number their queue/history/blocklist rows independently, so an id
+/// alone is ambiguous when both apps are configured.
+///
+/// Named `LibraryInstanceQuery`, not `InstanceQuery`: ts-rs exports by
+/// type name and `torrents_admin::InstanceQuery` already owns that file.
+#[derive(Debug, Default, Clone, Deserialize, TS)]
+#[ts(export)]
+pub struct LibraryInstanceQuery {
+    /// `sonarr` or `radarr`; omit to try each instance in turn.
+    pub library: Option<String>,
+}
+
 /// A queue item from Sonarr or Radarr.
 #[derive(Debug, Clone, Serialize, TS)]
 #[ts(export)]
