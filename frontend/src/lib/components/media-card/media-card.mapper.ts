@@ -40,7 +40,7 @@ export interface TmdbShowLike {
 
 function tmdbBackdropUrl(path: string | null | undefined): string | null {
   if (!path) return null;
-  return `/api/tmdb/image/w1280/${path.replace(/^\//, '')}`;
+  return `/api/images/original/${path.replace(/^\//, '')}`;
 }
 
 /** Project a Sonarr series onto the card contract. */

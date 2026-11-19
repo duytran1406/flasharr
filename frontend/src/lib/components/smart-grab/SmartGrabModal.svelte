@@ -2,11 +2,11 @@
   import { Modal } from "@media-set/core-ui";
   import { smartGrabStore } from "$lib/stores/smartGrab";
   import { toasts } from "$lib/stores/toasts";
+  import { post } from "$lib/api/client";
   import SmartGrabHeader from "./SmartGrabHeader.svelte";
   import SmartGrabRecommendedSection from "./SmartGrabRecommendedSection.svelte";
   import SmartGrabSetSection from "./SmartGrabSetSection.svelte";
   import {
-    buildEpisodeDownloadRequest,
     buildSmartGrabPlan,
     type SmartGrabFile,
     type SmartGrabPlan,
@@ -14,10 +14,6 @@
   } from "./smartGrabUtils";
 
   type SectionKey = "quick" | "quality" | "release" | "source";
-
-  function headers(json = false): Record<string, string> {
-    return json ? { "Content-Type": "application/json" } : {};
-  }
 
   const emptyPlan: SmartGrabPlan = {
     quickGrabScenarios: [],
@@ -61,48 +57,46 @@
     expandedSection = expandedSection === section ? null : section;
   }
 
-  async function responseError(response: Response): Promise<string> {
-    const text = await response.text();
-    if (!text) return `HTTP ${response.status}`;
-    try {
-      return JSON.parse(text)?.error ?? text;
-    } catch {
-      return text;
-    }
-  }
-
-  /** Queue every planned episode as one batch, three requests at a time. */
+  /**
+   * Queue every planned episode as one batch, three requests at a time.
+   *
+   * M9-10c will expose an acquisitions.add(url) that the planner can call
+   * directly. Until then this stubs the v2 path: each episode's download_ref
+   * (a v2 candidate id) or url is posted to /api/acquisitions via $lib/api/client.
+   * No raw fetch.
+   */
   async function grabFiles(files: SmartGrabFile[], fallbackCount: number) {
     const data = $smartGrabStore.data;
     if (!data || files.length === 0) return;
     isGrabbing = true;
     try {
-      const batchId = crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-      const batchName = data.title || "Smart Grab";
       const concurrency = 3;
       let queued = 0;
       let failed = 0;
-      let firstError = "";
+      let firstError: string | undefined;
 
       for (let start = 0; start < files.length; start += concurrency) {
         const chunk = files.slice(start, start + concurrency);
         const responses = await Promise.all(
-          chunk.map(async (entry, offset) => {
-            // Earlier episodes get a higher priority.
-            const priority = 1000 - (start + offset);
-            return fetch("/api/downloads", {
-              method: "POST",
-              headers: headers(true),
-              body: JSON.stringify(buildEpisodeDownloadRequest(entry, data, priority, batchId, batchName)),
-            });
+          chunk.map(async (entry) => {
+            const url = entry.file.download_ref ?? entry.file.url;
+            if (!url) return { ok: false, msg: "No download_ref or url" };
+            try {
+              // TODO(M9-10c): replace with downloads.addAcquisition(request)
+              // once the acquisitions paste-link flow lands.
+              await post("/api/acquisitions", { url });
+              return { ok: true };
+            } catch (err) {
+              const msg = err instanceof Error ? err.message : String(err);
+              return { ok: false, msg };
+            }
           }),
         );
-        for (const response of responses) {
-          if (response.ok) {
-            queued += 1;
-          } else {
+        for (const res of responses) {
+          if (res.ok) queued += 1;
+          else {
             failed += 1;
-            if (!firstError) firstError = await responseError(response);
+            if (!firstError) firstError = res.msg;
           }
         }
       }
@@ -120,8 +114,9 @@
           : `Smart Grab complete! ${files.length} episodes (${files.length - fallbackCount} direct + ${fallbackCount} fallback).`;
       toasts.success(message);
       smartGrabStore.close();
-    } catch (err: any) {
-      toasts.error(`Smart Grab failed: ${err?.message || "Unknown error"}`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      toasts.error(`Smart Grab failed: ${msg}`);
     } finally {
       isGrabbing = false;
     }

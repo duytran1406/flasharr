@@ -22,6 +22,9 @@
     type SonarrSeries,
     type SonarrEpisode,
   } from "$lib/stores/arr";
+  import { post } from "$lib/api/client";
+  import { ApiError } from "$lib/api/errors";
+  import type { CommandTicketDto } from "$lib/api/generated/CommandTicketDto";
   import TVDetailHero from "$lib/components/media/TVDetailHero.svelte";
   import TVActionPanel from "$lib/components/media/TVActionPanel.svelte";
   import TVEpisodeList from "$lib/components/media/TVEpisodeList.svelte";
@@ -213,25 +216,19 @@
     if (!tv || addingToLibrary) return;
     addingToLibrary = true;
     try {
-      const res = await fetch("/api/arr/series/add", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          tvdb_id: canonicalTvdbId ?? tv?.external_ids?.tvdb_id ?? null,
-          tmdb_id: legacyTmdbId ?? tv?.id ?? Number(routeId),
-        }),
+      const ticket = await post<CommandTicketDto>("/api/library/series", {
+        tvdb_id: canonicalTvdbId ?? tv?.external_ids?.tvdb_id ?? null,
+        tmdb_id: legacyTmdbId ?? tv?.id ?? Number(routeId),
       });
-      if (res.ok) {
-        const data = await res.json();
-        toasts.success(`"${tv.name}" added to Sonarr library`);
-        librarySeries = { id: data.arr_id, title: tv.name } as SonarrSeries;
-      } else if (res.status === 409) {
+      toasts.success(`"${tv.name}" added to Sonarr library`);
+      librarySeries = { id: Number(ticket.id), title: tv.name } as SonarrSeries;
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "conflict") {
         toasts.info(`"${tv.name}" is already in your Sonarr library`);
       } else {
-        toasts.error(`Failed to add to library: ${await res.text()}`);
+        const message = e instanceof Error ? e.message : String(e);
+        toasts.error(`Failed to add to library: ${message}`);
       }
-    } catch {
-      toasts.error("Network error — could not reach server");
     } finally {
       addingToLibrary = false;
     }

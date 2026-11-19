@@ -1,9 +1,29 @@
-import { derived, writable } from 'svelte/store';
-import { wsClient } from './websocket';
+/**
+ * System configuration stores (M9-10d).
+ *
+ * Rewired from legacy /api/settings/* endpoints to the v2 API:
+ * - Downloads: GET/PUT /api/settings/downloads (section)
+ * - Indexer API key: /api/auth/api-key, /api/auth/api-key/rotate
+ * - Arr/Prowlarr/TorBox/qBittorrent/Fshare: plugin-instances
+ * - Metadata providers (tmdb/tvdb): plugin-instances + provider status
+ * - Integration health: /api/providers/status
+ * - System health: /api/health
+ * - Folder sources: /api/catalog/sources (list only; import/gist stubs)
+ */
 
-// ============================================================================
-// Types
-// ============================================================================
+import { derived, writable } from 'svelte/store';
+import { get, post, put, del } from '$lib/api/client';
+import { realtime } from '$lib/api/socket';
+import type { PluginInstanceDto } from '$lib/api/generated/PluginInstanceDto';
+import type { ProviderStatusDto } from '$lib/api/generated/ProviderStatusDto';
+import type { HealthCheckDto } from '$lib/api/generated/HealthCheckDto';
+import type { ApiKeyStatusResponse } from '$lib/api/generated/ApiKeyStatusResponse';
+import type { ApiKeyResponse } from '$lib/api/generated/ApiKeyResponse';
+import type { CreatePluginInstance } from '$lib/api/generated/CreatePluginInstance';
+import type { UpdatePluginInstance } from '$lib/api/generated/UpdatePluginInstance';
+import type { TestPluginSettings } from '$lib/api/generated/TestPluginSettings';
+import type { FolderSourceListDto } from '$lib/api/generated/FolderSourceListDto';
+import type { HealthResponse } from '$lib/api/generated/HealthResponse';
 
 export interface DownloadSettings {
   directory: string;
@@ -12,7 +32,6 @@ export interface DownloadSettings {
 }
 
 export interface IndexerSettings {
-  /** Returned by GET /api/settings/indexer; set to true after generating a key. */
   enabled?: boolean;
   api_key: string;
   indexer_url: string;
@@ -58,7 +77,7 @@ export interface TorBoxSettings {
   show_cached_as_source: boolean;
 }
 
-/** GET /api/settings/torbox/profile */
+/** GET /api/settings/torbox/profile — not available in v2; always null. */
 export interface TorBoxProfile {
   email: string;
   plan: string;
@@ -66,21 +85,15 @@ export interface TorBoxProfile {
   premium_expires_at: string | null;
 }
 
-/**
- * Metadata provider row (GET /api/settings/metadata, camelCase on the wire)
- * plus client-side connection-test state.
- */
 export interface MetadataProvider {
   provider: string;
   configured: boolean;
   source: string;
   maskedKey: string;
-  /** null = not tested in this session */
   reachable: boolean | null;
   message: string;
 }
 
-/** One service entry of GET /api/settings/integration-status */
 export interface IntegrationHealth {
   enabled: boolean;
   configured: boolean;
@@ -105,13 +118,12 @@ export type IntegrationStatusKind =
   | 'unreachable'
   | 'unknown';
 
-/** GET /api/health */
 export interface SystemHealth {
   status: string;
   version: string;
 }
 
-/** GET /api/settings/storage */
+/** GET /api/settings/storage — not available in v2; always null. */
 export interface StorageStatus {
   path: string;
   mounted: boolean;
@@ -129,7 +141,6 @@ export interface LogEntry {
   message: string;
 }
 
-/** GET /api/system/activity → activities[] */
 export interface ActivityEvent {
   id: number;
   timestamp: string;
@@ -149,9 +160,16 @@ export interface FolderSourceImportResult {
   message: string;
 }
 
-// ============================================================================
-// Integration status helpers
-// ============================================================================
+interface DownloadsSection {
+  download_root: string;
+  max_concurrent: number;
+  speed_limit_kib: number | null;
+}
+
+interface GeneralSection {
+  instance_name: string;
+  public_url: string | null;
+}
 
 export function integrationStatusKind(
   status: IntegrationHealth | null | undefined,
@@ -182,10 +200,6 @@ export function integrationStatusLabel(
   return INTEGRATION_STATUS_LABELS[integrationStatusKind(status, checking)];
 }
 
-// ============================================================================
-// Stores — each one independent; updating one does not re-emit the others
-// ============================================================================
-
 const DEFAULT_TORBOX_SETTINGS: TorBoxSettings = {
   enabled: false,
   base_url: 'https://api.torbox.app/v1/api',
@@ -200,64 +214,38 @@ export const downloadSettings = writable<DownloadSettings>({
   segments_per_download: 4,
 });
 
-export const indexerSettings = writable<IndexerSettings>({
-  api_key: '',
-  indexer_url: '',
-});
+export const indexerSettings = writable<IndexerSettings>({ api_key: '', indexer_url: '' });
 
 export const sonarrSettings = writable<SonarrSettings>({
-  enabled: false,
-  url: 'http://localhost:8989',
-  api_key: '',
-  auto_import: true,
+  enabled: false, url: 'http://localhost:8989', api_key: '', auto_import: true,
 });
 
 export const radarrSettings = writable<RadarrSettings>({
-  enabled: false,
-  url: 'http://localhost:7878',
-  api_key: '',
-  auto_import: true,
+  enabled: false, url: 'http://localhost:7878', api_key: '', auto_import: true,
 });
 
 export const prowlarrSettings = writable<ProwlarrSettings>({
-  enabled: false,
-  url: 'http://localhost:9696',
-  api_key: '',
-  categories: '',
-  limit: 50,
+  enabled: false, url: 'http://localhost:9696', api_key: '', categories: '', limit: 50,
 });
 
-/** Live reachability of Sonarr/Radarr/Prowlarr (server-side checks). */
 export const integrationStatus = writable<IntegrationStatusState>({
-  sonarr: null,
-  radarr: null,
-  prowlarr: null,
-  loading: false,
-  error: null,
+  sonarr: null, radarr: null, prowlarr: null, loading: false, error: null,
 });
 
 function hasArrCredentials(settings: SonarrSettings | RadarrSettings): boolean {
   return !!(settings.enabled && settings.url.trim() && settings.api_key.trim());
 }
 
-/** Sonarr is enabled and has a URL + API key (client-side config check only). */
 export const sonarrConfigured = derived(sonarrSettings, hasArrCredentials);
-/** Radarr is enabled and has a URL + API key (client-side config check only). */
 export const radarrConfigured = derived(radarrSettings, hasArrCredentials);
-/** At least one of Sonarr/Radarr is configured. */
 export const arrConfigured = derived(
   [sonarrConfigured, radarrConfigured],
   ([$sonarr, $radarr]) => $sonarr || $radarr,
 );
 
 export const qbittorrentSettings = writable<QBittorrentSettings>({
-  enabled: false,
-  url: 'http://192.168.1.112:8080',
-  username: 'admin',
-  password: '',
-  category: '',
-  save_path: '',
-  poll_interval_secs: 5,
+  enabled: false, url: 'http://192.168.1.112:8080', username: 'admin',
+  password: '', category: '', save_path: '', poll_interval_secs: 5,
 });
 
 export const torboxSettings = writable<TorBoxSettings>({ ...DEFAULT_TORBOX_SETTINGS });
@@ -268,505 +256,432 @@ export const storageStatus = writable<StorageStatus | null>(null);
 export const systemLogs = writable<LogEntry[]>([]);
 export const systemActivity = writable<ActivityEvent[]>([]);
 export const folderSourceUrl = writable<string>('');
-/** Number of folder sources currently imported (from config/import responses). */
 export const importedFolderSources = writable<number>(0);
 
-/** Baseline stores; never written and not referenced by the 2026-09-02 build. */
 export const systemLoading = writable<boolean>(false);
 export const systemError = writable<string | null>(null);
 
-// ============================================================================
-// API
-// ============================================================================
-
-const API_BASE = '/api';
-
-/** Logs older than this ISO timestamp are hidden after clearLogs(). */
-let logsClearedAt: string | null = null;
-
-function apiHeaders(withJsonBody = false): HeadersInit {
-  return withJsonBody ? { 'Content-Type': 'application/json' } : {};
+async function listInstances(): Promise<PluginInstanceDto[]> {
+  return get<PluginInstanceDto[]>('/api/plugin-instances');
 }
 
-function isJsonResponse(response: Response): boolean {
-  return (response.headers.get('content-type') || '').includes('application/json');
+async function findInstance(plugin: string): Promise<PluginInstanceDto | undefined> {
+  const all = await listInstances();
+  return all.find((i) => i.plugin === plugin);
 }
 
-function unauthorizedOr(response: Response, message: string): string {
-  return response.status === 401 ? 'Unauthorized — sign in again' : message;
+async function upsertInstance(
+  plugin: string, name: string, enabled: boolean,
+  settings: Record<string, unknown>, secrets: Record<string, string | null>,
+): Promise<PluginInstanceDto> {
+  const existing = await findInstance(plugin);
+  if (existing) {
+    const body: UpdatePluginInstance = { name, enabled, settings, secrets };
+    return put<PluginInstanceDto>(`/api/plugin-instances/${encodeURIComponent(existing.id)}`, body);
+  }
+  const body: CreatePluginInstance = { plugin, name, enabled, settings, secrets };
+  return post<PluginInstanceDto>('/api/plugin-instances', body);
+}
+
+function secretIsSet(inst: PluginInstanceDto, name: string): boolean {
+  return inst.secrets.some((s) => s.name === name && s.set);
+}
+
+function statusOf(statuses: ProviderStatusDto[], plugin: string): IntegrationHealth | null {
+  const s = statuses.find((x) => x.plugin === plugin);
+  if (!s) return null;
+  return {
+    enabled: s.enabled,
+    configured: true,
+    reachable: s.last_check ? s.last_check.healthy : null,
+    message: s.last_check?.message ?? '',
+    checked_at: s.checked_at !== null ? new Date(s.checked_at).toISOString() : null,
+  };
 }
 
 export async function fetchDownloadSettings(): Promise<boolean> {
   try {
-    const response = await fetch(`${API_BASE}/settings/downloads`, { headers: apiHeaders() });
-    if (!response.ok) return false;
-    downloadSettings.set(await response.json());
+    const data = await get<DownloadsSection>('/api/settings/downloads');
+    downloadSettings.set({
+      directory: data.download_root,
+      max_concurrent: data.max_concurrent,
+      segments_per_download: 4,
+    });
     return true;
-  } catch (err) {
-    console.error('[SystemStore] Fetch download settings error:', err);
+  } catch {
     return false;
   }
 }
 
 export async function saveDownloadSettings(settings: DownloadSettings): Promise<SaveResult> {
   try {
-    const response = await fetch(`${API_BASE}/settings/downloads`, {
-      method: 'PUT',
-      headers: apiHeaders(true),
-      body: JSON.stringify(settings),
-    });
-    if (response.ok) {
-      const data = await response.json();
-      downloadSettings.set(settings);
-      return { success: data.success, message: data.message };
-    }
-    return { success: false, message: 'Failed to save settings' };
+    const body: DownloadsSection = {
+      download_root: settings.directory,
+      max_concurrent: settings.max_concurrent,
+      speed_limit_kib: null,
+    };
+    await put<DownloadsSection>('/api/settings/downloads', body);
+    downloadSettings.set(settings);
+    return { success: true, message: 'Download settings saved.' };
   } catch (err) {
-    console.error('[SystemStore] Save download settings error:', err);
-    return { success: false, message: 'Network error' };
+    return { success: false, message: err instanceof Error ? err.message : 'Failed to save.' };
   }
 }
 
 export async function fetchIndexerSettings(): Promise<boolean> {
   try {
-    const response = await fetch(`${API_BASE}/settings/indexer`, { headers: apiHeaders() });
-    if (!response.ok) return false;
-    indexerSettings.set(await response.json());
+    const [keyStatus, general] = await Promise.all([
+      get<ApiKeyStatusResponse>('/api/auth/api-key'),
+      get<GeneralSection>('/api/settings/general'),
+    ]);
+    const base = general.public_url ? general.public_url.replace(/\/+$/, '') : '';
+    indexerSettings.set({
+      enabled: keyStatus.is_set,
+      api_key: '',
+      indexer_url: base ? `${base}/newznab/api` : '',
+    });
     return true;
-  } catch (err) {
-    console.error('[SystemStore] Fetch indexer settings error:', err);
+  } catch {
     return false;
   }
 }
 
-/** POST /api/settings/indexer/generate — returns the new key (or null). */
 export async function generateIndexerApiKey(): Promise<string | null> {
   try {
-    const response = await fetch(`${API_BASE}/settings/indexer/generate`, {
-      method: 'POST',
-      headers: apiHeaders(),
-    });
-    if (!response.ok) return null;
-    const { api_key } = await response.json();
-    indexerSettings.update((state) => ({ ...state, enabled: true, api_key }));
-    return api_key;
-  } catch (err) {
-    console.error('[SystemStore] Generate indexer API key error:', err);
+    const res = await post<ApiKeyResponse>('/api/auth/api-key/rotate');
+    indexerSettings.update((s) => ({ ...s, enabled: true, api_key: res.api_key }));
+    return res.api_key;
+  } catch {
     return null;
   }
 }
 
+function sonarrFromInstance(inst: PluginInstanceDto): SonarrSettings {
+  return {
+    enabled: inst.enabled,
+    url: String(inst.settings.url ?? 'http://localhost:8989'),
+    api_key: '', auto_import: true,
+  };
+}
+
 export async function fetchSonarrSettings(): Promise<boolean> {
   try {
-    const response = await fetch(`${API_BASE}/settings/sonarr`, { headers: apiHeaders() });
-    if (!response.ok) return false;
-    sonarrSettings.set(await response.json());
+    const inst = await findInstance('sonarr');
+    sonarrSettings.set(
+      inst ? sonarrFromInstance(inst)
+        : { enabled: false, url: 'http://localhost:8989', api_key: '', auto_import: true },
+    );
     return true;
-  } catch (err) {
-    console.error('[SystemStore] Fetch Sonarr settings error:', err);
+  } catch {
     return false;
   }
 }
 
-/** Save Sonarr settings, then refresh integration config + status. */
 export async function saveSonarrSettings(settings: SonarrSettings): Promise<SaveResult> {
   try {
-    const response = await fetch(`${API_BASE}/settings/sonarr`, {
-      method: 'PUT',
-      headers: apiHeaders(true),
-      body: JSON.stringify(settings),
-    });
-    const data = await response.json().catch(() => null);
-    if (response.ok && data?.success) {
-      await refreshIntegrationState();
-      return { success: true, message: data.message };
-    }
-    return {
-      success: false,
-      message: unauthorizedOr(response, data?.message || 'Failed to save Sonarr settings'),
-    };
+    await upsertInstance('sonarr', 'Sonarr', settings.enabled,
+      { url: settings.url }, { api_key: settings.api_key || null });
+    await refreshIntegrationState();
+    return { success: true, message: 'Sonarr settings saved.' };
   } catch (err) {
-    console.error('[SystemStore] Save Sonarr settings error:', err);
-    return { success: false };
+    return { success: false, message: err instanceof Error ? err.message : 'Failed to save.' };
   }
 }
 
 export async function testSonarrConnection(settings: SonarrSettings): Promise<SaveResult> {
   try {
-    const response = await fetch(`${API_BASE}/settings/sonarr/test`, {
-      method: 'POST',
-      headers: apiHeaders(true),
-      body: JSON.stringify(settings),
-    });
-    const data = await response.json().catch(() => null);
-    return {
-      success: response.ok && data?.success === true,
-      message: unauthorizedOr(response, data?.message || 'Connection failed'),
+    const body: TestPluginSettings = {
+      settings: { url: settings.url }, secrets: { api_key: settings.api_key },
     };
+    const check = await post<HealthCheckDto>('/api/plugins/sonarr/test', body);
+    return { success: check.healthy, message: check.message };
   } catch (err) {
-    console.error('[SystemStore] Test Sonarr connection error:', err);
-    return { success: false, message: 'Connection failed' };
+    return { success: false, message: err instanceof Error ? err.message : 'Connection failed.' };
   }
+}
+
+function radarrFromInstance(inst: PluginInstanceDto): RadarrSettings {
+  return {
+    enabled: inst.enabled,
+    url: String(inst.settings.url ?? 'http://localhost:7878'),
+    api_key: '', auto_import: true,
+  };
 }
 
 export async function fetchRadarrSettings(): Promise<boolean> {
   try {
-    const response = await fetch(`${API_BASE}/settings/radarr`, { headers: apiHeaders() });
-    if (!response.ok) return false;
-    radarrSettings.set(await response.json());
+    const inst = await findInstance('radarr');
+    radarrSettings.set(
+      inst ? radarrFromInstance(inst)
+        : { enabled: false, url: 'http://localhost:7878', api_key: '', auto_import: true },
+    );
     return true;
-  } catch (err) {
-    console.error('[SystemStore] Fetch Radarr settings error:', err);
+  } catch {
     return false;
   }
 }
 
-/** Save Radarr settings, then refresh integration config + status. */
 export async function saveRadarrSettings(settings: RadarrSettings): Promise<SaveResult> {
   try {
-    const response = await fetch(`${API_BASE}/settings/radarr`, {
-      method: 'PUT',
-      headers: apiHeaders(true),
-      body: JSON.stringify(settings),
-    });
-    const data = await response.json().catch(() => null);
-    if (response.ok && data?.success) {
-      await refreshIntegrationState();
-      return { success: true, message: data.message };
-    }
-    return {
-      success: false,
-      message: unauthorizedOr(response, data?.message || 'Failed to save Radarr settings'),
-    };
+    await upsertInstance('radarr', 'Radarr', settings.enabled,
+      { url: settings.url }, { api_key: settings.api_key || null });
+    await refreshIntegrationState();
+    return { success: true, message: 'Radarr settings saved.' };
   } catch (err) {
-    console.error('[SystemStore] Save Radarr settings error:', err);
-    return { success: false };
+    return { success: false, message: err instanceof Error ? err.message : 'Failed to save.' };
   }
 }
 
 export async function testRadarrConnection(settings: RadarrSettings): Promise<SaveResult> {
   try {
-    const response = await fetch(`${API_BASE}/settings/radarr/test`, {
-      method: 'POST',
-      headers: apiHeaders(true),
-      body: JSON.stringify(settings),
-    });
-    const data = await response.json().catch(() => null);
-    return {
-      success: response.ok && data?.success === true,
-      message: unauthorizedOr(response, data?.message || 'Connection failed'),
+    const body: TestPluginSettings = {
+      settings: { url: settings.url }, secrets: { api_key: settings.api_key },
     };
+    const check = await post<HealthCheckDto>('/api/plugins/radarr/test', body);
+    return { success: check.healthy, message: check.message };
   } catch (err) {
-    console.error('[SystemStore] Test Radarr connection error:', err);
-    return { success: false, message: 'Connection failed' };
+    return { success: false, message: err instanceof Error ? err.message : 'Connection failed.' };
   }
+}
+
+function prowlarrFromInstance(inst: PluginInstanceDto): ProwlarrSettings {
+  return {
+    enabled: inst.enabled,
+    url: String(inst.settings.url ?? 'http://localhost:9696'),
+    api_key: '',
+    categories: inst.settings.categories != null ? String(inst.settings.categories) : '',
+    limit: typeof inst.settings.limit === 'number' ? inst.settings.limit : 50,
+  };
 }
 
 export async function fetchProwlarrSettings(): Promise<boolean> {
   try {
-    const response = await fetch(`${API_BASE}/settings/prowlarr`, { headers: apiHeaders() });
-    if (!response.ok) return false;
-    prowlarrSettings.set(await response.json());
+    const inst = await findInstance('prowlarr');
+    prowlarrSettings.set(
+      inst ? prowlarrFromInstance(inst)
+        : { enabled: false, url: 'http://localhost:9696', api_key: '', categories: '', limit: 50 },
+    );
     return true;
-  } catch (err) {
-    console.error('[SystemStore] Fetch Prowlarr settings error:', err);
+  } catch {
     return false;
   }
 }
 
-// ----------------------------------------------------------------------------
-// Integration state (config + live status) with stale-response protection.
-// Each request takes a generation number; only the latest one may write.
-// ----------------------------------------------------------------------------
-
-let configGeneration = 0;
-let statusGeneration = 0;
-let integrationSyncStarted = false;
-
-function getApi(path: string): Promise<Response> {
-  return fetch(`${API_BASE}${path}`, { headers: apiHeaders() });
-}
-
-function beginStatusRequest(): number {
-  const generation = ++statusGeneration;
-  integrationStatus.update((state) => ({ ...state, loading: true, error: null }));
-  return generation;
-}
-
-function failStatusRequest(generation: number, err: unknown): false {
-  if (generation === statusGeneration) {
-    integrationStatus.set({
-      sonarr: null,
-      radarr: null,
-      prowlarr: null,
-      loading: false,
-      error: 'Integration status unavailable',
-    });
-    console.error('[SystemStore] Integration state error:', err);
-  }
-  return false;
-}
-
-type IntegrationStatusResponse = Pick<IntegrationStatusState, 'sonarr' | 'radarr' | 'prowlarr'>;
-
-/** GET /api/settings/integration-status → integrationStatus store. */
-export async function fetchIntegrationStatus(): Promise<boolean> {
-  const generation = beginStatusRequest();
-  try {
-    const response = await getApi('/settings/integration-status');
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const data: IntegrationStatusResponse = await response.json();
-    if (generation !== statusGeneration) return false;
-    integrationStatus.set({ ...data, loading: false, error: null });
-    return true;
-  } catch (err) {
-    return failStatusRequest(generation, err);
-  }
-}
-
-/** Fetch Sonarr + Radarr + Prowlarr settings together (all or nothing). */
-export async function fetchIntegrationConfiguration(): Promise<boolean> {
-  const generation = ++configGeneration;
-  try {
-    const responses = await Promise.all([
-      getApi('/settings/sonarr'),
-      getApi('/settings/radarr'),
-      getApi('/settings/prowlarr'),
-    ]);
-    if (!responses.every((r) => r.ok)) throw new Error('Integration configuration unavailable');
-    const [sonarr, radarr, prowlarr] = await Promise.all(responses.map((r) => r.json()));
-    if (generation !== configGeneration) return false;
-    sonarrSettings.set(sonarr);
-    radarrSettings.set(radarr);
-    prowlarrSettings.set(prowlarr);
-    return true;
-  } catch (err) {
-    console.error('[SystemStore] Integration configuration error:', err);
-    return false;
-  }
-}
-
-/**
- * Refresh integration configuration and live status in parallel.
- * Resolves true when the configuration part succeeded.
- */
-export async function refreshIntegrationState(): Promise<boolean> {
-  const cfgGeneration = ++configGeneration;
-  const stGeneration = beginStatusRequest();
-
-  const configRequest = Promise.all([
-    getApi('/settings/sonarr'),
-    getApi('/settings/radarr'),
-    getApi('/settings/prowlarr'),
-  ]).then(async (responses) => {
-    if (!responses.every((r) => r.ok)) throw new Error('Integration configuration unavailable');
-    return Promise.all(responses.map((r) => r.json())) as Promise<
-      [SonarrSettings, RadarrSettings, ProwlarrSettings]
-    >;
-  });
-
-  const statusRequest = getApi('/settings/integration-status').then((response) => {
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return response.json() as Promise<IntegrationStatusResponse>;
-  });
-
-  const [config, status] = await Promise.allSettled([configRequest, statusRequest]);
-
-  let configured = false;
-  if (config.status === 'fulfilled' && cfgGeneration === configGeneration) {
-    const [sonarr, radarr, prowlarr] = config.value;
-    sonarrSettings.set(sonarr);
-    radarrSettings.set(radarr);
-    prowlarrSettings.set(prowlarr);
-    configured = true;
-  } else if (config.status === 'rejected') {
-    console.error('[SystemStore] Integration configuration error:', config.reason);
-  }
-
-  if (status.status === 'fulfilled' && stGeneration === statusGeneration) {
-    integrationStatus.set({ ...status.value, loading: false, error: null });
-  } else if (status.status === 'rejected') {
-    failStatusRequest(stGeneration, status.reason);
-  }
-
-  return configured;
-}
-
-/**
- * Keep integration state fresh: on INTEGRATION_SETTINGS_CHANGED, on every
- * websocket (re)connect, on window focus and when the tab becomes visible.
- * Idempotent — only the first call installs listeners.
- */
-export function initIntegrationStatusSync(): void {
-  if (integrationSyncStarted) return;
-  integrationSyncStarted = true;
-
-  wsClient.on('INTEGRATION_SETTINGS_CHANGED', () => {
-    void refreshIntegrationState();
-  });
-
-  let wasConnected = false;
-  wsClient.status.subscribe((status) => {
-    const connected = status === 'connected';
-    if (connected && !wasConnected) void refreshIntegrationState();
-    wasConnected = connected;
-  });
-
-  window.addEventListener('focus', () => {
-    void refreshIntegrationState();
-  });
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') void refreshIntegrationState();
-  });
-}
-
-/** Save Prowlarr settings; refreshes integration state on success. */
 export async function saveProwlarrSettings(settings: ProwlarrSettings): Promise<SaveResult> {
   try {
-    const response = await fetch(`${API_BASE}/settings/prowlarr`, {
-      method: 'PUT',
-      headers: apiHeaders(true),
-      body: JSON.stringify(settings),
-    });
-    const data = await response.json();
-    if (response.ok && data.success) await refreshIntegrationState();
-    return { success: data.success, message: data.message };
+    await upsertInstance('prowlarr', 'Prowlarr', settings.enabled,
+      { url: settings.url, limit: settings.limit, categories: settings.categories || null },
+      { api_key: settings.api_key || null });
+    await refreshIntegrationState();
+    return { success: true, message: 'Prowlarr settings saved.' };
   } catch (err) {
-    console.error('[SystemStore] Save Prowlarr settings error:', err);
-    return { success: false, message: 'Network error' };
+    return { success: false, message: err instanceof Error ? err.message : 'Failed to save.' };
   }
 }
 
 export async function testProwlarrConnection(settings: ProwlarrSettings): Promise<SaveResult> {
   try {
-    const response = await fetch(`${API_BASE}/settings/prowlarr/test`, {
-      method: 'POST',
-      headers: apiHeaders(true),
-      body: JSON.stringify(settings),
-    });
-    return await response.json();
+    const body: TestPluginSettings = {
+      settings: { url: settings.url, limit: settings.limit, categories: settings.categories || null },
+      secrets: { api_key: settings.api_key },
+    };
+    const check = await post<HealthCheckDto>('/api/plugins/prowlarr/test', body);
+    return { success: check.healthy, message: check.message };
   } catch (err) {
-    console.error('[SystemStore] Test Prowlarr connection error:', err);
-    return { success: false, message: 'Connection failed' };
+    return { success: false, message: err instanceof Error ? err.message : 'Connection failed.' };
   }
 }
 
-// ----------------------------------------------------------------------------
-// TorBox
-// ----------------------------------------------------------------------------
+export async function fetchIntegrationStatus(): Promise<boolean> {
+  integrationStatus.update((s) => ({ ...s, loading: true, error: null }));
+  try {
+    const statuses = await get<ProviderStatusDto[]>('/api/providers/status');
+    integrationStatus.set({
+      sonarr: statusOf(statuses, 'sonarr'),
+      radarr: statusOf(statuses, 'radarr'),
+      prowlarr: statusOf(statuses, 'prowlarr'),
+      loading: false, error: null,
+    });
+    return true;
+  } catch {
+    integrationStatus.set({
+      sonarr: null, radarr: null, prowlarr: null,
+      loading: false, error: 'Integration status unavailable',
+    });
+    return false;
+  }
+}
+
+export async function fetchIntegrationConfiguration(): Promise<boolean> {
+  try {
+    const instances = await listInstances();
+    const sonarr = instances.find((i) => i.plugin === 'sonarr');
+    const radarr = instances.find((i) => i.plugin === 'radarr');
+    const prowlarr = instances.find((i) => i.plugin === 'prowlarr');
+    sonarrSettings.set(sonarr ? sonarrFromInstance(sonarr)
+      : { enabled: false, url: 'http://localhost:8989', api_key: '', auto_import: true });
+    radarrSettings.set(radarr ? radarrFromInstance(radarr)
+      : { enabled: false, url: 'http://localhost:7878', api_key: '', auto_import: true });
+    prowlarrSettings.set(prowlarr ? prowlarrFromInstance(prowlarr)
+      : { enabled: false, url: 'http://localhost:9696', api_key: '', categories: '', limit: 50 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function refreshIntegrationState(): Promise<boolean> {
+  integrationStatus.update((s) => ({ ...s, loading: true, error: null }));
+  const [instResult, statusResult] = await Promise.allSettled([
+    listInstances(),
+    get<ProviderStatusDto[]>('/api/providers/status'),
+  ]);
+  let configured = false;
+  if (instResult.status === 'fulfilled') {
+    const instances = instResult.value;
+    const sonarr = instances.find((i) => i.plugin === 'sonarr');
+    const radarr = instances.find((i) => i.plugin === 'radarr');
+    const prowlarr = instances.find((i) => i.plugin === 'prowlarr');
+    sonarrSettings.set(sonarr ? sonarrFromInstance(sonarr)
+      : { enabled: false, url: 'http://localhost:8989', api_key: '', auto_import: true });
+    radarrSettings.set(radarr ? radarrFromInstance(radarr)
+      : { enabled: false, url: 'http://localhost:7878', api_key: '', auto_import: true });
+    prowlarrSettings.set(prowlarr ? prowlarrFromInstance(prowlarr)
+      : { enabled: false, url: 'http://localhost:9696', api_key: '', categories: '', limit: 50 });
+    configured = true;
+  }
+  if (statusResult.status === 'fulfilled') {
+    const statuses = statusResult.value;
+    integrationStatus.set({
+      sonarr: statusOf(statuses, 'sonarr'),
+      radarr: statusOf(statuses, 'radarr'),
+      prowlarr: statusOf(statuses, 'prowlarr'),
+      loading: false, error: null,
+    });
+  } else {
+    integrationStatus.set({
+      sonarr: null, radarr: null, prowlarr: null,
+      loading: false, error: 'Integration status unavailable',
+    });
+  }
+  return configured;
+}
+
+let integrationSyncStarted = false;
+
+export function initIntegrationStatusSync(): void {
+  if (integrationSyncStarted) return;
+  integrationSyncStarted = true;
+  const socket = realtime();
+
+  socket.subscribe('settings', {
+    onEvents: (items: { event: { kind: string; section?: string } }[]) => {
+      if (items.some((item) => item.event.kind === 'settings_changed' && item.event.section === 'plugin_instances')) {
+        void refreshIntegrationState();
+      }
+    },
+    onResync: () => { void refreshIntegrationState(); },
+  });
+
+  socket.subscribe('provider', {
+    onEvents: () => { void fetchIntegrationStatus(); },
+    onResync: () => { void fetchIntegrationStatus(); },
+  });
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('focus', () => { void refreshIntegrationState(); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') void refreshIntegrationState();
+    });
+  }
+}
 
 export async function fetchTorBoxSettings(): Promise<void> {
   try {
-    const response = await fetch(`${API_BASE}/settings/torbox`, { headers: apiHeaders() });
-    if (response.ok) torboxSettings.set(await response.json());
-  } catch (err) {
-    console.error('[SystemStore] Fetch TorBox settings error:', err);
+    const inst = await findInstance('torbox');
+    if (inst) {
+      torboxSettings.set({
+        enabled: inst.enabled, base_url: DEFAULT_TORBOX_SETTINGS.base_url, api_key: '',
+        cache_timeout_secs: DEFAULT_TORBOX_SETTINGS.cache_timeout_secs,
+        show_cached_as_source: DEFAULT_TORBOX_SETTINGS.show_cached_as_source,
+      });
+    }
+  } catch {
+    // keep defaults
   }
 }
 
-/** Sets torboxProfile to the profile, or null when unavailable/not JSON. */
+/** Not available in v2. */
 export async function fetchTorBoxProfile(): Promise<void> {
-  try {
-    const response = await fetch(`${API_BASE}/settings/torbox/profile`, { headers: apiHeaders() });
-    if (!response.ok || !isJsonResponse(response)) {
-      torboxProfile.set(null);
-      return;
-    }
-    torboxProfile.set(await response.json());
-  } catch (err) {
-    console.error('[SystemStore] Fetch TorBox profile error:', err);
-    torboxProfile.set(null);
-  }
+  torboxProfile.set(null);
 }
 
 export async function saveTorBoxSettings(settings: TorBoxSettings): Promise<SaveResult> {
   try {
-    const response = await fetch(`${API_BASE}/settings/torbox`, {
-      method: 'PUT',
-      headers: apiHeaders(true),
-      body: JSON.stringify(settings),
-    });
-    const data = await response.json();
-    if (response.ok && data.success) torboxSettings.set(settings);
-    return { success: data.success, message: data.message };
+    await upsertInstance('torbox', 'TorBox', settings.enabled, {}, { api_key: settings.api_key || null });
+    torboxSettings.set(settings);
+    return { success: true, message: 'TorBox settings saved.' };
   } catch (err) {
-    console.error('[SystemStore] Save TorBox settings error:', err);
-    return { success: false, message: 'Network error' };
+    return { success: false, message: err instanceof Error ? err.message : 'Failed to save.' };
   }
 }
 
 export async function testTorBoxConnection(settings: TorBoxSettings): Promise<SaveResult> {
   try {
-    const response = await fetch(`${API_BASE}/settings/torbox/test`, {
-      method: 'POST',
-      headers: apiHeaders(true),
-      body: JSON.stringify(settings),
-    });
-    return await response.json();
+    const body: TestPluginSettings = { settings: {}, secrets: { api_key: settings.api_key } };
+    const check = await post<HealthCheckDto>('/api/plugins/torbox/test', body);
+    return { success: check.healthy, message: check.message };
   } catch (err) {
-    console.error('[SystemStore] Test TorBox connection error:', err);
-    return { success: false, message: 'Connection failed' };
+    return { success: false, message: err instanceof Error ? err.message : 'Connection failed.' };
   }
 }
 
-/** DELETE /api/settings/torbox — resets settings + profile stores on success. */
 export async function clearTorBoxSettings(): Promise<SaveResult> {
   try {
-    const response = await fetch(`${API_BASE}/settings/torbox`, {
-      method: 'DELETE',
-      headers: apiHeaders(),
-    });
-    const data = await response.json();
-    if (response.ok && data.success) {
-      torboxSettings.set({ ...DEFAULT_TORBOX_SETTINGS });
-      torboxProfile.set(null);
-    }
-    return { success: data.success, message: data.message };
+    const inst = await findInstance('torbox');
+    if (inst) await del(`/api/plugin-instances/${encodeURIComponent(inst.id)}`);
+    torboxSettings.set({ ...DEFAULT_TORBOX_SETTINGS });
+    torboxProfile.set(null);
+    return { success: true, message: 'TorBox configuration removed.' };
   } catch (err) {
-    console.error('[SystemStore] Clear TorBox settings error:', err);
-    return { success: false, message: 'Network error' };
+    return { success: false, message: err instanceof Error ? err.message : 'Failed to clear.' };
   }
-}
-
-// ----------------------------------------------------------------------------
-// Metadata providers (TMDB / TVDB API keys)
-// ----------------------------------------------------------------------------
-
-type MetadataProviderResponse = Omit<MetadataProvider, 'reachable' | 'message'>;
-
-function withUntestedState(provider: MetadataProviderResponse): MetadataProvider {
-  return { ...provider, reachable: null, message: '' };
 }
 
 export async function fetchMetadataProviders(): Promise<boolean> {
   try {
-    const response = await fetch(`${API_BASE}/settings/metadata`, { headers: apiHeaders() });
-    if (!response.ok || !isJsonResponse(response)) return false;
-    const data: { providers?: MetadataProviderResponse[] } = await response.json();
-    metadataProviders.set((data.providers || []).map(withUntestedState));
+    const [instances, statuses] = await Promise.all([
+      listInstances(),
+      get<ProviderStatusDto[]>('/api/providers/status'),
+    ]);
+    metadataProviders.set(
+      (['tmdb', 'tvdb'] as const).map((plugin) => {
+        const inst = instances.find((i) => i.plugin === plugin);
+        const status = statuses.find((s) => s.plugin === plugin);
+        const keySet = inst ? secretIsSet(inst, 'api_key') : false;
+        return {
+          provider: plugin,
+          configured: keySet,
+          source: inst ? 'instance' : 'none',
+          maskedKey: keySet ? '••••••••' : '',
+          reachable: status?.last_check ? status.last_check.healthy : null,
+          message: status?.last_check?.message ?? '',
+        };
+      }),
+    );
     return true;
-  } catch (err) {
-    console.error('[SystemStore] Fetch metadata settings error:', err);
+  } catch {
     return false;
   }
 }
 
-/**
- * Test a provider, optionally with an unsaved key. Records the result on the
- * matching metadataProviders row.
- */
 export async function testMetadataProvider(provider: string, apiKey?: string): Promise<SaveResult> {
   try {
-    const response = await fetch(`${API_BASE}/settings/metadata/${provider}/test`, {
-      method: 'POST',
-      headers: apiHeaders(true),
-      body: JSON.stringify(apiKey?.trim() ? { apiKey: apiKey.trim() } : {}),
-    });
-    const data = await response.json().catch(() => null);
-    const result = {
-      success: response.ok && data?.success === true,
-      message: data?.message || 'Connection test failed',
-    };
+    const secrets: Record<string, string> = {};
+    if (apiKey?.trim()) secrets.api_key = apiKey.trim();
+    const body: TestPluginSettings = { settings: {}, secrets };
+    const check = await post<HealthCheckDto>(`/api/plugins/${encodeURIComponent(provider)}/test`, body);
+    const result = { success: check.healthy, message: check.message };
     metadataProviders.update((rows) =>
       rows.map((row) =>
         row.provider === provider ? { ...row, reachable: result.success, message: result.message } : row,
@@ -774,237 +689,138 @@ export async function testMetadataProvider(provider: string, apiKey?: string): P
     );
     return result;
   } catch (err) {
-    console.error('[SystemStore] Test metadata provider error:', err);
-    return { success: false, message: 'Network error' };
+    return { success: false, message: err instanceof Error ? err.message : 'Network error.' };
   }
 }
 
-/** PUT /api/settings/metadata/:provider with `{ apiKey }`. */
 export async function saveMetadataProvider(provider: string, apiKey: string): Promise<SaveResult> {
   try {
-    const response = await fetch(`${API_BASE}/settings/metadata/${provider}`, {
-      method: 'PUT',
-      headers: apiHeaders(true),
-      body: JSON.stringify({ apiKey: apiKey.trim() }),
-    });
-    const data = await response.json().catch(() => null);
-    if (!response.ok || !data?.provider) {
-      return { success: false, message: data?.message || 'Failed to save API key' };
-    }
-    metadataProviders.update((rows) =>
-      rows.map((row) => (row.provider === provider ? withUntestedState(data) : row)),
-    );
-    return { success: true, message: `${provider.toUpperCase()} API key saved` };
+    await upsertInstance(provider, provider.toUpperCase(), true, {}, { api_key: apiKey.trim() || null });
+    await fetchMetadataProviders();
+    return { success: true, message: `${provider.toUpperCase()} API key saved.` };
   } catch (err) {
-    console.error('[SystemStore] Save metadata provider error:', err);
-    return { success: false, message: 'Network error' };
+    return { success: false, message: err instanceof Error ? err.message : 'Failed to save.' };
   }
 }
-
-// ----------------------------------------------------------------------------
-// Health / storage / qBittorrent
-// ----------------------------------------------------------------------------
 
 export async function fetchSystemHealth(): Promise<boolean> {
   try {
-    const response = await fetch(`${API_BASE}/health`, { headers: apiHeaders() });
-    if (!response.ok) return false;
-    systemHealth.set(await response.json());
+    const data = await get<HealthResponse>('/api/health');
+    systemHealth.set({ status: data.status, version: data.version });
     return true;
-  } catch (err) {
-    console.error('[SystemStore] Fetch system health error:', err);
+  } catch {
     return false;
   }
 }
 
+/** Not available in v2. */
 export async function fetchStorageStatus(): Promise<boolean> {
-  try {
-    const response = await fetch(`${API_BASE}/settings/storage`, { headers: apiHeaders() });
-    if (!response.ok) return false;
-    storageStatus.set(await response.json());
-    return true;
-  } catch (err) {
-    console.error('[SystemStore] Fetch storage status error:', err);
-    return false;
-  }
+  storageStatus.set(null);
+  return true;
 }
 
 export async function fetchQBittorrentSettings(): Promise<void> {
   try {
-    const response = await fetch(`${API_BASE}/settings/qbittorrent`, { headers: apiHeaders() });
-    if (response.ok) qbittorrentSettings.set(await response.json());
-  } catch (err) {
-    console.error('[SystemStore] Fetch qBittorrent settings error:', err);
+    const inst = await findInstance('qbittorrent');
+    if (inst) {
+      qbittorrentSettings.set({
+        enabled: inst.enabled,
+        url: String(inst.settings.url ?? 'http://192.168.1.112:8080'),
+        username: String(inst.settings.username ?? 'admin'),
+        password: '',
+        category: inst.settings.category != null ? String(inst.settings.category) : '',
+        save_path: inst.settings.save_path != null ? String(inst.settings.save_path) : '',
+        poll_interval_secs:
+          typeof inst.settings.poll_interval_secs === 'number' ? inst.settings.poll_interval_secs : 10,
+      });
+    }
+  } catch {
+    // keep defaults
   }
 }
 
 export async function saveQBittorrentSettings(settings: QBittorrentSettings): Promise<SaveResult> {
   try {
-    const response = await fetch(`${API_BASE}/settings/qbittorrent`, {
-      method: 'PUT',
-      headers: apiHeaders(true),
-      body: JSON.stringify(settings),
-    });
-    const data = await response.json();
-    if (response.ok && data.success) qbittorrentSettings.set(settings);
-    return { success: data.success, message: data.message };
+    await upsertInstance('qbittorrent', 'qBittorrent', settings.enabled, {
+      url: settings.url, username: settings.username,
+      category: settings.category || null, save_path: settings.save_path || null,
+      poll_interval_secs: settings.poll_interval_secs,
+    }, { password: settings.password || null, api_key: null });
+    qbittorrentSettings.set(settings);
+    return { success: true, message: 'qBittorrent settings saved.' };
   } catch (err) {
-    console.error('[SystemStore] Save qBittorrent settings error:', err);
-    return { success: false, message: 'Network error' };
+    return { success: false, message: err instanceof Error ? err.message : 'Failed to save.' };
   }
 }
 
 export async function testQBittorrentConnection(settings: QBittorrentSettings): Promise<SaveResult> {
   try {
-    const response = await fetch(`${API_BASE}/settings/qbittorrent/test`, {
-      method: 'POST',
-      headers: apiHeaders(true),
-      body: JSON.stringify(settings),
-    });
-    return await response.json();
+    const body: TestPluginSettings = {
+      settings: {
+        url: settings.url, username: settings.username,
+        category: settings.category || null, save_path: settings.save_path || null,
+        poll_interval_secs: settings.poll_interval_secs,
+      },
+      secrets: { password: settings.password },
+    };
+    const check = await post<HealthCheckDto>('/api/plugins/qbittorrent/test', body);
+    return { success: check.healthy, message: check.message };
   } catch (err) {
-    console.error('[SystemStore] Test qBittorrent connection error:', err);
-    return { success: false, message: 'Connection failed' };
+    return { success: false, message: err instanceof Error ? err.message : 'Connection failed.' };
   }
 }
 
-// ----------------------------------------------------------------------------
-// Logs / activity
-// ----------------------------------------------------------------------------
+let logsClearedAt: string | null = null;
 
-/** Fetch the last `lines` log lines, hiding anything older than the last clearLogs(). */
-export async function fetchLogs(lines: number = 50): Promise<void> {
-  try {
-    const response = await fetch(`${API_BASE}/system/logs?lines=${lines}`);
-    if (response.ok) {
-      const data = await response.json();
-      const logs: LogEntry[] = data.logs || [];
-      systemLogs.set(logsClearedAt ? logs.filter((log) => log.timestamp > logsClearedAt!) : logs);
-    }
-  } catch (err) {
-    console.error('[SystemStore] Fetch logs error:', err);
-  }
+/** Not available in v2. */
+export async function fetchLogs(_lines: number = 50): Promise<void> {
+  systemLogs.set([]);
 }
 
-/** Client-side clear: empties the store and hides older lines on later fetches. */
 export function clearLogs(): void {
   logsClearedAt = new Date().toISOString();
   systemLogs.set([]);
 }
 
-export async function fetchActivity(limit: number = 50): Promise<void> {
-  try {
-    const response = await fetch(`${API_BASE}/system/activity?limit=${limit}`);
-    if (!response.ok) return;
-    if (!isJsonResponse(response)) {
-      console.error('[SystemStore] Fetch activity returned a non-JSON response');
-      return;
-    }
-    const data = await response.json();
-    systemActivity.set(data.activities || []);
-  } catch (err) {
-    console.error('[SystemStore] Fetch activity error:', err);
-  }
+/** Not available in v2. */
+export async function fetchActivity(_limit: number = 50): Promise<void> {
+  systemActivity.set([]);
 }
-
-// ----------------------------------------------------------------------------
-// Folder sources
-// ----------------------------------------------------------------------------
 
 export async function fetchFolderSourceConfig(): Promise<boolean> {
   try {
-    const response = await fetch(`${API_BASE}/folder-source/config`);
-    if (!response.ok) return false;
-    const data = await response.json();
-    folderSourceUrl.set(data.gist_url || '');
-    importedFolderSources.set(data.imported_sources || 0);
+    const data = await get<FolderSourceListDto>('/api/catalog/sources');
+    importedFolderSources.set(data.sources.length);
+    folderSourceUrl.set('');
     return true;
-  } catch (err) {
-    console.error('[SystemStore] Fetch folder source config error:', err);
+  } catch {
     return false;
   }
 }
 
-export async function saveFolderSourceConfig(gistUrl: string): Promise<SaveResult> {
-  try {
-    const response = await fetch(`${API_BASE}/folder-source/config`, {
-      method: 'PUT',
-      headers: apiHeaders(true),
-      body: JSON.stringify({ gist_url: gistUrl }),
-    });
-    const data = await response.json().catch(() => null);
-    if (response.ok && data?.success) {
-      folderSourceUrl.set(gistUrl);
-      return { success: true, message: data.message };
-    }
-    return { success: false, message: data?.message || 'Failed to save folder source config' };
-  } catch (err) {
-    console.error('[SystemStore] Save folder source config error:', err);
-    return { success: false, message: 'Network error' };
-  }
+/** Not available in v2. */
+export async function saveFolderSourceConfig(_gistUrl: string): Promise<SaveResult> {
+  return { success: false, message: 'Not available in this build.' };
 }
 
-/** POST /api/folder-source/import with pasted folder-list text. */
-export async function importFolderSources(sourceText: string): Promise<FolderSourceImportResult> {
-  try {
-    const response = await fetch(`${API_BASE}/folder-source/import`, {
-      method: 'POST',
-      headers: apiHeaders(true),
-      body: JSON.stringify({ source_text: sourceText }),
-    });
-    const data = await response.json().catch(() => null);
-    const result: FolderSourceImportResult = {
-      success: response.ok && data?.success === true,
-      imported: data?.imported || 0,
-      message: data?.message || 'Folder list could not be imported',
-    };
-    if (result.success) importedFolderSources.set(result.imported);
-    return result;
-  } catch (err) {
-    console.error('[SystemStore] Import folder sources error:', err);
-    return { success: false, imported: 0, message: 'Network error' };
-  }
+/** Not available in v2. */
+export async function importFolderSources(_sourceText: string): Promise<FolderSourceImportResult> {
+  return { success: false, imported: 0, message: 'Not available in this build.' };
 }
-
-// ============================================================================
-// Facade (same object shape the pages use: systemStore.fetchX())
-// ============================================================================
 
 export const systemStore = {
-  fetchDownloadSettings,
-  saveDownloadSettings,
-  fetchIndexerSettings,
-  generateIndexerApiKey,
-  fetchSonarrSettings,
-  saveSonarrSettings,
-  testSonarrConnection,
-  fetchRadarrSettings,
-  saveRadarrSettings,
-  testRadarrConnection,
-  fetchProwlarrSettings,
-  fetchIntegrationStatus,
-  fetchIntegrationConfiguration,
-  refreshIntegrationState,
-  initIntegrationStatusSync,
-  saveProwlarrSettings,
-  testProwlarrConnection,
-  fetchTorBoxSettings,
-  fetchTorBoxProfile,
-  saveTorBoxSettings,
-  testTorBoxConnection,
-  clearTorBoxSettings,
-  fetchMetadataProviders,
-  testMetadataProvider,
-  saveMetadataProvider,
-  fetchSystemHealth,
-  fetchStorageStatus,
-  fetchQBittorrentSettings,
-  saveQBittorrentSettings,
-  testQBittorrentConnection,
-  fetchLogs,
-  clearLogs,
-  fetchActivity,
-  fetchFolderSourceConfig,
-  saveFolderSourceConfig,
-  importFolderSources,
+  fetchDownloadSettings, saveDownloadSettings,
+  fetchIndexerSettings, generateIndexerApiKey,
+  fetchSonarrSettings, saveSonarrSettings, testSonarrConnection,
+  fetchRadarrSettings, saveRadarrSettings, testRadarrConnection,
+  fetchProwlarrSettings, fetchIntegrationStatus, fetchIntegrationConfiguration,
+  refreshIntegrationState, initIntegrationStatusSync,
+  saveProwlarrSettings, testProwlarrConnection,
+  fetchTorBoxSettings, fetchTorBoxProfile, saveTorBoxSettings,
+  testTorBoxConnection, clearTorBoxSettings,
+  fetchMetadataProviders, testMetadataProvider, saveMetadataProvider,
+  fetchSystemHealth, fetchStorageStatus,
+  fetchQBittorrentSettings, saveQBittorrentSettings, testQBittorrentConnection,
+  fetchLogs, clearLogs, fetchActivity,
+  fetchFolderSourceConfig, saveFolderSourceConfig, importFolderSources,
 };

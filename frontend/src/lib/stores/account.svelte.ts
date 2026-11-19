@@ -6,7 +6,7 @@ import { settingsStore, accounts, formatExpiry, getQuotaPercentage, type FshareA
  */
 class AccountStore {
     accountsList = $state<FshareAccount[]>([]);
-    
+
     constructor() {
         // Synchronize with the underlying settingsStore accounts (which is a Svelte 4 store)
         accounts.subscribe(val => {
@@ -26,7 +26,7 @@ class AccountStore {
         return settingsStore.removeAccount(email);
     }
 
-    /** Replace the active account's credentials (POST /api/accounts upserts). */
+    /** Replace the active account's credentials (plugin-instance upsert). */
     async replace(email: string, password: string) {
         return settingsStore.addAccount(email, password);
     }
@@ -67,12 +67,8 @@ class AccountStore {
     get primaryFormatted() {
         const account = this.primary;
         if (!account) return {
-            email: 'No Account',
-            rank: 'GUEST',
-            expiry: 'N/A',
-            quotaPercent: 0,
-            quotaUsed: '0 GB',
-            quotaTotal: '0 GB'
+            email: 'No Account', rank: 'GUEST', expiry: 'N/A',
+            quotaPercent: 0, quotaUsed: '0 GB', quotaTotal: '0 GB'
         };
 
         const used = account.quota_used || 0;
@@ -80,8 +76,7 @@ class AccountStore {
         const expiry = account.valid_until || 0;
 
         return {
-            email: account.email,
-            rank: account.rank || 'UNVERIFIED',
+            email: account.email, rank: account.rank || 'UNVERIFIED',
             expiry: expiry > 0 ? formatExpiry(expiry) : 'N/A',
             quotaPercent: getQuotaPercentage(used, total),
             quotaUsed: (used / (1024 ** 3)).toFixed(2) + ' GB',

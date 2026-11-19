@@ -4,6 +4,7 @@
   import { ErrorState } from "@media-set/core-ui";
   import {
     fetchAllSeries,
+    fetchEpisodesBySonarrId,
     formatDiskSize,
     getSeriesPoster,
     getSeriesBanner,
@@ -51,9 +52,7 @@
       const allSeries = await fetchAllSeries();
       series = allSeries.find((s) => s.id === seriesId) || null;
 
-      const res = await fetch(`/api/arr/episodes?series_id=${seriesId}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      episodes = await res.json();
+      episodes = await fetchEpisodesBySonarrId(seriesId);
     } catch (e) {
       console.error("Failed to load series detail:", e);
       loadError = "Could not load series details.";

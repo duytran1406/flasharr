@@ -1,8 +1,17 @@
-import { writable, derived } from 'svelte/store';
-
 /**
- * Settings Interface
+ * Legacy settings + Fshare account store (M9-10d).
+ *
+ * Rewired from legacy endpoints to the v2 API:
+ * - GET /api/settings/general + GET /api/settings/downloads for settings
+ * - /api/plugin-instances for Fshare accounts (plugin: fshare)
  */
+
+import { writable, derived } from 'svelte/store';
+import { get, post, put, del } from '$lib/api/client';
+import type { PluginInstanceDto } from '$lib/api/generated/PluginInstanceDto';
+import type { CreatePluginInstance } from '$lib/api/generated/CreatePluginInstance';
+import type { UpdatePluginInstance } from '$lib/api/generated/UpdatePluginInstance';
+
 export interface Settings {
   download_path: string;
   max_concurrent_downloads: number;
@@ -13,9 +22,6 @@ export interface Settings {
   debug_logs: boolean;
 }
 
-/**
- * Account Interface
- */
 export interface FshareAccount {
   email: string;
   password?: string;
@@ -26,20 +32,12 @@ export interface FshareAccount {
   is_active: boolean;
 }
 
-/**
- * Result of an account mutation (POST/DELETE /api/accounts, POST .../refresh).
- * `persisted` is set by the backend when the account was stored even though
- * the login check failed (the list is refreshed in that case too).
- */
 export interface AccountMutationResult {
   success: boolean;
   message?: string;
   persisted?: boolean;
 }
 
-/**
- * Settings Store State
- */
 interface SettingsStoreState {
   settings: Settings;
   accounts: FshareAccount[];
@@ -48,307 +46,164 @@ interface SettingsStoreState {
   saveStatus: 'idle' | 'saving' | 'saved' | 'error';
 }
 
-/**
- * Create the settings store
- */
+function accountFromInstance(inst: PluginInstanceDto): FshareAccount {
+  return {
+    email: String(inst.settings.email ?? ''),
+    rank: '', valid_until: 0, quota_used: 0, quota_total: 0,
+    is_active: inst.enabled,
+  };
+}
+
 function createSettingsStore() {
   const initialState: SettingsStoreState = {
     settings: {
-      download_path: '/downloads',
-      max_concurrent_downloads: 3,
-      segments_per_download: 4,
-      rate_limit_enabled: false,
-      rate_limit_mbps: 0,
-      auto_extract: false,
-      debug_logs: true,
+      download_path: '/downloads', max_concurrent_downloads: 3, segments_per_download: 4,
+      rate_limit_enabled: false, rate_limit_mbps: 0, auto_extract: false, debug_logs: true,
     },
-    accounts: [],
-    loading: false,
-    error: null,
-    saveStatus: 'idle',
+    accounts: [], loading: false, error: null, saveStatus: 'idle',
   };
 
-  const { subscribe, set, update } = writable<SettingsStoreState>(initialState);
+  const { subscribe, update } = writable<SettingsStoreState>(initialState);
 
-  /**
-   * API Base URL
-   */
-  const API_BASE = '/api';
-
-  /**
-   * Fetch all settings
-   */
   async function fetchSettings(): Promise<void> {
-    update(state => ({ ...state, loading: true, error: null }));
-
+    update((state) => ({ ...state, loading: true, error: null }));
     try {
-      const response = await fetch(`${API_BASE}/settings?_=${Date.now()}`);
-      
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-      }
-
-      const data = await response.json();
-      
-      update(state => {
-        const currentSettings = state.settings;
-        return {
-          ...state,
-          settings: {
-            ...currentSettings,
-            download_path: data.downloads?.directory || currentSettings.download_path,
-            max_concurrent_downloads: data.downloads?.max_concurrent || currentSettings.max_concurrent_downloads,
-            segments_per_download: data.downloads?.segments_per_download || currentSettings.segments_per_download,
-          },
-          loading: false,
-        };
-      });
-    } catch (err) {
-      const errorMsg = err instanceof Error ? err.message : 'Failed to fetch settings';
-      console.error('[SettingsStore] Fetch error:', errorMsg);
-      
-      update(state => ({
+      const [downloads] = await Promise.all([
+        get<{ download_root: string; max_concurrent: number }>('/api/settings/downloads'),
+      ]);
+      update((state) => ({
         ...state,
+        settings: {
+          ...state.settings,
+          download_path: downloads.download_root || state.settings.download_path,
+          max_concurrent_downloads: downloads.max_concurrent || state.settings.max_concurrent_downloads,
+        },
         loading: false,
-        error: errorMsg,
+      }));
+    } catch (err) {
+      update((state) => ({
+        ...state, loading: false,
+        error: err instanceof Error ? err.message : 'Failed to fetch settings',
       }));
     }
   }
 
-  /**
-   * Save settings
-   */
   async function saveSettings(newSettings: Partial<Settings>): Promise<boolean> {
-    update(state => ({ ...state, saveStatus: 'saving' }));
-
+    update((state) => ({ ...state, saveStatus: 'saving' }));
     try {
-      const response = await fetch(`${API_BASE}/settings`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newSettings),
+      await put('/api/settings/downloads', {
+        download_root: newSettings.download_path ?? '/downloads',
+        max_concurrent: newSettings.max_concurrent_downloads ?? 3,
+        speed_limit_kib: null,
       });
-
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
-
-      update(state => ({
-        ...state,
-        settings: { ...state.settings, ...newSettings },
-        saveStatus: 'saved',
+      update((state) => ({
+        ...state, settings: { ...state.settings, ...newSettings }, saveStatus: 'saved',
       }));
-
-      // Reset save status after 2 seconds
-      setTimeout(() => {
-        update(state => ({ ...state, saveStatus: 'idle' }));
-      }, 2000);
-
+      setTimeout(() => update((state) => ({ ...state, saveStatus: 'idle' })), 2000);
       return true;
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : 'Failed to save settings';
-      console.error('[SettingsStore] Save error:', errorMsg);
-      
-      update(state => ({
-        ...state,
-        saveStatus: 'error',
-        error: errorMsg,
-      }));
-
-      setTimeout(() => {
-        update(state => ({ ...state, saveStatus: 'idle' }));
-      }, 2000);
-
+      update((state) => ({ ...state, saveStatus: 'error', error: errorMsg }));
+      setTimeout(() => update((state) => ({ ...state, saveStatus: 'idle' })), 2000);
       return false;
     }
   }
 
-  /**
-   * Fetch Fshare accounts
-   */
   async function fetchAccounts(): Promise<void> {
     try {
-      const response = await fetch(`${API_BASE}/accounts`);
-      
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
-
-      const data = await response.json();
-      
-      update(state => ({
+      const instances = await get<PluginInstanceDto[]>('/api/plugin-instances');
+      update((state) => ({
         ...state,
-        accounts: data.accounts || [],
+        accounts: instances.filter((i) => i.plugin === 'fshare').map(accountFromInstance),
       }));
-
-    } catch (err) {
-      console.error('[SettingsStore] Fetch accounts error:', err);
+    } catch {
+      // keep current accounts
     }
   }
 
-  /**
-   * Add (or replace) an Fshare account. Returns the backend response body.
-   * The account list is refreshed when the request succeeded or the backend
-   * reports the account was persisted anyway.
-   */
   async function addAccount(email: string, password: string): Promise<AccountMutationResult> {
     try {
-      const response = await fetch(`${API_BASE}/accounts`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
-      });
-      const data: AccountMutationResult = await response
-        .json()
-        .catch(() => ({ success: false, message: `HTTP ${response.status}` }));
-      if (response.ok || data.persisted) await fetchAccounts();
-      return data;
+      const existing = await get<PluginInstanceDto[]>('/api/plugin-instances');
+      const inst = existing.find((i) => i.plugin === 'fshare' && i.settings.email === email);
+      if (inst) {
+        const body: UpdatePluginInstance = {
+          name: inst.name, enabled: inst.enabled,
+          settings: { ...inst.settings, email }, secrets: { password },
+        };
+        await put(`/api/plugin-instances/${encodeURIComponent(inst.id)}`, body);
+      } else {
+        const body: CreatePluginInstance = {
+          plugin: 'fshare', name: email, enabled: true,
+          settings: { email }, secrets: { password },
+        };
+        await post('/api/plugin-instances', body);
+      }
+      await fetchAccounts();
+      return { success: true, message: 'Fshare account added.' };
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : 'Failed to add account';
-      console.error('[SettingsStore] Add account error:', errorMsg);
-      update(state => ({ ...state, error: errorMsg }));
+      update((state) => ({ ...state, error: errorMsg }));
       return { success: false, message: errorMsg };
     }
   }
 
-  /**
-   * Remove an Fshare account. Returns the backend response body.
-   */
   async function removeAccount(email: string): Promise<AccountMutationResult> {
     try {
-      const response = await fetch(`${API_BASE}/accounts/${encodeURIComponent(email)}`, {
-        method: 'DELETE',
-      });
-      const data: AccountMutationResult = await response
-        .json()
-        .catch(() => ({ success: false, message: `HTTP ${response.status}` }));
-      if (response.ok) await fetchAccounts();
-      return data;
+      const existing = await get<PluginInstanceDto[]>('/api/plugin-instances');
+      const inst = existing.find((i) => i.plugin === 'fshare' && i.settings.email === email);
+      if (inst) await del(`/api/plugin-instances/${encodeURIComponent(inst.id)}`);
+      await fetchAccounts();
+      return { success: true, message: 'Account removed.' };
     } catch (err) {
-      const errorMsg = err instanceof Error ? err.message : 'Failed to remove account';
-      console.error('[SettingsStore] Remove account error:', errorMsg);
-      return { success: false, message: errorMsg };
+      return { success: false, message: err instanceof Error ? err.message : 'Failed to remove account' };
     }
   }
 
-  /**
-   * Re-login / refresh quota info for an account. Returns the backend response body.
-   */
   async function refreshAccount(email: string): Promise<AccountMutationResult> {
     try {
-      const response = await fetch(`${API_BASE}/accounts/${encodeURIComponent(email)}/refresh`, {
-        method: 'POST',
-      });
-      const data: AccountMutationResult = await response
-        .json()
-        .catch(() => ({ success: false, message: `HTTP ${response.status}` }));
-      if (response.ok) await fetchAccounts();
-      return data;
+      const existing = await get<PluginInstanceDto[]>('/api/plugin-instances');
+      const inst = existing.find((i) => i.plugin === 'fshare' && i.settings.email === email);
+      if (inst) await post(`/api/plugin-instances/${encodeURIComponent(inst.id)}/test`);
+      await fetchAccounts();
+      return { success: true, message: 'Account refreshed.' };
     } catch (err) {
-      console.error('[SettingsStore] Refresh account error:', err);
-      return { success: false, message: 'Network error' };
+      return { success: false, message: err instanceof Error ? err.message : 'Network error' };
     }
   }
 
-  /**
-   * Check if accounts exist (for validation)
-   */
-   async function hasAccounts(): Promise<boolean> {
+  async function hasAccounts(): Promise<boolean> {
     try {
-      const response = await fetch(`${API_BASE}/accounts`);
-      
-      if (!response.ok) {
-        return false;
-      }
-
-      const data = await response.json();
-      const accountsList = data.accounts || [];
-      
-      // Update store with fetched accounts
-      update(state => ({
-        ...state,
-        accounts: accountsList,
-      }));
-      
-      return accountsList.length > 0;
-    } catch (err) {
-      console.error('[SettingsStore] Check accounts error:', err);
+      const instances = await get<PluginInstanceDto[]>('/api/plugin-instances');
+      const accounts = instances.filter((i) => i.plugin === 'fshare');
+      update((state) => ({ ...state, accounts: accounts.map(accountFromInstance) }));
+      return accounts.length > 0;
+    } catch {
       return false;
     }
   }
 
   return {
-    subscribe,
-    fetchSettings,
-    saveSettings,
-    fetchAccounts,
-    hasAccounts,
-    addAccount,
-    removeAccount,
-    refreshAccount,
+    subscribe, fetchSettings, saveSettings, fetchAccounts, hasAccounts,
+    addAccount, removeAccount, refreshAccount,
   };
 }
 
-/**
- * Global settings store instance
- */
 export const settingsStore = createSettingsStore();
 
-/**
- * Derived store: Settings
- */
-export const settings = derived(
-  settingsStore,
-  $store => $store.settings
-);
+export const settings = derived(settingsStore, ($store) => $store.settings);
+export const accounts = derived(settingsStore, ($store) => $store.accounts);
+export const isLoadingSettings = derived(settingsStore, ($store) => $store.loading);
+export const saveStatus = derived(settingsStore, ($store) => $store.saveStatus);
 
-/**
- * Derived store: Accounts
- */
-export const accounts = derived(
-  settingsStore,
-  $store => $store.accounts
-);
-
-/**
- * Derived store: Loading state
- */
-export const isLoadingSettings = derived(
-  settingsStore,
-  $store => $store.loading
-);
-
-/**
- * Derived store: Save status
- */
-export const saveStatus = derived(
-  settingsStore,
-  $store => $store.saveStatus
-);
-
-/**
- * Helper: Format timestamp to date
- */
 export function formatExpiry(timestamp: number): string {
   const date = new Date(timestamp * 1000);
-  return date.toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  });
+  return date.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
-/**
- * Helper: Format quota (not referenced by the 2026-09-02 build)
- */
 export function formatQuota(used: number, total: number): string {
-  const usedGB = (used / (1024 ** 3)).toFixed(2);
-  const totalGB = (total / (1024 ** 3)).toFixed(2);
-  return `${usedGB} GB / ${totalGB} GB`;
+  return `${(used / 1024 ** 3).toFixed(2)} GB / ${(total / 1024 ** 3).toFixed(2)} GB`;
 }
 
-/**
- * Helper: Calculate quota percentage
- */
 export function getQuotaPercentage(used: number, total: number): number {
   if (total === 0) return 0;
   return Math.round((used / total) * 100);

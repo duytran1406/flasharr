@@ -1,15 +1,30 @@
 /**
  * Arr Suite Store
- * 
- * Manages library data from Sonarr/Radarr proxied through Flasharr's /api/arr endpoints.
- * This powers the "single pane of glass" experience — no need to visit Sonarr/Radarr/Seerr.
+ *
+ * Manages library data from Sonarr/Radarr via Flasharr's v2 API endpoints.
+ * Powers the "single pane of glass" experience: no need to visit Sonarr/Radarr/Seerr.
+ *
+ * M9-10b: rewired from the legacy /api/arr/* proxy to v2 endpoints. All server
+ * calls go through the shared API client; no raw browser fetch calls remain.
  */
 
-import { writable, derived, get } from 'svelte/store';
+import { writable } from 'svelte/store';
+import { get } from '$lib/api/client';
+import type { LibraryListDto } from '$lib/api/generated/LibraryListDto';
+import type { LibraryItemDto } from '$lib/api/generated/LibraryItemDto';
+import type { CalendarDto } from '$lib/api/generated/CalendarDto';
+import type { SeriesDetailDto } from '$lib/api/generated/SeriesDetailDto';
+import type { EpisodeDto } from '$lib/api/generated/EpisodeDto';
+import type { DiskSpaceListDto } from '$lib/api/generated/DiskSpaceListDto';
+import type { HealthListDto } from '$lib/api/generated/HealthListDto';
+import type { InstanceStatusListDto } from '$lib/api/generated/InstanceStatusListDto';
+import type { WantedListDto } from '$lib/api/generated/WantedListDto';
+import type { HistoryListDto } from '$lib/api/generated/HistoryListDto';
 import { toasts } from './toasts';
 
 // ============================================================================
-// Types — field names match backend serde serialization (camelCase)
+// Types — exported shapes preserved for recovery consumers.
+// The v2 DTOs are snake_case; adapters below convert them to these camelCase shapes.
 // ============================================================================
 
 export interface LibraryOverview {
@@ -34,6 +49,12 @@ export interface SonarrStatistics {
   totalEpisodeCount?: number;
   sizeOnDisk?: number;
   percentOfEpisodes?: number;
+}
+
+export interface MediaImage {
+  coverType: string;
+  url?: string;
+  remoteUrl?: string;
 }
 
 export interface SonarrSeries {
@@ -70,14 +91,8 @@ export interface RadarrMovie {
   images?: MediaImage[];
   qualityProfileId?: number;
   runtime?: number;
-  /** Radarr collection grouping (e.g. Marvel Cinematic Universe) */
+  /** Radarr collection grouping (e.g. Marvel Cinematic Universe). */
   collection?: RadarrCollection;
-}
-
-export interface MediaImage {
-  coverType: string;
-  url?: string;
-  remoteUrl?: string;
 }
 
 export interface CalendarEntry {
@@ -113,6 +128,16 @@ export interface ArrServiceStatus {
   }>;
 }
 
+export interface SonarrEpisode {
+  id: number;
+  seasonNumber: number;
+  episodeNumber: number;
+  title?: string;
+  airDateUtc?: string;
+  hasFile: boolean;
+  overview?: string;
+}
+
 // ============================================================================
 // Stores
 // ============================================================================
@@ -120,42 +145,155 @@ export interface ArrServiceStatus {
 export const libraryOverview = writable<LibraryOverview | null>(null);
 export const calendarEntries = writable<CalendarEntry[]>([]);
 export const diskSpaces = writable<DiskSpace[]>([]);
-export const arrStatus = writable<{ sonarr?: ArrServiceStatus; radarr?: ArrServiceStatus } | null>(null);
+export const arrStatus = writable<{
+  sonarr?: ArrServiceStatus;
+  radarr?: ArrServiceStatus;
+} | null>(null);
 export const arrLoading = writable(false);
 export const arrError = writable<string | null>(null);
 
 // ============================================================================
-// API Functions
+// Adapters and helpers
 // ============================================================================
 
-const API_BASE = '/api/arr';
-const ARR_TIMEOUT_MS = 5000; // 5 second timeout to prevent UI blocking
+const ARR_TIMEOUT_MS = 5000;
 
-/** Fetch with timeout — aborts if Arr APIs don't respond quickly */
-function fetchWithTimeout(url: string, timeoutMs: number = ARR_TIMEOUT_MS): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  return fetch(url, { signal: controller.signal }).finally(() => clearTimeout(timer));
+/** Request options with the same 5s abort behavior the legacy wrapper had. */
+function withTimeout() {
+  return { signal: AbortSignal.timeout(ARR_TIMEOUT_MS) };
 }
 
+/** v2 timestamps are milliseconds; the legacy contract uses ISO strings. */
+function isoFromMillis(ms: bigint | null | undefined): string | undefined {
+  if (ms === null || ms === undefined) return undefined;
+  return new Date(Number(ms)).toISOString();
+}
+
+/**
+ * v2 LibraryItemDto -> legacy SonarrSeries.
+ *
+ * Approximations: v2 has no `overview`, and exposes the quality profile only as
+ * a name string, so `overview` and `qualityProfileId` stay undefined. Statistics
+ * come from the v2 season/episode/total counts; `sizeOnDisk` is per series.
+ */
+function mapToSeries(item: LibraryItemDto): SonarrSeries {
+  const episodeFileCount = item.episode_file_count ?? undefined;
+  const totalEpisodeCount = item.total_episode_count ?? undefined;
+  return {
+    id: Number(item.library_id),
+    title: item.title,
+    tvdbId: item.tvdb_id ?? undefined,
+    tmdbId: item.tmdb_id ?? undefined,
+    path: item.path ?? undefined,
+    year: item.year ?? undefined,
+    overview: undefined,
+    status: item.status ?? undefined,
+    monitored: item.monitored,
+    images: item.poster ? [{ coverType: 'poster', remoteUrl: item.poster }] : [],
+    qualityProfileId: undefined,
+    statistics: {
+      seasonCount: item.season_count ?? undefined,
+      episodeFileCount,
+      episodeCount: totalEpisodeCount,
+      totalEpisodeCount,
+      sizeOnDisk: item.size_on_disk ?? undefined,
+      percentOfEpisodes:
+        episodeFileCount !== undefined && totalEpisodeCount
+          ? (episodeFileCount / totalEpisodeCount) * 100
+          : undefined,
+    },
+  };
+}
+
+/**
+ * v2 LibraryItemDto -> legacy RadarrMovie.
+ * Approximations: `overview` and `qualityProfileId` are not exposed by v2.
+ */
+function mapToMovie(item: LibraryItemDto): RadarrMovie {
+  const movie: RadarrMovie = {
+    id: Number(item.library_id),
+    title: item.title,
+    tmdbId: item.tmdb_id ?? 0,
+    path: item.path ?? undefined,
+    year: item.year ?? undefined,
+    overview: undefined,
+    status: item.status ?? undefined,
+    monitored: item.monitored,
+    hasFile: item.has_file,
+    sizeOnDisk: item.size_on_disk ?? undefined,
+    images: item.poster ? [{ coverType: 'poster', remoteUrl: item.poster }] : [],
+    qualityProfileId: undefined,
+    runtime: item.runtime_minutes ?? undefined,
+  };
+  if (item.collection) {
+    movie.collection = { title: item.collection.name, tmdbId: item.collection.tmdb_id };
+  }
+  return movie;
+}
+
+// ============================================================================
+// API functions — all via $lib/api/client
+// ============================================================================
+
+/**
+ * No v2 aggregate exists, so compose the overview from the two library lists.
+ *
+ * Approximations: `sonarr_connected` / `radarr_connected` are inferred from
+ * whether the corresponding list is non-empty; an empty but configured library
+ * reads as disconnected. Episode totals are summed from the v2 per-series
+ * counts (missing = total - with files); size totals are summed from per-item
+ * `size_on_disk`.
+ */
 export async function fetchLibraryOverview(): Promise<LibraryOverview | null> {
   try {
     arrLoading.set(true);
-    const res = await fetchWithTimeout(`${API_BASE}/library`);
-    if (!res.ok) {
-      if (res.status === 503) {
-        arrError.set('Arr services not configured');
-        return null;
-      }
-      throw new Error(`HTTP ${res.status}`);
-    }
-    const data: LibraryOverview = await res.json();
+    const [seriesList, moviesList] = await Promise.all([
+      get<LibraryListDto>('/api/library/series', withTimeout()),
+      get<LibraryListDto>('/api/library/movies', withTimeout()),
+    ]);
+
+    const series_count = seriesList.items.length;
+    const movie_count = moviesList.items.length;
+    const total_episodes = seriesList.items.reduce(
+      (sum, item) => sum + (item.total_episode_count ?? 0),
+      0,
+    );
+    const episodes_with_files = seriesList.items.reduce(
+      (sum, item) => sum + (item.episode_file_count ?? 0),
+      0,
+    );
+    const movies_with_files = moviesList.items.filter((item) => item.has_file).length;
+    const movies_missing = moviesList.items.filter((item) => !item.has_file).length;
+    const series_size_on_disk = seriesList.items.reduce(
+      (sum, item) => sum + (item.size_on_disk ?? 0),
+      0,
+    );
+    const movies_size_on_disk = moviesList.items.reduce(
+      (sum, item) => sum + (item.size_on_disk ?? 0),
+      0,
+    );
+
+    const data: LibraryOverview = {
+      sonarr_connected: series_count > 0,
+      radarr_connected: movie_count > 0,
+      series_count,
+      movie_count,
+      total_episodes,
+      episodes_with_files,
+      episodes_missing: total_episodes - episodes_with_files,
+      movies_with_files,
+      movies_missing,
+      series_size_on_disk,
+      movies_size_on_disk,
+      total_size_on_disk: series_size_on_disk + movies_size_on_disk,
+    };
     libraryOverview.set(data);
     arrError.set(null);
     return data;
-  } catch (e: any) {
-    arrError.set(e.message);
-    toasts.error(`Library Error: ${e.message}`);
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    arrError.set(message);
+    toasts.error(`Library Error: ${message}`);
     return null;
   } finally {
     arrLoading.set(false);
@@ -163,22 +301,47 @@ export async function fetchLibraryOverview(): Promise<LibraryOverview | null> {
 }
 
 /**
- * Fetch the Sonarr calendar for `days` days starting at `startDate` (default: today).
- * Dates are sent as UTC `YYYY-MM-DD`.
+ * Fetch the calendar for `days` days starting at `startDate` (default today).
+ * The v2 handler parses UTC YYYY-MM-DD in `start` / `end`.
+ *
+ * v2 returns title-level LibraryItemDto rows (sonarr and radarr), not episodes.
+ * Mapped entries therefore approximate `seasonNumber` / `episodeNumber` as 1;
+ * the recovery UI renders these rows without needing real episode numbers.
  */
-export async function fetchCalendar(days: number = 14, startDate: Date = new Date()): Promise<CalendarEntry[]> {
+export async function fetchCalendar(
+  days: number = 14,
+  startDate: Date = new Date(),
+): Promise<CalendarEntry[]> {
   try {
     const start = startDate.toISOString().split('T')[0];
     const endDate = new Date(startDate);
     endDate.setDate(endDate.getDate() + days);
     const end = endDate.toISOString().split('T')[0];
-    const res = await fetchWithTimeout(`${API_BASE}/calendar?start=${start}&end=${end}`);
-    if (!res.ok) return [];
-    const data: CalendarEntry[] = await res.json();
-    calendarEntries.set(data);
-    return data;
-  } catch (e: any) {
-    toasts.error(`Calendar Error: ${e.message}`);
+
+    const data = await get<CalendarDto>('/api/library/calendar', {
+      query: { start, end },
+      signal: AbortSignal.timeout(ARR_TIMEOUT_MS),
+    });
+
+    const entries: CalendarEntry[] = data.items.map((item) => ({
+      id: Number(item.library_id),
+      seriesId: Number(item.library_id),
+      title: item.title,
+      seasonNumber: 1,
+      episodeNumber: 1,
+      airDateUtc: isoFromMillis(item.air_date),
+      hasFile: item.has_file,
+      series: {
+        id: Number(item.library_id),
+        title: item.title,
+        images: item.poster ? [{ coverType: 'poster', remoteUrl: item.poster }] : [],
+      },
+    }));
+    calendarEntries.set(entries);
+    return entries;
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    toasts.error(`Calendar Error: ${message}`);
     return [];
   }
 }
@@ -186,70 +349,129 @@ export async function fetchCalendar(days: number = 14, startDate: Date = new Dat
 /** Not referenced by the 2026-09-02 build (kept from baseline). */
 export async function fetchDiskSpace(): Promise<DiskSpace[]> {
   try {
-    const res = await fetchWithTimeout(`${API_BASE}/storage`);
-    if (!res.ok) return [];
-    const data: DiskSpace[] = await res.json();
-    diskSpaces.set(data);
-    return data;
-  } catch (e: any) {
-    toasts.error(`Storage Error: ${e.message}`);
+    const data = await get<DiskSpaceListDto>('/api/arr/disk-space', withTimeout());
+    const mapped: DiskSpace[] = data.items.map((item) => ({
+      path: item.path,
+      label: undefined,
+      freeSpace: item.free_space,
+      totalSpace: item.total_space,
+    }));
+    diskSpaces.set(mapped);
+    return mapped;
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    toasts.error(`Storage Error: ${message}`);
     return [];
   }
 }
 
+/**
+ * Combined health + status, projected onto { sonarr, radarr }.
+ *
+ * Approximations: v2 aggregates every configured instance and its DTOs do not
+ * identify the kind, so both sides receive the same merged status; `connected`
+ * means the status call succeeded; `start_time` is not exposed; health issues
+ * are not split per kind.
+ */
 export async function fetchArrStatus(): Promise<void> {
   try {
-    const res = await fetchWithTimeout(`${API_BASE}/health`);
-    if (!res.ok) return;
-    const data = await res.json();
-    arrStatus.set(data);
+    const [healthData, statusData] = await Promise.all([
+      get<HealthListDto>('/api/arr/health', withTimeout()).catch(() => null),
+      get<InstanceStatusListDto>('/api/arr/status', withTimeout()).catch(() => null),
+    ]);
+    const connected = statusData !== null && statusData.items.length > 0;
+    const issues = (healthData?.items ?? []).map((h) => ({
+      source: h.source,
+      check_type: h.kind,
+      message: h.message,
+    }));
+    const status: ArrServiceStatus = {
+      connected,
+      version: statusData?.items[0]?.version,
+      start_time: undefined,
+      health_issues: issues,
+    };
+    arrStatus.set({ sonarr: { ...status }, radarr: { ...status } });
   } catch {
-    // silently fail
+    // silently fail, matching legacy behavior
   }
 }
 
-/** Not referenced by the 2026-09-02 build (kept from baseline). */
-export async function fetchMissing(page: number = 1, pageSize: number = 10): Promise<any> {
+/**
+ * Not referenced by the 2026-09-02 build (kept from baseline).
+ * v2 has no paging; page/pageSize are accepted for signature compatibility and
+ * ignored.
+ */
+export async function fetchMissing(
+  page: number = 1,
+  pageSize: number = 10,
+): Promise<WantedListDto | null> {
+  void page;
+  void pageSize;
   try {
-    const res = await fetchWithTimeout(`${API_BASE}/missing?page=${page}&page_size=${pageSize}`);
-    if (!res.ok) return null;
-    return await res.json();
-  } catch (e: any) {
-    toasts.error(`Missing Items Error: ${e.message}`);
+    return await get<WantedListDto>('/api/arr/wanted/missing', withTimeout());
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    toasts.error(`Missing Items Error: ${message}`);
     return null;
   }
 }
 
 export async function fetchAllSeries(): Promise<SonarrSeries[]> {
   try {
-    const res = await fetchWithTimeout(`${API_BASE}/series`);
-    if (!res.ok) return [];
-    return await res.json();
-  } catch (e: any) {
-    toasts.error(`Series Fetch Error: ${e.message}`);
+    const data = await get<LibraryListDto>('/api/library/series', withTimeout());
+    return data.items.map(mapToSeries);
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    toasts.error(`Series Fetch Error: ${message}`);
     return [];
   }
 }
 
 export async function fetchAllMovies(): Promise<RadarrMovie[]> {
   try {
-    const res = await fetchWithTimeout(`${API_BASE}/movies`);
-    if (!res.ok) return [];
-    return await res.json();
-  } catch (e: any) {
-    toasts.error(`Movies Fetch Error: ${e.message}`);
+    const data = await get<LibraryListDto>('/api/library/movies', withTimeout());
+    return data.items.map(mapToMovie);
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    toasts.error(`Movies Fetch Error: ${message}`);
     return [];
   }
 }
 
-export async function fetchHistory(pageSize: number = 20): Promise<any> {
+/** Kept from baseline; v2 history is not paginated, so pageSize is ignored. */
+export async function fetchHistory(
+  pageSize: number = 20,
+): Promise<HistoryListDto | null> {
+  void pageSize;
   try {
-    const res = await fetchWithTimeout(`${API_BASE}/history?page_size=${pageSize}`);
-    if (!res.ok) return null;
-    return await res.json();
-  } catch (e: any) {
-    toasts.error(`History Fetch Error: ${e.message}`);
+    return await get<HistoryListDto>('/api/arr/history', withTimeout());
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    toasts.error(`History Fetch Error: ${message}`);
     return null;
+  }
+}
+
+/**
+ * Episodes come from the v2 detail route instead of the retired episodes route.
+ * Approximation: EpisodeDto has no id, so use a stable composite of
+ * seriesId/season/episode. `overview` is not exposed by v2.
+ */
+export async function fetchEpisodesBySonarrId(seriesId: number): Promise<SonarrEpisode[]> {
+  try {
+    const data = await get<SeriesDetailDto>(`/api/library/series/${seriesId}`, withTimeout());
+    return data.episodes.map((ep: EpisodeDto) => ({
+      id: seriesId * 10000 + ep.season * 100 + ep.episode,
+      seasonNumber: ep.season,
+      episodeNumber: ep.episode,
+      title: ep.title,
+      airDateUtc: isoFromMillis(ep.air_date),
+      hasFile: ep.has_file,
+      overview: undefined,
+    }));
+  } catch {
+    return [];
   }
 }
 
@@ -266,70 +488,51 @@ export function formatDiskSize(bytes: number): string {
 }
 
 export function getSeriesPoster(series: SonarrSeries): string | null {
-  const poster = series.images?.find(i => i.coverType === 'poster');
+  const poster = series.images?.find((i) => i.coverType === 'poster');
   return poster?.remoteUrl || poster?.url || null;
 }
 
 export function getSeriesBanner(series: SonarrSeries): string | null {
-  const banner = series.images?.find(i => i.coverType === 'banner' || i.coverType === 'fanart');
+  const banner = series.images?.find(
+    (i) => i.coverType === 'banner' || i.coverType === 'fanart',
+  );
   return banner?.remoteUrl || banner?.url || null;
 }
 
 export function getMoviePoster(movie: RadarrMovie): string | null {
-  const poster = movie.images?.find(i => i.coverType === 'poster');
+  const poster = movie.images?.find((i) => i.coverType === 'poster');
   return poster?.remoteUrl || poster?.url || null;
 }
 
 // ============================================================================
-// Cross-reference helpers — bridge TMDB ↔ Sonarr/Radarr
+// Cross-reference helpers — bridge TMDB <-> Sonarr/Radarr
 // ============================================================================
 
 const TMDB_IMAGE_BASE = 'https://image.tmdb.org/t/p';
 
-/** Not referenced by the 2026-09-02 build (kept from baseline). Get a TMDB poster URL from a poster path (constructs the path via API lookup) */
-export function tmdbPosterUrl(posterPath: string | null, size: 'w185' | 'w342' | 'w500' = 'w342'): string | null {
+/** Not referenced by the 2026-09-02 build (kept from baseline). */
+export function tmdbPosterUrl(
+  posterPath: string | null,
+  size: 'w185' | 'w342' | 'w500' = 'w342',
+): string | null {
   if (!posterPath) return null;
   return `${TMDB_IMAGE_BASE}/${size}${posterPath}`;
 }
 
-/**
- * Find a Sonarr series in a pre-fetched list. TVDB is the canonical TV identity,
- * so `tvdbId` is matched first; `tmdbId` is only a fallback bridge.
- */
+/** TVDB is canonical; TMDB is only a fallback bridge. */
 export function findSeriesInList(
   allSeries: SonarrSeries[],
   tvdbId: number | null | undefined,
   tmdbId?: number | null,
 ): SonarrSeries | null {
   if (tvdbId) {
-    const byTvdb = allSeries.find(s => s.tvdbId === tvdbId);
+    const byTvdb = allSeries.find((s) => s.tvdbId === tvdbId);
     if (byTvdb) return byTvdb;
   }
-  return (tmdbId && allSeries.find(s => s.tmdbId === tmdbId)) || null;
+  return (tmdbId && allSeries.find((s) => s.tmdbId === tmdbId)) || null;
 }
 
-/** Find a Radarr movie by TMDB ID from a pre-fetched list */
+/** Find a Radarr movie by TMDB ID from a pre-fetched list. */
 export function findMovieInList(allMovies: RadarrMovie[], tmdbId: number): RadarrMovie | null {
-  return allMovies.find(m => m.tmdbId === tmdbId) || null;
-}
-
-/** Fetch Sonarr episodes for a given Sonarr series ID */
-export async function fetchEpisodesBySonarrId(seriesId: number): Promise<SonarrEpisode[]> {
-  try {
-    const res = await fetchWithTimeout(`${API_BASE}/episodes?series_id=${seriesId}`);
-    if (!res.ok) return [];
-    return await res.json();
-  } catch {
-    return [];
-  }
-}
-
-export interface SonarrEpisode {
-  id: number;
-  seasonNumber: number;
-  episodeNumber: number;
-  title?: string;
-  airDateUtc?: string;
-  hasFile: boolean;
-  overview?: string;
+  return allMovies.find((m) => m.tmdbId === tmdbId) || null;
 }

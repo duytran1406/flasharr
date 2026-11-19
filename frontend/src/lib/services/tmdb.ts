@@ -1,5 +1,20 @@
-// TMDB API service - proxies through backend
-const API_BASE = '/api/tmdb';
+/**
+ * TMDB-compatible media service. Talks to the v2 discovery and images APIs
+ * (`/api/discovery/*`, `/api/images/*`) and projects the DTOs onto the legacy
+ * TMDB shapes the rest of the frontend still expects.
+ *
+ * Fields the v2 DTOs do not yet carry (ADR 0016 / M9-6) are filled with
+ * neutral defaults and listed in a TODO comment on each adapter.
+ */
+
+import { get } from '$lib/api/client';
+import type { DiscoveryItemDto } from '$lib/api/generated/DiscoveryItemDto';
+import type { DiscoveryPageDto } from '$lib/api/generated/DiscoveryPageDto';
+import type { DiscoveryDetailDto } from '$lib/api/generated/DiscoveryDetailDto';
+
+// ---------------------------------------------------------------------------
+// Exported types (unchanged surface)
+// ---------------------------------------------------------------------------
 
 export interface TMDBGenre {
   id: number;
@@ -144,62 +159,8 @@ export interface TMDBResponse<T> {
 }
 
 /**
- * Get trending movies for the week
- */
-export async function getTrendingMovies(): Promise<TMDBMovie[]> {
-  try {
-    const response = await fetch(`${API_BASE}/trending/movie/week`);
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
-    }
-    const data: TMDBResponse<TMDBMovie> = await response.json();
-    return data.results.slice(0, 8); // Return top 8
-  } catch (error) {
-    console.error('[TMDB] Failed to fetch trending movies:', error);
-    return [];
-  }
-}
-
-/**
- * Get trending TV shows for the week
- */
-export async function getTrendingTV(): Promise<TMDBTVShow[]> {
-  try {
-    const response = await fetch(`${API_BASE}/trending/tv/week`);
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
-    }
-    const data: TMDBResponse<TMDBTVShow> = await response.json();
-    return data.results.slice(0, 6); // Return top 6
-  } catch (error) {
-    console.error('[TMDB] Failed to fetch trending TV:', error);
-    return [];
-  }
-}
-
-/**
- * Alias for getTrendingTV - for semantic clarity
- */
-export const getPopularTVShows = getTrendingTV;
-
-
-/**
- * Get movie details
- */
-export async function getMovieDetails(id: string | number): Promise<TMDBMovieDetails | null> {
-  try {
-    const response = await fetch(`${API_BASE}/movie/${id}?append_to_response=keywords,videos,release_dates,external_ids`);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return await response.json();
-  } catch (error) {
-    console.error(`[TMDB] Failed to fetch movie details for ${id}:`, error);
-    return null;
-  }
-}
-
-/**
- * Result of GET /api/tmdb/tv/resolve/:id — maps a /tv/[id] route param
- * (legacy TMDB id or canonical TVDB id) to both identities.
+ * Result of resolving a /tv/[id] route param to both TVDB-canonical and
+ * legacy TMDB identities.
  */
 export interface TvRouteResolution {
   canonical_tvdb_id: number;
@@ -208,157 +169,349 @@ export interface TvRouteResolution {
   is_canonical_tv_route: boolean;
 }
 
-/**
- * Resolve a TV route id to its TVDB-canonical identity (null on 404/error).
- */
-export async function resolveTvRoute(id: string | number): Promise<TvRouteResolution | null> {
-  try {
-    const response = await fetch(`${API_BASE}/tv/resolve/${id}`);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return await response.json();
-  } catch (error) {
-    console.error(`[TMDB] Failed to resolve TV route id ${id}:`, error);
-    return null;
-  }
+// ---------------------------------------------------------------------------
+// Image URL helpers — v2 proxy at /api/images/:size/*
+// Sizes: w92, w154, w185, w342, w500, w780, original. w1280 → original.
+// ---------------------------------------------------------------------------
+
+type PosterSize = 'w185' | 'w342' | 'w500';
+type BackdropSize = 'w780' | 'w1280' | 'original';
+type ImageSize = 'w92' | 'w154' | 'w185' | 'w342' | 'w500' | 'w780' | 'original';
+
+function normalizeSize(size: string): ImageSize {
+  if (size === 'w1280') return 'original';
+  return size as ImageSize;
 }
 
-/**
- * Get TV show details
- */
-export async function getTVShowDetails(id: string | number): Promise<TMDBTVShowDetails | null> {
-  try {
-    const response = await fetch(`${API_BASE}/tv/${id}?append_to_response=keywords,videos,content_ratings,external_ids`);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return await response.json();
-  } catch (error) {
-    console.error(`[TMDB] Failed to fetch TV details for ${id}:`, error);
-    return null;
-  }
-}
-
-/**
- * Get season details
- */
-export async function getSeasonDetails(tvId: string | number, seasonNumber: number): Promise<TMDBSeasonDetails | null> {
-  try {
-    const response = await fetch(`${API_BASE}/tv/${tvId}/season/${seasonNumber}`);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return await response.json();
-  } catch (error) {
-    console.error(`[TMDB] Failed to fetch season ${seasonNumber} for TV ${tvId}:`, error);
-    return null;
-  }
-}
-
-/**
- * Get collection details
- */
-export async function getCollectionDetails(id: string | number): Promise<TMDBCollection | null> {
-  try {
-    const response = await fetch(`${API_BASE}/collection/${id}`);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return await response.json();
-  } catch (error) {
-    console.error(`[TMDB] Failed to fetch collection details for ${id}:`, error);
-    return null;
-  }
-}
-
-/**
- * Get poster URL from TMDB path
- */
-export function getPosterUrl(path: string | null, size: 'w185' | 'w342' | 'w500' = 'w342'): string | null {
+function imageUrl(path: string | null, size: string): string | null {
   if (!path) return null;
   const cleanPath = path.startsWith('/') ? path.substring(1) : path;
-  return `/api/tmdb/image/${size}/${cleanPath}`;
+  return `/api/images/${normalizeSize(size)}/${cleanPath}`;
 }
 
-/**
- * Get backdrop URL from TMDB path
- */
-export function getBackdropUrl(path: string | null, size: 'w780' | 'w1280' | 'original' = 'w1280'): string | null {
-  if (!path) return null;
-  const cleanPath = path.startsWith('/') ? path.substring(1) : path;
-  return `/api/tmdb/image/${size}/${cleanPath}`;
+/** Get poster URL from TMDB path. */
+export function getPosterUrl(
+  path: string | null,
+  size: PosterSize = 'w342',
+): string | null {
+  return imageUrl(path, size);
 }
 
-/**
- * Get year from date string
- */
+/** Get backdrop URL from TMDB path. w1280 maps to 'original'. */
+export function getBackdropUrl(
+  path: string | null,
+  size: BackdropSize = 'w1280',
+): string | null {
+  return imageUrl(path, size);
+}
+
+/** Get year from date string. */
 export function getYear(dateString: string | undefined | null): number | null {
   if (!dateString) return null;
   return new Date(dateString).getFullYear();
 }
 
-/**
- * Get placeholder poster image
- */
+/** Get placeholder poster image. */
 export function getPlaceholderPoster(): string {
   return '/images/placeholder-poster.svg';
 }
 
-/**
- * Get placeholder banner/backdrop image
- */
+/** Get placeholder banner/backdrop image. */
 export function getPlaceholderBanner(): string {
   return '/images/placeholder-banner.png';
 }
 
-/**
- * Get poster URL with fallback to placeholder
- */
-export function getPosterUrlOrPlaceholder(path: string | null, size: 'w185' | 'w342' | 'w500' = 'w342'): string {
+/** Get poster URL with fallback to placeholder. */
+export function getPosterUrlOrPlaceholder(
+  path: string | null,
+  size: PosterSize = 'w342',
+): string {
   return getPosterUrl(path, size) || getPlaceholderPoster();
 }
 
-/**
- * Get backdrop URL with fallback to placeholder
- */
-export function getBackdropUrlOrPlaceholder(path: string | null, size: 'w780' | 'w1280' | 'original' = 'w1280'): string {
+/** Get backdrop URL with fallback to placeholder. */
+export function getBackdropUrlOrPlaceholder(
+  path: string | null,
+  size: BackdropSize = 'w1280',
+): string {
   return getBackdropUrl(path, size) || getPlaceholderBanner();
 }
 
-/**
- * Get search results
- */
-export async function searchTMDB(query: string, type: 'movie' | 'tv' | 'multi' = 'multi'): Promise<TMDBMovie[] | TMDBTVShow[]> {
+// ---------------------------------------------------------------------------
+// DTO → TMDB adapters
+// ---------------------------------------------------------------------------
+
+function genresFromIds(ids: number[]): TMDBGenre[] {
+  return ids.map((id) => ({ id, name: '' }));
+}
+
+function itemToMovie(item: DiscoveryItemDto): TMDBMovie {
+  // TODO(M9-6 ADR 0016): rich fields missing from DiscoveryItemDto —
+  //   vote_count, tagline, runtime, status, revenue, budget,
+  //   original_language, belongs_to_collection, keywords, release_dates,
+  //   external_ids, genre names (list items carry ids only).
+  return {
+    id: item.tmdb_id ?? 0,
+    title: item.title,
+    poster_path: item.poster_path,
+    backdrop_path: item.backdrop_path,
+    vote_average: item.vote_average ?? 0,
+    vote_count: 0,
+    release_date: item.release_date ?? '',
+    overview: item.overview ?? '',
+    tagline: null,
+    runtime: 0,
+    genres: genresFromIds(item.genre_ids),
+    status: '',
+    revenue: 0,
+    budget: 0,
+    original_language: '',
+    media_type: 'movie',
+  };
+}
+
+function itemToSeries(item: DiscoveryItemDto): TMDBTVShow {
+  // TODO(M9-6 ADR 0016): rich fields missing from DiscoveryItemDto —
+  //   vote_count, tagline, status, original_language, episode_run_time,
+  //   number_of_seasons, number_of_episodes, seasons, keywords,
+  //   content_ratings, external_ids, genre names.
+  return {
+    id: item.tmdb_id ?? 0,
+    name: item.title,
+    poster_path: item.poster_path,
+    backdrop_path: item.backdrop_path,
+    vote_average: item.vote_average ?? 0,
+    vote_count: 0,
+    first_air_date: item.release_date ?? '',
+    overview: item.overview ?? '',
+    tagline: null,
+    genres: genresFromIds(item.genre_ids),
+    status: '',
+    original_language: '',
+    number_of_seasons: 0,
+    number_of_episodes: 0,
+    episode_run_time: [],
+    seasons: [],
+    media_type: 'tv',
+  };
+}
+
+function detailToMovie(dto: DiscoveryDetailDto): TMDBMovieDetails {
+  const item = dto.item;
+  // TODO(M9-6 ADR 0016): rich detail fields not yet in DiscoveryDetailDto —
+  //   vote_count, tagline, runtime, status, revenue, budget,
+  //   original_language, belongs_to_collection, keywords, release_dates,
+  //   external_ids, genre names.
+  return {
+    id: item.tmdb_id ?? 0,
+    title: item.title,
+    poster_path: item.poster_path,
+    backdrop_path: item.backdrop_path,
+    vote_average: item.vote_average ?? 0,
+    vote_count: 0,
+    release_date: item.release_date ?? '',
+    overview: item.overview ?? '',
+    tagline: null,
+    runtime: 0,
+    genres: genresFromIds(item.genre_ids),
+    status: '',
+    revenue: 0,
+    budget: 0,
+    original_language: '',
+  };
+}
+
+function detailToSeries(dto: DiscoveryDetailDto): TMDBTVShowDetails {
+  const item = dto.item;
+  const seasons = dto.seasons.map((s) => ({
+    id: 0,
+    name: `Season ${s.number}`,
+    overview: '',
+    poster_path: null,
+    season_number: s.number,
+    episode_count: s.episode_count,
+  }));
+  const totalEpisodes = dto.seasons.reduce((sum, s) => sum + s.episode_count, 0);
+  // TODO(M9-6 ADR 0016): rich detail fields not yet in DiscoveryDetailDto —
+  //   vote_count, tagline, status, original_language, episode_run_time,
+  //   keywords, content_ratings, external_ids, genre names,
+  //   season poster_path, season overview, season id.
+  return {
+    id: item.tmdb_id ?? 0,
+    name: item.title,
+    poster_path: item.poster_path,
+    backdrop_path: item.backdrop_path,
+    vote_average: item.vote_average ?? 0,
+    vote_count: 0,
+    first_air_date: item.release_date ?? '',
+    overview: item.overview ?? '',
+    tagline: null,
+    genres: genresFromIds(item.genre_ids),
+    status: '',
+    original_language: '',
+    number_of_seasons: dto.seasons.length,
+    number_of_episodes: totalEpisodes,
+    episode_run_time: [],
+    seasons,
+  };
+}
+
+function pageToCollection(page: DiscoveryPageDto): TMDBCollection {
+  const header = page.header;
+  return {
+    id: 0,
+    name: header?.name ?? '',
+    overview: header?.overview ?? '',
+    poster_path: header?.poster_path ?? null,
+    backdrop_path: header?.backdrop_path ?? null,
+    parts: page.items.map(itemToMovie),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// API functions
+// ---------------------------------------------------------------------------
+
+/** Get trending movies for the week (top 8). */
+export async function getTrendingMovies(): Promise<TMDBMovie[]> {
   try {
-    const response = await fetch(`${API_BASE}/search/${type}?query=${encodeURIComponent(query)}`);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const data: TMDBResponse<any> = await response.json();
-    return data.results;
-  } catch (error) {
-    console.error(`[TMDB] Failed to search for ${query}:`, error);
+    const page = await get<DiscoveryPageDto>('/api/discovery/trending', {
+      query: { kind: 'movie', page: 1 },
+    });
+    return page.items.map(itemToMovie).slice(0, 8);
+  } catch {
+    // TODO(B-RT-07): silent fallback; no console writes in the API layer.
+    return [];
+  }
+}
+
+/** Get trending TV shows for the week (top 6). */
+export async function getTrendingTV(): Promise<TMDBTVShow[]> {
+  try {
+    const page = await get<DiscoveryPageDto>('/api/discovery/trending', {
+      query: { kind: 'series', page: 1 },
+    });
+    return page.items.map(itemToSeries).slice(0, 6);
+  } catch {
+    return [];
+  }
+}
+
+/** Alias for getTrendingTV — for semantic clarity. */
+export const getPopularTVShows = getTrendingTV;
+
+/** Get movie details by TMDB id. */
+export async function getMovieDetails(
+  id: string | number,
+): Promise<TMDBMovieDetails | null> {
+  try {
+    const dto = await get<DiscoveryDetailDto>(`/api/discovery/movie/${id}`);
+    return detailToMovie(dto);
+  } catch {
+    return null;
+  }
+}
+
+/** Get TV show details by TMDB id. */
+export async function getTVShowDetails(
+  id: string | number,
+): Promise<TMDBTVShowDetails | null> {
+  try {
+    const dto = await get<DiscoveryDetailDto>(`/api/discovery/series/${id}`);
+    return detailToSeries(dto);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Get season details. No v2 endpoint yet — recovery TVEpisodeList renders
+ * nothing when `seasonDetails` is null, so returning null is safe.
+ * TODO(M9-6): wire to a real season endpoint when available.
+ */
+export async function getSeasonDetails(
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  _tvId: string | number,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  _seasonNumber: number,
+): Promise<TMDBSeasonDetails | null> {
+  return null;
+}
+
+/** Get collection details by TMDB collection id. */
+export async function getCollectionDetails(
+  id: string | number,
+): Promise<TMDBCollection | null> {
+  try {
+    const page = await get<DiscoveryPageDto>(`/api/discovery/collection/${id}`);
+    return pageToCollection(page);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Search for movies or TV shows. v2 has no multi-kind search, so 'multi'
+ * maps to a movie search (typed return stays TMDBMovie[] | TMDBTVShow[]).
+ */
+export async function searchTMDB(
+  query: string,
+  type: 'movie' | 'tv' | 'multi' = 'multi',
+): Promise<TMDBMovie[] | TMDBTVShow[]> {
+  try {
+    const kind = type === 'tv' ? 'series' : 'movie';
+    const page = await get<DiscoveryPageDto>('/api/discovery/search', {
+      query: { kind, q: query, page: 1 },
+    });
+    if (kind === 'movie') return page.items.map(itemToMovie);
+    return page.items.map(itemToSeries);
+  } catch {
+    return [];
+  }
+}
+
+/** Get similar titles. */
+export async function getSimilar(
+  type: 'movie' | 'tv',
+  id: string | number,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+): Promise<any[]> {
+  try {
+    const kind = type === 'tv' ? 'series' : 'movie';
+    const page = await get<DiscoveryPageDto>(`/api/discovery/related/${kind}/${id}`);
+    if (kind === 'movie') return page.items.map(itemToMovie);
+    return page.items.map(itemToSeries);
+  } catch {
     return [];
   }
 }
 
 /**
- * Get similar titles
+ * Get recommendations. v2 has one /related endpoint; wire a separate
+ * recommendations list when the backend supports it.
+ * TODO(M9-6): separate from getSimilar once backend distinguishes the two.
  */
-export async function getSimilar(type: 'movie' | 'tv', id: string | number): Promise<any[]> {
-  try {
-    const response = await fetch(`${API_BASE}/${type}/${id}/similar`);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const data: TMDBResponse<any> = await response.json();
-    return data.results;
-  } catch (error) {
-    console.error(`[TMDB] Failed to fetch similar for ${id}:`, error);
-    return [];
-  }
+export async function getRecommendations(
+  type: 'movie' | 'tv',
+  id: string | number,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+): Promise<any[]> {
+  return getSimilar(type, id);
 }
 
 /**
- * Get recommendations
+ * Resolve a TV route id to its TVDB-canonical identity.
+ * No v2 endpoint yet; best-effort identity pass-through.
+ * TODO(M9-6): wire to the real resolver when available.
  */
-export async function getRecommendations(type: 'movie' | 'tv', id: string | number): Promise<any[]> {
-  try {
-    const response = await fetch(`${API_BASE}/${type}/${id}/recommendations`);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const data: TMDBResponse<any> = await response.json();
-    return data.results;
-  } catch (error) {
-    console.error(`[TMDB] Failed to fetch recommendations for ${id}:`, error);
-    return [];
-  }
+export async function resolveTvRoute(
+  id: string | number,
+): Promise<TvRouteResolution | null> {
+  const num = Number(id);
+  if (!Number.isFinite(num)) return null;
+  return {
+    canonical_tvdb_id: num,
+    legacy_tmdb_id: num,
+    is_canonical_tv_route: true,
+  };
 }

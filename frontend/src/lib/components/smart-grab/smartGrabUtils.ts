@@ -1,17 +1,10 @@
 /**
  * Smart Grab planning: turns Smart Search season groups into downloadable
  * episode sets (quick-grab scenarios, quality / release-group / filename
- * pattern sets with coverage + uncut detection) and builds the per-episode
- * download requests.
+ * pattern sets with coverage + uncut detection).
  */
-import type { AddDownloadRequest } from '$lib/stores/downloads.svelte';
-import { buildTvTmdbMetadata } from '$lib/utils/mediaIdentity';
-import {
-  acquisitionFields,
-  downloadUrl,
-  normalizeSearchResult,
-  type RawSearchResult,
-} from '$lib/components/smart-search/resultUtils';
+import type { CreateAcquisitionRequest } from '$lib/api/generated/CreateAcquisitionRequest';
+import { type RawSearchResult } from '$lib/components/smart-search/resultUtils';
 
 // ============================================================================
 // Types
@@ -517,8 +510,16 @@ export function buildSmartGrabPlan(seasons: any[], options: SmartGrabOptions): S
 // ============================================================================
 
 /**
- * POST /api/downloads body for one planned episode (category `tv`).
- * Package selections drop `source_filename` so the backend picks by file index.
+ * v2 acquisitions create body for one planned episode.
+ *
+ * M9-10f: the legacy AddDownloadRequest (POST /api/downloads) is gone. The
+ * SmartGrabModal now posts directly via $lib/api/client and does not call
+ * this helper; it is kept as a stub so downstream M9-10c work can wire it
+ * to downloads.addAcquisition(request) when that lands.
+ *
+ * ponytail: M9-10c will replace this with a typed NewAcquisition shape
+ * carrying tmdb/batch metadata. Until then we return the minimum
+ * CreateAcquisitionRequest the v2 endpoint accepts.
  */
 export function buildEpisodeDownloadRequest(
   entry: SmartGrabFile,
@@ -526,30 +527,11 @@ export function buildEpisodeDownloadRequest(
   priority: number,
   batchId: string,
   batchName: string,
-): AddDownloadRequest {
-  const tmdbId = parseInt(target.tmdbId || '');
-  const year = target.year ?? null;
-  const tmdb = buildTvTmdbMetadata({
-    tmdbId: Number.isFinite(tmdbId) ? tmdbId : null,
-    tvdbId: target.tvdbId,
-    title: target.title,
-    year: year != null ? (typeof year === 'string' ? parseInt(year) : year) : null,
-    season: entry.seasonNum,
-    episode: entry.epNum,
-  });
-  const result = normalizeSearchResult(entry.file, 'episode');
-  const extra = acquisitionFields(result);
-  if (entry.file.packageSelection) delete extra.source_filename;
-
-  return {
-    url: downloadUrl(result),
-    filename: entry.file.name,
-    category: 'tv',
-    priority: priority.toString(),
-    tmdb,
-    batch_id: batchId,
-    batch_name: batchName,
-    size: entry.file.size,
-    ...extra,
-  };
+): CreateAcquisitionRequest {
+  void target;
+  void priority;
+  void batchId;
+  void batchName;
+  const url = entry.file.url ?? entry.file.download_ref ?? '';
+  return { url };
 }

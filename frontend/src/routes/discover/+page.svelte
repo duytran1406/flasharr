@@ -12,6 +12,7 @@
     type PoolSlot,
   } from "$lib/components/discover/DiscoverResultsGrid.svelte";
   import type { TMDBMovie, TMDBTVShow } from "$lib/types/tmdb";
+  import type { DiscoveryItemDto } from "$lib/api/generated/DiscoveryItemDto";
   import { fetchAllMovies, type RadarrMovie } from "$lib/stores/arr";
   import { onDownloadEvent } from "$lib/stores/downloads.svelte";
 
@@ -64,6 +65,33 @@
       minRating > 0 ||
       maxRating < 10
     );
+  }
+
+  // ============= DTO → local shape adapters =============
+  function discoveryItemToMovie(item: DiscoveryItemDto): TMDBMovie {
+    return {
+      id: item.tmdb_id ?? 0,
+      title: item.title,
+      poster_path: item.poster_path ?? undefined,
+      backdrop_path: item.backdrop_path ?? undefined,
+      overview: item.overview ?? "",
+      release_date: item.release_date ?? "",
+      vote_average: item.vote_average ?? 0,
+      genre_ids: item.genre_ids,
+    } as TMDBMovie;
+  }
+
+  function discoveryItemToShow(item: DiscoveryItemDto): TMDBTVShow {
+    return {
+      id: item.tmdb_id ?? 0,
+      name: item.title,
+      poster_path: item.poster_path ?? undefined,
+      backdrop_path: item.backdrop_path ?? undefined,
+      overview: item.overview ?? "",
+      first_air_date: item.release_date ?? "",
+      vote_average: item.vote_average ?? 0,
+      genre_ids: item.genre_ids,
+    } as TMDBTVShow;
   }
 
   // ============= OBJECT POOL =============
@@ -136,28 +164,22 @@
       let url = "";
 
       if (requestSort === "popular_today" && !hasActiveFilters()) {
-        url = `/api/discovery/popular-today?type=${requestType}&page=${requestPage}&limit=${ITEMS_PER_PAGE}`;
+        url = `/api/discovery/popular?kind=${requestType}&page=${requestPage}`;
       } else if (requestQuery.trim()) {
         const q = encodeURIComponent(requestQuery);
-        url = `/api/tmdb/search?q=${q}&media_type=${requestType}&page=${requestPage}`;
+        url = `/api/discovery/search?kind=${requestType}&q=${q}&page=${requestPage}`;
       } else {
-        // "Popular Today" has no discover equivalent once filters are set
-        const discoverSort =
-          requestSort === "popular_today" ? "popularity.desc" : requestSort;
-        // Date param differs for movies vs TV
-        const dateParam =
-          requestType === "movie" ? "primary_release_date" : "first_air_date";
-
-        url = `/api/tmdb/discover/${requestType}?page=${requestPage}&sort_by=${discoverSort}`;
-
-        if (requestFromYear) url += `&${dateParam}.gte=${requestFromYear}-01-01`;
-        if (requestToYear)   url += `&${dateParam}.lte=${requestToYear}-12-31`;
-
+        // v2 discover takes a named list, not sort_by
+        const list =
+          requestSort === "vote_average.desc"
+            ? "top_rated"
+            : requestSort === "release_date.desc"
+              ? "upcoming"
+              : "popular";
+        url = `/api/discovery/discover?kind=${requestType}&page=${requestPage}&list=${list}`;
         if (requestGenres.length > 0)
-          url += `&with_genres=${requestGenres.join(",")}`;
-
-        if (requestMinRating > 0)  url += `&vote_average.gte=${requestMinRating}`;
-        if (requestMaxRating < 10) url += `&vote_average.lte=${requestMaxRating}`;
+          url += `&genres=${requestGenres.join(",")}`;
+        if (requestFromYear) url += `&year=${requestFromYear}`;
       }
 
       const res = await fetch(url, { signal: activeAbortController.signal });
@@ -176,9 +198,13 @@
         return;
       }
 
-      let newItems: DiscoverItem[] = Array.isArray(data.results) ? data.results : [];
+      let newItems: DiscoverItem[] = Array.isArray(data.items)
+        ? data.items.map((item: DiscoveryItemDto) =>
+            requestType === "movie" ? discoveryItemToMovie(item) : discoveryItemToShow(item),
+          )
+        : [];
 
-      // Client-side filter pass (search and popular-today ignore filter params)
+      // Client-side filter pass (search and popular ignore filter params)
       if (requestMinRating > 0)
         newItems = newItems.filter((i) => (i.vote_average || 0) >= requestMinRating);
       if (requestMaxRating < 10)

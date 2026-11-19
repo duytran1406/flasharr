@@ -8,6 +8,8 @@
  * camelCase keys, so they are typed loosely.
  */
 
+import type { SearchRowDto } from '$lib/api/generated/SearchRowDto';
+
 // ============================================================================
 // Types
 // ============================================================================
@@ -499,4 +501,84 @@ export function availableSourceTabs(response: any): Array<[SourceFilter, string]
     ['debrid', 'TorBox'],
   ];
   return tabs.filter(([id]) => id === 'best' || id === 'all' || (counts[id] ?? 0) > 0);
+}
+
+// ============================================================================
+// v2 Search API Adapter (M9-10f)
+// ============================================================================
+
+/**
+ * Adapter gaps (v2 SearchRowDto → legacy RawSearchResult):
+ * - quality: v2 uses CoverageDto (movie/episodes/season_pack), not a quality score.
+ *   We map coverage kind to a quality hint; real quality comes from release name parsing.
+ * - score/total_score/inspection_score: v2 has no scoring. We set to 0; ranking falls back to name/seeders.
+ * - resolution/match_type/quality_name: not in v2. Set to undefined or inferred from name.
+ * - download_ref: v2 uses candidate IDs, not download refs. We use the first candidate ID as download_ref.
+ * - provider/provider_id/indexer: v2 has sources[] (source IDs), not provider details. We join sources.
+ * - info_hash/file_idx/sources: not directly in v2. Set to undefined.
+ * - origin_provider/origin_indexer: not in v2. Set to undefined.
+ * - behavior_hints: not in v2. Set to undefined.
+ * - vietsub/vietdub/hdr/dolby_vision: inferred from name by normalizeSearchResult.
+ * - packageSelection/coveredEpisodes: v2 season_pack coverage doesn't list episodes. Set to undefined.
+ */
+
+export function adaptSearchRowToRaw(row: SearchRowDto): RawSearchResult {
+  const candidateId = row.candidates[0];
+  const sourcesJoined = row.sources.join(',');
+
+  return {
+    name: row.name,
+    url: undefined,
+    size: row.size_bytes ?? undefined,
+    score: 0,
+    total_score: 0,
+    quality: row.quality.toString(),
+    quality_name: row.quality.toString(),
+    resolution: undefined,
+    match_type: undefined,
+    result_source: sourcesJoined,
+    provider: sourcesJoined,
+    provider_id: sourcesJoined,
+    indexer: undefined,
+    seeders: row.seeders ?? undefined,
+    leechers: undefined,
+    info_hash: undefined,
+    download_ref: candidateId,
+    origin_provider: undefined,
+    origin_indexer: undefined,
+    cached: row.cache.kind === 'cached',
+    availability: row.cache.kind,
+    file_idx: undefined,
+    sources: row.sources,
+    behavior_hints: undefined,
+    inspection_score: 0,
+    vietsub: undefined,
+    vietdub: undefined,
+    hdr: undefined,
+    dolby_vision: undefined,
+    packageSelection: undefined,
+    coveredEpisodes: undefined,
+  };
+}
+
+/**
+ * Group v2 SearchRowDto[] by coverage kind into the legacy response shape.
+ * This is a stub that returns empty groups; the full implementation would
+ * reconstruct seasons/episodes from coverage metadata, but v2 doesn't provide
+ * episode-level grouping. The recovery UI will show flat results instead.
+ */
+export function groupSearchRowsToLegacyResponse(rows: SearchRowDto[]): {
+  seasons: never[];
+  groups: Array<{ files: RawSearchResult[] }>;
+  total_found: number;
+} {
+  const files = rows.map(adaptSearchRowToRaw);
+
+  // v2 doesn't provide season/episode structure; return flat groups
+  // The recovery UI will show movie-style results instead of TV episode groups
+  return {
+    seasons: [],
+    groups: files.length > 0 ? [{ files }] : [],
+    total_found: files.length,
+  };
 }

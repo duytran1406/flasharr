@@ -21,6 +21,9 @@
     findMovieInList,
     type RadarrMovie,
   } from "$lib/stores/arr";
+  import { post } from "$lib/api/client";
+  import { ApiError } from "$lib/api/errors";
+  import type { CommandTicketDto } from "$lib/api/generated/CommandTicketDto";
 
   const movieId = $derived(page.params.id as string);
 
@@ -95,28 +98,23 @@
     if (!movie || addingToLibrary) return;
     addingToLibrary = true;
     try {
-      const resp = await fetch("/api/arr/movies/add", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tmdb_id: Number(movieId) }),
+      const ticket = await post<CommandTicketDto>("/api/library/movies", {
+        tmdb_id: Number(movieId),
       });
-      if (resp.ok) {
-        const data = await resp.json();
-        toasts.success(`"${movie.title}" added to Radarr library`);
-        // Mark as in-library optimistically so the button disappears
-        libraryMovie = {
-          id: data.arr_id,
-          title: movie.title,
-          tmdb_id: Number(movieId),
-        } as any;
-      } else if (resp.status === 409) {
+      toasts.success(`"${movie.title}" added to Radarr library`);
+      // Mark as in-library optimistically so the button disappears
+      libraryMovie = {
+        id: Number(ticket.id),
+        title: movie.title,
+        tmdb_id: Number(movieId),
+      } as any;
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "conflict") {
         toasts.info(`"${movie.title}" is already in your Radarr library`);
       } else {
-        const text = await resp.text();
-        toasts.error(`Failed to add to library: ${text}`);
+        const message = e instanceof Error ? e.message : String(e);
+        toasts.error(`Failed to add to library: ${message}`);
       }
-    } catch {
-      toasts.error("Network error — could not reach server");
     } finally {
       addingToLibrary = false;
     }
