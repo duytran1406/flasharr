@@ -191,7 +191,12 @@ pub async fn actions(
     match (request.hashes, request.filter) {
         (Some(hashes), _) => {
             for qualified in hashes {
-                let Some((instance_id, hash)) = qualified.split_once(':') else {
+                // Instance ids are plugin-qualified (`qbittorrent:<id>`) and
+                // contain a colon. Info hashes never do, so the split point is
+                // the last colon — `split_once` (first colon) would misparse
+                // `qbittorrent:578934c1…:a44881b…` as instance `qbittorrent`
+                // and hash `578934c1…:a44881b…`, which is never a real row.
+                let Some((instance_id, hash)) = qualified.rsplit_once(':') else {
                     errors.push(ErrorItem {
                         hash: qualified.clone(),
                         code: "bad_request".into(),
@@ -539,6 +544,22 @@ mod tests {
         );
         assert_eq!(magnet_info_hash("magnet:?dn=no-hash"), "");
         assert_eq!(magnet_info_hash("not a magnet"), "");
+    }
+
+    #[test]
+    fn qualified_hashes_split_on_the_last_colon() {
+        // Instance ids are plugin-qualified and contain a colon, so the
+        // split point must be the last colon. Info hashes never contain
+        // colons, so `rsplit_once` is unambiguous.
+        let q = "qbittorrent:578934c1:a44881b97ce587f4a0c7be3104b4b70c50144a64";
+        let (instance, hash) = q.rsplit_once(':').unwrap();
+        assert_eq!(instance, "qbittorrent:578934c1");
+        assert_eq!(hash, "a44881b97ce587f4a0c7be3104b4b70c50144a64");
+        // A bare hash (no instance prefix) has no colon and is rejected by
+        // the handler, not silently misparsed.
+        assert!("a44881b97ce587f4a0c7be3104b4b70c50144a64"
+            .rsplit_once(':')
+            .is_none());
     }
 
     #[test]
