@@ -240,6 +240,35 @@ impl AppState {
         })
     }
 
+    /// The library manager for one kind, for the write routes (ADR 0013).
+    ///
+    /// `None` when this build has no instance of that kind; the caller turns
+    /// that into a 503 naming the missing app.
+    pub fn library_manager(
+        &self,
+        kind: flasharr_core::ports::LibraryKind,
+    ) -> Option<Arc<dyn flasharr_core::ports::LibraryManager>> {
+        self.config
+            .as_ref()?
+            .registry
+            .library_managers()
+            .into_iter()
+            .find(|manager| manager.kind() == kind)
+    }
+
+    /// The library admin for one kind, for the instance-level routes.
+    pub fn library_admin(
+        &self,
+        kind: flasharr_core::ports::LibraryKind,
+    ) -> Option<Arc<dyn flasharr_core::ports::LibraryAdmin>> {
+        self.config
+            .as_ref()?
+            .registry
+            .library_admins()
+            .into_iter()
+            .find(|admin| admin.kind() == kind)
+    }
+
     /// The settings and plugin services, or `503 unavailable` when this state
     /// was built without them.
     pub fn config(&self) -> Result<&ConfigServices, ApiError> {
