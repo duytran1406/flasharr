@@ -1104,7 +1104,7 @@ choice, not as blockers.
 qBittorrent instance, built natively and borrowing design ideas from qui.
 Cross-seed, automations and backups are non-goals.
 
-**Staging acceptance (build `58b8e8f`, API-key auth deployed):**
+**Staging acceptance (build `bd3c285`, API-key auth deployed):**
 
 | Scenario | Result | Evidence |
 |---|---|---|
@@ -1143,7 +1143,7 @@ mirror loop that consumed it. The per-hash tracker host comes from
 facet stays unpopulated (0 trackers) until a follow-up pass resolves hosts
 per hash.
 
-**Bulk-action hash parsing fix (commit `3b2e17f`):** `split_once(':')` in
+**Bulk-action hash parsing fix (commit `1383e75`):** `split_once(':')` in
 the actions handler split on the first colon, but instance ids are
 plugin-qualified (`qbittorrent:<id>`) and contain a colon. A real probe
 payload `qbittorrent:578934c1…:a44881b…` was misparsed as instance
@@ -1152,7 +1152,7 @@ payload `qbittorrent:578934c1…:a44881b…` was misparsed as instance
 — info hashes never contain colons, so the last colon is the unambiguous
 split point. Regression test added.
 
-**Page initial-load fix (commit `3b2e17f`):** `onMount` in `+page.svelte`
+**Page initial-load fix (commit `1383e75`):** `onMount` in `+page.svelte`
 was calling `loadInstances().then(connectLive)` and `load()` in parallel.
 When the WS connected, its `resync` triggered a second HTTP `load()`,
 producing two `/api/torrents` requests in the first seconds of page life.
@@ -1181,7 +1181,7 @@ symbol for `Box<dyn CloneService<…>>`). Tests run with
 - `47b00d9` descriptor test matches optional password and api_key field
 - `1383e75` bulk-action hash parsing (`rsplit_once`) + page initial load
 - `cbb2e44` page connects to live WS view; probe quiet-window hardening
-- `58b8e8f` ClientMessage.ts import + page live-wiring no longer self-kills ← **HEAD, deployed, 18/18 PASS**
+- `bd3c285` ClientMessage.ts import + page live-wiring no longer self-kills ← **HEAD, deployed, 18/18 PASS**
 
 **Documented follow-ups (not blocking closure):**
 
@@ -1196,7 +1196,7 @@ symbol for `Box<dyn CloneService<…>>`). Tests run with
    a runtime defect.
 
 **Milestone status:** M6 is closed. 18/18 acceptance scenarios pass on
-staging at `58b8e8f`. 1300 Rust tests pass. 133 frontend tests pass.
+staging at `bd3c285`. 1300 Rust tests pass. 133 frontend tests pass.
 Frontend build succeeds. Clippy/fmt clean. Production unchanged.
 
 ### M6 kickoff (M6-0), 2026-11-18
