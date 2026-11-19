@@ -1394,3 +1394,32 @@ Recorded as follow-ups for a later milestone, not M7 blockers:
 None of these is user-visible as a regression — each widget still
 functions and shows the data the new API offers. A-M7-1..A-M7-4
 staging scenarios pass against the data available.
+
+### 2026-11-19 M7 shared-worktree sweep incident
+
+Commit `5830d52` (M7-6: compact LibraryControlShell styles) accidentally
+included 10 M7-13 files via `git add -A` while M7-13 was mid-edit in
+the shared worktree. Content is preserved and correct — those 10 files
+are the M7-13 write-UI scaffolding that was in the index at that moment.
+The M7-13 agent continued editing and committed the final version
+separately; the sweep commit's snapshot matches what was staged at that
+instant.
+
+Process change recorded: concurrent agents in one worktree must stage
+by explicit path only, never `git add -A` or `git add .` — coordination
+messages sent to all four remaining agents. M7-6 agent's commit message
+already documented the sweep honestly.
+
+### 2026-11-19 M7 backend hardening
+
+`queue_sweep` and `clear_blocklist` both call `LibraryAdmin::clear_blocklist()`.
+Not a bug — the legacy "bulk sweep" was exactly a blocklist clear, and the
+two routes (`POST /api/arr/queue/sweep` and `DELETE /api/arr/blocklist`)
+exist for legacy compatibility. Left as-is.
+
+Id-targeted admin and config routes (`DELETE /api/arr/queue/:id`,
+`DELETE /api/arr/config/tags/:id`, etc.) had a cross-instance collision
+hazard: Sonarr queue id 3 and Radarr queue id 3 are different items, but
+the route tried each instance in turn and acted on the first success.
+Fixed with an optional `?library=sonarr|radarr` filter; the frontend
+always passes it once it knows which instance owns the row.
