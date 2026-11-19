@@ -1104,15 +1104,15 @@ choice, not as blockers.
 qBittorrent instance, built natively and borrowing design ideas from qui.
 Cross-seed, automations and backups are non-goals.
 
-**Staging acceptance (build `3b2e17f`, API-key auth deployed):**
+**Staging acceptance (build `58b8e8f`, API-key auth deployed):**
 
 | Scenario | Result | Evidence |
 |---|---|---|
-| A-M6-1 everything listed | PASS | 169 torrents from mirror, matches qBittorrent's own count |
-| A-M6-2 responsive with full library | PASS | 8 ms first rows (169), 4 ms text filter (50 of 152), 3 ms sort; facets: 4 states, 6 categories, 4 tags, 1 instance |
-| A-M6-3 bulk actions | PASS | pause/resume/recheck applied=1 each; empty filter applied=0; unknown hash → skipped (not HTTP failure) |
-| A-M6-4 live without polling | PASS | `torrent_view` frame arrived with reset=true, changed=20, total=169; **0 extra /api/torrents HTTP calls in 6 s** |
-| B-RT-06 runtime instance appears | PASS | Instance listed with display name `qBittorrent` ≠ raw id |
+| A-M6-1 everything listed | PASS | 169 torrents from mirror, total matches qBittorrent's own count (169) |
+| A-M6-2 responsive with full library | PASS | First rows 6 ms (169 items), text filter 6 ms (50 of 152), sort 3 ms; facets: 3 states, 6 categories, 4 tags, 0 trackers, 1 instance |
+| A-M6-3 bulk actions | PASS | pause applied=1, resume skipped=1 (already running), recheck applied=1; empty filter applied=0; unknown hash → skipped (not HTTP error) |
+| A-M6-4 live without polling | PASS | `torrent_view` frame arrived with reset=true, changed=20, total=169; **0 extra /api/torrents HTTP calls in 6 s** (1 initial load, then WS only) |
+| B-RT-06 runtime instance appears | PASS | Instance listed with display name `qBittorrent` ≠ raw id `qbittorrent:578934c1…` |
 
 **API-key (Bearer token) auth (commit `c6e552f`):** qBittorrent v5+ supports
 persistent API keys (Tools → Options → Web UI → Authentication). An optional
@@ -1179,7 +1179,9 @@ symbol for `Box<dyn CloneService<…>>`). Tests run with
 - `e4c3c04` M6-5B frontend (inspector, add dialog, live view wiring)
 - `9bec34e` trackers field deserialization fix
 - `47b00d9` descriptor test matches optional password and api_key field
-- `3b2e17f` bulk-action hash parsing + page initial load ← **HEAD, deployed**
+- `1383e75` bulk-action hash parsing (`rsplit_once`) + page initial load
+- `cbb2e44` page connects to live WS view; probe quiet-window hardening
+- `58b8e8f` ClientMessage.ts import + page live-wiring no longer self-kills ← **HEAD, deployed, 18/18 PASS**
 
 **Documented follow-ups (not blocking closure):**
 
@@ -1189,9 +1191,13 @@ symbol for `Box<dyn CloneService<…>>`). Tests run with
    so the UI reflects a broken credential instead of showing a spinner.
 3. Auth-failure backoff: 5 min instead of 5 s on login error, to avoid
    re-triggering qBittorrent's IP ban if a wrong password is ever saved.
+4. `Inspector.svelte` tab binding: svelte-check flags `selectedTab` as
+   unused because the binding lives inside a snippet; pre-existing, not
+   a runtime defect.
 
 **Milestone status:** M6 is closed. 18/18 acceptance scenarios pass on
-staging at `3b2e17f`.
+staging at `58b8e8f`. 1300 Rust tests pass. 133 frontend tests pass.
+Frontend build succeeds. Clippy/fmt clean. Production unchanged.
 
 ### M6 kickoff (M6-0), 2026-11-18
 
