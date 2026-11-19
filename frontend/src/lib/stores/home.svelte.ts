@@ -108,14 +108,14 @@ class HomeStore {
     this.trendingLoaded = true;
     try {
       const page = await get<DiscoveryPageDto>('/api/discovery/trending', {
-        query: { kind: 'movie', page: 1 }
+        query: { kind: 'movie', page: 1 },
       });
       this.trending = { items: page.items, loading: false, error: null };
     } catch (e) {
       this.trending = {
         items: [],
         loading: false,
-        error: e instanceof Error ? e.message : 'Failed to load trending'
+        error: e instanceof Error ? e.message : 'Failed to load trending',
       };
     }
   }
@@ -126,7 +126,7 @@ class HomeStore {
     try {
       const [movies, series] = await Promise.all([
         get<LibraryListDto>('/api/library/movies').catch(() => null),
-        get<LibraryListDto>('/api/library/series').catch(() => null)
+        get<LibraryListDto>('/api/library/series').catch(() => null),
       ]);
 
       const movieItems = movies?.items ?? [];
@@ -138,7 +138,7 @@ class HomeStore {
       const episodeCount = seriesItems.reduce((sum, s) => sum + (s.total_episode_count ?? 0), 0);
       const episodesWithFiles = seriesItems.reduce(
         (sum, s) => sum + (s.episode_file_count ?? 0),
-        0
+        0,
       );
 
       this.library = {
@@ -149,16 +149,16 @@ class HomeStore {
           episodeCount,
           episodesWithFiles,
           sonarrConnected: series !== null,
-          radarrConnected: movies !== null
+          radarrConnected: movies !== null,
         },
         loading: false,
-        error: null
+        error: null,
       };
     } catch (e) {
       this.library = {
         data: null,
         loading: false,
-        error: e instanceof Error ? e.message : 'Failed to load library'
+        error: e instanceof Error ? e.message : 'Failed to load library',
       };
     }
   }
@@ -175,14 +175,14 @@ class HomeStore {
           name: s.name,
           enabled: s.enabled,
           healthy: s.last_check?.healthy ?? null,
-          message: s.last_check?.message ?? ''
+          message: s.last_check?.message ?? '',
         }));
       this.health = { services, loading: false, error: null };
     } catch (e) {
       this.health = {
         services: [],
         loading: false,
-        error: e instanceof Error ? e.message : 'Failed to load health'
+        error: e instanceof Error ? e.message : 'Failed to load health',
       };
     }
   }
@@ -194,14 +194,14 @@ class HomeStore {
       const now = Date.now();
       const end = now + 14 * 24 * 60 * 60 * 1000;
       const result = await get<CalendarDto>('/api/library/calendar', {
-        query: { from: String(now), to: String(end) }
+        query: { from: String(now), to: String(end) },
       });
       this.calendar = { items: result.items, loading: false, error: null };
     } catch (e) {
       this.calendar = {
         items: [],
         loading: false,
-        error: e instanceof Error ? e.message : 'Failed to load calendar'
+        error: e instanceof Error ? e.message : 'Failed to load calendar',
       };
     }
   }
@@ -211,7 +211,7 @@ class HomeStore {
     this.queueLoaded = true;
     try {
       const page = await get<AcquisitionPage>('/api/acquisitions', {
-        query: { sort: 'created_desc', limit: '5' }
+        query: { sort: 'created_desc', limit: '5' },
       });
       const active = page.items.filter((a) => ACTIVE_STATES.has(a.state));
       this.queue = { items: active.slice(0, 5), loading: false, error: null };
@@ -219,7 +219,7 @@ class HomeStore {
       this.queue = {
         items: [],
         loading: false,
-        error: e instanceof Error ? e.message : 'Failed to load queue'
+        error: e instanceof Error ? e.message : 'Failed to load queue',
       };
     }
   }
@@ -230,7 +230,7 @@ class HomeStore {
     try {
       const [movies, series] = await Promise.all([
         get<LibraryListDto>('/api/library/movies').catch(() => null),
-        get<LibraryListDto>('/api/library/series').catch(() => null)
+        get<LibraryListDto>('/api/library/series').catch(() => null),
       ]);
 
       // The library API does not expose an `added` timestamp on LibraryItemDto,
@@ -243,7 +243,7 @@ class HomeStore {
       this.recent = {
         items: [],
         loading: false,
-        error: e instanceof Error ? e.message : 'Failed to load recent'
+        error: e instanceof Error ? e.message : 'Failed to load recent',
       };
     }
   }
