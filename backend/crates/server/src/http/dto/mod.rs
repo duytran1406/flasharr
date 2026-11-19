@@ -8,6 +8,7 @@
 pub mod acquisitions;
 pub mod auth;
 pub mod catalog;
+pub mod discovery;
 pub mod events;
 pub mod library;
 pub mod plugins;

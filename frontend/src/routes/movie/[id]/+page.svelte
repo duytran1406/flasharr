@@ -13,7 +13,7 @@
   } from "$lib/services/tmdb";
   import { toasts } from "$lib/stores/toasts";
   import { ui } from "$lib/stores/ui.svelte";
-  import MediaCard from "$lib/components/cards/MediaCard.svelte";
+  import { MediaCard, fromTmdbMovie } from "$lib/components/media-card";
   import { Button, Badge } from "@media-set/core-ui";
   import {
     fetchAllMovies,
@@ -373,13 +373,7 @@
             {:else if similar.length > 0}
               {#each similar as item}
                 <MediaCard
-                  id={item.id}
-                  title={item.title}
-                  posterPath={item.poster_path}
-                  voteAverage={item.vote_average}
-                  releaseDate={item.release_date}
-                  overview={item.overview}
-                  mediaType="movie"
+                  item={fromTmdbMovie(item)}
                 />
               {/each}
             {/if}
@@ -407,13 +401,7 @@
               {:else}
                 {#each recommended as item}
                   <MediaCard
-                    id={item.id}
-                    title={item.title}
-                    posterPath={item.poster_path}
-                    voteAverage={item.vote_average}
-                    releaseDate={item.release_date}
-                    overview={item.overview}
-                    mediaType="movie"
+                    item={fromTmdbMovie(item)}
                   />
                 {/each}
               {/if}

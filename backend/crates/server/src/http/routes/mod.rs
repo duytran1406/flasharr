@@ -9,7 +9,9 @@ pub mod auth;
 mod auth_tests;
 pub mod capabilities;
 pub mod catalog;
+pub mod discovery;
 pub mod health;
+pub mod images;
 pub mod library;
 pub mod library_read;
 pub mod plugins;
@@ -90,6 +92,8 @@ pub fn table() -> Vec<RouteEntry> {
     entries.extend(catalog_routes());
     entries.extend(search_routes());
     entries.extend(library_routes());
+    entries.extend(discovery_routes());
+    entries.extend(image_routes());
     entries.extend(torrent_routes());
     entries
 }
@@ -161,6 +165,41 @@ fn library_routes() -> Vec<RouteEntry> {
         ),
         entry(Verb::Get, "/api/library/calendar", library_read::calendar),
     ]
+}
+
+/// The discovery API: browse media with library state (M7-1).
+fn discovery_routes() -> Vec<RouteEntry> {
+    vec![
+        entry(Verb::Get, "/api/discovery/trending", discovery::trending),
+        entry(Verb::Get, "/api/discovery/popular", discovery::popular),
+        entry(Verb::Get, "/api/discovery/discover", discovery::discover),
+        entry(Verb::Get, "/api/discovery/search", discovery::search),
+        entry(
+            Verb::Get,
+            "/api/discovery/movie/:id",
+            discovery::movie_detail,
+        ),
+        entry(
+            Verb::Get,
+            "/api/discovery/series/:id",
+            discovery::series_detail,
+        ),
+        entry(
+            Verb::Get,
+            "/api/discovery/related/:kind/:id",
+            discovery::related,
+        ),
+        entry(Verb::Get, "/api/discovery/calendar", discovery::calendar),
+    ]
+}
+
+/// Image proxy for TMDB images (M7-1).
+fn image_routes() -> Vec<RouteEntry> {
+    vec![entry(
+        Verb::Get,
+        "/api/images/:size/*path",
+        images::proxy_image,
+    )]
 }
 
 /// The search API: one session per search, its events on `search:<id>`.

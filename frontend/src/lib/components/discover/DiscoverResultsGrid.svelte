@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { TMDBMovie, TMDBTVShow } from "$lib/types/tmdb";
   import { ErrorState } from "@media-set/core-ui";
-  import MediaCard from "$lib/components/cards/MediaCard.svelte";
+  import { MediaCard, fromTmdb } from "$lib/components/media-card";
   import type { DiscoverMediaType } from "$lib/components/DiscoverFilterBar.svelte";
 
   export type DiscoverItem = TMDBMovie | TMDBTVShow;
@@ -83,15 +83,10 @@
     {#each pool as slot (slot.slotId)}
       {#if slot.visible && slot.data}
         <MediaCard
-          id={slot.data.id}
-          title={getTitle(slot.data)}
-          posterPath={slot.data.poster_path}
-          voteAverage={slot.data.vote_average}
-          releaseDate={"release_date" in slot.data
-            ? slot.data.release_date
-            : slot.data.first_air_date}
-          overview={slot.data.overview}
-          mediaType={mediaType as "movie" | "tv"}
+          item={{
+            ...fromTmdb(slot.data, mediaType as "movie" | "tv"),
+            title: getTitle(slot.data),
+          }}
           badge={getBadge(slot.data)
             ? {
                 text: getBadge(slot.data)!.text,

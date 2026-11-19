@@ -8,7 +8,7 @@
     type SonarrSeries,
     type RadarrMovie,
   } from "$lib/stores/arr";
-  import MediaCard from "../MediaCard.svelte";
+  import { MediaCard, fromArrItem } from "$lib/components/media-card";
   import { toasts } from "$lib/stores/toasts";
 
   interface Props {
@@ -120,7 +120,7 @@
 
     <div class="scroller">
       {#each items as { raw, type, id } (id)}
-        <MediaCard item={raw} {type} viewMode="grid" />
+        <MediaCard item={fromArrItem(raw, type)} viewMode="grid" />
       {/each}
     </div>
   </div>

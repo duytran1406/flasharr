@@ -110,6 +110,20 @@ pub async fn build(config: &ServerConfig) -> Result<App, CoreError> {
             ))
         })
     };
+    // M7-1: the discovery API browses metadata with library state merged in.
+    let discovery = {
+        let metadata = services.registry.metadata_providers();
+        let libraries = services.registry.library_managers();
+        (!metadata.is_empty()).then(|| {
+            Arc::new(flasharr_core::app::discovery::DiscoveryService::new(
+                flasharr_core::app::discovery::DiscoveryParts {
+                    metadata,
+                    libraries,
+                    acquisitions: Arc::new(SqliteAcquisitionRepo::new(store.clone())),
+                },
+            ))
+        })
+    };
     let state = AppState::new(sessions, capabilities())
         .with_config(services)
         .with_auth(auth, client_options)
@@ -117,6 +131,7 @@ pub async fn build(config: &ServerConfig) -> Result<App, CoreError> {
         .with_catalog(catalog)
         .with_searches(searches)
         .with_library_if(library)
+        .with_discovery_if(discovery)
         .with_tasks(supervisor.clone())
         .with_ws(WsSettings {
             allowed_origins: config.cors_origins.clone(),
@@ -424,6 +439,7 @@ fn capabilities() -> Vec<String> {
         "catalog".to_owned(),
         "search".to_owned(),
         "library".to_owned(),
+        "discovery".to_owned(),
         "torrents".to_owned(),
     ]
 }

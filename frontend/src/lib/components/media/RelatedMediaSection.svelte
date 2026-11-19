@@ -1,5 +1,5 @@
 <script lang="ts">
-  import MediaCard from "../cards/MediaCard.svelte";
+  import { MediaCard, fromLooseTmdb } from "../media-card";
   import SkeletonCard from "../cards/SkeletonCard.svelte";
 
   interface MediaItem {
@@ -51,13 +51,7 @@
     {:else if items.length > 0}
       {#each items as item}
         <MediaCard
-          id={item.id}
-          title={getTitle(item)}
-          posterPath={item.poster_path}
-          voteAverage={item.vote_average}
-          releaseDate={getReleaseDate(item)}
-          overview={item.overview}
-          {mediaType}
+          item={fromLooseTmdb(item, mediaType)}
         />
       {/each}
     {:else}

@@ -84,6 +84,21 @@ impl MetadataProvider for TmdbProvider {
 
     async fn discover(&self, query: &DiscoverQuery) -> Result<Page<MediaSummary>, CoreError> {
         let list = query.list.trim().to_ascii_lowercase();
+        // Text search uses the /search endpoints.
+        if list == "search" {
+            let q = query.query.as_deref().unwrap_or("");
+            if q.is_empty() {
+                return Ok(Page {
+                    items: Vec::new(),
+                    page: query.page,
+                    total_pages: 0,
+                });
+            }
+            return match query.kind {
+                MediaKind::Movie => Ok(movie_page(self.client.search_movie(q).await?)),
+                MediaKind::Series => Ok(series_page(self.client.search_series(q).await?)),
+            };
+        }
         let params = discover_params(query, &list);
         match query.kind {
             MediaKind::Movie => {

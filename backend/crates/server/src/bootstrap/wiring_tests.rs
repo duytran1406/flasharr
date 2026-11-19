@@ -287,6 +287,7 @@ async fn plugin_types_and_unsaved_tests_are_available() {
             "catalog",
             "search",
             "library",
+            "discovery",
             "torrents"
         ])
     );

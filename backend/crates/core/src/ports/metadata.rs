@@ -40,10 +40,12 @@ pub struct MediaSummary {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiscoverQuery {
     pub kind: MediaKind,
-    /// `trending`, `popular`, or a provider-specific list name.
+    /// `trending`, `popular`, `search`, or a provider-specific list name.
     pub list: String,
     pub genre_ids: Vec<u32>,
     pub year: Option<u16>,
+    /// Free-text search query, used when `list` is `search`.
+    pub query: Option<String>,
     pub page: u32,
 }
 

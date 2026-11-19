@@ -1300,3 +1300,58 @@ home widget set (M7-3), Radarr calendar coverage (M7-1/M7-6),
 `POST /api/library/sync` (M7-11), typed acquisition state and arr fields on
 every item (M7-1/KR2), library page filters/stats (M7-6), and a note that the
 admin pages are new rather than ports (M7-14).
+
+## M7-2 — One media card — 2026-11-19
+
+**Done.** Two legacy MediaCard components merged into one `lib/components/media-card/` module.
+
+### Props inventory — legacy cards
+
+**components/MediaCard.svelte** (740 lines; library + RecentlyAdded):
+- `item: SonarrSeries | RadarrMovie`, `type: "series" | "movie"`
+- `viewMode: "grid" | "list"` (default grid)
+- `disableTopStatusBar` — series show progress inside scrim instead of top bar
+- Live download tracking via `$effect` + `downloadStore` + `onDownloadEvent`
+- Derived: poster URL, episode counts, fill progress, status color/label
+
+**components/cards/MediaCard.svelte** (555 lines; discover + media + movie page):
+- Individual props: `id`, `title`, `posterPath`, `voteAverage`, `releaseDate`, `overview`, `mediaType`
+- `mode: "poster" | "banner"`, `badge`, `statusType`, `statusLabel`, `hideDetailsButton`, `onClick`
+- Live download-event tracking (purple→green on completion)
+
+### Unified design
+
+`lib/components/media-card/`:
+- `MediaCard.svelte` (246 lines) — orchestrator: derives identity, metrics, live download state; delegates to variant
+- `MediaCardGrid.svelte` (240 lines) — 2:3 poster with scrim
+- `MediaCardList.svelte` (261 lines) — horizontal row with small poster
+- `MediaCardBanner.svelte` (55 lines) — 16:9 backdrop with overlay
+- `MediaCardPoster.svelte`, `MediaCardBadges.svelte`, `MediaCardActions.svelte` — shared sub-components
+- `media-card.types.ts` — `MediaCardItem`, `MediaCardBadge`, `MediaCardProps`, `resolveStatusColor`
+- `media-card.mapper.ts` — `fromSonarrSeries`, `fromRadarrMovie`, `fromArrItem`, `fromTmdbMovie`, `fromTmdbShow`, `fromTmdb`, `fromLooseTmdb`
+
+**Props contract:** `item: MediaCardItem`, `viewMode: "grid" | "list" | "banner"`, `showProgressBar`, `showStatusBar`, `showBadges`, `showActions`, `badge`, `statusType`, `statusLabel`, `hideDetailsButton`, `onclick`.
+
+**Visual variants:**
+- Grid: 2:3 poster, top status bar (movies) or series fill-rate progress bar, bottom scrim with title/year/meta
+- List: 56×84 poster, title row, meta row (year/seasons/episodes/runtime/size), mini progress + missing/monitored badges
+- Banner: 16:9 backdrop, status bar, badge row, title/year/rating/overview, optional DETAILS link
+
+### Migration
+
+All 5 callers migrated:
+1. `dashboard/RecentlyAdded.svelte` — `fromArrItem(raw, type)`
+2. `discover/DiscoverResultsGrid.svelte` — `fromTmdb(slot.data, mediaType)` + title override
+3. `media/RelatedMediaSection.svelte` — `fromLooseTmdb(item, mediaType)`
+4. `routes/library/+page.svelte` — `fromArrItem(item, …)` + `showStatusBar={activeTab !== "tv"}`
+5. `routes/movie/[id]/+page.svelte` — `fromTmdbMovie(item)` (2 sites)
+
+Legacy files deleted: `components/MediaCard.svelte`, `components/cards/MediaCard.svelte`. `cards/SkeletonCard.svelte` kept.
+
+### Validation
+
+- `npm run check` — 0 errors (5 warnings pre-existing in unrelated files)
+- `npm run lint` — clean
+- `npm run build` — passes
+- `scripts/check-architecture.sh` — Guard OK
+- Svelte MCP autofixer — no issues on all new components

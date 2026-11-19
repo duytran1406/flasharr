@@ -69,6 +69,9 @@ pub struct AppState {
     /// The library service: what Sonarr and Radarr hold, marked with in-flight
     /// acquisitions. `None` only in tests that do not need it.
     pub library: Option<Arc<flasharr_core::app::library::LibraryService>>,
+    /// The discovery service: browse media with library state. `None` only in
+    /// tests that do not need it.
+    pub discovery: Option<Arc<flasharr_core::app::discovery::DiscoveryService>>,
 }
 
 impl AppState {
@@ -89,6 +92,7 @@ impl AppState {
             searches: None,
             search_runs: Arc::new(SearchRuns::default()),
             library: None,
+            discovery: None,
         }
     }
 
@@ -164,6 +168,26 @@ impl AppState {
         self
     }
 
+    /// Attaches the discovery service (M7-1).
+    pub fn with_discovery(
+        mut self,
+        discovery: Arc<flasharr_core::app::discovery::DiscoveryService>,
+    ) -> Self {
+        self.discovery = Some(discovery);
+        self
+    }
+
+    /// Attaches the discovery service when this build has providers.
+    pub fn with_discovery_if(
+        self,
+        discovery: Option<Arc<flasharr_core::app::discovery::DiscoveryService>>,
+    ) -> Self {
+        match discovery {
+            Some(discovery) => self.with_discovery(discovery),
+            None => self,
+        }
+    }
+
     /// The qBittorrent sync tasks, looked up live from the registry.
     ///
     /// Read on every request rather than captured at startup, so an instance
@@ -200,6 +224,18 @@ impl AppState {
             ApiError::new(
                 ErrorCode::Unavailable,
                 "The library is not available in this build.",
+            )
+        })
+    }
+
+    /// The discovery service, or `503 unavailable` if this build has none.
+    pub fn discovery(
+        &self,
+    ) -> Result<&Arc<flasharr_core::app::discovery::DiscoveryService>, ApiError> {
+        self.discovery.as_ref().ok_or_else(|| {
+            ApiError::new(
+                ErrorCode::Unavailable,
+                "Discovery is not available in this build.",
             )
         })
     }

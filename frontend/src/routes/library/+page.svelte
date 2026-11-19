@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { ErrorState } from "@media-set/core-ui";
-  import MediaCard from "$lib/components/MediaCard.svelte";
+  import { MediaCard, fromArrItem } from "$lib/components/media-card";
   import LibraryControlShell from "$lib/components/library/LibraryControlShell.svelte";
   import LibraryStatsStrip from "$lib/components/library/LibraryStatsStrip.svelte";
   import LibraryCollectionsGrid, {
@@ -360,10 +360,9 @@
         <div class="media-grid">
           {#each visibleItems as item (item.id)}
             <MediaCard
-              {item}
-              type={activeTab === "tv" ? "series" : "movie"}
-              {viewMode}
-              disableTopStatusBar={activeTab === "tv"}
+              item={fromArrItem(item, activeTab === "tv" ? "series" : "movie")}
+              viewMode={viewMode}
+              showStatusBar={activeTab !== "tv"}
             />
           {:else}
             <div class="empty-state">
