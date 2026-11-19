@@ -66,7 +66,7 @@
             {/if}
           </div>
         {/each}
-        {#each Array(Math.max(0, 4 - collection.movies.length)) as _, i (`pad-${collection.tmdbId}-${i}`)}
+        {#each Array.from({ length: Math.max(0, 4 - collection.movies.length) }, (_, i) => i) as i (`pad-${collection.tmdbId}-${i}`)}
           <div class="col-lib-tile col-lib-tile-blank">
             <span class="material-icons">add</span>
           </div>

@@ -82,8 +82,12 @@ export class LibraryStore {
   loaded = $state(false);
   loading = $state(false);
   error = $state<string | null>(null);
-  /** True when the last call got a 503 — Sonarr/Radarr not configured. */
+  /** True when the calendar call got a 503 — no manager configured. */
   disconnected = $state(false);
+  /** True when the movies call got a 503 — Radarr not configured. */
+  moviesDisconnected = $state(false);
+  /** True when the series call got a 503 — Sonarr not configured. */
+  seriesDisconnected = $state(false);
   private stopFeed: (() => void) | null = null;
 
   start(socket: Subscriber = realtime()): void {
@@ -115,6 +119,8 @@ export class LibraryStore {
     this.loading = false;
     this.error = null;
     this.disconnected = false;
+    this.moviesDisconnected = false;
+    this.seriesDisconnected = false;
   }
 
   async loadMovies(query?: LibraryQuery): Promise<void> {
@@ -127,9 +133,9 @@ export class LibraryStore {
       this.moviesTotal = page.total;
       this.loaded = true;
       this.error = null;
-      this.disconnected = false;
+      this.moviesDisconnected = false;
     } catch (error) {
-      this.disconnected = isUnavailable(error);
+      this.moviesDisconnected = isUnavailable(error);
       this.error = error instanceof Error ? error.message : 'Failed to load movies';
     } finally {
       this.loading = false;
@@ -146,9 +152,9 @@ export class LibraryStore {
       this.seriesTotal = page.total;
       this.loaded = true;
       this.error = null;
-      this.disconnected = false;
+      this.seriesDisconnected = false;
     } catch (error) {
-      this.disconnected = isUnavailable(error);
+      this.seriesDisconnected = isUnavailable(error);
       this.error = error instanceof Error ? error.message : 'Failed to load series';
     } finally {
       this.loading = false;

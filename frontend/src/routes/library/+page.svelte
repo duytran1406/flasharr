@@ -34,12 +34,12 @@
   const PAGE_SIZE = 60;
   let sentinel = $state<HTMLDivElement | undefined>(undefined);
 
-  // Derived: has either manager?
-  const hasSonarrData = $derived(library.series.length > 0);
-  const hasRadarrData = $derived(library.movies.length > 0);
-  const hasAnyData = $derived(hasSonarrData || hasRadarrData);
+  // Disconnected per active tab: the backend answers 503 when that manager
+  // is not configured.
   const isDisconnected = $derived(
-    library.loaded && library.disconnected,
+    activeTab === 'tv'
+      ? library.seriesDisconnected
+      : library.moviesDisconnected,
   );
 
   // Collections derived from loaded movies
@@ -81,13 +81,15 @@
       : visibleCount < currentItems.length,
   );
 
-  onMount(() => {
+  onMount(async () => {
     library.start();
-    void loadCurrentTab();
-
-    return () => {
-      // Don't stop the store; other pages may use it
-    };
+    // Load both kinds once: the stats strip and collections grid need movies
+    // even on the tv tab, and availability drives the default tab.
+    await Promise.all([library.loadSeries(buildQuery()), library.loadMovies()]);
+    // Radarr configured but not Sonarr: default to movies (main parity).
+    if (library.seriesDisconnected && !library.moviesDisconnected) {
+      activeTab = 'movies';
+    }
   });
 
   /** Build the current filter state into a LibraryQuery. */
@@ -116,12 +118,16 @@
   }
 
   // Reload when the filter key changes; reset the visible window too.
+  // The first run is skipped: onMount does the initial load.
+  let initialLoad = true;
   $effect(() => {
-    visibleCount = PAGE_SIZE;
-    // Consume filterKey so this effect re-runs when it changes
-    if (filterKey) {
-      void loadCurrentTab();
+    if (!filterKey) return;
+    if (initialLoad) {
+      initialLoad = false;
+      return;
     }
+    visibleCount = PAGE_SIZE;
+    void loadCurrentTab();
   });
 
   // Infinite scroll: grow visible window when sentinel enters viewport
