@@ -34,7 +34,7 @@ pub enum ListKind {
 
 /// One library entry as the API returns it: the manager's view plus what
 /// Flasharr is doing with it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct LibraryRow {
     pub entry: LibraryEntry,
     /// Titles with a download in flight, by Flasharr's media kind.

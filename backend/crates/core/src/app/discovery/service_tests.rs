@@ -262,12 +262,21 @@ async fn calendar_merges_both_managers() {
         path: None,
         season_count: Some(1),
         episode_file_count: Some(0),
+        total_episode_count: Some(10),
         runtime_minutes: None,
         air_date: Some(at(1000)),
         quality_profile: None,
         delay_profile: None,
         tags: Vec::new(),
         root_folder_path: None,
+        size_on_disk: None,
+        status: None,
+        genres: Vec::new(),
+        rating: None,
+        poster: None,
+        tmdb_id: None,
+        tvdb_id: None,
+        collection: None,
     }]));
     let radarr = Arc::new(FakeLibraryManager::new(LibraryKind::Radarr));
     radarr.calendar_items.push(Ok(vec![LibraryEntry {
@@ -280,12 +289,21 @@ async fn calendar_merges_both_managers() {
         path: None,
         season_count: None,
         episode_file_count: None,
+        total_episode_count: None,
         runtime_minutes: Some(120),
         air_date: Some(at(2000)),
         quality_profile: None,
         delay_profile: None,
         tags: Vec::new(),
         root_folder_path: None,
+        size_on_disk: None,
+        status: None,
+        genres: Vec::new(),
+        rating: None,
+        poster: None,
+        tmdb_id: None,
+        tvdb_id: None,
+        collection: None,
     }]));
     let repo = Arc::new(InMemoryAcquisitionRepo::new());
     let svc = service(metadata, vec![sonarr, radarr], repo);
