@@ -280,7 +280,9 @@ impl DiscoveryService {
         if let Some(err) = last_error {
             return Err(err);
         }
-        Err(CoreError::unavailable("No metadata provider is configured."))
+        Err(CoreError::unavailable(
+            "No metadata provider is configured.",
+        ))
     }
 
     /// Uses the first metadata provider that has details for this title.
