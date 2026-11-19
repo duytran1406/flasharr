@@ -427,13 +427,18 @@ pub struct RemoveOutcome {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MonitorScope {
     /// The whole series.
-    Series { library_id: i64 },
+    Series { library_id: i64, monitored: bool },
     /// One season of one series.
-    Season { library_id: i64, season: u32 },
+    Season {
+        library_id: i64,
+        season: u32,
+        monitored: bool,
+    },
     /// Specific episodes.
     Episodes {
         library_id: i64,
         episodes: Vec<(u32, u32)>,
+        monitored: bool,
     },
 }
 
@@ -441,9 +446,18 @@ impl MonitorScope {
     /// The series id, whatever the scope is.
     pub fn library_id(&self) -> i64 {
         match self {
-            Self::Series { library_id }
+            Self::Series { library_id, .. }
             | Self::Season { library_id, .. }
             | Self::Episodes { library_id, .. } => *library_id,
+        }
+    }
+
+    /// Whether the scope monitors or unmonitors.
+    pub fn monitored(&self) -> bool {
+        match self {
+            Self::Series { monitored, .. }
+            | Self::Season { monitored, .. }
+            | Self::Episodes { monitored, .. } => *monitored,
         }
     }
 }
