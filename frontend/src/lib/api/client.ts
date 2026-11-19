@@ -98,6 +98,15 @@ function handleSessionRequired(): void {
   config.onSessionRequired();
 }
 
+/**
+ * Generated DTOs type some ids as `bigint` (ts-rs maps Rust `i64`/`u32` that
+ * way). `JSON.stringify` throws on a BigInt, so send it as a number; every id
+ * the API uses is well inside Number.MAX_SAFE_INTEGER.
+ */
+function jsonReplacer(_key: string, value: unknown): unknown {
+  return typeof value === 'bigint' ? Number(value) : value;
+}
+
 async function send(
   method: string,
   path: string,
@@ -108,7 +117,7 @@ async function send(
   const init: RequestInit = { method, headers, credentials: 'same-origin', signal: options.signal };
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json';
-    init.body = JSON.stringify(body);
+    init.body = JSON.stringify(body, jsonReplacer);
   }
   try {
     return await config.fetch(buildUrl(path, options.query), init);
@@ -170,8 +179,17 @@ export function del<T = void>(path: string, options?: RequestOptions): Promise<T
   return request<T>('DELETE', path, undefined, options);
 }
 
+/** DELETE with a JSON body (for bulk operations). */
+export function delWithBody<T = void>(
+  path: string,
+  body?: unknown,
+  options?: RequestOptions,
+): Promise<T> {
+  return request<T>('DELETE', path, body, options);
+}
+
 /** All verbs as one object, for `import { api } from '$lib/api/client'`. */
-export const api = { get, post, put, patch, del };
+export const api = { get, post, put, patch, del, delWithBody };
 
 /**
  * `GET /api/torrents` (spec section 15.1). Facet filters are repeated query
