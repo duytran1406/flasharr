@@ -343,7 +343,7 @@ fn unreadable(path: &str) -> String {
 #[cfg(test)]
 mod url_tests {
     use super::*;
-    use url::Url;
+    use reqwest::Url;
 
     #[test]
     fn base_join_preserves_version_segment() {
