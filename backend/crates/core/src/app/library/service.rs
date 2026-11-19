@@ -102,17 +102,26 @@ pub enum StatusFilter {
 #[derive(Debug, Clone, PartialEq, Default, serde::Deserialize)]
 pub struct ListQuery {
     /// Case-insensitive substring match on the title.
+    #[serde(default)]
     pub text: Option<String>,
+    #[serde(default)]
     pub status: StatusFilter,
     /// Inclusive release-year bounds.
+    #[serde(default)]
     pub year_from: Option<u16>,
+    #[serde(default)]
     pub year_to: Option<u16>,
     /// Inclusive rating bounds, 0-10.
+    #[serde(default)]
     pub rating_min: Option<f32>,
+    #[serde(default)]
     pub rating_max: Option<f32>,
     /// Genre labels; a row must match all of them.
+    #[serde(default)]
     pub genres: Vec<String>,
+    #[serde(default)]
     pub sort: ListSort,
+    #[serde(default)]
     pub dir: SortDir,
 }
 
