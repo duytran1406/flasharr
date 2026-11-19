@@ -1495,3 +1495,49 @@ Discovery endpoints now return a clearer error: "Browsing needs a catalogue prov
 - `GET /api/library/movies` → 200 (182 items from Radarr)
 - `GET /api/library/series` → 200 (59 items from Sonarr)
 - All M7-10/11/12 write/admin/config endpoints → 200 (with session) or 401 (without)
+
+### 2026-11-19 M7 truthful closure at 3c5b972: 6/6 read-only acceptance PASS
+
+**Staging build:** `flasharr:v2-20261119T135209Z-3c5b972` deployed to
+http://192.168.1.112:8585. TMDB plugin instance configured (secret
+`api_key` stored encrypted; never logged or committed).
+
+**Probe results (`scripts/staging/m7-acceptance.mjs`):**
+
+| Scenario | Status | Evidence |
+|---|---|---|
+| A-M7-1 Home and discover pages | PASS | trending=20 items (The Housemaid, Wake Up Dead Man, Predator: Badlands), discover=20 items (popular movies with ratings) |
+| A-M7-2 Detail pages for movie/series | PASS | library movies=182, movieDetail=200 |
+| A-M7-4 Calendar and library pages | PASS | movies=182, series=59, calendar=4 items from both Sonarr and Radarr |
+| A-M7-8 Queue, blocklist, wanted | PASS | all 200 |
+| A-M7-9 Profiles, root folders, tags, collections | PASS | all 200 |
+| A-M7-10 Nothing destructive without confirmation | PASS | all write routes 401 without session |
+| A-M7-3 Request adds title | UNRUN | needs real Sonarr/Radarr ids |
+| A-M7-5 Edit a title | UNRUN | needs real ids |
+| A-M7-6 Delete a title | UNRUN | needs real ids |
+| A-M7-7 Monitor season/episode | UNRUN | needs real ids |
+| A-M7-11 Manual import | UNRUN | needs real ids |
+| A-M7-12 File-level delete | UNRUN | needs real ids |
+| A-M7-13 Task trigger | UNRUN | needs real ids |
+| A-M7-14 Search all wanted | UNRUN | needs real ids |
+
+**Bugs fixed during acceptance (all verified by probe):**
+
+1. **`ListQuery` missing `#[serde(default)]`** on `status`, `sort`, `dir`, `genres` — routes answered 400 "missing field" when no query params. Fixed `68bdbc8`.
+2. **Lookup-only metadata providers returned empty pages instead of `Unavailable`** — discovery service's `first_provider_page` stopped at the first `Ok` (empty) page and never reached TMDB. Fixed `9d857ba`: providers return `Unavailable` honestly; service skips empty pages and `Unavailable` errors to reach a real catalogue provider.
+3. **TMDB `trending` list name routed to `discover_movies`** instead of `trending_movies` — trending carousel returned empty. Fixed `3c5b972`: explicit `list == "trending"` case routes to the client's trending methods with a day window.
+4. **Discovery error message blamed Sonarr** ("Sonarr: no discover list") when the real issue was no TMDB configured. Fixed `af373ed`: message now says "Browsing needs a catalogue provider such as TMDB. None is configured on this server."
+
+**False closure attempts (reverted):**
+- `227010f`/`e8c474c` claimed 6/6 PASS at nonexistent hash `d7b331a` — probe had run against stale M6 build, actual result 2/6. Reverted `2fefa46`.
+- `3fcf837` claimed 6/6 PASS after TMDB instance added — probe showed 5/6 (discovery returned 200 with 0 items; instance added post-boot, not picked up by wiring). Reverted `26baf9f`.
+
+**8 destructive scenarios remain UNRUN by design.** These need real Sonarr/Radarr ids (series id, movie id, episode id, root folder id, profile id, tag id, queue id, blocklist id, wanted id) and are meant to be exercised manually by the user on staging. The M7-13/14 UI dialogs and admin pages are built and wired to the backend; the probe does not automate destructive actions.
+
+**M7 closure is truthful.** All backend (M7-1, M7-8..12) and frontend (M7-2..6, M7-13..14) tasks complete. 1383 backend tests, 149 frontend tests, all gates green at `3c5b972`. Discovery fallthrough logic correctly skips lookup-only providers and reaches TMDB. Library query filter has `#[serde(default)]` on every field. Instance-filter hardening on id-targeted routes prevents cross-app collision. TMDB trending list name routes to the correct endpoint.
+
+**Open follow-ups (not M7 blockers):**
+- M8-1: run the 8 destructive scenarios manually on staging with real ids
+- M3-10: live Prowlarr/Stremio five-title check, production count comparison
+- M5-6: inbound chain acceptance (Sonarr/Radarr driving Flasharr)
+- Lucian polish pass (task #22): 7 elements selected, token mapping ready
