@@ -66,15 +66,21 @@
     background: var(--cui-glass, rgba(8, 10, 15, 0.8));
     backdrop-filter: blur(24px);
     -webkit-backdrop-filter: blur(24px);
-    border: 1px solid color-mix(in srgb, var(--card-accent, rgba(255, 255, 255, 0.08)) 30%, transparent);
+    border: 1px solid
+      color-mix(in srgb, var(--card-accent, rgba(255, 255, 255, 0.08)) 30%, transparent);
     border-radius: var(--cui-radius-md, 12px);
     overflow: hidden;
     color: inherit;
-    transition: transform 250ms cubic-bezier(0.16, 1, 0.3, 1), border-color 250ms, box-shadow 350ms;
+    transition:
+      transform 250ms cubic-bezier(0.16, 1, 0.3, 1),
+      border-color 250ms,
+      box-shadow 350ms;
     box-shadow: var(--cui-shadow-glass, 0 4px 24px rgba(0, 0, 0, 0.4));
   }
 
-  .card-system { --card-accent: #22c55e; }
+  .card-system {
+    --card-accent: #22c55e;
+  }
 
   .sc-head {
     display: flex;
@@ -133,7 +139,12 @@
   }
 
   .green-banner {
-    background: linear-gradient(160deg, rgba(34, 197, 94, 0.2) 0%, rgba(20, 140, 60, 0.07) 55%, transparent 100%);
+    background: linear-gradient(
+      160deg,
+      rgba(34, 197, 94, 0.2) 0%,
+      rgba(20, 140, 60, 0.07) 55%,
+      transparent 100%
+    );
   }
 
   .sc-loading {
@@ -152,7 +163,11 @@
     animation: spin 0.8s linear infinite;
   }
 
-  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
 
   .health-nodes {
     display: flex;
@@ -218,8 +233,13 @@
   }
 
   @keyframes pulse-glow {
-    0%, 100% { box-shadow: 0 0 4px rgba(34, 197, 94, 0.3); }
-    50% { box-shadow: 0 0 14px rgba(34, 197, 94, 0.8); }
+    0%,
+    100% {
+      box-shadow: 0 0 4px rgba(34, 197, 94, 0.3);
+    }
+    50% {
+      box-shadow: 0 0 14px rgba(34, 197, 94, 0.8);
+    }
   }
 
   .node-label {

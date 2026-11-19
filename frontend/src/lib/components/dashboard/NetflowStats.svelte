@@ -154,8 +154,13 @@
   }
 
   @keyframes pulse-icon {
-    0%, 100% { opacity: 0.6; }
-    50% { opacity: 1; }
+    0%,
+    100% {
+      opacity: 0.6;
+    }
+    50% {
+      opacity: 1;
+    }
   }
 
   .core-text {
