@@ -233,45 +233,49 @@ async fn a_missing_manager_is_unavailable_not_empty() {
 }
 
 /// A row with the fields the filter tests care about.
-fn row(
-    title: &str,
+struct RowSpec<'a> {
+    title: &'a str,
     year: Option<u16>,
     has_file: bool,
     total_episodes: Option<u32>,
     episodes_have: Option<u32>,
     size: Option<i64>,
     rating: Option<f32>,
-    genres: &[&str],
-) -> crate::app::library::LibraryRow {
-    use crate::ports::{LibraryEntry, LibraryKind};
-    crate::app::library::LibraryRow {
-        entry: LibraryEntry {
-            library_id: title.len() as i64,
-            kind: LibraryKind::Radarr,
-            title: title.to_owned(),
-            year,
-            monitored: true,
-            has_file,
-            path: None,
-            season_count: None,
-            episode_file_count: episodes_have,
-            total_episode_count: total_episodes,
-            runtime_minutes: None,
-            air_date: None,
-            quality_profile: None,
-            delay_profile: None,
-            tags: Vec::new(),
-            root_folder_path: None,
-            size_on_disk: size,
-            status: None,
-            genres: genres.iter().map(|g| (*g).to_owned()).collect(),
-            rating,
-            poster: None,
-            tmdb_id: None,
-            tvdb_id: None,
-            collection: None,
-        },
-        acquisition: None,
+    genres: &'a [&'a str],
+}
+
+impl RowSpec<'_> {
+    fn row(&self) -> crate::app::library::LibraryRow {
+        use crate::ports::{LibraryEntry, LibraryKind};
+        crate::app::library::LibraryRow {
+            entry: LibraryEntry {
+                library_id: self.title.len() as i64,
+                kind: LibraryKind::Radarr,
+                title: self.title.to_owned(),
+                year: self.year,
+                monitored: true,
+                has_file: self.has_file,
+                path: None,
+                season_count: None,
+                episode_file_count: self.episodes_have,
+                total_episode_count: self.total_episodes,
+                runtime_minutes: None,
+                air_date: None,
+                quality_profile: None,
+                delay_profile: None,
+                tags: Vec::new(),
+                root_folder_path: None,
+                size_on_disk: self.size,
+                status: None,
+                genres: self.genres.iter().map(|g| (*g).to_owned()).collect(),
+                rating: self.rating,
+                poster: None,
+                tmdb_id: None,
+                tvdb_id: None,
+                collection: None,
+            },
+            acquisition: None,
+        }
     }
 }
 
@@ -284,26 +288,28 @@ fn an_empty_query_keeps_everything_in_title_order() {
     let query = ListQuery::default();
     assert!(!query.non_empty(), "no filter set is not a query");
     let rows = vec![
-        row(
-            "Zeta",
-            Some(2020),
-            true,
-            None,
-            None,
-            Some(10),
-            Some(5.0),
-            &[],
-        ),
-        row(
-            "Alpha",
-            Some(2021),
-            false,
-            None,
-            None,
-            Some(5),
-            Some(7.0),
-            &[],
-        ),
+        RowSpec {
+            title: "Zeta",
+            year: Some(2020),
+            has_file: true,
+            total_episodes: None,
+            episodes_have: None,
+            size: Some(10),
+            rating: Some(5.0),
+            genres: &[],
+        }
+        .row(),
+        RowSpec {
+            title: "Alpha",
+            year: Some(2021),
+            has_file: false,
+            total_episodes: None,
+            episodes_have: None,
+            size: Some(5),
+            rating: Some(7.0),
+            genres: &[],
+        }
+        .row(),
     ];
     let kept = query.apply(rows);
     assert_eq!(title_of(&kept), ["Alpha", "Zeta"]);
@@ -311,30 +317,34 @@ fn an_empty_query_keeps_everything_in_title_order() {
 
 #[test]
 fn a_query_keeps_only_titles_the_text_matches() {
-    let mut query = ListQuery::default();
-    query.text = Some("incep".into());
+    let query = ListQuery {
+        text: Some("incep".into()),
+        ..Default::default()
+    };
     assert!(query.non_empty());
     let rows = vec![
-        row(
-            "Inception",
-            Some(2010),
-            true,
-            None,
-            None,
-            Some(1),
-            None,
-            &[],
-        ),
-        row(
-            "Interstellar",
-            Some(2014),
-            true,
-            None,
-            None,
-            Some(2),
-            None,
-            &[],
-        ),
+        RowSpec {
+            title: "Inception",
+            year: Some(2010),
+            has_file: true,
+            total_episodes: None,
+            episodes_have: None,
+            size: Some(1),
+            rating: None,
+            genres: &[],
+        }
+        .row(),
+        RowSpec {
+            title: "Interstellar",
+            year: Some(2014),
+            has_file: true,
+            total_episodes: None,
+            episodes_have: None,
+            size: Some(2),
+            rating: None,
+            genres: &[],
+        }
+        .row(),
     ];
     let kept = query.apply(rows);
     assert_eq!(title_of(&kept), ["Inception"]);
@@ -342,13 +352,45 @@ fn a_query_keeps_only_titles_the_text_matches() {
 
 #[test]
 fn size_sort_orders_largest_first_when_descending() {
-    let mut query = ListQuery::default();
-    query.sort = ListSort::Size;
-    query.dir = SortDir::Desc;
+    let query = ListQuery {
+        sort: ListSort::Size,
+        dir: SortDir::Desc,
+        ..Default::default()
+    };
     let rows = vec![
-        row("Small", Some(2020), true, None, None, Some(100), None, &[]),
-        row("Large", Some(2020), true, None, None, Some(900), None, &[]),
-        row("Medium", Some(2020), true, None, None, Some(500), None, &[]),
+        RowSpec {
+            title: "Small",
+            year: Some(2020),
+            has_file: true,
+            total_episodes: None,
+            episodes_have: None,
+            size: Some(100),
+            rating: None,
+            genres: &[],
+        }
+        .row(),
+        RowSpec {
+            title: "Large",
+            year: Some(2020),
+            has_file: true,
+            total_episodes: None,
+            episodes_have: None,
+            size: Some(900),
+            rating: None,
+            genres: &[],
+        }
+        .row(),
+        RowSpec {
+            title: "Medium",
+            year: Some(2020),
+            has_file: true,
+            total_episodes: None,
+            episodes_have: None,
+            size: Some(500),
+            rating: None,
+            genres: &[],
+        }
+        .row(),
     ];
     let kept = query.apply(rows);
     assert_eq!(title_of(&kept), ["Large", "Medium", "Small"]);
@@ -356,30 +398,34 @@ fn size_sort_orders_largest_first_when_descending() {
 
 #[test]
 fn missing_sort_puts_the_incomplete_title_first() {
-    let mut query = ListQuery::default();
-    query.sort = ListSort::Missing;
-    query.dir = SortDir::Desc;
+    let query = ListQuery {
+        sort: ListSort::Missing,
+        dir: SortDir::Desc,
+        ..Default::default()
+    };
     let rows = vec![
-        row(
-            "Complete",
-            Some(2020),
-            true,
-            Some(10),
-            Some(10),
-            None,
-            None,
-            &[],
-        ),
-        row(
-            "Partial",
-            Some(2020),
-            false,
-            Some(10),
-            Some(4),
-            None,
-            None,
-            &[],
-        ),
+        RowSpec {
+            title: "Complete",
+            year: Some(2020),
+            has_file: true,
+            total_episodes: Some(10),
+            episodes_have: Some(10),
+            size: None,
+            rating: None,
+            genres: &[],
+        }
+        .row(),
+        RowSpec {
+            title: "Partial",
+            year: Some(2020),
+            has_file: false,
+            total_episodes: Some(10),
+            episodes_have: Some(4),
+            size: None,
+            rating: None,
+            genres: &[],
+        }
+        .row(),
     ];
     let kept = query.apply(rows);
     assert_eq!(title_of(&kept), ["Partial", "Complete"]);
@@ -387,11 +433,33 @@ fn missing_sort_puts_the_incomplete_title_first() {
 
 #[test]
 fn status_missing_keeps_only_titles_without_a_file() {
-    let mut query = ListQuery::default();
-    query.status = StatusFilter::Missing;
+    let query = ListQuery {
+        status: StatusFilter::Missing,
+        ..Default::default()
+    };
     let rows = vec![
-        row("HasIt", Some(2020), true, None, None, None, None, &[]),
-        row("WantsIt", Some(2020), false, None, None, None, None, &[]),
+        RowSpec {
+            title: "HasIt",
+            year: Some(2020),
+            has_file: true,
+            total_episodes: None,
+            episodes_have: None,
+            size: None,
+            rating: None,
+            genres: &[],
+        }
+        .row(),
+        RowSpec {
+            title: "WantsIt",
+            year: Some(2020),
+            has_file: false,
+            total_episodes: None,
+            episodes_have: None,
+            size: None,
+            rating: None,
+            genres: &[],
+        }
+        .row(),
     ];
     let kept = query.apply(rows);
     assert_eq!(title_of(&kept), ["WantsIt"]);
@@ -399,15 +467,47 @@ fn status_missing_keeps_only_titles_without_a_file() {
 
 #[test]
 fn year_and_rating_bounds_are_inclusive() {
-    let mut query = ListQuery::default();
-    query.year_from = Some(2010);
-    query.year_to = Some(2015);
-    query.rating_min = Some(7.0);
-    query.rating_max = Some(9.0);
+    let query = ListQuery {
+        year_from: Some(2010),
+        year_to: Some(2015),
+        rating_min: Some(7.0),
+        rating_max: Some(9.0),
+        ..Default::default()
+    };
     let rows = vec![
-        row("TooOld", Some(2005), true, None, None, None, Some(8.0), &[]),
-        row("InBand", Some(2012), true, None, None, None, Some(8.0), &[]),
-        row("TooLow", Some(2012), true, None, None, None, Some(5.0), &[]),
+        RowSpec {
+            title: "TooOld",
+            year: Some(2005),
+            has_file: true,
+            total_episodes: None,
+            episodes_have: None,
+            size: None,
+            rating: Some(8.0),
+            genres: &[],
+        }
+        .row(),
+        RowSpec {
+            title: "InBand",
+            year: Some(2012),
+            has_file: true,
+            total_episodes: None,
+            episodes_have: None,
+            size: None,
+            rating: Some(8.0),
+            genres: &[],
+        }
+        .row(),
+        RowSpec {
+            title: "TooLow",
+            year: Some(2012),
+            has_file: true,
+            total_episodes: None,
+            episodes_have: None,
+            size: None,
+            rating: Some(5.0),
+            genres: &[],
+        }
+        .row(),
     ];
     let kept = query.apply(rows);
     assert_eq!(title_of(&kept), ["InBand"]);
@@ -415,29 +515,33 @@ fn year_and_rating_bounds_are_inclusive() {
 
 #[test]
 fn genre_filter_matches_every_requested_genre() {
-    let mut query = ListQuery::default();
-    query.genres = vec!["sci-fi".into()];
+    let query = ListQuery {
+        genres: vec!["sci-fi".into()],
+        ..Default::default()
+    };
     let rows = vec![
-        row(
-            "Match",
-            Some(2020),
-            true,
-            None,
-            None,
-            None,
-            None,
-            &["Sci-Fi", "Action"],
-        ),
-        row(
-            "NoMatch",
-            Some(2020),
-            true,
-            None,
-            None,
-            None,
-            None,
-            &["Drama"],
-        ),
+        RowSpec {
+            title: "Match",
+            year: Some(2020),
+            has_file: true,
+            total_episodes: None,
+            episodes_have: None,
+            size: None,
+            rating: None,
+            genres: &["Sci-Fi", "Action"],
+        }
+        .row(),
+        RowSpec {
+            title: "NoMatch",
+            year: Some(2020),
+            has_file: true,
+            total_episodes: None,
+            episodes_have: None,
+            size: None,
+            rating: None,
+            genres: &["Drama"],
+        }
+        .row(),
     ];
     let kept = query.apply(rows);
     assert_eq!(title_of(&kept), ["Match"]);

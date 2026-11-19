@@ -34,8 +34,8 @@
   async function syncUrl(): Promise<void> {
     const params = filtersToParams(store.filters);
     const query = params.toString();
-    const target = query ? `/discover?${query}` : '/discover';
-    await goto(resolve(target), { keepFocus: true, replaceState: true });
+    const target = resolve('/discover') + (query ? `?${query}` : '');
+    await goto(target, { keepFocus: true, replaceState: true });
   }
 
   async function runReset(): Promise<void> {

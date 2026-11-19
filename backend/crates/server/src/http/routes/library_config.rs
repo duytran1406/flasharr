@@ -7,16 +7,14 @@
 //! Everything is instance-level, so these read through `LibraryAdmin`.
 
 use axum::{extract::State, Json};
-use flasharr_core::ports::{
-    Collection, DelayProfile, QualityProfile, RootFolder, Tag,
-};
+use flasharr_core::ports::{Collection, DelayProfile, QualityProfile, RootFolder, Tag};
 
 use crate::http::{
+    dto::library_admin::LibraryInstanceQuery,
     dto::library_config::{
         AddRootFolderRequest, BulkCollectionRequest, CollectionDto, DelayProfileDto,
         QualityProfileDto, RootFolderDto, SaveTagRequest, TagDto,
     },
-    dto::library_admin::LibraryInstanceQuery,
     error::{ApiError, ErrorCode},
     extract::{ApiJson, ApiPath, ApiQuery},
     state::AppState,
@@ -240,9 +238,7 @@ pub async fn tags(
     ApiQuery(query): ApiQuery<LibraryInstanceQuery>,
 ) -> Result<Json<Vec<TagDto>>, ApiError> {
     let admin = one_admin(&state, query.library.as_deref())?;
-    Ok(Json(
-        admin.tags().await?.into_iter().map(tag_dto).collect(),
-    ))
+    Ok(Json(admin.tags().await?.into_iter().map(tag_dto).collect()))
 }
 
 /// `POST /api/arr/config/tags`

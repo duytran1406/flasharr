@@ -11,10 +11,7 @@
 
 use std::sync::Arc;
 
-use axum::{
-    extract::State,
-    Json,
-};
+use axum::{extract::State, Json};
 use flasharr_core::{
     domain::media::{ExternalIds, MediaRef},
     ports::{
