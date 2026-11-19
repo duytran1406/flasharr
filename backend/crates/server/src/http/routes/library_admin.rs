@@ -1,0 +1,364 @@
+//! Library admin routes (M7-11, ADR 0013).
+//!
+//! Instance-level operations on Sonarr/Radarr: queue, history, blocklist,
+//! wanted, disk space, health, status, scheduled tasks, and library sync.
+//! All routes require a session and fan out to every configured instance.
+
+use std::sync::Arc;
+
+use axum::{extract::State, Json};
+use flasharr_core::{
+    app::library::ListKind,
+    ports::{
+        BlocklistItem, DiskSpace, HistoryItem, InstanceHealth, InstanceStatus, LibraryAdmin,
+        LibraryKind, QueueItem, ScheduledTask, WantedItem,
+    },
+};
+
+use crate::http::{
+    dto::library_admin::{
+        AdminCommandDto, BlocklistDto, BlocklistItemDto, DiskSpaceDto, DiskSpaceListDto,
+        HealthItemDto, HealthListDto, HistoryItemDto, HistoryListDto, InstanceActionResultDto,
+        InstanceStatusDto, InstanceStatusListDto, QueueItemDto, QueueListDto, RunTaskRequest,
+        ScheduledTaskDto, SweepResultDto, SyncResultDto, TaskListDto, WantedItemDto,
+        WantedListDto, WantedSearchRequest,
+    },
+    error::{ApiError, ErrorCode},
+    extract::{ApiJson, ApiPath},
+    state::AppState,
+};
+
+fn kind_name(kind: LibraryKind) -> &'static str {
+    match kind {
+        LibraryKind::Sonarr => "sonarr",
+        LibraryKind::Radarr => "radarr",
+    }
+}
+
+fn all_admins(state: &AppState) -> Result<Vec<Arc<dyn LibraryAdmin>>, ApiError> {
+    let admins = state.config()?.registry.library_admins();
+    if admins.is_empty() {
+        return Err(ApiError::new(
+            ErrorCode::Unavailable,
+            "No Sonarr or Radarr instance is configured.",
+        ));
+    }
+    Ok(admins)
+}
+
+fn acted_on(admin: &Arc<dyn LibraryAdmin>) -> InstanceActionResultDto {
+    InstanceActionResultDto {
+        library: kind_name(admin.kind()).to_owned(),
+    }
+}
+
+/// `GET /api/arr/queue`
+pub async fn queue(State(state): State<AppState>) -> Result<Json<QueueListDto>, ApiError> {
+    let admins = all_admins(&state)?;
+    let mut items = Vec::new();
+    for admin in &admins {
+        for q in admin.queue().await? {
+            items.push(queue_item_dto(q));
+        }
+    }
+    Ok(Json(QueueListDto { items }))
+}
+
+fn queue_item_dto(q: QueueItem) -> QueueItemDto {
+    QueueItemDto {
+        id: q.id,
+        title: q.title,
+        status: q.status,
+        progress: q.progress,
+        size: q.size,
+        size_left: q.size_left,
+        eta: q.eta,
+        library: kind_name(q.kind).to_owned(),
+    }
+}
+
+/// `DELETE /api/arr/queue/:id`
+pub async fn remove_queue_item(
+    State(state): State<AppState>,
+    ApiPath(id): ApiPath<i64>,
+) -> Result<Json<InstanceActionResultDto>, ApiError> {
+    let admins = all_admins(&state)?;
+    for admin in &admins {
+        if admin.remove_from_queue(id).await.is_ok() {
+            return Ok(Json(acted_on(admin)));
+        }
+    }
+    Err(ApiError::not_found("No queue item with that id was found."))
+}
+
+/// `POST /api/arr/queue/grab/:id`
+pub async fn grab_queue_item(
+    State(state): State<AppState>,
+    ApiPath(id): ApiPath<i64>,
+) -> Result<Json<InstanceActionResultDto>, ApiError> {
+    let admins = all_admins(&state)?;
+    for admin in &admins {
+        if admin.grab(id).await.is_ok() {
+            return Ok(Json(acted_on(admin)));
+        }
+    }
+    Err(ApiError::not_found("No queue item with that id was found."))
+}
+
+/// `POST /api/arr/queue/sweep` — clears the blocklist in bulk on every instance.
+pub async fn queue_sweep(State(state): State<AppState>) -> Result<Json<SweepResultDto>, ApiError> {
+    let admins = all_admins(&state)?;
+    let mut removed = 0usize;
+    for admin in &admins {
+        removed += admin.clear_blocklist().await.unwrap_or(0);
+    }
+    Ok(Json(SweepResultDto { removed }))
+}
+
+/// `GET /api/arr/history`
+pub async fn history(State(state): State<AppState>) -> Result<Json<HistoryListDto>, ApiError> {
+    let admins = all_admins(&state)?;
+    let mut items = Vec::new();
+    for admin in &admins {
+        for h in admin.history().await? {
+            items.push(history_item_dto(h));
+        }
+    }
+    Ok(Json(HistoryListDto { items }))
+}
+
+fn history_item_dto(h: HistoryItem) -> HistoryItemDto {
+    HistoryItemDto {
+        id: h.id,
+        title: h.title,
+        event_type: h.event_type,
+        quality: h.quality,
+        downloaded: h.downloaded,
+        library: kind_name(h.kind).to_owned(),
+        failed: h.failed,
+    }
+}
+
+/// `POST /api/arr/history/:id/failed`
+pub async fn mark_history_failed(
+    State(state): State<AppState>,
+    ApiPath(id): ApiPath<i64>,
+) -> Result<Json<InstanceActionResultDto>, ApiError> {
+    let admins = all_admins(&state)?;
+    for admin in &admins {
+        if admin.resolve_failed_import(id).await.is_ok() {
+            return Ok(Json(acted_on(admin)));
+        }
+    }
+    Err(ApiError::not_found("No history item with that id was found."))
+}
+
+/// `GET /api/arr/blocklist`
+pub async fn blocklist(State(state): State<AppState>) -> Result<Json<BlocklistDto>, ApiError> {
+    let admins = all_admins(&state)?;
+    let mut items = Vec::new();
+    for admin in &admins {
+        for b in admin.blocklist().await? {
+            items.push(blocklist_item_dto(b));
+        }
+    }
+    Ok(Json(BlocklistDto { items }))
+}
+
+fn blocklist_item_dto(b: BlocklistItem) -> BlocklistItemDto {
+    BlocklistItemDto {
+        id: b.id,
+        title: b.title,
+        quality: b.quality,
+        library: kind_name(b.kind).to_owned(),
+    }
+}
+
+/// `DELETE /api/arr/blocklist/:id`
+pub async fn remove_blocklist_item(
+    State(state): State<AppState>,
+    ApiPath(id): ApiPath<i64>,
+) -> Result<Json<InstanceActionResultDto>, ApiError> {
+    let admins = all_admins(&state)?;
+    for admin in &admins {
+        if admin.remove_blocklist(id).await.is_ok() {
+            return Ok(Json(acted_on(admin)));
+        }
+    }
+    Err(ApiError::not_found("No blocklist item with that id was found."))
+}
+
+/// `DELETE /api/arr/blocklist` — clear all.
+pub async fn clear_blocklist(
+    State(state): State<AppState>,
+) -> Result<Json<SweepResultDto>, ApiError> {
+    let admins = all_admins(&state)?;
+    let mut removed = 0usize;
+    for admin in &admins {
+        removed += admin.clear_blocklist().await.unwrap_or(0);
+    }
+    Ok(Json(SweepResultDto { removed }))
+}
+
+/// `GET /api/arr/wanted/missing`
+pub async fn wanted_missing(State(state): State<AppState>) -> Result<Json<WantedListDto>, ApiError> {
+    let admins = all_admins(&state)?;
+    let mut items = Vec::new();
+    for admin in &admins {
+        for w in admin.missing().await? {
+            items.push(wanted_item_dto(w));
+        }
+    }
+    Ok(Json(WantedListDto { items }))
+}
+
+/// `GET /api/arr/wanted/cutoff`
+pub async fn wanted_cutoff(State(state): State<AppState>) -> Result<Json<WantedListDto>, ApiError> {
+    let admins = all_admins(&state)?;
+    let mut items = Vec::new();
+    for admin in &admins {
+        for w in admin.cutoff().await? {
+            items.push(wanted_item_dto(w));
+        }
+    }
+    Ok(Json(WantedListDto { items }))
+}
+
+fn wanted_item_dto(w: WantedItem) -> WantedItemDto {
+    WantedItemDto {
+        id: w.id,
+        title: w.title,
+        year: w.year,
+        library: kind_name(w.kind).to_owned(),
+        monitored: w.monitored,
+        has_file: w.has_file,
+    }
+}
+
+/// `POST /api/arr/wanted/search`
+pub async fn wanted_search(
+    State(state): State<AppState>,
+    ApiJson(body): ApiJson<WantedSearchRequest>,
+) -> Result<Json<AdminCommandDto>, ApiError> {
+    let admins = all_admins(&state)?;
+    let mut ids = Vec::new();
+    for admin in &admins {
+        let ticket = admin.search_missing(body.cutoff).await?;
+        ids.push(ticket.0);
+    }
+    Ok(Json(AdminCommandDto { id: ids.join(",") }))
+}
+
+/// `GET /api/arr/disk-space`
+pub async fn disk_space(State(state): State<AppState>) -> Result<Json<DiskSpaceListDto>, ApiError> {
+    let admins = all_admins(&state)?;
+    let mut items = Vec::new();
+    for admin in &admins {
+        for d in admin.disk_space().await? {
+            items.push(disk_space_dto(d));
+        }
+    }
+    Ok(Json(DiskSpaceListDto { items }))
+}
+
+fn disk_space_dto(d: DiskSpace) -> DiskSpaceDto {
+    DiskSpaceDto {
+        path: d.path,
+        free_space: d.free_space,
+        total_space: d.total_space,
+    }
+}
+
+/// `GET /api/arr/health`
+pub async fn health(State(state): State<AppState>) -> Result<Json<HealthListDto>, ApiError> {
+    let admins = all_admins(&state)?;
+    let mut items = Vec::new();
+    for admin in &admins {
+        for h in admin.health().await? {
+            items.push(health_item_dto(h));
+        }
+    }
+    Ok(Json(HealthListDto { items }))
+}
+
+fn health_item_dto(h: InstanceHealth) -> HealthItemDto {
+    HealthItemDto {
+        source: h.source,
+        message: h.message,
+        kind: h.kind,
+    }
+}
+
+/// `GET /api/arr/status`
+pub async fn status(
+    State(state): State<AppState>,
+) -> Result<Json<InstanceStatusListDto>, ApiError> {
+    let admins = all_admins(&state)?;
+    let mut items = Vec::new();
+    for admin in &admins {
+        let s = admin.status().await?;
+        items.push(status_dto(s));
+    }
+    Ok(Json(InstanceStatusListDto { items }))
+}
+
+fn status_dto(s: InstanceStatus) -> InstanceStatusDto {
+    InstanceStatusDto {
+        version: s.version,
+        build_time: s.build_time,
+        os: s.os,
+        branch: s.branch,
+    }
+}
+
+/// `GET /api/arr/tasks`
+pub async fn tasks(State(state): State<AppState>) -> Result<Json<TaskListDto>, ApiError> {
+    let admins = all_admins(&state)?;
+    let mut items = Vec::new();
+    for admin in &admins {
+        for t in admin.tasks().await? {
+            items.push(task_dto(t));
+        }
+    }
+    Ok(Json(TaskListDto { items }))
+}
+
+fn task_dto(t: ScheduledTask) -> ScheduledTaskDto {
+    ScheduledTaskDto {
+        name: t.name,
+        interval: t.interval,
+        last_execution: t.last_execution.map(|ts| ts.millis()),
+        next_execution: t.next_execution.map(|ts| ts.millis()),
+    }
+}
+
+/// `POST /api/arr/tasks/run`
+pub async fn run_task(
+    State(state): State<AppState>,
+    ApiJson(body): ApiJson<RunTaskRequest>,
+) -> Result<Json<AdminCommandDto>, ApiError> {
+    let admins = all_admins(&state)?;
+    let mut ids = Vec::new();
+    for admin in &admins {
+        let ticket = admin.run_task(&body.task_name).await?;
+        ids.push(ticket.0);
+    }
+    Ok(Json(AdminCommandDto { id: ids.join(",") }))
+}
+
+/// `POST /api/library/sync` — drops the cached lists and re-reads both
+/// libraries, so the next page load sees fresh data (main's
+/// `POST /api/media/sync`, folded in per the M7 parity audit).
+pub async fn sync(State(state): State<AppState>) -> Result<Json<SyncResultDto>, ApiError> {
+    let library = state.library()?;
+    library.invalidate();
+    let mut refreshed = 0usize;
+    for kind in library.available() {
+        let list_kind = match kind {
+            LibraryKind::Sonarr => ListKind::Series,
+            LibraryKind::Radarr => ListKind::Movies,
+        };
+        refreshed += library.list(list_kind, None).await?.len();
+    }
+    Ok(Json(SyncResultDto { refreshed }))
+}

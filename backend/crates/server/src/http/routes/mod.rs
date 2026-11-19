@@ -13,6 +13,7 @@ pub mod discovery;
 pub mod health;
 pub mod images;
 pub mod library;
+pub mod library_admin;
 pub mod library_read;
 pub mod library_write;
 pub mod plugins;
@@ -93,6 +94,7 @@ pub fn table() -> Vec<RouteEntry> {
     entries.extend(catalog_routes());
     entries.extend(search_routes());
     entries.extend(library_routes());
+    entries.extend(library_admin_routes());
     entries.extend(discovery_routes());
     entries.extend(image_routes());
     entries.extend(torrent_routes());
@@ -264,6 +266,54 @@ fn library_routes() -> Vec<RouteEntry> {
             "/api/library/movies/files/:id",
             library_write::remove_file_movies,
         ),
+    ]
+}
+
+/// The library admin API: instance-level operations (M7-11, ADR 0013).
+fn library_admin_routes() -> Vec<RouteEntry> {
+    vec![
+        entry(Verb::Get, "/api/arr/queue", library_admin::queue),
+        entry(
+            Verb::Delete,
+            "/api/arr/queue/:id",
+            library_admin::remove_queue_item,
+        ),
+        entry(
+            Verb::Post,
+            "/api/arr/queue/grab/:id",
+            library_admin::grab_queue_item,
+        ),
+        entry(Verb::Post, "/api/arr/queue/sweep", library_admin::queue_sweep),
+        entry(Verb::Get, "/api/arr/history", library_admin::history),
+        entry(
+            Verb::Post,
+            "/api/arr/history/:id/failed",
+            library_admin::mark_history_failed,
+        ),
+        entry(Verb::Get, "/api/arr/blocklist", library_admin::blocklist),
+        entry(
+            Verb::Delete,
+            "/api/arr/blocklist/:id",
+            library_admin::remove_blocklist_item,
+        ),
+        entry(Verb::Delete, "/api/arr/blocklist", library_admin::clear_blocklist),
+        entry(
+            Verb::Get,
+            "/api/arr/wanted/missing",
+            library_admin::wanted_missing,
+        ),
+        entry(
+            Verb::Get,
+            "/api/arr/wanted/cutoff",
+            library_admin::wanted_cutoff,
+        ),
+        entry(Verb::Post, "/api/arr/wanted/search", library_admin::wanted_search),
+        entry(Verb::Get, "/api/arr/disk-space", library_admin::disk_space),
+        entry(Verb::Get, "/api/arr/health", library_admin::health),
+        entry(Verb::Get, "/api/arr/status", library_admin::status),
+        entry(Verb::Get, "/api/arr/tasks", library_admin::tasks),
+        entry(Verb::Post, "/api/arr/tasks/run", library_admin::run_task),
+        entry(Verb::Post, "/api/library/sync", library_admin::sync),
     ]
 }
 

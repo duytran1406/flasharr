@@ -411,6 +411,16 @@ impl LibraryService {
             .collect())
     }
 
+    /// Drops every cached list so the next read asks the managers again.
+    ///
+    /// `POST /api/library/sync` calls this before forcing a full read; a
+    /// stale list after a title changed in Sonarr/Radarr is a visible defect.
+    pub fn invalidate(&self) {
+        if let Ok(mut cache) = self.cache.lock() {
+            cache.lists.clear();
+        }
+    }
+
     /// The current time, for callers that want it from the same clock.
     pub fn now(&self) -> Timestamp {
         self.clock.now()
