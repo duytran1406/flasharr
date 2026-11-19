@@ -26,7 +26,7 @@ use super::{
 use crate::common::http::{build_client, transport_error, HttpProfile, RedirectRule};
 
 /// The TVDB v4 API root.
-pub const API_BASE: &str = "https://api4.thetvdb.com/v4";
+pub const API_BASE: &str = "https://api4.thetvdb.com/v4/";
 /// A TVDB request has this long overall (legacy: 8 s, `tvdb_service.rs:52`).
 pub const TIMEOUT: Duration = Duration::from_secs(8);
 /// Connecting to TVDB has this long.
@@ -296,5 +296,29 @@ fn action(path: &str) -> &'static str {
         "episode list"
     } else {
         "details"
+    }
+}
+
+#[cfg(test)]
+mod url_tests {
+    use super::*;
+    use url::Url;
+
+    #[test]
+    fn base_join_preserves_version_segment() {
+        let base = Url::parse(API_BASE).unwrap();
+        assert_eq!(
+            base.join("series/123").unwrap().as_str(),
+            "https://api4.thetvdb.com/v4/series/123"
+        );
+    }
+
+    #[test]
+    fn base_join_preserves_version_for_login() {
+        let base = Url::parse(API_BASE).unwrap();
+        assert_eq!(
+            base.join("login").unwrap().as_str(),
+            "https://api4.thetvdb.com/v4/login"
+        );
     }
 }

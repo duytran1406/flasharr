@@ -31,7 +31,7 @@ use super::{
 use crate::common::http::{build_client, transport_error, HttpProfile, RedirectRule};
 
 /// The TMDB v3 API root.
-pub const API_BASE: &str = "https://api.themoviedb.org/3";
+pub const API_BASE: &str = "https://api.themoviedb.org/3/";
 /// A TMDB request has this long overall (legacy: 8 s, `tmdb_service.rs:91`).
 pub const TIMEOUT: Duration = Duration::from_secs(8);
 /// Connecting to TMDB has this long.
@@ -338,4 +338,37 @@ fn invalid_url() -> CoreError {
 
 fn unreadable(path: &str) -> String {
     format!("{PROVIDER} sent an unreadable answer for {path}")
+}
+
+#[cfg(test)]
+mod url_tests {
+    use super::*;
+    use url::Url;
+
+    #[test]
+    fn base_join_preserves_version_segment() {
+        let base = Url::parse(API_BASE).unwrap();
+        assert_eq!(
+            base.join("movie/550").unwrap().as_str(),
+            "https://api.themoviedb.org/3/movie/550"
+        );
+    }
+
+    #[test]
+    fn base_join_preserves_version_for_discover() {
+        let base = Url::parse(API_BASE).unwrap();
+        assert_eq!(
+            base.join("discover/movie").unwrap().as_str(),
+            "https://api.themoviedb.org/3/discover/movie"
+        );
+    }
+
+    #[test]
+    fn base_join_preserves_version_for_trending() {
+        let base = Url::parse(API_BASE).unwrap();
+        assert_eq!(
+            base.join("trending/movie/day").unwrap().as_str(),
+            "https://api.themoviedb.org/3/trending/movie/day"
+        );
+    }
 }
