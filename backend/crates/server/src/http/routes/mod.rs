@@ -14,6 +14,7 @@ pub mod health;
 pub mod images;
 pub mod library;
 pub mod library_read;
+pub mod library_write;
 pub mod plugins;
 pub mod searches;
 pub mod settings;
@@ -153,7 +154,8 @@ fn torrent_routes() -> Vec<RouteEntry> {
     ]
 }
 
-/// The library API: what Sonarr and Radarr hold (M5-5, ADR 0010).
+/// The library API: what Sonarr and Radarr hold (M5-5, ADR 0010) and the
+/// write surface Flasharr drives them through (M7-10, ADR 0013).
 fn library_routes() -> Vec<RouteEntry> {
     vec![
         entry(Verb::Get, "/api/library/movies", library_read::movies),
@@ -164,6 +166,104 @@ fn library_routes() -> Vec<RouteEntry> {
             library_read::one_series,
         ),
         entry(Verb::Get, "/api/library/calendar", library_read::calendar),
+        // --- M7-10 writes ---
+        entry(Verb::Post, "/api/library/series", library_write::add_series),
+        entry(Verb::Post, "/api/library/movies", library_write::add_movies),
+        entry(
+            Verb::Patch,
+            "/api/library/series/:id",
+            library_write::edit_series,
+        ),
+        entry(
+            Verb::Patch,
+            "/api/library/movies/:id",
+            library_write::edit_movies,
+        ),
+        entry(
+            Verb::Delete,
+            "/api/library/series/:id",
+            library_write::remove_series,
+        ),
+        entry(
+            Verb::Delete,
+            "/api/library/movies/:id",
+            library_write::remove_movies,
+        ),
+        entry(
+            Verb::Post,
+            "/api/library/series/editor",
+            library_write::bulk_edit_series,
+        ),
+        entry(
+            Verb::Post,
+            "/api/library/movies/editor",
+            library_write::bulk_edit_movies,
+        ),
+        entry(
+            Verb::Delete,
+            "/api/library/series/editor",
+            library_write::bulk_delete_series,
+        ),
+        entry(
+            Verb::Delete,
+            "/api/library/movies/editor",
+            library_write::bulk_delete_movies,
+        ),
+        entry(
+            Verb::Put,
+            "/api/library/series/:id/monitor",
+            library_write::monitor,
+        ),
+        entry(
+            Verb::Post,
+            "/api/library/series/:id/search",
+            library_write::search_series,
+        ),
+        entry(
+            Verb::Post,
+            "/api/library/movies/:id/search",
+            library_write::search_movies,
+        ),
+        entry(
+            Verb::Post,
+            "/api/library/series/:id/refresh",
+            library_write::refresh_series,
+        ),
+        entry(
+            Verb::Post,
+            "/api/library/movies/:id/refresh",
+            library_write::refresh_movies,
+        ),
+        entry(
+            Verb::Post,
+            "/api/library/series/:id/rename",
+            library_write::rename_series,
+        ),
+        entry(
+            Verb::Post,
+            "/api/library/movies/:id/rename",
+            library_write::rename_movies,
+        ),
+        entry(
+            Verb::Post,
+            "/api/library/series/import",
+            library_write::import_series,
+        ),
+        entry(
+            Verb::Post,
+            "/api/library/movies/import",
+            library_write::import_movies,
+        ),
+        entry(
+            Verb::Delete,
+            "/api/library/series/files/:id",
+            library_write::remove_file_series,
+        ),
+        entry(
+            Verb::Delete,
+            "/api/library/movies/files/:id",
+            library_write::remove_file_movies,
+        ),
     ]
 }
 
