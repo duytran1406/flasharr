@@ -1,36 +1,30 @@
 <script lang="ts">
-  /**
-   * The app shell on the new API (task M1-10).
-   *
-   * On load: capabilities and the auth phase. Setup needed → the setup wizard;
-   * no session → the login form; otherwise the shell. Each page whose feature the
-   * server does not offer renders `NotInThisBuild`, so its code never runs and no
-   * request reaches an endpoint this build does not have. Live updates come over
-   * one WebSocket (`lib/api/socket.ts`); nothing refreshes on focus or on a timer.
-   */
   import '../app.css';
   import type { Snippet } from 'svelte';
-  import { onMount } from 'svelte';
-  import { page } from '$app/state';
-  import { beforeNavigate, afterNavigate } from '$app/navigation';
+  import { page } from '$app/stores';
+  import { beforeNavigate, afterNavigate, goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
+  import { onMount, onDestroy } from 'svelte';
   import { animate, animeStagger } from '$lib/animations';
-  import { configureClient } from '$lib/api/client';
-  import { featureForPath } from '$lib/features';
-  import { authStore } from '$lib/stores/auth.svelte';
-  import { capabilities } from '$lib/stores/capabilities.svelte';
-  import { pluginsStore } from '$lib/stores/plugins.svelte';
-  import { settingsStore } from '$lib/stores/settings.svelte';
+  import { wsClient } from '$lib/stores/websocket';
+  import { downloadStore, engineStats, formatSpeed } from '$lib/stores/downloads.svelte';
+  import { qbitStore } from '$lib/stores/qbit.svelte';
+  import { systemStore } from '$lib/stores/system';
   import { theme } from '$lib/stores/theme';
-  import { Button } from '@media-set/core-ui';
+  import { ui } from '$lib/stores/ui.svelte';
+  import { settingsStore } from '$lib/stores/settings';
+  import { accountStore } from '$lib/stores/account.svelte';
+  import { authStore } from '$lib/stores/auth.svelte';
+  import IntroOverlay from '$lib/components/ui/IntroOverlay.svelte';
   import AuthGate from '$lib/components/AuthGate.svelte';
   import AppSidebar from '$lib/components/layout/AppSidebar.svelte';
   import AppViewport from '$lib/components/layout/AppViewport.svelte';
   import MobileNav from '$lib/components/MobileNav.svelte';
-  import SetupWizard from '$lib/components/setup/SetupWizard.svelte';
+  import AccountWarningModal from '$lib/components/AccountWarningModal.svelte';
+  import AddDownloadModal from '$lib/components/AddDownloadModal.svelte';
+  import SmartSearchModal from '$lib/components/SmartSearchModal.svelte';
+  import SmartGrabModal from '$lib/components/SmartGrabModal.svelte';
   import Toasts from '$lib/components/Toasts.svelte';
-  import NotInThisBuild from '$lib/components/ui/NotInThisBuild.svelte';
-  import { NAV_ITEMS, viewNameFor } from '$lib/components/layout/navigation';
-  import SearchHost from '$lib/components/search/SearchHost.svelte';
 
   interface Props {
     children: Snippet;
@@ -41,14 +35,73 @@
   let sidebarOpen = $state(false);
   let sidebarCollapsed = $state(false);
   let viewContainerEl: HTMLDivElement | undefined = $state();
-  let mobileDrawer = $state(false);
+
+  // Account VIP warning modal
+  let showAccountWarn = $state(false);
+  let isAccountVip = $derived(accountStore.isVip);
+
+  let showIntro = $derived(ui.showIntro);
+
+  let stats = $derived($engineStats);
+  let globalSpeed = $derived(formatSpeed(stats.total_speed));
+  let activeCount = $derived(stats.active_downloads);
+
+  let currentRoute = $derived($page.url.pathname);
+  let isAuthenticated = $derived(!!authStore.session?.authenticated);
+
   /** Element focused before the mobile drawer opened (restored on close). */
   let drawerReturnFocus: HTMLElement | null = null;
+  let mobileDrawer = $state(false);
 
-  const currentRoute = $derived(page.url.pathname);
-  const viewName = $derived(viewNameFor(currentRoute));
-  const required = $derived(featureForPath(currentRoute));
-  const pageAvailable = $derived(!required || capabilities.has(required.feature));
+  const navItems = [
+    { href: '/', label: 'Dashboard', icon: 'dashboard', route: 'dashboard' },
+    {
+      href: '/discover',
+      label: 'Discover',
+      icon: 'movie_filter',
+      route: 'discover',
+    },
+    {
+      href: '/library',
+      label: 'Library',
+      icon: 'video_library',
+      route: 'library',
+    },
+    {
+      href: '/calendar',
+      label: 'Calendar',
+      icon: 'calendar_month',
+      route: 'calendar',
+    },
+    {
+      href: '/downloads',
+      label: 'Downloads',
+      icon: 'cloud_download',
+      route: 'downloads',
+    },
+    {
+      href: '/torrents',
+      label: 'Torrents',
+      icon: 'downloading',
+      route: 'torrents',
+    },
+    {
+      href: '/settings',
+      label: 'Settings',
+      icon: 'settings_suggest',
+      route: 'settings',
+    },
+  ];
+
+  // Compute data-view from route for CSS targeting
+  function getViewName(path: string): string {
+    if (path === '/') return 'dashboard';
+    if (path.startsWith('/tv/')) return 'media/tv';
+    if (path.startsWith('/movie/')) return 'media/movie';
+    if (path.startsWith('/collection/')) return 'collection/' + path.split('/')[2];
+    return path.split('/')[1] || 'dashboard';
+  }
+  let viewName = $derived(getViewName(currentRoute));
 
   function isActive(href: string): boolean {
     if (href === '/') return currentRoute === '/';
@@ -73,92 +126,138 @@
     );
   }
 
-  async function start() {
-    await Promise.all([capabilities.load().catch(() => {}), authStore.init()]);
+  function syncMobileDrawer() {
+    // Same breakpoint as the CSS: phones and short landscape touch screens
+    mobileDrawer = matchMedia(
+      '(max-width: 767px), (pointer: coarse) and (max-height: 500px)',
+    ).matches;
+    if (!mobileDrawer) sidebarOpen = false;
   }
 
-  // Live updates while signed in; the socket closes when the last topic is released.
-  $effect(() => {
-    if (authStore.phase !== 'ready') return;
-    settingsStore.start();
-    pluginsStore.start();
-    return () => {
-      settingsStore.stop();
-      pluginsStore.stop();
-    };
-  });
+  /** IntroOverlay asks where to go once the intro has played. */
+  async function resolveStartRoute(): Promise<string> {
+    if (currentRoute.startsWith('/setup')) return '/setup';
+    return (await settingsStore.hasAccounts()) ? '/' : '/setup';
+  }
 
+  /** Runs when the intro finishes: kick off background initialisation. */
+  async function handleIntroComplete(destination: string) {
+    theme.init();
+
+    if (destination === '/setup') {
+      goto(resolve('/setup'));
+      return;
+    }
+
+    downloadStore.initWebSocket();
+    qbitStore.initWebSocket();
+    systemStore.initIntegrationStatusSync();
+    wsClient.connect();
+
+    try {
+      await systemStore.refreshIntegrationState();
+    } catch {}
+    try {
+      await settingsStore.fetchSettings();
+    } catch {}
+    try {
+      await accountStore.fetch();
+      if (!accountStore.isVip && !sessionStorage.getItem('vip-warn-dismissed')) {
+        showAccountWarn = true;
+      }
+    } catch {}
+
+    setTimeout(async () => {
+      try {
+        await downloadStore.fetchAll();
+      } catch {}
+    }, 100);
+  }
+
+  // Animate page content on route change
   afterNavigate(() => {
     const wrapper = viewContainerEl?.querySelector('.transition-wrapper');
     if (wrapper) {
-      animate(wrapper, { opacity: [0, 1], translateY: [12, 0], duration: 350, ease: 'outQuad' });
+      animate(wrapper, {
+        opacity: [0, 1],
+        translateY: [12, 0],
+        duration: 350,
+        ease: 'outQuad',
+      });
     }
   });
 
-  // Clear a page's header content on route change to prevent "ghost" headers.
+  onMount(() => {
+    authStore.refresh();
+    ui.startIntroSequence();
+
+    const drawerQuery = matchMedia('(max-width: 767px), (pointer: coarse) and (max-height: 500px)');
+    const onDrawerQueryChange = () => syncMobileDrawer();
+    onDrawerQueryChange();
+    drawerQuery.addEventListener('change', onDrawerQueryChange);
+
+    // Animate sidebar nav items with stagger
+    requestAnimationFrame(() => {
+      const navLinks = document.querySelectorAll<HTMLElement>('.nav-links .nav-item');
+      if (navLinks.length) {
+        navLinks.forEach((el) => (el.style.opacity = '0'));
+        animate(Array.from(navLinks), {
+          opacity: [0, 1],
+          translateX: [-20, 0],
+          duration: 400,
+          delay: animeStagger(50, { start: 300 }),
+          ease: 'outCubic',
+        });
+      }
+    });
+
+    function handleKeydown(e: KeyboardEvent) {
+      // Mobile drawer: Escape closes, Tab is trapped inside the drawer
+      if (sidebarOpen && e.key === 'Escape') {
+        e.preventDefault();
+        closeMobileDrawer();
+        return;
+      }
+      if (sidebarOpen && e.key === 'Tab') {
+        const focusable = [
+          ...document.querySelectorAll<HTMLElement>(
+            '.glass-sidebar.show a[href]:not([tabindex="-1"]), .glass-sidebar.show button:not([disabled]):not([tabindex="-1"])',
+          ),
+        ].filter((el) => el.getClientRects().length > 0);
+        if (!focusable.length) return;
+        const first = focusable[0];
+        const last = focusable.at(-1)!;
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+
+      // Add Download modal shortcut (Ctrl+N / Cmd+N)
+      if ((e.ctrlKey || e.metaKey) && e.key === 'n') {
+        e.preventDefault();
+        ui.openAddDownload();
+      }
+    }
+    window.addEventListener('keydown', handleKeydown);
+
+    return () => {
+      window.removeEventListener('keydown', handleKeydown);
+      drawerQuery.removeEventListener('change', onDrawerQueryChange);
+    };
+  });
+
+  // Clear the dynamic header on route change to prevent "ghost" headers
   beforeNavigate(({ to }) => {
     if (to?.url.pathname === currentRoute) return;
     const headerContainer = document.getElementById('header-dynamic-content');
     if (headerContainer) headerContainer.innerHTML = '';
   });
 
-  onMount(() => {
-    theme.init();
-    configureClient({ onSessionRequired: () => authStore.sessionExpired() });
-    void start();
-
-    const drawerQuery = matchMedia('(max-width: 767px), (pointer: coarse) and (max-height: 500px)');
-    const syncDrawer = () => {
-      mobileDrawer = drawerQuery.matches;
-      if (!mobileDrawer) sidebarOpen = false;
-    };
-    syncDrawer();
-    drawerQuery.addEventListener('change', syncDrawer);
-
-    requestAnimationFrame(() => {
-      const links = Array.from(document.querySelectorAll<HTMLElement>('.nav-links .nav-item'));
-      if (links.length === 0) return;
-      links.forEach((el) => (el.style.opacity = '0'));
-      animate(links, {
-        opacity: [0, 1],
-        translateX: [-20, 0],
-        duration: 400,
-        delay: animeStagger(50, { start: 300 }),
-        ease: 'outCubic',
-      });
-    });
-
-    function trapDrawerFocus(event: KeyboardEvent) {
-      if (!sidebarOpen) return;
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        closeMobileDrawer();
-        return;
-      }
-      if (event.key !== 'Tab') return;
-      const focusable = [
-        ...document.querySelectorAll<HTMLElement>(
-          '.glass-sidebar.show a[href]:not([tabindex="-1"]), .glass-sidebar.show button:not([disabled]):not([tabindex="-1"])',
-        ),
-      ].filter((el) => el.getClientRects().length > 0);
-      const first = focusable[0];
-      const last = focusable.at(-1);
-      if (!first || !last) return;
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    }
-    window.addEventListener('keydown', trapDrawerFocus);
-
-    return () => {
-      window.removeEventListener('keydown', trapDrawerFocus);
-      drawerQuery.removeEventListener('change', syncDrawer);
-    };
-  });
+  onDestroy(() => wsClient.disconnect());
 </script>
 
 <svelte:head>
@@ -172,67 +271,81 @@
   <title>Flasharr</title>
 </svelte:head>
 
-{#snippet content()}
-  {#if pageAvailable}
-    {@render children()}
-  {:else if required}
-    <NotInThisBuild label={required.label} />
-  {/if}
-{/snippet}
-
-{#if authStore.phase === 'loading'}
+{#if authStore.loading}
   <div class="auth-loading">Loading Flasharr…</div>
-{:else if authStore.phase === 'unreachable'}
-  <div class="auth-loading">
-    <p>{authStore.error ?? 'The server could not be reached.'}</p>
-    <Button variant="secondary" icon="refresh" onclick={start}>Try again</Button>
-  </div>
-{:else if authStore.phase === 'setup'}
-  <SetupWizard />
-{:else if authStore.phase === 'login'}
+{:else if !isAuthenticated}
   <AuthGate />
 {:else}
-  <div class="app-shell">
-    <AppSidebar
-      navItems={NAV_ITEMS}
-      {currentRoute}
-      {sidebarOpen}
-      {mobileDrawer}
-      {sidebarCollapsed}
-      {isActive}
-      {toggleSidebar}
-      {closeMobileDrawer}
-    />
-    <AppViewport
-      children={content}
-      {currentRoute}
-      {viewName}
-      {openMobileDrawer}
-      inert={sidebarOpen}
-      bind:viewContainerEl
-    />
+  <!-- Global intro animation during initial loading -->
+  {#if showIntro}
+    <IntroOverlay checkConfig={resolveStartRoute} onComplete={handleIntroComplete} />
+  {/if}
+
+  <div class="app-shell" class:hidden={showIntro}>
+    {#if !currentRoute.startsWith('/setup')}
+      <AppSidebar
+        {navItems}
+        {currentRoute}
+        {sidebarOpen}
+        {mobileDrawer}
+        {sidebarCollapsed}
+        {isActive}
+        {toggleSidebar}
+        {closeMobileDrawer}
+      />
+      <AppViewport
+        {children}
+        {currentRoute}
+        {viewName}
+        {globalSpeed}
+        {activeCount}
+        {openMobileDrawer}
+        inert={sidebarOpen}
+        bind:viewContainerEl
+      />
+    {:else}
+      <!-- Setup route renders without the app shell -->
+      {@render children()}
+    {/if}
   </div>
 
-  {#if sidebarOpen}
+  <!-- Mobile drawer backdrop -->
+  {#if !currentRoute.startsWith('/setup') && sidebarOpen}
     <div class="mobile-drawer-overlay active" onclick={closeMobileDrawer} aria-hidden="true"></div>
   {/if}
 
-  <MobileNav inert={sidebarOpen} onMore={openMobileDrawer} />
+  {#if !currentRoute.startsWith('/setup')}
+    <MobileNav inert={sidebarOpen} onMore={openMobileDrawer} />
+  {/if}
+
+  {#if showAccountWarn && !isAccountVip}
+    <AccountWarningModal
+      onDismiss={() => {
+        showAccountWarn = false;
+        sessionStorage.setItem('vip-warn-dismissed', '1');
+      }}
+    />
+  {/if}
+
+  <AddDownloadModal bind:isOpen={ui.addDownloadModalOpen} />
+  <SmartSearchModal />
+  <SmartGrabModal />
   <Toasts />
-  <SearchHost />
 {/if}
 
 <style>
   .auth-loading {
     min-height: 100vh;
     min-height: 100dvh;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 1rem;
+    display: grid;
+    place-items: center;
     color: var(--cui-text-secondary);
     background: var(--cui-surface-0, #071018);
+  }
+
+  .app-shell.hidden {
+    opacity: 0;
+    pointer-events: none;
   }
 
   .mobile-drawer-overlay {

@@ -1,323 +1,167 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import { Button } from '@media-set/core-ui';
-	import FacetSidebar from '$lib/components/torrents/filters/FacetSidebar.svelte';
-	import TextFilter from '$lib/components/torrents/filters/TextFilter.svelte';
-	import ColumnMenu from '$lib/components/torrents/table/ColumnMenu.svelte';
-	import SelectionBar from '$lib/components/torrents/table/SelectionBar.svelte';
-	import TorrentPager from '$lib/components/torrents/table/TorrentPager.svelte';
-	import TorrentTable from '$lib/components/torrents/table/TorrentTable.svelte';
-	import type { TorrentRowDto } from '$lib/api/generated/TorrentRowDto';
-	import { torrents } from '$lib/stores/torrents.svelte';
-	import type { ColumnKey } from '$lib/components/torrents/table/columns';
+  import { onMount } from "svelte";
+  import { Button, ErrorState } from "@media-set/core-ui";
+  import TorrentActionModals from "$lib/components/torrents/TorrentActionModals.svelte";
+  import TorrentDetailsModal from "$lib/components/torrents/TorrentDetailsModal.svelte";
+  import TorrentFilterBar from "$lib/components/torrents/TorrentFilterBar.svelte";
+  import TorrentHeader from "$lib/components/torrents/TorrentHeader.svelte";
+  import TorrentInstanceModal from "$lib/components/torrents/TorrentInstanceModal.svelte";
+  import TorrentQueueTable from "$lib/components/torrents/TorrentQueueTable.svelte";
+  import TorrentSettingsHubModal from "$lib/components/torrents/TorrentSettingsHubModal.svelte";
+  import type { TorrentIntent } from "$lib/components/torrents/torrentIntent";
+  import { qbitStore } from "$lib/stores/qbit.svelte";
+  import type { UnifiedTorrentRow } from "$lib/stores/qbitReducer";
+  import { toasts } from "$lib/stores/toasts";
 
-	const DEFAULT_HIDDEN: ColumnKey[] = [
-		'num_seeds',
-		'num_leechs',
-		'ratio',
-		'added_on',
-		'completion_on',
-		'category',
-		'tags',
-		'save_path',
-		'tracker_host'
-	];
+  let detailsTorrent = $state<UnifiedTorrentRow | null>(null);
+  let intent = $state<TorrentIntent | null>(null);
+  let instancesOpen = $state(false);
+  let settingsOpen = $state(false);
+  let visibleColumns = $state(
+    new Set([
+      "Media / Torrent",
+      "Type",
+      "State",
+      "Size",
+      "Progress",
+      "DL",
+      "UL",
+      "ETA",
+      "Ratio",
+      "Seeds/Peers",
+      "Added on",
+    ]),
+  );
 
-	let hidden = $state<ReadonlySet<ColumnKey>>(new Set(DEFAULT_HIDDEN));
-	let filterDrawer = $state(false);
-	let columnMenu = $state(false);
+  /** "Media / Torrent" is always shown. */
+  function toggleColumn(column: string) {
+    const next = new Set(visibleColumns);
+    if (column !== "Media / Torrent") {
+      if (next.has(column)) next.delete(column);
+      else next.add(column);
+    }
+    visibleColumns = next;
+  }
 
-	/** The instance the live view is bound to: the first configured one, or
-	 * null until the instance list has loaded. */
-	let activeInstance = $state<string | null>(null);
+  // Drop details/actions that belong to another (or no) instance.
+  $effect(() => {
+    if (detailsTorrent && detailsTorrent.instance_id !== qbitStore.selectedInstanceId) detailsTorrent = null;
+    if (!qbitStore.selectedInstanceId) intent = null;
+  });
 
-	onMount(() => {
-		void torrents.load().then(async () => {
-			await torrents.loadInstances();
-			const first = torrents.instances[0]?.id ?? null;
-			// Fall back to the first instance when the user has not narrowed
-			// the query. An instance filter in the query overrides this.
-			const wanted = torrents.query.instances[0] ?? first;
-			if (wanted) {
-				activeInstance = wanted;
-				torrents.connectLive(wanted);
-			}
-		});
-		return () => torrents.stopLive();
-	});
+  onMount(() => {
+    qbitStore.fetchInstances().catch((err) => toasts.error(String(err)));
+  });
 
-	function onSelect(key: string, event: { shiftKey: boolean; ctrlKey: boolean }) {
-		if (event.ctrlKey) {
-			torrents.toggle(key);
-		} else {
-			// Without shift/ctrl, replace the selection with just this row.
-			torrents.clearSelection();
-			torrents.toggle(key);
-		}
-	}
+  function openDetails(torrent: UnifiedTorrentRow) {
+    detailsTorrent = torrent;
+  }
 
-	function onOpen(_row: TorrentRowDto) {
-		// Inspector (M6-5 part B) hooks in here.
-	}
-
-	function toggleColumn(key: ColumnKey) {
-		const next = new Set(hidden);
-		if (next.has(key)) next.delete(key);
-		else next.add(key);
-		hidden = next;
-	}
+  function openIntent(next: TorrentIntent) {
+    intent = next;
+  }
 </script>
 
 <svelte:head>
-	<title>Torrents - Flasharr</title>
+  <title>Torrents - Flasharr</title>
 </svelte:head>
 
 <div class="page">
-	<header class="toolbar">
-		<div class="toolbar-left">
-			<h1 class="title">
-				<span class="material-icons" aria-hidden="true">cloud_download</span>
-				Torrents
-			</h1>
-			<span class="total">
-				{#if torrents.total !== null}
-					{torrents.total} torrent{torrents.total === 1 ? '' : 's'}
-				{/if}
-			</span>
-		</div>
+  {#if qbitStore.selectedInstanceId}
+    <section class="torrent-workspace">
+      <TorrentHeader onOpenSettings={() => (settingsOpen = true)} {visibleColumns} onToggleColumn={toggleColumn} />
+      <TorrentFilterBar />
+      {#if qbitStore.error}
+        <ErrorState
+          title="qBittorrent error"
+          message={qbitStore.error}
+          showRetry={true}
+          onRetry={() => qbitStore.fetchTorrents().catch(() => {})}
+        />
+      {/if}
+      <TorrentQueueTable {detailsTorrent} onOpenDetails={openDetails} onOpenIntent={openIntent} {visibleColumns} />
+    </section>
+  {:else}
+    <div class="empty-setup">
+      <ErrorState
+        title="No qBittorrent instance configured"
+        message="Add an instance to start managing torrents."
+        showRetry={false}
+      />
+      <Button variant="primary" icon="dns" onclick={() => (instancesOpen = true)}>Add instance</Button>
+    </div>
+  {/if}
 
-		<div class="toolbar-right">
-			<button
-				type="button"
-				class="icon-btn mobile-only"
-				onclick={() => (filterDrawer = !filterDrawer)}
-				aria-label="Toggle filters"
-				aria-expanded={filterDrawer}
-			>
-				<span class="material-icons" aria-hidden="true">filter_alt</span>
-			</button>
-			<div class="text-filter-wrap">
-				<TextFilter />
-			</div>
-			<button
-				type="button"
-				class="icon-btn"
-				onclick={() => (columnMenu = !columnMenu)}
-				aria-label="Columns"
-				aria-expanded={columnMenu}
-			>
-				<span class="material-icons" aria-hidden="true">view_column</span>
-			</button>
-			<button type="button" class="icon-btn" onclick={() => torrents.load()} aria-label="Reload">
-				<span class="material-icons" aria-hidden="true">refresh</span>
-			</button>
-		</div>
-	</header>
-
-	<ColumnMenu
-		{hidden}
-		open={columnMenu}
-		multiInstance={torrents.multiInstance}
-		onToggle={toggleColumn}
-		onClose={() => (columnMenu = false)}
-	/>
-	{#if columnMenu}
-		<button
-			type="button"
-			class="backdrop menu-backdrop"
-			aria-label="Close column menu"
-			onclick={() => (columnMenu = false)}
-		></button>
-	{/if}
-
-	<div class="workspace">
-		<aside class="sidebar" class:open={filterDrawer}>
-			<FacetSidebar />
-		</aside>
-
-		<main class="main">
-			{#if torrents.error}
-				<div class="error-banner" role="alert">
-					<span class="material-icons" aria-hidden="true">error</span>
-					<span>{torrents.error}</span>
-					<Button variant="ghost" size="sm" onclick={() => torrents.load()}>Retry</Button>
-				</div>
-			{/if}
-
-			<TorrentTable {hidden} {onSelect} {onOpen} />
-			<TorrentPager />
-			<SelectionBar />
-		</main>
-	</div>
+  <TorrentInstanceModal open={instancesOpen} onClose={() => (instancesOpen = false)} />
+  <TorrentSettingsHubModal
+    open={settingsOpen}
+    onClose={() => (settingsOpen = false)}
+    onInstances={() => {
+      settingsOpen = false;
+      instancesOpen = true;
+    }}
+    onPreferences={() => {
+      settingsOpen = false;
+      openIntent({ kind: "prefs" });
+    }}
+    onCreate={() => {
+      settingsOpen = false;
+      openIntent({ kind: "create" });
+    }}
+  />
+  <TorrentDetailsModal torrent={detailsTorrent} onClose={() => (detailsTorrent = null)} onOpenIntent={openIntent} />
+  <TorrentActionModals {intent} onClose={() => (intent = null)} />
 </div>
-
-{#if filterDrawer}
-	<button
-		type="button"
-		class="backdrop"
-		aria-label="Close filters"
-		onclick={() => (filterDrawer = false)}
-	></button>
-{/if}
 
 <style>
 	.page {
+		padding: 24px;
 		height: 100%;
-		display: flex;
-		flex-direction: column;
-		padding: 1rem 1.25rem;
-		gap: 0.75rem;
-		min-height: 0;
-		overflow-y: auto;
+		overflow: hidden;
 		color: var(--cui-text-primary);
 		box-sizing: border-box;
-	}
-
-	.toolbar {
 		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 0.75rem;
-		flex-wrap: wrap;
+		flex-direction: column;
 	}
 
-	.toolbar-left {
-		display: flex;
-		align-items: baseline;
-		gap: 0.75rem;
-	}
-
-	.title {
-		margin: 0;
-		display: flex;
-		align-items: center;
-		gap: 0.4rem;
-		font-size: var(--cui-text-xl);
-		font-weight: 800;
-	}
-
-	.total {
-		color: var(--cui-text-secondary);
-		font-size: var(--cui-text-sm);
-	}
-
-	.toolbar-right {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-		flex-wrap: wrap;
-	}
-
-	.text-filter-wrap {
-		min-width: 220px;
-		flex: 1;
-		max-width: 320px;
-	}
-
-	.icon-btn {
-		background: var(--cui-surface-1);
-		border: 1px solid var(--cui-glass-border);
-		border-radius: var(--cui-radius-sm);
-		color: var(--cui-text-primary);
-		cursor: pointer;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		min-width: 44px;
-		min-height: 44px;
-	}
-
-	.icon-btn:hover {
-		background: var(--cui-surface-hover);
-	}
-
-	.workspace {
-		display: grid;
-		grid-template-columns: 260px 1fr;
-		gap: 0.75rem;
+	.torrent-workspace {
 		flex: 1;
 		min-height: 0;
-	}
-
-	.sidebar {
+		display: flex;
+		flex-direction: column;
+		overflow: hidden;
 		background: var(--cui-glass);
 		border: 1px solid var(--cui-glass-border);
-		border-radius: var(--cui-radius-md);
-		min-height: 0;
-		overflow: hidden;
-		display: flex;
-		flex-direction: column;
+		border-radius: var(--cui-radius-lg);
 	}
 
-	.main {
-		display: flex;
-		flex-direction: column;
-		gap: 0.75rem;
-		min-height: 0;
-	}
-
-	.error-banner {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-		padding: 0.5rem 0.75rem;
-		background: color-mix(in srgb, var(--cui-danger) 15%, transparent);
-		border: 1px solid var(--cui-danger);
-		border-radius: var(--cui-radius-sm);
-		color: var(--cui-text-primary);
-	}
-
-	.backdrop {
-		position: fixed;
-		inset: 0;
-		background: color-mix(in srgb, var(--cui-surface-0) 70%, transparent);
+	.torrent-workspace :global(.bento-card) {
 		border: 0;
-		z-index: 40;
+		border-radius: 0;
+		box-shadow: none;
+		background: transparent;
 	}
 
-	.menu-backdrop {
-		z-index: 1;
+	.empty-setup {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: var(--cui-space-md);
 	}
 
-	.mobile-only {
-		display: none;
-	}
-
-	@media (max-width: 1023px) {
-		.workspace {
-			grid-template-columns: 1fr;
-		}
-
-		.sidebar {
-			display: none;
-			position: fixed;
-			top: 0;
-			left: 0;
-			bottom: 0;
-			width: 300px;
-			max-width: 85vw;
-			z-index: 50;
-			border-radius: 0;
-		}
-
-		.sidebar.open {
-			display: flex;
-		}
-
-		.mobile-only {
-			display: flex;
-		}
-	}
-
-	@media (max-width: 720px) {
+	@media (max-width:720px) {
 		.page {
-			padding: 0.75rem;
+			padding: var(--cui-space-sm);
+			padding-bottom: calc(var(--cui-mobile-bottom-nav-height) + var(--cui-mobile-safe-area-bottom) + var(--cui-space-sm));
 		}
 
-		.text-filter-wrap {
-			min-width: 0;
-			flex: 1;
-			max-width: none;
+		.torrent-workspace {
+			overflow: visible;
+		}
+
+		.page {
+			overflow-y: auto;
+			scroll-padding-bottom: calc(var(--cui-mobile-bottom-nav-height) + var(--cui-mobile-safe-area-bottom) + var(--cui-space-sm));
 		}
 	}
 </style>

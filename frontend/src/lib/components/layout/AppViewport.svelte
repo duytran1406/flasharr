@@ -1,26 +1,20 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { Button } from "@media-set/core-ui";
+  import StatusChecker from "$lib/components/StatusChecker.svelte";
+  import { ui } from "$lib/stores/ui.svelte";
 
   /**
    * AppViewport — main content column: mobile header, desktop glass header
-   * (dynamic page slot, speed / active stats) and the routed view.
-   *
-   * The transfer stats and the Add Download buttons appear only when the layout
-   * passes them, which it does once the downloads slice exists. Provider health
-   * lives in Settings → Integrations and is pushed by the server; the header no
-   * longer polls a status endpoint (ACCEPTANCE B-RT-09, B-RT-10).
+   * (dynamic page slot, health dot, speed / active stats) and the routed view.
    */
 
   interface Props {
     children: Snippet;
     currentRoute: string;
     viewName: string;
-    /** Current total speed, already formatted. Omitted: no stats are shown. */
-    globalSpeed?: string;
-    activeCount?: number;
-    /** Opens the Add Download dialog. Omitted: no Add Download buttons. */
-    onAddDownload?: () => void;
+    globalSpeed: string;
+    activeCount: number;
     openMobileDrawer: () => void;
     /** Set while the mobile drawer is open */
     inert?: boolean;
@@ -33,7 +27,6 @@
     viewName,
     globalSpeed,
     activeCount,
-    onAddDownload,
     openMobileDrawer,
     viewContainerEl = $bindable(),
     inert = false,
@@ -62,22 +55,18 @@
       <span class="mobile-brand-name">FLASHARR</span>
     </div>
     <div class="mobile-header-right">
-      {#if globalSpeed !== undefined}
-        <div class="mobile-stat-pill" title="Current Speed">
-          <span class="material-icons">speed</span>
-          <span class="mobile-stat-value">{globalSpeed}</span>
-        </div>
-      {/if}
-      {#if onAddDownload}
-        <button
-          class="mobile-icon-btn"
-          onclick={onAddDownload}
-          aria-label="Add Download"
-          title="Add Download"
-        >
-          <span class="material-icons">add_circle</span>
-        </button>
-      {/if}
+      <div class="mobile-stat-pill" title="Current Speed">
+        <span class="material-icons">speed</span>
+        <span class="mobile-stat-value">{globalSpeed}</span>
+      </div>
+      <button
+        class="mobile-icon-btn"
+        onclick={() => ui.openAddDownload()}
+        aria-label="Add Download"
+        title="Add Download"
+      >
+        <span class="material-icons">add_circle</span>
+      </button>
     </div>
   </header>
 
@@ -88,29 +77,28 @@
       <div id="header-dynamic-content" style="flex: 1; margin-right: 2rem;"></div>
     </div>
     <div class="header-right">
-      {#if currentRoute === "/downloads" && onAddDownload}
+      {#if currentRoute === "/downloads"}
         <div class="add-dl-wrap">
           <Button
             icon="add_circle"
-            onclick={onAddDownload}
+            onclick={() => ui.openAddDownload()}
             title="Add Download (Ctrl+N)"
           >
             <span class="dl-btn-text">Add Download</span>
           </Button>
         </div>
       {/if}
-      {#if globalSpeed !== undefined}
-        <div class="stat-pill" title="Current Speed">
-          <span class="material-icons">speed</span>
-          <span class="stat-value" id="global-speed">{globalSpeed}</span>
-        </div>
-      {/if}
-      {#if activeCount !== undefined}
-        <div class="stat-pill" title="Active Downloads">
-          <span class="material-icons">downloading</span>
-          <span class="stat-value" id="global-active">{activeCount}</span>
-        </div>
-      {/if}
+      <div style="margin-right: 1.5rem;">
+        <StatusChecker />
+      </div>
+      <div class="stat-pill" title="Current Speed">
+        <span class="material-icons">speed</span>
+        <span class="stat-value" id="global-speed">{globalSpeed}</span>
+      </div>
+      <div class="stat-pill" title="Active Downloads">
+        <span class="material-icons">downloading</span>
+        <span class="stat-value" id="global-active">{activeCount}</span>
+      </div>
     </div>
   </header>
 

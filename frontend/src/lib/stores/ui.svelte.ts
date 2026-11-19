@@ -1,4 +1,4 @@
-/** What the search dialog is searching for. IDs are strings (route params). */
+/** What the Smart Search modal is searching for. IDs are strings (route params). */
 export interface SmartSearchData {
   tmdbId: string;
   /** Canonical TV identity when known. */
@@ -38,6 +38,16 @@ export interface SmartSearchOptions {
    * it (collection page) but no deployed code invokes it.
    */
   onDownloadResult?: ((result: SmartSearchDownloadResult) => void) | null;
+}
+
+export interface SmartGrabData {
+  tmdbId: string;
+  type: 'movie' | 'tv';
+  title: string;
+  year?: string | number;
+  seasons: any[]; // Seasons data from Smart Search results
+  /** TMDB episode counts per season for uncut detection, e.g. { 1: 35, 2: 41 } */
+  tmdbSeasonEpisodeCounts?: Record<number, number>;
 }
 
 class UIState {
@@ -93,6 +103,20 @@ class UIState {
     this.smartSearchContext = null;
     this.smartSearchMode = 'season';
     this.onSmartSearchDownloadResult = null;
+  }
+
+  // Smart Grab Modal (separate from Smart Search)
+  smartGrabModalOpen = $state(false);
+  smartGrabData = $state<SmartGrabData | null>(null);
+
+  openSmartGrab(data: SmartGrabData) {
+    this.smartGrabData = data;
+    this.smartGrabModalOpen = true;
+  }
+
+  closeSmartGrab() {
+    this.smartGrabModalOpen = false;
+    this.smartGrabData = null;
   }
 }
 

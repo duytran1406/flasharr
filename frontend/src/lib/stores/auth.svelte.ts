@@ -24,12 +24,47 @@ import type { UserResponse } from '$lib/api/generated/UserResponse';
  */
 export type AuthPhase = 'loading' | 'unreachable' | 'setup' | 'login' | 'ready';
 
+/** Shape the recovery UI reads from `authStore.session`. */
+export interface AuthSessionView {
+  configured: boolean;
+  authenticated: boolean;
+  username: string | null;
+}
+
 export class AuthStore {
   phase = $state<AuthPhase>('loading');
   user = $state<UserResponse | null>(null);
   /** The Sonarr/Radarr API key returned by setup, shown once, then cleared. */
   setupApiKey = $state<string | null>(null);
   error = $state<string | null>(null);
+
+  /** Recovery-layout view of the session; derived from phase/user. */
+  get session(): AuthSessionView {
+    return {
+      configured: this.phase !== 'setup',
+      authenticated: this.phase === 'ready',
+      username: this.user?.username ?? null,
+    };
+  }
+
+  get loading(): boolean {
+    return this.phase === 'loading';
+  }
+
+  /** Recovery layout's bootstrap call. */
+  async refresh(): Promise<void> {
+    await this.init();
+  }
+
+  /** Recovery AuthGate's login/setup call. */
+  async submit(mode: 'login' | 'setup', username: string, password: string): Promise<void> {
+    if (mode === 'setup') {
+      await this.setup(username, password);
+      this.finishSetup();
+      return;
+    }
+    await this.login(username, password);
+  }
 
   /** Decides the phase: setup needed, logged in, or login required. */
   async init(): Promise<void> {
