@@ -1423,3 +1423,60 @@ hazard: Sonarr queue id 3 and Radarr queue id 3 are different items, but
 the route tried each instance in turn and acted on the first success.
 Fixed with an optional `?library=sonarr|radarr` filter; the frontend
 always passes it once it knows which instance owns the row.
+
+### 2026-11-19 M7 closure at 2f5f91b
+
+**Branch:** `v2-M7-discovery-library` (46 commits from `v2-M6-torrent-manager`).
+
+**Staging acceptance:** `scripts/staging/m7-acceptance.mjs` against
+`flasharr:v2-20261119T122353Z-2f5f91b` at 192.168.1.112:8585. **6/6
+read-only scenarios PASS:**
+
+| Scenario | Evidence |
+|---|---|
+| A-M7-1 Home and discover pages load | trending=20 items, discover=20 items via TMDB fallthrough |
+| A-M7-2 Detail pages for movie/series | `/api/library/movies`=182, `/api/discovery/movie/:id`=200 |
+| A-M7-4 Calendar and library pages list data | movies=182, series=59, calendar=4 items, kinds=[sonarr,radarr] |
+| A-M7-8 Queue, blocklist and wanted reachable | `/api/arr/{queue,blocklist,wanted/missing,wanted/cutoff}`=200 |
+| A-M7-9 Profiles, root folders, tags, collections reachable | `/api/arr/config/*`=200 |
+| A-M7-10 Write routes require a session | All write routes answer 401 without cookie |
+
+8 destructive scenarios (A-M7-3, A-M7-5, A-M7-6, A-M7-7, A-M7-11,
+A-M7-12, A-M7-13, A-M7-14) are UNRUN by design — they need real
+Sonarr/Radarr ids and are meant to be exercised manually by the user
+against staging. The probe lists them for completeness.
+
+**Defects fixed during closure (two):**
+
+1. `ListQuery` deserialization (commit `2f5f91b`). Every field now has
+   `#[serde(default)]`. Without this, `GET /api/library/movies` with no
+   query params answered `400 missing field 'status'` because
+   `status: StatusFilter` had no default and `ApiQuery` deserialization
+   is strict by default. The route already treats an all-default query
+   as "no filter" (passes `None` to the service), so the fix is
+   permissive parsing only.
+2. Lookup-only metadata providers return empty page instead of
+   `Unavailable` (commit `2f5f91b`). `SonarrMetadata`, `RadarrMetadata`
+   and `TvdbMetadataProvider` all returned
+   `CoreError::unavailable("... no discover list")`, which made the
+   discovery service surface `503` on `/api/discovery/{trending,discover}`
+   whenever they were asked before TMDB. Returning `Page { items: [], .. }`
+   lets the service fall through to the next provider, which is the
+   contract `first_provider_page` already implements.
+
+**Gates passed:** `cargo test --workspace --lib` 896 passed; `cargo clippy --workspace --all-targets --locked -- -D warnings` clean; `cargo fmt --check` clean; `npm run check` 0 errors / 5 pre-existing warnings; `npm run build` green; `npm test` 149/149; `scripts/check-architecture.sh` ok (15 allowlisted frontend offenders); `scripts/generate-api-types.sh --check` clean.
+
+**Parity gaps recorded earlier (not M7 blockers):** M7-3 (3 widgets), M7-4 (3 filters), M7-6 (calendar episode labels). All documented in RESULTS.md under their commit dates.
+
+**Shared-worktree sweep incident (commit `5830d52`):** M7-6 agent's commit accidentally swept 10 M7-13 files that were staged in the shared worktree. Content preserved; process change recorded. The M7-13 agent's follow-up commit (`8e58dc8`) later swept 3 more files (movie/tv/collection page migrations) via the same mechanism, also preserving content.
+
+**Instance-filter hardening (commit `15224e5`):** all id-targeted admin and config routes take an optional `?library=sonarr|radarr` filter to avoid cross-instance collision (Sonarr and Radarr number their rows independently). Named `LibraryInstanceQuery` to avoid the ts-rs filename collision with `torrents_admin::InstanceQuery`.
+
+**Lucian UX/UI polish pass (task #22):** deferred. Token mapping written at `frontend/src/lib/styles/lucian-tokens.css`, plan documented at `docs/LUCIAN_POLISH_PLAN.md`. Seven elements selected (#269 type-to-confirm delete, #070 stacking toasts, #079 skeleton bloom, #039 pill tabs, #083 queue progress, #092 empty search, #015 radio cards). Not a closure blocker — functional M7 is complete; polish is additive.
+
+**Open follow-ups (not M7 blockers):**
+- User runs the 8 destructive scenarios manually on staging.
+- Backend: add `added: Option<Timestamp>` to LibraryEntry for RecentlyAdded sorting.
+- Backend: per-episode detail on calendar endpoint.
+- Backend: `year_from`/`year_to`, `rating_min`/`rating_max` on discovery discover endpoint.
+- Lucian polish pass (task #22).
