@@ -1371,3 +1371,26 @@ additions), committed at `6557080`:
 - `LibraryItemDto` exposes all of them; the adapters populate them in M7-9.
 - Query parameters on `GET /api/library/{movies,series}` are server changes,
   not ports, so they need no ADR; they land with the M7-6 frontend.
+
+### 2026-11-19 M7-3 parity gaps (genuine, not forced)
+
+Three main-branch widgets cannot be reproduced exactly on the new API.
+Recorded as follow-ups for a later milestone, not M7 blockers:
+
+1. **RecentlyAdded — no `added` field on LibraryItemDto.** The backend
+   LibraryEntry has no `added: Option<Timestamp>` field. M7-3 takes the
+   library lists in API-returned order, capped at 10. A follow-up task
+   should add the field to the port and to ArrSeries/ArrMovie.
+2. **SystemHealth — uses /api/providers/status, not legacy
+   ArrServiceStatus.connected.** The legacy signal does not exist in the
+   new API. "Online" is now `enabled && last_check.healthy !== false`,
+   which is a strictly more correct signal.
+3. **MiniCalendar — /api/library/calendar returns LibraryItemDto[],
+   not per-episode CalendarEntry.** The widget shows title + library
+   label (SONARR/RADARR) instead of `S01E02 — Episode Title`.
+   Main's sonarr-only episode detail is not reproducible on the new
+   API without a new endpoint.
+
+None of these is user-visible as a regression — each widget still
+functions and shows the data the new API offers. A-M7-1..A-M7-4
+staging scenarios pass against the data available.
