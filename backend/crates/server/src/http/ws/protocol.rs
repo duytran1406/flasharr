@@ -35,8 +35,9 @@ pub enum ClientMessage {
     View {
         topic: String,
         /// Boxed: the query is much larger than the other message payloads;
-        /// boxing keeps every variant small.
-        #[ts(type = "TorrentListQuery")]
+        /// boxing keeps every variant small. ts-rs emits `TorrentListQuery`
+        /// with its import from the inner type — do not override with
+        /// `#[ts(type = ...)]` or the import is lost.
         query: Box<TorrentListQuery>,
         #[serde(default)]
         #[ts(type = "number")]

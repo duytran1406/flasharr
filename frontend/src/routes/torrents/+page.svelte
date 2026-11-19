@@ -34,22 +34,16 @@
 	onMount(() => {
 		void torrents.load().then(async () => {
 			await torrents.loadInstances();
-			activeInstance = torrents.instances[0]?.id ?? null;
-			if (activeInstance !== null) torrents.connectLive(activeInstance);
+			const first = torrents.instances[0]?.id ?? null;
+			// Fall back to the first instance when the user has not narrowed
+			// the query. An instance filter in the query overrides this.
+			const wanted = torrents.query.instances[0] ?? first;
+			if (wanted) {
+				activeInstance = wanted;
+				torrents.connectLive(wanted);
+			}
 		});
-	});
-
-	// Switch the live view when the user narrows to another instance.
-	$effect(() => {
-		const wanted = torrents.query.instances[0] ?? null;
-		if (wanted === activeInstance) return;
-		if (wanted === null) {
-			torrents.stopLive();
-			activeInstance = null;
-			return;
-		}
-		activeInstance = wanted;
-		torrents.connectLive(wanted);
+		return () => torrents.stopLive();
 	});
 
 	function onSelect(key: string, event: { shiftKey: boolean; ctrlKey: boolean }) {
