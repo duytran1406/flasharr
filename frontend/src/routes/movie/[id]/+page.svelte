@@ -3,6 +3,7 @@
   import { movieDetail } from '$lib/stores/movie-detail.svelte';
   import { post } from '$lib/api/client';
   import type { AddTitleRequest } from '$lib/api/generated/AddTitleRequest';
+  import type { DiscoveryItemDto } from '$lib/api/generated/DiscoveryItemDto';
   import { toasts } from '$lib/stores/toasts';
   import { ui } from '$lib/stores/ui.svelte';
   import { Badge } from '@media-set/core-ui';
@@ -12,6 +13,21 @@
 
   const movieId = $derived(page.params.id as string);
   let addingToLibrary = $state(false);
+
+  /** Related rows the card section can render; a TMDB id is required for the link. */
+  function relatedItems(items: DiscoveryItemDto[] | undefined) {
+    return (items ?? [])
+      .filter((i) => i.tmdb_id !== null)
+      .map((i) => ({
+        id: i.tmdb_id as number,
+        title: i.title,
+        poster_path: i.poster_path,
+        vote_average: i.vote_average ?? undefined,
+        release_date: i.release_date ?? undefined,
+        overview: i.overview ?? undefined,
+      }));
+  }
+  const related = $derived(relatedItems(movieDetail.related?.items));
 
   $effect(() => {
     if (movieId) {
@@ -78,7 +94,7 @@
       Back
     </button>
 
-    <MovieDetailHero item={movieDetail.detail?.item} loading={movieDetail.loading} />
+    <MovieDetailHero item={movieDetail.detail?.item ?? null} loading={movieDetail.loading} />
 
     <div class="detail-grid">
       <div class="main-content">
@@ -120,33 +136,10 @@
           {/if}
         </section>
 
-        {#if movieDetail.similar?.items.length}
+        {#if related.length}
           <RelatedMediaSection
-            title="Similar Titles"
-            items={movieDetail.similar.items.map((i) => ({
-              id: i.tmdb_id,
-              title: i.title,
-              poster_path: i.poster_path,
-              vote_average: i.vote_average,
-              release_date: i.release_date,
-              overview: i.overview,
-            }))}
-            mediaType="movie"
-            loading={movieDetail.loading}
-          />
-        {/if}
-
-        {#if movieDetail.recommended?.items.length}
-          <RelatedMediaSection
-            title="Recommended for You"
-            items={movieDetail.recommended.items.map((i) => ({
-              id: i.tmdb_id,
-              title: i.title,
-              poster_path: i.poster_path,
-              vote_average: i.vote_average,
-              release_date: i.release_date,
-              overview: i.overview,
-            }))}
+            title="Related Movies"
+            items={related}
             mediaType="movie"
             loading={movieDetail.loading}
           />
@@ -154,7 +147,7 @@
       </div>
 
       <MovieActionPanel
-        item={movieDetail.detail?.item}
+        item={movieDetail.detail?.item ?? null}
         loading={movieDetail.loading}
         {addingToLibrary}
         onSmartSearch={handleSmartSearch}

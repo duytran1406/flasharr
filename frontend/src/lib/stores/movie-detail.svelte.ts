@@ -4,8 +4,8 @@ import type { DiscoveryPageDto } from '$lib/api/generated/DiscoveryPageDto';
 
 export class MovieDetailStore {
   detail = $state<DiscoveryDetailDto | null>(null);
-  similar = $state<DiscoveryPageDto | null>(null);
-  recommended = $state<DiscoveryPageDto | null>(null);
+  /** `/api/discovery/related` serves the similar list only (M7-1). */
+  related = $state<DiscoveryPageDto | null>(null);
   loading = $state(true);
   error = $state<string | null>(null);
 
@@ -13,19 +13,16 @@ export class MovieDetailStore {
     this.loading = true;
     this.error = null;
     try {
-      const [detail, similar, recommended] = await Promise.all([
+      const [detail, related] = await Promise.all([
         get<DiscoveryDetailDto>(`/api/discovery/movie/${tmdbId}`),
-        get<DiscoveryPageDto>(`/api/discovery/related/movie/${tmdbId}?list=similar`).catch(() => null),
-        get<DiscoveryPageDto>(`/api/discovery/related/movie/${tmdbId}?list=recommended`).catch(() => null),
+        get<DiscoveryPageDto>(`/api/discovery/related/movie/${tmdbId}`).catch(() => null),
       ]);
       this.detail = detail;
-      this.similar = similar;
-      this.recommended = recommended;
+      this.related = related;
     } catch (err) {
       this.error = err instanceof Error ? err.message : 'Failed to load movie';
       this.detail = null;
-      this.similar = null;
-      this.recommended = null;
+      this.related = null;
     } finally {
       this.loading = false;
     }
@@ -33,8 +30,7 @@ export class MovieDetailStore {
 
   reset(): void {
     this.detail = null;
-    this.similar = null;
-    this.recommended = null;
+    this.related = null;
     this.loading = true;
     this.error = null;
   }
