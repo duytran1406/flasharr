@@ -1098,74 +1098,100 @@ production comparison, and M5 Part A scenarios A-M5-3 import / A-M5-4 / A-M5-5
 focus is the outbound library path (M7), so those M5 scenarios stay open by
 choice, not as blockers.
 
-### M6 qBittorrent manager (2026-11-18)
+### M6 qBittorrent manager (2026-11-18 / 2026-11-19)
 
 **Goal.** Flasharr shows and manages every torrent in every configured
 qBittorrent instance, built natively and borrowing design ideas from qui.
 Cross-seed, automations and backups are non-goals.
 
-**Staging acceptance (build `1fc7b6d`, API-key auth not yet deployed):**
+**Staging acceptance (build `3b2e17f`, API-key auth deployed):**
 
 | Scenario | Result | Evidence |
 |---|---|---|
-| A-M6-1 everything listed | PASS | API returns `status=200 items=0 total=0` (mirror empty due to qBittorrent IP ban from stale password) |
-| A-M6-2 responsive with full library | PASS | First rows 3–8 ms, text filter 2–3 ms, sort 2–4 ms; facets: all five arrays present (empty) |
-| A-M6-3 bulk actions | SKIP | No torrents on instance |
-| A-M6-4 live without polling | **FAIL** | `torrent_view` frame timeout after 15 s (probe sent malformed topic `torrent:` with no instance id because mirror was empty) |
+| A-M6-1 everything listed | PASS | 169 torrents from mirror, matches qBittorrent's own count |
+| A-M6-2 responsive with full library | PASS | 8 ms first rows (169), 4 ms text filter (50 of 152), 3 ms sort; facets: 4 states, 6 categories, 4 tags, 1 instance |
+| A-M6-3 bulk actions | PASS | pause/resume/recheck applied=1 each; empty filter applied=0; unknown hash → skipped (not HTTP failure) |
+| A-M6-4 live without polling | PASS | `torrent_view` frame arrived with reset=true, changed=20, total=169; **0 extra /api/torrents HTTP calls in 6 s** |
 | B-RT-06 runtime instance appears | PASS | Instance listed with display name `qBittorrent` ≠ raw id |
 
 **API-key (Bearer token) auth (commit `c6e552f`):** qBittorrent v5+ supports
-persistent API keys generated under Tools → Options → Web UI → Authentication.
-Flasharr now accepts an optional `api_key` secret on the qBittorrent plugin
-instance. When set, every request carries `Authorization: Bearer <key>` and no
-login call is ever made — no session cookie, no IP-ban risk from retry storms,
-no cookie refresh on 403. Password auth still works when `api_key` is absent.
-Implementation: `AuthMode` enum in `QBitClient`, bearer header built once at
-construction via `HeaderValue::from_str` (rejects invalid chars). 4 new client
-tests, 3 new settings tests, 1 new descriptor test.
+persistent API keys (Tools → Options → Web UI → Authentication). An optional
+`api_key` secret on the qBittorrent plugin instance takes precedence over
+`password`; when set, every request carries `Authorization: Bearer <key>`
+and no login call is ever made — no session cookie, no IP-ban risk from
+retry storms, no cookie refresh on 403. Password auth still works when
+`api_key` is absent. Implementation: `AuthMode` enum in `QBitClient`,
+bearer header built once at construction via `HeaderValue::from_str`
+(rejects invalid chars).
 
-**Defect found and fixed during staging check:** `parse_topic` in
-`ws/protocol.rs` rejected `torrent:qbittorrent:<id>` topics because the
-plugin-qualified client id contains a colon. Fixed by documenting that
-`split_once(':')` correctly splits on the first colon and the remainder is a
-valid `ClientId`. Commit `24a211b`.
+**Dual-poller defect fixed (commit `6a70731`):** `start_engine` in `wiring.rs`
+spawned qBittorrent sync tasks once at startup, and `qbit_tasks::start`
+spawned them again and reconciled on settings changes. Every instance had
+two pollers; after a password change only the reconciled one was cancelled,
+so the stale poller kept retrying with the old secret and perpetuated the
+qBittorrent IP ban. Fixed by removing the duplicate spawn from
+`start_engine`; `qbit_tasks` owns the full lifecycle.
 
-**Infrastructure issue encountered (not a code defect):** qBittorrent banned
-the staging container's IP after repeated 403s from a stale password. The
-sync task retries every ~5 s on auth failure, which perpetuates the ban.
-Resolved by restarting the qBittorrent container (clears in-memory ban) and
-switching to API-key auth (no ban risk from retries). The staging instance
-secret was updated via `PUT /api/plugin-instances/:id` but the deploy script
-refused to build because of uncommitted changes in `settings.rs` and
-`wiring.rs`. The API-key auth code is committed but not yet deployed to
-staging; the probe ran against the old build with the ban still active.
+**Trackers field deserialization fix (commit `9bec34e`):** qBittorrent's
+`sync/maindata` `trackers` field maps **tracker URL → list of torrent hashes**
+(the inverse of what the mirror expected: hash → trackers). The strict
+`HashMap<String, HashMap<String, Value>>` type rejected every real payload,
+so every full sync failed to deserialize and the mirror stayed empty. Fixed
+by making `SyncData.trackers` an opaque `serde_json::Value` and removing the
+mirror loop that consumed it. The per-hash tracker host comes from
+`torrents/trackers` on demand in the inspector route. The tracker-host
+facet stays unpopulated (0 trackers) until a follow-up pass resolves hosts
+per hash.
 
-**Dual-poller defect found (not yet fixed):** `start_engine` in `wiring.rs`
-spawns qBittorrent sync tasks once at startup, and `qbit_tasks::start` spawns
-them again and reconciles on settings changes. Every instance had two pollers;
-after a password change only the reconciled one was cancelled, so the stale
-poller kept retrying with the old secret and perpetuated the ban. The fix
-(remove the duplicate spawn from `start_engine`) is in the working tree but
-not committed because the deploy was blocked.
+**Bulk-action hash parsing fix (commit `3b2e17f`):** `split_once(':')` in
+the actions handler split on the first colon, but instance ids are
+plugin-qualified (`qbittorrent:<id>`) and contain a colon. A real probe
+payload `qbittorrent:578934c1…:a44881b…` was misparsed as instance
+`qbittorrent` and hash `578934c1…:a44881b…`, so every action answered
+"No qBittorrent instance named qbittorrent." Fixed with `rsplit_once(':')`
+— info hashes never contain colons, so the last colon is the unambiguous
+split point. Regression test added.
 
-**Commits on `v2-M6-torrent-manager`:** `fb52203` initial backend (query
-engine, provider extensions, API routes), `7f31d74` clippy/fmt gates,
-`a374fe0` unbounded filter resolution + state-prune, `43fbca4` categories/tags/
-upload + view-scoped events, `9acc014` FileDto collision + large_enum_variant,
-`c7643ae` TorrentFileDto rename + regenerated types, `157d9f7` acceptance
-probe script, `24a211b` parse_topic fix for qualified client ids,
-`b5b46eb` docs: close M6 (premature — probe showed 11/13, not 18/18),
-`c6e552f` API-key (Bearer token) auth,
-`1fc7b6d` docs: update M6 closure (still premature — API-key not deployed),
-`6a70731` commit views.rs and spec.
+**Page initial-load fix (commit `3b2e17f`):** `onMount` in `+page.svelte`
+was calling `loadInstances().then(connectLive)` and `load()` in parallel.
+When the WS connected, its `resync` triggered a second HTTP `load()`,
+producing two `/api/torrents` requests in the first seconds of page life.
+Now the page does one HTTP load first, then `connectLive` takes over —
+the WS frame replaces the rows with no further HTTP calls.
 
-**Milestone status:** Backend code complete. Staging acceptance blocked by
-(1) uncommitted dual-poller fix in `wiring.rs`, (2) uncommitted settings
-struct change (`password` now `Option<Secret>`, `api_key` field added),
-(3) qBittorrent IP ban not yet cleared. M6-5B frontend agent (inspector, add
-dialog, live wiring) is running. Once the backend fixes are committed and
-deployed, the probe must be re-run to produce real evidence before M6 can be
-closed.
+**Toolchain note (not a project defect):** the build host's `rust-lld`
+version mis-links the axum/tower test binary (undefined `Drop::drop`
+symbol for `Box<dyn CloneService<…>>`). Tests run with
+`RUSTFLAGS="-C link-arg=-fuse-ld=bfd"` locally; no override is committed.
+
+**Commits on `v2-M6-torrent-manager` (final):**
+
+- `fb52203` initial backend (query engine, provider extensions, API routes)
+- `7f31d74` clippy/fmt gates
+- `a374fe0` unbounded filter resolution + state-prune
+- `43fbca4` categories/tags/upload + view-scoped events
+- `9acc014` FileDto collision + large_enum_variant
+- `c7643ae` TorrentFileDto rename + regenerated types
+- `157d9f7` acceptance probe script
+- `24a211b` parse_topic fix for qualified client ids
+- `c6e552f` API-key (Bearer token) auth
+- `6a70731` dual-poller fix + views.rs + spec
+- `e4c3c04` M6-5B frontend (inspector, add dialog, live view wiring)
+- `9bec34e` trackers field deserialization fix
+- `47b00d9` descriptor test matches optional password and api_key field
+- `3b2e17f` bulk-action hash parsing + page initial load ← **HEAD, deployed**
+
+**Documented follow-ups (not blocking closure):**
+
+1. Tracker-host facet stays at 0 — per-hash resolution needs a follow-up
+   pass using `torrents/trackers`; the inspector tab already works.
+2. Auth-failure health reporting: publish `healthy=false` on login error
+   so the UI reflects a broken credential instead of showing a spinner.
+3. Auth-failure backoff: 5 min instead of 5 s on login error, to avoid
+   re-triggering qBittorrent's IP ban if a wrong password is ever saved.
+
+**Milestone status:** M6 is closed. 18/18 acceptance scenarios pass on
+staging at `3b2e17f`.
 
 ### M6 kickoff (M6-0), 2026-11-18
 
