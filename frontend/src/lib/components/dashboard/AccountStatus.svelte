@@ -1,0 +1,148 @@
+<script lang="ts">
+  import { accountStore } from '$lib/stores/account.svelte';
+  import { Badge } from '@media-set/core-ui';
+
+  let account = $derived(accountStore.primaryFormatted);
+  let isVip = $derived(accountStore.isVip);
+</script>
+
+<a
+  href="/settings"
+  class="status-card-v5 card-account"
+  class:card-warn={!isVip}
+>
+  <div class="sc-head">
+    <span class="material-icons sc-icon">{isVip ? 'verified_user' : 'warning_amber'}</span>
+    <span class="sc-label">ACCOUNT STATUS</span>
+  </div>
+  <div class="sc-banner red-banner">
+    <div class="banner-dots"></div>
+    <div class="account-info">
+      <div class="acc-email">{account.email}</div>
+      <div class="acc-badges">
+        <Badge text={account.rank} variant={isVip ? 'vip' : 'danger'} size="sm" />
+        {#if !isVip}
+          <Badge text="No VIP" variant="warning" size="xs" />
+        {/if}
+        <span class="acc-expiry">{account.expiry}</span>
+      </div>
+    </div>
+  </div>
+</a>
+
+<style>
+  .status-card-v5 {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    background: var(--cui-glass, rgba(8, 10, 15, 0.8));
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
+    border: 1px solid color-mix(in srgb, var(--card-accent, rgba(255, 255, 255, 0.08)) 30%, transparent);
+    border-radius: var(--cui-radius-md, 12px);
+    overflow: hidden;
+    text-decoration: none;
+    color: inherit;
+    transition: transform 250ms cubic-bezier(0.16, 1, 0.3, 1), border-color 250ms, box-shadow 350ms;
+    box-shadow: var(--cui-shadow-glass, 0 4px 24px rgba(0, 0, 0, 0.4));
+  }
+
+  .status-card-v5:hover {
+    transform: translateY(-3px);
+    border-color: color-mix(in srgb, var(--card-accent) 80%, transparent);
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--card-accent) 40%, transparent),
+      0 8px 32px rgba(0, 0, 0, 0.5),
+      0 0 28px color-mix(in srgb, var(--card-accent) 25%, transparent);
+  }
+
+  .card-account { --card-accent: #ef4444; }
+  .card-account.card-warn { --card-accent: #ffaa00; border-color: rgba(255, 170, 0, 0.2); }
+
+  .sc-head {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.55rem 0.85rem;
+    flex-shrink: 0;
+    position: relative;
+    z-index: 2;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    background: rgba(255, 255, 255, 0.02);
+  }
+
+  .sc-icon {
+    font-size: 1rem;
+    color: var(--card-accent);
+    filter: drop-shadow(0 0 6px var(--card-accent));
+  }
+
+  .sc-label {
+    font-size: 0.58rem;
+    font-weight: 900;
+    letter-spacing: 0.16em;
+    color: rgba(255, 255, 255, 0.5);
+    font-family: var(--cui-font-mono, monospace);
+  }
+
+  .sc-banner {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    padding: 0.75rem 0.9rem;
+    gap: 0.5rem;
+    flex: 1;
+    min-height: 80px;
+  }
+
+  .banner-dots {
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(rgba(0, 0, 0, 0.28) 1px, transparent 1px);
+    background-size: 6px 6px;
+    pointer-events: none;
+  }
+
+  .sc-banner::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 8%;
+    right: 8%;
+    height: 1px;
+    background: var(--card-accent);
+    opacity: 0.25;
+  }
+
+  .red-banner {
+    background: linear-gradient(160deg, rgba(239, 68, 68, 0.2) 0%, rgba(180, 30, 30, 0.07) 55%, transparent 100%);
+  }
+
+  .account-info {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .acc-email {
+    font-size: 0.8rem;
+    color: var(--cui-text-primary);
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .acc-badges {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+  }
+
+  .acc-expiry {
+    font-size: 0.65rem;
+    color: var(--cui-text-muted);
+    font-family: var(--cui-font-mono, monospace);
+  }
+</style>
