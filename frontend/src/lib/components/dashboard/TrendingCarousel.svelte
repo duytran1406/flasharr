@@ -1,11 +1,8 @@
 <script lang="ts">
+  import { resolve } from '$app/paths';
   import { home } from '$lib/stores/home.svelte';
   import Carousel3D from '$lib/components/Carousel3D.svelte';
   import { Badge } from '@media-set/core-ui';
-
-  interface Props {}
-
-  let {}: Props = $props();
 
   let trending = $derived(home.trending);
   let items = $derived(trending.items);
@@ -16,9 +13,12 @@
     return `/api/images/w780/${clean}`;
   }
 
-  function hrefFor(item: { media_type: string; tmdb_id: number | null }): string {
-    const kind = item.media_type === 'series' ? 'tv' : 'movie';
-    return `/${kind}/${item.tmdb_id ?? 0}`;
+  function resolveItemHref(item: { media_type: string; tmdb_id: number | null }): '/movie/[id]' | '/tv/[id]' {
+    return item.media_type === 'series' ? '/tv/[id]' : '/movie/[id]';
+  }
+
+  function itemId(item: { tmdb_id: number | null }): { id: string } {
+    return { id: String(item.tmdb_id ?? 0) };
   }
 </script>
 
@@ -26,7 +26,7 @@
   <div class="hero-header">
     <span class="material-icons hero-icon">local_fire_department</span>
     <h3>TRENDING</h3>
-    <a href="/discover" class="view-all">
+    <a href={resolve('/discover')} class="view-all">
       Explore More
       <span class="material-icons">arrow_forward</span>
     </a>
@@ -38,9 +38,13 @@
         <div class="shimmer"></div>
       </div>
     {:else if items.length > 0}
-      <Carousel3D items={items} height={180} width={600} space={320}>
+      <Carousel3D {items} height={180} width={600} space={320}>
         {#snippet children(item)}
-          <a href={hrefFor(item)} class="banner-card" style="background-image: url('{backdropUrl(item.backdrop_path)}')">
+          <a
+            href={resolve(resolveItemHref(item), itemId(item))}
+            class="banner-card"
+            style="background-image: url('{backdropUrl(item.backdrop_path)}')"
+          >
             <div class="banner-overlay">
               <div class="overlay-main">
                 <div class="title-row">
@@ -109,7 +113,7 @@
   }
 
   .hero-icon {
-    color: var(--cui-accent-orange, #ff6b00);
+    color: var(--cui-gold);
     font-size: 1.25rem;
   }
 
@@ -128,7 +132,7 @@
     gap: 0.25rem;
     font-size: 0.7rem;
     font-weight: 600;
-    color: var(--cui-text-muted);
+    color: var(--cui-text-secondary);
     text-decoration: none;
     transition: color 0.2s;
   }
@@ -158,8 +162,12 @@
   }
 
   @keyframes shimmer {
-    0% { transform: translateX(-100%); }
-    100% { transform: translateX(100%); }
+    0% {
+      transform: translateX(-100%);
+    }
+    100% {
+      transform: translateX(100%);
+    }
   }
 
   .hero-empty {
@@ -168,7 +176,7 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    color: var(--cui-text-muted);
+    color: var(--cui-text-secondary);
     opacity: 0.5;
   }
 
@@ -187,7 +195,9 @@
     position: relative;
     overflow: hidden;
     text-decoration: none;
-    transition: transform 0.3s, box-shadow 0.3s;
+    transition:
+      transform 0.3s,
+      box-shadow 0.3s;
   }
 
   .banner-card:hover {

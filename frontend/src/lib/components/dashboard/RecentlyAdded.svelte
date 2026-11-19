@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from '$app/paths';
   import { home } from '$lib/stores/home.svelte';
   import { MediaCard } from '$lib/components/media-card';
   import type { MediaCardItem } from '$lib/components/media-card/media-card.types';
@@ -6,9 +7,27 @@
   let state = $derived(home.recent);
   let items = $derived(state.items);
 
-  let hasAnyArr = $derived(home.library.data?.sonarrConnected || home.library.data?.radarrConnected);
+  let hasAnyArr = $derived(
+    home.library.data?.sonarrConnected || home.library.data?.radarrConnected,
+  );
 
-  function toMediaCard(item: { library: string; title: string; year: number | null; poster: string | null; tmdb_id: number | null; tvdb_id: number | null; library_id: bigint; monitored: boolean; has_file: boolean; season_count: number | null; episode_file_count: number | null; total_episode_count: number | null; runtime_minutes: number | null; size_on_disk: number | null; status: string | null }): MediaCardItem {
+  function toMediaCard(item: {
+    library: string;
+    title: string;
+    year: number | null;
+    poster: string | null;
+    tmdb_id: number | null;
+    tvdb_id: number | null;
+    library_id: bigint;
+    monitored: boolean;
+    has_file: boolean;
+    season_count: number | null;
+    episode_file_count: number | null;
+    total_episode_count: number | null;
+    runtime_minutes: number | null;
+    size_on_disk: number | null;
+    status: string | null;
+  }): MediaCardItem {
     const isSeries = item.library === 'sonarr';
     const posterUrl = item.poster ? `/api/images/w342/${item.poster.replace(/^\//, '')}` : null;
 
@@ -22,12 +41,12 @@
       hasFile: item.has_file,
       tmdbId: item.tmdb_id ?? undefined,
       tvdbId: item.tvdb_id ?? undefined,
-      seriesStatus: isSeries ? item.status ?? undefined : undefined,
+      seriesStatus: isSeries ? (item.status ?? undefined) : undefined,
       seasonCount: item.season_count ?? undefined,
       episodeFileCount: item.episode_file_count ?? undefined,
       episodeCount: item.total_episode_count ?? undefined,
       runtime: item.runtime_minutes ?? undefined,
-      sizeOnDisk: item.size_on_disk ?? undefined
+      sizeOnDisk: item.size_on_disk ?? undefined,
     };
   }
 </script>
@@ -37,7 +56,7 @@
     <div class="card-header-premium">
       <span class="material-icons">history</span>
       <span class="label-text">RECENTLY ADDED</span>
-      <a href="/library" class="view-link-premium">
+      <a href={resolve('/library')} class="view-link-premium">
         <span class="material-icons">arrow_forward</span>
       </a>
     </div>
@@ -120,7 +139,7 @@
 
   :global(.card-header-premium .material-icons) {
     font-size: 1.1rem;
-    color: var(--cui-text-muted);
+    color: var(--cui-text-secondary);
     opacity: 0.8;
   }
 
@@ -128,13 +147,13 @@
     font-size: 0.65rem;
     font-weight: 900;
     letter-spacing: 0.2rem;
-    color: var(--cui-text-muted);
+    color: var(--cui-text-secondary);
     font-family: var(--cui-font-mono, monospace);
   }
 
   :global(.view-link-premium) {
     margin-left: auto;
-    color: var(--cui-text-muted);
+    color: var(--cui-text-secondary);
     text-decoration: none;
     transition: color 0.2s;
     display: flex;

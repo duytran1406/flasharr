@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from '$app/paths';
   import { home } from '$lib/stores/home.svelte';
   import { countUp, animateRing } from '$lib/animations';
 
@@ -6,24 +7,19 @@
   let data = $derived(state.data);
 
   let movieCoverage = $derived(
-    data && data.movieCount > 0
-      ? Math.round((data.moviesWithFiles / data.movieCount) * 100)
-      : 0
+    data && data.movieCount > 0 ? Math.round((data.moviesWithFiles / data.movieCount) * 100) : 0,
   );
 
   let episodeCoverage = $derived(
     data && data.episodeCount > 0
       ? Math.round((data.episodesWithFiles / data.episodeCount) * 100)
-      : 0
+      : 0,
   );
 
   let avgCoverage = $derived(Math.round((movieCoverage + episodeCoverage) / 2));
 </script>
 
-<a
-  href="/library"
-  class="status-card-v5 card-library"
->
+<a href={resolve('/library')} class="status-card-v5 card-library">
   <div class="sc-head">
     <span class="material-icons sc-icon">video_library</span>
     <span class="sc-label">LIBRARY SUMMARY</span>
@@ -47,7 +43,13 @@
         <div class="coverage-ring">
           <svg viewBox="0 0 48 48" class="ring-svg">
             <circle cx="24" cy="24" r="20" class="ring-track" />
-            <circle cx="24" cy="24" r="20" class="ring-fill" use:animateRing={{ progress: avgCoverage }} />
+            <circle
+              cx="24"
+              cy="24"
+              r="20"
+              class="ring-fill"
+              use:animateRing={{ progress: avgCoverage }}
+            />
           </svg>
           <div class="ring-text">
             <span class="ring-value">{avgCoverage}</span>
@@ -72,12 +74,16 @@
     background: var(--cui-glass, rgba(8, 10, 15, 0.8));
     backdrop-filter: blur(24px);
     -webkit-backdrop-filter: blur(24px);
-    border: 1px solid color-mix(in srgb, var(--card-accent, rgba(255, 255, 255, 0.08)) 30%, transparent);
+    border: 1px solid
+      color-mix(in srgb, var(--card-accent, rgba(255, 255, 255, 0.08)) 30%, transparent);
     border-radius: var(--cui-radius-md, 12px);
     overflow: hidden;
     text-decoration: none;
     color: inherit;
-    transition: transform 250ms cubic-bezier(0.16, 1, 0.3, 1), border-color 250ms, box-shadow 350ms;
+    transition:
+      transform 250ms cubic-bezier(0.16, 1, 0.3, 1),
+      border-color 250ms,
+      box-shadow 350ms;
     box-shadow: var(--cui-shadow-glass, 0 4px 24px rgba(0, 0, 0, 0.4));
   }
 
@@ -90,7 +96,9 @@
       0 0 28px color-mix(in srgb, var(--card-accent) 25%, transparent);
   }
 
-  .card-library { --card-accent: #a78bfa; }
+  .card-library {
+    --card-accent: #a78bfa;
+  }
 
   .sc-head {
     display: flex;
@@ -149,7 +157,12 @@
   }
 
   .purple-banner {
-    background: linear-gradient(160deg, rgba(167, 139, 250, 0.22) 0%, rgba(120, 80, 220, 0.08) 55%, transparent 100%);
+    background: linear-gradient(
+      160deg,
+      rgba(167, 139, 250, 0.22) 0%,
+      rgba(120, 80, 220, 0.08) 55%,
+      transparent 100%
+    );
   }
 
   .sc-loading {
@@ -168,13 +181,17 @@
     animation: spin 0.8s linear infinite;
   }
 
-  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
 
   .sc-disconnected {
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    color: var(--cui-text-muted);
+    color: var(--cui-text-secondary);
     font-size: 0.7rem;
     font-weight: 700;
     letter-spacing: 0.08em;
@@ -206,7 +223,7 @@
   .stat-label {
     font-size: 0.5rem;
     font-weight: 700;
-    color: var(--cui-text-muted);
+    color: var(--cui-text-secondary);
     letter-spacing: 0.08em;
   }
 

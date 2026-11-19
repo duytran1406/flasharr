@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { resolve } from '$app/paths';
+  import { SvelteMap } from 'svelte/reactivity';
   import { home } from '$lib/stores/home.svelte';
   import type { LibraryItemDto } from '$lib/api/generated/LibraryItemDto';
 
@@ -12,13 +14,17 @@
   }
 
   let grouped = $derived.by((): GroupedDay[] => {
-    const groups = new Map<string, LibraryItemDto[]>();
+    const groups = new SvelteMap<string, LibraryItemDto[]>();
     const today = new Date().toDateString();
 
     for (const item of items) {
       if (!item.air_date) continue;
       const d = new Date(Number(item.air_date));
-      const key = d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+      const key = d.toLocaleDateString('en-US', {
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+      });
       const existing = groups.get(key);
       if (existing) {
         existing.push(item);
@@ -29,11 +35,13 @@
 
     const result: GroupedDay[] = [];
     for (const [label, dayItems] of groups) {
-      const firstDate = dayItems[0]?.air_date ? new Date(Number(dayItems[0].air_date)).toDateString() : '';
+      const firstDate = dayItems[0]?.air_date
+        ? new Date(Number(dayItems[0].air_date)).toDateString()
+        : '';
       result.push({
         label,
         isToday: firstDate === today,
-        items: dayItems
+        items: dayItems,
       });
     }
     return result;
@@ -49,7 +57,7 @@
   <div class="card-header-premium">
     <span class="material-icons">calendar_month</span>
     <span class="label-text">UPCOMING SCHEDULE</span>
-    <a href="/calendar" class="view-link-premium">
+    <a href={resolve('/calendar')} class="view-link-premium">
       <span class="material-icons">arrow_forward</span>
     </a>
   </div>
@@ -135,7 +143,7 @@
 
   :global(.card-header-premium .material-icons) {
     font-size: 1.1rem;
-    color: var(--cui-text-muted);
+    color: var(--cui-text-secondary);
     opacity: 0.8;
   }
 
@@ -143,13 +151,13 @@
     font-size: 0.65rem;
     font-weight: 900;
     letter-spacing: 0.2rem;
-    color: var(--cui-text-muted);
+    color: var(--cui-text-secondary);
     font-family: var(--cui-font-mono, monospace);
   }
 
   :global(.view-link-premium) {
     margin-left: auto;
-    color: var(--cui-text-muted);
+    color: var(--cui-text-secondary);
     text-decoration: none;
     transition: color 0.2s;
     display: flex;
@@ -176,7 +184,7 @@
     justify-content: center;
     gap: 0.75rem;
     padding: 2rem;
-    color: var(--cui-text-muted);
+    color: var(--cui-text-secondary);
     flex: 1;
   }
 
@@ -202,7 +210,11 @@
     animation: spin 0.8s linear infinite;
   }
 
-  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
 
   .calendar-timeline {
     display: flex;
@@ -223,7 +235,7 @@
     font-size: 0.55rem;
     font-weight: 900;
     letter-spacing: 0.15em;
-    color: var(--cui-text-muted);
+    color: var(--cui-text-secondary);
     padding: 4px 0;
     margin-top: 4px;
   }
@@ -309,7 +321,7 @@
 
   .meta-year {
     font-size: 0.6rem;
-    color: var(--cui-text-muted);
+    color: var(--cui-text-secondary);
   }
 
   .entry-status {
@@ -326,7 +338,7 @@
   }
 
   .status-icon.pending {
-    color: var(--cui-text-muted);
+    color: var(--cui-text-secondary);
     opacity: 0.4;
   }
 

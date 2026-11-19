@@ -1,13 +1,8 @@
 <script lang="ts">
+  import { resolve } from '$app/paths';
   import { home } from '$lib/stores/home.svelte';
   import { acquisitions } from '$lib/stores/acquisitions.svelte';
   import { onMount, onDestroy } from 'svelte';
-
-  interface Props {
-    compact?: boolean;
-  }
-
-  let { compact = false }: Props = $props();
 
   let state = $derived(home.queue);
   let items = $derived(state.items);
@@ -30,7 +25,7 @@
   <div class="card-header-premium">
     <span class="material-icons">download</span>
     <span class="label-text">ACTIVE QUEUE</span>
-    <a href="/downloads" class="view-link-premium">
+    <a href={resolve('/downloads')} class="view-link-premium">
       <span class="material-icons">arrow_forward</span>
     </a>
   </div>
@@ -145,7 +140,11 @@
     animation: spin 0.8s linear infinite;
   }
 
-  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
 
   .queue-item {
     display: flex;

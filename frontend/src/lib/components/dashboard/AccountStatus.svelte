@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from '$app/paths';
   import { accountStore } from '$lib/stores/account.svelte';
   import { Badge } from '@media-set/core-ui';
 
@@ -6,11 +7,7 @@
   let isVip = $derived(accountStore.isVip);
 </script>
 
-<a
-  href="/settings"
-  class="status-card-v5 card-account"
-  class:card-warn={!isVip}
->
+<a href={resolve('/settings')} class="status-card-v5 card-account" class:card-warn={!isVip}>
   <div class="sc-head">
     <span class="material-icons sc-icon">{isVip ? 'verified_user' : 'warning_amber'}</span>
     <span class="sc-label">ACCOUNT STATUS</span>
@@ -38,12 +35,16 @@
     background: var(--cui-glass, rgba(8, 10, 15, 0.8));
     backdrop-filter: blur(24px);
     -webkit-backdrop-filter: blur(24px);
-    border: 1px solid color-mix(in srgb, var(--card-accent, rgba(255, 255, 255, 0.08)) 30%, transparent);
+    border: 1px solid
+      color-mix(in srgb, var(--card-accent, rgba(255, 255, 255, 0.08)) 30%, transparent);
     border-radius: var(--cui-radius-md, 12px);
     overflow: hidden;
     text-decoration: none;
     color: inherit;
-    transition: transform 250ms cubic-bezier(0.16, 1, 0.3, 1), border-color 250ms, box-shadow 350ms;
+    transition:
+      transform 250ms cubic-bezier(0.16, 1, 0.3, 1),
+      border-color 250ms,
+      box-shadow 350ms;
     box-shadow: var(--cui-shadow-glass, 0 4px 24px rgba(0, 0, 0, 0.4));
   }
 
@@ -56,8 +57,13 @@
       0 0 28px color-mix(in srgb, var(--card-accent) 25%, transparent);
   }
 
-  .card-account { --card-accent: #ef4444; }
-  .card-account.card-warn { --card-accent: #ffaa00; border-color: rgba(255, 170, 0, 0.2); }
+  .card-account {
+    --card-accent: #ef4444;
+  }
+  .card-account.card-warn {
+    --card-accent: #ffaa00;
+    border-color: rgba(255, 170, 0, 0.2);
+  }
 
   .sc-head {
     display: flex;
@@ -116,7 +122,12 @@
   }
 
   .red-banner {
-    background: linear-gradient(160deg, rgba(239, 68, 68, 0.2) 0%, rgba(180, 30, 30, 0.07) 55%, transparent 100%);
+    background: linear-gradient(
+      160deg,
+      rgba(239, 68, 68, 0.2) 0%,
+      rgba(180, 30, 30, 0.07) 55%,
+      transparent 100%
+    );
   }
 
   .account-info {
@@ -142,7 +153,7 @@
 
   .acc-expiry {
     font-size: 0.65rem;
-    color: var(--cui-text-muted);
+    color: var(--cui-text-secondary);
     font-family: var(--cui-font-mono, monospace);
   }
 </style>
