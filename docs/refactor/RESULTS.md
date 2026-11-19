@@ -1480,3 +1480,18 @@ against staging. The probe lists them for completeness.
 - Backend: per-episode detail on calendar endpoint.
 - Backend: `year_from`/`year_to`, `rating_min`/`rating_max` on discovery discover endpoint.
 - Lucian polish pass (task #22).
+
+### 2026-11-19 M7-1 blocked by staging config (no TMDB)
+
+**Staging acceptance at `9d857ba` (redeployed with clearer error at follow-up commit):** 5/6 read-only scenarios PASS. A-M7-1 (home/discover pages load trending/filtered lists) BLOCKED — staging has no TMDB instance configured, only lookup-only providers (Sonarr, Radarr, TVDB via plugins, Stremio add-ons).
+
+Discovery endpoints now return a clearer error: "Browsing needs a catalogue provider such as TMDB. None is configured on this server." (was: "Sonarr: no discover list", which blamed the wrong provider).
+
+**Resolution:** Configure a TMDB plugin instance on staging (Settings → Plugins → TMDB → add instance with API key from themoviedb.org). Once TMDB is present, A-M7-1 passes. This is a staging configuration gap, not a code defect; the production deployment (M8-5) will seed TMDB credentials per CUTOVER.md step 4.
+
+**Evidence:**
+- Plugin instances on staging: fshare, prowlarr, qbittorrent, radarr, sonarr, stremio×6, torbox (13 instances, 0 TMDB)
+- `GET /api/discovery/trending?kind=movie&page=1` → 503 with new message
+- `GET /api/library/movies` → 200 (182 items from Radarr)
+- `GET /api/library/series` → 200 (59 items from Sonarr)
+- All M7-10/11/12 write/admin/config endpoints → 200 (with session) or 401 (without)
