@@ -273,8 +273,17 @@ impl DiscoveryService {
         if let Some(page) = last_empty {
             return Ok(page);
         }
-        Err(last_error
-            .unwrap_or_else(|| CoreError::unavailable("No metadata provider is configured.")))
+        // Every provider errored. When the only providers are lookup-only
+        // (Sonarr, Radarr, TVDB), their "no discover list" errors must not
+        // reach the user: the real reason is that no catalogue provider
+        // (TMDB) is configured.
+        if last_error.is_some() {
+            return Err(CoreError::unavailable(
+                "Browsing needs a catalogue provider such as TMDB. \
+                 None is configured on this server.",
+            ));
+        }
+        Err(CoreError::unavailable("No metadata provider is configured."))
     }
 
     /// Uses the first metadata provider that has details for this title.
