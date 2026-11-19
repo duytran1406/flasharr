@@ -27,9 +27,29 @@
 	let filterDrawer = $state(false);
 	let columnMenu = $state(false);
 
+	/** The instance the live view is bound to: the first configured one, or
+	 * null until the instance list has loaded. */
+	let activeInstance = $state<string | null>(null);
+
 	onMount(() => {
-		void torrents.loadInstances();
-		void torrents.load();
+		void torrents.load().then(async () => {
+			await torrents.loadInstances();
+			activeInstance = torrents.instances[0]?.id ?? null;
+			if (activeInstance !== null) torrents.connectLive(activeInstance);
+		});
+	});
+
+	// Switch the live view when the user narrows to another instance.
+	$effect(() => {
+		const wanted = torrents.query.instances[0] ?? null;
+		if (wanted === activeInstance) return;
+		if (wanted === null) {
+			torrents.stopLive();
+			activeInstance = null;
+			return;
+		}
+		activeInstance = wanted;
+		torrents.connectLive(wanted);
 	});
 
 	function onSelect(key: string, event: { shiftKey: boolean; ctrlKey: boolean }) {

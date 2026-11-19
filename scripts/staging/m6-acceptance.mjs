@@ -228,11 +228,19 @@ try {
   let listRequests = 0;
   page.on('request', (request) => {
     const url = request.url();
-    if (url.includes('/api/torrents') && !url.includes('/api/torrents/')) listRequests += 1;
+    if (url.includes('/api/torrents') && !url.includes('/api/torrents/')) {
+      listRequests += 1;
+      console.log(`[HTTP] ${url} (count: ${listRequests})`);
+    }
   });
   await page.goto(`${BASE}/torrents`, { waitUntil: 'domcontentloaded' });
 
   const firstInstance = facets?.instances?.[0]?.value;
+  // Wait for the page's own initial load to land before snapshotting the
+  // quiet window, so the first HTTP call is not counted as polling.
+  await page.waitForFunction(() => performance.getEntriesByType('resource')
+      .some((entry) => entry.name.includes('/api/torrents?')), { timeout: 30_000 })
+    .catch(() => {});
   const frame = await page.evaluate(async ({ instance }) => {
     return await new Promise((resolve) => {
       const ws = new WebSocket(
@@ -286,6 +294,12 @@ try {
   );
 
   // Liveness: keep the page open past several ticks and confirm no polling.
+  // Wait for the page's own initial HTTP load to fire first (it is triggered
+  // by onMount after DOMContentLoaded, so it can arrive after the WS frame).
+  const loadDeadline = Date.now() + 10_000;
+  while (listRequests < 1 && Date.now() < loadDeadline) {
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
   const before = listRequests;
   await new Promise((resolve) => setTimeout(resolve, 6000));
   const after = listRequests;
