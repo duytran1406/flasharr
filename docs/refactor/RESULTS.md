@@ -1423,3 +1423,42 @@ hazard: Sonarr queue id 3 and Radarr queue id 3 are different items, but
 the route tried each instance in turn and acted on the first success.
 Fixed with an optional `?library=sonarr|radarr` filter; the frontend
 always passes it once it knows which instance owns the row.
+
+### 2026-11-19 M7 closure (build `d7b331a`)
+
+**Staging acceptance probe:** `scripts/staging/m7-acceptance.mjs` — **6/6 read-only scenarios PASS** against staging at `d7b331a` with 161 movies, 59 series, 220 calendar entries (both Sonarr and Radarr). 8 destructive scenarios (A-M7-3, A-M7-5, A-M7-6, A-M7-7, A-M7-11, A-M7-12, A-M7-13, A-M7-14) remain UNRUN — they require real Sonarr/Radarr ids and are designed to be run manually by the user on staging.
+
+**Backend (14 commits, all green):**
+- M7-1 discovery API (756b66d): `/api/discovery/{trending,popular,discover,search,movie/:id,series/:id,collection/:id,related/:kind/:id,calendar}` + `/api/images/:size/*path` (TMDB proxy with size allowlist and path traversal checks). Each discovery item carries library state and typed acquisition state.
+- M7-8 write port (756b66d): ADR 0013 contract — 11 per-title write methods on `LibraryManager`, 31 instance-level methods on new `LibraryAdmin` trait. All data structs (AddOptions, LibraryPatch, RemoveOptions, MonitorScope, SearchTarget, ImportOptions, CommandTicket, QueueItem, HistoryItem, etc.).
+- M7-9 Sonarr + Radarr adapters (a45f610, 8229bf1, d484215): real v3 calls via ArrClient. Parity fields populated from movie/series detail responses. MonitorScope carries `monitored: bool` flag (ADR 0013 line 66). Descriptor wires `library_admin` alongside `library` on the same Arc.
+- M7-10 write API (0d637fe): 23 routes under `/api/library/{series|movies}[/:id][/editor|/import|/files/:id]`. All session-gated.
+- M7-11 admin API (8a9ab27): 19 routes under `/api/arr/{queue,history,blocklist,wanted,disk-space,health,status,tasks}` + `POST /api/library/sync`. Fan out to every configured LibraryAdmin.
+- M7-12 config API (a904fa0): 19 routes under `/api/arr/config/{root-folders,quality-profiles,delay-profiles,tags,collections}`. Save endpoints POST when id is zero, PUT when it exists.
+- Instance-filter hardening (42249f8): every id-targeted admin and config route takes an optional `?library=sonarr|radarr` query to avoid cross-instance collision (Sonarr and Radarr number their rows independently). Named `LibraryInstanceQuery` to avoid ts-rs file collision with `torrents_admin::InstanceQuery`.
+
+**Frontend (10 commits, all under 500 lines per component):**
+- M7-2 unified MediaCard (fe39311): one component with variants, 5 callers migrated, legacy cards deleted.
+- M7-3 home page (52fec8e, f2290a6, 1158d0c): 9 dashboard widgets (TrendingCarousel, LibrarySummary, AccountStatus, SystemHealth, ActiveQueue, MiniCalendar, RecentlyAdded, NetflowStats). `routes/+page.svelte` split from 1,467 → 144 lines.
+- M7-4 discover + filter bar (c505244, ab57840): 7 filter components (MediaType, List, Genre, Year, Rating, Search, ClearFilters), URL-serializable filter state, server-side pagination.
+- M7-5 detail pages (71cdad8, 3f3670d, 710c00f): movie, TV, collection pages decomposed into hero + action panel + content sections. Action panel opens M3 search dialog with right intent.
+- M7-6 library/calendar (a34e860, 5830d52): library page with tabs (tv/movies/collections), server-side sort/filter, infinite scroll, stats strip, collections grid. Calendar covers both Sonarr episodes and Radarr movie releases (main was Sonarr-only).
+- M7-13 write UI (3c96a18): 7 dialogs (Add, Edit, Delete, Monitor, Import, FileDelete, BulkActionBar) + `library-write.svelte.ts` store. All destructive actions two-step at UI level.
+- M7-14 admin UI (d7b331a): 6 pages (queue, history, blocklist, wanted, tasks, settings) + 6 row components + `arr-admin.svelte.ts` store with 5s polling.
+
+**Parity gaps recorded (genuine, not forced):**
+- M7-3: three widgets (RecentlyAdded no `added` field, SystemHealth uses `/api/providers/status`, MiniCalendar no per-episode detail).
+- M7-4: three filters (sort collapsed to 4-list, year range → single year, rating applied client-side).
+- M7-6: calendar no SxxExx labels (DTO lacks episode-level detail).
+
+**Shared-worktree sweep incident (5830d52):** M7-6 agent accidentally included 10 M7-13 files in its commit via `git add -A`. Content preserved; process change documented (concurrent agents must stage by explicit path only).
+
+**Cross-instance collision fix (42249f8):** id-targeted routes (queue/history/blocklist delete, profile/tag/root-folder delete) tried every instance and acted on first match — a destructive route could hit the wrong app. Fixed with optional `?library=sonarr|radarr` filter.
+
+**Lucian UX/UI polish pass (pending):** token mapping written (`frontend/src/lib/styles/lucian-tokens.css`), 7 elements selected for post-completion polish (type-to-confirm delete, stacking toasts, skeleton bloom, pill tabs, queue progress, empty search, radio cards). Plan recorded in `docs/LUCIAN_POLISH_PLAN.md`.
+
+**Open follow-ups (not M7 blockers):**
+- Run the 8 destructive scenarios manually on staging with real Sonarr/Radarr ids.
+- Backend: add `added: Option<Timestamp>` to LibraryEntry for RecentlyAdded sorting; add per-episode detail to calendar endpoint.
+- Backend: add `year_from`/`year_to` and `rating_min`/`rating_max` to discovery discover endpoint (M7-4 filter gaps).
+- Lucian polish pass (task #22, post-agent-completion).
