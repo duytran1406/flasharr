@@ -1,37 +1,35 @@
 <script lang="ts">
-  import { Badge } from '@media-set/core-ui';
-  import { getBackdropUrl, type TMDBCollection } from '$lib/services/tmdb';
+  import type { CollectionHeaderDto } from '$lib/api/generated/CollectionHeaderDto';
 
   interface Stats {
     total_parts: number;
     owned: number;
     avg_score: number;
-    total_votes: number;
   }
 
   interface Props {
-    collection: TMDBCollection | null;
+    header: CollectionHeaderDto | undefined;
     loading: boolean;
     backdropLoaded?: boolean;
     stats: Stats | null;
   }
 
-  let { collection, loading, backdropLoaded = $bindable(), stats }: Props = $props();
+  let { header, loading, backdropLoaded = $bindable(), stats }: Props = $props();
 </script>
 
 <header
   class="collection-hero"
   class:loading
-  style={`background-image: url(/images/placeholder-banner.png)`}
+  style="background-image: url(/images/placeholder-banner.png)"
 >
-  {#if collection?.backdrop_path}
+  {#if header?.backdrop_path}
     <div
       class="backdrop-real"
       class:loaded={backdropLoaded}
-      style={`background-image: url(${getBackdropUrl(collection.backdrop_path, 'original')})`}
+      style={`background-image: url(/api/images/original/${header.backdrop_path})`}
     ></div>
     <img
-      src={getBackdropUrl(collection.backdrop_path, 'original')}
+      src={`/api/images/original/${header.backdrop_path}`}
       alt=""
       class="hidden-loader"
       onload={() => (backdropLoaded = true)}
@@ -46,7 +44,7 @@
       {#if loading}
         <div class="skeleton-title"></div>
       {:else}
-        {collection?.name || 'Unknown Sequence'}
+        {header?.name || 'Unknown Sequence'}
       {/if}
     </h1>
 

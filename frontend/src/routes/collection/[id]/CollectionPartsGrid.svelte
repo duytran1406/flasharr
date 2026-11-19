@@ -1,26 +1,21 @@
 <script lang="ts">
   import { Badge, Button } from '@media-set/core-ui';
   import { animeFly } from '$lib/animations';
-  import { getPosterUrl, getYear, type TMDBMovie } from '$lib/services/tmdb';
-  import type { RadarrMovie } from '$lib/stores/arr';
-
-  type LibraryStatus = 'blue' | 'yellow' | 'red' | 'green' | 'purple' | 'gray';
+  import type { DiscoveryItemDto } from '$lib/api/generated/DiscoveryItemDto';
 
   interface Props {
-    parts: TMDBMovie[];
+    parts: DiscoveryItemDto[];
     loading: boolean;
-    libraryByTmdbId: Map<number, RadarrMovie>;
     addingIds: Set<number>;
     downloadingIds: Set<number>;
     failedIds: Set<number>;
-    onSearch: (event: MouseEvent, movie: TMDBMovie) => void;
-    onAdd: (event: MouseEvent, movie: TMDBMovie) => void;
+    onSearch: (event: MouseEvent, tmdbId: number, title: string, year?: number) => void;
+    onAdd: (event: MouseEvent, tmdbId: number, title: string) => void;
   }
 
   let {
     parts,
     loading,
-    libraryByTmdbId,
     addingIds,
     downloadingIds,
     failedIds,
@@ -28,14 +23,8 @@
     onAdd,
   }: Props = $props();
 
-  let libraryTmdbIds = $derived(new Set(libraryByTmdbId.keys()));
-
-  function libraryMovie(tmdbId: number): RadarrMovie | undefined {
-    return libraryByTmdbId.get(tmdbId);
-  }
-
-  function isInLibrary(tmdbId: number): boolean {
-    return libraryTmdbIds.has(tmdbId);
+  function isInLibrary(item: DiscoveryItemDto): boolean {
+    return item.library !== null;
   }
 
   function isDownloading(tmdbId: number): boolean {
@@ -46,79 +35,37 @@
     return failedIds.has(tmdbId);
   }
 
-  function isNotInLibrary(tmdbId: number): boolean {
-    return libraryMovie(tmdbId) === undefined;
-  }
-
-  function libraryStatus(tmdbId: number, releaseDate?: string): LibraryStatus {
+  function libraryStatus(item: DiscoveryItemDto): string {
+    const tmdbId = item.tmdb_id;
+    if (!tmdbId) return 'gray';
     if (isDownloading(tmdbId)) return 'purple';
     if (isFailed(tmdbId)) return 'red';
-    const movie = libraryMovie(tmdbId);
-    if (!movie) return 'gray';
-    const unreleased = releaseDate ? new Date(releaseDate).getTime() > Date.now() : false;
-    const monitored = movie.monitored === true;
-    const hasFile = movie.hasFile === true;
-    if (monitored && unreleased) return 'blue';
-    if (!hasFile && !monitored) return 'yellow';
-    if (!hasFile && monitored) return 'red';
-    if (hasFile && monitored) return 'green';
+    if (!item.library) return 'gray';
+    const monitored = item.library.monitored;
+    const hasFile = item.library.has_file;
+    if (monitored && hasFile) return 'green';
+    if (monitored && !hasFile) return 'red';
     return 'yellow';
   }
 
-  function hasKnownStatus(tmdbId: number): boolean {
-    return (
-      isDownloading(tmdbId) || isFailed(tmdbId) || isNotInLibrary(tmdbId) || libraryMovie(tmdbId) !== undefined
-    );
-  }
-
-  function statusColor(status: LibraryStatus): string {
+  function statusColor(status: string): string {
     switch (status) {
-      case 'blue':
-        return '#3b82f6';
-      case 'yellow':
-        return '#f59e0b';
+      case 'purple':
+        return '#a855f7';
       case 'red':
         return '#ef4444';
       case 'green':
         return '#22c55e';
-      case 'purple':
-        return '#a855f7';
+      case 'yellow':
+        return '#f59e0b';
       default:
         return '#6b7280';
     }
   }
 
-  function statusLabel(status: LibraryStatus): string {
-    switch (status) {
-      case 'blue':
-        return 'MONITORED · UNRELEASED';
-      case 'yellow':
-        return 'MISSING · UNMONITORED';
-      case 'red':
-        return 'MISSING · MONITORED';
-      case 'green':
-        return 'DOWNLOADED · MONITORED';
-      case 'purple':
-        return 'DOWNLOADING';
-      default:
-        return 'NOT IN LIBRARY';
-    }
-  }
-
-  function libraryStatusColor(tmdbId: number, releaseDate?: string): string {
-    return statusColor(libraryStatus(tmdbId, releaseDate));
-  }
-
-  function libraryStatusLabel(tmdbId: number, releaseDate?: string): string {
-    return statusLabel(libraryStatus(tmdbId, releaseDate));
-  }
-
-  function showStatusBar(tmdbId: number): boolean {
-    return hasKnownStatus(tmdbId);
-  }
-
-  function movieHref(tmdbId: number): string {
-    return `/movie/${tmdbId}`;
+  function formatYear(dateStr: string | null): number | undefined {
+    if (!dateStr) return undefined;
+    return new Date(dateStr).getFullYear();
   }
 
   let sortedParts = $derived.by(() => {
@@ -141,35 +88,34 @@
         <div class="card-skeleton"></div>
       {/each}
     {:else}
-      {#each sortedParts as movie (movie.id)}
+      {#each sortedParts as item (item.tmdb_id)}
         <article
           class="col-card"
-          class:owned={isInLibrary(movie.id)}
+          class:owned={isInLibrary(item)}
           in:animeFly={{ y: 20, delay: 100 }}
         >
           <div class="col-card-inner">
-            {#if showStatusBar(movie.id)}
+            {#if item.library}
               <div
                 class="library-status-bar"
-                style={`background:${libraryStatusColor(movie.id, movie.release_date)}`}
-                title={libraryStatusLabel(movie.id, movie.release_date)}
+                style={`background:${statusColor(libraryStatus(item))}`}
               ></div>
             {/if}
             <img
               src={
-                movie.poster_path
-                  ? getPosterUrl(movie.poster_path, 'w342')
+                item.poster_path
+                  ? `/api/images/w342/${item.poster_path}`
                   : '/images/placeholder-poster.svg'
               }
-              alt={movie.title}
+              alt={item.title}
               loading="lazy"
             />
             <div class="card-shine"></div>
 
-            {#if movie.release_date}
+            {#if item.release_date}
               <div class="year-badge-wrapper">
                 <Badge
-                  text={getYear(movie.release_date)?.toString()}
+                  text={formatYear(item.release_date)?.toString()}
                   variant="default"
                   size="xs"
                   noDot
@@ -180,17 +126,17 @@
             <div class="card-overlay">
               <div class="overlay-top">
                 <h3 class="card-title">
-                  <a href={movieHref(movie.id)}>{movie.title}</a>
+                  <a href={`/movie/${item.tmdb_id}`}>{item.title}</a>
                 </h3>
                 <div class="card-meta">
-                  {#if movie.vote_average > 0}
+                  {#if item.vote_average && item.vote_average > 0}
                     <span class="meta-rating">
                       <span
                         class="material-icons"
                         style="font-size:0.75rem;vertical-align:middle;color:#f59e0b"
                         >star</span
                       >
-                      {movie.vote_average.toFixed(1)}
+                      {item.vote_average.toFixed(1)}
                     </span>
                   {/if}
                 </div>
@@ -198,23 +144,25 @@
 
               <div class="overlay-bottom">
                 <div class="card-actions">
-                  <button
-                    type="button"
-                    class="collection-search-btn"
-                    onclick={(e) => onSearch(e, movie)}
-                  >
-                    <span class="material-icons" style="font-size: 14px">manage_search</span>
-                    Search
-                  </button>
-                  {#if !libraryTmdbIds.has(movie.id)}
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      icon={addingIds.has(movie.id) ? 'sync' : 'library_add'}
-                      disabled={addingIds.has(movie.id)}
-                      onclick={(e: MouseEvent) => onAdd(e, movie)}
-                      title="Add to Radarr"
-                    ></Button>
+                  {#if item.tmdb_id}
+                    <button
+                      type="button"
+                      class="collection-search-btn"
+                      onclick={(e) => onSearch(e, item.tmdb_id!, item.title, formatYear(item.release_date))}
+                    >
+                      <span class="material-icons" style="font-size: 14px">manage_search</span>
+                      Search
+                    </button>
+                    {#if !isInLibrary(item)}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        icon={addingIds.has(item.tmdb_id) ? 'sync' : 'library_add'}
+                        disabled={addingIds.has(item.tmdb_id)}
+                        onclick={(e: MouseEvent) => onAdd(e, item.tmdb_id!, item.title)}
+                        title="Add to Library"
+                      ></Button>
+                    {/if}
                   {/if}
                 </div>
               </div>
@@ -325,51 +273,6 @@
     overflow: visible;
     box-shadow: 0 1px 6px #00000059;
   }
-  .library-status-bar:before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: inherit;
-  }
-  .library-status-bar:after {
-    content: '';
-    position: absolute;
-    inset: -2px 0 0;
-    background: inherit;
-    opacity: 0.65;
-    filter: blur(8px);
-    z-index: -1;
-  }
-  .col-card:hover .library-status-bar:after {
-    opacity: 0.85;
-  }
-  .col-card:hover .library-status-bar:before {
-    filter: brightness(1.08);
-  }
-  .library-status-bar[style*='#3b82f6'] {
-    background: linear-gradient(135deg, #3b82f6f2, #60a5fae6, #93c5fdd9) !important;
-  }
-  .library-status-bar[style*='#f59e0b'] {
-    background: linear-gradient(135deg, #f59e0bf2, #fbbf24e6, #fde047d9) !important;
-  }
-  .library-status-bar[style*='#ef4444'] {
-    background: linear-gradient(135deg, #ef4444f2, #f87171e6, #fca5a5d9) !important;
-  }
-  .library-status-bar[style*='#22c55e'] {
-    background: linear-gradient(135deg, #22c55ef2, #4ade80e6, #86efacd9) !important;
-  }
-  .library-status-bar[style*='#a855f7'] {
-    background: linear-gradient(135deg, #a855f7f2, #c084fce6, #d8b4fed9) !important;
-  }
-  .library-status-bar[style*='#6b7280'] {
-    background: linear-gradient(135deg, #6b7280f2, #9ca3afe6, #d1d5dbd9) !important;
-  }
-  .library-status-bar[style*='transparent']:after {
-    display: none;
-  }
-  .library-status-bar[style*='transparent']:before {
-    display: none;
-  }
   .card-shine {
     position: absolute;
     inset: 0;
@@ -457,11 +360,6 @@
     overflow: visible;
     margin-top: 0.5rem;
     transition: all 0.4s ease;
-  }
-  .col-card:hover .overlay-bottom {
-    max-height: 120px;
-    opacity: 1;
-    margin-top: 0.5rem;
   }
   .card-actions {
     display: flex;

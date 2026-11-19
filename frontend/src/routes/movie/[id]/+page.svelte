@@ -1,111 +1,66 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import {
-    getMovieDetails,
-    getYear,
-    getSimilar,
-    getRecommendations,
-    type TMDBMovieDetails,
-    type TMDBMovie,
-  } from '$lib/services/tmdb';
+  import { movieDetail } from '$lib/stores/movie-detail.svelte';
+  import { post } from '$lib/api/client';
+  import type { AddTitleRequest } from '$lib/api/generated/AddTitleRequest';
   import { toasts } from '$lib/stores/toasts';
   import { ui } from '$lib/stores/ui.svelte';
   import { Badge } from '@media-set/core-ui';
-  import { fetchAllMovies, findMovieInList, type RadarrMovie } from '$lib/stores/arr';
   import MovieDetailHero from './MovieDetailHero.svelte';
   import MovieActionPanel from './MovieActionPanel.svelte';
-  import MovieCollectionBanner from './MovieCollectionBanner.svelte';
   import RelatedMediaSection from '$lib/components/media/RelatedMediaSection.svelte';
 
   const movieId = $derived(page.params.id as string);
-
-  let movie = $state<TMDBMovieDetails | null>(null);
-  let similar = $state<TMDBMovie[]>([]);
-  let recommended = $state<TMDBMovie[]>([]);
-  let loading = $state(true);
-  let posterLoaded = $state(false);
-  let backdropLoaded = $state(false);
-  let libraryMovie = $state<RadarrMovie | null>(null);
-  let inLibrary = $derived(libraryMovie !== null);
   let addingToLibrary = $state(false);
-
-  async function loadData() {
-    loading = true;
-    try {
-      const [details, sim, reco] = await Promise.all([
-        getMovieDetails(movieId),
-        getSimilar('movie', movieId),
-        getRecommendations('movie', movieId),
-      ]);
-
-      movie = details;
-      similar = sim.slice(0, 4);
-      recommended = reco.slice(0, 4);
-
-      try {
-        const allMovies = await fetchAllMovies();
-        const tmdbIdNum = Number(movieId);
-        const match = findMovieInList(allMovies, tmdbIdNum);
-        if (match) {
-          libraryMovie = match;
-        }
-      } catch {
-        // Library lookup is best-effort
-      }
-    } catch (error) {
-      console.error('Failed to load movie data:', error);
-      toasts.error('Failed to load movie intelligence brief');
-    } finally {
-      loading = false;
-    }
-  }
 
   $effect(() => {
     if (movieId) {
-      posterLoaded = false;
-      backdropLoaded = false;
-      loadData();
+      movieDetail.load(movieId);
     }
+    return () => {
+      movieDetail.reset();
+    };
   });
 
   async function handleAddToLibrary() {
-    if (!movie || addingToLibrary) return;
+    if (!movieDetail.detail || addingToLibrary) return;
     addingToLibrary = true;
     try {
-      const resp = await fetch('/api/arr/movies/add', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tmdb_id: Number(movieId) }),
-      });
-      if (resp.ok) {
-        const data = await resp.json();
-        toasts.success(`"${movie.title}" added to Radarr library`);
-        libraryMovie = {
-          id: data.arr_id,
-          title: movie.title,
-          tmdbId: Number(movieId),
-        } as RadarrMovie;
-      } else if (resp.status === 409) {
-        toasts.info(`"${movie.title}" is already in your Radarr library`);
-      } else {
-        const text = await resp.text();
-        toasts.error(`Failed to add to library: ${text}`);
+      const tmdbId = movieDetail.detail.item.tmdb_id;
+      if (!tmdbId) {
+        toasts.error('Cannot add: TMDB ID not available');
+        return;
       }
-    } catch {
-      toasts.error('Network error — could not reach server');
+      const request: AddTitleRequest = {
+        tmdb_id: tmdbId,
+        tvdb_id: null,
+        root_folder_id: null,
+        quality_profile_id: null,
+        monitored: null,
+        tags: [],
+        season_folder: null,
+        search_on_add: null,
+      };
+      await post('/api/library/movies', request);
+      toasts.success(`"${movieDetail.detail.item.title}" added to library`);
+      await movieDetail.load(movieId);
+    } catch (err) {
+      toasts.error(err instanceof Error ? err.message : 'Failed to add to library');
     } finally {
       addingToLibrary = false;
     }
   }
 
   function handleSmartSearch() {
-    if (!movie) return;
+    const detail = movieDetail.detail;
+    if (!detail) return;
+    const item = detail.item;
     ui.openSmartSearch(
       {
-        tmdbId: String(movie.id),
+        tmdbId: String(item.tmdb_id),
         type: 'movie',
-        title: movie.title,
-        year: getYear(movie.release_date) || undefined,
+        title: item.title,
+        year: item.release_date ? new Date(item.release_date).getFullYear() : undefined,
       },
       { mode: 'target' },
     );
@@ -123,23 +78,23 @@
       Back
     </button>
 
-    <MovieDetailHero {movie} {loading} bind:posterLoaded bind:backdropLoaded />
+    <MovieDetailHero item={movieDetail.detail?.item} loading={movieDetail.loading} />
 
     <div class="detail-grid">
       <div class="main-content">
         <section class="mobile-action-panel mobile-action-panel-first">
-          {#if inLibrary}
+          {#if movieDetail.detail?.item.library}
             <Badge variant="success" size="sm">IN LIBRARY</Badge>
           {/if}
           <button
             class="mobile-btn"
-            disabled={loading}
+            disabled={movieDetail.loading}
             onclick={handleSmartSearch}
           >
             <span class="material-icons">manage_search</span>
             Smart Search
           </button>
-          {#if !inLibrary && !loading}
+          {#if !movieDetail.detail?.item.library && !movieDetail.loading}
             <button
               class="mobile-btn mobile-btn-ghost"
               disabled={addingToLibrary}
@@ -151,77 +106,56 @@
           {/if}
         </section>
 
-        <MovieCollectionBanner {movie} />
-
         <section class="overview-section">
           <h3 class="section-label">Overview</h3>
-          {#if loading}
+          {#if movieDetail.loading}
             <div class="skeleton skeleton-text"></div>
             <div class="skeleton skeleton-text"></div>
             <div class="skeleton skeleton-text" style="width: 60%"></div>
           {:else}
             <p class="overview-text">
-              {movie?.overview ||
+              {movieDetail.detail?.item.overview ||
                 'Intelligence report pending. Analysis of data fragments suggests a high-priority unreleased asset.'}
             </p>
           {/if}
         </section>
 
-        <section class="mobile-action-panel mobile-action-panel-late">
-          {#if inLibrary}
-            <div class="mb-2 w-full">
-              <Badge variant="success" size="sm" class="w-full justify-center rounded-lg">
-                <span class="material-icons" style="font-size: 13px">video_library</span>
-                IN LIBRARY
-              </Badge>
-            </div>
-          {/if}
-          <button
-            class="mobile-btn"
-            disabled={loading}
-            onclick={handleSmartSearch}
-          >
-            <span class="material-icons">manage_search</span>
-            Smart Search
-          </button>
-          {#if !inLibrary && !loading}
-            <button
-              class="mobile-btn mobile-btn-ghost"
-              disabled={addingToLibrary}
-              onclick={handleAddToLibrary}
-            >
-              <span class="material-icons">library_add</span>
-              {addingToLibrary ? 'Adding...' : 'Add to Library'}
-            </button>
-          {/if}
-        </section>
-
-        <RelatedMediaSection
-          title="Similar Titles"
-          items={similar.map((s) => ({ ...s, title: s.title, release_date: s.release_date }))}
-          mediaType="movie"
-          {loading}
-        />
-
-        {#if loading || recommended.length > 0}
+        {#if movieDetail.similar?.items.length}
           <RelatedMediaSection
-            title="Recommended for You"
-            items={recommended.map((r) => ({
-              ...r,
-              title: r.title,
-              release_date: r.release_date,
+            title="Similar Titles"
+            items={movieDetail.similar.items.map((i) => ({
+              id: i.tmdb_id,
+              title: i.title,
+              poster_path: i.poster_path,
+              vote_average: i.vote_average,
+              release_date: i.release_date,
+              overview: i.overview,
             }))}
             mediaType="movie"
-            {loading}
+            loading={movieDetail.loading}
+          />
+        {/if}
+
+        {#if movieDetail.recommended?.items.length}
+          <RelatedMediaSection
+            title="Recommended for You"
+            items={movieDetail.recommended.items.map((i) => ({
+              id: i.tmdb_id,
+              title: i.title,
+              poster_path: i.poster_path,
+              vote_average: i.vote_average,
+              release_date: i.release_date,
+              overview: i.overview,
+            }))}
+            mediaType="movie"
+            loading={movieDetail.loading}
           />
         {/if}
       </div>
 
       <MovieActionPanel
-        {movie}
-        {loading}
-        {inLibrary}
-        {libraryMovie}
+        item={movieDetail.detail?.item}
+        loading={movieDetail.loading}
         {addingToLibrary}
         onSmartSearch={handleSmartSearch}
         onAddToLibrary={handleAddToLibrary}
@@ -370,9 +304,6 @@
       border: 1px solid rgba(0, 243, 255, 0.2);
       background: #00f3ff0d;
       border-radius: 10px;
-    }
-    .mobile-action-panel-late {
-      display: none;
     }
     .overview-text {
       font-size: 0.95rem;

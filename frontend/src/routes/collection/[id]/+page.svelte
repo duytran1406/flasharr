@@ -1,204 +1,106 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import { getCollectionDetails, getYear, type TMDBCollection, type TMDBMovie } from '$lib/services/tmdb';
+  import { collectionDetail } from '$lib/stores/collection-detail.svelte';
+  import { post } from '$lib/api/client';
+  import type { AddTitleRequest } from '$lib/api/generated/AddTitleRequest';
   import { toasts } from '$lib/stores/toasts';
   import { ui, type SmartSearchDownloadResult } from '$lib/stores/ui.svelte';
   import { Badge } from '@media-set/core-ui';
-  import { fetchAllMovies, type RadarrMovie } from '$lib/stores/arr';
-  import { onDownloadEvent } from '$lib/stores/downloads.svelte';
   import CollectionDetailHero from './CollectionDetailHero.svelte';
   import CollectionPartsGrid from './CollectionPartsGrid.svelte';
   import CollectionSidebar from './CollectionSidebar.svelte';
 
   const collectionId = $derived(page.params.id as string);
 
-  let collection = $state<TMDBCollection | null>(null);
-  let loading = $state(true);
   let backdropLoaded = $state(false);
-
-  let allMovies = $state<RadarrMovie[]>([]);
   let addingIds = $state<Set<number>>(new Set());
   let downloadingIds = $state<Set<number>>(new Set());
   let failedIds = $state<Set<number>>(new Set());
 
-  async function refreshDownloadState(tmdbId: number) {
-    try {
-      const res = await fetch(`/api/media/${tmdbId}/downloads`);
-      if (!res.ok) return;
-      const data = await res.json();
-      const groups = data?.episodes ?? {};
-      const active = Object.values(groups).some((tasks) =>
-        Array.isArray(tasks)
-          ? tasks.some((task) => {
-              const state = String(task?.state || '').toUpperCase();
-              return state && state !== 'COMPLETED';
-            })
-          : false,
-      );
-      if (active) {
-        downloadingIds = new Set([...downloadingIds, tmdbId]);
-      } else {
-        downloadingIds = new Set([...downloadingIds].filter((id) => id !== tmdbId));
-      }
-    } catch {
-      // Best-effort
+  $effect(() => {
+    if (collectionId) {
+      backdropLoaded = false;
+      collectionDetail.load(collectionId);
     }
-  }
+    return () => {
+      collectionDetail.reset();
+    };
+  });
 
-  async function refreshAllDownloadStates() {
-    if (!collection?.parts?.length) return;
-    await Promise.all(collection.parts.map((part) => refreshDownloadState(part.id)));
-  }
-
-  function markDownloading(tmdbId: number) {
-    downloadingIds = new Set([...downloadingIds, tmdbId]);
-    failedIds = new Set([...failedIds].filter((id) => id !== tmdbId));
-  }
-
-  function markFailed(tmdbId: number) {
-    failedIds = new Set([...failedIds, tmdbId]);
-    downloadingIds = new Set([...downloadingIds].filter((id) => id !== tmdbId));
-  }
-
-  function clearFailed(tmdbId: number) {
-    failedIds = new Set([...failedIds].filter((id) => id !== tmdbId));
-  }
+  let stats = $derived.by(() => {
+    const page = collectionDetail.page;
+    if (!page?.items) return null;
+    const parts = page.items;
+    const ownedCount = parts.filter((p) => p.library !== null).length;
+    return {
+      total_parts: parts.length,
+      owned: ownedCount,
+      avg_score:
+        parts.reduce((acc, p) => acc + (p.vote_average || 0), 0) / parts.length,
+    };
+  });
 
   function handleDownloadResult(result: SmartSearchDownloadResult) {
     if (!result?.tmdbId) return;
     if (result.success) {
-      markDownloading(result.tmdbId);
-      refreshDownloadState(result.tmdbId);
+      downloadingIds = new Set([...downloadingIds, result.tmdbId]);
     } else {
-      markFailed(result.tmdbId);
+      failedIds = new Set([...failedIds, result.tmdbId]);
     }
   }
 
-  function openSmartSearch(movie: TMDBMovie) {
+  function openSmartSearch(tmdbId: number, title: string, year?: number) {
     ui.openSmartSearch(
       {
-        tmdbId: String(movie.id),
+        tmdbId: String(tmdbId),
         type: 'movie',
-        title: movie.title,
-        year: getYear(movie.release_date) || undefined,
+        title,
+        year,
       },
       {
-        context: { source: 'collection', tmdbId: movie.id },
+        context: { source: 'collection', tmdbId },
         onDownloadResult: handleDownloadResult,
       },
     );
   }
 
-  let libraryByTmdbId = $derived(new Map(allMovies.map((m) => [m.tmdbId, m])));
-
-  async function loadData() {
-    loading = true;
+  async function handleAddToLibrary(tmdbId: number, title: string) {
+    if (addingIds.has(tmdbId)) return;
+    addingIds = new Set([...addingIds, tmdbId]);
     try {
-      const [details, movies] = await Promise.all([
-        getCollectionDetails(collectionId),
-        fetchAllMovies(),
-      ]);
-      collection = details;
-      allMovies = movies;
-      await refreshAllDownloadStates();
-    } catch (error) {
-      console.error('Failed to load collection data:', error);
-      toasts.error('Failed to load collection intelligence brief');
+      const request: AddTitleRequest = {
+        tmdb_id: tmdbId,
+        tvdb_id: null,
+        root_folder_id: null,
+        quality_profile_id: null,
+        monitored: null,
+        tags: [],
+        season_folder: null,
+        search_on_add: null,
+      };
+      await post('/api/library/movies', request);
+      toasts.success(`"${title}" added to library`);
+      await collectionDetail.load(collectionId);
+    } catch (err) {
+      toasts.error(err instanceof Error ? err.message : 'Failed to add to library');
     } finally {
-      loading = false;
+      addingIds = new Set([...addingIds].filter((id) => id !== tmdbId));
     }
   }
 
-  $effect(() => {
-    if (collectionId) {
-      backdropLoaded = false;
-      loadData();
-    }
-  });
-
-  $effect(() => {
-    const offUpdated = onDownloadEvent('TASK_UPDATED', (event) => {
-      const task: any = event.detail;
-      const tmdbId = Number(task?.tmdb_id ?? task?.tmdbId);
-      if (!tmdbId || !collection?.parts?.some((p) => p.id === tmdbId)) return;
-      const state = String(task?.state || '').toUpperCase();
-      if (state && state !== 'COMPLETED') markDownloading(tmdbId);
-      refreshDownloadState(tmdbId);
-    });
-    const offCompleted = onDownloadEvent('TASK_COMPLETED', (event) => {
-      const task: any = event.detail;
-      const tmdbId = Number(task?.tmdb_id ?? task?.tmdbId);
-      if (!tmdbId || !collection?.parts?.some((p) => p.id === tmdbId)) return;
-      downloadingIds = new Set([...downloadingIds].filter((id) => id !== tmdbId));
-      clearFailed(tmdbId);
-      refreshDownloadState(tmdbId);
-      loadData();
-    });
-    return () => {
-      offUpdated();
-      offCompleted();
-    };
-  });
-
-  let stats = $derived.by(() => {
-    if (!collection?.parts) return null;
-    const parts = collection.parts;
-    const libraryTmdbIds = new Set(allMovies.map((m) => m.tmdbId));
-    const ownedCount = parts.filter((p) => libraryTmdbIds.has(p.id)).length;
-    return {
-      total_parts: parts.length,
-      owned: ownedCount,
-      avg_score: parts.reduce((acc, p) => acc + p.vote_average, 0) / parts.length,
-      total_votes: parts.reduce((acc, p) => acc + p.vote_count, 0),
-    };
-  });
-
-  async function handleAddToLibrary(movie: TMDBMovie) {
-    if (addingIds.has(movie.id)) return;
-    addingIds = new Set([...addingIds, movie.id]);
-    try {
-      const resp = await fetch('/api/arr/movies/add', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tmdb_id: movie.id }),
-      });
-      if (resp.ok) {
-        const data = await resp.json();
-        toasts.success(`"${movie.title}" added to Radarr library`);
-        allMovies = [
-          ...allMovies,
-          {
-            id: data.arr_id,
-            title: movie.title,
-            tmdbId: movie.id,
-          } as RadarrMovie,
-        ];
-      } else if (resp.status === 409) {
-        toasts.info(`"${movie.title}" is already in your Radarr library`);
-      } else {
-        const text = await resp.text();
-        toasts.error(`Failed to add: ${text}`);
-      }
-    } catch {
-      toasts.error('Network error — could not reach server');
-    } finally {
-      addingIds = new Set([...addingIds].filter((id) => id !== movie.id));
-    }
-  }
-
-  function handleSearchClick(event: MouseEvent, movie: TMDBMovie) {
+  function handleSearchClick(event: MouseEvent, tmdbId: number, title: string, year?: number) {
     event.preventDefault();
     event.stopPropagation();
     queueMicrotask(() => {
-      clearFailed(movie.id);
-      openSmartSearch(movie);
+      failedIds = new Set([...failedIds].filter((id) => id !== tmdbId));
+      openSmartSearch(tmdbId, title, year);
     });
   }
 
-  function handleAddClick(event: MouseEvent, movie: TMDBMovie) {
+  function handleAddClick(event: MouseEvent, tmdbId: number, title: string) {
     event.preventDefault();
     event.stopPropagation();
-    handleAddToLibrary(movie);
+    handleAddToLibrary(tmdbId, title);
   }
 </script>
 
@@ -214,15 +116,15 @@
     </button>
 
     <CollectionDetailHero
-      {collection}
-      {loading}
+      header={collectionDetail.page?.header}
+      loading={collectionDetail.loading}
       bind:backdropLoaded
       {stats}
     />
 
     <div class="collection-grid-container">
       <section class="mobile-telemetry" aria-label="Collection telemetry">
-        <span>{collection?.parts.length || 0} items</span>
+        <span>{collectionDetail.page?.items.length || 0} items</span>
         {#if stats}
           <span>{stats.owned}/{stats.total_parts} in library</span>
         {/if}
@@ -234,21 +136,20 @@
             <Badge variant="success">BRIEFING</Badge>
           </div>
           <h3 class="section-label">Operational Overview</h3>
-          {#if loading}
+          {#if collectionDetail.loading}
             <div class="skeleton-text"></div>
             <div class="skeleton-text"></div>
             <div class="skeleton-text" style="width: 60%"></div>
           {:else}
             <p class="overview-text">
-              {collection?.overview || 'No intelligence report found for this collection fragment.'}
+              {collectionDetail.page?.header?.overview || 'No intelligence report found for this collection fragment.'}
             </p>
           {/if}
         </section>
 
         <CollectionPartsGrid
-          parts={collection?.parts || []}
-          {loading}
-          {libraryByTmdbId}
+          parts={collectionDetail.page?.items || []}
+          loading={collectionDetail.loading}
           {addingIds}
           {downloadingIds}
           {failedIds}
@@ -257,7 +158,11 @@
         />
       </div>
 
-      <CollectionSidebar {collection} {collectionId} {stats} />
+      <CollectionSidebar
+        header={collectionDetail.page?.header}
+        collectionId={collectionId}
+        {stats}
+      />
     </div>
   </div>
 </div>

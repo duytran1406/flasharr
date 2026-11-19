@@ -1,21 +1,19 @@
 <script lang="ts">
-  import { Badge } from '@media-set/core-ui';
-  import type { TMDBCollection } from '$lib/services/tmdb';
+  import type { CollectionHeaderDto } from '$lib/api/generated/CollectionHeaderDto';
 
   interface Stats {
     total_parts: number;
     owned: number;
     avg_score: number;
-    total_votes: number;
   }
 
   interface Props {
-    collection: TMDBCollection | null;
+    header: CollectionHeaderDto | undefined;
     collectionId: string;
     stats: Stats | null;
   }
 
-  let { collection, collectionId, stats }: Props = $props();
+  let { header, collectionId, stats }: Props = $props();
 </script>
 
 <aside class="sidebar-column">
@@ -41,10 +39,6 @@
           >
             {stats.owned === stats.total_parts ? 'COMPLETE' : `${stats.owned}/${stats.total_parts}`}
           </span>
-        </div>
-        <div class="telemetry-row">
-          <span class="tel-label">TOTAL_VOTES</span>
-          <span class="tel-value">{stats.total_votes.toLocaleString()}</span>
         </div>
       {/if}
     </div>

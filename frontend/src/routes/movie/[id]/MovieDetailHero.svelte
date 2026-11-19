@@ -1,20 +1,23 @@
 <script lang="ts">
-  import { getBackdropUrl, getPosterUrl, getYear, type TMDBMovieDetails } from '$lib/services/tmdb';
+  import type { DiscoveryItemDto } from '$lib/api/generated/DiscoveryItemDto';
 
   interface Props {
-    movie: TMDBMovieDetails | null;
+    item: DiscoveryItemDto | null;
     loading: boolean;
     posterLoaded?: boolean;
     backdropLoaded?: boolean;
   }
 
-  let { movie, loading, posterLoaded = $bindable(), backdropLoaded = $bindable() }: Props = $props();
+  let { item, loading, posterLoaded = $bindable(), backdropLoaded = $bindable() }: Props = $props();
 
-  function formatRuntime(mins: number): string {
-    if (!mins) return 'N/A';
-    const hrs = Math.floor(mins / 60);
-    const m = mins % 60;
-    return hrs > 0 ? `${hrs}h ${m}m` : `${m}m`;
+  function formatYear(dateStr: string | null): string {
+    if (!dateStr) return 'N/A';
+    return new Date(dateStr).getFullYear().toString();
+  }
+
+  function formatScore(score: number | null): string {
+    if (score === null) return 'N/A';
+    return score.toFixed(1);
   }
 </script>
 
@@ -23,14 +26,14 @@
   class:skeleton-bg={loading}
   style="background-image: url(/images/placeholder-banner.png)"
 >
-  {#if movie?.backdrop_path}
+  {#if item?.backdrop_path}
     <div
       class="backdrop-real"
       class:loaded={backdropLoaded}
-      style={`background-image: url(${getBackdropUrl(movie.backdrop_path, 'original')})`}
+      style={`background-image: url(/api/images/original/${item.backdrop_path})`}
     ></div>
     <img
-      src={getBackdropUrl(movie.backdrop_path, 'original')}
+      src={`/api/images/original/${item.backdrop_path}`}
       alt=""
       class="hidden-loader"
       onload={() => (backdropLoaded = true)}
@@ -40,10 +43,10 @@
   <div class="hero-content">
     <div class="poster-container glass-panel" class:skeleton={loading}>
       <img
-        src={movie?.poster_path ? getPosterUrl(movie.poster_path, 'w500') : '/images/placeholder-poster.svg'}
-        alt={movie?.title || 'Unknown Subject'}
+        src={item?.poster_path ? `/api/images/w500/${item.poster_path}` : '/images/placeholder-poster.svg'}
+        alt={item?.title || 'Unknown Subject'}
         class="detail-poster"
-        class:loaded={posterLoaded || !movie?.poster_path}
+        class:loaded={posterLoaded || !item?.poster_path}
         onload={() => (posterLoaded = true)}
       />
     </div>
@@ -52,35 +55,15 @@
         <div class="skeleton skeleton-tagline"></div>
         <div class="skeleton skeleton-title"></div>
         <div class="skeleton skeleton-meta"></div>
-      {:else}
-        {#if movie?.tagline}
-          <div class="detail-tagline">{movie.tagline}</div>
-        {:else if !movie}
-          <div class="detail-tagline">SUBJECT_CLASSIFIED: PENDING_RELEASE</div>
-        {/if}
-        <h1 class="detail-title">{movie?.title || 'Unknown Subject'}</h1>
+      {:else if item}
+        <h1 class="detail-title">{item.title}</h1>
         <div class="detail-meta">
-          {#if movie}
-            <span class="meta-year">{getYear(movie.release_date)}</span>
-            <span class="meta-divider">•</span>
-            <span class="meta-rating">
-              <span class="material-icons">star</span>
-              {movie.vote_average.toFixed(1)}
-            </span>
-            <span class="meta-divider">•</span>
-            <span class="meta-runtime">{formatRuntime(movie.runtime)}</span>
-            <span class="meta-divider">•</span>
-            <span class="meta-genres">
-              {movie.genres
-                .slice(0, 3)
-                .map((g) => g.name)
-                .join(' / ')}
-            </span>
-          {:else}
-            <span class="meta-year">YYYY-MM-DD</span>
-            <span class="meta-divider">•</span>
-            <span class="meta-rating">SECURE_LEVEL: OMEGA</span>
-          {/if}
+          <span class="meta-year">{formatYear(item.release_date)}</span>
+          <span class="meta-divider">•</span>
+          <span class="meta-rating">
+            <span class="material-icons">star</span>
+            {formatScore(item.vote_average)}
+          </span>
         </div>
       {/if}
     </div>
@@ -196,15 +179,6 @@
   .hero-info {
     flex: 1;
     padding-bottom: 1rem;
-  }
-  .detail-tagline {
-    font-size: 0.85rem;
-    font-weight: 800;
-    color: var(--color-primary);
-    text-transform: uppercase;
-    letter-spacing: 0.25rem;
-    margin-bottom: 0.5rem;
-    font-family: var(--font-mono);
   }
   .detail-title {
     font-size: 3.5rem;
