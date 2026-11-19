@@ -70,3 +70,7 @@ frontend/check_output.txt
 
 # ts-rs output when cargo runs outside backend/ (the export folder is set in backend/.cargo/config.toml)
 backend/crates/server/bindings/
+
+# Locally installed agent skills (npx skills add) — not part of the app image.
+backend/.agents/
+backend/skills-lock.json
