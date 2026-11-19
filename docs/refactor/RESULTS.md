@@ -1355,3 +1355,19 @@ Legacy files deleted: `components/MediaCard.svelte`, `components/cards/MediaCard
 - `npm run build` — passes
 - `scripts/check-architecture.sh` — Guard OK
 - Svelte MCP autofixer — no issues on all new components
+
+### 2026-11-19 M7-6 backend: library parity fields (assumption record)
+
+The M7-6 agent stopped on a contradiction in its brief: "server-side sort and
+filter" + "no backend changes" cannot both hold, and the library DTO lacked
+the fields main's library page used. Resolved by option A (backend field
+additions), committed at `6557080`:
+
+- `LibraryItem` and `LibraryEntry` gain `size_on_disk`, `status`, `genres`,
+  `rating`, `poster`, `tmdb_id`, `tvdb_id`, `collection` (new `CollectionRef`)
+  and `total_episode_count` (entries only). Field additions to port structs
+  are allowed by ADR 0008; no trait method changed. Both structs now derive
+  `PartialEq` only (`rating` is an `f64` family; no code required `Eq`/`Hash`).
+- `LibraryItemDto` exposes all of them; the adapters populate them in M7-9.
+- Query parameters on `GET /api/library/{movies,series}` are server changes,
+  not ports, so they need no ADR; they land with the M7-6 frontend.
