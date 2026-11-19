@@ -56,11 +56,15 @@ export class AuthStore {
     await this.init();
   }
 
-  /** Recovery AuthGate's login/setup call. */
+  /**
+   * Recovery AuthGate's login/setup call.
+   *
+   * Setup stops here on purpose: the phase stays `setup` so the gate can show
+   * the Sonarr/Radarr API key once. `finishSetup()` enters the app after that.
+   */
   async submit(mode: 'login' | 'setup', username: string, password: string): Promise<void> {
     if (mode === 'setup') {
       await this.setup(username, password);
-      this.finishSetup();
       return;
     }
     await this.login(username, password);

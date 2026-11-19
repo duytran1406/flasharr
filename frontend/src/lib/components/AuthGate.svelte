@@ -1,11 +1,13 @@
 <script lang="ts">
   import { Button } from '@media-set/core-ui';
   import { authStore } from '$lib/stores/auth.svelte';
+  import OneTimeSecret from './ui/OneTimeSecret.svelte';
 
   /**
    * AuthGate — full-screen admin sign-in form shown by the root layout while
    * the session is unauthenticated. When no administrator exists yet it
-   * creates one instead (POST /api/auth/setup).
+   * creates one instead (POST /api/setup), then shows the one-time API key
+   * before entering the app.
    */
 
   let username = $state('');
@@ -14,6 +16,7 @@
   let error = $state('');
 
   const needsSetup = $derived(authStore.session && !authStore.session.configured);
+  const justCreated = $derived(needsSetup && authStore.setupApiKey !== null);
 
   async function submit() {
     error = '';
@@ -26,6 +29,10 @@
       submitting = false;
     }
   }
+
+  function enter() {
+    authStore.finishSetup();
+  }
 </script>
 
 <svelte:head>
@@ -33,49 +40,63 @@
 </svelte:head>
 
 <div class="gate" role="main">
-  <form
-    class="panel"
-    onsubmit={(event) => {
-      event.preventDefault();
-      submit();
-    }}
-  >
-    <span class="material-icons logo">downloading</span>
-    <p class="eyebrow">Flasharr</p>
-    <h1>{needsSetup ? 'Create administrator' : 'Sign in'}</h1>
-    <p class="copy">
-      {needsSetup
-        ? 'Create the Flasharr administrator account.'
-        : 'Use your Flasharr administrator account.'}
-    </p>
-    <label>
-      <span>Username</span><input
-        name="username"
-        bind:value={username}
-        autocomplete="username"
-        minlength="3"
-        maxlength="64"
-        required
-      />
-    </label>
-    <label>
-      <span>Password</span><input
-        name="password"
-        type="password"
-        bind:value={password}
-        autocomplete={needsSetup ? 'new-password' : 'current-password'}
-        minlength="12"
-        maxlength="256"
-        required
-      />
-    </label>
-    {#if error}
-      <p class="error" role="alert">{error}</p>
-    {/if}
-    <Button variant="primary" type="submit" loading={submitting}>
-      {needsSetup ? 'Create administrator' : 'Sign in'}
-    </Button>
-  </form>
+  {#if justCreated}
+    <div class="panel">
+      <span class="material-icons logo">check_circle</span>
+      <p class="eyebrow">Flasharr</p>
+      <h1>Administrator created</h1>
+      <p class="copy">
+        Signed in as <b>{authStore.user?.username}</b>. Add this API key to Sonarr
+        and Radarr, then open Flasharr.
+      </p>
+      <OneTimeSecret value={authStore.setupApiKey ?? ''} />
+      <Button variant="primary" onclick={enter}>Continue to Flasharr</Button>
+    </div>
+  {:else}
+    <form
+      class="panel"
+      onsubmit={(event) => {
+        event.preventDefault();
+        submit();
+      }}
+    >
+      <span class="material-icons logo">downloading</span>
+      <p class="eyebrow">Flasharr</p>
+      <h1>{needsSetup ? 'Create administrator' : 'Sign in'}</h1>
+      <p class="copy">
+        {needsSetup
+          ? 'Create the Flasharr administrator account.'
+          : 'Use your Flasharr administrator account.'}
+      </p>
+      <label>
+        <span>Username</span><input
+          name="username"
+          bind:value={username}
+          autocomplete="username"
+          minlength="3"
+          maxlength="64"
+          required
+        />
+      </label>
+      <label>
+        <span>Password</span><input
+          name="password"
+          type="password"
+          bind:value={password}
+          autocomplete={needsSetup ? 'new-password' : 'current-password'}
+          minlength="12"
+          maxlength="256"
+          required
+        />
+      </label>
+      {#if error}
+        <p class="error" role="alert">{error}</p>
+      {/if}
+      <Button variant="primary" type="submit" loading={submitting}>
+        {needsSetup ? 'Create administrator' : 'Sign in'}
+      </Button>
+    </form>
+  {/if}
 </div>
 
 <style>
