@@ -1281,3 +1281,22 @@ Sonarr and Radarr." Consequences:
 - Open: a capability audit of `origin/main` (the production build the user is
   happy with) against the final OKR, to catch anything main has that the plan
   would silently drop. Its results fold into the plan before M7-0 kickoff.
+
+### 2026-11-19 M7 kickoff (branch `v2-M7-discovery-library`)
+
+Scenario-to-task mapping for A-M7-1..14 is written in
+`tasks/M7-discovery-library.md` under M7-0. Branch forked from
+`v2-M6-torrent-manager` at `a6b0003`; docs-merge commit `d1eb006`. M5-5's
+library read port/service and `library_read.rs` are already in the tree and
+are the read foundation. ADR 0013's write port + `LibraryAdmin` land in M7-8.
+M7-1 (backend discovery API) and M7-2 (one MediaCard) start in parallel.
+
+Capability audit of `origin/main` (10 workflow agents, 197 capabilities,
+52 orphans classified): main had only three arr write routes
+(`POST /api/arr/series/add`, `/movies/add`, `/queue/sweep`); its library,
+calendar, home and detail pages were read-only. The M7 OKR is a strict
+superset on arr control. Six parity gaps were folded into the plan:
+home widget set (M7-3), Radarr calendar coverage (M7-1/M7-6),
+`POST /api/library/sync` (M7-11), typed acquisition state and arr fields on
+every item (M7-1/KR2), library page filters/stats (M7-6), and a note that the
+admin pages are new rather than ports (M7-14).

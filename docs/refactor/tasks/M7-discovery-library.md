@@ -57,6 +57,27 @@ M7-1 and M7-2 can start as soon as their dependencies are met, in parallel with 
 - **Do:** assign every M7 scenario in `ACCEPTANCE.md` to a task before work starts; confirm the final OKR above; record the M5 merge and the not-parity list in `RESULTS.md`.
 - **Must pass:** the scenario-to-task mapping is written down.
 
+**Scenario-to-task mapping (A-M7-1..14):**
+
+| Scenario | Primary task | Verification |
+|---|---|---|
+| A-M7-1 Home and discover pages | M7-3 (home), M7-4 (discover) | staging |
+| A-M7-2 Detail pages (movie/series/collection) | M7-5 | staging |
+| A-M7-3 Request adds title | M7-10 (route), M7-13 (UI), M7-9 (adapter) | staging |
+| A-M7-4 Calendar and library pages | M7-6 | staging |
+| A-M7-5 Edit a title | M7-10, M7-13, M7-9 | staging |
+| A-M7-6 Delete a title (keep/remove files) | M7-10, M7-13, M7-9 | staging |
+| A-M7-7 Monitor season/episode | M7-10, M7-13, M7-9 | staging |
+| A-M7-8 Queue, blocklist, wanted | M7-11 (routes), M7-14 (UI) | staging |
+| A-M7-9 Profiles, root folders, tags, collections | M7-12 (routes), M7-14 (UI) | staging |
+| A-M7-10 Nothing destructive without confirmation | M7-10..14 (every write route + UI dialog) | staging + router-walk test |
+| A-M7-11 Manual import | M7-10 (`POST /api/library/{kind}/import`), M7-13 (ImportDialog), M7-9 (`import_files`) | staging |
+| A-M7-12 File-level delete | M7-10 (`DELETE /api/library/{kind}/files/:fileId`), M7-13 (FileDeleteDialog), M7-9 (`remove_file`) | staging |
+| A-M7-13 Task trigger | M7-11 (`POST /api/arr/tasks/run`), M7-14 (tasks page), M7-9 (`run_task`) | staging |
+| A-M7-14 Search all wanted | M7-11 (`POST /api/arr/wanted/search`), M7-14 (wanted page action), M7-9 (`search_missing`) | staging |
+
+**Kickoff state:** branch `v2-M7-discovery-library` forked from `v2-M6-torrent-manager` at `a6b0003`, with the docs-merge commit `d1eb006` on top. M5-5 (read port + service + `library_read.rs`) is in-tree as the read foundation; ADR 0013 additions (write methods + `LibraryAdmin`) land in M7-8. M7-1 and M7-2 start in parallel (backend + frontend disjoint); M7-8 can follow M7-1 once the discovery service exercises the read port.
+
 ### M7-1. Discovery API
 - **Read:** `specs/api-frontend-map.md` (home, discover, detail pages); legacy `api/discovery.rs`, `api/tmdb.rs`, `services/discovery_service.rs`.
 - **Create:** `core/src/app/discovery/{mod,service}.rs`; `server/src/http/routes/{discovery,media,images}.rs`; DTOs.
