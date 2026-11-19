@@ -69,6 +69,10 @@ impl MetadataProvider for SonarrMetadata {
             aliases: Vec::new(),
             overview: None,
             poster: None,
+            backdrop: None,
+            release_date: None,
+            vote_average: None,
+            genre_ids: Vec::new(),
             seasons: Vec::new(),
         })
     }
@@ -130,6 +134,10 @@ impl MetadataProvider for RadarrMetadata {
             aliases: Vec::new(),
             overview: None,
             poster: None,
+            backdrop: None,
+            release_date: None,
+            vote_average: None,
+            genre_ids: Vec::new(),
             seasons: Vec::new(),
         })
     }

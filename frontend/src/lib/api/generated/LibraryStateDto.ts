@@ -3,4 +3,20 @@
 /**
  * Library state embedded in a discovery item.
  */
-export type LibraryStateDto = { library_id: number, monitored: boolean, has_file: boolean, path: string | null, };
+export type LibraryStateDto = { library_id: number, monitored: boolean, has_file: boolean, path: string | null, 
+/**
+ * Quality profile name, when the manager exposes it.
+ */
+quality_profile: string | null, 
+/**
+ * Delay profile name, when the manager exposes it.
+ */
+delay_profile: string | null, 
+/**
+ * Tags the manager has on this title.
+ */
+tags: Array<string>, 
+/**
+ * Root folder path of this title.
+ */
+root_folder_path: string | null, };

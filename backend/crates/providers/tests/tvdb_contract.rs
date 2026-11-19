@@ -153,6 +153,7 @@ async fn discover_is_unavailable_not_an_empty_list() {
         genre_ids: vec![],
         year: None,
         query: None,
+        source_id: None,
         page: 1,
     };
     let error = provider.discover(&query).await.unwrap_err();

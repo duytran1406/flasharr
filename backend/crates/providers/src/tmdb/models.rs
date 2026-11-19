@@ -37,9 +37,13 @@ pub struct MovieSummary {
     #[serde(default)]
     pub title: String,
     pub original_title: Option<String>,
+    pub overview: Option<String>,
     pub release_date: Option<String>,
     pub poster_path: Option<String>,
+    pub backdrop_path: Option<String>,
     pub vote_average: Option<f32>,
+    #[serde(default)]
+    pub genre_ids: Vec<u32>,
 }
 
 /// One series in a list or a search answer.
@@ -49,9 +53,13 @@ pub struct SeriesSummary {
     #[serde(default)]
     pub name: String,
     pub original_name: Option<String>,
+    pub overview: Option<String>,
     pub first_air_date: Option<String>,
     pub poster_path: Option<String>,
+    pub backdrop_path: Option<String>,
     pub vote_average: Option<f32>,
+    #[serde(default)]
+    pub genre_ids: Vec<u32>,
 }
 
 /// A movie's full record (`/movie/{id}?append_to_response=alternative_titles,external_ids`).
@@ -63,8 +71,11 @@ pub struct MovieDetails {
     pub original_title: Option<String>,
     pub overview: Option<String>,
     pub poster_path: Option<String>,
+    pub backdrop_path: Option<String>,
     pub release_date: Option<String>,
     pub vote_average: Option<f32>,
+    #[serde(default)]
+    pub genres: Vec<Genre>,
     #[serde(default)]
     pub alternative_titles: AlternativeTitles,
     #[serde(default)]
@@ -80,9 +91,12 @@ pub struct SeriesDetails {
     pub original_name: Option<String>,
     pub overview: Option<String>,
     pub poster_path: Option<String>,
+    pub backdrop_path: Option<String>,
     pub first_air_date: Option<String>,
     pub original_language: Option<String>,
     pub vote_average: Option<f32>,
+    #[serde(default)]
+    pub genres: Vec<Genre>,
     #[serde(default)]
     pub seasons: Vec<Season>,
     #[serde(default)]
@@ -91,6 +105,25 @@ pub struct SeriesDetails {
     pub translations: Translations,
     #[serde(default)]
     pub external_ids: ExternalIds,
+}
+
+/// One genre a title belongs to.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Genre {
+    pub id: u32,
+}
+
+/// The answer to `/collection/{id}`.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Collection {
+    pub id: u32,
+    #[serde(default)]
+    pub name: String,
+    pub overview: Option<String>,
+    pub poster_path: Option<String>,
+    pub backdrop_path: Option<String>,
+    #[serde(default)]
+    pub parts: Vec<MovieSummary>,
 }
 
 /// The `alternative_titles` block. Movies fill `titles`, series fill `results`;

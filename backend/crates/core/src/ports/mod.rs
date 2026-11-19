@@ -44,7 +44,9 @@ pub use library::{
     RemoveOptions, RemoveOutcome, RenameScope, RootFolder, ScheduledTask, SearchTarget,
     Tag, WantedItem,
 };
-pub use metadata::{DiscoverQuery, MediaDetails, MediaSummary, MetadataProvider, Page, SeasonInfo};
+pub use metadata::{
+    DiscoverQuery, MediaDetails, MediaSummary, MetadataProvider, Page, PageHeader, SeasonInfo,
+};
 pub use metadata_cache::MetadataCache;
 pub use repos::{
     AcquisitionFilter, AcquisitionRepo, NewUser, PageRequest, PluginInstanceRecord,

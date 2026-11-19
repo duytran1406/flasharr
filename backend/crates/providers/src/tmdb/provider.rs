@@ -18,7 +18,7 @@ use flasharr_core::{
 
 use super::{
     client::TmdbClient,
-    mapper::{movie_page, series_page},
+    mapper::{collection_page, movie_page, series_page},
     PROVIDER,
 };
 
@@ -88,16 +88,37 @@ impl MetadataProvider for TmdbProvider {
         if list == "search" {
             let q = query.query.as_deref().unwrap_or("");
             if q.is_empty() {
-                return Ok(Page {
-                    items: Vec::new(),
-                    page: query.page,
-                    total_pages: 0,
-                });
+                return Ok(empty_page(query.page));
             }
             return match query.kind {
                 MediaKind::Movie => Ok(movie_page(self.client.search_movie(q).await?)),
                 MediaKind::Series => Ok(series_page(self.client.search_series(q).await?)),
             };
+        }
+        // Similar and recommended titles need the id they belong to.
+        if list == "similar" || list == "recommended" {
+            let id = query.source_id.ok_or_else(|| {
+                CoreError::invalid("A similar list needs the TMDB id it belongs to.")
+            })?;
+            return match (query.kind, list.as_str()) {
+                (MediaKind::Movie, "similar") => Ok(movie_page(self.client.similar_movies(id).await?)),
+                (MediaKind::Movie, _) => Ok(movie_page(
+                    self.client.recommended_movies(id).await?,
+                )),
+                (MediaKind::Series, "similar") => {
+                    Ok(series_page(self.client.similar_series(id).await?))
+                }
+                (MediaKind::Series, _) => Ok(series_page(
+                    self.client.recommended_series(id).await?,
+                )),
+            };
+        }
+        // A collection is one heading and its parts; it is always movies.
+        if list == "collection" {
+            let id = query.source_id.ok_or_else(|| {
+                CoreError::invalid("A collection needs its TMDB collection id.")
+            })?;
+            return Ok(collection_page(&self.client.collection(id).await?));
         }
         let params = discover_params(query, &list);
         match query.kind {
@@ -191,4 +212,13 @@ fn not_found(media: &MediaRef) -> CoreError {
         MediaKind::Series => "series",
     };
     CoreError::not_found(format!("{PROVIDER} has no {what} for this title"))
+}
+
+fn empty_page(page: u32) -> Page<MediaSummary> {
+    Page {
+        items: Vec::new(),
+        page,
+        total_pages: 0,
+        header: None,
+    }
 }

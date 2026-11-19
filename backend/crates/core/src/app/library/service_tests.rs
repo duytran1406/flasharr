@@ -46,6 +46,10 @@ fn entry(library_id: i64, kind: LibraryKind, title: &str) -> LibraryEntry {
         episode_file_count: None,
         runtime_minutes: None,
         air_date: None,
+        quality_profile: None,
+        delay_profile: None,
+        tags: Vec::new(),
+        root_folder_path: None,
     }
 }
 
@@ -153,6 +157,8 @@ async fn one_series_returns_its_episodes() {
         title: "Episode".into(),
         air_date: None,
         has_file: true,
+        file_id: None,
+        file_path: None,
     }]));
     let (item, episodes) = service(manager, repo, 4000).series(9).await.unwrap();
     assert_eq!(item.entry.title, "Show");

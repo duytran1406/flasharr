@@ -39,6 +39,10 @@ pub fn series_details(record: &SeriesRecord, tvdb_id: u64) -> MediaDetails {
         aliases: dedupe(aliases),
         overview: None,
         poster: record.image.clone(),
+        backdrop: None,
+        release_date: None,
+        vote_average: None,
+        genre_ids: Vec::new(),
         seasons: seasons_of(record, &[]),
     }
 }
@@ -75,8 +79,13 @@ pub fn search_summary(result: &SearchResult) -> Option<MediaSummary> {
             title: name.to_owned(),
             year: result.year.as_deref().and_then(|y| y.trim().parse().ok()),
         },
+        original_title: None,
+        overview: None,
         poster: result.image_url.clone(),
+        backdrop: None,
+        release_date: None,
         rating: None,
+        genre_ids: Vec::new(),
     })
 }
 

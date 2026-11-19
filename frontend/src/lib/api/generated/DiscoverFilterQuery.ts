@@ -13,6 +13,12 @@ genres: string,
  */
 year: number | null, 
 /**
- * List name: `popular`, `trending`, `top_rated`, `upcoming`.
+ * List name: `popular`, `trending`, `top_rated`, `upcoming`, `similar`,
+ * `recommended`, `collection`.
  */
-list: string, page: number, };
+list: string, 
+/**
+ * The TMDB id the list belongs to (required for `similar`, `recommended`
+ * and `collection`).
+ */
+source_id: number | null, page: number, };

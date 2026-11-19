@@ -52,8 +52,13 @@ fn series_ref() -> MediaRef {
 fn summary(media: MediaRef) -> MediaSummary {
     MediaSummary {
         media,
+        original_title: None,
+        overview: Some("An overview.".into()),
         poster: Some("/poster.jpg".into()),
+        backdrop: Some("/backdrop.jpg".into()),
+        release_date: Some("2010-07-16".into()),
         rating: Some(8.5),
+        genre_ids: vec![28, 878],
     }
 }
 
@@ -79,6 +84,7 @@ async fn trending_returns_enriched_items() {
         items: vec![summary(movie_ref())],
         page: 1,
         total_pages: 5,
+        header: None,
     }));
     let repo = Arc::new(InMemoryAcquisitionRepo::new());
     let svc = service(metadata, Vec::new(), repo);
@@ -96,6 +102,7 @@ async fn popular_returns_items_from_provider() {
         items: vec![summary(series_ref())],
         page: 1,
         total_pages: 1,
+        header: None,
     }));
     let repo = Arc::new(InMemoryAcquisitionRepo::new());
     let svc = service(metadata, Vec::new(), repo);
@@ -111,6 +118,7 @@ async fn discover_with_filter_passes_query_to_provider() {
         items: vec![],
         page: 1,
         total_pages: 0,
+        header: None,
     }));
     let repo = Arc::new(InMemoryAcquisitionRepo::new());
     let svc = service(metadata.clone(), Vec::new(), repo);
@@ -120,6 +128,7 @@ async fn discover_with_filter_passes_query_to_provider() {
         genre_ids: vec![28],
         year: Some(2020),
         query: None,
+        source_id: None,
         page: 1,
     };
     let _ = svc.discover(&query).await.unwrap();
@@ -135,6 +144,7 @@ async fn search_uses_search_list_name() {
         items: vec![summary(movie_ref())],
         page: 1,
         total_pages: 1,
+        header: None,
     }));
     let repo = Arc::new(InMemoryAcquisitionRepo::new());
     let svc = service(metadata.clone(), Vec::new(), repo);
@@ -154,6 +164,10 @@ async fn movie_details_carries_library_and_acquisition_state() {
         aliases: Vec::new(),
         overview: Some("A thief who steals corporate secrets.".into()),
         poster: Some("/inception.jpg".into()),
+        backdrop: None,
+        release_date: Some("2010-07-16".into()),
+        vote_average: Some(8.8),
+        genre_ids: vec![28, 878],
         seasons: Vec::new(),
     }));
     let library = Arc::new(FakeLibraryManager::new(LibraryKind::Radarr));
@@ -162,6 +176,10 @@ async fn movie_details_carries_library_and_acquisition_state() {
         monitored: true,
         has_file: false,
         path: Some("/movies/Inception".into()),
+        quality_profile: None,
+        delay_profile: None,
+        tags: Vec::new(),
+        root_folder_path: None,
     })));
     let repo = Arc::new(InMemoryAcquisitionRepo::new());
     let acq = Acquisition {
@@ -205,6 +223,10 @@ async fn series_details_works_same_as_movie_details() {
         aliases: Vec::new(),
         overview: None,
         poster: None,
+        backdrop: None,
+        release_date: None,
+        vote_average: None,
+        genre_ids: Vec::new(),
         seasons: vec![SeasonInfo {
             number: 1,
             episode_count: 7,
@@ -234,6 +256,10 @@ async fn calendar_merges_both_managers() {
         episode_file_count: Some(0),
         runtime_minutes: None,
         air_date: Some(at(1000)),
+        quality_profile: None,
+        delay_profile: None,
+        tags: Vec::new(),
+        root_folder_path: None,
     }]));
     let radarr = Arc::new(FakeLibraryManager::new(LibraryKind::Radarr));
     radarr.calendar_items.push(Ok(vec![LibraryEntry {
@@ -248,6 +274,10 @@ async fn calendar_merges_both_managers() {
         episode_file_count: None,
         runtime_minutes: Some(120),
         air_date: Some(at(2000)),
+        quality_profile: None,
+        delay_profile: None,
+        tags: Vec::new(),
+        root_folder_path: None,
     }]));
     let repo = Arc::new(InMemoryAcquisitionRepo::new());
     let svc = service(metadata, vec![sonarr, radarr], repo);
@@ -268,6 +298,7 @@ async fn a_discovery_item_carries_both_library_and_acquisition_state() {
         items: vec![summary(movie_ref())],
         page: 1,
         total_pages: 1,
+        header: None,
     }));
     let library = Arc::new(FakeLibraryManager::new(LibraryKind::Radarr));
     library.lookups.push(Ok(Some(LibraryItem {
@@ -275,6 +306,10 @@ async fn a_discovery_item_carries_both_library_and_acquisition_state() {
         monitored: false,
         has_file: true,
         path: Some("/movies/Inception".into()),
+        quality_profile: None,
+        delay_profile: None,
+        tags: Vec::new(),
+        root_folder_path: None,
     })));
     let repo = Arc::new(InMemoryAcquisitionRepo::new());
     let acq = Acquisition {

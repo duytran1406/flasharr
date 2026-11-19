@@ -26,6 +26,22 @@ runtime_minutes: number | null,
  */
 air_date: bigint | null, 
 /**
+ * Quality profile name, when the manager exposes it.
+ */
+quality_profile: string | null, 
+/**
+ * Delay profile name, when the manager exposes it.
+ */
+delay_profile: string | null, 
+/**
+ * Tags the manager has on this title.
+ */
+tags: Array<string>, 
+/**
+ * Root folder path of this title.
+ */
+root_folder_path: string | null, 
+/**
  * The acquisition in flight for this title, if any.
  */
 acquisition: LibraryAcquisitionDto | null, };

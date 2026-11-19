@@ -33,3 +33,35 @@ pub async fn proxy_image(
     );
     Ok(response)
 }
+
+#[cfg(test)]
+mod tests {
+    use flasharr_providers::tmdb::images::{path_allowed, size_allowed};
+
+    #[test]
+    fn only_allowlisted_sizes_are_accepted() {
+        for size in ["w92", "w154", "w185", "w342", "w500", "w780", "original"] {
+            assert!(size_allowed(size), "{size} should be allowed");
+        }
+        for bad in ["w45", "w1000", "original2", "", "../w92", "w92/"] {
+            assert!(!size_allowed(bad), "{bad:?} should be refused");
+        }
+    }
+
+    #[test]
+    fn traversal_and_absolute_paths_are_refused() {
+        assert!(path_allowed("abc123.jpg"));
+        assert!(path_allowed("sub/abc123.jpg"));
+        for bad in [
+            "",
+            "/etc/passwd",
+            "../secret.jpg",
+            "a/../../b",
+            "foo/..\\bar",
+            "a//b",
+            "a/./b",
+        ] {
+            assert!(!path_allowed(bad), "{bad:?} should be refused");
+        }
+    }
+}

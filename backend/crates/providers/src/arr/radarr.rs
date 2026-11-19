@@ -72,6 +72,11 @@ impl LibraryManager for RadarrManager {
             monitored: m.monitored,
             has_file: m.has_file,
             path: m.path,
+            // M7-9: populate from the v3 movie detail response.
+            quality_profile: None,
+            delay_profile: None,
+            tags: Vec::new(),
+            root_folder_path: None,
         }))
     }
 
@@ -143,6 +148,111 @@ impl LibraryManager for RadarrManager {
     fn cache_ttl(&self) -> std::time::Duration {
         CACHE_TTL
     }
+
+    // --- Per-title writes (M7-9 implements against /api/v3) -----------------
+    // Stub: returns "not available" until M7-9 replaces this with the real
+    // Radarr v3 call. Nothing calls these yet.
+
+    async fn add(
+        &self,
+        _media: &flasharr_core::domain::media::MediaRef,
+        _options: &flasharr_core::ports::AddOptions,
+    ) -> Result<LibraryItem, CoreError> {
+        Err(CoreError::unavailable("Radarr: add is not implemented yet (M7-9)"))
+    }
+
+    async fn update(
+        &self,
+        _library_id: i64,
+        _patch: &flasharr_core::ports::LibraryPatch,
+    ) -> Result<LibraryItem, CoreError> {
+        Err(CoreError::unavailable(
+            "Radarr: update is not implemented yet (M7-9)",
+        ))
+    }
+
+    async fn remove(
+        &self,
+        _library_id: i64,
+        _options: &flasharr_core::ports::RemoveOptions,
+    ) -> Result<flasharr_core::ports::RemoveOutcome, CoreError> {
+        Err(CoreError::unavailable(
+            "Radarr: remove is not implemented yet (M7-9)",
+        ))
+    }
+
+    async fn bulk_update(
+        &self,
+        _ids: &[i64],
+        _patch: &flasharr_core::ports::LibraryPatch,
+    ) -> Result<usize, CoreError> {
+        Err(CoreError::unavailable(
+            "Radarr: bulk_update is not implemented yet (M7-9)",
+        ))
+    }
+
+    async fn bulk_remove(
+        &self,
+        _ids: &[i64],
+        _options: &flasharr_core::ports::RemoveOptions,
+    ) -> Result<flasharr_core::ports::RemoveOutcome, CoreError> {
+        Err(CoreError::unavailable(
+            "Radarr: bulk_remove is not implemented yet (M7-9)",
+        ))
+    }
+
+    async fn set_monitored(
+        &self,
+        _scope: &flasharr_core::ports::MonitorScope,
+    ) -> Result<usize, CoreError> {
+        Err(CoreError::unavailable(
+            "Radarr: set_monitored is not implemented yet (M7-9)",
+        ))
+    }
+
+    async fn search(
+        &self,
+        _media: &flasharr_core::domain::media::MediaRef,
+        _target: &flasharr_core::ports::SearchTarget,
+    ) -> Result<flasharr_core::ports::CommandTicket, CoreError> {
+        Err(CoreError::unavailable(
+            "Radarr: search is not implemented yet (M7-9)",
+        ))
+    }
+
+    async fn refresh(
+        &self,
+        _library_id: i64,
+    ) -> Result<flasharr_core::ports::CommandTicket, CoreError> {
+        Err(CoreError::unavailable(
+            "Radarr: refresh is not implemented yet (M7-9)",
+        ))
+    }
+
+    async fn rename(
+        &self,
+        _scope: &flasharr_core::ports::RenameScope,
+    ) -> Result<flasharr_core::ports::CommandTicket, CoreError> {
+        Err(CoreError::unavailable(
+            "Radarr: rename is not implemented yet (M7-9)",
+        ))
+    }
+
+    async fn import_files(
+        &self,
+        _library_id: i64,
+        _options: &flasharr_core::ports::ImportOptions,
+    ) -> Result<Vec<flasharr_core::ports::ImportedFile>, CoreError> {
+        Err(CoreError::unavailable(
+            "Radarr: import_files is not implemented yet (M7-9)",
+        ))
+    }
+
+    async fn remove_file(&self, _library_id: i64, _file_id: i64) -> Result<(), CoreError> {
+        Err(CoreError::unavailable(
+            "Radarr: remove_file is not implemented yet (M7-9)",
+        ))
+    }
 }
 
 /// Converts a Radarr movie entry to a `LibraryEntry`.
@@ -164,5 +274,10 @@ fn movie_to_entry(movie: super::models::ArrMovie) -> LibraryEntry {
         episode_file_count: None,
         runtime_minutes: (movie.runtime > 0).then_some(movie.runtime),
         air_date,
+        // M7-9: populate from the v3 movie detail response.
+        quality_profile: None,
+        delay_profile: None,
+        tags: Vec::new(),
+        root_folder_path: None,
     }
 }

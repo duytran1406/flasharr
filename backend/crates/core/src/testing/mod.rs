@@ -26,7 +26,7 @@ pub use client::FakeDownloadClient;
 pub use clock::{FakeClock, SequentialIds};
 pub use directory::FixedProviders;
 pub use files::{FakeFileOps, FileOp};
-pub use media::{FakeLibraryManager, FakeMetadataProvider, FakeProviderHealth};
+pub use media::{FakeLibraryAdmin, FakeLibraryManager, FakeMetadataProvider, FakeProviderHealth};
 pub use providers::{FakeCacheChecker, FakeLinkResolver, FakeSearchSource};
 pub use script::{Recorder, Script};
 pub use stores::{InMemoryPluginInstanceRepo, InMemorySecretStore, InMemorySettingsRepo};

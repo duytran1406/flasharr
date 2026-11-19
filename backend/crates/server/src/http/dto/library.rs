@@ -28,6 +28,14 @@ pub struct LibraryItemDto {
     pub runtime_minutes: Option<u32>,
     /// The next airing or the release date, in milliseconds since the epoch.
     pub air_date: Option<i64>,
+    /// Quality profile name, when the manager exposes it.
+    pub quality_profile: Option<String>,
+    /// Delay profile name, when the manager exposes it.
+    pub delay_profile: Option<String>,
+    /// Tags the manager has on this title.
+    pub tags: Vec<String>,
+    /// Root folder path of this title.
+    pub root_folder_path: Option<String>,
     /// The acquisition in flight for this title, if any.
     pub acquisition: Option<LibraryAcquisitionDto>,
 }
@@ -58,6 +66,10 @@ pub struct EpisodeDto {
     pub title: String,
     pub air_date: Option<i64>,
     pub has_file: bool,
+    /// The manager's id for the episode's file, when it has one.
+    pub file_id: Option<i64>,
+    /// The file path, when it has one.
+    pub file_path: Option<String>,
 }
 
 /// Body of `GET /api/library/series/:id`: the series and its episodes.
@@ -89,6 +101,10 @@ impl From<LibraryRow> for LibraryItemDto {
             episode_file_count,
             runtime_minutes,
             air_date,
+            quality_profile,
+            delay_profile,
+            tags,
+            root_folder_path,
         } = row.entry;
         Self {
             library_id,
@@ -102,6 +118,10 @@ impl From<LibraryRow> for LibraryItemDto {
             episode_file_count,
             runtime_minutes,
             air_date: air_date.map(|at| at.millis()),
+            quality_profile,
+            delay_profile,
+            tags,
+            root_folder_path,
             acquisition: row.acquisition.map(|acq| LibraryAcquisitionDto {
                 id: acq.id,
                 state: state_name(acq.state),
@@ -118,6 +138,8 @@ impl From<LibraryEpisode> for EpisodeDto {
             title: episode.title,
             air_date: episode.air_date.map(|at| at.millis()),
             has_file: episode.has_file,
+            file_id: episode.file_id,
+            file_path: episode.file_path,
         }
     }
 }

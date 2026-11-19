@@ -30,8 +30,6 @@ pub struct DiscoveryItemDto {
     pub library: Option<LibraryStateDto>,
     /// Typed acquisition state, `None` when no download is in flight.
     pub acquisition_state: Option<String>,
-    // TODO(M7-8): quality_profile, delay_profile, tags, root_folder_path
-    // will be populated once LibraryManager exposes arr detail fields.
 }
 
 /// Library state embedded in a discovery item.
@@ -43,6 +41,24 @@ pub struct LibraryStateDto {
     pub monitored: bool,
     pub has_file: bool,
     pub path: Option<String>,
+    /// Quality profile name, when the manager exposes it.
+    pub quality_profile: Option<String>,
+    /// Delay profile name, when the manager exposes it.
+    pub delay_profile: Option<String>,
+    /// Tags the manager has on this title.
+    pub tags: Vec<String>,
+    /// Root folder path of this title.
+    pub root_folder_path: Option<String>,
+}
+
+/// The heading of a collection page.
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+pub struct CollectionHeaderDto {
+    pub name: Option<String>,
+    pub overview: Option<String>,
+    pub poster_path: Option<String>,
+    pub backdrop_path: Option<String>,
 }
 
 /// A page of discovery items.
@@ -52,6 +68,10 @@ pub struct DiscoveryPageDto {
     pub items: Vec<DiscoveryItemDto>,
     pub page: u32,
     pub total_pages: u32,
+    /// Present only for a collection.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub header: Option<CollectionHeaderDto>,
 }
 
 /// Body of `GET /api/discovery/calendar`.
@@ -61,23 +81,48 @@ pub struct DiscoveryCalendarDto {
     pub items: Vec<DiscoveryItemDto>,
 }
 
+/// One season of a series detail.
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+pub struct SeasonDto {
+    pub number: u32,
+    pub episode_count: u32,
+}
+
+/// Body of `GET /api/discovery/movie/:id` and `/api/discovery/series/:id`.
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+pub struct DiscoveryDetailDto {
+    /// The same shape a list item carries.
+    pub item: DiscoveryItemDto,
+    /// Alternative titles, for a search box or a rename.
+    pub aliases: Vec<String>,
+    /// Series only; empty for a movie.
+    pub seasons: Vec<SeasonDto>,
+}
+
 impl From<DiscoveryItem> for DiscoveryItemDto {
     fn from(item: DiscoveryItem) -> Self {
         let MediaSummary {
             media,
+            original_title,
+            overview,
             poster,
+            backdrop,
+            release_date,
             rating,
+            genre_ids,
         } = item.summary;
         Self {
             tmdb_id: media.ids.tmdb,
             title: media.title,
-            original_title: None,
+            original_title,
             poster_path: poster,
-            backdrop_path: None,
-            overview: None,
-            release_date: None,
+            backdrop_path: backdrop,
+            overview,
+            release_date,
             vote_average: rating,
-            genre_ids: Vec::new(),
+            genre_ids,
             media_type: match media.kind {
                 flasharr_core::domain::media::MediaKind::Movie => "movie".into(),
                 flasharr_core::domain::media::MediaKind::Series => "series".into(),
@@ -95,6 +140,10 @@ impl From<LibraryState> for LibraryStateDto {
             monitored: state.monitored,
             has_file: state.has_file,
             path: state.path,
+            quality_profile: state.quality_profile,
+            delay_profile: state.delay_profile,
+            tags: state.tags,
+            root_folder_path: state.root_folder_path,
         }
     }
 }

@@ -274,6 +274,10 @@ fn details_with_aliases(aliases: &[&str]) -> crate::ports::MediaDetails {
         aliases: aliases.iter().map(|alias| (*alias).to_owned()).collect(),
         overview: None,
         poster: None,
+        backdrop: None,
+        release_date: None,
+        vote_average: None,
+        genre_ids: Vec::new(),
         seasons: Vec::new(),
     }
 }

@@ -26,6 +26,8 @@ pub struct DiscoveryItem {
     pub library: Option<LibraryState>,
     /// Typed acquisition state when Flasharr is fetching this title.
     pub acquisition_state: Option<AcquisitionState>,
+    /// When a calendar entry airs; `None` outside the calendar.
+    pub air_date: Option<crate::domain::time::Timestamp>,
 }
 
 /// Library state from Sonarr or Radarr.
@@ -35,6 +37,14 @@ pub struct LibraryState {
     pub monitored: bool,
     pub has_file: bool,
     pub path: Option<String>,
+    /// Quality profile name, when the manager exposes it.
+    pub quality_profile: Option<String>,
+    /// Delay profile name, when the manager exposes it.
+    pub delay_profile: Option<String>,
+    /// Tags the manager has on this title.
+    pub tags: Vec<String>,
+    /// Root folder path of this title.
+    pub root_folder_path: Option<String>,
 }
 
 /// The ports a [`DiscoveryService`] works with.
@@ -72,6 +82,7 @@ impl DiscoveryService {
             genre_ids: Vec::new(),
             year: None,
             query: None,
+            source_id: None,
             page,
         };
         self.discover(&query).await
@@ -89,6 +100,7 @@ impl DiscoveryService {
             genre_ids: Vec::new(),
             year: None,
             query: None,
+            source_id: None,
             page,
         };
         self.discover(&query).await
@@ -113,6 +125,7 @@ impl DiscoveryService {
             genre_ids: Vec::new(),
             year: None,
             query: Some(text.to_owned()),
+            source_id: None,
             page,
         };
         self.discover(&query).await
@@ -143,51 +156,95 @@ impl DiscoveryService {
         media: &MediaRef,
         page: u32,
     ) -> Result<Page<DiscoveryItem>, CoreError> {
-        // Use discover with the title's genre as a rough related query.
-        // A future iteration could use TMDB's /movie/{id}/similar endpoint.
         let query = DiscoverQuery {
             kind: media.kind,
-            list: "popular".into(),
+            list: "similar".into(),
             genre_ids: Vec::new(),
             year: media.year,
             query: None,
+            source_id: media.ids.tmdb,
             page,
         };
         self.discover(&query).await
     }
 
+    /// One TMDB collection by id: its heading and its parts, each merged with
+    /// library and acquisition state like any other discovery list.
+    pub async fn collection(&self, tmdb_id: u32) -> Result<Page<DiscoveryItem>, CoreError> {
+        let query = DiscoverQuery {
+            kind: MediaKind::Movie,
+            list: "collection".into(),
+            genre_ids: Vec::new(),
+            year: None,
+            query: None,
+            source_id: Some(tmdb_id),
+            page: 1,
+        };
+        self.discover(&query).await
+    }
+
     /// Calendar entries from both Sonarr and Radarr, merged and sorted.
+    ///
+    /// Every entry is in a library by definition, so the library state comes
+    /// straight from the manager's own entry rather than a second lookup, which
+    /// would need an external id the entry does not carry.
     pub async fn calendar(
         &self,
         from: crate::domain::time::Timestamp,
         to: crate::domain::time::Timestamp,
     ) -> Result<Vec<DiscoveryItem>, CoreError> {
-        let mut summaries = Vec::new();
+        if to.millis() < from.millis() {
+            return Err(CoreError::invalid(
+                "The calendar range ends before it starts.",
+            ));
+        }
+        let active = self.active_acquisitions().await?;
+        let mut items = Vec::new();
         for library in &self.libraries {
-            let entries = library.calendar(from, to).await?;
-            for entry in entries {
-                summaries.push(MediaSummary {
+            for entry in library.calendar(from, to).await? {
+                let kind = match entry.kind {
+                    crate::ports::LibraryKind::Sonarr => MediaKind::Series,
+                    crate::ports::LibraryKind::Radarr => MediaKind::Movie,
+                };
+                let summary = MediaSummary {
                     media: MediaRef {
-                        kind: match entry.kind {
-                            crate::ports::LibraryKind::Sonarr => MediaKind::Series,
-                            crate::ports::LibraryKind::Radarr => MediaKind::Movie,
-                        },
+                        kind,
                         ids: crate::domain::media::ExternalIds::default(),
-                        title: entry.title,
+                        title: entry.title.clone(),
                         year: entry.year,
                     },
+                    original_title: None,
+                    overview: None,
                     poster: None,
+                    backdrop: None,
+                    release_date: None,
                     rating: None,
+                    genre_ids: Vec::new(),
+                };
+                let key = media_key(&summary.media);
+                items.push(DiscoveryItem {
+                    air_date: entry.air_date,
+                    library: Some(LibraryState {
+                        library_id: entry.library_id,
+                        monitored: entry.monitored,
+                        has_file: entry.has_file,
+                        path: entry.path,
+                        quality_profile: entry.quality_profile,
+                        delay_profile: entry.delay_profile,
+                        tags: entry.tags,
+                        root_folder_path: entry.root_folder_path,
+                    }),
+                    acquisition_state: active.get(&key).copied(),
+                    summary,
                 });
             }
         }
-        self.enrich(Page {
-            items: summaries,
-            page: 1,
-            total_pages: 1,
-        })
-        .await
-        .map(|p| p.items)
+        items.sort_by(|a, b| {
+            a.air_date
+                .cmp(&b.air_date)
+                .then(a.summary.media.title.cmp(&b.summary.media.title))
+        });
+        Ok(items)
     }
 
     /// Uses the first metadata provider that answers the query.
@@ -229,6 +286,10 @@ impl DiscoveryService {
                         monitored: item.monitored,
                         has_file: item.has_file,
                         path: item.path,
+                        quality_profile: item.quality_profile,
+                        delay_profile: item.delay_profile,
+                        tags: item.tags,
+                        root_folder_path: item.root_folder_path,
                     })
                 }
                 Ok(None) => {}
@@ -282,12 +343,14 @@ impl DiscoveryService {
                 summary,
                 library,
                 acquisition_state,
+                air_date: None,
             });
         }
         Ok(Page {
             items,
             page: page.page,
             total_pages: page.total_pages,
+            header: page.header,
         })
     }
 

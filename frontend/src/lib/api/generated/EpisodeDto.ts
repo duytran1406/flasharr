@@ -3,4 +3,12 @@
 /**
  * One episode of a series.
  */
-export type EpisodeDto = { season: number, episode: number, title: string, air_date: bigint | null, has_file: boolean, };
+export type EpisodeDto = { season: number, episode: number, title: string, air_date: bigint | null, has_file: boolean, 
+/**
+ * The manager's id for the episode's file, when it has one.
+ */
+file_id: bigint | null, 
+/**
+ * The file path, when it has one.
+ */
+file_path: string | null, };

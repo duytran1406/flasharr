@@ -79,6 +79,11 @@ impl LibraryManager for SonarrManager {
                 .map(|st| st.episode_file_count > 0)
                 .unwrap_or(false),
             path: s.path,
+            // M7-9: populate from the v3 series detail response.
+            quality_profile: None,
+            delay_profile: None,
+            tags: Vec::new(),
+            root_folder_path: None,
         }))
     }
 
@@ -153,6 +158,111 @@ impl LibraryManager for SonarrManager {
     fn cache_ttl(&self) -> std::time::Duration {
         CACHE_TTL
     }
+
+    // --- Per-title writes (M7-9 implements against /api/v3) -----------------
+    // Stub: returns "not available" until M7-9 replaces this with the real
+    // Sonarr v3 call. Nothing calls these yet.
+
+    async fn add(
+        &self,
+        _media: &flasharr_core::domain::media::MediaRef,
+        _options: &flasharr_core::ports::AddOptions,
+    ) -> Result<LibraryItem, CoreError> {
+        Err(CoreError::unavailable("Sonarr: add is not implemented yet (M7-9)"))
+    }
+
+    async fn update(
+        &self,
+        _library_id: i64,
+        _patch: &flasharr_core::ports::LibraryPatch,
+    ) -> Result<LibraryItem, CoreError> {
+        Err(CoreError::unavailable(
+            "Sonarr: update is not implemented yet (M7-9)",
+        ))
+    }
+
+    async fn remove(
+        &self,
+        _library_id: i64,
+        _options: &flasharr_core::ports::RemoveOptions,
+    ) -> Result<flasharr_core::ports::RemoveOutcome, CoreError> {
+        Err(CoreError::unavailable(
+            "Sonarr: remove is not implemented yet (M7-9)",
+        ))
+    }
+
+    async fn bulk_update(
+        &self,
+        _ids: &[i64],
+        _patch: &flasharr_core::ports::LibraryPatch,
+    ) -> Result<usize, CoreError> {
+        Err(CoreError::unavailable(
+            "Sonarr: bulk_update is not implemented yet (M7-9)",
+        ))
+    }
+
+    async fn bulk_remove(
+        &self,
+        _ids: &[i64],
+        _options: &flasharr_core::ports::RemoveOptions,
+    ) -> Result<flasharr_core::ports::RemoveOutcome, CoreError> {
+        Err(CoreError::unavailable(
+            "Sonarr: bulk_remove is not implemented yet (M7-9)",
+        ))
+    }
+
+    async fn set_monitored(
+        &self,
+        _scope: &flasharr_core::ports::MonitorScope,
+    ) -> Result<usize, CoreError> {
+        Err(CoreError::unavailable(
+            "Sonarr: set_monitored is not implemented yet (M7-9)",
+        ))
+    }
+
+    async fn search(
+        &self,
+        _media: &flasharr_core::domain::media::MediaRef,
+        _target: &flasharr_core::ports::SearchTarget,
+    ) -> Result<flasharr_core::ports::CommandTicket, CoreError> {
+        Err(CoreError::unavailable(
+            "Sonarr: search is not implemented yet (M7-9)",
+        ))
+    }
+
+    async fn refresh(
+        &self,
+        _library_id: i64,
+    ) -> Result<flasharr_core::ports::CommandTicket, CoreError> {
+        Err(CoreError::unavailable(
+            "Sonarr: refresh is not implemented yet (M7-9)",
+        ))
+    }
+
+    async fn rename(
+        &self,
+        _scope: &flasharr_core::ports::RenameScope,
+    ) -> Result<flasharr_core::ports::CommandTicket, CoreError> {
+        Err(CoreError::unavailable(
+            "Sonarr: rename is not implemented yet (M7-9)",
+        ))
+    }
+
+    async fn import_files(
+        &self,
+        _library_id: i64,
+        _options: &flasharr_core::ports::ImportOptions,
+    ) -> Result<Vec<flasharr_core::ports::ImportedFile>, CoreError> {
+        Err(CoreError::unavailable(
+            "Sonarr: import_files is not implemented yet (M7-9)",
+        ))
+    }
+
+    async fn remove_file(&self, _library_id: i64, _file_id: i64) -> Result<(), CoreError> {
+        Err(CoreError::unavailable(
+            "Sonarr: remove_file is not implemented yet (M7-9)",
+        ))
+    }
 }
 
 /// The Sonarr side of a [`Target`](flasharr_core::domain::media::Target).
@@ -198,6 +308,11 @@ fn series_to_entry(series: super::models::ArrSeries) -> LibraryEntry {
         episode_file_count: series.statistics.as_ref().map(|st| st.episode_file_count),
         runtime_minutes: None,
         air_date,
+        // M7-9: populate from the v3 series detail response.
+        quality_profile: None,
+        delay_profile: None,
+        tags: Vec::new(),
+        root_folder_path: None,
     }
 }
 
@@ -209,6 +324,8 @@ fn episode_to_entry(episode: super::models::ArrEpisode) -> LibraryEpisode {
         title: episode.title,
         air_date: parse_iso_datetime(&episode.air_date_utc),
         has_file: episode.has_file,
+        file_id: episode.episode_file_id,
+        file_path: None, // M7-9: populate via episodefile lookup when needed.
     }
 }
 

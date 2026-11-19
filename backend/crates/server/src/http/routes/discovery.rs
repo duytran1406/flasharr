@@ -7,7 +7,10 @@ use axum::{extract::State, Json};
 use flasharr_core::domain::media::MediaKind;
 
 use crate::http::{
-    dto::discovery::{DiscoveryCalendarDto, DiscoveryItemDto, DiscoveryPageDto},
+    dto::discovery::{
+        CollectionHeaderDto, DiscoveryCalendarDto, DiscoveryDetailDto, DiscoveryItemDto,
+        DiscoveryPageDto, SeasonDto,
+    },
     error::ApiError,
     extract::{ApiPath, ApiQuery},
     state::AppState,
@@ -50,9 +53,14 @@ pub struct DiscoverFilterQuery {
     /// Filter by year.
     #[serde(default)]
     pub year: Option<u16>,
-    /// List name: `popular`, `trending`, `top_rated`, `upcoming`.
+    /// List name: `popular`, `trending`, `top_rated`, `upcoming`, `similar`,
+    /// `recommended`, `collection`.
     #[serde(default = "default_list")]
     pub list: String,
+    /// The TMDB id the list belongs to (required for `similar`, `recommended`
+    /// and `collection`).
+    #[serde(default)]
+    pub source_id: Option<u32>,
     #[serde(default = "default_page")]
     pub page: u32,
 }
@@ -122,6 +130,7 @@ pub async fn discover(
         genre_ids,
         year: query.year,
         query: None,
+        source_id: query.source_id,
         page: query.page.max(1),
     };
     let svc = state.discovery()?;
@@ -140,11 +149,21 @@ pub async fn search(
     Ok(Json(to_page_dto(page)))
 }
 
+/// `GET /api/discovery/collection/:id`
+pub async fn collection(
+    State(state): State<AppState>,
+    ApiPath(id): ApiPath<u32>,
+) -> Result<Json<DiscoveryPageDto>, ApiError> {
+    let svc = state.discovery()?;
+    let page = svc.collection(id).await?;
+    Ok(Json(to_page_dto(page)))
+}
+
 /// `GET /api/discovery/movie/:id`
 pub async fn movie_detail(
     State(state): State<AppState>,
     ApiPath(id): ApiPath<u32>,
-) -> Result<Json<DiscoveryItemDto>, ApiError> {
+) -> Result<Json<DiscoveryDetailDto>, ApiError> {
     let media = flasharr_core::domain::media::MediaRef {
         kind: MediaKind::Movie,
         ids: flasharr_core::domain::media::ExternalIds {
@@ -164,7 +183,7 @@ pub async fn movie_detail(
 pub async fn series_detail(
     State(state): State<AppState>,
     ApiPath(id): ApiPath<u32>,
-) -> Result<Json<DiscoveryItemDto>, ApiError> {
+) -> Result<Json<DiscoveryDetailDto>, ApiError> {
     let media = flasharr_core::domain::media::MediaRef {
         kind: MediaKind::Series,
         ids: flasharr_core::domain::media::ExternalIds {
@@ -232,10 +251,17 @@ pub async fn calendar(
 fn to_page_dto(
     page: flasharr_core::ports::Page<flasharr_core::app::discovery::DiscoveryItem>,
 ) -> DiscoveryPageDto {
+    let header = page.header.map(|h| CollectionHeaderDto {
+        name: h.name,
+        overview: h.overview,
+        poster_path: h.poster,
+        backdrop_path: h.backdrop,
+    });
     DiscoveryPageDto {
         items: page.items.into_iter().map(DiscoveryItemDto::from).collect(),
         page: page.page,
         total_pages: page.total_pages,
+        header,
     }
 }
 
@@ -243,28 +269,23 @@ fn detail_to_dto(
     details: flasharr_core::ports::MediaDetails,
     library: Option<flasharr_core::app::discovery::LibraryState>,
     acquisition: Option<flasharr_core::domain::acquisition::AcquisitionState>,
-) -> DiscoveryItemDto {
+) -> DiscoveryDetailDto {
     use flasharr_core::domain::acquisition::AcquisitionState;
-    DiscoveryItemDto {
+    let item = DiscoveryItemDto {
         tmdb_id: details.media.ids.tmdb,
         title: details.media.title,
         original_title: details.original_title,
         poster_path: details.poster,
-        backdrop_path: None,
+        backdrop_path: details.backdrop,
         overview: details.overview,
-        release_date: None,
-        vote_average: None,
-        genre_ids: Vec::new(),
+        release_date: details.release_date,
+        vote_average: details.vote_average,
+        genre_ids: details.genre_ids,
         media_type: match details.media.kind {
             MediaKind::Movie => "movie".into(),
             MediaKind::Series => "series".into(),
         },
-        library: library.map(|l| crate::http::dto::discovery::LibraryStateDto {
-            library_id: l.library_id,
-            monitored: l.monitored,
-            has_file: l.has_file,
-            path: l.path,
-        }),
+        library: library.map(crate::http::dto::discovery::LibraryStateDto::from),
         acquisition_state: acquisition.map(|s| {
             use AcquisitionState::*;
             match s {
@@ -281,6 +302,18 @@ fn detail_to_dto(
             }
             .to_owned()
         }),
+    };
+    DiscoveryDetailDto {
+        item,
+        aliases: details.aliases,
+        seasons: details
+            .seasons
+            .into_iter()
+            .map(|s| SeasonDto {
+                number: s.number,
+                episode_count: s.episode_count,
+            })
+            .collect(),
     }
 }
 
