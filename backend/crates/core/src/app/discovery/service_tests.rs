@@ -180,6 +180,14 @@ async fn movie_details_carries_library_and_acquisition_state() {
         delay_profile: None,
         tags: Vec::new(),
         root_folder_path: None,
+        size_on_disk: None,
+        status: None,
+        genres: Vec::new(),
+        rating: None,
+        poster: None,
+        tmdb_id: None,
+        tvdb_id: None,
+        collection: None,
     })));
     let repo = Arc::new(InMemoryAcquisitionRepo::new());
     let acq = Acquisition {
@@ -310,6 +318,14 @@ async fn a_discovery_item_carries_both_library_and_acquisition_state() {
         delay_profile: None,
         tags: Vec::new(),
         root_folder_path: None,
+        size_on_disk: None,
+        status: None,
+        genres: Vec::new(),
+        rating: None,
+        poster: None,
+        tmdb_id: None,
+        tvdb_id: None,
+        collection: None,
     })));
     let repo = Arc::new(InMemoryAcquisitionRepo::new());
     let acq = Acquisition {

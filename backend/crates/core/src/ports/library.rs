@@ -46,7 +46,7 @@ impl LibraryKind {
 }
 
 /// A title as the library manager knows it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct LibraryItem {
     /// The manager's own id for the series or movie.
     pub library_id: i64,
@@ -63,6 +63,22 @@ pub struct LibraryItem {
     pub tags: Vec<String>,
     /// Root folder path of this title.
     pub root_folder_path: Option<String>,
+    /// Bytes on disk, when the manager reports it.
+    pub size_on_disk: Option<i64>,
+    /// Series status (`continuing`/`ended`/`upcoming`) or movie release status.
+    pub status: Option<String>,
+    /// Genre labels.
+    pub genres: Vec<String>,
+    /// Community rating.
+    pub rating: Option<f32>,
+    /// Poster image path.
+    pub poster: Option<String>,
+    /// TMDB id (always on Radarr; Sonarr is TVDB-only).
+    pub tmdb_id: Option<u32>,
+    /// TVDB id (always on Sonarr).
+    pub tvdb_id: Option<u32>,
+    /// Radarr collection membership.
+    pub collection: Option<CollectionRef>,
 }
 
 /// Files that were placed and should be imported.
@@ -88,7 +104,7 @@ pub enum ImportStatus {
 }
 
 /// One title in the library, as a list shows it (ADR 0010).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct LibraryEntry {
     /// The manager's own id for the series or movie.
     pub library_id: i64,
@@ -104,6 +120,8 @@ pub struct LibraryEntry {
     pub season_count: Option<u32>,
     /// Series only: how many episodes have a file.
     pub episode_file_count: Option<u32>,
+    /// Series only: total episodes (for "missing" count).
+    pub total_episode_count: Option<u32>,
     /// Movies only.
     pub runtime_minutes: Option<u32>,
     /// When the next episode airs, or when the movie came out.
@@ -116,6 +134,29 @@ pub struct LibraryEntry {
     pub tags: Vec<String>,
     /// Root folder path of this title.
     pub root_folder_path: Option<String>,
+    /// Bytes on disk, when the manager reports it.
+    pub size_on_disk: Option<i64>,
+    /// Series: `continuing`/`ended`/`upcoming`. Movie: `released`/`inCinemas`/`announced`.
+    pub status: Option<String>,
+    /// Genre labels, as the manager names them.
+    pub genres: Vec<String>,
+    /// Community rating (0-10 scale on both apps).
+    pub rating: Option<f32>,
+    /// Poster image path, served through the server's image proxy.
+    pub poster: Option<String>,
+    /// TMDB id, when known (always on Radarr; Sonarr is TVDB-only).
+    pub tmdb_id: Option<u32>,
+    /// TVDB id, when known (always on Sonarr; Radarr rarely carries it).
+    pub tvdb_id: Option<u32>,
+    /// Radarr collection membership; Sonarr has no collection concept.
+    pub collection: Option<CollectionRef>,
+}
+
+/// A Radarr collection a movie belongs to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CollectionRef {
+    pub tmdb_id: u32,
+    pub name: String,
 }
 
 /// One episode of a series (ADR 0010).

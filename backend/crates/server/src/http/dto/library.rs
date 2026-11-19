@@ -24,6 +24,8 @@ pub struct LibraryItemDto {
     pub season_count: Option<u32>,
     /// Series only.
     pub episode_file_count: Option<u32>,
+    /// Series only: total episodes (for a "missing" count).
+    pub total_episode_count: Option<u32>,
     /// Movies only.
     pub runtime_minutes: Option<u32>,
     /// The next airing or the release date, in milliseconds since the epoch.
@@ -36,8 +38,33 @@ pub struct LibraryItemDto {
     pub tags: Vec<String>,
     /// Root folder path of this title.
     pub root_folder_path: Option<String>,
+    /// Bytes on disk, when the manager reports it.
+    #[ts(type = "number | null")]
+    pub size_on_disk: Option<i64>,
+    /// Series status (`continuing`/`ended`/`upcoming`) or movie release status.
+    pub status: Option<String>,
+    /// Genre labels.
+    pub genres: Vec<String>,
+    /// Community rating.
+    pub rating: Option<f32>,
+    /// Poster image path, served through the image proxy.
+    pub poster: Option<String>,
+    /// TMDB id, when known.
+    pub tmdb_id: Option<u32>,
+    /// TVDB id, when known.
+    pub tvdb_id: Option<u32>,
+    /// Radarr collection membership.
+    pub collection: Option<CollectionRefDto>,
     /// The acquisition in flight for this title, if any.
     pub acquisition: Option<LibraryAcquisitionDto>,
+}
+
+/// A Radarr collection a movie belongs to.
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+pub struct CollectionRefDto {
+    pub tmdb_id: u32,
+    pub name: String,
 }
 
 /// The acquisition shown next to a library item.
@@ -99,12 +126,21 @@ impl From<LibraryRow> for LibraryItemDto {
             path,
             season_count,
             episode_file_count,
+            total_episode_count,
             runtime_minutes,
             air_date,
             quality_profile,
             delay_profile,
             tags,
             root_folder_path,
+            size_on_disk,
+            status,
+            genres,
+            rating,
+            poster,
+            tmdb_id,
+            tvdb_id,
+            collection,
         } = row.entry;
         Self {
             library_id,
@@ -116,16 +152,34 @@ impl From<LibraryRow> for LibraryItemDto {
             path,
             season_count,
             episode_file_count,
+            total_episode_count,
             runtime_minutes,
             air_date: air_date.map(|at| at.millis()),
             quality_profile,
             delay_profile,
             tags,
             root_folder_path,
+            size_on_disk,
+            status,
+            genres,
+            rating,
+            poster,
+            tmdb_id,
+            tvdb_id,
+            collection: collection.map(CollectionRefDto::from),
             acquisition: row.acquisition.map(|acq| LibraryAcquisitionDto {
                 id: acq.id,
                 state: state_name(acq.state),
             }),
+        }
+    }
+}
+
+impl From<flasharr_core::ports::CollectionRef> for CollectionRefDto {
+    fn from(collection: flasharr_core::ports::CollectionRef) -> Self {
+        Self {
+            tmdb_id: collection.tmdb_id,
+            name: collection.name,
         }
     }
 }

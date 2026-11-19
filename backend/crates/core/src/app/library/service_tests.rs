@@ -44,12 +44,21 @@ fn entry(library_id: i64, kind: LibraryKind, title: &str) -> LibraryEntry {
         path: Some(format!("/media/{title}")),
         season_count: None,
         episode_file_count: None,
+        total_episode_count: None,
         runtime_minutes: None,
         air_date: None,
         quality_profile: None,
         delay_profile: None,
         tags: Vec::new(),
         root_folder_path: None,
+        size_on_disk: None,
+        status: None,
+        genres: Vec::new(),
+        rating: None,
+        poster: None,
+        tmdb_id: None,
+        tvdb_id: None,
+        collection: None,
     }
 }
 
