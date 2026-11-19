@@ -5,4 +5,7 @@ pub mod service;
 #[cfg(test)]
 mod service_tests;
 
-pub use service::{LibraryParts, LibraryRow, LibraryService, ListKind};
+pub use service::{
+    LibraryParts, LibraryRow, LibraryService, ListKind, ListQuery, ListSort, SortDir,
+    StatusFilter,
+};

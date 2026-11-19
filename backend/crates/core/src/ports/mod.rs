@@ -37,7 +37,7 @@ pub use clock::{Clock, IdGenerator};
 pub use files::{FileOps, LinkKind};
 pub use health::{ProviderHealth, ProviderStatus};
 pub use library::{
-    AddOptions, BlocklistItem, Collection, CommandTicket, DelayProfile, DiskSpace,
+    AddOptions, BlocklistItem, Collection, CollectionRef, CommandTicket, DelayProfile, DiskSpace,
     HistoryItem, ImportStatus, ImportTicket, ImportedFile, ImportOptions, InstanceHealth,
     InstanceStatus, LibraryAdmin, LibraryEntry, LibraryEpisode, LibraryItem, LibraryKind,
     LibraryManager, LibraryPatch, MonitorScope, PlacedFiles, QualityProfile, QueueItem,

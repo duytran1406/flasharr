@@ -32,6 +32,16 @@ pub enum ListKind {
     Series,
 }
 
+impl ListKind {
+    /// Which manager kind answers this list.
+    pub fn manager_kind(self) -> LibraryKind {
+        match self {
+            Self::Movies => LibraryKind::Radarr,
+            Self::Series => LibraryKind::Sonarr,
+        }
+    }
+}
+
 /// One library entry as the API returns it: the manager's view plus what
 /// Flasharr is doing with it.
 #[derive(Debug, Clone, PartialEq)]
@@ -46,6 +56,177 @@ pub struct LibraryRow {
 pub struct AcquisitionSummary {
     pub id: String,
     pub state: AcquisitionState,
+}
+
+/// What a list sort orders on (M7-6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ListSort {
+    #[default]
+    Title,
+    Year,
+    /// Largest first when descending.
+    Size,
+    /// Series missing episodes first when descending.
+    Missing,
+}
+
+/// Which way a sort runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SortDir {
+    #[default]
+    Asc,
+    Desc,
+}
+
+/// The status row a list keeps (M7-6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StatusFilter {
+    /// Everything.
+    #[default]
+    All,
+    /// Series `continuing`, or a movie with a file.
+    Continuing,
+    /// Series `ended`, or a movie without a file.
+    Ended,
+    /// No file yet.
+    Missing,
+    /// Every episode has a file, or the movie has a file.
+    Complete,
+    Monitored,
+}
+
+/// A filter and sort over one library list (M7-6).
+#[derive(Debug, Clone, PartialEq, Default, serde::Deserialize)]
+pub struct ListQuery {
+    /// Case-insensitive substring match on the title.
+    pub text: Option<String>,
+    pub status: StatusFilter,
+    /// Inclusive release-year bounds.
+    pub year_from: Option<u16>,
+    pub year_to: Option<u16>,
+    /// Inclusive rating bounds, 0-10.
+    pub rating_min: Option<f32>,
+    pub rating_max: Option<f32>,
+    /// Genre labels; a row must match all of them.
+    pub genres: Vec<String>,
+    pub sort: ListSort,
+    pub dir: SortDir,
+}
+
+impl ListQuery {
+    /// True when any filter or a non-default sort was requested. A query
+    /// with nothing set costs nothing — callers pass `None` for it.
+    pub fn non_empty(&self) -> bool {
+        self.text.is_some()
+            || self.status != StatusFilter::All
+            || self.year_from.is_some()
+            || self.year_to.is_some()
+            || self.rating_min.is_some()
+            || self.rating_max.is_some()
+            || !self.genres.is_empty()
+            || self.sort != ListSort::Title
+            || self.dir != SortDir::Asc
+    }
+
+    /// Filters, then sorts, a list of rows.
+    pub fn apply(&self, rows: Vec<LibraryRow>) -> Vec<LibraryRow> {
+        let text = self.text.as_deref().map(str::to_lowercase);
+        let mut kept: Vec<LibraryRow> = rows
+            .into_iter()
+            .filter(|row| self.keeps_text(row, text.as_deref()))
+            .filter(|row| self.keeps_year(row))
+            .filter(|row| self.keeps_rating(row))
+            .filter(|row| self.keeps_genres(row))
+            .filter(|row| self.keeps_status(row))
+            .collect();
+        self.sort_rows(&mut kept);
+        kept
+    }
+
+    fn keeps_text(&self, row: &LibraryRow, text: Option<&str>) -> bool {
+        match text {
+            None => true,
+            Some(text) => row.entry.title.to_lowercase().contains(text),
+        }
+    }
+
+    fn keeps_year(&self, row: &LibraryRow) -> bool {
+        let Some(year) = row.entry.year else {
+            // A title with no year is kept only when no bound was set.
+            return self.year_from.is_none() && self.year_to.is_none();
+        };
+        self.year_from.is_none_or(|from| year >= from)
+            && self.year_to.is_none_or(|to| year <= to)
+    }
+
+    fn keeps_rating(&self, row: &LibraryRow) -> bool {
+        let Some(rating) = row.entry.rating else {
+            return self.rating_min.is_none() && self.rating_max.is_none();
+        };
+        self.rating_min.is_none_or(|min| rating >= min)
+            && self.rating_max.is_none_or(|max| rating <= max)
+    }
+
+    fn keeps_genres(&self, row: &LibraryRow) -> bool {
+        self.genres.iter().all(|wanted| {
+            row.entry
+                .genres
+                .iter()
+                .any(|have| have.eq_ignore_ascii_case(wanted))
+        })
+    }
+
+    fn keeps_status(&self, row: &LibraryRow) -> bool {
+        let entry = &row.entry;
+        let complete = match (entry.total_episode_count, entry.episode_file_count) {
+            (Some(total), Some(have)) => total > 0 && have >= total,
+            _ => entry.has_file,
+        };
+        match self.status {
+            StatusFilter::All => true,
+            StatusFilter::Continuing => match entry.status.as_deref() {
+                Some(status) => status.eq_ignore_ascii_case("continuing"),
+                None => entry.has_file,
+            },
+            StatusFilter::Ended => match entry.status.as_deref() {
+                Some(status) => status.eq_ignore_ascii_case("ended"),
+                None => !entry.has_file,
+            },
+            StatusFilter::Missing => !complete,
+            StatusFilter::Complete => complete,
+            StatusFilter::Monitored => entry.monitored,
+        }
+    }
+
+    fn sort_rows(&self, rows: &mut [LibraryRow]) {
+        let descending = self.dir == SortDir::Desc;
+        rows.sort_by(|a, b| {
+            let ordering = match self.sort {
+                ListSort::Title => a.entry.title.to_lowercase().cmp(&b.entry.title.to_lowercase()),
+                ListSort::Year => a.entry.year.cmp(&b.entry.year),
+                ListSort::Size => a.entry.size_on_disk.cmp(&b.entry.size_on_disk),
+                ListSort::Missing => missing_count(&a.entry).cmp(&missing_count(&b.entry)),
+            };
+            let ordering = if descending {
+                ordering.reverse()
+            } else {
+                ordering
+            };
+            // Deterministic tie-break, so equal keys never reorder between loads.
+            ordering.then_with(|| a.entry.title.cmp(&b.entry.title))
+        });
+    }
+}
+
+/// How many episodes a series is missing. A movie is missing 1 or 0.
+fn missing_count(entry: &LibraryEntry) -> u32 {
+    match (entry.total_episode_count, entry.episode_file_count) {
+        (Some(total), Some(have)) => total.saturating_sub(have),
+        _ => u32::from(!entry.has_file),
+    }
 }
 
 /// Reads the library through the managers and marks what Flasharr is fetching.
@@ -81,13 +262,25 @@ impl LibraryService {
     }
 
     /// The whole library of one kind, with in-flight acquisitions marked.
-    pub async fn list(&self, kind: ListKind) -> Result<Vec<LibraryRow>, CoreError> {
+    ///
+    /// When `query` is `None` the list is unsorted and unfiltered, which is
+    /// what M5-5's callers asked for. `Some` applies the filter and sort the
+    /// library page needs (M7-6).
+    pub async fn list(
+        &self,
+        kind: ListKind,
+        query: Option<&ListQuery>,
+    ) -> Result<Vec<LibraryRow>, CoreError> {
         let (library, wanted) = match kind {
             ListKind::Movies => (self.manager(LibraryKind::Radarr)?, LibraryKind::Radarr),
             ListKind::Series => (self.manager(LibraryKind::Sonarr)?, LibraryKind::Sonarr),
         };
         let entries = self.entries(library.as_ref(), wanted).await?;
-        self.mark(entries).await
+        let rows = self.mark(entries).await?;
+        match query {
+            None => Ok(rows),
+            Some(query) => Ok(query.apply(rows)),
+        }
     }
 
     /// One series and its episodes.
