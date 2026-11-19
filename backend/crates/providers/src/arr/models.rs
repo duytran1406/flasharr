@@ -72,7 +72,10 @@ pub struct SeriesStatistics {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ArrEpisode {
-    pub id: i64,
+    /// The episode's own id. Older fixtures omit it, so it is optional here;
+    /// the import-confirmation code paths do not read it.
+    #[serde(default)]
+    pub id: Option<i64>,
     pub season_number: u32,
     pub episode_number: u32,
     pub has_file: bool,
