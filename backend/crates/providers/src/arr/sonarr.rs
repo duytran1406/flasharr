@@ -398,7 +398,7 @@ impl LibraryManager for SonarrManager {
                         all_episodes
                             .iter()
                             .find(|ep| ep.season_number == *s && ep.episode_number == *e)
-                            .map(|ep| ep.id)
+                            .and_then(|ep| ep.id)
                     })
                     .collect();
 
@@ -450,7 +450,7 @@ impl LibraryManager for SonarrManager {
                 let episode_id = all_episodes
                     .iter()
                     .find(|ep| ep.season_number == *season && ep.episode_number == *episode)
-                    .map(|ep| ep.id)
+                    .and_then(|ep| ep.id)
                     .ok_or_else(|| {
                         CoreError::not_found(format!(
                             "Sonarr: episode S{:02}E{:02} not found",

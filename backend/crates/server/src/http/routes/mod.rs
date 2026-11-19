@@ -14,6 +14,7 @@ pub mod health;
 pub mod images;
 pub mod library;
 pub mod library_admin;
+pub mod library_config;
 pub mod library_read;
 pub mod library_write;
 pub mod plugins;
@@ -95,6 +96,7 @@ pub fn table() -> Vec<RouteEntry> {
     entries.extend(search_routes());
     entries.extend(library_routes());
     entries.extend(library_admin_routes());
+    entries.extend(library_config_routes());
     entries.extend(discovery_routes());
     entries.extend(image_routes());
     entries.extend(torrent_routes());

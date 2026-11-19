@@ -12,6 +12,7 @@ pub mod discovery;
 pub mod events;
 pub mod library;
 pub mod library_admin;
+pub mod library_config;
 pub mod library_write;
 pub mod plugins;
 pub mod searches;
