@@ -157,6 +157,65 @@ impl Placement {
         self.run_with(acquisition, source_dir, &config).await
     }
 
+    pub(super) async fn discover_external(
+        &self,
+        content: &Path,
+    ) -> Result<
+        (
+            std::path::PathBuf,
+            Vec<crate::domain::acquisition::AcquisitionFile>,
+        ),
+        CoreError,
+    > {
+        if !content.is_absolute()
+            || content.components().any(|part| {
+                matches!(
+                    part,
+                    std::path::Component::ParentDir | std::path::Component::CurDir
+                )
+            })
+        {
+            return Err(CoreError::invalid("Invalid torrent content path."));
+        }
+        let parent = content
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty() && p.parent().is_some())
+            .ok_or_else(|| CoreError::invalid("Invalid torrent content path."))?;
+        // ponytail: the frozen FileOps port has no file-type query, so this scans
+        // siblings too. Add a bounded type query when the port can be revised.
+        // Listing the parent also excludes a symlink at the content path itself.
+        let entries = self.files.list_files(parent).await?;
+        let single = entries.iter().any(|(path, _)| path == content);
+        let root = if single { parent } else { content };
+        let mut files = Vec::new();
+        for (path, size) in entries {
+            if single && path != content {
+                continue;
+            }
+            let Ok(name) = path.strip_prefix(root) else {
+                continue;
+            };
+            let name = name
+                .to_str()
+                .ok_or_else(|| CoreError::invalid("Torrent file name is not UTF-8."))?;
+            if name.is_empty() {
+                continue;
+            }
+            files.push(crate::domain::acquisition::AcquisitionFile {
+                name: name.to_owned(),
+                size_bytes: Some(size),
+                placed_path: None,
+            });
+        }
+        files.sort_by(|a, b| a.name.cmp(&b.name));
+        if files.is_empty() {
+            return Err(CoreError::not_found(
+                "No regular files found in torrent content path.",
+            ));
+        }
+        Ok((root.to_path_buf(), files))
+    }
+
     async fn run_with(
         &self,
         acquisition: &Acquisition,

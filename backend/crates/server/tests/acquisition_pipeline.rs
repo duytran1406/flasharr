@@ -182,6 +182,7 @@ impl Process {
             placement: Arc::new(KeepInDownloadFolder),
             bus: Arc::new(EventBus::new(256, 256)),
             clock: Arc::new(WallClock),
+            import: None,
         };
         let config = PipelineConfig {
             tick: Duration::from_millis(50),
@@ -251,6 +252,7 @@ async fn create(process: &Process, addr: SocketAddr) -> AcquisitionId {
         title: None,
         media: None,
         target: None,
+        cache_hint: None,
     };
     match process.service.create(request).await.unwrap() {
         CreateOutcome::Created(created) => created.id,

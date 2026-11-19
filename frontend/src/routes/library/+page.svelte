@@ -1,299 +1,165 @@
 <script lang="ts">
-  import { onMount } from "svelte";
-  import { ErrorState } from "@media-set/core-ui";
-  import MediaCard from "$lib/components/MediaCard.svelte";
-  import LibraryControlShell from "$lib/components/library/LibraryControlShell.svelte";
-  import LibraryStatsStrip from "$lib/components/library/LibraryStatsStrip.svelte";
+  import { onMount } from 'svelte';
+  import { ErrorState } from '@media-set/core-ui';
+  import { MediaCard } from '$lib/components/media-card';
+  import LibraryControlShell from '$lib/components/library/LibraryControlShell.svelte';
+  import LibraryStatsStrip from '$lib/components/library/LibraryStatsStrip.svelte';
   import LibraryCollectionsGrid, {
+    groupCollections,
     type LibraryCollection,
-  } from "$lib/components/library/LibraryCollectionsGrid.svelte";
-  import type {
-    DiscoverMediaType,
-    UnifiedGenre,
-  } from "$lib/components/DiscoverFilterBar.svelte";
+  } from '$lib/components/library/LibraryCollectionsGrid.svelte';
   import {
-    fetchAllSeries,
-    fetchAllMovies,
-    type SonarrSeries,
-    type RadarrMovie,
-  } from "$lib/stores/arr";
-  import { sonarrConfigured, radarrConfigured } from "$lib/stores/system";
+    library,
+    fromLibraryItem,
+    type LibraryQuery,
+  } from '$lib/stores/library.svelte';
 
-  type LibraryTab = "tv" | "movies" | "collections";
+  type LibraryTab = 'tv' | 'movies' | 'collections';
 
-  let activeTab = $state<LibraryTab>("tv");
-  const viewMode = "grid";
+  let activeTab = $state<LibraryTab>('tv');
 
-  // Filter bar state (shared DiscoverFilterBar contract)
-  let searchQuery = $state("");
-  let sortBy = $state("title");
-  let filterStatus = $state("all");
-  let selectedGenres = $state<UnifiedGenre[]>([]);
-  let fromYear = $state("");
-  let toYear = $state("");
+  // Filter state (server-side via ListQuery)
+  let searchQuery = $state('');
+  let sortBy = $state('title');
+  let sortDir = $state<'asc' | 'desc'>('asc');
+  let filterStatus = $state('all');
+  let selectedGenres = $state<string[]>([]);
+  let fromYear = $state('');
+  let toYear = $state('');
   let minRating = $state(0);
   let maxRating = $state(10);
-  let resolvedGenreIds = $state<number[]>([]);
-  let hasFilter = $state(false);
 
   // Infinite scroll
   let visibleCount = $state(60);
   const PAGE_SIZE = 60;
   let sentinel = $state<HTMLDivElement | undefined>(undefined);
 
-  let series = $state<SonarrSeries[]>([]);
-  let movies = $state<RadarrMovie[]>([]);
-  let loading = $state(true);
-  let seriesError = $state<string | null>(null);
-  let moviesError = $state<string | null>(null);
-
-  const hasSonarr = $derived($sonarrConfigured);
-  const hasRadarr = $derived($radarrConfigured);
-  const hasLibrary = $derived(
-    hasSonarr || hasRadarr || series.length > 0 || movies.length > 0,
+  // Disconnected per active tab: the backend answers 503 when that manager
+  // is not configured.
+  const isDisconnected = $derived(
+    activeTab === 'tv'
+      ? library.seriesDisconnected
+      : library.moviesDisconnected,
   );
-  const filterMediaType = $derived<"movie" | "tv">(
-    activeTab === "tv" ? "tv" : "movie",
+
+  // Collections derived from loaded movies
+  const collections = $derived<LibraryCollection[]>(
+    groupCollections(library.movies),
+  );
+
+  const collectionMovieCount = $derived(
+    collections.reduce((sum, c) => sum + c.movies.length, 0),
+  );
+
+  // A single key string that changes when any filter changes — used as the
+  // $effect trigger so the effect body does not need bare-expression tracking.
+  const filterKey = $derived(
+    [
+      activeTab,
+      searchQuery,
+      sortBy,
+      sortDir,
+      filterStatus,
+      selectedGenres.join(','),
+      fromYear,
+      toYear,
+      minRating,
+      maxRating,
+    ].join('|'),
+  );
+
+  // Current visible items (client-side paging over server-filtered list)
+  const currentItems = $derived(
+    activeTab === 'movies' ? library.movies : library.series,
+  );
+  const visibleItems = $derived(
+    activeTab === 'collections' ? [] : currentItems.slice(0, visibleCount),
+  );
+  const hasMoreItems = $derived(
+    activeTab === 'collections'
+      ? false
+      : visibleCount < currentItems.length,
   );
 
   onMount(async () => {
-    if (hasRadarr && !hasSonarr) activeTab = "movies";
-
-    const headerContainer = document.getElementById("header-dynamic-content");
-    if (headerContainer) {
-      headerContainer.innerHTML = `
-        <div style="display: flex; align-items: center; gap: 0.75rem;">
-          <span class="material-icons" style="color: #a78bfa; font-size: 1.5rem;">video_library</span>
-          <h1 style="font-size: 0.9rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; margin: 0; color: #fff;">Media Library</h1>
-        </div>
-      `;
+    library.start();
+    // Load both kinds once: the stats strip and collections grid need movies
+    // even on the tv tab, and availability drives the default tab.
+    await Promise.all([library.loadSeries(buildQuery()), library.loadMovies()]);
+    // Radarr configured but not Sonarr: default to movies (main parity).
+    if (library.seriesDisconnected && !library.moviesDisconnected) {
+      activeTab = 'movies';
     }
-
-    await loadLibrary();
   });
 
-  async function loadLibrary() {
-    loading = true;
-    seriesError = null;
-    moviesError = null;
-
-    const [seriesResult, moviesResult] = await Promise.allSettled([
-      hasSonarr ? fetchAllSeries() : Promise.resolve(series),
-      hasRadarr ? fetchAllMovies() : Promise.resolve(movies),
-    ]);
-
-    if (seriesResult.status === "fulfilled") {
-      series = seriesResult.value;
-    } else {
-      console.error("Failed to load series:", seriesResult.reason);
-      seriesError = "Could not load Sonarr series.";
-    }
-
-    if (moviesResult.status === "fulfilled") {
-      movies = moviesResult.value;
-    } else {
-      console.error("Failed to load movies:", moviesResult.reason);
-      moviesError = "Could not load Radarr movies.";
-    }
-
-    loading = false;
+  /** Build the current filter state into a LibraryQuery. */
+  function buildQuery(): LibraryQuery {
+    const query: LibraryQuery = {};
+    if (searchQuery) query.text = searchQuery;
+    if (filterStatus !== 'all') query.status = filterStatus;
+    if (fromYear) query.year_from = parseInt(fromYear, 10);
+    if (toYear) query.year_to = parseInt(toYear, 10);
+    if (minRating > 0) query.rating_min = minRating;
+    if (maxRating < 10) query.rating_max = maxRating;
+    if (selectedGenres.length > 0) query.genres = selectedGenres;
+    if (sortBy !== 'title') query.sort = sortBy;
+    if (sortDir !== 'asc') query.dir = sortDir;
+    return query;
   }
 
-  // Infinite scroll: grow the visible window when the sentinel comes into view
+  async function loadCurrentTab(): Promise<void> {
+    const query = buildQuery();
+    if (activeTab === 'movies' || activeTab === 'collections') {
+      await library.loadMovies(query);
+    }
+    if (activeTab === 'tv') {
+      await library.loadSeries(query);
+    }
+  }
+
+  // Reload when the filter key changes; reset the visible window too.
+  // The first run is skipped: onMount does the initial load.
+  let initialLoad = true;
+  $effect(() => {
+    if (!filterKey) return;
+    if (initialLoad) {
+      initialLoad = false;
+      return;
+    }
+    visibleCount = PAGE_SIZE;
+    void loadCurrentTab();
+  });
+
+  // Infinite scroll: grow visible window when sentinel enters viewport
   $effect(() => {
     const target = sentinel;
-    if (!target || activeTab === "collections") return;
+    if (!target || activeTab === 'collections') return;
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries[0].isIntersecting && visibleCount < currentItems.length) {
-          visibleCount = visibleCount + PAGE_SIZE;
+          visibleCount += PAGE_SIZE;
         }
       },
-      { rootMargin: "200px" },
+      { rootMargin: '200px' },
     );
     observer.observe(target);
     return () => observer.disconnect();
   });
 
-  function episodeCount(s: SonarrSeries): number {
-    return s.statistics?.episodeCount || 0;
+  function handleTabChange(tab: LibraryTab) {
+    activeTab = tab;
   }
-
-  function episodeFileCount(s: SonarrSeries): number {
-    return s.statistics?.episodeFileCount || 0;
-  }
-
-  function seriesSize(s: SonarrSeries): number {
-    return s.statistics?.sizeOnDisk || 0;
-  }
-
-  function inYearRange(year: number | undefined): boolean {
-    const y = year || 0;
-    if (fromYear && y < parseInt(fromYear)) return false;
-    if (toYear && y > parseInt(toYear)) return false;
-    return true;
-  }
-
-  const filteredSeries = $derived.by(() => {
-    let list = series;
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase();
-      list = list.filter((s) => s.title.toLowerCase().includes(q));
-    }
-    if (filterStatus === "continuing") list = list.filter((s) => s.status === "continuing");
-    if (filterStatus === "ended") list = list.filter((s) => s.status === "ended");
-    if (filterStatus === "missing") {
-      list = list.filter((s) => episodeCount(s) > episodeFileCount(s));
-    }
-    if (filterStatus === "complete") {
-      list = list.filter(
-        (s) => episodeCount(s) === episodeFileCount(s) && episodeCount(s) > 0,
-      );
-    }
-    if (fromYear || toYear) list = list.filter((s) => inYearRange(s.year));
-
-    if (sortBy === "title") list = [...list].sort((a, b) => a.title.localeCompare(b.title));
-    if (sortBy === "missing") {
-      list = [...list].sort(
-        (a, b) =>
-          episodeCount(b) - episodeFileCount(b) - (episodeCount(a) - episodeFileCount(a)),
-      );
-    }
-    if (sortBy === "size") list = [...list].sort((a, b) => seriesSize(b) - seriesSize(a));
-    if (sortBy === "year") list = [...list].sort((a, b) => (b.year || 0) - (a.year || 0));
-    return list;
-  });
-
-  const filteredMovies = $derived.by(() => {
-    let list = movies;
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase();
-      list = list.filter((m) => m.title.toLowerCase().includes(q));
-    }
-    if (filterStatus === "downloaded") list = list.filter((m) => m.hasFile === true);
-    if (filterStatus === "missing") list = list.filter((m) => m.hasFile !== true);
-    if (filterStatus === "monitored") list = list.filter((m) => m.monitored === true);
-    if (fromYear || toYear) list = list.filter((m) => inYearRange(m.year));
-
-    if (sortBy === "title") list = [...list].sort((a, b) => a.title.localeCompare(b.title));
-    if (sortBy === "size") {
-      list = [...list].sort((a, b) => (b.sizeOnDisk || 0) - (a.sizeOnDisk || 0));
-    }
-    if (sortBy === "year") list = [...list].sort((a, b) => (b.year || 0) - (a.year || 0));
-    return list;
-  });
-
-  /** Movies grouped by their Radarr collection. */
-  const collections = $derived.by(() => {
-    const byId = new Map<number, LibraryCollection>();
-    for (const movie of movies) {
-      if (!movie.collection?.tmdbId) continue;
-      const existing = byId.get(movie.collection.tmdbId);
-      if (existing) {
-        existing.movies.push(movie);
-      } else {
-        byId.set(movie.collection.tmdbId, {
-          tmdbId: movie.collection.tmdbId,
-          title:
-            movie.collection.title ||
-            movie.title ||
-            `Collection ${movie.collection.tmdbId}`,
-          movies: [movie],
-        });
-      }
-    }
-    return Array.from(byId.values()).sort((a, b) =>
-      (a.title || "").localeCompare(b.title || ""),
-    );
-  });
-
-  const seriesStats = $derived.by(() => {
-    const totalEps = series.reduce((sum, s) => sum + episodeCount(s), 0);
-    const fileEps = series.reduce((sum, s) => sum + episodeFileCount(s), 0);
-    const totalSize = series.reduce((sum, s) => sum + seriesSize(s), 0);
-    return {
-      count: series.length,
-      totalEps,
-      fileEps,
-      missing: totalEps - fileEps,
-      totalSize,
-    };
-  });
-
-  const movieStats = $derived.by(() => {
-    const withFile = movies.filter((m) => m.hasFile === true).length;
-    const totalSize = movies.reduce((sum, m) => sum + (m.sizeOnDisk || 0), 0);
-    return {
-      count: movies.length,
-      withFile,
-      missing: movies.length - withFile,
-      totalSize,
-    };
-  });
-
-  const currentItems = $derived<(SonarrSeries | RadarrMovie)[]>(
-    activeTab === "movies" ? filteredMovies : filteredSeries,
-  );
-  const visibleItems = $derived(
-    activeTab === "collections" ? [] : currentItems.slice(0, visibleCount),
-  );
-  const hasMoreItems = $derived(
-    activeTab === "collections" ? false : visibleCount < currentItems.length,
-  );
-
-  // Reset the infinite-scroll window whenever the view or filters change
-  $effect(() => {
-    activeTab;
-    searchQuery;
-    filterStatus;
-    sortBy;
-    selectedGenres;
-    fromYear;
-    toYear;
-    minRating;
-    maxRating;
-    visibleCount = PAGE_SIZE;
-  });
-
-  function handleMediaTypeChange(type: DiscoverMediaType) {
-    activeTab = type === "movie" ? "movies" : type === "tv" ? "tv" : "collections";
-  }
-
-  function handleSortChange(value: string) {
-    if (value === "release_date.desc") sortBy = "year";
-    else if (value === "title.asc") sortBy = "title";
-    else if (value === "size") sortBy = "size";
-    else sortBy = "title";
-  }
-
-  let searchTimer: number | undefined;
-  function handleSearchInput() {
-    // Filtering is derived from searchQuery; the timer is a no-op debounce hook.
-    clearTimeout(searchTimer);
-    searchTimer = window.setTimeout(() => {}, 300);
-  }
-
-  function handleGenreToggle(genre: UnifiedGenre) {
-    const index = selectedGenres.findIndex((g) => g.name === genre.name);
-    if (index >= 0) {
-      selectedGenres = selectedGenres.filter((_, i) => i !== index);
-    } else {
-      selectedGenres = [...selectedGenres, genre];
-    }
-  }
-
-  function handleYearChange() {}
-
-  function handleRatingChange() {}
 
   function handleClearAll() {
+    searchQuery = '';
+    sortBy = 'title';
+    sortDir = 'asc';
+    filterStatus = 'all';
     selectedGenres = [];
-    fromYear = "";
-    toYear = "";
+    fromYear = '';
+    toYear = '';
     minRating = 0;
     maxRating = 10;
-    searchQuery = "";
-    filterStatus = "all";
   }
 </script>
 
@@ -304,70 +170,62 @@
 <div class="library-page">
   <LibraryControlShell
     {activeTab}
-    {filterMediaType}
-    {collections}
-    onMediaTypeChange={handleMediaTypeChange}
-    onSortChange={handleSortChange}
-    onSearchInput={handleSearchInput}
-    onGenreToggle={handleGenreToggle}
-    onYearChange={handleYearChange}
-    onRatingChange={handleRatingChange}
-    onClearAll={handleClearAll}
     bind:sortBy
+    bind:sortDir
     bind:searchQuery
+    bind:filterStatus
     bind:selectedGenres
     bind:fromYear
     bind:toYear
     bind:minRating
     bind:maxRating
-    bind:resolvedGenreIds
-    bind:hasFilter
-    bind:filterStatus
+    onTabChange={handleTabChange}
+    onClearAll={handleClearAll}
   />
 
-  {#if !loading}
+  {#if !library.loading && library.loaded}
     <LibraryStatsStrip
       {activeTab}
-      {seriesStats}
-      {movieStats}
+      series={library.series}
+      movies={library.movies}
       collectionsCount={collections.length}
-      collectionMovieCount={collections.reduce((sum, c) => sum + c.movies.length, 0)}
+      {collectionMovieCount}
     />
   {/if}
 
-  {#if loading}
+  {#if library.loading && !library.loaded}
     <div class="loading-state">
-      <div class="pulse-ring"></div><span>SYNCING LIBRARY DATA...</span>
+      <div class="pulse-ring"></div>
+      <span>SYNCING LIBRARY DATA...</span>
     </div>
-  {:else if !hasLibrary}
+  {:else if isDisconnected}
     <div class="loading-state">
-      <span class="material-icons" style="font-size: 48px; opacity: 0.15;">link_off</span><span
-        >SONARR/RADARR NOT CONNECTED</span
-      >
+      <span class="material-icons disconnect-icon">link_off</span>
+      <span>SONARR/RADARR NOT CONNECTED</span>
     </div>
-  {:else if (activeTab === "tv" && seriesError) || ((activeTab === "movies" || activeTab === "collections") && moviesError)}
+  {:else if library.error && currentItems.length === 0}
     <ErrorState
       title="Library data unavailable"
-      message={(activeTab === "tv" ? seriesError : moviesError) ?? undefined}
+      message={library.error}
       showRetry
-      onRetry={loadLibrary}
+      onRetry={loadCurrentTab}
     />
   {:else}
     <div class="content-wrapper">
-      {#if activeTab === "collections"}
-        <LibraryCollectionsGrid {collections} />
+      {#if activeTab === 'collections'}
+        <LibraryCollectionsGrid collections={collections} />
       {:else}
         <div class="media-grid">
-          {#each visibleItems as item (item.id)}
+          {#each visibleItems as item (item.library_id)}
             <MediaCard
-              {item}
-              type={activeTab === "tv" ? "series" : "movie"}
-              {viewMode}
-              disableTopStatusBar={activeTab === "tv"}
+              item={fromLibraryItem(item)}
+              viewMode="grid"
+              showStatusBar={activeTab !== 'tv'}
             />
           {:else}
             <div class="empty-state">
-              <span class="material-icons">search_off</span><p>No items found</p>
+              <span class="material-icons">search_off</span>
+              <p>No items found</p>
             </div>
           {/each}
         </div>
@@ -392,22 +250,27 @@
     width: 100%;
     max-width: 100%;
   }
+
   .library-page * {
     min-width: 0;
   }
+
   .scroll-sentinel {
     display: flex;
     justify-content: center;
     padding: var(--cui-space-lg);
   }
+
   .content-wrapper {
     padding: var(--cui-space-sm) var(--cui-space-md) var(--cui-space-lg);
   }
+
   .media-grid {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: var(--cui-space-md);
   }
+
   .loading-state,
   .empty-state {
     display: flex;
@@ -416,37 +279,65 @@
     justify-content: center;
     gap: var(--cui-space-sm);
     min-height: 40vh;
-    color: var(--cui-text-tertiary);
+    color: var(--cui-text-tertiary, #6b7280);
     text-align: center;
   }
+
+  .loading-state span {
+    font-size: var(--cui-text-xs, 0.65rem);
+    font-weight: 800;
+    letter-spacing: 0.15em;
+    opacity: 0.5;
+  }
+
+  .disconnect-icon {
+    font-size: 48px;
+    opacity: 0.15;
+  }
+
   .pulse-ring {
     width: 24px;
     height: 24px;
-    border-radius: var(--cui-radius-full);
-    border: 2px solid color-mix(in srgb, var(--cui-score-elite) 18%, transparent);
-    border-top-color: var(--cui-score-elite);
-    animation: spin var(--cui-duration-slow) linear infinite;
+    border-radius: var(--cui-radius-full, 999px);
+    border: 2px solid
+      color-mix(in srgb, var(--cui-secondary, #34d399) 18%, transparent);
+    border-top-color: var(--cui-secondary, #34d399);
+    animation: spin var(--cui-duration-slow, 1s) linear infinite;
   }
+
   @keyframes spin {
     to {
       transform: rotate(360deg);
     }
   }
+
   @media (max-width: 1024px) {
     .media-grid {
       grid-template-columns: repeat(4, minmax(0, 1fr));
     }
   }
+
   @media (max-width: 768px) {
     .library-page {
-      padding-bottom: calc(var(--cui-mobile-bottom-nav-height) + var(--cui-mobile-safe-area-bottom));
+      padding-bottom: calc(
+        var(--cui-mobile-bottom-nav-height, 56px) +
+        var(--cui-mobile-safe-area-bottom, 0px)
+      );
     }
+
     .media-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: var(--cui-space-sm);
     }
+
     .content-wrapper {
       padding: var(--cui-space-sm);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pulse-ring {
+      animation: none;
     }
   }
 </style>

@@ -68,6 +68,11 @@ pub async fn build(config: &ServerConfig) -> Result<App, CoreError> {
     let store = Store::open(&config.data_dir).await?;
     let key = SecretKey::load(&config.data_dir)?;
     let services = Arc::new(config_services_on(store.clone(), key.clone(), demo_enabled()).await?);
+    super::qbit_tasks::start(
+        &supervisor,
+        Arc::clone(&services.registry),
+        Arc::clone(&services.bus),
+    );
     start_health_checks(&supervisor, Arc::clone(&services.health));
     let engine = start_engine(&supervisor, &services)?;
     let acquisitions = start_acquisitions(&supervisor, &store, &services, engine);
@@ -92,12 +97,41 @@ pub async fn build(config: &ServerConfig) -> Result<App, CoreError> {
         )
         .with_registry(Arc::clone(&services.registry)),
     );
+    // M5-5: the library API reads through the same managers import uses.
+    let library = {
+        let managers = services.registry.library_managers();
+        (!managers.is_empty()).then(|| {
+            Arc::new(flasharr_core::app::library::LibraryService::new(
+                flasharr_core::app::library::LibraryParts {
+                    libraries: managers,
+                    acquisitions: Arc::new(SqliteAcquisitionRepo::new(store.clone())),
+                    clock: Arc::new(SystemClock),
+                },
+            ))
+        })
+    };
+    // M7-1: the discovery API browses metadata with library state merged in.
+    let discovery = {
+        let metadata = services.registry.metadata_providers();
+        let libraries = services.registry.library_managers();
+        (!metadata.is_empty()).then(|| {
+            Arc::new(flasharr_core::app::discovery::DiscoveryService::new(
+                flasharr_core::app::discovery::DiscoveryParts {
+                    metadata,
+                    libraries,
+                    acquisitions: Arc::new(SqliteAcquisitionRepo::new(store.clone())),
+                },
+            ))
+        })
+    };
     let state = AppState::new(sessions, capabilities())
         .with_config(services)
         .with_auth(auth, client_options)
         .with_acquisitions(acquisitions)
         .with_catalog(catalog)
         .with_searches(searches)
+        .with_library_if(library)
+        .with_discovery_if(discovery)
         .with_tasks(supervisor.clone())
         .with_ws(WsSettings {
             allowed_origins: config.cors_origins.clone(),
@@ -173,6 +207,12 @@ pub async fn config_services_on(
 /// The download engine (task M2-3). Links are refreshed through the registry's
 /// resolvers; its settings follow the `downloads` section; its progress ticker
 /// and settings follower run under the supervisor. Routes arrive with M2-7.
+///
+/// qBittorrent pollers are deliberately **not** started here:
+/// [`super::qbit_tasks::start`] already owns them and reconciles them when the
+/// instances section changes. Starting them in both places gave every instance
+/// two pollers, and only the reconciled one was ever cancelled — so a stale
+/// poller outlived a credential change and kept retrying with the old secret.
 fn start_engine(
     supervisor: &TaskSupervisor,
     services: &ConfigServices,
@@ -199,6 +239,7 @@ fn start_engine(
         follow_settings(follower, settings, bus, token).await;
         Ok(())
     });
+
     Ok(engine)
 }
 
@@ -219,6 +260,23 @@ fn start_acquisitions(
         Arc::clone(&services.registry),
         vec![engine as Arc<dyn DownloadClient>],
     );
+    // Every configured manager, so a movie goes to Radarr and a series to
+    // Sonarr even when both are set up.
+    let libraries = services.registry.library_managers();
+    let import = if libraries.is_empty() {
+        None
+    } else {
+        Some(Arc::new(
+            flasharr_core::app::import::service::ImportService::new(
+                flasharr_core::app::import::service::ImportParts {
+                    repo: Arc::clone(&repo),
+                    libraries,
+                    clock: Arc::new(SystemClock),
+                    bus: Arc::clone(&services.bus),
+                },
+            ),
+        ))
+    };
     let parts = PipelineParts {
         repo,
         providers: Arc::new(providers),
@@ -228,6 +286,7 @@ fn start_acquisitions(
         )),
         bus: Arc::clone(&services.bus),
         clock: Arc::new(SystemClock),
+        import,
     };
     let pipeline = Supervisor::new(parts, PipelineConfig::default());
     let runner = Arc::clone(&pipeline);
@@ -255,9 +314,13 @@ fn plugin_descriptors(
 ) -> Vec<PluginDescriptor> {
     let mut descriptors = vec![
         flasharr_providers::fshare::descriptor(),
+        flasharr_providers::arr::descriptor::sonarr(),
+        flasharr_providers::arr::descriptor::radarr(),
         flasharr_providers::prowlarr::descriptor(),
         flasharr_providers::stremio::descriptor(),
         flasharr_providers::tmdb::descriptor(Arc::clone(&cache)),
+        flasharr_providers::torbox::descriptor(),
+        flasharr_providers::qbittorrent::descriptor(),
         flasharr_providers::tvdb::descriptor(cache),
     ];
     if demo_plugin {
@@ -345,13 +408,15 @@ async fn run_one_sync(
     }
 }
 
-/// Time until the next 01:00 UTC.
+/// Time until the next scheduled catalog sync: 02:00 Vietnam time (UTC+7),
+/// i.e. 19:00 UTC the previous day. Keeps the legacy nightly window.
 fn daily_wait() -> std::time::Duration {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs());
     let secs = secs.unwrap_or(0) % 86_400;
-    let target: u64 = 3_600;
+    // 19:00 UTC = 02:00 ICT (UTC+7) the next calendar day.
+    let target: u64 = 19 * 3_600;
     let remaining = if secs < target {
         target - secs
     } else {
@@ -373,6 +438,9 @@ fn capabilities() -> Vec<String> {
         "acquisitions".to_owned(),
         "catalog".to_owned(),
         "search".to_owned(),
+        "library".to_owned(),
+        "discovery".to_owned(),
+        "torrents".to_owned(),
     ]
 }
 

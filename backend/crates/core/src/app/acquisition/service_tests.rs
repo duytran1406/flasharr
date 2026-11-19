@@ -42,6 +42,9 @@ async fn a_new_link_is_stored_queued_with_a_plan_and_announced() {
             id: created.id.clone(),
             state: AcquisitionState::Queued,
             progress: None,
+            step_index: 0,
+            step_total: 1,
+            fallback_reason: None,
         }]
     );
 }
@@ -187,6 +190,7 @@ fn service_with(handles: fn(&Locator) -> bool) -> AcquisitionService {
         placement: harness.placement.clone(),
         bus: harness.bus.clone(),
         clock: harness.clock.clone(),
+        import: None,
     };
     let supervisor = Supervisor::new(parts, test_config());
     AcquisitionService::new(supervisor, Arc::new(SequentialIds::new("acq")))

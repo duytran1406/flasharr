@@ -2,9 +2,12 @@
 
 pub mod acquisition;
 pub mod auth;
+pub mod discovery;
 pub mod events;
 pub mod import;
+pub mod library;
 pub mod plugins;
 pub mod registry;
 pub mod search;
 pub mod settings;
+pub mod torrents;

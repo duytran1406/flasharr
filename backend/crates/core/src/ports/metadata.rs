@@ -15,7 +15,7 @@ pub struct SeasonInfo {
 }
 
 /// Details of one title.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct MediaDetails {
     pub media: MediaRef,
     pub original_title: Option<String>,
@@ -24,6 +24,12 @@ pub struct MediaDetails {
     pub overview: Option<String>,
     /// Path or key of the poster image, served through the server's image proxy.
     pub poster: Option<String>,
+    /// Path or key of the backdrop image.
+    pub backdrop: Option<String>,
+    /// Release date or first air date, as `YYYY-MM-DD`.
+    pub release_date: Option<String>,
+    pub vote_average: Option<f32>,
+    pub genre_ids: Vec<u32>,
     /// Empty for movies.
     pub seasons: Vec<SeasonInfo>,
 }
@@ -32,19 +38,39 @@ pub struct MediaDetails {
 #[derive(Debug, Clone, PartialEq)]
 pub struct MediaSummary {
     pub media: MediaRef,
+    pub original_title: Option<String>,
+    pub overview: Option<String>,
     pub poster: Option<String>,
+    pub backdrop: Option<String>,
+    /// Release date or first air date, as `YYYY-MM-DD`.
+    pub release_date: Option<String>,
     pub rating: Option<f32>,
+    pub genre_ids: Vec<u32>,
 }
 
 /// What to list on a discover page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiscoverQuery {
     pub kind: MediaKind,
-    /// `trending`, `popular`, or a provider-specific list name.
+    /// `trending`, `popular`, `search`, `similar`, `collection`, or a
+    /// provider-specific list name.
     pub list: String,
     pub genre_ids: Vec<u32>,
     pub year: Option<u16>,
+    /// Free-text search query, used when `list` is `search`.
+    pub query: Option<String>,
+    /// The TMDB id a `similar` or `collection` list belongs to.
+    pub source_id: Option<u32>,
     pub page: u32,
+}
+
+/// The heading of a page that is not one flat list, such as a collection.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PageHeader {
+    pub name: Option<String>,
+    pub overview: Option<String>,
+    pub poster: Option<String>,
+    pub backdrop: Option<String>,
 }
 
 /// One page of a list.
@@ -53,6 +79,8 @@ pub struct Page<T> {
     pub items: Vec<T>,
     pub page: u32,
     pub total_pages: u32,
+    /// Only a collection fills this in.
+    pub header: Option<PageHeader>,
 }
 
 /// One configured metadata provider.

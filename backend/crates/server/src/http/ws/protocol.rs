@@ -10,10 +10,13 @@ use flasharr_core::domain::{
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::http::dto::EventDto;
+use crate::http::dto::{
+    torrents::{TorrentListQuery, ViewFrameDto},
+    EventDto,
+};
 
 /// What the browser sends.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[ts(export)]
 pub enum ClientMessage {
@@ -27,12 +30,27 @@ pub enum ClientMessage {
     },
     /// Stop receiving a topic.
     Unsubscribe { topic: String },
+    /// Register or replace a filtered view over a topic's data. The server
+    /// recomputes the window on every tick and pushes only rows inside it.
+    View {
+        topic: String,
+        /// Boxed: the query is much larger than the other message payloads;
+        /// boxing keeps every variant small. ts-rs emits `TorrentListQuery`
+        /// with its import from the inner type — do not override with
+        /// `#[ts(type = ...)]` or the import is lost.
+        query: Box<TorrentListQuery>,
+        #[serde(default)]
+        #[ts(type = "number")]
+        seq: u64,
+    },
+    /// Drop a previously registered view.
+    Unview { topic: String },
     /// The answer to `ping`.
     Pong,
 }
 
 /// One event within an `events` frame.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct EventItem {
     /// Position in the topic.
@@ -42,7 +60,7 @@ pub struct EventItem {
 }
 
 /// What the server sends.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[ts(export)]
 pub enum ServerMessage {
@@ -63,6 +81,14 @@ pub enum ServerMessage {
     },
     /// Events of this topic were missed: reload its data over HTTP.
     Resync { topic: String },
+    /// A filtered view over a topic's data changed. Carries only the rows
+    /// inside the client's current window plus updated facets/total.
+    TorrentView {
+        topic: String,
+        #[ts(type = "number")]
+        seq: u64,
+        data: ViewFrameDto,
+    },
     /// Answer with `pong`. Two unanswered pings close the socket.
     Ping,
     /// The last client message was not understood. The socket stays open.
@@ -71,6 +97,10 @@ pub enum ServerMessage {
 
 /// The canonical key of a topic name sent by a client, or `None` when it is not
 /// a topic this server publishes.
+///
+/// Torrent topics carry the plugin-qualified client id (`qbittorrent:<id>`),
+/// which itself contains a colon. We split on the *first* colon to get the
+/// namespace, then treat everything after it as the client id.
 pub fn parse_topic(name: &str) -> Option<String> {
     let topic = match name.split_once(':') {
         None => match name {

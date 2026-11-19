@@ -50,6 +50,12 @@
             <td class="title">
               <span>{row.title}</span>
               <span class="source">{row.source}</span>
+              {#if row.stepLabel}
+                <span class="step-chip">{row.stepLabel}</span>
+              {/if}
+              {#if row.fallbackNote}
+                <span class="fallback-note" role="note">{row.fallbackNote}</span>
+              {/if}
               {#if row.error}
                 <span class="row-error" role="alert">{row.error}</span>
               {/if}
@@ -90,6 +96,12 @@
         <span class="title">{row.title}</span>
         <span class="status {row.status.tone}">{row.status.label}</span>
         <span class="source">{row.origin} · {row.source}</span>
+        {#if row.stepLabel}
+          <span class="step-chip">{row.stepLabel}</span>
+        {/if}
+        {#if row.fallbackNote}
+          <span class="fallback-note" role="note">{row.fallbackNote}</span>
+        {/if}
         {#if row.progress !== null}
           <progress max="100" value={row.progress} aria-label="Progress"></progress>
           <span class="percent">{row.progressLabel} · {row.speed}</span>
@@ -193,6 +205,22 @@
   .row-error {
     font-size: 0.72rem;
     color: var(--cui-danger);
+  }
+
+  .step-chip {
+    align-self: flex-start;
+    padding: 0.05rem 0.4rem;
+    border-radius: var(--cui-radius-md);
+    border: 1px solid var(--cui-glass-border);
+    font-size: 0.68rem;
+    color: var(--cui-text-secondary);
+    white-space: nowrap;
+  }
+
+  .fallback-note {
+    font-size: 0.72rem;
+    color: var(--cui-warning, var(--cui-text-secondary));
+    font-style: italic;
   }
 
   .actions {

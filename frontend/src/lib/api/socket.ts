@@ -14,6 +14,8 @@
 import type { ClientMessage } from './generated/ClientMessage';
 import type { EventItem } from './generated/EventItem';
 import type { ServerMessage } from './generated/ServerMessage';
+import type { TorrentListQuery } from './generated/TorrentListQuery';
+import type { ViewFrameDto } from './generated/ViewFrameDto';
 
 /** What a subscriber of one topic is told. */
 export interface TopicHandlers {
@@ -21,6 +23,20 @@ export interface TopicHandlers {
   onEvents(items: EventItem[]): void;
   /** Events were lost: reload this topic's data over HTTP. */
   onResync(): void;
+}
+
+/** What a registered torrent list view is told (spec section 16). */
+export interface ViewHandlers {
+  /** One delta frame for this view's window. */
+  onFrame(frame: ViewFrameDto): void;
+  /** The view's events were lost: reload the window over HTTP once. */
+  onResync(): void;
+}
+
+interface ViewState {
+  query: TorrentListQuery;
+  seq: number;
+  handlers: ViewHandlers;
 }
 
 /** The parts of a browser WebSocket this client uses. Tests provide a fake. */
@@ -73,6 +89,7 @@ const defaultOptions: SocketOptions = {
 export class RealtimeSocket {
   private readonly options: SocketOptions;
   private readonly topics = new Map<string, TopicState>();
+  private readonly views = new Map<string, ViewState>();
   private socket: WebSocketLike | null = null;
   private timer: unknown = null;
   private delayMs: number;
@@ -101,6 +118,33 @@ export class RealtimeSocket {
     };
   }
 
+  /**
+   * Registers a filtered window on a `torrent:<instance>` topic (spec §16).
+   * Call `updateView` when the query changes; `closeView` to stop.
+   */
+  openView(topic: string, query: TorrentListQuery, handlers: ViewHandlers): void {
+    const state: ViewState = { query, seq: 0, handlers };
+    this.views.set(topic, state);
+    this.sendView(topic, state);
+    this.ensureConnected();
+  }
+
+  /** Replaces the query for an open view. The server resets the window. */
+  updateView(topic: string, query: TorrentListQuery): void {
+    const state = this.views.get(topic);
+    if (!state) return;
+    state.query = query;
+    state.seq += 1;
+    this.sendView(topic, state);
+  }
+
+  /** Drops a view and sends unview. No-op if not open. */
+  closeView(topic: string): void {
+    if (!this.views.delete(topic)) return;
+    this.send({ type: 'unview', topic });
+    if (this.topics.size === 0 && this.views.size === 0) this.shutDown();
+  }
+
   private release(topic: string, handlers: TopicHandlers): void {
     const state = this.topics.get(topic);
     if (!state) return;
@@ -108,7 +152,7 @@ export class RealtimeSocket {
     if (state.handlers.size > 0) return;
     this.topics.delete(topic);
     this.send({ type: 'unsubscribe', topic });
-    if (this.topics.size === 0) this.shutDown();
+    if (this.topics.size === 0 && this.views.size === 0) this.shutDown();
   }
 
   private ensureConnected(): void {
@@ -124,13 +168,15 @@ export class RealtimeSocket {
       this.delayMs = this.options.initialDelayMs;
       this.options.onStatus('open');
       for (const [topic, state] of this.topics) this.sendSubscribe(topic, state);
+      // The server forgets views across connections: re-register each one.
+      for (const [topic, state] of this.views) this.sendView(topic, state);
     };
     socket.onmessage = (event) => this.receive(event.data);
     socket.onerror = () => {};
     socket.onclose = () => {
       if (this.socket !== socket) return;
       this.socket = null;
-      if (this.topics.size > 0) this.scheduleReconnect();
+      if (this.topics.size > 0 || this.views.size > 0) this.scheduleReconnect();
       else this.options.onStatus('idle');
     };
   }
@@ -141,7 +187,7 @@ export class RealtimeSocket {
     this.delayMs = Math.min(this.delayMs * 2, this.options.maxDelayMs);
     this.timer = this.options.setTimer(() => {
       this.timer = null;
-      if (this.topics.size > 0) this.connect();
+      if (this.topics.size > 0 || this.views.size > 0) this.connect();
     }, delay);
   }
 
@@ -186,6 +232,9 @@ export class RealtimeSocket {
       case 'events':
         this.onEvents(message.topic, message.items, message.latest);
         return;
+      case 'torrent_view':
+        this.onViewFrame(message.topic, message.data);
+        return;
       case 'resync':
         this.onResync(message.topic);
         return;
@@ -210,10 +259,23 @@ export class RealtimeSocket {
   }
 
   private onResync(topic: string): void {
+    const view = this.views.get(topic);
+    if (view) {
+      view.handlers.onResync();
+      return;
+    }
     const state = this.topics.get(topic);
     if (!state) return;
     state.lastSeq = undefined;
     for (const handlers of [...state.handlers]) handlers.onResync();
+  }
+
+  private sendView(topic: string, state: ViewState): void {
+    this.send({ type: 'view', topic, query: state.query, seq: state.seq });
+  }
+
+  private onViewFrame(topic: string, frame: ViewFrameDto): void {
+    this.views.get(topic)?.handlers.onFrame(frame);
   }
 }
 

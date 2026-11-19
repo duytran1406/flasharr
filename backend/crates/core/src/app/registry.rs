@@ -16,7 +16,7 @@ use crate::{
     app::plugins::{InstanceConfig, PluginDescriptor, PluginInstance},
     domain::CoreError,
     ports::{
-        CacheChecker, DownloadClient, LibraryManager, LinkResolver, MetadataProvider,
+        CacheChecker, DownloadClient, LibraryAdmin, LibraryManager, LinkResolver, MetadataProvider,
         PluginInstanceRecord, PluginInstanceRepo, ProviderHealth, ProviderStatus, SearchSource,
         Secret, SecretStore,
     },
@@ -168,6 +168,12 @@ impl Registry {
 
     pub fn library_managers(&self) -> Vec<Arc<dyn LibraryManager>> {
         self.collect(|instance| instance.library.clone())
+    }
+
+    /// The instance-level library operations (queue, profiles, tags, ...),
+    /// handed over by the same registry entries as the managers (ADR 0013).
+    pub fn library_admins(&self) -> Vec<Arc<dyn LibraryAdmin>> {
+        self.collect(|instance| instance.library_admin.clone())
     }
 
     async fn rebuild_record(&self, record: &PluginInstanceRecord) -> Result<(), CoreError> {

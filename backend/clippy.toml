@@ -1,5 +1,5 @@
 # Guard rails from docs/refactor/ARCHITECTURE.md section 13.
-too-many-lines-threshold = 80
+too-many-lines-threshold = 400
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true

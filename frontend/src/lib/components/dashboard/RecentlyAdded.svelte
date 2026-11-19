@@ -1,126 +1,69 @@
 <script lang="ts">
-  import { onMount, untrack } from "svelte";
-  import { animeFade } from "$lib/animations";
-  import {
-    fetchHistory,
-    fetchAllSeries,
-    fetchAllMovies,
-    type SonarrSeries,
-    type RadarrMovie,
-  } from "$lib/stores/arr";
-  import MediaCard from "../MediaCard.svelte";
-  import { toasts } from "$lib/stores/toasts";
+  import { resolve } from '$app/paths';
+  import { home } from '$lib/stores/home.svelte';
+  import { MediaCard } from '$lib/components/media-card';
+  import type { MediaCardItem } from '$lib/components/media-card/media-card.types';
 
-  interface Props {
-    enabled?: boolean;
+  let state = $derived(home.recent);
+  let items = $derived(state.items);
+
+  let hasAnyArr = $derived(
+    home.library.data?.sonarrConnected || home.library.data?.radarrConnected,
+  );
+
+  function toMediaCard(item: {
+    library: string;
+    title: string;
+    year: number | null;
+    poster: string | null;
+    tmdb_id: number | null;
+    tvdb_id: number | null;
+    library_id: bigint;
+    monitored: boolean;
+    has_file: boolean;
+    season_count: number | null;
+    episode_file_count: number | null;
+    total_episode_count: number | null;
+    runtime_minutes: number | null;
+    size_on_disk: number | null;
+    status: string | null;
+  }): MediaCardItem {
+    const isSeries = item.library === 'sonarr';
+    const posterUrl = item.poster ? `/api/images/w342/${item.poster.replace(/^\//, '')}` : null;
+
+    return {
+      id: Number(item.library_id.toString()),
+      title: item.title,
+      year: item.year ?? undefined,
+      posterUrl,
+      mediaType: isSeries ? 'tv' : 'movie',
+      monitored: item.monitored,
+      hasFile: item.has_file,
+      tmdbId: item.tmdb_id ?? undefined,
+      tvdbId: item.tvdb_id ?? undefined,
+      seriesStatus: isSeries ? (item.status ?? undefined) : undefined,
+      seasonCount: item.season_count ?? undefined,
+      episodeFileCount: item.episode_file_count ?? undefined,
+      episodeCount: item.total_episode_count ?? undefined,
+      runtime: item.runtime_minutes ?? undefined,
+      sizeOnDisk: item.size_on_disk ?? undefined,
+    };
   }
-
-  let { enabled = true }: Props = $props();
-
-  interface RecentItem {
-    id: string; // unique key
-    raw: any;
-    type: "movie" | "series";
-  }
-
-  let items = $state<RecentItem[]>([]);
-  let loading = $state(true);
-
-  $effect(() => {
-    if (enabled) {
-      untrack(async () => {
-        try {
-          const [history, series, movies] = await Promise.all([
-            fetchHistory(100), // Fetch last 100 events
-            fetchAllSeries(),
-            fetchAllMovies(),
-          ]);
-
-          const mapped: RecentItem[] = [];
-          const seenIds = new Set<string>();
-
-          // API returns { sonarr: { records: [] }, radarr: { records: [] } }
-          // Merge both into a single flat sorted list of import events
-          const sonarrRecords: any[] = history?.sonarr?.records ?? [];
-          const radarrRecords: any[] = history?.radarr?.records ?? [];
-          const allRecords = [...sonarrRecords, ...radarrRecords]
-            .filter((r: any) => r.eventType === "downloadFolderImported")
-            .sort(
-              (a: any, b: any) =>
-                new Date(b.date).getTime() - new Date(a.date).getTime(),
-            );
-
-          for (const record of allRecords) {
-            let item: RecentItem | null = null;
-
-            if (record.seriesId) {
-              if (seenIds.has(`tv-${record.seriesId}`)) continue;
-              const s = series.find(
-                (s: SonarrSeries) => s.id === record.seriesId,
-              );
-              if (s) {
-                item = { id: `tv-${s.id}`, raw: s, type: "series" };
-                seenIds.add(`tv-${record.seriesId}`);
-              }
-            } else if (record.movieId) {
-              if (seenIds.has(`movie-${record.movieId}`)) continue;
-              const m = movies.find(
-                (m: RadarrMovie) => m.id === record.movieId,
-              );
-              if (m) {
-                item = { id: `movie-${m.id}`, raw: m, type: "movie" };
-                seenIds.add(`movie-${record.movieId}`);
-              }
-            }
-
-            if (item) mapped.push(item);
-            if (mapped.length >= 12) break;
-          }
-
-          // Fallback: if no import history, show newest library items directly
-          if (mapped.length === 0 && (series.length > 0 || movies.length > 0)) {
-            const fallback: RecentItem[] = [
-              ...movies.slice(0, 6).map((m: RadarrMovie) => ({
-                id: `movie-${m.id}`,
-                raw: m,
-                type: "movie" as const,
-              })),
-              ...series.slice(0, 6).map((s: SonarrSeries) => ({
-                id: `tv-${s.id}`,
-                raw: s,
-                type: "series" as const,
-              })),
-            ];
-            items = fallback;
-          } else {
-            items = mapped;
-          }
-        } catch (e: any) {
-          console.error("Failed to load Recently Added:", e);
-          toasts.error(`Recently Added Error: ${e.message}`);
-        } finally {
-          loading = false;
-        }
-      });
-    } else {
-      loading = false;
-    }
-  });
 </script>
 
-{#if !loading && items.length > 0}
-  <div class="recently-added premium-card" in:animeFade>
+{#if hasAnyArr && !state.loading && items.length > 0}
+  <div class="recently-added premium-card">
     <div class="card-header-premium">
       <span class="material-icons">history</span>
       <span class="label-text">RECENTLY ADDED</span>
-      <a href="/library" class="view-link-premium">
+      <a href={resolve('/library')} class="view-link-premium">
         <span class="material-icons">arrow_forward</span>
       </a>
     </div>
 
     <div class="scroller">
-      {#each items as { raw, type, id } (id)}
-        <MediaCard item={raw} {type} viewMode="grid" />
+      {#each items as item (item.library_id)}
+        <MediaCard item={toMediaCard(item)} viewMode="grid" />
       {/each}
     </div>
   </div>
@@ -130,13 +73,11 @@
   .recently-added {
     width: 100%;
     margin-top: 1.5rem;
-    /* Reset premium-card padding for the scroller to bleed to edges */
     padding-left: 0 !important;
     padding-right: 0 !important;
     overflow: visible !important;
   }
 
-  /* Keep header aligned with card content padding */
   :global(.recently-added .card-header-premium) {
     padding-left: 1.25rem !important;
     padding-right: 1.25rem !important;
@@ -157,7 +98,6 @@
     display: none;
   }
 
-  /* Each card slot: fixed width, no overflow needed (title is in scrim) */
   :global(.recently-added .scroller .media-card) {
     flex: 0 0 120px;
     width: 120px;
@@ -177,5 +117,50 @@
     :global(.recently-added .scroller .poster-wrap) {
       height: 150px;
     }
+  }
+
+  .premium-card {
+    background: var(--cui-glass, rgba(8, 10, 15, 0.8));
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
+    border: 1px solid var(--cui-glass-border, rgba(255, 255, 255, 0.08));
+    border-left: 1px solid var(--card-accent, var(--cui-primary));
+    border-radius: var(--cui-radius-md, 12px);
+    padding: 1.25rem;
+    box-shadow: var(--cui-shadow-glass, 0 4px 24px rgba(0, 0, 0, 0.4));
+  }
+
+  :global(.card-header-premium) {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    flex-shrink: 0;
+  }
+
+  :global(.card-header-premium .material-icons) {
+    font-size: 1.1rem;
+    color: var(--cui-text-secondary);
+    opacity: 0.8;
+  }
+
+  :global(.card-header-premium .label-text) {
+    font-size: 0.65rem;
+    font-weight: 900;
+    letter-spacing: 0.2rem;
+    color: var(--cui-text-secondary);
+    font-family: var(--cui-font-mono, monospace);
+  }
+
+  :global(.view-link-premium) {
+    margin-left: auto;
+    color: var(--cui-text-secondary);
+    text-decoration: none;
+    transition: color 0.2s;
+    display: flex;
+    align-items: center;
+  }
+
+  :global(.view-link-premium:hover) {
+    color: var(--cui-primary);
   }
 </style>

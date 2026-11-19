@@ -1,6 +1,7 @@
 //! Process startup and shutdown: wiring, the task supervisor, signals.
 
 pub mod demo_plugin;
+mod qbit_tasks;
 pub mod system;
 pub mod tasks;
 pub mod wiring;

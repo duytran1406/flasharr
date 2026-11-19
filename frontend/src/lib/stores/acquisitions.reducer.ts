@@ -59,7 +59,12 @@ function mergeChanged(
   event: Extract<EventItem['event'], { kind: 'acquisition_changed' }>,
 ): AcquisitionDto {
   const progress = mergeProgress(row.progress, event.progress);
-  return { ...row, state: event.state, progress, updated_at: row.updated_at };
+  return {
+    ...row, state: event.state, progress,
+    step_index: event.step_index,
+    step_total: event.step_total,
+    fallback_reason: event.fallback_reason,
+  };
 }
 
 /** One row's progress under one event: never decreasing (B-RT-13). */

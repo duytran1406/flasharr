@@ -189,6 +189,9 @@ mod tests {
             id: AcquisitionId::new(id).unwrap(),
             state,
             progress: None,
+            step_index: 0,
+            step_total: 1,
+            fallback_reason: None,
         }
     }
 

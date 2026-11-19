@@ -19,32 +19,59 @@ use crate::{
 impl PlacementStep for Placement {
     /// Places every file found in `downloaded.folder`.
     ///
-    /// No import is requested yet: that needs a library manager (task M5), so for
-    /// now a placed acquisition is complete. Until then `import_needed` is false.
+    /// Requests import only when files were placed and the acquisition has media
+    /// and target metadata. The supervisor checks for a configured manager.
     /// Running again after a crash is safe: files already placed are recognised.
     async fn place(
         &self,
         acquisition: &Acquisition,
         downloaded: &Downloaded,
     ) -> Result<PlacementOutcome, CoreError> {
-        let report = self
-            .run_in(acquisition, Path::new(&downloaded.folder))
-            .await?;
+        let mut placed = acquisition.clone();
+        let content = Path::new(&downloaded.folder);
+        let external = matches!(
+            acquisition.plan.current().map(|step| &step.executor),
+            Some(crate::domain::plan::Executor::External { .. })
+        );
+        let root = if external {
+            let (root, mut files) = self.discover_external(content).await?;
+            for file in &mut files {
+                file.placed_path = placed
+                    .files
+                    .iter()
+                    .find(|old| old.name == file.name)
+                    .and_then(|old| old.placed_path.clone());
+            }
+            placed.files = files;
+            root
+        } else {
+            content.to_path_buf()
+        };
+        let report = self.run_in(&placed, &root).await?;
         match report.outcome() {
             FileResult::Failed => Err(report
                 .first_error()
                 .cloned()
                 .unwrap_or_else(|| CoreError::permanent("The files could not be placed."))),
-            FileResult::Placed | FileResult::NothingToPlace => {
-                let mut placed = acquisition.clone();
+            outcome @ (FileResult::Placed | FileResult::NothingToPlace) => {
                 report.apply_to(&mut placed);
                 Ok(PlacementOutcome {
-                    import_needed: false,
+                    import_needed: outcome == FileResult::Placed && needs_import(acquisition),
                     files: placed.files,
                 })
             }
         }
     }
+}
+
+/// True when a library manager could import this acquisition: it names a title
+/// and the part of it wanted (spec `placement-import.md` rule 13 leaves the
+/// decision to the pipeline, which knows whether a manager is configured).
+///
+/// A download with no media reference or no target — a folder drop, a link the
+/// user pasted — is complete once its files are placed.
+fn needs_import(acquisition: &Acquisition) -> bool {
+    acquisition.media.is_some() && acquisition.target.is_some()
 }
 
 #[cfg(test)]
@@ -85,6 +112,89 @@ mod tests {
         placement
     }
 
+    fn external(mut acq: Acquisition) -> Acquisition {
+        use crate::domain::{
+            ids::ClientId,
+            plan::{Executor, Plan},
+        };
+        acq.files.clear();
+        acq.plan = Plan::new(vec![Executor::External {
+            client: ClientId::new("qbit").unwrap(),
+        }])
+        .unwrap();
+        acq
+    }
+
+    #[tokio::test]
+    async fn external_single_file_content_path_is_placed() {
+        let (fs, placement) = placement();
+        fs.add_file("/downloads/release.mkv", 100);
+        let done = Downloaded {
+            folder: "/downloads/release.mkv".into(),
+        };
+        let outcome = step(&placement)
+            .place(&external(film()), &done)
+            .await
+            .unwrap();
+        assert_eq!(outcome.files[0].placed_path.as_deref(), Some(FILM));
+        assert_eq!(fs.file_size(Path::new("/downloads/release.mkv")), Some(100));
+    }
+
+    #[tokio::test]
+    async fn external_fallback_replaces_old_engine_file_metadata() {
+        let (fs, placement) = placement();
+        fs.add_file("/downloads/release.mkv", 100);
+        let mut acq = external(film());
+        acq.files = film().files;
+        let done = Downloaded {
+            folder: "/downloads/release.mkv".into(),
+        };
+        let outcome = step(&placement).place(&acq, &done).await.unwrap();
+        assert_eq!(outcome.files[0].name, "release.mkv");
+        assert_eq!(outcome.files[0].placed_path.as_deref(), Some(FILM));
+    }
+
+    #[tokio::test]
+    async fn external_missing_or_unsafe_content_path_fails() {
+        let (_fs, placement) = placement();
+        for path in [
+            "/downloads/missing",
+            "/downloads/../outside",
+            "relative/path",
+        ] {
+            let done = Downloaded {
+                folder: path.into(),
+            };
+            assert!(step(&placement)
+                .place(&external(film()), &done)
+                .await
+                .is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn external_directory_content_path_places_nested_episodes() {
+        let (fs, placement) = placement();
+        fs.add_file("/downloads/pack/sub/Show.S01E01.mkv", 100);
+        fs.add_file("/downloads/pack/Show.S01E02.mkv", 200);
+        let acq = external(acquisition(
+            "a1",
+            Some(media(MediaKind::Series, "Show", None)),
+            Some(Target::Season { season: 1 }),
+            &[],
+        ));
+        let done = Downloaded {
+            folder: "/downloads/pack".into(),
+        };
+        let outcome = step(&placement).place(&acq, &done).await.unwrap();
+        assert_eq!(outcome.files.len(), 2);
+        assert!(outcome.files.iter().all(|file| file.placed_path.is_some()));
+        assert_eq!(
+            fs.file_size(Path::new("/downloads/pack/Show.S01E02.mkv")),
+            Some(200)
+        );
+    }
+
     #[tokio::test]
     async fn files_are_found_in_the_folder_the_client_reported() {
         let (fs, placement) = placement();
@@ -93,9 +203,56 @@ mod tests {
             folder: "/elsewhere/a1".to_owned(),
         };
         let outcome = step(&placement).place(&film(), &done).await.unwrap();
-        assert!(!outcome.import_needed);
         assert_eq!(outcome.files[0].placed_path.as_deref(), Some(FILM));
         assert_eq!(fs.file_size(Path::new(FILM)), Some(100));
+    }
+
+    #[tokio::test]
+    async fn missing_library_root_does_not_request_import() {
+        let fs = Arc::new(FakeFileOps::new());
+        fs.add_file("/downloads/a1/f.mkv", 100);
+        let mut settings = config(LinkKind::Move);
+        settings.library.movies_root.clear();
+        let placement = Placement::new(fs, Arc::new(FixedConfig(settings)));
+        let outcome = step(&placement)
+            .place(
+                &film(),
+                &Downloaded {
+                    folder: "/downloads/a1".into(),
+                },
+            )
+            .await
+            .unwrap();
+        assert!(!outcome.import_needed);
+    }
+
+    #[tokio::test]
+    async fn a_placed_title_asks_for_an_import_but_a_bare_link_does_not() {
+        let (fs, placement) = placement();
+        fs.add_file("/downloads/a1/f.mkv", 100);
+        let done = Downloaded {
+            folder: "/downloads/a1".to_owned(),
+        };
+        // A movie with media and target: a library manager must import it.
+        assert!(
+            step(&placement)
+                .place(&film(), &done)
+                .await
+                .unwrap()
+                .import_needed
+        );
+
+        // A download with no media reference is complete once placed (rule 13).
+        let mut bare = film();
+        bare.media = None;
+        bare.target = None;
+        assert!(
+            !step(&placement)
+                .place(&bare, &done)
+                .await
+                .unwrap()
+                .import_needed
+        );
     }
 
     #[tokio::test]

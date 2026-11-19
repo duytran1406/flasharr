@@ -180,6 +180,37 @@ pub async fn fetch_checked(url: &str, policy: &FetchPolicy<'_>) -> Result<Fetche
         .map_err(|_| CoreError::transient("fetch timed out"))?
 }
 
+/// One request, never following it: the address is checked and pinned like a
+/// fetch, and a redirect answers its `Location` instead of a body.
+///
+/// Used to read where an indexer's download url points without downloading
+/// what it points at (B-EMU-NEW-1: a `301 Location: magnet:…` carries the
+/// info hash, and a magnet has no body to fetch).
+pub async fn peek_location(url: &str, policy: &FetchPolicy<'_>) -> Result<Option<Url>, CoreError> {
+    let peek = async {
+        let target =
+            Url::parse(url).map_err(|_| CoreError::invalid("fetch rejected: not a URL"))?;
+        ensure_http(&target)?;
+        let pin = Pin::resolve(&target, policy.allow_private_origin).await?;
+        let response = send(&(target.clone(), pin), policy, true).await?;
+        if !response.status().is_redirection() {
+            return Ok(None);
+        }
+        let location = response
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .and_then(|value| value.to_str().ok())
+            .ok_or_else(|| CoreError::invalid("redirect rejected: no location"))?;
+        target
+            .join(location)
+            .map(Some)
+            .map_err(|_| CoreError::invalid("redirect rejected: bad location"))
+    };
+    tokio::time::timeout(FETCH_TIMEOUT, peek)
+        .await
+        .map_err(|_| CoreError::transient("fetch timed out"))?
+}
+
 async fn fetch_inner(url: &str, policy: &FetchPolicy<'_>) -> Result<Fetched, CoreError> {
     let initial = Url::parse(url).map_err(|_| CoreError::invalid("fetch rejected: not a URL"))?;
     ensure_http(&initial)?;

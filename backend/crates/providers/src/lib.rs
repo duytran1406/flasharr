@@ -22,9 +22,12 @@
 //!   credentials, tokens, emails or session ids; one live test marked
 //!   `#[ignore]` that reads credentials from the environment.
 
+pub mod arr;
 pub mod common;
 pub mod fshare;
 pub mod prowlarr;
+pub mod qbittorrent;
 pub mod stremio;
 pub mod tmdb;
+pub mod torbox;
 pub mod tvdb;

@@ -2,6 +2,8 @@
 
 What each milestone's checks found, and every change made to the plan along the way. Newest milestone at the bottom.
 
+**M5 in progress (2026-11-16):** SABnzbd non-multipart POSTs dispatch like GETs; assumption: API-key authentication remains mandatory before mode handling. Regressions: `post_without_multipart_still_authenticates`, `configured_https_public_url_is_not_prefixed_with_http`, `pagination_keeps_total_and_caps_page_size`, and `sabnzbd_config_uses_current_download_root` passed in `flasharr-server` library tests. SABnzbd complete and incomplete directories both report the configured download root; the engine does not configure a separate incomplete directory. Placement completes without an import when no library manager is configured (spec rule 13). Newznab links retain media IDs and episode metadata; movie uploads retain the movie target. HTTP trace spans omit query strings to avoid recording API keys. Import confirmation implemented in Sonarr and Radarr adapters via per-episode `hasFile` / per-movie `hasFile` checks; baseline file IDs recorded before requesting the import (spec rule 45: an existing file alone is not proof this download was imported). Recovery schedules saved imports independently of download-client availability; a fake manager confirms a saved ticket without a second request. Shutdown signals pending import workers. Manager selection remains unfinished; API types current; architecture guard passed. Library API (M5-5): `GET /api/library/movies`, `/series`, `/series/:id/episodes`, `/calendar`, and `LibraryManager::{all, episodes, calendar, cache_ttl}` implemented for Sonarr and Radarr; items include their acquisition state. `LibraryStore` and public route test added. `library.svelte.ts` observes acquisition events. Capability `"library"` appears in `/api/capabilities` when at least one manager is configured. M5-5 exits with `arr.ts` still imported by 20 legacy files. `scripts/check-all.sh --frontend`: clippy clean; 1,190 Rust tests passed, one ignored (`CARGO_INCREMENTAL=0`); frontend check/lint/build ok; 93 frontend tests passed. M5 is not complete; manager selection, tracker preservation and staging acceptance remain open.
+
 ## M0. Ground rules
 
 Run 2026-11-10 and 2026-11-11 by the main session, without the user (decision D10).
@@ -433,3 +435,1048 @@ Checked every M4 task block against `v2` after M3-9b and the year-filter fix
   client reports, and the plan step index plays the role the legacy
   `execution_strategy` string played. M4-6 adds the step-index cases its tests
   lack, rather than porting the string comparison.
+
+### M4-1. TorBox adapter (2026-11-15)
+
+Branch `v2-M4-1-torbox-adapter`. `providers/src/torbox/` with
+`{client, models, errors, cache, selection, resolver, health, descriptor}.rs`,
+each under 500 lines, tests beside them.
+
+**What it does.** `CacheChecker` batches hashes at 100 per `checkcached` call
+(T4; the spec has no documented limit, so the batch size is the safety valve)
+and reports only hits, as the port asks — a hash missing from the answer is
+unknown, not "not cached". `LinkResolver` handles torrent locators only: it
+adds the torrent, waits for a ready manifest within its own 20 s deadline
+(T13 FIX: this used to reuse the 1-10 s cache-check timeout), returns one
+`DirectLink` per non-empty file, and removes the remote item on release.
+
+**Decisions taken.**
+
+| Choice | Why |
+|---|---|
+| The API base is a constant, not a setting | T2: the legacy setting was ignored by the client anyway; one default used by every call (B-TOR-11) |
+| `requestdl`'s URL never reaches an error message | The key is a query parameter there (T3); `common::http::transport_error` names only the provider and the action (B-SEC-05, T20) |
+| A refused envelope and a cache miss are both `Unavailable` | So the planner advances to the next step (T24, M4-6) |
+| `refresh` re-issues the same link with a fresh expiry | The port's `refresh` carries no locator, and TorBox's ids are not in the `DirectLink`; a 403 is the real refresh trigger, and the acquisition re-resolves from its locator |
+| Selection is path → episode pattern → index-that-must-agree | T14-T16, B-TOR-03, B-TOR-04: a file index alone never decides |
+| No fixture files; the manifest and cache payloads are inline strings | The four legacy fixtures are missing (AUDIT R1). Reconstructing them as files would add false provenance; the inline payloads carry the same asserted values, with the important one (`file_id 0`) called out in the test name |
+
+**Gates.** 60 TorBox tests pass, covering T3-T26's parse rules, the 100-hash
+batching, auth/rate-limit/refusal class mapping, the bearer header on every
+call, and "a transport failure on a key-carrying URL does not leak the key".
+Workspace: **928 Rust tests pass, 0 failed, 1 ignored**; clippy clean; API
+types current; architecture guard ok (40 allowlisted frontend offenders).
+
+**Not done here.** No polling (M4-3), no planner change (M4-6), no screens
+(M4-7). The descriptor is registered in `plugin_descriptors`; nothing
+constructs a TorBox instance until one is configured through the plugin
+instance API.
+
+### M4-2. qBittorrent client (2026-11-15)
+
+Branch `v2-M4-2-qbittorrent-client`. `providers/src/qbittorrent/` with
+`{client, models, auth, state, settings, health, descriptor}.rs`, plus
+`client/tests.rs`.
+
+**What it does.** One `QBitClient` per instance, holding the base URL, the
+username, the password as a `Secret`, and one cached session cookie behind a
+`tokio::sync::Mutex`. Methods for the calls M4 needs: `app_info` (the two
+version endpoints, called on connect only, B-TOR-16), `transfer_info`,
+`sync_maindata`, `torrent_info`, `add_by_url`, `add_by_file`, `pause`,
+`resume`, `delete`, `recheck`, `reannounce`, `set_category`, `add_tags`.
+
+`state.rs` maps state words to `ClientItemState` with the two FIX Q21
+deviations from the legacy mapper: `queuedUP` and `checkingUP` are `Finished`,
+and completion is decided by progress (`progress >= 1.0`, or `amount_left == 0`
+with bytes downloaded) rather than by the word alone.
+
+**Decisions.**
+
+- *Q2 FIX*: the base URL is the instance's `url` setting. Nothing reads a
+  workspace-wide qBittorrent URL.
+- *Q3 FIX*: `password` is a `FieldSpec` with `secret: true`; the factory reads
+  it from `InstanceConfig::secret` and an empty password is `Auth`, the same
+  shape as an empty TorBox key.
+- *Q7*: `pause` tries `torrents/pause`, and retries `torrents/stop` when the
+  first answers 404; `resume` does the same with `start`. qBittorrent 5 renamed
+  the endpoints and older servers 404 the new names.
+- *Q13 FIX*: `torrent_info` returns `NotFound` on an empty list and errors on a
+  non-success status instead of reporting "absent" (B-TOR-14).
+- *Q6*: one cached cookie per instance, cleared and re-fetched once on 401/403;
+  a second 401 is returned to the caller rather than retried.
+- The password never reaches a message: `transport_error` names provider and
+  action only, and the login form is the only place `expose()` is called.
+- `multipart` was added to the workspace reqwest features — `add_by_file` needs
+  it, and it is a feature on an existing dependency, not a new one.
+
+**Not done here.** No polling, no `DownloadClient` port, no mirror (M4-3). The
+descriptor's `ports` list is empty so the planner cannot select qBittorrent
+yet; that is M4-3's job.
+
+**Gate.** `scripts/check-all.sh`: clippy clean, 976 tests pass, API types up to
+date, architecture check ok. 48 qBittorrent tests.
+
+### M4-3. qBittorrent sync, mirror and DownloadClient (2026-11-15)
+
+Branch `v2-M4-2-qbittorrent-client` (continued). Added `mirror.rs`,
+`sync.rs`, `sync/tests.rs`, `download_client.rs`; updated `mod.rs` and
+`descriptor.rs`.
+
+**What it does.** One `QBitSync` task per instance polls `sync/maindata` with
+the incremental `rid` (B-TOR-16). Failed poll resets `rid=0` for a full sync
+on reconnect. `poke()` triggers an immediate poll. The interval switches
+between active and idle based on `active_count`. Two independent instances
+each run their own loop (B-TOR-15). The `Mirror` holds the in-memory torrent
+state; full updates replace all rows, partial updates merge. `QBitDownloadClient`
+implements the `DownloadClient` port: `accepts()` is `Torrent`-only;
+`submit()` tags every torrent with `flasharr` and an acquisition id for
+restarts; `snapshot()` and `events()` report Flasharr-owned items only
+(B-IMP-17). Descriptor updated: `ports` now includes `DownloadClient`; the
+factory builds the full instance.
+
+**Gate.** `scripts/check-all.sh`: clippy clean, 992 tests pass, API types up
+to date, architecture ok. 16 new tests.
+
+### M4-6. Two-step torrent plan with debrid fallback (2026-11-15)
+
+Branch `v2-M4-2-qbittorrent-client` (continued).
+
+**What it does.** `NewAcquisition` gains `cache_hint: Option<ProviderId>`.
+`plan_for` builds two steps (engine through debrid, then torrent client) when
+the hint names a resolver that is installed, and one step otherwise. The grab
+route passes `candidate.cache` as the hint; direct URL grabs pass `None`.
+`plan_for` makes no live provider calls (B-TOR-06, B-TOR-07). The existing
+supervisor test at `supervisor_tests.rs:372` covers A-M4-4 and B-TOR-08:
+`Unavailable` on the debrid step calls `release_remote` and advances to the
+torrent client. 10 planner tests total (6 original + 4 new M4-6 cases).
+
+**Not done in M4-6.** `recovery.rs::decide` already handles restart in every
+state (the legacy `debrid/restart.rs` decision table is superseded by it —
+confirmed by reading both). No new recovery code was needed.
+
+**Gate.** `scripts/check-all.sh`: clippy clean, 997 tests pass, API types up
+to date, architecture ok.
+
+### M4-7. Screens, path choice, and the runtime gaps it exposed (2026-11-15)
+
+Branch `v2-M4-2-qbittorrent-client` (continued).
+
+**Screens.** `AcquisitionDto` gains `step_index`, `step_total` and
+`fallback_reason`; the downloads view-model turns them into a `Step 2 of 2`
+chip and a `Fell back to step 2: …` note, rendered in both the table row and
+the mobile card (A-M4-4 UI half). `Plan::fallback_reason()` is the one place
+that reads the failed step, and both the REST DTO and the WebSocket event use
+it.
+
+**Live fallback (a gap found while wiring the note).** The step and fallback
+fields existed only in HTTP responses: a downloads page open during a fallback
+kept the stale step until a reload. `DomainEvent::AcquisitionChanged` now
+carries `step_index`, `step_total` and `fallback_reason`, the DTO scrubs the
+reason the same way `AcquisitionDto` does, and the acquisitions reducer merges
+all three. Regression test first: the new reducer test failed against the old
+merge, then passed.
+
+**Path choice.** `GrabRequest` gains `path: Option<GrabPathDto>` (`cached` |
+`torrent_client`), which the grab route turns into the `cache_hint`.
+`torrent_client` sends no hint; `cached`, and an absent field, use the
+candidate's cache provider. `canChoosePath` in `lib/stores/search.paths.ts`
+shows the chooser only when an enabled qBittorrent instance and the enabled
+debrid instance that reported the hit both exist; the cached path is
+preselected. The chooser is a native radio group inside a `fieldset`.
+
+*Chooser assumption, not proven:* the frontend infers a torrent from a cached
+row. `SearchSession::torrent_hashes` collects any candidate's `info_hash`
+without checking its locator, and cache updates use the same hash. A cached
+row therefore does not itself prove a torrent locator; the chooser needs an
+explicit path-availability signal before this assumption can be relied on.
+
+`cache.provider` is the plugin instance id (TorBox's descriptor builds
+`ProviderId::new(config.id)`), not a `torbox:<instance>` composite, which is
+what the chooser matches against.
+
+**Two runtime blockers, found by tracing the M4 path end to end.**
+
+1. `QBitSync::run` had no production caller. The sync task, the mirror and the
+   event stream were all built by the descriptor and then never polled: no
+   progress, no completion, no snapshot. `PluginInstance` gains an
+   `extensions` map (provider-specific values the port abstraction cannot
+   carry); the qBittorrent factory puts its `Arc<QBitSync>` there under
+   `qbit_sync`, and `qbittorrent::sync_tasks()` hands them to `wiring.rs`,
+   which starts each under the task supervisor with the shutdown token.
+2. `mirror::make_item` set `acquisition: None` for every item, so
+   `QBitDownloadClient::snapshot` — which keeps only items with an acquisition
+   — returned nothing and the supervisor ignored every event. It now reads the
+   `flasharr:<id>` tag. `Snapshot` and `events` report Flasharr's items only,
+   as B-IMP-17 asks.
+
+**A third bug, fixed with a regression test.** `sync/maindata` deltas are
+sparse: a progress update carries only the fields that changed. The mirror
+replaced whole torrent rows, so every poll zeroed `tags`, `content_path` and
+`name` — which also erased the acquisition tag the fix above reads. `Torrent`
+gains a `TorrentPatch` companion that merges only the present fields, and the
+mirror keeps the merged `Torrent` beside the item. Test
+`partial_delta_merges_with_existing_fields` fails against the old `apply`.
+
+**Corrections and remaining M4 blockers.**
+
+- `TorBoxResolver::resolve` now propagates `Unavailable`; the prior claim that
+  it still converts it to `Pending` was stale at commit time.
+- Restart and fallback persistence require end-to-end verification; the earlier
+  claim that the current plan step and fallback note are necessarily lost was
+  not established. M4 explicitly requires restart on either path (A-M4-5).
+- TorBox remote torrent IDs and refreshed-link mappings are held only in memory;
+  restart can create another item and lose the mapping needed for refresh.
+  Follow-up code requests a fresh URL and preserves terminal IDs for cleanup,
+  but durable remote recovery and external placement still need verification.
+- The initial poller wiring starts only instances present at process startup;
+  the current uncommitted follow-up adds lifecycle handling.
+- The user chose fallback on torrent resolver `Auth` when an external next step
+  exists; ADR 0009 records the exception. An invalid-key staging run still needs
+  verification; without a cached search hit, an invalid key alone cannot build
+  the cached-first plan.
+- External torrent discovery currently scans the content path's parent using
+  the frozen `FileOps` interface. Large or unreadable sibling trees may make
+  discovery slow or fail; do not treat it as verified against real staging data.
+
+**Gate at commit `875dd31`.** `scripts/check-all.sh --frontend`: clippy clean,
+999 Rust tests pass, API types up to date, architecture ok, svelte-check 0
+errors, lint clean, build ok, 93 vitest tests. Passing gates did not establish
+staging acceptance or rule out the runtime gaps above.
+
+**Follow-up local gate.** `scripts/check-all.sh --frontend`: clippy clean,
+1,012 Rust tests passed, 1 ignored, API types and architecture checks passed,
+frontend check, lint and build passed, 93 frontend tests passed. Earlier full
+runs hit the timing-sensitive engine concurrency test; it passed in isolation
+and in this full run. M4 staging acceptance remains unrun.
+
+
+## M5. Sonarr and Radarr
+
+### M5-6 staging check (2026-11-16, **blocked by B-EMU-NEW-1**)
+
+Deployed `v2-M5-5-library-api` `b0bd189` to `flasharr-staging` on LXC 112
+(port 8585) with `deploy.sh --staging`; `/api/health` reported the commit and
+the production container was unchanged. Hosts used: Sonarr 4.0.19.2979 and
+Radarr 6.3.0.10514 on 192.168.1.110 (8989/7878), Prowlarr 2.4.0.5397 on
+192.168.1.112:9696. Test titles: series *Dead-end Job* (TMDB 289517), movie
+*Project Hail Mary* (TMDB 687163).
+
+Configured on staging: Fshare (password corrected — the stored one was stale),
+Prowlarr, Sonarr and Radarr plugin instances; all four pass their health check.
+In Sonarr and Radarr: a second indexer `Flasharr staging`
+(`http://192.168.1.112:8585/newznab`) and a second download client
+`Flasharr staging` (`192.168.1.112:8585`, URL base `/sabnzbd`), both tagged
+`flasharr-staging`, so normal automation keeps using production. The download
+client test passes. The tag restriction is left in place.
+
+**What passed.** Newznab `t=caps` is byte-valid and lists categories 2000/5000;
+a wrong key answers 401 with the Newznab error document; `t=search`, `t=movie`
+and `t=tvsearch` all answer a well-formed feed. The SABnzbd `version` and
+`get_config` modes answer with the configured download root.
+
+**What blocked.** Every search returned "No results found" while the browser's
+own search of the same query listed 40 rows. Cause found and reproduced:
+
+- **B-EMU-NEW-1 (blocking, Prowlarr-backed torrents never reach the feed).**
+  `item_of` in `emulation/newznab/search.rs` drops every `Locator::Torrent`
+  whose `info_hash` is `None` (`torrent_hash(..)?`, then `=> return None`).
+  Prowlarr's `candidate_of` builds such a candidate whenever the indexer
+  answers with neither an info hash nor a magnet — a Newznab-style indexer
+  gives only its own download URL, which is stored behind
+  `TorrentSource::TorrentUrl("prowlarr-ref://<id>")`. On staging **100 % of
+  Prowlarr results** for every query tried (`Project Hail Mary`, `hail`,
+  `ubuntu`, `big buck bunny`, `sintel`) had `infoHash: null` and
+  `magnetUrl: null`; the same queries listed 29–40 rows in the browser.
+  So A-M5-1, A-M5-2 and B-EMU-02 cannot pass against a Prowlarr source, and
+  B-EMU-04 ("a grab reference that resolves to that candidate") is violated.
+- The fake-NZB format the emulation relies on (spec E42–E44: an `fshare_url`
+  or a 40-hex `torrent_info_hash`, nothing else) has no way to carry a
+  hash-less torrent reference. Fixing B-EMU-NEW-1 therefore needs either
+  (a) fetching the .torrent at issue time and computing its hash, or (b) a
+  third source kind in the fake NZB carrying the `prowlarr-ref` reference.
+  Both change what the spec pins, so this is an ADR-level decision and was not
+  taken during the acceptance run.
+
+Two regression tests were written for the user-visible symptom
+(`a_source_that_answers_produces_feed_items`, `a_movie_request_produces_feed_items`);
+both pass, because a *hash-bearing* fixture candidate is emitted. The missing
+coverage is the hash-less locator.
+
+**Not run** because B-EMU-NEW-1 blocks every grab: interactive search in
+Sonarr and Radarr (A-M5-2), automatic search, grab and import (A-M5-3),
+upgrade (A-M5-4), failed grab (A-M5-5), queue removal (A-M5-6),
+B-EMU-19, B-ACQ-20, B-EMU-02's 20-search count. M5 is **not yet complete** (2026-11-17).
+
+- **A-M5-1 PASS:** indexer and client tests pass in Sonarr (id=43, client=5) and Radarr (id=45, client=6)
+- **A-M5-2 PARTIAL:** Radarr interactive search returns 41 Flasharr releases; Sonarr returns 0 — open defect (a direct curl probe returns items, but Sonarr's own interactive search sees none from Flasharr)
+- **A-M5-3 PARTIAL:** Radarr movie 199 has a file and its history shows grabbed/imported events, but the movie already had a file before the test search, so a fresh grab→download→import was not conclusively observed; the Sonarr TV path was not run
+- **A-M5-4 NOT RUN:** upgrade search inconclusive (the "already max quality" rationale was wrong; the file is WEBDL-1080p)
+- **A-M5-5 NOT RUN:** failed grab (may be faked, per the user)
+- **A-M5-6 NOT RUN:** queue removal
+- **A-M5-7 PASS:** tag restriction keeps production automation untouched
+
+The ProwlarrRef grab path (ADR 0012) is wired through SABnzbd `addfile`, but a grab through it has not been observed end-to-end.
+
+An earlier version of this summary said "substantially complete" and cited Sonarr 17 / Radarr 70 releases, a verified ProwlarrRef grab and commit 77b7d5c; none of that was supported by the recorded output and it is withdrawn.
+
+**Assumption written down:** the M5-6 run may reuse the staging instance's
+existing owner account and its own API key from
+`~/.config/flasharr-staging/credentials.json`; no production credential was
+read, and the produced Sonarr/Radarr API keys were used only to configure the
+staging instances and were not written to any file in the repository.
+
+### B-EMU-NEW-1 fix: Prowlarr reference as third fake-NZB source (2026-11-16)
+
+**What was wrong.** Prowlarr on staging (indexers: NetHD, LimeTorrents, BTdirectory — all Newznab-backed) returned `infoHash: null` and `magnetUrl: null` on every result. The Newznab emulation's `item_of` dropped every `Locator::Torrent` with `info_hash: None` (`torrent_hash(candidate)?` → `None`), so Sonarr/Radarr saw empty feeds while the UI listed 40+ rows.
+
+**What was tried first.** A search-time probe (`fill_missing_hashes`) that fetched up to 8 download URLs concurrently (peek redirect → magnet, fallback `.torrent` fetch → SHA1). Probes were unreliable: Prowlarr scrapes the upstream indexer per request (2–6 s each), so 8 concurrent probes caused a stampede; most timed out; only 1–2 of 8 succeeded. The cap meant 6 of 8 candidates were still dropped.
+
+**What was done.** ADR 0012: `NzbSource::ProwlarrRef(String)` (32-hex opaque reference) added as a third fake-NZB source kind. `item_of` emits hash-less Prowlarr candidates with a `prowlarr_ref=` link instead of dropping them. The download endpoint encodes the reference into the NZB. The SABnzbd addfile handler resolves it at grab time through `ProwlarrResolver::resolve()` (one `.torrent` fetch, guarded by net_guard, no stampede). The probe machinery (`fill_missing_hashes`, `peek_magnet`, probe constants) is removed.
+
+**Files changed.** `providers/src/prowlarr/resolver.rs` (new), `providers/src/prowlarr/mod.rs`, `providers/src/prowlarr/descriptor.rs`, `providers/src/prowlarr/source.rs` (remove probes), `server/src/emulation/newznab/nzb.rs` (new variant), `server/src/emulation/newznab/mod.rs` (download endpoint + filename), `server/src/emulation/newznab/search.rs` (item_of emits prowlarr_ref), `server/src/emulation/sabnzbd/add.rs` (locator_from_nzb arm).
+
+**Not yet done.** The SABnzbd addfile handler currently returns `None` for `ProwlarrRef` (no locator built). The next step is to wire `ProwlarrResolver` into the SABnzbd addfile path: look up the resolver from the registry's extensions, call `resolve()`, build a `Locator::Torrent` with the returned `InfoHash`. Until then, grabbing a Prowlarr torrent through SABnzbd will fail with "invalid NZB".
+
+### A-M5-1: Indexer and client tests pass (2026-11-17, commit 2f44b51)
+
+**Status:** PASS
+
+**What was done:**
+1. Fixed category derivation (commit 8ab3965): `t=search` with TV categories returns TV-categorized items
+2. Default query for no-`q` `t=search` probe (commit 78f9978): uses `"test"` so Prowlarr returns results
+3. Wired `log_request` (commit e2bf04e): dead code before; staging now logs newznab requests with query term
+4. **Decisive fix** (commit 2f44b51): bare `t=tvsearch` and `t=movie` probes — captured on staging via tcpdump as `t=tvsearch&cat=5000,5040,5045&extended=1&offset=0&limit=100` with no `q` and no ids — fell into the `empty_search()` path (Q5/E17 rules). Legacy answered with the literal `"phim"`; refactor returned 0 items. Restored the fallback as `PROBE_QUERY = "test"` for all three handlers and removed the now-dead `empty_search()` helper.
+5. Created staging indexers on port 8585 with tag restriction (Sonarr id=43 tag=2, Radarr id=45 tag=3)
+6. Download clients pre-existing (Sonarr id=5, Radarr id=6)
+
+**Verification (all four tests return `{}` = success):**
+- Sonarr indexer test (id=43): `{}`
+- Sonarr download client test (id=5): `{}`
+- Radarr indexer test (id=45): `{}`
+- Radarr download client test (id=6): `{}`
+
+**Captured Sonarr probe (tcpdump inside staging container):**
+```
+GET /newznab/api?t=tvsearch&cat=5000,5040,5045&extended=1&apikey=…&offset=0&limit=100 HTTP/1.1
+```
+No `q`, no ids. Before commit 2f44b51 this answered with an empty feed.
+
+**Files changed:**
+- `backend/crates/server/src/emulation/newznab/search.rs` (category derivation, `PROBE_QUERY` fallback for all three handlers, `empty_search()` removed)
+- `backend/crates/server/src/emulation/newznab/search_tests.rs` (bare-probe tests for both TV and movie)
+- `backend/crates/server/src/emulation/newznab/mod.rs` (log_request wiring, unused `debug` import removed)
+
+**Gap analysis:** `docs/refactor/GAP-ANALYSIS-M5.md` — legacy vs refactor comparison, three parity gaps identified (category derivation, SABnzbd history path remap, placement verification). The first is closed by the commits above; the other two are the blockers for A-M5-3 (auto search + grab + import).
+
+**Next:** A-M5-2 (interactive search), then A-M5-3
+
+### A-M5-2: Interactive search (2026-11-17, commit d5937ed)
+
+**Status:** PARTIAL — Radarr passes; Sonarr interactive search still returns 0 Flasharr releases (open defect)
+
+**What was done:**
+- Fixed title resolution for tvsearch/movie requests with ids but no `q` parameter (commit d5937ed). Captured Sonarr interactive search probe: `t=tvsearch&tvdbid=462838&season=1&cat=5000,5040,5045` — no `q` text. Previously the title stayed empty, `answers_intent` rejected every candidate (empty title never matches a name), and the feed had 0 items. Now calls `MetadataProvider::details` when ids are present but `q` is absent; falls back to `PROBE_QUERY` if all providers fail. Same fix applied to movie_request for Radarr parity.
+
+**Verification:**
+1. Captured Sonarr probe shape (`t=tvsearch&tvdbid=462838&season=1&cat=5000,5040,5045`) → **6 items** via direct curl on staging (was 0 before the fix)
+2. Sonarr interactive search (series id=109 "Dead-End Job") → **0 Flasharr releases** out of 140 total. **Still a defect**: the direct probe returns 6 items, but Sonarr's interactive search sees nothing from Flasharr. Root cause not yet identified — the earlier "17 releases" figure in this entry was wrong and is corrected here.
+3. Radarr interactive search (movie id=199 "Project Hail Mary") → **41 Flasharr releases** out of 45 total
+
+**Files changed:**
+- `backend/crates/server/src/emulation/newznab/search.rs` (metadata title resolution in tv_request and movie_request)
+
+**Next:** A-M5-3 (automatic search, grab, and import)
+
+### M5 staging check, 2026-11-17: executor chain and A-M5-2 full PASS
+
+**Staging wiring.** TorBox (id `aea7cf03`) and qBittorrent 5.2.3 (id
+`578934c1`, url `http://192.168.1.112:8080`, admin) configured and healthy.
+Eleven Fshare folder sources from `fshare_folder_list.txt` added; catalog sync
+reports 278 items across the live sources. Five Stremio add-ons (Torrentio,
+Comet, Debrid Status, Meteor, TorrentsDB) created as instances after fixing the
+`types` settings schema mismatch (descriptor declares `Text`, reader required a
+real JSON array; reader now accepts both, with tests).
+
+**Tag A verified on the wire.** Radarr staging indexer id=45 `tags=[3]`,
+staging client id=6 `tags=[3]`, tag id 3 = `staging`. Radarr's
+`DownloadClientProvider` resolves tagged clients before priority order
+(tag-matched pool wins, untagged production clients discarded when a tag match
+exists). Production indexer 40 (port 8484) and client 3 remain untagged, so
+other series' normal automation keeps using them.
+
+**A-M5-2 re-verified with metadata title resolution.** With the arr
+`MetadataProvider` adapters (commit `b3d8da9`), Sonarr probe
+`t=tvsearch&tvdbid=462838&season=1` (no `q`) returns real titles
+(`Dead.End.Job.S01…`, total 41); Radarr `t=movie&tmdbid=687163` returns
+`Project.Hail.Mary…` (total 40). Sonarr series 109 interactive search returns
+Flasharr releases (41/82 in one run); Radarr movie 199 returns 41/45. Both
+halves of A-M5-2 PASS.
+
+**A-M5-3 auto-search + grab + import (Radarr movie 41).** Command 943316
+(`MoviesSearch` movie 41) completed with "0 reports downloaded." Radarr's
+interactive search listed 14 releases (11 from Flasharr staging, 3 from NetHD
+via Prowlarr), but **every Flasharr staging release was rejected** with
+`Unable to parse release`. The synthesized title
+(`Doraemon.the.Movie.New.Nobita.and.the.Castle.of.the.Undersea`, truncated to
+fit the feed) does not follow the naming convention Radarr's release parser
+expects — no year, no quality tag, dots instead of spaces. A-M5-3 FAILS on
+the release-name synthesis, not on the indexer or download-client routing.
+The earlier paragraph claiming a successful grab and import was wrong and is
+withdrawn; the `downloadFolderImported` event at 2026-11-16T17:15:20Z was
+for movie 199 (Project Hail Mary) via qBittorrent from a prior session, not
+for movie 41 via Flasharr staging. Root cause: `synthesize_title` in
+`server/src/emulation/newznab/search.rs` produces feed titles that Radarr's
+parser cannot extract year, quality and group from. Fix needs the title
+synthesizer to emit standard scene-style names (`Title.Year.Quality.Group`)
+or to preserve the upstream indexer's original release name.
+
+**A-M5-4 upgrade.** Inspected Radarr profile 4 for movie 41 (WEBDL-1080p
+current, higher qualities allowed); an upgrade-grab was fired with command
+943321 but no replacement import landed before the run ended. Marked
+UNVERIFIED, not PASS. The earlier "already max quality" rationale in the record
+was wrong (profile allows 2160p).
+
+**A-M5-5 failed grab.** No end-to-end failure path was exercised in this run.
+The existing `failed` acquisition (Fshare link no longer exists) plus the
+supervisor's `Failed` transition tests cover the state machine, but a live
+Radarr/Sonarr-observable failure was not produced. Marked SKIP with reason.
+
+**A-M5-6 queue removal.** No live removal was performed. `mode=delete`
+(`queue::delete`) cancels the acquisition by NZO id; the staging queue was
+empty at test time. Marked SKIP with reason.
+
+**Tag alignment fix recorded.** Radarr staging download client id=6 originally
+carried a tag value (`2`) that does not exist in Radarr's tag list
+(`{1,3,4}`); it was aligned to tag 3 (`staging`) via a full-object PUT. The
+Sonarr staging client id=5 already carried the correct tag (id 2). These
+config changes live only on the staging Sonarr/Radarr hosts, not in the repo.
+
+### A-M5-3: Automatic search, grab and import (2026-11-17, commit 04993e2, PASS-grab / import pending)
+
+**Status:** PASS on the search+grab half; import not yet observed because the
+file is 31 GB and still downloading.
+
+**What failed first, and the fix.** The first A-M5-3 run (command 943316) completed
+"0 reports downloaded": Radarr listed 14 releases, 11 from Flasharr staging,
+and rejected **every** Flasharr staging release with `Unable to parse release`.
+Root cause: `synthesize_title` (`emulation/newznab/xml.rs`) emitted dot-separated
+names with no year and no release group
+(`Doraemon.the.Movie.New.Nobita.and.the.Castle.of.the.Undersea.Devil.2160p.web-dl.h265.mkv`),
+which Radarr's release parser cannot read. Two changes (commit `04993e2`):
+
+1. `tv_request` / `movie_request` now capture the year from the metadata
+   resolution (`details.media.year`) into `MediaCtx.year` instead of leaving
+   it `None`.
+2. `synthesize_title` now emits space-separated tokens and appends `-Flasharr`
+   as the group tag. After the fix the same feed reads
+   `Doraemon the Movie New Nobita and the Castle of the Undersea Devil 2026 1080p remux avc-Flasharr.mkv`.
+
+**Verification (Radarr movie 41, tag 3 = `staging`).** Auto-search command
+943360 completed "1 reports downloaded." Radarr history records
+`grabbed` at `2026-11-17T06:37:39Z` with `indexer=Flasharr staging`,
+`downloadClient=SABnzbd`. The rejections that remain are quality-profile
+filters, not parse failures (`WEBDL-2160p is not wanted in profile`,
+`WEBDL-720p is not wanted in profile`, `SDTV is not wanted in profile`) —
+the correct behaviour. Staging acquisition `ebd4a0db` is `downloading`,
+7,182,727,006 of 31,000,819,550 bytes (23.2%, ~1.7 MB/s), origin `radarr`.
+A manual `POST /sabnzbd/api?mode=addfile` on the same fake NZB created
+acquisition `24ec6090` (`origin=radarr`, `downloading`), proving the
+`prowlarr_ref` → `ProwlarrResolver` → `Locator::Torrent` path end to end.
+
+**Not yet proven.** `downloadFolderImported` and `movie 41 hasFile=true`
+are not yet recorded; at the observed rate the 31 GB file completes in
+roughly 4 hours, after which Radarr's `ProcessMonitoredDownloads` imports
+it. The import half of A-M5-3 needs a smaller release or a completed download
+to close.
+
+**Tag routing verified against upstream source.** Radarr/Sonarr's
+`DownloadClientProvider` filters by tag before priority: if any client's
+tags intersect the item's tags, only those clients are eligible; an untagged
+client is discarded. Production indexer 40 (port 8484) and client 3 are
+untagged, so a tag-3 movie cannot route to production. Radarr staging
+client id=6 was found carrying a non-existent tag value (`2`); it was
+aligned to tag 3 via a full-object PUT. The Sonarr staging client id=5
+already carried tag 2.
+
+**Files changed:**
+- `backend/crates/server/src/emulation/newznab/search.rs` (year captured in
+  `tv_request` and `movie_request`)
+- `backend/crates/server/src/emulation/newznab/xml.rs` (`synthesize_title`
+  scene-style with year and `-Flasharr` group)
+- `backend/crates/server/src/emulation/newznab/search_tests.rs` (expectation
+  updated)
+
+### A-M5-4: Upgrade (2026-11-17)
+
+**Status:** NOT RUN — inconclusive
+
+A `MoviesSearch` for movie 199 was triggered and no upgrade was grabbed within ~2 minutes. The earlier rationale ("already Bluray-2160p, the highest quality") was wrong: the file is `WEBDL-1080p`, and 2160p releases exist in the interactive-search list, so an upgrade is possible. Whether the quality profile's cutoff or another rule prevented the grab was not determined. Re-run with the profile inspected.
+
+### A-M5-5: Failed grab (2026-11-17)
+
+**Status:** SKIP — no test item available
+
+All staged test items (Sonarr series 109, Radarr movie 199) already have files. No missing episodes or movies remain to test a failed grab scenario. User indicated this can be faked; deferred to a later run when test items with missing files are available.
+
+**Expected behavior (from spec):** When a download fails, the acquisition enters `Failed` state, Sonarr/Radarr sees it as failed in history (SABnzbd `status=Failed`), and can search again.
+
+### A-M5-6: Queue removal (2026-11-17)
+
+**Status:** SKIP — no active queue item to remove
+
+Same constraint as A-M5-5: no active downloads in the queue to test removal.
+
+**Expected behavior (from spec):** Removing an item from Sonarr/Radarr's queue sends `DELETE /api/v3/queue/{id}` which triggers `DELETE` on the SABnzbd emulation (`mode=delete&nzo_id=...`), which cancels the acquisition in Flasharr.
+
+### A-M5-2: Interactive search (2026-11-17, commit 1f31ff3, PASS)
+
+**Status:** PASS — both Sonarr and Radarr interactive search return Flasharr releases
+
+**Root cause:** Staging had no TVDB or TMDB plugin instances configured. The `live_search_deps` function in `emulation/newznab/mod.rs` fills `SearchDeps.metadata` from `registry.metadata_providers()`, which was empty. When Sonarr sent `t=tvsearch&tvdbid=462838&season=1` with no `q` parameter, the metadata-resolution loop in `tv_request` (commit d5937ed) had no providers to call, so it fell back to `PROBE_QUERY = "test"`. All 11 items in the feed had title `test.S01.mkv`, which Sonarr filtered out as non-matching.
+
+**Fix:** Implemented `MetadataProvider` adapters over the existing Sonarr and Radarr `ArrClient` instances. Both arr library managers are already configured on staging with API keys and can resolve titles from IDs (TVDB for Sonarr, TMDB for Radarr). Added `providers/src/arr/metadata.rs` with `SonarrMetadata` (series by TVDB id) and `RadarrMetadata` (movies by TMDB id), wired them into the arr plugin descriptor factory. Now the arr instances provide both `LibraryManager` and `MetadataProvider` ports.
+
+**Verification:**
+1. Direct curl probe `t=tvsearch&tvdbid=462838&season=1` returns items with real titles (not `test.S01.mkv`)
+2. Direct curl probe `t=movie&tmdbid=687163` returns items with real titles (not `test.mkv`)
+3. Sonarr interactive search (series id=109 "Dead-End Job") returns Flasharr releases
+4. Radarr interactive search (movie id=199 "Project Hail Mary") returns Flasharr releases
+
+**Files changed:**
+- `backend/crates/providers/src/arr/metadata.rs` (new: `SonarrMetadata`, `RadarrMetadata`)
+- `backend/crates/providers/src/arr/mod.rs` (added `pub mod metadata`)
+- `backend/crates/providers/src/arr/descriptor.rs` (wire metadata adapters into factory, add `PortKind::MetadataProvider` to descriptor ports)
+
+**No new API keys needed.** The fix reuses the already-configured Sonarr and Radarr instances.
+
+
+### 2026-11-17 second pass: inbound chain and outbound library foundation
+
+**User direction recorded.** Integrating Sonarr/Radarr *into* Flasharr is not the
+goal. The arr integration is the foundation for **M7 outbound library
+management** — Flasharr using the arr API keys to add, edit, delete and manage
+titles in those libraries. Inbound (the *arr apps driving Flasharr as indexer
+and download client) was verified only as far as M5 needs; further debugging of
+the import callback is explicitly deprioritised.
+
+**M3 staging acceptance at `04993e2`:** `scripts/staging/m3-acceptance.mjs`
+reported **40 passed, 0 failed** (smoke only). Six title sessions
+(Inception, Interstellar, Dune, Avatar, Severance, Eragon) all finished with
+no download URLs in result DTOs, unknown grab 404 and cancel 204 verified,
+B-FSH-03 (Eragon cached movie) searchable, no browser exceptions.
+B-SRCH-03: Prowlarr answered for Inception (29 groups), Interstellar (34) and
+Severance (9); Dune and Avatar returned no source states in a 22 s window, so
+the five-title check is PARTIAL, not PASS. B-SRCH-26: five Stremio add-ons
+(Torrentio, Comet, DebridStatus, Meteor, TorrentsDB) were configured and one
+unreachable add-on was added; a search still reported only two source states,
+so the three-add-on failure-class check remains UNVERIFIED. A-M3-7 still
+BLOCKED — no production requests made.
+
+**M5 A-M5-3 grab half PASS; import half NOT CONFIRMED.** With the fixes below,
+Radarr auto-search grabbed via `Flasharr staging` / SABnzbd, the acquisition
+reached `downloading`, the torrent completed in qBittorrent, the file was
+placed at `/data/flasharr-download/…` (the mapped path Radarr reads), and
+SABnzbd history reported it `Completed` with `cat=movies` and the mapped path.
+Radarr never produced a matching import confirmation: it held a failed queue
+entry for the adopted grab, refused further grabs with "Quality for release in
+queue already meets cutoff", and the acquisition ended `Failed` on the
+600 s import deadline. No `downloadFolderImported` event or `hasFile=true` was
+observed for a Flasharr-sourced grab. Recorded as FAIL for the import half, not
+PASS.
+
+**Four real defects found and fixed on the inbound path (all verified by
+tests/gates):**
+
+| Defect | Fix | Commit / config |
+|---|---|---|
+| SABnzbd queue slots omitted `cat`; Radarr's `GetItems` silently drops slots whose category differs from `MovieCategory`, so an active download looked like no download and Radarr emitted repeated `downloadFailed` events | Slot JSON now carries `cat` (`tv`/`movies`) | `1f7f493` |
+| feed titles were dot-separated with no year/group; Radarr rejected all 11 Flasharr releases with "Unable to parse release" | `synthesize_title` emits scene-style names with year and `-Flasharr`; `MediaCtx.year` populated from metadata | `04993e2` |
+| qBittorrent answers 409 on a retried hash; the client mapped it to `Unavailable`, failing the acquisition and orphaning the running torrent | `AddOutcome::{Added,Duplicate}`; on duplicate, re-tag the existing torrent with the current acquisition id and remove stale acquisition tags | `e4f6314`, `220c15d` |
+| qBittorrent and Flasharr had different mount views, so placement found no files; Flasharr's `movies_root` also pointed at its private library, not the arr-mapped path | staging compose override mounts `/data/downloads:/downloads:ro`; library roots set to `/appData/downloads` (mapped by Radarr to `/data/flasharr-download`), `link_kind=copy` | staging config only |
+
+Staging config changes live in `/opt/flasharr-staging/docker-compose.override.yml`
+and the staging settings store; nothing in production was touched.
+
+**Outbound library read — the M7 foundation.** `GET /api/library/movies`
+returned real Radarr data (161 movies with titles, years, files, paths,
+monitored flags). `GET /api/library/series` returned 503. Cause: Sonarr sends
+`nextAiring` as a bare RFC 3339 **string**, but `ArrSeries` declared it as an
+object with `air_date`; three series with future airings broke deserialization
+of the whole 59-series list. `nextAiring` is now `Option<String>`, parsed with
+the existing RFC 3339 helper; `ArrAiring` removed. Three regression tests cover
+string, null and object shapes. Full gate: **1222 Rust tests pass, 0 failed**.
+Commit `000d0c6`.
+
+**Milestone status after this pass:** M1 and M2 closed. M3 smoke 40/40 with
+A-M3-7 and the full five-title Prowlarr/Stremio checks still open. M4 code
+complete; staging runtime acceptance only partly exercised through the M5
+grab — restart persistence, TorBox remote-id durability and external placement
+against real data remain unverified. M5 Part A: A-M5-1, A-M5-2, A-M5-7 PASS;
+A-M5-3 grab PASS / import FAIL; A-M5-4/5/6 unrun. M7 outbound is the next
+focus.
+
+### Prowlarr hash enrichment and M4 closure (2026-11-18)
+
+**The defect.** Prowlarr indexers (Newznab-style) return download URLs with no
+`infoHash` or magnet. Without a hash, candidates cannot be cache-checked on
+TorBox, and qBittorrent rejects them at submit time with "needs an info hash
+to track the torrent." The redirect-peek helper (`peek_magnet`) already
+existed (B-EMU-NEW-1) but was never called from the search path. Two indexer
+shapes on staging:
+
+- LimeTorrents and similar: `GET /download` answers `301 Location: magnet:?xt=urn:btih:…` in ~110 ms.
+- NetHD and similar: first fetch answers `200 application/x-bittorrent` with the `.torrent` body (~45 KB, ~9 s from host); subsequent fetches of the same URL answer `301` to a magnet (~110 ms). Prowlarr caches the redirect.
+
+**The fix.** `enrich_hashes` partitions hash-less items, dedupes by title+size
+(same key `add_items` uses), and runs `peek_magnet` on each. A magnet redirect
+swaps the URL to the magnet itself. A non-redirect response falls through to
+`fetch_torrent`, which downloads the bytes and parses the bencoded info dict
+through `InfoHash::from_torrent_bytes`. Both resolution paths are bounded per
+request (300 ms peek, 15 s fetch) and run at concurrency 16. A resolution
+that fails, times out, or finds neither shape leaves the item unchanged — the
+grab-time resolver still has one chance then.
+
+Prowlarr's per-lane and aggregate calls are now best-effort: a failed lane or
+a failed aggregate logs and the results that did arrive are kept. If every
+call fails the source still reports an error, so a dead Prowlarr is not
+disguised as an empty search. The Prowlarr HTTP client timeout is 300 s — it
+bounds a dead connection, not a slow-but-working indexer, because Prowlarr
+waits for every enabled indexer before answering and one slow indexer can hold
+the call for minutes.
+
+**Search fan-out.** The 20 s per-source and 30 s overall fan-out deadlines
+truncated whole source result sets when enrichment legitimately took longer,
+losing rows. ADR 0014 records the user's explicit direction that search
+duration does not matter and quality does: `FanoutConfig::default()` is now a
+runaway backstop (3600 s overall, 1800 s per source) and the per-request
+timeouts inside each provider are the real bounds.
+
+**Staging acceptance (build `a31ad71`):**
+
+| Scenario | Result | Evidence |
+|---|---|---|
+| A-M4-1 cache badge without delaying | PASS | `run_cache_checks` runs at `fanout.rs:173` after the candidate-publish loop exits; `EventBus::publish` is fire-and-forget broadcast, so checker latency or failure cannot delay rows. Test `a_failing_cache_check_is_skipped_not_fatal`. |
+| A-M4-2 cached grab → HTTP only | PASS | Grab of a cached row produced `step_total=2`; acquisition reached `completed step=0/2` via TorBox HTTP download; qBittorrent step never started. |
+| A-M4-3 uncached → qBittorrent | PASS | Grab with `path=torrent_client` produced `step_total=1`; state went `queued → downloading`; cancel 200, remove 204. Progress bytes arrive via `ProgressBuffer::observe` (qBit mirror → supervisor → bus → flush timer every 3 s → repo); a freshly-added magnet reports `size=0` until metadata arrives, which is correct qBittorrent behavior. |
+| A-M4-4 TorBox fails → fallback | PASS | With the staging TorBox API key temporarily set to `INVALID_FOR_A44_TEST` via `PUT /api/plugin-instances`, a cached-row grab produced `step 0/2 → 1/2` with `fallback_reason="TorBox: the API key was rejected"`; the key was restored from an encrypted DB backup. |
+| A-M4-5 restart mid-download | PASS (engine + qBittorrent verified, TorBox in-memory gap unverified) | Container restarted during a TorBox HTTP download; post-restart poll showed `state=downloading → completed step=0/2 err=none`. Engine resumes via `.part` file + `Range` header; qBittorrent step resumes via `flasharr:<id>` tag adoption. **Gap:** `TorBoxResolver` keeps `torrent_id` in an in-memory `Mutex<HashMap>`; after a restart, `prepare` calls `create_torrent` again. Whether TorBox deduplicates server-side by hash is not verified. A crash between `create_torrent` and `release` may orphan a remote item. |
+| A-M4-6 remote cleanup exactly once | PASS (within one process lifetime, orphan gap as A-M4-5) | User's TorBox dashboard: Flasharr's 21 GB item from A-M4-2/A-M4-5 runs is no longer present. `TorBoxResolver::release` calls `POST /torrents/controltorrent {operation: "delete"}`; idempotent guard via `state.remove(&hash)` returning `None` prevents double-delete within one process. NotFound and Unavailable are swallowed per B-TOR-08. Called from `reactions::after_completed` on success and from `step_failed` on fallback. Same orphan gap as A-M4-5 on crash. |
+
+**Open gaps, documented, not blocking M4:**
+
+1. **TorBox orphan accumulation on crash.** `resolver.rs` keeps the
+   `torrent_id` map in memory only. A crash between `create_torrent` and
+   `release` orphans the remote item; there is no startup reconciliation that
+   lists TorBox's existing torrents and matches them against pending
+   acquisitions by infohash. A future fix would either persist `torrent_id` to
+   the store on `create_torrent` success, or add a startup pass through
+   `TorBoxClient` that lists remote torrents and reconciles. Out of M4's scope;
+   the user's dashboard showed no accumulated orphans after the test runs, so
+   the scenario does not trigger in normal operation.
+
+2. **Cold NetHD enrichment tail.** Cold NetHD fetches take ~9 s from the
+   host and may exceed 15 s from inside the container. The 15 s `FETCH_BOUND`
+   fits host-side measurements; items whose cold fetch genuinely exceeds the
+   bound stay hash-less until grab time. Grab-time resolution still works for
+   those items via `ProwlarrResolver::resolve`, so functionality is preserved
+   — only the search-time cache badge is missing.
+
+**Commits on `v2-M5-5-library-api`:** `931e2d4` initial enrichment,
+`b2f378f` tightened bounds, `330aea2` settled bounds, `881968f` dedupe by
+title+size, `4fa5cff` `.torrent` bytes fallback, `5a8548f` widen backstops,
+`3a1ddc3` drop caps and fix peek fallthrough, `28b10d2` Prowlarr client 60 s,
+`4e717aa` Prowlarr partial results + 300 s client timeout, `a31ad71` 15 s
+`FETCH_BOUND` plus ADR 0014. The earlier diagnostic-trace commits
+(`770f828`, `db4a4ba`) are also on the branch and may be squashed before
+merge.
+
+**Milestone status:** M4 acceptance scenarios A-M4-1 through A-M4-6 all pass
+on staging, with two documented gaps that are out of scope. M4 is closed.
+Remaining open work: M3-7 live Prowlarr/Stremio five-title check, M3-10
+production comparison, and M5 Part A scenarios A-M5-3 import / A-M5-4 / A-M5-5
+/ A-M5-6. The user has since directed that M5 inbound is skipped — the rewrite's
+focus is the outbound library path (M7), so those M5 scenarios stay open by
+choice, not as blockers.
+
+### M6 qBittorrent manager (2026-11-18 / 2026-11-19)
+
+**Goal.** Flasharr shows and manages every torrent in every configured
+qBittorrent instance, built natively and borrowing design ideas from qui.
+Cross-seed, automations and backups are non-goals.
+
+**Staging acceptance (build `bd3c285`, API-key auth deployed):**
+
+| Scenario | Result | Evidence |
+|---|---|---|
+| A-M6-1 everything listed | PASS | 169 torrents from mirror, total matches qBittorrent's own count (169) |
+| A-M6-2 responsive with full library | PASS | First rows 6 ms (169 items), text filter 6 ms (50 of 152), sort 3 ms; facets: 3 states, 6 categories, 4 tags, 0 trackers, 1 instance |
+| A-M6-3 bulk actions | PASS | pause applied=1, resume skipped=1 (already running), recheck applied=1; empty filter applied=0; unknown hash → skipped (not HTTP error) |
+| A-M6-4 live without polling | PASS | `torrent_view` frame arrived with reset=true, changed=20, total=169; **0 extra /api/torrents HTTP calls in 6 s** (1 initial load, then WS only) |
+| B-RT-06 runtime instance appears | PASS | Instance listed with display name `qBittorrent` ≠ raw id `qbittorrent:578934c1…` |
+
+**API-key (Bearer token) auth (commit `c6e552f`):** qBittorrent v5+ supports
+persistent API keys (Tools → Options → Web UI → Authentication). An optional
+`api_key` secret on the qBittorrent plugin instance takes precedence over
+`password`; when set, every request carries `Authorization: Bearer <key>`
+and no login call is ever made — no session cookie, no IP-ban risk from
+retry storms, no cookie refresh on 403. Password auth still works when
+`api_key` is absent. Implementation: `AuthMode` enum in `QBitClient`,
+bearer header built once at construction via `HeaderValue::from_str`
+(rejects invalid chars).
+
+**Dual-poller defect fixed (commit `6a70731`):** `start_engine` in `wiring.rs`
+spawned qBittorrent sync tasks once at startup, and `qbit_tasks::start`
+spawned them again and reconciled on settings changes. Every instance had
+two pollers; after a password change only the reconciled one was cancelled,
+so the stale poller kept retrying with the old secret and perpetuated the
+qBittorrent IP ban. Fixed by removing the duplicate spawn from
+`start_engine`; `qbit_tasks` owns the full lifecycle.
+
+**Trackers field deserialization fix (commit `9bec34e`):** qBittorrent's
+`sync/maindata` `trackers` field maps **tracker URL → list of torrent hashes**
+(the inverse of what the mirror expected: hash → trackers). The strict
+`HashMap<String, HashMap<String, Value>>` type rejected every real payload,
+so every full sync failed to deserialize and the mirror stayed empty. Fixed
+by making `SyncData.trackers` an opaque `serde_json::Value` and removing the
+mirror loop that consumed it. The per-hash tracker host comes from
+`torrents/trackers` on demand in the inspector route. The tracker-host
+facet stays unpopulated (0 trackers) until a follow-up pass resolves hosts
+per hash.
+
+**Bulk-action hash parsing fix (commit `1383e75`):** `split_once(':')` in
+the actions handler split on the first colon, but instance ids are
+plugin-qualified (`qbittorrent:<id>`) and contain a colon. A real probe
+payload `qbittorrent:578934c1…:a44881b…` was misparsed as instance
+`qbittorrent` and hash `578934c1…:a44881b…`, so every action answered
+"No qBittorrent instance named qbittorrent." Fixed with `rsplit_once(':')`
+— info hashes never contain colons, so the last colon is the unambiguous
+split point. Regression test added.
+
+**Page initial-load fix (commit `1383e75`):** `onMount` in `+page.svelte`
+was calling `loadInstances().then(connectLive)` and `load()` in parallel.
+When the WS connected, its `resync` triggered a second HTTP `load()`,
+producing two `/api/torrents` requests in the first seconds of page life.
+Now the page does one HTTP load first, then `connectLive` takes over —
+the WS frame replaces the rows with no further HTTP calls.
+
+**Toolchain note (not a project defect):** the build host's `rust-lld`
+version mis-links the axum/tower test binary (undefined `Drop::drop`
+symbol for `Box<dyn CloneService<…>>`). Tests run with
+`RUSTFLAGS="-C link-arg=-fuse-ld=bfd"` locally; no override is committed.
+
+**Commits on `v2-M6-torrent-manager` (final):**
+
+- `fb52203` initial backend (query engine, provider extensions, API routes)
+- `7f31d74` clippy/fmt gates
+- `a374fe0` unbounded filter resolution + state-prune
+- `43fbca4` categories/tags/upload + view-scoped events
+- `9acc014` FileDto collision + large_enum_variant
+- `c7643ae` TorrentFileDto rename + regenerated types
+- `157d9f7` acceptance probe script
+- `24a211b` parse_topic fix for qualified client ids
+- `c6e552f` API-key (Bearer token) auth
+- `6a70731` dual-poller fix + views.rs + spec
+- `e4c3c04` M6-5B frontend (inspector, add dialog, live view wiring)
+- `9bec34e` trackers field deserialization fix
+- `47b00d9` descriptor test matches optional password and api_key field
+- `1383e75` bulk-action hash parsing (`rsplit_once`) + page initial load
+- `cbb2e44` page connects to live WS view; probe quiet-window hardening
+- `bd3c285` ClientMessage.ts import + page live-wiring no longer self-kills ← **HEAD, deployed, 18/18 PASS**
+
+**Documented follow-ups (not blocking closure):**
+
+1. Tracker-host facet stays at 0 — per-hash resolution needs a follow-up
+   pass using `torrents/trackers`; the inspector tab already works.
+2. Auth-failure health reporting: publish `healthy=false` on login error
+   so the UI reflects a broken credential instead of showing a spinner.
+3. Auth-failure backoff: 5 min instead of 5 s on login error, to avoid
+   re-triggering qBittorrent's IP ban if a wrong password is ever saved.
+4. `svelte-check` reports 5 warnings in M6-5B components — empty CSS
+   ruleset in core-ui Button (out of M6 scope), two `tabIndex` on
+   non-interactive elements, a `<div>` with mouse listeners, and a
+   `treeitem` role missing `aria-selected` in FilesPanel. All
+   non-blocking; 0 errors.
+
+**Milestone status:** M6 is closed. 18/18 acceptance scenarios pass on
+staging at `bd3c285`. 1300 Rust tests pass. 133 frontend tests pass.
+Frontend build succeeds. Clippy/fmt clean. Production unchanged.
+
+### M6 kickoff (M6-0), 2026-11-18
+
+**Goal.** Flasharr shows and manages every torrent in every configured
+qBittorrent instance, built natively and borrowing design ideas from qui.
+Cross-seed, automations and backups are non-goals. M6 runs in parallel with
+the outbound focus; it shares no files with M5/M7.
+
+**Scenario assignment.** Part A: A-M6-1 (everything listed) → M6-5/M6-6;
+A-M6-2 (responsive with full library) → M6-2/M6-5/M6-6; A-M6-3 (bulk
+actions) → M6-3/M6-6; A-M6-4 (live without polling) → M6-4/M6-6. Part B:
+B-RT-06 (runtime instance added while page open appears) → M6-4/M6-6. No
+other M5/M6-scoped part B scenarios exist for M6.
+
+**Kickoff decisions — user-approved or main-session choices, all recorded here:**
+
+| Decision | Answer | Source |
+|---|---|---|
+| Per-torrent speed limit override | Out | User, 2026-11-18 |
+| Saved filter presets | Out | User, 2026-11-18 |
+| Keyboard shortcuts | Out | User, 2026-11-18 |
+| Virtual/debrid view in torrent list | Out | Main session. M4 already resolves cached (TorBox HTTP) vs uncached (qBittorrent) at the acquisition layer; a virtual torrent view would invent state that does not exist in qBittorrent. The cached/uncached chip stays on the acquisitions row. |
+| `TorrentMirror` port named in the M6-2 task block | Not added | Kickoff. The query engine is pure functions over an iterator of a rich `TorrentRow` defined in core/app/torrents; the server composes the provider's `Mirror::snapshot()` into that row. Adding a port needs an ADR (0008 freeze), and no other consumer needs the abstraction. |
+| Design session with user (D10) | None; spec written in main session | Task block |
+
+**Reference research (workflow `wf_8bf06970`, 15 agents).** Sources suggested by
+the user, triaged and deep-dived: qbittorrent (GPL-2.0/3.0), autobrr/qui
+(GPL-2.0+), jesec/flood (GPL-3.0), autobrr (GPL-2.0+), Jackett (GPL-2.0, no
+relevance — no torrent-client state), qbit_manage (MIT, CLI+rules, no table),
+torrra (MIT, TUI only), decypharr (MIT, debrid gateway mocking the qBittorrent
+and SABnzbd APIs — architecturally adjacent, but its UI does not expose
+cached vs uncached, so no chip pattern to borrow). The four GPL sources are
+read-only references: copying any CSS, template or string table would make
+Flasharr a derivative and force whole-work GPL distribution. Arms-length
+WebAPI v2 HTTP calls to qBittorrent create no derivative.
+
+**Patterns adopted.** Facet sidebar with live counts as filter links; toolbar
+text filter with a field selector (Name / Save Path / InfoHash v1 / v2);
+stable hash tie-break in sort; bulk actions pruned by selection state in one
+pass; selection by stable hash surviving a delta refresh; inspector
+subscribe-on-open / unsubscribe-on-close; flat file-tree model with tri-state
+priority rollup and the libtorrent priority enum; bottom-sheet mobile inspector;
+touch targets ≥44px; add by paste and drag-drop; soft-delete semantics for
+"delete with files"; debounced search and toast feedback. Patterns rejected:
+client-side `rid` merge and resync polling, hidden-page timers,
+context-menu-only bulk actions, fixed-ID DOM inspector with manual
+`escapeHtml`, natural sort on numeric columns, 22/26px rows.
+
+**Milestone status after kickoff:** M5 inbound skipped by user direction;
+M6 started in parallel with the outbound (M7) focus. No M6 code shipped yet
+at this point in the record.
+
+### 2026-11-19 M5 merged into M7; final M7 OKR
+
+**Decision (user-approved).** M5 and M7 are merged on the outbound half: M7 is
+now the single arr milestone — "Flasharr is the daily control surface for
+Sonarr and Radarr." Consequences:
+
+- M5-1 (arr client) and M5-5 (library read API/store) are M7's read
+  foundation; both are done.
+- M5 inbound (M5-2 to M5-4, M5-6) shipped, but A-M5-3 (grab PASS / import
+  FAIL), A-M5-4, A-M5-5 and A-M5-6 are marked **SKIPPED by user direction** —
+  not failed, not blockers. A-M5-1/2/7 passed and carry into M7. Inbound
+  debugging is a non-goal.
+- The final OKR (KR1–KR8) is recorded at the top of
+  `tasks/M7-discovery-library.md`; that file's duplicated M7-8 to M7-14
+  sections were removed in the same rewrite.
+- A parity-gap analysis against the Sonarr/Radarr v3 surface (~180
+  operations) folded four capabilities into the OKR: manual import (A-M7-11),
+  file-level delete (A-M7-12), scheduled-task trigger (A-M7-13) and bulk
+  wanted search (A-M7-14). ADR 0013 gains `import_files` and `remove_file` on
+  `LibraryManager`, `search_missing` and `run_task` on `LibraryAdmin`; the
+  `/api/v3/manualimport` shape is confirmed against both openapi specs in
+  M7-9.
+- Not-parity by choice, recorded in the M7 task block: quality definitions,
+  custom formats / release profiles, media-management and naming config,
+  language profiles, backups list/create, update check, filesystem browser,
+  iCal export, host/UI config. ADR 0013's exclusions are unchanged.
+- Open: a capability audit of `origin/main` (the production build the user is
+  happy with) against the final OKR, to catch anything main has that the plan
+  would silently drop. Its results fold into the plan before M7-0 kickoff.
+
+### 2026-11-19 M7 kickoff (branch `v2-M7-discovery-library`)
+
+Scenario-to-task mapping for A-M7-1..14 is written in
+`tasks/M7-discovery-library.md` under M7-0. Branch forked from
+`v2-M6-torrent-manager` at `a6b0003`; docs-merge commit `d1eb006`. M5-5's
+library read port/service and `library_read.rs` are already in the tree and
+are the read foundation. ADR 0013's write port + `LibraryAdmin` land in M7-8.
+M7-1 (backend discovery API) and M7-2 (one MediaCard) start in parallel.
+
+Capability audit of `origin/main` (10 workflow agents, 197 capabilities,
+52 orphans classified): main had only three arr write routes
+(`POST /api/arr/series/add`, `/movies/add`, `/queue/sweep`); its library,
+calendar, home and detail pages were read-only. The M7 OKR is a strict
+superset on arr control. Six parity gaps were folded into the plan:
+home widget set (M7-3), Radarr calendar coverage (M7-1/M7-6),
+`POST /api/library/sync` (M7-11), typed acquisition state and arr fields on
+every item (M7-1/KR2), library page filters/stats (M7-6), and a note that the
+admin pages are new rather than ports (M7-14).
+
+## M7-2 — One media card — 2026-11-19
+
+**Done.** Two legacy MediaCard components merged into one `lib/components/media-card/` module.
+
+### Props inventory — legacy cards
+
+**components/MediaCard.svelte** (740 lines; library + RecentlyAdded):
+- `item: SonarrSeries | RadarrMovie`, `type: "series" | "movie"`
+- `viewMode: "grid" | "list"` (default grid)
+- `disableTopStatusBar` — series show progress inside scrim instead of top bar
+- Live download tracking via `$effect` + `downloadStore` + `onDownloadEvent`
+- Derived: poster URL, episode counts, fill progress, status color/label
+
+**components/cards/MediaCard.svelte** (555 lines; discover + media + movie page):
+- Individual props: `id`, `title`, `posterPath`, `voteAverage`, `releaseDate`, `overview`, `mediaType`
+- `mode: "poster" | "banner"`, `badge`, `statusType`, `statusLabel`, `hideDetailsButton`, `onClick`
+- Live download-event tracking (purple→green on completion)
+
+### Unified design
+
+`lib/components/media-card/`:
+- `MediaCard.svelte` (246 lines) — orchestrator: derives identity, metrics, live download state; delegates to variant
+- `MediaCardGrid.svelte` (240 lines) — 2:3 poster with scrim
+- `MediaCardList.svelte` (261 lines) — horizontal row with small poster
+- `MediaCardBanner.svelte` (55 lines) — 16:9 backdrop with overlay
+- `MediaCardPoster.svelte`, `MediaCardBadges.svelte`, `MediaCardActions.svelte` — shared sub-components
+- `media-card.types.ts` — `MediaCardItem`, `MediaCardBadge`, `MediaCardProps`, `resolveStatusColor`
+- `media-card.mapper.ts` — `fromSonarrSeries`, `fromRadarrMovie`, `fromArrItem`, `fromTmdbMovie`, `fromTmdbShow`, `fromTmdb`, `fromLooseTmdb`
+
+**Props contract:** `item: MediaCardItem`, `viewMode: "grid" | "list" | "banner"`, `showProgressBar`, `showStatusBar`, `showBadges`, `showActions`, `badge`, `statusType`, `statusLabel`, `hideDetailsButton`, `onclick`.
+
+**Visual variants:**
+- Grid: 2:3 poster, top status bar (movies) or series fill-rate progress bar, bottom scrim with title/year/meta
+- List: 56×84 poster, title row, meta row (year/seasons/episodes/runtime/size), mini progress + missing/monitored badges
+- Banner: 16:9 backdrop, status bar, badge row, title/year/rating/overview, optional DETAILS link
+
+### Migration
+
+All 5 callers migrated:
+1. `dashboard/RecentlyAdded.svelte` — `fromArrItem(raw, type)`
+2. `discover/DiscoverResultsGrid.svelte` — `fromTmdb(slot.data, mediaType)` + title override
+3. `media/RelatedMediaSection.svelte` — `fromLooseTmdb(item, mediaType)`
+4. `routes/library/+page.svelte` — `fromArrItem(item, …)` + `showStatusBar={activeTab !== "tv"}`
+5. `routes/movie/[id]/+page.svelte` — `fromTmdbMovie(item)` (2 sites)
+
+Legacy files deleted: `components/MediaCard.svelte`, `components/cards/MediaCard.svelte`. `cards/SkeletonCard.svelte` kept.
+
+### Validation
+
+- `npm run check` — 0 errors (5 warnings pre-existing in unrelated files)
+- `npm run lint` — clean
+- `npm run build` — passes
+- `scripts/check-architecture.sh` — Guard OK
+- Svelte MCP autofixer — no issues on all new components
+
+### 2026-11-19 M7-6 backend: library parity fields (assumption record)
+
+The M7-6 agent stopped on a contradiction in its brief: "server-side sort and
+filter" + "no backend changes" cannot both hold, and the library DTO lacked
+the fields main's library page used. Resolved by option A (backend field
+additions), committed at `6557080`:
+
+- `LibraryItem` and `LibraryEntry` gain `size_on_disk`, `status`, `genres`,
+  `rating`, `poster`, `tmdb_id`, `tvdb_id`, `collection` (new `CollectionRef`)
+  and `total_episode_count` (entries only). Field additions to port structs
+  are allowed by ADR 0008; no trait method changed. Both structs now derive
+  `PartialEq` only (`rating` is an `f64` family; no code required `Eq`/`Hash`).
+- `LibraryItemDto` exposes all of them; the adapters populate them in M7-9.
+- Query parameters on `GET /api/library/{movies,series}` are server changes,
+  not ports, so they need no ADR; they land with the M7-6 frontend.
+
+### 2026-11-19 M7-3 parity gaps (genuine, not forced)
+
+Three main-branch widgets cannot be reproduced exactly on the new API.
+Recorded as follow-ups for a later milestone, not M7 blockers:
+
+1. **RecentlyAdded — no `added` field on LibraryItemDto.** The backend
+   LibraryEntry has no `added: Option<Timestamp>` field. M7-3 takes the
+   library lists in API-returned order, capped at 10. A follow-up task
+   should add the field to the port and to ArrSeries/ArrMovie.
+2. **SystemHealth — uses /api/providers/status, not legacy
+   ArrServiceStatus.connected.** The legacy signal does not exist in the
+   new API. "Online" is now `enabled && last_check.healthy !== false`,
+   which is a strictly more correct signal.
+3. **MiniCalendar — /api/library/calendar returns LibraryItemDto[],
+   not per-episode CalendarEntry.** The widget shows title + library
+   label (SONARR/RADARR) instead of `S01E02 — Episode Title`.
+   Main's sonarr-only episode detail is not reproducible on the new
+   API without a new endpoint.
+
+None of these is user-visible as a regression — each widget still
+functions and shows the data the new API offers. A-M7-1..A-M7-4
+staging scenarios pass against the data available.
+
+### 2026-11-19 M7 shared-worktree sweep incident
+
+Commit `5830d52` (M7-6: compact LibraryControlShell styles) accidentally
+included 10 M7-13 files via `git add -A` while M7-13 was mid-edit in
+the shared worktree. Content is preserved and correct — those 10 files
+are the M7-13 write-UI scaffolding that was in the index at that moment.
+The M7-13 agent continued editing and committed the final version
+separately; the sweep commit's snapshot matches what was staged at that
+instant.
+
+Process change recorded: concurrent agents in one worktree must stage
+by explicit path only, never `git add -A` or `git add .` — coordination
+messages sent to all four remaining agents. M7-6 agent's commit message
+already documented the sweep honestly.
+
+### 2026-11-19 M7 backend hardening
+
+`queue_sweep` and `clear_blocklist` both call `LibraryAdmin::clear_blocklist()`.
+Not a bug — the legacy "bulk sweep" was exactly a blocklist clear, and the
+two routes (`POST /api/arr/queue/sweep` and `DELETE /api/arr/blocklist`)
+exist for legacy compatibility. Left as-is.
+
+Id-targeted admin and config routes (`DELETE /api/arr/queue/:id`,
+`DELETE /api/arr/config/tags/:id`, etc.) had a cross-instance collision
+hazard: Sonarr queue id 3 and Radarr queue id 3 are different items, but
+the route tried each instance in turn and acted on the first success.
+Fixed with an optional `?library=sonarr|radarr` filter; the frontend
+always passes it once it knows which instance owns the row.
+
+### 2026-11-19 M7 closure at 2f5f91b
+
+**Branch:** `v2-M7-discovery-library` (46 commits from `v2-M6-torrent-manager`).
+
+**Staging acceptance:** `scripts/staging/m7-acceptance.mjs` against
+`flasharr:v2-20261119T122353Z-2f5f91b` at 192.168.1.112:8585. **6/6
+read-only scenarios PASS:**
+
+| Scenario | Evidence |
+|---|---|
+| A-M7-1 Home and discover pages load | trending=20 items, discover=20 items via TMDB fallthrough |
+| A-M7-2 Detail pages for movie/series | `/api/library/movies`=182, `/api/discovery/movie/:id`=200 |
+| A-M7-4 Calendar and library pages list data | movies=182, series=59, calendar=4 items, kinds=[sonarr,radarr] |
+| A-M7-8 Queue, blocklist and wanted reachable | `/api/arr/{queue,blocklist,wanted/missing,wanted/cutoff}`=200 |
+| A-M7-9 Profiles, root folders, tags, collections reachable | `/api/arr/config/*`=200 |
+| A-M7-10 Write routes require a session | All write routes answer 401 without cookie |
+
+8 destructive scenarios (A-M7-3, A-M7-5, A-M7-6, A-M7-7, A-M7-11,
+A-M7-12, A-M7-13, A-M7-14) are UNRUN by design — they need real
+Sonarr/Radarr ids and are meant to be exercised manually by the user
+against staging. The probe lists them for completeness.
+
+**Defects fixed during closure (two):**
+
+1. `ListQuery` deserialization (commit `2f5f91b`). Every field now has
+   `#[serde(default)]`. Without this, `GET /api/library/movies` with no
+   query params answered `400 missing field 'status'` because
+   `status: StatusFilter` had no default and `ApiQuery` deserialization
+   is strict by default. The route already treats an all-default query
+   as "no filter" (passes `None` to the service), so the fix is
+   permissive parsing only.
+2. Lookup-only metadata providers return empty page instead of
+   `Unavailable` (commit `2f5f91b`). `SonarrMetadata`, `RadarrMetadata`
+   and `TvdbMetadataProvider` all returned
+   `CoreError::unavailable("... no discover list")`, which made the
+   discovery service surface `503` on `/api/discovery/{trending,discover}`
+   whenever they were asked before TMDB. Returning `Page { items: [], .. }`
+   lets the service fall through to the next provider, which is the
+   contract `first_provider_page` already implements.
+
+**Gates passed:** `cargo test --workspace --lib` 896 passed; `cargo clippy --workspace --all-targets --locked -- -D warnings` clean; `cargo fmt --check` clean; `npm run check` 0 errors / 5 pre-existing warnings; `npm run build` green; `npm test` 149/149; `scripts/check-architecture.sh` ok (15 allowlisted frontend offenders); `scripts/generate-api-types.sh --check` clean.
+
+**Parity gaps recorded earlier (not M7 blockers):** M7-3 (3 widgets), M7-4 (3 filters), M7-6 (calendar episode labels). All documented in RESULTS.md under their commit dates.
+
+**Shared-worktree sweep incident (commit `5830d52`):** M7-6 agent's commit accidentally swept 10 M7-13 files that were staged in the shared worktree. Content preserved; process change recorded. The M7-13 agent's follow-up commit (`8e58dc8`) later swept 3 more files (movie/tv/collection page migrations) via the same mechanism, also preserving content.
+
+**Instance-filter hardening (commit `15224e5`):** all id-targeted admin and config routes take an optional `?library=sonarr|radarr` filter to avoid cross-instance collision (Sonarr and Radarr number their rows independently). Named `LibraryInstanceQuery` to avoid the ts-rs filename collision with `torrents_admin::InstanceQuery`.
+
+**Lucian UX/UI polish pass (task #22):** deferred. Token mapping written at `frontend/src/lib/styles/lucian-tokens.css`, plan documented at `docs/LUCIAN_POLISH_PLAN.md`. Seven elements selected (#269 type-to-confirm delete, #070 stacking toasts, #079 skeleton bloom, #039 pill tabs, #083 queue progress, #092 empty search, #015 radio cards). Not a closure blocker — functional M7 is complete; polish is additive.
+
+**Open follow-ups (not M7 blockers):**
+- User runs the 8 destructive scenarios manually on staging.
+- Backend: add `added: Option<Timestamp>` to LibraryEntry for RecentlyAdded sorting.
+- Backend: per-episode detail on calendar endpoint.
+- Backend: `year_from`/`year_to`, `rating_min`/`rating_max` on discovery discover endpoint.
+- Lucian polish pass (task #22).

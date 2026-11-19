@@ -12,6 +12,7 @@
 pub mod client;
 pub mod descriptor;
 pub mod health;
+pub mod images;
 pub mod mapper;
 pub mod models;
 pub mod provider;

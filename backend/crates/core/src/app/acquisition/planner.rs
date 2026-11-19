@@ -1,11 +1,13 @@
 //! Chooses the ways to fetch a locator (ARCHITECTURE section 7, step 2).
 //!
 //! The planner works with capabilities, not names: "a resolver that handles this
-//! link" and "a client that accepts this payload". M4 extends it with debrid
-//! services and fallbacks; the inputs it needs already come through ports.
+//! link" and "a client that accepts this payload". It never calls a provider:
+//! whether a torrent is cached comes in as a hint from the caller, which already
+//! learned it from the search (B-TOR-06, B-TOR-07).
 
 use crate::{
     domain::{
+        ids::ProviderId,
         locator::Locator,
         plan::{Executor, Plan},
         CoreError,
@@ -16,12 +18,20 @@ use crate::{
 use super::providers::Providers;
 
 /// Builds the plan for a locator, or says why nothing can fetch it.
-pub fn plan_for(locator: &Locator, providers: &dyn Providers) -> Result<Plan, CoreError> {
+///
+/// `cache_hint` is the debrid provider that already holds this torrent, if the
+/// caller knows one. A cached torrent gets a debrid step first with qBittorrent
+/// as the fallback; an uncached one goes straight to qBittorrent.
+pub fn plan_for(
+    locator: &Locator,
+    cache_hint: Option<&ProviderId>,
+    providers: &dyn Providers,
+) -> Result<Plan, CoreError> {
     let executors = match locator {
         Locator::HostedFile { .. } | Locator::HostedFolder { .. } => {
             vec![through_engine(locator, providers)?]
         }
-        Locator::Torrent { .. } => vec![through_torrent_client(locator, providers)?],
+        Locator::Torrent { .. } => through_torrent(locator, cache_hint, providers)?,
         Locator::DebridItem { .. } => {
             return Err(CoreError::unavailable(
                 "Items that already live on a debrid service cannot be fetched yet.",
@@ -56,22 +66,46 @@ fn through_engine(locator: &Locator, providers: &dyn Providers) -> Result<Execut
     })
 }
 
-/// A torrent: a client that takes torrents does the whole job.
-fn through_torrent_client(
+/// A torrent: the debrid path first when it is cached, then a torrent client.
+///
+/// Cached: `[engine through the debrid resolver, qBittorrent]`, so a debrid
+/// failure falls back without the user doing anything (A-M4-4). Uncached:
+/// `[qBittorrent]`. No debrid account, no hint: `[qBittorrent]`.
+fn through_torrent(
     locator: &Locator,
+    cache_hint: Option<&ProviderId>,
     providers: &dyn Providers,
-) -> Result<Executor, CoreError> {
-    let payload = JobPayload::Torrent(locator.clone());
-    providers
+) -> Result<Vec<Executor>, CoreError> {
+    let torrent_client = providers
         .clients()
         .into_iter()
-        .find(|client| client.accepts(&payload))
+        .find(|client| client.accepts(&JobPayload::Torrent(locator.clone())))
         .map(|client| Executor::External {
             client: client.id(),
+        });
+
+    // The debrid step exists only when the caller said which provider has it and
+    // that provider's resolver is still installed. B-TOR-06: no provider call.
+    let debrid_step = cache_hint.and_then(|hint| {
+        let resolver = providers.resolver(hint)?;
+        let engine = providers
+            .clients()
+            .into_iter()
+            .find(|client| client.accepts(&JobPayload::Links(Vec::new())))?;
+        Some(Executor::Engine {
+            client: engine.id(),
+            resolver: resolver.id(),
         })
-        .ok_or_else(|| {
-            CoreError::unavailable("No download client that takes torrents is configured.")
-        })
+    });
+
+    match (debrid_step, torrent_client) {
+        (Some(engine), Some(torrent)) => Ok(vec![engine, torrent]),
+        (Some(engine), None) => Ok(vec![engine]),
+        (None, Some(torrent)) => Ok(vec![torrent]),
+        (None, None) => Err(CoreError::unavailable(
+            "No download client that takes torrents is configured.",
+        )),
+    }
 }
 
 #[cfg(test)]
@@ -124,7 +158,7 @@ mod tests {
             ],
             vec![engine() as Arc<dyn DownloadClient>],
         );
-        let plan = plan_for(&file("https://b.example/f/1"), &providers).unwrap();
+        let plan = plan_for(&file("https://b.example/f/1"), None, &providers).unwrap();
         assert_eq!(plan.steps().len(), 1);
         assert_eq!(
             plan.current().unwrap().executor,
@@ -141,7 +175,7 @@ mod tests {
             vec![host_resolver("host-a", "a.example") as Arc<dyn LinkResolver>],
             vec![engine() as Arc<dyn DownloadClient>],
         );
-        let error = plan_for(&file("https://other.example/x"), &providers).unwrap_err();
+        let error = plan_for(&file("https://other.example/x"), None, &providers).unwrap_err();
         assert_eq!(error.class(), &ErrorClass::Unavailable);
         assert!(error.message().contains("Settings"));
     }
@@ -152,7 +186,7 @@ mod tests {
             vec![host_resolver("host-a", "a.example") as Arc<dyn LinkResolver>],
             Vec::new(),
         );
-        let error = plan_for(&file("https://a.example/x"), &providers).unwrap_err();
+        let error = plan_for(&file("https://a.example/x"), None, &providers).unwrap_err();
         assert_eq!(error.class(), &ErrorClass::Unavailable);
     }
 
@@ -165,11 +199,11 @@ mod tests {
             },
         };
         let only_http = FixedProviders::new(Vec::new(), vec![engine() as Arc<dyn DownloadClient>]);
-        assert!(plan_for(&torrent, &only_http).is_err());
+        assert!(plan_for(&torrent, None, &only_http).is_err());
 
         let second = Arc::new(FakeDownloadClient::new(ClientId::new("client-2").unwrap()));
         let with_second = FixedProviders::new(Vec::new(), vec![second as Arc<dyn DownloadClient>]);
-        let plan = plan_for(&torrent, &with_second).unwrap();
+        let plan = plan_for(&torrent, None, &with_second).unwrap();
         assert_eq!(
             plan.current().unwrap().executor,
             Executor::External {
@@ -185,6 +219,138 @@ mod tests {
             remote_id: "1".into(),
         };
         let providers = FixedProviders::new(Vec::new(), Vec::new());
-        assert!(plan_for(&item, &providers).is_err());
+        assert!(plan_for(&item, None, &providers).is_err());
+    }
+
+    // ---- M4-6: the torrent path ------------------------------------------
+
+    fn torrent_locator() -> Locator {
+        Locator::Torrent {
+            info_hash: Some(InfoHash::parse("6162636465666768696a6b6c6d6e6f7071727374").unwrap()),
+            source: TorrentSource::Magnet {
+                uri: SensitiveUrl::new("magnet:?xt=urn:btih:x"),
+            },
+        }
+    }
+
+    fn torrent_client(id: &str) -> Arc<FakeDownloadClient> {
+        Arc::new(
+            FakeDownloadClient::new(ClientId::new(id).unwrap())
+                .with_accepts(|payload| matches!(payload, JobPayload::Torrent(_))),
+        )
+    }
+
+    fn debrid_resolver(id: &str) -> Arc<FakeLinkResolver> {
+        Arc::new(FakeLinkResolver::new(ProviderId::new(id).unwrap()))
+    }
+
+    /// A-M4-2: a cached torrent tries debrid first, then qBittorrent.
+    #[test]
+    fn a_cached_torrent_gets_the_debrid_step_then_the_torrent_client() {
+        let providers = FixedProviders::new(
+            vec![debrid_resolver("debrid-1") as Arc<dyn LinkResolver>],
+            vec![
+                engine() as Arc<dyn DownloadClient>,
+                torrent_client("qbit") as Arc<dyn DownloadClient>,
+            ],
+        );
+        let hint = ProviderId::new("debrid-1").unwrap();
+        let plan = plan_for(&torrent_locator(), Some(&hint), &providers).unwrap();
+        assert_eq!(plan.steps().len(), 2, "cached torrent has two steps");
+        assert_eq!(
+            plan.steps()[0].executor,
+            Executor::Engine {
+                client: ClientId::new("engine").unwrap(),
+                resolver: ProviderId::new("debrid-1").unwrap(),
+            }
+        );
+        assert_eq!(
+            plan.steps()[1].executor,
+            Executor::External {
+                client: ClientId::new("qbit").unwrap()
+            }
+        );
+    }
+
+    /// A-M4-3: an uncached torrent goes straight to the torrent client.
+    #[test]
+    fn an_uncached_torrent_goes_only_to_the_torrent_client() {
+        let providers = FixedProviders::new(
+            vec![debrid_resolver("debrid-1") as Arc<dyn LinkResolver>],
+            vec![
+                engine() as Arc<dyn DownloadClient>,
+                torrent_client("qbit") as Arc<dyn DownloadClient>,
+            ],
+        );
+        let plan = plan_for(&torrent_locator(), None, &providers).unwrap();
+        assert_eq!(plan.steps().len(), 1);
+        assert_eq!(
+            plan.current().unwrap().executor,
+            Executor::External {
+                client: ClientId::new("qbit").unwrap()
+            }
+        );
+    }
+
+    /// A hint naming a provider that no longer exists falls back to the torrent
+    /// client alone (the resolver was deleted between search and grab).
+    #[test]
+    fn a_hint_for_a_deleted_resolver_leaves_the_torrent_client() {
+        let providers = FixedProviders::new(
+            Vec::new(),
+            vec![
+                engine() as Arc<dyn DownloadClient>,
+                torrent_client("qbit") as Arc<dyn DownloadClient>,
+            ],
+        );
+        let hint = ProviderId::new("gone").unwrap();
+        let plan = plan_for(&torrent_locator(), Some(&hint), &providers).unwrap();
+        assert_eq!(plan.steps().len(), 1);
+        assert_eq!(
+            plan.current().unwrap().executor,
+            Executor::External {
+                client: ClientId::new("qbit").unwrap()
+            }
+        );
+    }
+
+    /// A cached torrent with no torrent client configured still gets the debrid
+    /// step, because that path alone can finish the job.
+    #[test]
+    fn a_cached_torrent_without_a_torrent_client_keeps_the_debrid_step() {
+        let providers = FixedProviders::new(
+            vec![debrid_resolver("debrid-1") as Arc<dyn LinkResolver>],
+            vec![engine() as Arc<dyn DownloadClient>],
+        );
+        let hint = ProviderId::new("debrid-1").unwrap();
+        let plan = plan_for(&torrent_locator(), Some(&hint), &providers).unwrap();
+        assert_eq!(plan.steps().len(), 1);
+        assert!(matches!(
+            plan.current().unwrap().executor,
+            Executor::Engine { .. }
+        ));
+    }
+
+    /// B-TOR-06: building the plan makes no request to any provider. The fakes
+    /// record calls; none may happen here.
+    #[test]
+    fn building_a_plan_calls_no_provider() {
+        let resolver = debrid_resolver("debrid-1");
+        let checker = Arc::new(crate::testing::FakeCacheChecker::new(
+            ProviderId::new("debrid-1").unwrap(),
+            100,
+        ));
+        let providers = FixedProviders::new(
+            vec![resolver.clone() as Arc<dyn LinkResolver>],
+            vec![
+                engine() as Arc<dyn DownloadClient>,
+                torrent_client("qbit") as Arc<dyn DownloadClient>,
+            ],
+        );
+        let hint = ProviderId::new("debrid-1").unwrap();
+        plan_for(&torrent_locator(), Some(&hint), &providers).unwrap();
+        assert_eq!(resolver.resolve_calls.count(), 0);
+        assert_eq!(resolver.release_calls.count(), 0);
+        assert_eq!(checker.calls.count(), 0);
     }
 }

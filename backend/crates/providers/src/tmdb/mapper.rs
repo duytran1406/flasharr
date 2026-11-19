@@ -7,11 +7,11 @@
 
 use flasharr_core::{
     domain::media::{ExternalIds, MediaKind, MediaRef},
-    ports::{MediaDetails, MediaSummary, Page, SeasonInfo},
+    ports::{MediaDetails, MediaSummary, Page, PageHeader, SeasonInfo},
 };
 
 use super::models::{
-    year_of, AlternativeTitle, FindResults, MovieDetails, MovieSummary, SeriesDetails,
+    year_of, AlternativeTitle, Collection, FindResults, MovieDetails, MovieSummary, SeriesDetails,
     SeriesSummary, Translations,
 };
 
@@ -49,6 +49,10 @@ pub fn movie_details(record: &MovieDetails) -> MediaDetails {
         aliases: dedupe(aliases),
         overview: clean(record.overview.as_deref()),
         poster: clean(record.poster_path.as_deref()),
+        backdrop: clean(record.backdrop_path.as_deref()),
+        release_date: clean(record.release_date.as_deref()),
+        vote_average: record.vote_average,
+        genre_ids: genre_ids(&record.genres),
         seasons: Vec::new(),
     }
 }
@@ -72,6 +76,10 @@ pub fn series_details(record: &SeriesDetails) -> MediaDetails {
         aliases: dedupe(aliases),
         overview: clean(record.overview.as_deref()),
         poster: clean(record.poster_path.as_deref()),
+        backdrop: clean(record.backdrop_path.as_deref()),
+        release_date: clean(record.first_air_date.as_deref()),
+        vote_average: record.vote_average,
+        genre_ids: genre_ids(&record.genres),
         seasons: seasons_of(record),
     }
 }
@@ -82,6 +90,7 @@ pub fn movie_page(page: super::models::Page<MovieSummary>) -> Page<MediaSummary>
         items: page.results.iter().map(movie_summary).collect(),
         page: page.page,
         total_pages: page.total_pages,
+        header: None,
     }
 }
 
@@ -91,7 +100,28 @@ pub fn series_page(page: super::models::Page<SeriesSummary>) -> Page<MediaSummar
         items: page.results.iter().map(series_summary).collect(),
         page: page.page,
         total_pages: page.total_pages,
+        header: None,
     }
+}
+
+/// A collection as one page of its parts, with its heading in `header`.
+pub fn collection_page(record: &Collection) -> Page<MediaSummary> {
+    Page {
+        items: record.parts.iter().map(movie_summary).collect(),
+        page: 1,
+        total_pages: 1,
+        header: Some(PageHeader {
+            name: clean(Some(record.name.as_str())),
+            overview: clean(record.overview.as_deref()),
+            poster: clean(record.poster_path.as_deref()),
+            backdrop: clean(record.backdrop_path.as_deref()),
+        }),
+    }
+}
+
+/// The genre ids of a record.
+fn genre_ids(genres: &[super::models::Genre]) -> Vec<u32> {
+    genres.iter().map(|genre| genre.id).collect()
 }
 
 /// A movie summary.
@@ -107,8 +137,13 @@ pub fn movie_summary(record: &MovieSummary) -> MediaSummary {
             title: record.title.trim().to_owned(),
             year: year_of(record.release_date.as_deref()),
         },
+        original_title: clean(record.original_title.as_deref()),
+        overview: clean(record.overview.as_deref()),
         poster: clean(record.poster_path.as_deref()),
+        backdrop: clean(record.backdrop_path.as_deref()),
+        release_date: clean(record.release_date.as_deref()),
         rating: record.vote_average,
+        genre_ids: record.genre_ids.clone(),
     }
 }
 
@@ -125,8 +160,13 @@ pub fn series_summary(record: &SeriesSummary) -> MediaSummary {
             title: record.name.trim().to_owned(),
             year: year_of(record.first_air_date.as_deref()),
         },
+        original_title: clean(record.original_name.as_deref()),
+        overview: clean(record.overview.as_deref()),
         poster: clean(record.poster_path.as_deref()),
+        backdrop: clean(record.backdrop_path.as_deref()),
+        release_date: clean(record.first_air_date.as_deref()),
         rating: record.vote_average,
+        genre_ids: record.genre_ids.clone(),
     }
 }
 

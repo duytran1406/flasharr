@@ -23,7 +23,9 @@ use reqwest::{Client, StatusCode, Url};
 use serde::de::DeserializeOwned;
 
 use super::{
-    models::{FindResults, MovieDetails, MovieSummary, Page, SeriesDetails, SeriesSummary},
+    models::{
+        Collection, FindResults, MovieDetails, MovieSummary, Page, SeriesDetails, SeriesSummary,
+    },
     PROVIDER,
 };
 use crate::common::http::{build_client, transport_error, HttpProfile, RedirectRule};
@@ -175,6 +177,40 @@ impl TmdbClient {
             .await
     }
 
+    /// `/movie/{id}/similar`, page 1. TMDB has no series equivalent Flasharr uses.
+    pub async fn similar_movies(&self, id: u32) -> Result<Page<MovieSummary>, CoreError> {
+        self.get_json_pairs(&format!("/movie/{id}/similar"), &[], CacheKind::List)
+            .await
+    }
+
+    /// `/movie/{id}/recommendations`, page 1.
+    pub async fn recommended_movies(&self, id: u32) -> Result<Page<MovieSummary>, CoreError> {
+        self.get_json_pairs(
+            &format!("/movie/{id}/recommendations"),
+            &[],
+            CacheKind::List,
+        )
+        .await
+    }
+
+    /// `/tv/{id}/similar`, page 1.
+    pub async fn similar_series(&self, id: u32) -> Result<Page<SeriesSummary>, CoreError> {
+        self.get_json_pairs(&format!("/tv/{id}/similar"), &[], CacheKind::List)
+            .await
+    }
+
+    /// `/tv/{id}/recommendations`, page 1.
+    pub async fn recommended_series(&self, id: u32) -> Result<Page<SeriesSummary>, CoreError> {
+        self.get_json_pairs(&format!("/tv/{id}/recommendations"), &[], CacheKind::List)
+            .await
+    }
+
+    /// `/collection/{id}`: the parts of a collection and its heading.
+    pub async fn collection(&self, id: u32) -> Result<Collection, CoreError> {
+        self.get_json(&format!("/collection/{id}"), &[], CacheKind::Details)
+            .await
+    }
+
     /// GETs `path` and parses the JSON, through the cache.
     async fn get_json<T: DeserializeOwned>(
         &self,
@@ -277,7 +313,11 @@ fn action(path: &str) -> &'static str {
         "id lookup"
     } else if path.starts_with("/search") {
         "title search"
-    } else if path.starts_with("/discover") || path.starts_with("/trending") {
+    } else if path.starts_with("/discover")
+        || path.starts_with("/trending")
+        || path.contains("/similar")
+        || path.contains("/recommendations")
+    {
         "list"
     } else {
         "details"

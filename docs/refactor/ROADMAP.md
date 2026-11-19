@@ -10,8 +10,10 @@ Where the v2 rewrite stands and what to do next, in order. Written 2026-11-13 af
 | M1 Walking skeleton | Done and proven on staging at commit `f463f31`: setup, login, typed settings with encrypted secrets, plugin registry, WebSocket feed, generated API types, new login and settings screens |
 | M2 Fshare download | Implemented and checked on staging at `fe0be4a`, including real Fshare pause/resume/cancel and restart-resume. Initial script failure/skip superseded by manual live checks; see `RESULTS.md`. |
 | M3 Search | **Code merged; staging acceptance in progress.** M3-1 through M3-9b integrated at `781fd43`, including live service composition, replay/delta fixes and reachable `/search` screen. M3-10 remains open: live Prowlarr/Stremio checks need staging configuration; production count comparison not run. |
-| M4 Torrent path | **Kickoff done.** M4-4 (metainfo) and M4-5 (cache checks) already done in M3-2/M3-7. M4-1 (TorBox), M4-2/M4-3 (qBittorrent), M4-6 (planner fallback), M4-7 (screens) remain. |
-| M5 to M8 | Not started. Task blocks exist, written before the code; each milestone's kickoff task corrects them |
+| M4 Torrent path | **Done.** All six part A scenarios (A-M4-1 to A-M4-6) pass on staging at `a31ad71`. Two documented gaps in `RESULTS.md`: TorBox orphan accumulation if the process crashes between `create_torrent` and `release`, and a cold-fetch tail where some NetHD items stay hash-less at search time (grab-time resolution still works). ADR 0014 removes the search fan-out wall-clock limits. |
+| M5 Sonarr and Radarr | **Merged into M7 (outbound half).** M5-1 (arr client) and M5-5 (library read API/store) landed and are M7's read foundation. Inbound emulation (M5-2 to M5-4) shipped; A-M5-1/2/7 pass on staging. A-M5-3 grab PASS / import FAIL and A-M5-4/5/6 unrun — all four marked SKIPPED by user direction, not blockers; inbound debugging is a non-goal. See step 6. |
+| M6 qBittorrent manager | **Done.** All five Part A scenarios (A-M6-1 to A-M6-4) and B-RT-06 pass on staging at `bd3c285`. Trackers facet shows 0 (mirror no longer derives hosts from sync/maindata; inspector uses torrents/trackers on demand). API-key (Bearer token) auth supported. Two follow-up improvements documented (auth-failure health reporting, backoff on auth errors). |
+| M7 Discovery and library | **Next.** Merged with M5's outbound half. Final OKR: Flasharr is the daily control surface for Sonarr and Radarr — one browsing experience on the new API, full title lifecycle, manual import and file-level deletes, instance management, and task/bulk-search triggers. Not-parity list recorded in the task block; ADR 0013 exclusions stay out. |
 
 Baseline on `v2` after M3 integration, from `scripts/check-all.sh --frontend`: 866 Rust tests pass (1 ignored: live Fshare), API types current, architecture guard ok (40 allowlisted offenders), 88 frontend tests pass, frontend check/lint/build pass. `svelte-check`: 0 errors, 4 existing warnings outside search.
 
@@ -28,10 +30,10 @@ Acceptance scenarios per milestone (`ACCEPTANCE.md`):
 
 | | M1 | M2 | M3 | M4 | M5 | M6 | M7 | M8 |
 |---|---|---|---|---|---|---|---|---|
-| Part A (baseline) | 8 | 7 | 7 | 6 | 7 | 4 | 4 | 3 |
+| Part A (baseline) | 8 | 7 | 7 | 6 | 7 | 4 | 14 | 3 |
 | Part B (from the bug list) | 16 | 39 | 31 | 21 | 31 | 1 | 0 | 0 |
 
-Only M1 and M2 have every scenario assigned to a task (the "Must pass" lines in their task blocks). M3 and M5 have one line each; M4, M6, M7 and M8 have none. The kickoff task of each of those milestones assigns its scenarios before any task starts.
+Only M1 and M2 have every scenario assigned to a task (the "Must pass" lines in their task blocks). M3 and M5 have one line each; M4, M6, M7 and M8 have none. The kickoff task of each of those milestones assigns its scenarios before any task starts. M5: A-M5-1/2/7 pass; A-M5-3/4/5/6 are skipped by user direction — see step 6. M7 Part A grew from 10 to 14 scenarios (A-M7-11 to A-M7-14: manual import, file-level delete, task trigger, wanted bulk search).
 
 ## Step 1: finish M2
 
@@ -82,17 +84,25 @@ Watch-outs: in production logs every Prowlarr and Stremio phase ended at 20,0xx 
 
 TorBox cached first, qBittorrent as the fallback, progress in one list. Decision D1 (several qBittorrent instances) defaults to yes. The supervisor reconciles clients only at start: clients added at runtime are subscribed but not reconciled, and M4 must fix that. `adr/0003` records that the qBittorrent Web API documents no push mechanism, so the adapter polls `sync/maindata` with the incremental `rid`.
 
-**State.** Kickoff done 2026-11-15. M4-4 and M4-5 are already built (M3-2 and M3-7); they shrink to verification. M4-1 (TorBox adapter), M4-2/M4-3 (qBittorrent client and sync), M4-6 (two-step plan and fallback tests) and M4-7 (screens) remain. M4-1 and M4-2 can run in parallel; M4-3 depends on M4-2; M4-6 depends on M4-1 and M4-3.
+**State.** Closed 2026-11-18 at `a31ad71`. All six part A scenarios pass on staging; see `RESULTS.md` for evidence and two documented gaps (TorBox orphan on crash, cold NetHD enrichment tail). ADR 0014 removes the search fan-out wall-clock limits. M4-7 screens were folded into M4-6 during the kickoff and ship with the grab path chooser and fallback reason display.
 
 ## Step 4: M5 Sonarr and Radarr (7 tasks)
 
 Needs the user's real Sonarr and Radarr and decision D4 (staging added as a second indexer and client, limited by a tag to one test series and one test movie). Port 33 legacy indexer tests as golden tests (`specs/emulation.md` section 6). Torrent candidates must reach Sonarr and Radarr (B-EMU-01 conflicts with a user decision). Upgrades must be imported (B-IMP-01); B-ACQ-20 was moved here.
 
+**State.** Merged into M7, 2026-11-19, by user direction. M5-1 and M5-5 are done and form M7's read foundation. The inbound half (M5-2 to M5-4) shipped and A-M5-1/2/7 pass, but the remaining acceptance scenarios (A-M5-3 import half, A-M5-4, A-M5-5, A-M5-6) are skipped, not failed — the goal is the outbound library path. See step 6 and the 2026-11-19 entry in `RESULTS.md`.
+
 ## Step 5: M6 qBittorrent manager (7 tasks)
 
 Learn from qui; do not copy it (GPL-2.0-or-later, Flasharr is MIT). Server-side sort and filter, bound the row set at 20,000 in a test. Design the screens in the main session.
 
-## Step 6: M7 discovery and library (8 tasks)
+## Step 6: M7 discovery and library (15 tasks)
+
+**Merged with M5's outbound half.** M5-1 (arr client) and M5-5 (library read API/store) are done and are M7's read foundation. M5 inbound shipped but its acceptance scenarios A-M5-3/4/5/6 are skipped by user direction, not blockers; A-M5-1/2/7 carry into M7 as passed. Inbound debugging is a non-goal.
+
+Two halves: the browsing pages on the new API, and **full outbound control of Sonarr and Radarr** (ADR 0013) — add, edit, delete, monitor, search, refresh, rename a title, manual import and file-level delete, plus the queue, blocklist, wanted list, profiles, root folders, tags, Radarr collections, and task/bulk-search triggers. The write half (M7-8 to M7-14) is new work: the audit against `backend-legacy/src/arr/client.rs` shows the legacy only ever had add-series, add-movie, root-folder listing, queue list and queue delete, so this is not a port. M7-8 depends only on M5-5 and can start immediately.
+
+Out of scope by ADR 0013, and needing a new record to change: system shutdown, restart and backup restore; indexer and download-client CRUD (circular — Flasharr is both); notification and metadata credentials (a second copy of a secret); import lists; diagnostics such as `/parse` and log files. Not-parity by choice: quality definitions, custom formats and release profiles, media-management and naming configuration, language profiles, backups list/create, update check, filesystem browser, iCal export and host/UI config.
 
 Needs decision D8 (is `core-ui` used by another app? Treated as yes until the user says otherwise) before M7-2 and M8-4, and D7 (remove Tailwind; default yes).
 
@@ -106,7 +116,7 @@ M8-1 full acceptance and a soak of at least a day on staging. M8-2 security revi
 |---|---|---|
 | Fshare staging account | Already configured and tested in M2-9 | Never read production secrets |
 | Prowlarr, TorBox, qBittorrent credentials on staging | M3-5, M4 | Fakes only |
-| Sonarr and Radarr access for the tag-limited test | M5-6 | None; M5 cannot be proven without it |
+| Sonarr and Radarr access for the tag-limited test | M7-7 (M5-6 skipped) | None; the M7 staging round-trips need it |
 | D7 Tailwind, D8 `core-ui` | M7-2, M8-4 | Remove Tailwind; keep `core-ui` as its own package |
 | Go-ahead for the production cutover | M8-5 | No cutover |
 | **Review: `regex = "1"` added to `flasharr-core` in M3-2.** The task rule says to stop and ask; it was added with GUIDELINE rule 6 complied with (recorded in RESULTS.md). No other crate needed it; the dependency is not new to the workspace. Confirm it stays or ask to remove it. | Merged, review only | Keep (no alternative without five hand-written parsers) |

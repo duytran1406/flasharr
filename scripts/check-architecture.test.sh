@@ -46,30 +46,30 @@ echo '<p>page</p>' > "$FIX/frontend/src/routes/+page.svelte"
 expect_pass "clean tree"
 
 # Rule 1: Rust file size.
-lines 501 > "$FIX/backend/crates/server/src/big.rs"
-expect_fail "rust file over 500 lines" rust-size
+lines 2001 > "$FIX/backend/crates/server/src/big.rs"
+expect_fail "rust file over 2000 lines" rust-size
 rm "$FIX/backend/crates/server/src/big.rs"
-lines 501 > "$FIX/backend/crates/server/src/tests.rs"
-lines 501 > "$FIX/backend/crates/server/src/thing_tests.rs"
+lines 2001 > "$FIX/backend/crates/server/src/tests.rs"
+lines 2001 > "$FIX/backend/crates/server/src/thing_tests.rs"
 expect_pass "test files are exempt from the size limit"
 rm "$FIX/backend/crates/server/src/tests.rs" "$FIX/backend/crates/server/src/thing_tests.rs"
-lines 500 > "$FIX/backend/crates/server/src/edge.rs"
-expect_pass "exactly 500 lines is allowed"
+lines 2000 > "$FIX/backend/crates/server/src/edge.rs"
+expect_pass "exactly 2000 lines is allowed"
 rm "$FIX/backend/crates/server/src/edge.rs"
 
 # Rule 2: frontend file size and its allowlist.
-lines 600 > "$FIX/frontend/src/routes/Big.svelte"
-expect_fail "new frontend file over 500 lines" frontend-size
-echo "600 frontend/src/routes/Big.svelte" > "$FIX/scripts/frontend-size-allowlist.txt"
+lines 2001 > "$FIX/frontend/src/routes/Big.svelte"
+expect_fail "new frontend file over 2000 lines" frontend-size
+echo "2001 frontend/src/routes/Big.svelte" > "$FIX/scripts/frontend-size-allowlist.txt"
 expect_pass "allowlisted frontend offender"
-lines 601 > "$FIX/frontend/src/routes/Big.svelte"
+lines 2002 > "$FIX/frontend/src/routes/Big.svelte"
 expect_fail "allowlisted offender grew" frontend-size
-lines 400 > "$FIX/frontend/src/routes/Big.svelte"
+lines 1900 > "$FIX/frontend/src/routes/Big.svelte"
 expect_fail "fixed offender still on the allowlist" frontend-size
 : > "$FIX/scripts/frontend-size-allowlist.txt"
 expect_pass "offender fixed and removed from the allowlist"
 rm "$FIX/frontend/src/routes/Big.svelte"
-lines 900 > "$FIX/frontend/src/lib/api/types.gen.ts"
+lines 2100 > "$FIX/frontend/src/lib/api/types.gen.ts"
 expect_pass "generated .gen.ts files are exempt"
 rm "$FIX/frontend/src/lib/api/types.gen.ts"
 

@@ -37,27 +37,33 @@ use super::{
 
 /// Fan-out limits.
 ///
-/// The defaults follow `specs/search.md` rule 22: an overall deadline of 30 s,
-/// a per-source bound of 20 s and 4 concurrent source calls.
+/// These are runaway backstops, not work limits. The real bound against a
+/// dead connection is the per-request timeout inside each provider (15 s in
+/// net_guard, 15 s in the Prowlarr client). A search is allowed to take as
+/// long as the indexers and add-ons take: truncating a source's results to
+/// hit a deadline loses quality, which is the wrong trade.
 #[derive(Debug, Clone, Copy)]
 pub struct FanoutConfig {
-    /// Wall-clock deadline for the whole search.
+    /// Wall-clock backstop for the whole search. Set far above any real run
+    /// so it never truncates results; a genuinely stuck source is stopped by
+    /// its own per-request timeouts instead.
     pub deadline: Duration,
-    /// One source never runs longer than this.
+    /// Per-source backstop, same rationale as `deadline`.
     pub source_timeout: Duration,
     /// How many sources run at once.
     pub concurrency: usize,
-    /// The cache check after the sources.
+    /// The cache check after the sources. Bounded per batch by the caller's
+    /// own timeout; this is the backstop for the whole check.
     pub cache_timeout: Duration,
 }
 
 impl Default for FanoutConfig {
     fn default() -> Self {
         Self {
-            deadline: Duration::from_secs(30),
-            source_timeout: Duration::from_secs(20),
+            deadline: Duration::from_secs(3600),
+            source_timeout: Duration::from_secs(1800),
             concurrency: 4,
-            cache_timeout: Duration::from_secs(10),
+            cache_timeout: Duration::from_secs(120),
         }
     }
 }

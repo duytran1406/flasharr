@@ -9,11 +9,21 @@ pub mod auth;
 mod auth_tests;
 pub mod capabilities;
 pub mod catalog;
+pub mod discovery;
 pub mod health;
+pub mod images;
+pub mod library;
+pub mod library_admin;
+pub mod library_config;
+pub mod library_read;
+pub mod library_write;
 pub mod plugins;
 pub mod searches;
 pub mod settings;
 pub mod setup;
+pub mod torrents;
+pub mod torrents_admin;
+pub mod torrents_upload;
 
 use axum::{
     handler::Handler,
@@ -84,7 +94,360 @@ pub fn table() -> Vec<RouteEntry> {
     entries.extend(auth_routes());
     entries.extend(catalog_routes());
     entries.extend(search_routes());
+    entries.extend(library_routes());
+    entries.extend(library_admin_routes());
+    entries.extend(library_config_routes());
+    entries.extend(discovery_routes());
+    entries.extend(image_routes());
+    entries.extend(torrent_routes());
     entries
+}
+
+/// The M6 torrent manager: list, detail, actions, inspector sub-resources and
+/// the add-by-magnet endpoint.
+fn torrent_routes() -> Vec<RouteEntry> {
+    vec![
+        entry(Verb::Get, "/api/torrents", torrents::list),
+        entry(Verb::Get, "/api/torrents/instances", torrents::instances),
+        entry(Verb::Get, "/api/torrents/:instance/:hash", torrents::detail),
+        entry(
+            Verb::Get,
+            "/api/torrents/:instance/:hash/files",
+            torrents::files,
+        ),
+        entry(
+            Verb::Get,
+            "/api/torrents/:instance/:hash/trackers",
+            torrents::trackers,
+        ),
+        entry(
+            Verb::Get,
+            "/api/torrents/:instance/:hash/peers",
+            torrents::peers,
+        ),
+        entry(Verb::Post, "/api/torrents/actions", torrents::actions),
+        entry(Verb::Post, "/api/torrents", torrents::add),
+        entry(Verb::Post, "/api/torrents/upload", torrents_upload::upload),
+        // Category and tag management (spec 15.5).
+        entry(
+            Verb::Get,
+            "/api/torrents/categories",
+            torrents_admin::list_categories,
+        ),
+        entry(
+            Verb::Post,
+            "/api/torrents/categories",
+            torrents_admin::create_category,
+        ),
+        entry(
+            Verb::Delete,
+            "/api/torrents/categories/:name",
+            torrents_admin::remove_category,
+        ),
+        entry(Verb::Get, "/api/torrents/tags", torrents_admin::list_tags),
+        entry(
+            Verb::Post,
+            "/api/torrents/tags",
+            torrents_admin::create_tags,
+        ),
+        entry(
+            Verb::Delete,
+            "/api/torrents/tags/:name",
+            torrents_admin::remove_tag,
+        ),
+    ]
+}
+
+/// The library API: what Sonarr and Radarr hold (M5-5, ADR 0010) and the
+/// write surface Flasharr drives them through (M7-10, ADR 0013).
+fn library_routes() -> Vec<RouteEntry> {
+    vec![
+        entry(Verb::Get, "/api/library/movies", library_read::movies),
+        entry(Verb::Get, "/api/library/series", library_read::series),
+        entry(
+            Verb::Get,
+            "/api/library/series/:id",
+            library_read::one_series,
+        ),
+        entry(Verb::Get, "/api/library/calendar", library_read::calendar),
+        // --- M7-10 writes ---
+        entry(Verb::Post, "/api/library/series", library_write::add_series),
+        entry(Verb::Post, "/api/library/movies", library_write::add_movies),
+        entry(
+            Verb::Patch,
+            "/api/library/series/:id",
+            library_write::edit_series,
+        ),
+        entry(
+            Verb::Patch,
+            "/api/library/movies/:id",
+            library_write::edit_movies,
+        ),
+        entry(
+            Verb::Delete,
+            "/api/library/series/:id",
+            library_write::remove_series,
+        ),
+        entry(
+            Verb::Delete,
+            "/api/library/movies/:id",
+            library_write::remove_movies,
+        ),
+        entry(
+            Verb::Post,
+            "/api/library/series/editor",
+            library_write::bulk_edit_series,
+        ),
+        entry(
+            Verb::Post,
+            "/api/library/movies/editor",
+            library_write::bulk_edit_movies,
+        ),
+        entry(
+            Verb::Delete,
+            "/api/library/series/editor",
+            library_write::bulk_delete_series,
+        ),
+        entry(
+            Verb::Delete,
+            "/api/library/movies/editor",
+            library_write::bulk_delete_movies,
+        ),
+        entry(
+            Verb::Put,
+            "/api/library/series/:id/monitor",
+            library_write::monitor,
+        ),
+        entry(
+            Verb::Post,
+            "/api/library/series/:id/search",
+            library_write::search_series,
+        ),
+        entry(
+            Verb::Post,
+            "/api/library/movies/:id/search",
+            library_write::search_movies,
+        ),
+        entry(
+            Verb::Post,
+            "/api/library/series/:id/refresh",
+            library_write::refresh_series,
+        ),
+        entry(
+            Verb::Post,
+            "/api/library/movies/:id/refresh",
+            library_write::refresh_movies,
+        ),
+        entry(
+            Verb::Post,
+            "/api/library/series/:id/rename",
+            library_write::rename_series,
+        ),
+        entry(
+            Verb::Post,
+            "/api/library/movies/:id/rename",
+            library_write::rename_movies,
+        ),
+        entry(
+            Verb::Post,
+            "/api/library/series/import",
+            library_write::import_series,
+        ),
+        entry(
+            Verb::Post,
+            "/api/library/movies/import",
+            library_write::import_movies,
+        ),
+        entry(
+            Verb::Delete,
+            "/api/library/series/files/:id",
+            library_write::remove_file_series,
+        ),
+        entry(
+            Verb::Delete,
+            "/api/library/movies/files/:id",
+            library_write::remove_file_movies,
+        ),
+    ]
+}
+
+/// The library admin API: instance-level operations (M7-11, ADR 0013).
+fn library_admin_routes() -> Vec<RouteEntry> {
+    vec![
+        entry(Verb::Get, "/api/arr/queue", library_admin::queue),
+        entry(
+            Verb::Delete,
+            "/api/arr/queue/:id",
+            library_admin::remove_queue_item,
+        ),
+        entry(
+            Verb::Post,
+            "/api/arr/queue/grab/:id",
+            library_admin::grab_queue_item,
+        ),
+        entry(
+            Verb::Post,
+            "/api/arr/queue/sweep",
+            library_admin::queue_sweep,
+        ),
+        entry(Verb::Get, "/api/arr/history", library_admin::history),
+        entry(
+            Verb::Post,
+            "/api/arr/history/:id/failed",
+            library_admin::mark_history_failed,
+        ),
+        entry(Verb::Get, "/api/arr/blocklist", library_admin::blocklist),
+        entry(
+            Verb::Delete,
+            "/api/arr/blocklist/:id",
+            library_admin::remove_blocklist_item,
+        ),
+        entry(
+            Verb::Delete,
+            "/api/arr/blocklist",
+            library_admin::clear_blocklist,
+        ),
+        entry(
+            Verb::Get,
+            "/api/arr/wanted/missing",
+            library_admin::wanted_missing,
+        ),
+        entry(
+            Verb::Get,
+            "/api/arr/wanted/cutoff",
+            library_admin::wanted_cutoff,
+        ),
+        entry(
+            Verb::Post,
+            "/api/arr/wanted/search",
+            library_admin::wanted_search,
+        ),
+        entry(Verb::Get, "/api/arr/disk-space", library_admin::disk_space),
+        entry(Verb::Get, "/api/arr/health", library_admin::health),
+        entry(Verb::Get, "/api/arr/status", library_admin::status),
+        entry(Verb::Get, "/api/arr/tasks", library_admin::tasks),
+        entry(Verb::Post, "/api/arr/tasks/run", library_admin::run_task),
+        entry(Verb::Post, "/api/library/sync", library_admin::sync),
+    ]
+}
+
+/// Library configuration: root folders, quality/delay profiles, tags,
+/// Radarr collections (M7-12, ADR 0013).
+fn library_config_routes() -> Vec<RouteEntry> {
+    vec![
+        entry(
+            Verb::Get,
+            "/api/arr/config/root-folders",
+            library_config::root_folders,
+        ),
+        entry(
+            Verb::Post,
+            "/api/arr/config/root-folders",
+            library_config::add_root_folder,
+        ),
+        entry(
+            Verb::Delete,
+            "/api/arr/config/root-folders/:id",
+            library_config::delete_root_folder,
+        ),
+        entry(
+            Verb::Get,
+            "/api/arr/config/quality-profiles",
+            library_config::quality_profiles,
+        ),
+        entry(
+            Verb::Post,
+            "/api/arr/config/quality-profiles",
+            library_config::save_quality_profile,
+        ),
+        entry(
+            Verb::Delete,
+            "/api/arr/config/quality-profiles/:id",
+            library_config::delete_quality_profile,
+        ),
+        entry(
+            Verb::Get,
+            "/api/arr/config/delay-profiles",
+            library_config::delay_profiles,
+        ),
+        entry(
+            Verb::Post,
+            "/api/arr/config/delay-profiles",
+            library_config::save_delay_profile,
+        ),
+        entry(
+            Verb::Delete,
+            "/api/arr/config/delay-profiles/:id",
+            library_config::delete_delay_profile,
+        ),
+        entry(Verb::Get, "/api/arr/config/tags", library_config::tags),
+        entry(Verb::Post, "/api/arr/config/tags", library_config::add_tag),
+        entry(
+            Verb::Put,
+            "/api/arr/config/tags/:id",
+            library_config::rename_tag,
+        ),
+        entry(
+            Verb::Delete,
+            "/api/arr/config/tags/:id",
+            library_config::delete_tag,
+        ),
+        entry(
+            Verb::Get,
+            "/api/arr/config/collections",
+            library_config::collections,
+        ),
+        entry(
+            Verb::Put,
+            "/api/arr/config/collections/:id",
+            library_config::update_collection,
+        ),
+        entry(
+            Verb::Put,
+            "/api/arr/config/collections",
+            library_config::bulk_update_collections,
+        ),
+    ]
+}
+
+/// The discovery API: browse media with library state (M7-1).
+fn discovery_routes() -> Vec<RouteEntry> {
+    vec![
+        entry(Verb::Get, "/api/discovery/trending", discovery::trending),
+        entry(Verb::Get, "/api/discovery/popular", discovery::popular),
+        entry(Verb::Get, "/api/discovery/discover", discovery::discover),
+        entry(Verb::Get, "/api/discovery/search", discovery::search),
+        entry(
+            Verb::Get,
+            "/api/discovery/movie/:id",
+            discovery::movie_detail,
+        ),
+        entry(
+            Verb::Get,
+            "/api/discovery/series/:id",
+            discovery::series_detail,
+        ),
+        entry(
+            Verb::Get,
+            "/api/discovery/related/:kind/:id",
+            discovery::related,
+        ),
+        entry(Verb::Get, "/api/discovery/calendar", discovery::calendar),
+        entry(
+            Verb::Get,
+            "/api/discovery/collection/:id",
+            discovery::collection,
+        ),
+    ]
+}
+
+/// Image proxy for TMDB images (M7-1).
+fn image_routes() -> Vec<RouteEntry> {
+    vec![entry(
+        Verb::Get,
+        "/api/images/:size/*path",
+        images::proxy_image,
+    )]
 }
 
 /// The search API: one session per search, its events on `search:<id>`.

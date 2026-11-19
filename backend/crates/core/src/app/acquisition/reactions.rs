@@ -28,12 +28,18 @@ impl Supervisor {
         error: CoreError,
     ) -> Result<bool, CoreError> {
         let attempts = acquisition.plan.current().map_or(0, |step| step.attempts);
-        let reaction = react(
-            error.class(),
-            attempts,
-            acquisition.plan.has_next(),
-            &self.config.retry,
-        );
+        let reaction = if error.class() == &ErrorClass::Auth && torrent_auth_fallback(&acquisition)
+        {
+            self.mark_provider_unhealthy(&acquisition, &error);
+            Reaction::NextStep
+        } else {
+            react(
+                error.class(),
+                attempts,
+                acquisition.plan.has_next(),
+                &self.config.retry,
+            )
+        };
         tracing::warn!(
             acquisition = %acquisition.id,
             class = ?error.class(),
@@ -83,6 +89,7 @@ impl Supervisor {
             .apply(&acquisition, AcquisitionEvent::NextStep, |a| {
                 a.plan.advance(&reason);
                 a.progress = None;
+                a.files.clear();
                 a.error = None;
             })
             .await?;
@@ -180,6 +187,24 @@ impl Supervisor {
         self.remove_job(acquisition, false).await;
         self.release_remote(acquisition).await;
     }
+}
+
+/// ADR 0009: a torrent resolver's authentication failure may use its external fallback.
+fn torrent_auth_fallback(acquisition: &Acquisition) -> bool {
+    matches!(
+        acquisition.locator,
+        crate::domain::locator::Locator::Torrent { .. }
+    ) && matches!(
+        acquisition.plan.current().map(|step| &step.executor),
+        Some(Executor::Engine { .. })
+    ) && matches!(
+        acquisition
+            .plan
+            .steps()
+            .get(acquisition.plan.current_index() + 1)
+            .map(|step| &step.executor),
+        Some(Executor::External { .. })
+    )
 }
 
 /// The client's handle for the current step's job, once the client accepted one.

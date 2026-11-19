@@ -88,6 +88,7 @@ pub async fn create(
         title: None,
         media: None,
         target: None,
+        cache_hint: None,
     };
     match service.create(request).await? {
         CreateOutcome::Created(created) => {

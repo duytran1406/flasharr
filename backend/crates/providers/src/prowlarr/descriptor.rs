@@ -15,6 +15,7 @@ use flasharr_core::{
 use super::{
     client::{ProwlarrClient, DEFAULT_BASE, DEFAULT_LIMIT},
     download_ref::DownloadRefs,
+    resolver::{ProwlarrResolver, EXTENSION_KEY},
     source::ProwlarrSource,
 };
 
@@ -87,16 +88,23 @@ impl PluginFactory for ProwlarrFactory {
             .filter(|value| !value.is_empty())
             .map(str::to_owned);
         let client = ProwlarrClient::new(&url, api_key)?;
+        let refs = DownloadRefs::new();
         let source = Arc::new(ProwlarrSource::new(
             flasharr_core::domain::ids::SourceId::new(config.id.clone())?,
             client.clone(),
-            DownloadRefs::new(),
+            refs.clone(),
             limit,
             categories,
         ));
-        let health = Arc::new(ProwlarrHealth { client });
+        let health = Arc::new(ProwlarrHealth {
+            client: client.clone(),
+        });
+        let resolver = Arc::new(ProwlarrResolver::new(config.id.clone(), refs, client));
         let mut instance = PluginInstance::health_only(health);
         instance.search = Some(source);
+        instance
+            .extensions
+            .insert(EXTENSION_KEY.to_owned(), resolver);
         Ok(instance)
     }
 }

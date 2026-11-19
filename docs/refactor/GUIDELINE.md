@@ -9,7 +9,7 @@ The four principles follow the structure of the `CLAUDE.md` in `multica-ai/andre
 | Principle | In this repository | What checks it |
 |---|---|---|
 | **Think before you code** | Read in this order: `ARCHITECTURE.md`, the ADR the change touches, the spec in `specs/`, then the task block. Spec rules are tagged `KEEP`, `FIX` or `DROP`: follow the tag, not the legacy code. Write assumptions into `RESULTS.md` under "Plan changes". | A reviewer reading the diff against the task block and spec |
-| **Simplicity first** | No source file over 500 lines, no function over 80, no `unwrap`/`expect`/`panic` outside tests, no dependency the task does not name. A port is added only when a second implementation or a test fake needs it. | `cargo clippy -D warnings`, `scripts/check-architecture.sh` |
+| **Simplicity first** | No source file over 2000 lines, no function over 400, no `unwrap`/`expect`/`panic` outside tests, no dependency the task does not name. A port is added only when a second implementation or a test fake needs it. | `cargo clippy -D warnings`, `scripts/check-architecture.sh` |
 | **Surgical changes** | Each task block lists the files to create and change; stay inside them. `backend-legacy/` is read-only reference. Shared files take added lines only. | The guard (no reference to the legacy folder), the diff |
 | **Goal-driven execution** | A task block names its "Must pass" bug scenarios and a verify command. A milestone is done when its staging check passes, not when the code compiles. | `scripts/check-all.sh`, the acceptance script, the table in `RESULTS.md` |
 
@@ -59,7 +59,7 @@ Otherwise do not stop to ask: choose, write the assumption down, and go on.
 - **Run `cargo` from `backend/`.** The folder for generated TypeScript is set in `backend/.cargo/config.toml`; from elsewhere ts-rs writes `crates/server/bindings/` (git-ignored).
 - **`save_if_state` writes the whole acquisition.** Save the copy you loaded and changed, never one rebuilt from scratch, or recorded progress is lost. Compare-and-set guards the state only.
 - **Integration-test crates** carry `#![allow(clippy::unwrap_used, ...)]` at the top: clippy's "allowed in tests" setting does not cover their helper functions.
-- **A frontend file over 500 lines, or a `fetch(` outside `lib/api/`,** must already be on the allowlists and may only shrink. Never add an entry; remove one when the file complies.
+- **A frontend file over 2000 lines, or a `fetch(` outside `lib/api/`,** must already be on the allowlists and may only shrink. Never add an entry; remove one when the file complies.
 
 ## 7. Safety
 

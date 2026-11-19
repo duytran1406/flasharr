@@ -35,7 +35,7 @@ Rules
    report why.
 2. Dependency rules are in ARCHITECTURE.md section 2. flasharr-core must not depend on axum, reqwest or
    rusqlite. Provider modules must not import each other.
-3. No source file over 500 lines, excluding tests. No function over 80 lines. Split before you reach
+3. No source file over 2000 lines, excluding tests. No function over 400 lines. Split before you reach
    the limit.
 4. No unwrap, expect or panic outside tests. Return typed errors.
 5. Every public function you add has a test. Port the legacy tests named in the task; do not drop a

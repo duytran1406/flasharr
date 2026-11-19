@@ -48,6 +48,10 @@ pub struct Fake {
     pub indexer_lists: Arc<Mutex<usize>>,
     /// Whether search answers should be Torznab XML.
     pub xml: Arc<Mutex<bool>>,
+    /// When set, a download url answers `301 Location:` this magnet instead of
+    /// the `.torrent` body — the shape a Newznab-style indexer has, which gives
+    /// Prowlarr no info hash (B-EMU-NEW-1).
+    pub magnet_redirect: Arc<Mutex<Option<String>>>,
 }
 
 impl Fake {
@@ -193,6 +197,18 @@ async fn download(
             .any(|(key, value)| key == "apikey" && value == API_KEY)
     {
         return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let location = state
+        .magnet_redirect
+        .lock()
+        .ok()
+        .and_then(|redirect| redirect.clone());
+    if let Some(location) = location {
+        return (
+            StatusCode::MOVED_PERMANENTLY,
+            [(header::LOCATION, location)],
+        )
+            .into_response();
     }
     let _ = state;
     (

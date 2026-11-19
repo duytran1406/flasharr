@@ -8,10 +8,17 @@
 pub mod acquisitions;
 pub mod auth;
 pub mod catalog;
+pub mod discovery;
 pub mod events;
+pub mod library;
+pub mod library_admin;
+pub mod library_config;
+pub mod library_write;
 pub mod plugins;
 pub mod searches;
 pub mod settings;
+pub mod torrents;
+pub mod torrents_admin;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

@@ -125,6 +125,7 @@ impl Harness {
             placement: placement.clone(),
             bus: bus.clone(),
             clock: clock.clone(),
+            import: None,
         };
         let supervisor = Supervisor::new(parts, test_config());
         let service =
@@ -278,6 +279,7 @@ pub(super) fn request(url: &str) -> NewAcquisition {
         title: None,
         media: None,
         target: None,
+        cache_hint: None,
     }
 }
 

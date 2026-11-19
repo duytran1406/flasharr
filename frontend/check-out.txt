@@ -1,0 +1,292 @@
+
+> frontend@1.0.0 check
+> svelte-kit sync && svelte-check --tsconfig ./tsconfig.json
+
+Loading svelte-check in workspace: /mnt/ssd/agent-workspace/flasharr/frontend
+Getting Svelte diagnostics...
+
+/mnt/ssd/agent-workspace/flasharr/frontend/src/lib/stores/library.svelte.ts:35:42
+Error: Argument of type 'EventItem[]' is not assignable to parameter of type '{ kind: string; data?: unknown; }[]'.
+  Property 'kind' is missing in type 'EventItem' but required in type '{ kind: string; data?: unknown; }'. 
+    const handlers: TopicHandlers = {
+      onEvents: (items) => this.onEvents(items),
+      onResync: () => {
+
+/mnt/ssd/agent-workspace/flasharr/frontend/src/lib/stores/library.svelte.ts:123:11
+Error: Type 'undefined' is not assignable to type 'LibraryAcquisitionDto | null'. 
+        } else {
+          item.acquisition = undefined;
+        }
+
+/mnt/ssd/agent-workspace/flasharr/frontend/src/lib/stores/library.svelte.ts:132:11
+Error: Type 'undefined' is not assignable to type 'LibraryAcquisitionDto | null'. 
+        } else {
+          item.acquisition = undefined;
+        }
+
+/mnt/ssd/agent-workspace/flasharr/frontend/src/lib/stores/library.svelte.ts:141:11
+Error: Type 'undefined' is not assignable to type 'LibraryAcquisitionDto | null'. 
+        } else {
+          item.acquisition = undefined;
+        }
+
+/mnt/ssd/agent-workspace/flasharr/frontend/../core-ui/src/lib/components/Button.svelte:354:3
+Warn: Do not use empty rulesets (css)
+
+  .btn-spinner circle {
+    /* stroke comes from currentColor via the stroke attribute */
+
+/mnt/ssd/agent-workspace/flasharr/frontend/src/lib/components/Carousel3D.svelte:391:7
+Warn: noninteractive element cannot have nonnegative tabIndex value
+https://svelte.dev/e/a11y_no_noninteractive_tabindex (svelte)
+    {#each items as _, i}
+      <div
+        class={itemClass(i)}
+        style={itemStyle(i)}
+        role="group"
+        tabindex={itemTabIndex(i)}
+        aria-current={itemAriaCurrent(i)}
+        aria-label={itemAriaLabel(i)}
+        title={itemTitle(i)}
+        aria-hidden={!isWithinRenderWindow(i)}
+        onclick={(e) => handleItemClick(i, e)}
+        onkeydown={(e) => handleItemKeydown(i, e)}
+      >
+        <div class={wrapperClass(i)}>
+          {@render children(items[i])}
+        </div>
+      </div>
+    {/each}
+
+/mnt/ssd/agent-workspace/flasharr/frontend/src/lib/components/torrents/TorrentQueueTable.svelte:222:3
+Warn: noninteractive element cannot have nonnegative tabIndex value
+https://svelte.dev/e/a11y_no_noninteractive_tabindex (svelte)
+>
+  <div
+    class="table-scroll"
+    class:scroll-end={scrolledToEnd}
+    role="region"
+    tabindex="0"
+    aria-label="Torrent table. Scroll horizontally for more columns."
+    onscroll={updateScrollEnd}
+    onkeydown={handleScrollKeydown}
+  >
+    <table class="data-table">
+      <thead>
+        <tr>
+          {#each COLUMNS as column}
+            {#if visibleColumns.has(column[1])}
+              <th
+                aria-sort={sortKey === column[0] ? (sortDirection === 1 ? "ascending" : "descending") : undefined}
+              >
+                <button class="sort" onclick={() => toggleSort(column[0])}
+                  >{column[1]}{sortKey === column[0] ? (sortDirection === 1 ? " ↑" : " ↓") : ""}</button
+                >
+              </th>
+            {/if}
+          {/each}
+        </tr>
+      </thead>
+      <tbody>
+        {#if qbitStore.loading && sortedTorrents.length === 0}
+          <tr><td colspan="10" class="empty-cell">Loading torrents…</td></tr>
+        {:else if sortedTorrents.length === 0}
+          <tr><td colspan="10" class="empty-cell">No torrents match the current filter.</td></tr>
+        {:else}
+          {#each sortedTorrents as torrent (`${torrent.instance_id}:${torrent.hash}`)}
+            <tr
+              tabindex="0"
+              aria-label={`Torrent ${torrent.name}. Press Enter for details.`}
+              class:inspected={detailsTorrent?.hash === torrent.hash &&
+                detailsTorrent?.instance_id === torrent.instance_id}
+              oncontextmenu={(e) => openMenu(e, torrent)}
+              onkeydown={(e) => handleRowKeydown(e, torrent)}
+            >
+              <td class="name-cell" title={torrent.name}>
+                <div class="name-line">
+                  {#if torrent.payload?.length}<button
+                      class="expand-btn"
+                      aria-label={`${expanded.has(torrent.hash) ? "Collapse" : "Expand"} ${torrent.media_title || torrent.name}`}
+                      aria-expanded={expanded.has(torrent.hash)}
+                      onclick={(e) => {
+                        e.stopPropagation();
+                        toggleExpanded(torrent);
+                      }}
+                      ><span class="material-icons" aria-hidden="true"
+                        >{expanded.has(torrent.hash) ? "expand_more" : "chevron_right"}</span
+                      ></button
+                    >{/if}<button class="name-btn" onclick={() => onOpenDetails(torrent)}
+                    >{torrent.media_title || torrent.name}</button
+                  >
+                </div>
+                <div class="meta-line">{torrent.name}</div>
+              </td>
+              {#if visibleColumns.has("Type")}
+                <td data-label="Type"
+                  >{torrent.media_type === "tv" ? "TV SHOW" : torrent.media_type === "movie" ? "MOVIE" : "UNRESOLVED"}</td
+                >
+              {/if}
+              <td data-label="State">
+                <Badge
+                  text={stateLabel(torrent)}
+                  title={torrent.state}
+                  variant={stateVariant(torrent)}
+                  size="sm"
+                  noDot
+                />
+              </td>
+              <td data-label="Size">{formatTorrentBytes(torrent.size)}</td>
+              <td data-label="Progress">
+                <div class="progress-bar"><span style:width={`${Math.round(torrent.progress * 100)}%`}></span></div>
+                <small>{formatTorrentProgress(torrent.progress)}</small>
+              </td>
+              <td data-label="DL">{isDownloading(torrent) ? formatTorrentSpeed(torrent.dlspeed) : "—"}</td>
+              <td data-label="UL">{formatTorrentSpeed(torrent.upspeed)}</td>
+              <td data-label="ETA">{isDownloading(torrent) ? formatTorrentEta(torrent.eta) : "—"}</td>
+              <td data-label="Ratio">{Number.isFinite(torrent.ratio) ? torrent.ratio.toFixed(2) : "—"}</td>
+              <td data-label="Seeds/Peers">{torrent.num_seeds}/{torrent.num_leechs}</td>
+              {#if visibleColumns.has("Added on")}
+                <td data-label="Added on">{new Date(torrent.added_on * 1000).toLocaleString()}</td>
+              {/if}
+              <td class="mobile-more-cell">
+                <button
+                  class="mobile-more"
+                  aria-label={`More actions for ${torrent.media_title || torrent.name}`}
+                  onclick={(e) => openMenu(e, torrent)}>More</button
+                >
+              </td>
+            </tr>
+            {#if expanded.has(torrent.hash)}
+              {#each (torrent.payload as PayloadItem[]) || [] as item}
+                <tr class="payload-row">
+                  <td class="payload-name"
+                    ><strong>{payloadLabel(item)}</strong><small>{String(item.filename || "")}</small></td
+                  >
+                  <td>{item.kind === "subtitle" ? "SUBTITLE" : "EPISODE"}</td>
+                  <td colspan="9">{payloadStatus(torrent)}</td>
+                </tr>
+              {/each}
+            {/if}
+          {/each}
+        {/if}
+      </tbody>
+    </table>
+  </div>
+
+/mnt/ssd/agent-workspace/flasharr/frontend/src/lib/components/torrents/TorrentQueueTable.svelte:222:3
+Warn: Non-interactive element `<div>` should not be assigned mouse or keyboard event listeners
+https://svelte.dev/e/a11y_no_noninteractive_element_interactions (svelte)
+>
+  <div
+    class="table-scroll"
+    class:scroll-end={scrolledToEnd}
+    role="region"
+    tabindex="0"
+    aria-label="Torrent table. Scroll horizontally for more columns."
+    onscroll={updateScrollEnd}
+    onkeydown={handleScrollKeydown}
+  >
+    <table class="data-table">
+      <thead>
+        <tr>
+          {#each COLUMNS as column}
+            {#if visibleColumns.has(column[1])}
+              <th
+                aria-sort={sortKey === column[0] ? (sortDirection === 1 ? "ascending" : "descending") : undefined}
+              >
+                <button class="sort" onclick={() => toggleSort(column[0])}
+                  >{column[1]}{sortKey === column[0] ? (sortDirection === 1 ? " ↑" : " ↓") : ""}</button
+                >
+              </th>
+            {/if}
+          {/each}
+        </tr>
+      </thead>
+      <tbody>
+        {#if qbitStore.loading && sortedTorrents.length === 0}
+          <tr><td colspan="10" class="empty-cell">Loading torrents…</td></tr>
+        {:else if sortedTorrents.length === 0}
+          <tr><td colspan="10" class="empty-cell">No torrents match the current filter.</td></tr>
+        {:else}
+          {#each sortedTorrents as torrent (`${torrent.instance_id}:${torrent.hash}`)}
+            <tr
+              tabindex="0"
+              aria-label={`Torrent ${torrent.name}. Press Enter for details.`}
+              class:inspected={detailsTorrent?.hash === torrent.hash &&
+                detailsTorrent?.instance_id === torrent.instance_id}
+              oncontextmenu={(e) => openMenu(e, torrent)}
+              onkeydown={(e) => handleRowKeydown(e, torrent)}
+            >
+              <td class="name-cell" title={torrent.name}>
+                <div class="name-line">
+                  {#if torrent.payload?.length}<button
+                      class="expand-btn"
+                      aria-label={`${expanded.has(torrent.hash) ? "Collapse" : "Expand"} ${torrent.media_title || torrent.name}`}
+                      aria-expanded={expanded.has(torrent.hash)}
+                      onclick={(e) => {
+                        e.stopPropagation();
+                        toggleExpanded(torrent);
+                      }}
+                      ><span class="material-icons" aria-hidden="true"
+                        >{expanded.has(torrent.hash) ? "expand_more" : "chevron_right"}</span
+                      ></button
+                    >{/if}<button class="name-btn" onclick={() => onOpenDetails(torrent)}
+                    >{torrent.media_title || torrent.name}</button
+                  >
+                </div>
+                <div class="meta-line">{torrent.name}</div>
+              </td>
+              {#if visibleColumns.has("Type")}
+                <td data-label="Type"
+                  >{torrent.media_type === "tv" ? "TV SHOW" : torrent.media_type === "movie" ? "MOVIE" : "UNRESOLVED"}</td
+                >
+              {/if}
+              <td data-label="State">
+                <Badge
+                  text={stateLabel(torrent)}
+                  title={torrent.state}
+                  variant={stateVariant(torrent)}
+                  size="sm"
+                  noDot
+                />
+              </td>
+              <td data-label="Size">{formatTorrentBytes(torrent.size)}</td>
+              <td data-label="Progress">
+                <div class="progress-bar"><span style:width={`${Math.round(torrent.progress * 100)}%`}></span></div>
+                <small>{formatTorrentProgress(torrent.progress)}</small>
+              </td>
+              <td data-label="DL">{isDownloading(torrent) ? formatTorrentSpeed(torrent.dlspeed) : "—"}</td>
+              <td data-label="UL">{formatTorrentSpeed(torrent.upspeed)}</td>
+              <td data-label="ETA">{isDownloading(torrent) ? formatTorrentEta(torrent.eta) : "—"}</td>
+              <td data-label="Ratio">{Number.isFinite(torrent.ratio) ? torrent.ratio.toFixed(2) : "—"}</td>
+              <td data-label="Seeds/Peers">{torrent.num_seeds}/{torrent.num_leechs}</td>
+              {#if visibleColumns.has("Added on")}
+                <td data-label="Added on">{new Date(torrent.added_on * 1000).toLocaleString()}</td>
+              {/if}
+              <td class="mobile-more-cell">
+                <button
+                  class="mobile-more"
+                  aria-label={`More actions for ${torrent.media_title || torrent.name}`}
+                  onclick={(e) => openMenu(e, torrent)}>More</button
+                >
+              </td>
+            </tr>
+            {#if expanded.has(torrent.hash)}
+              {#each (torrent.payload as PayloadItem[]) || [] as item}
+                <tr class="payload-row">
+                  <td class="payload-name"
+                    ><strong>{payloadLabel(item)}</strong><small>{String(item.filename || "")}</small></td
+                  >
+                  <td>{item.kind === "subtitle" ? "SUBTITLE" : "EPISODE"}</td>
+                  <td colspan="9">{payloadStatus(torrent)}</td>
+                </tr>
+              {/each}
+            {/if}
+          {/each}
+        {/if}
+      </tbody>
+    </table>
+  </div>
+
+====================================
+svelte-check found 4 errors and 4 warnings in 4 files

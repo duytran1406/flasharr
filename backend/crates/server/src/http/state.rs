@@ -66,6 +66,12 @@ pub struct AppState {
     pub searches: Option<Arc<SearchService>>,
     /// The running searches and the topics the sockets watch.
     pub search_runs: Arc<SearchRuns>,
+    /// The library service: what Sonarr and Radarr hold, marked with in-flight
+    /// acquisitions. `None` only in tests that do not need it.
+    pub library: Option<Arc<flasharr_core::app::library::LibraryService>>,
+    /// The discovery service: browse media with library state. `None` only in
+    /// tests that do not need it.
+    pub discovery: Option<Arc<flasharr_core::app::discovery::DiscoveryService>>,
 }
 
 impl AppState {
@@ -85,6 +91,8 @@ impl AppState {
             catalog: None,
             searches: None,
             search_runs: Arc::new(SearchRuns::default()),
+            library: None,
+            discovery: None,
         }
     }
 
@@ -138,6 +146,127 @@ impl AppState {
     pub fn with_searches(mut self, searches: Arc<SearchService>) -> Self {
         self.searches = Some(searches);
         self
+    }
+
+    /// Attaches the library service when this build has managers.
+    pub fn with_library_if(
+        self,
+        library: Option<Arc<flasharr_core::app::library::LibraryService>>,
+    ) -> Self {
+        match library {
+            Some(library) => self.with_library(library),
+            None => self,
+        }
+    }
+
+    /// Attaches the library service (M5-5).
+    pub fn with_library(
+        mut self,
+        library: Arc<flasharr_core::app::library::LibraryService>,
+    ) -> Self {
+        self.library = Some(library);
+        self
+    }
+
+    /// Attaches the discovery service (M7-1).
+    pub fn with_discovery(
+        mut self,
+        discovery: Arc<flasharr_core::app::discovery::DiscoveryService>,
+    ) -> Self {
+        self.discovery = Some(discovery);
+        self
+    }
+
+    /// Attaches the discovery service when this build has providers.
+    pub fn with_discovery_if(
+        self,
+        discovery: Option<Arc<flasharr_core::app::discovery::DiscoveryService>>,
+    ) -> Self {
+        match discovery {
+            Some(discovery) => self.with_discovery(discovery),
+            None => self,
+        }
+    }
+
+    /// The qBittorrent sync tasks, looked up live from the registry.
+    ///
+    /// Read on every request rather than captured at startup, so an instance
+    /// added while a page is open is visible without a restart (B-RT-06).
+    /// Empty when this build has no qBittorrent instances.
+    pub fn torrent_syncs(&self) -> Vec<Arc<flasharr_providers::qbittorrent::sync::QBitSync>> {
+        match self.config.as_deref() {
+            Some(config) => flasharr_providers::qbittorrent::sync_tasks(&config.registry),
+            None => Vec::new(),
+        }
+    }
+
+    /// Display names of the torrent instances, keyed by the client id the
+    /// torrents API uses on the wire (`qbittorrent:<instance id>`).
+    ///
+    /// The sync task carries only its client id, so the name comes from the
+    /// registry entry that built it.
+    pub fn torrent_instance_names(&self) -> std::collections::HashMap<String, String> {
+        match self.config.as_deref() {
+            Some(config) => config
+                .registry
+                .instances()
+                .into_iter()
+                .filter(|live| live.plugin == flasharr_providers::qbittorrent::PLUGIN)
+                .map(|live| (format!("qbittorrent:{}", live.id), live.name))
+                .collect(),
+            None => std::collections::HashMap::new(),
+        }
+    }
+
+    /// The library service, or `503 unavailable` if this build has none.
+    pub fn library(&self) -> Result<&Arc<flasharr_core::app::library::LibraryService>, ApiError> {
+        self.library.as_ref().ok_or_else(|| {
+            ApiError::new(
+                ErrorCode::Unavailable,
+                "The library is not available in this build.",
+            )
+        })
+    }
+
+    /// The discovery service, or `503 unavailable` if this build has none.
+    pub fn discovery(
+        &self,
+    ) -> Result<&Arc<flasharr_core::app::discovery::DiscoveryService>, ApiError> {
+        self.discovery.as_ref().ok_or_else(|| {
+            ApiError::new(
+                ErrorCode::Unavailable,
+                "Discovery is not available in this build.",
+            )
+        })
+    }
+
+    /// The library manager for one kind, for the write routes (ADR 0013).
+    ///
+    /// `None` when this build has no instance of that kind; the caller turns
+    /// that into a 503 naming the missing app.
+    pub fn library_manager(
+        &self,
+        kind: flasharr_core::ports::LibraryKind,
+    ) -> Option<Arc<dyn flasharr_core::ports::LibraryManager>> {
+        self.config
+            .as_ref()?
+            .registry
+            .library_managers()
+            .into_iter()
+            .find(|manager| manager.kind() == kind)
+    }
+
+    /// The library admin for one kind, for the instance-level routes.
+    pub fn library_admin(
+        &self,
+        kind: flasharr_core::ports::LibraryKind,
+    ) -> Option<Arc<dyn flasharr_core::ports::LibraryAdmin>> {
+        self.config
+            .as_ref()?
+            .registry
+            .library_admins()
+            .into_iter()
+            .find(|admin| admin.kind() == kind)
     }
 
     /// The settings and plugin services, or `503 unavailable` when this state

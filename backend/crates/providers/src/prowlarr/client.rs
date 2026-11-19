@@ -19,8 +19,12 @@ pub type Base = Url;
 /// The base url Prowlarr documents as the default (P1).
 pub const DEFAULT_BASE: &str = "http://localhost:9696";
 
-/// Search and indexer list calls: 15 s (`specs/torrent-debrid.md` section 3).
-pub const API_TIMEOUT: Duration = Duration::from_secs(15);
+/// Search and indexer list calls. Prowlarr waits for all its enabled indexers
+/// before answering; a single slow indexer can hold a search for minutes
+/// (staging: the same aggregate took 9.9 s from one host and >140 s from
+/// another). The timeout bounds a dead connection only — per the user's
+/// direction, a slow-but-working indexer must still contribute results.
+pub const API_TIMEOUT: Duration = Duration::from_secs(300);
 /// Connecting: 10 s.
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 

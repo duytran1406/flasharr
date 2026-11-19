@@ -2,6 +2,7 @@
 
 #![allow(dead_code)]
 
+pub mod fake_arr;
 pub mod fake_fshare;
 pub mod fake_prowlarr;
 pub mod fake_stremio;

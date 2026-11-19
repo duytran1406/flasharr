@@ -27,6 +27,8 @@ use tower_http::{
     trace::TraceLayer,
 };
 
+use crate::emulation;
+
 use self::{
     auth_layer::{is_public, require_session},
     error::{ApiError, ErrorCode},
@@ -45,17 +47,60 @@ pub struct RouterOptions {
 
 /// The whole application: API, frontend, CORS when configured, request tracing.
 pub fn router(state: AppState, options: &RouterOptions) -> Router {
-    let mut app = api_router(state).fallback_service(static_files::frontend(&options.static_dir));
+    let mut app = newznab_router(state.clone())
+        .merge(sabnzbd_router(state.clone()))
+        .merge(library_hook_router(state.clone()))
+        .merge(api_router(state))
+        .fallback_service(static_files::frontend(&options.static_dir));
     if let Some(cors) = cors_layer(&options.cors_origins) {
         app = app.layer(cors);
     }
-    app.layer(TraceLayer::new_for_http())
+    // Emulation keys are often query parameters; never include the query in spans.
+    app.layer(TraceLayer::new_for_http().make_span_with(|request: &axum::http::Request<_>| {
+        tracing::info_span!("http_request", method = %request.method(), path = %request.uri().path())
+    }))
 }
 
 /// The API routes of [`routes::table`], with the session check applied to every
 /// route that is not public.
 pub fn api_router(state: AppState) -> Router {
     build_api(state, routes::table())
+}
+
+/// The emulation routers: Newznab at `/newznab/api` and `/api/indexer`,
+/// SABnzbd at `/sabnzbd`.
+///
+/// These use their own API-key checks (E3) and must NOT go through
+/// `require_session`, so `built_api` merges them into the public side before
+/// its `/api/*rest` catch-all is added.
+fn newznab_router(state: AppState) -> Router {
+    use axum::routing::get;
+
+    // One handler set, mounted twice (E1).
+    let newznab = Router::<AppState>::new()
+        .route("/", get(emulation::newznab::live_get))
+        .route("/download", get(emulation::newznab::live_download));
+
+    Router::<AppState>::new()
+        .nest("/newznab/api", newznab.clone())
+        .nest("/api/indexer", newznab)
+        .with_state(state)
+}
+
+/// SABnzbd at `/sabnzbd` (E2), outside the session check like the Newznab mounts.
+fn sabnzbd_router(state: AppState) -> Router {
+    Router::<AppState>::new()
+        .nest("/sabnzbd", emulation::sabnzbd::live_router())
+        .with_state(state)
+}
+
+/// The library webhook (E58), reachable by Sonarr/Radarr without a session.
+fn library_hook_router(state: AppState) -> Router {
+    use axum::routing::post;
+
+    Router::<AppState>::new()
+        .route("/api/hooks/library", post(routes::library::library_hook))
+        .with_state(state)
 }
 
 /// Builds the API from any list of entries. Public routes are taken from
@@ -231,6 +276,37 @@ mod tests {
         assert_eq!(allow.as_deref(), Some("https://a.example"));
         let (_, _, allow, _) = get(some(), "/api/health", Some("https://evil.example")).await;
         assert_eq!(allow, None);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn emulation_routes_are_mounted_and_never_ask_for_a_session() {
+        let dir = temp_static_dir("emulation");
+        let app = || router(testing::state(), &options(&dir, &[]));
+        // Both Newznab mounts answer with Newznab error XML, not the API's
+        // `session_required`, proving they sit outside `require_session` (E1).
+        for path in [
+            "/newznab/api?t=caps",
+            "/api/indexer?t=caps",
+            "/newznab/api/download?fcode=ABC",
+        ] {
+            let (status, kind, _, body) = get(app(), path, None).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}");
+            assert!(
+                kind.as_deref()
+                    .is_some_and(|kind| kind.starts_with("application/xml")),
+                "{path}: {kind:?}"
+            );
+            assert!(body.contains("<error"), "{path}: {body}");
+            assert!(!body.contains("session_required"), "{path}: {body}");
+        }
+        // The SABnzbd side answers in JSON, also unauthenticated.
+        let (status, kind, _, body) = get(app(), "/sabnzbd/api?mode=version", None).await;
+        eprintln!(
+            "DBG sabnzbd status={:?} kind={:?} body={:?}",
+            status, kind, body
+        );
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
         fs::remove_dir_all(dir).unwrap();
     }
 }

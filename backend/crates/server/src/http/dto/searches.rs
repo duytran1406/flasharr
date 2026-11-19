@@ -132,6 +132,20 @@ impl From<&Target> for TargetDto {
 pub struct GrabRequest {
     /// The candidate to fetch, as the `candidates` event named it.
     pub candidate: String,
+    /// Preferred path: `cached` or `torrent_client`. When absent, use the
+    /// candidate's cache state. Ignored for non-torrent locators.
+    pub path: Option<GrabPathDto>,
+}
+
+/// Which plan path the user chose when both are available (A-M4-7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum GrabPathDto {
+    /// Try the debrid cache first, then fall back to the torrent client.
+    Cached,
+    /// Go straight to the torrent client, skipping the cache.
+    TorrentClient,
 }
 
 /// Response of `POST /api/searches`.

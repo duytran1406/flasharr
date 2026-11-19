@@ -37,9 +37,16 @@ pub use clock::{Clock, IdGenerator};
 pub use files::{FileOps, LinkKind};
 pub use health::{ProviderHealth, ProviderStatus};
 pub use library::{
-    ImportStatus, ImportTicket, LibraryItem, LibraryKind, LibraryManager, PlacedFiles,
+    AddOptions, BlocklistItem, Collection, CollectionRef, CommandTicket, DelayProfile, DiskSpace,
+    HistoryItem, ImportOptions, ImportStatus, ImportTicket, ImportedFile, InstanceHealth,
+    InstanceStatus, LibraryAdmin, LibraryEntry, LibraryEpisode, LibraryItem, LibraryKind,
+    LibraryManager, LibraryPatch, MonitorScope, PlacedFiles, QualityProfile, QueueItem,
+    RemoveOptions, RemoveOutcome, RenameScope, RootFolder, ScheduledTask, SearchTarget, Tag,
+    WantedItem,
 };
-pub use metadata::{DiscoverQuery, MediaDetails, MediaSummary, MetadataProvider, Page, SeasonInfo};
+pub use metadata::{
+    DiscoverQuery, MediaDetails, MediaSummary, MetadataProvider, Page, PageHeader, SeasonInfo,
+};
 pub use metadata_cache::MetadataCache;
 pub use repos::{
     AcquisitionFilter, AcquisitionRepo, NewUser, PageRequest, PluginInstanceRecord,

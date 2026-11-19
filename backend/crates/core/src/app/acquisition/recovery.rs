@@ -57,13 +57,12 @@ pub enum Recovery {
 pub fn decide(state: AcquisitionState, job: Option<&ClientItem>) -> Recovery {
     use AcquisitionState as S;
     match (state, job) {
-        (S::Queued | S::Placing, _) | (S::Resolving, None) => Recovery::Advance,
+        (S::Queued | S::Placing | S::Importing, _) | (S::Resolving, None) => Recovery::Advance,
         (S::Resolving | S::Downloading | S::Paused, Some(_)) => Recovery::FollowClient,
         (S::Downloading, None) => Recovery::ResubmitNow,
         (S::Waiting, _) => Recovery::KeepWaiting,
-        // A paused download without a job stays paused until the user resumes
-        // it; an import is waited for by the library manager (M5).
-        (S::Paused | S::Importing | S::Completed | S::Failed | S::Cancelled, _) => Recovery::Leave,
+        // A paused download without a job stays paused until the user resumes it.
+        (S::Paused | S::Completed | S::Failed | S::Cancelled, _) => Recovery::Leave,
     }
 }
 
@@ -92,7 +91,9 @@ impl Supervisor {
         let (jobs, unreachable) = self.collect_jobs().await;
         for acquisition in self.list_unfinished().await? {
             report.examined += 1;
-            if is_bound_to(&acquisition, &unreachable) {
+            if acquisition.state != AcquisitionState::Importing
+                && is_bound_to(&acquisition, &unreachable)
+            {
                 report.skipped += 1;
                 continue;
             }
@@ -292,7 +293,7 @@ mod tests {
             (S::Downloading, None, Recovery::ResubmitNow),
             (S::Placing, None, Recovery::Advance),
             (S::Placing, Some(&finished), Recovery::Advance),
-            (S::Importing, None, Recovery::Leave),
+            (S::Importing, None, Recovery::Advance),
             (S::Paused, None, Recovery::Leave),
             (S::Paused, Some(&running), Recovery::FollowClient),
             (S::Waiting, None, Recovery::KeepWaiting),

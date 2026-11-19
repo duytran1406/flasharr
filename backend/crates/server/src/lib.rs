@@ -5,5 +5,6 @@
 pub mod bootstrap;
 pub mod build_info;
 pub mod config;
+pub mod emulation;
 pub mod http;
 pub mod infra;

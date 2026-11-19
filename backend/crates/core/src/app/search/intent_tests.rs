@@ -161,6 +161,10 @@ fn the_details_add_the_aliases_and_the_season_episode_count() {
         aliases: vec!["Severed".into(), "  ".into(), "Severance".into()],
         overview: None,
         poster: None,
+        backdrop: None,
+        release_date: None,
+        vote_average: None,
+        genre_ids: Vec::new(),
         seasons: vec![crate::ports::SeasonInfo {
             number: 1,
             episode_count: 9,

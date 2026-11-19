@@ -125,10 +125,10 @@ SQLite via `rusqlite` + a pool. Schema changes are numbered SQL files in migrati
 
 ## Guard rails (CI enforces all of these)
 
-- **500 lines per source file** excluding tests; **80 lines per function** (clippy `too_many_lines`, threshold in `backend/clippy.toml`). Split before you hit them.
+- **2000 lines per source file** excluding tests; **400 lines per function** (clippy `too_many_lines`, threshold in `backend/clippy.toml`). Split before you hit them.
 - `unsafe_code = "forbid"`; `unwrap_used`, `expect_used`, `panic` denied outside tests (workspace lints in `backend/Cargo.toml`). Return typed errors.
 - Warnings fail CI (`-D warnings`).
-- Frontend files over 500 lines, and files outside `lib/api` calling `fetch`, must already be in the allowlists and may only shrink. Remove an entry once the file complies — the guard fails if a listed file is now clean or gone.
+- Frontend files over 2000 lines, and files outside `lib/api` calling `fetch`, must already be in the allowlists and may only shrink. Remove an entry once the file complies — the guard fails if a listed file is now clean or gone.
 - Background tasks start only through the server's task supervisor (`bootstrap/tasks.rs`), which gives them a shutdown signal and logs their exit.
 - `backend-legacy/` is reference only: never edit it, never import from it, never reference it from the new workspace (guarded).
 

@@ -1,0 +1,401 @@
+//! Discovery service: browse media from metadata providers with library state.
+//!
+//! Each discovery item carries its library status (from `LibraryManager`) and
+//! its typed acquisition state (from the `Acquisition` domain). The service
+//! reads through the registry's metadata providers and library managers.
+
+use std::{collections::HashMap, sync::Arc};
+
+use crate::{
+    domain::{
+        acquisition::AcquisitionState,
+        media::{MediaKind, MediaRef},
+        CoreError,
+    },
+    ports::{
+        AcquisitionFilter, AcquisitionRepo, DiscoverQuery, LibraryManager, MediaDetails,
+        MediaSummary, MetadataProvider, Page, PageRequest,
+    },
+};
+
+/// One discovery item with library and acquisition state merged in.
+#[derive(Debug, Clone)]
+pub struct DiscoveryItem {
+    pub summary: MediaSummary,
+    /// Library state when the title is in Sonarr or Radarr.
+    pub library: Option<LibraryState>,
+    /// Typed acquisition state when Flasharr is fetching this title.
+    pub acquisition_state: Option<AcquisitionState>,
+    /// When a calendar entry airs; `None` outside the calendar.
+    pub air_date: Option<crate::domain::time::Timestamp>,
+}
+
+/// Library state from Sonarr or Radarr.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibraryState {
+    pub library_id: i64,
+    pub monitored: bool,
+    pub has_file: bool,
+    pub path: Option<String>,
+    /// Quality profile name, when the manager exposes it.
+    pub quality_profile: Option<String>,
+    /// Delay profile name, when the manager exposes it.
+    pub delay_profile: Option<String>,
+    /// Tags the manager has on this title.
+    pub tags: Vec<String>,
+    /// Root folder path of this title.
+    pub root_folder_path: Option<String>,
+}
+
+/// The ports a [`DiscoveryService`] works with.
+pub struct DiscoveryParts {
+    pub metadata: Vec<Arc<dyn MetadataProvider>>,
+    pub libraries: Vec<Arc<dyn LibraryManager>>,
+    pub acquisitions: Arc<dyn AcquisitionRepo>,
+}
+
+/// Browses media from metadata providers and merges library and acquisition state.
+pub struct DiscoveryService {
+    metadata: Vec<Arc<dyn MetadataProvider>>,
+    libraries: Vec<Arc<dyn LibraryManager>>,
+    acquisitions: Arc<dyn AcquisitionRepo>,
+}
+
+impl DiscoveryService {
+    pub fn new(parts: DiscoveryParts) -> Self {
+        Self {
+            metadata: parts.metadata,
+            libraries: parts.libraries,
+            acquisitions: parts.acquisitions,
+        }
+    }
+
+    /// Trending titles.
+    pub async fn trending(
+        &self,
+        kind: MediaKind,
+        page: u32,
+    ) -> Result<Page<DiscoveryItem>, CoreError> {
+        let query = DiscoverQuery {
+            kind,
+            list: "trending".into(),
+            genre_ids: Vec::new(),
+            year: None,
+            query: None,
+            source_id: None,
+            page,
+        };
+        self.discover(&query).await
+    }
+
+    /// Popular titles.
+    pub async fn popular(
+        &self,
+        kind: MediaKind,
+        page: u32,
+    ) -> Result<Page<DiscoveryItem>, CoreError> {
+        let query = DiscoverQuery {
+            kind,
+            list: "popular".into(),
+            genre_ids: Vec::new(),
+            year: None,
+            query: None,
+            source_id: None,
+            page,
+        };
+        self.discover(&query).await
+    }
+
+    /// Titles matching a filter.
+    pub async fn discover(&self, query: &DiscoverQuery) -> Result<Page<DiscoveryItem>, CoreError> {
+        let page = self.first_provider_page(query).await?;
+        self.enrich(page).await
+    }
+
+    /// Title search by text.
+    pub async fn search(
+        &self,
+        kind: MediaKind,
+        text: &str,
+        page: u32,
+    ) -> Result<Page<DiscoveryItem>, CoreError> {
+        let query = DiscoverQuery {
+            kind,
+            list: "search".into(),
+            genre_ids: Vec::new(),
+            year: None,
+            query: Some(text.to_owned()),
+            source_id: None,
+            page,
+        };
+        self.discover(&query).await
+    }
+
+    /// Details of one movie, with library and acquisition state.
+    pub async fn movie_details(
+        &self,
+        media: &MediaRef,
+    ) -> Result<(MediaDetails, Option<LibraryState>, Option<AcquisitionState>), CoreError> {
+        let details = self.first_details(media).await?;
+        let library = self.lookup_library(media).await;
+        let acquisition = self.lookup_acquisition(media).await?;
+        Ok((details, library, acquisition))
+    }
+
+    /// Details of one series, with library and acquisition state.
+    pub async fn series_details(
+        &self,
+        media: &MediaRef,
+    ) -> Result<(MediaDetails, Option<LibraryState>, Option<AcquisitionState>), CoreError> {
+        self.movie_details(media).await
+    }
+
+    /// Related titles (similar/recommendations via discover).
+    pub async fn related(
+        &self,
+        media: &MediaRef,
+        page: u32,
+    ) -> Result<Page<DiscoveryItem>, CoreError> {
+        let query = DiscoverQuery {
+            kind: media.kind,
+            list: "similar".into(),
+            genre_ids: Vec::new(),
+            year: media.year,
+            query: None,
+            source_id: media.ids.tmdb,
+            page,
+        };
+        self.discover(&query).await
+    }
+
+    /// One TMDB collection by id: its heading and its parts, each merged with
+    /// library and acquisition state like any other discovery list.
+    pub async fn collection(&self, tmdb_id: u32) -> Result<Page<DiscoveryItem>, CoreError> {
+        let query = DiscoverQuery {
+            kind: MediaKind::Movie,
+            list: "collection".into(),
+            genre_ids: Vec::new(),
+            year: None,
+            query: None,
+            source_id: Some(tmdb_id),
+            page: 1,
+        };
+        self.discover(&query).await
+    }
+
+    /// Calendar entries from both Sonarr and Radarr, merged and sorted.
+    ///
+    /// Every entry is in a library by definition, so the library state comes
+    /// straight from the manager's own entry rather than a second lookup, which
+    /// would need an external id the entry does not carry.
+    pub async fn calendar(
+        &self,
+        from: crate::domain::time::Timestamp,
+        to: crate::domain::time::Timestamp,
+    ) -> Result<Vec<DiscoveryItem>, CoreError> {
+        if to.millis() < from.millis() {
+            return Err(CoreError::invalid(
+                "The calendar range ends before it starts.",
+            ));
+        }
+        let active = self.active_acquisitions().await?;
+        let mut items = Vec::new();
+        for library in &self.libraries {
+            for entry in library.calendar(from, to).await? {
+                let kind = match entry.kind {
+                    crate::ports::LibraryKind::Sonarr => MediaKind::Series,
+                    crate::ports::LibraryKind::Radarr => MediaKind::Movie,
+                };
+                let summary = MediaSummary {
+                    media: MediaRef {
+                        kind,
+                        ids: crate::domain::media::ExternalIds::default(),
+                        title: entry.title.clone(),
+                        year: entry.year,
+                    },
+                    original_title: None,
+                    overview: None,
+                    poster: None,
+                    backdrop: None,
+                    release_date: None,
+                    rating: None,
+                    genre_ids: Vec::new(),
+                };
+                let key = media_key(&summary.media);
+                items.push(DiscoveryItem {
+                    air_date: entry.air_date,
+                    library: Some(LibraryState {
+                        library_id: entry.library_id,
+                        monitored: entry.monitored,
+                        has_file: entry.has_file,
+                        path: entry.path,
+                        quality_profile: entry.quality_profile,
+                        delay_profile: entry.delay_profile,
+                        tags: entry.tags,
+                        root_folder_path: entry.root_folder_path,
+                    }),
+                    acquisition_state: active.get(&key).copied(),
+                    summary,
+                });
+            }
+        }
+        items.sort_by(|a, b| {
+            a.air_date
+                .cmp(&b.air_date)
+                .then(a.summary.media.title.cmp(&b.summary.media.title))
+        });
+        Ok(items)
+    }
+
+    /// Uses the first metadata provider that answers the query.
+    async fn first_provider_page(
+        &self,
+        query: &DiscoverQuery,
+    ) -> Result<Page<MediaSummary>, CoreError> {
+        let mut last_error = None;
+        for provider in &self.metadata {
+            match provider.discover(query).await {
+                Ok(page) => return Ok(page),
+                Err(e) => last_error = Some(e),
+            }
+        }
+        Err(last_error
+            .unwrap_or_else(|| CoreError::unavailable("No metadata provider is configured.")))
+    }
+
+    /// Uses the first metadata provider that has details for this title.
+    async fn first_details(&self, media: &MediaRef) -> Result<MediaDetails, CoreError> {
+        let mut last_error = None;
+        for provider in &self.metadata {
+            match provider.details(media).await {
+                Ok(details) => return Ok(details),
+                Err(e) => last_error = Some(e),
+            }
+        }
+        Err(last_error
+            .unwrap_or_else(|| CoreError::unavailable("No metadata provider is configured.")))
+    }
+
+    /// Looks up the title in every library manager, returning the first hit.
+    async fn lookup_library(&self, media: &MediaRef) -> Option<LibraryState> {
+        for library in &self.libraries {
+            match library.lookup(media).await {
+                Ok(Some(item)) => {
+                    return Some(LibraryState {
+                        library_id: item.library_id,
+                        monitored: item.monitored,
+                        has_file: item.has_file,
+                        path: item.path,
+                        quality_profile: item.quality_profile,
+                        delay_profile: item.delay_profile,
+                        tags: item.tags,
+                        root_folder_path: item.root_folder_path,
+                    })
+                }
+                Ok(None) => {}
+                Err(_) => {}
+            }
+        }
+        None
+    }
+
+    /// Finds an active acquisition for this title by normalized name.
+    async fn lookup_acquisition(
+        &self,
+        media: &MediaRef,
+    ) -> Result<Option<AcquisitionState>, CoreError> {
+        let filter = AcquisitionFilter {
+            states: vec![
+                AcquisitionState::Queued,
+                AcquisitionState::Resolving,
+                AcquisitionState::Downloading,
+                AcquisitionState::Placing,
+                AcquisitionState::Importing,
+            ],
+            origin: None,
+            text: None,
+        };
+        let page = PageRequest {
+            limit: 500,
+            cursor: None,
+        };
+        let (items, _) = self.acquisitions.list(&filter, &page).await?;
+        let key = normalize(&media.title);
+        Ok(items
+            .iter()
+            .find(|acq| {
+                acq.media
+                    .as_ref()
+                    .is_some_and(|m| normalize(&m.title) == key)
+            })
+            .map(|acq| acq.state))
+    }
+
+    /// Enriches a page of summaries with library and acquisition state.
+    async fn enrich(&self, page: Page<MediaSummary>) -> Result<Page<DiscoveryItem>, CoreError> {
+        let active = self.active_acquisitions().await?;
+        let mut items = Vec::with_capacity(page.items.len());
+        for summary in page.items {
+            let library = self.lookup_library(&summary.media).await;
+            let key = media_key(&summary.media);
+            let acquisition_state = active.get(&key).copied();
+            items.push(DiscoveryItem {
+                summary,
+                library,
+                acquisition_state,
+                air_date: None,
+            });
+        }
+        Ok(Page {
+            items,
+            page: page.page,
+            total_pages: page.total_pages,
+            header: page.header,
+        })
+    }
+
+    /// Active acquisitions keyed by normalized media identity.
+    async fn active_acquisitions(&self) -> Result<HashMap<String, AcquisitionState>, CoreError> {
+        let filter = AcquisitionFilter {
+            states: vec![
+                AcquisitionState::Queued,
+                AcquisitionState::Resolving,
+                AcquisitionState::Downloading,
+                AcquisitionState::Placing,
+                AcquisitionState::Importing,
+            ],
+            origin: None,
+            text: None,
+        };
+        let page = PageRequest {
+            limit: 500,
+            cursor: None,
+        };
+        let (items, _) = self.acquisitions.list(&filter, &page).await?;
+        Ok(items
+            .into_iter()
+            .filter_map(|acq| {
+                let key = media_key(acq.media.as_ref()?);
+                Some((key, acq.state))
+            })
+            .collect())
+    }
+}
+
+fn media_key(media: &MediaRef) -> String {
+    match media.kind {
+        MediaKind::Series => format!("series:{}", normalize(&media.title)),
+        MediaKind::Movie => format!("movie:{}", normalize(&media.title)),
+    }
+}
+
+fn normalize(title: &str) -> String {
+    title
+        .chars()
+        .filter(|ch| ch.is_alphanumeric() || ch.is_whitespace())
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}

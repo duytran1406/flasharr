@@ -18,10 +18,11 @@ use flasharr_core::{
     },
     ports::{RawCandidate, SearchCaps, SearchQuery, SearchSource},
 };
+use futures_util::{stream, StreamExt};
 
 use super::{
     client::{ProwlarrClient, SearchRequest},
-    download_ref::DownloadRefs,
+    download_ref::{fetch_torrent, peek_magnet, DownloadRefs},
     models::{Indexer, Item},
 };
 
@@ -83,13 +84,14 @@ impl SearchSource for ProwlarrSource {
     async fn search(&self, query: &SearchQuery) -> Result<Vec<RawCandidate>, CoreError> {
         let indexers = self.client.indexers().await?;
         let query_text = query.media.title.clone();
-        let mut candidates = Vec::new();
-        let mut seen: HashSet<String> = HashSet::new();
+        let mut all_items: Vec<Item> = Vec::new();
         // Each request is keyed by its query shape: a lane projected for one
         // indexer is skipped when an earlier indexer projected the same shape,
         // so no byte-identical request leaves the source (B-SRCH-04).
         let mut issued: HashSet<String> = HashSet::new();
         let mut requests = 0usize;
+        let mut any_ok = false;
+        let mut last_error: Option<CoreError> = None;
         for lane in lanes(query) {
             for indexer in &indexers {
                 if requests >= MAX_LANE_REQUESTS {
@@ -103,11 +105,25 @@ impl SearchSource for ProwlarrSource {
                     continue;
                 }
                 requests += 1;
-                let items = self.search_once(projected, &query_text).await?;
-                add_items(&self.refs, &mut candidates, &mut seen, items);
+                // Best-effort like the aggregate: one slow indexer timing a
+                // lane out must not discard the lanes that already answered.
+                match self.search_once(projected, &query_text).await {
+                    Ok(items) => {
+                        any_ok = true;
+                        all_items.extend(items);
+                    }
+                    Err(error) => {
+                        tracing::debug!(%error, "Prowlarr lane search failed; keeping other results");
+                        last_error = Some(error);
+                    }
+                }
             }
         }
-        // The aggregate query catches anything the lanes missed.
+        // The aggregate query catches anything the lanes missed. It is
+        // best-effort: Prowlarr waits for every enabled indexer before
+        // answering, so one slow indexer can hold this call past the client
+        // timeout. Losing the lane results (which already succeeded) to a
+        // failed aggregate is the wrong trade — keep them.
         let aggregate = SearchRequest {
             query: query_text,
             search_type: "search".to_owned(),
@@ -119,9 +135,55 @@ impl SearchSource for ProwlarrSource {
             season: None,
             episode: None,
         };
-        let items = self.request_items(&aggregate).await?;
-        add_items(&self.refs, &mut candidates, &mut seen, items);
+        match self.request_items(&aggregate).await {
+            Ok(items) => {
+                any_ok = true;
+                all_items.extend(items);
+            }
+            Err(error) => {
+                tracing::debug!(
+                    error = %error,
+                    "Prowlarr aggregate search failed; keeping lane results"
+                );
+                last_error = Some(error);
+            }
+        }
+        // Every request failed: report the source as failed, not as an empty
+        // success. Partial success keeps what answered.
+        if !any_ok {
+            if let Some(error) = last_error {
+                return Err(error);
+            }
+        }
+        // Dedupe before enrichment, by the same key `add_items` uses (hash,
+        // else title+size). Overlapping lanes return the same torrent under a
+        // different encrypted download url each time, so deduping by url left
+        // every copy in place and pushed real items past the peek cap.
+        let mut seen: HashSet<String> = HashSet::new();
+        let unique_items: Vec<Item> = all_items
+            .into_iter()
+            .filter(|item| seen.insert(dedupe_key(item)))
+            .collect();
+        // B-EMU-NEW-1: hash-less items are peeked at via their Prowlarr
+        // download URL — a 301 redirect to a magnet URI carries the info
+        // hash, which unlocks cache checking and the qBittorrent path.
+        // Items the peek cannot resolve stay as prowlarr-ref references
+        // and the grab-time resolver fetches their `.torrent` as before.
+        let enriched = enrich_hashes(&self.refs, &self.client, unique_items).await;
+        let mut candidates = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
+        add_items(&self.refs, &mut candidates, &mut seen, enriched);
         Ok(candidates)
+    }
+}
+
+/// How two results are recognised as the same torrent: the info hash when one
+/// is known, else the lower-cased title with its size. The same key
+/// `add_items` dedupes by, so pre-peek and post-peek agreement is exact.
+fn dedupe_key(item: &Item) -> String {
+    match &item.info_hash {
+        Some(hash) => format!("btih:{hash}"),
+        None => format!("{}:{}", item.title.to_lowercase(), item.size.unwrap_or(0)),
     }
 }
 
@@ -169,6 +231,22 @@ fn lanes(query: &SearchQuery) -> Vec<Lane> {
     let ids = &query.media.ids;
     let imdb = ids.imdb.clone();
     match query.target {
+        // A series asked with a movie target is a series-level search (the
+        // Newznab emulation maps `tvsearch` without a season to it, E16):
+        // ask `tvsearch` with no season so any season can surface
+        // (B-EMU-06, B-EMU-25).
+        flasharr_core::domain::media::Target::Movie
+            if query.media.kind == flasharr_core::domain::media::MediaKind::Series =>
+        {
+            vec![Lane {
+                search_type: "tvsearch",
+                tmdb_id: None,
+                imdb_id: imdb,
+                tvdb_id: ids.tvdb.map(|id| id.to_string()),
+                season: None,
+                episode: None,
+            }]
+        }
         flasharr_core::domain::media::Target::Movie => vec![Lane {
             search_type: "movie",
             tmdb_id: ids.tmdb.map(|id| id.to_string()),
@@ -297,6 +375,157 @@ fn candidate_of(refs: &DownloadRefs, item: Item) -> RawCandidate {
         seeders: item.seeders,
         origin_label: item.indexer,
     }
+}
+
+/// Resolves info hashes for hash-less Prowlarr items (B-EMU-NEW-1).
+///
+/// Two indexer shapes exist:
+///
+/// 1. A `301 Location: magnet:?xt=urn:btih:HASH` redirect (LimeTorrents and
+///    similar) — `peek_magnet` reads only the header, no body downloaded.
+/// 2. A `200 application/x-bittorrent` response serving the `.torrent` bytes
+///    directly (NetHD and similar) — `fetch_torrent` downloads the bytes and
+///    parses the bencoded info dict for the hash.
+///
+/// Items that already carry a hash, or whose url is itself a magnet, pass
+/// through. Hash-less items are resolved with bounded concurrency; a magnet
+/// redirect populates the hash and swaps the url to the magnet itself, while
+/// a `.torrent` response populates the hash and keeps the Prowlarr url so the
+/// grab-time resolver can re-fetch the bytes for qBittorrent. A resolution
+/// that fails, times out, or finds neither shape leaves the item unchanged —
+/// the grab-time resolver still has one more chance then. The resolution
+/// inserts a reference that an unchanged item's later `candidate_of` call
+/// inserts again; the duplicate expires with the store's TTL.
+async fn enrich_hashes(
+    refs: &DownloadRefs,
+    client: &ProwlarrClient,
+    items: Vec<Item>,
+) -> Vec<Item> {
+    /// Concurrent resolution requests. Prowlarr can return hundreds of
+    /// results; at 6 at a time the enrichment phase took over two minutes on
+    /// staging and was cut off. These are cheap header reads or small
+    /// `.torrent` downloads, each bounded below, so 16 in flight is safe and
+    /// keeps a large result set finishing in reasonable time.
+    const PEEK_CONCURRENCY: usize = 16;
+    /// Per-item bound for a redirect peek. Observed redirect latency on
+    /// staging is ~170ms, so 300ms is generous.
+    const PEEK_BOUND: std::time::Duration = std::time::Duration::from_millis(300);
+    /// Per-item bound for a `.torrent` download when the peek found no
+    /// magnet. A cold NetHD fetch takes ~9 s from the host and can be slower
+    /// from inside the container; 15 s matches the inner net_guard timeout
+    /// so a genuinely dead connection still fails there, while a slow-but-
+    /// working indexer gets headroom. After dedupe by title+size, the unique
+    /// set is typically 20-30 items; at concurrency 16 the worst case (every
+    /// item needs a fetch, all hit the bound) is ~30 s, well inside the
+    /// widened source backstop.
+    const FETCH_BOUND: std::time::Duration = std::time::Duration::from_secs(15);
+
+    let (mut out, no_hash): (Vec<Item>, Vec<Item>) = items
+        .into_iter()
+        .partition(|item| item.info_hash.is_some() || InfoHash::from_magnet(&item.url).is_some());
+
+    if no_hash.is_empty() {
+        return out;
+    }
+
+    let to_peek = no_hash;
+
+    let base = client.base().clone();
+    let api_key = client.api_key().clone();
+    let refs = refs.clone();
+    let enriched: Vec<Item> = stream::iter(to_peek)
+        .map(move |item| {
+            let base = base.clone();
+            let api_key = api_key.clone();
+            let refs = refs.clone();
+            async move {
+                let reference = refs.insert(item.url.clone());
+                let peeked = tokio::time::timeout(
+                    PEEK_BOUND,
+                    peek_magnet(&refs, &base, &api_key, &reference),
+                )
+                .await;
+                // A magnet redirect is the cheap path. Everything else — no
+                // redirect, a peek error, a peek timeout — falls through to
+                // the `.torrent` fetch, because "the peek did not answer" is
+                // not the same as "this indexer serves no torrent": a slow
+                // answer would otherwise leave the item permanently hash-less.
+                if let Ok(Ok(Some(redirect))) = peeked {
+                    tracing::debug!(
+                        title = %item.title,
+                        hash = %redirect.info_hash,
+                        "resolved a Prowlarr hash through a redirect peek"
+                    );
+                    return Item {
+                        info_hash: Some(redirect.info_hash),
+                        url: redirect.uri,
+                        ..item
+                    };
+                }
+                if let Err(error) = &peeked {
+                    tracing::debug!(
+                        title = %item.title,
+                        bound_ms = PEEK_BOUND.as_millis() as u64,
+                        "Prowlarr peek timed out, trying the .torrent"
+                    );
+                    let _ = error;
+                }
+                // No magnet: the indexer serves `.torrent` bytes directly
+                // (e.g. NetHD). Download and parse the info dict. The url
+                // stays the raw Prowlarr one, so candidate_of wraps it in a
+                // fresh reference and the grab-time resolver can re-fetch.
+                let fetched = tokio::time::timeout(
+                    FETCH_BOUND,
+                    fetch_torrent(&refs, &base, &api_key, &reference),
+                )
+                .await;
+                match fetched {
+                    Ok(Ok(torrent)) => match torrent.info_hash {
+                        Some(hash) => {
+                            tracing::debug!(
+                                title = %item.title,
+                                hash = %hash,
+                                bytes = torrent.bytes.len(),
+                                "resolved a Prowlarr hash from .torrent bytes"
+                            );
+                            Item {
+                                info_hash: Some(hash),
+                                ..item
+                            }
+                        }
+                        None => {
+                            tracing::debug!(
+                                title = %item.title,
+                                "Prowlarr .torrent has no readable info dict"
+                            );
+                            item
+                        }
+                    },
+                    Ok(Err(error)) => {
+                        tracing::debug!(
+                            title = %item.title,
+                            error = %error,
+                            "Prowlarr .torrent fetch failed"
+                        );
+                        item
+                    }
+                    Err(_) => {
+                        tracing::debug!(
+                            title = %item.title,
+                            bound_ms = FETCH_BOUND.as_millis() as u64,
+                            "Prowlarr .torrent fetch timed out"
+                        );
+                        item
+                    }
+                }
+            }
+        })
+        .buffer_unordered(PEEK_CONCURRENCY)
+        .collect()
+        .await;
+
+    out.extend(enriched);
+    out
 }
 
 #[cfg(test)]

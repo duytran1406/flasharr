@@ -1,0 +1,13 @@
+{
+  "success": true,
+  "data": {
+    "ABC": {
+      "hash": "ABC",
+      "name": "Movie.2024.1080p.WEB-DL",
+      "size": 1000000000,
+      "files": [
+        { "id": 7, "name": "Movie.2024.1080p.WEB-DL.mkv", "size": 999900000, "mimetype": "video/x-matroska" }
+      ]
+    }
+  }
+}

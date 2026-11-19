@@ -4,6 +4,8 @@
   import type { MediaRefDto } from '$lib/api/generated/MediaRefDto';
   import type { TargetDto } from '$lib/api/generated/TargetDto';
   import { SearchStore } from '$lib/stores/search.svelte';
+  import { pluginsStore } from '$lib/stores/plugins.svelte';
+  import { canChoosePath } from '$lib/stores/search.paths';
   import SearchSourceStatus from './SearchSourceStatus.svelte';
   import SearchResultRow from './SearchResultRow.svelte';
   let {
@@ -54,6 +56,7 @@
     const t = target;
     // Session I/O belongs to lifecycle; untrack prevents response state from restarting it.
     untrack(() => {
+      if (!pluginsStore.loaded) void pluginsStore.load().catch(() => {});
       void search.start(m, t);
     });
     return () => {
@@ -98,9 +101,10 @@
         <SearchResultRow
           {row}
           {target}
+          choosePath={canChoosePath(row, pluginsStore.instances)}
           grabbed={search.grabbed[row.candidates[0]]}
           busy={search.busy.has(row.candidates[0])}
-          onGrab={(candidate) => search.grab(candidate)}
+          onGrab={(candidate, path) => search.grab(candidate, path)}
         />
       {:else}<p>
           {search.starting

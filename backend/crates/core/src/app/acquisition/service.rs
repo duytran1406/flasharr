@@ -37,6 +37,10 @@ pub struct NewAcquisition {
     pub title: Option<String>,
     pub media: Option<MediaRef>,
     pub target: Option<Target>,
+    /// The debrid provider that already holds a cached copy, when known. The
+    /// planner uses it to prefer the debrid path over qBittorrent (B-TOR-07:
+    /// building the plan makes no live calls).
+    pub cache_hint: Option<crate::domain::ids::ProviderId>,
 }
 
 /// The answer to a request to fetch something.
@@ -100,7 +104,11 @@ impl AcquisitionService {
         if let DuplicateCheck::Exists(existing) = dedupe::check(repo, &request.locator).await? {
             return Ok(CreateOutcome::Duplicate(existing));
         }
-        let plan = plan_for(&request.locator, &*self.supervisor.providers)?;
+        let plan = plan_for(
+            &request.locator,
+            request.cache_hint.as_ref(),
+            &*self.supervisor.providers,
+        )?;
         let now = self.supervisor.now();
         let acquisition = Acquisition {
             id: AcquisitionId::new(self.ids.new_id())?,

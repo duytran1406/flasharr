@@ -15,6 +15,7 @@ pub mod descriptor;
 pub mod download_ref;
 pub mod errors;
 pub mod models;
+pub mod resolver;
 pub mod source;
 
 pub use descriptor::{descriptor, ProwlarrFactory, PLUGIN};

@@ -58,6 +58,7 @@ impl Supervisor {
             .change(id, "cancelled", AcquisitionEvent::Cancel, |_| {})
             .await?;
         self.cancel_timer(id);
+        self.fire_import_hook(id);
         self.remove_job(&before, true).await;
         self.release_remote(&before).await;
         Ok(after)
