@@ -38,6 +38,11 @@ pub static MIGRATIONS: &[Migration] = &[
         name: "metadata_cache",
         sql: include_str!("../migrations/0004_metadata_cache.sql"),
     },
+    Migration {
+        version: 5,
+        name: "acquisition_batches",
+        sql: include_str!("../migrations/0005_acquisition_batches.sql"),
+    },
 ];
 
 const CREATE_TABLE: &str = "CREATE TABLE IF NOT EXISTS schema_migrations (

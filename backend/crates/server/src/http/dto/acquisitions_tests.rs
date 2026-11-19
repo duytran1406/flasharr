@@ -41,6 +41,8 @@ fn acquisition() -> Acquisition {
             size_bytes: Some(1_000),
             placed_path: None,
         }],
+        batch_id: None,
+        batch_name: None,
     }
 }
 

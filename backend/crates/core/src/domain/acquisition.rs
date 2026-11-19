@@ -212,6 +212,40 @@ pub struct Acquisition {
     pub error: Option<CoreError>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+    /// Groups acquisitions created by one bulk request; `None` for a single
+    /// title grabbed on its own. Client-generated, stored verbatim, never
+    /// parsed or used for authorization (ADR 0017).
+    #[serde(default)]
+    pub batch_id: Option<String>,
+    /// Display name of the batch, as the client named it at create time.
+    #[serde(default)]
+    pub batch_name: Option<String>,
+}
+
+/// The most bytes a `batch_id` may carry: a client-generated string, opaque to
+/// the server (ADR 0017).
+pub const MAX_BATCH_ID_BYTES: usize = 128;
+
+/// Validates a batch identity as given by a request: `batch_id` is opaque and
+/// bounded, and a `batch_name` without a `batch_id` names nothing (ADR 0017).
+pub fn validate_batch(
+    batch_id: Option<&str>,
+    batch_name: Option<&str>,
+) -> Result<(), CoreError> {
+    let Some(batch_id) = batch_id else {
+        if batch_name.is_some() {
+            return Err(CoreError::invalid(
+                "A batch name needs a batch id to name.",
+            ));
+        }
+        return Ok(());
+    };
+    if batch_id.len() > MAX_BATCH_ID_BYTES {
+        return Err(CoreError::invalid(format!(
+            "The batch_id may have at most {MAX_BATCH_ID_BYTES} bytes."
+        )));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -307,5 +341,22 @@ mod tests {
         let error: CoreError = transition(S::Completed, E::Start).unwrap_err().into();
         assert_eq!(error.class(), &crate::domain::ErrorClass::Invalid);
         assert!(error.message().contains("Start"));
+    }
+
+    #[test]
+    fn a_batch_name_without_a_batch_id_is_refused() {
+        let error = validate_batch(None, Some("Breaking Bad S01")).unwrap_err();
+        assert_eq!(error.class(), &crate::domain::ErrorClass::Invalid);
+    }
+
+    #[test]
+    fn batch_rules_at_the_boundaries() {
+        assert!(validate_batch(None, None).is_ok());
+        assert!(validate_batch(Some("b1"), None).is_ok());
+        assert!(validate_batch(Some("b1"), Some("Breaking Bad S01")).is_ok());
+        let long = "x".repeat(MAX_BATCH_ID_BYTES + 1);
+        let error = validate_batch(Some(&long), None).unwrap_err();
+        assert_eq!(error.class(), &crate::domain::ErrorClass::Invalid);
+        assert!(validate_batch(Some(&"x".repeat(MAX_BATCH_ID_BYTES)), None).is_ok());
     }
 }

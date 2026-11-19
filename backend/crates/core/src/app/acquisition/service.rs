@@ -15,7 +15,7 @@ use super::{
 };
 use crate::{
     domain::{
-        acquisition::{Acquisition, AcquisitionState, Origin},
+        acquisition::{validate_batch, Acquisition, AcquisitionState, Origin},
         ids::AcquisitionId,
         locator::{Locator, SensitiveUrl},
         media::{MediaRef, Target},
@@ -41,6 +41,11 @@ pub struct NewAcquisition {
     /// planner uses it to prefer the debrid path over qBittorrent (B-TOR-07:
     /// building the plan makes no live calls).
     pub cache_hint: Option<crate::domain::ids::ProviderId>,
+    /// Groups this acquisition with others from the same bulk request. Opaque
+    /// to the server; at most 128 bytes (ADR 0017).
+    pub batch_id: Option<String>,
+    /// Display name of the batch. A name without a `batch_id` is refused.
+    pub batch_name: Option<String>,
 }
 
 /// The answer to a request to fetch something.
@@ -99,6 +104,7 @@ impl AcquisitionService {
     pub async fn create(&self, request: NewAcquisition) -> Result<CreateOutcome, CoreError> {
         let title = clean_title(request.title.as_deref())?;
         validate(&request.locator)?;
+        validate_batch(request.batch_id.as_deref(), request.batch_name.as_deref())?;
         let _one_at_a_time = self.create_lock.lock().await;
         let repo = &*self.supervisor.repo;
         if let DuplicateCheck::Exists(existing) = dedupe::check(repo, &request.locator).await? {
@@ -124,6 +130,8 @@ impl AcquisitionService {
             updated_at: now,
             progress: None,
             files: Vec::new(),
+            batch_id: request.batch_id,
+            batch_name: request.batch_name,
         };
         repo.insert(&acquisition).await?;
         self.supervisor.publish_changed(&acquisition);

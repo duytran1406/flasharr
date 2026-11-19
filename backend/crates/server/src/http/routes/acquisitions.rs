@@ -89,6 +89,8 @@ pub async fn create(
         media: None,
         target: None,
         cache_hint: None,
+        batch_id: body.batch_id.clone(),
+        batch_name: body.batch_name.clone(),
     };
     match service.create(request).await? {
         CreateOutcome::Created(created) => {
@@ -277,6 +279,12 @@ fn filter_of(query: &AcquisitionListQuery) -> Result<AcquisitionFilter, ApiError
             .as_deref()
             .map(str::trim)
             .filter(|text| !text.is_empty())
+            .map(str::to_owned),
+        batch: query
+            .batch
+            .as_deref()
+            .map(str::trim)
+            .filter(|batch| !batch.is_empty())
             .map(str::to_owned),
     })
 }

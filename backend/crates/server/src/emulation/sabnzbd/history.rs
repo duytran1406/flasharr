@@ -70,6 +70,7 @@ async fn list_history(
         states,
         origin: None,
         text: None,
+        batch: None,
     };
     let mut items = Vec::new();
     let mut cursor = None;

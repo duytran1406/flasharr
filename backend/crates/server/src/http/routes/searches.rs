@@ -198,6 +198,8 @@ pub async fn grab(
         media: None,
         target: None,
         cache_hint,
+        batch_id: body.batch_id.clone(),
+        batch_name: body.batch_name.clone(),
     };
     let (acquisition, duplicate) = match acquisitions.create(request).await? {
         CreateOutcome::Created(created) => (*created, false),

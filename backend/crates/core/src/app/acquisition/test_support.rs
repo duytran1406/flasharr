@@ -250,6 +250,8 @@ impl Harness {
             updated_at: now,
             progress: None,
             files: Vec::new(),
+            batch_id: None,
+            batch_name: None,
         };
         self.repo.insert(&acquisition).await.unwrap();
         acquisition
@@ -280,6 +282,8 @@ pub(super) fn request(url: &str) -> NewAcquisition {
         media: None,
         target: None,
         cache_hint: None,
+        batch_id: None,
+        batch_name: None,
     }
 }
 

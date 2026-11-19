@@ -309,6 +309,8 @@ async fn history_pages_past_unrelated_ui_items() {
                 media: None,
                 target: None,
                 cache_hint: None,
+                batch_id: None,
+                batch_name: None,
             })
             .await
             .unwrap();
@@ -344,6 +346,8 @@ async fn queue_pages_past_unrelated_ui_items() {
                 media: None,
                 target: None,
                 cache_hint: None,
+                batch_id: None,
+                batch_name: None,
             })
             .await
             .unwrap();
@@ -367,6 +371,8 @@ async fn history_never_invents_a_download_path() {
             media: None,
             target: None,
             cache_hint: None,
+            batch_id: None,
+            batch_name: None,
         })
         .await
         .unwrap();
@@ -396,6 +402,8 @@ async fn queue_excludes_downloads_created_by_ui() {
             media: None,
             target: None,
             cache_hint: None,
+            batch_id: None,
+            batch_name: None,
         })
         .await
         .unwrap();

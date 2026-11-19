@@ -232,6 +232,7 @@ async fn list_by_placement(
         },
         origin: None, // include all origins
         text: None,
+        batch: None,
     };
 
     let mut cursor = None;

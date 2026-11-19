@@ -499,6 +499,70 @@ async fn a_duplicate_link_and_a_link_nobody_handles_are_refused_by_code() {
     process.stop().await;
 }
 
+#[tokio::test]
+async fn batch_identity_round_trips_and_filters_the_list() {
+    let host = start_host().await;
+    let data = tempfile::tempdir().unwrap();
+    let downloads = tempfile::tempdir().unwrap();
+    let store = Store::open(data.path()).await.unwrap();
+    let process = Process::start(&store, downloads.path(), host).await;
+
+    // Creating with a batch identity returns both fields (ADR 0017).
+    let (status, created) = process
+        .call(
+            Method::POST,
+            "/api/acquisitions",
+            Some(json!({
+                "url": "https://host.example/file/BATCH1",
+                "batch_id": "batch-x",
+                "batch_name": "Breaking Bad S01",
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    assert_eq!(created["batch_id"], "batch-x");
+    assert_eq!(created["batch_name"], "Breaking Bad S01");
+
+    // A single-title grab leaves both absent.
+    let (status, plain) = process
+        .call(
+            Method::POST,
+            "/api/acquisitions",
+            Some(json!({ "url": "https://host.example/file/BATCH2" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{plain}");
+    assert!(plain["batch_id"].is_null(), "{plain}");
+    assert!(plain["batch_name"].is_null(), "{plain}");
+
+    // `?batch=` narrows to one batch; absent means all rows.
+    let (status, batched) = process
+        .call(Method::GET, "/api/acquisitions?batch=batch-x", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{batched}");
+    let items = batched["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{batched}");
+    assert_eq!(items[0]["batch_id"], "batch-x");
+    let (status, all) = process.call(Method::GET, "/api/acquisitions", None).await;
+    assert_eq!(status, StatusCode::OK, "{all}");
+    assert_eq!(all["items"].as_array().unwrap().len(), 2, "{all}");
+
+    // A batch name without a batch id is refused as invalid.
+    let (status, refused) = process
+        .call(
+            Method::POST,
+            "/api/acquisitions",
+            Some(json!({
+                "url": "https://host.example/file/BATCH3",
+                "batch_name": "Breaking Bad S01",
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["error"]["code"], "invalid");
+    process.stop().await;
+}
+
 /// The next JSON frame within three seconds.
 async fn recv(client: &mut Client) -> Value {
     loop {

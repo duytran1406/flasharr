@@ -44,6 +44,8 @@ fn sample(id: &str, title: &str, created: i64, state: AcquisitionState) -> Acqui
         error: None,
         created_at: Timestamp(created),
         updated_at: Timestamp(created),
+        batch_id: None,
+        batch_name: None,
     }
 }
 
@@ -217,6 +219,7 @@ async fn list_rules(kind: &str, repo: &dyn AcquisitionRepo) {
         states: vec![AcquisitionState::Downloading],
         origin: Some(Origin::Ui),
         text: Some("ALPHA".into()),
+        batch: None,
     };
     let (found, _) = repo.list(&filter, &page(10, None)).await.unwrap();
     assert_eq!(ids(&found), ["a3"], "{kind}");
@@ -234,6 +237,52 @@ async fn list_rules(kind: &str, repo: &dyn AcquisitionRepo) {
     assert_eq!((found.len(), next), (0, None), "{kind}");
 }
 contract!(list_filters_and_orders_newest_first, list_rules);
+
+async fn batch_rules(kind: &str, repo: &dyn AcquisitionRepo) {
+    let mut in_batch = sample("b1", "Episode 1", 1, AcquisitionState::Queued);
+    in_batch.batch_id = Some("batch-x".into());
+    in_batch.batch_name = Some("Breaking Bad S01".into());
+    let mut also_in_batch = sample("b2", "Episode 2", 2, AcquisitionState::Queued);
+    also_in_batch.batch_id = Some("batch-x".into());
+    also_in_batch.batch_name = Some("Breaking Bad S01".into());
+    let other = sample("b3", "Single", 3, AcquisitionState::Queued);
+    for item in [&in_batch, &also_in_batch, &other] {
+        repo.insert(item).await.unwrap();
+    }
+
+    // Both fields read back verbatim; rows written without them stay None.
+    let stored = repo.get(&in_batch.id).await.unwrap().unwrap();
+    assert_eq!(stored.batch_id.as_deref(), Some("batch-x"), "{kind}");
+    assert_eq!(stored.batch_name.as_deref(), Some("Breaking Bad S01"), "{kind}");
+    let stored_other = repo.get(&other.id).await.unwrap().unwrap();
+    assert_eq!(stored_other.batch_id, None, "{kind}");
+    assert_eq!(stored_other.batch_name, None, "{kind}");
+
+    // A batch filter narrows; absent means all rows.
+    let filter = AcquisitionFilter {
+        batch: Some("batch-x".into()),
+        ..AcquisitionFilter::default()
+    };
+    let (found, next) = repo.list(&filter, &page(10, None)).await.unwrap();
+    assert_eq!(ids(&found), ["b2", "b1"], "{kind}");
+    assert_eq!(next, None, "{kind}");
+    let (all, _) = repo
+        .list(&AcquisitionFilter::default(), &page(10, None))
+        .await
+        .unwrap();
+    assert_eq!(ids(&all), ["b3", "b2", "b1"], "{kind}");
+
+    // The batch identity survives a compare-and-set save.
+    let mut paused = in_batch.clone();
+    paused.state = AcquisitionState::Paused;
+    repo.save_if_state(&paused, AcquisitionState::Queued)
+        .await
+        .unwrap();
+    let stored = repo.get(&in_batch.id).await.unwrap().unwrap();
+    assert_eq!(stored.batch_id.as_deref(), Some("batch-x"), "{kind}");
+    assert_eq!(stored.batch_name.as_deref(), Some("Breaking Bad S01"), "{kind}");
+}
+contract!(batch_id_and_name_round_trip_and_narrow_the_list, batch_rules);
 
 async fn stable_cursor(kind: &str, repo: &dyn AcquisitionRepo) {
     for created in 1..=5 {
@@ -474,9 +523,9 @@ async fn migration_0002_applies_to_a_database_made_by_0001() {
         .run(|conn| Ok(conn.query_row("SELECT count(*) FROM schema_migrations", [], |r| r.get(0))?))
         .await
         .unwrap();
-    // 0001, 0002, the catalog of M3-4 part B (0003) and the metadata cache
-    // of M3-1 (0004).
-    assert_eq!(versions, 4);
+    // 0001, 0002, the catalog of M3-4 part B (0003), the metadata cache
+    // of M3-1 (0004) and the batch columns of ADR 0017 (0005).
+    assert_eq!(versions, 5);
     let repo = SqliteAcquisitionRepo::new(store);
     let item = rich("after-upgrade");
     repo.insert(&item).await.unwrap();

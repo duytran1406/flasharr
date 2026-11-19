@@ -17,7 +17,7 @@ use serde_json::Value;
 /// The columns read for one acquisition, in the order [`RawRow::read`] expects.
 pub(super) const COLUMNS: &str = "seq, id, origin, title, media_json, target_json, \
      locator_json, state, plan_json, error_json, done_bytes, total_bytes, bytes_per_sec, \
-     created_at, updated_at";
+     created_at, updated_at, batch_id, batch_name";
 
 /// A row as SQLite returns it, before decoding.
 pub(super) struct RawRow {
@@ -36,6 +36,8 @@ pub(super) struct RawRow {
     bytes_per_sec: Option<i64>,
     created_at: i64,
     updated_at: i64,
+    batch_id: Option<String>,
+    batch_name: Option<String>,
 }
 
 impl RawRow {
@@ -57,6 +59,8 @@ impl RawRow {
             bytes_per_sec: row.get(12)?,
             created_at: row.get(13)?,
             updated_at: row.get(14)?,
+            batch_id: row.get(15)?,
+            batch_name: row.get(16)?,
         })
     }
 
@@ -103,6 +107,8 @@ impl RawRow {
             error,
             created_at: Timestamp(self.created_at),
             updated_at: Timestamp(self.updated_at),
+            batch_id: self.batch_id,
+            batch_name: self.batch_name,
         })
     }
 }
@@ -123,6 +129,8 @@ pub(super) struct Encoded {
     pub(super) progress: [Option<i64>; 3],
     pub(super) created_at: i64,
     pub(super) updated_at: i64,
+    pub(super) batch_id: Option<String>,
+    pub(super) batch_name: Option<String>,
 }
 
 /// Encodes an acquisition for an insert or a full update.
@@ -153,6 +161,8 @@ pub(super) fn encode(acquisition: &Acquisition) -> Result<Encoded, CoreError> {
         progress: encode_progress(acquisition.progress).map_err(|()| bad("progress"))?,
         created_at: acquisition.created_at.millis(),
         updated_at: acquisition.updated_at.millis(),
+        batch_id: acquisition.batch_id.clone(),
+        batch_name: acquisition.batch_name.clone(),
     })
 }
 

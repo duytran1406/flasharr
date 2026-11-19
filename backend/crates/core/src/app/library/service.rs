@@ -408,6 +408,7 @@ impl LibraryService {
             ],
             origin: None,
             text: None,
+            batch: None,
         };
         let page = PageRequest {
             limit: 500,

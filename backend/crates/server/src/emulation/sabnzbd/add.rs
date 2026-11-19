@@ -77,6 +77,8 @@ pub async fn add_file(
         media: media_from_nzb(&nzb),
         target: target_from_nzb(&nzb),
         cache_hint: None,
+        batch_id: None,
+        batch_name: None,
     };
 
     match service.create(request).await {
@@ -151,6 +153,8 @@ pub async fn add_url(
         media: None,
         target: None,
         cache_hint: None,
+        batch_id: None,
+        batch_name: None,
     };
 
     match service.create(request).await {

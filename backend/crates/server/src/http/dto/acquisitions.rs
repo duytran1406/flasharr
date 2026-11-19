@@ -199,6 +199,11 @@ pub struct AcquisitionDto {
     /// Why the step before the current one was abandoned, when this step is a
     /// fallback (A-M4-4: "the list shows which step failed and why").
     pub fallback_reason: Option<String>,
+    /// Groups acquisitions created by one bulk request; absent for a single
+    /// title grabbed on its own (ADR 0017).
+    pub batch_id: Option<String>,
+    /// Display name of the batch, as the client named it at create time.
+    pub batch_name: Option<String>,
 }
 
 impl From<&Acquisition> for AcquisitionDto {
@@ -217,6 +222,8 @@ impl From<&Acquisition> for AcquisitionDto {
             step_index: acquisition.plan.current_index(),
             step_total: acquisition.plan.steps().len(),
             fallback_reason: fallback_reason(&acquisition.plan),
+            batch_id: acquisition.batch_id.clone(),
+            batch_name: acquisition.batch_name.clone(),
         }
     }
 }
@@ -242,6 +249,8 @@ pub struct AcquisitionListQuery {
     /// 1 to 200; 50 when absent.
     pub limit: Option<u32>,
     pub cursor: Option<String>,
+    /// Narrows to one batch id (ADR 0017); absent means all rows.
+    pub batch: Option<String>,
 }
 
 /// A page of acquisitions, newest first.
@@ -263,6 +272,13 @@ pub struct AcquisitionPage {
 pub struct CreateAcquisitionRequest {
     /// A link to a file on a host one of the configured accounts handles.
     pub url: String,
+    /// Groups this acquisition with others from the same bulk request. A
+    /// client-generated string, opaque to the server (ADR 0017).
+    #[serde(default)]
+    pub batch_id: Option<String>,
+    /// Display name of the batch. A name without a `batch_id` is refused.
+    #[serde(default)]
+    pub batch_name: Option<String>,
 }
 
 /// An action on many acquisitions at once.

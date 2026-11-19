@@ -30,6 +30,8 @@ pub struct AcquisitionFilter {
     pub origin: Option<Origin>,
     /// Matches titles containing this text, case-insensitively.
     pub text: Option<String>,
+    /// Narrows to one batch id (ADR 0017); `None` means all rows.
+    pub batch: Option<String>,
 }
 
 /// A page of a list, by opaque cursor.

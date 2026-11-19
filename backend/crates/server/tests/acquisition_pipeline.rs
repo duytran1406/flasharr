@@ -253,6 +253,8 @@ async fn create(process: &Process, addr: SocketAddr) -> AcquisitionId {
         media: None,
         target: None,
         cache_hint: None,
+        batch_id: None,
+        batch_name: None,
     };
     match process.service.create(request).await.unwrap() {
         CreateOutcome::Created(created) => created.id,

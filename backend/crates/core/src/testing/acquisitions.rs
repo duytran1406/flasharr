@@ -123,7 +123,11 @@ pub fn filter_matches(filter: &AcquisitionFilter, acquisition: &Acquisition) -> 
             .to_lowercase()
             .contains(&text.to_lowercase())
     });
-    state_ok && origin_ok && text_ok
+    let batch_ok = filter
+        .batch
+        .as_deref()
+        .is_none_or(|batch| acquisition.batch_id.as_deref() == Some(batch));
+    state_ok && origin_ok && text_ok && batch_ok
 }
 
 #[async_trait]
@@ -278,6 +282,8 @@ mod tests {
             error: None,
             created_at: Timestamp(created),
             updated_at: Timestamp(created),
+            batch_id: None,
+            batch_name: None,
         }
     }
 
@@ -366,6 +372,7 @@ mod tests {
             states: vec![AcquisitionState::Downloading],
             origin: Some(Origin::Ui),
             text: Some("ALPHA".into()),
+            batch: None,
         };
         let (found, _) = repo.list(&filter, &first).await.unwrap();
         assert_eq!(found.len(), 1);

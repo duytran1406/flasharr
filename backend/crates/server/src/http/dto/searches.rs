@@ -135,6 +135,13 @@ pub struct GrabRequest {
     /// Preferred path: `cached` or `torrent_client`. When absent, use the
     /// candidate's cache state. Ignored for non-torrent locators.
     pub path: Option<GrabPathDto>,
+    /// Joins this grab to a batch (ADR 0017). A client-generated string,
+    /// opaque to the server.
+    #[serde(default)]
+    pub batch_id: Option<String>,
+    /// Display name of the batch. A name without a `batch_id` is refused.
+    #[serde(default)]
+    pub batch_name: Option<String>,
 }
 
 /// Which plan path the user chose when both are available (A-M4-7).

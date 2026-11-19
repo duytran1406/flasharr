@@ -90,43 +90,8 @@ fn insert_row(conn: &Connection, acquisition: &Acquisition) -> Result<(), DbErro
     conn.execute(
         "INSERT INTO acquisitions (id, origin, title, title_folded, media_json, target_json,
              locator_json, dedupe_key, state, plan_json, error_json, done_bytes, total_bytes,
-             bytes_per_sec, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
-        params![
-            row.id,
-            row.origin,
-            row.title,
-            row.title_folded,
-            row.media,
-            row.target,
-            row.locator,
-            row.dedupe_key,
-            row.state,
-            row.plan,
-            row.error,
-            row.progress[0],
-            row.progress[1],
-            row.progress[2],
-            row.created_at,
-            row.updated_at
-        ],
-    )?;
-    write_files(conn, &row.id, &acquisition.files)?;
-    Ok(())
-}
-
-fn update_if_state(
-    conn: &Connection,
-    acquisition: &Acquisition,
-    expected: AcquisitionState,
-) -> Result<SaveOutcome, DbError> {
-    let row = encode(acquisition)?;
-    let changed = conn.execute(
-        "UPDATE acquisitions SET origin = ?2, title = ?3, title_folded = ?4, media_json = ?5,
-             target_json = ?6, locator_json = ?7, dedupe_key = ?8, state = ?9, plan_json = ?10,
-             error_json = ?11, done_bytes = ?12, total_bytes = ?13, bytes_per_sec = ?14,
-             created_at = ?15, updated_at = ?16
-         WHERE id = ?1 AND state = ?17",
+             bytes_per_sec, created_at, updated_at, batch_id, batch_name)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
         params![
             row.id,
             row.origin,
@@ -144,6 +109,45 @@ fn update_if_state(
             row.progress[2],
             row.created_at,
             row.updated_at,
+            row.batch_id,
+            row.batch_name
+        ],
+    )?;
+    write_files(conn, &row.id, &acquisition.files)?;
+    Ok(())
+}
+
+fn update_if_state(
+    conn: &Connection,
+    acquisition: &Acquisition,
+    expected: AcquisitionState,
+) -> Result<SaveOutcome, DbError> {
+    let row = encode(acquisition)?;
+    let changed = conn.execute(
+        "UPDATE acquisitions SET origin = ?2, title = ?3, title_folded = ?4, media_json = ?5,
+             target_json = ?6, locator_json = ?7, dedupe_key = ?8, state = ?9, plan_json = ?10,
+             error_json = ?11, done_bytes = ?12, total_bytes = ?13, bytes_per_sec = ?14,
+             created_at = ?15, updated_at = ?16, batch_id = ?17, batch_name = ?18
+         WHERE id = ?1 AND state = ?19",
+        params![
+            row.id,
+            row.origin,
+            row.title,
+            row.title_folded,
+            row.media,
+            row.target,
+            row.locator,
+            row.dedupe_key,
+            row.state,
+            row.plan,
+            row.error,
+            row.progress[0],
+            row.progress[1],
+            row.progress[2],
+            row.created_at,
+            row.updated_at,
+            row.batch_id,
+            row.batch_name,
             text_of(expected)?
         ],
     )?;
@@ -198,6 +202,10 @@ fn where_clause(
     if let Some(text) = &filter.text {
         clauses.push("instr(title_folded, ?) > 0".to_owned());
         values.push(Value::Text(text.to_lowercase()));
+    }
+    if let Some(batch) = &filter.batch {
+        clauses.push("batch_id = ?".to_owned());
+        values.push(Value::Text(batch.clone()));
     }
     if let Some(after) = after {
         clauses.push("(created_at < ? OR (created_at = ? AND seq < ?))".to_owned());
