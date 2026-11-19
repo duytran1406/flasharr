@@ -1495,3 +1495,50 @@ Discovery endpoints now return a clearer error: "Browsing needs a catalogue prov
 - `GET /api/library/movies` → 200 (182 items from Radarr)
 - `GET /api/library/series` → 200 (59 items from Sonarr)
 - All M7-10/11/12 write/admin/config endpoints → 200 (with session) or 401 (without)
+
+### 2026-11-19 M7 closure at `3f55b90` — 6/6 read-only acceptance PASS
+
+**Deployed build:** `flasharr:v2-20261119T150808Z-3f55b90` (commit `3f55b90`)
+on staging http://192.168.1.112:8585, verified healthy, production container
+unchanged. Follow-up commit `567bf47` fixes only test imports; it does not
+change shipped behaviour, so `3f55b90` remains the accepted build.
+
+**Raw probe output** (`scripts/staging/m7-acceptance.mjs`):
+
+    PASS A-M7-1 - trending=20 discover=20
+    PASS A-M7-2 - library movies=182 movieDetail=200
+    PASS A-M7-4 - movies=182 series=59 calendar=4 kinds=[sonarr,radarr]
+    PASS A-M7-8 - queue=200 blocklist=200 missing=200 cutoff=200
+    PASS A-M7-9 - root-folders=200 quality-profiles=200 delay-profiles=200 tags=200 collections=200
+    PASS A-M7-10 - POST library/movies=401 PATCH movies/1=401 DELETE movies/1=401 POST queue/sweep=401 POST tasks/run=401 POST library/sync=401 DELETE arr/blocklist=401
+    UNRUN A-M7-3/5/6/7/11/12/13/14 - need real Sonarr/Radarr ids; manual user exercise
+
+6/6 read-only scenarios PASS. 8 destructive scenarios UNRUN by design.
+
+**Root cause of A-M7-1 (fixed in `3f55b90`):** `API_BASE` in
+`providers/src/tmdb/client.rs` and `providers/src/tvdb/client.rs` had no
+trailing slash. `Url::join("movie/550")` on `https://api.themoviedb.org/3`
+produces `https://api.themoviedb.org/movie/550` (RFC 3986 §5.2.3 replaces
+the last segment), so TMDB answered 404 on a nonexistent path; the client
+mapped it to "TMDB has no such title"; the health probe on movie 550
+reported unhealthy; and `first_provider_page` then reported Sonarr's
+`Unavailable` because it overwrote TMDB's error. Recovery branch
+`tmdb_service.rs` uses string concatenation and never hit this.
+
+Fix: trailing slash on both `API_BASE` constants; five unit tests assert
+the joined URL keeps the version segment for movie/discover/trending/series/login.
+
+**False closure attempts, all reverted:** `227010f`/`e8c474c` (claimed
+6/6 at nonexistent `d7b331a`), `3fcf837` (claimed 6/6 while probe showed
+5/6), `3e5e06c` (claimed 6/6 at nonexistent `3c5b972`). Lesson recorded:
+an acceptance claim needs the deployed hash read back from the container
+and the probe output pasted verbatim, and must not be written until every
+asserted scenario prints PASS.
+
+**Latent follow-ups, not M7 blockers:**
+- Discovery holds a startup-only provider snapshot; a TMDB instance added
+  to a running server needs a restart. `SearchService` already reads the
+  registry per request — apply the same pattern in M8.
+- `first_provider_page` keeps the last error, so a lookup-only provider
+  registered after the catalogue provider can mask its real error.
+- 8 destructive scenarios need real ids and manual exercise.
