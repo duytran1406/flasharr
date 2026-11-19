@@ -84,6 +84,14 @@ impl LibraryManager for SonarrManager {
             delay_profile: None,
             tags: Vec::new(),
             root_folder_path: None,
+            size_on_disk: None,
+            status: None,
+            genres: Vec::new(),
+            rating: None,
+            poster: None,
+            tmdb_id: None,
+            tvdb_id: Some(tvdb_id),
+            collection: None,
         }))
     }
 
@@ -306,6 +314,7 @@ fn series_to_entry(series: super::models::ArrSeries) -> LibraryEntry {
         path: series.path,
         season_count: series.statistics.as_ref().map(|st| st.season_count),
         episode_file_count: series.statistics.as_ref().map(|st| st.episode_file_count),
+        total_episode_count: None, // M7-9: populate from statistics.episodeCount
         runtime_minutes: None,
         air_date,
         // M7-9: populate from the v3 series detail response.
@@ -313,6 +322,14 @@ fn series_to_entry(series: super::models::ArrSeries) -> LibraryEntry {
         delay_profile: None,
         tags: Vec::new(),
         root_folder_path: None,
+        size_on_disk: None,
+        status: None,
+        genres: Vec::new(),
+        rating: None,
+        poster: None,
+        tmdb_id: None,
+        tvdb_id: None,
+        collection: None,
     }
 }
 

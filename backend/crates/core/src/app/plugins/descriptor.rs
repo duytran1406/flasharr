@@ -9,7 +9,7 @@ use crate::{
     app::settings::check_http_url,
     domain::{CoreError, FieldError},
     ports::{
-        CacheChecker, DownloadClient, LibraryManager, LinkResolver, MetadataProvider,
+        CacheChecker, DownloadClient, LibraryAdmin, LibraryManager, LinkResolver, MetadataProvider,
         ProviderHealth, SearchSource, Secret,
     },
 };
@@ -105,6 +105,9 @@ pub struct PluginInstance {
     pub client: Option<Arc<dyn DownloadClient>>,
     pub metadata: Option<Arc<dyn MetadataProvider>>,
     pub library: Option<Arc<dyn LibraryManager>>,
+    /// Instance-level admin operations, implemented by the same object as
+    /// `library` (ADR 0013).
+    pub library_admin: Option<Arc<dyn LibraryAdmin>>,
     /// Provider-specific extensions, keyed by a stable string.
     /// Factories use this to hand the composition root something the port
     /// abstraction cannot carry — for example a background-task runner.
@@ -122,6 +125,7 @@ impl PluginInstance {
             client: None,
             metadata: None,
             library: None,
+            library_admin: None,
             extensions: std::collections::HashMap::new(),
         }
     }

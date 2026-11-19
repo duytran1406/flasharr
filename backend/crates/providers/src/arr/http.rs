@@ -189,6 +189,122 @@ impl ArrClient {
             .await
             .map_err(|_| errors::bad_body(what))
     }
+
+    /// PUTs a JSON body to an API path and parses the JSON answer into `T`.
+    pub async fn put_json<B: serde::Serialize, T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &B,
+        what: &str,
+    ) -> Result<T, CoreError> {
+        let response = self
+            .inner
+            .client
+            .put(self.url(path))
+            .header("X-Api-Key", self.inner.api_key.expose())
+            .json(body)
+            .send()
+            .await
+            .map_err(|error| errors::transport(what, &error))?;
+        let response = classify(response, what).await?;
+        response
+            .json::<T>()
+            .await
+            .map_err(|_| errors::bad_body(what))
+    }
+
+    /// DELETEs an API path. Returns `Ok(())` on success.
+    pub async fn delete(&self, path: &str, what: &str) -> Result<(), CoreError> {
+        let response = self
+            .inner
+            .client
+            .delete(self.url(path))
+            .header("X-Api-Key", self.inner.api_key.expose())
+            .send()
+            .await
+            .map_err(|error| errors::transport(what, &error))?;
+        classify(response, what).await?;
+        Ok(())
+    }
+
+    /// Sends a JSON body on a method whose response body is empty. Several v3
+    /// write endpoints (`PUT episode/monitor`, `POST seasonpass`,
+    /// `PUT series/editor`, bulk deletes) answer 200/204 with no body, so
+    /// `put_json`/`post_json` would fail parsing. `write_method` is `PUT` or
+    /// `DELETE`; POST is [`ArrClient::post_empty_body`].
+    pub async fn put_empty<B: serde::Serialize>(
+        &self,
+        path: &str,
+        body: &B,
+        what: &str,
+    ) -> Result<(), CoreError> {
+        let response = self
+            .inner
+            .client
+            .put(self.url(path))
+            .header("X-Api-Key", self.inner.api_key.expose())
+            .json(body)
+            .send()
+            .await
+            .map_err(|error| errors::transport(what, &error))?;
+        classify(response, what).await?;
+        Ok(())
+    }
+
+    /// POSTs a JSON body to an API path whose response body is empty.
+    pub async fn post_empty_body<B: serde::Serialize>(
+        &self,
+        path: &str,
+        body: &B,
+        what: &str,
+    ) -> Result<(), CoreError> {
+        let response = self
+            .inner
+            .client
+            .post(self.url(path))
+            .header("X-Api-Key", self.inner.api_key.expose())
+            .json(body)
+            .send()
+            .await
+            .map_err(|error| errors::transport(what, &error))?;
+        classify(response, what).await?;
+        Ok(())
+    }
+
+    /// POSTs with no body to an API path whose response body is empty.
+    pub async fn post_empty(&self, path: &str, what: &str) -> Result<(), CoreError> {
+        let response = self
+            .inner
+            .client
+            .post(self.url(path))
+            .header("X-Api-Key", self.inner.api_key.expose())
+            .send()
+            .await
+            .map_err(|error| errors::transport(what, &error))?;
+        classify(response, what).await?;
+        Ok(())
+    }
+
+    /// DELETEs an API path with a JSON body; some bulk deletes take their ids
+    /// in the body rather than the URL.
+    pub async fn delete_with_body<B: serde::Serialize>(
+        &self,
+        path: &str,
+        body: &B,
+        what: &str,
+    ) -> Result<(), CoreError> {
+        let response = self
+            .inner
+            .client
+            .delete(self.url(path))
+            .header("X-Api-Key", self.inner.api_key.expose())
+            .json(body)
+            .send()
+            .await
+            .map_err(|error| errors::transport(what, &error))?;
+        classify(response, what).await?;
+        Ok(())
+    }
 }
 
 /// Turns a non-success status into a typed [`CoreError`]; returns the response

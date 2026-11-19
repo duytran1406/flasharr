@@ -77,6 +77,14 @@ impl LibraryManager for RadarrManager {
             delay_profile: None,
             tags: Vec::new(),
             root_folder_path: None,
+            size_on_disk: None,
+            status: None,
+            genres: Vec::new(),
+            rating: None,
+            poster: None,
+            tmdb_id: Some(tmdb_id),
+            tvdb_id: None,
+            collection: None,
         }))
     }
 
@@ -272,6 +280,7 @@ fn movie_to_entry(movie: super::models::ArrMovie) -> LibraryEntry {
         path: movie.path,
         season_count: None,
         episode_file_count: None,
+        total_episode_count: None,
         runtime_minutes: (movie.runtime > 0).then_some(movie.runtime),
         air_date,
         // M7-9: populate from the v3 movie detail response.
@@ -279,5 +288,13 @@ fn movie_to_entry(movie: super::models::ArrMovie) -> LibraryEntry {
         delay_profile: None,
         tags: Vec::new(),
         root_folder_path: None,
+        size_on_disk: None,
+        status: None,
+        genres: Vec::new(),
+        rating: None,
+        poster: None,
+        tmdb_id: None,
+        tvdb_id: None,
+        collection: None,
     }
 }
