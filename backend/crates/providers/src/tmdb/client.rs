@@ -24,7 +24,8 @@ use serde::de::DeserializeOwned;
 
 use super::{
     models::{
-        Collection, FindResults, MovieDetails, MovieSummary, Page, SeriesDetails, SeriesSummary,
+        Collection, FindResults, MovieDetails, MovieSummary, Page, SeasonDetails, SeriesDetails,
+        SeriesSummary,
     },
     PROVIDER,
 };
@@ -102,24 +103,39 @@ impl TmdbClient {
         })
     }
 
-    /// `/movie/{id}` with alternative titles and external ids.
+    /// `/movie/{id}` with alternative titles, external ids, keywords and
+    /// release dates.
     pub async fn movie_details(&self, id: u32) -> Result<MovieDetails, CoreError> {
         self.get_json(
             &format!("/movie/{id}"),
-            &[("append_to_response", "alternative_titles,external_ids")],
+            &[(
+                "append_to_response",
+                "alternative_titles,external_ids,keywords,release_dates",
+            )],
             CacheKind::Details,
         )
         .await
     }
 
-    /// `/tv/{id}` with alternative titles, translations and external ids.
+    /// `/tv/{id}` with alternative titles, translations, external ids, keywords
+    /// and content ratings.
     pub async fn series_details(&self, id: u32) -> Result<SeriesDetails, CoreError> {
         self.get_json(
             &format!("/tv/{id}"),
             &[(
                 "append_to_response",
-                "alternative_titles,translations,external_ids",
+                "alternative_titles,translations,external_ids,keywords,content_ratings",
             )],
+            CacheKind::Details,
+        )
+        .await
+    }
+
+    /// `/tv/{id}/season/{season}`: one season and its episodes.
+    pub async fn season_details(&self, id: u32, season: u32) -> Result<SeasonDetails, CoreError> {
+        self.get_json(
+            &format!("/tv/{id}/season/{season}"),
+            &[],
             CacheKind::Details,
         )
         .await
@@ -370,5 +386,108 @@ mod url_tests {
             base.join("trending/movie/day").unwrap().as_str(),
             "https://api.themoviedb.org/3/trending/movie/day"
         );
+    }
+
+    #[test]
+    fn season_path_preserves_version_segment() {
+        let base = Url::parse(API_BASE).unwrap();
+        assert_eq!(
+            base.join("tv/550/season/1").unwrap().as_str(),
+            "https://api.themoviedb.org/3/tv/550/season/1"
+        );
+    }
+
+    #[test]
+    fn season_path_with_two_digit_number_preserves_version_segment() {
+        let base = Url::parse(API_BASE).unwrap();
+        assert_eq!(
+            base.join("tv/1399/season/12").unwrap().as_str(),
+            "https://api.themoviedb.org/3/tv/1399/season/12"
+        );
+    }
+}
+
+#[cfg(test)]
+mod client_tests {
+    use super::*;
+    use axum::{extract::Query, routing::get, Router};
+    use serde_json::Value;
+    use tokio::net::TcpListener;
+
+    use crate::tmdb::no_cache::NoCache;
+
+    const SEASON_1399_1: &str = include_str!("../../tests/fixtures/tmdb/season_1399_1.json");
+
+    /// The detail calls append the new blocks, and `season_details` parses the
+    /// fixture with every episode field (ADR 0016 test plan 3).
+    #[tokio::test]
+    async fn details_append_new_blocks_and_season_parses_fixture() {
+        let app = Router::new()
+            .route(
+                "/movie/:id",
+                get(|Query(params): Query<Value>| async move {
+                    assert_eq!(
+                        params["append_to_response"],
+                        "alternative_titles,external_ids,keywords,release_dates"
+                    );
+                    r#"{"id":550,"title":"Fight Club"}"#
+                }),
+            )
+            .route(
+                "/tv/:id",
+                get(|Query(params): Query<Value>| async move {
+                    assert_eq!(
+                        params["append_to_response"],
+                        "alternative_titles,translations,external_ids,keywords,content_ratings"
+                    );
+                    r#"{"id":1399,"name":"Game of Thrones"}"#
+                }),
+            )
+            .route(
+                "/tv/:id/season/:season",
+                get(
+                    |axum::extract::Path((id, season)): axum::extract::Path<(u32, u32)>| async move {
+                        assert_eq!((id, season), (1399, 1));
+                        SEASON_1399_1
+                    },
+                ),
+            );
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        let client = TmdbClient::new(
+            Url::parse(&format!("http://{addr}")).unwrap(),
+            Secret::new("test-key"),
+            Arc::new(NoCache),
+        )
+        .unwrap();
+
+        client.movie_details(550).await.unwrap();
+        client.series_details(1399).await.unwrap();
+        let season = client.season_details(1399, 1).await.unwrap();
+        assert_eq!(season.id, 3624);
+        assert_eq!(season.name.as_deref(), Some("Season 1"));
+        assert_eq!(season.season_number, 1);
+        assert_eq!(season.episodes.len(), 2);
+        let first = &season.episodes[0];
+        assert_eq!(first.id, Some(63056));
+        assert_eq!(first.name.as_deref(), Some("Winter Is Coming"));
+        assert_eq!(
+            first.overview.as_deref(),
+            Some("Lord Eddard Stark is troubled by the arrival of King Robert Baratheon.")
+        );
+        assert_eq!(
+            first.still_path.as_deref(),
+            Some("/x7kdJwPjMlYKjFqZlVYlVYlVYlV.jpg")
+        );
+        assert_eq!(first.air_date.as_deref(), Some("2011-04-17"));
+        assert_eq!(first.episode_number, 1);
+        assert_eq!(first.season_number, 1);
+        assert_eq!(first.vote_average, Some(7.8));
+        let second = &season.episodes[1];
+        assert_eq!(second.still_path, None, "a null still reads as not known");
+        assert_eq!(second.overview.as_deref(), Some(""));
     }
 }

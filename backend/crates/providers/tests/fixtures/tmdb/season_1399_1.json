@@ -1,0 +1,29 @@
+{
+  "id": 3624,
+  "name": "Season 1",
+  "overview": "Trouble is brewing in the Seven Kingdoms of Westeros.",
+  "poster_path": "/wgfKiqzuMrFIkU1M68DDDY8kGC1.jpg",
+  "season_number": 1,
+  "episodes": [
+    {
+      "id": 63056,
+      "name": "Winter Is Coming",
+      "overview": "Lord Eddard Stark is troubled by the arrival of King Robert Baratheon.",
+      "still_path": "/x7kdJwPjMlYKjFqZlVYlVYlVYlV.jpg",
+      "air_date": "2011-04-17",
+      "episode_number": 1,
+      "season_number": 1,
+      "vote_average": 7.8
+    },
+    {
+      "id": 63057,
+      "name": "The Kingsroad",
+      "overview": "",
+      "still_path": null,
+      "air_date": "2011-04-24",
+      "episode_number": 2,
+      "season_number": 1,
+      "vote_average": 7.6
+    }
+  ]
+}
