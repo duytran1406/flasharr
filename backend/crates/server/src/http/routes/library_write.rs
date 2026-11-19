@@ -277,9 +277,9 @@ pub async fn monitor(
         },
         "season" => MonitorScope::Season {
             library_id: id,
-            season: body.season.ok_or_else(|| {
-                ApiError::bad_request("A season monitor request names a season.")
-            })?,
+            season: body
+                .season
+                .ok_or_else(|| ApiError::bad_request("A season monitor request names a season."))?,
             monitored: body.monitored,
         },
         "episode" => MonitorScope::Episodes {
@@ -330,17 +330,17 @@ async fn search_for(
             LibraryKind::Radarr => SearchTarget::Movie,
         },
         "season" => SearchTarget::Season {
-            season: body.season.ok_or_else(|| {
-                ApiError::bad_request("A season search names a season.")
-            })?,
+            season: body
+                .season
+                .ok_or_else(|| ApiError::bad_request("A season search names a season."))?,
         },
         "episode" => SearchTarget::Episode {
-            season: body.season.ok_or_else(|| {
-                ApiError::bad_request("An episode search names a season.")
-            })?,
-            episode: body.episode.ok_or_else(|| {
-                ApiError::bad_request("An episode search names an episode.")
-            })?,
+            season: body
+                .season
+                .ok_or_else(|| ApiError::bad_request("An episode search names a season."))?,
+            episode: body
+                .episode
+                .ok_or_else(|| ApiError::bad_request("An episode search names an episode."))?,
         },
         other => {
             return Err(ApiError::bad_request(format!(

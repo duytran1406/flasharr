@@ -38,11 +38,11 @@ pub use files::{FileOps, LinkKind};
 pub use health::{ProviderHealth, ProviderStatus};
 pub use library::{
     AddOptions, BlocklistItem, Collection, CollectionRef, CommandTicket, DelayProfile, DiskSpace,
-    HistoryItem, ImportStatus, ImportTicket, ImportedFile, ImportOptions, InstanceHealth,
+    HistoryItem, ImportOptions, ImportStatus, ImportTicket, ImportedFile, InstanceHealth,
     InstanceStatus, LibraryAdmin, LibraryEntry, LibraryEpisode, LibraryItem, LibraryKind,
     LibraryManager, LibraryPatch, MonitorScope, PlacedFiles, QualityProfile, QueueItem,
-    RemoveOptions, RemoveOutcome, RenameScope, RootFolder, ScheduledTask, SearchTarget,
-    Tag, WantedItem,
+    RemoveOptions, RemoveOutcome, RenameScope, RootFolder, ScheduledTask, SearchTarget, Tag,
+    WantedItem,
 };
 pub use metadata::{
     DiscoverQuery, MediaDetails, MediaSummary, MetadataProvider, Page, PageHeader, SeasonInfo,

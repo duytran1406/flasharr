@@ -6,6 +6,5 @@ pub mod service;
 mod service_tests;
 
 pub use service::{
-    LibraryParts, LibraryRow, LibraryService, ListKind, ListQuery, ListSort, SortDir,
-    StatusFilter,
+    LibraryParts, LibraryRow, LibraryService, ListKind, ListQuery, ListSort, SortDir, StatusFilter,
 };

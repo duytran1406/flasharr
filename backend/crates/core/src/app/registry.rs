@@ -16,9 +16,9 @@ use crate::{
     app::plugins::{InstanceConfig, PluginDescriptor, PluginInstance},
     domain::CoreError,
     ports::{
-        CacheChecker, DownloadClient, LibraryAdmin, LibraryManager, LinkResolver,
-        MetadataProvider, PluginInstanceRecord, PluginInstanceRepo, ProviderHealth,
-        ProviderStatus, SearchSource, Secret, SecretStore,
+        CacheChecker, DownloadClient, LibraryAdmin, LibraryManager, LinkResolver, MetadataProvider,
+        PluginInstanceRecord, PluginInstanceRepo, ProviderHealth, ProviderStatus, SearchSource,
+        Secret, SecretStore,
     },
 };
 

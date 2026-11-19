@@ -20,8 +20,8 @@ use crate::http::{
         AdminCommandDto, BlocklistDto, BlocklistItemDto, DiskSpaceDto, DiskSpaceListDto,
         HealthItemDto, HealthListDto, HistoryItemDto, HistoryListDto, InstanceActionResultDto,
         InstanceStatusDto, InstanceStatusListDto, QueueItemDto, QueueListDto, RunTaskRequest,
-        ScheduledTaskDto, SweepResultDto, SyncResultDto, TaskListDto, WantedItemDto,
-        WantedListDto, WantedSearchRequest,
+        ScheduledTaskDto, SweepResultDto, SyncResultDto, TaskListDto, WantedItemDto, WantedListDto,
+        WantedSearchRequest,
     },
     error::{ApiError, ErrorCode},
     extract::{ApiJson, ApiPath},
@@ -150,7 +150,9 @@ pub async fn mark_history_failed(
             return Ok(Json(acted_on(admin)));
         }
     }
-    Err(ApiError::not_found("No history item with that id was found."))
+    Err(ApiError::not_found(
+        "No history item with that id was found.",
+    ))
 }
 
 /// `GET /api/arr/blocklist`
@@ -185,7 +187,9 @@ pub async fn remove_blocklist_item(
             return Ok(Json(acted_on(admin)));
         }
     }
-    Err(ApiError::not_found("No blocklist item with that id was found."))
+    Err(ApiError::not_found(
+        "No blocklist item with that id was found.",
+    ))
 }
 
 /// `DELETE /api/arr/blocklist` — clear all.
@@ -201,7 +205,9 @@ pub async fn clear_blocklist(
 }
 
 /// `GET /api/arr/wanted/missing`
-pub async fn wanted_missing(State(state): State<AppState>) -> Result<Json<WantedListDto>, ApiError> {
+pub async fn wanted_missing(
+    State(state): State<AppState>,
+) -> Result<Json<WantedListDto>, ApiError> {
     let admins = all_admins(&state)?;
     let mut items = Vec::new();
     for admin in &admins {

@@ -283,7 +283,11 @@ fn library_admin_routes() -> Vec<RouteEntry> {
             "/api/arr/queue/grab/:id",
             library_admin::grab_queue_item,
         ),
-        entry(Verb::Post, "/api/arr/queue/sweep", library_admin::queue_sweep),
+        entry(
+            Verb::Post,
+            "/api/arr/queue/sweep",
+            library_admin::queue_sweep,
+        ),
         entry(Verb::Get, "/api/arr/history", library_admin::history),
         entry(
             Verb::Post,
@@ -296,7 +300,11 @@ fn library_admin_routes() -> Vec<RouteEntry> {
             "/api/arr/blocklist/:id",
             library_admin::remove_blocklist_item,
         ),
-        entry(Verb::Delete, "/api/arr/blocklist", library_admin::clear_blocklist),
+        entry(
+            Verb::Delete,
+            "/api/arr/blocklist",
+            library_admin::clear_blocklist,
+        ),
         entry(
             Verb::Get,
             "/api/arr/wanted/missing",
@@ -307,7 +315,11 @@ fn library_admin_routes() -> Vec<RouteEntry> {
             "/api/arr/wanted/cutoff",
             library_admin::wanted_cutoff,
         ),
-        entry(Verb::Post, "/api/arr/wanted/search", library_admin::wanted_search),
+        entry(
+            Verb::Post,
+            "/api/arr/wanted/search",
+            library_admin::wanted_search,
+        ),
         entry(Verb::Get, "/api/arr/disk-space", library_admin::disk_space),
         entry(Verb::Get, "/api/arr/health", library_admin::health),
         entry(Verb::Get, "/api/arr/status", library_admin::status),

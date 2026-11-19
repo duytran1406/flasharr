@@ -9,13 +9,13 @@ use crate::{
         CoreError,
     },
     ports::{
-        AddOptions, BlocklistItem, Collection, CommandTicket, DelayProfile, DiskSpace,
-        DiscoverQuery, HistoryItem, ImportOptions, ImportStatus, ImportTicket, ImportedFile,
+        AddOptions, BlocklistItem, Collection, CommandTicket, DelayProfile, DiscoverQuery,
+        DiskSpace, HistoryItem, ImportOptions, ImportStatus, ImportTicket, ImportedFile,
         InstanceHealth, InstanceStatus, LibraryAdmin, LibraryEntry, LibraryEpisode, LibraryItem,
         LibraryKind, LibraryManager, LibraryPatch, MediaDetails, MediaSummary, MetadataProvider,
-        MonitorScope, Page, PlacedFiles, ProviderHealth, ProviderStatus, QualityProfile,
-        QueueItem, RemoveOptions, RemoveOutcome, RenameScope, RootFolder, ScheduledTask,
-        SearchTarget, Tag, WantedItem,
+        MonitorScope, Page, PlacedFiles, ProviderHealth, ProviderStatus, QualityProfile, QueueItem,
+        RemoveOptions, RemoveOutcome, RenameScope, RootFolder, ScheduledTask, SearchTarget, Tag,
+        WantedItem,
     },
 };
 
@@ -506,10 +506,7 @@ impl LibraryAdmin for FakeLibraryAdmin {
         self.delay_profile_lists.next().unwrap_or(Ok(Vec::new()))
     }
 
-    async fn save_delay_profile(
-        &self,
-        profile: &DelayProfile,
-    ) -> Result<DelayProfile, CoreError> {
+    async fn save_delay_profile(&self, profile: &DelayProfile) -> Result<DelayProfile, CoreError> {
         self.delay_profile_saves
             .next()
             .unwrap_or(Ok(profile.clone()))
@@ -545,10 +542,7 @@ impl LibraryAdmin for FakeLibraryAdmin {
         self.collection_lists.next().unwrap_or(Ok(Vec::new()))
     }
 
-    async fn update_collection(
-        &self,
-        collection: &Collection,
-    ) -> Result<Collection, CoreError> {
+    async fn update_collection(&self, collection: &Collection) -> Result<Collection, CoreError> {
         self.collection_updates
             .next()
             .unwrap_or(Ok(collection.clone()))

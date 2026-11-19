@@ -216,11 +216,8 @@ pub trait LibraryManager: Send + Sync {
     async fn add(&self, media: &MediaRef, options: &AddOptions) -> Result<LibraryItem, CoreError>;
 
     /// Changes only the fields `patch` sets; a field left `None` is untouched.
-    async fn update(
-        &self,
-        library_id: i64,
-        patch: &LibraryPatch,
-    ) -> Result<LibraryItem, CoreError>;
+    async fn update(&self, library_id: i64, patch: &LibraryPatch)
+        -> Result<LibraryItem, CoreError>;
 
     /// Deletes a title. `delete_files` removes the files with it;
     /// `add_import_list_exclusion` stops the *arr app re-adding it.
@@ -334,10 +331,7 @@ pub trait LibraryAdmin: Send + Sync {
     async fn delay_profiles(&self) -> Result<Vec<DelayProfile>, CoreError>;
 
     /// Saves a delay profile.
-    async fn save_delay_profile(
-        &self,
-        profile: &DelayProfile,
-    ) -> Result<DelayProfile, CoreError>;
+    async fn save_delay_profile(&self, profile: &DelayProfile) -> Result<DelayProfile, CoreError>;
 
     /// Deletes a delay profile.
     async fn delete_delay_profile(&self, id: i64) -> Result<(), CoreError>;
@@ -358,10 +352,7 @@ pub trait LibraryAdmin: Send + Sync {
     async fn collections(&self) -> Result<Vec<Collection>, CoreError>;
 
     /// Updates one collection.
-    async fn update_collection(
-        &self,
-        collection: &Collection,
-    ) -> Result<Collection, CoreError>;
+    async fn update_collection(&self, collection: &Collection) -> Result<Collection, CoreError>;
 
     /// Bulk-updates collections.
     async fn bulk_update_collections(&self, ids: &[i64]) -> Result<usize, CoreError>;

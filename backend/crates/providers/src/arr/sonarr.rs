@@ -20,12 +20,11 @@ use flasharr_core::{
         CoreError,
     },
     ports::{
-        AddOptions, BlocklistItem, Collection, CommandTicket, DelayProfile, DiskSpace,
-        HistoryItem, ImportOptions, ImportStatus, ImportedFile, ImportTicket, InstanceHealth,
-        InstanceStatus, LibraryAdmin, LibraryEntry, LibraryEpisode, LibraryItem, LibraryKind,
-        LibraryManager, LibraryPatch, MonitorScope, PlacedFiles, QualityProfile, QueueItem,
-        RemoveOptions, RemoveOutcome, RenameScope, RootFolder, ScheduledTask, SearchTarget, Tag,
-        WantedItem,
+        AddOptions, BlocklistItem, Collection, CommandTicket, DelayProfile, DiskSpace, HistoryItem,
+        ImportOptions, ImportStatus, ImportTicket, ImportedFile, InstanceHealth, InstanceStatus,
+        LibraryAdmin, LibraryEntry, LibraryEpisode, LibraryItem, LibraryKind, LibraryManager,
+        LibraryPatch, MonitorScope, PlacedFiles, QualityProfile, QueueItem, RemoveOptions,
+        RemoveOutcome, RenameScope, RootFolder, ScheduledTask, SearchTarget, Tag, WantedItem,
     },
 };
 
@@ -417,7 +416,11 @@ impl LibraryManager for SonarrManager {
         }
     }
 
-    async fn search(&self, media: &MediaRef, target: &SearchTarget) -> Result<CommandTicket, CoreError> {
+    async fn search(
+        &self,
+        media: &MediaRef,
+        target: &SearchTarget,
+    ) -> Result<CommandTicket, CoreError> {
         let tvdb_id = match (media.kind, media.ids.tvdb) {
             (MediaKind::Series, Some(id)) => id,
             (MediaKind::Series, None) => {
@@ -531,7 +534,9 @@ impl LibraryManager for SonarrManager {
             .collect();
 
         // Sonarr answers with empty body for manual import.
-        self.client.post_empty_body("manualimport", &reprocess, "the manual import").await?;
+        self.client
+            .post_empty_body("manualimport", &reprocess, "the manual import")
+            .await?;
 
         // Return what was imported.
         let imported = reprocess
@@ -647,7 +652,12 @@ impl SonarrManager {
         let all_tags = self.client.tags().await?;
         let labels = ids
             .iter()
-            .filter_map(|id| all_tags.iter().find(|t| t.id == *id).map(|t| t.label.clone()))
+            .filter_map(|id| {
+                all_tags
+                    .iter()
+                    .find(|t| t.id == *id)
+                    .map(|t| t.label.clone())
+            })
             .collect();
 
         Ok(labels)
@@ -784,10 +794,7 @@ impl LibraryAdmin for SonarrManager {
                 id: r.id.unwrap_or(0),
                 title: r.source_title.unwrap_or_default(),
                 event_type: r.event_type.unwrap_or_default(),
-                quality: r
-                    .quality
-                    .and_then(|q| q.quality)
-                    .and_then(|q| q.name),
+                quality: r.quality.and_then(|q| q.quality).and_then(|q| q.name),
                 downloaded: r.download_id,
                 kind: LibraryKind::Sonarr,
                 failed: false, // HistoryRecord does not have a failed field
@@ -807,10 +814,7 @@ impl LibraryAdmin for SonarrManager {
             .map(|r| BlocklistItem {
                 id: r.id,
                 title: r.source_title.unwrap_or_default(),
-                quality: r
-                    .quality
-                    .and_then(|q| q.quality)
-                    .and_then(|q| q.name),
+                quality: r.quality.and_then(|q| q.quality).and_then(|q| q.name),
                 kind: LibraryKind::Sonarr,
             })
             .collect())
@@ -952,10 +956,7 @@ impl LibraryAdmin for SonarrManager {
             .collect())
     }
 
-    async fn save_delay_profile(
-        &self,
-        profile: &DelayProfile,
-    ) -> Result<DelayProfile, CoreError> {
+    async fn save_delay_profile(&self, profile: &DelayProfile) -> Result<DelayProfile, CoreError> {
         let record = super::models::DelayProfileRecord {
             id: profile.id,
             preferred_protocol: Some(profile.preferred_protocol.clone()),
@@ -1018,10 +1019,7 @@ impl LibraryAdmin for SonarrManager {
         Ok(Vec::new())
     }
 
-    async fn update_collection(
-        &self,
-        _collection: &Collection,
-    ) -> Result<Collection, CoreError> {
+    async fn update_collection(&self, _collection: &Collection) -> Result<Collection, CoreError> {
         Err(CoreError::invalid(
             "Sonarr: collections are not supported (use Radarr)",
         ))
@@ -1074,8 +1072,14 @@ impl LibraryAdmin for SonarrManager {
             .map(|t| ScheduledTask {
                 name: t.task_name.unwrap_or(t.name),
                 interval: t.interval.map(|i| format!("{i} minutes")),
-                last_execution: t.last_execution.as_deref().and_then(super::dates::parse_rfc3339),
-                next_execution: t.next_execution.as_deref().and_then(super::dates::parse_rfc3339),
+                last_execution: t
+                    .last_execution
+                    .as_deref()
+                    .and_then(super::dates::parse_rfc3339),
+                next_execution: t
+                    .next_execution
+                    .as_deref()
+                    .and_then(super::dates::parse_rfc3339),
             })
             .collect())
     }

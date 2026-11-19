@@ -166,7 +166,9 @@ impl LibraryManager for RadarrManager {
         _media: &flasharr_core::domain::media::MediaRef,
         _options: &flasharr_core::ports::AddOptions,
     ) -> Result<LibraryItem, CoreError> {
-        Err(CoreError::unavailable("Radarr: add is not implemented yet (M7-9)"))
+        Err(CoreError::unavailable(
+            "Radarr: add is not implemented yet (M7-9)",
+        ))
     }
 
     async fn update(

@@ -101,23 +101,23 @@ impl MetadataProvider for TmdbProvider {
                 CoreError::invalid("A similar list needs the TMDB id it belongs to.")
             })?;
             return match (query.kind, list.as_str()) {
-                (MediaKind::Movie, "similar") => Ok(movie_page(self.client.similar_movies(id).await?)),
-                (MediaKind::Movie, _) => Ok(movie_page(
-                    self.client.recommended_movies(id).await?,
-                )),
+                (MediaKind::Movie, "similar") => {
+                    Ok(movie_page(self.client.similar_movies(id).await?))
+                }
+                (MediaKind::Movie, _) => Ok(movie_page(self.client.recommended_movies(id).await?)),
                 (MediaKind::Series, "similar") => {
                     Ok(series_page(self.client.similar_series(id).await?))
                 }
-                (MediaKind::Series, _) => Ok(series_page(
-                    self.client.recommended_series(id).await?,
-                )),
+                (MediaKind::Series, _) => {
+                    Ok(series_page(self.client.recommended_series(id).await?))
+                }
             };
         }
         // A collection is one heading and its parts; it is always movies.
         if list == "collection" {
-            let id = query.source_id.ok_or_else(|| {
-                CoreError::invalid("A collection needs its TMDB collection id.")
-            })?;
+            let id = query
+                .source_id
+                .ok_or_else(|| CoreError::invalid("A collection needs its TMDB collection id."))?;
             return Ok(collection_page(&self.client.collection(id).await?));
         }
         let params = discover_params(query, &list);

@@ -158,8 +158,7 @@ impl ListQuery {
             // A title with no year is kept only when no bound was set.
             return self.year_from.is_none() && self.year_to.is_none();
         };
-        self.year_from.is_none_or(|from| year >= from)
-            && self.year_to.is_none_or(|to| year <= to)
+        self.year_from.is_none_or(|from| year >= from) && self.year_to.is_none_or(|to| year <= to)
     }
 
     fn keeps_rating(&self, row: &LibraryRow) -> bool {
@@ -205,7 +204,11 @@ impl ListQuery {
         let descending = self.dir == SortDir::Desc;
         rows.sort_by(|a, b| {
             let ordering = match self.sort {
-                ListSort::Title => a.entry.title.to_lowercase().cmp(&b.entry.title.to_lowercase()),
+                ListSort::Title => a
+                    .entry
+                    .title
+                    .to_lowercase()
+                    .cmp(&b.entry.title.to_lowercase()),
                 ListSort::Year => a.entry.year.cmp(&b.entry.year),
                 ListSort::Size => a.entry.size_on_disk.cmp(&b.entry.size_on_disk),
                 ListSort::Missing => missing_count(&a.entry).cmp(&missing_count(&b.entry)),

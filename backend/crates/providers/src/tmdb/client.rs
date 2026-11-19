@@ -185,8 +185,12 @@ impl TmdbClient {
 
     /// `/movie/{id}/recommendations`, page 1.
     pub async fn recommended_movies(&self, id: u32) -> Result<Page<MovieSummary>, CoreError> {
-        self.get_json_pairs(&format!("/movie/{id}/recommendations"), &[], CacheKind::List)
-            .await
+        self.get_json_pairs(
+            &format!("/movie/{id}/recommendations"),
+            &[],
+            CacheKind::List,
+        )
+        .await
     }
 
     /// `/tv/{id}/similar`, page 1.

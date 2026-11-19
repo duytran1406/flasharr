@@ -284,8 +284,26 @@ fn an_empty_query_keeps_everything_in_title_order() {
     let query = ListQuery::default();
     assert!(!query.non_empty(), "no filter set is not a query");
     let rows = vec![
-        row("Zeta", Some(2020), true, None, None, Some(10), Some(5.0), &[]),
-        row("Alpha", Some(2021), false, None, None, Some(5), Some(7.0), &[]),
+        row(
+            "Zeta",
+            Some(2020),
+            true,
+            None,
+            None,
+            Some(10),
+            Some(5.0),
+            &[],
+        ),
+        row(
+            "Alpha",
+            Some(2021),
+            false,
+            None,
+            None,
+            Some(5),
+            Some(7.0),
+            &[],
+        ),
     ];
     let kept = query.apply(rows);
     assert_eq!(title_of(&kept), ["Alpha", "Zeta"]);
@@ -297,8 +315,26 @@ fn a_query_keeps_only_titles_the_text_matches() {
     query.text = Some("incep".into());
     assert!(query.non_empty());
     let rows = vec![
-        row("Inception", Some(2010), true, None, None, Some(1), None, &[]),
-        row("Interstellar", Some(2014), true, None, None, Some(2), None, &[]),
+        row(
+            "Inception",
+            Some(2010),
+            true,
+            None,
+            None,
+            Some(1),
+            None,
+            &[],
+        ),
+        row(
+            "Interstellar",
+            Some(2014),
+            true,
+            None,
+            None,
+            Some(2),
+            None,
+            &[],
+        ),
     ];
     let kept = query.apply(rows);
     assert_eq!(title_of(&kept), ["Inception"]);
@@ -324,8 +360,26 @@ fn missing_sort_puts_the_incomplete_title_first() {
     query.sort = ListSort::Missing;
     query.dir = SortDir::Desc;
     let rows = vec![
-        row("Complete", Some(2020), true, Some(10), Some(10), None, None, &[]),
-        row("Partial", Some(2020), false, Some(10), Some(4), None, None, &[]),
+        row(
+            "Complete",
+            Some(2020),
+            true,
+            Some(10),
+            Some(10),
+            None,
+            None,
+            &[],
+        ),
+        row(
+            "Partial",
+            Some(2020),
+            false,
+            Some(10),
+            Some(4),
+            None,
+            None,
+            &[],
+        ),
     ];
     let kept = query.apply(rows);
     assert_eq!(title_of(&kept), ["Partial", "Complete"]);
@@ -364,8 +418,26 @@ fn genre_filter_matches_every_requested_genre() {
     let mut query = ListQuery::default();
     query.genres = vec!["sci-fi".into()];
     let rows = vec![
-        row("Match", Some(2020), true, None, None, None, None, &["Sci-Fi", "Action"]),
-        row("NoMatch", Some(2020), true, None, None, None, None, &["Drama"]),
+        row(
+            "Match",
+            Some(2020),
+            true,
+            None,
+            None,
+            None,
+            None,
+            &["Sci-Fi", "Action"],
+        ),
+        row(
+            "NoMatch",
+            Some(2020),
+            true,
+            None,
+            None,
+            None,
+            None,
+            &["Drama"],
+        ),
     ];
     let kept = query.apply(rows);
     assert_eq!(title_of(&kept), ["Match"]);
