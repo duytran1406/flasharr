@@ -279,6 +279,7 @@ fn details_with_aliases(aliases: &[&str]) -> crate::ports::MediaDetails {
         vote_average: None,
         genre_ids: Vec::new(),
         seasons: Vec::new(),
+        ..Default::default()
     }
 }
 

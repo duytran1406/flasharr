@@ -44,6 +44,7 @@ pub fn series_details(record: &SeriesRecord, tvdb_id: u64) -> MediaDetails {
         vote_average: None,
         genre_ids: Vec::new(),
         seasons: seasons_of(record, &[]),
+        ..Default::default()
     }
 }
 
@@ -113,6 +114,10 @@ pub fn seasons_of(record: &SeriesRecord, counts: &[(u32, u32)]) -> Vec<SeasonInf
                 .find(|(season, _)| *season == number)
                 .map(|(_, count)| *count)
                 .unwrap_or(0),
+            name: None,
+            overview: None,
+            poster: None,
+            air_date: None,
         })
         .collect()
 }

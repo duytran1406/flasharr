@@ -7,11 +7,54 @@ use crate::domain::{
     CoreError,
 };
 
-/// One season of a series.
+/// One genre a title belongs to.
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Genre {
+    pub id: u32,
+    pub name: Option<String>,
+}
+
+/// One keyword tag.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Keyword {
+    pub id: u32,
+    pub name: String,
+}
+
+/// A reference to a collection a movie belongs to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CollectionRef {
+    pub id: u32,
+    pub name: Option<String>,
+    pub poster: Option<String>,
+    pub backdrop: Option<String>,
+}
+
+/// One dated release of a movie in a country.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReleaseDate {
+    pub country: String,
+    pub date: String,
+    pub kind: Option<u32>,
+    pub certification: Option<String>,
+}
+
+/// The TV rating of one country.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContentRating {
+    pub country: String,
+    pub rating: String,
+}
+
+/// One season of a series.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SeasonInfo {
     pub number: u32,
     pub episode_count: u32,
+    pub name: Option<String>,
+    pub overview: Option<String>,
+    pub poster: Option<String>,
+    pub air_date: Option<String>,
 }
 
 /// Details of one title.
@@ -32,6 +75,56 @@ pub struct MediaDetails {
     pub genre_ids: Vec<u32>,
     /// Empty for movies.
     pub seasons: Vec<SeasonInfo>,
+    pub tagline: Option<String>,
+    pub runtime: Option<u32>,
+    pub status: Option<String>,
+    pub revenue: Option<u64>,
+    pub budget: Option<u64>,
+    pub original_language: Option<String>,
+    pub genres: Vec<Genre>,
+    pub keywords: Vec<Keyword>,
+    pub belongs_to_collection: Option<CollectionRef>,
+    pub release_dates: Vec<ReleaseDate>,
+    pub content_ratings: Vec<ContentRating>,
+    pub number_of_seasons: Option<u32>,
+    pub number_of_episodes: Option<u32>,
+    pub episode_run_time: Vec<u32>,
+}
+
+impl Default for MediaDetails {
+    fn default() -> Self {
+        Self {
+            media: MediaRef {
+                kind: MediaKind::Movie,
+                ids: ExternalIds::default(),
+                title: String::new(),
+                year: None,
+            },
+            original_title: None,
+            aliases: Vec::new(),
+            overview: None,
+            poster: None,
+            backdrop: None,
+            release_date: None,
+            vote_average: None,
+            genre_ids: Vec::new(),
+            seasons: Vec::new(),
+            tagline: None,
+            runtime: None,
+            status: None,
+            revenue: None,
+            budget: None,
+            original_language: None,
+            genres: Vec::new(),
+            keywords: Vec::new(),
+            belongs_to_collection: None,
+            release_dates: Vec::new(),
+            content_ratings: Vec::new(),
+            number_of_seasons: None,
+            number_of_episodes: None,
+            episode_run_time: Vec::new(),
+        }
+    }
 }
 
 /// A title in a list.

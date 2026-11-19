@@ -168,7 +168,9 @@ fn the_details_add_the_aliases_and_the_season_episode_count() {
         seasons: vec![crate::ports::SeasonInfo {
             number: 1,
             episode_count: 9,
+            ..Default::default()
         }],
+        ..Default::default()
     };
     let intent = SearchIntent::from_media(series_ref(), Target::Season { season: 1 }, Vec::new())
         .with_details(&details);

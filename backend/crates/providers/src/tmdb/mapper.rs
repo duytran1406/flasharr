@@ -7,7 +7,10 @@
 
 use flasharr_core::{
     domain::media::{ExternalIds, MediaKind, MediaRef},
-    ports::{MediaDetails, MediaSummary, Page, PageHeader, SeasonInfo},
+    ports::{
+        metadata::{CollectionRef, ContentRating, Genre, Keyword, ReleaseDate},
+        MediaDetails, MediaSummary, Page, PageHeader, SeasonInfo,
+    },
 };
 
 use super::models::{
@@ -54,6 +57,20 @@ pub fn movie_details(record: &MovieDetails) -> MediaDetails {
         vote_average: record.vote_average,
         genre_ids: genre_ids(&record.genres),
         seasons: Vec::new(),
+        tagline: record.tagline.clone(),
+        runtime: record.runtime,
+        status: record.status.clone(),
+        revenue: record.revenue,
+        budget: record.budget,
+        original_language: record.original_language.clone(),
+        genres: map_genres(&record.genres),
+        keywords: keywords_movie(&record.keywords),
+        belongs_to_collection: collection_ref(&record.belongs_to_collection),
+        release_dates: map_release_dates(&record.release_dates),
+        content_ratings: Vec::new(),
+        number_of_seasons: None,
+        number_of_episodes: None,
+        episode_run_time: Vec::new(),
     }
 }
 
@@ -81,6 +98,20 @@ pub fn series_details(record: &SeriesDetails) -> MediaDetails {
         vote_average: record.vote_average,
         genre_ids: genre_ids(&record.genres),
         seasons: seasons_of(record),
+        tagline: record.tagline.clone(),
+        runtime: None,
+        status: None,
+        revenue: None,
+        budget: None,
+        original_language: record.original_language.clone(),
+        genres: map_genres(&record.genres),
+        keywords: keywords_series(&record.keywords),
+        belongs_to_collection: None,
+        release_dates: Vec::new(),
+        content_ratings: map_content_ratings(&record.content_ratings),
+        number_of_seasons: record.number_of_seasons,
+        number_of_episodes: record.number_of_episodes,
+        episode_run_time: record.episode_run_time.clone(),
     }
 }
 
@@ -122,6 +153,83 @@ pub fn collection_page(record: &Collection) -> Page<MediaSummary> {
 /// The genre ids of a record.
 fn genre_ids(genres: &[super::models::Genre]) -> Vec<u32> {
     genres.iter().map(|genre| genre.id).collect()
+}
+
+/// The full genres of a record.
+fn map_genres(genres: &[super::models::Genre]) -> Vec<Genre> {
+    genres
+        .iter()
+        .map(|g| Genre {
+            id: g.id,
+            name: g.name.clone(),
+        })
+        .collect()
+}
+
+/// Keywords from a movie's `keywords` block (inner `keywords` array).
+fn keywords_movie(k: &super::models::Keywords) -> Vec<Keyword> {
+    k.keywords.iter().map(map_keyword).collect()
+}
+
+/// Keywords from a series' `keywords` block (inner `results` array).
+fn keywords_series(k: &super::models::Keywords) -> Vec<Keyword> {
+    k.results.iter().map(map_keyword).collect()
+}
+
+fn map_keyword(k: &super::models::Keyword) -> Keyword {
+    Keyword {
+        id: k.id,
+        name: k.name.clone().unwrap_or_default(),
+    }
+}
+
+/// Flatten the `release_dates` block into one `ReleaseDate` per inner entry.
+fn map_release_dates(rd: &super::models::ReleaseDates) -> Vec<ReleaseDate> {
+    rd.results
+        .iter()
+        .flat_map(|country| {
+            country.release_dates.iter().filter_map(|d| {
+                let date = d.release_date.as_deref()?.trim();
+                if date.is_empty() {
+                    return None;
+                }
+                Some(ReleaseDate {
+                    country: country.iso_3166_1.clone(),
+                    date: date.to_owned(),
+                    kind: d.r#type,
+                    certification: d.certification.clone(),
+                })
+            })
+        })
+        .collect()
+}
+
+/// Flatten the `content_ratings` block, dropping entries without a rating.
+fn map_content_ratings(cr: &super::models::ContentRatings) -> Vec<ContentRating> {
+    cr.results
+        .iter()
+        .filter_map(|r| {
+            let rating = r.rating.as_deref()?.trim();
+            if rating.is_empty() {
+                return None;
+            }
+            Some(ContentRating {
+                country: r.iso_3166_1.clone(),
+                rating: rating.to_owned(),
+            })
+        })
+        .collect()
+}
+
+/// Map a `belongs_to_collection` block, dropping empty names.
+fn collection_ref(c: &Option<super::models::CollectionRef>) -> Option<CollectionRef> {
+    let c = c.as_ref()?;
+    Some(CollectionRef {
+        id: c.id,
+        name: Some(c.name.clone()).filter(|n| !n.trim().is_empty()),
+        poster: clean(c.poster_path.as_deref()),
+        backdrop: clean(c.backdrop_path.as_deref()),
+    })
 }
 
 /// A movie summary.
@@ -180,6 +288,10 @@ pub fn seasons_of(record: &SeriesDetails) -> Vec<SeasonInfo> {
         .map(|season| SeasonInfo {
             number: season.season_number,
             episode_count: season.episode_count,
+            name: clean(season.name.as_deref()),
+            overview: clean(season.overview.as_deref()),
+            poster: clean(season.poster_path.as_deref()),
+            air_date: clean(season.air_date.as_deref()),
         })
         .collect()
 }
@@ -320,6 +432,53 @@ mod tests {
     }
 
     #[test]
+    fn a_movie_maps_rich_fields() {
+        let movie: MovieDetails = serde_json::from_value(serde_json::json!({
+            "id": 550,
+            "title": "Fight Club",
+            "tagline": "Mischief. Mayhem. Soap.",
+            "runtime": 139,
+            "status": "Released",
+            "revenue": 100853753,
+            "budget": 63000000,
+            "original_language": "en",
+            "genres": [{"id": 18, "name": "Drama"}],
+            "keywords": {"keywords": [{"id": 1, "name": "based on novel"}]},
+            "release_dates": {"results": [{"iso_3166_1": "US", "release_dates": [
+                {"certification": "PG-13", "release_date": "1999-10-15", "type": 3}
+            ]}]},
+            "belongs_to_collection": {"id": 10, "name": "Fight Club Collection"},
+            "external_ids": {}
+        }))
+        .unwrap();
+        let details = movie_details(&movie);
+        assert_eq!(details.tagline.as_deref(), Some("Mischief. Mayhem. Soap."));
+        assert_eq!(details.runtime, Some(139));
+        assert_eq!(details.status.as_deref(), Some("Released"));
+        assert_eq!(details.revenue, Some(100_853_753));
+        assert_eq!(details.budget, Some(63_000_000));
+        assert_eq!(details.original_language.as_deref(), Some("en"));
+        assert_eq!(details.keywords.len(), 1);
+        assert_eq!(details.keywords[0].id, 1);
+        assert_eq!(details.keywords[0].name, "based on novel");
+        assert_eq!(details.release_dates.len(), 1);
+        assert_eq!(details.release_dates[0].country, "US");
+        assert_eq!(
+            details.release_dates[0].certification.as_deref(),
+            Some("PG-13")
+        );
+        assert_eq!(details.release_dates[0].kind, Some(3));
+        assert_eq!(details.belongs_to_collection.as_ref().unwrap().id, 10);
+        assert_eq!(
+            details.belongs_to_collection.as_ref().unwrap().name.as_deref(),
+            Some("Fight Club Collection")
+        );
+        assert_eq!(details.genres.len(), 1);
+        assert_eq!(details.genres[0].id, 18);
+        assert_eq!(details.genres[0].name.as_deref(), Some("Drama"));
+    }
+
+    #[test]
     fn a_series_maps_with_translations_and_seasons() {
         let details = series_details(&series_record());
         assert_eq!(details.media.title, "Game of Thrones");
@@ -330,11 +489,19 @@ mod tests {
             vec![
                 SeasonInfo {
                     number: 1,
-                    episode_count: 10
+                    episode_count: 10,
+                    name: None,
+                    overview: None,
+                    poster: None,
+                    air_date: None,
                 },
                 SeasonInfo {
                     number: 2,
-                    episode_count: 10
+                    episode_count: 10,
+                    name: None,
+                    overview: None,
+                    poster: None,
+                    air_date: None,
                 }
             ],
             "season 0 is not a season"

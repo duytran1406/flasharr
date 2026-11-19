@@ -77,11 +77,13 @@ async fn details_of_a_series_carry_aliases_and_season_counts() {
         vec![
             flasharr_core::ports::SeasonInfo {
                 number: 1,
-                episode_count: 2
+                episode_count: 2,
+                ..Default::default()
             },
             flasharr_core::ports::SeasonInfo {
                 number: 2,
-                episode_count: 0
+                episode_count: 0,
+                ..Default::default()
             }
         ]
     );

@@ -169,6 +169,7 @@ async fn movie_details_carries_library_and_acquisition_state() {
         vote_average: Some(8.8),
         genre_ids: vec![28, 878],
         seasons: Vec::new(),
+        ..Default::default()
     }));
     let library = Arc::new(FakeLibraryManager::new(LibraryKind::Radarr));
     library.lookups.push(Ok(Some(LibraryItem {
@@ -210,6 +211,8 @@ async fn movie_details_carries_library_and_acquisition_state() {
         error: None,
         created_at: at(1000),
         updated_at: at(1000),
+        batch_id: None,
+        batch_name: None,
     };
     repo.insert(&acq).await.unwrap();
     let svc = service(metadata, vec![library], repo);
@@ -238,7 +241,9 @@ async fn series_details_works_same_as_movie_details() {
         seasons: vec![SeasonInfo {
             number: 1,
             episode_count: 7,
+            ..Default::default()
         }],
+        ..Default::default()
     }));
     let repo = Arc::new(InMemoryAcquisitionRepo::new());
     let svc = service(metadata, Vec::new(), repo);
@@ -366,6 +371,8 @@ async fn a_discovery_item_carries_both_library_and_acquisition_state() {
         error: None,
         created_at: at(1000),
         updated_at: at(1000),
+        batch_id: None,
+        batch_name: None,
     };
     repo.insert(&acq).await.unwrap();
     let svc = service(metadata, vec![library], repo);

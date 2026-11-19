@@ -74,6 +74,7 @@ impl MetadataProvider for SonarrMetadata {
             vote_average: None,
             genre_ids: Vec::new(),
             seasons: Vec::new(),
+            ..Default::default()
         })
     }
 
@@ -142,6 +143,7 @@ impl MetadataProvider for RadarrMetadata {
             vote_average: None,
             genre_ids: Vec::new(),
             seasons: Vec::new(),
+            ..Default::default()
         })
     }
 
