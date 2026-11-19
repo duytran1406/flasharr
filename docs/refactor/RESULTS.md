@@ -1191,9 +1191,11 @@ symbol for `Box<dyn CloneService<…>>`). Tests run with
    so the UI reflects a broken credential instead of showing a spinner.
 3. Auth-failure backoff: 5 min instead of 5 s on login error, to avoid
    re-triggering qBittorrent's IP ban if a wrong password is ever saved.
-4. `Inspector.svelte` tab binding: svelte-check flags `selectedTab` as
-   unused because the binding lives inside a snippet; pre-existing, not
-   a runtime defect.
+4. `svelte-check` reports 5 warnings in M6-5B components — empty CSS
+   ruleset in core-ui Button (out of M6 scope), two `tabIndex` on
+   non-interactive elements, a `<div>` with mouse listeners, and a
+   `treeitem` role missing `aria-selected` in FilesPanel. All
+   non-blocking; 0 errors.
 
 **Milestone status:** M6 is closed. 18/18 acceptance scenarios pass on
 staging at `bd3c285`. 1300 Rust tests pass. 133 frontend tests pass.

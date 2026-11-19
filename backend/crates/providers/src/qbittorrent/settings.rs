@@ -112,9 +112,7 @@ pub fn field_specs() -> Vec<FieldSpec> {
             kind: FieldKind::Text,
             required: false,
             secret: true,
-            help: Some(
-                "The login password. Stored encrypted. Leave empty when using an API key.",
-            ),
+            help: Some("The login password. Stored encrypted. Leave empty when using an API key."),
         },
         FieldSpec {
             name: "api_key",
