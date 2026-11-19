@@ -9,7 +9,7 @@
 
 use axum::{extract::State, Json};
 use flasharr_core::{
-    app::library::ListKind,
+    app::library::{ListKind, ListQuery},
     domain::{time::Timestamp, CoreError},
 };
 
@@ -30,18 +30,29 @@ pub struct CalendarQuery {
     pub end: Option<String>,
 }
 
-/// Every movie in Radarr.
-pub async fn movies(State(state): State<AppState>) -> Result<Json<LibraryListDto>, ApiError> {
-    list(state, ListKind::Movies).await
+/// Every movie in Radarr, filtered and sorted by `query`.
+pub async fn movies(
+    State(state): State<AppState>,
+    ApiQuery(query): ApiQuery<ListQuery>,
+) -> Result<Json<LibraryListDto>, ApiError> {
+    list(state, ListKind::Movies, query).await
 }
 
-/// Every series in Sonarr.
-pub async fn series(State(state): State<AppState>) -> Result<Json<LibraryListDto>, ApiError> {
-    list(state, ListKind::Series).await
+/// Every series in Sonarr, filtered and sorted by `query`.
+pub async fn series(
+    State(state): State<AppState>,
+    ApiQuery(query): ApiQuery<ListQuery>,
+) -> Result<Json<LibraryListDto>, ApiError> {
+    list(state, ListKind::Series, query).await
 }
 
-async fn list(state: AppState, kind: ListKind) -> Result<Json<LibraryListDto>, ApiError> {
-    let rows = state.library()?.list(kind).await?;
+async fn list(
+    state: AppState,
+    kind: ListKind,
+    query: ListQuery,
+) -> Result<Json<LibraryListDto>, ApiError> {
+    let query = query.non_empty().then_some(query);
+    let rows = state.library()?.list(kind, query.as_ref()).await?;
     let items: Vec<LibraryItemDto> = rows.into_iter().map(LibraryItemDto::from).collect();
     Ok(Json(LibraryListDto {
         total: items.len() as u32,
