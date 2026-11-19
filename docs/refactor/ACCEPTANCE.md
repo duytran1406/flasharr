@@ -50,6 +50,8 @@ Part A holds the baseline scenarios from the milestone table in REFACTOR_PLAN se
 
 ### M5. Sonarr and Radarr
 
+A-M5-3's import half and A-M5-4/5/6 are skipped by user direction (2026-11-19, M5 merged into M7); A-M5-3's grab half passed. A-M5-1/2/7 pass and carry into M7.
+
 - **A-M5-1 Indexer and client tests pass** in Sonarr and in Radarr.
 - **A-M5-2 Interactive search** in Sonarr and Radarr lists releases from every enabled source, including torrents, with sensible titles.
 - **A-M5-3 Automatic search, grab and import.** For the test series and the test movie, an automatic search grabs a release, Flasharr fetches it the fastest way, and Sonarr or Radarr imports it.
@@ -77,6 +79,10 @@ Part A holds the baseline scenarios from the milestone table in REFACTOR_PLAN se
 - **A-M7-8 Queue, blocklist and wanted.** Given items in the queue, the blocklist and the wanted list, when the user removes a queue item, grabs another, clears a blocklist entry and opens the wanted list from Flasharr, then Sonarr and Radarr show the same state.
 - **A-M7-9 Profiles, root folders, tags and collections.** When the user adds a root folder, creates a tag, edits a quality profile and edits a Radarr collection from Flasharr, then each is present in the app's own UI; deleting a profile still in use surfaces the app's refusal as a readable message.
 - **A-M7-10 Nothing destructive without confirmation.** Given every write route, when it is called without a session the answer is 401; when a delete is clicked once in the UI, nothing is deleted.
+- **A-M7-11 Manual import.** Given downloaded files sitting in the arr download folder, when the user imports them from Flasharr's series or movie page, then the app lists them as imported and the files are linked to the title.
+- **A-M7-12 File-level delete.** Given a series with several episode files and a movie with one file, when the user deletes one episode file and one movie file from Flasharr, then only that file leaves the library and the title stays.
+- **A-M7-13 Task trigger.** Given a scheduled task in Sonarr or Radarr, when the user runs it from Flasharr's tasks page, then the app reports the command and its result.
+- **A-M7-14 Search all wanted.** Given missing and cutoff-unmet titles, when the user runs a wanted search from Flasharr, then the arr app searches them and the queue shows the grabs.
 
 ### M8. Cutover
 

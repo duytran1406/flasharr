@@ -1251,3 +1251,33 @@ context-menu-only bulk actions, fixed-ID DOM inspector with manual
 **Milestone status after kickoff:** M5 inbound skipped by user direction;
 M6 started in parallel with the outbound (M7) focus. No M6 code shipped yet
 at this point in the record.
+
+### 2026-11-19 M5 merged into M7; final M7 OKR
+
+**Decision (user-approved).** M5 and M7 are merged on the outbound half: M7 is
+now the single arr milestone — "Flasharr is the daily control surface for
+Sonarr and Radarr." Consequences:
+
+- M5-1 (arr client) and M5-5 (library read API/store) are M7's read
+  foundation; both are done.
+- M5 inbound (M5-2 to M5-4, M5-6) shipped, but A-M5-3 (grab PASS / import
+  FAIL), A-M5-4, A-M5-5 and A-M5-6 are marked **SKIPPED by user direction** —
+  not failed, not blockers. A-M5-1/2/7 passed and carry into M7. Inbound
+  debugging is a non-goal.
+- The final OKR (KR1–KR8) is recorded at the top of
+  `tasks/M7-discovery-library.md`; that file's duplicated M7-8 to M7-14
+  sections were removed in the same rewrite.
+- A parity-gap analysis against the Sonarr/Radarr v3 surface (~180
+  operations) folded four capabilities into the OKR: manual import (A-M7-11),
+  file-level delete (A-M7-12), scheduled-task trigger (A-M7-13) and bulk
+  wanted search (A-M7-14). ADR 0013 gains `import_files` and `remove_file` on
+  `LibraryManager`, `search_missing` and `run_task` on `LibraryAdmin`; the
+  `/api/v3/manualimport` shape is confirmed against both openapi specs in
+  M7-9.
+- Not-parity by choice, recorded in the M7 task block: quality definitions,
+  custom formats / release profiles, media-management and naming config,
+  language profiles, backups list/create, update check, filesystem browser,
+  iCal export, host/UI config. ADR 0013's exclusions are unchanged.
+- Open: a capability audit of `origin/main` (the production build the user is
+  happy with) against the final OKR, to catch anything main has that the plan
+  would silently drop. Its results fold into the plan before M7-0 kickoff.

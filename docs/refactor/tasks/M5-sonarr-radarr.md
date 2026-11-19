@@ -1,5 +1,7 @@
 # M5. Sonarr and Radarr
 
+**State (2026-11-19): merged into M7 by user direction.** M5-1 (arr client) and M5-5 (library read API/store) are done and form M7's read foundation. The inbound half below (M5-2 to M5-4, M5-6) shipped; A-M5-1/2/7 pass on staging. A-M5-3 (grab PASS / import FAIL), A-M5-4, A-M5-5 and A-M5-6 are **skipped by user direction**, not failed — the goal is the outbound library path, now M7. See `tasks/M7-discovery-library.md` and the 2026-11-19 entry in `RESULTS.md`.
+
 **Goal:** both ways of working with Sonarr and Radarr. Outbound: Flasharr reads the library and gets finished downloads imported. Inbound: Sonarr and Radarr search and grab through Flasharr as if it were a Newznab indexer and a SABnzbd client.
 
 **Exit criteria, on staging with your real Sonarr and Radarr:**

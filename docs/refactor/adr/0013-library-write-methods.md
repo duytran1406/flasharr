@@ -56,13 +56,18 @@ one v3 call, named in the table.
 | `search(&self, media, target) -> Result<CommandTicket, _>` | `POST /api/v3/command` `SeriesSearch` / `SeasonSearch` / `EpisodeSearch` | `POST /api/v3/command` `MoviesSearch` | "Search now" from a detail page |
 | `refresh(&self, library_id) -> Result<CommandTicket, _>` | `POST /api/v3/command` `RefreshSeries` | `POST /api/v3/command` `RefreshMovie` | Re-read metadata from the indexer |
 | `rename(&self, scope) -> Result<CommandTicket, _>` | `POST /api/v3/command` `RenameSeries` / `RenameFiles` | `POST /api/v3/command` `RenameMovie` | Apply the naming config to existing files |
+| `import_files(&self, library_id, options) -> Result<Vec<ImportedFile>, _>` | `GET /api/v3/manualimport?seriesId=…` then `POST /api/v3/manualimport` | `GET /api/v3/manualimport?movieId=…` then `POST /api/v3/manualimport` | Manual import of unmatched downloaded files; two-step like `add`: list candidates, then apply the chosen mapping |
+| `remove_file(&self, library_id, file_id) -> Result<(), _>` | `DELETE /api/v3/episodefile/{id}` | `DELETE /api/v3/moviefile/{id}` | Delete a single episode or movie file |
 
 New structs in the same module: `AddOptions` (root folder, quality profile,
 monitored, tags, season folder, search-on-add), `LibraryPatch` (all-optional
 fields, so a caller sends only what it changes), `RemoveOptions`
 (`delete_files`, `add_import_list_exclusion`), `MonitorScope`
 (series / season / episode ids + monitored flag), `CommandTicket` (the *arr
-command id, so the caller can poll `GET /api/v3/command/{id}`).
+command id, so the caller can poll `GET /api/v3/command/{id}`),
+`ImportOptions` (the folder or download to scan and the chosen file
+mappings) and `ImportedFile` (the file a manual import linked). `run_task`
+takes a plain task-name string validated against `tasks()`, not an enum.
 
 Field additions to existing structs stay exempt, per ADR 0008's data-struct rule.
 **New methods** are what needs this record.
@@ -78,15 +83,22 @@ same object as `LibraryManager` and handed over by the same registry entry.
 | Queue | `queue`, `remove_from_queue`, `grab`, `clear_blocklist` | `GET /api/v3/queue`, `DELETE /api/v3/queue/{id}`, `POST /api/v3/queue/grab/{id}`, `DELETE /api/v3/blocklist/bulk` | same |
 | History | `history`, `resolve_failed_import` | `GET /api/v3/history`, `POST /api/v3/history/failed/{id}` | same |
 | Blocklist | `blocklist`, `remove_blocklist` | `GET /api/v3/blocklist`, `DELETE /api/v3/blocklist/{id}` | `GET /api/v3/blocklist`, `DELETE /api/v3/blocklist/{id}` |
-| Wanted | `missing`, `cutoff` | `GET /api/v3/wanted/missing`, `GET /api/v3/wanted/cutoff` | same |
+| Wanted | `missing`, `cutoff`, `search_missing` | `GET /api/v3/wanted/missing`, `GET /api/v3/wanted/cutoff`, `POST /api/v3/command` `MissingEpisodeSearch` / `CutoffUnmetEpisodeSearch` | same reads; commands `MissingMoviesSearch` / `CutoffUnmetMoviesSearch` |
 | Root folders | `root_folders`, `add_root_folder`, `remove_root_folder` | `GET/POST /api/v3/rootfolder`, `DELETE /api/v3/rootfolder/{id}` | same |
 | Profiles | `quality_profiles`, `save_quality_profile`, `delete_quality_profile`, `delay_profiles`, `save_delay_profile`, `delete_delay_profile` | `GET/POST /api/v3/qualityprofile`, `GET/PUT/DELETE /api/v3/qualityprofile/{id}`, `GET/POST /api/v3/delayprofile`, … | same (no `delayprofile` reorder on Radarr) |
 | Tags | `tags`, `add_tag`, `rename_tag`, `remove_tag` | `GET/POST /api/v3/tag`, `PUT/DELETE /api/v3/tag/{id}` | same |
 | Collections | `collections`, `update_collection`, `bulk_update_collections` | — | `GET /api/v3/collection`, `PUT /api/v3/collection/{id}`, `PUT /api/v3/collection` |
-| Instance | `disk_space`, `health`, `status`, `tasks` | `GET /api/v3/diskspace`, `/health`, `/system/status`, `/system/task` | same |
+| Instance | `disk_space`, `health`, `status`, `tasks`, `run_task` | `GET /api/v3/diskspace`, `/health`, `/system/status`, `/system/task`, `POST /api/v3/command` with the task's `taskName` | same |
 
 `save_*` takes the whole resource and does `POST` when the id is new and `PUT`
-when it exists, so the caller does not branch.
+when it exists, so the caller does not branch. `search_missing` sends the
+app's missing/cutoff search command (`MissingEpisodeSearch` /
+`CutoffUnmetEpisodeSearch` on Sonarr, `MissingMoviesSearch` /
+`CutoffUnmetMoviesSearch` on Radarr). `run_task` takes the `taskName` that
+`tasks()` reports for the chosen scheduled task and posts it as a command —
+no hardcoded task enum, so a task the app adds later still works. Only tasks
+that `tasks()` lists are reachable; shutdown, restart and backup restore are
+not scheduled tasks and stay out of scope.
 
 ### Explicitly out of scope
 
@@ -141,10 +153,16 @@ test from M1-6 must keep passing with no new public route.
 ## Checked against
 
 - Sonarr `openapi.json` and Radarr `openapi.json` from each project's `develop`
-  branch, read in full; every endpoint named above exists in the spec. The
-  Radarr spec has no `/api/v3/releasedelayprofile`; the real path is
+  branch, read in full; every endpoint in the original tables exists in the
+  spec. The Radarr spec has no `/api/v3/releasedelayprofile`; the real path is
   `/api/v3/delayprofile`. Bulk movie operations are `/api/v3/movie/editor`, not
   `/api/v3/movie/bulk`.
+- The 2026-11-19 additions (`import_files`, `remove_file`, `search_missing`,
+  `run_task`) come from the M5/M7 merge and its parity-gap analysis.
+  `remove_file` reuses an endpoint family already checked above. The
+  `/api/v3/manualimport` shape behind `import_files` and the exact command
+  names behind `search_missing` and `run_task` are confirmed against both
+  apps' `openapi.json` and command source in M7-9 before implementation.
 - `docs/refactor/tasks/M7-discovery-library.md` (tasks M7-8 to M7-13),
   `docs/refactor/ACCEPTANCE.md` (A-M7-5 to A-M7-10).
 - `backend-legacy/src/arr/client.rs` and `backend-legacy/src/api/arr.rs`, for
