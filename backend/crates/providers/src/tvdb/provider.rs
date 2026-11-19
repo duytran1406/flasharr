@@ -62,16 +62,11 @@ impl MetadataProvider for TvdbProvider {
         Ok(series_details_with_counts(&record, id, &counts))
     }
 
-    async fn discover(&self, query: &DiscoverQuery) -> Result<Page<MediaSummary>, CoreError> {
+    async fn discover(&self, _query: &DiscoverQuery) -> Result<Page<MediaSummary>, CoreError> {
         // TVDB has no discover endpoint; the search index is the only list.
-        // Return an empty page so the discovery service falls through to
-        // another provider (TMDB) rather than answering 503.
-        Ok(Page {
-            items: Vec::new(),
-            page: query.page,
-            total_pages: 0,
-            header: None,
-        })
+        Err(CoreError::unavailable(format!(
+            "{PROVIDER} has no discover list"
+        )))
     }
 
     async fn resolve_ids(

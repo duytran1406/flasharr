@@ -77,17 +77,11 @@ impl MetadataProvider for SonarrMetadata {
         })
     }
 
-    async fn discover(&self, query: &DiscoverQuery) -> Result<Page<MediaSummary>, CoreError> {
-        // Sonarr and Radarr are lookup-only metadata providers; they answer
-        // details and id resolution, not browse lists. Returning an empty
-        // page lets the discovery service fall through to a real catalogue
-        // provider (TMDB) or surface an empty list rather than 503.
-        Ok(Page {
-            items: Vec::new(),
-            page: query.page,
-            total_pages: 0,
-            header: None,
-        })
+    async fn discover(&self, _query: &DiscoverQuery) -> Result<Page<MediaSummary>, CoreError> {
+        // Sonarr and Radarr are lookup-only metadata providers: they answer
+        // details and id resolution, not browse lists. The discovery service
+        // falls through to a real catalogue provider (TMDB).
+        Err(CoreError::unavailable("Sonarr: no discover list"))
     }
 
     async fn resolve_ids(
@@ -151,14 +145,9 @@ impl MetadataProvider for RadarrMetadata {
         })
     }
 
-    async fn discover(&self, query: &DiscoverQuery) -> Result<Page<MediaSummary>, CoreError> {
+    async fn discover(&self, _query: &DiscoverQuery) -> Result<Page<MediaSummary>, CoreError> {
         // Radarr is a lookup-only metadata provider; see SonarrMetadata.
-        Ok(Page {
-            items: Vec::new(),
-            page: query.page,
-            total_pages: 0,
-            header: None,
-        })
+        Err(CoreError::unavailable("Radarr: no discover list"))
     }
 
     async fn resolve_ids(

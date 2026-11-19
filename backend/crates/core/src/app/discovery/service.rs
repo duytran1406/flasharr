@@ -247,17 +247,31 @@ impl DiscoveryService {
         Ok(items)
     }
 
-    /// Uses the first metadata provider that answers the query.
+    /// Uses the first metadata provider that returns a non-empty page.
+    ///
+    /// Lookup-only providers (Sonarr, Radarr, TVDB) answer `Unavailable` for
+    /// `discover`; that error is skipped, not propagated, so a real catalogue
+    /// provider (TMDB) gets its turn. A provider that answers `Ok` but with
+    /// no items is also skipped — an empty browse page is treated the same
+    /// as "I don't serve this list". When every provider either errored or
+    /// returned an empty page, the last non-empty `Ok` wins; if no provider
+    /// answered at all, the last error propagates (or `Unavailable` when
+    /// nothing is configured).
     async fn first_provider_page(
         &self,
         query: &DiscoverQuery,
     ) -> Result<Page<MediaSummary>, CoreError> {
         let mut last_error = None;
+        let mut last_empty: Option<Page<MediaSummary>> = None;
         for provider in &self.metadata {
             match provider.discover(query).await {
-                Ok(page) => return Ok(page),
+                Ok(page) if !page.items.is_empty() => return Ok(page),
+                Ok(page) => last_empty = Some(page),
                 Err(e) => last_error = Some(e),
             }
+        }
+        if let Some(page) = last_empty {
+            return Ok(page);
         }
         Err(last_error
             .unwrap_or_else(|| CoreError::unavailable("No metadata provider is configured.")))
