@@ -331,6 +331,85 @@ fn library_admin_routes() -> Vec<RouteEntry> {
     ]
 }
 
+/// Library configuration: root folders, quality/delay profiles, tags,
+/// Radarr collections (M7-12, ADR 0013).
+fn library_config_routes() -> Vec<RouteEntry> {
+    vec![
+        entry(
+            Verb::Get,
+            "/api/arr/config/root-folders",
+            library_config::root_folders,
+        ),
+        entry(
+            Verb::Post,
+            "/api/arr/config/root-folders",
+            library_config::add_root_folder,
+        ),
+        entry(
+            Verb::Delete,
+            "/api/arr/config/root-folders/:id",
+            library_config::delete_root_folder,
+        ),
+        entry(
+            Verb::Get,
+            "/api/arr/config/quality-profiles",
+            library_config::quality_profiles,
+        ),
+        entry(
+            Verb::Post,
+            "/api/arr/config/quality-profiles",
+            library_config::save_quality_profile,
+        ),
+        entry(
+            Verb::Delete,
+            "/api/arr/config/quality-profiles/:id",
+            library_config::delete_quality_profile,
+        ),
+        entry(
+            Verb::Get,
+            "/api/arr/config/delay-profiles",
+            library_config::delay_profiles,
+        ),
+        entry(
+            Verb::Post,
+            "/api/arr/config/delay-profiles",
+            library_config::save_delay_profile,
+        ),
+        entry(
+            Verb::Delete,
+            "/api/arr/config/delay-profiles/:id",
+            library_config::delete_delay_profile,
+        ),
+        entry(Verb::Get, "/api/arr/config/tags", library_config::tags),
+        entry(Verb::Post, "/api/arr/config/tags", library_config::add_tag),
+        entry(
+            Verb::Put,
+            "/api/arr/config/tags/:id",
+            library_config::rename_tag,
+        ),
+        entry(
+            Verb::Delete,
+            "/api/arr/config/tags/:id",
+            library_config::delete_tag,
+        ),
+        entry(
+            Verb::Get,
+            "/api/arr/config/collections",
+            library_config::collections,
+        ),
+        entry(
+            Verb::Put,
+            "/api/arr/config/collections/:id",
+            library_config::update_collection,
+        ),
+        entry(
+            Verb::Put,
+            "/api/arr/config/collections",
+            library_config::bulk_update_collections,
+        ),
+    ]
+}
+
 /// The discovery API: browse media with library state (M7-1).
 fn discovery_routes() -> Vec<RouteEntry> {
     vec![

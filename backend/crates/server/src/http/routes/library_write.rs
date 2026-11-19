@@ -12,11 +12,11 @@
 use std::sync::Arc;
 
 use axum::{
-    extract::{Path, State},
+    extract::State,
     Json,
 };
 use flasharr_core::{
-    domain::media::{ExternalIds, MediaKind, MediaRef},
+    domain::media::{ExternalIds, MediaRef},
     ports::{
         AddOptions, ImportOptions, LibraryKind, LibraryManager, LibraryPatch, MonitorScope,
         RemoveOptions, RenameScope, SearchTarget,
