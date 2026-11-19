@@ -55,7 +55,9 @@ impl PluginFactory for ArrFactory {
             instance.library_admin = Some(manager as Arc<dyn LibraryAdmin>);
             instance.metadata = Some(Arc::new(SonarrMetadata::new(client)));
         } else {
-            instance.library = Some(Arc::new(RadarrManager::new(Arc::clone(&client))));
+            let manager = Arc::new(RadarrManager::new(Arc::clone(&client)));
+            instance.library = Some(manager.clone() as Arc<dyn LibraryManager>);
+            instance.library_admin = Some(manager as Arc<dyn LibraryAdmin>);
             instance.metadata = Some(Arc::new(RadarrMetadata::new(client)));
         }
         Ok(instance)
