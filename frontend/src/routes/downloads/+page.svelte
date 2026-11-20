@@ -45,10 +45,6 @@
   type DownloadAction = 'pause' | 'resume' | 'delete' | 'retry' | 'redownload';
   type BatchAction = 'pause' | 'resume' | 'retry' | 'redownload' | 'delete';
 
-  function apiHeaders(json = false): HeadersInit {
-    return json ? { 'Content-Type': 'application/json' } : {};
-  }
-
   // Filters
   let searchQuery = $state('');
   let statusFilter = $state<StatusFilter>('ALL');
@@ -292,11 +288,13 @@
         return;
       }
       if (action === 'pause') {
-        const response = await fetch(`/api/downloads/batch/${batchId}/pause`, { method: 'POST', headers: apiHeaders() });
-        if (response.ok) toasts.success('Batch paused');
+        const response = await downloadStore.pauseBatch(batchId);
+        if (response.success) toasts.success('Batch paused');
+        else toasts.error(`Batch pause failed: ${response.error}`);
       } else if (action === 'resume') {
-        const response = await fetch(`/api/downloads/batch/${batchId}/resume`, { method: 'POST', headers: apiHeaders() });
-        if (response.ok) toasts.success('Batch resumed');
+        const response = await downloadStore.resumeBatch(batchId);
+        if (response.success) toasts.success('Batch resumed');
+        else toasts.error(`Batch resume failed: ${response.error}`);
       } else if (action === 'redownload') {
         await downloadStore.redownloadBatch(batchId);
       }
@@ -354,13 +352,9 @@
     if (!deleteConfirmBatch) return;
     const { batchId, batchName } = deleteConfirmBatch;
     deleteConfirmBatch = null;
-    try {
-      const response = await fetch(`/api/downloads/batch/${batchId}`, { method: 'DELETE', headers: apiHeaders() });
-      if (response.ok) toasts.success(`Batch "${batchName}" deleted`);
-      else toasts.error('Failed to delete batch');
-    } catch (err) {
-      toasts.error(`Batch deletion failed: ${err}`);
-    }
+    const result = await downloadStore.deleteBatch(batchId);
+    if (result.success) toasts.success(`Batch "${batchName}" deleted`);
+    else toasts.error(`Failed to delete batch: ${result.error}`);
   }
 
   async function toggleBatch(batchId: string) {
