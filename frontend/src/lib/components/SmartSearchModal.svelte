@@ -79,6 +79,16 @@
     downloadTmdb = null;
   }
 
+  /** v2: grab a search result via the search session. Reports duplicate status. */
+  async function grabResult(file: RawSearchResult): Promise<{ duplicate: boolean }> {
+    const candidate = file?.download_ref;
+    if (!candidate) throw new Error("No candidate reference for this result");
+    await search.grab(candidate);
+    const status = search.grabbed[candidate];
+    if (status === "error") throw new Error("Failed to grab result");
+    return { duplicate: status === "duplicate" };
+  }
+
   /** "Add Fshare URL": queue a pasted Fshare link for this title (TV needs a concrete episode). */
   function openManualAdd(season?: number, episode?: { episode_number?: number; name?: string }) {
     const tmdb = tmdbMetadata();
@@ -274,6 +284,7 @@
   tmdb={downloadTmdb || tmdbMetadata()}
   category={downloadCategory()}
   manual={downloadTmdb !== null}
+  ongrab={downloadTmdb ? grabResult : undefined}
 />
 <TorrentAddModal
   file={downloadFile}
@@ -281,6 +292,7 @@
   onClose={closeDownload}
   tmdb={downloadTmdb || tmdbMetadata()}
   category={downloadCategory()}
+  ongrab={downloadTmdb ? grabResult : undefined}
 />
 <TorboxAddDownloadModal
   file={downloadFile}
@@ -288,6 +300,7 @@
   onClose={closeDownload}
   tmdb={downloadTmdb || tmdbMetadata()}
   category={downloadCategory()}
+  ongrab={downloadTmdb ? grabResult : undefined}
 />
 
 <style>

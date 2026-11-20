@@ -1,7 +1,8 @@
 <script lang="ts">
+  /* eslint-disable @typescript-eslint/no-explicit-any -- file/tmdb props carry loosely-typed search results */
   import { Button, Modal } from "@media-set/core-ui";
   import { toasts } from "$lib/stores/toasts";
-  import { buildFshareDownloadPayload } from "./fsharePayload";
+  import { downloadStore } from "$lib/stores/downloads.svelte";
 
   interface Props {
     open: boolean;
@@ -13,44 +14,38 @@
     category?: string;
     /** Manual mode asks for an Fshare file page URL instead of using the result's URL. */
     manual?: boolean;
+    /** v2: grab callback from SmartSearchModal; when present, search results are grabbed via the session. */
+    ongrab?: (file: any) => Promise<{ duplicate: boolean }>;
   }
 
-  let { open, file, onClose, onSuccess, tmdb, category = "other", manual = false }: Props = $props();
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- tmdb/category kept for API compat; v2 create drops them.
+  let { open, file, onClose, onSuccess, tmdb: _tmdb, category: _category = "other", manual = false, ongrab }: Props = $props();
 
   let filenameOverride = $state("");
   let manualUrl = $state("");
   let submitting = $state(false);
   let error = $state("");
 
-  function headers() {
-    return { "Content-Type": "application/json" };
-  }
-
-  function buildPayload() {
-    const url = manual ? manualUrl.trim() : (file?.url ?? "");
-    if (!url) throw new Error("No URL available for this Fshare file");
-    return buildFshareDownloadPayload(file, url, filenameOverride, category, tmdb);
-  }
-
   async function submit() {
     error = "";
     submitting = true;
     try {
-      const payload = buildPayload();
-      const response = await fetch("/api/downloads", {
-        method: "POST",
-        headers: headers(),
-        body: JSON.stringify(payload),
-      });
-      if (!response.ok) {
-        const text = await response.text();
-        let message = `HTTP ${response.status}`;
-        try {
-          message = JSON.parse(text)?.error ?? message;
-        } catch {}
-        throw new Error(message);
+      if (ongrab) {
+        // v2 smart-search flow: grab via the search session (candidate = download_ref).
+        const res = await ongrab(file);
+        if (res.duplicate) {
+          toasts.info("Already in download queue");
+        } else {
+          toasts.success("Download added");
+        }
+      } else {
+        // Manual flow: real http(s) URL through acquisitions API.
+        // Legacy fields (filenameOverride, category, tmdb, buildFshareDownloadPayload) have no v2 create equivalent — dropped.
+        const targetUrl = manual ? manualUrl.trim() : (file?.url ?? "");
+        if (!targetUrl) throw new Error("No URL available for this Fshare file");
+        const result = await downloadStore.addDownload({ url: targetUrl });
+        if (!result.success) throw new Error(result.error || "Failed to add download");
       }
-      toasts.success("Download added");
       filenameOverride = "";
       manualUrl = "";
       onSuccess?.();

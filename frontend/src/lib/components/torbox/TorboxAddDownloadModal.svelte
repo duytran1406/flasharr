@@ -1,7 +1,9 @@
 <script lang="ts">
+  /* eslint-disable @typescript-eslint/no-explicit-any -- file/tmdb props carry loosely-typed search results */
   import { Badge, Button, Modal } from "@media-set/core-ui";
   import { toasts } from "$lib/stores/toasts";
   import { qbitStore } from "$lib/stores/qbit.svelte";
+  import { downloadStore } from "$lib/stores/downloads.svelte";
 
   interface Props {
     open: boolean;
@@ -10,9 +12,12 @@
     onSuccess?: () => void;
     tmdb?: any;
     category?: string;
+    /** v2: grab callback from SmartSearchModal; when present, search results are grabbed via the session. */
+    ongrab?: (file: any) => Promise<{ duplicate: boolean }>;
   }
 
-  let { open, file, onClose, onSuccess, tmdb, category = "other" }: Props = $props();
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- tmdb kept for API compat; v2 create drops it.
+  let { open, file, onClose, onSuccess, tmdb: _tmdb, category = "other", ongrab }: Props = $props();
 
   let submitting = $state(false);
   let error = $state("");
@@ -23,64 +28,28 @@
   const provider = $derived(file?.origin_provider ?? file?.originProvider ?? "TorBox");
   const indexer = $derived(file?.origin_indexer ?? file?.originIndexer ?? file?.indexer);
 
-  function headers() {
-    return { "Content-Type": "application/json" };
-  }
-
-  function buildPayload() {
-    const downloadRef = file?.download_ref ?? file?.downloadRef;
-    const infoHash = file?.info_hash ?? file?.infoHash;
-    const fileIdx = file?.file_idx ?? file?.fileIdx;
-    const hintedFilename = file?.behavior_hints?.filename ?? file?.behaviorHints?.filename;
-    const selectedEpisodes = file?._episodeContext ? JSON.stringify([file._episodeContext]) : undefined;
-    const url = downloadRef ? undefined : file?.url;
-    if (!infoHash && !downloadRef && !url) {
-      throw new Error("No TorBox info hash, download reference, or URL available");
-    }
-    return {
-      url,
-      download_ref: downloadRef,
-      filename: file?.name,
-      category,
-      source: "torbox",
-      provider: "torbox",
-      seeders: file?.seeders,
-      leechers: file?.leechers,
-      info_hash: infoHash,
-      file_idx: fileIdx,
-      source_filename: hintedFilename ?? (fileIdx !== undefined ? file?.name : undefined),
-      selected_episodes: selectedEpisodes,
-      origin_provider: file?.origin_provider ?? file?.originProvider,
-      origin_indexer: file?.origin_indexer ?? file?.originIndexer,
-      size: file?.size,
-      ...(tmdb ? { tmdb } : {}),
-    };
-  }
-
-  async function postDownload(payload: Record<string, unknown>) {
-    const response = await fetch("/api/downloads", {
-      method: "POST",
-      headers: headers(),
-      body: JSON.stringify(payload),
-    });
-    if (response.ok) return;
-    const body = await response.json().catch(() => null);
-    if (body?.error === "torbox_resolution_failed" && body?.fallback?.info_hash) {
-      fallbackHash = body.fallback.info_hash;
-      error = body.message ?? "TorBox could not resolve this cached torrent.";
-      return;
-    }
-    throw new Error(body?.message ?? body?.error ?? `HTTP ${response.status}`);
-  }
-
   async function submit() {
     error = "";
     fallbackHash = null;
     submitting = true;
     try {
-      await postDownload(buildPayload());
-      if (fallbackHash) return;
-      toasts.success("TorBox download queued");
+      if (ongrab) {
+        // v2 smart-search flow: grab via the search session.
+        const res = await ongrab(file);
+        if (res.duplicate) {
+          toasts.info("Already in download queue");
+        } else {
+          toasts.success("TorBox download queued");
+        }
+      } else {
+        // Manual flow: post URL through acquisitions API.
+        // Legacy payload fields (tmdb, seeders, info_hash, file_idx, strategy, source, provider…) have no v2 create equivalent — dropped.
+        const targetUrl = file?.url;
+        if (!targetUrl) throw new Error("No URL available for this TorBox file");
+        const result = await downloadStore.addDownload({ url: targetUrl });
+        if (!result.success) throw new Error(result.error || "Failed to queue TorBox download");
+        toasts.success("TorBox download queued");
+      }
       onSuccess?.();
       onClose();
     } catch (err: any) {
@@ -97,15 +66,12 @@
     fallbackHash = null;
     submitting = true;
     try {
-      const payload = {
-        ...buildPayload(),
-        source: "torrent",
-        provider: "qbittorrent",
-        info_hash: infoHash,
-        qbit_instance_id: qbitStore.selectedInstanceId || undefined,
-      };
-      await postDownload(payload);
-      if (fallbackHash) return;
+      // v2: qBittorrent fallback uses qbitStore.addTorrent with a magnet URI.
+      const magnet = `magnet:?xt=urn:btih:${infoHash}`;
+      const result = await qbitStore.addTorrent(magnet, {
+        category: category || undefined,
+      });
+      if (!result?.success) throw new Error(result?.error || "Failed to queue qBittorrent download");
       toasts.success("qBittorrent download queued");
       onSuccess?.();
       onClose();

@@ -1,13 +1,15 @@
 <script lang="ts">
+  /* eslint-disable @typescript-eslint/no-explicit-any -- file/tmdb props carry loosely-typed search results */
   import { Button, Modal } from "@media-set/core-ui";
   import { qbitStore, type QbitAddTorrentOptions } from "$lib/stores/qbit.svelte";
   import { toasts } from "$lib/stores/toasts";
+  import { downloadStore } from "$lib/stores/downloads.svelte";
   import { formatTorrentBytes } from "./torrentFormat";
 
   /**
    * Two modes:
-   * - queue: `file` is a torrent search result; it is queued through
-   *   POST /api/downloads (provider qbittorrent) so Flasharr tracks it.
+   * - queue: `file` is a torrent search result; when `ongrab` is provided it is
+   *   grabbed via the search session, otherwise added through downloadStore.
    * - add: no `file`; a magnet/URL and/or .torrent file is added straight to
    *   the selected qBittorrent instance.
    */
@@ -18,11 +20,14 @@
     /** Torrent search result to queue (snake_case or camelCase fields). */
     file?: Record<string, any> | null;
     category?: string;
-    /** TMDB metadata forwarded with the queued download. */
+    /** TMDB metadata forwarded with the queued download (v2: dropped from payload). */
     tmdb?: Record<string, any> | null;
+    /** v2: grab callback from SmartSearchModal; when present, search results are grabbed via the session. */
+    ongrab?: (file: any) => Promise<{ duplicate: boolean }>;
   }
 
-  let { open, onClose, onSuccess, file = null, category = "other", tmdb }: Props = $props();
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- category/tmdb kept for API compat; v2 create drops them.
+  let { open, onClose, onSuccess, file = null, category: _category = "other", tmdb: _tmdb, ongrab }: Props = $props();
 
   const MAX_TORRENT_FILE_BYTES = 10 * 1024 * 1024;
 
@@ -42,6 +47,7 @@
   const isQueue = $derived(!!file);
   const infoHash = $derived(file?.info_hash ?? file?.infoHash);
   const indexer = $derived(file?.indexer ?? file?.origin_indexer ?? file?.originIndexer);
+  // Legacy queue payload fields (tmdb, seeders, info_hash, strategy, source, provider…) have no v2 create equivalent — dropped.
 
   function resetForm() {
     magnet = "";
@@ -61,38 +67,6 @@
     error = "";
     if (!isQueue) resetForm();
     onClose();
-  }
-
-  function jsonHeaders(): HeadersInit {
-    return { "Content-Type": "application/json" };
-  }
-
-  function buildQueueRequest() {
-    const downloadRef = file?.download_ref ?? file?.downloadRef;
-    const fileIdx = file?.file_idx ?? file?.fileIdx;
-    const hintedFilename = file?.behavior_hints?.filename ?? file?.behaviorHints?.filename;
-    const selectedEpisodes = file?._episodeContext ? JSON.stringify([file._episodeContext]) : undefined;
-    const url = downloadRef ? undefined : file?.url;
-    if (!infoHash && !downloadRef && !url) {
-      throw new Error("No info hash, magnet URL, or download reference available");
-    }
-    return {
-      url,
-      download_ref: downloadRef,
-      filename: file?.name,
-      category,
-      source: "torrent",
-      provider: "qbittorrent",
-      seeders: file?.seeders,
-      leechers: file?.leechers,
-      info_hash: infoHash,
-      file_idx: fileIdx,
-      source_filename: hintedFilename ?? (fileIdx !== undefined ? file?.name : undefined),
-      selected_episodes: selectedEpisodes,
-      size: file?.size,
-      qbit_instance_id: qbitStore.selectedInstanceId || undefined,
-      ...(tmdb ? { tmdb } : {}),
-    };
   }
 
   function addOptions(): QbitAddTorrentOptions {
@@ -118,23 +92,23 @@
   }
 
   async function queueDownload() {
-    const response = await fetch("/api/downloads", {
-      method: "POST",
-      headers: jsonHeaders(),
-      body: JSON.stringify(buildQueueRequest()),
-    });
-    if (!response.ok) {
-      const text = await response.text();
-      let message = `HTTP ${response.status}`;
-      try {
-        const body = JSON.parse(text);
-        message = body?.message ? `${body.error ?? message}: ${body.message}` : (body?.error ?? message);
-      } catch {
-        // not JSON: keep the status line
+    if (ongrab) {
+      // v2 smart-search flow: grab via the search session (candidate = download_ref).
+      const res = await ongrab(file);
+      if (res.duplicate) {
+        toasts.info("Already in download queue");
+      } else {
+        toasts.success("Torrent queued");
       }
-      throw new Error(message);
+    } else {
+      // Manual flow: post URL or magnet through acquisitions API.
+      // Legacy payload fields (tmdb, seeders, info_hash, strategy, source, provider…) have no v2 create equivalent — dropped.
+      const targetUrl = file?.url;
+      if (!targetUrl) throw new Error("No URL available for this torrent");
+      const result = await downloadStore.addDownload({ url: targetUrl });
+      if (!result.success) throw new Error(result.error || "Failed to queue torrent");
+      toasts.success("Torrent queued");
     }
-    toasts.success("Torrent queued");
     onSuccess?.();
   }
 

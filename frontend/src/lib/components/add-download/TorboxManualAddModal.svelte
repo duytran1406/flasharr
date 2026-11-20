@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Modal, Button } from '@media-set/core-ui';
-  import { toasts } from '$lib/stores/toasts';
+  import { downloadStore } from '$lib/stores/downloads.svelte';
 
   interface Props {
     open: boolean;
@@ -15,10 +15,6 @@
   let category = $state('other');
   let error = $state('');
   let submitting = $state(false);
-
-  function jsonHeaders(): HeadersInit {
-    return { 'Content-Type': 'application/json' };
-  }
 
   function reset() {
     downloadRef = '';
@@ -36,35 +32,17 @@
 
   async function submit() {
     error = '';
-    if (!downloadRef.trim() && !url.trim()) {
+    const target = url.trim() || downloadRef.trim();
+    if (!target) {
       error = 'Download ref or URL required';
       return;
     }
     submitting = true;
     try {
-      const response = await fetch('/api/downloads', {
-        method: 'POST',
-        headers: jsonHeaders(),
-        body: JSON.stringify({
-          url: url.trim() || undefined,
-          download_ref: downloadRef.trim() || undefined,
-          filename: filename.trim() || undefined,
-          category,
-          source: 'torbox',
-          provider: 'torbox',
-        }),
-      });
-      if (!response.ok) {
-        const text = await response.text();
-        let message = `HTTP ${response.status}`;
-        try {
-          message = JSON.parse(text)?.error ?? message;
-        } catch {
-          // non-JSON body: keep the HTTP status
-        }
-        throw new Error(message);
-      }
-      toasts.success('TorBox download queued');
+      // v2: TorboxManualAddModal posts a user-pasted URL through the acquisitions API.
+      // Legacy fields (download_ref, filename, category, source, provider) have no v2 equivalent — dropped.
+      const result = await downloadStore.addDownload({ url: target });
+      if (!result.success) throw new Error(result.error || 'Failed to queue TorBox download');
       close();
     } catch (err) {
       error = (err as Error).message ?? 'Failed to queue TorBox download';
@@ -83,8 +61,7 @@
     >
   {/snippet}
 
-  {#snippet children()}
-    <div class="form-grid">
+  <div class="form-grid">
       <label class="stack"><span>Download ref</span><input bind:value={downloadRef} placeholder="TorBox ref id" /></label
       ><label class="stack"><span>or TorBox URL</span><input bind:value={url} placeholder="https://..." /></label
       ><p class="hint">Use this for TorBox refs/cached links. Raw magnets belong in Torrent.</p><label class="stack"
@@ -98,7 +75,6 @@
         <div class="err-msg"><span class="material-icons">error</span> {error}</div>
       {/if}
     </div>
-  {/snippet}
 
   {#snippet footer()}
     <div class="modal-actions">
