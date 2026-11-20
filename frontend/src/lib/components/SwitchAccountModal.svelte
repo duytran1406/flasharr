@@ -2,6 +2,7 @@
   import { get } from "svelte/store";
   import { Button, Modal } from "@media-set/core-ui";
   import { toasts } from "$lib/stores/toasts";
+  import { settingsStore } from "$lib/stores/settings";
   import { systemStore, torboxSettings, type TorBoxSettings } from "$lib/stores/system";
 
   type Provider = "fshare" | "torbox";
@@ -124,20 +125,14 @@
     }
     busy = true;
     try {
-      const response = await fetch("/api/accounts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim(), password }),
-      });
-      const body = await response.json().catch(() => ({}));
-      if (response.ok && body.success !== false) {
-        toasts.success(body?.message || "Fshare account added");
+      const result = await settingsStore.addAccount(email.trim(), password);
+      if (result.success) {
+        toasts.success(result.message || "Fshare account added");
         onswitched?.();
         close();
       } else {
-        toasts.error(
-          body?.message || (body?.persisted ? "Account saved but could not be verified" : "Failed to add Fshare account"),
-        );
+        // v2 does not distinguish persisted-but-unverified
+        toasts.error(result.message || "Failed to add Fshare account");
       }
     } catch (error) {
       toasts.error((error as Error)?.message || "Network error");
@@ -176,7 +171,7 @@
         ><img src={PROVIDERS[provider].icon} alt="" /><span>{PROVIDERS[provider].label}</span><span class="material-icons" aria-hidden="true">expand_more</span></button>
         {#if pickerOpen}
           <div id="provider-options" class="provider-options" role="listbox" aria-label="Service provider">
-            {#each ["fshare", "torbox"] as const as option}
+            {#each ["fshare", "torbox"] as const as option (option)}
               <button
                 id={`provider-option-${option}`}
                 type="button"

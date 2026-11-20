@@ -14,6 +14,10 @@
   import { Button, Badge } from "@media-set/core-ui";
   import { fetchAllMovies, type RadarrMovie } from "$lib/stores/arr";
   import { onDownloadEvent } from "$lib/stores/downloads.svelte";
+  import { get, post } from "$lib/api/client";
+  import { ApiError } from "$lib/api/errors";
+  import type { AcquisitionPage } from "$lib/api/generated/AcquisitionPage";
+  import type { CommandTicketDto } from "$lib/api/generated/CommandTicketDto";
 
   type LibraryStatus = "blue" | "yellow" | "red" | "green" | "purple" | "gray";
 
@@ -31,25 +35,37 @@
   /** Parts whose last smart-search download attempt failed. */
   let failedIds = $state<Set<number>>(new Set());
 
-  /** Re-check whether a part has an active download task. */
-  async function refreshDownloadState(tmdbId: number) {
+  /**
+   * Re-check whether collection parts have active download tasks.
+   *
+   * v2 has no tmdb_id filter on acquisitions and AcquisitionDto carries no media ids.
+   * We fetch all active acquisitions (up to 200) and mark parts whose title appears
+   * case-insensitively inside any acquisition title. This is an approximation;
+   * false positives possible for common titles like "The Movie".
+   */
+  async function refreshDownloadState() {
     try {
-      const res = await fetch(`/api/media/${tmdbId}/downloads`);
-      if (!res.ok) return;
-      const data = await res.json();
-      const groups = data?.episodes ?? {};
-      const active = Object.values(groups).some((tasks) =>
-        Array.isArray(tasks)
-          ? tasks.some((task) => {
-              const state = String(task?.state || "").toUpperCase();
-              return state && state !== "COMPLETED";
-            })
-          : false,
-      );
-      if (active) {
-        downloadingIds = new Set([...downloadingIds, tmdbId]);
-      } else {
-        downloadingIds = new Set([...downloadingIds].filter((id) => id !== tmdbId));
+      const page = await get<AcquisitionPage>('/api/acquisitions', {
+        query: {
+          state: 'queued,resolving,downloading,placing,importing',
+          limit: 200,
+        },
+      });
+
+      const activeTitles = page.items.map((a) => a.title.toLowerCase());
+
+      if (!collection?.parts?.length) return;
+
+      const matched: number[] = [];
+      // Merge rather than replace: acquisition titles are only an approximation
+      // (no tmdb_id), so a miss here must not clear a mark set from a live event.
+      for (const part of collection.parts) {
+        const partTitleLower = part.title.toLowerCase();
+        const hasActiveDownload = activeTitles.some((title) => title.includes(partTitleLower));
+        if (hasActiveDownload) matched.push(part.id);
+      }
+      if (matched.length > 0) {
+        downloadingIds = new Set([...downloadingIds, ...matched]);
       }
     } catch {
       // Best-effort
@@ -57,8 +73,7 @@
   }
 
   async function refreshAllDownloadStates() {
-    if (!collection?.parts?.length) return;
-    await Promise.all(collection.parts.map((part) => refreshDownloadState(part.id)));
+    await refreshDownloadState();
   }
 
   function markDownloading(tmdbId: number) {
@@ -79,7 +94,7 @@
     if (!result?.tmdbId) return;
     if (result.success) {
       markDownloading(result.tmdbId);
-      refreshDownloadState(result.tmdbId);
+      refreshDownloadState();
     } else {
       markFailed(result.tmdbId);
     }
@@ -229,7 +244,7 @@
       if (!tmdbId || !collection?.parts?.some((p) => p.id === tmdbId)) return;
       const state = String(task?.state || "").toUpperCase();
       if (state && state !== "COMPLETED") markDownloading(tmdbId);
-      refreshDownloadState(tmdbId);
+      refreshDownloadState();
     });
     const offCompleted = onDownloadEvent("TASK_COMPLETED", (event) => {
       const task: any = event.detail;
@@ -237,7 +252,7 @@
       if (!tmdbId || !collection?.parts?.some((p) => p.id === tmdbId)) return;
       downloadingIds = new Set([...downloadingIds].filter((id) => id !== tmdbId));
       clearFailed(tmdbId);
-      refreshDownloadState(tmdbId);
+      refreshDownloadState();
       loadData();
     });
     return () => {
@@ -263,30 +278,25 @@
     if (addingIds.has(movie.id)) return;
     addingIds = new Set([...addingIds, movie.id]);
     try {
-      const resp = await fetch("/api/arr/movies/add", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tmdb_id: movie.id }),
+      const ticket = await post<CommandTicketDto>("/api/library/movies", {
+        tmdb_id: movie.id,
       });
-      if (resp.ok) {
-        const data = await resp.json();
-        toasts.success(`"${movie.title}" added to Radarr library`);
-        allMovies = [
-          ...allMovies,
-          {
-            id: data.arr_id,
-            title: movie.title,
-            tmdbId: movie.id,
-          } as RadarrMovie,
-        ];
-      } else if (resp.status === 409) {
+      toasts.success(`"${movie.title}" added to Radarr library`);
+      allMovies = [
+        ...allMovies,
+        {
+          id: Number(ticket.id),
+          title: movie.title,
+          tmdbId: movie.id,
+        } as RadarrMovie,
+      ];
+    } catch (e) {
+      if (e instanceof ApiError && (e.code === "conflict" || e.message.includes("already"))) {
         toasts.info(`"${movie.title}" is already in your Radarr library`);
       } else {
-        const text = await resp.text();
-        toasts.error(`Failed to add: ${text}`);
+        const message = e instanceof Error ? e.message : String(e);
+        toasts.error(`Failed to add: ${message}`);
       }
-    } catch {
-      toasts.error("Network error — could not reach server");
     } finally {
       addingIds = new Set([...addingIds].filter((id) => id !== movie.id));
     }

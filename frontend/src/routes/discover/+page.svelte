@@ -15,6 +15,8 @@
   import type { DiscoveryItemDto } from "$lib/api/generated/DiscoveryItemDto";
   import { fetchAllMovies, type RadarrMovie } from "$lib/stores/arr";
   import { onDownloadEvent } from "$lib/stores/downloads.svelte";
+  import { get } from "$lib/api/client";
+  import type { DiscoveryPageDto } from "$lib/api/generated/DiscoveryPageDto";
 
   // ============= CONFIGURATION =============
   const ITEMS_PER_PAGE = 20; // TMDB returns 20 per page
@@ -182,10 +184,9 @@
         if (requestFromYear) url += `&year=${requestFromYear}`;
       }
 
-      const res = await fetch(url, { signal: activeAbortController.signal });
-      if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
-
-      const data = await res.json();
+      const data = await get<DiscoveryPageDto>(url, {
+        signal: activeAbortController.signal,
+      });
       clearTimeout(timeoutId);
 
       // Drop stale responses (a newer request or a filter change happened meanwhile)

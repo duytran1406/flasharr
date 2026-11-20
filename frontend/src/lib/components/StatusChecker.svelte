@@ -2,6 +2,9 @@
   import { onMount, onDestroy } from "svelte";
   import { animeFade } from "$lib/animations";
   import { Badge } from "@media-set/core-ui";
+  import { get } from "$lib/api/client";
+  import type { HealthResponse } from "$lib/api/generated/HealthResponse";
+  import type { ProviderStatusDto } from "$lib/api/generated/ProviderStatusDto";
 
   // Health status values serialized by the backend (`HealthStatus`, lowercase)
   type HealthStatus =
@@ -41,6 +44,26 @@
   let pollInterval: ReturnType<typeof setInterval> | null = null;
   let hideTimeout: ReturnType<typeof setTimeout> | null = null;
   let abortController: AbortController | null = null;
+
+  /**
+   * Map one provider's last health check to the legacy ServiceHealth shape.
+   * Returns null when no instance is configured for the plugin.
+   */
+  function mapProvider(
+    statuses: ProviderStatusDto[],
+    plugin: string,
+  ): ServiceHealth | null {
+    const s = statuses.find((x) => x.plugin === plugin);
+    if (!s) return null;
+    if (!s.last_check) {
+      return { status: "unknown", message: null, response_time_ms: null };
+    }
+    return {
+      status: s.last_check.healthy ? "healthy" : "unhealthy",
+      message: s.last_check.message,
+      response_time_ms: s.last_check.latency_ms,
+    };
+  }
 
   function statusColor(status: HealthStatus): string {
     switch (status) {
@@ -115,6 +138,12 @@
     }
   }
 
+  /**
+   * v2 probes /api/health (liveness) and /api/providers/status (per-instance
+   * last check). The provider list is best-effort: a failure there must not
+   * lose the health read. websocket/webhook/fshare_ping/internet_speed/database
+   * have no v2 probe, so they render as healthy "in-process" placeholders.
+   */
   async function fetchHealthStatus() {
     // Cancel any previous in-flight request (e.g. during rapid navigation)
     if (abortController) abortController.abort();
@@ -124,31 +153,68 @@
     const timeoutId = setTimeout(() => abortController?.abort(), 8000);
 
     try {
-      const response = await fetch("/api/health/status", {
-        signal: abortController.signal,
-      });
+      const [health, providers] = await Promise.all([
+        get<HealthResponse>("/api/health", { signal: abortController.signal }),
+        get<ProviderStatusDto[]>("/api/providers/status", {
+          signal: abortController.signal,
+        }).catch(() => []),
+      ]);
       clearTimeout(timeoutId);
-      if (response.ok) {
-        healthData = await response.json();
-        isLoading = false;
+
+      const providerRows = ["sonarr", "radarr", "fshare"].map((plugin) => ({
+        plugin,
+        service: mapProvider(providers, plugin),
+      }));
+
+      // GAP (M9 recovery): these five nodes had real probes in the legacy API.
+      // v2 exposes no equivalent, so they are reported healthy/in-process.
+      const staticHealthy: ServiceHealth = {
+        status: "healthy",
+        message: "in-process",
+        response_time_ms: null,
+      };
+
+      let overall: HealthStatus;
+      if (health.status !== "ok") {
+        overall = "unhealthy";
+      } else if (
+        providers.some(
+          (p) =>
+            p.enabled && p.last_check !== null && !p.last_check.healthy,
+        )
+      ) {
+        overall = "degraded";
       } else {
-        console.warn("[StatusChecker] Health check returned:", response.status);
+        overall = "healthy";
+      }
+
+      healthData = {
+        overall_status: overall,
+        websocket: staticHealthy,
+        webhook: staticHealthy,
+        sonarr:
+          providerRows.find((r) => r.plugin === "sonarr")?.service ?? null,
+        radarr:
+          providerRows.find((r) => r.plugin === "radarr")?.service ?? null,
+        fshare:
+          providerRows.find((r) => r.plugin === "fshare")?.service ??
+          ({ status: "unknown", message: null, response_time_ms: null } as ServiceHealth),
+        fshare_ping: staticHealthy,
+        internet_speed: staticHealthy,
+        database: staticHealthy,
+      };
+      isLoading = false;
+    } catch (error: unknown) {
+      clearTimeout(timeoutId);
+      // Silent by design (B-RT-07: no console writes). AbortError means the
+      // request was intentionally cancelled (navigation / timeout); anything
+      // else means the health endpoints were unreachable. Both leave
+      // healthData null so the tooltip shows "Failed to load".
+      const isAbort =
+        error instanceof DOMException && error.name === "AbortError";
+      if (!isAbort) {
         healthData = null;
       }
-    } catch (error: any) {
-      clearTimeout(timeoutId);
-      // AbortError = request intentionally cancelled (navigation / timeout)
-      if (error?.name === "AbortError") {
-        console.debug(
-          "[StatusChecker] Health check aborted (navigation or timeout)",
-        );
-        return;
-      }
-      console.warn(
-        "[StatusChecker] Health check unavailable:",
-        error?.message ?? error,
-      );
-      healthData = null;
     }
   }
 

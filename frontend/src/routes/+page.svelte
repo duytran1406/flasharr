@@ -10,6 +10,8 @@
   import RecentlyAdded from "$lib/components/dashboard/RecentlyAdded.svelte";
   import NetflowStats from "$lib/components/dashboard/NetflowStats.svelte";
   import { engineStats, downloadStore } from "$lib/stores/downloads.svelte";
+  import { get } from "$lib/api/client";
+  import type { DiscoveryPageDto } from "$lib/api/generated/DiscoveryPageDto";
   import {
     fetchLibraryOverview,
     libraryOverview,
@@ -174,39 +176,20 @@
 
     // Fetch trending content for hero carousel from TMDB
     try {
-      const res = await fetch(
-        "/api/discovery/popular-today?type=movie&limit=10",
-      );
-      if (res.ok) {
-        const data = await res.json();
-        untrack(() => {
-          trendingItems = (data.results || []).map((item: any) => {
-            // The API returns poster_url, we need to build backdrop_path
-            // TMDB trending API should have backdrop_path directly
-            let backdropPath = item.backdrop_path;
-
-            // If no backdrop_path, try to extract from poster_url format or use poster
-            if (!backdropPath && item.poster_url) {
-              // Convert poster to backdrop by using the same ID with backdrop path
-              // poster_url format: https://image.tmdb.org/t/p/w500/xxxxx.jpg
-              const match = item.poster_url.match(/\/([^/]+\.jpg)$/);
-              if (match) {
-                backdropPath = "/" + match[1]; // Use same image as fallback
-              }
-            }
-
-            return {
-              id: item.id,
-              title: item.title || item.name,
-              backdrop_path: backdropPath,
-              vote_average: item.vote_average || item.score,
-              release_date: item.release_date || item.first_air_date || "",
-              overview: item.overview || item.description || "",
-              media_type: item.media_type || "movie",
-            };
-          });
-        });
-      }
+      const data = await get<DiscoveryPageDto>("/api/discovery/trending", {
+        query: { kind: "movie", page: 1 },
+      });
+      untrack(() => {
+        trendingItems = data.items.slice(0, 10).map((item) => ({
+          id: item.tmdb_id,
+          title: item.title,
+          backdrop_path: item.backdrop_path ?? item.poster_path,
+          vote_average: item.vote_average,
+          release_date: item.release_date ?? "",
+          overview: item.overview ?? "",
+          media_type: "movie",
+        }));
+      });
     } catch (e) {
       console.error("Failed to load trending:", e);
     } finally {

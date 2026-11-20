@@ -1,15 +1,26 @@
 <script lang="ts">
   import { Button, Modal, Tooltip } from "@media-set/core-ui";
   import { toasts } from "$lib/stores/toasts";
+  import { get, post, put, del } from "$lib/api/client";
+  import { ApiError } from "$lib/api/errors";
+  import type { PluginInstanceDto } from "$lib/api/generated/PluginInstanceDto";
+  import type { CreatePluginInstance } from "$lib/api/generated/CreatePluginInstance";
+  import type { UpdatePluginInstance } from "$lib/api/generated/UpdatePluginInstance";
+  import type { TestPluginSettings } from "$lib/api/generated/TestPluginSettings";
 
   interface StremioAddon {
     id: string;
     name: string;
+    // ponytail: v2 PluginInstanceDto carries no version/description/logo.
+    // Manifest metadata is not fetched on preview/install in v2.
+    // Add a manifest-fetch endpoint to populate these fields.
     version?: string | null;
     description?: string | null;
     logo?: string | null;
     enabled: boolean;
   }
+
+  const STREMIO_PLUGIN = "stremio";
 
   const PRESETS = [
     { name: "Torrentio", url: "https://torrentio.strem.fun/manifest.json" },
@@ -19,6 +30,7 @@
 
   let installUrl = $state("");
   let addons = $state<StremioAddon[]>([]);
+  let instances = $state<PluginInstanceDto[]>([]);
   let preview = $state<StremioAddon | null>(null);
   let pendingDelete = $state<StremioAddon | null>(null);
   let message = $state("");
@@ -31,7 +43,10 @@
   function setMessage(text: string, isError = false, toast = false) {
     message = text;
     messageIsError = isError;
-    if (toast) isError ? toasts.error(text) : toasts.success(text);
+    if (toast) {
+      if (isError) toasts.error(text);
+      else toasts.success(text);
+    }
   }
 
   function isValidManifestUrl(value: string): boolean {
@@ -43,11 +58,36 @@
     }
   }
 
+  function originFromUrl(url: string): string {
+    try {
+      return new URL(url).origin;
+    } catch {
+      return url;
+    }
+  }
+
+  function instanceToAddon(inst: PluginInstanceDto): StremioAddon {
+    return {
+      id: inst.id,
+      name: inst.name,
+      enabled: inst.enabled,
+      // ponytail: v2 has no version/description/logo on PluginInstanceDto
+      version: undefined,
+      description: undefined,
+      logo: undefined,
+    };
+  }
+
+  function instanceFor(addon: StremioAddon): PluginInstanceDto | undefined {
+    return instances.find((i) => i.id === addon.id);
+  }
+
   async function loadAddons() {
     try {
-      const response = await fetch("/api/settings/stremio/addons");
-      if (!response.ok) throw new Error("Unable to load addons.");
-      addons = await response.json();
+      const all = await get<PluginInstanceDto[]>("/api/plugin-instances");
+      const stremio = all.filter((i) => i.plugin === STREMIO_PLUGIN);
+      instances = stremio;
+      addons = stremio.map(instanceToAddon);
       failedLogos = [];
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Unable to load addons.", true);
@@ -62,13 +102,24 @@
     busy = true;
     setMessage("");
     try {
-      const response = await fetch("/api/settings/stremio/addons/preview", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ installUrl: installUrl.trim() }),
-      });
-      if (!response.ok) throw new Error((await response.text()) || "Unable to preview addon.");
-      preview = await response.json();
+      const url = installUrl.trim();
+      const name = originFromUrl(url);
+      const body: TestPluginSettings = {
+        settings: { manifest_id: name, name },
+        secrets: { install_url: url },
+      };
+      await post("/api/plugins/stremio/test", body);
+      // ponytail: v2 test_unsaved returns HealthCheckDto, not manifest metadata.
+      // Preview shows URL origin as name; version/description/logo unavailable
+      // until a manifest-fetch endpoint is added.
+      preview = {
+        id: "",
+        name,
+        version: undefined,
+        description: undefined,
+        logo: undefined,
+        enabled: true,
+      };
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Unable to preview addon.", true, true);
     } finally {
@@ -79,23 +130,27 @@
   async function installAddon() {
     busy = true;
     try {
-      const response = await fetch("/api/settings/stremio/addons", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ installUrl: installUrl.trim() }),
-      });
-      if (response.status === 409) {
-        const text = `${preview?.name ?? "Addon"} already installed`;
-        setMessage(text, true);
-        toasts.warning(text);
-        return;
-      }
-      if (!response.ok) throw new Error((await response.text()) || "Unable to add addon.");
+      const url = installUrl.trim();
+      const name = preview?.name || originFromUrl(url);
+      const body: CreatePluginInstance = {
+        plugin: STREMIO_PLUGIN,
+        name,
+        enabled: true,
+        settings: { manifest_id: originFromUrl(url), name },
+        secrets: { install_url: url },
+      };
+      await post<PluginInstanceDto>("/api/plugin-instances", body);
       installUrl = "";
       preview = null;
       setMessage("Addon added.", false, true);
       await loadAddons();
     } catch (error) {
+      if (error instanceof ApiError && error.code === "conflict") {
+        const text = `${preview?.name ?? "Addon"} already installed`;
+        setMessage(text, true);
+        toasts.warning(text);
+        return;
+      }
       setMessage(error instanceof Error ? error.message : "Unable to add addon.", true, true);
     } finally {
       busy = false;
@@ -115,10 +170,7 @@
     try {
       for (const addon of queue) {
         try {
-          const response = await fetch(`/api/settings/stremio/addons/${encodeURIComponent(addon.id)}`, { method: "POST" });
-          if (!response.ok) throw new Error("Unable to refresh addon.");
-          const refreshed: StremioAddon = await response.json();
-          addons = addons.map((item) => (item.id === refreshed.id ? refreshed : item));
+          await post(`/api/plugin-instances/${encodeURIComponent(addon.id)}/test`);
           succeeded += 1;
         } catch {
           failed += 1;
@@ -149,12 +201,14 @@
   async function toggleAddon(addon: StremioAddon) {
     rowBusyId = addon.id;
     try {
-      const response = await fetch(`/api/settings/stremio/addons/${encodeURIComponent(addon.id)}/enabled`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ enabled: !addon.enabled }),
-      });
-      if (!response.ok) throw new Error("Unable to update addon status.");
+      const inst = instanceFor(addon);
+      const body: UpdatePluginInstance = {
+        name: inst?.name ?? addon.name,
+        enabled: !addon.enabled,
+        settings: inst?.settings ?? {},
+        secrets: {},
+      };
+      await put<PluginInstanceDto>(`/api/plugin-instances/${encodeURIComponent(addon.id)}`, body);
       await loadAddons();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Unable to update addon status.", true);
@@ -167,31 +221,18 @@
     const index = addons.indexOf(addon);
     const target = index + offset;
     if (target < 0 || target >= addons.length) return;
-    const previous = [...addons];
+    // ponytail: v2 has no reorder endpoint for plugin instances.
+    // Reorder is client-side only; server order is unchanged.
+    // Add a PATCH /api/plugin-instances/reorder when server supports it.
     [addons[index], addons[target]] = [addons[target], addons[index]];
     addons = [...addons];
-    rowBusyId = addon.id;
-    try {
-      const response = await fetch("/api/settings/stremio/addons/reorder", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids: addons.map((item) => item.id) }),
-      });
-      if (!response.ok) throw new Error("Unable to reorder addons.");
-    } catch (error) {
-      addons = previous;
-      setMessage(error instanceof Error ? error.message : "Unable to reorder addons.", true);
-    } finally {
-      rowBusyId = null;
-    }
   }
 
   async function deleteAddon() {
     if (!pendingDelete) return;
     busy = true;
     try {
-      const response = await fetch(`/api/settings/stremio/addons/${encodeURIComponent(pendingDelete.id)}`, { method: "DELETE" });
-      if (!response.ok) throw new Error("Unable to delete addon.");
+      await del(`/api/plugin-instances/${encodeURIComponent(pendingDelete.id)}`);
       pendingDelete = null;
       setMessage("Addon deleted.");
       await loadAddons();
@@ -233,7 +274,7 @@
       </form>
       <div class="quick-add">
         <span>Quick add</span>
-        {#each PRESETS as preset}
+        {#each PRESETS as preset (preset.url)}
           <button type="button" disabled={busy} onclick={() => pickPreset(preset.name, preset.url)}><svg class="puzzle-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"></path></svg> {preset.name}</button>
         {/each}
       </div>
@@ -248,7 +289,7 @@
         <span>{addons.filter((addon) => addon.enabled).length} enabled</span>
       </div>
       <ol class="addon-list" aria-label="Addon resolution priority">
-        {#each addons as addon, index}
+        {#each addons as addon, index (addon.id)}
           <li class="addon-card" class:disabled={!addon.enabled}>
             <div class="card-summary">
               <div class="addon-icon" aria-hidden="true">
@@ -307,9 +348,7 @@
       </div>
       <button class="close-action material-icons" type="button" aria-label="Close" disabled={busy} onclick={() => (preview = null)}>close</button>
     {/snippet}
-    {#snippet children()}
-      <p class="modal-copy">{addon.description || "No description provided."}</p>
-    {/snippet}
+    <p class="modal-copy">{addon.description || "No description provided."}</p>
     {#snippet footer()}
       <div class="modal-actions"><Button variant="ghost" size="md" disabled={busy} onclick={() => (preview = null)}>Cancel</Button><Button variant="primary" size="md" accent="var(--addon-accent)" loading={busy} onclick={installAddon}>Import addon</Button></div>
     {/snippet}
@@ -323,9 +362,7 @@
       <div class="modal-heading danger"><span class="material-icons" aria-hidden="true">delete</span><strong>Delete {addon.name}?</strong></div>
       <button class="close-action material-icons" type="button" aria-label="Close" disabled={busy} onclick={() => (pendingDelete = null)}>close</button>
     {/snippet}
-    {#snippet children()}
-      <p class="modal-copy">This removes {addon.name} from the Stremio stream-resolution pipeline. Future searches and playback will no longer receive streams from this addon.</p>
-    {/snippet}
+    <p class="modal-copy">This removes {addon.name} from the Stremio stream-resolution pipeline. Future searches and playback will no longer receive streams from this addon.</p>
     {#snippet footer()}
       <div class="modal-actions"><Button variant="ghost" size="md" disabled={busy} onclick={() => (pendingDelete = null)}>Cancel</Button><Button variant="danger" size="md" loading={busy} onclick={deleteAddon}>Delete addon</Button></div>
     {/snippet}

@@ -1,5 +1,1 @@
 # <count> <path>: frontend files outside lib/api/ that call fetch(. May shrink, never grow.
-1 frontend/src/lib/components/add-download/TorboxManualAddModal.svelte
-1 frontend/src/lib/components/fshare/FshareAddDownloadModal.svelte
-1 frontend/src/lib/components/torbox/TorboxAddDownloadModal.svelte
-1 frontend/src/lib/components/torrents/TorrentAddModal.svelte
