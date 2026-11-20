@@ -1,181 +1,192 @@
 <script lang="ts">
-  /**
-   * Settings → Integrations: every configured plugin instance with its health,
-   * and one generic form to add, edit and test them.
-   */
-  import { onMount } from 'svelte';
-  import { Badge, Button } from '@media-set/core-ui';
-  import { messageOf } from '$lib/api/fieldErrors';
-  import type { PluginInstanceDto } from '$lib/api/generated/PluginInstanceDto';
-  import { pluginsStore } from '$lib/stores/plugins.svelte';
-  import PluginInstanceForm from '../PluginInstanceForm.svelte';
-  import SettingsCard from '../SettingsCard.svelte';
+  import { get } from 'svelte/store';
+  import {
+    systemStore,
+    sonarrSettings,
+    radarrSettings,
+    type SonarrSettings,
+    type RadarrSettings,
+    type IntegrationStatusState,
+  } from '$lib/stores/system';
+  import { toasts } from '$lib/stores/toasts';
+  import { copyToClipboard } from '$lib/utils/clipboard';
+  import IntegrationCards from '$lib/components/settings/IntegrationCards.svelte';
+  import type { LibraryOverview } from '$lib/stores/arr';
 
-  /** `null`: no form open; `{ plugin }`: adding; `{ plugin, instance }`: editing. */
-  let editing = $state<{ plugin: string; instance?: PluginInstanceDto } | null>(null);
-  let newPlugin = $state('');
-  let error = $state('');
-  let busy = $state<string | null>(null);
+  interface Props {
+    integrationStatusValue: IntegrationStatusState;
+    libraryOverview: LibraryOverview | null;
+    indexerApiKey: string;
+  }
+  let { integrationStatusValue, libraryOverview, indexerApiKey = $bindable() }: Props = $props();
 
-  onMount(() => {
-    if (!pluginsStore.loaded) {
-      pluginsStore
-        .load()
-        .catch((err) => (error = messageOf(err, 'Integrations could not be loaded.')));
+  let showIndexerApiKey = $state(false);
+  let showSonarrApiKey = $state(false);
+  let showRadarrApiKey = $state(false);
+  let testingSonarr = $state(false);
+  let testingRadarr = $state(false);
+  let savingSonarr = $state(false);
+  let savingRadarr = $state(false);
+  let sonarrUrl = $state('http://localhost:8989');
+  let sonarrApiKey = $state('');
+  let sonarrAutoImport = $state(true);
+  let radarrUrl = $state('http://localhost:7878');
+  let radarrApiKey = $state('');
+  let radarrAutoImport = $state(true);
+  let savedSonarrUrl = $state('');
+  let savedSonarrApiKey = $state('');
+  let savedRadarrUrl = $state('');
+  let savedRadarrApiKey = $state('');
+  let sonarrChangedElsewhere = $state(false);
+  let radarrChangedElsewhere = $state(false);
+
+  // Track whether initial hydration from stores has happened; until then, store
+  // changes are the initial load, not "changed elsewhere".
+  let sonarrHydrated = $state(false);
+  let radarrHydrated = $state(false);
+
+  $effect(() => {
+    const s = $sonarrSettings;
+    if (!sonarrHydrated) {
+      sonarrUrl = savedSonarrUrl = s.url;
+      sonarrApiKey = savedSonarrApiKey = s.api_key;
+      sonarrAutoImport = s.auto_import;
+      sonarrHydrated = true;
+      return;
+    }
+    if (s.url !== savedSonarrUrl || s.api_key !== savedSonarrApiKey) {
+      if (sonarrUrl !== savedSonarrUrl || sonarrApiKey !== savedSonarrApiKey)
+        sonarrChangedElsewhere = true;
+      else {
+        sonarrUrl = savedSonarrUrl = s.url;
+        sonarrApiKey = savedSonarrApiKey = s.api_key;
+        sonarrAutoImport = s.auto_import;
+      }
     }
   });
 
-  function health(id: string): {
-    text: string;
-    variant: 'success' | 'danger' | 'grey';
-    title: string;
-  } {
-    const check = pluginsStore.statuses[id]?.last_check;
-    if (!check) return { text: 'not checked yet', variant: 'grey', title: '' };
-    return {
-      text: check.healthy ? 'healthy' : 'unhealthy',
-      variant: check.healthy ? 'success' : 'danger',
-      title: check.message,
-    };
+  $effect(() => {
+    const r = $radarrSettings;
+    if (!radarrHydrated) {
+      radarrUrl = savedRadarrUrl = r.url;
+      radarrApiKey = savedRadarrApiKey = r.api_key;
+      radarrAutoImport = r.auto_import;
+      radarrHydrated = true;
+      return;
+    }
+    if (r.url !== savedRadarrUrl || r.api_key !== savedRadarrApiKey) {
+      if (radarrUrl !== savedRadarrUrl || radarrApiKey !== savedRadarrApiKey)
+        radarrChangedElsewhere = true;
+      else {
+        radarrUrl = savedRadarrUrl = r.url;
+        radarrApiKey = savedRadarrApiKey = r.api_key;
+        radarrAutoImport = r.auto_import;
+      }
+    }
+  });
+
+  function resetSonarrForm(settings: SonarrSettings = get(sonarrSettings)) {
+    sonarrUrl = savedSonarrUrl = settings.url;
+    sonarrApiKey = savedSonarrApiKey = settings.api_key;
+    sonarrAutoImport = settings.auto_import;
+    sonarrChangedElsewhere = false;
+  }
+  function resetRadarrForm(settings: RadarrSettings = get(radarrSettings)) {
+    radarrUrl = savedRadarrUrl = settings.url;
+    radarrApiKey = savedRadarrApiKey = settings.api_key;
+    radarrAutoImport = settings.auto_import;
+    radarrChangedElsewhere = false;
   }
 
-  async function run(id: string, action: () => Promise<unknown>, failure: string) {
-    busy = id;
-    error = '';
-    try {
-      await action();
-    } catch (err) {
-      error = messageOf(err, failure);
-    } finally {
-      busy = null;
+  async function regenerateIndexerKey() {
+    const key = await systemStore.generateIndexerApiKey();
+    if (key) {
+      indexerApiKey = key;
+      toasts.success('New API key generated');
+    } else {
+      toasts.error('Failed to generate API key');
     }
   }
 
-  function remove(instance: PluginInstanceDto) {
-    if (!window.confirm(`Delete "${instance.name}" and its stored credentials?`)) return;
-    void run(
-      instance.id,
-      () => pluginsStore.remove(instance.id),
-      'The integration could not be deleted.',
-    );
+  async function saveSonarr() {
+    savingSonarr = true;
+    const result = await systemStore.saveSonarrSettings({
+      enabled: true,
+      url: sonarrUrl,
+      api_key: sonarrApiKey,
+      auto_import: sonarrAutoImport,
+    });
+    savingSonarr = false;
+    if (result.success) resetSonarrForm();
+    const message = result.message || (result.success ? 'Sonarr settings saved.' : 'Failed to save Sonarr settings.');
+    if (result.success) toasts.success(message);
+    else toasts.error(message);
+  }
+  async function testSonarr() {
+    testingSonarr = true;
+    const result = await systemStore.testSonarrConnection({
+      enabled: true, url: sonarrUrl, api_key: sonarrApiKey, auto_import: sonarrAutoImport,
+    });
+    const message = result.message || (result.success ? 'Sonarr connection successful.' : 'Sonarr connection failed.');
+    if (result.success) toasts.success(message);
+    else toasts.error(message);
+    testingSonarr = false;
+  }
+  async function saveRadarr() {
+    savingRadarr = true;
+    const result = await systemStore.saveRadarrSettings({
+      enabled: true, url: radarrUrl, api_key: radarrApiKey, auto_import: radarrAutoImport,
+    });
+    savingRadarr = false;
+    if (result.success) resetRadarrForm();
+    const message = result.message || (result.success ? 'Radarr settings saved.' : 'Failed to save Radarr settings.');
+    if (result.success) toasts.success(message);
+    else toasts.error(message);
+  }
+  async function testRadarr() {
+    testingRadarr = true;
+    const result = await systemStore.testRadarrConnection({
+      enabled: true, url: radarrUrl, api_key: radarrApiKey, auto_import: radarrAutoImport,
+    });
+    const message = result.message || (result.success ? 'Radarr connection successful.' : 'Radarr connection failed.');
+    if (result.success) toasts.success(message);
+    else toasts.error(message);
+    testingRadarr = false;
+  }
+
+  async function copyValue(value: string, label: string) {
+    if (await copyToClipboard(value)) toasts.success(`${label} copied to clipboard`);
+    else toasts.error('Failed to copy to clipboard');
   }
 </script>
 
-<SettingsCard
-  title="Integrations"
-  description="Accounts and services Flasharr uses. Health is checked by the server every minute."
->
-  {#if error}<p class="form-error" role="alert">{error}</p>{/if}
-
-  {#if pluginsStore.loaded && pluginsStore.instances.length === 0}
-    <p class="field-help">No integrations are configured.</p>
-  {/if}
-
-  <ul class="instances">
-    {#each pluginsStore.instances as instance (instance.id)}
-      {@const status = health(instance.id)}
-      <li>
-        <div class="summary">
-          <strong>{instance.name}</strong>
-          <span class="type">{pluginsStore.pluginOf(instance.plugin)?.name ?? instance.plugin}</span
-          >
-          {#if !instance.enabled}<Badge variant="grey" text="disabled" size="sm" />{/if}
-          <Badge variant={status.variant} text={status.text} title={status.title} size="sm" />
-        </div>
-        <div class="form-actions">
-          <Button
-            size="sm"
-            variant="secondary"
-            icon="network_check"
-            loading={busy === instance.id}
-            onclick={() =>
-              run(instance.id, () => pluginsStore.test(instance.id), 'The test could not run.')}
-            >Test</Button
-          >
-          <Button
-            size="sm"
-            variant="ghost"
-            icon="edit"
-            onclick={() => (editing = { plugin: instance.plugin, instance })}>Edit</Button
-          >
-          <Button size="sm" variant="ghost" icon="delete" onclick={() => remove(instance)}
-            >Delete</Button
-          >
-        </div>
-        {#if editing?.instance?.id === instance.id}
-          {@const plugin = pluginsStore.pluginOf(instance.plugin)}
-          {#if plugin}
-            <PluginInstanceForm {plugin} {instance} onDone={() => (editing = null)} />
-          {:else}
-            <p class="form-error">This build no longer has the plugin "{instance.plugin}".</p>
-          {/if}
-        {/if}
-      </li>
-    {/each}
-  </ul>
-</SettingsCard>
-
-<SettingsCard title="Add an integration">
-  {#if pluginsStore.loaded && pluginsStore.plugins.length === 0}
-    <p class="field-help">
-      This build has no integrations yet. They arrive with their milestones: Fshare first, then
-      TMDB, Prowlarr, Stremio add-ons, TorBox, qBittorrent, Sonarr and Radarr.
-    </p>
-  {:else if editing && !editing.instance}
-    {@const plugin = pluginsStore.pluginOf(editing.plugin)}
-    {#if plugin}<PluginInstanceForm {plugin} onDone={() => (editing = null)} />{/if}
-  {:else}
-    <div class="form-actions">
-      <label class="form-field">
-        <span>Type</span>
-        <select bind:value={newPlugin}>
-          <option value="" disabled>Choose a type</option>
-          {#each pluginsStore.plugins as plugin (plugin.plugin)}
-            <option value={plugin.plugin}>{plugin.name}</option>
-          {/each}
-        </select>
-      </label>
-      <Button
-        variant="primary"
-        icon="add"
-        disabled={!newPlugin}
-        onclick={() => (editing = { plugin: newPlugin })}
-      >
-        Add
-      </Button>
-    </div>
-  {/if}
-</SettingsCard>
-
-<style>
-  .instances {
-    display: flex;
-    flex-direction: column;
-    gap: 0.75rem;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .instances li {
-    display: flex;
-    flex-direction: column;
-    gap: 0.75rem;
-    padding: 0.85rem 1rem;
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-md);
-  }
-
-  .summary {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.6rem;
-    color: var(--cui-text-primary);
-  }
-
-  .type {
-    color: var(--cui-text-secondary);
-    font-size: 0.85rem;
-  }
-</style>
+<IntegrationCards
+  bind:indexerApiKey
+  {showIndexerApiKey}
+  bind:sonarrUrl
+  bind:sonarrApiKey
+  sonarrStatus={integrationStatusValue.sonarr}
+  sonarrTesting={testingSonarr}
+  radarrStatus={integrationStatusValue.radarr}
+  radarrTesting={testingRadarr}
+  sonarrSaving={savingSonarr}
+  {sonarrChangedElsewhere}
+  bind:radarrUrl
+  bind:radarrApiKey
+  radarrSaving={savingRadarr}
+  {radarrChangedElsewhere}
+  {libraryOverview}
+  {showSonarrApiKey}
+  {showRadarrApiKey}
+  onToggleIndexerKey={() => (showIndexerApiKey = !showIndexerApiKey)}
+  onToggleSonarrKey={() => (showSonarrApiKey = !showSonarrApiKey)}
+  onToggleRadarrKey={() => (showRadarrApiKey = !showRadarrApiKey)}
+  onCopy={copyValue}
+  onGenerateKey={regenerateIndexerKey}
+  onTestSonarr={testSonarr}
+  onSaveSonarr={saveSonarr}
+  onReloadSonarr={() => resetSonarrForm()}
+  onTestRadarr={testRadarr}
+  onSaveRadarr={saveRadarr}
+  onReloadRadarr={() => resetRadarrForm()}
+/>
