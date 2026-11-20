@@ -46,8 +46,8 @@
       <p class="eyebrow">Flasharr</p>
       <h1>Administrator created</h1>
       <p class="copy">
-        Signed in as <b>{authStore.user?.username}</b>. Add this API key to Sonarr
-        and Radarr, then open Flasharr.
+        Signed in as <b>{authStore.user?.username}</b>. Add this API key to Sonarr and Radarr, then
+        open Flasharr.
       </p>
       <OneTimeSecret value={authStore.setupApiKey ?? ''} />
       <Button variant="primary" onclick={enter}>Continue to Flasharr</Button>

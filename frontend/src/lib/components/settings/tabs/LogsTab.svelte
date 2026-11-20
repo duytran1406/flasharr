@@ -16,12 +16,7 @@
   }
 </script>
 
-<SettingsLogPanel
-  {logs}
-  {activities}
-  onClearLogs={clearLogs}
-  bind:activeCategory
-/>
+<SettingsLogPanel {logs} {activities} onClearLogs={clearLogs} bind:activeCategory />
 
 <style>
   :global(.logs-panel-inner .log-panel) {

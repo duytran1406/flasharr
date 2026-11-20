@@ -225,11 +225,7 @@
       role="tabpanel"
       aria-labelledby="settings-tab-accounts"
     >
-      <AccountsTab
-        {torboxConfig}
-        {torboxAccountProfile}
-        onReload={reloadAccounts}
-      />
+      <AccountsTab {torboxConfig} {torboxAccountProfile} onReload={reloadAccounts} />
     </div>
   {:else if activeTab === 'download'}
     <div
@@ -238,11 +234,7 @@
       role="tabpanel"
       aria-labelledby="settings-tab-download"
     >
-      <DownloadTab
-        initialDirectory={initialDownloadDir}
-        initialConcurrency={initialConcurrency}
-        initialSegments={initialSegments}
-      />
+      <DownloadTab initialDirectory={initialDownloadDir} {initialConcurrency} {initialSegments} />
     </div>
   {:else if activeTab === 'integrations'}
     <div

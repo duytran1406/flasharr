@@ -151,8 +151,7 @@
             href={provider.url}
             target="_blank"
             rel="noreferrer external"
-            aria-label={`Open ${provider.name}`}
-            ><img src={provider.logo} alt={provider.name} /></a
+            aria-label={`Open ${provider.name}`}><img src={provider.logo} alt={provider.name} /></a
           >
           <div class="provider-copy">
             <b>{provider.name}</b>
@@ -245,8 +244,7 @@
       <span class="material-icons">person</span>
     </div>
     <div class="administrator-copy">
-      <small>ACTIVE IDENTITY</small><b>{authStore.session?.username || 'Unknown user'}</b
-      ><Badge
+      <small>ACTIVE IDENTITY</small><b>{authStore.session?.username || 'Unknown user'}</b><Badge
         variant={authStore.session?.authenticated ? 'success' : 'warning'}
         noDot={false}
         >{authStore.session?.authenticated ? 'Authenticated' : 'Session unavailable'}</Badge
@@ -269,9 +267,7 @@
   <div class="general-card-body runtime-grid">
     <div>
       <small>STATUS</small><b
-        ><Badge
-          variant={systemHealth?.status === 'ok' ? 'success' : 'danger'}
-          noDot={false}
+        ><Badge variant={systemHealth?.status === 'ok' ? 'success' : 'danger'} noDot={false}
           >{systemHealth?.status === 'ok' ? 'Online' : 'Unavailable'}</Badge
         ></b
       >

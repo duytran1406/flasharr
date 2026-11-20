@@ -118,16 +118,23 @@
     });
     savingSonarr = false;
     if (result.success) resetSonarrForm();
-    const message = result.message || (result.success ? 'Sonarr settings saved.' : 'Failed to save Sonarr settings.');
+    const message =
+      result.message ||
+      (result.success ? 'Sonarr settings saved.' : 'Failed to save Sonarr settings.');
     if (result.success) toasts.success(message);
     else toasts.error(message);
   }
   async function testSonarr() {
     testingSonarr = true;
     const result = await systemStore.testSonarrConnection({
-      enabled: true, url: sonarrUrl, api_key: sonarrApiKey, auto_import: sonarrAutoImport,
+      enabled: true,
+      url: sonarrUrl,
+      api_key: sonarrApiKey,
+      auto_import: sonarrAutoImport,
     });
-    const message = result.message || (result.success ? 'Sonarr connection successful.' : 'Sonarr connection failed.');
+    const message =
+      result.message ||
+      (result.success ? 'Sonarr connection successful.' : 'Sonarr connection failed.');
     if (result.success) toasts.success(message);
     else toasts.error(message);
     testingSonarr = false;
@@ -135,20 +142,30 @@
   async function saveRadarr() {
     savingRadarr = true;
     const result = await systemStore.saveRadarrSettings({
-      enabled: true, url: radarrUrl, api_key: radarrApiKey, auto_import: radarrAutoImport,
+      enabled: true,
+      url: radarrUrl,
+      api_key: radarrApiKey,
+      auto_import: radarrAutoImport,
     });
     savingRadarr = false;
     if (result.success) resetRadarrForm();
-    const message = result.message || (result.success ? 'Radarr settings saved.' : 'Failed to save Radarr settings.');
+    const message =
+      result.message ||
+      (result.success ? 'Radarr settings saved.' : 'Failed to save Radarr settings.');
     if (result.success) toasts.success(message);
     else toasts.error(message);
   }
   async function testRadarr() {
     testingRadarr = true;
     const result = await systemStore.testRadarrConnection({
-      enabled: true, url: radarrUrl, api_key: radarrApiKey, auto_import: radarrAutoImport,
+      enabled: true,
+      url: radarrUrl,
+      api_key: radarrApiKey,
+      auto_import: radarrAutoImport,
     });
-    const message = result.message || (result.success ? 'Radarr connection successful.' : 'Radarr connection failed.');
+    const message =
+      result.message ||
+      (result.success ? 'Radarr connection successful.' : 'Radarr connection failed.');
     if (result.success) toasts.success(message);
     else toasts.error(message);
     testingRadarr = false;

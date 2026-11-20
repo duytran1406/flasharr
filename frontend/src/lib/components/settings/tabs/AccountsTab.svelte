@@ -129,9 +129,12 @@
       {/if}
       <div class="account-provider">
         <img
-          src={account.provider === 'fshare' ? '/images/logo_fshare.png' : '/images/logo_torbox.png'}
+          src={account.provider === 'fshare'
+            ? '/images/logo_fshare.png'
+            : '/images/logo_torbox.png'}
           alt={account.provider === 'fshare' ? 'Fshare' : 'TorBox'}
-        />{#if account.provider === 'fshare'}<span class="account-online-dot" aria-label="Online"></span>{/if}
+        />{#if account.provider === 'fshare'}<span class="account-online-dot" aria-label="Online"
+          ></span>{/if}
       </div>
       <div class="account-identity">
         <div class="account-email">{account.email}</div>
@@ -193,7 +196,11 @@
   {/each}
 </div>
 
-<SwitchAccountModal open={addAccountOpen} onclose={() => (addAccountOpen = false)} onswitched={onReload} />
+<SwitchAccountModal
+  open={addAccountOpen}
+  onclose={() => (addAccountOpen = false)}
+  onswitched={onReload}
+/>
 
 <Modal
   open={!!pendingRemoval}
@@ -213,10 +220,15 @@
       : `Remove ${pendingRemoval?.email}? Flasharr will lose access until this account is added again.`}
   </p>
   <div class="remove-modal-actions">
-    <Button size="sm" variant="ghost" disabled={removingAccount} onclick={() => (pendingRemoval = null)}
-      >Cancel</Button
+    <Button
+      size="sm"
+      variant="ghost"
+      disabled={removingAccount}
+      onclick={() => (pendingRemoval = null)}>Cancel</Button
     >
-    <Button size="sm" variant="danger" loading={removingAccount} onclick={removeAccount}>Remove</Button>
+    <Button size="sm" variant="danger" loading={removingAccount} onclick={removeAccount}
+      >Remove</Button
+    >
   </div>
 </Modal>
 
@@ -232,7 +244,10 @@
     font-size: 0.82rem;
     line-height: 1.5;
   }
-  .panel-actions { display: flex; gap: 0.5rem; }
+  .panel-actions {
+    display: flex;
+    gap: 0.5rem;
+  }
   :global(.account-add-button.flasharr-btn) {
     min-height: 44px;
     padding-inline: 1.15rem;
@@ -256,7 +271,10 @@
     padding: 5rem 1rem;
     color: var(--cui-text-secondary, #91a0ae);
   }
-  .empty-state .material-icons { font-size: 2.5rem; color: var(--cui-primary, #22d3ee); }
+  .empty-state .material-icons {
+    font-size: 2.5rem;
+    color: var(--cui-primary, #22d3ee);
+  }
   .account-row-card {
     --account-accent: #ef4444;
     position: relative;
@@ -270,12 +288,21 @@
     padding: 1rem 1.25rem;
     border: 1px solid color-mix(in srgb, var(--account-accent) 35%, transparent);
     border-radius: 12px;
-    background: linear-gradient(110deg, color-mix(in srgb, var(--account-accent) 9%, var(--cui-surface-1, #0e151c)), var(--cui-surface-1, #0e151c));
+    background: linear-gradient(
+      110deg,
+      color-mix(in srgb, var(--account-accent) 9%, var(--cui-surface-1, #0e151c)),
+      var(--cui-surface-1, #0e151c)
+    );
     box-shadow: inset 0 1px #ffffff0a;
     overflow: visible;
-    transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.25s, box-shadow 0.35s;
+    transition:
+      transform 0.25s cubic-bezier(0.16, 1, 0.3, 1),
+      border-color 0.25s,
+      box-shadow 0.35s;
   }
-  .torbox-account { --account-accent: #22c55e; }
+  .torbox-account {
+    --account-accent: #22c55e;
+  }
   .account-row-card:before {
     content: '';
     position: absolute;
@@ -283,16 +310,23 @@
     inset: 0;
     border-radius: inherit;
     opacity: 0.22;
-    background-image: radial-gradient(color-mix(in srgb, var(--account-accent) 55%, transparent) 1px, transparent 1px);
+    background-image: radial-gradient(
+      color-mix(in srgb, var(--account-accent) 55%, transparent) 1px,
+      transparent 1px
+    );
     background-size: 12px 12px;
     mask-image: linear-gradient(90deg, #000, transparent 70%);
     pointer-events: none;
   }
-  .account-row-card.inactive { opacity: 0.72; }
+  .account-row-card.inactive {
+    opacity: 0.72;
+  }
   .account-row-card:hover {
     transform: translateY(-3px);
     border-color: color-mix(in srgb, var(--account-accent) 80%, transparent);
-    box-shadow: 0 8px 32px #00000080, 0 0 28px color-mix(in srgb, var(--account-accent) 25%, transparent);
+    box-shadow:
+      0 8px 32px #00000080,
+      0 0 28px color-mix(in srgb, var(--account-accent) 25%, transparent);
   }
   :global(.account-status-badge) {
     position: absolute;
@@ -306,7 +340,13 @@
     letter-spacing: 0.08em;
     z-index: 1;
   }
-  .account-provider { position: relative; display: grid; place-items: center; width: 42px; height: 42px; }
+  .account-provider {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 42px;
+    height: 42px;
+  }
   .account-provider img {
     max-width: 36px;
     max-height: 36px;
@@ -324,7 +364,10 @@
     background: var(--cui-success, #22c55e);
     box-shadow: 0 0 8px var(--cui-success, #22c55e);
   }
-  .account-identity { min-width: 0; padding-left: 1rem; }
+  .account-identity {
+    min-width: 0;
+    padding-left: 1rem;
+  }
   .account-email {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -332,7 +375,8 @@
     color: var(--cui-text-primary, #f4f7fb);
     font-size: 1rem;
   }
-  .account-identity small, .account-detail span {
+  .account-identity small,
+  .account-detail span {
     display: block;
     color: var(--cui-text-tertiary, #71808e);
     font: 700 0.6rem/1.4 var(--cui-font-mono, monospace);
@@ -342,8 +386,17 @@
     padding-left: 1rem;
     border-left: 1px solid color-mix(in srgb, var(--account-accent) 22%, transparent);
   }
-  .account-detail b { display: block; margin-top: 0.2rem; color: var(--account-accent); font-size: 0.9rem; }
-  .account-actions { display: flex; gap: 0.35rem; justify-self: end; }
+  .account-detail b {
+    display: block;
+    margin-top: 0.2rem;
+    color: var(--account-accent);
+    font-size: 0.9rem;
+  }
+  .account-actions {
+    display: flex;
+    gap: 0.35rem;
+    justify-self: end;
+  }
   .account-actions :global(.account-icon-action) {
     display: grid;
     place-items: center;
@@ -354,10 +407,21 @@
     border: 1px solid var(--cui-glass-border, rgba(255, 255, 255, 0.1));
     border-radius: 0.5rem;
   }
-  .account-actions :global(.account-icon-action:hover) { border-color: var(--account-accent); color: var(--account-accent); }
-  .account-actions :global(.account-icon-action.danger:hover) { border-color: var(--cui-danger, #ef4444); color: var(--cui-danger, #ef4444); }
-  .account-actions :global(.account-icon-action:disabled) { opacity: 0.55; cursor: wait; }
-  .account-actions :global(.account-icon-action) :global(.material-icons) { font-size: 1rem; }
+  .account-actions :global(.account-icon-action:hover) {
+    border-color: var(--account-accent);
+    color: var(--account-accent);
+  }
+  .account-actions :global(.account-icon-action.danger:hover) {
+    border-color: var(--cui-danger, #ef4444);
+    color: var(--cui-danger, #ef4444);
+  }
+  .account-actions :global(.account-icon-action:disabled) {
+    opacity: 0.55;
+    cursor: wait;
+  }
+  .account-actions :global(.account-icon-action) :global(.material-icons) {
+    font-size: 1rem;
+  }
   .account-action-status {
     position: absolute;
     right: 1.25rem;
@@ -365,9 +429,23 @@
     color: var(--cui-text-secondary);
     font-size: 0.62rem;
   }
-  .remove-modal-title { margin: 0; font: 700 0.75rem/1 var(--cui-font-mono, monospace); letter-spacing: 0.1em; color: #fff; }
-  .remove-modal-copy { margin: 0 0 1.25rem; color: var(--cui-text-secondary, #91a0ae); font-size: 0.85rem; line-height: 1.5; }
-  .remove-modal-actions { display: flex; justify-content: flex-end; gap: 0.5rem; }
+  .remove-modal-title {
+    margin: 0;
+    font: 700 0.75rem/1 var(--cui-font-mono, monospace);
+    letter-spacing: 0.1em;
+    color: #fff;
+  }
+  .remove-modal-copy {
+    margin: 0 0 1.25rem;
+    color: var(--cui-text-secondary, #91a0ae);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  .remove-modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+  }
   .sr-only {
     position: absolute;
     width: 1px;
@@ -386,19 +464,49 @@
       gap: 0.6rem 1rem;
       min-height: 104px;
     }
-    .account-provider { grid-area: provider; }
-    .account-identity { grid-area: identity; }
-    .account-plan-detail { grid-area: plan; }
-    .account-expiry-detail { grid-area: expiry; }
-    .account-actions { grid-area: delete; }
-    .account-detail { padding-left: 0; border-left: 0; }
+    .account-provider {
+      grid-area: provider;
+    }
+    .account-identity {
+      grid-area: identity;
+    }
+    .account-plan-detail {
+      grid-area: plan;
+    }
+    .account-expiry-detail {
+      grid-area: expiry;
+    }
+    .account-actions {
+      grid-area: delete;
+    }
+    .account-detail {
+      padding-left: 0;
+      border-left: 0;
+    }
   }
   @media (max-width: 560px) {
-    .account-heading { align-items: flex-start; gap: 0.75rem; }
-    .panel-actions { flex-wrap: wrap; justify-content: flex-end; }
-    .account-row-card { grid-template-columns: 40px minmax(0, 1fr) auto; min-height: 112px; padding: 1rem; }
-    .account-provider { width: 40px; height: 40px; }
-    .account-detail b { font-size: 0.72rem; }
-    :global(.account-status-badge) { left: 1rem; }
+    .account-heading {
+      align-items: flex-start;
+      gap: 0.75rem;
+    }
+    .panel-actions {
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+    .account-row-card {
+      grid-template-columns: 40px minmax(0, 1fr) auto;
+      min-height: 112px;
+      padding: 1rem;
+    }
+    .account-provider {
+      width: 40px;
+      height: 40px;
+    }
+    .account-detail b {
+      font-size: 0.72rem;
+    }
+    :global(.account-status-badge) {
+      left: 1rem;
+    }
   }
 </style>
