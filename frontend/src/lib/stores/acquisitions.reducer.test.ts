@@ -18,6 +18,8 @@ function row(overrides: Partial<AcquisitionDto> = {}): AcquisitionDto {
     step_index: 0,
     step_total: 1,
     fallback_reason: null,
+    batch_id: null,
+    batch_name: null,
     ...overrides,
   };
 }

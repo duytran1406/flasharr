@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, untrack } from "svelte";
+  import { untrack } from "svelte";
   import { animeFade } from "$lib/animations";
   import {
     fetchHistory,
@@ -39,41 +39,65 @@
           const mapped: RecentItem[] = [];
           const seenIds = new Set<string>();
 
-          // API returns { sonarr: { records: [] }, radarr: { records: [] } }
-          // Merge both into a single flat sorted list of import events
-          const sonarrRecords: any[] = history?.sonarr?.records ?? [];
-          const radarrRecords: any[] = history?.radarr?.records ?? [];
-          const allRecords = [...sonarrRecords, ...radarrRecords]
-            .filter((r: any) => r.eventType === "downloadFolderImported")
+          // Two history sources merged into one flat list of import events:
+          // v2 answers a flat `items[]` (arr.ts already merges both libraries),
+          // the legacy shape nested them under `sonarr.records`/`radarr.records`.
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          type HistoryRecord = Record<string, any>;
+          type AnyHistory = {
+            items?: HistoryRecord[];
+            sonarr?: { records?: HistoryRecord[] };
+            radarr?: { records?: HistoryRecord[] };
+          };
+          const h = history as AnyHistory | null;
+          const allRecords: HistoryRecord[] = [
+            ...(h?.items ?? []),
+            ...(h?.sonarr?.records ?? []),
+            ...(h?.radarr?.records ?? []),
+          ]
+            .filter((r) => /downloadfolderimported|imported/i.test(String(r?.event_type ?? r?.eventType ?? "")))
             .sort(
-              (a: any, b: any) =>
-                new Date(b.date).getTime() - new Date(a.date).getTime(),
+              (a, b) =>
+                new Date(b.date ?? b.title ?? 0).getTime() -
+                new Date(a.date ?? a.title ?? 0).getTime(),
             );
 
           for (const record of allRecords) {
             let item: RecentItem | null = null;
+            const title = String(record.title ?? "").trim().toLowerCase();
 
-            if (record.seriesId) {
-              if (seenIds.has(`tv-${record.seriesId}`)) continue;
+            // v2 items carry `library`; legacy carried seriesId/movieId.
+            const isSeries =
+              record.library === "sonarr" || (record.seriesId !== undefined && record.seriesId !== null);
+            const isMovie =
+              record.library === "radarr" || (record.movieId !== undefined && record.movieId !== null);
+            if (!isSeries && !isMovie) continue;
+
+            if (isSeries) {
               const s = series.find(
-                (s: SonarrSeries) => s.id === record.seriesId,
+                (s: SonarrSeries) =>
+                  (title !== "" && s.title.trim().toLowerCase() === title) ||
+                  (record.seriesId != null && s.id === record.seriesId),
               );
               if (s) {
                 item = { id: `tv-${s.id}`, raw: s, type: "series" };
-                seenIds.add(`tv-${record.seriesId}`);
               }
-            } else if (record.movieId) {
-              if (seenIds.has(`movie-${record.movieId}`)) continue;
+            } else {
               const m = movies.find(
-                (m: RadarrMovie) => m.id === record.movieId,
+                (m: RadarrMovie) =>
+                  (title !== "" && m.title.trim().toLowerCase() === title) ||
+                  (record.movieId != null && m.id === record.movieId),
               );
               if (m) {
                 item = { id: `movie-${m.id}`, raw: m, type: "movie" };
-                seenIds.add(`movie-${record.movieId}`);
               }
             }
 
-            if (item) mapped.push(item);
+            if (item) {
+              if (seenIds.has(item.id)) continue;
+              seenIds.add(item.id);
+              mapped.push(item);
+            }
             if (mapped.length >= 12) break;
           }
 

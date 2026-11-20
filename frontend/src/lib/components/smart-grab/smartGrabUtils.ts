@@ -533,5 +533,5 @@ export function buildEpisodeDownloadRequest(
   void batchId;
   void batchName;
   const url = entry.file.url ?? entry.file.download_ref ?? '';
-  return { url };
+  return { url, batch_id: batchId || null, batch_name: batchName || null };
 }
