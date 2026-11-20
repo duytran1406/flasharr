@@ -9,14 +9,25 @@ use std::{collections::HashMap, sync::Arc};
 use crate::{
     domain::{
         acquisition::AcquisitionState,
-        media::{MediaKind, MediaRef},
+        media::{ExternalIds, MediaKind, MediaRef},
         CoreError,
     },
     ports::{
         AcquisitionFilter, AcquisitionRepo, DiscoverQuery, LibraryManager, MediaDetails,
-        MediaSummary, MetadataProvider, Page, PageRequest,
+        MediaSummary, MetadataProvider, Page, PageRequest, SeasonDetails,
     },
 };
+
+/// The result of resolving a `/tv/:id` route param (ADR 0016 §4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TvResolution {
+    /// The TVDB id the canonical route uses.
+    pub canonical_tvdb_id: u32,
+    /// The legacy TMDB id the legacy route uses.
+    pub legacy_tmdb_id: u32,
+    /// True when the id given was the TVDB id (the canonical route).
+    pub is_canonical_tv_route: bool,
+}
 
 /// One discovery item with library and acquisition state merged in.
 #[derive(Debug, Clone)]
@@ -166,6 +177,75 @@ impl DiscoveryService {
             page,
         };
         self.discover(&query).await
+    }
+
+    /// Details of one season of a series, from the first provider that
+    /// answers (ADR 0016 §7).
+    pub async fn season(
+        &self,
+        media: &MediaRef,
+        season: u32,
+    ) -> Result<SeasonDetails, CoreError> {
+        let mut last_error = None;
+        for provider in &self.metadata {
+            match provider.season_details(media, season).await {
+                Ok(details) => return Ok(details),
+                Err(e) => last_error = Some(e),
+            }
+        }
+        Err(last_error
+            .unwrap_or_else(|| CoreError::unavailable("No metadata provider is configured.")))
+    }
+
+    /// Resolves a `/tv/:id` route param that may be either a TMDB id or a
+    /// TVDB id (ADR 0016 §4).
+    ///
+    /// First tries `resolve_ids(Series, {tvdb: Some(id)})` across the
+    /// providers: a TMDB hit means the id was a TVDB id
+    /// (`is_canonical_tv_route: true`). Otherwise treats the id as a TMDB id
+    /// and reads the TVDB id from its details (`is_canonical_tv_route: false`).
+    /// `NotFound` when neither mapping exists.
+    pub async fn resolve_tv(&self, id: u32) -> Result<TvResolution, CoreError> {
+        for provider in &self.metadata {
+            let ids = ExternalIds {
+                tmdb: None,
+                tvdb: Some(id),
+                imdb: None,
+            };
+            if let Ok(resolved) = provider.resolve_ids(MediaKind::Series, &ids).await {
+                if let Some(tmdb) = resolved.tmdb {
+                    return Ok(TvResolution {
+                        canonical_tvdb_id: id,
+                        legacy_tmdb_id: tmdb,
+                        is_canonical_tv_route: true,
+                    });
+                }
+            }
+        }
+        for provider in &self.metadata {
+            let media = MediaRef {
+                kind: MediaKind::Series,
+                ids: ExternalIds {
+                    tmdb: Some(id),
+                    tvdb: None,
+                    imdb: None,
+                },
+                title: String::new(),
+                year: None,
+            };
+            if let Ok(details) = provider.details(&media).await {
+                if let Some(tvdb) = details.media.ids.tvdb {
+                    return Ok(TvResolution {
+                        canonical_tvdb_id: tvdb,
+                        legacy_tmdb_id: id,
+                        is_canonical_tv_route: false,
+                    });
+                }
+            }
+        }
+        Err(CoreError::not_found(
+            "no metadata provider maps this TV route id",
+        ))
     }
 
     /// One TMDB collection by id: its heading and its parts, each merged with

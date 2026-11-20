@@ -432,6 +432,16 @@ fn discovery_routes() -> Vec<RouteEntry> {
             "/api/discovery/related/:kind/:id",
             discovery::related,
         ),
+        entry(
+            Verb::Get,
+            "/api/discovery/series/:id/season/:season",
+            discovery::season_detail,
+        ),
+        entry(
+            Verb::Get,
+            "/api/discovery/tv/resolve/:id",
+            discovery::resolve_tv,
+        ),
         entry(Verb::Get, "/api/discovery/calendar", discovery::calendar),
         entry(
             Verb::Get,

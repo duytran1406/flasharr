@@ -13,12 +13,12 @@ use flasharr_core::{
         media::{ExternalIds, MediaKind, MediaRef},
         CoreError,
     },
-    ports::{DiscoverQuery, MediaDetails, MediaSummary, MetadataProvider, Page},
+    ports::{DiscoverQuery, MediaDetails, MediaSummary, MetadataProvider, Page, SeasonDetails},
 };
 
 use super::{
     client::TmdbClient,
-    mapper::{collection_page, movie_page, series_page},
+    mapper::{collection_page, movie_page, season_details as map_season_details, series_page},
     PROVIDER,
 };
 
@@ -162,6 +162,16 @@ impl MetadataProvider for TmdbProvider {
         };
         out.tmdb = id;
         Ok(out)
+    }
+
+    async fn season_details(
+        &self,
+        media: &MediaRef,
+        season: u32,
+    ) -> Result<SeasonDetails, CoreError> {
+        let id = self.tmdb_id(media).await?;
+        let record = self.client.season_details(id, season).await?;
+        Ok(map_season_details(&record))
     }
 }
 

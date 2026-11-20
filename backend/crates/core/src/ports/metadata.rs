@@ -57,6 +57,26 @@ pub struct SeasonInfo {
     pub air_date: Option<String>,
 }
 
+/// One episode of a season.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct EpisodeInfo {
+    pub id: Option<u32>,
+    pub name: String,
+    pub overview: Option<String>,
+    pub still_path: Option<String>,
+    pub air_date: Option<String>,
+    pub episode_number: u32,
+    pub season_number: u32,
+    pub vote_average: Option<f32>,
+}
+
+/// One season with its episodes.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SeasonDetails {
+    pub season: SeasonInfo,
+    pub episodes: Vec<EpisodeInfo>,
+}
+
 /// Details of one title.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MediaDetails {
@@ -191,4 +211,18 @@ pub trait MetadataProvider: Send + Sync {
         kind: MediaKind,
         ids: &ExternalIds,
     ) -> Result<ExternalIds, CoreError>;
+
+    /// Details of one season of a series, with its episodes.
+    ///
+    /// Providers without a season endpoint answer `Unavailable`; the discovery
+    /// service falls through to the next provider (ADR 0016 §2/§7).
+    async fn season_details(
+        &self,
+        _media: &MediaRef,
+        _season: u32,
+    ) -> Result<SeasonDetails, CoreError> {
+        Err(CoreError::unavailable(
+            "This metadata provider has no season details.",
+        ))
+    }
 }

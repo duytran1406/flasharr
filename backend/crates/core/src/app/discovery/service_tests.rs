@@ -13,8 +13,8 @@ use crate::{
         time::Timestamp,
     },
     ports::{
-        AcquisitionRepo, DiscoverQuery, LibraryEntry, LibraryItem, LibraryKind, MediaDetails,
-        MediaSummary, Page, SeasonInfo,
+        AcquisitionRepo, DiscoverQuery, EpisodeInfo, LibraryEntry, LibraryItem, LibraryKind,
+        MediaDetails, MediaSummary, Page, SeasonDetails, SeasonInfo,
     },
     testing::{FakeLibraryManager, FakeMetadataProvider, InMemoryAcquisitionRepo},
 };
@@ -393,4 +393,137 @@ async fn no_metadata_provider_is_unavailable() {
     });
     let error = svc.trending(MediaKind::Movie, 1).await.unwrap_err();
     assert_eq!(error.class(), &crate::domain::ErrorClass::Unavailable);
+}
+
+#[tokio::test]
+async fn season_returns_first_provider_answer() {
+    let metadata = Arc::new(FakeMetadataProvider::new());
+    metadata.seasons.push(Ok(SeasonDetails {
+        season: SeasonInfo {
+            number: 1,
+            episode_count: 2,
+            name: Some("Season 1".into()),
+            overview: None,
+            poster: None,
+            air_date: None,
+        },
+        episodes: vec![
+            EpisodeInfo {
+                id: Some(100),
+                name: "Episode 1".into(),
+                episode_number: 1,
+                season_number: 1,
+                ..Default::default()
+            },
+            EpisodeInfo {
+                id: Some(101),
+                name: "Episode 2".into(),
+                episode_number: 2,
+                season_number: 1,
+                ..Default::default()
+            },
+        ],
+    }));
+    let repo = Arc::new(InMemoryAcquisitionRepo::new());
+    let svc = service(metadata, Vec::new(), repo);
+    let details = svc.season(&series_ref(), 1).await.unwrap();
+    assert_eq!(details.season.number, 1);
+    assert_eq!(details.episodes.len(), 2);
+    assert_eq!(details.episodes[0].name, "Episode 1");
+}
+
+#[tokio::test]
+async fn season_falls_through_on_error() {
+    let metadata1 = Arc::new(FakeMetadataProvider::new());
+    metadata1
+        .seasons
+        .push(Err(crate::domain::CoreError::unavailable("not configured")));
+    let metadata2 = Arc::new(FakeMetadataProvider::new());
+    metadata2.seasons.push(Ok(SeasonDetails {
+        season: SeasonInfo {
+            number: 2,
+            episode_count: 1,
+            ..Default::default()
+        },
+        episodes: vec![EpisodeInfo {
+            id: Some(200),
+            name: "Episode 1".into(),
+            episode_number: 1,
+            season_number: 2,
+            ..Default::default()
+        }],
+    }));
+    let repo = Arc::new(InMemoryAcquisitionRepo::new());
+    let svc = DiscoveryService::new(DiscoveryParts {
+        metadata: vec![
+            metadata1 as Arc<dyn crate::ports::MetadataProvider>,
+            metadata2 as Arc<dyn crate::ports::MetadataProvider>,
+        ],
+        libraries: Vec::new(),
+        acquisitions: repo,
+    });
+    let details = svc.season(&series_ref(), 2).await.unwrap();
+    assert_eq!(details.season.number, 2);
+}
+
+#[tokio::test]
+async fn resolve_tv_tvdb_id_maps_to_tmdb() {
+    let metadata = Arc::new(FakeMetadataProvider::new());
+    metadata.resolved.push(Ok(ExternalIds {
+        tmdb: Some(1399),
+        tvdb: Some(121361),
+        imdb: None,
+    }));
+    let repo = Arc::new(InMemoryAcquisitionRepo::new());
+    let svc = service(metadata, Vec::new(), repo);
+    let resolution = svc.resolve_tv(121361).await.unwrap();
+    assert_eq!(resolution.canonical_tvdb_id, 121361);
+    assert_eq!(resolution.legacy_tmdb_id, 1399);
+    assert!(resolution.is_canonical_tv_route);
+}
+
+#[tokio::test]
+async fn resolve_tv_tmdb_id_falls_back_to_details() {
+    let metadata = Arc::new(FakeMetadataProvider::new());
+    metadata.resolved.push(Ok(ExternalIds {
+        tmdb: None,
+        tvdb: Some(999),
+        imdb: None,
+    }));
+    metadata.details.push(Ok(MediaDetails {
+        media: MediaRef {
+            kind: MediaKind::Series,
+            ids: ExternalIds {
+                tmdb: Some(1399),
+                tvdb: Some(121361),
+                imdb: None,
+            },
+            title: "Game of Thrones".into(),
+            year: Some(2011),
+        },
+        ..Default::default()
+    }));
+    let repo = Arc::new(InMemoryAcquisitionRepo::new());
+    let svc = service(metadata, Vec::new(), repo);
+    let resolution = svc.resolve_tv(1399).await.unwrap();
+    assert_eq!(resolution.canonical_tvdb_id, 121361);
+    assert_eq!(resolution.legacy_tmdb_id, 1399);
+    assert!(!resolution.is_canonical_tv_route);
+}
+
+#[tokio::test]
+async fn resolve_tv_not_found_when_neither_maps() {
+    let metadata = Arc::new(FakeMetadataProvider::new());
+    metadata.resolved.push(Ok(ExternalIds {
+        tmdb: None,
+        tvdb: Some(999),
+        imdb: None,
+    }));
+    metadata
+        .details
+        .push(Err(crate::domain::CoreError::not_found("no such series")));
+    let repo = Arc::new(InMemoryAcquisitionRepo::new());
+    let svc = service(metadata, Vec::new(), repo);
+    let error = svc.resolve_tv(999999).await.unwrap_err();
+    assert_eq!(error.class(), &crate::domain::ErrorClass::NotFound);
 }

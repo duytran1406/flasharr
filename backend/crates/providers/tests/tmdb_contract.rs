@@ -110,6 +110,41 @@ async fn details_of_a_series_carry_seasons_and_translations() {
 }
 
 #[tokio::test]
+async fn season_details_parses_fixture_and_maps_episodes() {
+    let cache = Arc::new(FakeCache::default());
+    let provider = provider(cache).await;
+    let media = MediaRef {
+        kind: MediaKind::Series,
+        ids: ExternalIds {
+            tmdb: Some(1399),
+            tvdb: None,
+            imdb: None,
+        },
+        title: "Game of Thrones".to_owned(),
+        year: Some(2011),
+    };
+    let details = provider.season_details(&media, 1).await.unwrap();
+    assert_eq!(details.season.number, 1);
+    assert_eq!(details.season.name.as_deref(), Some("Season 1"));
+    assert_eq!(details.episodes.len(), 2);
+    let first = &details.episodes[0];
+    assert_eq!(first.id, Some(63056));
+    assert_eq!(first.name, "Winter Is Coming");
+    assert_eq!(
+        first.overview.as_deref(),
+        Some("Lord Eddard Stark is troubled by the arrival of King Robert Baratheon.")
+    );
+    assert_eq!(
+        first.still_path.as_deref(),
+        Some("/x7kdJwPjMlYKjFqZlVYlVYlVYlV.jpg")
+    );
+    assert_eq!(first.air_date.as_deref(), Some("2011-04-17"));
+    assert_eq!(first.episode_number, 1);
+    assert_eq!(first.season_number, 1);
+    assert_eq!(first.vote_average, Some(7.8));
+}
+
+#[tokio::test]
 async fn a_second_call_comes_from_the_cache() {
     let cache = Arc::new(FakeCache::default());
     let provider = provider(Arc::clone(&cache)).await;

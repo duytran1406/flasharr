@@ -14,23 +14,26 @@ use crate::{
         InstanceHealth, InstanceStatus, LibraryAdmin, LibraryEntry, LibraryEpisode, LibraryItem,
         LibraryKind, LibraryManager, LibraryPatch, MediaDetails, MediaSummary, MetadataProvider,
         MonitorScope, Page, PlacedFiles, ProviderHealth, ProviderStatus, QualityProfile, QueueItem,
-        RemoveOptions, RemoveOutcome, RenameScope, RootFolder, ScheduledTask, SearchTarget, Tag,
-        WantedItem,
+        RemoveOptions, RemoveOutcome, RenameScope, RootFolder, ScheduledTask, SearchTarget,
+        SeasonDetails, Tag, WantedItem,
     },
 };
 
 use super::script::{Recorder, Script};
 
 /// A metadata provider. Unscripted: `details` is `NotFound`, `discover` returns
-/// an empty page, `resolve_ids` returns the ids it was given.
+/// an empty page, `resolve_ids` returns the ids it was given, `season_details`
+/// is `Unavailable`.
 #[derive(Default)]
 pub struct FakeMetadataProvider {
     pub details: Script<Result<MediaDetails, CoreError>>,
     pub pages: Script<Result<Page<MediaSummary>, CoreError>>,
     pub resolved: Script<Result<ExternalIds, CoreError>>,
+    pub seasons: Script<Result<SeasonDetails, CoreError>>,
     pub details_calls: Recorder<MediaRef>,
     pub discover_calls: Recorder<DiscoverQuery>,
     pub resolve_calls: Recorder<(MediaKind, ExternalIds)>,
+    pub season_calls: Recorder<(MediaRef, u32)>,
 }
 
 impl FakeMetadataProvider {
@@ -67,6 +70,19 @@ impl MetadataProvider for FakeMetadataProvider {
     ) -> Result<ExternalIds, CoreError> {
         self.resolve_calls.record((kind, ids.clone()));
         self.resolved.next().unwrap_or_else(|| Ok(ids.clone()))
+    }
+
+    async fn season_details(
+        &self,
+        media: &MediaRef,
+        season: u32,
+    ) -> Result<SeasonDetails, CoreError> {
+        self.season_calls.record((media.clone(), season));
+        self.seasons.next().unwrap_or_else(|| {
+            Err(CoreError::unavailable(
+                "fake: no season details scripted",
+            ))
+        })
     }
 }
 

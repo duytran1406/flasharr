@@ -9,6 +9,50 @@ use flasharr_core::{
     ports::MediaSummary,
 };
 
+/// One genre.
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+pub struct GenreDto {
+    pub id: u32,
+    pub name: Option<String>,
+}
+
+/// One keyword tag.
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+pub struct KeywordDto {
+    pub id: u32,
+    pub name: String,
+}
+
+/// A reference to a collection a movie belongs to.
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+pub struct CollectionRefDto {
+    pub id: u32,
+    pub name: Option<String>,
+    pub poster_path: Option<String>,
+    pub backdrop_path: Option<String>,
+}
+
+/// One dated release of a movie in a country.
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+pub struct ReleaseDateDto {
+    pub country: String,
+    pub date: String,
+    pub kind: Option<u32>,
+    pub certification: Option<String>,
+}
+
+/// The TV rating of one country.
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+pub struct ContentRatingDto {
+    pub country: String,
+    pub rating: String,
+}
+
 /// One discovery item: TMDB data plus library and acquisition state.
 #[derive(Debug, Clone, Serialize, TS)]
 #[ts(export)]
@@ -87,6 +131,45 @@ pub struct DiscoveryCalendarDto {
 pub struct SeasonDto {
     pub number: u32,
     pub episode_count: u32,
+    pub name: Option<String>,
+    pub overview: Option<String>,
+    pub poster_path: Option<String>,
+    pub air_date: Option<String>,
+}
+
+/// One episode of a season (ADR 0016 §2/§7). Distinct from
+/// `library::EpisodeDto` because ts-rs exports by basename.
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+pub struct DiscoveryEpisodeDto {
+    pub id: Option<u32>,
+    pub name: String,
+    pub overview: Option<String>,
+    pub still_path: Option<String>,
+    pub air_date: Option<String>,
+    pub episode_number: u32,
+    pub season_number: u32,
+    pub vote_average: Option<f32>,
+}
+
+/// Body of `GET /api/discovery/series/:id/season/:season` (ADR 0016 §5).
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+pub struct DiscoverySeasonDetailDto {
+    pub season_number: u32,
+    pub name: Option<String>,
+    pub overview: Option<String>,
+    pub poster_path: Option<String>,
+    pub episodes: Vec<DiscoveryEpisodeDto>,
+}
+
+/// Body of `GET /api/discovery/tv/resolve/:id` (ADR 0016 §4).
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+pub struct TvResolutionDto {
+    pub canonical_tvdb_id: u32,
+    pub legacy_tmdb_id: u32,
+    pub is_canonical_tv_route: bool,
 }
 
 /// Body of `GET /api/discovery/movie/:id` and `/api/discovery/series/:id`.
@@ -99,6 +182,25 @@ pub struct DiscoveryDetailDto {
     pub aliases: Vec<String>,
     /// Series only; empty for a movie.
     pub seasons: Vec<SeasonDto>,
+    // --- ADR 0016 §5 flat fields from MediaDetails ---
+    pub tagline: Option<String>,
+    pub runtime: Option<u32>,
+    pub status: Option<String>,
+    #[ts(type = "number | null")]
+    pub revenue: Option<u64>,
+    #[ts(type = "number | null")]
+    pub budget: Option<u64>,
+    pub original_language: Option<String>,
+    pub genres: Vec<GenreDto>,
+    pub keywords: Vec<KeywordDto>,
+    pub belongs_to_collection: Option<CollectionRefDto>,
+    pub release_dates: Vec<ReleaseDateDto>,
+    pub content_ratings: Vec<ContentRatingDto>,
+    pub number_of_seasons: Option<u32>,
+    pub number_of_episodes: Option<u32>,
+    pub episode_run_time: Vec<u32>,
+    pub imdb_id: Option<String>,
+    pub tvdb_id: Option<u32>,
 }
 
 impl From<DiscoveryItem> for DiscoveryItemDto {

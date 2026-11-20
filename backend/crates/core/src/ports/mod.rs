@@ -45,7 +45,8 @@ pub use library::{
     WantedItem,
 };
 pub use metadata::{
-    DiscoverQuery, MediaDetails, MediaSummary, MetadataProvider, Page, PageHeader, SeasonInfo,
+    DiscoverQuery, EpisodeInfo, MediaDetails, MediaSummary, MetadataProvider, Page, PageHeader,
+    SeasonDetails, SeasonInfo,
 };
 pub use metadata_cache::MetadataCache;
 pub use repos::{

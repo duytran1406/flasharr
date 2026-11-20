@@ -8,8 +8,9 @@ use flasharr_core::domain::media::MediaKind;
 
 use crate::http::{
     dto::discovery::{
-        CollectionHeaderDto, DiscoveryCalendarDto, DiscoveryDetailDto, DiscoveryItemDto,
-        DiscoveryPageDto, SeasonDto,
+        CollectionHeaderDto, ContentRatingDto, DiscoveryCalendarDto, DiscoveryDetailDto,
+        DiscoveryEpisodeDto, DiscoveryItemDto, DiscoveryPageDto, DiscoverySeasonDetailDto,
+        GenreDto, KeywordDto, CollectionRefDto, ReleaseDateDto, SeasonDto, TvResolutionDto,
     },
     error::ApiError,
     extract::{ApiPath, ApiQuery},
@@ -220,6 +221,61 @@ pub async fn related(
     Ok(Json(to_page_dto(page)))
 }
 
+/// `GET /api/discovery/series/:id/season/:season` — one season and its
+/// episodes (ADR 0016 §5). `:id` is a TMDB id, as in the series detail route.
+pub async fn season_detail(
+    State(state): State<AppState>,
+    ApiPath((id, season)): ApiPath<(u32, u32)>,
+) -> Result<Json<DiscoverySeasonDetailDto>, ApiError> {
+    let media = flasharr_core::domain::media::MediaRef {
+        kind: MediaKind::Series,
+        ids: flasharr_core::domain::media::ExternalIds {
+            tmdb: Some(id),
+            tvdb: None,
+            imdb: None,
+        },
+        title: String::new(),
+        year: None,
+    };
+    let svc = state.discovery()?;
+    let details = svc.season(&media, season).await?;
+    Ok(Json(DiscoverySeasonDetailDto {
+        season_number: details.season.number,
+        name: details.season.name,
+        overview: details.season.overview,
+        poster_path: details.season.poster,
+        episodes: details
+            .episodes
+            .into_iter()
+            .map(|e| DiscoveryEpisodeDto {
+                id: e.id,
+                name: e.name,
+                overview: e.overview,
+                still_path: e.still_path,
+                air_date: e.air_date,
+                episode_number: e.episode_number,
+                season_number: e.season_number,
+                vote_average: e.vote_average,
+            })
+            .collect(),
+    }))
+}
+
+/// `GET /api/discovery/tv/resolve/:id` — resolves a TV route id that may be
+/// either a TMDB id or a TVDB id (ADR 0016 §4).
+pub async fn resolve_tv(
+    State(state): State<AppState>,
+    ApiPath(id): ApiPath<u32>,
+) -> Result<Json<TvResolutionDto>, ApiError> {
+    let svc = state.discovery()?;
+    let resolution = svc.resolve_tv(id).await?;
+    Ok(Json(TvResolutionDto {
+        canonical_tvdb_id: resolution.canonical_tvdb_id,
+        legacy_tmdb_id: resolution.legacy_tmdb_id,
+        is_canonical_tv_route: resolution.is_canonical_tv_route,
+    }))
+}
+
 /// `GET /api/discovery/calendar`
 pub async fn calendar(
     State(state): State<AppState>,
@@ -312,8 +368,57 @@ fn detail_to_dto(
             .map(|s| SeasonDto {
                 number: s.number,
                 episode_count: s.episode_count,
+                name: s.name,
+                overview: s.overview,
+                poster_path: s.poster,
+                air_date: s.air_date,
             })
             .collect(),
+        tagline: details.tagline,
+        runtime: details.runtime,
+        status: details.status,
+        revenue: details.revenue,
+        budget: details.budget,
+        original_language: details.original_language,
+        genres: details
+            .genres
+            .into_iter()
+            .map(|g| GenreDto { id: g.id, name: g.name })
+            .collect(),
+        keywords: details
+            .keywords
+            .into_iter()
+            .map(|k| KeywordDto { id: k.id, name: k.name })
+            .collect(),
+        belongs_to_collection: details.belongs_to_collection.map(|c| CollectionRefDto {
+            id: c.id,
+            name: c.name,
+            poster_path: c.poster,
+            backdrop_path: c.backdrop,
+        }),
+        release_dates: details
+            .release_dates
+            .into_iter()
+            .map(|r| ReleaseDateDto {
+                country: r.country,
+                date: r.date,
+                kind: r.kind,
+                certification: r.certification,
+            })
+            .collect(),
+        content_ratings: details
+            .content_ratings
+            .into_iter()
+            .map(|r| ContentRatingDto {
+                country: r.country,
+                rating: r.rating,
+            })
+            .collect(),
+        number_of_seasons: details.number_of_seasons,
+        number_of_episodes: details.number_of_episodes,
+        episode_run_time: details.episode_run_time,
+        imdb_id: details.media.ids.imdb,
+        tvdb_id: details.media.ids.tvdb,
     }
 }
 
@@ -321,4 +426,22 @@ fn parse_genres(text: &str) -> Vec<u32> {
     text.split(',')
         .filter_map(|s| s.trim().parse().ok())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::testing::call;
+    use axum::http::{Method, StatusCode};
+
+    #[tokio::test]
+    async fn season_route_requires_session() {
+        let (status, _) = call(Method::GET, "/api/discovery/series/1399/season/1").await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn resolve_tv_route_requires_session() {
+        let (status, _) = call(Method::GET, "/api/discovery/tv/resolve/121361").await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
 }

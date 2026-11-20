@@ -5,4 +5,4 @@ pub mod service;
 #[cfg(test)]
 mod service_tests;
 
-pub use service::{DiscoveryItem, DiscoveryParts, DiscoveryService, LibraryState};
+pub use service::{DiscoveryItem, DiscoveryParts, DiscoveryService, LibraryState, TvResolution};

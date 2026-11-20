@@ -8,14 +8,14 @@
 use flasharr_core::{
     domain::media::{ExternalIds, MediaKind, MediaRef},
     ports::{
-        metadata::{CollectionRef, ContentRating, Genre, Keyword, ReleaseDate},
+        metadata::{CollectionRef, ContentRating, EpisodeInfo, Genre, Keyword, ReleaseDate, SeasonDetails},
         MediaDetails, MediaSummary, Page, PageHeader, SeasonInfo,
     },
 };
 
 use super::models::{
-    year_of, AlternativeTitle, Collection, FindResults, MovieDetails, MovieSummary, SeriesDetails,
-    SeriesSummary, Translations,
+    year_of, AlternativeTitle, Collection, Episode, FindResults, MovieDetails, MovieSummary,
+    SeasonDetails as TmdbSeasonDetails, SeriesDetails, SeriesSummary, Translations,
 };
 
 /// The kind of a name field in TMDB JSON: a movie uses `title` and
@@ -294,6 +294,35 @@ pub fn seasons_of(record: &SeriesDetails) -> Vec<SeasonInfo> {
             air_date: clean(season.air_date.as_deref()),
         })
         .collect()
+}
+
+/// One season and its episodes, mapped to the port type (ADR 0016 §2/§7).
+pub fn season_details(record: &TmdbSeasonDetails) -> SeasonDetails {
+    SeasonDetails {
+        season: SeasonInfo {
+            number: record.season_number,
+            episode_count: record.episodes.len() as u32,
+            name: clean(record.name.as_deref()),
+            overview: clean(record.overview.as_deref()),
+            poster: clean(record.poster_path.as_deref()),
+            air_date: None,
+        },
+        episodes: record.episodes.iter().map(episode).collect(),
+    }
+}
+
+/// One episode of a season.
+fn episode(record: &Episode) -> EpisodeInfo {
+    EpisodeInfo {
+        id: record.id,
+        name: record.name.clone().unwrap_or_default(),
+        overview: clean(record.overview.as_deref()),
+        still_path: clean(record.still_path.as_deref()),
+        air_date: clean(record.air_date.as_deref()),
+        episode_number: record.episode_number,
+        season_number: record.season_number,
+        vote_average: record.vote_average,
+    }
 }
 
 /// The ids the `/find` endpoint could map, as `resolve_ids` answers.
