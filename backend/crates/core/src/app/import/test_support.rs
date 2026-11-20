@@ -74,5 +74,7 @@ pub fn acquisition(
         error: None,
         created_at: Timestamp(1),
         updated_at: Timestamp(1),
+        batch_id: None,
+        batch_name: None,
     }
 }

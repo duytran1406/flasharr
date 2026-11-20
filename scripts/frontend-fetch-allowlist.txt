@@ -3,4 +3,3 @@
 1 frontend/src/lib/components/fshare/FshareAddDownloadModal.svelte
 1 frontend/src/lib/components/torbox/TorboxAddDownloadModal.svelte
 1 frontend/src/lib/components/torrents/TorrentAddModal.svelte
-15 frontend/src/lib/stores/downloads.svelte.ts

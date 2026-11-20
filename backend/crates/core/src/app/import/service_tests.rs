@@ -68,6 +68,8 @@ fn acquisition_placing(id: &str) -> Acquisition {
         error: None,
         created_at: now,
         updated_at: now,
+        batch_id: None,
+        batch_name: None,
     }
 }
 

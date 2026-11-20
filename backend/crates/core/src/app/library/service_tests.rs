@@ -103,6 +103,8 @@ async fn movies_list_shows_the_acquisition_in_flight() {
         error: None,
         created_at: at(1000),
         updated_at: at(1000),
+        batch_id: None,
+        batch_name: None,
     };
     repo.insert(&acq).await.unwrap();
     let items = service(manager, repo, 2000)
@@ -145,6 +147,8 @@ async fn a_finished_download_is_not_in_flight() {
         error: None,
         created_at: at(1000),
         updated_at: at(1000),
+        batch_id: None,
+        batch_name: None,
     };
     acq.state = AcquisitionState::Completed;
     repo.insert(&acq).await.unwrap();

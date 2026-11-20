@@ -14,7 +14,7 @@ class AccountStore {
         });
     }
 
-    fetch() {
+    load() {
         return settingsStore.fetchAccounts();
     }
 

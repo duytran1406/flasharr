@@ -161,7 +161,7 @@
       await settingsStore.fetchSettings();
     } catch {}
     try {
-      await accountStore.fetch();
+      await accountStore.load();
       if (!accountStore.isVip && !sessionStorage.getItem('vip-warn-dismissed')) {
         showAccountWarn = true;
       }

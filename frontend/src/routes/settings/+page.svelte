@@ -328,7 +328,7 @@
   }
 
   async function reloadAccounts() {
-    await Promise.all([accountStore.fetch(), loadTorBoxAccount()]);
+    await Promise.all([accountStore.load(), loadTorBoxAccount()]);
   }
 
   // ── Form state mirrored from the stores ──
@@ -544,19 +544,9 @@
 
   async function refreshSingleFolder(folderUrl: string): Promise<string | null> {
     try {
-      const response = await fetch('/api/folder-source/refresh', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ folder_url: folderUrl }),
-      });
-      const body = await response.json().catch(() => null);
-      if (!response.ok || body?.success !== true)
-        return body?.message || 'Folder refresh could not be started';
-      refreshModalOpen = false;
-      cacheModalOpen = true;
-      await fetchFolderCacheStatus();
-      toasts.success(body.message || 'Folder refresh started');
-      return null;
+      // v2 has no per-folder refresh endpoint; stub with "not available"
+      toasts.error('Folder refresh is not available in this build.');
+      return 'Folder refresh is not available in this build.';
     } catch {
       return 'Network error — could not reach server';
     }
@@ -726,7 +716,7 @@
           libraryOverview = overview;
         }),
         systemStore.fetchFolderSourceConfig(),
-        accountStore.fetch(),
+        accountStore.load(),
         loadTorBoxAccount(),
         systemStore.fetchMetadataProviders(),
         systemStore.fetchSystemHealth(),
