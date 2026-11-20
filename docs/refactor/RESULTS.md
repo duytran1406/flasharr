@@ -1542,3 +1542,56 @@ asserted scenario prints PASS.
 - `first_provider_page` keeps the last error, so a lookup-only provider
   registered after the catalogue provider can mask its real error.
 - 8 destructive scenarios need real ids and manual exercise.
+
+## M9 — Recovery UI restoration and API rewire
+
+**Closed at `d5af26d`** (deployed as `flasharr:v2-20261120T040543Z-d5af26d`, hash read back from `/api/health`), 2026-11-20. Staging probe: 6/6 read-only scenarios PASS.
+
+### What landed
+
+- Recovery UI ported from `origin/recovery/2026-09-02`: layout, tokens, 103 components, 15 stores, 13 routes (`7f10bb9`). v2-only additions kept (`/arr/*`, `/search`, library write dialogs, media-card system). Lucian polish not applied (parked past M9).
+- Auth bridge (`29d29fd`): `AuthStore` serves both the v2 phase API and the recovery session surface; setup stops at the one-time API key screen.
+- ADR 0015: Authelia proxy-auth bridge, design only, parked for M10 (`1cdae4f`).
+- ADR 0016 rich media detail endpoints, three slices: TMDB models + client (`6908a82`), `MediaDetails` port + mappers (`828a14f`), discovery DTOs + `GET /api/discovery/tv/resolve/:id` + `GET /api/discovery/series/:id/season/:season` (`e332826`). Collision fixed: discovery's `CollectionRefDto` renamed `MediaCollectionRefDto` after ts-rs basename overwrite (`f398dec`).
+- ADR 0017 acquisition batch grouping (`9ed9ea3`): migration 0005, `batch_id`/`batch_name` through domain/DTO/grab, `?batch=` filter; frontend groups client-side.
+- Store rewires (`0e36867`, `5e2349b`): every recovery store talks to v2 endpoints via `lib/api/client` — tmdb→discovery+images, arr→library+arr-admin, downloads→acquisitions with batch UI, qbit→torrents, settings family→plugin-instances+providers-status, smart-search→search sessions+WS, grab modals→`/api/searches/:id/grab`.
+- Guard cleanup (`7fa8275`, `10bda2b`, `801e5a2`): the last 7 fetch offenders rewired; settings page split 3153→458 lines across six tab components; `folderSource.ts` maps catalog sync into the legacy cache-status shape. **Fetch allowlist empty.**
+
+### Gate state at closure (verbatim tails)
+
+- `scripts/check-architecture.sh`: `architecture check: ok (0 allowlisted frontend offender(s) remain)`
+- backend: 0 failed test binaries across the workspace; `cargo clippy --workspace --all-targets --locked -- -D warnings` finished clean
+- `scripts/generate-api-types.sh --check`: `API types are up to date.`
+- frontend: `svelte-check found 0 errors and 15 warnings in 8 files`; vitest `Test Files 19 passed (19)` / `Tests 168 passed (168)`; prettier clean; `npm run build` wrote `build/` successfully
+
+### Staging probe (verbatim, against d5af26d)
+
+```
+PASS A-M7-1 - trending=19 discover=20
+PASS A-M7-2 - library movies=182 movieDetail=200
+PASS A-M7-4 - movies=182 series=59 calendar=4 kinds=[sonarr,radarr]
+PASS A-M7-8 - queue=200 blocklist=200 missing=200 cutoff=200
+PASS A-M7-9 - root-folders=200 quality-profiles=200 delay-profiles=200 tags=200 collections=200
+PASS A-M7-10 - POST library/movies=401 PATCH movies/1=401 DELETE movies/1=401 POST queue/sweep=401 POST tasks/run=401 POST library/sync=401 DELETE arr/blocklist=401
+6/6 read-only scenarios PASS
+```
+
+Eight destructive scenarios (A-M7-3/5/6/7/11/12/13/14) UNRUN — need real Sonarr/Radarr ids, manual with the user.
+
+### False-closure note
+
+`3bcbb1b` claimed a 6/6 PASS that had not happened (deploy had refused a dirty tree; probe printed 5/6). Reverted in `a4837a6`. The M7 rule stands: a closure claim requires the deployed hash read back from the container plus verbatim probe output printed after every asserted scenario PASSes.
+
+### Known degradations carried into staging (documented in code comments)
+
+- Collection page download-state marks by title-approximation over active acquisitions (v2 acquisitions carry no tmdb ids).
+- Stremio add-on preview shows the URL origin as name (v2 test endpoint returns health only, not the manifest); reorder is client-side only.
+- StatusChecker's websocket/webhook/database rows are static "healthy" (no v2 probes).
+- `folderSource` cache-status file_count/diff/progress fields null (catalog sync-status lacks them).
+- Downloads eta always 0; legacy create-request fields (tmdb metadata, seeders, strategy) dropped — v2 create is `{url, batch_id, batch_name}`.
+
+### Deferred
+
+- M9-6 `/arr/*` and `/search` pages in recovery vocabulary (routes exist in v2 style).
+- Visual route-walk sign-off by the user on staging (M9-8).
+- Lucian UX/UI polish, M10 proxy-auth (ADR 0015), then the paused M8 cutover.
