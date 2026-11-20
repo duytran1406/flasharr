@@ -3,4 +3,4 @@
 /**
  * One season of a series detail.
  */
-export type SeasonDto = { number: number, episode_count: number, };
+export type SeasonDto = { number: number, episode_count: number, name: string | null, overview: string | null, poster_path: string | null, air_date: string | null, };

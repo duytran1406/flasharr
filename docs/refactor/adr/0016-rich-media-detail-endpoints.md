@@ -61,6 +61,10 @@ with `episodes: Vec<Episode>` where `Episode` has `id`, `name`,
 `overview`, `still_path`, `air_date`, `episode_number`, `season_number`,
 `vote_average`.
 
+The port-level `MetadataProvider::season_details` method and its `SeasonDetails`/
+`EpisodeInfo` return types are covered by this ADR (per ADR 0008's rule for new
+port methods): it has a default `Unavailable` body so only TMDB implements it.
+
 ### 3. Extend append_to_response
 
 | Endpoint | Current | New |

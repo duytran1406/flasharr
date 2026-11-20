@@ -10,7 +10,7 @@ use crate::http::{
     dto::discovery::{
         CollectionHeaderDto, ContentRatingDto, DiscoveryCalendarDto, DiscoveryDetailDto,
         DiscoveryEpisodeDto, DiscoveryItemDto, DiscoveryPageDto, DiscoverySeasonDetailDto,
-        GenreDto, KeywordDto, CollectionRefDto, ReleaseDateDto, SeasonDto, TvResolutionDto,
+        GenreDto, KeywordDto, MediaCollectionRefDto, ReleaseDateDto, SeasonDto, TvResolutionDto,
     },
     error::ApiError,
     extract::{ApiPath, ApiQuery},
@@ -390,7 +390,7 @@ fn detail_to_dto(
             .into_iter()
             .map(|k| KeywordDto { id: k.id, name: k.name })
             .collect(),
-        belongs_to_collection: details.belongs_to_collection.map(|c| CollectionRefDto {
+        belongs_to_collection: details.belongs_to_collection.map(|c| MediaCollectionRefDto {
             id: c.id,
             name: c.name,
             poster_path: c.poster,

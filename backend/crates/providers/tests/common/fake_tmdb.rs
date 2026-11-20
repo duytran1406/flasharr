@@ -19,6 +19,7 @@ const SEARCH_GOT: &str = include_str!("../fixtures/tmdb/search_got.json");
 const FIND_TVDB: &str = include_str!("../fixtures/tmdb/find_tvdb_121361.json");
 const FIND_IMDB: &str = include_str!("../fixtures/tmdb/find_imdb_fight_club.json");
 const FIND_SERIES_BY_IMDB: &str = include_str!("../fixtures/tmdb/find_series_by_imdb.json");
+const SEASON_1399_1: &str = include_str!("../fixtures/tmdb/season_1399_1.json");
 
 /// Starts a fake TMDB on a random port and returns its base URL.
 pub async fn start() -> String {
@@ -27,6 +28,7 @@ pub async fn start() -> String {
     let app = Router::new()
         .route("/movie/:id", get(movie_details))
         .route("/tv/:id", get(series_details))
+        .route("/tv/:id/season/:season", get(season_details))
         .route("/search/:kind", get(search))
         .route("/find/:id", get(find))
         .route("/trending/:kind/:window", get(trending));
@@ -47,6 +49,16 @@ async fn movie_details(Path(id): Path<u32>) -> impl IntoResponse {
 async fn series_details(Path(id): Path<u32>) -> impl IntoResponse {
     if id == 1399 {
         (StatusCode::OK, SERIES_1399).into_response()
+    } else {
+        StatusCode::NOT_FOUND.into_response()
+    }
+}
+
+async fn season_details(
+    Path((id, season)): Path<(u32, u32)>,
+) -> impl IntoResponse {
+    if id == 1399 && season == 1 {
+        (StatusCode::OK, SEASON_1399_1).into_response()
     } else {
         StatusCode::NOT_FOUND.into_response()
     }

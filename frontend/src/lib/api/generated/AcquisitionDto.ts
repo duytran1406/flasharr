@@ -23,4 +23,13 @@ step_total: number,
  * Why the step before the current one was abandoned, when this step is a
  * fallback (A-M4-4: "the list shows which step failed and why").
  */
-fallback_reason: string | null, };
+fallback_reason: string | null, 
+/**
+ * Groups acquisitions created by one bulk request; absent for a single
+ * title grabbed on its own (ADR 0017).
+ */
+batch_id: string | null, 
+/**
+ * Display name of the batch, as the client named it at create time.
+ */
+batch_name: string | null, };

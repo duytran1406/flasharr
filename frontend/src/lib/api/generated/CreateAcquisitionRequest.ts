@@ -7,4 +7,13 @@ export type CreateAcquisitionRequest = {
 /**
  * A link to a file on a host one of the configured accounts handles.
  */
-url: string, };
+url: string, 
+/**
+ * Groups this acquisition with others from the same bulk request. A
+ * client-generated string, opaque to the server (ADR 0017).
+ */
+batch_id: string | null, 
+/**
+ * Display name of the batch. A name without a `batch_id` is refused.
+ */
+batch_name: string | null, };

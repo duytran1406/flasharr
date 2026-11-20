@@ -13,4 +13,13 @@ candidate: string,
  * Preferred path: `cached` or `torrent_client`. When absent, use the
  * candidate's cache state. Ignored for non-torrent locators.
  */
-path: GrabPathDto | null, };
+path: GrabPathDto | null, 
+/**
+ * Joins this grab to a batch (ADR 0017). A client-generated string,
+ * opaque to the server.
+ */
+batch_id: string | null, 
+/**
+ * Display name of the batch. A name without a `batch_id` is refused.
+ */
+batch_name: string | null, };

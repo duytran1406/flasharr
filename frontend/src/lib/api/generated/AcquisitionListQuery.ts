@@ -25,4 +25,8 @@ sort: string | null,
 /**
  * 1 to 200; 50 when absent.
  */
-limit: number | null, cursor: string | null, };
+limit: number | null, cursor: string | null, 
+/**
+ * Narrows to one batch id (ADR 0017); absent means all rows.
+ */
+batch: string | null, };

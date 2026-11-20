@@ -28,7 +28,7 @@ pub struct KeywordDto {
 /// A reference to a collection a movie belongs to.
 #[derive(Debug, Clone, Serialize, TS)]
 #[ts(export)]
-pub struct CollectionRefDto {
+pub struct MediaCollectionRefDto {
     pub id: u32,
     pub name: Option<String>,
     pub poster_path: Option<String>,
@@ -193,7 +193,7 @@ pub struct DiscoveryDetailDto {
     pub original_language: Option<String>,
     pub genres: Vec<GenreDto>,
     pub keywords: Vec<KeywordDto>,
-    pub belongs_to_collection: Option<CollectionRefDto>,
+    pub belongs_to_collection: Option<MediaCollectionRefDto>,
     pub release_dates: Vec<ReleaseDateDto>,
     pub content_ratings: Vec<ContentRatingDto>,
     pub number_of_seasons: Option<u32>,
