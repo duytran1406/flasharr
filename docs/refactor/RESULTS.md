@@ -1656,3 +1656,20 @@ Gate: `cargo test -p flasharr-engine` 59 pass; workspace 0 failed; clippy -D war
 - Global speed limit holds under concurrent segments (64 KiB @ 32 KiB/s across 4 connections takes ≥1.5 s, test-timed).
 
 Gate: `cargo test -p flasharr-engine` 73 pass; workspace 0 failed; clippy clean; architecture ok.
+
+### T-B1 — rqbit spike: ADOPTED (branch `v2-m11-b1`)
+
+Decision gate per the plan. Dependency added to the engine: `librqbit = { version = "9.1.0", default-features = false, features = ["default-tls"] }`.
+
+**Correction to ADR-0018 and the M11 plan:** the library is `librqbit` (Apache-2.0), not "rqbit, MIT" — `rqbit` on crates.io is the binary facade. Licence remains permissive; ADR-0018 wording updated below in T-B2. Test also uses `tempfile` and `tokio-util` (already workspace deps).
+
+Spike scenario (tests/bt_spike.rs, local seeder + leecher sessions, no DHT/trackers, initial-peers dialing):
+1. create_torrent from a 512 KiB fixture; seeder session serves it.
+2. Leecher adds by magnet with `paused: true` → metadata round-trip resolves 1 file.
+3. Unpause → `wait_until_completed` within 60 s → bytes match fixture exactly.
+4. Controlled shutdown via cancellation token.
+5. Restarted session re-adds the magnet → `wait_until_completed` verifies from piece storage without re-downloading.
+
+All five legs PASS in 0.52 s. **rqbit/librqbit adopted for T-B2; libtorrent fallback not needed.**
+
+Gate: `cargo test -p flasharr-engine --test bt_spike` PASS; full engine suite 73 pass; clippy -D warnings clean.
