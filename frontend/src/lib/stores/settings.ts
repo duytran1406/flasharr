@@ -11,6 +11,7 @@ import { get, post, put, del } from '$lib/api/client';
 import type { PluginInstanceDto } from '$lib/api/generated/PluginInstanceDto';
 import type { CreatePluginInstance } from '$lib/api/generated/CreatePluginInstance';
 import type { UpdatePluginInstance } from '$lib/api/generated/UpdatePluginInstance';
+import type { ProviderStatusDto } from '$lib/api/generated/ProviderStatusDto';
 
 export interface Settings {
   download_path: string;
@@ -46,10 +47,54 @@ interface SettingsStoreState {
   saveStatus: 'idle' | 'saving' | 'saved' | 'error';
 }
 
-function accountFromInstance(inst: PluginInstanceDto): FshareAccount {
+function accountFromInstance(
+  inst: PluginInstanceDto,
+  statuses: ProviderStatusDto[],
+): FshareAccount {
+  // Match by plugin + name (the instance id is the plugin instance id).
+  const status = statuses.find(
+    (s) => s.plugin === 'fshare' && s.name === inst.name && s.enabled,
+  );
+  const message = status?.last_check?.message ?? '';
+
+  // Parse the health message from backend/crates/providers/src/fshare/health.rs:
+  // "VIP account, VIP until 2026-12-31" → rank=VIP, valid_until=<ts>
+  // "Member account (VIP)" → rank=VIP, no date
+  // "Free account, not VIP..." → rank=Free
+  // "Logged in through the Fshare website..." → rank=Web (no details)
+  const isVip = /\bVIP\b/i.test(message) || /\bPremium\b/i.test(message);
+  const isFree = /\bFree\b/i.test(message);
+  const isWeb = /\bwebsite\b/i.test(message);
+
+  let rank = '';
+  let valid_until = 0;
+
+  if (isVip) {
+    rank = 'VIP';
+    // "VIP until 2026-12-31" → parse the date.
+    const dateMatch = message.match(/until\s+(\d{4}-\d{2}-\d{2})/i);
+    if (dateMatch) {
+      const ts = Date.parse(dateMatch[1]);
+      if (!isNaN(ts)) valid_until = Math.floor(ts / 1000);
+    }
+  } else if (isFree) {
+    rank = 'Free';
+  } else if (isWeb) {
+    rank = 'Web';
+  } else if (status?.last_check?.healthy) {
+    // Health check passed but message didn't match known patterns.
+    rank = 'Verified';
+  } else if (status?.last_check) {
+    // Health check failed; leave rank empty so the UI shows UNVERIFIED.
+    rank = '';
+  }
+
   return {
     email: String(inst.settings.email ?? ''),
-    rank: '', valid_until: 0, quota_used: 0, quota_total: 0,
+    rank,
+    valid_until,
+    quota_used: 0,
+    quota_total: 0,
     is_active: inst.enabled,
   };
 }
@@ -111,10 +156,15 @@ function createSettingsStore() {
 
   async function fetchAccounts(): Promise<void> {
     try {
-      const instances = await get<PluginInstanceDto[]>('/api/plugin-instances');
+      const [instances, statuses] = await Promise.all([
+        get<PluginInstanceDto[]>('/api/plugin-instances'),
+        get<ProviderStatusDto[]>('/api/providers/status'),
+      ]);
       update((state) => ({
         ...state,
-        accounts: instances.filter((i) => i.plugin === 'fshare').map(accountFromInstance),
+        accounts: instances
+          .filter((i) => i.plugin === 'fshare')
+          .map((i) => accountFromInstance(i, statuses)),
       }));
     } catch {
       // keep current accounts
@@ -173,9 +223,15 @@ function createSettingsStore() {
 
   async function hasAccounts(): Promise<boolean> {
     try {
-      const instances = await get<PluginInstanceDto[]>('/api/plugin-instances');
+      const [instances, statuses] = await Promise.all([
+        get<PluginInstanceDto[]>('/api/plugin-instances'),
+        get<ProviderStatusDto[]>('/api/providers/status'),
+      ]);
       const accounts = instances.filter((i) => i.plugin === 'fshare');
-      update((state) => ({ ...state, accounts: accounts.map(accountFromInstance) }));
+      update((state) => ({
+        ...state,
+        accounts: accounts.map((i) => accountFromInstance(i, statuses)),
+      }));
       return accounts.length > 0;
     } catch {
       return false;
