@@ -369,6 +369,43 @@ async fn a_deleted_account_fails_the_download_with_a_clear_message() {
 }
 
 #[tokio::test]
+async fn a_native_torrent_step_needs_no_link_resolver() {
+    let harness = Harness::new();
+    let id = harness.create().await.id;
+    let mut stored = harness.get(&id).await;
+    stored.locator = crate::domain::locator::Locator::Torrent {
+        info_hash: None,
+        source: crate::domain::locator::TorrentSource::Magnet {
+            uri: crate::domain::locator::SensitiveUrl::new("magnet:?xt=urn:btih:abc"),
+        },
+    };
+    stored.plan = Plan::new(vec![Executor::Engine {
+        client: ClientId::new(ENGINE).unwrap(),
+        resolver: ProviderId::new("engine").unwrap(),
+        transport: Transport::NativeTorrent,
+    }])
+    .unwrap();
+    harness
+        .repo
+        .save_if_state(&stored, S::Queued)
+        .await
+        .unwrap();
+    // No resolver will answer; the native step must go straight to the client.
+    harness.providers.set_resolvers(Vec::new());
+
+    harness.supervisor.advance(&id).await.unwrap();
+
+    let after = harness.get(&id).await;
+    assert_eq!(after.state, S::Downloading);
+    assert_eq!(harness.resolver.resolve_calls.count(), 0);
+    assert_eq!(harness.client.submit_calls.count(), 1);
+    assert!(matches!(
+        harness.client.submit_calls.last().unwrap().payload,
+        JobPayload::Torrent(_)
+    ));
+}
+
+#[tokio::test]
 async fn an_unavailable_step_hands_over_to_the_next_one_and_releases_the_remote_item() {
     let harness = Harness::new();
     let second = Arc::new(FakeDownloadClient::new(ClientId::new("client-2").unwrap()));
@@ -383,7 +420,7 @@ async fn an_unavailable_step_hands_over_to_the_next_one_and_releases_the_remote_
             client: ClientId::new(ENGINE).unwrap(),
             resolver: ProviderId::new(RESOLVER).unwrap(),
             transport: Transport::Http,
-    },
+        },
         Executor::External {
             client: ClientId::new("client-2").unwrap(),
         },
@@ -452,7 +489,7 @@ async fn torrent_resolver_auth_advances_and_reports_unhealthy() {
             client: ClientId::new(ENGINE).unwrap(),
             resolver: ProviderId::new(RESOLVER).unwrap(),
             transport: Transport::Http,
-    },
+        },
         Executor::External {
             client: ClientId::new("client-2").unwrap(),
         },
@@ -523,7 +560,7 @@ async fn old_client_events_cannot_finish_a_fallback_step() {
             client: ClientId::new("old-client").unwrap(),
             resolver: ProviderId::new(RESOLVER).unwrap(),
             transport: Transport::Http,
-    },
+        },
         Executor::External {
             client: ClientId::new(ENGINE).unwrap(),
         },

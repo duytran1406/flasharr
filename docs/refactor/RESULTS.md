@@ -1699,3 +1699,23 @@ cargo test --workspace: 27 suites ok, 0 failed (incl. 4 migration tests, 11 plan
 cargo clippy --workspace --all-targets --locked -- -D warnings: Finished dev profile, 0 errors
 scripts/check-architecture.sh: architecture check: ok (0 allowlisted frontend offender(s) remain)
 ```
+
+### T-D — frontend download page + settings (branch `v2-m11-d`)
+
+- Download page now shows acquisitions only: removed the qBittorrent/torrent row bridge from `stores/downloads.svelte.ts` (dead `torrentRows`/`torrentList` and the `UnifiedTorrentRow` import), removed torrent merge rows/context actions from the page, table, mobile view and context menu. Default filter is `ALL` over acquisitions (Flasharr-sourced), not `direct` (which hid native-torrent acquisitions). The `/torrents` route and its health/sync views are untouched.
+- No frontend code calls `sync/maindata`; that shape lives only in the qBittorrent sync poller for the torrents page. The acquisition path now reads only the acquisition API and WS topic.
+- Added `auto_speed_up: bool` (default false, stored for the UI; activation deferred per ADR-0018) to `DownloadSettings`, plus `segments_per_file`/`max_reassign_kib` were already there. Settings UI now exposes all three, validates their ranges, and the settings store actually round-trips them (previously any save reset them to hardcoded defaults).
+- New `frontend/src/lib/stores/system.test.ts` proves read/write round-trip of the three fields. No DTO changed (the downloads settings route is `Json<Value>`), so no API type regeneration.
+- Fixed a T-C follow-up bug found in review: `Supervisor::prepare` treated every `Engine` step as resolver-backed HTTP, so a native-torrent plan with no matching resolver failed before submission. It now dispatches on `Transport`; new supervisor test covers it. Migration rows keep the client's exact hash case in `remote_id` and scope fallback ids by client instance.
+
+Assumptions: no new DTO; existing pre-`v2` rustfmt drift blocks `scripts/check-all.sh --frontend`'s fmt step in ~30 untouched files (recorded in T-A0), so the task's gate is the three frontend commands plus backend workspace/clippy/architecture.
+
+Gate:
+```
+npm run check: 0 errors (23 pre-existing warnings)
+npm test: 19 files, 168 tests passed (incl. 2 new settings tests)
+npm run build: @sveltejs/adapter-static wrote site, done
+cargo test --workspace -- --test-threads=1: 27 suites ok
+cargo clippy --workspace --all-targets --locked -- -D warnings: clean
+scripts/check-architecture.sh: ok
+```

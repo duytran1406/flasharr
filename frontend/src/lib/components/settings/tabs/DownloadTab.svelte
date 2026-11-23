@@ -7,14 +7,27 @@
     initialDirectory: string;
     initialConcurrency: number;
     initialSegments: number;
+    initialReassign: number;
+    initialAutoSpeedUp: boolean;
   }
-  let { initialDirectory, initialConcurrency, initialSegments }: Props = $props();
+  let {
+    initialDirectory,
+    initialConcurrency,
+    initialSegments,
+    initialReassign,
+    initialAutoSpeedUp,
+  }: Props = $props();
 
   let downloadPath = $state(initialDirectory);
   let concurrency = $state(initialConcurrency);
-  let segmentsPerDownload = $state(initialSegments);
+  let segmentsPerFile = $state(initialSegments);
+  let maxReassignKib = $state(initialReassign);
+  let autoSpeedUp = $state(initialAutoSpeedUp);
   let savedDownloadPath = $state(initialDirectory);
   let savedConcurrency = $state(initialConcurrency);
+  let savedSegments = $state(initialSegments);
+  let savedReassign = $state(initialReassign);
+  let savedAutoSpeedUp = $state(initialAutoSpeedUp);
   let downloadMessage = $state('');
   let savingDownload = $state(false);
   let downloadError = $state('');
@@ -56,6 +69,14 @@
     if (!downloadPath.trim().startsWith('/')) return 'Download path must be absolute.';
     if (!Number.isInteger(Number(concurrency)) || concurrency < 1 || concurrency > 10)
       return 'Concurrency must be between 1 and 10.';
+    if (!Number.isInteger(Number(segmentsPerFile)) || segmentsPerFile < 1 || segmentsPerFile > 16)
+      return 'Connections per file must be between 1 and 16.';
+    if (
+      !Number.isInteger(Number(maxReassignKib)) ||
+      maxReassignKib < 64 ||
+      maxReassignKib > 65536
+    )
+      return 'Reassignment floor must be between 64 and 65536 KiB.';
     return '';
   }
 
@@ -67,7 +88,9 @@
     const result = await systemStore.saveDownloadSettings({
       directory: downloadPath.trim(),
       max_concurrent: Number(concurrency),
-      segments_per_download: segmentsPerDownload,
+      segments_per_file: Number(segmentsPerFile),
+      max_reassign_kib: Number(maxReassignKib),
+      auto_speed_up: autoSpeedUp,
     });
     savingDownload = false;
     if (!result.success) {
@@ -77,6 +100,9 @@
     downloadPath = downloadPath.trim();
     savedDownloadPath = downloadPath;
     savedConcurrency = concurrency;
+    savedSegments = segmentsPerFile;
+    savedReassign = maxReassignKib;
+    savedAutoSpeedUp = autoSpeedUp;
     downloadMessage = result.message || 'Download configuration saved.';
   }
 </script>
@@ -136,6 +162,36 @@
         </div>
       </div>
     </div>
+    <div class="dl-section dl-section--conc dl-section--sep">
+      <label class="dl-path-field" for="b-dl-segments"
+        ><span class="dl-path-label">CONNECTIONS PER FILE</span
+        ><input
+          id="b-dl-segments"
+          class="dl-path-input"
+          type="number"
+          min="1"
+          max="16"
+          bind:value={segmentsPerFile}
+          aria-invalid={!!downloadError}
+        /></label
+      >
+      <label class="dl-path-field" for="b-dl-reassign"
+        ><span class="dl-path-label">REASSIGN FLOOR (KiB)</span
+        ><input
+          id="b-dl-reassign"
+          class="dl-path-input"
+          type="number"
+          min="64"
+          max="65536"
+          bind:value={maxReassignKib}
+          aria-invalid={!!downloadError}
+        /></label
+      >
+      <label class="dl-path-field" for="b-dl-autospeed"
+        ><span class="dl-path-label">AUTO SPEED UP (DEFERRED)</span
+        ><input id="b-dl-autospeed" type="checkbox" bind:checked={autoSpeedUp} /></label
+      >
+    </div>
     {#if downloadError}
       <p class="settings-result error" role="alert">{downloadError}</p>
     {:else if downloadMessage}
@@ -148,7 +204,11 @@
         width="100%"
         loading={savingDownload}
         disabled={savingDownload ||
-          (downloadPath === savedDownloadPath && concurrency === savedConcurrency)}
+          (downloadPath === savedDownloadPath &&
+            concurrency === savedConcurrency &&
+            segmentsPerFile === savedSegments &&
+            maxReassignKib === savedReassign &&
+            autoSpeedUp === savedAutoSpeedUp)}
         onclick={saveDownloadConfig}>APPLY</Button
       >
     </div>

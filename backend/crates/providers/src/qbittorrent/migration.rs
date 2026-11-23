@@ -20,12 +20,7 @@ use flasharr_core::{
     ports::{AcquisitionRepo, Clock},
 };
 
-use super::{
-    client::FLASHARR_TAG,
-    download_client::acquisition_from_tags,
-    models::Torrent,
-    state,
-};
+use super::{client::FLASHARR_TAG, download_client::acquisition_from_tags, models::Torrent, state};
 
 /// Setting this to `1` runs the import at boot (ADR-0018's cutover flag).
 pub const MIGRATE_VAR: &str = "FLASHARR_MIGRATE_QBITTORRENT";
@@ -91,7 +86,9 @@ pub fn row_for(
     // original download did, not what this reader can attest to.
     if let Some(step) = plan.current_mut() {
         if !state.is_finished() {
-            step.remote_id = Some(torrent.hash.to_ascii_lowercase());
+            // Keep the hash exactly as the client reports it: client events
+            // match `remote_id` by string equality.
+            step.remote_id = Some(torrent.hash.clone());
         }
     }
     Some(Acquisition {
@@ -135,8 +132,11 @@ pub fn rows_for(
     let mut skipped = 0;
     for torrent in torrents {
         let id = acquisition_from_tags(&torrent.tags).or_else(|| {
+            // The client id scopes the fallback, so two instances carrying the
+            // same hash get two rows instead of one silently dropped.
             flasharr_core::domain::ids::AcquisitionId::new(format!(
-                "qbit-{}",
+                "qbit-{}:{}",
+                client.as_str(),
                 torrent.hash.to_ascii_lowercase()
             ))
             .ok()

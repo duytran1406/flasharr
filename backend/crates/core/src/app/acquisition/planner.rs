@@ -36,7 +36,7 @@ pub fn plan_for(
         Locator::DebridItem { .. } => {
             return Err(CoreError::unavailable(
                 "Items that already live on a debrid service cannot be fetched yet.",
-            ))
+            ));
         }
     };
     Plan::new(executors)
@@ -191,7 +191,7 @@ mod tests {
                 client: ClientId::new("engine").unwrap(),
                 resolver: ProviderId::new("host-b").unwrap(),
                 transport: Transport::Http,
-    }
+            }
         );
     }
 
@@ -224,7 +224,8 @@ mod tests {
                 uri: SensitiveUrl::new("magnet:?xt=urn:btih:x"),
             },
         };
-        let only_http = FixedProviders::new(Vec::new(), vec![http_only() as Arc<dyn DownloadClient>]);
+        let only_http =
+            FixedProviders::new(Vec::new(), vec![http_only() as Arc<dyn DownloadClient>]);
         assert!(plan_for(&torrent, None, &only_http).is_err());
 
         // A client that takes both links and torrents is the engine: native.

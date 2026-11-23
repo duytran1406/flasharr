@@ -21,8 +21,6 @@ import {
   removeFromBatchItemCache,
   upsertBatchItemCache,
 } from '$lib/components/downloads/mediaQueue';
-import type { UnifiedTorrentRow } from './qbitReducer';
-import { qbitStore } from './qbit.svelte';
 import { toasts } from './toasts';
 
 /**
@@ -172,9 +170,6 @@ export interface DisplayRowRef {
   id: string;
 }
 
-/** Unmanaged qBittorrent torrent row shown in the downloads queue. */
-export type DownloadTorrentRow = UnifiedTorrentRow;
-
 /**
  * Database-sourced status counts (for filter dropdown)
  */
@@ -313,8 +308,6 @@ export interface DownloadStoreState {
   batches: Map<string, BatchSummary>;
   /** Expanded batch items keyed `"<batch_id>|<sourceFilter>"` */
   batchItems: Map<string, DownloadTask[]>;
-  /** Unmanaged qBittorrent torrents keyed `"<instance_id>:<hash>"` */
-  torrentRows: Map<string, UnifiedTorrentRow>;
   displayRows: DisplayRowRef[];
   stats: EngineStats;
   statusCounts: StatusCounts;
@@ -533,8 +526,6 @@ class DownloadStore {
   batches = $state<Map<string, BatchSummary>>(new Map());
   /** Cache of expanded batch items, keyed `"<batch_id>|<sourceFilter>"` */
   batchItems = $state<Map<string, DownloadTask[]>>(new Map());
-  /** Unmanaged qBittorrent torrents (read-only from qbitStore) */
-  torrentRows = $state<Map<string, UnifiedTorrentRow>>(new Map());
   /** Row order: batches first, then standalone */
   displayRows = $state<DisplayRowRef[]>([]);
   stats = $state<EngineStats>({
@@ -563,7 +554,7 @@ class DownloadStore {
     sortBy: 'added',
     sortDir: 'desc',
     statusFilter: null,
-    sourceFilter: 'direct',
+    sourceFilter: 'ALL',
   });
   loading = $state<boolean>(false);
   error = $state<string | null>(null);
@@ -577,7 +568,6 @@ class DownloadStore {
       downloads: this.downloads,
       batches: this.batches,
       batchItems: this.batchItems,
-      torrentRows: this.torrentRows,
       displayRows: this.displayRows,
       stats: this.stats,
       statusCounts: this.statusCounts,
@@ -610,9 +600,6 @@ class DownloadStore {
       (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
     ),
   );
-
-  /** Unmanaged torrents (newest first) — read-only from qbitStore */
-  torrentList: UnifiedTorrentRow[] = $derived.by(() => qbitStore.torrentList);
 
   /** Active downloads */
   activeDownloadsList: DownloadTask[] = $derived.by(() =>
