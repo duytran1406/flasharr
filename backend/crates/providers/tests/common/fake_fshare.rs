@@ -37,6 +37,9 @@ const WEB_DOWNLOAD_HTML: &str = include_str!("../fixtures/fshare/web_download.ht
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ApiLogin {
     Ok,
+    /// Returns HTTP 400 with a valid login body (code 200). Fshare does this
+    /// in production; the legacy code ignored the status and parsed the body.
+    OkWithBadStatus,
     Refuse,
     RedirectSameOrigin,
     /// Redirect to another origin (the URL is set in [`Behaviour::other_origin`]).
@@ -190,6 +193,19 @@ async fn api_login(
     let email = body["user_email"].as_str().unwrap_or_default().to_owned();
     match fake.behaviour().api_login {
         ApiLogin::Ok => login_ok_for(&email),
+        ApiLogin::OkWithBadStatus => {
+            let session = session_for(&email);
+            let token = token_for(&email);
+            let body = LOGIN_OK
+                .replace("SESSION-PLACEHOLDER", &session)
+                .replace("TOKEN-PLACEHOLDER", &token);
+            (
+                StatusCode::BAD_REQUEST,
+                [(header::CONTENT_TYPE, "application/json")],
+                body,
+            )
+                .into_response()
+        }
         ApiLogin::Refuse => json_text(LOGIN_REFUSED),
         ApiLogin::RedirectSameOrigin => (
             StatusCode::TEMPORARY_REDIRECT,

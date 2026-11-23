@@ -151,9 +151,11 @@ impl FshareClient {
                 client.post(target).json(&body)
             })
             .await?;
-        if !response.status().is_success() {
-            return Err(errors::from_status("login", &response));
-        }
+        // Fshare's login endpoint returns HTTP 400 even on a successful login
+        // (the body carries `code: 200` with valid credentials). The legacy
+        // code ignored the HTTP status and checked only the JSON `code` field;
+        // rejecting on status alone broke every API login and forced the web
+        // fallback, which cannot read account details.
         let data: LoginResponse = read_json(response, "login").await?;
         if !is_ok_code(&data.code) {
             return Err(errors::login_refused(data.msg.as_deref()));
