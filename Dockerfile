@@ -40,7 +40,7 @@ ARG VERSION
 ARG BUILD_DATE
 ARG VCS_REF
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/build/target \
+    --mount=type=cache,id=flasharr-target-bookworm,target=/build/target \
     VCS_REF="${VCS_REF:-unknown}" BUILD_DATE="${BUILD_DATE:-unknown}" \
     cargo build --release --locked --bin flasharr && \
     cp /build/target/release/flasharr /build/flasharr-binary
