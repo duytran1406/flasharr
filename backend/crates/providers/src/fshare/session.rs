@@ -184,10 +184,16 @@ impl SessionManager {
         let Credentials { email, password } = &self.credentials;
         let outcome = match self.client.api_login(email, password).await {
             Ok(api) => Ok(Session::Api(api)),
-            Err(api_error) => match self.client.web_login(email, password).await {
-                Ok(web) => Ok(Session::Web(web)),
-                Err(web_error) => Err(errors::combine(&api_error, &web_error)),
-            },
+            Err(api_error) => {
+                // Log the API failure so it is not silently hidden when the
+                // web fallback succeeds. Without this, "UNVERIFIED" on the UI
+                // has no trace in the server logs.
+                tracing::warn!(error = %api_error, "Fshare API login failed; trying web fallback");
+                match self.client.web_login(email, password).await {
+                    Ok(web) => Ok(Session::Web(web)),
+                    Err(web_error) => Err(errors::combine(&api_error, &web_error)),
+                }
+            }
         };
         self.record(state, outcome.as_ref().err());
         let session = outcome?;
