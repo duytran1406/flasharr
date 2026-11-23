@@ -156,7 +156,31 @@ impl FshareClient {
         // code ignored the HTTP status and checked only the JSON `code` field;
         // rejecting on status alone broke every API login and forced the web
         // fallback, which cannot read account details.
-        let data: LoginResponse = read_json(response, "login").await?;
+        let status = response.status();
+        let content_type = response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("<none>")
+            .to_owned();
+        let bytes = response
+            .bytes()
+            .await
+            .map_err(|error| transport_error(PROVIDER, "login", &error))?;
+        let data: LoginResponse = serde_json::from_slice(&bytes).map_err(|error| {
+            // A body that fails to parse cannot carry a valid session, so a
+            // short preview leaks nothing; truncated either way.
+            let preview = String::from_utf8_lossy(&bytes[..bytes.len().min(160)]);
+            tracing::warn!(
+                %status,
+                content_type = %content_type,
+                body_bytes = bytes.len(),
+                body_preview = %preview,
+                parse = %error,
+                "Fshare login answered a body that is not the expected JSON"
+            );
+            errors::unexpected("login")
+        })?;
         if !is_ok_code(&data.code) {
             return Err(errors::login_refused(data.msg.as_deref()));
         }
@@ -167,7 +191,15 @@ impl FshareClient {
                     token: Secret::new(token),
                 })
             }
-            _ => Err(errors::unexpected("login")),
+            (session_id, token) => {
+                // Names only, never values: the fields that did arrive.
+                tracing::warn!(
+                    has_session_id = session_id.is_some(),
+                    has_token = token.is_some(),
+                    "Fshare login body carried no usable session"
+                );
+                Err(errors::unexpected("login"))
+            }
         }
     }
 

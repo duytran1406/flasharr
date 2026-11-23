@@ -195,7 +195,7 @@ async fn api_login(
         ApiLogin::Ok => login_ok_for(&email),
         ApiLogin::OkWithBadStatus => {
             let session = session_for(&email);
-            let token = token_for(&email);
+            let token = format!("TOKEN-{session}");
             let body = LOGIN_OK
                 .replace("SESSION-PLACEHOLDER", &session)
                 .replace("TOKEN-PLACEHOLDER", &token);
