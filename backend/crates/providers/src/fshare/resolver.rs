@@ -68,6 +68,7 @@ impl FshareResolver {
             // Conservative until staging proves Fshare links answer repeated
             // range requests (M11 T-E); the engine downloads without probing.
             reusable: false,
+            checksum: None,
         })
     }
 

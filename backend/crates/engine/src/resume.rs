@@ -31,7 +31,9 @@ pub async fn discard(part: &Path) -> Result<(), Failure> {
 /// Checks the complete partial file and renames it to its final name.
 ///
 /// A file that fails the content check is removed, so a later retry fetches it
-/// again instead of finding the same bad bytes.
+/// again instead of finding the same bad bytes. A file whose hash disagrees
+/// with the provider's checksum is removed the same way (ADR-0018: verify →
+/// full re-download).
 pub async fn finalize(file: &FileTarget, size: u64) -> Result<(), Failure> {
     let part = file.part_path();
     let head = read_head(&part).await?;
@@ -44,10 +46,57 @@ pub async fn finalize(file: &FileTarget, size: u64) -> Result<(), Failure> {
         discard(&part).await?;
         return Err(Failure::BadContent { reason });
     }
+    if let Some(expected) = file.link().checksum {
+        if let Err(reason) = checksum_matches(&part, &expected).await {
+            discard(&part).await?;
+            return Err(Failure::BadContent { reason });
+        }
+    }
     fs::rename(&part, &file.path)
         .await
         .map_err(|error| local(&error, &file.path, "rename the finished file"))?;
     file.done.store(size, std::sync::atomic::Ordering::Relaxed);
+    Ok(())
+}
+
+/// `sha256:<hex>` is the only checksum form the engine understands; anything
+/// else is skipped (a provider naming another algorithm is a future task).
+async fn checksum_matches(part: &Path, expected: &str) -> Result<(), String> {
+    use sha2::{Digest, Sha256};
+    let Some((algorithm, hex_digest)) = expected.split_once(':') else {
+        return Ok(());
+    };
+    if algorithm != "sha256" {
+        tracing::warn!(
+            algorithm,
+            "the provider's checksum names an unknown algorithm; skipping"
+        );
+        return Ok(());
+    }
+    let mut file = fs::File::open(part)
+        .await
+        .map_err(|error| format!("cannot read the file to verify it: {error}"))?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0u8; 64 * 1024];
+    loop {
+        let read = tokio::io::AsyncReadExt::read(&mut file, &mut buffer)
+            .await
+            .map_err(|error| format!("cannot read the file to verify it: {error}"))?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    let actual: String = hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    if !actual.eq_ignore_ascii_case(hex_digest.trim()) {
+        return Err(format!(
+            "the file's sha256 is {actual}, not what the provider announced"
+        ));
+    }
     Ok(())
 }
 

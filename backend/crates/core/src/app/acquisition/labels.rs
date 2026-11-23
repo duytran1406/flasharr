@@ -72,6 +72,7 @@ mod tests {
             size_bytes: None,
             expires_at: None,
             reusable: false,
+    checksum: None,
 }
     }
 

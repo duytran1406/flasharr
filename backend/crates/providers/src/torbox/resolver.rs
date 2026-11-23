@@ -202,6 +202,7 @@ impl TorBoxResolver {
                 expires_at: Some(freshness()),
                 // Debrid CDN links serve repeated range requests until expiry.
                 reusable: true,
+                checksum: None,
             });
         }
         Ok(links)
@@ -254,6 +255,7 @@ impl LinkResolver for TorBoxResolver {
             expires_at: Some(freshness()),
             // Debrid CDN links serve repeated range requests until expiry.
             reusable: true,
+            checksum: None,
         })
     }
 

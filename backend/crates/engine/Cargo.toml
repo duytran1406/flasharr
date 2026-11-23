@@ -7,6 +7,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+sha2.workspace = true
 flasharr-core.workspace = true
 
 async-trait.workspace = true
