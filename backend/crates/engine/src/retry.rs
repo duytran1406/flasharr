@@ -261,6 +261,32 @@ impl Budget {
 mod tests {
     use super::*;
 
+    #[test]
+    fn fatal_disk_errors_are_permanent_and_connection_ones_are_not() {
+        for kind in [
+            io::ErrorKind::StorageFull,
+            io::ErrorKind::ReadOnlyFilesystem,
+        ] {
+            let action = action_for(&Failure::Local {
+                kind,
+                path: "/dl".into(),
+                action: "write the file",
+            });
+            assert!(
+                matches!(action, Action::Fail(error) if error.class() == &ErrorClass::Permanent),
+                "{kind:?}"
+            );
+        }
+        // An ordinary I/O failure is a retry-worthy transient failure at the
+        // action level? No: Local maps to Fail; only its class differs.
+        let action = action_for(&Failure::Local {
+            kind: io::ErrorKind::PermissionDenied,
+            path: "/dl".into(),
+            action: "write the file",
+        });
+        assert!(matches!(action, Action::Fail(_)));
+    }
+
     fn status(code: u16) -> Failure {
         Failure::Status {
             code,

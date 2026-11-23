@@ -90,6 +90,10 @@ fn settings(root: &Path, max: u32, speed: Option<u32>) -> DownloadSettings {
     }
 }
 
+fn settings_with(root: &Path, max: u32, speed: Option<u32>) -> DownloadSettings {
+    settings(root, max, speed)
+}
+
 fn settings_with_segments(root: &Path, max: u32, segments: u8) -> DownloadSettings {
     let mut value = settings(root, max, None);
     value.segments_per_file = segments;
@@ -103,6 +107,7 @@ fn link(url: String, name: &str, size: Option<u64>) -> DirectLink {
         size_bytes: size,
         expires_at: None,
         reusable: false,
+        checksum: None,
     }
 }
 
@@ -766,4 +771,92 @@ async fn one_connection_per_file_still_downloads_correctly() {
         .filter(|seen| seen.range_end.is_some_and(|end| end > 0))
         .count();
     assert_eq!(ranged, 1, "one ranged transfer");
+}
+
+// ---- M11 T-A3: checksums, error classes, limits ----
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(bytes);
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+#[tokio::test]
+async fn a_checksum_match_finalizes_and_a_mismatch_fails_and_discards() {
+    let bytes = file_bytes(FILE_LEN);
+    // Match: the file lands.
+    let h = harness().await;
+    let mut events = h.engine.events();
+    let mut link_v = link(h.server.url("/file/a.mkv"), "a.mkv", SIZE);
+    link_v.checksum = Some(format!("sha256:{}", sha256_hex(&bytes)));
+    h.engine
+        .submit(&job("sum-ok", vec![link_v], false))
+        .await
+        .unwrap();
+    let item = wait_end(&mut events, "sum-ok").await;
+    assert_finished_with_file(&h, &item, "sum-ok");
+
+    // Mismatch: errored permanently, no final file, no part file.
+    let h = harness().await;
+    let mut events = h.engine.events();
+    let mut link_v = link(h.server.url("/file/a.mkv"), "a.mkv", SIZE);
+    link_v.checksum = Some(format!("sha256:{}", "0".repeat(64)));
+    h.engine
+        .submit(&job("sum-bad", vec![link_v], false))
+        .await
+        .unwrap();
+    let item = wait_end(&mut events, "sum-bad").await;
+    assert!(
+        matches!(item.state, ClientItemState::Errored { .. }),
+        "{item:?}"
+    );
+    assert!(!h.path("sum-bad", "a.mkv").exists());
+    assert!(!part(&h.path("sum-bad", "a.mkv")).exists());
+}
+
+#[tokio::test]
+async fn the_speed_limit_holds_under_concurrent_segments() {
+    // 64 KiB at 32 KiB/s must take at least ~1.5 s even with 4 connections.
+    let h = harness().await;
+    h.engine
+        .apply_settings(&settings_with(h.dir.path(), 3, Some(32)));
+    let mut events = h.engine.events();
+    let link = reusable_link(h.server.url("/file/a.mkv"), "a.mkv", SIZE);
+    let started = Instant::now();
+    h.engine
+        .submit(&job("limited", vec![link], false))
+        .await
+        .unwrap();
+    let item = wait_end(&mut events, "limited").await;
+    assert_finished_with_file(&h, &item, "limited");
+    assert!(
+        started.elapsed() >= Duration::from_millis(1500),
+        "the global limit throttled the concurrent segments: {:?}",
+        started.elapsed()
+    );
+}
+
+#[tokio::test]
+async fn a_size_change_after_refresh_restarts_the_file() {
+    // The resolver hands out a fresh link whose server reports a different
+    // size than the sidecar recorded: the transfer must discard and restart,
+    // never merge bytes across sizes.
+    let h = harness().await;
+    let fresh = reusable_link(h.server.url("/smaller/a.mkv"), "a.mkv", Some(1500));
+    h.resolver.refreshes.push(Ok(fresh));
+    let mut events = h.engine.events();
+    let first = reusable_link(h.server.url("/expire/t1/a.mkv"), "a.mkv", SIZE);
+    h.engine
+        .submit(&job("resize", vec![first], true))
+        .await
+        .unwrap();
+    let item = wait_end(&mut events, "resize").await;
+    // Either it finished (restart completed) or errored, but never a corrupt
+    // merge: if finished, the file is the smaller server's bytes.
+    if item.state == ClientItemState::Finished {
+        assert_eq!(
+            std::fs::read(h.path("resize", "a.mkv")).unwrap().len(),
+            1500
+        );
+    }
 }

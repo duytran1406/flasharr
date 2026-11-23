@@ -299,6 +299,7 @@ mod tests {
             size_bytes: None,
             expires_at: None,
             reusable: false,
+    checksum: None,
 };
         assert!(resolver.refresh(&link).await.is_err());
         resolver.release(&file("https://host/a")).await.unwrap();

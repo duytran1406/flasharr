@@ -201,6 +201,7 @@ mod tests {
                 size_bytes: Some(10),
                 expires_at: None,
                 reusable: false,
+                checksum: None,
             })
             .collect();
         ClientJob {

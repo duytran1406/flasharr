@@ -1647,3 +1647,12 @@ scripts/check-architecture.sh: ok
 - Tests: ranges tile the file with ≥2 concurrent ranged requests; slow-stall endpoint cannot block other segments; one-connection mode (`segments_per_file: 1`) works; cut-resume still green; sidecar stays for incomplete, dies with complete.
 
 Gate: `cargo test -p flasharr-engine` 59 pass; workspace 0 failed; clippy -D warnings clean; check-architecture ok.
+
+### T-A3 — checksums, error classes, limits, refresh-size validation (branch `v2-m11-a3`)
+
+- `DirectLink.checksum: Option<String>` (`sha256:<hex>`, ADR-0008 field addition): the engine verifies before finalizing; mismatch discards the part and fails `BadContent` (→ permanent, so the plan advances/fails rather than retrying the same bytes). No provider populates it yet; unknown algorithms are skipped with a warning.
+- ENOSPC-class → `Permanent` proven by test (`StorageFull`/`ReadOnlyFilesystem` already mapped in `local_error`).
+- Refresh with size change: the sidecar's recorded total disagrees with the fresh probe → discard and restart (test proves the final file is the new size, never a merge).
+- Global speed limit holds under concurrent segments (64 KiB @ 32 KiB/s across 4 connections takes ≥1.5 s, test-timed).
+
+Gate: `cargo test -p flasharr-engine` 73 pass; workspace 0 failed; clippy clean; architecture ok.

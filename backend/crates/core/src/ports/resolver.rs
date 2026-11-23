@@ -25,6 +25,10 @@ pub struct DirectLink {
     /// range requests, so the single fetch is never burned. Resolvers set
     /// `true` only for URLs known to serve ranges again and again.
     pub reusable: bool,
+    /// Hex digest of the file the provider supplies for verification, when
+    /// it says the algorithm (`sha256:<hex>`; `None` when it does not).
+    /// The engine checks it before finalizing and re-downloads on mismatch.
+    pub checksum: Option<String>,
 }
 
 /// The result of asking a resolver for links.
