@@ -55,6 +55,11 @@ pub enum Failure {
     NoResolver,
     /// The job asks to write outside its folder.
     InvalidPath(String),
+    /// The sidecar segment record disagrees with reality (corrupt, or the
+    /// server no longer matches); the file restarts from byte 0.
+    StaleSegments {
+        reason: String,
+    },
     /// The job was paused, removed or pre-empted.
     Cancelled,
 }
@@ -71,6 +76,7 @@ pub enum Kind {
     Connect,
     Range,
     ResolverError,
+    SegmentStale,
 }
 
 /// What the runner does next.
@@ -116,6 +122,8 @@ pub fn action_for(failure: &Failure) -> Action {
             "The link stopped working and no provider is known to renew it.",
         )),
         Failure::InvalidPath(message) => Action::Fail(CoreError::invalid(message.clone())),
+        // The restart itself is the recovery: not a reason to fail the file.
+        Failure::StaleSegments { .. } => retry(Kind::SegmentStale, 3, 1),
         Failure::Cancelled => Action::Fail(CoreError::permanent("The download was stopped.")),
     }
 }
@@ -221,6 +229,7 @@ pub fn describe(failure: &Failure) -> String {
         Failure::Local { action, .. } => format!("cannot {action}"),
         Failure::Refresh(error) => error.message().to_owned(),
         Failure::NoResolver => "no provider can renew the link".to_owned(),
+        Failure::StaleSegments { reason } => reason.clone(),
         Failure::Cancelled => "stopped".to_owned(),
     }
 }

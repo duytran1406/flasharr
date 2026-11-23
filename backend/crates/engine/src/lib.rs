@@ -20,6 +20,7 @@ mod resume;
 mod retry;
 mod runner;
 mod scheduler;
+pub mod segment;
 mod settings;
 mod transfer;
 
