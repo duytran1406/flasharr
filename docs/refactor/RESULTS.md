@@ -1620,3 +1620,22 @@ test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured
 architecture check: ok (0 allowlisted frontend offender(s) remain)
 cargo clippy -p flasharr-engine --all-targets --locked -- -D warnings: 0 errors
 ```
+
+### T-A1 — probe + pre-allocation, single-worker segmented path (branch `v2-m11-a1`, commit `06d1f5b`)
+
+- `DirectLink.reusable: bool` added (ADR-0008 field-addition allowance, noted in ADR-0018). Fshare resolver: `false` (conservative until T-E staging proves its links answer repeated ranges); TorBox: `true`. Test/fake sites: `false`.
+- `segment/probe.rs`: `bytes=0-0`, fallback `bytes=0-1`, then Content-Length; result cached on `FileTarget` per attempt run; the server-stated size overrides the provider's claim.
+- `segment/single.rs`: one-worker segmented path — `set_len` pre-allocation, sidecar written before the first chunk (a pre-allocated part must never be mistaken for a complete one), absolute-offset writes, `StaleSegments` on 200/offset/size disagreement, sidecar removed on finalize.
+- Mode gate in `transfer::attempt` runs **before** the legacy `already_complete` check — that check misreads a full-length pre-allocated `.part` as complete (caught by the cut-resume test).
+- Test server: `range_start` parsed only open-ended ranges (`bytes=0-0` read as no range); now parses `bytes=<start>-<end>`; `segcut` endpoint breaks one ranged transfer mid-stream.
+
+Departures: none beyond those already recorded for T-A0.
+
+Gate (verbatim):
+```
+test result: ok. 40 passed; 0 failed   (lib)
+test result: ok. 22 passed; 0 failed   (transfer integration)
+cargo test --workspace: 0 failed suites
+cargo clippy -p flasharr-engine --all-targets --locked -- -D warnings: clean
+scripts/check-architecture.sh: ok
+```
