@@ -4,7 +4,7 @@ use std::{
     path::{Component, Path, PathBuf},
     sync::{
         atomic::{AtomicU64, Ordering},
-        Mutex,
+        Arc, Mutex,
     },
 };
 
@@ -114,7 +114,7 @@ pub struct Job {
     pub resolver: Option<ProviderId>,
     /// The acquisition's folder: download root plus the job's folder.
     pub folder: PathBuf,
-    pub files: Vec<FileTarget>,
+    pub files: Vec<Arc<FileTarget>>,
 }
 
 impl Job {
@@ -132,7 +132,7 @@ impl Job {
         let mut files = Vec::with_capacity(links.len());
         for link in links {
             let path = folder.join(relative_path(&link.file_name, "file name")?);
-            files.push(FileTarget::new(link.clone(), path));
+            files.push(Arc::new(FileTarget::new(link.clone(), path)));
         }
         Ok(Self {
             acquisition: job.acquisition.clone(),

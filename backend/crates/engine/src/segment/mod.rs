@@ -11,7 +11,8 @@
 
 pub mod probe;
 pub mod record;
-pub mod single;
+pub mod state;
+pub mod workers;
 
 /// The transfer mode one attempt picked for a file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

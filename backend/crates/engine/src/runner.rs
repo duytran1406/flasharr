@@ -41,6 +41,18 @@ pub struct RunContext {
     pub delay_override: Option<Duration>,
     pub limiter: Arc<SpeedLimiter>,
     pub resolvers: ResolverLookup,
+    /// Connections per segmented file (ADR-0018); set by `apply_settings`.
+    pub workers: std::sync::Mutex<crate::segment::workers::Workers>,
+}
+
+impl RunContext {
+    /// A snapshot of the segmented-transfer configuration.
+    pub fn workers(&self) -> crate::segment::workers::Workers {
+        *self
+            .workers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
 }
 
 /// Runs `job` until it finishes, fails or is cancelled.
@@ -56,14 +68,15 @@ pub async fn run_job(ctx: &RunContext, job: &Job, cancel: &CancellationToken) ->
 async fn run_file(
     ctx: &RunContext,
     job: &Job,
-    file: &FileTarget,
+    file: &Arc<FileTarget>,
     cancel: &CancellationToken,
 ) -> Result<(), RunEnd> {
     let transfer = Transfer {
         http: &ctx.http,
         idle_timeout: ctx.idle_timeout,
-        limiter: &ctx.limiter,
+        limiter: Arc::clone(&ctx.limiter),
         cancel,
+        workers: ctx.workers(),
     };
     let mut budget = Budget::default();
     let mut pending: Option<Failure> = None;

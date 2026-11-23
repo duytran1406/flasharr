@@ -10,7 +10,12 @@
 //! - An unwritable folder fails with its name; nothing is written elsewhere
 //!   (rule 26, bug B-ACQ-14).
 
-use std::{error::Error as _, io, sync::atomic::Ordering, time::Duration};
+use std::{
+    error::Error as _,
+    io,
+    sync::{atomic::Ordering, Arc},
+    time::Duration,
+};
 
 use futures_util::StreamExt;
 use reqwest::{header, StatusCode};
@@ -28,12 +33,14 @@ use crate::{
 pub struct Transfer<'a> {
     pub http: &'a reqwest::Client,
     pub idle_timeout: Duration,
-    pub limiter: &'a SpeedLimiter,
+    pub limiter: Arc<SpeedLimiter>,
     pub cancel: &'a CancellationToken,
+    /// How many connections a segmented file may use (ADR-0018).
+    pub workers: super::segment::workers::Workers,
 }
 
 /// Fetches the rest of `file`. `Ok` when the final file is in place.
-pub async fn attempt(ctx: &Transfer<'_>, file: &FileTarget) -> Result<(), Failure> {
+pub async fn attempt(ctx: &Transfer<'_>, file: &Arc<FileTarget>) -> Result<(), Failure> {
     let link = file.link();
     let provider_size = link.size_bytes;
 
@@ -69,7 +76,7 @@ pub async fn attempt(ctx: &Transfer<'_>, file: &FileTarget) -> Result<(), Failur
             let Some(total) = total else {
                 unreachable!("segmented is only true when total is known");
             };
-            if super::segment::single::attempt_single(ctx, file, total).await? {
+            if super::segment::workers::run(ctx, Arc::clone(file), total).await? {
                 return Ok(());
             }
         }

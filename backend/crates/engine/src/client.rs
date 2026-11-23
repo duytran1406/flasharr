@@ -100,6 +100,9 @@ impl Engine {
                 delay_override: config.retry_delay_override,
                 limiter: Arc::clone(&limiter),
                 resolvers,
+                workers: std::sync::Mutex::new(crate::segment::workers::Workers::from_settings(
+                    &defaults,
+                )),
             }),
             me: me.clone(),
             progress_interval: config.progress_interval,
@@ -123,6 +126,12 @@ impl Engine {
         let mut inner = self.lock();
         inner.root = PathBuf::from(settings.download_root.trim());
         inner.max_concurrent = (settings.max_concurrent as usize).max(1);
+        *self
+            .run
+            .workers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            crate::segment::workers::Workers::from_settings(settings);
         self.pump(&mut inner);
     }
 
