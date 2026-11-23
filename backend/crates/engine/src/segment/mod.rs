@@ -9,7 +9,18 @@
 //! Segment and sidecar state are executor-owned recovery data: never domain
 //! state, never the store (ADR-0018).
 
+pub mod probe;
 pub mod record;
+pub mod single;
+
+/// The transfer mode one attempt picked for a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    /// Segments over a pre-allocated part with a sidecar record.
+    Segmented,
+    /// The legacy single stream, appending to a plain `.part`.
+    Single,
+}
 
 /// One range of the file still to fetch or currently being fetched.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

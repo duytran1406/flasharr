@@ -20,6 +20,11 @@ pub struct DirectLink {
     pub size_bytes: Option<u64>,
     /// When the provider says the link stops working, if it says.
     pub expires_at: Option<Timestamp>,
+    /// Whether the URL answers repeated requests (ADR-0018). `false` means
+    /// the link may be one-time: the engine downloads it without probing or
+    /// range requests, so the single fetch is never burned. Resolvers set
+    /// `true` only for URLs known to serve ranges again and again.
+    pub reusable: bool,
 }
 
 /// The result of asking a resolver for links.

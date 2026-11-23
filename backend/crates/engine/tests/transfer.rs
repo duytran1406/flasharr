@@ -94,6 +94,7 @@ fn link(url: String, name: &str, size: Option<u64>) -> DirectLink {
         file_name: name.to_owned(),
         size_bytes: size,
         expires_at: None,
+        reusable: false,
     }
 }
 
@@ -555,4 +556,128 @@ async fn the_speed_limit_slows_the_transfer() {
         "{:?}",
         started.elapsed()
     );
+}
+
+// ---- M11 T-A1: probe, pre-allocation, sidecar resume (single worker) ----
+
+fn reusable_link(url: String, name: &str, size: Option<u64>) -> DirectLink {
+    let mut value = link(url, name, size);
+    value.reusable = true;
+    value
+}
+
+/// The `FSRG` sidecar's records for a final path.
+type SegRecords = Vec<(u64, u64, u64)>;
+
+fn segrecord(path: &Path) -> Option<(u64, SegRecords)> {
+    let mut name = path.file_name().unwrap().to_os_string();
+    name.push(".segrecord");
+    let bytes = std::fs::read(path.with_file_name(name)).ok()?;
+    assert_eq!(&bytes[..4], b"FSRG");
+    let total = u64::from_le_bytes(bytes[4..12].try_into().unwrap());
+    let records = bytes[12..]
+        .as_chunks::<24>()
+        .0
+        .iter()
+        .map(|chunk| {
+            let mut values = [0u64; 3];
+            for (index, value) in values.iter_mut().enumerate() {
+                *value = u64::from_le_bytes(chunk[index * 8..(index + 1) * 8].try_into().unwrap());
+            }
+            (values[0], values[1], values[2])
+        })
+        .collect();
+    Some((total, records))
+}
+
+#[tokio::test]
+async fn a_single_use_link_is_never_probed() {
+    let h = harness().await;
+    let mut events = h.engine.events();
+    let link = link(h.server.url("/file/a.mkv"), "a.mkv", SIZE);
+    assert!(!link.reusable);
+    h.engine
+        .submit(&job("one-time", vec![link], false))
+        .await
+        .unwrap();
+    let item = wait_end(&mut events, "one-time").await;
+    assert_finished_with_file(&h, &item, "one-time");
+    // Exactly one request: the transfer itself. A probe would have burned a
+    // second fetch against a one-time link.
+    assert_eq!(h.server.state.requests_for("/file/a.mkv").len(), 1);
+}
+
+#[tokio::test]
+async fn a_reusable_link_runs_segmented_and_deletes_the_sidecar_on_finish() {
+    let h = harness().await;
+    let mut events = h.engine.events();
+    let link = reusable_link(h.server.url("/file/a.mkv"), "a.mkv", SIZE);
+    h.engine
+        .submit(&job("segmented", vec![link], false))
+        .await
+        .unwrap();
+    let item = wait_end(&mut events, "segmented").await;
+    assert_finished_with_file(&h, &item, "segmented");
+    // The probe plus the ranged transfer.
+    let requests = h.server.state.requests_for("/file/a.mkv");
+    assert!(requests.len() >= 2, "probe + transfer, got {requests:?}");
+    assert!(
+        requests.iter().any(|seen| seen.range_start == Some(0)),
+        "a ranged request was made: {requests:?}"
+    );
+    let path = h.path("segmented", "a.mkv");
+    assert!(
+        segrecord(&path).is_none(),
+        "the sidecar is deleted on finalize"
+    );
+}
+
+#[tokio::test]
+async fn a_cut_segmented_download_resumes_from_the_sidecar() {
+    let h = harness().await;
+    let mut events = h.engine.events();
+    let link = reusable_link(h.server.url("/segcut/a.mkv"), "a.mkv", SIZE);
+    h.engine
+        .submit(&job("resume", vec![link], false))
+        .await
+        .unwrap();
+    let item = wait_end(&mut events, "resume").await;
+    assert_finished_with_file(&h, &item, "resume");
+    // The first ranged attempt broke mid-stream; a later one resumed.
+    let ranged: Vec<u64> = h
+        .server
+        .state
+        .requests_for("/segcut/a.mkv")
+        .into_iter()
+        .filter_map(|seen| seen.range_start)
+        .collect();
+    assert!(ranged.len() >= 2, "resumed after the cut: {ranged:?}");
+    assert!(
+        segrecord(&h.path("resume", "a.mkv")).is_none(),
+        "the sidecar is deleted once the file completes"
+    );
+}
+
+#[tokio::test]
+async fn the_probe_sees_ranges_on_the_range_server() {
+    let h = harness().await;
+    let http = reqwest::Client::new();
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let direct = http
+        .get(h.server.url("/file/a.mkv"))
+        .header(reqwest::header::RANGE, "bytes=0-0")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(direct.status(), 206, "direct ranged request");
+    let result = flasharr_engine::segment::probe::probe(
+        &http,
+        &h.server.url("/file/a.mkv"),
+        Duration::from_secs(5),
+        &cancel,
+    )
+    .await
+    .unwrap();
+    assert!(result.range_ok, "probe result: {result:?}");
+    assert_eq!(result.total, Some(FILE_LEN as u64));
 }

@@ -295,6 +295,7 @@ pub(super) fn links(files: &[(&str, u64)]) -> Vec<DirectLink> {
             file_name: (*name).to_owned(),
             size_bytes: Some(*size),
             expires_at: None,
+            reusable: false,
         })
         .collect()
 }

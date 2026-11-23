@@ -65,6 +65,9 @@ impl FshareResolver {
             file_name: safe_file_name(info.name.as_deref().unwrap_or(&link.code)),
             size_bytes: info.size.filter(|size| *size > 0),
             expires_at: Some(expiry()),
+            // Conservative until staging proves Fshare links answer repeated
+            // range requests (M11 T-E); the engine downloads without probing.
+            reusable: false,
         })
     }
 

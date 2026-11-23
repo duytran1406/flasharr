@@ -135,7 +135,8 @@ mod tests {
             file_name: "f.mkv".into(),
             size_bytes: Some(10),
             expires_at: None,
-        };
+            reusable: false,
+};
         ClientJob {
             acquisition: AcquisitionId::new(acquisition).unwrap(),
             payload: JobPayload::Links(vec![link]),
