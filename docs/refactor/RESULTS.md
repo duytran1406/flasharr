@@ -1595,3 +1595,28 @@ Eight destructive scenarios (A-M7-3/5/6/7/11/12/13/14) UNRUN — need real Sonar
 - M9-6 `/arr/*` and `/search` pages in recovery vocabulary (routes exist in v2 style).
 - Visual route-walk sign-off by the user on staging (M9-8).
 - Lucian UX/UI polish, M10 proxy-auth (ADR 0015), then the paused M8 cutover.
+
+## M11 — Unified self-managed downloader
+
+Plan: `docs/refactor/tasks/M11-unified-downloader.md`; decision record: `adr/0018-unified-downloader.md`.
+
+### Plan changes (assumptions)
+
+- Branches are `v2-m11-<task>` from `v2` (plan says `v2-m11-<t>`); T-A0 branched from `v2` at `42ebf1a`.
+- The plan's "ENOSPC-class → Permanent" needed no new code: `Failure::Local` already maps `StorageFull`/`ReadOnlyFilesystem` through `local_error` to `CoreError::permanent` (retry.rs). What M11 adds is `Failure::StaleSegments` — a corrupt sidecar or validator disagreement on resume retries with discard-and-restart (3 attempts, then the existing failure flow), because the restart itself is the recovery.
+- The sidecar magic/record layout is implemented as planned (`"FSRG" u32 | total u64 | N × (start, position, end) u64 LE`), specified independently in ADR-0018; no code from gopeed (MIT) or Ghost-Downloader-3 (GPL-3.0) was read or translated — design ideas from the written study only.
+- `cargo fmt --check` fails on pristine `v2` (rustfmt drift in discovery/acquisition/server/provider files, pre-dating M11, likely toolchain version). Not fixed in M11 (surgical rule); segment files were formatted individually. CI's fmt step will fail until that drift is fixed in its own task.
+
+### T-A0 — ADR + segment scaffolding (branch `v2-m11-a0`, commit `00c764a`)
+
+- `adr/0018-unified-downloader.md` written.
+- `engine::segment`: `Segment`, `SegmentTable` (`split`, `restore` with tile validation, `split_largest` steal-half with a 512-byte floor in tests, clamped `advance`), sidecar `record::{write, read, remove, record_path_for}` — atomic create+write+flush+sync, corrupt/truncated/wrong-magic reads as `StaleSegments` (never silently as "complete"), absent = `None` = complete/legacy-resume.
+- `Failure::StaleSegments` + `Kind::SegmentStale` added to retry.
+
+Gate (verbatim tails):
+```
+test result: ok. 40 passed; 0 failed; 0 ignored; 0 measured
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured
+architecture check: ok (0 allowlisted frontend offender(s) remain)
+cargo clippy -p flasharr-engine --all-targets --locked -- -D warnings: 0 errors
+```
