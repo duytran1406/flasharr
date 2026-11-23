@@ -1683,3 +1683,19 @@ Gate: `cargo test -p flasharr-engine --test bt_spike` PASS; full engine suite 73
 - ADR-0018/plan corrected: librqbit is Apache-2.0 (rqbit is the binary facade).
 
 Gate: `cargo test --workspace` 0 failed; `cargo clippy --workspace --all-targets --locked -- -D warnings` clean; check-architecture ok. Torrent round-trip proven by the T-B1 spike test.
+
+### T-C — qBittorrent demotion + records migration (branch `v2-m11-c`)
+
+- Planner no longer emits `Executor::External` for Flasharr jobs: `through_torrent` finds the engine that accepts both links and torrents, adds a debrid step first when hinted, then always ends on `Engine { transport: NativeTorrent }`. A torrent-only client (qBittorrent) can no longer receive acquisitions. Four legacy tests that expected qBittorrent fallbacks updated; explicit test proves a configured qBittorrent cannot take a torrent job.
+- `providers::qbittorrent::migration`: flag-gated (`FLASHARR_MIGRATE_QBITTORRENT=1`), one-shot records-only reader. It reads `/api/v2/torrents/info` through the existing authenticated `QBitClient` (ADR-0009 auth paths inherited), maps torrents tagged `flasharr` to acquisition rows (state, size, progress, timestamps), skips user-added torrents and malformed hashes, and is idempotent: an existing id is counted, never overwritten. No file/data movement, no SQL migration; makes no post-step/placement claims it cannot attest to.
+- Server wiring spawns `qbit-migration` under the supervisor only when the flag is set; qBittorrent pollers, torrents page slice and dashboard health stay unchanged.
+- Fixture: `providers/tests/fixtures/qbittorrent/torrents.json` (completed tagged, errored tagged, in-flight tagged, user-added untagged). Tests prove fixture→rows mapping, tag/hash filtering, idempotent rerun and full registry→repo run over a local fake server.
+
+Assumptions: tag-only match (category alone is user-managed), flag name above, no marker table (idempotence via insert ids), in-module tests, records-only placement fields left empty. No DTO change.
+
+Gate (verbatim tails):
+```
+cargo test --workspace: 27 suites ok, 0 failed (incl. 4 migration tests, 11 planner tests)
+cargo clippy --workspace --all-targets --locked -- -D warnings: Finished dev profile, 0 errors
+scripts/check-architecture.sh: architecture check: ok (0 allowlisted frontend offender(s) remain)
+```

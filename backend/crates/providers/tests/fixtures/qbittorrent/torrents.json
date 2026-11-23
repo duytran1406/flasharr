@@ -1,0 +1,55 @@
+[
+  {
+    "hash": "AaBbCcDdEeFf00112233445566778899AaBbCcDd",
+    "name": "The.Movie.2024.1080p.WEB-DL",
+    "size": 4000000000,
+    "progress": 1.0,
+    "state": "uploading",
+    "category": "flasharr",
+    "tags": "flasharr, flasharr:01HZZDONE",
+    "content_path": "/downloads/The.Movie.2024.1080p.WEB-DL",
+    "downloaded": 4000000000,
+    "amount_left": 0,
+    "added_on": 1700000000,
+    "completion_on": 1700003600
+  },
+  {
+    "hash": "11223344556677889900aabbccddeeff00112233",
+    "name": "The.Documentary.2019.720p",
+    "size": 900000000,
+    "progress": 1.0,
+    "state": "missingFiles",
+    "category": "flasharr",
+    "tags": "flasharr",
+    "downloaded": 900000000,
+    "amount_left": 0,
+    "added_on": 1700001000,
+    "completion_on": 1700002000
+  },
+  {
+    "hash": "ffeeddccbbaa99887766554433221100ffeeddcc",
+    "name": "Still.Running.2025.2160p",
+    "size": 2000000000,
+    "progress": 0.25,
+    "state": "downloading",
+    "category": "flasharr",
+    "tags": "flasharr",
+    "downloaded": 500000000,
+    "amount_left": 1500000000,
+    "added_on": 1700002000,
+    "completion_on": 0
+  },
+  {
+    "hash": "aa00bb11cc22dd33ee44ff556677889900aabbc",
+    "name": "User.Added.By.Hand.mkv",
+    "size": 100,
+    "progress": 1.0,
+    "state": "pausedUP",
+    "category": "user",
+    "tags": "linux-iso",
+    "downloaded": 100,
+    "amount_left": 0,
+    "added_on": 1700000000,
+    "completion_on": 1700000000
+  }
+]

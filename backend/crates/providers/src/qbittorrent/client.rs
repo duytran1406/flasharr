@@ -200,6 +200,15 @@ impl QBitClient {
         Ok(torrent)
     }
 
+    /// `GET /api/v2/torrents/info` for every torrent (M11 T-C migration).
+    ///
+    /// Unlike `torrent_info`, an empty list is a valid answer: an instance with
+    /// no torrents has nothing to import.
+    pub async fn torrents(&self) -> Result<Vec<Torrent>, CoreError> {
+        let resp = self.get_authed("/api/v2/torrents/info").await?;
+        ok_json(resp, "torrents/info").await
+    }
+
     /// Adds a torrent by magnet or URL (Q8, Q10, B-TOR-13).
     ///
     /// A torrent whose hash already exists answers `Duplicate` (HTTP 409), not

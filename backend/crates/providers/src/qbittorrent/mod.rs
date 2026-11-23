@@ -9,6 +9,7 @@ pub mod client;
 pub mod descriptor;
 pub mod download_client;
 pub mod health;
+pub mod migration;
 pub mod mirror;
 pub mod models;
 pub mod settings;
