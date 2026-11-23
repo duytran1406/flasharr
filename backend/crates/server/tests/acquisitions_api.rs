@@ -146,6 +146,7 @@ impl Process {
                 file_name: "movie.mkv".to_owned(),
                 size_bytes: None,
                 expires_at: None,
+                reusable: false,
             }])));
         let for_engine = Arc::clone(&resolver);
         let lookup: ResolverLookup =

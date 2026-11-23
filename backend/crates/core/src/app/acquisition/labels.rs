@@ -71,7 +71,8 @@ mod tests {
             file_name: name.into(),
             size_bytes: None,
             expires_at: None,
-        }
+            reusable: false,
+}
     }
 
     #[test]

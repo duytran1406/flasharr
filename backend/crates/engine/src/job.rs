@@ -26,9 +26,57 @@ pub struct FileTarget {
     pub done: AtomicU64,
     /// The size, from the provider or the server; 0 while unknown.
     pub size: AtomicU64,
+    /// The transfer-mode probe result, taken once per attempt run.
+    probed: Mutex<Option<crate::segment::probe::Probe>>,
 }
 
 impl FileTarget {
+    pub fn new(link: DirectLink, path: PathBuf) -> Self {
+        Self {
+            size: AtomicU64::new(link.size_bytes.unwrap_or(0)),
+            link: Mutex::new(link),
+            path,
+            done: AtomicU64::new(0),
+            probed: Mutex::new(None),
+        }
+    }
+
+    /// The probe result, probing once when the link allows it. `Ok(None)`
+    /// when the link is single-use: no request is spent on a probe.
+    pub async fn probed_or(
+        &self,
+        ctx: &crate::transfer::Transfer<'_>,
+    ) -> Result<Option<crate::segment::probe::Probe>, Failure> {
+        let cached = self
+            .probed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .copied();
+        if let Some(probe) = cached {
+            return Ok(Some(probe));
+        }
+        if !self.link().reusable {
+            return Ok(None);
+        }
+        let probe = crate::segment::probe::probe(
+            ctx.http,
+            self.link().url.expose(),
+            ctx.idle_timeout,
+            ctx.cancel,
+        )
+        .await?;
+        // The HTTP answer is the size authority over the provider's claim.
+        if let Some(total) = probe.total.filter(|total| *total > 0) {
+            self.size.store(total, Ordering::Relaxed);
+        }
+        *self
+            .probed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(probe);
+        Ok(Some(probe))
+    }
+
     /// The file the bytes are written to until the transfer is complete.
     pub fn part_path(&self) -> PathBuf {
         part_path_for(&self.path)
@@ -84,12 +132,7 @@ impl Job {
         let mut files = Vec::with_capacity(links.len());
         for link in links {
             let path = folder.join(relative_path(&link.file_name, "file name")?);
-            files.push(FileTarget {
-                done: AtomicU64::new(0),
-                size: AtomicU64::new(link.size_bytes.unwrap_or(0)),
-                link: Mutex::new(link.clone()),
-                path,
-            });
+            files.push(FileTarget::new(link.clone(), path));
         }
         Ok(Self {
             acquisition: job.acquisition.clone(),
@@ -157,6 +200,7 @@ mod tests {
                 file_name: (*name).to_owned(),
                 size_bytes: Some(10),
                 expires_at: None,
+                reusable: false,
             })
             .collect();
         ClientJob {

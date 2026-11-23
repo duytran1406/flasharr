@@ -200,6 +200,8 @@ impl TorBoxResolver {
                 file_name: basename(&file.name),
                 size_bytes: Some(file.size),
                 expires_at: Some(freshness()),
+                // Debrid CDN links serve repeated range requests until expiry.
+                reusable: true,
             });
         }
         Ok(links)
@@ -250,6 +252,8 @@ impl LinkResolver for TorBoxResolver {
             file_name: link.file_name.clone(),
             size_bytes: link.size_bytes,
             expires_at: Some(freshness()),
+            // Debrid CDN links serve repeated range requests until expiry.
+            reusable: true,
         })
     }
 

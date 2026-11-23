@@ -298,7 +298,8 @@ mod tests {
             file_name: "x".into(),
             size_bytes: None,
             expires_at: None,
-        };
+            reusable: false,
+};
         assert!(resolver.refresh(&link).await.is_err());
         resolver.release(&file("https://host/a")).await.unwrap();
         resolver.release(&file("https://host/a")).await.unwrap();

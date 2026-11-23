@@ -36,6 +36,45 @@ pub struct Transfer<'a> {
 pub async fn attempt(ctx: &Transfer<'_>, file: &FileTarget) -> Result<(), Failure> {
     let link = file.link();
     let provider_size = link.size_bytes;
+
+    // Mode gate (ADR-0018), before the legacy completeness check: a
+    // pre-allocated `.part` is full length while it downloads, so only the
+    // sidecar knows whether it is complete. A reusable link with range
+    // support and a known size runs through the segment table (one worker
+    // until T-A2). Anything else — and any stale sidecar the segmented path
+    // could not resolve — falls back to the single stream, whose worst case
+    // is "no faster than today".
+    if link.reusable {
+        let record_path = super::segment::record::record_path_for(&file.path);
+        let has_sidecar = tokio::fs::try_exists(&record_path).await.unwrap_or(false);
+        let probe = file.probed_or(ctx).await?;
+        let total = probe.and_then(|probe| probe.total.filter(|_| probe.range_ok));
+        let part_len = match total {
+            // Sidecar-less non-empty `.part` is a pre-M11 download: legacy
+            // append-resume below. A sidecar-less full part is a complete
+            // legacy download: `already_complete` finalizes it below.
+            Some(total) if total > 0 && !has_sidecar => Some(
+                tokio::fs::metadata(file.part_path())
+                    .await
+                    .map(|meta| meta.len())
+                    .unwrap_or(0),
+            ),
+            _ => None,
+        };
+        let segmented = match total {
+            Some(total) => total == 0 || has_sidecar || part_len == Some(0),
+            None => false,
+        };
+        if segmented {
+            let Some(total) = total else {
+                unreachable!("segmented is only true when total is known");
+            };
+            if super::segment::single::attempt_single(ctx, file, total).await? {
+                return Ok(());
+            }
+        }
+    }
+
     if resume::already_complete(file, provider_size).await? {
         return Ok(());
     }
@@ -44,6 +83,7 @@ pub async fn attempt(ctx: &Transfer<'_>, file: &FileTarget) -> Result<(), Failur
             .await
             .map_err(|error| local(&error, &file.path, "create the folder"))?;
     }
+
     let part = file.part_path();
     let mut existing = resume::existing_len(&part).await?;
     if provider_size.is_some_and(|size| existing > size) {
@@ -183,7 +223,7 @@ fn check_size(
 }
 
 /// `Content-Range: bytes <start>-<end>/<total or *>`.
-fn content_range(response: &reqwest::Response) -> Option<(u64, Option<u64>)> {
+pub(crate) fn content_range(response: &reqwest::Response) -> Option<(u64, Option<u64>)> {
     let value = response
         .headers()
         .get(header::CONTENT_RANGE)?
@@ -195,7 +235,7 @@ fn content_range(response: &reqwest::Response) -> Option<(u64, Option<u64>)> {
     Some((start, total.trim().parse().ok()))
 }
 
-fn retry_after(response: &reqwest::Response) -> Option<Duration> {
+pub(crate) fn retry_after(response: &reqwest::Response) -> Option<Duration> {
     let value = response.headers().get(header::RETRY_AFTER)?.to_str().ok()?;
     value.trim().parse::<u64>().ok().map(Duration::from_secs)
 }

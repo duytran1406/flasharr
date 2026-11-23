@@ -51,6 +51,7 @@ pub const FILE_LEN: usize = 64 * 1024;
 pub struct Seen {
     pub path: String,
     pub range_start: Option<u64>,
+    pub range_end: Option<u64>,
 }
 
 #[derive(Debug)]
@@ -118,21 +119,29 @@ impl TestServer {
     }
 }
 
-fn range_start(headers: &HeaderMap) -> Option<u64> {
-    let value = headers.get(header::RANGE)?.to_str().ok()?;
-    value
-        .strip_prefix("bytes=")?
-        .trim_end_matches('-')
-        .parse()
-        .ok()
+/// The `(start, end)` of `bytes=<start>-<end>`; `end` is `None` for an open
+/// range like `bytes=<start>-`.
+fn range_of(headers: &HeaderMap) -> (Option<u64>, Option<u64>) {
+    let Some(value) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) else {
+        return (None, None);
+    };
+    let Some(rest) = value.strip_prefix("bytes=") else {
+        return (None, None);
+    };
+    match rest.split_once('-') {
+        Some((start, "")) => (start.parse().ok(), None),
+        Some((start, end)) => (start.parse().ok(), end.parse().ok()),
+        None => (None, None),
+    }
 }
 
 fn handle(state: &Arc<ServerState>, uri: &Uri, headers: &HeaderMap) -> Response {
     let path = uri.path().to_owned();
-    let start = range_start(headers);
+    let (start, end) = range_of(headers);
     state.seen.lock().unwrap().push(Seen {
         path: path.clone(),
         range_start: start,
+        range_end: end,
     });
     let segments: Vec<&str> = path.trim_start_matches('/').split('/').collect();
     let data = &state.data;
@@ -154,6 +163,13 @@ fn handle(state: &Arc<ServerState>, uri: &Uri, headers: &HeaderMap) -> Response 
         "range416" if start.is_some() => status_only(416),
         "range416" => whole(data),
         "slow" => slow(state, start),
+        // Breaks the first ranged transfer request (not the bytes=0-0 probe)
+        // mid-stream once; later ranged requests resume normally. Used by the
+        // segmented-transfer tests.
+        "segcut" if start.is_some() && end != Some(0) && state.first(&path) => {
+            broken(data, data.len() / 2)
+        }
+        "segcut" => ranged(data, start),
         "short" if state.first(&path) => without_length(&data[..data.len() / 2]),
         "short" => ranged(data, start),
         "shortonce" if state.first(&path) => without_length(&data[..data.len() / 2]),
