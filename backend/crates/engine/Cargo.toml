@@ -17,6 +17,7 @@ serde.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
+librqbit = { version = "9.1.0", default-features = false, features = ["default-tls"] }
 
 [dev-dependencies]
 axum.workspace = true
