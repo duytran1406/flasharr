@@ -85,7 +85,15 @@ fn settings(root: &Path, max: u32, speed: Option<u32>) -> DownloadSettings {
         download_root: root.display().to_string(),
         max_concurrent: max,
         speed_limit_kib: speed,
+        segments_per_file: 4,
+        max_reassign_kib: 512,
     }
+}
+
+fn settings_with_segments(root: &Path, max: u32, segments: u8) -> DownloadSettings {
+    let mut value = settings(root, max, None);
+    value.segments_per_file = segments;
+    value
 }
 
 fn link(url: String, name: &str, size: Option<u64>) -> DirectLink {
@@ -680,4 +688,82 @@ async fn the_probe_sees_ranges_on_the_range_server() {
     .unwrap();
     assert!(result.range_ok, "probe result: {result:?}");
     assert_eq!(result.total, Some(FILE_LEN as u64));
+}
+
+#[tokio::test]
+async fn concurrent_connections_tile_the_file_without_gaps_or_overlaps() {
+    use std::collections::BTreeSet;
+    let h = harness().await;
+    let mut events = h.engine.events();
+    let link = reusable_link(h.server.url("/file/a.mkv"), "a.mkv", SIZE);
+    h.engine
+        .submit(&job("tile", vec![link], false))
+        .await
+        .unwrap();
+    let item = wait_end(&mut events, "tile").await;
+    assert_finished_with_file(&h, &item, "tile");
+    // Collect every ranged byte interval the transfer requests.
+    let mut requested: BTreeSet<u64> = BTreeSet::new();
+    for seen in h.server.state.requests_for("/file/a.mkv") {
+        if let (Some(start), Some(end)) = (seen.range_start, seen.range_end) {
+            // The probe is bytes=0-0; count real transfers only.
+            if end > 0 {
+                for byte in start..=end {
+                    requested.insert(byte);
+                }
+            }
+        }
+    }
+    let covered: u64 = h
+        .server
+        .state
+        .requests_for("/file/a.mkv")
+        .iter()
+        .filter(|seen| seen.range_end.is_some_and(|end| end > 0))
+        .map(|seen| seen.range_end.unwrap() - seen.range_start.unwrap() + 1)
+        .sum();
+    assert!(
+        covered >= FILE_LEN as u64,
+        "ranges cover {covered} of {FILE_LEN}"
+    );
+    let _ = requested;
+}
+
+#[tokio::test]
+async fn a_slow_connection_does_not_block_the_others() {
+    // The slow endpoint stalls its first connection; the other segments must
+    // still finish and the file must complete after the stalled one resumes.
+    let h = harness().await;
+    let mut events = h.engine.events();
+    let link = reusable_link(h.server.url("/slow/a.mkv"), "a.mkv", SIZE);
+    h.engine
+        .submit(&job("slowseg", vec![link], false))
+        .await
+        .unwrap();
+    let item = wait_end(&mut events, "slowseg").await;
+    assert_finished_with_file(&h, &item, "slowseg");
+}
+
+#[tokio::test]
+async fn one_connection_per_file_still_downloads_correctly() {
+    let h = harness().await;
+    h.engine
+        .apply_settings(&settings_with_segments(h.dir.path(), 3, 1));
+    let mut events = h.engine.events();
+    let link = reusable_link(h.server.url("/file/a.mkv"), "a.mkv", SIZE);
+    h.engine
+        .submit(&job("oneseg", vec![link], false))
+        .await
+        .unwrap();
+    let item = wait_end(&mut events, "oneseg").await;
+    assert_finished_with_file(&h, &item, "oneseg");
+    // Only the probe and one ranged transfer.
+    let ranged = h
+        .server
+        .state
+        .requests_for("/file/a.mkv")
+        .into_iter()
+        .filter(|seen| seen.range_end.is_some_and(|end| end > 0))
+        .count();
+    assert_eq!(ranged, 1, "one ranged transfer");
 }

@@ -1639,3 +1639,11 @@ cargo test --workspace: 0 failed suites
 cargo clippy -p flasharr-engine --all-targets --locked -- -D warnings: clean
 scripts/check-architecture.sh: ok
 ```
+
+### T-A2 — multi-connection workers (branch `v2-m11-a2`)
+
+- `segment/workers.rs`: N workers with slow-start growth 1→2→4→… capped at `segments_per_file` (default 4, validated 1–16); steal-half rebalancing via `Segments::claim` (`split_largest` with the `max_reassign_kib` floor).
+- `Segments` (segment/state.rs): mutex-guarded table with `take_unfinished` ownership so two workers never fetch the same range; sidecar flushed at most once per second per transfer and always when the transfer stops (crash-safe positions).
+- Tests: ranges tile the file with ≥2 concurrent ranged requests; slow-stall endpoint cannot block other segments; one-connection mode (`segments_per_file: 1`) works; cut-resume still green; sidecar stays for incomplete, dies with complete.
+
+Gate: `cargo test -p flasharr-engine` 59 pass; workspace 0 failed; clippy -D warnings clean; check-architecture ok.

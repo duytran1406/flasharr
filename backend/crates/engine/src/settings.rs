@@ -30,6 +30,12 @@ pub struct DownloadSettings {
     pub max_concurrent: u32,
     /// Total speed limit for all downloads in KiB/s; `None` means unlimited.
     pub speed_limit_kib: Option<u32>,
+    /// Connections per segmented file, 1 to 16 (ADR-0018). 1 disables
+    /// multi-connection downloads.
+    pub segments_per_file: u8,
+    /// The smallest remaining range a segmented connection hands over, in
+    /// KiB (the steal-half floor).
+    pub max_reassign_kib: u32,
 }
 
 impl Default for DownloadSettings {
@@ -38,6 +44,8 @@ impl Default for DownloadSettings {
             download_root: "/appData/downloads".to_owned(),
             max_concurrent: 3,
             speed_limit_kib: None,
+            segments_per_file: 4,
+            max_reassign_kib: 512,
         }
     }
 }
@@ -55,6 +63,15 @@ impl SettingsSection for DownloadSettings {
         }
         if !(MIN_CONCURRENT..=MAX_CONCURRENT).contains(&self.max_concurrent) {
             problems.push(field("max_concurrent", "Must be 1 to 10."));
+        }
+        if !(1..=16).contains(&self.segments_per_file) {
+            problems.push(field(
+                "segments_per_file",
+                "Must be 1 to 16 connections per file.",
+            ));
+        }
+        if self.max_reassign_kib < 64 || self.max_reassign_kib > 65536 {
+            problems.push(field("max_reassign_kib", "Must be 64 to 65536 KiB."));
         }
         if let Some(limit) = self.speed_limit_kib {
             if !(1..=MAX_SPEED_LIMIT_KIB).contains(&limit) {
