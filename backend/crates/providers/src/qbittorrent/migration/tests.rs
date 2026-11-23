@@ -70,20 +70,27 @@ async fn fixture_maps_to_acquisition_rows_and_rerun_is_idempotent() {
         AcquisitionState::Completed,
         "The.Movie.2024.1080p.WEB-DL"
     )));
-    assert!(records.contains(&(
-        "qbit-11223344556677889900aabbccddeeff00112233",
-        AcquisitionState::Failed,
-        "The.Documentary.2019.720p"
-    )));
+    // A completed row keeps no job id, and its hash's upper-case lettering is
+    // irrelevant there; an in-flight one keeps the reported case.
+    assert_eq!(
+        rows.iter()
+            .find(|row| row.title == "The.Documentary.2019.720p")
+            .map(|row| row.state),
+        Some(AcquisitionState::Failed)
+    );
     let active = rows
         .iter()
         .find(|row| row.title == "Still.Running.2025.2160p")
         .unwrap();
     assert_eq!(active.state, AcquisitionState::Downloading);
     assert_eq!(active.created_at, Timestamp(1_700_002_000_000));
+    // The reported case is kept: client events match on the exact string.
     assert_eq!(
-        active.plan.current().and_then(|step| step.remote_id.as_deref()),
-        Some("ffeeddccbbaa99887766554433221100ffeeddcc")
+        active
+            .plan
+            .current()
+            .and_then(|step| step.remote_id.as_deref()),
+        Some("FfEeDdCcBbAa99887766554433221100FfEeDdCc")
     );
 
     let repo = InMemoryAcquisitionRepo::new();
@@ -152,12 +159,12 @@ fn a_malformed_hash_is_skipped_not_guessed() {
 /// builds it, and the migration run writes the records.
 #[tokio::test]
 async fn run_reads_every_configured_instance() {
+    use flasharr_core::ports::SecretStore;
     use flasharr_core::{
         app::registry::Registry,
         ports::{PluginInstanceRecord, PluginInstanceRepo},
         testing::{InMemoryPluginInstanceRepo, InMemorySecretStore},
     };
-    use flasharr_core::ports::SecretStore;
 
     let list: Vec<serde_json::Value> = serde_json::from_str(FIXTURE).unwrap();
     let (base, server) = fake_qbit(list).await;
@@ -179,11 +186,7 @@ async fn run_reads_every_configured_instance() {
         .put("qbit-1", "api_key", &Secret::new("pw"))
         .await
         .unwrap();
-    let registry = Registry::new(
-        vec![crate::qbittorrent::descriptor()],
-        records,
-        secrets,
-    );
+    let registry = Registry::new(vec![crate::qbittorrent::descriptor()], records, secrets);
     registry.load_all().await.unwrap();
 
     let repo = Arc::new(InMemoryAcquisitionRepo::new());

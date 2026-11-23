@@ -36,6 +36,9 @@ pub struct DownloadSettings {
     /// The smallest remaining range a segmented connection hands over, in
     /// KiB (the steal-half floor).
     pub max_reassign_kib: u32,
+    /// Grow the number of segments automatically as a transfer speeds up.
+    /// The switch is stored for the UI; activation is deferred (ADR-0018).
+    pub auto_speed_up: bool,
 }
 
 impl Default for DownloadSettings {
@@ -46,6 +49,7 @@ impl Default for DownloadSettings {
             speed_limit_kib: None,
             segments_per_file: 4,
             max_reassign_kib: 512,
+            auto_speed_up: false,
         }
     }
 }

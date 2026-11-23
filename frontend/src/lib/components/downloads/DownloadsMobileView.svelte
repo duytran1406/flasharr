@@ -1,7 +1,6 @@
 <script lang="ts">
   import { Badge } from '@media-set/core-ui';
   import { formatBytes, type DownloadTask, type StatusCounts } from '$lib/stores/downloads.svelte';
-  import type { UnifiedTorrentRow } from '$lib/stores/qbitReducer';
   import {
     getBatchStatus,
     getStateColor,
@@ -9,8 +8,6 @@
     normalizeSource,
     sourceSubline,
     taskSource,
-    torrentKey,
-    torrentState,
     type DisplayRow,
     type StatusFilter,
   } from './downloadsHelpers';
@@ -32,11 +29,9 @@
     onToggleMobileBatch: (batchId: string) => void;
     onStartCardLongPress: (e: PointerEvent, id: string) => void;
     onStartBatchLongPress: (e: PointerEvent, batchId: string) => void;
-    onStartTorrentLongPress: (e: PointerEvent, torrent: UnifiedTorrentRow) => void;
     onMoveLongPress?: (e: PointerEvent) => void;
     onCancelLongPress?: (e: PointerEvent) => void;
     onAction: (action: DownloadAction, id: string) => void;
-    onTorrentAction: (action: 'copy', torrent: UnifiedTorrentRow) => void;
     onOpenInfo: (task: DownloadTask) => void;
     onShowTaskDetails: (task: DownloadTask) => void;
     onShowDeleteConfirm: (task: DownloadTask) => void;
@@ -63,11 +58,9 @@
     onToggleMobileBatch,
     onStartCardLongPress,
     onStartBatchLongPress,
-    onStartTorrentLongPress,
     onMoveLongPress,
     onCancelLongPress,
     onAction,
-    onTorrentAction,
     onOpenInfo,
     onShowTaskDetails,
     onShowDeleteConfirm,
@@ -82,7 +75,6 @@
   type RowOf<K extends DisplayRow['kind']> = Extract<DisplayRow, { kind: K }>;
 
   let batchRows = $derived(displayRows.filter((row): row is RowOf<'batch'> => row.kind === 'batch'));
-  let torrentRows = $derived(displayRows.filter((row): row is RowOf<'torrent'> => row.kind === 'torrent'));
   let downloadRows = $derived(displayRows.filter((row): row is RowOf<'download'> => row.kind === 'download'));
 
   const STATUS_CHIPS: { label: string; key: string; count: (c: StatusCounts) => number }[] = [
@@ -295,74 +287,6 @@
           {/each}
         </div>
       {/if}
-    </div>
-  {/each}
-
-  {#each torrentRows as row (row.id)}
-    {@const torrent = row.torrent}
-    {@const state = torrentState(torrent)}
-    {@const stateColor = getStateColor(state)}
-    {@const key = torrentKey(torrent)}
-    {@const downloading = state === 'DOWNLOADING' || state === 'STARTING'}
-    {@const cardExpanded = expandedMobileCardId === key}
-    <div class="download-card-mobile torrent-mobile-card" class:expanded={cardExpanded} role="group">
-      <div
-        class="card-header-mobile"
-        role="presentation"
-        onpointerdown={(e) => onStartTorrentLongPress(e, torrent)}
-        onpointermove={onMoveLongPress}
-        onpointerup={onCancelLongPress}
-        onpointercancel={onCancelLongPress}
-        onlostpointercapture={onCancelLongPress}
-      >
-        <div class="card-name">
-          {torrent.name}
-          {#if torrent.category}<span class="torrent-cat-badge">{torrent.category}</span>{/if}
-        </div>
-        <span class="status-badge-v2" style="background:{stateColor}15;color:{stateColor};border-color:{stateColor}30;"
-          >{torrent.state.toLowerCase().includes('up') ? 'SEEDING' : state}</span
-        >
-        <button
-          class="mobile-more-btn"
-          aria-label={`More actions for ${torrent.name}`}
-          aria-expanded={cardExpanded}
-          onclick={(e) => handleMoreClick(e, key)}>More</button
-        >
-      </div>
-      <div class="card-progress-mobile">
-        <div class="progress-fill-v2" style="width:{torrent.progress * 100}%;background:{stateColor};"></div>
-      </div>
-      <div class="card-meta-mobile">
-        <div class="meta-item">
-          <span class="material-icons">storage</span><span>{formatBytes(Math.max(0, torrent.size))}</span>
-        </div>
-        <div class="meta-item">
-          <span class="material-icons">speed</span><span style="color:{stateColor};"
-            >{downloading
-              ? `${formatBytes(torrent.dlspeed)}/s`
-              : torrent.upspeed > 0
-                ? `↑${formatBytes(torrent.upspeed)}/s`
-                : '-'}</span
-          >
-        </div>
-        <div class="meta-item"><span>{Math.round(torrent.progress * 100)}%</span></div>
-        <div class="meta-item"><span class="source-badge source-badge-torrent">torrent</span></div>
-      </div>
-      <div class="mobile-subline">Torrent-backed queue item. Advanced controls live in Torrents.</div>
-      <div class="mobile-card-actions">
-        {#if cardExpanded}
-          <button
-            class="mobile-action-btn"
-            onclick={(e) => {
-              e.stopPropagation();
-              onTorrentAction('copy', torrent);
-            }}><span class="material-icons">content_copy</span>Copy Hash</button
-          >
-          <a class="mobile-action-btn action-details" href="/torrents" onclick={(e) => e.stopPropagation()}
-            ><span class="material-icons">open_in_new</span>Open in Torrents</a
-          >
-        {/if}
-      </div>
     </div>
   {/each}
 

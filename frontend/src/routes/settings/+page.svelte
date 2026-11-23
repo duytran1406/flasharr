@@ -67,6 +67,8 @@
   let initialDownloadDir = $state('');
   let initialConcurrency = $state(3);
   let initialSegments = $state(4);
+  let initialReassign = $state(512);
+  let initialAutoSpeedUp = $state(false);
 
   // ── TorBox account loading ──
   async function loadTorBoxAccount() {
@@ -109,7 +111,9 @@
       const downloads = get(downloadSettings);
       initialDownloadDir = downloads.directory;
       initialConcurrency = downloads.max_concurrent;
-      initialSegments = downloads.segments_per_download;
+      initialSegments = downloads.segments_per_file;
+      initialReassign = downloads.max_reassign_kib;
+      initialAutoSpeedUp = downloads.auto_speed_up;
       indexerApiKey = get(indexerSettings).api_key;
       await Promise.all(
         get(metadataProviders)
@@ -234,7 +238,13 @@
       role="tabpanel"
       aria-labelledby="settings-tab-download"
     >
-      <DownloadTab initialDirectory={initialDownloadDir} {initialConcurrency} {initialSegments} />
+      <DownloadTab
+    initialDirectory={initialDownloadDir}
+    {initialConcurrency}
+    {initialSegments}
+    {initialReassign}
+    {initialAutoSpeedUp}
+  />
     </div>
   {:else if activeTab === 'integrations'}
     <div

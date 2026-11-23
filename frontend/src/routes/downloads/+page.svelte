@@ -8,7 +8,6 @@
     type DownloadTask,
     type PaginationState,
   } from '$lib/stores/downloads.svelte';
-  import type { UnifiedTorrentRow } from '$lib/stores/qbitReducer';
   import { wsClient, isConnected, connectionIndicator } from '$lib/stores/websocket';
   import { toasts } from '$lib/stores/toasts';
   import { copyToClipboard } from '$lib/utils/clipboard';
@@ -25,10 +24,8 @@
     countSources,
     filterBatchGroups,
     filterStandaloneDownloads,
-    filterTorrentRows,
     isTorrentTask,
     parseSourceFilter,
-    torrentKey,
     type BatchDeleteTarget,
     type BatchGroup,
     type ContextMenuPosition,
@@ -93,9 +90,7 @@
   let totalPages = $derived(downloadStore.pagination.totalPages || 1);
   let currentPage = $derived(downloadStore.pagination.page);
   let filterCounts = $derived(downloadStore.statusCounts);
-  let sourceCounts = $derived(
-    countSources(downloadStore.downloadList, downloadStore.batchList, downloadStore.torrentList),
-  );
+  let sourceCounts = $derived(countSources(downloadStore.downloadList, downloadStore.batchList, []));
 
   // Media-centric view of the queue (used for the screen-reader record count)
   let mediaGroups = $derived(
@@ -105,7 +100,7 @@
           downloadStore.downloadList,
           downloadStore.batchList,
           downloadStore.batchItems,
-          downloadStore.torrentList,
+          [],
           downloadStore.displayRows,
         ),
       ),
@@ -131,18 +126,8 @@
       downloadStore.pagination.sortDir,
     ),
   );
-  let filteredTorrents = $derived(
-    filterTorrentRows(
-      downloadStore.torrentList,
-      searchQuery,
-      sourceFilter,
-      statusFilter,
-      downloadStore.pagination.sortBy,
-      downloadStore.pagination.sortDir,
-    ),
-  );
   let displayRows = $derived(
-    buildDisplayRows(downloadStore.displayRows, filteredBatches, filteredDownloads, filteredTorrents),
+    buildDisplayRows(downloadStore.displayRows, filteredBatches, filteredDownloads, []),
   );
   /** Standalone tasks plus every loaded batch item (context menu lookup). */
   let allDownloads = $derived([...downloadStore.downloadList, ...Array.from(downloadStore.batchItems.values()).flat()]);
@@ -233,20 +218,12 @@
   function hideContextMenu() {
     contextMenuId = null;
     batchContextMenuId = null;
-    torrentContextMenuId = null;
   }
 
   function showContextMenu(e: MouseEvent, id: string) {
     e.preventDefault();
     contextMenuId = id;
     contextMenuPos = { x: e.clientX, y: e.clientY };
-  }
-
-  function showTorrentContextMenu(e: MouseEvent, torrent: UnifiedTorrentRow) {
-    e.preventDefault();
-    e.stopPropagation();
-    torrentContextMenuId = torrentKey(torrent);
-    torrentContextMenuPos = { x: e.clientX, y: e.clientY };
   }
 
   function showBatchContextMenu(e: MouseEvent, batchId: string) {
@@ -269,14 +246,6 @@
     const result = await run();
     if (!result.success) toasts.error(`Failed to ${action}: ${result.error}`);
     hideContextMenu();
-  }
-
-  async function handleTorrentAction(action: 'copy', torrent: UnifiedTorrentRow) {
-    if (action === 'copy') {
-      if (await copyToClipboard(torrent.hash)) toasts.success('Torrent hash copied');
-      else toasts.error('Failed to copy torrent hash');
-      hideContextMenu();
-    }
   }
 
   async function handleBatchAction(action: BatchAction, batchId: string) {
@@ -597,7 +566,6 @@
         onToggleBatch={toggleBatch}
         onBatchContextMenu={showBatchContextMenu}
         onDownloadContextMenu={showContextMenu}
-        onTorrentContextMenu={showTorrentContextMenu}
       />
       <DownloadsMobileView
         {displayRows}
@@ -614,11 +582,9 @@
         onToggleMobileBatch={toggleMobileBatch}
         onStartCardLongPress={(e, id) => startLongPress(e, (me) => showContextMenu(me, id))}
         onStartBatchLongPress={(e, batchId) => startLongPress(e, (me) => showBatchContextMenu(me, batchId))}
-        onStartTorrentLongPress={(e, torrent) => startLongPress(e, (me) => showTorrentContextMenu(me, torrent))}
         onMoveLongPress={moveLongPress}
         onCancelLongPress={cancelLongPress}
         onAction={handleAction}
-        onTorrentAction={handleTorrentAction}
         onOpenInfo={openMediaInfo}
         onShowTaskDetails={(task) => (detailsTask = task)}
         onShowDeleteConfirm={(task) => (deleteConfirmTask = task)}
@@ -639,12 +605,9 @@
 <DownloadsContextMenus
   {contextMenuId}
   {contextMenuPos}
-  {torrentContextMenuId}
-  {torrentContextMenuPos}
   {batchContextMenuId}
   {batchContextMenuPos}
   {allDownloads}
-  torrentRows={downloadStore.torrentRows}
   {filteredBatches}
   onAction={handleAction}
   onOpenInfo={openMediaInfo}
@@ -660,7 +623,6 @@
     deleteConfirmTask = task;
     hideContextMenu();
   }}
-  onTorrentAction={handleTorrentAction}
   onBatchAction={handleBatchAction}
   onShowBatchDetails={(batch) => {
     detailsBatch = batch;

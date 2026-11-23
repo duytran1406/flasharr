@@ -28,7 +28,9 @@ import type { HealthResponse } from '$lib/api/generated/HealthResponse';
 export interface DownloadSettings {
   directory: string;
   max_concurrent: number;
-  segments_per_download: number;
+  segments_per_file: number;
+  max_reassign_kib: number;
+  auto_speed_up: boolean;
 }
 
 export interface IndexerSettings {
@@ -164,6 +166,9 @@ interface DownloadsSection {
   download_root: string;
   max_concurrent: number;
   speed_limit_kib: number | null;
+  segments_per_file: number;
+  max_reassign_kib: number;
+  auto_speed_up: boolean;
 }
 
 interface GeneralSection {
@@ -211,7 +216,9 @@ const DEFAULT_TORBOX_SETTINGS: TorBoxSettings = {
 export const downloadSettings = writable<DownloadSettings>({
   directory: '/downloads',
   max_concurrent: 3,
-  segments_per_download: 4,
+  segments_per_file: 4,
+  max_reassign_kib: 512,
+  auto_speed_up: false,
 });
 
 export const indexerSettings = writable<IndexerSettings>({ api_key: '', indexer_url: '' });
@@ -305,7 +312,9 @@ export async function fetchDownloadSettings(): Promise<boolean> {
     downloadSettings.set({
       directory: data.download_root,
       max_concurrent: data.max_concurrent,
-      segments_per_download: 4,
+      segments_per_file: data.segments_per_file ?? 4,
+      max_reassign_kib: data.max_reassign_kib ?? 512,
+      auto_speed_up: data.auto_speed_up ?? false,
     });
     return true;
   } catch {
@@ -319,6 +328,9 @@ export async function saveDownloadSettings(settings: DownloadSettings): Promise<
       download_root: settings.directory,
       max_concurrent: settings.max_concurrent,
       speed_limit_kib: null,
+      segments_per_file: settings.segments_per_file,
+      max_reassign_kib: settings.max_reassign_kib,
+      auto_speed_up: settings.auto_speed_up,
     };
     await put<DownloadsSection>('/api/settings/downloads', body);
     downloadSettings.set(settings);

@@ -1,7 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import type { DownloadTask } from '$lib/stores/downloads.svelte';
-  import type { UnifiedTorrentRow } from '$lib/stores/qbitReducer';
   import { copySourceLabel, type BatchGroup, type ContextMenuPosition } from './downloadsHelpers';
 
   type DownloadAction = 'pause' | 'resume' | 'retry' | 'redownload' | 'delete';
@@ -10,12 +9,9 @@
   interface Props {
     contextMenuId: string | null;
     contextMenuPos: ContextMenuPosition;
-    torrentContextMenuId: string | null;
-    torrentContextMenuPos: ContextMenuPosition;
     batchContextMenuId: string | null;
     batchContextMenuPos: ContextMenuPosition;
     allDownloads: DownloadTask[];
-    torrentRows: Map<string, UnifiedTorrentRow>;
     filteredBatches: BatchGroup[];
     onAction: (action: DownloadAction, id: string) => void;
     onOpenInfo: (task: DownloadTask) => void;
@@ -23,7 +19,6 @@
     onCopySafeSource: (task: DownloadTask) => void;
     onCopyError: (message: string) => void;
     onShowDeleteConfirm: (task: DownloadTask) => void;
-    onTorrentAction: (action: 'copy', torrent: UnifiedTorrentRow) => void;
     onBatchAction: (action: BatchAction, batchId: string) => void;
     onShowBatchDetails: (batch: BatchGroup) => void;
     onHide: () => void;
@@ -32,12 +27,9 @@
   let {
     contextMenuId,
     contextMenuPos,
-    torrentContextMenuId,
-    torrentContextMenuPos,
     batchContextMenuId,
     batchContextMenuPos,
     allDownloads,
-    torrentRows,
     filteredBatches,
     onAction,
     onOpenInfo,
@@ -45,16 +37,14 @@
     onCopySafeSource,
     onCopyError,
     onShowDeleteConfirm,
-    onTorrentAction,
     onBatchAction,
     onShowBatchDetails,
     onHide,
   }: Props = $props();
 
-  let contextTask = $derived(contextMenuId ? allDownloads.find((task) => task.id === contextMenuId) : undefined);
-  let contextTorrent = $derived(torrentContextMenuId ? torrentRows.get(torrentContextMenuId) : undefined);
 
-  /** Focus the first item and handle arrow/Home/End/Escape navigation. */
+  let contextTask = $derived(contextMenuId ? allDownloads.find((task) => task.id === contextMenuId) : undefined);
+
   function menuKeyboard(node: HTMLElement) {
     tick().then(() => node.querySelector<HTMLElement>('[role="menuitem"]')?.focus());
     const onKeydown = (e: KeyboardEvent) => {
@@ -169,28 +159,6 @@
   </div>
 {/if}
 
-{#if torrentContextMenuId && contextTorrent}
-  <div
-    class="context-menu"
-    role="menu"
-    tabindex="-1"
-    style="left:{torrentContextMenuPos.x}px;top:{torrentContextMenuPos.y}px;"
-    use:clampToViewport
-    use:menuKeyboard
-    onclick={(e) => e.stopPropagation()}
-    onkeydown={(e) => e.key === 'Escape' && onHide()}
-  >
-    <div class="context-header">{truncate(contextTorrent.name)}</div>
-    <div class="context-note">Queue overview only. Use Torrents for qBittorrent controls.</div>
-    <button role="menuitem" class="context-item" onclick={() => onTorrentAction('copy', contextTorrent)}
-      ><span class="material-icons">content_copy</span>Copy Hash</button
-    >
-    <a role="menuitem" class="context-item context-link" href="/torrents"
-      ><span class="material-icons">open_in_new</span>Open in Torrents</a
-    >
-  </div>
-{/if}
-
 {#if batchContextMenuId}
   <div
     class="context-menu"
@@ -272,10 +240,6 @@
     outline:2px solid var(--cui-primary);
     outline-offset:-2px;
   }
-  .context-link {
-    text-decoration:none;
-    box-sizing:border-box;
-  }
   .context-item .material-icons {
     font-size:18px;
     color:var(--cui-text-tertiary);
@@ -291,12 +255,6 @@
     height:1px;
     background:#ffffff0d;
     margin:.5rem 0;
-  }
-  .context-note {
-    padding:.35rem 1rem .6rem;
-    color:var(--cui-text-tertiary);
-    font-size:.68rem;
-    line-height:1.4;
   }
   .context-header {
     padding:.75rem 1rem;

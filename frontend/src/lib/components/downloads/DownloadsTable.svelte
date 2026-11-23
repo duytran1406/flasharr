@@ -8,7 +8,6 @@
     type DownloadTask,
     type StatusCounts,
   } from '$lib/stores/downloads.svelte';
-  import type { UnifiedTorrentRow } from '$lib/stores/qbitReducer';
   import { episodeCoordinates } from './mediaQueue';
   import {
     formatAddedDate,
@@ -17,8 +16,6 @@
     isActiveState,
     normalizeSource,
     taskSource,
-    torrentKey,
-    torrentState,
     type DisplayRow,
     type SortColumn,
     type SourceCounts,
@@ -55,7 +52,6 @@
     onToggleBatch: (batchId: string) => void;
     onBatchContextMenu: (e: MouseEvent, batchId: string) => void;
     onDownloadContextMenu: (e: MouseEvent, id: string) => void;
-    onTorrentContextMenu: (e: MouseEvent, torrent: UnifiedTorrentRow) => void;
   }
 
   let {
@@ -87,7 +83,6 @@
     onToggleBatch,
     onBatchContextMenu,
     onDownloadContextMenu,
-    onTorrentContextMenu,
   }: Props = $props();
 
   /** Expanded season keys: `<batchId>:<season>` */
@@ -528,55 +523,7 @@
               {/each}
             {/if}
           {:else if row.kind === 'torrent'}
-            {@const torrent = row.torrent}
-            {@const state = torrentState(torrent)}
-            {@const stateColor = getStateColor(state)}
-            {@const downloading = state === 'DOWNLOADING' || state === 'STARTING'}
-            {@const seeding = torrent.state.toLowerCase().includes('up')}
-            {@const selected = selectedRowId === torrentKey(torrent)}
-            <tr
-              class="transfer-row torrent-row"
-              class:error-row={state === 'FAILED'}
-              class:selected-row={selected}
-              class:seeding-row={seeding}
-              data-id={torrentKey(torrent)}
-              tabindex="0"
-              onclick={() => onRowSelect(torrentKey(torrent))}
-              oncontextmenu={(e) => onTorrentContextMenu(e, torrent)}
-              ><td class="filename-cell" title={torrent.name}
-                ><span class="filename-text">{torrent.name}</span>
-                {#if torrent.category}<span class="torrent-cat-badge">{torrent.category}</span>{/if}</td
-              ><td class="source-cell"
-                ><Badge variant="success" size="sm"><span class="source-label source-label--torrent">torrent</span></Badge
-                ></td
-              ><td
-                ><Badge
-                  variant={stateBadgeVariant(seeding ? 'Seeding' : state)}
-                  size="sm"
-                  text={seeding ? 'Seeding' : state}
-                  title={torrent.state}
-                />
-                <div class="row-subline">Torrent-backed queue item. Advanced controls in Torrents.</div></td
-              ><td class="size-cell">{formatBytes(Math.max(0, torrent.size))}</td><td
-                ><div class="progress-cell-v2">
-                  <div class="progress-bar-v2">
-                    <div
-                      class="progress-fill-v2"
-                      style="--progress:{(torrent.progress * 100).toFixed(1)}%;--bar-color:{seeding
-                        ? 'var(--cui-secondary)'
-                        : stateColor};"
-                    ></div>
-                  </div>
-                  <span class="progress-text-v2">{(torrent.progress * 100).toFixed(1)}%</span>
-                </div></td
-              ><td class="speed-cell"
-                >{#if downloading && torrent.dlspeed > 0}{formatSpeed(torrent.dlspeed)}{:else}—{/if}</td
-              ><td class="eta-cell"
-                >{#if downloading && torrent.eta > 0 && torrent.eta < 864000}{formatETA(torrent.eta)}{:else}—{/if}</td
-              ><td class="date-cell"
-                ><a class="torrent-linkout" href="/torrents" onclick={(e) => e.stopPropagation()}>→ Torrents</a></td
-              ></tr
-            >
+            <!-- Unreachable: the downloads page passes no torrent rows (M11 T-D). -->
           {:else}
             {@const task = row.download}
             {@const stateColor = getStateColor(task.state)}

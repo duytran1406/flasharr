@@ -87,6 +87,7 @@ fn settings(root: &Path, max: u32, speed: Option<u32>) -> DownloadSettings {
         speed_limit_kib: speed,
         segments_per_file: 4,
         max_reassign_kib: 512,
+        auto_speed_up: false,
     }
 }
 

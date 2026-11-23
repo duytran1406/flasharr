@@ -13,7 +13,7 @@ use crate::{
     domain::{
         acquisition::{Acquisition, AcquisitionEvent, AcquisitionFile, AcquisitionState},
         ids::AcquisitionId,
-        plan::{Executor, PlanStep, StepStatus},
+        plan::{Executor, PlanStep, StepStatus, Transport},
         time::Timestamp,
         CoreError, ErrorClass,
     },
@@ -164,7 +164,37 @@ impl Supervisor {
         step: &PlanStep,
     ) -> Result<Prepared, CoreError> {
         match &step.executor {
-            Executor::Engine { client, resolver, .. } => {
+            Executor::Engine {
+                client,
+                transport: Transport::NativeTorrent,
+                ..
+            } => {
+                // ADR-0018: the engine takes the torrent itself; no link
+                // resolver is involved, so the plan's resolver id is unused.
+                let client = self.providers.client(client).ok_or_else(|| {
+                    CoreError::unavailable(
+                        "The download client for this torrent is no longer available.",
+                    )
+                })?;
+                let job = ClientJob {
+                    acquisition: acquisition.id.clone(),
+                    payload: JobPayload::Torrent(acquisition.locator.clone()),
+                    folder: job_folder(&acquisition.id),
+                    label: self.config.label.clone(),
+                    resolver: None,
+                };
+                Ok(Prepared::Job {
+                    client,
+                    job: Box::new(job),
+                    files: Vec::new(),
+                    title: None,
+                })
+            }
+            Executor::Engine {
+                client,
+                resolver,
+                transport: Transport::Http,
+            } => {
                 let resolver = self.providers.resolver(resolver).ok_or_else(|| {
                     CoreError::unavailable(
                         "The account that resolves this link is no longer available.",
@@ -177,7 +207,7 @@ impl Supervisor {
                 })?;
                 let links = match resolver.resolve(&acquisition.locator).await? {
                     ResolveOutcome::Pending { retry_after } => {
-                        return Ok(Prepared::Pending(retry_after))
+                        return Ok(Prepared::Pending(retry_after));
                     }
                     ResolveOutcome::Ready(links) => links,
                 };
