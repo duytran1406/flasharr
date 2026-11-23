@@ -7,7 +7,10 @@ ARG BUILD_DATE
 ARG VCS_REF
 
 # ── Chef stage: install cargo-chef once (cached layer) ──────────────────────
-FROM rust:slim AS chef
+# Pin the builder to bookworm: the runtime stage is debian:12-slim (glibc 2.36).
+# A floating rust:slim can move to trixie/glibc 2.38+, producing a binary the
+# runtime cannot load (found during M11 staging acceptance, 2026-11-23).
+FROM rust:slim-bookworm AS chef
 RUN cargo install cargo-chef --locked
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libssl-dev \
