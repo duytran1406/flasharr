@@ -1673,3 +1673,13 @@ Spike scenario (tests/bt_spike.rs, local seeder + leecher sessions, no DHT/track
 All five legs PASS in 0.52 s. **rqbit/librqbit adopted for T-B2; libtorrent fallback not needed.**
 
 Gate: `cargo test -p flasharr-engine --test bt_spike` PASS; full engine suite 73 pass; clippy -D warnings clean.
+
+### T-B2 — native torrent executor (branch `v2-m11-b2`)
+
+- `core/domain/plan.rs`: `Executor::Engine` gains serde-defaulted `transport: Transport` (`http` default | `native_torrent`); back-compat test proves pre-0018 `plan_json` loads as HTTP and re-serializes with the field.
+- Planner: a client that takes links AND torrents is the engine → `Engine { transport: native_torrent }`; a torrent-only client stays `External` (user-managed qBittorrent fallback). Test updated for both branches.
+- Engine `bt.rs`: one librqbit `Session` per process (`Bt::start`), magnet/URL → metadata → download into the download-root staging folder, controlled shutdown; failures flow through the existing retry policy. `Job` accepts `JobPayload::Torrent` (no per-file targets; progress sampled from rqbit's stats each second into the job's atomic counters, so the existing 1 s ticker publishes WS deltas unchanged).
+- `Engine::accepts` now covers `JobPayload::Torrent`. Server wiring starts `engine-bittorrent` under the task supervisor (its cancellation token is the session's; shutdown kills both), wiring test task count 6→7.
+- ADR-0018/plan corrected: librqbit is Apache-2.0 (rqbit is the binary facade).
+
+Gate: `cargo test --workspace` 0 failed; `cargo clippy --workspace --all-targets --locked -- -D warnings` clean; check-architecture ok. Torrent round-trip proven by the T-B1 spike test.

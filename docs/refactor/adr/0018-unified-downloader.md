@@ -30,7 +30,7 @@ downloader with segmented HTTP and native BitTorrent.
    mode only when the server honours ranges, the size is known, and the resolver marks
    the URL reusable. Anything else degrades to the existing single-stream path — worst
    case "no faster than today", never data loss.
-3. **Native BitTorrent via rqbit.** New dependency `rqbit` (pure Rust BT client, MIT),
+3. **Native BitTorrent via rqbit.** New dependency `librqbit` (pure Rust BT client, Apache-2.0; `rqbit` on crates.io is its binary facade),
    added to the engine crate as a library: one shared `Session` per process under the
    task supervisor. rqbit's own piece storage is the primary resume data; the engine
    persists only `{info_hash, selected_files, staging_dir, progress}`. If the T-B1

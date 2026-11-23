@@ -5,7 +5,7 @@ use flasharr_core::domain::{
     event::Progress,
     ids::{AcquisitionId, ClientId, ProviderId},
     locator::TorrentSource,
-    plan::{Executor, Plan},
+    plan::{Executor, Plan, Transport},
     time::Timestamp,
 };
 
@@ -15,6 +15,7 @@ fn acquisition() -> Acquisition {
     let plan = Plan::new(vec![Executor::Engine {
         client: ClientId::new("engine").unwrap(),
         resolver: ProviderId::new("host-1").unwrap(),
+        transport: Transport::Http,
     }])
     .unwrap();
     Acquisition {

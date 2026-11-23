@@ -20,7 +20,7 @@ use flasharr_core::{
         ids::{AcquisitionId, ClientId, ProviderId},
         locator::{Locator, SensitiveUrl},
         media::{ExternalIds, MediaKind, MediaRef, Target},
-        plan::{Executor, Plan},
+        plan::{Executor, Plan, Transport},
         time::Timestamp,
         ErrorClass,
     },
@@ -321,6 +321,7 @@ fn movie_acquisition(id: &str, kind: MediaKind, target: Target, files: &[&str]) 
     let engine = Executor::Engine {
         client: ClientId::new("engine").unwrap(),
         resolver: ProviderId::new("fshare-1").unwrap(),
+        transport: Transport::Http,
     };
     Acquisition {
         id: AcquisitionId::new(id).unwrap(),

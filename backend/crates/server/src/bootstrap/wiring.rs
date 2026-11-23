@@ -74,7 +74,7 @@ pub async fn build(config: &ServerConfig) -> Result<App, CoreError> {
         Arc::clone(&services.bus),
     );
     start_health_checks(&supervisor, Arc::clone(&services.health));
-    let engine = start_engine(&supervisor, &services)?;
+    let engine = start_engine(&supervisor, &services).await?;
     let acquisitions = start_acquisitions(&supervisor, &store, &services, engine);
     let auth = Arc::new(build_auth(&store, key));
     let client_options = ClientOptions {
@@ -213,7 +213,7 @@ pub async fn config_services_on(
 /// instances section changes. Starting them in both places gave every instance
 /// two pollers, and only the reconciled one was ever cancelled — so a stale
 /// poller outlived a credential change and kept retrying with the old secret.
-fn start_engine(
+async fn start_engine(
     supervisor: &TaskSupervisor,
     services: &ConfigServices,
 ) -> Result<Arc<Engine>, CoreError> {
@@ -225,6 +225,37 @@ fn start_engine(
             .find(|resolver| &resolver.id() == id)
     });
     let engine = Engine::new(ClientId::new("engine")?, EngineConfig::default(), lookup)?;
+    // The embedded BitTorrent engine (ADR-0018): one session per process,
+    // started under the task supervisor, stopped with it. Its handle hangs
+    // off the engine's run context for torrent jobs.
+    let bt_root = std::path::PathBuf::from(
+        services
+            .settings
+            .get::<flasharr_engine::DownloadSettings>()
+            .await
+            .map(|value| value.download_root)
+            .unwrap_or_else(|_| "/appData/downloads".to_owned()),
+    );
+    let engine_for_bt = Arc::clone(&engine);
+    let bt_root_for_task = bt_root.clone();
+    supervisor.spawn("engine-bittorrent", move |token| async move {
+        // The session's cancellation token IS the supervisor's token, so a
+        // shutdown kills the session and this task together.
+        match flasharr_engine::bt::Bt::start(bt_root_for_task, token.clone()).await {
+            Ok(bt) => {
+                *(engine_for_bt.set_bt()
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)) = Some(Arc::new(bt));
+                // Park until shutdown cancels the token; the session stops
+                // with it.
+                token.cancelled().await;
+            }
+            Err(error) => {
+                tracing::error!(reason = ?error, "the BitTorrent engine cannot start; torrent downloads are unavailable");
+            }
+        }
+        Ok(())
+    });
     let ticker = Arc::clone(&engine);
     supervisor.spawn("engine-progress", move |token| async move {
         ticker.run_ticker(token).await;

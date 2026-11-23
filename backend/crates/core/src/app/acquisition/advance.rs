@@ -164,7 +164,7 @@ impl Supervisor {
         step: &PlanStep,
     ) -> Result<Prepared, CoreError> {
         match &step.executor {
-            Executor::Engine { client, resolver } => {
+            Executor::Engine { client, resolver, .. } => {
                 let resolver = self.providers.resolver(resolver).ok_or_else(|| {
                     CoreError::unavailable(
                         "The account that resolves this link is no longer available.",

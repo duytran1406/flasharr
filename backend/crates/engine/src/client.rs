@@ -103,6 +103,7 @@ impl Engine {
                 workers: std::sync::Mutex::new(crate::segment::workers::Workers::from_settings(
                     &defaults,
                 )),
+                bt: std::sync::Mutex::new(None),
             }),
             me: me.clone(),
             progress_interval: config.progress_interval,
@@ -133,6 +134,11 @@ impl Engine {
             .unwrap_or_else(std::sync::PoisonError::into_inner) =
             crate::segment::workers::Workers::from_settings(settings);
         self.pump(&mut inner);
+    }
+
+    /// Installs the BitTorrent engine handle (ADR-0018), once at startup.
+    pub fn set_bt(&self) -> &std::sync::Mutex<Option<Arc<crate::bt::Bt>>> {
+        &self.run.bt
     }
 
     /// Samples every running job once per interval and publishes progress that
@@ -255,7 +261,7 @@ impl DownloadClient for Engine {
     }
 
     fn accepts(&self, payload: &JobPayload) -> bool {
-        matches!(payload, JobPayload::Links(_))
+        matches!(payload, JobPayload::Links(_) | JobPayload::Torrent(_))
     }
 
     async fn submit(&self, job: &ClientJob) -> Result<ClientRef, CoreError> {

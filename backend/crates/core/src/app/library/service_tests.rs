@@ -11,7 +11,7 @@ use crate::{
         ids::{AcquisitionId, ClientId, ProviderId},
         locator::{Locator, SensitiveUrl},
         media::{ExternalIds, MediaKind, MediaRef, Target},
-        plan::{Executor, Plan},
+        plan::{Executor, Plan, Transport},
         time::Timestamp,
     },
     ports::{AcquisitionRepo, LibraryEntry, LibraryEpisode, LibraryKind},
@@ -98,7 +98,8 @@ async fn movies_list_shows_the_acquisition_in_flight() {
         plan: Plan::new(vec![Executor::Engine {
             client: ClientId::new("engine").unwrap(),
             resolver: ProviderId::new("fshare").unwrap(),
-        }])
+            transport: Transport::Http,
+    }])
         .unwrap(),
         error: None,
         created_at: at(1000),
@@ -142,7 +143,8 @@ async fn a_finished_download_is_not_in_flight() {
         plan: Plan::new(vec![Executor::Engine {
             client: ClientId::new("engine").unwrap(),
             resolver: ProviderId::new("fshare").unwrap(),
-        }])
+            transport: Transport::Http,
+    }])
         .unwrap(),
         error: None,
         created_at: at(1000),

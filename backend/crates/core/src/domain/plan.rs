@@ -21,9 +21,24 @@ pub enum Executor {
     Engine {
         client: ClientId,
         resolver: ProviderId,
+        /// How the engine fetches this step (ADR-0018). Serde-defaulted so
+        /// every stored plan still loads: a plan without the field is HTTP.
+        #[serde(default)]
+        transport: Transport,
     },
     /// An external client that takes the whole job, such as qBittorrent.
     External { client: ClientId },
+}
+
+/// How the engine executes an `Engine` step.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Transport {
+    /// Segmented HTTP over direct links.
+    #[default]
+    Http,
+    /// Native BitTorrent through the engine's embedded client.
+    NativeTorrent,
 }
 
 /// Where one step stands.
@@ -199,7 +214,8 @@ mod tests {
         Executor::Engine {
             client: ClientId::new("engine").unwrap(),
             resolver: ProviderId::new("torbox-1").unwrap(),
-        }
+            transport: Transport::Http,
+    }
     }
 
     fn qbit() -> Executor {
@@ -270,6 +286,23 @@ mod tests {
         assert_eq!(plan.current().unwrap().attempts, 0);
         assert!(plan.current().unwrap().remote_id.is_none());
         assert_eq!(plan.post(), &PostSteps::default());
+    }
+
+    #[test]
+    fn engine_steps_without_a_transport_read_as_http() {
+        // Every plan_json row stored before ADR-0018 must still load: the
+        // transport field is serde-defaulted and defaults to HTTP.
+        let old = r#"{"steps":[{"executor":{"kind":"engine","client":"engine","resolver":"fshare"},"status":{"kind":"pending"}}],"current":0}"#;
+        let plan: Plan = serde_json::from_str(old).unwrap();
+        match &plan.current().unwrap().executor {
+            Executor::Engine { transport, .. } => {
+                assert_eq!(*transport, Transport::Http);
+            }
+            other => panic!("expected an engine step, got {other:?}"),
+        }
+        // And the default serializes back the same shape it read as.
+        let json = serde_json::to_string(&plan.current().unwrap().executor).unwrap();
+        assert!(json.contains("\"transport\":\"http\""), "{json}");
     }
 
     #[test]
