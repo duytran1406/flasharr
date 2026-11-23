@@ -1719,3 +1719,20 @@ cargo test --workspace -- --test-threads=1: 27 suites ok
 cargo clippy --workspace --all-targets --locked -- -D warnings: clean
 scripts/check-architecture.sh: ok
 ```
+
+### T-E — staging acceptance script (branch `v2-m11-e`)
+
+- `scripts/staging/m11-unified-downloader-acceptance.mjs`: five scenarios as the plan specified — (1) segmented download with ≥2 connections observed via FSRG sidecar, (2) kill/restart mid-download and resume-from-sidecar with sha256 match, (3) native magnet via the SABnzbd `addfile` fake-NZB route proving qBittorrent not involved, (4) downloads page has no torrent-specific rows, (5) torrents page + dashboard integration health still render. Prints PASS/FAIL/UNRUN only; never prints secrets; exits non-zero only on FAIL. Scenarios needing external inputs (`M11_FSHARE_URL`, `M11_FSHARE_SHA256`, `M11_TORRENT_HASH`, `M11_TORRENT_MAGNET`) UNRUN cleanly when unset; the API-key input for scenario 3 UNRUNs when `creds.api_key` is missing from `~/.config/flasharr-staging/credentials.json`. Container inspection uses the existing deploy key and `pct exec 112` (same as m2-acceptance).
+- Dockerfile fix (same branch): pinned the builder stage to `rust:slim-bookworm` so its glibc matches the `debian:12-slim` runtime stage. A floating `rust:slim` had migrated to trixie (glibc ≥ 2.38), producing a binary the runtime could not load; discovered and reproduced during the deploy. Target cache mount scoped by `id=flasharr-target-bookworm` to avoid stale `.o` files from the old base.
+
+Assumptions: no new test inputs invented; scenarios 1–3 cannot PASS without a real Fshare URL, its sha256, and a well-seeded magnet that the runner supplies through env vars. Staging is healthy at `cd9e432` after the builder pin.
+
+Gate:
+```
+node scripts/staging/m11-unified-downloader-acceptance.mjs
+PASS A-M11-4 downloads page shows no qBittorrent rows - 0 torrent-specific rows/links
+PASS A-M11-5 torrents page renders - 452 chars of page text
+PASS A-M11-5 dashboard integration health renders - 728 chars of page text
+UNRUN A-M11-1/A-M11-2/A-M11-3 - external inputs not provided
+0 FAIL
+```
