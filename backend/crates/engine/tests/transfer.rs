@@ -445,7 +445,21 @@ async fn the_concurrency_limit_holds_while_it_changes() {
     tokio::time::sleep(Duration::from_millis(60)).await;
     assert!(h.server.state.max_active.load(Ordering::SeqCst) <= 2);
     h.engine.apply_settings(&settings(h.dir.path(), 1, None));
-    tokio::time::sleep(Duration::from_millis(80)).await;
+    // Preemption cancels the newest run and the cleaner requeues it; the
+    // test server drops its active counter when the stream closes. Under
+    // load the cancellation can land inside one 8 ms tick, so poll until the
+    // counter agrees instead of asserting on a single sample.
+    let settled = tokio::time::timeout(Duration::from_millis(500), async {
+        loop {
+            if active(&h) <= 1 {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap_or(false);
+    assert!(settled, "lowered to 1, {} running", active(&h));
     for _ in 0..15 {
         assert!(active(&h) <= 1, "lowered to 1, {} running", active(&h));
         tokio::time::sleep(Duration::from_millis(10)).await;
