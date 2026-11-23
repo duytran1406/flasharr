@@ -1736,3 +1736,18 @@ PASS A-M11-5 dashboard integration health renders - 728 chars of page text
 UNRUN A-M11-1/A-M11-2/A-M11-3 - external inputs not provided
 0 FAIL
 ```
+
+### Fshare "UNVERIFIED" fix (commits `fb2bd8c`, `b1de89c`, `73d0c44`)
+
+Three-bug chain surfaced on staging after T-E deploy: every Fshare account showed UNVERIFIED in the UI even when credentials were valid and the web tier had logged in.
+
+- **`client.rs:api_login`** rejected on HTTP status before parsing the body. Fshare's `/api/user/login` returns HTTP 400 with a valid JSON `code: 200` on successful authentication — legacy tier-2 (`backend-legacy/src/providers/fshare/host.rs:perform_api2_login`) ignored the status. Mirrored that behavior; parse-failure branch now logs status / content-type / 160-byte body preview / serde error (no secret values). Contract test added (`fake_fshare.rs:OkWithBadStatus`): fake answers HTTP 400 + `code: 200`, login must succeed.
+- **`session.rs`** silently discarded the API error on web fallback. Added WARN log so the real cause surfaces.
+- **`frontend/src/lib/stores/settings.ts:accountFromInstance`** hardcoded `rank: ''`. Now fetches `/api/providers/status` in parallel and parses the health message (`"VIP until YYYY-MM-DD"`, `"Free account"`, `"Logged in through the Fshare website..."`) to populate rank and `valid_until`.
+
+Staging verification (`73d0c44`):
+```
+GET /api/providers/status → duytran.1406@gmail.com | healthy=true | Vip account, VIP until 2027-08-02
+```
+
+No DTO change, no new port, no migration. Pre-existing fmt drift noted in T-A0 still blocks `scripts/check-all.sh --frontend`'s fmt step in ~30 untouched files; workspace tests/clippy/architecture all green.
