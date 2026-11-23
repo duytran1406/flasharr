@@ -115,35 +115,57 @@ pub struct Job {
     /// The acquisition's folder: download root plus the job's folder.
     pub folder: PathBuf,
     pub files: Vec<Arc<FileTarget>>,
+    /// What was asked for: links (HTTP) or a torrent (native BT).
+    pub payload: JobPayload,
+    /// Bytes on disk for a torrent job, sampled from rqbit's stats.
+    pub bt_done: Arc<AtomicU64>,
+    /// The torrent's total size, sampled from rqbit's stats.
+    pub bt_total: Arc<AtomicU64>,
 }
 
 impl Job {
     /// Builds the job, checking that every path stays inside `root`.
     pub fn from_client_job(job: &ClientJob, root: &Path) -> Result<Self, Failure> {
-        let JobPayload::Links(links) = &job.payload else {
-            return Err(Failure::InvalidPath(
-                "The download engine only takes direct links.".to_owned(),
-            ));
-        };
-        if links.is_empty() {
-            return Err(Failure::InvalidPath("The job has no files.".to_owned()));
-        }
         let folder = root.join(relative_path(&job.folder, "folder")?);
-        let mut files = Vec::with_capacity(links.len());
-        for link in links {
-            let path = folder.join(relative_path(&link.file_name, "file name")?);
-            files.push(Arc::new(FileTarget::new(link.clone(), path)));
+        match &job.payload {
+            payload @ JobPayload::Torrent(_) => Ok(Self {
+                acquisition: job.acquisition.clone(),
+                resolver: job.resolver.clone(),
+                folder,
+                // The torrent engine manages its own staging folder; the
+                // engine has no per-file targets for it.
+                files: Vec::new(),
+                payload: payload.clone(),
+                bt_done: Arc::new(AtomicU64::new(0)),
+                bt_total: Arc::new(AtomicU64::new(0)),
+            }),
+            JobPayload::Links(links) => {
+                if links.is_empty() {
+                    return Err(Failure::InvalidPath("The job has no files.".to_owned()));
+                }
+                let mut files = Vec::with_capacity(links.len());
+                for link in links {
+                    let path = folder.join(relative_path(&link.file_name, "file name")?);
+                    files.push(Arc::new(FileTarget::new(link.clone(), path)));
+                }
+                Ok(Self {
+                    acquisition: job.acquisition.clone(),
+                    resolver: job.resolver.clone(),
+                    folder,
+                    files,
+                    payload: job.payload.clone(),
+                    bt_done: Arc::new(AtomicU64::new(0)),
+                    bt_total: Arc::new(AtomicU64::new(0)),
+                })
+            }
         }
-        Ok(Self {
-            acquisition: job.acquisition.clone(),
-            resolver: job.resolver.clone(),
-            folder,
-            files,
-        })
     }
 
     /// Bytes on disk over all files.
     pub fn done_bytes(&self) -> u64 {
+        if matches!(self.payload, JobPayload::Torrent(_)) {
+            return self.bt_done.load(Ordering::Relaxed);
+        }
         self.files
             .iter()
             .map(|file| file.done.load(Ordering::Relaxed))
@@ -152,6 +174,10 @@ impl Job {
 
     /// Total size when every file's size is known.
     pub fn total_bytes(&self) -> Option<u64> {
+        if matches!(self.payload, JobPayload::Torrent(_)) {
+            let total = self.bt_total.load(Ordering::Relaxed);
+            return (total > 0).then_some(total);
+        }
         self.files
             .iter()
             .map(|file| Some(file.size.load(Ordering::Relaxed)).filter(|size| *size > 0))

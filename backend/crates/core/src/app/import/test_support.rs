@@ -8,7 +8,7 @@ use crate::{
         ids::{AcquisitionId, ClientId, ProviderId},
         locator::{Locator, SensitiveUrl},
         media::{ExternalIds, MediaKind, MediaRef, Target},
-        plan::{Executor, Plan},
+        plan::{Executor, Plan, Transport},
         time::Timestamp,
     },
     ports::LinkKind,
@@ -50,6 +50,7 @@ pub fn acquisition(
     let engine = Executor::Engine {
         client: ClientId::new("engine").unwrap(),
         resolver: ProviderId::new("fshare-1").unwrap(),
+        transport: Transport::Http,
     };
     Acquisition {
         id: AcquisitionId::new(id).unwrap(),

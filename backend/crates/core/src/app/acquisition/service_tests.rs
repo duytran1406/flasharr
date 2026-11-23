@@ -33,7 +33,8 @@ async fn a_new_link_is_stored_queued_with_a_plan_and_announced() {
         Executor::Engine {
             client: ClientId::new(ENGINE).unwrap(),
             resolver: ProviderId::new(RESOLVER).unwrap(),
-        }
+            transport: crate::domain::plan::Transport::Http,
+    }
     );
     assert_eq!(harness.get(&created.id).await, created);
     assert_eq!(

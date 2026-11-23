@@ -9,7 +9,7 @@ use crate::{
     domain::{
         ids::ProviderId,
         locator::Locator,
-        plan::{Executor, Plan},
+        plan::{Executor, Plan, Transport},
         CoreError,
     },
     ports::JobPayload,
@@ -63,7 +63,28 @@ fn through_engine(locator: &Locator, providers: &dyn Providers) -> Result<Execut
     Ok(Executor::Engine {
         client: client.id(),
         resolver: resolver.id(),
+        transport: Transport::Http,
     })
+}
+
+/// The engine's native torrent step (ADR-0018). Torrents need no link
+/// resolver, but the step shape requires a provider id; the client's own id
+/// is reused when it is a valid one, else a fixed internal id.
+fn native_engine_step(client: crate::domain::ids::ClientId) -> Executor {
+    let resolver = ProviderId::new(client.as_str())
+        .or_else(|_| ProviderId::new("engine"))
+        .unwrap_or_else(|_| ProviderId::new("e").unwrap_or_else(|_| unreachable_resolver()));
+    Executor::Engine {
+        client,
+        resolver,
+        transport: Transport::NativeTorrent,
+    }
+}
+
+fn unreachable_resolver() -> ProviderId {
+    // The id strings "engine" and "e" are statically valid, so this arm is
+    // unreachable; fail loudly instead of inventing data.
+    unreachable!("no static provider id could be constructed")
 }
 
 /// A torrent: the debrid path first when it is cached, then a torrent client.
@@ -76,12 +97,26 @@ fn through_torrent(
     cache_hint: Option<&ProviderId>,
     providers: &dyn Providers,
 ) -> Result<Vec<Executor>, CoreError> {
+    // Native first (ADR-0018): when the client that takes torrents is the
+    // engine itself (the same client that takes links — no port change), the
+    // step is native. A separate torrent client (qBittorrent) stays external.
+    let http_client = providers
+        .clients()
+        .into_iter()
+        .find(|client| client.accepts(&JobPayload::Links(Vec::new())))
+        .map(|client| client.id());
     let torrent_client = providers
         .clients()
         .into_iter()
         .find(|client| client.accepts(&JobPayload::Torrent(locator.clone())))
-        .map(|client| Executor::External {
-            client: client.id(),
+        .map(|client| {
+            if http_client == Some(client.id()) {
+                native_engine_step(client.id())
+            } else {
+                Executor::External {
+                    client: client.id(),
+                }
+            }
         });
 
     // The debrid step exists only when the caller said which provider has it and
@@ -95,7 +130,8 @@ fn through_torrent(
         Some(Executor::Engine {
             client: engine.id(),
             resolver: resolver.id(),
-        })
+            transport: Transport::Http,
+    })
     });
 
     match (debrid_step, torrent_client) {
@@ -165,7 +201,8 @@ mod tests {
             Executor::Engine {
                 client: ClientId::new("engine").unwrap(),
                 resolver: ProviderId::new("host-b").unwrap(),
-            }
+                transport: Transport::Http,
+    }
         );
     }
 
@@ -201,13 +238,32 @@ mod tests {
         let only_http = FixedProviders::new(Vec::new(), vec![engine() as Arc<dyn DownloadClient>]);
         assert!(plan_for(&torrent, None, &only_http).is_err());
 
+        // A client that takes both links and torrents is the engine: native.
         let second = Arc::new(FakeDownloadClient::new(ClientId::new("client-2").unwrap()));
         let with_second = FixedProviders::new(Vec::new(), vec![second as Arc<dyn DownloadClient>]);
         let plan = plan_for(&torrent, None, &with_second).unwrap();
         assert_eq!(
             plan.current().unwrap().executor,
+            Executor::Engine {
+                client: ClientId::new("client-2").unwrap(),
+                resolver: ProviderId::new("client-2").unwrap(),
+                transport: Transport::NativeTorrent,
+            }
+        );
+
+        // A client that takes only torrents stays external (ADR-0018's
+        // external-client fallback for user-managed instances).
+        let torrent_only = Arc::new(
+            FakeDownloadClient::new(ClientId::new("client-3").unwrap())
+                .with_accepts(|payload| matches!(payload, JobPayload::Torrent(_))),
+        );
+        let with_torrent_only =
+            FixedProviders::new(Vec::new(), vec![torrent_only as Arc<dyn DownloadClient>]);
+        let plan = plan_for(&torrent, None, &with_torrent_only).unwrap();
+        assert_eq!(
+            plan.current().unwrap().executor,
             Executor::External {
-                client: ClientId::new("client-2").unwrap()
+                client: ClientId::new("client-3").unwrap()
             }
         );
     }
@@ -262,7 +318,8 @@ mod tests {
             Executor::Engine {
                 client: ClientId::new("engine").unwrap(),
                 resolver: ProviderId::new("debrid-1").unwrap(),
-            }
+                transport: Transport::Http,
+    }
         );
         assert_eq!(
             plan.steps()[1].executor,

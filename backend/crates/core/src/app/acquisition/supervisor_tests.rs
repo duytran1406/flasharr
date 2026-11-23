@@ -9,7 +9,7 @@ use crate::{
         acquisition::{AcquisitionFile, AcquisitionState as S},
         event::DomainEvent,
         ids::{ClientId, ProviderId},
-        plan::{Executor, Plan, StepStatus},
+        plan::{Executor, Plan, StepStatus, Transport},
         CoreError, ErrorClass,
     },
     ports::{
@@ -382,7 +382,8 @@ async fn an_unavailable_step_hands_over_to_the_next_one_and_releases_the_remote_
         Executor::Engine {
             client: ClientId::new(ENGINE).unwrap(),
             resolver: ProviderId::new(RESOLVER).unwrap(),
-        },
+            transport: Transport::Http,
+    },
         Executor::External {
             client: ClientId::new("client-2").unwrap(),
         },
@@ -450,7 +451,8 @@ async fn torrent_resolver_auth_advances_and_reports_unhealthy() {
         Executor::Engine {
             client: ClientId::new(ENGINE).unwrap(),
             resolver: ProviderId::new(RESOLVER).unwrap(),
-        },
+            transport: Transport::Http,
+    },
         Executor::External {
             client: ClientId::new("client-2").unwrap(),
         },
@@ -520,7 +522,8 @@ async fn old_client_events_cannot_finish_a_fallback_step() {
         Executor::Engine {
             client: ClientId::new("old-client").unwrap(),
             resolver: ProviderId::new(RESOLVER).unwrap(),
-        },
+            transport: Transport::Http,
+    },
         Executor::External {
             client: ClientId::new(ENGINE).unwrap(),
         },

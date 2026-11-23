@@ -11,7 +11,7 @@ One self-managed downloader inside Flasharr that executes everything itself:
 - **Direct HTTP** (Fshare links): segmented, multi-connection, resumable — inside
   `flasharr-engine`.
 - **Torrents / magnets**: executed **natively** by Flasharr via an embedded BT engine
-  (rqbit, pure Rust, MIT) — no more shelling out to an external qBittorrent instance
+  (librqbit, pure Rust, Apache-2.0) — no more shelling out to an external qBittorrent instance
   for Flasharr-driven downloads.
 
 Flasharr's own Download page shows only items Flasharr downloaded. qBittorrent stops
@@ -120,8 +120,8 @@ no code is translated or copied from either; recorded in the ADR.
 
 ### 3.2 Torrent executor (native BT)
 
-- **New dependency (named by this task, so allowed): `rqbit`** (pure Rust BT client,
-  MIT). Used as a library: one shared `Session` per process, started through the task
+- **New dependency (named by this task, so allowed): `librqbit`** (pure Rust BT
+  client, Apache-2.0; T-B1 corrected the plan's rqbit/MIT note). Used as a library: one shared `Session` per process, started through the task
   supervisor with the engine's shutdown signal. If rqbit proves unsuitable during T-B1
   spike, the fallback is libtorrent bindings (named alternative) — decide at the
   spike gate, not silently mid-task.

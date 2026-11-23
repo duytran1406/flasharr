@@ -15,7 +15,7 @@ use crate::{
         ids::{AcquisitionId, ClientId, ProviderId},
         locator::{Locator, SensitiveUrl},
         media::{ExternalIds, MediaKind, MediaRef, Target},
-        plan::{Executor, Plan, StepStatus},
+        plan::{Executor, Plan, StepStatus, Transport},
         time::Timestamp,
     },
     ports::{AcquisitionRepo, ImportStatus, LibraryKind},
@@ -44,6 +44,7 @@ fn acquisition_placing(id: &str) -> Acquisition {
     let mut plan = Plan::new(vec![Executor::Engine {
         client: ClientId::new("engine").unwrap(),
         resolver: ProviderId::new("fshare-1").unwrap(),
+        transport: Transport::Http,
     }])
     .unwrap();
     plan.current_mut().unwrap().content_path = Some("/downloads/acq".into());

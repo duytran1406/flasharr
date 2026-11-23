@@ -9,7 +9,7 @@ use crate::{
         ids::{AcquisitionId, ClientId, ProviderId},
         locator::{Locator, SensitiveUrl},
         media::{ExternalIds, MediaKind, MediaRef, Target},
-        plan::{Executor, Plan},
+        plan::{Executor, Plan, Transport},
         time::Timestamp,
     },
     ports::{
@@ -206,7 +206,8 @@ async fn movie_details_carries_library_and_acquisition_state() {
         plan: Plan::new(vec![Executor::Engine {
             client: ClientId::new("engine").unwrap(),
             resolver: ProviderId::new("fshare").unwrap(),
-        }])
+            transport: Transport::Http,
+    }])
         .unwrap(),
         error: None,
         created_at: at(1000),
@@ -366,7 +367,8 @@ async fn a_discovery_item_carries_both_library_and_acquisition_state() {
         plan: Plan::new(vec![Executor::Engine {
             client: ClientId::new("engine").unwrap(),
             resolver: ProviderId::new("fshare").unwrap(),
-        }])
+            transport: Transport::Http,
+    }])
         .unwrap(),
         error: None,
         created_at: at(1000),

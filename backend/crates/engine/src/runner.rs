@@ -8,7 +8,7 @@ use std::{sync::atomic::Ordering, sync::Arc, time::Duration};
 
 use flasharr_core::{
     domain::{ids::ProviderId, CoreError},
-    ports::LinkResolver,
+    ports::{JobPayload, LinkResolver},
 };
 use tokio_util::sync::CancellationToken;
 
@@ -43,6 +43,18 @@ pub struct RunContext {
     pub resolvers: ResolverLookup,
     /// Connections per segmented file (ADR-0018); set by `apply_settings`.
     pub workers: std::sync::Mutex<crate::segment::workers::Workers>,
+    /// The embedded BitTorrent engine, when started (ADR-0018).
+    pub bt: std::sync::Mutex<Option<Arc<crate::bt::Bt>>>,
+}
+
+impl RunContext {
+    /// A snapshot of the BitTorrent engine handle, when one is running.
+    pub fn bt(&self) -> Option<Arc<crate::bt::Bt>> {
+        self.bt
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
 }
 
 impl RunContext {
@@ -57,12 +69,76 @@ impl RunContext {
 
 /// Runs `job` until it finishes, fails or is cancelled.
 pub async fn run_job(ctx: &RunContext, job: &Job, cancel: &CancellationToken) -> RunEnd {
+    // Native torrents run through the embedded BitTorrent engine (ADR-0018).
+    if matches!(job.payload, JobPayload::Torrent(_)) {
+        return run_torrent(ctx, job, cancel).await;
+    }
     for file in &job.files {
         if let Err(end) = run_file(ctx, job, file, cancel).await {
             return end;
         }
     }
     RunEnd::Finished
+}
+
+/// One torrent job through the embedded engine: metadata, download into the
+/// staging folder, then the shared retry policy wraps failures.
+async fn run_torrent(ctx: &RunContext, job: &Job, cancel: &CancellationToken) -> RunEnd {
+    let bt = match ctx.bt() {
+        Some(bt) => bt,
+        None => {
+            return RunEnd::Failed(CoreError::unavailable(
+                "The BitTorrent engine is not running in this build.",
+            ))
+        }
+    };
+    // The torrent's progress lives in rqbit's stats; the runner samples it
+    // while the download future runs, into the job's atomic counters, so the
+    // engine's existing 1 s ticker publishes WS deltas unchanged.
+    let sampler = {
+        let bt = Arc::clone(&bt);
+        let payload = job.payload.clone();
+        let folder = job.folder.display().to_string();
+        let done = job.bt_done.clone();
+        let total = job.bt_total.clone();
+        let cancel = cancel.clone();
+        tokio::spawn(async move {
+            while !cancel.is_cancelled() {
+                tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
+                if let Ok(Some(handle)) = bt.handle(&payload, &folder).await {
+                    let (done_bytes, total_bytes) = bt.progress_of(&handle);
+                    done.store(done_bytes, std::sync::atomic::Ordering::Relaxed);
+                    total.store(total_bytes, std::sync::atomic::Ordering::Relaxed);
+                }
+            }
+        })
+    };
+    let mut budget = Budget::default();
+    loop {
+        let payload = job.payload.clone();
+        let folder = job.folder.display().to_string();
+        let outcome = tokio::select! {
+            () = cancel.cancelled() => return RunEnd::Stopped,
+            result = bt.run(&payload, &folder) => result,
+        };
+        let _ = &sampler;
+        match outcome {
+            Ok(()) => return RunEnd::Finished,
+            Err(Failure::Cancelled) => return RunEnd::Stopped,
+            Err(failure) => match retry::action_for(&failure) {
+                retry::Action::Fail(error) => return RunEnd::Failed(error),
+                retry::Action::Retry { kind, max, delay } => {
+                    if !budget.allow(kind, max) {
+                        return RunEnd::Failed(retry::exhausted(&failure));
+                    }
+                    if wait(ctx, delay, cancel).await.is_err() {
+                        return RunEnd::Stopped;
+                    }
+                }
+                retry::Action::Refresh { .. } => return RunEnd::Failed(retry::exhausted(&failure)),
+            },
+        }
+    }
 }
 
 async fn run_file(
