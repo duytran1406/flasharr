@@ -166,10 +166,12 @@ pub fn is_fshare_url(url: &str) -> bool {
 }
 
 /// Normalizes a torrent info hash to 40-hex lowercase.
+///
+/// Accepts both 40-character hex and 32-character base32 (the two forms
+/// magnets commonly use). Delegates to [`InfoHash::parse`], which already
+/// handles both.
 fn normalize_hash(value: &str) -> Option<String> {
-    let value = value.trim();
-    (value.len() == 40 && value.bytes().all(|b| b.is_ascii_hexdigit()))
-        .then(|| value.to_ascii_lowercase())
+    InfoHash::parse(value.trim()).ok().map(|h| h.as_str().to_owned())
 }
 
 /// True when the value looks like a `DownloadRefs` reference: 32 lowercase
