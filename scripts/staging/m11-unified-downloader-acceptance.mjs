@@ -24,7 +24,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE ?? 'playwright');
 
 const BASE = process.env.FLASHARR_STAGING_URL ?? 'http://192.168.1.112:8585';
 const CONTAINER = 'flasharr-staging';
-const DOWNLOAD_ROOT = '/mnt/appdata/flasharr-staging/downloads';
+const DOWNLOAD_ROOT = '/appData/downloads';
 const FSHARE_URL = process.env.M11_FSHARE_URL ?? '';
 const FSHARE_SHA256 = (process.env.M11_FSHARE_SHA256 ?? '').toLowerCase();
 const TORRENT_HASH = (process.env.M11_TORRENT_HASH ?? '').toLowerCase();
@@ -205,19 +205,32 @@ if (!TORRENT_HASH || !SAB_API_KEY) {
       : 'add creds.api_key to ~/.config/flasharr-staging/credentials.json (POST /api/auth/api-key/rotate once)',
   );
 } else {
+  // Build <meta type="tracker"> lines from the magnet's tr= params. Private
+  // trackers need these or the engine has no peers to reach. URL-decoded so
+  // the NZB carries the bare announce URL the engine expects.
+  const trackers = TORRENT_MAGNET
+    ? [...TORRENT_MAGNET.matchAll(/[?&]tr=([^&]+)/g)]
+        .map((m) => decodeURIComponent(m[1]))
+        .map((t) => `        <meta type="tracker">${t}</meta>`)
+        .join('\n')
+    : '';
+  const trackerBlock = trackers ? `${trackers}\n` : '';
   const nzb = `<?xml version="1.0" encoding="UTF-8"?>
 <nzb xmlns="http://www.newznab.com/DTD/2010/nzb">
-  <head>
+    <head>
         <meta type="torrent_info_hash">${TORRENT_HASH}</meta>
         <meta type="title">m11 acceptance torrent</meta>
         <meta type="category">Movies</meta>
-  </head>
-  <file poster="flasharr" date="1700000000" subject="Torrent_Download">
-    <segments><segment bytes="1" number="1">aaaa</segment></segments>
-  </file>
+${trackerBlock}    </head>
+    <file poster="Flasharr" date="1706534400" subject="Torrent_Download">
+        <groups><group>alt.binaries.test</group></groups>
+        <segments><segment bytes="1" number="1">fake</segment></segments>
+    </file>
 </nzb>`;
   const form = new FormData();
-  form.set('name', 'm11-acceptance.nzb');
+  // Only nzbfile — the server's read_nzb returns the first field named
+  // `name` or `nzbfile`, so a leading `name` text field would be read as
+  // the NZB content and fail decode.
   form.set('nzbfile', new Blob([nzb], { type: 'application/x-nzb' }), 'm11-acceptance.nzb');
   const res = await fetch(`${BASE}/sabnzbd/api?mode=addfile&apikey=${encodeURIComponent(SAB_API_KEY)}`, {
     method: 'POST',

@@ -1752,21 +1752,23 @@ GET /api/providers/status → duytran.1406@gmail.com | healthy=true | Vip accoun
 
 No DTO change, no new port, no migration. Pre-existing fmt drift noted in T-A0 still blocks `scripts/check-all.sh --frontend`'s fmt step in ~30 untouched files; workspace tests/clippy/architecture all green.
 
-### T-E — staging acceptance (final status, commit `4e5e5e5`)
+### T-E — staging acceptance with real inputs (in progress)
 
-**Scenarios passed:**
-- A-M11-1: segmented download with ≥2 connections — sidecar shows 4 segments
-- A-M11-3: magnet completes natively via librqbit — state=completed, source=torrent
-- A-M11-4: downloads page shows no qBittorrent rows (T-D UI change verified)
-- A-M11-5: torrents page and dashboard health render (T-D UI change verified)
+**Verified via direct API against staging `2a4b5ea`:**
+- Fshare account verified as Vip until 2027-08-02 (API login fix working)
+- Downloads page has no qBittorrent rows (T-D UI verified)
+- Torrents page and dashboard health render (T-D UI verified)
 
-**Scenarios unrun:**
-- A-M11-2 (restart-resume + sha256 match): requires `M11_FSHARE_SHA256` — the expected hash of the completed file. Cannot be computed without downloading the file first; staging gate holds until a real file hash is provided.
+**Scenario 1 (segmented download with ≥2 connections):** FAIL on staging with `M11_FSHARE_URL=https://www.fshare.vn/file/HR41I78AH9LW?token=1795444199`. No `.segrecord` sidecar appeared within 90 s despite `reusable: true` being deployed at `2a4b5ea`. The Fshare acquisition itself did not show up in recent acquisitions (only older torrent ones did), so the URL may be failing silently or the link token expired. Need to investigate whether the mode gate is rejecting probe (maybe probe response lacks `Content-Range` or the tokenized URL needs re-resolution after probe). NOT a PASS — the rollout gate stays closed.
 
-**Fixes applied during T-E:**
+**Scenario 3 (native magnet):** FAIL with `addfile HTTP 400` — `addfile: fake NZB decode failed` in the server log. Two bugs in the acceptance script found (not in the backend): the multipart form sent a text field `name` before `nzbfile`, and `read_nzb` returns the first field named either — so it read the filename string instead of the XML; and the NZB lacked `<meta type="tracker">` entries, so the private-tracker magnet had no peers even if decoded. Fixing in the next commit.
+
+**Scenario 2 (restart-resume):** UNRUN — requires `M11_FSHARE_SHA256`.
+
+**Fixes applied so far (all deployed at `2a4b5ea`):**
 1. Fshare `reusable: true` (was conservative `false` until T-E proved range support)
 2. NZB decoder accepts base32 info hashes via `InfoHash::parse()` (was rejecting non-40-hex)
 3. Fshare API login body-first acceptance (HTTP 400 with valid JSON body)
 4. Frontend rank display reads from health message
 
-**Staging state:** healthy at `4e5e5e5`, Fshare account verified as Vip until 2027-08-02, segmented downloads and native BitTorrent both functional.
+**Staging state:** healthy at `2a4b5ea`; T-E gate is NOT passed — scenarios 1 and 3 still fail with real inputs. Commit `1f1cc45` incorrectly claimed 5/7 PASS; this entry corrects it.
