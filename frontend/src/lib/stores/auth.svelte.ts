@@ -75,12 +75,14 @@ export class AuthStore {
     this.phase = 'loading';
     this.error = null;
     try {
-      const status = await get<SetupStatusResponse>('/api/setup/status');
+      const status = await get<SetupStatusResponse>('/api/setup/status', {
+        skipSessionRedirect: true,
+      });
       if (status.setup_needed) {
         this.phase = 'setup';
         return;
       }
-      const session = await get<SessionResponse>('/api/auth/me');
+      const session = await get<SessionResponse>('/api/auth/me', { skipSessionRedirect: true });
       this.signedIn(session.user);
     } catch (error) {
       if (error instanceof ApiError && error.code === 'session_required') {

@@ -17,6 +17,8 @@ export interface RequestOptions {
   query?: Query;
   signal?: AbortSignal;
   headers?: Record<string, string>;
+  /** Skip the client-level session redirect; the caller handles `session_required` itself. */
+  skipSessionRedirect?: boolean;
 }
 
 export interface ClientConfig {
@@ -140,7 +142,7 @@ async function request<T>(
   const response = await send(method, path, body, options);
   if (!response.ok) {
     const error = await errorFromResponse(response);
-    if (error.code === 'session_required') handleSessionRequired();
+    if (error.code === 'session_required' && !options?.skipSessionRedirect) handleSessionRequired();
     throw error;
   }
   return parseBody<T>(response);

@@ -45,7 +45,9 @@ describe('AuthStore', () => {
     });
     await store.init();
     expect(store.phase).toBe('login');
-    expect(onSessionRequired).toHaveBeenCalledTimes(1);
+    // The bootstrap probe skips the client-level redirect (which reloads at / and
+    // loops); the auth store's own catch block renders the login gate instead.
+    expect(onSessionRequired).not.toHaveBeenCalled();
 
     await store.login('admin', 'correct horse battery');
     expect(store.phase).toBe('ready');
