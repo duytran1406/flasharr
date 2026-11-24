@@ -267,7 +267,7 @@ mod tests {
                 uri: SensitiveUrl::new("magnet:?xt=urn:btih:x"),
             },
         };
-        let client = ClientId::new("qbit").unwrap();
+        let client = ClientId::new("external-client").unwrap();
         Acquisition {
             id: AcquisitionId::new(id).unwrap(),
             origin: Origin::Ui,

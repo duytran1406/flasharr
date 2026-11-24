@@ -64,7 +64,7 @@ string_id!(
     ProviderId
 );
 string_id!(
-    /// A configured download client instance: the internal engine or one qBittorrent server.
+    /// A configured download client instance: the internal engine or an external client.
     ClientId
 );
 string_id!(

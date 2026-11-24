@@ -87,7 +87,7 @@ export interface DownloadTask {
   fshare_code?: string | null;
   provider_id?: string | null;
   provider_item_id?: string | null;
-  /** fshare | torrent | debrid | qbittorrent | flasharr-http ... */
+  /** fshare | torrent | debrid | flasharr-http ... */
   download_source?: string | null;
   external_provider?: string | null;
   external_id?: string | null;
@@ -103,9 +103,8 @@ export interface DownloadTask {
   seeders?: number | null;
   leechers?: number | null;
 
-  // Torrent transfer details (managed torrents)
+  // Transfer details from the native BT engine
   task_state?: string | null;
-  qbit_state?: string | null;
   sync_health?: string | null;
   last_sync_at?: string | null;
   transfer_state?: string | null;
@@ -236,7 +235,7 @@ export interface AddDownloadRequest {
   external_id?: string;
   origin_provider?: string;
   origin_indexer?: string;
-  qbit_instance_id?: string;
+  external_instance_id?: string;
   force_redownload?: boolean;
   strategy?: string;
   selected_episodes?: string;

@@ -141,7 +141,7 @@ pub trait PluginFactory: Send + Sync {
 
 /// A plugin type.
 pub struct PluginDescriptor {
-    /// Stable identifier, for example `qbittorrent`.
+    /// Stable identifier, for example `torbox`.
     pub plugin: &'static str,
     /// Name shown to people.
     pub name: &'static str,

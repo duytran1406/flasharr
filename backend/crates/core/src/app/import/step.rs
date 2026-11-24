@@ -119,7 +119,7 @@ mod tests {
         };
         acq.files.clear();
         acq.plan = Plan::new(vec![Executor::External {
-            client: ClientId::new("qbit").unwrap(),
+            client: ClientId::new("external-client").unwrap(),
         }])
         .unwrap();
         acq

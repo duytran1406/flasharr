@@ -17,7 +17,8 @@ use crate::{
     domain::{
         acquisition::{validate_batch, Acquisition, AcquisitionState, Origin},
         ids::AcquisitionId,
-        locator::{Locator, SensitiveUrl},
+        info_hash::InfoHash,
+        locator::{Locator, SensitiveUrl, TorrentSource},
         media::{MediaRef, Target},
         CoreError,
     },
@@ -38,7 +39,7 @@ pub struct NewAcquisition {
     pub media: Option<MediaRef>,
     pub target: Option<Target>,
     /// The debrid provider that already holds a cached copy, when known. The
-    /// planner uses it to prefer the debrid path over qBittorrent (B-TOR-07:
+    /// planner uses it to prefer the debrid path over the native engine (B-TOR-07:
     /// building the plan makes no live calls).
     pub cache_hint: Option<crate::domain::ids::ProviderId>,
     /// Groups this acquisition with others from the same bulk request. Opaque
@@ -84,6 +85,16 @@ impl AcquisitionService {
     /// A folder is tried before a file. The service names no provider: it asks
     /// every resolver whether it `handles` the locator. `None` when nothing does.
     pub fn locator_for_url(&self, url: &str) -> Option<Locator> {
+        // A magnet URI is its own locator: the hash comes from the URI and the
+        // planner routes it straight to the embedded BT engine.
+        if url.starts_with("magnet:") {
+            return Some(Locator::Torrent {
+                info_hash: InfoHash::from_magnet(url),
+                source: TorrentSource::Magnet {
+                    uri: SensitiveUrl::new(url),
+                },
+            });
+        }
         let resolvers = self.supervisor.providers.resolvers();
         [
             Locator::HostedFolder {

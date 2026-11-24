@@ -68,13 +68,7 @@ pub async fn build(config: &ServerConfig) -> Result<App, CoreError> {
     let store = Store::open(&config.data_dir).await?;
     let key = SecretKey::load(&config.data_dir)?;
     let services = Arc::new(config_services_on(store.clone(), key.clone(), demo_enabled()).await?);
-    super::qbit_tasks::start(
-        &supervisor,
-        Arc::clone(&services.registry),
-        Arc::clone(&services.bus),
-    );
     start_health_checks(&supervisor, Arc::clone(&services.health));
-    start_qbit_migration(&supervisor, &store, &services);
     let engine = start_engine(&supervisor, &services).await?;
     let acquisitions = start_acquisitions(&supervisor, &store, &services, engine);
     let auth = Arc::new(build_auth(&store, key));
@@ -205,40 +199,10 @@ pub async fn config_services_on(
     })
 }
 
-/// One-shot qBittorrent record import (M11 T-C). Off by default; the flag is
-/// checked before a task is spawned, so a normal boot is unchanged. Records
-/// only: no torrent data is moved or deleted (ADR-0018).
-fn start_qbit_migration(supervisor: &TaskSupervisor, store: &Store, services: &ConfigServices) {
-    if !flasharr_providers::qbittorrent::migration::requested() {
-        return;
-    }
-    let registry = Arc::clone(&services.registry);
-    let repo: Arc<dyn AcquisitionRepo> = Arc::new(SqliteAcquisitionRepo::new(store.clone()));
-    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
-    supervisor.spawn("qbit-migration", move |token| async move {
-        tokio::select! {
-            result = flasharr_providers::qbittorrent::migration::run(&registry, repo, clock) => {
-                if let Err(error) = result {
-                    tracing::error!(%error, "the qBittorrent record migration failed");
-                }
-            }
-            () = token.cancelled() => {
-                tracing::debug!("the qBittorrent record migration is stopping");
-            }
-        }
-        Ok(())
-    });
-}
-
 /// The download engine (task M2-3). Links are refreshed through the registry's
 /// resolvers; its settings follow the `downloads` section; its progress ticker
 /// and settings follower run under the supervisor. Routes arrive with M2-7.
 ///
-/// qBittorrent pollers are deliberately **not** started here:
-/// [`super::qbit_tasks::start`] already owns them and reconciles them when the
-/// instances section changes. Starting them in both places gave every instance
-/// two pollers, and only the reconciled one was ever cancelled — so a stale
-/// poller outlived a credential change and kept retrying with the old secret.
 async fn start_engine(
     supervisor: &TaskSupervisor,
     services: &ConfigServices,
@@ -377,7 +341,6 @@ fn plugin_descriptors(
         flasharr_providers::stremio::descriptor(),
         flasharr_providers::tmdb::descriptor(Arc::clone(&cache)),
         flasharr_providers::torbox::descriptor(),
-        flasharr_providers::qbittorrent::descriptor(),
         flasharr_providers::tvdb::descriptor(cache),
     ];
     if demo_plugin {
@@ -497,7 +460,6 @@ fn capabilities() -> Vec<String> {
         "search".to_owned(),
         "library".to_owned(),
         "discovery".to_owned(),
-        "torrents".to_owned(),
     ]
 }
 

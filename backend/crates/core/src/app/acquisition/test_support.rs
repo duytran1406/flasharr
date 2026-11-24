@@ -221,7 +221,7 @@ impl Harness {
             client: ClientId::new(ENGINE).unwrap(),
             resolver: ProviderId::new(RESOLVER).unwrap(),
             transport: Transport::Http,
-    };
+        };
         let mut plan = Plan::new(vec![engine]).unwrap();
         if let Some(step) = plan.current_mut() {
             step.remote_id = remote_id.map(str::to_owned);

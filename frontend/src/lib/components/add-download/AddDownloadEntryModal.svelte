@@ -2,10 +2,9 @@
   import { Modal } from '@media-set/core-ui';
   import AddDownloadSourceChooser from './AddDownloadSourceChooser.svelte';
   import FshareManualAddModal from '$lib/components/fshare/FshareManualAddModal.svelte';
-  import TorrentManualAddModal from './TorrentManualAddModal.svelte';
   import TorboxManualAddModal from './TorboxManualAddModal.svelte';
 
-  type IntakeSource = 'fshare' | 'torrent' | 'torbox';
+  type IntakeSource = 'fshare' | 'torbox';
 
   interface Props {
     isOpen?: boolean;
@@ -15,7 +14,6 @@
   let { isOpen = $bindable(false), onClose }: Props = $props();
 
   let fshareOpen = $state(false);
-  let torrentOpen = $state(false);
   let torboxOpen = $state(false);
   let returnFocus = $state<HTMLElement | null>(null);
   let wasOpen = $state(false);
@@ -36,7 +34,6 @@
   function closeAll() {
     isOpen = false;
     fshareOpen = false;
-    torrentOpen = false;
     torboxOpen = false;
     restoreFocus();
     onClose?.();
@@ -46,13 +43,11 @@
   function pick(source: IntakeSource) {
     isOpen = false;
     if (source === 'fshare') fshareOpen = true;
-    if (source === 'torrent') torrentOpen = true;
     if (source === 'torbox') torboxOpen = true;
   }
 
   function closeIntake(source: IntakeSource) {
     if (source === 'fshare') fshareOpen = false;
-    if (source === 'torrent') torrentOpen = false;
     if (source === 'torbox') torboxOpen = false;
     restoreFocus();
     onClose?.();
@@ -74,13 +69,12 @@
 
   {#snippet children()}
     <div class="intro">
-      <p>Pick the intake first: Flasharr queues direct and TorBox downloads, qBittorrent handles raw torrent adds.</p>
+      <p>Pick the intake: Flasharr queues direct downloads and TorBox debrid.</p>
     </div><AddDownloadSourceChooser onPick={pick} />
   {/snippet}
 </Modal>
 
 <FshareManualAddModal open={fshareOpen} onClose={() => closeIntake('fshare')} />
-<TorrentManualAddModal open={torrentOpen} onClose={() => closeIntake('torrent')} />
 <TorboxManualAddModal open={torboxOpen} onClose={() => closeIntake('torbox')} />
 
 <style>

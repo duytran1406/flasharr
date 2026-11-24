@@ -173,7 +173,9 @@ pub fn is_fshare_url(url: &str) -> bool {
 /// magnets commonly use). Delegates to [`InfoHash::parse`], which already
 /// handles both.
 fn normalize_hash(value: &str) -> Option<String> {
-    InfoHash::parse(value.trim()).ok().map(|h| h.as_str().to_owned())
+    InfoHash::parse(value.trim())
+        .ok()
+        .map(|h| h.as_str().to_owned())
 }
 
 /// True when the value looks like a `DownloadRefs` reference: 32 lowercase

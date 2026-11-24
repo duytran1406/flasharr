@@ -1,3 +1,4 @@
+<!-- Lucian UX/UI Prompt #038 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#038 -->
 <script lang="ts">
   import { tick } from 'svelte';
   import type { DownloadTask } from '$lib/stores/downloads.svelte';
@@ -83,7 +84,12 @@
       const top = Math.max(10, Math.min(rect.top, window.innerHeight - rect.height - 10));
       node.style.left = `${left}px`;
       node.style.top = `${top}px`;
+      // Bloom from the cursor side (#038): flip the origin near an edge.
+      const x = left < rect.left - 1 ? "right" : "left";
+      const y = top < rect.top - 1 ? "bottom" : "top";
+      node.style.transformOrigin = `${x} ${y}`;
     };
+    clamp();
     requestAnimationFrame(clamp);
     window.addEventListener('resize', clamp);
     return {
@@ -202,18 +208,32 @@
 <style>
   .context-menu {
     position:fixed;
-    background:#0a0f1ef2;
+    background:var(--cui-glass-heavy);
     -webkit-backdrop-filter:blur(12px);
     backdrop-filter:blur(12px);
-    border:1px solid rgba(255,255,255,.1);
+    border:1px solid var(--cui-glass-border);
     border-radius:12px;
     padding:.5rem;
     min-width:220px;
     max-height:calc(100dvh - 20px);
     overflow:auto;
-    box-shadow:0 10px 40px #00000080;
+    box-shadow:0 0 0 1px var(--cui-glass-border),0 24px 48px -20px rgba(0,0,0,.72);
     z-index:1000;
-    animation:menu-pop .2s cubic-bezier(.175,.885,.32,1.275);
+    /* #038 bloom: fades in fast, springs to scale 1 from the cursor origin. */
+    animation:ctx-bloom .35s cubic-bezier(.34,1.45,.64,1);
+  }
+  @keyframes ctx-bloom {
+    0% {
+      opacity:0;
+      transform:scale(.85);
+    }
+    60% {
+      opacity:1;
+    }
+    to {
+      opacity:1;
+      transform:scale(1);
+    }
   }
   .context-item {
     width:100%;
@@ -279,16 +299,6 @@
     }
     .context-item {
       min-height:44px;
-    }
-  }
-  @keyframes menu-pop {
-    0% {
-      opacity:0;
-      transform:scale(.95);
-    }
-    to {
-      opacity:1;
-      transform:scale(1);
     }
   }
 </style>

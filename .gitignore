@@ -74,3 +74,16 @@ backend/crates/server/bindings/
 # Locally installed agent skills (npx skills add) — not part of the app image.
 backend/.agents/
 backend/skills-lock.json
+
+# Dev runtime data (local backend runs)
+backend/appData-dev/
+
+# Graphify knowledge-graph cache
+graphify-out/
+
+# Locally installed agent skills at repo root
+.agents/
+skills-lock.json
+
+# Local dev scratch
+frontend/check-out.txt

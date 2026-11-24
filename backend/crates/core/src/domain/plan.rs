@@ -26,7 +26,7 @@ pub enum Executor {
         #[serde(default)]
         transport: Transport,
     },
-    /// An external client that takes the whole job, such as qBittorrent.
+    /// An external client that takes the whole job.
     External { client: ClientId },
 }
 
@@ -215,12 +215,12 @@ mod tests {
             client: ClientId::new("engine").unwrap(),
             resolver: ProviderId::new("torbox-1").unwrap(),
             transport: Transport::Http,
-    }
+        }
     }
 
     fn qbit() -> Executor {
         Executor::External {
-            client: ClientId::new("qbit").unwrap(),
+            client: ClientId::new("external-client").unwrap(),
         }
     }
 
@@ -281,7 +281,7 @@ mod tests {
 
     #[test]
     fn plans_stored_before_the_new_fields_still_load() {
-        let old = r#"{"steps":[{"executor":{"kind":"external","client":"qbit"},"status":{"kind":"pending"}}],"current":0}"#;
+        let old = r#"{"steps":[{"executor":{"kind":"external","client":"external-client"},"status":{"kind":"pending"}}],"current":0}"#;
         let plan: Plan = serde_json::from_str(old).unwrap();
         assert_eq!(plan.current().unwrap().attempts, 0);
         assert!(plan.current().unwrap().remote_id.is_none());

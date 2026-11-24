@@ -17,7 +17,7 @@ pub struct LibrarySettings {
     /// Absolute folder that holds one folder per series. Empty: episodes are not placed.
     pub series_root: String,
     /// How a downloaded file is put into the library. Files that an external
-    /// client such as qBittorrent downloads are never moved, whatever this says,
+    /// client's downloads are never moved, whatever this says,
     /// so the client can keep seeding (`specs/placement-import.md` rule 33).
     pub link_kind: LinkKind,
     /// Where the download folder is visible to the program that reads the

@@ -1,8 +1,6 @@
+<!-- Lucian UX/UI Prompt #040 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#040 -->
 <script lang="ts">
-  /**
-   * AppSidebar — glass navigation sidebar (desktop) / slide-in drawer (mobile).
-   * State lives in the root layout; this component only renders it.
-   */
+  import { tick } from "svelte";
 
   export interface NavItem {
     href: string;
@@ -31,190 +29,150 @@
     toggleSidebar,
     closeMobileDrawer,
   }: Props = $props();
+
+  let navEl: HTMLElement;
+  let listEl: HTMLElement | undefined = $state();
+  let hlY = $state(0);
+
+  function placeHighlight(el: HTMLElement | null) {
+    const list = listEl;
+    if (!el || !list) return;
+    hlY = el.getBoundingClientRect().top - list.getBoundingClientRect().top;
+  }
+
+  const activeIndex = $derived(navItems.findIndex((item) => isActive(item.href)));
+
+  function handleNavClick(el: HTMLElement) {
+    placeHighlight(el);
+    closeMobileDrawer();
+  }
+
+  $effect(() => {
+    // Re-place highlight when route/collapse changes
+    void activeIndex;
+    void sidebarCollapsed;
+    tick().then(() => {
+      const active = navEl?.querySelector<HTMLElement>(".u040-it[aria-current='page']");
+      if (active) placeHighlight(active);
+    });
+  });
 </script>
 
 <nav
-  class="glass-sidebar"
+  class="u040-rail glass-sidebar"
   class:show={sidebarOpen}
   class:collapsed={sidebarCollapsed}
+  class:is-wide={!sidebarCollapsed}
   aria-label="Application drawer"
   aria-modal={mobileDrawer && sidebarOpen ? "true" : undefined}
   role={mobileDrawer && sidebarOpen ? "dialog" : undefined}
   inert={mobileDrawer && !sidebarOpen}
+  bind:this={navEl}
 >
-  <div class="sidebar-brand">
-    {#if sidebarOpen}
-      <button
-        class="drawer-close"
-        type="button"
-        aria-label="Close navigation menu"
-        onclick={closeMobileDrawer}
-      >
-        <span class="material-icons" aria-hidden="true">close</span>
-      </button>
-    {/if}
+  <div class="u040-top">
     <button
       class="brand-btn"
       onclick={sidebarCollapsed ? toggleSidebar : undefined}
       aria-label={sidebarCollapsed ? "Expand sidebar" : "Flasharr"}
       tabindex={sidebarCollapsed ? 0 : -1}
-      style={sidebarCollapsed
-        ? "cursor:pointer"
-        : "cursor:default; pointer-events:none"}
+      style={sidebarCollapsed ? "cursor:pointer" : "cursor:default; pointer-events:none"}
     >
       <div class="logo-container">
-        <img
-          src="/images/flasharr_logo.png"
-          class="brand-logo-img"
-          width="54"
-          height="54"
-          alt="Flasharr"
-        />
+        <img src="/images/flasharr_logo.png" class="brand-logo-img" width="36" height="36" alt="Flasharr" />
       </div>
-      <div class="brand-info">
-        <span class="brand-name">FLASHARR</span>
-        <span class="brand-tag">MEDIA SUITE</span>
-      </div>
+      <span class="u040-name">FLASHARR</span>
     </button>
-    {#if !sidebarCollapsed}
-      <button
-        class="collapse-btn"
-        onclick={toggleSidebar}
-        aria-label="Collapse sidebar"
-      >
-        <span class="material-icons">chevron_left</span>
-      </button>
-    {/if}
   </div>
 
-  <div class="sidebar-divider"></div>
+  <button
+    class="u040-tog"
+    type="button"
+    aria-expanded={!sidebarCollapsed}
+    aria-label={sidebarCollapsed ? "Expand menu" : "Collapse menu"}
+    onclick={toggleSidebar}
+  >
+    <svg viewBox="0 0 16 16"><path d="M6 3.5L10.5 8 6 12.5" /></svg>
+  </button>
 
-  <div class="nav-links">
-    {#each navItems as item}
-      <a
-        href={item.href}
-        class="nav-item"
-        class:active={isActive(item.href)}
-        data-route={item.route}
-        title={sidebarCollapsed ? item.label : ""}
-        onclick={closeMobileDrawer}
-      >
-        <span class="nav-hover-particles" aria-hidden="true"></span>
-        <span class="nav-icon material-icons">{item.icon}</span>
-        <span class="nav-label">{item.label}</span>
-      </a>
+  <ul class="u040-nav" bind:this={listEl}>
+    <li class="u040-hl" role="presentation" style:--y={`${hlY}px`}></li>
+    {#each navItems as item, i}
+      <li>
+        <a
+          href={item.href}
+          class="u040-it"
+          class:active={isActive(item.href)}
+          aria-current={isActive(item.href) ? "page" : undefined}
+          data-route={item.route}
+          title={sidebarCollapsed ? item.label : ""}
+          onclick={(e) => {
+            const target = e.currentTarget as HTMLElement;
+            handleNavClick(target);
+          }}
+          style:--i={i}
+        >
+          <span class="material-icons nav-icon" aria-hidden="true">{item.icon}</span>
+          <span>{item.label}</span>
+        </a>
+      </li>
     {/each}
-  </div>
+  </ul>
+
+  {#if sidebarOpen && mobileDrawer}
+    <button class="drawer-close" type="button" aria-label="Close navigation menu" onclick={closeMobileDrawer}>
+      <span class="material-icons" aria-hidden="true">close</span>
+    </button>
+  {/if}
 </nav>
 
 <style>
-  .glass-sidebar {
-    width: var(--cui-sidebar-width);
-    height: 100dvh;
-    display: flex;
-    flex-direction: column;
+  /* --ux-* mapped onto Flasharr Cyber-Dark Elite tokens */
+  .u040-rail {
+    --rw: var(--cui-sidebar-collapsed-width, 96px);
+    --ux-surface-2: var(--cui-surface-2);
+    --ux-page: var(--cui-surface-0);
+    --ux-ink: var(--cui-text-primary);
+    --ux-line: var(--cui-glass-border);
+    --ux-accent: var(--cui-primary);
+    --ux-grad: linear-gradient(120deg, var(--cui-primary), var(--cui-secondary));
+    --ux-ease: var(--cui-ease-standard);
+    --ux-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
     position: relative;
-    z-index: 50;
+    flex: none;
+    width: var(--rw);
+    padding: 12px 10px;
+    border-radius: 0;
     background: var(--cui-glass-heavy);
     backdrop-filter: blur(24px);
     -webkit-backdrop-filter: blur(24px);
-    border-right: 1px solid var(--cui-glass-border);
+    color: var(--ux-ink);
+    box-shadow: inset -1px 0 0 var(--ux-line);
     overflow: hidden;
-    flex-shrink: 0;
-    transition: width var(--cui-duration-slow) var(--cui-ease-standard);
+    transition: width 0.6s var(--ux-spring);
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    z-index: 50;
+    border-right: 1px solid var(--cui-glass-border);
   }
 
-  .glass-sidebar:before {
-    content: "";
-    position: absolute;
-    top: 0;
-    right: 0;
-    width: 180px;
-    height: 100%;
-    background-image: radial-gradient(circle,var(--cui-primary) 1px,transparent 1px);
-    background-size: 8px 8px;
-    opacity: .025;
-    pointer-events: none;
-    mask-image: linear-gradient(to left,black 0%,transparent 70%);
-    -webkit-mask-image: linear-gradient(to left,black 0%,transparent 70%);
+  .u040-rail.is-wide {
+    --rw: var(--cui-sidebar-width, 280px);
   }
 
-  .glass-sidebar:after {
-    content: "";
-    position: absolute;
-    top: 8%;
-    bottom: 8%;
-    right: 0;
-    width: 1px;
-    background: linear-gradient(180deg,transparent 0%,var(--cui-primary) 25%,var(--cui-primary) 75%,transparent 100%);
-    opacity: .18;
-    filter: blur(.5px);
-  }
-
-  .glass-sidebar.collapsed {
-    width: var(--cui-sidebar-collapsed-width);
-  }
-
-  .glass-sidebar.collapsed .sidebar-brand {
-    justify-content: center;
-    padding-left: 0 !important;
-    padding-right: 0 !important;
-  }
-
-  .glass-sidebar.collapsed .brand-btn {
-    flex: 0 0 auto;
-    gap: 0;
-    pointer-events: auto;
-  }
-
-  .glass-sidebar.collapsed .brand-info, .glass-sidebar.collapsed .nav-label {
-    display: none;
-  }
-
-  .glass-sidebar.collapsed .nav-links {
-    padding-left: 0 !important;
-    padding-right: 0 !important;
-  }
-
-  .glass-sidebar.collapsed .nav-item {
-    justify-content: center !important;
-    padding-left: 0 !important;
-    padding-right: 0 !important;
-    gap: 0 !important;
-  }
-
-  .sidebar-brand {
+  .u040-top {
     display: flex;
     align-items: center;
-    padding: 1.1rem .75rem .9rem calc(1.6rem - 17px);
-    gap: 0;
-    flex-shrink: 0;
-    min-height: 64px;
-  }
-
-  .drawer-close {
-    display: none;
-    width: 44px;
+    gap: 10px;
     height: 44px;
-    place-items: center;
-    flex: 0 0 44px;
-    padding: 0;
-    border: 1px solid var(--cui-glass-border);
-    border-radius: 6px;
-    background: var(--cui-surface-hover);
-    color: var(--cui-primary);
-    cursor: pointer;
-  }
-
-  .drawer-close:focus-visible {
-    outline: 2px solid var(--cui-primary);
-    outline-offset: 2px;
+    margin-bottom: 14px;
+    flex-shrink: 0;
   }
 
   .brand-btn {
     display: flex;
     align-items: center;
-    gap: .85rem;
+    gap: 0.85rem;
     flex: 1;
     background: none;
     border: none;
@@ -222,356 +180,264 @@
     min-width: 0;
     text-align: left;
     color: inherit;
+    margin-left: 10px;
   }
 
   .logo-container {
-    position: relative;
-    width: 54px;
-    height: 54px;
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    width: 36px;
+    height: 36px;
+    flex: none;
+    border-radius: 12px;
     overflow: hidden;
-  }
-
-  .logo-container:before {
-    content: "";
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    background: linear-gradient(to bottom,transparent 0%,rgba(0,243,255,.6) 50%,transparent 100%);
-    animation: vertical-scan .6s ease-out forwards;
-    pointer-events: none;
-    z-index: 2;
-  }
-
-  .logo-container:after {
-    content: "";
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    background: linear-gradient(to right,transparent 0%,rgba(0,243,255,.8) 50%,transparent 100%);
-    animation: horizontal-sweep .5s .4s ease-out forwards;
-    pointer-events: none;
-    z-index: 2;
+    display: grid;
+    place-items: center;
   }
 
   .brand-logo-img {
-    animation: logo-flash .2s .8s ease-out,logo-breathe 3s 1.2s ease-in-out infinite;
-    filter: drop-shadow(0 0 0 rgba(0,243,255,0));
-  }
-
-  .brand-info {
-    display: flex;
-    flex-direction: column;
-    gap: .1rem;
-    overflow: hidden;
-    transition: opacity .2s .05s,max-width .35s;
-    max-width: 200px;
-  }
-
-  .brand-name {
-    font-family: var(--cui-font-heading);
-    font-size: .82rem;
-    font-weight: 900;
-    letter-spacing: .2em;
-    text-transform: uppercase;
-    background: linear-gradient(135deg,#fff 0%,var(--cui-primary) 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
-    white-space: nowrap;
-  }
-
-  .brand-tag {
-    font-family: var(--cui-font-mono);
-    font-size: .48rem;
-    font-weight: 700;
-    letter-spacing: .18em;
-    text-transform: uppercase;
-    color: #00f3ff61;
-    white-space: nowrap;
-  }
-
-  .collapse-btn {
-    width: 26px;
-    height: 26px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: var(--cui-surface-hover);
-    border: 1px solid rgba(255,255,255,.07);
-    border-radius: 5px;
-    color: var(--cui-text-tertiary);
-    cursor: pointer;
-    flex-shrink: 0;
-    transition: all .2s;
-    margin-left: auto;
-  }
-
-  .collapse-btn:hover {
-    background: var(--cui-surface-selected);
-    border-color: #00f3ff47;
-    color: var(--cui-primary);
-  }
-
-  .collapse-btn .material-icons {
-    font-size: 15px;
-  }
-
-  .sidebar-divider {
-    height: 1px;
-    margin: .35rem .85rem;
-    background: linear-gradient(90deg,transparent 0%,rgba(255,255,255,.07) 25%,rgba(255,255,255,.07) 75%,transparent 100%);
-    flex-shrink: 0;
-  }
-
-  .nav-links {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    gap: .15rem;
-    padding: .4rem .6rem;
-    overflow-y: auto;
-    overflow-x: hidden;
-  }
-
-  .nav-item {
-    display: flex;
-    align-items: center;
-    gap: .9rem;
-    padding: .72rem 1rem;
-    clip-path: polygon(0% 0%,calc(100% - 10px) 0%,100% 10px,100% 100%,10px 100%,0% calc(100% - 10px));
-    color: var(--cui-text-secondary);
-    text-decoration: none;
-    font-size: .78rem;
-    font-weight: 600;
-    letter-spacing: .035em;
-    white-space: nowrap;
-    overflow: visible;
-    position: relative;
-    cursor: pointer;
-    background: transparent;
-    width: 100%;
-    text-align: left;
-    border: none;
-    outline: none;
-    transition: color .25s ease,background .25s ease;
-  }
-
-  .nav-item:hover:not(.active) {
-    color: var(--cui-primary);
-    background: var(--cui-surface-focus);
-  }
-
-  .nav-hover-particles {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    overflow: hidden;
-    clip-path: polygon(0% 0%,calc(100% - 10px) 0%,100% 10px,100% 100%,10px 100%,0% calc(100% - 10px));
-    background-image: radial-gradient(circle,var(--cui-primary) 1.2px,transparent 1.2px),radial-gradient(circle,var(--cui-primary) 1px,transparent 1px),radial-gradient(circle,var(--cui-primary) .8px,transparent .8px);
-    background-size: 10px 10px,14px 14px,18px 18px;
-    background-position: 0 0,4px 5px,9px 2px;
-    opacity: 0;
-    mask-image: linear-gradient(to right,rgba(0,0,0,.55) 0%,transparent 55%);
-    -webkit-mask-image: linear-gradient(to right,rgba(0,0,0,.55) 0%,transparent 55%);
-    transition: opacity .3s ease;
-  }
-
-  .nav-item:hover .nav-hover-particles {
-    opacity: 1;
-    animation: particles-drift 1.8s linear infinite;
-  }
-
-  .nav-item.active {
-    background: linear-gradient(90deg,rgba(0,243,255,.13) 0%,rgba(0,243,255,.05) 50%,transparent 100%);
-    color: var(--cui-text-primary);
-  }
-
-  .nav-item.active:before {
-    content: "";
-    position: absolute;
-    left: 0;
-    top: 0;
-    bottom: 0;
-    width: 3px;
-    background: linear-gradient(180deg,var(--cui-primary) 0%,rgba(0,243,255,.4) 100%);
-    box-shadow: 0 0 10px var(--cui-primary),2px 0 12px #00f3ff4d;
-    pointer-events: none;
-  }
-
-  .nav-item.active:after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background-image: radial-gradient(circle,rgba(0,243,255,.5) 1.2px,transparent 1.2px);
-    background-size: 6px 6px;
-    pointer-events: none;
-    mask-image: linear-gradient(to right,rgba(0,0,0,.5) 0%,transparent 50%);
-    -webkit-mask-image: linear-gradient(to right,rgba(0,0,0,.5) 0%,transparent 50%);
-    clip-path: polygon(0% 0%,calc(100% - 10px) 0%,100% 10px,100% 100%,10px 100%,0% calc(100% - 10px));
-  }
-
-  .nav-icon {
-    font-size: 1.15rem;
-    width: 20px;
-    text-align: center;
-    flex-shrink: 0;
-    opacity: .65;
-    transition: opacity .2s,color .2s;
-    position: relative;
-    z-index: 1;
-  }
-
-  .nav-item.active .nav-icon, .nav-item:hover .nav-icon {
-    opacity: 1;
-    color: var(--cui-primary);
-  }
-
-  .nav-label {
-    flex: 1;
-    white-space: nowrap;
-    overflow: hidden;
-    transition: opacity .2s .05s,max-width .35s;
-    max-width: 200px;
-    position: relative;
-    z-index: 1;
-  }
-
-  @keyframes particles-drift {
-    0% {
-      background-position: 0 0,4px 5px,9px 2px;
-    }
-
-    to {
-      background-position: 20px 0,24px 5px,29px 2px;
-    }
-
-  }
-
-  @keyframes vertical-scan {
-    0% {
-      transform: translateY(-100%);
-      opacity: 0;
-    }
-
-    50% {
-      opacity: 1;
-    }
-
-    to {
-      transform: translateY(100%);
-      opacity: 0;
-    }
-
-  }
-
-  @keyframes horizontal-sweep {
-    0% {
-      transform: translate(-100%);
-      opacity: 0;
-    }
-
-    50% {
-      opacity: 1;
-    }
-
-    to {
-      transform: translate(100%);
-      opacity: 0;
-    }
-
-  }
-
-  @keyframes logo-flash {
-    0% {
-      filter: drop-shadow(0 0 0 rgba(0,243,255,0)) brightness(1);
-    }
-
-    50% {
-      filter: drop-shadow(0 0 20px rgba(0,243,255,1)) brightness(1.5);
-    }
-
-    to {
-      filter: drop-shadow(0 0 8px rgba(0,243,255,.4)) brightness(1);
-    }
-
+    width: 36px;
+    height: 36px;
+    filter: drop-shadow(0 0 8px rgba(0, 243, 255, 0.4));
+    animation: logo-breathe 3s ease-in-out infinite;
   }
 
   @keyframes logo-breathe {
-    0%,to {
-      filter: drop-shadow(0 0 8px rgba(0,243,255,.4));
-      transform: scale(1);
-    }
-
-    50% {
-      filter: drop-shadow(0 0 12px rgba(0,243,255,.6));
-      transform: scale(1.02);
-    }
-
+    0%, to { filter: drop-shadow(0 0 8px rgba(0, 243, 255, 0.4)); transform: scale(1); }
+    50% { filter: drop-shadow(0 0 12px rgba(0, 243, 255, 0.6)); transform: scale(1.02); }
   }
 
-  .logo-container:hover .brand-logo-img {
-    animation: logo-breathe 1.5s ease-in-out infinite;
-    filter: drop-shadow(0 0 15px rgba(0,243,255,.8)) !important;
+  .u040-name {
+    font-family: var(--cui-font-heading);
+    font-size: 15.5px;
+    font-weight: 780;
+    letter-spacing: 0.12em;
+    white-space: nowrap;
+    opacity: 0;
+    transition: opacity 0.25s;
+    background: linear-gradient(135deg, #fff 0%, var(--cui-primary) 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
   }
 
-  @media (max-width:767px),(pointer:coarse) and (max-height:500px) {
-    .glass-sidebar {
-      display: flex !important;
+  .u040-rail.is-wide .u040-name {
+    opacity: 1;
+    transition: opacity 0.3s 0.15s;
+  }
+
+  .u040-tog {
+    position: absolute;
+    right: -1px;
+    top: 16px;
+    width: 30px;
+    height: 36px;
+    border: 0;
+    padding: 0;
+    border-radius: 10px 0 0 10px;
+    background: color-mix(in srgb, currentColor 14%, transparent);
+    color: inherit;
+    display: grid;
+    place-items: center;
+    opacity: 0;
+    transition: opacity 0.2s;
+    cursor: pointer;
+    z-index: 2;
+  }
+
+  .u040-rail:hover .u040-tog,
+  .u040-tog:focus-visible,
+  .u040-rail.is-wide .u040-tog {
+    opacity: 1;
+  }
+
+  @media (hover: none) {
+    .u040-tog { opacity: 1; }
+  }
+
+  .u040-tog:focus-visible {
+    outline: 2px solid var(--ux-accent);
+    outline-offset: -2px;
+  }
+
+  .u040-tog svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    transition: transform 0.5s var(--ux-spring);
+  }
+
+  .u040-rail.is-wide .u040-tog svg {
+    transform: rotate(180deg);
+  }
+
+  .u040-nav {
+    position: relative;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: 1;
+    overflow-y: auto;
+  }
+
+  .u040-hl {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 48px;
+    border-radius: 15px;
+    background: linear-gradient(90deg, rgba(0, 243, 255, 0.2), rgba(0, 243, 255, 0.06));
+    box-shadow: inset 0 0 0 1px rgba(0, 243, 255, 0.22), 0 0 20px rgba(0, 243, 255, 0.14);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    transform: translateY(var(--y, 0));
+    transition: transform 0.5s var(--ux-spring);
+    pointer-events: none;
+  }
+
+  .u040-hl::before {
+    content: "";
+    position: absolute;
+    left: -10px;
+    top: 12px;
+    bottom: 12px;
+    width: 4px;
+    border-radius: 0 4px 4px 0;
+    background: var(--ux-grad);
+  }
+
+  .u040-it {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    height: 48px;
+    padding: 0 0 0 16px;
+    border: 0;
+    border-radius: 15px;
+    background: none;
+    color: inherit;
+    opacity: 0.62;
+    text-align: left;
+    text-decoration: none;
+    transition: opacity 0.25s;
+    font-size: 14.5px;
+    font-weight: 650;
+    cursor: pointer;
+  }
+
+  .u040-it:hover,
+  .u040-it[aria-current="page"] {
+    opacity: 1;
+    color: var(--cui-primary);
+    text-shadow: 0 0 8px rgba(0, 243, 255, 0.5);
+  }
+
+  .u040-it:hover .nav-icon,
+  .u040-it[aria-current="page"] .nav-icon {
+    color: var(--cui-primary);
+    opacity: 1;
+  }
+
+  .u040-it:focus-visible {
+    outline: 2px solid var(--ux-accent);
+    outline-offset: -2px;
+  }
+
+  .u040-it .nav-icon {
+    width: 22px;
+    height: 22px;
+    flex: none;
+    font-size: 22px;
+    line-height: 22px;
+    text-align: center;
+  }
+
+  .u040-it span:not(.nav-icon) {
+    white-space: nowrap;
+    opacity: 0;
+    transform: translateX(-8px);
+    transition: opacity 0.2s, transform 0.35s var(--ux-ease);
+  }
+
+  .u040-rail.is-wide .u040-it span:not(.nav-icon) {
+    opacity: 1;
+    transform: none;
+    transition: opacity 0.3s var(--ux-ease), transform 0.5s var(--ux-spring);
+    transition-delay: calc(0.12s + var(--i, 0) * 35ms);
+  }
+
+  .drawer-close {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    width: 44px;
+    height: 44px;
+    display: grid;
+    place-items: center;
+    background: var(--cui-surface-hover);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: 6px;
+    color: var(--cui-primary);
+    cursor: pointer;
+    z-index: 10;
+  }
+
+  .drawer-close:focus-visible {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 2px;
+  }
+
+  /* Mobile drawer override */
+  @media (max-width: 767px), (pointer: coarse) and (max-height: 500px) {
+    .u040-rail {
       position: fixed !important;
       top: 0;
       left: 0;
       bottom: 0;
-      width: min(82vw,320px) !important;
+      width: min(82vw, 320px) !important;
       max-width: 320px;
-      height: 100vh;
       height: 100dvh;
-      padding-top: env(safe-area-inset-top,0px);
-      padding-bottom: env(safe-area-inset-bottom,0px);
+      padding-top: env(safe-area-inset-top, 0px);
+      padding-bottom: env(safe-area-inset-bottom, 0px);
       transform: translate(-100%);
-      transition: transform .25s ease;
+      transition: transform 0.25s ease;
       z-index: 1000;
+      border-radius: 0;
     }
 
-    .glass-sidebar.show {
+    .u040-rail.show {
       transform: translate(0);
     }
 
-    .glass-sidebar.show .drawer-close {
-      display: grid;
+    .u040-rail.show .u040-name {
+      opacity: 1;
     }
 
-    .glass-sidebar.show .collapse-btn {
-      display: none;
-    }
-
-    .glass-sidebar.show .sidebar-brand {
-      gap: .5rem;
-      padding-left: .75rem;
-    }
-
-  }
-
-  @media (min-width:768px) and (min-height:501px) {
-    .glass-sidebar.show {
+    .u040-rail.show .u040-it span:not(.nav-icon) {
+      opacity: 1;
       transform: none;
     }
 
+    .u040-tog { display: none; }
   }
 
-  @media (prefers-reduced-motion:reduce) {
-    .glass-sidebar, .brand-logo-img, .logo-container:before, .logo-container:after, .nav-hover-particles {
+  @media (prefers-reduced-motion: reduce) {
+    .u040-rail,
+    .u040-hl,
+    .u040-it span:not(.nav-icon),
+    .u040-name,
+    .u040-tog svg,
+    .brand-logo-img {
       animation: none !important;
-      transition: none !important;
+      transition-duration: 0.01ms !important;
     }
-
   }
-
 </style>

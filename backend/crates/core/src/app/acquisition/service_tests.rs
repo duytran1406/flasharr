@@ -11,7 +11,8 @@ use crate::{
         acquisition::{AcquisitionState, Origin},
         event::DomainEvent,
         ids::{ClientId, ProviderId},
-        locator::{Locator, SensitiveUrl},
+        info_hash::InfoHash,
+        locator::{Locator, SensitiveUrl, TorrentSource},
         plan::Executor,
         ErrorClass,
     },
@@ -34,7 +35,7 @@ async fn a_new_link_is_stored_queued_with_a_plan_and_announced() {
             client: ClientId::new(ENGINE).unwrap(),
             resolver: ProviderId::new(RESOLVER).unwrap(),
             transport: crate::domain::plan::Transport::Http,
-    }
+        }
     );
     assert_eq!(harness.get(&created.id).await, created);
     assert_eq!(
@@ -219,4 +220,19 @@ async fn a_pasted_link_becomes_the_locator_a_resolver_accepts() {
 async fn a_pasted_link_no_resolver_accepts_has_no_locator() {
     let nothing = service_with(|_| false);
     assert_eq!(nothing.locator_for_url(LINK), None);
+}
+
+#[tokio::test]
+async fn a_pasted_magnet_becomes_a_torrent_locator_without_any_resolver() {
+    let nothing = service_with(|_| false);
+    let magnet = "magnet:?xt=urn:btih:6162636465666768696a6b6c6d6e6f7071727374&dn=test";
+    assert_eq!(
+        nothing.locator_for_url(magnet),
+        Some(Locator::Torrent {
+            info_hash: InfoHash::from_magnet(magnet),
+            source: TorrentSource::Magnet {
+                uri: SensitiveUrl::new(magnet)
+            },
+        })
+    );
 }

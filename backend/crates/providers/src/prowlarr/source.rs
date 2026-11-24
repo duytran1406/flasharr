@@ -166,7 +166,7 @@ impl SearchSource for ProwlarrSource {
             .collect();
         // B-EMU-NEW-1: hash-less items are peeked at via their Prowlarr
         // download URL — a 301 redirect to a magnet URI carries the info
-        // hash, which unlocks cache checking and the qBittorrent path.
+        // hash, which unlocks cache checking and the native BT path.
         // Items the peek cannot resolve stay as prowlarr-ref references
         // and the grab-time resolver fetches their `.torrent` as before.
         let enriched = enrich_hashes(&self.refs, &self.client, unique_items).await;
@@ -391,7 +391,7 @@ fn candidate_of(refs: &DownloadRefs, item: Item) -> RawCandidate {
 /// through. Hash-less items are resolved with bounded concurrency; a magnet
 /// redirect populates the hash and swaps the url to the magnet itself, while
 /// a `.torrent` response populates the hash and keeps the Prowlarr url so the
-/// grab-time resolver can re-fetch the bytes for qBittorrent. A resolution
+/// grab-time resolver can re-fetch the bytes for the native engine. A resolution
 /// that fails, times out, or finds neither shape leaves the item unchanged —
 /// the grab-time resolver still has one more chance then. The resolution
 /// inserts a reference that an unchanged item's later `candidate_of` call

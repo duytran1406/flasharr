@@ -8,7 +8,6 @@
 mod feed;
 pub mod protocol;
 mod session;
-mod views;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -80,13 +79,11 @@ pub async fn upgrade(
     let runs = Arc::clone(&state.search_runs);
     let settings = (*state.ws).clone();
     let tasks = state.tasks.clone();
-    let state = state.clone();
     upgrade
         .max_message_size(MAX_CLIENT_MESSAGE)
         .on_upgrade(move |socket| async move {
-            let state_for_session = state.clone();
             tasks.spawn("websocket", move |shutdown| {
-                session::run(socket, state_for_session, bus, runs, settings, shutdown)
+                session::run(socket, bus, runs, settings, shutdown)
             });
         })
 }

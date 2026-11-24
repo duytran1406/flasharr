@@ -8,7 +8,9 @@
 use flasharr_core::{
     domain::media::{ExternalIds, MediaKind, MediaRef},
     ports::{
-        metadata::{CollectionRef, ContentRating, EpisodeInfo, Genre, Keyword, ReleaseDate, SeasonDetails},
+        metadata::{
+            CollectionRef, ContentRating, EpisodeInfo, Genre, Keyword, ReleaseDate, SeasonDetails,
+        },
         MediaDetails, MediaSummary, Page, PageHeader, SeasonInfo,
     },
 };
@@ -499,7 +501,12 @@ mod tests {
         assert_eq!(details.release_dates[0].kind, Some(3));
         assert_eq!(details.belongs_to_collection.as_ref().unwrap().id, 10);
         assert_eq!(
-            details.belongs_to_collection.as_ref().unwrap().name.as_deref(),
+            details
+                .belongs_to_collection
+                .as_ref()
+                .unwrap()
+                .name
+                .as_deref(),
             Some("Fight Club Collection")
         );
         assert_eq!(details.genres.len(), 1);

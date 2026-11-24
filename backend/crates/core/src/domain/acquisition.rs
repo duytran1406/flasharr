@@ -228,15 +228,10 @@ pub const MAX_BATCH_ID_BYTES: usize = 128;
 
 /// Validates a batch identity as given by a request: `batch_id` is opaque and
 /// bounded, and a `batch_name` without a `batch_id` names nothing (ADR 0017).
-pub fn validate_batch(
-    batch_id: Option<&str>,
-    batch_name: Option<&str>,
-) -> Result<(), CoreError> {
+pub fn validate_batch(batch_id: Option<&str>, batch_name: Option<&str>) -> Result<(), CoreError> {
     let Some(batch_id) = batch_id else {
         if batch_name.is_some() {
-            return Err(CoreError::invalid(
-                "A batch name needs a batch id to name.",
-            ));
+            return Err(CoreError::invalid("A batch name needs a batch id to name."));
         }
         return Ok(());
     };

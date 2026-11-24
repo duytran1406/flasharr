@@ -136,8 +136,8 @@ mod tests {
             size_bytes: Some(10),
             expires_at: None,
             reusable: false,
-    checksum: None,
-};
+            checksum: None,
+        };
         ClientJob {
             acquisition: AcquisitionId::new(acquisition).unwrap(),
             payload: JobPayload::Links(vec![link]),

@@ -60,8 +60,22 @@ table are specified independently in this record.
 
 ## Consequences
 
-- The Download page shows acquisitions only; qBittorrent rows disappear from it (the
-  torrents page keeps external-client rows and dashboard health).
+- The Download page shows every acquisition — HTTP and native-BT together.
+
+### Amendment (2026-11-24, session `uitest`, branch `v2-remove-qbittorrent`)
+
+Decision 1 is overridden by user directive: qBittorrent is removed entirely rather
+than kept as a migration source and optional external-client plugin. The `/torrents`
+route, the `providers::qbittorrent` module (including `migration.rs` and the
+`FLASHARR_MIGRATE_QBITTORRENT` flag), the `/api/torrents` HTTP surface, the
+`torrent:<id>` WebSocket topic, the view machinery, and the frontend `qbitStore`
+/ `qbitReducer` / `torrents.svelte` stores and their UI are deleted. Native BT via
+librqbit is unaffected — torrents flow through acquisitions as `Locator::Torrent`
+and render on `/downloads` like any other source. `POST /api/acquisitions` gained
+magnet-URI detection in `locator_for_url` so pasted magnets route through the native
+engine without needing the search-session grab path. The migration path is waived:
+in-flight qBittorrent transfers stay in qBittorrent; Flasharr's native BT starts
+fresh. Recorded in `RESULTS.md` under session `uitest`.
 - New `DownloadSettings` fields, serde-defaulted: `segments_per_file: u8` (4, range
   1–16), `max_reassign_kib: u32` (512), `auto_speed_up: bool` (false). ts-rs output
   regenerated after the DTO change.

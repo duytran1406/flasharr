@@ -51,8 +51,8 @@ fn sample(id: &str, title: &str, created: i64, state: AcquisitionState) -> Acqui
 }
 
 fn rich(id: &str) -> Acquisition {
-    let qbit = Executor::External {
-        client: ClientId::new("qbit").unwrap(),
+    let external = Executor::External {
+        client: ClientId::new("external-client").unwrap(),
     };
     let mut acquisition = sample(id, "Breaking Bad S01E01", 5, AcquisitionState::Waiting);
     acquisition.origin = Origin::Sonarr;
@@ -77,7 +77,7 @@ fn rich(id: &str) -> Acquisition {
             message: "y".into(),
         }],
     ));
-    let mut steps = vec![qbit];
+    let mut steps = vec![external];
     steps.extend(acquisition.plan.steps().iter().map(|s| s.executor.clone()));
     acquisition.plan = Plan::new(steps).unwrap();
     acquisition.progress = Some(Progress {
@@ -254,7 +254,11 @@ async fn batch_rules(kind: &str, repo: &dyn AcquisitionRepo) {
     // Both fields read back verbatim; rows written without them stay None.
     let stored = repo.get(&in_batch.id).await.unwrap().unwrap();
     assert_eq!(stored.batch_id.as_deref(), Some("batch-x"), "{kind}");
-    assert_eq!(stored.batch_name.as_deref(), Some("Breaking Bad S01"), "{kind}");
+    assert_eq!(
+        stored.batch_name.as_deref(),
+        Some("Breaking Bad S01"),
+        "{kind}"
+    );
     let stored_other = repo.get(&other.id).await.unwrap().unwrap();
     assert_eq!(stored_other.batch_id, None, "{kind}");
     assert_eq!(stored_other.batch_name, None, "{kind}");
@@ -281,9 +285,16 @@ async fn batch_rules(kind: &str, repo: &dyn AcquisitionRepo) {
         .unwrap();
     let stored = repo.get(&in_batch.id).await.unwrap().unwrap();
     assert_eq!(stored.batch_id.as_deref(), Some("batch-x"), "{kind}");
-    assert_eq!(stored.batch_name.as_deref(), Some("Breaking Bad S01"), "{kind}");
+    assert_eq!(
+        stored.batch_name.as_deref(),
+        Some("Breaking Bad S01"),
+        "{kind}"
+    );
 }
-contract!(batch_id_and_name_round_trip_and_narrow_the_list, batch_rules);
+contract!(
+    batch_id_and_name_round_trip_and_narrow_the_list,
+    batch_rules
+);
 
 async fn stable_cursor(kind: &str, repo: &dyn AcquisitionRepo) {
     for created in 1..=5 {

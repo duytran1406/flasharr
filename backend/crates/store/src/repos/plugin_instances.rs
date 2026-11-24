@@ -118,8 +118,10 @@ mod tests {
     async fn upsert_keeps_created_at_and_replaces_the_rest() {
         let (_dir, store) = test_store().await;
         let repo = SqlitePluginInstanceRepo::new(store);
-        repo.upsert(&record("q1", "qbittorrent", 10)).await.unwrap();
-        let mut changed = record("q1", "qbittorrent", 99);
+        repo.upsert(&record("q1", "external-client", 10))
+            .await
+            .unwrap();
+        let mut changed = record("q1", "external-client", 99);
         changed.enabled = false;
         changed.name = "renamed".into();
         repo.upsert(&changed).await.unwrap();
@@ -135,7 +137,9 @@ mod tests {
         let (_dir, store) = test_store().await;
         let repo = SqlitePluginInstanceRepo::new(store);
         repo.upsert(&record("t1", "torbox", 1)).await.unwrap();
-        repo.upsert(&record("q1", "qbittorrent", 1)).await.unwrap();
+        repo.upsert(&record("q1", "external-client", 1))
+            .await
+            .unwrap();
         let plugins: Vec<String> = repo
             .list()
             .await
@@ -143,7 +147,7 @@ mod tests {
             .into_iter()
             .map(|item| item.plugin)
             .collect();
-        assert_eq!(plugins, ["qbittorrent", "torbox"]);
+        assert_eq!(plugins, ["external-client", "torbox"]);
         repo.delete("q1").await.unwrap();
         repo.delete("q1").await.unwrap();
         assert_eq!(repo.get("q1").await.unwrap(), None);

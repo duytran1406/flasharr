@@ -7,7 +7,6 @@ describe('featureForPath', () => {
     expect(featureForPath('/')?.feature).toBe('discovery');
     expect(featureForPath('/settings')?.feature).toBe('settings');
     expect(featureForPath('/downloads')?.feature).toBe('acquisitions'); // the capability the server lists (M2-8)
-    expect(featureForPath('/torrents')?.feature).toBe('torrents');
     expect(featureForPath('/discover')?.feature).toBe('discovery');
     expect(featureForPath('/movie/27205')?.feature).toBe('discovery');
     expect(featureForPath('/tv/1396')?.feature).toBe('discovery');

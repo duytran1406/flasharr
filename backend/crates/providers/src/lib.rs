@@ -26,7 +26,6 @@ pub mod arr;
 pub mod common;
 pub mod fshare;
 pub mod prowlarr;
-pub mod qbittorrent;
 pub mod stremio;
 pub mod tmdb;
 pub mod torbox;

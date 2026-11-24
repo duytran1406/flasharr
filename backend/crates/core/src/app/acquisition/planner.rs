@@ -89,15 +89,15 @@ fn unreachable_resolver() -> ProviderId {
 }
 
 /// A torrent: the engine always, with the debrid step in front when the caller
-/// knows a provider already holds it (A-M4-4). qBittorrent is not a target
-/// (ADR-0018).
+/// knows a provider already holds it (A-M4-4). No external torrent client is
+/// a planner target.
 fn through_torrent(
     locator: &Locator,
     cache_hint: Option<&ProviderId>,
     providers: &dyn Providers,
 ) -> Result<Vec<Executor>, CoreError> {
-    // The engine accepts both links and torrents (ADR-0018). A torrent-only
-    // external client is a legacy migration source, never a planner target.
+    // The engine accepts both links and torrents (ADR-0018). An external
+    // torrent client is not a planner target.
     let client = providers
         .clients()
         .into_iter()
@@ -291,7 +291,7 @@ mod tests {
             vec![debrid_resolver("debrid-1") as Arc<dyn LinkResolver>],
             vec![
                 engine() as Arc<dyn DownloadClient>,
-                torrent_client("qbit") as Arc<dyn DownloadClient>,
+                torrent_client("external-client") as Arc<dyn DownloadClient>,
             ],
         );
         let hint = ProviderId::new("debrid-1").unwrap();
@@ -316,14 +316,14 @@ mod tests {
     }
 
     /// A-M4-3: an uncached torrent goes straight to the native engine,
-    /// even when a legacy qBittorrent client is configured.
+    /// even when an external torrent client is configured.
     #[test]
     fn an_uncached_torrent_goes_only_to_the_native_engine() {
         let providers = FixedProviders::new(
             vec![debrid_resolver("debrid-1") as Arc<dyn LinkResolver>],
             vec![
                 engine() as Arc<dyn DownloadClient>,
-                torrent_client("qbit") as Arc<dyn DownloadClient>,
+                torrent_client("external-client") as Arc<dyn DownloadClient>,
             ],
         );
         let plan = plan_for(&torrent_locator(), None, &providers).unwrap();
@@ -338,15 +338,15 @@ mod tests {
         );
     }
 
-    /// A configured qBittorrent instance must not replace the engine as the
+    /// A configured external torrent client must not replace the engine as the
     /// torrent executor once the engine accepts torrents itself (ADR-0018).
     #[test]
-    fn a_configured_qbittorrent_does_not_take_torrent_jobs_from_the_engine() {
+    fn a_configured_external_client_does_not_take_torrent_jobs_from_the_engine() {
         let providers = FixedProviders::new(
             Vec::new(),
             vec![
                 engine() as Arc<dyn DownloadClient>,
-                torrent_client("qbittorrent:1") as Arc<dyn DownloadClient>,
+                torrent_client("external-client:1") as Arc<dyn DownloadClient>,
             ],
         );
         let plan = plan_for(&torrent_locator(), None, &providers).unwrap();
@@ -372,7 +372,7 @@ mod tests {
             Vec::new(),
             vec![
                 engine() as Arc<dyn DownloadClient>,
-                torrent_client("qbit") as Arc<dyn DownloadClient>,
+                torrent_client("external-client") as Arc<dyn DownloadClient>,
             ],
         );
         let hint = ProviderId::new("gone").unwrap();
@@ -429,7 +429,7 @@ mod tests {
             vec![resolver.clone() as Arc<dyn LinkResolver>],
             vec![
                 engine() as Arc<dyn DownloadClient>,
-                torrent_client("qbit") as Arc<dyn DownloadClient>,
+                torrent_client("external-client") as Arc<dyn DownloadClient>,
             ],
         );
         let hint = ProviderId::new("debrid-1").unwrap();

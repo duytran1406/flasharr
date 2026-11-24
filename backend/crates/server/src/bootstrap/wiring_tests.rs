@@ -287,8 +287,7 @@ async fn plugin_types_and_unsaved_tests_are_available() {
             "catalog",
             "search",
             "library",
-            "discovery",
-            "torrents"
+            "discovery"
         ])
     );
 }
@@ -360,9 +359,8 @@ async fn the_acquisition_supervisor_runs_under_the_task_supervisor_and_stops_wit
     let app = build(&config).await.unwrap();
 
     // The health checks, the engine's progress ticker, settings follower and
-    // BitTorrent session, the acquisition supervisor, catalog sync, and the
-    // qBittorrent instance watcher.
-    assert_eq!(app.supervisor.running(), 7);
+    // BitTorrent session, the acquisition supervisor, and catalog sync.
+    assert_eq!(app.supervisor.running(), 6);
     assert!(
         app.supervisor.shutdown(Duration::from_secs(5)).await,
         "every background task, the acquisition supervisor included, stops on shutdown"

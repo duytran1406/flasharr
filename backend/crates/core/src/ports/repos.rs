@@ -146,7 +146,7 @@ pub trait SessionRepo: Send + Sync {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PluginInstanceRecord {
     pub id: String,
-    /// The plugin type, for example `qbittorrent`.
+    /// The plugin type, for example `torbox`.
     pub plugin: String,
     pub name: String,
     pub enabled: bool,

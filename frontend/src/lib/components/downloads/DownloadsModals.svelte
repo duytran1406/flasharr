@@ -297,7 +297,7 @@
               <span class="material-icons link-icon">cloud</span
               ><div class="link-text">
                 <span class="l">{torrent ? 'Torrent Provider' : 'Fshare Source Link'}</span
-                ><span class="v">{torrent ? detailsTask.external_provider || 'qBittorrent' : detailsTask.original_url}</span>
+                ><span class="v">{torrent ? detailsTask.external_provider || 'Torrent' : detailsTask.original_url}</span>
               </div>
             </div>
             <button class="copy-tiny" onclick={() => onCopySafeSource(detailsTask)}>

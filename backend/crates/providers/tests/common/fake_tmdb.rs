@@ -54,9 +54,7 @@ async fn series_details(Path(id): Path<u32>) -> impl IntoResponse {
     }
 }
 
-async fn season_details(
-    Path((id, season)): Path<(u32, u32)>,
-) -> impl IntoResponse {
+async fn season_details(Path((id, season)): Path<(u32, u32)>) -> impl IntoResponse {
     if id == 1399 && season == 1 {
         (StatusCode::OK, SEASON_1399_1).into_response()
     } else {

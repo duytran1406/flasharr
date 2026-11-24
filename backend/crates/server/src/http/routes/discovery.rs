@@ -383,19 +383,27 @@ fn detail_to_dto(
         genres: details
             .genres
             .into_iter()
-            .map(|g| GenreDto { id: g.id, name: g.name })
+            .map(|g| GenreDto {
+                id: g.id,
+                name: g.name,
+            })
             .collect(),
         keywords: details
             .keywords
             .into_iter()
-            .map(|k| KeywordDto { id: k.id, name: k.name })
+            .map(|k| KeywordDto {
+                id: k.id,
+                name: k.name,
+            })
             .collect(),
-        belongs_to_collection: details.belongs_to_collection.map(|c| MediaCollectionRefDto {
-            id: c.id,
-            name: c.name,
-            poster_path: c.poster,
-            backdrop_path: c.backdrop,
-        }),
+        belongs_to_collection: details
+            .belongs_to_collection
+            .map(|c| MediaCollectionRefDto {
+                id: c.id,
+                name: c.name,
+                poster_path: c.poster,
+                backdrop_path: c.backdrop,
+            }),
         release_dates: details
             .release_dates
             .into_iter()

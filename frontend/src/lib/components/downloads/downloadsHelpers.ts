@@ -7,7 +7,6 @@
  * it was chosen during the recovery.
  */
 import type { BatchSummary, DisplayRowRef, DownloadState, DownloadTask } from '$lib/stores/downloads.svelte';
-import type { UnifiedTorrentRow } from '$lib/stores/qbitReducer';
 import { aggregateQueueSource } from './mediaQueue';
 
 /** Status priority for urgency-based sorting (lower = more urgent). */
@@ -61,7 +60,6 @@ export interface BatchGroup {
 
 export type DisplayRow =
   | { id: string; kind: 'batch'; group: BatchGroup }
-  | { id: string; kind: 'torrent'; torrent: UnifiedTorrentRow }
   | { id: string; kind: 'download'; download: DownloadTask };
 
 export interface BatchStatus {
@@ -108,10 +106,9 @@ export function formatAddedDate(dateStr: string | null | undefined): string {
   }
 }
 
-/** qbittorrent → torrent, flasharr-http → fshare, torbox → debrid. */
+/** Normalise legacy source names to display labels. */
 export function normalizeSource(source: string | null | undefined): string {
   const s = (source || 'unknown').toLowerCase();
-  if (s === 'qbittorrent') return 'torrent';
   if (s === 'flasharr-http') return 'fshare';
   if (s === 'torbox') return 'debrid';
   return s;
@@ -160,18 +157,9 @@ export function parseSourceFilter(value: string | null | undefined): SourceFilte
   return v === 'all' ? 'ALL' : (v as SourceFilter);
 }
 
-export function torrentKey(torrent: Pick<UnifiedTorrentRow, 'instance_id' | 'hash'>): string {
-  return `${torrent.instance_id}:${torrent.hash}`;
-}
-
-export function torrentState(torrent: UnifiedTorrentRow): string {
-  return torrent.flasharr_state || 'DOWNLOADING';
-}
-
 export function countSources(
   downloads: DownloadTask[],
-  batches: BatchSummary[],
-  torrents: UnifiedTorrentRow[],
+  batches: BatchSummary[]
 ): SourceCounts {
   const counts: SourceCounts = { all: 0, fshare: 0, torrent: 0, torbox: 0 };
   for (const task of downloads) {
@@ -187,10 +175,6 @@ export function countSources(
     if (s === 'torrent') counts.torrent += 1;
     else if (s === 'torbox') counts.torbox += 1;
     else if (s === 'fshare') counts.fshare += 1;
-  }
-  for (const _torrent of torrents) {
-    counts.all += 1;
-    counts.torrent += 1;
   }
   return counts;
 }
@@ -236,32 +220,6 @@ export function filterStandaloneDownloads(
   }
   // 'added': server order
   return list;
-}
-
-export function filterTorrentRows(
-  torrents: UnifiedTorrentRow[],
-  query: string,
-  sourceFilter: SourceFilter,
-  statusFilter: StatusFilter,
-  sortBy: SortColumn,
-  sortDir: SortDirection,
-): UnifiedTorrentRow[] {
-  let list = torrents;
-  if (sourceFilter !== 'ALL' && sourceFilter !== 'torrent') return [];
-  if (statusFilter !== 'ALL') list = list.filter((t) => torrentState(t) === statusFilter);
-  if (query.trim()) {
-    const q = query.toLowerCase();
-    list = list.filter((t) => `${t.name} ${t.hash} ${t.tracker} ${t.category} ${t.tags}`.toLowerCase().includes(q));
-  }
-  const dir = sortDir === 'asc' ? 1 : -1;
-  return [...list].sort((a, b) => {
-    if (sortBy === 'filename') return dir * a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
-    if (sortBy === 'status') return dir * ((STATUS_PRIORITY[torrentState(a)] ?? 99) - (STATUS_PRIORITY[torrentState(b)] ?? 99));
-    if (sortBy === 'progress') return dir * (a.progress - b.progress);
-    if (sortBy === 'size') return dir * (a.size - b.size);
-    if ((sortBy as string) === 'source') return 0;
-    return dir * (a.added_on - b.added_on);
-  });
 }
 
 /** Join batch summaries with their cached items (`"<batch_id>|<sourceFilter>"` cache keys). */
@@ -317,27 +275,21 @@ export function filterBatchGroups(groups: BatchGroup[], query: string, statusFil
 
 /**
  * Resolve the authoritative row order from /api/downloads/batches into renderable rows.
- * Without an order (empty `rowOrder`) batches come first, then standalone downloads, then torrents.
+ * Without an order (empty `rowOrder`) batches come first, then standalone downloads.
  */
 export function buildDisplayRows(
   rowOrder: DisplayRowRef[],
   groups: BatchGroup[],
-  downloads: DownloadTask[],
-  torrents: UnifiedTorrentRow[],
+  downloads: DownloadTask[]
 ): DisplayRow[] {
   const groupsById = new Map(groups.map((group) => [group.batchId, group]));
   const standaloneById = new Map(downloads.filter((task) => !task.batch_id).map((task) => [task.id, task]));
-  const torrentsByKey = new Map(torrents.map((torrent) => [torrentKey(torrent), torrent]));
 
   const ordered = rowOrder
     .map((ref): DisplayRow | null => {
       if (ref.kind === 'batch') {
         const group = groupsById.get(ref.id);
         return group ? { id: ref.id, kind: 'batch', group } : null;
-      }
-      if (ref.kind === 'torrent') {
-        const torrent = torrentsByKey.get(ref.id);
-        return torrent ? { id: ref.id, kind: 'torrent', torrent } : null;
       }
       const download = standaloneById.get(ref.id);
       return download ? { id: ref.id, kind: 'download', download } : null;
@@ -350,7 +302,6 @@ export function buildDisplayRows(
     ...downloads
       .filter((task) => !task.batch_id)
       .map((task): DisplayRow => ({ id: task.id, kind: 'download', download: task })),
-    ...torrents.map((torrent): DisplayRow => ({ id: torrentKey(torrent), kind: 'torrent', torrent })),
   ];
 }
 

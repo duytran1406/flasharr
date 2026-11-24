@@ -10,6 +10,7 @@
    * portalled to <body> (dialog semantics + focus trap) instead of the inline dropdown.
    */
 
+  import { tick } from "svelte";
   import { X, Palette, Star, Search, ChevronDown, SlidersHorizontal } from "lucide-svelte";
 
   // ── Unified genre map (same TMDB IDs as Jellyflix, adapted for Flasharr's
@@ -129,6 +130,42 @@
   ];
 
   const currentYear = new Date().getFullYear();
+
+  // Lucian #416 jelly thumb: leading edge leads, trailing edge catches up.
+  let toggleWrap: HTMLElement | undefined = $state();
+  let toggleBtns: HTMLButtonElement[] = [];
+  let thumbL = $state(2);
+  let thumbR = $state(2);
+  let thumbTransition = $state({ l: "0s", r: "0s" });
+
+  const TOGGLE_ORDER: DiscoverMediaType[] = ["movie", "tv", "collections"];
+  let lastToggleIndex = -1;
+  let thumbPlaced = false;
+
+  async function placeThumb(dir: number) {
+    await tick();
+    const wrap = toggleWrap;
+    const btn = toggleBtns[TOGGLE_ORDER.indexOf(mediaType)];
+    if (!wrap || !btn) return;
+    const instant = !thumbPlaced;
+    thumbPlaced = true;
+    thumbTransition = instant
+      ? { l: "0s", r: "0s" }
+      : dir > 0
+        ? { l: "0.62s", r: "0.38s" }
+        : { l: "0.38s", r: "0.62s" };
+    thumbL = btn.offsetLeft;
+    thumbR = wrap.clientWidth - btn.offsetLeft - btn.offsetWidth;
+  }
+
+  $effect(() => {
+    void mediaType;
+    void includeCollectionTab;
+    const idx = TOGGLE_ORDER.indexOf(mediaType);
+    const dir = idx >= lastToggleIndex ? 1 : -1;
+    lastToggleIndex = idx;
+    placeThumb(dir);
+  });
 
   // Genre dropdown (desktop) / genre sheet (mobile) open/close
   let genreDropdownOpen = $state(false);
@@ -259,11 +296,21 @@
 
     <!-- MEDIA TYPE TOGGLE -->
     <div class="filter-group">
-      <div class="media-toggle">
+      <div class="media-toggle" bind:this={toggleWrap}>
+        <span
+          class="u416-th"
+          aria-hidden="true"
+          style:left={`${thumbL}px`}
+          style:right={`${thumbR}px`}
+          style:transition-property="left,right"
+          style:transition-duration={`${thumbTransition.l},${thumbTransition.r}`}
+          style:transition-timing-function="cubic-bezier(.3,1.25,.45,1)"
+        ></span>
         {#each (includeCollectionTab
           ? (["movie", "tv", "collections"] as const)
-          : (["movie", "tv"] as const)) as m}
+          : (["movie", "tv"] as const)) as m, i}
           <button
+            bind:this={toggleBtns[i]}
             class="toggle-btn {mediaType === m ? 'active' : ''}"
             onclick={() => onMediaTypeChange(m)}
           >
@@ -568,6 +615,7 @@
 
   /* ── Media type toggle ──────────────────────────────────────────────── */
   .media-toggle {
+    position: relative;
     display: flex;
     gap: 0.15rem;
     background: rgba(0, 0, 0, 0.35);
@@ -577,7 +625,21 @@
     box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.5);
   }
 
+  /* Jelly thumb (Lucian #416 motion, Flasharr colours) */
+  .u416-th {
+    position: absolute;
+    top: 0.2rem;
+    bottom: 0.2rem;
+    border-radius: 8px;
+    background: rgba(0, 243, 255, 0.14);
+    box-shadow: 0 0 12px rgba(0, 243, 255, 0.18),
+                inset 0 1px 0 rgba(0, 243, 255, 0.15);
+    pointer-events: none;
+  }
+
   .toggle-btn {
+    position: relative;
+    z-index: 1;
     padding: 0.45rem 1rem;
     border-radius: 8px;
     font-size: 0.78rem;
@@ -588,18 +650,21 @@
     background: transparent;
     border: none;
     cursor: pointer;
-    transition: all 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    transition: color 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
     font-family: var(--font-mono, monospace);
   }
   .toggle-btn:hover:not(.active) {
     color: rgba(255, 255, 255, 0.75);
   }
   .toggle-btn.active {
-    background: rgba(0, 243, 255, 0.14);
     color: var(--color-primary, #00f3ff);
-    box-shadow: 0 0 12px rgba(0, 243, 255, 0.18),
-                inset 0 1px 0 rgba(0, 243, 255, 0.15);
     text-shadow: 0 0 8px rgba(0, 243, 255, 0.5);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .u416-th {
+      transition-duration: 0.01ms !important;
+    }
   }
 
   /* ── Generic filter button (Genre, Rating) ──────────────────────────── */

@@ -10,8 +10,8 @@ use std::{path::PathBuf, sync::Arc};
 
 use flasharr_core::ports::JobPayload;
 use librqbit::{
-    AddTorrent, AddTorrentOptions, AddTorrentResponse, ListenerOptions, ManagedTorrent,
-    Session, SessionOptions,
+    AddTorrent, AddTorrentOptions, AddTorrentResponse, ListenerOptions, ManagedTorrent, Session,
+    SessionOptions,
 };
 
 /// The handle type for one managed torrent.
@@ -38,8 +38,9 @@ impl Bt {
             ..SessionOptions::default()
         };
         options.listen = Some(ListenerOptions::default());
-        let session =
-            Session::new_with_opts(download_root.clone(), options).await.map_err(|error| {
+        let session = Session::new_with_opts(download_root.clone(), options)
+            .await
+            .map_err(|error| {
                 tracing::error!(%error, "the BitTorrent engine cannot start");
                 Failure::Local {
                     kind: std::io::ErrorKind::Other,
@@ -119,9 +120,8 @@ impl Bt {
             .await
             .map_err(|error| add_error(&error))?
         {
-            AddTorrentResponse::Added(_, handle) | AddTorrentResponse::AlreadyManaged(_, handle) => {
-                Ok(handle)
-            }
+            AddTorrentResponse::Added(_, handle)
+            | AddTorrentResponse::AlreadyManaged(_, handle) => Ok(handle),
             AddTorrentResponse::ListOnly(_) => Err(Failure::InvalidPath(
                 "list-only torrents carry nothing to download".to_owned(),
             )),
@@ -146,7 +146,9 @@ impl Bt {
 
 /// Turns a locator into what `add_torrent` takes: a magnet URI or the bytes
 /// of a fetched .torrent file.
-fn add_for(locator: &flasharr_core::domain::locator::Locator) -> Result<AddTorrent<'static>, Failure> {
+fn add_for(
+    locator: &flasharr_core::domain::locator::Locator,
+) -> Result<AddTorrent<'static>, Failure> {
     use flasharr_core::domain::locator::{Locator, TorrentSource};
     match locator {
         Locator::Torrent {
@@ -176,7 +178,13 @@ fn add_error(error: &impl std::fmt::Display) -> Failure {
 fn sanitize(folder: &str) -> String {
     let cleaned: String = folder
         .chars()
-        .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .map(|c| {
+            if c.is_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     if cleaned.is_empty() {
         "torrent".to_owned()

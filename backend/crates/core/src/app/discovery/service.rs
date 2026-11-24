@@ -181,11 +181,7 @@ impl DiscoveryService {
 
     /// Details of one season of a series, from the first provider that
     /// answers (ADR 0016 §7).
-    pub async fn season(
-        &self,
-        media: &MediaRef,
-        season: u32,
-    ) -> Result<SeasonDetails, CoreError> {
+    pub async fn season(&self, media: &MediaRef, season: u32) -> Result<SeasonDetails, CoreError> {
         let mut last_error = None;
         for provider in &self.metadata {
             match provider.season_details(media, season).await {

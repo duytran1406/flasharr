@@ -17,7 +17,6 @@ const ROUTES: ReadonlyArray<readonly [prefix: string, feature: PageFeature]> = [
   ['/search', { feature: 'search', label: 'Search' }],
   ['/settings', { feature: 'settings', label: 'Settings' }],
   ['/downloads', { feature: 'acquisitions', label: 'Downloads' }],
-  ['/torrents', { feature: 'torrents', label: 'Torrents' }],
   ['/discover', { feature: 'discovery', label: 'Discover' }],
   ['/movie', { feature: 'discovery', label: 'Movie details' }],
   ['/tv', { feature: 'discovery', label: 'Series details' }],

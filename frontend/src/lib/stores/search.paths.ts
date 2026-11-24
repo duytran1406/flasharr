@@ -8,7 +8,6 @@ export function canChoosePath(row: SearchRowDto, instances: PluginInstanceDto[])
   // M4 cache checks only mark torrent hashes; provider ids are instance ids.
   return (
     cache.kind === 'cached' &&
-    instances.some((i) => i.enabled && i.plugin === 'torbox' && i.id === cache.provider) &&
-    instances.some((i) => i.enabled && i.plugin === 'qbittorrent')
+    instances.some((i) => i.enabled && i.plugin === 'torbox' && i.id === cache.provider)
   );
 }

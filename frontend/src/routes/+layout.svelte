@@ -8,7 +8,6 @@
   import { animate, animeStagger } from '$lib/animations';
   import { wsClient } from '$lib/stores/websocket';
   import { downloadStore, engineStats, formatSpeed } from '$lib/stores/downloads.svelte';
-  import { qbitStore } from '$lib/stores/qbit.svelte';
   import { systemStore } from '$lib/stores/system';
   import { theme } from '$lib/stores/theme';
   import { ui } from '$lib/stores/ui.svelte';
@@ -80,12 +79,6 @@
       route: 'downloads',
     },
     {
-      href: '/torrents',
-      label: 'Torrents',
-      icon: 'downloading',
-      route: 'torrents',
-    },
-    {
       href: '/settings',
       label: 'Settings',
       icon: 'settings_suggest',
@@ -150,7 +143,6 @@
     }
 
     downloadStore.initWebSocket();
-    qbitStore.initWebSocket();
     systemStore.initIntegrationStatusSync();
     wsClient.connect();
 

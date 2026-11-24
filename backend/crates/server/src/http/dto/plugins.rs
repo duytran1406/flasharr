@@ -16,7 +16,7 @@ use ts_rs::TS;
 #[derive(Debug, Clone, Serialize, TS)]
 #[ts(export)]
 pub struct PluginDto {
-    /// Stable identifier, for example `qbittorrent`.
+    /// Stable identifier, for example `torbox`.
     pub plugin: String,
     pub name: String,
     /// The ports it provides, for example `search_source`.

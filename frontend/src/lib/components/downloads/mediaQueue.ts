@@ -2,7 +2,7 @@
  * Media queue model for the Downloads page.
  *
  * Turns the download store's caches (standalone tasks, batch summaries,
- * expanded batch items, unmanaged qBittorrent torrents and the backend's
+ * expanded batch items and the backend's
  * authoritative row order) into media-keyed groups and a
  * Movie / TV Show → Season → Episode hierarchy, plus the batch-item cache
  * reducers used by the store.
@@ -15,16 +15,14 @@ import type {
   DisplayRowRef,
   DownloadTask,
 } from '$lib/stores/downloads.svelte';
-import type { UnifiedTorrentRow } from '$lib/stores/qbitReducer';
 
 // ============================================================================
 // Types
 // ============================================================================
 
 /**
- * Anything that can appear as a queue row: a download task, a batch
- * placeholder (`id: "batch:<batch_id>"`) or an unmanaged torrent
- * (`id: "torrent:<instance>:<hash>"`).
+ * Anything that can appear as a queue row: a download task or a batch
+ * placeholder (`id: "batch:<batch_id>"`).
  */
 export type MediaQueueItem = Omit<Partial<DownloadTask>, 'id' | 'state' | 'download_source'> & {
   id: string;
@@ -151,10 +149,10 @@ export function mediaQueueKey(item: MediaQueueItem): string {
 // Source
 // ============================================================================
 
-/** Normalised source: qbittorrent → torrent, flasharr-http → fshare. */
+/** Normalised source: flasharr-http → fshare. */
 export function queueItemSource(item: Pick<MediaQueueItem, 'download_source' | 'external_provider' | 'host'>): QueueSource {
   const raw = (item.download_source || item.external_provider || item.host || 'unknown').toLowerCase();
-  return raw === 'qbittorrent' ? 'torrent' : raw === 'flasharr-http' ? 'fshare' : raw;
+  return raw === 'flasharr-http' ? 'fshare' : raw;
 }
 
 /**
@@ -172,35 +170,18 @@ export function aggregateQueueSource(items: MediaQueueItem[], fallback = 'unknow
 // Rows
 // ============================================================================
 
-/** Present an unmanaged qBittorrent torrent as a queue item. */
-export function torrentRowToQueueItem(row: UnifiedTorrentRow): MediaQueueItem {
-  return {
-    id: `torrent:${row.instance_id}:${row.hash}`,
-    filename: row.name,
-    state: row.flasharr_state || row.state,
-    task_state: row.flasharr_state || row.state,
-    qbit_state: row.state,
-    download_source: 'torrent',
-    progress: row.progress * 100,
-    size: row.size,
-    speed: row.dlspeed,
-    created_at: row.added_on > 0 ? new Date(row.added_on * 1000).toISOString() : row.updated_at,
-  };
-}
-
 /**
  * Flatten the store caches into queue items.
  *
  * Batches whose items are loaded are replaced by those items; unloaded batches
  * become a `batch:<id>` placeholder. With `displayRows` (the backend's
  * authoritative order) the result follows that order and drops anything not
- * listed; without it the order is downloads, batch items, placeholders, torrents.
+ * listed; without it the order is downloads, batch items and placeholders.
  */
 export function mergeQueueRows(
   downloads: DownloadTask[],
   batches: BatchSummary[],
   batchItems: BatchItemCache,
-  torrents: UnifiedTorrentRow[] = [],
   displayRows: DisplayRowRef[] = [],
 ): MediaQueueItem[] {
   const loadedItems = Array.from(batchItems.values()).flat();
@@ -217,20 +198,18 @@ export function mergeQueueRows(
     }));
 
   if (!displayRows.length) {
-    return [...downloads, ...loadedItems, ...batchPlaceholders, ...torrents.map(torrentRowToQueueItem)];
+    return [...downloads, ...loadedItems, ...batchPlaceholders];
   }
 
   const downloadsById = new Map<string, MediaQueueItem>(downloads.map((d) => [d.id, d]));
   const placeholdersByBatch = new Map(batchPlaceholders.map((p) => [p.id.slice('batch:'.length), p]));
   const itemsByBatch = new Map<string, MediaQueueItem[]>();
   for (const [key, items] of batchItems) itemsByBatch.set(key.split('|', 1)[0], items);
-  const torrentsById = new Map(torrents.map((t) => [`${t.instance_id}:${t.hash}`, torrentRowToQueueItem(t)]));
 
-  return displayRows.flatMap((row): MediaQueueItem | MediaQueueItem[] =>
-    row.kind === 'download'
-      ? downloadsById.get(row.id) || []
-      : row.kind === 'torrent'
-        ? torrentsById.get(row.id) || []
+  return displayRows.flatMap(
+    (row): MediaQueueItem | MediaQueueItem[] =>
+      row.kind === 'download'
+        ? downloadsById.get(row.id) || []
         : itemsByBatch.get(row.id) || placeholdersByBatch.get(row.id) || [],
   );
 }
@@ -340,15 +319,12 @@ export function queueStatusLabel(item: MediaQueueItem): QueueStatusLabel {
   if (item.sync_health === 'stale') return 'Sync stale';
 
   const transfer = (item.transfer_state || '').toLowerCase();
-  const qbit = (item.qbit_state || '').toLowerCase();
   const task = (item.task_state || item.state || 'QUEUED').toUpperCase();
 
-  if (transfer.includes('metadata') || qbit.includes('meta')) return 'Waiting for metadata';
-  if (qbit.includes('stalledup')) return 'Seeding stalled';
-  if (transfer.includes('peer') || qbit.includes('stalled')) return 'Waiting for peers';
-  if (transfer.includes('paused') || qbit.includes('pause') || task === 'PAUSED') return 'Paused';
-  if (transfer.includes('check') || qbit.includes('check')) return 'Checking';
-  if (qbit.includes('upload') || qbit.endsWith('up')) return 'Seeding';
+  if (transfer.includes('metadata')) return 'Waiting for metadata';
+  if (transfer.includes('peer') || transfer.includes('stalled')) return 'Waiting for peers';
+  if (transfer.includes('paused') || task === 'PAUSED') return 'Paused';
+  if (transfer.includes('check')) return 'Checking';
   return TASK_STATE_LABELS[task] || 'Queued';
 }
 

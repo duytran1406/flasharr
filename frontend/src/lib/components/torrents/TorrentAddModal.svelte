@@ -1,17 +1,13 @@
 <script lang="ts">
   /* eslint-disable @typescript-eslint/no-explicit-any -- file/tmdb props carry loosely-typed search results */
-  import { Button, Modal } from "@media-set/core-ui";
-  import { qbitStore, type QbitAddTorrentOptions } from "$lib/stores/qbit.svelte";
-  import { toasts } from "$lib/stores/toasts";
-  import { downloadStore } from "$lib/stores/downloads.svelte";
-  import { formatTorrentBytes } from "./torrentFormat";
+  import { Button, Modal } from '@media-set/core-ui';
+  import { toasts } from '$lib/stores/toasts';
+  import { downloadStore } from '$lib/stores/downloads.svelte';
 
   /**
-   * Two modes:
-   * - queue: `file` is a torrent search result; when `ongrab` is provided it is
-   *   grabbed via the search session, otherwise added through downloadStore.
-   * - add: no `file`; a magnet/URL and/or .torrent file is added straight to
-   *   the selected qBittorrent instance.
+   * Torrent intake: `file` is a torrent search result. When `ongrab` is
+   *   provided, the search session grabs it; otherwise downloadStore.addDownload
+   *   handles it through the native engine.
    */
   interface Props {
     open: boolean;
@@ -27,68 +23,28 @@
   }
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- category/tmdb kept for API compat; v2 create drops them.
-  let { open, onClose, onSuccess, file = null, category: _category = "other", tmdb: _tmdb, ongrab }: Props = $props();
+  let {
+    open,
+    onClose,
+    onSuccess,
+    file = null,
+    category: _category = 'other',
+    tmdb: _tmdb,
+    ongrab,
+  }: Props = $props();
 
-  const MAX_TORRENT_FILE_BYTES = 10 * 1024 * 1024;
-
-  let magnet = $state("");
-  let torrentFile = $state<File | null>(null);
-  let addCategory = $state("");
-  let savePath = $state("");
-  let tags = $state("");
-  let startPaused = $state(false);
-  let skipChecking = $state(false);
-  let sequential = $state(false);
-  let firstLastPiecePrio = $state(false);
   let submitting = $state(false);
-  let dragging = $state(false);
-  let error = $state("");
+  let error = $state('');
 
   const isQueue = $derived(!!file);
   const infoHash = $derived(file?.info_hash ?? file?.infoHash);
   const indexer = $derived(file?.indexer ?? file?.origin_indexer ?? file?.originIndexer);
   // Legacy queue payload fields (tmdb, seeders, info_hash, strategy, source, provider…) have no v2 create equivalent — dropped.
 
-  function resetForm() {
-    magnet = "";
-    torrentFile = null;
-    addCategory = "";
-    savePath = "";
-    tags = "";
-    startPaused = false;
-    skipChecking = false;
-    sequential = false;
-    firstLastPiecePrio = false;
-    dragging = false;
-  }
-
   function close() {
     if (submitting) return;
-    error = "";
-    if (!isQueue) resetForm();
+    error = '';
     onClose();
-  }
-
-  function addOptions(): QbitAddTorrentOptions {
-    return {
-      category: addCategory.trim() || undefined,
-      savepath: savePath.trim() || undefined,
-      tags: tags.trim() || undefined,
-      paused: startPaused || undefined,
-      stopped: startPaused || undefined,
-      skip_checking: skipChecking || undefined,
-      sequential_download: sequential || undefined,
-      first_last_piece_prio: firstLastPiecePrio || undefined,
-    };
-  }
-
-  function pickTorrentFile(files: FileList | null | undefined) {
-    const picked = files?.[0];
-    if (!picked) return;
-    if (picked.size === 0) return toasts.error("Torrent file is empty");
-    if (picked.size > MAX_TORRENT_FILE_BYTES) return toasts.error("Torrent file exceeds 10 MiB");
-    torrentFile = picked;
-    error = "";
   }
 
   async function queueDownload() {
@@ -96,48 +52,33 @@
       // v2 smart-search flow: grab via the search session (candidate = download_ref).
       const res = await ongrab(file);
       if (res.duplicate) {
-        toasts.info("Already in download queue");
+        toasts.info('Already in download queue');
       } else {
-        toasts.success("Torrent queued");
+        toasts.success('Torrent queued');
       }
     } else {
       // Manual flow: post URL or magnet through acquisitions API.
       // Legacy payload fields (tmdb, seeders, info_hash, strategy, source, provider…) have no v2 create equivalent — dropped.
       const targetUrl = file?.url;
-      if (!targetUrl) throw new Error("No URL available for this torrent");
+      if (!targetUrl) throw new Error('No URL available for this torrent');
       const result = await downloadStore.addDownload({ url: targetUrl });
-      if (!result.success) throw new Error(result.error || "Failed to queue torrent");
-      toasts.success("Torrent queued");
+      if (!result.success) throw new Error(result.error || 'Failed to queue torrent');
+      toasts.success('Torrent queued');
     }
     onSuccess?.();
   }
 
   function failureMessage() {
-    return isQueue ? "Failed to queue torrent" : "Failed to add torrent to qBittorrent";
-  }
-
-  async function addToQbit() {
-    if (!magnet.trim() && !torrentFile) throw new Error("Magnet URL or .torrent file required");
-    if (torrentFile) {
-      const result = await qbitStore.addTorrentFile(torrentFile, addOptions());
-      if (!result?.success) throw new Error(result?.error || "Failed to add torrent file");
-    }
-    if (magnet.trim()) {
-      const result = await qbitStore.addTorrent(magnet.trim(), addOptions());
-      if (!result?.success) throw new Error(result?.error || "Failed to add torrent URL");
-    }
-    resetForm();
-    await qbitStore.fetchTorrents();
+    return 'Failed to queue torrent';
   }
 
   async function submit() {
-    error = "";
+    error = '';
     submitting = true;
     try {
-      if (isQueue) await queueDownload();
-      else await addToQbit();
-      error = "";
-      if (!isQueue) resetForm();
+      if (!isQueue) return;
+      await queueDownload();
+      error = '';
       onClose();
     } catch (err: any) {
       error = err?.message || failureMessage();
@@ -147,21 +88,20 @@
   }
 </script>
 
-<Modal
-  {open}
-  onClose={close}
-  ariaLabel={isQueue ? "Queue torrent download" : "Add torrent"}
-  maxWidth={isQueue ? "480px" : "540px"}
->
+<Modal {open} onClose={close} ariaLabel="Queue torrent download" maxWidth="480px">
   {#snippet header()}
-    <span class="modal-icon material-icons">{isQueue ? "download" : "add_circle_outline"}</span>
-    <h2 class="modal-title">{isQueue ? "Queue torrent" : "Add torrent"}</h2>
-    <button class="close-btn" aria-label="Close" onclick={close}><span class="material-icons">close</span></button>
+    <span class="modal-icon material-icons">download</span>
+    <h2 class="modal-title">Queue torrent</h2>
+    <button class="close-btn" aria-label="Close" onclick={close}
+      ><span class="material-icons">close</span></button
+    >
   {/snippet}
 
   {#if isQueue && file}
     <div class="form-grid">
-      <div class="field"><span class="label">File</span><span class="value mono">{file.name}</span></div>
+      <div class="field">
+        <span class="label">File</span><span class="value mono">{file.name}</span>
+      </div>
       <div class="field">
         <span class="label">Source</span><span class="value"
           >torrent · {file.seeders ?? 0} seed · {file.leechers ?? 0} leech</span
@@ -169,70 +109,16 @@
       </div>
       {#if infoHash}
         <div class="field">
-          <span class="label">Hash</span><span class="value mono hash">{infoHash.slice(0, 16)}…</span>
+          <span class="label">Hash</span><span class="value mono hash"
+            >{infoHash.slice(0, 16)}…</span
+          >
         </div>
       {/if}
       {#if indexer}
-        <div class="field"><span class="label">Indexer</span><span class="value">{indexer}</span></div>
+        <div class="field">
+          <span class="label">Indexer</span><span class="value">{indexer}</span>
+        </div>
       {/if}
-      {#if error}
-        <div class="err-msg"><span class="material-icons">error</span> {error}</div>
-      {/if}
-    </div>
-  {:else}
-    <div class="form-grid">
-      <label class="stack">
-        <span>Magnet / URL</span><textarea
-          bind:value={magnet}
-          placeholder="magnet:?xt=urn:btih:… or https://…"
-          rows="4"
-        ></textarea>
-      </label>
-      <label class="stack">
-        <span>.torrent file</span><input
-          type="file"
-          accept=".torrent,application/x-bittorrent"
-          onchange={(e) => pickTorrentFile(e.currentTarget.files)}
-        />
-      </label>
-      <button
-        type="button"
-        class="dropzone"
-        class:dragging
-        ondragenter={(e) => {
-          e.preventDefault();
-          dragging = true;
-        }}
-        ondragover={(e) => e.preventDefault()}
-        ondragleave={(e) => {
-          e.preventDefault();
-          dragging = false;
-        }}
-        ondrop={(e) => {
-          e.preventDefault();
-          dragging = false;
-          pickTorrentFile(e.dataTransfer?.files ?? null);
-        }}
-      >
-        {#if torrentFile}
-          <strong>{torrentFile.name}</strong><small>{formatTorrentBytes(torrentFile.size)}</small>
-        {:else}
-          <strong>Drop .torrent here</strong><small>or use file picker above</small>
-        {/if}
-      </button>
-      <div class="grid-two">
-        <label class="stack"><span>Category</span><input bind:value={addCategory} placeholder="tv" /></label><label
-          class="stack"><span>Save path</span><input bind:value={savePath} placeholder="/downloads/tv" /></label
-        >
-      </div>
-      <label class="stack"><span>Tags</span><input bind:value={tags} placeholder="anime,manual" /></label>
-      <div class="checks">
-        <label><input type="checkbox" bind:checked={startPaused} />Start paused</label><label
-          ><input type="checkbox" bind:checked={skipChecking} />Skip checking</label
-        ><label><input type="checkbox" bind:checked={sequential} />Sequential</label><label
-          ><input type="checkbox" bind:checked={firstLastPiecePrio} />First/last piece prio</label
-        >
-      </div>
       {#if error}
         <div class="err-msg"><span class="material-icons">error</span> {error}</div>
       {/if}
@@ -242,201 +128,198 @@
   {#snippet footer()}
     <div class="modal-actions">
       <Button variant="ghost" onclick={close} disabled={submitting}>Cancel</Button>
-      <Button
-        variant="primary"
-        onclick={submit}
-        disabled={submitting || (!isQueue && !magnet.trim() && !torrentFile)}
-        loading={submitting}>{isQueue ? (submitting ? "Queueing…" : "Queue torrent") : "Add"}</Button
+      <Button variant="primary" onclick={submit} disabled={submitting} loading={submitting}
+        >{submitting ? 'Queueing…' : 'Queue torrent'}</Button
       >
     </div>
   {/snippet}
 </Modal>
 
 <style>
-	.modal-title {
-		margin: 0;
-		font-size: .95rem;
-		font-weight: 800;
-		text-transform: uppercase;
-		letter-spacing: .06em;
-		color: #fff;
-	}
+  .modal-title {
+    margin: 0;
+    font-size: 0.95rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #fff;
+  }
 
-	.modal-icon {
-		color: var(--color-primary,#00f3ff);
-		font-size: 1.3rem;
-	}
+  .modal-icon {
+    color: var(--color-primary, #00f3ff);
+    font-size: 1.3rem;
+  }
 
-	.modal-actions {
-		display: flex;
-		justify-content: flex-end;
-		gap: .6rem;
-		padding-bottom: env(safe-area-inset-bottom);
-	}
+  .modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.6rem;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
 
-	.form-grid {
-		display: flex;
-		flex-direction: column;
-		gap: .85rem;
-	}
+  .form-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+  }
 
-	.grid-two {
-		display: grid;
-		grid-template-columns: 1fr 1fr;
-		gap: .7rem;
-	}
+  .grid-two {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.7rem;
+  }
 
-	.field {
-		display: flex;
-		gap: 1rem;
-		align-items: flex-start;
-	}
+  .field {
+    display: flex;
+    gap: 1rem;
+    align-items: flex-start;
+  }
 
-	.label {
-		width: 70px;
-		flex-shrink: 0;
-		font-size: .68rem;
-		font-weight: 800;
-		color: #64748b;
-		text-transform: uppercase;
-		letter-spacing: .08em;
-		padding-top: .1rem;
-	}
+  .label {
+    width: 70px;
+    flex-shrink: 0;
+    font-size: 0.68rem;
+    font-weight: 800;
+    color: #64748b;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    padding-top: 0.1rem;
+  }
 
-	.value {
-		flex: 1;
-		font-size: .82rem;
-		color: #ffffffd9;
-		word-break: break-all;
-	}
+  .value {
+    flex: 1;
+    font-size: 0.82rem;
+    color: #ffffffd9;
+    word-break: break-all;
+  }
 
-	.mono {
-		font-family: var(--font-mono);
-		font-size: .72rem;
-	}
+  .mono {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+  }
 
-	.hash {
-		color: #ffffff80;
-	}
+  .hash {
+    color: #ffffff80;
+  }
 
-	.checks {
-		display: grid;
-		grid-template-columns: 1fr 1fr;
-		gap: .45rem;
-		color: #cbd5e1;
-	}
+  .checks {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.45rem;
+    color: #cbd5e1;
+  }
 
-	.checks label {
-		display: flex;
-		gap: .4rem;
-		align-items: center;
-		color: #cbd5e1;
-	}
+  .checks label {
+    display: flex;
+    gap: 0.4rem;
+    align-items: center;
+    color: #cbd5e1;
+  }
 
-	.stack {
-		display: flex;
-		flex-direction: column;
-		gap: .4rem;
-	}
+  .stack {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+  }
 
-	.stack span {
-		color: #94a3b8;
-		font-size: .68rem;
-		text-transform: uppercase;
-		letter-spacing: .08em;
-	}
+  .stack span {
+    color: #94a3b8;
+    font-size: 0.68rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
 
-	.dropzone {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		justify-content: center;
-		gap: .3rem;
-		min-height: 88px;
-		border: 1px dashed rgba(0,243,255,.28);
-		background: #00f3ff0a;
-		color: #cbd5e1;
-		border-radius: 12px;
-		cursor: pointer;
-	}
+  .dropzone {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.3rem;
+    min-height: 88px;
+    border: 1px dashed rgba(0, 243, 255, 0.28);
+    background: #00f3ff0a;
+    color: #cbd5e1;
+    border-radius: 12px;
+    cursor: pointer;
+  }
 
-	.dropzone.dragging {
-		border-color: #00f3ff;
-		background: #00f3ff1f;
-	}
+  .dropzone.dragging {
+    border-color: #00f3ff;
+    background: #00f3ff1f;
+  }
 
-	.close-btn {
-		background: none;
-		border: 0;
-		color: #94a3b8;
-		cursor: pointer;
-		padding: 0;
-		line-height: 1;
-		display: inline-flex;
-		align-items: center;
-		border-radius: 8px;
-	}
+  .close-btn {
+    background: none;
+    border: 0;
+    color: #94a3b8;
+    cursor: pointer;
+    padding: 0;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    border-radius: 8px;
+  }
 
-	.close-btn:hover {
-		color: var(--color-primary,#00f3ff);
-	}
+  .close-btn:hover {
+    color: var(--color-primary, #00f3ff);
+  }
 
-	input,
-	textarea {
-		background: #00000047;
-		border: 1px solid rgba(255,255,255,.1);
-		border-radius: 10px;
-		color: #fff;
-		padding: .55rem .75rem;
-	}
+  input,
+  textarea {
+    background: #00000047;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 10px;
+    color: #fff;
+    padding: 0.55rem 0.75rem;
+  }
 
-	.checks input,
-	input[type=file] {
-		min-width: auto;
-		padding: 0;
-	}
+  .checks input,
+  input[type='file'] {
+    min-width: auto;
+    padding: 0;
+  }
 
-	textarea {
-		resize: vertical;
-	}
+  textarea {
+    resize: vertical;
+  }
 
-	.err-msg {
-		display: flex;
-		align-items: center;
-		gap: .4rem;
-		padding: .6rem .8rem;
-		background: #ef44441a;
-		border: 1px solid rgba(239,68,68,.3);
-		border-radius: 10px;
-		color: #ef4444;
-		font-size: .82rem;
-	}
+  .err-msg {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.6rem 0.8rem;
+    background: #ef44441a;
+    border: 1px solid rgba(239, 68, 68, 0.3);
+    border-radius: 10px;
+    color: #ef4444;
+    font-size: 0.82rem;
+  }
 
-	.err-msg .material-icons {
-		font-size: 1.1rem;
-	}
+  .err-msg .material-icons {
+    font-size: 1.1rem;
+  }
 
-	@media (max-width:720px) {
-		.grid-two,
-		.checks {
-			grid-template-columns: 1fr;
-		}
+  @media (max-width: 720px) {
+    .grid-two,
+    .checks {
+      grid-template-columns: 1fr;
+    }
 
-		.field {
-			flex-direction: column;
-			gap: .35rem;
-		}
+    .field {
+      flex-direction: column;
+      gap: 0.35rem;
+    }
 
-		.label {
-			width: auto;
-		}
+    .label {
+      width: auto;
+    }
 
-		.modal-actions {
-			flex-direction: column-reverse;
-		}
+    .modal-actions {
+      flex-direction: column-reverse;
+    }
 
-		.modal-actions :global(button) {
-			width: 100%;
-		}
-	}
+    .modal-actions :global(button) {
+      width: 100%;
+    }
+  }
 </style>

@@ -86,14 +86,14 @@ server ──► providers ──► core
 - `flasharr-core` — domain types, port traits, app services. **No** `axum`, `reqwest`, `rusqlite`, `r2d2`, `tower`; `check-architecture.sh` greps its `Cargo.toml` for them.
 - `flasharr-store` — SQLite only. SQL never leaves this crate; rows are mapped to domain types inside it. One blocking helper runs every closure off the async runtime.
 - `flasharr-engine` — the internal HTTP downloader: resume, refresh, retry, progress.
-- `flasharr-providers` — one module per external system (`fshare/`, later torbox, qBittorrent, Sonarr…). Modules must not import each other; shared code goes in `providers/src/common/`, including `net_guard.rs`, through which every user-supplied URL is fetched.
+- `flasharr-providers` — one module per external system (`fshare/`, torbox, Sonarr…). Modules must not import each other; shared code goes in `providers/src/common/`, including `net_guard.rs`, through which every user-supplied URL is fetched.
 - `flasharr-server` — HTTP API, WebSocket feed, *arr emulation, and the composition root. Only crate that knows all the others; it constructs adapters and hands them to core services. Binary is `flasharr`.
 
 `providers`, `engine`, `store` depend on `core` only — never on each other.
 
 ### Domain model
 
-An **Acquisition** is one thing being fetched, regardless of who does it (replaces the legacy "download task" + qBittorrent mirror). It has a **Plan** of **Steps**, each run by an **Executor** (the internal engine or an external client like qBittorrent). `transition(state, event) -> Result<state, InvalidTransition>` in `core/domain/acquisition.rs` is one function over two enums and is tested for every pair — don't scatter state changes outside it. States: `Queued → Resolving → Downloading → Placing → Importing → Completed`, with `Failed`, `Paused`, `Waiting`, `Cancelled` beside them.
+An **Acquisition** is one thing being fetched, regardless of who does it (replaces the legacy "download task" + external-client mirror). It has a **Plan** of **Steps**, each run by an **Executor** (the internal engine or an external client). `transition(state, event) -> Result<state, InvalidTransition>` in `core/domain/acquisition.rs` is one function over two enums and is tested for every pair — don't scatter state changes outside it. States: `Queued → Resolving → Downloading → Placing → Importing → Completed`, with `Failed`, `Paused`, `Waiting`, `Cancelled` beside them.
 
 Transitions are written to the store *before* their side effect starts, so the supervisor can resume after a crash. Step failures advance the plan or end in `Waiting`/`Failed` based on `CoreError`'s class (`Transient`, `RateLimited`, `Auth`, `Unavailable`, `Invalid`/`NotFound`/`Permanent`) — see the table in ARCHITECTURE.md §3.
 
@@ -109,12 +109,12 @@ Conventions in ARCHITECTURE.md §9 and `adr/0005`: all routes under `/api`, plur
 
 Request/response types live in `server/src/http/dto/` and are exported to `frontend/src/lib/api/generated/` by ts-rs whenever the server's tests run (`TS_RS_EXPORT_DIR` in `backend/.cargo/config.toml`). CI fails if those files are stale. **After changing any DTO, run `scripts/generate-api-types.sh` and commit the output** — even a doc-comment change counts.
 
-Realtime is one WebSocket per tab at `GET /api/ws` (`adr/0003`). The socket carries subscriptions and events only; commands stay on HTTP. Topics: `acquisition`, `torrent:<id>`, `search:<session id>`, `settings`, `provider`, `system`. Changes go out as batched deltas — one frame per topic per tick, never one frame per item, never a full list. The browser does not poll: after the first HTTP load, everything arrives as events. Reconnect resumes from the last sequence number per topic, or gets `resync`.
+Realtime is one WebSocket per tab at `GET /api/ws` (`adr/0003`). The socket carries subscriptions and events only; commands stay on HTTP. Topics: `acquisition`, `search:<session id>`, `settings`, `provider`, `system`. Changes go out as batched deltas — one frame per topic per tick, never one frame per item, never a full list. The browser does not poll: after the first HTTP load, everything arrives as events. Reconnect resumes from the last sequence number per topic, or gets `resync`.
 
 ### Frontend
 
 - `lib/api/client.ts` is the **only** place that calls `fetch`; `lib/api/socket.ts` the only place that opens the WebSocket. The guard script enforces both, with a shrink-only allowlist in `scripts/frontend-fetch-allowlist.txt` for legacy offenders — never add a new entry.
-- State lives in rune classes named `*.svelte.ts`. Ported features carry a reducer for their events (`qbitReducer.ts`, `downloads.ts`) alongside the class.
+- State lives in rune classes named `*.svelte.ts`. Ported features carry a reducer for their events (`downloads.ts`) alongside the class.
 - Routes are file-based under `src/routes/`; the static adapter builds a SPA with `index.html` fallback.
 - `GET /api/capabilities` tells the UI which slices this build has; unbuilt pages render a "not in this build" state instead of fetching.
 - Colours come from tokens, not literals.

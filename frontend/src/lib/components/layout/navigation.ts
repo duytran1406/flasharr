@@ -10,7 +10,6 @@ export const NAV_ITEMS: NavItem[] = [
   { href: '/library', label: 'Library', icon: 'video_library', route: 'library' },
   { href: '/calendar', label: 'Calendar', icon: 'calendar_month', route: 'calendar' },
   { href: '/downloads', label: 'Downloads', icon: 'cloud_download', route: 'downloads' },
-  { href: '/torrents', label: 'Torrents', icon: 'downloading', route: 'torrents' },
   { href: '/settings', label: 'Settings', icon: 'settings_suggest', route: 'settings' },
 ];
 

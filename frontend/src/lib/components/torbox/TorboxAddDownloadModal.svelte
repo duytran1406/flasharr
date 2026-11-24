@@ -2,7 +2,6 @@
   /* eslint-disable @typescript-eslint/no-explicit-any -- file/tmdb props carry loosely-typed search results */
   import { Badge, Button, Modal } from "@media-set/core-ui";
   import { toasts } from "$lib/stores/toasts";
-  import { qbitStore } from "$lib/stores/qbit.svelte";
   import { downloadStore } from "$lib/stores/downloads.svelte";
 
   interface Props {
@@ -21,8 +20,6 @@
 
   let submitting = $state(false);
   let error = $state("");
-  /** Set when TorBox could not resolve a cached torrent: offers a qBittorrent fallback for this hash. */
-  let fallbackHash = $state<string | null>(null);
 
   const cached = $derived(file?.cached === true);
   const provider = $derived(file?.origin_provider ?? file?.originProvider ?? "TorBox");
@@ -30,7 +27,6 @@
 
   async function submit() {
     error = "";
-    fallbackHash = null;
     submitting = true;
     try {
       if (ongrab) {
@@ -59,37 +55,8 @@
     }
   }
 
-  async function useQbittorrent() {
-    if (!fallbackHash) return;
-    const infoHash = fallbackHash;
-    error = "";
-    fallbackHash = null;
-    submitting = true;
-    try {
-      // v2: qBittorrent fallback uses qbitStore.addTorrent with a magnet URI.
-      const magnet = `magnet:?xt=urn:btih:${infoHash}`;
-      const result = await qbitStore.addTorrent(magnet, {
-        category: category || undefined,
-      });
-      if (!result?.success) throw new Error(result?.error || "Failed to queue qBittorrent download");
-      toasts.success("qBittorrent download queued");
-      onSuccess?.();
-      onClose();
-    } catch (err: any) {
-      error = err.message ?? "Failed to queue qBittorrent download";
-    } finally {
-      submitting = false;
-    }
-  }
-
-  function cancelFallback() {
-    fallbackHash = null;
-    error = "";
-  }
-
   function close() {
     if (submitting) return;
-    fallbackHash = null;
     error = "";
     onClose();
   }
@@ -125,18 +92,6 @@
         </div>
       {/if}
       <div class="actions">
-        {#if fallbackHash}
-          <Button variant="ghost" size="md" onclick={cancelFallback} disabled={submitting}>Cancel</Button>
-          <Button
-            size="md"
-            icon={submitting ? "sync" : "download"}
-            loading={submitting}
-            onclick={useQbittorrent}
-            disabled={submitting}
-          >
-            Use qBittorrent
-          </Button>
-        {:else}
           <Button variant="ghost" size="md" onclick={close} disabled={submitting}>Cancel</Button>
           <Button size="md" icon={submitting ? "sync" : "bolt"} loading={submitting} onclick={submit} disabled={submitting}>
             {#if submitting}
@@ -147,7 +102,6 @@
               Download via TorBox
             {/if}
           </Button>
-        {/if}
       </div>
     </div>
   {/if}

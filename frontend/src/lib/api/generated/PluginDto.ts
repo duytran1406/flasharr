@@ -6,7 +6,7 @@ import type { FieldSpecDto } from "./FieldSpecDto";
  */
 export type PluginDto = { 
 /**
- * Stable identifier, for example `qbittorrent`.
+ * Stable identifier, for example `torbox`.
  */
 plugin: string, name: string, 
 /**

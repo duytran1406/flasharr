@@ -111,7 +111,7 @@ export interface NormalizedSearchResult {
 /** Download-request fields for torrent/debrid picks (merged into AddDownloadRequest). */
 export interface AcquisitionFields {
   source?: 'debrid' | 'torrent';
-  provider?: 'torbox' | 'qbittorrent';
+  provider?: 'torbox' | 'flasharr';
   seeders?: number;
   leechers?: number;
   info_hash?: string;
@@ -121,7 +121,7 @@ export interface AcquisitionFields {
   origin_provider?: string;
   origin_indexer?: string;
   /** debrid only */
-  strategy?: 'torbox_http' | 'local_qb';
+  strategy?: 'torbox_http' | 'native_bt';
 }
 
 export interface ResultBadge {
@@ -364,7 +364,7 @@ export function normalizeSearchResult(
       source === 'debrid'
         ? (raw.origin_provider ?? raw.originProvider ?? raw.provider ?? 'torbox')
         : source === 'torrent'
-          ? (raw.provider ?? 'qbittorrent')
+          ? (raw.provider ?? 'flasharr')
           : raw.provider,
     acquisition: downloadRef
       ? { method: 'reference', value: downloadRef }
@@ -388,9 +388,9 @@ export function normalizeSearchResult(
   };
 }
 
-/** Cached debrid items download over HTTP from TorBox; others go through local qBittorrent. */
-export function debridStrategy(result: NormalizedSearchResult): 'torbox_http' | 'local_qb' {
-  return result.availability === 'cached' ? 'torbox_http' : 'local_qb';
+/** Cached debrid items download over HTTP from TorBox; others go through the native BT engine. */
+export function debridStrategy(result: NormalizedSearchResult): 'torbox_http' | 'native_bt' {
+  return result.availability === 'cached' ? 'torbox_http' : 'native_bt';
 }
 
 /** Extra AddDownloadRequest fields for torrent/debrid results ({} for Fshare). */
@@ -413,7 +413,7 @@ export function acquisitionFields(result: NormalizedSearchResult): AcquisitionFi
   if (result.source === 'torrent') {
     return {
       source: 'torrent',
-      provider: 'qbittorrent',
+      provider: 'flasharr',
       seeders: result.seeders,
       leechers: result.leechers,
       info_hash: result.infoHash,

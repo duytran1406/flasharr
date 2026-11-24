@@ -4,7 +4,7 @@
  * Rewired from legacy /api/settings/* endpoints to the v2 API:
  * - Downloads: GET/PUT /api/settings/downloads (section)
  * - Indexer API key: /api/auth/api-key, /api/auth/api-key/rotate
- * - Arr/Prowlarr/TorBox/qBittorrent/Fshare: plugin-instances
+ * - Arr/Prowlarr/TorBox/Fshare: plugin-instances
  * - Metadata providers (tmdb/tvdb): plugin-instances + provider status
  * - Integration health: /api/providers/status
  * - System health: /api/health
@@ -59,16 +59,6 @@ export interface ProwlarrSettings {
   api_key: string;
   categories?: string | null;
   limit: number | null;
-}
-
-export interface QBittorrentSettings {
-  enabled: boolean;
-  url: string;
-  username: string;
-  password: string;
-  category: string | null;
-  save_path: string | null;
-  poll_interval_secs: number;
 }
 
 export interface TorBoxSettings {
@@ -249,11 +239,6 @@ export const arrConfigured = derived(
   [sonarrConfigured, radarrConfigured],
   ([$sonarr, $radarr]) => $sonarr || $radarr,
 );
-
-export const qbittorrentSettings = writable<QBittorrentSettings>({
-  enabled: false, url: 'http://192.168.1.112:8080', username: 'admin',
-  password: '', category: '', save_path: '', poll_interval_secs: 5,
-});
 
 export const torboxSettings = writable<TorBoxSettings>({ ...DEFAULT_TORBOX_SETTINGS });
 export const torboxProfile = writable<TorBoxProfile | null>(null);
@@ -731,57 +716,6 @@ export async function fetchStorageStatus(): Promise<boolean> {
   return true;
 }
 
-export async function fetchQBittorrentSettings(): Promise<void> {
-  try {
-    const inst = await findInstance('qbittorrent');
-    if (inst) {
-      qbittorrentSettings.set({
-        enabled: inst.enabled,
-        url: String(inst.settings.url ?? 'http://192.168.1.112:8080'),
-        username: String(inst.settings.username ?? 'admin'),
-        password: '',
-        category: inst.settings.category != null ? String(inst.settings.category) : '',
-        save_path: inst.settings.save_path != null ? String(inst.settings.save_path) : '',
-        poll_interval_secs:
-          typeof inst.settings.poll_interval_secs === 'number' ? inst.settings.poll_interval_secs : 10,
-      });
-    }
-  } catch {
-    // keep defaults
-  }
-}
-
-export async function saveQBittorrentSettings(settings: QBittorrentSettings): Promise<SaveResult> {
-  try {
-    await upsertInstance('qbittorrent', 'qBittorrent', settings.enabled, {
-      url: settings.url, username: settings.username,
-      category: settings.category || null, save_path: settings.save_path || null,
-      poll_interval_secs: settings.poll_interval_secs,
-    }, { password: settings.password || null, api_key: null });
-    qbittorrentSettings.set(settings);
-    return { success: true, message: 'qBittorrent settings saved.' };
-  } catch (err) {
-    return { success: false, message: err instanceof Error ? err.message : 'Failed to save.' };
-  }
-}
-
-export async function testQBittorrentConnection(settings: QBittorrentSettings): Promise<SaveResult> {
-  try {
-    const body: TestPluginSettings = {
-      settings: {
-        url: settings.url, username: settings.username,
-        category: settings.category || null, save_path: settings.save_path || null,
-        poll_interval_secs: settings.poll_interval_secs,
-      },
-      secrets: { password: settings.password },
-    };
-    const check = await post<HealthCheckDto>('/api/plugins/qbittorrent/test', body);
-    return { success: check.healthy, message: check.message };
-  } catch (err) {
-    return { success: false, message: err instanceof Error ? err.message : 'Connection failed.' };
-  }
-}
-
 let logsClearedAt: string | null = null;
 
 /** Not available in v2. */
@@ -832,7 +766,6 @@ export const systemStore = {
   testTorBoxConnection, clearTorBoxSettings,
   fetchMetadataProviders, testMetadataProvider, saveMetadataProvider,
   fetchSystemHealth, fetchStorageStatus,
-  fetchQBittorrentSettings, saveQBittorrentSettings, testQBittorrentConnection,
   fetchLogs, clearLogs, fetchActivity,
   fetchFolderSourceConfig, saveFolderSourceConfig, importFolderSources,
 };

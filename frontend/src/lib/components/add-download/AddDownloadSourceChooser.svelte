@@ -1,5 +1,5 @@
 <script lang="ts">
-  export type DownloadIntake = "fshare" | "torrent" | "torbox";
+  export type DownloadIntake = "fshare" | "torbox";
 
   interface Props {
     onPick: (intake: DownloadIntake) => void;
@@ -9,7 +9,6 @@
 
   const options: { key: DownloadIntake; title: string; desc: string; icon: string }[] = [
     { key: "fshare", title: "Fshare / Direct", desc: "Queue URL downloads in Flasharr.", icon: "cloud_download" },
-    { key: "torrent", title: "Torrent", desc: "Add magnet or .torrent to qBittorrent.", icon: "downloading" },
     { key: "torbox", title: "TorBox", desc: "Queue TorBox refs or cached links in Flasharr.", icon: "bolt" },
   ];
 </script>

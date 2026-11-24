@@ -376,7 +376,7 @@ fn files_an_external_client_downloads_are_never_moved() {
     let moved = planned(plan(&acq, source, &config(LinkKind::Move)));
     assert_eq!(moved.moves[0].kind, LinkKind::Move);
     acq.plan = StepPlan::new(vec![Executor::External {
-        client: ClientId::new("qbit").unwrap(),
+        client: ClientId::new("external-client").unwrap(),
     }])
     .unwrap();
     let linked = planned(plan(&acq, source, &config(LinkKind::Move)));
@@ -402,7 +402,11 @@ fn symlinks_point_at_the_real_base_when_one_is_configured() {
         Path::new("/data/flasharr-download/a1/sub/f.mkv")
     );
     // A folder outside the download root (a torrent client's own) is not re-rooted.
-    let outside = planned(plan(&acq, Path::new("/qbit/complete/Film"), &cfg));
+    let outside = planned(plan(
+        &acq,
+        Path::new("/external-client/complete/Film"),
+        &cfg,
+    ));
     assert_eq!(outside.moves[0].link_source, outside.moves[0].source);
     // Other link kinds use the real path.
     cfg.library.link_kind = LinkKind::Hardlink;

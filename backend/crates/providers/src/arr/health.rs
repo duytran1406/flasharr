@@ -1,6 +1,6 @@
 //! Health check for one Sonarr or Radarr instance.
 //!
-//! Same shape as the qBittorrent and TorBox checks: call the cheapest endpoint
+//! Same shape as the other provider health checks: call the cheapest endpoint
 //! that proves the connection and the key both work, and report a status, never
 //! an error.
 

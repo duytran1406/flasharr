@@ -15,13 +15,6 @@ export type WSMessageType =
   | 'TASK_BATCH_UPDATE'
   | 'TASK_REMOVED'
   | 'ENGINE_STATS'
-  // qBittorrent instance sync (backend websocket/mod.rs WsMessage::Qbit*)
-  | 'QBIT_SYNC_INIT'
-  | 'QBIT_TORRENT_UPSERT'
-  | 'QBIT_TORRENT_REMOVED'
-  | 'QBIT_TRANSFER_INFO'
-  | 'QBIT_ERROR'
-  | 'QBIT_HEARTBEAT'
   // Sonarr/Radarr/Prowlarr settings changed on the server
   | 'INTEGRATION_SETTINGS_CHANGED';
 

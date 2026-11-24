@@ -207,7 +207,7 @@ async fn movie_details_carries_library_and_acquisition_state() {
             client: ClientId::new("engine").unwrap(),
             resolver: ProviderId::new("fshare").unwrap(),
             transport: Transport::Http,
-    }])
+        }])
         .unwrap(),
         error: None,
         created_at: at(1000),
@@ -368,7 +368,7 @@ async fn a_discovery_item_carries_both_library_and_acquisition_state() {
             client: ClientId::new("engine").unwrap(),
             resolver: ProviderId::new("fshare").unwrap(),
             transport: Transport::Http,
-    }])
+        }])
         .unwrap(),
         error: None,
         created_at: at(1000),

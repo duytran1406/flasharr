@@ -384,10 +384,7 @@
                 {:else if searchQuery}
                   No results for "{searchQuery}". <button class="inline-link" onclick={onClearSearch}>Clear search</button>
                 {:else if sourceFilter === 'torrent'}
-                  No torrent-backed queue items in Flasharr. Advanced qBittorrent controls stay in <a
-                    class="inline-link inline-anchor"
-                    href="/torrents">Torrents</a
-                  >.
+                  No torrent-backed queue items. Add torrents from Search or Discover.
                 {:else}
                   Queue empty. Add from Search or Discover; torrent-backed tasks appear here too.
                 {/if}</span
@@ -522,8 +519,7 @@
                 {/if}
               {/each}
             {/if}
-          {:else if row.kind === 'torrent'}
-            <!-- Unreachable: the downloads page passes no torrent rows (M11 T-D). -->
+          
           {:else}
             {@const task = row.download}
             {@const stateColor = getStateColor(task.state)}

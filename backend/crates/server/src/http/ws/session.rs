@@ -1,7 +1,7 @@
 //! One WebSocket connection: reads client messages and bus events, sends one
 //! batch per topic per tick, pings, and closes on shutdown.
 
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 use axum::extract::ws::{close_code, CloseFrame, Message, WebSocket};
 use flasharr_core::{
@@ -27,16 +27,13 @@ use tokio_util::sync::CancellationToken;
 use super::{
     feed::Feed,
     protocol::{parse_topic, ClientMessage, ServerMessage},
-    views::Views,
     WsSettings,
 };
 use crate::http::routes::searches::SearchRuns;
-use crate::http::state::AppState;
 
 /// Runs one connection until the client leaves, misses pings, or shutdown begins.
 pub async fn run(
     socket: WebSocket,
-    state: AppState,
     bus: Arc<EventBus>,
     runs: Arc<SearchRuns>,
     settings: WsSettings,
@@ -45,7 +42,7 @@ pub async fn run(
     let (sink, stream) = socket.split();
     let (queue, outgoing) = mpsc::channel(settings.queue_capacity.max(1));
     let writer = write_loop(sink, outgoing, settings.write_timeout, shutdown.clone());
-    let reader = read_loop(stream, queue, state, bus, runs, &settings, shutdown);
+    let reader = read_loop(stream, queue, bus, runs, &settings, shutdown);
     tokio::join!(reader, writer);
     Ok(())
 }
@@ -61,7 +58,6 @@ enum End {
 async fn read_loop(
     mut stream: SplitStream<WebSocket>,
     queue: mpsc::Sender<Message>,
-    state: AppState,
     bus: Arc<EventBus>,
     runs: Arc<SearchRuns>,
     settings: &WsSettings,
@@ -69,7 +65,6 @@ async fn read_loop(
 ) {
     let mut receiver = bus.receiver();
     let mut feed = Feed::new(bus);
-    let mut views = Views::default();
     let mut tick = interval(settings.tick);
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut ping = interval_at(
@@ -85,8 +80,6 @@ async fn read_loop(
                     if handle_client(
                         &text,
                         &mut feed,
-                        &mut views,
-                        &state,
                         &runs,
                         &queue,
                         &mut unanswered,
@@ -110,17 +103,6 @@ async fn read_loop(
             },
             _ = tick.tick() => {
                 drain(&mut receiver, &mut feed);
-                // Refresh torrent views before flushing, so their delta frames
-                // leave on the same tick as any event frames.
-                if !views.is_empty() {
-                    let syncs = state.torrent_syncs();
-                    let health = instance_health(&syncs).await;
-                    for frame in views.refresh(&syncs, &health).await {
-                        if send(&queue, &frame).is_err() {
-                            feed.lost_events();
-                        }
-                    }
-                }
                 flush(&mut feed, &queue);
             }
             _ = ping.tick() => {
@@ -148,36 +130,6 @@ async fn read_loop(
         reason: reason.into(),
     };
     let _ = queue.try_send(Message::Close(Some(frame)));
-}
-
-/// Per-instance health and transfer info for the facets block, recomputed each
-/// tick from the live mirrors.
-async fn instance_health(
-    syncs: &[Arc<flasharr_providers::qbittorrent::sync::QBitSync>],
-) -> HashMap<String, crate::http::dto::torrents::InstanceHealthInfo> {
-    let mut map = HashMap::new();
-    for sync in syncs {
-        let id = sync.client_id().await.to_string();
-        let transfer = sync.transfer_info().await;
-        map.insert(
-            id,
-            crate::http::dto::torrents::InstanceHealthInfo {
-                healthy: transfer.is_some(),
-                message: if transfer.is_some() {
-                    String::new()
-                } else {
-                    "Not connected".to_owned()
-                },
-                dl_speed: transfer.as_ref().map(|t| t.dl_info_speed).unwrap_or(0),
-                ul_speed: transfer.as_ref().map(|t| t.up_info_speed).unwrap_or(0),
-                connection_status: transfer
-                    .as_ref()
-                    .map(|t| t.connection_status.clone())
-                    .unwrap_or_default(),
-            },
-        );
-    }
-    map
 }
 
 /// Takes every event already waiting on the bus, so a burst published before
@@ -210,8 +162,6 @@ const MAX_DRAIN: usize = 4096;
 async fn handle_client(
     text: &str,
     feed: &mut Feed,
-    views: &mut Views,
-    state: &AppState,
     runs: &Arc<SearchRuns>,
     queue: &mpsc::Sender<Message>,
     unanswered: &mut u32,
@@ -234,22 +184,6 @@ async fn handle_client(
                 runs.unwatch(&topic);
             }
             feed.unsubscribe(&topic);
-            Vec::new()
-        }
-        Ok(ClientMessage::View { topic, query, seq }) => {
-            if parse_topic(&topic).is_none() {
-                vec![error(format!("unknown topic {topic:?}"))]
-            } else {
-                let syncs = state.torrent_syncs();
-                let health = instance_health(&syncs).await;
-                match views.set(&syncs, &health, topic, *query, seq).await {
-                    Some(frame) => vec![frame],
-                    None => Vec::new(),
-                }
-            }
-        }
-        Ok(ClientMessage::Unview { topic }) => {
-            views.remove(&topic);
             Vec::new()
         }
         Ok(ClientMessage::Pong) => {

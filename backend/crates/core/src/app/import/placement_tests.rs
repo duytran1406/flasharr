@@ -259,7 +259,7 @@ async fn files_an_external_client_downloads_are_symlinked_not_moved() {
     fs.add_file("/downloads/a1/f.mkv", 100);
     let mut acq = film(&[("f.mkv", 100)]);
     acq.plan = StepPlan::new(vec![Executor::External {
-        client: ClientId::new("qbit").unwrap(),
+        client: ClientId::new("external-client").unwrap(),
     }])
     .unwrap();
     let report = placement.run(&acq).await.unwrap();
@@ -317,17 +317,17 @@ async fn a_file_renamed_after_it_was_placed_is_not_placed_again() {
 #[tokio::test]
 async fn run_in_places_files_from_another_folder() {
     let (fs, placement) = setup(LinkKind::Symlink);
-    fs.add_file("/qbit/complete/Film/f.mkv", 100);
+    fs.add_file("/external-client/complete/Film/f.mkv", 100);
     let acq = film(&[("f.mkv", 100)]);
     let report = placement
-        .run_in(&acq, Path::new("/qbit/complete/Film"))
+        .run_in(&acq, Path::new("/external-client/complete/Film"))
         .await
         .unwrap();
     assert_eq!(report.outcome(), PlacementOutcome::Placed);
     assert_eq!(
         fs.ops.calls().last(),
         Some(&FileOp::Place {
-            source: "/qbit/complete/Film/f.mkv".into(),
+            source: "/external-client/complete/Film/f.mkv".into(),
             target: FILM.into(),
             kind: LinkKind::Symlink
         })

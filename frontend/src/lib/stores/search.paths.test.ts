@@ -28,9 +28,9 @@ function row(cache: SearchRowDto['cache']): SearchRowDto {
     sources: ['torbox'],
   };
 }
-const both = [instance('box', 'torbox'), instance('qb', 'qbittorrent')];
+const both = [instance('box', 'torbox')];
 
-it('offers both paths only for a cached row with both clients enabled', () => {
+it('offers the cached path for a cached row with an enabled client', () => {
   expect(canChoosePath(row({ kind: 'cached', provider: 'box' }), both)).toBe(true);
 });
 
@@ -38,27 +38,15 @@ it('hides the chooser without a cached response', () => {
   expect(canChoosePath(row({ kind: 'not_cached' }), both)).toBe(false);
 });
 
-it('hides the chooser when either client is disabled', () => {
+it('hides the chooser when the reporting client is disabled', () => {
   expect(
-    canChoosePath(row({ kind: 'cached', provider: 'box' }), [
-      instance('box', 'torbox', false),
-      both[1],
-    ]),
-  ).toBe(false);
-  expect(
-    canChoosePath(row({ kind: 'cached', provider: 'box' }), [
-      both[0],
-      instance('qb', 'qbittorrent', false),
-    ]),
+    canChoosePath(row({ kind: 'cached', provider: 'box' }), [instance('box', 'torbox', false)]),
   ).toBe(false);
 });
 
 it('requires the enabled instance that reported the cache hit', () => {
   expect(canChoosePath(row({ kind: 'cached', provider: 'other' }), both)).toBe(false);
   expect(
-    canChoosePath(row({ kind: 'cached', provider: 'box' }), [
-      instance('box', 'torbox', false),
-      both[1],
-    ]),
+    canChoosePath(row({ kind: 'cached', provider: 'box' }), [instance('box', 'torbox', false)]),
   ).toBe(false);
 });

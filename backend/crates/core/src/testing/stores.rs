@@ -194,7 +194,7 @@ mod tests {
         let repo = InMemoryPluginInstanceRepo::new();
         let record = |id: &str, created: i64| PluginInstanceRecord {
             id: id.into(),
-            plugin: "qbittorrent".into(),
+            plugin: "torbox".into(),
             name: id.into(),
             enabled: true,
             settings_json: "{}".into(),

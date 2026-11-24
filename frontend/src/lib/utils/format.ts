@@ -33,7 +33,7 @@ export interface SpeedOptions extends BytesOptions {
 export interface DurationOptions {
   /** Show seconds below one hour ("3m 20s"). Default true. */
   seconds?: boolean;
-  /** Values at or above this many seconds mean "unknown" (qBittorrent uses 8640000). */
+  /** Values at or above this many seconds mean "unknown". */
   infiniteAt?: number;
   /** Shown for a missing, zero, negative or infinite value. Default "—". */
   placeholder?: string;
@@ -68,7 +68,7 @@ export const speedStyles = {
 export const durationStyles = {
   /** Downloads list: "1h 5m", "3m 20s", "45s"; "--" when unknown. */
   downloads: { placeholder: '--' },
-  /** Torrents page: "1h 5m", "12m"; qBittorrent's 8640000 means unknown. */
+  /** Torrents format: "1h 5m", "12m"; values >= 8640000s mean unknown. */
   torrents: { seconds: false, infiniteAt: 8_640_000 },
 } satisfies Record<string, DurationOptions>;
 

@@ -188,36 +188,6 @@ impl AppState {
         }
     }
 
-    /// The qBittorrent sync tasks, looked up live from the registry.
-    ///
-    /// Read on every request rather than captured at startup, so an instance
-    /// added while a page is open is visible without a restart (B-RT-06).
-    /// Empty when this build has no qBittorrent instances.
-    pub fn torrent_syncs(&self) -> Vec<Arc<flasharr_providers::qbittorrent::sync::QBitSync>> {
-        match self.config.as_deref() {
-            Some(config) => flasharr_providers::qbittorrent::sync_tasks(&config.registry),
-            None => Vec::new(),
-        }
-    }
-
-    /// Display names of the torrent instances, keyed by the client id the
-    /// torrents API uses on the wire (`qbittorrent:<instance id>`).
-    ///
-    /// The sync task carries only its client id, so the name comes from the
-    /// registry entry that built it.
-    pub fn torrent_instance_names(&self) -> std::collections::HashMap<String, String> {
-        match self.config.as_deref() {
-            Some(config) => config
-                .registry
-                .instances()
-                .into_iter()
-                .filter(|live| live.plugin == flasharr_providers::qbittorrent::PLUGIN)
-                .map(|live| (format!("qbittorrent:{}", live.id), live.name))
-                .collect(),
-            None => std::collections::HashMap::new(),
-        }
-    }
-
     /// The library service, or `503 unavailable` if this build has none.
     pub fn library(&self) -> Result<&Arc<flasharr_core::app::library::LibraryService>, ApiError> {
         self.library.as_ref().ok_or_else(|| {

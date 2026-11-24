@@ -90,7 +90,7 @@
   let totalPages = $derived(downloadStore.pagination.totalPages || 1);
   let currentPage = $derived(downloadStore.pagination.page);
   let filterCounts = $derived(downloadStore.statusCounts);
-  let sourceCounts = $derived(countSources(downloadStore.downloadList, downloadStore.batchList, []));
+  let sourceCounts = $derived(countSources(downloadStore.downloadList, downloadStore.batchList));
 
   // Media-centric view of the queue (used for the screen-reader record count)
   let mediaGroups = $derived(
@@ -100,7 +100,6 @@
           downloadStore.downloadList,
           downloadStore.batchList,
           downloadStore.batchItems,
-          [],
           downloadStore.displayRows,
         ),
       ),
@@ -127,7 +126,7 @@
     ),
   );
   let displayRows = $derived(
-    buildDisplayRows(downloadStore.displayRows, filteredBatches, filteredDownloads, []),
+    buildDisplayRows(downloadStore.displayRows, filteredBatches, filteredDownloads),
   );
   /** Standalone tasks plus every loaded batch item (context menu lookup). */
   let allDownloads = $derived([...downloadStore.downloadList, ...Array.from(downloadStore.batchItems.values()).flat()]);

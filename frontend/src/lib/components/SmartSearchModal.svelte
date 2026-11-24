@@ -10,6 +10,7 @@
   import SmartSearchResults from "./smart-search/SmartSearchResults.svelte";
   import SmartSearchEmptyState from "./smart-search/SmartSearchEmptyState.svelte";
   import SmartSearchErrorState from "./smart-search/SmartSearchErrorState.svelte";
+  import OrbitSearchSpinner from "./smart-search/OrbitSearchSpinner.svelte";
   import FshareDetailModal from "./fshare/FshareDetailModal.svelte";
   import FshareAddDownloadModal from "./fshare/FshareAddDownloadModal.svelte";
   import TorrentDetailModal from "./torrents/TorrentDetailModal.svelte";
@@ -244,9 +245,12 @@
   {/snippet}
 
   {#if search.starting && !results}
-    <div class="loading-state" role="status" aria-live="polite">
-      <div class="loading-spinner"></div>
-      <p>Scanning indexes for high-quality releases...</p>
+    <div class="loading-wrap">
+      <OrbitSearchSpinner
+        sources={search.state.sources}
+        done={false}
+        onCancel={() => ui.closeSmartSearch()}
+      />
     </div>
   {:else if error}
     <SmartSearchErrorState {error} onRetry={performSearch} />
@@ -304,36 +308,12 @@
 />
 
 <style>
-  .loading-state {
+  .loading-wrap {
     display: flex;
-    flex-direction: column;
     align-items: center;
     justify-content: center;
     min-height: 300px;
-    gap: 1rem;
-    color: #ffffff80;
-  }
-
-  .loading-spinner {
-    width: 32px;
-    height: 32px;
-    border: 3px solid rgba(0,243,255,.1);
-    border-top-color: var(--color-primary);
-    border-radius: 50%;
-    animation: spin 1s linear infinite;
-  }
-
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-
-  @media (prefers-reduced-motion:reduce) {
-    .loading-spinner {
-      animation: none;
-      border-top-color: #00f3ff66;
-    }
+    padding: var(--cui-space-md);
   }
 
   .sr-only {

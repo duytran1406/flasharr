@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { resolve } from '$app/paths';
   import { Button } from '@media-set/core-ui';
   import { systemStore } from '$lib/stores/system';
 
@@ -71,11 +70,7 @@
       return 'Concurrency must be between 1 and 10.';
     if (!Number.isInteger(Number(segmentsPerFile)) || segmentsPerFile < 1 || segmentsPerFile > 16)
       return 'Connections per file must be between 1 and 16.';
-    if (
-      !Number.isInteger(Number(maxReassignKib)) ||
-      maxReassignKib < 64 ||
-      maxReassignKib > 65536
-    )
+    if (!Number.isInteger(Number(maxReassignKib)) || maxReassignKib < 64 || maxReassignKib > 65536)
       return 'Reassignment floor must be between 64 and 65536 KiB.';
     return '';
   }
@@ -164,8 +159,7 @@
     </div>
     <div class="dl-section dl-section--conc dl-section--sep">
       <label class="dl-path-field" for="b-dl-segments"
-        ><span class="dl-path-label">CONNECTIONS PER FILE</span
-        ><input
+        ><span class="dl-path-label">CONNECTIONS PER FILE</span><input
           id="b-dl-segments"
           class="dl-path-input"
           type="number"
@@ -176,8 +170,7 @@
         /></label
       >
       <label class="dl-path-field" for="b-dl-reassign"
-        ><span class="dl-path-label">REASSIGN FLOOR (KiB)</span
-        ><input
+        ><span class="dl-path-label">REASSIGN FLOOR (KiB)</span><input
           id="b-dl-reassign"
           class="dl-path-input"
           type="number"
@@ -188,8 +181,11 @@
         /></label
       >
       <label class="dl-path-field" for="b-dl-autospeed"
-        ><span class="dl-path-label">AUTO SPEED UP (DEFERRED)</span
-        ><input id="b-dl-autospeed" type="checkbox" bind:checked={autoSpeedUp} /></label
+        ><span class="dl-path-label">AUTO SPEED UP (DEFERRED)</span><input
+          id="b-dl-autospeed"
+          type="checkbox"
+          bind:checked={autoSpeedUp}
+        /></label
       >
     </div>
     {#if downloadError}
@@ -212,22 +208,6 @@
         onclick={saveDownloadConfig}>APPLY</Button
       >
     </div>
-  </div>
-</article>
-<article class="settings-card config-card">
-  <div>
-    <p class="eyebrow">BITTORRENT</p>
-    <h2>qBittorrent</h2>
-    <p>Instances, transfer state, and torrent actions live on the dedicated Torrents surface.</p>
-  </div>
-  <div class="managed">
-    <span class="material-icons">downloading</span>
-    <div>
-      <b>Server managed clients</b><small>Connection credentials stay outside this browser.</small>
-    </div>
-  </div>
-  <div class="card-actions">
-    <a class="primary-link" href={resolve('/torrents')}>Open Torrents</a>
   </div>
 </article>
 
@@ -390,57 +370,6 @@
   }
   .settings-result.error {
     color: var(--cui-danger);
-  }
-  .config-card {
-    display: flex;
-    flex-direction: column;
-    gap: 0.7rem;
-    overflow: hidden;
-  }
-  .card-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 0.5rem;
-    margin-top: auto;
-  }
-  .primary-link {
-    align-self: flex-start;
-    padding: 0.65rem 0.9rem;
-    border-radius: 0.55rem;
-    background: var(--cui-primary, #22d3ee);
-    color: #041014;
-    font: 800 0.7rem var(--cui-font-mono, monospace);
-    text-decoration: none;
-    text-transform: uppercase;
-  }
-  .eyebrow {
-    margin: 0 0 0.45rem;
-    color: var(--cui-primary, #22d3ee);
-    font: 700 0.68rem/1 var(--cui-font-mono, monospace);
-    letter-spacing: 0.14em;
-  }
-  .settings-card h2 {
-    margin: 0 0 0.45rem;
-    font-size: 1.05rem;
-  }
-  .settings-card p {
-    color: var(--cui-text-secondary, #91a0ae);
-    font-size: 0.82rem;
-    line-height: 1.5;
-  }
-  .managed {
-    margin-top: 1.25rem;
-    display: flex;
-    gap: 0.7rem;
-    align-items: center;
-    padding: 0.8rem;
-    border-radius: 0.7rem;
-    background: #ffffff09;
-  }
-  .managed small {
-    display: block;
-    color: var(--cui-text-tertiary, #71808e);
-    font: 600 0.64rem/1.5 var(--cui-font-mono, monospace);
   }
   .compact-actions {
     display: flex;

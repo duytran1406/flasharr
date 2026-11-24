@@ -99,7 +99,7 @@ async fn movies_list_shows_the_acquisition_in_flight() {
             client: ClientId::new("engine").unwrap(),
             resolver: ProviderId::new("fshare").unwrap(),
             transport: Transport::Http,
-    }])
+        }])
         .unwrap(),
         error: None,
         created_at: at(1000),
@@ -144,7 +144,7 @@ async fn a_finished_download_is_not_in_flight() {
             client: ClientId::new("engine").unwrap(),
             resolver: ProviderId::new("fshare").unwrap(),
             transport: Transport::Http,
-    }])
+        }])
         .unwrap(),
         error: None,
         created_at: at(1000),

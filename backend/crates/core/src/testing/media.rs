@@ -78,11 +78,9 @@ impl MetadataProvider for FakeMetadataProvider {
         season: u32,
     ) -> Result<SeasonDetails, CoreError> {
         self.season_calls.record((media.clone(), season));
-        self.seasons.next().unwrap_or_else(|| {
-            Err(CoreError::unavailable(
-                "fake: no season details scripted",
-            ))
-        })
+        self.seasons
+            .next()
+            .unwrap_or_else(|| Err(CoreError::unavailable("fake: no season details scripted")))
     }
 }
 

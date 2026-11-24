@@ -1,4 +1,4 @@
-//! Download clients: the internal engine and external clients such as qBittorrent.
+//! Download clients: the internal engine and any external clients.
 
 use std::pin::Pin;
 
@@ -30,7 +30,7 @@ pub struct ClientJob {
     pub payload: JobPayload,
     /// Folder for the files, relative to the client's download root.
     pub folder: String,
-    /// Label shown in the client, where it has one (a qBittorrent category).
+    /// Label shown in the client, where it has one (for example a category).
     pub label: String,
     /// The resolver that produced the links, so the client can ask it for fresh
     /// ones when a link expires. `None` for payloads that need no resolver.
@@ -41,7 +41,7 @@ pub struct ClientJob {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ClientRef {
     pub client: ClientId,
-    /// The client's own id: an info hash for qBittorrent, a job id for the engine.
+    /// The client's own id: an info hash for a torrent client, a job id for the engine.
     pub remote_id: String,
 }
 

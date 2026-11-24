@@ -21,9 +21,6 @@ pub mod plugins;
 pub mod searches;
 pub mod settings;
 pub mod setup;
-pub mod torrents;
-pub mod torrents_admin;
-pub mod torrents_upload;
 
 use axum::{
     handler::Handler,
@@ -99,63 +96,7 @@ pub fn table() -> Vec<RouteEntry> {
     entries.extend(library_config_routes());
     entries.extend(discovery_routes());
     entries.extend(image_routes());
-    entries.extend(torrent_routes());
     entries
-}
-
-/// The M6 torrent manager: list, detail, actions, inspector sub-resources and
-/// the add-by-magnet endpoint.
-fn torrent_routes() -> Vec<RouteEntry> {
-    vec![
-        entry(Verb::Get, "/api/torrents", torrents::list),
-        entry(Verb::Get, "/api/torrents/instances", torrents::instances),
-        entry(Verb::Get, "/api/torrents/:instance/:hash", torrents::detail),
-        entry(
-            Verb::Get,
-            "/api/torrents/:instance/:hash/files",
-            torrents::files,
-        ),
-        entry(
-            Verb::Get,
-            "/api/torrents/:instance/:hash/trackers",
-            torrents::trackers,
-        ),
-        entry(
-            Verb::Get,
-            "/api/torrents/:instance/:hash/peers",
-            torrents::peers,
-        ),
-        entry(Verb::Post, "/api/torrents/actions", torrents::actions),
-        entry(Verb::Post, "/api/torrents", torrents::add),
-        entry(Verb::Post, "/api/torrents/upload", torrents_upload::upload),
-        // Category and tag management (spec 15.5).
-        entry(
-            Verb::Get,
-            "/api/torrents/categories",
-            torrents_admin::list_categories,
-        ),
-        entry(
-            Verb::Post,
-            "/api/torrents/categories",
-            torrents_admin::create_category,
-        ),
-        entry(
-            Verb::Delete,
-            "/api/torrents/categories/:name",
-            torrents_admin::remove_category,
-        ),
-        entry(Verb::Get, "/api/torrents/tags", torrents_admin::list_tags),
-        entry(
-            Verb::Post,
-            "/api/torrents/tags",
-            torrents_admin::create_tags,
-        ),
-        entry(
-            Verb::Delete,
-            "/api/torrents/tags/:name",
-            torrents_admin::remove_tag,
-        ),
-    ]
 }
 
 /// The library API: what Sonarr and Radarr hold (M5-5, ADR 0010) and the
