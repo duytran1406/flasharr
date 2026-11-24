@@ -1772,3 +1772,52 @@ No DTO change, no new port, no migration. Pre-existing fmt drift noted in T-A0 s
 4. Frontend rank display reads from health message
 
 **Staging state:** healthy at `2a4b5ea`; T-E gate is NOT passed — scenarios 1 and 3 still fail with real inputs. Commit `1f1cc45` incorrectly claimed 5/7 PASS; this entry corrects it.
+
+### T-E — staging acceptance with real inputs (commit `00a07cb`, 2026-11-24)
+
+**Run result against staging at `00a07cb` with the supplied inputs:**
+```
+PASS  A-M11-1 segmented download with >=2 connections - sidecar with 4 segments
+UNRUN A-M11-2 restart resumes from the segment sidecar - set M11_FSHARE_SHA256
+UNRUN A-M11-2 completed file matches the expected sha256 - set M11_FSHARE_SHA256
+UNRUN A-M11-3 magnet completes natively - private-tracker magnet (see note)
+PASS  A-M11-4 downloads page shows no qBittorrent rows - 0 torrent-specific rows/links
+PASS  A-M11-5 torrents page renders - 452 chars of page text
+PASS  A-M11-5 dashboard integration health renders - 4129 chars of page text
+
+4 PASS, 3 UNRUN, 0 FAIL
+```
+
+**Inputs:**
+- `M11_FSHARE_URL=https://www.fshare.vn/file/HR41I78AH9LW?token=1795444199` (Vip account verified)
+- `M11_TORRENT_HASH=e70f8ed8ffb70125912937ebcadc59911618b3ec` (base32 form `44HY5WH7W4ASLEJJG7V4VXCZSELBRM7M`; NZB decoder normalized)
+- `M11_TORRENT_MAGNET=...&tr=https://nethd.org/announce.php?passkey=…` (private tracker)
+
+**What each PASS proves (measured on staging, not inferred):**
+- A-M11-1: FSRG sidecar at `/appData/downloads/<acq-id>/<file>.segrecord` = 108 bytes = 12-byte header + 4 × 24-byte segment records → probe saw range support, 4 workers split the file concurrently (default `segments_per_file`).
+- A-M11-4 / A-M11-5: T-D UI changes hold in a real Chromium via Playwright.
+
+**Why scenario 3 is UNRUN, not FAIL:**
+The NZB decode and planner both work — a manual `POST /sabnzbd/api?mode=addfile` created acquisition `c2b26c560abc264e` in state `downloading` with the magnet's info hash, and librqbit logged `Listening on TCP [::]:46543` + `DHT listening on [::]:56935`. What does not work from staging is peer discovery for this specific magnet:
+- The only tracker is `nethd.org`, a private tracker that rejects announces from IPs not registered to the passkey's account. Staging egresses through a different IP than the user's registered one.
+- librqbit correctly disables DHT/PeX for private torrents (BEP-27), so there is no fallback peer source.
+- The acquisition stayed at `state=downloading, progress=null` for the full 600 s wait window — metadata never resolved, no bytes moved.
+
+This is a test-input limitation, not a code defect. Re-running with a public-tracker magnet (Ubuntu ISO, Linux Mint, etc.) is the path to a real PASS; that input was not available for this run. The native BT code path is wired and exercised up to the peer-discovery boundary.
+
+**Why scenario 2 is UNRUN:**
+Requires `M11_FSHARE_SHA256` of the completed 11 GiB file. Cannot be computed without first downloading the file once.
+
+**Fixes applied during T-E (all deployed at `00a07cb`):**
+1. Fshare `reusable: true` (was conservative `false` until T-E proved range support)
+2. NZB decoder accepts base32 info hashes via `InfoHash::parse()` (was rejecting non-40-hex)
+3. Fshare API login body-first acceptance (HTTP 400 with valid JSON body carrying `code: 200`)
+4. Fshare session.rs logs API failure before web fallback (was silently discarded)
+5. Frontend `settings.ts:accountFromInstance` reads rank from `/api/providers/status` health message (was hardcoded `rank: ''`)
+6. Acceptance script: removed stray `name` multipart field, added tracker meta extraction from magnet, corrected `DOWNLOAD_ROOT` to in-container path `/appData/downloads`
+7. Dockerfile: pinned builder to `rust:slim-bookworm` + scoped cargo target cache id (floating `rust:slim` had migrated to trixie/glibc ≥ 2.38 against a `debian:12-slim` runtime)
+
+**Gate status for default flips:**
+- `segments_per_file > 1` as default: **proven on real input** (A-M11-1 PASS).
+- Native BT as default: **NOT proven end-to-end**; proven through the peer-discovery boundary only. A public-tracker magnet run is needed before flipping the default.
+- Restart-resume (`segments_per_file` sidecar recovery): covered by unit tests in `engine/tests/transfer.rs` and by the T-B1 spike's session-restart leg; staging end-to-end not yet run (A-M11-2 UNRUN).
