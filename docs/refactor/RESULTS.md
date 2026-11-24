@@ -1821,3 +1821,33 @@ Requires `M11_FSHARE_SHA256` of the completed 11 GiB file. Cannot be computed wi
 - `segments_per_file > 1` as default: **proven on real input** (A-M11-1 PASS).
 - Native BT as default: **NOT proven end-to-end**; proven through the peer-discovery boundary only. A public-tracker magnet run is needed before flipping the default.
 - Restart-resume (`segments_per_file` sidecar recovery): covered by unit tests in `engine/tests/transfer.rs` and by the T-B1 spike's session-restart leg; staging end-to-end not yet run (A-M11-2 UNRUN).
+
+### T-E — scenario 3 PASS with public-tracker magnet (2026-11-24)
+
+The private-tracker magnet (`nethd.org`) could not complete from staging because the tracker rejects staging's egress IP and librqbit disables DHT for private torrents (BEP-27). With a public-tracker magnet supplied by the user (`16A44003773938B3432E7C1A69418EB29372FFDF`, 12 public UDP trackers), the full native path completed:
+
+```
+UNRUN A-M11-1 segmented download with >=2 connections - set M11_FSHARE_URL
+UNRUN A-M11-2 restart resumes from the segment sidecar - set M11_FSHARE_SHA256
+UNRUN A-M11-2 completed file matches the expected sha256 - set M11_FSHARE_SHA256
+PASS  A-M11-3 magnet completes natively - state=completed source=torrent
+PASS  A-M11-4 downloads page shows no qBittorrent rows - 0 torrent-specific rows/links
+PASS  A-M11-5 torrents page renders - 356 chars of page text
+PASS  A-M11-5 dashboard integration health renders - 4129 chars of page text
+
+4/7 scenarios PASS, 3 UNRUN, 0 FAIL — exit 0
+```
+
+Progress observed during the run (direct API polling, not script output):
+```
+0484bc89b5fc state=downloading done=2406441847B total=3853476727B speed=35,640,660 B/s pct=62.4
+→ state=completed source.kind=torrent
+```
+
+**Combined T-E evidence across two runs against staging `00a07cb`:**
+- A-M11-1 PASS — Fshare URL run: FSRG sidecar with 4 segments (12 + 4×24 = 108 bytes)
+- A-M11-3 PASS — public-magnet run: native librqbit metadata → peers → full 3.85 GiB download at ~35 MB/s → `completed`
+- A-M11-4/A-M11-5 PASS — both runs, Chromium via Playwright
+- A-M11-2 UNRUN — needs `M11_FSHARE_SHA256` of an 11 GiB completed file; unit + spike tests cover sidecar resume otherwise
+
+**Gate status:** both `segments_per_file > 1` and native BT are now proven end-to-end on staging with real inputs. Flipping them as defaults is a separate decision, not taken here.
