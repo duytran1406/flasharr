@@ -39,13 +39,14 @@
   onMount(() => {
     const initChart = async () => {
       await tick();
+      if (!canvasEl) return;
       const ctx = canvasEl.getContext("2d");
       if (!ctx) return;
 
       const config: ChartConfiguration = {
         type: "line",
         data: {
-          labels: labels.length ? [...labels] : data.map((_, i) => ""),
+          labels: labels.length ? [...labels] : data.map(() => ""),
           datasets: [
             {
               data: [...data],

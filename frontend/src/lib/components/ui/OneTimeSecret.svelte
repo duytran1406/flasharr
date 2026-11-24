@@ -4,6 +4,7 @@
    * button and a note that it will not be shown again.
    */
   import { Button } from '@media-set/core-ui';
+  import { copyToClipboard } from '$lib/utils/clipboard';
 
   interface Props {
     value: string;
@@ -14,12 +15,7 @@
   let copied = $state(false);
 
   async function copy() {
-    try {
-      await navigator.clipboard.writeText(value);
-      copied = true;
-    } catch {
-      copied = false;
-    }
+    copied = await copyToClipboard(value);
   }
 </script>
 

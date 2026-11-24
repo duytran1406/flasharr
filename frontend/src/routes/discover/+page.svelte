@@ -16,6 +16,7 @@
   import { fetchAllMovies, type RadarrMovie } from "$lib/stores/arr";
   import { onDownloadEvent } from "$lib/stores/downloads.svelte";
   import { get } from "$lib/api/client";
+  import { ApiError } from "$lib/api/errors";
   import type { DiscoveryPageDto } from "$lib/api/generated/DiscoveryPageDto";
 
   // ============= CONFIGURATION =============
@@ -112,6 +113,8 @@
   let lastRequestId = 0;
   let loading = $state(false);
   let error = $state<string | null>(null);
+  // Server has no metadata provider configured: show setup guidance, not an error.
+  let discoveryUnavailable = $state(false);
   let currentPage = $state(1);
   let hasMore = $state(true);
   let scrollContainer: HTMLElement;
@@ -230,9 +233,15 @@
       currentPage = requestPage + 1;
       hasMore = newItems.length === ITEMS_PER_PAGE;
       error = null;
+      discoveryUnavailable = false;
     } catch (err) {
       if (!(err instanceof Error && err.name === "AbortError")) {
-        error = err instanceof Error ? err.message : "Failed to load content";
+        discoveryUnavailable = err instanceof ApiError && err.code === "unavailable";
+        error = discoveryUnavailable
+          ? null
+          : err instanceof Error
+            ? err.message
+            : "Failed to load content";
         hasMore = false;
       }
     } finally {
@@ -427,6 +436,7 @@
       {pool}
       {loading}
       {error}
+      unavailable={discoveryUnavailable}
       {hasMore}
       {mediaType}
       {getTitle}

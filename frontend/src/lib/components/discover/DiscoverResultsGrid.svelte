@@ -31,6 +31,8 @@
     pool: PoolSlot[];
     loading: boolean;
     error: string | null;
+    /** No metadata provider configured: render setup guidance instead of an error. */
+    unavailable?: boolean;
     hasMore: boolean;
     mediaType: DiscoverMediaType;
     getTitle: (item: DiscoverItem) => string;
@@ -45,6 +47,7 @@
     pool,
     loading,
     error,
+    unavailable = false,
     hasMore,
     mediaType,
     getTitle,
@@ -62,6 +65,27 @@
   {#if loading && visibleCount === 0}
     <div class="initial-loading">
       <div class="spinner"></div><p>Loading content...</p>
+    </div>
+  {:else if unavailable && visibleCount === 0}
+    <div class="setup-hint" role="status">
+      <span class="material-icons" aria-hidden="true">travel_explore</span>
+      <h2>Discovery needs a metadata provider</h2>
+      <p>
+        Trending, popular and search come from TMDB (movies and TV) and TheTVDB (TV).
+        Add an API key to turn Discovery on.
+      </p>
+      <ol>
+        <li>Create a key at themoviedb.org or thetvdb.com.</li>
+        <li>Open <a href="/settings">Settings → General</a>, then Edit on TMDB or TheTVDB.</li>
+        <li>Paste the key, save, and retry.</li>
+      </ol>
+      <div class="setup-actions">
+        <a class="setup-primary" href="/settings">Open Settings</a>
+        <button type="button" onclick={onRetry}>
+          <span class="material-icons" aria-hidden="true">refresh</span>
+          Try again
+        </button>
+      </div>
     </div>
   {:else if error && visibleCount === 0}
     <div class="error-container">
@@ -125,9 +149,73 @@
     padding-bottom: var(--cui-space-xl);
   }
 
+  .setup-hint {
+    text-align: center;
+    color: var(--cui-text-secondary);
+  }
+
+  .setup-hint .material-icons {
+    font-size: 48px;
+  }
+
+  .setup-hint h2 {
+    margin: 0;
+    color: var(--cui-text-primary);
+  }
+
+  .setup-hint p {
+    margin: 0;
+    max-width: 52ch;
+  }
+
+  .setup-hint ol {
+    margin: 0;
+    padding-left: 1.2rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    text-align: left;
+  }
+
+  .setup-hint a {
+    color: var(--color-primary);
+  }
+
+  .setup-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--cui-space-sm);
+  }
+
+  .setup-actions .setup-primary {
+    padding: 0.5rem 1rem;
+    border: 1px solid var(--color-primary);
+    border-radius: var(--cui-radius-sm);
+    color: var(--color-primary);
+    text-decoration: none;
+    font-weight: 600;
+  }
+
+  .setup-actions button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.5rem 1rem;
+    border: 1px solid var(--cui-input-border);
+    border-radius: var(--cui-radius-sm);
+    background: transparent;
+    color: var(--cui-text-primary);
+    cursor: pointer;
+  }
+
+  .setup-actions button .material-icons {
+    font-size: 18px;
+  }
+
   .error-container,
   .initial-loading,
-  .empty-results {
+  .empty-results,
+  .setup-hint {
     grid-column: 1 / -1;
     display: flex;
     flex-direction: column;

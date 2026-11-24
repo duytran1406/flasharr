@@ -11,6 +11,7 @@
   import NetflowStats from "$lib/components/dashboard/NetflowStats.svelte";
   import { engineStats, downloadStore } from "$lib/stores/downloads.svelte";
   import { get } from "$lib/api/client";
+  import { ApiError } from "$lib/api/errors";
   import type { DiscoveryPageDto } from "$lib/api/generated/DiscoveryPageDto";
   import {
     fetchLibraryOverview,
@@ -25,6 +26,9 @@
   // Trending carousel state
   let trendingItems = $state<any[]>([]);
   let trendingLoading = $state(true);
+  // Set when the server has no metadata provider: discovery is optional, so this
+  // renders an "configure TMDB/TVDB" hint instead of an error.
+  let discoveryUnavailable = $state(false);
 
   // Speed history for graph (last 30 readings)
   let speedHistory = $state<number[]>(Array.from({ length: 30 }, () => 0));
@@ -191,7 +195,9 @@
         }));
       });
     } catch (e) {
-      console.error("Failed to load trending:", e);
+      // No metadata provider configured is a setup hint, not an error; other
+      // failures fall back to the empty state without logging.
+      discoveryUnavailable = e instanceof ApiError && e.code === "unavailable";
     } finally {
       trendingLoading = false;
     }
@@ -267,6 +273,15 @@
               </a>
             {/snippet}
           </Carousel3D>
+        {:else if discoveryUnavailable}
+          <div
+            class="hero-empty hero-setup"
+            title="Add a TMDB or TheTVDB API key in Settings → General to enable Discovery"
+          >
+            <span class="material-icons">travel_explore</span>
+            <p>Trending needs a metadata provider</p>
+            <a href="/settings">Add a TMDB / TheTVDB key in Settings → General</a>
+          </div>
         {:else}
           <div class="hero-empty">
             <span class="material-icons">movie_filter</span>
@@ -619,6 +634,20 @@
   .hero-empty .material-icons {
     font-size: 48px;
     margin-bottom: 0.5rem;
+  }
+
+  .hero-setup {
+    opacity: 1;
+    gap: 0.25rem;
+  }
+
+  .hero-setup p {
+    margin: 0;
+  }
+
+  .hero-setup a {
+    color: var(--color-primary);
+    font-size: 0.85rem;
   }
 
   /* Banner Card Styles */
