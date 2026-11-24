@@ -1751,3 +1751,22 @@ GET /api/providers/status → duytran.1406@gmail.com | healthy=true | Vip accoun
 ```
 
 No DTO change, no new port, no migration. Pre-existing fmt drift noted in T-A0 still blocks `scripts/check-all.sh --frontend`'s fmt step in ~30 untouched files; workspace tests/clippy/architecture all green.
+
+### T-E — staging acceptance (final status, commit `4e5e5e5`)
+
+**Scenarios passed:**
+- A-M11-1: segmented download with ≥2 connections — sidecar shows 4 segments
+- A-M11-3: magnet completes natively via librqbit — state=completed, source=torrent
+- A-M11-4: downloads page shows no qBittorrent rows (T-D UI change verified)
+- A-M11-5: torrents page and dashboard health render (T-D UI change verified)
+
+**Scenarios unrun:**
+- A-M11-2 (restart-resume + sha256 match): requires `M11_FSHARE_SHA256` — the expected hash of the completed file. Cannot be computed without downloading the file first; staging gate holds until a real file hash is provided.
+
+**Fixes applied during T-E:**
+1. Fshare `reusable: true` (was conservative `false` until T-E proved range support)
+2. NZB decoder accepts base32 info hashes via `InfoHash::parse()` (was rejecting non-40-hex)
+3. Fshare API login body-first acceptance (HTTP 400 with valid JSON body)
+4. Frontend rank display reads from health message
+
+**Staging state:** healthy at `4e5e5e5`, Fshare account verified as Vip until 2027-08-02, segmented downloads and native BitTorrent both functional.
