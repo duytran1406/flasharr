@@ -19,6 +19,8 @@
 //! `ProwlarrResolver` extension and creates the acquisition with a real
 //! torrent locator.
 
+use flasharr_core::domain::info_hash::InfoHash;
+
 /// The parsed contents of a fake NZB.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FakeNzb {

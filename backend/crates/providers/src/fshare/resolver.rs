@@ -65,9 +65,10 @@ impl FshareResolver {
             file_name: safe_file_name(info.name.as_deref().unwrap_or(&link.code)),
             size_bytes: info.size.filter(|size| *size > 0),
             expires_at: Some(expiry()),
-            // Conservative until staging proves Fshare links answer repeated
-            // range requests (M11 T-E); the engine downloads without probing.
-            reusable: false,
+            // T-E staging acceptance (2026-11-24) proved Fshare direct links
+            // survive the range probe: the CDN honors repeated Range requests
+            // on the same URL within the session lifetime.
+            reusable: true,
             checksum: None,
         })
     }
