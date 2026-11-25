@@ -11,6 +11,7 @@
   import { systemStore } from '$lib/stores/system';
   import { theme } from '$lib/stores/theme';
   import { ui } from '$lib/stores/ui.svelte';
+  import { pageHeader } from '$lib/stores/pageHeader.svelte';
   import { settingsStore } from '$lib/stores/settings';
   import { accountStore } from '$lib/stores/account.svelte';
   import { authStore } from '$lib/stores/auth.svelte';
@@ -245,8 +246,7 @@
   // Clear the dynamic header on route change to prevent "ghost" headers
   beforeNavigate(({ to }) => {
     if (to?.url.pathname === currentRoute) return;
-    const headerContainer = document.getElementById('header-dynamic-content');
-    if (headerContainer) headerContainer.innerHTML = '';
+    pageHeader.set(null);
   });
 
   onDestroy(() => wsClient.disconnect());

@@ -67,7 +67,7 @@
   border-color: var(--border-color);
   box-shadow:
     0 12px 64px #000000f2,
-    8px 0 28px #00f3ff59;
+    8px 0 28px var(--cui-primary) 59;
 }
 .media-card.is-hovered .card-inner:after {
   content: "";
@@ -211,7 +211,7 @@
   transform: scale(1.05);
 }
 .glass-morph-icon:hover :global(svg) {
-  filter: drop-shadow(0 0 8px #00f3ffcc);
+  filter: drop-shadow(0 0 8px var(--cui-primary) cc);
 }
 .hud-content {
   z-index: 15;
@@ -247,7 +247,7 @@
   transform: scale(1.05);
 }
 .search-hud-play:hover :global(svg) {
-  filter: drop-shadow(0 0 8px #00f3ffcc);
+  filter: drop-shadow(0 0 8px var(--cui-primary) cc);
 }
 .group\/card.is-hovered .search-hud-play,
 .group\/card:focus .search-hud-play {
@@ -314,7 +314,7 @@
   border-color: var(--border-color);
   box-shadow:
     0 12px 64px #000000f2,
-    8px 0 28px #00f3ff59;
+    8px 0 28px var(--cui-primary) 59;
 }
 .media-card:focus-visible .card-hud {
   opacity: 1;

@@ -1,19 +1,19 @@
 <script lang="ts">
-  import { Modal } from "@media-set/core-ui";
-  import { smartGrabStore } from "$lib/stores/smartGrab";
-  import { toasts } from "$lib/stores/toasts";
-  import { post } from "$lib/api/client";
-  import SmartGrabHeader from "./SmartGrabHeader.svelte";
-  import SmartGrabRecommendedSection from "./SmartGrabRecommendedSection.svelte";
-  import SmartGrabSetSection from "./SmartGrabSetSection.svelte";
+  import { Modal } from '@media-set/core-ui';
+  import { smartGrabStore } from '$lib/stores/smartGrab';
+  import { toasts } from '$lib/stores/toasts';
+  import { post } from '$lib/api/client';
+  import SmartGrabHeader from './SmartGrabHeader.svelte';
+  import SmartGrabRecommendedSection from './SmartGrabRecommendedSection.svelte';
+  import SmartGrabSetSection from './SmartGrabSetSection.svelte';
   import {
     buildSmartGrabPlan,
     type SmartGrabFile,
     type SmartGrabPlan,
     type SmartGrabSet,
-  } from "./smartGrabUtils";
+  } from './smartGrabUtils';
 
-  type SectionKey = "quick" | "quality" | "release" | "source";
+  type SectionKey = 'quick' | 'quality' | 'release' | 'source';
 
   const emptyPlan: SmartGrabPlan = {
     quickGrabScenarios: [],
@@ -28,7 +28,7 @@
     downloadedCount: 0,
   };
 
-  let expandedSection = $state<SectionKey | null>("quick");
+  let expandedSection = $state<SectionKey | null>('quick');
   /** Expanded file list: a set id, or "quick-grab" for the recommended card. */
   let expandedSetId = $state<string | null>(null);
   let isGrabbing = $state(false);
@@ -80,11 +80,11 @@
         const responses = await Promise.all(
           chunk.map(async (entry) => {
             const url = entry.file.download_ref ?? entry.file.url;
-            if (!url) return { ok: false, msg: "No download_ref or url" };
+            if (!url) return { ok: false, msg: 'No download_ref or url' };
             try {
               // TODO(M9-10c): replace with downloads.addAcquisition(request)
               // once the acquisitions paste-link flow lands.
-              await post("/api/acquisitions", { url });
+              await post('/api/acquisitions', { url });
               return { ok: true };
             } catch (err) {
               const msg = err instanceof Error ? err.message : String(err);
@@ -103,7 +103,9 @@
 
       if (failed > 0) {
         const summary =
-          queued > 0 ? `Smart Grab partially failed: queued ${queued}/${files.length}.` : "Smart Grab failed.";
+          queued > 0
+            ? `Smart Grab partially failed: queued ${queued}/${files.length}.`
+            : 'Smart Grab failed.';
         toasts.error(firstError ? `${summary} ${firstError}` : summary);
         return;
       }
@@ -139,10 +141,10 @@
   /** Same-source scenarios presented as sets for the BY SOURCE section. */
   const sourceSets = $derived(
     plan.quickGrabScenarios
-      .filter((scenario) => scenario.kind === "same_source")
+      .filter((scenario) => scenario.kind === 'same_source')
       .map((scenario) => ({
         id: scenario.id,
-        name: scenario.name.replace("Same Source · ", ""),
+        name: scenario.name.replace('Same Source · ', ''),
         episodeCount: scenario.files.length,
         totalEpisodes: plan.totalAvailableEpisodes,
         coverage: scenario.coverage,
@@ -159,12 +161,12 @@
   open={$smartGrabStore.isOpen && !!$smartGrabStore.data}
   onClose={() => smartGrabStore.close()}
   maxWidth="900px"
-  accent="var(--color-primary, #00f3ff)"
+  accent="var(--color-primary, var(--cui-primary))"
   ariaLabel="Smart Grab"
 >
   {#snippet header()}
     <SmartGrabHeader
-      title={$smartGrabStore.data?.title || "Smart Grab"}
+      title={$smartGrabStore.data?.title || 'Smart Grab'}
       downloadedCount={plan.downloadedCount}
       {skipDownloaded}
       disabled={isGrabbing}
@@ -183,11 +185,11 @@
     {:else}
       <SmartGrabRecommendedSection
         {plan}
-        expanded={expandedSection === "quick"}
-        filesExpanded={expandedSetId === "quick-grab"}
+        expanded={expandedSection === 'quick'}
+        filesExpanded={expandedSetId === 'quick-grab'}
         {isGrabbing}
-        onToggle={() => toggleSection("quick")}
-        onToggleFiles={() => (expandedSetId = expandedSetId === "quick-grab" ? null : "quick-grab")}
+        onToggle={() => toggleSection('quick')}
+        onToggleFiles={() => (expandedSetId = expandedSetId === 'quick-grab' ? null : 'quick-grab')}
         onGrab={grabQuick}
         onGrabScenario={grabScenario}
       />
@@ -196,11 +198,11 @@
         icon="high_quality"
         meta={`${plan.qualitySets.length} groups`}
         sets={plan.qualitySets}
-        expanded={expandedSection === "quality"}
+        expanded={expandedSection === 'quality'}
         {expandedSetId}
         downloadedCount={plan.downloadedCount}
         {isGrabbing}
-        onToggle={() => toggleSection("quality")}
+        onToggle={() => toggleSection('quality')}
         onToggleSet={toggleSet}
         onGrabSet={grabSet}
       />
@@ -209,11 +211,11 @@
         icon="group_work"
         meta={`${plan.releaseGroupSets.length} groups`}
         sets={plan.releaseGroupSets}
-        expanded={expandedSection === "release"}
+        expanded={expandedSection === 'release'}
         {expandedSetId}
         downloadedCount={plan.downloadedCount}
         {isGrabbing}
-        onToggle={() => toggleSection("release")}
+        onToggle={() => toggleSection('release')}
         onToggleSet={toggleSet}
         onGrabSet={grabSet}
       />
@@ -222,11 +224,11 @@
         icon="source"
         meta={`${sourceSets.length} sources`}
         sets={sourceSets}
-        expanded={expandedSection === "source"}
+        expanded={expandedSection === 'source'}
         {expandedSetId}
         downloadedCount={plan.downloadedCount}
         {isGrabbing}
-        onToggle={() => toggleSection("source")}
+        onToggle={() => toggleSection('source')}
         onToggleSet={toggleSet}
         onGrabSet={grabSet}
       />
@@ -241,7 +243,7 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: .75rem;
+    gap: 0.75rem;
     text-align: center;
     color: #ffffff8c;
   }
@@ -257,7 +259,7 @@
   }
 
   .empty-state span:last-child {
-    font-size: .78rem;
+    font-size: 0.78rem;
     color: #ffffff61;
   }
 </style>

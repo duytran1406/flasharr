@@ -1,8 +1,8 @@
 <script lang="ts">
   /* eslint-disable @typescript-eslint/no-explicit-any -- file/tmdb props carry loosely-typed search results */
-  import { Button, Modal } from "@media-set/core-ui";
-  import { toasts } from "$lib/stores/toasts";
-  import { downloadStore } from "$lib/stores/downloads.svelte";
+  import { Button, Modal } from '@media-set/core-ui';
+  import { toasts } from '$lib/stores/toasts';
+  import { downloadStore } from '$lib/stores/downloads.svelte';
 
   interface Props {
     open: boolean;
@@ -19,39 +19,48 @@
   }
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- tmdb/category kept for API compat; v2 create drops them.
-  let { open, file, onClose, onSuccess, tmdb: _tmdb, category: _category = "other", manual = false, ongrab }: Props = $props();
+  let {
+    open,
+    file,
+    onClose,
+    onSuccess,
+    tmdb: _tmdb,
+    category: _category = 'other',
+    manual = false,
+    ongrab,
+  }: Props = $props();
 
-  let filenameOverride = $state("");
-  let manualUrl = $state("");
+  let filenameOverride = $state('');
+  let manualUrl = $state('');
   let submitting = $state(false);
-  let error = $state("");
+  let error = $state('');
 
   async function submit() {
-    error = "";
+    error = '';
     submitting = true;
     try {
       if (ongrab) {
         // v2 smart-search flow: grab via the search session (candidate = download_ref).
         const res = await ongrab(file);
         if (res.duplicate) {
-          toasts.info("Already in download queue");
+          toasts.info('Already in download queue');
         } else {
-          toasts.success("Download added");
+          toasts.success('Download added');
         }
       } else {
         // Manual flow: real http(s) URL through acquisitions API.
         // Legacy fields (filenameOverride, category, tmdb, buildFshareDownloadPayload) have no v2 create equivalent — dropped.
-        const targetUrl = manual ? manualUrl.trim() : (file?.url ?? "");
-        if (!targetUrl) throw new Error("No URL available for this Fshare file");
+        const targetUrl = manual ? manualUrl.trim() : (file?.url ?? '');
+        if (!targetUrl) throw new Error('No URL available for this Fshare file');
         const result = await downloadStore.addDownload({ url: targetUrl });
-        if (!result.success) throw new Error(result.error || "Failed to add download");
+        if (!result.success) throw new Error(result.error || 'Failed to add download');
       }
-      filenameOverride = "";
-      manualUrl = "";
+      filenameOverride = '';
+      manualUrl = '';
       onSuccess?.();
       onClose();
     } catch (err: any) {
-      error = err.message ?? "Failed to add download";
+      error = err.message ?? 'Failed to add download';
     } finally {
       submitting = false;
     }
@@ -59,9 +68,9 @@
 
   function close() {
     if (submitting) return;
-    filenameOverride = "";
-    manualUrl = "";
-    error = "";
+    filenameOverride = '';
+    manualUrl = '';
+    error = '';
     onClose();
   }
 </script>
@@ -69,7 +78,7 @@
 <Modal {open} onClose={close} maxWidth="480px" ariaLabel="Add Fshare download">
   {#snippet header()}
     <span class="material-icons modal-icon">cloud_download</span>
-    <h2 class="modal-title">{manual ? "Add Fshare URL" : "Add Fshare Download"}</h2>
+    <h2 class="modal-title">{manual ? 'Add Fshare URL' : 'Add Fshare Download'}</h2>
     <button class="close-btn" onclick={close} aria-label="Close">
       <span class="material-icons">close</span>
     </button>
@@ -84,7 +93,7 @@
   >
     <div class="field">
       <span class="field-label">File</span>
-      <span class="field-value mono">{file?.name ?? "—"}</span>
+      <span class="field-value mono">{file?.name ?? '—'}</span>
     </div>
 
     {#if manual}
@@ -113,7 +122,7 @@
         id="fshare-filename"
         type="text"
         bind:value={filenameOverride}
-        placeholder={file?.name ?? "Leave empty for original"}
+        placeholder={file?.name ?? 'Leave empty for original'}
         disabled={submitting}
       />
       <span class="hint">Optional. Defaults to original filename.</span>
@@ -127,15 +136,17 @@
     {/if}
 
     <div class="actions">
-      <Button variant="ghost" size="md" type="button" onclick={close} disabled={submitting}>Cancel</Button>
+      <Button variant="ghost" size="md" type="button" onclick={close} disabled={submitting}
+        >Cancel</Button
+      >
       <Button
         size="md"
-        icon={submitting ? "sync" : "download"}
+        icon={submitting ? 'sync' : 'download'}
         loading={submitting}
         type="submit"
         disabled={submitting}
       >
-        {submitting ? "Adding…" : "Add Download"}
+        {submitting ? 'Adding…' : 'Add Download'}
       </Button>
     </div>
   </form>
@@ -175,42 +186,42 @@
 
   .field {
     display: flex;
-    gap: .75rem;
+    gap: 0.75rem;
     align-items: flex-start;
   }
 
   .field-label {
     width: 80px;
     flex-shrink: 0;
-    font-size: .7rem;
+    font-size: 0.7rem;
     font-weight: 700;
     color: #64748b;
     text-transform: uppercase;
-    letter-spacing: .04em;
-    padding-top: .1rem;
+    letter-spacing: 0.04em;
+    padding-top: 0.1rem;
   }
 
   .field-value {
     flex: 1;
-    font-size: .82rem;
+    font-size: 0.82rem;
     color: #fffc;
     word-break: break-all;
   }
 
   .mono {
     font-family: var(--font-mono);
-    font-size: .75rem;
+    font-size: 0.75rem;
   }
 
   .url-val {
-    color: var(--color-primary, #00f3ff);
-    font-size: .7rem;
+    color: var(--color-primary, var(--cui-primary));
+    font-size: 0.7rem;
   }
 
   .field-group {
     display: flex;
     flex-direction: column;
-    gap: .35rem;
+    gap: 0.35rem;
   }
 
   input {
@@ -229,22 +240,22 @@
   }
 
   .hint {
-    font-size: .65rem;
+    font-size: 0.65rem;
     color: #64748b;
     text-transform: uppercase;
-    letter-spacing: .04em;
+    letter-spacing: 0.04em;
   }
 
   .err-msg {
     display: flex;
     align-items: center;
-    gap: .4rem;
-    padding: .6rem .8rem;
+    gap: 0.4rem;
+    padding: 0.6rem 0.8rem;
     background: #ef44441a;
-    border: 1px solid rgba(239,68,68,.3);
+    border: 1px solid rgba(239, 68, 68, 0.3);
     border-radius: 8px;
     color: #ef4444;
-    font-size: .82rem;
+    font-size: 0.82rem;
   }
 
   .err-msg .material-icons {
@@ -253,7 +264,7 @@
 
   .actions {
     display: flex;
-    gap: .75rem;
-    margin-top: .25rem;
+    gap: 0.75rem;
+    margin-top: 0.25rem;
   }
 </style>

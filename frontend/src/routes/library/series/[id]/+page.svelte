@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { page } from "$app/stores";
-  import { onMount } from "svelte";
-  import { ErrorState } from "@media-set/core-ui";
+  import { page } from '$app/stores';
+  import { pageHeader } from '$lib/stores/pageHeader.svelte';
+  import { onMount } from 'svelte';
+  import { ErrorState } from '@media-set/core-ui';
   import {
     fetchAllSeries,
     fetchEpisodesBySonarrId,
@@ -9,7 +10,7 @@
     getSeriesPoster,
     getSeriesBanner,
     type SonarrSeries,
-  } from "$lib/stores/arr";
+  } from '$lib/stores/arr';
 
   interface SonarrEpisode {
     id: number;
@@ -26,21 +27,16 @@
   let episodes = $state<SonarrEpisode[]>([]);
   let loading = $state(true);
   let loadError = $state<string | null>(null);
-  let activeSeason: number | "all" = $state("all");
+  let activeSeason: number | 'all' = $state('all');
 
   onMount(async () => {
-    const headerContainer = document.getElementById("header-dynamic-content");
-    if (headerContainer) {
-      headerContainer.innerHTML = `
-        <div style="display: flex; align-items: center; gap: 0.75rem;">
-          <a href="/library" style="color: var(--text-muted); text-decoration: none; display: flex; align-items: center;">
-            <span class="material-icons" style="font-size: 1.2rem;">arrow_back</span>
-          </a>
-          <span class="material-icons" style="color: #a78bfa; font-size: 1.3rem;">tv</span>
-          <h1 style="font-size: 0.9rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; margin: 0; color: #fff;">Series Detail</h1>
-        </div>
-      `;
-    }
+    pageHeader.set({
+      kind: 'title',
+      icon: 'tv',
+      title: 'Series Detail',
+      accent: 'var(--cui-accent)',
+      backHref: '/library',
+    });
 
     await loadSeries();
   });
@@ -54,8 +50,8 @@
 
       episodes = await fetchEpisodesBySonarrId(seriesId);
     } catch (e) {
-      console.error("Failed to load series detail:", e);
-      loadError = "Could not load series details.";
+      console.error('Failed to load series detail:', e);
+      loadError = 'Could not load series details.';
     } finally {
       loading = false;
     }
@@ -69,7 +65,7 @@
 
   // Filtered episodes by season
   let filteredEpisodes = $derived(() => {
-    if (activeSeason === "all") return episodes;
+    if (activeSeason === 'all') return episodes;
     return episodes.filter((e) => e.seasonNumber === activeSeason);
   });
 
@@ -84,37 +80,35 @@
   // Overall progress
   let overallProgress = $derived(() => {
     if (episodes.length === 0) return 0;
-    return Math.round(
-      (episodes.filter((e) => e.hasFile).length / episodes.length) * 100,
-    );
+    return Math.round((episodes.filter((e) => e.hasFile).length / episodes.length) * 100);
   });
 
   function formatDate(dateStr?: string): string {
-    if (!dateStr) return "—";
-    return new Date(dateStr).toLocaleDateString("en-US", {
-      year: "numeric",
-      month: "short",
-      day: "numeric",
+    if (!dateStr) return '—';
+    return new Date(dateStr).toLocaleDateString('en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
     });
   }
 
   function getStatusLabel(status?: string): string {
-    if (status === "continuing") return "CONTINUING";
-    if (status === "ended") return "ENDED";
-    if (status === "upcoming") return "UPCOMING";
-    return status?.toUpperCase() || "UNKNOWN";
+    if (status === 'continuing') return 'CONTINUING';
+    if (status === 'ended') return 'ENDED';
+    if (status === 'upcoming') return 'UPCOMING';
+    return status?.toUpperCase() || 'UNKNOWN';
   }
 
   function getStatusColor(status?: string): string {
-    if (status === "continuing") return "#34d399";
-    if (status === "ended") return "#94a3b8";
-    if (status === "upcoming") return "#fbbf24";
-    return "#64748b";
+    if (status === 'continuing') return '#34d399';
+    if (status === 'ended') return '#94a3b8';
+    if (status === 'upcoming') return '#fbbf24';
+    return '#64748b';
   }
 </script>
 
 <svelte:head>
-  <title>{series?.title || "Series"} - Library - Flasharr</title>
+  <title>{series?.title || 'Series'} - Library - Flasharr</title>
 </svelte:head>
 
 <div class="series-detail">
@@ -124,18 +118,10 @@
       <span>LOADING SERIES DATA...</span>
     </div>
   {:else if loadError}
-    <ErrorState
-      title="Series unavailable"
-      message={loadError}
-      showRetry
-      onRetry={loadSeries}
-    />
+    <ErrorState title="Series unavailable" message={loadError} showRetry onRetry={loadSeries} />
   {:else if series}
     <!-- Hero Section -->
-    <div
-      class="hero"
-      style="background-image: url('{getSeriesBanner(series) || ''}')"
-    >
+    <div class="hero" style="background-image: url('{getSeriesBanner(series) || ''}')">
       <div class="hero-overlay"></div>
       <div class="hero-content">
         <div class="hero-poster">
@@ -150,9 +136,7 @@
         <div class="hero-info">
           <h1>{series.title}</h1>
           <div class="hero-meta">
-            <span
-              class="status-tag"
-              style="background: {getStatusColor(series.status)}"
+            <span class="status-tag" style="background: {getStatusColor(series.status)}"
               >{getStatusLabel(series.status)}</span
             >
             {#if series.year}<span class="meta-item">{series.year}</span>{/if}
@@ -164,15 +148,13 @@
             <div class="h-stat">
               <span class="hl">EPISODES</span>
               <span class="hv"
-                >{series.statistics?.episodeFileCount || 0}/{series.statistics
-                  ?.episodeCount || 0}</span
+                >{series.statistics?.episodeFileCount || 0}/{series.statistics?.episodeCount ||
+                  0}</span
               >
             </div>
             <div class="h-stat">
               <span class="hl">SIZE</span>
-              <span class="hv"
-                >{formatDiskSize(series.statistics?.sizeOnDisk || 0)}</span
-              >
+              <span class="hv">{formatDiskSize(series.statistics?.sizeOnDisk || 0)}</span>
             </div>
             <div class="h-stat">
               <span class="hl">PROGRESS</span>
@@ -181,10 +163,7 @@
           </div>
           <!-- Progress Bar -->
           <div class="hero-progress">
-            <div
-              class="hero-progress-fill"
-              style="width: {overallProgress()}%"
-            ></div>
+            <div class="hero-progress-fill" style="width: {overallProgress()}%"></div>
           </div>
           {#if series.overview}
             <p class="hero-overview">{series.overview}</p>
@@ -198,8 +177,8 @@
       <div class="season-tabs">
         <button
           class="season-tab"
-          class:active={activeSeason === "all"}
-          onclick={() => (activeSeason = "all")}
+          class:active={activeSeason === 'all'}
+          onclick={() => (activeSeason = 'all')}
         >
           ALL
         </button>
@@ -209,7 +188,7 @@
             class:active={activeSeason === sn}
             onclick={() => (activeSeason = sn)}
           >
-            S{String(sn).padStart(2, "0")}
+            S{String(sn).padStart(2, '0')}
           </button>
         {/each}
       </div>
@@ -224,20 +203,17 @@
     <!-- Episode Grid -->
     <div class="episode-list">
       {#each filteredEpisodes() as ep (ep.id)}
-        <div
-          class="episode-row"
-          class:has-file={ep.hasFile}
-          class:missing={!ep.hasFile}
-        >
+        <div class="episode-row" class:has-file={ep.hasFile} class:missing={!ep.hasFile}>
           <div class="ep-number">
             <span
-              >S{String(ep.seasonNumber).padStart(2, "0")}E{String(
-                ep.episodeNumber,
-              ).padStart(2, "0")}</span
+              >S{String(ep.seasonNumber).padStart(2, '0')}E{String(ep.episodeNumber).padStart(
+                2,
+                '0',
+              )}</span
             >
           </div>
           <div class="ep-info">
-            <div class="ep-title">{ep.title || "TBA"}</div>
+            <div class="ep-title">{ep.title || 'TBA'}</div>
             <div class="ep-date">{formatDate(ep.airDateUtc)}</div>
           </div>
           <div class="ep-status">
@@ -257,9 +233,7 @@
     </div>
   {:else}
     <div class="loading-state">
-      <span class="material-icons" style="font-size: 48px; opacity: 0.2;"
-        >error</span
-      >
+      <span class="material-icons" style="font-size: 48px; opacity: 0.2;">error</span>
       <span>SERIES NOT FOUND</span>
     </div>
   {/if}

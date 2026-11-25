@@ -58,19 +58,24 @@
   open={isOpen}
   onClose={closeAll}
   maxWidth="720px"
-  accent="var(--color-primary, #00f3ff)"
+  accent="var(--color-primary, var(--cui-primary))"
   ariaLabel="Choose download source"
 >
   {#snippet header()}
     <div class="title-row">
-      <span class="material-icons icon">add_circle</span><h2>Add Download</h2>
-    </div><button class="close-btn" aria-label="Close" onclick={closeAll}><span class="material-icons">close</span></button>
+      <span class="material-icons icon">add_circle</span>
+      <h2>Add Download</h2>
+    </div>
+    <button class="close-btn" aria-label="Close" onclick={closeAll}
+      ><span class="material-icons">close</span></button
+    >
   {/snippet}
 
   {#snippet children()}
     <div class="intro">
       <p>Pick the intake: Flasharr queues direct downloads and TorBox debrid.</p>
-    </div><AddDownloadSourceChooser onPick={pick} />
+    </div>
+    <AddDownloadSourceChooser onPick={pick} />
   {/snippet}
 </Modal>
 
@@ -79,40 +84,40 @@
 
 <style>
   .title-row {
-    display:flex;
-    align-items:center;
-    gap:.6rem;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
   }
   .icon {
-    color:var(--color-primary,#00f3ff);
-    font-size:1.3rem;
+    color: var(--color-primary, var(--cui-primary));
+    font-size: 1.3rem;
   }
   h2 {
-    font-size:1.05rem;
-    font-weight:800;
-    color:#fff;
-    margin:0;
+    font-size: 1.05rem;
+    font-weight: 800;
+    color: #fff;
+    margin: 0;
   }
   .intro p {
-    margin:0 0 1rem;
-    color:#ffffffa6;
-    font-size:.82rem;
-    line-height:1.5;
+    margin: 0 0 1rem;
+    color: #ffffffa6;
+    font-size: 0.82rem;
+    line-height: 1.5;
   }
   .close-btn {
-    background:transparent;
-    border:none;
-    color:var(--text-muted,#888);
-    cursor:pointer;
-    padding:.5rem;
-    border-radius:8px;
-    transition:all .2s ease;
-    display:flex;
-    align-items:center;
-    justify-content:center;
+    background: transparent;
+    border: none;
+    color: var(--text-muted, #888);
+    cursor: pointer;
+    padding: 0.5rem;
+    border-radius: 8px;
+    transition: all 0.2s ease;
+    display: flex;
+    align-items: center;
+    justify-content: center;
   }
   .close-btn:hover {
-    background:#ffffff1a;
-    color:var(--text-primary,#fff);
+    background: #ffffff1a;
+    color: var(--text-primary, #fff);
   }
 </style>

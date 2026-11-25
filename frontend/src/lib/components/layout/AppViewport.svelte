@@ -1,8 +1,9 @@
 <script lang="ts">
-  import type { Snippet } from "svelte";
-  import { Button } from "@media-set/core-ui";
-  import StatusChecker from "$lib/components/StatusChecker.svelte";
-  import { ui } from "$lib/stores/ui.svelte";
+  import type { Snippet } from 'svelte';
+  import { Button } from '@media-set/core-ui';
+  import StatusChecker from '$lib/components/StatusChecker.svelte';
+  import PageHeader from '$lib/components/layout/PageHeader.svelte';
+  import { ui } from '$lib/stores/ui.svelte';
 
   /**
    * AppViewport — main content column: mobile header, desktop glass header
@@ -73,11 +74,13 @@
   <!-- Desktop header -->
   <header class="glass-header desktop-header">
     <div class="header-left">
-      <!-- Pages portal their own header content into this element -->
-      <div id="header-dynamic-content" style="flex: 1; margin-right: 2rem;"></div>
+      <!-- Declarative page header, set by each page via the pageHeader store -->
+      <div class="header-slot">
+        <PageHeader />
+      </div>
     </div>
     <div class="header-right">
-      {#if currentRoute === "/downloads"}
+      {#if currentRoute === '/downloads'}
         <div class="add-dl-wrap">
           <Button
             icon="add_circle"
@@ -110,7 +113,8 @@
 </main>
 
 <style>
-  .header-left, .header-right {
+  .header-left,
+  .header-right {
     display: flex;
     align-items: center;
   }
@@ -142,10 +146,11 @@
   .mobile-header-left {
     display: flex;
     align-items: center;
-    gap: .6rem;
+    gap: 0.6rem;
   }
 
-  .mobile-menu-btn, .mobile-icon-btn {
+  .mobile-menu-btn,
+  .mobile-icon-btn {
     width: var(--cui-touch-min);
     height: var(--cui-touch-min);
     display: flex;
@@ -164,7 +169,9 @@
 
   .mobile-icon-btn {
     background: var(--cui-surface-selected);
-    transition: background var(--cui-duration-fast) var(--cui-ease-standard),box-shadow var(--cui-duration-fast) var(--cui-ease-standard);
+    transition:
+      background var(--cui-duration-fast) var(--cui-ease-standard),
+      box-shadow var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
   .mobile-menu-btn .material-icons {
@@ -179,9 +186,9 @@
 
   .mobile-brand-name {
     font-family: var(--cui-font-heading);
-    font-size: .78rem;
+    font-size: 0.78rem;
     font-weight: 900;
-    letter-spacing: .22em;
+    letter-spacing: 0.22em;
     text-transform: uppercase;
     color: var(--cui-text-primary);
   }
@@ -189,28 +196,28 @@
   .mobile-header-right {
     display: flex;
     align-items: center;
-    gap: .5rem;
+    gap: 0.5rem;
   }
 
   .mobile-stat-pill {
     display: flex;
     align-items: center;
-    gap: .35rem;
-    padding: .35rem .65rem;
+    gap: 0.35rem;
+    padding: 0.35rem 0.65rem;
     background: var(--cui-input-bg);
     border: 1px solid var(--cui-glass-border);
     border-radius: var(--cui-radius-full);
   }
 
   .mobile-stat-pill .material-icons {
-    font-size: .9rem;
-    opacity: .55;
+    font-size: 0.9rem;
+    opacity: 0.55;
     color: var(--cui-primary);
   }
 
   .mobile-stat-value {
     font-family: var(--cui-font-mono);
-    font-size: .72rem;
+    font-size: 0.72rem;
     font-weight: 700;
     color: var(--cui-primary);
     font-variant-numeric: tabular-nums;
@@ -247,16 +254,16 @@
     background: var(--cui-input-bg) !important;
     border: 1px solid var(--cui-glass-border) !important;
     border-radius: var(--cui-radius-md) !important;
-    padding: .45rem .8rem !important;
+    padding: 0.45rem 0.8rem !important;
     height: auto !important;
-    gap: .6rem !important;
+    gap: 0.6rem !important;
     clip-path: none;
     transition: all var(--cui-duration-base) var(--cui-ease-standard);
   }
 
   :global(.stat-pill .stat-value) {
     font-family: var(--cui-font-mono) !important;
-    font-size: .8rem !important;
+    font-size: 0.8rem !important;
     font-weight: 700 !important;
     color: var(--cui-primary) !important;
     font-variant-numeric: tabular-nums;
@@ -264,16 +271,16 @@
 
   :global(.stat-pill .material-icons) {
     font-size: 1rem !important;
-    opacity: .6;
+    opacity: 0.6;
   }
 
   :global(.connection-status) {
     background: var(--cui-surface-focus) !important;
     border: 1px solid var(--cui-glass-border) !important;
-    padding: .45rem .8rem !important;
+    padding: 0.45rem 0.8rem !important;
     display: flex;
     align-items: center;
-    gap: .6rem;
+    gap: 0.6rem;
     border-radius: var(--cui-radius-md);
     clip-path: none;
   }
@@ -284,7 +291,7 @@
   }
 
   :global(.connection-status.disconnected) {
-    background: rgba(255, 82, 82, .05) !important;
+    background: rgba(255, 82, 82, 0.05) !important;
     border-color: var(--cui-danger) !important;
   }
 
@@ -292,11 +299,11 @@
     color: var(--cui-danger) !important;
   }
 
-  @media (max-width:767px),(pointer:coarse) and (max-height:500px) {
+  @media (max-width: 767px), (pointer: coarse) and (max-height: 500px) {
     .mobile-header {
       display: flex;
-      height: calc(var(--cui-mobile-header-height) + env(safe-area-inset-top,0px));
-      padding-top: env(safe-area-inset-top,0px);
+      height: calc(var(--cui-mobile-header-height) + env(safe-area-inset-top, 0px));
+      padding-top: env(safe-area-inset-top, 0px);
     }
 
     .desktop-header {
@@ -308,12 +315,13 @@
     }
 
     :global(.view-container) {
-      padding-bottom: calc(var(--cui-mobile-bottom-nav-height) + var(--cui-mobile-safe-area-bottom)) !important;
+      padding-bottom: calc(
+        var(--cui-mobile-bottom-nav-height) + var(--cui-mobile-safe-area-bottom)
+      ) !important;
     }
-
   }
 
-  @media (max-width:360px) {
+  @media (max-width: 360px) {
     .mobile-stat-value {
       display: none;
     }
@@ -326,13 +334,12 @@
     }
 
     .mobile-brand-name {
-      font-size: .68rem;
-      letter-spacing: .14em;
+      font-size: 0.68rem;
+      letter-spacing: 0.14em;
     }
-
   }
 
-  @media (max-width:768px) {
+  @media (max-width: 768px) {
     .add-dl-wrap {
       margin-right: 1rem;
     }
@@ -340,7 +347,5 @@
     .dl-btn-text {
       display: none;
     }
-
   }
-
 </style>

@@ -1,18 +1,13 @@
 <script lang="ts">
-  import { onMount, onDestroy } from "svelte";
-  import { animeFade } from "$lib/animations";
-  import { Badge } from "@media-set/core-ui";
-  import { get } from "$lib/api/client";
-  import type { HealthResponse } from "$lib/api/generated/HealthResponse";
-  import type { ProviderStatusDto } from "$lib/api/generated/ProviderStatusDto";
+  import { onMount, onDestroy } from 'svelte';
+  import { animeFade } from '$lib/animations';
+  import { Badge } from '@media-set/core-ui';
+  import { get } from '$lib/api/client';
+  import type { HealthResponse } from '$lib/api/generated/HealthResponse';
+  import type { ProviderStatusDto } from '$lib/api/generated/ProviderStatusDto';
 
   // Health status values serialized by the backend (`HealthStatus`, lowercase)
-  type HealthStatus =
-    | "healthy"
-    | "degraded"
-    | "unhealthy"
-    | "unknown"
-    | "notconfigured";
+  type HealthStatus = 'healthy' | 'degraded' | 'unhealthy' | 'unknown' | 'notconfigured';
 
   interface ServiceHealth {
     status: HealthStatus;
@@ -49,17 +44,14 @@
    * Map one provider's last health check to the legacy ServiceHealth shape.
    * Returns null when no instance is configured for the plugin.
    */
-  function mapProvider(
-    statuses: ProviderStatusDto[],
-    plugin: string,
-  ): ServiceHealth | null {
+  function mapProvider(statuses: ProviderStatusDto[], plugin: string): ServiceHealth | null {
     const s = statuses.find((x) => x.plugin === plugin);
     if (!s) return null;
     if (!s.last_check) {
-      return { status: "unknown", message: null, response_time_ms: null };
+      return { status: 'unknown', message: null, response_time_ms: null };
     }
     return {
-      status: s.last_check.healthy ? "healthy" : "unhealthy",
+      status: s.last_check.healthy ? 'healthy' : 'unhealthy',
       message: s.last_check.message,
       response_time_ms: s.last_check.latency_ms,
     };
@@ -67,57 +59,51 @@
 
   function statusColor(status: HealthStatus): string {
     switch (status) {
-      case "healthy":
-        return "#00ff80";
-      case "degraded":
-        return "#ffd700";
-      case "unhealthy":
-        return "#ff5252";
-      case "unknown":
-      case "notconfigured":
-        return "#888";
+      case 'healthy':
+        return 'var(--cui-secondary)';
+      case 'degraded':
+        return 'var(--cui-gold)';
+      case 'unhealthy':
+        return 'var(--cui-danger)';
+      case 'unknown':
+      case 'notconfigured':
+        return 'var(--cui-text-tertiary)';
     }
   }
 
   function statusIcon(status: HealthStatus): string {
     switch (status) {
-      case "healthy":
-        return "check_circle";
-      case "degraded":
-        return "warning";
-      case "unhealthy":
-        return "error";
-      case "unknown":
-      case "notconfigured":
-        return "help";
+      case 'healthy':
+        return 'check_circle';
+      case 'degraded':
+        return 'warning';
+      case 'unhealthy':
+        return 'error';
+      case 'unknown':
+      case 'notconfigured':
+        return 'help';
     }
   }
 
   function statusSymbol(status: HealthStatus): string {
     switch (status) {
-      case "healthy":
-        return "✓";
-      case "degraded":
-        return "⚠";
-      case "unhealthy":
-        return "✗";
-      case "unknown":
-      case "notconfigured":
-        return "•";
+      case 'healthy':
+        return '✓';
+      case 'degraded':
+        return '⚠';
+      case 'unhealthy':
+        return '✗';
+      case 'unknown':
+      case 'notconfigured':
+        return '•';
     }
   }
 
-  function badgeVariant(status: HealthStatus): "success" | "danger" | "warning" {
-    return status === "healthy"
-      ? "success"
-      : status === "unhealthy"
-        ? "danger"
-        : "warning";
+  function badgeVariant(status: HealthStatus): 'success' | 'danger' | 'warning' {
+    return status === 'healthy' ? 'success' : status === 'unhealthy' ? 'danger' : 'warning';
   }
 
-  let overallStatus = $derived<HealthStatus>(
-    healthData?.overall_status || "unhealthy",
-  );
+  let overallStatus = $derived<HealthStatus>(healthData?.overall_status || 'unhealthy');
   let overallColor = $derived(statusColor(overallStatus));
   let overallIcon = $derived(statusIcon(overallStatus));
 
@@ -154,14 +140,14 @@
 
     try {
       const [health, providers] = await Promise.all([
-        get<HealthResponse>("/api/health", { signal: abortController.signal }),
-        get<ProviderStatusDto[]>("/api/providers/status", {
+        get<HealthResponse>('/api/health', { signal: abortController.signal }),
+        get<ProviderStatusDto[]>('/api/providers/status', {
           signal: abortController.signal,
         }).catch(() => []),
       ]);
       clearTimeout(timeoutId);
 
-      const providerRows = ["sonarr", "radarr", "fshare"].map((plugin) => ({
+      const providerRows = ['sonarr', 'radarr', 'fshare'].map((plugin) => ({
         plugin,
         service: mapProvider(providers, plugin),
       }));
@@ -169,36 +155,31 @@
       // GAP (M9 recovery): these five nodes had real probes in the legacy API.
       // v2 exposes no equivalent, so they are reported healthy/in-process.
       const staticHealthy: ServiceHealth = {
-        status: "healthy",
-        message: "in-process",
+        status: 'healthy',
+        message: 'in-process',
         response_time_ms: null,
       };
 
       let overall: HealthStatus;
-      if (health.status !== "ok") {
-        overall = "unhealthy";
+      if (health.status !== 'ok') {
+        overall = 'unhealthy';
       } else if (
-        providers.some(
-          (p) =>
-            p.enabled && p.last_check !== null && !p.last_check.healthy,
-        )
+        providers.some((p) => p.enabled && p.last_check !== null && !p.last_check.healthy)
       ) {
-        overall = "degraded";
+        overall = 'degraded';
       } else {
-        overall = "healthy";
+        overall = 'healthy';
       }
 
       healthData = {
         overall_status: overall,
         websocket: staticHealthy,
         webhook: staticHealthy,
-        sonarr:
-          providerRows.find((r) => r.plugin === "sonarr")?.service ?? null,
-        radarr:
-          providerRows.find((r) => r.plugin === "radarr")?.service ?? null,
+        sonarr: providerRows.find((r) => r.plugin === 'sonarr')?.service ?? null,
+        radarr: providerRows.find((r) => r.plugin === 'radarr')?.service ?? null,
         fshare:
-          providerRows.find((r) => r.plugin === "fshare")?.service ??
-          ({ status: "unknown", message: null, response_time_ms: null } as ServiceHealth),
+          providerRows.find((r) => r.plugin === 'fshare')?.service ??
+          ({ status: 'unknown', message: null, response_time_ms: null } as ServiceHealth),
         fshare_ping: staticHealthy,
         internet_speed: staticHealthy,
         database: staticHealthy,
@@ -210,8 +191,7 @@
       // request was intentionally cancelled (navigation / timeout); anything
       // else means the health endpoints were unreachable. Both leave
       // healthData null so the tooltip shows "Failed to load".
-      const isAbort =
-        error instanceof DOMException && error.name === "AbortError";
+      const isAbort = error instanceof DOMException && error.name === 'AbortError';
       if (!isAbort) {
         healthData = null;
       }
@@ -245,24 +225,24 @@
 
   function getServiceIcon(serviceName: string): string {
     switch (serviceName) {
-      case "websocket":
-        return "wifi";
-      case "webhook":
-        return "webhook";
-      case "sonarr":
-        return "tv";
-      case "radarr":
-        return "movie";
-      case "fshare":
-        return "cloud";
-      case "fshare_ping":
-        return "network_ping";
-      case "internet_speed":
-        return "speed";
-      case "database":
-        return "storage";
+      case 'websocket':
+        return 'wifi';
+      case 'webhook':
+        return 'webhook';
+      case 'sonarr':
+        return 'tv';
+      case 'radarr':
+        return 'movie';
+      case 'fshare':
+        return 'cloud';
+      case 'fshare_ping':
+        return 'network_ping';
+      case 'internet_speed':
+        return 'speed';
+      case 'database':
+        return 'storage';
       default:
-        return "help";
+        return 'help';
     }
   }
 </script>
@@ -272,7 +252,7 @@
   <div
     class="status-checker-compact"
     onclick={toggleTooltip}
-    onkeydown={(e) => e.key === "Enter" && toggleTooltip()}
+    onkeydown={(e) => e.key === 'Enter' && toggleTooltip()}
     role="button"
     tabindex="0"
     aria-label="System health status"
@@ -301,12 +281,9 @@
         </div>
         <div class="tooltip-services">
           <div class="service-row">
-            <span class="material-icons">{getServiceIcon("websocket")}</span>
+            <span class="material-icons">{getServiceIcon('websocket')}</span>
             <span>WebSocket</span>
-            <span
-              class="service-status"
-              style="color: {statusColor(healthData.websocket.status)};"
-            >
+            <span class="service-status" style="color: {statusColor(healthData.websocket.status)};">
               {statusSymbol(healthData.websocket.status)}
               {#if healthData.websocket.message}
                 {healthData.websocket.message}
@@ -316,12 +293,9 @@
 
           {#if healthData.webhook}
             <div class="service-row">
-              <span class="material-icons">{getServiceIcon("webhook")}</span>
+              <span class="material-icons">{getServiceIcon('webhook')}</span>
               <span>Webhook</span>
-              <span
-                class="service-status"
-                style="color: {statusColor(healthData.webhook.status)};"
-              >
+              <span class="service-status" style="color: {statusColor(healthData.webhook.status)};">
                 {statusSymbol(healthData.webhook.status)}
                 {#if healthData.webhook.message}
                   {healthData.webhook.message}
@@ -332,12 +306,9 @@
 
           {#if healthData.sonarr}
             <div class="service-row">
-              <span class="material-icons">{getServiceIcon("sonarr")}</span>
+              <span class="material-icons">{getServiceIcon('sonarr')}</span>
               <span>Sonarr</span>
-              <span
-                class="service-status"
-                style="color: {statusColor(healthData.sonarr.status)};"
-              >
+              <span class="service-status" style="color: {statusColor(healthData.sonarr.status)};">
                 {statusSymbol(healthData.sonarr.status)}
                 {#if healthData.sonarr.response_time_ms}
                   {healthData.sonarr.response_time_ms}ms
@@ -348,12 +319,9 @@
 
           {#if healthData.radarr}
             <div class="service-row">
-              <span class="material-icons">{getServiceIcon("radarr")}</span>
+              <span class="material-icons">{getServiceIcon('radarr')}</span>
               <span>Radarr</span>
-              <span
-                class="service-status"
-                style="color: {statusColor(healthData.radarr.status)};"
-              >
+              <span class="service-status" style="color: {statusColor(healthData.radarr.status)};">
                 {statusSymbol(healthData.radarr.status)}
                 {#if healthData.radarr.response_time_ms}
                   {healthData.radarr.response_time_ms}ms
@@ -363,20 +331,16 @@
           {/if}
 
           <div class="service-row">
-            <span class="material-icons">{getServiceIcon("fshare")}</span>
+            <span class="material-icons">{getServiceIcon('fshare')}</span>
             <span>Fshare</span>
-            <span
-              class="service-status"
-              style="color: {statusColor(healthData.fshare.status)};"
-            >
+            <span class="service-status" style="color: {statusColor(healthData.fshare.status)};">
               {statusSymbol(healthData.fshare.status)}
             </span>
           </div>
 
           {#if healthData.fshare_ping}
             <div class="service-row">
-              <span class="material-icons">{getServiceIcon("fshare_ping")}</span
-              >
+              <span class="material-icons">{getServiceIcon('fshare_ping')}</span>
               <span>Fshare Ping</span>
               <span
                 class="service-status"
@@ -392,16 +356,14 @@
 
           {#if healthData.internet_speed}
             <div class="service-row">
-              <span class="material-icons"
-                >{getServiceIcon("internet_speed")}</span
-              >
+              <span class="material-icons">{getServiceIcon('internet_speed')}</span>
               <span>Internet Speed</span>
               <span
                 class="service-status"
                 style="color: {statusColor(healthData.internet_speed.status)};"
               >
                 {statusSymbol(healthData.internet_speed.status)}
-                {healthData.internet_speed.message || "N/A"}
+                {healthData.internet_speed.message || 'N/A'}
               </span>
             </div>
           {/if}
@@ -426,7 +388,7 @@
       <div class="status-grid">
         <div class="status-card">
           <div class="card-header">
-            <span class="material-icons">{getServiceIcon("websocket")}</span>
+            <span class="material-icons">{getServiceIcon('websocket')}</span>
             <span class="service-name">WebSocket</span>
           </div>
           <div class="card-body">
@@ -442,7 +404,7 @@
         {#if healthData.sonarr}
           <div class="status-card">
             <div class="card-header">
-              <span class="material-icons">{getServiceIcon("sonarr")}</span>
+              <span class="material-icons">{getServiceIcon('sonarr')}</span>
               <span class="service-name">Sonarr</span>
             </div>
             <div class="card-body">
@@ -459,7 +421,7 @@
         {#if healthData.radarr}
           <div class="status-card">
             <div class="card-header">
-              <span class="material-icons">{getServiceIcon("radarr")}</span>
+              <span class="material-icons">{getServiceIcon('radarr')}</span>
               <span class="service-name">Radarr</span>
             </div>
             <div class="card-body">
@@ -475,7 +437,7 @@
 
         <div class="status-card">
           <div class="card-header">
-            <span class="material-icons">{getServiceIcon("fshare")}</span>
+            <span class="material-icons">{getServiceIcon('fshare')}</span>
             <span class="service-name">Fshare</span>
           </div>
           <div class="card-body">
@@ -490,7 +452,7 @@
 
         <div class="status-card">
           <div class="card-header">
-            <span class="material-icons">{getServiceIcon("internet_speed")}</span>
+            <span class="material-icons">{getServiceIcon('internet_speed')}</span>
             <span class="service-name">Internet Speed</span>
           </div>
           <div class="card-body">
@@ -505,7 +467,7 @@
 
         <div class="status-card">
           <div class="card-header">
-            <span class="material-icons">{getServiceIcon("database")}</span>
+            <span class="material-icons">{getServiceIcon('database')}</span>
             <span class="service-name">Database</span>
           </div>
           <div class="card-body">
@@ -537,7 +499,7 @@
     width: 32px;
     height: 32px;
     background: rgba(0, 0, 0, 0.3);
-    border: 1px solid rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--cui-glass-border);
     clip-path: polygon(
       6px 0%,
       100% 0%,
@@ -552,7 +514,7 @@
 
   .status-checker-compact:hover {
     background: rgba(0, 0, 0, 0.5);
-    border-color: rgba(255, 255, 255, 0.1);
+    border-color: var(--cui-surface-hover);
     transform: scale(1.05);
   }
 
@@ -580,13 +542,13 @@
   .status-tooltip {
     position: fixed;
     min-width: 280px;
-    background: #0a0e14;
-    border: 2px solid #00f3ff;
+    background: var(--cui-surface-1);
+    border: 2px solid var(--cui-primary);
     padding: 0;
     z-index: 10000;
-    font-family: var(--font-mono), "Courier New", monospace;
+    font-family: var(--cui-font-mono), 'Courier New', monospace;
     box-shadow:
-      0 0 20px rgba(0, 243, 255, 0.3),
+      0 0 20px color-mix(in srgb, var(--cui-primary) 30%, transparent),
       0 10px 40px rgba(0, 0, 0, 0.8);
     clip-path: polygon(
       8px 0%,
@@ -603,13 +565,13 @@
     align-items: center;
     gap: 0.5rem;
     padding: 0.75rem 1rem;
-    background: rgba(0, 243, 255, 0.1);
-    border-bottom: 1px solid #00f3ff;
+    background: color-mix(in srgb, var(--cui-primary) 10%, transparent);
+    border-bottom: 1px solid var(--cui-primary);
     font-size: 0.7rem;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.1em;
-    color: #00f3ff;
+    color: var(--cui-primary);
   }
 
   .tooltip-header .material-icons {
@@ -630,28 +592,28 @@
     gap: 0.75rem;
     font-size: 0.75rem;
     padding: 0.5rem;
-    background: rgba(0, 243, 255, 0.03);
-    border-left: 2px solid rgba(0, 243, 255, 0.2);
+    background: color-mix(in srgb, var(--cui-primary) 3%, transparent);
+    border-left: 2px solid color-mix(in srgb, var(--cui-primary) 20%, transparent);
     transition: all 0.2s;
   }
 
   .service-row:hover {
-    background: rgba(0, 243, 255, 0.08);
-    border-left-color: #00f3ff;
+    background: color-mix(in srgb, var(--cui-primary) 8%, transparent);
+    border-left-color: var(--cui-primary);
   }
 
   .service-row .material-icons {
     font-size: 1.1rem;
-    color: #00f3ff;
+    color: var(--cui-primary);
   }
 
   .service-row span:nth-child(2) {
-    color: #fff;
+    color: var(--cui-text-primary);
     font-weight: 600;
   }
 
   .service-status {
-    font-family: var(--font-mono);
+    font-family: var(--cui-font-mono);
     font-size: 0.7rem;
     font-weight: 700;
     text-transform: uppercase;
@@ -703,7 +665,7 @@
 
   .status-card {
     background: rgba(0, 0, 0, 0.2);
-    border: 1px solid rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--cui-glass-border);
     padding: 1rem;
     clip-path: polygon(
       12px 0%,
@@ -718,7 +680,7 @@
 
   .status-card:hover {
     background: rgba(0, 0, 0, 0.3);
-    border-color: rgba(0, 243, 255, 0.2);
+    border-color: color-mix(in srgb, var(--cui-primary) 20%, transparent);
   }
 
   .card-header {
@@ -738,7 +700,7 @@
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.05em;
-    color: #fff;
+    color: var(--cui-text-primary);
   }
 
   .card-body {

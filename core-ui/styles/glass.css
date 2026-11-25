@@ -16,9 +16,9 @@
   overflow: hidden;
 }
 .glass-panel {
-  --glow-color: #00f3ff80;
-  --glow-tint: #00f3ff04;
-  --glow-color-solid: #00f3ff;
+  --glow-color: color-mix(in srgb, var(--cui-primary) 50%, transparent);
+  --glow-tint: color-mix(in srgb, var(--cui-primary) 2%, transparent);
+  --glow-color-solid: var(--cui-primary);
   background: linear-gradient(160deg, var(--glow-tint) 0%, var(--bg-glass) 40%);
   border-top: 1px solid var(--glow-color);
   clip-path: polygon(
@@ -215,9 +215,9 @@
   border-top: 1px solid var(--glow-color);
 }
 .glow-cyan {
-  --glow-color: #00f3ff80;
-  --glow-color-solid: #00f3ff;
-  --glow-tint: #00f3ff05;
+  --glow-color: color-mix(in srgb, var(--cui-primary) 50%, transparent);
+  --glow-color-solid: var(--cui-primary);
+  --glow-tint: var(--cui-primary) 05;
 }
 .glow-green {
   --glow-color: #34d39980;
@@ -258,7 +258,7 @@
   mask-image: radial-gradient(at 50% 35%, #000 25%, #0000 65%);
 }
 .texture-dots {
-  background-image: radial-gradient(#00f3ff08 1px, #0000 1px);
+  background-image: radial-gradient(var(--cui-primary) 08 1px, #0000 1px);
   background-size: 4px 4px;
 }
 .crt-scanlines {
@@ -298,7 +298,12 @@
 .neon-scan-line {
   filter: blur(0.5px);
   pointer-events: none;
-  background: linear-gradient(90deg, #0000, #00f3ff80 30% 70%, #0000);
+  background: linear-gradient(
+    90deg,
+    #0000,
+    color-mix(in srgb, var(--cui-primary) 50%, transparent) 30% 70%,
+    #0000
+  );
   height: 1px;
   position: absolute;
   top: 0;
@@ -318,11 +323,11 @@
   box-shadow: inset 0 2px 6px #0006 !important;
 }
 .inset-input:focus {
-  border-color: #00f3ff4d !important;
+  border-color: var(--cui-primary) 4d !important;
   outline: none !important;
   box-shadow:
     inset 0 2px 6px #0006,
-    0 0 8px #00f3ff1a !important;
+    0 0 8px var(--cui-primary) 1a !important;
 }
 .modal-input {
   border: 1px solid var(--border-glass);

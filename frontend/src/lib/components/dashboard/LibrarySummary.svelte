@@ -97,7 +97,7 @@
   }
 
   .card-library {
-    --card-accent: #a78bfa;
+    --card-accent: var(--cui-accent);
   }
 
   .sc-head {
@@ -108,8 +108,8 @@
     flex-shrink: 0;
     position: relative;
     z-index: 2;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-    background: rgba(255, 255, 255, 0.02);
+    border-bottom: 1px solid var(--cui-glass-border);
+    background: var(--cui-surface-hover);
   }
 
   .sc-icon {
@@ -122,7 +122,7 @@
     font-size: 0.58rem;
     font-weight: 900;
     letter-spacing: 0.16em;
-    color: rgba(255, 255, 255, 0.5);
+    color: var(--cui-text-tertiary);
     font-family: var(--cui-font-mono, monospace);
   }
 
@@ -140,7 +140,7 @@
   .banner-dots {
     position: absolute;
     inset: 0;
-    background-image: radial-gradient(rgba(0, 0, 0, 0.28) 1px, transparent 1px);
+    background-image: radial-gradient(var(--cui-primary) 1px, transparent 1px);
     background-size: 6px 6px;
     pointer-events: none;
   }
@@ -159,8 +159,8 @@
   .purple-banner {
     background: linear-gradient(
       160deg,
-      rgba(167, 139, 250, 0.22) 0%,
-      rgba(120, 80, 220, 0.08) 55%,
+      color-mix(in srgb, var(--cui-accent) 22%, transparent) 0%,
+      color-mix(in srgb, var(--cui-accent) 8%, transparent) 55%,
       transparent 100%
     );
   }
@@ -175,7 +175,7 @@
   .pulse-ring {
     width: 24px;
     height: 24px;
-    border: 2px solid rgba(167, 139, 250, 0.3);
+    border: 2px solid color-mix(in srgb, var(--cui-accent) 30%, transparent);
     border-top-color: var(--card-accent);
     border-radius: 50%;
     animation: spin 0.8s linear infinite;
@@ -243,7 +243,7 @@
 
   .ring-track {
     fill: none;
-    stroke: rgba(255, 255, 255, 0.06);
+    stroke: var(--cui-glass-border);
     stroke-width: 3;
   }
 

@@ -79,7 +79,7 @@
   }
 
   .card-system {
-    --card-accent: #22c55e;
+    --card-accent: var(--cui-success);
   }
 
   .sc-head {
@@ -90,8 +90,8 @@
     flex-shrink: 0;
     position: relative;
     z-index: 2;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-    background: rgba(255, 255, 255, 0.02);
+    border-bottom: 1px solid var(--cui-glass-border);
+    background: var(--cui-surface-hover);
   }
 
   .sc-icon {
@@ -104,7 +104,7 @@
     font-size: 0.58rem;
     font-weight: 900;
     letter-spacing: 0.16em;
-    color: rgba(255, 255, 255, 0.5);
+    color: var(--cui-text-tertiary);
     font-family: var(--cui-font-mono, monospace);
   }
 
@@ -122,7 +122,7 @@
   .banner-dots {
     position: absolute;
     inset: 0;
-    background-image: radial-gradient(rgba(0, 0, 0, 0.28) 1px, transparent 1px);
+    background-image: radial-gradient(var(--cui-primary) 1px, transparent 1px);
     background-size: 6px 6px;
     pointer-events: none;
   }
@@ -141,8 +141,8 @@
   .green-banner {
     background: linear-gradient(
       160deg,
-      rgba(34, 197, 94, 0.2) 0%,
-      rgba(20, 140, 60, 0.07) 55%,
+      color-mix(in srgb, var(--cui-success) 20%, transparent) 0%,
+      color-mix(in srgb, var(--cui-success) 7%, transparent) 55%,
       transparent 100%
     );
   }
@@ -157,7 +157,7 @@
   .pulse-ring {
     width: 24px;
     height: 24px;
-    border: 2px solid rgba(34, 197, 94, 0.3);
+    border: 2px solid color-mix(in srgb, var(--cui-success) 30%, transparent);
     border-top-color: var(--card-accent);
     border-radius: 50%;
     animation: spin 0.8s linear infinite;
@@ -207,7 +207,7 @@
   }
 
   .health-node.online .node-icon-wrap img {
-    filter: drop-shadow(0 0 8px rgba(0, 243, 255, 0.4));
+    filter: drop-shadow(0 0 8px color-mix(in srgb, var(--cui-primary) 40%, transparent));
   }
 
   .health-node:hover .node-icon-wrap img {
@@ -221,24 +221,24 @@
     width: 10px;
     height: 10px;
     border-radius: 50%;
-    background: #ef4444;
+    background: var(--cui-danger);
     border: 2px solid var(--cui-glass, rgba(8, 10, 15, 0.8));
-    box-shadow: 0 0 5px rgba(239, 68, 68, 0.4);
+    box-shadow: 0 0 5px color-mix(in srgb, var(--cui-danger) 40%, transparent);
   }
 
   .health-node.online .pulse-dot {
-    background: #22c55e;
-    box-shadow: 0 0 8px rgba(34, 197, 94, 0.6);
+    background: var(--cui-success);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--cui-success) 60%, transparent);
     animation: pulse-glow 2s ease-in-out infinite;
   }
 
   @keyframes pulse-glow {
     0%,
     100% {
-      box-shadow: 0 0 4px rgba(34, 197, 94, 0.3);
+      box-shadow: 0 0 4px color-mix(in srgb, var(--cui-success) 30%, transparent);
     }
     50% {
-      box-shadow: 0 0 14px rgba(34, 197, 94, 0.8);
+      box-shadow: 0 0 14px color-mix(in srgb, var(--cui-success) 80%, transparent);
     }
   }
 
@@ -246,11 +246,11 @@
     font-size: 0.55rem;
     font-weight: 900;
     letter-spacing: 0.1em;
-    color: #ef4444;
+    color: var(--cui-danger);
     font-family: var(--cui-font-mono, monospace);
   }
 
   .health-node.online .node-label {
-    color: #22c55e;
+    color: var(--cui-success);
   }
 </style>

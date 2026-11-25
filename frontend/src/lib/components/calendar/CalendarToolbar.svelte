@@ -1,10 +1,10 @@
 <script lang="ts">
   interface Props {
-    viewMode: "week" | "month";
+    viewMode: 'week' | 'month';
     totalEpisodes: number;
     acquiredCount: number;
     rangeLabel: string;
-    onSwitchView: (mode: "week" | "month") => void;
+    onSwitchView: (mode: 'week' | 'month') => void;
     onPrevious: () => void;
     onToday: () => void;
     onNext: () => void;
@@ -25,17 +25,11 @@
 <div class="cal-toolbar">
   <div class="cal-toolbar-left">
     <div class="view-toggle">
-      <button
-        class:active={viewMode === "week"}
-        onclick={() => onSwitchView("week")}
-      >
+      <button class:active={viewMode === 'week'} onclick={() => onSwitchView('week')}>
         <span class="material-icons">view_week</span>
         <span>Week</span>
       </button>
-      <button
-        class:active={viewMode === "month"}
-        onclick={() => onSwitchView("month")}
-      >
+      <button class:active={viewMode === 'month'} onclick={() => onSwitchView('month')}>
         <span class="material-icons">calendar_view_month</span>
         <span>Month</span>
       </button>
@@ -43,13 +37,11 @@
 
     <div class="range-controls" aria-label="Calendar range">
       <button onclick={onPrevious} aria-label="Previous range"
-        ><span class="material-icons">chevron_left</span><span>Previous</span
-        ></button
+        ><span class="material-icons">chevron_left</span><span>Previous</span></button
       >
       <button class="today-button" onclick={onToday}>Today</button>
       <button onclick={onNext} aria-label="Next range"
-        ><span>Next</span><span class="material-icons">chevron_right</span
-        ></button
+        ><span>Next</span><span class="material-icons">chevron_right</span></button
       >
     </div>
 
@@ -61,9 +53,7 @@
       <span class="csl">EPISODES</span><span class="csv">{totalEpisodes}</span>
     </div>
     <div class="cal-stat">
-      <span class="csl">ACQUIRED</span><span class="csv acquired"
-        >{acquiredCount}</span
-      >
+      <span class="csl">ACQUIRED</span><span class="csv acquired">{acquiredCount}</span>
     </div>
     <div class="cal-stat">
       <span class="csl">PENDING</span><span class="csv pending"
@@ -79,7 +69,7 @@
     justify-content: space-between;
     align-items: center;
     padding: 1rem 1.5rem;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    border-bottom: 1px solid var(--cui-glass-border);
     flex-shrink: 0;
     gap: 1rem;
     flex-wrap: wrap;
@@ -106,8 +96,8 @@
     gap: 0.4rem;
     min-height: 44px;
     padding: 0.5rem 0.75rem;
-    background: rgba(255, 255, 255, 0.02);
-    border: 1px solid rgba(255, 255, 255, 0.05);
+    background: var(--cui-surface-hover);
+    border: 1px solid var(--cui-glass-border);
     color: var(--text-muted);
     font-size: 0.65rem;
     font-weight: 800;
@@ -125,15 +115,15 @@
 
   .view-toggle button.active,
   .today-button {
-    background: rgba(52, 211, 153, 0.1) !important;
-    border-color: rgba(52, 211, 153, 0.3) !important;
-    color: #34d399 !important;
+    background: color-mix(in srgb, var(--cui-secondary) 10%, transparent) !important;
+    border-color: color-mix(in srgb, var(--cui-secondary) 30%, transparent) !important;
+    color: var(--cui-secondary) !important;
   }
 
   .view-toggle button:hover:not(.active),
   .range-controls button:hover {
-    background: rgba(255, 255, 255, 0.04);
-    color: #fff;
+    background: var(--cui-surface-active);
+    color: var(--cui-text-primary);
   }
 
   .view-toggle button:focus-visible,
@@ -167,10 +157,10 @@
     font-family: var(--font-mono, monospace);
   }
   .csv.acquired {
-    color: #34d399;
+    color: var(--cui-secondary);
   }
   .csv.pending {
-    color: #fbbf24;
+    color: var(--cui-warning);
   }
 
   @media (max-width: 768px) {

@@ -21,6 +21,16 @@
   let validationError = $state('');
   let downloadPathError = $state('');
 
+  // Lucian #042: panes slide in from the direction of travel.
+  let direction = $state(1);
+  let lastStep = 0;
+  $effect(() => {
+    if (currentStep !== lastStep) {
+      direction = currentStep > lastStep ? 1 : -1;
+      lastStep = currentStep;
+    }
+  });
+
   const steps: SetupStep[] = [
     { id: 0, title: 'Welcome', label: 'INIT' },
     { id: 1, title: 'FShare', label: 'AUTH' },
@@ -94,44 +104,48 @@
 </script>
 
 <div class="setup-viewport" class:visible={!ui.showIntro}>
-  <SetupProgressTracker {steps} {currentStep} />
+  <SetupProgressTracker {steps} {currentStep} onStepClick={(step) => setupStore.goToStep(step)} />
 
-  <div class="setup-panel">
-    {#if currentStep === 0}
-      <SetupWelcomeStep onNext={() => setupStore.nextStep()} />
-    {/if}
-    {#if currentStep === 1}
-      <SetupFshareStep
-        {isLoading}
-        {emailError}
-        {passwordError}
-        {validationError}
-        onBack={() => setupStore.prevStep()}
-        onNext={handleFshareNext}
-      />
-    {/if}
-    {#if currentStep === 2}
-      <SetupDownloadsStep
-        {downloadPathError}
-        onBack={() => setupStore.prevStep()}
-        onNext={handleDownloadsNext}
-      />
-    {/if}
-    {#if currentStep === 3}
-      <SetupIntegrationsStep
-        {isLoading}
-        onBack={() => setupStore.prevStep()}
-        onSkip={() => setupStore.nextStep()}
-        onNext={handleIntegrationsNext}
-      />
-    {/if}
-    {#if currentStep === 4}
-      <SetupReviewStep
-        {isLoading}
-        onBack={() => setupStore.prevStep()}
-        onComplete={handleComplete}
-      />
-    {/if}
+  <div class="setup-panel" aria-live="polite">
+    {#key currentStep}
+      <div class="u042-pane" style="--d: {direction}">
+        {#if currentStep === 0}
+          <SetupWelcomeStep onNext={() => setupStore.nextStep()} />
+        {/if}
+        {#if currentStep === 1}
+          <SetupFshareStep
+            {isLoading}
+            {emailError}
+            {passwordError}
+            {validationError}
+            onBack={() => setupStore.prevStep()}
+            onNext={handleFshareNext}
+          />
+        {/if}
+        {#if currentStep === 2}
+          <SetupDownloadsStep
+            {downloadPathError}
+            onBack={() => setupStore.prevStep()}
+            onNext={handleDownloadsNext}
+          />
+        {/if}
+        {#if currentStep === 3}
+          <SetupIntegrationsStep
+            {isLoading}
+            onBack={() => setupStore.prevStep()}
+            onSkip={() => setupStore.nextStep()}
+            onNext={handleIntegrationsNext}
+          />
+        {/if}
+        {#if currentStep === 4}
+          <SetupReviewStep
+            {isLoading}
+            onBack={() => setupStore.prevStep()}
+            onComplete={handleComplete}
+          />
+        {/if}
+      </div>
+    {/key}
   </div>
 </div>
 
@@ -180,6 +194,28 @@
   .setup-panel::-webkit-scrollbar-thumb {
     background: var(--cui-glass-border);
     border-radius: var(--cui-radius-sm);
+  }
+
+  /* Lucian #042: pane slides in from the direction of travel */
+  .u042-pane {
+    animation: u042-in 0.6s cubic-bezier(0.3, 1.3, 0.45, 1) both;
+  }
+
+  @keyframes u042-in {
+    from {
+      opacity: 0;
+      transform: translateX(calc(var(--d, 1) * 24px));
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .u042-pane {
+      animation: none;
+    }
   }
 
   @media (max-width: 768px) {

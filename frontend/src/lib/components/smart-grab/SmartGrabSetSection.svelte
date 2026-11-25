@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { Badge } from "@media-set/core-ui";
-  import SmartGrabSetCard from "./SmartGrabSetCard.svelte";
-  import type { SmartGrabSet } from "./smartGrabUtils";
+  import { Badge } from '@media-set/core-ui';
+  import SmartGrabSetCard from './SmartGrabSetCard.svelte';
+  import type { SmartGrabSet } from './smartGrabUtils';
 
   interface Props {
     title: string;
@@ -29,7 +29,7 @@
     isGrabbing,
     downloadedCount = 0,
     badgeText,
-    badgeVariant = "info",
+    badgeVariant = 'info',
     onToggle,
     onToggleSet,
     onGrabSet,
@@ -47,7 +47,7 @@
     </div>
     <div class="section-right">
       <span class="section-meta">{meta}</span>
-      <span class="material-icons chevron">{expanded ? "expand_less" : "expand_more"}</span>
+      <span class="material-icons chevron">{expanded ? 'expand_less' : 'expand_more'}</span>
     </div>
   </button>
   {#if expanded}
@@ -61,7 +61,11 @@
             expanded={expandedSetId === set.id}
             {isGrabbing}
             {downloadedCount}
-            badgeVariant={title === "BY QUALITY" ? "quality" : title === "BY RELEASE GROUP" ? "source" : "purple"}
+            badgeVariant={title === 'BY QUALITY'
+              ? 'quality'
+              : title === 'BY RELEASE GROUP'
+                ? 'source'
+                : 'purple'}
             onToggleFiles={() => onToggleSet(set.id)}
             onGrab={() => onGrabSet(set)}
           />
@@ -74,11 +78,11 @@
 <style>
   .grab-section {
     background: #ffffff05;
-    border: 1px solid rgba(255,255,255,.06);
+    border: 1px solid rgba(255, 255, 255, 0.06);
     border-radius: 12px;
     margin-bottom: 12px;
     overflow: hidden;
-    transition: all .2s;
+    transition: all 0.2s;
   }
 
   .grab-section.expanded {
@@ -96,7 +100,7 @@
     align-items: center;
     cursor: pointer;
     color: #fff;
-    transition: background .2s;
+    transition: background 0.2s;
   }
 
   .section-header:hover {
@@ -104,7 +108,7 @@
   }
 
   .section-header:focus-visible {
-    outline: 2px solid var(--color-primary,#00f3ff);
+    outline: 2px solid var(--color-primary, var(--cui-primary));
     outline-offset: -2px;
   }
 
@@ -123,7 +127,7 @@
   .section-title {
     font-size: 13px;
     font-weight: 700;
-    letter-spacing: .5px;
+    letter-spacing: 0.5px;
     color: #ffffffe6;
   }
 
@@ -144,16 +148,16 @@
     padding: 1rem;
     text-align: center;
     color: #ffffff73;
-    font-size: .78rem;
+    font-size: 0.78rem;
   }
 
-  @media (max-width:768px) {
+  @media (max-width: 768px) {
     .section-header {
       min-height: 48px;
-      padding: .75rem;
+      padding: 0.75rem;
     }
     .section-title {
-      font-size: .75rem;
+      font-size: 0.75rem;
     }
   }
 </style>

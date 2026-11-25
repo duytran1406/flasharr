@@ -134,7 +134,7 @@
   .pulse-ring {
     width: 24px;
     height: 24px;
-    border: 2px solid rgba(0, 243, 255, 0.3);
+    border: 2px solid color-mix(in srgb, var(--cui-primary) 30%, transparent);
     border-top-color: var(--cui-primary);
     border-radius: 50%;
     animation: spin 0.8s linear infinite;
@@ -151,7 +151,7 @@
     align-items: center;
     gap: 0.5rem;
     padding: 0.5rem;
-    background: rgba(255, 255, 255, 0.02);
+    background: var(--cui-surface-hover);
     border-radius: var(--cui-radius-sm, 8px);
   }
 
@@ -173,7 +173,7 @@
 
   .queue-progress-bar {
     height: 4px;
-    background: rgba(255, 255, 255, 0.1);
+    background: var(--cui-surface-active);
     border-radius: 2px;
     overflow: hidden;
   }

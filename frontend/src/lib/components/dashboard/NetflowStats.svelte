@@ -1,5 +1,5 @@
 <script lang="ts">
-  import SpeedGraph from "../SpeedGraph.svelte";
+  import SpeedGraph from '../SpeedGraph.svelte';
 
   interface Props {
     speedHistory: number[];
@@ -9,20 +9,15 @@
     currentSpeedUnit: string;
   }
 
-  let {
-    speedHistory,
-    sessionPeak,
-    sessionTotalBytes,
-    currentSpeedValue,
-    currentSpeedUnit,
-  }: Props = $props();
+  let { speedHistory, sessionPeak, sessionTotalBytes, currentSpeedValue, currentSpeedUnit }: Props =
+    $props();
 
   function formatBytes(bytes: number): string {
-    if (bytes === 0) return "0 B";
+    if (bytes === 0) return '0 B';
     const k = 1024;
-    const sizes = ["B", "KB", "MB", "GB", "TB"];
+    const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
     const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + " " + sizes[i];
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
   }
 </script>
 
@@ -58,7 +53,7 @@
   </div>
 
   <div class="chart-wrapper">
-    <SpeedGraph data={speedHistory} labels={new Array(30).fill("")} />
+    <SpeedGraph data={speedHistory} labels={new Array(30).fill('')} />
   </div>
 </section>
 
@@ -145,10 +140,10 @@
     display: flex;
     align-items: center;
     gap: 1.25rem;
-    background: rgba(255, 255, 255, 0.02);
+    background: var(--cui-surface-hover);
     padding: 0.5rem 1rem;
     border-radius: 6px;
-    border: 1px solid rgba(255, 255, 255, 0.03);
+    border: 1px solid var(--cui-glass-border);
   }
 
   .sub-item {
@@ -180,7 +175,7 @@
   .sub-separator {
     width: 1px;
     height: 20px;
-    background: rgba(255, 255, 255, 0.1);
+    background: var(--cui-surface-active);
   }
 
   .chart-wrapper {

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, Modal } from "@media-set/core-ui";
+  import { Button, Modal } from '@media-set/core-ui';
 
   interface Props {
     open: boolean;
@@ -15,11 +15,11 @@
   const indexer = $derived(file?.indexer ?? file?.origin_indexer ?? file?.originIndexer);
 
   function formatSize(bytes: number): string {
-    if (!bytes) return "0 B";
+    if (!bytes) return '0 B';
     const k = 1024;
-    const units = ["B", "KB", "MB", "GB", "TB"];
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
     const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + " " + units[i];
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + units[i];
   }
 
   async function copyHash() {
@@ -31,7 +31,7 @@
 
   function magnetLink(): string | undefined {
     if (!infoHash) return;
-    const displayName = file?.name ? `&dn=${encodeURIComponent(file.name)}` : "";
+    const displayName = file?.name ? `&dn=${encodeURIComponent(file.name)}` : '';
     return `magnet:?xt=urn:btih:${infoHash}${displayName}`;
   }
 </script>
@@ -73,18 +73,23 @@
             <Button
               size="sm"
               variant="ghost"
-              icon={hashCopied ? "check" : "content_copy"}
+              icon={hashCopied ? 'check' : 'content_copy'}
               onclick={copyHash}
-              title={hashCopied ? "Hash copied" : "Copy hash"}
+              title={hashCopied ? 'Hash copied' : 'Copy hash'}
             >
-              <span class="sr-only">{hashCopied ? "Hash copied" : "Copy hash"}</span>
+              <span class="sr-only">{hashCopied ? 'Hash copied' : 'Copy hash'}</span>
             </Button>
           </div>
         </div>
         {#if magnetLink()}
           <div class="detail-row">
             <span class="label">Magnet</span>
-            <a class="magnet-link value mono" href={magnetLink()} target="_blank" rel="noopener noreferrer">magnet link</a>
+            <a
+              class="magnet-link value mono"
+              href={magnetLink()}
+              target="_blank"
+              rel="noopener noreferrer">magnet link</a
+            >
           </div>
         {/if}
       {/if}
@@ -106,16 +111,16 @@
 
 <style>
   .modal-icon {
-    color: var(--color-primary,#00f3ff);
+    color: var(--color-primary, var(--cui-primary));
     font-size: 1.2rem;
   }
 
   .modal-title {
     margin: 0;
-    font-size: .95rem;
+    font-size: 0.95rem;
     font-weight: 800;
     text-transform: uppercase;
-    letter-spacing: .06em;
+    letter-spacing: 0.06em;
     color: #fff;
   }
 
@@ -136,14 +141,14 @@
   .modal-actions {
     display: flex;
     justify-content: flex-end;
-    gap: .6rem;
+    gap: 0.6rem;
     padding-bottom: env(safe-area-inset-bottom);
   }
 
   .detail-body {
     display: flex;
     flex-direction: column;
-    gap: .65rem;
+    gap: 0.65rem;
   }
 
   .detail-row {
@@ -155,48 +160,48 @@
   .label {
     width: 90px;
     flex-shrink: 0;
-    font-size: .7rem;
+    font-size: 0.7rem;
     font-weight: 700;
     color: #64748b;
     text-transform: uppercase;
-    letter-spacing: .05em;
-    padding-top: .1rem;
+    letter-spacing: 0.05em;
+    padding-top: 0.1rem;
   }
 
   .value {
     flex: 1;
-    font-size: .82rem;
+    font-size: 0.82rem;
     color: #ffffffd9;
     word-break: break-all;
   }
 
   .mono {
     font-family: var(--font-mono);
-    font-size: .72rem;
+    font-size: 0.72rem;
   }
 
   .hash {
-    font-size: .65rem;
+    font-size: 0.65rem;
     color: #ffffff80;
   }
 
   .hash-row {
     display: flex;
     align-items: center;
-    gap: .5rem;
+    gap: 0.5rem;
     flex: 1;
   }
 
   .magnet-link {
-    color: var(--color-primary,#00f3ff);
-    font-size: .72rem;
+    color: var(--color-primary, var(--cui-primary));
+    font-size: 0.72rem;
     font-family: var(--font-mono);
   }
 
-  @media (max-width:720px) {
+  @media (max-width: 720px) {
     .detail-row {
       flex-direction: column;
-      gap: .35rem;
+      gap: 0.35rem;
     }
     .label {
       width: auto;

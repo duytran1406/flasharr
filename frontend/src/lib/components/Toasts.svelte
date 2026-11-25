@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { toasts } from "$lib/stores/toasts";
-  import { animePop, animeFade } from "$lib/animations";
+  import { toasts } from '$lib/stores/toasts';
+  import { animePop, animeFade } from '$lib/animations';
 
   // Subscribe to toasts store
   let toastList = $derived($toasts);
@@ -10,18 +10,18 @@
   {#each toastList as toast (toast.id)}
     <div
       class="toast-terminal toast-{toast.type}"
-      role={toast.type === "error" ? "alert" : "status"}
-      aria-live={toast.type === "error" ? "assertive" : "polite"}
+      role={toast.type === 'error' ? 'alert' : 'status'}
+      aria-live={toast.type === 'error' ? 'assertive' : 'polite'}
       in:animePop={{ duration: 400, scale: 0.9 }}
       out:animeFade={{ duration: 200 }}
     >
       <div class="toast-header">
         <div class="toast-icon">
-          {#if toast.type === "success"}
+          {#if toast.type === 'success'}
             <span class="material-icons">check_circle</span>
-          {:else if toast.type === "error"}
+          {:else if toast.type === 'error'}
             <span class="material-icons">error</span>
-          {:else if toast.type === "warning"}
+          {:else if toast.type === 'warning'}
             <span class="material-icons">warning</span>
           {:else}
             <span class="material-icons">info</span>
@@ -56,32 +56,29 @@
   }
 
   .toast-terminal {
-    background: rgba(13, 17, 23, 0.95);
-    backdrop-filter: blur(10px);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-left: 3px solid;
-    border-radius: 8px;
+    background: var(--cui-glass-heavy);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: 0;
     overflow: hidden;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+    box-shadow: var(--cui-shadow-glass);
     pointer-events: auto;
-    font-family: "JetBrains Mono", "Fira Code", monospace;
+    font-family: var(--cui-font-mono);
     min-width: 350px;
     position: relative;
+    transition: border-color var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
-  /* Halftone dot bleed from left border */
+  /* Halftone dot bleed — masked to left edge, uses severity color */
   .toast-terminal::before {
-    content: "";
+    content: '';
     position: absolute;
     top: -5px;
     bottom: -5px;
     left: -20px;
     width: 80px;
-    background-image: radial-gradient(
-      circle,
-      var(--toast-color, #00d4ff) 0.8px,
-      transparent 0.8px
-    );
+    background-image: radial-gradient(circle, var(--toast-color) 0.8px, transparent 0.8px);
     background-size: 5px 5px;
     opacity: 0.12;
     pointer-events: none;
@@ -105,9 +102,11 @@
     align-items: center;
     gap: 0.5rem;
     padding: 0.75rem 1rem;
-    background: rgba(255, 255, 255, 0.03);
-    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    background: var(--cui-surface-hover);
+    border-bottom: 1px solid var(--cui-glass-border);
     font-size: 0.75rem;
+    position: relative;
+    z-index: 1;
   }
 
   .toast-icon {
@@ -121,7 +120,7 @@
   }
 
   .toast-timestamp {
-    color: #7d8590;
+    color: var(--cui-text-tertiary);
     font-size: 0.7rem;
   }
 
@@ -135,21 +134,26 @@
     margin-left: auto;
     background: none;
     border: none;
-    color: rgba(255, 255, 255, 0.5);
+    color: var(--cui-text-tertiary);
     cursor: pointer;
     width: var(--cui-touch-min, 44px);
     height: var(--cui-touch-min, 44px);
     padding: 0;
-    border-radius: var(--cui-radius-md, 4px);
-    transition: all 0.2s;
+    border-radius: 0;
+    transition: all var(--cui-duration-fast) var(--cui-ease-standard);
     display: flex;
     align-items: center;
     justify-content: center;
   }
 
   .toast-close:hover {
-    background: rgba(255, 255, 255, 0.1);
-    color: #fff;
+    background: var(--cui-surface-active);
+    color: var(--cui-text-primary);
+  }
+
+  .toast-close:focus-visible {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: -2px;
   }
 
   .toast-close .material-icons {
@@ -158,64 +162,54 @@
 
   .toast-message {
     padding: 0.875rem 1rem;
-    color: #c9d1d9;
+    color: var(--cui-text-primary);
     font-size: 0.8rem;
     line-height: 1.5;
     white-space: pre-line;
     word-break: break-word;
+    position: relative;
+    z-index: 1;
   }
 
-  /* Toast Type Specific Styles */
+  /* Severity colors — full border tint + icon + level text */
   .toast-success {
-    border-left-color: #00ffa3;
-    --toast-color: #00ffa3;
+    border-color: color-mix(in srgb, var(--cui-secondary) 40%, var(--cui-glass-border));
+    --toast-color: var(--cui-secondary);
   }
 
-  .toast-success .toast-icon .material-icons {
-    color: #00ffa3;
-  }
-
+  .toast-success .toast-icon .material-icons,
   .toast-success .toast-level {
-    color: #00ffa3;
+    color: var(--cui-secondary);
   }
 
   .toast-error {
-    border-left-color: #ff5252;
-    --toast-color: #ff5252;
+    border-color: color-mix(in srgb, var(--cui-danger) 40%, var(--cui-glass-border));
+    --toast-color: var(--cui-danger);
   }
 
-  .toast-error .toast-icon .material-icons {
-    color: #ff5252;
-  }
-
+  .toast-error .toast-icon .material-icons,
   .toast-error .toast-level {
-    color: #ff5252;
+    color: var(--cui-danger);
   }
 
   .toast-warning {
-    border-left-color: #ffd700;
-    --toast-color: #ffd700;
+    border-color: color-mix(in srgb, var(--cui-warning) 40%, var(--cui-glass-border));
+    --toast-color: var(--cui-warning);
   }
 
-  .toast-warning .toast-icon .material-icons {
-    color: #ffd700;
-  }
-
+  .toast-warning .toast-icon .material-icons,
   .toast-warning .toast-level {
-    color: #ffd700;
+    color: var(--cui-warning);
   }
 
   .toast-info {
-    border-left-color: #00d4ff;
-    --toast-color: #00d4ff;
+    border-color: color-mix(in srgb, var(--cui-primary) 40%, var(--cui-glass-border));
+    --toast-color: var(--cui-primary);
   }
 
-  .toast-info .toast-icon .material-icons {
-    color: #00d4ff;
-  }
-
+  .toast-info .toast-icon .material-icons,
   .toast-info .toast-level {
-    color: #00d4ff;
+    color: var(--cui-primary);
   }
 
   /* Mobile Responsive */
@@ -243,6 +237,12 @@
 
     .toast-timestamp {
       display: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .toast-terminal {
+      transition: none;
     }
   }
 </style>

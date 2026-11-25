@@ -146,7 +146,7 @@
   }
 
   .modal-icon {
-    color: var(--color-primary, #00f3ff);
+    color: var(--color-primary, var(--cui-primary));
     font-size: 1.3rem;
   }
 
@@ -236,16 +236,16 @@
     justify-content: center;
     gap: 0.3rem;
     min-height: 88px;
-    border: 1px dashed rgba(0, 243, 255, 0.28);
-    background: #00f3ff0a;
+    border: 1px dashed color-mix(in srgb, var(--cui-primary) 28%, transparent);
+    background: var(--cui-primary) 0a;
     color: #cbd5e1;
     border-radius: 12px;
     cursor: pointer;
   }
 
   .dropzone.dragging {
-    border-color: #00f3ff;
-    background: #00f3ff1f;
+    border-color: var(--cui-primary);
+    background: var(--cui-primary) 1f;
   }
 
   .close-btn {
@@ -261,13 +261,13 @@
   }
 
   .close-btn:hover {
-    color: var(--color-primary, #00f3ff);
+    color: var(--color-primary, var(--cui-primary));
   }
 
   input,
   textarea {
     background: #00000047;
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    border: 1px solid var(--cui-glass-border);
     border-radius: 10px;
     color: #fff;
     padding: 0.55rem 0.75rem;

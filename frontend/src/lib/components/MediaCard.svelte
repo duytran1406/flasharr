@@ -89,19 +89,19 @@
 
   function movieStatusColor(): string {
     const status = movieStatus();
-    if (status === "downloading") return "#a855f7";
-    if (status === "downloaded_monitored") return "#22c55e";
-    if (status === "missing_monitored") return "#ef4444";
-    return "#f59e0b";
+    if (status === "downloading") return "var(--cui-accent)";
+    if (status === "downloaded_monitored") return "var(--cui-success)";
+    if (status === "missing_monitored") return "var(--cui-danger)";
+    return "var(--cui-warning)";
   }
 
   function seriesStatusColor(): string {
     const status = seriesStatus();
-    if (status === "downloading") return "#a855f7";
+    if (status === "downloading") return "var(--cui-accent)";
     if (status === "continuing_full") return "#06b6d4";
-    if (status === "monitored_incomplete") return "#ef4444";
-    if (status === "ended") return "#22c55e";
-    return "#f59e0b";
+    if (status === "monitored_incomplete") return "var(--cui-danger)";
+    if (status === "ended") return "var(--cui-success)";
+    return "var(--cui-warning)";
   }
 
   function statusColor(): string {
@@ -395,14 +395,36 @@
     aspect-ratio: 2/3;
     border-radius: 10px;
     overflow: hidden;
-    background: #ffffff0d;
+    background: var(--cui-surface-hover);
+    border: 1px solid var(--cui-glass-border);
     box-shadow: 0 4px 12px #0006, 0 1px 3px #0000004d;
-    transition: transform .22s cubic-bezier(.16, 1, .3, 1), box-shadow .22s cubic-bezier(.16, 1, .3, 1);
+    transition: transform .22s var(--cui-ease-emphasized), box-shadow .22s var(--cui-ease-emphasized), border-color .22s var(--cui-ease-emphasized);
     will-change: transform;
   }
+
+  /* Halftone bleed on hover — one authored reveal, not a decoration everywhere */
+  .poster-wrap::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
+    background-size: 8px 8px;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 2;
+    mask-image: linear-gradient(to top, black 0%, transparent 65%);
+    -webkit-mask-image: linear-gradient(to top, black 0%, transparent 65%);
+    transition: opacity var(--cui-duration-base) var(--cui-ease-standard);
+  }
+
   .media-card.poster-card:hover .poster-wrap {
     transform: translateY(-5px) scale(1.02);
-    box-shadow: 0 16px 32px #0000008c, 0 4px 8px #00000059;
+    border-color: color-mix(in srgb, var(--cui-primary) 40%, transparent);
+    box-shadow: 0 16px 32px #0000008c, 0 4px 8px var(--cui-glass), var(--cui-glow-primary);
+  }
+
+  .media-card.poster-card:hover .poster-wrap::after {
+    opacity: 0.06;
   }
   .media-card.poster-card:hover .poster {
     filter: brightness(1.08);
@@ -415,7 +437,7 @@
     height: 4px;
     z-index: 3;
     overflow: visible;
-    box-shadow: 0 1px 6px #00000059;
+    box-shadow: 0 1px 6px var(--cui-glass);
   }
   .library-status-bar:before {
     content: "";
@@ -446,27 +468,27 @@
         #60a5fae6,
         #93c5fdd9) !important;
   }
-  .library-status-bar[style*="#f59e0b"] {
+  .library-status-bar[style*="var(--cui-warning)"] {
     background:
       linear-gradient(
         135deg,
-        #f59e0bf2,
-        #fbbf24e6,
+        color-mix(in srgb, var(--cui-warning) 95%, transparent),
+        color-mix(in srgb, var(--cui-warning) 90%, transparent),
         #fde047d9) !important;
   }
-  .library-status-bar[style*="#ef4444"] {
+  .library-status-bar[style*="var(--cui-danger)"] {
     background:
       linear-gradient(
         135deg,
-        #ef4444f2,
+        color-mix(in srgb, var(--cui-danger) 95%, transparent),
         #f87171e6,
         #fca5a5d9) !important;
   }
-  .library-status-bar[style*="#22c55e"] {
+  .library-status-bar[style*="var(--cui-success)"] {
     background:
       linear-gradient(
         135deg,
-        #22c55ef2,
+        color-mix(in srgb, var(--cui-success) 95%, transparent),
         #4ade80e6,
         #86efacd9) !important;
   }
@@ -490,7 +512,7 @@
     align-items: center;
     justify-content: center;
     color: var(--text-muted);
-    background: #ffffff0a;
+    background: var(--cui-surface-hover);
     width: 100%;
     height: 100%;
   }
@@ -532,7 +554,7 @@
   }
   .scrim-meta {
     font-size: .6rem;
-    color: #ffffff8c;
+    color: var(--cui-text-tertiary);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -555,7 +577,7 @@
     background: #0f172ab8;
     border-radius: 999px;
     overflow: hidden;
-    box-shadow: inset 0 0 0 1px #ffffff0d;
+    box-shadow: inset 0 0 0 1px var(--cui-surface-hover);
   }
   .series-top-progress-fill,
   .scrim-progress-fill {
@@ -566,7 +588,7 @@
   .series-top-progress-count {
     font-size: .58rem;
     font-weight: 800;
-    color: #ffffffd9;
+    color: var(--cui-text-primary);
     font-family: var(--font-mono, monospace);
     white-space: nowrap;
     line-height: 1;
@@ -582,7 +604,7 @@
   .scrim-ep-count {
     font-size: .5rem;
     font-weight: 700;
-    color: #ffffffa6;
+    color: var(--cui-text-secondary);
     font-family: var(--font-mono, monospace);
     white-space: nowrap;
     flex-shrink: 0;
@@ -597,8 +619,8 @@
     max-width: 100%;
     min-width: 0;
     box-sizing: border-box;
-    background: #ffffff05;
-    border: 1px solid rgba(255, 255, 255, .05);
+    background: var(--cui-text-primary)fff05;
+    border: 1px solid var(--cui-glass-border);
     border-radius: 8px;
     overflow: hidden;
     transition:
@@ -608,8 +630,8 @@
   }
   .media-card.list-view:hover {
     transform: translate(4px);
-    background: #ffffff0a;
-    border-color: #ffffff1a;
+    background: var(--cui-surface-hover);
+    border-color: var(--cui-glass-border);
   }
   .list-poster-wrap {
     width: 56px;
@@ -617,7 +639,7 @@
     border-radius: 6px;
     overflow: hidden;
     flex-shrink: 0;
-    background: #ffffff0d;
+    background: var(--cui-surface-hover);
   }
   .list-poster-wrap .poster {
     width: 100%;
@@ -687,9 +709,9 @@
     white-space: nowrap;
   }
   .indicator-badge.missing {
-    color: #fbbf24;
-    background: #fbbf241f;
-    border-color: #fbbf2459;
+    color: var(--cui-warning);
+    background: color-mix(in srgb, var(--cui-warning) 12%, transparent);
+    border-color: color-mix(in srgb, var(--cui-warning) 35%, transparent);
   }
   .indicator-badge.monitored {
     color: #93c5fd;
@@ -701,7 +723,7 @@
     max-width: 100%;
     height: 3px;
     border-radius: 999px;
-    background: #ffffff24;
+    background: var(--cui-glass-border);
     overflow: hidden;
     flex-shrink: 0;
   }

@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { onMount, untrack } from "svelte";
-  import { fetchCalendar, type CalendarEntry } from "$lib/stores/arr";
-  import { toasts } from "$lib/stores/toasts";
+  import { onMount, untrack } from 'svelte';
+  import { fetchCalendar, type CalendarEntry } from '$lib/stores/arr';
+  import { toasts } from '$lib/stores/toasts';
 
   interface Props {
     compact?: boolean;
@@ -21,11 +21,10 @@
           const calendar = await fetchCalendar(14);
           entries = calendar.sort(
             (a, b) =>
-              new Date(a.airDateUtc || "").getTime() -
-              new Date(b.airDateUtc || "").getTime(),
+              new Date(a.airDateUtc || '').getTime() - new Date(b.airDateUtc || '').getTime(),
           );
         } catch (e: any) {
-          console.error("Failed to load Calendar:", e);
+          console.error('Failed to load Calendar:', e);
           toasts.error(`Calendar Error: ${e.message}`);
         } finally {
           loading = false;
@@ -41,12 +40,12 @@
     const groups: Record<string, CalendarEntry[]> = {};
     for (const entry of entries) {
       const date = entry.airDateUtc
-        ? new Date(entry.airDateUtc).toLocaleDateString("en-US", {
-            weekday: "short",
-            month: "short",
-            day: "numeric",
+        ? new Date(entry.airDateUtc).toLocaleDateString('en-US', {
+            weekday: 'short',
+            month: 'short',
+            day: 'numeric',
           })
-        : "Unknown";
+        : 'Unknown';
       if (!groups[date]) groups[date] = [];
       groups[date].push(entry);
     }
@@ -54,7 +53,7 @@
   });
 
   function formatEpCode(s: number, e: number): string {
-    return `S${String(s).padStart(2, "0")}E${String(e).padStart(2, "0")}`;
+    return `S${String(s).padStart(2, '0')}E${String(e).padStart(2, '0')}`;
   }
 
   function isToday(dateStr?: string): boolean {
@@ -76,17 +75,17 @@
     // Extract the first entry date for comparison
     const firstEntry = entries.find((e) => {
       const d = e.airDateUtc
-        ? new Date(e.airDateUtc).toLocaleDateString("en-US", {
-            weekday: "short",
-            month: "short",
-            day: "numeric",
+        ? new Date(e.airDateUtc).toLocaleDateString('en-US', {
+            weekday: 'short',
+            month: 'short',
+            day: 'numeric',
           })
-        : "";
+        : '';
       return d === dateStr;
     });
     if (firstEntry?.airDateUtc) {
-      if (isToday(firstEntry.airDateUtc)) return "⚡ TODAY";
-      if (isTomorrow(firstEntry.airDateUtc)) return "→ TOMORROW";
+      if (isToday(firstEntry.airDateUtc)) return '⚡ TODAY';
+      if (isTomorrow(firstEntry.airDateUtc)) return '→ TOMORROW';
     }
     return dateStr.toUpperCase();
   }
@@ -124,27 +123,20 @@
               <div class="entry-accent"></div>
               <div class="entry-body">
                 <div class="entry-series">
-                  {entry.series?.title || "Unknown Series"}
+                  {entry.series?.title || 'Unknown Series'}
                 </div>
                 <div class="entry-episode">
                   <span class="ep-code"
-                    >{formatEpCode(
-                      entry.seasonNumber,
-                      entry.episodeNumber,
-                    )}</span
+                    >{formatEpCode(entry.seasonNumber, entry.episodeNumber)}</span
                   >
-                  <span class="ep-title">{entry.title || ""}</span>
+                  <span class="ep-title">{entry.title || ''}</span>
                 </div>
               </div>
               <div class="entry-status">
                 {#if entry.hasFile}
-                  <span class="material-icons status-icon acquired"
-                    >check_circle</span
-                  >
+                  <span class="material-icons status-icon acquired">check_circle</span>
                 {:else}
-                  <span class="material-icons status-icon pending"
-                    >schedule</span
-                  >
+                  <span class="material-icons status-icon pending">schedule</span>
                 {/if}
               </div>
             </div>
@@ -192,7 +184,7 @@
   .pulse-ring {
     width: 24px;
     height: 24px;
-    border: 2px solid rgba(0, 243, 255, 0.3);
+    border: 2px solid color-mix(in srgb, var(--cui-primary) 30%, transparent);
     border-top-color: var(--color-primary);
     border-radius: 50%;
     animation: spin 0.8s linear infinite;
@@ -236,7 +228,7 @@
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: rgba(255, 255, 255, 0.15);
+    background: var(--cui-surface-active);
     flex-shrink: 0;
   }
 
@@ -250,32 +242,32 @@
     align-items: center;
     gap: 0.5rem;
     padding: 0.5rem 0.75rem;
-    background: rgba(255, 255, 255, 0.02);
-    border: 1px solid rgba(255, 255, 255, 0.03);
+    background: var(--cui-surface-hover);
+    border: 1px solid var(--cui-glass-border);
     border-radius: 3px;
     margin-left: 12px;
     transition: all 0.2s;
   }
 
   .timeline-entry:hover {
-    background: rgba(0, 243, 255, 0.03);
-    border-color: rgba(0, 243, 255, 0.15);
+    background: color-mix(in srgb, var(--cui-primary) 3%, transparent);
+    border-color: color-mix(in srgb, var(--cui-primary) 15%, transparent);
   }
 
   .timeline-entry.has-file {
-    border-left: 2px solid rgba(0, 255, 128, 0.4);
+    border-left: 2px solid color-mix(in srgb, var(--cui-secondary) 40%, transparent);
   }
 
   .entry-accent {
     width: 2px;
     height: 24px;
-    background: rgba(255, 255, 255, 0.1);
+    background: var(--cui-surface-active);
     border-radius: 2px;
     flex-shrink: 0;
   }
 
   .timeline-entry.has-file .entry-accent {
-    background: rgba(0, 255, 128, 0.4);
+    background: color-mix(in srgb, var(--cui-secondary) 40%, transparent);
   }
 
   .entry-body {
@@ -286,7 +278,7 @@
   .entry-series {
     font-size: 0.7rem;
     font-weight: 700;
-    color: #fff;
+    color: var(--cui-text-primary);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -324,7 +316,7 @@
   }
 
   .status-icon.acquired {
-    color: #00ff80;
+    color: var(--cui-secondary);
     opacity: 0.7;
   }
 
@@ -341,7 +333,7 @@
     background: transparent;
   }
   .calendar-widget::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.08);
+    background: var(--cui-surface-active);
     border-radius: 2px;
   }
 </style>

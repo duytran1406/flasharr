@@ -79,13 +79,13 @@
       case "blue":
         return "#3b82f6";
       case "yellow":
-        return "#f59e0b";
+        return "var(--cui-warning)";
       case "red":
-        return "#ef4444";
+        return "var(--cui-danger)";
       case "green":
-        return "#22c55e";
+        return "var(--cui-success)";
       case "purple":
-        return "#a855f7";
+        return "var(--cui-accent)";
       case "gray":
         return "#6b7280";
       default:
@@ -247,7 +247,7 @@
     height: 100%;
     border-radius: 16px;
     overflow: visible;
-    border: 1px solid rgba(255, 255, 255, .05);
+    border: 1px solid var(--cui-glass-border);
     box-shadow: 0 10px 30px -5px #0000004d;
     transition: all .4s ease;
     isolation: isolate;
@@ -257,8 +257,8 @@
     z-index: 50;
   }
   .media-card-v3:hover .card-inner {
-    border-color: #00f3ff66;
-    box-shadow: 0 20px 50px -10px #00f3ff33, 0 0 20px #00f3ff1a;
+    border-color: color-mix(in srgb, var(--cui-primary) 40%, transparent);
+    box-shadow: 0 20px 50px -10px color-mix(in srgb, var(--cui-primary) 20%, transparent), 0 0 20px color-mix(in srgb, var(--cui-primary) 10%, transparent);
   }
   .card-image-wrapper {
     position: absolute;
@@ -274,7 +274,7 @@
     right: 0;
     height: 4px;
     z-index: 3;
-    box-shadow: 0 1px 6px #00000059;
+    box-shadow: 0 1px 6px var(--cui-glass);
   }
   .card-image-wrapper img {
     width: 100%;
@@ -299,7 +299,7 @@
       linear-gradient(
         to right,
         transparent,
-        rgba(255, 255, 255, .1),
+        var(--cui-glass-border),
         transparent);
     transform: skew(-25deg);
     transition: .75s;
@@ -340,7 +340,7 @@
     background-image:
       radial-gradient(
         circle,
-        rgba(255, 255, 255, .06) 1px,
+        var(--cui-glass-border) 1px,
         transparent 1px);
     background-size: 6px 6px;
     mask-image:
@@ -371,7 +371,7 @@
     background-image:
       radial-gradient(
         circle,
-        rgba(0, 243, 255, .12) 1px,
+        color-mix(in srgb, var(--cui-primary) 12%, transparent) 1px,
         transparent 1px);
     opacity: 1;
   }
@@ -380,10 +380,10 @@
     width: fit-content;
     margin-bottom: .55rem;
     padding: .3rem .5rem;
-    border: 1px solid rgba(255, 255, 255, .28);
+    border: 1px solid var(--cui-surface-active);
     border-radius: 999px;
     background: #040810e0;
-    color: #fff;
+    color: var(--cui-text-primary);
     font-size: .7rem;
     font-weight: 800;
     letter-spacing: .04em;
@@ -406,7 +406,7 @@
     margin: 0;
     font-size: 1.05rem;
     font-weight: 800;
-    color: #fff;
+    color: var(--cui-text-primary);
     line-height: 1.2;
     display: -webkit-box;
     -webkit-line-clamp: 2;
@@ -418,7 +418,7 @@
   .card-year {
     font-size: .8rem;
     font-weight: 700;
-    color: var(--color-primary, #00f3ff);
+    color: var(--color-primary, var(--cui-primary));
     font-family: var(--font-mono, monospace);
     opacity: .9;
     flex-shrink: 0;
@@ -434,7 +434,7 @@
     gap: .25rem;
     font-size: .75rem;
     font-weight: 600;
-    color: #ffffffb3;
+    color: var(--cui-text-secondary);
   }
   .stat-item.rating {
     color: gold;
@@ -459,7 +459,7 @@
     margin: 0;
     font-size: .8rem;
     line-height: 1.5;
-    color: #ffffffb3;
+    color: var(--cui-text-secondary);
     display: -webkit-box;
     -webkit-line-clamp: 3;
     line-clamp: 3;
@@ -476,9 +476,9 @@
     justify-content: flex-end;
   }
   .btn-more {
-    background: #00f3ff0d;
-    border: 1px solid rgba(0, 243, 255, .3);
-    color: var(--color-primary, #00f3ff);
+    background: color-mix(in srgb, var(--cui-primary) 5%, transparent);
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 30%, transparent);
+    color: var(--color-primary, var(--cui-primary));
     padding: .3rem .6rem;
     font-size: .65rem;
     font-weight: 900;
@@ -491,14 +491,14 @@
     clip-path: polygon(4px 0%, 100% 0%, 100% calc(100% - 4px), calc(100% - 4px) 100%, 0% 100%, 0% 4px);
   }
   .media-card-v3:hover .btn-more {
-    border-color: #00f3ff99;
-    background: #00f3ff1a;
+    border-color: color-mix(in srgb, var(--cui-primary) 60%, transparent);
+    background: color-mix(in srgb, var(--cui-primary) 10%, transparent);
   }
   .btn-more:hover {
-    background: var(--color-primary, #00f3ff);
+    background: var(--color-primary, var(--cui-primary));
     color: #000;
-    border-color: var(--color-primary, #00f3ff);
-    box-shadow: 0 0 15px #00f3ff66;
+    border-color: var(--color-primary, var(--cui-primary));
+    box-shadow: 0 0 15px color-mix(in srgb, var(--cui-primary) 40%, transparent);
   }
   .btn-more .material-icons {
     font-size: 14px;
@@ -544,12 +544,12 @@
       font-size: 1.2rem;
     }
     .card-status {
-      color: #fff;
+      color: var(--cui-text-primary);
       background: #080d18;
-      border-color: #ffffff73;
+      border-color: var(--cui-text-tertiary);
     }
     .stat-item {
-      color: #ffffffe0;
+      color: var(--cui-text-primary)fffe0;
     }
   }
 </style>

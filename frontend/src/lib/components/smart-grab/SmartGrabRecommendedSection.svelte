@@ -1,7 +1,12 @@
 <script lang="ts">
-  import { Badge } from "@media-set/core-ui";
-  import SmartGrabSetCard from "./SmartGrabSetCard.svelte";
-  import type { QuickGrabScenario, SmartGrabFile, SmartGrabPlan, SmartGrabSet } from "./smartGrabUtils";
+  import { Badge } from '@media-set/core-ui';
+  import SmartGrabSetCard from './SmartGrabSetCard.svelte';
+  import type {
+    QuickGrabScenario,
+    SmartGrabFile,
+    SmartGrabPlan,
+    SmartGrabSet,
+  } from './smartGrabUtils';
 
   interface Props {
     plan: SmartGrabPlan;
@@ -14,28 +19,46 @@
     onGrabScenario: (files: SmartGrabFile[]) => void;
   }
 
-  let { plan, expanded, filesExpanded, isGrabbing, onToggle, onToggleFiles, onGrab, onGrabScenario }: Props =
-    $props();
+  let {
+    plan,
+    expanded,
+    filesExpanded,
+    isGrabbing,
+    onToggle,
+    onToggleFiles,
+    onGrab,
+    onGrabScenario,
+  }: Props = $props();
 
   /** Id of the expanded alternative plan card. */
   let expandedAlternativeId = $state<string | null>(null);
 
-  const balanced = $derived(plan.quickGrabScenarios.find((scenario) => scenario.kind === "balanced"));
+  const balanced = $derived(
+    plan.quickGrabScenarios.find((scenario) => scenario.kind === 'balanced'),
+  );
   // Same-source plans are listed in the BY SOURCE section instead.
   const alternatives = $derived(
-    plan.quickGrabScenarios.filter((scenario) => scenario.kind !== "balanced" && scenario.kind !== "same_source"),
+    plan.quickGrabScenarios.filter(
+      (scenario) => scenario.kind !== 'balanced' && scenario.kind !== 'same_source',
+    ),
   );
   const balancedFiles = $derived(balanced?.files ?? plan.quickGrabInfo.files);
-  const knownSizes = $derived(balancedFiles.map((entry) => entry.file.size ?? 0).filter((size) => size > 0));
+  const knownSizes = $derived(
+    balancedFiles.map((entry) => entry.file.size ?? 0).filter((size) => size > 0),
+  );
   const balancedSet = $derived<SmartGrabSet>({
-    id: balanced?.id ?? "balanced",
-    name: "Balanced",
+    id: balanced?.id ?? 'balanced',
+    name: 'Balanced',
     episodeCount: balancedFiles.length,
     totalEpisodes: plan.totalAvailableEpisodes,
     coverage:
       balanced?.coverage ??
-      (plan.totalAvailableEpisodes ? (plan.quickGrabInfo.count / plan.totalAvailableEpisodes) * 100 : 0),
-    avgSize: knownSizes.length ? knownSizes.reduce((sum, size) => sum + size, 0) / knownSizes.length : 0,
+      (plan.totalAvailableEpisodes
+        ? (plan.quickGrabInfo.count / plan.totalAvailableEpisodes) * 100
+        : 0),
+    avgSize: knownSizes.length
+      ? knownSizes.reduce((sum, size) => sum + size, 0) / knownSizes.length
+      : 0,
     missingEpisodes: [],
     files: balancedFiles,
   });
@@ -54,15 +77,15 @@
 
 <div class="grab-section" class:expanded>
   <button class="section-header" type="button" aria-expanded={expanded} onclick={onToggle}>
-    <div class="section-left"
-      ><span class="material-icons section-icon">auto_awesome</span><span class="section-title">RECOMMENDED</span
-      ><Badge text="BALANCED" variant="best" size="xs" /></div
-    >
-    <div class="section-right"
-      ><span class="section-meta">{balancedSet.episodeCount}/{plan.totalAvailableEpisodes}</span><span
-        class="material-icons chevron">{expanded ? "expand_less" : "expand_more"}</span
-      ></div
-    >
+    <div class="section-left">
+      <span class="material-icons section-icon">auto_awesome</span><span class="section-title"
+        >RECOMMENDED</span
+      ><Badge text="BALANCED" variant="best" size="xs" />
+    </div>
+    <div class="section-right">
+      <span class="section-meta">{balancedSet.episodeCount}/{plan.totalAvailableEpisodes}</span
+      ><span class="material-icons chevron">{expanded ? 'expand_less' : 'expand_more'}</span>
+    </div>
   </button>
   {#if expanded}
     <div class="section-content">
@@ -78,10 +101,11 @@
         onGrab={() => (balanced ? onGrabScenario(balanced.files) : onGrab())}
       />
       {#if balanced}
-        <div class="facts" aria-label="Balanced plan summary"
-          ><span>{balanced.sourceCount} sources</span><span>{balanced.acquisitionCount} acquisitions</span
-          >{#each balanced.warnings as warning}<span class="warning">{warning}</span>{/each}</div
-        >
+        <div class="facts" aria-label="Balanced plan summary">
+          <span>{balanced.sourceCount} sources</span><span
+            >{balanced.acquisitionCount} acquisitions</span
+          >{#each balanced.warnings as warning}<span class="warning">{warning}</span>{/each}
+        </div>
       {/if}
       {#if alternatives.length}
         <h3>Alternative plans</h3>
@@ -92,7 +116,7 @@
             {isGrabbing}
             downloadedCount={plan.downloadedCount}
             badgeVariant="source"
-            primaryBadgeText={scenario.kind.replaceAll("_", " ")}
+            primaryBadgeText={scenario.kind.replaceAll('_', ' ')}
             onToggleFiles={() =>
               (expandedAlternativeId = expandedAlternativeId === scenario.id ? null : scenario.id)}
             onGrab={() => onGrabScenario(scenario.files)}
@@ -106,11 +130,11 @@
 <style>
   .grab-section {
     background: #ffffff05;
-    border: 1px solid rgba(255,255,255,.06);
+    border: 1px solid rgba(255, 255, 255, 0.06);
     border-radius: 12px;
     margin-bottom: 12px;
     overflow: hidden;
-    transition: all .2s;
+    transition: all 0.2s;
   }
 
   .grab-section.expanded {
@@ -136,7 +160,7 @@
   }
 
   .section-header:focus-visible {
-    outline: 2px solid var(--color-primary,#00f3ff);
+    outline: 2px solid var(--color-primary, var(--cui-primary));
     outline-offset: -2px;
   }
 
@@ -156,7 +180,7 @@
   .section-title {
     font-size: 13px;
     font-weight: 700;
-    letter-spacing: .5px;
+    letter-spacing: 0.5px;
     color: #ffffffe6;
   }
 
@@ -174,22 +198,22 @@
   }
 
   h3 {
-    margin: 1rem .25rem .5rem;
+    margin: 1rem 0.25rem 0.5rem;
     color: #ffffffa6;
-    font-size: .72rem;
-    letter-spacing: .08em;
+    font-size: 0.72rem;
+    letter-spacing: 0.08em;
     text-transform: uppercase;
   }
 
   .facts {
-    padding: .25rem .35rem .6rem;
+    padding: 0.25rem 0.35rem 0.6rem;
     flex-wrap: wrap;
     color: #ffffff8c;
-    font-size: .72rem;
+    font-size: 0.72rem;
   }
 
   .facts span {
-    padding: .2rem .45rem;
+    padding: 0.2rem 0.45rem;
     border-radius: 999px;
     background: #ffffff0d;
   }
@@ -198,12 +222,12 @@
     color: #ffb84d;
   }
 
-  @media (max-width:768px) {
+  @media (max-width: 768px) {
     .section-header {
-      padding: .75rem;
+      padding: 0.75rem;
     }
     .section-title {
-      font-size: .75rem;
+      font-size: 0.75rem;
     }
   }
 </style>

@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { Badge, Button } from "@media-set/core-ui";
-  import SmartGrabFileList from "./SmartGrabFileList.svelte";
-  import { coverageGradient, type SmartGrabSet } from "./smartGrabUtils";
-  import { formatResultSize } from "../smart-search/resultUtils";
+  import { Badge, Button } from '@media-set/core-ui';
+  import SmartGrabFileList from './SmartGrabFileList.svelte';
+  import { coverageGradient, type SmartGrabSet } from './smartGrabUtils';
+  import { formatResultSize } from '../smart-search/resultUtils';
 
   interface Props {
     set: SmartGrabSet;
@@ -22,14 +22,16 @@
     expanded,
     isGrabbing,
     downloadedCount = 0,
-    badgeVariant = "quality",
+    badgeVariant = 'quality',
     quick = false,
     primaryBadgeText,
     onToggleFiles,
     onGrab,
   }: Props = $props();
 
-  const knownSizes = $derived(set.files.map((entry) => entry.file.size ?? 0).filter((size) => size > 0));
+  const knownSizes = $derived(
+    set.files.map((entry) => entry.file.size ?? 0).filter((size) => size > 0),
+  );
   const knownTotal = $derived(knownSizes.reduce((sum, size) => sum + size, 0));
   const unknownSizeCount = $derived(set.files.length - knownSizes.length);
 </script>
@@ -40,7 +42,7 @@
       text={primaryBadgeText ?? set.name}
       variant={badgeVariant as any}
       size="sm"
-      noDot={badgeVariant === "purple"}
+      noDot={badgeVariant === 'purple'}
     />
     {#if set.isUncut}
       <Badge text="UNCUT" variant="warning" size="xs" />
@@ -58,7 +60,7 @@
       <div class="coverage-bar-container">
         <div
           class="coverage-bar"
-          style={`width:${set.coverage}%;background:${set.isUncut ? "linear-gradient(90deg, #f59e0b, #d97706)" : coverageGradient(set.coverage)}`}
+          style={`width:${set.coverage}%;background:${set.isUncut ? 'linear-gradient(90deg, #f59e0b, #d97706)' : coverageGradient(set.coverage)}`}
         ></div>
       </div>
       <span class="coverage-text">{set.coverage.toFixed(0)}%</span>
@@ -66,12 +68,14 @@
     <div class="set-stats">
       <span>{set.episodeCount}/{set.totalEpisodes} episodes</span>
       <span class="dot">•</span>
-      <span>{knownSizes.length ? `~${formatResultSize(set.avgSize)} avg known` : "Size unknown"}</span>
+      <span
+        >{knownSizes.length ? `~${formatResultSize(set.avgSize)} avg known` : 'Size unknown'}</span
+      >
       <span class="dot">•</span>
       <span
-        >{knownSizes.length ? `~${formatResultSize(knownTotal)} known total` : "Total unknown"}{unknownSizeCount
-          ? ` · ${unknownSizeCount} unknown`
-          : ""}</span
+        >{knownSizes.length
+          ? `~${formatResultSize(knownTotal)} known total`
+          : 'Total unknown'}{unknownSizeCount ? ` · ${unknownSizeCount} unknown` : ''}</span
       >
     </div>
     {#if set.isUncut}
@@ -93,17 +97,17 @@
 
   <div class="set-actions">
     <button class="expand-files-btn" type="button" aria-expanded={expanded} onclick={onToggleFiles}>
-      <span class="material-icons">{expanded ? "expand_less" : "expand_more"}</span>
+      <span class="material-icons">{expanded ? 'expand_less' : 'expand_more'}</span>
       {set.files.length} files
     </button>
     <Button
-      icon={isGrabbing ? "sync" : "download"}
+      icon={isGrabbing ? 'sync' : 'download'}
       loading={isGrabbing}
       size="md"
       onclick={onGrab}
       disabled={isGrabbing}
     >
-      GRAB {set.files.length}{downloadedCount > 0 ? " MISSING" : ""}
+      GRAB {set.files.length}{downloadedCount > 0 ? ' MISSING' : ''}
     </Button>
   </div>
 
@@ -115,7 +119,7 @@
 <style>
   .set-card {
     background: #ffffff08;
-    border: 1px solid rgba(255,255,255,.08);
+    border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 10px;
     padding: 16px;
     margin-bottom: 10px;
@@ -125,7 +129,7 @@
   }
 
   .quick-card {
-    background: linear-gradient(135deg,#8b5cf61a,#06b6d41a);
+    background: linear-gradient(135deg, #8b5cf61a, #06b6d41a);
     border-color: #8b5cf633;
   }
 
@@ -159,7 +163,7 @@
   .coverage-bar {
     height: 100%;
     border-radius: 3px;
-    transition: width .3s ease;
+    transition: width 0.3s ease;
   }
 
   .coverage-text {
@@ -220,7 +224,7 @@
     padding: 8px 12px;
     background: #f59e0b1a;
     border-radius: 6px;
-    border: 1px solid rgba(245,158,11,.2);
+    border: 1px solid rgba(245, 158, 11, 0.2);
   }
 
   .uncut-warning .material-icons {
@@ -240,13 +244,13 @@
     gap: 4px;
     padding: 8px 12px;
     background: #ffffff0d;
-    border: 1px solid rgba(255,255,255,.1);
+    border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: 8px;
     color: #ffffffb3;
     font-size: 12px;
     font-weight: 500;
     cursor: pointer;
-    transition: all .2s;
+    transition: all 0.2s;
   }
 
   .expand-files-btn:hover {
@@ -255,7 +259,7 @@
   }
 
   .expand-files-btn:focus-visible {
-    outline: 2px solid var(--color-primary,#00f3ff);
+    outline: 2px solid var(--color-primary, var(--cui-primary));
     outline-offset: 2px;
   }
 
@@ -263,14 +267,14 @@
     font-size: 18px;
   }
 
-  @media (max-width:768px) {
+  @media (max-width: 768px) {
     .set-card {
-      padding: .75rem;
+      padding: 0.75rem;
       border-radius: 14px;
     }
     .set-actions {
       flex-direction: column;
-      gap: .5rem;
+      gap: 0.5rem;
     }
     .expand-files-btn {
       min-height: 40px;

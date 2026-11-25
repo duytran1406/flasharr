@@ -42,7 +42,7 @@
 
   let {
     onclick,
-    accent = "var(--color-primary, #00f3ff)",
+    accent = "var(--color-primary, var(--cui-primary))",
     variant = "primary",
     icon,
     size = "md",
@@ -195,20 +195,20 @@
       rgba(21, 32, 48, 0.7) 50%,
       rgba(10, 16, 24, 0.7) 100%
     );
-    color: var(--btn-accent, var(--color-primary, #00f3ff));
+    color: var(--btn-accent, var(--color-primary, var(--cui-primary)));
     /* inset box-shadow acts as the border inside clip-path */
     box-shadow:
-      inset 0 0 0 1px var(--btn-accent, var(--color-primary, #00f3ff)),
-      0 0 18px color-mix(in srgb, var(--btn-accent, #00f3ff) 20%, transparent);
+      inset 0 0 0 1px var(--btn-accent, var(--color-primary, var(--cui-primary))),
+      0 0 18px color-mix(in srgb, var(--btn-accent, var(--cui-primary)) 20%, transparent);
     opacity: 0.7;
   }
   .flasharr-btn--primary:hover:not(:disabled),
   .flasharr-btn--flash:hover:not(:disabled) {
     opacity: 1;
-    color: #fff;
+    color: var(--cui-text-primary);
     box-shadow:
-      inset 0 0 0 1px #fff,
-      0 0 28px color-mix(in srgb, var(--btn-accent, #00f3ff) 45%, transparent);
+      inset 0 0 0 1px var(--cui-text-primary),
+      0 0 28px color-mix(in srgb, var(--btn-accent, var(--cui-primary)) 45%, transparent);
     transform: translateY(-2px);
   }
 
@@ -223,7 +223,7 @@
   .flasharr-btn--ghost:hover:not(:disabled),
   .flasharr-btn--secondary:hover:not(:disabled) {
     opacity: 1;
-    color: #fff;
+    color: var(--cui-text-primary);
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3);
     transform: translateY(-1px);
   }
@@ -236,17 +236,17 @@
       rgba(40, 12, 12, 0.7) 50%,
       rgba(24, 8, 8, 0.7) 100%
     );
-    color: #ff5252;
+    color: var(--cui-danger);
     box-shadow:
-      inset 0 0 0 1px #ff5252,
+      inset 0 0 0 1px var(--cui-danger),
       0 0 18px rgba(255, 82, 82, 0.18);
     opacity: 0.7;
   }
   .flasharr-btn--danger:hover:not(:disabled) {
     opacity: 1;
-    color: #fff;
+    color: var(--cui-text-primary);
     box-shadow:
-      inset 0 0 0 1px #ff5252,
+      inset 0 0 0 1px var(--cui-danger),
       0 0 28px rgba(255, 82, 82, 0.45);
     transform: translateY(-2px);
   }
@@ -259,25 +259,25 @@
       rgba(12, 40, 24, 0.7) 50%,
       rgba(8, 24, 16, 0.7) 100%
     );
-    color: #00ffa3;
+    color: var(--cui-secondary);
     box-shadow:
-      inset 0 0 0 1px #00ffa3,
+      inset 0 0 0 1px var(--cui-secondary),
       0 0 18px rgba(0, 255, 163, 0.18);
     opacity: 0.7;
   }
   .flasharr-btn--success:hover:not(:disabled) {
     opacity: 1;
-    color: #fff;
+    color: var(--cui-text-primary);
     box-shadow:
-      inset 0 0 0 1px #00ffa3,
+      inset 0 0 0 1px var(--cui-secondary),
       0 0 28px rgba(0, 255, 163, 0.45);
     transform: translateY(-2px);
   }
 
   /* ── White (solid) ── */
   .flasharr-btn--white {
-    background: #fff;
-    color: #000;
+    background: var(--cui-text-primary);
+    color: var(--cui-surface-0);
     box-shadow: none;
     opacity: 1;
   }
@@ -302,7 +302,7 @@
     position: absolute;
     inset: 0;
     background-image: radial-gradient(
-      color-mix(in srgb, var(--btn-accent, #00f3ff) 22%, rgba(0, 0, 0, 0.4)) 1px,
+      color-mix(in srgb, var(--btn-accent, var(--cui-primary)) 22%, rgba(0, 0, 0, 0.4)) 1px,
       transparent 1px
     );
     background-size: 5px 5px;
@@ -317,9 +317,9 @@
     background: linear-gradient(
       90deg,
       transparent 0%,
-      color-mix(in srgb, var(--btn-accent, #00f3ff) 20%, transparent) 45%,
-      color-mix(in srgb, var(--btn-accent, #00f3ff) 60%, transparent) 50%,
-      color-mix(in srgb, var(--btn-accent, #00f3ff) 20%, transparent) 55%,
+      color-mix(in srgb, var(--btn-accent, var(--cui-primary)) 20%, transparent) 45%,
+      color-mix(in srgb, var(--btn-accent, var(--cui-primary)) 60%, transparent) 50%,
+      color-mix(in srgb, var(--btn-accent, var(--cui-primary)) 20%, transparent) 55%,
       transparent 100%
     );
     transform: translateX(-100%);

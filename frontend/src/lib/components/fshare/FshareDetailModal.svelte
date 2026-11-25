@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Badge, Button, Modal } from "@media-set/core-ui";
+  import { Badge, Button, Modal } from '@media-set/core-ui';
 
   interface Props {
     open: boolean;
@@ -12,11 +12,11 @@
   let copied = $state(false);
 
   function formatSize(bytes: number): string {
-    if (!bytes) return "0 B";
+    if (!bytes) return '0 B';
     const k = 1024;
-    const units = ["B", "KB", "MB", "GB", "TB"];
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
     const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + " " + units[i];
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + units[i];
   }
 
   async function copyUrl() {
@@ -66,8 +66,13 @@
       </div>
       <div class="action-row">
         {#if file.url}
-          <Button variant="ghost" size="sm" icon={copied ? "check" : "content_copy"} onclick={copyUrl}>
-            {copied ? "Copied" : "Copy URL"}
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={copied ? 'check' : 'content_copy'}
+            onclick={copyUrl}
+          >
+            {copied ? 'Copied' : 'Copy URL'}
           </Button>
           <a href={file.url} target="_blank" rel="noopener noreferrer">
             <Button variant="ghost" size="sm" icon="open_in_new">Open</Button>
@@ -80,13 +85,13 @@
 
 <style>
   .modal-icon {
-    color: var(--color-primary, #00f3ff);
+    color: var(--color-primary, var(--cui-primary));
     font-size: 1.2rem;
   }
 
   .modal-title {
     margin: 0;
-    font-size: .95rem;
+    font-size: 0.95rem;
     font-weight: 800;
     color: #fff;
   }
@@ -107,7 +112,7 @@
   .detail-body {
     display: flex;
     flex-direction: column;
-    gap: .75rem;
+    gap: 0.75rem;
   }
 
   .detail-row {
@@ -119,43 +124,43 @@
   .label {
     width: 90px;
     flex-shrink: 0;
-    font-size: .7rem;
+    font-size: 0.7rem;
     font-weight: 700;
     color: #64748b;
     text-transform: uppercase;
-    letter-spacing: .05em;
-    padding-top: .1rem;
+    letter-spacing: 0.05em;
+    padding-top: 0.1rem;
   }
 
   .value {
     flex: 1;
-    font-size: .82rem;
+    font-size: 0.82rem;
     color: #ffffffd9;
     word-break: break-all;
   }
 
   .mono {
     font-family: var(--font-mono);
-    font-size: .75rem;
+    font-size: 0.75rem;
   }
 
   .url-value {
     font-family: var(--font-mono);
-    font-size: .72rem;
-    color: var(--color-primary, #00f3ff);
+    font-size: 0.72rem;
+    color: var(--color-primary, var(--cui-primary));
   }
 
   .flag-row {
     display: flex;
-    gap: .4rem;
+    gap: 0.4rem;
     flex-wrap: wrap;
-    margin-top: .25rem;
+    margin-top: 0.25rem;
   }
 
   .action-row {
     display: flex;
-    gap: .5rem;
-    margin-top: .5rem;
+    gap: 0.5rem;
+    margin-top: 0.5rem;
   }
 
   a {

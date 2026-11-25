@@ -13,7 +13,10 @@
     return `/api/images/w780/${clean}`;
   }
 
-  function resolveItemHref(item: { media_type: string; tmdb_id: number | null }): '/movie/[id]' | '/tv/[id]' {
+  function resolveItemHref(item: {
+    media_type: string;
+    tmdb_id: number | null;
+  }): '/movie/[id]' | '/tv/[id]' {
     return item.media_type === 'series' ? '/tv/[id]' : '/movie/[id]';
   }
 
@@ -62,7 +65,7 @@
                     variant="default"
                     size="xs"
                     noDot
-                    class="border-[rgba(255,255,255,0.1)] text-[rgba(255,255,255,0.7)] font-semibold tracking-wide"
+                    class="border-[var(--cui-glass-border)] text-[var(--cui-text-secondary)] font-semibold tracking-wide"
                   >
                     {item.media_type?.toUpperCase() || 'MOVIE'}
                   </Badge>
@@ -148,7 +151,7 @@
 
   .hero-skeleton {
     flex: 1;
-    background: var(--cui-glass, rgba(255, 255, 255, 0.05));
+    background: var(--cui-glass, var(--cui-glass-border));
     border-radius: var(--cui-radius-md, 12px);
     position: relative;
     overflow: hidden;
@@ -157,7 +160,7 @@
   .hero-skeleton .shimmer {
     position: absolute;
     inset: 0;
-    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.05), transparent);
+    background: linear-gradient(90deg, transparent, var(--cui-glass-border), transparent);
     animation: shimmer 1.5s infinite;
   }
 
@@ -202,7 +205,7 @@
 
   .banner-card:hover {
     transform: scale(1.02);
-    box-shadow: 0 8px 32px rgba(0, 243, 255, 0.3);
+    box-shadow: 0 8px 32px color-mix(in srgb, var(--cui-primary) 30%, transparent);
   }
 
   .banner-overlay {
@@ -244,7 +247,7 @@
     margin: 0;
     font-size: 1rem;
     font-weight: 800;
-    color: #fff;
+    color: var(--cui-text-primary);
     line-height: 1.2;
     display: -webkit-box;
     -webkit-line-clamp: 2;
@@ -275,7 +278,7 @@
     gap: 0.25rem;
     font-size: 0.75rem;
     font-weight: 600;
-    color: #ffd700;
+    color: var(--cui-gold);
   }
 
   .stat-rating .material-icons {
@@ -299,7 +302,7 @@
     margin: 0;
     font-size: 0.75rem;
     line-height: 1.5;
-    color: rgba(255, 255, 255, 0.7);
+    color: var(--cui-text-secondary);
     display: -webkit-box;
     -webkit-line-clamp: 3;
     line-clamp: 3;

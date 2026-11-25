@@ -21,11 +21,8 @@
   import { fetchLibraryOverview, type LibraryOverview } from '$lib/stores/arr';
   import { get } from 'svelte/store';
   import SettingsMobileTabs from '$lib/components/settings/SettingsMobileTabs.svelte';
-  import {
-    SETTINGS_TABS,
-    nextSettingsTab,
-    type SettingsTabId,
-  } from '$lib/components/settings/settingsTabs';
+  import { SETTINGS_TABS, type SettingsTabId } from '$lib/components/settings/settingsTabs';
+  import { pageHeader } from '$lib/stores/pageHeader.svelte';
   import GeneralTab from '$lib/components/settings/tabs/GeneralTab.svelte';
   import AccountsTab from '$lib/components/settings/tabs/AccountsTab.svelte';
   import DownloadTab from '$lib/components/settings/tabs/DownloadTab.svelte';
@@ -141,77 +138,21 @@
       systemStore.fetchIntegrationStatus();
     }, 30000);
 
-    // Desktop tab strip lives in the shell header slot.
-    const headerSlot = document.getElementById('header-dynamic-content');
-    if (headerSlot) {
-      headerSlot.innerHTML = '';
-      const tabList = document.createElement('div');
-      tabList.className = 'settings-tabs-header media-toggle';
-      tabList.setAttribute('role', 'tablist');
-      tabList.setAttribute('aria-label', 'Settings sections');
-      // Lucian #416 jelly thumb, Flasharr colours: leading edge leads, trailing catches up.
-      const thumb = document.createElement('span');
-      thumb.className = 'u416-th';
-      thumb.setAttribute('aria-hidden', 'true');
-      tabList.appendChild(thumb);
-      SETTINGS_TABS.forEach((tab) => {
-        const button = document.createElement('button');
-        button.id = `settings-tab-${tab.id}`;
-        button.className = 'toggle-btn';
-        button.type = 'button';
-        button.setAttribute('role', 'tab');
-        button.setAttribute('aria-controls', `settings-tabpanel-${tab.id}`);
-        button.setAttribute('tabindex', '-1');
-        button.innerHTML = `<span class="material-icons" aria-hidden="true">${tab.icon}</span>${tab.label}`;
-        button.onclick = () => {
-          selectTab(tab.id);
-          queueMicrotask(syncHeaderTabs);
-        };
-        button.onkeydown = (event) => {
-          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-          event.preventDefault();
-          selectTab(nextSettingsTab(tab.id, event.key));
-          queueMicrotask(() => {
-            syncHeaderTabs();
-            document.getElementById(`settings-tab-${activeTab}`)?.focus();
-          });
-        };
-        tabList.appendChild(button);
-      });
-      headerSlot.appendChild(tabList);
-      let lastTabIndex = -1;
-      const syncHeaderTabs = () => {
-        const buttons = tabList.querySelectorAll('button');
-        buttons.forEach((button, index) => {
-          const selected = SETTINGS_TABS[index].id === activeTab;
-          button.classList.toggle('active', selected);
-          button.setAttribute('aria-selected', String(selected));
-          button.setAttribute('tabindex', selected ? '0' : '-1');
-        });
-        const index = SETTINGS_TABS.findIndex((tab) => tab.id === activeTab);
-        const selected = buttons[index];
-        if (!selected || !thumb) return;
-        const first = lastTabIndex < 0;
-        const forward = index >= lastTabIndex;
-        lastTabIndex = index;
-        thumb.style.transitionProperty = 'left, right';
-        thumb.style.transitionTimingFunction = 'cubic-bezier(.3,1.25,.45,1)';
-        thumb.style.transitionDuration = first
-          ? '0s, 0s'
-          : forward
-            ? '0.62s, 0.38s'
-            : '0.38s, 0.62s';
-        thumb.style.left = `${selected.offsetLeft}px`;
-        thumb.style.right = `${tabList.clientWidth - selected.offsetLeft - selected.offsetWidth}px`;
-      };
-      syncHeaderTabs();
-    }
-
     return () => {
       if (integrationStatusTimer) clearInterval(integrationStatusTimer);
       unsubscribeLogs();
       unsubscribeActivity();
     };
+  });
+
+  // Desktop tab strip lives in the shell header, rendered by PageHeader.
+  $effect(() => {
+    pageHeader.set({
+      kind: 'tabs',
+      tabs: SETTINGS_TABS,
+      active: activeTab,
+      onSelect: selectTab,
+    });
   });
 </script>
 
@@ -308,64 +249,6 @@
 </div>
 
 <style>
-  :global(.settings-tabs-header) {
-    position: relative;
-    display: flex;
-    gap: 0.15rem;
-    background: #00000059;
-    border: 1px solid rgba(255, 255, 255, 0.06);
-    border-radius: 10px;
-    padding: 0.2rem;
-    box-shadow: inset 0 2px 4px #00000080;
-  }
-
-  :global(.settings-tabs-header .u416-th) {
-    position: absolute;
-    top: 0.2rem;
-    bottom: 0.2rem;
-    border-radius: 8px;
-    background: #00f3ff24;
-    box-shadow:
-      0 0 12px #00f3ff2e,
-      inset 0 1px #00f3ff26;
-    pointer-events: none;
-  }
-
-  :global(.settings-tabs-header .toggle-btn) {
-    position: relative;
-    z-index: 1;
-    min-height: 44px;
-    padding: 0.45rem 1rem;
-    border-radius: 8px;
-    color: #ffffff61;
-    background: transparent;
-    border: none;
-    cursor: pointer;
-    transition: color 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
-    font-size: 0.78rem;
-    font-family: var(--font-mono, monospace);
-  }
-
-  :global(.settings-tabs-header .toggle-btn:focus-visible) {
-    outline: 2px solid var(--cui-primary);
-    outline-offset: 2px;
-  }
-
-  :global(.settings-tabs-header .toggle-btn:hover:not(.active)) {
-    color: #ffffffbf;
-  }
-
-  :global(.settings-tabs-header .toggle-btn.active) {
-    color: #00f3ff;
-    text-shadow: 0 0 8px rgba(0, 243, 255, 0.5);
-  }
-
-  :global(.settings-tabs-header .toggle-btn .material-icons) {
-    font-size: 1.15rem;
-    margin-right: 0.35rem;
-    vertical-align: middle;
-  }
-
   .settings-viewport {
     height: 100%;
     min-width: 0;
@@ -444,8 +327,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .settings-panel,
-    :global(.settings-tabs-header .toggle-btn) {
+    .settings-panel {
       animation: none;
       transition: none;
     }

@@ -58,11 +58,11 @@
   }
 
   .card-account {
-    --card-accent: #ef4444;
+    --card-accent: var(--cui-danger);
   }
   .card-account.card-warn {
-    --card-accent: #ffaa00;
-    border-color: rgba(255, 170, 0, 0.2);
+    --card-accent: var(--cui-warning);
+    border-color: color-mix(in srgb, var(--cui-warning) 20%, transparent);
   }
 
   .sc-head {
@@ -73,8 +73,8 @@
     flex-shrink: 0;
     position: relative;
     z-index: 2;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-    background: rgba(255, 255, 255, 0.02);
+    border-bottom: 1px solid var(--cui-glass-border);
+    background: var(--cui-surface-hover);
   }
 
   .sc-icon {
@@ -87,7 +87,7 @@
     font-size: 0.58rem;
     font-weight: 900;
     letter-spacing: 0.16em;
-    color: rgba(255, 255, 255, 0.5);
+    color: var(--cui-text-tertiary);
     font-family: var(--cui-font-mono, monospace);
   }
 
@@ -105,7 +105,7 @@
   .banner-dots {
     position: absolute;
     inset: 0;
-    background-image: radial-gradient(rgba(0, 0, 0, 0.28) 1px, transparent 1px);
+    background-image: radial-gradient(var(--cui-primary) 1px, transparent 1px);
     background-size: 6px 6px;
     pointer-events: none;
   }
@@ -124,8 +124,8 @@
   .red-banner {
     background: linear-gradient(
       160deg,
-      rgba(239, 68, 68, 0.2) 0%,
-      rgba(180, 30, 30, 0.07) 55%,
+      color-mix(in srgb, var(--cui-danger) 20%, transparent) 0%,
+      color-mix(in srgb, var(--cui-danger) 7%, transparent) 55%,
       transparent 100%
     );
   }

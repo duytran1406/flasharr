@@ -1,14 +1,15 @@
 <script lang="ts">
-  import { onMount } from "svelte";
-  import { fetchCalendar, type CalendarEntry } from "$lib/stores/arr";
-  import { sonarrConfigured as hasSonarrConfig } from "$lib/stores/system";
-  import { ErrorState } from "@media-set/core-ui";
-  import CalendarToolbar from "$lib/components/calendar/CalendarToolbar.svelte";
-  import CalendarGrid from "$lib/components/calendar/CalendarGrid.svelte";
+  import { onMount } from 'svelte';
+  import { fetchCalendar, type CalendarEntry } from '$lib/stores/arr';
+  import { sonarrConfigured as hasSonarrConfig } from '$lib/stores/system';
+  import { ErrorState } from '@media-set/core-ui';
+  import CalendarToolbar from '$lib/components/calendar/CalendarToolbar.svelte';
+  import CalendarGrid from '$lib/components/calendar/CalendarGrid.svelte';
+  import { pageHeader } from '$lib/stores/pageHeader.svelte';
 
-  type ViewMode = "week" | "month";
+  type ViewMode = 'week' | 'month';
 
-  let viewMode = $state<ViewMode>("week");
+  let viewMode = $state<ViewMode>('week');
   let entries = $state<CalendarEntry[]>([]);
   let loading = $state(true);
   let error = $state<string | null>(null);
@@ -16,15 +17,12 @@
   let hasSonarr = $derived($hasSonarrConfig);
 
   onMount(async () => {
-    const headerContainer = document.getElementById("header-dynamic-content");
-    if (headerContainer) {
-      headerContainer.innerHTML = `
-        <div style="display: flex; align-items: center; gap: 0.75rem;">
-          <span class="material-icons" style="color: var(--cui-secondary); font-size: var(--cui-text-2xl);">calendar_month</span>
-          <h1 style="font-size: var(--cui-text-sm); font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; margin: 0; color: var(--cui-text-primary);">Calendar</h1>
-        </div>
-      `;
-    }
+    pageHeader.set({
+      kind: 'title',
+      icon: 'calendar_month',
+      title: 'Calendar',
+      accent: 'var(--cui-secondary)',
+    });
 
     if (hasSonarr) {
       await loadCalendar();
@@ -40,21 +38,21 @@
   }
 
   function toDateKey(date: Date): string {
-    return date.toISOString().split("T")[0];
+    return date.toISOString().split('T')[0];
   }
 
   // First day of the visible range (week view: 7 days, month view: 30 days)
   let rangeStart = $state(startOfDay(new Date()));
-  const rangeDays = $derived(viewMode === "week" ? 7 : 30);
+  const rangeDays = $derived(viewMode === 'week' ? 7 : 30);
   const rangeLabel = $derived.by(() => {
     const rangeEnd = new Date(rangeStart);
     rangeEnd.setDate(rangeEnd.getDate() + rangeDays - 1);
     const format: Intl.DateTimeFormatOptions = {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
     };
-    return `${rangeStart.toLocaleDateString("en-US", format)} – ${rangeEnd.toLocaleDateString("en-US", format)}`;
+    return `${rangeStart.toLocaleDateString('en-US', format)} – ${rangeEnd.toLocaleDateString('en-US', format)}`;
   });
 
   async function loadCalendar() {
@@ -63,8 +61,8 @@
     try {
       entries = await fetchCalendar(rangeDays, rangeStart);
     } catch (e) {
-      console.error("Failed to load calendar:", e);
-      error = "Could not refresh the calendar.";
+      console.error('Failed to load calendar:', e);
+      error = 'Could not refresh the calendar.';
     } finally {
       loading = false;
     }
@@ -82,7 +80,7 @@
 
     for (const entry of entries) {
       if (!entry.airDateUtc) continue;
-      const key = entry.airDateUtc.split("T")[0];
+      const key = entry.airDateUtc.split('T')[0];
       if (groups[key]) groups[key].push(entry);
     }
 
@@ -90,31 +88,28 @@
   });
 
   function formatDayOfWeek(dateStr: string): string {
-    return new Date(dateStr + "T00:00:00").toLocaleDateString("en-US", {
-      weekday: "short",
+    return new Date(dateStr + 'T00:00:00').toLocaleDateString('en-US', {
+      weekday: 'short',
     });
   }
 
   function formatDayNum(dateStr: string): string {
-    return new Date(dateStr + "T00:00:00").getDate().toString();
+    return new Date(dateStr + 'T00:00:00').getDate().toString();
   }
 
   function isToday(dateStr: string): boolean {
-    return (
-      new Date(dateStr + "T00:00:00").toDateString() ===
-      new Date().toDateString()
-    );
+    return new Date(dateStr + 'T00:00:00').toDateString() === new Date().toDateString();
   }
 
   function isPast(dateStr: string): boolean {
-    const d = new Date(dateStr + "T00:00:00");
+    const d = new Date(dateStr + 'T00:00:00');
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     return d < today;
   }
 
   function formatEpCode(s: number, e: number): string {
-    return `S${String(s).padStart(2, "0")}E${String(e).padStart(2, "0")}`;
+    return `S${String(s).padStart(2, '0')}E${String(e).padStart(2, '0')}`;
   }
 
   function totalEpisodes(): number {
@@ -161,21 +156,17 @@
 
   {#if loading && entries.length === 0}
     <div class="cal-loading">
-      <div class="pulse-ring"></div><span>Loading calendar…</span>
+      <div class="pulse-ring"></div>
+      <span>Loading calendar…</span>
     </div>
   {:else if !hasSonarr}
     <div class="cal-loading">
-      <span class="material-icons" style="font-size: 48px; opacity: 0.15;"
-        >link_off</span
-      ><span>SONARR NOT CONNECTED</span>
+      <span class="material-icons" style="font-size: 48px; opacity: 0.15;">link_off</span><span
+        >SONARR NOT CONNECTED</span
+      >
     </div>
   {:else if error && entries.length === 0}
-    <ErrorState
-      title="Calendar unavailable"
-      message={error}
-      showRetry
-      onRetry={loadCalendar}
-    />
+    <ErrorState title="Calendar unavailable" message={error} showRetry onRetry={loadCalendar} />
   {:else}
     {#if error}
       <ErrorState

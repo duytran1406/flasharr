@@ -204,7 +204,7 @@
   .pulse-ring {
     width: 24px;
     height: 24px;
-    border: 2px solid rgba(0, 243, 255, 0.3);
+    border: 2px solid color-mix(in srgb, var(--cui-primary) 30%, transparent);
     border-top-color: var(--cui-primary);
     border-radius: 50%;
     animation: spin 0.8s linear infinite;
@@ -248,7 +248,7 @@
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: rgba(255, 255, 255, 0.15);
+    background: var(--cui-surface-active);
     flex-shrink: 0;
   }
 
@@ -262,32 +262,32 @@
     align-items: center;
     gap: 0.5rem;
     padding: 0.5rem 0.75rem;
-    background: rgba(255, 255, 255, 0.02);
-    border: 1px solid rgba(255, 255, 255, 0.03);
+    background: var(--cui-surface-hover);
+    border: 1px solid var(--cui-glass-border);
     border-radius: 3px;
     margin-left: 12px;
     transition: all 0.2s;
   }
 
   .timeline-entry:hover {
-    background: rgba(0, 243, 255, 0.03);
-    border-color: rgba(0, 243, 255, 0.15);
+    background: color-mix(in srgb, var(--cui-primary) 3%, transparent);
+    border-color: color-mix(in srgb, var(--cui-primary) 15%, transparent);
   }
 
   .timeline-entry.has-file {
-    border-left: 2px solid rgba(0, 255, 128, 0.4);
+    border-left: 2px solid color-mix(in srgb, var(--cui-secondary) 40%, transparent);
   }
 
   .entry-accent {
     width: 2px;
     height: 24px;
-    background: rgba(255, 255, 255, 0.1);
+    background: var(--cui-surface-active);
     border-radius: 2px;
     flex-shrink: 0;
   }
 
   .timeline-entry.has-file .entry-accent {
-    background: rgba(0, 255, 128, 0.4);
+    background: color-mix(in srgb, var(--cui-secondary) 40%, transparent);
   }
 
   .entry-body {
@@ -298,7 +298,7 @@
   .entry-title {
     font-size: 0.7rem;
     font-weight: 700;
-    color: #fff;
+    color: var(--cui-text-primary);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -333,7 +333,7 @@
   }
 
   .status-icon.acquired {
-    color: #00ff80;
+    color: var(--cui-secondary);
     opacity: 0.7;
   }
 
@@ -351,7 +351,7 @@
   }
 
   :global(.card-body-premium::-webkit-scrollbar-thumb) {
-    background: rgba(255, 255, 255, 0.08);
+    background: var(--cui-surface-active);
     border-radius: 2px;
   }
 </style>

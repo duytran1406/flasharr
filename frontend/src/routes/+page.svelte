@@ -1,27 +1,24 @@
 <script lang="ts">
-  import { onMount, untrack } from "svelte";
-  import {
-    countUp,
-    animateRing,
-    revealOnScroll,
-  } from "$lib/animations";
-  import Carousel3D from "$lib/components/Carousel3D.svelte";
-  import CalendarWidget from "$lib/components/dashboard/CalendarWidget.svelte";
-  import RecentlyAdded from "$lib/components/dashboard/RecentlyAdded.svelte";
-  import NetflowStats from "$lib/components/dashboard/NetflowStats.svelte";
-  import { engineStats, downloadStore } from "$lib/stores/downloads.svelte";
-  import { get } from "$lib/api/client";
-  import { ApiError } from "$lib/api/errors";
-  import type { DiscoveryPageDto } from "$lib/api/generated/DiscoveryPageDto";
+  import { onMount, untrack } from 'svelte';
+  import { countUp, animateRing, revealOnScroll } from '$lib/animations';
+  import Carousel3D from '$lib/components/Carousel3D.svelte';
+  import CalendarWidget from '$lib/components/dashboard/CalendarWidget.svelte';
+  import RecentlyAdded from '$lib/components/dashboard/RecentlyAdded.svelte';
+  import NetflowStats from '$lib/components/dashboard/NetflowStats.svelte';
+  import { engineStats, downloadStore } from '$lib/stores/downloads.svelte';
+  import { get } from '$lib/api/client';
+  import { ApiError } from '$lib/api/errors';
+  import type { DiscoveryPageDto } from '$lib/api/generated/DiscoveryPageDto';
   import {
     fetchLibraryOverview,
     libraryOverview,
     fetchArrStatus,
     arrStatus,
-  } from "$lib/stores/arr";
-  import { arrConfigured as hasAnyArrConfig } from "$lib/stores/system";
-  import { accountStore } from "$lib/stores/account.svelte";
-  import { Badge } from "@media-set/core-ui";
+  } from '$lib/stores/arr';
+  import { arrConfigured as hasAnyArrConfig } from '$lib/stores/system';
+  import { accountStore } from '$lib/stores/account.svelte';
+  import { pageHeader } from '$lib/stores/pageHeader.svelte';
+  import { Badge } from '@media-set/core-ui';
 
   // Trending carousel state
   let trendingItems = $state<any[]>([]);
@@ -40,9 +37,9 @@
 
   let speedValueParts = $derived.by(() => {
     const bytes = stats.total_speed || 0;
-    if (bytes === 0) return { v: "0.0", u: "MB/s" };
+    if (bytes === 0) return { v: '0.0', u: 'MB/s' };
     const k = 1024;
-    const sizes = ["B/s", "KB/s", "MB/s", "GB/s", "TB/s"];
+    const sizes = ['B/s', 'KB/s', 'MB/s', 'GB/s', 'TB/s'];
     const i = Math.floor(Math.log(bytes) / Math.log(k));
     const val = parseFloat((bytes / Math.pow(k, i)).toFixed(i >= 2 ? 1 : 0));
     return { v: val.toString(), u: sizes[i] };
@@ -64,19 +61,16 @@
   let movieCoverage = $derived(
     libraryStats && libraryStats.movie_count > 0
       ? Math.round(
-          ((libraryStats.movie_count - libraryStats.movies_missing) /
-            libraryStats.movie_count) *
+          ((libraryStats.movie_count - libraryStats.movies_missing) / libraryStats.movie_count) *
             100,
         )
       : 0,
   );
   let episodeCoverage = $derived(
-    libraryStats &&
-      libraryStats.episodes_with_files + libraryStats.episodes_missing > 0
+    libraryStats && libraryStats.episodes_with_files + libraryStats.episodes_missing > 0
       ? Math.round(
           (libraryStats.episodes_with_files /
-            (libraryStats.episodes_with_files +
-              libraryStats.episodes_missing)) *
+            (libraryStats.episodes_with_files + libraryStats.episodes_missing)) *
             100,
         )
       : 0,
@@ -89,12 +83,7 @@
   // because TASK_BATCH_UPDATE only inserts batch tasks into batchItems, not downloads.
   let activeDownloads = $derived.by(() => {
     const state = $downloadStore;
-    const ACTIVE_STATES = new Set([
-      "DOWNLOADING",
-      "QUEUED",
-      "STARTING",
-      "WAITING",
-    ]);
+    const ACTIVE_STATES = new Set(['DOWNLOADING', 'QUEUED', 'STARTING', 'WAITING']);
 
     // Collect from standalone downloads
     const standalone = Array.from(state.downloads.values()).filter((d) =>
@@ -120,13 +109,7 @@
     return all
       .sort((a, b) => {
         const priority = (s: string) =>
-          s === "DOWNLOADING"
-            ? 0
-            : s === "STARTING"
-              ? 1
-              : s === "WAITING"
-                ? 2
-                : 3;
+          s === 'DOWNLOADING' ? 0 : s === 'STARTING' ? 1 : s === 'WAITING' ? 2 : 3;
         return priority(a.state) - priority(b.state);
       })
       .slice(0, 5);
@@ -152,15 +135,7 @@
 
   onMount(async () => {
     // Set dynamic header
-    const headerContainer = document.getElementById("header-dynamic-content");
-    if (headerContainer) {
-      headerContainer.innerHTML = `
-        <div style="display: flex; align-items: center; gap: 0.75rem;">
-          <span class="material-icons" style="color: var(--color-primary); font-size: 1.5rem;">dashboard</span>
-          <h1 style="font-size: 0.9rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; margin: 0; color: #fff;">Dashboard</h1>
-        </div>
-      `;
-    }
+    pageHeader.set({ kind: 'title', icon: 'dashboard', title: 'Dashboard' });
 
     // Reactively fetch library stats + real connection status when integrations load
     $effect(() => {
@@ -180,8 +155,8 @@
 
     // Fetch trending content for hero carousel from TMDB
     try {
-      const data = await get<DiscoveryPageDto>("/api/discovery/trending", {
-        query: { kind: "movie", page: 1 },
+      const data = await get<DiscoveryPageDto>('/api/discovery/trending', {
+        query: { kind: 'movie', page: 1 },
       });
       untrack(() => {
         trendingItems = data.items.slice(0, 10).map((item) => ({
@@ -189,20 +164,19 @@
           title: item.title,
           backdrop_path: item.backdrop_path ?? item.poster_path,
           vote_average: item.vote_average,
-          release_date: item.release_date ?? "",
-          overview: item.overview ?? "",
-          media_type: "movie",
+          release_date: item.release_date ?? '',
+          overview: item.overview ?? '',
+          media_type: 'movie',
         }));
       });
     } catch (e) {
       // No metadata provider configured is a setup hint, not an error; other
       // failures fall back to the empty state without logging.
-      discoveryUnavailable = e instanceof ApiError && e.code === "unavailable";
+      discoveryUnavailable = e instanceof ApiError && e.code === 'unavailable';
     } finally {
       trendingLoading = false;
     }
   });
-
 </script>
 
 <svelte:head>
@@ -229,12 +203,7 @@
             <div class="shimmer"></div>
           </div>
         {:else if trendingItems.length > 0}
-          <Carousel3D
-            items={trendingItems}
-            height={180}
-            width={600}
-            space={320}
-          >
+          <Carousel3D items={trendingItems} height={180} width={600} space={320}>
             {#snippet children(item)}
               <a
                 href="/{item.media_type}/{item.id}"
@@ -247,9 +216,7 @@
                   <div class="overlay-main">
                     <div class="title-row">
                       <h3 class="banner-title">{item.title}</h3>
-                      <span class="banner-year"
-                        >{item.release_date?.substring(0, 4) || ""}</span
-                      >
+                      <span class="banner-year">{item.release_date?.substring(0, 4) || ''}</span>
                     </div>
                     <div class="banner-stats">
                       {#if item.vote_average}
@@ -258,8 +225,13 @@
                           <span>{item.vote_average.toFixed(1)}</span>
                         </div>
                       {/if}
-                      <Badge variant="default" size="xs" noDot class="border-[rgba(255,255,255,0.1)] text-[rgba(255,255,255,0.7)] font-semibold tracking-wide">
-                        {item.media_type?.toUpperCase() || "MOVIE"}
+                      <Badge
+                        variant="default"
+                        size="xs"
+                        noDot
+                        class="border-[rgba(255,255,255,0.1)] text-[rgba(255,255,255,0.7)] font-semibold tracking-wide"
+                      >
+                        {item.media_type?.toUpperCase() || 'MOVIE'}
                       </Badge>
                     </div>
                   </div>
@@ -314,9 +286,7 @@
                 <span class="stat-label">MOVIES</span>
               </div>
               <div class="library-stat">
-                <span
-                  class="stat-value"
-                  use:countUp={libraryStats.total_episodes}
+                <span class="stat-value" use:countUp={libraryStats.total_episodes}
                   >{libraryStats.total_episodes}</span
                 >
                 <span class="stat-label">EPISODES</span>
@@ -330,15 +300,12 @@
                     r="20"
                     class="ring-fill"
                     use:animateRing={{
-                      progress: Math.round(
-                        (movieCoverage + episodeCoverage) / 2,
-                      ),
+                      progress: Math.round((movieCoverage + episodeCoverage) / 2),
                     }}
                   />
                 </svg>
                 <div class="ring-text">
-                  <span class="ring-value"
-                    >{Math.round((movieCoverage + episodeCoverage) / 2)}</span
+                  <span class="ring-value">{Math.round((movieCoverage + episodeCoverage) / 2)}</span
                   >
                   <span class="ring-pct">%</span>
                 </div>
@@ -362,7 +329,7 @@
       >
         <div class="sc-head">
           <span class="material-icons sc-icon"
-            >{isAccountVip ? "verified_user" : "warning_amber"}</span
+            >{isAccountVip ? 'verified_user' : 'warning_amber'}</span
           >
           <span class="sc-label">ACCOUNT STATUS</span>
         </div>
@@ -371,11 +338,7 @@
           <div class="account-info-v5">
             <div class="acc-email-v5">{account.email}</div>
             <div class="acc-badges">
-              <Badge
-                text={account.rank}
-                variant={isAccountVip ? "vip" : "danger"}
-                size="sm"
-              />
+              <Badge text={account.rank} variant={isAccountVip ? 'vip' : 'danger'} size="sm" />
               {#if !isAccountVip}
                 <Badge text="No VIP" variant="warning" size="xs" />
               {/if}
@@ -386,10 +349,7 @@
       </a>
 
       <!-- System Health -->
-      <div
-        class="status-card-v5 card-system"
-        use:revealOnScroll={{ y: 20, delay: 160 }}
-      >
+      <div class="status-card-v5 card-system" use:revealOnScroll={{ y: 20, delay: 160 }}>
         <div class="sc-head">
           <span class="material-icons sc-icon">dns</span>
           <span class="sc-label">SYSTEM HEALTH</span>
@@ -397,11 +357,7 @@
         <div class="sc-banner green-banner">
           <div class="banner-dots"></div>
           <div class="health-nodes">
-            <div
-              class="health-node"
-              class:online={radarrConnected}
-              title="Radarr Status"
-            >
+            <div class="health-node" class:online={radarrConnected} title="Radarr Status">
               <div class="node-icon-wrap">
                 <img
                   src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/radarr.png"
@@ -409,15 +365,9 @@
                 />
                 <span class="pulse-dot"></span>
               </div>
-              <span class="node-label"
-                >{radarrConnected ? "ONLINE" : "OFFLINE"}</span
-              >
+              <span class="node-label">{radarrConnected ? 'ONLINE' : 'OFFLINE'}</span>
             </div>
-            <div
-              class="health-node"
-              class:online={sonarrConnected}
-              title="Sonarr Status"
-            >
+            <div class="health-node" class:online={sonarrConnected} title="Sonarr Status">
               <div class="node-icon-wrap">
                 <img
                   src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/sonarr.png"
@@ -425,9 +375,7 @@
                 />
                 <span class="pulse-dot"></span>
               </div>
-              <span class="node-label"
-                >{sonarrConnected ? "ONLINE" : "OFFLINE"}</span
-              >
+              <span class="node-label">{sonarrConnected ? 'ONLINE' : 'OFFLINE'}</span>
             </div>
           </div>
         </div>
@@ -479,17 +427,12 @@
           {#each activeDownloads as dl}
             <div class="queue-item">
               <div class="queue-info">
-                <span class="queue-name" title={dl.filename}>{dl.filename}</span
-                >
+                <span class="queue-name" title={dl.filename}>{dl.filename}</span>
                 <div class="queue-progress-bar">
-                  <div
-                    class="progress-fill"
-                    style="width: {dl.progress || 0}%"
-                  ></div>
+                  <div class="progress-fill" style="width: {dl.progress || 0}%"></div>
                 </div>
               </div>
-              <span class="queue-percent">{(dl.progress || 0).toFixed(0)}%</span
-              >
+              <span class="queue-percent">{(dl.progress || 0).toFixed(0)}%</span>
             </div>
           {/each}
         {:else}
@@ -541,13 +484,7 @@
     overflow: hidden;
     position: relative;
     padding-top: 3.5%;
-    mask-image: linear-gradient(
-      to right,
-      transparent,
-      black 5%,
-      black 95%,
-      transparent
-    );
+    mask-image: linear-gradient(to right, transparent, black 5%, black 95%, transparent);
   }
 
   .hero-header {
@@ -559,7 +496,7 @@
   }
 
   .hero-header .material-icons {
-    color: #ff6b00;
+    color: var(--cui-gold);
     font-size: 1.25rem;
   }
 
@@ -594,7 +531,7 @@
 
   .hero-skeleton {
     flex: 1;
-    background: rgba(255, 255, 255, 0.05);
+    background: var(--cui-surface-hover);
     border-radius: 12px;
     position: relative;
     overflow: hidden;
@@ -603,12 +540,7 @@
   .hero-skeleton .shimmer {
     position: absolute;
     inset: 0;
-    background: linear-gradient(
-      90deg,
-      transparent,
-      rgba(255, 255, 255, 0.05),
-      transparent
-    );
+    background: linear-gradient(90deg, transparent, var(--cui-surface-hover), transparent);
     animation: shimmer 1.5s infinite;
   }
 
@@ -716,7 +648,7 @@
     margin: 0;
     font-size: 1rem;
     font-weight: 800;
-    color: #fff;
+    color: var(--cui-text-primary);
     line-height: 1.2;
     display: -webkit-box;
     -webkit-line-clamp: 2;
@@ -729,7 +661,7 @@
   .banner-year {
     font-size: 0.8rem;
     font-weight: 700;
-    color: var(--color-primary, #00f3ff);
+    color: var(--cui-primary);
     font-family: var(--font-mono, monospace);
     opacity: 0.9;
     flex-shrink: 0;
@@ -747,14 +679,12 @@
     gap: 0.25rem;
     font-size: 0.75rem;
     font-weight: 600;
-    color: #ffd700;
+    color: var(--cui-gold);
   }
 
   .stat-rating .material-icons {
     font-size: 14px;
   }
-
-
 
   /* Expandable overview (hidden by default, expands on hover) */
   .overlay-expand {
@@ -774,7 +704,7 @@
     margin: 0;
     font-size: 0.75rem;
     line-height: 1.5;
-    color: rgba(255, 255, 255, 0.7);
+    color: var(--cui-text-secondary);
     display: -webkit-box;
     -webkit-line-clamp: 3;
     line-clamp: 3;
@@ -809,11 +739,7 @@
     backdrop-filter: blur(24px);
     -webkit-backdrop-filter: blur(24px);
     border: 1px solid
-      color-mix(
-        in srgb,
-        var(--card-accent, rgba(255, 255, 255, 0.08)) 30%,
-        transparent
-      );
+      color-mix(in srgb, var(--card-accent, var(--cui-glass-border)) 30%, transparent);
     border-radius: 12px;
     padding: 0;
     overflow: hidden;
@@ -830,15 +756,13 @@
     transform: translateY(-3px);
     border-color: color-mix(
       in srgb,
-      var(--card-accent, rgba(255, 255, 255, 0.15)) 80%,
+      var(--card-accent, var(--cui-surface-active)) 80%,
       transparent
     );
     box-shadow:
-      0 0 0 1px
-        color-mix(in srgb, var(--card-accent, transparent) 40%, transparent),
+      0 0 0 1px color-mix(in srgb, var(--card-accent, transparent) 40%, transparent),
       0 8px 32px rgba(0, 0, 0, 0.5),
-      0 0 28px
-        color-mix(in srgb, var(--card-accent, transparent) 25%, transparent);
+      0 0 28px color-mix(in srgb, var(--card-accent, transparent) 25%, transparent);
   }
 
   /* ── Status Card Banner (full-card) ── */
@@ -864,13 +788,13 @@
 
   /* Card accent variants */
   .card-library {
-    --card-accent: #a78bfa;
+    --card-accent: var(--cui-accent);
   } /* purple */
   .card-account {
-    --card-accent: #ef4444;
+    --card-accent: var(--cui-danger);
   } /* red    */
   .card-system {
-    --card-accent: #22c55e;
+    --card-accent: var(--cui-success);
   } /* green  */
 
   /* Card head overlays the top of banner */
@@ -883,20 +807,20 @@
     position: relative;
     z-index: 2; /* sits above the banner layer */
     /* subtle separator at bottom */
-    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-    background: rgba(255, 255, 255, 0.02);
+    border-bottom: 1px solid var(--cui-glass-border);
+    background: var(--cui-surface-hover);
   }
   .sc-icon {
     font-size: 1rem;
-    color: var(--card-accent, #00f3ff);
-    filter: drop-shadow(0 0 6px var(--card-accent, #00f3ff));
+    color: var(--card-accent, var(--cui-primary));
+    filter: drop-shadow(0 0 6px var(--card-accent, var(--cui-primary)));
   }
   .sc-label {
     font-size: 0.58rem;
     font-weight: 900;
     letter-spacing: 0.16em;
     text-transform: uppercase;
-    color: rgba(255, 255, 255, 0.5);
+    color: var(--cui-text-tertiary);
     font-family: var(--font-mono, monospace);
   }
 
@@ -920,13 +844,13 @@
   }
   /* Top separator line in banner accent color */
   .sc-banner::before {
-    content: "";
+    content: '';
     position: absolute;
     top: 0;
     left: 8%;
     right: 8%;
     height: 1px;
-    background: var(--card-accent, #00f3ff);
+    background: var(--card-accent, var(--cui-primary));
     opacity: 0.25;
   }
 
@@ -960,7 +884,7 @@
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    color: var(--text-muted, #64748b);
+    color: var(--cui-text-tertiary);
     font-size: 0.7rem;
     font-weight: 700;
     letter-spacing: 0.08em;
@@ -989,7 +913,7 @@
   .stat-value {
     font-size: 1.35rem;
     font-weight: 800;
-    color: var(--text-primary, #e2e8f0);
+    color: var(--cui-text-primary);
     font-family: var(--font-mono, monospace);
     letter-spacing: 0.05em;
     line-height: 1;
@@ -998,7 +922,7 @@
   .stat-label {
     font-size: 0.5rem;
     font-weight: 700;
-    color: var(--text-muted, #64748b);
+    color: var(--cui-text-tertiary);
     letter-spacing: 0.08em;
     text-transform: uppercase;
   }
@@ -1020,18 +944,18 @@
 
   .ring-track {
     fill: none;
-    stroke: rgba(255, 255, 255, 0.06);
+    stroke: var(--cui-glass-border);
     stroke-width: 3;
   }
 
   .ring-fill {
     fill: none;
-    stroke: var(--card-accent, #a78bfa);
+    stroke: var(--card-accent, var(--cui-accent));
     stroke-width: 3;
     stroke-linecap: round;
     stroke-dasharray: 125.6;
     transition: stroke-dashoffset 0.6s cubic-bezier(0.16, 1, 0.3, 1);
-    filter: drop-shadow(0 0 4px var(--card-accent, #a78bfa));
+    filter: drop-shadow(0 0 4px var(--card-accent, var(--cui-accent)));
   }
 
   .ring-text {
@@ -1046,7 +970,7 @@
   .ring-value {
     font-size: 0.85rem;
     font-weight: 900;
-    color: var(--card-accent, #a78bfa);
+    color: var(--card-accent, var(--cui-accent));
     font-family: var(--font-mono, monospace);
     text-shadow: 0 0 10px var(--card-accent, rgba(167, 139, 250, 0.4));
     line-height: 1;
@@ -1055,7 +979,7 @@
   .ring-pct {
     font-size: 0.45rem;
     font-weight: 700;
-    color: var(--card-accent, #a78bfa);
+    color: var(--card-accent, var(--cui-accent));
     opacity: 0.7;
     line-height: 1;
     margin-top: 0.1rem;
@@ -1071,7 +995,7 @@
 
   .acc-email-v5 {
     font-size: 0.8rem;
-    color: var(--text-primary, #e2e8f0);
+    color: var(--cui-text-primary);
     font-weight: 600;
     white-space: nowrap;
     overflow: hidden;
@@ -1086,7 +1010,7 @@
 
   /* Card warn: amber accent on the account card */
   .card-account.card-warn {
-    --card-accent: #ffaa00;
+    --card-accent: var(--cui-warning);
     border-color: rgba(255, 170, 0, 0.2);
     box-shadow:
       var(--shadow-glass, 0 4px 24px rgba(0, 0, 0, 0.4)),
@@ -1095,7 +1019,7 @@
 
   .acc-expiry-v5 {
     font-size: 0.65rem;
-    color: var(--text-muted, #64748b);
+    color: var(--cui-text-tertiary);
     font-family: var(--font-mono, monospace);
   }
 
@@ -1154,13 +1078,13 @@
     width: 10px;
     height: 10px;
     border-radius: 50%;
-    background: #ef4444; /* red = offline by default */
+    background: var(--cui-danger); /* red = offline by default */
     border: 2px solid var(--bg-glass, rgba(8, 10, 15, 0.8));
     box-shadow: 0 0 5px rgba(239, 68, 68, 0.4);
   }
 
   .health-node.online .pulse-dot {
-    background: #22c55e;
+    background: var(--cui-success);
     box-shadow: 0 0 8px rgba(34, 197, 94, 0.6);
     animation: pulse-glow 2s ease-in-out infinite;
   }
@@ -1179,12 +1103,12 @@
     font-size: 0.55rem;
     font-weight: 900;
     letter-spacing: 0.1em;
-    color: #ef4444; /* red = offline */
+    color: var(--cui-danger); /* red = offline */
     font-family: var(--font-mono, monospace);
   }
 
   .health-node.online .node-label {
-    color: #22c55e; /* green = online */
+    color: var(--cui-success); /* green = online */
   }
 
   /* ══════════════════════════════════════════════
@@ -1223,7 +1147,7 @@
     align-items: center;
     gap: 0.5rem;
     padding: 0.5rem;
-    background: rgba(255, 255, 255, 0.02);
+    background: var(--cui-surface-hover);
     border-radius: 8px;
   }
 
@@ -1245,7 +1169,7 @@
 
   .queue-progress-bar {
     height: 4px;
-    background: rgba(255, 255, 255, 0.1);
+    background: var(--cui-surface-active);
     border-radius: 2px;
     overflow: hidden;
   }
@@ -1287,7 +1211,7 @@
     background: var(--bg-glass, rgba(8, 10, 15, 0.8));
     backdrop-filter: blur(24px);
     -webkit-backdrop-filter: blur(24px);
-    border: 1px solid var(--border-glass, rgba(255, 255, 255, 0.08));
+    border: 1px solid var(--cui-glass-border);
     border-left: 1px solid var(--card-accent, var(--color-primary));
     border-radius: 12px;
     position: relative;
@@ -1303,7 +1227,7 @@
   }
 
   :global(.premium-card::before) {
-    content: "";
+    content: '';
     position: absolute;
     top: 5%;
     bottom: 5%;
@@ -1322,7 +1246,7 @@
 
   /* Novu halftone dissolution glow from left border */
   :global(.premium-card::after) {
-    content: "";
+    content: '';
     position: absolute;
     top: -20px;
     bottom: -20px;
@@ -1358,16 +1282,11 @@
 
   :global(.premium-card:hover:not(.no-hover-lift)) {
     transform: translateY(-4px);
-    border-color: var(--border-glass, rgba(255, 255, 255, 0.08));
+    border-color: var(--cui-glass-border);
     border-left-color: var(--card-accent, var(--color-primary));
     box-shadow:
       0 20px 50px rgba(0, 0, 0, 0.5),
-      0 0 25px
-        color-mix(
-          in srgb,
-          var(--card-accent, var(--color-primary)) 25%,
-          transparent
-        );
+      0 0 25px color-mix(in srgb, var(--card-accent, var(--color-primary)) 25%, transparent);
   }
 
   :global(.premium-card:hover::before) {

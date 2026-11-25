@@ -1,9 +1,9 @@
 <script lang="ts">
-  import type { CalendarEntry } from "$lib/stores/arr";
-  import { Badge } from "@media-set/core-ui";
+  import type { CalendarEntry } from '$lib/stores/arr';
+  import { Badge } from '@media-set/core-ui';
 
   interface Props {
-    viewMode: "week" | "month";
+    viewMode: 'week' | 'month';
     /** Entries keyed by local `YYYY-MM-DD`, one key per day in the visible range. */
     groupedByDate: Record<string, CalendarEntry[]>;
     formatDayOfWeek: (dateStr: string) => string;
@@ -24,7 +24,7 @@
   }: Props = $props();
 </script>
 
-<div class="cal-grid" class:month-view={viewMode === "month"}>
+<div class="cal-grid" class:month-view={viewMode === 'month'}>
   {#each Object.entries(groupedByDate) as [dateStr, dayEntries]}
     <div
       class="cal-day"
@@ -55,12 +55,10 @@
             <div class="ep-accent" class:acquired={entry.hasFile}></div>
             <div class="ep-content">
               <div class="ep-series">
-                {entry.series?.title || "Unknown"}
+                {entry.series?.title || 'Unknown'}
               </div>
               <div class="ep-meta">
-                <span class="ep-code"
-                  >{formatEpCode(entry.seasonNumber, entry.episodeNumber)}</span
-                >
+                <span class="ep-code">{formatEpCode(entry.seasonNumber, entry.episodeNumber)}</span>
                 {#if entry.title}
                   <span class="ep-name">{entry.title}</span>
                 {/if}
@@ -112,8 +110,8 @@
   .cal-day {
     min-width: 0;
     flex-shrink: 0;
-    background: rgba(255, 255, 255, 0.015);
-    border: 1px solid rgba(255, 255, 255, 0.03);
+    background: var(--cui-surface-hover);
+    border: 1px solid var(--cui-glass-border);
     border-radius: 4px;
     overflow: hidden;
     transition: all 0.2s;
@@ -121,18 +119,18 @@
   }
 
   .cal-day.today {
-    border-color: rgba(52, 211, 153, 0.2);
-    border-left: 1px solid rgba(52, 211, 153, 0.5);
+    border-color: color-mix(in srgb, var(--cui-secondary) 20%, transparent);
+    border-left: 1px solid color-mix(in srgb, var(--cui-secondary) 50%, transparent);
     background: linear-gradient(
       110deg,
-      rgba(52, 211, 153, 0.03) 0%,
-      rgba(255, 255, 255, 0.015) 35%
+      color-mix(in srgb, var(--cui-secondary) 3%, transparent) 0%,
+      var(--cui-surface-hover) 35%
     );
   }
 
   /* Novu bold left-glow bleed on today */
   .cal-day.today::after {
-    content: "";
+    content: '';
     position: absolute;
     top: 5%;
     bottom: 5%;
@@ -140,7 +138,7 @@
     width: 80px;
     background: radial-gradient(
       ellipse at 0% 50%,
-      rgba(52, 211, 153, 0.5) 0%,
+      color-mix(in srgb, var(--cui-secondary) 50%, transparent) 0%,
       transparent 65%
     );
     opacity: 0.18;
@@ -153,7 +151,7 @@
   }
 
   .cal-day.has-episodes {
-    border-color: rgba(255, 255, 255, 0.06);
+    border-color: var(--cui-glass-border);
   }
 
   /* Day Header */
@@ -164,7 +162,7 @@
     min-width: 0;
     min-height: 38px;
     padding: 0.5rem 0.75rem;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+    border-bottom: 1px solid var(--cui-glass-border);
   }
 
   .day-num {
@@ -176,7 +174,7 @@
   }
 
   .day-num.today {
-    color: #34d399;
+    color: var(--cui-secondary);
   }
 
   .day-label {
@@ -199,7 +197,7 @@
     font-family: var(--font-mono, monospace);
     font-size: 0.55rem;
     font-weight: 800;
-    background: rgba(255, 255, 255, 0.05);
+    background: var(--cui-glass-border);
     color: var(--text-muted);
     padding: 1px 5px;
     border-radius: 3px;
@@ -222,29 +220,29 @@
     min-height: 42px;
     box-sizing: border-box;
     padding: 0.5rem 0.6rem;
-    background: rgba(255, 255, 255, 0.02);
+    background: var(--cui-surface-hover);
     border-radius: 3px;
     transition: all 0.2s;
   }
 
   .cal-episode:hover {
-    background: rgba(255, 255, 255, 0.05);
+    background: var(--cui-glass-border);
   }
 
   .cal-episode.acquired {
-    border-left: 2px solid rgba(52, 211, 153, 0.4);
+    border-left: 2px solid color-mix(in srgb, var(--cui-secondary) 40%, transparent);
   }
 
   .ep-accent {
     width: 2px;
     height: 20px;
-    background: rgba(255, 255, 255, 0.1);
+    background: var(--cui-surface-active);
     border-radius: 2px;
     flex-shrink: 0;
   }
 
   .ep-accent.acquired {
-    background: rgba(52, 211, 153, 0.5);
+    background: color-mix(in srgb, var(--cui-secondary) 50%, transparent);
   }
 
   .ep-content {
@@ -255,7 +253,7 @@
   .ep-series {
     font-size: 0.7rem;
     font-weight: 700;
-    color: #fff;
+    color: var(--cui-text-primary);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -272,7 +270,7 @@
     font-family: var(--font-mono, monospace);
     font-size: 0.55rem;
     font-weight: 800;
-    color: #34d399;
+    color: var(--cui-secondary);
     opacity: 0.7;
   }
 
@@ -289,10 +287,10 @@
   }
 
   .ep-icon .acquired {
-    color: #34d399;
+    color: var(--cui-secondary);
   }
   .ep-icon .overdue {
-    color: #ef4444;
+    color: var(--cui-danger);
   }
   .ep-icon .pending {
     color: var(--text-muted);
@@ -318,7 +316,7 @@
     background: transparent;
   }
   .cal-grid::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.08);
+    background: var(--cui-surface-active);
     border-radius: 2px;
   }
 
