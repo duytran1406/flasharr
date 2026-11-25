@@ -70,6 +70,7 @@ pub struct DiscoveryService {
     metadata: Vec<Arc<dyn MetadataProvider>>,
     libraries: Vec<Arc<dyn LibraryManager>>,
     acquisitions: Arc<dyn AcquisitionRepo>,
+    registry: Option<Arc<crate::app::registry::Registry>>,
 }
 
 impl DiscoveryService {
@@ -78,7 +79,33 @@ impl DiscoveryService {
             metadata: parts.metadata,
             libraries: parts.libraries,
             acquisitions: parts.acquisitions,
+            registry: None,
         }
+    }
+
+    /// Reads enabled plugin instances for each call; an instance configured
+    /// after boot shows up in the next request (`adr/0007`).
+    pub fn with_registry(mut self, registry: Arc<crate::app::registry::Registry>) -> Self {
+        self.registry = Some(registry);
+        self
+    }
+
+    /// Every provider: the wired ones plus every live registry instance.
+    fn metadata_providers(&self) -> Vec<Arc<dyn MetadataProvider>> {
+        let mut providers = self.metadata.clone();
+        if let Some(registry) = &self.registry {
+            providers.extend(registry.metadata_providers());
+        }
+        providers
+    }
+
+    /// Every manager: the wired ones plus every live registry instance.
+    fn library_managers(&self) -> Vec<Arc<dyn LibraryManager>> {
+        let mut managers = self.libraries.clone();
+        if let Some(registry) = &self.registry {
+            managers.extend(registry.library_managers());
+        }
+        managers
     }
 
     /// Trending titles.
@@ -183,7 +210,7 @@ impl DiscoveryService {
     /// answers (ADR 0016 §7).
     pub async fn season(&self, media: &MediaRef, season: u32) -> Result<SeasonDetails, CoreError> {
         let mut last_error = None;
-        for provider in &self.metadata {
+        for provider in &self.metadata_providers() {
             match provider.season_details(media, season).await {
                 Ok(details) => return Ok(details),
                 Err(e) => last_error = Some(e),
@@ -202,7 +229,7 @@ impl DiscoveryService {
     /// and reads the TVDB id from its details (`is_canonical_tv_route: false`).
     /// `NotFound` when neither mapping exists.
     pub async fn resolve_tv(&self, id: u32) -> Result<TvResolution, CoreError> {
-        for provider in &self.metadata {
+        for provider in &self.metadata_providers() {
             let ids = ExternalIds {
                 tmdb: None,
                 tvdb: Some(id),
@@ -218,7 +245,7 @@ impl DiscoveryService {
                 }
             }
         }
-        for provider in &self.metadata {
+        for provider in &self.metadata_providers() {
             let media = MediaRef {
                 kind: MediaKind::Series,
                 ids: ExternalIds {
@@ -276,7 +303,7 @@ impl DiscoveryService {
         }
         let active = self.active_acquisitions().await?;
         let mut items = Vec::new();
-        for library in &self.libraries {
+        for library in &self.library_managers() {
             for entry in library.calendar(from, to).await? {
                 let kind = match entry.kind {
                     crate::ports::LibraryKind::Sonarr => MediaKind::Series,
@@ -339,7 +366,7 @@ impl DiscoveryService {
     ) -> Result<Page<MediaSummary>, CoreError> {
         let mut last_error = None;
         let mut last_empty: Option<Page<MediaSummary>> = None;
-        for provider in &self.metadata {
+        for provider in &self.metadata_providers() {
             match provider.discover(query).await {
                 Ok(page) if !page.items.is_empty() => return Ok(page),
                 Ok(page) => last_empty = Some(page),
@@ -364,7 +391,7 @@ impl DiscoveryService {
     /// Uses the first metadata provider that has details for this title.
     async fn first_details(&self, media: &MediaRef) -> Result<MediaDetails, CoreError> {
         let mut last_error = None;
-        for provider in &self.metadata {
+        for provider in &self.metadata_providers() {
             match provider.details(media).await {
                 Ok(details) => return Ok(details),
                 Err(e) => last_error = Some(e),
@@ -376,7 +403,7 @@ impl DiscoveryService {
 
     /// Looks up the title in every library manager, returning the first hit.
     async fn lookup_library(&self, media: &MediaRef) -> Option<LibraryState> {
-        for library in &self.libraries {
+        for library in &self.library_managers() {
             match library.lookup(media).await {
                 Ok(Some(item)) => {
                     return Some(LibraryState {

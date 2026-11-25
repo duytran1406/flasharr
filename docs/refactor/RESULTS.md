@@ -1863,3 +1863,71 @@ Progress observed during the run (direct API polling, not script output):
 ADR-0018 Decision 1 / M11 §3.3 keep qBittorrent as (a) a records-only migration source and (b) an optional external-client plugin behind `/torrents`. The user directed complete removal of `/torrents` and the qBittorrent module instead, and explicitly waived the migration path: existing qBittorrent transfers stay in qBittorrent; Flasharr native BT starts fresh. Scope: delete the frontend `/torrents` route, qbit/torrents stores, reducers and components; delete `providers/src/qbittorrent/` including `migration.rs` and the `FLASHARR_MIGRATE_QBITTORRENT` flag; remove server torrent routes, wiring, DTOs and plugin registration. Keep: native librqbit BT (`engine/src/bt.rs`), `/downloads` acquisitions, `backend-legacy/` (guarded reference). Applied migrations are not edited; any qbit tables remain as dead schema. ADR-0018 gets a short amendment note recording this override.
 
 **Outcome (branch `v2-remove-qbittorrent`):** `scripts/check-all.sh --frontend` rc=0 — clippy clean, 1298 rust tests passed (0 failed, 1 ignored), API types up to date, architecture guard ok, frontend check/lint/build ok, 141 vitest passed. `POST /api/acquisitions` now accepts magnet URIs (`locator_for_url` builds `Locator::Torrent` → planner → `Engine{NativeTorrent}`), covered by a new unit test. The TorBox "Use qBittorrent" fallback was dead code before the removal (`fallbackHash` was never set anywhere) — deleted, not re-routed. Supervisor task count dropped 7→6 (qbit watcher gone); capability list and its test no longer advertise `torrents`. Repo-wide rustfmt/prettier debt fixed under explicit user direction ("flawless product"). Staging scripts `m6-acceptance.mjs` and scenarios A-M11-4/5 of `m11-unified-downloader-acceptance.mjs` drive the removed surface and are obsolete on this branch — kept as historical record, not updated; do not run them against it. Local dev stack verified at `192.168.1.200:5173` (vite) / `:8484` (backend); nothing deployed to staging.
+
+### Session ui_revamp — metadata/library providers not usable after saving keys (2026-11-24)
+
+**Defect:** `LibraryService` and `DiscoveryService` were built in `bootstrap/wiring.rs` from a one-time snapshot of `registry.library_managers()` / `registry.metadata_providers()`. If no instance existed at boot, the services were not created at all (`state.library()` / `state.discovery()` returned 503 forever). If an instance was created after boot (e.g. saving a TMDB/TVDB/Sonarr/Radarr key in Settings), the already-built services never saw it. This contradicts ADR-0007 ("rebuild on change"; application services ask the registry for ports).
+
+**Fix:**
+- `core/app/library/service.rs`: added optional `registry` + `with_registry()`; `available()`, `manager()` and `calendar()` now read `self.libraries` plus live `registry.library_managers()` per call (same pattern as `SearchService::with_registry`).
+- `core/app/discovery/service.rs`: same for `metadata_providers()` and `library_managers()`; every provider/manager loop reads live.
+- `server/bootstrap/wiring.rs`: library and discovery services are always built (empty wired lists) and attached with `.with_library()` / `.with_discovery()`, each `.with_registry(...)`. Instances configured after boot show up on the next request; a server restart is no longer required.
+
+**Tests (failing first, then fixed):**
+- `flasharr-core` `a_manager_added_after_boot_is_visible`, `a_manager_removed_after_boot_disappears`, `a_metadata_provider_added_after_boot_is_used` — build service with empty parts, add instance record, `registry.rebuild(...)`, assert the service answers; remove instance, assert unavailable.
+
+**Proof:**
+```text
+cargo test --workspace        # rust tests passed 1301 failed 0 ignored 1
+cargo clippy --workspace --all-targets --locked -- -D warnings   # clean
+scripts/check-all.sh          # fmt/clippy/tests/API types/architecture ok
+```
+
+**Assumption:** no restart/hot-reload mechanism was added; "live" means each HTTP request reads the registry, so the next request after `POST/PUT /api/plugin-instances` picks the instance up. The running server must be restarted once to load this fix.
+
+**Note:** the frontend save flow (`upsertInstance` → `/api/plugin-instances`, secrets via `SecretStore`) was already correct; keys are stored encrypted and only reported as set/not set. API keys pasted in chat were not used, stored or logged.
+
+### Session ui_revamp — design-language rollout + PageHeader refactor (2026-11-24)
+
+**Scope:** apply the Flasharr design language (docs/DESIGN_LANGUAGE.md) across the full
+frontend, leverage the installed impeccable / ui-ux-pro-max / frontend-design skills, and
+replace the six-route `innerHTML` dynamic-header pattern with a type-safe slot.
+
+**Changes:**
+- `PRODUCT.md` (new) — product truth under impeccable schema, pinned to the existing
+  Cyber-Dark Elite world by explicit user choice.
+- `DESIGN.md` (new) — authoritative design contract under impeccable schema: colors,
+  typography, layout, elevation, shapes, components, motion, do's/don'ts.
+- `docs/DESIGN_LANGUAGE.md` — status section updated to record the full rollout and the
+  PageHeader refactor.
+- `frontend/src/lib/stores/pageHeader.svelte.ts` (new) + `lib/components/layout/PageHeader.svelte`
+  (new) — declarative shell header. Title form and tabs form (tabs reuse Lucian #416
+  jelly thumb).
+- `routes/+layout.svelte`, `AppViewport.svelte` — header slot rendered from the store;
+  `beforeNavigate` clears through the store.
+- `routes/+page.svelte`, `calendar/+page.svelte`, `library/+page.svelte`,
+  `library/series/[id]/+page.svelte`, `settings/+page.svelte` — each route sets its own
+  header through the store; every `headerContainer.innerHTML = \`...\`` block removed.
+- `+page.svelte` (dashboard) — stray `#ff6b00` trending icon recolored to `--cui-gold`;
+  card accent literals (`#a78bfa`, `#ef4444`, `#22c55e`, `#ffaa00`, `#ffd700`,
+  `rgba(255,255,255,…)` fallbacks) tokenized to `--cui-accent`, `--cui-danger`,
+  `--cui-success`, `--cui-warning`, `--cui-gold`, `--cui-text-*`, `--cui-surface-*`,
+  `--cui-glass-border`.
+- `library/BulkActionBar.svelte`, `DeleteDialog.svelte`, `FileDeleteDialog.svelte` —
+  nonexistent `--cui-danger-light` fallback replaced with `--cui-danger`.
+
+**Impeccable detector result (after):** 5 advisories for spring easing (Lucian specs,
+intentionally kept) + 1 warning for Inter (pinned by brand commitment in PRODUCT.md).
+No new errors.
+
+**Proof:**
+```text
+npm run check       # svelte-check 0 errors, 34 warnings (pre-existing)
+npm run lint        # clean
+npm run build       # adapter-static wrote build/
+npm test            # 17 files, 141 tests passed
+cargo test --workspace  # 1301 passed, 0 failed, 1 ignored
+```
+
+**Backup:** `/mnt/ssd/agent-workspace/flasharr-ui-backup-20261124-135909` covers the
+earlier UI state; this session's delta is recoverable via `git diff`.

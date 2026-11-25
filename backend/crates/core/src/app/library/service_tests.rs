@@ -552,3 +552,118 @@ fn genre_filter_matches_every_requested_genre() {
     let kept = query.apply(rows);
     assert_eq!(title_of(&kept), ["Match"]);
 }
+
+// --- registry-sourced managers (regression: keys saved after boot) ---------
+
+/// A plugin that provides a `LibraryManager`, built from the registry.
+fn manager_descriptor(manager: Arc<FakeLibraryManager>) -> crate::app::plugins::PluginDescriptor {
+    use crate::app::plugins::{InstanceConfig, PluginFactory, PluginInstance};
+    use crate::domain::CoreError;
+
+    struct Factory(Arc<FakeLibraryManager>);
+    impl PluginFactory for Factory {
+        fn build(&self, _: &InstanceConfig) -> Result<PluginInstance, CoreError> {
+            let mut instance = PluginInstance::health_only(Arc::new(
+                crate::app::plugins::test_plugin::FlagHealth(true),
+            ));
+            instance.library = Some(self.0.clone());
+            Ok(instance)
+        }
+    }
+
+    let mut descriptor = crate::app::plugins::test_plugin::descriptor();
+    descriptor.fields.clear();
+    descriptor.factory = Arc::new(Factory(manager));
+    descriptor
+}
+
+async fn registry_with_manager(
+    manager: Arc<FakeLibraryManager>,
+) -> (
+    Arc<crate::app::registry::Registry>,
+    Arc<crate::testing::InMemoryPluginInstanceRepo>,
+) {
+    use crate::testing::{InMemoryPluginInstanceRepo, InMemorySecretStore};
+
+    let repo = Arc::new(InMemoryPluginInstanceRepo::new());
+    let registry = Arc::new(crate::app::registry::Registry::new(
+        vec![manager_descriptor(manager)],
+        repo.clone(),
+        Arc::new(InMemorySecretStore::new()),
+    ));
+    (registry, repo)
+}
+
+/// A manager configured after the service was built is picked up.
+#[tokio::test]
+async fn a_manager_added_after_boot_is_visible() {
+    use crate::ports::{PluginInstanceRecord, PluginInstanceRepo};
+
+    let manager = Arc::new(FakeLibraryManager::new(LibraryKind::Radarr));
+    manager
+        .entries
+        .push(Ok(vec![entry(42, LibraryKind::Radarr, "Film")]));
+    let (registry, repo) = registry_with_manager(Arc::clone(&manager)).await;
+    let svc = LibraryService::new(LibraryParts {
+        libraries: Vec::new(),
+        acquisitions: Arc::new(InMemoryAcquisitionRepo::new()),
+        clock: Arc::new(FakeClock::new(at(1))),
+    })
+    .with_registry(Arc::clone(&registry));
+
+    // Before the instance exists there is no manager.
+    assert!(svc.list(ListKind::Movies, None).await.is_err());
+
+    repo.upsert(&PluginInstanceRecord {
+        id: "radarr".into(),
+        plugin: "test".into(),
+        name: "Radarr".into(),
+        enabled: true,
+        settings_json: "{}".into(),
+        created_at: at(0),
+        updated_at: at(0),
+    })
+    .await
+    .unwrap();
+    registry.rebuild("radarr").await.unwrap();
+
+    let rows = svc.list(ListKind::Movies, None).await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].entry.title, "Film");
+    assert_eq!(svc.available(), vec![LibraryKind::Radarr]);
+}
+
+/// A manager removed from the registry stops answering.
+#[tokio::test]
+async fn a_manager_removed_after_boot_disappears() {
+    use crate::ports::{PluginInstanceRecord, PluginInstanceRepo};
+
+    let manager = Arc::new(FakeLibraryManager::new(LibraryKind::Sonarr));
+    manager
+        .entries
+        .push(Ok(vec![entry(7, LibraryKind::Sonarr, "Show")]));
+    let (registry, repo) = registry_with_manager(Arc::clone(&manager)).await;
+    repo.upsert(&PluginInstanceRecord {
+        id: "sonarr".into(),
+        plugin: "test".into(),
+        name: "Sonarr".into(),
+        enabled: true,
+        settings_json: "{}".into(),
+        created_at: at(0),
+        updated_at: at(0),
+    })
+    .await
+    .unwrap();
+    registry.rebuild("sonarr").await.unwrap();
+    let svc = LibraryService::new(LibraryParts {
+        libraries: Vec::new(),
+        acquisitions: Arc::new(InMemoryAcquisitionRepo::new()),
+        clock: Arc::new(FakeClock::new(at(1))),
+    })
+    .with_registry(Arc::clone(&registry));
+    assert_eq!(svc.list(ListKind::Series, None).await.unwrap().len(), 1);
+
+    registry.remove("sonarr");
+    assert!(svc.list(ListKind::Series, None).await.is_err());
+    assert!(svc.available().is_empty());
+}

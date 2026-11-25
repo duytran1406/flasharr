@@ -247,6 +247,7 @@ pub struct LibraryService {
     acquisitions: Arc<dyn AcquisitionRepo>,
     clock: Arc<dyn crate::ports::Clock>,
     cache: Mutex<Cache>,
+    registry: Option<Arc<crate::app::registry::Registry>>,
 }
 
 /// The cached lists, one per manager and kind, with the moment they expire.
@@ -262,12 +263,29 @@ impl LibraryService {
             acquisitions: parts.acquisitions,
             clock: parts.clock,
             cache: Mutex::new(Cache::default()),
+            registry: None,
         }
+    }
+
+    /// Reads enabled plugin instances for each call; an instance configured
+    /// after boot shows up in the next request (`adr/0007`).
+    pub fn with_registry(mut self, registry: Arc<crate::app::registry::Registry>) -> Self {
+        self.registry = Some(registry);
+        self
+    }
+
+    /// Every manager: the wired ones plus every live registry instance.
+    fn managers(&self) -> Vec<Arc<dyn LibraryManager>> {
+        let mut managers = self.libraries.clone();
+        if let Some(registry) = &self.registry {
+            managers.extend(registry.library_managers());
+        }
+        managers
     }
 
     /// The kinds this build can show. The capabilities list uses it.
     pub fn available(&self) -> Vec<LibraryKind> {
-        self.libraries
+        self.managers()
             .iter()
             .map(|library| library.kind())
             .collect()
@@ -327,7 +345,7 @@ impl LibraryService {
             ));
         }
         let mut entries = Vec::new();
-        for library in &self.libraries {
+        for library in &self.managers() {
             entries.extend(library.calendar(from, to).await?);
         }
         entries.sort_by(|a, b| a.air_date.cmp(&b.air_date).then(a.title.cmp(&b.title)));
@@ -336,10 +354,9 @@ impl LibraryService {
 
     /// The manager for one kind, or a clear error when none is configured.
     fn manager(&self, kind: LibraryKind) -> Result<Arc<dyn LibraryManager>, CoreError> {
-        self.libraries
-            .iter()
+        self.managers()
+            .into_iter()
             .find(|library| library.kind() == kind)
-            .cloned()
             .ok_or_else(|| {
                 CoreError::unavailable(match kind {
                     LibraryKind::Sonarr => "No Sonarr is configured.",

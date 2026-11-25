@@ -93,40 +93,37 @@ pub async fn build(config: &ServerConfig) -> Result<App, CoreError> {
         .with_registry(Arc::clone(&services.registry)),
     );
     // M5-5: the library API reads through the same managers import uses.
-    let library = {
-        let managers = services.registry.library_managers();
-        (!managers.is_empty()).then(|| {
-            Arc::new(flasharr_core::app::library::LibraryService::new(
-                flasharr_core::app::library::LibraryParts {
-                    libraries: managers,
-                    acquisitions: Arc::new(SqliteAcquisitionRepo::new(store.clone())),
-                    clock: Arc::new(SystemClock),
-                },
-            ))
-        })
-    };
+    // Always built and reading the registry live, so an instance configured
+    // after boot shows up without a restart (adr/0007).
+    let library = Arc::new(
+        flasharr_core::app::library::LibraryService::new(
+            flasharr_core::app::library::LibraryParts {
+                libraries: Vec::new(),
+                acquisitions: Arc::new(SqliteAcquisitionRepo::new(store.clone())),
+                clock: Arc::new(SystemClock),
+            },
+        )
+        .with_registry(Arc::clone(&services.registry)),
+    );
     // M7-1: the discovery API browses metadata with library state merged in.
-    let discovery = {
-        let metadata = services.registry.metadata_providers();
-        let libraries = services.registry.library_managers();
-        (!metadata.is_empty()).then(|| {
-            Arc::new(flasharr_core::app::discovery::DiscoveryService::new(
-                flasharr_core::app::discovery::DiscoveryParts {
-                    metadata,
-                    libraries,
-                    acquisitions: Arc::new(SqliteAcquisitionRepo::new(store.clone())),
-                },
-            ))
-        })
-    };
+    let discovery = Arc::new(
+        flasharr_core::app::discovery::DiscoveryService::new(
+            flasharr_core::app::discovery::DiscoveryParts {
+                metadata: Vec::new(),
+                libraries: Vec::new(),
+                acquisitions: Arc::new(SqliteAcquisitionRepo::new(store.clone())),
+            },
+        )
+        .with_registry(Arc::clone(&services.registry)),
+    );
     let state = AppState::new(sessions, capabilities())
         .with_config(services)
         .with_auth(auth, client_options)
         .with_acquisitions(acquisitions)
         .with_catalog(catalog)
         .with_searches(searches)
-        .with_library_if(library)
-        .with_discovery_if(discovery)
+        .with_library(library)
+        .with_discovery(discovery)
         .with_tasks(supervisor.clone())
         .with_ws(WsSettings {
             allowed_origins: config.cors_origins.clone(),

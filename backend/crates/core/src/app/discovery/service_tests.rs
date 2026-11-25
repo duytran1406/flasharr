@@ -529,3 +529,78 @@ async fn resolve_tv_not_found_when_neither_maps() {
     let error = svc.resolve_tv(999999).await.unwrap_err();
     assert_eq!(error.class(), &crate::domain::ErrorClass::NotFound);
 }
+
+// --- registry-sourced providers (regression: keys saved after boot) --------
+
+/// A plugin that provides a `MetadataProvider`, built from the registry.
+fn metadata_descriptor(
+    provider: Arc<FakeMetadataProvider>,
+) -> crate::app::plugins::PluginDescriptor {
+    use crate::app::plugins::{InstanceConfig, PluginFactory, PluginInstance};
+    use crate::domain::CoreError;
+
+    struct Factory(Arc<FakeMetadataProvider>);
+    impl PluginFactory for Factory {
+        fn build(&self, _: &InstanceConfig) -> Result<PluginInstance, CoreError> {
+            let mut instance = PluginInstance::health_only(Arc::new(
+                crate::app::plugins::test_plugin::FlagHealth(true),
+            ));
+            instance.metadata = Some(self.0.clone());
+            Ok(instance)
+        }
+    }
+
+    let mut descriptor = crate::app::plugins::test_plugin::descriptor();
+    descriptor.fields.clear();
+    descriptor.factory = Arc::new(Factory(provider));
+    descriptor
+}
+
+#[tokio::test]
+async fn a_metadata_provider_added_after_boot_is_used() {
+    use crate::{
+        ports::{PluginInstanceRecord, PluginInstanceRepo},
+        testing::{InMemoryPluginInstanceRepo, InMemorySecretStore},
+    };
+
+    let provider = Arc::new(FakeMetadataProvider::new());
+    provider.pages.push(Ok(Page {
+        items: vec![summary(movie_ref())],
+        page: 1,
+        total_pages: 1,
+        header: None,
+    }));
+    let repo = Arc::new(InMemoryPluginInstanceRepo::new());
+    let registry = Arc::new(crate::app::registry::Registry::new(
+        vec![metadata_descriptor(Arc::clone(&provider))],
+        repo.clone(),
+        Arc::new(InMemorySecretStore::new()),
+    ));
+    let svc = DiscoveryService::new(DiscoveryParts {
+        metadata: Vec::new(),
+        libraries: Vec::new(),
+        acquisitions: Arc::new(InMemoryAcquisitionRepo::new()),
+    })
+    .with_registry(Arc::clone(&registry));
+
+    // No instance yet: Unavailable, not a panic.
+    let error = svc.trending(MediaKind::Movie, 1).await.unwrap_err();
+    assert_eq!(error.class(), &crate::domain::ErrorClass::Unavailable);
+
+    repo.upsert(&PluginInstanceRecord {
+        id: "tmdb".into(),
+        plugin: "test".into(),
+        name: "TMDB".into(),
+        enabled: true,
+        settings_json: "{}".into(),
+        created_at: at(0),
+        updated_at: at(0),
+    })
+    .await
+    .unwrap();
+    registry.rebuild("tmdb").await.unwrap();
+
+    let page = svc.trending(MediaKind::Movie, 1).await.unwrap();
+    assert_eq!(page.items.len(), 1);
+    assert_eq!(page.items[0].summary.media.title, "Inception");
+}
