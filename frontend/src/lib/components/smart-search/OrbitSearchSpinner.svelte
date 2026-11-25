@@ -129,7 +129,7 @@
     --ux-mint: var(--cui-secondary);
     --ux-shadow-strong: rgba(0, 0, 0, 0.72);
     --ux-ease: var(--cui-ease-standard);
-    --ux-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
+    --ux-ease-out: cubic-bezier(0.25, 1, 0.5, 1);
     box-sizing: border-box;
     font-family: inherit;
     color: var(--ux-ink);
@@ -208,9 +208,9 @@
     place-items: center;
     transition:
       background 0.5s,
-      width 0.6s var(--ux-spring),
-      height 0.6s var(--ux-spring),
-      margin 0.6s var(--ux-spring);
+      width 0.6s var(--ux-ease-out),
+      height 0.6s var(--ux-ease-out),
+      margin 0.6s var(--ux-ease-out);
   }
 
   @keyframes u080-breath {
@@ -305,7 +305,7 @@
     font-size: 18px;
     font-weight: 850;
     letter-spacing: -0.04em;
-    animation: u080-title-in 0.45s var(--ux-spring);
+    animation: u080-title-in 0.45s var(--ux-ease-out);
   }
 
   @keyframes u080-title-in {
@@ -339,7 +339,7 @@
     font-weight: 750;
     cursor: pointer;
     transition:
-      transform 0.3s var(--ux-spring),
+      transform 0.3s var(--ux-ease-out),
       background-color 0.3s,
       color 0.3s;
   }

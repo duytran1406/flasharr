@@ -304,7 +304,7 @@
           style:right={`${thumbR}px`}
           style:transition-property="left,right"
           style:transition-duration={`${thumbTransition.l},${thumbTransition.r}`}
-          style:transition-timing-function="cubic-bezier(.3,1.25,.45,1)"
+          style:transition-timing-function="cubic-bezier(0.25, 1, 0.5, 1)"
         ></span>
         {#each (includeCollectionTab
           ? (["movie", "tv", "collections"] as const)

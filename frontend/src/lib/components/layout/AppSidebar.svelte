@@ -136,7 +136,7 @@
     --ux-accent: var(--cui-primary);
     --ux-grad: linear-gradient(120deg, var(--cui-primary), var(--cui-secondary));
     --ux-ease: var(--cui-ease-standard);
-    --ux-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
+    --ux-ease-out: cubic-bezier(0.25, 1, 0.5, 1);
     position: relative;
     flex: none;
     width: var(--rw);
@@ -148,7 +148,7 @@
     color: var(--ux-ink);
     box-shadow: inset -1px 0 0 var(--ux-line);
     overflow: hidden;
-    transition: width 0.6s var(--ux-spring);
+    transition: width 0.6s var(--ux-ease-out);
     display: flex;
     flex-direction: column;
     height: 100dvh;
@@ -266,7 +266,7 @@
     stroke-width: 2.4;
     stroke-linecap: round;
     stroke-linejoin: round;
-    transition: transform 0.5s var(--ux-spring);
+    transition: transform 0.5s var(--ux-ease-out);
   }
 
   .u040-rail.is-wide .u040-tog svg {
@@ -297,7 +297,7 @@
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
     transform: translateY(var(--y, 0));
-    transition: transform 0.5s var(--ux-spring);
+    transition: transform 0.5s var(--ux-ease-out);
     pointer-events: none;
   }
 
@@ -370,7 +370,7 @@
   .u040-rail.is-wide .u040-it span:not(.nav-icon) {
     opacity: 1;
     transform: none;
-    transition: opacity 0.3s var(--ux-ease), transform 0.5s var(--ux-spring);
+    transition: opacity 0.3s var(--ux-ease), transform 0.5s var(--ux-ease-out);
     transition-delay: calc(0.12s + var(--i, 0) * 35ms);
   }
 

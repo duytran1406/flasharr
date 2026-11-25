@@ -167,7 +167,7 @@
       inset 0 1px color-mix(in srgb, var(--cui-primary) 15%, transparent);
     pointer-events: none;
     transition-property: left, right;
-    transition-timing-function: cubic-bezier(0.3, 1.25, 0.45, 1);
+    transition-timing-function: cubic-bezier(0.25, 1, 0.5, 1);
   }
 
   .page-header-tab {

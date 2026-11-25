@@ -198,7 +198,7 @@
 
   /* Lucian #042: pane slides in from the direction of travel */
   .u042-pane {
-    animation: u042-in 0.6s cubic-bezier(0.3, 1.3, 0.45, 1) both;
+    animation: u042-in 0.6s cubic-bezier(0.25, 1, 0.5, 1) both;
   }
 
   @keyframes u042-in {

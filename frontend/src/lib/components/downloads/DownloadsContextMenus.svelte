@@ -220,7 +220,7 @@
     box-shadow:0 0 0 1px var(--cui-glass-border),0 24px 48px -20px rgba(0,0,0,.72);
     z-index:1000;
     /* #038 bloom: fades in fast, springs to scale 1 from the cursor origin. */
-    animation:ctx-bloom .35s cubic-bezier(.34,1.45,.64,1);
+    animation:ctx-bloom .35s cubic-bezier(0.25, 1, 0.5, 1);
   }
   @keyframes ctx-bloom {
     0% {

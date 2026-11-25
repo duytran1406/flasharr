@@ -785,7 +785,7 @@
     position: relative;
     aspect-ratio: 2/3;
     width: 100%;
-    transition: transform .4s cubic-bezier(.175, .885, .32, 1.275);
+    transition: transform .4s cubic-bezier(0.25, 1, 0.5, 1);
     z-index: 1;
   }
   .col-card:hover {

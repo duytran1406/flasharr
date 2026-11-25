@@ -85,7 +85,7 @@
       box-shadow 0.35s,
       background-color 0.35s,
       color 0.35s,
-      transform 0.45s cubic-bezier(0.34, 1.45, 0.64, 1);
+      transform 0.45s cubic-bezier(0.25, 1, 0.5, 1);
     position: relative;
     z-index: 2;
     padding: 0;
