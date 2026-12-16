@@ -286,7 +286,7 @@
   select:focus {
     outline: none;
     border-color: var(--color-primary, var(--cui-primary));
-    background: var(--cui-primary) 0d;
+    background: color-mix(in srgb, var(--cui-primary) 5%, transparent);
     box-shadow: none;
   }
 
