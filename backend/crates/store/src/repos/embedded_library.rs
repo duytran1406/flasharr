@@ -13,6 +13,7 @@ pub mod models;
 mod movies;
 mod profiles;
 mod series;
+mod subtitle_bridge;
 mod wanted;
 
 pub use models::*;

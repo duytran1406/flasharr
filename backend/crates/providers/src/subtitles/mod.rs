@@ -10,6 +10,7 @@ pub mod descriptors;
 pub mod models;
 pub mod opensubtitles;
 pub mod podnapisi;
+pub mod port_bridge;
 pub mod subdl;
 
 pub use archive::{extract_subtitle, extract_subtitle_with_limit};
@@ -23,4 +24,5 @@ pub use models::{
 };
 pub use opensubtitles::OpenSubtitlesClient;
 pub use podnapisi::PodnapisiClient;
+pub use port_bridge::subtitle_provider_from_instance;
 pub use subdl::SubdlClient;

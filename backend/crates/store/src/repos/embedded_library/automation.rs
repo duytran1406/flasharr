@@ -120,7 +120,7 @@ pub(super) fn fetch_blocklist_by_id(
     }
 }
 
-fn fetch_subtitle_by_id(
+pub(super) fn fetch_subtitle_by_id(
     conn: &Connection,
     id: i64,
 ) -> Result<Option<LibrarySubtitleRecord>, DbError> {
