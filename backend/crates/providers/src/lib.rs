@@ -30,6 +30,7 @@ pub mod http_host;
 pub mod mediaserver;
 pub mod prowlarr;
 pub mod stremio;
+pub mod subtitles;
 pub mod tmdb;
 pub mod torbox;
 pub mod trackers_general;
