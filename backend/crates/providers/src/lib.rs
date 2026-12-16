@@ -33,5 +33,6 @@ pub mod stremio;
 pub mod subtitles;
 pub mod tmdb;
 pub mod torbox;
+pub mod trackers_anime;
 pub mod trackers_general;
 pub mod tvdb;
