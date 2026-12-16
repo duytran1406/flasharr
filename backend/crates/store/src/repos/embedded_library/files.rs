@@ -16,13 +16,13 @@ use super::{
 };
 use crate::{error::DbError, pool::now};
 
-const FILE_COLUMNS: &str = "
+pub(super) const FILE_COLUMNS: &str = "
     id, kind, movie_id, series_id, relative_path, absolute_path, size_bytes,
     quality_name, quality_score, custom_format_score, resolution, source,
     video_codec, audio_codec, hdr_flags, languages_json, probed_json,
     release_group, original_release, acquisition_id, placed_kind, imported_at";
 
-fn read_library_file(row: &Row<'_>) -> Result<LibraryFileRecord, DbError> {
+pub(super) fn read_library_file(row: &Row<'_>) -> Result<LibraryFileRecord, DbError> {
     let kind_str: String = row.get(1)?;
     let hdr_raw: String = row.get(14)?;
     let lang_raw: String = row.get(15)?;

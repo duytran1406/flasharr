@@ -22,6 +22,7 @@ use crate::{
     app::import::{classify, FileKind},
     domain::{
         media::{MediaKind, Target},
+        media_probe::{self, ContainerFormat, MediaProbeReport, ProbeError},
         release::{normalize_vietnamese, smart_parse, ParsedMedia, QualityAttributes},
         CoreError,
     },
@@ -265,7 +266,7 @@ pub async fn import_single_movie_file(
     acquisition_id: Option<&str>,
     now_ms: i64,
 ) -> Result<FileSwapOutcome, CoreError> {
-    let record = build_catalog_file_record(
+    let mut record = build_catalog_file_record(
         CatalogMediaKind::Movie,
         &movie.folder_path,
         video_path,
@@ -273,6 +274,7 @@ pub async fn import_single_movie_file(
         release_hint,
         acquisition_id,
     );
+    enrich_record_with_media_probe(&mut record, video_path)?;
     let cutoff_met = is_cutoff_met(profile, record.quality_score, record.custom_format_score);
     let swap = ctx
         .store
@@ -376,7 +378,7 @@ pub async fn import_single_episode_file(
     acquisition_id: Option<&str>,
     now_ms: i64,
 ) -> Result<FileSwapOutcome, CoreError> {
-    let record = build_catalog_file_record(
+    let mut record = build_catalog_file_record(
         CatalogMediaKind::Episode,
         &series.folder_path,
         video_path,
@@ -384,6 +386,7 @@ pub async fn import_single_episode_file(
         release_hint,
         acquisition_id,
     );
+    enrich_record_with_media_probe(&mut record, video_path)?;
     let cutoff_met = is_cutoff_met(profile, record.quality_score, record.custom_format_score);
     let swap = ctx
         .store
@@ -664,6 +667,76 @@ pub fn build_catalog_file_record(
         placed_kind: "hardlink".to_owned(),
         probed_json: "{}".to_owned(),
         imported_at: 0,
+    }
+}
+
+/// Probes an on-disk media file with [`media_probe::probe_path`] when present on the
+/// host filesystem, rejecting disguised executables/scripts/HTML or corrupt containers
+/// and enriching `record` with verified container stream metadata (`probed_json`,
+/// codecs, resolution, HDR hints, and embedded `vi`/`en` audio/subtitle tags).
+///
+/// Virtual paths used by in-memory [`FileOps`] fakes (`NotFound` on the host OS) pass
+/// filename extension safety checks and leave `probed_json` as `"{}"`.
+fn enrich_record_with_media_probe(
+    record: &mut CatalogFile,
+    video_path: &str,
+) -> Result<(), CoreError> {
+    media_probe::safety::check_filename_safety(basename_of(video_path))?;
+    let report = match media_probe::probe_path(Path::new(video_path)) {
+        Ok(report) => report,
+        Err(ProbeError::Safety(err)) => return Err(err.into()),
+        Err(ProbeError::MalformedContainer { container, reason }) => {
+            return Err(CoreError::invalid(format!(
+                "Malformed {container:?} container header in '{video_path}': {reason}"
+            )));
+        }
+        Err(ProbeError::Io(_)) => return Ok(()),
+    };
+    if report.container != ContainerFormat::Unknown {
+        apply_probe_report(record, &report);
+    }
+    Ok(())
+}
+
+fn apply_probe_report(record: &mut CatalogFile, report: &MediaProbeReport) {
+    if let Ok(json) = serde_json::to_string(report) {
+        record.probed_json = json;
+    }
+    if record.resolution.is_none() {
+        record.resolution = report.primary_resolution_label().map(str::to_owned);
+    }
+    if let Some(v) = report.video_tracks.first() {
+        if record.video_codec.is_none() && !v.codec.is_empty() {
+            record.video_codec = Some(v.codec.clone());
+        }
+        if let Some(hdr) = v.hdr_hint.as_deref() {
+            let flag = if hdr.eq_ignore_ascii_case("DolbyVision") {
+                Some("DV")
+            } else {
+                Some("HDR")
+            };
+            if let Some(tag) = flag {
+                if !record.hdr_flags.iter().any(|f| f == tag) {
+                    record.hdr_flags.push(tag.to_owned());
+                }
+            }
+        }
+    }
+    if record.audio_codec.is_none() {
+        if let Some(a) = report.audio_tracks.first() {
+            if !a.codec.is_empty() {
+                record.audio_codec = Some(a.codec.clone());
+            }
+        }
+    }
+    for (present, tag) in [
+        (report.has_audio_lang("vi"), "vi-dub"),
+        (report.has_embedded_subtitle_lang("vi"), "vi-sub"),
+        (report.has_embedded_subtitle_lang("en"), "en-sub"),
+    ] {
+        if present && !record.languages.iter().any(|l| l == tag) {
+            record.languages.push(tag.to_owned());
+        }
     }
 }
 

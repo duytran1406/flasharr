@@ -94,7 +94,7 @@ fn read_subtitle(row: &Row<'_>) -> Result<LibrarySubtitleRecord, DbError> {
     })
 }
 
-fn fetch_history_by_id(
+pub(super) fn fetch_history_by_id(
     conn: &Connection,
     id: i64,
 ) -> Result<Option<ReleaseHistoryRecord>, DbError> {
@@ -107,7 +107,10 @@ fn fetch_history_by_id(
     }
 }
 
-fn fetch_blocklist_by_id(conn: &Connection, id: i64) -> Result<Option<BlocklistRecord>, DbError> {
+pub(super) fn fetch_blocklist_by_id(
+    conn: &Connection,
+    id: i64,
+) -> Result<Option<BlocklistRecord>, DbError> {
     let sql = format!("SELECT {BLOCKLIST_COLUMNS} FROM blocklist WHERE id = ?1");
     let mut stmt = conn.prepare(&sql)?;
     let mut rows = stmt.query([id])?;

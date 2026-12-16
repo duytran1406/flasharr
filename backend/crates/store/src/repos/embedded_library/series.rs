@@ -37,7 +37,7 @@ const SERIES_SELECT: &str = "
     LEFT JOIN quality_profiles qp     ON qp.id = s.quality_profile_id
     LEFT JOIN delay_profiles dp       ON dp.id = s.delay_profile_id";
 
-const EPISODE_SELECT: &str = "
+pub(super) const EPISODE_SELECT: &str = "
     SELECT ep.id, ep.series_id, ep.season_number, ep.episode_number,
            ep.absolute_number, ep.title, ep.overview, ep.air_date_ms,
            ep.air_date_utc, ep.monitored, ep.has_file, ep.cutoff_met,
@@ -111,7 +111,7 @@ fn read_season(row: &Row<'_>) -> Result<SeasonRecord, DbError> {
     })
 }
 
-fn read_episode(row: &Row<'_>) -> Result<EpisodeRecord, DbError> {
+pub(super) fn read_episode(row: &Row<'_>) -> Result<EpisodeRecord, DbError> {
     let abs_raw: Option<i64> = row.get(4)?;
     Ok(EpisodeRecord {
         id: row.get(0)?,

@@ -16,7 +16,7 @@ use super::{
 };
 use crate::{error::DbError, pool::now};
 
-fn read_root_folder(row: &Row<'_>) -> Result<RootFolderRecord, DbError> {
+pub(super) fn read_root_folder(row: &Row<'_>) -> Result<RootFolderRecord, DbError> {
     let kind_str: String = row.get(1)?;
     Ok(RootFolderRecord {
         id: row.get(0)?,
@@ -55,7 +55,7 @@ fn read_delay_profile(row: &Row<'_>) -> Result<DelayProfileRecord, DbError> {
     })
 }
 
-fn read_tag(row: &Row<'_>) -> rusqlite::Result<TagRecord> {
+pub(super) fn read_tag(row: &Row<'_>) -> rusqlite::Result<TagRecord> {
     Ok(TagRecord {
         id: row.get(0)?,
         label: row.get(1)?,
@@ -79,7 +79,7 @@ fn read_collection_base(row: &Row<'_>) -> Result<CollectionRecord, DbError> {
     })
 }
 
-fn fetch_quality_profile(
+pub(super) fn fetch_quality_profile(
     conn: &Connection,
     id: i64,
 ) -> Result<Option<QualityProfileRecord>, DbError> {
@@ -95,7 +95,10 @@ fn fetch_quality_profile(
     }
 }
 
-fn fetch_delay_profile(conn: &Connection, id: i64) -> Result<Option<DelayProfileRecord>, DbError> {
+pub(super) fn fetch_delay_profile(
+    conn: &Connection,
+    id: i64,
+) -> Result<Option<DelayProfileRecord>, DbError> {
     let mut stmt = conn.prepare(
         "SELECT id, name, preferred_protocol, delay_seconds, created_at, updated_at
          FROM delay_profiles WHERE id = ?1",
@@ -132,7 +135,10 @@ fn attach_collection_movies(
     Ok(())
 }
 
-fn fetch_collection(conn: &Connection, id: i64) -> Result<Option<CollectionRecord>, DbError> {
+pub(super) fn fetch_collection(
+    conn: &Connection,
+    id: i64,
+) -> Result<Option<CollectionRecord>, DbError> {
     let mut stmt = conn.prepare(
         "SELECT id, tmdb_id, title, monitored, root_folder_id, quality_profile_id,
                 overview, poster, updated_at

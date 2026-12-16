@@ -15,12 +15,12 @@ use crate::{error::DbError, pool::now};
 
 const SEVEN_DAYS_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 
-const WANTED_COLUMNS: &str = "
+pub(super) const WANTED_COLUMNS: &str = "
     id, target_key, kind, movie_id, series_id, season_number, episode_number,
     reason, state, eligible_at, last_searched_at, next_search_at, attempts,
     active_acq_id, held_candidate_json, hold_until_ms, last_error, updated_at";
 
-fn read_wanted_job(row: &Row<'_>) -> Result<WantedJobRecord, DbError> {
+pub(super) fn read_wanted_job(row: &Row<'_>) -> Result<WantedJobRecord, DbError> {
     let kind_str: String = row.get(2)?;
     let season_raw: Option<i64> = row.get(5)?;
     let ep_raw: Option<i64> = row.get(6)?;
@@ -62,7 +62,10 @@ fn fetch_wanted_by_id(conn: &Connection, id: i64) -> Result<Option<WantedJobReco
     }
 }
 
-fn fetch_wanted_by_key(conn: &Connection, key: &str) -> Result<Option<WantedJobRecord>, DbError> {
+pub(super) fn fetch_wanted_by_key(
+    conn: &Connection,
+    key: &str,
+) -> Result<Option<WantedJobRecord>, DbError> {
     let sql = format!("SELECT {WANTED_COLUMNS} FROM wanted_jobs WHERE target_key = ?1");
     let mut stmt = conn.prepare(&sql)?;
     let mut rows = stmt.query([key])?;
