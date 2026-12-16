@@ -5,19 +5,55 @@
 //! cut down the same way, because a message could quote one.
 
 use flasharr_core::domain::{
-    acquisition::{Acquisition, AcquisitionFile, Origin},
+    acquisition::{Acquisition, AcquisitionFile, AcquisitionState, Origin},
     event::Progress,
     locator::{Locator, SensitiveUrl},
+    media::{MediaKind, MediaRef},
     CoreError, ErrorClass,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::events::AcquisitionStateDto;
+use super::{
+    events::AcquisitionStateDto,
+    searches::{MediaKindDto, MediaRefDto, TargetDto},
+};
 use crate::http::error::ErrorCode;
 
 /// The longest error message sent to the browser, in characters.
 const MAX_MESSAGE_CHARS: usize = 300;
+
+/// Computes estimated seconds remaining (`remaining_bytes / speed_bps`) when
+/// `speed_bps > 0` and `total_bytes > downloaded_bytes`.
+pub fn compute_eta_seconds(
+    downloaded_bytes: u64,
+    total_bytes: Option<u64>,
+    speed_bps: u64,
+) -> Option<u64> {
+    let total = total_bytes?;
+    if speed_bps == 0 || total <= downloaded_bytes {
+        return None;
+    }
+    Some((total - downloaded_bytes) / speed_bps)
+}
+
+fn media_kind_dto(kind: MediaKind) -> MediaKindDto {
+    match kind {
+        MediaKind::Movie => MediaKindDto::Movie,
+        MediaKind::Series => MediaKindDto::Series,
+    }
+}
+
+fn media_ref_dto(media: &MediaRef) -> MediaRefDto {
+    MediaRefDto {
+        kind: media_kind_dto(media.kind),
+        tmdb: media.ids.tmdb,
+        tvdb: media.ids.tvdb,
+        imdb: media.ids.imdb.clone(),
+        title: media.title.clone(),
+        year: media.year,
+    }
+}
 
 /// Who asked for an acquisition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -106,6 +142,10 @@ pub struct TransferDto {
     /// 0 to 100, one decimal; absent while the total is unknown.
     #[ts(type = "number | null")]
     pub percent: Option<f64>,
+    /// Estimated seconds remaining when speed > 0 and total > done.
+    #[serde(default)]
+    #[ts(optional = nullable, type = "number | null")]
+    pub eta_seconds: Option<u64>,
 }
 
 impl From<Progress> for TransferDto {
@@ -117,11 +157,17 @@ impl From<Progress> for TransferDto {
                 let ratio = progress.done_bytes as f64 / total as f64 * 100.0;
                 (ratio.clamp(0.0, 100.0) * 10.0).round() / 10.0
             });
+        let eta_seconds = compute_eta_seconds(
+            progress.done_bytes,
+            progress.total_bytes,
+            progress.bytes_per_sec,
+        );
         Self {
             done_bytes: progress.done_bytes,
             total_bytes: progress.total_bytes,
             bytes_per_sec: progress.bytes_per_sec,
             percent,
+            eta_seconds,
         }
     }
 }
@@ -186,6 +232,27 @@ pub struct AcquisitionDto {
     pub state: AcquisitionStateDto,
     pub source: SourceDto,
     pub progress: Option<TransferDto>,
+    /// Estimated seconds remaining while actively transferring; `None` when
+    /// speed is zero, total size is unknown, or the acquisition is not active.
+    #[serde(default)]
+    #[ts(optional = nullable, type = "number | null")]
+    pub eta_seconds: Option<u64>,
+    /// Correlated TMDB identifier from `acquisition.media` for exact UI card matching.
+    #[serde(default)]
+    #[ts(optional = nullable, type = "number | null")]
+    pub tmdb_id: Option<i64>,
+    /// Correlated TVDB identifier from `acquisition.media`, when known.
+    #[serde(default)]
+    #[ts(optional = nullable, type = "number | null")]
+    pub tvdb_id: Option<i64>,
+    /// Correlated media kind (`movie` or `series`) from `acquisition.media`.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub media_kind: Option<MediaKindDto>,
+    /// Full correlated media reference from `acquisition.media`.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub media_ref: Option<MediaRefDto>,
     pub files: Vec<FileDto>,
     pub error: Option<AcquisitionErrorDto>,
     #[ts(type = "number")]
@@ -208,13 +275,48 @@ pub struct AcquisitionDto {
 
 impl From<&Acquisition> for AcquisitionDto {
     fn from(acquisition: &Acquisition) -> Self {
+        let active = !matches!(
+            acquisition.state,
+            AcquisitionState::Paused
+                | AcquisitionState::Completed
+                | AcquisitionState::Failed
+                | AcquisitionState::Cancelled
+        );
+        let progress = acquisition.progress.map(|raw| {
+            let mut dto = TransferDto::from(raw);
+            if !active {
+                dto.eta_seconds = None;
+            }
+            dto
+        });
+        let eta_seconds = progress.and_then(|p| p.eta_seconds);
+        let tmdb_id = acquisition
+            .media
+            .as_ref()
+            .and_then(|media| media.ids.tmdb)
+            .map(i64::from);
+        let tvdb_id = acquisition
+            .media
+            .as_ref()
+            .and_then(|media| media.ids.tvdb)
+            .map(i64::from);
+        let media_kind = acquisition
+            .media
+            .as_ref()
+            .map(|media| media_kind_dto(media.kind));
+        let media_ref = acquisition.media.as_ref().map(media_ref_dto);
         Self {
             id: acquisition.id.to_string(),
             origin: acquisition.origin.into(),
             title: acquisition.title.clone(),
             state: acquisition.state.into(),
             source: source_of(&acquisition.locator),
-            progress: acquisition.progress.map(Into::into),
+            progress,
+            eta_seconds,
+            tmdb_id,
+            tvdb_id,
+            media_kind,
+            media_ref,
             files: acquisition.files.iter().map(FileDto::from).collect(),
             error: acquisition.error.as_ref().map(Into::into),
             created_at: acquisition.created_at.millis(),
@@ -279,6 +381,15 @@ pub struct CreateAcquisitionRequest {
     /// Display name of the batch. A name without a `batch_id` is refused.
     #[serde(default)]
     pub batch_name: Option<String>,
+    /// Optional correlated title metadata so UI collection/detail cards match
+    /// manual downloads by ID rather than fuzzy title matching.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub media: Option<MediaRefDto>,
+    /// Optional target part of the title (movie, season, or episode).
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub target: Option<TargetDto>,
 }
 
 /// An action on many acquisitions at once.
@@ -363,3 +474,135 @@ pub fn scrub_message(message: &str) -> String {
 #[cfg(test)]
 #[path = "acquisitions_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod eta_and_media_tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+    use flasharr_core::domain::{
+        ids::{AcquisitionId, ClientId, ProviderId},
+        media::{ExternalIds, Target},
+        plan::{Executor, Plan, Transport},
+        time::Timestamp,
+    };
+
+    use super::*;
+
+    fn sample_acquisition() -> Acquisition {
+        let plan = Plan::new(vec![Executor::Engine {
+            client: ClientId::new("engine").unwrap(),
+            resolver: ProviderId::new("host-1").unwrap(),
+            transport: Transport::Http,
+        }])
+        .unwrap();
+        Acquisition {
+            id: AcquisitionId::new("acq-eta-1").unwrap(),
+            origin: Origin::Ui,
+            title: "The.Matrix.1999.2160p.mkv".to_owned(),
+            media: Some(MediaRef {
+                kind: MediaKind::Movie,
+                ids: ExternalIds {
+                    tmdb: Some(603),
+                    tvdb: None,
+                    imdb: Some("tt0133093".to_owned()),
+                },
+                title: "The Matrix".to_owned(),
+                year: Some(1999),
+            }),
+            target: Some(Target::Movie),
+            locator: Locator::HostedFile {
+                url: SensitiveUrl::new("https://fshare.vn/file/ABC123"),
+            },
+            state: AcquisitionState::Downloading,
+            progress: Some(Progress {
+                done_bytes: 2_500_000_000,
+                total_bytes: Some(10_000_000_000),
+                bytes_per_sec: 50_000_000,
+            }),
+            files: Vec::new(),
+            plan,
+            error: None,
+            created_at: Timestamp(1_000),
+            updated_at: Timestamp(2_000),
+            batch_id: None,
+            batch_name: None,
+        }
+    }
+
+    #[test]
+    fn compute_eta_seconds_handles_active_stalled_unknown_and_complete_transfers() {
+        // 750 bytes remaining at 50 B/s -> 15 s
+        assert_eq!(compute_eta_seconds(250, Some(1_000), 50), Some(15));
+        // Multi-gigabyte 64-bit byte counts (7.5 GB remaining at 50 MB/s -> 150 s)
+        assert_eq!(
+            compute_eta_seconds(2_500_000_000, Some(10_000_000_000), 50_000_000),
+            Some(150)
+        );
+        // Zero speed -> None
+        assert_eq!(compute_eta_seconds(250, Some(1_000), 0), None);
+        // Unknown total -> None
+        assert_eq!(compute_eta_seconds(250, None, 50), None);
+        // Completed (done == total) or over-reported (done > total) -> None
+        assert_eq!(compute_eta_seconds(1_000, Some(1_000), 50), None);
+        assert_eq!(compute_eta_seconds(1_200, Some(1_000), 50), None);
+    }
+
+    #[test]
+    fn acquisition_dto_surfaces_eta_seconds_and_media_correlation_ids() {
+        let mut acq = sample_acquisition();
+        let dto = AcquisitionDto::from(&acq);
+        assert_eq!(dto.eta_seconds, Some(150));
+        assert_eq!(dto.progress.unwrap().eta_seconds, Some(150));
+        assert_eq!(dto.tmdb_id, Some(603));
+        assert_eq!(dto.tvdb_id, None);
+        assert_eq!(dto.media_kind, Some(MediaKindDto::Movie));
+        let media_ref = dto.media_ref.as_ref().unwrap();
+        assert_eq!(media_ref.tmdb, Some(603));
+        assert_eq!(media_ref.imdb.as_deref(), Some("tt0133093"));
+        assert_eq!(media_ref.title, "The Matrix");
+        assert_eq!(media_ref.year, Some(1999));
+
+        // Paused or terminal states clear stale ETA even if progress still
+        // holds the last observed speed.
+        for inactive in [
+            AcquisitionState::Paused,
+            AcquisitionState::Completed,
+            AcquisitionState::Failed,
+            AcquisitionState::Cancelled,
+        ] {
+            acq.state = inactive;
+            let inactive_dto = AcquisitionDto::from(&acq);
+            assert_eq!(inactive_dto.eta_seconds, None, "{inactive:?}");
+            assert_eq!(
+                inactive_dto.progress.unwrap().eta_seconds,
+                None,
+                "{inactive:?}"
+            );
+        }
+
+        // Series acquisition exposes both tmdb_id, tvdb_id, and series kind.
+        acq.state = AcquisitionState::Downloading;
+        acq.media = Some(MediaRef {
+            kind: MediaKind::Series,
+            ids: ExternalIds {
+                tmdb: Some(95396),
+                tvdb: Some(371980),
+                imdb: None,
+            },
+            title: "Severance".to_owned(),
+            year: Some(2022),
+        });
+        let series_dto = AcquisitionDto::from(&acq);
+        assert_eq!(series_dto.tmdb_id, Some(95396));
+        assert_eq!(series_dto.tvdb_id, Some(371980));
+        assert_eq!(series_dto.media_kind, Some(MediaKindDto::Series));
+
+        // Uncorrelated acquisition maps all media fields to None.
+        acq.media = None;
+        let bare_dto = AcquisitionDto::from(&acq);
+        assert_eq!(bare_dto.tmdb_id, None);
+        assert_eq!(bare_dto.tvdb_id, None);
+        assert_eq!(bare_dto.media_kind, None);
+        assert_eq!(bare_dto.media_ref, None);
+    }
+}

@@ -16,6 +16,7 @@ use flasharr_core::{
         acquisition::{AcquisitionState, Origin},
         ids::AcquisitionId,
         locator::SensitiveUrl,
+        media::{MediaRef, Target},
         CoreError, ErrorClass,
     },
     ports::{AcquisitionFilter, PageRequest},
@@ -82,12 +83,13 @@ pub async fn create(
             ),
         )
     })?;
+    let (media, target) = parse_media_and_target(&body)?;
     let request = NewAcquisition {
         locator,
         origin: Origin::Ui,
         title: None,
-        media: None,
-        target: None,
+        media,
+        target,
         cache_hint: None,
         batch_id: body.batch_id.clone(),
         batch_name: body.batch_name.clone(),
@@ -101,6 +103,24 @@ pub async fn create(
             serde_json::json!({ "existing_id": existing.id.as_str() }),
         )),
     }
+}
+
+fn parse_media_and_target(
+    body: &CreateAcquisitionRequest,
+) -> Result<(Option<MediaRef>, Option<Target>), ApiError> {
+    let media = body
+        .media
+        .as_ref()
+        .map(MediaRef::try_from)
+        .transpose()
+        .map_err(|message| ApiError::new(ErrorCode::Invalid, message))?;
+    let target = body
+        .target
+        .as_ref()
+        .map(Target::try_from)
+        .transpose()
+        .map_err(|message| ApiError::new(ErrorCode::Invalid, message))?;
+    Ok((media, target))
 }
 
 /// Pauses a download that has not finished.
@@ -308,3 +328,50 @@ fn states_of(raw: Option<&str>) -> Result<Vec<AcquisitionState>, ApiError> {
 #[cfg(test)]
 #[path = "acquisitions_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod create_media_tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+    use flasharr_core::domain::media::MediaKind;
+
+    use super::*;
+
+    #[test]
+    fn create_request_parses_with_and_without_media_correlation() {
+        let plain: CreateAcquisitionRequest =
+            serde_json::from_value(serde_json::json!({ "url": "https://fshare.vn/file/X" }))
+                .unwrap();
+        let (media, target) = parse_media_and_target(&plain).unwrap();
+        assert!(media.is_none());
+        assert!(target.is_none());
+
+        let with_media: CreateAcquisitionRequest = serde_json::from_value(serde_json::json!({
+            "url": "https://fshare.vn/file/Y",
+            "media": {
+                "type": "movie",
+                "tmdb": 603,
+                "title": " The Matrix ",
+                "year": 1999
+            },
+            "target": { "kind": "movie" }
+        }))
+        .unwrap();
+        let (media, target) = parse_media_and_target(&with_media).unwrap();
+        let media = media.unwrap();
+        assert_eq!(media.kind, MediaKind::Movie);
+        assert_eq!(media.ids.tmdb, Some(603));
+        assert_eq!(media.title, "The Matrix");
+        assert_eq!(target, Some(Target::Movie));
+
+        // Blank title in media is rejected as 422 Invalid.
+        let invalid: CreateAcquisitionRequest = serde_json::from_value(serde_json::json!({
+            "url": "https://fshare.vn/file/Z",
+            "media": { "type": "movie", "tmdb": 1, "title": "   " }
+        }))
+        .unwrap();
+        let err = parse_media_and_target(&invalid).unwrap_err();
+        assert_eq!(err.code(), ErrorCode::Invalid);
+        assert_eq!(err.status(), 422);
+    }
+}

@@ -58,6 +58,14 @@ pub(crate) struct Running {
     pub handle: Option<JoinHandle<()>>,
 }
 
+impl Drop for Running {
+    fn drop(&mut self) {
+        // Guarantee that any child tasks or samplers tied to this run's
+        // CancellationToken terminate whenever the run leaves Running state.
+        self.cancel.cancel();
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum StopReason {
     Pause,
@@ -187,7 +195,10 @@ impl Engine {
             return;
         };
         let stop = match &entry.state {
-            EntryState::Running(run) => run.stop,
+            EntryState::Running(run) => {
+                run.cancel.cancel();
+                run.stop
+            }
             _ => return,
         };
         entry.state = match (stop, end) {
@@ -243,5 +254,100 @@ impl Engine {
             client: self.id.clone(),
             remote_id: key.to_owned(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+    use std::time::Duration;
+
+    use flasharr_core::{
+        domain::{
+            ids::{AcquisitionId, ClientId},
+            locator::{Locator, SensitiveUrl, TorrentSource},
+        },
+        ports::{ClientJob, DownloadClient, JobPayload},
+    };
+    use futures_util::StreamExt;
+
+    use super::*;
+    use crate::{client::EngineConfig, settings::DownloadSettings};
+
+    #[test]
+    fn dropping_running_state_cancels_its_token_and_children() {
+        let cancel = CancellationToken::new();
+        let child = cancel.child_token();
+        let running = Running {
+            started: 1,
+            cancel: cancel.clone(),
+            stop: None,
+            handle: None,
+        };
+        assert!(!cancel.is_cancelled());
+        assert!(!child.is_cancelled());
+        drop(running);
+        assert!(cancel.is_cancelled());
+        assert!(child.is_cancelled());
+    }
+
+    #[tokio::test]
+    async fn torrent_failure_cancels_run_token_and_reflects_updated_download_root() {
+        let updated_dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new(
+            ClientId::new("engine").unwrap(),
+            EngineConfig {
+                retry_delay_override: Some(Duration::from_millis(5)),
+                ..EngineConfig::default()
+            },
+            Arc::new(|_| None),
+        )
+        .unwrap();
+        // Update download_root dynamically after Engine::new (Bt intentionally None
+        // to trigger immediate RunEnd::Failed on run_torrent).
+        engine.apply_settings(&DownloadSettings {
+            download_root: updated_dir.path().display().to_string(),
+            ..DownloadSettings::default()
+        });
+
+        let mut events = engine.events();
+        let job = ClientJob {
+            acquisition: AcquisitionId::new("acq-sched-bt").unwrap(),
+            payload: JobPayload::Torrent(Locator::Torrent {
+                info_hash: None,
+                source: TorrentSource::Magnet {
+                    uri: SensitiveUrl::new(
+                        "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567",
+                    ),
+                },
+            }),
+            folder: "acq-sched-bt".to_owned(),
+            label: "flasharr".to_owned(),
+            resolver: None,
+        };
+        engine.submit(&job).await.unwrap();
+
+        let expected_path = updated_dir
+            .path()
+            .join("acq-sched-bt")
+            .display()
+            .to_string();
+        let mut saw_errored = false;
+        for _ in 0..10 {
+            let ev = tokio::time::timeout(Duration::from_secs(2), events.next())
+                .await
+                .unwrap()
+                .unwrap();
+            if let ClientEvent::Changed(item) = ev {
+                assert_eq!(item.content_path.as_deref(), Some(expected_path.as_str()));
+                if matches!(item.state, ClientItemState::Errored { .. }) {
+                    saw_errored = true;
+                    break;
+                }
+            }
+        }
+        assert!(saw_errored);
+        assert_eq!(engine.lock().running(), 0);
     }
 }
