@@ -1,0 +1,824 @@
+//! Comprehensive unit tests for [`EmbeddedLibraryManager`], [`FakeEmbeddedCatalogStore`],
+//! and synchronous post-placement [`super::super::importer`].
+
+use std::{
+    collections::HashSet,
+    path::Path,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+use async_trait::async_trait;
+
+use crate::{
+    domain::{
+        acquisition::{Acquisition, AcquisitionState, Origin},
+        event::Progress,
+        ids::{AcquisitionId, ClientId, ProviderId},
+        locator::{Locator, SensitiveUrl},
+        media::{ExternalIds, MediaKind, MediaRef, Target},
+        plan::{Executor, Plan, Transport},
+        time::Timestamp,
+        CoreError, ErrorClass,
+    },
+    ports::{
+        metadata::{Genre, ReleaseDate},
+        AcquisitionRepo, AddOptions, Clock, Collection, CommandTicket, DelayProfile, EpisodeInfo,
+        FileOps, ImportOptions, ImportStatus, LibraryAdmin, LibraryKind, LibraryManager,
+        LibraryPatch, MediaDetails, MonitorScope, PlacedFiles, QualityProfile, RemoveOptions,
+        RenameScope, SearchTarget, SeasonDetails, SeasonInfo,
+    },
+    testing::{FakeClock, FakeFileOps, FakeMetadataProvider, InMemoryAcquisitionRepo},
+};
+
+use super::{
+    super::store_port::{
+        CatalogHistoryEntry, EmbeddedCatalogStore, FakeEmbeddedCatalogStore, HistoryEventType,
+        WantedJob, WantedReason, WantedState, WantedTargetKind,
+    },
+    EmbeddedAutomationTrigger, EmbeddedLibraryManager,
+};
+
+#[derive(Default)]
+struct FakeAutomation {
+    searches: Mutex<Vec<(LibraryKind, i64, SearchTarget)>>,
+    missing_searches: Mutex<Vec<(LibraryKind, bool)>>,
+    tasks: Mutex<Vec<(LibraryKind, String)>>,
+    grabs: Mutex<Vec<(LibraryKind, i64)>>,
+}
+
+#[async_trait]
+impl EmbeddedAutomationTrigger for FakeAutomation {
+    async fn trigger_search(
+        &self,
+        kind: LibraryKind,
+        library_id: i64,
+        _media: &MediaRef,
+        target: &SearchTarget,
+    ) -> Result<CommandTicket, CoreError> {
+        self.searches
+            .lock()
+            .unwrap()
+            .push((kind, library_id, target.clone()));
+        Ok(CommandTicket(format!("auto-search:{library_id}")))
+    }
+
+    async fn trigger_search_missing(
+        &self,
+        kind: LibraryKind,
+        cutoff: bool,
+    ) -> Result<CommandTicket, CoreError> {
+        self.missing_searches.lock().unwrap().push((kind, cutoff));
+        Ok(CommandTicket(format!("auto-missing:{cutoff}")))
+    }
+
+    async fn trigger_task(
+        &self,
+        kind: LibraryKind,
+        task_name: &str,
+    ) -> Result<CommandTicket, CoreError> {
+        self.tasks
+            .lock()
+            .unwrap()
+            .push((kind, task_name.to_owned()));
+        Ok(CommandTicket(format!("auto-task:{task_name}")))
+    }
+
+    async fn trigger_grab_held(
+        &self,
+        kind: LibraryKind,
+        wanted_job_id: i64,
+    ) -> Result<(), CoreError> {
+        self.grabs.lock().unwrap().push((kind, wanted_job_id));
+        Ok(())
+    }
+}
+
+struct TestHarness {
+    store: Arc<FakeEmbeddedCatalogStore>,
+    fs: Arc<FakeFileOps>,
+    clock: Arc<FakeClock>,
+    meta: Arc<FakeMetadataProvider>,
+    acqs: Arc<InMemoryAcquisitionRepo>,
+    auto: Arc<FakeAutomation>,
+    radarr: EmbeddedLibraryManager,
+    sonarr: EmbeddedLibraryManager,
+}
+
+impl TestHarness {
+    async fn new() -> Self {
+        let store = Arc::new(FakeEmbeddedCatalogStore::with_seeded_defaults());
+        let fs = Arc::new(FakeFileOps::new());
+        let clock = Arc::new(FakeClock::new(Timestamp(1_781_481_600_000)));
+        let meta = Arc::new(FakeMetadataProvider::new());
+        let acqs = Arc::new(InMemoryAcquisitionRepo::new());
+        let auto = Arc::new(FakeAutomation::default());
+
+        let radarr = build_manager(
+            LibraryKind::Radarr,
+            &store,
+            &fs,
+            &clock,
+            &meta,
+            &acqs,
+            &auto,
+        );
+        let sonarr = build_manager(
+            LibraryKind::Sonarr,
+            &store,
+            &fs,
+            &clock,
+            &meta,
+            &acqs,
+            &auto,
+        );
+
+        radarr.add_root_folder("/movies").await.unwrap();
+        sonarr.add_root_folder("/tv").await.unwrap();
+        Self {
+            store,
+            fs,
+            clock,
+            meta,
+            acqs,
+            auto,
+            radarr,
+            sonarr,
+        }
+    }
+}
+
+fn build_manager(
+    kind: LibraryKind,
+    store: &Arc<FakeEmbeddedCatalogStore>,
+    fs: &Arc<FakeFileOps>,
+    clock: &Arc<FakeClock>,
+    meta: &Arc<FakeMetadataProvider>,
+    acqs: &Arc<InMemoryAcquisitionRepo>,
+    auto: &Arc<FakeAutomation>,
+) -> EmbeddedLibraryManager {
+    EmbeddedLibraryManager::new(
+        kind,
+        Arc::clone(store) as Arc<dyn EmbeddedCatalogStore>,
+        Arc::clone(fs) as Arc<dyn FileOps>,
+    )
+    .with_clock(Arc::clone(clock) as Arc<dyn Clock>)
+    .with_metadata(Arc::clone(meta) as Arc<dyn crate::ports::MetadataProvider>)
+    .with_acquisitions(Arc::clone(acqs) as Arc<dyn AcquisitionRepo>)
+    .with_automation(Arc::clone(auto) as Arc<dyn EmbeddedAutomationTrigger>)
+}
+
+fn inception_ref() -> MediaRef {
+    MediaRef {
+        kind: MediaKind::Movie,
+        ids: ExternalIds {
+            tmdb: Some(27205),
+            tvdb: None,
+            imdb: Some("tt1375666".into()),
+        },
+        title: "Inception".into(),
+        year: Some(2010),
+    }
+}
+
+fn inception_details() -> MediaDetails {
+    MediaDetails {
+        media: inception_ref(),
+        original_title: Some("Inception".into()),
+        aliases: vec!["Kẻ Đánh Cắp Giấc Mơ".into()],
+        overview: Some("Dream heist.".into()),
+        poster: Some("/poster.jpg".into()),
+        release_date: Some("2010-07-16".into()),
+        vote_average: Some(8.8),
+        runtime: Some(148),
+        status: Some("Released".into()),
+        genres: vec![Genre {
+            id: 878,
+            name: Some("Sci-Fi".into()),
+        }],
+        belongs_to_collection: Some(crate::ports::metadata::CollectionRef {
+            id: 999,
+            name: Some("Nolan Collection".into()),
+            poster: None,
+            backdrop: None,
+        }),
+        release_dates: vec![ReleaseDate {
+            country: "US".into(),
+            date: "2010-12-07".into(),
+            kind: Some(4),
+            certification: None,
+        }],
+        ..MediaDetails::default()
+    }
+}
+
+fn severance_ref() -> MediaRef {
+    MediaRef {
+        kind: MediaKind::Series,
+        ids: ExternalIds {
+            tmdb: Some(95396),
+            tvdb: Some(371980),
+            imdb: Some("tt11280740".into()),
+        },
+        title: "Severance".into(),
+        year: Some(2022),
+    }
+}
+
+fn script_severance_metadata(meta: &FakeMetadataProvider, ep_count: u32) {
+    meta.details.push(Ok(MediaDetails {
+        media: severance_ref(),
+        release_date: Some("2022-02-18".into()),
+        vote_average: Some(8.7),
+        status: Some("Continuing".into()),
+        genres: vec![Genre {
+            id: 18,
+            name: Some("Drama".into()),
+        }],
+        seasons: vec![SeasonInfo {
+            number: 1,
+            episode_count: ep_count,
+            name: Some("Season 1".into()),
+            ..SeasonInfo::default()
+        }],
+        ..MediaDetails::default()
+    }));
+    meta.seasons.push(Ok(SeasonDetails {
+        season: SeasonInfo {
+            number: 1,
+            episode_count: ep_count,
+            ..SeasonInfo::default()
+        },
+        episodes: (1..=ep_count)
+            .map(|n| EpisodeInfo {
+                id: Some(100 + n),
+                name: format!("Chapter {n}"),
+                air_date: Some(format!("2022-02-{:02}", 17 + n)),
+                episode_number: n,
+                season_number: 1,
+                ..EpisodeInfo::default()
+            })
+            .collect(),
+    }));
+}
+
+#[tokio::test]
+async fn movie_add_lookup_all_and_calendar() {
+    let h = TestHarness::new().await;
+    assert_eq!(LibraryManager::kind(&h.radarr), LibraryKind::Radarr);
+    assert_eq!(h.radarr.cache_ttl(), Duration::ZERO);
+    assert!(h.radarr.all(LibraryKind::Sonarr).await.is_err());
+
+    h.meta.details.push(Ok(inception_details()));
+    let added = h
+        .radarr
+        .add(
+            &inception_ref(),
+            &AddOptions {
+                tags: vec!["4k-fav".into()],
+                search_on_add: Some(true),
+                ..AddOptions::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(added.path.as_deref(), Some("/movies/Inception (2010)"));
+    assert_eq!(added.tags, vec!["4k-fav".to_owned()]);
+    assert_eq!(added.collection.as_ref().unwrap().name, "Nolan Collection");
+    assert_eq!(h.auto.searches.lock().unwrap().len(), 1);
+
+    let looked = h.radarr.lookup(&inception_ref()).await.unwrap().unwrap();
+    assert_eq!(looked.library_id, added.library_id);
+    assert_eq!(h.radarr.all(LibraryKind::Radarr).await.unwrap().len(), 1);
+    assert!(h
+        .radarr
+        .episodes(added.library_id)
+        .await
+        .unwrap()
+        .is_empty());
+
+    let dec_start = Timestamp(1_291_161_600_000);
+    let dec_end = Timestamp(1_293_753_600_000);
+    assert_eq!(
+        h.radarr.calendar(dec_start, dec_end).await.unwrap().len(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn movie_root_migration_bulk_ops_and_delete_with_files() {
+    let h = TestHarness::new().await;
+    h.meta.details.push(Ok(inception_details()));
+    let added = h
+        .radarr
+        .add(&inception_ref(), &AddOptions::default())
+        .await
+        .unwrap();
+
+    let fpath = "/movies/Inception (2010)/Inception.2010.1080p.WEB-DL.mkv";
+    h.fs.add_file(fpath, 5_000_000);
+    h.radarr
+        .request_import(&PlacedFiles {
+            acquisition: AcquisitionId::new("acq-m1").unwrap(),
+            media: inception_ref(),
+            target: Target::Movie,
+            paths: vec![fpath.into()],
+        })
+        .await
+        .unwrap();
+
+    let rf2 = h.radarr.add_root_folder("/movies-archive").await.unwrap();
+    let changed = h
+        .radarr
+        .bulk_update(
+            &[added.library_id],
+            &LibraryPatch {
+                root_folder_id: Some(rf2.id),
+                monitored: Some(false),
+                ..LibraryPatch::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(changed, 1);
+
+    let moved_path = "/movies-archive/Inception (2010)/Inception.2010.1080p.WEB-DL.mkv";
+    assert!(h.fs.exists(Path::new(moved_path)).await.unwrap());
+    assert!(!h.fs.exists(Path::new(fpath)).await.unwrap());
+
+    let outcome = h
+        .radarr
+        .bulk_remove(
+            &[added.library_id],
+            &RemoveOptions {
+                delete_files: true,
+                add_import_list_exclusion: true,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(outcome.files_removed, 1);
+    assert!(!h.fs.exists(Path::new(moved_path)).await.unwrap());
+    assert!(h.radarr.lookup(&inception_ref()).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn movie_import_idempotency_cutoff_upgrade_replacement_and_rename() {
+    let h = TestHarness::new().await;
+    h.meta.details.push(Ok(inception_details()));
+    let item = h
+        .radarr
+        .add(&inception_ref(), &AddOptions::default())
+        .await
+        .unwrap();
+    assert_eq!(h.radarr.missing().await.unwrap().len(), 1);
+
+    let old_720p = "/movies/Inception (2010)/Inception.2010.720p.HDTV.mkv";
+    h.fs.add_file(old_720p, 1_500_000_000);
+    let placed_720 = PlacedFiles {
+        acquisition: AcquisitionId::new("acq-720").unwrap(),
+        media: inception_ref(),
+        target: Target::Movie,
+        paths: vec![old_720p.into()],
+    };
+    let ticket = h.radarr.request_import(&placed_720).await.unwrap();
+    assert_eq!(ticket.0, "embedded:acq-720");
+    assert_eq!(
+        h.radarr.import_status(&ticket).await.unwrap(),
+        ImportStatus::Imported
+    );
+    assert_eq!(h.radarr.request_import(&placed_720).await.unwrap(), ticket);
+    assert_eq!(h.radarr.history().await.unwrap().len(), 1);
+    assert!(h.radarr.missing().await.unwrap().is_empty());
+    assert_eq!(h.radarr.cutoff().await.unwrap().len(), 1);
+
+    let new_1080p = "/movies/Inception (2010)/Inception.2010.1080p.BluRay.x265.mkv";
+    h.fs.add_file(new_1080p, 4_200_000_000);
+    h.radarr
+        .request_import(&PlacedFiles {
+            acquisition: AcquisitionId::new("acq-1080").unwrap(),
+            media: inception_ref(),
+            target: Target::Movie,
+            paths: vec![new_1080p.into()],
+        })
+        .await
+        .unwrap();
+    assert!(!h.fs.exists(Path::new(old_720p)).await.unwrap());
+    assert!(h.fs.exists(Path::new(new_1080p)).await.unwrap());
+    assert!(h.radarr.cutoff().await.unwrap().is_empty());
+    assert_eq!(h.radarr.history().await.unwrap()[0].event_type, "upgraded");
+
+    h.radarr
+        .rename(&RenameScope::Movie {
+            library_id: item.library_id,
+        })
+        .await
+        .unwrap();
+    assert!(h
+        .fs
+        .exists(Path::new("/movies/Inception (2010)/Inception (2010).mkv"))
+        .await
+        .unwrap());
+}
+
+#[tokio::test]
+async fn series_add_season_pack_multi_episode_import_and_present_episodes() {
+    let h = TestHarness::new().await;
+    script_severance_metadata(&h.meta, 4);
+    let series = h
+        .sonarr
+        .add(&severance_ref(), &AddOptions::default())
+        .await
+        .unwrap();
+    assert_eq!(series.tvdb_id, Some(371980));
+    assert_eq!(series.tmdb_id, Some(95396));
+    assert_eq!(h.sonarr.episodes(series.library_id).await.unwrap().len(), 4);
+
+    let p1 = "/tv/Severance (2022)/Season 1/Severance.S01E01.720p.HDTV.mkv";
+    let p2 = "/tv/Severance (2022)/Season 1/Severance.S01E02.1080p.WEB-DL.mkv";
+    let p34 = "/tv/Severance (2022)/Season 1/Severance.S01E03-E04.1080p.WEB-DL.mkv";
+    h.fs.add_file(p1, 900_000_000);
+    h.fs.add_file(p2, 1_800_000_000);
+    h.fs.add_file(p34, 3_400_000_000);
+
+    let ticket = h
+        .sonarr
+        .request_import(&PlacedFiles {
+            acquisition: AcquisitionId::new("acq-pack-s1").unwrap(),
+            media: severance_ref(),
+            target: Target::Season { season: 1 },
+            paths: vec![p1.into(), p2.into(), p34.into()],
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        h.sonarr.import_status(&ticket).await.unwrap(),
+        ImportStatus::Imported
+    );
+
+    let expected: HashSet<u32> = [1, 2, 3, 4].into_iter().collect();
+    assert_eq!(
+        h.sonarr.present_episodes(371980, 1).await.unwrap(),
+        expected
+    );
+    assert_eq!(h.sonarr.present_episodes(95396, 1).await.unwrap(), expected);
+    assert_eq!(h.sonarr.cutoff().await.unwrap().len(), 1);
+
+    let p1_up = "/tv/Severance (2022)/Season 1/Severance.S01E01.1080p.WEB-DL.mkv";
+    h.fs.add_file(p1_up, 1_900_000_000);
+    h.sonarr
+        .request_import(&PlacedFiles {
+            acquisition: AcquisitionId::new("acq-s1e1-up").unwrap(),
+            media: severance_ref(),
+            target: Target::Episode {
+                season: 1,
+                episode: 1,
+            },
+            paths: vec![p1_up.into()],
+        })
+        .await
+        .unwrap();
+    assert!(!h.fs.exists(Path::new(p1)).await.unwrap());
+    assert!(h.fs.exists(Path::new(p1_up)).await.unwrap());
+    assert!(h.fs.exists(Path::new(p34)).await.unwrap());
+    assert!(h.sonarr.cutoff().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn series_monitoring_scopes_and_episode_search() {
+    let h = TestHarness::new().await;
+    script_severance_metadata(&h.meta, 4);
+    let series = h
+        .sonarr
+        .add(&severance_ref(), &AddOptions::default())
+        .await
+        .unwrap();
+
+    h.sonarr
+        .set_monitored(&MonitorScope::Episodes {
+            library_id: series.library_id,
+            episodes: vec![(1, 4)],
+            monitored: false,
+        })
+        .await
+        .unwrap();
+    assert_eq!(h.sonarr.missing().await.unwrap().len(), 3);
+
+    h.sonarr
+        .set_monitored(&MonitorScope::Season {
+            library_id: series.library_id,
+            season: 1,
+            monitored: false,
+        })
+        .await
+        .unwrap();
+    assert!(h.sonarr.missing().await.unwrap().is_empty());
+
+    h.sonarr
+        .set_monitored(&MonitorScope::Season {
+            library_id: series.library_id,
+            season: 1,
+            monitored: true,
+        })
+        .await
+        .unwrap();
+    assert_eq!(h.sonarr.missing().await.unwrap().len(), 4);
+
+    h.sonarr
+        .search(
+            &severance_ref(),
+            &SearchTarget::Episode {
+                season: 1,
+                episode: 2,
+            },
+        )
+        .await
+        .unwrap();
+    let bad_ep = h
+        .sonarr
+        .search(
+            &severance_ref(),
+            &SearchTarget::Episode {
+                season: 1,
+                episode: 99,
+            },
+        )
+        .await;
+    assert_eq!(bad_ep.unwrap_err().class(), &ErrorClass::NotFound);
+}
+
+#[tokio::test]
+async fn series_manual_import_refresh_and_remove_file() {
+    let h = TestHarness::new().await;
+    script_severance_metadata(&h.meta, 4);
+    let series = h
+        .sonarr
+        .add(&severance_ref(), &AddOptions::default())
+        .await
+        .unwrap();
+
+    h.fs.add_file("/incoming/Severance.S01E01.1080p.WEB-DL.mkv", 1_200_000);
+    h.fs.add_file("/incoming/Severance.S01E01.srt", 40_000);
+    h.fs.add_file("/incoming/sample.mkv", 5_000);
+    let imported = h
+        .sonarr
+        .import_files(
+            0,
+            &ImportOptions {
+                folder: Some("/incoming".into()),
+                files: Vec::new(),
+                upgrade: false,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(imported.len(), 1);
+
+    // Refresh discovers episode 5 while preserving S01E01's imported file.
+    script_severance_metadata(&h.meta, 5);
+    h.sonarr.refresh(series.library_id).await.unwrap();
+    let eps = h.sonarr.episodes(series.library_id).await.unwrap();
+    assert_eq!(eps.len(), 5);
+    assert!(eps[0].has_file);
+
+    let fid = eps[0].file_id.unwrap();
+    h.sonarr.remove_file(0, fid).await.unwrap();
+    assert!(!h.sonarr.episodes(series.library_id).await.unwrap()[0].has_file);
+}
+
+#[tokio::test]
+async fn quality_profile_crud_and_in_use_deletion_guard() {
+    let h = TestHarness::new().await;
+    let profiles = h.radarr.quality_profiles().await.unwrap();
+    assert_eq!(profiles.len(), 3);
+
+    let custom_qp = h
+        .radarr
+        .save_quality_profile(&QualityProfile {
+            id: 0,
+            name: "Custom Anime 1080p".into(),
+            items: vec!["WEBRip-1080p".into(), "BluRay-1080p".into()],
+        })
+        .await
+        .unwrap();
+
+    h.meta.details.push(Ok(inception_details()));
+    let movie = h
+        .radarr
+        .add(
+            &inception_ref(),
+            &AddOptions {
+                quality_profile_id: Some(custom_qp.id),
+                ..AddOptions::default()
+            },
+        )
+        .await
+        .unwrap();
+
+    let err = h
+        .radarr
+        .delete_quality_profile(custom_qp.id)
+        .await
+        .unwrap_err();
+    assert_eq!(err.class(), &ErrorClass::Invalid);
+    assert!(err.message().contains("in use"));
+
+    h.radarr
+        .update(
+            movie.library_id,
+            &LibraryPatch {
+                quality_profile_id: Some(profiles[0].id),
+                ..LibraryPatch::default()
+            },
+        )
+        .await
+        .unwrap();
+    h.radarr.delete_quality_profile(custom_qp.id).await.unwrap();
+}
+
+#[tokio::test]
+async fn admin_delay_profiles_tags_collections_and_system_ops() {
+    let h = TestHarness::new().await;
+    h.meta.details.push(Ok(inception_details()));
+    let movie = h
+        .radarr
+        .add(&inception_ref(), &AddOptions::default())
+        .await
+        .unwrap();
+
+    let dp = h
+        .radarr
+        .save_delay_profile(&DelayProfile {
+            id: 0,
+            name: "Wait 30m".into(),
+            delay_seconds: 1800,
+            preferred_protocol: "debrid_direct".into(),
+        })
+        .await
+        .unwrap();
+    h.radarr.delete_delay_profile(dp.id).await.unwrap();
+
+    let tag = h.radarr.add_tag("vietsub").await.unwrap();
+    assert_eq!(
+        h.radarr.rename_tag(tag.id, "vietdub").await.unwrap().label,
+        "vietdub"
+    );
+    h.radarr.remove_tag(tag.id).await.unwrap();
+
+    let cols = h.radarr.collections().await.unwrap();
+    assert_eq!(cols.len(), 1);
+    let updated_col = h
+        .radarr
+        .update_collection(&Collection {
+            id: cols[0].id,
+            title: "Christopher Nolan Essentials".into(),
+            tmdb_id: cols[0].tmdb_id,
+            movie_ids: vec![movie.library_id],
+        })
+        .await
+        .unwrap();
+    assert_eq!(updated_col.title, "Christopher Nolan Essentials");
+    assert_eq!(
+        h.radarr
+            .bulk_update_collections(&[cols[0].id])
+            .await
+            .unwrap(),
+        1
+    );
+
+    assert!(!h.radarr.disk_space().await.unwrap().is_empty());
+    assert!(h.radarr.health().await.unwrap().is_empty());
+    assert!(!h.radarr.status().await.unwrap().version.is_empty());
+    assert_eq!(h.radarr.tasks().await.unwrap().len(), 5);
+    h.radarr.run_task("rss_sync").await.unwrap();
+    assert!(h.radarr.run_task("shutdown").await.is_err());
+}
+
+#[tokio::test]
+async fn admin_queue_projection_held_grab_and_remove_from_queue() {
+    let h = TestHarness::new().await;
+    h.meta.details.push(Ok(inception_details()));
+    let movie = h
+        .radarr
+        .add(&inception_ref(), &AddOptions::default())
+        .await
+        .unwrap();
+
+    let acq = Acquisition {
+        id: AcquisitionId::new("acq-dl-1").unwrap(),
+        origin: Origin::Ui,
+        title: "Inception.2010.2160p.WEB-DL.VietDub.mkv".into(),
+        media: Some(inception_ref()),
+        target: Some(Target::Movie),
+        locator: Locator::HostedFile {
+            url: SensitiveUrl::new("https://example.test/inception.mkv"),
+        },
+        state: AcquisitionState::Downloading,
+        progress: Some(Progress {
+            done_bytes: 500,
+            total_bytes: Some(1_000),
+            bytes_per_sec: 100,
+        }),
+        files: Vec::new(),
+        plan: Plan::new(vec![Executor::Engine {
+            client: ClientId::new("engine").unwrap(),
+            resolver: ProviderId::new("fshare").unwrap(),
+            transport: Transport::Http,
+        }])
+        .unwrap(),
+        error: None,
+        created_at: h.clock.now(),
+        updated_at: h.clock.now(),
+        batch_id: None,
+        batch_name: None,
+    };
+    h.acqs.insert(&acq).await.unwrap();
+
+    let now_ms = h.clock.now().millis();
+    let held = h
+        .store
+        .upsert_wanted_job(
+            &WantedJob {
+                target_key: "movie:held-test".into(),
+                kind: WantedTargetKind::Movie,
+                movie_id: Some(movie.library_id),
+                reason: WantedReason::Missing,
+                state: WantedState::Held,
+                eligible_at: now_ms,
+                next_search_at: now_ms,
+                held_candidate_json: Some(r#"{"title":"Inception.2010.1080p.Torrent"}"#.into()),
+                hold_until_ms: Some(now_ms + 60_000),
+                ..WantedJob::default()
+            },
+            now_ms,
+        )
+        .await
+        .unwrap();
+
+    let q = h.radarr.queue().await.unwrap();
+    assert_eq!(q.len(), 2);
+    let dl_row = q.iter().find(|i| i.status == "downloading").unwrap();
+    assert_eq!(dl_row.eta, 5);
+    h.radarr.grab(held.id).await.unwrap();
+    assert_eq!(h.auto.grabs.lock().unwrap().len(), 1);
+    h.radarr.remove_from_queue(dl_row.id).await.unwrap();
+}
+
+#[tokio::test]
+async fn admin_failed_import_blocklist_failover_and_search_missing() {
+    let h = TestHarness::new().await;
+    h.meta.details.push(Ok(inception_details()));
+    let movie = h
+        .radarr
+        .add(&inception_ref(), &AddOptions::default())
+        .await
+        .unwrap();
+    let now_ms = h.clock.now().millis();
+
+    let failed_hist = h
+        .store
+        .append_history(
+            &CatalogHistoryEntry {
+                id: 0,
+                kind: LibraryKind::Radarr,
+                movie_id: Some(movie.library_id),
+                series_id: None,
+                season_number: None,
+                episode_number: None,
+                event_type: HistoryEventType::Failed,
+                release_title: "Inception.2010.BAD.CAM.mkv".into(),
+                quality_name: Some("CAM".into()),
+                score: Some(10),
+                source_id: None,
+                dedupe_key: Some("btih:deadbeef00".into()),
+                info_hash: Some("deadbeef00".into()),
+                acquisition_id: None,
+                file_path: None,
+                message: Some("Corrupt container header".into()),
+                created_at: now_ms,
+            },
+            now_ms,
+        )
+        .await
+        .unwrap();
+
+    h.radarr
+        .resolve_failed_import(failed_hist.id)
+        .await
+        .unwrap();
+    let bl = h.radarr.blocklist().await.unwrap();
+    assert_eq!(bl.len(), 1);
+    assert!(h
+        .store
+        .is_blocklisted(Some("btih:deadbeef00"), None, now_ms)
+        .await
+        .unwrap());
+    h.radarr.remove_blocklist(bl[0].id).await.unwrap();
+    assert!(h.radarr.blocklist().await.unwrap().is_empty());
+
+    h.radarr.search_missing(false).await.unwrap();
+    assert_eq!(
+        *h.auto.missing_searches.lock().unwrap(),
+        vec![(LibraryKind::Radarr, false)]
+    );
+}
