@@ -427,6 +427,11 @@ fn catalog_routes() -> Vec<RouteEntry> {
         entry(Verb::Get, "/api/catalog/sources", catalog::list_sources),
         entry(Verb::Post, "/api/catalog/sources", catalog::add_source),
         entry(
+            Verb::Post,
+            "/api/catalog/sources/import",
+            catalog::import_sources,
+        ),
+        entry(
             Verb::Delete,
             "/api/catalog/sources/:id",
             catalog::remove_source,
