@@ -21,6 +21,7 @@ pub mod plugins;
 pub mod searches;
 pub mod settings;
 pub mod setup;
+pub mod system_logs;
 
 use axum::{
     handler::Handler,
@@ -96,6 +97,7 @@ pub fn table() -> Vec<RouteEntry> {
     entries.extend(library_config_routes());
     entries.extend(discovery_routes());
     entries.extend(image_routes());
+    entries.extend(system_routes());
     entries
 }
 
@@ -399,6 +401,14 @@ fn image_routes() -> Vec<RouteEntry> {
         "/api/images/:size/*path",
         images::proxy_image,
     )]
+}
+
+/// Live server log ring buffer and root filesystem storage readouts (KR1.4).
+fn system_routes() -> Vec<RouteEntry> {
+    vec![
+        entry(Verb::Get, "/api/system/logs", system_logs::logs),
+        entry(Verb::Get, "/api/system/storage", system_logs::storage),
+    ]
 }
 
 /// The search API: one session per search, its events on `search:<id>`.
