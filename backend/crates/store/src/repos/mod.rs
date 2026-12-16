@@ -5,6 +5,7 @@ mod acquisition_files;
 mod acquisition_rows;
 mod acquisitions;
 mod catalog;
+pub mod embedded_library;
 mod metadata_cache;
 mod plugin_instances;
 mod secrets;
@@ -14,6 +15,7 @@ mod users;
 
 pub use acquisitions::SqliteAcquisitionRepo;
 pub use catalog::{CatalogSource, SqliteCatalogIndex, SqliteCatalogSourceRepo};
+pub use embedded_library::SqliteEmbeddedLibraryRepo;
 pub use metadata_cache::SqliteMetadataCache;
 pub use plugin_instances::SqlitePluginInstanceRepo;
 pub use secrets::SqliteSecretStore;

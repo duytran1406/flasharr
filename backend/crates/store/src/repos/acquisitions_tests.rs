@@ -536,8 +536,9 @@ async fn migration_0002_applies_to_a_database_made_by_0001() {
         .await
         .unwrap();
     // 0001, 0002, the catalog of M3-4 part B (0003), the metadata cache
-    // of M3-1 (0004) and the batch columns of ADR 0017 (0005).
-    assert_eq!(versions, 5);
+    // of M3-1 (0004), the batch columns of ADR 0017 (0005) and the
+    // embedded *arr catalog of ADR 0019 (0006).
+    assert_eq!(versions, 6);
     let repo = SqliteAcquisitionRepo::new(store);
     let item = rich("after-upgrade");
     repo.insert(&item).await.unwrap();

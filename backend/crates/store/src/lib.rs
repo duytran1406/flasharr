@@ -14,7 +14,8 @@ pub use error::DbError;
 pub use migrate::{Migration, MIGRATIONS};
 pub use pool::Store;
 pub use repos::{
-    CatalogSource, SqliteAcquisitionRepo, SqliteCatalogIndex, SqliteCatalogSourceRepo,
-    SqliteMetadataCache, SqlitePluginInstanceRepo, SqliteSecretStore, SqliteSessionRepo,
-    SqliteSettingsRepo, SqliteUserRepo,
+    embedded_library, CatalogSource, SqliteAcquisitionRepo, SqliteCatalogIndex,
+    SqliteCatalogSourceRepo, SqliteEmbeddedLibraryRepo, SqliteMetadataCache,
+    SqlitePluginInstanceRepo, SqliteSecretStore, SqliteSessionRepo, SqliteSettingsRepo,
+    SqliteUserRepo,
 };
