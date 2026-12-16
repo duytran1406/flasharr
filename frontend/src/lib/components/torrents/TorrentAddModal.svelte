@@ -237,7 +237,7 @@
     gap: 0.3rem;
     min-height: 88px;
     border: 1px dashed color-mix(in srgb, var(--cui-primary) 28%, transparent);
-    background: var(--cui-primary) 0a;
+    background: color-mix(in srgb, var(--cui-primary) 4%, transparent);
     color: #cbd5e1;
     border-radius: 12px;
     cursor: pointer;
@@ -245,7 +245,7 @@
 
   .dropzone.dragging {
     border-color: var(--cui-primary);
-    background: var(--cui-primary) 1f;
+    background: color-mix(in srgb, var(--cui-primary) 12%, transparent);
   }
 
   .close-btn {
