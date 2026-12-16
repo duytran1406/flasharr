@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, onDestroy } from 'svelte';
+  import { onMount, onDestroy, untrack } from 'svelte';
   import { animeFade } from '$lib/animations';
   import { Badge } from '@media-set/core-ui';
   import { get } from '$lib/api/client';
@@ -189,9 +189,12 @@
 
   $effect(() => {
     const wsStatus = $realtimeStatus;
-    if (hasLoadedOnce && healthData) {
-      healthData = buildHealthResponse(livenessOk, providersCache, wsStatus);
-    }
+    if (!hasLoadedOnce) return;
+    untrack(() => {
+      if (healthData) {
+        healthData = buildHealthResponse(livenessOk, providersCache, wsStatus);
+      }
+    });
   });
 
   /**
@@ -296,8 +299,7 @@
           if (
             items.some(
               (item) =>
-                item.event.kind === 'settings_changed' &&
-                item.event.section === 'plugin_instances',
+                item.event.kind === 'settings_changed' && item.event.section === 'plugin_instances',
             )
           ) {
             void fetchHealthStatus();

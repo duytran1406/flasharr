@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import {
     formatProviderName,
     subtitlesStore,
@@ -25,8 +26,11 @@
   }: Props = $props();
 
   $effect(() => {
-    if (fileId != null && fileId > 0) {
-      void subtitlesStore.loadFileTracks(fileId);
+    const id = fileId;
+    if (id != null && id > 0) {
+      untrack(() => {
+        void subtitlesStore.loadFileTracks(id);
+      });
     }
   });
 

@@ -1,37 +1,37 @@
 <script lang="ts">
-  import { tick } from "svelte";
-  import { Modal } from "@media-set/core-ui";
-  import { ui } from "$lib/stores/ui.svelte";
-  import { smartGrabStore } from "$lib/stores/smartGrab";
-  import { SearchStore } from "$lib/stores/search.svelte";
-  import type { MediaRefDto } from "$lib/api/generated/MediaRefDto";
-  import type { TargetDto } from "$lib/api/generated/TargetDto";
-  import SmartSearchHeader from "./smart-search/SmartSearchHeader.svelte";
-  import SmartSearchResults from "./smart-search/SmartSearchResults.svelte";
-  import SmartSearchEmptyState from "./smart-search/SmartSearchEmptyState.svelte";
-  import SmartSearchErrorState from "./smart-search/SmartSearchErrorState.svelte";
-  import OrbitSearchSpinner from "./smart-search/OrbitSearchSpinner.svelte";
-  import FshareDetailModal from "./fshare/FshareDetailModal.svelte";
-  import FshareAddDownloadModal from "./fshare/FshareAddDownloadModal.svelte";
-  import TorrentDetailModal from "./torrents/TorrentDetailModal.svelte";
-  import TorrentAddModal from "./torrents/TorrentAddModal.svelte";
-  import TorboxDetailModal from "./torbox/TorboxDetailModal.svelte";
-  import TorboxAddDownloadModal from "./torbox/TorboxAddDownloadModal.svelte";
-  import { withEpisodeTarget } from "./fshare/fsharePayload";
+  import { tick, untrack } from 'svelte';
+  import { Modal } from '@media-set/core-ui';
+  import { ui } from '$lib/stores/ui.svelte';
+  import { smartGrabStore } from '$lib/stores/smartGrab';
+  import { SearchStore } from '$lib/stores/search.svelte';
+  import type { MediaRefDto } from '$lib/api/generated/MediaRefDto';
+  import type { TargetDto } from '$lib/api/generated/TargetDto';
+  import SmartSearchHeader from './smart-search/SmartSearchHeader.svelte';
+  import SmartSearchResults from './smart-search/SmartSearchResults.svelte';
+  import SmartSearchEmptyState from './smart-search/SmartSearchEmptyState.svelte';
+  import SmartSearchErrorState from './smart-search/SmartSearchErrorState.svelte';
+  import OrbitSearchSpinner from './smart-search/OrbitSearchSpinner.svelte';
+  import FshareDetailModal from './fshare/FshareDetailModal.svelte';
+  import FshareAddDownloadModal from './fshare/FshareAddDownloadModal.svelte';
+  import TorrentDetailModal from './torrents/TorrentDetailModal.svelte';
+  import TorrentAddModal from './torrents/TorrentAddModal.svelte';
+  import TorboxDetailModal from './torbox/TorboxDetailModal.svelte';
+  import TorboxAddDownloadModal from './torbox/TorboxAddDownloadModal.svelte';
+  import { withEpisodeTarget } from './fshare/fsharePayload';
   import {
     groupSearchRowsToLegacyResponse,
     hasSmartSearchResults,
     resultSource,
     type RawSearchResult,
     type SourceFilter,
-  } from "./smart-search/resultUtils";
+  } from './smart-search/resultUtils';
 
-  type ProviderModal = "fshare" | "torrent" | "torbox";
+  type ProviderModal = 'fshare' | 'torrent' | 'torbox';
 
   // One v2 search session per modal instance; the store owns the topic feed.
   const search = new SearchStore();
 
-  let source = $state<SourceFilter>("best");
+  let source = $state<SourceFilter>('best');
   /** Legacy-shaped response the recovery markup consumes (v2 rows adapted). */
   let results = $state<{
     seasons: unknown[];
@@ -53,7 +53,7 @@
 
   function providerModal(file: RawSearchResult): ProviderModal {
     const kind = resultSource(file);
-    return (kind === "debrid" ? "torbox" : kind) as ProviderModal;
+    return (kind === 'debrid' ? 'torbox' : kind) as ProviderModal;
   }
 
   function openDetails(file: RawSearchResult) {
@@ -83,22 +83,22 @@
   /** v2: grab a search result via the search session. Reports duplicate status. */
   async function grabResult(file: RawSearchResult): Promise<{ duplicate: boolean }> {
     const candidate = file?.download_ref;
-    if (!candidate) throw new Error("No candidate reference for this result");
+    if (!candidate) throw new Error('No candidate reference for this result');
     await search.grab(candidate);
     const status = search.grabbed[candidate];
-    if (status === "error") throw new Error("Failed to grab result");
-    return { duplicate: status === "duplicate" };
+    if (status === 'error') throw new Error('Failed to grab result');
+    return { duplicate: status === 'duplicate' };
   }
 
   /** "Add Fshare URL": queue a pasted Fshare link for this title (TV needs a concrete episode). */
   function openManualAdd(season?: number, episode?: { episode_number?: number; name?: string }) {
     const tmdb = tmdbMetadata();
     if (!tmdb?.tmdb_id || !tmdb.title) {
-      error = "This result has no TMDB metadata for a managed download.";
+      error = 'This result has no TMDB metadata for a managed download.';
       return;
     }
-    if (tmdb.media_type === "tv" && (!season || !episode?.episode_number)) {
-      error = "Select a specific episode before adding a Fshare URL.";
+    if (tmdb.media_type === 'tv' && (!season || !episode?.episode_number)) {
+      error = 'Select a specific episode before adding a Fshare URL.';
       return;
     }
     downloadTmdb = {
@@ -107,18 +107,18 @@
       ...(episode ? { episode: episode.episode_number } : {}),
     };
     downloadFile = { name: episode?.name || tmdb.title };
-    downloadModal = "fshare";
+    downloadModal = 'fshare';
   }
 
   function downloadCategory() {
-    return ui.smartSearchData?.type === "tv" ? "tv" : "movies";
+    return ui.smartSearchData?.type === 'tv' ? 'tv' : 'movies';
   }
 
   function tmdbMetadata() {
     if (!ui.smartSearchData) return;
     return {
-      tmdb_id: parseInt(ui.smartSearchData.tmdbId || "") || undefined,
-      tvdb_id: parseInt(ui.smartSearchData.tvdbId || "") || undefined,
+      tmdb_id: parseInt(ui.smartSearchData.tmdbId || '') || undefined,
+      tvdb_id: parseInt(ui.smartSearchData.tvdbId || '') || undefined,
       media_type: ui.smartSearchData.type,
       title: ui.smartSearchData.title,
       year: ui.smartSearchData.year?.toString(),
@@ -135,7 +135,7 @@
     if (!ui.smartSearchData) return;
     results = null;
     error = null;
-    source = "all";
+    source = 'all';
     existingDownloads = new Set();
     // v2 existingDownloads: stubbed empty. M9-10c will query
     // GET /api/acquisitions?q=<title> and map to episode keys.
@@ -145,7 +145,7 @@
     const tvdb = d.tvdbId ? Number(d.tvdbId) : null;
     const year = d.year != null ? Number(String(d.year)) : null;
     const media: MediaRefDto = {
-      type: d.type === "movie" ? "movie" : "series",
+      type: d.type === 'movie' ? 'movie' : 'series',
       tmdb: Number.isFinite(tmdb) ? tmdb : null,
       tvdb: Number.isFinite(tvdb) ? tvdb : null,
       imdb: null,
@@ -153,14 +153,14 @@
       year: Number.isFinite(year) ? year : null,
     };
     let target: TargetDto;
-    if (d.type === "movie") {
-      target = { kind: "movie" };
+    if (d.type === 'movie') {
+      target = { kind: 'movie' };
     } else if (d.season != null && d.episode != null) {
-      target = { kind: "episode", season: d.season, episode: d.episode };
+      target = { kind: 'episode', season: d.season, episode: d.episode };
     } else if (d.season != null) {
-      target = { kind: "season", season: d.season };
+      target = { kind: 'season', season: d.season };
     } else {
-      target = { kind: "movie" };
+      target = { kind: 'movie' };
     }
 
     await search.start(media, target);
@@ -200,10 +200,10 @@
     // shows an empty plan (Smart Grab via recovery path is degraded until
     // M9-10c lands the acquisitions-based grab).
     const data = {
-      tmdbId: ui.smartSearchData?.tmdbId || "",
+      tmdbId: ui.smartSearchData?.tmdbId || '',
       tvdbId: ui.smartSearchData?.tvdbId ?? null,
-      type: "tv" as const,
-      title: ui.smartSearchData?.title || "",
+      type: 'tv' as const,
+      title: ui.smartSearchData?.title || '',
       year: ui.smartSearchData?.year,
       seasons: [],
       targetSeason: ui.smartSearchData?.season,
@@ -215,14 +215,17 @@
   }
 
   $effect(() => {
-    if (ui.smartSearchModalOpen) {
-      source = "all";
-      void performSearch();
-    } else {
-      closeDetails();
-      closeDownload();
-      void search.close();
-    }
+    const isOpen = ui.smartSearchModalOpen;
+    untrack(() => {
+      if (isOpen) {
+        source = 'all';
+        void performSearch();
+      } else {
+        closeDetails();
+        closeDownload();
+        void search.close();
+      }
+    });
   });
 </script>
 
@@ -236,9 +239,10 @@
   {#snippet header()}
     <SmartSearchHeader
       loading={search.starting}
-      title={ui.smartSearchData?.title || "Results"}
+      title={ui.smartSearchData?.title || 'Results'}
       year={ui.smartSearchData?.year}
-      canSmartGrab={((results?.seasons?.length ?? 0) > 0 || !!results?.seasonPlan) && !search.starting}
+      canSmartGrab={((results?.seasons?.length ?? 0) > 0 || !!results?.seasonPlan) &&
+        !search.starting}
       onClose={() => ui.closeSmartSearch()}
       onSmartGrab={openSmartGrab}
     />
@@ -277,13 +281,13 @@
   <span class="sr-only" aria-live="polite">Searching</span>
 {/if}
 
-<FshareDetailModal file={detailFile} open={detailModal === "fshare"} onClose={closeDetails} />
-<TorrentDetailModal file={detailFile} open={detailModal === "torrent"} onClose={closeDetails} />
-<TorboxDetailModal file={detailFile} open={detailModal === "torbox"} onClose={closeDetails} />
+<FshareDetailModal file={detailFile} open={detailModal === 'fshare'} onClose={closeDetails} />
+<TorrentDetailModal file={detailFile} open={detailModal === 'torrent'} onClose={closeDetails} />
+<TorboxDetailModal file={detailFile} open={detailModal === 'torbox'} onClose={closeDetails} />
 
 <FshareAddDownloadModal
   file={downloadFile}
-  open={downloadModal === "fshare"}
+  open={downloadModal === 'fshare'}
   onClose={closeDownload}
   tmdb={downloadTmdb || tmdbMetadata()}
   category={downloadCategory()}
@@ -292,7 +296,7 @@
 />
 <TorrentAddModal
   file={downloadFile}
-  open={downloadModal === "torrent"}
+  open={downloadModal === 'torrent'}
   onClose={closeDownload}
   tmdb={downloadTmdb || tmdbMetadata()}
   category={downloadCategory()}
@@ -300,7 +304,7 @@
 />
 <TorboxAddDownloadModal
   file={downloadFile}
-  open={downloadModal === "torbox"}
+  open={downloadModal === 'torbox'}
   onClose={closeDownload}
   tmdb={downloadTmdb || tmdbMetadata()}
   category={downloadCategory()}
@@ -323,7 +327,7 @@
     padding: 0;
     margin: -1px;
     overflow: hidden;
-    clip: rect(0,0,0,0);
+    clip: rect(0, 0, 0, 0);
     white-space: nowrap;
     border: 0;
   }

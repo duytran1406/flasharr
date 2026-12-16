@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { Button, Modal } from '@media-set/core-ui';
   import { formatDiskSize } from '$lib/stores/arr';
   import {
@@ -89,14 +90,17 @@
       lastOpenedTarget = '';
       return;
     }
-    const targetKey = `${validFileId ?? 'none'}:${validMovieId ?? 'none'}:${validSeriesId ?? 'none'}:${season ?? 's'}:${episode ?? 'e'}`;
+    const id = validFileId;
+    const targetKey = `${id ?? 'none'}:${validMovieId ?? 'none'}:${validSeriesId ?? 'none'}:${season ?? 's'}:${episode ?? 'e'}`;
     if (targetKey !== lastOpenedTarget) {
       lastOpenedTarget = targetKey;
-      activeProvider = 'all';
-      subtitlesStore.clearSearchState();
-      if (validFileId !== null) {
-        void subtitlesStore.loadFileTracks(validFileId);
-      }
+      untrack(() => {
+        activeProvider = 'all';
+        subtitlesStore.clearSearchState();
+        if (id !== null) {
+          void subtitlesStore.loadFileTracks(id);
+        }
+      });
     }
   });
 
