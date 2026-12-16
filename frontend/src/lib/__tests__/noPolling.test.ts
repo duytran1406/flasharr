@@ -1,11 +1,14 @@
 /**
- * ACCEPTANCE B-RT-09, B-RT-10 & M1 KR1.4:
+ * ACCEPTANCE B-RT-09, B-RT-10, M1 KR1.4 & M5 KR5.3:
  * - Once loaded, Flasharr makes zero HTTP requests on window focus, tab visibility
- *   switches, or background timers across both v2 rune stores and mounted app
- *   stores/components (`system.ts`, `downloads.svelte.ts`, `StatusChecker.svelte`,
- *   `+layout.svelte`, `downloads/+page.svelte`).
+ *   switches, or background timers across all active stores and mounted components
+ *   (`settings.ts`, `plugins.svelte.ts`, `search.svelte.ts`, `auth.svelte.ts`,
+ *   `library-write.svelte.ts`, `capabilities.svelte.ts`, `system.ts`,
+ *   `downloads.svelte.ts`, `StatusChecker.svelte`, `+layout.svelte`,
+ *   `downloads/+page.svelte`).
  * - Flasharr opens ONLY the single multiplexed `/api/ws` socket (`realtime()`),
- *   never the legacy `wsClient` (`$lib/stores/websocket`).
+ *   never the purged legacy `wsClient` (`$lib/stores/websocket`).
+ * - Purged 0-importer M1–M7 & qBittorrent orphaned stores/components remain absent.
  * - `+layout.svelte` respects `flasharr_setup_dismissed === '1'` and exposes
  *   `/search` plus all `/arr/*` Automation / Library Ops routes with `--cui-*` tokens.
  */
@@ -13,7 +16,12 @@ import { get as getStoreValue } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import statusCheckerSrc from '$lib/components/StatusChecker.svelte?raw';
+import authStoreSrc from '$lib/stores/auth.svelte.ts?raw';
 import downloadsStoreSrc from '$lib/stores/downloads.svelte.ts?raw';
+import libraryWriteSrc from '$lib/stores/library-write.svelte.ts?raw';
+import pluginsStoreSrc from '$lib/stores/plugins.svelte.ts?raw';
+import searchStoreSrc from '$lib/stores/search.svelte.ts?raw';
+import settingsStoreSrc from '$lib/stores/settings.ts?raw';
 import systemSrc from '$lib/stores/system.ts?raw';
 import layoutSrc from '../../routes/+layout.svelte?raw';
 import downloadsPageSrc from '../../routes/downloads/+page.svelte?raw';
@@ -21,13 +29,16 @@ import downloadsPageSrc from '../../routes/downloads/+page.svelte?raw';
 import { configureClient, resetClient } from '$lib/api/client';
 import type { AcquisitionDto } from '$lib/api/generated/AcquisitionDto';
 import type { EventItem } from '$lib/api/generated/EventItem';
+import type { MediaRefDto } from '$lib/api/generated/MediaRefDto';
+import type { TargetDto } from '$lib/api/generated/TargetDto';
 import { RealtimeSocket, type TopicHandlers, type WebSocketLike } from '$lib/api/socket';
-import { AcquisitionsStore } from '$lib/stores/acquisitions.svelte';
 import { AuthStore } from '$lib/stores/auth.svelte';
 import { CapabilitiesStore } from '$lib/stores/capabilities.svelte';
 import { downloadStore } from '$lib/stores/downloads.svelte';
+import { libraryWrite } from '$lib/stores/library-write.svelte';
 import { PluginsStore } from '$lib/stores/plugins.svelte';
-import { SettingsStore } from '$lib/stores/settings.svelte';
+import { SearchStore } from '$lib/stores/search.svelte';
+import { settingsStore } from '$lib/stores/settings';
 import {
   ensureRealtimeStatusSync,
   isRealtimeConnected,
@@ -36,6 +47,11 @@ import {
   systemStore,
 } from '$lib/stores/system';
 import { json, mockServer } from '$lib/testing/mockServer';
+
+const ALL_LIB_FILES = import.meta.glob<string>(['../**/*.ts', '../**/*.svelte'], {
+  query: '?raw',
+  import: 'default',
+});
 
 class FakeSubscriber {
   handlers = new Map<string, TopicHandlers[]>();
@@ -115,9 +131,22 @@ const sampleAcquisition: AcquisitionDto = {
   updated_at: 1_700_000_000_000,
 };
 
+const sampleSearchMedia: MediaRefDto = {
+  type: 'movie',
+  title: 'The Matrix',
+  year: 1999,
+  tmdb: 603,
+  tvdb: null,
+  imdb: null,
+};
+
+const sampleSearchTarget: TargetDto = { kind: 'movie' };
+
 function routes() {
   return {
-    'GET /api/capabilities': json(200, { features: ['auth', 'settings', 'plugins', 'downloads'] }),
+    'GET /api/capabilities': json(200, {
+      features: ['auth', 'settings', 'plugins', 'downloads', 'search', 'library'],
+    }),
     'GET /api/setup/status': json(200, { setup_needed: false }),
     'GET /api/auth/me': json(200, { user: { id: 1, username: 'admin' } }),
     'GET /api/settings/general': json(200, { instance_name: 'Flasharr', public_url: null }),
@@ -138,12 +167,20 @@ function routes() {
       total: 1,
       next_cursor: null,
     }),
+    'POST /api/searches': json(200, {
+      id: 's1',
+      topic: 'search:s1',
+      media: sampleSearchMedia,
+      target: sampleSearchTarget,
+    }),
+    'DELETE /api/searches/s1': json(204, null),
+    'POST /api/library/movies/1/refresh': json(200, { id: 'cmd-refresh-1' }),
   };
 }
 
 const flush = () => vi.advanceTimersByTimeAsync(1);
 
-describe('no polling & single multiplexed WebSocket (KR1.4 / B-RT-09 / B-RT-10)', () => {
+describe('no polling, dead-code hygiene & single multiplexed WebSocket (KR1.4 / KR5.3 / B-RT-09 / B-RT-10)', () => {
   let winTarget: EventTarget;
   let docTarget: EventTarget & { visibilityState: string };
 
@@ -157,6 +194,7 @@ describe('no polling & single multiplexed WebSocket (KR1.4 / B-RT-09 / B-RT-10)'
 
   afterEach(() => {
     systemStore.stopIntegrationStatusSync();
+    libraryWrite.reset();
     vi.useRealTimers();
     vi.unstubAllGlobals();
     resetClient();
@@ -169,31 +207,30 @@ describe('no polling & single multiplexed WebSocket (KR1.4 / B-RT-09 / B-RT-10)'
 
     const auth = new AuthStore();
     const caps = new CapabilitiesStore();
-    const settings = new SettingsStore();
     const plugins = new PluginsStore();
-    const acquisitions = new AcquisitionsStore();
+    const search = new SearchStore();
 
     await Promise.all([caps.load(), auth.init()]);
-    settings.start(socket);
     plugins.start(socket);
-    acquisitions.start(socket);
     systemStore.initIntegrationStatusSync(socket);
 
     await Promise.all([
-      settings.loadGeneral(),
+      settingsStore.fetchSettings(),
+      settingsStore.fetchAccounts(),
       plugins.load(),
-      acquisitions.load(),
+      search.start(sampleSearchMedia, sampleSearchTarget, socket),
       systemStore.refreshIntegrationState(),
       systemStore.fetchDownloadSettings(),
       downloadStore.fetchAll(),
     ]);
 
-    return { server, socket, auth, settings, plugins, acquisitions };
+    return { server, socket, auth, plugins, search };
   }
 
-  it('sends zero HTTP requests on window focus, visibilitychange, or 10 minutes of timers across mounted stores', async () => {
-    const { server, auth } = await bootMountedStores();
+  it('sends zero HTTP requests on window focus, visibilitychange, or 10 minutes of timers across mounted active stores', async () => {
+    const { server, auth, search } = await bootMountedStores();
     expect(auth.phase).toBe('ready');
+    expect(search.session?.id).toBe('s1');
 
     const before = server.calls.length;
 
@@ -211,28 +248,38 @@ describe('no polling & single multiplexed WebSocket (KR1.4 / B-RT-09 / B-RT-10)'
     await flush();
 
     expect(server.calls.slice(before)).toEqual([]);
+    await search.close();
   });
 
-  it('reloads only the named settings section on a settings socket event and stays silent afterwards', async () => {
-    const { server, socket } = await bootMountedStores();
+  it('reloads plugin instances only when named in a settings socket event and ignores unrelated sections', async () => {
+    const { server, socket, search } = await bootMountedStores();
     const before = server.calls.length;
 
     socket.emit('settings', [
-      { seq: 1, event: { kind: 'settings_changed', section: 'general' } },
-      { seq: 2, event: { kind: 'settings_changed', section: 'unrelated_section' } },
+      { seq: 1, event: { kind: 'settings_changed', section: 'unrelated_section' } },
+    ]);
+    await vi.advanceTimersByTimeAsync(0);
+    await flush();
+    expect(server.calls.slice(before)).toEqual([]);
+
+    socket.emit('settings', [
+      { seq: 2, event: { kind: 'settings_changed', section: 'plugin_instances' } },
     ]);
     await vi.advanceTimersByTimeAsync(0);
     await flush();
 
-    expect(server.calls.slice(before).map((call) => call.path)).toEqual(['/api/settings/general']);
+    const reloadedPaths = server.calls.slice(before).map((call) => call.path);
+    expect(reloadedPaths).toContain('/api/plugin-instances');
+    expect(reloadedPaths).toContain('/api/providers/status');
 
     const afterEvent = server.calls.length;
     await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
     expect(server.calls.slice(afterEvent)).toEqual([]);
+    await search.close();
   });
 
-  it('updates PluginsStore status in-place on provider events and does not start background polling', async () => {
-    const { server, socket, plugins } = await bootMountedStores();
+  it('updates PluginsStore status in-place on provider events and keeps libraryWrite & SearchStore non-polling', async () => {
+    const { server, socket, plugins, search } = await bootMountedStores();
     const before = server.calls.length;
 
     socket.emit('provider', [
@@ -257,9 +304,22 @@ describe('no polling & single multiplexed WebSocket (KR1.4 / B-RT-09 / B-RT-10)'
     // systemStore refreshes /api/providers/status at most once on the event, then zero timer calls
     expect(server.calls.slice(before).map((call) => call.path)).toEqual(['/api/providers/status']);
 
-    const afterEvent = server.calls.length;
+    // SearchStore processes search stream events purely from WebSocket frames without polling
+    const beforeSearchEvent = server.calls.length;
+    socket.emit('search:s1', [{ seq: 1, event: { kind: 'search_done', search: 's1', total: 4 } }]);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(search.state.lifecycle).toBe('finished');
+    expect(search.state.total).toBe(4);
+    expect(server.calls.slice(beforeSearchEvent)).toEqual([]);
+
+    // libraryWrite mutates strictly on explicit user command and schedules zero timers
+    const ticket = await libraryWrite.refresh('movies', 1);
+    expect(ticket).toEqual({ id: 'cmd-refresh-1' });
+    const afterMutation = server.calls.length;
     await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
-    expect(server.calls.slice(afterEvent)).toEqual([]);
+    expect(server.calls.slice(afterMutation)).toEqual([]);
+
+    await search.close();
   });
 
   it('tracks RealtimeSocket status transitions reactively without timers', () => {
@@ -298,10 +358,15 @@ describe('no polling & single multiplexed WebSocket (KR1.4 / B-RT-09 / B-RT-10)'
     expect(sockets).toHaveLength(1);
   });
 
-  it('guarantees system.ts, downloads.svelte.ts, and StatusChecker.svelte have zero interval polling or focus/visibility listeners', () => {
+  it('guarantees active stores and StatusChecker.svelte have zero interval polling or focus/visibility listeners', () => {
     for (const [name, src] of [
       ['system.ts', systemSrc],
       ['downloads.svelte.ts', downloadsStoreSrc],
+      ['settings.ts', settingsStoreSrc],
+      ['plugins.svelte.ts', pluginsStoreSrc],
+      ['search.svelte.ts', searchStoreSrc],
+      ['auth.svelte.ts', authStoreSrc],
+      ['library-write.svelte.ts', libraryWriteSrc],
       ['StatusChecker.svelte', statusCheckerSrc],
     ] as const) {
       expect(src, `${name} must not call setInterval`).not.toMatch(/\bsetInterval\s*\(/);
@@ -317,6 +382,32 @@ describe('no polling & single multiplexed WebSocket (KR1.4 / B-RT-09 / B-RT-10)'
     expect(statusCheckerSrc).toContain("socket.subscribe('provider'");
     expect(statusCheckerSrc).toContain("socket.subscribe('settings'");
     expect(statusCheckerSrc).toContain('handleManualRefresh');
+  });
+
+  it('guarantees purged 0-importer M1–M7 & qBittorrent orphaned stores/components remain absent', () => {
+    const libPaths = Object.keys(ALL_LIB_FILES);
+    expect(libPaths.length).toBeGreaterThan(20);
+
+    for (const purgedSuffix of [
+      '/stores/websocket.ts',
+      '/stores/acquisitions.svelte.ts',
+      '/stores/acquisitions.reducer.ts',
+      '/stores/settings.svelte.ts',
+      '/stores/library.svelte.ts',
+      '/stores/movie-detail.svelte.ts',
+      '/stores/collection-detail.svelte.ts',
+      '/stores/discover.svelte.ts',
+      '/stores/home.svelte.ts',
+      '/components/media-card/MediaCard.svelte',
+      '/components/media-card/index.ts',
+      '/components/torrents/torrentFormat.ts',
+      '/components/torrents/add/addTorrent.ts',
+    ]) {
+      expect(
+        libPaths.some((p) => p.endsWith(purgedSuffix)),
+        `${purgedSuffix} was purged in KR5.3 and must not return`,
+      ).toBe(false);
+    }
   });
 
   it('guarantees +layout.svelte and downloads/+page.svelte open zero legacy wsClient connections and wire setup skip + navigation', () => {

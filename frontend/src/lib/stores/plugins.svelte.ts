@@ -15,8 +15,12 @@ import type { PluginInstanceDto } from '$lib/api/generated/PluginInstanceDto';
 import type { ProviderStatusDto } from '$lib/api/generated/ProviderStatusDto';
 import type { TestPluginSettings } from '$lib/api/generated/TestPluginSettings';
 import type { UpdatePluginInstance } from '$lib/api/generated/UpdatePluginInstance';
-import { realtime } from '$lib/api/socket';
-import type { Subscriber } from './settings.svelte';
+import { realtime, type TopicHandlers } from '$lib/api/socket';
+
+/** The part of the realtime socket the stores use; tests pass a fake. */
+export interface Subscriber {
+  subscribe(topic: string, handlers: TopicHandlers): () => void;
+}
 
 const INSTANCES_SECTION = 'plugin_instances';
 

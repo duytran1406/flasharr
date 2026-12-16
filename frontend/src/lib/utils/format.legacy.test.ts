@@ -16,7 +16,6 @@ import fshareModalSource from '../components/fshare/FshareDetailModal.svelte?raw
 import integrationCardsSource from '../components/settings/IntegrationCards.svelte?raw';
 import torboxModalSource from '../components/torbox/TorboxDetailModal.svelte?raw';
 import torrentModalSource from '../components/torrents/TorrentDetailModal.svelte?raw';
-import torrentFormatSource from '../components/torrents/torrentFormat.ts?raw';
 
 type Formatter = (value: unknown) => string;
 
@@ -106,18 +105,7 @@ describe('legacy byte formatters, for 0, 1023, 1024, 1.5 GB, undefined, -1', () 
     `);
   });
 
-  it('torrents formatTorrentBytes (components/torrents/torrentFormat.ts)', () => {
-    expect(record(load(torrentFormatSource, 'formatTorrentBytes'))).toMatchInlineSnapshot(`
-      [
-        "0 B",
-        "1023 B",
-        "1.0 KB",
-        "1.5 GB",
-        "0 B",
-        "0 B",
-      ]
-    `);
-  });
+  // M5 KR5.3 retired dead qBittorrent torrentFormat.ts (/torrents removed in 81be3c6).
 
   it('settings formatLibrarySize (components/settings/IntegrationCards.svelte)', () => {
     expect(record(load(integrationCardsSource, 'formatLibrarySize'))).toMatchInlineSnapshot(`
@@ -146,20 +134,6 @@ describe('legacy speed formatters, same inputs in bytes per second', () => {
       ]
     `);
   });
-
-  it('torrents formatTorrentSpeed', () => {
-    const fn = load(torrentFormatSource, 'formatTorrentSpeed', ['formatTorrentBytes']);
-    expect(record(fn)).toMatchInlineSnapshot(`
-      [
-        "—",
-        "1023 B/s",
-        "1.0 KB/s",
-        "1.5 GB/s",
-        "—",
-        "—",
-      ]
-    `);
-  });
 });
 
 describe('legacy duration formatters, same inputs in seconds', () => {
@@ -172,19 +146,6 @@ describe('legacy duration formatters, same inputs in seconds', () => {
         "447392h 25m",
         "--",
         "--",
-      ]
-    `);
-  });
-
-  it('torrents formatTorrentEta', () => {
-    expect(record(load(torrentFormatSource, 'formatTorrentEta'))).toMatchInlineSnapshot(`
-      [
-        "—",
-        "17m",
-        "17m",
-        "—",
-        "—",
-        "-1h -1m",
       ]
     `);
   });
