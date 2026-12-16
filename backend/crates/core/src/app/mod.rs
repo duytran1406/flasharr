@@ -3,6 +3,7 @@
 pub mod acquisition;
 pub mod auth;
 pub mod discovery;
+pub mod embedded_arr;
 pub mod events;
 pub mod import;
 pub mod library;
