@@ -10,6 +10,7 @@ pub mod ids;
 pub mod info_hash;
 pub mod locator;
 pub mod media;
+pub mod media_probe;
 pub mod plan;
 pub mod release;
 pub mod search;
