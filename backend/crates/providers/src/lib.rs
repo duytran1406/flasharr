@@ -28,6 +28,7 @@ pub mod common;
 pub mod fshare;
 pub mod prowlarr;
 pub mod stremio;
+pub mod subtitles;
 pub mod tmdb;
 pub mod torbox;
 pub mod tvdb;
