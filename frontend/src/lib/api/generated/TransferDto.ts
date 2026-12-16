@@ -11,4 +11,8 @@ bytes_per_sec: number,
 /**
  * 0 to 100, one decimal; absent while the total is unknown.
  */
-percent: number | null, };
+percent: number | null, 
+/**
+ * Estimated seconds remaining when speed > 0 and total > done.
+ */
+eta_seconds?: number | null, };

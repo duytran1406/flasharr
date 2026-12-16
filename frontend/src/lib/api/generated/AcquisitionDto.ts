@@ -2,6 +2,8 @@
 import type { AcquisitionErrorDto } from "./AcquisitionErrorDto";
 import type { AcquisitionStateDto } from "./AcquisitionStateDto";
 import type { FileDto } from "./FileDto";
+import type { MediaKindDto } from "./MediaKindDto";
+import type { MediaRefDto } from "./MediaRefDto";
 import type { OriginDto } from "./OriginDto";
 import type { SourceDto } from "./SourceDto";
 import type { TransferDto } from "./TransferDto";
@@ -10,7 +12,28 @@ import type { TransferDto } from "./TransferDto";
  * One acquisition, as the list, the detail view, the create and action
  * responses show it.
  */
-export type AcquisitionDto = { id: string, origin: OriginDto, title: string, state: AcquisitionStateDto, source: SourceDto, progress: TransferDto | null, files: Array<FileDto>, error: AcquisitionErrorDto | null, created_at: number, updated_at: number, 
+export type AcquisitionDto = { id: string, origin: OriginDto, title: string, state: AcquisitionStateDto, source: SourceDto, progress: TransferDto | null, 
+/**
+ * Estimated seconds remaining while actively transferring; `None` when
+ * speed is zero, total size is unknown, or the acquisition is not active.
+ */
+eta_seconds?: number | null, 
+/**
+ * Correlated TMDB identifier from `acquisition.media` for exact UI card matching.
+ */
+tmdb_id?: number | null, 
+/**
+ * Correlated TVDB identifier from `acquisition.media`, when known.
+ */
+tvdb_id?: number | null, 
+/**
+ * Correlated media kind (`movie` or `series`) from `acquisition.media`.
+ */
+media_kind?: MediaKindDto | null, 
+/**
+ * Full correlated media reference from `acquisition.media`.
+ */
+media_ref?: MediaRefDto | null, files: Array<FileDto>, error: AcquisitionErrorDto | null, created_at: number, updated_at: number, 
 /**
  * Zero-based index of the current plan step (0 = first attempt).
  */
