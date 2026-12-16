@@ -32,4 +32,5 @@ pub mod prowlarr;
 pub mod stremio;
 pub mod tmdb;
 pub mod torbox;
+pub mod trackers_general;
 pub mod tvdb;
