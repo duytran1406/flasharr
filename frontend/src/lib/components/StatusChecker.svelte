@@ -3,6 +3,9 @@
   import { animeFade } from '$lib/animations';
   import { Badge } from '@media-set/core-ui';
   import { get } from '$lib/api/client';
+  import { realtime } from '$lib/api/socket';
+  import { ensureRealtimeStatusSync, realtimeStatus } from '$lib/stores/system';
+  import type { EventItem } from '$lib/api/generated/EventItem';
   import type { HealthResponse } from '$lib/api/generated/HealthResponse';
   import type { ProviderStatusDto } from '$lib/api/generated/ProviderStatusDto';
 
@@ -35,8 +38,12 @@
 
   let healthData = $state<HealthCheckResponse | null>(null);
   let isLoading = $state(true);
+  let isRefreshing = $state(false);
   let showTooltip = $state(false);
-  let pollInterval: ReturnType<typeof setInterval> | null = null;
+  let livenessOk = $state(true);
+  let providersCache = $state<ProviderStatusDto[]>([]);
+  let hasLoadedOnce = $state(false);
+  let stopSubscriptions: Array<() => void> = [];
   let hideTimeout: ReturnType<typeof setTimeout> | null = null;
   let abortController: AbortController | null = null;
 
@@ -107,35 +114,96 @@
   let overallColor = $derived(statusColor(overallStatus));
   let overallIcon = $derived(statusIcon(overallStatus));
 
-  function toggleTooltip() {
-    showTooltip = !showTooltip;
-
+  function scheduleTooltipAutoHide() {
     if (hideTimeout) {
       clearTimeout(hideTimeout);
       hideTimeout = null;
     }
-
-    // Auto-hide the tooltip after 3s
     if (showTooltip) {
       hideTimeout = setTimeout(() => {
         showTooltip = false;
         hideTimeout = null;
-      }, 3000);
+      }, 4000);
     }
   }
 
+  function toggleTooltip() {
+    showTooltip = !showTooltip;
+    scheduleTooltipAutoHide();
+  }
+
+  function websocketServiceHealth(status: string): ServiceHealth {
+    if (status === 'open') {
+      return { status: 'healthy', message: 'connected', response_time_ms: null };
+    }
+    if (status === 'connecting' || status === 'waiting') {
+      return { status: 'degraded', message: status, response_time_ms: null };
+    }
+    return { status: 'healthy', message: 'in-process', response_time_ms: null };
+  }
+
+  function buildHealthResponse(
+    isLivenessOk: boolean,
+    providers: ProviderStatusDto[],
+    wsStatus: string,
+  ): HealthCheckResponse {
+    const providerRows = ['sonarr', 'radarr', 'fshare'].map((plugin) => ({
+      plugin,
+      service: mapProvider(providers, plugin),
+    }));
+
+    const staticHealthy: ServiceHealth = {
+      status: 'healthy',
+      message: 'in-process',
+      response_time_ms: null,
+    };
+
+    const wsHealth = websocketServiceHealth(wsStatus);
+
+    let overall: HealthStatus;
+    if (!isLivenessOk) {
+      overall = 'unhealthy';
+    } else if (
+      wsHealth.status === 'degraded' ||
+      providers.some((p) => p.enabled && p.last_check !== null && !p.last_check.healthy)
+    ) {
+      overall = 'degraded';
+    } else {
+      overall = 'healthy';
+    }
+
+    return {
+      overall_status: overall,
+      websocket: wsHealth,
+      webhook: staticHealthy,
+      sonarr: providerRows.find((r) => r.plugin === 'sonarr')?.service ?? null,
+      radarr: providerRows.find((r) => r.plugin === 'radarr')?.service ?? null,
+      fshare:
+        providerRows.find((r) => r.plugin === 'fshare')?.service ??
+        ({ status: 'unknown', message: null, response_time_ms: null } as ServiceHealth),
+      fshare_ping: staticHealthy,
+      internet_speed: staticHealthy,
+      database: staticHealthy,
+    };
+  }
+
+  $effect(() => {
+    const wsStatus = $realtimeStatus;
+    if (hasLoadedOnce && healthData) {
+      healthData = buildHealthResponse(livenessOk, providersCache, wsStatus);
+    }
+  });
+
   /**
    * v2 probes /api/health (liveness) and /api/providers/status (per-instance
-   * last check). The provider list is best-effort: a failure there must not
-   * lose the health read. websocket/webhook/fshare_ping/internet_speed/database
-   * have no v2 probe, so they render as healthy "in-process" placeholders.
+   * last check). Subsequent updates arrive over /api/ws (`provider` & `settings`
+   * topics) or on explicit user click refresh — zero background interval polling.
    */
   async function fetchHealthStatus() {
     // Cancel any previous in-flight request (e.g. during rapid navigation)
     if (abortController) abortController.abort();
     abortController = new AbortController();
 
-    // 8s timeout so a slow backend doesn't block until the next 30s poll
     const timeoutId = setTimeout(() => abortController?.abort(), 8000);
 
     try {
@@ -147,64 +215,104 @@
       ]);
       clearTimeout(timeoutId);
 
-      const providerRows = ['sonarr', 'radarr', 'fshare'].map((plugin) => ({
-        plugin,
-        service: mapProvider(providers, plugin),
-      }));
-
-      // GAP (M9 recovery): these five nodes had real probes in the legacy API.
-      // v2 exposes no equivalent, so they are reported healthy/in-process.
-      const staticHealthy: ServiceHealth = {
-        status: 'healthy',
-        message: 'in-process',
-        response_time_ms: null,
-      };
-
-      let overall: HealthStatus;
-      if (health.status !== 'ok') {
-        overall = 'unhealthy';
-      } else if (
-        providers.some((p) => p.enabled && p.last_check !== null && !p.last_check.healthy)
-      ) {
-        overall = 'degraded';
-      } else {
-        overall = 'healthy';
-      }
-
-      healthData = {
-        overall_status: overall,
-        websocket: staticHealthy,
-        webhook: staticHealthy,
-        sonarr: providerRows.find((r) => r.plugin === 'sonarr')?.service ?? null,
-        radarr: providerRows.find((r) => r.plugin === 'radarr')?.service ?? null,
-        fshare:
-          providerRows.find((r) => r.plugin === 'fshare')?.service ??
-          ({ status: 'unknown', message: null, response_time_ms: null } as ServiceHealth),
-        fshare_ping: staticHealthy,
-        internet_speed: staticHealthy,
-        database: staticHealthy,
-      };
+      livenessOk = health.status === 'ok';
+      providersCache = providers;
+      hasLoadedOnce = true;
+      healthData = buildHealthResponse(livenessOk, providersCache, $realtimeStatus);
       isLoading = false;
     } catch (error: unknown) {
       clearTimeout(timeoutId);
-      // Silent by design (B-RT-07: no console writes). AbortError means the
-      // request was intentionally cancelled (navigation / timeout); anything
-      // else means the health endpoints were unreachable. Both leave
-      // healthData null so the tooltip shows "Failed to load".
       const isAbort = error instanceof DOMException && error.name === 'AbortError';
       if (!isAbort) {
+        hasLoadedOnce = false;
         healthData = null;
+        isLoading = false;
       }
     }
   }
 
+  async function handleManualRefresh(e?: Event) {
+    e?.stopPropagation();
+    scheduleTooltipAutoHide();
+    isRefreshing = true;
+    await fetchHealthStatus();
+    isRefreshing = false;
+  }
+
+  function applyProviderRealtimeEvents(items: EventItem[]) {
+    let unknownInstance = false;
+    let changed = false;
+    let nextProviders = providersCache;
+
+    for (const { event } of items) {
+      if (event.kind !== 'provider_status_changed') continue;
+      const idx = nextProviders.findIndex((p) => p.instance_id === event.instance);
+      if (idx === -1) {
+        unknownInstance = true;
+        continue;
+      }
+      changed = true;
+      const current = nextProviders[idx];
+      nextProviders = nextProviders.map((p, i) =>
+        i === idx
+          ? {
+              ...p,
+              last_check: {
+                healthy: event.healthy,
+                message: event.message,
+                latency_ms: current.last_check?.latency_ms ?? null,
+              },
+              checked_at: Date.now(),
+            }
+          : p,
+      );
+    }
+
+    if (changed) {
+      providersCache = nextProviders;
+      if (hasLoadedOnce) {
+        healthData = buildHealthResponse(livenessOk, providersCache, $realtimeStatus);
+      }
+    }
+    if (unknownInstance) {
+      void fetchHealthStatus();
+    }
+  }
+
   onMount(() => {
-    fetchHealthStatus();
-    pollInterval = setInterval(fetchHealthStatus, 30000);
+    ensureRealtimeStatusSync();
+    void fetchHealthStatus();
+
+    const socket = realtime();
+    stopSubscriptions = [
+      socket.subscribe('provider', {
+        onEvents: (items) => applyProviderRealtimeEvents(items),
+        onResync: () => {
+          void fetchHealthStatus();
+        },
+      }),
+      socket.subscribe('settings', {
+        onEvents: (items) => {
+          if (
+            items.some(
+              (item) =>
+                item.event.kind === 'settings_changed' &&
+                item.event.section === 'plugin_instances',
+            )
+          ) {
+            void fetchHealthStatus();
+          }
+        },
+        onResync: () => {
+          void fetchHealthStatus();
+        },
+      }),
+    ];
   });
 
   onDestroy(() => {
-    if (pollInterval) clearInterval(pollInterval);
+    for (const stop of stopSubscriptions) stop();
+    stopSubscriptions = [];
     if (hideTimeout) clearTimeout(hideTimeout);
     if (abortController) abortController.abort();
   });
@@ -277,7 +385,17 @@
       {:else if healthData}
         <div class="tooltip-header">
           <span class="material-icons">{overallIcon}</span>
-          <span>System: {overallStatus.toUpperCase()}</span>
+          <span class="tooltip-title">System: {overallStatus.toUpperCase()}</span>
+          <button
+            type="button"
+            class="refresh-btn"
+            onclick={handleManualRefresh}
+            aria-label="Refresh system health"
+            title="Refresh health status"
+            disabled={isRefreshing}
+          >
+            <span class="material-icons" class:rotating={isRefreshing}>refresh</span>
+          </button>
         </div>
         <div class="tooltip-services">
           <div class="service-row">
@@ -371,7 +489,17 @@
       {:else}
         <div class="tooltip-header">
           <span class="material-icons">error</span>
-          <span>Failed to load</span>
+          <span class="tooltip-title">Failed to load</span>
+          <button
+            type="button"
+            class="refresh-btn"
+            onclick={handleManualRefresh}
+            aria-label="Retry health check"
+            title="Retry health check"
+            disabled={isRefreshing}
+          >
+            <span class="material-icons" class:rotating={isRefreshing}>refresh</span>
+          </button>
         </div>
       {/if}
     </div>
@@ -379,6 +507,18 @@
 {:else}
   <!-- Detailed status panel -->
   <div class="status-checker-detailed">
+    <div class="detailed-toolbar">
+      <button
+        type="button"
+        class="refresh-panel-btn"
+        onclick={handleManualRefresh}
+        disabled={isLoading || isRefreshing}
+        aria-label="Refresh health status"
+      >
+        <span class="material-icons" class:rotating={isRefreshing}>refresh</span>
+        <span>Refresh</span>
+      </button>
+    </div>
     {#if isLoading}
       <div class="loading-state">
         <span class="material-icons rotating">refresh</span>
@@ -572,6 +712,73 @@
     text-transform: uppercase;
     letter-spacing: 0.1em;
     color: var(--cui-primary);
+  }
+
+  .tooltip-title {
+    flex: 1;
+  }
+
+  .refresh-btn {
+    display: inline-grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    background: transparent;
+    border: 1px solid var(--cui-glass-border);
+    color: var(--cui-primary);
+    cursor: pointer;
+    transition: background var(--cui-duration-fast) var(--cui-ease-standard);
+  }
+
+  .refresh-btn:hover,
+  .refresh-btn:focus-visible {
+    background: color-mix(in srgb, var(--cui-primary) 15%, transparent);
+    border-color: var(--cui-primary);
+  }
+
+  .refresh-btn:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  .detailed-toolbar {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 0.75rem;
+  }
+
+  .refresh-panel-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.4rem 0.75rem;
+    background: var(--cui-surface-2);
+    border: 1px solid var(--cui-glass-border);
+    color: var(--cui-text-primary);
+    font-family: var(--cui-font-mono);
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    cursor: pointer;
+    transition:
+      border-color var(--cui-duration-fast) var(--cui-ease-standard),
+      color var(--cui-duration-fast) var(--cui-ease-standard);
+  }
+
+  .refresh-panel-btn:hover,
+  .refresh-panel-btn:focus-visible {
+    border-color: var(--cui-primary);
+    color: var(--cui-primary);
+  }
+
+  .refresh-panel-btn:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  .refresh-panel-btn .material-icons {
+    font-size: 1rem;
   }
 
   .tooltip-header .material-icons {

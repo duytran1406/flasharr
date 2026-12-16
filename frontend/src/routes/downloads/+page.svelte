@@ -8,7 +8,12 @@
     type DownloadTask,
     type PaginationState,
   } from '$lib/stores/downloads.svelte';
-  import { wsClient, isConnected, connectionIndicator } from '$lib/stores/websocket';
+  import {
+    ensureRealtimeStatusSync,
+    isRealtimeConnected,
+    realtimeConnectionIndicator,
+    reconnectRealtime,
+  } from '$lib/stores/system';
   import { toasts } from '$lib/stores/toasts';
   import { copyToClipboard } from '$lib/utils/clipboard';
   import {
@@ -146,6 +151,8 @@
   });
 
   onMount(() => {
+    ensureRealtimeStatusSync();
+    downloadStore.initWebSocket();
     const storedStatus = downloadStore.pagination.statusFilter;
     statusFilter = storedStatus || 'ALL';
     sourceFilter = parseSourceFilter($page.url.searchParams.get('source'));
@@ -515,9 +522,12 @@
   >
   <div class="section-box bento-card">
     <DownloadsToolbar
-      connectionText={$connectionIndicator.text}
-      connected={$isConnected}
-      onReconnect={() => wsClient.connect()}
+      connectionText={$realtimeConnectionIndicator.text}
+      connected={$isRealtimeConnected}
+      onReconnect={() => {
+        downloadStore.initWebSocket();
+        reconnectRealtime();
+      }}
       onResumeAll={resumeAll}
       onPauseAll={pauseAll}
       onRefresh={() => downloadStore.fetchAll()}

@@ -11,9 +11,16 @@
  * - Folder sources: /api/catalog/sources (list only; import/gist stubs)
  */
 
-import { derived, writable } from 'svelte/store';
+import { derived, writable, type Readable } from 'svelte/store';
 import { get, post, put, del } from '$lib/api/client';
-import { realtime } from '$lib/api/socket';
+import {
+  realtime,
+  type RealtimeSocket,
+  type SocketOptions,
+  type SocketStatus,
+  type TopicHandlers,
+  type WebSocketLike,
+} from '$lib/api/socket';
 import type { PluginInstanceDto } from '$lib/api/generated/PluginInstanceDto';
 import type { ProviderStatusDto } from '$lib/api/generated/ProviderStatusDto';
 import type { HealthCheckDto } from '$lib/api/generated/HealthCheckDto';
@@ -564,33 +571,131 @@ export async function refreshIntegrationState(): Promise<boolean> {
   return configured;
 }
 
-let integrationSyncStarted = false;
+interface RealtimeSocketInternals {
+  readonly options?: SocketOptions;
+  socket?: WebSocketLike | null;
+  timer?: unknown;
+  delayMs?: number;
+}
 
-export function initIntegrationStatusSync(): void {
-  if (integrationSyncStarted) return;
-  integrationSyncStarted = true;
-  const socket = realtime();
+const realtimeStatusWritable = writable<SocketStatus>('idle');
+let monitoredSocket: RealtimeSocket | null = null;
 
-  socket.subscribe('settings', {
-    onEvents: (items: { event: { kind: string; section?: string } }[]) => {
-      if (items.some((item) => item.event.kind === 'settings_changed' && item.event.section === 'plugin_instances')) {
-        void refreshIntegrationState();
-      }
-    },
-    onResync: () => { void refreshIntegrationState(); },
-  });
+/**
+ * Hooks `onStatus` on the shared `realtime()` instance without opening a second
+ * socket or starting any timer. Safe when tests pass a minimal fake subscriber.
+ */
+export function ensureRealtimeStatusSync(target: RealtimeSocket = realtime()): void {
+  if (monitoredSocket === target) return;
+  const internal = target as unknown as RealtimeSocketInternals;
+  if (!internal.options || typeof internal.options !== 'object') return;
+  monitoredSocket = target;
 
-  socket.subscribe('provider', {
-    onEvents: () => { void fetchIntegrationStatus(); },
-    onResync: () => { void fetchIntegrationStatus(); },
-  });
+  const initial: SocketStatus =
+    internal.socket?.readyState === 1
+      ? 'open'
+      : internal.socket != null
+        ? 'connecting'
+        : internal.timer != null
+          ? 'waiting'
+          : 'idle';
+  realtimeStatusWritable.set(initial);
 
-  if (typeof window !== 'undefined') {
-    window.addEventListener('focus', () => { void refreshIntegrationState(); });
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') void refreshIntegrationState();
-    });
+  const prevOnStatus = internal.options.onStatus;
+  internal.options.onStatus = (next: SocketStatus) => {
+    realtimeStatusWritable.set(next);
+    prevOnStatus?.(next);
+  };
+}
+
+export const realtimeStatus: Readable<SocketStatus> = {
+  subscribe(run, invalidate) {
+    if (typeof window !== 'undefined') ensureRealtimeStatusSync();
+    return realtimeStatusWritable.subscribe(run, invalidate);
+  },
+};
+
+export const isRealtimeConnected = derived(realtimeStatus, ($status) => $status === 'open');
+
+export const realtimeConnectionIndicator = derived(realtimeStatus, ($status) => {
+  switch ($status) {
+    case 'open':
+      return { text: 'Connected', status: $status };
+    case 'connecting':
+      return { text: 'Connecting…', status: $status };
+    case 'waiting':
+      return { text: 'Reconnecting…', status: $status };
+    case 'idle':
+    default:
+      return { text: 'Disconnected', status: $status };
   }
+});
+
+/**
+ * Triggers an immediate reconnect attempt on the single shared `realtime()`
+ * socket when disconnected or waiting on exponential backoff.
+ */
+export function reconnectRealtime(): void {
+  const rt = realtime();
+  ensureRealtimeStatusSync(rt);
+  const internal = rt as unknown as RealtimeSocketInternals;
+  if (internal.socket == null && internal.timer != null && internal.options) {
+    internal.options.clearTimer(internal.timer);
+    internal.timer = null;
+    internal.delayMs = internal.options.initialDelayMs;
+  }
+  const noop: TopicHandlers = { onEvents: () => {}, onResync: () => {} };
+  const stop = rt.subscribe('acquisition', noop);
+  stop();
+}
+
+export interface RealtimeSubscriber {
+  subscribe(topic: string, handlers: TopicHandlers): () => void;
+}
+
+let integrationSyncStarted = false;
+let integrationSyncStops: Array<() => void> = [];
+
+export function stopIntegrationStatusSync(): void {
+  for (const stop of integrationSyncStops) stop();
+  integrationSyncStops = [];
+  integrationSyncStarted = false;
+}
+
+export function initIntegrationStatusSync(socket?: RealtimeSubscriber): () => void {
+  if (integrationSyncStarted) return stopIntegrationStatusSync;
+  integrationSyncStarted = true;
+
+  const sub = socket ?? realtime();
+  if (!socket) ensureRealtimeStatusSync(sub as RealtimeSocket);
+
+  integrationSyncStops = [
+    sub.subscribe('settings', {
+      onEvents: (items) => {
+        if (
+          items.some(
+            (item) =>
+              item.event.kind === 'settings_changed' && item.event.section === 'plugin_instances',
+          )
+        ) {
+          void refreshIntegrationState();
+        }
+      },
+      onResync: () => {
+        void refreshIntegrationState();
+      },
+    }),
+    sub.subscribe('provider', {
+      onEvents: () => {
+        void fetchIntegrationStatus();
+      },
+      onResync: () => {
+        void fetchIntegrationStatus();
+      },
+    }),
+  ];
+
+  return stopIntegrationStatusSync;
 }
 
 export async function fetchTorBoxSettings(): Promise<void> {
@@ -760,7 +865,8 @@ export const systemStore = {
   fetchSonarrSettings, saveSonarrSettings, testSonarrConnection,
   fetchRadarrSettings, saveRadarrSettings, testRadarrConnection,
   fetchProwlarrSettings, fetchIntegrationStatus, fetchIntegrationConfiguration,
-  refreshIntegrationState, initIntegrationStatusSync,
+  refreshIntegrationState, initIntegrationStatusSync, stopIntegrationStatusSync,
+  ensureRealtimeStatusSync, reconnectRealtime,
   saveProwlarrSettings, testProwlarrConnection,
   fetchTorBoxSettings, fetchTorBoxProfile, saveTorBoxSettings,
   testTorBoxConnection, clearTorBoxSettings,
