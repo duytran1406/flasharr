@@ -26,6 +26,7 @@ pub mod arr;
 pub mod arr_migrate;
 pub mod common;
 pub mod fshare;
+pub mod mediaserver;
 pub mod prowlarr;
 pub mod stremio;
 pub mod tmdb;
