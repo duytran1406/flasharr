@@ -85,6 +85,11 @@ pub trait EmbeddedAutomationTrigger: Send + Sync {
         let _ = (kind, wanted_job_id);
         Ok(())
     }
+
+    /// Optional live scheduled-task snapshot from the attached automation loop runner.
+    fn scheduled_tasks(&self) -> Option<Vec<ScheduledTask>> {
+        None
+    }
 }
 
 /// Optional OS-level filesystem capacity probe (`statvfs`). When omitted,

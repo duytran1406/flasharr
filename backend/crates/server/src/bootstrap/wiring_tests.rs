@@ -499,10 +499,100 @@ async fn the_acquisition_supervisor_runs_under_the_task_supervisor_and_stops_wit
     let app = build(&config).await.unwrap();
 
     // The health checks, the engine's progress ticker, settings follower and
-    // BitTorrent session, the acquisition supervisor, and catalog sync.
-    assert_eq!(app.supervisor.running(), 6);
+    // BitTorrent session, the acquisition supervisor, catalog sync, and the
+    // 5 embedded-arr automation loops (gates, rss, wanted, refresh, events).
+    assert_eq!(app.supervisor.running(), 11);
     assert!(
         app.supervisor.shutdown(Duration::from_secs(5)).await,
         "every background task, the acquisition supervisor included, stops on shutdown"
     );
+}
+
+#[tokio::test]
+async fn built_app_wires_m4_scheduler_subtitles_disk_scan_and_proxy_auth() {
+    let dir = tempfile::tempdir().unwrap();
+    let data_dir = dir.path().display().to_string();
+    let config = ServerConfig::from_lookup(|name| match name {
+        "FLASHARR_APPDATA_DIR" => Some(data_dir.clone()),
+        "FLASHARR_AUTH_MODE" => Some("hybrid".to_owned()),
+        "FLASHARR_PROXY_USER_HEADER" => Some("X-Forwarded-User".to_owned()),
+        "FLASHARR_TRUSTED_PROXIES" => Some("127.0.0.1/32".to_owned()),
+        _ => None,
+    })
+    .unwrap();
+    let app = build(&config).await.unwrap();
+
+    let setup_req = Request::post("/api/setup")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({
+                "username": "admin",
+                "password": "a long enough test password"
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    let setup_resp = app.router.clone().oneshot(setup_req).await.unwrap();
+    assert_eq!(setup_resp.status(), StatusCode::OK);
+    let cookie = setup_resp.headers()[header::SET_COOKIE]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned();
+
+    let auth_cfg_req = Request::get("/api/auth/config")
+        .header(header::COOKIE, &cookie)
+        .body(Body::empty())
+        .unwrap();
+    let auth_cfg_resp = app.router.clone().oneshot(auth_cfg_req).await.unwrap();
+    assert_eq!(auth_cfg_resp.status(), StatusCode::OK);
+    let auth_cfg: Value =
+        serde_json::from_slice(&to_bytes(auth_cfg_resp.into_body(), 65536).await.unwrap()).unwrap();
+    assert_eq!(auth_cfg["auth_mode"], "hybrid");
+    assert_eq!(auth_cfg["trusted_proxy_enabled"], true);
+
+    let tasks_req = Request::get("/api/arr/tasks")
+        .header(header::COOKIE, &cookie)
+        .body(Body::empty())
+        .unwrap();
+    let tasks_resp = app.router.clone().oneshot(tasks_req).await.unwrap();
+    assert_eq!(tasks_resp.status(), StatusCode::OK);
+    let tasks_json: Value =
+        serde_json::from_slice(&to_bytes(tasks_resp.into_body(), 65536).await.unwrap()).unwrap();
+    assert_eq!(tasks_json["items"].as_array().map(Vec::len), Some(10));
+
+    let run_req = Request::post("/api/arr/tasks/run")
+        .header(header::COOKIE, &cookie)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(json!({ "task_name": "rss_sync" }).to_string()))
+        .unwrap();
+    let run_resp = app.router.clone().oneshot(run_req).await.unwrap();
+    assert_eq!(run_resp.status(), StatusCode::OK);
+    let run_json: Value =
+        serde_json::from_slice(&to_bytes(run_resp.into_body(), 65536).await.unwrap()).unwrap();
+    let ticket_id = run_json["id"].as_str().unwrap_or_default();
+    assert!(
+        ticket_id.contains("embedded:movies:rss_sync:")
+            && ticket_id.contains("embedded:series:rss_sync:"),
+        "unexpected ticket id: {ticket_id}"
+    );
+
+    let scan_req = Request::post("/api/library/scan")
+        .header(header::COOKIE, &cookie)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(json!({ "kind": "all" }).to_string()))
+        .unwrap();
+    let scan_resp = app.router.clone().oneshot(scan_req).await.unwrap();
+    assert_eq!(scan_resp.status(), StatusCode::OK);
+
+    let sub_req = Request::get("/api/subtitles/file/999999")
+        .header(header::COOKIE, &cookie)
+        .body(Body::empty())
+        .unwrap();
+    let sub_resp = app.router.clone().oneshot(sub_req).await.unwrap();
+    assert_eq!(sub_resp.status(), StatusCode::NOT_FOUND);
+
+    assert!(app.supervisor.shutdown(Duration::from_secs(2)).await);
 }

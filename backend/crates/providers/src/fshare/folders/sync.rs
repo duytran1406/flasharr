@@ -164,6 +164,19 @@ impl<M: CatalogMeta + 'static, I: CatalogIndex + 'static> SyncService<M, I> {
     /// The spawned task owns the service for its run; dropping the future
     /// cancels the work (the ports' contract).
     pub fn try_start(self: &Arc<Self>, sources: Vec<SourceRecord>) -> Result<(), CoreError> {
+        self.try_start_and_then(sources, |_| async {})
+    }
+
+    /// Starts a sync in the background and invokes `on_done` once `sync` finishes cleanly.
+    pub fn try_start_and_then<F, Fut>(
+        self: &Arc<Self>,
+        sources: Vec<SourceRecord>,
+        on_done: F,
+    ) -> Result<(), CoreError>
+    where
+        F: FnOnce(usize) -> Fut + Send + 'static,
+        Fut: std::future::Future<Output = ()> + Send + 'static,
+    {
         // The lock is taken and released here, so the spawned task takes it
         // again when it runs; a second start in between answers a conflict.
         if self.lock.try_lock().is_err() {
@@ -174,8 +187,9 @@ impl<M: CatalogMeta + 'static, I: CatalogIndex + 'static> SyncService<M, I> {
         }
         let service = Arc::clone(self);
         tokio::spawn(async move {
-            if let Err(error) = service.sync(sources).await {
-                tracing::error!(%error, "catalog sync failed");
+            match service.sync(sources).await {
+                Ok(count) => on_done(count).await,
+                Err(error) => tracing::error!(%error, "catalog sync failed"),
             }
         });
         Ok(())

@@ -12,6 +12,7 @@ mod helpers;
 pub mod models;
 mod movies;
 mod profiles;
+mod rss_bridge;
 mod series;
 mod subtitle_bridge;
 mod wanted;

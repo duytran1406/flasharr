@@ -402,10 +402,23 @@ impl EmbeddedLibraryManager {
     pub(super) async fn tasks_impl(&self) -> Result<Vec<ScheduledTask>, CoreError> {
         let now_ms = self.now_ms();
         let runs = self.task_runs.lock().map(|g| g.clone()).unwrap_or_default();
+        let auto_runs: std::collections::HashMap<String, i64> = self
+            .automation
+            .as_ref()
+            .and_then(|trigger| trigger.scheduled_tasks())
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|t| t.last_execution.map(|ts| (t.name, ts.millis())))
+            .collect();
         Ok(SCHEDULED_TASKS
             .iter()
             .map(|(name, interval_label, period_ms)| {
-                let last_ms = runs.get(*name).copied();
+                let mgr_last = runs.get(*name).copied();
+                let auto_last = auto_runs.get(*name).copied();
+                let last_ms = match (mgr_last, auto_last) {
+                    (Some(a), Some(b)) => Some(a.max(b)),
+                    (a, b) => a.or(b),
+                };
                 let next_ms = last_ms
                     .map(|l| l.saturating_add(*period_ms))
                     .unwrap_or_else(|| now_ms.saturating_add(*period_ms));

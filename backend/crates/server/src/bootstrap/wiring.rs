@@ -16,7 +16,9 @@ use flasharr_core::{
             AcquisitionService, PipelineConfig, PipelineParts, RegistryProviders, Supervisor,
         },
         auth::{AuthPorts, AuthService, SessionPolicy},
-        embedded_arr::{store_port::EmbeddedCatalogStore, EmbeddedLibraryManager},
+        embedded_arr::{
+            store_port::EmbeddedCatalogStore, EmbeddedAutomationTrigger, EmbeddedLibraryManager,
+        },
         events::EventBus,
         import::Placement,
         plugins::{HealthMonitor, PluginDescriptor, PluginService, PluginServiceParts},
@@ -50,6 +52,9 @@ use tokio_util::sync::CancellationToken;
 
 use super::{
     demo_plugin,
+    embedded_arr_wiring::{
+        start_embedded_scheduler, EmbeddedSchedulerDeps, SchedulerAutomationBridge,
+    },
     system::{RandomIds, SystemClock},
     tasks::TaskSupervisor,
 };
@@ -59,7 +64,10 @@ use crate::{
         self,
         auth_adapters::AuthSessions,
         client::ClientOptions,
-        routes::catalog::{self, CatalogServices},
+        routes::{
+            catalog::{self, CatalogServices, CatalogSyncListener},
+            subtitles::SubtitleServices,
+        },
         state::{AppState, ConfigServices, EVENT_CHANNEL_CAPACITY, EVENT_RING_CAPACITY},
         ws::WsSettings,
         RouterOptions,
@@ -190,12 +198,14 @@ fn build_embedded_libraries(
     store: &Store,
     acquisitions: Arc<dyn AcquisitionRepo>,
     metadata: Arc<RegistryMetadataBridge>,
+    automation: Arc<SchedulerAutomationBridge>,
 ) -> EmbeddedLibraries {
     let repo = Arc::new(SqliteEmbeddedLibraryRepo::new(store.clone()));
     let catalog_store = Arc::clone(&repo) as Arc<dyn EmbeddedCatalogStore>;
     let files: Arc<dyn FileOps> = Arc::new(RealFileOps);
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let meta = metadata as Arc<dyn MetadataProvider>;
+    let auto = automation as Arc<dyn EmbeddedAutomationTrigger>;
 
     let movies = Arc::new(
         EmbeddedLibraryManager::new(
@@ -205,13 +215,15 @@ fn build_embedded_libraries(
         )
         .with_clock(Arc::clone(&clock))
         .with_acquisitions(Arc::clone(&acquisitions))
-        .with_metadata(Arc::clone(&meta)),
+        .with_metadata(Arc::clone(&meta))
+        .with_automation(Arc::clone(&auto)),
     );
     let series = Arc::new(
         EmbeddedLibraryManager::new(LibraryKind::Sonarr, catalog_store, files)
             .with_clock(clock)
             .with_acquisitions(acquisitions)
-            .with_metadata(meta),
+            .with_metadata(meta)
+            .with_automation(auto),
     );
     EmbeddedLibraries {
         repo,
@@ -282,8 +294,13 @@ pub async fn build(config: &ServerConfig) -> Result<App, CoreError> {
     let key = SecretKey::load(&config.data_dir)?;
     let acq_repo: Arc<dyn AcquisitionRepo> = Arc::new(SqliteAcquisitionRepo::new(store.clone()));
     let meta_bridge = Arc::new(RegistryMetadataBridge::default());
-    let embedded =
-        build_embedded_libraries(&store, Arc::clone(&acq_repo), Arc::clone(&meta_bridge));
+    let auto_bridge = Arc::new(SchedulerAutomationBridge::default());
+    let embedded = build_embedded_libraries(
+        &store,
+        Arc::clone(&acq_repo),
+        Arc::clone(&meta_bridge),
+        Arc::clone(&auto_bridge),
+    );
     let services = Arc::new(
         config_services_with_episode_library(
             store.clone(),
@@ -322,13 +339,38 @@ pub async fn build(config: &ServerConfig) -> Result<App, CoreError> {
         cookie_secure: config.cookie_secure,
     };
     let sessions = Arc::new(AuthSessions(Arc::clone(&auth)));
-    let catalog = start_catalog(&supervisor, &store)?;
+    let catalog = start_catalog(
+        &supervisor,
+        &store,
+        Some(Arc::clone(&auto_bridge) as Arc<dyn CatalogSyncListener>),
+    )?;
+    let subtitles = Arc::new(SubtitleServices::from_sqlite(
+        Arc::clone(&embedded.repo),
+        Arc::new(RealFileOps),
+        Arc::new(SystemClock),
+    ));
+    let scheduler = start_embedded_scheduler(
+        &supervisor,
+        EmbeddedSchedulerDeps {
+            repo: Arc::clone(&embedded.repo),
+            acq_repo: Arc::clone(&acq_repo),
+            acquisitions: Arc::clone(&acquisitions),
+            catalog_index: Arc::clone(&catalog.index),
+            services: Arc::clone(&services),
+            subtitles: Arc::clone(&subtitles),
+        },
+    );
+    auto_bridge.bind(&scheduler);
     let searches = build_search_service(&catalog, &services);
     let (library, discovery) =
         build_library_and_discovery(built_in_managers.clone(), acq_repo, &services);
     let state = AppState::new(sessions, capabilities())
         .with_config(services)
         .with_auth(auth, client_options)
+        .with_proxy_auth(config.proxy_auth.clone())
+        .with_store(store)
+        .with_embedded_library(Arc::clone(&embedded.repo))
+        .with_subtitles(subtitles)
         .with_acquisitions(acquisitions)
         .with_catalog(catalog)
         .with_searches(searches)
@@ -665,6 +707,7 @@ fn start_health_checks(supervisor: &TaskSupervisor, health: Arc<HealthMonitor>) 
 fn start_catalog(
     supervisor: &TaskSupervisor,
     store: &Store,
+    on_synced: Option<Arc<dyn CatalogSyncListener>>,
 ) -> Result<Arc<CatalogServices>, CoreError> {
     let index = Arc::new(SqliteCatalogIndex::new(store.clone()));
     let source_repo = Arc::new(SqliteCatalogSourceRepo::new(store.clone()));
@@ -676,6 +719,7 @@ fn start_catalog(
         index,
         source_repo: Arc::clone(&source_repo),
         sync: Arc::clone(&sync),
+        on_synced: on_synced.clone(),
     });
     // The task reads the configured sources before each sync, so a source
     // added through the API is picked up without a restart.
@@ -686,14 +730,14 @@ fn start_catalog(
         runner.reset_stale_status().await;
         if runner.is_stale().await {
             tracing::info!("the catalog is stale; running the initial sync");
-            run_one_sync(&runner, &reader, false).await;
+            run_one_sync(&runner, &reader, false, on_synced.as_deref()).await;
         }
         loop {
             // Daily at ~01:00 UTC (`specs/fshare.md` rule 36).
             let next = daily_wait();
             tokio::select! {
                 _ = tokio::time::sleep(next) => {
-                    run_one_sync(&runner, &reader, true).await;
+                    run_one_sync(&runner, &reader, true, on_synced.as_deref()).await;
                 }
                 () = token.cancelled() => {
                     tracing::debug!("the catalog sync task is stopping");
@@ -712,6 +756,7 @@ async fn run_one_sync(
     sync: &Arc<SyncService<SqliteCatalogSourceRepo, SqliteCatalogIndex>>,
     repo: &Arc<SqliteCatalogSourceRepo>,
     incremental: bool,
+    on_synced: Option<&dyn CatalogSyncListener>,
 ) {
     let records = match catalog::source_records(repo).await {
         Ok(records) => records,
@@ -724,8 +769,13 @@ async fn run_one_sync(
         tracing::info!("no folder sources configured; the catalog sync is skipped");
         return;
     }
-    if let Err(error) = sync.sync_with_mode(records, incremental).await {
-        tracing::error!(%error, "the catalog sync failed");
+    match sync.sync_with_mode(records, incremental).await {
+        Ok(_) => {
+            if let Some(hook) = on_synced {
+                hook.on_catalog_synced().await;
+            }
+        }
+        Err(error) => tracing::error!(%error, "the catalog sync failed"),
     }
 }
 

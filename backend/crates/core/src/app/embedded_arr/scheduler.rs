@@ -519,6 +519,10 @@ impl EmbeddedAutomationTrigger for EmbeddedArrScheduler {
         }
         Ok(())
     }
+
+    fn scheduled_tasks(&self) -> Option<Vec<ScheduledTask>> {
+        Some(self.tasks())
+    }
 }
 
 fn duration_to_ms(dur: Duration) -> i64 {

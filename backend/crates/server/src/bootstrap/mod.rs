@@ -1,6 +1,7 @@
 //! Process startup and shutdown: wiring, the task supervisor, signals.
 
 pub mod demo_plugin;
+pub mod embedded_arr_wiring;
 pub mod log_buffer;
 pub mod system;
 pub mod tasks;

@@ -15,6 +15,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use async_trait::async_trait;
 use axum::{extract::State, http::StatusCode, Json};
 use flasharr_core::{
     domain::{ids::SourceId, CoreError},
@@ -51,6 +52,12 @@ const BUNDLED_FOLDER_LIST_PATHS: &[&str] = &[
     ),
 ];
 
+/// Callback invoked whenever a background or on-demand Fshare catalog sync completes.
+#[async_trait]
+pub trait CatalogSyncListener: Send + Sync {
+    async fn on_catalog_synced(&self);
+}
+
 /// The shared catalog services attached to `AppState`. The sync service's own
 /// run lock answers 409 when a sync is already in progress.
 #[derive(Clone)]
@@ -58,6 +65,7 @@ pub struct CatalogServices {
     pub index: Arc<SqliteCatalogIndex>,
     pub source_repo: Arc<SqliteCatalogSourceRepo>,
     pub sync: Arc<SyncService<SqliteCatalogSourceRepo, SqliteCatalogIndex>>,
+    pub on_synced: Option<Arc<dyn CatalogSyncListener>>,
 }
 
 /// Builds the one `FolderSource` of a stored source row.
@@ -290,7 +298,12 @@ pub async fn sync_now(State(state): State<AppState>) -> Result<StatusCode, ApiEr
     let catalog = state.catalog.as_ref().ok_or_else(catalog_unavailable)?;
     let records = source_records(&catalog.source_repo).await?;
     let sync = Arc::clone(&catalog.sync);
-    match sync.try_start(records) {
+    let listener = catalog.on_synced.clone();
+    match sync.try_start_and_then(records, move |_| async move {
+        if let Some(hook) = listener {
+            hook.on_catalog_synced().await;
+        }
+    }) {
         Ok(()) => Ok(StatusCode::ACCEPTED),
         Err(error) if error.message().contains("already running") => {
             Err(ApiError::new(ErrorCode::Conflict, error.message()))
@@ -343,6 +356,7 @@ mod tests {
             index,
             source_repo,
             sync,
+            on_synced: None,
         });
         let state = AppState::new(Arc::new(AcceptTestSession), vec!["catalog".to_owned()])
             .with_catalog(Arc::clone(&services));
