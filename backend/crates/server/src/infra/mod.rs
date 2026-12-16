@@ -4,6 +4,11 @@
 mod fileops;
 mod fs_sync;
 mod placement_config;
+pub mod unpack;
 
-pub use fileops::RealFileOps;
+pub use fileops::{LocalFileOps, RealFileOps};
 pub use placement_config::SettingsPlacementConfig;
+pub use unpack::{
+    detect_archive_heads, unpack_archives_in_dir, unpack_archives_in_dir_with_config, ArchiveHead,
+    ArchiveKind, UnpackConfig, UnpackError, UnpackReport,
+};
