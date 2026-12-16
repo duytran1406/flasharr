@@ -17,6 +17,7 @@ pub mod library_write;
 pub mod plugins;
 pub mod searches;
 pub mod settings;
+pub mod subtitles;
 pub mod system_logs;
 
 use serde::{Deserialize, Serialize};
