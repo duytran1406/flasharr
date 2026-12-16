@@ -6,7 +6,6 @@
   import { resolve } from '$app/paths';
   import { onMount, onDestroy } from 'svelte';
   import { animate, animeStagger } from '$lib/animations';
-  import { wsClient } from '$lib/stores/websocket';
   import { downloadStore, engineStats, formatSpeed } from '$lib/stores/downloads.svelte';
   import { systemStore } from '$lib/stores/system';
   import { theme } from '$lib/stores/theme';
@@ -62,10 +61,22 @@
       route: 'discover',
     },
     {
+      href: '/search',
+      label: 'Smart Search',
+      icon: 'search',
+      route: 'search',
+    },
+    {
       href: '/library',
       label: 'Library',
       icon: 'video_library',
       route: 'library',
+    },
+    {
+      href: '/arr/wanted',
+      label: 'Library Ops',
+      icon: 'tune',
+      route: 'arr',
     },
     {
       href: '/calendar',
@@ -87,6 +98,22 @@
     },
   ];
 
+  const libraryOpsItems = [
+    { href: '/arr/wanted', label: 'Wanted', icon: 'playlist_add_check' },
+    { href: '/arr/queue', label: 'Queue', icon: 'queue' },
+    { href: '/arr/history', label: 'History', icon: 'history' },
+    { href: '/arr/blocklist', label: 'Blocklist', icon: 'block' },
+    { href: '/arr/tasks', label: 'Tasks', icon: 'schedule' },
+    { href: '/arr/settings', label: 'Settings', icon: 'settings' },
+  ] as const;
+
+  let showLibraryOpsNav = $derived(
+    currentRoute === '/arr' ||
+      currentRoute.startsWith('/arr/') ||
+      currentRoute === '/library' ||
+      currentRoute.startsWith('/library/'),
+  );
+
   // Compute data-view from route for CSS targeting
   function getViewName(path: string): string {
     if (path === '/') return 'dashboard';
@@ -99,7 +126,10 @@
 
   function isActive(href: string): boolean {
     if (href === '/') return currentRoute === '/';
-    return currentRoute.startsWith(href);
+    if (href === '/arr/wanted') {
+      return currentRoute === '/arr' || currentRoute.startsWith('/arr/');
+    }
+    return currentRoute === href || currentRoute.startsWith(`${href}/`);
   }
 
   function toggleSidebar() {
@@ -128,10 +158,60 @@
     if (!mobileDrawer) sidebarOpen = false;
   }
 
+  function isSetupDismissed(): boolean {
+    try {
+      return (
+        sessionStorage.getItem('flasharr_setup_dismissed') === '1' ||
+        localStorage.getItem('flasharr_setup_dismissed') === '1'
+      );
+    } catch {
+      return false;
+    }
+  }
+
   /** IntroOverlay asks where to go once the intro has played. */
   async function resolveStartRoute(): Promise<string> {
     if (currentRoute.startsWith('/setup')) return '/setup';
+    if (isSetupDismissed()) return '/';
     return (await settingsStore.hasAccounts()) ? '/' : '/setup';
+  }
+
+  let runtimeStarted = false;
+
+  async function startAppRuntime() {
+    if (runtimeStarted) return;
+    runtimeStarted = true;
+
+    systemStore.ensureRealtimeStatusSync();
+    downloadStore.initWebSocket();
+    systemStore.initIntegrationStatusSync();
+
+    try {
+      await systemStore.refreshIntegrationState();
+    } catch {
+      // best-effort initial load
+    }
+    try {
+      await settingsStore.fetchSettings();
+    } catch {
+      // best-effort initial load
+    }
+    try {
+      await accountStore.load();
+      if (!accountStore.isVip && !sessionStorage.getItem('vip-warn-dismissed')) {
+        showAccountWarn = true;
+      }
+    } catch {
+      // best-effort initial load
+    }
+
+    setTimeout(async () => {
+      try {
+        await downloadStore.fetchAll();
+      } catch {
+        // best-effort initial load
+      }
+    }, 100);
   }
 
   /** Runs when the intro finishes: kick off background initialisation. */
@@ -143,29 +223,14 @@
       return;
     }
 
-    downloadStore.initWebSocket();
-    systemStore.initIntegrationStatusSync();
-    wsClient.connect();
-
-    try {
-      await systemStore.refreshIntegrationState();
-    } catch {}
-    try {
-      await settingsStore.fetchSettings();
-    } catch {}
-    try {
-      await accountStore.load();
-      if (!accountStore.isVip && !sessionStorage.getItem('vip-warn-dismissed')) {
-        showAccountWarn = true;
-      }
-    } catch {}
-
-    setTimeout(async () => {
-      try {
-        await downloadStore.fetchAll();
-      } catch {}
-    }, 100);
+    await startAppRuntime();
   }
+
+  $effect(() => {
+    if (isAuthenticated && !showIntro && !currentRoute.startsWith('/setup') && !runtimeStarted) {
+      void startAppRuntime();
+    }
+  });
 
   // Animate page content on route change
   afterNavigate(() => {
@@ -249,7 +314,9 @@
     pageHeader.set(null);
   });
 
-  onDestroy(() => wsClient.disconnect());
+  onDestroy(() => {
+    systemStore.stopIntegrationStatusSync();
+  });
 </script>
 
 <svelte:head>
@@ -285,8 +352,36 @@
         {toggleSidebar}
         {closeMobileDrawer}
       />
+      {#snippet viewportContent()}
+        {#if showLibraryOpsNav}
+          <nav class="ops-subnav" aria-label="Automation and Library Operations">
+            <div class="ops-subnav-brand">
+              <span class="material-icons" aria-hidden="true">tune</span>
+              <span>Automation / Library Ops</span>
+            </div>
+            <div class="ops-subnav-links">
+              {#each libraryOpsItems as item (item.href)}
+                <a
+                  href={resolve(item.href)}
+                  class="ops-subnav-link"
+                  class:active={currentRoute === item.href ||
+                    currentRoute.startsWith(`${item.href}/`)}
+                  aria-current={currentRoute === item.href ||
+                  currentRoute.startsWith(`${item.href}/`)
+                    ? 'page'
+                    : undefined}
+                >
+                  <span class="material-icons" aria-hidden="true">{item.icon}</span>
+                  <span>{item.label}</span>
+                </a>
+              {/each}
+            </div>
+          </nav>
+        {/if}
+        {@render children()}
+      {/snippet}
       <AppViewport
-        {children}
+        children={viewportContent}
         {currentRoute}
         {viewName}
         {globalSpeed}
@@ -332,7 +427,7 @@
     display: grid;
     place-items: center;
     color: var(--cui-text-secondary);
-    background: var(--cui-surface-0, #071018);
+    background: var(--cui-surface-0);
   }
 
   .app-shell.hidden {
@@ -340,10 +435,101 @@
     pointer-events: none;
   }
 
+  .ops-subnav {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--cui-space-sm);
+    padding: var(--cui-space-xs) var(--cui-space-lg);
+    background: var(--cui-glass-heavy);
+    border-bottom: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-md);
+    flex-shrink: 0;
+    overflow: hidden;
+  }
+
+  .ops-subnav::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
+    background-size: 8px 8px;
+    opacity: 0.03;
+    pointer-events: none;
+    mask-image: linear-gradient(to left, black 0%, transparent 70%);
+    -webkit-mask-image: linear-gradient(to left, black 0%, transparent 70%);
+  }
+
+  .ops-subnav-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--cui-space-xs);
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--cui-text-tertiary);
+    white-space: nowrap;
+  }
+
+  .ops-subnav-brand .material-icons {
+    font-size: 1rem;
+    color: var(--cui-primary);
+  }
+
+  .ops-subnav-links {
+    display: flex;
+    align-items: center;
+    gap: var(--cui-space-xxs);
+    overflow-x: auto;
+    max-width: 100%;
+  }
+
+  .ops-subnav-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 0 var(--cui-space-sm);
+    border: 1px solid transparent;
+    border-radius: var(--cui-radius-sm);
+    background: transparent;
+    color: var(--cui-text-secondary);
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    text-decoration: none;
+    white-space: nowrap;
+    transition:
+      color var(--cui-duration-fast) var(--cui-ease-standard),
+      background var(--cui-duration-fast) var(--cui-ease-standard),
+      border-color var(--cui-duration-fast) var(--cui-ease-standard);
+  }
+
+  .ops-subnav-link .material-icons {
+    font-size: 0.95rem;
+  }
+
+  .ops-subnav-link:hover,
+  .ops-subnav-link.active {
+    color: var(--cui-primary);
+    background: color-mix(in srgb, var(--cui-primary) 12%, transparent);
+    border-color: var(--cui-glass-border-active);
+  }
+
+  .ops-subnav-link.active {
+    box-shadow: var(--cui-glow-primary);
+  }
+
   .mobile-drawer-overlay {
     position: fixed;
     inset: 0;
-    background: #00000080;
+    background: color-mix(in srgb, var(--cui-surface-0) 75%, transparent);
     z-index: var(--z-mobile-overlay, 999);
     display: none;
     border: none;
