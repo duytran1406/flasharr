@@ -11,7 +11,7 @@
  * - Folder sources: /api/catalog/sources (list only; import/gist stubs)
  */
 
-import { derived, writable, type Readable } from 'svelte/store';
+import { derived, readable, writable, type Readable } from 'svelte/store';
 import { get, post, put, del } from '$lib/api/client';
 import {
   realtime,
@@ -110,12 +110,7 @@ export interface IntegrationStatusState {
 }
 
 export type IntegrationStatusKind =
-  | 'checking'
-  | 'disabled'
-  | 'unconfigured'
-  | 'connected'
-  | 'unreachable'
-  | 'unknown';
+  'checking' | 'disabled' | 'unconfigured' | 'connected' | 'unreachable' | 'unknown';
 
 export interface SystemHealth {
   status: string;
@@ -221,31 +216,47 @@ export const downloadSettings = writable<DownloadSettings>({
 export const indexerSettings = writable<IndexerSettings>({ api_key: '', indexer_url: '' });
 
 export const sonarrSettings = writable<SonarrSettings>({
-  enabled: false, url: 'http://localhost:8989', api_key: '', auto_import: true,
+  enabled: false,
+  url: 'http://localhost:8989',
+  api_key: '',
+  auto_import: true,
 });
 
 export const radarrSettings = writable<RadarrSettings>({
-  enabled: false, url: 'http://localhost:7878', api_key: '', auto_import: true,
+  enabled: false,
+  url: 'http://localhost:7878',
+  api_key: '',
+  auto_import: true,
 });
 
 export const prowlarrSettings = writable<ProwlarrSettings>({
-  enabled: false, url: 'http://localhost:9696', api_key: '', categories: '', limit: 50,
+  enabled: false,
+  url: 'http://localhost:9696',
+  api_key: '',
+  categories: '',
+  limit: 50,
 });
+
+const EMBEDDED_ARR_HEALTH: IntegrationHealth = {
+  enabled: true,
+  configured: true,
+  reachable: true,
+  message: 'Embedded in-process',
+  checked_at: null,
+};
 
 export const integrationStatus = writable<IntegrationStatusState>({
-  sonarr: null, radarr: null, prowlarr: null, loading: false, error: null,
+  sonarr: EMBEDDED_ARR_HEALTH,
+  radarr: EMBEDDED_ARR_HEALTH,
+  prowlarr: null,
+  loading: false,
+  error: null,
 });
 
-function hasArrCredentials(settings: SonarrSettings | RadarrSettings): boolean {
-  return !!(settings.enabled && settings.url.trim() && settings.api_key.trim());
-}
-
-export const sonarrConfigured = derived(sonarrSettings, hasArrCredentials);
-export const radarrConfigured = derived(radarrSettings, hasArrCredentials);
-export const arrConfigured = derived(
-  [sonarrConfigured, radarrConfigured],
-  ([$sonarr, $radarr]) => $sonarr || $radarr,
-);
+// Embedded Sonarr-lite & Radarr-lite are always built-in and active in-process.
+export const sonarrConfigured: Readable<boolean> = readable(true);
+export const radarrConfigured: Readable<boolean> = readable(true);
+export const arrConfigured: Readable<boolean> = readable(true);
 
 export const torboxSettings = writable<TorBoxSettings>({ ...DEFAULT_TORBOX_SETTINGS });
 export const torboxProfile = writable<TorBoxProfile | null>(null);
@@ -270,8 +281,11 @@ async function findInstance(plugin: string): Promise<PluginInstanceDto | undefin
 }
 
 async function upsertInstance(
-  plugin: string, name: string, enabled: boolean,
-  settings: Record<string, unknown>, secrets: Record<string, string | null>,
+  plugin: string,
+  name: string,
+  enabled: boolean,
+  settings: Record<string, unknown>,
+  secrets: Record<string, string | null>,
 ): Promise<PluginInstanceDto> {
   const existing = await findInstance(plugin);
   if (existing) {
@@ -364,7 +378,8 @@ function sonarrFromInstance(inst: PluginInstanceDto): SonarrSettings {
   return {
     enabled: inst.enabled,
     url: String(inst.settings.url ?? 'http://localhost:8989'),
-    api_key: '', auto_import: true,
+    api_key: '',
+    auto_import: true,
   };
 }
 
@@ -372,7 +387,8 @@ export async function fetchSonarrSettings(): Promise<boolean> {
   try {
     const inst = await findInstance('sonarr');
     sonarrSettings.set(
-      inst ? sonarrFromInstance(inst)
+      inst
+        ? sonarrFromInstance(inst)
         : { enabled: false, url: 'http://localhost:8989', api_key: '', auto_import: true },
     );
     return true;
@@ -383,8 +399,13 @@ export async function fetchSonarrSettings(): Promise<boolean> {
 
 export async function saveSonarrSettings(settings: SonarrSettings): Promise<SaveResult> {
   try {
-    await upsertInstance('sonarr', 'Sonarr', settings.enabled,
-      { url: settings.url }, { api_key: settings.api_key || null });
+    await upsertInstance(
+      'sonarr',
+      'Sonarr',
+      settings.enabled,
+      { url: settings.url },
+      { api_key: settings.api_key || null },
+    );
     await refreshIntegrationState();
     return { success: true, message: 'Sonarr settings saved.' };
   } catch (err) {
@@ -395,7 +416,8 @@ export async function saveSonarrSettings(settings: SonarrSettings): Promise<Save
 export async function testSonarrConnection(settings: SonarrSettings): Promise<SaveResult> {
   try {
     const body: TestPluginSettings = {
-      settings: { url: settings.url }, secrets: { api_key: settings.api_key },
+      settings: { url: settings.url },
+      secrets: { api_key: settings.api_key },
     };
     const check = await post<HealthCheckDto>('/api/plugins/sonarr/test', body);
     return { success: check.healthy, message: check.message };
@@ -408,7 +430,8 @@ function radarrFromInstance(inst: PluginInstanceDto): RadarrSettings {
   return {
     enabled: inst.enabled,
     url: String(inst.settings.url ?? 'http://localhost:7878'),
-    api_key: '', auto_import: true,
+    api_key: '',
+    auto_import: true,
   };
 }
 
@@ -416,7 +439,8 @@ export async function fetchRadarrSettings(): Promise<boolean> {
   try {
     const inst = await findInstance('radarr');
     radarrSettings.set(
-      inst ? radarrFromInstance(inst)
+      inst
+        ? radarrFromInstance(inst)
         : { enabled: false, url: 'http://localhost:7878', api_key: '', auto_import: true },
     );
     return true;
@@ -427,8 +451,13 @@ export async function fetchRadarrSettings(): Promise<boolean> {
 
 export async function saveRadarrSettings(settings: RadarrSettings): Promise<SaveResult> {
   try {
-    await upsertInstance('radarr', 'Radarr', settings.enabled,
-      { url: settings.url }, { api_key: settings.api_key || null });
+    await upsertInstance(
+      'radarr',
+      'Radarr',
+      settings.enabled,
+      { url: settings.url },
+      { api_key: settings.api_key || null },
+    );
     await refreshIntegrationState();
     return { success: true, message: 'Radarr settings saved.' };
   } catch (err) {
@@ -439,7 +468,8 @@ export async function saveRadarrSettings(settings: RadarrSettings): Promise<Save
 export async function testRadarrConnection(settings: RadarrSettings): Promise<SaveResult> {
   try {
     const body: TestPluginSettings = {
-      settings: { url: settings.url }, secrets: { api_key: settings.api_key },
+      settings: { url: settings.url },
+      secrets: { api_key: settings.api_key },
     };
     const check = await post<HealthCheckDto>('/api/plugins/radarr/test', body);
     return { success: check.healthy, message: check.message };
@@ -462,7 +492,8 @@ export async function fetchProwlarrSettings(): Promise<boolean> {
   try {
     const inst = await findInstance('prowlarr');
     prowlarrSettings.set(
-      inst ? prowlarrFromInstance(inst)
+      inst
+        ? prowlarrFromInstance(inst)
         : { enabled: false, url: 'http://localhost:9696', api_key: '', categories: '', limit: 50 },
     );
     return true;
@@ -473,9 +504,13 @@ export async function fetchProwlarrSettings(): Promise<boolean> {
 
 export async function saveProwlarrSettings(settings: ProwlarrSettings): Promise<SaveResult> {
   try {
-    await upsertInstance('prowlarr', 'Prowlarr', settings.enabled,
+    await upsertInstance(
+      'prowlarr',
+      'Prowlarr',
+      settings.enabled,
       { url: settings.url, limit: settings.limit, categories: settings.categories || null },
-      { api_key: settings.api_key || null });
+      { api_key: settings.api_key || null },
+    );
     await refreshIntegrationState();
     return { success: true, message: 'Prowlarr settings saved.' };
   } catch (err) {
@@ -486,7 +521,11 @@ export async function saveProwlarrSettings(settings: ProwlarrSettings): Promise<
 export async function testProwlarrConnection(settings: ProwlarrSettings): Promise<SaveResult> {
   try {
     const body: TestPluginSettings = {
-      settings: { url: settings.url, limit: settings.limit, categories: settings.categories || null },
+      settings: {
+        url: settings.url,
+        limit: settings.limit,
+        categories: settings.categories || null,
+      },
       secrets: { api_key: settings.api_key },
     };
     const check = await post<HealthCheckDto>('/api/plugins/prowlarr/test', body);
@@ -501,16 +540,20 @@ export async function fetchIntegrationStatus(): Promise<boolean> {
   try {
     const statuses = await get<ProviderStatusDto[]>('/api/providers/status');
     integrationStatus.set({
-      sonarr: statusOf(statuses, 'sonarr'),
-      radarr: statusOf(statuses, 'radarr'),
+      sonarr: statusOf(statuses, 'sonarr') ?? EMBEDDED_ARR_HEALTH,
+      radarr: statusOf(statuses, 'radarr') ?? EMBEDDED_ARR_HEALTH,
       prowlarr: statusOf(statuses, 'prowlarr'),
-      loading: false, error: null,
+      loading: false,
+      error: null,
     });
     return true;
   } catch {
     integrationStatus.set({
-      sonarr: null, radarr: null, prowlarr: null,
-      loading: false, error: 'Integration status unavailable',
+      sonarr: null,
+      radarr: null,
+      prowlarr: null,
+      loading: false,
+      error: 'Integration status unavailable',
     });
     return false;
   }
@@ -522,12 +565,21 @@ export async function fetchIntegrationConfiguration(): Promise<boolean> {
     const sonarr = instances.find((i) => i.plugin === 'sonarr');
     const radarr = instances.find((i) => i.plugin === 'radarr');
     const prowlarr = instances.find((i) => i.plugin === 'prowlarr');
-    sonarrSettings.set(sonarr ? sonarrFromInstance(sonarr)
-      : { enabled: false, url: 'http://localhost:8989', api_key: '', auto_import: true });
-    radarrSettings.set(radarr ? radarrFromInstance(radarr)
-      : { enabled: false, url: 'http://localhost:7878', api_key: '', auto_import: true });
-    prowlarrSettings.set(prowlarr ? prowlarrFromInstance(prowlarr)
-      : { enabled: false, url: 'http://localhost:9696', api_key: '', categories: '', limit: 50 });
+    sonarrSettings.set(
+      sonarr
+        ? sonarrFromInstance(sonarr)
+        : { enabled: false, url: 'http://localhost:8989', api_key: '', auto_import: true },
+    );
+    radarrSettings.set(
+      radarr
+        ? radarrFromInstance(radarr)
+        : { enabled: false, url: 'http://localhost:7878', api_key: '', auto_import: true },
+    );
+    prowlarrSettings.set(
+      prowlarr
+        ? prowlarrFromInstance(prowlarr)
+        : { enabled: false, url: 'http://localhost:9696', api_key: '', categories: '', limit: 50 },
+    );
     return true;
   } catch {
     return false;
@@ -546,26 +598,39 @@ export async function refreshIntegrationState(): Promise<boolean> {
     const sonarr = instances.find((i) => i.plugin === 'sonarr');
     const radarr = instances.find((i) => i.plugin === 'radarr');
     const prowlarr = instances.find((i) => i.plugin === 'prowlarr');
-    sonarrSettings.set(sonarr ? sonarrFromInstance(sonarr)
-      : { enabled: false, url: 'http://localhost:8989', api_key: '', auto_import: true });
-    radarrSettings.set(radarr ? radarrFromInstance(radarr)
-      : { enabled: false, url: 'http://localhost:7878', api_key: '', auto_import: true });
-    prowlarrSettings.set(prowlarr ? prowlarrFromInstance(prowlarr)
-      : { enabled: false, url: 'http://localhost:9696', api_key: '', categories: '', limit: 50 });
+    sonarrSettings.set(
+      sonarr
+        ? sonarrFromInstance(sonarr)
+        : { enabled: false, url: 'http://localhost:8989', api_key: '', auto_import: true },
+    );
+    radarrSettings.set(
+      radarr
+        ? radarrFromInstance(radarr)
+        : { enabled: false, url: 'http://localhost:7878', api_key: '', auto_import: true },
+    );
+    prowlarrSettings.set(
+      prowlarr
+        ? prowlarrFromInstance(prowlarr)
+        : { enabled: false, url: 'http://localhost:9696', api_key: '', categories: '', limit: 50 },
+    );
     configured = true;
   }
   if (statusResult.status === 'fulfilled') {
     const statuses = statusResult.value;
     integrationStatus.set({
-      sonarr: statusOf(statuses, 'sonarr'),
-      radarr: statusOf(statuses, 'radarr'),
+      sonarr: statusOf(statuses, 'sonarr') ?? EMBEDDED_ARR_HEALTH,
+      radarr: statusOf(statuses, 'radarr') ?? EMBEDDED_ARR_HEALTH,
       prowlarr: statusOf(statuses, 'prowlarr'),
-      loading: false, error: null,
+      loading: false,
+      error: null,
     });
   } else {
     integrationStatus.set({
-      sonarr: null, radarr: null, prowlarr: null,
-      loading: false, error: 'Integration status unavailable',
+      sonarr: null,
+      radarr: null,
+      prowlarr: null,
+      loading: false,
+      error: 'Integration status unavailable',
     });
   }
   return configured;
@@ -703,7 +768,9 @@ export async function fetchTorBoxSettings(): Promise<void> {
     const inst = await findInstance('torbox');
     if (inst) {
       torboxSettings.set({
-        enabled: inst.enabled, base_url: DEFAULT_TORBOX_SETTINGS.base_url, api_key: '',
+        enabled: inst.enabled,
+        base_url: DEFAULT_TORBOX_SETTINGS.base_url,
+        api_key: '',
         cache_timeout_secs: DEFAULT_TORBOX_SETTINGS.cache_timeout_secs,
         show_cached_as_source: DEFAULT_TORBOX_SETTINGS.show_cached_as_source,
       });
@@ -720,7 +787,13 @@ export async function fetchTorBoxProfile(): Promise<void> {
 
 export async function saveTorBoxSettings(settings: TorBoxSettings): Promise<SaveResult> {
   try {
-    await upsertInstance('torbox', 'TorBox', settings.enabled, {}, { api_key: settings.api_key || null });
+    await upsertInstance(
+      'torbox',
+      'TorBox',
+      settings.enabled,
+      {},
+      { api_key: settings.api_key || null },
+    );
     torboxSettings.set(settings);
     return { success: true, message: 'TorBox settings saved.' };
   } catch (err) {
@@ -782,11 +855,16 @@ export async function testMetadataProvider(provider: string, apiKey?: string): P
     const secrets: Record<string, string> = {};
     if (apiKey?.trim()) secrets.api_key = apiKey.trim();
     const body: TestPluginSettings = { settings: {}, secrets };
-    const check = await post<HealthCheckDto>(`/api/plugins/${encodeURIComponent(provider)}/test`, body);
+    const check = await post<HealthCheckDto>(
+      `/api/plugins/${encodeURIComponent(provider)}/test`,
+      body,
+    );
     const result = { success: check.healthy, message: check.message };
     metadataProviders.update((rows) =>
       rows.map((row) =>
-        row.provider === provider ? { ...row, reachable: result.success, message: result.message } : row,
+        row.provider === provider
+          ? { ...row, reachable: result.success, message: result.message }
+          : row,
       ),
     );
     return result;
@@ -797,7 +875,13 @@ export async function testMetadataProvider(provider: string, apiKey?: string): P
 
 export async function saveMetadataProvider(provider: string, apiKey: string): Promise<SaveResult> {
   try {
-    await upsertInstance(provider, provider.toUpperCase(), true, {}, { api_key: apiKey.trim() || null });
+    await upsertInstance(
+      provider,
+      provider.toUpperCase(),
+      true,
+      {},
+      { api_key: apiKey.trim() || null },
+    );
     await fetchMetadataProviders();
     return { success: true, message: `${provider.toUpperCase()} API key saved.` };
   } catch (err) {
@@ -860,18 +944,40 @@ export async function importFolderSources(_sourceText: string): Promise<FolderSo
 }
 
 export const systemStore = {
-  fetchDownloadSettings, saveDownloadSettings,
-  fetchIndexerSettings, generateIndexerApiKey,
-  fetchSonarrSettings, saveSonarrSettings, testSonarrConnection,
-  fetchRadarrSettings, saveRadarrSettings, testRadarrConnection,
-  fetchProwlarrSettings, fetchIntegrationStatus, fetchIntegrationConfiguration,
-  refreshIntegrationState, initIntegrationStatusSync, stopIntegrationStatusSync,
-  ensureRealtimeStatusSync, reconnectRealtime,
-  saveProwlarrSettings, testProwlarrConnection,
-  fetchTorBoxSettings, fetchTorBoxProfile, saveTorBoxSettings,
-  testTorBoxConnection, clearTorBoxSettings,
-  fetchMetadataProviders, testMetadataProvider, saveMetadataProvider,
-  fetchSystemHealth, fetchStorageStatus,
-  fetchLogs, clearLogs, fetchActivity,
-  fetchFolderSourceConfig, saveFolderSourceConfig, importFolderSources,
+  fetchDownloadSettings,
+  saveDownloadSettings,
+  fetchIndexerSettings,
+  generateIndexerApiKey,
+  fetchSonarrSettings,
+  saveSonarrSettings,
+  testSonarrConnection,
+  fetchRadarrSettings,
+  saveRadarrSettings,
+  testRadarrConnection,
+  fetchProwlarrSettings,
+  fetchIntegrationStatus,
+  fetchIntegrationConfiguration,
+  refreshIntegrationState,
+  initIntegrationStatusSync,
+  stopIntegrationStatusSync,
+  ensureRealtimeStatusSync,
+  reconnectRealtime,
+  saveProwlarrSettings,
+  testProwlarrConnection,
+  fetchTorBoxSettings,
+  fetchTorBoxProfile,
+  saveTorBoxSettings,
+  testTorBoxConnection,
+  clearTorBoxSettings,
+  fetchMetadataProviders,
+  testMetadataProvider,
+  saveMetadataProvider,
+  fetchSystemHealth,
+  fetchStorageStatus,
+  fetchLogs,
+  clearLogs,
+  fetchActivity,
+  fetchFolderSourceConfig,
+  saveFolderSourceConfig,
+  importFolderSources,
 };

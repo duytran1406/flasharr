@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
@@ -60,12 +61,15 @@
     return yr ? `${movie.title} (${yr})` : movie.title;
   });
 
-  async function refreshLibraryMatch(tmdbIdNum: number) {
+  async function refreshLibraryMatch(tmdbIdNum: number): Promise<RadarrMovie | null> {
     try {
       const allMovies = await fetchAllMovies();
-      libraryMovie = findMovieInList(allMovies, tmdbIdNum);
+      const found = findMovieInList(allMovies, tmdbIdNum);
+      libraryMovie = found;
+      return found;
     } catch {
       // Library lookup is best-effort
+      return null;
     }
   }
 
@@ -83,7 +87,34 @@
       similar = sim.slice(0, 4);
       recommended = reco.slice(0, 4);
 
-      await refreshLibraryMatch(Number(movieId));
+      const matched = await refreshLibraryMatch(Number(movieId));
+      if (matched && (!movie || movie.title === 'Unknown Subject')) {
+        const base: TMDBMovieDetails = movie ?? {
+          id: matched.tmdbId || Number(movieId) || 0,
+          title: matched.title,
+          poster_path: null,
+          backdrop_path: null,
+          vote_average: 0,
+          vote_count: 0,
+          release_date: '',
+          overview: '',
+          tagline: null,
+          runtime: 0,
+          genres: [],
+          status: 'Released',
+          revenue: 0,
+          budget: 0,
+          original_language: 'en',
+        };
+        movie = {
+          ...base,
+          title: matched.title,
+          overview: base.overview || matched.overview || '',
+          release_date: base.release_date || (matched.year ? `${matched.year}-01-01` : ''),
+          runtime: base.runtime || matched.runtime || 0,
+          status: base.status || matched.status || 'Released',
+        };
+      }
     } catch (error) {
       console.error('Failed to load movie data:', error);
       toasts.error('Failed to load movie intelligence brief');
@@ -93,11 +124,14 @@
   }
 
   $effect(() => {
-    if (movieId) {
-      posterLoaded = false;
-      backdropLoaded = false;
-      subtitleModalOpen = false;
-      loadData();
+    const id = movieId;
+    if (id) {
+      untrack(() => {
+        posterLoaded = false;
+        backdropLoaded = false;
+        subtitleModalOpen = false;
+        void loadData();
+      });
     }
   });
 
