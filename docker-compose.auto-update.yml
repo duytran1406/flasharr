@@ -1,34 +1,51 @@
+# Flasharr Final Form — Single-Container Production Compose with Watchtower Auto-Update
+
 services:
   flasharr:
     image: ghcr.io/duytran1406/flasharr:latest
     container_name: flasharr
     restart: unless-stopped
+
     ports:
-      - "8484:8484"
+      - "${FLASHARR_PORT:-8484}:${FLASHARR_PORT:-8484}"
+
     volumes:
+      # Persistent application state (SQLite catalog, AES-256-GCM secret.key, logs)
       - ./appData:/appData
-      # Shared download staging folder visible to Flasharr and Sonarr/Radarr
-      # - /path/to/flasharr-download:/downloads
-      # - /path/to/flasharr-download:/data/flasharr-download
+
+      # Unified TRaSH-recommended media & download root on one filesystem
+      # (/data/downloads, /data/movies, /data/tv) for instant zero-copy Hardlinks
+      - ./data:/data
+
     environment:
-      - TZ=Asia/Bangkok
-      - RUST_LOG=flasharr=info,tower_http=info
+      - TZ=${TZ:-Asia/Bangkok}
+      - PUID=${PUID:-911}
+      - PGID=${PGID:-911}
+      - UMASK=${UMASK:-002}
+      - FLASHARR_RUN_AS_ROOT=${FLASHARR_RUN_AS_ROOT:-false}
+      - FLASHARR_PORT=${FLASHARR_PORT:-8484}
       - FLASHARR_APPDATA_DIR=/appData
-      - FLASHARR_SYMLINK_REAL_BASE=/data/flasharr-download
-      - PUID=911
-      - PGID=911
-      - UMASK=002
-      - FLASHARR_RUN_AS_ROOT=false
+      - FLASHARR_STATIC_DIR=/app/static
+      - RUST_LOG=${RUST_LOG:-info,tower_http=info}
+
+      # Optional M10 Trusted Reverse-Proxy / Authelia SSO (ADR-0015)
+      - FLASHARR_AUTH_MODE=${FLASHARR_AUTH_MODE:-builtin}
+      - FLASHARR_PROXY_USER_HEADER=${FLASHARR_PROXY_USER_HEADER:-Remote-User}
+      - FLASHARR_TRUSTED_PROXIES=${FLASHARR_TRUSTED_PROXIES:-}
+      - FLASHARR_COOKIE_SECURE=${FLASHARR_COOKIE_SECURE:-false}
+      - FLASHARR_CORS_ORIGINS=${FLASHARR_CORS_ORIGINS:-}
+
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8484/health"]
+      test: ["CMD", "curl", "-fsS", "http://localhost:${FLASHARR_PORT:-8484}/api/health"]
       interval: 30s
       timeout: 3s
       retries: 3
       start_period: 10s
+
     labels:
       - "com.centurylinklabs.watchtower.enable=true"
 
-  # Auto-update service (optional)
+  # Optional image auto-updater (updates only containers labeled watchtower.enable=true)
   watchtower:
     image: containrrr/watchtower:latest
     container_name: flasharr-watchtower
@@ -39,5 +56,5 @@ services:
       - WATCHTOWER_CLEANUP=true
       - WATCHTOWER_LABEL_ENABLE=true
       - WATCHTOWER_INCLUDE_RESTARTING=true
-      - WATCHTOWER_SCHEDULE=0 0 4 * * *  # Check daily at 4 AM
-    command: --interval 86400  # Check every 24 hours
+      - WATCHTOWER_SCHEDULE=0 0 4 * * *
+    command: --interval 86400

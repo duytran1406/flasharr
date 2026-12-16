@@ -1,6 +1,7 @@
 #!/bin/sh
-# Flasharr Container Entrypoint
-# Fixes volume ownership on startup, then runs as the configured app user.
+# Flasharr Final Form Container Entrypoint
+# Normalizes ServerConfig environment defaults, bootstraps /appData and unified
+# /data media directories, fixes volume ownership, and drops privileges via gosu.
 
 set -eu
 
@@ -8,6 +9,16 @@ PUID="${PUID:-911}"
 PGID="${PGID:-911}"
 UMASK="${UMASK:-002}"
 RUN_AS_ROOT="${FLASHARR_RUN_AS_ROOT:-false}"
+
+# Normalize ServerConfig environment variables (backend/crates/server/src/config.rs).
+# Support FLASHARR_DATA_DIR as a fallback alias if FLASHARR_APPDATA_DIR is unset.
+if [ -z "${FLASHARR_APPDATA_DIR:-}" ] && [ -n "${FLASHARR_DATA_DIR:-}" ]; then
+    FLASHARR_APPDATA_DIR="$FLASHARR_DATA_DIR"
+fi
+FLASHARR_APPDATA_DIR="${FLASHARR_APPDATA_DIR:-/appData}"
+FLASHARR_STATIC_DIR="${FLASHARR_STATIC_DIR:-/app/static}"
+FLASHARR_PORT="${FLASHARR_PORT:-8484}"
+export FLASHARR_APPDATA_DIR FLASHARR_STATIC_DIR FLASHARR_PORT
 
 umask "$UMASK"
 
@@ -20,13 +31,22 @@ if [ "$(id -u)" = "0" ]; then
         usermod -o -u "$PUID" -g "$PGID" flasharr 2>/dev/null || true
     fi
 
-    mkdir -p /appData/config /appData/data /appData/downloads /appData/logs
-    chown -R "$PUID:$PGID" /appData 2>/dev/null || true
-    chmod -R ug+rwX /appData 2>/dev/null || true
+    mkdir -p \
+        "$FLASHARR_APPDATA_DIR/config" \
+        "$FLASHARR_APPDATA_DIR/data" \
+        "$FLASHARR_APPDATA_DIR/downloads" \
+        "$FLASHARR_APPDATA_DIR/logs"
+    chown -R "$PUID:$PGID" "$FLASHARR_APPDATA_DIR" 2>/dev/null || true
+    chmod -R ug+rwX "$FLASHARR_APPDATA_DIR" 2>/dev/null || true
+    if [ -f "$FLASHARR_APPDATA_DIR/secret.key" ]; then
+        chmod 600 "$FLASHARR_APPDATA_DIR/secret.key" 2>/dev/null || true
+    fi
 
-    # Keep shared download aliases writable when they are mounted. This is shallow
-    # on purpose: media libraries can be large and should be owned by Sonarr/Radarr.
-    for dir in /downloads /data/flasharr-download /appData/downloads; do
+    # Ensure the unified TRaSH /data hierarchy (/data/downloads, /data/movies, /data/tv)
+    # exists and top-level directories are writable without recursively chowning large
+    # existing media trees on every container start.
+    mkdir -p /data/downloads /data/movies /data/tv 2>/dev/null || true
+    for dir in /data /data/downloads /data/movies /data/tv /downloads; do
         if [ -d "$dir" ]; then
             chown "$PUID:$PGID" "$dir" 2>/dev/null || true
             chmod ug+rwX "$dir" 2>/dev/null || true

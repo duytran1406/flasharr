@@ -1,38 +1,48 @@
+# Flasharr Final Form — Single-Container Production Compose (Pre-Built Image)
+# Self-contained media acquisition, segmented HTTP/BitTorrent downloader,
+# and embedded *arr library suite.
+
 services:
   flasharr:
-    image: ghcr.io/duytran1406/flasharr:latest  # Use pre-built image
+    image: ghcr.io/duytran1406/flasharr:latest
     container_name: flasharr
     restart: unless-stopped
-    
+
     ports:
-      - "8484:8484"
-    
+      - "${FLASHARR_PORT:-8484}:${FLASHARR_PORT:-8484}"
+
     volumes:
-      # Persistent data
+      # Persistent application state (SQLite catalog, AES-256-GCM secret.key, logs)
       - ./appData:/appData
-      
-      # Shared download staging folder visible to Flasharr and Sonarr/Radarr
-      # - /path/to/flasharr-download:/downloads
-      # - /path/to/flasharr-download:/data/flasharr-download
-    
+
+      # Unified TRaSH-recommended media & download root on one filesystem
+      # (/data/downloads, /data/movies, /data/tv) for instant zero-copy Hardlinks
+      - ./data:/data
+
     environment:
-      # Timezone
-      - TZ=Asia/Bangkok
-      
-      # Logging level (optional)
-      - RUST_LOG=flasharr=info,tower_http=info
-      
-      # AppData directory (don't change unless you know what you're doing)
+      # Timezone & runtime user/permissions
+      - TZ=${TZ:-Asia/Bangkok}
+      - PUID=${PUID:-911}
+      - PGID=${PGID:-911}
+      - UMASK=${UMASK:-002}
+      - FLASHARR_RUN_AS_ROOT=${FLASHARR_RUN_AS_ROOT:-false}
+
+      # Core ServerConfig
+      - FLASHARR_PORT=${FLASHARR_PORT:-8484}
       - FLASHARR_APPDATA_DIR=/appData
-      - FLASHARR_SYMLINK_REAL_BASE=/data/flasharr-download
-      - PUID=911
-      - PGID=911
-      - UMASK=002
-      - FLASHARR_RUN_AS_ROOT=false
-    
-    # Health check
+      - FLASHARR_STATIC_DIR=/app/static
+      - RUST_LOG=${RUST_LOG:-info,tower_http=info}
+
+      # Optional M10 Trusted Reverse-Proxy / Authelia SSO (ADR-0015)
+      # Modes: builtin (default) | trusted_proxy | hybrid
+      - FLASHARR_AUTH_MODE=${FLASHARR_AUTH_MODE:-builtin}
+      - FLASHARR_PROXY_USER_HEADER=${FLASHARR_PROXY_USER_HEADER:-Remote-User}
+      - FLASHARR_TRUSTED_PROXIES=${FLASHARR_TRUSTED_PROXIES:-}
+      - FLASHARR_COOKIE_SECURE=${FLASHARR_COOKIE_SECURE:-false}
+      - FLASHARR_CORS_ORIGINS=${FLASHARR_CORS_ORIGINS:-}
+
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8484/api/health"]
+      test: ["CMD", "curl", "-fsS", "http://localhost:${FLASHARR_PORT:-8484}/api/health"]
       interval: 30s
       timeout: 3s
       retries: 3
