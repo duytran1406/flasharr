@@ -3,7 +3,7 @@
  *
  * Mutating operations against the library API: add, edit, delete titles,
  * bulk operations, monitoring, search/refresh/rename, manual import,
- * and file deletion. Read-only data stays in `library.svelte.ts`.
+ * and file deletion. Read-only data lives in `arr.ts`.
  *
  * Routes:
  *   POST   /api/library/{series|movies}            — add
