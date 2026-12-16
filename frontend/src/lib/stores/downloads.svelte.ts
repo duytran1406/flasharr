@@ -14,8 +14,12 @@ import { del, get, post, type Query } from '$lib/api/client';
 import type { AcquisitionDto } from '$lib/api/generated/AcquisitionDto';
 import type { AcquisitionPage } from '$lib/api/generated/AcquisitionPage';
 import type { BatchResponse } from '$lib/api/generated/BatchResponse';
-import { realtime, type TopicHandlers } from '$lib/api/socket';
+import type { CreateAcquisitionRequest } from '$lib/api/generated/CreateAcquisitionRequest';
 import type { EventItem } from '$lib/api/generated/EventItem';
+import type { MediaKindDto } from '$lib/api/generated/MediaKindDto';
+import type { MediaRefDto } from '$lib/api/generated/MediaRefDto';
+import type { TargetDto } from '$lib/api/generated/TargetDto';
+import { realtime, type TopicHandlers } from '$lib/api/socket';
 import { fetchLibraryOverview } from './arr';
 import {
   removeFromBatchItemCache,
@@ -118,6 +122,7 @@ export interface DownloadTask {
   // Media identity (TV: tvdb_id canonical; movie: tmdb_id)
   tvdb_id?: number | null;
   tmdb_id?: number | null;
+  media_kind?: MediaKindDto | null;
   media_type?: string | null;
   media_item_id?: number | null;
   tmdb_title?: string | null;
@@ -341,9 +346,36 @@ function mapState(state: string): DownloadState {
  * `done_bytes`, `total_bytes`, `bytes_per_sec` only — no `percent`.
  * Derive a 0–100 number when total is known; null otherwise.
  */
-function percentOf(progress: { done_bytes: number; total_bytes: number | null } | null | undefined): number | null {
+function percentOf(
+  progress: { done_bytes: number; total_bytes: number | null } | null | undefined,
+): number | null {
   if (!progress || progress.total_bytes == null || progress.total_bytes === 0) return null;
   return Math.min(100, Math.round((progress.done_bytes / progress.total_bytes) * 100));
+}
+
+function isTerminalOrPausedState(state: DownloadState): boolean {
+  return (
+    state === 'PAUSED' ||
+    state === 'COMPLETED' ||
+    state === 'FAILED' ||
+    state === 'CANCELLED' ||
+    state === 'SKIPPED'
+  );
+}
+
+/**
+ * Derive live ETA in seconds from a WebSocket `ProgressDto` frame while the
+ * acquisition is actively transferring; returns `0` when stalled, unknown, or inactive.
+ */
+function liveEtaSecondsOf(
+  state: DownloadState,
+  progress:
+    { done_bytes: number; total_bytes: number | null; bytes_per_sec: number } | null | undefined,
+): number {
+  if (isTerminalOrPausedState(state) || !progress) return 0;
+  const total = progress.total_bytes;
+  if (total == null || total <= progress.done_bytes || progress.bytes_per_sec <= 0) return 0;
+  return Math.floor((total - progress.done_bytes) / progress.bytes_per_sec);
 }
 
 // ============================================================================
@@ -351,15 +383,22 @@ function percentOf(progress: { done_bytes: number; total_bytes: number | null } 
 // ============================================================================
 
 /**
- * Map AcquisitionDto to legacy DownloadTask shape.
- * Fields not on the DTO are null/absent; tmdb/quality/resolution are null
- * (mediaQueue.episodeCoordinates falls back to SxxEyy filename parsing).
+ * Map AcquisitionDto to DownloadTask shape, wiring live `eta_seconds` (from
+ * `dto.eta_seconds` or `dto.progress.eta_seconds`) and exact correlated media
+ * identifiers (`tmdb_id`, `tvdb_id`, `media_kind`, `media_ref`) so movie,
+ * series, and collection cards correlate active downloads by exact ID.
  */
 export function acquisitionToTask(dto: AcquisitionDto): DownloadTask {
+  const mappedState = mapState(dto.state);
   const progress = dto.progress?.percent ?? 0;
   const size = dto.progress?.total_bytes ?? 0;
   const downloaded = dto.progress?.done_bytes ?? 0;
   const speed = dto.progress?.bytes_per_sec ?? 0;
+  const rawEta = dto.eta_seconds ?? dto.progress?.eta_seconds ?? null;
+  const eta =
+    !isTerminalOrPausedState(mappedState) && rawEta != null && Number.isFinite(rawEta) && rawEta > 0
+      ? Math.floor(rawEta)
+      : 0;
 
   // Source kind approximation: torrent→'torrent', debrid_item→'torbox', hosted_*→'fshare'
   // This is an approximation; the v2 source.kind does not map 1:1 to legacy download_source.
@@ -367,17 +406,53 @@ export function acquisitionToTask(dto: AcquisitionDto): DownloadTask {
   let download_source: string | null = null;
   if (sourceKind === 'torrent') download_source = 'torrent';
   else if (sourceKind === 'debrid_item') download_source = 'torbox';
-  else if (sourceKind === 'hosted_file' || sourceKind === 'hosted_folder') download_source = 'fshare';
+  else if (sourceKind === 'hosted_file' || sourceKind === 'hosted_folder')
+    download_source = 'fshare';
+
+  const mediaKind: MediaKindDto | null = dto.media_kind ?? dto.media_ref?.type ?? null;
+  const tmdbId =
+    dto.tmdb_id != null && dto.tmdb_id > 0
+      ? dto.tmdb_id
+      : dto.media_ref?.tmdb != null && dto.media_ref.tmdb > 0
+        ? dto.media_ref.tmdb
+        : null;
+  const tvdbId =
+    dto.tvdb_id != null && dto.tvdb_id > 0
+      ? dto.tvdb_id
+      : dto.media_ref?.tvdb != null && dto.media_ref.tvdb > 0
+        ? dto.media_ref.tvdb
+        : null;
+  const mediaType =
+    mediaKind === 'series'
+      ? 'tv'
+      : mediaKind === 'movie'
+        ? 'movie'
+        : tvdbId != null
+          ? 'tv'
+          : tmdbId != null
+            ? 'movie'
+            : null;
+  const tmdbTitle = dto.media_ref?.title?.trim() ? dto.media_ref.title.trim() : null;
+  const infoPath =
+    mediaType === 'tv'
+      ? tvdbId != null
+        ? `/tv/${tvdbId}`
+        : tmdbId != null
+          ? `/tv/${tmdbId}`
+          : null
+      : mediaType === 'movie' && tmdbId != null
+        ? `/movie/${tmdbId}`
+        : null;
 
   return {
     id: dto.id,
     filename: dto.title,
-    state: mapState(dto.state),
+    state: mappedState,
     progress,
     size,
     downloaded,
     speed,
-    eta: 0, // v2 has no eta
+    eta,
     host: '',
     category: '',
     priority: 0,
@@ -391,16 +466,16 @@ export function acquisitionToTask(dto: AcquisitionDto): DownloadTask {
     download_source,
     batch_id: dto.batch_id,
     batch_name: dto.batch_name,
-    // TMDB/quality/resolution fields null (not on DTO)
-    tvdb_id: null,
-    tmdb_id: null,
-    media_type: null,
-    tmdb_title: null,
+    tvdb_id: tvdbId,
+    tmdb_id: tmdbId,
+    media_kind: mediaKind,
+    media_type: mediaType,
+    tmdb_title: tmdbTitle,
     tmdb_season: null,
     tmdb_episode: null,
     quality: null,
     resolution: null,
-    info_path: null,
+    info_path: infoPath,
   };
 }
 
@@ -449,14 +524,24 @@ export function groupRows(tasks: DownloadTask[]): {
       const state = item.state;
       if (state === 'COMPLETED') completedItems++;
       else if (state === 'FAILED' || state === 'CANCELLED' || state === 'SKIPPED') failedItems++;
-      else if (state === 'DOWNLOADING' || state === 'STARTING' || state === 'EXTRACTING' || state === 'IMPORTING')
+      else if (
+        state === 'DOWNLOADING' ||
+        state === 'STARTING' ||
+        state === 'EXTRACTING' ||
+        state === 'IMPORTING'
+      )
         downloadingItems++;
       else if (state === 'PAUSED') pausedItems++;
       else if (state === 'QUEUED' || state === 'WAITING') queuedItems++;
 
       totalSize += item.size || 0;
       downloadedSize += item.downloaded ?? 0;
-      if (state === 'DOWNLOADING' || state === 'STARTING' || state === 'EXTRACTING' || state === 'IMPORTING') {
+      if (
+        state === 'DOWNLOADING' ||
+        state === 'STARTING' ||
+        state === 'EXTRACTING' ||
+        state === 'IMPORTING'
+      ) {
         totalSpeed += item.speed ?? 0;
       }
       if (item.created_at < earliestCreated) earliestCreated = item.created_at;
@@ -602,11 +687,15 @@ class DownloadStore {
 
   /** Active downloads */
   activeDownloadsList: DownloadTask[] = $derived.by(() =>
-    this.downloadList.filter((d) => d.state === 'DOWNLOADING' || d.state === 'STARTING' || d.state === 'IMPORTING'),
+    this.downloadList.filter(
+      (d) => d.state === 'DOWNLOADING' || d.state === 'STARTING' || d.state === 'IMPORTING',
+    ),
   );
 
   /** Queued downloads */
-  queuedDownloadsList: DownloadTask[] = $derived.by(() => this.downloadList.filter((d) => d.state === 'QUEUED'));
+  queuedDownloadsList: DownloadTask[] = $derived.by(() =>
+    this.downloadList.filter((d) => d.state === 'QUEUED'),
+  );
 
   /** Completed downloads */
   completedDownloadsList: DownloadTask[] = $derived.by(() =>
@@ -614,17 +703,28 @@ class DownloadStore {
   );
 
   /** Failed downloads */
-  failedDownloadsList: DownloadTask[] = $derived.by(() => this.downloadList.filter((d) => d.state === 'FAILED'));
+  failedDownloadsList: DownloadTask[] = $derived.by(() =>
+    this.downloadList.filter((d) => d.state === 'FAILED'),
+  );
 
   /** Paused downloads */
-  pausedDownloadsList: DownloadTask[] = $derived.by(() => this.downloadList.filter((d) => d.state === 'PAUSED'));
+  pausedDownloadsList: DownloadTask[] = $derived.by(() =>
+    this.downloadList.filter((d) => d.state === 'PAUSED'),
+  );
 
   // ---------------------------------------------------------------------------
   // Private helpers
   // ---------------------------------------------------------------------------
 
   private clearErrorIfActive(task: DownloadTask): DownloadTask {
-    const activeStates: DownloadState[] = ['QUEUED', 'STARTING', 'DOWNLOADING', 'EXTRACTING', 'WAITING', 'IMPORTING'];
+    const activeStates: DownloadState[] = [
+      'QUEUED',
+      'STARTING',
+      'DOWNLOADING',
+      'EXTRACTING',
+      'WAITING',
+      'IMPORTING',
+    ];
     return activeStates.includes(task.state) ? { ...task, error_message: null } : task;
   }
 
@@ -652,7 +752,10 @@ class DownloadStore {
     const nextBatchItems = new Map(batchItems);
     if (incoming.batch_id) {
       nextDownloads.delete(incoming.id);
-      return { downloads: nextDownloads, batchItems: upsertBatchItemCache(nextBatchItems, incoming) };
+      return {
+        downloads: nextDownloads,
+        batchItems: upsertBatchItemCache(nextBatchItems, incoming),
+      };
     }
     const existing = nextDownloads.get(incoming.id);
     nextDownloads.set(incoming.id, existing ? { ...existing, ...incoming } : incoming);
@@ -661,8 +764,19 @@ class DownloadStore {
 
   private getStateBucket(
     state: DownloadState,
-  ): 'downloading_items' | 'paused_items' | 'queued_items' | 'completed_items' | 'failed_items' | null {
-    if (state === 'DOWNLOADING' || state === 'STARTING' || state === 'EXTRACTING' || state === 'IMPORTING')
+  ):
+    | 'downloading_items'
+    | 'paused_items'
+    | 'queued_items'
+    | 'completed_items'
+    | 'failed_items'
+    | null {
+    if (
+      state === 'DOWNLOADING' ||
+      state === 'STARTING' ||
+      state === 'EXTRACTING' ||
+      state === 'IMPORTING'
+    )
       return 'downloading_items';
     if (state === 'PAUSED') return 'paused_items';
     if (state === 'QUEUED' || state === 'WAITING') return 'queued_items';
@@ -751,7 +865,12 @@ class DownloadStore {
 
     for (const task of allTasks) {
       const state = task.state;
-      if (state === 'DOWNLOADING' || state === 'STARTING' || state === 'EXTRACTING' || state === 'IMPORTING') {
+      if (
+        state === 'DOWNLOADING' ||
+        state === 'STARTING' ||
+        state === 'EXTRACTING' ||
+        state === 'IMPORTING'
+      ) {
         active_downloads++;
         total_speed += task.speed ?? 0;
       } else if (state === 'QUEUED' || state === 'WAITING') queued++;
@@ -896,7 +1015,10 @@ class DownloadStore {
     this._notify();
   }
 
-  async setSort(sortBy: PaginationState['sortBy'], sortDir: PaginationState['sortDir']): Promise<void> {
+  async setSort(
+    sortBy: PaginationState['sortBy'],
+    sortDir: PaginationState['sortDir'],
+  ): Promise<void> {
     this.pagination = { ...this.pagination, sortBy, sortDir, page: 1 };
     this._notify();
   }
@@ -924,30 +1046,74 @@ class DownloadStore {
   // ---------------------------------------------------------------------------
 
   /**
-   * Add a new download. v2 only supports url + batch_id/batch_name.
-   * Legacy fields (tmdb, seeders, info_hash, strategy…) are dropped.
+   * Add a new download via `POST /api/acquisitions`, forwarding optional
+   * batch grouping (`batch_id`, `batch_name`) and correlated title identity
+   * (`media`, `target`) when supplied.
    */
   async addDownload(
     request: AddDownloadRequest,
     options: AddDownloadOptions = {},
   ): Promise<ApiResponse<AddDownloadResponse>> {
     try {
-      // v2 CreateAcquisitionRequest: only url, batch_id, batch_name
-      const body: { url: string; batch_id?: string; batch_name?: string } = {
+      const body: {
+        url: string;
+        batch_id?: string;
+        batch_name?: string;
+        media?: MediaRefDto;
+        target?: TargetDto;
+      } = {
         url: request.url || '',
       };
       if (request.batch_id) body.batch_id = request.batch_id;
       if (request.batch_name) body.batch_name = request.batch_name;
-      // Legacy fields dropped: tmdb, seeders, info_hash, strategy, etc.
 
-      const created = await post<AcquisitionDto>('/api/acquisitions', body);
+      const tmdb = request.tmdb;
+      const mediaTitle = tmdb?.title?.trim() || '';
+      if (tmdb && mediaTitle) {
+        const isSeries = tmdb.media_type === 'tv';
+        const rawYear =
+          tmdb.year != null && String(tmdb.year).trim() !== '' ? Number(tmdb.year) : null;
+        body.media = {
+          type: isSeries ? 'series' : 'movie',
+          tmdb: tmdb.tmdb_id && tmdb.tmdb_id > 0 ? Math.trunc(tmdb.tmdb_id) : null,
+          tvdb: tmdb.tvdb_id && tmdb.tvdb_id > 0 ? Math.trunc(tmdb.tvdb_id) : null,
+          imdb: null,
+          title: mediaTitle,
+          year:
+            rawYear != null && Number.isFinite(rawYear) && rawYear > 0 ? Math.trunc(rawYear) : null,
+        };
+        if (!isSeries) {
+          body.target = { kind: 'movie' };
+        } else if (tmdb.season && tmdb.season >= 1 && tmdb.episode && tmdb.episode >= 1) {
+          body.target = {
+            kind: 'episode',
+            season: Math.trunc(tmdb.season),
+            episode: Math.trunc(tmdb.episode),
+          };
+        } else if (tmdb.season && tmdb.season >= 1) {
+          body.target = {
+            kind: 'season',
+            season: Math.trunc(tmdb.season),
+          };
+        }
+      }
+
+      const payload: Partial<CreateAcquisitionRequest> & { url: string } = body;
+      const created = await post<AcquisitionDto>('/api/acquisitions', payload);
       const task = acquisitionToTask(created);
 
       // Merge into store
-      const { downloads, batchItems } = this.applyTaskToCaches(task, this.downloads, this.batchItems);
+      const { downloads, batchItems } = this.applyTaskToCaches(
+        task,
+        this.downloads,
+        this.batchItems,
+      );
       this.downloads = downloads;
       this.batchItems = batchItems;
-      this.applyGrouping([...this.downloads.values(), ...Array.from(this.batchItems.values()).flat()]);
+      this.applyGrouping([
+        ...this.downloads.values(),
+        ...Array.from(this.batchItems.values()).flat(),
+      ]);
 
       if (options.notify !== false) toasts.success(`Download added: ${task.filename}`);
       return {
@@ -1016,7 +1182,9 @@ class DownloadStore {
 
       toasts.info('Download deleted');
       if (batchKey) {
-        this.fetchBatches().catch((err) => console.error('Failed to refetch batches after delete:', err));
+        this.fetchBatches().catch((err) =>
+          console.error('Failed to refetch batches after delete:', err),
+        );
       }
       fetchLibraryOverview().catch(() => {});
       return { success: true };
@@ -1064,7 +1232,10 @@ class DownloadStore {
       if (items.length === 0) throw new Error('No batch items cached');
 
       const ids = items.map((i) => i.id).slice(0, 200); // cap at 200
-      const response = await post<BatchResponse>('/api/acquisitions/batch', { action: 'retry', ids });
+      const response = await post<BatchResponse>('/api/acquisitions/batch', {
+        action: 'retry',
+        ids,
+      });
       const affected = response.results.filter((r) => r.ok).length;
 
       toasts.success(`Re-download initiated for ${affected} task${affected !== 1 ? 's' : ''}`);
@@ -1091,7 +1262,10 @@ class DownloadStore {
 
       if (ids.length === 0) return { success: true, data: { affected: 0 } };
 
-      const response = await post<BatchResponse>('/api/acquisitions/batch', { action: 'pause', ids });
+      const response = await post<BatchResponse>('/api/acquisitions/batch', {
+        action: 'pause',
+        ids,
+      });
       const affected = response.results.filter((r) => r.ok).length;
 
       toasts.info(`Paused ${affected} download${affected !== 1 ? 's' : ''}`);
@@ -1107,11 +1281,17 @@ class DownloadStore {
   async resumeAll(): Promise<ApiResponse<AffectedResponse>> {
     try {
       const allTasks = [...this.downloads.values(), ...Array.from(this.batchItems.values()).flat()];
-      const ids = allTasks.filter((t) => t.state === 'PAUSED').map((t) => t.id).slice(0, 200);
+      const ids = allTasks
+        .filter((t) => t.state === 'PAUSED')
+        .map((t) => t.id)
+        .slice(0, 200);
 
       if (ids.length === 0) return { success: true, data: { affected: 0 } };
 
-      const response = await post<BatchResponse>('/api/acquisitions/batch', { action: 'resume', ids });
+      const response = await post<BatchResponse>('/api/acquisitions/batch', {
+        action: 'resume',
+        ids,
+      });
       const affected = response.results.filter((r) => r.ok).length;
 
       toasts.success(`Resumed ${affected} download${affected !== 1 ? 's' : ''}`);
@@ -1130,11 +1310,16 @@ class DownloadStore {
       if (items.length === 0) throw new Error('No batch items cached');
 
       const ids = items.map((i) => i.id).slice(0, 200);
-      const response = await post<BatchResponse>('/api/acquisitions/batch', { action: 'pause', ids });
+      const response = await post<BatchResponse>('/api/acquisitions/batch', {
+        action: 'pause',
+        ids,
+      });
       const affected = response.results.filter((r) => r.ok).length;
 
       toasts.info(`Paused ${affected} download${affected !== 1 ? 's' : ''} in batch`);
-      this.fetchBatches().catch((err) => console.error('Failed to refetch batches after pause:', err));
+      this.fetchBatches().catch((err) =>
+        console.error('Failed to refetch batches after pause:', err),
+      );
       return { success: true, data: { affected } };
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : 'Failed to pause batch';
@@ -1149,11 +1334,16 @@ class DownloadStore {
       if (items.length === 0) throw new Error('No batch items cached');
 
       const ids = items.map((i) => i.id).slice(0, 200);
-      const response = await post<BatchResponse>('/api/acquisitions/batch', { action: 'resume', ids });
+      const response = await post<BatchResponse>('/api/acquisitions/batch', {
+        action: 'resume',
+        ids,
+      });
       const affected = response.results.filter((r) => r.ok).length;
 
       toasts.success(`Resumed ${affected} download${affected !== 1 ? 's' : ''} in batch`);
-      this.fetchBatches().catch((err) => console.error('Failed to refetch batches after resume:', err));
+      this.fetchBatches().catch((err) =>
+        console.error('Failed to refetch batches after resume:', err),
+      );
       return { success: true, data: { affected } };
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : 'Failed to resume batch';
@@ -1168,7 +1358,10 @@ class DownloadStore {
       if (items.length === 0) throw new Error('No batch items cached');
 
       const ids = items.map((i) => i.id).slice(0, 200);
-      const response = await post<BatchResponse>('/api/acquisitions/batch', { action: 'remove', ids });
+      const response = await post<BatchResponse>('/api/acquisitions/batch', {
+        action: 'remove',
+        ids,
+      });
       const affected = response.results.filter((r) => r.ok).length;
 
       toasts.info(`Deleted ${affected} download${affected !== 1 ? 's' : ''} in batch`);
@@ -1217,15 +1410,25 @@ class DownloadStore {
             .find((t) => t.id === id);
 
         if (existing) {
-          // Merge progress/state
+          // Merge progress/state and live ETA while preserving correlated media IDs
+          const nextState = mapState(event.state);
           const updated: DownloadTask = {
             ...existing,
-            state: mapState(event.state),
+            state: nextState,
             progress: percentOf(event.progress) ?? existing.progress,
             downloaded: event.progress?.done_bytes ?? existing.downloaded,
             speed: event.progress?.bytes_per_sec ?? existing.speed,
+            eta: event.progress
+              ? liveEtaSecondsOf(nextState, event.progress)
+              : isTerminalOrPausedState(nextState)
+                ? 0
+                : existing.eta,
           };
-          const { downloads, batchItems } = this.applyTaskToCaches(updated, this.downloads, this.batchItems);
+          const { downloads, batchItems } = this.applyTaskToCaches(
+            updated,
+            this.downloads,
+            this.batchItems,
+          );
           this.downloads = downloads;
           this.batchItems = batchItems;
 
@@ -1258,10 +1461,17 @@ class DownloadStore {
     try {
       const dto = await get<AcquisitionDto>(`/api/acquisitions/${encodeURIComponent(id)}`);
       const task = acquisitionToTask(dto);
-      const { downloads, batchItems } = this.applyTaskToCaches(task, this.downloads, this.batchItems);
+      const { downloads, batchItems } = this.applyTaskToCaches(
+        task,
+        this.downloads,
+        this.batchItems,
+      );
       this.downloads = downloads;
       this.batchItems = batchItems;
-      this.applyGrouping([...this.downloads.values(), ...Array.from(this.batchItems.values()).flat()]);
+      this.applyGrouping([
+        ...this.downloads.values(),
+        ...Array.from(this.batchItems.values()).flat(),
+      ]);
       this._notify();
     } catch {
       // Gone or not readable: the next resync reloads the page.
@@ -1335,11 +1545,21 @@ export const engineStats = makeReadable<EngineStats>(() => downloadStore.stats);
 // Legacy compat readables
 export const downloads = makeReadable<DownloadTask[]>(() => downloadStore.downloadList);
 export const batches = makeReadable<BatchSummary[]>(() => downloadStore.batchList);
-export const activeDownloads = makeReadable<DownloadTask[]>(() => downloadStore.activeDownloadsList);
-export const queuedDownloads = makeReadable<DownloadTask[]>(() => downloadStore.queuedDownloadsList);
-export const completedDownloads = makeReadable<DownloadTask[]>(() => downloadStore.completedDownloadsList);
-export const failedDownloads = makeReadable<DownloadTask[]>(() => downloadStore.failedDownloadsList);
-export const pausedDownloads = makeReadable<DownloadTask[]>(() => downloadStore.pausedDownloadsList);
+export const activeDownloads = makeReadable<DownloadTask[]>(
+  () => downloadStore.activeDownloadsList,
+);
+export const queuedDownloads = makeReadable<DownloadTask[]>(
+  () => downloadStore.queuedDownloadsList,
+);
+export const completedDownloads = makeReadable<DownloadTask[]>(
+  () => downloadStore.completedDownloadsList,
+);
+export const failedDownloads = makeReadable<DownloadTask[]>(
+  () => downloadStore.failedDownloadsList,
+);
+export const pausedDownloads = makeReadable<DownloadTask[]>(
+  () => downloadStore.pausedDownloadsList,
+);
 export const statusCounts = makeReadable<StatusCounts>(() => downloadStore.statusCounts);
 export const paginationState = makeReadable<PaginationState>(() => downloadStore.pagination);
 export const isLoading = makeReadable<boolean>(() => downloadStore.loading);

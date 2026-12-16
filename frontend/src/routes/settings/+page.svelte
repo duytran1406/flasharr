@@ -1,25 +1,35 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { page } from '$app/stores';
-  import { Button } from '@media-set/core-ui';
+  import { get as getStoreValue } from 'svelte/store';
+  import { Badge, Button } from '@media-set/core-ui';
+  import { get as apiGet } from '$lib/api/client';
+  import type { ApiKeyStatusResponse } from '$lib/api/generated/ApiKeyStatusResponse';
+  import type { AuthConfigResponse } from '$lib/api/generated/AuthConfigResponse';
+  import type { DiskSpaceListDto } from '$lib/api/generated/DiskSpaceListDto';
   import {
     systemStore,
     systemLogs,
     systemActivity,
     downloadSettings,
-    indexerSettings,
     integrationStatus,
     metadataProviders,
     storageStatus,
     systemHealth,
     folderSourceUrl,
     importedFolderSources,
+    torboxSettings,
+    torboxProfile,
+    realtimeConnectionIndicator,
+    isRealtimeConnected,
     type ActivityEvent,
     type LogEntry,
+    type StorageStatus,
+    type TorBoxProfile,
+    type TorBoxSettings,
   } from '$lib/stores/system';
   import { accountStore } from '$lib/stores/account.svelte';
   import { fetchLibraryOverview, type LibraryOverview } from '$lib/stores/arr';
-  import { get } from 'svelte/store';
   import SettingsMobileTabs from '$lib/components/settings/SettingsMobileTabs.svelte';
   import { SETTINGS_TABS, type SettingsTabId } from '$lib/components/settings/settingsTabs';
   import { pageHeader } from '$lib/stores/pageHeader.svelte';
@@ -27,10 +37,9 @@
   import AccountsTab from '$lib/components/settings/tabs/AccountsTab.svelte';
   import DownloadTab from '$lib/components/settings/tabs/DownloadTab.svelte';
   import IntegrationsTab from '$lib/components/settings/tabs/IntegrationsTab.svelte';
+  import MigrationTab from '$lib/components/settings/tabs/MigrationTab.svelte';
   import SourcesTab from '$lib/components/settings/tabs/SourcesTab.svelte';
   import LogsTab from '$lib/components/settings/tabs/LogsTab.svelte';
-  import type { TorBoxProfile, TorBoxSettings } from '$lib/stores/system';
-  import { torboxSettings, torboxProfile } from '$lib/stores/system';
 
   // ── Tabs (?tab= query parameter, General is the default) ──
   let logCategory = $state<'services' | 'system'>('services');
@@ -48,8 +57,9 @@
     history.replaceState(null, '', url);
   }
 
-  // ── Global load state ──
+  // ── Global load & manual refresh state ──
   let loaded = $state(false);
+  let refreshing = $state(false);
   let loadError = $state('');
 
   // ── Data passed to tabs ──
@@ -57,6 +67,9 @@
   let indexerApiKey = $state('');
   let torboxConfig = $state<TorBoxSettings | null>(null);
   let torboxAccountProfile = $state<TorBoxProfile | null>(null);
+  let authConfig = $state<AuthConfigResponse | null>(null);
+  let apiKeySet = $state<boolean | null>(null);
+  let resolvedStorageStatus = $state<StorageStatus | null>(null);
   let logs = $state<LogEntry[]>([]);
   let activities = $state<ActivityEvent[]>([]);
 
@@ -70,25 +83,77 @@
   // ── TorBox account loading ──
   async function loadTorBoxAccount() {
     await systemStore.fetchTorBoxSettings();
-    const settings = get(torboxSettings);
-    if (settings.enabled && settings.api_key) await systemStore.fetchTorBoxProfile();
+    const settings = getStoreValue(torboxSettings);
     torboxConfig = settings;
-    torboxAccountProfile = get(torboxProfile);
+    torboxAccountProfile = getStoreValue(torboxProfile);
   }
 
   async function reloadAccounts() {
-    await Promise.all([accountStore.load(), loadTorBoxAccount()]);
+    await Promise.allSettled([accountStore.load(), loadTorBoxAccount()]);
   }
 
-  // ── Loading ──
-  async function loadSettings() {
-    loaded = false;
-    loadError = '';
+  async function loadAuthSecurity() {
+    const [cfgResult, keyResult] = await Promise.allSettled([
+      apiGet<AuthConfigResponse>('/api/auth/config'),
+      apiGet<ApiKeyStatusResponse>('/api/auth/api-key'),
+    ]);
+    if (cfgResult.status === 'fulfilled') {
+      authConfig = cfgResult.value;
+    }
+    if (keyResult.status === 'fulfilled') {
+      apiKeySet = keyResult.value.is_set;
+    }
+  }
+
+  async function loadMountedDiskSpace() {
     try {
-      const [downloadsOk, indexerOk, integrationsOk] = await Promise.all([
+      const diskList = await apiGet<DiskSpaceListDto>('/api/arr/disk-space');
+      const items = diskList.items ?? [];
+      if (items.length === 0) {
+        await systemStore.fetchStorageStatus();
+        resolvedStorageStatus = getStoreValue(storageStatus);
+        return;
+      }
+      const totalBytes = items.reduce((sum, item) => sum + Math.max(0, item.total_space), 0);
+      const availableBytes = items.reduce((sum, item) => sum + Math.max(0, item.free_space), 0);
+      const usedBytes = Math.max(0, totalBytes - availableBytes);
+      const usedPercent =
+        totalBytes > 0 ? Math.min(100, Math.round((usedBytes / totalBytes) * 100)) : 0;
+      resolvedStorageStatus = {
+        path: items.map((item) => item.path).join(' · '),
+        mounted: true,
+        read_only: false,
+        total_bytes: totalBytes,
+        available_bytes: availableBytes,
+        used_bytes: usedBytes,
+        used_percent: usedPercent,
+        message:
+          items.length === 1
+            ? 'Embedded library root mounted'
+            : `${items.length} embedded library roots mounted`,
+      };
+    } catch {
+      resolvedStorageStatus = getStoreValue(storageStatus);
+    }
+  }
+
+  // ── Loading (zero legacy Newznab/SABnzbd loopback blockers, zero background timers) ──
+  async function loadSettings(preserveView = false) {
+    if (preserveView && loaded) {
+      refreshing = true;
+    } else {
+      loaded = false;
+    }
+    loadError = '';
+
+    try {
+      const [downloadsResult, healthResult] = await Promise.allSettled([
         systemStore.fetchDownloadSettings(),
-        systemStore.fetchIndexerSettings(),
+        systemStore.fetchSystemHealth(),
         systemStore.refreshIntegrationState(),
+        systemStore.fetchMetadataProviders(),
+        loadAuthSecurity(),
+        loadMountedDiskSpace(),
         systemStore.fetchLogs(),
         systemStore.fetchActivity(),
         fetchLibraryOverview().then((overview) => {
@@ -97,36 +162,36 @@
         systemStore.fetchFolderSourceConfig(),
         accountStore.load(),
         loadTorBoxAccount(),
-        systemStore.fetchMetadataProviders(),
-        systemStore.fetchSystemHealth(),
-        systemStore.fetchStorageStatus(),
       ]);
-      if (![downloadsOk, indexerOk, integrationsOk].every(Boolean)) {
-        loadError = 'Settings could not be loaded.';
+
+      const downloadsOk = downloadsResult.status === 'fulfilled' && downloadsResult.value;
+      const healthOk = healthResult.status === 'fulfilled' && healthResult.value;
+
+      if (!downloadsOk && !healthOk) {
+        loadError =
+          'Settings could not be loaded. Check that the Flasharr server is reachable and retry.';
         return;
       }
-      const downloads = get(downloadSettings);
+
+      const downloads = getStoreValue(downloadSettings);
       initialDownloadDir = downloads.directory;
       initialConcurrency = downloads.max_concurrent;
       initialSegments = downloads.segments_per_file;
       initialReassign = downloads.max_reassign_kib;
       initialAutoSpeedUp = downloads.auto_speed_up;
-      indexerApiKey = get(indexerSettings).api_key;
-      await Promise.all(
-        get(metadataProviders)
-          .filter((provider) => provider.configured)
-          .map((provider) => systemStore.testMetadataProvider(provider.provider)),
-      );
       loaded = true;
     } catch (error) {
-      loadError = error instanceof Error ? error.message : 'Settings could not be loaded.';
+      loadError =
+        error instanceof Error ? error.message : 'Settings could not be loaded. Retry when ready.';
+    } finally {
+      refreshing = false;
     }
   }
 
-  let integrationStatusTimer: ReturnType<typeof setInterval> | undefined;
-
   onMount(() => {
-    loadSettings();
+    systemStore.initIntegrationStatusSync();
+    void loadSettings();
+
     const unsubscribeLogs = systemLogs.subscribe((value) => {
       logs = value;
     });
@@ -134,12 +199,7 @@
       activities = value;
     });
 
-    integrationStatusTimer = setInterval(() => {
-      systemStore.fetchIntegrationStatus();
-    }, 30000);
-
     return () => {
-      if (integrationStatusTimer) clearInterval(integrationStatusTimer);
       unsubscribeLogs();
       unsubscribeActivity();
     };
@@ -162,28 +222,64 @@
 
 <div class="settings-viewport">
   <SettingsMobileTabs active={activeTab} onSelect={selectTab} />
-  {#if loadError}
+
+  <div class="settings-sync-strip" aria-label="Settings synchronization status">
+    <div class="sync-indicator">
+      <Badge variant={$isRealtimeConnected ? 'success' : 'warning'} noDot={false}>
+        {$realtimeConnectionIndicator.text}
+      </Badge>
+      <span class="sync-caption">Live updates via <code>/api/ws</code></span>
+    </div>
+    <Button
+      size="sm"
+      variant="ghost"
+      icon="refresh"
+      loading={refreshing}
+      disabled={refreshing || !loaded}
+      onclick={() => {
+        void loadSettings(true);
+      }}
+    >
+      Refresh
+    </Button>
+  </div>
+
+  {#if loadError && !loaded}
     <div class="settings-load-error" role="alert">
-      <span>{loadError}</span><Button
-        variant="ghost"
+      <span class="material-icons" aria-hidden="true">error_outline</span>
+      <span>{loadError}</span>
+      <Button
+        variant="secondary"
+        size="sm"
+        icon="refresh"
         onclick={() => {
-          loadSettings();
-        }}>Retry</Button
+          void loadSettings();
+        }}
       >
+        Retry
+      </Button>
     </div>
   {:else if !loaded}
-    <p class="settings-loading" aria-live="polite">Loading Settings…</p>
+    <div class="settings-skeleton-grid" aria-live="polite" aria-busy="true">
+      <div class="skeleton-card skeleton-wide"></div>
+      <div class="skeleton-card"></div>
+      <div class="skeleton-card"></div>
+      <span class="sr-only">Loading Settings…</span>
+    </div>
   {:else if activeTab === 'general'}
     <div
       id="settings-tabpanel-general"
-      class="settings-panel general-settings"
+      class="settings-panel general-panel"
       role="tabpanel"
       aria-labelledby="settings-tab-general"
     >
       <GeneralTab
         metadataProviders={$metadataProviders}
-        storageStatus={$storageStatus}
+        storageStatus={resolvedStorageStatus ?? $storageStatus}
         systemHealth={$systemHealth}
+        initialAuthConfig={authConfig}
+        initialApiKeySet={apiKeySet}
+        onRefresh={() => loadSettings(true)}
       />
     </div>
   {:else if activeTab === 'accounts'}
@@ -223,6 +319,15 @@
         bind:indexerApiKey
       />
     </div>
+  {:else if activeTab === 'migration'}
+    <div
+      id="settings-tabpanel-migration"
+      class="settings-panel migration-panel"
+      role="tabpanel"
+      aria-labelledby="settings-tab-migration"
+    >
+      <MigrationTab />
+    </div>
   {:else if activeTab === 'sources'}
     <div
       id="settings-tabpanel-sources"
@@ -253,50 +358,115 @@
     height: 100%;
     min-width: 0;
     overflow: hidden;
-    padding: 1rem;
+    padding: var(--cui-space-md);
     display: flex;
     flex-direction: column;
-    gap: 1rem;
-    color: var(--cui-text-primary, #f4f7fb);
+    gap: var(--cui-space-sm);
+    color: var(--cui-text-primary);
   }
 
-  .settings-loading,
+  .settings-sync-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--cui-space-sm);
+    padding: var(--cui-space-xs) var(--cui-space-md);
+    border: 1px solid var(--cui-glass-border);
+    background: color-mix(in srgb, var(--cui-surface-2) 78%, transparent);
+    flex-shrink: 0;
+  }
+
+  .sync-indicator {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--cui-space-xs);
+    min-width: 0;
+  }
+
+  .sync-caption {
+    color: var(--cui-text-tertiary);
+    font: 600 0.72rem/1.3 var(--cui-font-mono);
+    letter-spacing: 0.04em;
+  }
+
+  .sync-caption code {
+    padding: 0.1rem 0.35rem;
+    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-input-bg);
+    color: var(--cui-primary);
+    font-family: inherit;
+  }
+
   .settings-load-error {
     margin: auto;
-    color: var(--cui-text-secondary);
-    font-size: var(--cui-text-sm);
-  }
-
-  .settings-load-error {
+    max-width: 640px;
+    padding: var(--cui-space-md) var(--cui-space-lg);
+    border: 1px solid color-mix(in srgb, var(--cui-danger) 42%, var(--cui-glass-border));
+    background: color-mix(in srgb, var(--cui-danger) 10%, var(--cui-surface-1));
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--cui-space-sm);
     color: var(--cui-danger);
+    font-size: var(--cui-text-sm);
+  }
+
+  .settings-skeleton-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--cui-space-md);
+    max-width: 1220px;
+    width: 100%;
+    margin: 0 auto;
+    flex: 1;
+    align-content: start;
+  }
+
+  .skeleton-card {
+    min-height: 220px;
+    border: 1px solid var(--cui-glass-border);
+    background: linear-gradient(
+      110deg,
+      var(--cui-surface-1) 20%,
+      color-mix(in srgb, var(--cui-primary) 5%, var(--cui-surface-2)) 50%,
+      var(--cui-surface-1) 80%
+    );
+  }
+
+  .skeleton-wide {
+    grid-column: 1 / -1;
+    min-height: 190px;
   }
 
   .settings-panel {
     flex: 1;
     min-height: 0;
     overflow: auto;
-    animation: slideUp 0.22s ease-out;
+    animation: slideUp var(--cui-duration-base) var(--cui-ease-out);
+  }
+
+  .general-panel,
+  .migration-panel {
+    padding-bottom: var(--cui-space-md);
   }
 
   .account-settings {
-    padding: 0.75rem;
+    padding: var(--cui-space-xs);
     box-sizing: border-box;
   }
 
   .download-grid {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 1rem;
+    gap: var(--cui-space-md);
     overflow: hidden;
   }
 
   .integrations-panel {
     display: flex;
-    align-items: center;
-    overflow: hidden;
+    align-items: flex-start;
+    overflow: auto;
   }
 
   .sources-panel {
@@ -315,10 +485,22 @@
     width: 100%;
   }
 
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
   @keyframes slideUp {
     from {
       opacity: 0;
-      transform: translateY(8px);
+      transform: translateY(6px);
     }
     to {
       opacity: 1;
@@ -343,6 +525,9 @@
       flex: none;
       overflow: visible;
     }
+    .settings-skeleton-grid {
+      grid-template-columns: 1fr;
+    }
     .integrations-panel :global(.integration-grid) {
       height: auto;
     }
@@ -353,8 +538,11 @@
 
   @media (max-width: 767px) {
     .settings-viewport {
-      gap: 0.65rem;
-      padding: 0.65rem;
+      gap: var(--cui-space-xs);
+      padding: var(--cui-space-sm);
+    }
+    .settings-sync-strip {
+      padding: var(--cui-space-xs) var(--cui-space-sm);
     }
     .settings-panel {
       width: 100%;
