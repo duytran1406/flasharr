@@ -8,12 +8,31 @@ use flasharr_core::{
     ports::{FileOps, LinkKind},
 };
 
-use super::fs_sync as sync;
+use super::{fs_sync as sync, unpack};
 
 /// File operations over `std::fs`, each run on a blocking thread so no call
 /// holds up the async runtime.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct RealFileOps;
+
+/// Alias for [`RealFileOps`].
+pub type LocalFileOps = RealFileOps;
+
+impl RealFileOps {
+    /// Explicitly unpacks any `.zip` or stored RAR4/RAR5 archives inside `folder`
+    /// into `<folder>/.unpacked/`.
+    pub async fn unpack_dir(&self, folder: &Path) -> Result<unpack::UnpackReport, CoreError> {
+        let folder = folder.to_path_buf();
+        blocking(move || unpack::unpack_archives_in_dir(&folder).map_err(CoreError::from)).await
+    }
+}
+
+fn list_files_with_unpack(folder: &Path) -> Result<Vec<(PathBuf, u64)>, CoreError> {
+    unpack::auto_unpack_tree(folder);
+    let mut entries = sync::list_files(folder)?;
+    entries.retain(|(path, _)| !unpack::should_hide_from_listing(path));
+    Ok(entries)
+}
 
 async fn blocking<T, F>(work: F) -> Result<T, CoreError>
 where
@@ -69,7 +88,7 @@ impl FileOps for RealFileOps {
 
     async fn list_files(&self, folder: &Path) -> Result<Vec<(PathBuf, u64)>, CoreError> {
         let folder = folder.to_path_buf();
-        blocking(move || sync::list_files(&folder)).await
+        blocking(move || list_files_with_unpack(&folder)).await
     }
 }
 
