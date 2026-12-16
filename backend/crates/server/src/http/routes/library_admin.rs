@@ -36,7 +36,7 @@ fn kind_name(kind: LibraryKind) -> &'static str {
 }
 
 fn all_admins(state: &AppState) -> Result<Vec<Arc<dyn LibraryAdmin>>, ApiError> {
-    let admins = state.config()?.registry.library_admins();
+    let admins = state.all_library_admins();
     if admins.is_empty() {
         return Err(ApiError::new(
             ErrorCode::Unavailable,

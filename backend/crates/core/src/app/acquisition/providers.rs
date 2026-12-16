@@ -35,10 +35,12 @@ pub trait Providers: Send + Sync {
     }
 }
 
-/// Providers from the plugin registry, plus clients that are not plugins.
+/// Providers from the plugin registry, plus built-in fallback resolvers and
+/// clients that are not plugins.
 pub struct RegistryProviders {
     registry: Arc<Registry>,
     fixed_clients: Vec<Arc<dyn DownloadClient>>,
+    fallback_resolvers: Vec<Arc<dyn LinkResolver>>,
 }
 
 impl RegistryProviders {
@@ -48,18 +50,50 @@ impl RegistryProviders {
         Self {
             registry,
             fixed_clients,
+            fallback_resolvers: Vec::new(),
         }
+    }
+
+    /// Appends built-in zero-config link resolvers after configured registry
+    /// resolvers so user-configured host/debrid instances always win first.
+    #[must_use]
+    pub fn with_fallback_resolvers(mut self, resolvers: Vec<Arc<dyn LinkResolver>>) -> Self {
+        self.fallback_resolvers = resolvers;
+        self
     }
 }
 
 impl Providers for RegistryProviders {
     fn resolvers(&self) -> Vec<Arc<dyn LinkResolver>> {
-        self.registry.link_resolvers()
+        let mut resolvers = self.registry.link_resolvers();
+        resolvers.extend(self.fallback_resolvers.iter().cloned());
+        resolvers
     }
 
     fn clients(&self) -> Vec<Arc<dyn DownloadClient>> {
         let mut clients = self.fixed_clients.clone();
         clients.extend(self.registry.download_clients());
         clients
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{FakeLinkResolver, InMemoryPluginInstanceRepo, InMemorySecretStore};
+
+    #[test]
+    fn fallback_resolvers_follow_registry_resolvers() {
+        let registry = Arc::new(Registry::new(
+            Vec::new(),
+            Arc::new(InMemoryPluginInstanceRepo::new()),
+            Arc::new(InMemorySecretStore::new()),
+        ));
+        let fallback_id = crate::domain::ids::ProviderId::new("http_host").unwrap();
+        let fallback = Arc::new(FakeLinkResolver::new(fallback_id.clone()));
+        let providers = RegistryProviders::new(registry, Vec::new())
+            .with_fallback_resolvers(vec![fallback as Arc<dyn LinkResolver>]);
+        assert_eq!(providers.resolvers().len(), 1);
+        assert!(providers.resolver(&fallback_id).is_some());
     }
 }

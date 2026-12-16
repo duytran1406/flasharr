@@ -31,7 +31,7 @@ fn one_admin(
     state: &AppState,
     library: Option<&str>,
 ) -> Result<std::sync::Arc<dyn flasharr_core::ports::LibraryAdmin>, ApiError> {
-    let admins = state.config()?.registry.library_admins();
+    let admins = state.all_library_admins();
     let Some(name) = library else {
         return admins.into_iter().next().ok_or_else(|| {
             ApiError::new(

@@ -29,5 +29,5 @@ pub mod settings;
 pub mod source;
 pub mod streams;
 
-pub use descriptor::{descriptor, StremioFactory};
+pub use descriptor::{descriptor, descriptor_with_library, StremioFactory};
 pub use settings::{AddonLimiter, PLUGIN};

@@ -70,9 +70,13 @@ pub struct AppState {
     pub searches: Option<Arc<SearchService>>,
     /// The running searches and the topics the sockets watch.
     pub search_runs: Arc<SearchRuns>,
-    /// The library service: what Sonarr and Radarr hold, marked with in-flight
-    /// acquisitions. `None` only in tests that do not need it.
+    /// The library service: what embedded Radarr-lite and Sonarr-lite hold,
+    /// marked with in-flight acquisitions. `None` only in tests that do not need it.
     pub library: Option<Arc<flasharr_core::app::library::LibraryService>>,
+    /// Built-in zero-config library managers (`Radarr` + `Sonarr`).
+    pub library_managers: Arc<Vec<Arc<dyn flasharr_core::ports::LibraryManager>>>,
+    /// Built-in zero-config library admins (`Radarr` + `Sonarr`).
+    pub library_admins: Arc<Vec<Arc<dyn flasharr_core::ports::LibraryAdmin>>>,
     /// The discovery service: browse media with library state. `None` only in
     /// tests that do not need it.
     pub discovery: Option<Arc<flasharr_core::app::discovery::DiscoveryService>>,
@@ -102,6 +106,8 @@ impl AppState {
             searches: None,
             search_runs: Arc::new(SearchRuns::default()),
             library: None,
+            library_managers: Arc::new(Vec::new()),
+            library_admins: Arc::new(Vec::new()),
             discovery: None,
             subtitles: None,
             log_buffer: Arc::clone(LogBuffer::global()),
@@ -187,6 +193,26 @@ impl AppState {
         self
     }
 
+    /// Attaches the built-in zero-config library managers (`Radarr` + `Sonarr`).
+    #[must_use]
+    pub fn with_library_managers(
+        mut self,
+        managers: Vec<Arc<dyn flasharr_core::ports::LibraryManager>>,
+    ) -> Self {
+        self.library_managers = Arc::new(managers);
+        self
+    }
+
+    /// Attaches the built-in zero-config library admins (`Radarr` + `Sonarr`).
+    #[must_use]
+    pub fn with_library_admins(
+        mut self,
+        admins: Vec<Arc<dyn flasharr_core::ports::LibraryAdmin>>,
+    ) -> Self {
+        self.library_admins = Arc::new(admins);
+        self
+    }
+
     /// Attaches the discovery service (M7-1).
     pub fn with_discovery(
         mut self,
@@ -253,6 +279,36 @@ impl AppState {
         })
     }
 
+    /// Every available library manager: built-in embedded managers first, plus
+    /// any live registry managers for kinds not already covered.
+    pub fn all_library_managers(&self) -> Vec<Arc<dyn flasharr_core::ports::LibraryManager>> {
+        let mut out: Vec<Arc<dyn flasharr_core::ports::LibraryManager>> =
+            (*self.library_managers).clone();
+        if let Some(config) = &self.config {
+            for manager in config.registry.library_managers() {
+                if !out.iter().any(|existing| existing.kind() == manager.kind()) {
+                    out.push(manager);
+                }
+            }
+        }
+        out
+    }
+
+    /// Every available library admin: built-in embedded admins first, plus any
+    /// live registry admins for kinds not already covered.
+    pub fn all_library_admins(&self) -> Vec<Arc<dyn flasharr_core::ports::LibraryAdmin>> {
+        let mut out: Vec<Arc<dyn flasharr_core::ports::LibraryAdmin>> =
+            (*self.library_admins).clone();
+        if let Some(config) = &self.config {
+            for admin in config.registry.library_admins() {
+                if !out.iter().any(|existing| existing.kind() == admin.kind()) {
+                    out.push(admin);
+                }
+            }
+        }
+        out
+    }
+
     /// The library manager for one kind, for the write routes (ADR 0013).
     ///
     /// `None` when this build has no instance of that kind; the caller turns
@@ -261,10 +317,7 @@ impl AppState {
         &self,
         kind: flasharr_core::ports::LibraryKind,
     ) -> Option<Arc<dyn flasharr_core::ports::LibraryManager>> {
-        self.config
-            .as_ref()?
-            .registry
-            .library_managers()
+        self.all_library_managers()
             .into_iter()
             .find(|manager| manager.kind() == kind)
     }
@@ -274,10 +327,7 @@ impl AppState {
         &self,
         kind: flasharr_core::ports::LibraryKind,
     ) -> Option<Arc<dyn flasharr_core::ports::LibraryAdmin>> {
-        self.config
-            .as_ref()?
-            .registry
-            .library_admins()
+        self.all_library_admins()
             .into_iter()
             .find(|admin| admin.kind() == kind)
     }

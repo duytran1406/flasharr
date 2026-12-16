@@ -21,7 +21,7 @@ use flasharr_core::{
 };
 
 use super::{
-    library::NoEpisodeLibrary,
+    library::{EpisodeLibrary, NoEpisodeLibrary},
     manifest::Manifest,
     settings::{
         addon_config_from_settings, AddonLimiter, ID_PREFIXES_SETTING, INSTALL_URL_SECRET, PLUGIN,
@@ -30,8 +30,14 @@ use super::{
     source::StremioSource,
 };
 
-/// The descriptor registered in the server's wiring.
+/// The descriptor registered in the server's wiring when no episode library is bound.
 pub fn descriptor() -> PluginDescriptor {
+    descriptor_with_library(Arc::new(NoEpisodeLibrary))
+}
+
+/// The descriptor bound to an [`EpisodeLibrary`] (such as the embedded series
+/// `EmbeddedLibraryManager`) so season searches skip already-imported episodes.
+pub fn descriptor_with_library(library: Arc<dyn EpisodeLibrary>) -> PluginDescriptor {
     PluginDescriptor {
         plugin: PLUGIN,
         name: "Stremio",
@@ -80,6 +86,7 @@ pub fn descriptor() -> PluginDescriptor {
         ],
         factory: Arc::new(StremioFactory {
             limiter: Arc::new(AddonLimiter::new()),
+            library,
         }),
     }
 }
@@ -88,6 +95,8 @@ pub fn descriptor() -> PluginDescriptor {
 pub struct StremioFactory {
     /// Per-add-on semaphores, shared by every instance this factory builds.
     pub limiter: Arc<AddonLimiter>,
+    /// Owned-episode lookup for season searches (`B-SRCH-25`).
+    pub library: Arc<dyn EpisodeLibrary>,
 }
 
 impl PluginFactory for StremioFactory {
@@ -117,7 +126,7 @@ impl PluginFactory for StremioFactory {
             install_url,
             manifest,
             semaphore,
-            Arc::new(NoEpisodeLibrary),
+            Arc::clone(&self.library),
         ));
 
         let mut instance = PluginInstance::health_only(Arc::new(AddonHealth {

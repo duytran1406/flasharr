@@ -159,6 +159,20 @@ check_frontend_fetch() {
   done
 }
 
+# Rule 7: hard-deleted legacy monolith, external *arr adapter, and loopback emulation stay deleted.
+check_deleted_subsystems() {
+  local rel
+  for rel in \
+    "backend-legacy" \
+    "backend/crates/providers/src/arr" \
+    "backend/crates/server/src/emulation" \
+    "backend/crates/server/src/http/routes/library.rs"; do
+    if [ -e "$ROOT/$rel" ]; then
+      fail deleted-subsystem "$rel was hard-deleted in M4 and must not return"
+    fi
+  done
+}
+
 write_allowlists() {
   local file rel lines count
   mkdir -p "$ALLOW_DIR"
@@ -195,6 +209,7 @@ check_core_deps
 check_provider_imports
 check_no_legacy
 check_frontend_fetch
+check_deleted_subsystems
 
 if [ "$failures" -gt 0 ]; then
   echo "architecture check: $failures failure(s), $warnings allowlisted frontend offender(s)"

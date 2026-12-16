@@ -2,8 +2,13 @@
 //! HTTP layer. Later tasks construct their services here; a new plugin adds one
 //! registration line in [`plugin_descriptors`].
 
-use std::{path::Path, sync::Arc, time::Duration};
+use std::{
+    path::Path,
+    sync::{Arc, OnceLock, Weak},
+    time::Duration,
+};
 
+use async_trait::async_trait;
 use axum::Router;
 use flasharr_core::{
     app::{
@@ -11,25 +16,37 @@ use flasharr_core::{
             AcquisitionService, PipelineConfig, PipelineParts, RegistryProviders, Supervisor,
         },
         auth::{AuthPorts, AuthService, SessionPolicy},
+        embedded_arr::{store_port::EmbeddedCatalogStore, EmbeddedLibraryManager},
         events::EventBus,
         import::Placement,
         plugins::{HealthMonitor, PluginDescriptor, PluginService, PluginServiceParts},
         registry::Registry,
-        settings::{LibrarySettings, SettingsService},
+        settings::{LibrarySettings, SettingsSection, SettingsService},
     },
     domain::{
+        event::DomainEvent,
         ids::{ClientId, ProviderId},
+        media::{ExternalIds, MediaKind, MediaRef},
         CoreError,
     },
-    ports::{AcquisitionRepo, Clock, DownloadClient, PluginInstanceRepo, SecretStore},
+    ports::{
+        AcquisitionRepo, Clock, DiscoverQuery, DownloadClient, FileOps, LibraryAdmin, LibraryKind,
+        LibraryManager, LinkResolver, MediaDetails, MediaSummary, MetadataProvider, Page,
+        PluginInstanceRepo, SeasonDetails, SecretStore,
+    },
 };
 use flasharr_engine::{follow_settings, DownloadSettings, Engine, EngineConfig, ResolverLookup};
-use flasharr_providers::fshare::folders::sync::SyncService;
-use flasharr_store::{
-    SecretKey, SqliteAcquisitionRepo, SqliteCatalogIndex, SqliteCatalogSourceRepo,
-    SqliteMetadataCache, SqlitePluginInstanceRepo, SqliteSecretStore, SqliteSessionRepo,
-    SqliteSettingsRepo, SqliteUserRepo, Store,
+use flasharr_providers::{
+    fshare::folders::sync::SyncService, http_host::HttpHostResolver,
+    stremio::library::EpisodeLibrary,
 };
+use flasharr_store::{
+    embedded_library::CatalogMediaKind, SecretKey, SqliteAcquisitionRepo, SqliteCatalogIndex,
+    SqliteCatalogSourceRepo, SqliteEmbeddedLibraryRepo, SqliteMetadataCache,
+    SqlitePluginInstanceRepo, SqliteSecretStore, SqliteSessionRepo, SqliteSettingsRepo,
+    SqliteUserRepo, Store,
+};
+use tokio_util::sync::CancellationToken;
 
 use super::{
     demo_plugin,
@@ -60,6 +77,202 @@ pub struct App {
     pub supervisor: TaskSupervisor,
 }
 
+struct EmbeddedLibraries {
+    repo: Arc<SqliteEmbeddedLibraryRepo>,
+    movies: Arc<EmbeddedLibraryManager>,
+    series: Arc<EmbeddedLibraryManager>,
+}
+
+impl EmbeddedLibraries {
+    fn managers(&self) -> Vec<Arc<dyn LibraryManager>> {
+        vec![
+            Arc::clone(&self.movies) as Arc<dyn LibraryManager>,
+            Arc::clone(&self.series) as Arc<dyn LibraryManager>,
+        ]
+    }
+
+    fn admins(&self) -> Vec<Arc<dyn LibraryAdmin>> {
+        vec![
+            Arc::clone(&self.movies) as Arc<dyn LibraryAdmin>,
+            Arc::clone(&self.series) as Arc<dyn LibraryAdmin>,
+        ]
+    }
+}
+
+/// Bridges [`EmbeddedLibraryManager`] onto live [`Registry`] metadata providers
+/// (`TMDB`, `TVDB`) via a `Weak` reference so instances configured after boot
+/// enrich titles immediately without reference cycles.
+#[derive(Default)]
+struct RegistryMetadataBridge {
+    registry: OnceLock<Weak<Registry>>,
+}
+
+impl RegistryMetadataBridge {
+    fn bind(&self, registry: &Arc<Registry>) {
+        let _ = self.registry.set(Arc::downgrade(registry));
+    }
+
+    fn providers(&self) -> Vec<Arc<dyn MetadataProvider>> {
+        self.registry
+            .get()
+            .and_then(Weak::upgrade)
+            .map(|reg| reg.metadata_providers())
+            .unwrap_or_default()
+    }
+}
+
+#[async_trait]
+impl MetadataProvider for RegistryMetadataBridge {
+    async fn details(&self, media: &MediaRef) -> Result<MediaDetails, CoreError> {
+        let mut last_err = None;
+        for provider in self.providers() {
+            match provider.details(media).await {
+                Ok(details) => return Ok(details),
+                Err(err) => last_err = Some(err),
+            }
+        }
+        Err(last_err
+            .unwrap_or_else(|| CoreError::unavailable("No metadata provider is configured.")))
+    }
+
+    async fn discover(&self, query: &DiscoverQuery) -> Result<Page<MediaSummary>, CoreError> {
+        let mut last_err = None;
+        for provider in self.providers() {
+            match provider.discover(query).await {
+                Ok(page) => return Ok(page),
+                Err(err) => last_err = Some(err),
+            }
+        }
+        Err(last_err
+            .unwrap_or_else(|| CoreError::unavailable("No metadata provider is configured.")))
+    }
+
+    async fn resolve_ids(
+        &self,
+        kind: MediaKind,
+        ids: &ExternalIds,
+    ) -> Result<ExternalIds, CoreError> {
+        let mut merged = ids.clone();
+        for provider in self.providers() {
+            if let Ok(resolved) = provider.resolve_ids(kind, &merged).await {
+                if merged.tmdb.is_none() {
+                    merged.tmdb = resolved.tmdb;
+                }
+                if merged.tvdb.is_none() {
+                    merged.tvdb = resolved.tvdb;
+                }
+                if merged.imdb.is_none() {
+                    merged.imdb = resolved.imdb;
+                }
+            }
+        }
+        Ok(merged)
+    }
+
+    async fn season_details(
+        &self,
+        media: &MediaRef,
+        season: u32,
+    ) -> Result<SeasonDetails, CoreError> {
+        let mut last_err = None;
+        for provider in self.providers() {
+            match provider.season_details(media, season).await {
+                Ok(season_info) => return Ok(season_info),
+                Err(err) => last_err = Some(err),
+            }
+        }
+        Err(last_err
+            .unwrap_or_else(|| CoreError::unavailable("No metadata provider is configured.")))
+    }
+}
+
+fn build_embedded_libraries(
+    store: &Store,
+    acquisitions: Arc<dyn AcquisitionRepo>,
+    metadata: Arc<RegistryMetadataBridge>,
+) -> EmbeddedLibraries {
+    let repo = Arc::new(SqliteEmbeddedLibraryRepo::new(store.clone()));
+    let catalog_store = Arc::clone(&repo) as Arc<dyn EmbeddedCatalogStore>;
+    let files: Arc<dyn FileOps> = Arc::new(RealFileOps);
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let meta = metadata as Arc<dyn MetadataProvider>;
+
+    let movies = Arc::new(
+        EmbeddedLibraryManager::new(
+            LibraryKind::Radarr,
+            Arc::clone(&catalog_store),
+            Arc::clone(&files),
+        )
+        .with_clock(Arc::clone(&clock))
+        .with_acquisitions(Arc::clone(&acquisitions))
+        .with_metadata(Arc::clone(&meta)),
+    );
+    let series = Arc::new(
+        EmbeddedLibraryManager::new(LibraryKind::Sonarr, catalog_store, files)
+            .with_clock(clock)
+            .with_acquisitions(acquisitions)
+            .with_metadata(meta),
+    );
+    EmbeddedLibraries {
+        repo,
+        movies,
+        series,
+    }
+}
+
+async fn seed_root_folders(repo: &SqliteEmbeddedLibraryRepo, settings: &LibrarySettings) {
+    let movies_root = settings.movies_root.trim();
+    if !movies_root.is_empty() {
+        if let Err(error) = repo
+            .add_root_folder(CatalogMediaKind::Movie, movies_root)
+            .await
+        {
+            tracing::warn!(%error, path = movies_root, "could not auto-seed movies root folder");
+        }
+    }
+    let series_root = settings.series_root.trim();
+    if !series_root.is_empty() {
+        if let Err(error) = repo
+            .add_root_folder(CatalogMediaKind::Series, series_root)
+            .await
+        {
+            tracing::warn!(%error, path = series_root, "could not auto-seed series root folder");
+        }
+    }
+}
+
+async fn follow_library_roots(
+    repo: Arc<SqliteEmbeddedLibraryRepo>,
+    settings: Arc<SettingsService>,
+    bus: Arc<EventBus>,
+    token: CancellationToken,
+) {
+    let mut rx = bus.receiver();
+    loop {
+        tokio::select! {
+            () = token.cancelled() => return,
+            received = rx.recv() => match received {
+                Ok(envelope) => {
+                    if matches!(
+                        &envelope.event,
+                        DomainEvent::SettingsChanged { section } if section == LibrarySettings::NAME
+                    ) {
+                        if let Ok(current) = settings.get::<LibrarySettings>().await {
+                            seed_root_folders(&repo, &current).await;
+                        }
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                    if let Ok(current) = settings.get::<LibrarySettings>().await {
+                        seed_root_folders(&repo, &current).await;
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+            }
+        }
+    }
+}
+
 /// Builds the application from its configuration: opens the database in the
 /// data directory once, loads the secret key, builds the services and starts the
 /// background tasks.
@@ -67,10 +280,42 @@ pub async fn build(config: &ServerConfig) -> Result<App, CoreError> {
     let supervisor = TaskSupervisor::new();
     let store = Store::open(&config.data_dir).await?;
     let key = SecretKey::load(&config.data_dir)?;
-    let services = Arc::new(config_services_on(store.clone(), key.clone(), demo_enabled()).await?);
+    let acq_repo: Arc<dyn AcquisitionRepo> = Arc::new(SqliteAcquisitionRepo::new(store.clone()));
+    let meta_bridge = Arc::new(RegistryMetadataBridge::default());
+    let embedded =
+        build_embedded_libraries(&store, Arc::clone(&acq_repo), Arc::clone(&meta_bridge));
+    let services = Arc::new(
+        config_services_with_episode_library(
+            store.clone(),
+            key.clone(),
+            demo_enabled(),
+            Some(Arc::clone(&embedded.series) as Arc<dyn EpisodeLibrary>),
+        )
+        .await?,
+    );
+    meta_bridge.bind(&services.registry);
+    if let Ok(lib_settings) = services.settings.get::<LibrarySettings>().await {
+        seed_root_folders(&embedded.repo, &lib_settings).await;
+    }
+
     start_health_checks(&supervisor, Arc::clone(&services.health));
-    let engine = start_engine(&supervisor, &services).await?;
-    let acquisitions = start_acquisitions(&supervisor, &store, &services, engine);
+    let direct_http: Arc<dyn LinkResolver> = Arc::new(HttpHostResolver::direct_default());
+    let engine = start_engine(
+        &supervisor,
+        &services,
+        Arc::clone(&embedded.repo),
+        Arc::clone(&direct_http),
+    )
+    .await?;
+    let built_in_managers = embedded.managers();
+    let acquisitions = start_acquisitions(
+        &supervisor,
+        Arc::clone(&acq_repo),
+        &services,
+        engine,
+        built_in_managers.clone(),
+        direct_http,
+    );
     let auth = Arc::new(build_auth(&store, key));
     let client_options = ClientOptions {
         trusted_proxies: config.trusted_proxies.clone(),
@@ -78,44 +323,9 @@ pub async fn build(config: &ServerConfig) -> Result<App, CoreError> {
     };
     let sessions = Arc::new(AuthSessions(Arc::clone(&auth)));
     let catalog = start_catalog(&supervisor, &store)?;
-    let searches = Arc::new(
-        flasharr_core::app::search::SearchService::new(
-            vec![Arc::new(
-                flasharr_providers::fshare::search::FshareSearch::new(
-                    flasharr_core::domain::ids::SourceId::new("fshare-catalog")?,
-                    catalog.index.clone(),
-                ),
-            )],
-            Vec::new(),
-            Arc::clone(&services.bus),
-            Arc::new(RandomIds),
-        )
-        .with_registry(Arc::clone(&services.registry)),
-    );
-    // M5-5: the library API reads through the same managers import uses.
-    // Always built and reading the registry live, so an instance configured
-    // after boot shows up without a restart (adr/0007).
-    let library = Arc::new(
-        flasharr_core::app::library::LibraryService::new(
-            flasharr_core::app::library::LibraryParts {
-                libraries: Vec::new(),
-                acquisitions: Arc::new(SqliteAcquisitionRepo::new(store.clone())),
-                clock: Arc::new(SystemClock),
-            },
-        )
-        .with_registry(Arc::clone(&services.registry)),
-    );
-    // M7-1: the discovery API browses metadata with library state merged in.
-    let discovery = Arc::new(
-        flasharr_core::app::discovery::DiscoveryService::new(
-            flasharr_core::app::discovery::DiscoveryParts {
-                metadata: Vec::new(),
-                libraries: Vec::new(),
-                acquisitions: Arc::new(SqliteAcquisitionRepo::new(store.clone())),
-            },
-        )
-        .with_registry(Arc::clone(&services.registry)),
-    );
+    let searches = build_search_service(&catalog, &services);
+    let (library, discovery) =
+        build_library_and_discovery(built_in_managers.clone(), acq_repo, &services);
     let state = AppState::new(sessions, capabilities())
         .with_config(services)
         .with_auth(auth, client_options)
@@ -123,6 +333,8 @@ pub async fn build(config: &ServerConfig) -> Result<App, CoreError> {
         .with_catalog(catalog)
         .with_searches(searches)
         .with_library(library)
+        .with_library_managers(built_in_managers)
+        .with_library_admins(embedded.admins())
         .with_discovery(discovery)
         .with_tasks(supervisor.clone())
         .with_ws(WsSettings {
@@ -137,6 +349,61 @@ pub async fn build(config: &ServerConfig) -> Result<App, CoreError> {
         router: http::router(state, &router_options),
         supervisor,
     })
+}
+
+fn build_library_and_discovery(
+    libraries: Vec<Arc<dyn LibraryManager>>,
+    acquisitions: Arc<dyn AcquisitionRepo>,
+    services: &Arc<ConfigServices>,
+) -> (
+    Arc<flasharr_core::app::library::LibraryService>,
+    Arc<flasharr_core::app::discovery::DiscoveryService>,
+) {
+    let library = Arc::new(
+        flasharr_core::app::library::LibraryService::new(
+            flasharr_core::app::library::LibraryParts {
+                libraries: libraries.clone(),
+                acquisitions: Arc::clone(&acquisitions),
+                clock: Arc::new(SystemClock),
+            },
+        )
+        .with_registry(Arc::clone(&services.registry)),
+    );
+    let discovery = Arc::new(
+        flasharr_core::app::discovery::DiscoveryService::new(
+            flasharr_core::app::discovery::DiscoveryParts {
+                metadata: Vec::new(),
+                libraries,
+                acquisitions,
+            },
+        )
+        .with_registry(Arc::clone(&services.registry)),
+    );
+    (library, discovery)
+}
+
+fn build_search_service(
+    catalog: &Arc<CatalogServices>,
+    services: &Arc<ConfigServices>,
+) -> Arc<flasharr_core::app::search::SearchService> {
+    let mut fixed_sources = Vec::new();
+    if let Ok(source_id) = flasharr_core::domain::ids::SourceId::new("fshare-catalog") {
+        fixed_sources.push(
+            Arc::new(flasharr_providers::fshare::search::FshareSearch::new(
+                source_id,
+                catalog.index.clone(),
+            )) as Arc<dyn flasharr_core::ports::SearchSource>,
+        );
+    }
+    Arc::new(
+        flasharr_core::app::search::SearchService::new(
+            fixed_sources,
+            Vec::new(),
+            Arc::clone(&services.bus),
+            Arc::new(RandomIds),
+        )
+        .with_registry(Arc::clone(&services.registry)),
+    )
 }
 
 /// Settings, plugins and their health over a new store in `data_dir`. For tests.
@@ -154,6 +421,28 @@ pub async fn config_services_on(
     key: SecretKey,
     demo_plugin: bool,
 ) -> Result<ConfigServices, CoreError> {
+    let embedded_repo =
+        Arc::new(SqliteEmbeddedLibraryRepo::new(store.clone())) as Arc<dyn EmbeddedCatalogStore>;
+    let series = Arc::new(EmbeddedLibraryManager::new(
+        LibraryKind::Sonarr,
+        embedded_repo,
+        Arc::new(RealFileOps),
+    ));
+    config_services_with_episode_library(
+        store,
+        key,
+        demo_plugin,
+        Some(series as Arc<dyn EpisodeLibrary>),
+    )
+    .await
+}
+
+async fn config_services_with_episode_library(
+    store: Store,
+    key: SecretKey,
+    demo_plugin: bool,
+    episode_library: Option<Arc<dyn EpisodeLibrary>>,
+) -> Result<ConfigServices, CoreError> {
     let bus = Arc::new(EventBus::new(EVENT_RING_CAPACITY, EVENT_CHANNEL_CAPACITY));
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let repo: Arc<dyn PluginInstanceRepo> = Arc::new(SqlitePluginInstanceRepo::new(store.clone()));
@@ -165,9 +454,9 @@ pub async fn config_services_on(
     .with_section::<DownloadSettings>()
     .with_section::<LibrarySettings>();
     let metadata_cache: Arc<dyn flasharr_core::ports::MetadataCache> =
-        Arc::new(SqliteMetadataCache::new(store.clone()));
+        Arc::new(SqliteMetadataCache::new(store));
     let registry = Arc::new(Registry::new(
-        plugin_descriptors(demo_plugin, metadata_cache),
+        plugin_descriptors(demo_plugin, metadata_cache, episode_library),
         Arc::clone(&repo),
         Arc::clone(&secrets),
     ));
@@ -197,12 +486,14 @@ pub async fn config_services_on(
 }
 
 /// The download engine (task M2-3). Links are refreshed through the registry's
-/// resolvers; its settings follow the `downloads` section; its progress ticker
-/// and settings follower run under the supervisor. Routes arrive with M2-7.
-///
+/// resolvers (falling back to the built-in zero-config direct HTTP resolver);
+/// its settings follow the `downloads` section; its progress ticker and
+/// settings follower run under the supervisor.
 async fn start_engine(
     supervisor: &TaskSupervisor,
     services: &ConfigServices,
+    embedded_repo: Arc<SqliteEmbeddedLibraryRepo>,
+    direct_http: Arc<dyn LinkResolver>,
 ) -> Result<Arc<Engine>, CoreError> {
     let registry = Arc::clone(&services.registry);
     let lookup: ResolverLookup = Arc::new(move |id: &ProviderId| {
@@ -210,11 +501,9 @@ async fn start_engine(
             .link_resolvers()
             .into_iter()
             .find(|resolver| &resolver.id() == id)
+            .or_else(|| (&direct_http.id() == id).then(|| Arc::clone(&direct_http)))
     });
     let engine = Engine::new(ClientId::new("engine")?, EngineConfig::default(), lookup)?;
-    // The embedded BitTorrent engine (ADR-0018): one session per process,
-    // started under the task supervisor, stopped with it. Its handle hangs
-    // off the engine's run context for torrent jobs.
     let bt_root = std::path::PathBuf::from(
         services
             .settings
@@ -224,17 +513,13 @@ async fn start_engine(
             .unwrap_or_else(|_| "/appData/downloads".to_owned()),
     );
     let engine_for_bt = Arc::clone(&engine);
-    let bt_root_for_task = bt_root.clone();
     supervisor.spawn("engine-bittorrent", move |token| async move {
-        // The session's cancellation token IS the supervisor's token, so a
-        // shutdown kills the session and this task together.
-        match flasharr_engine::bt::Bt::start(bt_root_for_task, token.clone()).await {
+        match flasharr_engine::bt::Bt::start(bt_root, token.clone()).await {
             Ok(bt) => {
-                *(engine_for_bt.set_bt()
+                *(engine_for_bt
+                    .set_bt()
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)) = Some(Arc::new(bt));
-                // Park until shutdown cancels the token; the session stops
-                // with it.
                 token.cancelled().await;
             }
             Err(error) => {
@@ -254,47 +539,54 @@ async fn start_engine(
         Arc::clone(&services.bus),
     );
     supervisor.spawn("engine-settings", move |token| async move {
-        follow_settings(follower, settings, bus, token).await;
+        let engine_fut = follow_settings(
+            follower,
+            Arc::clone(&settings),
+            Arc::clone(&bus),
+            token.clone(),
+        );
+        let roots_fut = follow_library_roots(embedded_repo, settings, bus, token);
+        tokio::join!(engine_fut, roots_fut);
         Ok(())
     });
 
     Ok(engine)
 }
 
-/// The acquisition pipeline (task M2-5): the service the HTTP layer will call
-/// (routes arrive with M2-7) and the supervisor loop that drives acquisitions,
-/// started under the task supervisor and stopped with it. The engine is held by
-/// the pipeline's provider lookup. Placement moves or links finished files into
-/// the library roots from the `library` settings; with no roots set they stay
-/// in the download folder.
+/// The acquisition pipeline (task M2-5): wired with the built-in direct HTTP
+/// fallback resolver and always-active [`ImportService`] backed by the two
+/// embedded `Radarr` + `Sonarr` library managers.
 fn start_acquisitions(
     tasks: &TaskSupervisor,
-    store: &Store,
+    repo: Arc<dyn AcquisitionRepo>,
     services: &ConfigServices,
     engine: Arc<Engine>,
+    mut libraries: Vec<Arc<dyn LibraryManager>>,
+    direct_http: Arc<dyn LinkResolver>,
 ) -> Arc<AcquisitionService> {
-    let repo: Arc<dyn AcquisitionRepo> = Arc::new(SqliteAcquisitionRepo::new(store.clone()));
     let providers = RegistryProviders::new(
         Arc::clone(&services.registry),
         vec![engine as Arc<dyn DownloadClient>],
-    );
-    // Every configured manager, so a movie goes to Radarr and a series to
-    // Sonarr even when both are set up.
-    let libraries = services.registry.library_managers();
-    let import = if libraries.is_empty() {
-        None
-    } else {
-        Some(Arc::new(
-            flasharr_core::app::import::service::ImportService::new(
-                flasharr_core::app::import::service::ImportParts {
-                    repo: Arc::clone(&repo),
-                    libraries,
-                    clock: Arc::new(SystemClock),
-                    bus: Arc::clone(&services.bus),
-                },
-            ),
-        ))
-    };
+    )
+    .with_fallback_resolvers(vec![direct_http]);
+    for reg_lib in services.registry.library_managers() {
+        if !libraries
+            .iter()
+            .any(|existing| existing.kind() == reg_lib.kind())
+        {
+            libraries.push(reg_lib);
+        }
+    }
+    let import = Some(Arc::new(
+        flasharr_core::app::import::service::ImportService::new(
+            flasharr_core::app::import::service::ImportParts {
+                repo: Arc::clone(&repo),
+                libraries,
+                clock: Arc::new(SystemClock),
+                bus: Arc::clone(&services.bus),
+            },
+        ),
+    ));
     let parts = PipelineParts {
         repo,
         providers: Arc::new(providers),
@@ -325,21 +617,33 @@ fn build_auth(store: &Store, key: SecretKey) -> AuthService {
     AuthService::new(ports, SessionPolicy::default())
 }
 
-/// Every plugin type of this build. Each adapter adds one line here.
+/// Every plugin type of this build. External `sonarr` / `radarr` plugins are
+/// superseded by the built-in [`EmbeddedLibraryManager`] instances; all M3
+/// indexers, public trackers, subtitle providers, media servers, and generic
+/// HTTP/debrid resolvers are registered here.
 fn plugin_descriptors(
     demo_plugin: bool,
     cache: Arc<dyn flasharr_core::ports::MetadataCache>,
+    episode_library: Option<Arc<dyn EpisodeLibrary>>,
 ) -> Vec<PluginDescriptor> {
+    let stremio = match episode_library {
+        Some(library) => flasharr_providers::stremio::descriptor_with_library(library),
+        None => flasharr_providers::stremio::descriptor(),
+    };
     let mut descriptors = vec![
         flasharr_providers::fshare::descriptor(),
-        flasharr_providers::arr::descriptor::sonarr(),
-        flasharr_providers::arr::descriptor::radarr(),
         flasharr_providers::prowlarr::descriptor(),
-        flasharr_providers::stremio::descriptor(),
+        stremio,
         flasharr_providers::tmdb::descriptor(Arc::clone(&cache)),
         flasharr_providers::torbox::descriptor(),
         flasharr_providers::tvdb::descriptor(cache),
+        flasharr_providers::torznab::descriptor(),
+        flasharr_providers::http_host::descriptor(),
     ];
+    descriptors.extend(flasharr_providers::trackers_anime::descriptors());
+    descriptors.extend(flasharr_providers::trackers_general::descriptors());
+    descriptors.extend(flasharr_providers::subtitles::descriptors());
+    descriptors.extend(flasharr_providers::mediaserver::descriptors());
     if demo_plugin {
         descriptors.push(demo_plugin::descriptor());
     }

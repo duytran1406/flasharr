@@ -112,4 +112,16 @@ expect_fail "fixed caller still on the allowlist" frontend-fetch
 : > "$FIX/scripts/frontend-fetch-allowlist.txt"
 expect_pass "refetch( is not fetch(, and the entry is removed"
 
+# Rule 7: hard-deleted subsystems stay deleted.
+mkdir -p "$FIX/backend-legacy"
+expect_fail "resurrected backend-legacy directory" deleted-subsystem
+rmdir "$FIX/backend-legacy"
+mkdir -p "$FIX/backend/crates/providers/src/arr"
+expect_fail "resurrected providers/src/arr directory" deleted-subsystem
+rmdir "$FIX/backend/crates/providers/src/arr"
+mkdir -p "$FIX/backend/crates/server/src/emulation"
+expect_fail "resurrected server/src/emulation directory" deleted-subsystem
+rmdir "$FIX/backend/crates/server/src/emulation"
+expect_pass "deleted subsystems absent again"
+
 echo "all $passed guard self-tests passed"
