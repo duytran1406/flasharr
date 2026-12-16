@@ -77,6 +77,10 @@ pub struct AppState {
     pub discovery: Option<Arc<flasharr_core::app::discovery::DiscoveryService>>,
     /// In-memory server log ring buffer served by `GET /api/system/logs`.
     pub log_buffer: Arc<LogBuffer>,
+    /// Direct handle to the SQLite store (`None` in unit tests without a DB).
+    pub store: Option<flasharr_store::Store>,
+    /// Embedded Radarr-lite / Sonarr-lite / Bazarr-lite SQLite catalog repository.
+    pub embedded_library: Option<Arc<flasharr_store::SqliteEmbeddedLibraryRepo>>,
 }
 
 impl AppState {
@@ -100,6 +104,8 @@ impl AppState {
             library: None,
             discovery: None,
             log_buffer: Arc::clone(LogBuffer::global()),
+            store: None,
+            embedded_library: None,
         }
     }
 
@@ -207,6 +213,53 @@ impl AppState {
     pub fn with_log_buffer(mut self, log_buffer: Arc<LogBuffer>) -> Self {
         self.log_buffer = log_buffer;
         self
+    }
+
+    /// Attaches the SQLite store (and initializes [`Self::embedded_library`] if unset).
+    #[must_use]
+    pub fn with_store(mut self, store: flasharr_store::Store) -> Self {
+        if self.embedded_library.is_none() {
+            self.embedded_library = Some(Arc::new(flasharr_store::SqliteEmbeddedLibraryRepo::new(
+                store.clone(),
+            )));
+        }
+        self.store = Some(store);
+        self
+    }
+
+    /// Attaches the embedded library SQLite repository (and populates [`Self::store`] if unset).
+    #[must_use]
+    pub fn with_embedded_library(
+        mut self,
+        repo: Arc<flasharr_store::SqliteEmbeddedLibraryRepo>,
+    ) -> Self {
+        if self.store.is_none() {
+            self.store = Some(repo.store().clone());
+        }
+        self.embedded_library = Some(repo);
+        self
+    }
+
+    /// The SQLite store, or `503 unavailable` when this state has none.
+    pub fn store(&self) -> Result<&flasharr_store::Store, ApiError> {
+        self.store.as_ref().ok_or_else(|| {
+            ApiError::new(
+                ErrorCode::Unavailable,
+                "Database store is not available in this build.",
+            )
+        })
+    }
+
+    /// The embedded library repository, or `503 unavailable` when this state has none.
+    pub fn embedded_library(
+        &self,
+    ) -> Result<&Arc<flasharr_store::SqliteEmbeddedLibraryRepo>, ApiError> {
+        self.embedded_library.as_ref().ok_or_else(|| {
+            ApiError::new(
+                ErrorCode::Unavailable,
+                "Embedded library catalog is not available in this build.",
+            )
+        })
     }
 
     /// The library service, or `503 unavailable` if this build has none.

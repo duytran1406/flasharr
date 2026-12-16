@@ -15,6 +15,7 @@ pub mod images;
 pub mod library;
 pub mod library_admin;
 pub mod library_config;
+pub mod library_migrate;
 pub mod library_read;
 pub mod library_write;
 pub mod plugins;
@@ -95,6 +96,7 @@ pub fn table() -> Vec<RouteEntry> {
     entries.extend(library_routes());
     entries.extend(library_admin_routes());
     entries.extend(library_config_routes());
+    entries.extend(library_migrate_routes());
     entries.extend(discovery_routes());
     entries.extend(image_routes());
     entries.extend(system_routes());
@@ -350,6 +352,24 @@ fn library_config_routes() -> Vec<RouteEntry> {
             "/api/arr/config/collections",
             library_config::bulk_update_collections,
         ),
+    ]
+}
+
+/// 1-click external Sonarr/Radarr migration and existing-disk library scan
+/// (KR4.2 & KR4.3).
+fn library_migrate_routes() -> Vec<RouteEntry> {
+    vec![
+        entry(
+            Verb::Post,
+            "/api/library/migrate/arr/preview",
+            library_migrate::preview_arr,
+        ),
+        entry(
+            Verb::Post,
+            "/api/library/migrate/arr",
+            library_migrate::execute_arr,
+        ),
+        entry(Verb::Post, "/api/library/scan", library_migrate::scan_disk),
     ]
 }
 
