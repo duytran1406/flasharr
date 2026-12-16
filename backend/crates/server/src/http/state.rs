@@ -12,6 +12,7 @@ use flasharr_core::app::search::SearchService;
 use flasharr_core::app::settings::SettingsService;
 use flasharr_core::app::{events::EventBus, plugins::HealthMonitor, plugins::PluginService};
 
+pub use super::routes::subtitles::SubtitleServices;
 use super::{
     auth_layer::SessionValidator,
     client::ClientOptions,
@@ -75,6 +76,9 @@ pub struct AppState {
     /// The discovery service: browse media with library state. `None` only in
     /// tests that do not need it.
     pub discovery: Option<Arc<flasharr_core::app::discovery::DiscoveryService>>,
+    /// Embedded Bazarr-lite subtitle catalog, sidecar writer, and provider fallback.
+    /// `None` only in tests that do not need it.
+    pub subtitles: Option<Arc<SubtitleServices>>,
     /// In-memory server log ring buffer served by `GET /api/system/logs`.
     pub log_buffer: Arc<LogBuffer>,
 }
@@ -99,6 +103,7 @@ impl AppState {
             search_runs: Arc::new(SearchRuns::default()),
             library: None,
             discovery: None,
+            subtitles: None,
             log_buffer: Arc::clone(LogBuffer::global()),
         }
     }
@@ -207,6 +212,23 @@ impl AppState {
     pub fn with_log_buffer(mut self, log_buffer: Arc<LogBuffer>) -> Self {
         self.log_buffer = log_buffer;
         self
+    }
+
+    /// Attaches the embedded Bazarr-lite subtitle services (`KR4.2`, `adr/0020`).
+    #[must_use]
+    pub fn with_subtitles(mut self, subtitles: Arc<SubtitleServices>) -> Self {
+        self.subtitles = Some(subtitles);
+        self
+    }
+
+    /// Embedded Bazarr-lite subtitle services, or `503 unavailable` if this build has none.
+    pub fn subtitles(&self) -> Result<&Arc<SubtitleServices>, ApiError> {
+        self.subtitles.as_ref().ok_or_else(|| {
+            ApiError::new(
+                ErrorCode::Unavailable,
+                "Subtitles are not available in this build.",
+            )
+        })
     }
 
     /// The library service, or `503 unavailable` if this build has none.

@@ -21,6 +21,7 @@ pub mod plugins;
 pub mod searches;
 pub mod settings;
 pub mod setup;
+pub mod subtitles;
 pub mod system_logs;
 
 use axum::{
@@ -97,6 +98,7 @@ pub fn table() -> Vec<RouteEntry> {
     entries.extend(library_config_routes());
     entries.extend(discovery_routes());
     entries.extend(image_routes());
+    entries.extend(subtitle_routes());
     entries.extend(system_routes());
     entries
 }
@@ -401,6 +403,24 @@ fn image_routes() -> Vec<RouteEntry> {
         "/api/images/:size/*path",
         images::proxy_image,
     )]
+}
+
+/// Embedded Bazarr-lite subtitle inspection, search, download, and auto-fetch (`KR4.2`, `adr/0020`).
+fn subtitle_routes() -> Vec<RouteEntry> {
+    vec![
+        entry(
+            Verb::Get,
+            "/api/subtitles/file/:file_id",
+            subtitles::file_tracks,
+        ),
+        entry(Verb::Post, "/api/subtitles/search", subtitles::search),
+        entry(Verb::Post, "/api/subtitles/download", subtitles::download),
+        entry(
+            Verb::Post,
+            "/api/subtitles/auto/:file_id",
+            subtitles::auto_ensure,
+        ),
+    ]
 }
 
 /// Live server log ring buffer and root filesystem storage readouts (KR1.4).
