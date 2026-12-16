@@ -96,13 +96,20 @@ COPY --from=backend-builder /build/flasharr-binary /app/flasharr
 # Copy frontend static files
 COPY --from=frontend-builder /build/frontend/build /app/static
 
+# Copy bundled Fshare 6,178-folder catalog list for 1-click import inside Docker
+COPY fshare_folder_list.txt /app/fshare_folder_list.txt
+
+# Copy entrypoint script
+COPY docker-entrypoint.sh /app/docker-entrypoint.sh
+RUN chmod +x /app/docker-entrypoint.sh
+
 # Add version metadata (must be before LABEL)
 ARG VERSION
 ARG BUILD_DATE
 ARG VCS_REF
 
 LABEL org.opencontainers.image.title="Flasharr" \
-    org.opencontainers.image.description="Multi-host download manager with *arr integration" \
+    org.opencontainers.image.description="Self-contained media acquisition, segmented HTTP/BitTorrent downloader, and embedded *arr library suite" \
     org.opencontainers.image.version="${VERSION}" \
     org.opencontainers.image.created="${BUILD_DATE}" \
     org.opencontainers.image.revision="${VCS_REF}" \
@@ -117,31 +124,37 @@ RUN echo "${VERSION}" > /app/VERSION && \
     echo "Build Date: ${BUILD_DATE}" >> /app/BUILD_INFO && \
     echo "Git Commit: ${VCS_REF}" >> /app/BUILD_INFO
 
-# Create appData directory structure with proper permissions
-RUN mkdir -p /appData/config /appData/data /appData/downloads /appData/logs && \
-    chown -R flasharr:flasharr /appData /app
-
-# Copy entrypoint script
-COPY docker-entrypoint.sh /app/docker-entrypoint.sh
-RUN chmod +x /app/docker-entrypoint.sh
+# Pre-create persistent /appData and unified TRaSH /data media hierarchy owned by flasharr (911:911)
+RUN mkdir -p \
+    /appData/config \
+    /appData/data \
+    /appData/downloads \
+    /appData/logs \
+    /data/downloads \
+    /data/movies \
+    /data/tv && \
+    chown -R flasharr:flasharr /appData /data /app
 
 # Note: Container starts as root, entrypoint fixes volume permissions
 # then drops to flasharr user via gosu
 
-# Set environment variables
-ENV FLASHARR_APPDATA_DIR=/appData \
+# Set environment variables matching ServerConfig (backend/crates/server/src/config.rs)
+ENV FLASHARR_PORT=8484 \
+    FLASHARR_APPDATA_DIR=/appData \
+    FLASHARR_STATIC_DIR=/app/static \
+    FLASHARR_AUTH_MODE=builtin \
     PUID=911 \
     PGID=911 \
     UMASK=002 \
     FLASHARR_RUN_AS_ROOT=false \
-    RUST_LOG=flasharr=info,tower_http=info
+    RUST_LOG=info,tower_http=info
 
 # Expose application port
 EXPOSE 8484
 
 # Health check - verify the application is responding
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
-    CMD curl -f http://localhost:8484/api/health || exit 1
+    CMD curl -fsS "http://localhost:${FLASHARR_PORT:-8484}/api/health" || exit 1
 
 # Entrypoint fixes volume permissions then drops to flasharr user
 ENTRYPOINT ["/app/docker-entrypoint.sh"]

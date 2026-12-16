@@ -1,3 +1,7 @@
+# Flasharr Final Form — Single-Container Local Build & Development Compose
+# Self-contained media acquisition, segmented HTTP/BitTorrent downloader,
+# and embedded *arr library suite (zero external *arr or download containers).
+
 services:
   flasharr:
     build:
@@ -6,58 +10,49 @@ services:
     image: flasharr:latest
     container_name: flasharr
     restart: unless-stopped
-    
+
     ports:
-      - "8484:8484"
-    
+      - "${FLASHARR_PORT:-8484}:${FLASHARR_PORT:-8484}"
+
     volumes:
-      # AppData volume for persistence
+      # Persistent application state (SQLite catalog, AES-256-GCM secret.key, logs)
       - ./appData:/appData
 
-      # Shared download staging folder visible to Flasharr and Sonarr/Radarr
-      # - /path/to/flasharr-download:/downloads
-      # - /path/to/flasharr-download:/data/flasharr-download
+      # Unified TRaSH-recommended media & download root on a single filesystem:
+      #   /data/downloads  - segmented HTTP & embedded librqbit BitTorrent staging
+      #   /data/movies     - embedded Radarr-lite movie library
+      #   /data/tv         - embedded Sonarr-lite TV series library
+      # Keeping downloads and libraries under one /data mount enables instant
+      # zero-copy Hardlink placement while torrents continue seeding.
+      - ./data:/data
 
     environment:
-      # AppData directory
+      # Timezone & runtime user/permissions (docker-entrypoint.sh)
+      - TZ=${TZ:-Asia/Bangkok}
+      - PUID=${PUID:-911}
+      - PGID=${PGID:-911}
+      - UMASK=${UMASK:-002}
+      - FLASHARR_RUN_AS_ROOT=${FLASHARR_RUN_AS_ROOT:-false}
+
+      # Core ServerConfig (backend/crates/server/src/config.rs)
+      - FLASHARR_PORT=${FLASHARR_PORT:-8484}
       - FLASHARR_APPDATA_DIR=/appData
-      - FLASHARR_SYMLINK_REAL_BASE=/data/flasharr-download
-      - PUID=911
-      - PGID=911
-      - UMASK=002
-      - FLASHARR_RUN_AS_ROOT=false
-      
-      # Logging level
-      - RUST_LOG=flasharr=info,tower_http=info
-    
-    # Optional: Resource limits
-    # deploy:
-    #   resources:
-    #     limits:
-    #       cpus: '2'
-    #       memory: 512M
-    #     reservations:
-    #       cpus: '0.5'
-    #       memory: 128M
-    
-    # Optional: Health check override
+      - FLASHARR_STATIC_DIR=/app/static
+      - RUST_LOG=${RUST_LOG:-info,tower_http=info}
+
+      # Optional M10 Trusted Reverse-Proxy / Authelia SSO (ADR-0015)
+      # Modes: builtin (default) | trusted_proxy | hybrid
+      - FLASHARR_AUTH_MODE=${FLASHARR_AUTH_MODE:-builtin}
+      - FLASHARR_PROXY_USER_HEADER=${FLASHARR_PROXY_USER_HEADER:-Remote-User}
+      - FLASHARR_TRUSTED_PROXIES=${FLASHARR_TRUSTED_PROXIES:-}
+
+      # Optional TLS cookie & cross-origin settings
+      - FLASHARR_COOKIE_SECURE=${FLASHARR_COOKIE_SECURE:-false}
+      - FLASHARR_CORS_ORIGINS=${FLASHARR_CORS_ORIGINS:-}
+
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8484/api/health"]
+      test: ["CMD", "curl", "-fsS", "http://localhost:${FLASHARR_PORT:-8484}/api/health"]
       interval: 30s
       timeout: 3s
       retries: 3
       start_period: 10s
-    
-    # Optional: Network configuration
-    # networks:
-    #   - flasharr-network
-
-# Optional: Custom network
-# networks:
-#   flasharr-network:
-#     driver: bridge
-
-# Optional: Named volumes
-# volumes:
-#   flasharr-data:
-#     driver: local
