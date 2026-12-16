@@ -12,11 +12,12 @@ use axum::{
 use crate::http::{
     auth_layer::{session_token, SessionUser},
     dto::auth::{
-        ApiKeyResponse, ApiKeyStatusResponse, ChangePasswordRequest, CredentialsRequest,
-        SessionResponse,
+        ApiKeyResponse, ApiKeyStatusResponse, AuthConfigResponse, ChangePasswordRequest,
+        CredentialsRequest, SessionResponse, UserResponse,
     },
     error::ApiError,
     extract::ApiJson,
+    proxy_auth::ProxyAuthenticatedUser,
     session_cookie::{self, with_cookie},
     state::AppState,
 };
@@ -65,9 +66,40 @@ pub async fn logout(
 pub async fn me(
     State(state): State<AppState>,
     Extension(user): Extension<SessionUser>,
+    proxy_user: Option<Extension<ProxyAuthenticatedUser>>,
 ) -> Result<Json<SessionResponse>, ApiError> {
+    if let Some(Extension(proxy)) = proxy_user {
+        return Ok(Json(SessionResponse {
+            user: UserResponse {
+                id: user.user_id,
+                username: proxy.username,
+            },
+        }));
+    }
     let user = state.auth()?.user(user.user_id).await?;
     Ok(Json(SessionResponse { user: user.into() }))
+}
+
+/// `GET /api/auth/config`: active authentication mode and trusted-proxy SSO status.
+pub async fn auth_config(
+    State(state): State<AppState>,
+    proxy_user: Option<Extension<ProxyAuthenticatedUser>>,
+) -> Json<AuthConfigResponse> {
+    let cfg = state.proxy_auth.as_ref();
+    let mode = cfg.auth_mode();
+    Json(AuthConfigResponse {
+        auth_mode: mode.into(),
+        proxy_user_header: cfg.proxy_user_header().to_owned(),
+        trusted_proxies: cfg
+            .trusted_proxies()
+            .iter()
+            .map(ToString::to_string)
+            .collect(),
+        trusted_proxy_enabled: cfg.trusted_proxy_enabled(),
+        local_auth_enabled: mode.accepts_local_session(),
+        api_key_auth_enabled: mode.accepts_api_key(),
+        authenticated_via_proxy: proxy_user.is_some(),
+    })
 }
 
 /// `PUT /api/auth/password`: changes the password, ends every other session and

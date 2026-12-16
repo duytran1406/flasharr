@@ -7,6 +7,7 @@ pub mod client;
 pub mod dto;
 pub mod error;
 pub mod extract;
+pub mod proxy_auth;
 pub mod routes;
 pub mod session_cookie;
 pub mod state;
@@ -16,7 +17,7 @@ pub mod ws;
 use std::path::PathBuf;
 
 use axum::{
-    http::{header, HeaderValue, Method, StatusCode},
+    http::{header, HeaderName, HeaderValue, Method, StatusCode},
     middleware,
     response::{IntoResponse, Response},
     routing::any,
@@ -61,10 +62,22 @@ pub fn router(state: AppState, options: &RouterOptions) -> Router {
     }))
 }
 
-/// The API routes of [`routes::table`], with the session check applied to every
+/// Every API route entry mounted by [`api_router`], including M10
+/// `GET /api/auth/config`.
+pub fn api_entries() -> Vec<RouteEntry> {
+    let mut entries = routes::table();
+    entries.push(routes::entry(
+        routes::Verb::Get,
+        "/api/auth/config",
+        routes::auth::auth_config,
+    ));
+    entries
+}
+
+/// The API routes of [`api_entries`], with the session check applied to every
 /// route that is not public.
 pub fn api_router(state: AppState) -> Router {
-    build_api(state, routes::table())
+    build_api(state, api_entries())
 }
 
 /// The emulation routers: Newznab at `/newznab/api` and `/api/indexer`,
@@ -173,7 +186,11 @@ fn cors_layer(origins: &[String]) -> Option<CorsLayer> {
                 Method::PATCH,
                 Method::DELETE,
             ])
-            .allow_headers([header::CONTENT_TYPE]),
+            .allow_headers([
+                header::CONTENT_TYPE,
+                header::AUTHORIZATION,
+                HeaderName::from_static("x-api-key"),
+            ]),
     )
 }
 

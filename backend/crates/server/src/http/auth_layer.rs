@@ -13,7 +13,12 @@ use axum::{
     response::{IntoResponse, Response},
 };
 
-use super::{error::ApiError, routes::Verb, state::AppState};
+use super::{
+    error::ApiError,
+    proxy_auth::{extract_api_key_header, request_peer_ip, ProxyAuthenticatedUser, OWNER_USER_ID},
+    routes::Verb,
+    state::AppState,
+};
 
 /// Name of the session cookie.
 pub const SESSION_COOKIE: &str = "flasharr_session";
@@ -62,23 +67,62 @@ impl SessionValidator for RejectAllSessions {
     }
 }
 
-/// Middleware: answers `401 session_required` unless the request carries a valid
-/// session cookie, and otherwise passes the [`SessionUser`] to the handler.
+/// Middleware: answers `401 session_required` unless the request authenticates
+/// under the active [`super::proxy_auth::AuthMode`] (`builtin`, `trusted_proxy`,
+/// or `hybrid`), and otherwise passes the [`SessionUser`] to the handler.
 pub async fn require_session(
     State(state): State<AppState>,
     mut request: Request,
     next: Next,
 ) -> Response {
-    let user = match session_token(request.headers()) {
-        Some(token) => state.sessions.validate(token).await,
-        None => None,
-    };
-    match user {
-        Some(user) => {
+    let mode = state.proxy_auth.auth_mode();
+    let peer = request_peer_ip(&request);
+
+    if let Some(proxy_id) = state
+        .proxy_auth
+        .authenticate_proxy_header(peer, request.headers())
+    {
+        request.extensions_mut().insert(proxy_id.user);
+        request.extensions_mut().insert(ProxyAuthenticatedUser {
+            username: proxy_id.username,
+        });
+        return next.run(request).await;
+    }
+
+    if mode.accepts_local_session() {
+        if let Some(user) = validate_session_cookie(&state, request.headers()).await {
             request.extensions_mut().insert(user);
-            next.run(request).await
+            return next.run(request).await;
         }
-        None => ApiError::session_required().into_response(),
+    }
+
+    if mode.accepts_api_key() {
+        if let Some(user) = validate_header_api_key(&state, request.headers()).await {
+            request.extensions_mut().insert(user);
+            return next.run(request).await;
+        }
+    }
+
+    ApiError::session_required().into_response()
+}
+
+async fn validate_session_cookie(state: &AppState, headers: &HeaderMap) -> Option<SessionUser> {
+    let token = session_token(headers)?;
+    state.sessions.validate(token).await
+}
+
+async fn validate_header_api_key(state: &AppState, headers: &HeaderMap) -> Option<SessionUser> {
+    let auth = state.auth.as_ref()?;
+    let candidate = extract_api_key_header(headers)?;
+    match auth.check_api_key(candidate).await {
+        Ok(true) => Some(SessionUser {
+            user_id: OWNER_USER_ID,
+        }),
+        Ok(false) => None,
+        Err(error) => {
+            tracing::warn!(%error, "API key check failed");
+            None
+        }
     }
 }
 
