@@ -3,12 +3,12 @@
 use std::{net::SocketAddr, time::Duration};
 
 use flasharr_server::{
-    bootstrap::{shutdown_signal, wiring},
+    bootstrap::{log_buffer::LogBuffer, shutdown_signal, wiring},
     build_info,
     config::ServerConfig,
 };
 use tokio::net::TcpListener;
-use tracing_subscriber::EnvFilter;
+use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
 
 /// How long background tasks get to stop after the server stops accepting requests.
 const TASK_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(10);
@@ -16,7 +16,11 @@ const TASK_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(10);
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
-    tracing_subscriber::fmt().with_env_filter(filter).init();
+    tracing_subscriber::registry()
+        .with(filter)
+        .with(tracing_subscriber::fmt::layer())
+        .with(LogBuffer::global().layer())
+        .init();
 
     let config = ServerConfig::from_env()?;
     let app = wiring::build(&config).await?;

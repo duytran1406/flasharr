@@ -19,7 +19,7 @@ use super::{
     routes::{catalog::CatalogServices, searches::SearchRuns},
     ws::WsSettings,
 };
-use crate::bootstrap::tasks::TaskSupervisor;
+use crate::bootstrap::{log_buffer::LogBuffer, tasks::TaskSupervisor};
 
 /// Events kept per topic for clients that reconnect.
 pub const EVENT_RING_CAPACITY: usize = 256;
@@ -72,6 +72,8 @@ pub struct AppState {
     /// The discovery service: browse media with library state. `None` only in
     /// tests that do not need it.
     pub discovery: Option<Arc<flasharr_core::app::discovery::DiscoveryService>>,
+    /// In-memory server log ring buffer served by `GET /api/system/logs`.
+    pub log_buffer: Arc<LogBuffer>,
 }
 
 impl AppState {
@@ -93,6 +95,7 @@ impl AppState {
             search_runs: Arc::new(SearchRuns::default()),
             library: None,
             discovery: None,
+            log_buffer: Arc::clone(LogBuffer::global()),
         }
     }
 
@@ -186,6 +189,13 @@ impl AppState {
             Some(discovery) => self.with_discovery(discovery),
             None => self,
         }
+    }
+
+    /// Uses this log ring buffer instead of [`LogBuffer::global`].
+    #[must_use]
+    pub fn with_log_buffer(mut self, log_buffer: Arc<LogBuffer>) -> Self {
+        self.log_buffer = log_buffer;
+        self
     }
 
     /// The library service, or `503 unavailable` if this build has none.
