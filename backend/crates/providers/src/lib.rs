@@ -23,6 +23,7 @@
 //!   `#[ignore]` that reads credentials from the environment.
 
 pub mod arr;
+pub mod arr_migrate;
 pub mod common;
 pub mod fshare;
 pub mod prowlarr;
