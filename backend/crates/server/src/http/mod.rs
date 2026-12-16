@@ -28,8 +28,6 @@ use tower_http::{
     trace::TraceLayer,
 };
 
-use crate::emulation;
-
 use self::{
     auth_layer::{is_public, require_session},
     error::{ApiError, ErrorCode},
@@ -48,15 +46,11 @@ pub struct RouterOptions {
 
 /// The whole application: API, frontend, CORS when configured, request tracing.
 pub fn router(state: AppState, options: &RouterOptions) -> Router {
-    let mut app = newznab_router(state.clone())
-        .merge(sabnzbd_router(state.clone()))
-        .merge(library_hook_router(state.clone()))
-        .merge(api_router(state))
-        .fallback_service(static_files::frontend(&options.static_dir));
+    let mut app = api_router(state).fallback_service(static_files::frontend(&options.static_dir));
     if let Some(cors) = cors_layer(&options.cors_origins) {
         app = app.layer(cors);
     }
-    // Emulation keys are often query parameters; never include the query in spans.
+    // Never include query strings in request spans so tokens/parameters stay private.
     app.layer(TraceLayer::new_for_http().make_span_with(|request: &axum::http::Request<_>| {
         tracing::info_span!("http_request", method = %request.method(), path = %request.uri().path())
     }))
@@ -78,42 +72,6 @@ pub fn api_entries() -> Vec<RouteEntry> {
 /// route that is not public.
 pub fn api_router(state: AppState) -> Router {
     build_api(state, api_entries())
-}
-
-/// The emulation routers: Newznab at `/newznab/api` and `/api/indexer`,
-/// SABnzbd at `/sabnzbd`.
-///
-/// These use their own API-key checks (E3) and must NOT go through
-/// `require_session`, so `built_api` merges them into the public side before
-/// its `/api/*rest` catch-all is added.
-fn newznab_router(state: AppState) -> Router {
-    use axum::routing::get;
-
-    // One handler set, mounted twice (E1).
-    let newznab = Router::<AppState>::new()
-        .route("/", get(emulation::newznab::live_get))
-        .route("/download", get(emulation::newznab::live_download));
-
-    Router::<AppState>::new()
-        .nest("/newznab/api", newznab.clone())
-        .nest("/api/indexer", newznab)
-        .with_state(state)
-}
-
-/// SABnzbd at `/sabnzbd` (E2), outside the session check like the Newznab mounts.
-fn sabnzbd_router(state: AppState) -> Router {
-    Router::<AppState>::new()
-        .nest("/sabnzbd", emulation::sabnzbd::live_router())
-        .with_state(state)
-}
-
-/// The library webhook (E58), reachable by Sonarr/Radarr without a session.
-fn library_hook_router(state: AppState) -> Router {
-    use axum::routing::post;
-
-    Router::<AppState>::new()
-        .route("/api/hooks/library", post(routes::library::library_hook))
-        .with_state(state)
 }
 
 /// Builds the API from any list of entries. Public routes are taken from
@@ -297,33 +255,55 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn emulation_routes_are_mounted_and_never_ask_for_a_session() {
-        let dir = temp_static_dir("emulation");
+    async fn deleted_emulation_and_library_hook_routes_are_not_unauthenticated_backdoors() {
+        let dir = temp_static_dir("no-emulation");
         let app = || router(testing::state(), &options(&dir, &[]));
-        // Both Newznab mounts answer with Newznab error XML, not the API's
-        // `session_required`, proving they sit outside `require_session` (E1).
+
+        // `/api/hooks/library` and `/api/indexer` are gone and return 404 JSON.
+        let hook_req = Request::builder()
+            .method(Method::POST)
+            .uri("/api/hooks/library")
+            .header("x-api-key", "any-key")
+            .body(Body::empty())
+            .unwrap();
+        let hook_resp = app().oneshot(hook_req).await.unwrap();
+        assert_eq!(hook_resp.status(), StatusCode::NOT_FOUND);
+        assert!(hook_resp
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|ct| ct.starts_with("application/json")));
+        let hook_body =
+            String::from_utf8_lossy(&to_bytes(hook_resp.into_body(), 65_536).await.unwrap())
+                .into_owned();
+        assert!(hook_body.contains("\"not_found\""), "{hook_body}");
+
+        let (idx_status, idx_kind, _, idx_body) = get(app(), "/api/indexer?t=caps", None).await;
+        assert_eq!(idx_status, StatusCode::NOT_FOUND);
+        assert!(idx_kind
+            .as_deref()
+            .is_some_and(|ct| ct.starts_with("application/json")));
+        assert!(idx_body.contains("\"not_found\""), "{idx_body}");
+
+        // `/newznab/*` and `/sabnzbd/*` no longer expose unauthenticated XML/JSON endpoints.
         for path in [
             "/newznab/api?t=caps",
-            "/api/indexer?t=caps",
             "/newznab/api/download?fcode=ABC",
+            "/sabnzbd/api?mode=version",
         ] {
             let (status, kind, _, body) = get(app(), path, None).await;
-            assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}");
+            assert_eq!(status, StatusCode::OK, "{path}");
             assert!(
                 kind.as_deref()
-                    .is_some_and(|kind| kind.starts_with("application/xml")),
+                    .is_some_and(|ct| ct.starts_with("text/html")),
                 "{path}: {kind:?}"
             );
-            assert!(body.contains("<error"), "{path}: {body}");
-            assert!(!body.contains("session_required"), "{path}: {body}");
+            assert!(
+                !body.contains("<error") && !body.contains("<caps"),
+                "{path}: {body}"
+            );
+            assert_eq!(body, "<html>app</html>");
         }
-        // The SABnzbd side answers in JSON, also unauthenticated.
-        let (status, kind, _, body) = get(app(), "/sabnzbd/api?mode=version", None).await;
-        eprintln!(
-            "DBG sabnzbd status={:?} kind={:?} body={:?}",
-            status, kind, body
-        );
-        assert_eq!(status, StatusCode::UNAUTHORIZED);
         fs::remove_dir_all(dir).unwrap();
     }
 }

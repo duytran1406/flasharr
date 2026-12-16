@@ -4,8 +4,6 @@
 //! [`LibraryService`](flasharr_core::app::library::LibraryService), which reads
 //! through `LibraryManager` with the manager's own short cache and marks each
 //! row with the acquisition Flasharr has in flight for that title.
-//!
-//! The hook that tells Flasharr an import happened is in [`super::library`].
 
 use axum::{extract::State, Json};
 use flasharr_core::{
@@ -98,9 +96,46 @@ pub async fn calendar(
 
 /// `YYYY-MM-DD` as midnight UTC.
 fn parse_day(text: &str) -> Result<Timestamp, ApiError> {
-    flasharr_providers::arr::dates::parse_rfc3339(text.trim())
+    parse_iso_day(text.trim())
         .map(midnight_of)
         .ok_or_else(|| ApiError::from(CoreError::invalid("A date is written YYYY-MM-DD.")))
+}
+
+fn parse_iso_day(value: &str) -> Option<Timestamp> {
+    let date = value.get(..10)?;
+    if value.len() > 10 && !value.get(10..)?.starts_with(['T', ' ']) {
+        return None;
+    }
+    let mut parts = date.split('-');
+    let year: i64 = parts.next()?.parse().ok()?;
+    let month: i64 = parts.next()?.parse().ok()?;
+    let day: i64 = parts.next()?.parse().ok()?;
+    if parts.next().is_some() || !(1..=12).contains(&month) {
+        return None;
+    }
+    let is_leap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
+    let max_day = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if is_leap => 29,
+        2 => 28,
+        _ => return None,
+    };
+    if !(1..=max_day).contains(&day) {
+        return None;
+    }
+    Some(Timestamp(days_from_civil(year, month, day) * 86_400_000))
+}
+
+/// Howard Hinnant's `days_from_civil`: days since 1970-01-01.
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = if year >= 0 { year } else { year - 399 } / 400;
+    let year_of_era = year - era * 400;
+    let shifted_month = (month + 9) % 12;
+    let day_of_year = (153 * shifted_month + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146_097 + day_of_era - 719_468
 }
 
 /// The start of the UTC day a timestamp falls in.

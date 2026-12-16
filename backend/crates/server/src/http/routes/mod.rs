@@ -12,7 +12,6 @@ pub mod catalog;
 pub mod discovery;
 pub mod health;
 pub mod images;
-pub mod library;
 pub mod library_admin;
 pub mod library_config;
 pub mod library_read;

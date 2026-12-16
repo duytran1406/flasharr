@@ -91,57 +91,197 @@ fn files_containing(dir: &Path, needle: &[u8]) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn sabnzbd_config_uses_current_download_root() {
+async fn external_arr_plugins_are_gone_and_all_m3_plugins_keep_secrets_private() {
     let dir = tempfile::tempdir().unwrap();
     let services = services(dir.path(), 7).await;
     let state = state(Arc::clone(&services));
-    let settings =
-        json!({"download_root": "/custom/downloads", "max_concurrent": 3, "speed_limit_kib": null});
-    assert_eq!(
-        call(
-            &state,
-            Method::PUT,
-            "/api/settings/downloads",
-            Some(settings)
-        )
-        .await
-        .0,
-        StatusCode::OK
-    );
-    let response = crate::emulation::sabnzbd::get_config(axum::extract::State(state))
-        .await
-        .unwrap()
-        .0;
-    assert_eq!(
-        response["config"]["misc"]["complete_dir"],
-        "/custom/downloads"
-    );
-    assert_eq!(
-        response["config"]["misc"]["download_dir"],
-        "/custom/downloads"
-    );
-}
 
-#[tokio::test]
-async fn arr_plugins_are_registered_and_secret_keys_remain_private() {
-    let dir = tempfile::tempdir().unwrap();
-    let services = services(dir.path(), 7).await;
-    let state = state(Arc::clone(&services));
-    for plugin in ["sonarr", "radarr"] {
+    for removed in ["sonarr", "radarr"] {
         let body = json!({
-            "plugin": plugin,
-            "name": plugin,
+            "plugin": removed,
+            "name": removed,
             "enabled": true,
             "settings": { "url": "http://localhost:8989" },
             "secrets": { "api_key": TOKEN },
         });
-        let (status, created) =
-            call(&state, Method::POST, "/api/plugin-instances", Some(body)).await;
-        assert_eq!(status, StatusCode::CREATED, "{created}");
-        assert!(!created.to_string().contains(TOKEN));
+        let (status, _) = call(&state, Method::POST, "/api/plugin-instances", Some(body)).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{removed} must be deleted");
     }
-    assert_eq!(services.registry.library_managers().len(), 2);
+
+    let (_, plugins) = call(&state, Method::GET, "/api/plugins", None).await;
+    let registered: Vec<&str> = plugins
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|item| item["plugin"].as_str())
+        .collect();
+    for expected in [
+        "torznab",
+        "nyaa",
+        "subsplease",
+        "yts",
+        "eztv",
+        "x1337",
+        "opensubtitles",
+        "subdl",
+        "podnapisi",
+        "jellyfin",
+        "emby",
+        "http_host",
+        "fshare",
+        "prowlarr",
+        "stremio",
+        "tmdb",
+        "torbox",
+        "tvdb",
+    ] {
+        assert!(
+            registered.contains(&expected),
+            "missing plugin descriptor `{expected}` in {registered:?}"
+        );
+    }
+
+    let jellyfin = json!({
+        "plugin": "jellyfin",
+        "name": "Local Jellyfin",
+        "enabled": true,
+        "settings": { "url": "http://127.0.0.1:8096" },
+        "secrets": { "api_key": TOKEN },
+    });
+    let (status, created) = call(
+        &state,
+        Method::POST,
+        "/api/plugin-instances",
+        Some(jellyfin),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    assert!(!created.to_string().contains(TOKEN));
     assert!(files_containing(dir.path(), TOKEN.as_bytes()).is_empty());
+}
+
+async fn setup_built_app(dir: &Path) -> (App, String) {
+    let config = ServerConfig::from_lookup(|name| {
+        (name == "FLASHARR_APPDATA_DIR").then(|| dir.display().to_string())
+    })
+    .unwrap();
+    let app = build(&config).await.unwrap();
+    let setup = Request::post("/api/setup")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({ "username": "admin", "password": "a long enough test password" }).to_string(),
+        ))
+        .unwrap();
+    let setup_resp = app.router.clone().oneshot(setup).await.unwrap();
+    assert_eq!(setup_resp.status(), StatusCode::OK);
+    let cookie = setup_resp.headers()[header::SET_COOKIE]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned();
+    (app, cookie)
+}
+
+#[tokio::test]
+async fn zero_config_embedded_arr_works_out_of_the_box() {
+    let dir = tempfile::tempdir().unwrap();
+    let movies_dir = dir.path().join("movies");
+    let tv_dir = dir.path().join("tv");
+    fs::create_dir_all(&movies_dir).unwrap();
+    fs::create_dir_all(&tv_dir).unwrap();
+    let (app, cookie) = setup_built_app(dir.path()).await;
+
+    // Zero plugin instances configured: all library read, admin, and config endpoints answer 200.
+    for path in [
+        "/api/library/movies",
+        "/api/library/series",
+        "/api/library/calendar",
+        "/api/arr/queue",
+        "/api/arr/history",
+        "/api/arr/blocklist",
+        "/api/arr/wanted/missing",
+        "/api/arr/wanted/cutoff",
+        "/api/arr/status",
+        "/api/arr/tasks",
+        "/api/arr/config/quality-profiles?library=radarr",
+        "/api/arr/config/quality-profiles?library=sonarr",
+        "/api/arr/config/delay-profiles",
+        "/api/arr/config/tags",
+        "/api/arr/config/collections?library=radarr",
+    ] {
+        let req = Request::get(path)
+            .header(header::COOKIE, &cookie)
+            .body(Body::empty())
+            .unwrap();
+        let resp = app.router.clone().oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK, "GET {path} failed");
+    }
+
+    // Saving LibrarySettings auto-seeds root folders into SqliteEmbeddedLibraryRepo.
+    let put_roots = Request::put("/api/settings/library")
+        .header(header::COOKIE, &cookie)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({
+                "movies_root": movies_dir.display().to_string(),
+                "series_root": tv_dir.display().to_string(),
+                "link_kind": "hardlink"
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    assert_eq!(
+        app.router
+            .clone()
+            .oneshot(put_roots)
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    // Adding a movie works immediately against the auto-seeded embedded root folder.
+    let add_movie = Request::post("/api/library/movies")
+        .header(header::COOKIE, &cookie)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({ "tmdb_id": 27205, "tags": [] }).to_string(),
+        ))
+        .unwrap();
+    let add_resp = app.router.clone().oneshot(add_movie).await.unwrap();
+    assert_eq!(add_resp.status(), StatusCode::OK);
+    assert!(app.supervisor.shutdown(Duration::from_secs(5)).await);
+}
+
+#[tokio::test]
+async fn direct_http_downloads_plan_out_of_the_box_while_fshare_still_requires_account() {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, cookie) = setup_built_app(dir.path()).await;
+
+    let direct_req = Request::post("/api/acquisitions")
+        .header(header::COOKIE, &cookie)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({ "url": "https://cdn.example.invalid/Movie.2024.1080p.mkv" }).to_string(),
+        ))
+        .unwrap();
+    let direct_resp = app.router.clone().oneshot(direct_req).await.unwrap();
+    assert_eq!(direct_resp.status(), StatusCode::CREATED);
+
+    let fshare_req = Request::post("/api/acquisitions")
+        .header(header::COOKIE, &cookie)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({ "url": "https://www.fshare.vn/file/UNCONFIGURED1" }).to_string(),
+        ))
+        .unwrap();
+    let fshare_resp = app.router.clone().oneshot(fshare_req).await.unwrap();
+    assert_eq!(fshare_resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+    assert!(app.supervisor.shutdown(Duration::from_secs(5)).await);
 }
 
 #[tokio::test]

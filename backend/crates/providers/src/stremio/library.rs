@@ -80,6 +80,18 @@ impl<M: LibraryManager> EpisodeLibrary for ManagerAsEpisodeLibrary<M> {
     }
 }
 
+#[async_trait]
+impl EpisodeLibrary for flasharr_core::app::embedded_arr::EmbeddedLibraryManager {
+    async fn present_episodes(
+        &self,
+        media: &MediaRef,
+        season: u32,
+    ) -> Result<BTreeSet<u32>, flasharr_core::domain::CoreError> {
+        let present = self.present_episodes_for_media(media, season).await?;
+        Ok(present.into_iter().collect())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
