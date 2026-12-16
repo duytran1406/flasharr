@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { page } from "$app/state";
-  import { goto } from "$app/navigation";
+  import { page } from '$app/state';
+  import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
   import {
     getMovieDetails,
     getPosterUrl,
@@ -10,22 +11,30 @@
     getRecommendations,
     type TMDBMovieDetails,
     type TMDBMovie,
-  } from "$lib/services/tmdb";
-  import { toasts } from "$lib/stores/toasts";
-  import { ui } from "$lib/stores/ui.svelte";
-  import { MediaCard } from "$lib/components";
-  import { Button, Badge } from "@media-set/core-ui";
+  } from '$lib/services/tmdb';
+  import { toasts } from '$lib/stores/toasts';
+  import { ui } from '$lib/stores/ui.svelte';
+  import { MediaCard } from '$lib/components';
+  import MediaTracksBadges from '$lib/components/subtitles/MediaTracksBadges.svelte';
+  import SubtitleModal from '$lib/components/subtitles/SubtitleModal.svelte';
+  import { Button, Badge } from '@media-set/core-ui';
   import {
     fetchAllMovies,
     formatDiskSize,
     findMovieInList,
     type RadarrMovie,
-  } from "$lib/stores/arr";
-  import { post } from "$lib/api/client";
-  import { ApiError } from "$lib/api/errors";
-  import type { CommandTicketDto } from "$lib/api/generated/CommandTicketDto";
+  } from '$lib/stores/arr';
+  import { post } from '$lib/api/client';
+  import { ApiError } from '$lib/api/errors';
+  import type { CommandTicketDto } from '$lib/api/generated/CommandTicketDto';
 
   const movieId = $derived(page.params.id as string);
+  const queryFileId = $derived.by(() => {
+    const raw = page.url.searchParams.get('file_id');
+    if (!raw) return null;
+    const parsed = Number(raw);
+    return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+  });
 
   let movie = $state<TMDBMovieDetails | null>(null);
   let similar = $state<TMDBMovie[]>([]);
@@ -37,34 +46,47 @@
   let libraryMovie = $state<RadarrMovie | null>(null);
   let inLibrary = $derived(libraryMovie !== null);
   let addingToLibrary = $state(false);
+  let subtitleModalOpen = $state(false);
+
+  const catalogMovieId = $derived(
+    libraryMovie && Number.isFinite(libraryMovie.id) && libraryMovie.id > 0
+      ? libraryMovie.id
+      : null,
+  );
+
+  const subtitleModalTitle = $derived.by(() => {
+    if (!movie) return libraryMovie?.title || 'Movie Subtitles';
+    const yr = getYear(movie.release_date);
+    return yr ? `${movie.title} (${yr})` : movie.title;
+  });
+
+  async function refreshLibraryMatch(tmdbIdNum: number) {
+    try {
+      const allMovies = await fetchAllMovies();
+      libraryMovie = findMovieInList(allMovies, tmdbIdNum);
+    } catch {
+      // Library lookup is best-effort
+    }
+  }
 
   async function loadData() {
     loading = true;
+    libraryMovie = null;
     try {
       const [details, sim, reco] = await Promise.all([
         getMovieDetails(movieId),
-        getSimilar("movie", movieId),
-        getRecommendations("movie", movieId),
+        getSimilar('movie', movieId),
+        getRecommendations('movie', movieId),
       ]);
 
       movie = details;
       similar = sim.slice(0, 4);
       recommended = reco.slice(0, 4);
 
-      // Parallel: fetch Radarr library data
-      try {
-        const allMovies = await fetchAllMovies();
-        const tmdbIdNum = Number(movieId);
-        const match = findMovieInList(allMovies, tmdbIdNum);
-        if (match) {
-          libraryMovie = match;
-        }
-      } catch {
-        // Library lookup is best-effort
-      }
+      await refreshLibraryMatch(Number(movieId));
     } catch (error) {
-      console.error("Failed to load movie data:", error);
-      toasts.error("Failed to load movie intelligence brief");
+      console.error('Failed to load movie data:', error);
+      toasts.error('Failed to load movie intelligence brief');
     } finally {
       loading = false;
     }
@@ -74,21 +96,22 @@
     if (movieId) {
       posterLoaded = false;
       backdropLoaded = false;
+      subtitleModalOpen = false;
       loadData();
     }
   });
 
   function formatCurrency(val: number) {
-    if (!val) return "N/A";
-    return new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency: "USD",
+    if (!val) return 'N/A';
+    return new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: 'USD',
       maximumFractionDigits: 0,
     }).format(val);
   }
 
   function formatRuntime(mins: number) {
-    if (!mins) return "N/A";
+    if (!mins) return 'N/A';
     const hrs = Math.floor(mins / 60);
     const m = mins % 60;
     return hrs > 0 ? `${hrs}h ${m}m` : `${m}m`;
@@ -97,20 +120,26 @@
   async function handleAddToLibrary() {
     if (!movie || addingToLibrary) return;
     addingToLibrary = true;
+    const tmdbNum = Number(movieId);
     try {
-      const ticket = await post<CommandTicketDto>("/api/library/movies", {
-        tmdb_id: Number(movieId),
+      await post<CommandTicketDto>('/api/library/movies', {
+        tmdb_id: tmdbNum,
       });
-      toasts.success(`"${movie.title}" added to Radarr library`);
-      // Mark as in-library optimistically so the button disappears
-      libraryMovie = {
-        id: Number(ticket.id),
-        title: movie.title,
-        tmdb_id: Number(movieId),
-      } as any;
+      toasts.success(`"${movie.title}" added to Embedded Library`);
+      await refreshLibraryMatch(tmdbNum);
+      if (!libraryMovie) {
+        libraryMovie = {
+          id: 0,
+          title: movie.title,
+          tmdbId: tmdbNum,
+          monitored: true,
+          hasFile: false,
+        };
+      }
     } catch (e) {
-      if (e instanceof ApiError && e.code === "conflict") {
-        toasts.info(`"${movie.title}" is already in your Radarr library`);
+      if (e instanceof ApiError && e.code === 'conflict') {
+        toasts.info(`"${movie.title}" is already in your Embedded Library`);
+        await refreshLibraryMatch(tmdbNum);
       } else {
         const message = e instanceof Error ? e.message : String(e);
         toasts.error(`Failed to add to library: ${message}`);
@@ -125,26 +154,30 @@
     ui.openSmartSearch(
       {
         tmdbId: String(movie.id),
-        type: "movie",
+        type: 'movie',
         title: movie.title,
         year: getYear(movie.release_date) || undefined,
       },
-      { mode: "target" },
+      { mode: 'target' },
     );
+  }
+
+  function openSubtitlesModal() {
+    subtitleModalOpen = true;
   }
 
   // Get specific release dates (Theatrical, Digital, Physical)
   let releaseInfo = $derived.by(() => {
     if (!movie?.release_dates) return null;
-    const us = movie.release_dates.results.find((r) => r.iso_3166_1 === "US");
+    const us = movie.release_dates.results.find((r) => r.iso_3166_1 === 'US');
     if (!us) return null;
 
     const info: Record<string, string> = {};
     us.release_dates.forEach((rd) => {
-      const date = new Date(rd.release_date).toLocaleDateString("en-US", {
-        month: "long",
-        day: "numeric",
-        year: "numeric",
+      const date = new Date(rd.release_date).toLocaleDateString('en-US', {
+        month: 'long',
+        day: 'numeric',
+        year: 'numeric',
       });
       if (rd.type === 3) info.Theatrical = date;
       if (rd.type === 4) info.Digital = date;
@@ -163,7 +196,7 @@
 
   function handleCollectionClick() {
     if (movie?.belongs_to_collection) {
-      goto(`/collection/${movie.belongs_to_collection.id}`);
+      goto(resolve('/collection/[id]', { id: String(movie.belongs_to_collection.id) }));
     }
   }
 
@@ -189,10 +222,10 @@
         <div
           class="backdrop-real"
           class:loaded={backdropLoaded}
-          style={`background-image: url(${getBackdropUrl(movie.backdrop_path, "original")})`}
+          style={`background-image: url(${getBackdropUrl(movie.backdrop_path, 'original')})`}
         ></div>
         <img
-          src={getBackdropUrl(movie.backdrop_path, "original")}
+          src={getBackdropUrl(movie.backdrop_path, 'original')}
           alt=""
           class="hidden-loader"
           onload={() => (backdropLoaded = true)}
@@ -203,9 +236,9 @@
         <div class="poster-container glass-panel" class:skeleton={loading}>
           <img
             src={movie?.poster_path
-              ? getPosterUrl(movie.poster_path, "w500")
-              : "/images/placeholder-poster.svg"}
-            alt={movie?.title || "Unknown Subject"}
+              ? getPosterUrl(movie.poster_path, 'w500')
+              : '/images/placeholder-poster.svg'}
+            alt={movie?.title || 'Unknown Subject'}
             class="detail-poster"
             class:loaded={posterLoaded || !movie?.poster_path}
             onload={() => (posterLoaded = true)}
@@ -220,11 +253,9 @@
             {#if movie?.tagline}
               <div class="detail-tagline">{movie.tagline}</div>
             {:else if !movie}
-              <div class="detail-tagline">
-                SUBJECT_CLASSIFIED: PENDING_RELEASE
-              </div>
+              <div class="detail-tagline">SUBJECT_CLASSIFIED: PENDING_RELEASE</div>
             {/if}
-            <h1 class="detail-title">{movie?.title || "Unknown Subject"}</h1>
+            <h1 class="detail-title">{movie?.title || 'Unknown Subject'}</h1>
             <div class="detail-meta">
               {#if movie}
                 <span class="meta-year">{getYear(movie.release_date)}</span>
@@ -240,7 +271,7 @@
                   {movie.genres
                     .slice(0, 3)
                     .map((g) => g.name)
-                    .join(" / ")}
+                    .join(' / ')}
                 </span>
               {:else}
                 <span class="meta-year">YYYY-MM-DD</span>
@@ -257,7 +288,6 @@
     <div class="detail-grid">
       <!-- Main Content -->
       <div class="main-content">
-        <!-- Collection Banner (Inlined into main content) -->
         <section class="mobile-action-panel mobile-action-panel-first">
           {#if inLibrary}
             <Badge variant="success" size="sm">IN LIBRARY</Badge>
@@ -269,6 +299,14 @@
             disabled={loading}
             onclick={handleSmartSearch}>Smart Search</Button
           >
+          <Button
+            variant="ghost"
+            icon="subtitles"
+            size="md"
+            width="100%"
+            disabled={loading}
+            onclick={openSubtitlesModal}>Subtitles (VI/EN)</Button
+          >
           {#if !inLibrary && !loading}
             <Button
               variant="ghost"
@@ -277,20 +315,40 @@
               width="100%"
               disabled={addingToLibrary}
               onclick={handleAddToLibrary}
-              >{addingToLibrary ? "Adding..." : "Add to Library"}</Button
+              >{addingToLibrary ? 'Adding...' : 'Add to Library'}</Button
             >
           {/if}
         </section>
 
+        {#if !loading && (inLibrary || queryFileId !== null)}
+          <section class="subtitles-telemetry-strip" aria-label="Media streams and subtitles">
+            <div class="strip-halftone" aria-hidden="true"></div>
+            <div class="strip-info">
+              <span class="strip-heading">Streams &amp; Subtitles</span>
+              {#if libraryMovie?.path}
+                <span class="strip-path" title={libraryMovie.path}>{libraryMovie.path}</span>
+              {:else}
+                <span class="strip-path">
+                  {libraryMovie?.hasFile
+                    ? 'Media file tracked in Embedded Library'
+                    : 'In Embedded Library — search VI/EN subtitles'}
+                </span>
+              {/if}
+            </div>
+            <MediaTracksBadges
+              fileId={queryFileId}
+              hasFile={Boolean(libraryMovie?.hasFile)}
+              onOpenModal={openSubtitlesModal}
+            />
+          </section>
+        {/if}
+
         {#if movie?.belongs_to_collection}
           <div class="collection-intro">
-            <button
-              class="collection-banner glass-panel"
-              onclick={handleCollectionClick}
-            >
+            <button class="collection-banner glass-panel" onclick={handleCollectionClick}>
               <div
                 class="banner-bg"
-                style={`background-image: url(${getBackdropUrl(movie.belongs_to_collection.backdrop_path, "w1280")})`}
+                style={`background-image: url(${getBackdropUrl(movie.belongs_to_collection.backdrop_path, 'w1280')})`}
               ></div>
               <div class="banner-overlay"></div>
               <div class="banner-content">
@@ -317,7 +375,7 @@
           {:else}
             <p class="overview-text">
               {movie?.overview ||
-                "Intelligence report pending. Analysis of data fragments suggests a high-priority unreleased asset."}
+                'Intelligence report pending. Analysis of data fragments suggests a high-priority unreleased asset.'}
             </p>
           {/if}
         </section>
@@ -325,7 +383,7 @@
         <section class="mobile-action-panel mobile-action-panel-late">
           {#if inLibrary}
             <div class="mb-2 w-full">
-              <Badge variant="success" size="sm" class="w-full justify-center rounded-lg">
+              <Badge variant="success" size="sm" class="w-full justify-center">
                 <span class="material-icons" style="font-size: 13px;">video_library</span>
                 IN LIBRARY
               </Badge>
@@ -338,6 +396,14 @@
             disabled={loading}
             onclick={handleSmartSearch}>Smart Search</Button
           >
+          <Button
+            variant="ghost"
+            icon="subtitles"
+            size="md"
+            width="100%"
+            disabled={loading}
+            onclick={openSubtitlesModal}>Subtitles (VI/EN)</Button
+          >
           {#if !inLibrary && !loading}
             <Button
               variant="ghost"
@@ -346,7 +412,7 @@
               width="100%"
               disabled={addingToLibrary}
               onclick={handleAddToLibrary}
-              >{addingToLibrary ? "Adding..." : "Add to Library"}</Button
+              >{addingToLibrary ? 'Adding...' : 'Add to Library'}</Button
             >
           {/if}
         </section>
@@ -356,20 +422,17 @@
           <h3 class="section-label">Similar Titles</h3>
           <div class="related-grid">
             {#if loading}
-              {#each Array(4) as _}
+              {#each [1, 2, 3, 4] as idx (idx)}
                 <div class="related-card">
                   <div class="related-poster skeleton"></div>
                   <div class="related-info">
                     <div class="skeleton skeleton-small-text"></div>
-                    <div
-                      class="skeleton skeleton-small-text"
-                      style="width: 40%"
-                    ></div>
+                    <div class="skeleton skeleton-small-text" style="width: 40%"></div>
                   </div>
                 </div>
               {/each}
             {:else if similar.length > 0}
-              {#each similar as item}
+              {#each similar as item (item.id)}
                 <MediaCard
                   id={item.id}
                   title={item.title}
@@ -390,20 +453,17 @@
             <h3 class="section-label">Recommended for You</h3>
             <div class="related-grid">
               {#if loading}
-                {#each Array(4) as _}
+                {#each [1, 2, 3, 4] as idx (idx)}
                   <div class="related-card">
                     <div class="related-poster skeleton"></div>
                     <div class="related-info">
                       <div class="skeleton skeleton-small-text"></div>
-                      <div
-                        class="skeleton skeleton-small-text"
-                        style="width: 40%"
-                      ></div>
+                      <div class="skeleton skeleton-small-text" style="width: 40%"></div>
                     </div>
                   </div>
                 {/each}
               {:else}
-                {#each recommended as item}
+                {#each recommended as item (item.id)}
                   <MediaCard
                     id={item.id}
                     title={item.title}
@@ -425,7 +485,7 @@
         <div class="action-panel glass-panel">
           {#if inLibrary}
             <div class="mb-2 w-full">
-              <Badge variant="success" size="sm" class="w-full justify-center rounded-lg">
+              <Badge variant="success" size="sm" class="w-full justify-center">
                 <span class="material-icons" style="font-size: 13px;">video_library</span>
                 IN LIBRARY
               </Badge>
@@ -438,6 +498,14 @@
             disabled={loading}
             onclick={handleSmartSearch}>Smart Search</Button
           >
+          <Button
+            variant="ghost"
+            icon="subtitles"
+            size="md"
+            width="100%"
+            disabled={loading}
+            onclick={openSubtitlesModal}>Subtitles (VI/EN)</Button
+          >
           {#if !inLibrary && !loading}
             <Button
               variant="ghost"
@@ -446,36 +514,28 @@
               width="100%"
               disabled={addingToLibrary}
               onclick={handleAddToLibrary}
-              >{addingToLibrary ? "Adding..." : "Add to Library"}</Button
+              >{addingToLibrary ? 'Adding...' : 'Add to Library'}</Button
             >
           {/if}
         </div>
 
         <div class="stats-panel glass-panel">
           {#if loading}
-            {#each Array(4) as _}
+            {#each [1, 2, 3, 4] as idx (idx)}
               <div class="info-row">
-                <div
-                  class="skeleton skeleton-small-text"
-                  style="width: 40%"
-                ></div>
-                <div
-                  class="skeleton skeleton-small-text"
-                  style="width: 30%"
-                ></div>
+                <div class="skeleton skeleton-small-text" style="width: 40%"></div>
+                <div class="skeleton skeleton-small-text" style="width: 30%"></div>
               </div>
             {/each}
           {:else if movie}
             <div class="info-row">
               <span class="label">Status</span>
-              <span class="value" style="color: var(--color-primary)"
-                >{movie.status}</span
-              >
+              <span class="value value-primary">{movie.status}</span>
             </div>
 
             {#if releaseInfo}
               <div class="info-section-label">Release Dates</div>
-              {#each Object.entries(releaseInfo) as [type, date]}
+              {#each Object.entries(releaseInfo) as [type, date] (type)}
                 <div class="info-row">
                   <span class="label sub-label">{type}</span>
                   <span class="value">{date}</span>
@@ -484,9 +544,7 @@
             {:else}
               <div class="info-row">
                 <span class="label">Release Date</span>
-                <span class="value"
-                  >{new Date(movie.release_date).toLocaleDateString()}</span
-                >
+                <span class="value">{new Date(movie.release_date).toLocaleDateString()}</span>
               </div>
             {/if}
 
@@ -525,6 +583,7 @@
               <a
                 href="https://www.themoviedb.org/movie/{movie.id}"
                 target="_blank"
+                rel="noreferrer"
                 class="link-icon"
                 title="TMDB"
               >
@@ -537,6 +596,7 @@
                 <a
                   href="https://www.imdb.com/title/{movie.external_ids.imdb_id}"
                   target="_blank"
+                  rel="noreferrer"
                   class="link-icon"
                   title="IMDb"
                 >
@@ -554,28 +614,26 @@
                 <span class="label">Monitored</span>
                 <span
                   class="value"
-                  style="color: {libraryMovie.monitored
-                    ? '#34d399'
-                    : '#94a3b8'}"
+                  class:value-mint={Boolean(libraryMovie.monitored)}
+                  class:value-muted={!libraryMovie.monitored}
                 >
-                  {libraryMovie.monitored ? "Yes" : "No"}
+                  {libraryMovie.monitored ? 'Yes' : 'No'}
                 </span>
               </div>
               <div class="info-row">
                 <span class="label">File Status</span>
                 <span
                   class="value"
-                  style="color: {libraryMovie.hasFile ? '#34d399' : '#ef4444'}"
+                  class:value-mint={Boolean(libraryMovie.hasFile)}
+                  class:value-danger={!libraryMovie.hasFile}
                 >
-                  {libraryMovie.hasFile ? "Acquired" : "Missing"}
+                  {libraryMovie.hasFile ? 'Acquired' : 'Missing'}
                 </span>
               </div>
               {#if libraryMovie.sizeOnDisk && libraryMovie.sizeOnDisk > 0}
                 <div class="info-row">
                   <span class="label">On Disk</span>
-                  <span class="value"
-                    >{formatDiskSize(libraryMovie.sizeOnDisk)}</span
-                  >
+                  <span class="value">{formatDiskSize(libraryMovie.sizeOnDisk)}</span>
                 </div>
               {/if}
             {/if}
@@ -584,7 +642,7 @@
 
         {#if tags.length > 0}
           <div class="keywords-panel">
-            {#each tags.slice(0, 10) as tag}
+            {#each tags.slice(0, 10) as tag (tag.id)}
               <span class="keyword-tag">{tag.name}</span>
             {/each}
           </div>
@@ -594,35 +652,47 @@
   </div>
 </div>
 
+<SubtitleModal
+  open={subtitleModalOpen}
+  onClose={() => (subtitleModalOpen = false)}
+  title={subtitleModalTitle}
+  fileId={queryFileId}
+  movieId={catalogMovieId}
+  tmdbId={Number(movieId) || null}
+  hasFile={Boolean(libraryMovie?.hasFile)}
+/>
+
 <style>
   .media-detail-view {
     width: 100%;
-    min-height: calc(100vh - 80px);
+    min-height: calc(100dvh - 80px);
     padding-bottom: max(2rem, env(safe-area-inset-bottom));
-    background: var(--bg-main);
-    color: var(--text-primary);
+    background: var(--cui-surface-1);
+    color: var(--cui-text-primary);
   }
   .detail-back {
     align-self: flex-start;
     display: inline-flex;
     align-items: center;
-    gap: .4rem;
-    min-height: 44px;
-    margin: .75rem 2rem 0;
-    padding: .5rem .75rem;
-    border: 1px solid rgba(255, 255, 255, .16);
-    border-radius: 8px;
-    background: #0a0f19b8;
-    color: var(--text-primary);
-    font: 700 .75rem var(--font-mono,monospace);
-    letter-spacing: .08em;
+    gap: 0.4rem;
+    min-height: var(--cui-touch-min);
+    margin: 0.75rem 2rem 0;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-glass);
+    color: var(--cui-text-primary);
+    font: 700 0.75rem var(--cui-font-mono);
+    letter-spacing: 0.08em;
     text-transform: uppercase;
     cursor: pointer;
+    transition:
+      border-color var(--cui-duration-fast) var(--cui-ease-standard),
+      color var(--cui-duration-fast) var(--cui-ease-standard);
   }
   .detail-back:hover,
   .detail-back:focus-visible {
-    border-color: var(--color-primary);
-    color: var(--color-primary);
+    border-color: var(--cui-primary);
+    color: var(--cui-primary);
   }
   .detail-back .material-icons {
     font-size: 1rem;
@@ -631,33 +701,22 @@
     position: relative;
     overflow: hidden;
   }
-  .skeleton-bg:after {
-    content: "";
+  .skeleton-bg::after {
+    content: '';
     position: absolute;
     inset: 0;
-    background:
-      linear-gradient(
-        90deg,
-        transparent,
-        rgba(255, 255, 255, .05),
-        transparent);
+    background: linear-gradient(90deg, transparent, var(--cui-surface-hover), transparent);
     animation: shimmer 2s infinite linear;
   }
   .skeleton {
     position: relative;
     overflow: hidden;
-    border-radius: 4px;
   }
-  .skeleton:after {
-    content: "";
+  .skeleton::after {
+    content: '';
     position: absolute;
     inset: 0;
-    background:
-      linear-gradient(
-        90deg,
-        transparent,
-        rgba(255, 255, 255, .05),
-        transparent);
+    background: linear-gradient(90deg, transparent, var(--cui-surface-hover), transparent);
     animation: shimmer 2s infinite linear;
   }
   @keyframes shimmer {
@@ -671,7 +730,7 @@
   .skeleton-tagline {
     width: 200px;
     height: 1rem;
-    margin-bottom: .5rem;
+    margin-bottom: 0.5rem;
   }
   .skeleton-title {
     width: 400px;
@@ -685,12 +744,12 @@
   .skeleton-text {
     width: 100%;
     height: 1rem;
-    margin-bottom: .75rem;
+    margin-bottom: 0.75rem;
   }
   .skeleton-small-text {
     width: 80%;
-    height: .8rem;
-    margin-bottom: .4rem;
+    height: 0.8rem;
+    margin-bottom: 0.4rem;
   }
   .detail-container {
     display: flex;
@@ -708,11 +767,11 @@
   .hero-overlay {
     position: absolute;
     inset: 0;
-    background:
-      linear-gradient(
-        to bottom,
-        #0f172a33,
-        #0f172a);
+    background: linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--cui-surface-1) 25%, transparent),
+      var(--cui-surface-1)
+    );
   }
   .hero-content {
     position: relative;
@@ -729,7 +788,7 @@
     height: 100%;
     object-fit: cover;
     opacity: 0;
-    transition: opacity .15s ease-in-out;
+    transition: opacity var(--cui-duration-fast) var(--cui-ease-standard);
   }
   .detail-poster.loaded {
     opacity: 1;
@@ -740,7 +799,7 @@
     background-size: cover;
     background-position: center;
     opacity: 0;
-    transition: opacity .15s ease-in-out;
+    transition: opacity var(--cui-duration-fast) var(--cui-ease-standard);
   }
   .backdrop-real.loaded {
     opacity: 1;
@@ -751,10 +810,9 @@
   .poster-container {
     width: 220px;
     aspect-ratio: 2/3;
-    border-radius: 12px;
     overflow: hidden;
-    box-shadow: 0 20px 50px #000c;
-    border: 1px solid rgba(255, 255, 255, .1);
+    box-shadow: var(--cui-shadow-glass);
+    border: 1px solid var(--cui-glass-border);
     flex-shrink: 0;
     background-image: url(/images/placeholder-poster.svg);
     background-size: cover;
@@ -765,38 +823,38 @@
     padding-bottom: 1rem;
   }
   .detail-tagline {
-    font-size: .85rem;
+    font-size: 0.85rem;
     font-weight: 800;
-    color: var(--color-primary);
+    color: var(--cui-primary);
     text-transform: uppercase;
-    letter-spacing: .25rem;
-    margin-bottom: .5rem;
-    font-family: var(--font-mono);
+    letter-spacing: 0.25rem;
+    margin-bottom: 0.5rem;
+    font-family: var(--cui-font-mono);
   }
   .detail-title {
     font-size: 3.5rem;
     font-weight: 800;
     margin: 0 0 1rem;
     line-height: 1.1;
-    text-shadow: 0 2px 10px rgba(0, 0, 0, .5);
+    text-shadow: 0 2px 12px color-mix(in srgb, var(--cui-surface-0) 75%, transparent);
   }
   .detail-meta {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: .4rem 1rem;
-    font-size: .9rem;
-    color: var(--text-muted);
-    font-family: var(--font-mono);
+    gap: 0.4rem 1rem;
+    font-size: 0.9rem;
+    color: var(--cui-text-tertiary);
+    font-family: var(--cui-font-mono);
   }
   .meta-year {
-    color: var(--text-primary);
+    color: var(--cui-text-primary);
   }
   .meta-rating {
     display: flex;
     align-items: center;
     gap: 4px;
-    color: gold;
+    color: var(--cui-gold);
   }
   .meta-rating .material-icons {
     font-size: 16px;
@@ -810,22 +868,69 @@
     margin: 0 auto;
     width: 100%;
   }
+  .subtitles-telemetry-strip {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--cui-space-md);
+    padding: var(--cui-space-md) var(--cui-space-lg);
+    margin-bottom: 2.25rem;
+    background: var(--cui-glass);
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 26%, var(--cui-glass-border));
+    overflow: hidden;
+  }
+  .strip-halftone {
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
+    background-size: 8px 8px;
+    opacity: 0.03;
+    pointer-events: none;
+    mask-image: linear-gradient(to left, black 0%, transparent 70%);
+    -webkit-mask-image: linear-gradient(to left, black 0%, transparent 70%);
+  }
+  .strip-info {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+  .strip-heading {
+    font-family: var(--cui-font-heading);
+    font-size: var(--cui-text-sm);
+    font-weight: 800;
+    color: var(--cui-text-primary);
+  }
+  .strip-path {
+    font-family: var(--cui-font-mono);
+    font-size: 11px;
+    color: var(--cui-text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 460px;
+  }
   .section-label {
     text-transform: uppercase;
-    letter-spacing: .15em;
-    font-size: .75rem;
-    color: var(--color-primary);
+    letter-spacing: 0.15em;
+    font-size: 0.75rem;
+    color: var(--cui-primary);
     margin-bottom: 1.5rem;
     font-weight: 800;
     display: flex;
     align-items: center;
-    gap: .5rem;
+    gap: 0.5rem;
   }
   .overview-text {
     font-size: 1.1rem;
     line-height: 1.8;
-    color: var(--text-secondary);
+    color: var(--cui-text-secondary);
     margin-bottom: 4rem;
+    max-width: 68ch;
   }
   .related-section {
     margin-bottom: 4rem;
@@ -858,102 +963,109 @@
     .mobile-action-panel {
       display: flex;
       flex-direction: column;
-      gap: .6rem;
+      gap: 0.6rem;
       margin: 0 0 1.25rem;
-      padding: .9rem;
-      border: 1px solid rgba(0, 243, 255, .2);
-      background: #00f3ff0d;
-      border-radius: 10px;
+      padding: 0.9rem;
+      border: 1px solid color-mix(in srgb, var(--cui-primary) 22%, var(--cui-glass-border));
+      background: color-mix(in srgb, var(--cui-primary) 5%, var(--cui-surface-2));
     }
     .mobile-action-panel-late {
       display: none;
     }
     .related-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: .9rem;
+      gap: 0.9rem;
     }
     .overview-text {
-      font-size: .95rem;
+      font-size: 0.95rem;
       line-height: 1.6;
       margin-bottom: 1.5rem;
     }
   }
   .action-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
     padding: 1.5rem;
-    background: #00f3ff0d;
-    border: 1px solid rgba(0, 243, 255, .2);
+    background: color-mix(in srgb, var(--cui-primary) 5%, var(--cui-glass));
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 24%, var(--cui-glass-border));
     position: relative;
     overflow: hidden;
   }
-  .action-panel:before {
-    content: "";
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 4px;
-    height: 100%;
-    background: var(--color-primary);
-    box-shadow: 0 0 15px var(--color-primary);
-  }
   .stats-panel {
-    padding: .5rem 0;
-    border: 1px solid rgba(255, 255, 255, .08);
-    background: #0a0f1999;
+    padding: 0.5rem 0;
+    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-glass);
     -webkit-backdrop-filter: blur(20px);
     backdrop-filter: blur(20px);
     overflow: hidden;
     position: relative;
   }
-  .stats-panel:after {
-    content: "";
+  .stats-panel::after {
+    content: '';
     position: absolute;
     bottom: 0;
     right: 0;
     width: 20px;
     height: 20px;
-    background:
-      linear-gradient(
-        135deg,
-        transparent 50%,
-        rgba(0, 243, 255, .2) 50%);
+    background: linear-gradient(
+      135deg,
+      transparent 50%,
+      color-mix(in srgb, var(--cui-primary) 22%, transparent) 50%
+    );
     pointer-events: none;
   }
   .info-row {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: .9rem 1.5rem;
-    border-bottom: 1px solid rgba(255, 255, 255, .03);
-    transition: all .2s;
+    padding: 0.9rem 1.5rem;
+    border-bottom: 1px solid var(--cui-glass-border);
+    transition:
+      background var(--cui-duration-fast) var(--cui-ease-standard),
+      padding-left var(--cui-duration-fast) var(--cui-ease-standard);
   }
   .info-row:hover {
-    background: #00f3ff0d;
+    background: var(--cui-surface-focus);
     padding-left: 1.75rem;
   }
   .info-row:last-child {
     border-bottom: none;
   }
   .info-row .label {
-    font-size: .65rem;
+    font-size: 0.65rem;
     font-weight: 800;
-    color: var(--text-muted);
+    color: var(--cui-text-tertiary);
     text-transform: uppercase;
-    letter-spacing: .15em;
-    font-family: var(--font-mono, monospace);
+    letter-spacing: 0.15em;
+    font-family: var(--cui-font-mono);
   }
   .info-row .value {
-    font-size: .9rem;
+    font-size: 0.9rem;
     font-weight: 700;
-    color: var(--text-primary);
-    font-family: var(--font-mono, monospace);
+    color: var(--cui-text-primary);
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+  .info-row .value.value-primary {
+    color: var(--cui-primary);
+  }
+  .info-row .value.value-mint {
+    color: var(--cui-secondary);
+  }
+  .info-row .value.value-muted {
+    color: var(--cui-text-secondary);
+  }
+  .info-row .value.value-danger {
+    color: var(--cui-danger);
   }
   .external-links {
     display: flex;
     justify-content: center;
     gap: 1.5rem;
     padding: 1.5rem;
-    border-top: 1px solid rgba(255, 255, 255, .08);
-    background: #0003;
+    border-top: 1px solid var(--cui-glass-border);
+    background: var(--cui-input-bg);
   }
   .link-icon {
     width: 40px;
@@ -961,8 +1073,11 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    opacity: .5;
-    transition: all .3s;
+    opacity: 0.5;
+    transition:
+      opacity var(--cui-duration-base) var(--cui-ease-standard),
+      filter var(--cui-duration-base) var(--cui-ease-standard),
+      transform var(--cui-duration-base) var(--cui-ease-standard);
     filter: grayscale(1);
   }
   .link-icon:hover {
@@ -985,41 +1100,51 @@
     display: flex;
     align-items: center;
     padding: 0 2.5rem;
-    border: 1px solid rgba(255, 255, 255, .1);
-    background: #000;
+    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-surface-0);
     overflow: hidden;
     cursor: pointer;
-    transition: all .3s cubic-bezier(.4, 0, .2, 1);
+    transition:
+      border-color var(--cui-duration-base) var(--cui-ease-standard),
+      transform var(--cui-duration-base) var(--cui-ease-standard),
+      box-shadow var(--cui-duration-base) var(--cui-ease-standard);
     text-align: left;
-    clip-path: polygon(0% 0%, calc(100% - 20px) 0%, 100% 20px, 100% 100%, 20px 100%, 0% calc(100% - 20px));
+    clip-path: polygon(
+      0% 0%,
+      calc(100% - 20px) 0%,
+      100% 20px,
+      100% 100%,
+      20px 100%,
+      0% calc(100% - 20px)
+    );
   }
   .collection-banner:hover {
-    border-color: var(--color-primary);
+    border-color: var(--cui-primary);
     transform: translateY(-2px);
-    box-shadow: 0 10px 40px #00f3ff26, 0 0 20px #00f3ff0d;
+    box-shadow: var(--cui-shadow-glass-hover);
   }
   .banner-bg {
     position: absolute;
     inset: 0;
     background-size: cover;
     background-position: center 30%;
-    opacity: .65;
-    transition: transform 1.2s cubic-bezier(.23, 1, .32, 1);
+    opacity: 0.65;
+    transition: transform var(--cui-duration-glacial) var(--cui-ease-emphasized);
     filter: saturate(1.2) contrast(1.1);
   }
   .collection-banner:hover .banner-bg {
-    transform: scale(1.1);
-    opacity: .8;
+    transform: scale(1.08);
+    opacity: 0.8;
   }
   .banner-overlay {
     position: absolute;
     inset: 0;
-    background:
-      linear-gradient(
-        90deg,
-        #010203fa,
-        #010203cc 35%,
-        #00f3ff0d);
+    background: linear-gradient(
+      90deg,
+      var(--cui-surface-0),
+      color-mix(in srgb, var(--cui-surface-0) 80%, transparent) 35%,
+      color-mix(in srgb, var(--cui-primary) 8%, transparent)
+    );
   }
   .banner-content {
     position: relative;
@@ -1032,82 +1157,93 @@
   .banner-text {
     display: flex;
     flex-direction: column;
-    gap: .4rem;
+    gap: 0.4rem;
   }
   .banner-tag {
-    font-size: .6rem;
-    color: var(--color-primary);
+    font-size: 0.6rem;
+    color: var(--cui-primary);
     text-transform: uppercase;
-    letter-spacing: .25em;
+    letter-spacing: 0.25em;
     font-weight: 800;
-    font-family: var(--font-mono, monospace);
-    opacity: .9;
+    font-family: var(--cui-font-mono);
+    opacity: 0.9;
   }
   .collection-title {
     margin: 0;
     font-size: 1.8rem;
     font-weight: 900;
-    color: #fff;
+    color: var(--cui-text-primary);
     text-transform: uppercase;
-    letter-spacing: .02em;
-    text-shadow: 0 4px 12px rgba(0, 0, 0, .8);
+    letter-spacing: 0.02em;
   }
   .banner-view-btn {
-    background: #0009;
-    border: 1px solid rgba(255, 255, 255, .15);
-    padding: .6rem 1.4rem;
-    border-radius: 50px;
-    font-size: .65rem;
+    background: var(--cui-glass);
+    border: 1px solid var(--cui-glass-border);
+    padding: 0.6rem 1.4rem;
+    font-size: 0.65rem;
     font-weight: 900;
-    letter-spacing: .15em;
-    color: #fff;
-    transition: all .3s;
-    -webkit-backdrop-filter: blur(10px);
-    backdrop-filter: blur(10px);
+    letter-spacing: 0.15em;
+    color: var(--cui-text-primary);
+    font-family: var(--cui-font-mono);
+    transition:
+      background var(--cui-duration-base) var(--cui-ease-standard),
+      color var(--cui-duration-base) var(--cui-ease-standard),
+      border-color var(--cui-duration-base) var(--cui-ease-standard),
+      box-shadow var(--cui-duration-base) var(--cui-ease-standard);
   }
   .collection-banner:hover .banner-view-btn {
-    background: var(--color-primary);
-    color: #000;
-    border-color: var(--color-primary);
-    box-shadow: 0 0 20px #00f3ff66;
+    background: var(--cui-primary);
+    color: var(--cui-surface-0);
+    border-color: var(--cui-primary);
+    box-shadow: var(--cui-glow-primary-strong);
   }
   .info-section-label {
-    padding: 1rem 1.5rem .5rem;
-    font-size: .6rem;
+    padding: 1rem 1.5rem 0.5rem;
+    font-size: 0.6rem;
     font-weight: 900;
-    color: var(--color-primary);
+    color: var(--cui-primary);
     text-transform: uppercase;
-    letter-spacing: .25em;
-    background: #00f3ff0d;
-    border-top: 1px solid rgba(0, 243, 255, .1);
+    letter-spacing: 0.25em;
+    background: var(--cui-surface-focus);
+    border-top: 1px solid color-mix(in srgb, var(--cui-primary) 16%, var(--cui-glass-border));
   }
   .info-row .sub-label {
     font-weight: 500;
-    opacity: .8;
-    padding-left: .5rem;
+    opacity: 0.8;
+    padding-left: 0.5rem;
   }
   .keywords-panel {
     margin-top: 1.5rem;
     display: flex;
     flex-wrap: wrap;
-    gap: .5rem;
-    padding: .5rem;
+    gap: 0.5rem;
+    padding: 0.5rem;
   }
   .keyword-tag {
-    background: #ffffff0d;
-    border: 1px solid rgba(255, 255, 255, .1);
-    padding: .35rem .75rem;
-    font-size: .65rem;
+    background: var(--cui-surface-hover);
+    border: 1px solid var(--cui-glass-border);
+    padding: 0.35rem 0.75rem;
+    font-size: 0.65rem;
     font-weight: 600;
-    color: var(--text-muted);
-    transition: all .2s;
+    color: var(--cui-text-tertiary);
+    transition:
+      background var(--cui-duration-fast) var(--cui-ease-standard),
+      color var(--cui-duration-fast) var(--cui-ease-standard),
+      border-color var(--cui-duration-fast) var(--cui-ease-standard);
     cursor: default;
-    clip-path: polygon(4px 0%, 100% 0%, 100% calc(100% - 4px), calc(100% - 4px) 100%, 0% 100%, 0% 4px);
+    clip-path: polygon(
+      4px 0%,
+      100% 0%,
+      100% calc(100% - 4px),
+      calc(100% - 4px) 100%,
+      0% 100%,
+      0% 4px
+    );
   }
   .keyword-tag:hover {
-    background: #00f3ff1a;
-    color: var(--color-primary);
-    border-color: #00f3ff4d;
+    background: var(--cui-surface-active);
+    color: var(--cui-primary);
+    border-color: var(--cui-glass-border-active);
   }
   @media (max-width: 1024px) {
     .detail-grid {
@@ -1129,10 +1265,10 @@
   }
   @media (max-width: 768px) {
     .detail-back {
-      margin: .5rem 1rem 0;
+      margin: 0.5rem 1rem 0;
     }
     .detail-meta {
-      gap: .35rem .65rem;
+      gap: 0.35rem 0.65rem;
     }
     .meta-divider {
       display: none;
