@@ -22,7 +22,7 @@ use crate::{
     domain::{
         acquisition::Acquisition,
         media::{MediaKind, MediaRef, Target},
-        plan::Executor,
+        plan::{Executor, Transport},
         CoreError,
     },
     ports::LinkKind,
@@ -157,16 +157,22 @@ pub fn plan(acquisition: &Acquisition, source_dir: &Path, config: &PlacementConf
     PlanOutcome::Plan(builder.plan)
 }
 
-/// The configured link kind, except that files an external client downloads are
-/// never moved: the client keeps seeding them (rule 33).
+/// The configured link kind, except that active torrents are never moved out
+/// from under their seeding session: external clients fall back to `Symlink`
+/// (rule 33) and embedded `NativeTorrent` downloads downgrade `Move` to
+/// `Hardlink` (which `Placement::choose_kind` degrades to `Copy` across
+/// filesystems).
 fn link_kind(acquisition: &Acquisition, config: &PlacementConfig) -> LinkKind {
-    let external = matches!(
-        acquisition.plan.current().map(|step| &step.executor),
-        Some(Executor::External { .. })
-    );
-    match config.library.link_kind {
-        LinkKind::Move if external => LinkKind::Symlink,
-        kind => kind,
+    if config.library.link_kind != LinkKind::Move {
+        return config.library.link_kind;
+    }
+    match acquisition.plan.current().map(|step| &step.executor) {
+        Some(Executor::External { .. }) => LinkKind::Symlink,
+        Some(Executor::Engine {
+            transport: Transport::NativeTorrent,
+            ..
+        }) => LinkKind::Hardlink,
+        _ => LinkKind::Move,
     }
 }
 
@@ -356,3 +362,58 @@ fn largest(candidates: &[Candidate]) -> Option<usize> {
 #[cfg(test)]
 #[path = "plan_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod native_torrent_tests {
+    use std::path::Path;
+
+    use super::*;
+    use crate::{
+        app::import::test_support::{acquisition, config, media},
+        domain::{
+            ids::{ClientId, ProviderId},
+            media::{MediaKind, Target},
+            plan::{Executor, Plan as StepPlan, Transport},
+        },
+    };
+
+    fn planned(outcome: PlanOutcome) -> Plan {
+        match outcome {
+            PlanOutcome::Plan(plan) => plan,
+            PlanOutcome::NotApplicable(reason) => panic!("expected a plan, got {reason:?}"),
+        }
+    }
+
+    fn native_torrent_plan() -> StepPlan {
+        StepPlan::new(vec![Executor::Engine {
+            client: ClientId::new("engine").unwrap(),
+            resolver: ProviderId::new("engine").unwrap(),
+            transport: Transport::NativeTorrent,
+        }])
+        .unwrap()
+    }
+
+    #[test]
+    fn move_is_downgraded_to_hardlink_for_native_torrent_but_preserved_for_http() {
+        let source = Path::new("/downloads/a1");
+        let http_acq = acquisition(
+            "a1",
+            Some(media(MediaKind::Movie, "Film", Some(2000))),
+            Some(Target::Movie),
+            &[("Film.2000.1080p.mkv", 100)],
+        );
+        let http_plan = planned(plan(&http_acq, source, &config(LinkKind::Move)));
+        assert_eq!(http_plan.moves[0].kind, LinkKind::Move);
+
+        let mut bt_acq = http_acq;
+        bt_acq.plan = native_torrent_plan();
+        let bt_move_plan = planned(plan(&bt_acq, source, &config(LinkKind::Move)));
+        assert_eq!(bt_move_plan.moves[0].kind, LinkKind::Hardlink);
+
+        // Explicit non-Move link kinds remain untouched for NativeTorrent.
+        for explicit in [LinkKind::Hardlink, LinkKind::Copy, LinkKind::Symlink] {
+            let bt_explicit = planned(plan(&bt_acq, source, &config(explicit)));
+            assert_eq!(bt_explicit.moves[0].kind, explicit);
+        }
+    }
+}
