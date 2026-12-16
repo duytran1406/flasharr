@@ -16,15 +16,20 @@ import { get as getStoreValue } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import statusCheckerSrc from '$lib/components/StatusChecker.svelte?raw';
+import arrAdminStoreSrc from '$lib/stores/arr-admin.svelte.ts?raw';
 import authStoreSrc from '$lib/stores/auth.svelte.ts?raw';
 import downloadsStoreSrc from '$lib/stores/downloads.svelte.ts?raw';
 import libraryWriteSrc from '$lib/stores/library-write.svelte.ts?raw';
 import pluginsStoreSrc from '$lib/stores/plugins.svelte.ts?raw';
 import searchStoreSrc from '$lib/stores/search.svelte.ts?raw';
 import settingsStoreSrc from '$lib/stores/settings.ts?raw';
+import subtitlesStoreSrc from '$lib/stores/subtitles.svelte.ts?raw';
 import systemSrc from '$lib/stores/system.ts?raw';
 import layoutSrc from '../../routes/+layout.svelte?raw';
+import arrQueuePageSrc from '../../routes/arr/queue/+page.svelte?raw';
+import arrSettingsPageSrc from '../../routes/arr/settings/+page.svelte?raw';
 import downloadsPageSrc from '../../routes/downloads/+page.svelte?raw';
+import settingsPageSrc from '../../routes/settings/+page.svelte?raw';
 
 import { configureClient, resetClient } from '$lib/api/client';
 import type { AcquisitionDto } from '$lib/api/generated/AcquisitionDto';
@@ -358,7 +363,7 @@ describe('no polling, dead-code hygiene & single multiplexed WebSocket (KR1.4 / 
     expect(sockets).toHaveLength(1);
   });
 
-  it('guarantees active stores and StatusChecker.svelte have zero interval polling or focus/visibility listeners', () => {
+  it('guarantees active stores, StatusChecker.svelte, settings/+page.svelte, and arr/queue/+page.svelte have zero interval polling or focus/visibility listeners', () => {
     for (const [name, src] of [
       ['system.ts', systemSrc],
       ['downloads.svelte.ts', downloadsStoreSrc],
@@ -367,7 +372,12 @@ describe('no polling, dead-code hygiene & single multiplexed WebSocket (KR1.4 / 
       ['search.svelte.ts', searchStoreSrc],
       ['auth.svelte.ts', authStoreSrc],
       ['library-write.svelte.ts', libraryWriteSrc],
+      ['arr-admin.svelte.ts', arrAdminStoreSrc],
+      ['subtitles.svelte.ts', subtitlesStoreSrc],
       ['StatusChecker.svelte', statusCheckerSrc],
+      ['routes/settings/+page.svelte', settingsPageSrc],
+      ['routes/arr/queue/+page.svelte', arrQueuePageSrc],
+      ['routes/arr/settings/+page.svelte', arrSettingsPageSrc],
     ] as const) {
       expect(src, `${name} must not call setInterval`).not.toMatch(/\bsetInterval\s*\(/);
       expect(src, `${name} must not refetch on window focus`).not.toMatch(
