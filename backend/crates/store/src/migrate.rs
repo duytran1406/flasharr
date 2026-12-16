@@ -43,6 +43,11 @@ pub static MIGRATIONS: &[Migration] = &[
         name: "acquisition_batches",
         sql: include_str!("../migrations/0005_acquisition_batches.sql"),
     },
+    Migration {
+        version: 6,
+        name: "embedded_arr",
+        sql: include_str!("../migrations/0006_embedded_arr.sql"),
+    },
 ];
 
 const CREATE_TABLE: &str = "CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -209,6 +214,9 @@ mod tests {
         assert!(!table_exists(&conn, "api_keys"));
         assert_eq!(recorded(&conn, 1).as_deref(), Some("init"));
         assert_eq!(recorded(&conn, 2).as_deref(), Some("acquisitions"));
+        assert_eq!(recorded(&conn, 6).as_deref(), Some("embedded_arr"));
+        assert!(table_exists(&conn, "library_movies"));
+        assert!(table_exists(&conn, "library_subtitles"));
         assert_eq!(migrate(&mut conn, MIGRATIONS).unwrap(), 0);
     }
 
