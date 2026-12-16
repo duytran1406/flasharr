@@ -25,6 +25,7 @@ pub mod repos;
 pub mod resolver;
 pub mod search;
 pub mod secrets;
+pub mod subtitles;
 
 pub use api_key::{key_from_env, KeySource, Keyed, ProcessKeyProvider};
 pub use cache::{CacheChecker, CacheStatus};
@@ -57,3 +58,10 @@ pub use repos::{
 pub use resolver::{DirectLink, LinkResolver, ResolveOutcome};
 pub use search::{RawCandidate, SearchCaps, SearchQuery, SearchSource};
 pub use secrets::{Secret, SecretStore};
+pub use subtitles::{
+    canonical_subtitle_lang, normalize_subtitle_format, normalize_subtitle_lang,
+    normalize_subtitle_languages, CatalogSubtitleRecord, InMemorySubtitleCatalogStore,
+    SidecarWriter, StagingSidecarWriter, SubtitleCandidate, SubtitleCatalogStore, SubtitleLang,
+    SubtitlePayload, SubtitleProvider, SubtitleQuery, DEFAULT_SUBTITLE_LANGUAGES,
+    SUBTITLE_PROVIDER_EXTENSION,
+};
