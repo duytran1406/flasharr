@@ -16,6 +16,7 @@ use super::{
     auth_layer::SessionValidator,
     client::ClientOptions,
     error::{ApiError, ErrorCode},
+    proxy_auth::ProxyAuthConfig,
     routes::{catalog::CatalogServices, searches::SearchRuns},
     ws::WsSettings,
 };
@@ -56,6 +57,8 @@ pub struct AppState {
     pub auth: Option<Arc<AuthService>>,
     /// Trusted proxies and cookie security.
     pub client_options: Arc<ClientOptions>,
+    /// M10 trusted reverse-proxy / Authelia SSO configuration (`ADR-0015`).
+    pub proxy_auth: Arc<ProxyAuthConfig>,
     /// The acquisition pipeline. `None` only in tests that do not need it.
     pub acquisitions: Option<Arc<AcquisitionService>>,
     /// The catalog index, its folder sources and the sync service.
@@ -89,6 +92,7 @@ impl AppState {
             config: None,
             auth: None,
             client_options: Arc::new(ClientOptions::default()),
+            proxy_auth: Arc::new(ProxyAuthConfig::default()),
             acquisitions: None,
             catalog: None,
             searches: None,
@@ -130,6 +134,13 @@ impl AppState {
     pub fn with_auth(mut self, auth: Arc<AuthService>, options: ClientOptions) -> Self {
         self.auth = Some(auth);
         self.client_options = Arc::new(options);
+        self
+    }
+
+    /// Configures M10 trusted reverse-proxy / SSO header authentication (`ADR-0015`).
+    #[must_use]
+    pub fn with_proxy_auth(mut self, proxy_auth: ProxyAuthConfig) -> Self {
+        self.proxy_auth = Arc::new(proxy_auth);
         self
     }
 

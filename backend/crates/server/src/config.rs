@@ -4,6 +4,8 @@ use std::{env, net::IpAddr, path::PathBuf};
 
 use thiserror::Error;
 
+use crate::http::proxy_auth::{ProxyAuthConfig, ProxyConfigError};
+
 /// Default HTTP port, the same as the legacy server.
 pub const DEFAULT_PORT: u16 = 8484;
 /// Default data directory, the same as the legacy server.
@@ -15,7 +17,6 @@ const PORT_VAR: &str = "FLASHARR_PORT";
 const DATA_DIR_VAR: &str = "FLASHARR_APPDATA_DIR";
 const STATIC_DIR_VAR: &str = "FLASHARR_STATIC_DIR";
 const CORS_ORIGINS_VAR: &str = "FLASHARR_CORS_ORIGINS";
-const TRUSTED_PROXIES_VAR: &str = "FLASHARR_TRUSTED_PROXIES";
 const COOKIE_SECURE_VAR: &str = "FLASHARR_COOKIE_SECURE";
 
 /// Settings the process needs before it can read anything from the store.
@@ -38,6 +39,9 @@ pub struct ServerConfig {
     /// false, because a LAN install is usually reached over plain HTTP. A request
     /// that a trusted proxy marks as HTTPS gets a `Secure` cookie either way.
     pub cookie_secure: bool,
+    /// M10 trusted reverse-proxy / Authelia SSO configuration (`FLASHARR_AUTH_MODE`,
+    /// `FLASHARR_PROXY_USER_HEADER`, and `FLASHARR_TRUSTED_PROXIES` CIDRs).
+    pub proxy_auth: ProxyAuthConfig,
 }
 
 /// Why the environment could not be turned into a [`ServerConfig`].
@@ -47,10 +51,24 @@ pub enum ConfigError {
     InvalidPort(String),
     #[error("FLASHARR_CORS_ORIGINS entries must look like https://host[:port], got {0:?}")]
     InvalidCorsOrigin(String),
-    #[error("FLASHARR_TRUSTED_PROXIES entries must be IP addresses, got {0:?}")]
+    #[error("FLASHARR_TRUSTED_PROXIES entries must be IPv4/IPv6 addresses or CIDRs, got {0:?}")]
     InvalidTrustedProxy(String),
+    #[error("FLASHARR_AUTH_MODE must be builtin, trusted_proxy, or hybrid, got {0:?}")]
+    InvalidAuthMode(String),
+    #[error("FLASHARR_PROXY_USER_HEADER must be a valid HTTP header name, got {0:?}")]
+    InvalidProxyHeader(String),
     #[error("{0} must be true or false, got {1:?}")]
     InvalidBool(&'static str, String),
+}
+
+impl From<ProxyConfigError> for ConfigError {
+    fn from(error: ProxyConfigError) -> Self {
+        match error {
+            ProxyConfigError::InvalidAuthMode(raw) => Self::InvalidAuthMode(raw),
+            ProxyConfigError::InvalidProxyHeader(raw) => Self::InvalidProxyHeader(raw),
+            ProxyConfigError::InvalidTrustedProxy(raw) => Self::InvalidTrustedProxy(raw),
+        }
+    }
 }
 
 impl ServerConfig {
@@ -75,10 +93,12 @@ impl ServerConfig {
             Some(raw) => parse_origins(&raw)?,
             None => Vec::new(),
         };
-        let trusted_proxies = match lookup(TRUSTED_PROXIES_VAR) {
-            Some(raw) => parse_proxies(&raw)?,
-            None => Vec::new(),
-        };
+        let proxy_auth = ProxyAuthConfig::from_lookup(&lookup)?;
+        let trusted_proxies = proxy_auth
+            .trusted_proxies()
+            .iter()
+            .filter_map(|cidr| cidr.single_ip())
+            .collect();
         let cookie_secure = match lookup(COOKIE_SECURE_VAR) {
             Some(raw) => parse_bool(COOKIE_SECURE_VAR, &raw)?,
             None => false,
@@ -90,20 +110,9 @@ impl ServerConfig {
             cors_origins,
             trusted_proxies,
             cookie_secure,
+            proxy_auth,
         })
     }
-}
-
-fn parse_proxies(raw: &str) -> Result<Vec<IpAddr>, ConfigError> {
-    raw.split(',')
-        .map(str::trim)
-        .filter(|entry| !entry.is_empty())
-        .map(|entry| {
-            entry
-                .parse::<IpAddr>()
-                .map_err(|_| ConfigError::InvalidTrustedProxy(entry.to_owned()))
-        })
-        .collect()
 }
 
 fn parse_bool(var: &'static str, raw: &str) -> Result<bool, ConfigError> {
@@ -224,9 +233,18 @@ mod tests {
         let expected: Vec<IpAddr> = vec!["10.0.0.1".parse().unwrap(), "::1".parse().unwrap()];
         assert_eq!(config.trusted_proxies, expected);
         assert!(config.cookie_secure);
-        let error = ServerConfig::from_lookup(single("FLASHARR_TRUSTED_PROXIES", "10.0.0.0/8"))
+        let cidr_cfg = ServerConfig::from_lookup(single(
+            "FLASHARR_TRUSTED_PROXIES",
+            "10.0.0.0/8, fd00::/8, 192.168.1.5",
+        ))
+        .unwrap();
+        assert_eq!(cidr_cfg.proxy_auth.trusted_proxies().len(), 3);
+        let error = ServerConfig::from_lookup(single("FLASHARR_TRUSTED_PROXIES", "10.0.0.0/33"))
             .unwrap_err();
-        assert_eq!(error, ConfigError::InvalidTrustedProxy("10.0.0.0/8".into()));
+        assert_eq!(
+            error,
+            ConfigError::InvalidTrustedProxy("10.0.0.0/33".into())
+        );
         let error =
             ServerConfig::from_lookup(single("FLASHARR_COOKIE_SECURE", "maybe")).unwrap_err();
         assert_eq!(
@@ -248,5 +266,35 @@ mod tests {
                 ServerConfig::from_lookup(single("FLASHARR_CORS_ORIGINS", bad)).unwrap_err();
             assert_eq!(error, ConfigError::InvalidCorsOrigin(bad.to_owned()));
         }
+    }
+
+    #[test]
+    fn m10_proxy_auth_env_vars_parse_modes_headers_and_reject_bad_values() {
+        use crate::http::proxy_auth::AuthMode;
+
+        let default_cfg = ServerConfig::from_lookup(lookup_from(&[])).unwrap();
+        assert_eq!(default_cfg.proxy_auth.auth_mode(), AuthMode::Builtin);
+        assert_eq!(default_cfg.proxy_auth.proxy_user_header(), "Remote-User");
+        assert!(default_cfg.proxy_auth.trusted_proxies().is_empty());
+
+        let pairs = &[
+            ("FLASHARR_AUTH_MODE", " HYBRID "),
+            ("FLASHARR_PROXY_USER_HEADER", "X-Forwarded-User"),
+            ("FLASHARR_TRUSTED_PROXIES", "172.18.0.0/16, ::1/128"),
+        ];
+        let custom = ServerConfig::from_lookup(lookup_from(pairs)).unwrap();
+        assert_eq!(custom.proxy_auth.auth_mode(), AuthMode::Hybrid);
+        assert_eq!(custom.proxy_auth.proxy_user_header(), "X-Forwarded-User");
+        assert!(custom.proxy_auth.trusted_proxy_enabled());
+
+        assert_eq!(
+            ServerConfig::from_lookup(single("FLASHARR_AUTH_MODE", "none")).unwrap_err(),
+            ConfigError::InvalidAuthMode("none".into())
+        );
+        assert_eq!(
+            ServerConfig::from_lookup(single("FLASHARR_PROXY_USER_HEADER", "Bad Header"))
+                .unwrap_err(),
+            ConfigError::InvalidProxyHeader("Bad Header".into())
+        );
     }
 }
