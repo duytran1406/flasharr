@@ -54,7 +54,7 @@ describe('successful calls', () => {
   it('parses the JSON body with the requested type', async () => {
     const health: HealthResponse = {
       status: 'ok',
-      version: '2.0.0',
+      version: '3.0.0',
       commit: 'abc',
       built_at: 'x',
     };

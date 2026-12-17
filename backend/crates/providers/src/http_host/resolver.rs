@@ -31,7 +31,7 @@ pub const DEFAULT_PROVIDER_ID: &str = "http_host";
 pub const LINK_LIFETIME: Duration = Duration::from_secs(6 * 60 * 60);
 
 const PROVIDER: &str = "Direct HTTP";
-const USER_AGENT: &str = "Flasharr/2.0";
+const USER_AGENT: &str = concat!("Flasharr/", env!("CARGO_PKG_VERSION"));
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const DEFAULT_RETRY_AFTER: Duration = Duration::from_secs(60);
 const REMEMBERED_LINKS: usize = 1_000;

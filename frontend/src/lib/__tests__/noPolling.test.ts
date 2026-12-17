@@ -166,7 +166,7 @@ function routes() {
     'GET /api/plugins': json(200, []),
     'GET /api/plugin-instances': json(200, []),
     'GET /api/providers/status': json(200, [providerStatus]),
-    'GET /api/health': json(200, { status: 'ok', version: '2.0.0' }),
+    'GET /api/health': json(200, { status: 'ok', version: '3.0.0' }),
     'GET /api/acquisitions': json(200, {
       items: [sampleAcquisition],
       total: 1,

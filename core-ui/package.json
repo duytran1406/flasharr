@@ -1,6 +1,6 @@
 {
   "name": "@media-set/core-ui",
-  "version": "0.0.0-recovered",
+  "version": "3.0.0",
   "private": true,
   "description": "Shared Svelte 5 UI kit for the media-set apps (Flasharr). Recovered from compiled output.",
   "type": "module",

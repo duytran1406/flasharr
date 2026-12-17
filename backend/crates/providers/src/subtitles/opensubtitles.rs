@@ -1,6 +1,6 @@
 //! OpenSubtitles.com REST API v1 subtitle adapter (`PLUGIN = "opensubtitles"`).
 //!
-//! Uses `Api-Key` header authentication and `User-Agent: Flasharr v2.0` via
+//! Uses `Api-Key` header authentication and `User-Agent: Flasharr v3.0.0` via
 //! [`crate::common::http::build_client`], queries `GET /api/v1/subtitles`,
 //! resolves download tickets through `POST /api/v1/download`, and fetches the
 //! temporary subtitle link safely through [`crate::common::net_guard::fetch_checked`].

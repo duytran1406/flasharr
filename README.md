@@ -18,7 +18,7 @@
     <img src="docs/images/logo.png" alt="Flasharr Logo" width="120" height="120">
   </a>
 
-  <h1>Flasharr v2 — Final Form</h1>
+  <h1>Flasharr v3.0.0 — Final Form</h1>
 
   <p>
     <strong>100% self-contained, single-container Rust + Svelte 5 media acquisition, multi-segment HTTP &amp; BitTorrent downloader, and embedded *arr library suite</strong>
@@ -58,7 +58,7 @@
 
 ## Overview
 
-**Flasharr v2 (Final Form)** collapses an entire 7-container home-media stack into **one pure-Rust binary (`flasharr`) and one Svelte 5 Cyber-Dark Elite web UI inside a single Docker container**.
+**Flasharr v3.0.0 (Final Form)** collapses an entire 7-container home-media stack into **one pure-Rust binary (`flasharr`) and one Svelte 5 Cyber-Dark Elite web UI inside a single Docker container**.
 
 Instead of gluing together external Sonarr, Radarr, Prowlarr, Bazarr, Unpackerr, and qBittorrent services over fragile loopback shims, Flasharr runs the entire acquisition, library, indexing, extraction, stream-probing, and subtitle pipeline natively in-process:
 

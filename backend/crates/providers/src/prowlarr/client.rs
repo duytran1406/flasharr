@@ -34,7 +34,7 @@ pub const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 /// Results asked of one request.
 pub const DEFAULT_LIMIT: usize = 100;
 
-const USER_AGENT: &str = "Flasharr/2.0";
+const USER_AGENT: &str = concat!("Flasharr/", env!("CARGO_PKG_VERSION"));
 
 /// One Prowlarr search request: what is being looked for and where.
 #[derive(Debug, Clone)]

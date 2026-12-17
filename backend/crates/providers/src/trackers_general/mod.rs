@@ -42,7 +42,7 @@ pub const MAX_RESPONSE_BYTES: u64 = 4 * 1024 * 1024;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-const USER_AGENT: &str = "Flasharr/2.0";
+const USER_AGENT: &str = concat!("Flasharr/", env!("CARGO_PKG_VERSION"));
 const DEFAULT_RETRY_AFTER: Duration = Duration::from_secs(60);
 
 /// Well-known public BitTorrent trackers appended to hash-constructed magnets.

@@ -2,7 +2,7 @@
 # Multi-stage build for Flasharr
 
 # Build arguments for versioning
-ARG VERSION=dev
+ARG VERSION=3.0.0
 ARG BUILD_DATE
 ARG VCS_REF
 

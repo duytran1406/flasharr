@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 pub const EXTENSION_KEY: &str = "subtitle_provider";
 
 /// Canonical `User-Agent` sent to external subtitle APIs.
-pub const USER_AGENT: &str = "Flasharr v2.0";
+pub const USER_AGENT: &str = concat!("Flasharr v", env!("CARGO_PKG_VERSION"));
 
 /// Maximum network payload and decompressed subtitle byte ceiling (`10 MiB`).
 pub const MAX_SUBTITLE_BYTES: u64 = 10 * 1024 * 1024;

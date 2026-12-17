@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) and AI engineering a
 
 ## What this is
 
-**Flasharr (Final Form)** is a self-contained, single-binary / single-container media acquisition engine, multi-segment HTTP + native BitTorrent downloader, and embedded \*arr library suite built with a 5-crate hexagonal Rust workspace, Svelte 5 (SvelteKit static SPA + `@media-set/core-ui`), and `STRICT` SQLite in Docker.
+**Flasharr v3.0.0 (Final Form)** is a self-contained, single-binary / single-container media acquisition engine, multi-segment HTTP + native BitTorrent downloader, and embedded \*arr library suite built with a 5-crate hexagonal Rust workspace, Svelte 5 (SvelteKit static SPA + `@media-set/core-ui`), and `STRICT` SQLite in Docker.
 
 Zero external Sonarr, Radarr, Prowlarr, Bazarr, Unpackerr, or qBittorrent containers are required:
 - **Dual Embedded Downloaders:** `1..16`-worker segmented HTTP Range engine (`FSRG` `.segrecord` crash-resume) for Fshare VIP, TorBox cached debrid, and direct HTTP/DDL hosting (`http_host`) + embedded `librqbit` v9.1.0 native BitTorrent (`bt.rs`).
