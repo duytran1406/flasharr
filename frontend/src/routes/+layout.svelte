@@ -57,12 +57,7 @@
   const navItems = NAV_ITEMS;
   const libraryOpsItems = LIBRARY_OPS_ITEMS;
 
-  let showLibraryOpsNav = $derived(
-    currentRoute === '/arr' ||
-      currentRoute.startsWith('/arr/') ||
-      currentRoute === '/library' ||
-      currentRoute.startsWith('/library/'),
-  );
+  let showLibraryOpsNav = $derived(currentRoute === '/arr' || currentRoute.startsWith('/arr/'));
 
   let viewName = $derived(viewNameFor(currentRoute));
 
@@ -70,6 +65,13 @@
     if (href === '/') return currentRoute === '/';
     if (href === '/arr/wanted') {
       return currentRoute === '/arr' || currentRoute.startsWith('/arr/');
+    }
+    if (href === '/library') {
+      return (
+        currentRoute === '/library' ||
+        currentRoute.startsWith('/library/') ||
+        currentRoute.startsWith('/collection/')
+      );
     }
     return currentRoute === href || currentRoute.startsWith(`${href}/`);
   }
@@ -470,7 +472,7 @@
     min-height: 36px;
     padding: 0 var(--cui-space-sm);
     border: 1px solid transparent;
-    border-radius: var(--cui-radius-sm);
+    border-radius: var(--cui-radius-control, 8px);
     background: transparent;
     color: var(--cui-text-secondary);
     font-family: var(--cui-font-mono);

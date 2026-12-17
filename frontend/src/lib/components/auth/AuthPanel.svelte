@@ -18,8 +18,13 @@
 <div class="gate" role="main">
   <div class="panel">
     <div class="brand-lockup">
-      <img src="/images/flasharr_logo.png" width="28" height="28" alt="" aria-hidden="true" />
-      <span class="brand-wordmark">FLASHARR</span>
+      <span class="brand-emblem" aria-hidden="true">
+        <span class="material-icons">bolt</span>
+      </span>
+      <div class="brand-copy">
+        <span class="brand-wordmark">FLASHARR</span>
+        <span class="brand-sub">MEDIA SUITE</span>
+      </div>
     </div>
     <h1>{title}</h1>
     <p class="copy">{intro}</p>
@@ -57,8 +62,8 @@
     gap: 1rem;
     padding: 2.25rem 2rem;
     border: 1px solid var(--cui-glass-border);
-    border-top-color: color-mix(in srgb, var(--cui-primary) 40%, var(--cui-glass-border));
-    border-radius: 0;
+    border-top-color: color-mix(in srgb, var(--cui-primary) 45%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-card, 12px);
     background: var(--cui-glass-heavy);
     backdrop-filter: blur(24px);
     -webkit-backdrop-filter: blur(24px);
@@ -85,26 +90,57 @@
   .brand-lockup {
     display: flex;
     align-items: center;
-    gap: 0.65rem;
-    padding-bottom: 0.75rem;
+    gap: 0.75rem;
+    padding-bottom: 0.85rem;
     border-bottom: 1px solid var(--cui-glass-border);
   }
 
-  .brand-lockup img {
-    width: 28px;
-    height: 28px;
-    filter: drop-shadow(0 0 8px color-mix(in srgb, var(--cui-primary) 40%, transparent));
+  .brand-emblem {
+    width: 36px;
+    height: 36px;
+    border-radius: var(--cui-radius-control, 8px);
+    display: grid;
+    place-items: center;
+    background: linear-gradient(
+      145deg,
+      color-mix(in srgb, var(--cui-primary) 22%, var(--cui-surface-2)),
+      color-mix(in srgb, var(--cui-accent) 16%, var(--cui-surface-1))
+    );
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 48%, var(--cui-glass-border));
+    box-shadow: 0 0 16px color-mix(in srgb, var(--cui-primary) 28%, transparent);
+    color: var(--cui-primary);
+    flex-shrink: 0;
+  }
+
+  .brand-emblem .material-icons {
+    font-size: 1.35rem;
+    filter: drop-shadow(0 0 6px color-mix(in srgb, var(--cui-primary) 75%, transparent));
+  }
+
+  .brand-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
   }
 
   .brand-wordmark {
     font-family: var(--cui-font-heading);
-    font-size: 0.9rem;
+    font-size: 0.95rem;
     font-weight: 800;
     letter-spacing: 0.16em;
+    line-height: 1.1;
     background: linear-gradient(135deg, var(--cui-text-primary) 0%, var(--cui-primary) 100%);
     -webkit-background-clip: text;
     background-clip: text;
     -webkit-text-fill-color: transparent;
+  }
+
+  .brand-sub {
+    font-family: var(--cui-font-mono);
+    font-size: 0.58rem;
+    font-weight: 700;
+    letter-spacing: 0.22em;
+    color: var(--cui-text-tertiary);
   }
 
   h1 {

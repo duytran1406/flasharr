@@ -67,6 +67,8 @@
   --cui-radius-xl: 0;
   --cui-radius-control: 8px;
   --cui-radius-control-lg: 10px;
+  --cui-radius-surface: 10px;
+  --cui-radius-card: 12px;
   --cui-radius-full: 9999px;
   --cui-duration-instant: 80ms;
   --cui-duration-fast: 0.15s;

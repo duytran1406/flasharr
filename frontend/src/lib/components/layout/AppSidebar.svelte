@@ -94,12 +94,15 @@
         <img
           src="/images/flasharr_logo.png"
           class="brand-logo-img"
-          width="36"
-          height="36"
+          width="44"
+          height="44"
           alt="Flasharr"
         />
       </div>
-      <span class="u040-name">FLASHARR</span>
+      <div class="u040-brand-info">
+        <span class="u040-name">FLASHARR</span>
+        <span class="u040-tag">MEDIA SUITE</span>
+      </div>
     </button>
   </div>
 
@@ -114,7 +117,12 @@
   </button>
 
   <ul class="u040-nav" bind:this={listEl}>
-    <li class="u040-hl" role="presentation" style:--y={`${hlY}px`}></li>
+    <li
+      class="u040-hl"
+      class:is-off={activeIndex < 0}
+      role="presentation"
+      style:--y={`${hlY}px`}
+    ></li>
     {#each navItems as item, i (item.href)}
       <li>
         <a
@@ -208,7 +216,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    height: 48px;
+    height: 54px;
     margin-bottom: 14px;
     flex-shrink: 0;
   }
@@ -233,19 +241,25 @@
   }
 
   .logo-container {
-    width: 36px;
-    height: 36px;
+    width: 44px;
+    height: 44px;
     flex: none;
-    border-radius: 0;
+    border-radius: var(--cui-radius-control, 8px);
+    background: radial-gradient(
+      circle at 50% 50%,
+      color-mix(in srgb, var(--cui-primary) 16%, transparent) 0%,
+      transparent 75%
+    );
     overflow: hidden;
     display: grid;
     place-items: center;
   }
 
   .brand-logo-img {
-    width: 36px;
-    height: 36px;
-    filter: drop-shadow(0 0 8px color-mix(in srgb, var(--cui-primary) 40%, transparent));
+    width: 42px;
+    height: 42px;
+    filter: brightness(1.35)
+      drop-shadow(0 0 10px color-mix(in srgb, var(--cui-primary) 58%, transparent));
     animation: logo-breathe 3s ease-in-out infinite;
   }
 
@@ -261,30 +275,48 @@
     }
   }
 
-  .u040-name {
-    font-family: var(--cui-font-heading);
-    font-size: 15.5px;
-    font-weight: 800;
-    letter-spacing: 0.14em;
-    white-space: nowrap;
+  .u040-brand-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
     opacity: 0;
     max-width: 0;
     overflow: hidden;
     transition:
       opacity var(--cui-duration-base) var(--cui-ease-standard),
       max-width var(--cui-duration-slow) var(--cui-ease-standard);
+  }
+
+  .u040-rail.is-wide .u040-brand-info,
+  .u040-rail.show .u040-brand-info {
+    opacity: 1;
+    max-width: 180px;
+    transition:
+      opacity 0.3s 0.12s var(--cui-ease-standard),
+      max-width 0.35s var(--cui-ease-standard);
+  }
+
+  .u040-name {
+    font-family: var(--cui-font-heading);
+    font-size: 15.5px;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    line-height: 1.1;
+    white-space: nowrap;
     background: linear-gradient(135deg, var(--cui-text-primary) 0%, var(--cui-primary) 100%);
     -webkit-background-clip: text;
     background-clip: text;
     -webkit-text-fill-color: transparent;
   }
 
-  .u040-rail.is-wide .u040-name {
-    opacity: 1;
-    max-width: 180px;
-    transition:
-      opacity 0.3s 0.12s var(--cui-ease-standard),
-      max-width 0.35s var(--cui-ease-standard);
+  .u040-tag {
+    font-family: var(--cui-font-mono);
+    font-size: 9.5px;
+    font-weight: 700;
+    letter-spacing: 0.2em;
+    color: var(--cui-text-tertiary);
+    white-space: nowrap;
   }
 
   .u040-tog {
@@ -367,7 +399,7 @@
     right: 0;
     top: 0;
     height: 48px;
-    border-radius: 0;
+    border-radius: var(--cui-radius-control, 8px);
     background: linear-gradient(
       90deg,
       color-mix(in srgb, var(--cui-primary) 18%, transparent),
@@ -379,9 +411,15 @@
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
     transform: translateY(var(--y, 0));
-    transition: transform 0.48s var(--ux-spring);
+    transition:
+      transform 0.48s var(--ux-spring),
+      opacity var(--cui-duration-fast) var(--cui-ease-standard);
     pointer-events: none;
     overflow: hidden;
+  }
+
+  .u040-hl.is-off {
+    opacity: 0;
   }
 
   /* 3px gradient left connector + outer glow */
@@ -419,7 +457,7 @@
     height: 48px;
     padding: 0 14px 0 16px;
     border: 0;
-    border-radius: 0;
+    border-radius: var(--cui-radius-control, 8px);
     background: none;
     color: var(--cui-text-secondary);
     text-align: left;

@@ -1,4 +1,5 @@
 <!-- Lucian UX/UI Prompt #416 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#416 -->
+<!-- Lucian UX/UI Prompt #019 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#019 -->
 <script lang="ts">
   /**
    * DiscoverFilterBar - inline horizontal filter bar for the Flasharr Discover page.
@@ -23,6 +24,30 @@
   }
 
   export type DiscoverMediaType = 'movie' | 'tv' | 'collections';
+
+  export interface StreamingProviderOption {
+    id: number;
+    name: string;
+  }
+
+  export const STREAMING_PROVIDERS: readonly StreamingProviderOption[] = [
+    { id: 8, name: 'Netflix' },
+    { id: 350, name: 'Apple TV+' },
+    { id: 337, name: 'Disney+' },
+    { id: 119, name: 'Prime Video' },
+    { id: 1899, name: 'Max' },
+    { id: 283, name: 'Crunchyroll' },
+  ];
+
+  export const ORIGIN_COUNTRIES: readonly { code: string; label: string }[] = [
+    { code: '', label: 'All Regions' },
+    { code: 'VN', label: 'Vietnam (VN)' },
+    { code: 'KR', label: 'Korea (KR)' },
+    { code: 'JP', label: 'Japan (JP)' },
+    { code: 'US', label: 'USA (US)' },
+    { code: 'GB', label: 'UK (GB)' },
+    { code: 'CN', label: 'China (CN)' },
+  ];
 
   export const UNIFIED_GENRES: UnifiedGenre[] = [
     { name: 'Action', movieId: 28, tvId: 10759 },
@@ -87,6 +112,13 @@
     includeCollectionTab?: boolean;
     /** Hides every filter except the media toggle while the collection tab is active. */
     hideNonCollectionFilters?: boolean;
+    /** Optional custom sort option list (used by Library view). */
+    customSortOptions?: readonly { value: string; label: string }[];
+    /** Enables P0.6 streaming service (#019) & origin country discovery strip. */
+    showDiscoveryStreams?: boolean;
+    selectedProviders?: number[];
+    originCountry?: string;
+    onStreamFilterChange?: () => void;
     onMediaTypeChange: (t: DiscoverMediaType) => void;
     onSortChange: (v: string) => void;
     onSearchInput: () => void;
@@ -109,6 +141,11 @@
     hasFilter = $bindable(false),
     includeCollectionTab = false,
     hideNonCollectionFilters = false,
+    customSortOptions,
+    showDiscoveryStreams = false,
+    selectedProviders = $bindable([] as number[]),
+    originCountry = $bindable(''),
+    onStreamFilterChange,
     onMediaTypeChange,
     onSortChange,
     onSearchInput,
@@ -118,7 +155,7 @@
     onClearAll,
   }: Props = $props();
 
-  const sortOptions = [
+  const defaultSortOptions = [
     { value: 'popular_today', label: 'Popular Today' },
     { value: 'popularity.desc', label: 'Popularity ↓' },
     { value: 'popularity.asc', label: 'Popularity ↑' },
@@ -129,6 +166,16 @@
     { value: 'title.asc', label: 'Title A→Z' },
     { value: 'title.desc', label: 'Title Z→A' },
   ];
+  const sortOptions = $derived(customSortOptions ?? defaultSortOptions);
+
+  function toggleProvider(providerId: number) {
+    if (selectedProviders.includes(providerId)) {
+      selectedProviders = selectedProviders.filter((id) => id !== providerId);
+    } else {
+      selectedProviders = [...selectedProviders, providerId];
+    }
+    onStreamFilterChange?.();
+  }
 
   const currentYear = new Date().getFullYear();
 
@@ -222,6 +269,8 @@
   $effect(() => {
     hasFilter =
       selectedGenres.length > 0 ||
+      selectedProviders.length > 0 ||
+      originCountry !== '' ||
       fromYear !== '' ||
       toYear !== '' ||
       minRating > 0 ||
@@ -522,6 +571,40 @@
     {/if}
   </div>
 
+  {#if showDiscoveryStreams && (!hideNonCollectionFilters || mediaType !== 'collections')}
+    <div class="stream-strip ux" role="group" aria-label="Streaming services and origin country">
+      <div class="u019-chips">
+        {#each STREAMING_PROVIDERS as sp (sp.id)}
+          {@const pressed = selectedProviders.includes(sp.id)}
+          <button
+            type="button"
+            class="u019-chip"
+            aria-pressed={pressed}
+            onclick={() => toggleProvider(sp.id)}
+          >
+            <i aria-hidden="true">
+              <svg viewBox="0 0 16 16"><path d="M3.5 8.4l3 3 6-6.4" /></svg>
+            </i>
+            <span>{sp.name}</span>
+          </button>
+        {/each}
+      </div>
+
+      <div class="country-group">
+        <select
+          class="country-select"
+          aria-label="Filter by origin country"
+          bind:value={originCountry}
+          onchange={() => onStreamFilterChange?.()}
+        >
+          {#each ORIGIN_COUNTRIES as country (country.code)}
+            <option value={country.code}>{country.label}</option>
+          {/each}
+        </select>
+      </div>
+    </div>
+  {/if}
+
   <!-- SELECTED GENRE BADGES (shown when 2+ genres selected) -->
   {#if selectedGenres.length > 1}
     <div class="genre-badges">
@@ -642,20 +725,23 @@
   .media-toggle {
     position: relative;
     display: flex;
-    gap: 0.15rem;
+    align-items: center;
+    height: 38px;
+    gap: 2px;
     background: var(--cui-input-bg);
     border: 1px solid var(--cui-glass-border);
-    border-radius: 10px;
-    padding: 0.2rem;
+    border-radius: var(--cui-radius-control, 8px);
+    padding: 4px;
   }
 
   /* Jelly thumb (Lucian #416 motion, Flasharr colours) */
   .u416-th {
     position: absolute;
-    top: 0.2rem;
-    bottom: 0.2rem;
-    border-radius: 8px;
-    background: color-mix(in srgb, var(--cui-primary) 14%, transparent);
+    top: 4px;
+    bottom: 4px;
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--cui-primary) 16%, var(--cui-surface-2));
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 40%, transparent);
     box-shadow:
       0 0 12px color-mix(in srgb, var(--cui-primary) 18%, transparent),
       inset 0 1px 0 color-mix(in srgb, var(--cui-primary) 15%, transparent);
@@ -665,9 +751,10 @@
   .toggle-btn {
     position: relative;
     z-index: 1;
-    padding: 0.45rem 1rem;
-    border-radius: 8px;
-    font-size: 0.78rem;
+    height: 30px;
+    padding: 0 0.9rem;
+    border-radius: 6px;
+    font-size: 0.74rem;
     font-weight: 800;
     letter-spacing: 0.08em;
     text-transform: uppercase;
@@ -696,13 +783,14 @@
   .filter-btn {
     display: inline-flex;
     align-items: center;
+    height: 38px;
     gap: 0.4rem;
-    padding: 0.55rem 0.9rem;
+    padding: 0 0.85rem;
     background: var(--cui-surface-hover);
     border: 1px solid var(--cui-glass-border);
-    border-radius: 10px;
+    border-radius: var(--cui-radius-control, 8px);
     color: var(--cui-text-secondary);
-    font-size: 0.82rem;
+    font-size: 0.8rem;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     cursor: pointer;
@@ -792,12 +880,13 @@
   }
   .year-input {
     width: 72px;
-    padding: 0.52rem 0.65rem;
+    height: 38px;
+    padding: 0 0.55rem;
     background: var(--cui-input-bg);
     border: 1px solid var(--cui-glass-border);
-    border-radius: 9px;
+    border-radius: var(--cui-radius-control, 8px);
     color: var(--cui-text-primary);
-    font-size: 0.85rem;
+    font-size: 0.8rem;
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
     text-align: center;
@@ -908,12 +997,13 @@
   }
 
   .sort-select {
-    padding: 0.52rem 2rem 0.52rem 0.75rem;
+    height: 38px;
+    padding: 0 2rem 0 0.75rem;
     background: var(--cui-input-bg);
     border: 1px solid var(--cui-glass-border);
-    border-radius: 10px;
+    border-radius: var(--cui-radius-control, 8px);
     color: var(--cui-text-secondary);
-    font-size: 0.82rem;
+    font-size: 0.78rem;
     font-weight: 600;
     font-family: var(--cui-font-mono);
     cursor: pointer;
@@ -940,12 +1030,13 @@
   /* ── Search ─────────────────────────────────────────────────────────── */
   .search-group {
     flex: 1;
+    height: 38px;
     min-width: 160px;
     max-width: 300px;
     background: var(--cui-input-bg);
     border: 1px solid var(--cui-glass-border);
-    border-radius: 10px;
-    padding: 0.52rem 0.9rem;
+    border-radius: var(--cui-radius-control, 8px);
+    padding: 0 0.85rem;
     transition:
       background var(--cui-duration-fast) var(--cui-ease-standard),
       border-color var(--cui-duration-fast) var(--cui-ease-standard),
@@ -996,11 +1087,12 @@
   .clear-all-btn {
     display: inline-flex;
     align-items: center;
+    height: 38px;
     gap: 0.35rem;
-    padding: 0.52rem 0.9rem;
+    padding: 0 0.85rem;
     background: color-mix(in srgb, var(--cui-danger) 6%, transparent);
     border: 1px solid color-mix(in srgb, var(--cui-danger) 24%, transparent);
-    border-radius: 10px;
+    border-radius: var(--cui-radius-control, 8px);
     color: var(--cui-danger);
     font-size: 0.8rem;
     font-weight: 700;
@@ -1018,6 +1110,116 @@
     border-color: color-mix(in srgb, var(--cui-danger) 45%, transparent);
     color: var(--cui-text-primary);
     transform: translateY(-1px);
+  }
+
+  /* ── Lucian #019 streaming chips & origin country row ────────────────── */
+  .stream-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.5rem 0.75rem;
+    padding: 0 1.25rem 0.45rem;
+  }
+
+  .u019-chips {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+
+  .u019-chip {
+    display: inline-flex;
+    align-items: center;
+    height: 32px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--cui-radius-full);
+    background: var(--cui-surface-2);
+    color: var(--cui-text-secondary);
+    font-size: 0.74rem;
+    font-weight: 700;
+    font-family: var(--cui-font-body);
+    box-shadow: inset 0 0 0 1px var(--cui-glass-border);
+    cursor: pointer;
+    transition:
+      background-color 0.25s var(--ux-ease),
+      color 0.22s var(--ux-ease),
+      box-shadow 0.25s var(--ux-ease),
+      padding 0.38s var(--ux-spring),
+      transform 0.32s var(--ux-spring);
+  }
+
+  .u019-chip:hover {
+    color: var(--cui-text-primary);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cui-primary) 40%, var(--cui-glass-border));
+  }
+
+  .u019-chip:active {
+    transform: scale(0.95);
+  }
+
+  .u019-chip i {
+    display: grid;
+    place-items: center;
+    width: 0;
+    height: 15px;
+    margin-right: 0;
+    overflow: hidden;
+    opacity: 0;
+    transition:
+      width 0.38s var(--ux-spring),
+      margin 0.38s var(--ux-spring),
+      opacity 0.2s var(--ux-ease);
+  }
+
+  .u019-chip svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .u019-chip[aria-pressed='true'] {
+    background: color-mix(in srgb, var(--cui-primary) 18%, var(--cui-surface-2));
+    color: var(--cui-primary);
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--cui-primary) 55%, transparent),
+      var(--cui-glow-primary);
+    padding-left: 9px;
+  }
+
+  .u019-chip[aria-pressed='true'] i {
+    width: 15px;
+    margin-right: 5px;
+    opacity: 1;
+  }
+
+  .country-select {
+    height: 32px;
+    padding: 0 1.85rem 0 0.65rem;
+    background: var(--cui-input-bg);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control, 8px);
+    color: var(--cui-text-secondary);
+    font-size: 0.74rem;
+    font-weight: 700;
+    font-family: var(--cui-font-mono);
+    appearance: none;
+    cursor: pointer;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='white' stroke-opacity='0.45' stroke-width='2'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.5rem center;
+  }
+
+  .country-select option {
+    background: var(--cui-surface-2);
+    color: var(--cui-text-primary);
   }
 
   /* ── Genre badges row ───────────────────────────────────────────────── */

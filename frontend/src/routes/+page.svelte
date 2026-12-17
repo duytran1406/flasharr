@@ -11,6 +11,7 @@
   import { get } from '$lib/api/client';
   import { ApiError } from '$lib/api/errors';
   import type { DiscoveryPageDto } from '$lib/api/generated/DiscoveryPageDto';
+  import type { SystemDoctorReportDto } from '$lib/api/generated/SystemDoctorReportDto';
   import {
     fetchLibraryOverview,
     libraryOverview,
@@ -38,6 +39,7 @@
   // Set when the server has no metadata provider: discovery is optional, so this
   // renders an "configure TMDB/TVDB" hint instead of an error.
   let discoveryUnavailable = $state(false);
+  let doctorReport = $state<SystemDoctorReportDto | null>(null);
 
   // Speed history for graph (last 30 readings)
   let speedHistory = $state<number[]>(Array.from({ length: 30 }, () => 0));
@@ -164,6 +166,12 @@
       fetchLibraryOverview();
       fetchArrStatus();
     }
+
+    get<SystemDoctorReportDto>('/api/system/doctor')
+      .then((rep) => {
+        doctorReport = rep;
+      })
+      .catch(() => {});
 
     // Fetch trending content for hero carousel from TMDB
     try {
@@ -301,12 +309,12 @@
                 <span class="stat-label">EPISODES</span>
               </div>
               <div class="coverage-ring">
-                <svg viewBox="0 0 48 48" class="ring-svg">
-                  <circle cx="24" cy="24" r="20" class="ring-track" />
+                <svg viewBox="0 0 56 56" class="ring-svg">
+                  <circle cx="28" cy="28" r="23" class="ring-track" />
                   <circle
-                    cx="24"
-                    cy="24"
-                    r="20"
+                    cx="28"
+                    cy="28"
+                    r="23"
                     class="ring-fill"
                     use:animateRing={{
                       progress: Math.round((movieCoverage + episodeCoverage) / 2),
@@ -358,37 +366,61 @@
       </a>
 
       <!-- System Health -->
-      <div class="status-card-v5 card-system" use:revealOnScroll={{ y: 20, delay: 160 }}>
+      <a
+        href={resolve('/settings')}
+        class="status-card-v5 card-system"
+        class:card-warn={doctorReport?.overall === 'warn'}
+        class:card-fail={doctorReport?.overall === 'fail'}
+        use:revealOnScroll={{ y: 20, delay: 160 }}
+      >
         <div class="sc-head">
-          <span class="material-icons sc-icon">dns</span>
+          <span class="material-icons sc-icon">monitor_heart</span>
           <span class="sc-label">SYSTEM HEALTH</span>
         </div>
         <div class="sc-banner green-banner">
           <div class="banner-dots"></div>
           <div class="health-nodes">
-            <div class="health-node" class:online={radarrConnected} title="Radarr Status">
+            <div class="health-node" class:online={radarrConnected} title="Embedded Movies Engine">
               <div class="node-icon-wrap">
-                <img
-                  src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/radarr.png"
-                  alt="Radarr"
-                />
+                <span class="material-icons node-glyph" aria-hidden="true">movie</span>
                 <span class="pulse-dot"></span>
               </div>
+              <span class="node-service">MOVIES</span>
               <span class="node-label">{radarrConnected ? 'ONLINE' : 'OFFLINE'}</span>
             </div>
-            <div class="health-node" class:online={sonarrConnected} title="Sonarr Status">
+            <div class="health-node" class:online={sonarrConnected} title="Embedded Series Engine">
               <div class="node-icon-wrap">
-                <img
-                  src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/sonarr.png"
-                  alt="Sonarr"
-                />
+                <span class="material-icons node-glyph" aria-hidden="true">live_tv</span>
                 <span class="pulse-dot"></span>
               </div>
+              <span class="node-service">SERIES</span>
               <span class="node-label">{sonarrConnected ? 'ONLINE' : 'OFFLINE'}</span>
+            </div>
+            <div
+              class="health-node"
+              class:online={!doctorReport || doctorReport.overall === 'ok'}
+              class:warn={doctorReport?.overall === 'warn'}
+              class:fail={doctorReport?.overall === 'fail'}
+              title={doctorReport
+                ? `System Doctor: ${doctorReport.summary.ok} OK, ${doctorReport.summary.warn} Warn, ${doctorReport.summary.fail} Fail`
+                : 'System Doctor'}
+            >
+              <div class="node-icon-wrap">
+                <span class="material-icons node-glyph" aria-hidden="true">health_and_safety</span>
+                <span class="pulse-dot"></span>
+              </div>
+              <span class="node-service">DOCTOR</span>
+              <span class="node-label"
+                >{doctorReport?.overall === 'fail'
+                  ? `${doctorReport.summary.fail} FAIL`
+                  : doctorReport?.overall === 'warn'
+                    ? `${doctorReport.summary.warn} WARN`
+                    : 'HEALTHY'}</span
+              >
             </div>
           </div>
         </div>
-      </div>
+      </a>
     </section>
 
     <!-- Row 3: Recent Library (35%) -->
@@ -458,7 +490,7 @@
 <style>
   .dashboard-page {
     display: grid;
-    grid-template-columns: 70% 30%;
+    grid-template-columns: minmax(0, 7fr) minmax(0, 3fr);
     /* Fill whatever .view-container gives us — don't recompute 100vh here.
        The parent already subtracts the header; we just need to fill it. */
     height: 100%;
@@ -754,7 +786,7 @@
     -webkit-backdrop-filter: blur(24px);
     border: 1px solid
       color-mix(in srgb, var(--card-accent, var(--cui-primary)) 26%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-md);
+    border-radius: var(--cui-radius-card, 12px);
     padding: 0;
     overflow: hidden;
     text-decoration: none;
@@ -929,8 +961,8 @@
   /* Coverage Ring */
   .coverage-ring {
     position: relative;
-    width: 48px;
-    height: 48px;
+    width: 56px;
+    height: 56px;
     margin-left: auto;
     flex-shrink: 0;
   }
@@ -952,7 +984,7 @@
     stroke: var(--card-accent, var(--cui-accent));
     stroke-width: 3;
     stroke-linecap: round;
-    stroke-dasharray: 125.6;
+    stroke-dasharray: 144.5;
     transition: stroke-dashoffset 0.6s cubic-bezier(0.16, 1, 0.3, 1);
     filter: drop-shadow(0 0 4px var(--card-accent, var(--cui-accent)));
   }
@@ -963,13 +995,13 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 0;
+    gap: 1px;
   }
 
   .ring-value {
-    font-size: 0.85rem;
+    font-size: 0.78rem;
     font-weight: 900;
-    color: var(--card-accent, var(--cui-accent));
+    color: var(--cui-text-primary);
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
     text-shadow: 0 0 10px color-mix(in srgb, var(--card-accent, var(--cui-accent)) 45%, transparent);
@@ -977,12 +1009,12 @@
   }
 
   .ring-pct {
-    font-size: 0.45rem;
+    font-size: 0.48rem;
     font-weight: 700;
-    color: var(--card-accent, var(--cui-accent));
-    opacity: 0.7;
+    color: var(--cui-text-secondary);
+    opacity: 0.85;
     line-height: 1;
-    margin-top: 0.1rem;
+    margin-top: 0.08rem;
   }
 
   /* ── ACCOUNT CARD ─────────────────────────── */
@@ -1026,49 +1058,77 @@
 
   /* ── SYSTEM HEALTH CARD ───────────────────── */
 
+  .card-system.card-warn {
+    --card-accent: var(--cui-warning);
+  }
+  .card-system.card-fail {
+    --card-accent: var(--cui-danger);
+  }
+
   .health-nodes {
-    display: flex;
-    justify-content: space-around;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     align-items: center;
-    gap: 1rem;
-    padding: 0.25rem 0;
+    gap: 0.4rem;
+    padding: 0.1rem 0;
   }
 
   .health-node {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 0.4rem;
-    transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+    gap: 0.18rem;
+    transition: all 0.3s var(--cui-ease-standard);
   }
 
-  .health-node:not(.online) {
+  .health-node:not(.online):not(.warn):not(.fail) {
     filter: grayscale(1);
-    opacity: 0.2;
+    opacity: 0.45;
   }
 
   .node-icon-wrap {
     position: relative;
-    width: 36px;
-    height: 36px;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--cui-radius-control, 8px);
+    background: color-mix(in srgb, var(--cui-surface-0) 45%, transparent);
+    border: 1px solid var(--cui-glass-border);
     display: flex;
     align-items: center;
     justify-content: center;
   }
 
-  .node-icon-wrap img {
-    width: 32px;
-    height: 32px;
-    object-fit: contain;
-    transition: transform var(--duration-normal, 250ms);
+  .node-glyph {
+    font-size: 1.05rem;
+    color: var(--cui-text-secondary);
+    transition:
+      transform var(--cui-duration-base) var(--cui-ease-standard),
+      color var(--cui-duration-base) var(--cui-ease-standard);
   }
 
-  .health-node.online .node-icon-wrap img {
-    filter: drop-shadow(0 0 8px color-mix(in srgb, var(--cui-primary) 45%, transparent));
+  .health-node.online .node-glyph {
+    color: var(--cui-success);
+    filter: drop-shadow(0 0 6px color-mix(in srgb, var(--cui-success) 45%, transparent));
   }
 
-  .health-node:hover .node-icon-wrap img {
+  .health-node.warn .node-glyph {
+    color: var(--cui-warning);
+  }
+
+  .health-node.fail .node-glyph {
+    color: var(--cui-danger);
+  }
+
+  .health-node:hover .node-glyph {
     transform: scale(1.1);
+  }
+
+  .node-service {
+    font-size: 0.5rem;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    color: var(--cui-text-secondary);
+    font-family: var(--cui-font-mono);
   }
 
   /* Pulsing status dot */
@@ -1076,8 +1136,8 @@
     position: absolute;
     bottom: -2px;
     right: -2px;
-    width: 10px;
-    height: 10px;
+    width: 9px;
+    height: 9px;
     border-radius: 50%;
     background: var(--cui-danger);
     border: 2px solid var(--cui-surface-2);
@@ -1088,6 +1148,11 @@
     background: var(--cui-success);
     box-shadow: 0 0 8px color-mix(in srgb, var(--cui-success) 60%, transparent);
     animation: pulse-glow 2s ease-in-out infinite;
+  }
+
+  .health-node.warn .pulse-dot {
+    background: var(--cui-warning);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--cui-warning) 60%, transparent);
   }
 
   @keyframes pulse-glow {
@@ -1101,15 +1166,19 @@
   }
 
   .node-label {
-    font-size: 0.55rem;
+    font-size: 0.5rem;
     font-weight: 900;
-    letter-spacing: 0.1em;
-    color: var(--cui-danger); /* red = offline */
-    font-family: var(--font-mono, monospace);
+    letter-spacing: 0.08em;
+    color: var(--cui-danger);
+    font-family: var(--cui-font-mono);
   }
 
   .health-node.online .node-label {
-    color: var(--cui-success); /* green = online */
+    color: var(--cui-success);
+  }
+
+  .health-node.warn .node-label {
+    color: var(--cui-warning);
   }
 
   /* ══════════════════════════════════════════════
@@ -1137,7 +1206,7 @@
   .drawer-card {
     display: flex;
     flex-direction: column;
-    border-radius: var(--cui-radius-md);
+    border-radius: var(--cui-radius-card, 12px);
     overflow: hidden;
     min-height: 0;
   }
@@ -1150,7 +1219,7 @@
     padding: 0.5rem;
     background: var(--cui-surface-hover);
     border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-sm);
+    border-radius: var(--cui-radius-control, 8px);
   }
 
   .queue-info {
@@ -1209,16 +1278,17 @@
     font-size: 0.75rem;
   }
 
-  /* Premium Unified Card Style (Column B cards) */
+  /* Premium Unified Card Style (Column B & Recently Added cards — restored origin/main depth) */
   :global(.premium-card) {
     background: var(--cui-glass);
     backdrop-filter: blur(24px);
     -webkit-backdrop-filter: blur(24px);
-    border: 1px solid
-      color-mix(in srgb, var(--card-accent, var(--cui-primary)) 20%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-md);
+    border: 1px solid var(--cui-glass-border);
+    border-left: 1px solid
+      color-mix(in srgb, var(--card-accent, var(--cui-primary)) 65%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-card, 12px);
     position: relative;
-    padding: 1.25rem;
+    padding: 1.15rem;
     display: flex;
     flex-direction: column;
     min-height: 0;
@@ -1246,47 +1316,66 @@
       var(--card-accent, var(--cui-primary)) 75%,
       transparent 100%
     );
-    opacity: 0.45;
+    filter: blur(0.5px);
+    opacity: 0.72;
     z-index: 2;
   }
 
-  /* Masked halftone dissolution bleed from left edge */
+  /* Novu radial halftone dissolution glow from left border (origin/main signature) */
   :global(.premium-card::after) {
     content: '';
     position: absolute;
-    inset: 0;
+    top: -20px;
+    bottom: -20px;
+    left: -60px;
+    width: 280px;
     background-image: radial-gradient(
       circle,
-      var(--card-accent, var(--cui-primary)) 1px,
-      transparent 1px
+      var(--card-accent, var(--cui-primary)) 1.15px,
+      transparent 1.15px
     );
     background-size: 8px 8px;
-    opacity: 0.035;
+    opacity: 0.16;
     pointer-events: none;
     z-index: 0;
     transition: opacity var(--cui-duration-base) var(--cui-ease-standard);
-    mask-image: linear-gradient(to right, black 0%, transparent 65%);
-    -webkit-mask-image: linear-gradient(to right, black 0%, transparent 65%);
+    mask-image: radial-gradient(
+      ellipse at 0% 50%,
+      black 0%,
+      rgb(0 0 0 / 0.5) 8%,
+      rgb(0 0 0 / 0.15) 25%,
+      rgb(0 0 0 / 0.03) 45%,
+      transparent 60%
+    );
+    -webkit-mask-image: radial-gradient(
+      ellipse at 0% 50%,
+      black 0%,
+      rgb(0 0 0 / 0.5) 8%,
+      rgb(0 0 0 / 0.15) 25%,
+      rgb(0 0 0 / 0.03) 45%,
+      transparent 60%
+    );
   }
 
   :global(.premium-card:hover:not(.no-hover-lift)) {
     transform: translateY(-3px);
     border-color: color-mix(
       in srgb,
-      var(--card-accent, var(--cui-primary)) 45%,
+      var(--card-accent, var(--cui-primary)) 40%,
       var(--cui-glass-border)
     );
+    border-left-color: var(--card-accent, var(--cui-primary));
     box-shadow:
       var(--cui-shadow-glass),
-      0 0 25px color-mix(in srgb, var(--card-accent, var(--cui-primary)) 20%, transparent);
+      0 0 25px color-mix(in srgb, var(--card-accent, var(--cui-primary)) 22%, transparent);
   }
 
   :global(.premium-card:hover::before) {
-    opacity: 0.85;
+    opacity: 1;
   }
 
   :global(.premium-card:hover::after) {
-    opacity: 0.075;
+    opacity: 0.28;
   }
 
   :global(.card-header-premium) {
@@ -1341,18 +1430,29 @@
   @media (max-width: 1024px) {
     .dashboard-page {
       grid-template-columns: 1fr;
-      grid-template-rows: auto auto auto;
+      grid-template-rows: auto;
+      height: auto;
+      min-height: 100%;
       overflow-y: auto;
     }
 
     .column-a {
       order: 1;
+      overflow: visible;
     }
 
     .column-b {
       order: 2;
+      height: auto;
+      overflow: visible;
       flex-direction: row;
       flex-wrap: wrap;
+    }
+
+    .column-b > :global(*) {
+      flex: 1 1 calc(50% - 0.5rem) !important;
+      min-height: 220px;
+      overflow: visible;
     }
 
     .drawer-card {
@@ -1380,6 +1480,12 @@
 
     .column-b {
       flex-direction: column;
+    }
+
+    .column-b > :global(*) {
+      flex: 0 0 auto !important;
+      width: 100%;
+      min-height: 200px;
     }
 
     .drawer-card {

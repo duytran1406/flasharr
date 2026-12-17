@@ -68,9 +68,11 @@
     display: flex;
     align-items: flex-end;
     justify-content: space-between;
-    gap: 1.5rem;
-    margin-bottom: 1rem;
-    padding: 0 0.5rem;
+    flex-wrap: wrap;
+    gap: 0.75rem 1rem;
+    margin-bottom: 0.85rem;
+    padding: 0 0.25rem;
+    min-width: 0;
   }
 
   .telemetry-main {
@@ -112,12 +114,12 @@
   }
 
   .core-text .v {
-    font-size: 2rem;
+    font-size: 1.75rem;
     font-weight: 900;
     color: var(--cui-text-primary);
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    line-height: 1;
+    line-height: 1.05;
     text-shadow: 0 0 8px color-mix(in srgb, var(--cui-primary) 45%, transparent);
   }
 
@@ -141,33 +143,38 @@
   .telemetry-sub {
     display: flex;
     align-items: center;
-    gap: 1.25rem;
+    gap: 0.75rem;
     background: var(--cui-surface-hover);
-    padding: 0.5rem 1rem;
-    border-radius: var(--cui-radius-sm);
+    padding: 0.42rem 0.72rem;
+    border-radius: var(--cui-radius-control, 8px);
     border: 1px solid var(--cui-glass-border);
+    min-width: 0;
+    max-width: 100%;
   }
 
   .sub-item {
     display: flex;
     flex-direction: column;
     gap: 0.1rem;
+    min-width: 0;
   }
 
   .sub-item .l {
-    font-size: 0.5rem;
+    font-size: 0.48rem;
     font-weight: 800;
     color: var(--text-muted);
-    letter-spacing: 0.05rem;
-    opacity: 0.5;
+    letter-spacing: 0.04rem;
+    opacity: 0.6;
+    white-space: nowrap;
   }
 
   .sub-item .v {
-    font-size: 0.8rem;
+    font-size: 0.76rem;
     font-weight: 700;
     color: var(--cui-text-primary);
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
 
   .sub-item .v small {

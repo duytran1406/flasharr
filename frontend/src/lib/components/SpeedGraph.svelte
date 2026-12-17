@@ -146,9 +146,9 @@
             y: {
               display: true,
               grid: {
-                color: withAlpha(textRgb, 0.05),
+                color: withAlpha(primaryRgb, 0.08),
                 drawTicks: false,
-                lineWidth: 0.5,
+                lineWidth: 0.75,
               },
               ticks: {
                 display: false,
@@ -213,6 +213,7 @@
     // "none" = skip per-update animation so live ticks are instant, not jittery
     chart.update('none');
   });
+  const isIdle = $derived(data.length === 0 || data.every((v) => !v || v <= 0.005));
 </script>
 
 <div
@@ -221,6 +222,11 @@
   bind:this={containerEl}
 >
   <div class="chart-glow"></div>
+  {#if isIdle}
+    <div class="idle-baseline" aria-hidden="true">
+      <span class="idle-pill">STANDBY · ENGINE READY</span>
+    </div>
+  {/if}
   <canvas bind:this={canvasEl}></canvas>
 </div>
 
@@ -232,8 +238,48 @@
     min-height: 100px;
     background: var(--cui-input-bg);
     border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-md);
+    border-radius: var(--cui-radius-control, 8px);
     overflow: hidden;
+  }
+
+  .idle-baseline {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    z-index: 2;
+  }
+
+  .idle-baseline::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 6px;
+    height: 1px;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      color-mix(in srgb, var(--cui-primary) 45%, transparent) 20%,
+      color-mix(in srgb, var(--cui-primary) 65%, transparent) 50%,
+      color-mix(in srgb, var(--cui-primary) 45%, transparent) 80%,
+      transparent 100%
+    );
+    box-shadow: 0 0 10px color-mix(in srgb, var(--cui-primary) 35%, transparent);
+  }
+
+  .idle-pill {
+    font-family: var(--cui-font-mono);
+    font-size: 0.54rem;
+    font-weight: 800;
+    letter-spacing: 0.16em;
+    color: var(--cui-text-tertiary);
+    padding: 3px 8px;
+    border-radius: var(--cui-radius-full);
+    background: color-mix(in srgb, var(--cui-surface-0) 55%, transparent);
+    border: 1px solid var(--cui-glass-border);
   }
 
   .speed-chart-container::after {

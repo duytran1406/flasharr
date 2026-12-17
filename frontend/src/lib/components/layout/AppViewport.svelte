@@ -165,7 +165,8 @@
   .mobile-header-left {
     display: flex;
     align-items: center;
-    gap: 0.6rem;
+    gap: 0.55rem;
+    min-width: 0;
   }
 
   .mobile-menu-btn,
@@ -175,7 +176,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    border-radius: var(--cui-radius-md);
+    border-radius: var(--cui-radius-control, 8px);
     border: 1px solid var(--cui-glass-border);
     color: var(--cui-primary);
     cursor: pointer;
@@ -201,6 +202,9 @@
     width: 32px;
     height: 32px;
     object-fit: contain;
+    flex-shrink: 0;
+    filter: brightness(1.35)
+      drop-shadow(0 0 8px color-mix(in srgb, var(--cui-primary) 55%, transparent));
   }
 
   .mobile-brand-name {
@@ -218,17 +222,20 @@
   .mobile-header-right {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: 0.45rem;
+    flex-shrink: 0;
   }
 
   .mobile-stat-pill {
     display: flex;
     align-items: center;
     gap: 0.35rem;
-    padding: 0.35rem 0.65rem;
+    padding: 0.35rem 0.6rem;
     background: var(--cui-input-bg);
     border: 1px solid var(--cui-glass-border);
     border-radius: var(--cui-radius-full);
+    white-space: nowrap;
+    flex-shrink: 0;
   }
 
   .mobile-stat-pill .material-icons {
@@ -296,7 +303,7 @@
   :global(.stat-pill) {
     background: var(--cui-input-bg) !important;
     border: 1px solid var(--cui-glass-border) !important;
-    border-radius: var(--cui-radius-md) !important;
+    border-radius: var(--cui-radius-control, 8px) !important;
     padding: 0.45rem 0.8rem !important;
     height: auto !important;
     gap: 0.6rem !important;
@@ -324,7 +331,7 @@
     display: flex;
     align-items: center;
     gap: 0.6rem;
-    border-radius: var(--cui-radius-md);
+    border-radius: var(--cui-radius-control, 8px);
     clip-path: none;
   }
 

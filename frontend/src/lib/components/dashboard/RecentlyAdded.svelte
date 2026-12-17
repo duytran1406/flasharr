@@ -182,7 +182,15 @@
     overflow-y: hidden;
     padding: 0.25rem 1.25rem 0.75rem 1.25rem;
     scroll-behavior: smooth;
+    scroll-snap-type: x proximity;
     scrollbar-width: none;
+    mask-image: linear-gradient(to right, black 0%, black calc(100% - 28px), transparent 100%);
+    -webkit-mask-image: linear-gradient(
+      to right,
+      black 0%,
+      black calc(100% - 28px),
+      transparent 100%
+    );
   }
 
   .scroller::-webkit-scrollbar {

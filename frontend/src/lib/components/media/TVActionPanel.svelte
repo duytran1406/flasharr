@@ -15,6 +15,7 @@
     tags: { id?: number; name: string }[];
     addingToLibrary: boolean;
     onSmartSearch: () => void;
+    onWatchTrailer?: () => void;
     onAddToLibrary: () => void;
     /** Compact layout used by the mobile action panels. */
     compact?: boolean;
@@ -30,6 +31,7 @@
     tags,
     addingToLibrary,
     onSmartSearch,
+    onWatchTrailer,
     onAddToLibrary,
     compact = false,
   }: Props = $props();
@@ -62,6 +64,16 @@
     <Button icon="manage_search" size="md" width="100%" disabled={loading} onclick={onSmartSearch}
       >Smart Search</Button
     >
+    {#if onWatchTrailer}
+      <Button
+        variant="ghost"
+        icon="smart_display"
+        size="md"
+        width="100%"
+        disabled={loading}
+        onclick={onWatchTrailer}>Watch Trailer</Button
+      >
+    {/if}
     {#if inLibrary && librarySeries?.id}
       <Button
         href={resolve('/library/series/[id]', { id: String(librarySeries.id) })}

@@ -4,9 +4,11 @@
   import { page } from '$app/stores';
   import { pageHeader } from '$lib/stores/pageHeader.svelte';
   import DiscoverFilterBar, {
+    STREAMING_PROVIDERS,
     type DiscoverMediaType,
     type UnifiedGenre,
   } from '$lib/components/DiscoverFilterBar.svelte';
+  import FinishCollectionShelf from '$lib/components/discover/FinishCollectionShelf.svelte';
   import DiscoverResultsGrid, {
     type DiscoverBadge,
     type DiscoverFilterSuggestion,
@@ -20,7 +22,9 @@
   import { onDownloadEvent } from '$lib/stores/downloads.svelte';
   import { get } from '$lib/api/client';
   import { ApiError } from '$lib/api/errors';
+  import { fetchIncompleteCollections } from '$lib/api/p0';
   import type { DiscoveryPageDto } from '$lib/api/generated/DiscoveryPageDto';
+  import type { IncompleteCollectionDto } from '$lib/api/generated/IncompleteCollectionDto';
 
   // ============= CONFIGURATION =============
   const ITEMS_PER_PAGE = 20; // TMDB returns 20 per page
@@ -29,6 +33,7 @@
   // ============= LIBRARY STATE (status badges on cards) =============
   let libraryMovies = $state<RadarrMovie[]>([]);
   let downloadingTmdbIds = $state(new Set<number>());
+  let incompleteCollections = $state<IncompleteCollectionDto[]>([]);
 
   function libraryByTmdbId(): Map<number, RadarrMovie> {
     return new Map(libraryMovies.map((movie) => [Number(movie.tmdbId), movie]));
@@ -40,6 +45,11 @@
     } catch {
       // Status badges are optional; keep the previous library snapshot
     }
+    fetchIncompleteCollections()
+      .then((cols) => {
+        incompleteCollections = cols;
+      })
+      .catch(() => {});
   }
 
   // ============= FILTER STATE =============
@@ -49,6 +59,8 @@
   let fromYear = $state('');
   let toYear = $state('');
   let selectedGenres = $state<UnifiedGenre[]>([]);
+  let selectedProviders = $state<number[]>([]);
+  let originCountry = $state('');
   let minRating = $state(0);
   let maxRating = $state(10);
 
@@ -66,6 +78,8 @@
   function hasActiveFilters(): boolean {
     return (
       selectedGenres.length > 0 ||
+      selectedProviders.length > 0 ||
+      originCountry !== '' ||
       fromYear !== '' ||
       toYear !== '' ||
       minRating > 0 ||
@@ -186,7 +200,19 @@
               : 'popular';
         url = `/api/discovery/discover?kind=${requestType}&page=${requestPage}&list=${list}`;
         if (requestGenres.length > 0) url += `&genres=${requestGenres.join(',')}`;
-        if (requestFromYear) url += `&year=${requestFromYear}`;
+        if (requestFromYear && requestFromYear === requestToYear) {
+          url += `&year=${encodeURIComponent(requestFromYear)}`;
+        } else {
+          if (requestFromYear) url += `&year_from=${encodeURIComponent(requestFromYear)}`;
+          if (requestToYear) url += `&year_to=${encodeURIComponent(requestToYear)}`;
+        }
+        if (requestMinRating > 0) url += `&min_rating=${requestMinRating}`;
+        if (selectedProviders.length > 0) {
+          url += `&watch_providers=${selectedProviders.join(',')}&watch_region=US`;
+        }
+        if (originCountry) {
+          url += `&origin_country=${encodeURIComponent(originCountry)}`;
+        }
       }
 
       const data = await get<DiscoveryPageDto>(url, {
@@ -305,6 +331,8 @@
 
   function handleClearAll() {
     selectedGenres = [];
+    selectedProviders = [];
+    originCountry = '';
     fromYear = '';
     toYear = '';
     minRating = 0;
@@ -360,6 +388,29 @@
         actionLabel: 'Clear title search',
         onApply: () => {
           searchQuery = '';
+          fetchDiscoverData(true);
+        },
+      });
+    }
+    for (const pid of selectedProviders.slice(0, 2)) {
+      const name = STREAMING_PROVIDERS.find((p) => p.id === pid)?.name ?? `Provider #${pid}`;
+      suggestions.push({
+        id: `provider-${pid}`,
+        strikeLabel: name,
+        actionLabel: 'Remove streaming filter',
+        onApply: () => {
+          selectedProviders = selectedProviders.filter((id) => id !== pid);
+          fetchDiscoverData(true);
+        },
+      });
+    }
+    if (originCountry !== '') {
+      suggestions.push({
+        id: 'origin-country',
+        strikeLabel: `Region ${originCountry}`,
+        actionLabel: 'All regions',
+        onApply: () => {
+          originCountry = '';
           fetchDiscoverData(true);
         },
       });
@@ -464,6 +515,8 @@
 <div class="discover-page">
   <!-- ── Inline Filter Bar (replaces drawer sidebar) ─────────────────── -->
   <DiscoverFilterBar
+    showDiscoveryStreams
+    onStreamFilterChange={() => fetchDiscoverData(true)}
     onMediaTypeChange={handleMediaTypeChange}
     onSortChange={handleSortChange}
     onSearchInput={handleSearchInput}
@@ -475,6 +528,8 @@
     bind:sortBy
     bind:searchQuery
     bind:selectedGenres
+    bind:selectedProviders
+    bind:originCountry
     bind:fromYear
     bind:toYear
     bind:minRating
@@ -485,6 +540,9 @@
 
   <!-- ── Scrollable Grid ─────────────────────────────────────────────── -->
   <div class="discover-scroll-container" bind:this={scrollContainer} onscroll={handleScroll}>
+    {#if mediaType === 'movie' && !hasFilter && incompleteCollections.length > 0}
+      <FinishCollectionShelf collections={incompleteCollections} />
+    {/if}
     <DiscoverResultsGrid
       {pool}
       {loading}

@@ -125,10 +125,10 @@ body.cui-modal-open .view-container {
 .bento-card {
   position: relative;
   background: var(--cui-glass);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   border: 1px solid var(--cui-glass-border);
-  border-radius: var(--cui-radius-md);
+  border-radius: var(--cui-radius-card, 12px);
   box-shadow: var(--cui-shadow-glass);
   overflow: hidden;
 }
@@ -156,8 +156,13 @@ body.cui-modal-open .view-container {
 }
 
 .bento-head.cyan-accent {
-  background: color-mix(in srgb, var(--cui-primary) 6%, transparent);
-  border-bottom-color: color-mix(in srgb, var(--cui-primary) 28%, var(--cui-glass-border));
+  border-left: 3px solid var(--cui-primary);
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--cui-primary) 10%, transparent) 0%,
+    transparent 65%
+  );
+  border-bottom-color: color-mix(in srgb, var(--cui-primary) 24%, var(--cui-glass-border));
 }
 
 .bento-head span.material-icons {
@@ -174,19 +179,11 @@ body.cui-modal-open .view-container {
   color: var(--cui-text-primary);
 }
 
-/* Sharp-edged surfaces: square off the core-ui glass primitives */
-:where(
-  .glass-panel,
-  .glass-sidebar,
-  .glass-header,
-  .stat-pill,
-  .modal-panel,
-  .toast-terminal,
-  .media-card-v3,
-  .media-card-v3 .card-inner,
-  .media-card-v3 .card-image-wrapper,
-  .media-card-v3 .card-overlay,
-  .setup-panel
-) {
+/* Structural viewport chrome stays flush; cards, modals and pills keep machined radii */
+:where(.glass-sidebar, .glass-header) {
   border-radius: 0 !important;
+}
+
+:where(.modal-panel, .setup-panel) {
+  border-radius: var(--cui-radius-card, 12px) !important;
 }

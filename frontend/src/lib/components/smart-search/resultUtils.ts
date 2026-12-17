@@ -8,6 +8,7 @@
  * camelCase keys, so they are typed loosely.
  */
 
+import type { ReleaseVerdictDto } from '$lib/api/generated/ReleaseVerdictDto';
 import type { SearchRowDto } from '$lib/api/generated/SearchRowDto';
 
 // ============================================================================
@@ -62,6 +63,7 @@ export interface RawSearchResult {
   fileIdx?: number;
   behaviorHints?: { filename?: string; [key: string]: unknown };
   dolbyVision?: boolean;
+  verdict?: ReleaseVerdictDto | null;
   [key: string]: unknown;
 }
 
@@ -655,15 +657,23 @@ export function availableSourceTabs(response: {
 export function adaptSearchRowToRaw(row: SearchRowDto): RawSearchResult {
   const candidateId = row.candidates[0];
   const sourcesJoined = row.sources.join(',');
+  const verdictQuality = row.verdict?.quality ?? undefined;
+  const fallbackCoverage =
+    row.quality.kind === 'season_pack'
+      ? `Season ${row.quality.season} Pack`
+      : row.quality.kind === 'episodes'
+        ? `S${String(row.quality.season).padStart(2, '0')} (${row.quality.episodes.length} ep)`
+        : undefined;
+  const totalScore = row.verdict?.total_score ?? 0;
 
   return {
     name: row.name,
     url: undefined,
     size: row.size_bytes ?? undefined,
-    score: 0,
-    total_score: 0,
-    quality: row.quality.toString(),
-    quality_name: row.quality.toString(),
+    score: totalScore,
+    total_score: totalScore,
+    quality: verdictQuality ?? fallbackCoverage,
+    quality_name: verdictQuality ?? fallbackCoverage,
     resolution: undefined,
     match_type: undefined,
     result_source: sourcesJoined,
@@ -681,13 +691,14 @@ export function adaptSearchRowToRaw(row: SearchRowDto): RawSearchResult {
     file_idx: undefined,
     sources: row.sources,
     behavior_hints: undefined,
-    inspection_score: 0,
+    inspection_score: totalScore,
     vietsub: undefined,
     vietdub: undefined,
     hdr: undefined,
     dolby_vision: undefined,
     packageSelection: undefined,
     coveredEpisodes: undefined,
+    verdict: row.verdict,
   };
 }
 

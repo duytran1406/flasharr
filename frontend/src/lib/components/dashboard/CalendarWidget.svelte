@@ -100,8 +100,8 @@
     </div>
   {:else if entries.length === 0 && !enabled}
     <div class="calendar-empty">
-      <span class="material-icons">link_off</span>
-      <p>SONARR NOT CONNECTED</p>
+      <span class="material-icons">event_note</span>
+      <p>EMBEDDED SERIES SCHEDULE READY</p>
     </div>
   {:else if entries.length === 0}
     <div class="calendar-empty">
@@ -245,8 +245,9 @@
     padding: 0.5rem 0.75rem;
     background: var(--cui-surface-hover);
     border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-sm);
+    border-radius: var(--cui-radius-control, 8px);
     margin-left: 12px;
+    min-width: 0;
     transition:
       background var(--cui-duration-fast) var(--cui-ease-standard),
       border-color var(--cui-duration-fast) var(--cui-ease-standard);

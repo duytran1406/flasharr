@@ -1,4 +1,8 @@
 <script lang="ts">
+  import { fetchCalendarFeedToken } from '$lib/api/p0';
+  import { toasts } from '$lib/stores/toasts';
+  import { copyToClipboard } from '$lib/utils/clipboard';
+
   interface Props {
     viewMode: 'week' | 'month';
     totalEpisodes: number;
@@ -20,6 +24,36 @@
     onToday,
     onNext,
   }: Props = $props();
+
+  let icsOpen = $state(false);
+  let icsLoading = $state(false);
+  let icsUrl = $state('');
+
+  async function toggleIcsFeed() {
+    if (icsOpen) {
+      icsOpen = false;
+      return;
+    }
+    icsOpen = true;
+    if (icsUrl) return;
+    icsLoading = true;
+    try {
+      const res = await fetchCalendarFeedToken();
+      const origin = typeof window !== 'undefined' ? window.location.origin : '';
+      icsUrl = `${origin}${res.feed_path}`;
+    } catch {
+      toasts.error('Could not generate scoped .ics calendar feed token.');
+      icsOpen = false;
+    } finally {
+      icsLoading = false;
+    }
+  }
+
+  async function copyIcsUrl() {
+    if (!icsUrl) return;
+    await copyToClipboard(icsUrl);
+    toasts.success('Calendar .ics feed URL copied to clipboard.');
+  }
 </script>
 
 <div class="cal-toolbar">
@@ -73,6 +107,34 @@
       <span class="csl">PENDING</span>
       <span class="csv pending">{totalEpisodes - acquiredCount}</span>
     </div>
+    <div class="ics-wrap">
+      <button
+        type="button"
+        class="ics-btn"
+        aria-expanded={icsOpen}
+        onclick={toggleIcsFeed}
+      >
+        <span class="material-icons" aria-hidden="true">rss_feed</span>
+        <span>Subscribe .ics</span>
+      </button>
+      {#if icsOpen}
+        <div class="ics-popover" role="dialog" aria-label="iCalendar subscription URL">
+          <p class="ics-title">Scoped Read-Only Calendar Feed (.ics)</p>
+          <p class="ics-sub">
+            Paste into Apple Calendar, Google Calendar, or Outlook. Scoped via HMAC so your admin
+            API key is never exposed.
+          </p>
+          {#if icsLoading}
+            <span class="ics-loading">Deriving feed URL...</span>
+          {:else}
+            <div class="ics-url-row">
+              <input type="text" readonly value={icsUrl} aria-label="Calendar .ics feed URL" />
+              <button type="button" class="ics-copy" onclick={copyIcsUrl}>Copy</button>
+            </div>
+          {/if}
+        </div>
+      {/if}
+    </div>
   </div>
 </div>
 
@@ -106,7 +168,7 @@
     gap: 2px;
     background: var(--cui-glass-heavy);
     border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-sm);
+    border-radius: var(--cui-radius-control, 8px);
     flex-wrap: wrap;
     max-width: 100%;
   }
@@ -121,7 +183,7 @@
     padding: 0 var(--cui-space-sm);
     background: transparent;
     border: 1px solid transparent;
-    border-radius: var(--cui-radius-sm);
+    border-radius: 6px;
     color: var(--cui-text-secondary);
     font-size: var(--cui-text-xs);
     font-weight: 700;
@@ -179,10 +241,108 @@
     padding: 4px 10px;
     background: var(--cui-glass);
     border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control, 8px);
     font-family: var(--cui-font-mono);
     font-size: var(--cui-text-xs);
     font-weight: 800;
     letter-spacing: 0.08em;
+  }
+
+  .ics-wrap {
+    position: relative;
+  }
+
+  .ics-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 0 12px;
+    border-radius: var(--cui-radius-control, 8px);
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 40%, var(--cui-glass-border));
+    background: color-mix(in srgb, var(--cui-primary) 12%, var(--cui-surface-2));
+    color: var(--cui-primary);
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    cursor: pointer;
+  }
+
+  .ics-btn:hover {
+    background: color-mix(in srgb, var(--cui-primary) 20%, var(--cui-surface-2));
+  }
+
+  .ics-btn .material-icons {
+    font-size: 1rem;
+  }
+
+  .ics-popover {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 8px);
+    z-index: 300;
+    width: min(380px, 88vw);
+    padding: 0.9rem 1rem;
+    border-radius: var(--cui-radius-card, 12px);
+    background: var(--cui-glass-heavy);
+    border: 1px solid var(--cui-glass-border-active);
+    box-shadow: var(--cui-shadow-glass);
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .ics-title {
+    margin: 0;
+    font-family: var(--cui-font-heading);
+    font-size: 0.85rem;
+    font-weight: 800;
+    color: var(--cui-text-primary);
+  }
+
+  .ics-sub {
+    margin: 0;
+    font-size: 0.72rem;
+    line-height: 1.45;
+    color: var(--cui-text-secondary);
+  }
+
+  .ics-loading {
+    font-family: var(--cui-font-mono);
+    font-size: 0.72rem;
+    color: var(--cui-text-tertiary);
+  }
+
+  .ics-url-row {
+    display: flex;
+    gap: 0.4rem;
+  }
+
+  .ics-url-row input {
+    flex: 1;
+    min-width: 0;
+    padding: 0.45rem 0.6rem;
+    border-radius: var(--cui-radius-control, 8px);
+    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-input-bg);
+    color: var(--cui-text-primary);
+    font-family: var(--cui-font-mono);
+    font-size: 0.7rem;
+  }
+
+  .ics-copy {
+    padding: 0 0.85rem;
+    border-radius: var(--cui-radius-control, 8px);
+    border: 1px solid var(--cui-primary);
+    background: color-mix(in srgb, var(--cui-primary) 16%, var(--cui-surface-2));
+    color: var(--cui-primary);
+    font-family: var(--cui-font-mono);
+    font-size: 0.72rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    cursor: pointer;
   }
 
   .csl {

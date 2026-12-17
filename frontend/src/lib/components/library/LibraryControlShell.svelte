@@ -1,6 +1,7 @@
 <!-- Lucian UX/UI Prompt #039 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#039 -->
 <script lang="ts">
-  import { Badge } from '@media-set/core-ui';
+  import { resolve } from '$app/paths';
+  import { Badge, Button } from '@media-set/core-ui';
   import DiscoverFilterBar, {
     type DiscoverMediaType,
     type UnifiedGenre,
@@ -52,6 +53,12 @@
     onRatingChange,
     onClearAll,
   }: Props = $props();
+
+  const librarySortOptions = [
+    { value: 'title', label: 'Title A→Z' },
+    { value: 'year', label: 'Release Year ↓' },
+    { value: 'size', label: 'Size on Disk ↓' },
+  ];
 
   const collectionMovieCount = $derived(
     collections.reduce((sum, collection) => sum + collection.movies.length, 0),
@@ -163,6 +170,7 @@
     mediaType={activeTab === 'collections' ? 'collections' : filterMediaType}
     includeCollectionTab
     hideNonCollectionFilters
+    customSortOptions={librarySortOptions}
     {onMediaTypeChange}
     {onSortChange}
     {onSearchInput}
@@ -229,6 +237,11 @@
           </button>
         {/each}
       </div>
+      <div class="ops-shortcut">
+        <Button href={resolve('/arr/wanted')} variant="ghost" size="sm" icon="tune">
+          Library Ops
+        </Button>
+      </div>
     </div>
   {/if}
 </div>
@@ -247,6 +260,9 @@
     flex-wrap: wrap;
     gap: var(--cui-space-xs);
     padding-bottom: var(--cui-space-xs);
+  }
+  .ops-shortcut {
+    margin-left: auto;
   }
   .status-label {
     font-family: var(--cui-font-mono);

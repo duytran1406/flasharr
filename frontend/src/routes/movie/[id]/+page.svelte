@@ -28,6 +28,8 @@
   } from '$lib/stores/arr';
   import { post } from '$lib/api/client';
   import { ApiError } from '$lib/api/errors';
+  import { fetchTrailer } from '$lib/api/p0';
+  import TrailerPreviewModal from '$lib/components/media/TrailerPreviewModal.svelte';
   import type { CommandTicketDto } from '$lib/api/generated/CommandTicketDto';
 
   const movieId = $derived(page.params.id as string);
@@ -49,6 +51,15 @@
   let inLibrary = $derived(libraryMovie !== null);
   let addingToLibrary = $state(false);
   let subtitleModalOpen = $state(false);
+  let trailerModalOpen = $state(false);
+  let trailerKey = $state<string | null>(null);
+
+  async function handleWatchTrailer() {
+    const tmdbNum = Number(movieId);
+    const tr = await fetchTrailer('movie', tmdbNum);
+    trailerKey = tr?.youtube_key ?? null;
+    trailerModalOpen = true;
+  }
 
   const catalogMovieId = $derived(
     libraryMovie && Number.isFinite(libraryMovie.id) && libraryMovie.id > 0
@@ -86,7 +97,8 @@
 
       movie = details;
       similar = sim.slice(0, 4);
-      recommended = reco.slice(0, 4);
+      const simIds = new Set(similar.map((s) => s.id));
+      recommended = reco.filter((r) => !simIds.has(r.id)).slice(0, 4);
 
       const matched = await refreshLibraryMatch(Number(movieId));
       if (matched && (!movie || movie.title === 'Unknown Subject')) {
@@ -307,21 +319,30 @@
             {/if}
             <div class="detail-meta">
               {#if movie}
-                <span class="meta-year">{getYear(movie.release_date)}</span>
-                <span class="meta-divider">•</span>
-                <span class="meta-rating">
-                  <span class="material-icons">star</span>
-                  {movie.vote_average.toFixed(1)}
-                </span>
-                <span class="meta-divider">•</span>
-                <span class="meta-runtime">{formatRuntime(movie.runtime)}</span>
-                <span class="meta-divider">•</span>
-                <span class="meta-genres">
-                  {movie.genres
-                    .slice(0, 3)
-                    .map((g) => g.name)
-                    .join(' / ')}
-                </span>
+                {#if getYear(movie.release_date)}
+                  <span class="meta-year">{getYear(movie.release_date)}</span>
+                {/if}
+                {#if movie.vote_average > 0}
+                  {#if getYear(movie.release_date)}<span class="meta-divider">•</span>{/if}
+                  <span class="meta-rating">
+                    <span class="material-icons">star</span>
+                    {movie.vote_average.toFixed(1)}
+                  </span>
+                {/if}
+                {#if movie.runtime > 0}
+                  <span class="meta-divider">•</span>
+                  <span class="meta-runtime">{formatRuntime(movie.runtime)}</span>
+                {/if}
+                {#if movie.genres.filter((g) => g.name).length > 0}
+                  <span class="meta-divider">•</span>
+                  <span class="meta-genres">
+                    {movie.genres
+                      .filter((g) => g.name)
+                      .slice(0, 3)
+                      .map((g) => g.name)
+                      .join(' / ')}
+                  </span>
+                {/if}
               {:else}
                 <span class="meta-year">YYYY-MM-DD</span>
                 <span class="meta-divider">•</span>
@@ -347,6 +368,14 @@
             width="100%"
             disabled={loading}
             onclick={handleSmartSearch}>Smart Search</Button
+          >
+          <Button
+            variant="ghost"
+            icon="smart_display"
+            size="md"
+            width="100%"
+            disabled={loading}
+            onclick={handleWatchTrailer}>Watch Trailer</Button
           >
           <Button
             variant="ghost"
@@ -444,6 +473,14 @@
             width="100%"
             disabled={loading}
             onclick={handleSmartSearch}>Smart Search</Button
+          >
+          <Button
+            variant="ghost"
+            icon="smart_display"
+            size="md"
+            width="100%"
+            disabled={loading}
+            onclick={handleWatchTrailer}>Watch Trailer</Button
           >
           <Button
             variant="ghost"
@@ -546,6 +583,14 @@
             width="100%"
             disabled={loading}
             onclick={handleSmartSearch}>Smart Search</Button
+          >
+          <Button
+            variant="ghost"
+            icon="smart_display"
+            size="md"
+            width="100%"
+            disabled={loading}
+            onclick={handleWatchTrailer}>Watch Trailer</Button
           >
           <Button
             variant="ghost"
@@ -711,6 +756,15 @@
   hasFile={Boolean(libraryMovie?.hasFile)}
 />
 
+{#if trailerModalOpen}
+  <TrailerPreviewModal
+    open={trailerModalOpen}
+    title={movie?.title || 'Movie'}
+    youtubeKey={trailerKey}
+    onClose={() => (trailerModalOpen = false)}
+  />
+{/if}
+
 <style>
   .media-detail-view {
     width: 100%;
@@ -803,6 +857,11 @@
   .detail-container {
     display: flex;
     flex-direction: column;
+  }
+  @media (min-width: 768px) {
+    .detail-back {
+      display: none;
+    }
   }
   .detail-hero {
     height: 450px;
@@ -1302,7 +1361,12 @@
     .detail-grid {
       grid-template-columns: minmax(0, 1fr);
     }
-    .detail-hero {
+    @media (min-width: 768px) {
+    .detail-back {
+      display: none;
+    }
+  }
+  .detail-hero {
       height: 350px;
     }
     .detail-title {
@@ -1326,7 +1390,12 @@
     .meta-divider {
       display: none;
     }
-    .detail-hero {
+    @media (min-width: 768px) {
+    .detail-back {
+      display: none;
+    }
+  }
+  .detail-hero {
       height: 350px;
       padding: 0 1rem 2rem;
     }

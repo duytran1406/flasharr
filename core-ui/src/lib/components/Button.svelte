@@ -219,16 +219,17 @@
   /* ── Ghost / secondary ── */
   .flasharr-btn--ghost,
   .flasharr-btn--secondary {
-    background: var(--cui-surface-hover);
+    background: color-mix(in srgb, var(--cui-text-primary) 4%, transparent);
     color: var(--cui-text-secondary);
     box-shadow: inset 0 0 0 1px var(--cui-glass-border);
-    opacity: 0.9;
+    opacity: 0.92;
   }
   .flasharr-btn--ghost:hover:not(:disabled),
   .flasharr-btn--secondary:hover:not(:disabled) {
     opacity: 1;
+    background: color-mix(in srgb, var(--cui-primary) 8%, var(--cui-surface-2));
     color: var(--cui-text-primary);
-    box-shadow: inset 0 0 0 1px var(--cui-glass-border-active);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cui-primary) 42%, var(--cui-glass-border));
     transform: translateY(-1px);
   }
 
@@ -301,14 +302,15 @@
     transform: none !important;
   }
 
-  /* ── Dot-grid background texture ── */
-  .flasharr-btn:not(.flasharr-btn--white) .btn-dots {
+  /* ── Dot-grid background texture (primary/accented CTAs only; keep ghost/secondary calm) ── */
+  .flasharr-btn:not(.flasharr-btn--white):not(.flasharr-btn--ghost):not(.flasharr-btn--secondary)
+    .btn-dots {
     position: absolute;
     inset: 0;
     background-image: radial-gradient(
       color-mix(
           in srgb,
-          var(--btn-accent, var(--cui-primary)) 22%,
+          var(--btn-accent, var(--cui-primary)) 18%,
           color-mix(in srgb, var(--cui-surface-0) 40%, transparent)
         )
         1px,
@@ -319,8 +321,9 @@
     z-index: 0;
   }
 
-  /* ── Holographic scan shimmer (visible on hover) ── */
-  .flasharr-btn:not(.flasharr-btn--white) .btn-scan {
+  /* ── Holographic scan shimmer (visible on hover for primary/accented CTAs) ── */
+  .flasharr-btn:not(.flasharr-btn--white):not(.flasharr-btn--ghost):not(.flasharr-btn--secondary)
+    .btn-scan {
     position: absolute;
     inset: -2px;
     background: linear-gradient(
@@ -338,7 +341,10 @@
     transition: opacity 0.3s;
   }
 
-  .flasharr-btn:hover:not(:disabled):not(.flasharr-btn--white) .btn-scan {
+  .flasharr-btn:hover:not(:disabled):not(.flasharr-btn--white):not(.flasharr-btn--ghost):not(
+      .flasharr-btn--secondary
+    )
+    .btn-scan {
     opacity: 1;
     animation: btn-scan-sweep 3s linear infinite;
   }

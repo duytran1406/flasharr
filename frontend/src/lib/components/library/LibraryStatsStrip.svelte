@@ -177,12 +177,12 @@
     --ux-ink-3: var(--cui-text-tertiary);
     position: relative;
     display: flex;
+    flex-shrink: 0;
     gap: 0;
-    margin: 0;
-    padding: 22px 6px;
-    border-radius: var(--cui-radius-sm);
-    border-top: 1px solid var(--ux-line);
-    border-bottom: 1px solid var(--ux-line);
+    margin: var(--cui-space-xs) var(--cui-space-md) 0;
+    padding: 14px 8px;
+    border-radius: var(--cui-radius-card, 12px);
+    border: 1px solid var(--ux-line);
     background: var(--ux-surface);
     box-shadow: var(--cui-shadow-glass);
     list-style: none;
@@ -259,7 +259,9 @@
 
   .u426-c :global(.u426-col b) {
     display: block;
+    flex: 0 0 30px;
     height: 30px;
+    line-height: 30px;
     padding: 0 0.5px;
     font-weight: inherit;
     text-align: center;
@@ -283,7 +285,24 @@
 
   @media (max-width: 768px) {
     .u426-cd {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      margin: var(--cui-space-xs) 0.75rem 0;
+      padding: 10px 6px;
+      gap: 6px 0;
+    }
+
+    .u426-c {
+      padding: 4px 8px;
+      min-width: 0;
+    }
+
+    .u426-c:nth-child(odd)::before {
       display: none;
+    }
+
+    .u426-n {
+      font-size: 18px;
     }
   }
 

@@ -30,6 +30,8 @@
   } from '$lib/stores/arr';
   import { post } from '$lib/api/client';
   import { ApiError } from '$lib/api/errors';
+  import { fetchTrailer } from '$lib/api/p0';
+  import TrailerPreviewModal from '$lib/components/media/TrailerPreviewModal.svelte';
   import type { CommandTicketDto } from '$lib/api/generated/CommandTicketDto';
   import TVDetailHero from '$lib/components/media/TVDetailHero.svelte';
   import TVActionPanel from '$lib/components/media/TVActionPanel.svelte';
@@ -57,6 +59,15 @@
   let inLibrary = $derived(librarySeries !== null);
   let addingToLibrary = $state(false);
   let loadError = $state<string | null>(null);
+  let trailerModalOpen = $state(false);
+  let trailerKey = $state<string | null>(null);
+
+  async function handleWatchTrailer() {
+    const idForTrailer = legacyTmdbId ?? tv?.id ?? Number(routeId);
+    const tr = await fetchTrailer('tv', idForTrailer);
+    trailerKey = tr?.youtube_key ?? null;
+    trailerModalOpen = true;
+  }
 
   let loadSeq = 0;
   let seasonLoadSeq = 0;
@@ -244,7 +255,8 @@
         ]);
         if (seq !== loadSeq) return;
         similar = similarData.slice(0, 4);
-        recommended = recommendedData.slice(0, 4);
+        const simIds = new Set(similar.map((s) => s.id));
+        recommended = recommendedData.filter((r) => !simIds.has(r.id)).slice(0, 4);
       }
     } catch (error) {
       if (seq !== loadSeq) return;
@@ -532,6 +544,7 @@
               {tv}
               compact
               onSmartSearch={handleSmartSearch}
+              onWatchTrailer={handleWatchTrailer}
               onAddToLibrary={handleAddToLibrary}
             />
           </div>
@@ -572,6 +585,7 @@
               {tv}
               compact
               onSmartSearch={handleSmartSearch}
+              onWatchTrailer={handleWatchTrailer}
               onAddToLibrary={handleAddToLibrary}
             />
           </div>
@@ -611,12 +625,22 @@
           {tags}
           {tv}
           onSmartSearch={handleSmartSearch}
+          onWatchTrailer={handleWatchTrailer}
           onAddToLibrary={handleAddToLibrary}
         />
       </div>
     {/if}
   </div>
 </div>
+
+{#if trailerModalOpen}
+  <TrailerPreviewModal
+    open={trailerModalOpen}
+    title={tv?.name || 'TV Series'}
+    youtubeKey={trailerKey}
+    onClose={() => (trailerModalOpen = false)}
+  />
+{/if}
 
 <style>
   .detail-error-wrap {
@@ -635,6 +659,11 @@
   .detail-container {
     display: flex;
     flex-direction: column;
+  }
+  @media (min-width: 768px) {
+    .detail-back {
+      display: none;
+    }
   }
   .detail-back {
     align-self: flex-start;
@@ -731,7 +760,12 @@
     }
   }
   @media (max-width: 768px) {
+    @media (min-width: 768px) {
     .detail-back {
+      display: none;
+    }
+  }
+  .detail-back {
       margin: 0.5rem 1rem 0;
     }
     .detail-grid {

@@ -267,7 +267,7 @@
       onManualAdd={openManualAdd}
     />
   {:else}
-    <SmartSearchEmptyState {results} />
+    <SmartSearchEmptyState {results} sourceStatuses={search.state.sources} />
   {/if}
 </Modal>
 {#if search.starting}

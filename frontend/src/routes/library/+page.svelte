@@ -249,8 +249,7 @@
   }
 
   function handleSortChange(value: string) {
-    if (value === 'release_date.desc') sortBy = 'year';
-    else if (value === 'title.asc') sortBy = 'title';
+    if (value === 'release_date.desc' || value === 'year') sortBy = 'year';
     else if (value === 'size') sortBy = 'size';
     else sortBy = 'title';
   }

@@ -400,7 +400,7 @@
     text-decoration: none;
     color: inherit;
     display: block;
-    border-radius: var(--cui-radius-md);
+    border-radius: var(--cui-radius-surface, 10px);
     cursor: pointer;
     position: relative;
   }
@@ -410,7 +410,7 @@
   .poster-wrap {
     position: relative;
     aspect-ratio: 2/3;
-    border-radius: var(--cui-radius-md);
+    border-radius: var(--cui-radius-surface, 10px);
     overflow: hidden;
     background: var(--cui-surface-hover);
     border: 1px solid var(--cui-glass-border);
@@ -538,11 +538,11 @@
     right: 0;
     background: linear-gradient(
       to top,
-      color-mix(in srgb, var(--cui-surface-0) 97%, transparent) 0%,
-      color-mix(in srgb, var(--cui-surface-0) 76%, transparent) 45%,
+      color-mix(in srgb, var(--cui-surface-0) 98%, transparent) 0%,
+      color-mix(in srgb, var(--cui-surface-0) 84%, transparent) 52%,
       transparent 100%
     );
-    padding: 0.9rem 0.55rem 0.5rem;
+    padding: 1.15rem 0.65rem 0.55rem;
     display: flex;
     flex-direction: column;
     gap: 3px;

@@ -1,7 +1,10 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { Badge, type BadgeVariant } from '@media-set/core-ui';
+  import { fetchTrailer, shouldSuppressHoverPreview } from '$lib/api/p0';
+  import TrailerPreviewModal from '$lib/components/media/TrailerPreviewModal.svelte';
   import { downloadStore, onDownloadEvent } from '$lib/stores/downloads.svelte';
   import { fetchLibraryOverview } from '$lib/stores/arr';
 
@@ -44,6 +47,52 @@
   }: Props = $props();
 
   let loaded = $state(false);
+  let hoverPreviewKey = $state<string | null>(null);
+  let modalTrailerKey = $state<string | null>(null);
+  let trailerModalOpen = $state(false);
+  let hoverTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function clearHoverTimer() {
+    if (hoverTimer) {
+      clearTimeout(hoverTimer);
+      hoverTimer = null;
+    }
+  }
+
+  function handlePointerEnter(e: PointerEvent) {
+    if (e.pointerType !== 'mouse' || shouldSuppressHoverPreview()) return;
+    clearHoverTimer();
+    hoverTimer = setTimeout(async () => {
+      const kind = mediaType === 'tv' ? 'tv' : 'movie';
+      const tr = await fetchTrailer(kind, id);
+      if (tr?.youtube_key && hoverTimer !== null) {
+        hoverPreviewKey = tr.youtube_key;
+      }
+    }, 850);
+  }
+
+  function handlePointerLeave() {
+    clearHoverTimer();
+    hoverPreviewKey = null;
+  }
+
+  async function openTrailerModal(e: MouseEvent) {
+    e.stopPropagation();
+    e.preventDefault();
+    handlePointerLeave();
+    const kind = mediaType === 'tv' ? 'tv' : 'movie';
+    const tr = await fetchTrailer(kind, id);
+    modalTrailerKey = tr?.youtube_key ?? null;
+    trailerModalOpen = true;
+  }
+
+  onDestroy(() => {
+    clearHoverTimer();
+  });
+
+  const hasLibraryStatus = $derived(
+    Boolean(statusType && statusType !== 'gray' && statusLabel && statusLabel !== 'NOT IN LIBRARY'),
+  );
 
   function getImageUrl(path: string | null): string {
     if (!path) {
@@ -152,10 +201,12 @@
   tabindex="0"
   onclick={handleClick}
   onkeydown={handleKeydown}
+  onpointerenter={handlePointerEnter}
+  onpointerleave={handlePointerLeave}
 >
   <div class="card-inner">
     <div class="card-image-wrapper">
-      {#if statusType}
+      {#if hasLibraryStatus}
         <div
           class="library-status-bar"
           style={`background:${statusColor()}`}
@@ -169,6 +220,16 @@
         class:loaded
         onload={() => (loaded = true)}
       />
+      {#if hoverPreviewKey}
+        <iframe
+          class="hover-trailer-frame"
+          src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(hoverPreviewKey)}?autoplay=1&mute=1&controls=0&loop=1&playlist=${encodeURIComponent(hoverPreviewKey)}&modestbranding=1&rel=0`}
+          title={`${title} trailer preview`}
+          tabindex="-1"
+          aria-hidden="true"
+          allow="autoplay; encrypted-media"
+        ></iframe>
+      {/if}
       <div class="card-shine"></div>
     </div>
 
@@ -178,21 +239,36 @@
       </div>
     {/if}
 
+    {#if hasLibraryStatus && statusLabel}
+      <span class="card-status-corner" style={`--st-col:${statusColor()}`}>{statusLabel}</span>
+    {/if}
+
+    <button
+      type="button"
+      class="trailer-pill-btn"
+      aria-label={`Watch ${title} trailer`}
+      title="Watch trailer"
+      onclick={openTrailerModal}
+    >
+      <span class="material-icons" aria-hidden="true">play_circle</span>
+    </button>
+
     <div class="card-overlay">
       <div class="overlay-main">
-        {#if statusLabel}
-          <span class="card-status">{statusLabel}</span>
-        {/if}
         <div class="card-title-row">
           <h3 class="card-title">{title}</h3>
-          <span class="card-year">{getYear(releaseDate)}</span>
+          {#if releaseDate}
+            <span class="card-year">{getYear(releaseDate)}</span>
+          {/if}
         </div>
 
         <div class="card-stats">
-          <div class="stat-item rating">
-            <span class="material-icons">star</span>
-            <span>{voteAverage?.toFixed(1) || '0.0'}</span>
-          </div>
+          {#if voteAverage && voteAverage > 0}
+            <div class="stat-item rating">
+              <span class="material-icons">star</span>
+              <span>{voteAverage.toFixed(1)}</span>
+            </div>
+          {/if}
           {#if mediaType}
             <Badge text={mediaType.toUpperCase()} variant="source" size="xs" noDot />
           {/if}
@@ -218,6 +294,15 @@
   </div>
 </div>
 
+{#if trailerModalOpen}
+  <TrailerPreviewModal
+    open={trailerModalOpen}
+    {title}
+    youtubeKey={modalTrailerKey}
+    onClose={() => (trailerModalOpen = false)}
+  />
+{/if}
+
 <style>
   .media-card-v3 {
     position: relative;
@@ -229,7 +314,7 @@
     background-image: url(/images/placeholder-poster.svg);
     background-size: cover;
     background-position: center;
-    border-radius: var(--cui-radius-md);
+    border-radius: var(--cui-radius-surface, 10px);
   }
   .media-card-v3.mode-banner {
     background-image: url(/images/placeholder-banner.png);
@@ -244,8 +329,8 @@
     position: relative;
     width: 100%;
     height: 100%;
-    border-radius: var(--cui-radius-md);
-    overflow: visible;
+    border-radius: var(--cui-radius-surface, 10px);
+    overflow: hidden;
     border: 1px solid var(--cui-glass-border);
     box-shadow: var(--cui-shadow-glass);
     transition:
@@ -268,7 +353,17 @@
     inset: 0;
     z-index: 1;
     overflow: hidden;
-    border-radius: var(--cui-radius-md);
+    border-radius: var(--cui-radius-surface, 10px);
+  }
+  .hover-trailer-frame {
+    position: absolute;
+    inset: -8%;
+    width: 116%;
+    height: 116%;
+    border: 0;
+    z-index: 2;
+    pointer-events: none;
+    background: var(--cui-surface-0);
   }
   .library-status-bar {
     position: absolute;
@@ -310,9 +405,59 @@
   }
   .badge-container {
     position: absolute;
-    top: 1rem;
-    left: 1rem;
+    top: 0.65rem;
+    left: 0.65rem;
     z-index: 5;
+  }
+  .card-status-corner {
+    position: absolute;
+    top: 0.65rem;
+    right: 0.65rem;
+    z-index: 5;
+    padding: 0.22rem 0.5rem;
+    border-radius: var(--cui-radius-full);
+    background: color-mix(in srgb, var(--cui-surface-0) 84%, transparent);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border: 1px solid color-mix(in srgb, var(--st-col, var(--cui-primary)) 55%, var(--cui-glass-border));
+    color: var(--cui-text-primary);
+    font-family: var(--cui-font-mono);
+    font-size: 0.56rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+  }
+  .trailer-pill-btn {
+    position: absolute;
+    bottom: 0.85rem;
+    right: 0.75rem;
+    z-index: 6;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 45%, var(--cui-glass-border));
+    background: color-mix(in srgb, var(--cui-surface-0) 78%, transparent);
+    color: var(--cui-primary);
+    display: grid;
+    place-items: center;
+    opacity: 0;
+    transform: scale(0.88);
+    cursor: pointer;
+    transition:
+      opacity var(--cui-duration-fast) var(--cui-ease-standard),
+      transform var(--cui-duration-fast) var(--cui-ease-standard),
+      background var(--cui-duration-fast) var(--cui-ease-standard);
+  }
+  .media-card-v3:hover .trailer-pill-btn,
+  .media-card-v3:focus-within .trailer-pill-btn {
+    opacity: 1;
+    transform: scale(1);
+  }
+  .trailer-pill-btn:hover {
+    background: var(--cui-primary);
+    color: var(--cui-surface-0);
+  }
+  .trailer-pill-btn .material-icons {
+    font-size: 18px;
   }
   .card-overlay {
     position: absolute;
@@ -320,15 +465,15 @@
     display: flex;
     flex-direction: column;
     justify-content: flex-end;
-    padding: 1.25rem;
+    padding: 0.95rem 1rem;
     background: linear-gradient(
       to top,
-      color-mix(in srgb, var(--cui-surface-0) 96%, transparent) 0%,
-      color-mix(in srgb, var(--cui-surface-0) 62%, transparent) 30%,
-      color-mix(in srgb, var(--cui-surface-0) 20%, transparent) 60%,
+      color-mix(in srgb, var(--cui-surface-0) 98%, transparent) 0%,
+      color-mix(in srgb, var(--cui-surface-0) 78%, transparent) 34%,
+      color-mix(in srgb, var(--cui-surface-0) 18%, transparent) 62%,
       transparent 100%
     );
-    border-radius: var(--cui-radius-md);
+    border-radius: var(--cui-radius-surface, 10px);
     z-index: 2;
     transition: background var(--cui-duration-slow) var(--cui-ease-standard);
   }

@@ -270,7 +270,7 @@
   >
     <thead>
       <tr>
-        <th style="width:26%;" aria-sort={getAriaSort('filename')}
+        <th style="width:24%;" aria-sort={getAriaSort('filename')}
           ><button class="sort-button" onclick={() => onSort('filename')}
             ><span class="th-label">Media / File</span><span
               class="material-icons sort-icon"
@@ -279,7 +279,7 @@
             ></button
           ></th
         >
-        <th style="width:14%;" class="status-filter-th" aria-label="Source">
+        <th style="width:13%;" class="status-filter-th" aria-label="Source">
           <div class="th-content status-filter-header">
             <div class="status-dropdown-wrapper">
               <button
@@ -404,7 +404,7 @@
         >
         <th style="width:8%;"><div class="th-content"><span class="th-label">Speed</span></div></th>
         <th style="width:6%;"><div class="th-content"><span class="th-label">ETA</span></div></th>
-        <th style="width:10%;" aria-sort={getAriaSort('added')}
+        <th style="width:13%;" aria-sort={getAriaSort('added')}
           ><button class="sort-button" onclick={() => onSort('added')}
             ><span class="th-label">Added</span><span
               class="material-icons sort-icon"
@@ -1255,8 +1255,10 @@
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
     color: var(--cui-text-tertiary);
-    font-size: 0.68rem;
+    font-size: 0.66rem;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .table-empty-cell {
     text-align: center;
@@ -1307,6 +1309,9 @@
     }
   }
   .pagination-footer-v2 {
+    flex-shrink: 0;
+    position: relative;
+    z-index: 12;
     padding: 0.5rem 1.25rem;
     display: flex;
     justify-content: flex-end;

@@ -179,6 +179,7 @@
     padding: 0 14px;
     background: var(--cui-input-bg);
     border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control, 8px);
     color: var(--cui-text-tertiary);
   }
   .search:focus-within {
@@ -203,12 +204,13 @@
     gap: 8px;
   }
   .actions button {
-    width: 44px;
-    height: 44px;
+    width: 42px;
+    height: 42px;
     display: grid;
     place-items: center;
     background: var(--cui-surface-2);
     border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control, 8px);
     color: var(--cui-text-secondary);
     cursor: pointer;
   }
