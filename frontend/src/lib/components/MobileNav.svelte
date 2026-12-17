@@ -82,6 +82,8 @@
     /* Horizontal layout of tabs */
     flex-direction: row;
     align-items: stretch;
+    max-width: 100vw;
+    overflow: hidden;
   }
 
   /* ── Show on mobile ───────────────────────────────────────── */
@@ -93,7 +95,9 @@
 
   /* ── Tab ──────────────────────────────────────────────────── */
   .mobile-nav-tab {
-    flex: 1;
+    flex: 1 1 0%;
+    min-width: 0;
+    overflow: hidden;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -150,6 +154,12 @@
 
   /* ── Icon ─────────────────────────────────────────────────── */
   .tab-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    overflow: hidden;
     font-size: 22px;
     line-height: 1;
     transition: transform var(--duration-fast, 150ms) var(--ease-out, ease);

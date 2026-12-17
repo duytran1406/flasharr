@@ -91,7 +91,11 @@
 
   {#if activeTab !== "collections"}
     <div class="library-toolbar">
-      <select bind:value={filterStatus} class="sort-select">
+      <select
+        bind:value={filterStatus}
+        class="sort-select"
+        aria-label="Filter library items by status"
+      >
         <option value="all">All</option>{#if activeTab === "tv"}
           <option value="continuing">Continuing</option>
           <option value="ended">Ended</option>

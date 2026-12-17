@@ -256,8 +256,19 @@
     closeProviderEditor();
   }
 
-  // ── Password change ──
+  // ── Session sign-out & Password change ──
+  let signingOut = $state(false);
   let passwordModalOpen = $state(false);
+
+  async function handleSignOut() {
+    if (signingOut) return;
+    signingOut = true;
+    try {
+      await authStore.logout();
+    } finally {
+      signingOut = false;
+    }
+  }
   let currentPassword = $state('');
   let newPassword = $state('');
   let confirmPassword = $state('');
@@ -378,6 +389,21 @@
         >
           Change Password
         </Button>
+        {#if !authConfig?.authenticated_via_proxy}
+          <Button
+            variant="danger"
+            size="sm"
+            icon="logout"
+            loading={signingOut}
+            disabled={signingOut}
+            title="End this browser administrator session"
+            onclick={() => {
+              void handleSignOut();
+            }}
+          >
+            Sign Out
+          </Button>
+        {/if}
       </div>
     </div>
 

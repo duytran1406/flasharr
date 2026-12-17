@@ -39,7 +39,11 @@
       return false;
     }
     try {
-      new URL(value);
+      const parsed = new URL(value);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        error = 'Only http:// and https:// URLs are supported for direct downloads';
+        return false;
+      }
     } catch {
       error = 'Invalid URL format';
       return false;
@@ -179,8 +183,8 @@
           >Overrides completed duplicates only</span
         ></span
       ></label
-    >{#if error}<div class="error-message">
-        <span class="material-icons">error</span><span>{error}</span>
+    >{#if error}<div class="error-message" role="alert">
+        <span class="material-icons" aria-hidden="true">error</span><span>{error}</span>
       </div>{/if}
     <div class="modal-actions">
       <Button variant="ghost" size="md" type="button" onclick={close} disabled={submitting}

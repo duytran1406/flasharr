@@ -395,8 +395,8 @@
       <div class="card-header-premium">
         <span class="material-icons">calendar_month</span>
         <span class="label-text">UPCOMING SCHEDULE</span>
-        <a href="/calendar" class="view-link-premium">
-          <span class="material-icons">arrow_forward</span>
+        <a href="/calendar" class="view-link-premium" aria-label="View full calendar">
+          <span class="material-icons" aria-hidden="true">arrow_forward</span>
         </a>
       </div>
       <div class="card-body-premium">
@@ -418,8 +418,8 @@
       <div class="card-header-premium">
         <span class="material-icons">download</span>
         <span class="label-text">ACTIVE QUEUE</span>
-        <a href="/downloads" class="view-link-premium">
-          <span class="material-icons">arrow_forward</span>
+        <a href="/downloads" class="view-link-premium" aria-label="View downloads queue">
+          <span class="material-icons" aria-hidden="true">arrow_forward</span>
         </a>
       </div>
       <div class="card-body-premium">
