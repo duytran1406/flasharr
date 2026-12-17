@@ -60,7 +60,7 @@
     if (sub.kind === 'embedded') {
       return `${label}: Embedded container stream${sub.embeddedCodec ? ` (${sub.embeddedCodec})` : ''}`;
     }
-    return `${label}: Missing — open Subtitles (VI/EN) to auto-fetch or search`;
+    return `${label}: Missing - open Subtitles (VI/EN) to auto-fetch or search`;
   }
 
   function handleTriggerClick(event: MouseEvent) {
@@ -302,10 +302,10 @@
   }
 
   .sub-flag {
-    padding-left: 3px;
-    border-left: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+    padding: 1px 4px;
+    background: color-mix(in srgb, currentColor 16%, transparent);
     font-size: 9px;
-    opacity: 0.88;
+    opacity: 0.92;
   }
 
   .pill-error {

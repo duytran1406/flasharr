@@ -7,6 +7,7 @@
    * last/next execution timestamps and instant Run Now triggers.
    */
   import { onMount } from 'svelte';
+  import { Badge, Button, ErrorState } from '@media-set/core-ui';
   import admin, {
     canonicalAutomationJobKey,
     EMBEDDED_AUTOMATION_JOBS,
@@ -76,7 +77,7 @@
   });
 
   function formatTimestamp(ms: number | null): string {
-    if (ms === null || !Number.isFinite(ms)) return '—';
+    if (ms === null || !Number.isFinite(ms)) return '-';
     return new Date(ms).toLocaleString([], {
       year: 'numeric',
       month: 'short',
@@ -113,42 +114,55 @@
   }
 </script>
 
+<svelte:head>
+  <title>Automation Tasks - Flasharr</title>
+</svelte:head>
+
 <section class="ops-page" aria-label="Automation Tasks">
   <header class="ops-deck">
     <div class="deck-heading">
       <div class="title-row">
-        <h2 class="deck-title">Automation Tasks</h2>
-        <span class="engine-pill">5 Supervised Jobs</span>
+        <span class="deck-tag">Automation Tasks</span>
+        <Badge variant="primary" size="sm">5 Supervised Jobs</Badge>
       </div>
       <p class="deck-subtitle">
-        In-process background loops supervised by Flasharr’s Embedded Movies &amp; Series scheduler.
+        In-process background loops supervised by Flasharr's Embedded Movies &amp; Series scheduler.
         Trigger any job on demand via <strong>Run Now</strong> without waiting for its next interval tick.
       </p>
     </div>
 
     <div class="deck-actions">
-      <button
-        type="button"
-        class="btn btn-primary"
+      <Button
+        variant="primary"
+        size="sm"
+        icon="refresh"
+        loading={admin.loading}
         onclick={() => admin.fetchTasks()}
-        disabled={admin.loading}
       >
-        <span class="material-icons" aria-hidden="true">refresh</span>
-        <span>{admin.loading ? 'Refreshing…' : 'Refresh'}</span>
-      </button>
+        {admin.loading ? 'Refreshing…' : 'Refresh'}
+      </Button>
     </div>
   </header>
 
-  {#if admin.error}
+  {#if admin.error && admin.tasks.length === 0}
+    <ErrorState
+      title="Automation task status could not be loaded"
+      message={admin.error}
+      showRetry
+      onRetry={() => admin.fetchTasks()}
+    />
+  {:else if admin.error}
     <div class="error-banner" role="alert">
       <div class="error-copy">
         <span class="material-icons" aria-hidden="true">error_outline</span>
         <div>
-          <strong>Automation task status could not be loaded.</strong>
+          <strong>Automation task status refresh failed.</strong>
           <p>{admin.error}</p>
         </div>
       </div>
-      <button type="button" class="btn" onclick={() => admin.fetchTasks()}>Retry</button>
+      <Button variant="ghost" size="sm" icon="refresh" onclick={() => admin.fetchTasks()}>
+        Retry
+      </Button>
     </div>
   {/if}
 
@@ -187,7 +201,7 @@
                 <div class="job-header">
                   <span class="job-title">{job.title}</span>
                   <code class="job-key">{job.displayKey}</code>
-                  <span class="job-scope">{job.scope}</span>
+                  <Badge variant="grey" size="xs">{job.scope}</Badge>
                 </div>
                 <p class="job-summary">{job.summary}</p>
               </td>
@@ -209,17 +223,15 @@
               </td>
 
               <td class="cell-actions">
-                <button
-                  type="button"
-                  class="btn btn-compact btn-run"
+                <Button
+                  variant="primary"
+                  size="sm"
+                  icon="play_arrow"
+                  loading={running}
                   onclick={() => admin.runTask(job.wireName)}
-                  disabled={running}
                 >
-                  <span class="material-icons" aria-hidden="true">
-                    {running ? 'sync' : 'play_arrow'}
-                  </span>
-                  <span>{running ? 'Running…' : 'Run Now'}</span>
-                </button>
+                  {running ? 'Running…' : 'Run Now'}
+                </Button>
               </td>
             </tr>
           {/each}
@@ -243,15 +255,32 @@
   .ops-deck {
     position: relative;
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
     gap: var(--cui-space-md);
-    padding: var(--cui-space-md) var(--cui-space-lg);
+    padding: var(--cui-space-sm) var(--cui-space-lg);
     background: var(--cui-glass-heavy);
     border: 1px solid var(--cui-glass-border);
+    border-top-color: color-mix(in srgb, var(--cui-primary) 45%, var(--cui-glass-border));
     box-shadow: var(--cui-shadow-glass);
     overflow: hidden;
+  }
+
+  .ops-deck::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 5%;
+    right: 5%;
+    height: 1px;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      color-mix(in srgb, var(--cui-primary) 55%, transparent) 30% 70%,
+      transparent 100%
+    );
+    pointer-events: none;
   }
 
   .ops-deck::after {
@@ -280,26 +309,11 @@
     gap: var(--cui-space-sm);
   }
 
-  .deck-title {
-    margin: 0;
-    font-family: var(--cui-font-heading);
-    font-size: var(--cui-text-2xl);
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    color: var(--cui-text-primary);
-  }
-
-  .engine-pill {
-    display: inline-flex;
-    align-items: center;
-    padding: 3px 10px;
-    border-radius: 6px;
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 35%, transparent);
-    background: color-mix(in srgb, var(--cui-primary) 10%, transparent);
+  .deck-tag {
     font-family: var(--cui-font-mono);
     font-size: var(--cui-text-xs);
-    font-weight: 600;
-    letter-spacing: 0.08em;
+    font-weight: 800;
+    letter-spacing: 0.1em;
     text-transform: uppercase;
     color: var(--cui-primary);
   }
@@ -420,22 +434,12 @@
 
   .job-key {
     padding: 2px 7px;
-    border-radius: 5px;
+    border-radius: var(--cui-radius-sm);
     background: color-mix(in srgb, var(--cui-primary) 11%, transparent);
     border: 1px solid color-mix(in srgb, var(--cui-primary) 28%, transparent);
     font-family: var(--cui-font-mono);
     font-size: var(--cui-text-xs);
     color: var(--cui-primary);
-  }
-
-  .job-scope {
-    padding: 2px 7px;
-    border-radius: 5px;
-    background: var(--cui-input-bg-heavy);
-    border: 1px solid var(--cui-glass-border);
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-tertiary);
   }
 
   .job-summary {
@@ -450,12 +454,13 @@
     display: inline-flex;
     align-items: center;
     padding: 3px 9px;
-    border-radius: 6px;
+    border-radius: var(--cui-radius-sm);
     background: var(--cui-input-bg-heavy);
     border: 1px solid var(--cui-glass-border);
     font-family: var(--cui-font-mono);
     font-size: var(--cui-text-xs);
-    font-weight: 600;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
     color: var(--cui-text-primary);
     white-space: nowrap;
   }
@@ -477,6 +482,7 @@
     margin-top: 2px;
     font-family: var(--cui-font-mono);
     font-size: var(--cui-text-xs);
+    font-variant-numeric: tabular-nums;
     color: var(--cui-text-tertiary);
   }
 
@@ -492,65 +498,6 @@
   .cell-actions {
     text-align: right;
     white-space: nowrap;
-  }
-
-  .btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    min-height: var(--cui-touch-min);
-    padding: 0 var(--cui-space-md);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: 6px;
-    background: var(--cui-input-bg);
-    color: var(--cui-text-primary);
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    cursor: pointer;
-    transition:
-      color var(--cui-duration-fast) var(--cui-ease-standard),
-      background var(--cui-duration-fast) var(--cui-ease-standard),
-      border-color var(--cui-duration-fast) var(--cui-ease-standard),
-      transform var(--cui-duration-instant) var(--cui-ease-standard);
-  }
-
-  .btn .material-icons {
-    font-size: 1rem;
-  }
-
-  .btn:hover:not(:disabled) {
-    background: var(--cui-surface-hover);
-    border-color: var(--cui-glass-border-active);
-  }
-
-  .btn:active:not(:disabled) {
-    transform: translateY(1px);
-  }
-
-  .btn:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
-
-  .btn-primary,
-  .btn-run {
-    color: var(--cui-primary);
-    background: color-mix(in srgb, var(--cui-primary) 14%, transparent);
-    border-color: var(--cui-glass-border-active);
-    box-shadow: var(--cui-glow-primary);
-  }
-
-  .btn-primary:hover:not(:disabled),
-  .btn-run:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--cui-primary) 22%, transparent);
-  }
-
-  .btn-compact {
-    padding: 0 var(--cui-space-sm);
   }
 
   .skeleton-list {
@@ -571,8 +518,33 @@
   .sk {
     display: block;
     height: 16px;
-    border-radius: 4px;
-    background: color-mix(in srgb, var(--cui-text-tertiary) 18%, transparent);
+    border-radius: var(--cui-radius-sm);
+    background: linear-gradient(
+      90deg,
+      var(--cui-surface-2) 0%,
+      var(--cui-surface-hover) 50%,
+      var(--cui-surface-2) 100%
+    );
+    background-size: 200% 100%;
+    animation: sk-shimmer 1.5s var(--cui-ease-standard) infinite;
+  }
+
+  @keyframes sk-shimmer {
+    0% {
+      background-position: 100% 0;
+    }
+    100% {
+      background-position: -100% 0;
+    }
+  }
+
+  @media (max-width: 768px) {
+    .ops-page {
+      padding-bottom: calc(
+        var(--cui-mobile-bottom-nav-height) + var(--cui-mobile-safe-area-bottom) +
+          var(--cui-space-md)
+      );
+    }
   }
 
   .sk-wide {

@@ -1,21 +1,24 @@
 <script lang="ts">
-  import SmartSearchTvResults from "./SmartSearchTvResults.svelte";
-  import SmartSearchMovieResults from "./SmartSearchMovieResults.svelte";
-  import type { RawSearchResult, SourceFilter } from "./resultUtils";
+  import SmartSearchTvResults from './SmartSearchTvResults.svelte';
+  import SmartSearchMovieResults from './SmartSearchMovieResults.svelte';
+  import type {
+    RawSearchResult,
+    SmartSearchEpisodeGroupLike,
+    SmartSearchResponseLike,
+    SourceFilter,
+  } from './resultUtils';
 
   interface Props {
-    results: any;
+    results: SmartSearchResponseLike;
     existingDownloads?: Set<string>;
-    expandedGroups?: Record<string, boolean>;
     expandedEpisodes?: Record<string, boolean>;
     source?: SourceFilter;
     targetSeason?: number | null;
     onSelectSource?: (source: SourceFilter) => void;
-    onToggleGroup?: (key: string) => void;
     onToggleEpisode?: (key: string) => void;
     onDownload?: (file: RawSearchResult, event: MouseEvent) => void;
     onDetails?: (file: RawSearchResult) => void;
-    onManualAdd?: (season?: number, episode?: any) => void;
+    onManualAdd?: (season?: number, episode?: SmartSearchEpisodeGroupLike) => void;
   }
 
   let {
@@ -48,7 +51,14 @@
       {onSelectSource}
     />
   {:else if (results?.groups?.length ?? 0) > 0}
-    <SmartSearchMovieResults {results} {source} {onDownload} {onDetails} {onManualAdd} {onSelectSource} />
+    <SmartSearchMovieResults
+      {results}
+      {source}
+      {onDownload}
+      {onDetails}
+      {onManualAdd}
+      {onSelectSource}
+    />
   {/if}
 </div>
 

@@ -1,9 +1,10 @@
 <script lang="ts">
   import { Button, Modal } from '@media-set/core-ui';
+  import type { RawSearchResult } from '../smart-search/resultUtils';
 
   interface Props {
     open: boolean;
-    file: any;
+    file: RawSearchResult | null;
     onClose: () => void;
   }
 
@@ -28,12 +29,6 @@
     hashCopied = true;
     setTimeout(() => (hashCopied = false), 2000);
   }
-
-  function magnetLink(): string | undefined {
-    if (!infoHash) return;
-    const displayName = file?.name ? `&dn=${encodeURIComponent(file.name)}` : '';
-    return `magnet:?xt=urn:btih:${infoHash}${displayName}`;
-  }
 </script>
 
 <Modal {open} {onClose} maxWidth="560px" ariaLabel="Torrent detail">
@@ -53,11 +48,13 @@
       </div>
       <div class="detail-row">
         <span class="label">Size</span>
-        <span class="value">{formatSize(file.size ?? 0)}</span>
+        <span class="value mono tabular">{formatSize(file.size ?? 0)}</span>
       </div>
       <div class="detail-row">
         <span class="label">Source</span>
-        <span class="value">torrent · {file.seeders ?? 0} seed · {file.leechers ?? 0} leech</span>
+        <span class="value mono tabular"
+          >torrent · {file.seeders ?? 0} seed · {file.leechers ?? 0} leech</span
+        >
       </div>
       {#if indexer}
         <div class="detail-row">
@@ -81,17 +78,17 @@
             </Button>
           </div>
         </div>
-        {#if magnetLink()}
-          <div class="detail-row">
-            <span class="label">Magnet</span>
-            <a
-              class="magnet-link value mono"
-              href={magnetLink()}
-              target="_blank"
-              rel="noopener noreferrer">magnet link</a
-            >
-          </div>
-        {/if}
+        <div class="detail-row">
+          <span class="label">Magnet</span>
+          <a
+            class="magnet-link value mono"
+            href="magnet:?xt=urn:btih:{infoHash}{file?.name
+              ? `&dn=${encodeURIComponent(file.name)}`
+              : ''}"
+            target="_blank"
+            rel="external noopener noreferrer">magnet link</a
+          >
+        </div>
       {/if}
       {#if file.quality}
         <div class="detail-row">
@@ -111,7 +108,7 @@
 
 <style>
   .modal-icon {
-    color: var(--color-primary, var(--cui-primary));
+    color: var(--cui-primary);
     font-size: 1.2rem;
   }
 
@@ -121,13 +118,13 @@
     font-weight: 800;
     text-transform: uppercase;
     letter-spacing: 0.06em;
-    color: #fff;
+    color: var(--cui-text-primary);
   }
 
   .close-btn {
     background: none;
     border: none;
-    color: #94a3b8;
+    color: var(--cui-text-secondary);
     cursor: pointer;
     display: flex;
     align-items: center;
@@ -135,7 +132,7 @@
   }
 
   .close-btn:hover {
-    color: #fff;
+    color: var(--cui-text-primary);
   }
 
   .modal-actions {
@@ -160,29 +157,34 @@
   .label {
     width: 90px;
     flex-shrink: 0;
+    font-family: var(--cui-font-mono);
     font-size: 0.7rem;
     font-weight: 700;
-    color: #64748b;
+    color: var(--cui-text-tertiary);
     text-transform: uppercase;
-    letter-spacing: 0.05em;
+    letter-spacing: 0.06em;
     padding-top: 0.1rem;
   }
 
   .value {
     flex: 1;
     font-size: 0.82rem;
-    color: #ffffffd9;
+    color: var(--cui-text-primary);
     word-break: break-all;
   }
 
   .mono {
-    font-family: var(--font-mono);
+    font-family: var(--cui-font-mono);
     font-size: 0.72rem;
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
   }
 
   .hash {
     font-size: 0.65rem;
-    color: #ffffff80;
+    color: var(--cui-text-secondary);
   }
 
   .hash-row {
@@ -193,9 +195,21 @@
   }
 
   .magnet-link {
-    color: var(--color-primary, var(--cui-primary));
+    color: var(--cui-primary);
     font-size: 0.72rem;
-    font-family: var(--font-mono);
+    font-family: var(--cui-font-mono);
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
   }
 
   @media (max-width: 720px) {

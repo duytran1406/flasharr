@@ -1,29 +1,30 @@
 <script lang="ts">
-  import { Badge, Modal } from "@media-set/core-ui";
+  import { Badge, Modal } from '@media-set/core-ui';
+  import type { RawSearchResult } from '../smart-search/resultUtils';
 
   interface Props {
     open: boolean;
-    file: any;
+    file: RawSearchResult | null;
     onClose: () => void;
   }
 
   let { open, file, onClose }: Props = $props();
 
   function formatSize(bytes: number): string {
-    if (!bytes) return "0 B";
+    if (!bytes) return '0 B';
     const k = 1024;
-    const units = ["B", "KB", "MB", "GB", "TB"];
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
     const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + " " + units[i];
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + units[i];
   }
 
   const cached = $derived(file?.cached === true);
-  const provider = $derived(file?.origin_provider ?? file?.originProvider ?? "TorBox");
+  const provider = $derived(file?.origin_provider ?? file?.originProvider ?? 'TorBox');
   const indexer = $derived(file?.origin_indexer ?? file?.originIndexer ?? file?.indexer);
   const downloadRef = $derived(file?.download_ref ?? file?.downloadRef);
 </script>
 
-<Modal {open} {onClose} maxWidth="520px" ariaLabel="TorBox detail">
+<Modal {open} {onClose} maxWidth="520px" accent="var(--cui-accent)" ariaLabel="TorBox detail">
   {#snippet header()}
     <span class="material-icons modal-icon">bolt</span>
     <h2 class="modal-title">TorBox Detail</h2>
@@ -40,13 +41,13 @@
       </div>
       <div class="detail-row">
         <span class="label">Size</span>
-        <span class="value">{formatSize(file.size ?? 0)}</span>
+        <span class="value mono tabular">{formatSize(file.size ?? 0)}</span>
       </div>
       <div class="detail-row">
         <span class="label">Status</span>
         <Badge
-          text={cached ? "CACHED — instant download" : "DIRECT — sourced on demand"}
-          variant={cached ? "success" : "source"}
+          text={cached ? 'CACHED · instant download' : 'DIRECT · sourced on demand'}
+          variant={cached ? 'success' : 'source'}
           size="sm"
         />
       </div>
@@ -63,13 +64,13 @@
       {#if file.seeders != null}
         <div class="detail-row">
           <span class="label">Seeds</span>
-          <span class="value seed">{file.seeders}</span>
+          <span class="value mono tabular seed">{file.seeders}</span>
         </div>
       {/if}
       {#if file.leechers != null}
         <div class="detail-row">
           <span class="label">Peers</span>
-          <span class="value">{file.leechers}</span>
+          <span class="value mono tabular">{file.leechers}</span>
         </div>
       {/if}
       {#if file.quality}
@@ -87,7 +88,9 @@
       <div class="note">
         <span class="material-icons note-icon">info</span>
         TorBox resolves download URLs server-side.
-          {cached ? "This file is already cached for instant access." : "This file will be sourced from the peer network on demand."}
+        {cached
+          ? 'This file is already cached for instant access.'
+          : 'This file will be sourced from the peer network on demand.'}
       </div>
     </div>
   {/if}
@@ -95,34 +98,34 @@
 
 <style>
   .modal-icon {
-    color: #a855f7;
+    color: var(--cui-accent);
     font-size: 1.2rem;
   }
 
   .modal-title {
     margin: 0;
-    font-size: .95rem;
+    font-size: 0.95rem;
     font-weight: 800;
-    color: #fff;
+    color: var(--cui-text-primary);
   }
 
   .close-btn {
     background: none;
     border: none;
-    color: #94a3b8;
+    color: var(--cui-text-secondary);
     cursor: pointer;
     display: flex;
     align-items: center;
   }
 
   .close-btn:hover {
-    color: #fff;
+    color: var(--cui-text-primary);
   }
 
   .detail-body {
     display: flex;
     flex-direction: column;
-    gap: .65rem;
+    gap: 0.65rem;
   }
 
   .detail-row {
@@ -134,52 +137,57 @@
   .label {
     width: 80px;
     flex-shrink: 0;
-    font-size: .7rem;
+    font-family: var(--cui-font-mono);
+    font-size: 0.7rem;
     font-weight: 700;
-    color: #64748b;
+    color: var(--cui-text-tertiary);
     text-transform: uppercase;
-    letter-spacing: .05em;
-    padding-top: .1rem;
+    letter-spacing: 0.06em;
+    padding-top: 0.1rem;
   }
 
   .value {
     flex: 1;
-    font-size: .82rem;
-    color: #ffffffd9;
+    font-size: 0.82rem;
+    color: var(--cui-text-primary);
     word-break: break-all;
   }
 
   .mono {
-    font-family: var(--font-mono);
-    font-size: .72rem;
+    font-family: var(--cui-font-mono);
+    font-size: 0.72rem;
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
   }
 
   .ref {
-    color: #ffffff73;
+    color: var(--cui-text-secondary);
   }
 
   .seed {
-    color: #22c55e;
+    color: var(--cui-secondary);
     font-weight: 700;
   }
 
   .note {
     display: flex;
     align-items: flex-start;
-    gap: .5rem;
-    margin-top: .5rem;
-    padding: .65rem .8rem;
-    background: #a855f714;
-    border: 1px solid rgba(168,85,247,.2);
-    border-radius: 8px;
-    font-size: .78rem;
-    color: #fff9;
+    gap: 0.5rem;
+    margin-top: 0.5rem;
+    padding: 0.65rem 0.8rem;
+    background: color-mix(in srgb, var(--cui-accent) 10%, transparent);
+    border: 1px solid color-mix(in srgb, var(--cui-accent) 28%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-md);
+    font-size: 0.78rem;
+    color: var(--cui-text-secondary);
     line-height: 1.4;
   }
 
   .note-icon {
     font-size: 1rem;
-    color: #a855f7;
+    color: var(--cui-accent);
     flex-shrink: 0;
   }
 </style>

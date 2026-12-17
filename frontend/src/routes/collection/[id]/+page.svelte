@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { page } from "$app/state";
+  import { page } from '$app/state';
+  import { resolve } from '$app/paths';
   import {
     getCollectionDetails,
     getPosterUrl,
@@ -7,19 +8,20 @@
     getYear,
     type TMDBCollection,
     type TMDBMovie,
-  } from "$lib/services/tmdb";
-  import { toasts } from "$lib/stores/toasts";
-  import { ui, type SmartSearchDownloadResult } from "$lib/stores/ui.svelte";
-  import { animeFly } from "$lib/animations";
-  import { Button, Badge } from "@media-set/core-ui";
-  import { fetchAllMovies, type RadarrMovie } from "$lib/stores/arr";
-  import { onDownloadEvent } from "$lib/stores/downloads.svelte";
-  import { get, post } from "$lib/api/client";
-  import { ApiError } from "$lib/api/errors";
-  import type { AcquisitionPage } from "$lib/api/generated/AcquisitionPage";
-  import type { CommandTicketDto } from "$lib/api/generated/CommandTicketDto";
+  } from '$lib/services/tmdb';
+  import { toasts } from '$lib/stores/toasts';
+  import { pageHeader } from '$lib/stores/pageHeader.svelte';
+  import { ui, type SmartSearchDownloadResult } from '$lib/stores/ui.svelte';
+  import { animeFly } from '$lib/animations';
+  import { Button, Badge } from '@media-set/core-ui';
+  import { fetchAllMovies, type RadarrMovie } from '$lib/stores/arr';
+  import { onDownloadEvent } from '$lib/stores/downloads.svelte';
+  import { get, post } from '$lib/api/client';
+  import { ApiError } from '$lib/api/errors';
+  import type { AcquisitionPage } from '$lib/api/generated/AcquisitionPage';
+  import type { CommandTicketDto } from '$lib/api/generated/CommandTicketDto';
 
-  type LibraryStatus = "blue" | "yellow" | "red" | "green" | "purple" | "gray";
+  type LibraryStatus = 'blue' | 'yellow' | 'red' | 'green' | 'purple' | 'gray';
 
   const collectionId = $derived(page.params.id as string);
 
@@ -104,12 +106,12 @@
     ui.openSmartSearch(
       {
         tmdbId: String(movie.id),
-        type: "movie",
+        type: 'movie',
         title: movie.title,
         year: getYear(movie.release_date) || undefined,
       },
       {
-        context: { source: "collection", tmdbId: movie.id },
+        context: { source: 'collection', tmdbId: movie.id },
         onDownloadResult: handleDownloadResult,
       },
     );
@@ -128,20 +130,18 @@
   }
 
   function libraryStatus(tmdbId: number, releaseDate?: string): LibraryStatus {
-    if (isDownloading(tmdbId)) return "purple";
-    if (isFailed(tmdbId)) return "red";
+    if (isDownloading(tmdbId)) return 'purple';
+    if (isFailed(tmdbId)) return 'red';
     const movie = libraryMovie(tmdbId);
-    if (!movie) return "gray";
-    const unreleased = releaseDate
-      ? new Date(releaseDate).getTime() > Date.now()
-      : false;
+    if (!movie) return 'gray';
+    const unreleased = releaseDate ? new Date(releaseDate).getTime() > Date.now() : false;
     const monitored = movie.monitored === true;
     const hasFile = movie.hasFile === true;
-    if (monitored && unreleased) return "blue";
-    if (!hasFile && !monitored) return "yellow";
-    if (!hasFile && monitored) return "red";
-    if (hasFile && monitored) return "green";
-    return "yellow";
+    if (monitored && unreleased) return 'blue';
+    if (!hasFile && !monitored) return 'yellow';
+    if (!hasFile && monitored) return 'red';
+    if (hasFile && monitored) return 'green';
+    return 'yellow';
   }
 
   function hasKnownStatus(tmdbId: number): boolean {
@@ -155,35 +155,35 @@
 
   function statusColor(status: LibraryStatus): string {
     switch (status) {
-      case "blue":
-        return "#3b82f6";
-      case "yellow":
-        return "#f59e0b";
-      case "red":
-        return "#ef4444";
-      case "green":
-        return "#22c55e";
-      case "purple":
-        return "#a855f7";
+      case 'blue':
+        return 'var(--cui-primary)';
+      case 'yellow':
+        return 'var(--cui-gold)';
+      case 'red':
+        return 'var(--cui-danger)';
+      case 'green':
+        return 'var(--cui-secondary)';
+      case 'purple':
+        return 'var(--cui-accent)';
       default:
-        return "#6b7280";
+        return 'var(--cui-text-tertiary)';
     }
   }
 
   function statusLabel(status: LibraryStatus): string {
     switch (status) {
-      case "blue":
-        return "MONITORED · UNRELEASED";
-      case "yellow":
-        return "MISSING · UNMONITORED";
-      case "red":
-        return "MISSING · MONITORED";
-      case "green":
-        return "DOWNLOADED · MONITORED";
-      case "purple":
-        return "DOWNLOADING";
+      case 'blue':
+        return 'MONITORED · UNRELEASED';
+      case 'yellow':
+        return 'MISSING · UNMONITORED';
+      case 'red':
+        return 'MISSING · MONITORED';
+      case 'green':
+        return 'DOWNLOADED · MONITORED';
+      case 'purple':
+        return 'DOWNLOADING';
       default:
-        return "NOT IN LIBRARY";
+        return 'NOT IN LIBRARY';
     }
   }
 
@@ -222,38 +222,50 @@
       allMovies = movies;
       await refreshAllDownloadStates();
     } catch (error) {
-      console.error("Failed to load collection data:", error);
-      toasts.error("Failed to load collection intelligence brief");
+      console.error('Failed to load collection data:', error);
+      toasts.error('Failed to load collection intelligence brief');
     } finally {
       loading = false;
     }
   }
 
   $effect(() => {
+    pageHeader.set({
+      kind: 'title',
+      icon: 'collections_bookmark',
+      title: collection?.name || 'Collection',
+      backHref: '/discover',
+    });
+    return () => {
+      pageHeader.set(null);
+    };
+  });
+
+  $effect(() => {
     if (collectionId) {
       backdropLoaded = false;
-      loadData();
+      void loadData();
     }
   });
 
   // Live download state for the parts of this collection
   $effect(() => {
-    const offUpdated = onDownloadEvent("TASK_UPDATED", (event) => {
-      const task: any = event.detail;
-      const tmdbId = Number(task?.tmdb_id ?? task?.tmdbId);
+    const offUpdated = onDownloadEvent('TASK_UPDATED', (event) => {
+      const task = (event.detail ?? {}) as unknown as Record<string, unknown>;
+      const tmdbId = Number(task.tmdb_id ?? task.tmdbId);
       if (!tmdbId || !collection?.parts?.some((p) => p.id === tmdbId)) return;
-      const state = String(task?.state || "").toUpperCase();
-      if (state && state !== "COMPLETED") markDownloading(tmdbId);
-      refreshDownloadState();
+      const state = String(task.state || '').toUpperCase();
+      if (state && state !== 'COMPLETED') markDownloading(tmdbId);
+      void refreshDownloadState();
     });
-    const offCompleted = onDownloadEvent("TASK_COMPLETED", (event) => {
-      const task: any = event.detail;
-      const tmdbId = Number(task?.tmdb_id ?? task?.tmdbId);
+    const offCompleted = onDownloadEvent('TASK_COMPLETED', (event) => {
+      const task = (event.detail ?? {}) as unknown as Record<string, unknown>;
+      const tmdbId = Number(task.tmdb_id ?? task.tmdbId);
       if (!tmdbId || !collection?.parts?.some((p) => p.id === tmdbId)) return;
       downloadingIds = new Set([...downloadingIds].filter((id) => id !== tmdbId));
       clearFailed(tmdbId);
-      refreshDownloadState();
-      loadData();
+      void refreshDownloadState();
+      void loadData();
     });
     return () => {
       offUpdated();
@@ -268,8 +280,7 @@
     return {
       total_parts: parts.length,
       owned: ownedCount,
-      avg_score:
-        parts.reduce((acc, p) => acc + p.vote_average, 0) / parts.length,
+      avg_score: parts.reduce((acc, p) => acc + p.vote_average, 0) / parts.length,
       total_votes: parts.reduce((acc, p) => acc + p.vote_count, 0),
     };
   });
@@ -278,7 +289,7 @@
     if (addingIds.has(movie.id)) return;
     addingIds = new Set([...addingIds, movie.id]);
     try {
-      const ticket = await post<CommandTicketDto>("/api/library/movies", {
+      const ticket = await post<CommandTicketDto>('/api/library/movies', {
         tmdb_id: movie.id,
       });
       toasts.success(`"${movie.title}" added to Radarr library`);
@@ -291,7 +302,7 @@
         } as RadarrMovie,
       ];
     } catch (e) {
-      if (e instanceof ApiError && (e.code === "conflict" || e.message.includes("already"))) {
+      if (e instanceof ApiError && (e.code === 'conflict' || e.message.includes('already'))) {
         toasts.info(`"${movie.title}" is already in your Radarr library`);
       } else {
         const message = e instanceof Error ? e.message : String(e);
@@ -317,11 +328,11 @@
     event.stopPropagation();
     handleAddToLibrary(movie);
   }
-
-  function movieHref(tmdbId: number): string {
-    return `/movie/${tmdbId}`;
-  }
 </script>
+
+<svelte:head>
+  <title>{collection?.name ? `${collection.name} - Flasharr` : 'Collection - Flasharr'}</title>
+</svelte:head>
 
 <div class="collection-view">
   <div class="view-container">
@@ -334,16 +345,16 @@
     <header
       class="collection-hero"
       class:loading
-      style={`background-image: url(/images/placeholder-banner.png)`}
+      style="background-image: url(/images/placeholder-banner.png)"
     >
       {#if collection?.backdrop_path}
         <div
           class="backdrop-real"
           class:loaded={backdropLoaded}
-          style={`background-image: url(${getBackdropUrl(collection.backdrop_path, "original")})`}
+          style={`background-image: url(${getBackdropUrl(collection.backdrop_path, 'original')})`}
         ></div>
         <img
-          src={getBackdropUrl(collection.backdrop_path, "original")}
+          src={getBackdropUrl(collection.backdrop_path, 'original')}
           alt=""
           class="hidden-loader"
           onload={() => (backdropLoaded = true)}
@@ -353,12 +364,11 @@
       <div class="hero-overlay"></div>
 
       <div class="hero-content">
-        <div class="intelligence-tag">COLLECTION_INTEL</div>
         <h1 class="collection-title">
           {#if loading}
             <div class="skeleton-title"></div>
           {:else}
-            {collection?.name || "Unknown Sequence"}
+            {collection?.name || 'Unknown Sequence'}
           {/if}
         </h1>
 
@@ -370,9 +380,7 @@
             </div>
             <div class="hero-stat">
               <span class="stat-label">IN_LIBRARY</span>
-              <span class="stat-value owned"
-                >{stats.owned}/{stats.total_parts}</span
-              >
+              <span class="stat-value owned">{stats.owned}/{stats.total_parts}</span>
             </div>
             <div class="hero-stat">
               <span class="stat-label">AVG_SCORE</span>
@@ -403,28 +411,25 @@
             <div class="skeleton-text" style="width: 60%"></div>
           {:else}
             <p class="overview-text">
-              {collection?.overview ||
-                "No intelligence report found for this collection fragment."}
+              {collection?.overview || 'No intelligence report found for this collection fragment.'}
             </p>
           {/if}
         </section>
 
-        <!-- Parts Grid — Search Card Layout -->
+        <!-- Parts Grid: Search Card Layout -->
         <section class="parts-section">
           <div class="section-header">
             <h3 class="section-label">Asset Sequence</h3>
-            <span class="asset-count"
-              >{collection?.parts.length || 0} ITEMS DETECTED</span
-            >
+            <span class="asset-count">{collection?.parts.length || 0} ITEMS DETECTED</span>
           </div>
 
           <div class="collection-cards-grid">
             {#if loading}
-              {#each Array(6) as _}
+              {#each [1, 2, 3, 4, 5, 6] as idx (idx)}
                 <div class="card-skeleton"></div>
               {/each}
             {:else if collection?.parts}
-              {#each [...collection.parts].sort((a, b) => new Date(a.release_date || 0).getTime() - new Date(b.release_date || 0).getTime()) as movie}
+              {#each [...collection.parts].sort((a, b) => new Date(a.release_date || 0).getTime() - new Date(b.release_date || 0).getTime()) as movie (movie.id)}
                 <article
                   class="col-card"
                   class:owned={isInLibrary(movie.id)}
@@ -440,8 +445,8 @@
                     {/if}
                     <img
                       src={movie.poster_path
-                        ? getPosterUrl(movie.poster_path, "w342")
-                        : "/images/placeholder-poster.svg"}
+                        ? getPosterUrl(movie.poster_path, 'w342')
+                        : '/images/placeholder-poster.svg'}
                       alt={movie.title}
                       loading="lazy"
                     />
@@ -450,7 +455,12 @@
                     <!-- Year Badge (Top Right) -->
                     {#if movie.release_date}
                       <div class="year-badge-wrapper">
-                        <Badge text={getYear(movie.release_date)?.toString()} variant="default" size="xs" noDot />
+                        <Badge
+                          text={getYear(movie.release_date)?.toString()}
+                          variant="default"
+                          size="xs"
+                          noDot
+                        />
                       </div>
                     {/if}
 
@@ -458,16 +468,14 @@
                     <div class="card-overlay">
                       <div class="overlay-top">
                         <h3 class="card-title">
-                          <a href={movieHref(movie.id)}>{movie.title}</a>
+                          <a href={resolve('/movie/[id]', { id: String(movie.id) })}
+                            >{movie.title}</a
+                          >
                         </h3>
                         <div class="card-meta">
                           {#if movie.vote_average > 0}
                             <span class="meta-rating">
-                              <span
-                                class="material-icons"
-                                style="font-size:0.75rem;vertical-align:middle;color:#f59e0b"
-                                >star</span
-                              >
+                              <span class="material-icons star-icon" aria-hidden="true">star</span>
                               {movie.vote_average.toFixed(1)}
                             </span>
                           {/if}
@@ -481,18 +489,19 @@
                             class="collection-search-btn"
                             onclick={(e) => handleSearchClick(e, movie)}
                           >
-                            <span class="material-icons" style="font-size: 14px;">manage_search</span>
+                            <span class="material-icons" style="font-size: 14px;" aria-hidden="true"
+                              >manage_search</span
+                            >
                             Search
                           </button>
                           {#if !libraryTmdbIds.has(movie.id)}
                             <Button
                               size="sm"
                               variant="ghost"
-                              icon={addingIds.has(movie.id)
-                                ? "sync"
-                                : "library_add"}
+                              icon={addingIds.has(movie.id) ? 'sync' : 'library_add'}
                               disabled={addingIds.has(movie.id)}
                               onclick={(e: MouseEvent) => handleAddClick(e, movie)}
+                              aria-label={`Add ${movie.title} to library`}
                               title="Add to Radarr"
                             ></Button>
                           {/if}
@@ -525,20 +534,17 @@
                 <span
                   class="tel-value"
                   class:terminal-green={stats.owned === stats.total_parts}
-                  class:terminal-amber={stats.owned > 0 &&
-                    stats.owned < stats.total_parts}
+                  class:terminal-amber={stats.owned > 0 && stats.owned < stats.total_parts}
                   class:terminal-red={stats.owned === 0}
                 >
                   {stats.owned === stats.total_parts
-                    ? "COMPLETE"
+                    ? 'COMPLETE'
                     : `${stats.owned}/${stats.total_parts}`}
                 </span>
               </div>
               <div class="telemetry-row">
                 <span class="tel-label">TOTAL_VOTES</span>
-                <span class="tel-value"
-                  >{stats.total_votes.toLocaleString()}</span
-                >
+                <span class="tel-value">{stats.total_votes.toLocaleString()}</span>
               </div>
             {/if}
           </div>
@@ -547,10 +553,14 @@
         </div>
 
         <div class="action-panel glass-panel">
-          <button class="tactical-btn" onclick={() => window.history.back()}>
-            <span class="material-icons">arrow_back</span>
-            RETREAT_TO_PREVIOUS
-          </button>
+          <Button
+            variant="ghost"
+            icon="arrow_back"
+            width="100%"
+            onclick={() => window.history.back()}
+          >
+            Back to Previous
+          </Button>
         </div>
       </aside>
     </div>
@@ -560,9 +570,9 @@
 <style>
   .collection-view {
     width: 100%;
-    min-height: 100vh;
-    background: #010203;
-    color: #e2e8f0;
+    min-height: calc(100dvh - 80px);
+    background: var(--cui-surface-1);
+    color: var(--cui-text-primary);
     padding-bottom: max(5rem, env(safe-area-inset-bottom));
   }
   .detail-back {
@@ -570,23 +580,26 @@
     z-index: 4;
     display: inline-flex;
     align-items: center;
-    gap: .4rem;
-    min-height: 44px;
-    margin: .75rem 4rem -3.75rem;
-    padding: .5rem .75rem;
-    border: 1px solid rgba(255, 255, 255, .16);
-    border-radius: 8px;
-    background: #0a0f19b8;
-    color: #fff;
-    font: 700 .75rem var(--font-mono,monospace);
-    letter-spacing: .08em;
+    gap: 0.4rem;
+    min-height: var(--cui-touch-min);
+    margin: 0.75rem 4rem -3.75rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-md);
+    background: var(--cui-glass);
+    color: var(--cui-text-primary);
+    font: 700 0.75rem var(--cui-font-mono);
+    letter-spacing: 0.08em;
     text-transform: uppercase;
     cursor: pointer;
+    transition:
+      border-color var(--cui-duration-fast) var(--cui-ease-standard),
+      color var(--cui-duration-fast) var(--cui-ease-standard);
   }
   .detail-back:hover,
   .detail-back:focus-visible {
-    border-color: var(--color-primary);
-    color: var(--color-primary);
+    border-color: var(--cui-primary);
+    color: var(--cui-primary);
   }
   .detail-back .material-icons {
     font-size: 1rem;
@@ -611,12 +624,12 @@
     background-size: cover;
     background-position: center 25%;
     opacity: 0;
-    transition: opacity 1s cubic-bezier(.4, 0, .2, 1);
+    transition: opacity 1s cubic-bezier(0.4, 0, 0.2, 1);
     transform: scale(1.05);
     animation: slowZoom 30s linear infinite alternate;
   }
   .backdrop-real.loaded {
-    opacity: .7;
+    opacity: 0.7;
   }
   @keyframes slowZoom {
     0% {
@@ -629,12 +642,12 @@
   .hero-overlay {
     position: absolute;
     inset: 0;
-    background:
-      linear-gradient(
-        to bottom,
-        #01020366,
-        #010203cc,
-        #010203);
+    background: linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--cui-surface-1) 40%, transparent),
+      color-mix(in srgb, var(--cui-surface-1) 82%, transparent),
+      var(--cui-surface-1)
+    );
     z-index: 1;
   }
   .hero-content {
@@ -642,30 +655,15 @@
     z-index: 2;
     width: 100%;
   }
-  .intelligence-tag {
-    font-family: var(--font-mono, monospace);
-    font-size: .7rem;
-    font-weight: 800;
-    color: var(--color-primary, #00f3ff);
-    letter-spacing: .4em;
-    margin-bottom: 1rem;
-    opacity: .8;
-  }
   .collection-title {
-    font-size: clamp(1.4rem, 4.5vw, 3rem);
+    font-size: clamp(1.6rem, 4.5vw, 3rem);
     font-weight: 900;
     margin: 0;
     text-transform: uppercase;
-    letter-spacing: -.02em;
-    line-height: .95;
-    background:
-      linear-gradient(
-        to bottom,
-        #fff,
-        #94a3b8);
-    -webkit-background-clip: text;
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
+    letter-spacing: -0.02em;
+    line-height: 1.02;
+    color: var(--cui-text-primary);
+    text-shadow: 0 2px 14px color-mix(in srgb, var(--cui-surface-0) 75%, transparent);
   }
   .hero-stats {
     display: flex;
@@ -675,28 +673,29 @@
   .hero-stat {
     display: flex;
     flex-direction: column;
-    gap: .25rem;
+    gap: 0.25rem;
   }
   .stat-label {
-    font-family: var(--font-mono, monospace);
-    font-size: .6rem;
+    font-family: var(--cui-font-mono);
+    font-size: 0.6rem;
     font-weight: 900;
-    color: #64748b;
-    letter-spacing: .2em;
+    color: var(--cui-text-tertiary);
+    letter-spacing: 0.2em;
   }
   .stat-value {
     font-size: 1.5rem;
     font-weight: 900;
-    color: var(--color-primary, #00f3ff);
-    font-family: var(--font-heading, "Outfit", sans-serif);
+    color: var(--cui-primary);
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
   }
   .stat-value.owned {
-    color: #00ff80;
-    text-shadow: 0 0 12px rgba(0, 255, 128, .3);
+    color: var(--cui-secondary);
+    text-shadow: 0 0 12px color-mix(in srgb, var(--cui-secondary) 30%, transparent);
   }
   .collection-grid-container {
     display: grid;
-    grid-template-columns: 1fr 340px;
+    grid-template-columns: minmax(0, 1fr) 340px;
     gap: 2rem;
     padding: 0 4rem;
     margin-top: -2rem;
@@ -710,48 +709,71 @@
     display: flex;
     flex-direction: column;
     gap: 3rem;
+    min-width: 0;
   }
   .glass-panel {
-    background: #080a0fb3;
-    border: 1px solid rgba(255, 255, 255, .08);
+    background: var(--cui-glass);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-md);
     -webkit-backdrop-filter: blur(20px);
     backdrop-filter: blur(20px);
     padding: 2rem;
     position: relative;
-    clip-path: polygon(0% 0%, calc(100% - 20px) 0%, 100% 20px, 100% 100%, 20px 100%, 0% calc(100% - 20px));
   }
   .section-badge-wrapper {
     position: absolute;
     top: -12px;
     right: 2rem;
   }
-  .section-label {
-    font-family: var(--font-mono, monospace);
-    font-size: .75rem;
+  .section-badge {
+    position: absolute;
+    top: -12px;
+    right: 2rem;
+    font-family: var(--cui-font-mono);
+    font-size: 0.6rem;
     font-weight: 900;
-    color: var(--color-primary, #00f3ff);
+    color: var(--cui-primary);
+    background: var(--cui-surface-2);
+    padding: 0.25rem 0.75rem;
+    letter-spacing: 0.15em;
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 30%, var(--cui-glass-border));
+  }
+  .holographic-wave {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, var(--cui-primary), transparent);
+    opacity: 0.35;
+  }
+  .section-label {
+    font-family: var(--cui-font-mono);
+    font-size: 0.75rem;
+    font-weight: 900;
+    color: var(--cui-primary);
     text-transform: uppercase;
-    letter-spacing: .25em;
+    letter-spacing: 0.25em;
     margin-bottom: 1.5rem;
     display: flex;
     align-items: center;
     gap: 1rem;
   }
-  .section-label:after {
-    content: "";
+  .section-label::after {
+    content: '';
     flex: 1;
     height: 1px;
-    background:
-      linear-gradient(
-        to right,
-        rgba(0, 243, 255, .2),
-        transparent);
+    background: linear-gradient(
+      to right,
+      color-mix(in srgb, var(--cui-primary) 24%, transparent),
+      transparent
+    );
   }
   .overview-text {
     font-size: 1rem;
     line-height: 1.8;
-    color: #94a3b8;
-    max-width: 900px;
+    color: var(--cui-text-secondary);
+    max-width: 68ch;
   }
   .parts-section {
     margin-bottom: 2rem;
@@ -763,11 +785,12 @@
     margin-bottom: 2rem;
   }
   .asset-count {
-    font-family: var(--font-mono, monospace);
-    font-size: .65rem;
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 0.65rem;
     font-weight: 900;
-    color: #64748b;
-    letter-spacing: .1em;
+    color: var(--cui-text-tertiary);
+    letter-spacing: 0.1em;
   }
   .collection-cards-grid {
     display: grid;
@@ -778,147 +801,85 @@
   }
   @media (min-width: 1400px) {
     .collection-cards-grid {
-      grid-template-columns: repeat(4, 1fr);
+      grid-template-columns: repeat(4, minmax(0, 1fr));
     }
   }
   .col-card {
     position: relative;
     aspect-ratio: 2/3;
     width: 100%;
-    transition: transform .4s cubic-bezier(0.25, 1, 0.5, 1);
+    transition: transform var(--cui-duration-slow) cubic-bezier(0.25, 1, 0.5, 1);
     z-index: 1;
   }
   .col-card:hover {
-    transform: scale(1.05) translateY(-5px);
+    transform: scale(1.03) translateY(-4px);
     z-index: 10;
   }
   .col-card-inner {
     position: relative;
     width: 100%;
     height: 100%;
-    border-radius: 16px;
+    border-radius: var(--cui-radius-md);
     overflow: hidden;
-    background: #0a0f1e;
-    border: 1px solid rgba(255, 255, 255, .05);
-    box-shadow: 0 10px 30px #0000004d;
-    transition: all .4s ease;
+    background: var(--cui-surface-2);
+    border: 1px solid var(--cui-glass-border);
+    box-shadow: var(--cui-shadow-glass);
+    transition:
+      border-color var(--cui-duration-base) var(--cui-ease-standard),
+      box-shadow var(--cui-duration-base) var(--cui-ease-standard);
   }
   .col-card:hover .col-card-inner {
-    border-color: #00f3ff66;
-    box-shadow: 0 20px 50px -10px #00f3ff40;
+    border-color: color-mix(in srgb, var(--cui-primary) 45%, var(--cui-glass-border));
+    box-shadow: var(--cui-shadow-glass-hover);
   }
   .col-card.owned .col-card-inner {
-    border-color: #00ff8026;
+    border-color: color-mix(in srgb, var(--cui-secondary) 22%, var(--cui-glass-border));
   }
   .col-card.owned:hover .col-card-inner {
-    border-color: #00ff8066;
-    box-shadow: 0 20px 50px -10px #00ff8033;
+    border-color: color-mix(in srgb, var(--cui-secondary) 50%, var(--cui-glass-border));
+    box-shadow: 0 20px 50px -10px color-mix(in srgb, var(--cui-secondary) 22%, transparent);
   }
   .col-card-inner img {
     width: 100%;
     height: 100%;
     object-fit: cover;
-    transition: transform .6s ease;
+    transition: transform 0.6s ease;
   }
   .col-card:hover img {
-    transform: scale(1.1);
+    transform: scale(1.08);
   }
   .library-status-bar {
     position: absolute;
     top: 0;
     left: 0;
     right: 0;
-    height: 4px;
+    height: 3px;
     z-index: 3;
     overflow: visible;
-    box-shadow: 0 1px 6px #00000059;
   }
-  .library-status-bar:before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: inherit;
-  }
-  .library-status-bar:after {
-    content: "";
+  .library-status-bar::after {
+    content: '';
     position: absolute;
     inset: -2px 0 0;
     background: inherit;
-    opacity: .65;
-    filter: blur(8px);
+    opacity: 0.55;
+    filter: blur(6px);
     z-index: -1;
   }
-  .col-card:hover .library-status-bar:after {
-    opacity: .85;
-  }
-  .col-card:hover .library-status-bar:before {
-    filter: brightness(1.08);
-  }
-  .library-status-bar[style*="#3b82f6"] {
-    background:
-      linear-gradient(
-        135deg,
-        #3b82f6f2,
-        #60a5fae6,
-        #93c5fdd9) !important;
-  }
-  .library-status-bar[style*="#f59e0b"] {
-    background:
-      linear-gradient(
-        135deg,
-        #f59e0bf2,
-        #fbbf24e6,
-        #fde047d9) !important;
-  }
-  .library-status-bar[style*="#ef4444"] {
-    background:
-      linear-gradient(
-        135deg,
-        #ef4444f2,
-        #f87171e6,
-        #fca5a5d9) !important;
-  }
-  .library-status-bar[style*="#22c55e"] {
-    background:
-      linear-gradient(
-        135deg,
-        #22c55ef2,
-        #4ade80e6,
-        #86efacd9) !important;
-  }
-  .library-status-bar[style*="#a855f7"] {
-    background:
-      linear-gradient(
-        135deg,
-        #a855f7f2,
-        #c084fce6,
-        #d8b4fed9) !important;
-  }
-  .library-status-bar[style*="#6b7280"] {
-    background:
-      linear-gradient(
-        135deg,
-        #6b7280f2,
-        #9ca3afe6,
-        #d1d5dbd9) !important;
-  }
-  .library-status-bar[style*=transparent]:after {
-    display: none;
-  }
-  .library-status-bar[style*=transparent]:before {
-    display: none;
+  .col-card:hover .library-status-bar::after {
+    opacity: 0.85;
   }
   .card-shine {
     position: absolute;
     inset: 0;
-    background:
-      linear-gradient(
-        135deg,
-        transparent 0%,
-        rgba(255, 255, 255, .05) 50%,
-        transparent 100%);
+    background: linear-gradient(
+      135deg,
+      transparent 0%,
+      var(--cui-surface-hover) 50%,
+      transparent 100%
+    );
     transform: translate(-100%);
-    transition: transform .6s ease;
+    transition: transform 0.6s ease;
     z-index: 1;
   }
   .col-card:hover .card-shine {
@@ -926,8 +887,8 @@
   }
   .year-badge-wrapper {
     position: absolute;
-    top: .75rem;
-    right: .75rem;
+    top: 0.75rem;
+    right: 0.75rem;
     z-index: 5;
   }
   .card-overlay {
@@ -937,34 +898,34 @@
     flex-direction: column;
     justify-content: flex-end;
     padding: 1.25rem;
-    background:
-      linear-gradient(
-        to top,
-        rgba(10, 15, 30, .98) 0%,
-        rgba(10, 15, 30, .7) 40%,
-        transparent 100%);
+    background: linear-gradient(
+      to top,
+      color-mix(in srgb, var(--cui-surface-0) 96%, transparent) 0%,
+      color-mix(in srgb, var(--cui-surface-0) 68%, transparent) 42%,
+      transparent 100%
+    );
     z-index: 2;
-    transition: all .3s ease;
+    transition: background var(--cui-duration-base) var(--cui-ease-standard);
   }
   .col-card:hover .card-overlay {
-    background:
-      linear-gradient(
-        to top,
-        #0a0f1e,
-        #0a0f1ecc 60%);
+    background: linear-gradient(
+      to top,
+      var(--cui-surface-0),
+      color-mix(in srgb, var(--cui-surface-0) 82%, transparent) 60%
+    );
   }
   .overlay-top {
     transform: translateY(0);
-    transition: transform .4s ease;
+    transition: transform 0.4s ease;
   }
   .col-card:hover .overlay-top {
-    transform: translateY(-8px);
+    transform: translateY(-6px);
   }
   .card-title {
-    margin: 0 0 .4rem;
+    margin: 0 0 0.4rem;
     font-size: 1rem;
     font-weight: 800;
-    color: #fff;
+    color: var(--cui-text-primary);
     line-height: 1.3;
     display: -webkit-box;
     -webkit-line-clamp: 2;
@@ -977,41 +938,38 @@
     text-decoration: none;
   }
   .card-title a:focus-visible {
-    outline: 2px solid var(--color-primary);
+    outline: 2px solid var(--cui-primary);
     outline-offset: 3px;
   }
   .card-meta {
     display: flex;
     align-items: center;
-    gap: .75rem;
-    font-size: .8rem;
-    color: #ffffffb3;
-    margin-bottom: .5rem;
+    gap: 0.75rem;
+    font-size: 0.8rem;
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+    color: var(--cui-text-secondary);
+    margin-bottom: 0.5rem;
   }
   .meta-rating {
     display: flex;
     align-items: center;
     gap: 3px;
   }
+  .star-icon {
+    font-size: 0.75rem;
+    vertical-align: middle;
+    color: var(--cui-gold);
+  }
   .overlay-bottom {
     max-height: 120px;
     opacity: 1;
     overflow: visible;
-    margin-top: .5rem;
-    transition: all .4s ease;
-  }
-  .col-card:hover .overlay-bottom {
-    max-height: 120px;
-    opacity: 1;
-    margin-top: .5rem;
+    margin-top: 0.5rem;
   }
   @media (max-width: 768px) {
-    .overlay-bottom {
-      max-height: 120px;
-      opacity: 1;
-    }
     .collection-grid-container {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
       gap: 1rem;
     }
     .sidebar-column,
@@ -1020,12 +978,12 @@
     }
     .collection-cards-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: .85rem;
+      gap: 0.85rem;
     }
   }
   .card-actions {
     display: flex;
-    gap: .5rem;
+    gap: 0.5rem;
     align-items: center;
     pointer-events: auto;
   }
@@ -1034,25 +992,30 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: .35rem;
-    padding: .45rem .8rem;
-    font-family: var(--font-mono, monospace);
-    font-size: .65rem;
+    gap: 0.35rem;
+    min-height: 34px;
+    padding: 0.45rem 0.8rem;
+    font-family: var(--cui-font-mono);
+    font-size: 0.65rem;
     font-weight: 800;
-    letter-spacing: .08em;
+    letter-spacing: 0.08em;
     text-transform: uppercase;
-    color: #00f3ff;
-    background: #0a1018b8;
-    border: 1px solid rgba(0, 243, 255, .45);
-    border-radius: 8px;
+    color: var(--cui-primary);
+    background: var(--cui-glass-heavy);
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 45%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-control, 8px);
     cursor: pointer;
     pointer-events: auto;
-    transition: all .2s ease;
+    transition:
+      color var(--cui-duration-fast) var(--cui-ease-standard),
+      border-color var(--cui-duration-fast) var(--cui-ease-standard),
+      box-shadow var(--cui-duration-fast) var(--cui-ease-standard);
   }
-  .collection-search-btn:hover {
-    color: #fff;
-    border-color: #fff;
-    box-shadow: 0 0 16px #00f3ff59;
+  .collection-search-btn:hover,
+  .collection-search-btn:focus-visible {
+    color: var(--cui-text-primary);
+    border-color: var(--cui-primary);
+    box-shadow: var(--cui-glow-primary);
   }
   .collection-search-btn:active {
     transform: translateY(1px);
@@ -1074,89 +1037,68 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding-bottom: .75rem;
-    border-bottom: 1px solid rgba(255, 255, 255, .03);
+    padding-bottom: 0.75rem;
+    border-bottom: 1px solid var(--cui-glass-border);
   }
   .tel-label {
-    font-family: var(--font-mono, monospace);
-    font-size: .6rem;
+    font-family: var(--cui-font-mono);
+    font-size: 0.6rem;
     font-weight: 800;
-    color: #64748b;
+    color: var(--cui-text-tertiary);
   }
   .tel-value {
-    font-family: var(--font-mono, monospace);
-    font-size: .8rem;
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 0.8rem;
     font-weight: 700;
-    color: #fff;
+    color: var(--cui-text-primary);
   }
   .terminal-green {
-    color: #00ff80;
-    text-shadow: 0 0 10px rgba(0, 255, 128, .3);
+    color: var(--cui-secondary);
+    text-shadow: 0 0 10px color-mix(in srgb, var(--cui-secondary) 28%, transparent);
   }
   .terminal-amber {
-    color: #fbbf24;
-    text-shadow: 0 0 10px rgba(251, 191, 36, .3);
+    color: var(--cui-gold);
+    text-shadow: 0 0 10px color-mix(in srgb, var(--cui-gold) 28%, transparent);
   }
   .terminal-red {
-    color: #ff6464;
-    text-shadow: 0 0 10px rgba(255, 100, 100, .3);
+    color: var(--cui-danger);
+    text-shadow: 0 0 10px color-mix(in srgb, var(--cui-danger) 28%, transparent);
   }
-  .tactical-btn {
-    width: 100%;
-    background: transparent;
-    border: 1px solid rgba(255, 255, 255, .1);
-    color: #fff;
-    padding: 1rem;
-    font-family: var(--font-mono, monospace);
-    font-size: .7rem;
-    font-weight: 800;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: .75rem;
-    cursor: pointer;
-    transition: all .3s;
-    clip-path: polygon(8px 0%, 100% 0%, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0% 100%, 0% 8px);
-  }
-  .tactical-btn:hover {
-    background: #ffffff0d;
-    border-color: var(--color-primary, #00f3ff);
-    color: var(--color-primary, #00f3ff);
-    transform: translateY(-2px);
-  }
-  .tactical-btn .material-icons {
-    font-size: 1.2rem;
+  .action-panel {
+    padding: 1.5rem;
   }
   .skeleton-title {
     width: 60%;
     height: 4rem;
-    background: #ffffff0d;
-    border-radius: 8px;
+    background: var(--cui-surface-hover);
+    border-radius: var(--cui-radius-md);
     animation: shimmer 2s infinite linear;
   }
   .skeleton-text {
     width: 100%;
     height: 1rem;
-    background: #ffffff0d;
-    margin-bottom: .75rem;
-    border-radius: 4px;
+    background: var(--cui-surface-hover);
+    margin-bottom: 0.75rem;
+    border-radius: var(--cui-radius-md);
     animation: shimmer 2s infinite linear;
   }
   .card-skeleton {
     aspect-ratio: 2/3;
-    border-radius: 16px;
-    background: #ffffff08;
+    border-radius: var(--cui-radius-md);
+    background: var(--cui-surface-hover);
+    border: 1px solid var(--cui-glass-border);
     animation: shimmer 2s infinite linear;
   }
   @keyframes shimmer {
     0% {
-      opacity: .5;
+      opacity: 0.5;
     }
     50% {
-      opacity: .8;
+      opacity: 0.8;
     }
     to {
-      opacity: .5;
+      opacity: 0.5;
     }
   }
   .hidden-loader {
@@ -1164,7 +1106,7 @@
   }
   @media (max-width: 1024px) {
     .collection-grid-container {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
       padding: 0 2rem;
     }
     .collection-hero {
@@ -1176,7 +1118,7 @@
   }
   @media (max-width: 768px) {
     .detail-back {
-      margin: .5rem 1rem -2.75rem;
+      margin: 0.5rem 1rem -2.75rem;
     }
     .collection-hero {
       height: auto;
@@ -1194,23 +1136,23 @@
     .mobile-telemetry {
       display: flex;
       grid-column: 1;
-      gap: .75rem;
+      gap: 0.75rem;
       flex-wrap: wrap;
-      padding: .7rem .8rem;
-      border: 1px solid rgba(255, 255, 255, .1);
-      background: #080a0fb8;
-      font: 700 .7rem var(--font-mono,monospace);
-      color: #94a3b8;
+      padding: 0.7rem 0.8rem;
+      border: 1px solid var(--cui-glass-border);
+      background: var(--cui-glass-heavy);
+      font: 700 0.7rem var(--cui-font-mono);
+      font-variant-numeric: tabular-nums;
+      color: var(--cui-text-secondary);
       text-transform: uppercase;
-      letter-spacing: .06em;
+      letter-spacing: 0.06em;
     }
     .glass-panel {
       padding: 1.25rem;
-      clip-path: none;
     }
     .section-header {
       align-items: flex-start;
-      gap: .75rem;
+      gap: 0.75rem;
       flex-wrap: wrap;
       margin-bottom: 1rem;
     }
@@ -1218,10 +1160,10 @@
       white-space: normal;
     }
     .card-actions {
-      gap: .35rem;
+      gap: 0.35rem;
     }
     .card-actions :global(.flasharr-btn) {
-      min-height: 44px;
+      min-height: var(--cui-touch-min);
     }
     .hero-stats {
       gap: 1.5rem;
@@ -1238,9 +1180,9 @@
     *,
     *::before,
     *::after {
-      animation-duration: .01ms !important;
+      animation-duration: 0.01ms !important;
       animation-iteration-count: 1 !important;
-      transition-duration: .01ms !important;
+      transition-duration: 0.01ms !important;
       scroll-behavior: auto !important;
     }
   }

@@ -1,9 +1,10 @@
 <script lang="ts">
   import { Badge, Button, Modal } from '@media-set/core-ui';
+  import type { RawSearchResult } from '../smart-search/resultUtils';
 
   interface Props {
     open: boolean;
-    file: any;
+    file: RawSearchResult | null;
     onClose: () => void;
   }
 
@@ -44,7 +45,7 @@
       </div>
       <div class="detail-row">
         <span class="label">Size</span>
-        <span class="value">{formatSize(file.size ?? 0)}</span>
+        <span class="value mono tabular">{formatSize(file.size ?? 0)}</span>
       </div>
       {#if file.quality}
         <div class="detail-row">
@@ -74,9 +75,14 @@
           >
             {copied ? 'Copied' : 'Copy URL'}
           </Button>
-          <a href={file.url} target="_blank" rel="noopener noreferrer">
-            <Button variant="ghost" size="sm" icon="open_in_new">Open</Button>
-          </a>
+          <Button
+            variant="ghost"
+            size="sm"
+            icon="open_in_new"
+            href={file.url}
+            target="_blank"
+            rel="noopener noreferrer">Open</Button
+          >
         {/if}
       </div>
     </div>
@@ -85,7 +91,7 @@
 
 <style>
   .modal-icon {
-    color: var(--color-primary, var(--cui-primary));
+    color: var(--cui-primary);
     font-size: 1.2rem;
   }
 
@@ -93,20 +99,20 @@
     margin: 0;
     font-size: 0.95rem;
     font-weight: 800;
-    color: #fff;
+    color: var(--cui-text-primary);
   }
 
   .close-btn {
     background: none;
     border: none;
-    color: #94a3b8;
+    color: var(--cui-text-secondary);
     cursor: pointer;
     display: flex;
     align-items: center;
   }
 
   .close-btn:hover {
-    color: #fff;
+    color: var(--cui-text-primary);
   }
 
   .detail-body {
@@ -124,30 +130,35 @@
   .label {
     width: 90px;
     flex-shrink: 0;
+    font-family: var(--cui-font-mono);
     font-size: 0.7rem;
     font-weight: 700;
-    color: #64748b;
+    color: var(--cui-text-tertiary);
     text-transform: uppercase;
-    letter-spacing: 0.05em;
+    letter-spacing: 0.06em;
     padding-top: 0.1rem;
   }
 
   .value {
     flex: 1;
     font-size: 0.82rem;
-    color: #ffffffd9;
+    color: var(--cui-text-primary);
     word-break: break-all;
   }
 
   .mono {
-    font-family: var(--font-mono);
+    font-family: var(--cui-font-mono);
     font-size: 0.75rem;
   }
 
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
   .url-value {
-    font-family: var(--font-mono);
+    font-family: var(--cui-font-mono);
     font-size: 0.72rem;
-    color: var(--color-primary, var(--cui-primary));
+    color: var(--cui-primary);
   }
 
   .flag-row {
@@ -161,9 +172,5 @@
     display: flex;
     gap: 0.5rem;
     margin-top: 0.5rem;
-  }
-
-  a {
-    text-decoration: none;
   }
 </style>

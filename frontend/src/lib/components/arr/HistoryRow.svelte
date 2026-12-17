@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Badge, Button } from '@media-set/core-ui';
   import type { HistoryItemDto } from '$lib/api/generated/HistoryItemDto';
 
   interface Props {
@@ -7,52 +8,73 @@
   }
 
   let { item, onMarkFailed }: Props = $props();
+  const isMovie = $derived(item.library.trim().toLowerCase() === 'radarr');
 </script>
 
 <tr class:failed={item.failed}>
   <td class="title" title={item.title}>{item.title}</td>
-  <td><span class="badge">{item.library}</span></td>
-  <td>{item.event_type}</td>
-  <td>{item.quality ?? '—'}</td>
-  <td>{item.downloaded ?? '—'}</td>
   <td>
-    {#if item.failed}
-      <span class="tag-fail">Failed</span>
+    <Badge variant={isMovie ? 'success' : 'primary'} size="xs">{item.library}</Badge>
+  </td>
+  <td>
+    <Badge variant={item.failed ? 'danger' : 'default'} size="xs">{item.event_type}</Badge>
+  </td>
+  <td>
+    {#if item.quality}
+      <Badge variant="quality" size="xs">{item.quality}</Badge>
     {:else}
-      <button onclick={() => onMarkFailed(item.id)}>Mark failed</button>
+      <span class="mono-muted">-</span>
+    {/if}
+  </td>
+  <td class="source-cell">
+    {#if item.downloaded}
+      <span class="mono-source" title={item.downloaded}>{item.downloaded}</span>
+    {:else}
+      <span class="mono-muted">-</span>
+    {/if}
+  </td>
+  <td class="actions">
+    {#if item.failed}
+      <Badge variant="danger" size="xs">Failed</Badge>
+    {:else}
+      <Button variant="ghost" size="sm" icon="report_problem" onclick={() => onMarkFailed(item.id)}>
+        Mark Failed
+      </Button>
     {/if}
   </td>
 </tr>
 
 <style>
   tr.failed {
-    opacity: 0.75;
+    background: color-mix(in srgb, var(--cui-danger) 6%, transparent);
   }
   .title {
     max-width: 22rem;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .badge {
-    display: inline-block;
-    padding: 0.1rem 0.45rem;
-    border-radius: var(--cui-radius-sm);
-    background: var(--cui-glass-border);
-    color: var(--cui-text-secondary);
-    font-size: 0.72rem;
-  }
-  .tag-fail {
-    color: var(--cui-danger);
-    font-size: 0.8rem;
-  }
-  button {
-    min-height: var(--cui-touch-min);
-    padding: 0.25rem 0.55rem;
-    border: 1px solid var(--cui-input-border);
-    border-radius: var(--cui-radius-sm);
-    background: var(--cui-input-bg);
     color: var(--cui-text-primary);
-    cursor: pointer;
+    font-weight: 500;
+  }
+  .source-cell {
+    max-width: 18rem;
+  }
+  .mono-source {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-secondary);
+  }
+  .mono-muted {
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-tertiary);
+  }
+  .actions {
+    text-align: right;
+    white-space: nowrap;
   }
 </style>

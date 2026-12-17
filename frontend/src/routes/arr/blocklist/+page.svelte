@@ -5,6 +5,7 @@
    */
   import { onMount } from 'svelte';
   import { resolve } from '$app/paths';
+  import { Badge, Button, ErrorState } from '@media-set/core-ui';
   import admin, {
     formatLibraryLabel,
     itemRowKey,
@@ -107,10 +108,14 @@
   }
 </script>
 
+<svelte:head>
+  <title>Blocklist - Flasharr</title>
+</svelte:head>
+
 <section class="ops-page" aria-label="Release Blocklist">
   <header class="ops-deck">
     <div class="deck-heading">
-      <h2 class="deck-title">Release Blocklist</h2>
+      <span class="deck-tag">Release Blocklist</span>
       <p class="deck-subtitle">
         Releases rejected after import failure or manual failover in Embedded Movies and Series.
         Unblocking a release permits future RSS sync and wanted searches to consider it again.
@@ -118,39 +123,36 @@
     </div>
 
     <div class="deck-actions">
-      <button
-        type="button"
-        class="btn btn-danger"
-        onclick={handleRemoveSelected}
+      <Button
+        variant="danger"
+        size="sm"
+        icon="playlist_remove"
         disabled={selectedItems.length === 0 || admin.bulkBlocklistBusy}
+        onclick={handleRemoveSelected}
       >
-        <span class="material-icons" aria-hidden="true">playlist_remove</span>
-        <span>
-          {selectedItems.length > 0
-            ? `Remove Selected (${selectedItems.length})`
-            : 'Remove Selected'}
-        </span>
-      </button>
+        {selectedItems.length > 0 ? `Remove Selected (${selectedItems.length})` : 'Remove Selected'}
+      </Button>
 
-      <button
-        type="button"
-        class="btn btn-danger"
-        onclick={handleClearAll}
+      <Button
+        variant="danger"
+        size="sm"
+        icon="delete_sweep"
+        loading={admin.bulkBlocklistBusy}
         disabled={admin.blocklist.length === 0 || admin.bulkBlocklistBusy}
+        onclick={handleClearAll}
       >
-        <span class="material-icons" aria-hidden="true">delete_sweep</span>
-        <span>{admin.bulkBlocklistBusy ? 'Clearing…' : 'Clear All'}</span>
-      </button>
+        {admin.bulkBlocklistBusy ? 'Clearing…' : 'Clear All'}
+      </Button>
 
-      <button
-        type="button"
-        class="btn btn-primary"
+      <Button
+        variant="primary"
+        size="sm"
+        icon="refresh"
+        loading={admin.loading}
         onclick={() => admin.fetchBlocklist()}
-        disabled={admin.loading}
       >
-        <span class="material-icons" aria-hidden="true">refresh</span>
-        <span>{admin.loading ? 'Refreshing…' : 'Refresh'}</span>
-      </button>
+        {admin.loading ? 'Refreshing…' : 'Refresh'}
+      </Button>
     </div>
   </header>
 
@@ -187,16 +189,25 @@
     </label>
   </div>
 
-  {#if admin.error}
+  {#if admin.error && admin.blocklist.length === 0}
+    <ErrorState
+      title="Release blocklist could not be loaded"
+      message={admin.error}
+      showRetry
+      onRetry={() => admin.fetchBlocklist()}
+    />
+  {:else if admin.error}
     <div class="error-banner" role="alert">
       <div class="error-copy">
         <span class="material-icons" aria-hidden="true">error_outline</span>
         <div>
-          <strong>Release blocklist could not be loaded.</strong>
+          <strong>Release blocklist refresh failed.</strong>
           <p>{admin.error}</p>
         </div>
       </div>
-      <button type="button" class="btn" onclick={() => admin.fetchBlocklist()}>Retry</button>
+      <Button variant="ghost" size="sm" icon="refresh" onclick={() => admin.fetchBlocklist()}>
+        Retry
+      </Button>
     </div>
   {/if}
 
@@ -214,7 +225,7 @@
         {/each}
       </div>
     </div>
-  {:else if filteredBlocklist.length === 0}
+  {:else if !admin.error && filteredBlocklist.length === 0}
     <div class="empty-panel">
       <span class="material-icons empty-icon" aria-hidden="true">verified_user</span>
       {#if admin.blocklist.length === 0}
@@ -224,26 +235,29 @@
           trigger automatic failover are recorded here to prevent repeat grabs.
         </p>
         <div class="empty-links">
-          <a href={resolve('/arr/history')} class="btn">Inspect Release History</a>
+          <Button href={resolve('/arr/history')} variant="ghost" size="sm" icon="history">
+            Inspect Release History
+          </Button>
         </div>
       {:else}
         <h3>No blocklisted releases match the active filter</h3>
         <p>Reset the filter to view all {admin.blocklist.length} blocklisted releases.</p>
         <div class="empty-links">
-          <button
-            type="button"
-            class="btn"
+          <Button
+            variant="ghost"
+            size="sm"
+            icon="filter_alt_off"
             onclick={() => {
               scope = 'all';
               query = '';
             }}
           >
             Reset Filters
-          </button>
+          </Button>
         </div>
       {/if}
     </div>
-  {:else}
+  {:else if filteredBlocklist.length > 0}
     <div class="table-shell">
       <table>
         <thead>
@@ -268,6 +282,7 @@
             {@const key = itemRowKey(item.library, item.id)}
             {@const checked = Boolean(selectedKeys[key])}
             {@const removing = admin.isBlocklistRemoving(item.id, item.library)}
+            {@const isMovie = item.library.trim().toLowerCase() === 'radarr'}
             <tr class:row-selected={checked}>
               <td class="col-select">
                 <input
@@ -283,30 +298,28 @@
                 <span class="release-id">#{item.id}</span>
               </td>
               <td>
-                <span
-                  class="engine-badge"
-                  class:movies={item.library.trim().toLowerCase() === 'radarr'}
-                >
+                <Badge variant={isMovie ? 'success' : 'primary'} size="xs">
                   {formatLibraryLabel(item.library)}
-                </span>
+                </Badge>
               </td>
               <td>
                 {#if item.quality}
-                  <span class="quality-badge">{item.quality}</span>
+                  <Badge variant="warning" size="xs">{item.quality}</Badge>
                 {:else}
-                  <span class="muted-val">—</span>
+                  <span class="muted-val">-</span>
                 {/if}
               </td>
               <td class="cell-actions">
-                <button
-                  type="button"
-                  class="btn btn-compact btn-danger"
-                  onclick={() => handleRemoveSingle(item.id, item.library)}
+                <Button
+                  variant="danger"
+                  size="sm"
+                  icon="remove_circle_outline"
+                  loading={removing}
                   disabled={removing || admin.bulkBlocklistBusy}
+                  onclick={() => handleRemoveSingle(item.id, item.library)}
                 >
-                  <span class="material-icons" aria-hidden="true">remove_circle_outline</span>
-                  <span>{removing ? 'Removing…' : 'Remove'}</span>
-                </button>
+                  {removing ? 'Removing…' : 'Remove'}
+                </Button>
               </td>
             </tr>
           {/each}
@@ -330,15 +343,32 @@
   .ops-deck {
     position: relative;
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
     gap: var(--cui-space-md);
-    padding: var(--cui-space-md) var(--cui-space-lg);
+    padding: var(--cui-space-sm) var(--cui-space-lg);
     background: var(--cui-glass-heavy);
     border: 1px solid var(--cui-glass-border);
+    border-top-color: color-mix(in srgb, var(--cui-gold) 45%, var(--cui-glass-border));
     box-shadow: var(--cui-shadow-glass);
     overflow: hidden;
+  }
+
+  .ops-deck::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 5%;
+    right: 5%;
+    height: 1px;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      color-mix(in srgb, var(--cui-gold) 55%, transparent) 30% 70%,
+      transparent 100%
+    );
+    pointer-events: none;
   }
 
   .ops-deck::after,
@@ -361,13 +391,13 @@
     min-width: 0;
   }
 
-  .deck-title {
-    margin: 0;
-    font-family: var(--cui-font-heading);
-    font-size: var(--cui-text-2xl);
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    color: var(--cui-text-primary);
+  .deck-tag {
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--cui-gold);
   }
 
   .deck-subtitle {
@@ -395,11 +425,13 @@
 
   .scope-group {
     display: inline-flex;
+    flex-wrap: wrap;
+    max-width: 100%;
     padding: 3px;
     gap: 2px;
     background: var(--cui-glass-heavy);
     border: 1px solid var(--cui-glass-border);
-    border-radius: 8px;
+    border-radius: var(--cui-radius-sm);
   }
 
   .scope-btn {
@@ -409,13 +441,13 @@
     min-height: var(--cui-touch-min);
     padding: 0 var(--cui-space-sm);
     border: 1px solid transparent;
-    border-radius: 6px;
+    border-radius: var(--cui-radius-sm);
     background: transparent;
     color: var(--cui-text-secondary);
     font-family: var(--cui-font-mono);
     font-size: var(--cui-text-xs);
-    font-weight: 600;
-    letter-spacing: 0.06em;
+    font-weight: 700;
+    letter-spacing: 0.08em;
     text-transform: uppercase;
     cursor: pointer;
     transition:
@@ -447,12 +479,15 @@
   .search-field {
     display: inline-flex;
     align-items: center;
+    flex: 1 1 11rem;
+    max-width: 100%;
+    min-width: 0;
     gap: var(--cui-space-xs);
     min-height: var(--cui-touch-min);
     padding: 0 var(--cui-space-sm);
     background: var(--cui-input-bg);
     border: 1px solid var(--cui-glass-border);
-    border-radius: 8px;
+    border-radius: var(--cui-radius-sm);
     color: var(--cui-text-tertiary);
     transition: border-color var(--cui-duration-fast) var(--cui-ease-standard);
   }
@@ -472,7 +507,8 @@
     color: var(--cui-text-primary);
     font-family: var(--cui-font-body);
     font-size: var(--cui-text-sm);
-    min-width: 13rem;
+    width: 100%;
+    min-width: 0;
     outline: none;
   }
 
@@ -593,38 +629,6 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .engine-badge,
-  .quality-badge {
-    display: inline-flex;
-    align-items: center;
-    padding: 2px 8px;
-    border-radius: 6px;
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    white-space: nowrap;
-  }
-
-  .engine-badge {
-    color: var(--cui-primary);
-    background: color-mix(in srgb, var(--cui-primary) 12%, transparent);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 30%, transparent);
-  }
-
-  .engine-badge.movies {
-    color: var(--cui-secondary);
-    background: color-mix(in srgb, var(--cui-secondary) 12%, transparent);
-    border-color: color-mix(in srgb, var(--cui-secondary) 30%, transparent);
-  }
-
-  .quality-badge {
-    color: var(--cui-gold);
-    background: color-mix(in srgb, var(--cui-gold) 12%, transparent);
-    border: 1px solid color-mix(in srgb, var(--cui-gold) 30%, transparent);
-  }
-
   .muted-val {
     font-family: var(--cui-font-mono);
     font-size: var(--cui-text-xs);
@@ -635,74 +639,6 @@
   .cell-actions {
     text-align: right;
     white-space: nowrap;
-  }
-
-  .btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    min-height: var(--cui-touch-min);
-    padding: 0 var(--cui-space-md);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: 6px;
-    background: var(--cui-input-bg);
-    color: var(--cui-text-primary);
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    text-decoration: none;
-    cursor: pointer;
-    transition:
-      color var(--cui-duration-fast) var(--cui-ease-standard),
-      background var(--cui-duration-fast) var(--cui-ease-standard),
-      border-color var(--cui-duration-fast) var(--cui-ease-standard),
-      transform var(--cui-duration-instant) var(--cui-ease-standard);
-  }
-
-  .btn .material-icons {
-    font-size: 1rem;
-  }
-
-  .btn:hover:not(:disabled) {
-    background: var(--cui-surface-hover);
-    border-color: var(--cui-glass-border-active);
-  }
-
-  .btn:active:not(:disabled) {
-    transform: translateY(1px);
-  }
-
-  .btn:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
-
-  .btn-primary {
-    color: var(--cui-primary);
-    background: color-mix(in srgb, var(--cui-primary) 14%, transparent);
-    border-color: var(--cui-glass-border-active);
-    box-shadow: var(--cui-glow-primary);
-  }
-
-  .btn-primary:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--cui-primary) 22%, transparent);
-  }
-
-  .btn-danger {
-    color: var(--cui-danger);
-    border-color: color-mix(in srgb, var(--cui-danger) 35%, transparent);
-  }
-
-  .btn-danger:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--cui-danger) 14%, transparent);
-    border-color: color-mix(in srgb, var(--cui-danger) 62%, transparent);
-  }
-
-  .btn-compact {
-    padding: 0 var(--cui-space-sm);
   }
 
   .empty-panel {
@@ -763,8 +699,33 @@
   .sk {
     display: block;
     height: 14px;
-    border-radius: 4px;
-    background: color-mix(in srgb, var(--cui-text-tertiary) 18%, transparent);
+    border-radius: var(--cui-radius-sm);
+    background: linear-gradient(
+      90deg,
+      var(--cui-surface-2) 0%,
+      var(--cui-surface-hover) 50%,
+      var(--cui-surface-2) 100%
+    );
+    background-size: 200% 100%;
+    animation: sk-shimmer 1.5s var(--cui-ease-standard) infinite;
+  }
+
+  @keyframes sk-shimmer {
+    0% {
+      background-position: 100% 0;
+    }
+    100% {
+      background-position: -100% 0;
+    }
+  }
+
+  @media (max-width: 768px) {
+    .ops-page {
+      padding-bottom: calc(
+        var(--cui-mobile-bottom-nav-height) + var(--cui-mobile-safe-area-bottom) +
+          var(--cui-space-md)
+      );
+    }
   }
 
   .sk-check {

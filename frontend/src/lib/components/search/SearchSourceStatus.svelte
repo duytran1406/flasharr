@@ -46,9 +46,12 @@
 
 <style>
   .sources {
-    padding: 8px 0;
+    padding: var(--cui-space-xs) var(--cui-space-sm);
+    background: var(--cui-surface-1);
+    border: 1px solid var(--cui-glass-border);
     color: var(--cui-text-secondary);
     font: 12px var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
   }
   .source {
     display: flex;
@@ -70,7 +73,7 @@
     background: var(--cui-primary);
   }
   .done .dot {
-    background: var(--cui-success);
+    background: var(--cui-secondary);
   }
   .failed .dot {
     background: var(--cui-danger);

@@ -1,8 +1,10 @@
+<!-- Lucian UX/UI Prompt #433 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#433 -->
 <script lang="ts">
   import { onMount } from 'svelte';
   import { page } from '$app/stores';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
+  import { Badge, Button } from '@media-set/core-ui';
   import { ui } from '$lib/stores/ui.svelte';
   import { setupStore, type LibraryLinkKind } from '$lib/stores/setup.svelte';
   import { downloadStore } from '$lib/stores/downloads.svelte';
@@ -13,6 +15,7 @@
     type SetupStep,
   } from '$lib/components/setup/SetupProgressTracker.svelte';
 
+  let pressingSwitch = $state<'torbox' | 'tmdb' | 'tvdb' | null>(null);
   let currentStep = $derived(setupStore.currentStep);
   let isLoading = $derived(setupStore.isLoading);
   let isReconfigure = $derived(
@@ -189,18 +192,19 @@
 </script>
 
 <svelte:head>
-  <title>Setup Wizard – Flasharr</title>
+  <title>Setup Wizard - Flasharr</title>
 </svelte:head>
 
 <div class="setup-viewport" class:visible={!ui.showIntro && ready}>
   <div class="setup-topbar">
     <SetupProgressTracker {steps} {currentStep} onStepClick={(step) => setupStore.goToStep(step)} />
-    <button type="button" class="btn-skip-top" onclick={handleSkipSetup} disabled={isLoading}>
+    <Button variant="ghost" size="sm" onclick={handleSkipSetup} disabled={isLoading}>
       {isReconfigure ? 'RETURN TO APP' : 'SKIP FOR NOW'}
-    </button>
+    </Button>
   </div>
 
   <div class="setup-panel" aria-live="polite">
+    <div class="panel-halftone" aria-hidden="true"></div>
     {#key currentStep}
       <div class="u042-pane" style="--d: {direction}">
         {#if currentStep === 0}
@@ -237,18 +241,13 @@
             </div>
 
             <div class="action-bar">
-              <button
-                type="button"
-                class="btn-secondary"
-                onclick={handleSkipSetup}
-                disabled={isLoading}
-              >
+              <Button variant="ghost" onclick={handleSkipSetup} disabled={isLoading}>
                 SKIP FOR NOW
-              </button>
-              <button type="button" class="btn-primary" onclick={() => setupStore.nextStep()}>
+              </Button>
+              <Button variant="primary" onclick={() => setupStore.nextStep()}>
                 BEGIN SETUP
                 <span class="material-icons" aria-hidden="true">arrow_forward</span>
-              </button>
+              </Button>
             </div>
           </div>
         {/if}
@@ -308,7 +307,7 @@
                     setupStore.fshareValidated = false;
                   }}
                   placeholder={setupStore.fshareHasSavedPassword
-                    ? 'Saved on server — leave blank to keep current password'
+                    ? 'Saved on server - leave blank to keep current password'
                     : 'Enter your Fshare password'}
                   disabled={isLoading}
                   aria-invalid={!!passwordError}
@@ -333,32 +332,26 @@
             </div>
 
             <div class="action-bar">
-              <button
-                type="button"
-                class="btn-secondary"
+              <Button
+                variant="ghost"
+                icon="arrow_back"
                 onclick={() => setupStore.prevStep()}
                 disabled={isLoading}
               >
-                <span class="material-icons" aria-hidden="true">arrow_back</span>
                 BACK
-              </button>
-              <button
-                type="button"
-                class="btn-secondary"
-                onclick={handleSkipFshareStep}
-                disabled={isLoading}
-              >
+              </Button>
+              <Button variant="secondary" onclick={handleSkipFshareStep} disabled={isLoading}>
                 SKIP FSHARE
-              </button>
-              <button
-                type="button"
-                class="btn-primary"
-                onclick={handleFshareNext}
+              </Button>
+              <Button
+                variant="primary"
+                loading={isLoading}
                 disabled={isLoading}
+                onclick={handleFshareNext}
               >
-                {isLoading ? 'VALIDATING...' : 'CONTINUE'}
+                CONTINUE
                 <span class="material-icons" aria-hidden="true">arrow_forward</span>
-              </button>
+              </Button>
             </div>
           </div>
         {/if}
@@ -383,10 +376,11 @@
                 <input
                   id="setup-download-root"
                   type="text"
-                  class="field-input"
+                  class="field-input mono-field"
                   class:invalid={!!storageErrors.downloadPath}
                   bind:value={setupStore.data.downloadPath}
                   placeholder="/appData/downloads"
+                  spellcheck={false}
                   aria-invalid={!!storageErrors.downloadPath}
                 />
                 {#if storageErrors.downloadPath}
@@ -400,13 +394,13 @@
 
               <div class="field-row">
                 <div class="field-group">
-                  <label for="setup-max-concurrent"> MAX CONCURRENT DOWNLOADS (1–10) </label>
+                  <label for="setup-max-concurrent"> MAX CONCURRENT DOWNLOADS (1-10) </label>
                   <input
                     id="setup-max-concurrent"
                     type="number"
                     min="1"
                     max="10"
-                    class="field-input"
+                    class="field-input mono-field"
                     class:invalid={!!storageErrors.maxConcurrent}
                     bind:value={setupStore.data.maxConcurrent}
                     aria-invalid={!!storageErrors.maxConcurrent}
@@ -417,13 +411,13 @@
                 </div>
 
                 <div class="field-group">
-                  <label for="setup-segments-per-file"> SEGMENTS PER FILE (1–16) </label>
+                  <label for="setup-segments-per-file"> SEGMENTS PER FILE (1-16) </label>
                   <input
                     id="setup-segments-per-file"
                     type="number"
                     min="1"
                     max="16"
-                    class="field-input"
+                    class="field-input mono-field"
                     class:invalid={!!storageErrors.segmentsPerFile}
                     bind:value={setupStore.data.segmentsPerFile}
                     aria-invalid={!!storageErrors.segmentsPerFile}
@@ -440,10 +434,11 @@
                   <input
                     id="setup-movies-root"
                     type="text"
-                    class="field-input"
+                    class="field-input mono-field"
                     class:invalid={!!storageErrors.moviesRoot}
                     bind:value={setupStore.data.moviesRoot}
                     placeholder="/media/movies"
+                    spellcheck={false}
                     aria-invalid={!!storageErrors.moviesRoot}
                   />
                   {#if storageErrors.moviesRoot}
@@ -458,10 +453,11 @@
                   <input
                     id="setup-series-root"
                     type="text"
-                    class="field-input"
+                    class="field-input mono-field"
                     class:invalid={!!storageErrors.seriesRoot}
                     bind:value={setupStore.data.seriesRoot}
                     placeholder="/media/tv"
+                    spellcheck={false}
                     aria-invalid={!!storageErrors.seriesRoot}
                   />
                   {#if storageErrors.seriesRoot}
@@ -492,14 +488,13 @@
             </div>
 
             <div class="action-bar">
-              <button type="button" class="btn-secondary" onclick={() => setupStore.prevStep()}>
-                <span class="material-icons" aria-hidden="true">arrow_back</span>
+              <Button variant="ghost" icon="arrow_back" onclick={() => setupStore.prevStep()}>
                 BACK
-              </button>
-              <button type="button" class="btn-primary" onclick={handleStorageNext}>
+              </Button>
+              <Button variant="primary" onclick={handleStorageNext}>
                 CONTINUE
                 <span class="material-icons" aria-hidden="true">arrow_forward</span>
-              </button>
+              </Button>
             </div>
           </div>
         {/if}
@@ -526,12 +521,28 @@
                     <h2>TorBox Debrid</h2>
                     <p>Cached torrent debrid fallback and high-speed HTTP link resolution.</p>
                   </div>
-                  <label class="toggle-control">
+                  <label
+                    class="toggle-control u433-row u433-sw-row"
+                    class:is-press={pressingSwitch === 'torbox'}
+                    onpointerdown={(e) => {
+                      if (e.button === 0) pressingSwitch = 'torbox';
+                    }}
+                    onpointerup={() => (pressingSwitch = null)}
+                    onpointerleave={() => (pressingSwitch = null)}
+                    onpointercancel={() => (pressingSwitch = null)}
+                  >
                     <input
+                      class="u433-in"
                       type="checkbox"
+                      role="switch"
                       bind:checked={setupStore.data.torboxEnabled}
                       aria-label="Enable TorBox"
+                      onkeydown={(e) => {
+                        if (e.key === ' ') pressingSwitch = 'torbox';
+                      }}
+                      onkeyup={() => (pressingSwitch = null)}
                     />
+                    <span class="u433-sw" aria-hidden="true"></span>
                     <span>{setupStore.data.torboxEnabled ? 'ENABLED' : 'OFF'}</span>
                   </label>
                 </div>
@@ -544,23 +555,23 @@
                         type="password"
                         autocomplete="off"
                         spellcheck={false}
-                        class="field-input"
+                        class="field-input mono-field"
                         bind:value={setupStore.data.torboxApiKey}
                         oninput={() => {
                           setupStore.torboxValidated = false;
                         }}
                         placeholder={setupStore.torboxHasSavedKey
-                          ? 'Saved on server — leave blank to keep'
+                          ? 'Saved on server - leave blank to keep'
                           : 'Enter TorBox API key'}
                       />
-                      <button
-                        type="button"
-                        class="btn-test"
+                      <Button
+                        variant={setupStore.torboxValidated ? 'success' : 'secondary'}
+                        size="sm"
                         onclick={() => setupStore.testTorbox()}
                         disabled={isLoading || !setupStore.data.torboxApiKey.trim()}
                       >
                         {setupStore.torboxValidated ? 'CONNECTED' : 'TEST'}
-                      </button>
+                      </Button>
                     </div>
                   </div>
                 {/if}
@@ -572,12 +583,28 @@
                     <h2>TMDB Metadata</h2>
                     <p>Movie &amp; TV trending discovery, posters, and release calendars.</p>
                   </div>
-                  <label class="toggle-control">
+                  <label
+                    class="toggle-control u433-row u433-sw-row"
+                    class:is-press={pressingSwitch === 'tmdb'}
+                    onpointerdown={(e) => {
+                      if (e.button === 0) pressingSwitch = 'tmdb';
+                    }}
+                    onpointerup={() => (pressingSwitch = null)}
+                    onpointerleave={() => (pressingSwitch = null)}
+                    onpointercancel={() => (pressingSwitch = null)}
+                  >
                     <input
+                      class="u433-in"
                       type="checkbox"
+                      role="switch"
                       bind:checked={setupStore.data.tmdbEnabled}
                       aria-label="Enable TMDB"
+                      onkeydown={(e) => {
+                        if (e.key === ' ') pressingSwitch = 'tmdb';
+                      }}
+                      onkeyup={() => (pressingSwitch = null)}
                     />
+                    <span class="u433-sw" aria-hidden="true"></span>
                     <span>{setupStore.data.tmdbEnabled ? 'ENABLED' : 'OFF'}</span>
                   </label>
                 </div>
@@ -592,23 +619,23 @@
                         type="password"
                         autocomplete="off"
                         spellcheck={false}
-                        class="field-input"
+                        class="field-input mono-field"
                         bind:value={setupStore.data.tmdbApiKey}
                         oninput={() => {
                           setupStore.tmdbValidated = false;
                         }}
                         placeholder={setupStore.tmdbHasSavedKey
-                          ? 'Saved on server — leave blank to keep'
+                          ? 'Saved on server - leave blank to keep'
                           : 'Leave empty to use TMDB_API_KEY env var'}
                       />
-                      <button
-                        type="button"
-                        class="btn-test"
+                      <Button
+                        variant={setupStore.tmdbValidated ? 'success' : 'secondary'}
+                        size="sm"
                         onclick={() => setupStore.testTmdb()}
                         disabled={isLoading}
                       >
                         {setupStore.tmdbValidated ? 'CONNECTED' : 'TEST'}
-                      </button>
+                      </Button>
                     </div>
                   </div>
                 {/if}
@@ -620,12 +647,28 @@
                     <h2>TheTVDB Metadata</h2>
                     <p>Series &amp; anime episode numbering and season metadata.</p>
                   </div>
-                  <label class="toggle-control">
+                  <label
+                    class="toggle-control u433-row u433-sw-row"
+                    class:is-press={pressingSwitch === 'tvdb'}
+                    onpointerdown={(e) => {
+                      if (e.button === 0) pressingSwitch = 'tvdb';
+                    }}
+                    onpointerup={() => (pressingSwitch = null)}
+                    onpointerleave={() => (pressingSwitch = null)}
+                    onpointercancel={() => (pressingSwitch = null)}
+                  >
                     <input
+                      class="u433-in"
                       type="checkbox"
+                      role="switch"
                       bind:checked={setupStore.data.tvdbEnabled}
                       aria-label="Enable TheTVDB"
+                      onkeydown={(e) => {
+                        if (e.key === ' ') pressingSwitch = 'tvdb';
+                      }}
+                      onkeyup={() => (pressingSwitch = null)}
                     />
+                    <span class="u433-sw" aria-hidden="true"></span>
                     <span>{setupStore.data.tvdbEnabled ? 'ENABLED' : 'OFF'}</span>
                   </label>
                 </div>
@@ -640,23 +683,23 @@
                         type="password"
                         autocomplete="off"
                         spellcheck={false}
-                        class="field-input"
+                        class="field-input mono-field"
                         bind:value={setupStore.data.tvdbApiKey}
                         oninput={() => {
                           setupStore.tvdbValidated = false;
                         }}
                         placeholder={setupStore.tvdbHasSavedKey
-                          ? 'Saved on server — leave blank to keep'
+                          ? 'Saved on server - leave blank to keep'
                           : 'Leave empty to use TVDB_API_KEY env var'}
                       />
-                      <button
-                        type="button"
-                        class="btn-test"
+                      <Button
+                        variant={setupStore.tvdbValidated ? 'success' : 'secondary'}
+                        size="sm"
                         onclick={() => setupStore.testTvdb()}
                         disabled={isLoading}
                       >
                         {setupStore.tvdbValidated ? 'CONNECTED' : 'TEST'}
-                      </button>
+                      </Button>
                     </div>
                   </div>
                 {/if}
@@ -674,32 +717,30 @@
             </div>
 
             <div class="action-bar">
-              <button
-                type="button"
-                class="btn-secondary"
+              <Button
+                variant="ghost"
+                icon="arrow_back"
                 onclick={() => setupStore.prevStep()}
                 disabled={isLoading}
               >
-                <span class="material-icons" aria-hidden="true">arrow_back</span>
                 BACK
-              </button>
-              <button
-                type="button"
-                class="btn-secondary"
+              </Button>
+              <Button
+                variant="secondary"
                 onclick={() => setupStore.nextStep()}
                 disabled={isLoading}
               >
                 SKIP PROVIDERS
-              </button>
-              <button
-                type="button"
-                class="btn-primary"
-                onclick={handleProvidersNext}
+              </Button>
+              <Button
+                variant="primary"
+                loading={isLoading}
                 disabled={isLoading}
+                onclick={handleProvidersNext}
               >
-                {isLoading ? 'CHECKING...' : 'CONTINUE'}
+                CONTINUE
                 <span class="material-icons" aria-hidden="true">arrow_forward</span>
-              </button>
+              </Button>
             </div>
           </div>
         {/if}
@@ -721,10 +762,17 @@
 
             <div class="review-stack">
               <div class="review-card">
-                <h2>FSHARE VIP</h2>
+                <div class="review-card-head">
+                  <h2>FSHARE VIP</h2>
+                  <Badge
+                    variant={setupStore.data.fshareEmail.trim() ? 'vip' : 'grey'}
+                    size="xs"
+                    text={setupStore.data.fshareEmail.trim() ? 'CONFIGURED' : 'SKIPPED'}
+                  />
+                </div>
                 <div class="review-row">
                   <span class="material-icons" aria-hidden="true">person</span>
-                  <span>
+                  <span class="mono-text">
                     {setupStore.data.fshareEmail.trim()
                       ? setupStore.data.fshareEmail.trim()
                       : 'Not configured (skipped)'}
@@ -733,34 +781,43 @@
               </div>
 
               <div class="review-card">
-                <h2>DOWNLOADS &amp; LIBRARY</h2>
+                <div class="review-card-head">
+                  <h2>DOWNLOADS &amp; LIBRARY</h2>
+                  <Badge
+                    variant="primary"
+                    size="xs"
+                    text={setupStore.data.linkKind.toUpperCase()}
+                  />
+                </div>
                 <div class="review-row">
                   <span class="material-icons" aria-hidden="true">download</span>
-                  <span>
+                  <span class="mono-text">
                     {setupStore.data.downloadPath.trim()} ({setupStore.data.maxConcurrent} concurrent,
                     {setupStore.data.segmentsPerFile} segments/file)
                   </span>
                 </div>
                 <div class="review-row">
                   <span class="material-icons" aria-hidden="true">movie</span>
-                  <span>
+                  <span class="mono-text">
                     Movies root: {setupStore.data.moviesRoot.trim() || 'Keep in download root'}
                   </span>
                 </div>
                 <div class="review-row">
                   <span class="material-icons" aria-hidden="true">tv</span>
-                  <span>
+                  <span class="mono-text">
                     Series root: {setupStore.data.seriesRoot.trim() || 'Keep in download root'}
                   </span>
                 </div>
                 <div class="review-row">
                   <span class="material-icons" aria-hidden="true">swap_horiz</span>
-                  <span>Placement mode: {setupStore.data.linkKind}</span>
+                  <span class="mono-text">Placement mode: {setupStore.data.linkKind}</span>
                 </div>
               </div>
 
               <div class="review-card">
-                <h2>OPTIONAL PROVIDERS</h2>
+                <div class="review-card-head">
+                  <h2>OPTIONAL PROVIDERS</h2>
+                </div>
                 <div class="review-row">
                   <span class="material-icons" aria-hidden="true">extension</span>
                   <span>
@@ -787,24 +844,23 @@
             </div>
 
             <div class="action-bar">
-              <button
-                type="button"
-                class="btn-secondary"
+              <Button
+                variant="ghost"
+                icon="arrow_back"
                 onclick={() => setupStore.prevStep()}
                 disabled={isLoading}
               >
-                <span class="material-icons" aria-hidden="true">arrow_back</span>
                 BACK
-              </button>
-              <button
-                type="button"
-                class="btn-primary"
-                onclick={handleComplete}
+              </Button>
+              <Button
+                variant="primary"
+                icon="rocket_launch"
+                loading={isLoading}
                 disabled={isLoading}
+                onclick={handleComplete}
               >
-                {isLoading ? 'SAVING...' : 'COMPLETE SETUP'}
-                <span class="material-icons" aria-hidden="true">rocket_launch</span>
-              </button>
+                COMPLETE SETUP
+              </Button>
             </div>
           </div>
         {/if}
@@ -849,34 +905,9 @@
     margin-bottom: var(--cui-space-sm);
   }
 
-  .btn-skip-top {
-    min-height: var(--cui-touch-min);
-    padding: var(--cui-space-xs) var(--cui-space-md);
-    background: var(--cui-surface-2);
-    color: var(--cui-text-secondary);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-sm);
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    cursor: pointer;
-    white-space: nowrap;
-    transition:
-      color var(--cui-duration-fast) var(--cui-ease-standard),
-      border-color var(--cui-duration-fast) var(--cui-ease-standard),
-      background-color var(--cui-duration-fast) var(--cui-ease-standard);
-  }
-
-  .btn-skip-top:hover:not(:disabled) {
-    color: var(--cui-text-primary);
-    border-color: var(--cui-glass-border-active);
-    background: var(--cui-surface-hover);
-  }
-
   .setup-panel {
     background: linear-gradient(145deg, var(--cui-glass), var(--cui-glass-heavy));
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 26%, var(--cui-glass-border));
     border-radius: var(--cui-radius-lg);
     width: min(920px, 95vw);
     min-height: min(640px, 75vh);
@@ -886,20 +917,20 @@
     position: relative;
   }
 
-  .setup-panel::-webkit-scrollbar {
-    width: var(--cui-space-xs);
-  }
-
-  .setup-panel::-webkit-scrollbar-track {
-    background: var(--cui-input-bg);
-  }
-
-  .setup-panel::-webkit-scrollbar-thumb {
-    background: var(--cui-glass-border);
-    border-radius: var(--cui-radius-sm);
+  .panel-halftone {
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
+    background-size: 8px 8px;
+    opacity: 0.03;
+    pointer-events: none;
+    mask-image: linear-gradient(to left, var(--cui-surface-0) 0%, transparent 65%);
+    -webkit-mask-image: linear-gradient(to left, var(--cui-surface-0) 0%, transparent 65%);
   }
 
   .u042-pane {
+    position: relative;
+    z-index: var(--cui-z-base);
     min-height: 100%;
     animation: u042-in var(--cui-duration-slow) var(--cui-ease-emphasized) both;
   }
@@ -1037,10 +1068,15 @@
       box-shadow var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
-  .field-input:focus {
-    outline: none;
+  .field-input.mono-field {
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .field-input:focus-visible {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 1px;
     border-color: var(--cui-primary);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--cui-primary) 20%, transparent);
   }
 
   .field-input.invalid {
@@ -1091,6 +1127,7 @@
   }
 
   .toggle-control {
+    position: relative;
     min-height: var(--cui-touch-min);
     display: inline-flex;
     align-items: center;
@@ -1103,6 +1140,74 @@
     font-size: var(--cui-text-xs);
     font-weight: 700;
     cursor: pointer;
+    user-select: none;
+  }
+
+  .u433-in {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .u433-sw {
+    position: relative;
+    flex: none;
+    width: 44px;
+    height: 24px;
+    border-radius: var(--cui-radius-full);
+    background: var(--cui-surface-3);
+    box-shadow: inset 0 0 0 1px var(--cui-glass-border);
+    transition:
+      background-color 0.3s var(--cui-ease-standard),
+      box-shadow 0.3s var(--cui-ease-standard);
+  }
+
+  .u433-sw::after {
+    content: '';
+    position: absolute;
+    left: 3px;
+    top: 3px;
+    width: 18px;
+    height: 18px;
+    border-radius: var(--cui-radius-full);
+    background: var(--cui-text-primary);
+    transition:
+      transform 0.55s cubic-bezier(0.3, 1.5, 0.5, 1),
+      width 0.3s cubic-bezier(0.3, 1.5, 0.5, 1),
+      background-color 0.25s var(--cui-ease-standard);
+  }
+
+  .u433-in:checked + .u433-sw {
+    background: color-mix(in srgb, var(--cui-secondary) 28%, var(--cui-surface-0));
+    box-shadow: inset 0 0 0 1px var(--cui-secondary);
+  }
+
+  .u433-in:checked + .u433-sw::after {
+    transform: translateX(20px);
+    background: var(--cui-secondary);
+  }
+
+  .u433-row.is-press .u433-sw::after {
+    width: 24px;
+  }
+
+  .u433-row.is-press .u433-in:checked + .u433-sw::after {
+    transform: translateX(14px);
+  }
+
+  .u433-in:focus-visible + .u433-sw {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .u433-sw,
+    .u433-sw::after {
+      transition: none;
+    }
   }
 
   .provider-fields {
@@ -1115,26 +1220,21 @@
 
   .inline-test-row {
     display: flex;
+    align-items: center;
     gap: var(--cui-space-xs);
   }
 
-  .btn-test {
-    min-height: var(--cui-touch-min);
-    padding: 0 var(--cui-space-md);
-    background: color-mix(in srgb, var(--cui-primary) 14%, transparent);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 40%, transparent);
-    border-radius: var(--cui-radius-sm);
-    color: var(--cui-primary);
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    cursor: pointer;
+  .review-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--cui-space-xs);
   }
 
-  .btn-test:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
+  .mono-text {
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
+    font-variant-numeric: tabular-nums;
   }
 
   .review-row {
@@ -1180,63 +1280,13 @@
 
   .action-bar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: flex-end;
     gap: var(--cui-space-sm);
     padding-top: var(--cui-space-md);
     border-top: 1px solid var(--cui-glass-border);
     margin-top: auto;
-  }
-
-  .btn-primary,
-  .btn-secondary {
-    min-height: var(--cui-touch-min);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: var(--cui-space-xs);
-    padding: var(--cui-space-xs) var(--cui-space-lg);
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 800;
-    letter-spacing: 0.08em;
-    border-radius: var(--cui-radius-sm);
-    cursor: pointer;
-    transition:
-      background-color var(--cui-duration-fast) var(--cui-ease-standard),
-      border-color var(--cui-duration-fast) var(--cui-ease-standard),
-      color var(--cui-duration-fast) var(--cui-ease-standard);
-  }
-
-  .btn-primary {
-    background: color-mix(in srgb, var(--cui-primary) 16%, transparent);
-    color: var(--cui-primary);
-    border: 1px solid var(--cui-primary);
-    box-shadow: var(--cui-glow-primary);
-  }
-
-  .btn-primary:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--cui-secondary) 18%, transparent);
-    border-color: var(--cui-secondary);
-    color: var(--cui-secondary);
-  }
-
-  .btn-secondary {
-    background: var(--cui-surface-2);
-    color: var(--cui-text-secondary);
-    border: 1px solid var(--cui-glass-border);
-  }
-
-  .btn-secondary:hover:not(:disabled) {
-    background: var(--cui-surface-hover);
-    color: var(--cui-text-primary);
-  }
-
-  .btn-primary:disabled,
-  .btn-secondary:disabled,
-  .btn-skip-top:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
   }
 
   @media (prefers-reduced-motion: reduce) {

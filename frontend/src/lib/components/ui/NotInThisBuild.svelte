@@ -30,17 +30,40 @@
 
 <style>
   .not-in-build {
+    position: relative;
+    overflow: hidden;
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 0.75rem;
     max-width: 34rem;
     margin: 4rem auto;
-    padding: 2rem;
+    padding: 2.25rem 2rem;
     text-align: center;
     border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-lg);
+    border-top-color: color-mix(in srgb, var(--cui-primary) 35%, var(--cui-glass-border));
+    border-radius: 0;
     background: var(--cui-glass-heavy);
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
+    box-shadow: var(--cui-shadow-glass);
+  }
+
+  .not-in-build::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
+    background-size: 8px 8px;
+    opacity: 0.03;
+    pointer-events: none;
+    mask-image: linear-gradient(to left, black 0%, transparent 70%);
+    -webkit-mask-image: linear-gradient(to left, black 0%, transparent 70%);
+  }
+
+  .not-in-build > * {
+    position: relative;
+    z-index: 1;
   }
 
   .icon {

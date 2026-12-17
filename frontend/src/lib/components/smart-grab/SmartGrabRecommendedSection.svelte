@@ -104,12 +104,13 @@
         <div class="facts" aria-label="Balanced plan summary">
           <span>{balanced.sourceCount} sources</span><span
             >{balanced.acquisitionCount} acquisitions</span
-          >{#each balanced.warnings as warning}<span class="warning">{warning}</span>{/each}
+          >{#each balanced.warnings as warning (warning)}<span class="warning">{warning}</span
+            >{/each}
         </div>
       {/if}
       {#if alternatives.length}
         <h3>Alternative plans</h3>
-        {#each alternatives as scenario}
+        {#each alternatives as scenario (scenario.id)}
           <SmartGrabSetCard
             set={scenarioSet(scenario)}
             expanded={expandedAlternativeId === scenario.id}
@@ -129,17 +130,19 @@
 
 <style>
   .grab-section {
-    background: #ffffff05;
-    border: 1px solid rgba(255, 255, 255, 0.06);
-    border-radius: 12px;
+    background: var(--cui-glass);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-md);
     margin-bottom: 12px;
     overflow: hidden;
-    transition: all 0.2s;
+    transition:
+      border-color var(--cui-duration-fast) var(--cui-ease-standard),
+      background var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
   .grab-section.expanded {
-    border-color: #ffffff1f;
-    background: #ffffff08;
+    border-color: var(--cui-glass-border-active);
+    background: var(--cui-surface-2);
   }
 
   .section-header {
@@ -152,15 +155,15 @@
     justify-content: space-between;
     align-items: center;
     cursor: pointer;
-    color: #fff;
+    color: var(--cui-text-primary);
   }
 
   .section-header:hover {
-    background: #ffffff08;
+    background: var(--cui-surface-hover);
   }
 
   .section-header:focus-visible {
-    outline: 2px solid var(--color-primary, var(--cui-primary));
+    outline: 2px solid var(--cui-primary);
     outline-offset: -2px;
   }
 
@@ -174,23 +177,26 @@
 
   .section-icon {
     font-size: 20px;
-    color: #fff9;
+    color: var(--cui-primary);
   }
 
   .section-title {
-    font-size: 13px;
-    font-weight: 700;
-    letter-spacing: 0.5px;
-    color: #ffffffe6;
+    font-family: var(--cui-font-mono);
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    color: var(--cui-text-primary);
   }
 
   .section-meta {
-    font-size: 13px;
-    color: #ffffff80;
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+    color: var(--cui-text-secondary);
   }
 
   .chevron {
-    color: #fff6;
+    color: var(--cui-text-tertiary);
   }
 
   .section-content {
@@ -199,7 +205,8 @@
 
   h3 {
     margin: 1rem 0.25rem 0.5rem;
-    color: #ffffffa6;
+    color: var(--cui-text-secondary);
+    font-family: var(--cui-font-mono);
     font-size: 0.72rem;
     letter-spacing: 0.08em;
     text-transform: uppercase;
@@ -208,18 +215,22 @@
   .facts {
     padding: 0.25rem 0.35rem 0.6rem;
     flex-wrap: wrap;
-    color: #ffffff8c;
+    color: var(--cui-text-secondary);
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
     font-size: 0.72rem;
   }
 
   .facts span {
-    padding: 0.2rem 0.45rem;
-    border-radius: 999px;
-    background: #ffffff0d;
+    padding: 0.2rem 0.5rem;
+    border-radius: var(--cui-radius-md);
+    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-surface-hover);
   }
 
   .facts .warning {
-    color: #ffb84d;
+    color: var(--cui-gold);
+    border-color: color-mix(in srgb, var(--cui-gold) 30%, var(--cui-glass-border));
   }
 
   @media (max-width: 768px) {

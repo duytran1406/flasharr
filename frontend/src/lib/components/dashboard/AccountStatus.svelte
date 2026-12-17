@@ -32,28 +32,27 @@
     position: relative;
     display: flex;
     flex-direction: column;
-    background: var(--cui-glass, rgba(8, 10, 15, 0.8));
+    background: var(--cui-glass);
     backdrop-filter: blur(24px);
     -webkit-backdrop-filter: blur(24px);
     border: 1px solid
-      color-mix(in srgb, var(--card-accent, rgba(255, 255, 255, 0.08)) 30%, transparent);
-    border-radius: var(--cui-radius-md, 12px);
+      color-mix(in srgb, var(--card-accent, var(--cui-glass-border)) 30%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-md);
     overflow: hidden;
     text-decoration: none;
     color: inherit;
     transition:
-      transform 250ms cubic-bezier(0.16, 1, 0.3, 1),
-      border-color 250ms,
-      box-shadow 350ms;
-    box-shadow: var(--cui-shadow-glass, 0 4px 24px rgba(0, 0, 0, 0.4));
+      transform var(--cui-duration-base) var(--cui-ease-emphasized),
+      border-color var(--cui-duration-base) var(--cui-ease-standard),
+      box-shadow var(--cui-duration-slow) var(--cui-ease-standard);
+    box-shadow: var(--cui-shadow-glass);
   }
 
   .status-card-v5:hover {
     transform: translateY(-3px);
-    border-color: color-mix(in srgb, var(--card-accent) 80%, transparent);
+    border-color: color-mix(in srgb, var(--card-accent) 70%, var(--cui-glass-border));
     box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--card-accent) 40%, transparent),
-      0 8px 32px rgba(0, 0, 0, 0.5),
+      var(--cui-shadow-glass),
       0 0 28px color-mix(in srgb, var(--card-accent) 25%, transparent);
   }
 
@@ -105,8 +104,15 @@
   .banner-dots {
     position: absolute;
     inset: 0;
-    background-image: radial-gradient(var(--cui-primary) 1px, transparent 1px);
-    background-size: 6px 6px;
+    background-image: radial-gradient(
+      circle,
+      var(--card-accent, var(--cui-primary)) 1px,
+      transparent 1px
+    );
+    background-size: 8px 8px;
+    opacity: 0.035;
+    mask-image: linear-gradient(to left, black 0%, transparent 70%);
+    -webkit-mask-image: linear-gradient(to left, black 0%, transparent 70%);
     pointer-events: none;
   }
 
@@ -154,6 +160,7 @@
   .acc-expiry {
     font-size: 0.65rem;
     color: var(--cui-text-secondary);
-    font-family: var(--cui-font-mono, monospace);
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
   }
 </style>

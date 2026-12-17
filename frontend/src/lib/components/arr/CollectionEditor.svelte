@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Badge, Button } from '@media-set/core-ui';
   import type { CollectionDto } from '$lib/api/generated/CollectionDto';
 
   interface Props {
@@ -50,22 +51,28 @@
   </header>
 
   {#if editingId !== null}
-    <form class="edit-form" onsubmit={(e) => { e.preventDefault(); submit(); }}>
+    <form
+      class="edit-form"
+      onsubmit={(e) => {
+        e.preventDefault();
+        submit();
+      }}
+    >
       <label>
-        Title
+        <span>Title</span>
         <input bind:value={draftTitle} placeholder="Collection title" />
       </label>
       <label>
-        TMDB ID
-        <input bind:value={draftTmdbId} placeholder="optional" />
+        <span>TMDB ID</span>
+        <input class="mono-input" bind:value={draftTmdbId} placeholder="Optional numeric ID" />
       </label>
       <label>
-        Movie IDs (comma-separated)
-        <input bind:value={draftMovieIds} placeholder="1, 2, 3" />
+        <span>Movie IDs (comma-separated)</span>
+        <input class="mono-input" bind:value={draftMovieIds} placeholder="1, 2, 3" />
       </label>
       <div class="form-actions">
-        <button type="submit">Save</button>
-        <button type="button" onclick={cancel}>Cancel</button>
+        <Button type="submit" variant="primary" size="sm" icon="check">Save</Button>
+        <Button variant="ghost" size="sm" onclick={cancel}>Cancel</Button>
       </div>
     </form>
   {/if}
@@ -75,16 +82,22 @@
       <li>
         <div class="row-main">
           <strong>{collection.title}</strong>
-          <span class="meta">
-            {#if collection.tmdb_id !== null}TMDB {collection.tmdb_id} · {/if}
-            {collection.movie_ids.length} movie{collection.movie_ids.length === 1 ? '' : 's'}
-          </span>
+          <div class="meta-row">
+            {#if collection.tmdb_id !== null}
+              <Badge variant="purple" size="xs">TMDB {collection.tmdb_id}</Badge>
+            {/if}
+            <span class="meta">
+              {collection.movie_ids.length} movie{collection.movie_ids.length === 1 ? '' : 's'}
+            </span>
+          </div>
         </div>
-        <button onclick={() => startEdit(collection)}>Edit</button>
+        <Button variant="ghost" size="sm" icon="edit" onclick={() => startEdit(collection)}>
+          Edit
+        </Button>
       </li>
     {/each}
     {#if collections.length === 0}
-      <li class="empty">No collections.</li>
+      <li class="empty">No collections configured.</li>
     {/if}
   </ul>
 </section>
@@ -93,17 +106,18 @@
   .panel {
     display: flex;
     flex-direction: column;
-    gap: 0.75rem;
+    gap: var(--cui-space-sm);
   }
   h3 {
     margin: 0;
-    font-size: 1rem;
+    font-family: var(--cui-font-heading);
+    font-size: var(--cui-text-base);
     color: var(--cui-text-primary);
   }
   .edit-form {
     display: grid;
-    gap: 0.75rem;
-    padding: 0.75rem;
+    gap: var(--cui-space-sm);
+    padding: var(--cui-space-md);
     border: 1px solid var(--cui-glass-border);
     border-radius: var(--cui-radius-sm);
     background: var(--cui-glass-heavy);
@@ -111,22 +125,35 @@
   .edit-form label {
     display: flex;
     flex-direction: column;
-    gap: 0.3rem;
-    font-size: 0.78rem;
+    gap: var(--cui-space-xxs);
+  }
+  .edit-form label span {
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
+    font-weight: 700;
     color: var(--cui-text-secondary);
     text-transform: uppercase;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.08em;
   }
   .edit-form input {
     min-height: var(--cui-touch-min);
-    border: 1px solid var(--cui-input-border);
+    border: 1px solid var(--cui-glass-border);
     border-radius: var(--cui-radius-sm);
     background: var(--cui-input-bg);
     color: var(--cui-text-primary);
     padding: 0.55rem 0.75rem;
-    font: inherit;
-    text-transform: none;
-    letter-spacing: normal;
+    font-family: var(--cui-font-body);
+    font-size: var(--cui-text-sm);
+    transition: border-color var(--cui-duration-fast) var(--cui-ease-standard);
+  }
+  .edit-form input.mono-input {
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+  .edit-form input:focus {
+    border-color: var(--cui-glass-border-active);
+    box-shadow: var(--cui-glow-primary);
+    outline: none;
   }
   ul {
     list-style: none;
@@ -134,46 +161,45 @@
     margin: 0;
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
+    gap: var(--cui-space-xs);
   }
   li {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 0.75rem;
-    padding: 0.5rem 0.75rem;
+    gap: var(--cui-space-sm);
+    padding: var(--cui-space-sm) var(--cui-space-md);
     border: 1px solid var(--cui-glass-border);
     border-radius: var(--cui-radius-sm);
-    background: var(--cui-glass-light);
+    background: var(--cui-glass);
+    color: var(--cui-text-primary);
   }
   li.empty {
     justify-content: center;
-    color: var(--cui-text-secondary);
-    font-style: italic;
+    color: var(--cui-text-tertiary);
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
   }
   .row-main {
     display: flex;
     flex-direction: column;
-    gap: 0.15rem;
+    gap: var(--cui-space-xxs);
     min-width: 0;
   }
-  .meta {
-    color: var(--cui-text-secondary);
-    font-size: 0.8rem;
+  .meta-row {
+    display: flex;
+    align-items: center;
+    gap: var(--cui-space-xs);
+    flex-wrap: wrap;
   }
-  button {
-    min-height: var(--cui-touch-min);
-    padding: 0.25rem 0.6rem;
-    border: 1px solid var(--cui-input-border);
-    border-radius: var(--cui-radius-sm);
-    background: var(--cui-input-bg);
-    color: var(--cui-text-primary);
-    cursor: pointer;
-    font: inherit;
-    flex-shrink: 0;
+  .meta {
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+    color: var(--cui-text-secondary);
+    font-size: var(--cui-text-xs);
   }
   .form-actions {
     display: flex;
-    gap: 0.5rem;
+    gap: var(--cui-space-xs);
   }
 </style>

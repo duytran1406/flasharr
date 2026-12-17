@@ -1,42 +1,122 @@
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import type { Snippet } from 'svelte';
 
   interface Props {
     title: string;
     value: string | number;
     subtitle?: string;
     icon?: Snippet;
-    color?: "blue" | "green" | "yellow" | "purple" | "cyan";
+    color?: 'blue' | 'green' | 'yellow' | 'purple' | 'cyan';
   }
 
-  let { title, value, subtitle, icon, color = "blue" }: Props = $props();
+  let { title, value, subtitle, icon, color = 'cyan' }: Props = $props();
 
-  const colorClasses = {
-    blue: "bg-blue-500/20 text-blue-400",
-    green: "bg-green-500/20 text-green-400",
-    yellow: "bg-yellow-500/20 text-yellow-400",
-    purple: "bg-purple-500/20 text-purple-400",
-    cyan: "bg-cyan-500/20 text-cyan-400",
+  const accentMap: Record<NonNullable<Props['color']>, string> = {
+    blue: 'var(--cui-info)',
+    green: 'var(--cui-secondary)',
+    yellow: 'var(--cui-gold)',
+    purple: 'var(--cui-accent)',
+    cyan: 'var(--cui-primary)',
   };
 </script>
 
-<div class="glass-card p-6 group hover:scale-[1.02] transition-transform">
-  <div class="flex items-start justify-between">
-    <div>
-      <p class="text-slate-400 text-sm font-medium mb-1">{title}</p>
-      <p class="text-3xl font-bold text-white tracking-tight">{value}</p>
+<div class="stat-card" style="--stat-accent: {accentMap[color]};">
+  <div class="stat-card__row">
+    <div class="stat-card__body">
+      <p class="stat-card__title">{title}</p>
+      <p class="stat-card__value">{value}</p>
       {#if subtitle}
-        <p class="text-slate-500 text-sm mt-1">{subtitle}</p>
+        <p class="stat-card__subtitle">{subtitle}</p>
       {/if}
     </div>
     {#if icon}
-      <div
-        class="w-12 h-12 rounded-xl flex items-center justify-center {colorClasses[
-          color
-        ]} transition-transform group-hover:scale-110"
-      >
+      <div class="stat-card__icon">
         {@render icon()}
       </div>
     {/if}
   </div>
 </div>
+
+<style>
+  .stat-card {
+    position: relative;
+    padding: var(--cui-space-lg);
+    background: var(--cui-glass);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid color-mix(in srgb, var(--stat-accent) 22%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-md);
+    box-shadow: var(--cui-shadow-glass);
+    overflow: hidden;
+    transition:
+      transform var(--cui-duration-base) var(--cui-ease-emphasized),
+      border-color var(--cui-duration-base) var(--cui-ease-standard);
+  }
+
+  .stat-card::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(circle, var(--stat-accent) 1px, transparent 1px);
+    background-size: 8px 8px;
+    opacity: 0.03;
+    pointer-events: none;
+    mask-image: linear-gradient(to left, black 0%, transparent 70%);
+    -webkit-mask-image: linear-gradient(to left, black 0%, transparent 70%);
+  }
+
+  .stat-card:hover {
+    transform: translateY(-2px);
+    border-color: color-mix(in srgb, var(--stat-accent) 50%, var(--cui-glass-border));
+  }
+
+  .stat-card__row {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--cui-space-md);
+  }
+
+  .stat-card__body {
+    min-width: 0;
+  }
+
+  .stat-card__title {
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--cui-text-secondary);
+    margin-bottom: var(--cui-space-xxs);
+  }
+
+  .stat-card__value {
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: var(--cui-text-2xl);
+    font-weight: 800;
+    color: var(--cui-text-primary);
+    letter-spacing: -0.02em;
+  }
+
+  .stat-card__subtitle {
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-tertiary);
+    margin-top: var(--cui-space-xxs);
+  }
+
+  .stat-card__icon {
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: color-mix(in srgb, var(--stat-accent) 14%, transparent);
+    border: 1px solid color-mix(in srgb, var(--stat-accent) 28%, transparent);
+    color: var(--stat-accent);
+  }
+</style>

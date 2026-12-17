@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { onMount } from "svelte";
-  import { animate, createTimeline, set as animeSet } from "$lib/animations";
-  import { ui } from "$lib/stores/ui.svelte";
+  import { onMount } from 'svelte';
+  import { animate, createTimeline, set as animeSet } from '$lib/animations';
+  import { ui } from '$lib/stores/ui.svelte';
 
   interface Props {
     checkConfig?: () => Promise<string>;
@@ -26,34 +26,36 @@
   let scanLine: HTMLDivElement;
   let particleBox: HTMLDivElement;
 
-  let idleAnims: any[] = [];
+  let idleAnims: Array<{ pause: () => void }> = [];
   let idleRunning = false;
 
-  const TITLE = "FLASHARR";
-  const SUBTITLE = "Fshare × Arr Media Suite";
-  const GLITCH_CHARS = "!<>-_\\/[]{}—=+*^?#_01";
+  const TITLE = 'FLASHARR';
+  const SUBTITLE = 'Fshare × Arr Media Suite';
+  const GLITCH_CHARS = '!<>-_\\/[]{}-=+*^?#_01';
 
-  let activeIntervals: number[] = [];
+  let activeIntervals: Array<ReturnType<typeof setInterval>> = [];
+
+  function primaryGlow(alpha: number): string {
+    return `color-mix(in srgb, var(--cui-primary) ${Math.round(alpha * 100)}%, transparent)`;
+  }
 
   /* ── Scramble text decode ── */
   function scrambleDecode(el: HTMLElement, text: string, speed = 30) {
     let frame = 0;
     const id = setInterval(() => {
       el.textContent = text
-        .split("")
+        .split('')
         .map((ch, i) =>
-          i < frame
-            ? ch
-            : GLITCH_CHARS[Math.floor(Math.random() * GLITCH_CHARS.length)],
+          i < frame ? ch : GLITCH_CHARS[Math.floor(Math.random() * GLITCH_CHARS.length)],
         )
-        .join("");
+        .join('');
       if (frame >= text.length) {
         clearInterval(id);
-        activeIntervals = activeIntervals.filter((i) => i !== (id as any));
+        activeIntervals = activeIntervals.filter((i) => i !== id);
       }
       frame += 1;
     }, speed);
-    activeIntervals.push(id as any);
+    activeIntervals.push(id);
   }
 
   /* ═══════════════════════════════════════════════
@@ -69,11 +71,11 @@
     tl.add(
       streakLine,
       {
-        translateX: ["-110vw", "110vw"],
+        translateX: ['-110vw', '110vw'],
         opacity: [0, 1, 1, 0],
         scaleY: [0.5, 1, 1, 0.5],
         duration: 700,
-        ease: "inOutQuart",
+        ease: 'inOutQuart',
       },
       100,
     );
@@ -85,7 +87,7 @@
         scale: [0, 1.3],
         opacity: [0, 0.8],
         duration: 400,
-        ease: "outQuad",
+        ease: 'outQuad',
       },
       300,
     );
@@ -98,7 +100,7 @@
       {
         opacity: [0, 0.9, 0],
         duration: 180,
-        ease: "outQuad",
+        ease: 'outQuad',
       },
       500,
     );
@@ -110,7 +112,7 @@
         scale: [0, 1],
         opacity: [0.8, 0],
         duration: 600,
-        ease: "outCubic",
+        ease: 'outCubic',
       },
       520,
     );
@@ -122,7 +124,7 @@
         scale: [0, 1],
         opacity: [0.5, 0],
         duration: 800,
-        ease: "outCubic",
+        ease: 'outCubic',
       },
       550,
     );
@@ -132,10 +134,9 @@
       [chromaR, chromaB],
       {
         opacity: [0, 1, 0.4, 0.8, 0],
-        translateX: () =>
-          (Math.random() > 0.5 ? 1 : -1) * (Math.random() * 15 + 5),
+        translateX: () => (Math.random() > 0.5 ? 1 : -1) * (Math.random() * 15 + 5),
         duration: 450,
-        ease: "linear",
+        ease: 'linear',
       },
       500,
     );
@@ -147,14 +148,14 @@
         opacity: [0, 1],
         scale: [1.6, 1],
         filter: [
-          "brightness(30) blur(20px)",
-          "brightness(8) blur(10px)",
-          "brightness(1) blur(0px) drop-shadow(0 0 30px rgba(0,243,255,0.8))",
+          'brightness(30) blur(20px)',
+          'brightness(8) blur(10px)',
+          `brightness(1) blur(0px) drop-shadow(0 0 30px ${primaryGlow(0.8)})`,
         ],
         duration: 500,
-        ease: "outExpo",
+        ease: 'outExpo',
         onBegin() {
-          if (logoImg) logoImg.style.visibility = "visible";
+          if (logoImg) logoImg.style.visibility = 'visible';
         },
       },
       500,
@@ -171,7 +172,7 @@
           { value: -6, duration: 30 },
           { value: 0, duration: 30 },
         ],
-        ease: "linear",
+        ease: 'linear',
       },
       500,
     );
@@ -183,7 +184,7 @@
         scale: [1.3, 1],
         opacity: [0.8, 0.5],
         duration: 600,
-        ease: "outQuad",
+        ease: 'outQuad',
       },
       600,
     );
@@ -196,7 +197,7 @@
       {
         opacity: [0, 1],
         duration: 200,
-        ease: "linear",
+        ease: 'linear',
         onBegin() {
           startParticleEmitter();
         },
@@ -211,7 +212,7 @@
         opacity: [0, 1],
         translateY: [20, 0],
         duration: 500,
-        ease: "outCubic",
+        ease: 'outCubic',
         onBegin() {
           if (titleEl) scrambleDecode(titleEl, TITLE, 40);
         },
@@ -225,30 +226,35 @@
   /* ── Continuous particle emitter (halftone dots) ── */
   function startParticleEmitter() {
     if (!particleBox) return;
-    const DOT_COLORS = ["#00f3ff", "#00f3ff", "#00f3ff", "#a855f7", "#ec4899"];
+    const DOT_COLORS = [
+      'var(--cui-primary)',
+      'var(--cui-primary)',
+      'var(--cui-primary)',
+      'var(--cui-accent)',
+      'var(--cui-secondary)',
+    ];
     const emitInterval = setInterval(() => {
       if (!particleBox) {
         clearInterval(emitInterval);
         return;
       }
-      const p = document.createElement("div");
-      p.className = "particle";
+      const p = document.createElement('div');
+      p.className = 'particle';
       const angle = Math.random() * Math.PI * 2;
       const dist = 80 + Math.random() * 300;
       const dur = 1000 + Math.random() * 800;
       const color = DOT_COLORS[Math.floor(Math.random() * DOT_COLORS.length)];
-      p.style.setProperty("--tx", `${Math.cos(angle) * dist}px`);
-      p.style.setProperty("--ty", `${Math.sin(angle) * dist}px`);
-      p.style.setProperty("--delay", "0ms");
-      p.style.setProperty("--dur", `${dur}ms`);
-      p.style.setProperty("--size", `${2 + Math.random() * 3}px`);
-      p.style.setProperty("--pcolor", color);
+      p.style.setProperty('--tx', `${Math.cos(angle) * dist}px`);
+      p.style.setProperty('--ty', `${Math.sin(angle) * dist}px`);
+      p.style.setProperty('--delay', '0ms');
+      p.style.setProperty('--dur', `${dur}ms`);
+      p.style.setProperty('--size', `${2 + Math.random() * 3}px`);
+      p.style.setProperty('--pcolor', color);
+      // eslint-disable-next-line svelte/no-dom-manipulating -- ephemeral particle container owns no Svelte child nodes
       particleBox.appendChild(p);
       setTimeout(() => p.remove(), dur + 50);
-    },
-      16
-    );
-    activeIntervals.push(emitInterval as any);
+    }, 16);
+    activeIntervals.push(emitInterval);
   }
 
   /* ═══════════════════════════════════════════════
@@ -261,13 +267,13 @@
     idleAnims.push(
       animate(logoImg, {
         filter: [
-          "drop-shadow(0 0 20px rgba(0,243,255,0.7)) drop-shadow(0 0 60px rgba(0,243,255,0.3))",
-          "drop-shadow(0 0 30px rgba(0,243,255,0.9)) drop-shadow(0 0 80px rgba(0,243,255,0.5))",
+          `drop-shadow(0 0 20px ${primaryGlow(0.7)}) drop-shadow(0 0 60px ${primaryGlow(0.3)})`,
+          `drop-shadow(0 0 30px ${primaryGlow(0.9)}) drop-shadow(0 0 80px ${primaryGlow(0.5)})`,
         ],
         duration: 2000,
-        direction: "alternate",
+        direction: 'alternate',
         loop: true,
-        ease: "inOutSine",
+        ease: 'inOutSine',
       }),
     );
 
@@ -276,9 +282,9 @@
       animate(logoImg, {
         scale: [1, 1.015],
         duration: 2500,
-        direction: "alternate",
+        direction: 'alternate',
         loop: true,
-        ease: "inOutSine",
+        ease: 'inOutSine',
       }),
     );
 
@@ -288,21 +294,21 @@
         scale: [1, 1.1],
         opacity: [0.5, 0.65],
         duration: 3000,
-        direction: "alternate",
+        direction: 'alternate',
         loop: true,
-        ease: "inOutSine",
+        ease: 'inOutSine',
       }),
     );
 
     // Periodic scan line sweep
     idleAnims.push(
       animate(scanLine, {
-        top: ["-5%", "105%"],
+        top: ['-5%', '105%'],
         opacity: [0, 0.6, 0.6, 0],
         duration: 1500,
         delay: 4000,
         loop: true,
-        ease: "linear",
+        ease: 'linear',
       }),
     );
 
@@ -315,7 +321,7 @@
           if (idleRunning) playDisappear();
         })
         .catch(() => {
-          pendingDestination = "/";
+          pendingDestination = '/';
           if (idleRunning) playDisappear();
         });
     }
@@ -330,45 +336,44 @@
     idleAnims.forEach((a) => {
       try {
         a.pause();
-      } catch (_) {}
+      } catch {
+        // ignore paused animation cleanup errors
+      }
     });
     idleAnims = [];
     activeIntervals.forEach((id) => clearInterval(id));
     activeIntervals = [];
 
     // ─── Helper: random int in range ───
-    const rand = (min: number, max: number) =>
-      Math.floor(Math.random() * (max - min + 1)) + min;
+    const rand = (min: number, max: number) => Math.floor(Math.random() * (max - min + 1)) + min;
 
     // ─── 2. THE OVERLOAD (400ms of per-frame chaos) ───
     // We use a raw rAF loop so every single frame gets NEW random values.
     // anime.js function-based values only evaluate once — this is real chaos.
     const OVERLOAD_MS = 400;
-    const glitchTargets = [logoImg, titleWrap, chromaR, chromaB].filter(
-      Boolean,
-    );
+    const glitchTargets = [logoImg, titleWrap, chromaR, chromaB].filter(Boolean);
     const startTime = performance.now();
 
     // Build array of filter presets to cycle through randomly
     const glitchFilters = [
-      "contrast(3) brightness(5) drop-shadow(-15px 0 0 #ff00ff) drop-shadow(15px 0 0 #00ffff)",
-      "contrast(2) brightness(8) drop-shadow(12px 0 0 #ff00ff) drop-shadow(-12px 0 0 #00ffff)",
-      "contrast(4) brightness(3) drop-shadow(-20px 0 0 #ff00ff) drop-shadow(20px 0 0 #00ffff)",
-      "contrast(1.5) brightness(10) drop-shadow(8px 0 0 #ff00ff) drop-shadow(-8px 0 0 #00ffff)",
-      "contrast(5) brightness(2) drop-shadow(-10px 0 0 #ff00ff) drop-shadow(25px 0 0 #00ffff)",
-      "contrast(2) brightness(6) drop-shadow(18px 0 0 #ff00ff) drop-shadow(-5px 0 0 #00ffff)",
+      'contrast(3) brightness(5) drop-shadow(-15px 0 0 #ff00ff) drop-shadow(15px 0 0 #00ffff)',
+      'contrast(2) brightness(8) drop-shadow(12px 0 0 #ff00ff) drop-shadow(-12px 0 0 #00ffff)',
+      'contrast(4) brightness(3) drop-shadow(-20px 0 0 #ff00ff) drop-shadow(20px 0 0 #00ffff)',
+      'contrast(1.5) brightness(10) drop-shadow(8px 0 0 #ff00ff) drop-shadow(-8px 0 0 #00ffff)',
+      'contrast(5) brightness(2) drop-shadow(-10px 0 0 #ff00ff) drop-shadow(25px 0 0 #00ffff)',
+      'contrast(2) brightness(6) drop-shadow(18px 0 0 #ff00ff) drop-shadow(-5px 0 0 #00ffff)',
     ];
 
     // Make chroma clones visible immediately
-    if (chromaR) chromaR.style.opacity = "1";
-    if (chromaB) chromaB.style.opacity = "1";
+    if (chromaR) chromaR.style.opacity = '1';
+    if (chromaB) chromaB.style.opacity = '1';
 
     function glitchFrame(now: number) {
       const elapsed = now - startTime;
       if (elapsed >= OVERLOAD_MS) {
         // Clean up inline styles after overload
         glitchTargets.forEach((el) => {
-          if (el) el.style.cssText = "";
+          if (el) el.style.cssText = '';
         });
         return; // stop the loop
       }
@@ -419,11 +424,11 @@
       {
         opacity: [1, 0.2, 0.9, 0.15, 0.8, 0],
         duration: OVERLOAD_MS,
-        ease: "linear",
+        ease: 'linear',
         onComplete() {
-          if (overlay) overlay.style.display = "none";
-          document.body.style.overflow = "";
-          onComplete?.(pendingDestination ?? "/");
+          if (overlay) overlay.style.display = 'none';
+          document.body.style.overflow = '';
+          onComplete?.(pendingDestination ?? '/');
           ui.finishIntro();
         },
       },
@@ -437,7 +442,7 @@
         opacity: 0,
         scale: 1.5,
         duration: 150,
-        ease: "outExpo",
+        ease: 'outExpo',
       },
       0,
     );
@@ -447,27 +452,40 @@
      MOUNT
   ═══════════════════════════════════════════════ */
   onMount(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      const finishReduced = (dest: string) => {
-        if (overlay) overlay.style.display = "none";
-        document.body.style.overflow = "";
-        onComplete?.(dest);
-        ui.finishIntro();
-      };
+    const finishInstant = (dest: string) => {
+      if (overlay) overlay.style.display = 'none';
+      document.body.style.overflow = '';
+      onComplete?.(dest);
+      ui.finishIntro();
+    };
+
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const isOperateSurface =
+      window.location.pathname !== '/' && !window.location.pathname.startsWith('/setup');
+    let alreadySeenThisSession = false;
+    try {
+      alreadySeenThisSession = sessionStorage.getItem('flasharr_intro_seen') === '1';
+      sessionStorage.setItem('flasharr_intro_seen', '1');
+    } catch {
+      // Ignore restricted storage contexts
+    }
+
+    // DESIGN.md: No orchestrated page-load sequences on Operate surfaces, nor repeated reloads
+    if (reducedMotion || isOperateSurface || alreadySeenThisSession) {
       if (checkConfig) {
         checkConfig()
-          .then((dest) => finishReduced(dest))
-          .catch(() => finishReduced("/"));
+          .then((dest) => finishInstant(dest))
+          .catch(() => finishInstant('/'));
       } else {
-        finishReduced("/");
+        finishInstant('/');
       }
       return;
     }
 
-    document.body.style.overflow = "hidden";
+    document.body.style.overflow = 'hidden';
 
     // Set initial states
-    if (logoImg) logoImg.style.visibility = "hidden";
+    if (logoImg) logoImg.style.visibility = 'hidden';
     animeSet(logoImg, { opacity: 0, scale: 1.15 });
     animeSet(flashLayer, { opacity: 0 });
     animeSet(glowOrb, { opacity: 0, scale: 0 });
@@ -481,11 +499,13 @@
     playAppear();
 
     return () => {
-      document.body.style.overflow = "";
+      document.body.style.overflow = '';
       idleAnims.forEach((a) => {
         try {
           a.pause();
-        } catch (_) {}
+        } catch {
+          // ignore paused animation cleanup errors
+        }
       });
     };
   });
@@ -517,25 +537,10 @@
   <!-- ★ THE HERO: Logo ★ -->
   <div class="logo-wrap">
     <!-- Chromatic aberration clones (behind main logo) -->
-    <img
-      src="/images/flasharr_logo.png"
-      alt=""
-      class="chroma-clone chroma-r"
-      bind:this={chromaR}
-    />
-    <img
-      src="/images/flasharr_logo.png"
-      alt=""
-      class="chroma-clone chroma-b"
-      bind:this={chromaB}
-    />
+    <img src="/images/flasharr_logo.png" alt="" class="chroma-clone chroma-r" bind:this={chromaR} />
+    <img src="/images/flasharr_logo.png" alt="" class="chroma-clone chroma-b" bind:this={chromaB} />
     <!-- Main logo -->
-    <img
-      src="/images/flasharr_logo.png"
-      alt="Flasharr"
-      class="hero-logo"
-      bind:this={logoImg}
-    />
+    <img src="/images/flasharr_logo.png" alt="Flasharr" class="hero-logo" bind:this={logoImg} />
   </div>
 
   <!-- Title -->
@@ -554,65 +559,65 @@
   .intro-overlay {
     position: fixed;
     inset: 0;
-    z-index: 9999;
+    z-index: var(--cui-z-modal, 9000);
     overflow: hidden;
-    background: #020509;
+    background: var(--cui-surface-0);
     display: flex;
     align-items: center;
     justify-content: center;
   }
 
-  /* Halftone Aurora — logo-centered dot radiation */
+  /* Halftone Aurora - logo-centered dot radiation */
   .bg-void {
     position: absolute;
     inset: 0;
-    /* Primary halftone dot field — cyan dots radiating from center */
-    background-image: radial-gradient(circle, #00f3ff 1.5px, transparent 1.5px);
+    background-image: radial-gradient(circle, var(--cui-primary) 1.5px, transparent 1.5px);
     background-size: 10px 10px;
     opacity: 0.15;
     mask-image: radial-gradient(
       circle at 50% 45%,
       black 0%,
-      rgba(0, 0, 0, 0.7) 8%,
-      rgba(0, 0, 0, 0.3) 20%,
-      rgba(0, 0, 0, 0.08) 35%,
-      rgba(0, 0, 0, 0.02) 50%,
+      rgb(0 0 0 / 0.7) 8%,
+      rgb(0 0 0 / 0.3) 20%,
+      rgb(0 0 0 / 0.08) 35%,
+      rgb(0 0 0 / 0.02) 50%,
       transparent 70%
     );
     -webkit-mask-image: radial-gradient(
       circle at 50% 45%,
       black 0%,
-      rgba(0, 0, 0, 0.7) 8%,
-      rgba(0, 0, 0, 0.3) 20%,
-      rgba(0, 0, 0, 0.08) 35%,
-      rgba(0, 0, 0, 0.02) 50%,
+      rgb(0 0 0 / 0.7) 8%,
+      rgb(0 0 0 / 0.3) 20%,
+      rgb(0 0 0 / 0.08) 35%,
+      rgb(0 0 0 / 0.02) 50%,
       transparent 70%
     );
   }
 
-  /* Aurora glow behind the dots — colored light pools */
+  /* Aurora glow behind the dots - colored light pools */
   .bg-void::before {
-    content: "";
+    content: '';
     position: absolute;
     inset: -20%;
-    background: radial-gradient(
+    background:
+      radial-gradient(
         circle at 50% 45%,
-        rgba(0, 243, 255, 0.2) 0%,
+        color-mix(in srgb, var(--cui-primary) 20%, transparent) 0%,
         transparent 35%
       ),
       radial-gradient(
         ellipse at 15% 25%,
-        rgba(168, 85, 247, 0.12) 0%,
+        color-mix(in srgb, var(--cui-accent) 12%, transparent) 0%,
         transparent 40%
       ),
       radial-gradient(
         ellipse at 85% 25%,
-        rgba(168, 85, 247, 0.1) 0%,
+        color-mix(in srgb, var(--cui-accent) 10%, transparent) 0%,
         transparent 40%
       ),
       radial-gradient(
         ellipse at 50% 85%,
-        rgba(236, 72, 153, 0.08) 0%,
+        color-mix(in srgb, var(--cui-secondary) 8%, transparent) 0%,
         transparent 35%
       );
     filter: blur(60px);
@@ -620,27 +625,27 @@
     animation: intro-aurora-breathe 8s ease-in-out infinite alternate;
   }
 
-  /* Secondary dot layer — larger purple dots for depth */
+  /* Secondary dot layer - accent dots for depth */
   .bg-void::after {
-    content: "";
+    content: '';
     position: absolute;
     inset: 0;
-    background-image: radial-gradient(circle, #a855f7 1px, transparent 1px);
+    background-image: radial-gradient(circle, var(--cui-accent) 1px, transparent 1px);
     background-size: 14px 14px;
-    background-position: 7px 7px; /* offset from primary dots */
+    background-position: 7px 7px;
     opacity: 0.06;
     mask-image: radial-gradient(
       circle at 50% 45%,
       black 0%,
-      rgba(0, 0, 0, 0.4) 12%,
-      rgba(0, 0, 0, 0.1) 25%,
+      rgb(0 0 0 / 0.4) 12%,
+      rgb(0 0 0 / 0.1) 25%,
       transparent 45%
     );
     -webkit-mask-image: radial-gradient(
       circle at 50% 45%,
       black 0%,
-      rgba(0, 0, 0, 0.4) 12%,
-      rgba(0, 0, 0, 0.1) 25%,
+      rgb(0 0 0 / 0.4) 12%,
+      rgb(0 0 0 / 0.1) 25%,
       transparent 45%
     );
     z-index: 0;
@@ -667,8 +672,8 @@
     border-radius: 50%;
     background: radial-gradient(
       circle,
-      rgba(0, 243, 255, 0.25) 0%,
-      rgba(0, 150, 200, 0.08) 40%,
+      color-mix(in srgb, var(--cui-primary) 25%, transparent) 0%,
+      color-mix(in srgb, var(--cui-primary) 8%, transparent) 40%,
       transparent 70%
     );
     filter: blur(40px);
@@ -681,7 +686,7 @@
     inset: 0;
     margin: auto;
     border-radius: 50%;
-    border: 2px solid rgba(0, 243, 255, 0.6);
+    border: 2px solid color-mix(in srgb, var(--cui-primary) 60%, transparent);
     pointer-events: none;
   }
   .ring-inner {
@@ -689,15 +694,15 @@
     height: min(60vmin, 500px);
     border-width: 2px;
     box-shadow:
-      0 0 20px rgba(0, 243, 255, 0.4),
-      inset 0 0 20px rgba(0, 243, 255, 0.1);
+      0 0 20px color-mix(in srgb, var(--cui-primary) 40%, transparent),
+      inset 0 0 20px color-mix(in srgb, var(--cui-primary) 10%, transparent);
   }
   .ring-outer {
     width: min(90vmin, 800px);
     height: min(90vmin, 800px);
     border-width: 1px;
-    border-color: rgba(0, 243, 255, 0.3);
-    box-shadow: 0 0 30px rgba(0, 243, 255, 0.2);
+    border-color: color-mix(in srgb, var(--cui-primary) 30%, transparent);
+    box-shadow: 0 0 30px color-mix(in srgb, var(--cui-primary) 20%, transparent);
   }
 
   /* ════════════ Light Streak ════════════ */
@@ -711,16 +716,16 @@
     background: linear-gradient(
       90deg,
       transparent,
-      rgba(0, 243, 255, 0.3),
-      rgba(0, 243, 255, 0.8),
-      #fff,
-      rgba(0, 243, 255, 0.8),
-      rgba(0, 243, 255, 0.3),
+      color-mix(in srgb, var(--cui-primary) 30%, transparent),
+      color-mix(in srgb, var(--cui-primary) 80%, transparent),
+      var(--cui-text-primary),
+      color-mix(in srgb, var(--cui-primary) 80%, transparent),
+      color-mix(in srgb, var(--cui-primary) 30%, transparent),
       transparent
     );
     box-shadow:
-      0 0 15px rgba(0, 243, 255, 0.6),
-      0 0 40px rgba(0, 243, 255, 0.3);
+      0 0 15px color-mix(in srgb, var(--cui-primary) 60%, transparent),
+      0 0 40px color-mix(in srgb, var(--cui-primary) 30%, transparent);
     pointer-events: none;
   }
 
@@ -733,10 +738,10 @@
     background: linear-gradient(
       90deg,
       transparent,
-      rgba(0, 243, 255, 0.5),
+      color-mix(in srgb, var(--cui-primary) 50%, transparent),
       transparent
     );
-    box-shadow: 0 0 8px rgba(0, 243, 255, 0.4);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--cui-primary) 40%, transparent);
     pointer-events: none;
     opacity: 0;
   }
@@ -754,11 +759,11 @@
     position: absolute;
     width: var(--size, 3px);
     height: var(--size, 3px);
-    border-radius: 2px; /* square dots, slightly rounded */
-    background: var(--pcolor, #00f3ff);
+    border-radius: 0;
+    background: var(--pcolor, var(--cui-primary));
     box-shadow:
-      0 0 4px var(--pcolor, #00f3ff),
-      0 0 8px var(--pcolor, rgba(0, 243, 255, 0.3));
+      0 0 4px var(--pcolor, var(--cui-primary)),
+      0 0 8px color-mix(in srgb, var(--pcolor, var(--cui-primary)) 35%, transparent);
     animation: particleFly var(--dur, 1s) var(--delay, 0ms) ease-out forwards;
   }
   @keyframes particleFly {
@@ -834,24 +839,24 @@
     text-align: center;
   }
   .title-main {
-    font-family: "JetBrains Mono", "SF Mono", "Fira Code", monospace;
+    font-family: var(--cui-font-mono);
     font-size: clamp(1.2rem, 3vw, 2rem);
     font-weight: 800;
     letter-spacing: 0.35em;
-    margin-right: -0.35em; /* CANCELS the trailing letter-spacing gap for visual centering */
-    color: #fff;
+    margin-right: -0.35em;
+    color: var(--cui-text-primary);
     text-align: center;
     text-shadow:
-      0 0 20px rgba(0, 243, 255, 0.8),
-      0 0 40px rgba(0, 243, 255, 0.4);
+      0 0 20px color-mix(in srgb, var(--cui-primary) 80%, transparent),
+      0 0 40px color-mix(in srgb, var(--cui-primary) 40%, transparent);
   }
   .title-sub {
-    font-family: "Inter", "Segoe UI", sans-serif;
+    font-family: var(--cui-font-body);
     font-size: clamp(0.6rem, 1.2vw, 0.85rem);
     font-weight: 400;
     letter-spacing: 0.25em;
-    margin-right: -0.25em; /* CANCELS the trailing letter-spacing */
-    color: rgba(225, 225, 230, 0.6);
+    margin-right: -0.25em;
+    color: var(--cui-text-secondary);
     text-transform: uppercase;
     text-align: center;
   }
@@ -862,7 +867,7 @@
     background: linear-gradient(
       90deg,
       transparent,
-      rgba(0, 243, 255, 0.5),
+      color-mix(in srgb, var(--cui-primary) 50%, transparent),
       transparent
     );
   }
@@ -871,7 +876,7 @@
   .flash-layer {
     position: absolute;
     inset: 0;
-    background: #fff;
+    background: var(--cui-text-primary);
     z-index: 100;
     pointer-events: none;
   }

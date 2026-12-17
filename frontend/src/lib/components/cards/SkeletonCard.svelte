@@ -1,3 +1,4 @@
+<!-- Lucian UX/UI Prompt #079 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#079 -->
 <script lang="ts">
   interface Props {
     mode?: 'poster' | 'banner';
@@ -10,14 +11,28 @@
   const safeCount = $derived(Math.max(0, Math.floor(count || 1)));
 </script>
 
-{#each Array(safeCount) as _, i}
-  <div class="skeleton-card mode-{mode}" style="animation-delay: {i * 0.1}s">
-    <div class="skeleton-image"></div>
+{#each Array.from({ length: safeCount }, (_, idx) => idx) as i (i)}
+  <div
+    class="skeleton-card u079 mode-{mode}"
+    aria-hidden="true"
+    style="--card-sx: {(i % 5) * -190}px; --card-d: {i * 45}ms"
+  >
+    <div class="skeleton-image u079-sk" style="--sx: var(--card-sx); --d: 0ms"></div>
+    <div class="skeleton-halftone"></div>
     <div class="skeleton-content">
-      <div class="skeleton-title"></div>
+      <div
+        class="skeleton-title u079-sk"
+        style="--sx: calc(var(--card-sx) - 16px); --d: 60ms"
+      ></div>
       <div class="skeleton-meta">
-        <div class="skeleton-rating"></div>
-        <div class="skeleton-year"></div>
+        <div
+          class="skeleton-rating u079-sk"
+          style="--sx: calc(var(--card-sx) - 16px); --d: 110ms"
+        ></div>
+        <div
+          class="skeleton-year u079-sk"
+          style="--sx: calc(var(--card-sx) - 74px); --d: 150ms"
+        ></div>
       </div>
     </div>
   </div>
@@ -26,9 +41,9 @@
 <style>
   .skeleton-card {
     position: relative;
-    border-radius: 16px;
+    border-radius: var(--cui-radius-md);
     overflow: hidden;
-    background: var(--cui-glass, var(--cui-surface-2));
+    background: var(--cui-surface-2);
     border: 1px solid var(--cui-glass-border);
   }
 
@@ -40,33 +55,47 @@
     aspect-ratio: 16/9;
   }
 
+  .u079-sk {
+    background:
+      linear-gradient(
+          100deg,
+          transparent 28%,
+          color-mix(in srgb, var(--cui-primary) 11%, var(--cui-surface-3)) 45%,
+          transparent 62%
+        )
+        var(--sx, 0px) 0 / 700px 100% no-repeat,
+      var(--cui-surface-3);
+    animation: u079-shine 1.6s linear infinite;
+    animation-delay: var(--d, 0ms);
+  }
+
+  @keyframes u079-shine {
+    from {
+      background-position:
+        calc(var(--sx, 0px) - 700px) 0,
+        0 0;
+    }
+    to {
+      background-position:
+        calc(var(--sx, 0px) + 700px) 0,
+        0 0;
+    }
+  }
+
   .skeleton-image {
     position: absolute;
     inset: 0;
-    /* Halftone dot-wave: a dot grid with sweeping opacity mask */
-    background-image: radial-gradient(
-      circle,
-      color-mix(in srgb, var(--cui-primary) 6%, transparent) 1px,
-      transparent 1px
-    );
+  }
+
+  .skeleton-halftone {
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
     background-size: 8px 8px;
-    mask-image: linear-gradient(
-      110deg,
-      transparent 25%,
-      rgba(0, 0, 0, 0.5) 45%,
-      rgba(0, 0, 0, 0.5) 55%,
-      transparent 75%
-    );
-    -webkit-mask-image: linear-gradient(
-      110deg,
-      transparent 25%,
-      rgba(0, 0, 0, 0.5) 45%,
-      rgba(0, 0, 0, 0.5) 55%,
-      transparent 75%
-    );
-    mask-size: 250% 100%;
-    -webkit-mask-size: 250% 100%;
-    animation: dot-wave 2s infinite;
+    opacity: 0.03;
+    pointer-events: none;
+    mask-image: linear-gradient(to top, black 0%, transparent 72%);
+    -webkit-mask-image: linear-gradient(to top, black 0%, transparent 72%);
   }
 
   .skeleton-content {
@@ -75,16 +104,18 @@
     left: 0;
     right: 0;
     padding: 1rem;
-    background: linear-gradient(to top, rgba(0, 0, 0, 0.8) 0%, transparent 100%);
+    background: linear-gradient(
+      to top,
+      color-mix(in srgb, var(--cui-surface-0) 88%, transparent) 0%,
+      transparent 100%
+    );
   }
 
   .skeleton-title {
-    width: 80%;
-    height: 16px;
-    border-radius: 4px;
-    background: var(--cui-surface-hover);
-    margin-bottom: 0.5rem;
-    animation: pulse 1.5s ease-in-out infinite;
+    width: 78%;
+    height: 14px;
+    border-radius: var(--cui-radius-md);
+    margin-bottom: 0.55rem;
   }
 
   .skeleton-meta {
@@ -93,50 +124,20 @@
   }
 
   .skeleton-rating {
-    width: 50px;
-    height: 12px;
-    border-radius: 3px;
-    background: color-mix(in srgb, var(--cui-gold) 20%, transparent);
-    animation: pulse 1.5s ease-in-out infinite;
-    animation-delay: 0.1s;
+    width: 52px;
+    height: 11px;
+    border-radius: var(--cui-radius-md);
   }
 
   .skeleton-year {
-    width: 40px;
-    height: 12px;
-    border-radius: 3px;
-    background: color-mix(in srgb, var(--cui-primary) 15%, transparent);
-    animation: pulse 1.5s ease-in-out infinite;
-    animation-delay: 0.2s;
+    width: 42px;
+    height: 11px;
+    border-radius: var(--cui-radius-md);
   }
 
-  @keyframes dot-wave {
-    0% {
-      mask-position: 200% 0;
-      -webkit-mask-position: 200% 0;
-    }
-    100% {
-      mask-position: -50% 0;
-      -webkit-mask-position: -50% 0;
-    }
-  }
-
-  @keyframes shimmer {
-    0% {
-      background-position: 200% 0;
-    }
-    100% {
-      background-position: -200% 0;
-    }
-  }
-
-  @keyframes pulse {
-    0%,
-    100% {
-      opacity: 0.4;
-    }
-    50% {
-      opacity: 0.8;
+  @media (prefers-reduced-motion: reduce) {
+    .u079-sk {
+      animation: none;
     }
   }
 </style>

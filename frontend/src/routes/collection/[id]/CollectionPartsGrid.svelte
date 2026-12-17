@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from '$app/paths';
   import { Badge, Button } from '@media-set/core-ui';
   import { animeFly } from '$lib/animations';
   import type { DiscoveryItemDto } from '$lib/api/generated/DiscoveryItemDto';
@@ -13,15 +14,7 @@
     onAdd: (event: MouseEvent, tmdbId: number, title: string) => void;
   }
 
-  let {
-    parts,
-    loading,
-    addingIds,
-    downloadingIds,
-    failedIds,
-    onSearch,
-    onAdd,
-  }: Props = $props();
+  let { parts, loading, addingIds, downloadingIds, failedIds, onSearch, onAdd }: Props = $props();
 
   function isInLibrary(item: DiscoveryItemDto): boolean {
     return item.library !== null;
@@ -51,15 +44,15 @@
   function statusColor(status: string): string {
     switch (status) {
       case 'purple':
-        return '#a855f7';
+        return 'var(--cui-accent)';
       case 'red':
-        return '#ef4444';
+        return 'var(--cui-danger)';
       case 'green':
-        return '#22c55e';
+        return 'var(--cui-secondary)';
       case 'yellow':
-        return '#f59e0b';
+        return 'var(--cui-gold)';
       default:
-        return '#6b7280';
+        return 'var(--cui-text-tertiary)';
     }
   }
 
@@ -70,8 +63,7 @@
 
   let sortedParts = $derived.by(() => {
     return [...parts].sort(
-      (a, b) =>
-        new Date(a.release_date || 0).getTime() - new Date(b.release_date || 0).getTime(),
+      (a, b) => new Date(a.release_date || 0).getTime() - new Date(b.release_date || 0).getTime(),
     );
   });
 </script>
@@ -102,11 +94,9 @@
               ></div>
             {/if}
             <img
-              src={
-                item.poster_path
-                  ? `/api/images/w342/${item.poster_path}`
-                  : '/images/placeholder-poster.svg'
-              }
+              src={item.poster_path
+                ? `/api/images/w342/${item.poster_path}`
+                : '/images/placeholder-poster.svg'}
               alt={item.title}
               loading="lazy"
             />
@@ -126,16 +116,12 @@
             <div class="card-overlay">
               <div class="overlay-top">
                 <h3 class="card-title">
-                  <a href={`/movie/${item.tmdb_id}`}>{item.title}</a>
+                  <a href={resolve('/movie/[id]', { id: String(item.tmdb_id) })}>{item.title}</a>
                 </h3>
                 <div class="card-meta">
                   {#if item.vote_average && item.vote_average > 0}
                     <span class="meta-rating">
-                      <span
-                        class="material-icons"
-                        style="font-size:0.75rem;vertical-align:middle;color:#f59e0b"
-                        >star</span
-                      >
+                      <span class="material-icons star-icon" aria-hidden="true">star</span>
                       {item.vote_average.toFixed(1)}
                     </span>
                   {/if}
@@ -148,9 +134,12 @@
                     <button
                       type="button"
                       class="collection-search-btn"
-                      onclick={(e) => onSearch(e, item.tmdb_id!, item.title, formatYear(item.release_date))}
+                      onclick={(e) =>
+                        onSearch(e, item.tmdb_id!, item.title, formatYear(item.release_date))}
                     >
-                      <span class="material-icons" style="font-size: 14px">manage_search</span>
+                      <span class="material-icons" style="font-size: 14px" aria-hidden="true"
+                        >manage_search</span
+                      >
                       Search
                     </button>
                     {#if !isInLibrary(item)}
@@ -160,6 +149,7 @@
                         icon={addingIds.has(item.tmdb_id) ? 'sync' : 'library_add'}
                         disabled={addingIds.has(item.tmdb_id)}
                         onclick={(e: MouseEvent) => onAdd(e, item.tmdb_id!, item.title)}
+                        aria-label={`Add ${item.title} to library`}
                         title="Add to Library"
                       ></Button>
                     {/if}
@@ -185,10 +175,10 @@
     margin-bottom: 2rem;
   }
   .section-label {
-    font-family: var(--font-mono, monospace);
+    font-family: var(--cui-font-mono);
     font-size: 0.75rem;
     font-weight: 900;
-    color: var(--color-primary, #00f3ff);
+    color: var(--cui-primary);
     text-transform: uppercase;
     letter-spacing: 0.25em;
     margin-bottom: 1.5rem;
@@ -196,17 +186,22 @@
     align-items: center;
     gap: 1rem;
   }
-  .section-label:after {
+  .section-label::after {
     content: '';
     flex: 1;
     height: 1px;
-    background: linear-gradient(to right, rgba(0, 243, 255, 0.2), transparent);
+    background: linear-gradient(
+      to right,
+      color-mix(in srgb, var(--cui-primary) 24%, transparent),
+      transparent
+    );
   }
   .asset-count {
-    font-family: var(--font-mono, monospace);
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
     font-size: 0.65rem;
     font-weight: 900;
-    color: #64748b;
+    color: var(--cui-text-tertiary);
     letter-spacing: 0.1em;
   }
   .collection-cards-grid {
@@ -218,41 +213,43 @@
   }
   @media (min-width: 1400px) {
     .collection-cards-grid {
-      grid-template-columns: repeat(4, 1fr);
+      grid-template-columns: repeat(4, minmax(0, 1fr));
     }
   }
   .col-card {
     position: relative;
     aspect-ratio: 2/3;
     width: 100%;
-    transition: transform 0.4s cubic-bezier(0.25, 1, 0.5, 1);
+    transition: transform var(--cui-duration-slow) cubic-bezier(0.25, 1, 0.5, 1);
     z-index: 1;
   }
   .col-card:hover {
-    transform: scale(1.05) translateY(-5px);
+    transform: scale(1.03) translateY(-4px);
     z-index: 10;
   }
   .col-card-inner {
     position: relative;
     width: 100%;
     height: 100%;
-    border-radius: 16px;
+    border-radius: var(--cui-radius-md);
     overflow: hidden;
-    background: #0a0f1e;
-    border: 1px solid rgba(255, 255, 255, 0.05);
-    box-shadow: 0 10px 30px #0000004d;
-    transition: all 0.4s ease;
+    background: var(--cui-surface-2);
+    border: 1px solid var(--cui-glass-border);
+    box-shadow: var(--cui-shadow-glass);
+    transition:
+      border-color var(--cui-duration-base) var(--cui-ease-standard),
+      box-shadow var(--cui-duration-base) var(--cui-ease-standard);
   }
   .col-card:hover .col-card-inner {
-    border-color: #00f3ff66;
-    box-shadow: 0 20px 50px -10px #00f3ff40;
+    border-color: color-mix(in srgb, var(--cui-primary) 45%, var(--cui-glass-border));
+    box-shadow: var(--cui-shadow-glass-hover);
   }
   .col-card.owned .col-card-inner {
-    border-color: #00ff8026;
+    border-color: color-mix(in srgb, var(--cui-secondary) 22%, var(--cui-glass-border));
   }
   .col-card.owned:hover .col-card-inner {
-    border-color: #00ff8066;
-    box-shadow: 0 20px 50px -10px #00ff8033;
+    border-color: color-mix(in srgb, var(--cui-secondary) 50%, var(--cui-glass-border));
+    box-shadow: 0 20px 50px -10px color-mix(in srgb, var(--cui-secondary) 22%, transparent);
   }
   .col-card-inner img {
     width: 100%;
@@ -261,17 +258,16 @@
     transition: transform 0.6s ease;
   }
   .col-card:hover img {
-    transform: scale(1.1);
+    transform: scale(1.08);
   }
   .library-status-bar {
     position: absolute;
     top: 0;
     left: 0;
     right: 0;
-    height: 4px;
+    height: 3px;
     z-index: 3;
     overflow: visible;
-    box-shadow: 0 1px 6px #00000059;
   }
   .card-shine {
     position: absolute;
@@ -279,7 +275,7 @@
     background: linear-gradient(
       135deg,
       transparent 0%,
-      rgba(255, 255, 255, 0.05) 50%,
+      var(--cui-surface-hover) 50%,
       transparent 100%
     );
     transform: translate(-100%);
@@ -304,28 +300,32 @@
     padding: 1.25rem;
     background: linear-gradient(
       to top,
-      rgba(10, 15, 30, 0.98) 0%,
-      rgba(10, 15, 30, 0.7) 40%,
+      color-mix(in srgb, var(--cui-surface-0) 96%, transparent) 0%,
+      color-mix(in srgb, var(--cui-surface-0) 68%, transparent) 42%,
       transparent 100%
     );
     z-index: 2;
-    transition: all 0.3s ease;
+    transition: background var(--cui-duration-base) var(--cui-ease-standard);
   }
   .col-card:hover .card-overlay {
-    background: linear-gradient(to top, #0a0f1e, #0a0f1ecc 60%);
+    background: linear-gradient(
+      to top,
+      var(--cui-surface-0),
+      color-mix(in srgb, var(--cui-surface-0) 82%, transparent) 60%
+    );
   }
   .overlay-top {
     transform: translateY(0);
     transition: transform 0.4s ease;
   }
   .col-card:hover .overlay-top {
-    transform: translateY(-8px);
+    transform: translateY(-6px);
   }
   .card-title {
     margin: 0 0 0.4rem;
     font-size: 1rem;
     font-weight: 800;
-    color: #fff;
+    color: var(--cui-text-primary);
     line-height: 1.3;
     display: -webkit-box;
     -webkit-line-clamp: 2;
@@ -338,7 +338,7 @@
     text-decoration: none;
   }
   .card-title a:focus-visible {
-    outline: 2px solid var(--color-primary);
+    outline: 2px solid var(--cui-primary);
     outline-offset: 3px;
   }
   .card-meta {
@@ -346,7 +346,9 @@
     align-items: center;
     gap: 0.75rem;
     font-size: 0.8rem;
-    color: #ffffffb3;
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+    color: var(--cui-text-secondary);
     margin-bottom: 0.5rem;
   }
   .meta-rating {
@@ -354,12 +356,16 @@
     align-items: center;
     gap: 3px;
   }
+  .star-icon {
+    font-size: 0.75rem;
+    vertical-align: middle;
+    color: var(--cui-gold);
+  }
   .overlay-bottom {
     max-height: 120px;
     opacity: 1;
     overflow: visible;
     margin-top: 0.5rem;
-    transition: all 0.4s ease;
   }
   .card-actions {
     display: flex;
@@ -373,24 +379,29 @@
     align-items: center;
     justify-content: center;
     gap: 0.35rem;
+    min-height: 34px;
     padding: 0.45rem 0.8rem;
-    font-family: var(--font-mono, monospace);
+    font-family: var(--cui-font-mono);
     font-size: 0.65rem;
     font-weight: 800;
     letter-spacing: 0.08em;
     text-transform: uppercase;
-    color: #00f3ff;
-    background: #0a1018b8;
-    border: 1px solid rgba(0, 243, 255, 0.45);
-    border-radius: 8px;
+    color: var(--cui-primary);
+    background: var(--cui-glass-heavy);
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 45%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-control, 8px);
     cursor: pointer;
     pointer-events: auto;
-    transition: all 0.2s ease;
+    transition:
+      color var(--cui-duration-fast) var(--cui-ease-standard),
+      border-color var(--cui-duration-fast) var(--cui-ease-standard),
+      box-shadow var(--cui-duration-fast) var(--cui-ease-standard);
   }
-  .collection-search-btn:hover {
-    color: #fff;
-    border-color: #fff;
-    box-shadow: 0 0 16px #00f3ff59;
+  .collection-search-btn:hover,
+  .collection-search-btn:focus-visible {
+    color: var(--cui-text-primary);
+    border-color: var(--cui-primary);
+    box-shadow: var(--cui-glow-primary);
   }
   .collection-search-btn:active {
     transform: translateY(1px);
@@ -400,8 +411,9 @@
   }
   .card-skeleton {
     aspect-ratio: 2/3;
-    border-radius: 16px;
-    background: #ffffff08;
+    border-radius: var(--cui-radius-md);
+    background: var(--cui-surface-hover);
+    border: 1px solid var(--cui-glass-border);
     animation: shimmer 2s infinite linear;
   }
   @keyframes shimmer {

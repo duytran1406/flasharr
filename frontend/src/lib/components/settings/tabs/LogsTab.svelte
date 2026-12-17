@@ -1,3 +1,5 @@
+<!-- Lucian UX/UI Prompt #472 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#472 -->
+<!-- Lucian UX/UI Prompt #166 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#166 -->
 <script lang="ts">
   import { onMount } from 'svelte';
   import { Badge, Button } from '@media-set/core-ui';
@@ -52,6 +54,10 @@
   let storageError = $state('');
   let lastRefreshedAt = $state('');
   let clearedAfterMs = $state<number | null>(null);
+  let storageMounted = $state(false);
+  let activeSegmentByKey = $state<Record<string, 'used' | 'avail' | null>>({});
+
+  const errorsOnly = $derived(levelFilter === 'ERROR');
 
   const visibleEntries = $derived.by(() => {
     const minRank = levelFilter === 'ALL' ? 0 : (LEVEL_RANK[levelFilter] ?? 0);
@@ -74,7 +80,7 @@
   });
 
   function formatUtcTimestamp(timestampMs: number): string {
-    if (!Number.isFinite(timestampMs) || timestampMs <= 0) return '—';
+    if (!Number.isFinite(timestampMs) || timestampMs <= 0) return '--';
     const iso = new Date(timestampMs).toISOString();
     return `${iso.slice(11, 23)}Z`;
   }
@@ -106,6 +112,9 @@
     try {
       storagePaths = await api.get<StoragePathInfo[]>('/api/system/storage');
       storageError = '';
+      requestAnimationFrame(() => {
+        storageMounted = true;
+      });
     } catch (err) {
       storageError =
         err instanceof ApiError
@@ -156,6 +165,15 @@
     return 'healthy';
   }
 
+  function toggleErrorsOnly(): void {
+    void selectLevel(errorsOnly ? 'ALL' : 'ERROR');
+  }
+
+  function setSegmentFocus(tileKey: string, seg: 'used' | 'avail' | null): void {
+    if ((activeSegmentByKey[tileKey] ?? null) === seg) return;
+    activeSegmentByKey = { ...activeSegmentByKey, [tileKey]: seg };
+  }
+
   function rootIcon(key: string): string {
     if (key === 'movies_root') return 'movie';
     if (key === 'series_root') return 'live_tv';
@@ -183,10 +201,17 @@
       </div>
     {:else}
       <div class="storage-grid">
-        {#each storagePaths as item (item.key)}
+        {#each storagePaths as item, tileIdx (item.key)}
           {@const pct = usedPercent(item)}
+          {@const availPct = item.configured && item.total_bytes > 0 ? Math.max(0, 100 - pct) : 0}
           {@const tone = meterTone(pct)}
-          <article class="bento-card storage-tile" aria-label={`${item.label} storage`}>
+          {@const hl = activeSegmentByKey[item.key] ?? null}
+          <article
+            class="bento-card storage-tile ux u472"
+            class:is-in={storageMounted}
+            class:is-hl={hl !== null}
+            aria-label={`${item.label} storage`}
+          >
             <div class="storage-tile-head">
               <div class="storage-title">
                 <span class="material-icons" aria-hidden="true">{rootIcon(item.key)}</span>
@@ -206,9 +231,28 @@
               {/if}
             </div>
 
-            <p class="storage-path" title={item.configured ? item.path : 'Not configured'}>
-              {item.configured ? item.path : 'Not configured in Library settings'}
-            </p>
+            <div class="storage-meta-row">
+              <p class="storage-path" title={item.configured ? item.path : 'Not configured'}>
+                {item.configured ? item.path : 'Not configured in Library settings'}
+              </p>
+              {#if item.configured && item.total_bytes > 0}
+                <div class="u472-sw">
+                  <p class="u472-us">
+                    <b>{pct}%</b> USED
+                  </p>
+                  <p class="u472-si" aria-hidden="true">
+                    <i class={hl === 'avail' ? 'dot-avail' : `dot-${tone}`}></i>
+                    <span>{hl === 'avail' ? 'AVAIL' : 'USED'}</span>
+                    <b>
+                      {hl === 'avail'
+                        ? formatBytes(item.available_bytes, byteStyles.disk)
+                        : formatBytes(usedBytes(item), byteStyles.disk)}
+                    </b>
+                    <em>· {hl === 'avail' ? availPct : pct}%</em>
+                  </p>
+                </div>
+              {/if}
+            </div>
             {#if item.configured && !item.exists && item.resolved_path}
               <p class="storage-ancestor" title={item.resolved_path}>
                 via {item.resolved_path}
@@ -216,27 +260,71 @@
             {/if}
 
             <div
-              class="storage-bar"
+              class="storage-bar u472-bar"
               role="progressbar"
               aria-label={`${item.label} disk usage`}
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={pct}
+              onpointerleave={() => setSegmentFocus(item.key, null)}
             >
-              <span class={`storage-bar-fill ${tone}`} style={`width:${pct}%`}></span>
+              <span
+                class={`u472-s storage-bar-fill ${tone}`}
+                class:is-on={hl === 'used'}
+                style={`--u472-i:${tileIdx};--u472-w:${pct}%`}
+                onpointerenter={() => {
+                  if (item.configured && item.total_bytes > 0) setSegmentFocus(item.key, 'used');
+                }}
+              ></span>
+              <span
+                class="u472-s u472-s-avail"
+                class:is-on={hl === 'avail'}
+                data-k="f"
+                style={`--u472-i:${tileIdx + 1}`}
+                onpointerenter={() => {
+                  if (item.configured && item.total_bytes > 0) setSegmentFocus(item.key, 'avail');
+                }}
+              ></span>
             </div>
 
             <div class="storage-stats">
               {#if item.configured && item.total_bytes > 0}
-                <span><b>{formatBytes(item.available_bytes, byteStyles.disk)}</b> AVAIL</span>
-                <span
-                  >{formatBytes(usedBytes(item), byteStyles.disk)} / {formatBytes(
-                    item.total_bytes,
-                    byteStyles.disk,
-                  )} ({pct}%)</span
-                >
+                <ul class="u472-lg" aria-label={`${item.label} breakdown`}>
+                  <li>
+                    <button
+                      type="button"
+                      class:is-on={hl === 'used'}
+                      onpointerenter={() => setSegmentFocus(item.key, 'used')}
+                      onpointerleave={() => setSegmentFocus(item.key, null)}
+                      onfocus={() => setSegmentFocus(item.key, 'used')}
+                      onblur={() => setSegmentFocus(item.key, null)}
+                      onclick={() => setSegmentFocus(item.key, hl === 'used' ? null : 'used')}
+                    >
+                      <i class={`dot-${tone}`}></i>
+                      <span>USED <b>{formatBytes(usedBytes(item), byteStyles.disk)}</b></span>
+                    </button>
+                  </li>
+                  <li>
+                    <button
+                      type="button"
+                      class="u472-free"
+                      class:is-on={hl === 'avail'}
+                      onpointerenter={() => setSegmentFocus(item.key, 'avail')}
+                      onpointerleave={() => setSegmentFocus(item.key, null)}
+                      onfocus={() => setSegmentFocus(item.key, 'avail')}
+                      onblur={() => setSegmentFocus(item.key, null)}
+                      onclick={() => setSegmentFocus(item.key, hl === 'avail' ? null : 'avail')}
+                    >
+                      <i class="dot-avail"></i>
+                      <span><b>{formatBytes(item.available_bytes, byteStyles.disk)}</b> AVAIL</span>
+                    </button>
+                  </li>
+                </ul>
+                <span class="storage-total-cap">
+                  / {formatBytes(item.total_bytes, byteStyles.disk)} ({pct}%)
+                </span>
               {:else}
-                <span>—</span>
+                <span>n/a</span>
                 <span>0%</span>
               {/if}
             </div>
@@ -255,6 +343,16 @@
       </div>
 
       <div class="log-controls">
+        <button
+          type="button"
+          class="u166-filter"
+          aria-pressed={errorsOnly}
+          onclick={toggleErrorsOnly}
+        >
+          <span class="material-icons" aria-hidden="true">error_outline</span>
+          Errors only
+        </button>
+
         <div class="level-group" role="group" aria-label="Minimum log severity">
           {#each LEVEL_OPTIONS as opt (opt)}
             <button
@@ -337,9 +435,12 @@
 
     <footer class="log-footer">
       <span class="status-indicator" aria-hidden="true"></span>
+      <span class="u166-status" aria-live="polite">
+        Showing {visibleEntries.length}
+        {visibleEntries.length === 1 ? 'line' : 'lines'}
+      </span>
       <span>
-        Ring buffer (1,000 max) · {visibleEntries.length} shown · Last refreshed {lastRefreshedAt ||
-          '—'} · Manual refresh
+        · Ring buffer (1,000 max) · Last refreshed {lastRefreshedAt || 'pending'} · Manual refresh
       </span>
     </footer>
   </section>
@@ -400,6 +501,14 @@
     letter-spacing: 0.1em;
   }
 
+  .storage-meta-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--cui-space-xs);
+    min-width: 0;
+  }
+
   .storage-path,
   .storage-ancestor {
     margin: 0;
@@ -410,6 +519,8 @@
   }
 
   .storage-path {
+    flex: 1;
+    min-width: 0;
     color: var(--cui-text-secondary);
   }
 
@@ -418,43 +529,223 @@
     font-size: 0.66rem;
   }
 
-  .storage-bar {
-    width: 100%;
-    height: 6px;
-    background: var(--cui-surface-hover);
+  .u472-sw {
+    display: grid;
+    justify-items: end;
+    align-items: center;
+    height: 18px;
     overflow: hidden;
+    flex-shrink: 0;
   }
 
-  .storage-bar-fill {
-    display: block;
-    height: 100%;
-    transition: width var(--cui-duration-base) var(--cui-ease-out);
+  .u472-sw > p {
+    grid-area: 1 / 1;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin: 0;
+    font: 700 0.68rem/1 var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+    color: var(--cui-text-secondary);
+    white-space: nowrap;
+    transition:
+      opacity 0.22s var(--cui-ease-standard),
+      transform 0.45s cubic-bezier(0.34, 1.5, 0.5, 1);
   }
 
-  .storage-bar-fill.healthy {
+  .u472-sw b {
+    color: var(--cui-text-primary);
+  }
+
+  .u472-si {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+
+  .u472-si em {
+    font-style: normal;
+    color: var(--cui-text-tertiary);
+  }
+
+  .u472.is-hl .u472-us {
+    opacity: 0;
+    transform: translateY(-12px);
+  }
+
+  .u472.is-hl .u472-si {
+    opacity: 1;
+    transform: none;
+  }
+
+  .u472-si i,
+  .u472-lg i {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .dot-healthy {
     background: var(--cui-primary);
-    box-shadow: var(--cui-glow-primary);
   }
 
-  .storage-bar-fill.elevated {
+  .dot-elevated {
     background: var(--cui-gold);
   }
 
-  .storage-bar-fill.critical {
+  .dot-critical {
     background: var(--cui-danger);
+  }
+
+  .dot-avail {
+    background: transparent;
+    box-shadow: inset 0 0 0 1.5px var(--cui-text-tertiary);
+  }
+
+  .u472-bar {
+    position: relative;
+    display: flex;
+    gap: 2px;
+    width: 100%;
+    height: 18px;
+    background: transparent;
+    overflow: visible;
+  }
+
+  .u472-s {
+    position: relative;
+    flex: none;
+    width: 0;
+    height: 100%;
+    min-width: 0;
+    background: transparent !important;
+    box-shadow: none !important;
+    transition:
+      width 0.95s cubic-bezier(0.22, 0.9, 0.24, 1),
+      opacity 0.3s var(--cui-ease-standard);
+    transition-delay: calc(var(--u472-i, 0) * 90ms + 80ms), 0s;
+  }
+
+  .u472.is-in .u472-s {
+    width: var(--u472-w, 0%);
+  }
+
+  .u472-s[data-k='f'] {
+    flex: 1;
+    width: auto;
+  }
+
+  .u472-s::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 8px;
+    margin-top: -4px;
+    background: var(--u472-c, var(--cui-primary));
+    transition:
+      height 0.45s cubic-bezier(0.34, 1.8, 0.5, 1),
+      margin-top 0.45s cubic-bezier(0.34, 1.8, 0.5, 1);
+  }
+
+  .storage-bar-fill.healthy {
+    --u472-c: var(--cui-primary);
+  }
+
+  .storage-bar-fill.elevated {
+    --u472-c: var(--cui-gold);
+  }
+
+  .storage-bar-fill.critical {
+    --u472-c: var(--cui-danger);
+  }
+
+  .u472-s-avail {
+    --u472-c: color-mix(in srgb, var(--cui-text-tertiary) 22%, var(--cui-surface-0));
+  }
+
+  .u472.is-hl .u472-s {
+    opacity: 0.38;
+  }
+
+  .u472.is-hl .u472-s.is-on {
+    opacity: 1;
+  }
+
+  .u472-s.is-on::before {
+    height: 15px;
+    margin-top: -7.5px;
   }
 
   .storage-stats {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: var(--cui-space-xs);
     color: var(--cui-text-tertiary);
     font: 600 0.68rem/1 var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
   }
 
   .storage-stats b {
     color: var(--cui-primary);
+  }
+
+  .u472-lg {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .u472-lg button {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 26px;
+    padding: 0 6px;
+    border: 1px solid transparent;
+    border-radius: var(--cui-radius-control, 6px);
+    background: transparent;
+    color: var(--cui-text-secondary);
+    font: 600 0.66rem/1 var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    transition:
+      background-color 0.2s var(--cui-ease-standard),
+      color 0.2s var(--cui-ease-standard),
+      border-color 0.2s var(--cui-ease-standard);
+  }
+
+  .u472-lg button:hover,
+  .u472-lg button.is-on {
+    background: var(--cui-surface-hover);
+    border-color: var(--cui-glass-border);
+    color: var(--cui-text-primary);
+  }
+
+  .u472-lg button:focus-visible {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 1px;
+  }
+
+  .u472-lg i {
+    transition: transform 0.4s cubic-bezier(0.34, 1.8, 0.5, 1);
+  }
+
+  .u472-lg button.is-on i {
+    transform: scale(1.35);
+  }
+
+  .storage-total-cap {
+    margin-left: auto;
+    white-space: nowrap;
   }
 
   .diag-error {
@@ -490,6 +781,12 @@
     flex-wrap: wrap;
     justify-content: space-between;
     gap: var(--cui-space-sm);
+    border-left: none;
+    background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--cui-primary) 10%, transparent),
+      transparent 75%
+    );
   }
 
   .log-heading {
@@ -510,6 +807,52 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--cui-space-sm);
+  }
+
+  .u166-filter {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 38px;
+    padding: 0 0.65rem;
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control, 6px);
+    background: var(--cui-surface-0);
+    color: var(--cui-text-secondary);
+    font: 700 0.68rem/1 var(--cui-font-mono);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition:
+      background 0.2s var(--cui-ease-standard),
+      border-color 0.2s var(--cui-ease-standard),
+      color 0.2s var(--cui-ease-standard),
+      transform 0.25s var(--cui-ease-standard);
+  }
+
+  .u166-filter .material-icons {
+    font-size: 0.92rem;
+    color: var(--cui-danger);
+  }
+
+  .u166-filter:hover {
+    border-color: color-mix(in srgb, var(--cui-danger) 45%, var(--cui-glass-border));
+    color: var(--cui-text-primary);
+  }
+
+  .u166-filter[aria-pressed='true'] {
+    background: color-mix(in srgb, var(--cui-danger) 16%, var(--cui-surface-0));
+    border-color: var(--cui-danger);
+    color: var(--cui-danger);
+  }
+
+  .u166-filter:active {
+    transform: scale(0.97);
+  }
+
+  .u166-filter:focus-visible {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 2px;
   }
 
   .level-group {
@@ -581,8 +924,8 @@
 
   .clear-btn {
     display: grid;
-    width: 38px;
-    height: 38px;
+    width: var(--cui-touch-min);
+    height: var(--cui-touch-min);
     place-items: center;
     border: 1px solid var(--cui-glass-border);
     background: var(--cui-surface-0);
@@ -630,6 +973,18 @@
     gap: var(--cui-space-xs);
     padding: 3px var(--cui-space-xs);
     border-bottom: 1px solid color-mix(in srgb, var(--cui-text-tertiary) 10%, transparent);
+    animation: u166-line 0.35s var(--cui-ease-standard);
+  }
+
+  @keyframes u166-line {
+    from {
+      transform: translateY(10px);
+      opacity: 0;
+    }
+    to {
+      transform: translateY(0);
+      opacity: 1;
+    }
   }
 
   .log-row:hover {
@@ -709,6 +1064,25 @@
     border-radius: var(--cui-radius-full);
     background: var(--cui-primary);
     box-shadow: var(--cui-glow-primary);
+  }
+
+  .u166-status {
+    color: var(--cui-text-primary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .u472-sw > p,
+    .u472-s,
+    .u472-s::before,
+    .u472-lg button,
+    .u472-lg i,
+    .u166-filter {
+      transition: none;
+    }
+    .log-row {
+      animation: none;
+    }
   }
 
   @media (max-width: 900px) {

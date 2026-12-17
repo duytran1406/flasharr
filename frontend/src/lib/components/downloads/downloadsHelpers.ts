@@ -6,7 +6,12 @@
  * downloads page node (nodes/7). The file name is not attested anywhere;
  * it was chosen during the recovery.
  */
-import type { BatchSummary, DisplayRowRef, DownloadState, DownloadTask } from '$lib/stores/downloads.svelte';
+import type {
+  BatchSummary,
+  DisplayRowRef,
+  DownloadState,
+  DownloadTask,
+} from '$lib/stores/downloads.svelte';
 import { aggregateQueueSource } from './mediaQueue';
 
 /** Status priority for urgency-based sorting (lower = more urgent). */
@@ -81,11 +86,12 @@ export interface ContextMenuPosition {
 }
 
 export function getStateColor(state: string): string {
-  if (state === 'COMPLETED') return '#00ffa3';
-  if (state === 'FAILED') return '#FF5252';
-  if (state === 'DOWNLOADING' || state === 'EXTRACTING' || state === 'STARTING') return '#00f3ff';
-  if (state === 'QUEUED' || state === 'WAITING') return '#ffd700';
-  return '#64748b'; // paused/other
+  if (state === 'COMPLETED') return 'var(--cui-secondary)';
+  if (state === 'FAILED') return 'var(--cui-danger)';
+  if (state === 'DOWNLOADING' || state === 'EXTRACTING' || state === 'STARTING')
+    return 'var(--cui-primary)';
+  if (state === 'QUEUED' || state === 'WAITING') return 'var(--cui-gold)';
+  return 'var(--cui-text-tertiary)';
 }
 
 export function getStateIcon(state: string): string {
@@ -114,7 +120,9 @@ export function normalizeSource(source: string | null | undefined): string {
   return s;
 }
 
-export function taskSource(task: Pick<DownloadTask, 'download_source' | 'external_provider' | 'host'>): string {
+export function taskSource(
+  task: Pick<DownloadTask, 'download_source' | 'external_provider' | 'host'>,
+): string {
   return normalizeSource(task.download_source || task.external_provider || task.host);
 }
 
@@ -143,7 +151,10 @@ export function isActiveState(state: string): boolean {
 }
 
 /** `direct` covers the non-torrent Flasharr sources (Fshare and TorBox). */
-export function matchesSourceFilter(filter: SourceFilter, source: string | null | undefined): boolean {
+export function matchesSourceFilter(
+  filter: SourceFilter,
+  source: string | null | undefined,
+): boolean {
   if (filter === 'ALL') return true;
   const s = normalizeSource(source);
   if (filter === 'direct') return s === 'fshare' || s === 'torbox';
@@ -157,10 +168,7 @@ export function parseSourceFilter(value: string | null | undefined): SourceFilte
   return v === 'all' ? 'ALL' : (v as SourceFilter);
 }
 
-export function countSources(
-  downloads: DownloadTask[],
-  batches: BatchSummary[]
-): SourceCounts {
+export function countSources(downloads: DownloadTask[], batches: BatchSummary[]): SourceCounts {
   const counts: SourceCounts = { all: 0, fshare: 0, torrent: 0, torbox: 0 };
   for (const task of downloads) {
     const s = taskSource(task);
@@ -187,10 +195,13 @@ export function filterStandaloneDownloads(
   sortDir: SortDirection,
 ): DownloadTask[] {
   let list = downloads;
-  if (sourceFilter !== 'ALL') list = list.filter((task) => matchesSourceFilter(sourceFilter, taskSource(task)));
+  if (sourceFilter !== 'ALL')
+    list = list.filter((task) => matchesSourceFilter(sourceFilter, taskSource(task)));
   if (query.trim()) {
     const q = query.toLowerCase();
-    list = list.filter((task) => task.filename.toLowerCase().includes(q) || task.id.toLowerCase().includes(q));
+    list = list.filter(
+      (task) => task.filename.toLowerCase().includes(q) || task.id.toLowerCase().includes(q),
+    );
   }
 
   if (sortBy === 'status') {
@@ -202,19 +213,27 @@ export function filterStandaloneDownloads(
   }
   if (sortBy === 'filename') {
     return [...list].sort((a, b) => {
-      const result = a.filename.localeCompare(b.filename, undefined, { numeric: true, sensitivity: 'base' });
+      const result = a.filename.localeCompare(b.filename, undefined, {
+        numeric: true,
+        sensitivity: 'base',
+      });
       return sortDir === 'asc' ? result : -result;
     });
   }
   if (sortBy === 'progress') {
-    return [...list].sort((a, b) => (sortDir === 'asc' ? a.progress - b.progress : b.progress - a.progress));
+    return [...list].sort((a, b) =>
+      sortDir === 'asc' ? a.progress - b.progress : b.progress - a.progress,
+    );
   }
   if (sortBy === 'size') {
     return [...list].sort((a, b) => (sortDir === 'asc' ? a.size - b.size : b.size - a.size));
   }
   if ((sortBy as string) === 'source') {
     return [...list].sort((a, b) => {
-      const result = taskSource(a).localeCompare(taskSource(b), undefined, { numeric: true, sensitivity: 'base' });
+      const result = taskSource(a).localeCompare(taskSource(b), undefined, {
+        numeric: true,
+        sensitivity: 'base',
+      });
       return sortDir === 'asc' ? result : -result;
     });
   }
@@ -256,7 +275,11 @@ export function buildBatchGroups(
   return { groups };
 }
 
-export function filterBatchGroups(groups: BatchGroup[], query: string, statusFilter: StatusFilter): BatchGroup[] {
+export function filterBatchGroups(
+  groups: BatchGroup[],
+  query: string,
+  statusFilter: StatusFilter,
+): BatchGroup[] {
   let list = groups;
   if (query.trim()) {
     const q = query.toLowerCase();
@@ -265,7 +288,8 @@ export function filterBatchGroups(groups: BatchGroup[], query: string, statusFil
   if (statusFilter === 'ALL') return list;
   return list.filter((group) => {
     if (statusFilter === 'DOWNLOADING') return group.activeCount > 0;
-    if (statusFilter === 'PAUSED') return group.pausedCount > 0 && group.completedCount < group.totalItems;
+    if (statusFilter === 'PAUSED')
+      return group.pausedCount > 0 && group.completedCount < group.totalItems;
     if (statusFilter === 'COMPLETED') return group.completedCount > 0;
     if (statusFilter === 'FAILED') return group.failedCount > 0;
     if (statusFilter === 'QUEUED') return group.queuedCount > 0;
@@ -280,10 +304,12 @@ export function filterBatchGroups(groups: BatchGroup[], query: string, statusFil
 export function buildDisplayRows(
   rowOrder: DisplayRowRef[],
   groups: BatchGroup[],
-  downloads: DownloadTask[]
+  downloads: DownloadTask[],
 ): DisplayRow[] {
   const groupsById = new Map(groups.map((group) => [group.batchId, group]));
-  const standaloneById = new Map(downloads.filter((task) => !task.batch_id).map((task) => [task.id, task]));
+  const standaloneById = new Map(
+    downloads.filter((task) => !task.batch_id).map((task) => [task.id, task]),
+  );
 
   const ordered = rowOrder
     .map((ref): DisplayRow | null => {
@@ -328,7 +354,11 @@ export function getBatchStatus(group: BatchCounts): BatchStatus {
     return { state: 'MIXED', color: getStateColor(primary), icon: getStateIcon(primary) };
   }
 
-  const single = (state: string): BatchStatus => ({ state, color: getStateColor(state), icon: getStateIcon(state) });
+  const single = (state: string): BatchStatus => ({
+    state,
+    color: getStateColor(state),
+    icon: getStateIcon(state),
+  });
   if (group.failedCount > 0) return single('FAILED');
   if (group.activeCount > 0) return single('DOWNLOADING');
   if (group.pausedCount > 0 && group.completedCount < group.totalItems) return single('PAUSED');

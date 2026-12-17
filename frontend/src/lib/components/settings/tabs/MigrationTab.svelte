@@ -1,3 +1,5 @@
+<!-- Lucian UX/UI Prompt #015 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#015 -->
+<!-- Lucian UX/UI Prompt #433 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#433 -->
 <script lang="ts" module>
   import { post } from '$lib/api/client';
   import { ApiError } from '$lib/api/errors';
@@ -294,6 +296,7 @@
 
 <script lang="ts">
   import { Badge, Button } from '@media-set/core-ui';
+  import MigrationSourceKindRadio from '$lib/components/settings/MigrationSourceKindRadio.svelte';
   import { toasts } from '$lib/stores/toasts';
 
   // ── Card 1: 1-Click Legacy Sonarr / Radarr Migration State ──
@@ -476,28 +479,18 @@
     </div>
 
     <div class="card-body">
-      <!-- Source Kind Selector -->
+      <!-- Source Kind Selector (Lucian #015 spring-sliding radio cards) -->
       <div class="field-group">
         <span class="field-label" id="arr-kind-label">
           <span class="material-icons" aria-hidden="true">dns</span>SOURCE APPLICATION
         </span>
-        <div class="segmented-grid kind-grid" role="radiogroup" aria-labelledby="arr-kind-label">
-          {#each ARR_KIND_OPTIONS as option (option.value)}
-            {@const selected = arrKind === option.value}
-            <button
-              type="button"
-              class="segment-btn"
-              class:selected
-              role="radio"
-              aria-checked={selected}
-              disabled={previewing || executing}
-              onclick={() => selectArrKind(option.value)}
-            >
-              <span class="material-icons" aria-hidden="true">{option.icon}</span>
-              <span>{option.label}</span>
-            </button>
-          {/each}
-        </div>
+        <MigrationSourceKindRadio
+          options={ARR_KIND_OPTIONS}
+          value={arrKind}
+          disabled={previewing || executing}
+          labelId="arr-kind-label"
+          onSelect={selectArrKind}
+        />
       </div>
 
       <!-- Connection Inputs -->
@@ -553,14 +546,18 @@
         </div>
       </div>
 
-      <!-- Monitored Only Toggle -->
-      <label class="toggle-row" for="arr-monitored-only">
+      <!-- Monitored Only Toggle (Lucian #433 animated stroke-draw checkbox) -->
+      <label class="toggle-row u433-row" for="arr-monitored-only">
         <input
           id="arr-monitored-only"
+          class="u433-in"
           type="checkbox"
           bind:checked={monitoredOnly}
           disabled={previewing || executing}
         />
+        <span class="u433-cb" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="m5.5 12.5 4 4 9-9.5" /></svg>
+        </span>
         <span class="toggle-copy">
           <span class="toggle-title">Import monitored titles only</span>
           <span class="toggle-hint">
@@ -572,7 +569,7 @@
       <!-- Container Path Mappings Editor -->
       <div class="mappings-box">
         <div class="mappings-header">
-          <div>
+          <div class="mappings-heading-copy">
             <span class="field-label">
               <span class="material-icons" aria-hidden="true">alt_route</span>CONTAINER PATH
               MAPPINGS
@@ -583,15 +580,17 @@
               <code>{activeKindMeta.exampleTo}</code>).
             </p>
           </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            icon="add"
-            disabled={previewing || executing}
-            onclick={() => addPathMappingRow()}
-          >
-            Add Row
-          </Button>
+          <div class="mappings-add-wrap">
+            <Button
+              variant="ghost"
+              size="sm"
+              icon="add"
+              disabled={previewing || executing}
+              onclick={() => addPathMappingRow()}
+            >
+              Add Row
+            </Button>
+          </div>
         </div>
 
         <div class="mapping-rows">
@@ -902,7 +901,7 @@
             {#if scanResult.unmatched_files.length === 0}
               <p class="unmatched-clean">
                 <span class="material-icons" aria-hidden="true">verified</span>
-                0 unmatched files — every candidate video file on disk resolved cleanly.
+                0 unmatched files. Every candidate video file on disk resolved cleanly.
               </p>
             {:else}
               <button
@@ -984,6 +983,16 @@
     flex-direction: column;
     min-width: 0;
     background: var(--cui-glass);
+    border-color: color-mix(in srgb, var(--cui-primary) 24%, var(--cui-glass-border));
+  }
+
+  .migration-card .bento-head {
+    border-left: none;
+    background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--cui-primary) 10%, transparent),
+      transparent 75%
+    );
   }
 
   .migration-card .bento-head h2 {
@@ -1015,8 +1024,8 @@
     background-size: 8px 8px;
     opacity: 0.035;
     pointer-events: none;
-    mask-image: linear-gradient(to left, black 0%, transparent 70%);
-    -webkit-mask-image: linear-gradient(to left, black 0%, transparent 70%);
+    mask-image: linear-gradient(to left, var(--cui-surface-0) 0%, transparent 70%);
+    -webkit-mask-image: linear-gradient(to left, var(--cui-surface-0) 0%, transparent 70%);
   }
 
   .accent-halftone {
@@ -1164,10 +1173,6 @@
     gap: var(--cui-space-xs);
   }
 
-  .kind-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .scope-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
@@ -1242,22 +1247,111 @@
   }
 
   .toggle-row {
+    position: relative;
     display: flex;
     align-items: flex-start;
-    gap: 0.65rem;
+    gap: 0.7rem;
     min-height: var(--cui-touch-min);
     padding: 0.65rem 0.75rem;
     border: 1px solid var(--cui-glass-border);
     background: color-mix(in srgb, var(--cui-surface-2) 70%, transparent);
     cursor: pointer;
+    user-select: none;
   }
 
-  .toggle-row input[type='checkbox'] {
-    width: 18px;
-    height: 18px;
-    margin-top: 2px;
-    accent-color: var(--cui-primary);
-    cursor: pointer;
+  .u433-in {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .u433-cb {
+    position: relative;
+    flex: none;
+    width: 22px;
+    height: 22px;
+    margin-top: 1px;
+    display: grid;
+    place-items: center;
+    border-radius: var(--cui-radius-control, 6px);
+    background: var(--cui-input-bg);
+    color: var(--cui-surface-0);
+    box-shadow: inset 0 0 0 1.75px
+      color-mix(in srgb, var(--cui-primary) 38%, var(--cui-glass-border));
+    transition:
+      background-color 0.2s var(--cui-ease-standard),
+      box-shadow 0.2s var(--cui-ease-standard),
+      transform 0.1s var(--cui-ease-standard);
+  }
+
+  .u433-row:hover .u433-cb {
+    box-shadow: inset 0 0 0 1.75px
+      color-mix(in srgb, var(--cui-primary) 70%, var(--cui-glass-border));
+  }
+
+  .u433-row:active .u433-cb {
+    transform: scale(0.88);
+  }
+
+  .u433-cb svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .u433-cb path {
+    stroke-dasharray: 22;
+    stroke-dashoffset: 22;
+    transition: stroke-dashoffset 0.12s var(--cui-ease-standard);
+  }
+
+  .u433-in:checked + .u433-cb {
+    background: var(--cui-primary);
+    box-shadow: inset 0 0 0 1.75px var(--cui-primary);
+    animation: u433-bounce 0.5s cubic-bezier(0.3, 1.6, 0.5, 1);
+  }
+
+  .u433-in:checked + .u433-cb path {
+    stroke-dashoffset: 0;
+    transition: stroke-dashoffset 0.32s var(--cui-ease-standard) 0.08s;
+  }
+
+  .u433-in:focus-visible + .u433-cb {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 3px;
+  }
+
+  .u433-in:disabled + .u433-cb {
+    opacity: 0.45;
+  }
+
+  @keyframes u433-bounce {
+    0% {
+      transform: scale(0.8);
+    }
+    45% {
+      transform: scale(1.14);
+    }
+    100% {
+      transform: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .u433-cb,
+    .u433-cb path {
+      transition: none;
+    }
+    .u433-in:checked + .u433-cb {
+      animation: none;
+    }
   }
 
   .toggle-copy {
@@ -1292,6 +1386,15 @@
     align-items: flex-start;
     justify-content: space-between;
     gap: var(--cui-space-sm);
+  }
+
+  .mappings-heading-copy {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .mappings-add-wrap {
+    flex-shrink: 0;
   }
 
   .mapping-rows {
@@ -1606,7 +1709,6 @@
 
   @media (max-width: 680px) {
     .two-col-fields,
-    .kind-grid,
     .scope-grid {
       grid-template-columns: 1fr;
     }

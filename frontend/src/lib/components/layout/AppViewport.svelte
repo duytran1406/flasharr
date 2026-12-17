@@ -91,7 +91,7 @@
           </Button>
         </div>
       {/if}
-      <div style="margin-right: 1.5rem;">
+      <div class="status-wrap">
         <StatusChecker />
       </div>
       <div class="stat-pill" title="Current Speed">
@@ -115,8 +115,25 @@
 <style>
   .header-left,
   .header-right {
+    position: relative;
+    z-index: 1;
     display: flex;
     align-items: center;
+  }
+
+  .header-left {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .header-right {
+    gap: var(--cui-space-xs);
+    flex-shrink: 0;
+  }
+
+  .header-slot {
+    flex: 1;
+    min-width: 0;
   }
 
   .main-viewport {
@@ -137,6 +154,8 @@
     padding: 0 var(--cui-space-md);
     flex-shrink: 0;
     background: var(--cui-glass-heavy);
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
     border-bottom: 1px solid var(--cui-glass-border);
     z-index: var(--cui-z-sticky);
     position: sticky;
@@ -186,11 +205,14 @@
 
   .mobile-brand-name {
     font-family: var(--cui-font-heading);
-    font-size: 0.78rem;
-    font-weight: 900;
-    letter-spacing: 0.22em;
+    font-size: 0.82rem;
+    font-weight: 800;
+    letter-spacing: 0.16em;
     text-transform: uppercase;
-    color: var(--cui-text-primary);
+    background: linear-gradient(135deg, var(--cui-text-primary) 0%, var(--cui-primary) 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
   }
 
   .mobile-header-right {
@@ -234,6 +256,21 @@
 
   .desktop-header {
     display: flex;
+    background: var(--cui-glass-heavy);
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
+  }
+
+  .desktop-header::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
+    background-size: 8px 8px;
+    opacity: 0.025;
+    pointer-events: none;
+    mask-image: linear-gradient(to left, black 0%, transparent 65%);
+    -webkit-mask-image: linear-gradient(to left, black 0%, transparent 65%);
   }
 
   .transition-wrapper {
@@ -244,7 +281,13 @@
   }
 
   .add-dl-wrap {
-    margin-right: 1.5rem;
+    margin-right: var(--cui-space-xs);
+    display: flex;
+    align-items: center;
+  }
+
+  .status-wrap {
+    margin-right: var(--cui-space-xs);
     display: flex;
     align-items: center;
   }
@@ -287,11 +330,11 @@
 
   :global(.connection-status .status-text) {
     font-family: var(--cui-font-mono) !important;
-    color: var(--cui-success) !important;
+    color: var(--cui-secondary) !important;
   }
 
   :global(.connection-status.disconnected) {
-    background: rgba(255, 82, 82, 0.05) !important;
+    background: color-mix(in srgb, var(--cui-danger) 6%, transparent) !important;
     border-color: var(--cui-danger) !important;
   }
 

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, Modal } from '@media-set/core-ui';
+  import { Badge, Button, Modal } from '@media-set/core-ui';
   import { libraryWrite } from '$lib/stores/library-write.svelte';
   import type { LibraryKindDto } from '$lib/api/generated/LibraryKindDto';
   import type { EditTitleRequest } from '$lib/api/generated/EditTitleRequest';
@@ -86,10 +86,12 @@
 
 <Modal {open} {onClose} ariaLabel="Edit title" maxWidth="480px">
   {#snippet header()}
-    <span class="modal-icon material-icons">edit</span>
-    <h2 class="modal-title">Edit {kind === 'series' ? 'Series' : 'Movie'}</h2>
-    <button class="close-btn" aria-label="Close" onclick={onClose}>
-      <span class="material-icons">close</span>
+    <div class="header-lead">
+      <span class="modal-icon material-icons" aria-hidden="true">edit</span>
+      <h2 class="modal-title">Edit {kind === 'series' ? 'Series' : 'Movie'}</h2>
+    </div>
+    <button type="button" class="close-btn" aria-label="Close" onclick={onClose}>
+      <span class="material-icons" aria-hidden="true">close</span>
     </button>
   {/snippet}
 
@@ -111,16 +113,22 @@
         bind:value={tagInput}
         onkeydown={(e) => e.key === 'Enter' && addTag()}
         placeholder="Add tag..."
+        aria-label="New tag"
       />
-      <Button variant="ghost" onclick={addTag} disabled={!tagInput.trim()}>Add</Button>
+      <Button variant="ghost" size="sm" onclick={addTag} disabled={!tagInput.trim()}>Add</Button>
     </div>
     {#if tags.length > 0}
       <div class="tag-list">
         {#each tags as tag (tag)}
-          <span class="tag">
-            {tag}
-            <button onclick={() => removeTag(tag)} aria-label="Remove {tag}">
-              <span class="material-icons">close</span>
+          <span class="tag-wrap">
+            <Badge variant="primary" size="xs">{tag}</Badge>
+            <button
+              type="button"
+              class="tag-remove"
+              onclick={() => removeTag(tag)}
+              aria-label="Remove {tag}"
+            >
+              <span class="material-icons" aria-hidden="true">close</span>
             </button>
           </span>
         {/each}
@@ -135,9 +143,13 @@
 
   {#snippet footer()}
     <div class="modal-actions">
-      <Button variant="ghost" onclick={onClose} disabled={libraryWrite.busy}>Cancel</Button>
+      <Button variant="ghost" size="sm" onclick={onClose} disabled={libraryWrite.busy}>
+        Cancel
+      </Button>
       <Button
         variant="primary"
+        size="sm"
+        icon="check"
         onclick={handleSave}
         disabled={libraryWrite.busy}
         loading={libraryWrite.busy}
@@ -149,137 +161,143 @@
 </Modal>
 
 <style>
+  .header-lead {
+    display: flex;
+    align-items: center;
+    gap: var(--cui-space-xs);
+    min-width: 0;
+  }
+
   .modal-title {
     margin: 0;
-    font-size: 0.95rem;
+    font-family: var(--cui-font-heading);
+    font-size: var(--cui-text-base);
     font-weight: 800;
     text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--cui-text-primary, #fff);
+    letter-spacing: 0.04em;
+    color: var(--cui-text-primary);
   }
 
   .modal-icon {
-    color: var(--cui-score-elite, var(--cui-primary));
+    color: var(--cui-primary);
     font-size: 1.3rem;
   }
 
   .modal-actions {
     display: flex;
     justify-content: flex-end;
-    gap: 0.6rem;
+    flex-wrap: wrap;
+    gap: var(--cui-space-xs);
   }
 
   .title-display {
-    font-size: 1rem;
-    font-weight: 600;
-    color: var(--cui-text-primary, #fff);
-    margin: 0 0 1rem 0;
+    font-family: var(--cui-font-heading);
+    font-size: var(--cui-text-base);
+    font-weight: 700;
+    color: var(--cui-text-primary);
+    margin: 0 0 var(--cui-space-md) 0;
   }
 
   .form-grid {
     display: flex;
     flex-direction: column;
-    gap: 0.75rem;
-    margin-bottom: 1rem;
+    gap: var(--cui-space-sm);
+    margin-bottom: var(--cui-space-md);
   }
 
   .form-row {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    padding: var(--cui-space-xs) var(--cui-space-sm);
+    background: var(--cui-surface-1);
+    border: 1px solid var(--cui-glass-border);
+    cursor: pointer;
   }
 
   .move-files {
-    margin-top: 1rem;
-    padding-top: 1rem;
-    border-top: 1px solid var(--cui-border-subtle, var(--cui-glass-border));
+    margin-top: var(--cui-space-md);
   }
 
   .label {
-    color: var(--cui-text-secondary, #94a3b8);
-    font-size: 0.75rem;
+    font-family: var(--cui-font-mono);
+    color: var(--cui-text-secondary);
+    font-size: var(--cui-text-xs);
     text-transform: uppercase;
     letter-spacing: 0.08em;
-    font-weight: 600;
+    font-weight: 700;
   }
 
   input[type='checkbox'] {
     width: 18px;
     height: 18px;
+    accent-color: var(--cui-primary);
     cursor: pointer;
   }
 
   .tags-section {
-    margin-bottom: 1rem;
+    margin-bottom: var(--cui-space-md);
   }
 
   .tag-input-row {
     display: flex;
-    gap: 0.5rem;
-    margin-top: 0.5rem;
+    gap: var(--cui-space-xs);
+    margin-top: var(--cui-space-xs);
   }
 
   .tag-input-row input {
     flex: 1;
-    background: rgba(0, 0, 0, 0.3);
-    border: 1px solid var(--cui-border-subtle, var(--cui-glass-border));
-    border-radius: 8px;
-    color: var(--cui-text-primary, #fff);
+    min-width: 0;
+    min-height: var(--cui-touch-min);
+    background: var(--cui-input-bg);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-sm);
+    color: var(--cui-text-primary);
     padding: 0.5rem 0.75rem;
-    font-size: 0.85rem;
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-sm);
+    transition: border-color var(--cui-duration-fast) var(--cui-ease-standard);
+  }
+
+  .tag-input-row input:focus {
+    border-color: var(--cui-glass-border-active);
+    box-shadow: var(--cui-glow-primary);
+    outline: none;
   }
 
   .tag-list {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.5rem;
-    margin-top: 0.75rem;
+    gap: var(--cui-space-xs);
+    margin-top: var(--cui-space-sm);
   }
 
-  .tag {
+  .tag-wrap {
     display: inline-flex;
     align-items: center;
-    gap: 0.25rem;
-    background: var(--cui-surface-elevated, var(--cui-glass-border));
-    border: 1px solid var(--cui-border-subtle, var(--cui-glass-border));
-    border-radius: 6px;
-    padding: 0.25rem 0.5rem;
-    font-size: 0.75rem;
-    color: var(--cui-text-secondary, #94a3b8);
+    gap: 2px;
   }
 
-  .tag button {
-    background: none;
-    border: 0;
-    color: var(--cui-text-tertiary, #64748b);
+  .tag-remove {
+    background: var(--cui-surface-2);
+    border: 1px solid var(--cui-glass-border);
+    color: var(--cui-text-tertiary);
     cursor: pointer;
-    padding: 0;
+    padding: 3px;
     line-height: 1;
     display: inline-flex;
     align-items: center;
+    transition:
+      color var(--cui-duration-fast) var(--cui-ease-standard),
+      border-color var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
-  .tag button:hover {
-    color: var(--cui-danger, var(--cui-danger));
+  .tag-remove:hover {
+    color: var(--cui-danger);
+    border-color: color-mix(in srgb, var(--cui-danger) 45%, var(--cui-glass-border));
   }
 
-  .tag .material-icons {
-    font-size: 14px;
-  }
-
-  .close-btn {
-    background: none;
-    border: 0;
-    color: var(--cui-text-secondary, #94a3b8);
-    cursor: pointer;
-    padding: 0;
-    line-height: 1;
-    display: inline-flex;
-    align-items: center;
-    border-radius: 8px;
-  }
-
-  .close-btn:hover {
-    color: var(--cui-score-elite, var(--cui-primary));
+  .tag-remove .material-icons {
+    font-size: 13px;
   }
 </style>

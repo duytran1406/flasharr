@@ -86,3 +86,46 @@
     </form>
   </AuthPanel>
 {/if}
+
+<style>
+  .auth-form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--cui-space-md);
+  }
+
+  .auth-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--cui-space-xxs);
+    color: var(--cui-text-secondary);
+    font: 700 var(--cui-text-xs) / 1.2 var(--cui-font-mono);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .auth-field input {
+    min-height: var(--cui-touch-min);
+    padding: 0.55rem 0.75rem;
+    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-input-bg);
+    color: var(--cui-text-primary);
+    font: 400 var(--cui-text-sm) / 1.3 var(--cui-font-body);
+    letter-spacing: normal;
+    text-transform: none;
+  }
+
+  .auth-field input:focus-visible {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 1px;
+    border-color: var(--cui-primary);
+  }
+
+  .auth-error {
+    margin: 0;
+    color: var(--cui-danger);
+    font: 500 var(--cui-text-xs) / 1.4 var(--cui-font-body);
+    letter-spacing: normal;
+    text-transform: none;
+  }
+</style>

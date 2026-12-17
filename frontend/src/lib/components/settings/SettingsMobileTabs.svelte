@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { SETTINGS_TABS, nextSettingsTab, type SettingsTabId } from "./settingsTabs";
+  import { SETTINGS_TABS, nextSettingsTab, type SettingsTabId } from './settingsTabs';
 
   interface Props {
     active: SettingsTabId;
@@ -9,7 +9,7 @@
   let { active, onSelect }: Props = $props();
 
   function handleKeydown(event: KeyboardEvent, current: SettingsTabId) {
-    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
     const next = nextSettingsTab(current, event.key);
     onSelect?.(next);
@@ -18,7 +18,7 @@
 </script>
 
 <div class="mobile-tab-bar" role="tablist" aria-label="Settings sections">
-  {#each SETTINGS_TABS as tab}
+  {#each SETTINGS_TABS as tab (tab.id)}
     <button
       id={`settings-mobile-tab-${tab.id}`}
       type="button"
@@ -42,19 +42,19 @@
     display: none;
   }
 
-  @media (max-width:767px) {
+  @media (max-width: 767px) {
     .mobile-tab-bar {
       position: sticky;
       top: 0;
-      z-index: 2;
+      z-index: var(--cui-z-raised);
       display: flex;
-      gap: .25rem;
+      gap: var(--cui-space-xxs);
       overflow-x: auto;
       scrollbar-width: none;
-      background: #080a0ff5;
-      border: 1px solid rgba(255,255,255,.07);
+      background: var(--cui-glass-heavy);
+      border: 1px solid var(--cui-glass-border);
       border-radius: var(--cui-radius-md);
-      padding: .35rem .5rem;
+      padding: 0.35rem 0.5rem;
       flex-shrink: 0;
     }
     .mobile-tab-bar::-webkit-scrollbar {
@@ -63,39 +63,48 @@
     .mobile-tab {
       display: flex;
       min-width: max-content;
-      min-height: 44px;
+      min-height: var(--cui-touch-min);
       align-items: center;
       justify-content: center;
-      gap: .35rem;
-      padding: .4rem .65rem;
+      gap: 0.35rem;
+      padding: 0.4rem 0.65rem;
       background: transparent;
-      border: none;
+      border: 1px solid transparent;
       border-radius: var(--cui-radius-sm);
-      color: #ffffff80;
-      font-size: .6rem;
+      color: var(--cui-text-secondary);
+      font-size: 0.65rem;
       font-weight: 700;
-      font-family: var(--font-mono,monospace);
-      letter-spacing: .06em;
+      font-family: var(--cui-font-mono);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
       cursor: pointer;
-      transition: color .2s,background .2s;
+      transition:
+        color var(--cui-duration-fast) var(--cui-ease-standard),
+        background var(--cui-duration-fast) var(--cui-ease-standard),
+        border-color var(--cui-duration-fast) var(--cui-ease-standard);
     }
     .mobile-tab .material-icons {
       font-size: 1.05rem;
     }
+    .mobile-tab:hover {
+      color: var(--cui-text-primary);
+      background: var(--cui-surface-hover);
+    }
     .mobile-tab.active {
-      background: #00f3ff1a;
-      color: #00f3ff;
+      background: var(--cui-surface-active);
+      border-color: color-mix(in srgb, var(--cui-primary) 40%, var(--cui-glass-border));
+      color: var(--cui-primary);
+      text-shadow: 0 0 8px color-mix(in srgb, var(--cui-primary) 50%, transparent);
     }
     .mobile-tab:focus-visible {
-      outline: 2px solid var(--cui-primary,#00f3ff);
+      outline: 2px solid var(--cui-primary);
       outline-offset: 2px;
     }
   }
 
-  @media (prefers-reduced-motion:reduce) {
+  @media (prefers-reduced-motion: reduce) {
     .mobile-tab {
       transition: none;
     }
   }
-
 </style>

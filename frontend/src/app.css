@@ -1,10 +1,10 @@
-@import "tailwindcss";
-@import "@media-set/core-ui/styles/fonts.css";
-@import "@media-set/core-ui/styles/tokens.css";
-@import "@media-set/core-ui/styles/glass.css";
-@import "@media-set/core-ui/styles/scrollbar.css";
-@import "@media-set/core-ui/styles/media-card.css";
-@import "@media-set/core-ui/styles/aurora.css";
+@import 'tailwindcss';
+@import '@media-set/core-ui/styles/fonts.css';
+@import '@media-set/core-ui/styles/tokens.css';
+@import '@media-set/core-ui/styles/glass.css';
+@import '@media-set/core-ui/styles/scrollbar.css';
+@import '@media-set/core-ui/styles/media-card.css';
+@import '@media-set/core-ui/styles/aurora.css';
 
 @source "../../core-ui";
 
@@ -28,7 +28,8 @@
    Tailwind 4's @import resets html/body to white bg.
    These must come AFTER the @import to override the reset.
    ═══════════════════════════════════════════════════════════ */
-html, body {
+html,
+body {
   height: 100dvh;
   width: 100%;
   margin: 0;
@@ -95,6 +96,11 @@ body,
   display: flex !important;
   align-items: center !important;
   justify-content: space-between !important;
+  background: var(--cui-glass-heavy);
+  border-top: none;
+  border-left: none;
+  border-right: none;
+  border-bottom: 1px solid var(--cui-glass-border);
 }
 
 /* View Container — scrollable content area, fills remaining height */
@@ -117,14 +123,31 @@ body.cui-modal-open .view-container {
    Bento cards — shared panel chrome used across pages
    ═══════════════════════════════════════════════════════════ */
 .bento-card {
+  position: relative;
   background: var(--cui-glass);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   border: 1px solid var(--cui-glass-border);
   border-radius: var(--cui-radius-md);
   box-shadow: var(--cui-shadow-glass);
   overflow: hidden;
 }
 
+.bento-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
+  background-size: 8px 8px;
+  opacity: 0.025;
+  pointer-events: none;
+  mask-image: linear-gradient(to left, black 0%, transparent 70%);
+  -webkit-mask-image: linear-gradient(to left, black 0%, transparent 70%);
+}
+
 .bento-head {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 0.6rem;
@@ -133,7 +156,8 @@ body.cui-modal-open .view-container {
 }
 
 .bento-head.cyan-accent {
-  border-left: 3px solid var(--cui-primary);
+  background: color-mix(in srgb, var(--cui-primary) 6%, transparent);
+  border-bottom-color: color-mix(in srgb, var(--cui-primary) 28%, var(--cui-glass-border));
 }
 
 .bento-head span.material-icons {

@@ -1,19 +1,21 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick } from 'svelte';
   import {
     availableSourceTabs,
     collectResultFiles,
     resultSource,
+    type SmartSearchAddonDiagnosticLike,
+    type SmartSearchResponseLike,
     type SourceFilter,
-  } from "./resultUtils";
+  } from './resultUtils';
 
   interface Props {
-    results?: any;
+    results?: SmartSearchResponseLike | null;
     active?: SourceFilter;
     onSelect?: (source: SourceFilter) => void;
   }
 
-  let { results = null, active = "all", onSelect }: Props = $props();
+  let { results = null, active = 'all', onSelect }: Props = $props();
 
   let open = $state(false);
   let trigger: HTMLButtonElement | undefined;
@@ -27,21 +29,21 @@
   });
 
   const tabs = $derived(availableSourceTabs({ sources: counts }));
-  const activeLabel = $derived(tabs.find(([key]) => key === active)?.[1] ?? "All");
+  const activeLabel = $derived(tabs.find(([key]) => key === active)?.[1] ?? 'All');
 
   /** Per-provider health lines shown under "Source diagnostics". */
   const diagnostics = $derived(
-    ["fshare", "torrent", "stremio", "torbox"].flatMap((key) => {
+    (['fshare', 'torrent', 'stremio', 'torbox'] as const).flatMap((key) => {
       const status = results?.sources?.[key];
-      if (!status) return [];
+      if (!status || typeof status !== 'object') return [];
       const label =
-        key === "fshare"
-          ? "Fshare"
-          : key === "torrent"
-            ? "Prowlarr"
-            : key === "stremio"
-              ? "Stremio addons"
-              : "TorBox";
+        key === 'fshare'
+          ? 'Fshare'
+          : key === 'torrent'
+            ? 'Prowlarr'
+            : key === 'stremio'
+              ? 'Stremio addons'
+              : 'TorBox';
       const telemetry = status.telemetry;
       const byHealth = telemetry?.byHealth ?? telemetry?.by_health ?? {};
       const byFailure = telemetry?.byFailureClass ?? telemetry?.by_failure_class ?? {};
@@ -49,21 +51,23 @@
         status.message || status.state,
         ...Object.entries(byHealth).map(([name, count]) => `${count} ${name}`),
         ...Object.entries(byFailure).map(([name, count]) => `${count} ${name}`),
-        telemetry?.truncated ? "details limited" : "",
+        telemetry?.truncated ? 'details limited' : '',
       ]
         .filter(Boolean)
-        .join(" · ");
-      const addons: string[] = (status.addons ?? []).slice(0, 64).map((addon: any) =>
-        [
-          addon.name || addon.id || "Addon",
-          addon.health,
-          `${addon.resultCount ?? addon.result_count ?? 0} results`,
-          `${addon.elapsedMs ?? addon.elapsed_ms ?? 0} ms`,
-          addon.failureClass ?? addon.failure_class,
-        ]
-          .filter(Boolean)
-          .join(" · "),
-      );
+        .join(' · ');
+      const addons: string[] = (status.addons ?? [])
+        .slice(0, 64)
+        .map((addon: SmartSearchAddonDiagnosticLike) =>
+          [
+            addon.name || addon.id || 'Addon',
+            addon.health,
+            `${addon.resultCount ?? addon.result_count ?? 0} results`,
+            `${addon.elapsedMs ?? addon.elapsed_ms ?? 0} ms`,
+            addon.failureClass ?? addon.failure_class,
+          ]
+            .filter(Boolean)
+            .join(' · '),
+        );
       return [{ key, label, details, addons }];
     }),
   );
@@ -76,7 +80,9 @@
     open = !open;
     if (open) {
       await tick();
-      (options().find((el) => el.getAttribute("aria-selected") === "true") ?? options()[0])?.focus();
+      (
+        options().find((el) => el.getAttribute('aria-selected') === 'true') ?? options()[0]
+      )?.focus();
     }
   }
 
@@ -88,19 +94,19 @@
   function handleMenuKeydown(event: KeyboardEvent) {
     const items = options();
     const index = items.indexOf(document.activeElement as HTMLElement);
-    if (event.key === "Escape") {
+    if (event.key === 'Escape') {
       event.preventDefault();
       closeMenu();
-    } else if (event.key === "ArrowDown") {
+    } else if (event.key === 'ArrowDown') {
       event.preventDefault();
       items[(index + 1) % items.length]?.focus();
-    } else if (event.key === "ArrowUp") {
+    } else if (event.key === 'ArrowUp') {
       event.preventDefault();
       items[(index - 1 + items.length) % items.length]?.focus();
-    } else if (event.key === "Home") {
+    } else if (event.key === 'Home') {
       event.preventDefault();
       items[0]?.focus();
-    } else if (event.key === "End") {
+    } else if (event.key === 'End') {
       event.preventDefault();
       items.at(-1)?.focus();
     }
@@ -114,7 +120,7 @@
 
 <svelte:window
   onclick={(event) => {
-    if (open && !(event.target as HTMLElement).closest(".source-filter")) closeMenu(false);
+    if (open && !(event.target as HTMLElement).closest('.source-filter')) closeMenu(false);
   }}
 />
 
@@ -129,7 +135,7 @@
     onclick={toggleMenu}
   >
     <span>{activeLabel} <strong>{counts[active] ?? 0}</strong></span>
-    <span class="material-icons" aria-hidden="true">{open ? "expand_less" : "expand_more"}</span>
+    <span class="material-icons" aria-hidden="true">{open ? 'expand_less' : 'expand_more'}</span>
   </button>
   {#if open}
     <div
@@ -140,7 +146,7 @@
       aria-label="Filter search results by source"
       onkeydown={handleMenuKeydown}
     >
-      {#each tabs as [key, label]}
+      {#each tabs as [key, label] (key)}
         <button
           type="button"
           role="option"
@@ -156,12 +162,12 @@
   <details class="source-status">
     <summary>Source diagnostics</summary>
     <ul>
-      {#each diagnostics as item}
+      {#each diagnostics as item (item.key)}
         <li>
           <strong>{item.label}</strong>: {item.details}
           {#if item.addons.length > 0}
             <ul class="addon-statuses">
-              {#each item.addons as addon}
+              {#each item.addons as addon, idx (`${addon}-${idx}`)}
                 <li>{addon}</li>
               {/each}
             </ul>
@@ -177,18 +183,18 @@
     position: relative;
     display: flex;
     align-items: center;
-    margin: .35rem 0 .75rem;
+    margin: 0.35rem 0 0.75rem;
     width: max-content;
   }
 
   .trigger {
     min-height: var(--cui-touch-min);
     min-width: 9rem;
-    padding: .35rem .55rem .35rem .75rem;
+    padding: 0.35rem 0.55rem 0.35rem 0.75rem;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: .75rem;
+    gap: 0.75rem;
     border: 1px solid var(--cui-glass-border);
     border-radius: var(--cui-radius-md);
     background: var(--cui-surface-hover);
@@ -201,7 +207,9 @@
 
   .trigger strong {
     color: var(--cui-primary);
-    margin-left: .25rem;
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+    margin-left: 0.25rem;
   }
 
   .trigger .material-icons {
@@ -217,28 +225,30 @@
   .menu {
     position: absolute;
     z-index: 20;
-    top: calc(100% + .25rem);
+    top: calc(100% + 0.25rem);
     left: 0;
     min-width: 11rem;
-    padding: .3rem;
+    padding: 0.3rem;
     border: 1px solid var(--cui-glass-border-active);
     border-radius: var(--cui-radius-md);
-    background: var(--cui-surface-3,#171a20);
-    box-shadow: 0 .75rem 2rem #00000073;
+    background: var(--cui-glass-heavy);
+    box-shadow: var(--cui-shadow-glass);
   }
 
   .menu button {
     width: 100%;
     min-height: var(--cui-touch-min);
-    padding: .5rem .65rem;
+    padding: 0.5rem 0.65rem;
     display: flex;
     justify-content: space-between;
     align-items: center;
     border: 0;
-    border-radius: .4rem;
+    border-radius: var(--cui-radius-md);
     background: transparent;
     color: var(--cui-text-secondary);
     cursor: pointer;
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
     font-size: var(--cui-text-xs);
     font-weight: 700;
     text-transform: uppercase;
@@ -252,9 +262,11 @@
 
   .source-status {
     max-width: 42rem;
-    margin: .45rem 0 0;
-    color: #ffb84dd9;
-    font-size: .72rem;
+    margin: 0.45rem 0 0;
+    color: var(--cui-gold);
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 0.72rem;
   }
 
   .source-status summary {
@@ -263,7 +275,7 @@
 
   .source-status > ul {
     max-height: 8rem;
-    margin: .35rem 0 0;
+    margin: 0.35rem 0 0;
     padding-left: 1.1rem;
     overflow: auto;
   }
@@ -274,7 +286,7 @@
 
   .addon-statuses {
     max-height: 6rem;
-    margin: .25rem 0;
+    margin: 0.25rem 0;
     padding-left: 1rem;
     overflow: auto;
     color: var(--cui-text-secondary);

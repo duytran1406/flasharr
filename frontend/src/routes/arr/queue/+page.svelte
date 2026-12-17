@@ -1,12 +1,14 @@
+<!-- Lucian UX/UI Prompt #083 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#083 -->
 <script lang="ts">
   /**
    * Embedded Automation Queue (`/arr/queue`).
    *
    * Syncs reactively via `/api/ws` `acquisition` topic (`realtime()`) plus
-   * explicit manual Refresh — zero background timers.
+   * explicit manual Refresh - zero background timers.
    */
   import { onMount } from 'svelte';
   import { resolve } from '$app/paths';
+  import { Badge, Button, ErrorState, type BadgeVariant } from '@media-set/core-ui';
   import { realtime } from '$lib/api/socket';
   import admin, {
     formatLibraryLabel,
@@ -96,7 +98,7 @@
   });
 
   function fmtBytes(bytes: number): string {
-    if (!Number.isFinite(bytes) || bytes <= 0) return '—';
+    if (!Number.isFinite(bytes) || bytes <= 0) return '-';
     const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
     const index = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
     const scaled = bytes / Math.pow(1024, index);
@@ -105,7 +107,7 @@
 
   function fmtEta(seconds: number, status: string): string {
     if (!Number.isFinite(seconds) || seconds <= 0) {
-      return status.toLowerCase() === 'held' ? 'Delay hold' : '—';
+      return status.toLowerCase() === 'held' ? 'Delay hold' : '-';
     }
     const total = Math.round(seconds);
     const hours = Math.floor(total / 3600);
@@ -116,18 +118,23 @@
     return `${secs}s`;
   }
 
-  function statusTone(status: string): 'active' | 'held' | 'paused' | 'failed' | 'done' {
+  function stageBadgeVariant(status: string): BadgeVariant {
     const s = status.toLowerCase();
-    if (s === 'failed' || s === 'cancelled') return 'failed';
-    if (s === 'completed') return 'done';
-    if (s === 'paused') return 'paused';
-    if (s === 'held' || s === 'waiting') return 'held';
-    return 'active';
+    if (s === 'failed' || s === 'cancelled') return 'danger';
+    if (s === 'completed') return 'success';
+    if (s === 'paused') return 'grey';
+    if (s === 'held' || s === 'waiting') return 'warning';
+    return 'primary';
   }
 
   function isHeldCandidate(status: string): boolean {
     const s = status.toLowerCase();
     return s === 'held' || s === 'searching' || s === 'waiting';
+  }
+
+  function isTerminalStage(status: string): boolean {
+    const s = status.trim().toLowerCase();
+    return s === 'completed' || s === 'failed' || s === 'cancelled' || s === 'paused';
   }
 
   function clampPercent(value: number): number {
@@ -136,11 +143,15 @@
   }
 </script>
 
+<svelte:head>
+  <title>Automation Queue - Flasharr</title>
+</svelte:head>
+
 <section class="ops-page" aria-label="Automation Queue">
   <header class="ops-deck">
     <div class="deck-heading">
       <div class="title-row">
-        <h2 class="deck-title">Automation Queue</h2>
+        <span class="deck-tag">Automation Queue</span>
         <span class="ws-pill" class:live={$isRealtimeConnected}>
           <span class="ws-dot" aria-hidden="true"></span>
           {$isRealtimeConnected ? 'WS LIVE' : $realtimeConnectionIndicator.text}
@@ -153,24 +164,25 @@
     </div>
 
     <div class="deck-actions">
-      <button
-        type="button"
-        class="btn"
-        onclick={() => admin.sweepQueue()}
+      <Button
+        variant="ghost"
+        size="sm"
+        icon="cleaning_services"
+        loading={admin.queueBusy}
         disabled={admin.queueBusy || admin.loading}
+        onclick={() => admin.sweepQueue()}
       >
-        <span class="material-icons" aria-hidden="true">cleaning_services</span>
-        <span>{admin.queueBusy ? 'Sweeping…' : 'Sweep Stale'}</span>
-      </button>
-      <button
-        type="button"
-        class="btn btn-primary"
+        {admin.queueBusy ? 'Sweeping…' : 'Sweep Stale'}
+      </Button>
+      <Button
+        variant="primary"
+        size="sm"
+        icon="refresh"
+        loading={admin.loading}
         onclick={() => admin.fetchQueue()}
-        disabled={admin.loading}
       >
-        <span class="material-icons" aria-hidden="true">refresh</span>
-        <span>{admin.loading ? 'Refreshing…' : 'Refresh'}</span>
-      </button>
+        {admin.loading ? 'Refreshing…' : 'Refresh'}
+      </Button>
     </div>
   </header>
 
@@ -224,16 +236,25 @@
     </div>
   </div>
 
-  {#if admin.error}
+  {#if admin.error && admin.queue.length === 0}
+    <ErrorState
+      title="Automation queue could not be loaded"
+      message={admin.error}
+      showRetry
+      onRetry={() => admin.fetchQueue()}
+    />
+  {:else if admin.error}
     <div class="error-banner" role="alert">
       <div class="error-copy">
         <span class="material-icons" aria-hidden="true">error_outline</span>
         <div>
-          <strong>Automation queue could not be loaded.</strong>
+          <strong>Automation queue refresh failed.</strong>
           <p>{admin.error}</p>
         </div>
       </div>
-      <button type="button" class="btn" onclick={() => admin.fetchQueue()}>Retry</button>
+      <Button variant="ghost" size="sm" icon="refresh" onclick={() => admin.fetchQueue()}>
+        Retry
+      </Button>
     </div>
   {/if}
 
@@ -251,7 +272,7 @@
         {/each}
       </div>
     </div>
-  {:else if filteredQueue.length === 0}
+  {:else if !admin.error && filteredQueue.length === 0}
     <div class="empty-panel">
       <span class="material-icons empty-icon" aria-hidden="true">bolt</span>
       {#if admin.queue.length === 0}
@@ -261,27 +282,37 @@
           BitTorrent as new releases arrive.
         </p>
         <div class="empty-links">
-          <a href={resolve('/arr/wanted')} class="btn btn-primary">Inspect Wanted Titles</a>
-          <a href={resolve('/downloads')} class="btn">Open Unified Downloads</a>
+          <Button
+            href={resolve('/arr/wanted')}
+            variant="primary"
+            size="sm"
+            icon="playlist_add_check"
+          >
+            Inspect Wanted Titles
+          </Button>
+          <Button href={resolve('/downloads')} variant="ghost" size="sm" icon="downloading">
+            Open Unified Downloads
+          </Button>
         </div>
       {:else}
         <h3>No queue entries match the active filter</h3>
         <p>Clear the search query or switch back to All Engines to inspect every queued item.</p>
         <div class="empty-links">
-          <button
-            type="button"
-            class="btn"
+          <Button
+            variant="ghost"
+            size="sm"
+            icon="filter_alt_off"
             onclick={() => {
               scope = 'all';
               query = '';
             }}
           >
             Reset Filters
-          </button>
+          </Button>
         </div>
       {/if}
     </div>
-  {:else}
+  {:else if filteredQueue.length > 0}
     <div class="table-shell">
       <table>
         <thead>
@@ -299,33 +330,45 @@
           {#each filteredQueue as item (itemRowKey(item.library, item.id))}
             {@const pct = clampPercent(item.progress)}
             {@const held = isHeldCandidate(item.status)}
+            {@const terminal = isTerminalStage(item.status)}
+            {@const isDone = item.status.trim().toLowerCase() === 'completed' || pct >= 100}
+            {@const isDeterminate = pct > 0 || terminal}
+            {@const isMovie = item.library.toLowerCase() === 'radarr'}
             <tr>
               <td class="cell-title">
                 <span class="release-title" title={item.title}>{item.title}</span>
                 <span class="release-id">#{item.id}</span>
               </td>
               <td>
-                <span class="engine-badge" class:movies={item.library.toLowerCase() === 'radarr'}>
+                <Badge variant={isMovie ? 'success' : 'primary'} size="xs">
                   {formatLibraryLabel(item.library)}
-                </span>
+                </Badge>
               </td>
               <td>
-                <span class={`stage-badge tone-${statusTone(item.status)}`}>
-                  {item.status}
-                </span>
+                <Badge variant={stageBadgeVariant(item.status)} size="xs">
+                  <span class="u083-stage-dot" class:is-live={!terminal} aria-hidden="true"></span>
+                  <span>{item.status}</span>
+                </Badge>
               </td>
               <td class="cell-progress">
                 <div
-                  class="progress-track"
+                  class="progress-track u083-trk"
+                  class:is-det={isDeterminate}
+                  class:is-done={isDone}
                   role="progressbar"
                   aria-label={`${item.title} progress`}
-                  aria-valuenow={Math.round(pct)}
+                  aria-valuenow={isDeterminate ? Math.round(pct) : undefined}
                   aria-valuemin={0}
                   aria-valuemax={100}
+                  style:--p={pct / 100}
                 >
-                  <span class="progress-fill" style:width={`${pct}%`}></span>
+                  <span class="u083-seg a" aria-hidden="true"></span>
+                  <span class="u083-seg b" aria-hidden="true"></span>
+                  <span class="u083-fill" aria-hidden="true"></span>
                 </div>
-                <span class="progress-pct">{pct.toFixed(pct > 0 && pct < 100 ? 1 : 0)}%</span>
+                <span class="progress-pct">
+                  {isDeterminate ? `${pct.toFixed(pct > 0 && pct < 100 ? 1 : 0)}%` : 'QUEUED'}
+                </span>
               </td>
               <td class="cell-mono">
                 {#if item.size > 0}
@@ -333,30 +376,31 @@
                   <span class="muted-sep">/</span>
                   <span class="muted-val">{fmtBytes(item.size_left)} left</span>
                 {:else}
-                  <span class="muted-val">—</span>
+                  <span class="muted-val">-</span>
                 {/if}
               </td>
               <td class="cell-mono">{fmtEta(item.eta, item.status)}</td>
               <td class="cell-actions">
-                <button
-                  type="button"
-                  class="btn btn-compact"
-                  class:btn-promote={held}
+                <Button
+                  variant={held ? 'primary' : 'ghost'}
+                  size="sm"
+                  icon={held ? 'bolt' : 'download'}
                   onclick={() => admin.grabQueueItem(item.id, item.library)}
                   title={held
                     ? 'Bypass delay hold and grab immediately'
                     : 'Promote candidate to active grab'}
                 >
                   {held ? 'Grab Now' : 'Grab'}
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-compact btn-danger"
+                </Button>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  icon="close"
                   onclick={() => admin.removeQueueItem(item.id, item.library)}
                   title="Cancel and remove from queue"
                 >
                   Remove
-                </button>
+                </Button>
               </td>
             </tr>
           {/each}
@@ -380,15 +424,32 @@
   .ops-deck {
     position: relative;
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
     gap: var(--cui-space-md);
-    padding: var(--cui-space-md) var(--cui-space-lg);
+    padding: var(--cui-space-sm) var(--cui-space-lg);
     background: var(--cui-glass-heavy);
     border: 1px solid var(--cui-glass-border);
+    border-top-color: color-mix(in srgb, var(--cui-primary) 45%, var(--cui-glass-border));
     box-shadow: var(--cui-shadow-glass);
     overflow: hidden;
+  }
+
+  .ops-deck::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 5%;
+    right: 5%;
+    height: 1px;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      color-mix(in srgb, var(--cui-primary) 55%, transparent) 30% 70%,
+      transparent 100%
+    );
+    pointer-events: none;
   }
 
   .ops-deck::after,
@@ -418,13 +479,13 @@
     gap: var(--cui-space-sm);
   }
 
-  .deck-title {
-    margin: 0;
-    font-family: var(--cui-font-heading);
-    font-size: var(--cui-text-2xl);
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    color: var(--cui-text-primary);
+  .deck-tag {
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--cui-primary);
   }
 
   .deck-subtitle {
@@ -447,13 +508,22 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 3px 10px;
-    border-radius: 6px;
+    padding: 4px 10px;
     border: 1px solid var(--cui-glass-border);
     background: var(--cui-input-bg);
+    clip-path: polygon(
+      3px 0,
+      calc(100% - 3px) 0,
+      100% 3px,
+      100% calc(100% - 3px),
+      calc(100% - 3px) 100%,
+      3px 100%,
+      0 calc(100% - 3px),
+      0 3px
+    );
     font-family: var(--cui-font-mono);
     font-size: var(--cui-text-xs);
-    font-weight: 600;
+    font-weight: 800;
     letter-spacing: 0.08em;
     text-transform: uppercase;
     color: var(--cui-text-tertiary);
@@ -470,6 +540,10 @@
     height: 7px;
     border-radius: var(--cui-radius-full);
     background: currentColor;
+  }
+
+  .ws-pill.live .ws-dot {
+    animation: u083-blink 1.2s ease-in-out infinite;
   }
 
   .deck-actions {
@@ -532,14 +606,18 @@
     align-items: center;
     flex-wrap: wrap;
     gap: var(--cui-space-xs);
+    max-width: 100%;
+    min-width: 0;
   }
 
   .scope-group {
     display: inline-flex;
+    flex-wrap: wrap;
+    max-width: 100%;
     padding: 3px;
     background: var(--cui-glass-heavy);
     border: 1px solid var(--cui-glass-border);
-    border-radius: 8px;
+    border-radius: var(--cui-radius-sm);
     gap: 2px;
   }
 
@@ -550,13 +628,13 @@
     min-height: var(--cui-touch-min);
     padding: 0 var(--cui-space-sm);
     border: 1px solid transparent;
-    border-radius: 6px;
+    border-radius: var(--cui-radius-sm);
     background: transparent;
     color: var(--cui-text-secondary);
     font-family: var(--cui-font-mono);
     font-size: var(--cui-text-xs);
-    font-weight: 600;
-    letter-spacing: 0.06em;
+    font-weight: 700;
+    letter-spacing: 0.08em;
     text-transform: uppercase;
     cursor: pointer;
     transition:
@@ -588,12 +666,15 @@
   .search-field {
     display: inline-flex;
     align-items: center;
+    flex: 1 1 11rem;
+    max-width: 100%;
+    min-width: 0;
     gap: var(--cui-space-xs);
     min-height: var(--cui-touch-min);
     padding: 0 var(--cui-space-sm);
     background: var(--cui-input-bg);
     border: 1px solid var(--cui-glass-border);
-    border-radius: 8px;
+    border-radius: var(--cui-radius-sm);
     color: var(--cui-text-tertiary);
     transition: border-color var(--cui-duration-fast) var(--cui-ease-standard);
   }
@@ -613,7 +694,8 @@
     color: var(--cui-text-primary);
     font-family: var(--cui-font-body);
     font-size: var(--cui-text-sm);
-    min-width: 13rem;
+    width: 100%;
+    min-width: 0;
     outline: none;
   }
 
@@ -718,83 +800,125 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .engine-badge,
-  .stage-badge {
-    display: inline-flex;
-    align-items: center;
-    padding: 2px 8px;
-    border-radius: 6px;
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    white-space: nowrap;
-  }
-
-  .engine-badge {
-    color: var(--cui-primary);
-    background: color-mix(in srgb, var(--cui-primary) 12%, transparent);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 30%, transparent);
-  }
-
-  .engine-badge.movies {
-    color: var(--cui-secondary);
-    background: color-mix(in srgb, var(--cui-secondary) 12%, transparent);
-    border-color: color-mix(in srgb, var(--cui-secondary) 30%, transparent);
-  }
-
-  .stage-badge.tone-active {
-    color: var(--cui-primary);
-    background: color-mix(in srgb, var(--cui-primary) 12%, transparent);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 35%, transparent);
-  }
-
-  .stage-badge.tone-held {
-    color: var(--cui-gold);
-    background: color-mix(in srgb, var(--cui-gold) 12%, transparent);
-    border: 1px solid color-mix(in srgb, var(--cui-gold) 35%, transparent);
-  }
-
-  .stage-badge.tone-paused {
-    color: var(--cui-text-secondary);
-    background: var(--cui-input-bg-heavy);
-    border: 1px solid var(--cui-glass-border);
-  }
-
-  .stage-badge.tone-done {
-    color: var(--cui-secondary);
-    background: color-mix(in srgb, var(--cui-secondary) 12%, transparent);
-    border: 1px solid color-mix(in srgb, var(--cui-secondary) 35%, transparent);
-  }
-
-  .stage-badge.tone-failed {
-    color: var(--cui-danger);
-    background: color-mix(in srgb, var(--cui-danger) 12%, transparent);
-    border: 1px solid color-mix(in srgb, var(--cui-danger) 35%, transparent);
-  }
-
   .cell-progress {
     min-width: 10.5rem;
     white-space: nowrap;
   }
 
+  .u083-stage-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: var(--cui-radius-full);
+    background: currentColor;
+    flex: none;
+  }
+
+  .u083-stage-dot.is-live {
+    animation: u083-blink 1.2s ease-in-out infinite;
+  }
+
+  @keyframes u083-blink {
+    50% {
+      opacity: 0.3;
+    }
+  }
+
   .progress-track {
+    position: relative;
     display: inline-block;
     width: 6.25rem;
     height: 7px;
     vertical-align: middle;
     background: var(--cui-input-bg-heavy);
     border: 1px solid var(--cui-glass-border);
-    border-radius: 4px;
+    border-radius: var(--cui-radius-sm);
     overflow: hidden;
   }
 
-  .progress-fill {
-    display: block;
-    height: 100%;
+  .u083-seg {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    background: var(--cui-primary);
+    transition: opacity var(--cui-duration-slow) var(--cui-ease-emphasized);
+  }
+
+  .u083-seg.a {
+    animation: u083-a 1.6s cubic-bezier(0.65, 0.05, 0.35, 1) infinite;
+  }
+
+  .u083-seg.b {
+    animation: u083-b 1.6s cubic-bezier(0.25, 0.6, 0.4, 1) 0.55s infinite;
+  }
+
+  @keyframes u083-a {
+    0% {
+      left: -35%;
+      right: 100%;
+    }
+    60%,
+    100% {
+      left: 100%;
+      right: -90%;
+    }
+  }
+
+  @keyframes u083-b {
+    0% {
+      left: -200%;
+      right: 100%;
+    }
+    60%,
+    100% {
+      left: 107%;
+      right: -8%;
+    }
+  }
+
+  .u083-fill {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 100%;
     background: linear-gradient(90deg, var(--cui-primary), var(--cui-secondary));
-    transition: width var(--cui-duration-base) var(--cui-ease-standard);
+    transform-origin: 0 50%;
+    transform: scaleX(var(--p, 0));
+    opacity: 0;
+    transition:
+      transform 0.5s var(--cui-ease-emphasized),
+      opacity 0.3s var(--cui-ease-emphasized),
+      background 0.4s var(--cui-ease-emphasized);
+  }
+
+  .u083-trk.is-det .u083-seg {
+    opacity: 0;
+    animation-play-state: paused;
+  }
+
+  .u083-trk.is-det .u083-fill {
+    opacity: 1;
+  }
+
+  .u083-trk.is-done .u083-fill {
+    background: var(--cui-secondary);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ws-pill.live .ws-dot,
+    .u083-stage-dot.is-live,
+    .u083-seg.a,
+    .u083-seg.b,
+    .sk {
+      animation: none;
+    }
+    .u083-seg.a {
+      left: 15%;
+      right: 45%;
+    }
+    .u083-seg.b {
+      display: none;
+    }
   }
 
   .progress-pct {
@@ -828,76 +952,6 @@
     display: flex;
     justify-content: flex-end;
     gap: var(--cui-space-xs);
-  }
-
-  .btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    min-height: var(--cui-touch-min);
-    padding: 0 var(--cui-space-md);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: 6px;
-    background: var(--cui-input-bg);
-    color: var(--cui-text-primary);
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    text-decoration: none;
-    cursor: pointer;
-    transition:
-      color var(--cui-duration-fast) var(--cui-ease-standard),
-      background var(--cui-duration-fast) var(--cui-ease-standard),
-      border-color var(--cui-duration-fast) var(--cui-ease-standard),
-      transform var(--cui-duration-instant) var(--cui-ease-standard);
-  }
-
-  .btn .material-icons {
-    font-size: 1rem;
-  }
-
-  .btn:hover:not(:disabled) {
-    background: var(--cui-surface-hover);
-    border-color: var(--cui-glass-border-active);
-  }
-
-  .btn:active:not(:disabled) {
-    transform: translateY(1px);
-  }
-
-  .btn:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
-
-  .btn-primary,
-  .btn-promote {
-    color: var(--cui-primary);
-    background: color-mix(in srgb, var(--cui-primary) 14%, transparent);
-    border-color: var(--cui-glass-border-active);
-    box-shadow: var(--cui-glow-primary);
-  }
-
-  .btn-primary:hover:not(:disabled),
-  .btn-promote:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--cui-primary) 22%, transparent);
-  }
-
-  .btn-danger {
-    color: var(--cui-danger);
-    border-color: color-mix(in srgb, var(--cui-danger) 32%, transparent);
-  }
-
-  .btn-danger:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--cui-danger) 14%, transparent);
-    border-color: color-mix(in srgb, var(--cui-danger) 60%, transparent);
-  }
-
-  .btn-compact {
-    padding: 0 var(--cui-space-sm);
   }
 
   .empty-panel {
@@ -958,8 +1012,37 @@
   .sk {
     display: block;
     height: 14px;
-    border-radius: 4px;
-    background: color-mix(in srgb, var(--cui-text-tertiary) 18%, transparent);
+    border-radius: var(--cui-radius-sm);
+    background: linear-gradient(
+      90deg,
+      var(--cui-surface-2) 0%,
+      var(--cui-surface-hover) 50%,
+      var(--cui-surface-2) 100%
+    );
+    background-size: 200% 100%;
+    animation: sk-shimmer 1.5s var(--cui-ease-standard) infinite;
+  }
+
+  .sk-wide {
+    height: 16px;
+  }
+
+  @keyframes sk-shimmer {
+    0% {
+      background-position: 100% 0;
+    }
+    100% {
+      background-position: -100% 0;
+    }
+  }
+
+  @media (max-width: 768px) {
+    .ops-page {
+      padding-bottom: calc(
+        var(--cui-mobile-bottom-nav-height) + var(--cui-mobile-safe-area-bottom) +
+          var(--cui-space-md)
+      );
+    }
   }
 
   .sk-pill {

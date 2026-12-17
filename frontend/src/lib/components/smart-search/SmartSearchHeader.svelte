@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Badge, Button } from "@media-set/core-ui";
+  import { Badge, Button } from '@media-set/core-ui';
 
   interface Props {
     loading?: boolean;
@@ -12,7 +12,7 @@
 
   let {
     loading = false,
-    title = "Results",
+    title = 'Results',
     year = null,
     canSmartGrab = false,
     onClose,
@@ -23,7 +23,7 @@
 <div class="header-main">
   <Badge text="SMART SEARCH" variant="smart" size="sm" />
   <h2>
-    {loading ? "Scanning indexes..." : title}
+    {loading ? 'Scanning indexes...' : title}
     {#if year && !loading}<span class="year">({year})</span>{/if}
   </h2>
 </div>
@@ -31,7 +31,12 @@
   {#if canSmartGrab}
     <Button icon="auto_awesome" size="md" onclick={() => onSmartGrab?.()}>Smart Grab</Button>
   {/if}
-  <button type="button" class="close-btn" onclick={() => onClose?.()} aria-label="Close Smart Search">
+  <button
+    type="button"
+    class="close-btn"
+    onclick={() => onClose?.()}
+    aria-label="Close Smart Search"
+  >
     <span class="material-icons">close</span>
   </button>
 </div>
@@ -50,7 +55,9 @@
 
   .year {
     color: var(--cui-text-tertiary);
-    font-weight: 400;
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+    font-weight: 500;
     margin-left: var(--cui-space-xs);
   }
 
@@ -71,7 +78,10 @@
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    transition: background var(--cui-duration-fast) var(--cui-ease-standard),color var(--cui-duration-fast) var(--cui-ease-standard),border-color var(--cui-duration-fast) var(--cui-ease-standard);
+    transition:
+      background var(--cui-duration-fast) var(--cui-ease-standard),
+      color var(--cui-duration-fast) var(--cui-ease-standard),
+      border-color var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
   .close-btn:hover {

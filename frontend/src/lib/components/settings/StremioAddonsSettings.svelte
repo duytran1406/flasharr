@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { Button, Modal, Tooltip } from "@media-set/core-ui";
-  import { toasts } from "$lib/stores/toasts";
-  import { get, post, put, del } from "$lib/api/client";
-  import { ApiError } from "$lib/api/errors";
-  import type { PluginInstanceDto } from "$lib/api/generated/PluginInstanceDto";
-  import type { CreatePluginInstance } from "$lib/api/generated/CreatePluginInstance";
-  import type { UpdatePluginInstance } from "$lib/api/generated/UpdatePluginInstance";
-  import type { TestPluginSettings } from "$lib/api/generated/TestPluginSettings";
+  import { Button, Modal, Tooltip } from '@media-set/core-ui';
+  import { toasts } from '$lib/stores/toasts';
+  import { get, post, put, del } from '$lib/api/client';
+  import { ApiError } from '$lib/api/errors';
+  import type { PluginInstanceDto } from '$lib/api/generated/PluginInstanceDto';
+  import type { CreatePluginInstance } from '$lib/api/generated/CreatePluginInstance';
+  import type { UpdatePluginInstance } from '$lib/api/generated/UpdatePluginInstance';
+  import type { TestPluginSettings } from '$lib/api/generated/TestPluginSettings';
 
   interface StremioAddon {
     id: string;
@@ -20,20 +20,20 @@
     enabled: boolean;
   }
 
-  const STREMIO_PLUGIN = "stremio";
+  const STREMIO_PLUGIN = 'stremio';
 
   const PRESETS = [
-    { name: "Torrentio", url: "https://torrentio.strem.fun/manifest.json" },
-    { name: "MediaFusion", url: "https://mediafusion.elfhosted.com/manifest.json" },
-    { name: "Comet", url: "https://comet.elfhosted.com/manifest.json" },
+    { name: 'Torrentio', url: 'https://torrentio.strem.fun/manifest.json' },
+    { name: 'MediaFusion', url: 'https://mediafusion.elfhosted.com/manifest.json' },
+    { name: 'Comet', url: 'https://comet.elfhosted.com/manifest.json' },
   ];
 
-  let installUrl = $state("");
+  let installUrl = $state('');
   let addons = $state<StremioAddon[]>([]);
   let instances = $state<PluginInstanceDto[]>([]);
   let preview = $state<StremioAddon | null>(null);
   let pendingDelete = $state<StremioAddon | null>(null);
-  let message = $state("");
+  let message = $state('');
   let messageIsError = $state(false);
   let busy = $state(false);
   let refreshing = $state(false);
@@ -52,7 +52,12 @@
   function isValidManifestUrl(value: string): boolean {
     try {
       const url = new URL(value.trim());
-      return url.protocol === "https:" && !url.username && !url.password && url.pathname.endsWith("/manifest.json");
+      return (
+        url.protocol === 'https:' &&
+        !url.username &&
+        !url.password &&
+        url.pathname.endsWith('/manifest.json')
+      );
     } catch {
       return false;
     }
@@ -84,23 +89,23 @@
 
   async function loadAddons() {
     try {
-      const all = await get<PluginInstanceDto[]>("/api/plugin-instances");
+      const all = await get<PluginInstanceDto[]>('/api/plugin-instances');
       const stremio = all.filter((i) => i.plugin === STREMIO_PLUGIN);
       instances = stremio;
       addons = stremio.map(instanceToAddon);
       failedLogos = [];
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Unable to load addons.", true);
+      setMessage(error instanceof Error ? error.message : 'Unable to load addons.', true);
     }
   }
 
   async function previewAddon() {
     if (!isValidManifestUrl(installUrl)) {
-      setMessage("Invalid manifest URL. Use a public HTTPS manifest endpoint.", true);
+      setMessage('Invalid manifest URL. Use a public HTTPS manifest endpoint.', true);
       return;
     }
     busy = true;
-    setMessage("");
+    setMessage('');
     try {
       const url = installUrl.trim();
       const name = originFromUrl(url);
@@ -108,12 +113,12 @@
         settings: { manifest_id: name, name },
         secrets: { install_url: url },
       };
-      await post("/api/plugins/stremio/test", body);
+      await post('/api/plugins/stremio/test', body);
       // ponytail: v2 test_unsaved returns HealthCheckDto, not manifest metadata.
       // Preview shows URL origin as name; version/description/logo unavailable
       // until a manifest-fetch endpoint is added.
       preview = {
-        id: "",
+        id: '',
         name,
         version: undefined,
         description: undefined,
@@ -121,7 +126,7 @@
         enabled: true,
       };
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Unable to preview addon.", true, true);
+      setMessage(error instanceof Error ? error.message : 'Unable to preview addon.', true, true);
     } finally {
       busy = false;
     }
@@ -139,19 +144,19 @@
         settings: { manifest_id: originFromUrl(url), name },
         secrets: { install_url: url },
       };
-      await post<PluginInstanceDto>("/api/plugin-instances", body);
-      installUrl = "";
+      await post<PluginInstanceDto>('/api/plugin-instances', body);
+      installUrl = '';
       preview = null;
-      setMessage("Addon added.", false, true);
+      setMessage('Addon added.', false, true);
       await loadAddons();
     } catch (error) {
-      if (error instanceof ApiError && error.code === "conflict") {
-        const text = `${preview?.name ?? "Addon"} already installed`;
+      if (error instanceof ApiError && error.code === 'conflict') {
+        const text = `${preview?.name ?? 'Addon'} already installed`;
         setMessage(text, true);
         toasts.warning(text);
         return;
       }
-      setMessage(error instanceof Error ? error.message : "Unable to add addon.", true, true);
+      setMessage(error instanceof Error ? error.message : 'Unable to add addon.', true, true);
     } finally {
       busy = false;
     }
@@ -160,12 +165,13 @@
   async function refreshAll() {
     if (refreshing || addons.length === 0) return;
     refreshing = true;
-    setMessage("");
+    setMessage('');
     const queue = [...addons];
     const total = queue.length;
     let succeeded = 0;
     let failed = 0;
-    const progressText = (done: number) => `Refreshing ${done}/${total} addons. ${succeeded} success, ${failed} failed`;
+    const progressText = (done: number) =>
+      `Refreshing ${done}/${total} addons. ${succeeded} success, ${failed} failed`;
     const toastId = toasts.info(progressText(0), null);
     try {
       for (const addon of queue) {
@@ -178,7 +184,7 @@
         toasts.update(toastId, { message: progressText(succeeded + failed) });
       }
       toasts.update(toastId, {
-        type: failed === 0 ? "success" : "warning",
+        type: failed === 0 ? 'success' : 'warning',
         message: progressText(total),
         duration: 7000,
       });
@@ -195,7 +201,7 @@
     }
     installUrl = url;
     preview = null;
-    setMessage("");
+    setMessage('');
   }
 
   async function toggleAddon(addon: StremioAddon) {
@@ -211,7 +217,7 @@
       await put<PluginInstanceDto>(`/api/plugin-instances/${encodeURIComponent(addon.id)}`, body);
       await loadAddons();
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Unable to update addon status.", true);
+      setMessage(error instanceof Error ? error.message : 'Unable to update addon status.', true);
     } finally {
       rowBusyId = null;
     }
@@ -234,10 +240,10 @@
     try {
       await del(`/api/plugin-instances/${encodeURIComponent(pendingDelete.id)}`);
       pendingDelete = null;
-      setMessage("Addon deleted.");
+      setMessage('Addon deleted.');
       await loadAddons();
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Unable to delete addon.", true);
+      setMessage(error instanceof Error ? error.message : 'Unable to delete addon.', true);
     } finally {
       busy = false;
     }
@@ -250,16 +256,48 @@
 
 <section class="stremio-surface" aria-labelledby="stremio-addons-title">
   <div class="bento-head">
-    <svg class="head-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"></path></svg>
+    <svg
+      class="head-logo"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.5"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+      ><path
+        d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"
+      ></path></svg
+    >
     <h2 id="stremio-addons-title">STREMIO ADDONS</h2>
     <span class="installed-count">{addons.length} INSTALLED</span>
     <Tooltip text="Refresh addon manifests">
-      <button class="refresh-action" type="button" aria-label="Refresh addon manifests" disabled={refreshing || busy || addons.length === 0} onclick={refreshAll}><span class="material-icons" class:spinning={refreshing} aria-hidden="true">refresh</span></button>
+      <button
+        class="refresh-action"
+        type="button"
+        aria-label="Refresh addon manifests"
+        disabled={refreshing || busy || addons.length === 0}
+        onclick={refreshAll}
+        ><span class="material-icons" class:spinning={refreshing} aria-hidden="true">refresh</span
+        ></button
+      >
     </Tooltip>
   </div>
   <div class="card-banner">
     <div class="banner-dots"></div>
-    <div class="banner-logo-ring" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 1 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"></path></svg></div>
+    <div class="banner-logo-ring" aria-hidden="true">
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.5"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        ><path
+          d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 1 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"
+        ></path></svg
+      >
+    </div>
   </div>
   <div class="bento-body">
     <div class="add-block">
@@ -269,13 +307,43 @@
           previewAddon();
         }}
       >
-        <input id="stremio-install-url" aria-label="Addon manifest URL" type="url" bind:value={installUrl} placeholder="https://addon.example.com/manifest.json" autocomplete="url" disabled={busy} />
-        <Button class="primary-add" type="submit" size="sm" accent="var(--addon-accent)" title="Add addon" disabled={busy || !installUrl.trim()}>+</Button>
+        <input
+          id="stremio-install-url"
+          aria-label="Addon manifest URL"
+          type="url"
+          bind:value={installUrl}
+          placeholder="https://addon.example.com/manifest.json"
+          autocomplete="url"
+          disabled={busy}
+        />
+        <Button
+          class="primary-add"
+          type="submit"
+          size="sm"
+          accent="var(--addon-accent)"
+          title="Add addon"
+          disabled={busy || !installUrl.trim()}>+</Button
+        >
       </form>
       <div class="quick-add">
         <span>Quick add</span>
         {#each PRESETS as preset (preset.url)}
-          <button type="button" disabled={busy} onclick={() => pickPreset(preset.name, preset.url)}><svg class="puzzle-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"></path></svg> {preset.name}</button>
+          <button type="button" disabled={busy} onclick={() => pickPreset(preset.name, preset.url)}
+            ><svg
+              class="puzzle-icon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+              ><path
+                d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"
+              ></path></svg
+            >
+            {preset.name}</button
+          >
         {/each}
       </div>
     </div>
@@ -294,32 +362,73 @@
             <div class="card-summary">
               <div class="addon-icon" aria-hidden="true">
                 {#if addon.logo && !failedLogos.includes(addon.id)}
-                  <img src={addon.logo} alt="" referrerpolicy="no-referrer" onerror={() => (failedLogos = [...failedLogos, addon.id])} />
+                  <img
+                    src={addon.logo}
+                    alt=""
+                    referrerpolicy="no-referrer"
+                    onerror={() => (failedLogos = [...failedLogos, addon.id])}
+                  />
                 {:else}
-                  <svg class="puzzle-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"></path></svg>
+                  <svg
+                    class="puzzle-icon"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.5"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    ><path
+                      d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"
+                    ></path></svg
+                  >
                 {/if}
               </div>
               <div class="addon-copy">
-                <div class="addon-name"><strong>{addon.name}</strong><span>· v{addon.version || "—"}</span></div>
-                <p>{addon.description || "No description provided."}</p>
+                <div class="addon-name">
+                  <strong>{addon.name}</strong><span>· v{addon.version || 'latest'}</span>
+                </div>
+                <p>{addon.description || 'No description provided.'}</p>
               </div>
             </div>
             <div class="card-divider"></div>
             <div class="card-controls">
               <label class="addon-toggle">
-                <input type="checkbox" checked={addon.enabled} disabled={rowBusyId !== null} onchange={() => toggleAddon(addon)} />
+                <input
+                  type="checkbox"
+                  checked={addon.enabled}
+                  disabled={rowBusyId !== null}
+                  onchange={() => toggleAddon(addon)}
+                />
                 <span aria-hidden="true"></span>
-                <b>{addon.enabled ? "Enabled" : "Disabled"}</b>
+                <b>{addon.enabled ? 'Enabled' : 'Disabled'}</b>
               </label>
               <div class="row-actions">
                 <Tooltip text="Move up in resolution priority">
-                  <button type="button" class="icon-action" aria-label={`Move ${addon.name} up`} disabled={index === 0 || rowBusyId !== null} onclick={() => moveAddon(addon, -1)}>↑</button>
+                  <button
+                    type="button"
+                    class="icon-action"
+                    aria-label={`Move ${addon.name} up`}
+                    disabled={index === 0 || rowBusyId !== null}
+                    onclick={() => moveAddon(addon, -1)}>↑</button
+                  >
                 </Tooltip>
                 <Tooltip text="Move down in resolution priority">
-                  <button type="button" class="icon-action" aria-label={`Move ${addon.name} down`} disabled={index === addons.length - 1 || rowBusyId !== null} onclick={() => moveAddon(addon, 1)}>↓</button>
+                  <button
+                    type="button"
+                    class="icon-action"
+                    aria-label={`Move ${addon.name} down`}
+                    disabled={index === addons.length - 1 || rowBusyId !== null}
+                    onclick={() => moveAddon(addon, 1)}>↓</button
+                  >
                 </Tooltip>
                 <Tooltip text="Delete addon">
-                  <button type="button" class="icon-action danger material-icons" aria-label={`Delete ${addon.name}`} disabled={rowBusyId !== null} onclick={() => (pendingDelete = addon)}>delete</button>
+                  <button
+                    type="button"
+                    class="icon-action danger material-icons"
+                    aria-label={`Delete ${addon.name}`}
+                    disabled={rowBusyId !== null}
+                    onclick={() => (pendingDelete = addon)}>delete</button
+                  >
                 </Tooltip>
               </div>
             </div>
@@ -334,44 +443,106 @@
 
 {#if preview}
   {@const addon = preview}
-  <Modal open={true} onClose={() => !busy && (preview = null)} maxWidth="480px" ariaLabel={`Add ${addon.name}`}>
+  <Modal
+    open={true}
+    onClose={() => !busy && (preview = null)}
+    maxWidth="480px"
+    ariaLabel={`Add ${addon.name}`}
+  >
     {#snippet header()}
       <div class="modal-heading">
         <span class="modal-addon-icon" aria-hidden="true">
           {#if addon.logo && !failedLogos.includes(addon.id)}
-            <img src={addon.logo} alt="" referrerpolicy="no-referrer" onerror={() => (failedLogos = [...failedLogos, addon.id])} />
+            <img
+              src={addon.logo}
+              alt=""
+              referrerpolicy="no-referrer"
+              onerror={() => (failedLogos = [...failedLogos, addon.id])}
+            />
           {:else}
-            <svg class="puzzle-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"></path></svg>
+            <svg
+              class="puzzle-icon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              ><path
+                d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"
+              ></path></svg
+            >
           {/if}
         </span>
-        <strong>{addon.name} · v{addon.version || "—"}</strong>
+        <strong>{addon.name} · v{addon.version || 'latest'}</strong>
       </div>
-      <button class="close-action material-icons" type="button" aria-label="Close" disabled={busy} onclick={() => (preview = null)}>close</button>
+      <button
+        class="close-action material-icons"
+        type="button"
+        aria-label="Close"
+        disabled={busy}
+        onclick={() => (preview = null)}>close</button
+      >
     {/snippet}
-    <p class="modal-copy">{addon.description || "No description provided."}</p>
+    <p class="modal-copy">{addon.description || 'No description provided.'}</p>
     {#snippet footer()}
-      <div class="modal-actions"><Button variant="ghost" size="md" disabled={busy} onclick={() => (preview = null)}>Cancel</Button><Button variant="primary" size="md" accent="var(--addon-accent)" loading={busy} onclick={installAddon}>Import addon</Button></div>
+      <div class="modal-actions">
+        <Button variant="ghost" size="md" disabled={busy} onclick={() => (preview = null)}
+          >Cancel</Button
+        ><Button
+          variant="primary"
+          size="md"
+          accent="var(--addon-accent)"
+          loading={busy}
+          onclick={installAddon}>Import addon</Button
+        >
+      </div>
     {/snippet}
   </Modal>
 {/if}
 
 {#if pendingDelete}
   {@const addon = pendingDelete}
-  <Modal open={true} onClose={() => !busy && (pendingDelete = null)} maxWidth="440px" accent="var(--cui-danger)" ariaLabel={`Delete ${addon.name}`}>
+  <Modal
+    open={true}
+    onClose={() => !busy && (pendingDelete = null)}
+    maxWidth="440px"
+    accent="var(--cui-danger)"
+    ariaLabel={`Delete ${addon.name}`}
+  >
     {#snippet header()}
-      <div class="modal-heading danger"><span class="material-icons" aria-hidden="true">delete</span><strong>Delete {addon.name}?</strong></div>
-      <button class="close-action material-icons" type="button" aria-label="Close" disabled={busy} onclick={() => (pendingDelete = null)}>close</button>
+      <div class="modal-heading danger">
+        <span class="material-icons" aria-hidden="true">delete</span><strong
+          >Delete {addon.name}?</strong
+        >
+      </div>
+      <button
+        class="close-action material-icons"
+        type="button"
+        aria-label="Close"
+        disabled={busy}
+        onclick={() => (pendingDelete = null)}>close</button
+      >
     {/snippet}
-    <p class="modal-copy">This removes {addon.name} from the Stremio stream-resolution pipeline. Future searches and playback will no longer receive streams from this addon.</p>
+    <p class="modal-copy">
+      This removes {addon.name} from the Stremio stream-resolution pipeline. Future searches and playback
+      will no longer receive streams from this addon.
+    </p>
     {#snippet footer()}
-      <div class="modal-actions"><Button variant="ghost" size="md" disabled={busy} onclick={() => (pendingDelete = null)}>Cancel</Button><Button variant="danger" size="md" loading={busy} onclick={deleteAddon}>Delete addon</Button></div>
+      <div class="modal-actions">
+        <Button variant="ghost" size="md" disabled={busy} onclick={() => (pendingDelete = null)}
+          >Cancel</Button
+        ><Button variant="danger" size="md" loading={busy} onclick={deleteAddon}
+          >Delete addon</Button
+        >
+      </div>
     {/snippet}
   </Modal>
 {/if}
 
 <style>
   .stremio-surface {
-    --addon-accent: #40FD14;
+    --addon-accent: var(--cui-primary);
     display: flex;
     width: 100%;
     height: 100%;
@@ -381,10 +552,11 @@
     box-sizing: border-box;
     flex-direction: column;
     overflow: hidden;
-    border: 1px solid color-mix(in srgb,var(--addon-accent) 35%,transparent);
-    border-radius: 14px;
-    background: #080a0fb3;
+    border: 1px solid color-mix(in srgb, var(--addon-accent) 28%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-lg);
+    background: var(--cui-glass);
     backdrop-filter: blur(12px);
+    box-shadow: var(--cui-shadow-glass);
   }
 
   .bento-head,
@@ -405,24 +577,29 @@
   .bento-head {
     position: relative;
     flex: none;
-    gap: .5rem;
+    gap: 0.5rem;
     overflow: hidden;
-    padding: .55rem .7rem;
-    border-left: 3px solid var(--addon-accent);
-    font-family: var(--cui-font-mono,monospace);
+    padding: 0.55rem 0.75rem;
+    border-bottom: 1px solid var(--cui-glass-border);
+    background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--addon-accent) 12%, transparent),
+      transparent 75%
+    );
+    font-family: var(--cui-font-mono);
   }
 
   .bento-head:after,
   .banner-dots {
-    content: "";
+    content: '';
     position: absolute;
     inset: 0;
-    background-image: radial-gradient(rgba(0,0,0,.25) 1px,transparent 1px);
-    background-size: 6px 6px;
-  }
-
-  .bento-head:after {
-    mask-image: linear-gradient(to right,#000,transparent 70%);
+    background-image: radial-gradient(circle, var(--addon-accent) 1px, transparent 1px);
+    background-size: 8px 8px;
+    opacity: 0.03;
+    pointer-events: none;
+    mask-image: linear-gradient(to left, var(--cui-surface-0) 0%, transparent 70%);
+    -webkit-mask-image: linear-gradient(to left, var(--cui-surface-0) 0%, transparent 70%);
   }
 
   .bento-head > * {
@@ -433,23 +610,23 @@
   .bento-head h2 {
     flex: 1;
     margin: 0;
-    color: #fff;
-    font-size: .75rem;
+    color: var(--cui-text-primary);
+    font-size: 0.75rem;
     font-weight: 800;
-    letter-spacing: .12em;
+    letter-spacing: 0.12em;
   }
 
   .head-logo {
     width: 22px;
     height: 22px;
     color: var(--addon-accent);
-    filter: drop-shadow(0 0 6px color-mix(in srgb,var(--addon-accent) 65%,transparent));
+    filter: drop-shadow(0 0 6px color-mix(in srgb, var(--addon-accent) 55%, transparent));
   }
 
   .installed-count {
-    color: color-mix(in srgb,var(--addon-accent) 75%,var(--cui-text-secondary));
-    font: 800 .58rem/1 var(--cui-font-mono,monospace);
-    letter-spacing: .08em;
+    color: color-mix(in srgb, var(--addon-accent) 75%, var(--cui-text-secondary));
+    font: 800 0.58rem/1 var(--cui-font-mono);
+    letter-spacing: 0.08em;
   }
 
   .card-banner {
@@ -458,7 +635,13 @@
     height: 72px;
     box-sizing: border-box;
     flex: none;
-    background: linear-gradient(135deg,color-mix(in srgb,var(--addon-accent) 15%,transparent),color-mix(in srgb,var(--addon-accent) 6%,transparent) 50%,#0a0a0f80);
+    border-bottom: 1px solid var(--cui-glass-border);
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--addon-accent) 14%, transparent),
+      color-mix(in srgb, var(--addon-accent) 5%, var(--cui-surface-1)) 55%,
+      var(--cui-surface-1)
+    );
   }
 
   .banner-logo-ring {
@@ -475,7 +658,8 @@
     width: 42px;
     height: 42px;
     color: var(--addon-accent);
-    filter: drop-shadow(0 0 10px color-mix(in srgb,var(--addon-accent) 70%,transparent)) drop-shadow(0 0 20px color-mix(in srgb,var(--addon-accent) 35%,transparent));
+    filter: drop-shadow(0 0 10px color-mix(in srgb, var(--addon-accent) 70%, transparent))
+      drop-shadow(0 0 20px color-mix(in srgb, var(--addon-accent) 35%, transparent));
   }
 
   .bento-body {
@@ -485,21 +669,21 @@
     flex: 1;
     flex-direction: column;
     overflow: hidden;
-    padding: .75rem .85rem .25rem;
+    padding: 0.75rem 0.85rem 0.25rem;
   }
 
   .refresh-action {
     display: grid;
-    width: 44px;
-    min-width: 44px;
-    height: 44px;
-    min-height: 44px;
+    width: var(--cui-touch-min);
+    min-width: var(--cui-touch-min);
+    height: var(--cui-touch-min);
+    min-height: var(--cui-touch-min);
     place-items: center;
     flex: none;
     padding: 0;
-    border: 1px solid color-mix(in srgb,var(--addon-accent) 45%,var(--cui-glass-border));
-    border-radius: 4px;
-    background: color-mix(in srgb,var(--addon-accent) 8%,#070b07);
+    border: 1px solid color-mix(in srgb, var(--addon-accent) 40%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-sm);
+    background: color-mix(in srgb, var(--addon-accent) 8%, var(--cui-surface-1));
     color: var(--addon-accent);
     cursor: pointer;
   }
@@ -507,12 +691,12 @@
   .refresh-action:hover:not(:disabled),
   .refresh-action:active:not(:disabled) {
     border-color: var(--addon-accent);
-    background: color-mix(in srgb,var(--addon-accent) 16%,#070b07);
+    background: color-mix(in srgb, var(--addon-accent) 16%, var(--cui-surface-1));
     color: var(--addon-accent);
   }
 
   .refresh-action:disabled {
-    opacity: .4;
+    opacity: 0.4;
     cursor: not-allowed;
   }
 
@@ -521,7 +705,7 @@
   }
 
   .spinning {
-    animation: spin .8s linear infinite;
+    animation: spin 0.8s linear infinite;
   }
 
   .block-divider {
@@ -531,7 +715,7 @@
 
   .card-divider {
     height: 1px;
-    background: #183f19;
+    background: color-mix(in srgb, var(--addon-accent) 20%, var(--cui-glass-border));
   }
 
   .block-divider {
@@ -540,25 +724,25 @@
 
   .list-header h3 {
     color: var(--cui-text-secondary);
-    font: 800 .7rem/1 var(--cui-font-mono,monospace);
-    letter-spacing: .08em;
+    font: 800 0.7rem/1 var(--cui-font-mono);
+    letter-spacing: 0.08em;
   }
 
   .add-block form {
     display: grid;
-    grid-template-columns: minmax(0,1fr) auto;
-    gap: .5rem;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.5rem;
   }
 
   .add-block input {
     min-width: 0;
-    min-height: 44px;
-    padding: .55rem .8rem;
+    min-height: var(--cui-touch-min);
+    padding: 0.55rem 0.8rem;
     border: 1px solid var(--cui-glass-border);
-    border-radius: 8px;
-    background: var(--cui-surface-0);
+    border-radius: var(--cui-radius-sm);
+    background: var(--cui-input-bg);
     color: var(--cui-text-primary);
-    font-size: .8rem;
+    font: 0.78rem var(--cui-font-mono);
   }
 
   .add-block input:focus-visible,
@@ -581,39 +765,44 @@
   }
 
   :global(.primary-add.flasharr-btn:disabled) {
-    opacity: .45;
+    opacity: 0.45;
     cursor: not-allowed;
   }
 
   .quick-add {
-    gap: .45rem;
-    margin-top: .7rem;
+    gap: 0.45rem;
+    margin-top: 0.7rem;
     flex-wrap: wrap;
   }
 
   .quick-add > span {
-    margin-right: .2rem;
+    margin-right: 0.2rem;
     color: var(--cui-text-secondary);
-    font-size: .72rem;
+    font-size: 0.72rem;
   }
 
   .quick-add button {
     display: flex;
     align-items: center;
-    gap: .3rem;
-    min-height: 44px;
-    padding: .35rem .65rem;
-    border: 1px solid color-mix(in srgb,var(--addon-accent) 20%,var(--cui-glass-border));
-    border-radius: 4px;
-    background: #070b07;
+    gap: 0.3rem;
+    min-height: var(--cui-touch-min);
+    padding: 0.35rem 0.65rem;
+    border: 1px solid color-mix(in srgb, var(--addon-accent) 22%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-sm);
+    background: var(--cui-surface-1);
     color: var(--cui-text-secondary);
-    font-size: .72rem;
+    font-family: var(--cui-font-mono);
+    font-size: 0.7rem;
     cursor: pointer;
+    transition:
+      border-color var(--cui-duration-fast) var(--cui-ease-standard),
+      background var(--cui-duration-fast) var(--cui-ease-standard),
+      color var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
   .quick-add button:hover:not(:disabled) {
-    border-color: color-mix(in srgb,var(--addon-accent) 55%,var(--cui-glass-border));
-    background: color-mix(in srgb,var(--addon-accent) 8%,#070b07);
+    border-color: color-mix(in srgb, var(--addon-accent) 55%, var(--cui-glass-border));
+    background: color-mix(in srgb, var(--addon-accent) 10%, var(--cui-surface-1));
     color: var(--addon-accent);
   }
 
@@ -635,14 +824,14 @@
 
   .list-header span {
     color: var(--cui-text-secondary);
-    font-size: .72rem;
+    font-size: 0.72rem;
   }
 
   .status,
   .empty-state {
-    margin: .75rem 0 0;
+    margin: 0.75rem 0 0;
     color: var(--cui-success);
-    font-size: .75rem;
+    font-size: 0.75rem;
     line-height: 1.45;
   }
 
@@ -661,9 +850,9 @@
     min-width: 0;
     min-height: 0;
     align-content: start;
-    gap: .65rem;
-    padding: 0 .35rem .25rem 0;
-    margin: .8rem 0 0;
+    gap: 0.65rem;
+    padding: 0 0.35rem 0.25rem 0;
+    margin: 0.8rem 0 0;
     overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior-y: contain;
@@ -677,27 +866,39 @@
     max-width: 100%;
     min-width: 0;
     box-sizing: border-box;
-    padding: .8rem;
-    border: 1px solid color-mix(in srgb,var(--addon-accent) 22%,var(--cui-glass-border));
-    border-radius: 10px;
-    background: linear-gradient(135deg,color-mix(in srgb,var(--addon-accent) 7%,var(--cui-surface-2,#17212b)),var(--cui-surface-2,#17212b) 42%,color-mix(in srgb,var(--cui-primary) 4%,var(--cui-surface-2,#17212b)));
-    box-shadow: inset 3px 0 color-mix(in srgb,var(--addon-accent) 65%,transparent),0 8px 24px #00000029;
-    transition: opacity .18s,border-color .18s,background .18s;
+    padding: 0.8rem;
+    border: 1px solid color-mix(in srgb, var(--addon-accent) 24%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-md);
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--addon-accent) 7%, var(--cui-surface-2)),
+      var(--cui-surface-2) 55%,
+      color-mix(in srgb, var(--cui-primary) 4%, var(--cui-surface-2))
+    );
+    transition:
+      opacity var(--cui-duration-fast) var(--cui-ease-standard),
+      border-color var(--cui-duration-fast) var(--cui-ease-standard),
+      background var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
   .addon-card:hover {
-    border-color: color-mix(in srgb,var(--addon-accent) 40%,var(--cui-glass-border));
-    background: linear-gradient(135deg,color-mix(in srgb,var(--addon-accent) 10%,var(--cui-surface-2,#17212b)),var(--cui-surface-2,#17212b) 48%,color-mix(in srgb,var(--cui-primary) 7%,var(--cui-surface-2,#17212b)));
+    border-color: color-mix(in srgb, var(--addon-accent) 45%, var(--cui-glass-border));
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--addon-accent) 10%, var(--cui-surface-2)),
+      var(--cui-surface-2) 52%,
+      color-mix(in srgb, var(--cui-primary) 7%, var(--cui-surface-2))
+    );
   }
 
   .addon-card.disabled {
-    opacity: .62;
+    opacity: 0.62;
   }
 
   .card-summary {
     min-width: 0;
     align-items: flex-start;
-    gap: .65rem;
+    gap: 0.65rem;
   }
 
   .addon-icon {
@@ -731,30 +932,30 @@
   .addon-name {
     display: flex;
     align-items: baseline;
-    gap: .35rem;
+    gap: 0.35rem;
     min-width: 0;
   }
 
   .addon-name strong {
     overflow: hidden;
     color: var(--cui-text-primary);
-    font-size: .86rem;
+    font-size: 0.86rem;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
   .addon-name span {
     color: var(--cui-text-tertiary);
-    font: 600 .7rem var(--cui-font-mono,monospace);
+    font: 600 0.7rem var(--cui-font-mono, monospace);
     white-space: nowrap;
   }
 
   .addon-copy p {
     display: -webkit-box;
     overflow: hidden;
-    margin: .3rem 0 0;
+    margin: 0.3rem 0 0;
     color: var(--cui-text-secondary);
-    font-size: .75rem;
+    font-size: 0.75rem;
     line-height: 1.45;
     line-clamp: 2;
     -webkit-box-orient: vertical;
@@ -762,16 +963,16 @@
   }
 
   .card-divider {
-    margin: .15rem 0;
+    margin: 0.15rem 0;
   }
 
   .card-controls {
     justify-content: space-between;
-    gap: .75rem;
+    gap: 0.75rem;
   }
 
   .addon-toggle {
-    gap: .55rem;
+    gap: 0.55rem;
     min-height: 40px;
     cursor: pointer;
   }
@@ -786,55 +987,57 @@
     position: relative;
     width: 34px;
     height: 20px;
-    border: 1px solid color-mix(in srgb,var(--addon-accent) 40%,#101410);
-    border-radius: 2px;
-    background: #050805;
-    box-shadow: inset 0 0 0 1px #000000e6;
+    border: 1px solid color-mix(in srgb, var(--addon-accent) 32%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-full);
+    background: var(--cui-surface-0);
   }
 
   .addon-toggle > span:after {
-    content: "";
+    content: '';
     position: absolute;
     top: 3px;
     left: 3px;
     width: 12px;
     height: 12px;
-    border: 1px solid #252b25;
-    border-radius: 1px;
-    background: #111611;
-    transition: transform .14s,background .14s,box-shadow .14s;
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-full);
+    background: var(--cui-text-tertiary);
+    transition:
+      transform var(--cui-duration-fast) var(--cui-ease-standard),
+      background var(--cui-duration-fast) var(--cui-ease-standard),
+      box-shadow var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
   .addon-toggle input:checked + span {
-    border-color: var(--addon-accent);
-    background: #071006;
-    box-shadow: inset 0 0 8px color-mix(in srgb,var(--addon-accent) 20%,transparent),0 0 10px color-mix(in srgb,var(--addon-accent) 14%,transparent);
+    border-color: var(--cui-secondary);
+    background: color-mix(in srgb, var(--cui-secondary) 14%, var(--cui-surface-0));
+    box-shadow: 0 0 10px color-mix(in srgb, var(--cui-secondary) 18%, transparent);
   }
 
   .addon-toggle input:checked + span:after {
     transform: translate(14px);
-    border-color: var(--addon-accent);
-    background: var(--addon-accent);
-    box-shadow: 0 0 8px color-mix(in srgb,var(--addon-accent) 75%,transparent);
+    border-color: var(--cui-secondary);
+    background: var(--cui-secondary);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--cui-secondary) 70%, transparent);
   }
 
   .addon-toggle input:focus-visible + span {
-    outline: 2px solid var(--addon-accent);
+    outline: 2px solid var(--cui-primary);
     outline-offset: 2px;
   }
 
   .addon-toggle b {
     color: var(--cui-text-secondary);
-    font: 800 .68rem/1 var(--cui-font-mono,monospace);
-    letter-spacing: .04em;
+    font: 800 0.68rem/1 var(--cui-font-mono);
+    letter-spacing: 0.04em;
   }
 
   .addon-toggle input:checked ~ b {
-    color: var(--addon-accent);
+    color: var(--cui-secondary);
   }
 
   .row-actions {
-    gap: .25rem;
+    gap: 0.25rem;
   }
 
   .icon-action {
@@ -849,7 +1052,7 @@
     border-radius: 7px;
     background: transparent;
     color: var(--cui-text-secondary);
-    font-size: .9rem;
+    font-size: 0.9rem;
     cursor: pointer;
   }
 
@@ -865,12 +1068,12 @@
   }
 
   .icon-action:disabled {
-    opacity: .3;
+    opacity: 0.3;
     cursor: not-allowed;
   }
 
   .modal-heading {
-    gap: .55rem;
+    gap: 0.55rem;
     min-width: 0;
   }
 
@@ -885,9 +1088,9 @@
     place-items: center;
     flex: none;
     overflow: hidden;
-    border: 1px solid color-mix(in srgb,var(--addon-accent) 30%,var(--cui-glass-border));
+    border: 1px solid color-mix(in srgb, var(--addon-accent) 30%, var(--cui-glass-border));
     border-radius: 8px;
-    background: color-mix(in srgb,var(--addon-accent) 8%,transparent);
+    background: color-mix(in srgb, var(--addon-accent) 8%, transparent);
   }
 
   .modal-addon-icon img {
@@ -919,13 +1122,13 @@
   .modal-copy {
     margin: 0;
     color: var(--cui-text-secondary);
-    font-size: .82rem;
+    font-size: 0.82rem;
     line-height: 1.55;
   }
 
   .modal-actions {
     justify-content: flex-end;
-    gap: .5rem;
+    gap: 0.5rem;
     width: 100%;
   }
 
@@ -935,7 +1138,7 @@
     }
   }
 
-  @media (max-width:900px) {
+  @media (max-width: 900px) {
     .stremio-surface {
       height: auto;
       max-height: none;
@@ -947,7 +1150,7 @@
     }
   }
 
-  @media (max-width:600px) {
+  @media (max-width: 600px) {
     .card-banner {
       min-height: 72px;
     }
@@ -956,10 +1159,10 @@
       height: 44px;
     }
     .bento-body {
-      padding: .7rem .7rem .25rem;
+      padding: 0.7rem 0.7rem 0.25rem;
     }
     .add-block form {
-      grid-template-columns: minmax(0,1fr) auto;
+      grid-template-columns: minmax(0, 1fr) auto;
     }
     :global(.primary-add.flasharr-btn) {
       width: 44px;
@@ -970,7 +1173,7 @@
     }
     .card-summary {
       display: grid;
-      grid-template-columns: 44px minmax(0,1fr);
+      grid-template-columns: 44px minmax(0, 1fr);
     }
     .card-controls {
       align-items: flex-end;
@@ -990,7 +1193,7 @@
     }
   }
 
-  @media (prefers-reduced-motion:reduce) {
+  @media (prefers-reduced-motion: reduce) {
     .spinning {
       animation: none;
     }
@@ -999,5 +1202,4 @@
       transition: none;
     }
   }
-
 </style>

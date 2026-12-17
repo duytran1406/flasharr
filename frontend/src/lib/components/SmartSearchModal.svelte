@@ -23,6 +23,7 @@
     hasSmartSearchResults,
     resultSource,
     type RawSearchResult,
+    type SmartSearchResponseLike,
     type SourceFilter,
   } from './smart-search/resultUtils';
 
@@ -33,12 +34,7 @@
 
   let source = $state<SourceFilter>('best');
   /** Legacy-shaped response the recovery markup consumes (v2 rows adapted). */
-  let results = $state<{
-    seasons: unknown[];
-    groups: Array<{ files: RawSearchResult[] }>;
-    total_found: number;
-    seasonPlan?: unknown;
-  } | null>(null);
+  let results = $state<SmartSearchResponseLike | null>(null);
   let error = $state<string | null>(null);
   /** Episode keys ("S01E02") that already have a Flasharr download. */
   let existingDownloads = $state<Set<string>>(new Set());
@@ -91,20 +87,24 @@
   }
 
   /** "Add Fshare URL": queue a pasted Fshare link for this title (TV needs a concrete episode). */
-  function openManualAdd(season?: number, episode?: { episode_number?: number; name?: string }) {
+  function openManualAdd(
+    season?: number,
+    episode?: { episode_number?: number | 'PACKS'; name?: string },
+  ) {
     const tmdb = tmdbMetadata();
     if (!tmdb?.tmdb_id || !tmdb.title) {
       error = 'This result has no TMDB metadata for a managed download.';
       return;
     }
-    if (tmdb.media_type === 'tv' && (!season || !episode?.episode_number)) {
+    const epNum = typeof episode?.episode_number === 'number' ? episode.episode_number : undefined;
+    if (tmdb.media_type === 'tv' && (!season || !epNum)) {
       error = 'Select a specific episode before adding a Fshare URL.';
       return;
     }
     downloadTmdb = {
       ...tmdb,
       ...(season ? { season } : {}),
-      ...(episode ? { episode: episode.episode_number } : {}),
+      ...(epNum ? { episode: epNum } : {}),
     };
     downloadFile = { name: episode?.name || tmdb.title };
     downloadModal = 'fshare';
@@ -184,11 +184,6 @@
     results = groupSearchRowsToLegacyResponse(st.rows);
   });
 
-  let expandedGroups = $state<Record<string, boolean>>({});
-  function toggleGroup(key: string) {
-    expandedGroups[key] = !expandedGroups[key];
-  }
-
   let expandedEpisodes = $state<Record<string, boolean>>({});
   function toggleEpisode(key: string) {
     expandedEpisodes[key] = !expandedEpisodes[key];
@@ -233,7 +228,7 @@
   open={ui.smartSearchModalOpen}
   onClose={() => ui.closeSmartSearch()}
   maxWidth="900px"
-  accent="var(--color-primary, #00f3ff)"
+  accent="var(--cui-primary)"
   ariaLabel="Smart Search"
 >
   {#snippet header()}
@@ -262,12 +257,10 @@
     <SmartSearchResults
       {results}
       {existingDownloads}
-      {expandedGroups}
       {expandedEpisodes}
       {source}
       targetSeason={ui.smartSearchData?.season}
       onSelectSource={(next) => (source = next)}
-      onToggleGroup={toggleGroup}
       onToggleEpisode={toggleEpisode}
       onDownload={(file) => openDownload(file)}
       onDetails={openDetails}

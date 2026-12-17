@@ -52,7 +52,13 @@
   }
 </script>
 
-<Modal {open} onClose={close} maxWidth="500px" ariaLabel="Add TorBox download">
+<Modal
+  {open}
+  onClose={close}
+  maxWidth="500px"
+  accent="var(--cui-accent)"
+  ariaLabel="Add TorBox download"
+>
   {#snippet header()}
     <span class="material-icons modal-icon">bolt</span>
     <h2 class="modal-title">Add TorBox Download</h2>
@@ -80,7 +86,7 @@
         ></select
       ></label
     >{#if error}
-      <div class="err-msg"><span class="material-icons">error</span> {error}</div>
+      <div class="err-msg" role="alert"><span class="material-icons">error</span> {error}</div>
     {/if}
   </div>
 
@@ -103,10 +109,10 @@
     font-weight: 800;
     text-transform: uppercase;
     letter-spacing: 0.06em;
-    color: #fff;
+    color: var(--cui-text-primary);
   }
   .modal-icon {
-    color: var(--color-primary, var(--cui-primary));
+    color: var(--cui-accent);
     font-size: 1.3rem;
   }
   .modal-actions {
@@ -125,21 +131,23 @@
     gap: 0.4rem;
   }
   .stack span {
-    color: #94a3b8;
+    font-family: var(--cui-font-mono);
+    color: var(--cui-text-secondary);
     font-size: 0.68rem;
+    font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.08em;
   }
   .hint {
     margin: -0.35rem 0 0.2rem;
-    color: #94a3b8;
+    color: var(--cui-text-tertiary);
     font-size: 0.72rem;
     line-height: 1.4;
   }
   .close-btn {
     background: none;
     border: 0;
-    color: #94a3b8;
+    color: var(--cui-text-secondary);
     cursor: pointer;
     padding: 0;
     line-height: 1;
@@ -148,25 +156,37 @@
     border-radius: 8px;
   }
   .close-btn:hover {
-    color: #fff;
+    color: var(--cui-text-primary);
   }
   input,
   select {
-    background: #00000047;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 10px;
-    color: #fff;
+    background: var(--cui-input-bg);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: 8px;
+    color: var(--cui-text-primary);
     padding: 0.55rem 0.75rem;
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-sm);
+  }
+  input:focus,
+  select:focus {
+    outline: none;
+    border-color: var(--cui-glass-border-active);
+    box-shadow: 0 0 0 2px var(--cui-input-focus);
+  }
+  select option {
+    background: var(--cui-surface-2);
+    color: var(--cui-text-primary);
   }
   .err-msg {
     display: flex;
     align-items: center;
     gap: 0.4rem;
     padding: 0.6rem 0.8rem;
-    background: #ef44441a;
-    border: 1px solid rgba(239, 68, 68, 0.3);
-    border-radius: 8px;
-    color: #ef4444;
+    background: color-mix(in srgb, var(--cui-danger) 10%, transparent);
+    border: 1px solid color-mix(in srgb, var(--cui-danger) 30%, transparent);
+    border-radius: var(--cui-radius-md);
+    color: var(--cui-danger);
     font-size: 0.82rem;
   }
 </style>

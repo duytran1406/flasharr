@@ -1,6 +1,7 @@
+<!-- Lucian UX/UI Prompt #416 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#416 -->
 <script lang="ts">
   /**
-   * DiscoverFilterBar — inline horizontal filter bar for the Flasharr Discover page.
+   * DiscoverFilterBar - inline horizontal filter bar for the Flasharr Discover page.
    * Adapted from the Jellyflix discover filter bar (jellyflix/src/routes/(app)/discover/+page.svelte).
    *
    * Owns NO data-fetching. All state is passed via $bindable props so the parent
@@ -10,8 +11,8 @@
    * portalled to <body> (dialog semantics + focus trap) instead of the inline dropdown.
    */
 
-  import { tick } from "svelte";
-  import { X, Palette, Star, Search, ChevronDown, SlidersHorizontal } from "lucide-svelte";
+  import { tick } from 'svelte';
+  import { X, Palette, Star, Search, ChevronDown, SlidersHorizontal } from 'lucide-svelte';
 
   // ── Unified genre map (same TMDB IDs as Jellyflix, adapted for Flasharr's
   //    movie/tv split — Flasharr never requests "all" simultaneously) ─────────
@@ -21,53 +22,53 @@
     tvId: number | null;
   }
 
-  export type DiscoverMediaType = "movie" | "tv" | "collections";
+  export type DiscoverMediaType = 'movie' | 'tv' | 'collections';
 
   export const UNIFIED_GENRES: UnifiedGenre[] = [
-    { name: "Action",      movieId: 28,    tvId: 10759 },
-    { name: "Adventure",   movieId: 12,    tvId: 10759 },
-    { name: "Animation",   movieId: 16,    tvId: 16    },
-    { name: "Comedy",      movieId: 35,    tvId: 35    },
-    { name: "Crime",       movieId: 80,    tvId: 80    },
-    { name: "Documentary", movieId: 99,    tvId: 99    },
-    { name: "Drama",       movieId: 18,    tvId: 18    },
-    { name: "Family",      movieId: 10751, tvId: 10751 },
-    { name: "Fantasy",     movieId: 14,    tvId: 10765 },
-    { name: "History",     movieId: 36,    tvId: null  },
-    { name: "Horror",      movieId: 27,    tvId: null  },
-    { name: "Kids",        movieId: null,  tvId: 10762 },
-    { name: "Music",       movieId: 10402, tvId: null  },
-    { name: "Mystery",     movieId: 9648,  tvId: 9648  },
-    { name: "Romance",     movieId: 10749, tvId: null  },
-    { name: "Sci-Fi",      movieId: 878,   tvId: 10765 },
-    { name: "Thriller",    movieId: 53,    tvId: null  },
-    { name: "War",         movieId: 10752, tvId: 10768 },
-    { name: "Western",     movieId: 37,    tvId: 37    },
+    { name: 'Action', movieId: 28, tvId: 10759 },
+    { name: 'Adventure', movieId: 12, tvId: 10759 },
+    { name: 'Animation', movieId: 16, tvId: 16 },
+    { name: 'Comedy', movieId: 35, tvId: 35 },
+    { name: 'Crime', movieId: 80, tvId: 80 },
+    { name: 'Documentary', movieId: 99, tvId: 99 },
+    { name: 'Drama', movieId: 18, tvId: 18 },
+    { name: 'Family', movieId: 10751, tvId: 10751 },
+    { name: 'Fantasy', movieId: 14, tvId: 10765 },
+    { name: 'History', movieId: 36, tvId: null },
+    { name: 'Horror', movieId: 27, tvId: null },
+    { name: 'Kids', movieId: null, tvId: 10762 },
+    { name: 'Music', movieId: 10402, tvId: null },
+    { name: 'Mystery', movieId: 9648, tvId: 9648 },
+    { name: 'Romance', movieId: 10749, tvId: null },
+    { name: 'Sci-Fi', movieId: 878, tvId: 10765 },
+    { name: 'Thriller', movieId: 53, tvId: null },
+    { name: 'War', movieId: 10752, tvId: 10768 },
+    { name: 'Western', movieId: 37, tvId: 37 },
   ];
 
   function getGenreTint(name: string): string {
     const map: Record<string, string> = {
-      Action:      "#ef4444",
-      Adventure:   "#00ffa3",
-      Animation:   "#00f3ff",
-      Comedy:      "#ffb700",
-      Crime:       "#64748b",
-      Documentary: "#78716c",
-      Drama:       "#8b5cf6",
-      Family:      "#38bdf8",
-      Fantasy:     "#c084fc",
-      History:     "#d97706",
-      Horror:      "#374151",
-      Kids:        "#fb923c",
-      Music:       "#ec4899",
-      Mystery:     "#6366f1",
-      Romance:     "#f43f5e",
-      "Sci-Fi":    "#0ea5e9",
-      Thriller:    "#7000ff",
-      War:         "#57534e",
-      Western:     "#b45309",
+      Action: 'var(--cui-danger)',
+      Adventure: 'var(--cui-secondary)',
+      Animation: 'var(--cui-primary)',
+      Comedy: 'var(--cui-gold)',
+      Crime: 'var(--cui-text-secondary)',
+      Documentary: 'var(--cui-text-tertiary)',
+      Drama: 'var(--cui-score-elite)',
+      Family: 'var(--cui-info)',
+      Fantasy: 'var(--cui-accent)',
+      History: 'var(--cui-score-suboptimal)',
+      Horror: 'var(--cui-danger)',
+      Kids: 'var(--cui-gold)',
+      Music: 'var(--cui-accent)',
+      Mystery: 'var(--cui-score-elite)',
+      Romance: 'var(--cui-danger)',
+      'Sci-Fi': 'var(--cui-primary)',
+      Thriller: 'var(--cui-accent)',
+      War: 'var(--cui-text-tertiary)',
+      Western: 'var(--cui-score-suboptimal)',
     };
-    return map[name] ?? "#334155";
+    return map[name] ?? 'var(--cui-text-secondary)';
   }
 
   // ── Props — all $bindable so parent can react to filter changes ───────────
@@ -118,15 +119,15 @@
   }: Props = $props();
 
   const sortOptions = [
-    { value: "popular_today",     label: "Popular Today"         },
-    { value: "popularity.desc",   label: "Popularity ↓"          },
-    { value: "popularity.asc",    label: "Popularity ↑"          },
-    { value: "release_date.desc", label: "Release Date ↓"        },
-    { value: "release_date.asc",  label: "Release Date ↑"        },
-    { value: "vote_average.desc", label: "Rating ↓"              },
-    { value: "vote_average.asc",  label: "Rating ↑"              },
-    { value: "title.asc",         label: "Title A→Z"             },
-    { value: "title.desc",        label: "Title Z→A"             },
+    { value: 'popular_today', label: 'Popular Today' },
+    { value: 'popularity.desc', label: 'Popularity ↓' },
+    { value: 'popularity.asc', label: 'Popularity ↑' },
+    { value: 'release_date.desc', label: 'Release Date ↓' },
+    { value: 'release_date.asc', label: 'Release Date ↑' },
+    { value: 'vote_average.desc', label: 'Rating ↓' },
+    { value: 'vote_average.asc', label: 'Rating ↑' },
+    { value: 'title.asc', label: 'Title A→Z' },
+    { value: 'title.desc', label: 'Title Z→A' },
   ];
 
   const currentYear = new Date().getFullYear();
@@ -136,9 +137,12 @@
   let toggleBtns: HTMLButtonElement[] = [];
   let thumbL = $state(2);
   let thumbR = $state(2);
-  let thumbTransition = $state({ l: "0s", r: "0s" });
+  let thumbTransition = $state({ l: '0s', r: '0s' });
 
-  const TOGGLE_ORDER: DiscoverMediaType[] = ["movie", "tv", "collections"];
+  const TOGGLE_ORDER: DiscoverMediaType[] = ['movie', 'tv', 'collections'];
+  const toggleModes = $derived<readonly DiscoverMediaType[]>(
+    includeCollectionTab ? ['movie', 'tv', 'collections'] : ['movie', 'tv'],
+  );
   let lastToggleIndex = -1;
   let thumbPlaced = false;
 
@@ -150,10 +154,10 @@
     const instant = !thumbPlaced;
     thumbPlaced = true;
     thumbTransition = instant
-      ? { l: "0s", r: "0s" }
+      ? { l: '0s', r: '0s' }
       : dir > 0
-        ? { l: "0.62s", r: "0.38s" }
-        : { l: "0.38s", r: "0.62s" };
+        ? { l: '0.62s', r: '0.38s' }
+        : { l: '0.38s', r: '0.62s' };
     thumbL = btn.offsetLeft;
     thumbR = wrap.clientWidth - btn.offsetLeft - btn.offsetWidth;
   }
@@ -187,12 +191,12 @@
 
   // Keep keyboard focus inside the genre sheet while it is open
   function trapGenreSheetFocus(e: KeyboardEvent) {
-    if (e.key === "Escape") {
+    if (e.key === 'Escape') {
       e.preventDefault();
       closeGenreSheet();
       return;
     }
-    if (e.key !== "Tab" || !genreSheetRef) return;
+    if (e.key !== 'Tab' || !genreSheetRef) return;
     const focusable = [
       ...genreSheetRef.querySelectorAll<HTMLElement>(
         'button:not([disabled]),[href],input,select,[tabindex]:not([tabindex="-1"])',
@@ -218,16 +222,16 @@
   $effect(() => {
     hasFilter =
       selectedGenres.length > 0 ||
-      fromYear !== "" ||
-      toYear !== "" ||
+      fromYear !== '' ||
+      toYear !== '' ||
       minRating > 0 ||
       maxRating < 10 ||
-      searchQuery.trim() !== "";
+      searchQuery.trim() !== '';
   });
 
   $effect(() => {
     resolvedGenreIds = selectedGenres
-      .map((g) => (mediaType === "movie" ? g.movieId : g.tvId))
+      .map((g) => (mediaType === 'movie' ? g.movieId : g.tvId))
       .filter((id): id is number => id !== null);
   });
 
@@ -248,23 +252,23 @@
 
   // Attach/detach document listener via $effect
   $effect(() => {
-    document.addEventListener("click", onDocClick);
-    return () => document.removeEventListener("click", onDocClick);
+    document.addEventListener('click', onDocClick);
+    return () => document.removeEventListener('click', onDocClick);
   });
 
   // Phones get the portalled genre sheet instead of the inline dropdown
   $effect(() => {
-    const query = matchMedia("(max-width: 767px)");
+    const query = matchMedia('(max-width: 767px)');
     const update = () => (isMobileSheet = query.matches);
     update();
-    query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
   });
 
   // Move focus into the sheet when it opens
   $effect(() => {
     if (genreDropdownOpen && isMobileSheet) {
-      queueMicrotask(() => genreSheetRef?.querySelector("button")?.focus());
+      queueMicrotask(() => genreSheetRef?.querySelector('button')?.focus());
     }
   });
 
@@ -274,16 +278,12 @@
 
   // Genres filtered by current media type availability
   const availableGenres = $derived(
-    UNIFIED_GENRES.filter((g) =>
-      mediaType === "movie" ? g.movieId !== null : g.tvId !== null
-    )
+    UNIFIED_GENRES.filter((g) => (mediaType === 'movie' ? g.movieId !== null : g.tvId !== null)),
   );
 
   // Label for rating button
   const ratingLabel = $derived(
-    minRating > 0 || maxRating < 10
-      ? `${minRating.toFixed(1)}–${maxRating.toFixed(1)}`
-      : "Rating"
+    minRating > 0 || maxRating < 10 ? `${minRating.toFixed(1)}-${maxRating.toFixed(1)}` : 'Rating',
   );
   const ratingActive = $derived(minRating > 0 || maxRating < 10);
 </script>
@@ -293,7 +293,6 @@
      ═══════════════════════════════════════════════════════════════ -->
 <div class="filter-bar-wrap">
   <div class="filter-bar">
-
     <!-- MEDIA TYPE TOGGLE -->
     <div class="filter-group">
       <div class="media-toggle" bind:this={toggleWrap}>
@@ -306,34 +305,35 @@
           style:transition-duration={`${thumbTransition.l},${thumbTransition.r}`}
           style:transition-timing-function="cubic-bezier(0.25, 1, 0.5, 1)"
         ></span>
-        {#each (includeCollectionTab
-          ? (["movie", "tv", "collections"] as const)
-          : (["movie", "tv"] as const)) as m, i}
+        {#each toggleModes as m, i (m)}
           <button
             bind:this={toggleBtns[i]}
             class="toggle-btn {mediaType === m ? 'active' : ''}"
             onclick={() => onMediaTypeChange(m)}
           >
-            {m === "movie" ? "Movies" : m === "tv" ? "TV" : "Collection"}
+            {m === 'movie' ? 'Movies' : m === 'tv' ? 'TV' : 'Collection'}
           </button>
         {/each}
       </div>
     </div>
 
-    {#if !hideNonCollectionFilters || mediaType !== "collections"}
+    {#if !hideNonCollectionFilters || mediaType !== 'collections'}
       <!-- GENRE DROPDOWN -->
       <div class="filter-group" bind:this={genreDropdownRef}>
         <button
           bind:this={genreButtonRef}
           class="filter-btn {selectedGenres.length > 0 ? 'active' : ''}"
-          aria-haspopup={isMobileSheet ? "dialog" : "menu"}
+          aria-haspopup={isMobileSheet ? 'dialog' : 'menu'}
           aria-expanded={genreDropdownOpen}
-          onclick={(e) => { e.stopPropagation(); genreDropdownOpen = !genreDropdownOpen; }}
+          onclick={(e) => {
+            e.stopPropagation();
+            genreDropdownOpen = !genreDropdownOpen;
+          }}
         >
           <Palette size={15} />
           <span
             >{selectedGenres.length === 0
-              ? "Genre"
+              ? 'Genre'
               : selectedGenres.length === 1
                 ? selectedGenres[0].name
                 : `${selectedGenres.length} Genres`}</span
@@ -344,7 +344,11 @@
           <button
             class="clear-x"
             aria-label="Clear genres"
-            onclick={(e) => { e.stopPropagation(); selectedGenres = []; onYearChange(); }}
+            onclick={(e) => {
+              e.stopPropagation();
+              selectedGenres = [];
+              onYearChange();
+            }}
           >
             <X size={13} />
           </button>
@@ -353,13 +357,16 @@
         {#if genreDropdownOpen && !isMobileSheet}
           <div class="genre-dropdown">
             <div class="genre-dropdown-grid">
-              {#each availableGenres as g}
+              {#each availableGenres as g (g.name)}
                 {@const selected = isGenreSelected(g)}
                 {@const tint = getGenreTint(g.name)}
                 <button
                   class="genre-opt {selected ? 'selected' : ''}"
                   style="--tint: {tint}"
-                  onclick={(e) => { e.stopPropagation(); onGenreToggle(g); }}
+                  onclick={(e) => {
+                    e.stopPropagation();
+                    onGenreToggle(g);
+                  }}
                 >
                   {g.name}
                 </button>
@@ -383,7 +390,7 @@
             bind:value={fromYear}
             onchange={onYearChange}
           />
-          <span class="year-sep">–</span>
+          <span class="year-sep">-</span>
           <input
             id="filter-year-to"
             type="number"
@@ -402,9 +409,12 @@
       <div class="filter-group" bind:this={ratingPanelRef}>
         <button
           class="filter-btn {ratingActive ? 'active' : ''}"
-          onclick={(e) => { e.stopPropagation(); ratingPanelOpen = !ratingPanelOpen; }}
+          onclick={(e) => {
+            e.stopPropagation();
+            ratingPanelOpen = !ratingPanelOpen;
+          }}
         >
-          <Star size={15} color={ratingActive ? "#ffb700" : "currentColor"} />
+          <Star size={15} color={ratingActive ? 'var(--cui-gold)' : 'currentColor'} />
           <span>{ratingLabel}</span>
           <ChevronDown size={13} class="opacity-50" />
         </button>
@@ -469,7 +479,7 @@
             bind:value={sortBy}
             onchange={() => onSortChange(sortBy)}
           >
-            {#each sortOptions as opt}
+            {#each sortOptions as opt (opt.value)}
               <option value={opt.value}>{opt.label}</option>
             {/each}
           </select>
@@ -492,7 +502,10 @@
           <button
             class="clear-x"
             aria-label="Clear title search"
-            onclick={() => { searchQuery = ""; onSearchInput(); }}
+            onclick={() => {
+              searchQuery = '';
+              onSearchInput();
+            }}
           >
             <X size={13} />
           </button>
@@ -507,13 +520,12 @@
         </button>
       {/if}
     {/if}
-
   </div>
 
   <!-- SELECTED GENRE BADGES (shown when 2+ genres selected) -->
   {#if selectedGenres.length > 1}
     <div class="genre-badges">
-      {#each selectedGenres as g}
+      {#each selectedGenres as g (g.name)}
         {@const tint = getGenreTint(g.name)}
         <div class="picked-badge" style="--tint: {tint}">
           <span>{g.name}</span>
@@ -528,7 +540,10 @@
       {/each}
       <button
         class="clear-genres-btn"
-        onclick={() => { selectedGenres = []; onYearChange(); }}
+        onclick={() => {
+          selectedGenres = [];
+          onYearChange();
+        }}
       >
         Clear genres
       </button>
@@ -542,8 +557,12 @@
     class="genre-portal"
     role="presentation"
     use:portal
-    onclick={(e) => { if (e.target === e.currentTarget) closeGenreSheet(); }}
-    onkeydown={(e) => { if (e.key === "Escape") closeGenreSheet(); }}
+    onclick={(e) => {
+      if (e.target === e.currentTarget) closeGenreSheet();
+    }}
+    onkeydown={(e) => {
+      if (e.key === 'Escape') closeGenreSheet();
+    }}
   >
     <div
       class="genre-sheet"
@@ -554,16 +573,17 @@
       aria-labelledby="genre-sheet-title"
       onkeydown={trapGenreSheetFocus}
     >
-      <header
-        ><h2 id="genre-sheet-title">Choose genres</h2><button
+      <header>
+        <h2 id="genre-sheet-title">Choose genres</h2>
+        <button
           class="genre-close"
           aria-label="Close genre dialog"
           onclick={() => closeGenreSheet()}><X size={20} /></button
-        ></header
-      >
+        >
+      </header>
       <div class="genre-sheet-scroll">
         <div class="genre-dropdown-grid">
-          {#each availableGenres as g}
+          {#each availableGenres as g (g.name)}
             {@const selected = isGenreSelected(g)}
             {@const tint = getGenreTint(g.name)}
             <button
@@ -600,15 +620,14 @@
     padding: 0.75rem 1.25rem;
     background: linear-gradient(
       135deg,
-      rgba(18, 20, 28, 0.8) 0%,
-      rgba(8, 10, 15, 0.9) 100%
+      color-mix(in srgb, var(--cui-surface-3) 84%, transparent) 0%,
+      var(--cui-glass-heavy) 100%
     );
-    backdrop-filter: blur(30px) saturate(180%);
-    -webkit-backdrop-filter: blur(30px) saturate(180%);
-    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-    border-top: 1px solid rgba(255, 255, 255, 0.04);
-    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4),
-                inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    backdrop-filter: blur(24px) saturate(160%);
+    -webkit-backdrop-filter: blur(24px) saturate(160%);
+    border-bottom: 1px solid var(--cui-glass-border);
+    border-top: 1px solid var(--cui-glass-border);
+    box-shadow: var(--cui-shadow-glass);
   }
 
   /* ── Group ──────────────────────────────────────────────────────────── */
@@ -624,11 +643,10 @@
     position: relative;
     display: flex;
     gap: 0.15rem;
-    background: rgba(0, 0, 0, 0.35);
-    border: 1px solid rgba(255, 255, 255, 0.06);
+    background: var(--cui-input-bg);
+    border: 1px solid var(--cui-glass-border);
     border-radius: 10px;
     padding: 0.2rem;
-    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.5);
   }
 
   /* Jelly thumb (Lucian #416 motion, Flasharr colours) */
@@ -637,9 +655,10 @@
     top: 0.2rem;
     bottom: 0.2rem;
     border-radius: 8px;
-    background: rgba(0, 243, 255, 0.14);
-    box-shadow: 0 0 12px rgba(0, 243, 255, 0.18),
-                inset 0 1px 0 rgba(0, 243, 255, 0.15);
+    background: color-mix(in srgb, var(--cui-primary) 14%, transparent);
+    box-shadow:
+      0 0 12px color-mix(in srgb, var(--cui-primary) 18%, transparent),
+      inset 0 1px 0 color-mix(in srgb, var(--cui-primary) 15%, transparent);
     pointer-events: none;
   }
 
@@ -652,19 +671,19 @@
     font-weight: 800;
     letter-spacing: 0.08em;
     text-transform: uppercase;
-    color: rgba(255, 255, 255, 0.38);
+    color: var(--cui-text-tertiary);
     background: transparent;
     border: none;
     cursor: pointer;
-    transition: color 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
-    font-family: var(--font-mono, monospace);
+    transition: color var(--cui-duration-base) var(--cui-ease-standard);
+    font-family: var(--cui-font-mono);
   }
   .toggle-btn:hover:not(.active) {
-    color: rgba(255, 255, 255, 0.75);
+    color: var(--cui-text-secondary);
   }
   .toggle-btn.active {
-    color: var(--color-primary, #00f3ff);
-    text-shadow: 0 0 8px rgba(0, 243, 255, 0.5);
+    color: var(--cui-primary);
+    text-shadow: 0 0 8px color-mix(in srgb, var(--cui-primary) 50%, transparent);
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -679,34 +698,39 @@
     align-items: center;
     gap: 0.4rem;
     padding: 0.55rem 0.9rem;
-    background: rgba(255, 255, 255, 0.03);
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: var(--cui-surface-hover);
+    border: 1px solid var(--cui-glass-border);
     border-radius: 10px;
-    color: rgba(255, 255, 255, 0.7);
+    color: var(--cui-text-secondary);
     font-size: 0.82rem;
     font-weight: 600;
+    font-variant-numeric: tabular-nums;
     cursor: pointer;
-    transition: all 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    transition:
+      background var(--cui-duration-fast) var(--cui-ease-standard),
+      color var(--cui-duration-fast) var(--cui-ease-standard),
+      border-color var(--cui-duration-fast) var(--cui-ease-standard),
+      transform var(--cui-duration-fast) var(--cui-ease-standard);
     white-space: nowrap;
-    font-family: var(--font-body, "Inter", sans-serif);
+    font-family: var(--cui-font-body);
   }
   .filter-btn:hover {
-    background: rgba(255, 255, 255, 0.07);
-    color: #fff;
+    background: color-mix(in srgb, var(--cui-text-primary) 7%, transparent);
+    color: var(--cui-text-primary);
     transform: translateY(-1px);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
   }
   .filter-btn.active {
     background: linear-gradient(
       to bottom,
-      rgba(0, 243, 255, 0.14),
-      rgba(0, 243, 255, 0.06)
+      color-mix(in srgb, var(--cui-primary) 14%, transparent),
+      color-mix(in srgb, var(--cui-primary) 6%, transparent)
     );
-    border-color: rgba(0, 243, 255, 0.3);
-    color: var(--color-primary, #00f3ff);
-    box-shadow: inset 0 1px 0 rgba(0, 243, 255, 0.18),
-                0 0 10px rgba(0, 243, 255, 0.12);
-    text-shadow: 0 0 10px rgba(0, 243, 255, 0.4);
+    border-color: color-mix(in srgb, var(--cui-primary) 34%, var(--cui-glass-border));
+    color: var(--cui-primary);
+    box-shadow:
+      inset 0 1px 0 color-mix(in srgb, var(--cui-primary) 18%, transparent),
+      0 0 10px color-mix(in srgb, var(--cui-primary) 12%, transparent);
+    text-shadow: 0 0 8px color-mix(in srgb, var(--cui-primary) 40%, transparent);
   }
 
   /* ── Genre dropdown ─────────────────────────────────────────────────── */
@@ -715,14 +739,13 @@
     top: calc(100% + 8px);
     left: 0;
     z-index: 300;
-    background: rgba(6, 8, 14, 0.97);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 12px;
+    background: var(--cui-glass-heavy);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-md);
     padding: 0.75rem;
     width: 320px;
     max-width: 90vw;
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85),
-                0 0 0 1px rgba(0, 243, 255, 0.06);
+    box-shadow: var(--cui-shadow-glass);
     backdrop-filter: blur(20px);
   }
 
@@ -734,27 +757,30 @@
 
   .genre-opt {
     padding: 0.38rem 0.5rem;
-    border-radius: 7px;
+    border-radius: 8px;
     font-size: 0.7rem;
     font-weight: 700;
     text-align: center;
     cursor: pointer;
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(255, 255, 255, 0.06);
-    color: rgba(255, 255, 255, 0.6);
-    transition: all 140ms ease;
+    background: var(--cui-surface-hover);
+    border: 1px solid var(--cui-glass-border);
+    color: var(--cui-text-secondary);
+    transition:
+      background var(--cui-duration-fast) var(--cui-ease-standard),
+      border-color var(--cui-duration-fast) var(--cui-ease-standard),
+      color var(--cui-duration-fast) var(--cui-ease-standard);
     letter-spacing: 0.02em;
-    font-family: var(--font-body, "Inter", sans-serif);
+    font-family: var(--cui-font-body);
   }
   .genre-opt:hover {
-    background: color-mix(in srgb, var(--tint) 18%, rgba(255, 255, 255, 0.04));
+    background: color-mix(in srgb, var(--tint) 18%, var(--cui-surface-hover));
     border-color: color-mix(in srgb, var(--tint) 50%, transparent);
-    color: #fff;
+    color: var(--cui-text-primary);
   }
   .genre-opt.selected {
-    background: color-mix(in srgb, var(--tint) 22%, rgba(0, 0, 0, 0.3));
+    background: color-mix(in srgb, var(--tint) 22%, var(--cui-surface-1));
     border-color: var(--tint);
-    color: #fff;
+    color: var(--cui-text-primary);
     box-shadow: 0 0 10px color-mix(in srgb, var(--tint) 35%, transparent);
   }
 
@@ -767,12 +793,13 @@
   .year-input {
     width: 72px;
     padding: 0.52rem 0.65rem;
-    background: rgba(0, 0, 0, 0.2);
-    border: 1px solid rgba(255, 255, 255, 0.07);
+    background: var(--cui-input-bg);
+    border: 1px solid var(--cui-glass-border);
     border-radius: 9px;
-    color: rgba(255, 255, 255, 0.85);
+    color: var(--cui-text-primary);
     font-size: 0.85rem;
-    font-family: var(--font-mono, monospace);
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
     text-align: center;
     transition:
       background var(--cui-duration-fast) var(--cui-ease-standard),
@@ -788,12 +815,12 @@
   .year-input:focus,
   .year-input.active {
     outline: none;
-    border-color: rgba(0, 243, 255, 0.45);
-    background: rgba(0, 0, 0, 0.4);
-    box-shadow: 0 0 0 2px rgba(0, 243, 255, 0.12);
+    border-color: var(--cui-glass-border-active);
+    background: var(--cui-surface-1);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--cui-primary) 15%, transparent);
   }
   .year-sep {
-    color: rgba(255, 255, 255, 0.25);
+    color: var(--cui-text-tertiary);
     font-size: 0.9rem;
     pointer-events: none;
   }
@@ -804,13 +831,12 @@
     top: calc(100% + 8px);
     left: 0;
     z-index: 300;
-    background: rgba(6, 8, 14, 0.97);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 12px;
+    background: var(--cui-glass-heavy);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-md);
     padding: 1rem 1.25rem;
     width: 240px;
-    box-shadow: 0 24px 50px rgba(0, 0, 0, 0.8),
-                0 0 0 1px rgba(0, 243, 255, 0.06);
+    box-shadow: var(--cui-shadow-glass);
     backdrop-filter: blur(20px);
     display: flex;
     flex-direction: column;
@@ -825,13 +851,14 @@
 
   .rating-row-label {
     font-size: 0.72rem;
-    font-family: var(--font-mono, monospace);
-    color: rgba(255, 255, 255, 0.45);
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+    color: var(--cui-text-tertiary);
     letter-spacing: 0.05em;
   }
 
   .rating-row-label strong {
-    color: #ffb700;
+    color: var(--cui-gold);
   }
 
   .score-slider {
@@ -844,27 +871,26 @@
     outline: none;
     background: linear-gradient(
       to right,
-      #ffb700 0%,
-      #ffb700 calc(var(--val, 0) * 10%),
-      rgba(255, 255, 255, 0.1) calc(var(--val, 0) * 10%)
+      var(--cui-gold) 0%,
+      var(--cui-gold) calc(var(--val, 0) * 10%),
+      var(--cui-glass-border) calc(var(--val, 0) * 10%)
     );
-    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5);
   }
   .score-slider::-webkit-slider-thumb {
     -webkit-appearance: none;
     width: 17px;
     height: 17px;
     border-radius: 50%;
-    background: #ffb700;
-    box-shadow: 0 0 6px rgba(255, 183, 0, 0.5),
-                inset 0 1px 1px rgba(255, 255, 255, 0.5);
+    background: var(--cui-gold);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--cui-gold) 50%, transparent);
     cursor: pointer;
-    transition: transform 140ms, box-shadow 140ms;
+    transition:
+      transform var(--cui-duration-fast) var(--cui-ease-standard),
+      box-shadow var(--cui-duration-fast) var(--cui-ease-standard);
   }
   .score-slider::-webkit-slider-thumb:hover {
-    transform: scale(1.2);
-    box-shadow: 0 0 14px rgba(255, 183, 0, 0.75),
-                inset 0 1px 1px rgba(255, 255, 255, 0.8);
+    transform: scale(1.15);
+    box-shadow: 0 0 14px color-mix(in srgb, var(--cui-gold) 75%, transparent);
   }
 
   /* ── Sort select ────────────────────────────────────────────────────── */
@@ -876,36 +902,39 @@
   }
 
   :global(.select-wrapper .select-icon) {
-    color: rgba(255, 255, 255, 0.4);
+    color: var(--cui-text-tertiary);
     pointer-events: none;
     flex-shrink: 0;
   }
 
   .sort-select {
     padding: 0.52rem 2rem 0.52rem 0.75rem;
-    background: rgba(0, 0, 0, 0.3);
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: var(--cui-input-bg);
+    border: 1px solid var(--cui-glass-border);
     border-radius: 10px;
-    color: rgba(255, 255, 255, 0.75);
+    color: var(--cui-text-secondary);
     font-size: 0.82rem;
     font-weight: 600;
-    font-family: var(--font-mono, monospace);
+    font-family: var(--cui-font-mono);
     cursor: pointer;
     appearance: none;
-    transition: all 200ms;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='rgba(255,255,255,0.4)' stroke-width='2'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+    transition:
+      border-color var(--cui-duration-fast) var(--cui-ease-standard),
+      box-shadow var(--cui-duration-fast) var(--cui-ease-standard),
+      color var(--cui-duration-fast) var(--cui-ease-standard);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='white' stroke-opacity='0.45' stroke-width='2'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
     background-repeat: no-repeat;
     background-position: right 0.6rem center;
   }
   .sort-select:focus {
     outline: none;
-    border-color: rgba(0, 243, 255, 0.4);
-    box-shadow: 0 0 0 2px rgba(0, 243, 255, 0.1);
-    color: #fff;
+    border-color: var(--cui-glass-border-active);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--cui-primary) 12%, transparent);
+    color: var(--cui-text-primary);
   }
   .sort-select option {
-    background: #0a0c14;
-    color: #fff;
+    background: var(--cui-surface-2);
+    color: var(--cui-text-primary);
   }
 
   /* ── Search ─────────────────────────────────────────────────────────── */
@@ -913,18 +942,19 @@
     flex: 1;
     min-width: 160px;
     max-width: 300px;
-    background: rgba(0, 0, 0, 0.2);
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: var(--cui-input-bg);
+    border: 1px solid var(--cui-glass-border);
     border-radius: 10px;
     padding: 0.52rem 0.9rem;
-    transition: all 220ms;
-    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.15);
+    transition:
+      background var(--cui-duration-fast) var(--cui-ease-standard),
+      border-color var(--cui-duration-fast) var(--cui-ease-standard),
+      box-shadow var(--cui-duration-fast) var(--cui-ease-standard);
   }
   .search-group:focus-within {
-    background: rgba(0, 0, 0, 0.4);
-    border-color: rgba(0, 243, 255, 0.45);
-    box-shadow: 0 0 0 2px rgba(0, 243, 255, 0.12),
-                inset 0 2px 4px rgba(0, 0, 0, 0.25);
+    background: var(--cui-surface-1);
+    border-color: var(--cui-glass-border-active);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--cui-primary) 12%, transparent);
   }
 
   .search-input {
@@ -932,14 +962,14 @@
     background: none;
     border: none;
     outline: none;
-    color: rgba(255, 255, 255, 0.9);
+    color: var(--cui-text-primary);
     font-size: 0.88rem;
-    font-family: var(--font-body, "Inter", sans-serif);
+    font-family: var(--cui-font-body);
     min-width: 0;
     width: 100%;
   }
   .search-input::placeholder {
-    color: rgba(255, 255, 255, 0.25);
+    color: var(--cui-text-tertiary);
   }
 
   /* ── Clear X ────────────────────────────────────────────────────────── */
@@ -949,15 +979,17 @@
     justify-content: center;
     padding: 2px;
     border-radius: 4px;
-    color: rgba(255, 255, 255, 0.38);
-    background: rgba(255, 255, 255, 0.05);
+    color: var(--cui-text-tertiary);
+    background: var(--cui-surface-hover);
     border: none;
     cursor: pointer;
-    transition: color 140ms, background 140ms;
+    transition:
+      color var(--cui-duration-fast) var(--cui-ease-standard),
+      background var(--cui-duration-fast) var(--cui-ease-standard);
   }
   .clear-x:hover {
-    color: #fff;
-    background: rgba(255, 255, 255, 0.15);
+    color: var(--cui-text-primary);
+    background: color-mix(in srgb, var(--cui-text-primary) 15%, transparent);
   }
 
   /* ── Clear all button ───────────────────────────────────────────────── */
@@ -966,22 +998,25 @@
     align-items: center;
     gap: 0.35rem;
     padding: 0.52rem 0.9rem;
-    background: rgba(239, 68, 68, 0.05);
-    border: 1px solid rgba(239, 68, 68, 0.2);
+    background: color-mix(in srgb, var(--cui-danger) 6%, transparent);
+    border: 1px solid color-mix(in srgb, var(--cui-danger) 24%, transparent);
     border-radius: 10px;
-    color: rgba(255, 90, 90, 0.8);
+    color: var(--cui-danger);
     font-size: 0.8rem;
     font-weight: 700;
     cursor: pointer;
-    transition: all 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    transition:
+      background var(--cui-duration-fast) var(--cui-ease-standard),
+      border-color var(--cui-duration-fast) var(--cui-ease-standard),
+      color var(--cui-duration-fast) var(--cui-ease-standard),
+      transform var(--cui-duration-fast) var(--cui-ease-standard);
     white-space: nowrap;
-    font-family: var(--font-body, "Inter", sans-serif);
+    font-family: var(--cui-font-body);
   }
   .clear-all-btn:hover {
-    background: rgba(239, 68, 68, 0.14);
-    border-color: rgba(239, 68, 68, 0.4);
-    color: #fff;
-    box-shadow: 0 4px 12px rgba(239, 68, 68, 0.15);
+    background: color-mix(in srgb, var(--cui-danger) 15%, transparent);
+    border-color: color-mix(in srgb, var(--cui-danger) 45%, transparent);
+    color: var(--cui-text-primary);
     transform: translateY(-1px);
   }
 
@@ -999,14 +1034,13 @@
     align-items: center;
     gap: 0.35rem;
     padding: 0.28rem 0.6rem;
-    background: color-mix(in srgb, var(--tint) 15%, rgba(0, 0, 0, 0.4));
+    background: color-mix(in srgb, var(--tint) 15%, var(--cui-surface-1));
     border: 1px solid color-mix(in srgb, var(--tint) 40%, transparent);
-    border-radius: 20px;
-    color: #fff;
+    border-radius: var(--cui-radius-full);
+    color: var(--cui-text-primary);
     font-size: 0.72rem;
     font-weight: 600;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-    animation: badgeIn 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    animation: badgeIn var(--cui-duration-base) var(--cui-ease-emphasized);
   }
 
   @keyframes badgeIn {
@@ -1024,33 +1058,37 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    color: rgba(255, 255, 255, 0.55);
+    color: var(--cui-text-secondary);
     cursor: pointer;
-    transition: all 130ms;
+    transition:
+      background var(--cui-duration-fast) var(--cui-ease-standard),
+      color var(--cui-duration-fast) var(--cui-ease-standard);
     border-radius: 50%;
     padding: 1px;
     background: transparent;
     border: none;
   }
   .badge-x:hover {
-    background: rgba(255, 255, 255, 0.18);
-    color: #fff;
+    background: color-mix(in srgb, var(--cui-text-primary) 18%, transparent);
+    color: var(--cui-text-primary);
   }
 
   .clear-genres-btn {
     font-size: 0.72rem;
     font-weight: 700;
-    color: rgba(255, 90, 90, 0.7);
+    color: var(--cui-danger);
     background: none;
     border: none;
     cursor: pointer;
     padding: 0.25rem 0.5rem;
     border-radius: 6px;
-    transition: all 150ms;
+    transition:
+      color var(--cui-duration-fast) var(--cui-ease-standard),
+      background var(--cui-duration-fast) var(--cui-ease-standard);
   }
   .clear-genres-btn:hover {
-    color: rgba(255, 90, 90, 1);
-    background: rgba(239, 68, 68, 0.08);
+    color: var(--cui-text-primary);
+    background: color-mix(in srgb, var(--cui-danger) 12%, transparent);
   }
 
   /* ── Responsive ─────────────────────────────────────────────────────── */
@@ -1063,11 +1101,8 @@
     align-items: flex-end;
     justify-content: center;
     padding: max(0.75rem, env(safe-area-inset-top)) 0.75rem
-      calc(
-        var(--cui-mobile-bottom-nav-height, 60px) +
-          max(0.75rem, env(safe-area-inset-bottom))
-      );
-    background: rgba(0, 0, 0, 0.68);
+      calc(var(--cui-mobile-bottom-nav-height, 60px) + max(0.75rem, env(safe-area-inset-bottom)));
+    background: color-mix(in srgb, var(--cui-surface-0) 76%, transparent);
   }
 
   .genre-sheet {
@@ -1076,10 +1111,10 @@
     width: min(100%, 520px);
     max-height: min(76dvh, 620px);
     overflow: hidden;
-    background: #080b12;
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 16px;
-    box-shadow: 0 24px 70px #000;
+    background: var(--cui-surface-2);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-md);
+    box-shadow: var(--cui-shadow-glass);
   }
 
   .genre-sheet header {
@@ -1088,23 +1123,24 @@
     justify-content: space-between;
     flex: 0 0 auto;
     padding: 0.65rem 0.75rem;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    border-bottom: 1px solid var(--cui-glass-border);
   }
 
   .genre-sheet h2 {
     margin: 0;
     font-size: 1rem;
+    color: var(--cui-text-primary);
   }
 
   .genre-close {
     display: grid;
     place-items: center;
-    min-width: 44px;
-    min-height: 44px;
-    border: 0;
-    border-radius: 9px;
-    background: rgba(255, 255, 255, 0.06);
-    color: #fff;
+    min-width: var(--cui-touch-min);
+    min-height: var(--cui-touch-min);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: 8px;
+    background: var(--cui-surface-hover);
+    color: var(--cui-text-primary);
   }
 
   .genre-sheet-scroll {
@@ -1133,10 +1169,8 @@
       gap: 0.5rem;
       scrollbar-width: none;
       border-bottom: none;
-      border-top: 1px solid rgba(255, 255, 255, 0.08);
-      box-shadow:
-        0 -8px 32px rgba(0, 0, 0, 0.5),
-        inset 0 1px 0 rgba(255, 255, 255, 0.04);
+      border-top: 1px solid var(--cui-glass-border);
+      box-shadow: var(--cui-shadow-glass);
     }
     .filter-bar::-webkit-scrollbar {
       display: none;

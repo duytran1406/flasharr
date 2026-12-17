@@ -1,12 +1,14 @@
+<!-- Lucian UX/UI Prompt #015 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#015 -->
 <script lang="ts">
   /**
-   * QualityProfileEditor — Cyber-Dark Elite quality profile & custom format scoring editor
+   * QualityProfileEditor - Cyber-Dark Elite quality profile & custom format scoring editor
    * for Flasharr's Embedded Radarr-lite & Sonarr-lite engine (KR5.1 & KR5.3).
    */
   import { Badge, Button } from '@media-set/core-ui';
   import type { BadgeVariant } from '@media-set/core-ui';
   import { ApiError } from '$lib/api/errors';
   import type { QualityProfileDto } from '$lib/api/generated/QualityProfileDto';
+  import QualityPresetRadioCards, { type PresetCardItem } from './QualityPresetRadioCards.svelte';
 
   export type MediaScope = 'movie' | 'series';
   export type CustomFormatKey =
@@ -298,30 +300,20 @@
     return map;
   })();
 
-  const CF_KEY_ALIASES: Record<string, CustomFormatKey> = {
-    viet_dub: 'viet_dub',
-    vietdub: 'viet_dub',
-    longtieng: 'viet_dub',
-    thuyetminh: 'viet_dub',
-    viet_sub: 'viet_sub',
-    vietsub: 'viet_sub',
-    phude: 'viet_sub',
-    dolby_vision: 'dolby_vision',
-    dolbyvision: 'dolby_vision',
-    dv: 'dolby_vision',
-    dovi: 'dolby_vision',
-    hdr10_plus: 'hdr10_plus',
-    hdr10plus: 'hdr10_plus',
-    'hdr10+': 'hdr10_plus',
-    hdr: 'hdr',
-    hdr10: 'hdr',
-    av1: 'av1',
-    hevc: 'hevc',
-    x265: 'hevc',
-    h265: 'hevc',
-    atmos: 'atmos',
-    dolbyatmos: 'atmos',
-  };
+  const CF_KEY_ALIASES: Record<string, CustomFormatKey> = Object.fromEntries(
+    (
+      [
+        ['viet_dub', ['viet_dub', 'vietdub', 'longtieng', 'thuyetminh']],
+        ['viet_sub', ['viet_sub', 'vietsub', 'phude']],
+        ['dolby_vision', ['dolby_vision', 'dolbyvision', 'dv', 'dovi']],
+        ['hdr10_plus', ['hdr10_plus', 'hdr10plus', 'hdr10+']],
+        ['hdr', ['hdr', 'hdr10']],
+        ['av1', ['av1']],
+        ['hevc', ['hevc', 'x265', 'h265']],
+        ['atmos', ['atmos', 'dolbyatmos']],
+      ] as const
+    ).flatMap(([key, names]) => names.map((n) => [n, key])),
+  );
 
   function resolveCanonicalRung(raw: string): string | null {
     return RUNG_LOOKUP[normToken(raw)]?.id ?? null;
@@ -473,6 +465,20 @@
   let refusalBanner = $state<RefusalBanner | null>(null);
 
   const parsedProfiles = $derived(profiles.map(parseProfileDto));
+  const presetCardItems = $derived<PresetCardItem[]>(
+    BUILTIN_PRESETS.map((preset) => {
+      const installed = parsedProfiles.find((p) => p.presetMatch?.name === preset.name);
+      return {
+        name: preset.name,
+        shortTag: preset.shortTag,
+        badgeVariant: preset.badgeVariant,
+        summary: preset.summary,
+        cutoff: preset.cutoff,
+        rungsCount: preset.rungs.length,
+        installedProfileId: installed ? installed.id : null,
+      };
+    }),
+  );
   const maxCustomScore = $derived.by(() => {
     const dvMax = Math.max(0, draftWeights.dolby_vision, draftWeights.hdr10_plus, draftWeights.hdr);
     const codecMax = Math.max(0, draftWeights.av1, draftWeights.hevc);
@@ -662,22 +668,14 @@
   <div class="qp-halftone" aria-hidden="true"></div>
 
   <header class="qp-header">
-    <div class="qp-title-wrap">
-      <div class="qp-title-row">
-        <span class="material-icons qp-icon" aria-hidden="true">auto_awesome_motion</span>
-        <h2 id="qp-heading">Quality Profiles &amp; Custom Format Scoring</h2>
-        <Badge
-          variant="primary"
-          size="xs"
-          text={`${profiles.length} ${profiles.length === 1 ? 'PROFILE' : 'PROFILES'}`}
-        />
-      </div>
-      <p class="qp-subtitle">
-        Single best edition judge for {mediaScope === 'movie'
-          ? 'Movies (Radarr-Lite)'
-          : 'TV Series (Sonarr-Lite)'} — ranks source tier, ordered quality rungs, cutoff target, and
-        Vietnamese / HDR / codec weights.
-      </p>
+    <div class="qp-title-row">
+      <span class="material-icons qp-icon" aria-hidden="true">auto_awesome_motion</span>
+      <h2 id="qp-heading">QUALITY PROFILES &amp; CUSTOM FORMAT SCORING</h2>
+      <Badge
+        variant="primary"
+        size="xs"
+        text={`${profiles.length} ${profiles.length === 1 ? 'PROFILE' : 'PROFILES'}`}
+      />
     </div>
 
     <div class="qp-header-actions">
@@ -693,455 +691,455 @@
     </div>
   </header>
 
-  <div class="preset-strip" role="group" aria-label="Built-in quality profile presets">
-    {#each BUILTIN_PRESETS as preset (preset.name)}
-      {@const installed = parsedProfiles.find((p) => p.presetMatch?.name === preset.name)}
-      <div class="preset-tile" class:installed={!!installed}>
-        <div class="preset-tile-top">
-          <Badge variant={preset.badgeVariant} size="xs" text={preset.shortTag} />
-          <span class="preset-cutoff-tag">CUTOFF · {preset.cutoff}</span>
+  <div class="qp-body">
+    <p class="qp-subtitle">
+      Single best edition judge for {mediaScope === 'movie'
+        ? 'Movies (Radarr-Lite)'
+        : 'TV Series (Sonarr-Lite)'}. Ranks source tier, ordered quality rungs, cutoff target, and
+      Vietnamese / HDR / codec weights.
+    </p>
+
+    <QualityPresetRadioCards
+      presets={presetCardItems}
+      disabled={saving}
+      onConfigureInstalled={(profileId) => {
+        const found = parsedProfiles.find((p) => p.id === profileId);
+        if (found) startEdit(found);
+      }}
+      onCreateFromPreset={(presetName) => {
+        const found = BUILTIN_PRESETS.find((p) => p.name === presetName);
+        if (found) startNewFromPreset(found);
+      }}
+    />
+
+    {#if refusalBanner}
+      <div class="refusal-alert" role="alert" data-testid="profile-delete-error">
+        <div class="refusal-main">
+          <span class="material-icons refusal-icon" aria-hidden="true">
+            {refusalBanner.inUse ? 'lock_person' : 'error_outline'}
+          </span>
+          <div class="refusal-copy">
+            <strong class="refusal-title">
+              {refusalBanner.inUse
+                ? `Deletion refused: "${refusalBanner.profileName}" is actively assigned`
+                : `Could not delete "${refusalBanner.profileName}"`}
+            </strong>
+            <p class="refusal-message">{refusalBanner.message}</p>
+            <p class="refusal-fix">
+              {refusalBanner.inUse
+                ? 'Next step: Open Library and reassign titles using this quality profile to another profile before deleting it.'
+                : 'Next step: Verify server connectivity and profile references, then try again.'}
+            </p>
+          </div>
         </div>
-        <strong class="preset-name">{preset.name}</strong>
-        <p class="preset-desc">{preset.summary}</p>
-        <div class="preset-tile-actions">
-          {#if installed}
-            <button type="button" class="tactical-chip-btn" onclick={() => startEdit(installed)}>
-              <span class="material-icons" aria-hidden="true">tune</span>Configure Seeded
-            </button>
-          {:else}
+        <Button
+          variant="ghost"
+          size="sm"
+          title="Dismiss profile deletion error"
+          onclick={() => (refusalBanner = null)}
+        >
+          Dismiss
+        </Button>
+      </div>
+    {/if}
+
+    {#if editorOpen}
+      <form class="editor-panel" onsubmit={handleSubmit} aria-label="Quality profile editor">
+        <div class="editor-head">
+          <div class="editor-head-title">
+            <span class="material-icons" aria-hidden="true"
+              >{editingId === 0 ? 'add_circle_outline' : 'edit_note'}</span
+            >
+            <h3>
+              {editingId === 0
+                ? 'Create Quality Profile'
+                : `Edit Profile · ${draftName || `#${editingId}`}`}
+            </h3>
+          </div>
+          <div class="preset-loader-row">
+            <span class="mono-caption">LOAD TEMPLATE:</span>
+            {#each BUILTIN_PRESETS as preset (preset.name)}
+              <button type="button" class="preset-pill" onclick={() => applyPresetToDraft(preset)}
+                >{preset.name}</button
+              >
+            {/each}
+          </div>
+        </div>
+
+        <div class="editor-top-grid">
+          <label class="field-block" for="qp-name-input">
+            <span class="field-label">PROFILE NAME</span>
+            <input
+              id="qp-name-input"
+              class="cyber-input"
+              type="text"
+              bind:value={draftName}
+              placeholder="e.g. Vietnamese VIP 4K HDR"
+              autocomplete="off"
+              required
+            />
+          </label>
+
+          <label class="field-block" for="qp-cutoff-select">
+            <span class="field-label">CUTOFF QUALITY TARGET</span>
+            <select
+              id="qp-cutoff-select"
+              class="cyber-select"
+              bind:value={draftCutoff}
+              disabled={draftRungs.length === 0}
+            >
+              {#if draftRungs.length === 0}
+                <option value="">Enable at least one rung below</option>
+              {:else}
+                {#each draftRungs as rungId (rungId)}
+                  {@const def = rungDefinition(rungId)}
+                  <option value={rungId}>{rungId}{def ? ` (${def.points} pts)` : ''}</option>
+                {/each}
+              {/if}
+            </select>
+          </label>
+
+          <div class="field-block">
+            <span class="field-label" id="qp-upgrade-label">UPGRADE AUTOMATION</span>
             <button
               type="button"
-              class="tactical-chip-btn primary"
-              onclick={() => startNewFromPreset(preset)}
+              role="switch"
+              aria-checked={draftUpgradeAllowed}
+              aria-labelledby="qp-upgrade-label"
+              class="upgrade-switch"
+              class:enabled={draftUpgradeAllowed}
+              onclick={() => (draftUpgradeAllowed = !draftUpgradeAllowed)}
             >
-              <span class="material-icons" aria-hidden="true">playlist_add</span>Create from Preset
+              <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span
+              >
+              <span class="switch-copy">
+                <strong
+                  >{draftUpgradeAllowed ? 'Auto-Upgrade Enabled' : 'Hold First Valid Match'}</strong
+                >
+                <span
+                  >{draftUpgradeAllowed
+                    ? 'Replaces existing file safely until cutoff & higher custom score'
+                    : 'Stops searching after first allowed file is imported'}</span
+                >
+              </span>
             </button>
-          {/if}
-        </div>
-      </div>
-    {/each}
-  </div>
-
-  {#if refusalBanner}
-    <div class="refusal-alert" role="alert" data-testid="profile-delete-error">
-      <div class="refusal-main">
-        <span class="material-icons refusal-icon" aria-hidden="true">
-          {refusalBanner.inUse ? 'lock_person' : 'error_outline'}
-        </span>
-        <div class="refusal-copy">
-          <strong class="refusal-title">
-            {refusalBanner.inUse
-              ? `Deletion refused — "${refusalBanner.profileName}" is actively assigned`
-              : `Could not delete "${refusalBanner.profileName}"`}
-          </strong>
-          <p class="refusal-message">{refusalBanner.message}</p>
-          <p class="refusal-fix">
-            {refusalBanner.inUse
-              ? 'Next step: Open Library and reassign titles using this quality profile to another profile before deleting it.'
-              : 'Next step: Verify server connectivity and profile references, then try again.'}
-          </p>
-        </div>
-      </div>
-      <button
-        type="button"
-        class="tactical-chip-btn"
-        aria-label="Dismiss profile deletion error"
-        onclick={() => (refusalBanner = null)}
-      >
-        Dismiss
-      </button>
-    </div>
-  {/if}
-
-  {#if editorOpen}
-    <form class="editor-panel" onsubmit={handleSubmit} aria-label="Quality profile editor">
-      <div class="editor-head">
-        <div class="editor-head-title">
-          <span class="material-icons" aria-hidden="true"
-            >{editingId === 0 ? 'add_circle_outline' : 'edit_note'}</span
-          >
-          <h3>
-            {editingId === 0
-              ? 'Create Quality Profile'
-              : `Edit Profile · ${draftName || `#${editingId}`}`}
-          </h3>
-        </div>
-        <div class="preset-loader-row">
-          <span class="mono-caption">LOAD TEMPLATE:</span>
-          {#each BUILTIN_PRESETS as preset (preset.name)}
-            <button type="button" class="preset-pill" onclick={() => applyPresetToDraft(preset)}
-              >{preset.name}</button
-            >
-          {/each}
-        </div>
-      </div>
-
-      <div class="editor-top-grid">
-        <label class="field-block" for="qp-name-input">
-          <span class="field-label">PROFILE NAME</span>
-          <input
-            id="qp-name-input"
-            class="cyber-input"
-            type="text"
-            bind:value={draftName}
-            placeholder="e.g. Vietnamese VIP 4K HDR"
-            autocomplete="off"
-            required
-          />
-        </label>
-
-        <label class="field-block" for="qp-cutoff-select">
-          <span class="field-label">CUTOFF QUALITY TARGET</span>
-          <select
-            id="qp-cutoff-select"
-            class="cyber-select"
-            bind:value={draftCutoff}
-            disabled={draftRungs.length === 0}
-          >
-            {#if draftRungs.length === 0}
-              <option value="">Enable at least one rung below</option>
-            {:else}
-              {#each draftRungs as rungId (rungId)}
-                {@const def = rungDefinition(rungId)}
-                <option value={rungId}>{rungId}{def ? ` (${def.points} pts)` : ''}</option>
-              {/each}
-            {/if}
-          </select>
-        </label>
-
-        <div class="field-block">
-          <span class="field-label" id="qp-upgrade-label">UPGRADE AUTOMATION</span>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={draftUpgradeAllowed}
-            aria-labelledby="qp-upgrade-label"
-            class="upgrade-switch"
-            class:enabled={draftUpgradeAllowed}
-            onclick={() => (draftUpgradeAllowed = !draftUpgradeAllowed)}
-          >
-            <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
-            <span class="switch-copy">
-              <strong
-                >{draftUpgradeAllowed ? 'Auto-Upgrade Enabled' : 'Hold First Valid Match'}</strong
-              >
-              <span
-                >{draftUpgradeAllowed
-                  ? 'Replaces existing file safely until cutoff & higher custom score'
-                  : 'Stops searching after first allowed file is imported'}</span
-              >
-            </span>
-          </button>
-        </div>
-      </div>
-
-      <div class="editor-columns">
-        <div class="sub-box">
-          <div class="sub-box-head">
-            <h4>Allowed Quality Rungs (720p / 1080p / 2160p)</h4>
-            <span class="mono-caption">{draftRungs.length} ENABLED</span>
           </div>
+        </div>
 
-          <div class="tier-groups">
-            {#each PRIMARY_TIERS as tier (tier)}
-              {@const tierRungs = RUNG_CATALOG.filter((r) => r.tier === tier)}
-              {@const allOn = tierRungs.every((r) => draftRungs.includes(r.id))}
-              <div class="tier-block">
-                <div class="tier-head">
-                  <span class="tier-title">{tier.toUpperCase()}</span>
-                  <button
-                    type="button"
-                    class="tier-toggle-btn"
-                    onclick={() => toggleTierGroup(tier)}
-                  >
-                    {allOn ? 'Clear Tier' : 'Enable All'}
-                  </button>
-                </div>
-                <div class="rung-toggle-grid">
-                  {#each tierRungs as rung (rung.id)}
-                    {@const active = draftRungs.includes(rung.id)}
+        <div class="editor-columns">
+          <div class="sub-box">
+            <div class="sub-box-head">
+              <h4>Allowed Quality Rungs (720p / 1080p / 2160p)</h4>
+              <span class="mono-caption">{draftRungs.length} ENABLED</span>
+            </div>
+
+            <div class="tier-groups">
+              {#each PRIMARY_TIERS as tier (tier)}
+                {@const tierRungs = RUNG_CATALOG.filter((r) => r.tier === tier)}
+                {@const allOn = tierRungs.every((r) => draftRungs.includes(r.id))}
+                <div class="tier-block">
+                  <div class="tier-head">
+                    <span class="tier-title">{tier.toUpperCase()}</span>
                     <button
                       type="button"
-                      class="rung-toggle"
-                      class:active
-                      class:is-cutoff={active && draftCutoff === rung.id}
-                      aria-pressed={active}
-                      onclick={() => toggleRung(rung.id)}
+                      class="tier-toggle-btn"
+                      onclick={() => toggleTierGroup(tier)}
                     >
-                      <span class="rung-check material-icons" aria-hidden="true"
-                        >{active ? 'check_box' : 'check_box_outline_blank'}</span
-                      >
-                      <span class="rung-name">{rung.id}</span>
-                      <span class="rung-pts">{rung.points}p</span>
+                      {allOn ? 'Clear Tier' : 'Enable All'}
                     </button>
-                  {/each}
+                  </div>
+                  <div class="rung-toggle-grid">
+                    {#each tierRungs as rung (rung.id)}
+                      {@const active = draftRungs.includes(rung.id)}
+                      <button
+                        type="button"
+                        class="rung-toggle"
+                        class:active
+                        class:is-cutoff={active && draftCutoff === rung.id}
+                        aria-pressed={active}
+                        onclick={() => toggleRung(rung.id)}
+                      >
+                        <span class="rung-check material-icons" aria-hidden="true"
+                          >{active ? 'check_box' : 'check_box_outline_blank'}</span
+                        >
+                        <span class="rung-name">{rung.id}</span>
+                        <span class="rung-pts">{rung.points}p</span>
+                      </button>
+                    {/each}
+                  </div>
+                </div>
+              {/each}
+
+              {#if sdRungsInDraft.length > 0}
+                <div class="tier-block">
+                  <div class="tier-head"><span class="tier-title">LEGACY SD</span></div>
+                  <div class="rung-toggle-grid">
+                    {#each sdRungsInDraft as rung (rung.id)}
+                      <button
+                        type="button"
+                        class="rung-toggle active"
+                        aria-pressed="true"
+                        onclick={() => toggleRung(rung.id)}
+                      >
+                        <span class="rung-check material-icons" aria-hidden="true">check_box</span>
+                        <span class="rung-name">{rung.id}</span>
+                        <span class="rung-pts">{rung.points}p</span>
+                      </button>
+                    {/each}
+                  </div>
+                </div>
+              {/if}
+            </div>
+          </div>
+
+          <div class="sub-box">
+            <div class="sub-box-head">
+              <h4>Ordered Preference Ladder (Lowest → Highest)</h4>
+              <span class="mono-caption">CUTOFF: {draftCutoff || 'NONE'}</span>
+            </div>
+
+            {#if draftRungs.length === 0}
+              <p class="empty-ladder">
+                No quality rungs selected. Enable at least one 720p, 1080p, or 2160p rung on the
+                left.
+              </p>
+            {:else}
+              <ol class="ordered-ladder" aria-label="Ordered allowed quality rungs">
+                {#each draftRungs as rungId, idx (rungId)}
+                  {@const isCutoff = draftCutoff === rungId}
+                  <li class="ladder-row" class:cutoff={isCutoff}>
+                    <span class="ladder-rank">{String(idx + 1).padStart(2, '0')}</span>
+                    <span class="ladder-name">{rungId}</span>
+                    {#if isCutoff}
+                      <Badge variant="vip" size="xs" text="CUTOFF" />
+                    {:else}
+                      <button
+                        type="button"
+                        class="set-cutoff-btn"
+                        onclick={() => (draftCutoff = rungId)}>Set Cutoff</button
+                      >
+                    {/if}
+                    <div class="ladder-move-btns">
+                      <button
+                        type="button"
+                        class="icon-step-btn"
+                        aria-label={`Move ${rungId} lower in priority`}
+                        disabled={idx === 0}
+                        onclick={() => moveRung(idx, -1)}
+                      >
+                        <span class="material-icons" aria-hidden="true">arrow_upward</span>
+                      </button>
+                      <button
+                        type="button"
+                        class="icon-step-btn"
+                        aria-label={`Move ${rungId} higher in priority`}
+                        disabled={idx === draftRungs.length - 1}
+                        onclick={() => moveRung(idx, 1)}
+                      >
+                        <span class="material-icons" aria-hidden="true">arrow_downward</span>
+                      </button>
+                    </div>
+                  </li>
+                {/each}
+              </ol>
+            {/if}
+          </div>
+        </div>
+
+        <div class="sub-box">
+          <div class="sub-box-head">
+            <h4>Custom Format Weights (VietDub / VietSub / HDR / Codecs / Atmos)</h4>
+            <span class="mono-caption">MAX BONUS · +{maxCustomScore} PTS</span>
+          </div>
+
+          <div class="cf-grid">
+            {#each CUSTOM_FORMATS as cf (cf.key)}
+              {@const weight = draftWeights[cf.key]}
+              <div class="cf-item" class:positive={weight > 0} class:negative={weight < 0}>
+                <div class="cf-item-head">
+                  <div class="cf-label-group">
+                    <Badge variant={cf.badgeVariant} size="xs" text={cf.label} />
+                    <span class="cf-category">{cf.category}</span>
+                  </div>
+                  <span class="cf-score-readout"
+                    >{weight === 0 ? '0 pts' : `${formatSignedScore(weight)} pts`}</span
+                  >
+                </div>
+                <p class="cf-summary">{cf.summary}</p>
+                <div class="cf-controls">
+                  <div class="cf-quick-btns" role="group" aria-label={`${cf.label} quick weight`}>
+                    <button
+                      type="button"
+                      class="cf-quick-btn"
+                      class:selected={weight === cf.recommendedBoost}
+                      onclick={() => setWeight(cf.key, cf.recommendedBoost)}
+                    >
+                      +{cf.recommendedBoost}
+                    </button>
+                    <button
+                      type="button"
+                      class="cf-quick-btn"
+                      class:selected={weight === 0}
+                      onclick={() => setWeight(cf.key, 0)}>0</button
+                    >
+                    <button
+                      type="button"
+                      class="cf-quick-btn penalty"
+                      class:selected={weight === -100}
+                      onclick={() => setWeight(cf.key, -100)}>-100</button
+                    >
+                  </div>
+                  <input
+                    type="number"
+                    class="cf-number-input"
+                    aria-label={`${cf.label} custom score points`}
+                    min="-500"
+                    max="500"
+                    step="5"
+                    value={weight}
+                    oninput={(e) =>
+                      setWeight(
+                        cf.key,
+                        Number.parseInt((e.currentTarget as HTMLInputElement).value, 10) || 0,
+                      )}
+                  />
                 </div>
               </div>
             {/each}
-
-            {#if sdRungsInDraft.length > 0}
-              <div class="tier-block">
-                <div class="tier-head"><span class="tier-title">LEGACY SD</span></div>
-                <div class="rung-toggle-grid">
-                  {#each sdRungsInDraft as rung (rung.id)}
-                    <button
-                      type="button"
-                      class="rung-toggle active"
-                      aria-pressed="true"
-                      onclick={() => toggleRung(rung.id)}
-                    >
-                      <span class="rung-check material-icons" aria-hidden="true">check_box</span>
-                      <span class="rung-name">{rung.id}</span>
-                      <span class="rung-pts">{rung.points}p</span>
-                    </button>
-                  {/each}
-                </div>
-              </div>
-            {/if}
           </div>
         </div>
 
-        <div class="sub-box">
-          <div class="sub-box-head">
-            <h4>Ordered Preference Ladder (Lowest → Highest)</h4>
-            <span class="mono-caption">CUTOFF: {draftCutoff || 'NONE'}</span>
+        {#if formError}
+          <div class="form-error-box" role="alert">
+            <span class="material-icons" aria-hidden="true">warning_amber</span>
+            <span>{formError}</span>
           </div>
+        {/if}
 
-          {#if draftRungs.length === 0}
-            <p class="empty-ladder">
-              No quality rungs selected. Enable at least one 720p, 1080p, or 2160p rung on the left.
-            </p>
-          {:else}
-            <ol class="ordered-ladder" aria-label="Ordered allowed quality rungs">
-              {#each draftRungs as rungId, idx (rungId)}
-                {@const isCutoff = draftCutoff === rungId}
-                <li class="ladder-row" class:cutoff={isCutoff}>
-                  <span class="ladder-rank">{String(idx + 1).padStart(2, '0')}</span>
-                  <span class="ladder-name">{rungId}</span>
-                  {#if isCutoff}
-                    <Badge variant="vip" size="xs" text="CUTOFF" />
-                  {:else}
-                    <button
-                      type="button"
-                      class="set-cutoff-btn"
-                      onclick={() => (draftCutoff = rungId)}>Set Cutoff</button
-                    >
-                  {/if}
-                  <div class="ladder-move-btns">
-                    <button
-                      type="button"
-                      class="icon-step-btn"
-                      aria-label={`Move ${rungId} lower in priority`}
-                      disabled={idx === 0}
-                      onclick={() => moveRung(idx, -1)}
-                    >
-                      <span class="material-icons" aria-hidden="true">arrow_upward</span>
-                    </button>
-                    <button
-                      type="button"
-                      class="icon-step-btn"
-                      aria-label={`Move ${rungId} higher in priority`}
-                      disabled={idx === draftRungs.length - 1}
-                      onclick={() => moveRung(idx, 1)}
-                    >
-                      <span class="material-icons" aria-hidden="true">arrow_downward</span>
-                    </button>
-                  </div>
-                </li>
-              {/each}
-            </ol>
-          {/if}
+        <div class="editor-footer">
+          <Button variant="ghost" size="sm" icon="close" disabled={saving} onclick={closeEditor}
+            >CANCEL</Button
+          >
+          <Button
+            type="submit"
+            variant="primary"
+            size="sm"
+            icon="save"
+            loading={saving}
+            disabled={saving}
+          >
+            {editingId === 0 ? 'CREATE QUALITY PROFILE' : 'SAVE PROFILE CHANGES'}
+          </Button>
+        </div>
+      </form>
+    {/if}
+
+    {#if loading && parsedProfiles.length === 0}
+      <div class="skeleton-list" aria-live="polite" aria-busy="true">
+        <div class="skeleton-card skeleton-shimmer"></div>
+        <div class="skeleton-card skeleton-shimmer"></div>
+      </div>
+    {:else if parsedProfiles.length === 0}
+      <div class="empty-state">
+        <span class="material-icons" aria-hidden="true">layers_clear</span>
+        <div>
+          <strong>No quality profiles configured yet</strong>
+          <p>
+            Select one of the built-in presets above or create a custom profile to define quality
+            cutoffs and Vietnamese / HDR preferences.
+          </p>
         </div>
       </div>
-
-      <div class="sub-box">
-        <div class="sub-box-head">
-          <h4>Custom Format Weights (VietDub / VietSub / HDR / Codecs / Atmos)</h4>
-          <span class="mono-caption">MAX BONUS · +{maxCustomScore} PTS</span>
-        </div>
-
-        <div class="cf-grid">
-          {#each CUSTOM_FORMATS as cf (cf.key)}
-            {@const weight = draftWeights[cf.key]}
-            <div class="cf-item" class:positive={weight > 0} class:negative={weight < 0}>
-              <div class="cf-item-head">
-                <div class="cf-label-group">
-                  <Badge variant={cf.badgeVariant} size="xs" text={cf.label} />
-                  <span class="cf-category">{cf.category}</span>
-                </div>
-                <span class="cf-score-readout"
-                  >{weight === 0 ? '0 pts' : `${formatSignedScore(weight)} pts`}</span
-                >
-              </div>
-              <p class="cf-summary">{cf.summary}</p>
-              <div class="cf-controls">
-                <div class="cf-quick-btns" role="group" aria-label={`${cf.label} quick weight`}>
-                  <button
-                    type="button"
-                    class="cf-quick-btn"
-                    class:selected={weight === cf.recommendedBoost}
-                    onclick={() => setWeight(cf.key, cf.recommendedBoost)}
-                  >
-                    +{cf.recommendedBoost}
-                  </button>
-                  <button
-                    type="button"
-                    class="cf-quick-btn"
-                    class:selected={weight === 0}
-                    onclick={() => setWeight(cf.key, 0)}>0</button
-                  >
-                  <button
-                    type="button"
-                    class="cf-quick-btn penalty"
-                    class:selected={weight === -100}
-                    onclick={() => setWeight(cf.key, -100)}>-100</button
-                  >
-                </div>
-                <input
-                  type="number"
-                  class="cf-number-input"
-                  aria-label={`${cf.label} custom score points`}
-                  min="-500"
-                  max="500"
-                  step="5"
-                  value={weight}
-                  oninput={(e) =>
-                    setWeight(
-                      cf.key,
-                      Number.parseInt((e.currentTarget as HTMLInputElement).value, 10) || 0,
-                    )}
-                />
-              </div>
-            </div>
-          {/each}
-        </div>
-      </div>
-
-      {#if formError}
-        <div class="form-error-box" role="alert">
-          <span class="material-icons" aria-hidden="true">warning_amber</span>
-          <span>{formError}</span>
-        </div>
-      {/if}
-
-      <div class="editor-footer">
-        <Button variant="ghost" size="sm" icon="close" disabled={saving} onclick={closeEditor}
-          >CANCEL</Button
-        >
-        <Button
-          type="submit"
-          variant="primary"
-          size="sm"
-          icon="save"
-          loading={saving}
-          disabled={saving}
-        >
-          {editingId === 0 ? 'CREATE QUALITY PROFILE' : 'SAVE PROFILE CHANGES'}
-        </Button>
-      </div>
-    </form>
-  {/if}
-
-  {#if loading && parsedProfiles.length === 0}
-    <div class="skeleton-list" aria-live="polite" aria-busy="true">
-      <div class="skeleton-card skeleton-shimmer"></div>
-      <div class="skeleton-card skeleton-shimmer"></div>
-    </div>
-  {:else if parsedProfiles.length === 0}
-    <div class="empty-state">
-      <span class="material-icons" aria-hidden="true">layers_clear</span>
-      <div>
-        <strong>No quality profiles configured yet</strong>
-        <p>
-          Select one of the built-in presets above or create a custom profile to define quality
-          cutoffs and Vietnamese / HDR preferences.
-        </p>
-      </div>
-    </div>
-  {:else}
-    <ul class="profile-list" aria-label="Configured quality profiles">
-      {#each parsedProfiles as profile (profile.id)}
-        {@const activeFormats = CUSTOM_FORMATS.filter((cf) => profile.weights[cf.key] !== 0)}
-        <li
-          class="profile-card"
-          class:editing={editorOpen && editingId === profile.id}
-          data-testid={`quality-profile-${profile.id}`}
-        >
-          <div class="profile-card-top">
-            <div class="profile-identity">
-              <h3 class="profile-name">{profile.name}</h3>
-              {#if profile.presetMatch}
-                <Badge
-                  variant={profile.presetMatch.badgeVariant}
-                  size="xs"
-                  text={profile.presetMatch.shortTag}
-                />
-              {:else}
-                <Badge variant="default" size="xs" text="CUSTOM" />
-              {/if}
-              {#if profile.upgradeAllowed}
-                <Badge variant="success" size="xs" text={`UPGRADE → ${profile.cutoff}`} />
-              {:else}
-                <Badge variant="grey" size="xs" text={`CUTOFF · ${profile.cutoff} (NO UPGRADE)`} />
-              {/if}
-            </div>
-
-            <div class="profile-actions">
-              <button type="button" class="tactical-chip-btn" onclick={() => startEdit(profile)}>
-                <span class="material-icons" aria-hidden="true">edit</span>Edit
-              </button>
-              <button
-                type="button"
-                class="tactical-chip-btn danger"
-                disabled={deletingId === profile.id}
-                aria-busy={deletingId === profile.id || undefined}
-                onclick={() => void handleDelete(profile)}
-              >
-                <span class="material-icons" aria-hidden="true">delete_outline</span>
-                {deletingId === profile.id ? 'Deleting…' : 'Delete'}
-              </button>
-            </div>
-          </div>
-
-          <div class="profile-ladder-row" aria-label="Allowed quality rungs">
-            <span class="row-tag">RUNGS ({profile.rungs.length})</span>
-            <div class="rung-pills">
-              {#each profile.rungs as rungId (rungId)}
-                {@const isCutoff = rungId === profile.cutoff}
-                <span
-                  class="rung-pill"
-                  class:cutoff={isCutoff}
-                  title={isCutoff ? 'Cutoff target quality' : undefined}
-                >
-                  {rungId}{#if isCutoff}<span class="cutoff-star" aria-label="Cutoff">★</span>{/if}
-                </span>
-              {/each}
-            </div>
-          </div>
-
-          <div class="profile-cf-row" aria-label="Custom format score weights">
-            <span class="row-tag">FORMATS</span>
-            {#if activeFormats.length === 0}
-              <span class="neutral-formats"
-                >Base quality ladder only (all custom format weights at 0)</span
-              >
-            {:else}
-              <div class="cf-badges">
-                {#each activeFormats as cf (cf.key)}
-                  {@const score = profile.weights[cf.key]}
+    {:else}
+      <ul class="profile-list" aria-label="Configured quality profiles">
+        {#each parsedProfiles as profile (profile.id)}
+          {@const activeFormats = CUSTOM_FORMATS.filter((cf) => profile.weights[cf.key] !== 0)}
+          <li
+            class="profile-card"
+            class:editing={editorOpen && editingId === profile.id}
+            data-testid={`quality-profile-${profile.id}`}
+          >
+            <div class="profile-card-top">
+              <div class="profile-identity">
+                <h3 class="profile-name">{profile.name}</h3>
+                {#if profile.presetMatch}
                   <Badge
-                    variant={score < 0 ? 'danger' : cf.badgeVariant}
+                    variant={profile.presetMatch.badgeVariant}
                     size="xs"
-                    text={`${cf.label} ${formatSignedScore(score)}`}
+                    text={profile.presetMatch.shortTag}
                   />
+                {:else}
+                  <Badge variant="default" size="xs" text="CUSTOM" />
+                {/if}
+                {#if profile.upgradeAllowed}
+                  <Badge variant="success" size="xs" text={`UPGRADE → ${profile.cutoff}`} />
+                {:else}
+                  <Badge
+                    variant="grey"
+                    size="xs"
+                    text={`CUTOFF · ${profile.cutoff} (NO UPGRADE)`}
+                  />
+                {/if}
+              </div>
+
+              <div class="profile-actions">
+                <Button variant="ghost" size="sm" icon="edit" onclick={() => startEdit(profile)}>
+                  Edit
+                </Button>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  icon="delete_outline"
+                  loading={deletingId === profile.id}
+                  disabled={deletingId === profile.id}
+                  onclick={() => void handleDelete(profile)}
+                >
+                  Delete
+                </Button>
+              </div>
+            </div>
+
+            <div class="profile-ladder-row" aria-label="Allowed quality rungs">
+              <span class="row-tag">RUNGS ({profile.rungs.length})</span>
+              <div class="rung-pills">
+                {#each profile.rungs as rungId (rungId)}
+                  {@const isCutoff = rungId === profile.cutoff}
+                  <span
+                    class="rung-pill"
+                    class:cutoff={isCutoff}
+                    title={isCutoff ? 'Cutoff target quality' : undefined}
+                  >
+                    {rungId}{#if isCutoff}<span class="cutoff-star" aria-label="Cutoff">★</span
+                      >{/if}
+                  </span>
                 {/each}
               </div>
-            {/if}
-          </div>
-        </li>
-      {/each}
-    </ul>
-  {/if}
+            </div>
+
+            <div class="profile-cf-row" aria-label="Custom format score weights">
+              <span class="row-tag">FORMATS</span>
+              {#if activeFormats.length === 0}
+                <span class="neutral-formats"
+                  >Base quality ladder only (all custom format weights at 0)</span
+                >
+              {:else}
+                <div class="cf-badges">
+                  {#each activeFormats as cf (cf.key)}
+                    {@const score = profile.weights[cf.key]}
+                    <Badge
+                      variant={score < 0 ? 'danger' : cf.badgeVariant}
+                      size="xs"
+                      text={`${cf.label} ${formatSignedScore(score)}`}
+                    />
+                  {/each}
+                </div>
+              {/if}
+            </div>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </div>
 </section>
 
 <style>
@@ -1149,10 +1147,8 @@
     position: relative;
     display: flex;
     flex-direction: column;
-    gap: var(--cui-space-md);
-    padding: var(--cui-space-lg);
-    background: var(--cui-glass-heavy);
-    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-glass);
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 24%, var(--cui-glass-border));
     box-shadow: var(--cui-shadow-glass);
     overflow: hidden;
   }
@@ -1163,8 +1159,8 @@
     background-size: 8px 8px;
     opacity: 0.028;
     pointer-events: none;
-    mask-image: linear-gradient(to left, black 0%, transparent 65%);
-    -webkit-mask-image: linear-gradient(to left, black 0%, transparent 65%);
+    mask-image: linear-gradient(to left, var(--cui-surface-0) 0%, transparent 65%);
+    -webkit-mask-image: linear-gradient(to left, var(--cui-surface-0) 0%, transparent 65%);
   }
   .qp-card > :not(.qp-halftone) {
     position: relative;
@@ -1173,18 +1169,22 @@
   .qp-header {
     display: flex;
     flex-wrap: wrap;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
-    gap: var(--cui-space-md);
-    padding-bottom: var(--cui-space-sm);
+    gap: var(--cui-space-sm);
+    padding: 0.7rem 1rem;
     border-bottom: 1px solid var(--cui-glass-border);
+    background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--cui-primary) 10%, transparent),
+      transparent 75%
+    );
   }
-  .qp-title-wrap {
+  .qp-body {
     display: flex;
     flex-direction: column;
-    gap: var(--cui-space-xxs);
-    min-width: 0;
-    flex: 1;
+    gap: var(--cui-space-md);
+    padding: var(--cui-space-lg);
   }
   .qp-title-row {
     display: flex;
@@ -1194,20 +1194,19 @@
   }
   .qp-icon {
     color: var(--cui-primary);
-    font-size: 1.25rem;
+    font-size: 1.15rem;
   }
   .qp-title-row h2 {
     margin: 0;
-    font-family: var(--cui-font-heading);
-    font-size: var(--cui-text-lg);
-    font-weight: 700;
+    font: 800 0.78rem/1.2 var(--cui-font-heading);
+    letter-spacing: 0.1em;
     color: var(--cui-text-primary);
   }
   .qp-subtitle {
     margin: 0;
     color: var(--cui-text-secondary);
     font-size: var(--cui-text-sm);
-    line-height: 1.45;
+    line-height: 1.5;
     max-width: 72ch;
   }
   .qp-header-actions {
@@ -1215,30 +1214,6 @@
     align-items: center;
     gap: var(--cui-space-xs);
   }
-  .preset-strip {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-    gap: var(--cui-space-sm);
-  }
-  .preset-tile {
-    display: flex;
-    flex-direction: column;
-    gap: var(--cui-space-xs);
-    padding: var(--cui-space-sm) var(--cui-space-md);
-    background: color-mix(in srgb, var(--cui-surface-2) 85%, transparent);
-    border: 1px solid var(--cui-glass-border);
-    transition:
-      border-color var(--cui-duration-fast) var(--cui-ease-standard),
-      background var(--cui-duration-fast) var(--cui-ease-standard);
-  }
-  .preset-tile.installed {
-    border-color: color-mix(in srgb, var(--cui-primary) 28%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-primary) 4%, var(--cui-surface-2));
-  }
-  .preset-tile:hover {
-    border-color: color-mix(in srgb, var(--cui-primary) 50%, var(--cui-glass-border));
-  }
-  .preset-tile-top,
   .tier-head,
   .cf-item-head,
   .cf-controls {
@@ -1247,7 +1222,6 @@
     justify-content: space-between;
     gap: var(--cui-space-xs);
   }
-  .preset-cutoff-tag,
   .mono-caption,
   .field-label,
   .row-tag {
@@ -1258,23 +1232,11 @@
     color: var(--cui-text-tertiary);
     font-variant-numeric: tabular-nums;
   }
-  .preset-name,
   .profile-name {
     margin: 0;
     font-family: var(--cui-font-heading);
     font-size: var(--cui-text-base);
     color: var(--cui-text-primary);
-  }
-  .preset-desc {
-    margin: 0;
-    color: var(--cui-text-secondary);
-    font-size: var(--cui-text-xs);
-    line-height: 1.45;
-    flex: 1;
-  }
-  .preset-tile-actions {
-    display: flex;
-    margin-top: var(--cui-space-xxs);
   }
   .refusal-alert {
     display: flex;
@@ -1756,50 +1718,6 @@
     align-items: center;
     gap: var(--cui-space-xs);
   }
-  .tactical-chip-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    min-height: var(--cui-touch-min);
-    padding: 0.35rem 0.75rem;
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-2);
-    color: var(--cui-text-secondary);
-    font-family: var(--cui-font-mono);
-    font-size: 0.72rem;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    cursor: pointer;
-    transition:
-      border-color var(--cui-duration-fast) var(--cui-ease-standard),
-      color var(--cui-duration-fast) var(--cui-ease-standard);
-  }
-  .tactical-chip-btn .material-icons {
-    font-size: 0.98rem;
-  }
-  .tactical-chip-btn:hover:not(:disabled) {
-    border-color: var(--cui-primary);
-    color: var(--cui-primary);
-    background: var(--cui-surface-focus);
-  }
-  .tactical-chip-btn.primary {
-    border-color: color-mix(in srgb, var(--cui-primary) 45%, var(--cui-glass-border));
-    color: var(--cui-primary);
-  }
-  .tactical-chip-btn.danger {
-    color: var(--cui-danger);
-    border-color: color-mix(in srgb, var(--cui-danger) 30%, var(--cui-glass-border));
-  }
-  .tactical-chip-btn.danger:hover:not(:disabled) {
-    border-color: var(--cui-danger);
-    background: color-mix(in srgb, var(--cui-danger) 12%, var(--cui-surface-2));
-    color: var(--cui-text-primary);
-  }
-  .tactical-chip-btn:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
   .row-tag {
     min-width: 78px;
   }
@@ -1863,6 +1781,11 @@
   @media (max-width: 960px) {
     .editor-columns {
       grid-template-columns: 1fr;
+    }
+  }
+  @media (max-width: 767px) {
+    .qp-body {
+      padding: var(--cui-space-md);
     }
   }
 </style>

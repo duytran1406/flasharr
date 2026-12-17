@@ -1,7 +1,8 @@
+<!-- Lucian UX/UI Prompt #166 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#166 -->
 <script lang="ts">
-  import type { ActivityEvent, LogEntry } from "$lib/stores/system";
+  import type { ActivityEvent, LogEntry } from '$lib/stores/system';
 
-  type LogCategory = "services" | "system";
+  type LogCategory = 'services' | 'system';
 
   interface Props {
     activeCategory: LogCategory;
@@ -12,30 +13,42 @@
 
   let { activeCategory = $bindable(), logs, activities, onClearLogs }: Props = $props();
 
+  let errorsOnly = $state(false);
+
+  const visibleLogs = $derived(
+    errorsOnly ? logs.filter((entry) => entry.level.toUpperCase() === 'ERROR') : logs,
+  );
+  const visibleActivities = $derived(
+    errorsOnly ? activities.filter((item) => item.kind === 'failed') : activities,
+  );
+
   const activityIcons: Record<string, string> = {
-    queued: "cloud_download",
-    completed: "check_circle",
-    failed: "error",
+    queued: 'cloud_download',
+    completed: 'check_circle',
+    failed: 'error',
   };
 
   const categories: { id: LogCategory; label: string; icon: string }[] = [
-    { id: "services", label: "System Log", icon: "terminal" },
-    { id: "system", label: "Activity", icon: "history" },
+    { id: 'services', label: 'System Log', icon: 'terminal' },
+    { id: 'system', label: 'Activity', icon: 'history' },
   ];
 
   function handleTabKeydown(event: KeyboardEvent, index: number) {
-    if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+    if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
     event.preventDefault();
-    const next = (index + (event.key === "ArrowRight" ? 1 : categories.length - 1)) % categories.length;
+    const next =
+      (index + (event.key === 'ArrowRight' ? 1 : categories.length - 1)) % categories.length;
     activeCategory = categories[next].id;
-    queueMicrotask(() => document.getElementById(`settings-log-tab-${categories[next].id}`)?.focus());
+    queueMicrotask(() =>
+      document.getElementById(`settings-log-tab-${categories[next].id}`)?.focus(),
+    );
   }
 </script>
 
 <aside class="log-panel">
   <div class="log-panel-header">
     <div class="log-toggle" role="tablist" aria-label="Settings events">
-      {#each categories as category, index}
+      {#each categories as category, index (category.id)}
         <button
           id={`settings-log-tab-${category.id}`}
           class="log-tab"
@@ -46,32 +59,70 @@
           tabindex={activeCategory === category.id ? 0 : -1}
           onclick={() => (activeCategory = category.id)}
           onkeydown={(event) => handleTabKeydown(event, index)}
-        ><span class="material-icons" aria-hidden="true">{category.icon}</span> {category.label}</button>
+          ><span class="material-icons" aria-hidden="true">{category.icon}</span>
+          {category.label}</button
+        >
       {/each}
     </div>
-    {#if activeCategory === "services"}
-      <button class="btn-clear-log" onclick={onClearLogs} title="Clear local log view" aria-label="Clear local log view"><span class="material-icons">delete_sweep</span></button>
-    {/if}
+    <div class="log-header-actions">
+      <button
+        type="button"
+        class="u166-filter"
+        aria-pressed={errorsOnly}
+        onclick={() => (errorsOnly = !errorsOnly)}
+      >
+        Errors only
+      </button>
+      {#if activeCategory === 'services'}
+        <button
+          type="button"
+          class="btn-clear-log"
+          onclick={onClearLogs}
+          title="Clear local log view"
+          aria-label="Clear local log view"><span class="material-icons">delete_sweep</span></button
+        >
+      {/if}
+    </div>
   </div>
 
-  <div id="settings-log-panel" class="log-panel-body" role="tabpanel" aria-labelledby={`settings-log-tab-${activeCategory}`}>
-    {#if activeCategory === "services"}
-      {#if logs.length === 0}
-        <div class="log-empty"><span class="material-icons">hourglass_empty</span> Waiting for system signals...</div>
+  <div
+    id="settings-log-panel"
+    class="log-panel-body"
+    role="tabpanel"
+    aria-labelledby={`settings-log-tab-${activeCategory}`}
+  >
+    {#if activeCategory === 'services'}
+      {#if visibleLogs.length === 0}
+        <div class="log-empty">
+          <span class="material-icons">hourglass_empty</span>
+          {errorsOnly ? 'No error lines in current stream.' : 'Waiting for system signals...'}
+        </div>
       {:else}
-        {#each logs as log}
-          <div class="log-line {log.level.toLowerCase()}"><span class="log-ts">[{log.timestamp}]</span><span class="log-lvl">{log.level}</span><span class="log-msg">{log.message}</span></div>
+        {#each visibleLogs as log, idx (`${idx}:${log.timestamp}:${log.level}`)}
+          <div class="log-line {log.level.toLowerCase()}">
+            <span class="log-ts">[{log.timestamp}]</span><span class="log-lvl">{log.level}</span
+            ><span class="log-msg">{log.message}</span>
+          </div>
         {/each}
       {/if}
     {:else}
       <div class="activity-feed">
-        {#if activities.length === 0}
-          <div class="log-empty"><span class="material-icons">inbox</span> No recent activity</div>
+        {#if visibleActivities.length === 0}
+          <div class="log-empty">
+            <span class="material-icons">inbox</span>
+            {errorsOnly ? 'No failed activities.' : 'No recent activity'}
+          </div>
         {:else}
-          {#each activities as activity}
-            <div class="activity-item" class:failed={activity.kind === "failed"}>
-              <div class="activity-icon"><span class="material-icons">{activityIcons[activity.kind]}</span></div>
-              <div class="activity-content"><span class="activity-msg">{activity.message}</span><span class="activity-time">{activity.timestamp}</span></div>
+          {#each visibleActivities as activity, idx (`${idx}:${activity.timestamp}:${activity.kind}`)}
+            <div class="activity-item" class:failed={activity.kind === 'failed'}>
+              <div class="activity-icon">
+                <span class="material-icons">{activityIcons[activity.kind]}</span>
+              </div>
+              <div class="activity-content">
+                <span class="activity-msg">{activity.message}</span><span class="activity-time"
+                  >{activity.timestamp}</span
+                >
+              </div>
             </div>
           {/each}
         {/if}
@@ -79,7 +130,13 @@
     {/if}
   </div>
 
-  <div class="log-panel-footer"><span class="dot-pulse" aria-hidden="true"></span><span class="log-status">Polling every 3 seconds · {activeCategory === "services" ? logs.length : activities.length} events · Clear affects this browser only</span></div>
+  <div class="log-panel-footer">
+    <span class="dot-pulse" aria-hidden="true"></span>
+    <span class="log-status" aria-live="polite">
+      Showing {activeCategory === 'services' ? visibleLogs.length : visibleActivities.length} lines ·
+      Polling every 3s · Clear affects this browser only
+    </span>
+  </div>
 </aside>
 
 <style>
@@ -92,7 +149,7 @@
     max-width: 100%;
     background: var(--cui-surface-0);
     border: 1px solid var(--cui-glass-border);
-    clip-path: polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px);
+    clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
     overflow: hidden;
   }
 
@@ -100,14 +157,14 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: .5rem .75rem;
+    padding: 0.5rem 0.75rem;
     border-bottom: 1px solid var(--cui-glass-border);
     flex-shrink: 0;
   }
 
   .log-toggle {
     display: flex;
-    gap: .25rem;
+    gap: 0.25rem;
     background: var(--cui-surface-hover);
     border-radius: 8px;
     padding: 2px;
@@ -116,19 +173,21 @@
   .log-tab {
     display: flex;
     align-items: center;
-    gap: .35rem;
+    gap: 0.35rem;
     min-height: 44px;
-    padding: .4rem .75rem;
+    padding: 0.4rem 0.75rem;
     border: none;
     border-radius: 6px;
     background: transparent;
     color: var(--cui-text-secondary);
     font-size: var(--cui-text-sm);
     font-weight: 700;
-    font-family: var(--cui-font-mono,monospace);
-    letter-spacing: .06em;
+    font-family: var(--cui-font-mono, monospace);
+    letter-spacing: 0.06em;
     cursor: pointer;
-    transition: color .2s,background .2s;
+    transition:
+      color 0.2s,
+      background 0.2s;
   }
 
   .log-tab .material-icons {
@@ -136,8 +195,47 @@
   }
 
   .log-tab.active {
-    background: color-mix(in srgb,var(--cui-primary) 14%,transparent);
+    background: color-mix(in srgb, var(--cui-primary) 14%, transparent);
     color: var(--cui-primary);
+  }
+
+  .log-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  .u166-filter {
+    min-height: 44px;
+    padding: 0 0.65rem;
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control, 6px);
+    background: var(--cui-surface-1);
+    color: var(--cui-text-secondary);
+    font: 700 0.66rem/1 var(--cui-font-mono);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition:
+      background 0.2s var(--cui-ease-standard),
+      border-color 0.2s var(--cui-ease-standard),
+      color 0.2s var(--cui-ease-standard),
+      transform 0.25s var(--cui-ease-standard);
+  }
+
+  .u166-filter:hover {
+    border-color: color-mix(in srgb, var(--cui-danger) 45%, var(--cui-glass-border));
+    color: var(--cui-text-primary);
+  }
+
+  .u166-filter[aria-pressed='true'] {
+    background: color-mix(in srgb, var(--cui-danger) 16%, var(--cui-surface-0));
+    border-color: var(--cui-danger);
+    color: var(--cui-danger);
+  }
+
+  .u166-filter:active {
+    transform: scale(0.97);
   }
 
   .btn-clear-log {
@@ -159,6 +257,7 @@
   }
 
   .log-tab:focus-visible,
+  .u166-filter:focus-visible,
   .btn-clear-log:focus-visible {
     outline: 2px solid var(--cui-primary);
     outline-offset: 2px;
@@ -170,9 +269,9 @@
     max-width: 100%;
     overflow-y: auto;
     overflow-x: hidden;
-    padding: .65rem;
-    font-family: var(--font-mono,monospace);
-    font-size: .68rem;
+    padding: 0.65rem;
+    font-family: var(--cui-font-mono);
+    font-size: 0.68rem;
     line-height: 1.65;
   }
 
@@ -180,77 +279,89 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: .5rem;
+    gap: 0.5rem;
     height: 100%;
-    color: #fff3;
-    font-size: .7rem;
+    color: var(--cui-text-tertiary);
+    font-size: 0.72rem;
   }
 
   .log-line {
     max-width: 100%;
-    padding: .15rem .4rem;
-    border-radius: 3px;
+    padding: 0.15rem 0.4rem;
+    border-radius: var(--cui-radius-sm);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    animation: u166-line 0.35s var(--cui-ease-standard);
+  }
+
+  @keyframes u166-line {
+    from {
+      transform: translateY(10px);
+      opacity: 0;
+    }
+    to {
+      transform: translateY(0);
+      opacity: 1;
+    }
   }
 
   .log-line:hover,
   .activity-item:hover {
-    background: #ffffff08;
+    background: var(--cui-surface-hover);
   }
 
   .log-ts {
-    color: var(--cui-text-tertiary,#82909e);
-    margin-right: .4rem;
+    color: var(--cui-text-tertiary);
+    margin-right: 0.4rem;
   }
 
   .log-lvl {
     font-weight: 800;
-    margin-right: .4rem;
+    margin-right: 0.4rem;
     min-width: 36px;
     display: inline-block;
   }
 
   .log-msg {
-    color: var(--cui-text-primary,#e8edf3);
+    color: var(--cui-text-primary);
   }
 
   .log-line.info .log-lvl {
-    color: #22d3ee;
+    color: var(--cui-primary);
   }
 
   .log-line.warn .log-lvl {
-    color: #fbbf24;
+    color: var(--cui-gold);
   }
 
   .log-line.error .log-lvl {
-    color: #fb7185;
+    color: var(--cui-danger);
   }
 
   .log-line.debug .log-lvl {
-    color: #aab6c2;
+    color: var(--cui-text-secondary);
   }
 
   .activity-feed {
     display: flex;
     flex-direction: column;
-    gap: .25rem;
+    gap: 0.25rem;
   }
 
   .activity-item {
     display: flex;
     align-items: flex-start;
-    gap: .5rem;
-    padding: .5rem;
-    border-radius: 8px;
+    gap: 0.5rem;
+    padding: 0.5rem;
+    border-radius: var(--cui-radius-sm);
   }
 
   .activity-icon {
     width: 24px;
     height: 24px;
-    border-radius: 6px;
-    background: #00f3ff14;
+    border-radius: var(--cui-radius-sm);
+    background: color-mix(in srgb, var(--cui-primary) 10%, transparent);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -258,16 +369,16 @@
   }
 
   .activity-icon .material-icons {
-    font-size: .85rem;
-    color: #00f3ff;
+    font-size: 0.85rem;
+    color: var(--cui-primary);
   }
 
   .activity-item.failed .activity-icon {
-    background: #fb71851f;
+    background: color-mix(in srgb, var(--cui-danger) 14%, transparent);
   }
 
   .activity-item.failed .material-icons {
-    color: #fb7185;
+    color: var(--cui-danger);
   }
 
   .activity-content {
@@ -278,8 +389,8 @@
   }
 
   .activity-msg {
-    font-size: .65rem;
-    color: #ffffffbf;
+    font-size: 0.68rem;
+    color: var(--cui-text-primary);
     line-height: 1.4;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -290,25 +401,25 @@
   }
 
   .activity-time {
-    font-size: .55rem;
-    color: #ffffff40;
+    font-size: 0.6rem;
+    color: var(--cui-text-tertiary);
   }
 
   .log-panel-footer {
     display: flex;
     align-items: center;
-    gap: .5rem;
-    padding: .4rem .75rem;
-    border-top: 1px solid rgba(255,255,255,.04);
+    gap: 0.5rem;
+    padding: 0.4rem 0.75rem;
+    border-top: 1px solid var(--cui-glass-border);
     flex-shrink: 0;
   }
 
   .log-status {
-    font-size: .55rem;
+    font-size: 0.6rem;
     font-weight: 600;
-    color: var(--cui-text-secondary,#aab6c2);
-    font-family: var(--cui-font-mono,monospace);
-    letter-spacing: .05em;
+    color: var(--cui-text-secondary);
+    font-family: var(--cui-font-mono);
+    letter-spacing: 0.05em;
   }
 
   .dot-pulse {
@@ -321,32 +432,34 @@
 
   @keyframes dot-blink {
     50% {
-      opacity: .3;
+      opacity: 0.3;
     }
   }
 
-  @media (prefers-reduced-motion:reduce) {
+  @media (prefers-reduced-motion: reduce) {
     .log-tab,
+    .u166-filter,
     .btn-clear-log {
       transition: none;
     }
-    .dot-pulse {
+    .dot-pulse,
+    .log-line {
       animation: none;
     }
   }
 
-  @media (max-width:767px) {
+  @media (max-width: 767px) {
     .log-panel-header,
     .log-panel-footer {
-      padding-inline: .65rem;
+      padding-inline: 0.65rem;
     }
   }
 
-  @media (max-width:480px) {
+  @media (max-width: 480px) {
     .log-panel-header {
       align-items: stretch;
       flex-direction: column;
-      gap: .5rem;
+      gap: 0.5rem;
     }
     .log-toggle {
       width: 100%;
@@ -354,8 +467,7 @@
     .log-tab {
       flex: 1;
       justify-content: center;
-      padding-inline: .45rem;
+      padding-inline: 0.45rem;
     }
   }
-
 </style>

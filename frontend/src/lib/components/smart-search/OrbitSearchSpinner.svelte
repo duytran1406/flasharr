@@ -1,7 +1,7 @@
 <!-- Lucian UX/UI Prompt #080 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#080 -->
 <script lang="ts">
-  import { onMount } from "svelte";
-  import type { SourceRow } from "$lib/stores/search.reducer";
+  import { onMount } from 'svelte';
+  import type { SourceRow } from '$lib/stores/search.reducer';
 
   interface Props {
     /** Real search session sources: drives the step text and the answered counter. */
@@ -14,9 +14,9 @@
   let { sources = [], done = false, onCancel }: Props = $props();
 
   const ORBITS = [
-    { d: 210, deg: -18, period: 5.5, color: "#22C3A6", size: 12 },
-    { d: 150, deg: 24, period: 3.6, color: "#FF6B8B", size: 10 },
-    { d: 100, deg: -58, period: 2.2, color: "#FFB547", size: 9 },
+    { d: 210, deg: -18, period: 5.5, color: 'var(--cui-secondary)', size: 12 },
+    { d: 150, deg: 24, period: 3.6, color: 'var(--cui-accent)', size: 10 },
+    { d: 100, deg: -58, period: 2.2, color: 'var(--cui-gold)', size: 9 },
   ];
   const PLANETS = ORBITS.flatMap((o, i) =>
     [0, Math.PI].map((phase, k) => ({
@@ -31,28 +31,28 @@
   let dots: HTMLElement[] = [];
   let paused = $state(false);
 
-  const answered = $derived(sources.filter((s) => s.state !== "searching").length);
+  const answered = $derived(sources.filter((s) => s.state !== 'searching').length);
   const total = $derived(sources.length);
 
   const title = $derived(
     done
-      ? "Search complete"
+      ? 'Search complete'
       : total === 0
-        ? "Connecting to indexes"
+        ? 'Connecting to indexes'
         : answered < total
-          ? "Scanning sources"
-          : "Ranking results",
+          ? 'Scanning sources'
+          : 'Ranking results',
   );
   const subtitle = $derived(
     done
       ? `${answered} sources · just now`
       : total === 0
-        ? "Hang on a moment"
+        ? 'Hang on a moment'
         : `Sources ${answered} / ${total}`,
   );
 
   onMount(() => {
-    const rm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const rm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     let raf = 0;
     let orbitT = 0;
     let lastF = performance.now();
@@ -71,7 +71,7 @@
         const rx = x * Math.cos(tilt) - y * Math.sin(tilt);
         const ry = x * Math.sin(tilt) + y * Math.cos(tilt);
         el.style.transform = `translate(${rx.toFixed(1)}px,${ry.toFixed(1)}px)`;
-        el.style.zIndex = Math.sin(a) < 0 ? "0" : "2";
+        el.style.zIndex = Math.sin(a) < 0 ? '0' : '2';
       });
       raf = requestAnimationFrame(orbit);
     }
@@ -87,13 +87,13 @@
 
 <div class="u080" class:is-done={done} class:is-paused={paused}>
   <div class="u080-sys" bind:this={sys} aria-hidden="true">
-    {#each ORBITS as o}
+    {#each ORBITS as o (o.d)}
       <div
         class="u080-o"
         style={`width:${o.d}px;height:${o.d}px;margin:${-o.d / 2}px 0 0 ${-o.d / 2}px;transform:rotate(${o.deg}deg) scaleY(.38);--t:${o.deg}deg`}
       ></div>
     {/each}
-    {#each PLANETS as p, i}
+    {#each PLANETS as p, i (i)}
       <i
         class="u080-p"
         bind:this={dots[i]}
@@ -127,7 +127,7 @@
     --ux-line: var(--cui-glass-border);
     --ux-accent: var(--cui-primary);
     --ux-mint: var(--cui-secondary);
-    --ux-shadow-strong: rgba(0, 0, 0, 0.72);
+    --ux-shadow-strong: color-mix(in srgb, var(--cui-surface-0) 82%, transparent);
     --ux-ease: var(--cui-ease-standard);
     --ux-ease-out: cubic-bezier(0.25, 1, 0.5, 1);
     box-sizing: border-box;
@@ -143,7 +143,7 @@
     flex-direction: column;
     align-items: center;
     padding: 26px 24px 22px;
-    border-radius: 30px;
+    border-radius: var(--cui-radius-md);
     background:
       radial-gradient(
         80% 60% at 50% 35%,
@@ -201,7 +201,12 @@
     height: 56px;
     margin: -28px 0 0 -28px;
     border-radius: 50%;
-    background: radial-gradient(circle at 38% 32%, #fff, var(--ux-accent) 40%, #005a80);
+    background: radial-gradient(
+      circle at 38% 32%,
+      var(--cui-text-primary),
+      var(--ux-accent) 40%,
+      color-mix(in srgb, var(--ux-accent) 45%, var(--cui-surface-0))
+    );
     box-shadow: 0 0 30px color-mix(in srgb, var(--ux-accent) 60%, transparent);
     animation: u080-breath 2.2s ease-in-out infinite;
     display: grid;
@@ -224,7 +229,7 @@
     width: 34px;
     height: 34px;
     fill: none;
-    stroke: #fff;
+    stroke: var(--cui-surface-0);
     stroke-width: 3.2;
     stroke-linecap: round;
     stroke-linejoin: round;
@@ -329,19 +334,28 @@
 
   .u080-b {
     margin-top: auto;
-    height: 46px;
+    height: 44px;
     padding: 0 20px;
-    border: 0;
-    border-radius: 999px;
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control, 8px);
     background: var(--ux-surface-2);
     color: var(--ux-ink);
-    font-size: 14px;
-    font-weight: 750;
+    font-family: var(--cui-font-mono);
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
     cursor: pointer;
     transition:
       transform 0.3s var(--ux-ease-out),
       background-color 0.3s,
+      border-color 0.3s,
       color 0.3s;
+  }
+
+  .u080-b:hover {
+    border-color: var(--ux-accent);
+    color: var(--ux-accent);
   }
 
   .u080-b:active {

@@ -390,9 +390,10 @@
           <label class="inline-label" for="prowlarr-url">URL</label>
           <input
             id="prowlarr-url"
-            class="inline-input-edit"
+            class="inline-input-edit mono"
             bind:value={prowlarrUrl}
             placeholder="http://localhost:9696"
+            spellcheck="false"
           />
         </div>
         <div class="inline-field">
@@ -466,7 +467,9 @@
             <strong class="stat-value">{indexedItemCount.toLocaleString()}</strong>
           </div>
           <div class="stat-cell">
-            <span class="stat-label">SYNC ({formattedLastSync})</span>
+            <span class="stat-label" title={`Last sync: ${formattedLastSync}`}>
+              SYNC · {formattedLastSync}
+            </span>
             <strong
               class="stat-value status-pill"
               class:syncing={syncStatus?.status === 'syncing'}
@@ -484,29 +487,33 @@
         {/if}
 
         <div class="hero-actions">
-          <Button
-            size="sm"
-            variant="primary"
-            icon="sync"
-            width="100%"
-            loading={startingSync}
-            disabled={startingSync || syncStatus?.status === 'syncing'}
-            onclick={triggerSyncNow}
-          >
-            {syncStatus?.status === 'syncing' ? 'SYNCING…' : 'SYNC NOW'}
-          </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            accent="var(--cui-secondary)"
-            icon="playlist_add_check"
-            width="100%"
-            loading={loadingBundled}
-            disabled={loadingBundled || importingBulk}
-            onclick={loadBundledFolderList}
-          >
-            LOAD BUNDLED FSHARE FOLDER LIST
-          </Button>
+          <div class="hero-action-sync">
+            <Button
+              size="sm"
+              variant="primary"
+              icon="sync"
+              width="100%"
+              loading={startingSync}
+              disabled={startingSync || syncStatus?.status === 'syncing'}
+              onclick={triggerSyncNow}
+            >
+              {syncStatus?.status === 'syncing' ? 'SYNCING…' : 'SYNC NOW'}
+            </Button>
+          </div>
+          <div class="hero-action-bundled">
+            <Button
+              size="sm"
+              variant="secondary"
+              accent="var(--cui-secondary)"
+              icon="playlist_add_check"
+              width="100%"
+              loading={loadingBundled}
+              disabled={loadingBundled || importingBulk}
+              onclick={loadBundledFolderList}
+            >
+              LOAD BUNDLED FSHARE FOLDER LIST
+            </Button>
+          </div>
         </div>
 
         {#if catalogNotice}
@@ -694,15 +701,15 @@
     </article>
   </section>
 
-  <main class="sources-main">
+  <section class="sources-main" aria-label="Stremio addons">
     <StremioAddonsSettings />
-  </main>
+  </section>
 </div>
 
 <style>
   .sources-layout {
     display: grid;
-    grid-template-columns: minmax(230px, 24fr) minmax(360px, 44fr) minmax(290px, 32fr);
+    grid-template-columns: minmax(220px, 22fr) minmax(390px, 47fr) minmax(280px, 31fr);
     align-items: stretch;
     gap: var(--cui-space-md);
     height: 100%;
@@ -774,8 +781,8 @@
     background-size: 8px 8px;
     opacity: 0.035;
     pointer-events: none;
-    mask-image: linear-gradient(to left, black 0%, transparent 70%);
-    -webkit-mask-image: linear-gradient(to left, black 0%, transparent 70%);
+    mask-image: linear-gradient(to left, var(--cui-surface-0) 0%, transparent 70%);
+    -webkit-mask-image: linear-gradient(to left, var(--cui-surface-0) 0%, transparent 70%);
   }
 
   .bento-head > * {
@@ -801,8 +808,8 @@
   .icon-refresh-btn {
     display: grid;
     place-items: center;
-    width: 32px;
-    height: 32px;
+    width: var(--cui-touch-min);
+    height: var(--cui-touch-min);
     border: 1px solid var(--cui-glass-border);
     background: var(--cui-input-bg);
     color: var(--cui-text-secondary);
@@ -926,12 +933,18 @@
 
   .inline-input-edit {
     min-width: 0;
-    padding: 0.2rem 0.25rem;
-    border: 0;
-    border-bottom: 1px solid var(--cui-input-border);
-    background: transparent;
+    min-height: 36px;
+    padding: 0.35rem 0.5rem;
+    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-input-bg);
     color: var(--cui-text-primary);
-    font-size: var(--cui-text-sm);
+    font-size: var(--cui-text-xs);
+  }
+
+  .inline-input-edit:focus-visible {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 1px;
+    border-color: var(--cui-primary);
   }
 
   .compact-actions {
@@ -1012,9 +1025,19 @@
   }
 
   .hero-actions {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+    display: flex;
+    flex-wrap: wrap;
     gap: var(--cui-space-xs);
+  }
+
+  .hero-action-sync {
+    flex: 1 1 132px;
+    display: flex;
+  }
+
+  .hero-action-bundled {
+    flex: 2 1 285px;
+    display: flex;
   }
 
   .catalog-feedback {
@@ -1225,8 +1248,8 @@
   .delete-source-btn {
     display: grid;
     place-items: center;
-    width: 32px;
-    height: 32px;
+    width: var(--cui-touch-min);
+    height: var(--cui-touch-min);
     border: 1px solid transparent;
     background: transparent;
     color: var(--cui-text-tertiary);
@@ -1300,7 +1323,6 @@
 
   @media (max-width: 640px) {
     .stats-strip,
-    .hero-actions,
     .single-add-grid {
       grid-template-columns: 1fr;
     }

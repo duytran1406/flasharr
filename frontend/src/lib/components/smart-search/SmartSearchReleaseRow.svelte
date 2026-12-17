@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { Button } from "@media-set/core-ui";
-  import { isSingleFileRelease, releaseSummary, type RawSearchResult } from "./resultUtils";
+  import { Button } from '@media-set/core-ui';
+  import { isSingleFileRelease, releaseSummary, type RawSearchResult } from './resultUtils';
 
   interface Props {
     file: RawSearchResult;
@@ -28,9 +28,13 @@
     <div class="signal"><span>Size</span><strong>{summary.size}</strong></div>
   </div>
   <div class="actions">
-    <Button size="sm" icon="info_outline" variant="ghost" onclick={() => onDetails?.(file)}>Details</Button>
+    <Button size="sm" icon="info_outline" variant="ghost" onclick={() => onDetails?.(file)}
+      >Details</Button
+    >
     {#if canDownload}
-      <Button size="sm" icon="download" onclick={(event: MouseEvent) => onDownload?.(file, event)}>Get</Button>
+      <Button size="sm" icon="download" onclick={(event: MouseEvent) => onDownload?.(file, event)}
+        >Get</Button
+      >
     {/if}
   </div>
 </div>
@@ -38,7 +42,7 @@
 <style>
   .release-row {
     display: grid;
-    grid-template-columns: minmax(0,1.5fr) minmax(360px,2fr) auto;
+    grid-template-columns: minmax(0, 1.5fr) minmax(360px, 2fr) auto;
     gap: var(--cui-space-md);
     align-items: center;
     padding: var(--cui-space-md);
@@ -57,6 +61,7 @@
   .rank {
     color: var(--cui-primary);
     font: 800 var(--cui-text-sm) var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
   }
 
   .filename {
@@ -71,7 +76,7 @@
 
   .signal-grid {
     display: grid;
-    grid-template-columns: repeat(4,minmax(0,1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: var(--cui-space-xs);
   }
 
@@ -98,6 +103,8 @@
   .signal strong {
     margin-top: 2px;
     color: var(--cui-text-primary);
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
     font-size: var(--cui-text-xs);
   }
 
@@ -106,7 +113,7 @@
     gap: var(--cui-space-xs);
   }
 
-  @media (max-width:760px) {
+  @media (max-width: 760px) {
     .release-row {
       grid-template-columns: 1fr;
     }
@@ -115,7 +122,7 @@
       word-break: break-word;
     }
     .signal-grid {
-      grid-template-columns: repeat(2,minmax(0,1fr));
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
     .actions {
       justify-content: stretch;

@@ -1,17 +1,28 @@
-/** The sidebar entries and the `data-view` name of each route, for the root layout. */
+/** The sidebar entries, Library Ops subnav entries, and `data-view` resolver for the root layout. */
 
 import type { NavItem } from './AppSidebar.svelte';
 
-/** Every page stays in the navigation; pages not in this build show `NotInThisBuild`. */
-export const NAV_ITEMS: NavItem[] = [
-  { href: '/search', label: 'Search', icon: 'search', route: 'search' },
+/** Primary application navigation rail entries. */
+export const NAV_ITEMS = [
   { href: '/', label: 'Dashboard', icon: 'dashboard', route: 'dashboard' },
   { href: '/discover', label: 'Discover', icon: 'movie_filter', route: 'discover' },
+  { href: '/search', label: 'Smart Search', icon: 'search', route: 'search' },
   { href: '/library', label: 'Library', icon: 'video_library', route: 'library' },
+  { href: '/arr/wanted', label: 'Library Ops', icon: 'tune', route: 'arr' },
   { href: '/calendar', label: 'Calendar', icon: 'calendar_month', route: 'calendar' },
   { href: '/downloads', label: 'Downloads', icon: 'cloud_download', route: 'downloads' },
   { href: '/settings', label: 'Settings', icon: 'settings_suggest', route: 'settings' },
-];
+] as const satisfies readonly NavItem[];
+
+/** Embedded *arr operational sub-navigation strip shown on `/library*` and `/arr*` surfaces. */
+export const LIBRARY_OPS_ITEMS = [
+  { href: '/arr/wanted', label: 'Wanted', icon: 'playlist_add_check' },
+  { href: '/arr/queue', label: 'Queue', icon: 'queue' },
+  { href: '/arr/history', label: 'History', icon: 'history' },
+  { href: '/arr/blocklist', label: 'Blocklist', icon: 'block' },
+  { href: '/arr/tasks', label: 'Tasks', icon: 'schedule' },
+  { href: '/arr/settings', label: 'Settings', icon: 'settings' },
+] as const;
 
 /** The `data-view` attribute value for a path, used by page-specific CSS. */
 export function viewNameFor(path: string): string {

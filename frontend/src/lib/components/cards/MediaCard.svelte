@@ -1,22 +1,23 @@
 <script lang="ts">
-  import { goto } from "$app/navigation";
-  import { Badge } from "@media-set/core-ui";
-  import { downloadStore, onDownloadEvent } from "$lib/stores/downloads.svelte";
-  import { fetchLibraryOverview } from "$lib/stores/arr";
+  import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
+  import { Badge, type BadgeVariant } from '@media-set/core-ui';
+  import { downloadStore, onDownloadEvent } from '$lib/stores/downloads.svelte';
+  import { fetchLibraryOverview } from '$lib/stores/arr';
 
-  type StatusColor = "blue" | "yellow" | "red" | "green" | "purple" | "gray";
+  type StatusColor = 'blue' | 'yellow' | 'red' | 'green' | 'purple' | 'gray';
 
   interface Props {
     id: number;
     title: string;
     posterPath?: string | null;
     backdropPath?: string | null;
-    mode?: "poster" | "banner";
+    mode?: 'poster' | 'banner';
     voteAverage?: number;
     releaseDate?: string;
     overview?: string;
-    mediaType?: "movie" | "tv";
-    badge?: { text: string; variant?: string; color?: string };
+    mediaType?: 'movie' | 'tv';
+    badge?: { text: string; variant?: BadgeVariant; color?: string };
     /** Library status colour; drawn as a thin bar across the top of the card. */
     statusType?: StatusColor | string | null;
     /** Library status text shown above the title. */
@@ -30,11 +31,11 @@
     title,
     posterPath = null,
     backdropPath = null,
-    mode = "poster",
+    mode = 'poster',
     voteAverage = 0,
-    releaseDate = "",
-    overview = "",
-    mediaType = "movie",
+    releaseDate = '',
+    overview = '',
+    mediaType = 'movie',
     badge,
     statusType,
     statusLabel,
@@ -46,29 +47,33 @@
 
   function getImageUrl(path: string | null): string {
     if (!path) {
-      return mode === "poster"
-        ? "/images/placeholder-poster.svg"
-        : "/images/placeholder-banner.png";
+      return mode === 'poster'
+        ? '/images/placeholder-poster.svg'
+        : '/images/placeholder-banner.png';
     }
-    const size = mode === "poster" ? "w342" : "w780";
+    const size = mode === 'poster' ? 'w342' : 'w780';
     return `https://image.tmdb.org/t/p/${size}${path}`;
   }
 
   function getYear(date: string): string {
-    return date?.substring(0, 4) || "N/A";
+    return date?.substring(0, 4) || 'N/A';
   }
 
-  function handleClick(e?: MouseEvent | KeyboardEvent) {
+  function handleClick() {
     if (onClick) {
       onClick();
     } else {
       // Use goto for smooth SPA navigation
-      goto(`/${mediaType}/${id}`);
+      goto(
+        mediaType === 'tv'
+          ? resolve('/tv/[id]', { id: String(id) })
+          : resolve('/movie/[id]', { id: String(id) }),
+      );
     }
   }
 
   function handleKeydown(e: KeyboardEvent) {
-    if (e.key === "Enter" || e.key === " ") {
+    if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       handleClick();
     }
@@ -76,20 +81,20 @@
 
   function statusColor(): string {
     switch (statusType) {
-      case "blue":
-        return "#3b82f6";
-      case "yellow":
-        return "var(--cui-warning)";
-      case "red":
-        return "var(--cui-danger)";
-      case "green":
-        return "var(--cui-success)";
-      case "purple":
-        return "var(--cui-accent)";
-      case "gray":
-        return "#6b7280";
+      case 'blue':
+        return 'var(--cui-info)';
+      case 'yellow':
+        return 'var(--cui-warning)';
+      case 'red':
+        return 'var(--cui-danger)';
+      case 'green':
+        return 'var(--cui-success)';
+      case 'purple':
+        return 'var(--cui-accent)';
+      case 'gray':
+        return 'var(--cui-text-tertiary)';
       default:
-        return "transparent";
+        return 'transparent';
     }
   }
 
@@ -98,12 +103,11 @@
     return Number.isFinite(value) && value > 0 ? value : null;
   }
 
-  function taskTmdbId(task: any): number | null {
-    const direct = Number(task?.tmdb_id ?? task?.tmdbId);
+  function taskTmdbId(task: unknown): number | null {
+    const rec = (task ?? {}) as Record<string, unknown>;
+    const direct = Number(rec.tmdb_id ?? rec.tmdbId);
     if (Number.isFinite(direct) && direct > 0) return direct;
-    const match = String(task?.info_path || task?.infoPath || "").match(
-      /\/(movie|tv)\/(\d+)/i,
-    );
+    const match = String(rec.info_path || rec.infoPath || '').match(/\/(movie|tv)\/(\d+)/i);
     if (match?.[2]) {
       const parsed = Number(match[2]);
       if (Number.isFinite(parsed) && parsed > 0) return parsed;
@@ -116,22 +120,21 @@
     const tmdbId = cardTmdbId();
     if (!tmdbId) return;
 
-    const offUpdated = onDownloadEvent("TASK_UPDATED", (event) => {
+    const offUpdated = onDownloadEvent('TASK_UPDATED', (event) => {
       const task = event.detail;
       const taskId = taskTmdbId(task);
       if (!taskId || taskId !== tmdbId) return;
-      const state = String(task?.state || "").toUpperCase();
-      statusType = state === "COMPLETED" ? "green" : "purple";
-      statusLabel =
-        state === "COMPLETED" ? "DOWNLOADED · MONITORED" : "DOWNLOADING";
+      const state = String(task?.state || '').toUpperCase();
+      statusType = state === 'COMPLETED' ? 'green' : 'purple';
+      statusLabel = state === 'COMPLETED' ? 'DOWNLOADED · MONITORED' : 'DOWNLOADING';
     });
 
-    const offCompleted = onDownloadEvent("TASK_COMPLETED", (event) => {
+    const offCompleted = onDownloadEvent('TASK_COMPLETED', (event) => {
       const task = event.detail;
       const taskId = taskTmdbId(task);
       if (!taskId || taskId !== tmdbId) return;
-      statusType = "green";
-      statusLabel = "DOWNLOADED · MONITORED";
+      statusType = 'green';
+      statusLabel = 'DOWNLOADED · MONITORED';
       fetchLibraryOverview().catch(() => {});
       downloadStore.fetchAll().catch(() => {});
     });
@@ -160,7 +163,7 @@
         ></div>
       {/if}
       <img
-        src={getImageUrl(mode === "poster" ? posterPath : backdropPath)}
+        src={getImageUrl(mode === 'poster' ? posterPath : backdropPath)}
         alt={title}
         loading="lazy"
         class:loaded
@@ -171,11 +174,7 @@
 
     {#if badge}
       <div class="badge-container">
-        <Badge
-          text={badge.text}
-          variant={badge.variant as any}
-          color={badge.color}
-        />
+        <Badge text={badge.text} variant={badge.variant} color={badge.color} />
       </div>
     {/if}
 
@@ -192,7 +191,7 @@
         <div class="card-stats">
           <div class="stat-item rating">
             <span class="material-icons">star</span>
-            <span>{voteAverage?.toFixed(1) || "0.0"}</span>
+            <span>{voteAverage?.toFixed(1) || '0.0'}</span>
           </div>
           {#if mediaType}
             <Badge text={mediaType.toUpperCase()} variant="source" size="xs" noDot />
@@ -225,12 +224,12 @@
     width: 100%;
     cursor: pointer;
     background: transparent;
-    transition: transform .4s cubic-bezier(0.25, 1, 0.5, 1);
+    transition: transform var(--cui-duration-slow) var(--cui-ease-emphasized);
     z-index: 1;
     background-image: url(/images/placeholder-poster.svg);
     background-size: cover;
     background-position: center;
-    border-radius: 16px;
+    border-radius: var(--cui-radius-md);
   }
   .media-card-v3.mode-banner {
     background-image: url(/images/placeholder-banner.png);
@@ -245,27 +244,31 @@
     position: relative;
     width: 100%;
     height: 100%;
-    border-radius: 16px;
+    border-radius: var(--cui-radius-md);
     overflow: visible;
     border: 1px solid var(--cui-glass-border);
-    box-shadow: 0 10px 30px -5px #0000004d;
-    transition: all .4s ease;
+    box-shadow: var(--cui-shadow-glass);
+    transition:
+      border-color var(--cui-duration-base) var(--cui-ease-standard),
+      box-shadow var(--cui-duration-slow) var(--cui-ease-standard);
     isolation: isolate;
   }
   .media-card-v3:hover {
-    transform: scale(1.05) translateY(-5px);
+    transform: scale(1.04) translateY(-5px);
     z-index: 50;
   }
   .media-card-v3:hover .card-inner {
-    border-color: color-mix(in srgb, var(--cui-primary) 40%, transparent);
-    box-shadow: 0 20px 50px -10px color-mix(in srgb, var(--cui-primary) 20%, transparent), 0 0 20px color-mix(in srgb, var(--cui-primary) 10%, transparent);
+    border-color: color-mix(in srgb, var(--cui-primary) 45%, transparent);
+    box-shadow:
+      0 20px 50px -10px color-mix(in srgb, var(--cui-primary) 20%, transparent),
+      0 0 20px color-mix(in srgb, var(--cui-primary) 12%, transparent);
   }
   .card-image-wrapper {
     position: absolute;
     inset: 0;
     z-index: 1;
     overflow: hidden;
-    border-radius: 16px;
+    border-radius: var(--cui-radius-md);
   }
   .library-status-bar {
     position: absolute;
@@ -280,14 +283,16 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
-    transition: transform .6s ease, opacity .15s ease-in-out;
+    transition:
+      transform var(--cui-duration-glacial) var(--cui-ease-standard),
+      opacity var(--cui-duration-fast) var(--cui-ease-standard);
     opacity: 0;
   }
   .card-image-wrapper img.loaded {
     opacity: 1;
   }
   .media-card-v3:hover img {
-    transform: scale(1.1);
+    transform: scale(1.08);
   }
   .card-shine {
     position: absolute;
@@ -295,14 +300,9 @@
     left: -100%;
     width: 50%;
     height: 100%;
-    background:
-      linear-gradient(
-        to right,
-        transparent,
-        var(--cui-glass-border),
-        transparent);
+    background: linear-gradient(to right, transparent, var(--cui-glass-border), transparent);
     transform: skew(-25deg);
-    transition: .75s;
+    transition: left var(--cui-duration-glacial) var(--cui-ease-standard);
     z-index: 1;
   }
   .media-card-v3:hover .card-shine {
@@ -321,76 +321,59 @@
     flex-direction: column;
     justify-content: flex-end;
     padding: 1.25rem;
-    background:
-      linear-gradient(
-        to top,
-        rgba(0, 0, 0, .95) 0%,
-        rgba(0, 0, 0, .6) 30%,
-        rgba(0, 0, 0, .2) 60%,
-        transparent 100%);
-    border-radius: 16px;
+    background: linear-gradient(
+      to top,
+      color-mix(in srgb, var(--cui-surface-0) 96%, transparent) 0%,
+      color-mix(in srgb, var(--cui-surface-0) 62%, transparent) 30%,
+      color-mix(in srgb, var(--cui-surface-0) 20%, transparent) 60%,
+      transparent 100%
+    );
+    border-radius: var(--cui-radius-md);
     z-index: 2;
-    transition: all .4s cubic-bezier(.4, 0, .2, 1);
+    transition: background var(--cui-duration-slow) var(--cui-ease-standard);
   }
   .card-overlay:before {
-    content: "";
+    content: '';
     position: absolute;
     inset: 0;
-    border-radius: 16px;
-    background-image:
-      radial-gradient(
-        circle,
-        var(--cui-glass-border) 1px,
-        transparent 1px);
-    background-size: 6px 6px;
-    mask-image:
-      linear-gradient(
-        to top,
-        black 0%,
-        rgba(0, 0, 0, .4) 40%,
-        transparent 70%);
-    -webkit-mask-image:
-      linear-gradient(
-        to top,
-        black 0%,
-        rgba(0, 0, 0, .4) 40%,
-        transparent 70%);
+    border-radius: var(--cui-radius-md);
+    background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
+    background-size: 8px 8px;
+    opacity: 0.025;
+    mask-image: linear-gradient(to top, black 0%, transparent 70%);
+    -webkit-mask-image: linear-gradient(to top, black 0%, transparent 70%);
     pointer-events: none;
     z-index: 0;
-    transition: opacity .3s;
+    transition: opacity var(--cui-duration-base) var(--cui-ease-standard);
   }
   .media-card-v3:hover .card-overlay {
-    background:
-      linear-gradient(
-        to top,
-        #000000fa,
-        #000c,
-        #0006);
+    background: linear-gradient(
+      to top,
+      color-mix(in srgb, var(--cui-surface-0) 98%, transparent) 0%,
+      color-mix(in srgb, var(--cui-surface-0) 76%, transparent) 55%,
+      color-mix(in srgb, var(--cui-surface-0) 36%, transparent) 100%
+    );
   }
   .media-card-v3:hover .card-overlay:before {
-    background-image:
-      radial-gradient(
-        circle,
-        color-mix(in srgb, var(--cui-primary) 12%, transparent) 1px,
-        transparent 1px);
-    opacity: 1;
+    opacity: 0.06;
   }
   .card-status {
     display: inline-flex;
     width: fit-content;
-    margin-bottom: .55rem;
-    padding: .3rem .5rem;
+    margin-bottom: 0.55rem;
+    padding: 0.3rem 0.5rem;
     border: 1px solid var(--cui-surface-active);
-    border-radius: 999px;
-    background: #040810e0;
+    border-radius: var(--cui-radius-full);
+    background: var(--cui-glass-heavy);
     color: var(--cui-text-primary);
-    font-size: .7rem;
+    font-family: var(--cui-font-mono);
+    font-size: 0.65rem;
     font-weight: 800;
-    letter-spacing: .04em;
+    letter-spacing: 0.06em;
   }
   .overlay-main {
     transform: translateY(0);
-    transition: transform .4s ease;
+    transition: transform var(--cui-duration-slow) var(--cui-ease-standard);
   }
   .media-card-v3:hover .overlay-main {
     transform: translateY(0);
@@ -399,8 +382,8 @@
     display: flex;
     justify-content: space-between;
     align-items: flex-start;
-    gap: .75rem;
-    margin-bottom: .5rem;
+    gap: 0.75rem;
+    margin-bottom: 0.5rem;
   }
   .card-title {
     margin: 0;
@@ -413,31 +396,33 @@
     line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
-    text-shadow: 0 2px 4px rgba(0, 0, 0, .5);
+    text-shadow: 0 2px 4px color-mix(in srgb, var(--cui-surface-0) 65%, transparent);
   }
   .card-year {
-    font-size: .8rem;
+    font-size: 0.8rem;
     font-weight: 700;
-    color: var(--color-primary, var(--cui-primary));
-    font-family: var(--font-mono, monospace);
-    opacity: .9;
+    color: var(--cui-primary);
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+    opacity: 0.9;
     flex-shrink: 0;
   }
   .card-stats {
     display: flex;
     align-items: center;
-    gap: .75rem;
+    gap: 0.75rem;
   }
   .stat-item {
     display: flex;
     align-items: center;
-    gap: .25rem;
-    font-size: .75rem;
+    gap: 0.25rem;
+    font-size: 0.75rem;
     font-weight: 600;
+    font-variant-numeric: tabular-nums;
     color: var(--cui-text-secondary);
   }
   .stat-item.rating {
-    color: gold;
+    color: var(--cui-gold);
   }
   .stat-item.rating .material-icons {
     font-size: 14px;
@@ -446,18 +431,21 @@
     max-height: 0;
     overflow: hidden;
     opacity: 0;
-    transition: all .4s cubic-bezier(.4, 0, .2, 1);
+    transition:
+      max-height var(--cui-duration-slow) var(--cui-ease-standard),
+      opacity var(--cui-duration-slow) var(--cui-ease-standard),
+      margin-top var(--cui-duration-slow) var(--cui-ease-standard);
     display: flex;
     flex-direction: column;
   }
   .media-card-v3:hover .overlay-expand {
     max-height: 180px;
     opacity: 1;
-    margin-top: .75rem;
+    margin-top: 0.75rem;
   }
   .expand-overview {
     margin: 0;
-    font-size: .8rem;
+    font-size: 0.8rem;
     line-height: 1.5;
     color: var(--cui-text-secondary);
     display: -webkit-box;
@@ -471,33 +459,44 @@
     line-clamp: 2;
   }
   .expand-actions {
-    margin-top: .75rem;
+    margin-top: 0.75rem;
     display: flex;
     justify-content: flex-end;
   }
   .btn-more {
     background: color-mix(in srgb, var(--cui-primary) 5%, transparent);
     border: 1px solid color-mix(in srgb, var(--cui-primary) 30%, transparent);
-    color: var(--color-primary, var(--cui-primary));
-    padding: .3rem .6rem;
-    font-size: .65rem;
+    color: var(--cui-primary);
+    padding: 0.3rem 0.6rem;
+    font-size: 0.65rem;
     font-weight: 900;
-    letter-spacing: .15em;
+    letter-spacing: 0.15em;
     display: flex;
     align-items: center;
-    gap: .4rem;
-    transition: all .3s;
-    font-family: var(--font-mono, monospace);
-    clip-path: polygon(4px 0%, 100% 0%, 100% calc(100% - 4px), calc(100% - 4px) 100%, 0% 100%, 0% 4px);
+    gap: 0.4rem;
+    transition:
+      background var(--cui-duration-fast) var(--cui-ease-standard),
+      color var(--cui-duration-fast) var(--cui-ease-standard),
+      border-color var(--cui-duration-fast) var(--cui-ease-standard),
+      box-shadow var(--cui-duration-fast) var(--cui-ease-standard);
+    font-family: var(--cui-font-mono);
+    clip-path: polygon(
+      4px 0%,
+      100% 0%,
+      100% calc(100% - 4px),
+      calc(100% - 4px) 100%,
+      0% 100%,
+      0% 4px
+    );
   }
   .media-card-v3:hover .btn-more {
     border-color: color-mix(in srgb, var(--cui-primary) 60%, transparent);
     background: color-mix(in srgb, var(--cui-primary) 10%, transparent);
   }
   .btn-more:hover {
-    background: var(--color-primary, var(--cui-primary));
-    color: #000;
-    border-color: var(--color-primary, var(--cui-primary));
+    background: var(--cui-primary);
+    color: var(--cui-surface-0);
+    border-color: var(--cui-primary);
     box-shadow: 0 0 15px color-mix(in srgb, var(--cui-primary) 40%, transparent);
   }
   .btn-more .material-icons {
@@ -508,17 +507,17 @@
       transform: none;
     }
     .card-overlay {
-      background:
-        linear-gradient(
-          to top,
-          rgba(0, 0, 0, 1) 0%,
-          rgba(0, 0, 0, .84) 48%,
-          rgba(0, 0, 0, .18) 78%,
-          transparent 100%);
+      background: linear-gradient(
+        to top,
+        var(--cui-surface-0) 0%,
+        color-mix(in srgb, var(--cui-surface-0) 84%, transparent) 48%,
+        color-mix(in srgb, var(--cui-surface-0) 18%, transparent) 78%,
+        transparent 100%
+      );
     }
     .card-title {
       font-size: 1.1rem;
-      text-shadow: 0 2px 6px #000;
+      text-shadow: 0 2px 6px var(--cui-surface-0);
     }
     .card-year,
     .stat-item {
@@ -532,24 +531,24 @@
     }
     .card-overlay {
       padding: 1rem;
-      background:
-        linear-gradient(
-          to top,
-          #03060d 0%,
-          rgba(3, 6, 13, .94) 45%,
-          rgba(3, 6, 13, .3) 76%,
-          transparent 100%);
+      background: linear-gradient(
+        to top,
+        var(--cui-surface-1) 0%,
+        color-mix(in srgb, var(--cui-surface-1) 94%, transparent) 45%,
+        color-mix(in srgb, var(--cui-surface-1) 30%, transparent) 76%,
+        transparent 100%
+      );
     }
     .card-title {
       font-size: 1.2rem;
     }
     .card-status {
       color: var(--cui-text-primary);
-      background: #080d18;
-      border-color: var(--cui-text-tertiary);
+      background: var(--cui-surface-2);
+      border-color: var(--cui-glass-border);
     }
     .stat-item {
-      color: var(--cui-text-primary)fffe0;
+      color: var(--cui-text-primary);
     }
   }
 </style>

@@ -1,9 +1,9 @@
 <script lang="ts">
   /**
-   * CalendarWidget — compact upcoming-releases widget for the home page (M7-3).
+   * CalendarWidget - compact upcoming-releases widget for the home page (M7-3).
    * Shows the next N calendar items from both Sonarr and Radarr.
    */
-
+  import { Badge } from '@media-set/core-ui';
   import type { LibraryItemDto } from '$lib/api/generated/LibraryItemDto';
 
   interface Props {
@@ -17,8 +17,7 @@
 
   function posterThumb(item: LibraryItemDto): string | null {
     if (!item.poster) return null;
-    if (item.poster.startsWith('http') || item.poster.startsWith('/api/'))
-      return item.poster;
+    if (item.poster.startsWith('http') || item.poster.startsWith('/api/')) return item.poster;
     return `/api/images/w92/${item.poster.replace(/^\//, '')}`;
   }
 
@@ -49,17 +48,13 @@
 
 <div class="cal-widget">
   {#each visibleItems as item (item.library_id)}
+    {@const thumb = posterThumb(item)}
     <div class="widget-item">
-      {#if posterThumb(item)}
-        <img
-          class="widget-poster"
-          src={posterThumb(item)!}
-          alt={item.title}
-          loading="lazy"
-        />
+      {#if thumb}
+        <img class="widget-poster" src={thumb} alt={item.title} loading="lazy" />
       {:else}
         <div class="widget-poster-placeholder">
-          <span class="material-icons">
+          <span class="material-icons" aria-hidden="true">
             {isSonarr(item) ? 'tv' : 'movie'}
           </span>
         </div>
@@ -67,9 +62,9 @@
       <div class="widget-info">
         <span class="widget-title">{item.title}</span>
         <span class="widget-meta">
-          <span class="widget-badge" class:sonarr={isSonarr(item)} class:radarr={!isSonarr(item)}>
+          <Badge variant={isSonarr(item) ? 'primary' : 'warning'} size="xs">
             {isSonarr(item) ? 'TV' : 'MOVIE'}
-          </span>
+          </Badge>
           <span class="widget-date">{formatDate(item.air_date)}</span>
         </span>
       </div>
@@ -86,41 +81,47 @@
   .cal-widget {
     display: flex;
     flex-direction: column;
-    gap: var(--cui-space-xs, 0.35rem);
+    gap: var(--cui-space-xxs);
   }
 
   .widget-item {
     display: flex;
     align-items: center;
     gap: var(--cui-space-sm);
-    padding: var(--cui-space-xs, 0.4rem) var(--cui-space-sm);
-    background: var(--cui-bg-elevated, rgba(255, 255, 255, 0.02));
-    border-radius: var(--cui-radius-md, 8px);
-    transition: background var(--cui-duration-fast, 0.15s);
+    padding: var(--cui-space-xs) var(--cui-space-sm);
+    background: var(--cui-surface-2);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-sm);
+    transition:
+      background var(--cui-duration-fast) var(--cui-ease-standard),
+      border-color var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
   .widget-item:hover {
-    background: var(--cui-bg-hover, rgba(255, 255, 255, 0.04));
+    background: var(--cui-surface-hover);
+    border-color: var(--cui-glass-border-active);
   }
 
   .widget-poster {
-    width: 24px;
-    height: 34px;
+    width: 26px;
+    height: 38px;
     object-fit: cover;
-    border-radius: var(--cui-radius-sm, 3px);
+    border-radius: var(--cui-radius-sm);
+    border: 1px solid var(--cui-glass-border);
     flex-shrink: 0;
   }
 
   .widget-poster-placeholder {
-    width: 24px;
-    height: 34px;
+    width: 26px;
+    height: 38px;
     display: flex;
     align-items: center;
     justify-content: center;
-    background: var(--cui-bg-elevated, rgba(255, 255, 255, 0.05));
-    border-radius: var(--cui-radius-sm, 3px);
+    background: var(--cui-surface-3);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-sm);
     flex-shrink: 0;
-    color: var(--cui-text-tertiary, #6b7280);
+    color: var(--cui-text-tertiary);
   }
 
   .widget-poster-placeholder .material-icons {
@@ -132,13 +133,14 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 1px;
+    gap: 2px;
   }
 
   .widget-title {
-    font-size: var(--cui-text-sm, 0.75rem);
+    font-family: var(--cui-font-heading);
+    font-size: var(--cui-text-xs);
     font-weight: 700;
-    color: var(--cui-text-primary, #fff);
+    color: var(--cui-text-primary);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -147,50 +149,31 @@
   .widget-meta {
     display: flex;
     align-items: center;
-    gap: var(--cui-space-xs, 0.35rem);
-  }
-
-  .widget-badge {
-    font-family: var(--font-mono, monospace);
-    font-size: 0.45rem;
-    font-weight: 800;
-    letter-spacing: 0.05em;
-    padding: 1px 3px;
-    border-radius: var(--cui-radius-sm, 3px);
-  }
-
-  .widget-badge.sonarr {
-    background: color-mix(in srgb, var(--cui-info, #3b82f6) 20%, transparent);
-    color: var(--cui-info, #3b82f6);
-  }
-
-  .widget-badge.radarr {
-    background: color-mix(
-      in srgb,
-      var(--cui-warning, #f59e0b) 20%,
-      transparent
-    );
-    color: var(--cui-warning, #f59e0b);
+    gap: var(--cui-space-xs);
   }
 
   .widget-date {
-    font-size: 0.55rem;
-    color: var(--cui-text-tertiary, #6b7280);
+    font-family: var(--cui-font-mono);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: var(--cui-text-tertiary);
   }
 
   .widget-countdown {
-    font-family: var(--font-mono, monospace);
-    font-size: var(--cui-text-xs, 0.6rem);
+    font-family: var(--cui-font-mono);
+    font-size: 11px;
     font-weight: 700;
-    color: var(--cui-secondary, #34d399);
+    font-variant-numeric: tabular-nums;
+    color: var(--cui-secondary);
     white-space: nowrap;
   }
 
   .widget-empty {
     padding: var(--cui-space-md);
     text-align: center;
-    color: var(--cui-text-tertiary, #6b7280);
-    font-size: var(--cui-text-xs, 0.7rem);
+    font-family: var(--cui-font-mono);
+    color: var(--cui-text-tertiary);
+    font-size: var(--cui-text-xs);
   }
 
   @media (prefers-reduced-motion: reduce) {

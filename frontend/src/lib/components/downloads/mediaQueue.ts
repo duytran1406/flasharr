@@ -10,11 +10,7 @@
  * Pure functions only (no runtime imports) so the module can be unit-tested
  * with `node --experimental-strip-types`.
  */
-import type {
-  BatchSummary,
-  DisplayRowRef,
-  DownloadTask,
-} from '$lib/stores/downloads.svelte';
+import type { BatchSummary, DisplayRowRef, DownloadTask } from '$lib/stores/downloads.svelte';
 
 // ============================================================================
 // Types
@@ -35,7 +31,8 @@ export type MediaQueueItem = Omit<Partial<DownloadTask>, 'id' | 'state' | 'downl
 };
 
 /** Normalised source of a queue item (`unknown` when nothing is known). */
-export type QueueSource = 'fshare' | 'torrent' | 'debrid' | 'torbox' | 'mixed' | 'unknown' | (string & {});
+export type QueueSource =
+  'fshare' | 'torrent' | 'debrid' | 'torbox' | 'mixed' | 'unknown' | (string & {});
 
 export type MediaQueueMediaType = 'movie' | 'tv' | 'unknown';
 
@@ -72,7 +69,13 @@ export interface MediaQueueSeason {
 
 export type MediaQueueNode =
   | { kind: 'movie' | 'unknown'; key: string; title: string; item: MediaQueueItem }
-  | { kind: 'series'; key: string; title: string; source: QueueSource; seasons: MediaQueueSeason[] };
+  | {
+      kind: 'series';
+      key: string;
+      title: string;
+      source: QueueSource;
+      seasons: MediaQueueSeason[];
+    };
 
 export interface EpisodeCoordinates {
   season: number | undefined;
@@ -150,8 +153,15 @@ export function mediaQueueKey(item: MediaQueueItem): string {
 // ============================================================================
 
 /** Normalised source: flasharr-http → fshare. */
-export function queueItemSource(item: Pick<MediaQueueItem, 'download_source' | 'external_provider' | 'host'>): QueueSource {
-  const raw = (item.download_source || item.external_provider || item.host || 'unknown').toLowerCase();
+export function queueItemSource(
+  item: Pick<MediaQueueItem, 'download_source' | 'external_provider' | 'host'>,
+): QueueSource {
+  const raw = (
+    item.download_source ||
+    item.external_provider ||
+    item.host ||
+    'unknown'
+  ).toLowerCase();
   return raw === 'flasharr-http' ? 'fshare' : raw;
 }
 
@@ -202,15 +212,16 @@ export function mergeQueueRows(
   }
 
   const downloadsById = new Map<string, MediaQueueItem>(downloads.map((d) => [d.id, d]));
-  const placeholdersByBatch = new Map(batchPlaceholders.map((p) => [p.id.slice('batch:'.length), p]));
+  const placeholdersByBatch = new Map(
+    batchPlaceholders.map((p) => [p.id.slice('batch:'.length), p]),
+  );
   const itemsByBatch = new Map<string, MediaQueueItem[]>();
   for (const [key, items] of batchItems) itemsByBatch.set(key.split('|', 1)[0], items);
 
-  return displayRows.flatMap(
-    (row): MediaQueueItem | MediaQueueItem[] =>
-      row.kind === 'download'
-        ? downloadsById.get(row.id) || []
-        : itemsByBatch.get(row.id) || placeholdersByBatch.get(row.id) || [],
+  return displayRows.flatMap((row): MediaQueueItem | MediaQueueItem[] =>
+    row.kind === 'download'
+      ? downloadsById.get(row.id) || []
+      : itemsByBatch.get(row.id) || placeholdersByBatch.get(row.id) || [],
   );
 }
 
@@ -270,7 +281,9 @@ export function buildMediaQueueTree(items: MediaQueueItem[]): MediaQueueNode[] {
   }
 
   for (const series of seriesByKey.values()) {
-    series.source = aggregateQueueSource(series.seasons.flatMap((s) => s.episodes.map((e) => e.item)));
+    series.source = aggregateQueueSource(
+      series.seasons.flatMap((s) => s.episodes.map((e) => e.item)),
+    );
     series.seasons.sort((a, b) => a.season - b.season);
   }
   return nodes;
@@ -288,7 +301,13 @@ export function groupQueueItemsByMedia(items: MediaQueueItem[]): MediaQueueGroup
         : 'unknown';
     const group = groups.get(key);
     if (group) group.items.push(item);
-    else groups.set(key, { key, title: item.batch_name || item.filename || 'Untitled', mediaType, items: [item] });
+    else
+      groups.set(key, {
+        key,
+        title: item.batch_name || item.filename || 'Untitled',
+        mediaType,
+        items: [item],
+      });
   }
   return [...groups.values()];
 }
@@ -346,14 +365,19 @@ export function pickCurrentQueueItem(items: MediaQueueItem[]): MediaQueueItem {
  * status label, media type), dropping empty groups, then optionally sort
  * groups descending by title, status label or created_at of the current item.
  */
-export function filterMediaQueueGroups(groups: MediaQueueGroup[], filter: MediaQueueFilter): MediaQueueGroup[] {
+export function filterMediaQueueGroups(
+  groups: MediaQueueGroup[],
+  filter: MediaQueueFilter,
+): MediaQueueGroup[] {
   const query = filter.query.trim().toLowerCase();
   const filtered = groups.flatMap((group) => {
     const items = group.items.filter(
       (item) =>
-        (!query || `${group.title} ${item.filename || ''} ${item.id}`.toLowerCase().includes(query)) &&
+        (!query ||
+          `${group.title} ${item.filename || ''} ${item.id}`.toLowerCase().includes(query)) &&
         (filter.source === 'all' || queueItemSource(item) === filter.source) &&
-        (filter.status === 'all' || queueStatusLabel(item).toLowerCase() === filter.status.toLowerCase()) &&
+        (filter.status === 'all' ||
+          queueStatusLabel(item).toLowerCase() === filter.status.toLowerCase()) &&
         (filter.mediaType === 'all' || group.mediaType === filter.mediaType),
     );
     return items.length ? [{ ...group, items }] : [];
@@ -365,7 +389,10 @@ export function filterMediaQueueGroups(groups: MediaQueueGroup[], filter: MediaQ
     filter.sort === 'title'
       ? direction * a.title.localeCompare(b.title, undefined, { numeric: true })
       : filter.sort === 'status'
-        ? direction * queueStatusLabel(pickCurrentQueueItem(a.items)).localeCompare(queueStatusLabel(pickCurrentQueueItem(b.items)))
+        ? direction *
+          queueStatusLabel(pickCurrentQueueItem(a.items)).localeCompare(
+            queueStatusLabel(pickCurrentQueueItem(b.items)),
+          )
         : direction *
           ((Date.parse(pickCurrentQueueItem(a.items).created_at || '') || 0) -
             (Date.parse(pickCurrentQueueItem(b.items).created_at || '') || 0)),
@@ -397,5 +424,7 @@ export function upsertBatchItemCache(cache: BatchItemCache, task: DownloadTask):
 
 /** Remove a task id from every cached batch item list. Returns a new Map. */
 export function removeFromBatchItemCache(cache: BatchItemCache, taskId: string): BatchItemCache {
-  return new Map([...cache].map(([key, items]) => [key, items.filter((item) => item.id !== taskId)]));
+  return new Map(
+    [...cache].map(([key, items]) => [key, items.filter((item) => item.id !== taskId)]),
+  );
 }

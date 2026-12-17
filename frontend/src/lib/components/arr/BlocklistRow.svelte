@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Badge, Button } from '@media-set/core-ui';
   import type { BlocklistItemDto } from '$lib/api/generated/BlocklistItemDto';
 
   interface Props {
@@ -7,14 +8,30 @@
   }
 
   let { item, onRemove }: Props = $props();
+  const isMovie = $derived(item.library.trim().toLowerCase() === 'radarr');
 </script>
 
 <tr>
   <td class="title" title={item.title}>{item.title}</td>
-  <td><span class="badge">{item.library}</span></td>
-  <td>{item.quality ?? '—'}</td>
+  <td>
+    <Badge variant={isMovie ? 'success' : 'primary'} size="xs">{item.library}</Badge>
+  </td>
+  <td>
+    {#if item.quality}
+      <Badge variant="warning" size="xs">{item.quality}</Badge>
+    {:else}
+      <span class="mono-muted">-</span>
+    {/if}
+  </td>
   <td class="actions">
-    <button class="danger" onclick={() => onRemove(item.id)}>Remove</button>
+    <Button
+      variant="danger"
+      size="sm"
+      icon="remove_circle_outline"
+      onclick={() => onRemove(item.id)}
+    >
+      Remove
+    </Button>
   </td>
 </tr>
 
@@ -24,25 +41,16 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .badge {
-    display: inline-block;
-    padding: 0.1rem 0.45rem;
-    border-radius: var(--cui-radius-sm);
-    background: var(--cui-glass-border);
-    color: var(--cui-text-secondary);
-    font-size: 0.72rem;
-  }
-  button {
-    min-height: var(--cui-touch-min);
-    padding: 0.25rem 0.55rem;
-    border: 1px solid var(--cui-input-border);
-    border-radius: var(--cui-radius-sm);
-    background: var(--cui-input-bg);
     color: var(--cui-text-primary);
-    cursor: pointer;
+    font-weight: 500;
   }
-  button.danger {
-    color: var(--cui-danger);
+  .mono-muted {
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-tertiary);
+  }
+  .actions {
+    text-align: right;
+    white-space: nowrap;
   }
 </style>

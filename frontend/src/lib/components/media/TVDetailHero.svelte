@@ -4,8 +4,8 @@
     getPosterUrl,
     getYear,
     type TMDBTVShowDetails,
-  } from "$lib/services/tmdb";
-  import { formatDiskSize } from "$lib/stores/arr";
+  } from '$lib/services/tmdb';
+  import { formatDiskSize } from '$lib/stores/arr';
 
   export interface LibraryProgress {
     pct: number;
@@ -40,10 +40,10 @@
     <div
       class="backdrop-real"
       class:loaded={backdropLoaded}
-      style={`background-image: url(${getBackdropUrl(tv.backdrop_path, "original")})`}
+      style={`background-image: url(${getBackdropUrl(tv.backdrop_path, 'original')})`}
     ></div>
     <img
-      src={getBackdropUrl(tv.backdrop_path, "original")}
+      src={getBackdropUrl(tv.backdrop_path, 'original')}
       alt=""
       class="hidden-loader"
       onload={() => (backdropLoaded = true)}
@@ -55,9 +55,9 @@
     <div class="poster-container glass-panel" class:skeleton={loading}>
       <img
         src={tv?.poster_path
-          ? getPosterUrl(tv.poster_path, "w500")
-          : "/images/placeholder-poster.svg"}
-        alt={tv?.name || "Unknown Subject"}
+          ? getPosterUrl(tv.poster_path, 'w500')
+          : '/images/placeholder-poster.svg'}
+        alt={tv?.name || 'Unknown Subject'}
         class="detail-poster"
         class:loaded={posterLoaded || !tv?.poster_path}
         onload={() => (posterLoaded = true)}
@@ -70,10 +70,10 @@
         <div class="skeleton skeleton-title"></div>
         <div class="skeleton skeleton-meta"></div>
       {:else if tv}
-        {#if tv.tagline}
-          <div class="detail-tagline">{tv.tagline}</div>
-        {/if}
         <h1 class="detail-title">{tv.name}</h1>
+        {#if tv.tagline}
+          <p class="detail-tagline">{tv.tagline}</p>
+        {/if}
         <div class="detail-meta">
           <span class="meta-year">{getYear(tv.first_air_date)}</span>
           <span class="meta-divider">•</span>
@@ -84,14 +84,14 @@
           <span class="meta-divider">•</span>
           <span class="meta-runtime"
             >{tv.number_of_seasons}
-            {tv.number_of_seasons === 1 ? "Season" : "Seasons"}</span
+            {tv.number_of_seasons === 1 ? 'Season' : 'Seasons'}</span
           >
           <span class="meta-divider">•</span>
           <span class="meta-genres"
             >{tv.genres
               .slice(0, 3)
               .map((g) => g.name)
-              .join(" / ")}</span
+              .join(' / ')}</span
           >
         </div>
       {/if}
@@ -105,9 +105,7 @@
       </div>
       <div class="lp-stats">
         <span class="lp-label">IN LIBRARY</span>
-        <span class="lp-value"
-          >{libraryProgress.acquired}/{libraryProgress.total} episodes</span
-        >
+        <span class="lp-value">{libraryProgress.acquired}/{libraryProgress.total} episodes</span>
         <span class="lp-size">{formatDiskSize(libraryProgress.sizeOnDisk)}</span>
       </div>
     </div>
@@ -128,33 +126,23 @@
     position: relative;
     overflow: hidden;
   }
-  .skeleton-bg:after {
-    content: "";
+  .skeleton-bg::after {
+    content: '';
     position: absolute;
     inset: 0;
-    background:
-      linear-gradient(
-        90deg,
-        transparent,
-        rgba(255, 255, 255, .05),
-        transparent);
+    background: linear-gradient(90deg, transparent, var(--cui-surface-hover), transparent);
     animation: shimmer 2s infinite linear;
   }
   .skeleton {
     position: relative;
     overflow: hidden;
-    border-radius: 4px;
+    border-radius: var(--cui-radius-md);
   }
-  .skeleton:after {
-    content: "";
+  .skeleton::after {
+    content: '';
     position: absolute;
     inset: 0;
-    background:
-      linear-gradient(
-        90deg,
-        transparent,
-        rgba(255, 255, 255, .05),
-        transparent);
+    background: linear-gradient(90deg, transparent, var(--cui-surface-hover), transparent);
     animation: shimmer 2s infinite linear;
   }
   @keyframes shimmer {
@@ -168,7 +156,7 @@
   .skeleton-tagline {
     width: 200px;
     height: 1rem;
-    margin-bottom: .5rem;
+    margin-bottom: 0.5rem;
   }
   .skeleton-title {
     width: 400px;
@@ -185,7 +173,7 @@
     background-size: cover;
     background-position: center;
     opacity: 0;
-    transition: opacity .15s ease-in-out;
+    transition: opacity 0.15s ease-in-out;
   }
   .backdrop-real.loaded {
     opacity: 1;
@@ -196,11 +184,11 @@
   .hero-overlay {
     position: absolute;
     inset: 0;
-    background:
-      linear-gradient(
-        to bottom,
-        #0f172a33,
-        #0f172a);
+    background: linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--cui-surface-1) 25%, transparent),
+      var(--cui-surface-1)
+    );
   }
   .hero-content {
     position: relative;
@@ -215,10 +203,10 @@
   .poster-container {
     width: 220px;
     aspect-ratio: 2/3;
-    border-radius: 12px;
+    border-radius: var(--cui-radius-md);
     overflow: hidden;
-    box-shadow: 0 20px 50px #000c;
-    border: 1px solid rgba(255, 255, 255, .1);
+    box-shadow: var(--cui-shadow-glass);
+    border: 1px solid var(--cui-glass-border);
     flex-shrink: 0;
     background-image: url(/images/placeholder-poster.svg);
     background-size: cover;
@@ -229,7 +217,7 @@
     height: 100%;
     object-fit: cover;
     opacity: 0;
-    transition: opacity .15s ease-in-out;
+    transition: opacity var(--cui-duration-fast) var(--cui-ease-standard);
   }
   .detail-poster.loaded {
     opacity: 1;
@@ -239,38 +227,38 @@
     padding-bottom: 1rem;
   }
   .detail-tagline {
-    font-size: .85rem;
-    font-weight: 800;
-    color: var(--color-primary);
-    text-transform: uppercase;
-    letter-spacing: .25rem;
-    margin-bottom: .5rem;
-    font-family: var(--font-mono);
+    font-size: var(--cui-text-base);
+    font-weight: 500;
+    color: var(--cui-text-secondary);
+    margin: -0.5rem 0 0.85rem;
+    font-family: var(--cui-font-body);
+    overflow-wrap: anywhere;
   }
   .detail-title {
     font-size: 3.5rem;
     font-weight: 800;
     margin: 0 0 1rem;
     line-height: 1.1;
-    text-shadow: 0 2px 10px rgba(0, 0, 0, .5);
+    text-shadow: 0 2px 12px color-mix(in srgb, var(--cui-surface-0) 75%, transparent);
   }
   .detail-meta {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: .4rem 1rem;
-    font-size: .9rem;
-    color: var(--text-muted);
-    font-family: var(--font-mono);
+    gap: 0.4rem 1rem;
+    font-size: 0.9rem;
+    color: var(--cui-text-tertiary);
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
   }
   .meta-year {
-    color: var(--text-primary);
+    color: var(--cui-text-primary);
   }
   .meta-rating {
     display: flex;
     align-items: center;
     gap: 4px;
-    color: gold;
+    color: var(--cui-gold);
   }
   .meta-rating .material-icons {
     font-size: 16px;
@@ -280,8 +268,9 @@
     bottom: 0;
     left: 0;
     right: 0;
-    padding: .75rem 2rem;
-    background: #0009;
+    padding: 0.75rem 2rem;
+    background: var(--cui-glass-heavy);
+    border-top: 1px solid var(--cui-glass-border);
     -webkit-backdrop-filter: blur(8px);
     backdrop-filter: blur(8px);
     display: flex;
@@ -292,38 +281,35 @@
   .lp-bar {
     flex: 1;
     height: 4px;
-    background: #ffffff1a;
-    border-radius: 2px;
+    background: var(--cui-surface-active);
+    border-radius: var(--cui-radius-md);
     overflow: hidden;
   }
   .lp-fill {
     height: 100%;
-    background:
-      linear-gradient(
-        90deg,
-        var(--color-primary),
-        #34d399);
-    border-radius: 2px;
-    transition: width .6s ease;
+    background: linear-gradient(90deg, var(--cui-primary), var(--cui-secondary));
+    border-radius: var(--cui-radius-md);
+    transition: width 0.6s ease;
   }
   .lp-stats {
     display: flex;
     align-items: center;
     gap: 1rem;
     flex-shrink: 0;
-    font-family: var(--font-mono);
-    font-size: .7rem;
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 0.7rem;
   }
   .lp-label {
-    color: var(--color-primary);
+    color: var(--cui-primary);
     font-weight: 800;
-    letter-spacing: .1em;
+    letter-spacing: 0.1em;
   }
   .lp-value {
-    color: var(--text-secondary);
+    color: var(--cui-text-secondary);
   }
   .lp-size {
-    color: var(--text-muted);
+    color: var(--cui-text-tertiary);
   }
   @media (max-width: 1024px) {
     .hero-content {
@@ -350,14 +336,14 @@
       overflow-wrap: anywhere;
     }
     .detail-meta {
-      gap: .35rem .65rem;
+      gap: 0.35rem 0.65rem;
     }
     .meta-divider {
       display: none;
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    .skeleton:after,
+    .skeleton::after,
     .detail-poster,
     .backdrop-real,
     .lp-fill {

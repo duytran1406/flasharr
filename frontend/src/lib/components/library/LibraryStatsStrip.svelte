@@ -1,6 +1,6 @@
 <!-- Lucian UX/UI Prompt #426 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#426 -->
 <script lang="ts">
-  import { formatDiskSize } from "$lib/stores/arr";
+  import { formatDiskSize } from '$lib/stores/arr';
 
   export interface SeriesLibraryStats {
     count: number;
@@ -18,20 +18,15 @@
   }
 
   interface Props {
-    activeTab: "tv" | "movies" | "collections";
+    activeTab: 'tv' | 'movies' | 'collections';
     seriesStats: SeriesLibraryStats;
     movieStats: MovieLibraryStats;
     collectionsCount: number;
     collectionMovieCount: number;
   }
 
-  let {
-    activeTab,
-    seriesStats,
-    movieStats,
-    collectionsCount,
-    collectionMovieCount,
-  }: Props = $props();
+  let { activeTab, seriesStats, movieStats, collectionsCount, collectionMovieCount }: Props =
+    $props();
 
   interface StatCell {
     label: string;
@@ -40,98 +35,102 @@
   }
 
   const cells = $derived.by<StatCell[]>(() => {
-    if (activeTab === "tv") {
+    if (activeTab === 'tv') {
       return [
-        { label: "SERIES", value: String(seriesStats.count) },
-        { label: "EPISODES", value: `${seriesStats.fileEps}/${seriesStats.totalEps}` },
-        { label: "MISSING", value: String(seriesStats.missing), warn: true },
-        { label: "SIZE", value: formatDiskSize(seriesStats.totalSize) },
+        { label: 'SERIES', value: String(seriesStats.count) },
+        { label: 'EPISODES', value: `${seriesStats.fileEps}/${seriesStats.totalEps}` },
+        { label: 'MISSING', value: String(seriesStats.missing), warn: true },
+        { label: 'SIZE', value: formatDiskSize(seriesStats.totalSize) },
       ];
-    } else if (activeTab === "movies") {
+    } else if (activeTab === 'movies') {
       return [
-        { label: "MOVIES", value: String(movieStats.count) },
-        { label: "DOWNLOADED", value: String(movieStats.withFile) },
-        { label: "MISSING", value: String(movieStats.missing), warn: true },
-        { label: "SIZE", value: formatDiskSize(movieStats.totalSize) },
+        { label: 'MOVIES', value: String(movieStats.count) },
+        { label: 'DOWNLOADED', value: String(movieStats.withFile) },
+        { label: 'MISSING', value: String(movieStats.missing), warn: true },
+        { label: 'SIZE', value: formatDiskSize(movieStats.totalSize) },
       ];
     }
     return [
-      { label: "COLLECTIONS", value: String(collectionsCount) },
-      { label: "MOVIES", value: String(collectionMovieCount) },
+      { label: 'COLLECTIONS', value: String(collectionsCount) },
+      { label: 'MOVIES', value: String(collectionMovieCount) },
     ];
   });
 
   let root: HTMLUListElement;
   let shown = false;
-  const DIG = "01234567890123456789".split("").map((d) => `<b>${d}</b>`).join("");
+  const DIG = '01234567890123456789'
+    .split('')
+    .map((d) => `<b>${d}</b>`)
+    .join('');
 
   interface ColRef {
     el: HTMLSpanElement;
     digit: number;
   }
-  let colRefs: Map<string, ColRef[]> = new Map();
+  let colRefs: Record<string, ColRef[] | undefined> = {};
 
   function buildCols(li: HTMLElement, value: string, key: string): void {
-    const n = li.querySelector(".u426-n");
+    const n = li.querySelector('.u426-n');
     if (!n) return;
-    n.innerHTML = "";
+    n.innerHTML = '';
     const cols: ColRef[] = [];
     let k = 0;
-    value.split("").forEach((ch) => {
+    value.split('').forEach((ch) => {
       if (/\d/.test(ch)) {
-        const c = document.createElement("span");
-        c.className = "u426-col";
+        const c = document.createElement('span');
+        c.className = 'u426-col';
         c.innerHTML = `<span>${DIG}</span>`;
         const inner = c.firstChild as HTMLSpanElement;
-        inner.style.setProperty("--k", String(k++));
-        inner.setAttribute("data-d", ch);
+        inner.style.setProperty('--k', String(k++));
+        inner.setAttribute('data-d', ch);
         n.appendChild(c);
         cols.push({ el: inner, digit: parseInt(ch) });
       } else {
-        const i = document.createElement("i");
+        const i = document.createElement('i');
         i.textContent = ch;
         n.appendChild(i);
       }
     });
-    colRefs.set(key, cols);
+    colRefs[key] = cols;
   }
 
   function roll(cols: ColRef[], from: number | null) {
     cols.forEach((c) => {
-      c.el.style.transition = "none";
-      c.el.style.setProperty("--d", String(from === null ? c.digit : from));
+      c.el.style.transition = 'none';
+      c.el.style.setProperty('--d', String(from === null ? c.digit : from));
     });
     void root?.offsetWidth;
     cols.forEach((c) => {
-      c.el.style.transition = "";
-      c.el.style.setProperty("--d", String(c.digit + 10));
+      c.el.style.transition = '';
+      c.el.style.setProperty('--d', String(c.digit + 10));
     });
   }
 
   function reveal() {
     if (shown) return;
     shown = true;
-    const rm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    colRefs.forEach((cols) => {
+    const rm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    for (const cols of Object.values(colRefs)) {
+      if (!cols) continue;
       if (rm) {
-        cols.forEach((c) => c.el.style.setProperty("--d", String(c.digit + 10)));
+        cols.forEach((c) => c.el.style.setProperty('--d', String(c.digit + 10)));
       } else {
         roll(cols, 0);
       }
-    });
+    }
   }
 
-  // ponytail: reveal on mount — strip sits above the fold; add IntersectionObserver if moved below it.
+  // ponytail: reveal on mount - strip sits above the fold; add IntersectionObserver if moved below it.
   $effect(() => {
     void cells;
     const tab = activeTab;
     shown = false;
-    colRefs.clear();
+    colRefs = {};
     const id = requestAnimationFrame(() => {
-      const lis = root?.querySelectorAll<HTMLElement>(".u426-c");
+      const lis = root?.querySelectorAll<HTMLElement>('.u426-c');
       lis?.forEach((li, i) => {
         const key = `${tab}-${i}`;
-        const value = li.getAttribute("data-v") || "";
+        const value = li.getAttribute('data-v') || '';
         buildCols(li, value, key);
       });
       reveal();
@@ -139,23 +138,23 @@
     return () => cancelAnimationFrame(id);
   });
 
-  const hoverBusy = new Map<number, number>();
+  const hoverBusy: Record<number, number | undefined> = {};
 
   function handleHover(index: number) {
     if (!shown) return;
-    const rm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const rm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (rm) return;
     const now = Date.now();
-    if (now - (hoverBusy.get(index) ?? 0) < 900) return;
-    hoverBusy.set(index, now);
+    if (now - (hoverBusy[index] ?? 0) < 900) return;
+    hoverBusy[index] = now;
     const key = `${activeTab}-${index}`;
-    const cols = colRefs.get(key);
+    const cols = colRefs[key];
     if (cols) roll(cols, null);
   }
 </script>
 
 <ul class="u426-cd" bind:this={root}>
-  {#each cells as cell, i}
+  {#each cells as cell, i (cell.label)}
     <li
       class="u426-c"
       class:warn={cell.warn}
@@ -174,23 +173,34 @@
   .u426-cd {
     --ux-surface: var(--cui-surface-2);
     --ux-line: var(--cui-glass-border);
-    --ux-line-2: rgba(255, 255, 255, 0.16);
+    --ux-line-2: color-mix(in srgb, var(--cui-text-primary) 14%, transparent);
     --ux-ink-3: var(--cui-text-tertiary);
-    --ux-shadow: rgba(0, 0, 0, 0.45);
-    --ux-shadow-strong: rgba(0, 0, 0, 0.72);
+    position: relative;
     display: flex;
     gap: 0;
     margin: 0;
     padding: 22px 6px;
-    border-radius: 0;
+    border-radius: var(--cui-radius-sm);
+    border-top: 1px solid var(--ux-line);
+    border-bottom: 1px solid var(--ux-line);
     background: var(--ux-surface);
-    box-shadow:
-      0 0 0 1px var(--ux-line),
-      0 1px 2px var(--ux-shadow),
-      0 20px 40px -26px var(--ux-shadow-strong);
+    box-shadow: var(--cui-shadow-glass);
     list-style: none;
     flex-wrap: wrap;
     justify-content: center;
+    overflow: hidden;
+  }
+
+  .u426-cd::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(circle, var(--cui-accent) 1px, transparent 1px);
+    background-size: 8px 8px;
+    opacity: 0.025;
+    pointer-events: none;
+    mask-image: linear-gradient(to left, black 0%, transparent 70%);
+    -webkit-mask-image: linear-gradient(to left, black 0%, transparent 70%);
   }
 
   .u426-c {
@@ -206,7 +216,7 @@
   }
 
   .u426-c + .u426-c::before {
-    content: "";
+    content: '';
     position: absolute;
     left: 0;
     top: 4px;

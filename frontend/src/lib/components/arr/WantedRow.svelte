@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Badge } from '@media-set/core-ui';
   import type { WantedItemDto } from '$lib/api/generated/WantedItemDto';
 
   interface Props {
@@ -6,16 +7,25 @@
   }
 
   let { item }: Props = $props();
+  const isMovie = $derived(item.library.trim().toLowerCase() === 'radarr');
 </script>
 
 <tr>
   <td class="title" title={item.title}>{item.title}</td>
-  <td>{item.year ?? '—'}</td>
-  <td><span class="badge">{item.library}</span></td>
+  <td class="mono-cell">{item.year ?? '-'}</td>
   <td>
-    {#if item.monitored}<span class="tag-on">Monitored</span>{:else}<span class="tag-off">Unmonitored</span>{/if}
+    <Badge variant={isMovie ? 'success' : 'primary'} size="xs">{item.library}</Badge>
   </td>
-  <td>{item.has_file ? 'Yes' : 'No'}</td>
+  <td>
+    <Badge variant={item.monitored ? 'success' : 'grey'} size="xs">
+      {item.monitored ? 'Monitored' : 'Unmonitored'}
+    </Badge>
+  </td>
+  <td>
+    <Badge variant={item.has_file ? 'warning' : 'primary'} size="xs">
+      {item.has_file ? 'Cutoff Unmet' : 'Missing'}
+    </Badge>
+  </td>
 </tr>
 
 <style>
@@ -24,21 +34,14 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    color: var(--cui-text-primary);
+    font-weight: 500;
   }
-  .badge {
-    display: inline-block;
-    padding: 0.1rem 0.45rem;
-    border-radius: var(--cui-radius-sm);
-    background: var(--cui-glass-border);
+  .mono-cell {
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
+    font-variant-numeric: tabular-nums;
     color: var(--cui-text-secondary);
-    font-size: 0.72rem;
-  }
-  .tag-on {
-    color: var(--cui-success);
-    font-size: 0.8rem;
-  }
-  .tag-off {
-    color: var(--cui-text-secondary);
-    font-size: 0.8rem;
+    white-space: nowrap;
   }
 </style>

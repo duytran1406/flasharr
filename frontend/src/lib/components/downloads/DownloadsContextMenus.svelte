@@ -43,8 +43,9 @@
     onHide,
   }: Props = $props();
 
-
-  let contextTask = $derived(contextMenuId ? allDownloads.find((task) => task.id === contextMenuId) : undefined);
+  let contextTask = $derived(
+    contextMenuId ? allDownloads.find((task) => task.id === contextMenuId) : undefined,
+  );
 
   function menuKeyboard(node: HTMLElement) {
     tick().then(() => node.querySelector<HTMLElement>('[role="menuitem"]')?.focus());
@@ -85,8 +86,8 @@
       node.style.left = `${left}px`;
       node.style.top = `${top}px`;
       // Bloom from the cursor side (#038): flip the origin near an edge.
-      const x = left < rect.left - 1 ? "right" : "left";
-      const y = top < rect.top - 1 ? "bottom" : "top";
+      const x = left < rect.left - 1 ? 'right' : 'left';
+      const y = top < rect.top - 1 ? 'bottom' : 'top';
       node.style.transformOrigin = `${x} ${y}`;
     };
     clamp();
@@ -154,12 +155,18 @@
       }}><span class="material-icons">content_copy</span> {copySourceLabel(contextTask)}</button
     >
     {#if contextTask.error_message}
-      <button role="menuitem" class="context-item" onclick={() => onCopyError(contextTask.error_message ?? '')}
+      <button
+        role="menuitem"
+        class="context-item"
+        onclick={() => onCopyError(contextTask.error_message ?? '')}
         ><span class="material-icons">bug_report</span>Copy Error Message</button
       >
     {/if}
     <div class="context-divider"></div>
-    <button role="menuitem" class="context-item danger" onclick={() => onShowDeleteConfirm(contextTask)}
+    <button
+      role="menuitem"
+      class="context-item danger"
+      onclick={() => onShowDeleteConfirm(contextTask)}
       ><span class="material-icons">delete</span>Delete Task</button
     >
   </div>
@@ -177,10 +184,16 @@
     onkeydown={(e) => e.key === 'Escape' && onHide()}
   >
     <div class="context-header">Batch Actions</div>
-    <button role="menuitem" class="context-item" onclick={() => onBatchAction('resume', batchContextMenuId)}
+    <button
+      role="menuitem"
+      class="context-item"
+      onclick={() => onBatchAction('resume', batchContextMenuId)}
       ><span class="material-icons">play_arrow</span>Resume All</button
     >
-    <button role="menuitem" class="context-item" onclick={() => onBatchAction('pause', batchContextMenuId)}
+    <button
+      role="menuitem"
+      class="context-item"
+      onclick={() => onBatchAction('pause', batchContextMenuId)}
       ><span class="material-icons">pause</span>Pause All</button
     >
     <button
@@ -199,7 +212,10 @@
       ><span class="material-icons">cloud_download</span>Re-download All Tasks</button
     >
     <div class="context-divider"></div>
-    <button role="menuitem" class="context-item danger" onclick={() => onBatchAction('delete', batchContextMenuId)}
+    <button
+      role="menuitem"
+      class="context-item danger"
+      onclick={() => onBatchAction('delete', batchContextMenuId)}
       ><span class="material-icons">delete</span>Delete Batch</button
     >
   </div>
@@ -207,98 +223,102 @@
 
 <style>
   .context-menu {
-    position:fixed;
-    background:var(--cui-glass-heavy);
-    -webkit-backdrop-filter:blur(12px);
-    backdrop-filter:blur(12px);
-    border:1px solid var(--cui-glass-border);
-    border-radius:12px;
-    padding:.5rem;
-    min-width:220px;
-    max-height:calc(100dvh - 20px);
-    overflow:auto;
-    box-shadow:0 0 0 1px var(--cui-glass-border),0 24px 48px -20px rgba(0,0,0,.72);
-    z-index:1000;
-    /* #038 bloom: fades in fast, springs to scale 1 from the cursor origin. */
-    animation:ctx-bloom .35s cubic-bezier(0.25, 1, 0.5, 1);
+    position: fixed;
+    background: var(--cui-glass-heavy);
+    -webkit-backdrop-filter: blur(24px);
+    backdrop-filter: blur(24px);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-md);
+    padding: 0.5rem;
+    min-width: 220px;
+    max-height: calc(100dvh - 20px);
+    overflow: auto;
+    box-shadow: var(--cui-shadow-glass);
+    z-index: var(--cui-z-overlay);
+    /* Lucian #038 bloom from the cursor-origin corner */
+    animation: ctx-bloom var(--cui-duration-slow) cubic-bezier(0.34, 1.45, 0.64, 1);
   }
   @keyframes ctx-bloom {
     0% {
-      opacity:0;
-      transform:scale(.85);
+      opacity: 0;
+      transform: scale(0.85);
     }
     60% {
-      opacity:1;
+      opacity: 1;
     }
     to {
-      opacity:1;
-      transform:scale(1);
+      opacity: 1;
+      transform: scale(1);
     }
   }
   .context-item {
-    width:100%;
-    min-height:44px;
-    display:flex;
-    align-items:center;
-    gap:.75rem;
-    padding:.75rem 1rem;
-    border:none;
-    background:transparent;
-    color:var(--cui-text-primary);
-    font-size:.8rem;
-    font-weight:500;
-    cursor:pointer;
-    border-radius:8px;
-    text-align:left;
-    transition:all .2s;
+    width: 100%;
+    min-height: var(--cui-touch-min);
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.75rem 1rem;
+    border: none;
+    background: transparent;
+    color: var(--cui-text-primary);
+    font-size: 0.8rem;
+    font-weight: 500;
+    cursor: pointer;
+    border-radius: 8px;
+    text-align: left;
+    transition:
+      background var(--cui-duration-fast) var(--cui-ease-standard),
+      color var(--cui-duration-fast) var(--cui-ease-standard);
   }
   .context-item:hover {
-    background:#ffffff0d;
-    color:var(--cui-text-primary);
+    background: var(--cui-surface-hover);
+    color: var(--cui-text-primary);
   }
   .context-item:focus-visible {
-    outline:2px solid var(--cui-primary);
-    outline-offset:-2px;
+    outline: 2px solid var(--cui-primary);
+    outline-offset: -2px;
   }
   .context-item .material-icons {
-    font-size:18px;
-    color:var(--cui-text-tertiary);
+    font-size: 18px;
+    color: var(--cui-text-tertiary);
   }
   .context-item.danger:hover {
-    background:#ff52521a;
-    color:var(--cui-danger);
+    background: color-mix(in srgb, var(--cui-danger) 12%, transparent);
+    color: var(--cui-danger);
   }
   .context-item.danger:hover .material-icons {
-    color:var(--cui-danger);
+    color: var(--cui-danger);
   }
   .context-divider {
-    height:1px;
-    background:#ffffff0d;
-    margin:.5rem 0;
+    height: 1px;
+    background: var(--cui-glass-border);
+    margin: 0.5rem 0;
   }
   .context-header {
-    padding:.75rem 1rem;
-    font-size:.65rem;
-    font-weight:800;
-    color:var(--cui-text-tertiary);
-    text-transform:uppercase;
-    border-bottom:1px solid rgba(255,255,255,.05);
-    margin-bottom:.5rem;
-    overflow:hidden;
-    text-overflow:ellipsis;
-    white-space:nowrap;
+    padding: 0.75rem 1rem;
+    font-family: var(--cui-font-mono);
+    font-size: 0.65rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    color: var(--cui-text-tertiary);
+    text-transform: uppercase;
+    border-bottom: 1px solid var(--cui-glass-border);
+    margin-bottom: 0.5rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
-  @media(max-width:767px),(pointer:coarse)and (max-height:500px) {
+  @media (max-width: 767px), (pointer: coarse) and (max-height: 500px) {
     :global(.context-menu) {
-      left:50% !important;
-      top:calc(50% - 36px) !important;
-      transform:translate(-50%,-50%) !important;
-      min-width:260px;
-      max-width:calc(100vw - 2rem);
-      max-height:calc(100dvh - 92px);
+      left: 50% !important;
+      top: calc(50% - 36px) !important;
+      transform: translate(-50%, -50%) !important;
+      min-width: 260px;
+      max-width: calc(100vw - 2rem);
+      max-height: calc(100dvh - 92px);
     }
     .context-item {
-      min-height:44px;
+      min-height: var(--cui-touch-min);
     }
   }
 </style>

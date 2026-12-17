@@ -16,6 +16,7 @@ import { get as getStoreValue } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import statusCheckerSrc from '$lib/components/StatusChecker.svelte?raw';
+import navigationSrc from '$lib/components/layout/navigation.ts?raw';
 import arrAdminStoreSrc from '$lib/stores/arr-admin.svelte.ts?raw';
 import authStoreSrc from '$lib/stores/auth.svelte.ts?raw';
 import downloadsStoreSrc from '$lib/stores/downloads.svelte.ts?raw';
@@ -432,7 +433,9 @@ describe('no polling, dead-code hygiene & single multiplexed WebSocket (KR1.4 / 
     // Setup wizard skip-for-now loop prevention
     expect(layoutSrc).toContain('flasharr_setup_dismissed');
 
-    // Navigation shell exposes /search and all 6 Automation / Library Ops routes
+    // Navigation shell (+layout.svelte + its layout/navigation.ts table) exposes /search and all 6 Automation / Library Ops routes
+    expect(layoutSrc).toContain('$lib/components/layout/navigation');
+    const navigationShellSrc = `${layoutSrc}\n${navigationSrc}`;
     for (const route of [
       '/search',
       '/arr/wanted',
@@ -442,7 +445,7 @@ describe('no polling, dead-code hygiene & single multiplexed WebSocket (KR1.4 / 
       '/arr/tasks',
       '/arr/settings',
     ]) {
-      expect(layoutSrc, `+layout.svelte must expose ${route}`).toContain(route);
+      expect(navigationShellSrc, `navigation shell must expose ${route}`).toContain(route);
     }
 
     // Cyber-Dark Elite token contract: zero raw hex literals in +layout.svelte styles

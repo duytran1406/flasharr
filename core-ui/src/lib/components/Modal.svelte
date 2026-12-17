@@ -34,7 +34,7 @@
     onClose,
     maxWidth = "900px",
     maxHeight = "88vh",
-    accent = "var(--color-primary, #00f3ff)",
+    accent = "var(--cui-primary)",
     ariaLabel = "Dialog",
     noPad = false,
     header,
@@ -219,12 +219,9 @@
           env(safe-area-inset-bottom, 0px)
       )
     );
-    background: linear-gradient(
-      160deg,
-      var(--cui-surface-3) 0%,
-      var(--cui-surface-2) 60%,
-      var(--cui-surface-1) 100%
-    );
+    background: var(--cui-glass-heavy);
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
     border: 1px solid
       color-mix(
         in srgb,
@@ -269,15 +266,15 @@
     flex-shrink: 0;
     background: linear-gradient(
       160deg,
-      color-mix(in srgb, var(--modal-accent, #00f3ff) 18%, #0a0c14) 0%,
-      color-mix(in srgb, var(--modal-accent, #00f3ff) 10%, #090b12) 55%,
-      #0a0c12 100%
+      color-mix(in srgb, var(--modal-accent, var(--cui-primary)) 18%, var(--cui-surface-3)) 0%,
+      color-mix(in srgb, var(--modal-accent, var(--cui-primary)) 10%, var(--cui-surface-2)) 55%,
+      var(--cui-surface-2) 100%
     );
     border-bottom: 1px solid
       color-mix(
         in srgb,
-        var(--modal-accent, #00f3ff) 18%,
-        rgba(255, 255, 255, 0.06)
+        var(--modal-accent, var(--cui-primary)) 18%,
+        var(--cui-glass-border)
       );
     overflow: hidden;
   }
@@ -286,13 +283,16 @@
     position: absolute;
     inset: 0;
     background-image: radial-gradient(
-      color-mix(in srgb, var(--modal-accent, #00f3ff) 7%, rgba(0, 0, 0, 0.6)) 1px,
+      circle,
+      var(--modal-accent, var(--cui-primary)) 1px,
       transparent 1px
     );
-    background-size: 7px 7px;
+    background-size: 8px 8px;
     pointer-events: none;
     z-index: 0;
-    opacity: 0.5;
+    opacity: 0.04;
+    mask-image: linear-gradient(to left, black 0%, transparent 70%);
+    -webkit-mask-image: linear-gradient(to left, black 0%, transparent 70%);
   }
 
   .banner-vignette {
@@ -300,7 +300,7 @@
     inset: 0;
     background: radial-gradient(
       ellipse 70% 120% at 50% 0%,
-      color-mix(in srgb, var(--modal-accent, #00f3ff) 8%, transparent) 0%,
+      color-mix(in srgb, var(--modal-accent, var(--cui-primary)) 8%, transparent) 0%,
       transparent 70%
     );
     pointer-events: none;
@@ -314,7 +314,7 @@
     transform: translateX(-50%);
     width: 60%;
     height: 60px;
-    background: var(--modal-accent, #00f3ff);
+    background: var(--modal-accent, var(--cui-primary));
     filter: blur(32px);
     opacity: 0.12;
     pointer-events: none;
@@ -332,9 +332,9 @@
     background: linear-gradient(
       90deg,
       transparent 0%,
-      var(--modal-accent, #00f3ff) 25%,
-      color-mix(in srgb, var(--modal-accent, #00f3ff) 70%, #fff) 50%,
-      var(--modal-accent, #00f3ff) 75%,
+      var(--modal-accent, var(--cui-primary)) 25%,
+      color-mix(in srgb, var(--modal-accent, var(--cui-primary)) 70%, var(--cui-text-primary)) 50%,
+      var(--modal-accent, var(--cui-primary)) 75%,
       transparent 100%
     );
     z-index: 3;
@@ -365,7 +365,7 @@
 
   .modal-footer {
     padding: 1rem 1.75rem 1.25rem;
-    border-top: 1px solid rgba(255, 255, 255, 0.05);
+    border-top: 1px solid var(--cui-glass-border);
     flex-shrink: 0;
   }
 
@@ -377,7 +377,7 @@
     justify-content: center;
     width: var(--cui-touch-min);
     height: var(--cui-touch-min);
-    border-radius: var(--cui-radius-full);
+    border-radius: var(--cui-radius-control, 8px);
     background: var(--cui-surface-hover);
     border: 1px solid var(--cui-glass-border);
     color: var(--cui-text-secondary);
@@ -449,11 +449,11 @@
   }
 
   .custom-scrollbar::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.1);
-    border-radius: 8px;
+    background: var(--cui-glass-border);
+    border-radius: 0;
   }
 
   .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-    background: rgba(255, 255, 255, 0.18);
+    background: color-mix(in srgb, var(--cui-primary) 40%, var(--cui-glass-border));
   }
 </style>

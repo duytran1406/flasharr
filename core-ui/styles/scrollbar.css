@@ -1,20 +1,20 @@
-/* Thin translucent scrollbars (WebKit + Firefox). Recovered from compiled CSS. */
+/* Thin translucent scrollbars (WebKit + Firefox) on Cyber-Dark Elite tokens. */
 
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: 0 0;
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #ffffff1a;
-  border-radius: 4px;
+  background: var(--cui-glass-border);
+  border-radius: 0;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #fff3;
+  background: color-mix(in srgb, var(--cui-primary) 45%, var(--cui-glass-border));
 }
 * {
   scrollbar-width: thin;
-  scrollbar-color: #ffffff1a transparent;
+  scrollbar-color: var(--cui-glass-border) transparent;
 }

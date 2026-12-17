@@ -1,5 +1,5 @@
 <script lang="ts">
-  export type DownloadIntake = "fshare" | "torbox";
+  export type DownloadIntake = 'fshare' | 'torbox';
 
   interface Props {
     onPick: (intake: DownloadIntake) => void;
@@ -8,13 +8,23 @@
   let { onPick }: Props = $props();
 
   const options: { key: DownloadIntake; title: string; desc: string; icon: string }[] = [
-    { key: "fshare", title: "Fshare / Direct", desc: "Queue URL downloads in Flasharr.", icon: "cloud_download" },
-    { key: "torbox", title: "TorBox", desc: "Queue TorBox refs or cached links in Flasharr.", icon: "bolt" },
+    {
+      key: 'fshare',
+      title: 'Fshare / Direct',
+      desc: 'Queue URL downloads in Flasharr.',
+      icon: 'cloud_download',
+    },
+    {
+      key: 'torbox',
+      title: 'TorBox',
+      desc: 'Queue TorBox refs or cached links in Flasharr.',
+      icon: 'bolt',
+    },
   ];
 </script>
 
 <div class="chooser-grid">
-  {#each options as option}
+  {#each options as option (option.key)}
     <button type="button" class="chooser-card" onclick={() => onPick(option.key)}>
       <span class="material-icons icon">{option.icon}</span>
       <span class="title">{option.title}</span>
@@ -26,7 +36,7 @@
 <style>
   .chooser-grid {
     display: grid;
-    grid-template-columns: repeat(3,minmax(0,1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--cui-space-sm);
   }
 
@@ -42,7 +52,10 @@
     border-radius: var(--cui-radius-md);
     color: var(--cui-text-primary);
     cursor: pointer;
-    transition: transform var(--cui-duration-fast) var(--cui-ease-standard),background var(--cui-duration-fast) var(--cui-ease-standard),border-color var(--cui-duration-fast) var(--cui-ease-standard);
+    transition:
+      transform var(--cui-duration-fast) var(--cui-ease-standard),
+      background var(--cui-duration-fast) var(--cui-ease-standard),
+      border-color var(--cui-duration-fast) var(--cui-ease-standard);
     text-align: left;
   }
 
@@ -74,7 +87,7 @@
     line-height: 1.4;
   }
 
-  @media (max-width:720px) {
+  @media (max-width: 720px) {
     .chooser-grid {
       grid-template-columns: 1fr;
     }

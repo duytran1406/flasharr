@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Badge, Button } from '@media-set/core-ui';
   import type { ScheduledTaskDto } from '$lib/api/generated/ScheduledTaskDto';
 
   interface Props {
@@ -9,33 +10,52 @@
   let { item, onRun }: Props = $props();
 
   function fmt(ms: number | null): string {
-    if (ms === null) return '—';
-    return new Date(ms).toLocaleString();
+    if (ms === null || !Number.isFinite(ms)) return '-';
+    return new Date(ms).toLocaleString([], {
+      year: 'numeric',
+      month: 'short',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    });
   }
 </script>
 
 <tr>
   <td class="name">{item.name}</td>
-  <td>{item.interval ?? '—'}</td>
-  <td>{fmt(item.last_execution)}</td>
-  <td>{fmt(item.next_execution)}</td>
+  <td>
+    {#if item.interval}
+      <Badge variant="default" size="xs">{item.interval}</Badge>
+    {:else}
+      <span class="mono-cell">-</span>
+    {/if}
+  </td>
+  <td class="mono-cell">{fmt(item.last_execution)}</td>
+  <td class="mono-cell">{fmt(item.next_execution)}</td>
   <td class="actions">
-    <button onclick={() => onRun(item.name)}>Run now</button>
+    <Button variant="primary" size="sm" icon="play_arrow" onclick={() => onRun(item.name)}>
+      Run Now
+    </Button>
   </td>
 </tr>
 
 <style>
   .name {
+    font-family: var(--cui-font-heading);
     color: var(--cui-text-primary);
-    font-weight: 500;
+    font-weight: 600;
   }
-  button {
-    min-height: var(--cui-touch-min);
-    padding: 0.25rem 0.55rem;
-    border: 1px solid var(--cui-input-border);
-    border-radius: var(--cui-radius-sm);
-    background: var(--cui-input-bg);
-    color: var(--cui-text-primary);
-    cursor: pointer;
+  .mono-cell {
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
+    font-variant-numeric: tabular-nums;
+    color: var(--cui-text-secondary);
+    white-space: nowrap;
+  }
+  .actions {
+    text-align: right;
+    white-space: nowrap;
   }
 </style>

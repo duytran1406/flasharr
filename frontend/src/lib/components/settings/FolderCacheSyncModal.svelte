@@ -31,7 +31,7 @@
 </script>
 
 <script lang="ts">
-  import { Modal } from "@media-set/core-ui";
+  import { Modal } from '@media-set/core-ui';
 
   interface Props {
     open: boolean;
@@ -42,26 +42,39 @@
   let { open, status, onclose }: Props = $props();
 
   const PHASE_LABELS: Record<string, string> = {
-    fetching_sources: "Fetching sources",
-    scanning: "Scanning folders",
-    updating_cache: "Updating cache",
-    mapping_metadata: "Mapping metadata",
-    complete: "Sync complete",
-    failed: "Sync failed",
-    idle: "Idle",
+    fetching_sources: 'Fetching sources',
+    scanning: 'Scanning folders',
+    updating_cache: 'Updating cache',
+    mapping_metadata: 'Mapping metadata',
+    complete: 'Sync complete',
+    failed: 'Sync failed',
+    idle: 'Idle',
   };
 </script>
 
 <Modal {open} onClose={onclose} maxWidth="520px" ariaLabel="Folder cache sync">
   {#snippet header()}
-    <div class="title"><span class="material-icons">sync</span><div><b>FOLDER CACHE</b><small>{PHASE_LABELS[status?.progress.phase ?? "idle"] ?? status?.progress.phase}</small></div></div>
-    <button class="close-btn" onclick={onclose} aria-label="Close"><span class="material-icons">close</span></button>
+    <div class="title">
+      <span class="material-icons">sync</span>
+      <div>
+        <b>FOLDER CACHE</b><small
+          >{PHASE_LABELS[status?.progress.phase ?? 'idle'] ?? status?.progress.phase}</small
+        >
+      </div>
+    </div>
+    <button class="close-btn" onclick={onclose} aria-label="Close"
+      ><span class="material-icons">close</span></button
+    >
   {/snippet}
 
   <div class="content" aria-busy={status?.is_syncing ?? false}>
     {#if status?.is_syncing}
       <div class="pulse" aria-hidden="true"><span></span><span></span><span></span></div>
-      <p role="status" aria-live="polite">{PHASE_LABELS[status.progress.phase] ?? status.progress.phase}: {status.progress.completed_sources}/{status.progress.total_sources || "?"} sources · {status.progress.folders_scanned} folders scanned · {status.progress.items_found} items found</p>
+      <p role="status" aria-live="polite">
+        {PHASE_LABELS[status.progress.phase] ?? status.progress.phase}: {status.progress
+          .completed_sources}/{status.progress.total_sources || '?'} sources · {status.progress
+          .folders_scanned} folders scanned · {status.progress.items_found} items found
+      </p>
       {#if status.progress.current_source}
         <p class="current">Source: {status.progress.current_source}</p>
       {/if}
@@ -69,21 +82,28 @@
         <p class="current mono">Folder: {status.progress.current_folder}</p>
       {/if}
       <p class="hint">You can close this window. Sync continues in background.</p>
-    {:else if status?.progress.outcome === "success"}
+    {:else if status?.progress.outcome === 'success'}
       <span class="material-icons success">check_circle</span>
       <p>Cache updated: {status.folder_count} folders · {status.file_count} files.</p>
-      <p class="hint">+{status.last_diff_added} added · {status.last_diff_changed} changed · {status.last_diff_removed} removed</p>
-    {:else if status?.progress.outcome === "failed"}
+      <p class="hint">
+        +{status.last_diff_added} added · {status.last_diff_changed} changed · {status.last_diff_removed}
+        removed
+      </p>
+    {:else if status?.progress.outcome === 'failed'}
       <span class="material-icons failure">error</span>
       <p role="alert">Cache sync failed.</p>
     {:else}
       <p>No cache sync is running.</p>
     {/if}
     {#if status?.progress.errors.length}
-      <details open={status.progress.outcome === "failed"}>
-        <summary>{status.progress.errors.length} issue{status.progress.errors.length === 1 ? "" : "s"}</summary>
+      <details open={status.progress.outcome === 'failed'}>
+        <summary
+          >{status.progress.errors.length} issue{status.progress.errors.length === 1
+            ? ''
+            : 's'}</summary
+        >
         <ul>
-          {#each status.progress.errors as error}
+          {#each status.progress.errors as error, idx (`${idx}:${error}`)}
             <li>{error}</li>
           {/each}
         </ul>
@@ -96,78 +116,84 @@
   .title {
     display: flex;
     align-items: center;
-    gap: .7rem;
-    color: #fff;
+    gap: 0.7rem;
+    color: var(--cui-text-primary);
   }
 
   .title > .material-icons {
-    color: #00f3ff;
+    color: var(--cui-primary);
   }
 
   .title b {
     display: block;
-    letter-spacing: .1em;
-    font-size: .8rem;
+    font-family: var(--cui-font-mono);
+    letter-spacing: 0.1em;
+    font-size: 0.8rem;
   }
 
   .title small {
     display: block;
-    margin-top: .15rem;
-    color: #ffffff8c;
-    font-size: .7rem;
+    margin-top: 0.15rem;
+    color: var(--cui-text-secondary);
+    font-size: 0.72rem;
   }
 
   .content {
+    display: flex;
+    flex-direction: column;
+    gap: var(--cui-space-xs);
     text-align: center;
-    color: #fffc;
+    color: var(--cui-text-primary);
   }
 
   .pulse {
     display: flex;
     justify-content: center;
-    gap: .4rem;
-    margin: .5rem 0 1.1rem;
+    gap: 0.4rem;
+    margin: 0.5rem 0 0.85rem;
   }
 
   .pulse span {
-    width: .5rem;
-    height: .5rem;
-    border-radius: 50%;
-    background: #00f3ff;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: var(--cui-radius-full);
+    background: var(--cui-primary);
     animation: pulse 1s ease-in-out infinite;
   }
 
   .pulse span:nth-child(2) {
-    animation-delay: .15s;
+    animation-delay: 0.15s;
   }
 
   .pulse span:nth-child(3) {
-    animation-delay: .3s;
+    animation-delay: 0.3s;
   }
 
   @keyframes pulse {
     50% {
-      opacity: .25;
-      transform: translateY(-.3rem);
+      opacity: 0.25;
+      transform: translateY(-0.3rem);
     }
   }
 
   .current {
+    margin: 0;
     overflow-wrap: anywhere;
     text-align: left;
-    border: 1px solid rgba(0,243,255,.15);
-    background: #00f3ff0d;
-    padding: .55rem .7rem;
-    font-size: .78rem;
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 24%, var(--cui-glass-border));
+    background: color-mix(in srgb, var(--cui-primary) 6%, var(--cui-surface-1));
+    padding: 0.55rem 0.7rem;
+    font-size: 0.78rem;
   }
 
   .mono {
-    font-family: monospace;
+    font-family: var(--cui-font-mono);
   }
 
   .hint {
-    font-size: .78rem;
-    color: #ffffff7a;
+    margin: 0;
+    font-size: 0.78rem;
+    color: var(--cui-text-tertiary);
   }
 
   .success,
@@ -176,29 +202,40 @@
   }
 
   .success {
-    color: #00d4aa;
+    color: var(--cui-secondary);
   }
 
   .failure {
-    color: #ff6374;
+    color: var(--cui-danger);
   }
 
   details {
     text-align: left;
-    margin-top: 1rem;
-    font-size: .78rem;
-    color: #ffb4bc;
+    margin-top: 0.75rem;
+    padding: var(--cui-space-xs) var(--cui-space-sm);
+    border: 1px solid color-mix(in srgb, var(--cui-danger) 36%, var(--cui-glass-border));
+    background: color-mix(in srgb, var(--cui-danger) 8%, var(--cui-surface-1));
+    font-size: 0.78rem;
+    color: var(--cui-danger);
   }
 
   summary {
     cursor: pointer;
+    font-family: var(--cui-font-mono);
+    font-weight: 700;
   }
 
   ul {
     max-height: 7rem;
     overflow: auto;
+    margin: 0.4rem 0 0;
     padding-left: 1.2rem;
     word-break: break-word;
   }
 
+  @media (prefers-reduced-motion: reduce) {
+    .pulse span {
+      animation: none;
+    }
+  }
 </style>

@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { page } from '$app/stores';
   import { get as getStoreValue } from 'svelte/store';
-  import { Badge, Button } from '@media-set/core-ui';
+  import { Badge, Button, ErrorState } from '@media-set/core-ui';
   import { get as apiGet } from '$lib/api/client';
   import type { ApiKeyStatusResponse } from '$lib/api/generated/ApiKeyStatusResponse';
   import type { AuthConfigResponse } from '$lib/api/generated/AuthConfigResponse';
@@ -245,19 +245,14 @@
   </div>
 
   {#if loadError && !loaded}
-    <div class="settings-load-error" role="alert">
-      <span class="material-icons" aria-hidden="true">error_outline</span>
-      <span>{loadError}</span>
-      <Button
-        variant="secondary"
-        size="sm"
-        icon="refresh"
-        onclick={() => {
+    <div class="settings-error-wrap">
+      <ErrorState
+        title="Settings unavailable"
+        message={loadError}
+        onRetry={() => {
           void loadSettings();
         }}
-      >
-        Retry
-      </Button>
+      />
     </div>
   {:else if !loaded}
     <div class="settings-skeleton-grid" aria-live="polite" aria-busy="true">
@@ -398,18 +393,10 @@
     font-family: inherit;
   }
 
-  .settings-load-error {
+  .settings-error-wrap {
     margin: auto;
     max-width: 640px;
-    padding: var(--cui-space-md) var(--cui-space-lg);
-    border: 1px solid color-mix(in srgb, var(--cui-danger) 42%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-danger) 10%, var(--cui-surface-1));
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--cui-space-sm);
-    color: var(--cui-danger);
-    font-size: var(--cui-text-sm);
+    width: 100%;
   }
 
   .settings-skeleton-grid {

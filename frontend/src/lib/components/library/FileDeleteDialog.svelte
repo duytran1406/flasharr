@@ -29,10 +29,12 @@
 
 <Modal {open} {onClose} ariaLabel="Delete file" accent="var(--cui-danger)" maxWidth="420px">
   {#snippet header()}
-    <span class="modal-icon material-icons danger">delete</span>
-    <h2 class="modal-title">Delete File?</h2>
-    <button class="close-btn" aria-label="Close" onclick={onClose}>
-      <span class="material-icons">close</span>
+    <div class="header-lead">
+      <span class="modal-icon material-icons danger" aria-hidden="true">delete</span>
+      <h2 class="modal-title">Delete File?</h2>
+    </div>
+    <button type="button" class="close-btn" aria-label="Close" onclick={onClose}>
+      <span class="material-icons" aria-hidden="true">close</span>
     </button>
   {/snippet}
 
@@ -43,13 +45,20 @@
     </div>
   {/if}
 
-  <p class="warning" role="alert">This file will be permanently deleted. This cannot be undone.</p>
+  <div class="danger-callout" role="alert">
+    <span class="material-icons" aria-hidden="true">warning_amber</span>
+    <span>This file will be permanently deleted. This cannot be undone.</span>
+  </div>
 
   {#snippet footer()}
     <div class="modal-actions">
-      <Button variant="ghost" onclick={onClose} disabled={libraryWrite.busy}>Cancel</Button>
+      <Button variant="ghost" size="sm" onclick={onClose} disabled={libraryWrite.busy}>
+        Cancel
+      </Button>
       <Button
         variant="danger"
+        size="sm"
+        icon="delete_forever"
         onclick={handleDelete}
         disabled={libraryWrite.busy}
         loading={libraryWrite.busy}
@@ -61,77 +70,80 @@
 </Modal>
 
 <style>
+  .header-lead {
+    display: flex;
+    align-items: center;
+    gap: var(--cui-space-xs);
+    min-width: 0;
+  }
+
   .modal-title {
     margin: 0;
-    font-size: 0.95rem;
+    font-family: var(--cui-font-heading);
+    font-size: var(--cui-text-base);
     font-weight: 800;
     text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--cui-text-primary, #fff);
+    letter-spacing: 0.04em;
+    color: var(--cui-text-primary);
   }
 
   .modal-icon {
-    color: var(--cui-score-elite, var(--cui-primary));
+    color: var(--cui-primary);
     font-size: 1.3rem;
   }
 
   .modal-icon.danger {
-    color: var(--cui-danger, var(--cui-danger));
+    color: var(--cui-danger);
   }
 
   .modal-actions {
     display: flex;
     justify-content: flex-end;
-    gap: 0.6rem;
+    flex-wrap: wrap;
+    gap: var(--cui-space-xs);
   }
 
   .file-info {
     display: flex;
     flex-direction: column;
-    gap: 0.4rem;
-    margin-bottom: 1rem;
+    gap: var(--cui-space-xxs);
+    margin-bottom: var(--cui-space-md);
   }
 
   .label {
-    color: var(--cui-text-secondary, #94a3b8);
-    font-size: 0.7rem;
+    font-family: var(--cui-font-mono);
+    color: var(--cui-text-secondary);
+    font-size: var(--cui-text-xs);
     text-transform: uppercase;
     letter-spacing: 0.08em;
-    font-weight: 600;
+    font-weight: 700;
   }
 
   .file-name {
-    font-family: var(--cui-font-mono, monospace);
-    font-size: 0.85rem;
-    color: var(--cui-text-primary, #fff);
-    background: var(--cui-surface-elevated, var(--cui-glass-border));
-    border: 1px solid var(--cui-border-subtle, var(--cui-glass-border));
-    border-radius: 6px;
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-primary);
+    background: var(--cui-surface-1);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-sm);
     padding: 0.6rem 0.75rem;
     margin: 0;
     word-break: break-all;
   }
 
-  .warning {
-    color: var(--cui-danger);
-    font-weight: 700;
-    font-size: 0.85rem;
-    margin: 0;
-  }
-
-  .close-btn {
-    background: none;
-    border: 0;
-    color: var(--cui-text-secondary, #94a3b8);
-    cursor: pointer;
-    padding: 0;
-    line-height: 1;
-    display: inline-flex;
+  .danger-callout {
+    display: flex;
     align-items: center;
-    border-radius: 8px;
+    gap: var(--cui-space-xs);
+    padding: var(--cui-space-xs) var(--cui-space-sm);
+    background: color-mix(in srgb, var(--cui-danger) 10%, var(--cui-surface-1));
+    border: 1px solid color-mix(in srgb, var(--cui-danger) 42%, var(--cui-glass-border));
+    color: var(--cui-danger);
+    font-size: var(--cui-text-xs);
+    font-weight: 700;
   }
 
-  .close-btn:hover {
-    color: var(--cui-score-elite, var(--cui-primary));
+  .danger-callout .material-icons {
+    font-size: 1rem;
   }
 </style>

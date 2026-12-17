@@ -8,10 +8,11 @@
 .glass-header,
 .glass-panel,
 .stat-pill {
-  background: var(--bg-glass);
+  background: var(--cui-glass);
   -webkit-backdrop-filter: blur(24px);
-  border: 1px solid var(--border-glass);
-  box-shadow: var(--shadow-glass);
+  backdrop-filter: blur(24px);
+  border: 1px solid var(--cui-glass-border);
+  box-shadow: var(--cui-shadow-glass);
   position: relative;
   overflow: hidden;
 }
@@ -78,10 +79,10 @@
   );
 }
 .glass-panel:hover {
-  border-color: var(--border-glass);
+  border-color: var(--cui-glass-border);
   border-top-color: var(--glow-color);
   box-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.5),
+    0 8px 32px color-mix(in srgb, var(--cui-surface-0) 65%, transparent),
     0 0 30px color-mix(in srgb, var(--glow-color) 25%, transparent);
   transform: translateY(-1px);
 }
@@ -220,29 +221,29 @@
   --glow-tint: color-mix(in srgb, var(--cui-primary) 2%, transparent);
 }
 .glow-green {
-  --glow-color: #34d39980;
-  --glow-color-solid: #34d399;
-  --glow-tint: #34d39905;
+  --glow-color: color-mix(in srgb, var(--cui-secondary) 50%, transparent);
+  --glow-color-solid: var(--cui-secondary);
+  --glow-tint: color-mix(in srgb, var(--cui-secondary) 2%, transparent);
 }
 .glow-amber {
-  --glow-color: #fbbf2480;
-  --glow-color-solid: #fbbf24;
-  --glow-tint: #fbbf2405;
+  --glow-color: color-mix(in srgb, var(--cui-gold) 50%, transparent);
+  --glow-color-solid: var(--cui-gold);
+  --glow-tint: color-mix(in srgb, var(--cui-gold) 2%, transparent);
 }
 .glow-purple {
-  --glow-color: #a855f780;
-  --glow-color-solid: #a855f7;
-  --glow-tint: #a855f706;
+  --glow-color: color-mix(in srgb, var(--cui-accent) 50%, transparent);
+  --glow-color-solid: var(--cui-accent);
+  --glow-tint: color-mix(in srgb, var(--cui-accent) 3%, transparent);
 }
 .glow-magenta {
-  --glow-color: #ec489980;
-  --glow-color-solid: #ec4899;
-  --glow-tint: #ec489905;
+  --glow-color: color-mix(in srgb, var(--cui-danger) 50%, var(--cui-accent) 25%);
+  --glow-color-solid: color-mix(in srgb, var(--cui-danger) 65%, var(--cui-accent));
+  --glow-tint: color-mix(in srgb, var(--cui-danger) 2%, transparent);
 }
 .glow-dim {
-  --glow-color: #ffffff1a;
-  --glow-color-solid: #fff;
-  --glow-tint: #ffffff01;
+  --glow-color: var(--cui-glass-border);
+  --glow-color-solid: var(--cui-text-primary);
+  --glow-tint: color-mix(in srgb, var(--cui-text-primary) 1%, transparent);
 }
 .dot-grid {
   position: relative;
@@ -251,11 +252,15 @@
   content: "";
   pointer-events: none;
   z-index: 0;
-  background-image: radial-gradient(circle, #ffffff12 1px, #0000 1px);
+  background-image: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--cui-primary) 8%, transparent) 1px,
+    transparent 1px
+  );
   background-size: 18px 18px;
   position: absolute;
   inset: 0;
-  mask-image: radial-gradient(at 50% 35%, #000 25%, #0000 65%);
+  mask-image: radial-gradient(at 50% 35%, #000 25%, transparent 65%);
 }
 .texture-dots {
   background-image: radial-gradient(
@@ -314,34 +319,41 @@
   right: 5%;
 }
 .inset-input {
-  color: var(--text-primary) !important;
-  font-family: var(--font-body) !important;
-  background: #0000004d
-    repeating-linear-gradient(0deg, #0000, #0000 3px, #0000000a 3px 4px) !important;
-  border: 1px solid #ffffff0a !important;
-  border-radius: 10px !important;
+  color: var(--cui-text-primary) !important;
+  font-family: var(--cui-font-body) !important;
+  background: var(--cui-input-bg)
+    repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 3px,
+      color-mix(in srgb, var(--cui-surface-0) 15%, transparent) 3px 4px
+    ) !important;
+  border: 1px solid var(--cui-input-border) !important;
+  border-radius: var(--cui-radius-control, 8px) !important;
   padding: 0.75rem 1rem !important;
   font-size: 0.95rem !important;
-  transition: all 0.2s !important;
-  box-shadow: inset 0 2px 6px #0006 !important;
+  transition:
+    border-color var(--cui-duration-fast) var(--cui-ease-standard),
+    box-shadow var(--cui-duration-fast) var(--cui-ease-standard) !important;
+  box-shadow: inset 0 2px 6px color-mix(in srgb, var(--cui-surface-0) 45%, transparent) !important;
 }
 .inset-input:focus {
-  border-color: color-mix(in srgb, var(--cui-primary) 30%, transparent) !important;
+  border-color: color-mix(in srgb, var(--cui-primary) 35%, transparent) !important;
   outline: none !important;
   box-shadow:
-    inset 0 2px 6px #0006,
-    0 0 8px color-mix(in srgb, var(--cui-primary) 10%, transparent) !important;
+    inset 0 2px 6px color-mix(in srgb, var(--cui-surface-0) 45%, transparent),
+    0 0 8px color-mix(in srgb, var(--cui-primary) 12%, transparent) !important;
 }
 .modal-input {
-  border: 1px solid var(--border-glass);
-  color: #e2e8f0;
-  background: #ffffff0d;
-  border-radius: 12px;
+  border: 1px solid var(--cui-glass-border);
+  color: var(--cui-text-primary);
+  background: var(--cui-input-bg-heavy);
+  border-radius: var(--cui-radius-control-lg, 10px);
   padding: 1rem;
 }
 .modal-input:focus {
-  border-color: var(--color-primary);
-  box-shadow: var(--glow-primary);
+  border-color: var(--cui-primary);
+  box-shadow: var(--cui-glow-primary);
   outline: none;
 }
 @keyframes shimmer {
@@ -353,28 +365,35 @@
   }
 }
 .skeleton-shimmer {
-  background: linear-gradient(90deg, #ffffff08, #ffffff14, #ffffff08) 0 0/200%
-    100%;
+  background: linear-gradient(
+      90deg,
+      var(--cui-surface-hover),
+      var(--cui-glass-border),
+      var(--cui-surface-hover)
+    )
+    0 0/200% 100%;
   animation: 1.5s infinite shimmer;
 }
 .app-shell {
-  width: 100vw;
+  width: 100%;
   height: 100vh;
+  height: 100dvh;
   display: flex;
   position: relative;
 }
 .glass-sidebar {
-  width: var(--sidebar-width, 280px);
+  width: var(--cui-sidebar-width, 280px);
   z-index: 50;
   flex-direction: column;
   flex-shrink: 0;
   height: 100vh;
-  transition: width 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+  height: 100dvh;
+  transition: width var(--cui-duration-slow) var(--cui-ease-standard);
   display: flex;
   overflow: hidden;
 }
 body.sidebar-collapsed {
-  --sidebar-width: var(--sidebar-collapsed-width, 72px);
+  --sidebar-width: var(--cui-sidebar-collapsed-width, 96px);
 }
 .main-viewport {
   flex-direction: column;
@@ -442,12 +461,12 @@ body.sidebar-collapsed {
 }
 .btn-tactical-icon,
 .btn-tactical-icon-large {
-  background: var(--bg-glass-heavy);
+  background: var(--cui-glass-heavy);
   -webkit-backdrop-filter: blur(4px);
   backdrop-filter: blur(4px);
-  border: 1px solid var(--border-glass);
-  color: #fff;
-  transition: all var(--duration-fast) var(--ease-out);
+  border: 1px solid var(--cui-glass-border);
+  color: var(--cui-text-primary);
+  transition: all var(--cui-duration-fast) var(--cui-ease-out);
   cursor: pointer;
   clip-path: polygon(
     4px 0,
@@ -473,47 +492,47 @@ body.sidebar-collapsed {
 }
 .btn-tactical-icon:hover,
 .btn-tactical-icon-large:hover {
-  background: #ffffff0d;
-  border-color: #fff;
+  background: var(--cui-surface-hover);
+  border-color: var(--cui-glass-border-active);
 }
 .btn {
-  font-family: var(--font-heading);
+  font-family: var(--cui-font-heading);
   cursor: pointer;
   border: none;
-  border-radius: 8px;
+  border-radius: var(--cui-radius-control, 8px);
   justify-content: center;
   align-items: center;
   gap: 0.5rem;
   padding: 0.5rem 1.5rem;
   font-weight: 600;
-  transition: all 0.2s ease-out;
+  transition: all var(--cui-duration-fast) var(--cui-ease-out);
   display: inline-flex;
 }
 .connection-status {
-  background: #00ffa30d;
-  border: 1px solid #00ffa31a;
-  border-radius: 20px;
+  background: color-mix(in srgb, var(--cui-secondary) 6%, transparent);
+  border: 1px solid color-mix(in srgb, var(--cui-secondary) 18%, transparent);
+  border-radius: var(--cui-radius-sm);
   align-items: center;
   gap: 0.75rem;
   padding: 0.5rem 1rem;
   display: flex;
 }
 .status-text {
-  font-family: var(--font-mono);
-  color: var(--color-secondary);
+  font-family: var(--cui-font-mono);
+  color: var(--cui-secondary);
 }
 .status-dot {
-  background: var(--color-secondary);
+  background: var(--cui-secondary);
   width: 8px;
   height: 8px;
-  box-shadow: 0 0 8px var(--color-secondary);
+  box-shadow: 0 0 8px var(--cui-secondary);
   border-radius: 50%;
-  transition: background 0.3s;
+  transition: background var(--cui-duration-base) var(--cui-ease-standard);
 }
 .connection-status.disconnected .status-dot {
-  background: #ff5252;
-  box-shadow: 0 0 8px #ff5252;
+  background: var(--cui-danger);
+  box-shadow: 0 0 8px var(--cui-danger);
 }
 .connection-status.disconnected .status-text {
-  color: #ff5252;
+  color: var(--cui-danger);
 }

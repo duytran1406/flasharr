@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from '$app/paths';
   import {
     getSeriesPoster,
     getMoviePoster,
@@ -6,28 +7,38 @@
     fetchLibraryOverview,
     type SonarrSeries,
     type RadarrMovie,
-  } from "$lib/stores/arr";
-  import { downloadStore, onDownloadEvent } from "$lib/stores/downloads.svelte";
-  import { mediaIdentityHref, resolveMediaIdentity } from "$lib/utils/mediaIdentity";
+  } from '$lib/stores/arr';
+  import { downloadStore, onDownloadEvent } from '$lib/stores/downloads.svelte';
+  import { resolveMediaIdentity } from '$lib/utils/mediaIdentity';
+
+  type LibraryCardItem = (SonarrSeries | RadarrMovie) & {
+    tmdb_id?: number;
+    runtime?: number;
+    sizeOnDisk?: number;
+    hasFile?: boolean;
+    statistics?: {
+      episodeCount?: number;
+      episodeFileCount?: number;
+      seasonCount?: number;
+      sizeOnDisk?: number;
+    };
+  };
 
   interface Props {
-    item: SonarrSeries | RadarrMovie | any;
-    type: "series" | "movie";
-    viewMode?: "grid" | "list";
+    item: LibraryCardItem;
+    type: 'series' | 'movie';
+    viewMode?: 'grid' | 'list';
     /** Hide the top status bar; series then show their progress inside the scrim. */
     disableTopStatusBar?: boolean;
   }
 
-  let { item, type, viewMode = "grid", disableTopStatusBar = false }: Props =
-    $props();
+  let { item, type, viewMode = 'grid', disableTopStatusBar = false }: Props = $props();
 
-  const isSeries = $derived(type === "series");
+  const isSeries = $derived(type === 'series');
   let isDownloading = $state(false);
 
   const epCount = $derived((isSeries && item.statistics?.episodeCount) || 0);
-  const epFileCount = $derived(
-    (isSeries && item.statistics?.episodeFileCount) || 0,
-  );
+  const epFileCount = $derived((isSeries && item.statistics?.episodeFileCount) || 0);
   const missing = $derived(
     isSeries ? Math.max(0, epCount - epFileCount) : item.hasFile === false ? 1 : 0,
   );
@@ -35,27 +46,20 @@
     isSeries && epCount > 0 ? Math.round((epFileCount / epCount) * 100) : 0,
   );
   const posterUrl = $derived(
-    isSeries ? getSeriesPoster(item) : getMoviePoster(item),
+    isSeries ? getSeriesPoster(item as SonarrSeries) : getMoviePoster(item as RadarrMovie),
   );
-  const linkUrl = $derived(
-    mediaIdentityHref(
-      resolveMediaIdentity({ ...item, type: isSeries ? "tv" : "movie" }),
-    ) ?? "#",
-  );
+  const identity = $derived(resolveMediaIdentity({ ...item, type: isSeries ? 'tv' : 'movie' }));
 
   type MovieStatus =
-    | "downloading"
-    | "downloaded_monitored"
-    | "missing_monitored"
-    | "missing_unmonitored";
+    'downloading' | 'downloaded_monitored' | 'missing_monitored' | 'missing_unmonitored';
   type SeriesStatus =
-    | "downloading"
-    | "continuing_full"
-    | "monitored_incomplete"
-    | "upcoming"
-    | "ended"
-    | "continuing"
-    | "unknown";
+    | 'downloading'
+    | 'continuing_full'
+    | 'monitored_incomplete'
+    | 'upcoming'
+    | 'ended'
+    | 'continuing'
+    | 'unknown';
 
   function itemTmdbId(): number | null {
     const raw = item?.tmdbId ?? item?.tmdb_id;
@@ -64,44 +68,44 @@
   }
 
   function movieStatus(): MovieStatus {
-    if (isDownloading) return "downloading";
+    if (isDownloading) return 'downloading';
     const monitored = item.monitored === true;
     const hasFile = item.hasFile === true;
-    if (hasFile && monitored) return "downloaded_monitored";
-    if (!hasFile && monitored) return "missing_monitored";
-    return "missing_unmonitored";
+    if (hasFile && monitored) return 'downloaded_monitored';
+    if (!hasFile && monitored) return 'missing_monitored';
+    return 'missing_unmonitored';
   }
 
   function seriesStatus(): SeriesStatus {
-    if (isDownloading) return "downloading";
+    if (isDownloading) return 'downloading';
     const monitored = item.monitored === true;
     const complete = epCount > 0 && epFileCount >= epCount;
-    const status = String(item.status || "").toLowerCase();
+    const status = String(item.status || '').toLowerCase();
     if (monitored && epCount > 0 && epFileCount < epCount) {
-      return "monitored_incomplete";
+      return 'monitored_incomplete';
     }
-    if (status.includes("continuing") && complete) return "continuing_full";
-    if (status.includes("upcoming")) return "upcoming";
-    if (status.includes("ended")) return "ended";
-    if (status.includes("continuing")) return "continuing";
-    return "unknown";
+    if (status.includes('continuing') && complete) return 'continuing_full';
+    if (status.includes('upcoming')) return 'upcoming';
+    if (status.includes('ended')) return 'ended';
+    if (status.includes('continuing')) return 'continuing';
+    return 'unknown';
   }
 
   function movieStatusColor(): string {
     const status = movieStatus();
-    if (status === "downloading") return "var(--cui-accent)";
-    if (status === "downloaded_monitored") return "var(--cui-success)";
-    if (status === "missing_monitored") return "var(--cui-danger)";
-    return "var(--cui-warning)";
+    if (status === 'downloading') return 'var(--cui-accent)';
+    if (status === 'downloaded_monitored') return 'var(--cui-success)';
+    if (status === 'missing_monitored') return 'var(--cui-danger)';
+    return 'var(--cui-warning)';
   }
 
   function seriesStatusColor(): string {
     const status = seriesStatus();
-    if (status === "downloading") return "var(--cui-accent)";
-    if (status === "continuing_full") return "#06b6d4";
-    if (status === "monitored_incomplete") return "var(--cui-danger)";
-    if (status === "ended") return "var(--cui-success)";
-    return "var(--cui-warning)";
+    if (status === 'downloading') return 'var(--cui-accent)';
+    if (status === 'continuing_full') return 'var(--cui-primary)';
+    if (status === 'monitored_incomplete') return 'var(--cui-danger)';
+    if (status === 'ended') return 'var(--cui-success)';
+    return 'var(--cui-warning)';
   }
 
   function statusColor(): string {
@@ -111,19 +115,19 @@
   function statusLabel(): string {
     if (!isSeries) {
       const status = movieStatus();
-      if (status === "downloading") return "DOWNLOADING";
-      if (status === "downloaded_monitored") return "DOWNLOADED · MONITORED";
-      if (status === "missing_monitored") return "MISSING · MONITORED";
-      return "MISSING · UNMONITORED";
+      if (status === 'downloading') return 'DOWNLOADING';
+      if (status === 'downloaded_monitored') return 'DOWNLOADED · MONITORED';
+      if (status === 'missing_monitored') return 'MISSING · MONITORED';
+      return 'MISSING · UNMONITORED';
     }
     const status = seriesStatus();
-    if (status === "downloading") return "DOWNLOADING";
-    if (status === "continuing_full") return "CONTINUING · FULLY CAUGHT UP";
-    if (status === "monitored_incomplete") return "MONITORED · INCOMPLETE";
-    if (status === "upcoming") return "UPCOMING";
-    if (status === "ended") return "ENDED";
-    if (status === "continuing") return "CONTINUING";
-    return "UNKNOWN";
+    if (status === 'downloading') return 'DOWNLOADING';
+    if (status === 'continuing_full') return 'CONTINUING · FULLY CAUGHT UP';
+    if (status === 'monitored_incomplete') return 'MONITORED · INCOMPLETE';
+    if (status === 'upcoming') return 'UPCOMING';
+    if (status === 'ended') return 'ENDED';
+    if (status === 'continuing') return 'CONTINUING';
+    return 'UNKNOWN';
   }
 
   function showStatusBar(): boolean {
@@ -150,12 +154,11 @@
     return `Series fill rate ${progress}%`;
   }
 
-  function taskTmdbId(task: any): number | null {
-    const direct = Number(task?.tmdb_id ?? task?.tmdbId);
+  function taskTmdbId(task: unknown): number | null {
+    const rec = (task ?? {}) as Record<string, unknown>;
+    const direct = Number(rec.tmdb_id ?? rec.tmdbId);
     if (Number.isFinite(direct) && direct > 0) return direct;
-    const match = String(task?.info_path || task?.infoPath || "").match(
-      /\/(movie|tv)\/(\d+)/i,
-    );
+    const match = String(rec.info_path || rec.infoPath || '').match(/\/(movie|tv)\/(\d+)/i);
     if (match?.[2]) {
       const parsed = Number(match[2]);
       if (Number.isFinite(parsed) && parsed > 0) return parsed;
@@ -163,15 +166,13 @@
     return null;
   }
 
-  function isActiveTaskFor(task: any, tmdbId: number): boolean {
+  function isActiveTaskFor(task: unknown, tmdbId: number): boolean {
     const taskId = taskTmdbId(task);
     if (!taskId || taskId !== tmdbId) return false;
-    const state = String(task?.state || "").toUpperCase();
+    const rec = (task ?? {}) as Record<string, unknown>;
+    const state = String(rec.state || '').toUpperCase();
     return (
-      state !== "COMPLETED" &&
-      state !== "FAILED" &&
-      state !== "CANCELLED" &&
-      state !== "SKIPPED"
+      state !== 'COMPLETED' && state !== 'FAILED' && state !== 'CANCELLED' && state !== 'SKIPPED'
     );
   }
 
@@ -203,15 +204,15 @@
       setTimeout(unsubscribe, 2000);
     }
 
-    const offUpdated = onDownloadEvent("TASK_UPDATED", (event) => {
+    const offUpdated = onDownloadEvent('TASK_UPDATED', (event) => {
       const task = event.detail;
       const taskId = taskTmdbId(task);
       if (!taskId || taskId !== tmdbId) return;
-      const state = String(task?.state || "").toUpperCase();
-      isDownloading = state !== "COMPLETED";
+      const state = String(task?.state || '').toUpperCase();
+      isDownloading = state !== 'COMPLETED';
     });
 
-    const offCompleted = onDownloadEvent("TASK_COMPLETED", (event) => {
+    const offCompleted = onDownloadEvent('TASK_COMPLETED', (event) => {
       const task = event.detail;
       const taskId = taskTmdbId(task);
       if (!taskId || taskId !== tmdbId) return;
@@ -230,8 +231,15 @@
 </script>
 
 <!-- ─── LIST VIEW ─── -->
-{#if viewMode === "list"}
-  <a href={linkUrl} class="media-card list-view">
+{#if viewMode === 'list'}
+  <a
+    href={identity?.type === 'tv'
+      ? resolve('/tv/[id]', { id: String(identity.tvdbId) })
+      : identity?.type === 'movie'
+        ? resolve('/movie/[id]', { id: String(identity.tmdbId) })
+        : resolve('/library')}
+    class="media-card list-view"
+  >
     {#if showStatusBar()}
       <div
         class="library-status-bar"
@@ -253,8 +261,7 @@
         <span
           class="series-top-progress-count"
           style={`color:${statusColor()}`}
-          title={`${epFileCount} of ${epCount} episodes acquired`}
-          >{epFileCount}/{epCount}</span
+          title={`${epFileCount} of ${epCount} episodes acquired`}>{epFileCount}/{epCount}</span
         >
       </div>
     {/if}
@@ -263,7 +270,7 @@
         <img src={posterUrl} alt={item.title} class="poster" loading="lazy" />
       {:else}
         <div class="poster placeholder">
-          <span class="material-icons">{isSeries ? "live_tv" : "movie"}</span>
+          <span class="material-icons">{isSeries ? 'live_tv' : 'movie'}</span>
         </div>
       {/if}
     </div>
@@ -274,14 +281,14 @@
       <div class="card-meta-row">
         {#if item.year}<span class="meta-item">{item.year}</span>{/if}
         {#if isSeries}
-          {#if item.statistics?.seasonCount}<span class="meta-item">·</span><span
-              class="meta-item">{item.statistics.seasonCount}S</span
+          {#if item.statistics?.seasonCount}<span class="meta-item">·</span><span class="meta-item"
+              >{item.statistics.seasonCount}S</span
             >{/if}
-          {#if item.statistics?.episodeCount}<span class="meta-item">·</span><span
-              class="meta-item">{epFileCount}/{epCount}</span
+          {#if item.statistics?.episodeCount}<span class="meta-item">·</span><span class="meta-item"
+              >{epFileCount}/{epCount}</span
             >{/if}
-        {:else if item.runtime}<span class="meta-item">·</span><span
-            class="meta-item">{item.runtime}m</span
+        {:else if item.runtime}<span class="meta-item">·</span><span class="meta-item"
+            >{item.runtime}m</span
           >{/if}
         <span class="meta-item">·</span>
         <span class="meta-item size-meta"
@@ -315,13 +322,20 @@
 
   <!-- ─── GRID / POSTER CARD VIEW ─── -->
 {:else}
-  <a href={linkUrl} class="media-card poster-card">
+  <a
+    href={identity?.type === 'tv'
+      ? resolve('/tv/[id]', { id: String(identity.tvdbId) })
+      : identity?.type === 'movie'
+        ? resolve('/movie/[id]', { id: String(identity.tmdbId) })
+        : resolve('/library')}
+    class="media-card poster-card"
+  >
     <div class="poster-wrap">
       {#if posterUrl}
         <img src={posterUrl} alt={item.title} class="poster" loading="lazy" />
       {:else}
         <div class="poster placeholder">
-          <span class="material-icons">{isSeries ? "live_tv" : "movie"}</span>
+          <span class="material-icons">{isSeries ? 'live_tv' : 'movie'}</span>
         </div>
       {/if}
       {#if showStatusBar()}
@@ -345,8 +359,7 @@
           <span
             class="series-top-progress-count"
             style={`color:${statusColor()}`}
-            title={`${epFileCount} of ${epCount} episodes acquired`}
-            >{epFileCount}/{epCount}</span
+            title={`${epFileCount} of ${epCount} episodes acquired`}>{epFileCount}/{epCount}</span
           >
         </div>
       {/if}
@@ -383,7 +396,7 @@
     text-decoration: none;
     color: inherit;
     display: block;
-    border-radius: 10px;
+    border-radius: var(--cui-radius-md);
     cursor: pointer;
     position: relative;
   }
@@ -393,18 +406,21 @@
   .poster-wrap {
     position: relative;
     aspect-ratio: 2/3;
-    border-radius: 10px;
+    border-radius: var(--cui-radius-md);
     overflow: hidden;
     background: var(--cui-surface-hover);
     border: 1px solid var(--cui-glass-border);
-    box-shadow: 0 4px 12px #0006, 0 1px 3px #0000004d;
-    transition: transform .22s var(--cui-ease-emphasized), box-shadow .22s var(--cui-ease-emphasized), border-color .22s var(--cui-ease-emphasized);
+    box-shadow: var(--cui-shadow-glass);
+    transition:
+      transform var(--cui-duration-base) var(--cui-ease-emphasized),
+      box-shadow var(--cui-duration-base) var(--cui-ease-emphasized),
+      border-color var(--cui-duration-base) var(--cui-ease-emphasized);
     will-change: transform;
   }
 
   /* Halftone bleed on hover — one authored reveal, not a decoration everywhere */
   .poster-wrap::after {
-    content: "";
+    content: '';
     position: absolute;
     inset: 0;
     background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
@@ -420,7 +436,7 @@
   .media-card.poster-card:hover .poster-wrap {
     transform: translateY(-5px) scale(1.02);
     border-color: color-mix(in srgb, var(--cui-primary) 40%, transparent);
-    box-shadow: 0 16px 32px #0000008c, 0 4px 8px var(--cui-glass), var(--cui-glow-primary);
+    box-shadow: var(--cui-shadow-glass-hover), var(--cui-glow-primary);
   }
 
   .media-card.poster-card:hover .poster-wrap::after {
@@ -440,78 +456,73 @@
     box-shadow: 0 1px 6px var(--cui-glass);
   }
   .library-status-bar:before {
-    content: "";
+    content: '';
     position: absolute;
     inset: 0;
     background: inherit;
   }
   .library-status-bar:after {
-    content: "";
+    content: '';
     position: absolute;
     inset: -2px 0 0;
     background: inherit;
-    opacity: .65;
+    opacity: 0.65;
     filter: blur(8px);
     z-index: -1;
   }
   .media-card:hover .library-status-bar:after {
-    opacity: .85;
+    opacity: 0.85;
   }
   .media-card:hover .library-status-bar:before {
     filter: brightness(1.08);
   }
-  .library-status-bar[style*="#3b82f6"] {
-    background:
-      linear-gradient(
-        135deg,
-        #3b82f6f2,
-        #60a5fae6,
-        #93c5fdd9) !important;
+  .library-status-bar[style*='var(--cui-info)'] {
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--cui-info) 95%, transparent),
+      color-mix(in srgb, var(--cui-info) 75%, var(--cui-text-primary))
+    ) !important;
   }
-  .library-status-bar[style*="var(--cui-warning)"] {
-    background:
-      linear-gradient(
-        135deg,
-        color-mix(in srgb, var(--cui-warning) 95%, transparent),
-        color-mix(in srgb, var(--cui-warning) 90%, transparent),
-        #fde047d9) !important;
+  .library-status-bar[style*='var(--cui-warning)'] {
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--cui-warning) 95%, transparent),
+      color-mix(in srgb, var(--cui-warning) 75%, var(--cui-text-primary))
+    ) !important;
   }
-  .library-status-bar[style*="var(--cui-danger)"] {
-    background:
-      linear-gradient(
-        135deg,
-        color-mix(in srgb, var(--cui-danger) 95%, transparent),
-        #f87171e6,
-        #fca5a5d9) !important;
+  .library-status-bar[style*='var(--cui-danger)'] {
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--cui-danger) 95%, transparent),
+      color-mix(in srgb, var(--cui-danger) 75%, var(--cui-text-primary))
+    ) !important;
   }
-  .library-status-bar[style*="var(--cui-success)"] {
-    background:
-      linear-gradient(
-        135deg,
-        color-mix(in srgb, var(--cui-success) 95%, transparent),
-        #4ade80e6,
-        #86efacd9) !important;
+  .library-status-bar[style*='var(--cui-success)'] {
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--cui-success) 95%, transparent),
+      color-mix(in srgb, var(--cui-success) 75%, var(--cui-text-primary))
+    ) !important;
   }
-  .library-status-bar[style*="#6b7280"] {
-    background:
-      linear-gradient(
-        135deg,
-        #6b7280f2,
-        #9ca3afe6,
-        #d1d5dbd9) !important;
+  .library-status-bar[style*='var(--cui-text-tertiary)'] {
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--cui-text-tertiary) 95%, transparent),
+      color-mix(in srgb, var(--cui-text-secondary) 85%, transparent)
+    ) !important;
   }
   .poster {
     width: 100%;
     height: 100%;
     object-fit: cover;
     display: block;
-    transition: filter .3s ease;
+    transition: filter var(--cui-duration-base) var(--cui-ease-standard);
   }
   .poster.placeholder {
     display: flex;
     align-items: center;
     justify-content: center;
-    color: var(--text-muted);
+    color: var(--cui-text-tertiary);
     background: var(--cui-surface-hover);
     width: 100%;
     height: 100%;
@@ -521,39 +532,40 @@
     bottom: 0;
     left: 0;
     right: 0;
-    background:
-      linear-gradient(
-        to top,
-        rgba(5, 5, 10, .97) 0%,
-        rgba(5, 5, 10, .75) 45%,
-        transparent 100%);
-    padding: .9rem .55rem .5rem;
+    background: linear-gradient(
+      to top,
+      color-mix(in srgb, var(--cui-surface-0) 97%, transparent) 0%,
+      color-mix(in srgb, var(--cui-surface-0) 76%, transparent) 45%,
+      transparent 100%
+    );
+    padding: 0.9rem 0.55rem 0.5rem;
     display: flex;
     flex-direction: column;
     gap: 3px;
     z-index: 1;
-    transition: background .2s;
+    transition: background var(--cui-duration-fast) var(--cui-ease-standard);
   }
   .media-card.poster-card:hover .card-scrim {
-    background:
-      linear-gradient(
-        to top,
-        rgba(5, 5, 10, 1) 0%,
-        rgba(5, 5, 10, .82) 50%,
-        transparent 100%);
+    background: linear-gradient(
+      to top,
+      var(--cui-surface-0) 0%,
+      color-mix(in srgb, var(--cui-surface-0) 84%, transparent) 50%,
+      transparent 100%
+    );
   }
   .scrim-title {
-    font-size: .72rem;
+    font-size: 0.72rem;
     font-weight: 700;
-    color: #f8fafc;
+    color: var(--cui-text-primary);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
     line-height: 1.2;
-    text-shadow: 0 1px 4px rgba(0, 0, 0, .8);
+    text-shadow: 0 1px 4px color-mix(in srgb, var(--cui-surface-0) 85%, transparent);
   }
   .scrim-meta {
-    font-size: .6rem;
+    font-size: 0.6rem;
+    font-variant-numeric: tabular-nums;
     color: var(--cui-text-tertiary);
     white-space: nowrap;
     overflow: hidden;
@@ -574,8 +586,8 @@
   .scrim-progress-bar {
     flex: 1;
     height: 4px;
-    background: #0f172ab8;
-    border-radius: 999px;
+    background: color-mix(in srgb, var(--cui-surface-1) 75%, transparent);
+    border-radius: var(--cui-radius-full);
     overflow: hidden;
     box-shadow: inset 0 0 0 1px var(--cui-surface-hover);
   }
@@ -583,16 +595,17 @@
   .scrim-progress-fill {
     height: 100%;
     border-radius: inherit;
-    transition: width .4s ease;
+    transition: width var(--cui-duration-slow) var(--cui-ease-standard);
   }
   .series-top-progress-count {
-    font-size: .58rem;
+    font-size: 0.58rem;
     font-weight: 800;
     color: var(--cui-text-primary);
-    font-family: var(--font-mono, monospace);
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
     white-space: nowrap;
     line-height: 1;
-    text-shadow: 0 1px 3px rgba(0, 0, 0, .7);
+    text-shadow: 0 1px 3px color-mix(in srgb, var(--cui-surface-0) 75%, transparent);
     flex-shrink: 0;
   }
   .scrim-progress {
@@ -602,41 +615,42 @@
     margin-bottom: 2px;
   }
   .scrim-ep-count {
-    font-size: .5rem;
+    font-size: 0.5rem;
     font-weight: 700;
     color: var(--cui-text-secondary);
-    font-family: var(--font-mono, monospace);
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
     white-space: nowrap;
     flex-shrink: 0;
   }
   .media-card.list-view {
     display: grid;
     grid-template-columns: 56px minmax(0, 1fr);
-    gap: .65rem;
+    gap: 0.65rem;
     align-items: center;
-    padding: .55rem;
+    padding: 0.55rem;
     width: 100%;
     max-width: 100%;
     min-width: 0;
     box-sizing: border-box;
-    background: var(--cui-text-primary)fff05;
+    background: color-mix(in srgb, var(--cui-text-primary) 2%, transparent);
     border: 1px solid var(--cui-glass-border);
-    border-radius: 8px;
+    border-radius: var(--cui-radius-md);
     overflow: hidden;
     transition:
-      transform .18s ease,
-      background .18s ease,
-      border-color .18s ease;
+      transform var(--cui-duration-fast) var(--cui-ease-standard),
+      background var(--cui-duration-fast) var(--cui-ease-standard),
+      border-color var(--cui-duration-fast) var(--cui-ease-standard);
   }
   .media-card.list-view:hover {
     transform: translate(4px);
     background: var(--cui-surface-hover);
-    border-color: var(--cui-glass-border);
+    border-color: var(--cui-glass-border-active);
   }
   .list-poster-wrap {
     width: 56px;
     height: 84px;
-    border-radius: 6px;
+    border-radius: var(--cui-radius-sm);
     overflow: hidden;
     flex-shrink: 0;
     background: var(--cui-surface-hover);
@@ -650,20 +664,20 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: .2rem;
+    gap: 0.2rem;
     width: 100%;
     overflow: hidden;
   }
   .card-title-row {
     display: flex;
     align-items: center;
-    gap: .4rem;
+    gap: 0.4rem;
     min-width: 0;
   }
   .card-title {
-    font-size: .78rem;
+    font-size: 0.78rem;
     font-weight: 700;
-    color: #f1f5f9;
+    color: var(--cui-text-primary);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -674,37 +688,38 @@
   .card-meta-row {
     display: flex;
     align-items: center;
-    gap: .25rem;
+    gap: 0.25rem;
     min-width: 0;
     overflow: hidden;
     white-space: nowrap;
   }
   .meta-item {
-    font-size: .62rem;
-    color: var(--text-muted);
-    opacity: .78;
+    font-size: 0.62rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--cui-text-tertiary);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .size-meta {
-    font-family: var(--font-mono);
-    color: var(--color-primary);
-    opacity: .85;
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+    color: var(--cui-primary);
+    opacity: 0.88;
   }
   .card-indicators {
     display: flex;
     align-items: center;
-    gap: .35rem;
+    gap: 0.35rem;
     min-width: 0;
     flex-wrap: wrap;
   }
   .indicator-badge {
-    font-size: .52rem;
+    font-size: 0.52rem;
     font-weight: 700;
     line-height: 1;
     padding: 3px 6px;
-    border-radius: 999px;
+    border-radius: var(--cui-radius-full);
     border: 1px solid transparent;
     white-space: nowrap;
   }
@@ -714,39 +729,39 @@
     border-color: color-mix(in srgb, var(--cui-warning) 35%, transparent);
   }
   .indicator-badge.monitored {
-    color: #93c5fd;
-    background: #3b82f61f;
-    border-color: #3b82f659;
+    color: var(--cui-info);
+    background: color-mix(in srgb, var(--cui-info) 12%, transparent);
+    border-color: color-mix(in srgb, var(--cui-info) 35%, transparent);
   }
   .progress-bar-mini {
     width: 72px;
     max-width: 100%;
     height: 3px;
-    border-radius: 999px;
+    border-radius: var(--cui-radius-full);
     background: var(--cui-glass-border);
     overflow: hidden;
     flex-shrink: 0;
   }
   .progress-fill {
     height: 100%;
-    border-radius: 999px;
+    border-radius: var(--cui-radius-full);
   }
   @media (max-width: 420px) {
     .media-card.list-view {
       grid-template-columns: 48px minmax(0, 1fr);
-      gap: .55rem;
-      padding: .45rem;
+      gap: 0.55rem;
+      padding: 0.45rem;
     }
     .list-poster-wrap {
       width: 48px;
       height: 72px;
     }
     .card-title {
-      font-size: .72rem;
+      font-size: 0.72rem;
     }
     .indicator-badge,
     .meta-item {
-      font-size: .5rem;
+      font-size: 0.5rem;
     }
     .progress-bar-mini {
       width: 56px;
@@ -756,7 +771,7 @@
       padding: 4px 5px 0;
     }
     .series-top-progress-count {
-      font-size: .52rem;
+      font-size: 0.52rem;
     }
   }
 </style>

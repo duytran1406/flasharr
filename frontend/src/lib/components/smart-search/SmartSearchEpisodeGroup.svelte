@@ -1,22 +1,24 @@
 <script lang="ts">
-  import { Badge, Button } from "@media-set/core-ui";
-  import { animeSlideDown } from "$lib/animations";
-  import { getPosterUrl } from "$lib/services/tmdb";
-  import SmartSearchReleaseRow from "./SmartSearchReleaseRow.svelte";
+  import { Badge, Button } from '@media-set/core-ui';
+  import { animeSlideDown } from '$lib/animations';
+  import { getPosterUrl } from '$lib/services/tmdb';
+  import SmartSearchReleaseRow from './SmartSearchReleaseRow.svelte';
   import {
     episodeReleaseRow,
     matchesSourceFilter,
     rankReleases,
     seasonPackageReleases,
     type RawSearchResult,
+    type SmartSearchEpisodeGroupLike,
+    type SmartSearchSeasonLike,
     type SourceFilter,
-  } from "./resultUtils";
+  } from './resultUtils';
 
   interface Props {
     /** One `episodes_grouped` entry, or the synthetic `episode_number: "PACKS"` entry for season packs. */
-    ep: any;
+    ep: SmartSearchEpisodeGroupLike;
     season: number;
-    seasonData?: any;
+    seasonData?: SmartSearchSeasonLike;
     expanded?: boolean;
     isDownloaded?: boolean;
     source?: SourceFilter;
@@ -32,16 +34,20 @@
     seasonData,
     expanded = false,
     isDownloaded = false,
-    source = "all",
+    source = 'all',
     onToggle,
     onDownload,
     onDetails,
     onManualAdd,
   }: Props = $props();
 
+  const numericEpisode = $derived(
+    typeof ep.episode_number === 'number' ? ep.episode_number : undefined,
+  );
+
   // Files inside season packs that cover this episode are offered next to the single-episode releases.
   const packageReleases = $derived(
-    seasonData ? seasonPackageReleases(seasonData, source, ep.episode_number) : [],
+    seasonData ? seasonPackageReleases(seasonData, source, numericEpisode) : [],
   );
   const releases = $derived(
     rankReleases([
@@ -55,14 +61,16 @@
       { ...ep, files: releases },
       source,
       isDownloaded
-        ? new Set([`S${String(season).padStart(2, "0")}E${String(ep.episode_number).padStart(2, "0")}`])
+        ? new Set([
+            `S${String(season).padStart(2, '0')}E${String(ep.episode_number).padStart(2, '0')}`,
+          ])
         : new Set(),
     ),
   );
-  const isPacks = $derived(ep.episode_number === "PACKS");
+  const isPacks = $derived(ep.episode_number === 'PACKS');
 
   function handleKeydown(event: KeyboardEvent) {
-    if (event.key !== "Enter" && event.key !== " ") return;
+    if (event.key !== 'Enter' && event.key !== ' ') return;
     event.preventDefault();
     onToggle?.();
   }
@@ -73,7 +81,7 @@
       ? release.coveredEpisodes?.length === 1
         ? release.coveredEpisodes[0]
         : undefined
-      : ep.episode_number;
+      : numericEpisode;
     return episode === undefined ? release : { ...release, _episodeContext: { season, episode } };
   }
 </script>
@@ -89,15 +97,15 @@
   >
     <div class="episode-thumb">
       {#if ep.still_path}
-        <img src={getPosterUrl(ep.still_path, "w500")} alt="" class="ep-img" />
+        <img src={getPosterUrl(ep.still_path, 'w500')} alt="" class="ep-img" />
       {/if}
       <div class="ep-badge-wrapper">
-        <Badge text={isPacks ? "PACKS" : row.key} variant="episode" size="xs" noDot />
+        <Badge text={isPacks ? 'PACKS' : row.key} variant="episode" size="xs" noDot />
       </div>
     </div>
     <div class="episode-main">
       <div class="ep-header-row">
-        <span class="ep-num">{isPacks ? "PACKS" : row.key}</span>
+        <span class="ep-num">{isPacks ? 'PACKS' : row.key}</span>
         <h4>{row.title}</h4>
         {#if row.downloaded}
           <Badge text="DOWNLOADED" variant="downloaded" size="xs" />
@@ -107,7 +115,7 @@
         {/if}
       </div>
       <div class="ep-meta-row">
-        <span>{row.releaseCount} release{row.releaseCount === 1 ? "" : "s"}</span>
+        <span>{row.releaseCount} release{row.releaseCount === 1 ? '' : 's'}</span>
         <span>•</span><span>{row.quality}</span>
         <span>•</span><span>{row.health}</span>
         <span>•</span><span>{row.size}</span>
@@ -116,11 +124,13 @@
         <p class="ep-overview">{ep.overview}</p>
       {/if}
     </div>
-    <span class="material-icons chevron" aria-hidden="true">{expanded ? "expand_less" : "expand_more"}</span>
+    <span class="material-icons chevron" aria-hidden="true"
+      >{expanded ? 'expand_less' : 'expand_more'}</span
+    >
   </div>
   {#if expanded}
     <div class="release-list" transition:animeSlideDown>
-      {#each releases as release, index}
+      {#each releases as release, index (`${release.download_ref ?? release.info_hash ?? release.url ?? release.name ?? 'rel'}-${index}`)}
         <SmartSearchReleaseRow
           file={withEpisodeContext(release)}
           rank={index + 1}
@@ -130,7 +140,9 @@
       {/each}
       {#if !isPacks}
         <div class="manual-url-action">
-          <Button size="sm" variant="ghost" icon="link" onclick={() => onManualAdd?.()}>Add Fshare URL</Button>
+          <Button size="sm" variant="ghost" icon="link" onclick={() => onManualAdd?.()}
+            >Add Fshare URL</Button
+          >
         </div>
       {/if}
     </div>
@@ -139,35 +151,41 @@
 
 <style>
   .episode-card {
-    background: #ffffff05;
-    border: 1px solid rgba(255,255,255,.05);
-    border-radius: 12px;
+    background: var(--cui-glass);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-md);
     overflow: hidden;
   }
 
   .episode-card.downloaded {
-    border-color: #10b9814d;
-    background: #10b98108;
+    border-color: color-mix(in srgb, var(--cui-secondary) 32%, var(--cui-glass-border));
+    background: color-mix(in srgb, var(--cui-secondary) 6%, var(--cui-glass));
   }
 
   .episode-trigger {
     display: flex;
-    padding: .75rem;
+    padding: 0.75rem;
     align-items: center;
     gap: 1rem;
     cursor: pointer;
+    transition: background var(--cui-duration-fast) var(--cui-ease-standard);
+  }
+
+  .episode-trigger:hover {
+    background: var(--cui-surface-hover);
   }
 
   .episode-trigger:focus-visible {
-    outline: 2px solid var(--color-primary,#00f3ff);
+    outline: 2px solid var(--cui-primary);
     outline-offset: -2px;
   }
 
   .episode-thumb {
     width: 160px;
     height: 90px;
-    background: #000;
-    border-radius: 8px;
+    background: var(--cui-surface-0);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-md);
     position: relative;
     overflow: hidden;
     flex-shrink: 0;
@@ -190,7 +208,7 @@
     flex: 1;
     display: flex;
     flex-direction: column;
-    gap: .25rem;
+    gap: 0.25rem;
     min-width: 0;
   }
 
@@ -198,33 +216,36 @@
   .ep-meta-row {
     display: flex;
     align-items: center;
-    gap: .5rem;
+    gap: 0.5rem;
     flex-wrap: wrap;
   }
 
   .ep-num {
-    color: var(--color-primary);
+    color: var(--cui-primary);
     font-weight: 800;
-    font-size: .78rem;
-    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
   }
 
   h4 {
     margin: 0;
     font-size: 1rem;
     font-weight: 700;
-    color: #fff;
+    color: var(--cui-text-primary);
   }
 
   .ep-meta-row {
-    font-size: .75rem;
-    color: #ffffff80;
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 0.72rem;
+    color: var(--cui-text-secondary);
   }
 
   .ep-overview {
-    margin: .25rem 0 0;
-    font-size: .8rem;
-    color: #ffffff80;
+    margin: 0.25rem 0 0;
+    font-size: 0.8rem;
+    color: var(--cui-text-secondary);
     display: -webkit-box;
     line-clamp: 2;
     -webkit-line-clamp: 2;
@@ -233,7 +254,7 @@
   }
 
   .chevron {
-    color: #ffffff80;
+    color: var(--cui-text-tertiary);
   }
 
   .release-list {
@@ -241,7 +262,8 @@
     flex-direction: column;
     gap: var(--cui-space-sm);
     padding: var(--cui-space-sm);
-    background: #0000004d;
+    background: var(--cui-input-bg);
+    border-top: 1px solid var(--cui-glass-border);
   }
 
   .manual-url-action {
@@ -249,7 +271,7 @@
     justify-content: flex-end;
   }
 
-  @media (max-width:768px) {
+  @media (max-width: 768px) {
     .episode-thumb {
       width: 72px;
       height: 48px;
@@ -258,10 +280,10 @@
       display: none;
     }
     h4 {
-      font-size: .8rem;
+      font-size: 0.8rem;
     }
     .episode-trigger {
-      gap: .75rem;
+      gap: 0.75rem;
     }
   }
 </style>

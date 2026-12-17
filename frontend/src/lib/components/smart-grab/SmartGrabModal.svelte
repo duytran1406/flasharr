@@ -161,7 +161,7 @@
   open={$smartGrabStore.isOpen && !!$smartGrabStore.data}
   onClose={() => smartGrabStore.close()}
   maxWidth="900px"
-  accent="var(--color-primary, var(--cui-primary))"
+  accent="var(--cui-primary)"
   ariaLabel="Smart Grab"
 >
   {#snippet header()}
@@ -245,12 +245,12 @@
     justify-content: center;
     gap: 0.75rem;
     text-align: center;
-    color: #ffffff8c;
+    color: var(--cui-text-secondary);
   }
 
   .empty-state .material-icons {
     font-size: 2rem;
-    color: #10b981;
+    color: var(--cui-secondary);
   }
 
   .empty-state p,
@@ -260,6 +260,6 @@
 
   .empty-state span:last-child {
     font-size: 0.78rem;
-    color: #ffffff61;
+    color: var(--cui-text-tertiary);
   }
 </style>

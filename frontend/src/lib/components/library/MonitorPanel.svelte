@@ -28,13 +28,13 @@
   let selectedSeason = $state<number | null>(null);
 
   const episodesBySeason = $derived.by(() => {
-    const map = new Map<number, Episode[]>();
+    const grouped: Record<number, Episode[] | undefined> = {};
     for (const ep of episodes) {
-      const list = map.get(ep.season) || [];
+      const list = grouped[ep.season] ?? [];
       list.push(ep);
-      map.set(ep.season, list);
+      grouped[ep.season] = list;
     }
-    return map;
+    return grouped;
   });
 
   async function toggleSeriesMonitoring(monitored: boolean) {
@@ -77,18 +77,20 @@
     <div class="monitor-actions">
       <Button
         variant="ghost"
+        size="sm"
+        icon="visibility"
         onclick={() => toggleSeriesMonitoring(true)}
         disabled={libraryWrite.busy}
       >
-        <span class="material-icons">visibility</span>
         Monitor All
       </Button>
       <Button
         variant="ghost"
+        size="sm"
+        icon="visibility_off"
         onclick={() => toggleSeriesMonitoring(false)}
         disabled={libraryWrite.busy}
       >
-        <span class="material-icons">visibility_off</span>
         Unmonitor All
       </Button>
     </div>
@@ -101,14 +103,16 @@
         {#each seasons as season (season)}
           <div class="season-row">
             <button
+              type="button"
               class="season-toggle"
               class:expanded={selectedSeason === season}
+              aria-expanded={selectedSeason === season}
               onclick={() => (selectedSeason = selectedSeason === season ? null : season)}
             >
-              <span class="material-icons">
+              <span class="material-icons" aria-hidden="true">
                 {selectedSeason === season ? 'expand_more' : 'chevron_right'}
               </span>
-              Season {season}
+              <span>Season {season}</span>
             </button>
             <div class="season-actions">
               <Button
@@ -132,18 +136,19 @@
 
           {#if selectedSeason === season}
             <div class="episode-list">
-              {#each episodesBySeason.get(season) || [] as ep (`${ep.season}-${ep.episode}`)}
+              {#each episodesBySeason[season] ?? [] as ep (`${ep.season}-${ep.episode}`)}
+                {@const code = `S${String(ep.season).padStart(2, '0')}E${String(ep.episode).padStart(2, '0')}`}
                 <div class="episode-row">
-                  <span class="episode-number">E{String(ep.episode).padStart(2, '0')}</span>
+                  <span class="episode-number">{code}</span>
                   <Button
                     variant="ghost"
                     size="sm"
+                    icon={ep.monitored ? 'visibility' : 'visibility_off'}
                     onclick={() => toggleEpisodeMonitoring(ep.season, ep.episode, !ep.monitored)}
                     disabled={libraryWrite.busy}
+                    title={ep.monitored ? `Unmonitor ${code}` : `Monitor ${code}`}
                   >
-                    <span class="material-icons">
-                      {ep.monitored ? 'visibility' : 'visibility_off'}
-                    </span>
+                    {ep.monitored ? 'Monitored' : 'Unmonitored'}
                   </Button>
                 </div>
               {/each}
@@ -159,96 +164,98 @@
   .monitor-panel {
     display: flex;
     flex-direction: column;
-    gap: 1.5rem;
+    gap: var(--cui-space-lg);
   }
 
   .series-monitor,
   .seasons-section {
     display: flex;
     flex-direction: column;
-    gap: 0.75rem;
+    gap: var(--cui-space-sm);
   }
 
   .label {
-    color: var(--cui-text-secondary, #94a3b8);
-    font-size: 0.75rem;
+    font-family: var(--cui-font-mono);
+    color: var(--cui-text-secondary);
+    font-size: var(--cui-text-xs);
     text-transform: uppercase;
     letter-spacing: 0.08em;
-    font-weight: 600;
+    font-weight: 700;
   }
 
   .monitor-actions {
     display: flex;
-    gap: 0.5rem;
-  }
-
-  .monitor-actions .material-icons {
-    font-size: 1rem;
+    flex-wrap: wrap;
+    gap: var(--cui-space-xs);
   }
 
   .season-list {
     display: flex;
     flex-direction: column;
-    gap: 0.25rem;
+    gap: var(--cui-space-xxs);
   }
 
   .season-row {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 0.5rem;
-    background: var(--cui-surface-elevated, var(--cui-surface-hover));
-    border-radius: 6px;
+    flex-wrap: wrap;
+    gap: var(--cui-space-xs);
+    padding: var(--cui-space-xs) var(--cui-space-sm);
+    background: var(--cui-surface-2);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-sm);
   }
 
   .season-toggle {
     background: none;
     border: 0;
-    color: var(--cui-text-primary, #fff);
+    color: var(--cui-text-primary);
     cursor: pointer;
     padding: 0;
+    min-height: var(--cui-touch-min);
     display: inline-flex;
     align-items: center;
-    gap: 0.4rem;
-    font-size: 0.85rem;
-    font-weight: 600;
+    gap: var(--cui-space-xs);
+    font-family: var(--cui-font-heading);
+    font-size: var(--cui-text-sm);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
   }
 
   .season-toggle .material-icons {
     font-size: 1.2rem;
-    color: var(--cui-text-tertiary, #64748b);
+    color: var(--cui-primary);
   }
 
   .season-actions {
     display: flex;
-    gap: 0.4rem;
+    gap: var(--cui-space-xxs);
   }
 
   .episode-list {
-    margin-top: 0.5rem;
-    margin-left: 1.5rem;
+    margin-top: var(--cui-space-xxs);
+    margin-left: var(--cui-space-md);
     display: flex;
     flex-direction: column;
-    gap: 0.25rem;
+    gap: var(--cui-space-xxs);
   }
 
   .episode-row {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 0.4rem 0.5rem;
-    background: var(--cui-surface-base, rgba(0, 0, 0, 0.2));
-    border-radius: 4px;
+    padding: var(--cui-space-xs) var(--cui-space-sm);
+    background: var(--cui-surface-1);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-sm);
   }
 
   .episode-number {
-    font-family: var(--cui-font-mono, monospace);
-    font-size: 0.75rem;
-    color: var(--cui-text-secondary, #94a3b8);
-    font-weight: 600;
-  }
-
-  .episode-row .material-icons {
-    font-size: 1rem;
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
+    font-variant-numeric: tabular-nums;
+    color: var(--cui-primary);
+    font-weight: 700;
   }
 </style>

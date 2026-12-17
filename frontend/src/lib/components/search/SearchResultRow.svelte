@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Badge } from '@media-set/core-ui';
   import type { ResultRow } from '$lib/stores/search.reducer';
   import type { TargetDto } from '$lib/api/generated/TargetDto';
   import type { GrabPath } from '$lib/stores/search.paths';
@@ -44,12 +45,19 @@
     {#if coverage}<span>{coverage}</span>{/if}
   </div>
   <div class="offers">
-    {#each [...new Set(row.sources)] as source (source)}<span class="chip">{source}</span>{/each}
-    {#if row.cache.kind === 'cached'}<span class="chip cached">{row.cache.provider} · cached</span
-      >{/if}
+    {#each [...new Set(row.sources)] as source (source)}<Badge
+        variant="source"
+        size="xs"
+        text={source}
+      />{/each}
+    {#if row.cache.kind === 'cached'}<Badge
+        variant="success"
+        size="xs"
+        text={`${row.cache.provider} · cached`}
+      />{/if}
   </div>
   <div class="actions">
-    <button onclick={() => (expanded = !expanded)} aria-expanded={expanded}
+    <button type="button" onclick={() => (expanded = !expanded)} aria-expanded={expanded}
       >{expanded ? 'Hide' : 'Details'}</button
     >
     {#if grabbed === 'sent' || grabbed === 'duplicate'}
@@ -69,8 +77,9 @@
           >
         </fieldset>
       {/if}
-      {#if grabbed === 'error'}<span role="alert">Grab failed.</span>{/if}
+      {#if grabbed === 'error'}<span role="alert" class="grab-error">Grab failed.</span>{/if}
       <button
+        type="button"
         class="get"
         disabled={busy || !candidate}
         aria-busy={busy}
@@ -95,40 +104,52 @@
 
 <style>
   article {
-    padding: 12px;
-    border-bottom: 1px solid var(--cui-glass-border);
-    border-left: 3px solid transparent;
+    padding: var(--cui-space-sm) var(--cui-space-md);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-md);
     background: var(--cui-glass);
+    transition:
+      background var(--cui-duration-fast) var(--cui-ease-standard),
+      border-color var(--cui-duration-fast) var(--cui-ease-standard);
+  }
+  article:hover {
+    background: color-mix(in srgb, var(--cui-primary) 4%, var(--cui-glass));
+    border-color: color-mix(in srgb, var(--cui-primary) 22%, var(--cui-glass-border));
   }
   article.new {
-    border-left-color: var(--cui-primary);
+    background: color-mix(in srgb, var(--cui-primary) 7%, var(--cui-glass));
+    border-color: color-mix(in srgb, var(--cui-primary) 34%, var(--cui-glass-border));
   }
   strong {
     display: block;
     overflow-wrap: anywhere;
     color: var(--cui-text-primary);
-    font-size: 14px;
+    font-size: var(--cui-text-sm);
+    font-weight: 700;
   }
   .signals,
   .offers,
   .actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
-    margin-top: 8px;
+    gap: var(--cui-space-xs);
+    margin-top: var(--cui-space-xs);
     align-items: center;
   }
-  .signals,
-  .chip {
+  .signals {
     font: 12px var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
     color: var(--cui-text-secondary);
   }
-  .chip {
-    padding: 4px 6px;
-    border: 1px solid var(--cui-glass-border);
-  }
   .cached {
-    color: var(--cui-success);
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
+    color: var(--cui-secondary);
+  }
+  .grab-error {
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
+    color: var(--cui-danger);
   }
   .path {
     display: flex;
@@ -155,27 +176,51 @@
     min-height: 36px;
     padding: 6px 12px;
     border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-2);
-    color: var(--cui-text-primary);
+    border-radius: 8px;
+    background: var(--cui-input-bg);
+    color: var(--cui-text-secondary);
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
     cursor: pointer;
+    transition:
+      background var(--cui-duration-fast) var(--cui-ease-standard),
+      border-color var(--cui-duration-fast) var(--cui-ease-standard),
+      color var(--cui-duration-fast) var(--cui-ease-standard);
+  }
+  button:hover:not(:disabled) {
+    color: var(--cui-text-primary);
+    border-color: var(--cui-glass-border-active);
+    background: var(--cui-surface-hover);
   }
   button:disabled {
-    opacity: 0.5;
+    opacity: 0.45;
     cursor: not-allowed;
   }
   .get {
+    color: var(--cui-primary);
+    background: color-mix(in srgb, var(--cui-primary) 12%, transparent);
+    border-color: color-mix(in srgb, var(--cui-primary) 40%, var(--cui-glass-border));
+  }
+  .get:hover:not(:disabled) {
     color: var(--cui-surface-0);
     background: var(--cui-primary);
+    border-color: var(--cui-primary);
   }
   .details {
+    margin-top: var(--cui-space-xs);
+    padding-top: var(--cui-space-xs);
+    border-top: 1px solid var(--cui-glass-border);
     color: var(--cui-text-secondary);
-    font-size: 12px;
+    font-size: var(--cui-text-xs);
     overflow-wrap: anywhere;
   }
   @media (max-width: 540px) {
     .get {
       width: 100%;
-      min-height: 44px;
+      min-height: var(--cui-touch-min);
     }
     .actions {
       width: 100%;

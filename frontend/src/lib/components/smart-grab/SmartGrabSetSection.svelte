@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Badge } from '@media-set/core-ui';
+  import { Badge, type BadgeVariant } from '@media-set/core-ui';
   import SmartGrabSetCard from './SmartGrabSetCard.svelte';
   import type { SmartGrabSet } from './smartGrabUtils';
 
@@ -13,7 +13,7 @@
     isGrabbing: boolean;
     downloadedCount?: number;
     badgeText?: string;
-    badgeVariant?: string;
+    badgeVariant?: BadgeVariant;
     onToggle?: () => void;
     onToggleSet: (id: string) => void;
     onGrabSet: (set: SmartGrabSet) => void;
@@ -42,7 +42,7 @@
       <span class="material-icons section-icon">{icon}</span>
       <span class="section-title">{title}</span>
       {#if badgeText}
-        <Badge text={badgeText} variant={badgeVariant as any} size="xs" />
+        <Badge text={badgeText} variant={badgeVariant} size="xs" />
       {/if}
     </div>
     <div class="section-right">
@@ -55,7 +55,7 @@
       {#if sets.length === 0}
         <div class="section-empty" role="status">No eligible {title.toLowerCase()} groups.</div>
       {:else}
-        {#each sets as set}
+        {#each sets as set (set.id)}
           <SmartGrabSetCard
             {set}
             expanded={expandedSetId === set.id}
@@ -77,21 +77,24 @@
 
 <style>
   .grab-section {
-    background: #ffffff05;
-    border: 1px solid rgba(255, 255, 255, 0.06);
-    border-radius: 12px;
+    background: var(--cui-glass);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-md);
     margin-bottom: 12px;
     overflow: hidden;
-    transition: all 0.2s;
+    transition:
+      border-color var(--cui-duration-fast) var(--cui-ease-standard),
+      background var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
   .grab-section.expanded {
-    border-color: #ffffff1f;
-    background: #ffffff08;
+    border-color: var(--cui-glass-border-active);
+    background: var(--cui-surface-2);
   }
 
   .section-header {
     width: 100%;
+    min-height: var(--cui-touch-min);
     padding: 16px 20px;
     background: transparent;
     border: none;
@@ -99,16 +102,16 @@
     justify-content: space-between;
     align-items: center;
     cursor: pointer;
-    color: #fff;
-    transition: background 0.2s;
+    color: var(--cui-text-primary);
+    transition: background var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
   .section-header:hover {
-    background: #ffffff08;
+    background: var(--cui-surface-hover);
   }
 
   .section-header:focus-visible {
-    outline: 2px solid var(--color-primary, var(--cui-primary));
+    outline: 2px solid var(--cui-primary);
     outline-offset: -2px;
   }
 
@@ -121,23 +124,26 @@
 
   .section-icon {
     font-size: 20px;
-    color: #fff9;
+    color: var(--cui-text-secondary);
   }
 
   .section-title {
-    font-size: 13px;
-    font-weight: 700;
-    letter-spacing: 0.5px;
-    color: #ffffffe6;
+    font-family: var(--cui-font-mono);
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    color: var(--cui-text-primary);
   }
 
   .section-meta {
-    font-size: 13px;
-    color: #ffffff80;
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+    color: var(--cui-text-secondary);
   }
 
   .chevron {
-    color: #fff6;
+    color: var(--cui-text-tertiary);
   }
 
   .section-content {
@@ -147,7 +153,7 @@
   .section-empty {
     padding: 1rem;
     text-align: center;
-    color: #ffffff73;
+    color: var(--cui-text-tertiary);
     font-size: 0.78rem;
   }
 

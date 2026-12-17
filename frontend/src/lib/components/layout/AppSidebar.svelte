@@ -1,16 +1,27 @@
 <!-- Lucian UX/UI Prompt #040 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#040 -->
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick } from 'svelte';
+  import { resolve } from '$app/paths';
+
+  export type NavHref =
+    | '/'
+    | '/discover'
+    | '/search'
+    | '/library'
+    | '/arr/wanted'
+    | '/calendar'
+    | '/downloads'
+    | '/settings';
 
   export interface NavItem {
-    href: string;
+    href: NavHref;
     label: string;
     icon: string;
     route: string;
   }
 
   interface Props {
-    navItems: NavItem[];
+    navItems: readonly NavItem[];
     currentRoute?: string;
     sidebarOpen: boolean;
     mobileDrawer: boolean;
@@ -22,6 +33,7 @@
 
   let {
     navItems,
+    currentRoute = '',
     sidebarOpen,
     mobileDrawer,
     sidebarCollapsed,
@@ -49,6 +61,7 @@
 
   $effect(() => {
     // Re-place highlight when route/collapse changes
+    void currentRoute;
     void activeIndex;
     void sidebarCollapsed;
     tick().then(() => {
@@ -64,8 +77,8 @@
   class:collapsed={sidebarCollapsed}
   class:is-wide={!sidebarCollapsed}
   aria-label="Application drawer"
-  aria-modal={mobileDrawer && sidebarOpen ? "true" : undefined}
-  role={mobileDrawer && sidebarOpen ? "dialog" : undefined}
+  aria-modal={mobileDrawer && sidebarOpen ? 'true' : undefined}
+  role={mobileDrawer && sidebarOpen ? 'dialog' : undefined}
   inert={mobileDrawer && !sidebarOpen}
   bind:this={navEl}
 >
@@ -73,12 +86,18 @@
     <button
       class="brand-btn"
       onclick={sidebarCollapsed ? toggleSidebar : undefined}
-      aria-label={sidebarCollapsed ? "Expand sidebar" : "Flasharr"}
+      aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Flasharr'}
       tabindex={sidebarCollapsed ? 0 : -1}
-      style={sidebarCollapsed ? "cursor:pointer" : "cursor:default; pointer-events:none"}
+      style={sidebarCollapsed ? 'cursor:pointer' : 'cursor:default; pointer-events:none'}
     >
       <div class="logo-container">
-        <img src="/images/flasharr_logo.png" class="brand-logo-img" width="36" height="36" alt="Flasharr" />
+        <img
+          src="/images/flasharr_logo.png"
+          class="brand-logo-img"
+          width="36"
+          height="36"
+          alt="Flasharr"
+        />
       </div>
       <span class="u040-name">FLASHARR</span>
     </button>
@@ -88,7 +107,7 @@
     class="u040-tog"
     type="button"
     aria-expanded={!sidebarCollapsed}
-    aria-label={sidebarCollapsed ? "Expand menu" : "Collapse menu"}
+    aria-label={sidebarCollapsed ? 'Expand menu' : 'Collapse menu'}
     onclick={toggleSidebar}
   >
     <svg viewBox="0 0 16 16"><path d="M6 3.5L10.5 8 6 12.5" /></svg>
@@ -96,15 +115,15 @@
 
   <ul class="u040-nav" bind:this={listEl}>
     <li class="u040-hl" role="presentation" style:--y={`${hlY}px`}></li>
-    {#each navItems as item, i}
+    {#each navItems as item, i (item.href)}
       <li>
         <a
-          href={item.href}
+          href={resolve(item.href)}
           class="u040-it"
           class:active={isActive(item.href)}
-          aria-current={isActive(item.href) ? "page" : undefined}
+          aria-current={isActive(item.href) ? 'page' : undefined}
           data-route={item.route}
-          title={sidebarCollapsed ? item.label : ""}
+          title={sidebarCollapsed ? item.label : ''}
           onclick={(e) => {
             const target = e.currentTarget as HTMLElement;
             handleNavClick(target);
@@ -119,7 +138,12 @@
   </ul>
 
   {#if sidebarOpen && mobileDrawer}
-    <button class="drawer-close" type="button" aria-label="Close navigation menu" onclick={closeMobileDrawer}>
+    <button
+      class="drawer-close"
+      type="button"
+      aria-label="Close navigation menu"
+      onclick={closeMobileDrawer}
+    >
       <span class="material-icons" aria-hidden="true">close</span>
     </button>
   {/if}
@@ -136,7 +160,8 @@
     --ux-accent: var(--cui-primary);
     --ux-grad: linear-gradient(120deg, var(--cui-primary), var(--cui-secondary));
     --ux-ease: var(--cui-ease-standard);
-    --ux-ease-out: cubic-bezier(0.25, 1, 0.5, 1);
+    --ux-ease-out: var(--cui-ease-emphasized);
+    --ux-spring: var(--cui-ease-spring, cubic-bezier(0.34, 1.45, 0.64, 1));
     position: relative;
     flex: none;
     width: var(--rw);
@@ -148,7 +173,7 @@
     color: var(--ux-ink);
     box-shadow: inset -1px 0 0 var(--ux-line);
     overflow: hidden;
-    transition: width 0.6s var(--ux-ease-out);
+    transition: width 0.45s var(--ux-ease-out);
     display: flex;
     flex-direction: column;
     height: 100dvh;
@@ -156,15 +181,34 @@
     border-right: 1px solid var(--cui-glass-border);
   }
 
+  /* Sidebar trailing-edge masked halftone bleed (DESIGN.md) */
+  .u040-rail::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 96px;
+    background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
+    background-size: 8px 8px;
+    opacity: 0.025;
+    pointer-events: none;
+    mask-image: linear-gradient(to left, black 0%, transparent 80%);
+    -webkit-mask-image: linear-gradient(to left, black 0%, transparent 80%);
+    z-index: 0;
+  }
+
   .u040-rail.is-wide {
     --rw: var(--cui-sidebar-width, 280px);
   }
 
   .u040-top {
+    position: relative;
+    z-index: 1;
     display: flex;
     align-items: center;
     gap: 10px;
-    height: 44px;
+    height: 48px;
     margin-bottom: 14px;
     flex-shrink: 0;
   }
@@ -183,11 +227,16 @@
     margin-left: 10px;
   }
 
+  .u040-rail.collapsed:not(.show) .brand-btn {
+    margin-left: 0;
+    justify-content: center;
+  }
+
   .logo-container {
     width: 36px;
     height: 36px;
     flex: none;
-    border-radius: 12px;
+    border-radius: 0;
     overflow: hidden;
     display: grid;
     place-items: center;
@@ -196,24 +245,35 @@
   .brand-logo-img {
     width: 36px;
     height: 36px;
-    filter: drop-shadow(0 0 8px rgba(0, 243, 255, 0.4));
+    filter: drop-shadow(0 0 8px color-mix(in srgb, var(--cui-primary) 40%, transparent));
     animation: logo-breathe 3s ease-in-out infinite;
   }
 
   @keyframes logo-breathe {
-    0%, to { filter: drop-shadow(0 0 8px rgba(0, 243, 255, 0.4)); transform: scale(1); }
-    50% { filter: drop-shadow(0 0 12px rgba(0, 243, 255, 0.6)); transform: scale(1.02); }
+    0%,
+    to {
+      filter: drop-shadow(0 0 8px color-mix(in srgb, var(--cui-primary) 40%, transparent));
+      transform: scale(1);
+    }
+    50% {
+      filter: drop-shadow(0 0 12px color-mix(in srgb, var(--cui-primary) 60%, transparent));
+      transform: scale(1.02);
+    }
   }
 
   .u040-name {
     font-family: var(--cui-font-heading);
     font-size: 15.5px;
-    font-weight: 780;
-    letter-spacing: 0.12em;
+    font-weight: 800;
+    letter-spacing: 0.14em;
     white-space: nowrap;
     opacity: 0;
-    transition: opacity 0.25s;
-    background: linear-gradient(135deg, #fff 0%, var(--cui-primary) 100%);
+    max-width: 0;
+    overflow: hidden;
+    transition:
+      opacity var(--cui-duration-base) var(--cui-ease-standard),
+      max-width var(--cui-duration-slow) var(--cui-ease-standard);
+    background: linear-gradient(135deg, var(--cui-text-primary) 0%, var(--cui-primary) 100%);
     -webkit-background-clip: text;
     background-clip: text;
     -webkit-text-fill-color: transparent;
@@ -221,26 +281,38 @@
 
   .u040-rail.is-wide .u040-name {
     opacity: 1;
-    transition: opacity 0.3s 0.15s;
+    max-width: 180px;
+    transition:
+      opacity 0.3s 0.12s var(--cui-ease-standard),
+      max-width 0.35s var(--cui-ease-standard);
   }
 
   .u040-tog {
     position: absolute;
-    right: -1px;
-    top: 16px;
-    width: 30px;
+    right: 0;
+    top: 18px;
+    width: 28px;
     height: 36px;
-    border: 0;
+    border: 1px solid var(--cui-glass-border);
+    border-right: 0;
     padding: 0;
-    border-radius: 10px 0 0 10px;
-    background: color-mix(in srgb, currentColor 14%, transparent);
-    color: inherit;
+    border-radius: 0;
+    background: var(--cui-surface-2);
+    color: var(--cui-text-secondary);
     display: grid;
     place-items: center;
     opacity: 0;
-    transition: opacity 0.2s;
+    transition:
+      opacity var(--cui-duration-fast) var(--cui-ease-standard),
+      color var(--cui-duration-fast) var(--cui-ease-standard),
+      border-color var(--cui-duration-fast) var(--cui-ease-standard);
     cursor: pointer;
     z-index: 2;
+  }
+
+  .u040-tog:hover {
+    color: var(--cui-primary);
+    border-color: var(--cui-glass-border-active);
   }
 
   .u040-rail:hover .u040-tog,
@@ -250,7 +322,9 @@
   }
 
   @media (hover: none) {
-    .u040-tog { opacity: 1; }
+    .u040-tog {
+      opacity: 1;
+    }
   }
 
   .u040-tog:focus-visible {
@@ -263,10 +337,10 @@
     height: 16px;
     fill: none;
     stroke: currentColor;
-    stroke-width: 2.4;
+    stroke-width: 2.2;
     stroke-linecap: round;
     stroke-linejoin: round;
-    transition: transform 0.5s var(--ux-ease-out);
+    transition: transform 0.45s var(--ux-ease-out);
   }
 
   .u040-rail.is-wide .u040-tog svg {
@@ -275,6 +349,7 @@
 
   .u040-nav {
     position: relative;
+    z-index: 1;
     margin: 0;
     padding: 0;
     list-style: none;
@@ -283,6 +358,7 @@
     gap: 4px;
     flex: 1;
     overflow-y: auto;
+    overflow-x: hidden;
   }
 
   .u040-hl {
@@ -291,25 +367,47 @@
     right: 0;
     top: 0;
     height: 48px;
-    border-radius: 15px;
-    background: linear-gradient(90deg, rgba(0, 243, 255, 0.2), rgba(0, 243, 255, 0.06));
-    box-shadow: inset 0 0 0 1px rgba(0, 243, 255, 0.22), 0 0 20px rgba(0, 243, 255, 0.14);
+    border-radius: 0;
+    background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--cui-primary) 18%, transparent),
+      color-mix(in srgb, var(--cui-primary) 4%, transparent)
+    );
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--cui-primary) 28%, transparent),
+      var(--cui-glow-primary);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
     transform: translateY(var(--y, 0));
-    transition: transform 0.5s var(--ux-ease-out);
+    transition: transform 0.48s var(--ux-spring);
     pointer-events: none;
+    overflow: hidden;
   }
 
+  /* 3px gradient left connector + outer glow */
   .u040-hl::before {
-    content: "";
+    content: '';
     position: absolute;
-    left: -10px;
-    top: 12px;
-    bottom: 12px;
-    width: 4px;
-    border-radius: 0 4px 4px 0;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 3px;
+    border-radius: 0;
     background: var(--ux-grad);
+    box-shadow: 0 0 10px color-mix(in srgb, var(--cui-primary) 75%, transparent);
+  }
+
+  /* Halftone bleed masked to trailing edge on active highlight */
+  .u040-hl::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
+    background-size: 8px 8px;
+    opacity: 0.08;
+    pointer-events: none;
+    mask-image: linear-gradient(to left, black 0%, transparent 70%);
+    -webkit-mask-image: linear-gradient(to left, black 0%, transparent 70%);
   }
 
   .u040-it {
@@ -319,29 +417,38 @@
     gap: 14px;
     width: 100%;
     height: 48px;
-    padding: 0 0 0 16px;
+    padding: 0 14px 0 16px;
     border: 0;
-    border-radius: 15px;
+    border-radius: 0;
     background: none;
-    color: inherit;
-    opacity: 0.62;
+    color: var(--cui-text-secondary);
     text-align: left;
     text-decoration: none;
-    transition: opacity 0.25s;
-    font-size: 14.5px;
-    font-weight: 650;
+    transition:
+      color var(--cui-duration-fast) var(--cui-ease-standard),
+      background var(--cui-duration-fast) var(--cui-ease-standard);
+    font-size: var(--cui-text-sm);
+    font-weight: 600;
     cursor: pointer;
   }
 
-  .u040-it:hover,
-  .u040-it[aria-current="page"] {
-    opacity: 1;
+  .u040-rail.collapsed:not(.show) .u040-it {
+    padding: 0 0 0 27px;
+  }
+
+  .u040-it:hover {
+    color: var(--cui-text-primary);
+    background: var(--cui-surface-hover);
+  }
+
+  .u040-it[aria-current='page'] {
     color: var(--cui-primary);
-    text-shadow: 0 0 8px rgba(0, 243, 255, 0.5);
+    background: transparent;
+    text-shadow: 0 0 8px color-mix(in srgb, var(--cui-primary) 50%, transparent);
   }
 
   .u040-it:hover .nav-icon,
-  .u040-it[aria-current="page"] .nav-icon {
+  .u040-it[aria-current='page'] .nav-icon {
     color: var(--cui-primary);
     opacity: 1;
   }
@@ -358,36 +465,50 @@
     font-size: 22px;
     line-height: 22px;
     text-align: center;
+    color: var(--cui-text-tertiary);
+    transition: color var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
   .u040-it span:not(.nav-icon) {
     white-space: nowrap;
     opacity: 0;
     transform: translateX(-8px);
-    transition: opacity 0.2s, transform 0.35s var(--ux-ease);
+    transition:
+      opacity var(--cui-duration-fast) var(--ux-ease),
+      transform var(--cui-duration-slow) var(--ux-ease);
   }
 
   .u040-rail.is-wide .u040-it span:not(.nav-icon) {
     opacity: 1;
     transform: none;
-    transition: opacity 0.3s var(--ux-ease), transform 0.5s var(--ux-ease-out);
-    transition-delay: calc(0.12s + var(--i, 0) * 35ms);
+    transition:
+      opacity 0.25s var(--ux-ease),
+      transform 0.45s var(--ux-ease-out);
+    transition-delay: calc(0.08s + var(--i, 0) * 28ms);
   }
 
   .drawer-close {
     position: absolute;
     top: 12px;
     right: 12px;
-    width: 44px;
-    height: 44px;
+    width: var(--cui-touch-min);
+    height: var(--cui-touch-min);
     display: grid;
     place-items: center;
     background: var(--cui-surface-hover);
     border: 1px solid var(--cui-glass-border);
-    border-radius: 6px;
+    border-radius: 0;
     color: var(--cui-primary);
     cursor: pointer;
     z-index: 10;
+    transition:
+      background var(--cui-duration-fast) var(--cui-ease-standard),
+      border-color var(--cui-duration-fast) var(--cui-ease-standard);
+  }
+
+  .drawer-close:hover {
+    background: var(--cui-surface-active);
+    border-color: var(--cui-glass-border-active);
   }
 
   .drawer-close:focus-visible {
@@ -405,11 +526,11 @@
       width: min(82vw, 320px) !important;
       max-width: 320px;
       height: 100dvh;
-      padding-top: env(safe-area-inset-top, 0px);
-      padding-bottom: env(safe-area-inset-bottom, 0px);
+      padding-top: max(12px, env(safe-area-inset-top, 0px));
+      padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
       transform: translate(-100%);
-      transition: transform 0.25s ease;
-      z-index: 1000;
+      transition: transform var(--cui-duration-base) var(--cui-ease-standard);
+      z-index: var(--cui-z-overlay, 1000);
       border-radius: 0;
     }
 
@@ -419,6 +540,11 @@
 
     .u040-rail.show .u040-name {
       opacity: 1;
+      max-width: 180px;
+    }
+
+    .u040-rail.show .u040-it {
+      padding: 0 14px 0 16px;
     }
 
     .u040-rail.show .u040-it span:not(.nav-icon) {
@@ -426,7 +552,9 @@
       transform: none;
     }
 
-    .u040-tog { display: none; }
+    .u040-tog {
+      display: none;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

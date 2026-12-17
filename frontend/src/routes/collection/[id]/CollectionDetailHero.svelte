@@ -39,7 +39,6 @@
   <div class="hero-overlay"></div>
 
   <div class="hero-content">
-    <div class="intelligence-tag">COLLECTION_INTEL</div>
     <h1 class="collection-title">
       {#if loading}
         <div class="skeleton-title"></div>
@@ -102,7 +101,12 @@
   .hero-overlay {
     position: absolute;
     inset: 0;
-    background: linear-gradient(to bottom, #01020366, #010203cc, #010203);
+    background: linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--cui-surface-1) 40%, transparent),
+      color-mix(in srgb, var(--cui-surface-1) 82%, transparent),
+      var(--cui-surface-1)
+    );
     z-index: 1;
   }
   .hero-content {
@@ -110,26 +114,15 @@
     z-index: 2;
     width: 100%;
   }
-  .intelligence-tag {
-    font-family: var(--font-mono, monospace);
-    font-size: 0.7rem;
-    font-weight: 800;
-    color: var(--color-primary, #00f3ff);
-    letter-spacing: 0.4em;
-    margin-bottom: 1rem;
-    opacity: 0.8;
-  }
   .collection-title {
-    font-size: clamp(1.4rem, 4.5vw, 3rem);
+    font-size: clamp(1.6rem, 4.5vw, 3rem);
     font-weight: 900;
     margin: 0;
     text-transform: uppercase;
     letter-spacing: -0.02em;
-    line-height: 0.95;
-    background: linear-gradient(to bottom, #fff, #94a3b8);
-    -webkit-background-clip: text;
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
+    line-height: 1.02;
+    color: var(--cui-text-primary);
+    text-shadow: 0 2px 14px color-mix(in srgb, var(--cui-surface-0) 75%, transparent);
   }
   .hero-stats {
     display: flex;
@@ -142,27 +135,28 @@
     gap: 0.25rem;
   }
   .stat-label {
-    font-family: var(--font-mono, monospace);
+    font-family: var(--cui-font-mono);
     font-size: 0.6rem;
     font-weight: 900;
-    color: #64748b;
+    color: var(--cui-text-tertiary);
     letter-spacing: 0.2em;
   }
   .stat-value {
     font-size: 1.5rem;
     font-weight: 900;
-    color: var(--color-primary, #00f3ff);
-    font-family: var(--font-heading, 'Outfit', sans-serif);
+    color: var(--cui-primary);
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
   }
   .stat-value.owned {
-    color: #00ff80;
-    text-shadow: 0 0 12px rgba(0, 255, 128, 0.3);
+    color: var(--cui-secondary);
+    text-shadow: 0 0 12px color-mix(in srgb, var(--cui-secondary) 30%, transparent);
   }
   .skeleton-title {
     width: 60%;
     height: 4rem;
-    background: #ffffff0d;
-    border-radius: 8px;
+    background: var(--cui-surface-hover);
+    border-radius: var(--cui-radius-md);
     animation: shimmer 2s infinite linear;
   }
   @keyframes shimmer {

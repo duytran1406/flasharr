@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { Button, Modal } from '@media-set/core-ui';
+  import { Badge, Button, Modal } from '@media-set/core-ui';
   import { formatDiskSize } from '$lib/stores/arr';
   import {
     formatProviderName,
@@ -110,7 +110,7 @@
   }
 
   function basename(filePath: string | null | undefined): string {
-    if (!filePath) return '—';
+    if (!filePath) return '-';
     const parts = filePath.split(/[/\\]/);
     return parts[parts.length - 1] || filePath;
   }
@@ -137,7 +137,7 @@
       case 'downloaded':
         return `${outcome.format.toUpperCase()} via ${formatProviderName(outcome.provider)} (score ${outcome.score}) · ${basename(outcome.path)}`;
       case 'missing':
-        return 'No candidate met automatic score threshold — run Interactive Search below';
+        return 'No candidate met automatic score threshold - run Interactive Search below';
     }
   }
 
@@ -186,7 +186,7 @@
     } else if (satisfiedCount === outcomes.length) {
       toasts.info('VI and EN subtitles are already present');
     } else {
-      toasts.info('Auto-fetch completed — check per-language outcomes below');
+      toasts.info('Auto-fetch completed - check per-language outcomes below');
     }
   }
 
@@ -235,23 +235,23 @@
       </div>
       <div class="header-telemetry">
         {#if validFileId !== null}
-          <span class="telemetry-chip">FILE #{validFileId}</span>
+          <Badge variant="default" size="xs">FILE #{validFileId}</Badge>
         {:else if validMovieId !== null}
-          <span class="telemetry-chip">MOVIE #{validMovieId}</span>
+          <Badge variant="default" size="xs">MOVIE #{validMovieId}</Badge>
         {:else if validSeriesId !== null}
-          <span class="telemetry-chip">SERIES #{validSeriesId}</span>
+          <Badge variant="default" size="xs">SERIES #{validSeriesId}</Badge>
         {/if}
         {#if epCode}
-          <span class="telemetry-chip">{epCode}</span>
+          <Badge variant="episode" size="xs">{epCode}</Badge>
         {/if}
         {#if tmdbId}
-          <span class="telemetry-chip">TMDB #{tmdbId}</span>
+          <Badge variant="default" size="xs">TMDB #{tmdbId}</Badge>
         {/if}
         {#if tracks?.quality_name}
-          <span class="telemetry-chip chip-cyan">{tracks.quality_name}</span>
+          <Badge variant="quality" size="xs">{tracks.quality_name}</Badge>
         {/if}
         {#if tracks && tracks.size_bytes > 0}
-          <span class="telemetry-chip">{formatDiskSize(tracks.size_bytes)}</span>
+          <Badge variant="default" size="xs">{formatDiskSize(tracks.size_bytes)}</Badge>
         {/if}
       </div>
     </div>
@@ -639,24 +639,6 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
-  }
-
-  .telemetry-chip {
-    padding: 2px 7px;
-    font-family: var(--cui-font-mono);
-    font-size: 10px;
-    font-weight: 800;
-    letter-spacing: 0.08em;
-    color: var(--cui-text-secondary);
-    background: var(--cui-input-bg);
-    border: 1px solid var(--cui-glass-border);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .telemetry-chip.chip-cyan {
-    color: var(--cui-primary);
-    border-color: color-mix(in srgb, var(--cui-primary) 40%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-primary) 10%, transparent);
   }
 
   .subtitle-modal-content {
@@ -1264,6 +1246,7 @@
   }
 
   .empty-candidates {
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -1272,6 +1255,19 @@
     padding: var(--cui-space-lg) var(--cui-space-md);
     border: 1px dashed var(--cui-glass-border);
     background: color-mix(in srgb, var(--cui-surface-1) 70%, transparent);
+    overflow: hidden;
+  }
+
+  .empty-candidates::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
+    background-size: 8px 8px;
+    opacity: 0.025;
+    pointer-events: none;
+    mask-image: linear-gradient(to left, black 0%, transparent 70%);
+    -webkit-mask-image: linear-gradient(to left, black 0%, transparent 70%);
   }
 
   .empty-icon {

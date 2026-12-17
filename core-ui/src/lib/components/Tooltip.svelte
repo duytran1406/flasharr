@@ -1,21 +1,47 @@
+<!-- Lucian UX/UI Prompt #076 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#076 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
 
   interface Props {
-    /** Bubble text, shown above the trigger on hover */
+    /** Bubble text, shown above (or below) the trigger on hover / focus */
     text: string;
+    /** Optional keyboard shortcut pill shown beside the label (#076) */
+    shortcut?: string;
+    /** Vertical placement relative to trigger */
+    placement?: "above" | "below";
     /** Trigger element(s) */
     children: Snippet;
   }
 
-  let { text, children }: Props = $props();
+  let { text, shortcut, placement = "above", children }: Props = $props();
+  let dismissed = $state(false);
 </script>
 
-<div class="tooltip-wrap">
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div
+  class="ux tooltip-wrap"
+  class:is-dismissed={dismissed}
+  onpointerleave={() => (dismissed = false)}
+  onfocusout={() => (dismissed = false)}
+  onkeydown={(e) => {
+    if (e.key === "Escape") {
+      dismissed = true;
+    }
+  }}
+>
   {@render children()}
-  <div class="tooltip-bubble">
-    <div class="tooltip-content">{text}</div>
-    <div class="tooltip-arrow"></div>
+  <div
+    class="tooltip-bubble u076-tip"
+    class:below={placement === "below"}
+    role="tooltip"
+  >
+    <div class="tooltip-content u076-box">
+      <span>{text}</span>
+      {#if shortcut}
+        <kbd>{shortcut}</kbd>
+      {/if}
+    </div>
+    <div class="tooltip-arrow u076-arr" aria-hidden="true"></div>
   </div>
 </div>
 
@@ -32,35 +58,75 @@
     position: absolute;
     bottom: calc(100% + 8px);
     left: 50%;
-    transform: translateX(-50%);
-    z-index: 50;
+    transform: translateX(-50%) translateY(6px) scale(0.92);
+    transform-origin: 50% 100%;
+    z-index: var(--cui-z-dropdown, 100);
     display: flex;
     flex-direction: column;
     align-items: center;
     opacity: 0;
-    transition: opacity 0.2s ease;
+    transition:
+      opacity 0.16s var(--cui-ease-standard),
+      transform 0.32s var(--cui-ease-spring);
   }
 
-  .tooltip-wrap:hover .tooltip-bubble {
+  .tooltip-bubble.below {
+    bottom: auto;
+    top: calc(100% + 8px);
+    transform: translateX(-50%) translateY(-6px) scale(0.92);
+    transform-origin: 50% 0%;
+    flex-direction: column-reverse;
+  }
+
+  .tooltip-wrap:not(.is-dismissed):hover .tooltip-bubble,
+  .tooltip-wrap:not(.is-dismissed):focus-within .tooltip-bubble {
     opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
   }
 
   .tooltip-content {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
     white-space: nowrap;
-    border-radius: 6px;
-    background: rgba(255, 255, 255, 0.95);
-    padding: 6px 12px;
-    font-size: 0.75rem;
+    border-radius: var(--cui-radius-sm);
+    background: var(--cui-glass-heavy);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid var(--cui-glass-border-active);
+    padding: 6px 10px;
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--cui-text-primary);
+    box-shadow: var(--cui-shadow-glass), var(--cui-glow-primary);
+  }
+
+  .tooltip-content kbd {
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 4px;
+    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-surface-hover);
+    color: var(--cui-primary);
+    font-family: var(--cui-font-mono);
+    font-size: 0.68rem;
     font-weight: 700;
-    color: #000;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+    display: inline-flex;
+    align-items: center;
   }
 
   .tooltip-arrow {
     width: 0;
     height: 0;
-    border-left: 6px solid transparent;
-    border-right: 6px solid transparent;
-    border-top: 8px solid rgba(255, 255, 255, 0.95);
+    border-left: 5px solid transparent;
+    border-right: 5px solid transparent;
+    border-top: 6px solid var(--cui-glass-border-active);
+  }
+
+  .tooltip-bubble.below .tooltip-arrow {
+    border-top: 0;
+    border-bottom: 6px solid var(--cui-glass-border-active);
   }
 </style>

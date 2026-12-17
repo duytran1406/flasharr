@@ -1,7 +1,10 @@
+<!-- Lucian UX/UI Prompt #185 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#185 -->
+<!-- Lucian UX/UI Prompt #008 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#008 -->
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { resolve } from '$app/paths';
   import { Badge, Button, Modal } from '@media-set/core-ui';
+  import ApiKeyRotationVaultModal from '$lib/components/settings/ApiKeyRotationVaultModal.svelte';
   import { get } from '$lib/api/client';
   import { ApiError } from '$lib/api/errors';
   import type { AuthConfigResponse } from '$lib/api/generated/AuthConfigResponse';
@@ -137,19 +140,15 @@
     }
   });
 
-  // ── Admin API key rotation modal ──
+  // ── Admin API key rotation modal (Lucian #185 + #008) ──
   let apiKeyModalOpen = $state(false);
   let rotatingApiKey = $state(false);
   let rotatedApiKey = $state('');
-  let revealRotatedKey = $state(false);
-  let copiedRotatedKey = $state(false);
   let apiKeyError = $state('');
 
   function openApiKeyModal() {
     apiKeyModalOpen = true;
     rotatedApiKey = '';
-    revealRotatedKey = false;
-    copiedRotatedKey = false;
     apiKeyError = '';
   }
 
@@ -157,15 +156,12 @@
     if (rotatingApiKey) return;
     apiKeyModalOpen = false;
     rotatedApiKey = '';
-    revealRotatedKey = false;
-    copiedRotatedKey = false;
     apiKeyError = '';
   }
 
   async function handleRotateApiKey() {
     rotatingApiKey = true;
     apiKeyError = '';
-    copiedRotatedKey = false;
     try {
       const freshKey = await authStore.rotateApiKey();
       rotatedApiKey = freshKey;
@@ -181,12 +177,12 @@
     }
   }
 
-  async function copyRotatedApiKey() {
-    if (!rotatedApiKey) return;
-    const ok = await copyToClipboard(rotatedApiKey);
-    copiedRotatedKey = ok;
+  async function copyRotatedApiKey(key: string): Promise<boolean> {
+    if (!key) return false;
+    const ok = await copyToClipboard(key);
     if (ok) toasts.success('Admin API key copied to clipboard.');
     else toasts.error('Clipboard access unavailable. Select and copy the key manually.');
+    return ok;
   }
 
   // ── Metadata provider editing ──
@@ -599,7 +595,7 @@
           </span>
           <div>
             <b>{storageStatus.message || 'Library root mounted'}</b>
-            <small class="mono">{storageStatus.path || '—'}</small>
+            <small class="mono">{storageStatus.path || 'Not mounted'}</small>
           </div>
         </div>
         <div class="storage-metrics">
@@ -691,99 +687,17 @@
   </section>
 </div>
 
-<!-- Admin API Key Rotation Modal -->
-<Modal
+<!-- Admin API Key Rotation Vault Modal (Lucian #185 + #008) -->
+<ApiKeyRotationVaultModal
   open={apiKeyModalOpen}
+  apiKeySet={Boolean(apiKeySet)}
+  rotating={rotatingApiKey}
+  rotatedKey={rotatedApiKey}
+  errorMessage={apiKeyError}
   onClose={closeApiKeyModal}
-  maxWidth="520px"
-  accent="var(--cui-primary)"
-  ariaLabel="Rotate administrator header API key"
->
-  {#snippet header()}
-    <div class="general-modal-head">
-      <div>
-        <p class="modal-title">ADMIN HEADER API KEY</p>
-        <p class="modal-sub">
-          Authenticate external scripts via <code>X-Api-Key</code> or
-          <code>Authorization: Bearer</code>.
-        </p>
-      </div>
-      <button
-        class="close-btn"
-        aria-label="Close"
-        disabled={rotatingApiKey}
-        onclick={closeApiKeyModal}
-      >
-        <span class="material-icons">close</span>
-      </button>
-    </div>
-  {/snippet}
-
-  <div class="general-form">
-    {#if rotatedApiKey}
-      <p class="field-label">NEW API KEY (SHOWN ONCE)</p>
-      <div class="general-input key-reveal-box">
-        <input
-          id="rotated-admin-api-key"
-          class="mono-key-input"
-          type={revealRotatedKey ? 'text' : 'password'}
-          value={rotatedApiKey}
-          readonly
-          aria-label="Newly rotated admin API key"
-        />
-        <button
-          type="button"
-          aria-label={revealRotatedKey ? 'Hide API key' : 'Reveal API key'}
-          onclick={() => (revealRotatedKey = !revealRotatedKey)}
-        >
-          <span class="material-icons">
-            {revealRotatedKey ? 'visibility_off' : 'visibility'}
-          </span>
-        </button>
-      </div>
-      <p class="key-warning" role="status">
-        Copy this key now. Flasharr stores only its cryptographic hash and cannot display it again.
-        Query-string <code>?apikey=</code> parameters are rejected by M10 security policy.
-      </p>
-      <div class="general-form-actions">
-        <Button
-          variant="secondary"
-          size="sm"
-          icon={copiedRotatedKey ? 'check' : 'content_copy'}
-          onclick={copyRotatedApiKey}
-        >
-          {copiedRotatedKey ? 'Copied' : 'Copy API Key'}
-        </Button>
-        <Button variant="primary" size="sm" onclick={closeApiKeyModal}>Done</Button>
-      </div>
-    {:else}
-      <p class="modal-body-copy">
-        Current key status:
-        <strong>{apiKeySet ? 'Configured (hashed in secret store)' : 'Not configured'}</strong>.
-        Rotating generates a fresh cryptographic token and immediately revokes the previous key for
-        all header-authenticated clients.
-      </p>
-      {#if apiKeyError}
-        <p class="general-error" role="alert">{apiKeyError}</p>
-      {/if}
-      <div class="general-form-actions">
-        <Button variant="ghost" size="sm" disabled={rotatingApiKey} onclick={closeApiKeyModal}>
-          Cancel
-        </Button>
-        <Button
-          variant="primary"
-          size="sm"
-          icon="autorenew"
-          loading={rotatingApiKey}
-          disabled={rotatingApiKey}
-          onclick={handleRotateApiKey}
-        >
-          Rotate &amp; Reveal Key
-        </Button>
-      </div>
-    {/if}
-  </div>
-</Modal>
+  onRotate={handleRotateApiKey}
+  onCopy={copyRotatedApiKey}
+/>
 
 <!-- Change Password Modal -->
 <Modal
@@ -915,10 +829,12 @@
     <div class="general-input">
       <input
         id="general-provider-key"
+        class="mono-key-input"
         type={showProviderKey ? 'text' : 'password'}
         bind:value={providerKeyInput}
         placeholder="Paste a replacement key"
         autocomplete="off"
+        spellcheck="false"
       />
       <button
         type="button"
@@ -980,9 +896,25 @@
     min-width: 0;
     min-height: 0;
     flex-direction: column;
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 26%, var(--cui-glass-border));
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 24%, var(--cui-glass-border));
     background: var(--cui-glass);
     box-shadow: var(--cui-shadow-glass);
+  }
+
+  .bento-general :global(.bento-head) {
+    border-left: none;
+    background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--cui-primary) 10%, transparent),
+      transparent 75%
+    );
+  }
+
+  .bento-general .bento-head h2 {
+    margin: 0;
+    color: var(--cui-text-primary);
+    font: 800 0.76rem/1.2 var(--cui-font-heading);
+    letter-spacing: 0.1em;
   }
 
   .bento-wide {
@@ -1033,10 +965,10 @@
     inset: 0;
     pointer-events: none;
     background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
-    background-size: 10px 10px;
-    opacity: 0.14;
-    mask-image: linear-gradient(to left, black 0%, transparent 55%);
-    -webkit-mask-image: linear-gradient(to left, black 0%, transparent 55%);
+    background-size: 8px 8px;
+    opacity: 0.035;
+    mask-image: linear-gradient(to left, var(--cui-surface-0) 0%, transparent 55%);
+    -webkit-mask-image: linear-gradient(to left, var(--cui-surface-0) 0%, transparent 55%);
   }
 
   .identity-cluster {
@@ -1095,8 +1027,6 @@
   .status-alert code,
   .telemetry-val code,
   .cidr-empty code,
-  .modal-sub code,
-  .key-warning code,
   .runtime-grid code {
     padding: 0.1rem 0.35rem;
     border: 1px solid var(--cui-glass-border);
@@ -1520,6 +1450,8 @@
 
   .general-modal-head {
     display: flex;
+    flex: 1;
+    width: 100%;
     align-items: center;
     justify-content: space-between;
     gap: var(--cui-space-md);
@@ -1536,17 +1468,6 @@
     margin: var(--cui-space-xxs) 0 0;
     color: var(--cui-text-secondary);
     font-size: var(--cui-text-xs);
-  }
-
-  .modal-body-copy {
-    margin: 0;
-    color: var(--cui-text-secondary);
-    font-size: 0.82rem;
-    line-height: 1.5;
-  }
-
-  .modal-body-copy strong {
-    color: var(--cui-text-primary);
   }
 
   .close-btn {
@@ -1594,10 +1515,6 @@
     box-shadow: 0 0 0 2px color-mix(in srgb, var(--cui-primary) 18%, transparent);
   }
 
-  .key-reveal-box {
-    border-color: color-mix(in srgb, var(--cui-primary) 42%, var(--cui-glass-border));
-  }
-
   .general-input input {
     flex: 1;
     min-width: 0;
@@ -1634,16 +1551,6 @@
 
   .general-input .material-icons {
     font-size: 1rem;
-  }
-
-  .key-warning {
-    margin: 0;
-    padding: var(--cui-space-xs) var(--cui-space-sm);
-    border: 1px solid color-mix(in srgb, var(--cui-gold) 36%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-gold) 8%, var(--cui-surface-1));
-    color: var(--cui-text-primary);
-    font-size: 0.76rem;
-    line-height: 1.45;
   }
 
   .general-form-actions {

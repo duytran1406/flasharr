@@ -114,16 +114,18 @@
   .core-text .v {
     font-size: 2rem;
     font-weight: 900;
-    color: var(--text-primary);
-    font-family: var(--font-mono, monospace);
+    color: var(--cui-text-primary);
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
     line-height: 1;
+    text-shadow: 0 0 8px color-mix(in srgb, var(--cui-primary) 45%, transparent);
   }
 
   .core-text .u {
     font-size: 0.8rem;
     font-weight: 700;
-    color: var(--text-muted);
-    font-family: var(--font-mono, monospace);
+    color: var(--cui-text-tertiary);
+    font-family: var(--cui-font-mono);
   }
 
   .telemetry-label {
@@ -142,7 +144,7 @@
     gap: 1.25rem;
     background: var(--cui-surface-hover);
     padding: 0.5rem 1rem;
-    border-radius: 6px;
+    border-radius: var(--cui-radius-sm);
     border: 1px solid var(--cui-glass-border);
   }
 
@@ -163,8 +165,9 @@
   .sub-item .v {
     font-size: 0.8rem;
     font-weight: 700;
-    color: var(--text-primary);
-    font-family: var(--font-mono, monospace);
+    color: var(--cui-text-primary);
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
   }
 
   .sub-item .v small {

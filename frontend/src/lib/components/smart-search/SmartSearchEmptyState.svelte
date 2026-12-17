@@ -1,16 +1,18 @@
 <script lang="ts">
+  import type { SmartSearchResponseLike } from './resultUtils';
+
   interface Props {
-    results?: any;
+    results?: SmartSearchResponseLike | null;
   }
 
   let { results = null }: Props = $props();
 
   /** Torrent-side providers that did not answer cleanly, e.g. "Prowlarr: timeout". */
   const sourceIssues = $derived(
-    ["torrent", "torbox"].flatMap((key) => {
+    (['torrent', 'torbox'] as const).flatMap((key) => {
       const status = results?.sources?.[key];
-      return status && status.state !== "ok"
-        ? [`${key === "torrent" ? "Prowlarr" : "TorBox"}: ${status.message || status.state}`]
+      return status && typeof status === 'object' && status.state !== 'ok'
+        ? [`${key === 'torrent' ? 'Prowlarr' : 'TorBox'}: ${status.message || status.state}`]
         : [];
     }),
   );
@@ -21,7 +23,7 @@
   <p>No high-quality matches found.</p>
   <span class="hint">Try another source tab, broader title, or manual add.</span>
   {#if sourceIssues.length > 0}
-    <span class="source-status">{sourceIssues.join(" · ")}</span>
+    <span class="source-status">{sourceIssues.join(' · ')}</span>
   {/if}
 </div>
 
@@ -47,7 +49,8 @@
   }
 
   .source-status {
-    color: #ffb84dd9;
-    font-size: .72rem;
+    color: var(--cui-gold);
+    font-family: var(--cui-font-mono);
+    font-size: 0.72rem;
   }
 </style>

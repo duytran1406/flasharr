@@ -108,9 +108,7 @@
   style={cardHeight ? `--card-h: ${cardHeight};` : undefined}
 >
   {#if title}
-    <h2
-      class="px-[var(--screen-margin)] text-lg font-bold tracking-tight text-white/90 font-heading"
-    >
+    <h2 class="shelf-title font-heading">
       {title}
     </h2>
   {/if}
@@ -159,8 +157,15 @@
 
 <style>
   .row-wrapper {
-    width: 100vw;
+    width: 100%;
     max-width: 100%;
+  }
+
+  .shelf-title {
+    padding: 0 var(--cui-screen-margin);
+    font-size: var(--cui-text-lg);
+    font-weight: 700;
+    color: var(--cui-text-primary);
   }
 
   .row-wrapper:hover {
@@ -230,25 +235,25 @@
     font-size: calc(var(--card-h) * 0.784);
     line-height: 0.69;
     font-weight: 250;
-    font-family: "Zen Dots", sans-serif;
+    font-family: var(--cui-font-display);
     color: transparent;
-    -webkit-text-stroke: 3px #595959;
+    -webkit-text-stroke: 3px var(--cui-text-tertiary);
     letter-spacing: 0.05em;
     margin-right: calc(var(--card-h) * -0.2);
     z-index: 0;
     user-select: none;
     pointer-events: none;
-    transition: all 0.4s var(--ease-netflix);
+    transition: all 0.4s var(--cui-ease-netflix);
     overflow: visible;
   }
 
   .card-slot:hover .top10-number {
-    color: #fff;
+    color: var(--cui-text-primary);
     -webkit-text-stroke: 0px transparent;
     text-shadow:
-      0 0 15px rgba(0, 243, 255, 0.8),
-      0 0 30px rgba(0, 243, 255, 0.5),
-      0 0 50px rgba(0, 243, 255, 0.2);
+      0 0 15px color-mix(in srgb, var(--cui-primary) 80%, transparent),
+      0 0 30px color-mix(in srgb, var(--cui-primary) 50%, transparent),
+      0 0 50px color-mix(in srgb, var(--cui-primary) 20%, transparent);
     transform: translateX(-5px) scale(1.02);
   }
 
@@ -264,7 +269,7 @@
   @media (max-width: 768px) {
     .top10-number {
       margin-right: calc(var(--card-h) * -0.2);
-      -webkit-text-stroke: 2px #595959;
+      -webkit-text-stroke: 2px var(--cui-text-tertiary);
     }
 
     .top10-slot {

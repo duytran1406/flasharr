@@ -1,7 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import { page } from '$app/stores';
   import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
+  import { pageHeader } from '$lib/stores/pageHeader.svelte';
   import {
     downloadStore,
     type DownloadState,
@@ -53,12 +56,18 @@
   let sourceFilter = $state<SourceFilter>('ALL');
   let mediaTypeFilter = $state<'all' | 'movie' | 'tv' | 'unknown'>('all');
   let queueSort = $state('');
-  let selectedIds = $state(new Set<string>()); // reserved for multi-select (unused)
 
   // Columns (Filename is always visible)
-  let visibleColumns = $state(
-    new Set(['Filename', 'Source', 'Status', 'Size', 'Progress', 'Speed', 'ETA', 'Date added']),
-  );
+  let visibleColumns = new SvelteSet([
+    'Filename',
+    'Source',
+    'Status',
+    'Size',
+    'Progress',
+    'Speed',
+    'ETA',
+    'Date added',
+  ]);
   let isStatusDropdownOpen = $state(false);
   let isSourceDropdownOpen = $state(false);
 
@@ -81,8 +90,6 @@
   // Context menus
   let contextMenuId = $state<string | null>(null);
   let contextMenuPos = $state<ContextMenuPosition>({ x: 0, y: 0 });
-  let torrentContextMenuId = $state<string | null>(null);
-  let torrentContextMenuPos = $state<ContextMenuPosition>({ x: 0, y: 0 });
   let batchContextMenuId = $state<string | null>(null);
   let batchContextMenuPos = $state<ContextMenuPosition>({ x: 0, y: 0 });
 
@@ -117,9 +124,13 @@
       },
     ),
   );
-  let mediaRecordCount = $derived(buildMediaQueueTree(mediaGroups.map((group) => pickCurrentQueueItem(group.items))).length);
+  let mediaRecordCount = $derived(
+    buildMediaQueueTree(mediaGroups.map((group) => pickCurrentQueueItem(group.items))).length,
+  );
 
-  let batchGroups = $derived(buildBatchGroups(downloadStore.batchList, downloadStore.batchItems, sourceFilter));
+  let batchGroups = $derived(
+    buildBatchGroups(downloadStore.batchList, downloadStore.batchItems, sourceFilter),
+  );
   let filteredBatches = $derived(filterBatchGroups(batchGroups.groups, searchQuery, statusFilter));
   let filteredDownloads = $derived(
     filterStandaloneDownloads(
@@ -134,7 +145,10 @@
     buildDisplayRows(downloadStore.displayRows, filteredBatches, filteredDownloads),
   );
   /** Standalone tasks plus every loaded batch item (context menu lookup). */
-  let allDownloads = $derived([...downloadStore.downloadList, ...Array.from(downloadStore.batchItems.values()).flat()]);
+  let allDownloads = $derived([
+    ...downloadStore.downloadList,
+    ...Array.from(downloadStore.batchItems.values()).flat(),
+  ]);
 
   // Flash rows that just transitioned to COMPLETED
   $effect(() => {
@@ -151,6 +165,7 @@
   });
 
   onMount(() => {
+    pageHeader.set({ kind: 'title', icon: 'download', title: 'Downloads' });
     ensureRealtimeStatusSync();
     downloadStore.initWebSocket();
     const storedStatus = downloadStore.pagination.statusFilter;
@@ -169,7 +184,9 @@
         if (!taskId || !downloadStore.downloadList.some((task) => task.id === taskId)) return;
         selectedRowId = taskId;
         requestAnimationFrame(() =>
-          document.querySelector(`[data-download-id="${CSS.escape(taskId)}"]`)?.scrollIntoView({ block: 'center' }),
+          document
+            .querySelector(`[data-download-id="${CSS.escape(taskId)}"]`)
+            ?.scrollIntoView({ block: 'center' }),
         );
       })
       .catch((err) => console.error('[Downloads] Failed to refresh on mount:', err));
@@ -188,7 +205,8 @@
       const url = new URL($page.url);
       if (next === 'ALL') url.searchParams.delete('source');
       else url.searchParams.set('source', next);
-      goto(`${url.pathname}${url.search}`, { replaceState: true, noScroll: true });
+      // eslint-disable-next-line svelte/no-navigation-without-resolve -- preserving query string on resolved /downloads route
+      goto(`${resolve('/downloads')}${url.search}`, { replaceState: true, noScroll: true });
     }
     downloadStore.setSourceFilter(next === 'ALL' ? null : next);
   }
@@ -206,19 +224,9 @@
     if (p >= 1 && p <= totalPages) downloadStore.setPage(p);
   }
 
-  function clearFilters() {
-    searchQuery = '';
-    mediaTypeFilter = 'all';
-    queueSort = '';
-    applyStatusFilter('ALL');
-    applySourceFilter('ALL');
-  }
-
   function toggleColumn(column: string) {
-    const next = new Set(visibleColumns);
-    if (next.has(column)) next.delete(column);
-    else next.add(column);
-    visibleColumns = next;
+    if (visibleColumns.has(column)) visibleColumns.delete(column);
+    else visibleColumns.add(column);
   }
 
   function hideContextMenu() {
@@ -258,7 +266,8 @@
     try {
       if (action === 'delete') {
         const batch = filteredBatches.find((group) => group.batchId === batchId);
-        if (batch) deleteConfirmBatch = { batchId, batchName: batch.batchName, itemCount: batch.totalItems };
+        if (batch)
+          deleteConfirmBatch = { batchId, batchName: batch.batchName, itemCount: batch.totalItems };
         hideContextMenu();
         return;
       }
@@ -350,7 +359,9 @@
       expandedMobileBatches = new Set([...expandedMobileBatches].filter((id) => id !== batchId));
     } else {
       expandedMobileBatches = new Set([...expandedMobileBatches, batchId]);
-      await downloadStore.fetchBatchItems(batchId).catch((err) => console.error('Failed to load batch items:', err));
+      await downloadStore
+        .fetchBatchItems(batchId)
+        .catch((err) => console.error('Failed to load batch items:', err));
     }
   }
 
@@ -407,12 +418,14 @@
   });
 
   function isEditableTarget(target: EventTarget | null): boolean {
-    return !!(target as HTMLElement | null)?.closest('input, textarea, select, button, a, [contenteditable="true"]');
+    return !!(target as HTMLElement | null)?.closest(
+      'input, textarea, select, button, a, [contenteditable="true"]',
+    );
   }
 
   // Keyboard shortcuts on the standalone rows
   function handleKeyboard(e: KeyboardEvent) {
-    if (isEditableTarget(e.target)) return;
+    if (isEditableTarget(e.target) || document.querySelector('.modal-panel')) return;
     const list = filteredDownloads;
     if (!list.length) return;
     const index = selectedRowId ? list.findIndex((task) => task.id === selectedRowId) : -1;
@@ -431,8 +444,10 @@
         e.preventDefault();
         if (selectedRowId) {
           const task = list.find((t) => t.id === selectedRowId);
-          if (task?.state === 'DOWNLOADING' || task?.state === 'STARTING') handleAction('pause', selectedRowId);
-          else if (task?.state === 'PAUSED' || task?.state === 'QUEUED') handleAction('resume', selectedRowId);
+          if (task?.state === 'DOWNLOADING' || task?.state === 'STARTING')
+            handleAction('pause', selectedRowId);
+          else if (task?.state === 'PAUSED' || task?.state === 'QUEUED')
+            handleAction('resume', selectedRowId);
         }
         break;
       }
@@ -503,22 +518,24 @@
   }
 </script>
 
-<svelte:head>
-  <title>Downloads - Flasharr</title>
-</svelte:head>
-
-<div
-  class="downloads-container"
-  role="region"
-  aria-label="Downloads queue"
+<svelte:window
   onclick={hideContextMenu}
   onkeydown={(e) => {
     handleKeyboard(e);
     if (e.key === 'Escape') hideContextMenu();
   }}
->
-  <span class="sr-only" role="status" aria-live="polite" aria-label={`${mediaRecordCount} top-level media records`}
-    >{mediaRecordCount} media</span
+/>
+
+<svelte:head>
+  <title>Downloads - Flasharr</title>
+</svelte:head>
+
+<div class="downloads-container" role="region" aria-label="Downloads queue">
+  <span
+    class="sr-only"
+    role="status"
+    aria-live="polite"
+    aria-label={`${mediaRecordCount} top-level media records`}>{mediaRecordCount} media</span
   >
   <div class="section-box bento-card">
     <DownloadsToolbar
@@ -531,16 +548,6 @@
       onResumeAll={resumeAll}
       onPauseAll={pauseAll}
       onRefresh={() => downloadStore.fetchAll()}
-      {sourceFilter}
-      {statusFilter}
-      mediaTypeFilter={mediaTypeFilter}
-      sort={queueSort}
-      loadedCount={downloadStore.downloadList.length}
-      onSourceFilter={applySourceFilter}
-      onStatusFilter={applyStatusFilter}
-      onMediaTypeFilter={(mediaType) => (mediaTypeFilter = mediaType as typeof mediaTypeFilter)}
-      onSort={(sort) => (queueSort = sort)}
-      onClear={clearFilters}
       {visibleColumns}
       onToggleColumn={toggleColumn}
       bind:searchQuery
@@ -590,7 +597,8 @@
         onToggleMobileCard={toggleMobileCard}
         onToggleMobileBatch={toggleMobileBatch}
         onStartCardLongPress={(e, id) => startLongPress(e, (me) => showContextMenu(me, id))}
-        onStartBatchLongPress={(e, batchId) => startLongPress(e, (me) => showBatchContextMenu(me, batchId))}
+        onStartBatchLongPress={(e, batchId) =>
+          startLongPress(e, (me) => showBatchContextMenu(me, batchId))}
         onMoveLongPress={moveLongPress}
         onCancelLongPress={cancelLongPress}
         onAction={handleAction}
@@ -645,7 +653,6 @@
   {deleteConfirmBatch}
   {detailsTask}
   {detailsBatch}
-  selectedCount={0}
   onHideDeleteConfirm={() => (deleteConfirmTask = null)}
   onHideBatchDeleteConfirm={() => (deleteConfirmBatch = null)}
   onHideTaskDetails={() => (detailsTask = null)}
@@ -658,71 +665,71 @@
 
 <style>
   .downloads-container {
-    padding:24px;
-    height:100%;
-    box-sizing:border-box;
-    display:flex;
-    flex-direction:column;
-    overflow:hidden;
+    padding: 24px;
+    height: 100%;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
   }
   .sr-only {
-    position:absolute;
-    width:1px;
-    height:1px;
-    padding:0;
-    margin:-1px;
-    overflow:hidden;
-    clip:rect(0,0,0,0);
-    white-space:nowrap;
-    border:0;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
   }
   .downloads-error {
-    margin-top:.75rem;
-    padding:.85rem 1rem;
-    border:1px solid var(--cui-danger);
-    border-radius:var(--cui-radius-md);
-    background:#ff525214;
-    color:var(--cui-danger);
-    font-size:.8rem;
+    margin-top: 0.75rem;
+    padding: 0.85rem 1rem;
+    border: 1px solid color-mix(in srgb, var(--cui-danger) 40%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-md);
+    background: color-mix(in srgb, var(--cui-danger) 8%, transparent);
+    color: var(--cui-danger);
+    font-size: 0.8rem;
   }
   .section-box {
-    background:var(--cui-glass);
-    border:1px solid var(--cui-glass-border);
-    border-radius:var(--cui-radius-lg);
-    padding:0;
-    overflow:hidden;
-    display:flex;
-    flex-direction:column;
-    flex:1;
-    min-height:0;
+    background: var(--cui-glass);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-lg);
+    padding: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
   }
   .downloads-content {
-    flex:1;
-    overflow:hidden;
-    display:flex;
-    flex-direction:column;
-    min-height:0;
+    flex: 1;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
   }
-  @media(max-width:768px) {
+  @media (max-width: 768px) {
     .downloads-container {
-      padding:1rem 1rem max(1rem,env(safe-area-inset-bottom,0px));
-      height:auto;
+      padding: 1rem 1rem max(1rem, env(safe-area-inset-bottom, 0px));
+      height: auto;
     }
     .downloads-content {
-      display:flex;
-      flex-direction:column;
+      display: flex;
+      flex-direction: column;
     }
     .section-box {
-      display:flex;
+      display: flex;
     }
   }
-  @media(prefers-reduced-motion:reduce) {
+  @media (prefers-reduced-motion: reduce) {
     .downloads-container :global(*),
     .downloads-container :global(*:before),
     .downloads-container :global(*:after) {
-      animation:none!important;
-      transition:none!important;
-      scroll-behavior:auto!important;
+      animation: none !important;
+      transition: none !important;
+      scroll-behavior: auto !important;
     }
   }
 </style>

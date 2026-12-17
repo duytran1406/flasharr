@@ -1,27 +1,30 @@
+<!-- Lucian UX/UI Prompt #092 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#092 -->
 <script lang="ts">
-  import { onMount } from "svelte";
-  import { page } from "$app/stores";
+  import { onMount } from 'svelte';
+  import { page } from '$app/stores';
+  import { pageHeader } from '$lib/stores/pageHeader.svelte';
   import DiscoverFilterBar, {
     type DiscoverMediaType,
     type UnifiedGenre,
-  } from "$lib/components/DiscoverFilterBar.svelte";
+  } from '$lib/components/DiscoverFilterBar.svelte';
   import DiscoverResultsGrid, {
     type DiscoverBadge,
+    type DiscoverFilterSuggestion,
     type DiscoverItem,
     type DiscoverStatusType,
     type PoolSlot,
-  } from "$lib/components/discover/DiscoverResultsGrid.svelte";
-  import type { TMDBMovie, TMDBTVShow } from "$lib/types/tmdb";
-  import type { DiscoveryItemDto } from "$lib/api/generated/DiscoveryItemDto";
-  import { fetchAllMovies, type RadarrMovie } from "$lib/stores/arr";
-  import { onDownloadEvent } from "$lib/stores/downloads.svelte";
-  import { get } from "$lib/api/client";
-  import { ApiError } from "$lib/api/errors";
-  import type { DiscoveryPageDto } from "$lib/api/generated/DiscoveryPageDto";
+  } from '$lib/components/discover/DiscoverResultsGrid.svelte';
+  import type { TMDBMovie, TMDBTVShow } from '$lib/types/tmdb';
+  import type { DiscoveryItemDto } from '$lib/api/generated/DiscoveryItemDto';
+  import { fetchAllMovies, type RadarrMovie } from '$lib/stores/arr';
+  import { onDownloadEvent } from '$lib/stores/downloads.svelte';
+  import { get } from '$lib/api/client';
+  import { ApiError } from '$lib/api/errors';
+  import type { DiscoveryPageDto } from '$lib/api/generated/DiscoveryPageDto';
 
   // ============= CONFIGURATION =============
   const ITEMS_PER_PAGE = 20; // TMDB returns 20 per page
-  const POOL_SIZE = 1000;    // Pre-create 1000 slots for extensive scrolling
+  const POOL_SIZE = 1000; // Pre-create 1000 slots for extensive scrolling
 
   // ============= LIBRARY STATE (status badges on cards) =============
   let libraryMovies = $state<RadarrMovie[]>([]);
@@ -40,11 +43,11 @@
   }
 
   // ============= FILTER STATE =============
-  let mediaType = $state<DiscoverMediaType>("movie");
-  let sortBy = $state("popularity.desc");
-  let searchQuery = $state("");
-  let fromYear = $state("");
-  let toYear = $state("");
+  let mediaType = $state<DiscoverMediaType>('movie');
+  let sortBy = $state('popularity.desc');
+  let searchQuery = $state('');
+  let fromYear = $state('');
+  let toYear = $state('');
   let selectedGenres = $state<UnifiedGenre[]>([]);
   let minRating = $state(0);
   let maxRating = $state(10);
@@ -56,15 +59,15 @@
   // Resolve genre IDs synchronously so a fetch right after a toggle sees the new selection
   function resolveGenreIds(genres: UnifiedGenre[], type: DiscoverMediaType): number[] {
     return genres
-      .map((g) => (type === "movie" ? g.movieId : g.tvId))
+      .map((g) => (type === 'movie' ? g.movieId : g.tvId))
       .filter((id): id is number => id !== null);
   }
 
   function hasActiveFilters(): boolean {
     return (
       selectedGenres.length > 0 ||
-      fromYear !== "" ||
-      toYear !== "" ||
+      fromYear !== '' ||
+      toYear !== '' ||
       minRating > 0 ||
       maxRating < 10
     );
@@ -77,8 +80,8 @@
       title: item.title,
       poster_path: item.poster_path ?? undefined,
       backdrop_path: item.backdrop_path ?? undefined,
-      overview: item.overview ?? "",
-      release_date: item.release_date ?? "",
+      overview: item.overview ?? '',
+      release_date: item.release_date ?? '',
       vote_average: item.vote_average ?? 0,
       genre_ids: item.genre_ids,
     } as TMDBMovie;
@@ -90,8 +93,8 @@
       name: item.title,
       poster_path: item.poster_path ?? undefined,
       backdrop_path: item.backdrop_path ?? undefined,
-      overview: item.overview ?? "",
-      first_air_date: item.release_date ?? "",
+      overview: item.overview ?? '',
+      first_air_date: item.release_date ?? '',
       vote_average: item.vote_average ?? 0,
       genre_ids: item.genre_ids,
     } as TMDBTVShow;
@@ -103,7 +106,7 @@
       slotId: i,
       visible: false,
       data: null,
-    }))
+    })),
   );
 
   let nextPoolIndex = 0;
@@ -166,9 +169,9 @@
     }
 
     try {
-      let url = "";
+      let url = '';
 
-      if (requestSort === "popular_today" && !hasActiveFilters()) {
+      if (requestSort === 'popular_today' && !hasActiveFilters()) {
         url = `/api/discovery/popular?kind=${requestType}&page=${requestPage}`;
       } else if (requestQuery.trim()) {
         const q = encodeURIComponent(requestQuery);
@@ -176,14 +179,13 @@
       } else {
         // v2 discover takes a named list, not sort_by
         const list =
-          requestSort === "vote_average.desc"
-            ? "top_rated"
-            : requestSort === "release_date.desc"
-              ? "upcoming"
-              : "popular";
+          requestSort === 'vote_average.desc'
+            ? 'top_rated'
+            : requestSort === 'release_date.desc'
+              ? 'upcoming'
+              : 'popular';
         url = `/api/discovery/discover?kind=${requestType}&page=${requestPage}&list=${list}`;
-        if (requestGenres.length > 0)
-          url += `&genres=${requestGenres.join(",")}`;
+        if (requestGenres.length > 0) url += `&genres=${requestGenres.join(',')}`;
         if (requestFromYear) url += `&year=${requestFromYear}`;
       }
 
@@ -204,7 +206,7 @@
 
       let newItems: DiscoverItem[] = Array.isArray(data.items)
         ? data.items.map((item: DiscoveryItemDto) =>
-            requestType === "movie" ? discoveryItemToMovie(item) : discoveryItemToShow(item),
+            requestType === 'movie' ? discoveryItemToMovie(item) : discoveryItemToShow(item),
           )
         : [];
 
@@ -215,12 +217,13 @@
         newItems = newItems.filter((i) => (i.vote_average || 0) <= requestMaxRating);
       if (requestGenres.length > 0)
         newItems = newItems.filter((i) =>
-          (i as any).genre_ids?.some((id: number) => requestGenres.includes(id))
+          (i as { genre_ids?: number[] }).genre_ids?.some((id: number) =>
+            requestGenres.includes(id),
+          ),
         );
       if (requestFromYear || requestToYear) {
         newItems = newItems.filter((i) => {
-          const dateStr =
-            (i as TMDBMovie).release_date || (i as TMDBTVShow).first_air_date;
+          const dateStr = (i as TMDBMovie).release_date || (i as TMDBTVShow).first_air_date;
           if (!dateStr) return !requestFromYear;
           const year = new Date(dateStr).getFullYear();
           if (requestFromYear && year < parseInt(requestFromYear)) return false;
@@ -235,13 +238,13 @@
       error = null;
       discoveryUnavailable = false;
     } catch (err) {
-      if (!(err instanceof Error && err.name === "AbortError")) {
-        discoveryUnavailable = err instanceof ApiError && err.code === "unavailable";
+      if (!(err instanceof Error && err.name === 'AbortError')) {
+        discoveryUnavailable = err instanceof ApiError && err.code === 'unavailable';
         error = discoveryUnavailable
           ? null
           : err instanceof Error
             ? err.message
-            : "Failed to load content";
+            : 'Failed to load content';
         hasMore = false;
       }
     } finally {
@@ -266,7 +269,7 @@
   // ============= FILTER CALLBACKS (passed to DiscoverFilterBar) =============
   function handleMediaTypeChange(type: DiscoverMediaType) {
     // The discover page has no collection tab
-    if (type === "collections") return;
+    if (type === 'collections') return;
     mediaType = type;
     fetchDiscoverData(true);
   }
@@ -302,77 +305,132 @@
 
   function handleClearAll() {
     selectedGenres = [];
-    fromYear = "";
-    toYear = "";
+    fromYear = '';
+    toYear = '';
     minRating = 0;
     maxRating = 10;
-    searchQuery = "";
+    searchQuery = '';
     fetchDiscoverData(true);
   }
+
+  const filterSuggestions = $derived.by<DiscoverFilterSuggestion[]>(() => {
+    const suggestions: DiscoverFilterSuggestion[] = [];
+    for (const genre of selectedGenres.slice(0, 3)) {
+      suggestions.push({
+        id: `genre-${genre.name}`,
+        strikeLabel: genre.name,
+        actionLabel: 'Remove genre filter',
+        onApply: () => handleGenreToggle(genre),
+      });
+    }
+    if (fromYear !== '' || toYear !== '') {
+      suggestions.push({
+        id: 'year-range',
+        strikeLabel: `${fromYear || '1900'}-${toYear || 'Now'}`,
+        actionLabel: 'Remove year range',
+        onApply: () => {
+          fromYear = '';
+          toYear = '';
+          handleYearChange();
+        },
+      });
+    }
+    if (minRating > 0 || maxRating < 10) {
+      const ratingText =
+        minRating > 0 && maxRating < 10
+          ? `Rating ${minRating.toFixed(1)}-${maxRating.toFixed(1)}`
+          : minRating > 0
+            ? `Rating >= ${minRating.toFixed(1)}`
+            : `Rating <= ${maxRating.toFixed(1)}`;
+      suggestions.push({
+        id: 'rating-range',
+        strikeLabel: ratingText,
+        actionLabel: 'Relax rating filter',
+        onApply: () => {
+          minRating = 0;
+          maxRating = 10;
+          handleRatingChange();
+        },
+      });
+    }
+    if (searchQuery.trim() !== '') {
+      suggestions.push({
+        id: 'search-query',
+        strikeLabel: `"${searchQuery.trim()}"`,
+        actionLabel: 'Clear title search',
+        onApply: () => {
+          searchQuery = '';
+          fetchDiscoverData(true);
+        },
+      });
+    }
+    return suggestions;
+  });
 
   // ============= HELPERS =============
   function getBadge(item: DiscoverItem): DiscoverBadge | null {
     const rating = item.vote_average || 0;
     const year =
-      "release_date" in item
-        ? parseInt(item.release_date?.substring(0, 4) || "0")
-        : parseInt(item.first_air_date?.substring(0, 4) || "0");
+      'release_date' in item
+        ? parseInt(item.release_date?.substring(0, 4) || '0')
+        : parseInt(item.first_air_date?.substring(0, 4) || '0');
 
-    if (rating >= 8.5) return { text: "TOP RATED", variant: "warning" };
+    if (rating >= 8.5) return { text: 'TOP RATED', variant: 'warning' };
     const now = new Date().getFullYear();
-    if (year && year <= now - 30) return { text: "CLASSIC", variant: "primary" };
+    if (year && year <= now - 30) return { text: 'CLASSIC', variant: 'primary' };
     return null;
   }
 
   function getTitle(item: DiscoverItem): string {
-    return "title" in item ? item.title : item.name;
+    return 'title' in item ? item.title : item.name;
   }
 
   function getStatusType(item: DiscoverItem): DiscoverStatusType {
     const tmdbId = Number(item.id);
-    if (downloadingTmdbIds.has(tmdbId)) return "purple";
+    if (downloadingTmdbIds.has(tmdbId)) return 'purple';
 
     const libraryItem = libraryByTmdbId().get(tmdbId);
-    if (!libraryItem) return "gray";
+    if (!libraryItem) return 'gray';
 
-    const releaseDate = "release_date" in item ? item.release_date : item.first_air_date;
+    const releaseDate = 'release_date' in item ? item.release_date : item.first_air_date;
     const unreleased = releaseDate ? new Date(releaseDate).getTime() > Date.now() : false;
     const monitored = libraryItem.monitored === true;
     const hasFile = libraryItem.hasFile === true;
 
-    if (monitored && unreleased) return "blue";
-    if (!hasFile && !monitored) return "yellow";
-    if (!hasFile && monitored) return "red";
-    if (hasFile && monitored) return "green";
-    return "yellow";
+    if (monitored && unreleased) return 'blue';
+    if (!hasFile && !monitored) return 'yellow';
+    if (!hasFile && monitored) return 'red';
+    if (hasFile && monitored) return 'green';
+    return 'yellow';
   }
 
   function getStatusLabel(item: DiscoverItem): string {
     const status = getStatusType(item);
-    if (status === "blue") return "MONITORED · UNRELEASED";
-    if (status === "yellow") return "MISSING · UNMONITORED";
-    if (status === "red") return "MISSING · MONITORED";
-    if (status === "green") return "DOWNLOADED · MONITORED";
-    if (status === "purple") return "DOWNLOADING";
-    return "NOT IN LIBRARY";
+    if (status === 'blue') return 'MONITORED · UNRELEASED';
+    if (status === 'yellow') return 'MISSING · UNMONITORED';
+    if (status === 'red') return 'MISSING · MONITORED';
+    if (status === 'green') return 'DOWNLOADED · MONITORED';
+    if (status === 'purple') return 'DOWNLOADING';
+    return 'NOT IN LIBRARY';
   }
 
   // /discover?search focuses the title search field
   $effect(() => {
-    if ($page.url.searchParams.has("search")) {
-      requestAnimationFrame(() => document.getElementById("filter-search")?.focus());
+    if ($page.url.searchParams.has('search')) {
+      requestAnimationFrame(() => document.getElementById('filter-search')?.focus());
     }
   });
 
   // ============= LIFECYCLE =============
   onMount(() => {
+    pageHeader.set({ kind: 'title', icon: 'explore', title: 'Discover' });
     loadLibrary();
 
-    const stopTaskUpdated = onDownloadEvent("TASK_UPDATED", (event) => {
-      const task = event.detail as any;
-      const tmdbId = Number(task?.tmdb_id ?? task?.tmdbId);
+    const stopTaskUpdated = onDownloadEvent('TASK_UPDATED', (event) => {
+      const task = (event.detail ?? {}) as unknown as Record<string, unknown>;
+      const tmdbId = Number(task.tmdb_id ?? task.tmdbId);
       if (!tmdbId) return;
-      if (String(task?.state || "").toUpperCase() === "COMPLETED") {
+      if (String(task.state || '').toUpperCase() === 'COMPLETED') {
         downloadingTmdbIds = new Set([...downloadingTmdbIds].filter((id) => id !== tmdbId));
         loadLibrary();
       } else {
@@ -380,9 +438,9 @@
       }
     });
 
-    const stopTaskCompleted = onDownloadEvent("TASK_COMPLETED", (event) => {
-      const task = event.detail as any;
-      const tmdbId = Number(task?.tmdb_id ?? task?.tmdbId);
+    const stopTaskCompleted = onDownloadEvent('TASK_COMPLETED', (event) => {
+      const task = (event.detail ?? {}) as unknown as Record<string, unknown>;
+      const tmdbId = Number(task.tmdb_id ?? task.tmdbId);
       if (!tmdbId) return;
       downloadingTmdbIds = new Set([...downloadingTmdbIds].filter((id) => id !== tmdbId));
       loadLibrary();
@@ -404,7 +462,6 @@
 </svelte:head>
 
 <div class="discover-page">
-
   <!-- ── Inline Filter Bar (replaces drawer sidebar) ─────────────────── -->
   <DiscoverFilterBar
     onMediaTypeChange={handleMediaTypeChange}
@@ -427,11 +484,7 @@
   />
 
   <!-- ── Scrollable Grid ─────────────────────────────────────────────── -->
-  <div
-    class="discover-scroll-container"
-    bind:this={scrollContainer}
-    onscroll={handleScroll}
-  >
+  <div class="discover-scroll-container" bind:this={scrollContainer} onscroll={handleScroll}>
     <DiscoverResultsGrid
       {pool}
       {loading}
@@ -439,6 +492,7 @@
       unavailable={discoveryUnavailable}
       {hasMore}
       {mediaType}
+      {filterSuggestions}
       {getTitle}
       {getBadge}
       {getStatusType}

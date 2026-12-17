@@ -5,7 +5,7 @@
   import { beforeNavigate, afterNavigate, goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { onMount, onDestroy } from 'svelte';
-  import { animate, animeStagger } from '$lib/animations';
+  import { animate } from '$lib/animations';
   import { downloadStore, engineStats, formatSpeed } from '$lib/stores/downloads.svelte';
   import { systemStore } from '$lib/stores/system';
   import { theme } from '$lib/stores/theme';
@@ -18,6 +18,7 @@
   import AuthGate from '$lib/components/AuthGate.svelte';
   import AppSidebar from '$lib/components/layout/AppSidebar.svelte';
   import AppViewport from '$lib/components/layout/AppViewport.svelte';
+  import { LIBRARY_OPS_ITEMS, NAV_ITEMS, viewNameFor } from '$lib/components/layout/navigation';
   import MobileNav from '$lib/components/MobileNav.svelte';
   import AccountWarningModal from '$lib/components/AccountWarningModal.svelte';
   import AddDownloadModal from '$lib/components/AddDownloadModal.svelte';
@@ -52,60 +53,8 @@
   let drawerReturnFocus: HTMLElement | null = null;
   let mobileDrawer = $state(false);
 
-  const navItems = [
-    { href: '/', label: 'Dashboard', icon: 'dashboard', route: 'dashboard' },
-    {
-      href: '/discover',
-      label: 'Discover',
-      icon: 'movie_filter',
-      route: 'discover',
-    },
-    {
-      href: '/search',
-      label: 'Smart Search',
-      icon: 'search',
-      route: 'search',
-    },
-    {
-      href: '/library',
-      label: 'Library',
-      icon: 'video_library',
-      route: 'library',
-    },
-    {
-      href: '/arr/wanted',
-      label: 'Library Ops',
-      icon: 'tune',
-      route: 'arr',
-    },
-    {
-      href: '/calendar',
-      label: 'Calendar',
-      icon: 'calendar_month',
-      route: 'calendar',
-    },
-    {
-      href: '/downloads',
-      label: 'Downloads',
-      icon: 'cloud_download',
-      route: 'downloads',
-    },
-    {
-      href: '/settings',
-      label: 'Settings',
-      icon: 'settings_suggest',
-      route: 'settings',
-    },
-  ];
-
-  const libraryOpsItems = [
-    { href: '/arr/wanted', label: 'Wanted', icon: 'playlist_add_check' },
-    { href: '/arr/queue', label: 'Queue', icon: 'queue' },
-    { href: '/arr/history', label: 'History', icon: 'history' },
-    { href: '/arr/blocklist', label: 'Blocklist', icon: 'block' },
-    { href: '/arr/tasks', label: 'Tasks', icon: 'schedule' },
-    { href: '/arr/settings', label: 'Settings', icon: 'settings' },
-  ] as const;
+  const navItems = NAV_ITEMS;
+  const libraryOpsItems = LIBRARY_OPS_ITEMS;
 
   let showLibraryOpsNav = $derived(
     currentRoute === '/arr' ||
@@ -114,15 +63,7 @@
       currentRoute.startsWith('/library/'),
   );
 
-  // Compute data-view from route for CSS targeting
-  function getViewName(path: string): string {
-    if (path === '/') return 'dashboard';
-    if (path.startsWith('/tv/')) return 'media/tv';
-    if (path.startsWith('/movie/')) return 'media/movie';
-    if (path.startsWith('/collection/')) return 'collection/' + path.split('/')[2];
-    return path.split('/')[1] || 'dashboard';
-  }
-  let viewName = $derived(getViewName(currentRoute));
+  let viewName = $derived(viewNameFor(currentRoute));
 
   function isActive(href: string): boolean {
     if (href === '/') return currentRoute === '/';
@@ -270,21 +211,6 @@
     onDrawerQueryChange();
     drawerQuery.addEventListener('change', onDrawerQueryChange);
 
-    // Animate sidebar nav items with stagger
-    requestAnimationFrame(() => {
-      const navLinks = document.querySelectorAll<HTMLElement>('.nav-links .nav-item');
-      if (navLinks.length) {
-        navLinks.forEach((el) => (el.style.opacity = '0'));
-        animate(Array.from(navLinks), {
-          opacity: [0, 1],
-          translateX: [-20, 0],
-          duration: 400,
-          delay: animeStagger(50, { start: 300 }),
-          ease: 'outCubic',
-        });
-      }
-    });
-
     function handleKeydown(e: KeyboardEvent) {
       // Mobile drawer: Escape closes, Tab is trapped inside the drawer
       if (sidebarOpen && e.key === 'Escape') {
@@ -339,7 +265,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
   <link
-    href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap"
     rel="stylesheet"
   />
   <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet" />
@@ -442,6 +368,10 @@
     min-height: 100dvh;
     display: grid;
     place-items: center;
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
     color: var(--cui-text-secondary);
     background: var(--cui-surface-0);
   }
@@ -460,8 +390,10 @@
     gap: var(--cui-space-sm);
     padding: var(--cui-space-xs) var(--cui-space-lg);
     background: var(--cui-glass-heavy);
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
     border-bottom: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-md);
+    border-radius: 0;
     flex-shrink: 0;
     overflow: hidden;
   }
@@ -502,9 +434,16 @@
     gap: var(--cui-space-xxs);
     overflow-x: auto;
     max-width: 100%;
+    scrollbar-width: none;
+  }
+
+  .ops-subnav-links::-webkit-scrollbar {
+    display: none;
   }
 
   .ops-subnav-link {
+    position: relative;
+    z-index: 1;
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -524,28 +463,34 @@
     transition:
       color var(--cui-duration-fast) var(--cui-ease-standard),
       background var(--cui-duration-fast) var(--cui-ease-standard),
-      border-color var(--cui-duration-fast) var(--cui-ease-standard);
+      border-color var(--cui-duration-fast) var(--cui-ease-standard),
+      box-shadow var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
   .ops-subnav-link .material-icons {
     font-size: 0.95rem;
   }
 
-  .ops-subnav-link:hover,
+  .ops-subnav-link:hover {
+    color: var(--cui-text-primary);
+    background: var(--cui-surface-hover);
+    border-color: var(--cui-glass-border);
+  }
+
   .ops-subnav-link.active {
     color: var(--cui-primary);
     background: color-mix(in srgb, var(--cui-primary) 12%, transparent);
     border-color: var(--cui-glass-border-active);
-  }
-
-  .ops-subnav-link.active {
     box-shadow: var(--cui-glow-primary);
+    text-shadow: 0 0 8px color-mix(in srgb, var(--cui-primary) 50%, transparent);
   }
 
   .mobile-drawer-overlay {
     position: fixed;
     inset: 0;
-    background: color-mix(in srgb, var(--cui-surface-0) 75%, transparent);
+    background: color-mix(in srgb, var(--cui-surface-0) 78%, transparent);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
     z-index: var(--z-mobile-overlay, 999);
     display: none;
     border: none;

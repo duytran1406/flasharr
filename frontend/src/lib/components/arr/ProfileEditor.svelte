@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Badge, Button } from '@media-set/core-ui';
   import type { QualityProfileDto } from '$lib/api/generated/QualityProfileDto';
 
   interface Props {
@@ -49,22 +50,32 @@
 <section class="panel">
   <header>
     <h3>Quality Profiles</h3>
-    <button onclick={startNew}>Add profile</button>
+    <Button variant="primary" size="sm" icon="add" onclick={startNew}>Add Profile</Button>
   </header>
 
   {#if editingId !== null}
-    <form class="edit-form" onsubmit={(e) => { e.preventDefault(); submit(); }}>
+    <form
+      class="edit-form"
+      onsubmit={(e) => {
+        e.preventDefault();
+        submit();
+      }}
+    >
       <label>
-        Name
+        <span>Name</span>
         <input bind:value={draftName} placeholder="Profile name" />
       </label>
       <label>
-        Qualities (comma-separated)
-        <input bind:value={draftItems} placeholder="e.g. HDTV-720p, Bluray-1080p" />
+        <span>Qualities (comma-separated)</span>
+        <input
+          class="mono-input"
+          bind:value={draftItems}
+          placeholder="e.g. HDTV-720p, Bluray-1080p"
+        />
       </label>
       <div class="form-actions">
-        <button type="submit">Save</button>
-        <button type="button" onclick={cancel}>Cancel</button>
+        <Button type="submit" variant="primary" size="sm" icon="check">Save</Button>
+        <Button variant="ghost" size="sm" onclick={cancel}>Cancel</Button>
       </div>
     </form>
   {/if}
@@ -74,16 +85,31 @@
       <li>
         <div class="row-main">
           <strong>{profile.name}</strong>
-          <span class="items">{profile.items.join(', ')}</span>
+          <div class="quality-chips">
+            {#each profile.items as q (q)}
+              <Badge variant="quality" size="xs">{q}</Badge>
+            {:else}
+              <span class="muted">No qualities assigned</span>
+            {/each}
+          </div>
         </div>
         <div class="row-actions">
-          <button onclick={() => startEdit(profile)}>Edit</button>
-          <button class="danger" onclick={() => onRemove(profile.id)}>Remove</button>
+          <Button variant="ghost" size="sm" icon="edit" onclick={() => startEdit(profile)}>
+            Edit
+          </Button>
+          <Button
+            variant="danger"
+            size="sm"
+            icon="delete_outline"
+            onclick={() => onRemove(profile.id)}
+          >
+            Remove
+          </Button>
         </div>
       </li>
     {/each}
     {#if profiles.length === 0}
-      <li class="empty">No quality profiles.</li>
+      <li class="empty">No quality profiles configured.</li>
     {/if}
   </ul>
 </section>
@@ -92,22 +118,25 @@
   .panel {
     display: flex;
     flex-direction: column;
-    gap: 0.75rem;
+    gap: var(--cui-space-sm);
   }
   header {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--cui-space-xs);
   }
   h3 {
     margin: 0;
-    font-size: 1rem;
+    font-family: var(--cui-font-heading);
+    font-size: var(--cui-text-base);
     color: var(--cui-text-primary);
   }
   .edit-form {
     display: grid;
-    gap: 0.75rem;
-    padding: 0.75rem;
+    gap: var(--cui-space-sm);
+    padding: var(--cui-space-md);
     border: 1px solid var(--cui-glass-border);
     border-radius: var(--cui-radius-sm);
     background: var(--cui-glass-heavy);
@@ -115,22 +144,34 @@
   .edit-form label {
     display: flex;
     flex-direction: column;
-    gap: 0.3rem;
-    font-size: 0.78rem;
+    gap: var(--cui-space-xxs);
+  }
+  .edit-form label span {
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
+    font-weight: 700;
     color: var(--cui-text-secondary);
     text-transform: uppercase;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.08em;
   }
   .edit-form input {
     min-height: var(--cui-touch-min);
-    border: 1px solid var(--cui-input-border);
+    border: 1px solid var(--cui-glass-border);
     border-radius: var(--cui-radius-sm);
     background: var(--cui-input-bg);
     color: var(--cui-text-primary);
     padding: 0.55rem 0.75rem;
-    font: inherit;
-    text-transform: none;
-    letter-spacing: normal;
+    font-family: var(--cui-font-body);
+    font-size: var(--cui-text-sm);
+    transition: border-color var(--cui-duration-fast) var(--cui-ease-standard);
+  }
+  .edit-form input.mono-input {
+    font-family: var(--cui-font-mono);
+  }
+  .edit-form input:focus {
+    border-color: var(--cui-glass-border-active);
+    box-shadow: var(--cui-glow-primary);
+    outline: none;
   }
   ul {
     list-style: none;
@@ -138,56 +179,46 @@
     margin: 0;
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
+    gap: var(--cui-space-xs);
   }
   li {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 0.75rem;
-    padding: 0.6rem 0.75rem;
+    flex-wrap: wrap;
+    gap: var(--cui-space-sm);
+    padding: var(--cui-space-sm) var(--cui-space-md);
     border: 1px solid var(--cui-glass-border);
     border-radius: var(--cui-radius-sm);
-    background: var(--cui-glass-light);
+    background: var(--cui-glass);
+    color: var(--cui-text-primary);
   }
   li.empty {
     justify-content: center;
-    color: var(--cui-text-secondary);
-    font-style: italic;
+    color: var(--cui-text-tertiary);
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
   }
   .row-main {
     display: flex;
     flex-direction: column;
-    gap: 0.15rem;
+    gap: var(--cui-space-xs);
     min-width: 0;
   }
-  .items {
-    color: var(--cui-text-secondary);
-    font-size: 0.8rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .row-actions {
+  .quality-chips {
     display: flex;
-    gap: 0.35rem;
-    flex-shrink: 0;
+    flex-wrap: wrap;
+    gap: var(--cui-space-xxs);
   }
-  button {
-    min-height: var(--cui-touch-min);
-    padding: 0.25rem 0.6rem;
-    border: 1px solid var(--cui-input-border);
-    border-radius: var(--cui-radius-sm);
-    background: var(--cui-input-bg);
-    color: var(--cui-text-primary);
-    cursor: pointer;
-    font: inherit;
+  .muted {
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-tertiary);
   }
-  button.danger {
-    color: var(--cui-danger);
-  }
+  .row-actions,
   .form-actions {
     display: flex;
-    gap: 0.5rem;
+    gap: var(--cui-space-xs);
+    flex-shrink: 0;
   }
 </style>

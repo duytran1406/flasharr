@@ -1,3 +1,5 @@
+<!-- Lucian UX/UI Prompt #269 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#269 -->
+<!-- Lucian UX/UI Prompt #433 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#433 -->
 <script lang="ts">
   import { Button, Modal } from '@media-set/core-ui';
   import { libraryWrite } from '$lib/stores/library-write.svelte';
@@ -23,15 +25,70 @@
 
   let deleteFiles = $state(false);
   let addExclusion = $state(false);
+  let confirmInput = $state('');
+  let isShaking = $state(false);
+  let confirmInputEl = $state<HTMLInputElement | null>(null);
+  let lastTypedLen = 0;
+
+  const confirmTarget = $derived(title.trim());
+  const targetChars = $derived(Array.from(confirmTarget));
+  const requiresNameConfirm = $derived(deleteFiles && targetChars.length > 0);
+
+  const matchedPrefixLen = $derived.by(() => {
+    const typed = Array.from(confirmInput);
+    let k = 0;
+    while (k < typed.length && k < targetChars.length && typed[k] === targetChars[k]) {
+      k += 1;
+    }
+    return k;
+  });
+
+  const isNameConfirmed = $derived(!requiresNameConfirm || confirmInput === confirmTarget);
 
   $effect(() => {
     if (open) {
       deleteFiles = false;
       addExclusion = false;
+      confirmInput = '';
+      isShaking = false;
+      lastTypedLen = 0;
     }
   });
 
+  function handleDeleteFilesChange() {
+    confirmInput = '';
+    isShaking = false;
+    lastTypedLen = 0;
+    if (deleteFiles && targetChars.length > 0) {
+      queueMicrotask(() => {
+        confirmInputEl?.focus({ preventScroll: true });
+      });
+    }
+  }
+
+  function handleConfirmInput(event: Event) {
+    const value = (event.currentTarget as HTMLInputElement).value;
+    confirmInput = value;
+    const typed = Array.from(value);
+    let k = 0;
+    while (k < typed.length && k < targetChars.length && typed[k] === targetChars[k]) {
+      k += 1;
+    }
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (typed.length > lastTypedLen && k < typed.length && !reducedMotion) {
+      isShaking = false;
+      if (confirmInputEl) {
+        void confirmInputEl.offsetWidth;
+      }
+      isShaking = true;
+    }
+    lastTypedLen = typed.length;
+  }
+
   async function handleDelete() {
+    if (!isNameConfirmed || libraryWrite.busy) return;
     const result = await libraryWrite.deleteTitle(kind, id, deleteFiles, addExclusion);
     if (result) onClose();
   }
@@ -39,10 +96,12 @@
 
 <Modal {open} {onClose} ariaLabel="Delete title" accent="var(--cui-danger)" maxWidth="440px">
   {#snippet header()}
-    <span class="modal-icon material-icons danger">delete_forever</span>
-    <h2 class="modal-title">Delete {kind === 'series' ? 'Series' : 'Movie'}?</h2>
-    <button class="close-btn" aria-label="Close" onclick={onClose}>
-      <span class="material-icons">close</span>
+    <div class="header-lead">
+      <span class="modal-icon material-icons danger" aria-hidden="true">delete_forever</span>
+      <h2 class="modal-title">Delete {kind === 'series' ? 'Series' : 'Movie'}?</h2>
+    </div>
+    <button type="button" class="close-btn" aria-label="Close" onclick={onClose}>
+      <span class="material-icons" aria-hidden="true">close</span>
     </button>
   {/snippet}
 
@@ -52,29 +111,78 @@
 
   <p class="muted-text">This will remove the title from your library.</p>
 
-  <label class="check-row danger">
-    <input type="checkbox" bind:checked={deleteFiles} />
-    Also permanently delete files
+  <label class="u433-row check-row danger">
+    <input
+      class="u433-in"
+      type="checkbox"
+      bind:checked={deleteFiles}
+      onchange={handleDeleteFilesChange}
+    />
+    <span class="u433-cb danger" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><path d="m5.5 12.5 4 4 9-9.5" /></svg>
+    </span>
+    <span>Also permanently delete files</span>
   </label>
 
   {#if deleteFiles}
-    <p class="warning" role="alert">Files will be permanently deleted. This cannot be undone.</p>
+    <div class="danger-callout" role="alert">
+      <span class="material-icons" aria-hidden="true">warning_amber</span>
+      <span>Files will be permanently deleted. This cannot be undone.</span>
+    </div>
+
+    {#if requiresNameConfirm}
+      <div class="u269-confirm">
+        <p class="u269-prompt">Type the exact title below to unlock permanent file deletion:</p>
+        <div class="u269-nm" aria-hidden="true">
+          {#each targetChars as ch, idx (idx)}
+            <span class:is-ok={idx < matchedPrefixLen}>{ch}</span>
+          {/each}
+        </div>
+        <input
+          bind:this={confirmInputEl}
+          class="u269-in"
+          class:is-shake={isShaking}
+          class:is-match={isNameConfirmed}
+          type="text"
+          value={confirmInput}
+          oninput={handleConfirmInput}
+          onanimationend={() => (isShaking = false)}
+          onkeydown={(e) => {
+            if (e.key === 'Enter' && isNameConfirmed && !libraryWrite.busy) {
+              e.preventDefault();
+              void handleDelete();
+            }
+          }}
+          aria-label="Type title to confirm permanent file deletion"
+          placeholder={confirmTarget}
+          autocomplete="off"
+          spellcheck="false"
+        />
+      </div>
+    {/if}
   {/if}
 
-  <label class="check-row">
-    <input type="checkbox" bind:checked={addExclusion} />
-    Add to import list exclusion
+  <label class="u433-row check-row">
+    <input class="u433-in" type="checkbox" bind:checked={addExclusion} />
+    <span class="u433-cb" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><path d="m5.5 12.5 4 4 9-9.5" /></svg>
+    </span>
+    <span>Add to import list exclusion</span>
   </label>
 
   <p class="hint">Prevents the title from being re-added automatically.</p>
 
   {#snippet footer()}
     <div class="modal-actions">
-      <Button variant="ghost" onclick={onClose} disabled={libraryWrite.busy}>Cancel</Button>
+      <Button variant="ghost" size="sm" onclick={onClose} disabled={libraryWrite.busy}>
+        Cancel
+      </Button>
       <Button
         variant="danger"
+        size="sm"
+        icon="delete_forever"
         onclick={handleDelete}
-        disabled={libraryWrite.busy}
+        disabled={libraryWrite.busy || !isNameConfirmed}
         loading={libraryWrite.busy}
       >
         {deleteFiles ? 'Delete Files' : 'Remove from Library'}
@@ -84,89 +192,276 @@
 </Modal>
 
 <style>
+  .header-lead {
+    display: flex;
+    align-items: center;
+    gap: var(--cui-space-xs);
+    min-width: 0;
+  }
+
   .modal-title {
     margin: 0;
-    font-size: 0.95rem;
+    font-family: var(--cui-font-heading);
+    font-size: var(--cui-text-base);
     font-weight: 800;
     text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--cui-text-primary, #fff);
+    letter-spacing: 0.04em;
+    color: var(--cui-text-primary);
   }
 
   .modal-icon {
-    color: var(--cui-score-elite, var(--cui-primary));
+    color: var(--cui-primary);
     font-size: 1.3rem;
   }
 
   .modal-icon.danger {
-    color: var(--cui-danger, var(--cui-danger));
+    color: var(--cui-danger);
   }
 
   .modal-actions {
     display: flex;
     justify-content: flex-end;
-    gap: 0.6rem;
+    flex-wrap: wrap;
+    gap: var(--cui-space-xs);
   }
 
   .title-display {
-    font-size: 1rem;
-    font-weight: 600;
-    color: var(--cui-text-primary, #fff);
-    margin: 0 0 0.75rem 0;
+    font-family: var(--cui-font-heading);
+    font-size: var(--cui-text-base);
+    font-weight: 700;
+    color: var(--cui-text-primary);
+    margin: 0 0 var(--cui-space-xs) 0;
   }
 
   .check-row {
     display: flex;
-    gap: 0.5rem;
+    gap: var(--cui-space-sm);
     align-items: center;
-    color: var(--cui-text-secondary, #cbd5e1);
-    margin: 0.75rem 0;
+    padding: var(--cui-space-xs) var(--cui-space-sm);
+    background: var(--cui-surface-1);
+    border: 1px solid var(--cui-glass-border);
+    color: var(--cui-text-secondary);
+    margin: var(--cui-space-sm) 0;
     cursor: pointer;
+    -webkit-user-select: none;
+    user-select: none;
   }
 
   .check-row.danger {
     color: var(--cui-danger);
+    border-color: color-mix(in srgb, var(--cui-danger) 30%, var(--cui-glass-border));
+  }
+
+  /* Lucian #433 bouncy SVG stroke-draw checkbox */
+  .u433-in {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .u433-cb {
+    position: relative;
+    flex: none;
+    width: 22px;
+    height: 22px;
+    display: grid;
+    place-items: center;
+    border-radius: var(--cui-radius-control, 8px);
+    background: var(--cui-surface-2);
+    color: var(--cui-surface-0);
+    box-shadow: inset 0 0 0 1.75px color-mix(in srgb, var(--cui-text-primary) 22%, transparent);
+    transition:
+      background-color var(--cui-duration-fast) var(--cui-ease-emphasized),
+      box-shadow var(--cui-duration-fast) var(--cui-ease-emphasized),
+      transform var(--cui-duration-instant) var(--cui-ease-emphasized);
+  }
+
+  .u433-row:hover .u433-cb {
+    box-shadow: inset 0 0 0 1.75px color-mix(in srgb, var(--cui-text-primary) 42%, transparent);
+  }
+
+  .u433-row:hover .u433-cb.danger {
+    box-shadow: inset 0 0 0 1.75px color-mix(in srgb, var(--cui-danger) 60%, transparent);
+  }
+
+  .u433-row:active .u433-cb {
+    transform: scale(0.88);
+  }
+
+  .u433-cb svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .u433-cb path {
+    stroke-dasharray: 22;
+    stroke-dashoffset: 22;
+    transition: stroke-dashoffset 0.12s var(--cui-ease-emphasized);
+  }
+
+  .u433-in:checked + .u433-cb {
+    background: var(--cui-primary);
+    box-shadow: inset 0 0 0 1.75px var(--cui-primary);
+    animation: u433-bounce 0.5s var(--cui-ease-spring, cubic-bezier(0.34, 1.45, 0.64, 1));
+  }
+
+  .u433-in:checked + .u433-cb.danger {
+    background: var(--cui-danger);
+    box-shadow: inset 0 0 0 1.75px var(--cui-danger);
+    color: var(--cui-surface-0);
+  }
+
+  .u433-in:checked + .u433-cb path {
+    stroke-dashoffset: 0;
+    transition: stroke-dashoffset 0.32s var(--cui-ease-emphasized) 0.08s;
+  }
+
+  .u433-in:focus-visible + .u433-cb {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 2px;
+  }
+
+  .u433-in:focus-visible + .u433-cb.danger {
+    outline-color: var(--cui-danger);
+  }
+
+  @keyframes u433-bounce {
+    0% {
+      transform: scale(0.8);
+    }
+    45% {
+      transform: scale(1.14);
+    }
+    100% {
+      transform: none;
+    }
   }
 
   .muted-text {
-    color: var(--cui-text-secondary, #94a3b8);
-    font-size: 0.85rem;
+    color: var(--cui-text-secondary);
+    font-size: var(--cui-text-sm);
     margin: 0;
   }
 
-  .warning {
+  .danger-callout {
+    display: flex;
+    align-items: center;
+    gap: var(--cui-space-xs);
+    padding: var(--cui-space-xs) var(--cui-space-sm);
+    margin: var(--cui-space-xs) 0;
+    background: color-mix(in srgb, var(--cui-danger) 10%, var(--cui-surface-1));
+    border: 1px solid color-mix(in srgb, var(--cui-danger) 42%, var(--cui-glass-border));
     color: var(--cui-danger);
+    font-size: var(--cui-text-xs);
     font-weight: 700;
-    font-size: 0.8rem;
-    margin: 0.5rem 0;
+  }
+
+  .danger-callout .material-icons {
+    font-size: 1rem;
+  }
+
+  /* Lucian #269 type-the-name confirmation */
+  .u269-confirm {
+    margin: var(--cui-space-xs) 0 var(--cui-space-sm);
+    padding: var(--cui-space-sm);
+    background: var(--cui-surface-1);
+    border: 1px solid color-mix(in srgb, var(--cui-danger) 35%, var(--cui-glass-border));
+  }
+
+  .u269-prompt {
+    margin: 0;
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-secondary);
+    line-height: 1.45;
+  }
+
+  .u269-nm {
+    display: block;
+    margin-top: var(--cui-space-xs);
+    padding: 6px 10px;
+    background: var(--cui-surface-2);
+    border: 1px solid var(--cui-glass-border);
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-sm);
+    font-weight: 800;
+    color: var(--cui-text-tertiary);
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  .u269-nm span {
+    transition: color var(--cui-duration-fast) var(--cui-ease-standard);
+  }
+
+  .u269-nm span.is-ok {
+    color: var(--cui-danger);
+  }
+
+  .u269-in {
+    display: block;
+    width: 100%;
+    min-height: var(--cui-touch-min);
+    margin-top: var(--cui-space-xs);
+    padding: 0 var(--cui-space-sm);
+    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-input-bg);
+    color: var(--cui-text-primary);
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-sm);
+    font-weight: 700;
+    outline: none;
+    transition:
+      border-color var(--cui-duration-fast) var(--cui-ease-standard),
+      box-shadow var(--cui-duration-fast) var(--cui-ease-standard);
+  }
+
+  .u269-in::placeholder {
+    color: var(--cui-text-disabled);
+    font-weight: 500;
+  }
+
+  .u269-in:focus {
+    border-color: var(--cui-danger);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--cui-danger) 45%, transparent);
+  }
+
+  .u269-in.is-match {
+    border-color: var(--cui-danger);
+    background: color-mix(in srgb, var(--cui-danger) 8%, var(--cui-input-bg));
+  }
+
+  .u269-in.is-shake {
+    animation: u269-sh 0.35s var(--cui-ease-standard);
+  }
+
+  @keyframes u269-sh {
+    25%,
+    75% {
+      transform: translateX(-4px);
+    }
+    50% {
+      transform: translateX(4px);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .u433-in:checked + .u433-cb,
+    .u269-in.is-shake {
+      animation: none;
+    }
   }
 
   .hint {
-    color: var(--cui-text-tertiary, #64748b);
-    font-size: 0.75rem;
+    color: var(--cui-text-tertiary);
+    font-size: var(--cui-text-xs);
     margin: 0;
-    font-style: italic;
-  }
-
-  .close-btn {
-    background: none;
-    border: 0;
-    color: var(--cui-text-secondary, #94a3b8);
-    cursor: pointer;
-    padding: 0;
-    line-height: 1;
-    display: inline-flex;
-    align-items: center;
-    border-radius: 8px;
-  }
-
-  .close-btn:hover {
-    color: var(--cui-score-elite, var(--cui-primary));
-  }
-
-  input[type='checkbox'] {
-    width: 18px;
-    height: 18px;
-    cursor: pointer;
   }
 </style>

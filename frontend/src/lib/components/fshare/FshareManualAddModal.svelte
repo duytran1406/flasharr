@@ -16,7 +16,6 @@
   let forceRedownload = $state(false);
   let error = $state('');
   let submitting = $state(false);
-  let detectedType = $state('');
 
   /** Label shown next to the URL field: "Fshare", "Direct URL" or nothing. */
   function detectUrlType(value: string): string {
@@ -29,9 +28,7 @@
     }
   }
 
-  $effect(() => {
-    detectedType = detectUrlType(url);
-  });
+  let detectedType = $derived(detectUrlType(url));
 
   function validate(value: string): boolean {
     if (!value.trim()) {
@@ -58,7 +55,6 @@
     priority = 'NORMAL';
     forceRedownload = false;
     error = '';
-    detectedType = '';
   }
 
   function close() {
@@ -86,8 +82,8 @@
       const result = await downloadStore.addDownload(request);
       if (result.success) close();
       else error = result.error || 'Failed to add download';
-    } catch (err: any) {
-      error = err.message || 'An unexpected error occurred';
+    } catch (err: unknown) {
+      error = err instanceof Error ? err.message : 'An unexpected error occurred';
     } finally {
       submitting = false;
     }
@@ -98,7 +94,7 @@
   {open}
   onClose={close}
   maxWidth="520px"
-  accent="var(--color-primary, var(--cui-primary))"
+  accent="var(--cui-primary)"
   ariaLabel="Add Fshare / direct download"
 >
   {#snippet header()}
@@ -208,33 +204,35 @@
   }
 
   .modal-icon {
-    color: var(--color-primary, var(--cui-primary));
+    color: var(--cui-primary);
     font-size: 1.3rem;
   }
 
   h2 {
     font-size: 1.1rem;
     font-weight: 800;
-    color: #fff;
+    color: var(--cui-text-primary);
     margin: 0;
   }
 
   .close-btn {
     background: transparent;
     border: none;
-    color: var(--text-muted, #888);
+    color: var(--cui-text-tertiary);
     cursor: pointer;
     padding: 0.5rem;
     border-radius: 8px;
-    transition: all 0.2s ease;
+    transition:
+      background var(--cui-duration-fast) var(--cui-ease-standard),
+      color var(--cui-duration-fast) var(--cui-ease-standard);
     display: flex;
     align-items: center;
     justify-content: center;
   }
 
   .close-btn:hover {
-    background: #ffffff1a;
-    color: var(--text-primary, #fff);
+    background: var(--cui-surface-hover);
+    color: var(--cui-text-primary);
   }
 
   form {
@@ -258,47 +256,54 @@
   label {
     font-size: 0.875rem;
     font-weight: 600;
-    color: var(--text-primary, #fff);
+    color: var(--cui-text-primary);
     display: flex;
     align-items: center;
     gap: 0.25rem;
   }
 
   .required {
-    color: #ff0064;
+    color: var(--cui-danger);
   }
 
   .optional {
-    color: var(--text-muted, #888);
+    color: var(--cui-text-tertiary);
     font-weight: 400;
     font-size: 0.75rem;
   }
 
   input,
   select {
-    background: #0009;
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: var(--cui-input-bg);
+    border: 1px solid var(--cui-glass-border);
     padding: 0.8rem 1.2rem;
-    color: var(--text-primary, #fff);
+    color: var(--cui-text-primary);
     font-size: 0.875rem;
-    font-family: var(--font-mono, monospace);
-    transition: all 0.2s ease;
-    border-radius: 10px;
+    font-family: var(--cui-font-mono);
+    transition:
+      border-color var(--cui-duration-fast) var(--cui-ease-standard),
+      background var(--cui-duration-fast) var(--cui-ease-standard);
+    border-radius: 8px;
   }
 
   input:focus,
   select:focus {
     outline: none;
-    border-color: var(--color-primary, var(--cui-primary));
-    background: color-mix(in srgb, var(--cui-primary) 5%, transparent);
+    border-color: var(--cui-primary);
+    background: color-mix(in srgb, var(--cui-primary) 5%, var(--cui-input-bg));
     box-shadow: none;
+  }
+
+  select option {
+    background: var(--cui-surface-2);
+    color: var(--cui-text-primary);
   }
 
   .checkbox-row {
     align-items: flex-start;
-    background: #ffffff0a;
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 8px;
+    background: var(--cui-surface-hover);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-md);
     cursor: pointer;
     gap: 0.75rem;
     padding: 0.8rem 1rem;
@@ -309,6 +314,7 @@
     margin-top: 0.1rem;
     padding: 0;
     width: 1rem;
+    accent-color: var(--cui-primary);
   }
 
   .checkbox-row .hint {
@@ -317,8 +323,9 @@
   }
 
   .hint {
+    font-family: var(--cui-font-mono);
     font-size: 0.65rem;
-    color: var(--text-muted, #888);
+    color: var(--cui-text-tertiary);
     margin-top: 0.25rem;
     font-weight: 700;
     text-transform: uppercase;
@@ -330,10 +337,10 @@
     align-items: center;
     gap: 0.5rem;
     padding: 0.75rem 1rem;
-    background: #ff00641a;
-    border: 1px solid rgba(255, 0, 100, 0.3);
-    border-radius: 8px;
-    color: #ff0064;
+    background: color-mix(in srgb, var(--cui-danger) 10%, transparent);
+    border: 1px solid color-mix(in srgb, var(--cui-danger) 30%, transparent);
+    border-radius: var(--cui-radius-md);
+    color: var(--cui-danger);
     font-size: 0.875rem;
   }
 

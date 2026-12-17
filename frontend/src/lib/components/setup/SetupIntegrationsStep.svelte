@@ -1,4 +1,6 @@
+<!-- Lucian UX/UI Prompt #433 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#433 -->
 <script lang="ts">
+  import { Button } from '@media-set/core-ui';
   import { animeFly } from '$lib/animations';
   import { setupStore } from '$lib/stores/setup.svelte';
 
@@ -10,14 +12,15 @@
   }
 
   let { isLoading, onBack, onSkip, onNext }: Props = $props();
+  let pressingSwitch = $state<'sonarr' | 'radarr' | null>(null);
 </script>
 
 <div class="panel-content" in:animeFly={{ y: 20, duration: 400 }}>
   <div class="section-header">
-    <div class="section-icon"><span class="material-icons">extension</span></div>
+    <div class="section-icon"><span class="material-icons" aria-hidden="true">extension</span></div>
     <div>
       <h2>Optional Integrations</h2>
-      <p>Connect to Sonarr, Radarr, or Jellyfin (skip if not needed)</p>
+      <p>Connect external providers now, or configure plugins anytime in Settings.</p>
     </div>
   </div>
 
@@ -25,36 +28,50 @@
     <div class="integration-box">
       <div class="integration-header">
         <div class="integration-info">
-          <div class="integration-logo-container">
-            <img
-              src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/sonarr.png"
-              alt="Sonarr"
-              class="integration-logo"
-            />
-          </div>
+          <img src="/images/integrations/sonarr.png" alt="Sonarr" class="integration-logo" />
           <span>Sonarr</span>
         </div>
-        <label class="switch"
-          ><span class="sr-only">Enable Sonarr</span><input
+        <label
+          class="switch u433-row u433-sw-row"
+          class:is-press={pressingSwitch === 'sonarr'}
+          onpointerdown={(e) => {
+            if (e.button === 0) pressingSwitch = 'sonarr';
+          }}
+          onpointerup={() => (pressingSwitch = null)}
+          onpointerleave={() => (pressingSwitch = null)}
+          onpointercancel={() => (pressingSwitch = null)}
+        >
+          <span class="sr-only">Enable Sonarr</span>
+          <input
+            class="u433-in"
             type="checkbox"
+            role="switch"
             bind:checked={setupStore.data.sonarrEnabled}
             aria-label="Enable Sonarr"
-          /><span class="slider"></span></label
-        >
+            onkeydown={(e) => {
+              if (e.key === ' ') pressingSwitch = 'sonarr';
+            }}
+            onkeyup={() => (pressingSwitch = null)}
+          />
+          <span class="slider u433-sw" aria-hidden="true"></span>
+        </label>
       </div>
       {#if setupStore.data.sonarrEnabled}
         <div class="integration-fields" transition:animeFly={{ y: -10, duration: 300 }}>
-          <label for="setup-sonarr-url">Sonarr URL</label><input
+          <label for="setup-sonarr-url">SONARR URL</label>
+          <input
             id="setup-sonarr-url"
             name="sonarr-url"
             type="url"
             inputmode="url"
             autocomplete="url"
+            spellcheck={false}
             class="input-field-sm"
             bind:value={setupStore.data.sonarrUrl}
             placeholder="http://localhost:8989"
           />
-          <label for="setup-sonarr-api-key">Sonarr API key</label><input
+          <label for="setup-sonarr-api-key">SONARR API KEY</label>
+          <input
             id="setup-sonarr-api-key"
             name="sonarr-api-key"
             type="password"
@@ -64,49 +81,66 @@
             bind:value={setupStore.data.sonarrApiKey}
             placeholder="API Key"
           />
-          <button
-            class="btn-test"
+          <Button
+            variant={setupStore.sonarrValidated ? 'success' : 'secondary'}
+            size="sm"
             onclick={() => setupStore.testSonarr()}
             disabled={isLoading}
-            aria-label="Test Sonarr connection"
-            >{setupStore.sonarrValidated ? '✓ CONNECTED' : 'TEST CONNECTION'}</button
+            title="Test Sonarr connection"
           >
+            {setupStore.sonarrValidated ? 'CONNECTED' : 'TEST CONNECTION'}
+          </Button>
         </div>
       {/if}
     </div>
+
     <div class="integration-box">
       <div class="integration-header">
         <div class="integration-info">
-          <div class="integration-logo-container">
-            <img
-              src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/radarr.png"
-              alt="Radarr"
-              class="integration-logo"
-            />
-          </div>
+          <img src="/images/integrations/radarr.png" alt="Radarr" class="integration-logo" />
           <span>Radarr</span>
         </div>
-        <label class="switch"
-          ><span class="sr-only">Enable Radarr</span><input
+        <label
+          class="switch u433-row u433-sw-row"
+          class:is-press={pressingSwitch === 'radarr'}
+          onpointerdown={(e) => {
+            if (e.button === 0) pressingSwitch = 'radarr';
+          }}
+          onpointerup={() => (pressingSwitch = null)}
+          onpointerleave={() => (pressingSwitch = null)}
+          onpointercancel={() => (pressingSwitch = null)}
+        >
+          <span class="sr-only">Enable Radarr</span>
+          <input
+            class="u433-in"
             type="checkbox"
+            role="switch"
             bind:checked={setupStore.data.radarrEnabled}
             aria-label="Enable Radarr"
-          /><span class="slider"></span></label
-        >
+            onkeydown={(e) => {
+              if (e.key === ' ') pressingSwitch = 'radarr';
+            }}
+            onkeyup={() => (pressingSwitch = null)}
+          />
+          <span class="slider u433-sw" aria-hidden="true"></span>
+        </label>
       </div>
       {#if setupStore.data.radarrEnabled}
         <div class="integration-fields" transition:animeFly={{ y: -10, duration: 300 }}>
-          <label for="setup-radarr-url">Radarr URL</label><input
+          <label for="setup-radarr-url">RADARR URL</label>
+          <input
             id="setup-radarr-url"
             name="radarr-url"
             type="url"
             inputmode="url"
             autocomplete="url"
+            spellcheck={false}
             class="input-field-sm"
             bind:value={setupStore.data.radarrUrl}
             placeholder="http://localhost:7878"
           />
-          <label for="setup-radarr-api-key">Radarr API key</label><input
+          <label for="setup-radarr-api-key">RADARR API KEY</label>
+          <input
             id="setup-radarr-api-key"
             name="radarr-api-key"
             type="password"
@@ -116,296 +150,237 @@
             bind:value={setupStore.data.radarrApiKey}
             placeholder="API Key"
           />
-          <button
-            class="btn-test"
+          <Button
+            variant={setupStore.radarrValidated ? 'success' : 'secondary'}
+            size="sm"
             onclick={() => setupStore.testRadarr()}
             disabled={isLoading}
-            aria-label="Test Radarr connection"
-            >{setupStore.radarrValidated ? '✓ CONNECTED' : 'TEST CONNECTION'}</button
+            title="Test Radarr connection"
           >
+            {setupStore.radarrValidated ? 'CONNECTED' : 'TEST CONNECTION'}
+          </Button>
         </div>
       {/if}
     </div>
   </div>
 
   <div class="action-bar">
-    <button class="btn-secondary" onclick={onBack}
-      ><span class="material-icons">arrow_back</span>BACK</button
-    >
-    <button class="btn-secondary" onclick={onSkip}>SKIP</button>
-    <button class="btn-primary" onclick={onNext} disabled={isLoading}
-      >CONTINUE<span class="material-icons">arrow_forward</span></button
-    >
+    <Button variant="ghost" icon="arrow_back" onclick={onBack}>BACK</Button>
+    <Button variant="secondary" onclick={onSkip}>SKIP</Button>
+    <Button variant="primary" loading={isLoading} disabled={isLoading} onclick={onNext}>
+      CONTINUE
+      <span class="material-icons" aria-hidden="true">arrow_forward</span>
+    </Button>
   </div>
 </div>
 
 <style>
   .panel-content {
-    padding: 3rem;
+    padding: var(--cui-space-xl);
     min-height: 100%;
     display: flex;
     flex-direction: column;
+    gap: var(--cui-space-lg);
   }
 
   .section-header {
     display: flex;
     align-items: center;
-    gap: 1.5rem;
-    margin-bottom: 2rem;
-    padding-bottom: 1.5rem;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    gap: var(--cui-space-md);
+    padding-bottom: var(--cui-space-md);
+    border-bottom: 1px solid var(--cui-glass-border);
   }
 
   .section-icon {
-    width: 64px;
-    height: 64px;
-    background: linear-gradient(145deg, #00f3ff26, #00f3ff0d);
-    border-radius: var(--cui-radius-md);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid rgba(0, 243, 255, 0.3);
+    width: 52px;
+    height: 52px;
+    background: color-mix(in srgb, var(--cui-primary) 12%, var(--cui-surface-1));
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 35%, var(--cui-glass-border));
+    display: grid;
+    place-items: center;
     flex-shrink: 0;
-    box-shadow:
-      0 8px 20px #00f3ff1a,
-      inset 0 1px #ffffff1a;
-    backdrop-filter: blur(10px);
+    color: var(--cui-primary);
   }
 
   .section-icon .material-icons {
-    font-size: 2rem;
-    color: var(--color-primary);
-    filter: drop-shadow(0 0 10px rgba(0, 243, 255, 0.5));
+    font-size: 1.65rem;
   }
 
   .section-header h2 {
-    font-size: 1.5rem;
-    font-weight: 800;
-    margin: 0 0 0.25rem;
-    color: #fff;
+    font-family: var(--cui-font-heading);
+    font-size: var(--cui-text-xl);
+    font-weight: 700;
+    margin: 0 0 var(--cui-space-xxs);
+    color: var(--cui-text-primary);
   }
 
   .section-header p {
-    font-size: 0.9rem;
-    color: var(--text-secondary);
+    font-size: var(--cui-text-sm);
+    color: var(--cui-text-secondary);
     margin: 0;
   }
 
   .form-section {
     display: flex;
     flex-direction: column;
-    gap: 1.5rem;
-    margin-bottom: 2rem;
+    gap: var(--cui-space-md);
     flex: 1;
   }
 
   .integration-box {
-    background: #ffffff05;
-    border: 1px solid rgba(255, 255, 255, 0.05);
+    background: var(--cui-surface-2);
+    border: 1px solid var(--cui-glass-border);
     border-radius: var(--cui-radius-md);
-    padding: 1.25rem;
-    transition: all 0.2s;
+    padding: var(--cui-space-md);
+    transition: border-color var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
   .integration-box:hover {
-    border-color: #00f3ff33;
+    border-color: color-mix(in srgb, var(--cui-primary) 35%, var(--cui-glass-border));
   }
 
   .integration-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: var(--cui-space-sm);
   }
 
   .integration-info {
     display: flex;
     align-items: center;
-    gap: 1rem;
-  }
-
-  .integration-logo-container {
-    width: auto;
-    height: auto;
-    display: inline-block;
-    position: relative;
-  }
-
-  .integration-logo-container:before {
-    display: none;
+    gap: var(--cui-space-sm);
   }
 
   .integration-logo {
-    width: 48px;
-    height: 48px;
+    width: 36px;
+    height: 36px;
     object-fit: contain;
-    padding: 6px;
-    border-radius: var(--cui-radius-md);
-    position: relative;
-    z-index: 1;
-    filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.5))
-      drop-shadow(0 0 8px rgba(0, 243, 255, 0.3));
   }
 
   .integration-info span {
-    font-size: 1rem;
-    font-weight: 600;
-    color: #fff;
+    font-family: var(--cui-font-heading);
+    font-size: var(--cui-text-base);
+    font-weight: 700;
+    color: var(--cui-text-primary);
   }
 
   .switch {
     position: relative;
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--cui-touch-min);
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .u433-in {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .u433-sw {
+    position: relative;
     display: inline-block;
     width: 52px;
-    height: 28px;
+    height: 30px;
+    border-radius: var(--cui-radius-full);
+    background: var(--cui-surface-0);
+    border: 1px solid var(--cui-glass-border);
+    transition:
+      background-color 0.3s var(--cui-ease-standard),
+      border-color 0.3s var(--cui-ease-standard);
   }
 
-  .switch input {
-    opacity: 0;
-    width: 0;
-    height: 0;
-  }
-
-  .slider {
-    position: absolute;
-    cursor: pointer;
-    inset: 0;
-    background: #ffffff1a;
-    transition: 0.3s;
-    border-radius: 28px;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-  }
-
-  .slider:before {
+  .u433-sw::after {
     position: absolute;
     content: '';
-    height: 20px;
-    width: 20px;
-    left: 4px;
-    bottom: 3px;
-    background: #fff;
-    transition: 0.3s;
-    border-radius: 50%;
+    height: 22px;
+    width: 22px;
+    left: 3px;
+    top: 3px;
+    background: var(--cui-text-secondary);
+    border-radius: var(--cui-radius-full);
+    transition:
+      transform 0.55s cubic-bezier(0.3, 1.5, 0.5, 1),
+      width 0.3s cubic-bezier(0.3, 1.5, 0.5, 1),
+      background-color 0.25s var(--cui-ease-standard);
   }
 
-  input:checked + .slider {
-    background: #00ffa333;
-    border-color: var(--color-secondary);
-    box-shadow: 0 0 10px #00ffa34d;
+  .u433-in:checked + .u433-sw {
+    background: color-mix(in srgb, var(--cui-secondary) 18%, var(--cui-surface-0));
+    border-color: var(--cui-secondary);
   }
 
-  input:checked + .slider:before {
-    transform: translate(24px);
-    background: var(--color-secondary);
+  .u433-in:checked + .u433-sw::after {
+    transform: translateX(22px);
+    background: var(--cui-secondary);
+  }
+
+  .u433-row.is-press .u433-sw::after {
+    width: 28px;
+  }
+
+  .u433-row.is-press .u433-in:checked + .u433-sw::after {
+    transform: translateX(16px);
+  }
+
+  .u433-in:focus-visible + .u433-sw {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .u433-sw,
+    .u433-sw::after {
+      transition: none;
+    }
   }
 
   .integration-fields {
     display: flex;
     flex-direction: column;
-    gap: 0.75rem;
-    margin-top: 1rem;
-    padding-top: 1rem;
-    border-top: 1px solid rgba(255, 255, 255, 0.05);
+    gap: var(--cui-space-xs);
+    margin-top: var(--cui-space-sm);
+    padding-top: var(--cui-space-sm);
+    border-top: 1px solid var(--cui-glass-border);
+  }
+
+  .integration-fields > label {
+    color: var(--cui-text-secondary);
+    font: 700 var(--cui-text-xs) var(--cui-font-mono);
+    letter-spacing: 0.08em;
   }
 
   .input-field-sm {
     width: 100%;
-    background: #0000004d;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: var(--cui-radius-md);
-    padding: 0.75rem 1rem;
-    color: #fff;
-    font-size: 0.9rem;
-    transition: all 0.2s;
+    min-height: var(--cui-touch-min);
+    background: var(--cui-input-bg);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-sm);
+    padding: 0.55rem 0.75rem;
+    color: var(--cui-text-primary);
+    font: var(--cui-text-sm) var(--cui-font-mono);
   }
 
-  .input-field-sm:focus {
-    outline: none;
-    border-color: var(--color-primary);
-    box-shadow: 0 0 0 2px #00f3ff1a;
-  }
-
-  .btn-test {
-    background: #00f3ff1a;
-    border: 1px solid rgba(0, 243, 255, 0.3);
-    color: var(--color-primary);
-    padding: 0.75rem 1rem;
-    border-radius: var(--cui-radius-md);
-    font-weight: 700;
-    font-size: 0.75rem;
-    letter-spacing: 0.05em;
-    cursor: pointer;
-    transition: all 0.2s;
-    font-family: var(--font-mono);
-  }
-
-  .btn-test:hover {
-    background: #00f3ff33;
-    border-color: var(--color-primary);
-    box-shadow: 0 0 15px #00f3ff33;
-  }
-
-  .btn-test:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
+  .input-field-sm:focus-visible {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 1px;
+    border-color: var(--cui-primary);
   }
 
   .action-bar {
     display: flex;
-    gap: 1rem;
+    flex-wrap: wrap;
+    gap: var(--cui-space-sm);
     justify-content: flex-end;
-    padding-top: 1.5rem;
-    border-top: 1px solid rgba(255, 255, 255, 0.05);
+    padding-top: var(--cui-space-md);
+    border-top: 1px solid var(--cui-glass-border);
     margin-top: auto;
-  }
-
-  .btn-primary,
-  .btn-secondary {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.5rem;
-    padding: 0.875rem 1.75rem;
-    font-weight: 900;
-    font-size: 0.7rem;
-    letter-spacing: 0.1em;
-    border-radius: var(--cui-radius-md);
-    cursor: pointer;
-    transition: all 0.2s;
-    font-family: var(--font-mono);
-    border: none;
-  }
-
-  .btn-primary {
-    background: linear-gradient(135deg, #00f3ff33, #00f3ff1a);
-    color: var(--color-primary);
-    border: 2px solid var(--color-primary);
-    box-shadow: 0 0 20px #00f3ff4d;
-  }
-
-  .btn-primary:hover {
-    background: linear-gradient(135deg, #00ffa333, #00ffa31a);
-    border-color: var(--color-secondary);
-    color: var(--color-secondary);
-    box-shadow: 0 0 30px #00ffa366;
-    transform: translateY(-2px);
-  }
-
-  .btn-secondary {
-    background: #ffffff0d;
-    color: var(--text-secondary);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-  }
-
-  .btn-secondary:hover {
-    background: #ffffff1a;
-    color: #fff;
-    border-color: #fff3;
-  }
-
-  .integration-fields > label {
-    color: var(--text-secondary);
-    font: 700 0.7rem var(--font-mono);
-    letter-spacing: 0.06em;
   }
 
   .sr-only {
@@ -422,14 +397,11 @@
 
   @media (max-width: 768px) {
     .panel-content {
-      padding: 2rem 1.5rem;
+      padding: var(--cui-space-md);
     }
     .action-bar {
       flex-direction: column;
-    }
-    .btn-primary,
-    .btn-secondary {
-      width: 100%;
+      align-items: stretch;
     }
   }
 </style>

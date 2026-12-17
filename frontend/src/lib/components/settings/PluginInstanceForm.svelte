@@ -1,3 +1,4 @@
+<!-- Lucian UX/UI Prompt #433 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#433 -->
 <script lang="ts">
   /**
    * Creates or edits one plugin instance. The fields come from the plugin's
@@ -76,6 +77,20 @@
     }
   }
 
+  function isMonoField(kind: string, name: string): boolean {
+    if (kind === 'url' || kind === 'number') return true;
+    const key = name.toLowerCase();
+    return (
+      key.includes('url') ||
+      key.includes('path') ||
+      key.includes('port') ||
+      key.includes('host') ||
+      key.includes('cidr') ||
+      key.includes('key') ||
+      key.includes('token')
+    );
+  }
+
   async function test() {
     error = '';
     testResult = null;
@@ -101,23 +116,32 @@
     <input bind:value={form.name} maxlength="64" required />
     {#if fields.name}<span class="field-error">{fields.name}</span>{/if}
   </label>
-  <label class="form-check">
-    <input type="checkbox" bind:checked={form.enabled} /> Enabled
+  <label class="form-check u433-row">
+    <input class="u433-in" type="checkbox" bind:checked={form.enabled} />
+    <span class="u433-cb" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><path d="m5.5 12.5 4 4 9-9.5" /></svg>
+    </span>
+    Enabled
   </label>
 
   {#each settingFields(plugin) as field (field.name)}
     {#if field.kind === 'bool'}
-      <label class="form-check">
-        <input type="checkbox" bind:checked={form.values[field.name] as boolean} />
+      <label class="form-check u433-row">
+        <input class="u433-in" type="checkbox" bind:checked={form.values[field.name] as boolean} />
+        <span class="u433-cb" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="m5.5 12.5 4 4 9-9.5" /></svg>
+        </span>
         {field.label}
       </label>
     {:else}
       <label class="form-field">
         <span>{field.label}{field.required ? '' : ' (optional)'}</span>
         <input
+          class:mono-input={isMonoField(field.kind, field.name)}
           bind:value={form.values[field.name] as string}
           type={field.kind === 'url' ? 'url' : 'text'}
           inputmode={field.kind === 'number' ? 'decimal' : undefined}
+          spellcheck={isMonoField(field.kind, field.name) ? 'false' : undefined}
           required={field.required}
         />
         {#if field.help}<span class="field-help">{field.help}</span>{/if}
@@ -138,8 +162,10 @@
         />
       </span>
       <input
+        class="mono-input"
         type="password"
         autocomplete="off"
+        spellcheck="false"
         bind:value={form.secrets[field.name]}
         placeholder={isSet ? 'Leave empty to keep the stored value' : ''}
         required={field.required && !isSet}
@@ -169,9 +195,191 @@
 </form>
 
 <style>
+  .form-grid {
+    display: grid;
+    gap: var(--cui-space-md);
+  }
+
+  .form-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--cui-space-xxs);
+    color: var(--cui-text-secondary);
+    font: 700 var(--cui-text-xs) / 1.2 var(--cui-font-mono);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .form-field input:not([type='checkbox']) {
+    min-height: var(--cui-touch-min);
+    padding: 0.55rem 0.75rem;
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-sm);
+    background: var(--cui-input-bg);
+    color: var(--cui-text-primary);
+    font: 400 var(--cui-text-sm) / 1.3 var(--cui-font-body);
+    letter-spacing: normal;
+    text-transform: none;
+  }
+
+  .form-field input.mono-input:not([type='checkbox']) {
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .form-field input:not([type='checkbox']):focus-visible {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 1px;
+    border-color: var(--cui-glass-border-active);
+  }
+
+  .form-check {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: var(--cui-space-xs);
+    min-height: var(--cui-touch-min);
+    padding: 0 var(--cui-space-sm);
+    border: 1px solid var(--cui-glass-border);
+    background: color-mix(in srgb, var(--cui-surface-1) 75%, transparent);
+    color: var(--cui-text-primary);
+    font-size: var(--cui-text-sm);
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .u433-in {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .u433-cb {
+    position: relative;
+    flex: none;
+    width: 22px;
+    height: 22px;
+    display: grid;
+    place-items: center;
+    border-radius: var(--cui-radius-control, 6px);
+    background: var(--cui-input-bg);
+    color: var(--cui-surface-0);
+    box-shadow: inset 0 0 0 1.75px
+      color-mix(in srgb, var(--cui-primary) 38%, var(--cui-glass-border));
+    transition:
+      background-color 0.2s var(--cui-ease-standard),
+      box-shadow 0.2s var(--cui-ease-standard),
+      transform 0.1s var(--cui-ease-standard);
+  }
+
+  .u433-row:hover .u433-cb {
+    box-shadow: inset 0 0 0 1.75px
+      color-mix(in srgb, var(--cui-primary) 70%, var(--cui-glass-border));
+  }
+
+  .u433-row:active .u433-cb {
+    transform: scale(0.88);
+  }
+
+  .u433-cb svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .u433-cb path {
+    stroke-dasharray: 22;
+    stroke-dashoffset: 22;
+    transition: stroke-dashoffset 0.12s var(--cui-ease-standard);
+  }
+
+  .u433-in:checked + .u433-cb {
+    background: var(--cui-primary);
+    box-shadow: inset 0 0 0 1.75px var(--cui-primary);
+    animation: u433-bounce 0.5s cubic-bezier(0.3, 1.6, 0.5, 1);
+  }
+
+  .u433-in:checked + .u433-cb path {
+    stroke-dashoffset: 0;
+    transition: stroke-dashoffset 0.32s var(--cui-ease-standard) 0.08s;
+  }
+
+  .u433-in:focus-visible + .u433-cb {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 3px;
+  }
+
+  @keyframes u433-bounce {
+    0% {
+      transform: scale(0.8);
+    }
+    45% {
+      transform: scale(1.14);
+    }
+    100% {
+      transform: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .u433-cb,
+    .u433-cb path {
+      transition: none;
+    }
+    .u433-in:checked + .u433-cb {
+      animation: none;
+    }
+  }
+
   .secret-label {
     display: flex;
     align-items: center;
     gap: 0.5rem;
+  }
+
+  .field-help {
+    color: var(--cui-text-tertiary);
+    font: 400 var(--cui-text-xs) / 1.4 var(--cui-font-body);
+    letter-spacing: normal;
+    text-transform: none;
+  }
+
+  .field-error,
+  .form-error {
+    margin: 0;
+    color: var(--cui-danger);
+    font: 500 var(--cui-text-xs) / 1.4 var(--cui-font-body);
+    letter-spacing: normal;
+    text-transform: none;
+  }
+
+  .form-error {
+    padding: var(--cui-space-xs) var(--cui-space-sm);
+    border: 1px solid color-mix(in srgb, var(--cui-danger) 40%, var(--cui-glass-border));
+    background: color-mix(in srgb, var(--cui-danger) 10%, var(--cui-surface-1));
+  }
+
+  .form-ok {
+    margin: 0;
+    padding: var(--cui-space-xs) var(--cui-space-sm);
+    border: 1px solid color-mix(in srgb, var(--cui-secondary) 35%, var(--cui-glass-border));
+    background: color-mix(in srgb, var(--cui-secondary) 8%, var(--cui-surface-1));
+    color: var(--cui-secondary);
+    font-size: var(--cui-text-xs);
+  }
+
+  .form-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--cui-space-xs);
+    padding-top: var(--cui-space-xs);
   }
 </style>

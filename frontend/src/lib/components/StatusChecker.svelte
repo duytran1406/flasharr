@@ -362,13 +362,23 @@
   <div
     class="status-checker-compact"
     onclick={toggleTooltip}
-    onkeydown={(e) => e.key === 'Enter' && toggleTooltip()}
+    onkeydown={(e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        toggleTooltip();
+      } else if (e.key === 'Escape' && showTooltip) {
+        e.preventDefault();
+        showTooltip = false;
+      }
+    }}
     role="button"
     tabindex="0"
+    aria-expanded={showTooltip}
     aria-label="System health status"
     title="Click to view system health"
   >
-    <span class="status-dot-health" style="background: {overallColor};"></span>
+    <span class="status-dot-health" style="background: {overallColor}; color: {overallColor};"
+    ></span>
   </div>
 
   <!-- Tooltip rendered outside to escape stacking context -->
@@ -638,9 +648,9 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 32px;
-    height: 32px;
-    background: rgba(0, 0, 0, 0.3);
+    width: 36px;
+    height: 36px;
+    background: var(--cui-input-bg);
     border: 1px solid var(--cui-glass-border);
     clip-path: polygon(
       6px 0%,
@@ -651,12 +661,15 @@
       0% 6px
     );
     cursor: pointer;
-    transition: all 0.3s;
+    transition:
+      background var(--cui-duration-fast) var(--cui-ease-standard),
+      border-color var(--cui-duration-fast) var(--cui-ease-standard),
+      transform var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
   .status-checker-compact:hover {
-    background: rgba(0, 0, 0, 0.5);
-    border-color: var(--cui-surface-hover);
+    background: var(--cui-surface-hover);
+    border-color: var(--cui-glass-border-active);
     transform: scale(1.05);
   }
 
@@ -683,15 +696,15 @@
   /* Tooltip */
   .status-tooltip {
     position: fixed;
-    min-width: 280px;
-    background: var(--cui-surface-1);
-    border: 2px solid var(--cui-primary);
+    min-width: 290px;
+    background: var(--cui-glass-heavy);
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
+    border: 1px solid var(--cui-glass-border-active);
     padding: 0;
-    z-index: 10000;
-    font-family: var(--cui-font-mono), 'Courier New', monospace;
-    box-shadow:
-      0 0 20px color-mix(in srgb, var(--cui-primary) 30%, transparent),
-      0 10px 40px rgba(0, 0, 0, 0.8);
+    z-index: var(--cui-z-modal);
+    font-family: var(--cui-font-mono);
+    box-shadow: var(--cui-shadow-glass), var(--cui-glow-primary);
     clip-path: polygon(
       8px 0%,
       100% 0%,
@@ -700,6 +713,19 @@
       0% 100%,
       0% 8px
     );
+    overflow: hidden;
+  }
+
+  .status-tooltip::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
+    background-size: 8px 8px;
+    opacity: 0.03;
+    pointer-events: none;
+    mask-image: linear-gradient(to left, black 0%, transparent 70%);
+    -webkit-mask-image: linear-gradient(to left, black 0%, transparent 70%);
   }
 
   .tooltip-header {
@@ -795,20 +821,24 @@
   }
 
   .service-row {
+    position: relative;
+    z-index: 1;
     display: grid;
     grid-template-columns: 24px 1fr auto;
     align-items: center;
     gap: 0.75rem;
     font-size: 0.75rem;
-    padding: 0.5rem;
-    background: color-mix(in srgb, var(--cui-primary) 3%, transparent);
-    border-left: 2px solid color-mix(in srgb, var(--cui-primary) 20%, transparent);
-    transition: all 0.2s;
+    padding: 0.5rem 0.65rem;
+    background: color-mix(in srgb, var(--cui-primary) 4%, transparent);
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 16%, var(--cui-glass-border));
+    transition:
+      background var(--cui-duration-fast) var(--cui-ease-standard),
+      border-color var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
   .service-row:hover {
-    background: color-mix(in srgb, var(--cui-primary) 8%, transparent);
-    border-left-color: var(--cui-primary);
+    background: color-mix(in srgb, var(--cui-primary) 9%, transparent);
+    border-color: var(--cui-glass-border-active);
   }
 
   .service-row .material-icons {
@@ -825,11 +855,13 @@
     font-family: var(--cui-font-mono);
     font-size: 0.7rem;
     font-weight: 700;
+    font-variant-numeric: tabular-nums;
     text-transform: uppercase;
     letter-spacing: 0.05em;
     padding: 0.25rem 0.5rem;
-    background: rgba(0, 0, 0, 0.3);
-    border-radius: 2px;
+    background: var(--cui-input-bg);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: 0;
   }
 
   /* Detailed Status (Settings Page) */
@@ -844,7 +876,7 @@
     justify-content: center;
     gap: 0.75rem;
     padding: 2rem;
-    color: var(--text-secondary);
+    color: var(--cui-text-secondary);
     font-size: 0.9rem;
   }
 
@@ -873,7 +905,7 @@
   }
 
   .status-card {
-    background: rgba(0, 0, 0, 0.2);
+    background: var(--cui-glass);
     border: 1px solid var(--cui-glass-border);
     padding: 1rem;
     clip-path: polygon(
@@ -884,12 +916,14 @@
       0% 100%,
       0% 12px
     );
-    transition: all 0.3s;
+    transition:
+      background var(--cui-duration-base) var(--cui-ease-standard),
+      border-color var(--cui-duration-base) var(--cui-ease-standard);
   }
 
   .status-card:hover {
-    background: rgba(0, 0, 0, 0.3);
-    border-color: color-mix(in srgb, var(--cui-primary) 20%, transparent);
+    background: var(--cui-surface-2);
+    border-color: var(--cui-glass-border-active);
   }
 
   .card-header {
@@ -901,7 +935,7 @@
 
   .card-header .material-icons {
     font-size: 1.5rem;
-    color: var(--color-primary);
+    color: var(--cui-primary);
   }
 
   .service-name {
@@ -920,7 +954,7 @@
 
   .status-message {
     font-size: 0.75rem;
-    color: var(--text-secondary);
+    color: var(--cui-text-secondary);
     margin: 0;
   }
 </style>

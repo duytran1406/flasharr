@@ -1,8 +1,12 @@
+<!-- Lucian UX/UI Prompt #079 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#079 -->
+<!-- Lucian UX/UI Prompt #092 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#092 -->
 <script lang="ts">
-  import type { TMDBMovie, TMDBTVShow } from "$lib/types/tmdb";
-  import { ErrorState } from "@media-set/core-ui";
-  import MediaCard from "$lib/components/cards/MediaCard.svelte";
-  import type { DiscoverMediaType } from "$lib/components/DiscoverFilterBar.svelte";
+  import type { TMDBMovie, TMDBTVShow } from '$lib/types/tmdb';
+  import { resolve } from '$app/paths';
+  import { Button, ErrorState, type BadgeVariant } from '@media-set/core-ui';
+  import MediaCard from '$lib/components/cards/MediaCard.svelte';
+  import SkeletonCard from '$lib/components/cards/SkeletonCard.svelte';
+  import type { DiscoverMediaType } from '$lib/components/DiscoverFilterBar.svelte';
 
   export type DiscoverItem = TMDBMovie | TMDBTVShow;
 
@@ -14,17 +18,19 @@
   }
 
   /** Library state colour: purple = downloading, gray = not in library. */
-  export type DiscoverStatusType =
-    | "blue"
-    | "yellow"
-    | "red"
-    | "green"
-    | "purple"
-    | "gray";
+  export type DiscoverStatusType = 'blue' | 'yellow' | 'red' | 'green' | 'purple' | 'gray';
 
   export interface DiscoverBadge {
     text: string;
-    variant: string;
+    variant: BadgeVariant;
+  }
+
+  /** One-click filter loosening suggestion shown on zero-result states (#092). */
+  export interface DiscoverFilterSuggestion {
+    id: string;
+    strikeLabel: string;
+    actionLabel: string;
+    onApply: () => void;
   }
 
   interface Props {
@@ -35,6 +41,7 @@
     unavailable?: boolean;
     hasMore: boolean;
     mediaType: DiscoverMediaType;
+    filterSuggestions?: DiscoverFilterSuggestion[];
     getTitle: (item: DiscoverItem) => string;
     getBadge: (item: DiscoverItem) => DiscoverBadge | null;
     getStatusType: (item: DiscoverItem) => DiscoverStatusType;
@@ -50,6 +57,7 @@
     unavailable = false,
     hasMore,
     mediaType,
+    filterSuggestions = [],
     getTitle,
     getBadge,
     getStatusType,
@@ -61,70 +69,94 @@
   let visibleCount = $derived(pool.filter((slot) => slot.visible).length);
 </script>
 
-<div class="discover-grid">
+<div class="discover-grid" aria-busy={loading && visibleCount === 0}>
   {#if loading && visibleCount === 0}
-    <div class="initial-loading">
-      <div class="spinner"></div><p>Loading content...</p>
-    </div>
+    <SkeletonCard mode="poster" count={10} />
   {:else if unavailable && visibleCount === 0}
     <div class="setup-hint" role="status">
       <span class="material-icons" aria-hidden="true">travel_explore</span>
       <h2>Discovery needs a metadata provider</h2>
       <p>
-        Trending, popular and search come from TMDB (movies and TV) and TheTVDB (TV).
-        Add an API key to turn Discovery on.
+        Trending, popular and search come from TMDB (movies and TV) and TheTVDB (TV). Add an API key
+        to turn Discovery on.
       </p>
       <ol>
         <li>Create a key at themoviedb.org or thetvdb.com.</li>
-        <li>Open <a href="/settings">Settings → General</a>, then Edit on TMDB or TheTVDB.</li>
+        <li>
+          Open <a href={resolve('/settings')}>Settings → General</a>, then Edit on TMDB or TheTVDB.
+        </li>
         <li>Paste the key, save, and retry.</li>
       </ol>
       <div class="setup-actions">
-        <a class="setup-primary" href="/settings">Open Settings</a>
-        <button type="button" onclick={onRetry}>
-          <span class="material-icons" aria-hidden="true">refresh</span>
-          Try again
-        </button>
+        <Button href={resolve('/settings')} variant="primary" size="sm" icon="settings">
+          Open Settings
+        </Button>
+        <Button variant="ghost" size="sm" icon="refresh" onclick={onRetry}>Try again</Button>
       </div>
     </div>
   {:else if error && visibleCount === 0}
     <div class="error-container">
-      <ErrorState
-        title="Failed to load content"
-        message={error}
-        showRetry={true}
-        {onRetry}
-      />
+      <ErrorState title="Failed to load content" message={error} showRetry={true} {onRetry} />
     </div>
   {:else if visibleCount === 0}
-    <div class="empty-results" role="status">
-      <span class="material-icons" aria-hidden="true">search_off</span>
+    <div class="empty-results u092-none" role="status">
+      <div class="u092-art" aria-hidden="true">
+        <svg viewBox="0 0 150 92">
+          <path class="u092-shelf" d="M8 30h134M8 56h134M8 82h134" />
+          <g class="u092-lens">
+            <circle cx="34" cy="38" r="20" />
+            <path class="gl" d="M24 30a12 12 0 0 1 8-5" />
+            <path d="M48 52l14 14" />
+          </g>
+        </svg>
+      </div>
       <h2>No titles found</h2>
-      <p>Try different search terms or fewer filters.</p>
-      <button type="button" onclick={onClear}>Clear filters</button>
+      <p>
+        {filterSuggestions.length > 0
+          ? 'Remove one filter below to widen matching titles, or reset all filters.'
+          : 'Try different search terms or fewer filters.'}
+      </p>
+      {#if filterSuggestions.length > 0}
+        <div class="u092-sgs" role="group" aria-label="Loosen active filters">
+          {#each filterSuggestions as suggestion, i (suggestion.id)}
+            <button type="button" class="u092-sg" style="--i: {i}" onclick={suggestion.onApply}>
+              <s>{suggestion.strikeLabel}</s>
+              <span><b>{suggestion.actionLabel}</b></span>
+              <svg viewBox="0 0 15 15" aria-hidden="true">
+                <path d="M3 7.5h9M8.5 4l3.5 3.5L8.5 11" />
+              </svg>
+            </button>
+          {/each}
+        </div>
+      {/if}
+      <Button variant="primary" size="sm" icon="filter_alt_off" onclick={onClear}>
+        Clear filters
+      </Button>
     </div>
   {:else}
     {#each pool as slot (slot.slotId)}
       {#if slot.visible && slot.data}
-        <MediaCard
-          id={slot.data.id}
-          title={getTitle(slot.data)}
-          posterPath={slot.data.poster_path}
-          voteAverage={slot.data.vote_average}
-          releaseDate={"release_date" in slot.data
-            ? slot.data.release_date
-            : slot.data.first_air_date}
-          overview={slot.data.overview}
-          mediaType={mediaType as "movie" | "tv"}
-          badge={getBadge(slot.data)
-            ? {
-                text: getBadge(slot.data)!.text,
-                variant: getBadge(slot.data)!.variant,
-              }
-            : undefined}
-          statusType={getStatusType(slot.data)}
-          statusLabel={getStatusLabel(slot.data)}
-        />
+        <div class="u079-bloom" style="--d: {Math.min(slot.slotId % 20, 12) * 35}ms">
+          <MediaCard
+            id={slot.data.id}
+            title={getTitle(slot.data)}
+            posterPath={slot.data.poster_path}
+            voteAverage={slot.data.vote_average}
+            releaseDate={'release_date' in slot.data
+              ? slot.data.release_date
+              : slot.data.first_air_date}
+            overview={slot.data.overview}
+            mediaType={mediaType as 'movie' | 'tv'}
+            badge={getBadge(slot.data)
+              ? {
+                  text: getBadge(slot.data)!.text,
+                  variant: getBadge(slot.data)!.variant,
+                }
+              : undefined}
+            statusType={getStatusType(slot.data)}
+            statusLabel={getStatusLabel(slot.data)}
+          />
+        </div>
       {/if}
     {/each}
   {/if}
@@ -132,12 +164,13 @@
 
 {#if loading && visibleCount > 0}
   <div class="loading-indicator">
-    <div class="spinner"></div><p>Loading more...</p>
+    <div class="spinner"></div>
+    <p>Loading more...</p>
   </div>
 {/if}
 
 {#if !hasMore && visibleCount > 0 && !loading}
-  <p class="end-label">— end of results —</p>
+  <p class="end-label">End of results</p>
 {/if}
 
 <style>
@@ -149,13 +182,34 @@
     padding-bottom: var(--cui-space-xl);
   }
 
-  .setup-hint {
+  .setup-hint,
+  .empty-results {
+    position: relative;
+    padding: var(--cui-space-xxl) var(--cui-space-xl);
+    background: var(--cui-glass);
+    border: 1px solid var(--cui-glass-border);
+    box-shadow: var(--cui-shadow-glass);
+    overflow: hidden;
     text-align: center;
     color: var(--cui-text-secondary);
   }
 
+  .setup-hint::after,
+  .empty-results::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
+    background-size: 8px 8px;
+    opacity: 0.03;
+    pointer-events: none;
+    mask-image: linear-gradient(to left, black 0%, transparent 70%);
+    -webkit-mask-image: linear-gradient(to left, black 0%, transparent 70%);
+  }
+
   .setup-hint .material-icons {
     font-size: 48px;
+    color: var(--cui-primary);
   }
 
   .setup-hint h2 {
@@ -178,42 +232,18 @@
   }
 
   .setup-hint a {
-    color: var(--color-primary);
+    color: var(--cui-primary);
   }
 
   .setup-actions {
     display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
     align-items: center;
     gap: var(--cui-space-sm);
   }
 
-  .setup-actions .setup-primary {
-    padding: 0.5rem 1rem;
-    border: 1px solid var(--color-primary);
-    border-radius: var(--cui-radius-sm);
-    color: var(--color-primary);
-    text-decoration: none;
-    font-weight: 600;
-  }
-
-  .setup-actions button {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-    padding: 0.5rem 1rem;
-    border: 1px solid var(--cui-input-border);
-    border-radius: var(--cui-radius-sm);
-    background: transparent;
-    color: var(--cui-text-primary);
-    cursor: pointer;
-  }
-
-  .setup-actions button .material-icons {
-    font-size: 18px;
-  }
-
   .error-container,
-  .initial-loading,
   .empty-results,
   .setup-hint {
     grid-column: 1 / -1;
@@ -225,38 +255,209 @@
     gap: var(--cui-space-md);
   }
 
-  .empty-results {
-    text-align: center;
-    color: var(--cui-text-secondary);
+  .u079-bloom {
+    min-width: 0;
+    animation: u079-bloom-in 0.55s var(--cui-ease-spring, cubic-bezier(0.34, 1.45, 0.64, 1))
+      backwards;
+    animation-delay: var(--d, 0ms);
   }
 
-  .empty-results .material-icons {
-    font-size: 2rem;
-    color: var(--cui-primary);
+  @keyframes u079-bloom-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
   }
 
   .empty-results h2 {
+    position: relative;
+    z-index: 1;
     margin: 0;
+    color: var(--cui-text-primary);
   }
 
   .empty-results p {
+    position: relative;
+    z-index: 1;
     margin: 0;
+    max-width: 46ch;
   }
 
-  .empty-results button {
-    min-height: var(--cui-touch-min);
-    padding: 0 var(--cui-space-md);
-    border: 1px solid var(--cui-primary);
-    background: var(--cui-surface-focus);
-    color: var(--cui-primary);
+  /* Lucian #092 scanning magnifier + filter-loosening buttons */
+  .u092-art {
+    position: relative;
+    z-index: 1;
+    width: 150px;
+    height: 92px;
+  }
+
+  .u092-art svg {
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+
+  .u092-shelf {
+    stroke: color-mix(in srgb, var(--cui-text-primary) 20%, transparent);
+    stroke-width: 3;
+    stroke-linecap: round;
+    stroke-dasharray: 2 9;
+  }
+
+  .u092-lens {
+    animation: u092-scan 3.6s ease-in-out infinite;
+  }
+
+  @keyframes u092-scan {
+    0%,
+    100% {
+      transform: translate(0, 0) rotate(0);
+    }
+    25% {
+      transform: translate(46px, 10px) rotate(8deg);
+    }
+    50% {
+      transform: translate(78px, -4px) rotate(-4deg);
+    }
+    75% {
+      transform: translate(30px, -8px) rotate(-10deg);
+    }
+  }
+
+  .u092-lens circle {
+    fill: color-mix(in srgb, var(--cui-primary) 14%, transparent);
+    stroke: var(--cui-primary);
+    stroke-width: 4.5;
+  }
+
+  .u092-lens path {
+    stroke: var(--cui-primary);
+    stroke-width: 6.5;
+    stroke-linecap: round;
+  }
+
+  .u092-lens .gl {
+    fill: none;
+    stroke: var(--cui-text-primary);
+    stroke-opacity: 0.72;
+    stroke-width: 2.8;
+  }
+
+  .u092-sgs {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: min(380px, 100%);
+    margin-top: 4px;
+  }
+
+  .u092-sg {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 44px;
+    padding: 6px 12px 6px 8px;
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control, 8px);
+    background: var(--cui-surface-2);
+    font-family: var(--cui-font-body);
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--cui-text-secondary);
+    text-align: left;
     cursor: pointer;
+    animation: u092-up 0.45s var(--cui-ease-spring, cubic-bezier(0.34, 1.45, 0.64, 1)) backwards;
+    animation-delay: calc(var(--i, 0) * 80ms + 0.08s);
+    transition:
+      background-color var(--cui-duration-fast) var(--cui-ease-standard),
+      border-color var(--cui-duration-fast) var(--cui-ease-standard),
+      color var(--cui-duration-fast) var(--cui-ease-standard),
+      transform 0.3s var(--cui-ease-spring, cubic-bezier(0.34, 1.45, 0.64, 1));
   }
 
-  .initial-loading p {
-    color: var(--cui-text-tertiary);
-    font-size: var(--cui-text-base);
+  .u092-sg:hover,
+  .u092-sg:focus-visible {
+    background: var(--cui-surface-3);
+    border-color: color-mix(in srgb, var(--cui-primary) 35%, var(--cui-glass-border));
+    color: var(--cui-text-primary);
+  }
+
+  .u092-sg:focus-visible {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 2px;
+  }
+
+  .u092-sg:active {
+    transform: scale(0.97);
+  }
+
+  @keyframes u092-up {
+    from {
+      opacity: 0;
+      transform: translateY(12px) scale(0.96);
+    }
+  }
+
+  .u092-sg s {
+    min-height: 28px;
+    max-width: 160px;
+    padding: 0 10px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    background: var(--cui-surface-1);
+    box-shadow: inset 0 0 0 1px var(--cui-glass-border);
+    text-decoration: line-through;
+    text-decoration-color: var(--cui-danger);
     font-family: var(--cui-font-mono);
-    letter-spacing: 0.1em;
+    font-variant-numeric: tabular-nums;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--cui-text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .u092-sg span {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .u092-sg b {
+    color: var(--cui-primary);
+    font-weight: 700;
+  }
+
+  .u092-sg svg {
+    width: 15px;
+    height: 15px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    transition: transform 0.3s var(--cui-ease-spring, cubic-bezier(0.34, 1.45, 0.64, 1));
+  }
+
+  .u092-sg:hover svg {
+    transform: translateX(3px);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .u079-bloom,
+    .u092-lens,
+    .u092-sg {
+      animation: none;
+    }
   }
 
   /* Loading */
@@ -288,10 +489,11 @@
   .end-label {
     text-align: center;
     padding: var(--cui-space-lg) 0 var(--cui-space-xxl);
-    color: var(--cui-text-disabled);
+    color: var(--cui-text-tertiary);
     font-size: var(--cui-text-xs);
     font-family: var(--cui-font-mono);
-    letter-spacing: 0.12em;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
   }
 
   /* Responsive */

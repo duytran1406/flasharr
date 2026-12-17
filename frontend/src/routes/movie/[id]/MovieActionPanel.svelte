@@ -1,7 +1,6 @@
 <script lang="ts">
   import { Badge, Button } from '@media-set/core-ui';
   import type { DiscoveryItemDto } from '$lib/api/generated/DiscoveryItemDto';
-  import type { LibraryStateDto } from '$lib/api/generated/LibraryStateDto';
 
   interface Props {
     item: DiscoveryItemDto | null;
@@ -39,7 +38,7 @@
   <div class="action-panel glass-panel">
     {#if inLibrary}
       <div class="mb-2 w-full">
-        <Badge variant="success" size="sm" class="w-full justify-center rounded-lg">
+        <Badge variant="success" size="sm" class="w-full justify-center">
           <span class="material-icons" style="font-size: 13px">video_library</span>
           IN LIBRARY
         </Badge>
@@ -55,8 +54,7 @@
         size="md"
         width="100%"
         disabled={addingToLibrary}
-        onclick={onAddToLibrary}
-        >{addingToLibrary ? 'Adding...' : 'Add to Library'}</Button
+        onclick={onAddToLibrary}>{addingToLibrary ? 'Adding...' : 'Add to Library'}</Button
       >
     {/if}
     <!-- TODO(M7-13): Edit, Refresh, Rename, Delete buttons -->
@@ -86,13 +84,21 @@
         <div class="info-section-label">Library Data</div>
         <div class="info-row">
           <span class="label">Monitored</span>
-          <span class="value" style="color: {library.monitored ? '#34d399' : '#94a3b8'}">
+          <span
+            class="value"
+            class:value-mint={library.monitored}
+            class:value-muted={!library.monitored}
+          >
             {library.monitored ? 'Yes' : 'No'}
           </span>
         </div>
         <div class="info-row">
           <span class="label">File Status</span>
-          <span class="value" style="color: {library.has_file ? '#34d399' : '#ef4444'}">
+          <span
+            class="value"
+            class:value-mint={library.has_file}
+            class:value-danger={!library.has_file}
+          >
             {library.has_file ? 'Acquired' : 'Missing'}
           </span>
         </div>
@@ -117,13 +123,13 @@
   .skeleton {
     position: relative;
     overflow: hidden;
-    border-radius: 4px;
+    border-radius: var(--cui-radius-md);
   }
-  .skeleton:after {
+  .skeleton::after {
     content: '';
     position: absolute;
     inset: 0;
-    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.05), transparent);
+    background: linear-gradient(90deg, transparent, var(--cui-surface-hover), transparent);
     animation: shimmer 2s infinite linear;
   }
   @keyframes shimmer {
@@ -151,41 +157,48 @@
   }
   .action-panel {
     padding: 1.5rem;
-    background: #00f3ff0d;
-    border: 1px solid rgba(0, 243, 255, 0.2);
+    background: color-mix(in srgb, var(--cui-primary) 5%, var(--cui-glass));
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 24%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-md);
     position: relative;
     overflow: hidden;
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
   }
-  .action-panel:before {
+  .action-panel::after {
     content: '';
     position: absolute;
-    top: 0;
-    left: 0;
-    width: 4px;
-    height: 100%;
-    background: var(--color-primary);
-    box-shadow: 0 0 15px var(--color-primary);
+    inset: 0;
+    background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
+    background-size: 8px 8px;
+    opacity: 0.03;
+    pointer-events: none;
+    mask-image: linear-gradient(to left, black 0%, transparent 75%);
+    -webkit-mask-image: linear-gradient(to left, black 0%, transparent 75%);
   }
   .stats-panel {
     padding: 0.5rem 0;
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    background: #0a0f1999;
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-md);
+    background: var(--cui-glass);
     -webkit-backdrop-filter: blur(20px);
     backdrop-filter: blur(20px);
     overflow: hidden;
     position: relative;
   }
-  .stats-panel:after {
+  .stats-panel::after {
     content: '';
     position: absolute;
     bottom: 0;
     right: 0;
     width: 20px;
     height: 20px;
-    background: linear-gradient(135deg, transparent 50%, rgba(0, 243, 255, 0.2) 50%);
+    background: linear-gradient(
+      135deg,
+      transparent 50%,
+      color-mix(in srgb, var(--cui-primary) 22%, transparent) 50%
+    );
     pointer-events: none;
   }
   .info-row {
@@ -193,11 +206,13 @@
     justify-content: space-between;
     align-items: center;
     padding: 0.9rem 1.5rem;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.03);
-    transition: all 0.2s;
+    border-bottom: 1px solid var(--cui-glass-border);
+    transition:
+      background var(--cui-duration-fast) var(--cui-ease-standard),
+      padding-left var(--cui-duration-fast) var(--cui-ease-standard);
   }
   .info-row:hover {
-    background: #00f3ff0d;
+    background: var(--cui-surface-focus);
     padding-left: 1.75rem;
   }
   .info-row:last-child {
@@ -206,26 +221,36 @@
   .info-row .label {
     font-size: 0.65rem;
     font-weight: 800;
-    color: var(--text-muted);
+    color: var(--cui-text-tertiary);
     text-transform: uppercase;
     letter-spacing: 0.15em;
-    font-family: var(--font-mono, monospace);
+    font-family: var(--cui-font-mono);
   }
   .info-row .value {
     font-size: 0.9rem;
     font-weight: 700;
-    color: var(--text-primary);
-    font-family: var(--font-mono, monospace);
+    color: var(--cui-text-primary);
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+  .info-row .value.value-mint {
+    color: var(--cui-secondary);
+  }
+  .info-row .value.value-muted {
+    color: var(--cui-text-secondary);
+  }
+  .info-row .value.value-danger {
+    color: var(--cui-danger);
   }
   .info-section-label {
     padding: 1rem 1.5rem 0.5rem;
     font-size: 0.6rem;
     font-weight: 900;
-    color: var(--color-primary);
+    color: var(--cui-primary);
     text-transform: uppercase;
     letter-spacing: 0.25em;
-    background: #00f3ff0d;
-    border-top: 1px solid rgba(0, 243, 255, 0.1);
+    background: var(--cui-surface-focus);
+    border-top: 1px solid color-mix(in srgb, var(--cui-primary) 16%, var(--cui-glass-border));
   }
   @media (max-width: 768px) {
     .detail-sidebar {

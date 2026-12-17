@@ -1,17 +1,18 @@
 <script lang="ts">
-  import { Button } from "@media-set/core-ui";
-  import SmartSearchSourceTabs from "./SmartSearchSourceTabs.svelte";
-  import SmartSearchReleaseRow from "./SmartSearchReleaseRow.svelte";
+  import { Button } from '@media-set/core-ui';
+  import SmartSearchSourceTabs from './SmartSearchSourceTabs.svelte';
+  import SmartSearchReleaseRow from './SmartSearchReleaseRow.svelte';
   import {
     collectResultFiles,
     matchesSourceFilter,
     rankReleases,
     type RawSearchResult,
+    type SmartSearchResponseLike,
     type SourceFilter,
-  } from "./resultUtils";
+  } from './resultUtils';
 
   interface Props {
-    results: any;
+    results: SmartSearchResponseLike;
     source?: SourceFilter;
     onDownload?: (file: RawSearchResult, event: MouseEvent) => void;
     onDetails?: (file: RawSearchResult) => void;
@@ -19,7 +20,14 @@
     onSelectSource?: (source: SourceFilter) => void;
   }
 
-  let { results, source = "all", onDownload, onDetails, onManualAdd, onSelectSource }: Props = $props();
+  let {
+    results,
+    source = 'all',
+    onDownload,
+    onDetails,
+    onManualAdd,
+    onSelectSource,
+  }: Props = $props();
 
   const ranked = $derived(
     rankReleases(collectResultFiles(results).filter((file) => matchesSourceFilter(file, source))),
@@ -27,19 +35,21 @@
 </script>
 
 <div class="movie-toolbar">
-  <Button size="sm" variant="ghost" icon="link" onclick={() => onManualAdd?.()}>Add Fshare URL</Button>
+  <Button size="sm" variant="ghost" icon="link" onclick={() => onManualAdd?.()}
+    >Add Fshare URL</Button
+  >
 </div>
 <SmartSearchSourceTabs {results} active={source} onSelect={onSelectSource} />
 {#if ranked.length === 0}
   <div class="filtered-empty" role="status">
-    <span>No {source === "all" ? "" : `${source} `}results in this view.</span>
-    {#if source !== "all"}
-      <button type="button" onclick={() => onSelectSource?.("all")}>Show all sources</button>
+    <span>No {source === 'all' ? '' : `${source} `}results in this view.</span>
+    {#if source !== 'all'}
+      <button type="button" onclick={() => onSelectSource?.('all')}>Show all sources</button>
     {/if}
   </div>
 {:else}
   <div class="ranked-list" aria-label="Ranked releases">
-    {#each ranked as file, index}
+    {#each ranked as file, index (`${file.download_ref ?? file.info_hash ?? file.url ?? file.name ?? 'rel'}-${index}`)}
       <SmartSearchReleaseRow {file} rank={index + 1} {onDownload} {onDetails} />
     {/each}
   </div>

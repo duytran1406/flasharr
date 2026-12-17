@@ -48,7 +48,85 @@ export interface RawSearchResult {
   /** Set on synthetic entries built from a multi-episode package. */
   packageSelection?: boolean;
   coveredEpisodes?: number[];
-  [key: string]: any;
+  _episodeContext?: { season: number; episode: number };
+  resultSource?: string;
+  providerId?: string;
+  inspectionScore?: number;
+  matchType?: string;
+  totalScore?: number;
+  qualityName?: string;
+  downloadRef?: string;
+  originProvider?: string;
+  originIndexer?: string;
+  infoHash?: string;
+  fileIdx?: number;
+  behaviorHints?: { filename?: string; [key: string]: unknown };
+  dolbyVision?: boolean;
+  [key: string]: unknown;
+}
+
+export interface SmartSearchAddonDiagnosticLike {
+  id?: string;
+  name?: string;
+  health?: string;
+  resultCount?: number;
+  result_count?: number;
+  elapsedMs?: number;
+  elapsed_ms?: number;
+  failureClass?: string;
+  failure_class?: string;
+}
+
+export interface SmartSearchSourceStatusLike {
+  state?: string;
+  message?: string;
+  telemetry?: {
+    byHealth?: Record<string, number>;
+    by_health?: Record<string, number>;
+    byFailureClass?: Record<string, number>;
+    by_failure_class?: Record<string, number>;
+    truncated?: boolean;
+  };
+  addons?: SmartSearchAddonDiagnosticLike[];
+}
+
+export interface SmartSearchPackageLike {
+  coveredEpisodes?: number[];
+  covered_episodes?: number[];
+  episodeFiles?: Record<number, RawSearchResult | undefined>;
+  episode_files?: Record<number, RawSearchResult | undefined>;
+  fileIndices?: Record<number, number | undefined>;
+  file_indices?: Record<number, number | undefined>;
+  result?: RawSearchResult;
+}
+
+export interface SmartSearchEpisodeGroupLike {
+  episode_number?: number | 'PACKS';
+  episodeNumber?: number;
+  name?: string;
+  overview?: string;
+  still_path?: string | null;
+  files?: RawSearchResult[];
+}
+
+export interface SmartSearchSeasonLike {
+  season: number;
+  episode_count?: number;
+  aired_episode_count?: number;
+  packages?: SmartSearchPackageLike[];
+  seasonPackages?: SmartSearchPackageLike[];
+  episodes_grouped?: SmartSearchEpisodeGroupLike[];
+  episodesGrouped?: SmartSearchEpisodeGroupLike[];
+}
+
+export interface SmartSearchResponseLike {
+  seasons?: SmartSearchSeasonLike[];
+  groups?: Array<{ files?: RawSearchResult[] }>;
+  total_found?: number;
+  totalFound?: number;
+  seasonPlan?: unknown;
+  season_plan?: unknown;
+  sources?: Record<string, number | SmartSearchSourceStatusLike | undefined>;
 }
 
 export type Availability = 'cached' | 'partially_cached' | 'unknown' | (string & {});
@@ -156,21 +234,29 @@ export function matchesSourceFilter(result: RawSearchResult, filter: SourceFilte
 }
 
 /** Every release of a response: season packages + episode files, or quality-group files. */
-export function collectResultFiles(response: any): RawSearchResult[] {
+export function collectResultFiles(
+  response: SmartSearchResponseLike | null | undefined,
+): RawSearchResult[] {
   if ((response?.seasons?.length ?? 0) > 0) {
-    return response.seasons.flatMap((season: any) => [
-      ...(season.packages ?? season.seasonPackages ?? []).flatMap((pkg: any) => (pkg.result ? [pkg.result] : [])),
-      ...(season.episodes_grouped ?? season.episodesGrouped ?? []).flatMap((group: any) => group.files ?? []),
+    return (response?.seasons ?? []).flatMap((season) => [
+      ...(season.packages ?? season.seasonPackages ?? []).flatMap((pkg) =>
+        pkg.result ? [pkg.result] : [],
+      ),
+      ...(season.episodes_grouped ?? season.episodesGrouped ?? []).flatMap(
+        (group) => group.files ?? [],
+      ),
     ]);
   }
   if ((response?.groups?.length ?? 0) > 0) {
-    return response.groups.flatMap((group: any) => group.files ?? []);
+    return (response?.groups ?? []).flatMap((group) => group.files ?? []);
   }
   return [];
 }
 
 /** True when the response has any result, release or season plan. */
-export function hasSmartSearchResults(response: any): boolean {
+export function hasSmartSearchResults(
+  response: SmartSearchResponseLike | null | undefined,
+): boolean {
   return (
     Number(response?.total_found ?? response?.totalFound ?? 0) > 0 ||
     collectResultFiles(response).length > 0 ||
@@ -182,8 +268,13 @@ export function hasSmartSearchResults(response: any): boolean {
 // Ranking
 // ============================================================================
 
-function firstNumber(record: any, ...keys: string[]): number | null {
-  const value = keys.map((key) => record?.[key]).find((v) => typeof v === 'number' && Number.isFinite(v));
+function firstNumber(
+  record: Record<string, unknown> | null | undefined,
+  ...keys: string[]
+): number | null {
+  const value = keys
+    .map((key) => record?.[key])
+    .find((v) => typeof v === 'number' && Number.isFinite(v));
   return typeof value === 'number' ? value : null;
 }
 
@@ -230,7 +321,11 @@ export function rankReleases<T extends RawSearchResult>(files: T[]): T[] {
         firstNumber(a.file, 'total_score', 'totalScore'),
         firstNumber(b.file, 'total_score', 'totalScore'),
       );
-      return total || compareNullableDesc(firstNumber(a.file, 'score'), firstNumber(b.file, 'score')) || a.index - b.index;
+      return (
+        total ||
+        compareNullableDesc(firstNumber(a.file, 'score'), firstNumber(b.file, 'score')) ||
+        a.index - b.index
+      );
     })
     .map(({ file }) => file);
 }
@@ -256,10 +351,15 @@ export function releaseSummary(result: RawSearchResult | null): ReleaseSummary {
         : typeof result?.seeders === 'number'
           ? `${result.seeders} seeders`
           : 'Unknown';
-  const size = typeof result?.size === 'number' && result.size > 0 ? formatResultSize(result.size) : 'Size unavailable';
+  const size =
+    typeof result?.size === 'number' && result.size > 0
+      ? formatResultSize(result.size)
+      : 'Size unavailable';
   return {
     fit: humanizeLabel(result?.match_type ?? result?.matchType),
-    quality: humanizeLabel(result?.quality_name ?? result?.qualityName ?? result?.quality ?? result?.resolution),
+    quality: humanizeLabel(
+      result?.quality_name ?? result?.qualityName ?? result?.quality ?? result?.resolution,
+    ),
     health,
     size,
   };
@@ -272,9 +372,13 @@ export function releaseSummary(result: RawSearchResult | null): ReleaseSummary {
  * packages resolve to that episode, multi-episode ones become package
  * selections (`packageSelection: true`, `coveredEpisodes`).
  */
-export function seasonPackageReleases(season: any, filter: SourceFilter, episode?: number): RawSearchResult[] {
+export function seasonPackageReleases(
+  season: SmartSearchSeasonLike | null | undefined,
+  filter: SourceFilter,
+  episode?: number,
+): RawSearchResult[] {
   return (season?.packages ?? [])
-    .map((pkg: any): RawSearchResult | null => {
+    .map((pkg): RawSearchResult | null => {
       const covered: number[] = pkg.coveredEpisodes ?? pkg.covered_episodes ?? [];
       const target = episode ?? (covered.length === 1 ? covered[0] : undefined);
       const episodeFiles = pkg.episodeFiles ?? pkg.episode_files ?? {};
@@ -282,23 +386,32 @@ export function seasonPackageReleases(season: any, filter: SourceFilter, episode
       if (episode !== undefined && !covered.includes(episode)) return null;
       if (target !== undefined && episodeFiles[target]) return episodeFiles[target];
       return {
-        ...pkg.result,
+        ...(pkg.result ?? {}),
         packageSelection: target === undefined,
         coveredEpisodes: covered,
-        ...(target !== undefined && fileIndices[target] !== undefined ? { file_idx: fileIndices[target] } : {}),
+        ...(target !== undefined && fileIndices[target] !== undefined
+          ? { file_idx: fileIndices[target] }
+          : {}),
       };
     })
-    .filter((release: RawSearchResult | null): release is RawSearchResult => release !== null && matchesSourceFilter(release, filter));
+    .filter(
+      (release: RawSearchResult | null): release is RawSearchResult =>
+        release !== null && matchesSourceFilter(release, filter),
+    );
 }
 
 /** Any season has a package release or a (non-zero) episode file passing `filter`. */
-export function seasonsHaveReleases(seasons: any[], filter: SourceFilter): boolean {
+export function seasonsHaveReleases(
+  seasons: SmartSearchSeasonLike[],
+  filter: SourceFilter,
+): boolean {
   return seasons.some(
     (season) =>
       seasonPackageReleases(season, filter).length > 0 ||
       (season?.episodes_grouped ?? []).some(
-        (group: any) =>
-          group.episode_number !== 0 && (group.files ?? []).some((file: RawSearchResult) => matchesSourceFilter(file, filter)),
+        (group) =>
+          group.episode_number !== 0 &&
+          (group.files ?? []).some((file: RawSearchResult) => matchesSourceFilter(file, filter)),
       ),
   );
 }
@@ -311,14 +424,16 @@ export function isSingleFileRelease(release: RawSearchResult | null | undefined)
 /** Summary row for one episode group of a season. `downloaded` holds `SxxEyy` keys. */
 export function episodeReleaseRow(
   seasonNumber: number,
-  episodeGroup: any,
+  episodeGroup: SmartSearchEpisodeGroupLike | null | undefined,
   filter: SourceFilter,
   downloaded: Set<string>,
 ): EpisodeReleaseRow {
   const episodeNumber = Number(episodeGroup?.episode_number ?? episodeGroup?.episodeNumber ?? 0);
   const key = `S${String(seasonNumber).padStart(2, '0')}E${String(episodeNumber).padStart(2, '0')}`;
   const releases = rankReleases(
-    (episodeGroup?.files ?? []).filter((file: RawSearchResult) => matchesSourceFilter(file, filter)),
+    (episodeGroup?.files ?? []).filter((file: RawSearchResult) =>
+      matchesSourceFilter(file, filter),
+    ),
   );
   const summary = releases[0] ? releaseSummary(releases[0]) : releaseSummary(null);
   const isDownloaded = downloaded.has(key);
@@ -381,10 +496,13 @@ export function normalizeSearchResult(
     cached: raw.cached,
     availability: raw.availability ?? (raw.cached === true ? 'cached' : undefined),
     vietsub: raw.vietsub ?? (lower.includes('vietsub') || lower.includes('.sub.')),
-    vietdub: raw.vietdub ?? (lower.includes('.vie.') || lower.includes('[vie]') || VIE_TAG.test(name)),
+    vietdub:
+      raw.vietdub ?? (lower.includes('.vie.') || lower.includes('[vie]') || VIE_TAG.test(name)),
     hdr: raw.hdr ?? (lower.includes('.hdr.') || lower.includes('[hdr]') || HDR_TAG.test(name)),
     dolbyVision:
-      raw.dolby_vision ?? raw.dolbyVision ?? (lower.includes('.dv.') || lower.includes('[dv]') || DV_TAG.test(name)),
+      raw.dolby_vision ??
+      raw.dolbyVision ??
+      (lower.includes('.dv.') || lower.includes('[dv]') || DV_TAG.test(name)),
   };
 }
 
@@ -460,16 +578,22 @@ export function resultSourceMeta(result: NormalizedSearchResult): string {
 /** Badge list for a result card (source, availability, seed/leech, language, HDR/DV, quality). */
 export function resultBadges(result: NormalizedSearchResult): ResultBadge[] {
   const badges: ResultBadge[] = [sourceBadge(result)];
-  if (result.availability === 'cached' || result.cached) badges.push({ text: 'CACHED', variant: 'success' });
-  if (result.availability === 'partially_cached') badges.push({ text: 'PARTIAL', variant: 'warning' });
+  if (result.availability === 'cached' || result.cached)
+    badges.push({ text: 'CACHED', variant: 'success' });
+  if (result.availability === 'partially_cached')
+    badges.push({ text: 'PARTIAL', variant: 'warning' });
   if (result.availability === 'unknown') badges.push({ text: 'UNKNOWN', variant: 'default' });
   if (result.source === 'torrent' || result.source === 'debrid') {
     badges.push({
       text: `Seed ${result.seeders ?? 0}`,
       variant: 'quality',
-      color: (result.seeders ?? 0) > 0 ? '#22c55e' : '#ef4444',
+      color: (result.seeders ?? 0) > 0 ? 'var(--cui-secondary)' : 'var(--cui-danger)',
     });
-    badges.push({ text: `Leech ${result.leechers ?? 0}`, variant: 'source', color: '#f59e0b' });
+    badges.push({
+      text: `Leech ${result.leechers ?? 0}`,
+      variant: 'source',
+      color: 'var(--cui-gold)',
+    });
   }
   if (result.vietdub) badges.push({ text: 'VIE', variant: 'language' });
   if (result.vietsub) badges.push({ text: 'SUB', variant: 'success' });
@@ -492,7 +616,9 @@ export function formatResultSize(bytes: number): string {
  * Source tabs to show for a response: All plus every source with results
  * (`response.sources` = per-source counts).
  */
-export function availableSourceTabs(response: any): Array<[SourceFilter, string]> {
+export function availableSourceTabs(response: {
+  sources?: Record<string, number | SmartSearchSourceStatusLike | undefined>;
+}): Array<[SourceFilter, string]> {
   const counts = response.sources ?? {};
   const tabs: Array<[SourceFilter, string]> = [
     ['all', 'All'],
@@ -500,7 +626,11 @@ export function availableSourceTabs(response: any): Array<[SourceFilter, string]
     ['torrent', 'Torrent'],
     ['debrid', 'TorBox'],
   ];
-  return tabs.filter(([id]) => id === 'best' || id === 'all' || (counts[id] ?? 0) > 0);
+  return tabs.filter(([id]) => {
+    if (id === 'best' || id === 'all') return true;
+    const val = counts[id];
+    return typeof val === 'number' && val > 0;
+  });
 }
 
 // ============================================================================

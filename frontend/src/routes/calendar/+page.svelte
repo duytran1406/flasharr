@@ -1,8 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { resolve } from '$app/paths';
+  import { Button, ErrorState } from '@media-set/core-ui';
   import { fetchCalendar, type CalendarEntry } from '$lib/stores/arr';
   import { sonarrConfigured as hasSonarrConfig } from '$lib/stores/system';
-  import { ErrorState } from '@media-set/core-ui';
   import CalendarToolbar from '$lib/components/calendar/CalendarToolbar.svelte';
   import CalendarGrid from '$lib/components/calendar/CalendarGrid.svelte';
   import { pageHeader } from '$lib/stores/pageHeader.svelte';
@@ -32,27 +33,31 @@
   });
 
   function startOfDay(date: Date): Date {
-    const d = new Date(date);
-    d.setHours(0, 0, 0, 0);
-    return d;
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate(), 0, 0, 0, 0);
+  }
+
+  function addDays(date: Date, offsetDays: number): Date {
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate() + offsetDays, 0, 0, 0, 0);
   }
 
   function toDateKey(date: Date): string {
-    return date.toISOString().split('T')[0];
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
   }
 
   // First day of the visible range (week view: 7 days, month view: 30 days)
   let rangeStart = $state(startOfDay(new Date()));
   const rangeDays = $derived(viewMode === 'week' ? 7 : 30);
   const rangeLabel = $derived.by(() => {
-    const rangeEnd = new Date(rangeStart);
-    rangeEnd.setDate(rangeEnd.getDate() + rangeDays - 1);
+    const rangeEnd = addDays(rangeStart, rangeDays - 1);
     const format: Intl.DateTimeFormatOptions = {
       month: 'short',
       day: 'numeric',
       year: 'numeric',
     };
-    return `${rangeStart.toLocaleDateString('en-US', format)} – ${rangeEnd.toLocaleDateString('en-US', format)}`;
+    return `${rangeStart.toLocaleDateString('en-US', format)} - ${rangeEnd.toLocaleDateString('en-US', format)}`;
   });
 
   async function loadCalendar() {
@@ -73,9 +78,7 @@
     const groups: Record<string, CalendarEntry[]> = {};
 
     for (let i = 0; i < rangeDays; i++) {
-      const d = new Date(rangeStart);
-      d.setDate(d.getDate() + i);
-      groups[toDateKey(d)] = [];
+      groups[toDateKey(addDays(rangeStart, i))] = [];
     }
 
     for (const entry of entries) {
@@ -103,8 +106,7 @@
 
   function isPast(dateStr: string): boolean {
     const d = new Date(dateStr + 'T00:00:00');
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const today = startOfDay(new Date());
     return d < today;
   }
 
@@ -126,9 +128,7 @@
   }
 
   function shiftRange(direction: -1 | 1) {
-    const next = new Date(rangeStart);
-    next.setDate(next.getDate() + direction * rangeDays);
-    rangeStart = next;
+    rangeStart = addDays(rangeStart, direction * rangeDays);
     loadCalendar();
   }
 
@@ -157,13 +157,24 @@
   {#if loading && entries.length === 0}
     <div class="cal-loading">
       <div class="pulse-ring"></div>
-      <span>Loading calendar…</span>
+      <span class="loading-caption">LOADING CALENDAR...</span>
     </div>
   {:else if !hasSonarr}
-    <div class="cal-loading">
-      <span class="material-icons" style="font-size: 48px; opacity: 0.15;">link_off</span><span
-        >SONARR NOT CONNECTED</span
-      >
+    <div class="cal-empty-panel">
+      <span class="material-icons empty-icon" aria-hidden="true">calendar_month</span>
+      <h3>Embedded series schedule awaits catalog titles</h3>
+      <p>
+        Configure a TV Series root folder or add monitored series from Discover to track upcoming
+        episode air dates here.
+      </p>
+      <div class="empty-actions">
+        <Button href={resolve('/arr/settings')} variant="primary" size="sm" icon="settings">
+          Configure Series Roots
+        </Button>
+        <Button href={resolve('/discover')} variant="ghost" size="sm" icon="explore">
+          Discover Series
+        </Button>
+      </div>
     </div>
   {:else if error && entries.length === 0}
     <ErrorState title="Calendar unavailable" message={error} showRetry onRetry={loadCalendar} />
@@ -196,7 +207,6 @@
     overflow: hidden;
   }
 
-  /* Loading */
   .cal-loading {
     display: flex;
     flex-direction: column;
@@ -208,11 +218,69 @@
     flex: 1;
   }
 
-  .cal-loading span {
+  .loading-caption {
+    font-family: var(--cui-font-mono);
     font-size: var(--cui-text-xs);
     font-weight: 800;
     letter-spacing: 0.15em;
-    opacity: 0.5;
+    color: var(--cui-text-secondary);
+  }
+
+  .cal-empty-panel {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--cui-space-sm);
+    margin: var(--cui-space-lg);
+    padding: var(--cui-space-xxl) var(--cui-space-lg);
+    background: var(--cui-glass-heavy);
+    border: 1px solid var(--cui-glass-border);
+    box-shadow: var(--cui-shadow-glass);
+    text-align: center;
+    overflow: hidden;
+  }
+
+  .cal-empty-panel::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(circle, var(--cui-secondary) 1px, transparent 1px);
+    background-size: 8px 8px;
+    opacity: 0.03;
+    pointer-events: none;
+    mask-image: linear-gradient(to left, black 0%, transparent 70%);
+    -webkit-mask-image: linear-gradient(to left, black 0%, transparent 70%);
+  }
+
+  .empty-icon {
+    font-size: 2.5rem;
+    color: var(--cui-secondary);
+    opacity: 0.8;
+  }
+
+  .cal-empty-panel h3 {
+    margin: 0;
+    font-family: var(--cui-font-heading);
+    font-size: var(--cui-text-lg);
+    color: var(--cui-text-primary);
+  }
+
+  .cal-empty-panel p {
+    margin: 0;
+    max-width: 56ch;
+    font-size: var(--cui-text-sm);
+    line-height: 1.5;
+    color: var(--cui-text-secondary);
+  }
+
+  .empty-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--cui-space-xs);
+    margin-top: var(--cui-space-xs);
   }
 
   .pulse-ring {

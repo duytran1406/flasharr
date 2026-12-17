@@ -43,7 +43,9 @@
   <div class="hero-content">
     <div class="poster-container glass-panel" class:skeleton={loading}>
       <img
-        src={item?.poster_path ? `/api/images/w500/${item.poster_path}` : '/images/placeholder-poster.svg'}
+        src={item?.poster_path
+          ? `/api/images/w500/${item.poster_path}`
+          : '/images/placeholder-poster.svg'}
         alt={item?.title || 'Unknown Subject'}
         class="detail-poster"
         class:loaded={posterLoaded || !item?.poster_path}
@@ -84,23 +86,23 @@
     position: relative;
     overflow: hidden;
   }
-  .skeleton-bg:after {
+  .skeleton-bg::after {
     content: '';
     position: absolute;
     inset: 0;
-    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.05), transparent);
+    background: linear-gradient(90deg, transparent, var(--cui-surface-hover), transparent);
     animation: shimmer 2s infinite linear;
   }
   .skeleton {
     position: relative;
     overflow: hidden;
-    border-radius: 4px;
+    border-radius: var(--cui-radius-md);
   }
-  .skeleton:after {
+  .skeleton::after {
     content: '';
     position: absolute;
     inset: 0;
-    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.05), transparent);
+    background: linear-gradient(90deg, transparent, var(--cui-surface-hover), transparent);
     animation: shimmer 2s infinite linear;
   }
   @keyframes shimmer {
@@ -142,7 +144,11 @@
   .hero-overlay {
     position: absolute;
     inset: 0;
-    background: linear-gradient(to bottom, #0f172a33, #0f172a);
+    background: linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--cui-surface-1) 25%, transparent),
+      var(--cui-surface-1)
+    );
   }
   .hero-content {
     position: relative;
@@ -157,10 +163,10 @@
   .poster-container {
     width: 220px;
     aspect-ratio: 2/3;
-    border-radius: 12px;
+    border-radius: var(--cui-radius-md);
     overflow: hidden;
-    box-shadow: 0 20px 50px #000c;
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: var(--cui-shadow-glass);
+    border: 1px solid var(--cui-glass-border);
     flex-shrink: 0;
     background-image: url(/images/placeholder-poster.svg);
     background-size: cover;
@@ -171,7 +177,7 @@
     height: 100%;
     object-fit: cover;
     opacity: 0;
-    transition: opacity 0.15s ease-in-out;
+    transition: opacity var(--cui-duration-fast) var(--cui-ease-standard);
   }
   .detail-poster.loaded {
     opacity: 1;
@@ -185,7 +191,7 @@
     font-weight: 800;
     margin: 0 0 1rem;
     line-height: 1.1;
-    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
+    text-shadow: 0 2px 12px color-mix(in srgb, var(--cui-surface-0) 75%, transparent);
   }
   .detail-meta {
     display: flex;
@@ -193,17 +199,18 @@
     align-items: center;
     gap: 0.4rem 1rem;
     font-size: 0.9rem;
-    color: var(--text-muted);
-    font-family: var(--font-mono);
+    color: var(--cui-text-tertiary);
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
   }
   .meta-year {
-    color: var(--text-primary);
+    color: var(--cui-text-primary);
   }
   .meta-rating {
     display: flex;
     align-items: center;
     gap: 4px;
-    color: gold;
+    color: var(--cui-gold);
   }
   .meta-rating .material-icons {
     font-size: 16px;
@@ -238,7 +245,7 @@
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    .skeleton:after,
+    .skeleton::after,
     .detail-poster,
     .backdrop-real {
       animation: none;

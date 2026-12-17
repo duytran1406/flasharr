@@ -1,11 +1,13 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
+  import { resolve } from '$app/paths';
   import { countUp, animateRing, revealOnScroll } from '$lib/animations';
   import Carousel3D from '$lib/components/Carousel3D.svelte';
   import CalendarWidget from '$lib/components/dashboard/CalendarWidget.svelte';
   import RecentlyAdded from '$lib/components/dashboard/RecentlyAdded.svelte';
   import NetflowStats from '$lib/components/dashboard/NetflowStats.svelte';
-  import { engineStats, downloadStore } from '$lib/stores/downloads.svelte';
+  import { engineStats, downloadStore, type DownloadTask } from '$lib/stores/downloads.svelte';
   import { get } from '$lib/api/client';
   import { ApiError } from '$lib/api/errors';
   import type { DiscoveryPageDto } from '$lib/api/generated/DiscoveryPageDto';
@@ -20,8 +22,18 @@
   import { pageHeader } from '$lib/stores/pageHeader.svelte';
   import { Badge } from '@media-set/core-ui';
 
+  interface TrendingHeroItem {
+    id: number | null;
+    title: string;
+    backdrop_path: string | null;
+    vote_average: number | null;
+    release_date: string;
+    overview: string;
+    media_type: 'movie' | 'tv';
+  }
+
   // Trending carousel state
-  let trendingItems = $state<any[]>([]);
+  let trendingItems = $state<TrendingHeroItem[]>([]);
   let trendingLoading = $state(true);
   // Set when the server has no metadata provider: discovery is optional, so this
   // renders an "configure TMDB/TVDB" hint instead of an error.
@@ -91,7 +103,7 @@
     );
 
     // Collect from all expanded batch items
-    const fromBatches: any[] = [];
+    const fromBatches: DownloadTask[] = [];
     for (const items of state.batchItems.values()) {
       for (const item of items) {
         if (ACTIVE_STATES.has(item.state)) fromBatches.push(item);
@@ -99,7 +111,7 @@
     }
 
     // Merge + deduplicate by task id, sort DOWNLOADING first
-    const seen = new Set<string>();
+    const seen = new SvelteSet<string>();
     const all = [...standalone, ...fromBatches].filter((d) => {
       if (seen.has(d.id)) return false;
       seen.add(d.id);
@@ -191,7 +203,7 @@
       <div class="hero-header">
         <span class="material-icons">local_fire_department</span>
         <h3>TRENDING</h3>
-        <a href="/discover" class="view-all">
+        <a href={resolve('/discover')} class="view-all">
           Explore More
           <span class="material-icons">arrow_forward</span>
         </a>
@@ -206,7 +218,9 @@
           <Carousel3D items={trendingItems} height={180} width={600} space={320}>
             {#snippet children(item)}
               <a
-                href="/{item.media_type}/{item.id}"
+                href={item.media_type === 'tv'
+                  ? resolve('/tv/[id]', { id: String(item.id ?? 0) })
+                  : resolve('/movie/[id]', { id: String(item.id ?? 0) })}
                 class="banner-card"
                 style="background-image: url('https://image.tmdb.org/t/p/w780{item.backdrop_path}')"
               >
@@ -225,12 +239,7 @@
                           <span>{item.vote_average.toFixed(1)}</span>
                         </div>
                       {/if}
-                      <Badge
-                        variant="default"
-                        size="xs"
-                        noDot
-                        class="border-[rgba(255,255,255,0.1)] text-[rgba(255,255,255,0.7)] font-semibold tracking-wide"
-                      >
+                      <Badge variant="default" size="xs" noDot>
                         {item.media_type?.toUpperCase() || 'MOVIE'}
                       </Badge>
                     </div>
@@ -252,7 +261,7 @@
           >
             <span class="material-icons">travel_explore</span>
             <p>Trending needs a metadata provider</p>
-            <a href="/settings">Add a TMDB / TheTVDB key in Settings → General</a>
+            <a href={resolve('/settings')}>Add a TMDB / TheTVDB key in Settings → General</a>
           </div>
         {:else}
           <div class="hero-empty">
@@ -267,7 +276,7 @@
     <section class="status-section">
       <!-- Library Summary -->
       <a
-        href="/library"
+        href={resolve('/library')}
         class="status-card-v5 card-library"
         use:revealOnScroll={{ y: 20, delay: 0 }}
       >
@@ -322,7 +331,7 @@
 
       <!-- Account Status -->
       <a
-        href="/settings"
+        href={resolve('/settings')}
         class="status-card-v5 card-account"
         class:card-warn={!isAccountVip}
         use:revealOnScroll={{ y: 20, delay: 80 }}
@@ -395,7 +404,7 @@
       <div class="card-header-premium">
         <span class="material-icons">calendar_month</span>
         <span class="label-text">UPCOMING SCHEDULE</span>
-        <a href="/calendar" class="view-link-premium" aria-label="View full calendar">
+        <a href={resolve('/calendar')} class="view-link-premium" aria-label="View full calendar">
           <span class="material-icons" aria-hidden="true">arrow_forward</span>
         </a>
       </div>
@@ -418,13 +427,13 @@
       <div class="card-header-premium">
         <span class="material-icons">download</span>
         <span class="label-text">ACTIVE QUEUE</span>
-        <a href="/downloads" class="view-link-premium" aria-label="View downloads queue">
+        <a href={resolve('/downloads')} class="view-link-premium" aria-label="View downloads queue">
           <span class="material-icons" aria-hidden="true">arrow_forward</span>
         </a>
       </div>
       <div class="card-body-premium">
         {#if activeDownloads.length > 0}
-          {#each activeDownloads as dl}
+          {#each activeDownloads as dl (dl.id)}
             <div class="queue-item">
               <div class="queue-info">
                 <span class="queue-name" title={dl.filename}>{dl.filename}</span>
@@ -532,7 +541,8 @@
   .hero-skeleton {
     flex: 1;
     background: var(--cui-surface-hover);
-    border-radius: 12px;
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-md);
     position: relative;
     overflow: hidden;
   }
@@ -587,20 +597,23 @@
     display: block;
     width: 100%;
     height: 100%;
-    border-radius: 12px;
+    border-radius: var(--cui-radius-md);
+    border: 1px solid var(--cui-glass-border);
     background-size: cover;
     background-position: center;
     position: relative;
     overflow: hidden;
     text-decoration: none;
     transition:
-      transform 0.3s,
-      box-shadow 0.3s;
+      transform var(--cui-duration-base) var(--cui-ease-emphasized),
+      border-color var(--cui-duration-base) var(--cui-ease-standard),
+      box-shadow var(--cui-duration-base) var(--cui-ease-standard);
   }
 
   .banner-card:hover {
     transform: scale(1.02);
-    box-shadow: 0 8px 32px rgba(0, 243, 255, 0.3);
+    border-color: var(--cui-glass-border-active);
+    box-shadow: 0 8px 32px color-mix(in srgb, var(--cui-primary) 28%, transparent);
   }
 
   /* Banner overlay (gradient background) */
@@ -613,21 +626,21 @@
     padding: 1rem;
     background: linear-gradient(
       to top,
-      rgba(0, 0, 0, 0.95) 0%,
-      rgba(0, 0, 0, 0.6) 30%,
-      rgba(0, 0, 0, 0.2) 60%,
+      color-mix(in srgb, var(--cui-surface-0) 95%, transparent) 0%,
+      color-mix(in srgb, var(--cui-surface-0) 62%, transparent) 30%,
+      color-mix(in srgb, var(--cui-surface-0) 22%, transparent) 60%,
       transparent 100%
     );
-    border-radius: 12px;
-    transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+    border-radius: var(--cui-radius-md);
+    transition: background var(--cui-duration-slow) var(--cui-ease-standard);
   }
 
   .banner-card:hover .banner-overlay {
     background: linear-gradient(
       to top,
-      rgba(0, 0, 0, 0.98) 0%,
-      rgba(0, 0, 0, 0.8) 50%,
-      rgba(0, 0, 0, 0.4) 100%
+      color-mix(in srgb, var(--cui-surface-0) 98%, transparent) 0%,
+      color-mix(in srgb, var(--cui-surface-0) 80%, transparent) 50%,
+      color-mix(in srgb, var(--cui-surface-0) 40%, transparent) 100%
     );
   }
 
@@ -655,14 +668,15 @@
     line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
-    text-shadow: 0 2px 4px rgba(0, 0, 0, 0.5);
+    text-shadow: 0 2px 4px color-mix(in srgb, var(--cui-surface-0) 60%, transparent);
   }
 
   .banner-year {
     font-size: 0.8rem;
     font-weight: 700;
     color: var(--cui-primary);
-    font-family: var(--font-mono, monospace);
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
     opacity: 0.9;
     flex-shrink: 0;
   }
@@ -735,67 +749,45 @@
     position: relative;
     display: flex;
     flex-direction: column;
-    background: var(--bg-glass, rgba(8, 10, 15, 0.8));
+    background: var(--cui-glass);
     backdrop-filter: blur(24px);
     -webkit-backdrop-filter: blur(24px);
     border: 1px solid
-      color-mix(in srgb, var(--card-accent, var(--cui-glass-border)) 30%, transparent);
-    border-radius: 12px;
+      color-mix(in srgb, var(--card-accent, var(--cui-primary)) 26%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-md);
     padding: 0;
     overflow: hidden;
     text-decoration: none;
     color: inherit;
     transition:
-      transform var(--duration-normal, 250ms) cubic-bezier(0.16, 1, 0.3, 1),
-      border-color var(--duration-normal, 250ms),
-      box-shadow var(--duration-slow, 350ms);
-    box-shadow: var(--shadow-glass, 0 4px 24px rgba(0, 0, 0, 0.4));
+      transform var(--cui-duration-base) var(--cui-ease-emphasized),
+      border-color var(--cui-duration-base) var(--cui-ease-standard),
+      box-shadow var(--cui-duration-slow) var(--cui-ease-standard);
+    box-shadow: var(--cui-shadow-glass);
   }
 
   .status-card-v5:hover {
     transform: translateY(-3px);
     border-color: color-mix(
       in srgb,
-      var(--card-accent, var(--cui-surface-active)) 80%,
-      transparent
+      var(--card-accent, var(--cui-primary)) 65%,
+      var(--cui-glass-border)
     );
     box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--card-accent, transparent) 40%, transparent),
-      0 8px 32px rgba(0, 0, 0, 0.5),
-      0 0 28px color-mix(in srgb, var(--card-accent, transparent) 25%, transparent);
-  }
-
-  /* ── Status Card Banner (full-card) ── */
-  .sc-banner {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    align-items: stretch;
-    flex: 1; /* fills the whole card */
-    padding: 0.85rem 1rem;
-    gap: 0.75rem;
-    border-radius: 11px; /* same as card */
-  }
-  .sc-banner .banner-dots {
-    position: absolute;
-    inset: 0;
-    background-image: radial-gradient(rgba(0, 0, 0, 0.25) 1px, transparent 1px);
-    background-size: 6px 6px;
-    pointer-events: none;
-    border-radius: inherit;
+      var(--cui-shadow-glass),
+      0 0 28px color-mix(in srgb, var(--card-accent, var(--cui-primary)) 24%, transparent);
   }
 
   /* Card accent variants */
   .card-library {
     --card-accent: var(--cui-accent);
-  } /* purple */
+  }
   .card-account {
     --card-accent: var(--cui-danger);
-  } /* red    */
+  }
   .card-system {
     --card-accent: var(--cui-success);
-  } /* green  */
+  }
 
   /* Card head overlays the top of banner */
   .sc-head {
@@ -805,8 +797,7 @@
     padding: 0.55rem 0.85rem;
     flex-shrink: 0;
     position: relative;
-    z-index: 2; /* sits above the banner layer */
-    /* subtle separator at bottom */
+    z-index: 2;
     border-bottom: 1px solid var(--cui-glass-border);
     background: var(--cui-surface-hover);
   }
@@ -821,25 +812,32 @@
     letter-spacing: 0.16em;
     text-transform: uppercase;
     color: var(--cui-text-tertiary);
-    font-family: var(--font-mono, monospace);
+    font-family: var(--cui-font-mono);
   }
 
   /* ── Banner: fills remaining card space, contains data ── */
   .sc-banner {
-    position: absolute;
-    inset: 0; /* fills entire card */
+    position: relative;
+    flex: 1;
     display: flex;
     flex-direction: column;
-    justify-content: flex-end; /* content sits at bottom half */
+    justify-content: flex-end;
     padding: 0.75rem 0.9rem;
     gap: 0.5rem;
-    z-index: 1; /* behind sc-head which is z-index:2 */
+    z-index: 1;
   }
   .sc-banner .banner-dots {
     position: absolute;
     inset: 0;
-    background-image: radial-gradient(rgba(0, 0, 0, 0.28) 1px, transparent 1px);
-    background-size: 6px 6px;
+    background-image: radial-gradient(
+      circle,
+      var(--card-accent, var(--cui-primary)) 1px,
+      transparent 1px
+    );
+    background-size: 8px 8px;
+    opacity: 0.04;
+    mask-image: linear-gradient(to left, black 0%, transparent 70%);
+    -webkit-mask-image: linear-gradient(to left, black 0%, transparent 70%);
     pointer-events: none;
   }
   /* Top separator line in banner accent color */
@@ -858,24 +856,24 @@
   .sc-banner.purple-banner {
     background: linear-gradient(
       160deg,
-      rgba(167, 139, 250, 0.22) 0%,
-      rgba(120, 80, 220, 0.08) 55%,
+      color-mix(in srgb, var(--cui-accent) 22%, transparent) 0%,
+      color-mix(in srgb, var(--cui-accent) 8%, transparent) 55%,
       transparent 100%
     );
   }
   .sc-banner.red-banner {
     background: linear-gradient(
       160deg,
-      rgba(239, 68, 68, 0.2) 0%,
-      rgba(180, 30, 30, 0.07) 55%,
+      color-mix(in srgb, var(--card-accent, var(--cui-danger)) 20%, transparent) 0%,
+      color-mix(in srgb, var(--card-accent, var(--cui-danger)) 7%, transparent) 55%,
       transparent 100%
     );
   }
   .sc-banner.green-banner {
     background: linear-gradient(
       160deg,
-      rgba(34, 197, 94, 0.2) 0%,
-      rgba(20, 140, 60, 0.07) 55%,
+      color-mix(in srgb, var(--cui-success) 20%, transparent) 0%,
+      color-mix(in srgb, var(--cui-success) 7%, transparent) 55%,
       transparent 100%
     );
   }
@@ -914,7 +912,8 @@
     font-size: 1.35rem;
     font-weight: 800;
     color: var(--cui-text-primary);
-    font-family: var(--font-mono, monospace);
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
     letter-spacing: 0.05em;
     line-height: 1;
   }
@@ -971,8 +970,9 @@
     font-size: 0.85rem;
     font-weight: 900;
     color: var(--card-accent, var(--cui-accent));
-    font-family: var(--font-mono, monospace);
-    text-shadow: 0 0 10px var(--card-accent, rgba(167, 139, 250, 0.4));
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 0 10px color-mix(in srgb, var(--card-accent, var(--cui-accent)) 45%, transparent);
     line-height: 1;
   }
 
@@ -1011,16 +1011,17 @@
   /* Card warn: amber accent on the account card */
   .card-account.card-warn {
     --card-accent: var(--cui-warning);
-    border-color: rgba(255, 170, 0, 0.2);
+    border-color: color-mix(in srgb, var(--cui-warning) 24%, var(--cui-glass-border));
     box-shadow:
-      var(--shadow-glass, 0 4px 24px rgba(0, 0, 0, 0.4)),
-      0 0 0 1px rgba(255, 170, 0, 0.08) inset;
+      var(--cui-shadow-glass),
+      0 0 0 1px color-mix(in srgb, var(--cui-warning) 10%, transparent) inset;
   }
 
   .acc-expiry-v5 {
     font-size: 0.65rem;
     color: var(--cui-text-tertiary);
-    font-family: var(--font-mono, monospace);
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
   }
 
   /* ── SYSTEM HEALTH CARD ───────────────────── */
@@ -1063,7 +1064,7 @@
   }
 
   .health-node.online .node-icon-wrap img {
-    filter: drop-shadow(0 0 8px var(--color-primary, rgba(0, 243, 255, 0.4)));
+    filter: drop-shadow(0 0 8px color-mix(in srgb, var(--cui-primary) 45%, transparent));
   }
 
   .health-node:hover .node-icon-wrap img {
@@ -1078,24 +1079,24 @@
     width: 10px;
     height: 10px;
     border-radius: 50%;
-    background: var(--cui-danger); /* red = offline by default */
-    border: 2px solid var(--bg-glass, rgba(8, 10, 15, 0.8));
-    box-shadow: 0 0 5px rgba(239, 68, 68, 0.4);
+    background: var(--cui-danger);
+    border: 2px solid var(--cui-surface-2);
+    box-shadow: 0 0 5px color-mix(in srgb, var(--cui-danger) 45%, transparent);
   }
 
   .health-node.online .pulse-dot {
     background: var(--cui-success);
-    box-shadow: 0 0 8px rgba(34, 197, 94, 0.6);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--cui-success) 60%, transparent);
     animation: pulse-glow 2s ease-in-out infinite;
   }
 
   @keyframes pulse-glow {
     0%,
     100% {
-      box-shadow: 0 0 4px rgba(34, 197, 94, 0.3);
+      box-shadow: 0 0 4px color-mix(in srgb, var(--cui-success) 30%, transparent);
     }
     50% {
-      box-shadow: 0 0 14px rgba(34, 197, 94, 0.8);
+      box-shadow: 0 0 14px color-mix(in srgb, var(--cui-success) 80%, transparent);
     }
   }
 
@@ -1136,7 +1137,7 @@
   .drawer-card {
     display: flex;
     flex-direction: column;
-    border-radius: 12px;
+    border-radius: var(--cui-radius-md);
     overflow: hidden;
     min-height: 0;
   }
@@ -1148,7 +1149,8 @@
     gap: 0.5rem;
     padding: 0.5rem;
     background: var(--cui-surface-hover);
-    border-radius: 8px;
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-sm);
   }
 
   .queue-info {
@@ -1183,8 +1185,9 @@
   .queue-percent {
     font-size: 0.7rem;
     font-weight: 800;
-    font-family: var(--font-mono);
-    color: var(--color-primary);
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+    color: var(--cui-primary);
   }
 
   .queue-empty {
@@ -1208,22 +1211,25 @@
 
   /* Premium Unified Card Style (Column B cards) */
   :global(.premium-card) {
-    background: var(--bg-glass, rgba(8, 10, 15, 0.8));
+    background: var(--cui-glass);
     backdrop-filter: blur(24px);
     -webkit-backdrop-filter: blur(24px);
-    border: 1px solid var(--cui-glass-border);
-    border-left: 1px solid var(--card-accent, var(--color-primary));
-    border-radius: 12px;
+    border: 1px solid
+      color-mix(in srgb, var(--card-accent, var(--cui-primary)) 20%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-md);
     position: relative;
     padding: 1.25rem;
     display: flex;
     flex-direction: column;
     min-height: 0;
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    transition:
+      transform var(--cui-duration-base) var(--cui-ease-standard),
+      border-color var(--cui-duration-base) var(--cui-ease-standard),
+      box-shadow var(--cui-duration-slow) var(--cui-ease-standard);
     overflow: hidden;
     text-decoration: none;
     color: inherit;
-    box-shadow: var(--shadow-glass, 0 4px 24px rgba(0, 0, 0, 0.4));
+    box-shadow: var(--cui-shadow-glass);
   }
 
   :global(.premium-card::before) {
@@ -1236,65 +1242,51 @@
     background: linear-gradient(
       180deg,
       transparent 0%,
-      var(--card-accent, var(--color-primary)) 25%,
-      var(--card-accent, var(--color-primary)) 75%,
+      var(--card-accent, var(--cui-primary)) 25%,
+      var(--card-accent, var(--cui-primary)) 75%,
       transparent 100%
     );
-    filter: blur(0.5px);
+    opacity: 0.45;
     z-index: 2;
   }
 
-  /* Novu halftone dissolution glow from left border */
+  /* Masked halftone dissolution bleed from left edge */
   :global(.premium-card::after) {
     content: '';
     position: absolute;
-    top: -20px;
-    bottom: -20px;
-    left: -60px;
-    width: 300px;
+    inset: 0;
     background-image: radial-gradient(
       circle,
-      var(--card-accent, var(--color-primary)) 1.2px,
-      transparent 1.2px
+      var(--card-accent, var(--cui-primary)) 1px,
+      transparent 1px
     );
     background-size: 8px 8px;
-    opacity: 0.2;
+    opacity: 0.035;
     pointer-events: none;
     z-index: 0;
-    transition: opacity 0.3s;
-    mask-image: radial-gradient(
-      ellipse at 0% 50%,
-      black 0%,
-      rgba(0, 0, 0, 0.5) 8%,
-      rgba(0, 0, 0, 0.15) 25%,
-      rgba(0, 0, 0, 0.03) 45%,
-      transparent 60%
-    );
-    -webkit-mask-image: radial-gradient(
-      ellipse at 0% 50%,
-      black 0%,
-      rgba(0, 0, 0, 0.5) 8%,
-      rgba(0, 0, 0, 0.15) 25%,
-      rgba(0, 0, 0, 0.03) 45%,
-      transparent 60%
-    );
+    transition: opacity var(--cui-duration-base) var(--cui-ease-standard);
+    mask-image: linear-gradient(to right, black 0%, transparent 65%);
+    -webkit-mask-image: linear-gradient(to right, black 0%, transparent 65%);
   }
 
   :global(.premium-card:hover:not(.no-hover-lift)) {
-    transform: translateY(-4px);
-    border-color: var(--cui-glass-border);
-    border-left-color: var(--card-accent, var(--color-primary));
+    transform: translateY(-3px);
+    border-color: color-mix(
+      in srgb,
+      var(--card-accent, var(--cui-primary)) 45%,
+      var(--cui-glass-border)
+    );
     box-shadow:
-      0 20px 50px rgba(0, 0, 0, 0.5),
-      0 0 25px color-mix(in srgb, var(--card-accent, var(--color-primary)) 25%, transparent);
+      var(--cui-shadow-glass),
+      0 0 25px color-mix(in srgb, var(--card-accent, var(--cui-primary)) 20%, transparent);
   }
 
   :global(.premium-card:hover::before) {
-    opacity: 1;
+    opacity: 0.85;
   }
 
   :global(.premium-card:hover::after) {
-    opacity: 0.35;
+    opacity: 0.075;
   }
 
   :global(.card-header-premium) {

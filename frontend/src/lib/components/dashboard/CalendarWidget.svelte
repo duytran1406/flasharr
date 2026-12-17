@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { untrack } from 'svelte';
+  import { SvelteDate } from 'svelte/reactivity';
   import { fetchCalendar, type CalendarEntry } from '$lib/stores/arr';
   import { toasts } from '$lib/stores/toasts';
 
@@ -12,7 +13,6 @@
 
   let entries = $state<CalendarEntry[]>([]);
   let loading = $state(true);
-  let error = $state<string | null>(null);
 
   $effect(() => {
     if (enabled) {
@@ -23,9 +23,10 @@
             (a, b) =>
               new Date(a.airDateUtc || '').getTime() - new Date(b.airDateUtc || '').getTime(),
           );
-        } catch (e: any) {
+        } catch (e: unknown) {
           console.error('Failed to load Calendar:', e);
-          toasts.error(`Calendar Error: ${e.message}`);
+          const message = e instanceof Error ? e.message : String(e);
+          toasts.error(`Calendar Error: ${message}`);
         } finally {
           loading = false;
         }
@@ -66,7 +67,7 @@
   function isTomorrow(dateStr?: string): boolean {
     if (!dateStr) return false;
     const d = new Date(dateStr);
-    const tomorrow = new Date();
+    const tomorrow = new SvelteDate();
     tomorrow.setDate(tomorrow.getDate() + 1);
     return d.toDateString() === tomorrow.toDateString();
   }
@@ -84,14 +85,14 @@
       return d === dateStr;
     });
     if (firstEntry?.airDateUtc) {
-      if (isToday(firstEntry.airDateUtc)) return '⚡ TODAY';
-      if (isTomorrow(firstEntry.airDateUtc)) return '→ TOMORROW';
+      if (isToday(firstEntry.airDateUtc)) return 'TODAY';
+      if (isTomorrow(firstEntry.airDateUtc)) return 'TOMORROW';
     }
     return dateStr.toUpperCase();
   }
 </script>
 
-<div class="calendar-widget">
+<div class="calendar-widget" class:compact>
   {#if loading}
     <div class="calendar-loading">
       <div class="pulse-ring"></div>
@@ -109,7 +110,7 @@
     </div>
   {:else}
     <div class="calendar-timeline">
-      {#each Object.entries(groupedByDate()) as [date, items]}
+      {#each Object.entries(groupedByDate()) as [date, items] (date)}
         <div class="timeline-group">
           <div
             class="timeline-date"
@@ -118,7 +119,7 @@
             <div class="date-marker"></div>
             <span>{relativeLabel(date)}</span>
           </div>
-          {#each items as entry}
+          {#each items as entry, idx (`${entry.id ?? entry.episodeNumber}-${idx}`)}
             <div class="timeline-entry" class:has-file={entry.hasFile}>
               <div class="entry-accent"></div>
               <div class="entry-body">
@@ -244,18 +245,21 @@
     padding: 0.5rem 0.75rem;
     background: var(--cui-surface-hover);
     border: 1px solid var(--cui-glass-border);
-    border-radius: 3px;
+    border-radius: var(--cui-radius-sm);
     margin-left: 12px;
-    transition: all 0.2s;
+    transition:
+      background var(--cui-duration-fast) var(--cui-ease-standard),
+      border-color var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
   .timeline-entry:hover {
-    background: color-mix(in srgb, var(--cui-primary) 3%, transparent);
-    border-color: color-mix(in srgb, var(--cui-primary) 15%, transparent);
+    background: color-mix(in srgb, var(--cui-primary) 4%, transparent);
+    border-color: color-mix(in srgb, var(--cui-primary) 18%, var(--cui-glass-border));
   }
 
   .timeline-entry.has-file {
-    border-left: 2px solid color-mix(in srgb, var(--cui-secondary) 40%, transparent);
+    background: color-mix(in srgb, var(--cui-secondary) 5%, var(--cui-surface-hover));
+    border-color: color-mix(in srgb, var(--cui-secondary) 28%, var(--cui-glass-border));
   }
 
   .entry-accent {
@@ -292,11 +296,12 @@
   }
 
   .ep-code {
-    font-family: var(--font-mono, monospace);
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
     font-size: 0.6rem;
     font-weight: 800;
-    color: var(--color-primary);
-    opacity: 0.8;
+    color: var(--cui-primary);
+    opacity: 0.85;
   }
 
   .ep-title {

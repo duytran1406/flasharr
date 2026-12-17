@@ -63,25 +63,29 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: all 0.3s ease;
+    transition: transform var(--cui-duration-base) var(--cui-ease-standard);
     padding: 2px; /* ring thickness */
   }
 
   /* VIP Status Ring */
   .vip .avatar-ring {
-    background: linear-gradient(135deg, #00f3ff 0%, #4facfe 100%);
-    box-shadow: 0 0 20px rgba(0, 243, 255, 0.3);
+    background: linear-gradient(135deg, var(--cui-primary) 0%, var(--cui-secondary) 100%);
+    box-shadow: var(--cui-glow-primary);
   }
 
   /* Premium Status Ring */
   .premium .avatar-ring {
-    background: linear-gradient(135deg, #f59e0b 0%, #fbbf24 100%);
-    box-shadow: 0 0 15px rgba(245, 158, 11, 0.2);
+    background: linear-gradient(
+      135deg,
+      var(--cui-gold) 0%,
+      color-mix(in srgb, var(--cui-gold) 75%, var(--cui-text-primary)) 100%
+    );
+    box-shadow: 0 0 15px color-mix(in srgb, var(--cui-gold) 25%, transparent);
   }
 
   /* Guest Status Ring */
   .guest .avatar-ring {
-    background: rgba(255, 255, 255, 0.1);
+    background: var(--cui-glass-border);
   }
 
   .avatar-inner {
@@ -89,7 +93,7 @@
     height: 100%;
     border-radius: 50%;
     position: relative;
-    background: #0f172a;
+    background: var(--cui-surface-1);
     padding: 2px; /* gap between ring and image */
     overflow: hidden;
   }
@@ -102,7 +106,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    background: #1e293b;
+    background: var(--cui-surface-2);
   }
 
   .avatar-bg img {
@@ -120,10 +124,10 @@
   @keyframes pulse-vip {
     0%,
     100% {
-      box-shadow: 0 0 20px rgba(0, 243, 255, 0.3);
+      box-shadow: 0 0 20px color-mix(in srgb, var(--cui-primary) 30%, transparent);
     }
     50% {
-      box-shadow: 0 0 30px rgba(0, 243, 255, 0.5);
+      box-shadow: 0 0 30px color-mix(in srgb, var(--cui-primary) 50%, transparent);
     }
   }
 
@@ -136,15 +140,15 @@
     height: 22%;
     min-width: 10px;
     min-height: 10px;
-    background: #475569;
-    border: 2px solid #0f172a;
+    background: var(--cui-text-tertiary);
+    border: 2px solid var(--cui-surface-1);
     border-radius: 50%;
     z-index: 2;
   }
 
   .status-dot.active {
-    background: #22c55e;
-    box-shadow: 0 0 8px rgba(34, 197, 94, 0.4);
+    background: var(--cui-secondary);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--cui-secondary) 45%, transparent);
   }
 
   /* Hover Effect */

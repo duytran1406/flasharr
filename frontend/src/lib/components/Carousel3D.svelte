@@ -1,8 +1,8 @@
-<script lang="ts">
-  import { onMount, type Snippet } from "svelte";
+<script lang="ts" generics="T">
+  import { onMount, type Snippet } from 'svelte';
 
   interface Props {
-    items: any[];
+    items: T[];
     width?: number;
     height?: number;
     space?: number;
@@ -11,7 +11,7 @@
     loop?: boolean;
     autoplay?: boolean;
     autoplayTimeout?: number;
-    children: Snippet<[any]>;
+    children: Snippet<[T]>;
   }
 
   let {
@@ -85,9 +85,7 @@
   // ── Navigation ─────────────────────────────────────────────────────────
   function normalizeIndex(index: number): number {
     if (totalItems === 0) return 0;
-    return loop
-      ? (index + totalItems) % totalItems
-      : Math.max(0, Math.min(index, totalItems - 1));
+    return loop ? (index + totalItems) % totalItems : Math.max(0, Math.min(index, totalItems - 1));
   }
 
   function goTo(index: number) {
@@ -108,10 +106,10 @@
   }
 
   function handleArrowKeys(e: KeyboardEvent) {
-    if (e.key === "ArrowRight") {
+    if (e.key === 'ArrowRight') {
       e.preventDefault();
       next();
-    } else if (e.key === "ArrowLeft") {
+    } else if (e.key === 'ArrowLeft') {
       e.preventDefault();
       prev();
     }
@@ -221,7 +219,7 @@
   }
 
   function handleItemKeydown(index: number, e: KeyboardEvent) {
-    if (e.key === "Enter" || e.key === " ") {
+    if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       if (index !== currentIndex) {
         goTo(index);
@@ -229,15 +227,15 @@
       }
       // Centered item: activate its link / button
       (e.currentTarget as HTMLElement)
-        .querySelector<HTMLElement>("a[href],button:not([disabled])")
+        .querySelector<HTMLElement>('a[href],button:not([disabled])')
         ?.click();
     } else {
       handleArrowKeys(e);
     }
   }
 
-  function handleControlClick(direction: "prev" | "next") {
-    if (direction === "prev") prev();
+  function handleControlClick(direction: 'prev' | 'next') {
+    if (direction === 'prev') prev();
     else next();
     resumeInteraction();
   }
@@ -245,8 +243,8 @@
   // ── Per-item styling ────────────────────────────────────────────────────
   function transitionValue(): string {
     return reducedMotion
-      ? "opacity 0.18s ease"
-      : "transform 0.42s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease, filter 0.24s ease";
+      ? 'opacity 0.18s ease'
+      : 'transform 0.42s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease, filter 0.24s ease';
   }
 
   function translateFor(diff: number): number {
@@ -281,13 +279,12 @@
   }
 
   function shadowFor(absDiff: number): string {
-    return absDiff === 0
-      ? "drop-shadow(0 18px 40px rgba(0, 0, 0, 0.32))"
-      : `drop-shadow(0 10px 24px rgba(0, 0, 0, ${Math.max(0.18, 0.28 - absDiff * 0.04)}))`;
+    const pct = absDiff === 0 ? 32 : Math.round(Math.max(18, 28 - absDiff * 4));
+    return `drop-shadow(0 ${absDiff === 0 ? 18 : 10}px ${absDiff === 0 ? 40 : 24}px color-mix(in srgb, var(--cui-surface-0) ${pct}%, transparent))`;
   }
 
   function pointerEventsFor(absDiff: number): string {
-    return absDiff <= 1 ? "auto" : "none";
+    return absDiff <= 1 ? 'auto' : 'none';
   }
 
   // Calculate position and styles for an item
@@ -320,11 +317,11 @@
   }
 
   function itemClass(index: number): string {
-    return `carousel-3d-item ${index === currentIndex ? "current" : ""}`;
+    return `carousel-3d-item ${index === currentIndex ? 'current' : ''}`;
   }
 
   function wrapperClass(index: number): string {
-    return `item-content-wrapper ${index === currentIndex ? "is-focused" : ""}`;
+    return `item-content-wrapper ${index === currentIndex ? 'is-focused' : ''}`;
   }
 
   // ── Accessibility helpers ───────────────────────────────────────────────
@@ -337,36 +334,32 @@
   }
 
   function itemTitle(index: number): string {
-    return index === currentIndex ? "Current item" : "Focus item";
+    return index === currentIndex ? 'Current item' : 'Focus item';
   }
 
-  function itemTabIndex(index: number): number {
-    return index === currentIndex ? 0 : -1;
+  function itemAriaCurrent(index: number): 'true' | undefined {
+    return index === currentIndex ? 'true' : undefined;
   }
 
-  function itemAriaCurrent(index: number): "true" | undefined {
-    return index === currentIndex ? "true" : undefined;
-  }
-
-  function controlLabel(direction: "prev" | "next"): string {
-    return direction === "prev" ? "Previous slide" : "Next slide";
+  function controlLabel(direction: 'prev' | 'next'): string {
+    return direction === 'prev' ? 'Previous slide' : 'Next slide';
   }
 
   function controlsClass(): string {
-    return totalItems > 1 ? "" : "hidden";
+    return totalItems > 1 ? '' : 'hidden';
   }
 
   onMount(() => {
-    const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     const updateMotion = () => {
       reducedMotion = motionQuery.matches;
       resumeAutoplay();
     };
     updateMotion();
-    motionQuery.addEventListener("change", updateMotion);
+    motionQuery.addEventListener('change', updateMotion);
     startAutoplay();
     return () => {
-      motionQuery.removeEventListener("change", updateMotion);
+      motionQuery.removeEventListener('change', updateMotion);
       stopAutoplay();
     };
   });
@@ -387,21 +380,21 @@
   onfocusout={handleFocusOut}
 >
   <div class="carousel-3d-slider" style="width: {width}px; height: {height}px;">
-    {#each items as _, i}
+    {#each items as item, i (i)}
       <div
         class={itemClass(i)}
         style={itemStyle(i)}
         role="group"
-        tabindex={itemTabIndex(i)}
         aria-current={itemAriaCurrent(i)}
         aria-label={itemAriaLabel(i)}
         title={itemTitle(i)}
         aria-hidden={!isWithinRenderWindow(i)}
+        inert={!isWithinRenderWindow(i) || undefined}
         onclick={(e) => handleItemClick(i, e)}
         onkeydown={(e) => handleItemKeydown(i, e)}
       >
         <div class={wrapperClass(i)}>
-          {@render children(items[i])}
+          {@render children(item)}
         </div>
       </div>
     {/each}
@@ -411,16 +404,16 @@
     <button
       type="button"
       class="ctrl-btn prev"
-      aria-label={controlLabel("prev")}
-      onclick={() => handleControlClick("prev")}
+      aria-label={controlLabel('prev')}
+      onclick={() => handleControlClick('prev')}
     >
       <span class="material-icons">chevron_left</span>
     </button>
     <button
       type="button"
       class="ctrl-btn next"
-      aria-label={controlLabel("next")}
-      onclick={() => handleControlClick("next")}
+      aria-label={controlLabel('next')}
+      onclick={() => handleControlClick('next')}
     >
       <span class="material-icons">chevron_right</span>
     </button>
@@ -461,7 +454,7 @@
     height: 100%;
     cursor: pointer;
     user-select: none;
-    border-radius: 16px;
+    border-radius: var(--cui-radius-md);
     -webkit-user-drag: none;
     will-change: transform, opacity, filter;
     backface-visibility: hidden;
@@ -480,20 +473,20 @@
   }
 
   .carousel-3d-item.current .item-content-wrapper::after {
-    content: "";
+    content: '';
     position: absolute;
     inset: -2px;
     border-radius: inherit;
     background: linear-gradient(
       45deg,
-      rgba(0, 243, 255, 0.28),
-      rgba(255, 255, 255, 0.08),
-      rgba(0, 243, 255, 0.18)
+      color-mix(in srgb, var(--cui-primary) 28%, transparent),
+      color-mix(in srgb, var(--cui-text-primary) 8%, transparent),
+      color-mix(in srgb, var(--cui-primary) 18%, transparent)
     );
     z-index: -1;
     opacity: var(--glow-opacity, 0.18);
     filter: blur(10px);
-    transition: opacity 0.24s ease;
+    transition: opacity var(--cui-duration-base) var(--cui-ease-standard);
   }
 
   .carousel-3d-controls {
@@ -514,30 +507,30 @@
   }
 
   .ctrl-btn {
-    width: 40px;
-    height: 40px;
-    border-radius: 999px;
-    background: rgba(6, 8, 14, 0.72);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    color: #fff;
+    width: var(--cui-touch-min);
+    height: var(--cui-touch-min);
+    border-radius: var(--cui-radius-full);
+    background: var(--cui-glass-heavy);
+    border: 1px solid var(--cui-glass-border);
+    color: var(--cui-text-primary);
     cursor: pointer;
     pointer-events: auto;
     display: flex;
     align-items: center;
     justify-content: center;
     transition:
-      transform 0.2s ease,
-      background 0.2s ease,
-      border-color 0.2s ease,
-      box-shadow 0.2s ease;
+      transform var(--cui-duration-fast) var(--cui-ease-standard),
+      background var(--cui-duration-fast) var(--cui-ease-standard),
+      border-color var(--cui-duration-fast) var(--cui-ease-standard),
+      box-shadow var(--cui-duration-fast) var(--cui-ease-standard);
     backdrop-filter: blur(10px);
   }
 
   .ctrl-btn:hover {
-    background: rgba(0, 243, 255, 0.16);
-    color: #fff;
-    box-shadow: 0 10px 24px rgba(0, 243, 255, 0.22);
-    border-color: rgba(0, 243, 255, 0.35);
+    background: color-mix(in srgb, var(--cui-primary) 16%, transparent);
+    color: var(--cui-text-primary);
+    box-shadow: var(--cui-glow-primary);
+    border-color: var(--cui-glass-border-active);
     transform: translateY(-1px);
   }
 

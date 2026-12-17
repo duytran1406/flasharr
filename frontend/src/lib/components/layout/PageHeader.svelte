@@ -1,3 +1,4 @@
+<!-- Lucian UX/UI Prompt #416 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#416 -->
 <!--
   PageHeader — the single type-safe slot for the shell header.
   Replaces six routes writing innerHTML into #header-dynamic-content.
@@ -5,6 +6,7 @@
 -->
 <script lang="ts">
   import { tick } from 'svelte';
+  import { resolve } from '$app/paths';
   import { pageHeader } from '$lib/stores/pageHeader.svelte';
 
   let wrap: HTMLElement | undefined = $state();
@@ -48,7 +50,7 @@
     {#if $pageHeader.kind === 'title'}
       <div class="title-group">
         {#if $pageHeader.backHref}
-          <a href={$pageHeader.backHref} class="back-link" aria-label="Go back">
+          <a href={resolve($pageHeader.backHref as '/')} class="back-link" aria-label="Go back">
             <span class="material-icons" aria-hidden="true">arrow_back</span>
           </a>
         {/if}
@@ -148,48 +150,62 @@
   .media-toggle {
     position: relative;
     display: flex;
-    gap: 0.15rem;
-    padding: 0.2rem;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
     background: var(--cui-glass-heavy);
     border: 1px solid var(--cui-glass-border);
-    border-radius: 10px;
-    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.5);
+    border-radius: 0;
+    box-shadow: inset 0 2px 4px color-mix(in srgb, var(--cui-surface-0) 65%, transparent);
+  }
+
+  .media-toggle::-webkit-scrollbar {
+    display: none;
   }
 
   .u416-th {
     position: absolute;
-    top: 0.2rem;
-    bottom: 0.2rem;
-    border-radius: 8px;
+    top: 3px;
+    bottom: 3px;
+    border-radius: 0;
     background: color-mix(in srgb, var(--cui-primary) 14%, transparent);
     box-shadow:
       0 0 12px color-mix(in srgb, var(--cui-primary) 18%, transparent),
-      inset 0 1px color-mix(in srgb, var(--cui-primary) 15%, transparent);
+      inset 0 1px color-mix(in srgb, var(--cui-primary) 28%, transparent);
     pointer-events: none;
     transition-property: left, right;
-    transition-timing-function: cubic-bezier(0.25, 1, 0.5, 1);
+    transition-timing-function: var(--cui-ease-jelly, cubic-bezier(0.3, 1.25, 0.45, 1));
   }
 
   .page-header-tab {
     position: relative;
     z-index: 1;
     display: inline-flex;
+    flex-shrink: 0;
     align-items: center;
-    gap: 0.35rem;
+    gap: 0.3rem;
     min-height: var(--cui-touch-min);
-    padding: 0.45rem 1rem;
+    padding: 0.35rem 0.62rem;
     border: none;
-    border-radius: 8px;
+    border-radius: 0;
     background: transparent;
     color: var(--cui-text-tertiary);
     font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-sm);
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
     cursor: pointer;
     transition: color var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
   .page-header-tab .material-icons {
-    font-size: 1.15rem;
+    font-size: 1rem;
   }
 
   .page-header-tab:hover {

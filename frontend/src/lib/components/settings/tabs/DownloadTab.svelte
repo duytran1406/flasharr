@@ -1,6 +1,9 @@
+<!-- Lucian UX/UI Prompt #433 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#433 -->
+<!-- Lucian UX/UI Prompt #250 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#250 -->
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import { Button } from '@media-set/core-ui';
+  import UnsavedChangesBar from '$lib/components/settings/UnsavedChangesBar.svelte';
   import { api } from '$lib/api/client';
   import { ApiError } from '$lib/api/errors';
   import { systemStore } from '$lib/stores/system';
@@ -85,9 +88,72 @@
   let libraryError = $state('');
   let libraryMessage = $state('');
 
-  const libraryUnchanged = $derived(
-    moviesRoot === savedMoviesRoot && seriesRoot === savedSeriesRoot && linkKind === savedLinkKind,
+  const libraryDirtyCount = $derived(
+    (moviesRoot !== savedMoviesRoot ? 1 : 0) +
+      (seriesRoot !== savedSeriesRoot ? 1 : 0) +
+      (linkKind !== savedLinkKind ? 1 : 0),
   );
+  const libraryUnchanged = $derived(libraryDirtyCount === 0);
+
+  const downloadDirtyCount = $derived(
+    (downloadPath !== savedDownloadPath ? 1 : 0) +
+      (concurrency !== savedConcurrency ? 1 : 0) +
+      (segmentsPerFile !== savedSegments ? 1 : 0) +
+      (maxReassignKib !== savedReassign ? 1 : 0) +
+      (autoSpeedUp !== savedAutoSpeedUp ? 1 : 0),
+  );
+
+  let downloadSavedOk = $state(false);
+  let downloadFlash = $state(false);
+  let librarySavedOk = $state(false);
+  let libraryFlash = $state(false);
+  let dlOkTimer: ReturnType<typeof setTimeout> | null = null;
+  let dlFlashTimer: ReturnType<typeof setTimeout> | null = null;
+  let libOkTimer: ReturnType<typeof setTimeout> | null = null;
+  let libFlashTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function discardDownloadChanges() {
+    downloadPath = savedDownloadPath;
+    concurrency = savedConcurrency;
+    segmentsPerFile = savedSegments;
+    maxReassignKib = savedReassign;
+    autoSpeedUp = savedAutoSpeedUp;
+    downloadError = '';
+    downloadMessage = '';
+    if (dlFlashTimer) clearTimeout(dlFlashTimer);
+    downloadFlash = false;
+    queueMicrotask(() => {
+      downloadFlash = true;
+      dlFlashTimer = setTimeout(() => {
+        downloadFlash = false;
+        dlFlashTimer = null;
+      }, 800);
+    });
+  }
+
+  function discardLibraryChanges() {
+    moviesRoot = savedMoviesRoot;
+    seriesRoot = savedSeriesRoot;
+    linkKind = savedLinkKind;
+    libraryError = '';
+    libraryMessage = '';
+    if (libFlashTimer) clearTimeout(libFlashTimer);
+    libraryFlash = false;
+    queueMicrotask(() => {
+      libraryFlash = true;
+      libFlashTimer = setTimeout(() => {
+        libraryFlash = false;
+        libFlashTimer = null;
+      }, 800);
+    });
+  }
+
+  onDestroy(() => {
+    if (dlOkTimer) clearTimeout(dlOkTimer);
+    if (dlFlashTimer) clearTimeout(dlFlashTimer);
+    if (libOkTimer) clearTimeout(libOkTimer);
+    if (libFlashTimer) clearTimeout(libFlashTimer);
+  });
 
   function handleSliderPointerDown(event: PointerEvent) {
     const slider = event.currentTarget as HTMLElement;
@@ -157,6 +223,12 @@
     savedReassign = maxReassignKib;
     savedAutoSpeedUp = autoSpeedUp;
     downloadMessage = result.message || 'Download configuration saved.';
+    if (dlOkTimer) clearTimeout(dlOkTimer);
+    downloadSavedOk = true;
+    dlOkTimer = setTimeout(() => {
+      downloadSavedOk = false;
+      dlOkTimer = null;
+    }, 900);
   }
 
   function validateOptionalRoot(label: string, raw: string): string {
@@ -222,6 +294,12 @@
       savedSeriesRoot = saved.series_root;
       savedLinkKind = saved.link_kind;
       libraryMessage = 'Library root folders and placement mode saved.';
+      if (libOkTimer) clearTimeout(libOkTimer);
+      librarySavedOk = true;
+      libOkTimer = setTimeout(() => {
+        librarySavedOk = false;
+        libOkTimer = null;
+      }, 900);
     } catch (err) {
       libraryError =
         err instanceof ApiError
@@ -248,7 +326,15 @@
       <img src="/images/flasharr_logo.png" alt="Flasharr" />
     </div>
   </div>
-  <div class="bento-body dl-body">
+  <UnsavedChangesBar
+    dirtyCount={downloadDirtyCount}
+    saving={savingDownload}
+    savedOk={downloadSavedOk}
+    warnMessage={downloadError}
+    onDiscard={discardDownloadChanges}
+    onSave={saveDownloadConfig}
+  />
+  <div class="bento-body dl-body" class:is-flash={downloadFlash}>
     <div class="dl-section">
       <label class="dl-path-field" for="b-dl-path"
         ><span class="dl-path-label"
@@ -315,11 +401,13 @@
           aria-invalid={!!downloadError}
         /></label
       >
-      <label class="dl-checkbox-field" for="b-dl-autospeed"
-        ><input id="b-dl-autospeed" type="checkbox" bind:checked={autoSpeedUp} /><span
-          class="dl-path-label">AUTO SPEED UP (DEFERRED)</span
-        ></label
-      >
+      <label class="dl-checkbox-field u433-row" for="b-dl-autospeed">
+        <input id="b-dl-autospeed" class="u433-in" type="checkbox" bind:checked={autoSpeedUp} />
+        <span class="u433-cb" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="m5.5 12.5 4 4 9-9.5" /></svg>
+        </span>
+        <span class="dl-path-label">AUTO SPEED UP (DEFERRED)</span>
+      </label>
     </div>
     {#if downloadError}
       <p class="settings-result error" role="alert">{downloadError}</p>
@@ -350,7 +438,18 @@
     <h2 id="library-roots-title">LIBRARY ROOT FOLDERS &amp; PLACEMENT</h2>
   </div>
 
-  <div class="bento-body dl-body">
+  {#if !loadingLibrary}
+    <UnsavedChangesBar
+      dirtyCount={libraryDirtyCount}
+      saving={savingLibrary}
+      savedOk={librarySavedOk}
+      warnMessage={libraryError}
+      onDiscard={discardLibraryChanges}
+      onSave={saveLibraryConfig}
+    />
+  {/if}
+
+  <div class="bento-body dl-body" class:is-flash={libraryFlash}>
     {#if loadingLibrary}
       <div class="dl-section">
         <p class="library-hint" aria-live="polite">Loading library root folder settings…</p>
@@ -452,6 +551,17 @@
     min-width: 0;
     min-height: 0;
     overflow-y: auto;
+    border-color: color-mix(in srgb, var(--cui-primary) 24%, var(--cui-glass-border));
+  }
+
+  .bento-download .bento-head,
+  .bento-library .bento-head {
+    border-left: none;
+    background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--cui-primary) 10%, transparent),
+      transparent 75%
+    );
   }
 
   .bento-download .bento-head h2,
@@ -459,23 +569,56 @@
     flex: 1;
     margin: 0;
     color: var(--cui-text-primary);
-    font-size: 0.75rem;
-    font-weight: 800;
-    letter-spacing: 0.12em;
+    font: 800 0.76rem/1.2 var(--cui-font-heading);
+    letter-spacing: 0.1em;
+  }
+
+  .card-banner {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 68px;
+    flex-shrink: 0;
+    overflow: hidden;
+    border-bottom: 1px solid var(--cui-glass-border);
+  }
+
+  .banner-dots {
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
+    background-size: 8px 8px;
+    opacity: 0.035;
+    pointer-events: none;
+    mask-image: linear-gradient(to left, var(--cui-surface-0) 0%, transparent 70%);
+    -webkit-mask-image: linear-gradient(to left, var(--cui-surface-0) 0%, transparent 70%);
+  }
+
+  .banner-logo-ring {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    width: 46px;
+    height: 46px;
   }
 
   .cyan-banner {
     background: linear-gradient(
       135deg,
-      color-mix(in srgb, var(--cui-primary) 15%, transparent),
+      color-mix(in srgb, var(--cui-primary) 14%, transparent),
       color-mix(in srgb, var(--cui-primary) 5%, var(--cui-surface-1)) 55%,
       var(--cui-surface-1)
     );
   }
 
   .download-logo img {
-    filter: drop-shadow(0 0 10px color-mix(in srgb, var(--cui-primary) 70%, transparent))
-      drop-shadow(0 0 20px color-mix(in srgb, var(--cui-primary) 30%, transparent));
+    width: 42px;
+    height: 42px;
+    object-fit: contain;
+    filter: drop-shadow(0 0 10px color-mix(in srgb, var(--cui-primary) 65%, transparent))
+      drop-shadow(0 0 20px color-mix(in srgb, var(--cui-primary) 28%, transparent));
   }
 
   .dl-body {
@@ -514,12 +657,104 @@
     gap: 0.5rem;
   }
 
+  .dl-body.is-flash {
+    animation: u250-fl 0.8s var(--cui-ease-standard);
+  }
+
+  @keyframes u250-fl {
+    25% {
+      box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--cui-gold) 60%, transparent);
+    }
+  }
+
   .dl-checkbox-field {
+    position: relative;
     display: flex;
     align-items: center;
     gap: var(--cui-space-xs);
-    min-height: 36px;
+    min-height: var(--cui-touch-min);
     cursor: pointer;
+    user-select: none;
+  }
+
+  .u433-in {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .u433-cb {
+    position: relative;
+    flex: none;
+    width: 22px;
+    height: 22px;
+    display: grid;
+    place-items: center;
+    border-radius: var(--cui-radius-control, 6px);
+    background: var(--cui-input-bg);
+    color: var(--cui-surface-0);
+    box-shadow: inset 0 0 0 1.75px
+      color-mix(in srgb, var(--cui-primary) 38%, var(--cui-glass-border));
+    transition:
+      background-color 0.2s var(--cui-ease-standard),
+      box-shadow 0.2s var(--cui-ease-standard),
+      transform 0.1s var(--cui-ease-standard);
+  }
+
+  .u433-row:hover .u433-cb {
+    box-shadow: inset 0 0 0 1.75px
+      color-mix(in srgb, var(--cui-primary) 70%, var(--cui-glass-border));
+  }
+
+  .u433-row:active .u433-cb {
+    transform: scale(0.88);
+  }
+
+  .u433-cb svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .u433-cb path {
+    stroke-dasharray: 22;
+    stroke-dashoffset: 22;
+    transition: stroke-dashoffset 0.12s var(--cui-ease-standard);
+  }
+
+  .u433-in:checked + .u433-cb {
+    background: var(--cui-primary);
+    box-shadow: inset 0 0 0 1.75px var(--cui-primary);
+    animation: u433-bounce 0.5s cubic-bezier(0.3, 1.6, 0.5, 1);
+  }
+
+  .u433-in:checked + .u433-cb path {
+    stroke-dashoffset: 0;
+    transition: stroke-dashoffset 0.32s var(--cui-ease-standard) 0.08s;
+  }
+
+  .u433-in:focus-visible + .u433-cb {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 3px;
+  }
+
+  @keyframes u433-bounce {
+    0% {
+      transform: scale(0.8);
+    }
+    45% {
+      transform: scale(1.14);
+    }
+    100% {
+      transform: none;
+    }
   }
 
   .dl-path-label,
@@ -540,18 +775,19 @@
   .dl-path-input {
     width: 100%;
     box-sizing: border-box;
-    min-height: 40px;
-    padding: 0.6rem 0.65rem;
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 20%, var(--cui-glass-border));
-    outline: none;
-    background: color-mix(in srgb, var(--cui-primary) 3%, var(--cui-surface-0));
+    min-height: var(--cui-touch-min);
+    padding: 0.6rem 0.7rem;
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 22%, var(--cui-glass-border));
+    background: var(--cui-input-bg);
     color: var(--cui-text-primary);
     font: 0.82rem var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
   }
 
   .dl-path-input:focus-visible {
-    border-color: color-mix(in srgb, var(--cui-primary) 60%, transparent);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--cui-primary) 14%, transparent);
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 1px;
+    border-color: var(--cui-primary);
   }
 
   .library-hint {
@@ -756,8 +992,14 @@
   @media (prefers-reduced-motion: reduce) {
     .dl-dot,
     .dl-thumb-orb,
-    .placement-option {
+    .placement-option,
+    .u433-cb,
+    .u433-cb path {
       transition: none;
+    }
+    .dl-body.is-flash,
+    .u433-in:checked + .u433-cb {
+      animation: none;
     }
   }
 </style>

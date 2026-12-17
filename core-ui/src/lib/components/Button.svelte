@@ -32,6 +32,7 @@
     type?: "button" | "submit" | "reset";
     children?: Snippet;
     title?: string;
+    "aria-label"?: string;
     /** Explicit min-width (any CSS length), e.g. "36px", "180px", "100%" */
     width?: string;
     /** When set, the button renders as an <a> */
@@ -52,6 +53,7 @@
     type = "button",
     children,
     title,
+    "aria-label": ariaLabel,
     width,
     href,
     target,
@@ -98,6 +100,7 @@
     {target}
     {rel}
     {title}
+    aria-label={ariaLabel}
     aria-busy={loading || undefined}
     aria-disabled={disabled || loading}
     tabindex={disabled || loading ? -1 : undefined}
@@ -112,6 +115,7 @@
   <button
     {type}
     {title}
+    aria-label={ariaLabel}
     disabled={disabled || loading}
     aria-busy={loading || undefined}
     data-variant={variant}
@@ -132,7 +136,7 @@
     justify-content: center;
     overflow: hidden;
 
-    font-family: var(--font-mono, monospace);
+    font-family: var(--cui-font-mono);
     font-weight: 900;
     text-transform: uppercase;
     letter-spacing: 0.1em;
@@ -155,13 +159,13 @@
     );
 
     transition:
-      box-shadow 0.3s cubic-bezier(0.4, 0, 0.2, 1),
-      transform 0.25s cubic-bezier(0.4, 0, 0.2, 1),
-      opacity 0.2s,
-      color 0.2s;
+      box-shadow var(--cui-duration-base) var(--cui-ease-standard),
+      transform var(--cui-duration-base) var(--cui-ease-standard),
+      opacity var(--cui-duration-fast) var(--cui-ease-standard),
+      color var(--cui-duration-fast) var(--cui-ease-standard);
 
     min-width: var(--btn-width, auto);
-    min-height: 44px;
+    min-height: var(--cui-touch-min, 44px);
   }
 
   /* ── Sizes ── */
@@ -191,16 +195,16 @@
   .flasharr-btn--flash {
     background: linear-gradient(
       135deg,
-      rgba(10, 16, 24, 0.7) 0%,
-      rgba(21, 32, 48, 0.7) 50%,
-      rgba(10, 16, 24, 0.7) 100%
+      color-mix(in srgb, var(--cui-surface-2) 85%, transparent) 0%,
+      color-mix(in srgb, var(--cui-surface-3) 85%, var(--cui-primary) 8%) 50%,
+      color-mix(in srgb, var(--cui-surface-2) 85%, transparent) 100%
     );
     color: var(--btn-accent, var(--color-primary, var(--cui-primary)));
     /* inset box-shadow acts as the border inside clip-path */
     box-shadow:
       inset 0 0 0 1px var(--btn-accent, var(--color-primary, var(--cui-primary))),
       0 0 18px color-mix(in srgb, var(--btn-accent, var(--cui-primary)) 20%, transparent);
-    opacity: 0.7;
+    opacity: 0.88;
   }
   .flasharr-btn--primary:hover:not(:disabled),
   .flasharr-btn--flash:hover:not(:disabled) {
@@ -215,16 +219,16 @@
   /* ── Ghost / secondary ── */
   .flasharr-btn--ghost,
   .flasharr-btn--secondary {
-    background: rgba(255, 255, 255, 0.04);
-    color: rgba(255, 255, 255, 0.5);
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
-    opacity: 0.7;
+    background: var(--cui-surface-hover);
+    color: var(--cui-text-secondary);
+    box-shadow: inset 0 0 0 1px var(--cui-glass-border);
+    opacity: 0.9;
   }
   .flasharr-btn--ghost:hover:not(:disabled),
   .flasharr-btn--secondary:hover:not(:disabled) {
     opacity: 1;
     color: var(--cui-text-primary);
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3);
+    box-shadow: inset 0 0 0 1px var(--cui-glass-border-active);
     transform: translateY(-1px);
   }
 
@@ -232,22 +236,22 @@
   .flasharr-btn--danger {
     background: linear-gradient(
       135deg,
-      rgba(24, 8, 8, 0.7) 0%,
-      rgba(40, 12, 12, 0.7) 50%,
-      rgba(24, 8, 8, 0.7) 100%
+      color-mix(in srgb, var(--cui-surface-1) 85%, var(--cui-danger) 10%) 0%,
+      color-mix(in srgb, var(--cui-surface-2) 82%, var(--cui-danger) 18%) 50%,
+      color-mix(in srgb, var(--cui-surface-1) 85%, var(--cui-danger) 10%) 100%
     );
     color: var(--cui-danger);
     box-shadow:
       inset 0 0 0 1px var(--cui-danger),
-      0 0 18px rgba(255, 82, 82, 0.18);
-    opacity: 0.7;
+      0 0 18px color-mix(in srgb, var(--cui-danger) 18%, transparent);
+    opacity: 0.88;
   }
   .flasharr-btn--danger:hover:not(:disabled) {
     opacity: 1;
     color: var(--cui-text-primary);
     box-shadow:
       inset 0 0 0 1px var(--cui-danger),
-      0 0 28px rgba(255, 82, 82, 0.45);
+      0 0 28px color-mix(in srgb, var(--cui-danger) 45%, transparent);
     transform: translateY(-2px);
   }
 
@@ -255,22 +259,22 @@
   .flasharr-btn--success {
     background: linear-gradient(
       135deg,
-      rgba(8, 24, 16, 0.7) 0%,
-      rgba(12, 40, 24, 0.7) 50%,
-      rgba(8, 24, 16, 0.7) 100%
+      color-mix(in srgb, var(--cui-surface-1) 85%, var(--cui-secondary) 10%) 0%,
+      color-mix(in srgb, var(--cui-surface-2) 82%, var(--cui-secondary) 18%) 50%,
+      color-mix(in srgb, var(--cui-surface-1) 85%, var(--cui-secondary) 10%) 100%
     );
     color: var(--cui-secondary);
     box-shadow:
       inset 0 0 0 1px var(--cui-secondary),
-      0 0 18px rgba(0, 255, 163, 0.18);
-    opacity: 0.7;
+      0 0 18px color-mix(in srgb, var(--cui-secondary) 18%, transparent);
+    opacity: 0.88;
   }
   .flasharr-btn--success:hover:not(:disabled) {
     opacity: 1;
     color: var(--cui-text-primary);
     box-shadow:
       inset 0 0 0 1px var(--cui-secondary),
-      0 0 28px rgba(0, 255, 163, 0.45);
+      0 0 28px color-mix(in srgb, var(--cui-secondary) 45%, transparent);
     transform: translateY(-2px);
   }
 
@@ -302,7 +306,12 @@
     position: absolute;
     inset: 0;
     background-image: radial-gradient(
-      color-mix(in srgb, var(--btn-accent, var(--cui-primary)) 22%, rgba(0, 0, 0, 0.4)) 1px,
+      color-mix(
+          in srgb,
+          var(--btn-accent, var(--cui-primary)) 22%,
+          color-mix(in srgb, var(--cui-surface-0) 40%, transparent)
+        )
+        1px,
       transparent 1px
     );
     background-size: 5px 5px;
@@ -349,10 +358,6 @@
     height: 1.1em;
     animation: btn-spin-rotate 0.8s linear infinite;
     flex-shrink: 0;
-  }
-
-  .btn-spinner circle {
-    /* stroke comes from currentColor via the stroke attribute */
   }
 
   @keyframes btn-spin-rotate {

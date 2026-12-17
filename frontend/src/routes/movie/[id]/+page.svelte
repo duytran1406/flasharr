@@ -14,6 +14,7 @@
     type TMDBMovie,
   } from '$lib/services/tmdb';
   import { toasts } from '$lib/stores/toasts';
+  import { pageHeader } from '$lib/stores/pageHeader.svelte';
   import { ui } from '$lib/stores/ui.svelte';
   import { MediaCard } from '$lib/components';
   import MediaTracksBadges from '$lib/components/subtitles/MediaTracksBadges.svelte';
@@ -122,6 +123,18 @@
       loading = false;
     }
   }
+
+  $effect(() => {
+    pageHeader.set({
+      kind: 'title',
+      icon: 'movie',
+      title: movie?.title || 'Movie Details',
+      backHref: '/discover',
+    });
+    return () => {
+      pageHeader.set(null);
+    };
+  });
 
   $effect(() => {
     const id = movieId;
@@ -239,6 +252,10 @@
   }
 </script>
 
+<svelte:head>
+  <title>{movie?.title ? `${movie.title} - Flasharr` : 'Movie Details - Flasharr'}</title>
+</svelte:head>
+
 <div class="media-detail-view" data-view="movie">
   <div class="detail-container">
     <button class="detail-back" type="button" onclick={goBack}>
@@ -284,12 +301,10 @@
             <div class="skeleton skeleton-title"></div>
             <div class="skeleton skeleton-meta"></div>
           {:else}
-            {#if movie?.tagline}
-              <div class="detail-tagline">{movie.tagline}</div>
-            {:else if !movie}
-              <div class="detail-tagline">SUBJECT_CLASSIFIED: PENDING_RELEASE</div>
-            {/if}
             <h1 class="detail-title">{movie?.title || 'Unknown Subject'}</h1>
+            {#if movie?.tagline}
+              <p class="detail-tagline">{movie.tagline}</p>
+            {/if}
             <div class="detail-meta">
               {#if movie}
                 <span class="meta-year">{getYear(movie.release_date)}</span>
@@ -365,7 +380,7 @@
                 <span class="strip-path">
                   {libraryMovie?.hasFile
                     ? 'Media file tracked in Embedded Library'
-                    : 'In Embedded Library — search VI/EN subtitles'}
+                    : 'In Embedded Library · search VI/EN subtitles'}
                 </span>
               {/if}
             </div>
@@ -387,10 +402,10 @@
               <div class="banner-overlay"></div>
               <div class="banner-content">
                 <div class="banner-text">
-                  <span class="banner-tag">PART OF THE COLLECTION</span>
                   <h4 class="collection-title">
                     {movie.belongs_to_collection.name}
                   </h4>
+                  <span class="banner-tag">Part of Collection</span>
                 </div>
                 <div class="banner-view-btn">
                   <span>VIEW</span>
@@ -857,13 +872,11 @@
     padding-bottom: 1rem;
   }
   .detail-tagline {
-    font-size: 0.85rem;
-    font-weight: 800;
-    color: var(--cui-primary);
-    text-transform: uppercase;
-    letter-spacing: 0.25rem;
-    margin-bottom: 0.5rem;
-    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-base);
+    font-weight: 500;
+    color: var(--cui-text-secondary);
+    margin: -0.5rem 0 0.85rem;
+    font-family: var(--cui-font-body);
     overflow-wrap: anywhere;
   }
   .detail-title {
@@ -882,6 +895,7 @@
     font-size: 0.9rem;
     color: var(--cui-text-tertiary);
     font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
   }
   .meta-year {
     color: var(--cui-text-primary);

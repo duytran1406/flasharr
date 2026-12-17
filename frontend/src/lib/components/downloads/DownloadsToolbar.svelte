@@ -1,6 +1,5 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import type { SourceFilter, StatusFilter } from './downloadsHelpers';
 
   interface Props {
     connectionText: string;
@@ -9,16 +8,6 @@
     onResumeAll?: () => void;
     onPauseAll?: () => void;
     onRefresh?: () => void;
-    sourceFilter?: SourceFilter;
-    statusFilter?: StatusFilter;
-    mediaTypeFilter?: string;
-    sort?: string;
-    loadedCount?: number;
-    onSourceFilter?: (source: string) => void;
-    onStatusFilter?: (status: string) => void;
-    onMediaTypeFilter?: (mediaType: string) => void;
-    onSort?: (sort: string) => void;
-    onClear?: () => void;
     visibleColumns: Set<string>;
     onToggleColumn: (column: string) => void;
     searchQuery?: string;
@@ -36,7 +25,16 @@
     searchQuery = $bindable(),
   }: Props = $props();
 
-  const COLUMNS = ['Filename', 'Source', 'Status', 'Size', 'Progress', 'Speed', 'ETA', 'Date added'];
+  const COLUMNS = [
+    'Filename',
+    'Source',
+    'Status',
+    'Size',
+    'Progress',
+    'Speed',
+    'ETA',
+    'Date added',
+  ];
 
   let columnsOpen = $state(false);
   let columnsButton = $state<HTMLButtonElement | undefined>(undefined);
@@ -61,7 +59,9 @@
   }
 
   function handleMenuKeydown(e: KeyboardEvent) {
-    const items = [...(columnsMenu?.querySelectorAll<HTMLElement>('[role=menuitemcheckbox]') || [])];
+    const items = [
+      ...(columnsMenu?.querySelectorAll<HTMLElement>('[role=menuitemcheckbox]') || []),
+    ];
     const index = items.indexOf(document.activeElement as HTMLElement);
     if (e.key === 'Escape') {
       e.preventDefault();
@@ -105,8 +105,10 @@
   >
   <div class="actions" aria-label="Download controls">
     {#if !connected}
-      <button aria-label="Reconnect live updates" title={`Reconnect · ${connectionText}`} onclick={onReconnect}
-        ><span class="material-icons">wifi</span></button
+      <button
+        aria-label="Reconnect live updates"
+        title={`Reconnect · ${connectionText}`}
+        onclick={onReconnect}><span class="material-icons">wifi</span></button
       >
     {/if}
     <button title="Resume all" aria-label="Resume all" onclick={onResumeAll}
@@ -140,7 +142,7 @@
           onkeydown={handleMenuKeydown}
           onclick={(e) => e.stopPropagation()}
         >
-          {#each COLUMNS as column}
+          {#each COLUMNS as column (column)}
             <button
               role="menuitemcheckbox"
               aria-checked={visibleColumns.has(column)}
@@ -160,106 +162,106 @@
 
 <style>
   .toolbar {
-    height:77px;
-    padding:0 24px;
-    display:flex;
-    align-items:center;
-    justify-content:space-between;
-    gap:24px;
-    border-bottom:1px solid var(--cui-glass-border);
+    height: 77px;
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    border-bottom: 1px solid var(--cui-glass-border);
   }
   .search {
-    height:42px;
-    width:min(680px,65%);
-    display:flex;
-    align-items:center;
-    gap:10px;
-    padding:0 14px;
-    background:var(--cui-input-bg);
-    border:1px solid var(--cui-glass-border);
-    color:var(--cui-text-tertiary);
+    height: 42px;
+    width: min(680px, 65%);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 14px;
+    background: var(--cui-input-bg);
+    border: 1px solid var(--cui-glass-border);
+    color: var(--cui-text-tertiary);
   }
   .search:focus-within {
-    border-color:var(--cui-glass-border-active);
-    box-shadow:var(--cui-glow-primary);
+    border-color: var(--cui-glass-border-active);
+    box-shadow: var(--cui-glow-primary);
   }
   .search .material-icons {
-    font-size:19px;
+    font-size: 19px;
   }
   .search input {
-    flex:1;
-    min-width:0;
-    border:0;
-    outline:0;
-    background:transparent;
-    color:var(--cui-text-primary);
-    font:inherit;
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--cui-text-primary);
+    font: inherit;
   }
   .actions {
-    display:flex;
-    align-items:center;
-    gap:8px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
   }
   .actions button {
-    width:44px;
-    height:44px;
-    display:grid;
-    place-items:center;
-    background:var(--cui-surface-2);
-    border:1px solid var(--cui-glass-border);
-    color:var(--cui-text-secondary);
-    cursor:pointer;
+    width: 44px;
+    height: 44px;
+    display: grid;
+    place-items: center;
+    background: var(--cui-surface-2);
+    border: 1px solid var(--cui-glass-border);
+    color: var(--cui-text-secondary);
+    cursor: pointer;
   }
   .actions button:hover,
   .actions button:focus-visible {
-    border-color:var(--cui-glass-border-active);
-    color:var(--cui-primary);
-    outline:none;
+    border-color: var(--cui-glass-border-active);
+    color: var(--cui-primary);
+    outline: none;
   }
   .actions .material-icons {
-    font-size:20px;
+    font-size: 20px;
   }
   .actions .resume {
-    color:var(--cui-secondary);
+    color: var(--cui-secondary);
   }
   .actions .pause {
-    color:var(--cui-danger);
+    color: var(--cui-danger);
   }
   .columns-wrap {
-    position:relative;
+    position: relative;
   }
   .columns-menu {
-    position:absolute;
-    z-index:1000;
-    right:0;
-    top:48px;
-    width:190px;
-    padding:6px;
-    background:var(--cui-glass-heavy);
-    border:1px solid var(--cui-glass-border);
-    box-shadow:var(--cui-shadow-glass);
+    position: absolute;
+    z-index: 1000;
+    right: 0;
+    top: 48px;
+    width: 190px;
+    padding: 6px;
+    background: var(--cui-glass-heavy);
+    border: 1px solid var(--cui-glass-border);
+    box-shadow: var(--cui-shadow-glass);
   }
   .columns-menu button {
-    width:100%;
-    min-height:44px;
-    display:flex;
-    grid-template-columns:none;
-    justify-content:flex-start;
-    gap:9px;
-    padding:0 9px;
-    border:0;
-    background:transparent;
+    width: 100%;
+    min-height: 44px;
+    display: flex;
+    grid-template-columns: none;
+    justify-content: flex-start;
+    gap: 9px;
+    padding: 0 9px;
+    border: 0;
+    background: transparent;
   }
   .columns-menu button:hover,
   .columns-menu button:focus-visible {
-    background:var(--cui-surface-active);
+    background: var(--cui-surface-active);
   }
   .columns-menu button:disabled {
-    opacity:.75;
-    cursor:not-allowed;
+    opacity: 0.75;
+    cursor: not-allowed;
   }
   .columns-menu .material-icons {
-    font-size:17px;
-    color:var(--cui-primary);
+    font-size: 17px;
+    color: var(--cui-primary);
   }
 </style>

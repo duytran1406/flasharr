@@ -1,10 +1,17 @@
 <script lang="ts">
-  import SmartSearchSourceTabs from "./SmartSearchSourceTabs.svelte";
-  import SmartSearchSeasonGroup from "./SmartSearchSeasonGroup.svelte";
-  import { seasonsHaveReleases, type RawSearchResult, type SourceFilter } from "./resultUtils";
+  import SmartSearchSourceTabs from './SmartSearchSourceTabs.svelte';
+  import SmartSearchSeasonGroup from './SmartSearchSeasonGroup.svelte';
+  import {
+    seasonsHaveReleases,
+    type RawSearchResult,
+    type SmartSearchEpisodeGroupLike,
+    type SmartSearchResponseLike,
+    type SmartSearchSeasonLike,
+    type SourceFilter,
+  } from './resultUtils';
 
   interface Props {
-    results: any;
+    results: SmartSearchResponseLike;
     existingDownloads?: Set<string>;
     expandedEpisodes?: Record<string, boolean>;
     source?: SourceFilter;
@@ -12,7 +19,7 @@
     onToggleEpisode?: (key: string) => void;
     onDownload?: (file: RawSearchResult, event: MouseEvent) => void;
     onDetails?: (file: RawSearchResult) => void;
-    onManualAdd?: (season: number, episode: any) => void;
+    onManualAdd?: (season: number, episode: SmartSearchEpisodeGroupLike) => void;
     onSelectSource?: (source: SourceFilter) => void;
   }
 
@@ -20,7 +27,7 @@
     results,
     existingDownloads = new Set(),
     expandedEpisodes = {},
-    source = "all",
+    source = 'all',
     targetSeason = null,
     onToggleEpisode,
     onDownload,
@@ -32,7 +39,8 @@
   // Specials are hidden; a targeted search only shows the requested season.
   const seasons = $derived(
     (results?.seasons ?? []).filter(
-      (season: any) => season.season !== 0 && (!targetSeason || Number(season.season) === targetSeason),
+      (season: SmartSearchSeasonLike) =>
+        season.season !== 0 && (!targetSeason || Number(season.season) === targetSeason),
     ),
   );
   const hasReleases = $derived(seasonsHaveReleases(seasons, source));
@@ -41,13 +49,13 @@
 <SmartSearchSourceTabs {results} active={source} onSelect={onSelectSource} />
 {#if !hasReleases}
   <div class="filtered-empty" role="status">
-    <span>No {source === "all" ? "" : `${source} `}episodes in this view.</span>
-    {#if source !== "all"}
-      <button type="button" onclick={() => onSelectSource?.("all")}>Show all sources</button>
+    <span>No {source === 'all' ? '' : `${source} `}episodes in this view.</span>
+    {#if source !== 'all'}
+      <button type="button" onclick={() => onSelectSource?.('all')}>Show all sources</button>
     {/if}
   </div>
 {/if}
-{#each seasons as season}
+{#each seasons as season (season.season)}
   <SmartSearchSeasonGroup
     {season}
     {existingDownloads}

@@ -27,7 +27,7 @@ export interface SmartGrabSet {
   quality?: string;
   episodeCount: number;
   totalEpisodes: number;
-  /** 0–100 */
+  /** 0-100 */
   coverage: number;
   avgSize: number;
   missingEpisodes: number[];
@@ -39,12 +39,7 @@ export interface SmartGrabSet {
 }
 
 export type QuickGrabScenarioKind =
-  | 'balanced'
-  | 'same_source'
-  | 'same_group'
-  | 'same_quality'
-  | 'best_quality'
-  | 'highest_coverage';
+  'balanced' | 'same_source' | 'same_group' | 'same_quality' | 'best_quality' | 'highest_coverage';
 
 export interface ScenarioFile extends SmartGrabFile {
   source: string;
@@ -60,7 +55,7 @@ export interface QuickGrabScenario {
   kind: QuickGrabScenarioKind;
   name: string;
   files: ScenarioFile[];
-  /** 0–100 against the available episode count */
+  /** 0-100 against the available episode count */
   coverage: number;
   sourceCount: number;
   acquisitionCount: number;
@@ -121,7 +116,11 @@ export function detectQuality(filename: string | undefined | null): QualityTier 
 /** Release group from `-GROUP.ext`, `[GROUP]` or `.GROUP.`; "Unknown" otherwise. */
 export function detectReleaseGroup(filename: string | undefined | null): string {
   if (!filename) return 'Unknown';
-  const patterns = [/-([A-Za-z0-9]+)(?:\.[a-z]{2,4})?$/, /\[([A-Za-z0-9]+)\]/, /\.([A-Za-z0-9]{2,10})\./];
+  const patterns = [
+    /-([A-Za-z0-9]+)(?:\.[a-z]{2,4})?$/,
+    /\[([A-Za-z0-9]+)\]/,
+    /\.([A-Za-z0-9]{2,10})\./,
+  ];
   for (const pattern of patterns) {
     const match = filename.match(pattern);
     if (match && match[1] && match[1].length > 1) return match[1];
@@ -144,12 +143,35 @@ export function filenamePattern(filename: string | undefined | null): string {
     .substring(0, 80);
 }
 
+/** Input shape of one season group from Smart Search. */
+export interface SmartGrabSeasonInput {
+  season: number;
+  episode_count?: number;
+  aired_episode_count?: number;
+  episodes_grouped?: Array<{
+    episode_number: number;
+    files?: RawSearchResult[];
+  }>;
+  packages?: Array<{
+    coveredEpisodes?: number[];
+    fileIndices?: Record<number, number | undefined>;
+    episodeFiles?: Record<number, RawSearchResult | undefined>;
+    result?: RawSearchResult;
+  }>;
+}
+
 /** CSS gradient for a coverage bar. */
 export function coverageGradient(coverage: number): string {
-  if (coverage >= 100) return 'linear-gradient(90deg, #10b981, #059669)';
-  if (coverage >= 80) return 'linear-gradient(90deg, #22c55e, #16a34a)';
-  if (coverage >= 50) return 'linear-gradient(90deg, #f59e0b, #d97706)';
-  return 'linear-gradient(90deg, #ef4444, #dc2626)';
+  if (coverage >= 100) {
+    return 'linear-gradient(90deg, var(--cui-secondary), color-mix(in srgb, var(--cui-secondary) 78%, var(--cui-primary)))';
+  }
+  if (coverage >= 80) {
+    return 'linear-gradient(90deg, var(--cui-primary), var(--cui-secondary))';
+  }
+  if (coverage >= 50) {
+    return 'linear-gradient(90deg, var(--cui-gold), color-mix(in srgb, var(--cui-gold) 75%, var(--cui-surface-0)))';
+  }
+  return 'linear-gradient(90deg, var(--cui-danger), color-mix(in srgb, var(--cui-danger) 75%, var(--cui-surface-0)))';
 }
 
 // ============================================================================
@@ -160,13 +182,24 @@ const SOURCE_RANK: Record<string, number> = { fshare: 0, debrid: 1, torrent: 2 }
 const QUALITY_RANK: Record<string, number> = { '4K': 4, '1080p': 3, '720p': 2, SD: 1 };
 
 const scenarioSource = (file: RawSearchResult): string =>
-  file.result_source ?? file.resultSource ?? (file.provider === 'torbox' ? 'debrid' : file.provider) ?? 'torrent';
+  file.result_source ??
+  file.resultSource ??
+  (file.provider === 'torbox' ? 'debrid' : file.provider) ??
+  'torrent';
 
 const scenarioQuality = (name: string): QualityTier =>
-  /4k|2160p/i.test(name) ? '4K' : /1080p|fullhd/i.test(name) ? '1080p' : /720p/i.test(name) ? '720p' : 'SD';
+  /4k|2160p/i.test(name)
+    ? '4K'
+    : /1080p|fullhd/i.test(name)
+      ? '1080p'
+      : /720p/i.test(name)
+        ? '720p'
+        : 'SD';
 
 const scenarioGroup = (name: string): string =>
-  name.match(/-([A-Za-z0-9]+)(?:\.[a-z]{2,4})?$/)?.[1] ?? name.match(/\[([A-Za-z0-9]+)\]/)?.[1] ?? 'Unknown';
+  name.match(/-([A-Za-z0-9]+)(?:\.[a-z]{2,4})?$/)?.[1] ??
+  name.match(/\[([A-Za-z0-9]+)\]/)?.[1] ??
+  'Unknown';
 
 const scenarioHealth = (file: RawSearchResult): number =>
   Number(file.inspection_score ?? file.inspectionScore ?? file.seeders ?? file.score ?? 0);
@@ -197,7 +230,7 @@ function toScenarioFile(seasonNum: number, epNum: number, file: RawSearchResult)
  * Scenarios with identical file sets are emitted once.
  */
 export function buildQuickGrabScenarios(
-  seasons: any[],
+  seasons: SmartGrabSeasonInput[],
   availableEpisodes: number,
   downloaded: Set<string>,
 ): QuickGrabScenario[] {
@@ -209,7 +242,9 @@ export function buildQuickGrabScenarios(
       if (!group.episode_number || downloaded.has(key)) continue;
       candidates.set(
         key,
-        (group.files ?? []).map((file: RawSearchResult) => toScenarioFile(season.season, group.episode_number, file)),
+        (group.files ?? []).map((file: RawSearchResult) =>
+          toScenarioFile(season.season, group.episode_number, file),
+        ),
       );
     }
 
@@ -217,7 +252,8 @@ export function buildQuickGrabScenarios(
       const covered: number[] = pkg.coveredEpisodes ?? [];
       const indices = covered.map((episode) => pkg.fileIndices?.[episode]);
       const ambiguous =
-        covered.length > 1 && (indices.some((index) => index === undefined) || new Set(indices).size !== indices.length);
+        covered.length > 1 &&
+        (indices.some((index) => index === undefined) || new Set(indices).size !== indices.length);
       if (ambiguous) continue;
 
       for (const episode of covered) {
@@ -225,12 +261,15 @@ export function buildQuickGrabScenarios(
         const fileIdx = pkg.fileIndices?.[episode];
         if (!episode || fileIdx === undefined || downloaded.has(key)) continue;
         const file: RawSearchResult = {
-          ...(pkg.episodeFiles?.[episode] ?? pkg.result),
+          ...(pkg.episodeFiles?.[episode] ?? pkg.result ?? {}),
           file_idx: fileIdx,
           fileIdx,
           packageSelection: true,
         };
-        candidates.set(key, [...(candidates.get(key) ?? []), toScenarioFile(season.season, episode, file)]);
+        candidates.set(key, [
+          ...(candidates.get(key) ?? []),
+          toScenarioFile(season.season, episode, file),
+        ]);
       }
     }
   }
@@ -259,31 +298,28 @@ export function buildQuickGrabScenarios(
 
   const drafts: Array<[QuickGrabScenarioKind, string, ScenarioFile[]]> = [
     ['balanced', 'Balanced', pickPerEpisode(() => true, balanced)],
-    ...sources.map(
-      (source): [QuickGrabScenarioKind, string, ScenarioFile[]] => [
-        'same_source',
-        `Same Source · ${source}`,
-        pickPerEpisode((f) => f.source === source, healthiest),
-      ],
-    ),
-    ...groups.map(
-      (group): [QuickGrabScenarioKind, string, ScenarioFile[]] => [
-        'same_group',
-        `Same Group · ${group}`,
-        pickPerEpisode((f) => f.group === group, balanced),
-      ],
-    ),
-    ...qualities.map(
-      (quality): [QuickGrabScenarioKind, string, ScenarioFile[]] => [
-        'same_quality',
-        `Same Quality · ${quality}`,
-        pickPerEpisode((f) => f.quality === quality, balanced),
-      ],
-    ),
+    ...sources.map((source): [QuickGrabScenarioKind, string, ScenarioFile[]] => [
+      'same_source',
+      `Same Source · ${source}`,
+      pickPerEpisode((f) => f.source === source, healthiest),
+    ]),
+    ...groups.map((group): [QuickGrabScenarioKind, string, ScenarioFile[]] => [
+      'same_group',
+      `Same Group · ${group}`,
+      pickPerEpisode((f) => f.group === group, balanced),
+    ]),
+    ...qualities.map((quality): [QuickGrabScenarioKind, string, ScenarioFile[]] => [
+      'same_quality',
+      `Same Quality · ${quality}`,
+      pickPerEpisode((f) => f.quality === quality, balanced),
+    ]),
     [
       'best_quality',
       'Best Quality',
-      pickPerEpisode(() => true, (a, b) => (QUALITY_RANK[b.quality] ?? 0) - (QUALITY_RANK[a.quality] ?? 0) || balanced(a, b)),
+      pickPerEpisode(
+        () => true,
+        (a, b) => (QUALITY_RANK[b.quality] ?? 0) - (QUALITY_RANK[a.quality] ?? 0) || balanced(a, b),
+      ),
     ],
     ['highest_coverage', 'Highest Coverage', pickPerEpisode(() => true, healthiest)],
   ];
@@ -302,7 +338,9 @@ export function buildQuickGrabScenarios(
         files,
         coverage,
         sourceCount: new Set(files.map((f) => scenarioSource(f.file))).size,
-        acquisitionCount: new Set(files.map((f) => f.file.info_hash ?? f.file.infoHash ?? f.file.url ?? f.file.name)).size,
+        acquisitionCount: new Set(
+          files.map((f) => f.file.info_hash ?? f.file.infoHash ?? f.file.url ?? f.file.name),
+        ).size,
         warnings: coverage < 100 ? [`${availableEpisodes - files.length} episodes missing`] : [],
       },
     ];
@@ -365,7 +403,10 @@ function finalizeSets(
     set.episodeCount = episodes.size;
     set.totalEpisodes = totalEpisodes;
     set.coverage = totalEpisodes > 0 ? (episodes.size / totalEpisodes) * 100 : 0;
-    set.avgSize = set.files.length > 0 ? set.files.reduce((sum, f) => sum + (f.file.size || 0), 0) / set.files.length : 0;
+    set.avgSize =
+      set.files.length > 0
+        ? set.files.reduce((sum, f) => sum + (f.file.size || 0), 0) / set.files.length
+        : 0;
     set.missingEpisodes = expectedEpisodes.filter((episode) => !episodes.has(episode));
 
     for (const episode of set.missingEpisodes) {
@@ -395,7 +436,10 @@ function finalizeSets(
  * Build the Smart Grab plan from Smart Search `seasons` (SeasonGroup[]).
  * Specials (season 0) and episodes beyond the TMDB episode count are ignored.
  */
-export function buildSmartGrabPlan(seasons: any[], options: SmartGrabOptions): SmartGrabPlan {
+export function buildSmartGrabPlan(
+  seasons: SmartGrabSeasonInput[],
+  options: SmartGrabOptions,
+): SmartGrabPlan {
   const scoped = seasons.filter(
     (season) => options.targetSeason == null || Number(season.season) === options.targetSeason,
   );
@@ -433,7 +477,12 @@ export function buildSmartGrabPlan(seasons: any[], options: SmartGrabOptions): S
 
     for (const pkg of season.packages ?? []) {
       for (const episode of pkg.coveredEpisodes ?? []) {
-        if (!episode || (tmdbEpisodeCount > 0 && episode > tmdbEpisodeCount) || expected.includes(episode)) continue;
+        if (
+          !episode ||
+          (tmdbEpisodeCount > 0 && episode > tmdbEpisodeCount) ||
+          expected.includes(episode)
+        )
+          continue;
         expected.push(episode);
       }
     }
@@ -457,8 +506,26 @@ export function buildSmartGrabPlan(seasons: any[], options: SmartGrabOptions): S
         const releaseGroup = detectReleaseGroup(file.name);
         const pattern = filenamePattern(file.name);
         const name = file.name ?? '';
-        addToSet(qualitySets, episodesBySet.quality, quality, season.season, episode, file, `quality-${quality}`, quality);
-        addToSet(groupSets, episodesBySet.releaseGroup, releaseGroup, season.season, episode, file, `rg-${releaseGroup}`, releaseGroup);
+        addToSet(
+          qualitySets,
+          episodesBySet.quality,
+          quality,
+          season.season,
+          episode,
+          file,
+          `quality-${quality}`,
+          quality,
+        );
+        addToSet(
+          groupSets,
+          episodesBySet.releaseGroup,
+          releaseGroup,
+          season.season,
+          episode,
+          file,
+          `rg-${releaseGroup}`,
+          releaseGroup,
+        );
         addToSet(
           patternSets,
           episodesBySet.pattern,
@@ -486,12 +553,31 @@ export function buildSmartGrabPlan(seasons: any[], options: SmartGrabOptions): S
 
   return {
     quickGrabScenarios: buildQuickGrabScenarios(scoped, availableEpisodes, downloadedKeys),
-    qualitySets: finalizeSets(qualitySets, episodesBySet.quality, expectedEpisodes, quickGrabFiles, availableEpisodes),
-    releaseGroupSets: finalizeSets(groupSets, episodesBySet.releaseGroup, expectedEpisodes, quickGrabFiles, availableEpisodes),
-    patternSets: finalizeSets(patternSets, episodesBySet.pattern, expectedEpisodes, quickGrabFiles, availableEpisodes, {
-      officialEpisodeCount: tmdbEpisodeCount,
-      patternMaxEpisode,
-    }),
+    qualitySets: finalizeSets(
+      qualitySets,
+      episodesBySet.quality,
+      expectedEpisodes,
+      quickGrabFiles,
+      availableEpisodes,
+    ),
+    releaseGroupSets: finalizeSets(
+      groupSets,
+      episodesBySet.releaseGroup,
+      expectedEpisodes,
+      quickGrabFiles,
+      availableEpisodes,
+    ),
+    patternSets: finalizeSets(
+      patternSets,
+      episodesBySet.pattern,
+      expectedEpisodes,
+      quickGrabFiles,
+      availableEpisodes,
+      {
+        officialEpisodeCount: tmdbEpisodeCount,
+        patternMaxEpisode,
+      },
+    ),
     quickGrabInfo: {
       count: quickGrabFiles.length,
       avgSize: quickGrabFiles.length > 0 ? quickGrabSize / quickGrabFiles.length : 0,

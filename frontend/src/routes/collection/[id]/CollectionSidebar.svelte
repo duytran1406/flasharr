@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { CollectionHeaderDto } from '$lib/api/generated/CollectionHeaderDto';
+  import { Button } from '@media-set/core-ui';
 
   interface Stats {
     total_parts: number;
@@ -8,12 +8,11 @@
   }
 
   interface Props {
-    header: CollectionHeaderDto | undefined;
     collectionId: string;
     stats: Stats | null;
   }
 
-  let { header, collectionId, stats }: Props = $props();
+  let { collectionId, stats }: Props = $props();
 </script>
 
 <aside class="sidebar-column">
@@ -47,10 +46,9 @@
   </div>
 
   <div class="action-panel glass-panel">
-    <button class="tactical-btn" onclick={() => window.history.back()}>
-      <span class="material-icons">arrow_back</span>
-      RETREAT_TO_PREVIOUS
-    </button>
+    <Button variant="ghost" icon="arrow_back" width="100%" onclick={() => window.history.back()}>
+      Back to Previous
+    </Button>
   </div>
 </aside>
 
@@ -61,33 +59,26 @@
     gap: 1.5rem;
   }
   .glass-panel {
-    background: #080a0fb3;
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: var(--cui-glass);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-md);
     -webkit-backdrop-filter: blur(20px);
     backdrop-filter: blur(20px);
     padding: 2rem;
     position: relative;
-    clip-path: polygon(
-      0% 0%,
-      calc(100% - 20px) 0%,
-      100% 20px,
-      100% 100%,
-      20px 100%,
-      0% calc(100% - 20px)
-    );
   }
   .section-badge {
     position: absolute;
     top: -12px;
     right: 2rem;
-    font-family: var(--font-mono, monospace);
+    font-family: var(--cui-font-mono);
     font-size: 0.6rem;
     font-weight: 900;
-    color: var(--color-primary, #00f3ff);
-    background: #080a0f;
+    color: var(--cui-primary);
+    background: var(--cui-surface-2);
     padding: 0.25rem 0.75rem;
     letter-spacing: 0.15em;
-    border: 1px solid rgba(0, 243, 255, 0.3);
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 30%, var(--cui-glass-border));
   }
   .telemetry-rows {
     display: flex;
@@ -99,31 +90,32 @@
     justify-content: space-between;
     align-items: center;
     padding-bottom: 0.75rem;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+    border-bottom: 1px solid var(--cui-glass-border);
   }
   .tel-label {
-    font-family: var(--font-mono, monospace);
+    font-family: var(--cui-font-mono);
     font-size: 0.6rem;
     font-weight: 800;
-    color: #64748b;
+    color: var(--cui-text-tertiary);
   }
   .tel-value {
-    font-family: var(--font-mono, monospace);
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
     font-size: 0.8rem;
     font-weight: 700;
-    color: #fff;
+    color: var(--cui-text-primary);
   }
   .terminal-green {
-    color: #00ff80;
-    text-shadow: 0 0 10px rgba(0, 255, 128, 0.3);
+    color: var(--cui-secondary);
+    text-shadow: 0 0 10px color-mix(in srgb, var(--cui-secondary) 28%, transparent);
   }
   .terminal-amber {
-    color: #fbbf24;
-    text-shadow: 0 0 10px rgba(251, 191, 36, 0.3);
+    color: var(--cui-gold);
+    text-shadow: 0 0 10px color-mix(in srgb, var(--cui-gold) 28%, transparent);
   }
   .terminal-red {
-    color: #ff6464;
-    text-shadow: 0 0 10px rgba(255, 100, 100, 0.3);
+    color: var(--cui-danger);
+    text-shadow: 0 0 10px color-mix(in srgb, var(--cui-danger) 28%, transparent);
   }
   .holographic-wave {
     position: absolute;
@@ -131,54 +123,15 @@
     left: 0;
     right: 0;
     height: 2px;
-    background: linear-gradient(
-      90deg,
-      transparent,
-      var(--color-primary, #00f3ff),
-      transparent
-    );
-    opacity: 0.3;
+    background: linear-gradient(90deg, transparent, var(--cui-primary), transparent);
+    opacity: 0.35;
   }
   .action-panel {
     padding: 1.5rem;
   }
-  .tactical-btn {
-    width: 100%;
-    background: transparent;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    color: #fff;
-    padding: 1rem;
-    font-family: var(--font-mono, monospace);
-    font-size: 0.7rem;
-    font-weight: 800;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.75rem;
-    cursor: pointer;
-    transition: all 0.3s;
-    clip-path: polygon(
-      8px 0%,
-      100% 0%,
-      100% calc(100% - 8px),
-      calc(100% - 8px) 100%,
-      0% 100%,
-      0% 8px
-    );
-  }
-  .tactical-btn:hover {
-    background: #ffffff0d;
-    border-color: var(--color-primary, #00f3ff);
-    color: var(--color-primary, #00f3ff);
-    transform: translateY(-2px);
-  }
-  .tactical-btn .material-icons {
-    font-size: 1.2rem;
-  }
   @media (max-width: 1024px) {
     .glass-panel {
       padding: 1.25rem;
-      clip-path: none;
     }
   }
   @media (max-width: 768px) {

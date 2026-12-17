@@ -62,16 +62,23 @@
 
 <Modal {open} {onClose} ariaLabel="Manual import" maxWidth="520px">
   {#snippet header()}
-    <span class="modal-icon material-icons">file_upload</span>
-    <h2 class="modal-title">Manual Import</h2>
-    <button class="close-btn" aria-label="Close" onclick={onClose}>
-      <span class="material-icons">close</span>
+    <div class="header-lead">
+      <span class="modal-icon material-icons" aria-hidden="true">file_upload</span>
+      <h2 class="modal-title">Manual Import</h2>
+    </div>
+    <button type="button" class="close-btn" aria-label="Close" onclick={onClose}>
+      <span class="material-icons" aria-hidden="true">close</span>
     </button>
   {/snippet}
 
   <div class="form-section">
     <span class="label">Folder (optional)</span>
-    <input bind:value={folder} placeholder="/path/to/media/folder" />
+    <input
+      class="path-input"
+      bind:value={folder}
+      placeholder="/path/to/media/folder"
+      aria-label="Import folder path"
+    />
     <p class="hint">Leave empty to use the default import folder.</p>
   </div>
 
@@ -79,25 +86,27 @@
     <span class="label">Files</span>
     <div class="file-input-row">
       <input
+        class="path-input"
         bind:value={fileInput}
         onkeydown={(e) => e.key === 'Enter' && addFile()}
         placeholder="/path/to/file.mkv"
+        aria-label="File path to import"
       />
-      <Button variant="ghost" onclick={addFile} disabled={!fileInput.trim()}>Add</Button>
+      <Button variant="ghost" size="sm" onclick={addFile} disabled={!fileInput.trim()}>Add</Button>
     </div>
     {#if files.length > 0}
       <div class="file-list">
         {#each files as path (path)}
           <div class="file-row">
-            <span class="file-path">{path}</span>
-            <button onclick={() => removeFile(path)} aria-label="Remove {path}">
-              <span class="material-icons">close</span>
+            <span class="file-path" title={path}>{path}</span>
+            <button type="button" onclick={() => removeFile(path)} aria-label="Remove {path}">
+              <span class="material-icons" aria-hidden="true">close</span>
             </button>
           </div>
         {/each}
       </div>
     {:else}
-      <p class="empty-message">No files added yet.</p>
+      <p class="empty-message">No files queued for import yet.</p>
     {/if}
   </div>
 
@@ -110,9 +119,13 @@
 
   {#snippet footer()}
     <div class="modal-actions">
-      <Button variant="ghost" onclick={onClose} disabled={libraryWrite.busy}>Cancel</Button>
+      <Button variant="ghost" size="sm" onclick={onClose} disabled={libraryWrite.busy}>
+        Cancel
+      </Button>
       <Button
         variant="primary"
+        size="sm"
+        icon="file_upload"
         onclick={handleImport}
         disabled={libraryWrite.busy || !canImport}
         loading={libraryWrite.busy}
@@ -124,78 +137,103 @@
 </Modal>
 
 <style>
+  .header-lead {
+    display: flex;
+    align-items: center;
+    gap: var(--cui-space-xs);
+    min-width: 0;
+  }
+
   .modal-title {
     margin: 0;
-    font-size: 0.95rem;
+    font-family: var(--cui-font-heading);
+    font-size: var(--cui-text-base);
     font-weight: 800;
     text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--cui-text-primary, #fff);
+    letter-spacing: 0.04em;
+    color: var(--cui-text-primary);
   }
 
   .modal-icon {
-    color: var(--cui-score-elite, var(--cui-primary));
+    color: var(--cui-primary);
     font-size: 1.3rem;
   }
 
   .modal-actions {
     display: flex;
     justify-content: flex-end;
-    gap: 0.6rem;
+    flex-wrap: wrap;
+    gap: var(--cui-space-xs);
   }
 
   .form-section {
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
-    margin-bottom: 1.25rem;
+    gap: var(--cui-space-xs);
+    margin-bottom: var(--cui-space-md);
   }
 
   .form-row {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin-top: 1rem;
+    padding: var(--cui-space-xs) var(--cui-space-sm);
+    background: var(--cui-surface-1);
+    border: 1px solid var(--cui-glass-border);
+    margin-bottom: var(--cui-space-xs);
+    cursor: pointer;
   }
 
   .label {
-    color: var(--cui-text-secondary, #94a3b8);
-    font-size: 0.75rem;
+    font-family: var(--cui-font-mono);
+    color: var(--cui-text-secondary);
+    font-size: var(--cui-text-xs);
     text-transform: uppercase;
     letter-spacing: 0.08em;
-    font-weight: 600;
+    font-weight: 700;
   }
 
-  input:not([type]) {
-    background: rgba(0, 0, 0, 0.3);
-    border: 1px solid var(--cui-border-subtle, var(--cui-glass-border));
-    border-radius: 8px;
-    color: var(--cui-text-primary, #fff);
+  .path-input {
+    min-height: var(--cui-touch-min);
+    background: var(--cui-input-bg);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-sm);
+    color: var(--cui-text-primary);
     padding: 0.55rem 0.75rem;
-    font-size: 0.85rem;
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-sm);
     width: 100%;
+    min-width: 0;
+    transition: border-color var(--cui-duration-fast) var(--cui-ease-standard);
+  }
+
+  .path-input:focus {
+    border-color: var(--cui-glass-border-active);
+    box-shadow: var(--cui-glow-primary);
+    outline: none;
   }
 
   input[type='checkbox'] {
     width: 18px;
     height: 18px;
+    accent-color: var(--cui-primary);
     cursor: pointer;
   }
 
   .file-input-row {
     display: flex;
-    gap: 0.5rem;
+    gap: var(--cui-space-xs);
   }
 
-  .file-input-row input {
+  .file-input-row .path-input {
     flex: 1;
   }
 
   .file-list {
     display: flex;
     flex-direction: column;
-    gap: 0.4rem;
-    margin-top: 0.75rem;
+    gap: var(--cui-space-xxs);
+    margin-top: var(--cui-space-xs);
     max-height: 240px;
     overflow-y: auto;
   }
@@ -204,36 +242,38 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    background: var(--cui-surface-elevated, var(--cui-glass-border));
-    border: 1px solid var(--cui-border-subtle, var(--cui-glass-border));
-    border-radius: 6px;
+    background: var(--cui-surface-1);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-sm);
     padding: 0.5rem 0.75rem;
   }
 
   .file-path {
-    font-family: var(--cui-font-mono, monospace);
-    font-size: 0.75rem;
-    color: var(--cui-text-secondary, #94a3b8);
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-secondary);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     flex: 1;
-    margin-right: 0.5rem;
+    min-width: 0;
+    margin-right: var(--cui-space-xs);
   }
 
   .file-row button {
     background: none;
     border: 0;
-    color: var(--cui-text-tertiary, #64748b);
+    color: var(--cui-text-tertiary);
     cursor: pointer;
-    padding: 0;
+    padding: 2px;
     line-height: 1;
     display: inline-flex;
     align-items: center;
+    transition: color var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
   .file-row button:hover {
-    color: var(--cui-danger, var(--cui-danger));
+    color: var(--cui-danger);
   }
 
   .file-row .material-icons {
@@ -241,33 +281,18 @@
   }
 
   .empty-message {
-    color: var(--cui-text-tertiary, #64748b);
-    font-size: 0.8rem;
-    margin: 0.75rem 0;
+    font-family: var(--cui-font-mono);
+    color: var(--cui-text-tertiary);
+    font-size: var(--cui-text-xs);
+    margin: var(--cui-space-xs) 0 0;
+    padding: var(--cui-space-sm);
+    border: 1px dashed var(--cui-glass-border);
     text-align: center;
-    font-style: italic;
   }
 
   .hint {
-    color: var(--cui-text-tertiary, #64748b);
-    font-size: 0.75rem;
+    color: var(--cui-text-tertiary);
+    font-size: var(--cui-text-xs);
     margin: 0;
-    font-style: italic;
-  }
-
-  .close-btn {
-    background: none;
-    border: 0;
-    color: var(--cui-text-secondary, #94a3b8);
-    cursor: pointer;
-    padding: 0;
-    line-height: 1;
-    display: inline-flex;
-    align-items: center;
-    border-radius: 8px;
-  }
-
-  .close-btn:hover {
-    color: var(--cui-score-elite, var(--cui-primary));
   }
 </style>

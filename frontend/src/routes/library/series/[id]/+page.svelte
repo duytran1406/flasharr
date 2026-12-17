@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { resolve } from '$app/paths';
   import { page } from '$app/state';
-  import { ErrorState } from '@media-set/core-ui';
+  import { Badge, Button, ErrorState } from '@media-set/core-ui';
   import { get } from '$lib/api/client';
   import type { EpisodeDto } from '$lib/api/generated/EpisodeDto';
   import type { LibraryItemDto } from '$lib/api/generated/LibraryItemDto';
@@ -106,13 +107,13 @@
     const base = series?.title || 'Series';
     if (!activeEpisode) return base;
     const code = `S${String(activeEpisode.season).padStart(2, '0')}E${String(activeEpisode.episode).padStart(2, '0')}`;
-    return activeEpisode.title ? `${base} — ${code} · ${activeEpisode.title}` : `${base} — ${code}`;
+    return activeEpisode.title ? `${base} - ${code} · ${activeEpisode.title}` : `${base} - ${code}`;
   });
 
   function formatAirDate(ms: bigint | number | null | undefined): string {
-    if (ms === null || ms === undefined) return '—';
+    if (ms === null || ms === undefined) return '-';
     const num = Number(ms);
-    if (!Number.isFinite(num) || num <= 0) return '—';
+    if (!Number.isFinite(num) || num <= 0) return '-';
     return new Date(num).toLocaleDateString('en-US', {
       year: 'numeric',
       month: 'short',
@@ -188,13 +189,16 @@
         <div class="hero-info">
           <h1>{series.title}</h1>
           <div class="hero-meta">
-            <span
-              class="status-tag"
-              class:is-continuing={series.status === 'continuing'}
-              class:is-upcoming={series.status === 'upcoming'}
+            <Badge
+              variant={series.status === 'continuing'
+                ? 'success'
+                : series.status === 'upcoming'
+                  ? 'warning'
+                  : 'default'}
+              size="xs"
             >
               {getStatusLabel(series.status)}
-            </span>
+            </Badge>
             {#if series.year}
               <span class="meta-item">{series.year}</span>
             {/if}
@@ -202,7 +206,7 @@
               <span class="meta-item">{series.season_count ?? seasons.length} Seasons</span>
             {/if}
             {#if series.quality_profile}
-              <span class="profile-chip">{series.quality_profile}</span>
+              <Badge variant="quality" size="xs">{series.quality_profile}</Badge>
             {/if}
           </div>
 
@@ -328,7 +332,10 @@
   {:else}
     <div class="not-found-state">
       <span class="material-icons" aria-hidden="true">error_outline</span>
-      <span>SERIES NOT FOUND</span>
+      <span class="not-found-label">SERIES NOT FOUND</span>
+      <Button href={resolve('/library')} variant="ghost" size="sm" icon="arrow_back">
+        Back to Library
+      </Button>
     </div>
   {/if}
 </div>
@@ -430,6 +437,7 @@
   }
 
   .not-found-state {
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -438,6 +446,20 @@
     padding: 4rem;
     color: var(--cui-text-tertiary);
     flex: 1;
+    overflow: hidden;
+  }
+
+  .not-found-state::after,
+  .empty-episodes::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(circle, var(--cui-accent) 1px, transparent 1px);
+    background-size: 8px 8px;
+    opacity: 0.025;
+    pointer-events: none;
+    mask-image: linear-gradient(to left, black 0%, transparent 70%);
+    -webkit-mask-image: linear-gradient(to left, black 0%, transparent 70%);
   }
 
   .not-found-state .material-icons {
@@ -445,7 +467,7 @@
     opacity: 0.35;
   }
 
-  .not-found-state span:last-child {
+  .not-found-label {
     font-family: var(--cui-font-mono);
     font-size: var(--cui-text-xs);
     font-weight: 800;
@@ -546,45 +568,11 @@
     flex-wrap: wrap;
   }
 
-  .status-tag {
-    font-family: var(--cui-font-mono);
-    font-size: 10px;
-    font-weight: 800;
-    letter-spacing: 0.1em;
-    padding: 3px 8px;
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-3);
-    color: var(--cui-text-secondary);
-  }
-
-  .status-tag.is-continuing {
-    color: var(--cui-secondary);
-    border-color: color-mix(in srgb, var(--cui-secondary) 45%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-secondary) 12%, transparent);
-  }
-
-  .status-tag.is-upcoming {
-    color: var(--cui-gold);
-    border-color: color-mix(in srgb, var(--cui-gold) 45%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-gold) 12%, transparent);
-  }
-
   .meta-item {
     font-family: var(--cui-font-mono);
     font-size: var(--cui-text-xs);
+    font-variant-numeric: tabular-nums;
     color: var(--cui-text-secondary);
-  }
-
-  .profile-chip {
-    font-family: var(--cui-font-mono);
-    font-size: 10px;
-    font-weight: 800;
-    letter-spacing: 0.08em;
-    padding: 2px 8px;
-    color: var(--cui-primary);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 38%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-primary) 10%, transparent);
-    text-transform: uppercase;
   }
 
   .hero-stats {
@@ -791,6 +779,7 @@
 
   .ep-date {
     flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
   }
 
   .ep-filename {
@@ -826,6 +815,7 @@
   }
 
   .empty-episodes {
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -833,6 +823,9 @@
     gap: 0.75rem;
     padding: 3rem;
     color: var(--cui-text-tertiary);
+    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-surface-1);
+    overflow: hidden;
   }
 
   .empty-episodes .material-icons {
@@ -906,6 +899,13 @@
 
     .ep-tracks {
       padding-left: 0;
+    }
+
+    .episode-list {
+      padding-bottom: calc(
+        var(--cui-mobile-bottom-nav-height) + var(--cui-mobile-safe-area-bottom) +
+          var(--cui-space-lg)
+      );
     }
   }
 </style>

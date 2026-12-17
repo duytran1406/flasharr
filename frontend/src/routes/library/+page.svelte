@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { ErrorState } from '@media-set/core-ui';
+  import { resolve } from '$app/paths';
+  import { Button, ErrorState } from '@media-set/core-ui';
   import MediaCard from '$lib/components/MediaCard.svelte';
   import LibraryControlShell from '$lib/components/library/LibraryControlShell.svelte';
   import LibraryStatsStrip from '$lib/components/library/LibraryStatsStrip.svelte';
@@ -173,21 +174,24 @@
 
   /** Movies grouped by their Radarr collection. */
   const collections = $derived.by(() => {
-    const byId = new Map<number, LibraryCollection>();
+    const byId: Record<number, LibraryCollection | undefined> = {};
     for (const movie of movies) {
-      if (!movie.collection?.tmdbId) continue;
-      const existing = byId.get(movie.collection.tmdbId);
+      const colId = movie.collection?.tmdbId;
+      if (!colId) continue;
+      const existing = byId[colId];
       if (existing) {
         existing.movies.push(movie);
       } else {
-        byId.set(movie.collection.tmdbId, {
-          tmdbId: movie.collection.tmdbId,
-          title: movie.collection.title || movie.title || `Collection ${movie.collection.tmdbId}`,
+        byId[colId] = {
+          tmdbId: colId,
+          title: movie.collection?.title || movie.title || `Collection ${colId}`,
           movies: [movie],
-        });
+        };
       }
     }
-    return Array.from(byId.values()).sort((a, b) => (a.title || '').localeCompare(b.title || ''));
+    return Object.values(byId)
+      .filter((entry): entry is LibraryCollection => entry !== undefined)
+      .sort((a, b) => (a.title || '').localeCompare(b.title || ''));
   });
 
   const seriesStats = $derived.by(() => {
@@ -226,15 +230,17 @@
 
   // Reset the infinite-scroll window whenever the view or filters change
   $effect(() => {
-    activeTab;
-    searchQuery;
-    filterStatus;
-    sortBy;
-    selectedGenres;
-    fromYear;
-    toYear;
-    minRating;
-    maxRating;
+    void [
+      activeTab,
+      searchQuery,
+      filterStatus,
+      sortBy,
+      selectedGenres,
+      fromYear,
+      toYear,
+      minRating,
+      maxRating,
+    ];
     visibleCount = PAGE_SIZE;
   });
 
@@ -321,13 +327,24 @@
   {#if loading}
     <div class="loading-state">
       <div class="pulse-ring"></div>
-      <span>SYNCING LIBRARY DATA...</span>
+      <span class="state-caption">SYNCING LIBRARY DATA...</span>
     </div>
   {:else if !hasLibrary}
-    <div class="loading-state">
-      <span class="material-icons" style="font-size: 48px; opacity: 0.15;">link_off</span><span
-        >SONARR/RADARR NOT CONNECTED</span
-      >
+    <div class="empty-panel">
+      <span class="material-icons state-icon" aria-hidden="true">video_library</span>
+      <h3>Embedded library is ready for your media roots</h3>
+      <p>
+        Register your Movies and TV Series root folders or scan existing disk directories to
+        populate the catalog.
+      </p>
+      <div class="empty-actions">
+        <Button href={resolve('/arr/settings')} variant="primary" size="sm" icon="folder_open">
+          Configure Root Folders
+        </Button>
+        <Button href={resolve('/discover')} variant="ghost" size="sm" icon="explore">
+          Discover Titles
+        </Button>
+      </div>
     </div>
   {:else if (activeTab === 'tv' && seriesError) || ((activeTab === 'movies' || activeTab === 'collections') && moviesError)}
     <ErrorState
@@ -340,6 +357,32 @@
     <div class="content-wrapper">
       {#if activeTab === 'collections'}
         <LibraryCollectionsGrid {collections} />
+      {:else if visibleItems.length === 0}
+        <div class="empty-panel">
+          <span class="material-icons state-icon" aria-hidden="true">search_off</span>
+          <h3>No matching titles in {activeTab === 'tv' ? 'TV Series' : 'Movies'}</h3>
+          <p>
+            {#if searchQuery || filterStatus !== 'all' || hasFilter}
+              Clear the active search or status filters to view all catalog titles.
+            {:else}
+              Scan existing disk folders in Embedded Settings or add a title from Discover.
+            {/if}
+          </p>
+          <div class="empty-actions">
+            {#if searchQuery || filterStatus !== 'all' || hasFilter}
+              <Button variant="ghost" size="sm" icon="filter_alt_off" onclick={handleClearAll}>
+                Reset Filters
+              </Button>
+            {:else}
+              <Button href={resolve('/arr/settings')} variant="primary" size="sm" icon="radar">
+                Scan Disk Folders
+              </Button>
+              <Button href={resolve('/discover')} variant="ghost" size="sm" icon="explore">
+                Discover Titles
+              </Button>
+            {/if}
+          </div>
+        </div>
       {:else}
         <div class="media-grid">
           {#each visibleItems as item (item.id)}
@@ -349,11 +392,6 @@
               {viewMode}
               disableTopStatusBar={activeTab === 'tv'}
             />
-          {:else}
-            <div class="empty-state">
-              <span class="material-icons">search_off</span>
-              <p>No items found</p>
-            </div>
           {/each}
         </div>
       {/if}
@@ -393,8 +431,7 @@
     grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: var(--cui-space-md);
   }
-  .loading-state,
-  .empty-state {
+  .loading-state {
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -403,6 +440,63 @@
     min-height: 40vh;
     color: var(--cui-text-tertiary);
     text-align: center;
+  }
+  .state-caption {
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
+    font-weight: 800;
+    letter-spacing: 0.12em;
+  }
+  .empty-panel {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--cui-space-sm);
+    margin: var(--cui-space-md);
+    padding: var(--cui-space-xxl) var(--cui-space-lg);
+    background: var(--cui-glass-heavy);
+    border: 1px solid var(--cui-glass-border);
+    box-shadow: var(--cui-shadow-glass);
+    text-align: center;
+    overflow: hidden;
+  }
+  .empty-panel::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(circle, var(--cui-accent) 1px, transparent 1px);
+    background-size: 8px 8px;
+    opacity: 0.03;
+    pointer-events: none;
+    mask-image: linear-gradient(to left, black 0%, transparent 70%);
+    -webkit-mask-image: linear-gradient(to left, black 0%, transparent 70%);
+  }
+  .state-icon {
+    font-size: 2.5rem;
+    color: var(--cui-accent);
+    opacity: 0.75;
+  }
+  .empty-panel h3 {
+    margin: 0;
+    font-family: var(--cui-font-heading);
+    font-size: var(--cui-text-lg);
+    color: var(--cui-text-primary);
+  }
+  .empty-panel p {
+    margin: 0;
+    max-width: 56ch;
+    font-size: var(--cui-text-sm);
+    line-height: 1.5;
+    color: var(--cui-text-secondary);
+  }
+  .empty-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--cui-space-xs);
+    margin-top: var(--cui-space-xs);
   }
   .pulse-ring {
     width: 24px;

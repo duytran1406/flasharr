@@ -177,7 +177,7 @@
       slug: 'jellyfin',
       fallbackName: 'Jellyfin',
       icon: 'dns',
-      capabilityLabel: 'Jellyfin 10.8–10.10+ · Path Map',
+      capabilityLabel: 'Jellyfin 10.8-10.10+ · Path Map',
       summary:
         'Targeted incremental /Library/Media/Updated notifications via X-Emby-Token with container path_from → path_to translation.',
       addLabel: 'Add Jellyfin Server',
@@ -650,8 +650,8 @@
         </div>
         <p class="embedded-description">
           Movie and TV library automation, quality profiles, root folders, RSS monitoring, and
-          atomic hardlink imports now run natively inside Flasharr — no external Sonarr/Radarr
-          containers or Newznab/SABnzbd loopback adapters required.
+          atomic hardlink imports run natively inside Flasharr. No external Sonarr/Radarr containers
+          or Newznab/SABnzbd loopback adapters required.
         </p>
       </div>
 
@@ -809,7 +809,7 @@
         <span class="material-icons" aria-hidden="true">auto_awesome</span>
         <p>
           <strong>Automatic In-Process Baseline:</strong> Pure-Rust MKV/MP4 embedded subtitle track
-          probing and zero-key <strong>Podnapisi</strong> fallback are active automatically — add OpenSubtitles
+          probing and zero-key <strong>Podnapisi</strong> fallback are active automatically. Add OpenSubtitles
           or Subdl API keys below to expand Vietnamese and English release coverage.
         </p>
       </div>

@@ -5,6 +5,7 @@
    */
   import { onMount } from 'svelte';
   import { resolve } from '$app/paths';
+  import { Badge, Button, ErrorState } from '@media-set/core-ui';
   import admin, {
     formatLibraryLabel,
     itemRowKey,
@@ -93,10 +94,14 @@
   }
 </script>
 
+<svelte:head>
+  <title>Wanted - Flasharr</title>
+</svelte:head>
+
 <section class="ops-page" aria-label="Wanted: Missing and Cutoff Unmet">
   <header class="ops-deck">
     <div class="deck-heading">
-      <h2 class="deck-title">Wanted: Missing &amp; Cutoff Unmet</h2>
+      <span class="deck-tag">Wanted: Missing &amp; Cutoff Unmet</span>
       <p class="deck-subtitle">
         Monitored Movies and Series awaiting initial download or higher-scoring quality upgrades (<code
           >Fshare VIP &rarr; TorBox &rarr; BitTorrent</code
@@ -105,36 +110,31 @@
     </div>
 
     <div class="deck-actions">
-      <button
-        type="button"
-        class="btn"
-        class:btn-primary={tab === 'missing'}
+      <Button
+        variant={tab === 'missing' ? 'primary' : 'ghost'}
+        size="sm"
+        icon="travel_explore"
+        loading={admin.wantedSearching === 'missing'}
+        disabled={admin.wantedSearching !== null}
         onclick={() => admin.searchWanted(false)}
-        disabled={admin.wantedSearching !== null}
       >
-        <span class="material-icons" aria-hidden="true">travel_explore</span>
-        <span>
-          {admin.wantedSearching === 'missing' ? 'Searching Missing…' : 'Search All Missing'}
-        </span>
-      </button>
+        {admin.wantedSearching === 'missing' ? 'Searching Missing…' : 'Search All Missing'}
+      </Button>
 
-      <button
-        type="button"
-        class="btn"
-        class:btn-primary={tab === 'cutoff'}
+      <Button
+        variant={tab === 'cutoff' ? 'primary' : 'ghost'}
+        size="sm"
+        icon="upgrade"
+        loading={admin.wantedSearching === 'cutoff'}
+        disabled={admin.wantedSearching !== null}
         onclick={() => admin.searchWanted(true)}
-        disabled={admin.wantedSearching !== null}
       >
-        <span class="material-icons" aria-hidden="true">upgrade</span>
-        <span>
-          {admin.wantedSearching === 'cutoff' ? 'Searching Cutoff…' : 'Search Cutoff Unmet'}
-        </span>
-      </button>
+        {admin.wantedSearching === 'cutoff' ? 'Searching Cutoff…' : 'Search Cutoff Unmet'}
+      </Button>
 
-      <button type="button" class="btn" onclick={refresh} disabled={admin.loading}>
-        <span class="material-icons" aria-hidden="true">refresh</span>
-        <span>{admin.loading ? 'Refreshing…' : 'Refresh'}</span>
-      </button>
+      <Button variant="ghost" size="sm" icon="refresh" loading={admin.loading} onclick={refresh}>
+        {admin.loading ? 'Refreshing…' : 'Refresh'}
+      </Button>
     </div>
   </header>
 
@@ -194,16 +194,23 @@
     </div>
   </div>
 
-  {#if admin.error}
+  {#if admin.error && activeItems.length === 0}
+    <ErrorState
+      title="Wanted catalog could not be loaded"
+      message={admin.error}
+      showRetry
+      onRetry={refresh}
+    />
+  {:else if admin.error}
     <div class="error-banner" role="alert">
       <div class="error-copy">
         <span class="material-icons" aria-hidden="true">error_outline</span>
         <div>
-          <strong>Wanted catalog could not be loaded.</strong>
+          <strong>Wanted catalog refresh failed.</strong>
           <p>{admin.error}</p>
         </div>
       </div>
-      <button type="button" class="btn" onclick={refresh}>Retry</button>
+      <Button variant="ghost" size="sm" icon="refresh" onclick={refresh}>Retry</Button>
     </div>
   {/if}
 
@@ -221,7 +228,7 @@
         {/each}
       </div>
     </div>
-  {:else if filteredRows.length === 0}
+  {:else if !admin.error && filteredRows.length === 0}
     <div class="empty-panel">
       <span class="material-icons empty-icon" aria-hidden="true">
         {tab === 'missing' ? 'inventory_2' : 'verified'}
@@ -230,7 +237,7 @@
         {#if tab === 'missing'}
           <h3>No missing monitored titles</h3>
           <p>
-            Every monitored movie and aired episode in Flasharr’s embedded catalog already has a
+            Every monitored movie and aired episode in Flasharr's embedded catalog already has a
             verified file on disk.
           </p>
         {:else}
@@ -241,8 +248,12 @@
           </p>
         {/if}
         <div class="empty-links">
-          <a href={resolve('/discover')} class="btn btn-primary">Discover Titles</a>
-          <a href={resolve('/library')} class="btn">Browse Library</a>
+          <Button href={resolve('/discover')} variant="primary" size="sm" icon="explore">
+            Discover Titles
+          </Button>
+          <Button href={resolve('/library')} variant="ghost" size="sm" icon="video_library">
+            Browse Library
+          </Button>
         </div>
       {:else}
         <h3>No wanted titles match the current filter</h3>
@@ -250,20 +261,21 @@
           Switch between Movies and Series or clear the text filter to see all {activeItems.length} entries.
         </p>
         <div class="empty-links">
-          <button
-            type="button"
-            class="btn"
+          <Button
+            variant="ghost"
+            size="sm"
+            icon="filter_alt_off"
             onclick={() => {
               scope = 'all';
               query = '';
             }}
           >
             Reset Filters
-          </button>
+          </Button>
         </div>
       {/if}
     </div>
-  {:else}
+  {:else if filteredRows.length > 0}
     <div class="table-shell">
       <table>
         <thead>
@@ -288,24 +300,22 @@
                   <span class="title-text" title={item.title}>{item.title}</span>
                 {/if}
               </td>
-              <td class="cell-mono">{item.year ?? '—'}</td>
+              <td class="cell-mono">{item.year ?? '-'}</td>
               <td>
-                <span class="engine-badge" class:movies={isMovie}>
+                <Badge variant={isMovie ? 'success' : 'primary'} size="xs">
                   {formatLibraryLabel(item.library)}
-                </span>
+                </Badge>
               </td>
               <td>
-                {#if item.monitored}
-                  <span class="monitor-tag on">Monitored</span>
-                {:else}
-                  <span class="monitor-tag off">Unmonitored</span>
-                {/if}
+                <Badge variant={item.monitored ? 'success' : 'grey'} size="xs">
+                  {item.monitored ? 'Monitored' : 'Unmonitored'}
+                </Badge>
               </td>
               <td>
                 {#if item.has_file}
-                  <span class="target-tag upgrade">Cutoff Unmet · Upgrade</span>
+                  <Badge variant="warning" size="xs">Cutoff Unmet · Upgrade</Badge>
                 {:else}
-                  <span class="target-tag missing">Missing File</span>
+                  <Badge variant="primary" size="xs">Missing File</Badge>
                 {/if}
               </td>
             </tr>
@@ -330,15 +340,32 @@
   .ops-deck {
     position: relative;
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
     gap: var(--cui-space-md);
-    padding: var(--cui-space-md) var(--cui-space-lg);
+    padding: var(--cui-space-sm) var(--cui-space-lg);
     background: var(--cui-glass-heavy);
     border: 1px solid var(--cui-glass-border);
+    border-top-color: color-mix(in srgb, var(--cui-primary) 45%, var(--cui-glass-border));
     box-shadow: var(--cui-shadow-glass);
     overflow: hidden;
+  }
+
+  .ops-deck::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 5%;
+    right: 5%;
+    height: 1px;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      color-mix(in srgb, var(--cui-primary) 55%, transparent) 30% 70%,
+      transparent 100%
+    );
+    pointer-events: none;
   }
 
   .ops-deck::after,
@@ -361,13 +388,13 @@
     min-width: 0;
   }
 
-  .deck-title {
-    margin: 0;
-    font-family: var(--cui-font-heading);
-    font-size: var(--cui-text-2xl);
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    color: var(--cui-text-primary);
+  .deck-tag {
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--cui-primary);
   }
 
   .deck-subtitle {
@@ -407,7 +434,7 @@
     gap: 3px;
     background: var(--cui-glass-heavy);
     border: 1px solid var(--cui-glass-border);
-    border-radius: 8px;
+    border-radius: var(--cui-radius-sm);
   }
 
   .tab-btn {
@@ -417,13 +444,13 @@
     min-height: var(--cui-touch-min);
     padding: 0 var(--cui-space-md);
     border: 1px solid transparent;
-    border-radius: 6px;
+    border-radius: var(--cui-radius-sm);
     background: transparent;
     color: var(--cui-text-secondary);
     font-family: var(--cui-font-mono);
     font-size: var(--cui-text-xs);
-    font-weight: 600;
-    letter-spacing: 0.06em;
+    font-weight: 700;
+    letter-spacing: 0.08em;
     text-transform: uppercase;
     cursor: pointer;
     transition:
@@ -450,7 +477,7 @@
 
   .tab-count {
     padding: 1px 7px;
-    border-radius: 5px;
+    border-radius: var(--cui-radius-sm);
     background: var(--cui-input-bg-heavy);
     font-variant-numeric: tabular-nums;
     color: var(--cui-text-tertiary);
@@ -478,7 +505,7 @@
     gap: 2px;
     background: var(--cui-glass-heavy);
     border: 1px solid var(--cui-glass-border);
-    border-radius: 8px;
+    border-radius: var(--cui-radius-sm);
   }
 
   .scope-btn {
@@ -488,13 +515,13 @@
     min-height: var(--cui-touch-min);
     padding: 0 var(--cui-space-sm);
     border: 1px solid transparent;
-    border-radius: 6px;
+    border-radius: var(--cui-radius-sm);
     background: transparent;
     color: var(--cui-text-secondary);
     font-family: var(--cui-font-mono);
     font-size: var(--cui-text-xs);
-    font-weight: 600;
-    letter-spacing: 0.06em;
+    font-weight: 700;
+    letter-spacing: 0.08em;
     text-transform: uppercase;
     cursor: pointer;
     transition:
@@ -534,7 +561,7 @@
     padding: 0 var(--cui-space-sm);
     background: var(--cui-input-bg);
     border: 1px solid var(--cui-glass-border);
-    border-radius: 8px;
+    border-radius: var(--cui-radius-sm);
     color: var(--cui-text-tertiary);
     transition: border-color var(--cui-duration-fast) var(--cui-ease-standard);
   }
@@ -668,111 +695,6 @@
     white-space: nowrap;
   }
 
-  .engine-badge,
-  .monitor-tag,
-  .target-tag {
-    display: inline-flex;
-    align-items: center;
-    padding: 2px 8px;
-    border-radius: 6px;
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    white-space: nowrap;
-  }
-
-  .engine-badge {
-    color: var(--cui-primary);
-    background: color-mix(in srgb, var(--cui-primary) 12%, transparent);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 30%, transparent);
-  }
-
-  .engine-badge.movies {
-    color: var(--cui-secondary);
-    background: color-mix(in srgb, var(--cui-secondary) 12%, transparent);
-    border-color: color-mix(in srgb, var(--cui-secondary) 30%, transparent);
-  }
-
-  .monitor-tag.on {
-    color: var(--cui-secondary);
-    background: color-mix(in srgb, var(--cui-secondary) 10%, transparent);
-    border: 1px solid color-mix(in srgb, var(--cui-secondary) 30%, transparent);
-  }
-
-  .monitor-tag.off {
-    color: var(--cui-text-tertiary);
-    background: var(--cui-input-bg-heavy);
-    border: 1px solid var(--cui-glass-border);
-  }
-
-  .target-tag.missing {
-    color: var(--cui-primary);
-    background: color-mix(in srgb, var(--cui-primary) 10%, transparent);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 28%, transparent);
-  }
-
-  .target-tag.upgrade {
-    color: var(--cui-gold);
-    background: color-mix(in srgb, var(--cui-gold) 12%, transparent);
-    border: 1px solid color-mix(in srgb, var(--cui-gold) 32%, transparent);
-  }
-
-  .btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    min-height: var(--cui-touch-min);
-    padding: 0 var(--cui-space-md);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: 6px;
-    background: var(--cui-input-bg);
-    color: var(--cui-text-primary);
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    text-decoration: none;
-    cursor: pointer;
-    transition:
-      color var(--cui-duration-fast) var(--cui-ease-standard),
-      background var(--cui-duration-fast) var(--cui-ease-standard),
-      border-color var(--cui-duration-fast) var(--cui-ease-standard),
-      transform var(--cui-duration-instant) var(--cui-ease-standard);
-  }
-
-  .btn .material-icons {
-    font-size: 1rem;
-  }
-
-  .btn:hover:not(:disabled) {
-    background: var(--cui-surface-hover);
-    border-color: var(--cui-glass-border-active);
-  }
-
-  .btn:active:not(:disabled) {
-    transform: translateY(1px);
-  }
-
-  .btn:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
-
-  .btn-primary {
-    color: var(--cui-primary);
-    background: color-mix(in srgb, var(--cui-primary) 14%, transparent);
-    border-color: var(--cui-glass-border-active);
-    box-shadow: var(--cui-glow-primary);
-  }
-
-  .btn-primary:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--cui-primary) 22%, transparent);
-  }
-
   .empty-panel {
     position: relative;
     display: flex;
@@ -831,8 +753,33 @@
   .sk {
     display: block;
     height: 14px;
-    border-radius: 4px;
-    background: color-mix(in srgb, var(--cui-text-tertiary) 18%, transparent);
+    border-radius: var(--cui-radius-sm);
+    background: linear-gradient(
+      90deg,
+      var(--cui-surface-2) 0%,
+      var(--cui-surface-hover) 50%,
+      var(--cui-surface-2) 100%
+    );
+    background-size: 200% 100%;
+    animation: sk-shimmer 1.5s var(--cui-ease-standard) infinite;
+  }
+
+  @keyframes sk-shimmer {
+    0% {
+      background-position: 100% 0;
+    }
+    100% {
+      background-position: -100% 0;
+    }
+  }
+
+  @media (max-width: 768px) {
+    .ops-page {
+      padding-bottom: calc(
+        var(--cui-mobile-bottom-nav-height) + var(--cui-mobile-safe-area-bottom) +
+          var(--cui-space-md)
+      );
+    }
   }
 
   .sk-year {

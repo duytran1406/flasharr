@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
-  import { Chart, registerables, type ChartConfiguration } from "chart.js";
+  import { onMount, tick } from 'svelte';
+  import { Chart, registerables, type ChartConfiguration } from 'chart.js';
 
   Chart.register(...registerables);
 
@@ -10,7 +10,7 @@
     height?: number | string;
   }
 
-  let { data = [], labels = [], height = "100%" }: Props = $props();
+  let { data = [], labels = [], height = '100%' }: Props = $props();
 
   let canvasEl: HTMLCanvasElement;
   let containerEl: HTMLDivElement;
@@ -18,21 +18,34 @@
   let chart = $state<Chart | null>(null);
   let resizeObserver: ResizeObserver | null = null;
 
+  function readTokenColor(varName: string): [number, number, number] {
+    const raw = getComputedStyle(document.documentElement).getPropertyValue(varName).trim();
+    const cleaned = raw.startsWith('#') ? raw.slice(1) : '';
+    if (cleaned.length >= 6) {
+      return [
+        Number.parseInt(cleaned.slice(0, 2), 16),
+        Number.parseInt(cleaned.slice(2, 4), 16),
+        Number.parseInt(cleaned.slice(4, 6), 16),
+      ];
+    }
+    return [0, 243, 255];
+  }
+
+  function withAlpha([r, g, b]: [number, number, number], alpha: number): string {
+    return `rgb(${r} ${g} ${b} / ${alpha})`;
+  }
+
   function createGradient(
     ctx: CanvasRenderingContext2D,
     chartArea: { bottom: number; top: number },
+    primaryRgb: [number, number, number],
   ) {
-    const gradient = ctx.createLinearGradient(
-      0,
-      chartArea.bottom,
-      0,
-      chartArea.top,
-    );
-    gradient.addColorStop(0, "rgba(0, 243, 255, 0)");
-    gradient.addColorStop(0.2, "rgba(0, 243, 255, 0.05)");
-    gradient.addColorStop(0.5, "rgba(0, 243, 255, 0.15)");
-    gradient.addColorStop(0.8, "rgba(0, 243, 255, 0.3)");
-    gradient.addColorStop(1, "rgba(0, 243, 255, 0.5)");
+    const gradient = ctx.createLinearGradient(0, chartArea.bottom, 0, chartArea.top);
+    gradient.addColorStop(0, withAlpha(primaryRgb, 0));
+    gradient.addColorStop(0.2, withAlpha(primaryRgb, 0.05));
+    gradient.addColorStop(0.5, withAlpha(primaryRgb, 0.15));
+    gradient.addColorStop(0.8, withAlpha(primaryRgb, 0.3));
+    gradient.addColorStop(1, withAlpha(primaryRgb, 0.5));
     return gradient;
   }
 
@@ -40,39 +53,50 @@
     const initChart = async () => {
       await tick();
       if (!canvasEl) return;
-      const ctx = canvasEl.getContext("2d");
+      const ctx = canvasEl.getContext('2d');
       if (!ctx) return;
 
+      const primaryRgb = readTokenColor('--cui-primary');
+      const textRgb = readTokenColor('--cui-text-primary');
+      const surfaceRgb = readTokenColor('--cui-surface-2');
+      const primaryColor = withAlpha(primaryRgb, 1);
+      const textColor = withAlpha(textRgb, 1);
+
       const config: ChartConfiguration = {
-        type: "line",
+        type: 'line',
         data: {
-          labels: labels.length ? [...labels] : data.map(() => ""),
+          labels: labels.length ? [...labels] : data.map(() => ''),
           datasets: [
             {
               data: [...data],
-              borderColor: "#00f3ff",
+              borderColor: primaryColor,
               borderWidth: 2.5,
-              backgroundColor: (context: any) => {
+              backgroundColor: (context: {
+                chart: {
+                  ctx: CanvasRenderingContext2D;
+                  chartArea?: { top: number; bottom: number };
+                };
+              }) => {
                 const chart = context.chart;
                 const { ctx, chartArea } = chart;
-                if (!chartArea) return "transparent";
-                return createGradient(ctx, chartArea);
+                if (!chartArea) return 'transparent';
+                return createGradient(ctx, chartArea, primaryRgb);
               },
               fill: true,
               tension: 0.6,
-              cubicInterpolationMode: "monotone",
-              pointRadius: (context: any) => {
+              cubicInterpolationMode: 'monotone',
+              pointRadius: (context: { dataIndex: number; dataset: { data: unknown[] } }) => {
                 const index = context.dataIndex;
-                const value = context.dataset.data[index] as number;
-                const max = Math.max(...(context.dataset.data as number[]));
+                const value = Number(context.dataset.data[index] ?? 0);
+                const max = Math.max(...context.dataset.data.map((n) => Number(n ?? 0)));
                 return value === max && value > 0 ? 4 : 0;
               },
-              pointBackgroundColor: "#fff",
-              pointBorderColor: "#00f3ff",
+              pointBackgroundColor: textColor,
+              pointBorderColor: primaryColor,
               pointBorderWidth: 2,
               pointHoverRadius: 6,
-              pointHoverBackgroundColor: "#00b8d4",
-              pointHoverBorderColor: "#fff",
+              pointHoverBackgroundColor: primaryColor,
+              pointHoverBorderColor: textColor,
               pointHoverBorderWidth: 2,
               capBezierPoints: true,
             },
@@ -91,18 +115,18 @@
           },
           interaction: {
             intersect: false,
-            mode: "index",
+            mode: 'index',
           },
           plugins: {
             legend: { display: false },
             tooltip: {
               enabled: true,
-              backgroundColor: "rgba(10, 15, 25, 0.9)",
-              titleColor: "#00f3ff",
-              titleFont: { size: 10, weight: "bold" },
-              bodyColor: "#fff",
-              bodyFont: { size: 12, family: "var(--font-mono)" },
-              borderColor: "rgba(0, 243, 255, 0.2)",
+              backgroundColor: withAlpha(surfaceRgb, 0.92),
+              titleColor: primaryColor,
+              titleFont: { size: 10, weight: 'bold' },
+              bodyColor: textColor,
+              bodyFont: { size: 12, family: 'JetBrains Mono, monospace' },
+              borderColor: withAlpha(primaryRgb, 0.25),
               borderWidth: 1,
               padding: 10,
               displayColors: false,
@@ -110,7 +134,7 @@
               callbacks: {
                 label: (context) => {
                   const val = context.parsed.y;
-                  return val !== null ? `${val.toFixed(2)} MB/s` : "0.00 MB/s";
+                  return val !== null ? `${val.toFixed(2)} MB/s` : '0.00 MB/s';
                 },
               },
             },
@@ -122,7 +146,7 @@
             y: {
               display: true,
               grid: {
-                color: "rgba(255, 255, 255, 0.04)",
+                color: withAlpha(textRgb, 0.05),
                 drawTicks: false,
                 lineWidth: 0.5,
               },
@@ -140,11 +164,11 @@
           animations: {
             y: {
               duration: 1000,
-              easing: "easeInOutQuart",
+              easing: 'easeInOutQuart',
             },
             tension: {
               duration: 1000,
-              easing: "linear",
+              easing: 'linear',
               from: 0.3,
               to: 0.6,
             },
@@ -178,7 +202,7 @@
   $effect(() => {
     if (!chart || !data) return;
 
-    chart.data.labels = labels.length ? [...labels] : data.map(() => "");
+    chart.data.labels = labels.length ? [...labels] : data.map(() => '');
     chart.data.datasets[0].data = [...data];
 
     const maxVal = Math.max(...data, 1);
@@ -187,7 +211,7 @@
     }
 
     // "none" = skip per-update animation so live ticks are instant, not jittery
-    chart.update("none");
+    chart.update('none');
   });
 </script>
 
@@ -206,9 +230,22 @@
     height: 100%;
     position: relative;
     min-height: 100px;
-    background: rgba(0, 0, 0, 0.1);
-    border-radius: 8px;
+    background: var(--cui-input-bg);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-md);
     overflow: hidden;
+  }
+
+  .speed-chart-container::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
+    background-size: 8px 8px;
+    opacity: 0.03;
+    pointer-events: none;
+    mask-image: linear-gradient(to top, black 0%, transparent 75%);
+    -webkit-mask-image: linear-gradient(to top, black 0%, transparent 75%);
   }
 
   .chart-glow {
@@ -219,13 +256,13 @@
     height: 40px;
     background: linear-gradient(
       to bottom,
-      rgba(0, 243, 255, 0.05),
+      color-mix(in srgb, var(--cui-primary) 5%, transparent),
       transparent
     );
     pointer-events: none;
   }
 
   canvas {
-    filter: drop-shadow(0 0 10px rgba(0, 243, 255, 0.2));
+    filter: drop-shadow(0 0 10px color-mix(in srgb, var(--cui-primary) 20%, transparent));
   }
 </style>

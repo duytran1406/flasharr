@@ -39,7 +39,7 @@
     badgeVariant = "default",
     isHovered = false,
     disableExpansion = false,
-    accentColor = "var(--color-primary, #00f3ff)",
+    accentColor = "var(--cui-primary)",
     onclick,
   }: Props = $props();
 

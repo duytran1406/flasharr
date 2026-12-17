@@ -1,6 +1,6 @@
 <script lang="ts">
-  import MediaCard from "../cards/MediaCard.svelte";
-  import SkeletonCard from "../cards/SkeletonCard.svelte";
+  import MediaCard from '../cards/MediaCard.svelte';
+  import SkeletonCard from '../cards/SkeletonCard.svelte';
 
   interface MediaItem {
     id: number;
@@ -16,28 +16,22 @@
   interface Props {
     title: string;
     items: MediaItem[];
-    mediaType: "movie" | "tv";
+    mediaType: 'movie' | 'tv';
     loading?: boolean;
     columns?: number;
   }
 
-  let {
-    title,
-    items,
-    mediaType,
-    loading = false,
-    columns = 4,
-  }: Props = $props();
+  let { title, items, mediaType, loading = false, columns = 4 }: Props = $props();
 
   // Safety: Ensure columns is always a valid positive integer
   const safeColumns = $derived(Math.max(0, Math.floor(columns || 4)));
 
   function getTitle(item: MediaItem): string {
-    return item.title || item.name || "Unknown";
+    return item.title || item.name || 'Unknown';
   }
 
   function getReleaseDate(item: MediaItem): string {
-    return item.release_date || item.first_air_date || "";
+    return item.release_date || item.first_air_date || '';
   }
 </script>
 
@@ -45,11 +39,11 @@
   <h3 class="section-label">{title}</h3>
   <div class="related-grid" style="--columns: {columns}">
     {#if loading}
-      {#each Array(safeColumns) as _}
+      {#each Array.from({ length: safeColumns }, (_, idx) => idx) as idx (idx)}
         <SkeletonCard mode="poster" />
       {/each}
     {:else if items.length > 0}
-      {#each items as item}
+      {#each items as item (item.id)}
         <MediaCard
           id={item.id}
           title={getTitle(item)}
@@ -78,7 +72,7 @@
     text-transform: uppercase;
     letter-spacing: 0.15em;
     font-size: 0.75rem;
-    color: var(--color-primary);
+    color: var(--cui-primary);
     margin-bottom: 1.5rem;
     font-weight: 800;
     display: flex;
@@ -88,8 +82,8 @@
 
   .related-grid {
     display: grid;
-    grid-template-columns: repeat(var(--columns, 4), 1fr);
-    gap: 2rem;
+    grid-template-columns: repeat(var(--columns, 4), minmax(0, 1fr));
+    gap: 1.25rem;
   }
 
   .empty-state {
@@ -99,30 +93,32 @@
     align-items: center;
     justify-content: center;
     padding: 3rem;
-    color: var(--text-muted);
-    opacity: 0.5;
+    color: var(--cui-text-tertiary);
+    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-glass);
   }
 
   .empty-state .material-icons {
-    font-size: 48px;
-    margin-bottom: 1rem;
-    opacity: 0.3;
+    font-size: 40px;
+    margin-bottom: 0.75rem;
+    color: var(--cui-text-tertiary);
   }
 
   .empty-state p {
     font-size: 0.8rem;
-    font-family: var(--font-mono, monospace);
+    font-family: var(--cui-font-mono);
   }
 
   @media (max-width: 900px) {
     .related-grid {
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(3, minmax(0, 1fr));
     }
   }
 
   @media (max-width: 600px) {
     .related-grid {
-      grid-template-columns: repeat(2, 1fr);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.9rem;
     }
   }
 </style>

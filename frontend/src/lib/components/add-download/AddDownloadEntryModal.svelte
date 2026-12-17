@@ -58,7 +58,7 @@
   open={isOpen}
   onClose={closeAll}
   maxWidth="720px"
-  accent="var(--color-primary, var(--cui-primary))"
+  accent="var(--cui-primary)"
   ariaLabel="Choose download source"
 >
   {#snippet header()}
@@ -71,12 +71,10 @@
     >
   {/snippet}
 
-  {#snippet children()}
-    <div class="intro">
-      <p>Pick the intake: Flasharr queues direct downloads and TorBox debrid.</p>
-    </div>
-    <AddDownloadSourceChooser onPick={pick} />
-  {/snippet}
+  <div class="intro">
+    <p>Pick the intake: Flasharr queues direct downloads and TorBox debrid.</p>
+  </div>
+  <AddDownloadSourceChooser onPick={pick} />
 </Modal>
 
 <FshareManualAddModal open={fshareOpen} onClose={() => closeIntake('fshare')} />
@@ -89,35 +87,37 @@
     gap: 0.6rem;
   }
   .icon {
-    color: var(--color-primary, var(--cui-primary));
+    color: var(--cui-primary);
     font-size: 1.3rem;
   }
   h2 {
     font-size: 1.05rem;
     font-weight: 800;
-    color: #fff;
+    color: var(--cui-text-primary);
     margin: 0;
   }
   .intro p {
     margin: 0 0 1rem;
-    color: #ffffffa6;
+    color: var(--cui-text-secondary);
     font-size: 0.82rem;
     line-height: 1.5;
   }
   .close-btn {
     background: transparent;
     border: none;
-    color: var(--text-muted, #888);
+    color: var(--cui-text-tertiary);
     cursor: pointer;
     padding: 0.5rem;
     border-radius: 8px;
-    transition: all 0.2s ease;
+    transition:
+      background var(--cui-duration-fast) var(--cui-ease-standard),
+      color var(--cui-duration-fast) var(--cui-ease-standard);
     display: flex;
     align-items: center;
     justify-content: center;
   }
   .close-btn:hover {
-    background: #ffffff1a;
-    color: var(--text-primary, #fff);
+    background: var(--cui-surface-hover);
+    color: var(--cui-text-primary);
   }
 </style>

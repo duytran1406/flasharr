@@ -18,7 +18,6 @@
     ongrab?: (file: any) => Promise<{ duplicate: boolean }>;
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- tmdb/category kept for API compat; v2 create drops them.
   let {
     open,
     file,
@@ -29,6 +28,8 @@
     manual = false,
     ongrab,
   }: Props = $props();
+  const _compat = () => [_tmdb, _category];
+  void _compat;
 
   let filenameOverride = $state('');
   let manualUrl = $state('');
@@ -93,7 +94,7 @@
   >
     <div class="field">
       <span class="field-label">File</span>
-      <span class="field-value mono">{file?.name ?? '—'}</span>
+      <span class="field-value mono">{file?.name ?? '--'}</span>
     </div>
 
     {#if manual}
@@ -129,7 +130,7 @@
     </div>
 
     {#if error}
-      <div class="err-msg">
+      <div class="err-msg" role="alert">
         <span class="material-icons">error</span>
         {error}
       </div>
@@ -193,28 +194,29 @@
   .field-label {
     width: 80px;
     flex-shrink: 0;
+    font-family: var(--cui-font-mono);
     font-size: 0.7rem;
     font-weight: 700;
-    color: #64748b;
+    color: var(--cui-text-tertiary);
     text-transform: uppercase;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.06em;
     padding-top: 0.1rem;
   }
 
   .field-value {
     flex: 1;
     font-size: 0.82rem;
-    color: #fffc;
+    color: var(--cui-text-primary);
     word-break: break-all;
   }
 
   .mono {
-    font-family: var(--font-mono);
+    font-family: var(--cui-font-mono);
     font-size: 0.75rem;
   }
 
   .url-val {
-    color: var(--color-primary, var(--cui-primary));
+    color: var(--cui-primary);
     font-size: 0.7rem;
   }
 
@@ -226,8 +228,8 @@
 
   input {
     background: var(--cui-input-bg);
-    border: 1px solid var(--cui-input-border);
-    border-radius: var(--cui-radius-sm);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: 8px;
     color: var(--cui-text-primary);
     padding: var(--cui-space-xs) var(--cui-space-sm);
     font-size: var(--cui-text-sm);
@@ -240,10 +242,11 @@
   }
 
   .hint {
+    font-family: var(--cui-font-mono);
     font-size: 0.65rem;
-    color: #64748b;
+    color: var(--cui-text-tertiary);
     text-transform: uppercase;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.05em;
   }
 
   .err-msg {
@@ -251,10 +254,10 @@
     align-items: center;
     gap: 0.4rem;
     padding: 0.6rem 0.8rem;
-    background: #ef44441a;
-    border: 1px solid rgba(239, 68, 68, 0.3);
-    border-radius: 8px;
-    color: #ef4444;
+    background: color-mix(in srgb, var(--cui-danger) 10%, transparent);
+    border: 1px solid color-mix(in srgb, var(--cui-danger) 30%, transparent);
+    border-radius: var(--cui-radius-md);
+    color: var(--cui-danger);
     font-size: 0.82rem;
   }
 

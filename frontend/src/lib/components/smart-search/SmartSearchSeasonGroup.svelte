@@ -1,23 +1,29 @@
 <script lang="ts">
-  import SmartSearchEpisodeGroup from "./SmartSearchEpisodeGroup.svelte";
-  import { seasonPackageReleases, type RawSearchResult, type SourceFilter } from "./resultUtils";
+  import SmartSearchEpisodeGroup from './SmartSearchEpisodeGroup.svelte';
+  import {
+    seasonPackageReleases,
+    type RawSearchResult,
+    type SmartSearchEpisodeGroupLike,
+    type SmartSearchSeasonLike,
+    type SourceFilter,
+  } from './resultUtils';
 
   interface Props {
-    season: any;
+    season: SmartSearchSeasonLike;
     existingDownloads?: Set<string>;
     expandedEpisodes?: Record<string, boolean>;
     source?: SourceFilter;
     onToggleEpisode?: (key: string) => void;
     onDownload?: (file: RawSearchResult, event: MouseEvent) => void;
     onDetails?: (file: RawSearchResult) => void;
-    onManualAdd?: (season: number, episode: any) => void;
+    onManualAdd?: (season: number, episode: SmartSearchEpisodeGroupLike) => void;
   }
 
   let {
     season,
     existingDownloads = new Set(),
     expandedEpisodes = {},
-    source = "best",
+    source = 'best',
     onToggleEpisode,
     onDownload,
     onDetails,
@@ -25,20 +31,20 @@
   }: Props = $props();
 
   const packages = $derived(seasonPackageReleases(season, source));
-  const packsEntry = $derived({
-    episode_number: "PACKS",
-    name: "Season packs",
+  const packsEntry = $derived<SmartSearchEpisodeGroupLike>({
+    episode_number: 'PACKS',
+    name: 'Season packs',
     overview: `${packages.length} unique torrents · grouped by infoHash`,
     files: packages,
   });
   const episodes = $derived(
-    (season.episodes_grouped ?? []).filter((ep: any) => ep.episode_number !== 0),
+    (season.episodes_grouped ?? []).filter((ep) => ep.episode_number !== 0),
   );
 </script>
 
 {#if episodes.length > 0 || packages.length > 0}
   <div class="season-section">
-    <h3 class="season-title">{season.season === 0 ? "Specials" : `Season ${season.season}`}</h3>
+    <h3 class="season-title">{season.season === 0 ? 'Specials' : `Season ${season.season}`}</h3>
     <div class="episode-list">
       {#if packages.length > 0}
         <SmartSearchEpisodeGroup
@@ -51,9 +57,9 @@
           {onDetails}
         />
       {/if}
-      {#each episodes as ep}
+      {#each episodes as ep (ep.episode_number)}
         {@const key = `ep-${season.season}-${ep.episode_number}`}
-        {@const code = `S${String(season.season).padStart(2, "0")}E${String(ep.episode_number).padStart(2, "0")}`}
+        {@const code = `S${String(season.season).padStart(2, '0')}E${String(ep.episode_number).padStart(2, '0')}`}
         <SmartSearchEpisodeGroup
           {ep}
           season={season.season}
@@ -77,17 +83,25 @@
   }
 
   .season-title {
-    font-size: 1rem;
+    display: inline-flex;
+    align-items: center;
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 0.82rem;
     font-weight: 800;
-    color: #fff;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--cui-primary);
     margin: 0 0 1rem;
-    padding-left: .5rem;
-    border-left: 3px solid var(--color-primary);
+    padding: 0.4rem 0.75rem;
+    background: color-mix(in srgb, var(--cui-primary) 7%, var(--cui-glass));
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 26%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-md);
   }
 
   .episode-list {
     display: flex;
     flex-direction: column;
-    gap: .75rem;
+    gap: 0.75rem;
   }
 </style>

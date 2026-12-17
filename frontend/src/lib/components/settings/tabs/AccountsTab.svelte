@@ -219,7 +219,7 @@
       const message =
         error instanceof Error
           ? error.message
-          : `Network error — ${account.provider} could not be verified.`;
+          : `Network error: ${account.provider} could not be verified.`;
       accountActionResult = { id: account.id, message };
       toasts.error(message);
     } finally {
@@ -499,10 +499,10 @@
     inset: 0;
     pointer-events: none;
     background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
-    background-size: 10px 10px;
-    opacity: 0.14;
-    mask-image: linear-gradient(to left, black 0%, transparent 58%);
-    -webkit-mask-image: linear-gradient(to left, black 0%, transparent 58%);
+    background-size: 8px 8px;
+    opacity: 0.035;
+    mask-image: linear-gradient(to left, var(--cui-surface-0) 0%, transparent 58%);
+    -webkit-mask-image: linear-gradient(to left, var(--cui-surface-0) 0%, transparent 58%);
   }
 
   .engine-copy {
@@ -629,14 +629,11 @@
     position: absolute;
     z-index: -1;
     inset: 0;
-    opacity: 0.16;
-    background-image: radial-gradient(
-      color-mix(in srgb, var(--account-accent) 60%, transparent) 1px,
-      transparent 1px
-    );
-    background-size: 12px 12px;
-    mask-image: linear-gradient(90deg, black 0%, transparent 65%);
-    -webkit-mask-image: linear-gradient(90deg, black 0%, transparent 65%);
+    opacity: 0.035;
+    background-image: radial-gradient(circle, var(--account-accent) 1px, transparent 1px);
+    background-size: 8px 8px;
+    mask-image: linear-gradient(90deg, var(--cui-surface-0) 0%, transparent 65%);
+    -webkit-mask-image: linear-gradient(90deg, var(--cui-surface-0) 0%, transparent 65%);
     pointer-events: none;
   }
 

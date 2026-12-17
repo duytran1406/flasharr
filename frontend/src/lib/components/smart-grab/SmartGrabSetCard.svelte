@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Badge, Button } from '@media-set/core-ui';
+  import { Badge, Button, type BadgeVariant } from '@media-set/core-ui';
   import SmartGrabFileList from './SmartGrabFileList.svelte';
   import { coverageGradient, type SmartGrabSet } from './smartGrabUtils';
   import { formatResultSize } from '../smart-search/resultUtils';
@@ -9,7 +9,7 @@
     expanded: boolean;
     isGrabbing: boolean;
     downloadedCount?: number;
-    badgeVariant?: string;
+    badgeVariant?: BadgeVariant;
     /** The Recommended card of the quick-grab section. */
     quick?: boolean;
     primaryBadgeText?: string;
@@ -40,7 +40,7 @@
   <div class="set-header">
     <Badge
       text={primaryBadgeText ?? set.name}
-      variant={badgeVariant as any}
+      variant={badgeVariant}
       size="sm"
       noDot={badgeVariant === 'purple'}
     />
@@ -60,7 +60,7 @@
       <div class="coverage-bar-container">
         <div
           class="coverage-bar"
-          style={`width:${set.coverage}%;background:${set.isUncut ? 'linear-gradient(90deg, #f59e0b, #d97706)' : coverageGradient(set.coverage)}`}
+          style={`width:${set.coverage}%;background:${set.isUncut ? 'linear-gradient(90deg, var(--cui-gold), color-mix(in srgb, var(--cui-gold) 75%, var(--cui-surface-0)))' : coverageGradient(set.coverage)}`}
         ></div>
       </div>
       <span class="coverage-text">{set.coverage.toFixed(0)}%</span>
@@ -84,7 +84,7 @@
       <div class="missing-section">
         <span class="missing-label">Missing:</span>
         <div class="missing-tags">
-          {#each set.missingEpisodes.slice(0, 8) as episode}
+          {#each set.missingEpisodes.slice(0, 8) as episode (episode)}
             <Badge text={`E${episode}`} variant="danger" size="xs" />
           {/each}
           {#if set.missingEpisodes.length > 8}
@@ -118,9 +118,9 @@
 
 <style>
   .set-card {
-    background: #ffffff08;
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 10px;
+    background: var(--cui-surface-2);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-md);
     padding: 16px;
     margin-bottom: 10px;
     display: flex;
@@ -129,13 +129,17 @@
   }
 
   .quick-card {
-    background: linear-gradient(135deg, #8b5cf61a, #06b6d41a);
-    border-color: #8b5cf633;
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--cui-accent) 10%, var(--cui-surface-2)),
+      color-mix(in srgb, var(--cui-primary) 10%, var(--cui-surface-2))
+    );
+    border-color: color-mix(in srgb, var(--cui-primary) 30%, var(--cui-glass-border));
   }
 
   .uncut-card {
-    border-color: #ef44444d !important;
-    background: #ef44440d !important;
+    border-color: color-mix(in srgb, var(--cui-danger) 35%, var(--cui-glass-border)) !important;
+    background: color-mix(in srgb, var(--cui-danger) 6%, var(--cui-surface-2)) !important;
   }
 
   .set-header {
@@ -155,28 +159,32 @@
   .coverage-bar-container {
     flex: 1;
     height: 6px;
-    background: #ffffff1a;
-    border-radius: 3px;
+    background: var(--cui-surface-active);
+    border-radius: var(--cui-radius-md);
     overflow: hidden;
   }
 
   .coverage-bar {
     height: 100%;
-    border-radius: 3px;
+    border-radius: var(--cui-radius-md);
     transition: width 0.3s ease;
   }
 
   .coverage-text {
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
     font-size: 13px;
-    font-weight: 600;
-    color: #fffc;
+    font-weight: 700;
+    color: var(--cui-text-primary);
     min-width: 40px;
     text-align: right;
   }
 
   .set-stats {
-    font-size: 13px;
-    color: #ffffff80;
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+    color: var(--cui-text-secondary);
     display: flex;
     align-items: center;
     gap: 6px;
@@ -184,7 +192,7 @@
   }
 
   .dot {
-    color: #ffffff4d;
+    color: var(--cui-text-tertiary);
   }
 
   .missing-section {
@@ -198,7 +206,7 @@
   .missing-label {
     font-size: 12px;
     font-weight: 600;
-    color: #ef4444;
+    color: var(--cui-danger);
     padding-top: 2px;
   }
 
@@ -209,8 +217,10 @@
   }
 
   .missing-more {
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
     font-size: 12px;
-    color: #ffffff80;
+    color: var(--cui-text-tertiary);
   }
 
   .uncut-warning {
@@ -219,12 +229,12 @@
     align-items: center;
     gap: 6px;
     font-size: 12px;
-    color: #f59e0b;
+    color: var(--cui-gold);
     font-weight: 500;
     padding: 8px 12px;
-    background: #f59e0b1a;
-    border-radius: 6px;
-    border: 1px solid rgba(245, 158, 11, 0.2);
+    background: color-mix(in srgb, var(--cui-gold) 10%, transparent);
+    border-radius: var(--cui-radius-md);
+    border: 1px solid color-mix(in srgb, var(--cui-gold) 24%, transparent);
   }
 
   .uncut-warning .material-icons {
@@ -242,24 +252,31 @@
     display: flex;
     align-items: center;
     gap: 4px;
+    min-height: 36px;
     padding: 8px 12px;
-    background: #ffffff0d;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 8px;
-    color: #ffffffb3;
+    background: var(--cui-surface-hover);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control, 8px);
+    color: var(--cui-text-secondary);
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
     font-size: 12px;
-    font-weight: 500;
+    font-weight: 600;
     cursor: pointer;
-    transition: all 0.2s;
+    transition:
+      background var(--cui-duration-fast) var(--cui-ease-standard),
+      color var(--cui-duration-fast) var(--cui-ease-standard),
+      border-color var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
   .expand-files-btn:hover {
-    background: #ffffff1a;
-    color: #fff;
+    background: var(--cui-surface-active);
+    border-color: var(--cui-glass-border-active);
+    color: var(--cui-text-primary);
   }
 
   .expand-files-btn:focus-visible {
-    outline: 2px solid var(--color-primary, var(--cui-primary));
+    outline: 2px solid var(--cui-primary);
     outline-offset: 2px;
   }
 
@@ -270,7 +287,6 @@
   @media (max-width: 768px) {
     .set-card {
       padding: 0.75rem;
-      border-radius: 14px;
     }
     .set-actions {
       flex-direction: column;

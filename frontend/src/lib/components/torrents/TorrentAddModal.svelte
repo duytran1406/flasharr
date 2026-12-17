@@ -22,7 +22,6 @@
     ongrab?: (file: any) => Promise<{ duplicate: boolean }>;
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- category/tmdb kept for API compat; v2 create drops them.
   let {
     open,
     onClose,
@@ -32,6 +31,8 @@
     tmdb: _tmdb,
     ongrab,
   }: Props = $props();
+  const _compat = () => [_category, _tmdb];
+  void _compat;
 
   let submitting = $state(false);
   let error = $state('');
@@ -103,7 +104,7 @@
         <span class="label">File</span><span class="value mono">{file.name}</span>
       </div>
       <div class="field">
-        <span class="label">Source</span><span class="value"
+        <span class="label">Source</span><span class="value mono tabular"
           >torrent · {file.seeders ?? 0} seed · {file.leechers ?? 0} leech</span
         >
       </div>
@@ -120,7 +121,7 @@
         </div>
       {/if}
       {#if error}
-        <div class="err-msg"><span class="material-icons">error</span> {error}</div>
+        <div class="err-msg" role="alert"><span class="material-icons">error</span> {error}</div>
       {/if}
     </div>
   {/if}
@@ -142,11 +143,11 @@
     font-weight: 800;
     text-transform: uppercase;
     letter-spacing: 0.06em;
-    color: #fff;
+    color: var(--cui-text-primary);
   }
 
   .modal-icon {
-    color: var(--color-primary, var(--cui-primary));
+    color: var(--cui-primary);
     font-size: 1.3rem;
   }
 
@@ -163,12 +164,6 @@
     gap: 0.85rem;
   }
 
-  .grid-two {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0.7rem;
-  }
-
   .field {
     display: flex;
     gap: 1rem;
@@ -178,9 +173,10 @@
   .label {
     width: 70px;
     flex-shrink: 0;
+    font-family: var(--cui-font-mono);
     font-size: 0.68rem;
     font-weight: 800;
-    color: #64748b;
+    color: var(--cui-text-tertiary);
     text-transform: uppercase;
     letter-spacing: 0.08em;
     padding-top: 0.1rem;
@@ -189,69 +185,27 @@
   .value {
     flex: 1;
     font-size: 0.82rem;
-    color: #ffffffd9;
+    color: var(--cui-text-primary);
     word-break: break-all;
   }
 
   .mono {
-    font-family: var(--font-mono);
+    font-family: var(--cui-font-mono);
     font-size: 0.72rem;
   }
 
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
   .hash {
-    color: #ffffff80;
-  }
-
-  .checks {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0.45rem;
-    color: #cbd5e1;
-  }
-
-  .checks label {
-    display: flex;
-    gap: 0.4rem;
-    align-items: center;
-    color: #cbd5e1;
-  }
-
-  .stack {
-    display: flex;
-    flex-direction: column;
-    gap: 0.4rem;
-  }
-
-  .stack span {
-    color: #94a3b8;
-    font-size: 0.68rem;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-  }
-
-  .dropzone {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 0.3rem;
-    min-height: 88px;
-    border: 1px dashed color-mix(in srgb, var(--cui-primary) 28%, transparent);
-    background: color-mix(in srgb, var(--cui-primary) 4%, transparent);
-    color: #cbd5e1;
-    border-radius: 12px;
-    cursor: pointer;
-  }
-
-  .dropzone.dragging {
-    border-color: var(--cui-primary);
-    background: color-mix(in srgb, var(--cui-primary) 12%, transparent);
+    color: var(--cui-text-secondary);
   }
 
   .close-btn {
     background: none;
     border: 0;
-    color: #94a3b8;
+    color: var(--cui-text-secondary);
     cursor: pointer;
     padding: 0;
     line-height: 1;
@@ -261,26 +215,7 @@
   }
 
   .close-btn:hover {
-    color: var(--color-primary, var(--cui-primary));
-  }
-
-  input,
-  textarea {
-    background: #00000047;
-    border: 1px solid var(--cui-glass-border);
-    border-radius: 10px;
-    color: #fff;
-    padding: 0.55rem 0.75rem;
-  }
-
-  .checks input,
-  input[type='file'] {
-    min-width: auto;
-    padding: 0;
-  }
-
-  textarea {
-    resize: vertical;
+    color: var(--cui-primary);
   }
 
   .err-msg {
@@ -288,10 +223,10 @@
     align-items: center;
     gap: 0.4rem;
     padding: 0.6rem 0.8rem;
-    background: #ef44441a;
-    border: 1px solid rgba(239, 68, 68, 0.3);
-    border-radius: 10px;
-    color: #ef4444;
+    background: color-mix(in srgb, var(--cui-danger) 10%, transparent);
+    border: 1px solid color-mix(in srgb, var(--cui-danger) 30%, transparent);
+    border-radius: var(--cui-radius-md);
+    color: var(--cui-danger);
     font-size: 0.82rem;
   }
 
@@ -300,11 +235,6 @@
   }
 
   @media (max-width: 720px) {
-    .grid-two,
-    .checks {
-      grid-template-columns: 1fr;
-    }
-
     .field {
       flex-direction: column;
       gap: 0.35rem;

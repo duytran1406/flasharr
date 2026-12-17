@@ -74,18 +74,18 @@
   .step-dot {
     width: 48px;
     height: 48px;
-    border-radius: 50%;
-    background: #ffffff08;
-    border: 2px solid rgba(255, 255, 255, 0.1);
+    border-radius: var(--cui-radius-full);
+    background: var(--cui-surface-hover);
+    border: 2px solid var(--cui-glass-border);
     display: flex;
     align-items: center;
     justify-content: center;
     /* #042: springy current step, check draw-in */
     transition:
-      box-shadow 0.35s,
-      background-color 0.35s,
-      color 0.35s,
-      transform 0.45s cubic-bezier(0.25, 1, 0.5, 1);
+      box-shadow var(--cui-duration-slow) var(--cui-ease-standard),
+      background-color var(--cui-duration-slow) var(--cui-ease-standard),
+      color var(--cui-duration-slow) var(--cui-ease-standard),
+      transform 0.45s cubic-bezier(0.34, 1.45, 0.64, 1);
     position: relative;
     z-index: 2;
     padding: 0;
@@ -95,18 +95,22 @@
 
   .step-indicator.complete .step-dot {
     cursor: pointer;
-    background: #00ffa31a;
-    border-color: var(--color-secondary);
+    background: color-mix(in srgb, var(--cui-secondary) 12%, var(--cui-surface-1));
+    border-color: var(--cui-secondary);
   }
 
   .step-indicator.active .step-dot {
-    background: linear-gradient(135deg, #00f3ff33, #00f3ff1a);
-    border-color: var(--color-primary);
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--cui-primary) 22%, var(--cui-surface-1)),
+      color-mix(in srgb, var(--cui-primary) 10%, var(--cui-surface-1))
+    );
+    border-color: var(--cui-primary);
     box-shadow:
-      0 0 0 5px #00f3ff1f,
-      0 0 30px #00f3ff66;
+      0 0 0 5px color-mix(in srgb, var(--cui-primary) 12%, transparent),
+      var(--cui-glow-primary-strong);
     transform: scale(1.08);
-    color: var(--color-primary);
+    color: var(--cui-primary);
   }
 
   .step-dot:focus-visible {
@@ -118,13 +122,13 @@
     width: 20px;
     height: 20px;
     fill: none;
-    stroke: var(--color-secondary);
+    stroke: var(--cui-secondary);
     stroke-width: 3;
     stroke-linecap: round;
     stroke-linejoin: round;
     stroke-dasharray: 16;
     stroke-dashoffset: 0;
-    animation: step-check-in 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) 0.1s both;
+    animation: step-check-in var(--cui-duration-slow) var(--cui-ease-emphasized) 0.1s both;
   }
 
   @keyframes step-check-in {
@@ -137,14 +141,15 @@
   }
 
   .step-num {
-    font-family: var(--font-mono);
-    font-size: 1.1rem;
+    font-family: var(--cui-font-mono);
+    font-size: 1.05rem;
     font-weight: 700;
-    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+    color: var(--cui-text-tertiary);
   }
 
   .step-indicator.active .step-num {
-    color: var(--color-primary);
+    color: var(--cui-primary);
   }
 
   /* #042: one continuous progress line filling behind the dots */
@@ -154,8 +159,8 @@
     right: 8%;
     top: 23px;
     height: 2px;
-    background: #ffffff1a;
-    border-radius: 2px;
+    background: var(--cui-glass-border);
+    border-radius: var(--cui-radius-full);
     z-index: 1;
   }
 
@@ -163,10 +168,10 @@
     display: block;
     height: 100%;
     border-radius: inherit;
-    background: linear-gradient(90deg, var(--color-primary), var(--color-secondary));
+    background: linear-gradient(90deg, var(--cui-primary), var(--cui-secondary));
     transform: scaleX(var(--p, 0));
     transform-origin: 0 50%;
-    transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+    transition: transform var(--cui-duration-glacial) var(--cui-ease-emphasized);
   }
 
   .step-meta {
@@ -176,27 +181,27 @@
   }
 
   .step-label {
-    font-family: var(--font-mono);
-    font-size: 0.6rem;
+    font-family: var(--cui-font-mono);
+    font-size: 0.62rem;
     font-weight: 700;
-    color: var(--text-muted);
-    letter-spacing: 0.15em;
-    transition: color 0.3s;
+    color: var(--cui-text-tertiary);
+    letter-spacing: 0.14em;
+    transition: color var(--cui-duration-base) var(--cui-ease-standard);
   }
 
   .step-indicator.active .step-label {
-    color: var(--color-primary);
+    color: var(--cui-primary);
   }
 
   .step-title {
     font-size: 0.85rem;
     font-weight: 600;
-    color: var(--text-secondary);
-    transition: color 0.3s;
+    color: var(--cui-text-secondary);
+    transition: color var(--cui-duration-base) var(--cui-ease-standard);
   }
 
   .step-indicator.active .step-title {
-    color: var(--text-primary);
+    color: var(--cui-text-primary);
   }
 
   @media (max-width: 768px) {
