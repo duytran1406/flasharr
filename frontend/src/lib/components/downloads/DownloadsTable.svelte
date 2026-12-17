@@ -1407,4 +1407,10 @@
       background-position: 200% 0;
     }
   }
+  @media (max-width: 767px), (pointer: coarse) and (max-height: 500px) {
+    .table-wrapper,
+    .pagination-footer-v2 {
+      display: none;
+    }
+  }
 </style>

@@ -264,4 +264,16 @@
     font-size: 17px;
     color: var(--cui-primary);
   }
+  @media (max-width: 767px), (pointer: coarse) and (max-height: 500px) {
+    .toolbar {
+      height: auto;
+      padding: 12px;
+    }
+    .search {
+      width: 100%;
+    }
+    .actions {
+      display: none;
+    }
+  }
 </style>
