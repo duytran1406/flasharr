@@ -11,6 +11,7 @@
  */
 
 import { del, get, post, type Query } from '$lib/api/client';
+import { ApiError } from '$lib/api/errors';
 import type { AcquisitionDto } from '$lib/api/generated/AcquisitionDto';
 import type { AcquisitionPage } from '$lib/api/generated/AcquisitionPage';
 import type { BatchResponse } from '$lib/api/generated/BatchResponse';
@@ -1122,7 +1123,9 @@ class DownloadStore {
       };
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : 'Failed to add download';
-      console.error('[DownloadStore] Add error:', errorMsg);
+      if (!(err instanceof ApiError && err.status >= 400 && err.status < 500)) {
+        console.error('[DownloadStore] Add error:', errorMsg);
+      }
       if (options.notify !== false) toasts.error(`Failed to add download: ${errorMsg}`);
       return { success: false, error: errorMsg };
     }

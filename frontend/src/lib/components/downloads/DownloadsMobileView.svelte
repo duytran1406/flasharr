@@ -385,13 +385,24 @@
 
   <div class="mobile-bottom-bar">
     <div class="mobile-bar-actions">
-      <button class="mobile-bar-btn btn-success" title="Resume" onclick={onResumeAll}
-        ><span class="material-icons">play_arrow</span></button
+      <button
+        class="mobile-bar-btn btn-success"
+        aria-label="Resume all downloads"
+        title="Resume"
+        onclick={onResumeAll}><span class="material-icons" aria-hidden="true">play_arrow</span></button
       >
-      <button class="mobile-bar-btn btn-danger" title="Pause" onclick={onPauseAll}
-        ><span class="material-icons">pause</span></button
+      <button
+        class="mobile-bar-btn btn-danger"
+        aria-label="Pause all downloads"
+        title="Pause"
+        onclick={onPauseAll}><span class="material-icons" aria-hidden="true">pause</span></button
       >
-      <button class="mobile-bar-btn" title="Refresh" onclick={onRefresh}><span class="material-icons">refresh</span></button>
+      <button
+        class="mobile-bar-btn"
+        aria-label="Refresh downloads"
+        title="Refresh"
+        onclick={onRefresh}><span class="material-icons" aria-hidden="true">refresh</span></button
+      >
     </div>
     <div class="mobile-bar-divider"></div>
     <div class="mobile-bar-pagination">

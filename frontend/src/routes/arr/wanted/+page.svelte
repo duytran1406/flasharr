@@ -401,6 +401,8 @@
 
   .wanted-tabs {
     display: inline-flex;
+    flex-wrap: wrap;
+    max-width: 100%;
     padding: 3px;
     gap: 3px;
     background: var(--cui-glass-heavy);
@@ -464,10 +466,14 @@
     align-items: center;
     flex-wrap: wrap;
     gap: var(--cui-space-xs);
+    max-width: 100%;
+    min-width: 0;
   }
 
   .scope-group {
     display: inline-flex;
+    flex-wrap: wrap;
+    max-width: 100%;
     padding: 3px;
     gap: 2px;
     background: var(--cui-glass-heavy);
@@ -520,6 +526,9 @@
   .search-field {
     display: inline-flex;
     align-items: center;
+    flex: 1 1 11rem;
+    max-width: 100%;
+    min-width: 0;
     gap: var(--cui-space-xs);
     min-height: var(--cui-touch-min);
     padding: 0 var(--cui-space-sm);
@@ -545,7 +554,8 @@
     color: var(--cui-text-primary);
     font-family: var(--cui-font-body);
     font-size: var(--cui-text-sm);
-    min-width: 13rem;
+    width: 100%;
+    min-width: 0;
     outline: none;
   }
 

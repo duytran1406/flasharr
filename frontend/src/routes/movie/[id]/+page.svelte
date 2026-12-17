@@ -864,12 +864,14 @@
     letter-spacing: 0.25rem;
     margin-bottom: 0.5rem;
     font-family: var(--cui-font-mono);
+    overflow-wrap: anywhere;
   }
   .detail-title {
     font-size: 3.5rem;
     font-weight: 800;
     margin: 0 0 1rem;
     line-height: 1.1;
+    overflow-wrap: anywhere;
     text-shadow: 0 2px 12px color-mix(in srgb, var(--cui-surface-0) 75%, transparent);
   }
   .detail-meta {
@@ -895,12 +897,15 @@
   }
   .detail-grid {
     display: grid;
-    grid-template-columns: 1fr 350px;
+    grid-template-columns: minmax(0, 1fr) 350px;
     gap: 3rem;
     padding: 3rem 2rem;
     max-width: 1400px;
     margin: 0 auto;
     width: 100%;
+  }
+  .main-content {
+    min-width: 0;
   }
   .subtitles-telemetry-strip {
     position: relative;
@@ -946,7 +951,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    max-width: 460px;
+    max-width: min(460px, 100%);
   }
   .section-label {
     text-transform: uppercase;
@@ -988,7 +993,7 @@
   }
   @media (max-width: 768px) {
     .detail-grid {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
       gap: 1rem;
     }
     .detail-sidebar {
@@ -1281,7 +1286,7 @@
   }
   @media (max-width: 1024px) {
     .detail-grid {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
     .detail-hero {
       height: 350px;

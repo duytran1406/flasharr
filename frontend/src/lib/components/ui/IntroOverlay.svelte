@@ -447,6 +447,23 @@
      MOUNT
   ═══════════════════════════════════════════════ */
   onMount(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const finishReduced = (dest: string) => {
+        if (overlay) overlay.style.display = "none";
+        document.body.style.overflow = "";
+        onComplete?.(dest);
+        ui.finishIntro();
+      };
+      if (checkConfig) {
+        checkConfig()
+          .then((dest) => finishReduced(dest))
+          .catch(() => finishReduced("/"));
+      } else {
+        finishReduced("/");
+      }
+      return;
+    }
+
     document.body.style.overflow = "hidden";
 
     // Set initial states

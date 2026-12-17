@@ -80,14 +80,20 @@
     if (e.target === e.currentTarget) close();
   }
 
-  /** Escape closes; Tab / Shift+Tab is trapped inside the panel. */
-  function handleKeydown(e: KeyboardEvent) {
+  /** Escape closes; Tab / Shift+Tab is trapped inside the topmost open panel. */
+  function handleWindowKeydown(e: KeyboardEvent) {
+    if (!open || !panel) return;
+    const openPanels = document.querySelectorAll(".modal-panel");
+    if (openPanels.length > 0 && openPanels[openPanels.length - 1] !== panel) {
+      return;
+    }
+
     if (e.key === "Escape") {
       e.preventDefault();
       close();
       return;
     }
-    if (e.key !== "Tab" || !panel) return;
+    if (e.key !== "Tab") return;
 
     const focusable = [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)];
     if (!focusable.length) {
@@ -98,7 +104,10 @@
 
     const first = focusable[0];
     const last = focusable[focusable.length - 1];
-    if (e.shiftKey && document.activeElement === first) {
+    if (!panel.contains(document.activeElement)) {
+      e.preventDefault();
+      (e.shiftKey ? last : first).focus();
+    } else if (e.shiftKey && document.activeElement === first) {
       e.preventDefault();
       last.focus();
     } else if (!e.shiftKey && document.activeElement === last) {
@@ -124,14 +133,16 @@
   });
 </script>
 
+<svelte:window onkeydown={handleWindowKeydown} />
+
 {#if open}
-  <!-- svelte-ignore a11y_no_static_element_interactions (backdrop click / Escape close) -->
+  <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
   <div
     class="modal-backdrop"
     style="--modal-accent: {accent}; --modal-max-width: {maxWidth}; --modal-max-height: {maxHeight};"
     onclick={handleBackdropClick}
-    onkeydown={handleKeydown}
   >
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events -->
     <div
       bind:this={panel}
       class="modal-panel"
@@ -140,7 +151,6 @@
       aria-label={ariaLabel}
       tabindex="-1"
       onclick={(e) => e.stopPropagation()}
-      onkeydown={handleKeydown}
     >
       {#if header}
         <div class="modal-header-banner">

@@ -137,8 +137,8 @@
     <div class="card-header-premium">
       <span class="material-icons">history</span>
       <span class="label-text">RECENTLY ADDED</span>
-      <a href="/library" class="view-link-premium">
-        <span class="material-icons">arrow_forward</span>
+      <a href="/library" class="view-link-premium" aria-label="View full media library">
+        <span class="material-icons" aria-hidden="true">arrow_forward</span>
       </a>
     </div>
 

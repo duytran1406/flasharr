@@ -1376,6 +1376,8 @@
   }
   .scope-toggle {
     display: inline-flex;
+    flex-wrap: wrap;
+    max-width: 100%;
     gap: 4px;
     padding: 4px;
     background: var(--cui-surface-0);
@@ -1970,10 +1972,14 @@
       grid-template-columns: 1fr;
     }
   }
-  @media (max-width: 760px) {
-    .priority-chain,
+  @media (max-width: 960px) {
     .scan-controls-grid,
     .two-col-fields {
+      grid-template-columns: 1fr;
+    }
+  }
+  @media (max-width: 760px) {
+    .priority-chain {
       grid-template-columns: 1fr;
     }
   }

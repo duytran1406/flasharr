@@ -579,6 +579,7 @@
                 bind:this={sourceFileInput}
                 class="sr-only"
                 type="file"
+                aria-label="Upload Fshare folder list text file"
                 accept=".txt,text/plain"
                 onchange={(event) => stageSourceFile(event.currentTarget.files)}
               />

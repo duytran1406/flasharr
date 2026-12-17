@@ -376,6 +376,7 @@
             id="filter-year-from"
             type="number"
             class="year-input {fromYear ? 'active' : ''}"
+            aria-label="From year"
             placeholder="From"
             min="1900"
             max={currentYear}
@@ -387,6 +388,7 @@
             id="filter-year-to"
             type="number"
             class="year-input {toYear ? 'active' : ''}"
+            aria-label="To year"
             placeholder="To"
             min="1900"
             max={currentYear + 2}
@@ -429,6 +431,7 @@
                 id="filter-min-rating"
                 type="range"
                 class="score-slider"
+                aria-label="Minimum rating"
                 min="0"
                 max="10"
                 step="0.5"
@@ -443,6 +446,7 @@
                 id="filter-max-rating"
                 type="range"
                 class="score-slider"
+                aria-label="Maximum rating"
                 min="0"
                 max="10"
                 step="0.5"
@@ -461,6 +465,7 @@
           <SlidersHorizontal size={15} class="select-icon" />
           <select
             class="sort-select"
+            aria-label="Sort titles by"
             bind:value={sortBy}
             onchange={() => onSortChange(sortBy)}
           >
@@ -514,6 +519,7 @@
           <span>{g.name}</span>
           <button
             class="badge-x"
+            aria-label={`Remove ${g.name} genre`}
             onclick={() => onGenreToggle(g)}
           >
             <X size={11} />

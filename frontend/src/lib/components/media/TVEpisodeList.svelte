@@ -136,9 +136,10 @@
                   <button
                     class="icon-btn-tiny"
                     onclick={() => onEpisodeSearch(episode)}
+                    aria-label="Search this episode"
                     title="Search this episode"
                   >
-                    <span class="material-icons">manage_search</span>
+                    <span class="material-icons" aria-hidden="true">manage_search</span>
                   </button>
                 {/if}
               </div>

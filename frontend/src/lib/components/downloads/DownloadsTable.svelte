@@ -575,12 +575,20 @@
 <div class="pagination-footer-v2">
   <span class="page-info-v2">{paginationInfo()}</span>
   <div class="page-controls">
-    <button class="icon-btn-tiny" disabled={currentPage === 1} onclick={() => onPage(currentPage - 1)}
-      ><span class="material-icons">chevron_left</span></button
+    <button
+      class="icon-btn-tiny"
+      aria-label="Previous page"
+      disabled={currentPage === 1}
+      onclick={() => onPage(currentPage - 1)}
+      ><span class="material-icons" aria-hidden="true">chevron_left</span></button
     >
     <div class="page-indicator">{currentPage} / {totalPages}</div>
-    <button class="icon-btn-tiny" disabled={currentPage === totalPages} onclick={() => onPage(currentPage + 1)}
-      ><span class="material-icons">chevron_right</span></button
+    <button
+      class="icon-btn-tiny"
+      aria-label="Next page"
+      disabled={currentPage === totalPages}
+      onclick={() => onPage(currentPage + 1)}
+      ><span class="material-icons" aria-hidden="true">chevron_right</span></button
     >
   </div>
 </div>
