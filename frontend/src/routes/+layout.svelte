@@ -48,6 +48,7 @@
 
   let currentRoute = $derived($page.url.pathname);
   let isAuthenticated = $derived(!!authStore.session?.authenticated);
+  let isSessionActive = $derived(isAuthenticated && !authStore.loggingOut);
 
   /** Element focused before the mobile drawer opened (restored on close). */
   let drawerReturnFocus: HTMLElement | null = null;
@@ -118,10 +119,15 @@
   }
 
   let runtimeStarted = false;
+  let runtimeFetchTimer: ReturnType<typeof setTimeout> | null = null;
   let routingToSetup = $state(false);
 
+  function canRunAuthenticatedInit(): boolean {
+    return !!authStore.session?.authenticated && !authStore.loggingOut;
+  }
+
   async function startAppRuntime() {
-    if (runtimeStarted) return;
+    if (runtimeStarted || !canRunAuthenticatedInit()) return;
     runtimeStarted = true;
 
     systemStore.ensureRealtimeStatusSync();
@@ -129,18 +135,22 @@
     systemStore.initIntegrationStatusSync();
 
     try {
+      if (!canRunAuthenticatedInit()) return;
       await systemStore.refreshIntegrationState();
     } catch {
       // best-effort initial load
     }
     try {
+      if (!canRunAuthenticatedInit()) return;
       await settingsStore.fetchSettings();
     } catch {
       // best-effort initial load
     }
     try {
+      if (!canRunAuthenticatedInit()) return;
       await accountStore.load();
       if (
+        canRunAuthenticatedInit() &&
         accountStore.primary &&
         !accountStore.isVip &&
         !sessionStorage.getItem('vip-warn-dismissed')
@@ -151,7 +161,11 @@
       // best-effort initial load
     }
 
-    setTimeout(async () => {
+    if (!canRunAuthenticatedInit()) return;
+    if (runtimeFetchTimer) clearTimeout(runtimeFetchTimer);
+    runtimeFetchTimer = setTimeout(async () => {
+      runtimeFetchTimer = null;
+      if (!canRunAuthenticatedInit()) return;
       try {
         await downloadStore.fetchAll();
       } catch {
@@ -178,13 +192,15 @@
   }
 
   $effect(() => {
-    if (
-      isAuthenticated &&
-      !showIntro &&
-      !routingToSetup &&
-      !currentRoute.startsWith('/setup') &&
-      !runtimeStarted
-    ) {
+    if (!isSessionActive) {
+      runtimeStarted = false;
+      if (runtimeFetchTimer) {
+        clearTimeout(runtimeFetchTimer);
+        runtimeFetchTimer = null;
+      }
+      return;
+    }
+    if (!showIntro && !routingToSetup && !currentRoute.startsWith('/setup') && !runtimeStarted) {
       void startAppRuntime();
     }
   });
@@ -257,6 +273,10 @@
   });
 
   onDestroy(() => {
+    if (runtimeFetchTimer) {
+      clearTimeout(runtimeFetchTimer);
+      runtimeFetchTimer = null;
+    }
     systemStore.stopIntegrationStatusSync();
   });
 </script>

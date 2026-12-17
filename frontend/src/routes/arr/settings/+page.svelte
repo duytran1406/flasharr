@@ -1197,14 +1197,16 @@
 
   .scan-controls-grid {
     display: grid;
-    grid-template-columns: minmax(190px, 0.9fr) minmax(210px, 1.1fr) auto;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--cui-space-sm);
     align-items: end;
   }
 
   .scan-cta-col {
+    grid-column: 1 / -1;
     display: flex;
     align-items: flex-end;
+    min-width: 0;
   }
 
   .scan-report {

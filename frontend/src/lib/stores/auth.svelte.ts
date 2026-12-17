@@ -37,6 +37,7 @@ export class AuthStore {
   /** The Sonarr/Radarr API key returned by setup, shown once, then cleared. */
   setupApiKey = $state<string | null>(null);
   error = $state<string | null>(null);
+  loggingOut = $state(false);
 
   /** Recovery-layout view of the session; derived from phase/user. */
   get session(): AuthSessionView {
@@ -135,9 +136,11 @@ export class AuthStore {
   }
 
   async logout(): Promise<void> {
+    this.loggingOut = true;
     try {
       await post('/api/auth/logout');
     } finally {
+      this.loggingOut = false;
       this.signedOut();
     }
   }
