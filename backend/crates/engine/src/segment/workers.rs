@@ -100,6 +100,13 @@ pub async fn run(ctx: &Transfer<'_>, file: Arc<FileTarget>, total: u64) -> Resul
         }
     };
 
+    let segments = Arc::new(Segments::new(table, total));
+    // Persist `.segrecord` BEFORE pre-allocating `.part` to `total` bytes:
+    // if SIGKILL or power loss hits immediately after `set_len(total)`, the
+    // sidecar proves `.part` is a sparse pre-allocation rather than a finished
+    // legacy download.
+    segments.flush(file.as_ref()).await?;
+
     // Pre-allocate the part so the file system cannot fail half-way.
     if fs::metadata(&part)
         .await
@@ -120,11 +127,10 @@ pub async fn run(ctx: &Transfer<'_>, file: Arc<FileTarget>, total: u64) -> Resul
             .map_err(|error| local(&error, &part, "pre-allocate the file"))?;
     }
 
-    let segments = Arc::new(Segments::new(table, total));
-
     // Slow start: one connection, then 2, 4, … while the table still has
     // work worth splitting. Each worker is a tokio task with its own
     // connection and file handle.
+    let initial_unfinished = u32::try_from(segments.unfinished_count()).unwrap_or(u32::MAX);
     let mut handles = Vec::new();
     let mut connections = 1u32;
     loop {
@@ -143,9 +149,9 @@ pub async fn run(ctx: &Transfer<'_>, file: Arc<FileTarget>, total: u64) -> Resul
         if connections >= u32::from(config.segments_per_file) {
             break;
         }
-        // The next connection only pays off when the largest remaining
-        // segment can be split.
-        if segments.claim(min_bytes(&config)).is_none() {
+        // Only split a new segment once every already-restored unfinished
+        // segment has a dedicated worker slot.
+        if connections >= initial_unfinished && segments.claim(min_bytes(&config)).is_none() {
             break;
         }
         connections += 1;
@@ -209,7 +215,7 @@ async fn worker(
         // half of the one with the most remaining work.
         let index = match segments.take_unfinished() {
             Some(index) => index,
-            None => match segments.claim(min_bytes(&task.config)) {
+            None => match segments.claim_owned(min_bytes(&task.config)) {
                 Some(index) => index,
                 None => return Ok(()),
             },

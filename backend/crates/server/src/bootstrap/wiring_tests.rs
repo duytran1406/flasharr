@@ -574,9 +574,26 @@ async fn built_app_wires_m4_scheduler_subtitles_disk_scan_and_proxy_auth() {
         serde_json::from_slice(&to_bytes(run_resp.into_body(), 65536).await.unwrap()).unwrap();
     let ticket_id = run_json["id"].as_str().unwrap_or_default();
     assert!(
-        ticket_id.contains("embedded:movies:rss_sync:")
-            && ticket_id.contains("embedded:series:rss_sync:"),
-        "unexpected ticket id: {ticket_id}"
+        ticket_id.starts_with("embedded:movies:rss_sync:") && !ticket_id.contains(','),
+        "expected single deduplicated global rss_sync ticket id, got: {ticket_id}"
+    );
+
+    let wanted_req = Request::post("/api/arr/tasks/run")
+        .header(header::COOKIE, &cookie)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({ "task_name": "wanted_search" }).to_string(),
+        ))
+        .unwrap();
+    let wanted_resp = app.router.clone().oneshot(wanted_req).await.unwrap();
+    assert_eq!(wanted_resp.status(), StatusCode::OK);
+    let wanted_json: Value =
+        serde_json::from_slice(&to_bytes(wanted_resp.into_body(), 65536).await.unwrap()).unwrap();
+    let wanted_ticket = wanted_json["id"].as_str().unwrap_or_default();
+    assert!(
+        wanted_ticket.contains("embedded:movies:wanted_search:")
+            && wanted_ticket.contains("embedded:series:wanted_search:"),
+        "expected per-library wanted_search tickets, got: {wanted_ticket}"
     );
 
     let scan_req = Request::post("/api/library/scan")

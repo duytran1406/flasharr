@@ -17,7 +17,7 @@ pub(super) fn io_error(action: &str, path: &Path, error: &io::Error) -> CoreErro
     let message = format!("Cannot {action} {}: {}.", path.display(), error.kind());
     match error.kind() {
         io::ErrorKind::NotFound => CoreError::not_found(message),
-        io::ErrorKind::AlreadyExists => CoreError::invalid(message),
+        io::ErrorKind::AlreadyExists | io::ErrorKind::InvalidInput => CoreError::invalid(message),
         io::ErrorKind::Interrupted | io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => {
             CoreError::transient(message)
         }

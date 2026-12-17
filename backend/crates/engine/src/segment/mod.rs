@@ -78,9 +78,11 @@ impl SegmentTable {
     /// with no gap or overlap. Any disagreement is a stale sidecar: the
     /// caller discards and restarts.
     pub fn restore(records: &[record::Record], total: u64) -> Option<Self> {
-        let mut segments = Vec::with_capacity(records.len());
+        let mut sorted = records.to_vec();
+        sorted.sort_unstable_by_key(|r| (r.start, r.end));
+        let mut segments = Vec::with_capacity(sorted.len());
         let mut cursor = 0;
-        for entry in records {
+        for entry in &sorted {
             let (start, position, end) = (entry.start, entry.position, entry.end);
             if start != cursor || start > position || position > end || end > total {
                 return None;
@@ -279,5 +281,37 @@ mod tests {
         let table = SegmentTable::split(0, 4);
         assert!(table.is_empty());
         assert_eq!(table.done_bytes(), 0);
+    }
+
+    #[test]
+    fn restore_accepts_out_of_order_split_largest_segments() {
+        let total = 4 * 1024 * 1024;
+        let mut table = SegmentTable::split(total, 1);
+        assert!(table.split_largest(65_536).is_some());
+        assert!(table.split_largest(65_536).is_some());
+        assert!(table.split_largest(65_536).is_some());
+        assert_eq!(table.segments().len(), 4);
+        table.advance(0, 131_072);
+        table.advance(2, 65_536);
+        let expected_done = table.done_bytes();
+
+        let records: Vec<Record> = table
+            .segments()
+            .iter()
+            .map(|s| Record {
+                start: s.start,
+                position: s.position,
+                end: s.end,
+            })
+            .collect();
+        // Prove split_largest produces out-of-order start offsets for >=3 segments
+        assert!(records.windows(2).any(|w| w[0].start > w[1].start));
+
+        let restored = SegmentTable::restore(&records, total).expect("valid 4-segment sidecar");
+        assert_eq!(restored.segments().len(), 4);
+        assert_eq!(restored.done_bytes(), expected_done);
+        for pair in restored.segments().windows(2) {
+            assert_eq!(pair[0].end, pair[1].start);
+        }
     }
 }

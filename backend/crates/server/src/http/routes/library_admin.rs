@@ -388,9 +388,19 @@ pub async fn run_task(
     ApiJson(body): ApiJson<RunTaskRequest>,
 ) -> Result<Json<AdminCommandDto>, ApiError> {
     let admins = all_admins(&state)?;
+    let trimmed = body.task_name.trim();
+    // Global scheduler tasks (`rss_sync`, `air_date_gates`, `release_gates`)
+    // already sweep across both Radarr and Sonarr inside EmbeddedArrScheduler;
+    // running them once avoids double-polling external RSS indexers.
+    let is_global_task = matches!(trimmed, "rss_sync" | "air_date_gates" | "release_gates");
+    let targets = if is_global_task {
+        &admins[..admins.len().min(1)]
+    } else {
+        &admins[..]
+    };
     let mut ids = Vec::new();
-    for admin in &admins {
-        let ticket = admin.run_task(&body.task_name).await?;
+    for admin in targets {
+        let ticket = admin.run_task(trimmed).await?;
         ids.push(ticket.0);
     }
     Ok(Json(AdminCommandDto { id: ids.join(",") }))

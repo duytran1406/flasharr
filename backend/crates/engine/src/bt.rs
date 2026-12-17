@@ -141,12 +141,29 @@ impl Bt {
         cancel: &CancellationToken,
     ) -> Result<(), Failure> {
         tokio::select! {
-            () = self.cancel.cancelled() => Err(Failure::Cancelled),
-            () = cancel.cancelled() => Err(Failure::Cancelled),
+            () = self.cancel.cancelled() => {
+                let _ = self.session.pause(handle).await;
+                Err(Failure::Cancelled)
+            }
+            () = cancel.cancelled() => {
+                let _ = self.session.pause(handle).await;
+                Err(Failure::Cancelled)
+            }
             checked = handle.wait_until_completed() => checked.map_err(|error| {
                 tracing::warn!(%error, "the torrent failed");
                 Failure::BodyInterrupted
             }),
+        }
+    }
+
+    /// Removes a managed torrent from the `librqbit` session (stopping peer
+    /// transfers and optionally deleting its files).
+    pub async fn remove_job(&self, payload: &JobPayload, folder: &str, delete_files: bool) {
+        if let Some(handle) = self.handle(payload, folder) {
+            let _ = self
+                .session
+                .delete(TorrentIdOrHash::Id(handle.id()), delete_files)
+                .await;
         }
     }
 
@@ -212,6 +229,9 @@ impl Bt {
             AddTorrentResponse::Added(id, handle) => Ok((id, handle)),
             AddTorrentResponse::AlreadyManaged(id, handle) => {
                 if handle.output_folder() == output_folder {
+                    if handle.is_paused() {
+                        let _ = self.session.unpause(&handle).await;
+                    }
                     return Ok((id, handle));
                 }
                 // Detach the stale entry (preserving any files on disk) so a

@@ -2506,6 +2506,12 @@ async function main() {
       },
     );
 
+    assert.deepEqual(
+      backendDiagnostics,
+      [],
+      `Expected 0 BitTorrent backend diagnostics after Phase 2 fixes, got: ${JSON.stringify(backendDiagnostics)}`,
+    );
+
     const totalSuiteMs = Number((performance.now() - suiteStarted).toFixed(1));
     console.log('\n==========================================================================');
     console.log('FLASHARR v3.0.0 NATIVE BITTORRENT SWARM & *ARR E2E SUMMARY: 5/5 PASSED');

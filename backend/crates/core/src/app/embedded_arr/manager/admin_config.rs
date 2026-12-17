@@ -52,7 +52,35 @@ impl EmbeddedLibraryManager {
         if trimmed.is_empty() {
             return Err(CoreError::invalid("Root folder path must not be empty."));
         }
-        self.files.create_dir_all(Path::new(trimmed)).await?;
+        if trimmed.contains('\0') {
+            return Err(CoreError::invalid(
+                "Root folder path must not contain NUL bytes.",
+            ));
+        }
+        let candidate = Path::new(trimmed);
+        if !candidate.is_absolute() {
+            return Err(CoreError::invalid(
+                "Root folder path must be an absolute directory path.",
+            ));
+        }
+        let mut has_normal = false;
+        for component in candidate.components() {
+            match component {
+                std::path::Component::ParentDir | std::path::Component::Prefix(_) => {
+                    return Err(CoreError::invalid(
+                        "Root folder path must not contain '..' traversal segments.",
+                    ));
+                }
+                std::path::Component::Normal(_) => has_normal = true,
+                std::path::Component::RootDir | std::path::Component::CurDir => {}
+            }
+        }
+        if !has_normal {
+            return Err(CoreError::invalid(
+                "Root folder path cannot be the filesystem root '/'.",
+            ));
+        }
+        self.files.create_dir_all(candidate).await?;
         let row = self
             .store
             .add_root_folder(self.kind, trimmed, self.now_ms())

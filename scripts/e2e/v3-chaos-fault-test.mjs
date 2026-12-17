@@ -3050,6 +3050,12 @@ async function main() {
       },
     );
 
+    assert.deepEqual(
+      diagnostics,
+      [],
+      `Expected 0 backend chaos diagnostics after Phase 2 fixes, got: ${JSON.stringify(diagnostics)}`,
+    );
+
     const totalSuiteMs = Number((performance.now() - suiteStarted).toFixed(1));
     console.log('\n======================================================================');
     console.log('FLASHARR v3.0.0 CHAOS, FAULT-INJECTION & CRASH-RECOVERY: 8/8 PASSED');

@@ -16,7 +16,7 @@ use crate::{
 };
 
 const DATABASE_FILE: &str = "flasharr.db";
-const POOL_SIZE: u32 = 8;
+const POOL_SIZE: u32 = 16;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The database. Cheap to clone; clones share one pool.
@@ -103,7 +103,9 @@ fn open_blocking(path: &Path, migrations: &[Migration]) -> Result<Store, CoreErr
     Ok(Store { pool })
 }
 
-/// Runs on every new connection: WAL journal, foreign keys and a busy timeout.
+/// Runs on every new connection: WAL journal, `synchronous = NORMAL` (crash-safe
+/// for WAL without blocking every reader/writer burst on a full disk flush
+/// barrier), foreign keys and a busy timeout.
 fn configure_connection(conn: &mut Connection) -> Result<(), rusqlite::Error> {
     conn.busy_timeout(BUSY_TIMEOUT)?;
     let mode: String =
@@ -111,6 +113,7 @@ fn configure_connection(conn: &mut Connection) -> Result<(), rusqlite::Error> {
     if !mode.eq_ignore_ascii_case("wal") {
         tracing::warn!(%mode, "SQLite did not switch to WAL journal mode");
     }
+    conn.pragma_update(None, "synchronous", "NORMAL")?;
     conn.pragma_update(None, "foreign_keys", true)?;
     Ok(())
 }

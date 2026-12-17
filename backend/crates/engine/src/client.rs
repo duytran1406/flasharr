@@ -209,6 +209,12 @@ impl Engine {
             self.pump(&mut inner);
             entry.job
         };
+        if matches!(job.payload, JobPayload::Torrent(_)) {
+            if let Some(bt) = self.run.bt() {
+                let folder = job.folder.display().to_string();
+                bt.remove_job(&job.payload, &folder, delete_files).await;
+            }
+        }
         remove_files(&job, delete_files).await;
         self.emit(ClientEvent::Removed(self.reference(key)));
         Ok(())
@@ -350,9 +356,19 @@ fn not_found(key: &str) -> CoreError {
 async fn remove_files(job: &Job, delete_files: bool) {
     for file in &job.files {
         let _ = fs::remove_file(file.part_path()).await;
+        let _ =
+            crate::segment::record::remove(&crate::segment::record::record_path_for(&file.path))
+                .await;
         if delete_files {
             let _ = fs::remove_file(&file.path).await;
         }
     }
-    let _ = fs::remove_dir(&job.folder).await;
+    if delete_files
+        && matches!(job.payload, JobPayload::Torrent(_))
+        && job.folder.parent().is_some()
+    {
+        let _ = fs::remove_dir_all(&job.folder).await;
+    } else {
+        let _ = fs::remove_dir(&job.folder).await;
+    }
 }

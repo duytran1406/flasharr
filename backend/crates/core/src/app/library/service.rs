@@ -250,10 +250,10 @@ pub struct LibraryService {
     registry: Option<Arc<crate::app::registry::Registry>>,
 }
 
-/// The cached lists, one per manager and kind, with the moment they expire.
+/// The cached lists, one per manager and kind, with the moment and TTL they expire.
 #[derive(Default)]
 struct Cache {
-    lists: HashMap<(LibraryKind, bool), (Instant, Vec<LibraryEntry>)>,
+    lists: HashMap<(LibraryKind, bool), (Instant, std::time::Duration, Vec<LibraryEntry>)>,
 }
 
 impl LibraryService {
@@ -382,8 +382,8 @@ impl LibraryService {
 
     fn fresh(&self, key: (LibraryKind, bool)) -> Option<Vec<LibraryEntry>> {
         let cache = self.cache.lock().ok()?;
-        let (at, entries) = cache.lists.get(&key)?;
-        (at.elapsed() < at_ttl(self)).then(|| entries.clone())
+        let (at, ttl, entries) = cache.lists.get(&key)?;
+        (!ttl.is_zero() && at.elapsed() < *ttl).then(|| entries.clone())
     }
 
     fn remember(
@@ -392,9 +392,12 @@ impl LibraryService {
         ttl: std::time::Duration,
         entries: Vec<LibraryEntry>,
     ) {
-        let _ = ttl;
         if let Ok(mut cache) = self.cache.lock() {
-            cache.lists.insert(key, (Instant::now(), entries));
+            if ttl.is_zero() {
+                cache.lists.remove(&key);
+            } else {
+                cache.lists.insert(key, (Instant::now(), ttl, entries));
+            }
         }
     }
 
@@ -493,10 +496,4 @@ fn normalize(title: &str) -> String {
         .collect::<Vec<_>>()
         .join(" ")
         .to_lowercase()
-}
-
-fn at_ttl(_service: &LibraryService) -> std::time::Duration {
-    // Every manager is asked for its own TTL where the entry is stored; the
-    // check uses the conservative floor so a shorter TTL always wins.
-    std::time::Duration::from_secs(30)
 }

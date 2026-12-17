@@ -60,15 +60,35 @@ impl Segments {
         table.inner.done_bytes() == table.total
     }
 
-    /// Claims work for one more connection: splits the segment with the most
-    /// remaining work and hands the second half over. `None` when nothing
-    /// has at least `min_bytes` left — the caller does not start another
-    /// connection (or, with none running, waits on the others).
+    /// Number of segments that still have remaining bytes (`position < end`).
+    pub fn unfinished_count(&self) -> usize {
+        self.lock()
+            .inner
+            .segments()
+            .iter()
+            .filter(|s| s.position < s.end)
+            .count()
+    }
+
+    /// Claims work for one more connection during slow-start: splits the
+    /// segment with the most remaining work and leaves the second half
+    /// unowned so the newly spawned worker can claim it via
+    /// [`Segments::take_unfinished`].
     pub fn claim(&self, min_bytes: u64) -> Option<usize> {
         let mut table = self.lock();
         let index = table.inner.split_largest(min_bytes)?;
         // A split's new segment is unowned; the split tail grows the vector.
         table.taken.push(false);
+        Some(index)
+    }
+
+    /// Steals half of the largest remaining segment for an *already-running*
+    /// worker, marking the new segment owned (`taken = true`) atomically so no
+    /// sibling worker calling [`Segments::take_unfinished`] can double-fetch it.
+    pub fn claim_owned(&self, min_bytes: u64) -> Option<usize> {
+        let mut table = self.lock();
+        let index = table.inner.split_largest(min_bytes)?;
+        table.taken.push(true);
         Some(index)
     }
 
@@ -176,5 +196,16 @@ mod tests {
         state.advance(0, 50);
         state.advance(1, 50);
         assert!(state.complete());
+    }
+
+    #[test]
+    fn claim_owned_marks_new_segment_taken_preventing_double_fetch() {
+        let state = Segments::new(SegmentTable::split(1000, 1), 1000);
+        assert_eq!(state.take_unfinished(), Some(0));
+        let stolen = state.claim_owned(100).expect("split succeeds");
+        assert_eq!(stolen, 1);
+        // Because claim_owned marked segment 1 taken, another worker calling
+        // take_unfinished must NOT claim segment 1 concurrently.
+        assert_eq!(state.take_unfinished(), None);
     }
 }
