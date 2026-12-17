@@ -167,8 +167,9 @@ impl DiscoveryService {
         media: &MediaRef,
     ) -> Result<(MediaDetails, Option<LibraryState>, Option<AcquisitionState>), CoreError> {
         let details = self.first_details(media).await?;
-        let library = self.lookup_library(media).await;
-        let acquisition = self.lookup_acquisition(media).await?;
+        let lookup_ref = merged_media_ref(media, &details.media);
+        let library = self.lookup_library(&lookup_ref).await;
+        let acquisition = self.lookup_acquisition(&lookup_ref).await?;
         Ok((details, library, acquisition))
     }
 
@@ -184,8 +185,9 @@ impl DiscoveryService {
     ) -> Result<(MediaDetails, Option<LibraryState>, Option<AcquisitionState>), CoreError> {
         match self.first_details(media).await {
             Ok(details) => {
-                let library = self.lookup_library(media).await;
-                let acquisition = self.lookup_acquisition(media).await?;
+                let lookup_ref = merged_media_ref(media, &details.media);
+                let library = self.lookup_library(&lookup_ref).await;
+                let acquisition = self.lookup_acquisition(&lookup_ref).await?;
                 Ok((details, library, acquisition))
             }
             Err(initial_err) => {
@@ -200,7 +202,8 @@ impl DiscoveryService {
                             year: media.year,
                         };
                         if let Ok(details) = self.first_details(&bridged).await {
-                            let acquisition = self.lookup_acquisition(&details.media).await?;
+                            let lookup_ref = merged_media_ref(&bridged, &details.media);
+                            let acquisition = self.lookup_acquisition(&lookup_ref).await?;
                             return Ok((details, Some(library_item_to_state(item)), acquisition));
                         }
                     }
@@ -234,7 +237,7 @@ impl DiscoveryService {
         for provider in &self.metadata_providers() {
             match provider.season_details(media, season).await {
                 Ok(details) => return Ok(details),
-                Err(e) => last_error = Some(e),
+                Err(e) => record_provider_error(&mut last_error, e),
             }
         }
         Err(last_error
@@ -251,14 +254,14 @@ impl DiscoveryService {
     /// `tmdb_id` and falls back to reading `tvdb_id` from `provider.details`
     /// (`is_canonical_tv_route: false`). `NotFound` when neither mapping exists.
     pub async fn resolve_tv(&self, id: u32) -> Result<TvResolution, CoreError> {
-        if let Some(item) = self
+        let library_tvdb_hit = self
             .lookup_series_library(ExternalIds {
                 tmdb: None,
                 tvdb: Some(id),
                 imdb: None,
             })
-            .await
-        {
+            .await;
+        if let Some(ref item) = library_tvdb_hit {
             if let Some(tmdb) = item.tmdb_id {
                 return Ok(TvResolution {
                     canonical_tvdb_id: id,
@@ -282,6 +285,13 @@ impl DiscoveryService {
                     });
                 }
             }
+        }
+        if library_tvdb_hit.is_some() {
+            return Ok(TvResolution {
+                canonical_tvdb_id: id,
+                legacy_tmdb_id: 0,
+                is_canonical_tv_route: true,
+            });
         }
         if let Some(item) = self
             .lookup_series_library(ExternalIds {
@@ -441,7 +451,7 @@ impl DiscoveryService {
             match provider.discover(query).await {
                 Ok(page) if !page.items.is_empty() => return Ok(page),
                 Ok(page) => last_empty = Some(page),
-                Err(e) => last_error = Some(e),
+                Err(e) => record_provider_error(&mut last_error, e),
             }
         }
         if let Some(page) = last_empty {
@@ -465,7 +475,7 @@ impl DiscoveryService {
         for provider in &self.metadata_providers() {
             match provider.details(media).await {
                 Ok(details) => return Ok(details),
-                Err(e) => last_error = Some(e),
+                Err(e) => record_provider_error(&mut last_error, e),
             }
         }
         Err(last_error
@@ -555,12 +565,15 @@ impl DiscoveryService {
             text: None,
             batch: None,
         };
+        let key = normalize(&media.title);
+        if key.is_empty() {
+            return Ok(None);
+        }
         let page = PageRequest {
             limit: 500,
             cursor: None,
         };
         let (items, _) = self.acquisitions.list(&filter, &page).await?;
-        let key = normalize(&media.title);
         Ok(items
             .iter()
             .find(|acq| {
@@ -620,6 +633,33 @@ impl DiscoveryService {
                 Some((key, acq.state))
             })
             .collect())
+    }
+}
+
+fn record_provider_error(slot: &mut Option<CoreError>, next: CoreError) {
+    let keep_existing = slot.as_ref().is_some_and(|prev| {
+        prev.class() != &crate::domain::ErrorClass::Unavailable
+            && next.class() == &crate::domain::ErrorClass::Unavailable
+    });
+    if !keep_existing {
+        *slot = Some(next);
+    }
+}
+
+fn merged_media_ref(query: &MediaRef, resolved: &MediaRef) -> MediaRef {
+    MediaRef {
+        kind: query.kind,
+        ids: ExternalIds {
+            tmdb: resolved.ids.tmdb.or(query.ids.tmdb),
+            tvdb: resolved.ids.tvdb.or(query.ids.tvdb),
+            imdb: resolved.ids.imdb.clone().or_else(|| query.ids.imdb.clone()),
+        },
+        title: if resolved.title.is_empty() {
+            query.title.clone()
+        } else {
+            resolved.title.clone()
+        },
+        year: resolved.year.or(query.year),
     }
 }
 

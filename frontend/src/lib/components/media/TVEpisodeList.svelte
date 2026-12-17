@@ -71,7 +71,7 @@
           </div>
         </div>
       {/each}
-    {:else if seasonDetails}
+    {:else if seasonDetails && seasonDetails.episodes.length > 0}
       {#each seasonDetails.episodes as episode (episode.id ?? episode.episode_number)}
         <div class="episode-card glass-panel" class:episode-unreleased={!isReleased(episode)}>
           <div class="episode-thumbnail">
@@ -135,6 +135,11 @@
           </div>
         </div>
       {/each}
+    {:else}
+      <div class="episodes-empty glass-panel">
+        <span class="material-icons" aria-hidden="true">playlist_remove</span>
+        <p>No episodes available for this season.</p>
+      </div>
     {/if}
   </div>
 </section>
@@ -221,6 +226,24 @@
     display: flex;
     flex-direction: column;
     gap: 1rem;
+  }
+  .episodes-empty {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 1.5rem;
+    border-radius: var(--cui-radius-md);
+    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-glass);
+    color: var(--cui-text-secondary);
+    font-family: var(--cui-font-mono);
+    font-size: 0.82rem;
+  }
+  .episodes-empty .material-icons {
+    color: var(--cui-text-tertiary);
+  }
+  .episodes-empty p {
+    margin: 0;
   }
   .episode-card {
     display: flex;
