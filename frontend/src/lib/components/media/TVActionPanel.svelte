@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from '$app/paths';
   import { Badge, Button } from '@media-set/core-ui';
   import type { TMDBTVShowDetails } from '$lib/services/tmdb';
   import { formatDiskSize, type SonarrSeries } from '$lib/stores/arr';
@@ -36,6 +37,16 @@
   function formatScore(score: number): number {
     return Math.round(score * 10);
   }
+
+  function formatFirstAir(dateStr: string, fallbackYear?: number): string {
+    if (dateStr) {
+      const parsed = new Date(dateStr);
+      if (!Number.isNaN(parsed.getTime())) {
+        return parsed.toLocaleDateString();
+      }
+    }
+    return fallbackYear ? String(fallbackYear) : 'TBA';
+  }
 </script>
 
 <aside class="detail-sidebar" class:compact>
@@ -51,6 +62,17 @@
     <Button icon="manage_search" size="md" width="100%" disabled={loading} onclick={onSmartSearch}
       >Smart Search</Button
     >
+    {#if inLibrary && librarySeries?.id}
+      <Button
+        href={resolve('/library/series/[id]', { id: String(librarySeries.id) })}
+        variant="ghost"
+        icon="subtitles"
+        size="md"
+        width="100%"
+      >
+        Files &amp; Subtitles
+      </Button>
+    {/if}
     {#if !inLibrary && !loading}
       <Button
         variant="ghost"
@@ -73,13 +95,13 @@
     {:else if tv}
       <div class="info-row">
         <span class="label">Status</span>
-        <span class="value value-primary">{tv.status}</span>
+        <span class="value value-primary">{tv.status || 'Unknown'}</span>
       </div>
 
       <div class="info-section-label">Broadcast Intelligence</div>
       <div class="info-row">
         <span class="label">First Air</span>
-        <span class="value">{new Date(tv.first_air_date).toLocaleDateString()}</span>
+        <span class="value">{formatFirstAir(tv.first_air_date, librarySeries?.year)}</span>
       </div>
       <div class="info-row">
         <span class="label">Rating</span>
@@ -114,37 +136,41 @@
 
       <div class="info-row">
         <span class="label">Language</span>
-        <span class="value">{tv.original_language.toUpperCase()}</span>
+        <span class="value">{(tv.original_language || 'N/A').toUpperCase()}</span>
       </div>
 
-      <div class="external-links">
-        <a
-          href="https://www.themoviedb.org/tv/{tv.id}"
-          target="_blank"
-          rel="noreferrer"
-          class="link-icon"
-          title="TMDB"
-        >
-          <img
-            src="https://www.themoviedb.org/assets/2/v4/logos/v2/blue_square_2-d537fb228cf3ded904ef09b136fe3fec72548ebc1fea3fbbd1ad9e36364db38b.svg"
-            alt="TMDB"
-          />
-        </a>
-        {#if tv.external_ids?.imdb_id}
-          <a
-            href="https://www.imdb.com/title/{tv.external_ids.imdb_id}"
-            target="_blank"
-            rel="noreferrer"
-            class="link-icon"
-            title="IMDb"
-          >
-            <img
-              src="https://upload.wikimedia.org/wikipedia/commons/6/69/IMDB_Logo_2016.svg"
-              alt="IMDb"
-            />
-          </a>
-        {/if}
-      </div>
+      {#if tv.id > 0 || tv.external_ids?.imdb_id}
+        <div class="external-links">
+          {#if tv.id > 0}
+            <a
+              href="https://www.themoviedb.org/tv/{tv.id}"
+              target="_blank"
+              rel="noreferrer"
+              class="link-icon"
+              title="TMDB"
+            >
+              <img
+                src="https://www.themoviedb.org/assets/2/v4/logos/v2/blue_square_2-d537fb228cf3ded904ef09b136fe3fec72548ebc1fea3fbbd1ad9e36364db38b.svg"
+                alt="TMDB"
+              />
+            </a>
+          {/if}
+          {#if tv.external_ids?.imdb_id}
+            <a
+              href="https://www.imdb.com/title/{tv.external_ids.imdb_id}"
+              target="_blank"
+              rel="noreferrer"
+              class="link-icon"
+              title="IMDb"
+            >
+              <img
+                src="https://upload.wikimedia.org/wikipedia/commons/6/69/IMDB_Logo_2016.svg"
+                alt="IMDb"
+              />
+            </a>
+          {/if}
+        </div>
+      {/if}
 
       {#if inLibrary && librarySeries}
         <div class="info-section-label">Library Data</div>

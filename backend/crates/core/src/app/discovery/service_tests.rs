@@ -530,6 +530,134 @@ async fn resolve_tv_not_found_when_neither_maps() {
     assert_eq!(error.class(), &crate::domain::ErrorClass::NotFound);
 }
 
+#[tokio::test]
+async fn resolve_tv_uses_library_mapping_by_tvdb_without_external_provider() {
+    let metadata = Arc::new(FakeMetadataProvider::new());
+    let sonarr = Arc::new(FakeLibraryManager::new(LibraryKind::Sonarr));
+    sonarr.lookups.push(Ok(Some(LibraryItem {
+        library_id: 2,
+        monitored: true,
+        has_file: true,
+        path: Some("/data/tv/Stranger Things (2016)".into()),
+        quality_profile: None,
+        delay_profile: None,
+        tags: Vec::new(),
+        root_folder_path: Some("/data/tv".into()),
+        size_on_disk: Some(1024),
+        status: Some("continuing".into()),
+        genres: Vec::new(),
+        rating: None,
+        poster: None,
+        tmdb_id: Some(66732),
+        tvdb_id: Some(305288),
+        collection: None,
+    })));
+    let repo = Arc::new(InMemoryAcquisitionRepo::new());
+    let svc = service(Arc::clone(&metadata), vec![Arc::clone(&sonarr)], repo);
+
+    let resolution = svc.resolve_tv(305288).await.unwrap();
+    assert_eq!(resolution.canonical_tvdb_id, 305288);
+    assert_eq!(resolution.legacy_tmdb_id, 66732);
+    assert!(resolution.is_canonical_tv_route);
+    assert_eq!(metadata.resolve_calls.count(), 0);
+    assert_eq!(metadata.details_calls.count(), 0);
+}
+
+#[tokio::test]
+async fn resolve_tv_uses_library_mapping_by_tmdb_without_external_provider() {
+    let metadata = Arc::new(FakeMetadataProvider::new());
+    let sonarr = Arc::new(FakeLibraryManager::new(LibraryKind::Sonarr));
+    // First lookup is by tvdb=66732 -> None; second lookup is by tmdb=66732 -> hit.
+    sonarr.lookups.push(Ok(None));
+    sonarr.lookups.push(Ok(Some(LibraryItem {
+        library_id: 2,
+        monitored: true,
+        has_file: true,
+        path: Some("/data/tv/Stranger Things (2016)".into()),
+        quality_profile: None,
+        delay_profile: None,
+        tags: Vec::new(),
+        root_folder_path: Some("/data/tv".into()),
+        size_on_disk: Some(1024),
+        status: Some("continuing".into()),
+        genres: Vec::new(),
+        rating: None,
+        poster: None,
+        tmdb_id: Some(66732),
+        tvdb_id: Some(305288),
+        collection: None,
+    })));
+    let repo = Arc::new(InMemoryAcquisitionRepo::new());
+    let svc = service(Arc::clone(&metadata), vec![Arc::clone(&sonarr)], repo);
+
+    let resolution = svc.resolve_tv(66732).await.unwrap();
+    assert_eq!(resolution.canonical_tvdb_id, 305288);
+    assert_eq!(resolution.legacy_tmdb_id, 66732);
+    assert!(!resolution.is_canonical_tv_route);
+    assert_eq!(metadata.details_calls.count(), 0);
+}
+
+#[tokio::test]
+async fn series_details_bridges_tvdb_route_id_via_library_when_initial_tmdb_lookup_misses() {
+    let metadata = Arc::new(FakeMetadataProvider::new());
+    // First attempt (`tmdb = Some(305288)`) fails with NotFound; second attempt
+    // (`tmdb = Some(66732), tvdb = Some(305288)`) succeeds.
+    metadata
+        .details
+        .push(Err(crate::domain::CoreError::not_found("TMDB 404")));
+    metadata.details.push(Ok(MediaDetails {
+        media: MediaRef {
+            kind: MediaKind::Series,
+            ids: ExternalIds {
+                tmdb: Some(66732),
+                tvdb: Some(305288),
+                imdb: None,
+            },
+            title: "Stranger Things".into(),
+            year: Some(2016),
+        },
+        ..Default::default()
+    }));
+    let sonarr = Arc::new(FakeLibraryManager::new(LibraryKind::Sonarr));
+    // Fallback lookup by tmdb=305288 misses, lookup by tvdb=305288 hits.
+    sonarr.lookups.push(Ok(None));
+    sonarr.lookups.push(Ok(Some(LibraryItem {
+        library_id: 2,
+        monitored: true,
+        has_file: true,
+        path: Some("/data/tv/Stranger Things (2016)".into()),
+        quality_profile: None,
+        delay_profile: None,
+        tags: Vec::new(),
+        root_folder_path: Some("/data/tv".into()),
+        size_on_disk: Some(1024),
+        status: Some("continuing".into()),
+        genres: Vec::new(),
+        rating: None,
+        poster: None,
+        tmdb_id: Some(66732),
+        tvdb_id: Some(305288),
+        collection: None,
+    })));
+
+    let repo = Arc::new(InMemoryAcquisitionRepo::new());
+    let svc = service(Arc::clone(&metadata), vec![Arc::clone(&sonarr)], repo);
+    let query_ref = MediaRef {
+        kind: MediaKind::Series,
+        ids: ExternalIds {
+            tmdb: Some(305288),
+            tvdb: None,
+            imdb: None,
+        },
+        title: String::new(),
+        year: None,
+    };
+    let (details, lib, _) = svc.series_details(&query_ref).await.unwrap();
+    assert_eq!(details.media.title, "Stranger Things");
+    assert_eq!(details.media.ids.tmdb, Some(66732));
+    assert_eq!(lib.expect("library state").library_id, 2);
+}
+
 // --- registry-sourced providers (regression: keys saved after boot) --------
 
 /// A plugin that provides a `MetadataProvider`, built from the registry.

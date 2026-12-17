@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
+  import { ErrorState } from '@media-set/core-ui';
   import {
     getTVShowDetails,
     getSeasonDetails,
@@ -22,6 +24,7 @@
     fetchAllSeries,
     fetchEpisodesBySonarrId,
     findSeriesInList,
+    getSeriesPoster,
     type SonarrSeries,
     type SonarrEpisode,
   } from '$lib/stores/arr';
@@ -53,73 +56,231 @@
   let sonarrEpisodes = $state<SonarrEpisode[]>([]);
   let inLibrary = $derived(librarySeries !== null);
   let addingToLibrary = $state(false);
+  let loadError = $state<string | null>(null);
 
-  async function loadData() {
+  let loadSeq = 0;
+  let seasonLoadSeq = 0;
+  let redirectedToId: string | null = null;
+
+  function formatSeriesStatus(raw?: string): string {
+    if (!raw) return 'In Library';
+    return raw.charAt(0).toUpperCase() + raw.slice(1);
+  }
+
+  /** Synthesize detail metadata from the Embedded Library catalog when TMDB has no record. */
+  function buildLibraryFallbackTv(
+    series: SonarrSeries,
+    episodes: SonarrEpisode[],
+  ): TMDBTVShowDetails {
+    const bySeason = new SvelteMap<number, number>();
+    let earliestAir = '';
+    for (const ep of episodes) {
+      if (ep.seasonNumber > 0) {
+        bySeason.set(ep.seasonNumber, (bySeason.get(ep.seasonNumber) ?? 0) + 1);
+      }
+      if (ep.airDateUtc && (!earliestAir || ep.airDateUtc < earliestAir)) {
+        earliestAir = ep.airDateUtc;
+      }
+    }
+
+    let seasons = [...bySeason.entries()]
+      .sort(([a], [b]) => a - b)
+      .map(([seasonNumber, count]) => ({
+        id: seasonNumber,
+        name: `Season ${seasonNumber}`,
+        overview: '',
+        poster_path: null,
+        season_number: seasonNumber,
+        episode_count: count,
+      }));
+
+    if (seasons.length === 0 && (series.statistics?.seasonCount ?? 0) > 0) {
+      const count = series.statistics?.seasonCount ?? 0;
+      seasons = Array.from({ length: count }, (_, idx) => ({
+        id: idx + 1,
+        name: `Season ${idx + 1}`,
+        overview: '',
+        poster_path: null,
+        season_number: idx + 1,
+        episode_count: 0,
+      }));
+    }
+
+    const totalEps =
+      [...bySeason.values()].reduce((sum, n) => sum + n, 0) || series.statistics?.episodeCount || 0;
+
+    return {
+      id: series.tmdbId ?? 0,
+      name: series.title,
+      poster_path: getSeriesPoster(series),
+      backdrop_path: null,
+      vote_average: 0,
+      vote_count: 0,
+      first_air_date: earliestAir || (series.year ? `${series.year}-01-01` : ''),
+      overview: series.overview || '',
+      tagline: null,
+      genres: [],
+      status: formatSeriesStatus(series.status),
+      original_language: '',
+      number_of_seasons: seasons.length || series.statistics?.seasonCount || 0,
+      number_of_episodes: totalEps,
+      episode_run_time: [],
+      seasons,
+      external_ids: {
+        imdb_id: null,
+        tvdb_id: series.tvdbId ?? null,
+        facebook_id: null,
+        instagram_id: null,
+        twitter_id: null,
+      },
+    };
+  }
+
+  async function loadData(currentRouteId: string) {
+    const seq = ++loadSeq;
     loading = true;
+    loadError = null;
+    tv = null;
+    canonicalTvdbId = null;
+    legacyTmdbId = null;
+    similar = [];
+    recommended = [];
+    selectedSeason = null;
+    seasonDetails = null;
+    librarySeries = null;
+    sonarrEpisodes = [];
+
+    const numericId = Number(currentRouteId);
+    if (!Number.isFinite(numericId) || numericId <= 0) {
+      loadError = 'Invalid series identifier.';
+      loading = false;
+      return;
+    }
+
     try {
-      const route = await resolveTvRoute(routeId);
-      if (route) {
-        canonicalTvdbId = route.canonical_tvdb_id;
-        legacyTmdbId = route.legacy_tmdb_id;
-        if (!route.is_canonical_tv_route && canonicalTvdbId) {
-          goto(resolve('/tv/[id]', { id: String(canonicalTvdbId) }), {
-            replaceState: true,
-            noScroll: true,
-          });
-        }
-      }
-
-      const tmdbId = route?.legacy_tmdb_id ?? Number(routeId);
-      const tvData = await getTVShowDetails(tmdbId);
-      if (tvData) {
-        tv = tvData;
-        const firstSeason = tvData.seasons.find((s) => s.season_number > 0) || tvData.seasons[0];
-        if (firstSeason) selectedSeason = firstSeason.season_number;
-
-        const [similarData, recommendedData] = await Promise.all([
-          getSimilar('tv', tmdbId),
-          getRecommendations('tv', tmdbId),
-        ]);
-        similar = similarData.slice(0, 4);
-        recommended = recommendedData.slice(0, 4);
-      }
-
-      // Library lookup (non-fatal)
+      let allSeries: SonarrSeries[] = [];
       try {
-        const allSeries = await fetchAllSeries();
-        const match = findSeriesInList(allSeries, canonicalTvdbId, legacyTmdbId ?? Number(routeId));
-        if (match) {
-          librarySeries = match;
-          sonarrEpisodes = await fetchEpisodesBySonarrId(match.id);
-          applySonarrSeasons(sonarrEpisodes);
-          if (selectedSeason !== null) applySonarrSeason(selectedSeason);
-        }
+        allSeries = await fetchAllSeries();
       } catch {
         // Library is optional
       }
+      if (seq !== loadSeq) return;
+
+      let matchedSeries: SonarrSeries | null = null;
+      let resolvedTvdbId: number | null = null;
+      let resolvedTmdbId: number | null = null;
+      let shouldCanonicalize = false;
+
+      const byTvdb = allSeries.find((s) => s.tvdbId === numericId) ?? null;
+      const byTmdb = !byTvdb ? (allSeries.find((s) => s.tmdbId === numericId) ?? null) : null;
+
+      if (byTvdb) {
+        matchedSeries = byTvdb;
+        resolvedTvdbId = byTvdb.tvdbId ?? numericId;
+        resolvedTmdbId = byTvdb.tmdbId && byTvdb.tmdbId > 0 ? byTvdb.tmdbId : null;
+      } else if (byTmdb) {
+        matchedSeries = byTmdb;
+        resolvedTvdbId = byTmdb.tvdbId ?? null;
+        resolvedTmdbId = numericId;
+        shouldCanonicalize = Boolean(resolvedTvdbId && resolvedTvdbId !== numericId);
+      } else {
+        const route = await resolveTvRoute(numericId);
+        if (seq !== loadSeq) return;
+        if (route) {
+          resolvedTvdbId = route.canonical_tvdb_id > 0 ? route.canonical_tvdb_id : null;
+          resolvedTmdbId = route.legacy_tmdb_id > 0 ? route.legacy_tmdb_id : null;
+          shouldCanonicalize = Boolean(
+            !route.is_canonical_tv_route && resolvedTvdbId && resolvedTvdbId !== numericId,
+          );
+          matchedSeries = findSeriesInList(allSeries, resolvedTvdbId, resolvedTmdbId);
+        } else {
+          resolvedTmdbId = numericId;
+        }
+      }
+
+      canonicalTvdbId = resolvedTvdbId;
+      legacyTmdbId = resolvedTmdbId;
+      librarySeries = matchedSeries;
+
+      if (shouldCanonicalize && resolvedTvdbId) {
+        redirectedToId = String(resolvedTvdbId);
+        goto(resolve('/tv/[id]', { id: redirectedToId }), {
+          replaceState: true,
+          noScroll: true,
+        });
+      }
+
+      const [fetchedTv, fetchedEpisodes] = await Promise.all([
+        resolvedTmdbId ? getTVShowDetails(resolvedTmdbId) : Promise.resolve(null),
+        matchedSeries ? fetchEpisodesBySonarrId(matchedSeries.id) : Promise.resolve([]),
+      ]);
+      if (seq !== loadSeq) return;
+
+      sonarrEpisodes = fetchedEpisodes;
+      const effectiveTv =
+        fetchedTv ??
+        (matchedSeries ? buildLibraryFallbackTv(matchedSeries, fetchedEpisodes) : null);
+
+      if (!effectiveTv) {
+        loadError = 'This TV series could not be found in your library or metadata providers.';
+        return;
+      }
+
+      tv = effectiveTv;
+      if (fetchedEpisodes.length > 0) {
+        applySonarrSeasons(fetchedEpisodes);
+      }
+
+      const firstSeason = tv.seasons.find((s) => s.season_number > 0) || tv.seasons[0];
+      selectedSeason = firstSeason ? firstSeason.season_number : null;
+      if (selectedSeason !== null) {
+        applySonarrSeason(selectedSeason);
+      }
+
+      if (fetchedTv && resolvedTmdbId) {
+        const [similarData, recommendedData] = await Promise.all([
+          getSimilar('tv', resolvedTmdbId),
+          getRecommendations('tv', resolvedTmdbId),
+        ]);
+        if (seq !== loadSeq) return;
+        similar = similarData.slice(0, 4);
+        recommended = recommendedData.slice(0, 4);
+      }
     } catch (error) {
+      if (seq !== loadSeq) return;
       console.error('Failed to load TV data:', error);
+      loadError = 'Failed to load TV series details.';
       toasts.error('Failed to load TV intelligence brief');
     } finally {
-      loading = false;
+      if (seq === loadSeq) {
+        loading = false;
+      }
     }
   }
 
   async function loadSeason(seasonNumber: number) {
+    const seq = ++seasonLoadSeq;
     loadingSeason = true;
     try {
       const fromSonarr = applySonarrSeason(seasonNumber);
-      const tmdbSeason = await getSeasonDetails(legacyTmdbId ?? routeId, seasonNumber);
+      const tmdbSeason =
+        legacyTmdbId && legacyTmdbId > 0
+          ? await getSeasonDetails(legacyTmdbId, seasonNumber)
+          : null;
+      if (seq !== seasonLoadSeq) return;
       if (fromSonarr) {
         if (tmdbSeason) enrichSeasonFromTmdb(tmdbSeason);
         return;
       }
       seasonDetails = tmdbSeason;
     } catch (error) {
+      if (seq !== seasonLoadSeq) return;
       console.error('Failed to load season:', error);
       toasts.error(`Failed to load Season ${seasonNumber}`);
     } finally {
-      loadingSeason = false;
+      if (seq === seasonLoadSeq) {
+        loadingSeason = false;
+      }
     }
   }
 
@@ -297,7 +458,7 @@
       kind: 'title',
       icon: 'tv',
       title: tv?.name || 'Series Details',
-      backHref: '/discover',
+      backHref: inLibrary ? '/library' : '/discover',
     });
     return () => {
       pageHeader.set(null);
@@ -305,16 +466,27 @@
   });
 
   $effect(() => {
-    if (routeId) {
-      posterLoaded = false;
-      backdropLoaded = false;
-      void loadData();
+    const id = routeId;
+    if (id) {
+      if (redirectedToId === id) {
+        redirectedToId = null;
+        return;
+      }
+      untrack(() => {
+        posterLoaded = false;
+        backdropLoaded = false;
+        void loadData(id);
+      });
     }
   });
 
   $effect(() => {
-    if (!loading && selectedSeason !== null && tv) {
-      loadSeason(selectedSeason);
+    const season = selectedSeason;
+    const ready = !loading && season !== null && tv !== null;
+    if (ready && season !== null) {
+      untrack(() => {
+        void loadSeason(season);
+      });
     }
   });
 
@@ -334,108 +506,125 @@
       Back
     </button>
 
-    <TVDetailHero {tv} {loading} {libraryProgress} bind:posterLoaded bind:backdropLoaded />
-
-    <div class="detail-grid">
-      <div class="main-content">
-        <div class="mobile-action-panel mobile-action-panel-first">
-          <TVActionPanel
-            {loading}
-            {inLibrary}
-            {addingToLibrary}
-            {librarySeries}
-            {libraryProgress}
-            {contentRating}
-            {tags}
-            {tv}
-            compact
-            onSmartSearch={handleSmartSearch}
-            onAddToLibrary={handleAddToLibrary}
-          />
-        </div>
-
-        <section class="overview-section">
-          <h3 class="section-label">Overview</h3>
-          {#if loading}
-            <div class="skeleton skeleton-text"></div>
-            <div class="skeleton skeleton-text"></div>
-            <div class="skeleton skeleton-text" style="width:60%"></div>
-          {:else if tv}
-            <p class="overview-text">
-              {tv.overview || 'No overview available.'}
-            </p>
-          {/if}
-        </section>
-
-        <TVEpisodeList
-          {tv}
-          {loading}
-          {loadingSeason}
-          {seasonDetails}
-          onSeasonChange={loadSeason}
-          onEpisodeSearch={handleEpisodeSearch}
-          {getEpisodeAcquisition}
-          bind:selectedSeason
+    {#if !loading && loadError && !tv}
+      <div class="detail-error-wrap">
+        <ErrorState
+          title="TV series unavailable"
+          message={loadError}
+          showRetry
+          onRetry={() => loadData(routeId)}
         />
+      </div>
+    {:else}
+      <TVDetailHero {tv} {loading} {libraryProgress} bind:posterLoaded bind:backdropLoaded />
 
-        <div class="mobile-action-panel mobile-action-panel-late">
-          <TVActionPanel
-            {loading}
-            {inLibrary}
-            {addingToLibrary}
-            {librarySeries}
-            {libraryProgress}
-            {contentRating}
-            {tags}
+      <div class="detail-grid">
+        <div class="main-content">
+          <div class="mobile-action-panel mobile-action-panel-first">
+            <TVActionPanel
+              {loading}
+              {inLibrary}
+              {addingToLibrary}
+              {librarySeries}
+              {libraryProgress}
+              {contentRating}
+              {tags}
+              {tv}
+              compact
+              onSmartSearch={handleSmartSearch}
+              onAddToLibrary={handleAddToLibrary}
+            />
+          </div>
+
+          <section class="overview-section">
+            <h3 class="section-label">Overview</h3>
+            {#if loading}
+              <div class="skeleton skeleton-text"></div>
+              <div class="skeleton skeleton-text"></div>
+              <div class="skeleton skeleton-text" style="width:60%"></div>
+            {:else if tv}
+              <p class="overview-text">
+                {tv.overview || 'No overview available.'}
+              </p>
+            {/if}
+          </section>
+
+          <TVEpisodeList
             {tv}
-            compact
-            onSmartSearch={handleSmartSearch}
-            onAddToLibrary={handleAddToLibrary}
+            {loading}
+            {loadingSeason}
+            {seasonDetails}
+            onSeasonChange={loadSeason}
+            onEpisodeSearch={handleEpisodeSearch}
+            {getEpisodeAcquisition}
+            bind:selectedSeason
           />
-        </div>
 
-        <RelatedMediaSection
-          title="Similar Titles"
-          items={similar.map((s) => ({
-            ...s,
-            title: s.name,
-            release_date: s.first_air_date,
-          }))}
-          mediaType="tv"
-          {loading}
-        />
+          <div class="mobile-action-panel mobile-action-panel-late">
+            <TVActionPanel
+              {loading}
+              {inLibrary}
+              {addingToLibrary}
+              {librarySeries}
+              {libraryProgress}
+              {contentRating}
+              {tags}
+              {tv}
+              compact
+              onSmartSearch={handleSmartSearch}
+              onAddToLibrary={handleAddToLibrary}
+            />
+          </div>
 
-        {#if loading || recommended.length > 0}
           <RelatedMediaSection
-            title="Recommended for You"
-            items={recommended.map((r) => ({
-              ...r,
-              title: r.name,
-              release_date: r.first_air_date,
+            title="Similar Titles"
+            items={similar.map((s) => ({
+              ...s,
+              title: s.name,
+              release_date: s.first_air_date,
             }))}
             mediaType="tv"
             {loading}
           />
-        {/if}
-      </div>
 
-      <TVActionPanel
-        {loading}
-        {inLibrary}
-        {addingToLibrary}
-        {librarySeries}
-        {libraryProgress}
-        {contentRating}
-        {tags}
-        {tv}
-        onSmartSearch={handleSmartSearch}
-        onAddToLibrary={handleAddToLibrary}
-      />
-    </div>
+          {#if loading || recommended.length > 0}
+            <RelatedMediaSection
+              title="Recommended for You"
+              items={recommended.map((r) => ({
+                ...r,
+                title: r.name,
+                release_date: r.first_air_date,
+              }))}
+              mediaType="tv"
+              {loading}
+            />
+          {/if}
+        </div>
+
+        <TVActionPanel
+          {loading}
+          {inLibrary}
+          {addingToLibrary}
+          {librarySeries}
+          {libraryProgress}
+          {contentRating}
+          {tags}
+          {tv}
+          onSmartSearch={handleSmartSearch}
+          onAddToLibrary={handleAddToLibrary}
+        />
+      </div>
+    {/if}
   </div>
 </div>
 
 <style>
+  .detail-error-wrap {
+    max-width: 720px;
+    width: 100%;
+    margin: 3rem auto;
+    padding: 0 1.5rem;
+  }
   .media-detail-view {
     width: 100%;
     min-height: calc(100dvh - 80px);

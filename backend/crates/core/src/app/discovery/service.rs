@@ -181,11 +181,41 @@ impl DiscoveryService {
     }
 
     /// Details of one series, with library and acquisition state.
+    ///
+    /// When the initial lookup fails and the caller only supplied a single
+    /// numeric route id (e.g. a TVDB id passed to `/api/discovery/series/:id`
+    /// or a setup with only TVDB configured), bridges external ids through any
+    /// configured series library manager before propagating the error.
     pub async fn series_details(
         &self,
         media: &MediaRef,
     ) -> Result<(MediaDetails, Option<LibraryState>, Option<AcquisitionState>), CoreError> {
-        self.movie_details(media).await
+        match self.first_details(media).await {
+            Ok(details) => {
+                let library = self.lookup_library(media).await;
+                let acquisition = self.lookup_acquisition(media).await?;
+                Ok((details, library, acquisition))
+            }
+            Err(initial_err) => {
+                if media.ids.tvdb.is_none() {
+                    if let Some((bridged_ids, item)) =
+                        self.bridge_series_ids_from_library(media.ids.tmdb).await
+                    {
+                        let bridged = MediaRef {
+                            kind: MediaKind::Series,
+                            ids: bridged_ids,
+                            title: media.title.clone(),
+                            year: media.year,
+                        };
+                        if let Ok(details) = self.first_details(&bridged).await {
+                            let acquisition = self.lookup_acquisition(&details.media).await?;
+                            return Ok((details, Some(library_item_to_state(item)), acquisition));
+                        }
+                    }
+                }
+                Err(initial_err)
+            }
+        }
     }
 
     /// Related titles (similar/recommendations via discover).
@@ -223,12 +253,29 @@ impl DiscoveryService {
     /// Resolves a `/tv/:id` route param that may be either a TMDB id or a
     /// TVDB id (ADR 0016 §4).
     ///
-    /// First tries `resolve_ids(Series, {tvdb: Some(id)})` across the
+    /// Checks configured series library managers first (`tvdb_id -> tmdb_id`),
+    /// then tries `resolve_ids(Series, {tvdb: Some(id)})` across metadata
     /// providers: a TMDB hit means the id was a TVDB id
-    /// (`is_canonical_tv_route: true`). Otherwise treats the id as a TMDB id
-    /// and reads the TVDB id from its details (`is_canonical_tv_route: false`).
-    /// `NotFound` when neither mapping exists.
+    /// (`is_canonical_tv_route: true`). Otherwise checks library managers by
+    /// `tmdb_id` and falls back to reading `tvdb_id` from `provider.details`
+    /// (`is_canonical_tv_route: false`). `NotFound` when neither mapping exists.
     pub async fn resolve_tv(&self, id: u32) -> Result<TvResolution, CoreError> {
+        if let Some(item) = self
+            .lookup_series_library(ExternalIds {
+                tmdb: None,
+                tvdb: Some(id),
+                imdb: None,
+            })
+            .await
+        {
+            if let Some(tmdb) = item.tmdb_id {
+                return Ok(TvResolution {
+                    canonical_tvdb_id: id,
+                    legacy_tmdb_id: tmdb,
+                    is_canonical_tv_route: true,
+                });
+            }
+        }
         for provider in &self.metadata_providers() {
             let ids = ExternalIds {
                 tmdb: None,
@@ -243,6 +290,22 @@ impl DiscoveryService {
                         is_canonical_tv_route: true,
                     });
                 }
+            }
+        }
+        if let Some(item) = self
+            .lookup_series_library(ExternalIds {
+                tmdb: Some(id),
+                tvdb: None,
+                imdb: None,
+            })
+            .await
+        {
+            if let Some(tvdb) = item.tvdb_id {
+                return Ok(TvResolution {
+                    canonical_tvdb_id: tvdb,
+                    legacy_tmdb_id: id,
+                    is_canonical_tv_route: tvdb == id,
+                });
             }
         }
         for provider in &self.metadata_providers() {
@@ -404,24 +467,67 @@ impl DiscoveryService {
     /// Looks up the title in every library manager, returning the first hit.
     async fn lookup_library(&self, media: &MediaRef) -> Option<LibraryState> {
         for library in &self.library_managers() {
-            match library.lookup(media).await {
-                Ok(Some(item)) => {
-                    return Some(LibraryState {
-                        library_id: item.library_id,
-                        monitored: item.monitored,
-                        has_file: item.has_file,
-                        path: item.path,
-                        quality_profile: item.quality_profile,
-                        delay_profile: item.delay_profile,
-                        tags: item.tags,
-                        root_folder_path: item.root_folder_path,
-                    })
-                }
-                Ok(None) => {}
-                Err(_) => {}
+            if let Ok(Some(item)) = library.lookup(media).await {
+                return Some(library_item_to_state(item));
             }
         }
         None
+    }
+
+    /// Looks up a series in every Sonarr-kind library manager.
+    async fn lookup_series_library(&self, ids: ExternalIds) -> Option<crate::ports::LibraryItem> {
+        let probe = MediaRef {
+            kind: MediaKind::Series,
+            ids,
+            title: String::new(),
+            year: None,
+        };
+        for library in &self.library_managers() {
+            if library.kind() != crate::ports::LibraryKind::Sonarr {
+                continue;
+            }
+            if let Ok(Some(item)) = library.lookup(&probe).await {
+                return Some(item);
+            }
+        }
+        None
+    }
+
+    /// Resolves `(ExternalIds, LibraryItem)` from Sonarr-kind library managers
+    /// when a single numeric series route id may be either a TMDB id or TVDB id.
+    async fn bridge_series_ids_from_library(
+        &self,
+        route_id: Option<u32>,
+    ) -> Option<(ExternalIds, crate::ports::LibraryItem)> {
+        let id = route_id?;
+        if let Some(item) = self
+            .lookup_series_library(ExternalIds {
+                tmdb: Some(id),
+                tvdb: None,
+                imdb: None,
+            })
+            .await
+        {
+            let ids = ExternalIds {
+                tmdb: item.tmdb_id.or(Some(id)),
+                tvdb: item.tvdb_id,
+                imdb: None,
+            };
+            return Some((ids, item));
+        }
+        let item = self
+            .lookup_series_library(ExternalIds {
+                tmdb: None,
+                tvdb: Some(id),
+                imdb: None,
+            })
+            .await?;
+        let ids = ExternalIds {
+            tmdb: item.tmdb_id,
+            tvdb: item.tvdb_id.or(Some(id)),
+            imdb: None,
+        };
+        Some((ids, item))
     }
 
     /// Finds an active acquisition for this title by normalized name.
@@ -506,6 +612,19 @@ impl DiscoveryService {
                 Some((key, acq.state))
             })
             .collect())
+    }
+}
+
+fn library_item_to_state(item: crate::ports::LibraryItem) -> LibraryState {
+    LibraryState {
+        library_id: item.library_id,
+        monitored: item.monitored,
+        has_file: item.has_file,
+        path: item.path,
+        quality_profile: item.quality_profile,
+        delay_profile: item.delay_profile,
+        tags: item.tags,
+        root_folder_path: item.root_folder_path,
     }
 }
 

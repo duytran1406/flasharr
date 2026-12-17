@@ -237,7 +237,9 @@
       ? resolve('/tv/[id]', { id: String(identity.tvdbId) })
       : identity?.type === 'movie'
         ? resolve('/movie/[id]', { id: String(identity.tmdbId) })
-        : resolve('/library')}
+        : isSeries && item.id
+          ? resolve('/library/series/[id]', { id: String(item.id) })
+          : resolve('/library')}
     class="media-card list-view"
   >
     {#if showStatusBar()}
@@ -327,7 +329,9 @@
       ? resolve('/tv/[id]', { id: String(identity.tvdbId) })
       : identity?.type === 'movie'
         ? resolve('/movie/[id]', { id: String(identity.tmdbId) })
-        : resolve('/library')}
+        : isSeries && item.id
+          ? resolve('/library/series/[id]', { id: String(item.id) })
+          : resolve('/library')}
     class="media-card poster-card"
   >
     <div class="poster-wrap">

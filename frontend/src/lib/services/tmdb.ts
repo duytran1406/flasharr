@@ -11,6 +11,9 @@ import { get } from '$lib/api/client';
 import type { DiscoveryItemDto } from '$lib/api/generated/DiscoveryItemDto';
 import type { DiscoveryPageDto } from '$lib/api/generated/DiscoveryPageDto';
 import type { DiscoveryDetailDto } from '$lib/api/generated/DiscoveryDetailDto';
+import type { DiscoverySeasonDetailDto } from '$lib/api/generated/DiscoverySeasonDetailDto';
+import type { ReleaseDateDto } from '$lib/api/generated/ReleaseDateDto';
+import type { TvResolutionDto } from '$lib/api/generated/TvResolutionDto';
 
 // ---------------------------------------------------------------------------
 // Exported types (unchanged surface)
@@ -185,23 +188,18 @@ function normalizeSize(size: string): ImageSize {
 
 function imageUrl(path: string | null, size: string): string | null {
   if (!path) return null;
+  if (/^https?:\/\//i.test(path) || path.startsWith('/api/images/')) return path;
   const cleanPath = path.startsWith('/') ? path.substring(1) : path;
   return `/api/images/${normalizeSize(size)}/${cleanPath}`;
 }
 
 /** Get poster URL from TMDB path. */
-export function getPosterUrl(
-  path: string | null,
-  size: PosterSize = 'w342',
-): string | null {
+export function getPosterUrl(path: string | null, size: PosterSize = 'w342'): string | null {
   return imageUrl(path, size);
 }
 
 /** Get backdrop URL from TMDB path. w1280 maps to 'original'. */
-export function getBackdropUrl(
-  path: string | null,
-  size: BackdropSize = 'w1280',
-): string | null {
+export function getBackdropUrl(path: string | null, size: BackdropSize = 'w1280'): string | null {
   return imageUrl(path, size);
 }
 
@@ -222,10 +220,7 @@ export function getPlaceholderBanner(): string {
 }
 
 /** Get poster URL with fallback to placeholder. */
-export function getPosterUrlOrPlaceholder(
-  path: string | null,
-  size: PosterSize = 'w342',
-): string {
+export function getPosterUrlOrPlaceholder(path: string | null, size: PosterSize = 'w342'): string {
   return getPosterUrl(path, size) || getPlaceholderPoster();
 }
 
@@ -296,12 +291,37 @@ function itemToSeries(item: DiscoveryItemDto): TMDBTVShow {
   };
 }
 
+function groupReleaseDates(
+  items: ReleaseDateDto[],
+): NonNullable<TMDBMovieDetails['release_dates']> {
+  const byCountry: Record<
+    string,
+    NonNullable<TMDBMovieDetails['release_dates']>['results'][number]['release_dates']
+  > = {};
+  for (const r of items) {
+    const bucket = (byCountry[r.country] ??= []);
+    bucket.push({
+      certification: r.certification ?? '',
+      iso_639_1: '',
+      release_date: r.date,
+      type: r.kind ?? 0,
+      note: '',
+    });
+  }
+  return {
+    results: Object.entries(byCountry).map(([iso_3166_1, release_dates]) => ({
+      iso_3166_1,
+      release_dates,
+    })),
+  };
+}
+
 function detailToMovie(dto: DiscoveryDetailDto): TMDBMovieDetails {
   const item = dto.item;
-  // TODO(M9-6 ADR 0016): rich detail fields not yet in DiscoveryDetailDto —
-  //   vote_count, tagline, runtime, status, revenue, budget,
-  //   original_language, belongs_to_collection, keywords, release_dates,
-  //   external_ids, genre names.
+  const genres =
+    dto.genres.length > 0
+      ? dto.genres.map((g) => ({ id: g.id, name: g.name ?? '' }))
+      : genresFromIds(item.genre_ids);
   return {
     id: item.tmdb_id ?? 0,
     title: item.title,
@@ -311,31 +331,56 @@ function detailToMovie(dto: DiscoveryDetailDto): TMDBMovieDetails {
     vote_count: 0,
     release_date: item.release_date ?? '',
     overview: item.overview ?? '',
-    tagline: null,
-    runtime: 0,
-    genres: genresFromIds(item.genre_ids),
-    status: '',
-    revenue: 0,
-    budget: 0,
-    original_language: '',
+    tagline: dto.tagline,
+    runtime: dto.runtime ?? 0,
+    genres,
+    status: dto.status ?? '',
+    revenue: dto.revenue !== null ? Number(dto.revenue) : 0,
+    budget: dto.budget !== null ? Number(dto.budget) : 0,
+    original_language: dto.original_language ?? '',
+    belongs_to_collection: dto.belongs_to_collection
+      ? {
+          id: dto.belongs_to_collection.id,
+          name: dto.belongs_to_collection.name ?? '',
+          poster_path: dto.belongs_to_collection.poster_path,
+          backdrop_path: dto.belongs_to_collection.backdrop_path,
+        }
+      : null,
+    keywords: {
+      keywords: dto.keywords.map((k) => ({ id: k.id, name: k.name })),
+    },
+    release_dates: dto.release_dates.length > 0 ? groupReleaseDates(dto.release_dates) : undefined,
+    external_ids: {
+      imdb_id: dto.imdb_id,
+      tvdb_id: dto.tvdb_id,
+      facebook_id: null,
+      instagram_id: null,
+      twitter_id: null,
+    },
   };
 }
 
 function detailToSeries(dto: DiscoveryDetailDto): TMDBTVShowDetails {
   const item = dto.item;
   const seasons = dto.seasons.map((s) => ({
-    id: 0,
-    name: `Season ${s.number}`,
-    overview: '',
-    poster_path: null,
+    id: s.number,
+    name: s.name ?? `Season ${s.number}`,
+    overview: s.overview ?? '',
+    poster_path: s.poster_path,
     season_number: s.number,
     episode_count: s.episode_count,
   }));
   const totalEpisodes = dto.seasons.reduce((sum, s) => sum + s.episode_count, 0);
-  // TODO(M9-6 ADR 0016): rich detail fields not yet in DiscoveryDetailDto —
-  //   vote_count, tagline, status, original_language, episode_run_time,
-  //   keywords, content_ratings, external_ids, genre names,
-  //   season poster_path, season overview, season id.
+  const genres =
+    dto.genres.length > 0
+      ? dto.genres.map((g) => ({ id: g.id, name: g.name ?? '' }))
+      : genresFromIds(item.genre_ids);
+  const runtimes =
+    dto.episode_run_time.length > 0
+      ? dto.episode_run_time
+      : dto.runtime !== null && dto.runtime > 0
+        ? [dto.runtime]
+        : [];
   return {
     id: item.tmdb_id ?? 0,
     name: item.title,
@@ -345,14 +390,30 @@ function detailToSeries(dto: DiscoveryDetailDto): TMDBTVShowDetails {
     vote_count: 0,
     first_air_date: item.release_date ?? '',
     overview: item.overview ?? '',
-    tagline: null,
-    genres: genresFromIds(item.genre_ids),
-    status: '',
-    original_language: '',
-    number_of_seasons: dto.seasons.length,
-    number_of_episodes: totalEpisodes,
-    episode_run_time: [],
+    tagline: dto.tagline,
+    genres,
+    status: dto.status ?? '',
+    original_language: dto.original_language ?? '',
+    number_of_seasons: dto.number_of_seasons ?? dto.seasons.length,
+    number_of_episodes: dto.number_of_episodes ?? totalEpisodes,
+    episode_run_time: runtimes,
     seasons,
+    keywords: {
+      results: dto.keywords.map((k) => ({ id: k.id, name: k.name })),
+    },
+    content_ratings: {
+      results: dto.content_ratings.map((r) => ({
+        iso_3166_1: r.country,
+        rating: r.rating,
+      })),
+    },
+    external_ids: {
+      imdb_id: dto.imdb_id,
+      tvdb_id: dto.tvdb_id,
+      facebook_id: null,
+      instagram_id: null,
+      twitter_id: null,
+    },
   };
 }
 
@@ -401,9 +462,7 @@ export async function getTrendingTV(): Promise<TMDBTVShow[]> {
 export const getPopularTVShows = getTrendingTV;
 
 /** Get movie details by TMDB id. */
-export async function getMovieDetails(
-  id: string | number,
-): Promise<TMDBMovieDetails | null> {
+export async function getMovieDetails(id: string | number): Promise<TMDBMovieDetails | null> {
   try {
     const dto = await get<DiscoveryDetailDto>(`/api/discovery/movie/${id}`);
     return detailToMovie(dto);
@@ -413,9 +472,7 @@ export async function getMovieDetails(
 }
 
 /** Get TV show details by TMDB id. */
-export async function getTVShowDetails(
-  id: string | number,
-): Promise<TMDBTVShowDetails | null> {
+export async function getTVShowDetails(id: string | number): Promise<TMDBTVShowDetails | null> {
   try {
     const dto = await get<DiscoveryDetailDto>(`/api/discovery/series/${id}`);
     return detailToSeries(dto);
@@ -424,24 +481,43 @@ export async function getTVShowDetails(
   }
 }
 
-/**
- * Get season details. No v2 endpoint yet — recovery TVEpisodeList renders
- * nothing when `seasonDetails` is null, so returning null is safe.
- * TODO(M9-6): wire to a real season endpoint when available.
- */
+/** Get season details by TMDB series id and season number (ADR 0016 §5). */
 export async function getSeasonDetails(
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  _tvId: string | number,
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  _seasonNumber: number,
+  tvId: string | number,
+  seasonNumber: number,
 ): Promise<TMDBSeasonDetails | null> {
-  return null;
+  const num = Number(tvId);
+  if (!Number.isFinite(num) || num <= 0 || !Number.isFinite(seasonNumber) || seasonNumber < 0) {
+    return null;
+  }
+  try {
+    const dto = await get<DiscoverySeasonDetailDto>(
+      `/api/discovery/series/${num}/season/${seasonNumber}`,
+    );
+    return {
+      id: dto.season_number,
+      name: dto.name ?? `Season ${dto.season_number}`,
+      overview: dto.overview ?? '',
+      poster_path: dto.poster_path,
+      season_number: dto.season_number,
+      episodes: dto.episodes.map((ep) => ({
+        id: ep.id ?? ep.episode_number,
+        name: ep.name,
+        overview: ep.overview ?? '',
+        still_path: ep.still_path,
+        air_date: ep.air_date ?? '',
+        episode_number: ep.episode_number,
+        season_number: ep.season_number,
+        vote_average: ep.vote_average ?? 0,
+      })),
+    };
+  } catch {
+    return null;
+  }
 }
 
 /** Get collection details by TMDB collection id. */
-export async function getCollectionDetails(
-  id: string | number,
-): Promise<TMDBCollection | null> {
+export async function getCollectionDetails(id: string | number): Promise<TMDBCollection | null> {
   try {
     const page = await get<DiscoveryPageDto>(`/api/discovery/collection/${id}`);
     return pageToCollection(page);
@@ -500,18 +576,15 @@ export async function getRecommendations(
 }
 
 /**
- * Resolve a TV route id to its TVDB-canonical identity.
- * No v2 endpoint yet; best-effort identity pass-through.
- * TODO(M9-6): wire to the real resolver when available.
+ * Resolve a TV route id (either TVDB canonical or legacy TMDB) via
+ * `GET /api/discovery/tv/resolve/:id` (ADR 0016 §4).
  */
-export async function resolveTvRoute(
-  id: string | number,
-): Promise<TvRouteResolution | null> {
+export async function resolveTvRoute(id: string | number): Promise<TvRouteResolution | null> {
   const num = Number(id);
-  if (!Number.isFinite(num)) return null;
-  return {
-    canonical_tvdb_id: num,
-    legacy_tmdb_id: num,
-    is_canonical_tv_route: true,
-  };
+  if (!Number.isFinite(num) || num <= 0) return null;
+  try {
+    return await get<TvResolutionDto>(`/api/discovery/tv/resolve/${num}`);
+  } catch {
+    return null;
+  }
 }

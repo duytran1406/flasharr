@@ -129,7 +129,43 @@ test.describe('03 · Embedded *arr Engine, Pure-Rust MediaProbe, Bazarr-Lite & I
 		await expect(severanceCard).toBeVisible();
 		await expect(severanceCard).toContainText('2/2');
 
-		// Switch to Movies tab and assert adopted Inception (2010) card renders
+		// Click into Severance TV detail page (`/tv/[tvdbId]`) from Library with zero 404s
+		const tvDetail404s: string[] = [];
+		const record404 = (res: { status: () => number; url: () => string }) => {
+			if (res.status() === 404) {
+				tvDetail404s.push(res.url());
+			}
+		};
+		page.on('response', record404);
+		await severanceCard.click();
+		await expect(page).toHaveURL(/\/tv\/\d+/);
+		await expect(page.locator('h1.detail-title')).toHaveText('Severance');
+		await expect(page.locator('.detail-sidebar').last()).toContainText(
+			'IN LIBRARY',
+		);
+		await expect(page.locator('.episodes-list')).toContainText('Episode 1');
+		await expect(page.locator('.episodes-list')).toContainText('Episode 2');
+		const filesAndSubsLink = page
+			.locator('.detail-sidebar')
+			.last()
+			.getByRole('link', { name: /Files & Subtitles/i });
+		await expect(filesAndSubsLink).toBeVisible();
+		await filesAndSubsLink.click();
+		await expect(page).toHaveURL(/\/library\/series\/\d+/);
+		await expect(page.locator('.hero-info h1')).toHaveText('Severance');
+
+		// Boundary / invalid /tv/:id parameter renders ErrorState cleanly with zero 404 requests
+		await page.goto(`${flasharrServer.baseURL}/tv/0`);
+		await waitForAppShellReady(page);
+		await expect(page.locator('body')).toContainText(
+			'Invalid series identifier.',
+		);
+		page.off('response', record404);
+		expect(tvDetail404s).toEqual([]);
+
+		// Return to Library and switch to Movies tab to assert adopted Inception (2010) card renders
+		await page.goto(`${flasharrServer.baseURL}/library`);
+		await waitForAppShellReady(page);
 		await page
 			.locator('.filter-bar .media-toggle button', { hasText: /^Movies$/i })
 			.click();

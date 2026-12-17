@@ -75,24 +75,31 @@
           <p class="detail-tagline">{tv.tagline}</p>
         {/if}
         <div class="detail-meta">
-          <span class="meta-year">{getYear(tv.first_air_date)}</span>
-          <span class="meta-divider">•</span>
-          <span class="meta-rating">
-            <span class="material-icons">star</span>
-            {tv.vote_average.toFixed(1)}
-          </span>
-          <span class="meta-divider">•</span>
+          {#if getYear(tv.first_air_date)}
+            <span class="meta-year">{getYear(tv.first_air_date)}</span>
+            <span class="meta-divider">•</span>
+          {/if}
+          {#if tv.vote_average > 0}
+            <span class="meta-rating">
+              <span class="material-icons">star</span>
+              {tv.vote_average.toFixed(1)}
+            </span>
+            <span class="meta-divider">•</span>
+          {/if}
           <span class="meta-runtime"
             >{tv.number_of_seasons}
             {tv.number_of_seasons === 1 ? 'Season' : 'Seasons'}</span
           >
-          <span class="meta-divider">•</span>
-          <span class="meta-genres"
-            >{tv.genres
-              .slice(0, 3)
-              .map((g) => g.name)
-              .join(' / ')}</span
-          >
+          {#if tv.genres.filter((g) => g.name).length > 0}
+            <span class="meta-divider">•</span>
+            <span class="meta-genres"
+              >{tv.genres
+                .filter((g) => g.name)
+                .slice(0, 3)
+                .map((g) => g.name)
+                .join(' / ')}</span
+            >
+          {/if}
         </div>
       {/if}
     </div>
