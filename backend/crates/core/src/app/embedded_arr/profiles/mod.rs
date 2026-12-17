@@ -7,9 +7,9 @@ mod judge;
 mod tests;
 
 pub use judge::{
-    evaluate_candidate, evaluate_candidate_with_runtime, pick_best_candidate,
-    pick_best_candidate_with_runtime, Blocklist, CandidateSelection, CandidateVerdict,
-    InstalledFile, JudgeReason, SelectedCandidate,
+    evaluate_candidate, evaluate_candidate_with_runtime, explain_candidate_verdict,
+    pick_best_candidate, pick_best_candidate_with_runtime, Blocklist, CandidateSelection,
+    CandidateVerdict, InstalledFile, JudgeReason, SelectedCandidate,
 };
 
 use std::fmt;
@@ -638,6 +638,26 @@ fn push_clean_group(groups: &mut Vec<String>, raw: &str) {
     }
 }
 
+/// One TRaSH Guides / user-defined custom format regex rule inside [`ProfileRules`] (ADR 0020 P0.3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomFormatRule {
+    /// Stable slug or TRaSH `trash_id`.
+    pub id: String,
+    /// Human-readable rule label (e.g. `"DV (WEBDL)"`, `"LQ (Release Title)"`, `"Anime BD Tier 01"`).
+    pub name: String,
+    /// Case-insensitive regular expression evaluated against the release title.
+    pub pattern: String,
+    /// When true, the rule matches only when `pattern` is absent.
+    #[serde(default)]
+    pub negate: bool,
+    /// When true, candidates failing this rule are hard-rejected.
+    #[serde(default)]
+    pub required: bool,
+    /// Score delta applied when matched (may be negative, e.g. `-10000` for unwanted groups).
+    #[serde(default)]
+    pub score: i32,
+}
+
 /// Quality profile rule set (`quality_profiles.rules_json`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProfileRules {
@@ -661,6 +681,8 @@ pub struct ProfileRules {
     pub min_upgrade_custom_score_delta: i32,
     #[serde(default, alias = "weights")]
     pub custom_weights: CustomFormatWeights,
+    #[serde(default)]
+    pub custom_formats: Vec<CustomFormatRule>,
     #[serde(default)]
     pub blocked_groups: Vec<String>,
     #[serde(default, alias = "min_mib_per_minute")]
@@ -724,6 +746,7 @@ impl ProfileRules {
                 hevc: 10,
                 atmos: 10,
             },
+            custom_formats: Vec::new(),
             blocked_groups: Vec::new(),
             min_mib_per_min: Some(1.5),
             max_mib_per_min: Some(800.0),
@@ -762,6 +785,7 @@ impl ProfileRules {
                 hevc: 15,
                 atmos: 20,
             },
+            custom_formats: Vec::new(),
             blocked_groups: Vec::new(),
             min_mib_per_min: Some(3.0),
             max_mib_per_min: Some(2000.0),
@@ -804,6 +828,7 @@ impl ProfileRules {
                 hevc: 10,
                 atmos: 15,
             },
+            custom_formats: Vec::new(),
             blocked_groups: Vec::new(),
             min_mib_per_min: Some(1.5),
             max_mib_per_min: Some(2000.0),
@@ -880,11 +905,45 @@ impl ProfileRules {
         quality_met && custom_met
     }
 
-    /// Computes custom format score for a release title under this profile's weights.
+    /// Computes custom format score for a release title under this profile's weights & regex rules.
     pub fn score_release_name(&self, release_name: &str) -> i32 {
         let parsed = smart_parse(release_name);
         let traits = ExtractedTraits::from_parsed(&parsed, None);
-        self.custom_weights.score_traits(&traits).0
+        let base = self.custom_weights.score_traits(&traits).0;
+        let (extra, _, _) = self.score_custom_rules(release_name);
+        base.saturating_add(extra)
+    }
+
+    /// Evaluates configured [`CustomFormatRule`] regex entries against `release_name`.
+    /// Returns `(score_sum, matched_breakdown, missing_required_names)`.
+    pub fn score_custom_rules(&self, release_name: &str) -> (i32, Vec<(String, i32)>, Vec<String>) {
+        let mut total: i32 = 0;
+        let mut matched = Vec::new();
+        let mut missing_required = Vec::new();
+        for rule in &self.custom_formats {
+            let trimmed = rule.pattern.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let Ok(re) = regex::RegexBuilder::new(trimmed)
+                .case_insensitive(true)
+                .size_limit(1 << 20)
+                .build()
+            else {
+                continue;
+            };
+            let raw_hit = re.is_match(release_name);
+            let effective_hit = if rule.negate { !raw_hit } else { raw_hit };
+            if effective_hit {
+                if rule.score != 0 {
+                    total = total.saturating_add(rule.score);
+                    matched.push((rule.name.clone(), rule.score));
+                }
+            } else if rule.required {
+                missing_required.push(rule.name.clone());
+            }
+        }
+        (total, matched, missing_required)
     }
 }
 

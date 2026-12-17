@@ -89,6 +89,12 @@ pub struct AppState {
     pub store: Option<flasharr_store::Store>,
     /// Embedded Radarr-lite / Sonarr-lite / Bazarr-lite SQLite catalog repository.
     pub embedded_library: Option<Arc<flasharr_store::SqliteEmbeddedLibraryRepo>>,
+    /// Embedded HTTP & BitTorrent download engine (`None` in minimal router tests).
+    pub engine: Option<Arc<flasharr_engine::Engine>>,
+    /// Instance secret key for scoped read-only HMAC feeds (`calendar.ics`).
+    pub secret_key: Option<flasharr_store::SecretKey>,
+    /// Resolved `FLASHARR_APPDATA_DIR` path for System Doctor SQLite mount inspection.
+    pub appdata_dir: Option<std::path::PathBuf>,
 }
 
 impl AppState {
@@ -117,6 +123,9 @@ impl AppState {
             log_buffer: Arc::clone(LogBuffer::global()),
             store: None,
             embedded_library: None,
+            engine: None,
+            secret_key: None,
+            appdata_dir: None,
         }
     }
 
@@ -285,6 +294,27 @@ impl AppState {
             self.store = Some(repo.store().clone());
         }
         self.embedded_library = Some(repo);
+        self
+    }
+
+    /// Attaches the embedded download engine for live seeding telemetry & Doctor checks.
+    #[must_use]
+    pub fn with_engine(mut self, engine: Arc<flasharr_engine::Engine>) -> Self {
+        self.engine = Some(engine);
+        self
+    }
+
+    /// Attaches the instance [`flasharr_store::SecretKey`] for scoped read-only feed HMACs.
+    #[must_use]
+    pub fn with_secret_key(mut self, key: flasharr_store::SecretKey) -> Self {
+        self.secret_key = Some(key);
+        self
+    }
+
+    /// Attaches `FLASHARR_APPDATA_DIR` for System Doctor filesystem checks.
+    #[must_use]
+    pub fn with_appdata_dir(mut self, dir: std::path::PathBuf) -> Self {
+        self.appdata_dir = Some(dir);
         self
     }
 

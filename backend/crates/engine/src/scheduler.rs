@@ -6,7 +6,7 @@
 //! later resume from their partial files (bug B-ACQ-11: the legacy engine
 //! started duplicate workers and ran more downloads than configured).
 
-use std::{collections::HashMap, path::PathBuf, sync::Arc};
+use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Instant};
 
 use flasharr_core::{
     domain::{event::Progress, CoreError},
@@ -16,19 +16,40 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
+    bt::ManagedTorrentHandle,
     client::Engine,
     job::Job,
     progress::Tracker,
     runner::{self, RunEnd},
 };
 
+/// Active post-completion BitTorrent seeding record retained after download completion.
+pub(crate) struct SeedingEntry {
+    pub job: Arc<Job>,
+    pub handle: ManagedTorrentHandle,
+    pub started_at: Instant,
+}
+
+impl std::fmt::Debug for SeedingEntry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SeedingEntry")
+            .field("folder", &self.job.folder)
+            .field("started_at", &self.started_at)
+            .finish()
+    }
+}
+
 /// Every job the engine knows, by acquisition id.
 #[derive(Debug)]
 pub(crate) struct Inner {
     pub root: PathBuf,
     pub max_concurrent: usize,
+    pub seed_ratio_limit: f64,
+    pub seed_time_minutes: u32,
+    pub cleanup_staging_on_seed_stop: bool,
     next_seq: u64,
     pub jobs: HashMap<String, Entry>,
+    pub seeding: HashMap<String, SeedingEntry>,
 }
 
 #[derive(Debug)]
@@ -79,8 +100,12 @@ impl Inner {
         Self {
             root,
             max_concurrent: max_concurrent.max(1),
+            seed_ratio_limit: 1.0,
+            seed_time_minutes: 0,
+            cleanup_staging_on_seed_stop: true,
             next_seq: 0,
             jobs: HashMap::new(),
+            seeding: HashMap::new(),
         }
     }
 

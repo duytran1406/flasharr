@@ -182,6 +182,12 @@ impl Bt {
         (stats.progress_bytes, stats.total_bytes)
     }
 
+    /// Uploaded bytes and selected payload size for post-completion seeding goals.
+    pub fn seed_stats_of(&self, handle: &ManagedTorrentHandle) -> (u64, u64) {
+        let stats = handle.stats();
+        (stats.uploaded_bytes, stats.total_bytes)
+    }
+
     /// Queries an active `ManagedTorrent` directly by its session ID without
     /// invoking `add_torrent`.
     pub fn handle_by_id(&self, id: usize) -> Option<ManagedTorrentHandle> {

@@ -11,6 +11,7 @@
 //!   "this way cannot work now, try another", `Auth` means credentials are wrong.
 //! - Messages never contain secrets.
 
+pub mod alerts;
 pub mod api_key;
 pub mod cache;
 pub mod catalog;
@@ -27,6 +28,7 @@ pub mod search;
 pub mod secrets;
 pub mod subtitles;
 
+pub use alerts::{AlertEvent, AlertKind, AlertNotifier, AlertTriggers, ALERT_NOTIFIER_EXTENSION};
 pub use api_key::{key_from_env, KeySource, Keyed, ProcessKeyProvider};
 pub use cache::{CacheChecker, CacheStatus};
 pub use catalog::{CatalogHit, CatalogIndex, CatalogItem, CatalogQuery};
@@ -47,7 +49,7 @@ pub use library::{
 };
 pub use metadata::{
     DiscoverQuery, EpisodeInfo, MediaDetails, MediaSummary, MetadataProvider, Page, PageHeader,
-    SeasonDetails, SeasonInfo,
+    SeasonDetails, SeasonInfo, TrailerVideo,
 };
 pub use metadata_cache::MetadataCache;
 pub use repos::{

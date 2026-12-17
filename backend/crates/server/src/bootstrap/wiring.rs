@@ -23,7 +23,7 @@ use flasharr_core::{
         import::Placement,
         plugins::{HealthMonitor, PluginDescriptor, PluginService, PluginServiceParts},
         registry::Registry,
-        settings::{LibrarySettings, SettingsSection, SettingsService},
+        settings::{LibrarySettings, OutsideListsSettings, SettingsSection, SettingsService},
     },
     domain::{
         event::DomainEvent,
@@ -192,6 +192,18 @@ impl MetadataProvider for RegistryMetadataBridge {
         Err(last_err
             .unwrap_or_else(|| CoreError::unavailable("No metadata provider is configured.")))
     }
+
+    async fn trailer(
+        &self,
+        media: &MediaRef,
+    ) -> Result<Option<flasharr_core::ports::TrailerVideo>, CoreError> {
+        for provider in self.providers() {
+            if let Ok(Some(video)) = provider.trailer(media).await {
+                return Ok(Some(video));
+            }
+        }
+        Ok(None)
+    }
 }
 
 fn build_embedded_libraries(
@@ -324,16 +336,17 @@ pub async fn build(config: &ServerConfig) -> Result<App, CoreError> {
         Arc::clone(&direct_http),
     )
     .await?;
+    engine.set_acquisitions(Arc::clone(&acq_repo));
     let built_in_managers = embedded.managers();
     let acquisitions = start_acquisitions(
         &supervisor,
         Arc::clone(&acq_repo),
         &services,
-        engine,
+        Arc::clone(&engine),
         built_in_managers.clone(),
         direct_http,
     );
-    let auth = Arc::new(build_auth(&store, key));
+    let auth = Arc::new(build_auth(&store, key.clone()));
     let client_options = ClientOptions {
         trusted_proxies: config.trusted_proxies.clone(),
         cookie_secure: config.cookie_secure,
@@ -358,6 +371,9 @@ pub async fn build(config: &ServerConfig) -> Result<App, CoreError> {
             catalog_index: Arc::clone(&catalog.index),
             services: Arc::clone(&services),
             subtitles: Arc::clone(&subtitles),
+            managers: built_in_managers.clone(),
+            store: store.clone(),
+            secret_key: key.clone(),
         },
     );
     auto_bridge.bind(&scheduler);
@@ -370,6 +386,9 @@ pub async fn build(config: &ServerConfig) -> Result<App, CoreError> {
         .with_proxy_auth(config.proxy_auth.clone())
         .with_store(store)
         .with_embedded_library(Arc::clone(&embedded.repo))
+        .with_engine(engine)
+        .with_secret_key(key)
+        .with_appdata_dir(config.data_dir.clone())
         .with_subtitles(subtitles)
         .with_acquisitions(acquisitions)
         .with_catalog(catalog)
@@ -494,7 +513,8 @@ async fn config_services_with_episode_library(
         Arc::clone(&bus),
     )
     .with_section::<DownloadSettings>()
-    .with_section::<LibrarySettings>();
+    .with_section::<LibrarySettings>()
+    .with_section::<OutsideListsSettings>();
     let metadata_cache: Arc<dyn flasharr_core::ports::MetadataCache> =
         Arc::new(SqliteMetadataCache::new(store));
     let registry = Arc::new(Registry::new(
@@ -686,6 +706,7 @@ fn plugin_descriptors(
     descriptors.extend(flasharr_providers::trackers_general::descriptors());
     descriptors.extend(flasharr_providers::subtitles::descriptors());
     descriptors.extend(flasharr_providers::mediaserver::descriptors());
+    descriptors.extend(flasharr_providers::alerts::descriptors());
     if demo_plugin {
         descriptors.push(demo_plugin::descriptor());
     }

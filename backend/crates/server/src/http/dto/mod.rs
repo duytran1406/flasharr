@@ -15,10 +15,12 @@ pub mod library_admin;
 pub mod library_config;
 pub mod library_migrate;
 pub mod library_write;
+pub mod p0_features;
 pub mod plugins;
 pub mod searches;
 pub mod settings;
 pub mod subtitles;
+pub mod system_doctor;
 pub mod system_logs;
 
 use serde::{Deserialize, Serialize};

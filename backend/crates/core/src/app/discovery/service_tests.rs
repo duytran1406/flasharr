@@ -127,9 +127,8 @@ async fn discover_with_filter_passes_query_to_provider() {
         list: "popular".into(),
         genre_ids: vec![28],
         year: Some(2020),
-        query: None,
-        source_id: None,
         page: 1,
+        ..DiscoverQuery::default()
     };
     let _ = svc.discover(&query).await.unwrap();
     let recorded = metadata.discover_calls.last().unwrap();

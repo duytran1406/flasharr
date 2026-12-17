@@ -22,10 +22,12 @@
 //!   credentials, tokens, emails or session ids; one live test marked
 //!   `#[ignore]` that reads credentials from the environment.
 
+pub mod alerts;
 pub mod arr_migrate;
 pub mod common;
 pub mod fshare;
 pub mod http_host;
+pub mod lists;
 pub mod mediaserver;
 pub mod prowlarr;
 pub mod stremio;
@@ -35,4 +37,5 @@ pub mod torbox;
 pub mod torznab;
 pub mod trackers_anime;
 pub mod trackers_general;
+pub mod trash_guides;
 pub mod tvdb;

@@ -6,7 +6,10 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 
 use super::{ExtractedTraits, ProfileRules, QualityRung, SourceTier};
-use crate::domain::release::{smart_parse, ReleaseCandidate};
+use crate::domain::{
+    release::{smart_parse, ReleaseCandidate},
+    search::{ReleaseVerdict, TraitScore},
+};
 
 /// Summary of an existing on-disk file for upgrade & cutoff evaluation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -28,8 +31,7 @@ impl InstalledFile {
     pub fn from_release_name(name: &str, profile: &ProfileRules) -> Option<Self> {
         let parsed = smart_parse(name);
         let quality = QualityRung::from_parsed(&parsed, None)?;
-        let traits = ExtractedTraits::from_parsed(&parsed, None);
-        let (custom_format_score, _) = profile.custom_weights.score_traits(&traits);
+        let custom_format_score = profile.score_release_name(name);
         Some(Self {
             quality,
             custom_format_score,
@@ -116,6 +118,9 @@ pub enum JudgeReason {
     BelowMinCustomScore {
         score: i32,
         min_required: i32,
+    },
+    RequiredCustomFormatMissing {
+        format: String,
     },
     RuntimeSizeTooSmall {
         detail: String,
@@ -284,7 +289,15 @@ pub fn evaluate_candidate_with_runtime(
     let parsed = smart_parse(&candidate.release.name);
     let traits = ExtractedTraits::from_parsed(&parsed, Some(&candidate.release));
     let quality_opt = QualityRung::from_parsed(&parsed, Some(&candidate.release));
-    let (custom_score, matched_formats) = profile.custom_weights.score_traits(&traits);
+    let (base_custom_score, base_matched) = profile.custom_weights.score_traits(&traits);
+    let (rule_custom_score, rule_matched, missing_required) =
+        profile.score_custom_rules(&candidate.release.name);
+    let custom_score = base_custom_score.saturating_add(rule_custom_score);
+    let mut matched_formats: Vec<(String, i32)> = base_matched
+        .into_iter()
+        .map(|(k, pts)| (k.to_owned(), pts))
+        .collect();
+    matched_formats.extend(rule_matched);
 
     let hard_rejections = collect_hard_rejections(
         candidate,
@@ -292,7 +305,7 @@ pub fn evaluate_candidate_with_runtime(
         blocklist,
         &traits,
         quality_opt,
-        custom_score,
+        (custom_score, &missing_required),
         runtime_minutes,
     );
     if !hard_rejections.is_empty() {
@@ -347,7 +360,7 @@ fn collect_hard_rejections(
     blocklist: &Blocklist,
     traits: &ExtractedTraits,
     quality_opt: Option<QualityRung>,
-    custom_score: i32,
+    (custom_score, missing_required): (i32, &[String]),
     runtime_minutes: Option<u32>,
 ) -> Vec<JudgeReason> {
     let mut rejections = Vec::new();
@@ -364,6 +377,11 @@ fn collect_hard_rejections(
                 group: group.clone(),
             });
         }
+    }
+    for missing in missing_required {
+        rejections.push(JudgeReason::RequiredCustomFormatMissing {
+            format: missing.clone(),
+        });
     }
     match quality_opt {
         None => rejections.push(JudgeReason::UnknownQuality),
@@ -504,7 +522,7 @@ fn build_passing_verdict(
     quality: QualityRung,
     rung_index: usize,
     custom_format_score: i32,
-    matched_formats: &[(&'static str, i32)],
+    matched_formats: &[(String, i32)],
     upgrade_reasons: Vec<JudgeReason>,
 ) -> CandidateVerdict {
     let source_tier = SourceTier::from_candidate(candidate);
@@ -519,10 +537,10 @@ fn build_passing_verdict(
         rung_index,
         points: quality_points,
     });
-    for &(name, pts) in matched_formats {
+    for (name, pts) in matched_formats {
         reasons.push(JudgeReason::CustomFormatMatched {
-            format: name.to_owned(),
-            points: pts,
+            format: name.clone(),
+            points: *pts,
         });
     }
     reasons.push(JudgeReason::SourceTierPreference {
@@ -680,5 +698,146 @@ fn candidate_rank_key(
             candidate.seeders.unwrap_or(0),
         ),
         CandidateVerdict::Rejected { .. } => (false, i64::MIN, SourceTier::NativeTorrent, 0, 0, 0),
+    }
+}
+
+/// Evaluates `candidate` against `profile` and `blocklist` and formats a UI-ready
+/// [`ReleaseVerdict`] ("Why Chosen / Why Rejected" — ADR 0020 P0.3).
+pub fn explain_candidate_verdict(
+    candidate: &ReleaseCandidate,
+    current_installed: Option<&InstalledFile>,
+    profile: &ProfileRules,
+    blocklist: &Blocklist,
+    runtime_minutes: Option<u32>,
+) -> ReleaseVerdict {
+    let parsed = smart_parse(&candidate.release.name);
+    let detected_rung =
+        QualityRung::from_parsed(&parsed, Some(&candidate.release)).map(|q| q.as_str().to_owned());
+    let source_tier = SourceTier::from_candidate(candidate);
+    let verdict = evaluate_candidate_with_runtime(
+        candidate,
+        current_installed,
+        profile,
+        blocklist,
+        runtime_minutes,
+    );
+
+    let mut matched_traits = Vec::new();
+    let mut rejection_reasons = Vec::new();
+    for reason in verdict.reasons() {
+        match reason {
+            JudgeReason::QualityRungAccepted {
+                quality, points, ..
+            } => {
+                matched_traits.push(TraitScore {
+                    label: quality.as_str().to_owned(),
+                    points: *points,
+                });
+            }
+            JudgeReason::CustomFormatMatched { format, points } => {
+                matched_traits.push(TraitScore {
+                    label: humanize_format_label(format),
+                    points: *points,
+                });
+            }
+            JudgeReason::SourceTierPreference { tier, points } if *points != 0 => {
+                matched_traits.push(TraitScore {
+                    label: humanize_tier_label(*tier),
+                    points: *points,
+                });
+            }
+            JudgeReason::Blocklisted { matched_key } => {
+                rejection_reasons.push(format!("Blocklisted ({matched_key})"));
+            }
+            JudgeReason::BlockedGroup { group } => {
+                rejection_reasons.push(format!("Blocked release group: {group}"));
+            }
+            JudgeReason::RequiredCustomFormatMissing { format } => {
+                rejection_reasons.push(format!("Missing required format: {format}"));
+            }
+            JudgeReason::UnknownQuality => {
+                rejection_reasons.push("Unrecognized resolution/source quality".to_owned());
+            }
+            JudgeReason::DisallowedQuality { quality } => {
+                rejection_reasons.push(format!("Quality {quality} not allowed by profile"));
+            }
+            JudgeReason::BelowMinCustomScore {
+                score,
+                min_required,
+            } => {
+                rejection_reasons
+                    .push(format!("Custom score {score} below minimum {min_required}"));
+            }
+            JudgeReason::RuntimeSizeTooSmall { detail } => {
+                rejection_reasons.push(format!("Size below bitrate floor ({detail})"));
+            }
+            JudgeReason::RuntimeSizeTooLarge { detail } => {
+                rejection_reasons.push(format!("Size exceeds bitrate ceiling ({detail})"));
+            }
+            JudgeReason::UpgradesDisabled => {
+                rejection_reasons.push("Quality upgrades disabled in profile".to_owned());
+            }
+            JudgeReason::CutoffAlreadyMet {
+                current_quality, ..
+            } => {
+                rejection_reasons.push(format!("Cutoff already met ({current_quality})"));
+            }
+            JudgeReason::UpgradeDropsQuality { current, candidate } => {
+                rejection_reasons.push(format!(
+                    "Would downgrade quality ({current} -> {candidate})"
+                ));
+            }
+            JudgeReason::UpgradeInsufficientCustomScore {
+                current_score,
+                candidate_score,
+                min_delta,
+            } => {
+                rejection_reasons.push(format!(
+                    "Score gain +{} below required +{min_delta} (current {current_score})",
+                    candidate_score - current_score
+                ));
+            }
+            _ => {}
+        }
+    }
+
+    let total_score = verdict
+        .total_score()
+        .and_then(|s| i32::try_from(s).ok())
+        .unwrap_or_else(|| profile.score_release_name(&candidate.release.name));
+
+    ReleaseVerdict {
+        accepted: verdict.is_passing(),
+        total_score,
+        quality_rung: verdict
+            .quality()
+            .map(|q| q.as_str().to_owned())
+            .or(detected_rung),
+        source_tier: source_tier.as_str().to_owned(),
+        matched_traits,
+        rejection_reasons,
+    }
+}
+
+fn humanize_format_label(raw: &str) -> String {
+    match raw {
+        "viet_dub" => "VietDub".to_owned(),
+        "viet_sub" => "VietSub".to_owned(),
+        "dolby_vision" => "Dolby Vision".to_owned(),
+        "hdr10_plus" => "HDR10+".to_owned(),
+        "hdr" => "HDR".to_owned(),
+        "av1" => "AV1".to_owned(),
+        "hevc" => "HEVC".to_owned(),
+        "atmos" => "Atmos".to_owned(),
+        other => other.to_owned(),
+    }
+}
+
+fn humanize_tier_label(tier: SourceTier) -> String {
+    match tier {
+        SourceTier::FshareVip => "Fshare VIP".to_owned(),
+        SourceTier::CachedDebrid => "Cached Debrid".to_owned(),
+        SourceTier::DirectHttp => "Direct HTTP".to_owned(),
+        SourceTier::NativeTorrent => "BitTorrent".to_owned(),
     }
 }

@@ -13,6 +13,7 @@
 use indexmap::IndexMap;
 
 use crate::{
+    app::embedded_arr::profiles::{explain_candidate_verdict, Blocklist, ProfileRules, SourceTier},
     domain::{
         ids::{CandidateId, SourceId},
         media::Target,
@@ -166,6 +167,18 @@ impl CandidateGroup {
         } else {
             CacheState::Unknown
         };
+        let best_offer = self
+            .candidates
+            .iter()
+            .max_by_key(|cand| SourceTier::from_candidate(cand))
+            .unwrap_or(lead);
+        let verdict = Some(explain_candidate_verdict(
+            best_offer,
+            None,
+            &ProfileRules::vietnamese_vip_preferred(),
+            &Blocklist::default(),
+            None,
+        ));
         Some(SearchRow {
             id: lead.id.clone(),
             name: lead.release.name.clone(),
@@ -184,6 +197,7 @@ impl CandidateGroup {
                 .iter()
                 .map(|candidate| candidate.source.to_string())
                 .collect(),
+            verdict,
         })
     }
 }

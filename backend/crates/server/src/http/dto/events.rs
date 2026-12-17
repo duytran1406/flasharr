@@ -8,7 +8,7 @@ use flasharr_core::domain::{
     event::{DomainEvent, Progress},
     ids::CandidateId,
     release::{CacheState, Coverage},
-    search::SearchRow,
+    search::{ReleaseVerdict, SearchRow, TraitScore},
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -121,6 +121,50 @@ impl From<&CacheState> for CacheStateDto {
     }
 }
 
+/// One matched trait / custom-format point contribution in an explainable verdict.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TraitScoreDto {
+    pub label: String,
+    #[ts(type = "number")]
+    pub points: i32,
+}
+
+impl From<&TraitScore> for TraitScoreDto {
+    fn from(score: &TraitScore) -> Self {
+        Self {
+            label: score.label.clone(),
+            points: score.points,
+        }
+    }
+}
+
+/// Explainable release verdict ("Why Chosen / Why Rejected" — ADR 0020 P0.3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ReleaseVerdictDto {
+    pub accepted: bool,
+    #[ts(type = "number")]
+    pub total_score: i32,
+    pub quality_rung: Option<String>,
+    pub source_tier: String,
+    pub matched_traits: Vec<TraitScoreDto>,
+    pub rejection_reasons: Vec<String>,
+}
+
+impl From<&ReleaseVerdict> for ReleaseVerdictDto {
+    fn from(v: &ReleaseVerdict) -> Self {
+        Self {
+            accepted: v.accepted,
+            total_score: v.total_score,
+            quality_rung: v.quality_rung.clone(),
+            source_tier: v.source_tier.clone(),
+            matched_traits: v.matched_traits.iter().map(TraitScoreDto::from).collect(),
+            rejection_reasons: v.rejection_reasons.clone(),
+        }
+    }
+}
+
 /// One release in the result list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -137,6 +181,9 @@ pub struct SearchRowDto {
     pub cache: CacheStateDto,
     pub candidates: Vec<String>,
     pub sources: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub verdict: Option<ReleaseVerdictDto>,
 }
 
 impl From<&SearchRow> for SearchRowDto {
@@ -151,6 +198,7 @@ impl From<&SearchRow> for SearchRowDto {
             cache: (&row.cache).into(),
             candidates: row.candidates.iter().map(ToString::to_string).collect(),
             sources: row.sources.clone(),
+            verdict: row.verdict.as_ref().map(ReleaseVerdictDto::from),
         }
     }
 }

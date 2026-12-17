@@ -11,6 +11,24 @@ use super::{
     release::{CacheState, Coverage},
 };
 
+/// One matched trait / custom-format point contribution in an explainable verdict.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TraitScore {
+    pub label: String,
+    pub points: i32,
+}
+
+/// Explainable release verdict ("Why Chosen / Why Rejected" — ADR 0020 P0.3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReleaseVerdict {
+    pub accepted: bool,
+    pub total_score: i32,
+    pub quality_rung: Option<String>,
+    pub source_tier: String,
+    pub matched_traits: Vec<TraitScore>,
+    pub rejection_reasons: Vec<String>,
+}
+
 /// One release in the result list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SearchRow {
@@ -32,4 +50,7 @@ pub struct SearchRow {
     pub candidates: Vec<CandidateId>,
     /// The source ids that offer this release.
     pub sources: Vec<String>,
+    /// Structured explainable verdict breakdown (quality rung, traits, source tier, rejections).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verdict: Option<ReleaseVerdict>,
 }

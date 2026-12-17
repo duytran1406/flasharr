@@ -117,11 +117,8 @@ impl DiscoveryService {
         let query = DiscoverQuery {
             kind,
             list: "trending".into(),
-            genre_ids: Vec::new(),
-            year: None,
-            query: None,
-            source_id: None,
             page,
+            ..DiscoverQuery::default()
         };
         self.discover(&query).await
     }
@@ -135,11 +132,8 @@ impl DiscoveryService {
         let query = DiscoverQuery {
             kind,
             list: "popular".into(),
-            genre_ids: Vec::new(),
-            year: None,
-            query: None,
-            source_id: None,
             page,
+            ..DiscoverQuery::default()
         };
         self.discover(&query).await
     }
@@ -160,11 +154,9 @@ impl DiscoveryService {
         let query = DiscoverQuery {
             kind,
             list: "search".into(),
-            genre_ids: Vec::new(),
-            year: None,
             query: Some(text.to_owned()),
-            source_id: None,
             page,
+            ..DiscoverQuery::default()
         };
         self.discover(&query).await
     }
@@ -227,11 +219,10 @@ impl DiscoveryService {
         let query = DiscoverQuery {
             kind: media.kind,
             list: "similar".into(),
-            genre_ids: Vec::new(),
             year: media.year,
-            query: None,
             source_id: media.ids.tmdb,
             page,
+            ..DiscoverQuery::default()
         };
         self.discover(&query).await
     }
@@ -340,13 +331,30 @@ impl DiscoveryService {
         let query = DiscoverQuery {
             kind: MediaKind::Movie,
             list: "collection".into(),
-            genre_ids: Vec::new(),
-            year: None,
-            query: None,
             source_id: Some(tmdb_id),
             page: 1,
+            ..DiscoverQuery::default()
         };
         self.discover(&query).await
+    }
+
+    /// Best official YouTube trailer/teaser for `media` from configured providers (ADR 0020).
+    pub async fn trailer(
+        &self,
+        media: &MediaRef,
+    ) -> Result<Option<crate::ports::TrailerVideo>, CoreError> {
+        let mut last_error = None;
+        for provider in &self.metadata_providers() {
+            match provider.trailer(media).await {
+                Ok(Some(video)) => return Ok(Some(video)),
+                Ok(None) => {}
+                Err(err) => last_error = Some(err),
+            }
+        }
+        if let Some(err) = last_error {
+            return Err(err);
+        }
+        Ok(None)
     }
 
     /// Calendar entries from both Sonarr and Radarr, merged and sorted.

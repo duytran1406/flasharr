@@ -152,11 +152,7 @@ async fn discover_is_unavailable_not_an_empty_list() {
     let query = flasharr_core::ports::DiscoverQuery {
         kind: MediaKind::Series,
         list: "trending".to_owned(),
-        genre_ids: vec![],
-        year: None,
-        query: None,
-        source_id: None,
-        page: 1,
+        ..flasharr_core::ports::DiscoverQuery::default()
     };
     let error = provider.discover(&query).await.unwrap_err();
     assert_eq!(error.class(), &ErrorClass::Unavailable);

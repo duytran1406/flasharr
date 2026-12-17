@@ -140,11 +140,10 @@ impl<'a> FolderMetadataResolver<'a> {
         let query = DiscoverQuery {
             kind,
             list: "search".to_owned(),
-            genre_ids: Vec::new(),
             year,
             query: Some(title.to_owned()),
-            source_id: None,
             page: 1,
+            ..DiscoverQuery::default()
         };
 
         let mut hard_error: Option<CoreError> = None;

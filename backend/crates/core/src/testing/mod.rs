@@ -6,6 +6,7 @@
 //! (compare-and-set, refusals, expiry) so app services can be tested against them.
 
 mod acquisitions;
+mod alerts;
 mod auth;
 mod catalog;
 mod client;
@@ -20,6 +21,7 @@ mod stores;
 pub use acquisitions::{
     default_locator_key, filter_matches, InMemoryAcquisitionRepo, ListPosition,
 };
+pub use alerts::FakeAlertNotifier;
 pub use auth::{InMemorySessionRepo, InMemoryUserRepo};
 pub use catalog::InMemoryCatalogIndex;
 pub use client::FakeDownloadClient;

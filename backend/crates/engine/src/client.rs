@@ -8,10 +8,13 @@ use std::{
 
 use async_trait::async_trait;
 use flasharr_core::{
-    domain::{ids::ClientId, CoreError},
+    domain::{
+        ids::{AcquisitionId, ClientId},
+        CoreError,
+    },
     ports::{
-        ClientCommand, ClientEvent, ClientEventStream, ClientItem, ClientJob, ClientRef,
-        DownloadClient, JobPayload,
+        AcquisitionRepo, ClientCommand, ClientEvent, ClientEventStream, ClientItem, ClientJob,
+        ClientRef, DownloadClient, JobPayload,
     },
 };
 use tokio::{fs, sync::broadcast};
@@ -23,9 +26,21 @@ use crate::{
     progress::PROGRESS_INTERVAL,
     retry::{self, Action},
     runner::{ResolverLookup, RunContext},
-    scheduler::{EntryState, Inner, StopReason},
+    scheduler::{EntryState, Inner, SeedingEntry, StopReason},
     settings::DownloadSettings,
 };
+
+/// Live snapshot of an active post-completion seeding torrent (ADR 0020 P0.1).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SeedingStatus {
+    pub acquisition_id: String,
+    pub uploaded_bytes: u64,
+    pub total_bytes: u64,
+    pub ratio: f64,
+    pub elapsed_secs: u64,
+    pub ratio_goal: f64,
+    pub time_goal_minutes: u32,
+}
 
 /// The user agent of the legacy engine (`specs/acquisition.md` rule 19).
 pub const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
@@ -61,7 +76,7 @@ impl Default for EngineConfig {
     }
 }
 
-/// The internal HTTP download engine.
+/// The internal HTTP & BitTorrent download engine.
 pub struct Engine {
     pub(crate) id: ClientId,
     pub(crate) run: Arc<RunContext>,
@@ -69,6 +84,7 @@ pub struct Engine {
     progress_interval: Duration,
     limiter: Arc<SpeedLimiter>,
     events: broadcast::Sender<ClientEvent>,
+    acquisitions: Mutex<Option<Arc<dyn AcquisitionRepo>>>,
     state: Mutex<Inner>,
 }
 
@@ -109,6 +125,7 @@ impl Engine {
             progress_interval: config.progress_interval,
             limiter,
             events,
+            acquisitions: Mutex::new(None),
             state: Mutex::new(Inner::new(
                 PathBuf::from(defaults.download_root),
                 defaults.max_concurrent as usize,
@@ -127,6 +144,9 @@ impl Engine {
         let mut inner = self.lock();
         inner.root = PathBuf::from(settings.download_root.trim());
         inner.max_concurrent = (settings.max_concurrent as usize).max(1);
+        inner.seed_ratio_limit = settings.seed_ratio_limit.max(0.0);
+        inner.seed_time_minutes = settings.seed_time_minutes;
+        inner.cleanup_staging_on_seed_stop = settings.cleanup_staging_on_seed_stop;
         *self
             .run
             .workers
@@ -141,16 +161,95 @@ impl Engine {
         &self.run.bt
     }
 
-    /// Samples every running job once per interval and publishes progress that
-    /// changed. One ticker serves every subscriber (bug B-RT-05).
+    /// Installs the [`AcquisitionRepo`] handle so post-seed cleanup verifies library placement.
+    pub fn set_acquisitions(&self, repo: Arc<dyn AcquisitionRepo>) {
+        *self
+            .acquisitions
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(repo);
+    }
+
+    /// Snapshot of currently seeding completed BitTorrent jobs.
+    pub fn seeding_snapshot(&self) -> Vec<SeedingStatus> {
+        let Some(bt) = self.run.bt() else {
+            return Vec::new();
+        };
+        let now = Instant::now();
+        let inner = self.lock();
+        let ratio_goal = inner.seed_ratio_limit;
+        let time_goal_minutes = inner.seed_time_minutes;
+        inner
+            .seeding
+            .iter()
+            .map(|(acq_id, entry)| {
+                let (uploaded_bytes, total_bytes) = bt.seed_stats_of(&entry.handle);
+                let ratio = if total_bytes > 0 {
+                    uploaded_bytes as f64 / total_bytes as f64
+                } else {
+                    0.0
+                };
+                SeedingStatus {
+                    acquisition_id: acq_id.clone(),
+                    uploaded_bytes,
+                    total_bytes,
+                    ratio,
+                    elapsed_secs: now.saturating_duration_since(entry.started_at).as_secs(),
+                    ratio_goal,
+                    time_goal_minutes,
+                }
+            })
+            .collect()
+    }
+
+    /// Samples every running job once per interval, reaps completed BitTorrent seeders
+    /// whose ratio or duration goal is satisfied, and publishes progress changes.
     pub async fn run_ticker(self: Arc<Self>, cancel: CancellationToken) {
         let mut ticker = tokio::time::interval(self.progress_interval);
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             tokio::select! {
                 () = cancel.cancelled() => return,
-                _ = ticker.tick() => self.tick(Instant::now()),
+                _ = ticker.tick() => {
+                    let now = Instant::now();
+                    self.tick(now);
+                    self.reap_seeding(now).await;
+                }
             }
+        }
+    }
+
+    /// Stops and cleans up any seeding torrents that have reached their configured
+    /// `seed_ratio_limit` or `seed_time_minutes` goal (ADR 0020 P0.1).
+    pub async fn reap_seeding(&self, now: Instant) {
+        let Some(bt) = self.run.bt() else {
+            return;
+        };
+        let (finished, cleanup_staging) = {
+            let mut inner = self.lock();
+            let ratio_goal = inner.seed_ratio_limit;
+            let time_goal = inner.seed_time_minutes;
+            let cleanup = inner.cleanup_staging_on_seed_stop;
+            let completed_keys: Vec<String> = inner
+                .seeding
+                .iter()
+                .filter_map(|(key, entry)| {
+                    let (uploaded, total) = bt.seed_stats_of(&entry.handle);
+                    let elapsed = now.saturating_duration_since(entry.started_at);
+                    seeding_goal_met(uploaded, total, elapsed, ratio_goal, time_goal)
+                        .then(|| key.clone())
+                })
+                .collect();
+            let mut removed = Vec::with_capacity(completed_keys.len());
+            for key in completed_keys {
+                if let Some(entry) = inner.seeding.remove(&key) {
+                    removed.push((key, entry));
+                }
+            }
+            (removed, cleanup)
+        };
+        for (key, entry) in finished {
+            self.finalize_torrent_cleanup(&bt, &key, &entry.job, cleanup_staging)
+                .await;
         }
     }
 
@@ -186,6 +285,26 @@ impl Engine {
     }
 
     async fn remove(&self, key: &str, delete_files: bool) -> Result<(), CoreError> {
+        // If this job was already promoted into post-completion seeding and a caller
+        // now explicitly removes it (`delete_files = true`), stop seeding immediately.
+        let promoted_seeder = {
+            let mut inner = self.lock();
+            if !inner.jobs.contains_key(key) {
+                inner.seeding.remove(key)
+            } else {
+                None
+            }
+        };
+        if let Some(seeder) = promoted_seeder {
+            if let Some(bt) = self.run.bt() {
+                let folder = seeder.job.folder.display().to_string();
+                bt.remove_job(&seeder.job.payload, &folder, delete_files)
+                    .await;
+            }
+            remove_files(&seeder.job, delete_files).await;
+            return Ok(());
+        }
+
         let handle = {
             let mut inner = self.lock();
             let entry = inner.jobs.get_mut(key).ok_or_else(|| not_found(key))?;
@@ -203,21 +322,77 @@ impl Engine {
         if let Some(handle) = handle {
             let _ = handle.await;
         }
-        let job = {
+        let (job, seed_ratio_limit, seed_time_minutes, cleanup_staging) = {
             let mut inner = self.lock();
             let entry = inner.jobs.remove(key).ok_or_else(|| not_found(key))?;
+            let ratio = inner.seed_ratio_limit;
+            let mins = inner.seed_time_minutes;
+            let cleanup = inner.cleanup_staging_on_seed_stop;
             self.pump(&mut inner);
-            entry.job
+            (entry.job, ratio, mins, cleanup)
         };
         if matches!(job.payload, JobPayload::Torrent(_)) {
             if let Some(bt) = self.run.bt() {
                 let folder = job.folder.display().to_string();
-                bt.remove_job(&job.payload, &folder, delete_files).await;
+                if delete_files {
+                    bt.remove_job(&job.payload, &folder, true).await;
+                    remove_files(&job, true).await;
+                } else if (seed_ratio_limit > 0.0 || seed_time_minutes > 0)
+                    && bt.handle(&job.payload, &folder).is_some()
+                {
+                    if let Some(bt_handle) = bt.handle(&job.payload, &folder) {
+                        self.lock().seeding.insert(
+                            key.to_owned(),
+                            SeedingEntry {
+                                job: Arc::clone(&job),
+                                handle: bt_handle,
+                                started_at: Instant::now(),
+                            },
+                        );
+                    }
+                } else {
+                    self.finalize_torrent_cleanup(&bt, key, &job, cleanup_staging)
+                        .await;
+                }
+            } else {
+                remove_files(&job, delete_files).await;
             }
+        } else {
+            remove_files(&job, delete_files).await;
         }
-        remove_files(&job, delete_files).await;
         self.emit(ClientEvent::Removed(self.reference(key)));
         Ok(())
+    }
+
+    async fn finalize_torrent_cleanup(
+        &self,
+        bt: &crate::bt::Bt,
+        key: &str,
+        job: &Job,
+        cleanup_staging: bool,
+    ) {
+        let should_delete_staging =
+            cleanup_staging && self.has_library_placement(key, &job.folder).await;
+        let folder = job.folder.display().to_string();
+        bt.remove_job(&job.payload, &folder, should_delete_staging)
+            .await;
+        remove_files(job, should_delete_staging).await;
+    }
+
+    async fn has_library_placement(&self, key: &str, folder: &Path) -> bool {
+        let repo = self
+            .acquisitions
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        if let Some(repo) = repo {
+            if let Ok(acq_id) = AcquisitionId::new(key) {
+                if let Ok(Some(acq)) = repo.get(&acq_id).await {
+                    return acq.files.iter().any(|file| file.placed_path.is_some());
+                }
+            }
+        }
+        folder_has_hardlinked_file(folder)
     }
 
     fn pause(&self, key: &str) -> Result<(), CoreError> {
@@ -370,5 +545,113 @@ async fn remove_files(job: &Job, delete_files: bool) {
         let _ = fs::remove_dir_all(&job.folder).await;
     } else {
         let _ = fs::remove_dir(&job.folder).await;
+    }
+}
+
+fn seeding_goal_met(
+    uploaded_bytes: u64,
+    total_bytes: u64,
+    elapsed: Duration,
+    ratio_limit: f64,
+    time_minutes: u32,
+) -> bool {
+    let ratio_enabled = ratio_limit > 0.0;
+    let time_enabled = time_minutes > 0;
+    let ratio_met = ratio_enabled
+        && total_bytes > 0
+        && (uploaded_bytes as f64 / total_bytes as f64) >= ratio_limit;
+    let time_met =
+        time_enabled && elapsed >= Duration::from_secs(u64::from(time_minutes).saturating_mul(60));
+    match (ratio_enabled, time_enabled) {
+        (false, false) => true,
+        (true, false) => ratio_met,
+        (false, true) => time_met,
+        (true, true) => ratio_met || time_met,
+    }
+}
+
+#[cfg(unix)]
+fn folder_has_hardlinked_file(dir: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if folder_has_hardlinked_file(&path) {
+                return true;
+            }
+        } else if let Ok(meta) = std::fs::metadata(&path) {
+            if meta.is_file() && meta.nlink() > 1 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+#[cfg(not(unix))]
+fn folder_has_hardlinked_file(_dir: &Path) -> bool {
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+    use super::*;
+
+    #[test]
+    fn seeding_goal_evaluates_ratio_and_time_boundaries() {
+        // Immediate stop when both ratio and time are 0.
+        assert!(seeding_goal_met(0, 1_000, Duration::ZERO, 0.0, 0));
+        // Ratio-only goal.
+        assert!(!seeding_goal_met(
+            500,
+            1_000,
+            Duration::from_secs(3600),
+            1.0,
+            0
+        ));
+        assert!(seeding_goal_met(1_000, 1_000, Duration::ZERO, 1.0, 0));
+        // Time-only goal.
+        assert!(!seeding_goal_met(0, 1_000, Duration::from_secs(59), 0.0, 1));
+        assert!(seeding_goal_met(0, 1_000, Duration::from_secs(60), 0.0, 1));
+        // Combined OR goal: either threshold stops seeding.
+        assert!(seeding_goal_met(
+            1_000,
+            1_000,
+            Duration::from_secs(10),
+            1.0,
+            60
+        ));
+        assert!(seeding_goal_met(
+            10,
+            1_000,
+            Duration::from_secs(3600),
+            1.0,
+            60
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hardlinked_staging_detection_distinguishes_placed_from_standalone() {
+        let dir = tempfile::tempdir().unwrap();
+        let staging = dir.path().join("staging");
+        let library = dir.path().join("movies");
+        std::fs::create_dir_all(&staging).unwrap();
+        std::fs::create_dir_all(&library).unwrap();
+
+        let src = staging.join("film.mkv");
+        std::fs::write(&src, b"matroska-payload").unwrap();
+        // Standalone file (nlink == 1): never treated as placed in library.
+        assert!(!folder_has_hardlinked_file(&staging));
+
+        // Hardlinked into library (nlink == 2): safe to clean staging once seeding stops.
+        let dst = library.join("Film (2026).mkv");
+        std::fs::hard_link(&src, &dst).unwrap();
+        assert!(folder_has_hardlinked_file(&staging));
     }
 }

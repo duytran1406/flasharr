@@ -13,6 +13,7 @@ use aes_gcm::{
 };
 use flasharr_core::domain::CoreError;
 use rand::{rngs::OsRng, RngCore};
+use sha2::{Digest, Sha256};
 
 const KEY_ENV: &str = "FLASHARR_SECRET_KEY";
 const KEY_FILE: &str = "secret.key";
@@ -158,6 +159,43 @@ impl SecretKey {
             )
             .ok()
     }
+
+    /// Derives a domain-separated RFC 2104 HMAC-SHA256 hex token for read-only
+    /// scoped feeds such as `/api/discovery/calendar.ics` (ADR 0020 P0.5).
+    pub fn derive_scoped_token(&self, purpose: &str) -> String {
+        const BLOCK_LEN: usize = 64;
+        let mut ipad = [0x36u8; BLOCK_LEN];
+        let mut opad = [0x5cu8; BLOCK_LEN];
+        for (idx, &byte) in self.0.iter().enumerate() {
+            ipad[idx] ^= byte;
+            opad[idx] ^= byte;
+        }
+        let mut inner = Sha256::new();
+        inner.update(ipad);
+        inner.update(purpose.as_bytes());
+        let inner_hash = inner.finalize();
+
+        let mut outer = Sha256::new();
+        outer.update(opad);
+        outer.update(inner_hash);
+        let mac = outer.finalize();
+        mac.iter().map(|byte| format!("{byte:02x}")).collect()
+    }
+
+    /// Constant-time verification of a scoped token derived by [`SecretKey::derive_scoped_token`].
+    pub fn verify_scoped_token(&self, purpose: &str, candidate: &str) -> bool {
+        let expected = self.derive_scoped_token(purpose);
+        let exp_bytes = expected.as_bytes();
+        let cand_bytes = candidate.trim().as_bytes();
+        if exp_bytes.len() != cand_bytes.len() {
+            return false;
+        }
+        let mut diff = 0u8;
+        for (&a, &b) in exp_bytes.iter().zip(cand_bytes.iter()) {
+            diff |= a ^ b;
+        }
+        diff == 0
+    }
 }
 
 /// `scope`, a zero byte, then `name`: a ciphertext cannot be moved to another field.
@@ -258,5 +296,17 @@ mod tests {
         let (first, _) = key.encrypt("s", "n", b"v").unwrap();
         let (second, _) = key.encrypt("s", "n", b"v").unwrap();
         assert_ne!(first, second);
+    }
+
+    #[test]
+    fn scoped_hmac_token_is_domain_separated_and_verified_in_constant_time() {
+        let key = SecretKey::from_bytes([9; 32]);
+        let cal_tok = key.derive_scoped_token("calendar-ics-v1");
+        let other_tok = key.derive_scoped_token("other-scope-v1");
+        assert_eq!(cal_tok.len(), 64);
+        assert_ne!(cal_tok, other_tok);
+        assert!(key.verify_scoped_token("calendar-ics-v1", &cal_tok));
+        assert!(!key.verify_scoped_token("calendar-ics-v1", &other_tok));
+        assert!(!key.verify_scoped_token("calendar-ics-v1", "short"));
     }
 }

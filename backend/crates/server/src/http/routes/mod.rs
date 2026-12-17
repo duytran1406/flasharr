@@ -17,11 +17,13 @@ pub mod library_config;
 pub mod library_migrate;
 pub mod library_read;
 pub mod library_write;
+pub mod p0_features;
 pub mod plugins;
 pub mod searches;
 pub mod settings;
 pub mod setup;
 pub mod subtitles;
+pub mod system_doctor;
 pub mod system_logs;
 
 use axum::{
@@ -353,6 +355,47 @@ fn library_config_routes() -> Vec<RouteEntry> {
             "/api/arr/config/collections",
             library_config::bulk_update_collections,
         ),
+        entry(
+            Verb::Get,
+            "/api/arr/config/quality-profiles/:id/rules",
+            p0_features::get_profile_rules,
+        ),
+        entry(
+            Verb::Put,
+            "/api/arr/config/quality-profiles/:id/rules",
+            p0_features::put_profile_rules,
+        ),
+        entry(
+            Verb::Get,
+            "/api/arr/config/trash-guides/presets",
+            p0_features::list_trash_presets,
+        ),
+        entry(
+            Verb::Post,
+            "/api/arr/config/quality-profiles/:id/trash-sync",
+            p0_features::sync_trash_into_profile,
+        ),
+        entry(Verb::Get, "/api/arr/lists", p0_features::list_outside_lists),
+        entry(
+            Verb::Post,
+            "/api/arr/lists",
+            p0_features::create_outside_list,
+        ),
+        entry(
+            Verb::Put,
+            "/api/arr/lists/:id",
+            p0_features::update_outside_list,
+        ),
+        entry(
+            Verb::Delete,
+            "/api/arr/lists/:id",
+            p0_features::delete_outside_list,
+        ),
+        entry(
+            Verb::Post,
+            "/api/arr/lists/:id/sync",
+            p0_features::sync_outside_list_now,
+        ),
     ]
 }
 
@@ -409,6 +452,26 @@ fn discovery_routes() -> Vec<RouteEntry> {
         entry(Verb::Get, "/api/discovery/calendar", discovery::calendar),
         entry(
             Verb::Get,
+            "/api/discovery/calendar/feed-token",
+            discovery::calendar_feed_token,
+        ),
+        entry(
+            Verb::Get,
+            "/api/discovery/calendar.ics",
+            discovery::calendar_ics,
+        ),
+        entry(
+            Verb::Get,
+            "/api/discovery/trailer/:kind/:id",
+            discovery::trailer,
+        ),
+        entry(
+            Verb::Get,
+            "/api/discovery/collections/incomplete",
+            p0_features::incomplete_collections,
+        ),
+        entry(
+            Verb::Get,
             "/api/discovery/collection/:id",
             discovery::collection,
         ),
@@ -447,6 +510,7 @@ fn system_routes() -> Vec<RouteEntry> {
     vec![
         entry(Verb::Get, "/api/system/logs", system_logs::logs),
         entry(Verb::Get, "/api/system/storage", system_logs::storage),
+        entry(Verb::Get, "/api/system/doctor", system_doctor::doctor),
     ]
 }
 
@@ -455,6 +519,11 @@ fn search_routes() -> Vec<RouteEntry> {
     vec![
         entry(Verb::Post, "/api/searches", searches::start),
         entry(Verb::Get, "/api/searches/:id", searches::status),
+        entry(
+            Verb::Get,
+            "/api/searches/:id/verdicts",
+            p0_features::search_verdicts,
+        ),
         entry(Verb::Delete, "/api/searches/:id", searches::cancel),
         entry(Verb::Post, "/api/searches/:id/grab", searches::grab),
     ]
@@ -530,6 +599,11 @@ fn settings_and_plugin_routes() -> Vec<RouteEntry> {
             Verb::Get,
             "/api/providers/status",
             plugins::provider_statuses,
+        ),
+        entry(
+            Verb::Post,
+            "/api/alerts/:id/test",
+            p0_features::test_alert_channel,
         ),
     ]
 }

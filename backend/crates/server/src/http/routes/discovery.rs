@@ -3,16 +3,23 @@
 //!
 //! Session required. One mount only at `/api/discovery` (AUDIT R17).
 
-use axum::{extract::State, Json};
+use axum::{
+    extract::State,
+    http::{header, StatusCode},
+    response::{IntoResponse, Response},
+    Json,
+};
 use flasharr_core::domain::media::MediaKind;
 
 use crate::http::{
+    auth_layer::CALENDAR_ICS_PURPOSE,
     dto::discovery::{
-        CollectionHeaderDto, ContentRatingDto, DiscoveryCalendarDto, DiscoveryDetailDto,
-        DiscoveryEpisodeDto, DiscoveryItemDto, DiscoveryPageDto, DiscoverySeasonDetailDto,
-        GenreDto, KeywordDto, MediaCollectionRefDto, ReleaseDateDto, SeasonDto, TvResolutionDto,
+        CalendarFeedTokenDto, CollectionHeaderDto, ContentRatingDto, DiscoveryCalendarDto,
+        DiscoveryDetailDto, DiscoveryEpisodeDto, DiscoveryItemDto, DiscoveryPageDto,
+        DiscoverySeasonDetailDto, GenreDto, KeywordDto, MediaCollectionRefDto, ReleaseDateDto,
+        SeasonDto, TrailerDto, TvResolutionDto,
     },
-    error::ApiError,
+    error::{ApiError, ErrorCode},
     extract::{ApiPath, ApiQuery},
     state::AppState,
 };
@@ -54,6 +61,24 @@ pub struct DiscoverFilterQuery {
     /// Filter by year.
     #[serde(default)]
     pub year: Option<u16>,
+    /// Inclusive start year filter (ADR 0020 P0.6).
+    #[serde(default)]
+    pub year_from: Option<u16>,
+    /// Inclusive end year filter (ADR 0020 P0.6).
+    #[serde(default)]
+    pub year_to: Option<u16>,
+    /// Minimum TMDB rating (`0.0`..`10.0`, ADR 0020 P0.6).
+    #[serde(default)]
+    pub min_rating: Option<f32>,
+    /// Comma- or pipe-separated TMDB watch-provider IDs (`8` Netflix, `350` Apple TV+, etc.).
+    #[serde(default)]
+    pub watch_providers: String,
+    /// Watch-provider ISO-3166-1 country region (defaults to `"US"` when providers set).
+    #[serde(default)]
+    pub watch_region: Option<String>,
+    /// Origin country ISO-3166-1 alpha-2 filter (`KR`, `JP`, `VN`, `US`, `GB`, etc.).
+    #[serde(default)]
+    pub origin_country: Option<String>,
     /// List name: `popular`, `trending`, `top_rated`, `upcoming`, `similar`,
     /// `recommended`, `collection`.
     #[serde(default = "default_list")]
@@ -125,6 +150,11 @@ pub async fn discover(
 ) -> Result<Json<DiscoveryPageDto>, ApiError> {
     let kind = parse_kind(&query.kind)?;
     let genre_ids = parse_genres(&query.genres);
+    let watch_providers = parse_u32_list(&query.watch_providers);
+    let min_rating_tenths = query
+        .min_rating
+        .filter(|r| r.is_finite() && *r > 0.0)
+        .map(|r| (r.clamp(0.0, 10.0) * 10.0).round() as u8);
     let dq = flasharr_core::ports::DiscoverQuery {
         kind,
         list: query.list,
@@ -133,6 +163,12 @@ pub async fn discover(
         query: None,
         source_id: query.source_id,
         page: query.page.max(1),
+        watch_providers,
+        watch_region: query.watch_region.filter(|s| !s.trim().is_empty()),
+        origin_country: query.origin_country.filter(|s| !s.trim().is_empty()),
+        year_from: query.year_from,
+        year_to: query.year_to,
+        min_rating_tenths,
     };
     let svc = state.discovery()?;
     let page = svc.discover(&dq).await?;
@@ -177,7 +213,18 @@ pub async fn movie_detail(
     };
     let svc = state.discovery()?;
     let (details, library, acquisition) = svc.movie_details(&media).await?;
-    Ok(Json(detail_to_dto(details, library, acquisition)))
+    let trailer_key = svc
+        .trailer(&media)
+        .await
+        .ok()
+        .flatten()
+        .map(|v| v.youtube_key);
+    Ok(Json(detail_to_dto(
+        details,
+        library,
+        acquisition,
+        trailer_key,
+    )))
 }
 
 /// `GET /api/discovery/series/:id`
@@ -197,7 +244,49 @@ pub async fn series_detail(
     };
     let svc = state.discovery()?;
     let (details, library, acquisition) = svc.series_details(&media).await?;
-    Ok(Json(detail_to_dto(details, library, acquisition)))
+    let trailer_key = svc
+        .trailer(&media)
+        .await
+        .ok()
+        .flatten()
+        .map(|v| v.youtube_key);
+    Ok(Json(detail_to_dto(
+        details,
+        library,
+        acquisition,
+        trailer_key,
+    )))
+}
+
+/// `GET /api/discovery/trailer/:kind/:id` — cached YouTube trailer key for hover & hero previews (ADR 0020 P0.6).
+pub async fn trailer(
+    State(state): State<AppState>,
+    ApiPath((raw_kind, id)): ApiPath<(String, u32)>,
+) -> Result<Json<TrailerDto>, ApiError> {
+    let kind = parse_kind(&raw_kind)?;
+    let media = flasharr_core::domain::media::MediaRef {
+        kind,
+        ids: flasharr_core::domain::media::ExternalIds {
+            tmdb: Some(id),
+            tvdb: None,
+            imdb: None,
+        },
+        title: String::new(),
+        year: None,
+    };
+    let svc = state.discovery()?;
+    match svc.trailer(&media).await? {
+        Some(video) => Ok(Json(TrailerDto {
+            youtube_key: Some(video.youtube_key),
+            name: Some(video.name),
+            official: video.official,
+        })),
+        None => Ok(Json(TrailerDto {
+            youtube_key: None,
+            name: None,
+            official: false,
+        })),
+    }
 }
 
 /// `GET /api/discovery/related/:kind/:id`
@@ -304,6 +393,122 @@ pub async fn calendar(
     }))
 }
 
+/// `GET /api/discovery/calendar/feed-token` — returns the scoped read-only `.ics` token (ADR 0020 P0.5).
+pub async fn calendar_feed_token(
+    State(state): State<AppState>,
+) -> Result<Json<CalendarFeedTokenDto>, ApiError> {
+    let key = state.secret_key.as_ref().ok_or_else(|| {
+        ApiError::new(
+            ErrorCode::Unavailable,
+            "Calendar feed signing key is not configured.",
+        )
+    })?;
+    let token = key.derive_scoped_token(CALENDAR_ICS_PURPOSE);
+    let ics_path = format!("/api/discovery/calendar.ics?token={token}");
+    Ok(Json(CalendarFeedTokenDto { token, ics_path }))
+}
+
+/// `GET /api/discovery/calendar.ics` — RFC 5545 iCalendar subscription feed (`-30d..+90d`, ADR 0020 P0.5).
+pub async fn calendar_ics(State(state): State<AppState>) -> Result<Response, ApiError> {
+    let svc = state.discovery()?;
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_millis()).unwrap_or(0))
+        .unwrap_or(0);
+    let from = flasharr_core::domain::time::Timestamp(now_ms - 30 * 86_400_000);
+    let to = flasharr_core::domain::time::Timestamp(now_ms + 90 * 86_400_000);
+    let items = svc.calendar(from, to).await?;
+    let body = render_vcalendar(&items, now_ms);
+    Ok((
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "text/calendar; charset=utf-8")],
+        body,
+    )
+        .into_response())
+}
+
+fn render_vcalendar(items: &[flasharr_core::app::discovery::DiscoveryItem], now_ms: i64) -> String {
+    let dtstamp = format_ics_utc_timestamp(now_ms);
+    let mut out = String::from(
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Flasharr//Cyber-Dark Media Schedule//EN\r\nCALSCALE:GREGORIAN\r\nMETHOD:PUBLISH\r\nX-WR-CALNAME:Flasharr Schedule\r\n",
+    );
+    for (idx, item) in items.iter().enumerate() {
+        let Some(raw_date) = item.summary.release_date.as_deref() else {
+            continue;
+        };
+        let clean_date: String = raw_date
+            .chars()
+            .take(10)
+            .filter(char::is_ascii_digit)
+            .collect();
+        if clean_date.len() != 8 {
+            continue;
+        }
+        let uid = format!(
+            "flasharr-{}-{}-{idx}@flasharr.local",
+            match item.summary.media.kind {
+                MediaKind::Movie => "movie",
+                MediaKind::Series => "series",
+            },
+            item.summary.media.ids.tmdb.unwrap_or(0)
+        );
+        let status_tag = if item.library.as_ref().is_some_and(|l| l.has_file) {
+            " [Acquired]"
+        } else {
+            ""
+        };
+        let summary = escape_ics(&format!("{}{status_tag}", item.summary.media.title));
+        let desc = escape_ics(
+            item.summary
+                .overview
+                .as_deref()
+                .unwrap_or("Monitored in Flasharr"),
+        );
+        out.push_str("BEGIN:VEVENT\r\n");
+        out.push_str(&format!("UID:{uid}\r\n"));
+        out.push_str(&format!("DTSTAMP:{dtstamp}\r\n"));
+        out.push_str(&format!("DTSTART;VALUE=DATE:{clean_date}\r\n"));
+        out.push_str(&format!("SUMMARY:{summary}\r\n"));
+        out.push_str(&format!("DESCRIPTION:{desc}\r\n"));
+        out.push_str("END:VEVENT\r\n");
+    }
+    out.push_str("END:VCALENDAR\r\n");
+    out
+}
+
+fn escape_ics(text: &str) -> String {
+    text.replace('\\', "\\\\")
+        .replace(';', "\\;")
+        .replace(',', "\\,")
+        .replace('\r', "")
+        .replace('\n', "\\n")
+}
+
+fn format_ics_utc_timestamp(ms: i64) -> String {
+    let secs = (ms.max(0) / 1000) as u64;
+    let days = secs / 86_400;
+    let rem = secs % 86_400;
+    let hour = rem / 3600;
+    let min = (rem % 3600) / 60;
+    let sec = rem % 60;
+    let (year, month, day) = civil_from_days(days as i64);
+    format!("{year:04}{month:02}{day:02}T{hour:02}{min:02}{sec:02}Z")
+}
+
+fn civil_from_days(z_raw: i64) -> (i64, u32, u32) {
+    let z = z_raw + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u32;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let y = i64::from(yoe) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if m <= 2 { y + 1 } else { y };
+    (year, m, d)
+}
+
 fn to_page_dto(
     page: flasharr_core::ports::Page<flasharr_core::app::discovery::DiscoveryItem>,
 ) -> DiscoveryPageDto {
@@ -325,6 +530,7 @@ fn detail_to_dto(
     details: flasharr_core::ports::MediaDetails,
     library: Option<flasharr_core::app::discovery::LibraryState>,
     acquisition: Option<flasharr_core::domain::acquisition::AcquisitionState>,
+    trailer_youtube_key: Option<String>,
 ) -> DiscoveryDetailDto {
     use flasharr_core::domain::acquisition::AcquisitionState;
     let item = DiscoveryItemDto {
@@ -427,11 +633,16 @@ fn detail_to_dto(
         episode_run_time: details.episode_run_time,
         imdb_id: details.media.ids.imdb,
         tvdb_id: details.media.ids.tvdb,
+        trailer_youtube_key,
     }
 }
 
 fn parse_genres(text: &str) -> Vec<u32> {
-    text.split(',')
+    parse_u32_list(text)
+}
+
+fn parse_u32_list(text: &str) -> Vec<u32> {
+    text.split([',', '|'])
         .filter_map(|s| s.trim().parse().ok())
         .collect()
 }

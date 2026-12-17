@@ -23,6 +23,9 @@ use super::{
 /// Name of the session cookie.
 pub const SESSION_COOKIE: &str = "flasharr_session";
 
+/// Domain-separation label for the read-only `.ics` calendar feed token (ADR 0020 P0.5).
+pub const CALENDAR_ICS_PURPOSE: &str = "calendar-ics-v1";
+
 /// Routes that answer without a session. Keep this list short and reviewed.
 ///
 /// The setup routes are public by exact method and path; `POST /api/setup` refuses
@@ -103,7 +106,37 @@ pub async fn require_session(
         }
     }
 
+    // ADR 0020 P0.5: Scoped read-only HMAC token accepted ONLY on `GET /api/discovery/calendar.ics`.
+    // General API keys in query strings remain rejected everywhere (`B-SEC-09`), and
+    // calling `/api/discovery/calendar.ics` without a session or valid scoped HMAC returns `401`.
+    if request.method() == axum::http::Method::GET
+        && request.uri().path() == "/api/discovery/calendar.ics"
+        && validate_scoped_calendar_token(&state, request.uri().query())
+    {
+        request.extensions_mut().insert(SessionUser {
+            user_id: OWNER_USER_ID,
+        });
+        return next.run(request).await;
+    }
+
     ApiError::session_required().into_response()
+}
+
+fn validate_scoped_calendar_token(state: &AppState, raw_query: Option<&str>) -> bool {
+    let Some(secret_key) = state.secret_key.as_ref() else {
+        return false;
+    };
+    let Some(query) = raw_query else {
+        return false;
+    };
+    for pair in query.split('&') {
+        if let Some((k, v)) = pair.split_once('=') {
+            if k == "token" && !v.is_empty() {
+                return secret_key.verify_scoped_token(CALENDAR_ICS_PURPOSE, v);
+            }
+        }
+    }
+    false
 }
 
 async fn validate_session_cookie(state: &AppState, headers: &HeaderMap) -> Option<SessionUser> {

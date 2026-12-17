@@ -110,6 +110,7 @@ pub struct SeriesDetails {
     pub original_language: Option<String>,
     pub vote_average: Option<f32>,
     pub tagline: Option<String>,
+    pub status: Option<String>,
     pub number_of_seasons: Option<u32>,
     pub number_of_episodes: Option<u32>,
     #[serde(default)]
@@ -300,6 +301,28 @@ pub struct ReleaseDate {
 pub struct ContentRatings {
     #[serde(default)]
     pub results: Vec<ContentRating>,
+}
+
+/// The `/movie/{id}/videos` or `/tv/{id}/videos` response block (ADR 0020 P0.6).
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Videos {
+    #[serde(default)]
+    pub results: Vec<Video>,
+}
+
+/// One video entry attached to a TMDB movie or TV series.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Video {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub key: String,
+    #[serde(default)]
+    pub site: String,
+    #[serde(default)]
+    pub r#type: String,
+    #[serde(default)]
+    pub official: bool,
 }
 
 /// The TV rating of one country.

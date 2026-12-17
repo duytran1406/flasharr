@@ -26,7 +26,7 @@ mod settings;
 mod transfer;
 
 pub use bt::Bt;
-pub use client::{Engine, EngineConfig, CONNECT_TIMEOUT, IDLE_TIMEOUT, USER_AGENT};
+pub use client::{Engine, EngineConfig, SeedingStatus, CONNECT_TIMEOUT, IDLE_TIMEOUT, USER_AGENT};
 pub use progress::{PROGRESS_INTERVAL, SPEED_WINDOW};
 pub use retry::MAX_DELAY;
 pub use runner::ResolverLookup;

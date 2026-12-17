@@ -18,9 +18,14 @@ pub const MIN_CONCURRENT: u32 = 1;
 pub const MAX_CONCURRENT: u32 = 10;
 /// Highest speed limit accepted, in KiB/s (about 10 GB/s).
 pub const MAX_SPEED_LIMIT_KIB: u32 = 10_000_000;
+/// Highest BitTorrent seed ratio limit accepted (`100.0x`).
+pub const MAX_SEED_RATIO: f64 = 100.0;
+/// Highest BitTorrent seed duration limit accepted (`43,200` minutes = 30 days).
+pub const MAX_SEED_TIME_MINUTES: u32 = 43_200;
 
-/// Where the engine writes, how many files it fetches at once, and how fast.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Where the engine writes, how many files it fetches at once, how fast, and
+/// how long native BitTorrent jobs continue seeding after placement (ADR 0020 P0.1).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DownloadSettings {
     /// Absolute folder that holds every acquisition's folder.
@@ -39,6 +44,13 @@ pub struct DownloadSettings {
     /// Grow the number of segments automatically as a transfer speeds up.
     /// The switch is stored for the UI; activation is deferred (ADR-0018).
     pub auto_speed_up: bool,
+    /// Target post-completion BitTorrent upload/download ratio (`0.0` disables ratio goal).
+    pub seed_ratio_limit: f64,
+    /// Target post-completion BitTorrent seed time in minutes (`0` disables time goal).
+    pub seed_time_minutes: u32,
+    /// Remove `<download_root>/<acq_id>/` staging files once seeding stops (only when
+    /// files were placed into `/movies` or `/tv`, preserving standalone torrents).
+    pub cleanup_staging_on_seed_stop: bool,
 }
 
 impl Default for DownloadSettings {
@@ -50,6 +62,9 @@ impl Default for DownloadSettings {
             segments_per_file: 4,
             max_reassign_kib: 512,
             auto_speed_up: false,
+            seed_ratio_limit: 1.0,
+            seed_time_minutes: 0,
+            cleanup_staging_on_seed_stop: true,
         }
     }
 }
@@ -84,6 +99,17 @@ impl SettingsSection for DownloadSettings {
                     "Must be at least 1 KiB/s, or empty for no limit.",
                 ));
             }
+        }
+        if !self.seed_ratio_limit.is_finite()
+            || !(0.0..=MAX_SEED_RATIO).contains(&self.seed_ratio_limit)
+        {
+            problems.push(field("seed_ratio_limit", "Must be between 0.0 and 100.0."));
+        }
+        if self.seed_time_minutes > MAX_SEED_TIME_MINUTES {
+            problems.push(field(
+                "seed_time_minutes",
+                "Must be 0 to 43200 minutes (30 days).",
+            ));
         }
         problems
     }
@@ -183,5 +209,24 @@ mod tests {
         assert!(with(|s| s.speed_limit_kib = Some(512))
             .validate()
             .is_empty());
+    }
+
+    #[test]
+    fn seed_ratio_and_time_limits_are_validated() {
+        for bad_ratio in [-0.1, 100.1, f64::NAN, f64::INFINITY] {
+            let problems = with(|s| s.seed_ratio_limit = bad_ratio).validate();
+            assert_eq!(problems.len(), 1);
+            assert_eq!(problems[0].field, "seed_ratio_limit");
+        }
+        assert!(with(|s| {
+            s.seed_ratio_limit = 0.0;
+            s.seed_time_minutes = 2880;
+        })
+        .validate()
+        .is_empty());
+        assert_eq!(
+            with(|s| s.seed_time_minutes = MAX_SEED_TIME_MINUTES + 1).validate()[0].field,
+            "seed_time_minutes"
+        );
     }
 }

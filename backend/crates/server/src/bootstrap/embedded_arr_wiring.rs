@@ -325,6 +325,9 @@ pub struct EmbeddedSchedulerDeps {
     pub catalog_index: Arc<SqliteCatalogIndex>,
     pub services: Arc<ConfigServices>,
     pub subtitles: Arc<SubtitleServices>,
+    pub managers: Vec<Arc<dyn flasharr_core::ports::LibraryManager>>,
+    pub store: flasharr_store::Store,
+    pub secret_key: flasharr_store::SecretKey,
 }
 
 /// Builds [`EmbeddedArrScheduler`] and spawns all 5 supervised automation loops:
@@ -336,6 +339,12 @@ pub fn start_embedded_scheduler(
 ) -> Arc<EmbeddedArrScheduler> {
     let store: Arc<dyn EmbeddedCatalogStore> = Arc::clone(&deps.repo) as _;
     let rss_seen: Arc<dyn RssSeenStore> = deps.repo;
+    let alert_services = Arc::clone(&deps.services);
+    let alert_acquisitions = Arc::clone(&deps.acq_repo);
+    let list_services = Arc::clone(&deps.services);
+    let list_managers = deps.managers;
+    let list_store = deps.store;
+    let list_secret_key = deps.secret_key;
     let rss_poller = Arc::new(RegistryRssPoller::new(Arc::clone(&deps.services.registry)));
     let post_import = Arc::new(RegistryPostImportHook::new(
         Arc::clone(&deps.services.registry),
@@ -354,38 +363,48 @@ pub fn start_embedded_scheduler(
             .with_post_import_hook(post_import)
             .with_registry(Arc::clone(&deps.services.registry)),
     );
-    spawn_scheduler_loops(supervisor, &scheduler);
-    scheduler
-}
-
-fn spawn_scheduler_loops(supervisor: &TaskSupervisor, scheduler: &Arc<EmbeddedArrScheduler>) {
-    let gates = Arc::clone(scheduler);
+    let gates = Arc::clone(&scheduler);
     supervisor.spawn("embedded-arr-gates", move |token| async move {
         gates.run_gates_loop(token.cancelled_owned()).await;
         Ok(())
     });
-    let rss = Arc::clone(scheduler);
+    let rss = Arc::clone(&scheduler);
     supervisor.spawn("embedded-arr-rss", move |token| async move {
         rss.run_rss_loop(token.cancelled_owned()).await;
         Ok(())
     });
-    let wanted = Arc::clone(scheduler);
+    let wanted = Arc::clone(&scheduler);
     supervisor.spawn("embedded-arr-wanted", move |token| async move {
         wanted.run_wanted_loop(token.cancelled_owned()).await;
         Ok(())
     });
-    let refresh = Arc::clone(scheduler);
+    let refresh = Arc::clone(&scheduler);
     supervisor.spawn("embedded-arr-refresh", move |token| async move {
-        refresh
-            .run_metadata_refresh_loop(token.cancelled_owned())
-            .await;
+        let list_token = token.clone();
+        tokio::join!(
+            refresh.run_metadata_refresh_loop(token.cancelled_owned()),
+            super::p0_tasks::run_outside_lists_loop(
+                list_token,
+                list_services,
+                list_managers,
+                list_store,
+                list_secret_key,
+            ),
+        );
         Ok(())
     });
-    let events = Arc::clone(scheduler);
+    let events = Arc::clone(&scheduler);
     supervisor.spawn("embedded-arr-events", move |token| async move {
-        events
-            .run_acquisition_event_loop(token.cancelled_owned())
-            .await;
+        let alert_token = token.clone();
+        tokio::join!(
+            events.run_acquisition_event_loop(token.cancelled_owned()),
+            super::p0_tasks::run_alert_dispatcher_loop(
+                alert_token,
+                alert_services,
+                alert_acquisitions,
+            ),
+        );
         Ok(())
     });
+    scheduler
 }

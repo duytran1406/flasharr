@@ -13,6 +13,30 @@ genres: string,
  */
 year: number | null, 
 /**
+ * Inclusive start year filter (ADR 0020 P0.6).
+ */
+year_from: number | null, 
+/**
+ * Inclusive end year filter (ADR 0020 P0.6).
+ */
+year_to: number | null, 
+/**
+ * Minimum TMDB rating (`0.0`..`10.0`, ADR 0020 P0.6).
+ */
+min_rating: number | null, 
+/**
+ * Comma- or pipe-separated TMDB watch-provider IDs (`8` Netflix, `350` Apple TV+, etc.).
+ */
+watch_providers: string, 
+/**
+ * Watch-provider ISO-3166-1 country region (defaults to `"US"` when providers set).
+ */
+watch_region: string | null, 
+/**
+ * Origin country ISO-3166-1 alpha-2 filter (`KR`, `JP`, `VN`, `US`, `GB`, etc.).
+ */
+origin_country: string | null, 
+/**
  * List name: `popular`, `trending`, `top_rated`, `upcoming`, `similar`,
  * `recommended`, `collection`.
  */

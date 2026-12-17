@@ -13,12 +13,18 @@ use flasharr_core::{
         media::{ExternalIds, MediaKind, MediaRef},
         CoreError,
     },
-    ports::{DiscoverQuery, MediaDetails, MediaSummary, MetadataProvider, Page, SeasonDetails},
+    ports::{
+        DiscoverQuery, MediaDetails, MediaSummary, MetadataProvider, Page, SeasonDetails,
+        TrailerVideo,
+    },
 };
 
 use super::{
     client::TmdbClient,
-    mapper::{collection_page, movie_page, season_details as map_season_details, series_page},
+    mapper::{
+        best_trailer, collection_page, movie_page, season_details as map_season_details,
+        series_page,
+    },
     PROVIDER,
 };
 
@@ -173,6 +179,15 @@ impl MetadataProvider for TmdbProvider {
         let record = self.client.season_details(id, season).await?;
         Ok(map_season_details(&record))
     }
+
+    async fn trailer(&self, media: &MediaRef) -> Result<Option<TrailerVideo>, CoreError> {
+        let id = self.tmdb_id(media).await?;
+        let videos = match media.kind {
+            MediaKind::Movie => self.client.movie_videos(id).await?,
+            MediaKind::Series => self.client.series_videos(id).await?,
+        };
+        Ok(best_trailer(&videos))
+    }
 }
 
 /// `trending` and `popular` map to TMDB lists; `None` means "use discover".
@@ -206,6 +221,55 @@ fn discover_params(query: &DiscoverQuery, list: &str) -> Vec<(String, String)> {
             MediaKind::Series => "first_air_date_year",
         };
         params.push((key.to_owned(), year.to_string()));
+    }
+    if let Some(from) = query.year_from {
+        let key = match query.kind {
+            MediaKind::Movie => "primary_release_date.gte",
+            MediaKind::Series => "first_air_date.gte",
+        };
+        params.push((key.to_owned(), format!("{from:04}-01-01")));
+    }
+    if let Some(to) = query.year_to {
+        let key = match query.kind {
+            MediaKind::Movie => "primary_release_date.lte",
+            MediaKind::Series => "first_air_date.lte",
+        };
+        params.push((key.to_owned(), format!("{to:04}-12-31")));
+    }
+    if let Some(tenths) = query.min_rating_tenths.filter(|&t| t > 0) {
+        params.push((
+            "vote_average.gte".to_owned(),
+            format!("{:.1}", f32::from(tenths) / 10.0),
+        ));
+        params.push(("vote_count.gte".to_owned(), "25".to_owned()));
+    }
+    if !query.watch_providers.is_empty() {
+        let joined = query
+            .watch_providers
+            .iter()
+            .map(u32::to_string)
+            .collect::<Vec<_>>()
+            .join("|");
+        let region = query
+            .watch_region
+            .as_deref()
+            .map(str::trim)
+            .filter(|r| r.len() == 2)
+            .unwrap_or("US")
+            .to_ascii_uppercase();
+        params.push(("with_watch_providers".to_owned(), joined));
+        params.push(("watch_region".to_owned(), region));
+    }
+    if let Some(country) = query
+        .origin_country
+        .as_deref()
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+    {
+        params.push((
+            "with_origin_country".to_owned(),
+            country.to_ascii_uppercase(),
+        ));
     }
     params.push(("sort_by".to_owned(), sort_key(query.kind, list)));
     params

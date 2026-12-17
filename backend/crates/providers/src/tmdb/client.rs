@@ -25,7 +25,7 @@ use serde::de::DeserializeOwned;
 use super::{
     models::{
         Collection, FindResults, MovieDetails, MovieSummary, Page, SeasonDetails, SeriesDetails,
-        SeriesSummary,
+        SeriesSummary, Videos,
     },
     PROVIDER,
 };
@@ -139,6 +139,18 @@ impl TmdbClient {
             CacheKind::Details,
         )
         .await
+    }
+
+    /// `/movie/{id}/videos`: trailers and teasers for a movie (ADR 0020 P0.6).
+    pub async fn movie_videos(&self, id: u32) -> Result<Videos, CoreError> {
+        self.get_json(&format!("/movie/{id}/videos"), &[], CacheKind::Details)
+            .await
+    }
+
+    /// `/tv/{id}/videos`: trailers and teasers for a series (ADR 0020 P0.6).
+    pub async fn series_videos(&self, id: u32) -> Result<Videos, CoreError> {
+        self.get_json(&format!("/tv/{id}/videos"), &[], CacheKind::Details)
+            .await
     }
 
     /// `/find/{id}` for one external source (`imdb_id` or `tvdb_id`).

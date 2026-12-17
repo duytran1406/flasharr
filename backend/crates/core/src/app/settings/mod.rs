@@ -5,9 +5,11 @@
 //! [`crate::ports::SecretStore`].
 
 mod library;
+mod outside_lists;
 mod sections;
 mod service;
 
 pub use library::LibrarySettings;
+pub use outside_lists::{OutsideListEntry, OutsideListKind, OutsideListsSettings};
 pub use sections::{check_http_url, GeneralSettings, SettingsSection};
 pub use service::SettingsService;

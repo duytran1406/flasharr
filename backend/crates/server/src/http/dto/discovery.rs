@@ -201,6 +201,39 @@ pub struct DiscoveryDetailDto {
     pub episode_run_time: Vec<u32>,
     pub imdb_id: Option<String>,
     pub tvdb_id: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub trailer_youtube_key: Option<String>,
+}
+
+/// Response of `GET /api/discovery/trailer/:kind/:id` (ADR 0020 P0.6).
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+pub struct TrailerDto {
+    pub youtube_key: Option<String>,
+    pub name: Option<String>,
+    pub official: bool,
+}
+
+/// Response of `GET /api/discovery/calendar/feed-token` (ADR 0020 P0.5).
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+pub struct CalendarFeedTokenDto {
+    pub token: String,
+    pub ics_path: String,
+}
+
+/// One partially-owned collection surfaced on `/discover` ("Finish the Collection" — ADR 0020 P0.6).
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+pub struct IncompleteCollectionDto {
+    pub tmdb_collection_id: u32,
+    pub name: String,
+    pub poster_path: Option<String>,
+    pub backdrop_path: Option<String>,
+    pub owned_count: u32,
+    pub total_parts: u32,
+    pub missing_parts: Vec<DiscoveryItemDto>,
 }
 
 impl From<DiscoveryItem> for DiscoveryItemDto {

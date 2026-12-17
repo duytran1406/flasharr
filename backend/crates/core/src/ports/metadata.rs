@@ -161,6 +161,14 @@ pub struct MediaSummary {
     pub genre_ids: Vec<u32>,
 }
 
+/// A trailer or teaser video resolved from a metadata provider (ADR 0020).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrailerVideo {
+    pub youtube_key: String,
+    pub name: String,
+    pub official: bool,
+}
+
 /// What to list on a discover page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiscoverQuery {
@@ -175,6 +183,38 @@ pub struct DiscoverQuery {
     /// The TMDB id a `similar` or `collection` list belongs to.
     pub source_id: Option<u32>,
     pub page: u32,
+    /// Optional TMDB watch-provider IDs (`8` Netflix, `350` Apple TV+, `337` Disney+, etc.).
+    pub watch_providers: Vec<u32>,
+    /// Watch-provider region (`ISO-3166-1` alpha-2, e.g. `"US"`, `"VN"`).
+    pub watch_region: Option<String>,
+    /// Origin country filter (`ISO-3166-1` alpha-2, e.g. `"KR"`, `"JP"`, `"VN"`, `"US"`).
+    pub origin_country: Option<String>,
+    /// Optional inclusive start release/air year.
+    pub year_from: Option<u16>,
+    /// Optional inclusive end release/air year.
+    pub year_to: Option<u16>,
+    /// Optional minimum score in tenths (`70` = `7.0`).
+    pub min_rating_tenths: Option<u8>,
+}
+
+impl Default for DiscoverQuery {
+    fn default() -> Self {
+        Self {
+            kind: MediaKind::Movie,
+            list: "popular".to_owned(),
+            genre_ids: Vec::new(),
+            year: None,
+            query: None,
+            source_id: None,
+            page: 1,
+            watch_providers: Vec::new(),
+            watch_region: None,
+            origin_country: None,
+            year_from: None,
+            year_to: None,
+            min_rating_tenths: None,
+        }
+    }
 }
 
 /// The heading of a page that is not one flat list, such as a collection.
@@ -224,5 +264,10 @@ pub trait MetadataProvider: Send + Sync {
         Err(CoreError::unavailable(
             "This metadata provider has no season details.",
         ))
+    }
+
+    /// Best official YouTube trailer/teaser key for `media`, when available (ADR 0020).
+    async fn trailer(&self, _media: &MediaRef) -> Result<Option<TrailerVideo>, CoreError> {
+        Ok(None)
     }
 }

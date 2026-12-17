@@ -10,6 +10,7 @@ use flasharr_core::{
     ports::{
         metadata::{
             CollectionRef, ContentRating, EpisodeInfo, Genre, Keyword, ReleaseDate, SeasonDetails,
+            TrailerVideo,
         },
         MediaDetails, MediaSummary, Page, PageHeader, SeasonInfo,
     },
@@ -17,7 +18,7 @@ use flasharr_core::{
 
 use super::models::{
     year_of, AlternativeTitle, Collection, Episode, FindResults, MovieDetails, MovieSummary,
-    SeasonDetails as TmdbSeasonDetails, SeriesDetails, SeriesSummary, Translations,
+    SeasonDetails as TmdbSeasonDetails, SeriesDetails, SeriesSummary, Translations, Videos,
 };
 
 /// The kind of a name field in TMDB JSON: a movie uses `title` and
@@ -102,7 +103,7 @@ pub fn series_details(record: &SeriesDetails) -> MediaDetails {
         seasons: seasons_of(record),
         tagline: record.tagline.clone(),
         runtime: None,
-        status: None,
+        status: record.status.clone(),
         revenue: None,
         budget: None,
         original_language: record.original_language.clone(),
@@ -176,6 +177,43 @@ fn keywords_movie(k: &super::models::Keywords) -> Vec<Keyword> {
 /// Keywords from a series' `keywords` block (inner `results` array).
 fn keywords_series(k: &super::models::Keywords) -> Vec<Keyword> {
     k.results.iter().map(map_keyword).collect()
+}
+
+/// Picks the best YouTube trailer/teaser from a TMDB `/videos` response (ADR 0020 P0.6).
+pub fn best_trailer(videos: &Videos) -> Option<TrailerVideo> {
+    videos
+        .results
+        .iter()
+        .filter(|v| v.site.eq_ignore_ascii_case("YouTube") && is_clean_youtube_key(&v.key))
+        .max_by_key(|v| {
+            let type_rank: u8 = if v.r#type.eq_ignore_ascii_case("Trailer") {
+                3
+            } else if v.r#type.eq_ignore_ascii_case("Teaser") {
+                2
+            } else if v.r#type.eq_ignore_ascii_case("Clip") {
+                1
+            } else {
+                0
+            };
+            (type_rank, u8::from(v.official))
+        })
+        .map(|v| TrailerVideo {
+            youtube_key: v.key.trim().to_owned(),
+            name: if v.name.trim().is_empty() {
+                "Official Trailer".to_owned()
+            } else {
+                v.name.trim().to_owned()
+            },
+            official: v.official,
+        })
+}
+
+fn is_clean_youtube_key(key: &str) -> bool {
+    let trimmed = key.trim();
+    (6..=20).contains(&trimmed.len())
+        && trimmed
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
 fn map_keyword(k: &super::models::Keyword) -> Keyword {

@@ -81,6 +81,10 @@ pub async fn storage(State(state): State<AppState>) -> Result<Json<Vec<StoragePa
     Ok(Json(items))
 }
 
+pub(crate) fn inspect_root_for_doctor(key: &str, label: &str, raw_path: &str) -> StoragePathDto {
+    inspect_root(key, label, raw_path)
+}
+
 fn inspect_root(key: &str, label: &str, raw_path: &str) -> StoragePathDto {
     let trimmed = raw_path.trim();
     if trimmed.is_empty() {

@@ -647,11 +647,8 @@ mod tests {
         let query = DiscoverQuery {
             kind: MediaKind::Movie,
             list: "trending".into(),
-            genre_ids: Vec::new(),
-            year: None,
-            query: None,
-            source_id: None,
             page: 3,
+            ..DiscoverQuery::default()
         };
         assert_eq!(provider.discover(&query).await.unwrap().page, 3);
 
