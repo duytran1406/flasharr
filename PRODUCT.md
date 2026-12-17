@@ -16,7 +16,7 @@ CIDRs) and want setup, migration from legacy \*arr installs, and daily queue mon
 legible at a glance from a desktop browser or a phone in the evening.
 
 ## Product Purpose
-Flasharr is a self-contained media acquisition engine, multi-segment HTTP & native BitTorrent
+Flasharr v3.0.0 is a self-contained media acquisition engine, multi-segment HTTP & native BitTorrent
 downloader, and embedded \*arr library suite in a single container. It discovers movies and
 series, searches Fshare's 6,178-folder FTS5 catalog alongside direct Torznab/RSS feeds,
 Stremio addons, and 5 built-in public trackers (`Nyaa`, `SubsPlease`, `YTS`, `EZTV`, `1337x`),

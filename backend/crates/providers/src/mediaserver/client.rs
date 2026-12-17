@@ -30,7 +30,7 @@ pub const MAX_RESPONSE_BYTES: u64 = 1024 * 1024;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const DEFAULT_RATE_LIMIT_DELAY: Duration = Duration::from_secs(30);
-const USER_AGENT: &str = "Flasharr/2.0";
+const USER_AGENT: &str = concat!("Flasharr/", env!("CARGO_PKG_VERSION"));
 
 /// Downstream media server flavor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

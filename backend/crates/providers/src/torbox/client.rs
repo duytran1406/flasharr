@@ -23,7 +23,7 @@ pub const API_BASE: &str = "https://api.torbox.app/v1/api";
 pub const API_TIMEOUT: Duration = Duration::from_secs(20);
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
-const USER_AGENT: &str = "Flasharr/2.0";
+const USER_AGENT: &str = concat!("Flasharr/", env!("CARGO_PKG_VERSION"));
 
 /// Milliseconds the readiness poll waits between `mylist` calls.
 pub const READY_POLL_INTERVAL: Duration = Duration::from_millis(1_000);
