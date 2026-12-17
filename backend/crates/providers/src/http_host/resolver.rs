@@ -400,8 +400,15 @@ impl HttpHostResolver {
             let ips = addrs.iter().map(SocketAddr::ip).collect();
             (Some((unbracketed.to_owned(), addrs)), ips)
         };
+        let explicitly_allowed_origin = (!self.config.allowed_hosts.is_empty()
+            && self.matches_allowed_host(unbracketed))
+            || self
+                .config
+                .unrestrict_url
+                .as_ref()
+                .is_some_and(|origin| http::same_origin(origin, url));
         let check_needed = match &self.config.ssrf_policy {
-            SsrfPolicy::Strict => true,
+            SsrfPolicy::Strict => !explicitly_allowed_origin,
             SsrfPolicy::AllowOrigin(origin) => !http::same_origin(origin, url),
             SsrfPolicy::AllowPrivate => false,
         };
@@ -1131,6 +1138,26 @@ mod tests {
                 err.message()
             );
         }
+
+        // An admin-configured http_host instance explicitly listing 127.0.0.1 in
+        // allowed_hosts permits that host (rule S3) while still rejecting other private IPs.
+        let admin_resolver = HttpHostResolver::new(
+            ProviderId::new("lan-nas").unwrap(),
+            HttpHostConfig {
+                allowed_hosts: vec!["127.0.0.1".to_owned()],
+                ssrf_policy: SsrfPolicy::Strict,
+                ..HttpHostConfig::default()
+            },
+        );
+        let ResolveOutcome::Ready(links) = admin_resolver
+            .resolve(&file_locator(&format!("{loopback_origin}secret.mkv")))
+            .await
+            .unwrap()
+        else {
+            panic!("expected Ready for admin-allowed loopback host");
+        };
+        assert_eq!(links[0].size_bytes, Some(1024));
+        assert!(!admin_resolver.handles(&file_locator("http://10.0.0.1/secret.mkv")));
     }
 
     #[tokio::test]
