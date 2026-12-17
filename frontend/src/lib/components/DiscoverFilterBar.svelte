@@ -1,22 +1,6 @@
 <!-- Lucian UX/UI Prompt #416 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#416 -->
 <!-- Lucian UX/UI Prompt #019 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#019 -->
-<script lang="ts">
-  /**
-   * DiscoverFilterBar - inline horizontal filter bar for the Flasharr Discover page.
-   * Adapted from the Jellyflix discover filter bar (jellyflix/src/routes/(app)/discover/+page.svelte).
-   *
-   * Owns NO data-fetching. All state is passed via $bindable props so the parent
-   * (discover page) stays in full control of fetch logic.
-   *
-   * On phones (max-width: 767px) the genre picker opens as a bottom sheet that is
-   * portalled to <body> (dialog semantics + focus trap) instead of the inline dropdown.
-   */
-
-  import { tick } from 'svelte';
-  import { X, Palette, Star, Search, ChevronDown, SlidersHorizontal } from 'lucide-svelte';
-
-  // ── Unified genre map (same TMDB IDs as Jellyflix, adapted for Flasharr's
-  //    movie/tv split — Flasharr never requests "all" simultaneously) ─────────
+<script lang="ts" module>
   export interface UnifiedGenre {
     name: string;
     movieId: number | null;
@@ -48,6 +32,22 @@
     { code: 'GB', label: 'UK (GB)' },
     { code: 'CN', label: 'China (CN)' },
   ];
+</script>
+
+<script lang="ts">
+  /**
+   * DiscoverFilterBar - inline horizontal filter bar for the Flasharr Discover page.
+   * Adapted from the Jellyflix discover filter bar (jellyflix/src/routes/(app)/discover/+page.svelte).
+   *
+   * Owns NO data-fetching. All state is passed via $bindable props so the parent
+   * (discover page) stays in full control of fetch logic.
+   *
+   * On phones (max-width: 767px) the genre picker opens as a bottom sheet that is
+   * portalled to <body> (dialog semantics + focus trap) instead of the inline dropdown.
+   */
+
+  import { tick } from 'svelte';
+  import { X, Palette, Star, Search, ChevronDown, SlidersHorizontal } from 'lucide-svelte';
 
   export const UNIFIED_GENRES: UnifiedGenre[] = [
     { name: 'Action', movieId: 28, tvId: 10759 },

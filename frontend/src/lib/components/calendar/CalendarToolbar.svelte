@@ -40,7 +40,7 @@
     try {
       const res = await fetchCalendarFeedToken();
       const origin = typeof window !== 'undefined' ? window.location.origin : '';
-      icsUrl = `${origin}${res.feed_path}`;
+      icsUrl = `${origin}${res.ics_path}`;
     } catch {
       toasts.error('Could not generate scoped .ics calendar feed token.');
       icsOpen = false;
@@ -108,12 +108,7 @@
       <span class="csv pending">{totalEpisodes - acquiredCount}</span>
     </div>
     <div class="ics-wrap">
-      <button
-        type="button"
-        class="ics-btn"
-        aria-expanded={icsOpen}
-        onclick={toggleIcsFeed}
-      >
+      <button type="button" class="ics-btn" aria-expanded={icsOpen} onclick={toggleIcsFeed}>
         <span class="material-icons" aria-hidden="true">rss_feed</span>
         <span>Subscribe .ics</span>
       </button>

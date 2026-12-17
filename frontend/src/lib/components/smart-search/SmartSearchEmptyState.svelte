@@ -1,15 +1,13 @@
 <script lang="ts">
-  import type { SourceStatusDto } from '$lib/api/generated/SourceStatusDto';
+  import type { SourceRow } from '$lib/stores/search.reducer';
   import type { SmartSearchResponseLike } from './resultUtils';
 
   interface Props {
     results?: SmartSearchResponseLike | null;
-    sourceStatuses?: Record<string, SourceStatusDto>;
+    sourceStatuses?: SourceRow[];
   }
 
-  let { results = null, sourceStatuses = {} }: Props = $props();
-
-  const liveSourceEntries = $derived(Object.entries(sourceStatuses));
+  let { results = null, sourceStatuses = [] }: Props = $props();
 
   /** Torrent-side providers that did not answer cleanly, e.g. "Prowlarr: timeout". */
   const sourceIssues = $derived(
@@ -26,15 +24,15 @@
   <span class="material-icons">search_off</span>
   <p>No high-quality matches found.</p>
   <span class="hint">Try another source tab, broader title, or manual add.</span>
-  {#if liveSourceEntries.length > 0}
+  {#if sourceStatuses.length > 0}
     <div class="live-sources" aria-label="Queried search sources">
-      {#each liveSourceEntries as [srcId, st] (srcId)}
+      {#each sourceStatuses as src (src.source)}
         <span
           class="src-pill"
-          class:failed={st.kind === 'failed'}
-          class:done={st.kind === 'done'}
+          class:failed={src.state === 'failed'}
+          class:done={src.state === 'done'}
         >
-          {srcId}: {st.kind === 'failed' ? st.message : st.kind}
+          {src.label}: {src.state === 'failed' ? (src.message ?? 'failed') : `${src.count ?? 0}`}
         </span>
       {/each}
     </div>

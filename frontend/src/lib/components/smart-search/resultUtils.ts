@@ -657,13 +657,15 @@ export function availableSourceTabs(response: {
 export function adaptSearchRowToRaw(row: SearchRowDto): RawSearchResult {
   const candidateId = row.candidates[0];
   const sourcesJoined = row.sources.join(',');
-  const verdictQuality = row.verdict?.quality ?? undefined;
+  const verdictQuality = row.verdict?.quality_rung ?? undefined;
   const fallbackCoverage =
-    row.quality.kind === 'season_pack'
-      ? `Season ${row.quality.season} Pack`
-      : row.quality.kind === 'episodes'
-        ? `S${String(row.quality.season).padStart(2, '0')} (${row.quality.episodes.length} ep)`
-        : undefined;
+    row.coverage.kind === 'season_pack'
+      ? `Season ${row.coverage.season} Pack`
+      : row.coverage.kind === 'episodes'
+        ? `S${String(row.coverage.season).padStart(2, '0')} (${row.coverage.episodes.length} ep)`
+        : row.quality > 0
+          ? `${row.quality}p`
+          : undefined;
   const totalScore = row.verdict?.total_score ?? 0;
 
   return {

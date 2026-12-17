@@ -794,11 +794,11 @@
   }
   @media (max-width: 768px) {
     @media (min-width: 768px) {
-    .detail-back {
-      display: none;
+      .detail-back {
+        display: none;
+      }
     }
-  }
-  .detail-back {
+    .detail-back {
       margin: 0.5rem 1rem 0;
     }
     .detail-grid {

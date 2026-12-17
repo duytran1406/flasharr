@@ -5,6 +5,7 @@
   import { resolve } from '$app/paths';
   import { Badge, Button, Modal } from '@media-set/core-ui';
   import ApiKeyRotationVaultModal from '$lib/components/settings/ApiKeyRotationVaultModal.svelte';
+  import SystemDoctorPanel from '$lib/components/settings/SystemDoctorPanel.svelte';
   import { get } from '$lib/api/client';
   import { ApiError } from '$lib/api/errors';
   import type { AuthConfigResponse } from '$lib/api/generated/AuthConfigResponse';
@@ -298,6 +299,8 @@
 </script>
 
 <div class="general-bento-grid">
+  <SystemDoctorPanel />
+
   <!-- Card 1 (Full-width): M10 Authentication, Trusted Reverse-Proxy SSO & Admin Credentials -->
   <section class="bento-card bento-general bento-wide" aria-labelledby="general-auth-sso">
     <div class="bento-head cyan-accent auth-card-head">

@@ -5,6 +5,7 @@
   import type { HealthCheckDto } from '$lib/api/generated/HealthCheckDto';
   import type { PluginDto } from '$lib/api/generated/PluginDto';
   import type { PluginInstanceDto } from '$lib/api/generated/PluginInstanceDto';
+  import AlertChannelsPanel from '$lib/components/settings/AlertChannelsPanel.svelte';
   import IntegrationCards, {
     type RecentHealthCheck,
   } from '$lib/components/settings/IntegrationCards.svelte';
@@ -270,6 +271,17 @@
     }
   }
 </script>
+
+<AlertChannelsPanel
+  plugins={pluginsStore.plugins}
+  instances={pluginsStore.instances}
+  onOpenAdd={handleOpenAdd}
+  onOpenEdit={handleOpenEdit}
+  onToggleEnabled={(instance) => void handleToggleEnabled(instance)}
+  onRequestDelete={(instance) => {
+    deleteTarget = instance;
+  }}
+/>
 
 <IntegrationCards
   plugins={pluginsStore.plugins}

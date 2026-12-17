@@ -15,7 +15,7 @@
   // Whole-season package rows are informational: only single files can be grabbed directly.
   const canDownload = $derived(isSingleFileRelease(file));
   const verdict = $derived(file.verdict ?? null);
-  const isRejected = $derived(verdict?.outcome === 'rejected');
+  const isRejected = $derived(verdict !== null && !verdict.accepted);
 </script>
 
 <div class="release-row" class:is-rejected={isRejected}>
@@ -28,32 +28,27 @@
       <div class="verdict-strip" aria-label="Explainable release verdict">
         <span
           class="verdict-pill"
-          class:chosen={verdict.outcome === 'chosen'}
-          class:held={verdict.outcome === 'held'}
-          class:rejected={verdict.outcome === 'rejected'}
-          title={verdict.summary}
+          class:chosen={verdict.accepted}
+          class:rejected={!verdict.accepted}
         >
-          {#if verdict.outcome === 'rejected'}
+          {#if !verdict.accepted}
             REJECTED
-          {:else if verdict.total_score !== null}
-            {verdict.outcome.toUpperCase()} · {verdict.total_score} PTS
           {:else}
-            {verdict.outcome.toUpperCase()}
+            ELIGIBLE · {verdict.total_score} PTS
           {/if}
         </span>
-        {#if verdict.source_tier && verdict.source_bonus}
+        {#if verdict.source_tier}
           <span class="trait-chip source-chip">
-            +{verdict.source_bonus}
             {verdict.source_tier.replace(/_/g, ' ')}
           </span>
         {/if}
-        {#each verdict.trait_scores.slice(0, 4) as ts (ts.trait_name)}
+        {#each verdict.matched_traits.slice(0, 4) as ts (ts.label)}
           <span class="trait-chip" class:neg={ts.points < 0}>
             {ts.points >= 0 ? `+${ts.points}` : ts.points}
-            {ts.trait_name.replace(/_/g, ' ')}
+            {ts.label}
           </span>
         {/each}
-        {#each verdict.rejections.slice(0, 2) as reason (reason)}
+        {#each verdict.rejection_reasons.slice(0, 2) as reason (reason)}
           <span class="trait-chip neg">{reason}</span>
         {/each}
       </div>
@@ -126,12 +121,6 @@
     background: color-mix(in srgb, var(--cui-secondary) 16%, transparent);
     border: 1px solid color-mix(in srgb, var(--cui-secondary) 45%, transparent);
     color: var(--cui-secondary);
-  }
-
-  .verdict-pill.held {
-    background: color-mix(in srgb, var(--cui-warning) 16%, transparent);
-    border: 1px solid color-mix(in srgb, var(--cui-warning) 45%, transparent);
-    color: var(--cui-warning);
   }
 
   .verdict-pill.rejected {

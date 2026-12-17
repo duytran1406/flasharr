@@ -417,7 +417,8 @@
     background: color-mix(in srgb, var(--cui-surface-0) 84%, transparent);
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
-    border: 1px solid color-mix(in srgb, var(--st-col, var(--cui-primary)) 55%, var(--cui-glass-border));
+    border: 1px solid
+      color-mix(in srgb, var(--st-col, var(--cui-primary)) 55%, var(--cui-glass-border));
     color: var(--cui-text-primary);
     font-family: var(--cui-font-mono);
     font-size: 0.56rem;

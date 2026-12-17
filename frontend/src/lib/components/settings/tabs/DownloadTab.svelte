@@ -66,11 +66,17 @@
   let segmentsPerFile = $state(untrack(() => initialSegments));
   let maxReassignKib = $state(untrack(() => initialReassign));
   let autoSpeedUp = $state(untrack(() => initialAutoSpeedUp));
+  let seedRatioLimit = $state(1.0);
+  let seedTimeMinutes = $state(0);
+  let cleanupStagingOnSeedStop = $state(true);
   let savedDownloadPath = $state(untrack(() => initialDirectory));
   let savedConcurrency = $state(untrack(() => initialConcurrency));
   let savedSegments = $state(untrack(() => initialSegments));
   let savedReassign = $state(untrack(() => initialReassign));
   let savedAutoSpeedUp = $state(untrack(() => initialAutoSpeedUp));
+  let savedSeedRatioLimit = $state(1.0);
+  let savedSeedTimeMinutes = $state(0);
+  let savedCleanupStaging = $state(true);
   let downloadMessage = $state('');
   let savingDownload = $state(false);
   let downloadError = $state('');
@@ -100,7 +106,10 @@
       (concurrency !== savedConcurrency ? 1 : 0) +
       (segmentsPerFile !== savedSegments ? 1 : 0) +
       (maxReassignKib !== savedReassign ? 1 : 0) +
-      (autoSpeedUp !== savedAutoSpeedUp ? 1 : 0),
+      (autoSpeedUp !== savedAutoSpeedUp ? 1 : 0) +
+      (Number(seedRatioLimit) !== Number(savedSeedRatioLimit) ? 1 : 0) +
+      (Number(seedTimeMinutes) !== Number(savedSeedTimeMinutes) ? 1 : 0) +
+      (cleanupStagingOnSeedStop !== savedCleanupStaging ? 1 : 0),
   );
 
   let downloadSavedOk = $state(false);
@@ -118,6 +127,9 @@
     segmentsPerFile = savedSegments;
     maxReassignKib = savedReassign;
     autoSpeedUp = savedAutoSpeedUp;
+    seedRatioLimit = savedSeedRatioLimit;
+    seedTimeMinutes = savedSeedTimeMinutes;
+    cleanupStagingOnSeedStop = savedCleanupStaging;
     downloadError = '';
     downloadMessage = '';
     if (dlFlashTimer) clearTimeout(dlFlashTimer);
@@ -196,6 +208,10 @@
       return 'Connections per file must be between 1 and 16.';
     if (!Number.isInteger(Number(maxReassignKib)) || maxReassignKib < 64 || maxReassignKib > 65536)
       return 'Reassignment floor must be between 64 and 65536 KiB.';
+    if (!Number.isFinite(Number(seedRatioLimit)) || Number(seedRatioLimit) < 0)
+      return 'Seed ratio limit must be 0 or greater.';
+    if (!Number.isInteger(Number(seedTimeMinutes)) || Number(seedTimeMinutes) < 0)
+      return 'Seed time limit must be 0 or a positive integer in minutes.';
     return '';
   }
 
@@ -210,6 +226,9 @@
       segments_per_file: Number(segmentsPerFile),
       max_reassign_kib: Number(maxReassignKib),
       auto_speed_up: autoSpeedUp,
+      seed_ratio_limit: Number(seedRatioLimit),
+      seed_time_minutes: Number(seedTimeMinutes),
+      cleanup_staging_on_seed_stop: cleanupStagingOnSeedStop,
     });
     savingDownload = false;
     if (!result.success) {
@@ -222,6 +241,9 @@
     savedSegments = segmentsPerFile;
     savedReassign = maxReassignKib;
     savedAutoSpeedUp = autoSpeedUp;
+    savedSeedRatioLimit = Number(seedRatioLimit);
+    savedSeedTimeMinutes = Number(seedTimeMinutes);
+    savedCleanupStaging = cleanupStagingOnSeedStop;
     downloadMessage = result.message || 'Download configuration saved.';
     if (dlOkTimer) clearTimeout(dlOkTimer);
     downloadSavedOk = true;
@@ -312,6 +334,21 @@
 
   onMount(() => {
     void loadLibraryConfig();
+    api
+      .get<{
+        seed_ratio_limit?: number;
+        seed_time_minutes?: number;
+        cleanup_staging_on_seed_stop?: boolean;
+      }>('/api/settings/downloads')
+      .then((dl) => {
+        seedRatioLimit = dl.seed_ratio_limit ?? 1.0;
+        seedTimeMinutes = dl.seed_time_minutes ?? 0;
+        cleanupStagingOnSeedStop = dl.cleanup_staging_on_seed_stop ?? true;
+        savedSeedRatioLimit = seedRatioLimit;
+        savedSeedTimeMinutes = seedTimeMinutes;
+        savedCleanupStaging = cleanupStagingOnSeedStop;
+      })
+      .catch(() => {});
   });
 </script>
 
@@ -409,6 +446,44 @@
         <span class="dl-path-label">AUTO SPEED UP (DEFERRED)</span>
       </label>
     </div>
+    <div class="dl-section dl-section--conc dl-section--sep dl-fields-stack">
+      <label class="dl-path-field" for="b-dl-seed-ratio"
+        ><span class="dl-path-label">BITTORRENT SEED RATIO LIMIT (0 = STOP ON IMPORT)</span><input
+          id="b-dl-seed-ratio"
+          class="dl-path-input"
+          type="number"
+          min="0"
+          max="50"
+          step="0.1"
+          bind:value={seedRatioLimit}
+          aria-invalid={!!downloadError}
+        /></label
+      >
+      <label class="dl-path-field" for="b-dl-seed-time"
+        ><span class="dl-path-label">SEED TIME GOAL (MINUTES, 0 = RATIO ONLY)</span><input
+          id="b-dl-seed-time"
+          class="dl-path-input"
+          type="number"
+          min="0"
+          max="43200"
+          step="15"
+          bind:value={seedTimeMinutes}
+          aria-invalid={!!downloadError}
+        /></label
+      >
+      <label class="dl-checkbox-field u433-row" for="b-dl-seed-cleanup">
+        <input
+          id="b-dl-seed-cleanup"
+          class="u433-in"
+          type="checkbox"
+          bind:checked={cleanupStagingOnSeedStop}
+        />
+        <span class="u433-cb" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="m5.5 12.5 4 4 9-9.5" /></svg>
+        </span>
+        <span class="dl-path-label">CLEAN UP HARDLINKED STAGING COPY AFTER SEED GOAL</span>
+      </label>
+    </div>
     {#if downloadError}
       <p class="settings-result error" role="alert">{downloadError}</p>
     {:else if downloadMessage}
@@ -420,12 +495,7 @@
         icon="save"
         width="100%"
         loading={savingDownload}
-        disabled={savingDownload ||
-          (downloadPath === savedDownloadPath &&
-            concurrency === savedConcurrency &&
-            segmentsPerFile === savedSegments &&
-            maxReassignKib === savedReassign &&
-            autoSpeedUp === savedAutoSpeedUp)}
+        disabled={savingDownload || downloadDirtyCount === 0}
         onclick={saveDownloadConfig}>APPLY ENGINE</Button
       >
     </div>

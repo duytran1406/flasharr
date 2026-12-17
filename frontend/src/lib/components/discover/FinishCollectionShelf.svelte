@@ -19,21 +19,21 @@
     </div>
 
     <div class="collection-rail">
-      {#each collections as col (col.id)}
+      {#each collections as col (col.tmdb_collection_id)}
         <article class="franchise-card">
           <div class="franchise-head">
             <a
-              href={resolve('/collection/[id]', { id: String(col.id) })}
+              href={resolve('/collection/[id]', { id: String(col.tmdb_collection_id) })}
               class="franchise-title"
             >
               {col.name}
             </a>
             <span class="franchise-count">
-              {col.owned_parts}/{col.total_parts} in library
+              {col.owned_count}/{col.total_parts} in library
             </span>
           </div>
           <div class="missing-chips">
-            {#each col.missing_items.slice(0, 3) as part (part.tmdb_id ?? part.title)}
+            {#each col.missing_parts.slice(0, 3) as part (part.tmdb_id ?? part.title)}
               {#if part.tmdb_id}
                 <a
                   href={resolve('/movie/[id]', { id: String(part.tmdb_id) })}

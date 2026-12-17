@@ -1362,11 +1362,11 @@
       grid-template-columns: minmax(0, 1fr);
     }
     @media (min-width: 768px) {
-    .detail-back {
-      display: none;
+      .detail-back {
+        display: none;
+      }
     }
-  }
-  .detail-hero {
+    .detail-hero {
       height: 350px;
     }
     .detail-title {
@@ -1391,11 +1391,11 @@
       display: none;
     }
     @media (min-width: 768px) {
-    .detail-back {
-      display: none;
+      .detail-back {
+        display: none;
+      }
     }
-  }
-  .detail-hero {
+    .detail-hero {
       height: 350px;
       padding: 0 1rem 2rem;
     }

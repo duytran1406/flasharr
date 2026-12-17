@@ -231,7 +231,10 @@
                   ? resolve('/tv/[id]', { id: String(item.id ?? 0) })
                   : resolve('/movie/[id]', { id: String(item.id ?? 0) })}
                 class="banner-card"
-                style="background-image: url('{getBackdropUrlOrPlaceholder(item.backdrop_path, 'w780')}')"
+                style="background-image: url('{getBackdropUrlOrPlaceholder(
+                  item.backdrop_path,
+                  'w780',
+                )}')"
               >
                 <!-- Gradient overlay -->
                 <div class="banner-overlay">
@@ -370,8 +373,8 @@
       <a
         href={resolve('/settings')}
         class="status-card-v5 card-system"
-        class:card-warn={doctorReport?.overall === 'warn'}
-        class:card-fail={doctorReport?.overall === 'fail'}
+        class:card-warn={doctorReport?.overall_status === 'WARN'}
+        class:card-fail={doctorReport?.overall_status === 'FAIL'}
         use:revealOnScroll={{ y: 20, delay: 160 }}
       >
         <div class="sc-head">
@@ -399,9 +402,9 @@
             </div>
             <div
               class="health-node"
-              class:online={!doctorReport || doctorReport.overall === 'ok'}
-              class:warn={doctorReport?.overall === 'warn'}
-              class:fail={doctorReport?.overall === 'fail'}
+              class:online={!doctorReport || doctorReport.overall_status === 'OK'}
+              class:warn={doctorReport?.overall_status === 'WARN'}
+              class:fail={doctorReport?.overall_status === 'FAIL'}
               title={doctorReport
                 ? `System Doctor: ${doctorReport.summary.ok} OK, ${doctorReport.summary.warn} Warn, ${doctorReport.summary.fail} Fail`
                 : 'System Doctor'}
@@ -412,9 +415,9 @@
               </div>
               <span class="node-service">DOCTOR</span>
               <span class="node-label"
-                >{doctorReport?.overall === 'fail'
+                >{doctorReport?.overall_status === 'FAIL'
                   ? `${doctorReport.summary.fail} FAIL`
-                  : doctorReport?.overall === 'warn'
+                  : doctorReport?.overall_status === 'WARN'
                     ? `${doctorReport.summary.warn} WARN`
                     : 'HEALTHY'}</span
               >

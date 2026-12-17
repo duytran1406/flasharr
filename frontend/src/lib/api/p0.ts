@@ -106,9 +106,7 @@ export function fetchTrailer(kind: 'movie' | 'tv', id: number): Promise<TrailerD
   const key = `${kind}:${id}`;
   const existing = trailerMemo.get(key);
   if (existing) return existing;
-  const req = api
-    .get<TrailerDto | null>(`/api/discovery/trailer/${kind}/${id}`)
-    .catch(() => null);
+  const req = api.get<TrailerDto | null>(`/api/discovery/trailer/${kind}/${id}`).catch(() => null);
   trailerMemo.set(key, req);
   return req;
 }

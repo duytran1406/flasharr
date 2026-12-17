@@ -38,6 +38,9 @@ export interface DownloadSettings {
   segments_per_file: number;
   max_reassign_kib: number;
   auto_speed_up: boolean;
+  seed_ratio_limit?: number;
+  seed_time_minutes?: number;
+  cleanup_staging_on_seed_stop?: boolean;
 }
 
 export interface IndexerSettings {
@@ -161,6 +164,9 @@ interface DownloadsSection {
   segments_per_file: number;
   max_reassign_kib: number;
   auto_speed_up: boolean;
+  seed_ratio_limit?: number;
+  seed_time_minutes?: number;
+  cleanup_staging_on_seed_stop?: boolean;
 }
 
 interface GeneralSection {
@@ -211,6 +217,9 @@ export const downloadSettings = writable<DownloadSettings>({
   segments_per_file: 4,
   max_reassign_kib: 512,
   auto_speed_up: false,
+  seed_ratio_limit: 1.0,
+  seed_time_minutes: 0,
+  cleanup_staging_on_seed_stop: true,
 });
 
 export const indexerSettings = writable<IndexerSettings>({ api_key: '', indexer_url: '' });
@@ -321,6 +330,9 @@ export async function fetchDownloadSettings(): Promise<boolean> {
       segments_per_file: data.segments_per_file ?? 4,
       max_reassign_kib: data.max_reassign_kib ?? 512,
       auto_speed_up: data.auto_speed_up ?? false,
+      seed_ratio_limit: data.seed_ratio_limit ?? 1.0,
+      seed_time_minutes: data.seed_time_minutes ?? 0,
+      cleanup_staging_on_seed_stop: data.cleanup_staging_on_seed_stop ?? true,
     });
     return true;
   } catch {
@@ -337,6 +349,15 @@ export async function saveDownloadSettings(settings: DownloadSettings): Promise<
       segments_per_file: settings.segments_per_file,
       max_reassign_kib: settings.max_reassign_kib,
       auto_speed_up: settings.auto_speed_up,
+      ...(settings.seed_ratio_limit !== undefined
+        ? { seed_ratio_limit: settings.seed_ratio_limit }
+        : {}),
+      ...(settings.seed_time_minutes !== undefined
+        ? { seed_time_minutes: settings.seed_time_minutes }
+        : {}),
+      ...(settings.cleanup_staging_on_seed_stop !== undefined
+        ? { cleanup_staging_on_seed_stop: settings.cleanup_staging_on_seed_stop }
+        : {}),
     };
     await put<DownloadsSection>('/api/settings/downloads', body);
     downloadSettings.set(settings);

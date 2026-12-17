@@ -11,6 +11,8 @@
   import { pageHeader } from '$lib/stores/pageHeader.svelte';
   import { toasts } from '$lib/stores/toasts';
   import ArrAuxSettingsPanels from '$lib/components/settings/ArrAuxSettingsPanels.svelte';
+  import OutsideListsPanel from '$lib/components/arr/OutsideListsPanel.svelte';
+  import TrashGuidesSyncPanel from '$lib/components/arr/TrashGuidesSyncPanel.svelte';
   import QualityProfileEditor, {
     type MediaScope,
   } from '$lib/components/settings/QualityProfileEditor.svelte';
@@ -707,6 +709,10 @@
         onSave={saveQualityProfile}
         onDelete={deleteQualityProfile}
       />
+
+      <TrashGuidesSyncPanel profiles={qualityProfiles} {mediaScope} />
+
+      <OutsideListsPanel {mediaScope} {rootFolders} profiles={qualityProfiles} />
     </div>
 
     <ArrAuxSettingsPanels
