@@ -236,9 +236,7 @@ pub async fn import_sources(
         }
     }
 
-    for source in to_insert {
-        catalog.source_repo.upsert(source).await?;
-    }
+    catalog.source_repo.upsert_batch(to_insert).await?;
 
     Ok(Json(ImportFolderSourcesResponse {
         added,

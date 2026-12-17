@@ -423,8 +423,8 @@
         onComplete() {
           if (overlay) overlay.style.display = "none";
           document.body.style.overflow = "";
-          ui.finishIntro();
           onComplete?.(pendingDestination ?? "/");
+          ui.finishIntro();
         },
       },
       0,

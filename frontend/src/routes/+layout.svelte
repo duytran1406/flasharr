@@ -177,6 +177,7 @@
   }
 
   let runtimeStarted = false;
+  let routingToSetup = $state(false);
 
   async function startAppRuntime() {
     if (runtimeStarted) return;
@@ -198,7 +199,11 @@
     }
     try {
       await accountStore.load();
-      if (!accountStore.isVip && !sessionStorage.getItem('vip-warn-dismissed')) {
+      if (
+        accountStore.primary &&
+        !accountStore.isVip &&
+        !sessionStorage.getItem('vip-warn-dismissed')
+      ) {
         showAccountWarn = true;
       }
     } catch {
@@ -219,7 +224,12 @@
     theme.init();
 
     if (destination === '/setup') {
-      goto(resolve('/setup'));
+      routingToSetup = true;
+      try {
+        await goto(resolve('/setup'));
+      } finally {
+        routingToSetup = false;
+      }
       return;
     }
 
@@ -227,7 +237,13 @@
   }
 
   $effect(() => {
-    if (isAuthenticated && !showIntro && !currentRoute.startsWith('/setup') && !runtimeStarted) {
+    if (
+      isAuthenticated &&
+      !showIntro &&
+      !routingToSetup &&
+      !currentRoute.startsWith('/setup') &&
+      !runtimeStarted
+    ) {
       void startAppRuntime();
     }
   });
@@ -405,7 +421,7 @@
     <MobileNav inert={sidebarOpen} onMore={openMobileDrawer} />
   {/if}
 
-  {#if showAccountWarn && !isAccountVip}
+  {#if !currentRoute.startsWith('/setup') && showAccountWarn && !isAccountVip}
     <AccountWarningModal
       onDismiss={() => {
         showAccountWarn = false;

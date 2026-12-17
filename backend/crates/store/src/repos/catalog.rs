@@ -374,31 +374,44 @@ impl SqliteCatalogSourceRepo {
     }
 
     pub async fn upsert(&self, source: CatalogSource) -> Result<(), CoreError> {
+        self.upsert_batch(vec![source]).await
+    }
+
+    pub async fn upsert_batch(&self, sources: Vec<CatalogSource>) -> Result<(), CoreError> {
+        if sources.is_empty() {
+            return Ok(());
+        }
         self.store
             .run(move |conn| {
-                conn.execute(
-                    "INSERT INTO catalog_sources
-                         (source_id, url, code, kind, label, token,
-                          created_at, updated_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-                     ON CONFLICT (source_id) DO UPDATE SET
-                         url        = excluded.url,
-                         code       = excluded.code,
-                         kind       = excluded.kind,
-                         label      = excluded.label,
-                         token      = excluded.token,
-                         updated_at = excluded.updated_at",
-                    params![
-                        &source.source_id,
-                        &source.url,
-                        &source.code,
-                        &source.kind,
-                        &source.label,
-                        &source.token,
-                        source.created_at,
-                        source.updated_at,
-                    ],
-                )?;
+                let tx = conn.unchecked_transaction()?;
+                {
+                    let mut stmt = tx.prepare_cached(
+                        "INSERT INTO catalog_sources
+                             (source_id, url, code, kind, label, token,
+                              created_at, updated_at)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                         ON CONFLICT (source_id) DO UPDATE SET
+                             url        = excluded.url,
+                             code       = excluded.code,
+                             kind       = excluded.kind,
+                             label      = excluded.label,
+                             token      = excluded.token,
+                             updated_at = excluded.updated_at",
+                    )?;
+                    for source in &sources {
+                        stmt.execute(params![
+                            &source.source_id,
+                            &source.url,
+                            &source.code,
+                            &source.kind,
+                            &source.label,
+                            &source.token,
+                            source.created_at,
+                            source.updated_at,
+                        ])?;
+                    }
+                }
+                tx.commit()?;
                 Ok(())
             })
             .await
