@@ -36,7 +36,7 @@ pub async fn fetch_outside_list(
     list_ref: &str,
     expected_kind: MediaKind,
     tmdb_api_key: Option<&str>,
-    trakt_client_id: Option<&str>,
+    list_api_key: Option<&str>,
 ) -> Result<Vec<WatchlistCandidate>, CoreError> {
     let trimmed = list_ref.trim();
     if trimmed.is_empty() {
@@ -44,18 +44,26 @@ pub async fn fetch_outside_list(
     }
     let bytes = match kind {
         OutsideListKind::TmdbList => fetch_tmdb_list_bytes(trimmed, tmdb_api_key).await?,
-        OutsideListKind::TraktList => fetch_trakt_list_bytes(trimmed, trakt_client_id).await?,
-        OutsideListKind::Mdblist => fetch_mdblist_bytes(trimmed).await?,
+        OutsideListKind::TraktList => fetch_trakt_list_bytes(trimmed, list_api_key).await?,
+        OutsideListKind::Mdblist => fetch_mdblist_bytes(trimmed, list_api_key).await?,
     };
     parse_watchlist_json(kind, &bytes, expected_kind)
+}
+
+fn is_tmdb_web_list_url(raw: &str) -> bool {
+    let lower = raw.to_ascii_lowercase();
+    (lower.starts_with("http://") || lower.starts_with("https://"))
+        && lower.contains("themoviedb.org/list/")
 }
 
 async fn fetch_tmdb_list_bytes(
     list_ref: &str,
     tmdb_api_key: Option<&str>,
 ) -> Result<Vec<u8>, CoreError> {
-    if list_ref.starts_with("http://") || list_ref.starts_with("https://") {
-        // Direct JSON URL (e.g. test server or public v4 export URL).
+    if (list_ref.starts_with("http://") || list_ref.starts_with("https://"))
+        && !is_tmdb_web_list_url(list_ref)
+    {
+        // Direct JSON URL (e.g. test server or public JSON export URL).
         let policy = FetchPolicy {
             max_bytes: MAX_LIST_BYTES,
             content_types: &[],
@@ -107,7 +115,17 @@ async fn fetch_trakt_list_bytes(
     trakt_client_id: Option<&str>,
 ) -> Result<Vec<u8>, CoreError> {
     let url = normalize_trakt_url(list_ref)?;
-    if let Some(client_id) = trakt_client_id.map(str::trim).filter(|c| !c.is_empty()) {
+    let clean_client_id = trakt_client_id.map(str::trim).filter(|c| !c.is_empty());
+    if url
+        .host_str()
+        .is_some_and(|h| h.eq_ignore_ascii_case("api.trakt.tv"))
+        && clean_client_id.is_none()
+    {
+        return Err(CoreError::auth(
+            "Trakt list sync requires a Trakt Client ID (create an app at trakt.tv/oauth/applications and enter its Client ID).",
+        ));
+    }
+    if let Some(client_id) = clean_client_id {
         let client = build_client(&HttpProfile {
             name: "trakt-list",
             timeout: Duration::from_secs(12),
@@ -144,8 +162,8 @@ async fn fetch_trakt_list_bytes(
     Ok(fetch_checked(url.as_str(), &policy).await?.bytes)
 }
 
-async fn fetch_mdblist_bytes(list_ref: &str) -> Result<Vec<u8>, CoreError> {
-    let url = if list_ref.starts_with("http://") || list_ref.starts_with("https://") {
+async fn fetch_mdblist_bytes(list_ref: &str, api_key: Option<&str>) -> Result<Vec<u8>, CoreError> {
+    let base_url = if list_ref.starts_with("http://") || list_ref.starts_with("https://") {
         let trimmed = list_ref.trim_end_matches('/');
         if trimmed.contains("mdblist.com/lists/") && !trimmed.ends_with("/json") {
             format!("{trimmed}/json")
@@ -156,6 +174,16 @@ async fn fetch_mdblist_bytes(list_ref: &str) -> Result<Vec<u8>, CoreError> {
         let clean = list_ref.trim_matches('/');
         format!("https://mdblist.com/lists/{clean}/json")
     };
+    let mut parsed =
+        Url::parse(&base_url).map_err(|_| CoreError::invalid("Invalid MDBList URL."))?;
+    if let Some(key) = api_key.map(str::trim).filter(|k| !k.is_empty()) {
+        let already_has_key = parsed
+            .query_pairs()
+            .any(|(k, _)| k.eq_ignore_ascii_case("apikey"));
+        if !already_has_key {
+            parsed.query_pairs_mut().append_pair("apikey", key);
+        }
+    }
     let policy = FetchPolicy {
         max_bytes: MAX_LIST_BYTES,
         content_types: &[],
@@ -163,22 +191,23 @@ async fn fetch_mdblist_bytes(list_ref: &str) -> Result<Vec<u8>, CoreError> {
         allow_private_origin: None,
         api_key: None,
     };
-    Ok(fetch_checked(&url, &policy).await?.bytes)
+    Ok(fetch_checked(parsed.as_str(), &policy).await?.bytes)
 }
 
 fn extract_tmdb_list_id(raw: &str) -> Result<String, CoreError> {
-    let id_part = raw
+    let without_query = raw.split(['?', '#']).next().unwrap_or(raw);
+    let id_part = without_query
         .trim_end_matches('/')
         .rsplit('/')
         .next()
-        .unwrap_or(raw)
+        .unwrap_or(without_query)
         .split('-')
         .next()
-        .unwrap_or(raw)
+        .unwrap_or(without_query)
         .trim();
     if id_part.is_empty() || !id_part.chars().all(|c| c.is_ascii_digit()) {
         return Err(CoreError::invalid(
-            "TMDB list reference must be a numeric list ID (for example 8291421).",
+            "TMDB list reference must be a numeric list ID or themoviedb.org/list/<id> URL.",
         ));
     }
     Ok(id_part.to_owned())
@@ -186,18 +215,37 @@ fn extract_tmdb_list_id(raw: &str) -> Result<String, CoreError> {
 
 fn normalize_trakt_url(raw: &str) -> Result<Url, CoreError> {
     if raw.starts_with("http://") || raw.starts_with("https://") {
-        return Url::parse(raw).map_err(|_| CoreError::invalid("Invalid Trakt URL."));
+        let parsed = Url::parse(raw).map_err(|_| CoreError::invalid("Invalid Trakt URL."))?;
+        if parsed.host_str().is_some_and(|h| {
+            h.eq_ignore_ascii_case("trakt.tv") || h.eq_ignore_ascii_case("www.trakt.tv")
+        }) {
+            return normalize_trakt_path(parsed.path());
+        }
+        return Ok(parsed);
     }
-    // Accept `username/watchlist` or `username/lists/slug` or `username/slug`
-    let parts: Vec<&str> = raw.trim_matches('/').split('/').collect();
-    let api_url = match parts.as_slice() {
+    normalize_trakt_path(raw)
+}
+
+fn normalize_trakt_path(path: &str) -> Result<Url, CoreError> {
+    let clean = path.split(['?', '#']).next().unwrap_or(path);
+    let parts: Vec<&str> = clean
+        .trim_matches('/')
+        .split('/')
+        .filter(|s| !s.is_empty())
+        .collect();
+    let stripped = if parts.first().copied() == Some("users") {
+        &parts[1..]
+    } else {
+        parts.as_slice()
+    };
+    let api_url = match stripped {
         [user, "watchlist"] => format!("https://api.trakt.tv/users/{user}/watchlist"),
-        [user, "lists", slug] | [user, slug] => {
+        [user, "lists", slug, "items"] | [user, "lists", slug] | [user, slug] => {
             format!("https://api.trakt.tv/users/{user}/lists/{slug}/items")
         }
         _ => {
             return Err(CoreError::invalid(
-                "Trakt reference must be 'user/watchlist', 'user/lists/slug', or a full URL.",
+                "Trakt reference must be 'user/watchlist', 'user/lists/slug', 'users/user/lists/slug', or a trakt.tv list URL.",
             ))
         }
     };
@@ -389,5 +437,37 @@ mod tests {
             parse_watchlist_json(OutsideListKind::Mdblist, mdblist_json, MediaKind::Movie).unwrap();
         assert_eq!(mdb.len(), 1);
         assert_eq!(mdb[0].media.ids.tmdb, Some(27205));
+    }
+
+    #[test]
+    fn normalizes_trakt_and_tmdb_web_urls_and_user_paths() {
+        assert_eq!(
+            extract_tmdb_list_id("https://www.themoviedb.org/list/8291401-sci-fi?language=en-US")
+                .unwrap(),
+            "8291401"
+        );
+        assert!(is_tmdb_web_list_url(
+            "https://www.themoviedb.org/list/8291401-sci-fi"
+        ));
+        assert!(!is_tmdb_web_list_url("http://127.0.0.1:8080/mock.json"));
+
+        assert_eq!(
+            normalize_trakt_url("users/demo/lists/cyberpunk")
+                .unwrap()
+                .as_str(),
+            "https://api.trakt.tv/users/demo/lists/cyberpunk/items"
+        );
+        assert_eq!(
+            normalize_trakt_url("https://trakt.tv/users/alice/lists/sci-fi?sort=rank,asc")
+                .unwrap()
+                .as_str(),
+            "https://api.trakt.tv/users/alice/lists/sci-fi/items"
+        );
+        assert_eq!(
+            normalize_trakt_url("https://www.trakt.tv/users/alice/watchlist")
+                .unwrap()
+                .as_str(),
+            "https://api.trakt.tv/users/alice/watchlist"
+        );
     }
 }

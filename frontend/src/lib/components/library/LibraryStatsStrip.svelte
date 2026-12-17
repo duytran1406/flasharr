@@ -253,8 +253,8 @@
     display: flex;
     flex-direction: column;
     transform: translateY(calc(var(--d, 0) * -30px));
-    transition: transform 1.3s cubic-bezier(0.25, 1, 0.5, 1);
-    transition-delay: calc(var(--k, 0) * 70ms);
+    transition: transform 0.55s cubic-bezier(0.25, 1, 0.5, 1);
+    transition-delay: calc(var(--k, 0) * 28ms);
   }
 
   .u426-c :global(.u426-col b) {

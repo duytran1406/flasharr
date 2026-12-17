@@ -104,12 +104,14 @@ export function getStateIcon(state: string): string {
 
 export function formatAddedDate(dateStr: string | null | undefined): string {
   if (!dateStr) return '-';
-  try {
-    const d = new Date(dateStr);
-    return `${d.toLocaleDateString()} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-  } catch {
-    return '-';
-  }
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return '-';
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  const hh = String(d.getHours()).padStart(2, '0');
+  const min = String(d.getMinutes()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd} ${hh}:${min}`;
 }
 
 /** Normalise legacy source names to display labels. */

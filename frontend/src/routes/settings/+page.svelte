@@ -367,6 +367,7 @@
     gap: var(--cui-space-sm);
     padding: var(--cui-space-xs) var(--cui-space-md);
     border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-surface, 10px);
     background: color-mix(in srgb, var(--cui-surface-2) 78%, transparent);
     flex-shrink: 0;
   }
@@ -388,6 +389,7 @@
   .sync-caption code {
     padding: 0.1rem 0.35rem;
     border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-sm, 6px);
     background: var(--cui-input-bg);
     color: var(--cui-primary);
     font-family: inherit;
@@ -413,6 +415,7 @@
   .skeleton-card {
     min-height: 220px;
     border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-card, 12px);
     background: linear-gradient(
       110deg,
       var(--cui-surface-1) 20%,

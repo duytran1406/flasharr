@@ -28,6 +28,7 @@
   let name = $state('');
   let kind = $state<'tmdb' | 'trakt' | 'mdblist'>('tmdb');
   let listRef = $state('');
+  let apiKey = $state('');
   let rootFolderId = $state<number>(0);
   let qualityProfileId = $state<number>(0);
   let searchOnAdd = $state(true);
@@ -44,9 +45,14 @@
   const scopedLists = $derived(lists.filter((l) => l.media_kind === mediaScope));
 
   function refPlaceholder(k: string): string {
-    if (k === 'trakt') return 'users/username/lists/cyberpunk or https://trakt.tv/...';
-    if (k === 'mdblist') return 'https://mdblist.com/lists/user/list/json';
-    return 'TMDB List ID (e.g. 8291401) or https://www.themoviedb.org/list/...';
+    if (k === 'trakt') return 'username/lists/cyberpunk, username/watchlist, or https://trakt.tv/users/...';
+    if (k === 'mdblist') return 'username/list-slug or https://mdblist.com/lists/user/list/json';
+    return 'TMDB List ID (e.g. 8291401) or https://www.themoviedb.org/list/8291401';
+  }
+
+  function keyPlaceholder(k: string): string {
+    if (k === 'trakt') return 'Trakt Client ID (from trakt.tv/oauth/applications)';
+    return 'Optional MDBList API key (for private lists)';
   }
 
   async function loadLists() {
@@ -79,10 +85,12 @@
         search_on_add: searchOnAdd,
         sync_interval_hours: 6,
         enabled: true,
+        ...(apiKey.trim() ? { api_key: apiKey.trim() } : {}),
       });
       lists = [...lists, created];
       name = '';
       listRef = '';
+      apiKey = '';
       toasts.success(`Outside watchlist "${created.name}" registered.`);
     } catch (err) {
       toasts.error(err instanceof Error ? err.message : 'Could not add outside watchlist.');
@@ -151,6 +159,16 @@
           aria-label="Watchlist ID or URL"
           bind:value={listRef}
         />
+        {#if kind === 'trakt' || kind === 'mdblist'}
+          <input
+            type="password"
+            class="key-input"
+            placeholder={keyPlaceholder(kind)}
+            aria-label={kind === 'trakt' ? 'Trakt Client ID' : 'MDBList API key'}
+            autocomplete="off"
+            bind:value={apiKey}
+          />
+        {/if}
       </div>
 
       <div class="form-actions">
@@ -178,6 +196,9 @@
               <div class="list-top">
                 <strong>{item.name}</strong>
                 <Badge variant="info" size="xs">{item.kind.toUpperCase()}</Badge>
+                {#if item.has_api_key}
+                  <Badge variant="success" size="xs">KEY SET</Badge>
+                {/if}
                 {#if item.last_synced_at}
                   <span class="sync-note">+{item.last_sync_count} last sync</span>
                 {/if}
@@ -258,6 +279,16 @@
     background: var(--cui-input-bg);
     color: var(--cui-text-primary);
     font-size: 0.78rem;
+  }
+
+  .form-grid .key-input {
+    grid-column: 1 / -1;
+  }
+
+  @media (max-width: 680px) {
+    .form-grid {
+      grid-template-columns: 1fr;
+    }
   }
 
   .form-actions {

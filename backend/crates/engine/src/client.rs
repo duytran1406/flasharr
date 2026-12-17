@@ -224,11 +224,12 @@ impl Engine {
         let Some(bt) = self.run.bt() else {
             return;
         };
-        let (finished, cleanup_staging) = {
+        let (finished, cleanup_staging, root) = {
             let mut inner = self.lock();
             let ratio_goal = inner.seed_ratio_limit;
             let time_goal = inner.seed_time_minutes;
             let cleanup = inner.cleanup_staging_on_seed_stop;
+            let root = inner.root.clone();
             let completed_keys: Vec<String> = inner
                 .seeding
                 .iter()
@@ -245,10 +246,10 @@ impl Engine {
                     removed.push((key, entry));
                 }
             }
-            (removed, cleanup)
+            (removed, cleanup, root)
         };
         for (key, entry) in finished {
-            self.finalize_torrent_cleanup(&bt, &key, &entry.job, cleanup_staging)
+            self.finalize_torrent_cleanup(&bt, &key, &entry.job, &root, cleanup_staging)
                 .await;
         }
     }
@@ -287,13 +288,15 @@ impl Engine {
     async fn remove(&self, key: &str, delete_files: bool) -> Result<(), CoreError> {
         // If this job was already promoted into post-completion seeding and a caller
         // now explicitly removes it (`delete_files = true`), stop seeding immediately.
-        let promoted_seeder = {
+        let (promoted_seeder, seeder_root) = {
             let mut inner = self.lock();
-            if !inner.jobs.contains_key(key) {
+            let root = inner.root.clone();
+            let seeder = if !inner.jobs.contains_key(key) {
                 inner.seeding.remove(key)
             } else {
                 None
-            }
+            };
+            (seeder, root)
         };
         if let Some(seeder) = promoted_seeder {
             if let Some(bt) = self.run.bt() {
@@ -301,7 +304,7 @@ impl Engine {
                 bt.remove_job(&seeder.job.payload, &folder, delete_files)
                     .await;
             }
-            remove_files(&seeder.job, delete_files).await;
+            remove_files(&seeder.job, &seeder_root, delete_files).await;
             return Ok(());
         }
 
@@ -322,22 +325,25 @@ impl Engine {
         if let Some(handle) = handle {
             let _ = handle.await;
         }
-        let (job, seed_ratio_limit, seed_time_minutes, cleanup_staging) = {
+        let (job, was_finished, root, seed_ratio_limit, seed_time_minutes, cleanup_staging) = {
             let mut inner = self.lock();
             let entry = inner.jobs.remove(key).ok_or_else(|| not_found(key))?;
+            let finished = matches!(entry.state, EntryState::Finished);
+            let root = inner.root.clone();
             let ratio = inner.seed_ratio_limit;
             let mins = inner.seed_time_minutes;
             let cleanup = inner.cleanup_staging_on_seed_stop;
             self.pump(&mut inner);
-            (entry.job, ratio, mins, cleanup)
+            (entry.job, finished, root, ratio, mins, cleanup)
         };
         if matches!(job.payload, JobPayload::Torrent(_)) {
             if let Some(bt) = self.run.bt() {
                 let folder = job.folder.display().to_string();
                 if delete_files {
                     bt.remove_job(&job.payload, &folder, true).await;
-                    remove_files(&job, true).await;
-                } else if (seed_ratio_limit > 0.0 || seed_time_minutes > 0)
+                    remove_files(&job, &root, true).await;
+                } else if was_finished
+                    && (seed_ratio_limit > 0.0 || seed_time_minutes > 0)
                     && bt.handle(&job.payload, &folder).is_some()
                 {
                     if let Some(bt_handle) = bt.handle(&job.payload, &folder) {
@@ -350,15 +356,18 @@ impl Engine {
                             },
                         );
                     }
-                } else {
-                    self.finalize_torrent_cleanup(&bt, key, &job, cleanup_staging)
+                } else if was_finished {
+                    self.finalize_torrent_cleanup(&bt, key, &job, &root, cleanup_staging)
                         .await;
+                } else {
+                    bt.remove_job(&job.payload, &folder, false).await;
+                    remove_files(&job, &root, false).await;
                 }
             } else {
-                remove_files(&job, delete_files).await;
+                remove_files(&job, &root, delete_files).await;
             }
         } else {
-            remove_files(&job, delete_files).await;
+            remove_files(&job, &root, delete_files).await;
         }
         self.emit(ClientEvent::Removed(self.reference(key)));
         Ok(())
@@ -369,6 +378,7 @@ impl Engine {
         bt: &crate::bt::Bt,
         key: &str,
         job: &Job,
+        root: &Path,
         cleanup_staging: bool,
     ) {
         let should_delete_staging =
@@ -376,7 +386,7 @@ impl Engine {
         let folder = job.folder.display().to_string();
         bt.remove_job(&job.payload, &folder, should_delete_staging)
             .await;
-        remove_files(job, should_delete_staging).await;
+        remove_files(job, root, should_delete_staging).await;
     }
 
     async fn has_library_placement(&self, key: &str, folder: &Path) -> bool {
@@ -527,8 +537,11 @@ fn not_found(key: &str) -> CoreError {
 }
 
 /// Removes the job's partial files, and its finished files when asked. Only
-/// paths inside the job's own folder are touched; the folder goes if empty.
-async fn remove_files(job: &Job, delete_files: bool) {
+/// paths inside the job's own dedicated child folder under `root` are touched;
+/// `root` itself is never passed to `remove_dir_all`.
+async fn remove_files(job: &Job, root: &Path, delete_files: bool) {
+    let is_dedicated_child =
+        job.folder != root && job.folder.starts_with(root) && job.folder.parent().is_some();
     for file in &job.files {
         let _ = fs::remove_file(file.part_path()).await;
         let _ =
@@ -538,12 +551,9 @@ async fn remove_files(job: &Job, delete_files: bool) {
             let _ = fs::remove_file(&file.path).await;
         }
     }
-    if delete_files
-        && matches!(job.payload, JobPayload::Torrent(_))
-        && job.folder.parent().is_some()
-    {
+    if delete_files && matches!(job.payload, JobPayload::Torrent(_)) && is_dedicated_child {
         let _ = fs::remove_dir_all(&job.folder).await;
-    } else {
+    } else if is_dedicated_child {
         let _ = fs::remove_dir(&job.folder).await;
     }
 }
@@ -653,5 +663,78 @@ mod tests {
         let dst = library.join("Film (2026).mkv");
         std::fs::hard_link(&src, &dst).unwrap();
         assert!(folder_has_hardlinked_file(&staging));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn torrent_cleanup_removes_nested_unlinked_extras_while_preserving_root_and_library() {
+        use flasharr_core::domain::{
+            locator::{Locator, SensitiveUrl, TorrentSource},
+            InfoHash,
+        };
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("downloads");
+        let acq_staging = root.join("acq-multi-1");
+        let nested = acq_staging.join("Movie.2026.1080p").join("Sample");
+        let library = dir.path().join("movies");
+        std::fs::create_dir_all(&nested).unwrap();
+        std::fs::create_dir_all(&library).unwrap();
+
+        let video = acq_staging.join("Movie.2026.1080p").join("movie.mkv");
+        let nfo = acq_staging.join("Movie.2026.1080p").join("release.nfo");
+        let sample = nested.join("sample.mkv");
+        std::fs::write(&video, b"main-feature-bytes").unwrap();
+        std::fs::write(&nfo, b"nfo-sidecar-nlink-1").unwrap();
+        std::fs::write(&sample, b"sample-nlink-1").unwrap();
+
+        // Hardlink only the main feature into `/movies` (leaving `.nfo` and `Sample/` at nlink == 1).
+        let placed = library.join("Movie (2026).mkv");
+        std::fs::hard_link(&video, &placed).unwrap();
+        assert!(folder_has_hardlinked_file(&acq_staging));
+
+        let locator = Locator::Torrent {
+            info_hash: Some(InfoHash::parse("0123456789abcdef0123456789abcdef01234567").unwrap()),
+            source: TorrentSource::Magnet {
+                uri: SensitiveUrl::new(
+                    "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567",
+                ),
+            },
+        };
+        let job = Job::from_client_job(
+            &ClientJob {
+                acquisition: AcquisitionId::new("acq-multi-1").unwrap(),
+                payload: JobPayload::Torrent(locator.clone()),
+                folder: "acq-multi-1".to_owned(),
+                label: "flasharr".to_owned(),
+                resolver: None,
+            },
+            &root,
+        )
+        .unwrap();
+        remove_files(&job, &root, true).await;
+        // Entire `<download_root>/acq-multi-1` staging tree (including unlinked .nfo/sample) is gone:
+        assert!(!acq_staging.exists());
+        // `download_root` itself and placed library hardlink remain intact:
+        assert!(root.exists());
+        assert_eq!(std::fs::read(&placed).unwrap(), b"main-feature-bytes");
+
+        // Guard: an empty `ClientJob.folder` resolving to `root` itself must NEVER wipe `root`.
+        let other = root.join("other-active-download.part");
+        std::fs::write(&other, b"in-flight").unwrap();
+        let root_job = Job::from_client_job(
+            &ClientJob {
+                acquisition: AcquisitionId::new("acq-empty-folder").unwrap(),
+                payload: JobPayload::Torrent(locator),
+                folder: String::new(),
+                label: "flasharr".to_owned(),
+                resolver: None,
+            },
+            &root,
+        )
+        .unwrap();
+        remove_files(&root_job, &root, true).await;
+        assert!(root.exists());
+        assert!(other.exists());
     }
 }

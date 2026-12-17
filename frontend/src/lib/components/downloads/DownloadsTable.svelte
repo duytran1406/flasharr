@@ -279,7 +279,7 @@
             ></button
           ></th
         >
-        <th style="width:13%;" class="status-filter-th" aria-label="Source">
+        <th style="width:12%;" class="status-filter-th" aria-label="Source">
           <div class="th-content status-filter-header">
             <div class="status-dropdown-wrapper">
               <button
@@ -328,7 +328,7 @@
             </div>
           </div>
         </th>
-        <th style="width:15%;" class="status-filter-th" aria-label="Status">
+        <th style="width:14%;" class="status-filter-th" aria-label="Status">
           <div class="th-content status-filter-header">
             <div class="status-dropdown-wrapper">
               <button
@@ -384,7 +384,7 @@
             </div>
           </div>
         </th>
-        <th style="width:8%;" aria-sort={getAriaSort('size')}
+        <th style="width:9.5%;" aria-sort={getAriaSort('size')}
           ><button class="sort-button" onclick={() => onSort('size')}
             ><span class="th-label">Size</span><span
               class="material-icons sort-icon"
@@ -393,7 +393,7 @@
             ></button
           ></th
         >
-        <th style="width:13%;" aria-sort={getAriaSort('progress')}
+        <th style="width:12%;" aria-sort={getAriaSort('progress')}
           ><button class="sort-button" onclick={() => onSort('progress')}
             ><span class="th-label">Progress</span><span
               class="material-icons sort-icon"
@@ -402,9 +402,9 @@
             ></button
           ></th
         >
-        <th style="width:8%;"><div class="th-content"><span class="th-label">Speed</span></div></th>
-        <th style="width:6%;"><div class="th-content"><span class="th-label">ETA</span></div></th>
-        <th style="width:13%;" aria-sort={getAriaSort('added')}
+        <th style="width:7.5%;"><div class="th-content"><span class="th-label">Speed</span></div></th>
+        <th style="width:5.5%;"><div class="th-content"><span class="th-label">ETA</span></div></th>
+        <th style="width:15.5%;" aria-sort={getAriaSort('added')}
           ><button class="sort-button" onclick={() => onSort('added')}
             ><span class="th-label">Added</span><span
               class="material-icons sort-icon"
@@ -1237,6 +1237,7 @@
     font-variant-numeric: tabular-nums;
     color: var(--cui-text-secondary);
     font-size: 0.7rem;
+    white-space: nowrap;
   }
   .speed-cell {
     font-family: var(--cui-font-mono);
@@ -1244,12 +1245,14 @@
     font-size: 0.7rem;
     font-weight: 700;
     color: var(--cui-primary);
+    white-space: nowrap;
   }
   .eta-cell {
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
     color: var(--cui-text-secondary);
     font-size: 0.7rem;
+    white-space: nowrap;
   }
   .date-cell {
     font-family: var(--cui-font-mono);

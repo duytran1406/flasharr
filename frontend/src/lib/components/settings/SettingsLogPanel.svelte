@@ -134,7 +134,7 @@
     <span class="dot-pulse" aria-hidden="true"></span>
     <span class="log-status" aria-live="polite">
       Showing {activeCategory === 'services' ? visibleLogs.length : visibleActivities.length} lines ·
-      Polling every 3s · Clear affects this browser only
+      Live stream via /api/ws · Clear affects this browser only
     </span>
   </div>
 </aside>
@@ -147,9 +147,9 @@
     min-width: 0;
     min-height: 0;
     max-width: 100%;
-    background: var(--cui-surface-0);
+    background: var(--cui-surface-1);
     border: 1px solid var(--cui-glass-border);
-    clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+    border-radius: var(--cui-radius-card, 12px);
     overflow: hidden;
   }
 
@@ -157,46 +157,58 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 0.5rem 0.75rem;
+    padding: 0.55rem 0.85rem;
     border-bottom: 1px solid var(--cui-glass-border);
     flex-shrink: 0;
   }
 
   .log-toggle {
-    display: flex;
-    gap: 0.25rem;
-    background: var(--cui-surface-hover);
-    border-radius: 8px;
-    padding: 2px;
+    display: inline-flex;
+    align-items: center;
+    height: 38px;
+    gap: 2px;
+    background: var(--cui-input-bg);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control, 8px);
+    padding: 4px;
   }
 
   .log-tab {
-    display: flex;
+    display: inline-flex;
     align-items: center;
     gap: 0.35rem;
-    min-height: 44px;
-    padding: 0.4rem 0.75rem;
-    border: none;
-    border-radius: 6px;
+    height: 30px;
+    padding: 0 0.78rem;
+    border: 1px solid transparent;
+    border-radius: var(--cui-radius-sm, 6px);
     background: transparent;
-    color: var(--cui-text-secondary);
-    font-size: var(--cui-text-sm);
-    font-weight: 700;
-    font-family: var(--cui-font-mono, monospace);
-    letter-spacing: 0.06em;
+    color: var(--cui-text-tertiary);
+    font-size: 0.72rem;
+    font-weight: 800;
+    font-family: var(--cui-font-mono);
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
     cursor: pointer;
     transition:
-      color 0.2s,
-      background 0.2s;
+      color var(--cui-duration-fast) var(--cui-ease-standard),
+      background var(--cui-duration-fast) var(--cui-ease-standard),
+      border-color var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
   .log-tab .material-icons {
-    font-size: 1rem;
+    font-size: 0.96rem;
+  }
+
+  .log-tab:hover:not(.active) {
+    color: var(--cui-text-secondary);
   }
 
   .log-tab.active {
-    background: color-mix(in srgb, var(--cui-primary) 14%, transparent);
+    background: color-mix(in srgb, var(--cui-primary) 16%, var(--cui-surface-2));
+    border-color: color-mix(in srgb, var(--cui-primary) 42%, transparent);
+    box-shadow: 0 0 12px color-mix(in srgb, var(--cui-primary) 18%, transparent);
     color: var(--cui-primary);
+    text-shadow: 0 0 8px color-mix(in srgb, var(--cui-primary) 50%, transparent);
   }
 
   .log-header-actions {

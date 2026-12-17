@@ -147,20 +147,12 @@
     user-select: none;
     border: none;
     outline: none;
-
-    /* The signature angled clip-path corners */
-    clip-path: polygon(
-      8px 0%,
-      100% 0%,
-      100% calc(100% - 8px),
-      calc(100% - 8px) 100%,
-      0% 100%,
-      0% 8px
-    );
+    border-radius: var(--cui-radius-control, 8px);
 
     transition:
       box-shadow var(--cui-duration-base) var(--cui-ease-standard),
       transform var(--cui-duration-base) var(--cui-ease-standard),
+      background var(--cui-duration-fast) var(--cui-ease-standard),
       opacity var(--cui-duration-fast) var(--cui-ease-standard),
       color var(--cui-duration-fast) var(--cui-ease-standard);
 
@@ -168,11 +160,17 @@
     min-height: var(--cui-touch-min, 44px);
   }
 
+  .flasharr-btn:focus-visible {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 2px;
+  }
+
   /* ── Sizes ── */
   .flasharr-btn--sm {
-    font-size: 0.65rem;
-    padding: 0.4rem 0.9rem;
-    gap: 0.3rem;
+    min-height: 38px;
+    font-size: 0.68rem;
+    padding: 0 0.88rem;
+    gap: 0.35rem;
   }
   .flasharr-btn--md {
     font-size: 0.75rem;

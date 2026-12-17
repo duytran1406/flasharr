@@ -228,14 +228,7 @@
         var(--modal-accent, var(--cui-primary)) 22%,
         var(--cui-glass-border)
       );
-    clip-path: polygon(
-      12px 0,
-      100% 0,
-      100% calc(100% - 12px),
-      calc(100% - 12px) 100%,
-      0 100%,
-      0 12px
-    );
+    border-radius: var(--cui-radius-card, 12px);
     overflow: hidden;
     box-shadow:
       var(--cui-shadow-glass),

@@ -17,7 +17,8 @@ use flasharr_core::{
         },
         auth::{AuthPorts, AuthService, SessionPolicy},
         embedded_arr::{
-            store_port::EmbeddedCatalogStore, EmbeddedAutomationTrigger, EmbeddedLibraryManager,
+            store_port::EmbeddedCatalogStore, DiskSpaceProbe, EmbeddedAutomationTrigger,
+            EmbeddedLibraryManager,
         },
         events::EventBus,
         import::Placement,
@@ -206,6 +207,21 @@ impl MetadataProvider for RegistryMetadataBridge {
     }
 }
 
+struct RealDiskSpaceProbe;
+
+impl DiskSpaceProbe for RealDiskSpaceProbe {
+    fn probe(&self, path: &Path) -> Result<(i64, i64), CoreError> {
+        let info = crate::http::routes::system_logs::inspect_root_for_doctor(
+            "root",
+            "Library Root",
+            &path.to_string_lossy(),
+        );
+        let free = i64::try_from(info.available_bytes).unwrap_or(i64::MAX);
+        let total = i64::try_from(info.total_bytes).unwrap_or(i64::MAX);
+        Ok((free, total))
+    }
+}
+
 fn build_embedded_libraries(
     store: &Store,
     acquisitions: Arc<dyn AcquisitionRepo>,
@@ -216,6 +232,7 @@ fn build_embedded_libraries(
     let catalog_store = Arc::clone(&repo) as Arc<dyn EmbeddedCatalogStore>;
     let files: Arc<dyn FileOps> = Arc::new(RealFileOps);
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let disk_probe: Arc<dyn DiskSpaceProbe> = Arc::new(RealDiskSpaceProbe);
     let meta = metadata as Arc<dyn MetadataProvider>;
     let auto = automation as Arc<dyn EmbeddedAutomationTrigger>;
 
@@ -226,6 +243,7 @@ fn build_embedded_libraries(
             Arc::clone(&files),
         )
         .with_clock(Arc::clone(&clock))
+        .with_disk_probe(Arc::clone(&disk_probe))
         .with_acquisitions(Arc::clone(&acquisitions))
         .with_metadata(Arc::clone(&meta))
         .with_automation(Arc::clone(&auto)),
@@ -233,6 +251,7 @@ fn build_embedded_libraries(
     let series = Arc::new(
         EmbeddedLibraryManager::new(LibraryKind::Sonarr, catalog_store, files)
             .with_clock(clock)
+            .with_disk_probe(disk_probe)
             .with_acquisitions(acquisitions)
             .with_metadata(meta)
             .with_automation(auto),

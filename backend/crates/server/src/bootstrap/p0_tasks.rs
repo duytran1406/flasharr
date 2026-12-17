@@ -202,9 +202,9 @@ async fn run_due_outside_lists(
                 slot.last_synced_at = Some(ts);
                 slot.updated_at = ts;
                 match result {
-                    Ok((_, added, _)) => {
+                    Ok((_, added, _, partial_err)) => {
                         slot.last_sync_count = added;
-                        slot.last_error = None;
+                        slot.last_error = partial_err;
                     }
                     Err(err) => {
                         slot.last_error = Some(err.message().to_owned());

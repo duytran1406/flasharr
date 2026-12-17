@@ -48,13 +48,13 @@
       top: 0;
       z-index: var(--cui-z-raised);
       display: flex;
-      gap: var(--cui-space-xxs);
+      gap: 2px;
       overflow-x: auto;
       scrollbar-width: none;
-      background: var(--cui-glass-heavy);
+      background: var(--cui-input-bg);
       border: 1px solid var(--cui-glass-border);
-      border-radius: var(--cui-radius-md);
-      padding: 0.35rem 0.5rem;
+      border-radius: var(--cui-radius-control, 8px);
+      padding: 4px;
       flex-shrink: 0;
     }
     .mobile-tab-bar::-webkit-scrollbar {
@@ -63,19 +63,19 @@
     .mobile-tab {
       display: flex;
       min-width: max-content;
-      min-height: var(--cui-touch-min);
+      min-height: 36px;
       align-items: center;
       justify-content: center;
       gap: 0.35rem;
-      padding: 0.4rem 0.65rem;
+      padding: 0 0.72rem;
       background: transparent;
       border: 1px solid transparent;
-      border-radius: var(--cui-radius-sm);
-      color: var(--cui-text-secondary);
-      font-size: 0.65rem;
-      font-weight: 700;
+      border-radius: var(--cui-radius-sm, 6px);
+      color: var(--cui-text-tertiary);
+      font-size: 0.7rem;
+      font-weight: 800;
       font-family: var(--cui-font-mono);
-      letter-spacing: 0.08em;
+      letter-spacing: 0.07em;
       text-transform: uppercase;
       cursor: pointer;
       transition:
@@ -84,15 +84,15 @@
         border-color var(--cui-duration-fast) var(--cui-ease-standard);
     }
     .mobile-tab .material-icons {
-      font-size: 1.05rem;
+      font-size: 0.96rem;
     }
-    .mobile-tab:hover {
-      color: var(--cui-text-primary);
-      background: var(--cui-surface-hover);
+    .mobile-tab:hover:not(.active) {
+      color: var(--cui-text-secondary);
     }
     .mobile-tab.active {
-      background: var(--cui-surface-active);
-      border-color: color-mix(in srgb, var(--cui-primary) 40%, var(--cui-glass-border));
+      background: color-mix(in srgb, var(--cui-primary) 16%, var(--cui-surface-2));
+      border-color: color-mix(in srgb, var(--cui-primary) 42%, transparent);
+      box-shadow: 0 0 12px color-mix(in srgb, var(--cui-primary) 18%, transparent);
       color: var(--cui-primary);
       text-shadow: 0 0 8px color-mix(in srgb, var(--cui-primary) 50%, transparent);
     }

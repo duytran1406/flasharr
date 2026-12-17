@@ -9,28 +9,51 @@
   import { resolve } from '$app/paths';
   import { pageHeader } from '$lib/stores/pageHeader.svelte';
 
-  let wrap: HTMLElement | undefined = $state();
-  let thumbLeft = $state(0);
-  let thumbRight = $state(0);
+  let toggleWrap: HTMLElement | undefined = $state();
+  let thumbLeft = $state(4);
+  let thumbRight = $state(4);
+  let thumbReady = $state(false);
   let thumbDuration = $state('0s, 0s');
   let lastIndex = -1;
 
+  function syncThumb(index: number) {
+    if (!toggleWrap || index < 0) {
+      thumbReady = false;
+      return;
+    }
+    const btn = toggleWrap.querySelectorAll<HTMLElement>('.page-header-tab')[index];
+    if (!btn) {
+      thumbReady = false;
+      return;
+    }
+    const totalW = Math.max(toggleWrap.scrollWidth, toggleWrap.clientWidth);
+    thumbLeft = btn.offsetLeft;
+    thumbRight = Math.max(4, totalW - btn.offsetLeft - btn.offsetWidth);
+    thumbReady = btn.offsetWidth > 0;
+  }
+
   $effect(() => {
     const header = $pageHeader;
-    void header;
-    if (header?.kind !== 'tabs') return;
+    if (header?.kind !== 'tabs') {
+      lastIndex = -1;
+      thumbReady = false;
+      return;
+    }
     const index = header.tabs.findIndex((tab) => tab.id === header.active);
     const first = lastIndex < 0;
     const forward = index >= lastIndex;
     lastIndex = index;
-    thumbDuration = first ? '0s, 0s' : forward ? '0.62s, 0.38s' : '0.38s, 0.62s';
+    thumbDuration = first ? '0s, 0s' : forward ? '0.48s, 0.3s' : '0.3s, 0.48s';
 
-    tick().then(() => {
-      const btn = wrap?.querySelectorAll<HTMLElement>('.page-header-tab')[index];
-      if (!btn || !wrap) return;
-      thumbLeft = btn.offsetLeft;
-      thumbRight = wrap.clientWidth - btn.offsetLeft - btn.offsetWidth;
+    tick().then(() => syncThumb(index));
+
+    if (!toggleWrap || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      thumbDuration = '0s, 0s';
+      syncThumb(index);
     });
+    ro.observe(toggleWrap);
+    return () => ro.disconnect();
   });
 
   function select(
@@ -46,7 +69,7 @@
 </script>
 
 {#if $pageHeader}
-  <div class="page-header" bind:this={wrap}>
+  <div class="page-header">
     {#if $pageHeader.kind === 'title'}
       <div class="title-group">
         {#if $pageHeader.backHref}
@@ -62,9 +85,16 @@
         <h1 class="title">{$pageHeader.title}</h1>
       </div>
     {:else}
-      <div class="media-toggle page-header-tabs" role="tablist" aria-label="Settings sections">
+      <div
+        class="media-toggle page-header-tabs"
+        class:thumb-ready={thumbReady}
+        role="tablist"
+        aria-label="Settings sections"
+        bind:this={toggleWrap}
+      >
         <span
           class="u416-th"
+          class:is-ready={thumbReady}
           aria-hidden="true"
           style:left={`${thumbLeft}px`}
           style:right={`${thumbRight}px`}
@@ -149,18 +179,18 @@
 
   .media-toggle {
     position: relative;
-    display: flex;
+    display: inline-flex;
     flex-wrap: nowrap;
     align-items: center;
+    height: 38px;
     gap: 2px;
-    padding: 3px;
+    padding: 4px;
     max-width: 100%;
     overflow-x: auto;
     scrollbar-width: none;
-    background: var(--cui-glass-heavy);
+    background: var(--cui-input-bg);
     border: 1px solid var(--cui-glass-border);
-    border-radius: 0;
-    box-shadow: inset 0 2px 4px color-mix(in srgb, var(--cui-surface-0) 65%, transparent);
+    border-radius: var(--cui-radius-control, 8px);
   }
 
   .media-toggle::-webkit-scrollbar {
@@ -169,16 +199,22 @@
 
   .u416-th {
     position: absolute;
-    top: 3px;
-    bottom: 3px;
-    border-radius: 0;
-    background: color-mix(in srgb, var(--cui-primary) 14%, transparent);
+    top: 4px;
+    bottom: 4px;
+    border-radius: var(--cui-radius-sm, 6px);
+    background: color-mix(in srgb, var(--cui-primary) 16%, var(--cui-surface-2));
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 42%, transparent);
     box-shadow:
       0 0 12px color-mix(in srgb, var(--cui-primary) 18%, transparent),
-      inset 0 1px color-mix(in srgb, var(--cui-primary) 28%, transparent);
+      inset 0 1px 0 color-mix(in srgb, var(--cui-primary) 15%, transparent);
+    opacity: 0;
     pointer-events: none;
     transition-property: left, right;
-    transition-timing-function: var(--cui-ease-jelly, cubic-bezier(0.3, 1.25, 0.45, 1));
+    transition-timing-function: cubic-bezier(0.25, 1, 0.5, 1);
+  }
+
+  .u416-th.is-ready {
+    opacity: 1;
   }
 
   .page-header-tab {
@@ -187,17 +223,18 @@
     display: inline-flex;
     flex-shrink: 0;
     align-items: center;
-    gap: 0.3rem;
-    min-height: var(--cui-touch-min);
-    padding: 0.35rem 0.62rem;
-    border: none;
-    border-radius: 0;
+    gap: 0.35rem;
+    height: 30px;
+    min-height: 30px;
+    padding: 0 0.78rem;
+    border: 1px solid transparent;
+    border-radius: var(--cui-radius-sm, 6px);
     background: transparent;
     color: var(--cui-text-tertiary);
     font-family: var(--cui-font-mono);
     font-size: 0.72rem;
-    font-weight: 600;
-    letter-spacing: 0.04em;
+    font-weight: 800;
+    letter-spacing: 0.07em;
     text-transform: uppercase;
     white-space: nowrap;
     cursor: pointer;
@@ -205,16 +242,21 @@
   }
 
   .page-header-tab .material-icons {
-    font-size: 1rem;
+    font-size: 0.96rem;
   }
 
-  .page-header-tab:hover {
+  .page-header-tab:hover:not(.active) {
     color: var(--cui-text-secondary);
   }
 
   .page-header-tab.active {
     color: var(--cui-primary);
     text-shadow: 0 0 8px color-mix(in srgb, var(--cui-primary) 50%, transparent);
+  }
+
+  .media-toggle:not(.thumb-ready) .page-header-tab.active {
+    background: color-mix(in srgb, var(--cui-primary) 16%, var(--cui-surface-2));
+    border-color: color-mix(in srgb, var(--cui-primary) 42%, transparent);
   }
 
   .page-header-tab:focus-visible {

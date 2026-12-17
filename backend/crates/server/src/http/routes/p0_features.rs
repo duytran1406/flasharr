@@ -15,7 +15,7 @@ use flasharr_core::{
         settings::{OutsideListEntry, OutsideListsSettings},
     },
     domain::{ids::SearchId, media::MediaKind},
-    ports::{AddOptions, AlertEvent, AlertKind, LibraryKind},
+    ports::{AddOptions, AlertEvent, AlertKind, LibraryKind, Secret, SecretStore},
 };
 use flasharr_providers::{
     alerts::registered_alert_notifiers,
@@ -293,7 +293,12 @@ async fn load_profile_and_blocklist(
         None => repo.default_quality_profile(cat_kind).await.ok().flatten(),
     };
     if let Some(rec) = record_opt {
-        if let Ok(parsed) = ProfileRules::from_rules_json(&rec.rules_json) {
+        if let Ok(mut parsed) = ProfileRules::from_rules_json(&rec.rules_json) {
+            parsed.name = rec.name;
+            if let Some(q) = QualityRung::parse_flexible(&rec.cutoff_quality) {
+                parsed.cutoff_quality = q;
+            }
+            parsed.upgrade_allowed = rec.upgrade_allowed;
             profile = parsed;
         }
     }
@@ -310,6 +315,30 @@ async fn load_profile_and_blocklist(
 
 // ---- P0.5: Outside Watchlists CRUD & Manual Sync --------------------------
 
+fn outside_list_secret_scope(id: i64) -> String {
+    format!("outside-list-{id}")
+}
+
+fn secret_store_from_state(state: &AppState) -> Option<flasharr_store::SqliteSecretStore> {
+    let (st, key) = (state.store.as_ref()?, state.secret_key.as_ref()?);
+    Some(flasharr_store::SqliteSecretStore::new(
+        st.clone(),
+        key.clone(),
+    ))
+}
+
+async fn has_outside_list_api_key(
+    secrets: Option<&flasharr_store::SqliteSecretStore>,
+    id: i64,
+) -> bool {
+    let Some(store) = secrets else {
+        return false;
+    };
+    SecretStore::is_set(store, &outside_list_secret_scope(id), "api_key")
+        .await
+        .unwrap_or(false)
+}
+
 /// `GET /api/arr/lists`
 pub async fn list_outside_lists(
     State(state): State<AppState>,
@@ -319,9 +348,14 @@ pub async fn list_outside_lists(
         .settings
         .get::<OutsideListsSettings>()
         .await?;
-    Ok(Json(
-        section.items.iter().map(OutsideListDto::from).collect(),
-    ))
+    let secrets = secret_store_from_state(&state);
+    let mut out = Vec::with_capacity(section.items.len());
+    for entry in &section.items {
+        let mut dto = OutsideListDto::from(entry);
+        dto.has_api_key = has_outside_list_api_key(secrets.as_ref(), entry.id).await;
+        out.push(dto);
+    }
+    Ok(Json(out))
 }
 
 /// `POST /api/arr/lists`
@@ -355,7 +389,24 @@ pub async fn create_outside_list(
         created_at: ts,
         updated_at: ts,
     };
-    let dto = OutsideListDto::from(&entry);
+    let mut dto = OutsideListDto::from(&entry);
+    let secrets = secret_store_from_state(&state);
+    if let (Some(sec_store), Some(raw_key)) = (
+        secrets.as_ref(),
+        body.api_key
+            .as_deref()
+            .map(str::trim)
+            .filter(|k| !k.is_empty()),
+    ) {
+        SecretStore::put(
+            sec_store,
+            &outside_list_secret_scope(next_id),
+            "api_key",
+            &Secret::new(raw_key),
+        )
+        .await?;
+        dto.has_api_key = true;
+    }
     section.next_id = next_id;
     section.items.push(entry);
     settings.set(section).await?;
@@ -387,8 +438,25 @@ pub async fn update_outside_list(
     slot.sync_interval_hours = body.sync_interval_hours;
     slot.enabled = body.enabled;
     slot.updated_at = now_ms();
-    let dto = OutsideListDto::from(&*slot);
+    let mut dto = OutsideListDto::from(&*slot);
     settings.set(section).await?;
+    let secrets = secret_store_from_state(&state);
+    if let (Some(sec_store), Some(raw_key)) = (
+        secrets.as_ref(),
+        body.api_key
+            .as_deref()
+            .map(str::trim)
+            .filter(|k| !k.is_empty()),
+    ) {
+        SecretStore::put(
+            sec_store,
+            &outside_list_secret_scope(id),
+            "api_key",
+            &Secret::new(raw_key),
+        )
+        .await?;
+    }
+    dto.has_api_key = has_outside_list_api_key(secrets.as_ref(), id).await;
     Ok(Json(dto))
 }
 
@@ -408,6 +476,9 @@ pub async fn delete_outside_list(
         ));
     }
     settings.set(section).await?;
+    if let Some(sec_store) = secret_store_from_state(&state) {
+        let _ = SecretStore::delete_scope(&sec_store, &outside_list_secret_scope(id)).await;
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -434,18 +505,21 @@ pub async fn sync_outside_list_now(
     )
     .await;
 
+    let secrets = secret_store_from_state(&state);
+    let has_key = has_outside_list_api_key(secrets.as_ref(), id).await;
     let mut refreshed = config.settings.get::<OutsideListsSettings>().await?;
     let ts = now_ms();
     match outcome {
-        Ok((fetched_items, newly_added, already_present)) => {
+        Ok((fetched_items, newly_added, already_present, partial_error)) => {
             let mut updated_dto = OutsideListDto::from(&target);
             if let Some(slot) = refreshed.items.iter_mut().find(|item| item.id == id) {
                 slot.last_synced_at = Some(ts);
                 slot.last_sync_count = newly_added;
-                slot.last_error = None;
+                slot.last_error = partial_error;
                 slot.updated_at = ts;
                 updated_dto = OutsideListDto::from(&*slot);
             }
+            updated_dto.has_api_key = has_key;
             let _ = config.settings.set(refreshed).await;
             Ok(Json(OutsideListSyncResponseDto {
                 list: updated_dto,
@@ -472,7 +546,7 @@ pub(crate) async fn execute_single_list_sync(
     store: Option<&flasharr_store::Store>,
     secret_key: Option<&flasharr_store::SecretKey>,
     entry: &OutsideListEntry,
-) -> Result<(usize, u32, usize), flasharr_core::domain::CoreError> {
+) -> Result<(usize, u32, usize, Option<String>), flasharr_core::domain::CoreError> {
     let media_kind = if entry.media_kind == "series" {
         MediaKind::Series
     } else {
@@ -492,19 +566,24 @@ pub(crate) async fn execute_single_list_sync(
         })?;
 
     let tmdb_api_key = lookup_tmdb_secret(config, store, secret_key).await;
+    let list_api_key = lookup_outside_list_secret(store, secret_key, entry.id).await;
     let candidates = fetch_outside_list(
         entry.kind,
         &entry.list_ref,
         media_kind,
         tmdb_api_key.as_deref(),
-        None,
+        list_api_key.as_deref(),
     )
     .await?;
     let fetched_total = candidates.len();
     let resolved_root_id = resolve_root_folder_id(entry.root_folder_id, store, media_kind).await?;
+    let resolved_profile_id =
+        resolve_quality_profile_id(entry.quality_profile_id, store, media_kind).await?;
 
     let mut newly_added = 0u32;
     let mut already_present = 0usize;
+    let mut add_failures = 0usize;
+    let mut first_add_error: Option<String> = None;
     let monitored = !matches!(
         entry.monitor_scope.trim().to_ascii_lowercase().as_str(),
         "none" | "unmonitored"
@@ -517,17 +596,25 @@ pub(crate) async fn execute_single_list_sync(
         }
         let opts = AddOptions {
             root_folder_id: resolved_root_id,
-            quality_profile_id: Some(entry.quality_profile_id),
+            quality_profile_id: resolved_profile_id,
             monitored: Some(monitored),
             tags: vec!["outside-list".to_owned()],
             season_folder: Some(true),
             search_on_add: Some(entry.search_on_add),
         };
-        if manager.add(&cand.media, &opts).await.is_ok() {
-            newly_added += 1;
+        match manager.add(&cand.media, &opts).await {
+            Ok(_) => newly_added += 1,
+            Err(err) => {
+                add_failures += 1;
+                if first_add_error.is_none() {
+                    first_add_error = Some(format!("{}: {}", cand.media.title, err.message()));
+                }
+            }
         }
     }
-    Ok((fetched_total, newly_added, already_present))
+    let partial_error = first_add_error
+        .map(|reason| format!("{add_failures} item(s) could not be added ({reason})"));
+    Ok((fetched_total, newly_added, already_present, partial_error))
 }
 
 async fn resolve_root_folder_id(
@@ -554,6 +641,50 @@ async fn resolve_root_folder_id(
     } else {
         Ok(None)
     }
+}
+
+async fn resolve_quality_profile_id(
+    quality_profile_id: i64,
+    store: Option<&flasharr_store::Store>,
+    media_kind: MediaKind,
+) -> Result<Option<i64>, flasharr_core::domain::CoreError> {
+    if let Some(st) = store {
+        let repo = flasharr_store::SqliteEmbeddedLibraryRepo::new(st.clone());
+        let cat = match media_kind {
+            MediaKind::Movie => CatalogMediaKind::Movie,
+            MediaKind::Series => CatalogMediaKind::Series,
+        };
+        let profiles = repo.list_quality_profiles(Some(cat)).await?;
+        if let Some(found) = profiles.iter().find(|p| p.id == quality_profile_id) {
+            return Ok(Some(found.id));
+        }
+        if let Some(def) = profiles
+            .iter()
+            .find(|p| p.is_default)
+            .or_else(|| profiles.first())
+        {
+            return Ok(Some(def.id));
+        }
+    }
+    if quality_profile_id > 0 {
+        Ok(Some(quality_profile_id))
+    } else {
+        Ok(None)
+    }
+}
+
+async fn lookup_outside_list_secret(
+    store: Option<&flasharr_store::Store>,
+    secret_key: Option<&flasharr_store::SecretKey>,
+    list_id: i64,
+) -> Option<String> {
+    let (st, key) = (store?, secret_key?);
+    let secrets = flasharr_store::SqliteSecretStore::new(st.clone(), key.clone());
+    SecretStore::get(&secrets, &outside_list_secret_scope(list_id), "api_key")
+        .await
+        .ok()
+        .flatten()
+        .map(|s| s.expose().to_owned())
 }
 
 async fn lookup_tmdb_secret(
@@ -597,8 +728,9 @@ pub async fn incomplete_collections(
     };
     let svc = state.discovery()?;
     let collections = repo.list_collections().await?;
+    let today_iso = crate::http::routes::discovery::format_iso_date_from_ms(now_ms());
     let mut out = Vec::new();
-    for col in collections.into_iter().take(12) {
+    for col in collections.into_iter().take(16) {
         if col.tmdb_id == 0 {
             continue;
         }
@@ -608,8 +740,8 @@ pub async fn incomplete_collections(
         if page.items.len() < 2 {
             continue;
         }
-        let total_parts = u32::try_from(page.items.len()).unwrap_or(0);
         let mut owned_count = 0u32;
+        let mut released_total = 0u32;
         let mut missing_parts = Vec::new();
         for item in page.items {
             let in_lib = item
@@ -618,11 +750,22 @@ pub async fn incomplete_collections(
                 .is_some_and(|lib| lib.has_file || lib.monitored);
             if in_lib {
                 owned_count += 1;
-            } else {
+                released_total += 1;
+                continue;
+            }
+            // Skip unannounced or far-future sequels that have not been released yet.
+            let is_released = item
+                .summary
+                .release_date
+                .as_deref()
+                .map(str::trim)
+                .is_some_and(|d| d.len() >= 10 && d[..10] <= *today_iso);
+            if is_released {
+                released_total += 1;
                 missing_parts.push(DiscoveryItemDto::from(item));
             }
         }
-        if owned_count >= 1 && !missing_parts.is_empty() {
+        if owned_count >= 1 && !missing_parts.is_empty() && released_total >= 2 {
             let header = page.header.unwrap_or_default();
             out.push(IncompleteCollectionDto {
                 tmdb_collection_id: col.tmdb_id,
@@ -630,7 +773,7 @@ pub async fn incomplete_collections(
                 poster_path: header.poster.or(col.poster),
                 backdrop_path: header.backdrop,
                 owned_count,
-                total_parts,
+                total_parts: released_total,
                 missing_parts,
             });
         }

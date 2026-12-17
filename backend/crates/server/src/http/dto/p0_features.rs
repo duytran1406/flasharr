@@ -2,7 +2,7 @@
 //! and Outside Watchlists CRUD/sync (P0.5).
 
 use flasharr_core::app::{
-    embedded_arr::profiles::{CustomFormatRule, ProfileRules},
+    embedded_arr::profiles::{CustomFormatClause, CustomFormatRule, ProfileRules},
     settings::{OutsideListEntry, OutsideListKind},
 };
 use serde::{Deserialize, Serialize};
@@ -19,6 +19,37 @@ pub struct AlertTestResponseDto {
     pub message: String,
 }
 
+/// Wire form of one specification clause inside a multi-clause [`CustomFormatRuleDto`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct CustomFormatClauseDto {
+    pub pattern: String,
+    #[serde(default)]
+    pub negate: bool,
+    #[serde(default)]
+    pub required: bool,
+}
+
+impl From<&CustomFormatClause> for CustomFormatClauseDto {
+    fn from(c: &CustomFormatClause) -> Self {
+        Self {
+            pattern: c.pattern.clone(),
+            negate: c.negate,
+            required: c.required,
+        }
+    }
+}
+
+impl From<CustomFormatClauseDto> for CustomFormatClause {
+    fn from(dto: CustomFormatClauseDto) -> Self {
+        Self {
+            pattern: dto.pattern,
+            negate: dto.negate,
+            required: dto.required,
+        }
+    }
+}
+
 /// Wire form of one custom format regex rule inside a quality profile (P0.3).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -31,6 +62,9 @@ pub struct CustomFormatRuleDto {
     #[serde(default)]
     pub required: bool,
     pub score: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub clauses: Option<Vec<CustomFormatClauseDto>>,
 }
 
 impl From<&CustomFormatRule> for CustomFormatRuleDto {
@@ -42,6 +76,8 @@ impl From<&CustomFormatRule> for CustomFormatRuleDto {
             negate: r.negate,
             required: r.required,
             score: r.score,
+            clauses: (!r.clauses.is_empty())
+                .then(|| r.clauses.iter().map(CustomFormatClauseDto::from).collect()),
         }
     }
 }
@@ -55,6 +91,12 @@ impl From<CustomFormatRuleDto> for CustomFormatRule {
             negate: dto.negate,
             required: dto.required,
             score: dto.score,
+            clauses: dto
+                .clauses
+                .unwrap_or_default()
+                .into_iter()
+                .map(Into::into)
+                .collect(),
         }
     }
 }
@@ -180,6 +222,8 @@ pub struct OutsideListDto {
     pub last_synced_at: Option<i64>,
     pub last_sync_count: u32,
     pub last_error: Option<String>,
+    #[serde(default)]
+    pub has_api_key: bool,
 }
 
 impl From<&OutsideListEntry> for OutsideListDto {
@@ -199,6 +243,7 @@ impl From<&OutsideListEntry> for OutsideListDto {
             last_synced_at: entry.last_synced_at,
             last_sync_count: entry.last_sync_count,
             last_error: entry.last_error.clone(),
+            has_api_key: false,
         }
     }
 }
@@ -223,6 +268,11 @@ pub struct UpsertOutsideListRequestDto {
     pub sync_interval_hours: u32,
     #[serde(default = "default_true")]
     pub enabled: bool,
+    /// Optional provider Client ID / API key (e.g. Trakt Client ID or MDBList API key),
+    /// stored encrypted in `SecretStore` (AES-256-GCM) and never echoed in GET responses.
+    #[serde(default)]
+    #[ts(optional)]
+    pub api_key: Option<String>,
 }
 
 fn default_monitor_scope() -> String {

@@ -451,9 +451,14 @@
   }
 
   .ops-subnav-links {
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    gap: var(--cui-space-xxs);
+    height: 38px;
+    padding: 4px;
+    gap: 2px;
+    background: var(--cui-input-bg);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control, 8px);
     overflow-x: auto;
     max-width: 100%;
     scrollbar-width: none;
@@ -468,17 +473,18 @@
     z-index: 1;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    min-height: 36px;
-    padding: 0 var(--cui-space-sm);
+    gap: 0.35rem;
+    height: 30px;
+    min-height: 30px;
+    padding: 0 0.72rem;
     border: 1px solid transparent;
-    border-radius: var(--cui-radius-control, 8px);
+    border-radius: var(--cui-radius-sm, 6px);
     background: transparent;
-    color: var(--cui-text-secondary);
+    color: var(--cui-text-tertiary);
     font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 600;
-    letter-spacing: 0.06em;
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.07em;
     text-transform: uppercase;
     text-decoration: none;
     white-space: nowrap;
@@ -490,20 +496,20 @@
   }
 
   .ops-subnav-link .material-icons {
-    font-size: 0.95rem;
+    font-size: 0.96rem;
   }
 
-  .ops-subnav-link:hover {
-    color: var(--cui-text-primary);
-    background: var(--cui-surface-hover);
-    border-color: var(--cui-glass-border);
+  .ops-subnav-link:hover:not(.active) {
+    color: var(--cui-text-secondary);
   }
 
   .ops-subnav-link.active {
     color: var(--cui-primary);
-    background: color-mix(in srgb, var(--cui-primary) 12%, transparent);
-    border-color: var(--cui-glass-border-active);
-    box-shadow: var(--cui-glow-primary);
+    background: color-mix(in srgb, var(--cui-primary) 16%, var(--cui-surface-2));
+    border-color: color-mix(in srgb, var(--cui-primary) 42%, transparent);
+    box-shadow:
+      0 0 12px color-mix(in srgb, var(--cui-primary) 18%, transparent),
+      inset 0 1px 0 color-mix(in srgb, var(--cui-primary) 15%, transparent);
     text-shadow: 0 0 8px color-mix(in srgb, var(--cui-primary) 50%, transparent);
   }
 

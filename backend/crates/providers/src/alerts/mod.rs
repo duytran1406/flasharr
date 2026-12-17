@@ -561,13 +561,17 @@ impl AlertNotifier for HttpAlertNotifier {
                 ));
                 self.verify_target_ip(&url).await?;
                 let mut text = format!(
-                    "*[{}]* {}\n{}",
-                    escape_tg(event.kind.label()),
-                    escape_tg(&event.title),
-                    escape_tg(&event.summary)
+                    "<b>[{}]</b> {}\n{}",
+                    escape_tg_html(event.kind.label()),
+                    escape_tg_html(&event.title),
+                    escape_tg_html(&event.summary)
                 );
                 for (k, v) in &event.fields {
-                    text.push_str(&format!("\n• *{}*: {}", escape_tg(k), escape_tg(v)));
+                    text.push_str(&format!(
+                        "\n• <b>{}</b>: {}",
+                        escape_tg_html(k),
+                        escape_tg_html(v)
+                    ));
                 }
                 let resp = self
                     .http
@@ -575,7 +579,7 @@ impl AlertNotifier for HttpAlertNotifier {
                     .json(&json!({
                         "chat_id": chat_id,
                         "text": text,
-                        "parse_mode": "Markdown",
+                        "parse_mode": "HTML",
                         "disable_web_page_preview": true
                     }))
                     .send()
@@ -594,10 +598,11 @@ impl AlertNotifier for HttpAlertNotifier {
                 for (k, v) in &event.fields {
                     body.push_str(&format!("\n{k}: {v}"));
                 }
+                let raw_title = format!("[{}] {}", event.kind.label(), event.title);
                 let mut req = self
                     .http
                     .post(publish_url.clone())
-                    .header("Title", format!("[{}] {}", event.kind.label(), event.title))
+                    .header("Title", encode_ntfy_title_header(&raw_title))
                     .header("Priority", priority)
                     .body(body);
                 if let Some(secret) = token {
@@ -716,8 +721,49 @@ fn map_alert_status(label: &str, status: StatusCode) -> Result<(), CoreError> {
     }
 }
 
-fn escape_tg(input: &str) -> String {
-    input.replace(['_', '*', '`', '['], " ")
+fn escape_tg_html(input: &str) -> String {
+    input
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+/// Encodes an `ntfy` `Title` HTTP header safely: printable ASCII passes through unchanged,
+/// while UTF-8 titles (e.g. Vietnamese diacritics or CJK titles) are RFC 2047 `=?UTF-8?B?...?=`
+/// encoded so HTTP header construction never fails and `ntfy` decodes Unicode cleanly.
+fn encode_ntfy_title_header(raw: &str) -> String {
+    let clean: String = raw.chars().filter(|c| *c != '\r' && *c != '\n').collect();
+    if clean.bytes().all(|b| (0x20..=0x7E).contains(&b)) {
+        return clean;
+    }
+    format!("=?UTF-8?B?{}?=", base64_encode(clean.as_bytes()))
+}
+
+fn base64_encode(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0];
+        let b1 = chunk.get(1).copied().unwrap_or(0);
+        let b2 = chunk.get(2).copied().unwrap_or(0);
+        out.push(char::from(TABLE[usize::from(b0 >> 2)]));
+        out.push(char::from(
+            TABLE[usize::from(((b0 & 0x03) << 4) | (b1 >> 4))],
+        ));
+        if chunk.len() > 1 {
+            out.push(char::from(
+                TABLE[usize::from(((b1 & 0x0F) << 2) | (b2 >> 6))],
+            ));
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(char::from(TABLE[usize::from(b2 & 0x3F)]));
+        } else {
+            out.push('=');
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -797,5 +843,16 @@ mod tests {
         assert!(ntfy_raw
             .to_ascii_lowercase()
             .contains("authorization: bearer tk_test_token"));
+
+        // Vietnamese UTF-8 title uses RFC 2047 `=?UTF-8?B?...?=` on ntfy Title header:
+        let encoded = encode_ntfy_title_header("[Imported] Mai (2024) — Lồng Tiếng Việt");
+        assert!(encoded.starts_with("=?UTF-8?B?"));
+        assert!(encoded.is_ascii());
+
+        // Telegram HTML escaping preserves brackets/underscores while escaping HTML tags:
+        assert_eq!(
+            escape_tg_html("[SubsPlease] Mushen_Ji_01 <1080p> & ViSub"),
+            "[SubsPlease] Mushen_Ji_01 &lt;1080p&gt; &amp; ViSub"
+        );
     }
 }

@@ -717,6 +717,7 @@
     position: relative;
     background: var(--cui-glass);
     border: 1px solid color-mix(in srgb, var(--cui-primary) 22%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-card, 12px);
     box-shadow: var(--cui-shadow-glass);
     overflow: hidden;
   }
@@ -796,9 +797,10 @@
   .cyber-input,
   .cyber-select {
     width: 100%;
-    min-height: var(--cui-touch-min);
-    padding: 0.55rem 0.75rem;
+    min-height: 40px;
+    padding: 0.5rem 0.75rem;
     border: 1px solid color-mix(in srgb, var(--cui-primary) 22%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-control, 8px);
     background: var(--cui-input-bg);
     color: var(--cui-text-primary);
     font: var(--cui-text-sm) var(--cui-font-mono);
@@ -831,6 +833,7 @@
   .inline-alert {
     padding: var(--cui-space-sm) var(--cui-space-md);
     border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control, 8px);
     font-size: var(--cui-text-xs);
   }
 
@@ -864,6 +867,7 @@
     padding: var(--cui-space-sm) var(--cui-space-md);
     background: var(--cui-surface-1);
     border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-surface, 10px);
   }
 
   .compact-row.delay-row {
@@ -913,6 +917,7 @@
     padding: var(--cui-space-sm) var(--cui-space-md);
     background: var(--cui-surface-1);
     border: 1px solid color-mix(in srgb, var(--cui-primary) 35%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-surface, 10px);
   }
 
   .two-col-fields {
@@ -941,10 +946,11 @@
     display: inline-flex;
     align-items: center;
     gap: 2px;
-    min-height: var(--cui-touch-min);
+    min-height: 36px;
     padding: 0 0.25rem 0 0.65rem;
     background: var(--cui-surface-1);
     border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control, 8px);
     font: 0.76rem var(--cui-font-mono);
     color: var(--cui-text-primary);
   }
@@ -967,9 +973,10 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: var(--cui-touch-min);
-    height: var(--cui-touch-min);
+    width: 32px;
+    height: 32px;
     border: 1px solid transparent;
+    border-radius: var(--cui-radius-sm, 6px);
     background: transparent;
     color: var(--cui-text-tertiary);
     cursor: pointer;
@@ -1008,6 +1015,7 @@
     padding: 0.6rem 0.75rem;
     background: color-mix(in srgb, var(--cui-secondary) 8%, var(--cui-surface-2));
     border: 1px solid color-mix(in srgb, var(--cui-secondary) 35%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-control, 8px);
     color: var(--cui-secondary);
     font-size: var(--cui-text-xs);
   }
@@ -1017,6 +1025,7 @@
     padding: 0.5rem 0.7rem;
     background: var(--cui-surface-1);
     border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control, 8px);
   }
 
   .health-item.is-warning {

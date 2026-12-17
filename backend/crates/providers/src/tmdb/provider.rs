@@ -278,12 +278,18 @@ fn discover_params(query: &DiscoverQuery, list: &str) -> Vec<(String, String)> {
 fn sort_key(kind: MediaKind, list: &str) -> String {
     let field = match list {
         "top_rated" => "vote_average.desc",
+        "newest" | "release_date.desc" => "primary_release_date.desc",
         "upcoming" => "primary_release_date.asc",
         "popular" | "" => "popularity.desc",
         _ => "popularity.desc",
     };
-    if kind == MediaKind::Series && field == "primary_release_date.asc" {
-        return "first_air_date.asc".to_owned();
+    if kind == MediaKind::Series {
+        if field == "primary_release_date.asc" {
+            return "first_air_date.asc".to_owned();
+        }
+        if field == "primary_release_date.desc" {
+            return "first_air_date.desc".to_owned();
+        }
     }
     field.to_owned()
 }

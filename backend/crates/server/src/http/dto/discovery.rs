@@ -248,6 +248,10 @@ impl From<DiscoveryItem> for DiscoveryItemDto {
             rating,
             genre_ids,
         } = item.summary;
+        let resolved_date = release_date.or_else(|| {
+            item.air_date
+                .map(|ts| crate::http::routes::discovery::format_iso_date_from_ms(ts.millis()))
+        });
         Self {
             tmdb_id: media.ids.tmdb,
             title: media.title,
@@ -255,7 +259,7 @@ impl From<DiscoveryItem> for DiscoveryItemDto {
             poster_path: poster,
             backdrop_path: backdrop,
             overview,
-            release_date,
+            release_date: resolved_date,
             vote_average: rating,
             genre_ids,
             media_type: match media.kind {

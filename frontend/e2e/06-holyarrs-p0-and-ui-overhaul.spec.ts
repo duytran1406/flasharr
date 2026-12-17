@@ -32,19 +32,31 @@ test.describe('06 · HolyArrs P0.1–P0.6 End-to-End & Cyber-Dark UI/UX Regressi
 		await doctorPanel.getByRole('button', { name: /Run Probes/i }).click();
 		await expect(doctorPanel.locator('.u238-banner')).toBeVisible();
 
-		// Verify surface radius hierarchy: cards use 12px while sidebar stays flush 0px
+		// Verify surface radius hierarchy & unified Lucian #416 Settings header tab norm:
+		// cards use 12px, sidebar stays flush 0px, .media-toggle track uses 8px, and .u416-th active pill uses 6px with non-zero width!
 		const radii = await page.evaluate(() => {
 			const card = document.querySelector('.doctor-panel');
 			const sidebar = document.querySelector('.glass-sidebar');
+			const toggle = document.querySelector('.page-header .media-toggle');
+			const pill = document.querySelector('.page-header .u416-th');
+			const pillRect = pill?.getBoundingClientRect();
 			return {
 				cardRadius: card ? getComputedStyle(card).borderTopLeftRadius : '',
 				sidebarRadius: sidebar
 					? getComputedStyle(sidebar).borderTopLeftRadius
 					: '',
+				toggleRadius: toggle
+					? getComputedStyle(toggle).borderTopLeftRadius
+					: '',
+				pillRadius: pill ? getComputedStyle(pill).borderTopLeftRadius : '',
+				pillWidth: pillRect ? pillRect.width : 0,
 			};
 		});
 		expect(radii.cardRadius).toBe('12px');
 		expect(radii.sidebarRadius).toBe('0px');
+		expect(radii.toggleRadius).toBe('8px');
+		expect(radii.pillRadius).toBe('6px');
+		expect(radii.pillWidth).toBeGreaterThan(50);
 
 		// ─────────────────────────────────────────────────────────────────────────
 		// 2. P0.1 BitTorrent Seeding Lifecycle (`/settings?tab=download`)
@@ -135,7 +147,7 @@ test.describe('06 · HolyArrs P0.1–P0.6 End-to-End & Cyber-Dark UI/UX Regressi
 			.click();
 		await expect(trashCard.locator('.rule-chip').first()).toBeVisible();
 
-		// Register and remove an Outside Watchlist (P0.5)
+		// Register and remove an Outside Watchlist with encrypted Trakt Client ID (P0.5)
 		const listsCard = page.locator('.lists-card');
 		await expect(listsCard).toBeVisible();
 		await listsCard.getByLabel('Watchlist label').fill('Trakt Cyberpunk');
@@ -143,11 +155,15 @@ test.describe('06 · HolyArrs P0.1–P0.6 End-to-End & Cyber-Dark UI/UX Regressi
 		await listsCard
 			.getByLabel('Watchlist ID or URL')
 			.fill('users/demo/lists/cyberpunk');
+		await listsCard
+			.getByLabel('Trakt Client ID')
+			.fill('trakt-client-id-e2e-test');
 		await listsCard.getByRole('button', { name: /Add Watchlist/i }).click();
 
 		await expect(listsCard.locator('.list-row')).toContainText(
 			'Trakt Cyberpunk',
 		);
+		await expect(listsCard.locator('.list-row')).toContainText('KEY SET');
 		await expect(listsCard).toContainText('1 LISTS');
 
 		await listsCard

@@ -344,7 +344,7 @@
   <div class="filter-bar">
     <!-- MEDIA TYPE TOGGLE -->
     <div class="filter-group">
-      <div class="media-toggle" bind:this={toggleWrap}>
+      <div class="media-toggle" role="tablist" aria-label="Media type" bind:this={toggleWrap}>
         <span
           class="u416-th"
           aria-hidden="true"
@@ -356,6 +356,9 @@
         ></span>
         {#each toggleModes as m, i (m)}
           <button
+            type="button"
+            role="tab"
+            aria-selected={mediaType === m}
             bind:this={toggleBtns[i]}
             class="toggle-btn {mediaType === m ? 'active' : ''}"
             onclick={() => onMediaTypeChange(m)}
@@ -752,11 +755,11 @@
     position: relative;
     z-index: 1;
     height: 30px;
-    padding: 0 0.9rem;
-    border-radius: 6px;
-    font-size: 0.74rem;
+    padding: 0 0.85rem;
+    border-radius: var(--cui-radius-sm, 6px);
+    font-size: 0.72rem;
     font-weight: 800;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.07em;
     text-transform: uppercase;
     color: var(--cui-text-tertiary);
     background: transparent;

@@ -4,7 +4,9 @@
   import { ui } from '$lib/stores/ui.svelte';
   import { smartGrabStore } from '$lib/stores/smartGrab';
   import { SearchStore } from '$lib/stores/search.svelte';
+  import { fetchSearchVerdicts } from '$lib/api/p0';
   import type { MediaRefDto } from '$lib/api/generated/MediaRefDto';
+  import type { ReleaseVerdictDto } from '$lib/api/generated/ReleaseVerdictDto';
   import type { TargetDto } from '$lib/api/generated/TargetDto';
   import SmartSearchHeader from './smart-search/SmartSearchHeader.svelte';
   import SmartSearchResults from './smart-search/SmartSearchResults.svelte';
@@ -36,6 +38,9 @@
   /** Legacy-shaped response the recovery markup consumes (v2 rows adapted). */
   let results = $state<SmartSearchResponseLike | null>(null);
   let error = $state<string | null>(null);
+  /** Per-row profile & blocklist verdict overrides loaded from SQLite (`/api/searches/:id/verdicts`). */
+  let profileVerdicts = $state<Record<string, ReleaseVerdictDto>>({});
+  let lastVerdictKey = '';
   /** Episode keys ("S01E02") that already have a Flasharr download. */
   let existingDownloads = $state<Set<string>>(new Set());
 
@@ -135,6 +140,8 @@
     if (!ui.smartSearchData) return;
     results = null;
     error = null;
+    profileVerdicts = {};
+    lastVerdictKey = '';
     source = 'all';
     existingDownloads = new Set();
     // v2 existingDownloads: stubbed empty. M9-10c will query
@@ -166,11 +173,35 @@
     await search.start(media, target);
   }
 
+  // Refresh per-row verdicts against the user's SQLite Quality Profile (incl. synced TRaSH Custom
+  // Formats) & Blocklist whenever rows arrive or the search session finishes.
+  $effect(() => {
+    const sessionId = search.session?.id;
+    const rowCount = search.state.rows.length;
+    const lifecycle = search.state.lifecycle;
+    const libKind = ui.smartSearchData?.type === 'tv' ? 'sonarr' : 'radarr';
+    if (!sessionId || rowCount === 0) return;
+    const key = `${sessionId}:${rowCount}:${lifecycle}:${libKind}`;
+    if (key === lastVerdictKey) return;
+    lastVerdictKey = key;
+    fetchSearchVerdicts(sessionId, { library: libKind })
+      .then((entries) => {
+        if (search.session?.id !== sessionId) return;
+        const next: Record<string, ReleaseVerdictDto> = {};
+        for (const entry of entries) {
+          next[entry.row_id] = entry.verdict;
+        }
+        profileVerdicts = next;
+      })
+      .catch(() => {});
+  });
+
   // Drive `error` / `results` off the v2 SearchStore state.
   $effect(() => {
     const st = search.state;
     const err = search.error;
     const starting = search.starting;
+    const overrides = profileVerdicts;
     if (starting) return;
     if (err) {
       error = err;
@@ -178,10 +209,10 @@
       return;
     }
     error = null;
-    // v2 gives flat rows; the adapter returns a movie-shaped response.
-    // The recovery TV episode groups will not render (v2 does not expose
-    // per-episode grouping yet); Smart Grab still works via the flat list.
-    results = groupSearchRowsToLegacyResponse(st.rows);
+    const enrichedRows = st.rows.map((row) =>
+      overrides[row.id] ? { ...row, verdict: overrides[row.id] } : row,
+    );
+    results = groupSearchRowsToLegacyResponse(enrichedRows);
   });
 
   let expandedEpisodes = $state<Record<string, boolean>>({});

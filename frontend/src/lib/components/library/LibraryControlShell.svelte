@@ -82,10 +82,10 @@
   );
 
   let statusGroupEl = $state<HTMLDivElement | null>(null);
-  let pillX = $state(3);
-  let pillY = $state(3);
+  let pillX = $state(4);
+  let pillY = $state(4);
   let pillW = $state(0);
-  let pillH = $state(36);
+  let pillH = $state(30);
   let pillReady = $state(false);
   let pillAnimated = $state(false);
   let lastMeasuredTab: string = '';
@@ -276,10 +276,12 @@
     position: relative;
     display: inline-flex;
     flex-wrap: wrap;
+    align-items: center;
+    min-height: 38px;
     max-width: 100%;
-    padding: 3px;
+    padding: 4px;
     gap: 2px;
-    background: var(--cui-glass-heavy);
+    background: var(--cui-input-bg);
     border: 1px solid var(--cui-glass-border);
     border-radius: var(--cui-radius-control, 8px);
   }
@@ -288,18 +290,20 @@
     left: 0;
     top: 0;
     width: var(--w, 0px);
-    height: var(--h, 36px);
-    border-radius: calc(var(--cui-radius-control, 8px) - 2px);
+    height: var(--h, 30px);
+    border-radius: var(--cui-radius-sm, 6px);
     background: color-mix(in srgb, var(--cui-primary) 16%, var(--cui-surface-2));
-    border: 1px solid var(--cui-glass-border-active);
-    box-shadow: var(--cui-glow-primary);
-    transform: translate(var(--x, 3px), var(--y, 3px));
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 42%, transparent);
+    box-shadow:
+      0 0 12px color-mix(in srgb, var(--cui-primary) 18%, transparent),
+      inset 0 1px 0 color-mix(in srgb, var(--cui-primary) 15%, transparent);
+    transform: translate(var(--x, 4px), var(--y, 4px));
     opacity: 0;
     pointer-events: none;
     transition:
-      transform 0.5s var(--cui-ease-spring, cubic-bezier(0.34, 1.45, 0.64, 1)),
-      width 0.5s var(--cui-ease-spring, cubic-bezier(0.34, 1.45, 0.64, 1)),
-      height 0.5s var(--cui-ease-spring, cubic-bezier(0.34, 1.45, 0.64, 1)),
+      transform 0.35s cubic-bezier(0.25, 1, 0.5, 1),
+      width 0.35s cubic-bezier(0.25, 1, 0.5, 1),
+      height 0.35s cubic-bezier(0.25, 1, 0.5, 1),
       opacity var(--cui-duration-fast) var(--cui-ease-standard);
   }
   .u039-pill.is-ready {
@@ -311,16 +315,20 @@
   .status-chip {
     position: relative;
     z-index: 1;
-    min-height: 36px;
-    padding: 0 var(--cui-space-sm);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 30px;
+    min-height: 30px;
+    padding: 0 0.72rem;
     border: 1px solid transparent;
-    border-radius: calc(var(--cui-radius-control, 8px) - 2px);
+    border-radius: var(--cui-radius-sm, 6px);
     background: transparent;
-    color: var(--cui-text-secondary);
+    color: var(--cui-text-tertiary);
     font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 700;
-    letter-spacing: 0.08em;
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.07em;
     text-transform: uppercase;
     cursor: pointer;
     white-space: nowrap;
@@ -330,15 +338,15 @@
       color var(--cui-duration-fast) var(--cui-ease-standard);
   }
   .status-chip:hover:not(.active) {
-    background: var(--cui-surface-hover);
-    color: var(--cui-text-primary);
+    color: var(--cui-text-secondary);
   }
   .status-chip.active {
     color: var(--cui-primary);
+    text-shadow: 0 0 8px color-mix(in srgb, var(--cui-primary) 50%, transparent);
   }
   .status-group:not(.pill-ready) .status-chip.active {
-    background: color-mix(in srgb, var(--cui-primary) 14%, transparent);
-    border-color: var(--cui-glass-border-active);
+    background: color-mix(in srgb, var(--cui-primary) 16%, var(--cui-surface-2));
+    border-color: color-mix(in srgb, var(--cui-primary) 42%, transparent);
   }
   @media (prefers-reduced-motion: reduce) {
     .u039-pill {
@@ -380,7 +388,8 @@
       border-bottom: 1px solid var(--cui-glass-border);
     }
     .status-chip {
-      min-height: var(--cui-touch-min);
+      height: 34px;
+      min-height: 34px;
     }
     .collection-mode-bar {
       flex-direction: column;

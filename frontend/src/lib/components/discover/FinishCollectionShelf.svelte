@@ -2,84 +2,190 @@
   import { resolve } from '$app/paths';
   import { Badge } from '@media-set/core-ui';
   import type { IncompleteCollectionDto } from '$lib/api/generated/IncompleteCollectionDto';
+  import { getPosterUrl } from '$lib/services/tmdb';
 
   interface Props {
     collections: IncompleteCollectionDto[];
   }
 
   let { collections }: Props = $props();
+  let collapsed = $state(false);
 </script>
 
 {#if collections.length > 0}
   <section class="finish-shelf bento-card" aria-label="Finish the Collection">
-    <div class="bento-head cyan-accent">
-      <span class="material-icons" aria-hidden="true">collections_bookmark</span>
-      <h3>FINISH THE COLLECTION</h3>
-      <Badge variant="primary" size="xs">{collections.length} FRANCHISES</Badge>
+    <div class="bento-head cyan-accent finish-head">
+      <div class="head-left">
+        <span class="material-icons" aria-hidden="true">collections_bookmark</span>
+        <h3>FINISH THE COLLECTION</h3>
+        <Badge variant="primary" size="xs">{collections.length} FRANCHISES</Badge>
+      </div>
+      <button
+        type="button"
+        class="shelf-toggle"
+        aria-expanded={!collapsed}
+        onclick={() => (collapsed = !collapsed)}
+      >
+        <span>{collapsed ? 'Expand' : 'Compact'}</span>
+        <span class="material-icons" aria-hidden="true">
+          {collapsed ? 'expand_more' : 'expand_less'}
+        </span>
+      </button>
     </div>
 
-    <div class="collection-rail">
-      {#each collections as col (col.tmdb_collection_id)}
-        <article class="franchise-card">
-          <div class="franchise-head">
-            <a
-              href={resolve('/collection/[id]', { id: String(col.tmdb_collection_id) })}
-              class="franchise-title"
-            >
-              {col.name}
-            </a>
-            <span class="franchise-count">
-              {col.owned_count}/{col.total_parts} in library
-            </span>
-          </div>
-          <div class="missing-chips">
-            {#each col.missing_parts.slice(0, 3) as part (part.tmdb_id ?? part.title)}
-              {#if part.tmdb_id}
+    {#if !collapsed}
+      <div class="collection-rail">
+        {#each collections as col (col.tmdb_collection_id)}
+          {@const thumb = getPosterUrl(col.poster_path, 'w185')}
+          <article class="franchise-card">
+            {#if thumb}
+              <a
+                href={resolve('/collection/[id]', { id: String(col.tmdb_collection_id) })}
+                class="franchise-poster"
+                tabindex="-1"
+                aria-hidden="true"
+              >
+                <img src={thumb} alt="" loading="lazy" />
+              </a>
+            {/if}
+            <div class="franchise-body">
+              <div class="franchise-head">
                 <a
-                  href={resolve('/movie/[id]', { id: String(part.tmdb_id) })}
-                  class="missing-part"
-                  title={`Missing: ${part.title}`}
+                  href={resolve('/collection/[id]', { id: String(col.tmdb_collection_id) })}
+                  class="franchise-title"
                 >
-                  <span class="material-icons" aria-hidden="true">add_circle_outline</span>
-                  <span class="part-name">{part.title}</span>
-                  {#if part.release_date}
-                    <small>{part.release_date.slice(0, 4)}</small>
-                  {/if}
+                  {col.name}
                 </a>
-              {/if}
-            {/each}
-          </div>
-        </article>
-      {/each}
-    </div>
+                <span class="franchise-count">
+                  {col.owned_count}/{col.total_parts}
+                </span>
+              </div>
+              <div class="missing-chips">
+                {#each col.missing_parts.slice(0, 2) as part (part.tmdb_id ?? part.title)}
+                  {#if part.tmdb_id}
+                    <a
+                      href={resolve('/movie/[id]', { id: String(part.tmdb_id) })}
+                      class="missing-part"
+                      title={`Missing: ${part.title}`}
+                    >
+                      <span class="material-icons" aria-hidden="true">add_circle_outline</span>
+                      <span class="part-name">{part.title}</span>
+                      {#if part.release_date}
+                        <small>{part.release_date.slice(0, 4)}</small>
+                      {/if}
+                    </a>
+                  {/if}
+                {/each}
+                {#if col.missing_parts.length > 2}
+                  <a
+                    href={resolve('/collection/[id]', { id: String(col.tmdb_collection_id) })}
+                    class="more-parts"
+                  >
+                    +{col.missing_parts.length - 2} more
+                  </a>
+                {/if}
+              </div>
+            </div>
+          </article>
+        {/each}
+      </div>
+    {/if}
   </section>
 {/if}
 
 <style>
   .finish-shelf {
-    margin: 0 0 var(--cui-space-lg);
+    margin: 0 0 var(--cui-space-md);
+  }
+
+  .finish-head {
+    justify-content: space-between;
+  }
+
+  .head-left {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    min-width: 0;
+  }
+
+  .shelf-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 10px;
+    border-radius: var(--cui-radius-control, 8px);
+    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-surface-2);
+    color: var(--cui-text-secondary);
+    font-family: var(--cui-font-mono);
+    font-size: 0.64rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition:
+      color var(--cui-duration-fast) var(--cui-ease-standard),
+      border-color var(--cui-duration-fast) var(--cui-ease-standard);
+  }
+
+  .shelf-toggle:hover {
+    color: var(--cui-primary);
+    border-color: color-mix(in srgb, var(--cui-primary) 40%, var(--cui-glass-border));
+  }
+
+  .shelf-toggle .material-icons {
+    font-size: 0.95rem;
   }
 
   .collection-rail {
     position: relative;
     z-index: 1;
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-    gap: 0.75rem;
-    padding: 0.9rem 1rem;
+    display: flex;
+    gap: 0.7rem;
+    padding: 0.75rem 0.95rem;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--cui-primary) 30%, transparent) transparent;
   }
 
   .franchise-card {
+    flex: 0 0 min(300px, 82vw);
     display: flex;
-    flex-direction: column;
-    gap: 0.55rem;
-    padding: 0.75rem 0.85rem;
+    align-items: center;
+    gap: 0.65rem;
+    padding: 0.55rem 0.7rem;
     border-radius: var(--cui-radius-surface, 10px);
     background: var(--cui-surface-2);
     border: 1px solid var(--cui-glass-border);
     transition:
       border-color var(--cui-duration-fast) var(--cui-ease-standard),
       transform var(--cui-duration-fast) var(--cui-ease-standard);
+  }
+
+  .franchise-poster {
+    flex: 0 0 42px;
+    width: 42px;
+    height: 63px;
+    border-radius: 6px;
+    overflow: hidden;
+    background: var(--cui-surface-1);
+    border: 1px solid var(--cui-glass-border);
+  }
+
+  .franchise-poster img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .franchise-body {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
   }
 
   .franchise-card:hover {
@@ -164,5 +270,14 @@
     font-size: 0.64rem;
     color: var(--cui-text-tertiary);
     flex-shrink: 0;
+  }
+
+  .more-parts {
+    font-family: var(--cui-font-mono);
+    font-size: 0.65rem;
+    font-weight: 700;
+    color: var(--cui-primary);
+    text-decoration: none;
+    padding: 0.2rem 0.35rem;
   }
 </style>

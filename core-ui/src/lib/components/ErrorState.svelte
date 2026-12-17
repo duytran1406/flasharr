@@ -119,14 +119,7 @@
     text-align: center;
     background: color-mix(in srgb, var(--cui-danger) 5%, var(--cui-surface-1));
     border: 1px solid color-mix(in srgb, var(--cui-danger) 24%, var(--cui-glass-border));
-    clip-path: polygon(
-      8px 0,
-      100% 0,
-      100% calc(100% - 8px),
-      calc(100% - 8px) 100%,
-      0 100%,
-      0 8px
-    );
+    border-radius: var(--cui-radius-card, 12px);
     min-height: 200px;
     max-width: 100%;
   }

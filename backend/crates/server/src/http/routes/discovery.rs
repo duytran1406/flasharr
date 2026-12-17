@@ -245,7 +245,7 @@ pub async fn series_detail(
     let svc = state.discovery()?;
     let (details, library, acquisition) = svc.series_details(&media).await?;
     let trailer_key = svc
-        .trailer(&media)
+        .trailer(&details.media)
         .await
         .ok()
         .flatten()
@@ -410,15 +410,22 @@ pub async fn calendar_feed_token(
 
 /// `GET /api/discovery/calendar.ics` — RFC 5545 iCalendar subscription feed (`-30d..+90d`, ADR 0020 P0.5).
 pub async fn calendar_ics(State(state): State<AppState>) -> Result<Response, ApiError> {
-    let svc = state.discovery()?;
     let now_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| i64::try_from(d.as_millis()).unwrap_or(0))
         .unwrap_or(0);
-    let from = flasharr_core::domain::time::Timestamp(now_ms - 30 * 86_400_000);
-    let to = flasharr_core::domain::time::Timestamp(now_ms + 90 * 86_400_000);
-    let items = svc.calendar(from, to).await?;
-    let body = render_vcalendar(&items, now_ms);
+    let lo = now_ms - 30 * 86_400_000;
+    let hi = now_ms + 90 * 86_400_000;
+
+    let mut events = collect_embedded_ics_events(&state, lo, hi).await;
+    if events.is_empty() {
+        let svc = state.discovery()?;
+        let from = flasharr_core::domain::time::Timestamp(lo);
+        let to = flasharr_core::domain::time::Timestamp(hi);
+        let items = svc.calendar(from, to).await?;
+        events = discovery_items_to_ics_events(&items);
+    }
+    let body = render_ics_events(&events, now_ms);
     Ok((
         StatusCode::OK,
         [(header::CONTENT_TYPE, "text/calendar; charset=utf-8")],
@@ -427,53 +434,214 @@ pub async fn calendar_ics(State(state): State<AppState>) -> Result<Response, Api
         .into_response())
 }
 
-fn render_vcalendar(items: &[flasharr_core::app::discovery::DiscoveryItem], now_ms: i64) -> String {
-    let dtstamp = format_ics_utc_timestamp(now_ms);
-    let mut out = String::from(
-        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Flasharr//Cyber-Dark Media Schedule//EN\r\nCALSCALE:GREGORIAN\r\nMETHOD:PUBLISH\r\nX-WR-CALNAME:Flasharr Schedule\r\n",
-    );
+struct IcsEvent {
+    uid: String,
+    start_ymd: String,
+    end_ymd: String,
+    summary: String,
+    description: String,
+}
+
+async fn collect_embedded_ics_events(state: &AppState, lo: i64, hi: i64) -> Vec<IcsEvent> {
+    use flasharr_core::app::embedded_arr::EmbeddedCatalogStore;
+    let Some(repo) = state.embedded_library.as_ref() else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    if let Ok(movies) = EmbeddedCatalogStore::list_movies(repo.as_ref()).await {
+        for m in movies {
+            let Some(at_ms) = m
+                .digital_date_ms
+                .or(m.release_date_ms)
+                .or(m.physical_date_ms)
+            else {
+                continue;
+            };
+            if at_ms < lo || at_ms > hi {
+                continue;
+            }
+            let (start_ymd, end_ymd) = ymd_and_next_from_ms(at_ms);
+            let status_tag = if m.has_file { " [Acquired]" } else { "" };
+            let year_tag = m.year.map(|y| format!(" ({y})")).unwrap_or_default();
+            out.push(IcsEvent {
+                uid: format!("flasharr-movie-{}@flasharr.local", m.id),
+                start_ymd,
+                end_ymd,
+                summary: format!("{}{year_tag}{status_tag}", m.title),
+                description: m
+                    .overview
+                    .unwrap_or_else(|| "Monitored movie in Flasharr".to_owned()),
+            });
+        }
+    }
+    if let Ok(series_list) = EmbeddedCatalogStore::list_series(repo.as_ref()).await {
+        for s in series_list {
+            let Ok(episodes) = EmbeddedCatalogStore::list_episodes(repo.as_ref(), s.id).await
+            else {
+                continue;
+            };
+            for ep in episodes {
+                let Some(air_ms) = ep.air_date_ms else {
+                    continue;
+                };
+                if air_ms < lo || air_ms > hi {
+                    continue;
+                }
+                let (start_ymd, end_ymd) = ymd_and_next_from_ms(air_ms);
+                let status_tag = if ep.has_file { " [Acquired]" } else { "" };
+                let ep_title = ep.title.trim();
+                let ep_suffix = if ep_title.is_empty() {
+                    String::new()
+                } else {
+                    format!(" · {ep_title}")
+                };
+                out.push(IcsEvent {
+                    uid: format!(
+                        "flasharr-ep-{}-s{:02}e{:02}@flasharr.local",
+                        s.id, ep.season_number, ep.episode_number
+                    ),
+                    start_ymd,
+                    end_ymd,
+                    summary: format!(
+                        "{} — S{:02}E{:02}{ep_suffix}{status_tag}",
+                        s.title, ep.season_number, ep.episode_number
+                    ),
+                    description: ep
+                        .overview
+                        .or_else(|| s.overview.clone())
+                        .unwrap_or_else(|| "Monitored episode in Flasharr".to_owned()),
+                });
+            }
+        }
+    }
+    out.sort_by(|a, b| {
+        a.start_ymd
+            .cmp(&b.start_ymd)
+            .then_with(|| a.summary.cmp(&b.summary))
+    });
+    out
+}
+
+fn discovery_items_to_ics_events(
+    items: &[flasharr_core::app::discovery::DiscoveryItem],
+) -> Vec<IcsEvent> {
+    let mut out = Vec::new();
     for (idx, item) in items.iter().enumerate() {
-        let Some(raw_date) = item.summary.release_date.as_deref() else {
+        let pair = if let Some(raw_date) = item.summary.release_date.as_deref() {
+            let clean: String = raw_date
+                .chars()
+                .take(10)
+                .filter(char::is_ascii_digit)
+                .collect();
+            (clean.len() == 8).then(|| {
+                let end = next_ymd_from_compact(&clean).unwrap_or_else(|| clean.clone());
+                (clean, end)
+            })
+        } else {
+            item.air_date.map(|ts| ymd_and_next_from_ms(ts.millis()))
+        };
+        let Some((start_ymd, end_ymd)) = pair else {
             continue;
         };
-        let clean_date: String = raw_date
-            .chars()
-            .take(10)
-            .filter(char::is_ascii_digit)
-            .collect();
-        if clean_date.len() != 8 {
-            continue;
-        }
         let uid = format!(
             "flasharr-{}-{}-{idx}@flasharr.local",
             match item.summary.media.kind {
                 MediaKind::Movie => "movie",
                 MediaKind::Series => "series",
             },
-            item.summary.media.ids.tmdb.unwrap_or(0)
+            item.summary
+                .media
+                .ids
+                .tmdb
+                .or_else(|| item
+                    .library
+                    .as_ref()
+                    .and_then(|l| u32::try_from(l.library_id).ok()))
+                .unwrap_or(0)
         );
         let status_tag = if item.library.as_ref().is_some_and(|l| l.has_file) {
             " [Acquired]"
         } else {
             ""
         };
-        let summary = escape_ics(&format!("{}{status_tag}", item.summary.media.title));
-        let desc = escape_ics(
-            item.summary
+        out.push(IcsEvent {
+            uid,
+            start_ymd,
+            end_ymd,
+            summary: format!("{}{status_tag}", item.summary.media.title),
+            description: item
+                .summary
                 .overview
-                .as_deref()
-                .unwrap_or("Monitored in Flasharr"),
-        );
+                .clone()
+                .unwrap_or_else(|| "Monitored in Flasharr".to_owned()),
+        });
+    }
+    out
+}
+
+fn render_ics_events(events: &[IcsEvent], now_ms: i64) -> String {
+    let dtstamp = format_ics_utc_timestamp(now_ms);
+    let mut out = String::from(
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Flasharr//Cyber-Dark Media Schedule//EN\r\nCALSCALE:GREGORIAN\r\nMETHOD:PUBLISH\r\nX-WR-CALNAME:Flasharr Schedule\r\n",
+    );
+    for ev in events {
+        let summary = escape_ics(&ev.summary);
+        let desc = escape_ics(&ev.description);
         out.push_str("BEGIN:VEVENT\r\n");
-        out.push_str(&format!("UID:{uid}\r\n"));
+        out.push_str(&format!("UID:{}\r\n", ev.uid));
         out.push_str(&format!("DTSTAMP:{dtstamp}\r\n"));
-        out.push_str(&format!("DTSTART;VALUE=DATE:{clean_date}\r\n"));
+        out.push_str(&format!("DTSTART;VALUE=DATE:{}\r\n", ev.start_ymd));
+        out.push_str(&format!("DTEND;VALUE=DATE:{}\r\n", ev.end_ymd));
         out.push_str(&format!("SUMMARY:{summary}\r\n"));
         out.push_str(&format!("DESCRIPTION:{desc}\r\n"));
         out.push_str("END:VEVENT\r\n");
     }
     out.push_str("END:VCALENDAR\r\n");
     out
+}
+
+#[cfg(test)]
+fn render_vcalendar(items: &[flasharr_core::app::discovery::DiscoveryItem], now_ms: i64) -> String {
+    let events = discovery_items_to_ics_events(items);
+    render_ics_events(&events, now_ms)
+}
+
+pub(crate) fn format_iso_date_from_ms(ms: i64) -> String {
+    let days = ms.div_euclid(86_400_000);
+    let (year, month, day) = civil_from_days(days);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+fn ymd_and_next_from_ms(ms: i64) -> (String, String) {
+    let days = ms.div_euclid(86_400_000);
+    let (y1, m1, d1) = civil_from_days(days);
+    let (y2, m2, d2) = civil_from_days(days + 1);
+    (
+        format!("{y1:04}{m1:02}{d1:02}"),
+        format!("{y2:04}{m2:02}{d2:02}"),
+    )
+}
+
+fn next_ymd_from_compact(ymd: &str) -> Option<String> {
+    if ymd.len() != 8 {
+        return None;
+    }
+    let y: i64 = ymd.get(0..4)?.parse().ok()?;
+    let m: i64 = ymd.get(4..6)?.parse().ok()?;
+    let d: i64 = ymd.get(6..8)?.parse().ok()?;
+    let days = days_from_civil(y, m, d);
+    let (ny, nm, nd) = civil_from_days(days + 1);
+    Some(format!("{ny:04}{nm:02}{nd:02}"))
+}
+
+fn days_from_civil(y_raw: i64, m: i64, d: i64) -> i64 {
+    let y = y_raw - i64::from(m <= 2);
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let mp = m + if m > 2 { -3 } else { 9 };
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
 }
 
 fn escape_ics(text: &str) -> String {
@@ -662,5 +830,54 @@ mod tests {
     async fn resolve_tv_route_requires_session() {
         let (status, _) = call(Method::GET, "/api/discovery/tv/resolve/121361").await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[test]
+    fn vcalendar_emits_vevents_when_only_air_date_timestamp_is_populated() {
+        use flasharr_core::{
+            app::discovery::{DiscoveryItem, LibraryState},
+            domain::{
+                media::{ExternalIds, MediaKind, MediaRef},
+                time::Timestamp,
+            },
+            ports::MediaSummary,
+        };
+
+        // Mirrors `DiscoveryService::calendar`, which populates `air_date` and leaves
+        // `summary.release_date = None`.
+        let item = DiscoveryItem {
+            air_date: Some(Timestamp(1_797_552_000_000)), // 2026-12-18 UTC
+            summary: MediaSummary {
+                media: MediaRef {
+                    kind: MediaKind::Series,
+                    ids: ExternalIds::default(),
+                    title: "Severance".to_owned(),
+                    year: Some(2022),
+                },
+                original_title: None,
+                overview: None,
+                poster: None,
+                backdrop: None,
+                release_date: None,
+                rating: None,
+                genre_ids: Vec::new(),
+            },
+            library: Some(LibraryState {
+                library_id: 42,
+                monitored: true,
+                has_file: true,
+                path: None,
+                quality_profile: None,
+                delay_profile: None,
+                tags: Vec::new(),
+                root_folder_path: None,
+            }),
+            acquisition_state: None,
+        };
+        let ics = super::render_vcalendar(&[item], 1_797_465_600_000);
+        assert!(ics.contains("BEGIN:VEVENT\r\n"), "{ics}");
+        assert!(ics.contains("DTSTART;VALUE=DATE:20261218\r\n"), "{ics}");
+        assert!(ics.contains("DTEND;VALUE=DATE:20261219\r\n"), "{ics}");
+        assert!(ics.contains("SUMMARY:Severance [Acquired]\r\n"), "{ics}");
     }
 }

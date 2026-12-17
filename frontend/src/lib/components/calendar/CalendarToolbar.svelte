@@ -159,9 +159,10 @@
   .range-controls {
     display: inline-flex;
     align-items: center;
-    padding: 3px;
+    min-height: 38px;
+    padding: 4px;
     gap: 2px;
-    background: var(--cui-glass-heavy);
+    background: var(--cui-input-bg);
     border: 1px solid var(--cui-glass-border);
     border-radius: var(--cui-radius-control, 8px);
     flex-wrap: wrap;
@@ -174,44 +175,49 @@
     align-items: center;
     justify-content: center;
     gap: 0.35rem;
-    min-height: var(--cui-touch-min);
-    padding: 0 var(--cui-space-sm);
+    height: 30px;
+    min-height: 30px;
+    padding: 0 0.72rem;
     background: transparent;
     border: 1px solid transparent;
-    border-radius: 6px;
-    color: var(--cui-text-secondary);
-    font-size: var(--cui-text-xs);
-    font-weight: 700;
-    letter-spacing: 0.08em;
+    border-radius: var(--cui-radius-sm, 6px);
+    color: var(--cui-text-tertiary);
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.07em;
     text-transform: uppercase;
     cursor: pointer;
     transition:
       background var(--cui-duration-fast) var(--cui-ease-standard),
       border-color var(--cui-duration-fast) var(--cui-ease-standard),
+      box-shadow var(--cui-duration-fast) var(--cui-ease-standard),
       color var(--cui-duration-fast) var(--cui-ease-standard);
     font-family: var(--cui-font-mono);
   }
 
   .view-toggle button .material-icons,
   .range-controls .material-icons {
-    font-size: 1rem;
+    font-size: 0.96rem;
   }
 
   .view-toggle button:hover:not(.active),
   .range-controls button:hover:not(.today-button) {
-    background: var(--cui-surface-hover);
-    color: var(--cui-text-primary);
+    color: var(--cui-text-secondary);
   }
 
   .view-toggle button.active,
   .range-controls button.today-button {
-    background: color-mix(in srgb, var(--cui-secondary) 14%, transparent);
-    border-color: color-mix(in srgb, var(--cui-secondary) 42%, var(--cui-glass-border));
-    color: var(--cui-secondary);
+    background: color-mix(in srgb, var(--cui-primary) 16%, var(--cui-surface-2));
+    border-color: color-mix(in srgb, var(--cui-primary) 42%, transparent);
+    box-shadow:
+      0 0 12px color-mix(in srgb, var(--cui-primary) 18%, transparent),
+      inset 0 1px 0 color-mix(in srgb, var(--cui-primary) 15%, transparent);
+    color: var(--cui-primary);
+    text-shadow: 0 0 8px color-mix(in srgb, var(--cui-primary) 50%, transparent);
   }
 
   .range-controls button.today-button:hover {
-    background: color-mix(in srgb, var(--cui-secondary) 22%, transparent);
+    background: color-mix(in srgb, var(--cui-primary) 22%, var(--cui-surface-2));
   }
 
   .view-toggle button:focus-visible,
@@ -231,9 +237,10 @@
 
   .cal-stat {
     display: inline-flex;
-    align-items: baseline;
+    align-items: center;
+    height: 38px;
     gap: 6px;
-    padding: 4px 10px;
+    padding: 0 12px;
     background: var(--cui-glass);
     border: 1px solid var(--cui-glass-border);
     border-radius: var(--cui-radius-control, 8px);
@@ -251,7 +258,8 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    min-height: 36px;
+    height: 38px;
+    min-height: 38px;
     padding: 0 12px;
     border-radius: var(--cui-radius-control, 8px);
     border: 1px solid color-mix(in srgb, var(--cui-primary) 40%, var(--cui-glass-border));

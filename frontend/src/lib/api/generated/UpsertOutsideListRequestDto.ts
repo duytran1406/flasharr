@@ -3,4 +3,9 @@
 /**
  * Create/update payload for `POST /api/arr/lists` and `PUT /api/arr/lists/:id`.
  */
-export type UpsertOutsideListRequestDto = { name: string, kind: string, list_ref: string, media_kind: string, root_folder_id: number, quality_profile_id: number, monitor_scope: string, search_on_add: boolean, sync_interval_hours: number, enabled: boolean, };
+export type UpsertOutsideListRequestDto = { name: string, kind: string, list_ref: string, media_kind: string, root_folder_id: number, quality_profile_id: number, monitor_scope: string, search_on_add: boolean, sync_interval_hours: number, enabled: boolean, 
+/**
+ * Optional provider Client ID / API key (e.g. Trakt Client ID or MDBList API key),
+ * stored encrypted in `SecretStore` (AES-256-GCM) and never echoed in GET responses.
+ */
+api_key?: string, };

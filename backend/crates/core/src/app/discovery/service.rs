@@ -349,17 +349,67 @@ impl DiscoveryService {
     }
 
     /// Best official YouTube trailer/teaser for `media` from configured providers (ADR 0020).
+    ///
+    /// Mirrors `series_details` ID bridging so hovering a TVDB-routed library series card
+    /// (`/api/discovery/trailer/tv/<tvdb_id>`) resolves its TMDB ID cleanly without 404s.
     pub async fn trailer(
         &self,
         media: &MediaRef,
     ) -> Result<Option<crate::ports::TrailerVideo>, CoreError> {
+        match self.first_trailer(media).await {
+            Ok(Some(video)) => return Ok(Some(video)),
+            Ok(None) if media.kind != MediaKind::Series || media.ids.tvdb.is_some() => {
+                return Ok(None);
+            }
+            Ok(None) => {}
+            Err(initial_err) => {
+                if media.kind == MediaKind::Series && media.ids.tvdb.is_none() {
+                    if let Some((bridged_ids, _)) =
+                        self.bridge_series_ids_from_library(media.ids.tmdb).await
+                    {
+                        let bridged = MediaRef {
+                            kind: MediaKind::Series,
+                            ids: bridged_ids,
+                            title: media.title.clone(),
+                            year: media.year,
+                        };
+                        if let Ok(video) = self.first_trailer(&bridged).await {
+                            return Ok(video);
+                        }
+                    }
+                }
+                return Err(initial_err);
+            }
+        }
+        if let Some((bridged_ids, _)) = self.bridge_series_ids_from_library(media.ids.tmdb).await {
+            let bridged = MediaRef {
+                kind: MediaKind::Series,
+                ids: bridged_ids,
+                title: media.title.clone(),
+                year: media.year,
+            };
+            if let Ok(Some(video)) = self.first_trailer(&bridged).await {
+                return Ok(Some(video));
+            }
+        }
+        Ok(None)
+    }
+
+    async fn first_trailer(
+        &self,
+        media: &MediaRef,
+    ) -> Result<Option<crate::ports::TrailerVideo>, CoreError> {
         let mut last_error = None;
+        let mut any_ok = false;
         for provider in &self.metadata_providers() {
             match provider.trailer(media).await {
                 Ok(Some(video)) => return Ok(Some(video)),
-                Ok(None) => {}
-                Err(err) => last_error = Some(err),
+                Ok(None) => any_ok = true,
+                Err(err) => record_provider_error(&mut last_error, err),
             }
+        }
+        if any_ok {
+            return Ok(None);
         }
         if let Some(err) = last_error {
             return Err(err);

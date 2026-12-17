@@ -775,6 +775,7 @@
     padding: var(--cui-space-xs) var(--cui-space-md);
     background: color-mix(in srgb, var(--cui-surface-2) 78%, transparent);
     border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-card, 12px);
   }
 
   .scope-left,
@@ -798,46 +799,54 @@
   .scope-toggle {
     display: inline-flex;
     flex-wrap: wrap;
+    align-items: center;
+    min-height: 38px;
     max-width: 100%;
-    gap: 4px;
+    gap: 2px;
     padding: 4px;
-    background: var(--cui-surface-0);
+    background: var(--cui-input-bg);
     border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control, 8px);
   }
 
   .scope-btn {
     display: inline-flex;
     align-items: center;
-    gap: var(--cui-space-xxs);
-    min-height: 40px;
-    padding: 0.35rem 0.75rem;
+    gap: 0.35rem;
+    height: 30px;
+    min-height: 30px;
+    padding: 0 0.78rem;
     border: 1px solid transparent;
+    border-radius: var(--cui-radius-sm, 6px);
     background: transparent;
-    color: var(--cui-text-secondary);
-    font: 700 0.7rem var(--cui-font-mono);
-    letter-spacing: 0.06em;
+    color: var(--cui-text-tertiary);
+    font: 800 0.72rem var(--cui-font-mono);
+    letter-spacing: 0.07em;
     text-transform: uppercase;
     white-space: nowrap;
     cursor: pointer;
     transition:
       color var(--cui-duration-fast) var(--cui-ease-standard),
       background var(--cui-duration-fast) var(--cui-ease-standard),
+      box-shadow var(--cui-duration-fast) var(--cui-ease-standard),
       border-color var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
   .scope-btn .material-icons {
-    font-size: 1.05rem;
+    font-size: 0.96rem;
   }
 
-  .scope-btn:hover {
-    color: var(--cui-text-primary);
-    background: var(--cui-surface-hover);
+  .scope-btn:hover:not(.active) {
+    color: var(--cui-text-secondary);
   }
 
   .scope-btn.active {
     color: var(--cui-primary);
-    border-color: color-mix(in srgb, var(--cui-primary) 50%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-primary) 14%, var(--cui-surface-1));
+    border-color: color-mix(in srgb, var(--cui-primary) 42%, transparent);
+    background: color-mix(in srgb, var(--cui-primary) 16%, var(--cui-surface-2));
+    box-shadow:
+      0 0 12px color-mix(in srgb, var(--cui-primary) 18%, transparent),
+      inset 0 1px 0 color-mix(in srgb, var(--cui-primary) 15%, transparent);
     text-shadow: 0 0 8px color-mix(in srgb, var(--cui-primary) 50%, transparent);
   }
 
@@ -852,6 +861,7 @@
       color-mix(in srgb, var(--cui-accent) 5%, var(--cui-glass-heavy)) 100%
     );
     border: 1px solid color-mix(in srgb, var(--cui-primary) 32%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-card, 12px);
     box-shadow: var(--cui-shadow-glass);
     overflow: hidden;
   }
@@ -939,6 +949,7 @@
     padding: var(--cui-space-sm) var(--cui-space-md);
     background: color-mix(in srgb, var(--cui-surface-1) 90%, transparent);
     border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-surface, 10px);
     min-width: 0;
   }
 
@@ -1004,6 +1015,7 @@
     position: relative;
     background: var(--cui-glass);
     border: 1px solid color-mix(in srgb, var(--cui-primary) 24%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-card, 12px);
     box-shadow: var(--cui-shadow-glass);
     overflow: hidden;
   }
@@ -1047,6 +1059,7 @@
   .empty-box code {
     padding: 0.1rem 0.35rem;
     border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-sm, 6px);
     background: var(--cui-input-bg);
     color: var(--cui-primary);
     font-family: var(--cui-font-mono);
@@ -1061,9 +1074,10 @@
   .cyber-input,
   .cyber-select {
     width: 100%;
-    min-height: var(--cui-touch-min);
-    padding: 0.55rem 0.75rem;
+    min-height: 40px;
+    padding: 0.5rem 0.75rem;
     border: 1px solid color-mix(in srgb, var(--cui-primary) 22%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-control, 8px);
     background: var(--cui-input-bg);
     color: var(--cui-text-primary);
     font: var(--cui-text-sm) var(--cui-font-mono);
@@ -1090,6 +1104,7 @@
   .inline-alert {
     padding: var(--cui-space-sm) var(--cui-space-md);
     border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control, 8px);
     font-size: var(--cui-text-xs);
   }
 
@@ -1129,6 +1144,7 @@
     padding: var(--cui-space-sm) var(--cui-space-md);
     background: var(--cui-surface-1);
     border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-surface, 10px);
   }
 
   .root-info {
@@ -1173,6 +1189,7 @@
     height: 6px;
     background: var(--cui-surface-3);
     border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-full);
     overflow: hidden;
   }
 
@@ -1199,6 +1216,7 @@
     padding: var(--cui-space-md);
     background: color-mix(in srgb, var(--cui-primary) 4%, var(--cui-surface-1));
     border: 1px solid color-mix(in srgb, var(--cui-primary) 28%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-surface, 10px);
   }
 
   .scan-controls-grid {
@@ -1232,6 +1250,7 @@
     padding: 0.55rem 0.7rem;
     background: var(--cui-surface-2);
     border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control, 8px);
   }
 
   .scan-stat.highlight {
@@ -1260,6 +1279,7 @@
     padding: 0.6rem 0.75rem;
     background: color-mix(in srgb, var(--cui-secondary) 8%, var(--cui-surface-2));
     border: 1px solid color-mix(in srgb, var(--cui-secondary) 35%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-control, 8px);
     color: var(--cui-secondary);
     font-size: var(--cui-text-xs);
   }
@@ -1269,6 +1289,7 @@
     padding: var(--cui-space-sm);
     background: var(--cui-surface-2);
     border: 1px solid color-mix(in srgb, var(--cui-gold) 35%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-surface, 10px);
   }
 
   .unmatched-title {
@@ -1281,6 +1302,7 @@
     padding: 0.5rem 0.7rem;
     background: var(--cui-surface-1);
     border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control, 8px);
   }
 
   .unmatched-meta {
@@ -1299,6 +1321,7 @@
     gap: var(--cui-space-sm);
     padding: var(--cui-space-md);
     border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-surface, 10px);
     background: color-mix(in srgb, var(--cui-surface-1) 85%, transparent);
     color: var(--cui-text-secondary);
   }

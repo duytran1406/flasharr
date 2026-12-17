@@ -196,7 +196,7 @@
           requestSort === 'vote_average.desc'
             ? 'top_rated'
             : requestSort === 'release_date.desc'
-              ? 'upcoming'
+              ? 'newest'
               : 'popular';
         url = `/api/discovery/discover?kind=${requestType}&page=${requestPage}&list=${list}`;
         if (requestGenres.length > 0) url += `&genres=${requestGenres.join(',')}`;
@@ -260,7 +260,9 @@
 
       addItemsToPool(newItems);
       currentPage = requestPage + 1;
-      hasMore = newItems.length === ITEMS_PER_PAGE;
+      const rawCount = Array.isArray(data.items) ? data.items.length : 0;
+      const totalPages = Number(data.total_pages) || 0;
+      hasMore = rawCount > 0 && (totalPages > 0 ? requestPage < totalPages : rawCount === ITEMS_PER_PAGE);
       error = null;
       discoveryUnavailable = false;
     } catch (err) {

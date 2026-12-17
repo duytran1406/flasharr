@@ -1149,6 +1149,7 @@
     flex-direction: column;
     background: var(--cui-glass);
     border: 1px solid color-mix(in srgb, var(--cui-primary) 24%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-card, 12px);
     box-shadow: var(--cui-shadow-glass);
     overflow: hidden;
   }
@@ -1247,6 +1248,7 @@
     padding: var(--cui-space-md);
     background: color-mix(in srgb, var(--cui-danger) 9%, var(--cui-surface-1));
     border: 1px solid color-mix(in srgb, var(--cui-danger) 45%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-surface, 10px);
   }
   .refusal-main {
     display: flex;
@@ -1287,6 +1289,7 @@
     padding: var(--cui-space-md);
     background: var(--cui-surface-1);
     border: 1px solid color-mix(in srgb, var(--cui-primary) 42%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-surface, 10px);
     box-shadow: var(--cui-glow-primary);
   }
   .editor-head,
@@ -1318,9 +1321,10 @@
     gap: var(--cui-space-xxs);
   }
   .preset-pill {
-    min-height: 34px;
+    min-height: 32px;
     padding: 0.25rem 0.65rem;
     border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-sm, 6px);
     background: var(--cui-surface-2);
     color: var(--cui-text-secondary);
     font-family: var(--cui-font-mono);
@@ -1348,9 +1352,10 @@
   .cyber-input,
   .cyber-select {
     width: 100%;
-    min-height: var(--cui-touch-min);
-    padding: 0.55rem 0.75rem;
+    min-height: 40px;
+    padding: 0.5rem 0.75rem;
     border: 1px solid color-mix(in srgb, var(--cui-primary) 22%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-control, 8px);
     background: var(--cui-input-bg);
     color: var(--cui-text-primary);
     font-family: var(--cui-font-mono);
@@ -1370,9 +1375,10 @@
     display: flex;
     align-items: center;
     gap: var(--cui-space-sm);
-    min-height: var(--cui-touch-min);
+    min-height: 40px;
     padding: 0.45rem 0.7rem;
     border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control, 8px);
     background: var(--cui-surface-2);
     color: var(--cui-text-secondary);
     text-align: left;
@@ -1434,6 +1440,7 @@
     padding: var(--cui-space-sm) var(--cui-space-md);
     background: var(--cui-surface-2);
     border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-surface, 10px);
   }
   .tier-groups,
   .tier-block {
@@ -1476,9 +1483,10 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    min-height: 36px;
+    min-height: 34px;
     padding: 0.25rem 0.55rem;
     border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-sm, 6px);
     background: var(--cui-surface-1);
     color: var(--cui-text-tertiary);
     font-family: var(--cui-font-mono);
@@ -1529,6 +1537,7 @@
     gap: var(--cui-space-xs);
     padding: 0.3rem 0.55rem;
     border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-sm, 6px);
     background: var(--cui-surface-1);
   }
   .ladder-row.cutoff {
@@ -1585,6 +1594,7 @@
     gap: 6px;
     padding: 0.6rem 0.7rem;
     border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control, 8px);
     background: var(--cui-surface-1);
   }
   .cf-item.positive {
@@ -1693,6 +1703,7 @@
     padding: var(--cui-space-md);
     background: var(--cui-surface-1);
     border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-surface, 10px);
     transition: border-color var(--cui-duration-fast) var(--cui-ease-standard);
   }
   .profile-card:hover {
@@ -1734,6 +1745,7 @@
     gap: 4px;
     padding: 3px 7px;
     border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-sm, 6px);
     background: var(--cui-surface-2);
     color: var(--cui-text-secondary);
     font-family: var(--cui-font-mono);
@@ -1758,6 +1770,7 @@
     gap: var(--cui-space-md);
     padding: var(--cui-space-lg);
     border: 1px dashed var(--cui-glass-border);
+    border-radius: var(--cui-radius-surface, 10px);
     background: var(--cui-surface-1);
     color: var(--cui-text-secondary);
   }

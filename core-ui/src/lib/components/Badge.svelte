@@ -108,16 +108,7 @@
     width: fit-content;
     border: 1px solid
       color-mix(in srgb, var(--badge-color) 32%, var(--cui-glass-border));
-    clip-path: polygon(
-      3px 0,
-      calc(100% - 3px) 0,
-      100% 3px,
-      100% calc(100% - 3px),
-      calc(100% - 3px) 100%,
-      3px 100%,
-      0 calc(100% - 3px),
-      0 3px
-    );
+    border-radius: var(--cui-radius-sm, 6px);
     background: color-mix(in srgb, var(--badge-color) 10%, transparent);
     color: var(--badge-color);
     font-family: var(--cui-font-mono);

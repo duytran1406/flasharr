@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use axum::{extract::State, Json};
 use flasharr_core::{app::settings::LibrarySettings, ports::LinkKind};
 use flasharr_engine::DownloadSettings;
+use flasharr_store::embedded_library::CatalogMediaKind;
 
 use crate::http::{
     dto::system_doctor::{
@@ -38,9 +39,17 @@ pub async fn doctor(
         .unwrap_or_else(|| PathBuf::from("./appData"));
 
     let mut extra_roots: Vec<String> = Vec::new();
+    let mut embedded_movie_roots: Vec<String> = Vec::new();
+    let mut embedded_series_roots: Vec<String> = Vec::new();
     if let Some(repo) = &state.embedded_library {
         if let Ok(folders) = repo.list_root_folders(None).await {
-            extra_roots.extend(folders.into_iter().map(|f| f.path));
+            for f in folders {
+                match f.kind {
+                    CatalogMediaKind::Movie => embedded_movie_roots.push(f.path.clone()),
+                    CatalogMediaKind::Series => embedded_series_roots.push(f.path.clone()),
+                }
+                extra_roots.push(f.path);
+            }
         }
     }
 
@@ -49,7 +58,12 @@ pub async fn doctor(
     let mut checks = tokio::task::spawn_blocking(move || {
         let mut out = Vec::new();
         out.push(check_sqlite_mount(&appdata_dir));
-        out.extend(check_storage_and_permissions(&dl_clone, &lib_clone));
+        out.extend(check_storage_and_permissions(
+            &dl_clone,
+            &lib_clone,
+            &embedded_movie_roots,
+            &embedded_series_roots,
+        ));
         out.push(check_hardlink_topology(&dl_clone, &lib_clone, &extra_roots));
         out.push(check_staging_hygiene(&dl_clone));
         out
@@ -155,23 +169,30 @@ fn check_sqlite_mount(appdata_dir: &Path) -> DoctorCheckDto {
 fn check_storage_and_permissions(
     downloads: &DownloadSettings,
     library: &LibrarySettings,
+    embedded_movie_roots: &[String],
+    embedded_series_roots: &[String],
 ) -> Vec<DoctorCheckDto> {
+    let resolved_movie_root = if !library.movies_root.trim().is_empty() {
+        library.movies_root.trim()
+    } else {
+        embedded_movie_roots.first().map(|s| s.trim()).unwrap_or("")
+    };
+    let resolved_series_root = if !library.series_root.trim().is_empty() {
+        library.series_root.trim()
+    } else {
+        embedded_series_roots
+            .first()
+            .map(|s| s.trim())
+            .unwrap_or("")
+    };
     let probes = [
         (
             "root-downloads",
             "Downloads Root",
             downloads.download_root.trim(),
         ),
-        (
-            "root-movies",
-            "Movies Library Root",
-            library.movies_root.trim(),
-        ),
-        (
-            "root-series",
-            "Series Library Root",
-            library.series_root.trim(),
-        ),
+        ("root-movies", "Movies Library Root", resolved_movie_root),
+        ("root-series", "Series Library Root", resolved_series_root),
     ];
     let mut out = Vec::new();
     for (id, label, raw) in probes {
@@ -182,7 +203,7 @@ fn check_storage_and_permissions(
                 title: label.to_owned(),
                 status: DoctorStatusDto::Warn,
                 message: format!("{label} path is not configured yet."),
-                fix: Some("Set an absolute container directory path in Settings -> Download Config / Library Ops.".to_owned()),
+                fix: Some("Set an absolute container directory path in Settings -> Download Config or Library Ops -> Settings.".to_owned()),
                 detail: None,
             });
             continue;
@@ -231,6 +252,22 @@ fn check_storage_and_permissions(
                 ),
                 fix: Some("Clear unneeded files or verify post-seed staging cleanup is enabled in Settings -> Download Config.".to_owned()),
                 detail: None,
+            });
+        } else if !info.exists {
+            let gib = info.available_bytes as f64 / (1024.0 * 1024.0 * 1024.0);
+            out.push(DoctorCheckDto {
+                id: id.to_owned(),
+                section: "Storage".to_owned(),
+                title: label.to_owned(),
+                status: DoctorStatusDto::Warn,
+                message: format!(
+                    "{label} ({raw}) directory does not exist yet on writable mount ({}, {gib:.1} GiB available).",
+                    probe_dir.display()
+                ),
+                fix: Some(format!(
+                    "Create the folder (`mkdir -p {raw}`) or update the root folder path in Library Ops -> Settings."
+                )),
+                detail: Some(format!("Parent mount probed: {}", probe_dir.display())),
             });
         } else {
             let gib = info.available_bytes as f64 / (1024.0 * 1024.0 * 1024.0);
@@ -526,9 +563,12 @@ fn detect_linux_fstype(target: &Path) -> Option<String> {
     let mut best_fs: Option<String> = None;
     for line in mounts.lines() {
         let mut parts = line.split_whitespace();
-        let _dev = parts.next()?;
-        let mount_point = parts.next()?.replace("\\040", " ");
-        let fs_type = parts.next()?;
+        let (Some(_dev), Some(raw_mount), Some(fs_type)) =
+            (parts.next(), parts.next(), parts.next())
+        else {
+            continue;
+        };
+        let mount_point = raw_mount.replace("\\040", " ");
         let matches = if mount_point == "/" {
             true
         } else {

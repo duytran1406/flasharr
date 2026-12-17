@@ -354,7 +354,7 @@
           >
           <span class="sc-label">ACCOUNT STATUS</span>
         </div>
-        <div class="sc-banner red-banner">
+        <div class="sc-banner gold-banner">
           <div class="banner-dots"></div>
           <div class="account-info-v5">
             <div class="acc-email-v5">{account.email}</div>
@@ -819,7 +819,7 @@
     --card-accent: var(--cui-accent);
   }
   .card-account {
-    --card-accent: var(--cui-danger);
+    --card-accent: var(--cui-gold);
   }
   .card-system {
     --card-accent: var(--cui-success);
@@ -897,11 +897,11 @@
       transparent 100%
     );
   }
-  .sc-banner.red-banner {
+  .sc-banner.gold-banner {
     background: linear-gradient(
       160deg,
-      color-mix(in srgb, var(--card-accent, var(--cui-danger)) 20%, transparent) 0%,
-      color-mix(in srgb, var(--card-accent, var(--cui-danger)) 7%, transparent) 55%,
+      color-mix(in srgb, var(--card-accent, var(--cui-gold)) 20%, transparent) 0%,
+      color-mix(in srgb, var(--card-accent, var(--cui-gold)) 7%, transparent) 55%,
       transparent 100%
     );
   }

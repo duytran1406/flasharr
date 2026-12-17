@@ -6,11 +6,18 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use axum::{
     body::{to_bytes, Body},
     http::{header, Method, Request, StatusCode},
 };
+use flasharr_core::domain::Timestamp;
 use flasharr_server::{bootstrap::wiring::build, config::ServerConfig};
+use flasharr_store::{
+    embedded_library::{MovieStatus, NewMovie},
+    SqliteEmbeddedLibraryRepo, Store,
+};
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
@@ -124,7 +131,9 @@ async fn authed_json(
 
 #[tokio::test]
 async fn system_doctor_trash_sync_outside_lists_and_scoped_calendar_ics_work_end_to_end() {
-    let (_dir, router, cookie) = boot_test_app().await;
+    let (dir, router, cookie) = boot_test_app().await;
+    let movies_dir = dir.path().join("movies-extra");
+    std::fs::create_dir_all(&movies_dir).unwrap();
 
     // 1) System Doctor reports hardlink topology OK (shared tempdir st_dev) and writable roots.
     let (doc_status, doc) =
@@ -141,7 +150,61 @@ async fn system_doctor_trash_sync_outside_lists_and_scoped_calendar_ics_work_end
         .iter()
         .any(|c| c["id"] == "bt-staging-hygiene" && c["status"] == "OK"));
 
-    // 2) TRaSH Guides presets list & 1-click sync into seeded quality profile #1.
+    // Register a real movie root folder in `library_root_folders` and verify:
+    //  a) RealDiskSpaceProbe reports real non-zero `free_space` and `total_space`
+    //  b) System Doctor falls back to `library_root_folders` even when `settings.library.movies_root` is cleared.
+    let (rf_st, rf_dto) = authed_json(
+        &router,
+        &cookie,
+        Method::POST,
+        "/api/arr/config/root-folders?library=radarr",
+        Some(json!({ "path": movies_dir.to_string_lossy() })),
+    )
+    .await;
+    assert!(
+        rf_st == StatusCode::OK || rf_st == StatusCode::CREATED,
+        "unexpected add_root_folder response: {rf_st} {rf_dto}"
+    );
+    let movie_root_id = rf_dto["id"].as_i64().unwrap();
+
+    let (disk_st, disk_dto) = authed_json(
+        &router,
+        &cookie,
+        Method::GET,
+        "/api/arr/disk-space?library=radarr",
+        None,
+    )
+    .await;
+    assert_eq!(disk_st, StatusCode::OK);
+    let disk_items = disk_dto["items"].as_array().unwrap();
+    assert!(!disk_items.is_empty());
+    assert!(disk_items[0]["free_space"].as_i64().unwrap() > 0);
+    assert!(disk_items[0]["total_space"].as_i64().unwrap() > 0);
+
+    let (clear_lib_st, _) = authed_json(
+        &router,
+        &cookie,
+        Method::PUT,
+        "/api/settings/library",
+        Some(json!({
+            "movies_root": "",
+            "series_root": dir.path().join("tv").to_string_lossy(),
+            "link_kind": "hardlink"
+        })),
+    )
+    .await;
+    assert_eq!(clear_lib_st, StatusCode::OK);
+
+    let (fallback_doc_st, fallback_doc) =
+        authed_json(&router, &cookie, Method::GET, "/api/system/doctor", None).await;
+    assert_eq!(fallback_doc_st, StatusCode::OK);
+    assert!(fallback_doc["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|c| c["id"] == "root-movies" && c["status"] == "OK"));
+
+    // 2) TRaSH Guides presets list, 1-click sync, and SSRF rejection on private-IP `remote_url`.
     let (presets_st, presets) = authed_json(
         &router,
         &cookie,
@@ -168,7 +231,18 @@ async fn system_doctor_trash_sync_outside_lists_and_scoped_calendar_ics_work_end
         .unwrap()
         .is_empty());
 
-    // 3) Outside Watchlists CRUD round-trip.
+    let (ssrf_st, _) = authed_json(
+        &router,
+        &cookie,
+        Method::POST,
+        "/api/arr/config/quality-profiles/1/trash-sync",
+        Some(json!({ "remote_url": "http://169.254.169.254/latest/meta-data/" })),
+    )
+    .await;
+    assert!(!ssrf_st.is_success());
+
+    // 3) Outside Watchlists CRUD round-trip with encrypted secret storage (never leaked on GET).
+    let secret_client_id = "secret-trakt-client-id-998877";
     let (create_st, created_list) = authed_json(
         &router,
         &cookie,
@@ -177,23 +251,28 @@ async fn system_doctor_trash_sync_outside_lists_and_scoped_calendar_ics_work_end
         Some(json!({
             "name": "Trakt Sci-Fi Watchlist",
             "kind": "trakt_list",
-            "list_ref": "demo/watchlist",
+            "list_ref": "users/demo/lists/sci-fi",
             "media_kind": "movie",
-            "root_folder_id": 1,
+            "root_folder_id": movie_root_id,
             "quality_profile_id": 1,
             "monitor_scope": "all",
             "search_on_add": true,
             "sync_interval_hours": 12,
-            "enabled": true
+            "enabled": true,
+            "api_key": secret_client_id
         })),
     )
     .await;
     assert_eq!(create_st, StatusCode::CREATED);
+    assert_eq!(created_list["has_api_key"], json!(true));
+    assert!(created_list.get("api_key").is_none());
     let list_id = created_list["id"].as_i64().unwrap();
 
     let (list_st, lists) = authed_json(&router, &cookie, Method::GET, "/api/arr/lists", None).await;
     assert_eq!(list_st, StatusCode::OK);
     assert_eq!(lists.as_array().unwrap().len(), 1);
+    assert_eq!(lists[0]["has_api_key"], json!(true));
+    assert!(!lists.to_string().contains(secret_client_id));
 
     let (del_st, _) = authed_json(
         &router,
@@ -204,6 +283,48 @@ async fn system_doctor_trash_sync_outside_lists_and_scoped_calendar_ics_work_end
     )
     .await;
     assert_eq!(del_st, StatusCode::NO_CONTENT);
+
+    // Seed a scheduled library movie inside the [-30d..+90d] window and verify `calendar.ics` emits a real VEVENT!
+    let store = Store::open(dir.path()).await.unwrap();
+    let repo = SqliteEmbeddedLibraryRepo::new(store);
+    let now_ms = i64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_millis(),
+    )
+    .unwrap();
+    repo.insert_movie(&NewMovie {
+        tmdb_id: 693_134,
+        imdb_id: Some("tt15239678".to_owned()),
+        title: "Dune: Part Two".to_owned(),
+        original_title: None,
+        aliases: Vec::new(),
+        year: Some(2024),
+        runtime_minutes: Some(166),
+        status: MovieStatus::Released,
+        minimum_availability: MovieStatus::Released,
+        release_date: Some(Timestamp(now_ms + 2 * 86_400_000)),
+        digital_date: None,
+        physical_date: None,
+        overview: Some("Paul Atreides unites with the Fremen.".to_owned()),
+        poster: None,
+        backdrop: None,
+        genres: vec!["Science Fiction".to_owned()],
+        rating: Some(8.4),
+        collection_id: None,
+        root_folder_id: movie_root_id,
+        folder_path: movies_dir
+            .join("Dune Part Two (2024)")
+            .to_string_lossy()
+            .into_owned(),
+        quality_profile_id: 1,
+        delay_profile_id: None,
+        tags: Vec::new(),
+        monitored: true,
+    })
+    .await
+    .unwrap();
 
     // 4) Calendar .ics feed enforces scoped HMAC token boundary:
     //    - Unauthenticated without token -> 401
@@ -272,6 +393,10 @@ async fn system_doctor_trash_sync_outside_lists_and_scoped_calendar_ics_work_end
     )
     .unwrap();
     assert!(ics_text.contains("BEGIN:VCALENDAR"));
+    assert!(ics_text.contains("BEGIN:VEVENT"));
+    assert!(ics_text.contains("DTSTART;VALUE=DATE:"));
+    assert!(ics_text.contains("SUMMARY:Dune: Part Two (2024)"));
+    assert!(ics_text.contains("END:VEVENT"));
     assert!(ics_text.contains("END:VCALENDAR"));
 
     // Scoped calendar token MUST NOT authenticate any other endpoint!

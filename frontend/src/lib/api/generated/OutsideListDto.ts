@@ -3,4 +3,4 @@
 /**
  * Wire form of one Outside Watchlist subscription (`TMDB`, `Trakt`, `MDBList` — P0.5).
  */
-export type OutsideListDto = { id: number, name: string, kind: string, list_ref: string, media_kind: string, root_folder_id: number, quality_profile_id: number, monitor_scope: string, search_on_add: boolean, sync_interval_hours: number, enabled: boolean, last_synced_at: number | null, last_sync_count: number, last_error: string | null, };
+export type OutsideListDto = { id: number, name: string, kind: string, list_ref: string, media_kind: string, root_folder_id: number, quality_profile_id: number, monitor_scope: string, search_on_add: boolean, sync_interval_hours: number, enabled: boolean, last_synced_at: number | null, last_sync_count: number, last_error: string | null, has_api_key: boolean, };

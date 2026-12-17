@@ -638,6 +638,21 @@ fn push_clean_group(groups: &mut Vec<String>, raw: &str) {
     }
 }
 
+/// One specification clause inside a multi-clause TRaSH Guides [`CustomFormatRule`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomFormatClause {
+    /// Case-insensitive regular expression evaluated against the release title.
+    pub pattern: String,
+    /// When true, this clause matches only when `pattern` is absent.
+    #[serde(default)]
+    pub negate: bool,
+    /// In Radarr/Sonarr/TRaSH semantics, `required: true` means this clause must match for
+    /// the parent [`CustomFormatRule`] to match; when `false`, at least one optional clause
+    /// in the rule must match.
+    #[serde(default)]
+    pub required: bool,
+}
+
 /// One TRaSH Guides / user-defined custom format regex rule inside [`ProfileRules`] (ADR 0020 P0.3).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CustomFormatRule {
@@ -645,17 +660,37 @@ pub struct CustomFormatRule {
     pub id: String,
     /// Human-readable rule label (e.g. `"DV (WEBDL)"`, `"LQ (Release Title)"`, `"Anime BD Tier 01"`).
     pub name: String,
-    /// Case-insensitive regular expression evaluated against the release title.
+    /// Case-insensitive regular expression evaluated against the release title (single-clause rules).
+    #[serde(default)]
     pub pattern: String,
-    /// When true, the rule matches only when `pattern` is absent.
+    /// When true, the single-clause rule matches only when `pattern` is absent.
     #[serde(default)]
     pub negate: bool,
-    /// When true, candidates failing this rule are hard-rejected.
+    /// When true on the top-level rule, candidates failing this rule are hard-rejected by the profile.
     #[serde(default)]
     pub required: bool,
-    /// Score delta applied when matched (may be negative, e.g. `-10000` for unwanted groups).
+    /// Score delta applied once when the rule matches (may be negative, e.g. `-10000` for unwanted groups).
     #[serde(default)]
     pub score: i32,
+    /// Optional multi-specification clauses (Radarr/Sonarr/TRaSH Custom Format semantics).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clauses: Vec<CustomFormatClause>,
+}
+
+impl CustomFormatRule {
+    /// Verifies that `pattern` compiles under the profile judge's bounded case-insensitive regex engine.
+    pub fn validate_pattern(pattern: &str) -> Result<(), String> {
+        let trimmed = pattern.trim();
+        if trimmed.is_empty() {
+            return Err("regex pattern must not be empty".to_owned());
+        }
+        regex::RegexBuilder::new(trimmed)
+            .case_insensitive(true)
+            .size_limit(1 << 20)
+            .build()
+            .map(|_| ())
+            .map_err(|err| err.to_string())
+    }
 }
 
 /// Quality profile rule set (`quality_profiles.rules_json`).
@@ -921,19 +956,9 @@ impl ProfileRules {
         let mut matched = Vec::new();
         let mut missing_required = Vec::new();
         for rule in &self.custom_formats {
-            let trimmed = rule.pattern.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            let Ok(re) = regex::RegexBuilder::new(trimmed)
-                .case_insensitive(true)
-                .size_limit(1 << 20)
-                .build()
-            else {
+            let Some(effective_hit) = evaluate_custom_format_rule(rule, release_name) else {
                 continue;
             };
-            let raw_hit = re.is_match(release_name);
-            let effective_hit = if rule.negate { !raw_hit } else { raw_hit };
             if effective_hit {
                 if rule.score != 0 {
                     total = total.saturating_add(rule.score);
@@ -945,6 +970,48 @@ impl ProfileRules {
         }
         (total, matched, missing_required)
     }
+}
+
+fn eval_regex_clause(pattern: &str, negate: bool, release_name: &str) -> Option<bool> {
+    let trimmed = pattern.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let re = regex::RegexBuilder::new(trimmed)
+        .case_insensitive(true)
+        .size_limit(1 << 20)
+        .build()
+        .ok()?;
+    let raw_hit = re.is_match(release_name);
+    Some(if negate { !raw_hit } else { raw_hit })
+}
+
+fn evaluate_custom_format_rule(rule: &CustomFormatRule, release_name: &str) -> Option<bool> {
+    if rule.clauses.is_empty() {
+        return eval_regex_clause(&rule.pattern, rule.negate, release_name);
+    }
+    let mut has_valid_clause = false;
+    let mut all_required_matched = true;
+    let mut has_optional = false;
+    let mut any_optional_matched = false;
+    for clause in &rule.clauses {
+        let hit = eval_regex_clause(&clause.pattern, clause.negate, release_name)?;
+        has_valid_clause = true;
+        if clause.required {
+            if !hit {
+                all_required_matched = false;
+            }
+        } else {
+            has_optional = true;
+            if hit {
+                any_optional_matched = true;
+            }
+        }
+    }
+    if !has_valid_clause {
+        return None;
+    }
+    Some(all_required_matched && (!has_optional || any_optional_matched))
 }
 
 fn apply_flat_weight_overrides(weights: &mut CustomFormatWeights, obj: &serde_json::Value) {
