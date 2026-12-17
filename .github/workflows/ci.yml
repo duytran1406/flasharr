@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [v2, main]
+    branches: [main]
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -66,3 +66,100 @@ jobs:
         working-directory: frontend
       - run: npm run build
         working-directory: frontend
+
+  e2e-live-api:
+    name: E2E Live Binary & API
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            core-ui/package-lock.json
+            frontend/package-lock.json
+      - name: Install core-ui dependencies
+        run: npm ci
+        working-directory: core-ui
+      - name: Install frontend dependencies
+        run: npm ci
+        working-directory: frontend
+      - name: Build frontend static bundle
+        run: npm run build
+        working-directory: frontend
+      - name: Build flasharr server binary
+        run: cargo build --locked --bin flasharr
+        working-directory: backend
+      - name: Run live-binary API & smoke E2E suites
+        run: bash scripts/run-e2e-suite.sh --fast
+
+  e2e-playwright:
+    name: E2E Browser (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            core-ui/package-lock.json
+            frontend/package-lock.json
+      - name: Install core-ui dependencies
+        run: npm ci
+        working-directory: core-ui
+      - name: Install frontend dependencies
+        run: npm ci
+        working-directory: frontend
+      - name: Cache Playwright Chromium browser
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('frontend/package-lock.json') }}
+      - name: Install Playwright Chromium & OS dependencies
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - name: Install Playwright Chromium OS dependencies (cache hit)
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+        working-directory: frontend
+      - name: Build frontend static bundle
+        run: npm run build
+        working-directory: frontend
+      - name: Build flasharr server binary
+        run: cargo build --locked --bin flasharr
+        working-directory: backend
+      - name: Run Playwright Chromium E2E suite
+        run: bash scripts/run-e2e-suite.sh --playwright
+      - name: Upload Playwright test results on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-test-results
+          path: frontend/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  e2e-docker-smoke:
+    name: E2E Docker Build & Smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build multi-stage image & run container security/runtime smoke
+        env:
+          DOCKER_BUILDKIT: "1"
+        run: bash scripts/e2e/v3-docker-smoke.sh

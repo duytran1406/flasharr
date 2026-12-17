@@ -2,14 +2,18 @@ name: Docker Build and Publish
 
 on:
   push:
-    branches: 
+    branches:
       - main      # Triggers 'latest' and 'nightly'
-      - develop   # Triggers 'develop'
-    tags: 
+    tags:
       - 'v*'      # Triggers version tags and 'stable'
   schedule:
     # Build nightly at 2 AM UTC every day
     - cron: '0 2 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: docker-publish-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/v') }}
 
 env:
   REGISTRY: ghcr.io
@@ -19,7 +23,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
       packages: write
 
     steps:
@@ -45,57 +49,115 @@ jobs:
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
-            # Tag as 'nightly' on scheduled builds or main branch pushes
-            type=raw,value=nightly,enable=${{ github.event_name == 'schedule' || github.ref == 'refs/heads/main' }}
-            
-            # Tag as 'latest' on main branch (not scheduled)
+            # Tag as 'nightly' on scheduled builds, manual dispatch, or main branch pushes
+            type=raw,value=nightly,enable=${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' }}
+
+            # Tag as 'latest' on main branch pushes (not scheduled)
             type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' && github.event_name != 'schedule' }}
-            
-            # Tag as 'develop' on develop branch
-            type=raw,value=develop,enable=${{ github.ref == 'refs/heads/develop' }}
-            
-            # Version tags from git tags (v1.2.3 -> 1.2.3, 1.2, 1)
+
+            # Version tags from git tags (v3.0.0 -> 3.0.0, 3.0, 3)
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=semver,pattern={{major}}
-            
+
             # Tag as 'stable' on version tags
             type=raw,value=stable,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
-            
+
             # Git commit SHA for traceability
             type=sha,prefix=sha-
 
+      - name: Resolve build version and timestamp
+        id: build_meta
+        env:
+          META_VERSION: ${{ steps.meta.outputs.version }}
+          META_CREATED: ${{ steps.meta.outputs.created }}
+          COMMIT_TIMESTAMP: ${{ github.event.head_commit.timestamp }}
+        run: |
+          set -euo pipefail
+          MANIFEST_VERSION=""
+          if [[ -f .release-please-manifest.json ]]; then
+            MANIFEST_VERSION="$(jq -r '.["."] // empty' .release-please-manifest.json)"
+          fi
+          FALLBACK_VERSION="${MANIFEST_VERSION:-3.0.0}"
+
+          if [[ "${GITHUB_REF:-}" == refs/tags/v* ]]; then
+            TAG_VER="${GITHUB_REF#refs/tags/v}"
+            if [[ "${META_VERSION:-}" =~ ^[0-9]+\.[0-9]+ ]]; then
+              RESOLVED_VERSION="$META_VERSION"
+            else
+              RESOLVED_VERSION="${TAG_VER:-$FALLBACK_VERSION}"
+            fi
+          elif [[ "${META_VERSION:-}" =~ ^[0-9]+\.[0-9]+ ]]; then
+            RESOLVED_VERSION="$META_VERSION"
+          else
+            RESOLVED_VERSION="$FALLBACK_VERSION"
+          fi
+
+          RESOLVED_DATE="${META_CREATED:-${COMMIT_TIMESTAMP:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}}"
+
+          echo "version=${RESOLVED_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "build_date=${RESOLVED_DATE}" >> "$GITHUB_OUTPUT"
+          echo "Resolved VERSION=${RESOLVED_VERSION}, BUILD_DATE=${RESOLVED_DATE}, VCS_REF=${GITHUB_SHA}"
+
       - name: Build and push Docker image
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v6
         with:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          labels: |
+            ${{ steps.meta.outputs.labels }}
+            org.opencontainers.image.version=${{ steps.build_meta.outputs.version || steps.meta.outputs.version || '3.0.0' }}
+            org.opencontainers.image.created=${{ steps.build_meta.outputs.build_date || steps.meta.outputs.created || github.event.head_commit.timestamp }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: |
+            type=gha,scope=flasharr-multiarch
+            type=gha
+          cache-to: type=gha,mode=max,scope=flasharr-multiarch
           build-args: |
-            VERSION=${{ steps.meta.outputs.version }}
-            BUILD_DATE=${{ steps.meta.outputs.created }}
+            VERSION=${{ steps.build_meta.outputs.version || steps.meta.outputs.version || '3.0.0' }}
+            BUILD_DATE=${{ steps.build_meta.outputs.build_date || steps.meta.outputs.created || github.event.head_commit.timestamp }}
             VCS_REF=${{ github.sha }}
 
-      - name: Create release notes
+      - name: Create or update release notes
         if: startsWith(github.ref, 'refs/tags/v')
         uses: actions/github-script@v7
         with:
           script: |
             const tag = context.ref.replace('refs/tags/', '');
-            const images = `${{ steps.meta.outputs.tags }}`.split('\n');
-            
-            const body = `## Docker Images\n\n${images.map(img => `- \`${img}\``).join('\n')}\n\n## Quick Start\n\n\`\`\`bash\ndocker pull ${images[0]}\n\`\`\``;
-            
-            github.rest.repos.createRelease({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              tag_name: tag,
-              name: tag,
-              body: body,
-              draft: false,
-              prerelease: tag.includes('rc') || tag.includes('beta') || tag.includes('alpha')
-            });
+            const images = `${{ steps.meta.outputs.tags }}`.trim().split('\n').filter(Boolean);
+            const dockerSection = `## Docker Images\n\n${images.map(img => `- \`${img}\``).join('\n')}\n\n## Quick Start\n\n\`\`\`bash\ndocker pull ${images[0]}\n\`\`\``;
+
+            try {
+              const existing = await github.rest.repos.getReleaseByTag({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                tag,
+              });
+              if (!existing.data.body || !existing.data.body.includes('## Docker Images')) {
+                const nextBody = existing.data.body
+                  ? `${existing.data.body}\n\n${dockerSection}`
+                  : dockerSection;
+                await github.rest.repos.updateRelease({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  release_id: existing.data.id,
+                  body: nextBody,
+                });
+              }
+            } catch (err) {
+              if (err.status === 404) {
+                await github.rest.repos.createRelease({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  tag_name: tag,
+                  name: tag,
+                  body: dockerSection,
+                  draft: false,
+                  prerelease: tag.includes('rc') || tag.includes('beta') || tag.includes('alpha'),
+                });
+              } else {
+                throw err;
+              }
+            }
