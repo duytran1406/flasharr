@@ -188,8 +188,11 @@ function normalizeSize(size: string): ImageSize {
 
 function imageUrl(path: string | null, size: string): string | null {
   if (!path) return null;
-  if (/^https?:\/\//i.test(path) || path.startsWith('/api/images/')) return path;
-  const cleanPath = path.startsWith('/') ? path.substring(1) : path;
+  const trimmed = path.trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith('/api/images/')) return trimmed;
+  if (/^\/?mediacover\//i.test(trimmed)) return null;
+  const cleanPath = trimmed.startsWith('/') ? trimmed.substring(1) : trimmed;
   return `/api/images/${normalizeSize(size)}/${cleanPath}`;
 }
 

@@ -11,6 +11,7 @@
   import { get } from '$lib/api/client';
   import { ApiError } from '$lib/api/errors';
   import type { DiscoveryPageDto } from '$lib/api/generated/DiscoveryPageDto';
+  import { getBackdropUrlOrPlaceholder } from '$lib/services/tmdb';
   import {
     fetchLibraryOverview,
     libraryOverview,
@@ -222,7 +223,7 @@
                   ? resolve('/tv/[id]', { id: String(item.id ?? 0) })
                   : resolve('/movie/[id]', { id: String(item.id ?? 0) })}
                 class="banner-card"
-                style="background-image: url('https://image.tmdb.org/t/p/w780{item.backdrop_path}')"
+                style="background-image: url('{getBackdropUrlOrPlaceholder(item.backdrop_path, 'w780')}')"
               >
                 <!-- Gradient overlay -->
                 <div class="banner-overlay">

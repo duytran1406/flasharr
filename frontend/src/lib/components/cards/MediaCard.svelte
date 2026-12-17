@@ -2,6 +2,7 @@
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { Badge, type BadgeVariant } from '@media-set/core-ui';
+  import { getBackdropUrl, getPosterUrl } from '$lib/services/tmdb';
   import { downloadStore, onDownloadEvent } from '$lib/stores/downloads.svelte';
   import { fetchLibraryOverview } from '$lib/stores/arr';
 
@@ -46,13 +47,10 @@
   let loaded = $state(false);
 
   function getImageUrl(path: string | null): string {
-    if (!path) {
-      return mode === 'poster'
-        ? '/images/placeholder-poster.svg'
-        : '/images/placeholder-banner.png';
+    if (mode === 'poster') {
+      return getPosterUrl(path, 'w342') || '/images/placeholder-poster.svg';
     }
-    const size = mode === 'poster' ? 'w342' : 'w780';
-    return `https://image.tmdb.org/t/p/${size}${path}`;
+    return getBackdropUrl(path, 'w780') || '/images/placeholder-banner.png';
   }
 
   function getYear(date: string): string {

@@ -10,6 +10,7 @@
 
 import { writable } from 'svelte/store';
 import { get } from '$lib/api/client';
+import { getBackdropUrl, getPosterUrl } from '$lib/services/tmdb';
 import type { LibraryListDto } from '$lib/api/generated/LibraryListDto';
 import type { LibraryItemDto } from '$lib/api/generated/LibraryItemDto';
 import type { CalendarDto } from '$lib/api/generated/CalendarDto';
@@ -67,6 +68,8 @@ export interface SonarrSeries {
   overview?: string;
   status?: string;
   monitored?: boolean;
+  genres?: string[];
+  rating?: number;
   images?: MediaImage[];
   qualityProfileId?: number;
   statistics?: SonarrStatistics;
@@ -189,6 +192,8 @@ function mapToSeries(item: LibraryItemDto): SonarrSeries {
     overview: undefined,
     status: item.status ?? undefined,
     monitored: item.monitored,
+    genres: item.genres,
+    rating: item.rating ?? undefined,
     images: item.poster ? [{ coverType: 'poster', remoteUrl: item.poster }] : [],
     qualityProfileId: undefined,
     statistics: {
@@ -489,19 +494,19 @@ export function formatDiskSize(bytes: number): string {
 
 export function getSeriesPoster(series: SonarrSeries): string | null {
   const poster = series.images?.find((i) => i.coverType === 'poster');
-  return poster?.remoteUrl || poster?.url || null;
+  return getPosterUrl(poster?.remoteUrl || poster?.url || null, 'w342');
 }
 
 export function getSeriesBanner(series: SonarrSeries): string | null {
   const banner = series.images?.find(
     (i) => i.coverType === 'banner' || i.coverType === 'fanart',
   );
-  return banner?.remoteUrl || banner?.url || null;
+  return getBackdropUrl(banner?.remoteUrl || banner?.url || null, 'w780');
 }
 
 export function getMoviePoster(movie: RadarrMovie): string | null {
   const poster = movie.images?.find((i) => i.coverType === 'poster');
-  return poster?.remoteUrl || poster?.url || null;
+  return getPosterUrl(poster?.remoteUrl || poster?.url || null, 'w342');
 }
 
 // ============================================================================

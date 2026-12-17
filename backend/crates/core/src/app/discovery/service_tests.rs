@@ -658,6 +658,173 @@ async fn series_details_bridges_tvdb_route_id_via_library_when_initial_tmdb_look
     assert_eq!(lib.expect("library state").library_id, 2);
 }
 
+#[tokio::test]
+async fn season_preserves_not_found_over_secondary_provider_unavailable() {
+    let tmdb = Arc::new(FakeMetadataProvider::new());
+    tmdb.seasons.push(Err(crate::domain::CoreError::not_found(
+        "TMDB has no season 2",
+    )));
+    let tvdb = Arc::new(FakeMetadataProvider::new());
+    tvdb.seasons.push(Err(crate::domain::CoreError::unavailable(
+        "This metadata provider has no season details.",
+    )));
+    let repo = Arc::new(InMemoryAcquisitionRepo::new());
+    let svc = DiscoveryService::new(DiscoveryParts {
+        metadata: vec![
+            tmdb as Arc<dyn crate::ports::MetadataProvider>,
+            tvdb as Arc<dyn crate::ports::MetadataProvider>,
+        ],
+        libraries: Vec::new(),
+        acquisitions: repo,
+    });
+
+    let err = svc.season(&series_ref(), 2).await.unwrap_err();
+    assert_eq!(err.class(), &crate::domain::ErrorClass::NotFound);
+}
+
+#[tokio::test]
+async fn movie_details_preserves_not_found_over_secondary_provider_unavailable() {
+    let tmdb = Arc::new(FakeMetadataProvider::new());
+    tmdb.details
+        .push(Err(crate::domain::CoreError::not_found("TMDB 404")));
+    let tvdb = Arc::new(FakeMetadataProvider::new());
+    tvdb.details.push(Err(crate::domain::CoreError::unavailable(
+        "tvdb has no movies",
+    )));
+    let repo = Arc::new(InMemoryAcquisitionRepo::new());
+    let svc = DiscoveryService::new(DiscoveryParts {
+        metadata: vec![
+            tmdb as Arc<dyn crate::ports::MetadataProvider>,
+            tvdb as Arc<dyn crate::ports::MetadataProvider>,
+        ],
+        libraries: Vec::new(),
+        acquisitions: repo,
+    });
+
+    let err = svc.movie_details(&movie_ref()).await.unwrap_err();
+    assert_eq!(err.class(), &crate::domain::ErrorClass::NotFound);
+}
+
+#[tokio::test]
+async fn series_details_matches_active_acquisition_using_resolved_details_title() {
+    let metadata = Arc::new(FakeMetadataProvider::new());
+    metadata.details.push(Ok(MediaDetails {
+        media: MediaRef {
+            kind: MediaKind::Series,
+            ids: ExternalIds {
+                tmdb: Some(66732),
+                tvdb: Some(305288),
+                imdb: None,
+            },
+            title: "Stranger Things".into(),
+            year: Some(2016),
+        },
+        ..Default::default()
+    }));
+    let repo = Arc::new(InMemoryAcquisitionRepo::new());
+    let acq = Acquisition {
+        id: AcquisitionId::new("acq-st").unwrap(),
+        origin: Origin::Ui,
+        title: "Stranger.Things.S01".into(),
+        media: Some(MediaRef {
+            kind: MediaKind::Series,
+            ids: ExternalIds {
+                tmdb: Some(66732),
+                tvdb: Some(305288),
+                imdb: None,
+            },
+            title: "Stranger Things".into(),
+            year: Some(2016),
+        }),
+        target: Some(Target::Season { season: 1 }),
+        locator: Locator::HostedFile {
+            url: SensitiveUrl::new("https://example.com/st"),
+        },
+        state: AcquisitionState::Downloading,
+        progress: None,
+        files: Vec::new(),
+        plan: Plan::new(vec![Executor::Engine {
+            client: ClientId::new("engine").unwrap(),
+            resolver: ProviderId::new("fshare").unwrap(),
+            transport: Transport::Http,
+        }])
+        .unwrap(),
+        error: None,
+        created_at: at(1000),
+        updated_at: at(1000),
+        batch_id: None,
+        batch_name: None,
+    };
+    repo.insert(&acq).await.unwrap();
+    let svc = service(metadata, Vec::new(), repo);
+
+    // HTTP route `/api/discovery/series/:id` passes `title: ""`.
+    let route_query = MediaRef {
+        kind: MediaKind::Series,
+        ids: ExternalIds {
+            tmdb: Some(66732),
+            tvdb: None,
+            imdb: None,
+        },
+        title: String::new(),
+        year: None,
+    };
+    let (_, _, acq_state) = svc.series_details(&route_query).await.unwrap();
+    assert_eq!(acq_state, Some(AcquisitionState::Downloading));
+}
+
+#[tokio::test]
+async fn resolve_tv_returns_canonical_for_tvdb_only_library_series_without_tmdb_collision() {
+    let metadata = Arc::new(FakeMetadataProvider::new());
+    metadata.resolved.push(Ok(ExternalIds {
+        tmdb: None,
+        tvdb: Some(393201),
+        imdb: None,
+    }));
+    // If resolve_tv mistakenly fell through and queried TMDB details for id=393201,
+    // it would collide with an unrelated TMDB show.
+    metadata.details.push(Ok(MediaDetails {
+        media: MediaRef {
+            kind: MediaKind::Series,
+            ids: ExternalIds {
+                tmdb: Some(393201),
+                tvdb: Some(999999),
+                imdb: None,
+            },
+            title: "Unrelated Collision Show".into(),
+            year: Some(2025),
+        },
+        ..Default::default()
+    }));
+    let sonarr = Arc::new(FakeLibraryManager::new(LibraryKind::Sonarr));
+    sonarr.lookups.push(Ok(Some(LibraryItem {
+        library_id: 38,
+        monitored: true,
+        has_file: true,
+        path: Some("/data/tv/I Am Groot (2022)".into()),
+        quality_profile: None,
+        delay_profile: None,
+        tags: Vec::new(),
+        root_folder_path: Some("/data/tv".into()),
+        size_on_disk: Some(1024),
+        status: Some("ended".into()),
+        genres: Vec::new(),
+        rating: None,
+        poster: None,
+        tmdb_id: None,
+        tvdb_id: Some(393201),
+        collection: None,
+    })));
+    let repo = Arc::new(InMemoryAcquisitionRepo::new());
+    let svc = service(Arc::clone(&metadata), vec![Arc::clone(&sonarr)], repo);
+
+    let resolution = svc.resolve_tv(393201).await.unwrap();
+    assert_eq!(resolution.canonical_tvdb_id, 393201);
+    assert_eq!(resolution.legacy_tmdb_id, 0);
+    assert!(resolution.is_canonical_tv_route);
+    assert_eq!(metadata.details_calls.count(), 0);
+}
+
 // --- registry-sourced providers (regression: keys saved after boot) --------
 
 /// A plugin that provides a `MetadataProvider`, built from the registry.

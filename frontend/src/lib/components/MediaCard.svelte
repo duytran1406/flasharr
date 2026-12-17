@@ -48,6 +48,11 @@
   const posterUrl = $derived(
     isSeries ? getSeriesPoster(item as SonarrSeries) : getMoviePoster(item as RadarrMovie),
   );
+  let posterFailed = $state(false);
+  $effect(() => {
+    void posterUrl;
+    posterFailed = false;
+  });
   const identity = $derived(resolveMediaIdentity({ ...item, type: isSeries ? 'tv' : 'movie' }));
 
   type MovieStatus =
@@ -268,8 +273,16 @@
       </div>
     {/if}
     <div class="list-poster-wrap">
-      {#if posterUrl}
-        <img src={posterUrl} alt={item.title} class="poster" loading="lazy" />
+      {#if posterUrl && !posterFailed}
+        <img
+          src={posterUrl}
+          alt={item.title}
+          class="poster"
+          loading="lazy"
+          onerror={() => {
+            posterFailed = true;
+          }}
+        />
       {:else}
         <div class="poster placeholder">
           <span class="material-icons">{isSeries ? 'live_tv' : 'movie'}</span>
@@ -335,8 +348,16 @@
     class="media-card poster-card"
   >
     <div class="poster-wrap">
-      {#if posterUrl}
-        <img src={posterUrl} alt={item.title} class="poster" loading="lazy" />
+      {#if posterUrl && !posterFailed}
+        <img
+          src={posterUrl}
+          alt={item.title}
+          class="poster"
+          loading="lazy"
+          onerror={() => {
+            posterFailed = true;
+          }}
+        />
       {:else}
         <div class="poster placeholder">
           <span class="material-icons">{isSeries ? 'live_tv' : 'movie'}</span>

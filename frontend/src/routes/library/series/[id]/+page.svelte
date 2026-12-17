@@ -8,6 +8,7 @@
   import type { SeriesDetailDto } from '$lib/api/generated/SeriesDetailDto';
   import MediaTracksBadges from '$lib/components/subtitles/MediaTracksBadges.svelte';
   import SubtitleModal from '$lib/components/subtitles/SubtitleModal.svelte';
+  import { getPosterUrl } from '$lib/services/tmdb';
   import { formatDiskSize } from '$lib/stores/arr';
   import { pageHeader } from '$lib/stores/pageHeader.svelte';
 
@@ -19,6 +20,8 @@
   let loadError = $state<string | null>(null);
   let activeSeason = $state<number | 'all'>('all');
   let activeEpisode = $state<EpisodeDto | null>(null);
+  let posterFailed = $state(false);
+  const resolvedPoster = $derived(getPosterUrl(series?.poster ?? null, 'w500'));
 
   function toPositiveId(val: bigint | number | null | undefined): number | null {
     if (val === null || val === undefined) return null;
@@ -60,6 +63,7 @@
     const id = seriesId;
     activeSeason = 'all';
     activeEpisode = null;
+    posterFailed = false;
     pageHeader.set({
       kind: 'title',
       icon: 'tv',
@@ -172,14 +176,22 @@
     <!-- Hero Section -->
     <div
       class="hero"
-      style={series.poster ? `background-image: url('${series.poster}')` : undefined}
+      style={resolvedPoster && !posterFailed
+        ? `background-image: url('${resolvedPoster}')`
+        : undefined}
     >
       <div class="hero-overlay"></div>
       <div class="hero-halftone" aria-hidden="true"></div>
       <div class="hero-content">
         <div class="hero-poster">
-          {#if series.poster}
-            <img src={series.poster} alt={series.title} />
+          {#if resolvedPoster && !posterFailed}
+            <img
+              src={resolvedPoster}
+              alt={series.title}
+              onerror={() => {
+                posterFailed = true;
+              }}
+            />
           {:else}
             <div class="poster-placeholder">
               <span class="material-icons" aria-hidden="true">live_tv</span>

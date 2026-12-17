@@ -451,4 +451,321 @@ test.describe('03 · Embedded *arr Engine, Pure-Rust MediaProbe, Bazarr-Lite & I
 
 		diag.assertClean('03-embedded-arr-and-integrations');
 	});
+
+	test('verifies library TV detail edge cases: TVDB multi-season vs 1-season TMDB, raw TMDB poster paths, TVDB-only series, and canonical redirect with zero 404s', async ({
+		page,
+		context,
+		flasharrServer,
+	}) => {
+		await bootstrapAuthenticatedContext(flasharrServer, context);
+		const diag = attachStrictDiagnostics(page);
+
+		const tinyPng = Buffer.from(
+			'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+			'base64',
+		);
+		const observed404s: string[] = [];
+		const seasonRequests: string[] = [];
+
+		page.on('response', (res) => {
+			if (res.status() === 404) {
+				observed404s.push(`${res.request().method()} ${res.url()}`);
+			}
+		});
+
+		const soloSeriesItem = {
+			library_id: 10,
+			library: 'sonarr',
+			title: 'Solo Leveling',
+			year: 2024,
+			monitored: true,
+			has_file: true,
+			path: '/media/tv/Solo Leveling (2024)',
+			season_count: 2,
+			episode_file_count: 2,
+			total_episode_count: 2,
+			runtime_minutes: null,
+			air_date: null,
+			quality_profile: 'Vietnamese VIP Preferred',
+			delay_profile: null,
+			tags: [],
+			root_folder_path: '/media/tv',
+			size_on_disk: 12_000_000_000,
+			status: 'continuing',
+			genres: ['Animation', 'Action & Adventure'],
+			rating: 8.6,
+			poster: '/solo-poster.jpg',
+			tmdb_id: 127532,
+			tvdb_id: 389597,
+			collection: null,
+			acquisition: null,
+		};
+
+		const grootSeriesItem = {
+			library_id: 38,
+			library: 'sonarr',
+			title: 'I Am Groot',
+			year: 2022,
+			monitored: true,
+			has_file: true,
+			path: '/media/tv/I Am Groot (2022)',
+			season_count: 2,
+			episode_file_count: 2,
+			total_episode_count: 2,
+			runtime_minutes: null,
+			air_date: null,
+			quality_profile: 'Standard 1080p',
+			delay_profile: null,
+			tags: [],
+			root_folder_path: '/media/tv',
+			size_on_disk: 4_000_000_000,
+			status: 'ended',
+			genres: ['Animation', 'Comedy'],
+			rating: 7.2,
+			poster: '/groot-poster.jpg',
+			tmdb_id: null,
+			tvdb_id: 393201,
+			collection: null,
+			acquisition: null,
+		};
+
+		await page.route('**/api/images/**', async (route) => {
+			await route.fulfill({
+				status: 200,
+				contentType: 'image/png',
+				body: tinyPng,
+			});
+		});
+
+		await page.route('**/api/library/series', async (route) => {
+			if (route.request().method() !== 'GET') {
+				await route.continue();
+				return;
+			}
+			await route.fulfill({
+				status: 200,
+				contentType: 'application/json',
+				body: JSON.stringify({
+					total: 2,
+					items: [soloSeriesItem, grootSeriesItem],
+				}),
+			});
+		});
+
+		await page.route('**/api/library/series/10', async (route) => {
+			await route.fulfill({
+				status: 200,
+				contentType: 'application/json',
+				body: JSON.stringify({
+					series: soloSeriesItem,
+					episodes: [
+						{
+							season: 1,
+							episode: 1,
+							title: 'I’m Used to It',
+							air_date: 1_704_499_200_000,
+							has_file: true,
+							file_id: null,
+							file_path: '/media/tv/Solo Leveling (2024)/Season 01/S01E01.mkv',
+						},
+						{
+							season: 2,
+							episode: 1,
+							title: 'You Aren’t E-Rank, Are You?',
+							air_date: 1_736_035_200_000,
+							has_file: true,
+							file_id: null,
+							file_path: '/media/tv/Solo Leveling (2024)/Season 02/S02E01.mkv',
+						},
+					],
+				}),
+			});
+		});
+
+		await page.route('**/api/library/series/38', async (route) => {
+			await route.fulfill({
+				status: 200,
+				contentType: 'application/json',
+				body: JSON.stringify({
+					series: grootSeriesItem,
+					episodes: [
+						{
+							season: 1,
+							episode: 1,
+							title: 'Groot’s First Steps',
+							air_date: 1_660_089_600_000,
+							has_file: true,
+							file_id: null,
+							file_path: '/media/tv/I Am Groot (2022)/Season 01/S01E01.mkv',
+						},
+						{
+							season: 2,
+							episode: 1,
+							title: 'Are You My Groot?',
+							air_date: 1_693_958_400_000,
+							has_file: true,
+							file_id: null,
+							file_path: '/media/tv/I Am Groot (2022)/Season 02/S02E01.mkv',
+						},
+					],
+				}),
+			});
+		});
+
+		await page.route('**/api/discovery/series/127532', async (route) => {
+			await route.fulfill({
+				status: 200,
+				contentType: 'application/json',
+				body: JSON.stringify({
+					item: {
+						tmdb_id: 127532,
+						title: 'Solo Leveling',
+						original_title: '俺だけレベルアップな件',
+						poster_path: '/solo-poster.jpg',
+						backdrop_path: '/solo-backdrop.jpg',
+						overview: 'Ten years ago, the Gate appeared.',
+						release_date: '2024-01-07',
+						vote_average: 8.6,
+						genre_ids: [16],
+						media_type: 'series',
+						library: null,
+						acquisition_state: null,
+					},
+					aliases: [],
+					// TMDB groups all episodes into Season 1 only (no Season 2 on TMDB!)
+					seasons: [
+						{
+							number: 1,
+							episode_count: 12,
+							name: 'Season 1',
+							overview: 'Season 1 overview',
+							poster_path: '/s1.jpg',
+							air_date: '2024-01-07',
+						},
+					],
+					tagline: 'Arise.',
+					runtime: 24,
+					status: 'Returning Series',
+					revenue: null,
+					budget: null,
+					original_language: 'ja',
+					genres: [{ id: 16, name: 'Animation' }],
+					keywords: [],
+					belongs_to_collection: null,
+					release_dates: [],
+					content_ratings: [{ country: 'US', rating: 'TV-MA' }],
+					number_of_seasons: 1,
+					number_of_episodes: 12,
+					episode_run_time: [24],
+					imdb_id: 'tt21209876',
+					tvdb_id: 389597,
+				}),
+			});
+		});
+
+		await page.route('**/api/discovery/series/127532/season/*', async (route) => {
+			const url = route.request().url();
+			seasonRequests.push(url);
+			if (url.endsWith('/season/1')) {
+				await route.fulfill({
+					status: 200,
+					contentType: 'application/json',
+					body: JSON.stringify({
+						season_number: 1,
+						name: 'Season 1',
+						overview: 'Season 1',
+						poster_path: '/s1.jpg',
+						episodes: [
+							{
+								id: 1001,
+								name: 'I’m Used to It',
+								overview: 'TMDB enriched synopsis for S01E01.',
+								still_path: '/still1.jpg',
+								air_date: '2024-01-07',
+								episode_number: 1,
+								season_number: 1,
+								vote_average: 8.5,
+							},
+						],
+					}),
+				});
+				return;
+			}
+			// Real TMDB returns 404 for Season 2 because TMDB only has Season 1
+			await route.fulfill({
+				status: 404,
+				contentType: 'application/json',
+				body: JSON.stringify({
+					error: { code: 'not_found', message: 'TMDB has no season 2' },
+				}),
+			});
+		});
+
+		await page.route('**/api/discovery/related/series/127532', async (route) => {
+			await route.fulfill({
+				status: 200,
+				contentType: 'application/json',
+				body: JSON.stringify({ items: [], page: 1, total_pages: 0, header: null }),
+			});
+		});
+
+		// 1. Verify /library proxies raw TMDB `/solo-poster.jpg` through `/api/images/w342/solo-poster.jpg`
+		await page.goto(`${flasharrServer.baseURL}/library`);
+		await waitForAppShellReady(page);
+
+		const soloCard = page.locator('.media-card', { hasText: 'Solo Leveling' }).first();
+		await expect(soloCard).toBeVisible();
+		await expect(soloCard.locator('img.poster')).toHaveAttribute(
+			'src',
+			'/api/images/w342/solo-poster.jpg',
+		);
+
+		// 2. Click Solo Leveling -> `/tv/389597`, verify TMDB S1 enrichment + S2 selection with 0 TMDB 404s
+		await soloCard.click();
+		await expect(page).toHaveURL(/\/tv\/389597$/);
+		await expect(page.locator('h1.detail-title')).toHaveText('Solo Leveling');
+		await expect(page.locator('.episodes-list')).toContainText(
+			'TMDB enriched synopsis for S01E01.',
+		);
+		expect(seasonRequests).toHaveLength(1);
+
+		const seasonSelect = page.getByLabel('Select season');
+		await expect(seasonSelect).toBeVisible();
+		await seasonSelect.selectOption('2');
+		await expect(page.locator('.episodes-list')).toContainText(
+			'You Aren’t E-Rank, Are You?',
+		);
+		// Must NOT have called `/api/discovery/series/127532/season/2` (which 404s on TMDB)
+		expect(seasonRequests).toHaveLength(1);
+
+		// 3. Follow `Files & Subtitles` -> `/library/series/10` and verify hero poster uses `/api/images/w500/...`
+		await page
+			.locator('.detail-sidebar')
+			.last()
+			.getByRole('link', { name: /Files & Subtitles/i })
+			.click();
+		await expect(page).toHaveURL(/\/library\/series\/10$/);
+		await expect(page.locator('.hero-poster img')).toHaveAttribute(
+			'src',
+			'/api/images/w500/solo-poster.jpg',
+		);
+
+		// 4. Verify TVDB-only series (`tmdb_id: null`, `/tv/393201` I Am Groot) renders rating, genres & seasons with 0 404s
+		await page.goto(`${flasharrServer.baseURL}/tv/393201`);
+		await waitForAppShellReady(page);
+		await expect(page.locator('h1.detail-title')).toHaveText('I Am Groot');
+		await expect(page.locator('.detail-hero')).toContainText('7.2');
+		await expect(page.locator('.detail-hero')).toContainText('Animation / Comedy');
+		await expect(page.locator('.episodes-list')).toContainText('Groot’s First Steps');
+		await page.getByLabel('Select season').selectOption('2');
+		await expect(page.locator('.episodes-list')).toContainText('Are You My Groot?');
+
+		// 5. Verify legacy TMDB route `/tv/127532` canonicalizes to `/tv/389597` cleanly
+		await page.goto(`${flasharrServer.baseURL}/tv/127532`);
+		await expect(page).toHaveURL(/\/tv\/389597$/);
+		await expect(page.locator('h1.detail-title')).toHaveText('Solo Leveling');
+
+		expect(observed404s).toEqual([]);
+		diag.assertClean('03-tv-detail-edge-cases');
+	});
 });

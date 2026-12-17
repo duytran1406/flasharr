@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { configureClient, resetClient } from '$lib/api/client';
+import { fetchAllMovies, fetchAllSeries, getMoviePoster, getSeriesPoster } from '$lib/stores/arr';
 import { json, mockServer } from '$lib/testing/mockServer';
 import {
   getBackdropUrl,
@@ -242,5 +243,120 @@ describe('tmdb media service (ADR 0016 v3 discovery endpoints)', () => {
     expect(getPosterUrl('/api/images/w342/existing.jpg', 'w500')).toBe(
       '/api/images/w342/existing.jpg',
     );
+    expect(getPosterUrl('   ', 'w342')).toBeNull();
+    expect(getPosterUrl('/MediaCover/38/poster.jpg?lastWrite=123', 'w342')).toBeNull();
+    expect(getBackdropUrl('/mediacover/38/fanart.jpg', 'w1280')).toBeNull();
+  });
+
+  it('getSeriesPoster and getMoviePoster proxy raw TMDB paths and preserve rating/genres from LibraryItemDto', async () => {
+    const server = mockServer({
+      'GET /api/library/series': json(200, {
+        total: 2,
+        items: [
+          {
+            library_id: 1,
+            library: 'sonarr',
+            title: 'Severance',
+            year: 2022,
+            monitored: true,
+            has_file: true,
+            path: '/media/tv/Severance (2022)',
+            season_count: 2,
+            episode_file_count: 19,
+            total_episode_count: 19,
+            runtime_minutes: null,
+            air_date: null,
+            quality_profile: 'Standard 1080p',
+            delay_profile: null,
+            tags: [],
+            root_folder_path: '/media/tv',
+            size_on_disk: 42000000000,
+            status: 'continuing',
+            genres: ['Drama', 'Sci-Fi & Fantasy'],
+            rating: 8.7,
+            poster: '/pB8BM7pdSp6B6Ih7QZ4DrQ3PmJK.jpg',
+            tmdb_id: 95396,
+            tvdb_id: 371980,
+            collection: null,
+            acquisition: null,
+          },
+          {
+            library_id: 38,
+            library: 'sonarr',
+            title: 'I Am Groot',
+            year: 2022,
+            monitored: true,
+            has_file: true,
+            path: '/media/tv/I Am Groot (2022)',
+            season_count: 2,
+            episode_file_count: 10,
+            total_episode_count: 10,
+            runtime_minutes: null,
+            air_date: null,
+            quality_profile: 'Standard 1080p',
+            delay_profile: null,
+            tags: [],
+            root_folder_path: '/media/tv',
+            size_on_disk: 8000000000,
+            status: 'ended',
+            genres: ['Animation', 'Comedy'],
+            rating: 7.1,
+            poster: 'https://artworks.thetvdb.com/banners/v4/series/393201/posters/629ced1043180.jpg',
+            tmdb_id: null,
+            tvdb_id: 393201,
+            collection: null,
+            acquisition: null,
+          },
+        ],
+      }),
+      'GET /api/library/movies': json(200, {
+        total: 1,
+        items: [
+          {
+            library_id: 7,
+            library: 'radarr',
+            title: 'Inception',
+            year: 2010,
+            monitored: true,
+            has_file: true,
+            path: '/media/movies/Inception (2010)',
+            season_count: null,
+            episode_file_count: null,
+            total_episode_count: null,
+            runtime_minutes: 148,
+            air_date: null,
+            quality_profile: 'Ultra-HD 4K',
+            delay_profile: null,
+            tags: [],
+            root_folder_path: '/media/movies',
+            size_on_disk: 55000000000,
+            status: 'released',
+            genres: ['Action', 'Sci-Fi'],
+            rating: 8.4,
+            poster: '/oYuLEt3zVCKq57qu2F8dT7NIa6f.jpg',
+            tmdb_id: 27205,
+            tvdb_id: null,
+            collection: null,
+            acquisition: null,
+          },
+        ],
+      }),
+    });
+    configureClient({ fetch: server.fetch });
+
+    const series = await fetchAllSeries();
+    expect(series).toHaveLength(2);
+    expect(getSeriesPoster(series[0])).toBe('/api/images/w342/pB8BM7pdSp6B6Ih7QZ4DrQ3PmJK.jpg');
+    expect(series[0].genres).toEqual(['Drama', 'Sci-Fi & Fantasy']);
+    expect(series[0].rating).toBe(8.7);
+    expect(getSeriesPoster(series[1])).toBe(
+      'https://artworks.thetvdb.com/banners/v4/series/393201/posters/629ced1043180.jpg',
+    );
+    expect(series[1].genres).toEqual(['Animation', 'Comedy']);
+    expect(series[1].rating).toBe(7.1);
+
+    const movies = await fetchAllMovies();
+    expect(movies).toHaveLength(1);
+    expect(getMoviePoster(movies[0])).toBe('/api/images/w342/oYuLEt3zVCKq57qu2F8dT7NIa6f.jpg');
   });
 });

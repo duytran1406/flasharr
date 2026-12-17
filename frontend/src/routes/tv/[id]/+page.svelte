@@ -61,6 +61,8 @@
   let loadSeq = 0;
   let seasonLoadSeq = 0;
   let redirectedToId: string | null = null;
+  let verifiedTmdbId: number | null = null;
+  let tmdbSeasonNumbers: number[] = [];
 
   function formatSeriesStatus(raw?: string): string {
     if (!raw) return 'In Library';
@@ -114,12 +116,12 @@
       name: series.title,
       poster_path: getSeriesPoster(series),
       backdrop_path: null,
-      vote_average: 0,
+      vote_average: series.rating ?? 0,
       vote_count: 0,
       first_air_date: earliestAir || (series.year ? `${series.year}-01-01` : ''),
       overview: series.overview || '',
       tagline: null,
-      genres: [],
+      genres: (series.genres ?? []).map((name, idx) => ({ id: idx + 1, name })),
       status: formatSeriesStatus(series.status),
       original_language: '',
       number_of_seasons: seasons.length || series.statistics?.seasonCount || 0,
@@ -149,6 +151,8 @@
     seasonDetails = null;
     librarySeries = null;
     sonarrEpisodes = [];
+    verifiedTmdbId = null;
+    tmdbSeasonNumbers = [];
 
     const numericId = Number(currentRouteId);
     if (!Number.isFinite(numericId) || numericId <= 0) {
@@ -216,6 +220,11 @@
       ]);
       if (seq !== loadSeq) return;
 
+      const activeTmdbId = fetchedTv && fetchedTv.id > 0 ? fetchedTv.id : null;
+      verifiedTmdbId = activeTmdbId;
+      tmdbSeasonNumbers =
+        activeTmdbId && fetchedTv ? fetchedTv.seasons.map((s) => s.season_number) : [];
+
       sonarrEpisodes = fetchedEpisodes;
       const effectiveTv =
         fetchedTv ??
@@ -224,6 +233,21 @@
       if (!effectiveTv) {
         loadError = 'This TV series could not be found in your library or metadata providers.';
         return;
+      }
+
+      if (matchedSeries) {
+        if (!effectiveTv.poster_path) {
+          effectiveTv.poster_path = getSeriesPoster(matchedSeries);
+        }
+        if (!effectiveTv.status) {
+          effectiveTv.status = formatSeriesStatus(matchedSeries.status);
+        }
+        if (!effectiveTv.vote_average && matchedSeries.rating) {
+          effectiveTv.vote_average = matchedSeries.rating;
+        }
+        if (effectiveTv.genres.length === 0 && matchedSeries.genres?.length) {
+          effectiveTv.genres = matchedSeries.genres.map((name, idx) => ({ id: idx + 1, name }));
+        }
       }
 
       tv = effectiveTv;
@@ -237,10 +261,10 @@
         applySonarrSeason(selectedSeason);
       }
 
-      if (fetchedTv && resolvedTmdbId) {
+      if (activeTmdbId) {
         const [similarData, recommendedData] = await Promise.all([
-          getSimilar('tv', resolvedTmdbId),
-          getRecommendations('tv', resolvedTmdbId),
+          getSimilar('tv', activeTmdbId),
+          getRecommendations('tv', activeTmdbId),
         ]);
         if (seq !== loadSeq) return;
         similar = similarData.slice(0, 4);
@@ -263,9 +287,11 @@
     loadingSeason = true;
     try {
       const fromSonarr = applySonarrSeason(seasonNumber);
+      const canQueryTmdbSeason =
+        verifiedTmdbId !== null && verifiedTmdbId > 0 && tmdbSeasonNumbers.includes(seasonNumber);
       const tmdbSeason =
-        legacyTmdbId && legacyTmdbId > 0
-          ? await getSeasonDetails(legacyTmdbId, seasonNumber)
+        canQueryTmdbSeason && verifiedTmdbId !== null
+          ? await getSeasonDetails(verifiedTmdbId, seasonNumber)
           : null;
       if (seq !== seasonLoadSeq) return;
       if (fromSonarr) {
@@ -370,9 +396,13 @@
     if (!tv || addingToLibrary) return;
     addingToLibrary = true;
     try {
+      const effectiveTmdb =
+        verifiedTmdbId ??
+        (legacyTmdbId && legacyTmdbId > 0 ? legacyTmdbId : null) ??
+        (tv.id > 0 ? tv.id : null);
       const ticket = await post<CommandTicketDto>('/api/library/series', {
         tvdb_id: canonicalTvdbId ?? tv?.external_ids?.tvdb_id ?? null,
-        tmdb_id: legacyTmdbId ?? tv?.id ?? Number(routeId),
+        tmdb_id: effectiveTmdb,
       });
       toasts.success(`"${tv.name}" added to Sonarr library`);
       librarySeries = { id: Number(ticket.id), title: tv.name } as SonarrSeries;
@@ -468,8 +498,9 @@
   $effect(() => {
     const id = routeId;
     if (id) {
-      if (redirectedToId === id) {
-        redirectedToId = null;
+      const skippedRedirect = redirectedToId;
+      redirectedToId = null;
+      if (skippedRedirect === id) {
         return;
       }
       untrack(() => {
@@ -554,7 +585,9 @@
             {loading}
             {loadingSeason}
             {seasonDetails}
-            onSeasonChange={loadSeason}
+            onSeasonChange={(season) => {
+              selectedSeason = season;
+            }}
             onEpisodeSearch={handleEpisodeSearch}
             {getEpisodeAcquisition}
             bind:selectedSeason
