@@ -693,11 +693,6 @@
     display: flex;
     flex-direction: column;
   }
-  @media (min-width: 768px) {
-    .detail-back {
-      display: none;
-    }
-  }
   .detail-back {
     align-self: flex-start;
     display: inline-flex;
@@ -717,6 +712,11 @@
     transition:
       border-color var(--cui-duration-fast) var(--cui-ease-standard),
       color var(--cui-duration-fast) var(--cui-ease-standard);
+  }
+  @media (min-width: 768px) {
+    .detail-back {
+      display: none;
+    }
   }
   .detail-back:hover,
   .detail-back:focus-visible {

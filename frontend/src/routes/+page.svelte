@@ -1433,20 +1433,24 @@
   /* Mobile Responsive */
   @media (max-width: 1024px) {
     .dashboard-page {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
       grid-template-rows: auto;
       height: auto;
       min-height: 100%;
       overflow-y: auto;
+      overflow-x: hidden;
     }
 
     .column-a {
       order: 1;
-      overflow: visible;
+      min-width: 0;
+      overflow-x: hidden;
+      overflow-y: visible;
     }
 
     .column-b {
       order: 2;
+      min-width: 0;
       height: auto;
       overflow: visible;
       flex-direction: row;
@@ -1479,7 +1483,7 @@
 
   @media (max-width: 768px) {
     .status-section {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
 
     .column-b {
