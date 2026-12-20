@@ -157,7 +157,19 @@
       color var(--cui-duration-fast) var(--cui-ease-standard);
 
     min-width: var(--btn-width, auto);
+    max-width: 100%;
     min-height: var(--cui-touch-min, 44px);
+  }
+
+  @media (max-width: 420px) {
+    .flasharr-btn {
+      white-space: normal;
+      text-align: center;
+    }
+    .flasharr-btn .btn-label {
+      line-height: 1.25;
+      text-align: center;
+    }
   }
 
   .flasharr-btn:focus-visible {

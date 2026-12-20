@@ -171,10 +171,15 @@
   /* Lucian UX/UI Prompt theme tokens · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/
      Dark-only token bridge mapping --ux-* 100% onto Cyber-Dark Elite --cui-* tokens. */
   color-scheme: dark;
+  interpolate-size: allow-keywords;
   --ux-page: var(--cui-surface-0);
   --ux-surface: var(--cui-surface-2);
   --ux-surface-2: var(--cui-surface-3);
-  --ux-surface-3: color-mix(in srgb, var(--cui-text-primary) 8%, var(--cui-surface-3));
+  --ux-surface-3: color-mix(
+    in srgb,
+    var(--cui-text-primary) 8%,
+    var(--cui-surface-3)
+  );
   --ux-ink: var(--cui-text-primary);
   --ux-ink-2: var(--cui-text-secondary);
   --ux-ink-3: var(--cui-text-tertiary);

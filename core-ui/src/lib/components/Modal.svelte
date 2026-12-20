@@ -1,14 +1,3 @@
-<script lang="ts" module>
-  /*
-   * Body scroll lock shared by every open Modal instance. Nested / stacked
-   * modals increment the counter; the original overflow values are only
-   * restored when the last one closes.
-   */
-  let openModalCount = 0;
-  let prevHtmlOverflow = "";
-  let prevBodyOverflow = "";
-</script>
-
 <script lang="ts">
   import { tick, type Snippet } from "svelte";
 
@@ -42,28 +31,11 @@
     footer,
   }: Props = $props();
 
-  let panel = $state<HTMLElement>();
-  let previouslyFocused: HTMLElement | null = null;
-
-  function lockScroll() {
-    if (openModalCount++ === 0) {
-      prevHtmlOverflow = document.documentElement.style.overflow;
-      prevBodyOverflow = document.body.style.overflow;
-      document.documentElement.style.overflow = "hidden";
-      document.body.style.overflow = "hidden";
-      document.body.classList.add("cui-modal-open");
-    }
-  }
-
-  function unlockScroll() {
-    if (openModalCount && --openModalCount === 0) {
-      document.documentElement.style.overflow = prevHtmlOverflow;
-      document.body.style.overflow = prevBodyOverflow;
-      document.body.classList.remove("cui-modal-open");
-    }
-  }
+  let dialogEl = $state<HTMLDialogElement>();
+  let pressedOutside = false;
 
   const FOCUSABLE = [
+    "[autofocus]:not([disabled])",
     "a[href]",
     "button:not([disabled])",
     "input:not([disabled])",
@@ -76,127 +48,109 @@
     onClose();
   }
 
-  function handleBackdropClick(e: MouseEvent) {
-    if (e.target === e.currentTarget) close();
+  function isPointerOutside(e: PointerEvent, dlg: HTMLDialogElement): boolean {
+    const r = dlg.getBoundingClientRect();
+    return (
+      e.clientX < r.left ||
+      e.clientX > r.right ||
+      e.clientY < r.top ||
+      e.clientY > r.bottom
+    );
   }
 
-  /** Escape closes; Tab / Shift+Tab is trapped inside the topmost open panel. */
-  function handleWindowKeydown(e: KeyboardEvent) {
-    if (!open || !panel) return;
-    const openPanels = document.querySelectorAll(".modal-panel");
-    if (openPanels.length > 0 && openPanels[openPanels.length - 1] !== panel) {
+  function handlePointerDown(e: PointerEvent) {
+    if (!dialogEl || e.target !== dialogEl) {
+      pressedOutside = false;
       return;
     }
+    pressedOutside = isPointerOutside(e, dialogEl);
+  }
 
-    if (e.key === "Escape") {
-      e.preventDefault();
+  function handlePointerUp(e: PointerEvent) {
+    if (!dialogEl || e.target !== dialogEl) {
+      pressedOutside = false;
+      return;
+    }
+    if (pressedOutside && isPointerOutside(e, dialogEl)) {
+      pressedOutside = false;
       close();
-      return;
     }
-    if (e.key !== "Tab") return;
+  }
 
-    const focusable = [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)];
-    if (!focusable.length) {
-      e.preventDefault();
-      panel.focus();
-      return;
-    }
-
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
-    if (!panel.contains(document.activeElement)) {
-      e.preventDefault();
-      (e.shiftKey ? last : first).focus();
-    } else if (e.shiftKey && document.activeElement === first) {
-      e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && document.activeElement === last) {
-      e.preventDefault();
-      first.focus();
-    }
+  function handleCancel(e: Event) {
+    e.preventDefault();
+    close();
   }
 
   $effect(() => {
-    if (!open) return;
+    const dlg = dialogEl;
+    if (!open || !dlg) return;
 
-    previouslyFocused =
+    const returnFocusEl =
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
-    lockScroll();
-    tick().then(() => panel?.focus());
+
+    if (typeof dlg.showModal === "function" && !dlg.open) {
+      dlg.showModal();
+    }
+
+    tick().then(() => {
+      if (!dlg.contains(document.activeElement)) {
+        const firstFocusable = dlg.querySelector<HTMLElement>(FOCUSABLE);
+        (firstFocusable ?? dlg).focus();
+      }
+    });
 
     return () => {
-      unlockScroll();
-      previouslyFocused?.focus();
+      if (typeof dlg.close === "function" && dlg.open) {
+        dlg.close();
+      }
+      if (returnFocusEl && returnFocusEl.isConnected) {
+        returnFocusEl.focus();
+      }
     };
   });
 </script>
 
-<svelte:window onkeydown={handleWindowKeydown} />
-
 {#if open}
-  <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
-  <div
-    class="modal-backdrop"
+  <dialog
+    bind:this={dialogEl}
+    class="modal-panel"
+    aria-modal="true"
+    aria-label={ariaLabel}
+    tabindex="-1"
     style="--modal-accent: {accent}; --modal-max-width: {maxWidth}; --modal-max-height: {maxHeight};"
-    onclick={handleBackdropClick}
+    oncancel={handleCancel}
+    onpointerdown={handlePointerDown}
+    onpointerup={handlePointerUp}
   >
-    <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events -->
-    <div
-      bind:this={panel}
-      class="modal-panel"
-      role="dialog"
-      aria-modal="true"
-      aria-label={ariaLabel}
-      tabindex="-1"
-      onclick={(e) => e.stopPropagation()}
-    >
-      {#if header}
-        <div class="modal-header-banner">
-          <div class="banner-dot-grid"></div>
-          <div class="banner-vignette"></div>
-          <div class="banner-glow"></div>
-          <div class="modal-header-content">
-            {@render header()}
-          </div>
+    {#if header}
+      <div class="modal-header-banner">
+        <div class="banner-dot-grid"></div>
+        <div class="banner-vignette"></div>
+        <div class="banner-glow"></div>
+        <div class="modal-header-content">
+          {@render header()}
         </div>
-      {/if}
-
-      <div class="modal-body custom-scrollbar" class:no-pad={noPad}>
-        {#if children}
-          {@render children()}
-        {/if}
       </div>
+    {/if}
 
-      {#if footer}
-        <div class="modal-footer">
-          {@render footer()}
-        </div>
+    <div class="modal-body custom-scrollbar" class:no-pad={noPad}>
+      {#if children}
+        {@render children()}
       {/if}
     </div>
-  </div>
+
+    {#if footer}
+      <div class="modal-footer">
+        {@render footer()}
+      </div>
+    {/if}
+  </dialog>
 {/if}
 
 <style>
-  .modal-backdrop {
-    position: fixed;
-    inset: 0;
-    background: color-mix(in srgb, var(--cui-surface-0) 82%, transparent);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
-    z-index: var(--cui-z-modal);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: max(var(--cui-space-lg), env(safe-area-inset-top, 0px))
-      max(var(--cui-space-lg), env(safe-area-inset-right, 0px))
-      max(var(--cui-space-lg), env(safe-area-inset-bottom, 0px))
-      max(var(--cui-space-lg), env(safe-area-inset-left, 0px));
-    animation: modal-fade-in var(--cui-duration-fast) var(--cui-ease-standard)
-      both;
-  }
-
   @keyframes modal-fade-in {
     from {
       opacity: 0;
@@ -206,11 +160,38 @@
     }
   }
 
-  .modal-panel {
-    position: relative;
+  dialog.modal-panel::backdrop {
+    background: color-mix(in srgb, var(--cui-surface-0) 82%, transparent);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    overflow: hidden;
+    overscroll-behavior: contain;
+    animation: modal-fade-in var(--cui-duration-fast) var(--cui-ease-standard)
+      both;
+  }
+
+  dialog.modal-panel {
+    padding: 0;
+    color: var(--cui-text-primary);
+  }
+
+  dialog.modal-panel:modal {
+    overscroll-behavior: contain;
+  }
+
+  dialog.modal-panel[open] {
+    position: fixed;
+    inset: 0;
+    margin: auto;
     display: flex;
     flex-direction: column;
-    width: 100%;
+    width: min(
+      var(--modal-max-width, 900px),
+      calc(
+        100% - (2 * var(--cui-space-lg)) - env(safe-area-inset-left, 0px) -
+          env(safe-area-inset-right, 0px)
+      )
+    );
     max-width: var(--modal-max-width, 900px);
     max-height: min(
       var(--modal-max-height, 88vh),
@@ -395,20 +376,15 @@
 
   /* ── Mobile ── */
   @media (max-width: 767px) {
-    .modal-backdrop {
-      padding: max(1rem, env(safe-area-inset-top, 0px))
-        max(1rem, env(safe-area-inset-right, 0px))
-        max(1rem, env(safe-area-inset-bottom, 0px))
-        max(1rem, env(safe-area-inset-left, 0px));
-      align-items: center;
-    }
-
-    .modal-panel {
+    dialog.modal-panel[open] {
       max-height: calc(
         100dvh - 2rem - env(safe-area-inset-top, 0px) -
           env(safe-area-inset-bottom, 0px)
       );
-      width: 100%;
+      width: calc(
+        100% - 2rem - env(safe-area-inset-left, 0px) -
+          env(safe-area-inset-right, 0px)
+      );
     }
 
     .modal-header-content {
@@ -433,20 +409,32 @@
   }
 
   /* ── Scrollbar ── */
-  .custom-scrollbar::-webkit-scrollbar {
-    width: 5px;
+  .custom-scrollbar {
+    --modal-scrollbar-thumb: var(--cui-glass-border);
+    scrollbar-width: thin;
+    scrollbar-color: var(--modal-scrollbar-thumb) transparent;
   }
 
-  .custom-scrollbar::-webkit-scrollbar-track {
-    background: transparent;
-  }
+  @supports not (scrollbar-color: auto) {
+    .custom-scrollbar {
+      scrollbar-width: auto;
+    }
 
-  .custom-scrollbar::-webkit-scrollbar-thumb {
-    background: var(--cui-glass-border);
-    border-radius: 0;
-  }
+    .custom-scrollbar::-webkit-scrollbar {
+      width: 5px;
+    }
 
-  .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-    background: color-mix(in srgb, var(--cui-primary) 40%, var(--cui-glass-border));
+    .custom-scrollbar::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background: var(--modal-scrollbar-thumb);
+      border-radius: 0;
+    }
+
+    .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+      background: color-mix(in srgb, var(--cui-primary) 40%, var(--cui-glass-border));
+    }
   }
 </style>
