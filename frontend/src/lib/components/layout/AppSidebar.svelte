@@ -45,11 +45,15 @@
   let navEl: HTMLElement;
   let listEl: HTMLElement | undefined = $state();
   let hlY = $state(0);
+  let hlReady = $state(false);
 
   function placeHighlight(el: HTMLElement | null) {
     const list = listEl;
     if (!el || !list) return;
-    hlY = el.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    const li = el.closest('li');
+    hlY = li
+      ? li.offsetTop
+      : el.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop;
   }
 
   const activeIndex = $derived(navItems.findIndex((item) => isActive(item.href)));
@@ -64,10 +68,25 @@
     void currentRoute;
     void activeIndex;
     void sidebarCollapsed;
-    tick().then(() => {
+    const syncHighlight = () => {
       const active = navEl?.querySelector<HTMLElement>(".u040-it[aria-current='page']");
-      if (active) placeHighlight(active);
-    });
+      if (active) {
+        placeHighlight(active);
+        if (!hlReady) {
+          requestAnimationFrame(() => {
+            hlReady = true;
+          });
+        }
+      }
+    };
+    tick().then(syncHighlight);
+    if (typeof document !== 'undefined' && 'fonts' in document) {
+      document.fonts.ready.then(syncHighlight);
+    }
+    if (!listEl || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(syncHighlight);
+    ro.observe(listEl);
+    return () => ro.disconnect();
   });
 </script>
 
@@ -83,27 +102,45 @@
   bind:this={navEl}
 >
   <div class="u040-top">
-    <button
-      class="brand-btn"
-      onclick={sidebarCollapsed ? toggleSidebar : undefined}
-      aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Flasharr'}
-      tabindex={sidebarCollapsed ? 0 : -1}
-      style={sidebarCollapsed ? 'cursor:pointer' : 'cursor:default; pointer-events:none'}
-    >
-      <div class="logo-container">
-        <img
-          src="/images/flasharr_logo.png"
-          class="brand-logo-img"
-          width="44"
-          height="44"
-          alt="Flasharr"
-        />
+    {#if sidebarCollapsed && !mobileDrawer}
+      <button
+        type="button"
+        class="brand-btn"
+        onclick={toggleSidebar}
+        aria-label="Expand sidebar"
+        style="cursor:pointer"
+      >
+        <div class="logo-container">
+          <img
+            src="/images/flasharr_logo.png"
+            class="brand-logo-img"
+            width="44"
+            height="44"
+            alt=""
+          />
+        </div>
+        <div class="u040-brand-info" aria-hidden="true">
+          <span class="u040-name">FLASHARR</span>
+          <span class="u040-tag">MEDIA SUITE</span>
+        </div>
+      </button>
+    {:else}
+      <div class="brand-btn">
+        <div class="logo-container">
+          <img
+            src="/images/flasharr_logo.png"
+            class="brand-logo-img"
+            width="44"
+            height="44"
+            alt="Flasharr"
+          />
+        </div>
+        <div class="u040-brand-info">
+          <span class="u040-name">FLASHARR</span>
+          <span class="u040-tag">MEDIA SUITE</span>
+        </div>
       </div>
-      <div class="u040-brand-info">
-        <span class="u040-name">FLASHARR</span>
-        <span class="u040-tag">MEDIA SUITE</span>
-      </div>
-    </button>
+    {/if}
   </div>
 
   <button
@@ -119,6 +156,7 @@
   <ul class="u040-nav" bind:this={listEl}>
     <li
       class="u040-hl"
+      class:is-ready={hlReady}
       class:is-off={activeIndex < 0}
       role="presentation"
       style:--y={`${hlY}px`}
@@ -411,11 +449,15 @@
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
     transform: translateY(var(--y, 0));
+    transition: opacity var(--cui-duration-fast) var(--cui-ease-standard);
+    pointer-events: none;
+    overflow: hidden;
+  }
+
+  .u040-hl.is-ready {
     transition:
       transform 0.48s var(--ux-spring),
       opacity var(--cui-duration-fast) var(--cui-ease-standard);
-    pointer-events: none;
-    overflow: hidden;
   }
 
   .u040-hl.is-off {

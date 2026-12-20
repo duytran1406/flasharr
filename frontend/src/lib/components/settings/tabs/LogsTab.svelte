@@ -2,9 +2,15 @@
 <!-- Lucian UX/UI Prompt #166 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#166 -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Badge, Button } from '@media-set/core-ui';
+  import { get as getStoreValue } from 'svelte/store';
+  import { resolve } from '$app/paths';
+  import { Badge, Button, Modal } from '@media-set/core-ui';
   import { api } from '$lib/api/client';
   import { ApiError } from '$lib/api/errors';
+  import type { SettingsTabId } from '$lib/components/settings/settingsTabs';
+  import { pageHeader } from '$lib/stores/pageHeader.svelte';
+  import { toasts } from '$lib/stores/toasts';
+  import { copyToClipboard } from '$lib/utils/clipboard';
   import { byteStyles, formatBytes } from '$lib/utils/format';
   import type { ActivityEvent, LogEntry as LegacyLogEntry } from '$lib/stores/system';
 
@@ -56,6 +62,18 @@
   let clearedAfterMs = $state<number | null>(null);
   let storageMounted = $state(false);
   let activeSegmentByKey = $state<Record<string, 'used' | 'avail' | null>>({});
+  let selectedLogEntry = $state<ServerLogEntry | null>(null);
+
+  async function copySelectedLog(entry: ServerLogEntry) {
+    const iso =
+      Number.isFinite(entry.timestamp_ms) && entry.timestamp_ms > 0
+        ? new Date(entry.timestamp_ms).toISOString()
+        : '--';
+    const line = `${iso} [${entry.level}] ${entry.target}: ${entry.message}`;
+    const ok = await copyToClipboard(line);
+    if (ok) toasts.success('Log entry copied to clipboard.');
+    else toasts.error('Clipboard unavailable.');
+  }
 
   const errorsOnly = $derived(levelFilter === 'ERROR');
 
@@ -76,7 +94,7 @@
       }
       return true;
     });
-    return [...filtered].reverse();
+    return filtered.toReversed();
   });
 
   function formatUtcTimestamp(timestampMs: number): string {
@@ -180,6 +198,24 @@
     return 'download';
   }
 
+  function jumpToDownloadTab(event: MouseEvent) {
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return;
+    }
+    const currentHeader = getStoreValue(pageHeader);
+    if (currentHeader?.kind === 'tabs' && currentHeader.tabs.some((tab) => tab.id === 'download')) {
+      event.preventDefault();
+      currentHeader.onSelect('download' as SettingsTabId);
+    }
+  }
+
   onMount(() => {
     void refreshAll();
   });
@@ -232,9 +268,17 @@
             </div>
 
             <div class="storage-meta-row">
-              <p class="storage-path" title={item.configured ? item.path : 'Not configured'}>
-                {item.configured ? item.path : 'Not configured in Library settings'}
-              </p>
+              {#if item.configured}
+                <p class="storage-path" title={item.path}>{item.path}</p>
+              {:else}
+                <a
+                  class="storage-unconfigured-link"
+                  href={resolve('/settings?tab=download' as '/settings')}
+                  onclick={jumpToDownloadTab}
+                >
+                  Set path in Download Config →
+                </a>
+              {/if}
               {#if item.configured && item.total_bytes > 0}
                 <div class="u472-sw">
                   <p class="u472-us">
@@ -336,10 +380,34 @@
 
   <section class="bento-card log-viewer" aria-labelledby="server-logs-heading">
     <header class="bento-head cyan-accent log-toolbar">
-      <div class="log-heading">
-        <span class="material-icons" aria-hidden="true">terminal</span>
-        <h2 id="server-logs-heading">SERVER LOGS</h2>
-        <Badge variant="primary" size="xs">{visibleEntries.length}</Badge>
+      <div class="log-ops-cluster">
+        <div class="log-heading">
+          <span class="material-icons" aria-hidden="true">terminal</span>
+          <h2 id="server-logs-heading">SERVER LOGS</h2>
+          <Badge variant="primary" size="xs">{visibleEntries.length}</Badge>
+        </div>
+
+        <div class="toolbar-actions">
+          <Button
+            variant="ghost"
+            size="sm"
+            icon="refresh"
+            {loading}
+            disabled={loading}
+            onclick={() => void refreshAll()}
+          >
+            REFRESH
+          </Button>
+          <button
+            type="button"
+            class="clear-btn"
+            title="Clear current browser view"
+            aria-label="Clear current browser view"
+            onclick={clearLocalView}
+          >
+            <span class="material-icons" aria-hidden="true">delete_sweep</span>
+          </button>
+        </div>
       </div>
 
       <div class="log-controls">
@@ -377,28 +445,6 @@
             aria-label="Filter logs by target or message"
           />
         </form>
-
-        <div class="toolbar-actions">
-          <Button
-            variant="ghost"
-            size="sm"
-            icon="refresh"
-            {loading}
-            disabled={loading}
-            onclick={() => void refreshAll()}
-          >
-            REFRESH
-          </Button>
-          <button
-            type="button"
-            class="clear-btn"
-            title="Clear current browser view"
-            aria-label="Clear current browser view"
-            onclick={clearLocalView}
-          >
-            <span class="material-icons" aria-hidden="true">delete_sweep</span>
-          </button>
-        </div>
       </div>
     </header>
 
@@ -423,12 +469,19 @@
       {:else}
         {#each visibleEntries as entry, index (`${entry.timestamp_ms}-${index}`)}
           {@const lvl = entry.level.toLowerCase()}
-          <div class={`log-row level-${lvl}`}>
+          <button
+            type="button"
+            class={`log-row level-${lvl}`}
+            title="Inspect full log entry"
+            onclick={() => {
+              selectedLogEntry = entry;
+            }}
+          >
             <span class="log-ts">{formatUtcTimestamp(entry.timestamp_ms)}</span>
             <span class={`log-badge badge-${lvl}`}>{entry.level}</span>
             <span class="log-target" title={entry.target}>{entry.target}</span>
             <span class="log-msg">{entry.message}</span>
-          </div>
+          </button>
         {/each}
       {/if}
     </div>
@@ -440,11 +493,88 @@
         {visibleEntries.length === 1 ? 'line' : 'lines'}
       </span>
       <span>
-        · Ring buffer (1,000 max) · Last refreshed {lastRefreshedAt || 'pending'} · Manual refresh
+        · Click any row to inspect · Ring buffer (1,000 max) · Last refreshed {lastRefreshedAt ||
+          'pending'}
       </span>
     </footer>
   </section>
 </div>
+
+{#if selectedLogEntry}
+  {@const entry = selectedLogEntry}
+  {@const lvl = entry.level.toLowerCase()}
+  <Modal
+    open={true}
+    onClose={() => {
+      selectedLogEntry = null;
+    }}
+    maxWidth="660px"
+    accent={lvl === 'error'
+      ? 'var(--cui-danger)'
+      : lvl === 'warn'
+        ? 'var(--cui-gold)'
+        : 'var(--cui-primary)'}
+    ariaLabel="Log Entry Details"
+  >
+    {#snippet header()}
+      <div class="log-modal-head">
+        <span class={`log-badge badge-${lvl}`}>{entry.level}</span>
+        <h3>Log Entry Details</h3>
+      </div>
+      <button
+        type="button"
+        class="close-btn"
+        aria-label="Close log details"
+        onclick={() => {
+          selectedLogEntry = null;
+        }}
+      >
+        <span class="material-icons" aria-hidden="true">close</span>
+      </button>
+    {/snippet}
+
+    <div class="log-modal-body">
+      <div class="log-meta-pills">
+        <span class="log-meta-pill">
+          <span>UTC</span>
+          <strong>
+            {Number.isFinite(entry.timestamp_ms) && entry.timestamp_ms > 0
+              ? new Date(entry.timestamp_ms).toISOString()
+              : '--'}
+          </strong>
+        </span>
+        <span class="log-meta-pill">
+          <span>Target</span>
+          <strong>{entry.target}</strong>
+        </span>
+      </div>
+
+      <pre class="log-detail-pre">{entry.message}</pre>
+    </div>
+
+    {#snippet footer()}
+      <div class="log-modal-footer">
+        <Button
+          variant="secondary"
+          size="sm"
+          icon="content_copy"
+          onclick={() => void copySelectedLog(entry)}
+        >
+          Copy Log Line
+        </Button>
+        <Button
+          variant="primary"
+          size="sm"
+          onclick={() => {
+            selectedLogEntry = null;
+          }}
+        >
+          Close
+        </Button>
+      </div>
+    {/snippet}
+  </Modal>
+{/if}
 
 <style>
   .diagnostics-shell {
@@ -522,6 +652,16 @@
     flex: 1;
     min-width: 0;
     color: var(--cui-text-secondary);
+  }
+
+  .storage-unconfigured-link {
+    font: 700 0.7rem/1.3 var(--cui-font-mono);
+    color: var(--cui-primary);
+    text-decoration: none;
+  }
+
+  .storage-unconfigured-link:hover {
+    text-decoration: underline;
   }
 
   .storage-ancestor {
@@ -789,6 +929,13 @@
     );
   }
 
+  .log-ops-cluster {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--cui-space-sm);
+  }
+
   .log-heading {
     display: flex;
     align-items: center;
@@ -898,6 +1045,11 @@
     background: var(--cui-surface-0);
   }
 
+  .search-form:focus-within {
+    border-color: var(--cui-primary);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--cui-primary) 35%, transparent);
+  }
+
   .search-form .material-icons {
     color: var(--cui-text-tertiary);
     font-size: 0.95rem;
@@ -905,6 +1057,7 @@
 
   .search-input {
     width: 190px;
+    min-height: 32px;
     border: none;
     outline: none;
     background: transparent;
@@ -971,8 +1124,14 @@
     grid-template-columns: auto 54px minmax(120px, 210px) minmax(0, 1fr);
     align-items: baseline;
     gap: var(--cui-space-xs);
-    padding: 3px var(--cui-space-xs);
+    width: 100%;
+    padding: 4px var(--cui-space-xs);
+    border: 0;
     border-bottom: 1px solid color-mix(in srgb, var(--cui-text-tertiary) 10%, transparent);
+    background: transparent;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
     animation: u166-line 0.35s var(--cui-ease-standard);
   }
 
@@ -1042,8 +1201,74 @@
 
   .log-msg {
     color: var(--cui-text-primary);
-    overflow-wrap: anywhere;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .log-modal-head {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+  }
+
+  .log-modal-head h3 {
+    margin: 0;
+    font-family: var(--cui-font-heading);
+    font-size: var(--cui-text-lg);
+    font-weight: 700;
+    color: var(--cui-text-primary);
+  }
+
+  .log-modal-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .log-meta-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+
+  .log-meta-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 3px 9px;
+    border-radius: var(--cui-radius-full);
+    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-surface-1);
+    font: 600 0.68rem/1.3 var(--cui-font-mono);
+    color: var(--cui-text-primary);
+  }
+
+  .log-meta-pill span {
+    color: var(--cui-text-tertiary);
+    text-transform: uppercase;
+  }
+
+  .log-detail-pre {
+    margin: 0;
+    padding: 0.85rem;
+    max-height: 320px;
+    overflow: auto;
+    border-radius: var(--cui-radius-control, 8px);
+    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-surface-0);
+    color: var(--cui-text-primary);
+    font: 400 0.76rem/1.55 var(--cui-font-mono);
     white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .log-modal-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--cui-space-xs);
+    width: 100%;
   }
 
   .log-footer {

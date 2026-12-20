@@ -1,15 +1,22 @@
 <script lang="ts">
+  /**
+   * Settings · VIP & Debrid Accounts Tab (`AccountsTab.svelte`).
+   * Authentic Sonarr/Radarr Download Client Tile-Grid + `+` Add Account Tile + Modal Inspector
+   * (`Remove` on the left; `Verify / Refresh` and `Close` on the right).
+   */
   import { onMount } from 'svelte';
   import { get as getStoreValue } from 'svelte/store';
+  import { resolve } from '$app/paths';
   import { Badge, Button, Modal } from '@media-set/core-ui';
-  import { get as apiGet, post as apiPost } from '$lib/api/client';
+  import { get as apiGet, post as apiPost, del as apiDel } from '$lib/api/client';
   import type { HealthCheckDto } from '$lib/api/generated/HealthCheckDto';
   import type { PluginInstanceDto } from '$lib/api/generated/PluginInstanceDto';
   import type { ProviderStatusDto } from '$lib/api/generated/ProviderStatusDto';
   import { accountStore } from '$lib/stores/account.svelte';
+  import { pageHeader } from '$lib/stores/pageHeader.svelte';
+  import type { SettingsTabId } from '$lib/components/settings/settingsTabs';
   import {
     systemStore,
-    downloadSettings,
     torboxSettings,
     type TorBoxProfile,
     type TorBoxSettings,
@@ -20,10 +27,11 @@
 
   interface EnrichedAccountRow extends AccountRow {
     instanceId?: string;
-    transportLabel: string;
-    healthMessage: string;
-    latencyMs: number | null;
+    statusLabel: 'VIP' | 'ACTIVE' | 'INACTIVE';
+    expiryWarning: boolean;
     healthy: boolean | null;
+    latencyMs: number | null;
+    healthMessage: string;
   }
 
   interface Props {
@@ -35,17 +43,14 @@
   let { torboxConfig, torboxAccountProfile, onReload }: Props = $props();
 
   let addAccountOpen = $state(false);
-  let pendingRemoval = $state<EnrichedAccountRow | null>(null);
+  let inspectedAccount = $state<EnrichedAccountRow | null>(null);
+  let confirmingRemoval = $state(false);
   let removingAccount = $state(false);
   let refreshingAccountId = $state<string | null>(null);
   let accountActionResult = $state<{ id: string; message: string } | null>(null);
 
   let pluginInstances = $state<PluginInstanceDto[]>([]);
   let providerStatuses = $state<ProviderStatusDto[]>([]);
-
-  const configuredSegments = $derived(
-    Math.min(16, Math.max(1, $downloadSettings?.segments_per_file || 4)),
-  );
 
   async function syncProviderInstances() {
     const [instResult, statusResult] = await Promise.allSettled([
@@ -68,11 +73,55 @@
     await Promise.allSettled([onReload(), syncProviderInstances()]);
   }
 
+  function jumpToSettingsTab(event: MouseEvent, targetTab: string) {
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return;
+    }
+    const currentHeader = getStoreValue(pageHeader);
+    if (currentHeader?.kind === 'tabs' && currentHeader.tabs.some((tab) => tab.id === targetTab)) {
+      event.preventDefault();
+      currentHeader.onSelect(targetTab as SettingsTabId);
+    }
+  }
+
   function parseTorBoxPlan(healthMessage: string, fallbackPlan?: string): string {
     if (fallbackPlan && fallbackPlan !== 'Profile unavailable') return fallbackPlan;
     const match = healthMessage.match(/plan\s+([^\s.]+)/i);
     if (match?.[1]) return `Plan ${match[1]}`;
-    return 'Cached Debrid';
+    return 'Debrid';
+  }
+
+  function formatExpiryWithCountdown(rawIso?: string | null): {
+    text: string;
+    hasDate: boolean;
+    expiringSoon: boolean;
+  } {
+    if (!rawIso) return { text: '', hasDate: false, expiringSoon: false };
+    const ts = Date.parse(rawIso);
+    if (Number.isNaN(ts)) return { text: '', hasDate: false, expiringSoon: false };
+    const formatted = formatProfileDate(rawIso);
+    if (formatted === 'Profile unavailable') {
+      return { text: '', hasDate: false, expiringSoon: false };
+    }
+    const daysLeft = Math.ceil((ts - Date.now()) / 86_400_000);
+    if (daysLeft < 0) {
+      return { text: `${formatted} · Expired`, hasDate: true, expiringSoon: true };
+    }
+    if (daysLeft === 0) {
+      return { text: `${formatted} · Today`, hasDate: true, expiringSoon: true };
+    }
+    return {
+      text: `${formatted} · ${daysLeft}d left`,
+      hasDate: true,
+      expiringSoon: daysLeft <= 7,
+    };
   }
 
   const rows = $derived.by((): EnrichedAccountRow[] => {
@@ -85,51 +134,58 @@
           item.plugin === 'fshare' &&
           ((inst && item.instance_id === inst.id) || item.name === account.email),
       );
+      const healthy = status?.last_check ? status.last_check.healthy : null;
+      const active = account.is_active && healthy !== false;
+      const plan = account.rank || 'VIP';
+      const isVip = active && plan.toUpperCase().includes('VIP');
+
       return {
         id: `fshare:${account.email}`,
         instanceId: inst?.id,
         provider: 'fshare',
         email: account.email,
-        plan: account.rank,
-        expiry: account.expiry,
-        active: account.is_active && status?.last_check?.healthy !== false,
-        subtitle: 'Fshare.vn Direct VIP Hosting',
-        transportLabel: `1..16-WORKER HTTP (${configuredSegments} ACTIVE)`,
-        healthMessage: status?.last_check?.message || 'Credentials stored encrypted',
+        plan,
+        expiry: account.expiry || '—',
+        active,
+        statusLabel: !active ? 'INACTIVE' : isVip ? 'VIP' : 'ACTIVE',
+        subtitle: 'Fshare VIP (Tier 1 · +45 pts)',
+        expiryWarning: false,
+        healthy,
         latencyMs: status?.last_check?.latency_ms ?? null,
-        healthy: status?.last_check ? status.last_check.healthy : null,
+        healthMessage: status?.last_check?.message ?? 'Session active',
       };
     });
 
+    const torboxExpiryInfo = formatExpiryWithCountdown(torboxAccountProfile?.premium_expires_at);
     const torboxInstances = pluginInstances.filter((item) => item.plugin === 'torbox');
     const torboxFromInstances: EnrichedAccountRow[] = torboxInstances.map((inst) => {
       const status = providerStatuses.find(
         (item) => item.instance_id === inst.id || item.plugin === 'torbox',
       );
       const keySet = inst.secrets.some((secret) => secret.name === 'api_key' && secret.set);
-      const healthMsg =
-        status?.last_check?.message ||
-        (keySet ? 'API key stored encrypted · api.torbox.app' : 'API key missing');
+      const healthMsg = status?.last_check?.message || '';
       const healthy = status?.last_check ? status.last_check.healthy : null;
+      const active = inst.enabled && keySet && healthy !== false;
 
       return {
         id: `torbox:${inst.id}`,
         instanceId: inst.id,
         provider: 'torbox',
-        email: torboxAccountProfile?.email || inst.name || 'TorBox Cached Debrid',
+        email: torboxAccountProfile?.email || inst.name || 'TorBox Account',
         plan: parseTorBoxPlan(healthMsg, torboxAccountProfile?.plan),
-        expiry: torboxAccountProfile?.premium_expires_at
-          ? formatProfileDate(torboxAccountProfile.premium_expires_at)
+        expiry: torboxExpiryInfo.hasDate
+          ? torboxExpiryInfo.text
           : keySet
-            ? 'Encrypted Key Set'
+            ? 'API Key Active'
             : 'Key Missing',
-        active: inst.enabled && keySet && healthy !== false,
-        subtitle: 'TorBox Cached Torrent & Magnet Debrid',
+        active,
+        statusLabel: active ? 'ACTIVE' : 'INACTIVE',
+        subtitle: 'TorBox Cached Debrid (Tier 2 · +30 pts)',
         profile: torboxAccountProfile,
-        transportLabel: `1..16-WORKER HTTP (${configuredSegments} ACTIVE)`,
-        healthMessage: healthMsg,
-        latencyMs: status?.last_check?.latency_ms ?? null,
+        expiryWarning: torboxExpiryInfo.expiringSoon || !keySet,
         healthy,
+        latencyMs: status?.last_check?.latency_ms ?? null,
+        healthMessage: healthMsg || 'Debrid API key configured',
       };
     });
 
@@ -139,18 +195,17 @@
             {
               id: 'torbox',
               provider: 'torbox',
-              email: torboxAccountProfile?.email || 'TorBox Cached Debrid',
-              plan: torboxAccountProfile?.plan || 'Cached Debrid',
-              expiry: torboxAccountProfile?.premium_expires_at
-                ? formatProfileDate(torboxAccountProfile.premium_expires_at)
-                : 'Encrypted Key Set',
+              email: torboxAccountProfile?.email || 'TorBox Account',
+              plan: torboxAccountProfile?.plan || 'Debrid',
+              expiry: torboxExpiryInfo.hasDate ? torboxExpiryInfo.text : 'API Key Active',
               active: true,
-              subtitle: 'TorBox Cached Torrent & Magnet Debrid',
+              statusLabel: 'ACTIVE',
+              subtitle: 'TorBox Cached Debrid (Tier 2 · +30 pts)',
               profile: torboxAccountProfile,
-              transportLabel: `1..16-WORKER HTTP (${configuredSegments} ACTIVE)`,
-              healthMessage: 'API key configured · api.torbox.app',
-              latencyMs: null,
+              expiryWarning: torboxExpiryInfo.expiringSoon,
               healthy: null,
+              latencyMs: null,
+              healthMessage: 'TorBox enabled',
             },
           ]
         : [];
@@ -158,23 +213,41 @@
     return [...fshareRows, ...torboxFromInstances, ...fallbackTorBoxRows];
   });
 
-  async function removeAccount() {
-    if (!pendingRemoval) return;
+  function openAccountModal(account: EnrichedAccountRow) {
+    confirmingRemoval = false;
+    inspectedAccount = account;
+  }
+
+  function closeAccountModal() {
+    if (removingAccount) return;
+    confirmingRemoval = false;
+    inspectedAccount = null;
+  }
+
+  async function removeInspectedAccount() {
+    const target = inspectedAccount;
+    if (!target) return;
     removingAccount = true;
     try {
-      const result =
-        pendingRemoval.provider === 'fshare'
-          ? await accountStore.logout(pendingRemoval.email)
-          : await systemStore.clearTorBoxSettings();
+      let result: { success: boolean; message?: string };
+      if (target.provider === 'fshare') {
+        result = await accountStore.logout(target.email);
+      } else {
+        if (target.instanceId) {
+          await apiDel(`/api/plugin-instances/${encodeURIComponent(target.instanceId)}`);
+        }
+        result = await systemStore.clearTorBoxSettings();
+      }
       if (result.success) {
         toasts.success(result.message || 'Account removed.');
-        pendingRemoval = null;
+        inspectedAccount = null;
+        confirmingRemoval = false;
         await reloadAll();
       } else {
         toasts.error(result.message || 'Could not remove account.');
       }
     } catch {
-      toasts.error('Network error while removing account. Check server connectivity and retry.');
+      toasts.error('Network error — account could not be removed.');
     } finally {
       removingAccount = false;
     }
@@ -192,7 +265,7 @@
         success = result.success;
         message =
           result.message ||
-          (result.success ? 'Fshare VIP session verified.' : 'Could not verify Fshare session.');
+          (result.success ? 'Fshare VIP session verified.' : 'Failed to refresh Fshare.');
       } else if (account.instanceId) {
         const check = await apiPost<HealthCheckDto>(
           `/api/plugin-instances/${encodeURIComponent(account.instanceId)}/test`,
@@ -200,7 +273,7 @@
         success = check.healthy;
         message =
           check.message ||
-          (check.healthy ? 'TorBox debrid connection verified.' : 'TorBox health check failed.');
+          (check.healthy ? 'TorBox connected.' : 'Failed to test TorBox connection.');
       } else {
         const result = await systemStore.testTorBoxConnection({
           ...getStoreValue(torboxSettings),
@@ -209,7 +282,7 @@
         success = result.success;
         message =
           result.message ||
-          (result.success ? 'TorBox debrid connection verified.' : 'TorBox health check failed.');
+          (result.success ? 'TorBox connected.' : 'Failed to test TorBox connection.');
       }
 
       accountActionResult = { id: account.id, message };
@@ -219,7 +292,7 @@
       const message =
         error instanceof Error
           ? error.message
-          : `Network error: ${account.provider} could not be verified.`;
+          : `Network error — ${account.provider} could not be verified.`;
       accountActionResult = { id: account.id, message };
       toasts.error(message);
     } finally {
@@ -229,200 +302,108 @@
   }
 </script>
 
-<div class="accounts-layout">
-  <!-- Embedded Segmented HTTP Engine Architecture Callout -->
-  <section class="bento-card engine-banner" aria-labelledby="accounts-engine-heading">
-    <div class="engine-halftone" aria-hidden="true"></div>
-    <div class="engine-copy">
-      <div class="engine-title-row">
-        <span class="material-icons" aria-hidden="true">bolt</span>
-        <h2 id="accounts-engine-heading">
-          PREMIUM HOST &amp; DEBRID ACCOUNTS · EMBEDDED 1..16-WORKER SEGMENTED HTTP ENGINE
-        </h2>
+<div class="accounts-clusters">
+  <!-- CLUSTER 1: VIP & Cached Debrid Accounts -->
+  <section class="settings-cluster" aria-labelledby="accounts-cluster-title">
+    <header class="cluster-head">
+      <div class="head-left">
+        <h2 id="accounts-cluster-title">VIP &amp; Cached Debrid Accounts</h2>
+        <Badge variant="primary" size="xs">{rows.length} CONNECTED</Badge>
       </div>
-      <p>
-        Both <strong>Fshare VIP</strong> hosted file/folder links and
-        <strong>TorBox</strong> cached torrent/magnet streams resolve to direct HTTPS links and
-        transfer through Flasharr's embedded <code>1..16</code>-worker segmented HTTP engine (<code
-          >HTTP Range</code
+      <span class="cluster-sub">
+        Tier 1 Fshare VIP (+45 pts) &amp; Tier 2 TorBox Debrid (+30 pts) — click any tile to inspect
+        or test
+      </span>
+    </header>
+
+    <div class="accounts-tile-grid" role="group" aria-label="Configured VIP and Debrid accounts">
+      {#each rows as account (account.id)}
+        <button
+          type="button"
+          class="account-tile"
+          class:is-torbox={account.provider === 'torbox'}
+          class:is-inactive={!account.active}
+          onclick={() => openAccountModal(account)}
         >
-        byte-splitting with dynamic slow-tail reassignment). Credentials are stored encrypted at rest.
-      </p>
-    </div>
-    <div class="engine-controls">
-      <div class="worker-pill" title="Configured in Download Config">
-        <small>ACTIVE HTTP WORKERS</small>
-        <b>{configuredSegments} / 16 PER FILE</b>
-      </div>
-      <Button
-        class="account-add-button"
-        variant="primary"
-        icon="add"
+          <div class="tile-top">
+            <div class="provider-brand">
+              <span class="provider-avatar">
+                <img
+                  src={account.provider === 'fshare'
+                    ? '/images/logo_fshare.png'
+                    : '/images/logo_torbox.png'}
+                  alt=""
+                />
+              </span>
+              <div class="brand-copy">
+                <strong class="account-email" title={account.email}>{account.email}</strong>
+                <small>{account.provider === 'fshare' ? 'Fshare VIP' : 'TorBox Debrid'}</small>
+              </div>
+            </div>
+            <Badge
+              variant={!account.active
+                ? 'warning'
+                : account.provider === 'torbox'
+                  ? 'success'
+                  : 'vip'}
+              size="xs"
+            >
+              {account.statusLabel}
+            </Badge>
+          </div>
+
+          <div class="pill-strip">
+            <span class="meta-pill">Plan: <b>{account.plan}</b></span>
+            <span class="meta-pill" class:warn={account.expiryWarning}>
+              {account.expiry}
+            </span>
+            {#if account.latencyMs !== null}
+              <span class="meta-pill">{account.latencyMs}ms</span>
+            {/if}
+          </div>
+        </button>
+      {/each}
+
+      <button
+        type="button"
+        class="arr-add-tile account-add-button"
+        aria-label="Add VIP or Debrid account"
         onclick={() => (addAccountOpen = true)}
       >
-        Add Account
-      </Button>
+        <span class="material-icons add-plus" aria-hidden="true">add</span>
+        <strong>Add Account</strong>
+        <span class="add-hint">Fshare VIP · TorBox Debrid</span>
+      </button>
     </div>
   </section>
 
-  <!-- Provider Account Cards -->
-  <div class="account-list" aria-live="polite">
-    {#each rows as account (account.id)}
-      <article
-        class="account-row-card"
-        class:torbox-account={account.provider === 'torbox'}
-        class:inactive={!account.active}
-      >
-        <div class="account-halftone" aria-hidden="true"></div>
+  <!-- CLUSTER 2: Multi-Debrid Routing Bridges -->
+  <section class="settings-cluster" aria-labelledby="accounts-bridges-title">
+    <header class="cluster-head">
+      <h2 id="accounts-bridges-title">Other Debrid &amp; Stream Bridges</h2>
+    </header>
 
-        <div class="account-top-meta">
-          <div class="account-badges">
-            <Badge
-              variant={account.healthy === false
-                ? 'danger'
-                : account.active
-                  ? account.provider === 'torbox'
-                    ? 'success'
-                    : 'primary'
-                  : 'warning'}
-              noDot={false}
-            >
-              {account.healthy === false
-                ? 'CHECK FAILED'
-                : account.active
-                  ? 'ACTIVE'
-                  : 'UNVERIFIED'}
-            </Badge>
-            <span class="provider-chip">
-              {account.provider === 'fshare' ? 'FSHARE VIP HOST' : 'TORBOX CACHED DEBRID'}
-            </span>
-            <span class="transport-chip">
-              <span class="material-icons" aria-hidden="true">alt_route</span>
-              {account.transportLabel}
-            </span>
-          </div>
-
-          {#if account.latencyMs !== null}
-            <span class="latency-tag">{account.latencyMs} ms</span>
-          {/if}
-        </div>
-
-        <div class="account-main-grid">
-          <div class="account-provider">
-            <img
-              src={account.provider === 'fshare'
-                ? '/images/logo_fshare.png'
-                : '/images/logo_torbox.png'}
-              alt={account.provider === 'fshare' ? 'Fshare logo' : 'TorBox logo'}
-            />
-            {#if account.active}
-              <span class="account-online-dot" aria-label="Online"></span>
-            {/if}
-          </div>
-
-          <div class="account-identity">
-            <div class="account-email">{account.email}</div>
-            <small>{account.subtitle}</small>
-            <p class="account-health-note">{account.healthMessage}</p>
-          </div>
-
-          <div class="account-detail account-plan-detail">
-            <span>TIER / PLAN</span>
-            <b class="account-plan">{account.plan}</b>
-          </div>
-
-          <div class="account-detail account-expiry-detail">
-            <span>{account.provider === 'fshare' ? 'VIP EXPIRY' : 'CREDENTIAL'}</span>
-            <b class="account-expiry">{account.expiry}</b>
-          </div>
-
-          <div class="account-actions">
-            <Button
-              class="account-icon-action"
-              variant="ghost"
-              size="sm"
-              title={account.provider === 'fshare'
-                ? 'Verify Fshare VIP session'
-                : 'Test TorBox cached debrid connection'}
-              disabled={refreshingAccountId === account.id}
-              onclick={() => void refreshAccount(account)}
-            >
-              <span class="material-icons" aria-hidden="true">
-                {refreshingAccountId === account.id
-                  ? 'sync'
-                  : account.provider === 'fshare'
-                    ? 'refresh'
-                    : 'wifi_tethering'}
-              </span>
-              <span class="sr-only">
-                {account.provider === 'fshare'
-                  ? 'Verify Fshare VIP session'
-                  : 'Test TorBox cached debrid connection'}
-              </span>
-            </Button>
-            <Button
-              class="account-icon-action danger"
-              variant="danger"
-              size="sm"
-              title={account.provider === 'fshare'
-                ? 'Remove Fshare account'
-                : 'Remove TorBox configuration'}
-              disabled={refreshingAccountId === account.id}
-              onclick={() => (pendingRemoval = account)}
-            >
-              <span class="material-icons" aria-hidden="true">delete</span>
-              <span class="sr-only">
-                {account.provider === 'fshare'
-                  ? 'Remove Fshare account'
-                  : 'Remove TorBox configuration'}
-              </span>
-            </Button>
-          </div>
-        </div>
-
-        {#if refreshingAccountId === account.id}
-          <p class="account-action-status" role="status">Running provider health check…</p>
-        {:else if accountActionResult?.id === account.id}
-          <p class="account-action-status" role="status">{accountActionResult.message}</p>
-        {/if}
-      </article>
-    {:else}
-      <section class="empty-state">
-        <div class="empty-icon" aria-hidden="true">
-          <span class="material-icons">vpn_key</span>
-        </div>
-        <h3>No Fshare VIP or TorBox debrid accounts configured</h3>
-        <p>
-          Connect an <strong>Fshare VIP</strong> account for high-speed Vietnamese direct link and
-          folder downloads, or a <strong>TorBox</strong> account for instant cached torrent/magnet
-          streams. Both providers run on Flasharr's embedded <code>1..16</code>-worker segmented
-          HTTP engine.
-        </p>
-        <div class="empty-capabilities">
-          <span>
-            <span class="material-icons" aria-hidden="true">cloud_download</span>
-            Fshare VIP Direct Links &amp; Folders
-          </span>
-          <span>
-            <span class="material-icons" aria-hidden="true">flash_on</span>
-            TorBox Instant Cached Debrid
-          </span>
-          <span>
-            <span class="material-icons" aria-hidden="true">tune</span>
-            1..16 Segmented HTTP Workers
-          </span>
-        </div>
-        <Button
-          class="account-add-button"
-          variant="primary"
-          icon="add"
-          onclick={() => (addAccountOpen = true)}
+    <div class="bridge-note-card">
+      <span class="material-icons" aria-hidden="true">tips_and_updates</span>
+      <p>
+        Using Real-Debrid, AllDebrid, or Premiumize through Stremio resolvers or custom unrestrict
+        endpoints? Configure them in
+        <a
+          href={resolve('/settings?tab=sources' as '/settings')}
+          onclick={(event) => jumpToSettingsTab(event, 'sources')}
         >
-          Add Account
-        </Button>
-      </section>
-    {/each}
-  </div>
+          Sources → Stremio Addons
+        </a>
+        or
+        <a
+          href={resolve('/settings?tab=indexers' as '/settings')}
+          onclick={(event) => jumpToSettingsTab(event, 'indexers')}
+        >
+          Indexers → Direct HTTP / Debrid Hosts
+        </a>.
+      </p>
+    </div>
+  </section>
 </div>
 
 <SwitchAccountModal
@@ -434,532 +415,465 @@
 />
 
 <Modal
-  open={!!pendingRemoval}
-  onClose={() => !removingAccount && (pendingRemoval = null)}
-  maxWidth="420px"
-  accent="var(--cui-danger)"
-  ariaLabel="Remove account"
+  open={inspectedAccount !== null}
+  onClose={closeAccountModal}
+  maxWidth="520px"
+  accent={inspectedAccount?.provider === 'torbox' ? 'var(--cui-secondary)' : 'var(--cui-primary)'}
+  ariaLabel={inspectedAccount ? `Manage ${inspectedAccount.email}` : 'Manage Account'}
 >
   {#snippet header()}
-    <p class="remove-modal-title">
-      REMOVE {pendingRemoval?.provider === 'torbox' ? 'TORBOX' : 'FSHARE'} ACCOUNT
-    </p>
+    <div class="modal-head-wrap">
+      <div>
+        <h3>{inspectedAccount?.email ?? 'Account Details'}</h3>
+        <p class="modal-sub">{inspectedAccount?.subtitle ?? ''}</p>
+      </div>
+      <button
+        type="button"
+        class="close-btn"
+        aria-label="Close account dialog"
+        disabled={removingAccount}
+        onclick={closeAccountModal}
+      >
+        <span class="material-icons" aria-hidden="true">close</span>
+      </button>
+    </div>
   {/snippet}
-  <p class="remove-modal-copy">
-    {pendingRemoval?.provider === 'torbox'
-      ? 'Remove the encrypted TorBox API key? Cached debrid resolution will be unavailable until configured again.'
-      : `Remove ${pendingRemoval?.email}? Direct Fshare VIP downloads will stop using these credentials immediately.`}
-  </p>
-  <div class="remove-modal-actions">
-    <Button
-      size="sm"
-      variant="ghost"
-      disabled={removingAccount}
-      onclick={() => (pendingRemoval = null)}
-    >
-      Cancel
-    </Button>
-    <Button size="sm" variant="danger" loading={removingAccount} onclick={removeAccount}>
-      Remove
-    </Button>
-  </div>
+
+  {#if inspectedAccount}
+    {@const live = rows.find((r) => r.id === inspectedAccount?.id) ?? inspectedAccount}
+    <div class="modal-stack">
+      <div class="kv-grid">
+        <div class="kv-box">
+          <small>STATUS</small>
+          <Badge variant={live.active ? 'success' : 'warning'} size="xs">{live.statusLabel}</Badge>
+        </div>
+        <div class="kv-box">
+          <small>PLAN / TIER</small>
+          <b>{live.plan}</b>
+        </div>
+        <div class="kv-box">
+          <small>EXPIRY</small>
+          <b>{live.expiry}</b>
+        </div>
+        <div class="kv-box">
+          <small>LATENCY</small>
+          <b>{live.latencyMs !== null ? `${live.latencyMs} ms` : '—'}</b>
+        </div>
+      </div>
+
+      {#if accountActionResult?.id === live.id}
+        <p class="action-status" role="status">{accountActionResult.message}</p>
+      {:else if live.healthMessage}
+        <p class="action-status">{live.healthMessage}</p>
+      {/if}
+    </div>
+  {/if}
+
+  {#snippet footer()}
+    {#if inspectedAccount}
+      {@const current = rows.find((r) => r.id === inspectedAccount?.id) ?? inspectedAccount}
+      <div class="arr-modal-footer">
+        <div class="footer-left">
+          {#if confirmingRemoval}
+            <Button
+              size="sm"
+              variant="danger"
+              icon="delete_forever"
+              loading={removingAccount}
+              onclick={() => void removeInspectedAccount()}
+            >
+              Confirm Remove
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={removingAccount}
+              onclick={() => (confirmingRemoval = false)}
+            >
+              Keep
+            </Button>
+          {:else}
+            <Button
+              size="sm"
+              variant="danger"
+              icon="delete_outline"
+              disabled={refreshingAccountId === current.id}
+              onclick={() => (confirmingRemoval = true)}
+            >
+              Remove
+            </Button>
+          {/if}
+        </div>
+
+        <div class="footer-right">
+          <Button
+            size="sm"
+            variant="secondary"
+            icon="sync"
+            loading={refreshingAccountId === current.id}
+            disabled={removingAccount}
+            onclick={() => void refreshAccount(current)}
+          >
+            {current.provider === 'fshare' ? 'Refresh Session' : 'Test Connection'}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onclick={() => {
+              closeAccountModal();
+              addAccountOpen = true;
+            }}
+          >
+            Switch / Update
+          </Button>
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={removingAccount}
+            onclick={closeAccountModal}
+          >
+            Close
+          </Button>
+        </div>
+      </div>
+    {/if}
+  {/snippet}
 </Modal>
 
 <style>
-  .accounts-layout {
+  .accounts-clusters {
     display: flex;
     flex-direction: column;
-    gap: var(--cui-space-md);
+    gap: var(--cui-space-lg);
     max-width: 1220px;
     width: 100%;
     margin: 0 auto;
     padding-bottom: var(--cui-space-lg);
   }
 
-  .engine-banner {
-    position: relative;
-    overflow: hidden;
+  .settings-cluster {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
+    flex-direction: column;
+    gap: var(--cui-space-sm);
+  }
+
+  .cluster-head {
+    display: flex;
+    align-items: baseline;
     justify-content: space-between;
-    gap: var(--cui-space-md);
-    padding: var(--cui-space-lg);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 30%, var(--cui-glass-border));
-    background: linear-gradient(
-      125deg,
-      color-mix(in srgb, var(--cui-primary) 9%, var(--cui-surface-2)) 0%,
-      var(--cui-surface-1) 72%
-    );
-    box-shadow: var(--cui-shadow-glass);
-  }
-
-  .engine-halftone {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
-    background-size: 8px 8px;
-    opacity: 0.035;
-    mask-image: linear-gradient(to left, var(--cui-surface-0) 0%, transparent 58%);
-    -webkit-mask-image: linear-gradient(to left, var(--cui-surface-0) 0%, transparent 58%);
-  }
-
-  .engine-copy {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    gap: var(--cui-space-xs);
-    flex: 1 1 520px;
-    min-width: 0;
-  }
-
-  .engine-title-row {
-    display: flex;
-    align-items: center;
-    gap: var(--cui-space-xs);
-  }
-
-  .engine-title-row .material-icons {
-    color: var(--cui-primary);
-    font-size: 1.2rem;
-  }
-
-  .engine-title-row h2 {
-    margin: 0;
-    color: var(--cui-text-primary);
-    font: 800 0.78rem/1.3 var(--cui-font-mono);
-    letter-spacing: 0.08em;
-  }
-
-  .engine-copy p {
-    margin: 0;
-    max-width: 65ch;
-    color: var(--cui-text-secondary);
-    font-size: 0.82rem;
-    line-height: 1.5;
-    text-wrap: pretty;
-  }
-
-  .engine-copy strong,
-  .empty-state strong {
-    color: var(--cui-text-primary);
-  }
-
-  .engine-copy code,
-  .empty-state code {
-    padding: 0.1rem 0.35rem;
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-input-bg);
-    color: var(--cui-primary);
-    font-family: var(--cui-font-mono);
-    font-size: 0.74rem;
-  }
-
-  .engine-controls {
-    position: relative;
-    display: flex;
     flex-wrap: wrap;
-    align-items: center;
-    gap: var(--cui-space-sm);
-  }
-
-  .worker-pill {
-    display: flex;
-    flex-direction: column;
-    gap: 0.2rem;
-    padding: 0.45rem 0.75rem;
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 32%, var(--cui-glass-border));
-    background: var(--cui-surface-0);
-  }
-
-  .worker-pill small {
-    color: var(--cui-text-tertiary);
-    font: 800 0.58rem/1 var(--cui-font-mono);
-    letter-spacing: 0.09em;
-  }
-
-  .worker-pill b {
-    color: var(--cui-primary);
-    font: 800 0.78rem/1.1 var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
-  }
-
-  :global(.account-add-button.flasharr-btn) {
-    min-height: var(--cui-touch-min);
-    padding-inline: 1.15rem;
-    font-size: 0.8rem;
-    font-weight: 800;
-  }
-
-  .account-list {
-    display: flex;
-    flex-direction: column;
-    gap: var(--cui-space-sm);
-  }
-
-  .account-row-card {
-    --account-accent: var(--cui-gold);
-    position: relative;
-    isolation: isolate;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    gap: var(--cui-space-sm);
-    padding: var(--cui-space-md) var(--cui-space-lg);
-    border: 1px solid color-mix(in srgb, var(--account-accent) 34%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-md);
-    background: linear-gradient(
-      115deg,
-      color-mix(in srgb, var(--account-accent) 8%, var(--cui-surface-1)) 0%,
-      var(--cui-surface-1) 68%
-    );
-    box-shadow: var(--cui-shadow-glass);
-    transition:
-      transform var(--cui-duration-base) var(--cui-ease-emphasized),
-      border-color var(--cui-duration-base) var(--cui-ease-standard),
-      box-shadow var(--cui-duration-slow) var(--cui-ease-standard);
-  }
-
-  .torbox-account {
-    --account-accent: var(--cui-secondary);
-  }
-
-  .account-halftone {
-    position: absolute;
-    z-index: -1;
-    inset: 0;
-    opacity: 0.035;
-    background-image: radial-gradient(circle, var(--account-accent) 1px, transparent 1px);
-    background-size: 8px 8px;
-    mask-image: linear-gradient(90deg, var(--cui-surface-0) 0%, transparent 65%);
-    -webkit-mask-image: linear-gradient(90deg, var(--cui-surface-0) 0%, transparent 65%);
-    pointer-events: none;
-  }
-
-  .account-row-card.inactive {
-    opacity: 0.78;
-  }
-
-  .account-row-card:hover {
-    transform: translateY(-2px);
-    border-color: color-mix(in srgb, var(--account-accent) 72%, var(--cui-glass-border));
-    box-shadow: var(--cui-shadow-glass-hover);
-  }
-
-  .account-top-meta {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--cui-space-xs);
-    padding-bottom: var(--cui-space-xs);
+    gap: var(--cui-space-xs) var(--cui-space-md);
+    padding-bottom: 6px;
     border-bottom: 1px solid var(--cui-glass-border);
   }
 
-  .account-badges {
+  .head-left {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     gap: var(--cui-space-xs);
   }
 
-  .provider-chip,
-  .transport-chip,
-  .latency-tag {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.3rem;
-    padding: 0.22rem 0.55rem;
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-0);
-    color: var(--cui-text-secondary);
-    font: 700 0.64rem/1.2 var(--cui-font-mono);
-    letter-spacing: 0.06em;
-    font-variant-numeric: tabular-nums;
+  .cluster-head h2 {
+    margin: 0;
+    font-family: var(--cui-font-heading);
+    font-size: 1.05rem;
+    color: var(--cui-text-primary);
   }
 
-  .transport-chip {
-    border-color: color-mix(in srgb, var(--cui-primary) 28%, var(--cui-glass-border));
-    color: var(--cui-primary);
+  .cluster-sub {
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-tertiary);
   }
 
-  .transport-chip .material-icons {
-    font-size: 0.85rem;
-  }
-
-  .account-main-grid {
+  .accounts-tile-grid {
     display: grid;
-    grid-template-columns: 48px minmax(0, 1.6fr) minmax(0, 0.8fr) minmax(0, 0.9fr) auto;
-    align-items: center;
-    gap: var(--cui-space-md);
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+    gap: var(--cui-space-sm);
   }
 
-  .account-provider {
-    position: relative;
+  .account-tile {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: stretch;
+    gap: 0.7rem;
+    min-height: 128px;
+    padding: 0.9rem 1.05rem;
+    border-radius: var(--cui-radius-card, 12px);
+    border: 1px solid color-mix(in srgb, var(--cui-gold) 32%, var(--cui-glass-border));
+    background: var(--cui-glass);
+    color: inherit;
+    text-align: start;
+    cursor: pointer;
+    min-width: 0;
+    transition:
+      border-color var(--cui-duration-fast) var(--cui-ease-standard),
+      background var(--cui-duration-fast) var(--cui-ease-standard);
+  }
+
+  .account-tile.is-torbox {
+    border-color: color-mix(in srgb, var(--cui-secondary) 32%, var(--cui-glass-border));
+  }
+
+  .account-tile.is-inactive {
+    border-color: var(--cui-glass-border);
+    opacity: 0.76;
+  }
+
+  .account-tile:hover {
+    border-color: var(--cui-primary);
+    background: color-mix(in srgb, var(--cui-primary) 5%, var(--cui-glass));
+  }
+
+  .tile-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--cui-space-xs);
+    min-width: 0;
+  }
+
+  .provider-brand {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .provider-avatar {
+    width: 38px;
+    height: 38px;
+    flex-shrink: 0;
     display: grid;
     place-items: center;
-    width: 48px;
-    height: 48px;
+    padding: 5px;
+    border-radius: var(--cui-radius-control, 8px);
     border: 1px solid var(--cui-glass-border);
     background: var(--cui-surface-0);
   }
 
-  .account-provider img {
-    max-width: 34px;
-    max-height: 34px;
+  .provider-avatar img {
+    max-width: 100%;
+    max-height: 100%;
     object-fit: contain;
-    filter: drop-shadow(0 0 8px color-mix(in srgb, var(--account-accent) 65%, transparent));
   }
 
-  .account-online-dot {
-    position: absolute;
-    right: -3px;
-    bottom: -3px;
-    width: 10px;
-    height: 10px;
-    border: 2px solid var(--cui-surface-1);
-    border-radius: var(--cui-radius-full);
-    background: var(--cui-success);
-    box-shadow: 0 0 8px var(--cui-success);
-  }
-
-  .account-identity {
+  .brand-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
     min-width: 0;
   }
 
   .account-email {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: var(--cui-text-primary);
     font-family: var(--cui-font-heading);
-    font-size: var(--cui-text-base);
-    font-weight: 700;
-  }
-
-  .account-identity small,
-  .account-detail span {
-    display: block;
-    color: var(--cui-text-tertiary);
-    font: 700 0.62rem/1.4 var(--cui-font-mono);
-    letter-spacing: 0.08em;
-  }
-
-  .account-health-note {
-    margin: 0.2rem 0 0;
-    color: var(--cui-text-secondary);
-    font-size: 0.74rem;
-    line-height: 1.35;
-  }
-
-  .account-detail {
-    padding: 0.45rem 0.75rem;
-    border: 1px solid color-mix(in srgb, var(--account-accent) 22%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-surface-0) 75%, transparent);
-    min-width: 0;
-  }
-
-  .account-detail b {
-    display: block;
-    margin-top: 0.2rem;
+    font-size: 0.94rem;
+    color: var(--cui-text-primary);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    color: var(--account-accent);
+  }
+
+  .brand-copy small {
     font-family: var(--cui-font-mono);
-    font-size: 0.84rem;
-    font-variant-numeric: tabular-nums;
+    font-size: 0.65rem;
+    color: var(--cui-text-tertiary);
   }
 
-  .account-actions {
+  .pill-strip {
     display: flex;
-    gap: var(--cui-space-xs);
-    justify-self: end;
+    flex-wrap: wrap;
+    gap: 5px;
   }
 
-  .account-actions :global(.account-icon-action) {
-    display: grid;
-    place-items: center;
-    width: var(--cui-touch-min);
-    height: var(--cui-touch-min);
-    min-width: var(--cui-touch-min);
-    padding: 0;
-    border: 1px solid var(--cui-glass-border);
+  .meta-pill {
+    padding: 2px 7px;
     border-radius: var(--cui-radius-sm);
+    background: var(--cui-surface-2);
+    border: 1px solid var(--cui-glass-border);
+    font-family: var(--cui-font-mono);
+    font-size: 0.66rem;
+    color: var(--cui-text-secondary);
   }
 
-  .account-actions :global(.account-icon-action:hover:not(:disabled)) {
-    border-color: var(--account-accent);
-    color: var(--account-accent);
+  .meta-pill b {
+    color: var(--cui-text-primary);
   }
 
-  .account-actions :global(.account-icon-action.danger:hover:not(:disabled)) {
-    border-color: var(--cui-danger);
-    color: var(--cui-danger);
+  .meta-pill.warn {
+    color: var(--cui-gold);
+    border-color: color-mix(in srgb, var(--cui-gold) 36%, var(--cui-glass-border));
   }
 
-  .account-actions :global(.account-icon-action:disabled) {
-    opacity: 0.55;
-    cursor: wait;
-  }
-
-  .account-actions :global(.account-icon-action) :global(.material-icons) {
-    font-size: 1rem;
-  }
-
-  .account-action-status {
-    margin: 0;
-    padding-top: var(--cui-space-xxs);
-    border-top: 1px solid var(--cui-glass-border);
-    color: var(--cui-primary);
-    font: 600 0.7rem/1.35 var(--cui-font-mono);
-  }
-
-  .empty-state {
+  .arr-add-tile {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: var(--cui-space-md);
-    text-align: center;
-    padding: var(--cui-space-xxl) var(--cui-space-lg);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-glass);
+    justify-content: center;
+    gap: 4px;
+    min-height: 128px;
+    padding: var(--cui-space-md);
+    border-radius: var(--cui-radius-card, 12px);
+    border: 1px dashed color-mix(in srgb, var(--cui-primary) 34%, var(--cui-glass-border));
+    background: color-mix(in srgb, var(--cui-surface-2) 55%, transparent);
     color: var(--cui-text-secondary);
+    cursor: pointer;
+    transition:
+      border-color var(--cui-duration-fast) var(--cui-ease-standard),
+      color var(--cui-duration-fast) var(--cui-ease-standard),
+      background var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
-  .empty-icon {
-    display: grid;
-    width: 64px;
-    height: 64px;
-    place-items: center;
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 38%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-primary) 10%, var(--cui-surface-0));
+  .arr-add-tile:hover {
+    border-color: var(--cui-primary);
+    color: var(--cui-primary);
+    background: color-mix(in srgb, var(--cui-primary) 8%, var(--cui-surface-2));
+  }
+
+  .add-plus {
+    font-size: 1.7rem;
     color: var(--cui-primary);
   }
 
-  .empty-icon .material-icons {
-    font-size: 2rem;
-  }
-
-  .empty-state h3 {
-    margin: 0;
+  .arr-add-tile strong {
+    font-family: var(--cui-font-heading);
+    font-size: var(--cui-text-sm);
     color: var(--cui-text-primary);
-    font-size: var(--cui-text-lg);
   }
 
-  .empty-state p {
-    margin: 0;
-    max-width: 62ch;
-    font-size: 0.84rem;
-    line-height: 1.55;
-    text-wrap: pretty;
+  .add-hint {
+    font-family: var(--cui-font-mono);
+    font-size: 0.65rem;
+    color: var(--cui-text-tertiary);
   }
 
-  .empty-capabilities {
+  .bridge-note-card {
     display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: var(--cui-space-xs);
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.7rem 0.95rem;
+    border-radius: var(--cui-radius-card, 12px);
+    border: 1px solid var(--cui-glass-border);
+    background: color-mix(in srgb, var(--cui-surface-1) 80%, transparent);
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-secondary);
   }
 
-  .empty-capabilities > span {
+  .bridge-note-card .material-icons {
+    color: var(--cui-primary);
+    font-size: 1.1rem;
+    flex-shrink: 0;
+  }
+
+  .bridge-note-card p {
+    margin: 0;
+    line-height: 1.45;
+  }
+
+  .bridge-note-card a {
     display: inline-flex;
     align-items: center;
-    gap: 0.35rem;
-    padding: 0.35rem 0.65rem;
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 26%, var(--cui-glass-border));
-    background: var(--cui-surface-0);
-    color: var(--cui-text-primary);
-    font: 700 0.68rem/1.2 var(--cui-font-mono);
-    letter-spacing: 0.04em;
-  }
-
-  .empty-capabilities .material-icons {
+    min-height: 24px;
     color: var(--cui-primary);
-    font-size: 0.95rem;
+    font-weight: 600;
+    text-decoration: none;
   }
 
-  .remove-modal-title {
+  .bridge-note-card a:hover {
+    text-decoration: underline;
+  }
+
+  /* ── Modal ── */
+  .modal-head-wrap {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--cui-space-md);
+    width: 100%;
+  }
+
+  .modal-head-wrap h3 {
     margin: 0;
-    font: 800 0.75rem/1 var(--cui-font-mono);
-    letter-spacing: 0.1em;
+    font-family: var(--cui-font-heading);
+    font-size: var(--cui-text-lg);
     color: var(--cui-text-primary);
   }
 
-  .remove-modal-copy {
-    margin: 0 0 var(--cui-space-md);
+  .modal-sub {
+    margin: 4px 0 0;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
-    font-size: 0.85rem;
-    line-height: 1.5;
   }
 
-  .remove-modal-actions {
+  .modal-stack {
     display: flex;
-    justify-content: flex-end;
+    flex-direction: column;
+    gap: var(--cui-space-sm);
+  }
+
+  .kv-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--cui-space-xs);
   }
 
-  .sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    border: 0;
+  .kv-box {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 0.6rem 0.75rem;
+    border-radius: var(--cui-radius-control, 8px);
+    background: var(--cui-surface-2);
+    border: 1px solid var(--cui-glass-border);
+  }
+
+  .kv-box small {
+    font-family: var(--cui-font-mono);
+    font-size: 0.62rem;
+    font-weight: 800;
+    color: var(--cui-text-tertiary);
+  }
+
+  .kv-box b {
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-primary);
+  }
+
+  .action-status {
+    margin: 0;
+    padding: 0.5rem 0.7rem;
+    border-radius: var(--cui-radius-control, 8px);
+    background: var(--cui-surface-2);
+    border: 1px solid var(--cui-glass-border);
+    font-family: var(--cui-font-mono);
+    font-size: 0.72rem;
+    color: var(--cui-text-secondary);
+  }
+
+  .arr-modal-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--cui-space-xs);
+    width: 100%;
+  }
+
+  .footer-left,
+  .footer-right {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--cui-space-xs);
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .account-row-card {
+    .account-tile,
+    .arr-add-tile {
       transition: none;
-    }
-    .account-row-card:hover {
-      transform: none;
-    }
-  }
-
-  @media (max-width: 960px) {
-    .account-main-grid {
-      grid-template-columns: 48px minmax(0, 1fr) auto;
-      grid-template-areas:
-        'provider identity actions'
-        'plan plan expiry';
-    }
-    .account-provider {
-      grid-area: provider;
-    }
-    .account-identity {
-      grid-area: identity;
-    }
-    .account-actions {
-      grid-area: actions;
-    }
-    .account-plan-detail {
-      grid-area: plan;
-    }
-    .account-expiry-detail {
-      grid-area: expiry;
-    }
-  }
-
-  @media (max-width: 600px) {
-    .engine-banner,
-    .account-row-card {
-      padding: var(--cui-space-md);
-    }
-    .account-main-grid {
-      grid-template-columns: 44px minmax(0, 1fr);
-      grid-template-areas:
-        'provider identity'
-        'plan expiry'
-        'actions actions';
-      gap: var(--cui-space-sm);
-    }
-    .account-actions {
-      justify-self: start;
     }
   }
 </style>

@@ -34,7 +34,11 @@
 
   let sidebarOpen = $state(false);
   let sidebarCollapsed = $state(false);
+  let userToggledSidebar = false;
   let viewContainerEl: HTMLDivElement | undefined = $state();
+  let opsSubnavLinksEl: HTMLDivElement | undefined = $state();
+  let opsFadeStart = $state(false);
+  let opsFadeEnd = $state(false);
 
   // Account VIP warning modal
   let showAccountWarn = $state(false);
@@ -76,10 +80,43 @@
     return currentRoute === href || currentRoute.startsWith(`${href}/`);
   }
 
-  function toggleSidebar() {
-    sidebarCollapsed = !sidebarCollapsed;
-    document.body.classList.toggle('sidebar-collapsed', sidebarCollapsed);
+  function setSidebarCollapsed(next: boolean) {
+    sidebarCollapsed = next;
+    if (typeof document !== 'undefined') {
+      document.body.classList.toggle('sidebar-collapsed', next);
+    }
   }
+
+  function toggleSidebar() {
+    userToggledSidebar = true;
+    setSidebarCollapsed(!sidebarCollapsed);
+  }
+
+  function updateOpsSubnavFade() {
+    const el = opsSubnavLinksEl;
+    if (!el) {
+      opsFadeStart = false;
+      opsFadeEnd = false;
+      return;
+    }
+    const maxScroll = el.scrollWidth - el.clientWidth;
+    opsFadeStart = el.scrollLeft > 4;
+    opsFadeEnd = maxScroll - el.scrollLeft > 4;
+  }
+
+  $effect(() => {
+    void currentRoute;
+    if (!showLibraryOpsNav || !opsSubnavLinksEl) return;
+    queueMicrotask(() => {
+      const activeEl = opsSubnavLinksEl?.querySelector<HTMLElement>('.ops-subnav-link.active');
+      activeEl?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      updateOpsSubnavFade();
+    });
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => updateOpsSubnavFade());
+    ro.observe(opsSubnavLinksEl);
+    return () => ro.disconnect();
+  });
 
   function closeMobileDrawer() {
     sidebarOpen = false;
@@ -209,13 +246,16 @@
 
   // Animate page content on route change
   afterNavigate(() => {
-    const wrapper = viewContainerEl?.querySelector('.transition-wrapper');
+    const wrapper = viewContainerEl?.querySelector<HTMLElement>('.transition-wrapper');
     if (wrapper) {
       animate(wrapper, {
         opacity: [0, 1],
         translateY: [12, 0],
         duration: 350,
         ease: 'outQuad',
+        onComplete: () => {
+          wrapper.style.removeProperty('transform');
+        },
       });
     }
   });
@@ -225,9 +265,17 @@
     ui.startIntroSequence();
 
     const drawerQuery = matchMedia('(max-width: 767px), (pointer: coarse) and (max-height: 500px)');
+    const compactRailQuery = matchMedia('(min-width: 768px) and (max-width: 1120px)');
     const onDrawerQueryChange = () => syncMobileDrawer();
+    const onCompactRailChange = () => {
+      if (!userToggledSidebar && !drawerQuery.matches) {
+        setSidebarCollapsed(compactRailQuery.matches);
+      }
+    };
     onDrawerQueryChange();
+    onCompactRailChange();
     drawerQuery.addEventListener('change', onDrawerQueryChange);
+    compactRailQuery.addEventListener('change', onCompactRailChange);
 
     function handleKeydown(e: KeyboardEvent) {
       // Mobile drawer: Escape closes, Tab is trapped inside the drawer
@@ -265,6 +313,7 @@
     return () => {
       window.removeEventListener('keydown', handleKeydown);
       drawerQuery.removeEventListener('change', onDrawerQueryChange);
+      compactRailQuery.removeEventListener('change', onCompactRailChange);
     };
   });
 
@@ -306,6 +355,7 @@
 
   <div class="app-shell" class:hidden={showIntro}>
     {#if !currentRoute.startsWith('/setup')}
+      <a class="skip-to-main" href="#main-content">Skip to main content</a>
       <AppSidebar
         {navItems}
         {currentRoute}
@@ -323,7 +373,13 @@
               <span class="material-icons" aria-hidden="true">tune</span>
               <span>Automation / Library Ops</span>
             </div>
-            <div class="ops-subnav-links">
+            <div
+              class="ops-subnav-links"
+              class:fade-start={opsFadeStart}
+              class:fade-end={opsFadeEnd}
+              bind:this={opsSubnavLinksEl}
+              onscroll={updateOpsSubnavFade}
+            >
               {#each libraryOpsItems as item (item.href)}
                 <a
                   href={resolve(item.href)}
@@ -403,6 +459,33 @@
     pointer-events: none;
   }
 
+  .skip-to-main {
+    position: fixed;
+    top: var(--cui-space-xs);
+    inset-inline-start: var(--cui-space-sm);
+    z-index: var(--cui-z-modal);
+    padding: 0.55rem 0.9rem;
+    border-radius: var(--cui-radius-control, 8px);
+    border: 1px solid var(--cui-primary);
+    background: var(--cui-surface-0);
+    color: var(--cui-primary);
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    text-decoration: none;
+    transform: translateY(-200%);
+    transition: transform var(--cui-duration-fast) var(--cui-ease-standard);
+  }
+
+  .skip-to-main:focus,
+  .skip-to-main:focus-visible {
+    transform: translateY(0);
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 2px;
+  }
+
   .ops-subnav {
     position: relative;
     display: flex;
@@ -462,10 +545,45 @@
     overflow-x: auto;
     max-width: 100%;
     scrollbar-width: none;
+    scroll-padding-inline: 24px;
   }
 
-  .ops-subnav-links::-webkit-scrollbar {
-    display: none;
+  .ops-subnav-links.fade-end:not(.fade-start) {
+    mask-image: linear-gradient(to right, black 0%, black calc(100% - 28px), transparent 100%);
+    -webkit-mask-image: linear-gradient(
+      to right,
+      black 0%,
+      black calc(100% - 28px),
+      transparent 100%
+    );
+  }
+
+  .ops-subnav-links.fade-start:not(.fade-end) {
+    mask-image: linear-gradient(to right, transparent 0%, black 28px, black 100%);
+    -webkit-mask-image: linear-gradient(to right, transparent 0%, black 28px, black 100%);
+  }
+
+  .ops-subnav-links.fade-start.fade-end {
+    mask-image: linear-gradient(
+      to right,
+      transparent 0%,
+      black 28px,
+      black calc(100% - 28px),
+      transparent 100%
+    );
+    -webkit-mask-image: linear-gradient(
+      to right,
+      transparent 0%,
+      black 28px,
+      black calc(100% - 28px),
+      transparent 100%
+    );
+  }
+
+  @supports not (scrollbar-width: none) {
+    .ops-subnav-links::-webkit-scrollbar {
+      display: none;
+    }
   }
 
   .ops-subnav-link {

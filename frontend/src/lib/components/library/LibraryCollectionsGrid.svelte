@@ -209,4 +209,13 @@
       align-items: flex-start;
     }
   }
+  @media (prefers-reduced-motion: reduce) {
+    .col-lib-card,
+    .col-lib-card::after {
+      transition: none;
+    }
+    .col-lib-card:hover {
+      transform: none;
+    }
+  }
 </style>

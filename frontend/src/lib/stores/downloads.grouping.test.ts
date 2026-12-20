@@ -95,10 +95,18 @@ describe('acquisitionToTask', () => {
   });
 
   it('maps source.kind to download_source', () => {
-    expect(acquisitionToTask(dto({ source: { kind: 'torrent', display: '' } })).download_source).toBe('torrent');
-    expect(acquisitionToTask(dto({ source: { kind: 'debrid_item', display: '' } })).download_source).toBe('torbox');
-    expect(acquisitionToTask(dto({ source: { kind: 'hosted_file', display: '' } })).download_source).toBe('fshare');
-    expect(acquisitionToTask(dto({ source: { kind: 'hosted_folder', display: '' } })).download_source).toBe('fshare');
+    expect(
+      acquisitionToTask(dto({ source: { kind: 'torrent', display: '' } })).download_source,
+    ).toBe('torrent');
+    expect(
+      acquisitionToTask(dto({ source: { kind: 'debrid_item', display: '' } })).download_source,
+    ).toBe('torbox');
+    expect(
+      acquisitionToTask(dto({ source: { kind: 'hosted_file', display: '' } })).download_source,
+    ).toBe('fshare');
+    expect(
+      acquisitionToTask(dto({ source: { kind: 'hosted_folder', display: '' } })).download_source,
+    ).toBe('fshare');
   });
 
   it('carries batch_id and batch_name', () => {
@@ -115,6 +123,95 @@ describe('acquisitionToTask', () => {
   it('converts created_at ms to ISO string', () => {
     const result = acquisitionToTask(dto({ created_at: 1700000000000 }));
     expect(result.created_at).toBe(new Date(1700000000000).toISOString());
+  });
+
+  it('populates Debrid provider, BTIH info_hash, plan step, and release quality tags', () => {
+    const hash = 'a72d693a32bedcd1df1520e636abbbf101234567';
+    const result = acquisitionToTask(
+      dto({
+        title: 'How to Rob a Bank 2026 1080P AMZN WEB-DL DD+5.1 X265 POOTLED.mkv',
+        source: { kind: 'debrid_item', display: hash },
+        info_hash: hash,
+        provider_label: 'TorBox',
+        transport: 'debrid_http',
+        step_index: 0,
+        step_total: 2,
+      }),
+    );
+    expect(result.download_source).toBe('torbox');
+    expect(result.external_provider).toBe('TorBox');
+    expect(result.info_hash).toBe(hash);
+    expect(result.external_id).toBe(hash);
+    expect(result.execution_strategy).toBe('debrid_http');
+    expect(result.resolution).toBe('1080p');
+    expect(result.quality).toBe('1080p · WEB-DL · x265');
+    expect(result.step_index).toBe(0);
+    expect(result.step_total).toBe(2);
+  });
+
+  it('populates Embedded BitTorrent provider and BTIH hash for native torrents', () => {
+    const hash = '6162636465666768696a6b6c6d6e6f7071727374';
+    const result = acquisitionToTask(
+      dto({
+        source: { kind: 'torrent', display: hash },
+        info_hash: hash,
+        provider_label: 'Embedded BitTorrent',
+        transport: 'bittorrent',
+      }),
+    );
+    expect(result.download_source).toBe('torrent');
+    expect(result.external_provider).toBe('Embedded BitTorrent');
+    expect(result.info_hash).toBe(hash);
+    expect(result.external_id).toBe(hash);
+    expect(result.execution_strategy).toBe('bittorrent');
+  });
+
+  it('maps target (episode/season/movie) and TMDB collection metadata onto DownloadTask', () => {
+    const epTask = acquisitionToTask(
+      dto({
+        title: 'Severance.S01E03.In.Perpetuity.2160p.WEB-DL.mkv',
+        media_kind: 'series',
+        tvdb_id: 371980,
+        tmdb_id: 95396,
+        media_ref: {
+          type: 'series',
+          tmdb: 95396,
+          tvdb: 371980,
+          imdb: null,
+          title: 'Severance',
+          year: 2022,
+        },
+        target: { kind: 'episode', season: 1, episode: 3 },
+      }),
+    );
+    expect(epTask.tmdb_title).toBe('Severance');
+    expect(epTask.tmdb_year).toBe(2022);
+    expect(epTask.tmdb_season).toBe(1);
+    expect(epTask.tmdb_episode).toBe(3);
+
+    const collTask = acquisitionToTask(
+      dto({
+        title: 'The.Witch.2018.1080p.BluRay.x265.mkv',
+        media_kind: 'movie',
+        tmdb_id: 523849,
+        batch_id: 'media:collection:974787',
+        batch_name: 'The Witch Collection',
+        media_ref: {
+          type: 'movie',
+          tmdb: 523849,
+          tvdb: null,
+          imdb: null,
+          title: 'The Witch: Part 1 - The Subversion',
+          year: 2018,
+          collection_id: 974787,
+          collection_name: 'The Witch Collection',
+        },
+        target: { kind: 'movie' },
+      }),
+    );
+    expect(collTask.collection_id).toBe(974787);
+    expect(collTask.collection_name).toBe('The Witch Collection');
+    expect(collTask.tmdb_year).toBe(2018);
   });
 });
 
@@ -161,8 +258,24 @@ describe('groupRows', () => {
 
   it('computes weighted progress and speed sum', () => {
     const tasks = [
-      task({ id: 't-1', batch_id: 'b-1', batch_name: 'B', size: 1000, downloaded: 500, speed: 100, state: 'DOWNLOADING' }),
-      task({ id: 't-2', batch_id: 'b-1', batch_name: 'B', size: 1000, downloaded: 1000, speed: 0, state: 'COMPLETED' }),
+      task({
+        id: 't-1',
+        batch_id: 'b-1',
+        batch_name: 'B',
+        size: 1000,
+        downloaded: 500,
+        speed: 100,
+        state: 'DOWNLOADING',
+      }),
+      task({
+        id: 't-2',
+        batch_id: 'b-1',
+        batch_name: 'B',
+        size: 1000,
+        downloaded: 1000,
+        speed: 0,
+        state: 'COMPLETED',
+      }),
     ];
     const result = groupRows(tasks);
     const batch = result.batches[0]!;

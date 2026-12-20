@@ -10,6 +10,15 @@
 
 import type { ReleaseVerdictDto } from '$lib/api/generated/ReleaseVerdictDto';
 import type { SearchRowDto } from '$lib/api/generated/SearchRowDto';
+import {
+  formatDebridBadgeCode,
+  isOpaquePluginUuid,
+  normalizeDebridProviderName,
+  parseDebridStreamMeta,
+  type DebridCacheState,
+  type DebridProviderName,
+} from '$lib/components/debrid/debridStreamParser';
+import { humanizeQualityRung } from './verdictHelpers';
 
 // ============================================================================
 // Types
@@ -18,6 +27,7 @@ import type { SearchRowDto } from '$lib/api/generated/SearchRowDto';
 /** One release as returned by the backend (SmartSearchResult + optional extras). */
 export interface RawSearchResult {
   name?: string;
+  raw_title?: string;
   url?: string;
   size?: number;
   score?: number;
@@ -46,6 +56,16 @@ export interface RawSearchResult {
   vietdub?: boolean;
   hdr?: boolean;
   dolby_vision?: boolean;
+  /** DebridUI-parsed provider display name (`TorBox`, `Real-Debrid`, `AllDebrid`, etc.). */
+  debrid_provider?: DebridProviderName | null;
+  /** Compact Debrid badge code (`TB+`, `RD+`, `AD+`, `TB`, `RD`, etc.). */
+  debrid_badge?: string | null;
+  /** Debrid cache state (`instant` | `download` | `unknown`). */
+  debrid_cache_state?: DebridCacheState;
+  /** Extracted tracker/indexer from Stremio stream metadata (`1337x`, `TorrentGalaxy`, `Nyaa`). */
+  extracted_indexer?: string | null;
+  /** Structured quality/HDR/codec/audio/Vietnamese tags. */
+  quality_tags?: string[];
   /** Set on synthetic entries built from a multi-episode package. */
   packageSelection?: boolean;
   coveredEpisodes?: number[];
@@ -140,10 +160,10 @@ export type ResultSource = 'fshare' | 'torrent' | 'debrid' | (string & {});
 export type SourceFilter = 'all' | 'best' | ResultSource;
 
 export interface ReleaseSummary {
-  /** humanised match type ("Exact", "Alias", ...) */
+  /** humanised match type ("Exact", "Alias", ...) or Debrid/indexer provenance */
   fit: string;
   quality: string;
-  /** "Cached" | "Partial" | "<n> seeders" | "Unknown" */
+  /** "⚡ TB+ Instant" | "Cached" | "Partial" | "<n> seeders" | "Unknown" */
   health: string;
   size: string;
 }
@@ -186,6 +206,10 @@ export interface NormalizedSearchResult {
   vietdub: boolean;
   hdr: boolean;
   dolbyVision: boolean;
+  debridProvider?: DebridProviderName | null;
+  debridBadge?: string | null;
+  debridCacheState?: DebridCacheState;
+  qualityTags?: string[];
 }
 
 /** Download-request fields for torrent/debrid picks (merged into AddDownloadRequest). */
@@ -215,9 +239,25 @@ export interface ResultBadge {
 // Source
 // ============================================================================
 
+const KNOWN_DEBRID_SLUGS = new Set([
+  'real-debrid',
+  'real_debrid',
+  'realdebrid',
+  'alldebrid',
+  'all-debrid',
+  'all_debrid',
+  'premiumize',
+  'debrid-link',
+  'debrid_link',
+  'debridlink',
+  'easydebrid',
+  'offcloud',
+  'stremthru',
+]);
+
 /**
- * Source id of a raw result. TorBox results count as `debrid` when cached,
- * otherwise as `torrent`.
+ * Source id of a raw result. TorBox / multi-debrid results count as `debrid`
+ * when instant-cached, otherwise as `torrent`.
  */
 export function resultSource(result: RawSearchResult): ResultSource {
   const source =
@@ -227,7 +267,26 @@ export function resultSource(result: RawSearchResult): ResultSource {
     result.providerId ??
     result.provider ??
     'unknown';
-  if (source === 'torbox') return result.cached === true ? 'debrid' : 'torrent';
+  const lower = String(source).trim().toLowerCase();
+  if (lower === 'debrid' || lower === 'cached_debrid') return 'debrid';
+  if (lower === 'torbox') return result.cached === true ? 'debrid' : 'torrent';
+  if (KNOWN_DEBRID_SLUGS.has(lower)) {
+    return result.cached === false ? 'torrent' : 'debrid';
+  }
+  if (
+    lower === 'fshare' ||
+    lower === 'fshare_vip' ||
+    lower.startsWith('fshare-') ||
+    lower.startsWith('fshare_')
+  ) {
+    return 'fshare';
+  }
+  if (result.debrid_cache_state === 'instant') return 'debrid';
+  if (typeof result.raw_title === 'string' || typeof result.name === 'string') {
+    const parsed = parseDebridStreamMeta(result.raw_title ?? result.name ?? '');
+    if (parsed.debridCacheState === 'instant') return 'debrid';
+  }
+  if (lower === 'torrent' || lower === 'native_torrent' || lower === 'stremio') return 'torrent';
   return source;
 }
 
@@ -304,17 +363,33 @@ function matchTypeRank(result: RawSearchResult): number {
 }
 
 /**
- * Stable ranking: inspection score ↓, match type (alias, exact, fuzzy…),
+ * Stable ranking: inspection score ↓, instant-cached Debrid boost, match type,
  * seeders ↓, total score ↓, score ↓, original order.
  */
 export function rankReleases<T extends RawSearchResult>(files: T[]): T[] {
   return files
     .map((file, index) => ({ file, index }))
     .sort((a, b) => {
+      const aAccepted = a.file.verdict ? (a.file.verdict.accepted ? 1 : -1) : 0;
+      const bAccepted = b.file.verdict ? (b.file.verdict.accepted ? 1 : -1) : 0;
+      if (aAccepted !== bAccepted) return bAccepted - aAccepted;
       const inspection =
         (firstNumber(b.file, 'inspection_score', 'inspectionScore') ?? 0) -
         (firstNumber(a.file, 'inspection_score', 'inspectionScore') ?? 0);
       if (inspection) return inspection;
+      const aInstant =
+        a.file.cached === true ||
+        a.file.availability === 'cached' ||
+        a.file.debrid_cache_state === 'instant'
+          ? 1
+          : 0;
+      const bInstant =
+        b.file.cached === true ||
+        b.file.availability === 'cached' ||
+        b.file.debrid_cache_state === 'instant'
+          ? 1
+          : 0;
+      if (bInstant !== aInstant) return bInstant - aInstant;
       const match = matchTypeRank(a.file) - matchTypeRank(b.file);
       if (match) return match;
       const seeders = (firstNumber(b.file, 'seeders') ?? 0) - (firstNumber(a.file, 'seeders') ?? 0);
@@ -342,26 +417,125 @@ function humanizeLabel(value: unknown): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+function cleanOriginText(raw?: string | null): string | null {
+  if (!raw) return null;
+  const parts = raw
+    .split(',')
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0 && !isOpaquePluginUuid(part));
+  return parts.length > 0 ? parts.join(', ') : null;
+}
+
 /** Fit / quality / health / size of the best release (null → all "Unknown"). */
 export function releaseSummary(result: RawSearchResult | null): ReleaseSummary {
-  const availability = result?.availability;
-  const health =
-    availability === 'cached' || result?.cached === true
-      ? 'Cached'
-      : availability === 'partially_cached'
-        ? 'Partial'
-        : typeof result?.seeders === 'number'
-          ? `${result.seeders} seeders`
-          : 'Unknown';
-  const size =
-    typeof result?.size === 'number' && result.size > 0
-      ? formatResultSize(result.size)
-      : 'Size unavailable';
+  if (!result) {
+    return {
+      fit: 'Unknown',
+      quality: 'Unknown',
+      health: 'Unknown',
+      size: 'Size unavailable',
+    };
+  }
+
+  const parsed = parseDebridStreamMeta(
+    result.raw_title ?? result.name ?? '',
+    String(result.origin_provider ?? result.provider ?? result.origin_indexer ?? ''),
+  );
+
+  const isInstant =
+    result.availability === 'cached' ||
+    result.cached === true ||
+    result.debrid_cache_state === 'instant' ||
+    parsed.debridCacheState === 'instant';
+
+  const isCloudDownload =
+    !isInstant &&
+    (result.debrid_cache_state === 'download' || parsed.debridCacheState === 'download');
+
+  const resolvedProvider =
+    result.debrid_provider ??
+    normalizeDebridProviderName(
+      result.origin_provider ?? result.originProvider ?? result.provider,
+    ) ??
+    parsed.debridProvider ??
+    (isInstant ? 'TorBox' : null);
+
+  const badgeCode =
+    result.debrid_badge ??
+    formatDebridBadgeCode(
+      resolvedProvider,
+      isInstant ? 'instant' : isCloudDownload ? 'download' : 'unknown',
+    );
+
+  const effectiveSeeders =
+    typeof result.seeders === 'number' ? result.seeders : parsed.extractedSeeders;
+
+  const isFshare = resultSource(result) === 'fshare';
+  const health = isInstant
+    ? badgeCode
+      ? `⚡ ${badgeCode} Instant`
+      : '⚡ Instant'
+    : isFshare
+      ? '⚡ VIP Direct'
+      : isCloudDownload
+        ? `☁️ ${badgeCode ?? 'Debrid'} Cloud`
+        : result.availability === 'partially_cached'
+          ? 'Partial'
+          : typeof effectiveSeeders === 'number'
+            ? `${effectiveSeeders} seeders`
+            : 'Unknown';
+
+  const effectiveSize =
+    typeof result.size === 'number' && result.size > 0
+      ? result.size
+      : (parsed.extractedSizeBytes ?? 0);
+  const size = effectiveSize > 0 ? formatResultSize(effectiveSize) : 'Size unavailable';
+
+  const rawMatchType = result.match_type ?? result.matchType;
+  const indexerLabel =
+    result.extracted_indexer ??
+    parsed.extractedIndexer ??
+    cleanOriginText(result.origin_indexer ?? result.originIndexer ?? result.indexer);
+
+  const fit =
+    typeof rawMatchType === 'string' && rawMatchType.trim()
+      ? humanizeLabel(rawMatchType)
+      : badgeCode && indexerLabel
+        ? `${badgeCode} · ${indexerLabel}`
+        : badgeCode
+          ? badgeCode
+          : indexerLabel
+            ? indexerLabel
+            : 'Direct';
+
+  const baseQuality =
+    result.quality_name ??
+    result.qualityName ??
+    result.quality ??
+    result.resolution ??
+    parsed.structuredTags.find((tag) => tag.category === 'resolution')?.label;
+
+  const extraTags = (result.quality_tags ?? parsed.qualityTags)
+    .filter((tag) => ['DV', 'HDR10+', 'HDR', 'REMUX', 'Atmos', 'VietDub', 'VietSub'].includes(tag))
+    .filter(
+      (tag) =>
+        typeof baseQuality !== 'string' || !baseQuality.toLowerCase().includes(tag.toLowerCase()),
+    )
+    .slice(0, 2);
+
+  const humanizedBase =
+    typeof baseQuality === 'string' && baseQuality.trim() ? humanizeQualityRung(baseQuality) : '';
+  const qualityText = humanizedBase ? humanizeLabel(humanizedBase) : 'Unknown';
+  const quality =
+    extraTags.length > 0 && qualityText !== 'Unknown'
+      ? `${qualityText} · ${extraTags.join(' · ')}`
+      : extraTags.length > 0
+        ? extraTags.join(' · ')
+        : qualityText;
+
   return {
-    fit: humanizeLabel(result?.match_type ?? result?.matchType),
-    quality: humanizeLabel(
-      result?.quality_name ?? result?.qualityName ?? result?.quality ?? result?.resolution,
-    ),
+    fit,
+    quality,
     health,
     size,
   };
@@ -463,23 +637,46 @@ export function normalizeSearchResult(
   kind: NormalizedSearchResult['kind'] = 'movie',
 ): NormalizedSearchResult {
   const source = resultSource(raw);
-  const name = raw.name ?? '';
-  const lower = name.toLowerCase();
+  const rawInputTitle = raw.raw_title ?? raw.name ?? '';
+  const parsed = parseDebridStreamMeta(
+    rawInputTitle,
+    String(raw.origin_provider ?? raw.provider ?? raw.origin_indexer ?? ''),
+  );
+  const name = parsed.cleanTitle || raw.name || '';
+  const lower = rawInputTitle.toLowerCase();
   const downloadRef = raw.download_ref ?? raw.downloadRef;
+  const isCached =
+    raw.cached === true ||
+    raw.availability === 'cached' ||
+    raw.debrid_cache_state === 'instant' ||
+    parsed.debridCacheState === 'instant';
+  const debridProvider =
+    raw.debrid_provider ??
+    normalizeDebridProviderName(raw.origin_provider ?? raw.originProvider ?? raw.provider) ??
+    parsed.debridProvider ??
+    (source === 'debrid' ? 'TorBox' : null);
+  const debridCacheState: DebridCacheState = isCached
+    ? 'instant'
+    : (raw.debrid_cache_state ?? parsed.debridCacheState);
+  const debridBadge = raw.debrid_badge ?? formatDebridBadgeCode(debridProvider, debridCacheState);
+
   return {
     providerId: source,
     source,
     kind,
     name,
-    quality: raw.quality,
+    quality: raw.quality ?? parsed.structuredTags.find((t) => t.category === 'resolution')?.label,
     resolution: raw.resolution,
-    size: raw.size,
+    size: raw.size ?? parsed.extractedSizeBytes ?? undefined,
     score: raw.score,
     downloadRef,
     url: (source === 'torrent' || source === 'debrid') && downloadRef ? undefined : raw.url,
     provider:
       source === 'debrid'
-        ? (raw.origin_provider ?? raw.originProvider ?? raw.provider ?? 'torbox')
+        ? (raw.origin_provider ??
+          raw.originProvider ??
+          raw.provider ??
+          (debridProvider ? debridProvider.toLowerCase() : 'torbox'))
         : source === 'torrent'
           ? (raw.provider ?? 'flasharr')
           : raw.provider,
@@ -488,23 +685,49 @@ export function normalizeSearchResult(
       : raw.url
         ? { method: 'url', value: raw.url }
         : undefined,
-    seeders: raw.seeders,
+    seeders: raw.seeders ?? parsed.extractedSeeders ?? undefined,
     leechers: raw.leechers,
-    indexer: raw.origin_indexer ?? raw.originIndexer ?? raw.indexer,
+    indexer:
+      raw.origin_indexer ??
+      raw.originIndexer ??
+      raw.indexer ??
+      parsed.extractedIndexer ??
+      undefined,
     infoHash: raw.info_hash ?? raw.infoHash,
     fileIdx: raw.file_idx ?? raw.fileIdx,
     sources: raw.sources,
     behaviorHints: raw.behavior_hints ?? raw.behaviorHints,
-    cached: raw.cached,
-    availability: raw.availability ?? (raw.cached === true ? 'cached' : undefined),
-    vietsub: raw.vietsub ?? (lower.includes('vietsub') || lower.includes('.sub.')),
+    cached: isCached ? true : raw.cached,
+    availability: raw.availability ?? (isCached ? 'cached' : undefined),
+    vietsub:
+      raw.vietsub ??
+      (parsed.qualityTags.includes('VietSub') ||
+        lower.includes('vietsub') ||
+        lower.includes('.sub.')),
     vietdub:
-      raw.vietdub ?? (lower.includes('.vie.') || lower.includes('[vie]') || VIE_TAG.test(name)),
-    hdr: raw.hdr ?? (lower.includes('.hdr.') || lower.includes('[hdr]') || HDR_TAG.test(name)),
+      raw.vietdub ??
+      (parsed.qualityTags.includes('VietDub') ||
+        lower.includes('.vie.') ||
+        lower.includes('[vie]') ||
+        VIE_TAG.test(rawInputTitle)),
+    hdr:
+      raw.hdr ??
+      (parsed.qualityTags.includes('HDR') ||
+        parsed.qualityTags.includes('HDR10+') ||
+        lower.includes('.hdr.') ||
+        lower.includes('[hdr]') ||
+        HDR_TAG.test(rawInputTitle)),
     dolbyVision:
       raw.dolby_vision ??
       raw.dolbyVision ??
-      (lower.includes('.dv.') || lower.includes('[dv]') || DV_TAG.test(name)),
+      (parsed.qualityTags.includes('DV') ||
+        lower.includes('.dv.') ||
+        lower.includes('[dv]') ||
+        DV_TAG.test(rawInputTitle)),
+    debridProvider,
+    debridBadge,
+    debridCacheState,
+    qualityTags: raw.quality_tags ?? parsed.qualityTags,
   };
 }
 
@@ -551,22 +774,29 @@ export function downloadUrl(result: NormalizedSearchResult): string | undefined 
 }
 
 function sourceBadge(result: NormalizedSearchResult): ResultBadge {
-  if (result.source === 'debrid') return { text: 'TORBOX', variant: 'source' };
+  if (result.source === 'debrid') {
+    const label = result.debridProvider ? result.debridProvider.toUpperCase() : 'TORBOX';
+    return { text: label, variant: 'source' };
+  }
   if (result.source === 'torrent') return { text: 'TORRENT', variant: 'source' };
   return { text: 'FSHARE', variant: 'source' };
 }
 
-/** One-line provenance, e.g. "torbox · cached · indexer" or "torrent · 12 seed · 3 leech". */
+/** One-line provenance, e.g. "TB+ · cached · indexer" or "torrent · 12 seed · 3 leech". */
 export function resultSourceMeta(result: NormalizedSearchResult): string {
   if (result.source === 'debrid') {
-    const parts = ['torbox'];
-    if (result.cached) parts.push('cached');
-    if (result.provider && result.provider !== 'torbox') parts.push(result.provider);
+    const providerLabel = (result.debridProvider ?? 'TorBox').toLowerCase();
+    const parts = [result.debridBadge ?? providerLabel];
+    if (result.cached) parts.push('instant');
+    if (result.provider && result.provider.toLowerCase() !== providerLabel) {
+      parts.push(result.provider);
+    }
     if (result.indexer) parts.push(result.indexer);
     return parts.join(' · ');
   }
   if (result.source === 'torrent') {
     const parts = [result.provider === 'stremio' ? 'Stremio' : 'torrent'];
+    if (result.debridBadge) parts.push(`${result.debridBadge} cloud`);
     if (result.seeders != null) parts.push(`${result.seeders} seed`);
     if (result.leechers != null) parts.push(`${result.leechers} leech`);
     if (result.indexer) parts.push(result.indexer);
@@ -580,8 +810,14 @@ export function resultSourceMeta(result: NormalizedSearchResult): string {
 /** Badge list for a result card (source, availability, seed/leech, language, HDR/DV, quality). */
 export function resultBadges(result: NormalizedSearchResult): ResultBadge[] {
   const badges: ResultBadge[] = [sourceBadge(result)];
-  if (result.availability === 'cached' || result.cached)
-    badges.push({ text: 'CACHED', variant: 'success' });
+  if (result.availability === 'cached' || result.cached) {
+    badges.push({
+      text: result.debridBadge ? `⚡ ${result.debridBadge}` : 'CACHED',
+      variant: 'success',
+    });
+  } else if (result.debridCacheState === 'download' && result.debridBadge) {
+    badges.push({ text: `☁️ ${result.debridBadge}`, variant: 'default' });
+  }
   if (result.availability === 'partially_cached')
     badges.push({ text: 'PARTIAL', variant: 'warning' });
   if (result.availability === 'unknown') badges.push({ text: 'UNKNOWN', variant: 'default' });
@@ -636,68 +872,213 @@ export function availableSourceTabs(response: {
 }
 
 // ============================================================================
-// v2 Search API Adapter (M9-10f)
+// DebridUI Stream Enrichment for SmartSearchResponseLike
 // ============================================================================
 
 /**
- * Adapter gaps (v2 SearchRowDto → legacy RawSearchResult):
- * - quality: v2 uses CoverageDto (movie/episodes/season_pack), not a quality score.
- *   We map coverage kind to a quality hint; real quality comes from release name parsing.
- * - score/total_score/inspection_score: v2 has no scoring. We set to 0; ranking falls back to name/seeders.
- * - resolution/match_type/quality_name: not in v2. Set to undefined or inferred from name.
- * - download_ref: v2 uses candidate IDs, not download refs. We use the first candidate ID as download_ref.
- * - provider/provider_id/indexer: v2 has sources[] (source IDs), not provider details. We join sources.
- * - info_hash/file_idx/sources: not directly in v2. Set to undefined.
- * - origin_provider/origin_indexer: not in v2. Set to undefined.
- * - behavior_hints: not in v2. Set to undefined.
- * - vietsub/vietdub/hdr/dolby_vision: inferred from name by normalizeSearchResult.
- * - packageSelection/coveredEpisodes: v2 season_pack coverage doesn't list episodes. Set to undefined.
+ * Enrich a RawSearchResult with DebridUI stream parsing (clean single-line filename
+ * with compact Debrid badge prefix when present, extracted size/seeders/indexer,
+ * and structured quality tags) while preserving `raw_title` for detail modals.
  */
+export function enrichRawResultForDisplay(file: RawSearchResult): RawSearchResult {
+  const originalTitle = file.raw_title ?? file.name ?? '';
+  if (!originalTitle) return file;
 
-export function adaptSearchRowToRaw(row: SearchRowDto): RawSearchResult {
+  const meta = parseDebridStreamMeta(
+    originalTitle,
+    String(file.origin_provider ?? file.provider ?? file.origin_indexer ?? ''),
+  );
+
+  const isCached =
+    file.cached === true ||
+    file.availability === 'cached' ||
+    file.debrid_cache_state === 'instant' ||
+    meta.debridCacheState === 'instant';
+
+  const debridProvider =
+    file.debrid_provider ??
+    normalizeDebridProviderName(file.origin_provider ?? file.originProvider ?? file.provider) ??
+    meta.debridProvider ??
+    (isCached && resultSource(file) === 'debrid' ? 'TorBox' : null);
+
+  const cacheState: DebridCacheState = isCached
+    ? 'instant'
+    : (file.debrid_cache_state ?? meta.debridCacheState);
+
+  const badge = file.debrid_badge ?? formatDebridBadgeCode(debridProvider, cacheState);
+  const cleanTitle = meta.cleanTitle || file.name || originalTitle;
+  const decoratedName =
+    badge && !cleanTitle.startsWith(`[${badge}]`) ? `[${badge}] ${cleanTitle}` : cleanTitle;
+
+  return {
+    ...file,
+    raw_title: originalTitle,
+    name: decoratedName,
+    size: file.size ?? meta.extractedSizeBytes ?? undefined,
+    seeders: file.seeders ?? meta.extractedSeeders ?? undefined,
+    cached: isCached ? true : file.cached,
+    availability: file.availability ?? (isCached ? 'cached' : undefined),
+    debrid_provider: debridProvider,
+    debrid_badge: badge,
+    debrid_cache_state: cacheState,
+    extracted_indexer: file.extracted_indexer ?? meta.extractedIndexer,
+    quality_tags: file.quality_tags ?? meta.qualityTags,
+  };
+}
+
+/** Apply `enrichRawResultForDisplay` across all movie groups and TV season/episode groups. */
+export function enrichSmartSearchResponse(
+  response: SmartSearchResponseLike,
+): SmartSearchResponseLike {
+  const groups = response.groups?.map((group) => ({
+    ...group,
+    files: group.files?.map(enrichRawResultForDisplay),
+  }));
+
+  const seasons = response.seasons?.map((season) => ({
+    ...season,
+    packages: season.packages?.map((pkg) => ({
+      ...pkg,
+      result: pkg.result ? enrichRawResultForDisplay(pkg.result) : pkg.result,
+    })),
+    seasonPackages: season.seasonPackages?.map((pkg) => ({
+      ...pkg,
+      result: pkg.result ? enrichRawResultForDisplay(pkg.result) : pkg.result,
+    })),
+    episodes_grouped: season.episodes_grouped?.map((ep) => ({
+      ...ep,
+      files: ep.files?.map(enrichRawResultForDisplay),
+    })),
+    episodesGrouped: season.episodesGrouped?.map((ep) => ({
+      ...ep,
+      files: ep.files?.map(enrichRawResultForDisplay),
+    })),
+  }));
+
+  return {
+    ...response,
+    ...(groups ? { groups } : {}),
+    ...(seasons ? { seasons } : {}),
+  };
+}
+
+// ============================================================================
+// v2 Search API Adapter (M9-10f)
+// ============================================================================
+
+export function adaptSearchRowToRaw(
+  row: SearchRowDto,
+  sourceLabels?: Record<string, string>,
+): RawSearchResult {
   const candidateId = row.candidates[0];
-  const sourcesJoined = row.sources.join(',');
+  const tier = row.verdict?.source_tier ?? '';
+  const hasFshareSource = row.sources.some((s) => {
+    const lower = s.trim().toLowerCase();
+    return lower === 'fshare' || lower.startsWith('fshare-') || lower.startsWith('fshare_');
+  });
+
+  const readableOrigins = row.sources
+    .map((s) => {
+      if (sourceLabels?.[s]) return sourceLabels[s];
+      if (s.toLowerCase().startsWith('fshare')) return 'Fshare';
+      return isOpaquePluginUuid(s) ? 'Tracker' : s;
+    })
+    .filter(Boolean);
+  const originLabel = readableOrigins.length > 0 ? readableOrigins.join(', ') : undefined;
+
+  const meta = parseDebridStreamMeta(row.name, originLabel);
+  const isCachedDebrid =
+    row.cache.kind === 'cached' || tier === 'cached_debrid' || meta.debridCacheState === 'instant';
+
+  const canonicalSource: ResultSource = isCachedDebrid
+    ? 'debrid'
+    : tier === 'fshare_vip' || hasFshareSource
+      ? 'fshare'
+      : 'torrent';
+
+  const debridProviderName: DebridProviderName | null =
+    row.cache.kind === 'cached'
+      ? (normalizeDebridProviderName(row.cache.provider) ?? meta.debridProvider ?? 'TorBox')
+      : (meta.debridProvider ?? (canonicalSource === 'debrid' ? 'TorBox' : null));
+
+  const debridCacheState: DebridCacheState = isCachedDebrid
+    ? 'instant'
+    : meta.debridCacheState === 'download'
+      ? 'download'
+      : row.cache.kind === 'not_cached' && debridProviderName !== null
+        ? 'download'
+        : 'unknown';
+
+  const debridBadge = formatDebridBadgeCode(debridProviderName, debridCacheState);
+
+  const providerSlug =
+    canonicalSource === 'debrid'
+      ? debridProviderName && debridProviderName !== 'TorBox' && debridProviderName !== 'Debrid'
+        ? debridProviderName.toLowerCase()
+        : 'torbox'
+      : canonicalSource === 'fshare'
+        ? 'fshare'
+        : (originLabel ?? meta.extractedIndexer ?? 'torrent');
+
+  const mergedIndexer =
+    canonicalSource === 'fshare'
+      ? undefined
+      : originLabel &&
+          meta.extractedIndexer &&
+          !originLabel.toLowerCase().includes(meta.extractedIndexer.toLowerCase())
+        ? `${originLabel} · ${meta.extractedIndexer}`
+        : (originLabel ?? meta.extractedIndexer ?? undefined);
+
   const verdictQuality = row.verdict?.quality_rung ?? undefined;
+  const metaResolution = meta.structuredTags.find((tag) => tag.category === 'resolution')?.label;
   const fallbackCoverage =
     row.coverage.kind === 'season_pack'
       ? `Season ${row.coverage.season} Pack`
       : row.coverage.kind === 'episodes'
-        ? `S${String(row.coverage.season).padStart(2, '0')} (${row.coverage.episodes.length} ep)`
+        ? row.coverage.episodes.length === 1
+          ? `S${String(row.coverage.season).padStart(2, '0')}E${String(row.coverage.episodes[0]).padStart(2, '0')}`
+          : `S${String(row.coverage.season).padStart(2, '0')} (${row.coverage.episodes.length} ep)`
         : row.quality > 0
           ? `${row.quality}p`
-          : undefined;
-  const totalScore = row.verdict?.total_score ?? 0;
+          : metaResolution;
+  const totalScore = row.verdict?.total_score ?? row.quality ?? 0;
 
   return {
-    name: row.name,
+    name: meta.cleanTitle || row.name,
+    raw_title: row.name,
     url: undefined,
-    size: row.size_bytes ?? undefined,
+    size: row.size_bytes ?? meta.extractedSizeBytes ?? undefined,
     score: totalScore,
     total_score: totalScore,
     quality: verdictQuality ?? fallbackCoverage,
     quality_name: verdictQuality ?? fallbackCoverage,
-    resolution: undefined,
-    match_type: undefined,
-    result_source: sourcesJoined,
-    provider: sourcesJoined,
-    provider_id: sourcesJoined,
-    indexer: undefined,
-    seeders: row.seeders ?? undefined,
+    resolution: metaResolution,
+    match_type: canonicalSource === 'fshare' ? 'exact' : undefined,
+    result_source: canonicalSource,
+    provider: providerSlug,
+    provider_id: canonicalSource,
+    indexer: mergedIndexer,
+    seeders: row.seeders ?? meta.extractedSeeders ?? undefined,
     leechers: undefined,
     info_hash: undefined,
     download_ref: candidateId,
-    origin_provider: undefined,
-    origin_indexer: undefined,
-    cached: row.cache.kind === 'cached',
-    availability: row.cache.kind,
+    origin_provider: canonicalSource === 'debrid' ? providerSlug : undefined,
+    origin_indexer: canonicalSource === 'fshare' ? originLabel : mergedIndexer,
+    cached: isCachedDebrid,
+    availability: isCachedDebrid ? 'cached' : row.cache.kind,
     file_idx: undefined,
     sources: row.sources,
     behavior_hints: undefined,
     inspection_score: totalScore,
-    vietsub: undefined,
-    vietdub: undefined,
-    hdr: undefined,
-    dolby_vision: undefined,
+    vietsub: meta.qualityTags.includes('VietSub') ? true : undefined,
+    vietdub: meta.qualityTags.includes('VietDub') ? true : undefined,
+    hdr: meta.qualityTags.includes('HDR') || meta.qualityTags.includes('HDR10+') ? true : undefined,
+    dolby_vision: meta.qualityTags.includes('DV') ? true : undefined,
+    debrid_provider: debridProviderName,
+    debrid_badge: debridBadge,
+    debrid_cache_state: debridCacheState,
+    extracted_indexer: meta.extractedIndexer,
+    quality_tags: meta.qualityTags,
     packageSelection: undefined,
     coveredEpisodes: undefined,
     verdict: row.verdict,
@@ -705,23 +1086,45 @@ export function adaptSearchRowToRaw(row: SearchRowDto): RawSearchResult {
 }
 
 /**
- * Group v2 SearchRowDto[] by coverage kind into the legacy response shape.
- * This is a stub that returns empty groups; the full implementation would
- * reconstruct seasons/episodes from coverage metadata, but v2 doesn't provide
- * episode-level grouping. The recovery UI will show flat results instead.
+ * Group v2 SearchRowDto[] into the response shape consumed by SmartSearchResults,
+ * tallying per-source counts (`fshare`, `torrent`, `debrid`) so source filter tabs
+ * and provider modals classify every row accurately.
  */
-export function groupSearchRowsToLegacyResponse(rows: SearchRowDto[]): {
+export function groupSearchRowsToLegacyResponse(
+  rows: SearchRowDto[],
+  sourceLabels?: Record<string, string>,
+): {
   seasons: never[];
   groups: Array<{ files: RawSearchResult[] }>;
   total_found: number;
+  sources: Record<string, number>;
 } {
-  const files = rows.map(adaptSearchRowToRaw);
+  const files = rows.map((row) => adaptSearchRowToRaw(row, sourceLabels));
+  const sources: Record<string, number> = {};
+  for (const file of files) {
+    const src = resultSource(file);
+    sources[src] = (sources[src] ?? 0) + 1;
+  }
 
-  // v2 doesn't provide season/episode structure; return flat groups
-  // The recovery UI will show movie-style results instead of TV episode groups
   return {
     seasons: [],
     groups: files.length > 0 ? [{ files }] : [],
     total_found: files.length,
+    sources,
   };
 }
+
+export {
+  classifyDeliveryTier,
+  compactRejectionReason,
+  humanizeQualityRung,
+  humanizeRejectionReason,
+  humanizeTraitLabel,
+  summarizeVerdict,
+  type DeliveryTierInfo,
+  type DeliveryTierKind,
+  type DeliveryTierTone,
+  type ExplainedTrait,
+  type VerdictKind,
+  type VerdictSummary,
+} from './verdictHelpers';

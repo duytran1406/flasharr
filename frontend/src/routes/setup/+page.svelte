@@ -14,6 +14,7 @@
   import SetupProgressTracker, {
     type SetupStep,
   } from '$lib/components/setup/SetupProgressTracker.svelte';
+  import MigrationTab from '$lib/components/settings/tabs/MigrationTab.svelte';
 
   let pressingSwitch = $state<'torbox' | 'tmdb' | 'tvdb' | null>(null);
   let currentStep = $derived(setupStore.currentStep);
@@ -44,7 +45,8 @@
     { id: 1, title: 'Fshare VIP', label: 'AUTH' },
     { id: 2, title: 'Storage', label: 'PATHS' },
     { id: 3, title: 'Providers', label: 'EXTEND' },
-    { id: 4, title: 'Review', label: 'DEPLOY' },
+    { id: 4, title: 'Import & Scan', label: 'MIGRATE' },
+    { id: 5, title: 'Review', label: 'DEPLOY' },
   ];
 
   const linkKindOptions: Array<{ value: LibraryLinkKind; label: string }> = [
@@ -72,6 +74,18 @@
       return;
     }
     await setupStore.loadCurrentConfig();
+    const rawStep = $page.url.searchParams.get('step');
+    if (rawStep !== null && rawStep !== '') {
+      const parsedStep = Number.parseInt(rawStep, 10);
+      if (Number.isInteger(parsedStep) && parsedStep >= 0 && parsedStep < setupStore.totalSteps) {
+        setupStore.goToStep(parsedStep);
+      }
+    } else if (!reconfigure) {
+      setupStore.goToStep(0);
+    }
+    if (reconfigure && ui.showIntro) {
+      ui.finishIntro();
+    }
     ready = true;
     if (ui.showIntro) {
       setTimeout(() => {
@@ -196,14 +210,19 @@
 </svelte:head>
 
 <div class="setup-viewport" class:visible={!ui.showIntro && ready}>
-  <div class="setup-topbar">
-    <SetupProgressTracker {steps} {currentStep} onStepClick={(step) => setupStore.goToStep(step)} />
+  <div class="setup-topbar" class:wide={currentStep === 4}>
+    <SetupProgressTracker
+      {steps}
+      {currentStep}
+      allowJumpAhead={isReconfigure}
+      onStepClick={(step) => setupStore.goToStep(step)}
+    />
     <Button variant="ghost" size="sm" onclick={handleSkipSetup} disabled={isLoading}>
       {isReconfigure ? 'RETURN TO APP' : 'SKIP FOR NOW'}
     </Button>
   </div>
 
-  <div class="setup-panel" aria-live="polite">
+  <div class="setup-panel" class:wide={currentStep === 4} aria-live="polite">
     <div class="panel-halftone" aria-hidden="true"></div>
     {#key currentStep}
       <div class="u042-pane" style="--d: {direction}">
@@ -749,6 +768,49 @@
           <div class="pane-body">
             <div class="pane-header">
               <div class="header-icon">
+                <span class="material-icons" aria-hidden="true">sync_alt</span>
+              </div>
+              <div>
+                <h1>Import &amp; Existing Library Scan</h1>
+                <p>
+                  Optional one-time setup: adopt existing movies &amp; series from disk or import
+                  from legacy Sonarr / Radarr. Skip if starting fresh.
+                </p>
+              </div>
+            </div>
+
+            <div class="migration-step-host">
+              <MigrationTab />
+            </div>
+
+            <div class="action-bar">
+              <Button
+                variant="ghost"
+                icon="arrow_back"
+                onclick={() => setupStore.prevStep()}
+                disabled={isLoading}
+              >
+                Back
+              </Button>
+              <Button
+                variant="secondary"
+                onclick={() => setupStore.nextStep()}
+                disabled={isLoading}
+              >
+                Skip Step
+              </Button>
+              <Button variant="primary" onclick={() => setupStore.nextStep()} disabled={isLoading}>
+                Continue to Review
+                <span class="material-icons" aria-hidden="true">arrow_forward</span>
+              </Button>
+            </div>
+          </div>
+        {/if}
+
+        {#if currentStep === 5}
+          <div class="pane-body">
+            <div class="pane-header">
+              <div class="header-icon">
                 <span class="material-icons" aria-hidden="true">task_alt</span>
               </div>
               <div>
@@ -1278,6 +1340,16 @@
     color: var(--cui-text-secondary);
   }
 
+  .setup-topbar.wide,
+  .setup-panel.wide {
+    width: min(1180px, 95vw);
+  }
+
+  .migration-step-host {
+    flex: 1;
+    min-width: 0;
+  }
+
   .action-bar {
     display: flex;
     flex-wrap: wrap;
@@ -1318,6 +1390,11 @@
     .features-grid,
     .field-row {
       grid-template-columns: 1fr;
+    }
+
+    .setup-topbar.wide,
+    .setup-panel.wide {
+      width: 100%;
     }
 
     .action-bar {

@@ -715,6 +715,7 @@
 
   .hub-card {
     position: relative;
+    min-width: 0;
     background: var(--cui-glass);
     border: 1px solid color-mix(in srgb, var(--cui-primary) 22%, var(--cui-glass-border));
     border-radius: var(--cui-radius-card, 12px);
@@ -763,11 +764,13 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--cui-space-xs);
+    min-width: 0;
   }
 
   .card-icon {
     color: var(--cui-primary);
     font-size: 1.1rem;
+    flex-shrink: 0;
   }
 
   .card-title-row h2 {
@@ -775,6 +778,8 @@
     font: 800 0.76rem/1.2 var(--cui-font-heading);
     letter-spacing: 0.1em;
     color: var(--cui-text-primary);
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .card-body {
@@ -844,8 +849,10 @@
   }
 
   .alert-text {
-    flex: 1;
-    min-width: 180px;
+    flex: 1 1 160px;
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
   }
 
   .compact-list,
@@ -907,9 +914,11 @@
   }
 
   .mono-meta {
-    font: 0.7rem var(--cui-font-mono);
+    font: 0.7rem/1.4 var(--cui-font-mono);
     color: var(--cui-text-tertiary);
     font-variant-numeric: tabular-nums;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .sub-form {
@@ -947,6 +956,8 @@
     align-items: center;
     gap: 2px;
     min-height: 36px;
+    min-width: 0;
+    max-width: 100%;
     padding: 0 0.25rem 0 0.65rem;
     background: var(--cui-surface-1);
     border: 1px solid var(--cui-glass-border);
@@ -963,10 +974,13 @@
   .tag-hash {
     color: var(--cui-primary);
     font-weight: 800;
+    flex-shrink: 0;
   }
 
   .tag-name {
     margin-right: 4px;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .tag-icon-btn {
@@ -1005,24 +1019,40 @@
   .health-msg {
     margin: 0;
     font-size: var(--cui-text-xs);
+    line-height: 1.5;
     color: var(--cui-text-tertiary);
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
 
   .health-ok {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: var(--cui-space-xs);
+    min-width: 0;
     padding: 0.6rem 0.75rem;
     background: color-mix(in srgb, var(--cui-secondary) 8%, var(--cui-surface-2));
     border: 1px solid color-mix(in srgb, var(--cui-secondary) 35%, var(--cui-glass-border));
     border-radius: var(--cui-radius-control, 8px);
     color: var(--cui-secondary);
     font-size: var(--cui-text-xs);
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+
+  .health-ok .material-icons {
+    flex-shrink: 0;
+    font-size: 1.05rem;
+    margin-top: 1px;
   }
 
   .health-item {
-    gap: 4px;
-    padding: 0.5rem 0.7rem;
+    gap: 6px;
+    min-width: 0;
+    max-width: 100%;
+    padding: 0.6rem 0.75rem;
     background: var(--cui-surface-1);
     border: 1px solid var(--cui-glass-border);
     border-radius: var(--cui-radius-control, 8px);
@@ -1039,8 +1069,11 @@
   }
 
   .health-source {
-    font: 0.7rem var(--cui-font-mono);
+    font: 0.7rem/1.35 var(--cui-font-mono);
     color: var(--cui-text-secondary);
+    min-width: 0;
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
 
   .health-msg {

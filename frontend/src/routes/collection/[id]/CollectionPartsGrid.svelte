@@ -62,7 +62,7 @@
   }
 
   let sortedParts = $derived.by(() => {
-    return [...parts].sort(
+    return parts.toSorted(
       (a, b) => new Date(a.release_date || 0).getTime() - new Date(b.release_date || 0).getTime(),
     );
   });

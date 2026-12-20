@@ -459,523 +459,678 @@
       scanningDisk = false;
     }
   }
+  type MigrationFocus = 'all' | 'arr' | 'disk';
+  let workflowFocus = $state<MigrationFocus>('all');
+
+  function handleScanScopeKeydown(event: KeyboardEvent): void {
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) {
+      return;
+    }
+    event.preventDefault();
+    const curIdx = DISK_SCAN_SCOPE_OPTIONS.findIndex((o) => o.value === scanScope);
+    const safeIdx = curIdx >= 0 ? curIdx : 0;
+    const nextIdx =
+      event.key === 'Home'
+        ? 0
+        : event.key === 'End'
+          ? DISK_SCAN_SCOPE_OPTIONS.length - 1
+          : event.key === 'ArrowLeft' || event.key === 'ArrowUp'
+            ? (safeIdx - 1 + DISK_SCAN_SCOPE_OPTIONS.length) % DISK_SCAN_SCOPE_OPTIONS.length
+            : (safeIdx + 1) % DISK_SCAN_SCOPE_OPTIONS.length;
+    const nextScope = DISK_SCAN_SCOPE_OPTIONS[nextIdx]!.value;
+    scanScope = nextScope;
+    scanError = '';
+    queueMicrotask(() => {
+      document.getElementById(`disk-scan-scope-radio-${nextScope}`)?.focus();
+    });
+  }
 </script>
 
-<div class="migration-grid">
-  <!-- Card 1: 1-Click Import from Legacy Sonarr / Radarr -->
-  <article class="bento-card migration-card" aria-labelledby="arr-migration-heading">
-    <div class="bento-head cyan-accent">
-      <span class="material-icons" aria-hidden="true">sync_alt</span>
-      <h2 id="arr-migration-heading">1-CLICK IMPORT FROM LEGACY SONARR / RADARR</h2>
-    </div>
+<div class="migration-workspace">
+  <div class="migration-focus-bar" role="group" aria-label="Filter migration workflow view">
+    <button
+      type="button"
+      class="focus-pill"
+      class:active={workflowFocus === 'all'}
+      aria-pressed={workflowFocus === 'all'}
+      onclick={() => (workflowFocus = 'all')}
+    >
+      Side-by-Side
+    </button>
+    <button
+      type="button"
+      class="focus-pill"
+      class:active={workflowFocus === 'arr'}
+      aria-pressed={workflowFocus === 'arr'}
+      onclick={() => (workflowFocus = 'arr')}
+    >
+      1 · Import from Sonarr / Radarr
+    </button>
+    <button
+      type="button"
+      class="focus-pill"
+      class:active={workflowFocus === 'disk'}
+      aria-pressed={workflowFocus === 'disk'}
+      onclick={() => (workflowFocus = 'disk')}
+    >
+      2 · Adopt Existing Disk Folders
+    </button>
+  </div>
 
-    <div class="card-hero">
-      <div class="hero-halftone" aria-hidden="true"></div>
-      <p class="hero-copy">
-        Import root folders, quality profiles, tags, monitored catalog titles, and existing on-disk
-        media links from a Sonarr v3/v4 or Radarr v3/v5 server directly into Flasharr's embedded
-        library.
-      </p>
-    </div>
-
-    <div class="card-body">
-      <!-- Source Kind Selector (Lucian #015 spring-sliding radio cards) -->
-      <div class="field-group">
-        <span class="field-label" id="arr-kind-label">
-          <span class="material-icons" aria-hidden="true">dns</span>SOURCE APPLICATION
-        </span>
-        <MigrationSourceKindRadio
-          options={ARR_KIND_OPTIONS}
-          value={arrKind}
-          disabled={previewing || executing}
-          labelId="arr-kind-label"
-          onSelect={selectArrKind}
-        />
-      </div>
-
-      <!-- Connection Inputs -->
-      <div class="two-col-fields">
-        <label class="field-group" for="arr-migrate-url">
-          <span class="field-label">
-            <span class="material-icons" aria-hidden="true">lan</span>BASE URL
-          </span>
-          <input
-            id="arr-migrate-url"
-            class="mono-input"
-            type="url"
-            bind:value={arrUrl}
-            placeholder={urlPlaceholder}
-            autocomplete="off"
-            spellcheck="false"
-            disabled={previewing || executing}
-            aria-invalid={!!arrError}
-          />
-        </label>
-
-        <div class="field-group">
-          <label class="field-label" for="arr-migrate-apikey">
-            <span class="material-icons" aria-hidden="true">vpn_key</span>API KEY
-          </label>
-          <div class="secret-input-wrap">
-            <input
-              id="arr-migrate-apikey"
-              class="mono-input secret-input"
-              type={revealApiKey ? 'text' : 'password'}
-              bind:value={arrApiKey}
-              placeholder="32-character API key"
-              autocomplete="off"
-              spellcheck="false"
-              disabled={previewing || executing}
-              aria-invalid={!!arrError}
-            />
-            <button
-              type="button"
-              class="icon-btn"
-              aria-label={revealApiKey ? 'Hide API key' : 'Show API key'}
-              title={revealApiKey ? 'Hide API key' : 'Show API key'}
-              disabled={previewing || executing}
-              onclick={() => {
-                revealApiKey = !revealApiKey;
-              }}
-            >
-              <span class="material-icons" aria-hidden="true">
-                {revealApiKey ? 'visibility_off' : 'visibility'}
-              </span>
-            </button>
-          </div>
+  <div class="migration-grid" class:single-focus={workflowFocus !== 'all'}>
+    <!-- Card 1: 1-Click Import from Legacy Sonarr / Radarr -->
+    {#if workflowFocus === 'all' || workflowFocus === 'arr'}
+      <article class="bento-card migration-card" aria-labelledby="arr-migration-heading">
+        <div class="bento-head cyan-accent">
+          <span class="material-icons" aria-hidden="true">sync_alt</span>
+          <h2 id="arr-migration-heading">1-CLICK IMPORT FROM LEGACY SONARR / RADARR</h2>
         </div>
-      </div>
 
-      <!-- Monitored Only Toggle (Lucian #433 animated stroke-draw checkbox) -->
-      <label class="toggle-row u433-row" for="arr-monitored-only">
-        <input
-          id="arr-monitored-only"
-          class="u433-in"
-          type="checkbox"
-          bind:checked={monitoredOnly}
-          disabled={previewing || executing}
-        />
-        <span class="u433-cb" aria-hidden="true">
-          <svg viewBox="0 0 24 24"><path d="m5.5 12.5 4 4 9-9.5" /></svg>
-        </span>
-        <span class="toggle-copy">
-          <span class="toggle-title">Import monitored titles only</span>
-          <span class="toggle-hint">
-            Skip unmonitored movies or series from the remote {activeKindMeta.label} catalog.
-          </span>
-        </span>
-      </label>
+        <div class="card-hero">
+          <div class="hero-halftone" aria-hidden="true"></div>
+          <p class="hero-copy">
+            Import root folders, quality profiles, tags, monitored catalog titles, and existing
+            on-disk media links from a Sonarr v3/v4 or Radarr v3/v5 server directly into Flasharr's
+            embedded library.
+          </p>
+        </div>
 
-      <!-- Container Path Mappings Editor -->
-      <div class="mappings-box">
-        <div class="mappings-header">
-          <div class="mappings-heading-copy">
-            <span class="field-label">
-              <span class="material-icons" aria-hidden="true">alt_route</span>CONTAINER PATH
-              MAPPINGS
+        <div class="card-body">
+          <!-- Source Kind Selector (Lucian #015 spring-sliding radio cards) -->
+          <div class="field-group">
+            <span class="field-label" id="arr-kind-label">
+              <span class="material-icons" aria-hidden="true">dns</span>SOURCE APPLICATION
             </span>
-            <p class="field-hint">
-              Optional prefix rewrites when the remote server mounts media at a different path than
-              Flasharr (for example <code>{activeKindMeta.exampleFrom}</code> to
-              <code>{activeKindMeta.exampleTo}</code>).
-            </p>
-          </div>
-          <div class="mappings-add-wrap">
-            <Button
-              variant="ghost"
-              size="sm"
-              icon="add"
+            <MigrationSourceKindRadio
+              options={ARR_KIND_OPTIONS}
+              value={arrKind}
               disabled={previewing || executing}
-              onclick={() => addPathMappingRow()}
+              labelId="arr-kind-label"
+              onSelect={selectArrKind}
+            />
+          </div>
+
+          <!-- Connection Inputs -->
+          <div class="two-col-fields">
+            <label class="field-group" for="arr-migrate-url">
+              <span class="field-label">
+                <span class="material-icons" aria-hidden="true">lan</span>BASE URL
+              </span>
+              <input
+                id="arr-migrate-url"
+                class="mono-input"
+                type="url"
+                bind:value={arrUrl}
+                placeholder={urlPlaceholder}
+                autocomplete="off"
+                spellcheck="false"
+                disabled={previewing || executing}
+                aria-invalid={!!arrError}
+              />
+            </label>
+
+            <div class="field-group">
+              <label class="field-label" for="arr-migrate-apikey">
+                <span class="material-icons" aria-hidden="true">vpn_key</span>API KEY
+              </label>
+              <div class="secret-input-wrap">
+                <input
+                  id="arr-migrate-apikey"
+                  class="mono-input secret-input"
+                  type={revealApiKey ? 'text' : 'password'}
+                  bind:value={arrApiKey}
+                  placeholder="32-character API key"
+                  autocomplete="off"
+                  spellcheck="false"
+                  disabled={previewing || executing}
+                  aria-invalid={!!arrError}
+                />
+                <button
+                  type="button"
+                  class="icon-btn"
+                  aria-label={revealApiKey ? 'Hide API key' : 'Show API key'}
+                  title={revealApiKey ? 'Hide API key' : 'Show API key'}
+                  disabled={previewing || executing}
+                  onclick={() => {
+                    revealApiKey = !revealApiKey;
+                  }}
+                >
+                  <span class="material-icons" aria-hidden="true">
+                    {revealApiKey ? 'visibility_off' : 'visibility'}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Monitored Only Toggle (Lucian #433 animated stroke-draw checkbox) -->
+          <label class="toggle-row u433-row" for="arr-monitored-only">
+            <input
+              id="arr-monitored-only"
+              class="u433-in"
+              type="checkbox"
+              bind:checked={monitoredOnly}
+              disabled={previewing || executing}
+            />
+            <span class="u433-cb" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="m5.5 12.5 4 4 9-9.5" /></svg>
+            </span>
+            <span class="toggle-copy">
+              <span class="toggle-title">Import monitored titles only</span>
+              <span class="toggle-hint">
+                Skip unmonitored movies or series from the remote {activeKindMeta.label} catalog.
+              </span>
+            </span>
+          </label>
+
+          <!-- Container Path Mappings Editor (Collapsed until needed) -->
+          <details
+            class="mappings-box mappings-disclosure"
+            open={pathMappings.some((r) => r.from.trim() !== '' || r.to.trim() !== '')}
+          >
+            <summary class="mappings-summary">
+              <span class="field-label">
+                <span class="material-icons" aria-hidden="true">alt_route</span>CONTAINER PATH
+                MAPPINGS
+              </span>
+              <small>Optional remote → local mount prefix rewrites</small>
+            </summary>
+            <div class="mappings-inner">
+              <div class="mappings-header">
+                <div class="mappings-heading-copy">
+                  <p class="field-hint">
+                    Optional prefix rewrites when the remote server mounts media at a different path
+                    than Flasharr (for example <code>{activeKindMeta.exampleFrom}</code> to
+                    <code>{activeKindMeta.exampleTo}</code>).
+                  </p>
+                </div>
+                <div class="mappings-add-wrap">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    icon="add"
+                    disabled={previewing || executing}
+                    onclick={() => addPathMappingRow()}
+                  >
+                    Add Row
+                  </Button>
+                </div>
+              </div>
+
+              <div class="mapping-rows">
+                {#each pathMappings as row, index (row.id)}
+                  <div class="mapping-row">
+                    <label class="sr-only" for={`map-from-${row.id}`}>
+                      Remote path {index + 1}
+                    </label>
+                    <input
+                      id={`map-from-${row.id}`}
+                      class="mono-input"
+                      type="text"
+                      bind:value={row.from}
+                      placeholder={`Remote (${activeKindMeta.exampleFrom})`}
+                      spellcheck="false"
+                      disabled={previewing || executing}
+                    />
+                    <span class="mapping-arrow material-icons" aria-hidden="true">east</span>
+                    <label class="sr-only" for={`map-to-${row.id}`}>
+                      Local Flasharr path {index + 1}
+                    </label>
+                    <input
+                      id={`map-to-${row.id}`}
+                      class="mono-input"
+                      type="text"
+                      bind:value={row.to}
+                      placeholder={`Local (${activeKindMeta.exampleTo})`}
+                      spellcheck="false"
+                      disabled={previewing || executing}
+                    />
+                    <button
+                      type="button"
+                      class="icon-btn remove-row-btn"
+                      aria-label={`Remove path mapping row ${index + 1}`}
+                      title="Remove path mapping row"
+                      disabled={previewing || executing}
+                      onclick={() => removePathMappingRow(row.id)}
+                    >
+                      <span class="material-icons" aria-hidden="true">close</span>
+                    </button>
+                  </div>
+                {/each}
+              </div>
+            </div>
+          </details>
+
+          <!-- Inline Error Alert -->
+          {#if arrError}
+            <div class="status-banner error-banner" role="alert">
+              <span class="material-icons" aria-hidden="true">error_outline</span>
+              <p>{arrError}</p>
+            </div>
+          {/if}
+
+          <!-- Step 1 Preview Telemetry -->
+          {#if previewResult}
+            <section class="telemetry-panel" aria-label="Migration preview summary">
+              <div class="telemetry-header">
+                <div class="verified-server">
+                  <Badge variant="primary" noDot={false}>VERIFIED</Badge>
+                  <strong class="server-name">{previewResult.app_name}</strong>
+                  <span class="server-version">v{previewResult.version}</span>
+                </div>
+                <span class="step-tag">DRY-RUN SNAPSHOT</span>
+              </div>
+
+              <div class="metrics-grid">
+                <div class="metric-cell">
+                  <small>TITLES</small>
+                  <b>{previewResult.titles_count}</b>
+                </div>
+                <div class="metric-cell">
+                  <small>MONITORED</small>
+                  <b>{previewResult.monitored_count}</b>
+                </div>
+                <div class="metric-cell">
+                  <small>EPISODES</small>
+                  <b>{previewResult.episodes_count}</b>
+                </div>
+                <div class="metric-cell">
+                  <small>ON-DISK FILES</small>
+                  <b>{previewResult.files_count}</b>
+                </div>
+                <div class="metric-cell">
+                  <small>PROFILES</small>
+                  <b>{previewResult.quality_profiles}</b>
+                </div>
+                <div class="metric-cell">
+                  <small>TAGS</small>
+                  <b>{previewResult.tags}</b>
+                </div>
+              </div>
+
+              <div class="roots-list">
+                <span class="roots-caption">
+                  REMOTE ROOT FOLDERS ({previewResult.root_folders.length})
+                </span>
+                {#if previewResult.root_folders.length === 0}
+                  <p class="field-hint">No root folders configured on remote server.</p>
+                {:else}
+                  <div class="root-chips">
+                    {#each previewResult.root_folders as rootPath (rootPath)}
+                      <button
+                        type="button"
+                        class="root-chip"
+                        title="Click to prefill remote path mapping"
+                        disabled={previewing || executing}
+                        onclick={() => addPathMappingRow(rootPath)}
+                      >
+                        <span class="material-icons" aria-hidden="true">folder</span>
+                        <code>{rootPath}</code>
+                        <span class="chip-action">+ map</span>
+                      </button>
+                    {/each}
+                  </div>
+                {/if}
+              </div>
+            </section>
+          {/if}
+
+          <!-- Step 2 Execution Completion Telemetry -->
+          {#if executeResult}
+            <section
+              class="telemetry-panel success-panel"
+              aria-label="Migration completion telemetry"
             >
-              Add Row
+              <div class="telemetry-header">
+                <div class="verified-server">
+                  <Badge variant="success" noDot={false}>IMPORTED</Badge>
+                  <strong class="server-name">Embedded Library Updated</strong>
+                </div>
+                <span class="step-tag success-tag">COMMITTED</span>
+              </div>
+
+              <div class="metrics-grid">
+                <div class="metric-cell">
+                  <small>ROOT FOLDERS</small>
+                  <b>{executeResult.root_folders_imported}</b>
+                </div>
+                <div class="metric-cell">
+                  <small>PROFILES</small>
+                  <b>{executeResult.profiles_imported}</b>
+                </div>
+                <div class="metric-cell">
+                  <small>MOVIES</small>
+                  <b>{executeResult.movies_imported}</b>
+                </div>
+                <div class="metric-cell">
+                  <small>SERIES</small>
+                  <b>{executeResult.series_imported}</b>
+                </div>
+                <div class="metric-cell">
+                  <small>EPISODES</small>
+                  <b>{executeResult.episodes_imported}</b>
+                </div>
+                <div class="metric-cell">
+                  <small>FILES LINKED</small>
+                  <b>{executeResult.files_linked}</b>
+                </div>
+                <div class="metric-cell">
+                  <small>WANTED QUEUED</small>
+                  <b>{executeResult.wanted_queued}</b>
+                </div>
+              </div>
+            </section>
+          {/if}
+
+          <!-- Workflow Actions -->
+          <div class="workflow-actions">
+            <Button
+              variant="secondary"
+              icon="travel_explore"
+              loading={previewing}
+              disabled={previewing || executing}
+              onclick={() => void handlePreviewMigration()}
+            >
+              Preview Migration
+            </Button>
+
+            <Button
+              variant="primary"
+              accent="var(--cui-primary)"
+              icon="download_done"
+              loading={executing}
+              disabled={previewing || executing}
+              onclick={() => void handleExecuteMigration()}
+            >
+              Import into Flasharr Embedded Library
             </Button>
           </div>
         </div>
+      </article>
+    {/if}
 
-        <div class="mapping-rows">
-          {#each pathMappings as row, index (row.id)}
-            <div class="mapping-row">
-              <label class="sr-only" for={`map-from-${row.id}`}>
-                Remote path {index + 1}
-              </label>
-              <input
-                id={`map-from-${row.id}`}
-                class="mono-input"
-                type="text"
-                bind:value={row.from}
-                placeholder={`Remote (${activeKindMeta.exampleFrom})`}
-                spellcheck="false"
-                disabled={previewing || executing}
-              />
-              <span class="mapping-arrow material-icons" aria-hidden="true">east</span>
-              <label class="sr-only" for={`map-to-${row.id}`}>
-                Local Flasharr path {index + 1}
-              </label>
-              <input
-                id={`map-to-${row.id}`}
-                class="mono-input"
-                type="text"
-                bind:value={row.to}
-                placeholder={`Local (${activeKindMeta.exampleTo})`}
-                spellcheck="false"
-                disabled={previewing || executing}
-              />
-              <button
-                type="button"
-                class="icon-btn remove-row-btn"
-                aria-label={`Remove path mapping row ${index + 1}`}
-                title="Remove path mapping row"
-                disabled={previewing || executing}
-                onclick={() => removePathMappingRow(row.id)}
-              >
-                <span class="material-icons" aria-hidden="true">close</span>
-              </button>
-            </div>
-          {/each}
+    <!-- Card 2: Existing-Disk Media Folder Adoption -->
+    {#if workflowFocus === 'all' || workflowFocus === 'disk'}
+      <article class="bento-card migration-card" aria-labelledby="disk-adoption-heading">
+        <div class="bento-head cyan-accent">
+          <span class="material-icons" aria-hidden="true">radar</span>
+          <h2 id="disk-adoption-heading">EXISTING-DISK MEDIA FOLDER ADOPTION</h2>
         </div>
-      </div>
 
-      <!-- Inline Error Alert -->
-      {#if arrError}
-        <div class="status-banner error-banner" role="alert">
-          <span class="material-icons" aria-hidden="true">error_outline</span>
-          <p>{arrError}</p>
+        <div class="card-hero">
+          <div class="hero-halftone accent-halftone" aria-hidden="true"></div>
+          <p class="hero-copy">
+            Walk existing movie and TV folders on disk, verify MKV/MP4 stream headers with
+            Flasharr's built-in container probe, link <code>.vi</code> and <code>.en</code> sidecar subtitles,
+            and adopt titles idempotently without moving or duplicating files.
+          </p>
         </div>
-      {/if}
 
-      <!-- Step 1 Preview Telemetry -->
-      {#if previewResult}
-        <section class="telemetry-panel" aria-label="Migration preview summary">
-          <div class="telemetry-header">
-            <div class="verified-server">
-              <Badge variant="primary" noDot={false}>VERIFIED</Badge>
-              <strong class="server-name">{previewResult.app_name}</strong>
-              <span class="server-version">v{previewResult.version}</span>
-            </div>
-            <span class="step-tag">DRY-RUN SNAPSHOT</span>
-          </div>
-
-          <div class="metrics-grid">
-            <div class="metric-cell">
-              <small>TITLES</small>
-              <b>{previewResult.titles_count}</b>
-            </div>
-            <div class="metric-cell">
-              <small>MONITORED</small>
-              <b>{previewResult.monitored_count}</b>
-            </div>
-            <div class="metric-cell">
-              <small>EPISODES</small>
-              <b>{previewResult.episodes_count}</b>
-            </div>
-            <div class="metric-cell">
-              <small>ON-DISK FILES</small>
-              <b>{previewResult.files_count}</b>
-            </div>
-            <div class="metric-cell">
-              <small>PROFILES</small>
-              <b>{previewResult.quality_profiles}</b>
-            </div>
-            <div class="metric-cell">
-              <small>TAGS</small>
-              <b>{previewResult.tags}</b>
-            </div>
-          </div>
-
-          <div class="roots-list">
-            <span class="roots-caption">
-              REMOTE ROOT FOLDERS ({previewResult.root_folders.length})
+        <div class="card-body">
+          <!-- Scope Selector -->
+          <div class="field-group">
+            <span class="field-label" id="disk-scope-label">
+              <span class="material-icons" aria-hidden="true">filter_center_focus</span>SCAN SCOPE
             </span>
-            {#if previewResult.root_folders.length === 0}
-              <p class="field-hint">No root folders configured on remote server.</p>
-            {:else}
-              <div class="root-chips">
-                {#each previewResult.root_folders as rootPath (rootPath)}
+            <div
+              class="segmented-grid scope-grid"
+              role="radiogroup"
+              aria-labelledby="disk-scope-label"
+            >
+              {#each DISK_SCAN_SCOPE_OPTIONS as option (option.value)}
+                {@const selected = scanScope === option.value}
+                <button
+                  id={`disk-scan-scope-radio-${option.value}`}
+                  type="button"
+                  class="segment-btn scope-btn"
+                  class:selected
+                  role="radio"
+                  aria-checked={selected}
+                  tabindex={selected ? 0 : -1}
+                  disabled={scanningDisk}
+                  onclick={() => {
+                    scanScope = option.value;
+                    scanError = '';
+                  }}
+                  onkeydown={handleScanScopeKeydown}
+                >
+                  <span class="scope-head">
+                    <span class="material-icons" aria-hidden="true">{option.icon}</span>
+                    <b>{option.label}</b>
+                  </span>
+                  <span class="scope-summary">{option.summary}</span>
+                </button>
+              {/each}
+            </div>
+          </div>
+
+          <!-- Optional Custom Folder Path Override -->
+          <label class="field-group" for="disk-scan-override">
+            <span class="field-label">
+              <span class="material-icons" aria-hidden="true">folder_special</span>CUSTOM FOLDER
+              PATH OVERRIDE (OPTIONAL)
+            </span>
+            <input
+              id="disk-scan-override"
+              class="mono-input"
+              type="text"
+              bind:value={scanPathOverride}
+              placeholder="/data/media/movies"
+              autocomplete="off"
+              spellcheck="false"
+              disabled={scanningDisk}
+              aria-invalid={!!scanError}
+            />
+            <span class="field-hint">
+              Leave empty to scan all configured root folders matching the selected scope. Choose
+              Movies Only or Series Only when scanning an unregistered directory path.
+            </span>
+          </label>
+
+          <!-- Inline Error Alert -->
+          {#if scanError}
+            <div class="status-banner error-banner" role="alert">
+              <span class="material-icons" aria-hidden="true">error_outline</span>
+              <p>{scanError}</p>
+            </div>
+          {/if}
+
+          <!-- Disk Scan Telemetry & Unmatched Diagnostics -->
+          {#if scanResult}
+            <section class="telemetry-panel success-panel" aria-label="Disk adoption summary">
+              <div class="telemetry-header">
+                <div class="verified-server">
+                  <Badge variant="success" noDot={false}>SCAN COMPLETE</Badge>
+                  <strong class="server-name">Catalog &amp; Sidecars Synchronized</strong>
+                </div>
+                <span class="step-tag success-tag">IDEMPOTENT</span>
+              </div>
+
+              <div class="metrics-grid">
+                <div class="metric-cell">
+                  <small>ADOPTED MOVIES</small>
+                  <b>{scanResult.movies_adopted}</b>
+                </div>
+                <div class="metric-cell">
+                  <small>ADOPTED SERIES</small>
+                  <b>{scanResult.series_adopted}</b>
+                </div>
+                <div class="metric-cell">
+                  <small>EPISODES LINKED</small>
+                  <b>{scanResult.episodes_linked}</b>
+                </div>
+                <div class="metric-cell">
+                  <small>ADOPTED FILES</small>
+                  <b>{scanResult.files_adopted}</b>
+                </div>
+                <div class="metric-cell">
+                  <small>.VI / .EN SUBTITLES</small>
+                  <b>{scanResult.subtitles_linked}</b>
+                </div>
+                <div class="metric-cell">
+                  <small>SKIPPED EXISTING</small>
+                  <b>{scanResult.skipped_existing}</b>
+                </div>
+              </div>
+
+              <!-- Expandable Unmatched File Diagnostics -->
+              <div class="unmatched-section">
+                {#if scanResult.unmatched_files.length === 0}
+                  <p class="unmatched-clean">
+                    <span class="material-icons" aria-hidden="true">verified</span>
+                    0 unmatched files. Every candidate video file on disk resolved cleanly.
+                  </p>
+                {:else}
                   <button
                     type="button"
-                    class="root-chip"
-                    title="Click to prefill remote path mapping"
-                    disabled={previewing || executing}
-                    onclick={() => addPathMappingRow(rootPath)}
+                    class="unmatched-toggle"
+                    aria-expanded={unmatchedExpanded}
+                    aria-controls="unmatched-diagnostics-list"
+                    onclick={() => {
+                      unmatchedExpanded = !unmatchedExpanded;
+                    }}
                   >
-                    <span class="material-icons" aria-hidden="true">folder</span>
-                    <code>{rootPath}</code>
-                    <span class="chip-action">+ map</span>
+                    <span class="unmatched-toggle-label">
+                      <span class="material-icons" aria-hidden="true">troubleshoot</span>
+                      <span>Unmatched file diagnostics ({scanResult.unmatched_files.length})</span>
+                    </span>
+                    <span
+                      class="material-icons chevron"
+                      class:open={unmatchedExpanded}
+                      aria-hidden="true"
+                    >
+                      expand_more
+                    </span>
                   </button>
-                {/each}
+
+                  {#if unmatchedExpanded}
+                    <ul id="unmatched-diagnostics-list" class="unmatched-list">
+                      {#each scanResult.unmatched_files as item (item.path)}
+                        <li class="unmatched-item">
+                          <div class="unmatched-top">
+                            <Badge variant="warning" size="xs">{item.kind}</Badge>
+                            {#if item.parsed_title}
+                              <span class="parsed-guess">
+                                Parsed: {item.parsed_title}{item.parsed_year
+                                  ? ` (${item.parsed_year})`
+                                  : ''}
+                              </span>
+                            {/if}
+                          </div>
+                          <code class="unmatched-path">{item.path}</code>
+                          <p class="unmatched-reason">{item.reason}</p>
+                        </li>
+                      {/each}
+                    </ul>
+                  {/if}
+                {/if}
               </div>
-            {/if}
-          </div>
-        </section>
-      {/if}
+            </section>
+          {/if}
 
-      <!-- Step 2 Execution Completion Telemetry -->
-      {#if executeResult}
-        <section class="telemetry-panel success-panel" aria-label="Migration completion telemetry">
-          <div class="telemetry-header">
-            <div class="verified-server">
-              <Badge variant="success" noDot={false}>IMPORTED</Badge>
-              <strong class="server-name">Embedded Library Updated</strong>
-            </div>
-            <span class="step-tag success-tag">COMMITTED</span>
-          </div>
-
-          <div class="metrics-grid">
-            <div class="metric-cell">
-              <small>ROOT FOLDERS</small>
-              <b>{executeResult.root_folders_imported}</b>
-            </div>
-            <div class="metric-cell">
-              <small>PROFILES</small>
-              <b>{executeResult.profiles_imported}</b>
-            </div>
-            <div class="metric-cell">
-              <small>MOVIES</small>
-              <b>{executeResult.movies_imported}</b>
-            </div>
-            <div class="metric-cell">
-              <small>SERIES</small>
-              <b>{executeResult.series_imported}</b>
-            </div>
-            <div class="metric-cell">
-              <small>EPISODES</small>
-              <b>{executeResult.episodes_imported}</b>
-            </div>
-            <div class="metric-cell">
-              <small>FILES LINKED</small>
-              <b>{executeResult.files_linked}</b>
-            </div>
-            <div class="metric-cell">
-              <small>WANTED QUEUED</small>
-              <b>{executeResult.wanted_queued}</b>
-            </div>
-          </div>
-        </section>
-      {/if}
-
-      <!-- Workflow Actions -->
-      <div class="workflow-actions">
-        <Button
-          variant="secondary"
-          icon="travel_explore"
-          loading={previewing}
-          disabled={previewing || executing}
-          onclick={() => void handlePreviewMigration()}
-        >
-          Preview Migration
-        </Button>
-
-        <Button
-          variant="primary"
-          accent="var(--cui-primary)"
-          icon="download_done"
-          loading={executing}
-          disabled={previewing || executing}
-          onclick={() => void handleExecuteMigration()}
-        >
-          Import into Flasharr Embedded Library
-        </Button>
-      </div>
-    </div>
-  </article>
-
-  <!-- Card 2: Existing-Disk Media Folder Adoption -->
-  <article class="bento-card migration-card" aria-labelledby="disk-adoption-heading">
-    <div class="bento-head cyan-accent">
-      <span class="material-icons" aria-hidden="true">radar</span>
-      <h2 id="disk-adoption-heading">EXISTING-DISK MEDIA FOLDER ADOPTION</h2>
-    </div>
-
-    <div class="card-hero">
-      <div class="hero-halftone accent-halftone" aria-hidden="true"></div>
-      <p class="hero-copy">
-        Walk existing movie and TV folders on disk, verify MKV/MP4 stream headers with Flasharr's
-        built-in container probe, link <code>.vi</code> and <code>.en</code> sidecar subtitles, and adopt
-        titles idempotently without moving or duplicating files.
-      </p>
-    </div>
-
-    <div class="card-body">
-      <!-- Scope Selector -->
-      <div class="field-group">
-        <span class="field-label" id="disk-scope-label">
-          <span class="material-icons" aria-hidden="true">filter_center_focus</span>SCAN SCOPE
-        </span>
-        <div class="segmented-grid scope-grid" role="radiogroup" aria-labelledby="disk-scope-label">
-          {#each DISK_SCAN_SCOPE_OPTIONS as option (option.value)}
-            {@const selected = scanScope === option.value}
-            <button
-              type="button"
-              class="segment-btn scope-btn"
-              class:selected
-              role="radio"
-              aria-checked={selected}
+          <!-- Scan Action -->
+          <div class="workflow-actions single-action">
+            <Button
+              variant="primary"
+              accent="var(--cui-primary)"
+              icon="document_scanner"
+              width="100%"
+              loading={scanningDisk}
               disabled={scanningDisk}
-              onclick={() => {
-                scanScope = option.value;
-                scanError = '';
-              }}
+              onclick={() => void handleDiskScan()}
             >
-              <span class="scope-head">
-                <span class="material-icons" aria-hidden="true">{option.icon}</span>
-                <b>{option.label}</b>
-              </span>
-              <span class="scope-summary">{option.summary}</span>
-            </button>
-          {/each}
+              Scan &amp; Adopt Existing Media
+            </Button>
+          </div>
         </div>
-      </div>
-
-      <!-- Optional Custom Folder Path Override -->
-      <label class="field-group" for="disk-scan-override">
-        <span class="field-label">
-          <span class="material-icons" aria-hidden="true">folder_special</span>CUSTOM FOLDER PATH
-          OVERRIDE (OPTIONAL)
-        </span>
-        <input
-          id="disk-scan-override"
-          class="mono-input"
-          type="text"
-          bind:value={scanPathOverride}
-          placeholder="/data/media/movies"
-          autocomplete="off"
-          spellcheck="false"
-          disabled={scanningDisk}
-          aria-invalid={!!scanError}
-        />
-        <span class="field-hint">
-          Leave empty to scan all configured root folders matching the selected scope. Choose Movies
-          Only or Series Only when scanning an unregistered directory path.
-        </span>
-      </label>
-
-      <!-- Inline Error Alert -->
-      {#if scanError}
-        <div class="status-banner error-banner" role="alert">
-          <span class="material-icons" aria-hidden="true">error_outline</span>
-          <p>{scanError}</p>
-        </div>
-      {/if}
-
-      <!-- Disk Scan Telemetry & Unmatched Diagnostics -->
-      {#if scanResult}
-        <section class="telemetry-panel success-panel" aria-label="Disk adoption summary">
-          <div class="telemetry-header">
-            <div class="verified-server">
-              <Badge variant="success" noDot={false}>SCAN COMPLETE</Badge>
-              <strong class="server-name">Catalog &amp; Sidecars Synchronized</strong>
-            </div>
-            <span class="step-tag success-tag">IDEMPOTENT</span>
-          </div>
-
-          <div class="metrics-grid">
-            <div class="metric-cell">
-              <small>ADOPTED MOVIES</small>
-              <b>{scanResult.movies_adopted}</b>
-            </div>
-            <div class="metric-cell">
-              <small>ADOPTED SERIES</small>
-              <b>{scanResult.series_adopted}</b>
-            </div>
-            <div class="metric-cell">
-              <small>EPISODES LINKED</small>
-              <b>{scanResult.episodes_linked}</b>
-            </div>
-            <div class="metric-cell">
-              <small>ADOPTED FILES</small>
-              <b>{scanResult.files_adopted}</b>
-            </div>
-            <div class="metric-cell">
-              <small>.VI / .EN SUBTITLES</small>
-              <b>{scanResult.subtitles_linked}</b>
-            </div>
-            <div class="metric-cell">
-              <small>SKIPPED EXISTING</small>
-              <b>{scanResult.skipped_existing}</b>
-            </div>
-          </div>
-
-          <!-- Expandable Unmatched File Diagnostics -->
-          <div class="unmatched-section">
-            {#if scanResult.unmatched_files.length === 0}
-              <p class="unmatched-clean">
-                <span class="material-icons" aria-hidden="true">verified</span>
-                0 unmatched files. Every candidate video file on disk resolved cleanly.
-              </p>
-            {:else}
-              <button
-                type="button"
-                class="unmatched-toggle"
-                aria-expanded={unmatchedExpanded}
-                aria-controls="unmatched-diagnostics-list"
-                onclick={() => {
-                  unmatchedExpanded = !unmatchedExpanded;
-                }}
-              >
-                <span class="unmatched-toggle-label">
-                  <span class="material-icons" aria-hidden="true">troubleshoot</span>
-                  <span>Unmatched file diagnostics ({scanResult.unmatched_files.length})</span>
-                </span>
-                <span
-                  class="material-icons chevron"
-                  class:open={unmatchedExpanded}
-                  aria-hidden="true"
-                >
-                  expand_more
-                </span>
-              </button>
-
-              {#if unmatchedExpanded}
-                <ul id="unmatched-diagnostics-list" class="unmatched-list">
-                  {#each scanResult.unmatched_files as item (item.path)}
-                    <li class="unmatched-item">
-                      <div class="unmatched-top">
-                        <Badge variant="warning" size="xs">{item.kind}</Badge>
-                        {#if item.parsed_title}
-                          <span class="parsed-guess">
-                            Parsed: {item.parsed_title}{item.parsed_year
-                              ? ` (${item.parsed_year})`
-                              : ''}
-                          </span>
-                        {/if}
-                      </div>
-                      <code class="unmatched-path">{item.path}</code>
-                      <p class="unmatched-reason">{item.reason}</p>
-                    </li>
-                  {/each}
-                </ul>
-              {/if}
-            {/if}
-          </div>
-        </section>
-      {/if}
-
-      <!-- Scan Action -->
-      <div class="workflow-actions single-action">
-        <Button
-          variant="primary"
-          accent="var(--cui-primary)"
-          icon="document_scanner"
-          width="100%"
-          loading={scanningDisk}
-          disabled={scanningDisk}
-          onclick={() => void handleDiskScan()}
-        >
-          Scan &amp; Adopt Existing Media
-        </Button>
-      </div>
-    </div>
-  </article>
+      </article>
+    {/if}
+  </div>
 </div>
 
 <style>
+  .migration-workspace {
+    display: flex;
+    flex-direction: column;
+    gap: var(--cui-space-sm);
+    min-width: 0;
+  }
+
+  .migration-focus-bar {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    align-self: flex-start;
+    gap: 4px;
+    padding: 4px;
+    background: var(--cui-input-bg);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control, 8px);
+  }
+
+  .focus-pill {
+    height: 30px;
+    padding: 0 0.8rem;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--cui-text-secondary);
+    font: 700 0.72rem/1 var(--cui-font-mono);
+    cursor: pointer;
+    transition:
+      background var(--cui-duration-fast) var(--cui-ease-standard),
+      color var(--cui-duration-fast) var(--cui-ease-standard),
+      border-color var(--cui-duration-fast) var(--cui-ease-standard);
+  }
+
+  .focus-pill:hover:not(.active) {
+    color: var(--cui-text-primary);
+    background: var(--cui-surface-hover);
+  }
+
+  .focus-pill.active {
+    background: color-mix(in srgb, var(--cui-primary) 16%, var(--cui-surface-2));
+    border-color: color-mix(in srgb, var(--cui-primary) 42%, transparent);
+    color: var(--cui-primary);
+  }
+
   .migration-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--cui-space-md);
     align-items: start;
     min-width: 0;
+  }
+
+  .migration-grid.single-focus {
+    grid-template-columns: minmax(0, 760px);
+  }
+
+  .mappings-disclosure summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--cui-space-sm);
+    cursor: pointer;
+    list-style: none;
+  }
+
+  .mappings-disclosure summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .mappings-disclosure summary small {
+    font: 600 0.68rem/1.2 var(--cui-font-mono);
+    color: var(--cui-text-tertiary);
+  }
+
+  .mappings-inner {
+    margin-top: var(--cui-space-sm);
+    padding-top: var(--cui-space-sm);
+    border-top: 1px solid var(--cui-glass-border);
+    display: flex;
+    flex-direction: column;
+    gap: var(--cui-space-sm);
   }
 
   .migration-card {

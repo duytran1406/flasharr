@@ -21,15 +21,23 @@
 </script>
 
 <div class="header-main">
-  <Badge text="SMART SEARCH" variant="smart" size="sm" />
+  <div class="badge-row">
+    <Badge text="SMART SEARCH" variant="smart" size="sm" />
+    <span class="header-hint">Ranked by Quality Profile &amp; instant download speed</span>
+  </div>
   <h2>
-    {loading ? 'Scanning indexes...' : title}
+    {loading ? 'Searching VIP catalogs, Debrid cache & indexers…' : title}
     {#if year && !loading}<span class="year">({year})</span>{/if}
   </h2>
 </div>
 <div class="header-actions">
   {#if canSmartGrab}
-    <Button icon="auto_awesome" size="md" onclick={() => onSmartGrab?.()}>Smart Grab</Button>
+    <Button
+      icon="auto_awesome"
+      size="md"
+      title="Automatically pick the highest-scored releases across episodes"
+      onclick={() => onSmartGrab?.()}>Auto-Pick Best (Smart Grab)</Button
+    >
   {/if}
   <button
     type="button"
@@ -37,13 +45,26 @@
     onclick={() => onClose?.()}
     aria-label="Close Smart Search"
   >
-    <span class="material-icons">close</span>
+    <span class="material-icons" aria-hidden="true">close</span>
   </button>
 </div>
 
 <style>
   .header-main {
     flex: 1;
+    min-width: 0;
+  }
+
+  .badge-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--cui-space-sm);
+  }
+
+  .header-hint {
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-tertiary);
   }
 
   h2 {
@@ -84,9 +105,28 @@
       border-color var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
-  .close-btn:hover {
-    background: var(--cui-surface-active);
-    border-color: var(--cui-glass-border-active);
-    color: var(--cui-text-primary);
+  @media (hover: hover) {
+    .close-btn:hover {
+      background: var(--cui-surface-active);
+      border-color: var(--cui-glass-border-active);
+      color: var(--cui-text-primary);
+    }
+  }
+
+  .close-btn:focus-visible {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 2px;
+  }
+
+  @media (max-width: 640px) {
+    .header-hint {
+      display: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .close-btn {
+      transition: none;
+    }
   }
 </style>

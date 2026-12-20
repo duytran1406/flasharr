@@ -10,16 +10,19 @@
     type DownloadTask,
     type StatusCounts,
   } from '$lib/stores/downloads.svelte';
-  import { episodeCoordinates } from './mediaQueue';
+  import type { BatchHierarchyKind, BatchSubItem, SeasonSubGroup } from './batchHierarchy';
+  import DownloadsTableLeafRow from './DownloadsTableLeafRow.svelte';
   import {
+    buildPaginationItems,
     formatAddedDate,
+    formatPaginationRange,
     getBatchStatus,
-    getStateColor,
-    isActiveState,
     normalizeSource,
-    taskSource,
+    PAGE_SIZE_OPTIONS,
+    type BatchGroup,
     type DisplayRow,
     type SortColumn,
+    type SortDirection,
     type SourceCounts,
     type SourceFilter,
     type StatusFilter,
@@ -30,6 +33,7 @@
     visibleColumns: Set<string>;
     expandedBatches: Set<string>;
     selectedRowId: string | null;
+    selectedTaskIds?: Set<string>;
     justCompletedIds: Set<string>;
     statusFilter: StatusFilter;
     sourceFilter?: SourceFilter;
@@ -42,6 +46,10 @@
     error?: string | null;
     currentPage: number;
     totalPages: number;
+    totalItems?: number;
+    pageSize?: number;
+    sortBy?: SortColumn;
+    sortDir?: SortDirection;
     onSort: (column: SortColumn) => void;
     onSourceFilter: (source: SourceFilter) => void;
     onSourceDropdownToggle: (open: boolean) => void;
@@ -51,8 +59,11 @@
     onClearStatus?: () => void;
     onClearSearch?: () => void;
     onPage: (page: number) => void;
+    onPageSizeChange?: (size: number) => void;
     onToggleBatch: (batchId: string) => void;
-    onBatchContextMenu: (e: MouseEvent, batchId: string) => void;
+    onToggleTaskSelect?: (taskIds: string[]) => void;
+    onShowTaskDetails?: (task: DownloadTask) => void;
+    onBatchContextMenu: (e: MouseEvent, group: BatchGroup) => void;
     onDownloadContextMenu: (e: MouseEvent, id: string) => void;
   }
 
@@ -61,6 +72,7 @@
     visibleColumns,
     expandedBatches,
     selectedRowId,
+    selectedTaskIds = new Set<string>(),
     justCompletedIds,
     statusFilter,
     sourceFilter = 'ALL',
@@ -73,6 +85,10 @@
     error = null,
     currentPage,
     totalPages,
+    totalItems,
+    pageSize,
+    sortBy,
+    sortDir,
     onSort,
     onSourceFilter,
     onSourceDropdownToggle,
@@ -82,40 +98,84 @@
     onClearStatus,
     onClearSearch,
     onPage,
+    onPageSizeChange,
     onToggleBatch,
+    onToggleTaskSelect,
+    onShowTaskDetails,
     onBatchContextMenu,
     onDownloadContextMenu,
   }: Props = $props();
 
-  /** Expanded season keys: `<batchId>:<season>` */
-  let expandedSeasons = new SvelteSet<string>();
+  /**
+   * Seasons default to expanded when their parent TV Series batch is expanded;
+   * clicking a Season row toggles it in `collapsedSeasons` for independent collapse/expand.
+   */
+  let collapsedSeasons = new SvelteSet<string>();
 
-  function seasonOf(task: DownloadTask): number {
-    return episodeCoordinates(task).season ?? -1;
+  function isSeasonExpanded(seasonKey: string): boolean {
+    return !collapsedSeasons.has(seasonKey);
   }
 
-  function seasonsOf(tasks: DownloadTask[]): number[] {
-    return [...new Set(tasks.map(seasonOf))].sort((a, b) => a - b);
+  function toggleSeason(seasonKey: string) {
+    if (collapsedSeasons.has(seasonKey)) collapsedSeasons.delete(seasonKey);
+    else collapsedSeasons.add(seasonKey);
   }
 
-  function seasonLabel(season: number): string {
-    if (season === 0) return 'Specials';
-    if (season > 0) return `Season ${season}`;
-    return 'Unknown season';
+  function seasonToBatchGroup(series: BatchGroup, season: SeasonSubGroup): BatchGroup {
+    return {
+      batchId: season.key,
+      batchName: `${series.batchName} · ${season.label}`,
+      hierarchyKind: 'series',
+      downloads: season.downloads,
+      itemSummaryLabel: `${season.episodes.length} ${season.episodes.length === 1 ? 'episode' : 'episodes'}`,
+      totalItems: season.totalItems,
+      totalSize: season.totalSize,
+      downloaded: season.downloaded,
+      progress: season.progress,
+      speed: season.speed,
+      source: season.source,
+      activeCount: season.activeCount,
+      completedCount: season.completedCount,
+      failedCount: season.failedCount,
+      pausedCount: season.pausedCount,
+      queuedCount: season.queuedCount,
+      createdAt: season.createdAt,
+    };
   }
 
-  function toggleSeason(batchId: string, season: number) {
-    const key = `${batchId}:${season}`;
-    if (expandedSeasons.has(key)) expandedSeasons.delete(key);
-    else expandedSeasons.add(key);
+  function fallbackSubItems(group: BatchGroup): BatchSubItem[] {
+    if (group.subItems && group.subItems.length > 0) return group.subItems;
+    return group.downloads.map((task) => ({
+      key: task.id,
+      label: task.tmdb_title || task.filename,
+      sublabel: task.tmdb_title && task.tmdb_title !== task.filename ? task.filename : null,
+      task,
+      size: task.size || 0,
+    }));
   }
 
-  function episodeLabel(task: DownloadTask): string {
-    const { season, episode } = episodeCoordinates(task);
-    if (season != null && episode != null) {
-      return `S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')} · Episode ${episode}`;
+  function selectionState(ids: string[]): 'all' | 'some' | 'none' {
+    if (ids.length === 0) return 'none';
+    let count = 0;
+    for (const id of ids) {
+      if (selectedTaskIds.has(id)) count++;
     }
-    return task.filename;
+    if (count === 0) return 'none';
+    return count === ids.length ? 'all' : 'some';
+  }
+
+  let pageTaskIds = $derived(
+    displayRows.flatMap((row) =>
+      row.kind === 'batch' ? row.group.downloads.map((t) => t.id) : [row.download.id],
+    ),
+  );
+  let pageCheckState = $derived(selectionState(pageTaskIds));
+
+  function kindBadgeMeta(kind?: BatchHierarchyKind): { icon: string; label: string } {
+    if (kind === 'series') return { icon: 'tv', label: 'SERIES' };
+    if (kind === 'collection') return { icon: 'collections_bookmark', label: 'COLLECTION' };
+    if (kind === 'movie') return { icon: 'movie', label: 'MOVIE' };
+    return { icon: 'folder_zip', label: 'BATCH' };
   }
 
   /** CSS modifier for the source label (`source-label--fshare|torrent|torbox`). */
@@ -156,25 +216,24 @@
     );
   }
 
+  let activeSortBy = $derived(sortBy ?? (downloadStore.pagination.sortBy as SortColumn));
+  let activeSortDir = $derived(sortDir ?? downloadStore.pagination.sortDir);
+  let effectivePageSize = $derived(pageSize ?? (downloadStore.pagination.limit || 20));
+  let effectiveTotalItems = $derived(totalItems ?? displayRows.length);
+  let paginationRangeText = $derived(
+    formatPaginationRange(currentPage, effectivePageSize, effectiveTotalItems),
+  );
+  let paginationItems = $derived(buildPaginationItems(currentPage, totalPages));
+
   function getSortIcon(column: SortColumn): string {
-    if (downloadStore.pagination.sortBy !== column) return 'sort';
-    return downloadStore.pagination.sortDir === 'asc' ? 'expand_less' : 'expand_more';
+    if (activeSortBy !== column) return 'sort';
+    return activeSortDir === 'asc' ? 'expand_less' : 'expand_more';
   }
 
   function getAriaSort(column: SortColumn): 'ascending' | 'descending' | 'none' {
-    if (downloadStore.pagination.sortBy !== column) return 'none';
-    return downloadStore.pagination.sortDir === 'asc' ? 'ascending' : 'descending';
+    if (activeSortBy !== column) return 'none';
+    return activeSortDir === 'asc' ? 'ascending' : 'descending';
   }
-
-  let paginationInfo = $derived(() => {
-    const total = downloadStore.pagination.total;
-    if (total === 0) return 'Showing 0 media records';
-    const limit = downloadStore.pagination.limit;
-    const page = downloadStore.pagination.page;
-    const start = (page - 1) * limit + 1;
-    const end = Math.min(page * limit, total);
-    return `Showing ${start}-${end} of ${total} media records`;
-  });
 
   function statusBadgeStyle(status: string): string {
     const styles: Record<string, { bg: string; color: string; border: string }> = {
@@ -242,18 +301,6 @@
     if (source === 'torbox') return 'Debrid';
     return source[0].toUpperCase() + source.slice(1);
   }
-
-  /** Shift+F10 opens the context menu at the row's top-left corner. */
-  function handleRowKeydown(e: KeyboardEvent, id: string) {
-    if (e.shiftKey && e.key === 'F10') {
-      e.preventDefault();
-      const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-      onDownloadContextMenu(
-        new MouseEvent('contextmenu', { clientX: rect.left + 24, clientY: rect.top + 24 }),
-        id,
-      );
-    }
-  }
 </script>
 
 <div class="table-wrapper">
@@ -270,36 +317,76 @@
   >
     <thead>
       <tr>
-        <th style="width:24%;" aria-sort={getAriaSort('filename')}
-          ><button class="sort-button" onclick={() => onSort('filename')}
-            ><span class="th-label">Media / File</span><span
-              class="material-icons sort-icon"
-              class:active={downloadStore.pagination.sortBy === 'filename'}
-              aria-hidden="true">{getSortIcon('filename')}</span
-            ></button
-          ></th
+        <th style="width:28.5%;" aria-sort={getAriaSort('filename')}>
+          <div class="th-media-wrap">
+            {#if onToggleTaskSelect}
+              <button
+                type="button"
+                role="checkbox"
+                aria-checked={pageCheckState === 'all'
+                  ? true
+                  : pageCheckState === 'some'
+                    ? 'mixed'
+                    : false}
+                aria-label="Select all visible downloads on page"
+                class="tree-check th-tree-check"
+                class:is-checked={pageCheckState !== 'none'}
+                disabled={pageTaskIds.length === 0}
+                onclick={(e) => {
+                  e.stopPropagation();
+                  onToggleTaskSelect(pageTaskIds);
+                }}
+              >
+                <span class="material-icons" aria-hidden="true">
+                  {pageCheckState === 'all'
+                    ? 'check_box'
+                    : pageCheckState === 'some'
+                      ? 'indeterminate_check_box'
+                      : 'check_box_outline_blank'}
+                </span>
+              </button>
+            {/if}
+            <button
+              type="button"
+              class="sort-button th-media-sort"
+              onclick={() => onSort('filename')}
+              ><span class="th-label">Media / File</span><span
+                class="material-icons sort-icon"
+                class:active={activeSortBy === 'filename'}
+                aria-hidden="true">{getSortIcon('filename')}</span
+              ></button
+            >
+          </div>
+        </th>
+        <th
+          style="width:14.5%;"
+          class="status-filter-th"
+          aria-label="Source"
+          aria-sort={getAriaSort('source')}
         >
-        <th style="width:12%;" class="status-filter-th" aria-label="Source">
           <div class="th-content status-filter-header">
             <div class="status-dropdown-wrapper">
               <button
                 type="button"
                 class="status-dropdown-trigger source-dropdown-trigger"
                 class:open={isSourceDropdownOpen}
-                aria-label="Filter downloads by source"
+                aria-label={`Source ${sourceOptionLabel(sourceFilter)} (${sourceCount(sourceFilter)}) — filter downloads by source`}
                 aria-haspopup="menu"
                 aria-expanded={isSourceDropdownOpen}
                 onclick={(e) => {
                   e.stopPropagation();
                   onSourceDropdownToggle(!isSourceDropdownOpen);
                 }}
-                ><span class="filter-label">Source</span><span class="status-badge-v2"
-                  >{sourceOptionLabel(sourceFilter)}</span
-                ><span class="dropdown-count">({sourceCount(sourceFilter)})</span><span
-                  class="material-icons dropdown-arrow"
-                  class:open={isSourceDropdownOpen}>expand_more</span
-                ></button
               >
+                <span class="filter-label">Source</span>
+                <span class="status-badge-v2">{sourceOptionLabel(sourceFilter)}</span>
+                <span class="dropdown-count">({sourceCount(sourceFilter)})</span>
+                <span
+                  class="material-icons dropdown-arrow"
+                  class:open={isSourceDropdownOpen}
+                  aria-hidden="true">expand_more</span
+                >
+              </button>
               {#if isSourceDropdownOpen}
                 <button
                   class="dropdown-backdrop"
@@ -318,24 +405,46 @@
                       }}
                       ><span class="status-badge-v2">{sourceOptionLabel(source)}</span><span
                         class="count">({sourceCount(source)})</span
-                      >{#if sourceFilter === source}<span class="material-icons check-icon"
-                          >check</span
+                      >{#if sourceFilter === source}<span
+                          class="material-icons check-icon"
+                          aria-hidden="true">check</span
                         >{/if}</button
                     >
                   {/each}
                 </div>
               {/if}
             </div>
+            <button
+              type="button"
+              class="th-sort-btn"
+              class:active={activeSortBy === 'source'}
+              aria-label="Sort by source"
+              title="Sort by source"
+              onclick={(e) => {
+                e.stopPropagation();
+                onSort('source');
+              }}
+              ><span
+                class="material-icons sort-icon"
+                class:active={activeSortBy === 'source'}
+                aria-hidden="true">{getSortIcon('source')}</span
+              ></button
+            >
           </div>
         </th>
-        <th style="width:14%;" class="status-filter-th" aria-label="Status">
+        <th
+          style="width:15%;"
+          class="status-filter-th"
+          aria-label="Status"
+          aria-sort={getAriaSort('status')}
+        >
           <div class="th-content status-filter-header">
             <div class="status-dropdown-wrapper">
               <button
                 type="button"
                 class="status-dropdown-trigger"
                 class:open={isStatusDropdownOpen}
-                aria-label="Filter downloads by status"
+                aria-label={`Status ${statusFilter === 'ALL' ? 'All' : statusFilter} (${statusCount(statusFilter)}) — filter downloads by status`}
                 aria-haspopup="menu"
                 aria-expanded={isStatusDropdownOpen}
                 onclick={(e) => {
@@ -348,8 +457,10 @@
                   >{statusFilter === 'ALL' ? 'All' : statusFilter}</span
                 >
                 <span class="dropdown-count">({statusCount(statusFilter)})</span>
-                <span class="material-icons dropdown-arrow" class:open={isStatusDropdownOpen}
-                  >expand_more</span
+                <span
+                  class="material-icons dropdown-arrow"
+                  class:open={isStatusDropdownOpen}
+                  aria-hidden="true">expand_more</span
                 >
               </button>
               {#if isStatusDropdownOpen}
@@ -374,41 +485,74 @@
                         >{status === 'ALL' ? 'All' : status}</span
                       >
                       <span class="count">({statusCount(status)})</span>
-                      {#if statusFilter === status}<span class="material-icons check-icon"
-                          >check</span
+                      {#if statusFilter === status}<span
+                          class="material-icons check-icon"
+                          aria-hidden="true">check</span
                         >{/if}
                     </button>
                   {/each}
                 </div>
               {/if}
             </div>
+            <button
+              type="button"
+              class="th-sort-btn"
+              class:active={activeSortBy === 'status'}
+              aria-label="Sort by status"
+              title="Sort by status"
+              onclick={(e) => {
+                e.stopPropagation();
+                onSort('status');
+              }}
+              ><span
+                class="material-icons sort-icon"
+                class:active={activeSortBy === 'status'}
+                aria-hidden="true">{getSortIcon('status')}</span
+              ></button
+            >
           </div>
         </th>
-        <th style="width:9.5%;" aria-sort={getAriaSort('size')}
-          ><button class="sort-button" onclick={() => onSort('size')}
+        <th style="width:7.5%;" aria-sort={getAriaSort('size')}
+          ><button type="button" class="sort-button" onclick={() => onSort('size')}
             ><span class="th-label">Size</span><span
               class="material-icons sort-icon"
-              class:active={downloadStore.pagination.sortBy === 'size'}
+              class:active={activeSortBy === 'size'}
               aria-hidden="true">{getSortIcon('size')}</span
             ></button
           ></th
         >
-        <th style="width:12%;" aria-sort={getAriaSort('progress')}
-          ><button class="sort-button" onclick={() => onSort('progress')}
+        <th style="width:9.5%;" aria-sort={getAriaSort('progress')}
+          ><button type="button" class="sort-button" onclick={() => onSort('progress')}
             ><span class="th-label">Progress</span><span
               class="material-icons sort-icon"
-              class:active={downloadStore.pagination.sortBy === 'progress'}
+              class:active={activeSortBy === 'progress'}
               aria-hidden="true">{getSortIcon('progress')}</span
             ></button
           ></th
         >
-        <th style="width:7.5%;"><div class="th-content"><span class="th-label">Speed</span></div></th>
-        <th style="width:5.5%;"><div class="th-content"><span class="th-label">ETA</span></div></th>
-        <th style="width:15.5%;" aria-sort={getAriaSort('added')}
-          ><button class="sort-button" onclick={() => onSort('added')}
+        <th style="width:7.5%;" aria-sort={getAriaSort('speed')}
+          ><button type="button" class="sort-button" onclick={() => onSort('speed')}
+            ><span class="th-label">Speed</span><span
+              class="material-icons sort-icon"
+              class:active={activeSortBy === 'speed'}
+              aria-hidden="true">{getSortIcon('speed')}</span
+            ></button
+          ></th
+        >
+        <th style="width:5.5%;" aria-sort={getAriaSort('eta')}
+          ><button type="button" class="sort-button" onclick={() => onSort('eta')}
+            ><span class="th-label">ETA</span><span
+              class="material-icons sort-icon"
+              class:active={activeSortBy === 'eta'}
+              aria-hidden="true">{getSortIcon('eta')}</span
+            ></button
+          ></th
+        >
+        <th style="width:12.0%;" aria-sort={getAriaSort('added')}
+          ><button type="button" class="sort-button" onclick={() => onSort('added')}
             ><span class="th-label">Added</span><span
               class="material-icons sort-icon"
-              class:active={downloadStore.pagination.sortBy === 'added'}
+              class:active={activeSortBy === 'added'}
               aria-hidden="true">{getSortIcon('added')}</span
             ></button
           ></th
@@ -434,7 +578,7 @@
         <tr
           ><td colspan="8" class="table-empty-cell"
             ><div class="empty-state-inline" role="alert" aria-live="polite">
-              <span class="material-icons">error_outline</span>
+              <span class="material-icons" aria-hidden="true">error_outline</span>
               <span>{error}</span>
             </div></td
           ></tr
@@ -443,7 +587,7 @@
         <tr
           ><td colspan="8" class="table-empty-cell"
             ><div class="empty-state-inline" role="status" aria-live="polite">
-              <span class="material-icons">inbox</span>
+              <span class="material-icons" aria-hidden="true">inbox</span>
               <span
                 >{#if statusFilter !== 'ALL'}
                   No {statusFilter.toLowerCase()} downloads.
@@ -466,30 +610,83 @@
             {@const group = row.group}
             {@const batchStatus = getBatchStatus(group)}
             {@const expanded = expandedBatches.has(group.batchId)}
+            {@const groupTaskIds = group.downloads.map((t) => t.id)}
+            {@const groupCheck = selectionState(groupTaskIds)}
+            {@const kindMeta = kindBadgeMeta(group.hierarchyKind)}
             <tr
               class="batch-header-row"
               class:batch-expanded={expanded}
+              class:selected-row={groupCheck !== 'none'}
+              data-batch-id={group.batchId}
               tabindex="0"
-              role="button"
               aria-expanded={expanded}
               aria-label={`Toggle batch ${group.batchName}`}
-              onclick={() => onToggleBatch(group.batchId)}
+              onclick={(e) => {
+                if ((e.target as HTMLElement | null)?.closest('button')) return;
+                onToggleBatch(group.batchId);
+              }}
               onkeydown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
+                if ((e.target as HTMLElement | null)?.closest('button')) return;
+                if (e.shiftKey && e.key === 'F10') {
+                  e.preventDefault();
+                  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                  onBatchContextMenu(
+                    new MouseEvent('contextmenu', {
+                      clientX: rect.left + 24,
+                      clientY: rect.top + 24,
+                    }),
+                    group,
+                  );
+                } else if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
                   onToggleBatch(group.batchId);
                 }
               }}
-              oncontextmenu={(e) => onBatchContextMenu(e, group.batchId)}
-              ><td class="filename-cell batch-name-cell"
-                ><span class="expand-icon material-icons"
-                  >{expanded ? 'expand_less' : 'expand_more'}</span
-                >
-                <span class="batch-name">{group.batchName}</span>
-                <span class="batch-count"
-                  >({group.totalItems} {group.totalItems === 1 ? 'episode' : 'episodes'})</span
-                ></td
-              ><td class="source-cell"
+              oncontextmenu={(e) => onBatchContextMenu(e, group)}
+              ><td class="filename-cell batch-name-cell" title={group.batchName}>
+                <div class="batch-title-cluster">
+                  {#if onToggleTaskSelect}
+                    <button
+                      type="button"
+                      role="checkbox"
+                      aria-checked={groupCheck === 'all'
+                        ? true
+                        : groupCheck === 'some'
+                          ? 'mixed'
+                          : false}
+                      aria-label={`Select ${group.batchName}`}
+                      class="tree-check"
+                      class:is-checked={groupCheck !== 'none'}
+                      onclick={(e) => {
+                        e.stopPropagation();
+                        onToggleTaskSelect(groupTaskIds);
+                      }}
+                    >
+                      <span class="material-icons" aria-hidden="true">
+                        {groupCheck === 'all'
+                          ? 'check_box'
+                          : groupCheck === 'some'
+                            ? 'indeterminate_check_box'
+                            : 'check_box_outline_blank'}
+                      </span>
+                    </button>
+                  {/if}
+                  <span class="expand-icon material-icons" aria-hidden="true"
+                    >{expanded ? 'expand_more' : 'chevron_right'}</span
+                  >
+                  <span class="kind-pill kind-pill--{group.hierarchyKind || 'general'}">
+                    <span class="material-icons" aria-hidden="true">{kindMeta.icon}</span>
+                    <span>{kindMeta.label}</span>
+                  </span>
+                  <div class="batch-title-stack">
+                    <span class="batch-name">{group.batchName}</span>
+                    <span class="batch-count">
+                      ({group.itemSummaryLabel ??
+                        `${group.totalItems} ${group.totalItems === 1 ? 'item' : 'items'}`})
+                    </span>
+                  </div>
+                </div>
+              </td><td class="source-cell"
                 ><Badge variant="success" size="sm"
                   ><span class="source-label source-label--{sourceLabelClass(group.source)}"
                     >{normalizeSource(group.source)}</span
@@ -529,155 +726,180 @@
               ><td class="date-cell">{formatAddedDate(group.createdAt)}</td></tr
             >
             {#if expanded}
-              {#each seasonsOf(group.downloads) as season (season)}
-                {@const seasonKey = `${group.batchId}:${season}`}
-                {@const episodes = group.downloads.filter((task) => seasonOf(task) === season)}
-                {@const seasonExpanded = expandedSeasons.has(seasonKey)}
-                <tr class="season-row"
-                  ><td colspan="8"
-                    ><button
-                      class="filename-cell season-name"
-                      aria-expanded={seasonExpanded}
-                      onclick={() => toggleSeason(group.batchId, season)}
-                      ><span class="material-icons" aria-hidden="true"
-                        >{seasonExpanded ? 'expand_more' : 'chevron_right'}</span
-                      ><strong>{seasonLabel(season)}</strong><span>{episodes.length} episodes</span
-                      ></button
-                    ></td
-                  ></tr
-                >
-                {#if seasonExpanded}
-                  {#each episodes as task (task.id)}
-                    {@const stateColor = getStateColor(task.state)}
-                    {@const active = isActiveState(task.state)}
-                    {@const selected = selectedRowId === task.id}
-                    {@const justCompleted = justCompletedIds.has(task.id)}
-                    <tr
-                      class="transfer-row batch-child-row"
-                      class:error-row={task.state === 'FAILED'}
-                      class:selected-row={selected}
-                      class:just-completed={justCompleted}
-                      data-id={task.id}
-                      data-download-id={task.id}
-                      tabindex="0"
-                      onclick={() => onRowSelect(task.id)}
-                      onkeydown={(e) => handleRowKeydown(e, task.id)}
-                      oncontextmenu={(e) => onDownloadContextMenu(e, task.id)}
-                      ><td class="filename-cell batch-child-filename" title={task.filename}
-                        ><span class="filename-text episode-title">{episodeLabel(task)}</span>
-                        <span class="episode-filename">{task.filename}</span>
-                        {#if task.quality}
-                          <Badge variant="purple" size="xs" class="ml-[6px]" title={task.quality}>
-                            {task.resolution || task.quality}
-                          </Badge>
-                        {/if}</td
-                      ><td class="source-cell"
-                        ><Badge variant="success" size="sm"
-                          ><span
-                            class="source-label source-label--{sourceLabelClass(taskSource(task))}"
-                            >{taskSource(task)}</span
-                          ></Badge
-                        ></td
-                      ><td
-                        ><Badge
-                          variant={stateBadgeVariant(task.state)}
-                          size="sm"
-                          text={task.state}
-                          title={task.error_message || ''}
-                        />
-                        {#if task.error_message}
-                          <div class="error-preview" title={task.error_message}>
-                            {task.error_message}
-                          </div>
-                        {/if}</td
-                      ><td class="size-cell">{formatBytes(task.size)}</td><td
-                        ><div class="progress-cell-v2">
-                          <div
-                            class="progress-bar-v2 u083-trk"
-                            class:is-det={!isIndeterminateTrack(task.state, task.progress)}
-                            class:is-done={task.state === 'COMPLETED'}
+              {#if group.hierarchyKind === 'series' && group.seasons && group.seasons.length > 0}
+                {#each group.seasons as season (season.key)}
+                  {@const seasonExpanded = isSeasonExpanded(season.key)}
+                  {@const seasonStatus = getBatchStatus(season)}
+                  {@const seasonGroup = seasonToBatchGroup(group, season)}
+                  {@const seasonTaskIds = season.downloads.map((t) => t.id)}
+                  {@const seasonCheck = selectionState(seasonTaskIds)}
+                  <tr
+                    class="season-row"
+                    class:season-expanded={seasonExpanded}
+                    class:selected-row={seasonCheck !== 'none'}
+                    data-season-key={season.key}
+                    tabindex="0"
+                    aria-expanded={seasonExpanded}
+                    aria-label={`Toggle ${group.batchName} ${season.label}`}
+                    onclick={(e) => {
+                      if ((e.target as HTMLElement | null)?.closest('button')) return;
+                      toggleSeason(season.key);
+                    }}
+                    onkeydown={(e) => {
+                      if ((e.target as HTMLElement | null)?.closest('button')) return;
+                      if (e.shiftKey && e.key === 'F10') {
+                        e.preventDefault();
+                        const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                        onBatchContextMenu(
+                          new MouseEvent('contextmenu', {
+                            clientX: rect.left + 24,
+                            clientY: rect.top + 24,
+                          }),
+                          seasonGroup,
+                        );
+                      } else if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        toggleSeason(season.key);
+                      }
+                    }}
+                    oncontextmenu={(e) => onBatchContextMenu(e, seasonGroup)}
+                  >
+                    <td class="filename-cell season-name-cell">
+                      <div class="season-title-cluster">
+                        {#if onToggleTaskSelect}
+                          <button
+                            type="button"
+                            role="checkbox"
+                            aria-checked={seasonCheck === 'all'
+                              ? true
+                              : seasonCheck === 'some'
+                                ? 'mixed'
+                                : false}
+                            aria-label={`Select ${group.batchName} ${season.label}`}
+                            class="tree-check"
+                            class:is-checked={seasonCheck !== 'none'}
+                            onclick={(e) => {
+                              e.stopPropagation();
+                              onToggleTaskSelect(seasonTaskIds);
+                            }}
                           >
-                            <span class="u083-seg a" aria-hidden="true"></span>
-                            <span class="u083-seg b" aria-hidden="true"></span>
-                            <div
-                              class="progress-fill-v2 u083-fill"
-                              style="--progress:{task.progress}%;--bar-color:{stateColor};"
-                            ></div>
-                          </div>
-                          <span class="progress-text-v2">{task.progress.toFixed(1)}%</span>
-                        </div></td
-                      ><td class="speed-cell"
-                        >{active && task.speed ? formatSpeed(task.speed) : '--'}</td
-                      ><td class="eta-cell">{active && task.eta ? formatETA(task.eta) : '--'}</td
-                      ><td class="date-cell">{formatAddedDate(task.created_at)}</td></tr
+                            <span class="material-icons" aria-hidden="true">
+                              {seasonCheck === 'all'
+                                ? 'check_box'
+                                : seasonCheck === 'some'
+                                  ? 'indeterminate_check_box'
+                                  : 'check_box_outline_blank'}
+                            </span>
+                          </button>
+                        {/if}
+                        <span class="tree-elbow" aria-hidden="true"></span>
+                        <span class="material-icons season-chevron" aria-hidden="true"
+                          >{seasonExpanded ? 'expand_more' : 'chevron_right'}</span
+                        >
+                        <strong class="season-label">{season.label}</strong>
+                        <span class="season-ep-count">
+                          ({season.episodes.length}
+                          {season.episodes.length === 1 ? 'episode' : 'episodes'})
+                        </span>
+                      </div>
+                    </td>
+                    <td class="source-cell">
+                      <Badge variant="success" size="sm">
+                        <span class="source-label source-label--{sourceLabelClass(season.source)}"
+                          >{normalizeSource(season.source)}</span
+                        >
+                      </Badge>
+                    </td>
+                    <td>
+                      <Badge
+                        variant={stateBadgeVariant(seasonStatus.state)}
+                        size="sm"
+                        text={seasonStatus.state === 'MIXED' ? 'Mixed' : seasonStatus.state}
+                      />
+                      <div class="row-subline">
+                        {season.completedCount}/{season.totalItems} complete
+                      </div>
+                    </td>
+                    <td class="size-cell">{formatBytes(season.totalSize)}</td>
+                    <td>
+                      <div class="progress-cell-v2">
+                        <div
+                          class="progress-bar-v2 u083-trk"
+                          class:is-det={!isIndeterminateTrack(seasonStatus.state, season.progress)}
+                          class:is-done={season.completedCount === season.totalItems &&
+                            season.totalItems > 0}
+                        >
+                          <span class="u083-seg a" aria-hidden="true"></span>
+                          <span class="u083-seg b" aria-hidden="true"></span>
+                          <div
+                            class="progress-fill-v2 u083-fill"
+                            style="--progress:{season.progress}%;--bar-color:{seasonStatus.color};"
+                          ></div>
+                        </div>
+                        <span class="progress-text-v2">{season.progress.toFixed(1)}%</span>
+                      </div>
+                    </td>
+                    <td class="speed-cell">{season.speed > 0 ? formatSpeed(season.speed) : '--'}</td
                     >
-                  {/each}
-                {/if}
-              {/each}
+                    <td class="eta-cell"
+                      >{#if season.speed > 0 && season.totalSize > season.downloaded}{formatETA(
+                          Math.round((season.totalSize - season.downloaded) / season.speed),
+                        )}{:else}--{/if}</td
+                    >
+                    <td class="date-cell">{formatAddedDate(season.createdAt)}</td>
+                  </tr>
+                  {#if seasonExpanded}
+                    {#each season.episodes as ep (ep.key)}
+                      <DownloadsTableLeafRow
+                        subItem={ep}
+                        tier={3}
+                        selected={selectedRowId === ep.task.id}
+                        checked={selectedTaskIds.has(ep.task.id)}
+                        justCompleted={justCompletedIds.has(ep.task.id)}
+                        onSelectRow={onRowSelect}
+                        onToggleCheck={(id) => onToggleTaskSelect?.([id])}
+                        onShowDetails={(t) => onShowTaskDetails?.(t)}
+                        onContextMenu={onDownloadContextMenu}
+                      />
+                    {/each}
+                  {/if}
+                {/each}
+              {:else}
+                {#each fallbackSubItems(group) as subItem (subItem.key)}
+                  <DownloadsTableLeafRow
+                    {subItem}
+                    tier={2}
+                    selected={selectedRowId === subItem.task.id}
+                    checked={selectedTaskIds.has(subItem.task.id)}
+                    justCompleted={justCompletedIds.has(subItem.task.id)}
+                    onSelectRow={onRowSelect}
+                    onToggleCheck={(id) => onToggleTaskSelect?.([id])}
+                    onShowDetails={(t) => onShowTaskDetails?.(t)}
+                    onContextMenu={onDownloadContextMenu}
+                  />
+                {/each}
+              {/if}
             {/if}
           {:else}
             {@const task = row.download}
-            {@const stateColor = getStateColor(task.state)}
-            {@const active = isActiveState(task.state)}
-            {@const selected = selectedRowId === task.id}
-            {@const justCompleted = justCompletedIds.has(task.id)}
-            <tr
-              class="transfer-row"
-              class:error-row={task.state === 'FAILED'}
-              class:selected-row={selected}
-              class:just-completed={justCompleted}
-              data-id={task.id}
-              data-download-id={task.id}
-              tabindex="0"
-              onclick={() => onRowSelect(task.id)}
-              onkeydown={(e) => handleRowKeydown(e, task.id)}
-              oncontextmenu={(e) => onDownloadContextMenu(e, task.id)}
-              ><td class="filename-cell" title={task.filename}
-                ><span class="filename-text">{task.filename}</span>
-                {#if task.quality}
-                  <Badge variant="purple" size="xs" class="ml-[6px]" title={task.quality}>
-                    {task.resolution || task.quality}
-                  </Badge>
-                {/if}</td
-              ><td class="source-cell"
-                ><Badge variant="success" size="sm"
-                  ><span class="source-label source-label--{sourceLabelClass(taskSource(task))}"
-                    >{taskSource(task)}</span
-                  ></Badge
-                ></td
-              ><td
-                ><Badge
-                  variant={stateBadgeVariant(task.state)}
-                  size="sm"
-                  text={task.state}
-                  title={task.error_message || ''}
-                />
-                {#if task.error_message}
-                  <div class="error-preview" title={task.error_message}>
-                    {task.error_message.slice(0, 40)}...
-                  </div>
-                {/if}</td
-              ><td class="size-cell">{formatBytes(task.size)}</td><td
-                ><div class="progress-cell-v2">
-                  <div
-                    class="progress-bar-v2 u083-trk"
-                    class:is-det={!isIndeterminateTrack(task.state, task.progress)}
-                    class:is-done={task.state === 'COMPLETED'}
-                  >
-                    <span class="u083-seg a" aria-hidden="true"></span>
-                    <span class="u083-seg b" aria-hidden="true"></span>
-                    <div
-                      class="progress-fill-v2 u083-fill"
-                      style="--progress:{task.progress}%;--bar-color:{stateColor};"
-                    ></div>
-                  </div>
-                  <span class="progress-text-v2">{task.progress.toFixed(1)}%</span>
-                </div></td
-              ><td class="speed-cell">{active && task.speed ? formatSpeed(task.speed) : '--'}</td
-              ><td class="eta-cell">{active && task.eta ? formatETA(task.eta) : '--'}</td><td
-                class="date-cell">{formatAddedDate(task.created_at)}</td
-              ></tr
-            >
+            <DownloadsTableLeafRow
+              subItem={{
+                key: task.id,
+                label: task.tmdb_title || task.filename,
+                sublabel:
+                  task.tmdb_title && task.tmdb_title !== task.filename ? task.filename : null,
+                task,
+                size: task.size || 0,
+              }}
+              tier={2}
+              selected={selectedRowId === task.id}
+              checked={selectedTaskIds.has(task.id)}
+              justCompleted={justCompletedIds.has(task.id)}
+              onSelectRow={onRowSelect}
+              onToggleCheck={(id) => onToggleTaskSelect?.([id])}
+              onShowDetails={(t) => onShowTaskDetails?.(t)}
+              onContextMenu={onDownloadContextMenu}
+            />
           {/if}
         {/each}
       {/if}
@@ -686,51 +908,122 @@
 </div>
 
 <div class="pagination-footer-v2">
-  <span class="page-info-v2">{paginationInfo()}</span>
-  <div class="page-controls">
+  <div class="paginator-meta">
+    <div class="page-range-badge" role="status" aria-live="polite">
+      <span class="range-dot" class:empty={effectiveTotalItems === 0} aria-hidden="true"></span>
+      <span class="page-info-v2">{paginationRangeText}</span>
+    </div>
+    {#if onPageSizeChange}
+      <div class="page-size-control" role="group" aria-label="Rows per page">
+        <span class="page-size-label">Per page</span>
+        <div class="page-size-pills">
+          {#each PAGE_SIZE_OPTIONS as size (size)}
+            <button
+              type="button"
+              class="page-size-pill"
+              class:active={effectivePageSize === size}
+              aria-pressed={effectivePageSize === size}
+              aria-label={`${size} items per page`}
+              onclick={() => {
+                if (effectivePageSize !== size) onPageSizeChange(size);
+              }}>{size}</button
+            >
+          {/each}
+        </div>
+      </div>
+    {/if}
+  </div>
+
+  <nav class="page-controls" aria-label="Downloads pagination">
     <button
-      class="icon-btn-tiny"
+      type="button"
+      class="page-btn page-nav-btn"
+      aria-label="First page"
+      title="First page"
+      disabled={currentPage <= 1}
+      onclick={() => onPage(1)}
+      ><span class="material-icons" aria-hidden="true">first_page</span></button
+    >
+    <button
+      type="button"
+      class="page-btn page-nav-btn"
       aria-label="Previous page"
-      disabled={currentPage === 1}
+      title="Previous page"
+      disabled={currentPage <= 1}
       onclick={() => onPage(currentPage - 1)}
       ><span class="material-icons" aria-hidden="true">chevron_left</span></button
     >
-    <div class="page-indicator">{currentPage} / {totalPages}</div>
+    <div class="page-numbers">
+      {#each paginationItems as item, idx (typeof item === 'number' ? `page-${item}` : `ellipsis-${idx}`)}
+        {#if item === '...'}
+          <span class="page-ellipsis" aria-hidden="true">&hellip;</span>
+        {:else}
+          <button
+            type="button"
+            class="page-btn page-num-btn"
+            class:active={item === currentPage}
+            aria-label={`Page ${item}`}
+            aria-current={item === currentPage ? 'page' : undefined}
+            onclick={() => {
+              if (item !== currentPage) onPage(item);
+            }}>{item}</button
+          >
+        {/if}
+      {/each}
+    </div>
     <button
-      class="icon-btn-tiny"
+      type="button"
+      class="page-btn page-nav-btn"
       aria-label="Next page"
-      disabled={currentPage === totalPages}
+      title="Next page"
+      disabled={currentPage >= totalPages}
       onclick={() => onPage(currentPage + 1)}
       ><span class="material-icons" aria-hidden="true">chevron_right</span></button
     >
-  </div>
+    <button
+      type="button"
+      class="page-btn page-nav-btn"
+      aria-label="Last page"
+      title="Last page"
+      disabled={currentPage >= totalPages}
+      onclick={() => onPage(totalPages)}
+      ><span class="material-icons" aria-hidden="true">last_page</span></button
+    >
+  </nav>
 </div>
 
 <style>
   .table-wrapper {
+    container-type: inline-size;
     flex: 1;
     min-height: 0;
-    overflow-y: auto;
+    min-width: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
     scroll-padding-top: 49px;
     scrollbar-color: color-mix(in srgb, var(--cui-primary) 35%, transparent) transparent;
     scrollbar-width: thin;
   }
   .data-table {
     width: 100%;
+    min-width: 1080px;
     border-collapse: collapse;
     table-layout: fixed;
   }
-  .data-table.hide-source :is(th, td):nth-child(2),
-  .data-table.hide-status :is(th, td):nth-child(3),
-  .data-table.hide-size :is(th, td):nth-child(4),
-  .data-table.hide-progress :is(th, td):nth-child(5),
-  .data-table.hide-speed :is(th, td):nth-child(6),
-  .data-table.hide-eta :is(th, td):nth-child(7),
-  .data-table.hide-added :is(th, td):nth-child(8) {
+  .data-table.hide-source.hide-status.hide-size.hide-progress.hide-speed.hide-eta.hide-added {
+    min-width: 0;
+  }
+  .data-table.hide-source :global(:is(th, td):nth-child(2)),
+  .data-table.hide-status :global(:is(th, td):nth-child(3)),
+  .data-table.hide-size :global(:is(th, td):nth-child(4)),
+  .data-table.hide-progress :global(:is(th, td):nth-child(5)),
+  .data-table.hide-speed :global(:is(th, td):nth-child(6)),
+  .data-table.hide-eta :global(:is(th, td):nth-child(7)),
+  .data-table.hide-added :global(:is(th, td):nth-child(8)) {
     display: none;
   }
   .data-table.hide-source.hide-status.hide-size.hide-progress.hide-speed.hide-eta.hide-added
-    :is(th, td):first-child {
+    :global(:is(th, td):first-child) {
     width: 100% !important;
   }
   .data-table thead {
@@ -763,17 +1056,20 @@
   }
   .sort-button {
     display: flex;
+    width: calc(100% + 2rem);
     min-height: var(--cui-touch-min);
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     margin: -0.75rem -1rem;
     padding: 0.75rem 1rem;
     border: 0;
     background: transparent;
     color: inherit;
     font: inherit;
+    text-align: left;
     text-transform: inherit;
     letter-spacing: inherit;
+    white-space: nowrap;
     cursor: pointer;
   }
   .sort-button:focus-visible {
@@ -805,21 +1101,54 @@
   }
   .status-filter-header {
     position: relative;
-    padding: 0.5rem 0.75rem;
-    gap: 0.45rem;
+    padding: 0.45rem 0.45rem;
+    gap: 0.25rem;
   }
   .status-dropdown-wrapper {
     position: relative;
     display: block;
+    flex: 1 1 auto;
     width: 100%;
-    max-width: 164px;
+    max-width: 180px;
     min-width: 0;
+  }
+  .th-sort-btn {
+    flex-shrink: 0;
+    width: 28px;
+    height: 28px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 1px solid var(--cui-glass-border);
+    border-radius: 6px;
+    background: var(--cui-input-bg);
+    color: var(--cui-text-secondary);
+    cursor: pointer;
+    transition:
+      border-color var(--cui-duration-fast) var(--cui-ease-standard),
+      background var(--cui-duration-fast) var(--cui-ease-standard),
+      color var(--cui-duration-fast) var(--cui-ease-standard);
+  }
+  .th-sort-btn:hover {
+    border-color: var(--cui-glass-border-active);
+    background: var(--cui-surface-2);
+    color: var(--cui-text-primary);
+  }
+  .th-sort-btn.active {
+    border-color: var(--cui-glass-border-active);
+    background: var(--cui-surface-selected);
+    color: var(--cui-primary);
+  }
+  .th-sort-btn:focus-visible {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 1px;
   }
   .status-dropdown-trigger {
     display: flex;
     align-items: center;
-    gap: 0.35rem;
-    padding: 0.32rem 0.55rem;
+    gap: 0.25rem;
+    padding: 0.3rem 0.42rem;
     background: var(--cui-input-bg);
     border: 1px solid var(--cui-glass-border);
     border-radius: 8px;
@@ -866,8 +1195,12 @@
     white-space: nowrap;
   }
   .status-dropdown-trigger .status-badge-v2 {
+    flex-shrink: 0;
     font-size: 0.5rem;
     padding: 2px 5px;
+    max-width: 72px;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .dropdown-count {
     font-size: 0.6rem;
@@ -951,29 +1284,9 @@
     border-bottom: 1px solid var(--cui-glass-border);
     vertical-align: middle;
   }
-  .data-table tr.transfer-row {
-    transition: background var(--cui-duration-fast) var(--cui-ease-standard);
-    cursor: pointer;
-  }
-  .data-table tr.transfer-row:hover {
-    background: var(--cui-surface-hover);
-  }
-  .data-table tr.error-row {
-    background: color-mix(in srgb, var(--cui-danger) 6%, transparent);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cui-danger) 24%, transparent);
-  }
-  .data-table tr.error-row:hover {
-    background: color-mix(in srgb, var(--cui-danger) 11%, transparent);
-  }
   .data-table tr.selected-row {
     background: var(--cui-surface-selected);
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cui-primary) 34%, transparent);
-  }
-  .data-table tr.selected-row.error-row {
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cui-danger) 40%, transparent);
-  }
-  .data-table tr.just-completed {
-    animation: completion-celebrate 1.5s ease-out;
   }
   .batch-header-row {
     background: color-mix(in srgb, var(--cui-primary) 4%, transparent);
@@ -1021,64 +1334,145 @@
     color: var(--cui-text-tertiary);
     line-height: 1.35;
   }
-  .batch-child-row {
-    background: var(--cui-surface-1);
+  .th-media-wrap {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    margin: -0.75rem -1rem;
+    padding: 0 1rem;
   }
-  .batch-child-row:hover {
-    background: var(--cui-surface-hover) !important;
+  .th-media-sort {
+    margin: 0;
+    padding: 0.75rem 0.25rem;
+    width: auto;
+    flex: 1;
   }
-  .batch-child-filename {
-    padding-left: 2.5rem !important;
-  }
-  .season-row {
-    height: 38px;
-    background: color-mix(in srgb, var(--cui-primary) 3%, var(--cui-surface-1));
-  }
-  .season-row:hover {
-    background: color-mix(in srgb, var(--cui-primary) 6%, var(--cui-surface-1));
-  }
-  .season-row td {
-    padding: 0 !important;
-  }
-  .season-name {
-    width: 100%;
-    height: 38px;
-    padding-left: 2rem !important;
-    gap: 0.5rem;
+  .tree-check {
+    flex-shrink: 0;
+    width: 22px;
+    height: 22px;
+    padding: 0;
     border: 0;
     background: transparent;
-    color: inherit;
-    text-align: left;
+    color: var(--cui-text-tertiary);
     cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 4px;
   }
-  .season-name .material-icons {
-    font-size: 16px;
+  .tree-check:hover:not(:disabled),
+  .tree-check.is-checked {
     color: var(--cui-primary);
   }
-  .season-name strong {
+  .tree-check:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+  .tree-check .material-icons {
+    font-size: 16px;
+  }
+  .batch-title-cluster {
+    display: flex;
+    align-items: center;
+    gap: 0.42rem;
+    min-width: 0;
+    width: 100%;
+  }
+  .batch-title-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+    flex: 1;
+  }
+  .batch-title-stack .batch-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .kind-pill {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: var(--cui-font-mono);
+    font-size: 0.52rem;
+    font-weight: 800;
+    letter-spacing: 0.07em;
+    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-surface-2);
+    color: var(--cui-text-secondary);
+  }
+  .kind-pill .material-icons {
+    font-size: 11px;
+  }
+  .kind-pill--series {
+    color: var(--cui-primary);
+    border-color: color-mix(in srgb, var(--cui-primary) 32%, var(--cui-glass-border));
+    background: color-mix(in srgb, var(--cui-primary) 10%, var(--cui-surface-2));
+  }
+  .kind-pill--collection {
+    color: var(--cui-gold);
+    border-color: color-mix(in srgb, var(--cui-gold) 36%, var(--cui-glass-border));
+    background: color-mix(in srgb, var(--cui-gold) 10%, var(--cui-surface-2));
+  }
+  .kind-pill--movie {
+    color: var(--cui-secondary);
+    border-color: color-mix(in srgb, var(--cui-secondary) 32%, var(--cui-glass-border));
+    background: color-mix(in srgb, var(--cui-secondary) 10%, var(--cui-surface-2));
+  }
+  .tree-elbow {
+    flex-shrink: 0;
+    width: 10px;
+    height: 10px;
+    border-bottom: 1px solid color-mix(in srgb, var(--cui-primary) 32%, var(--cui-glass-border));
+    box-shadow: -1px 0 0 0 color-mix(in srgb, var(--cui-primary) 32%, var(--cui-glass-border));
+    margin-top: -4px;
+  }
+  .season-row {
+    background: color-mix(in srgb, var(--cui-primary) 3%, var(--cui-surface-1));
+    cursor: pointer;
+    transition: background var(--cui-duration-fast) var(--cui-ease-standard);
+  }
+  .season-row:hover {
+    background: color-mix(in srgb, var(--cui-primary) 7%, var(--cui-surface-1));
+  }
+  .season-row.selected-row {
+    background: var(--cui-surface-selected);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cui-primary) 30%, transparent);
+  }
+  .season-name-cell {
+    padding-left: 1.9rem !important;
+  }
+  .season-title-cluster {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+    width: 100%;
+  }
+  .season-chevron {
+    font-size: 16px;
+    color: var(--cui-primary);
+    flex-shrink: 0;
+  }
+  .season-label {
     font-family: var(--cui-font-mono);
     font-size: 0.68rem;
+    font-weight: 800;
     text-transform: uppercase;
     letter-spacing: 0.08em;
+    color: var(--cui-text-primary);
+    white-space: nowrap;
   }
-  .season-name span:last-child {
+  .season-ep-count {
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
     font-size: 0.62rem;
     color: var(--cui-text-tertiary);
-  }
-  .episode-title {
-    font-weight: 700;
-    color: var(--cui-text-primary);
-  }
-  .episode-filename {
-    display: block;
-    flex-basis: 100%;
-    font-family: var(--cui-font-mono);
-    font-size: 0.62rem;
-    color: var(--cui-text-tertiary);
-    overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
   }
   .filename-cell {
@@ -1255,17 +1649,18 @@
     white-space: nowrap;
   }
   .date-cell {
+    padding-inline: 0.45rem !important;
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
     color: var(--cui-text-tertiary);
-    font-size: 0.66rem;
+    font-size: 0.64rem;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .table-empty-cell {
     text-align: center;
-    padding: 3rem 1rem !important;
+    padding: 0 !important;
     color: var(--cui-text-tertiary);
   }
   .empty-state-inline {
@@ -1273,8 +1668,18 @@
     align-items: center;
     justify-content: center;
     gap: 0.5rem;
+    padding: 3rem 1rem;
     color: var(--cui-text-tertiary);
     font-size: 0.8rem;
+    text-wrap: pretty;
+  }
+  @supports (width: 100cqi) {
+    .empty-state-inline {
+      position: sticky;
+      left: 0;
+      width: 100cqi;
+      box-sizing: border-box;
+    }
   }
   .empty-state-inline .material-icons {
     font-size: 18px;
@@ -1298,16 +1703,17 @@
       left: 0;
       right: 60%;
     }
-    .data-table tr.transfer-row,
     .progress-fill-v2,
     .sort-icon,
     .expand-icon,
-    .icon-btn-tiny,
+    .th-sort-btn,
+    .page-btn,
+    .page-size-pill,
     .status-dropdown-trigger,
     .dropdown-arrow {
       transition: none !important;
     }
-    .data-table tr.just-completed {
+    .skeleton-box {
       animation: none !important;
     }
   }
@@ -1315,64 +1721,181 @@
     flex-shrink: 0;
     position: relative;
     z-index: 12;
-    padding: 0.5rem 1.25rem;
+    padding: 0.6rem 1.25rem;
     display: flex;
-    justify-content: flex-end;
+    flex-wrap: wrap;
+    justify-content: space-between;
     align-items: center;
-    gap: 1.5rem;
+    gap: 0.65rem 1.25rem;
     border-top: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-1);
+    background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--cui-surface-2) 85%, transparent),
+      var(--cui-surface-1)
+    );
+  }
+  .paginator-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.65rem 1rem;
+    min-width: 0;
+  }
+  .page-range-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    height: 36px;
+    padding: 0 0.75rem;
+    background: var(--cui-input-bg);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control, 8px);
+  }
+  .range-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--cui-primary);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--cui-primary) 65%, transparent);
+    flex-shrink: 0;
+  }
+  .range-dot.empty {
+    background: var(--cui-text-tertiary);
+    box-shadow: none;
+    opacity: 0.5;
   }
   .page-info-v2 {
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
     font-size: 0.7rem;
-    color: var(--cui-text-tertiary);
-    letter-spacing: 0.05em;
+    color: var(--cui-text-secondary);
+    letter-spacing: 0.04em;
     font-weight: 700;
+    white-space: nowrap;
   }
-  .page-controls {
-    display: flex;
-    gap: 0.5rem;
+  .page-size-control {
+    display: inline-flex;
     align-items: center;
-    background: var(--cui-surface-hover);
-    padding: 4px;
-    border-radius: 8px;
-    border: 1px solid var(--cui-glass-border);
+    gap: 0.5rem;
   }
-  .page-indicator {
-    padding: 0 0.5rem;
+  .page-size-label {
+    font-family: var(--cui-font-mono);
+    font-size: 0.64rem;
     font-weight: 800;
-    font-size: 0.7rem;
-    color: var(--cui-primary);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--cui-text-tertiary);
+    white-space: nowrap;
+  }
+  .page-size-pills {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    height: 36px;
+    background: var(--cui-input-bg);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control, 8px);
+  }
+  .page-size-pill {
+    min-width: 34px;
+    height: 28px;
+    padding: 0 0.5rem;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--cui-text-tertiary);
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-  }
-  .icon-btn-tiny {
-    width: var(--cui-touch-min);
-    height: var(--cui-touch-min);
-    background: transparent;
-    border: none;
-    border-radius: 4px;
-    color: var(--cui-text-tertiary);
+    font-size: 0.68rem;
+    font-weight: 700;
     cursor: pointer;
-    display: flex;
+    transition:
+      background var(--cui-duration-fast) var(--cui-ease-standard),
+      color var(--cui-duration-fast) var(--cui-ease-standard),
+      border-color var(--cui-duration-fast) var(--cui-ease-standard),
+      box-shadow var(--cui-duration-fast) var(--cui-ease-standard);
+  }
+  .page-size-pill:hover:not(.active) {
+    background: var(--cui-surface-hover);
+    color: var(--cui-text-primary);
+  }
+  .page-size-pill.active {
+    background: color-mix(in srgb, var(--cui-primary) 16%, var(--cui-surface-2));
+    color: var(--cui-primary);
+    border-color: color-mix(in srgb, var(--cui-primary) 44%, transparent);
+    box-shadow: 0 0 12px color-mix(in srgb, var(--cui-primary) 22%, transparent);
+  }
+  .page-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 3px;
+    background: var(--cui-input-bg);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control-lg, 10px);
+    margin-left: auto;
+  }
+  .page-numbers {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+  }
+  .page-btn {
+    min-width: 34px;
+    height: 34px;
+    padding: 0 0.45rem;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    color: var(--cui-text-secondary);
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 0.72rem;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
     align-items: center;
     justify-content: center;
     transition:
       background var(--cui-duration-fast) var(--cui-ease-standard),
-      color var(--cui-duration-fast) var(--cui-ease-standard);
+      color var(--cui-duration-fast) var(--cui-ease-standard),
+      border-color var(--cui-duration-fast) var(--cui-ease-standard),
+      box-shadow var(--cui-duration-fast) var(--cui-ease-standard);
   }
-  .icon-btn-tiny:hover:not(:disabled) {
-    background: var(--cui-surface-active);
+  .page-btn:hover:not(:disabled):not(.active) {
+    background: var(--cui-surface-hover);
     color: var(--cui-text-primary);
+    border-color: var(--cui-glass-border);
   }
-  .icon-btn-tiny:disabled {
-    opacity: 0.3;
+  .page-num-btn.active {
+    background: color-mix(in srgb, var(--cui-primary) 16%, var(--cui-surface-2));
+    color: var(--cui-primary);
+    border-color: color-mix(in srgb, var(--cui-primary) 48%, transparent);
+    box-shadow:
+      0 0 14px color-mix(in srgb, var(--cui-primary) 26%, transparent),
+      inset 0 0 0 1px color-mix(in srgb, var(--cui-primary) 16%, transparent);
+    font-weight: 800;
+  }
+  .page-btn:disabled {
+    opacity: 0.32;
+    color: var(--cui-text-disabled);
     cursor: not-allowed;
   }
-  .icon-btn-tiny .material-icons {
-    font-size: 14px;
+  .page-nav-btn .material-icons {
+    font-size: 16px;
+  }
+  .page-ellipsis {
+    min-width: 26px;
+    height: 34px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--cui-font-mono);
+    font-size: 0.72rem;
+    color: var(--cui-text-tertiary);
+    -webkit-user-select: none;
+    user-select: none;
   }
   .skeleton-row {
     opacity: 0.6;

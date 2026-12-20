@@ -1,158 +1,180 @@
 <script lang="ts">
-  import { Badge, Button, Modal } from '@media-set/core-ui';
-  import { libraryWrite } from '$lib/stores/library-write.svelte';
-  import type { LibraryKindDto } from '$lib/api/generated/LibraryKindDto';
-  import type { EditTitleRequest } from '$lib/api/generated/EditTitleRequest';
+  import { Button, Modal } from '@media-set/core-ui';
+  import type { QualityProfileDto } from '$lib/api/generated/QualityProfileDto';
+  import type { RootFolderDto } from '$lib/api/generated/RootFolderDto';
+  import type { TagDto } from '$lib/api/generated/TagDto';
+  import LibrarySettingsFields from './LibrarySettingsFields.svelte';
+  import TagPicker from './TagPicker.svelte';
+  import ToggleRow from './ToggleRow.svelte';
+  import {
+    buildEditRequest,
+    libraryActions,
+    loadLibraryOptions,
+    matchProfileId,
+    matchRootFolderId,
+    type EditDraft,
+    type LibraryRow,
+  } from './libraryCrud';
 
   /**
-   * Props for EditDialog component.
-   * @property open - Whether the dialog is visible
-   * @property kind - Library kind: 'series' or 'movies'
-   * @property id - Library ID
-   * @property title - Display title
-   * @property currentMonitored - Current monitored state
-   * @property currentQualityProfileId - Current quality profile ID
-   * @property currentRootFolderId - Current root folder ID
-   * @property currentTags - Current tags
-   * @property onClose - Callback when dialog closes
+   * Edit one library title: Auto-Grab, quality profile, library folder
+   * (optionally moving files) and tags. Sends only what changed.
    */
   interface Props {
     open: boolean;
-    kind: LibraryKindDto;
-    id: number | bigint;
-    title?: string;
-    currentMonitored?: boolean;
-    currentQualityProfileId?: number | bigint | null;
-    currentRootFolderId?: number | bigint | null;
-    currentTags?: string[];
+    /** The title being edited; the dialog renders nothing useful without it. */
+    row: Pick<
+      LibraryRow,
+      'id' | 'kind' | 'title' | 'monitored' | 'qualityProfile' | 'rootFolderPath' | 'path' | 'tags'
+    > | null;
     onClose: () => void;
+    onSaved?: () => void;
   }
 
-  let {
-    open,
-    kind,
-    id,
-    title = '',
-    currentMonitored = true,
-    currentQualityProfileId = null,
-    currentRootFolderId = null,
-    currentTags = [],
-    onClose,
-  }: Props = $props();
+  let { open, row, onClose, onSaved }: Props = $props();
 
   let monitored = $state(true);
-  let qualityProfileId = $state<bigint | null>(null);
-  let rootFolderId = $state<bigint | null>(null);
+  let qualityProfileId = $state<number | null>(null);
+  let rootFolderId = $state<number | null>(null);
   let tags = $state<string[]>([]);
-  let tagInput = $state('');
-  let moveFiles = $state(false);
+  let moveFiles = $state(true);
+  let initial = $state<EditDraft | null>(null);
+
+  let rootFolders = $state<RootFolderDto[]>([]);
+  let profiles = $state<QualityProfileDto[]>([]);
+  let knownTags = $state<TagDto[]>([]);
+  let loading = $state(false);
+  let loadError = $state<string | null>(null);
+  let busy = $state(false);
+
+  const noun = $derived(row?.kind === 'movies' ? 'Movie' : 'Series');
+  const draft = $derived<EditDraft>({ monitored, qualityProfileId, rootFolderId, tags, moveFiles });
+  const patch = $derived(initial ? buildEditRequest(initial, draft) : null);
+  const folderChanged = $derived(
+    initial !== null && rootFolderId !== null && rootFolderId !== initial.rootFolderId,
+  );
 
   $effect(() => {
-    if (open) {
-      monitored = currentMonitored;
-      qualityProfileId = currentQualityProfileId == null ? null : BigInt(currentQualityProfileId);
-      rootFolderId = currentRootFolderId == null ? null : BigInt(currentRootFolderId);
-      tags = [...currentTags];
-      tagInput = '';
-      moveFiles = false;
-    }
+    if (!open || !row) return;
+    const target = row;
+    monitored = target.monitored;
+    tags = [...target.tags];
+    moveFiles = true;
+    qualityProfileId = null;
+    rootFolderId = null;
+    initial = null;
+    loading = true;
+    loadError = null;
+
+    let cancelled = false;
+    void loadLibraryOptions(target.kind).then((opts) => {
+      if (cancelled) return;
+      rootFolders = opts.rootFolders;
+      profiles = opts.profiles;
+      knownTags = opts.tags;
+      loadError = opts.error;
+      qualityProfileId = matchProfileId(opts.profiles, target.qualityProfile);
+      rootFolderId = matchRootFolderId(opts.rootFolders, target.rootFolderPath, target.path);
+      initial = {
+        monitored: target.monitored,
+        qualityProfileId,
+        rootFolderId,
+        tags: [...target.tags],
+        moveFiles: true,
+      };
+      loading = false;
+    });
+    return () => {
+      cancelled = true;
+    };
   });
 
-  function addTag() {
-    const tag = tagInput.trim();
-    if (tag && !tags.includes(tag)) {
-      tags = [...tags, tag];
-      tagInput = '';
-    }
-  }
-
-  function removeTag(tag: string) {
-    tags = tags.filter((t) => t !== tag);
-  }
-
   async function handleSave() {
-    const body: EditTitleRequest = {
-      monitored,
-      quality_profile_id: qualityProfileId,
-      root_folder_id: rootFolderId,
-      tags,
-      move_files: moveFiles,
-    };
-
-    const result = await libraryWrite.editTitle(kind, id, body);
-    if (result) onClose();
+    if (!row || !patch || busy) return;
+    busy = true;
+    const ok = await libraryActions.edit(row.kind, row.id, patch, row.title);
+    busy = false;
+    if (!ok) return;
+    onSaved?.();
+    onClose();
   }
 </script>
 
-<Modal {open} {onClose} ariaLabel="Edit title" maxWidth="480px">
+<Modal {open} {onClose} ariaLabel="Edit {noun.toLowerCase()}" maxWidth="520px">
   {#snippet header()}
     <div class="header-lead">
-      <span class="modal-icon material-icons" aria-hidden="true">edit</span>
-      <h2 class="modal-title">Edit {kind === 'series' ? 'Series' : 'Movie'}</h2>
+      <span class="modal-icon material-icons" aria-hidden="true">tune</span>
+      <h2 class="modal-title">Edit {noun}</h2>
     </div>
     <button type="button" class="close-btn" aria-label="Close" onclick={onClose}>
       <span class="material-icons" aria-hidden="true">close</span>
     </button>
   {/snippet}
 
-  {#if title}
-    <p class="title-display">{title}</p>
-  {/if}
+  {#if row}
+    <div class="edit-body">
+      <p class="title-display">{row.title}</p>
 
-  <div class="form-grid">
-    <label class="form-row">
-      <span class="label">Monitored</span>
-      <input type="checkbox" bind:checked={monitored} />
-    </label>
-  </div>
+      {#if loadError}
+        <div class="callout" role="alert">
+          <span class="material-icons" aria-hidden="true">error_outline</span>
+          <span>{loadError}</span>
+        </div>
+      {/if}
 
-  <div class="tags-section">
-    <span class="label">Tags</span>
-    <div class="tag-input-row">
-      <input
-        bind:value={tagInput}
-        onkeydown={(e) => e.key === 'Enter' && addTag()}
-        placeholder="Add tag..."
-        aria-label="New tag"
+      <ToggleRow
+        bind:checked={monitored}
+        label="Auto-Grab (monitored)"
+        description={monitored
+          ? 'Downloads new releases and quality upgrades automatically.'
+          : 'Keeps existing files and skips automatic searches.'}
+        disabled={busy}
       />
-      <Button variant="ghost" size="sm" onclick={addTag} disabled={!tagInput.trim()}>Add</Button>
-    </div>
-    {#if tags.length > 0}
-      <div class="tag-list">
-        {#each tags as tag (tag)}
-          <span class="tag-wrap">
-            <Badge variant="primary" size="xs">{tag}</Badge>
-            <button
-              type="button"
-              class="tag-remove"
-              onclick={() => removeTag(tag)}
-              aria-label="Remove {tag}"
-            >
-              <span class="material-icons" aria-hidden="true">close</span>
-            </button>
-          </span>
-        {/each}
-      </div>
-    {/if}
-  </div>
 
-  <label class="form-row move-files">
-    <span class="label">Move files to new folder</span>
-    <input type="checkbox" bind:checked={moveFiles} />
-  </label>
+      <LibrarySettingsFields
+        bind:rootFolderId
+        bind:qualityProfileId
+        {rootFolders}
+        {profiles}
+        {loading}
+        disabled={busy}
+      />
+
+      {#if folderChanged}
+        <ToggleRow
+          bind:checked={moveFiles}
+          label="Move existing files"
+          description={moveFiles
+            ? 'Files on disk move to the new library folder.'
+            : 'Files stay where they are; only new downloads use the new folder.'}
+          disabled={busy}
+        />
+      {/if}
+
+      <TagPicker bind:tags suggestions={knownTags.map((t) => t.label)} disabled={busy} />
+
+      {#if row.path}
+        <p class="path-readout" title={row.path}>
+          <span class="material-icons" aria-hidden="true">folder_open</span>
+          <span>{row.path}</span>
+        </p>
+      {/if}
+    </div>
+  {/if}
 
   {#snippet footer()}
     <div class="modal-actions">
-      <Button variant="ghost" size="sm" onclick={onClose} disabled={libraryWrite.busy}>
-        Cancel
-      </Button>
+      <span class="change-note" aria-live="polite">
+        {!loading && !patch ? 'No changes yet' : ''}
+      </span>
+      <Button variant="ghost" size="sm" onclick={onClose} disabled={busy}>Cancel</Button>
       <Button
         variant="primary"
         size="sm"
         icon="check"
         onclick={handleSave}
-        disabled={libraryWrite.busy}
-        loading={libraryWrite.busy}
+        disabled={busy || loading || !patch}
+        loading={busy}
       >
         Save Changes
       </Button>
@@ -167,137 +189,72 @@
     gap: var(--cui-space-xs);
     min-width: 0;
   }
-
   .modal-title {
     margin: 0;
     font-family: var(--cui-font-heading);
     font-size: var(--cui-text-base);
     font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
     color: var(--cui-text-primary);
   }
-
   .modal-icon {
     color: var(--cui-primary);
     font-size: 1.3rem;
   }
-
   .modal-actions {
     display: flex;
     justify-content: flex-end;
+    align-items: center;
     flex-wrap: wrap;
     gap: var(--cui-space-xs);
   }
-
+  .change-note {
+    margin-right: auto;
+    color: var(--cui-text-tertiary);
+    font-size: var(--cui-text-xs);
+  }
+  .edit-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--cui-space-md);
+  }
   .title-display {
+    margin: 0;
     font-family: var(--cui-font-heading);
     font-size: var(--cui-text-base);
     font-weight: 700;
     color: var(--cui-text-primary);
-    margin: 0 0 var(--cui-space-md) 0;
+    overflow-wrap: anywhere;
   }
-
-  .form-grid {
+  .callout {
     display: flex;
-    flex-direction: column;
-    gap: var(--cui-space-sm);
-    margin-bottom: var(--cui-space-md);
-  }
-
-  .form-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
+    align-items: flex-start;
+    gap: var(--cui-space-xs);
     padding: var(--cui-space-xs) var(--cui-space-sm);
-    background: var(--cui-surface-1);
-    border: 1px solid var(--cui-glass-border);
-    cursor: pointer;
-  }
-
-  .move-files {
-    margin-top: var(--cui-space-md);
-  }
-
-  .label {
-    font-family: var(--cui-font-mono);
-    color: var(--cui-text-secondary);
+    background: color-mix(in srgb, var(--cui-danger) 10%, var(--cui-surface-2));
+    border: 1px solid color-mix(in srgb, var(--cui-danger) 38%, var(--cui-glass-border));
     font-size: var(--cui-text-xs);
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    font-weight: 700;
-  }
-
-  input[type='checkbox'] {
-    width: 18px;
-    height: 18px;
-    accent-color: var(--cui-primary);
-    cursor: pointer;
-  }
-
-  .tags-section {
-    margin-bottom: var(--cui-space-md);
-  }
-
-  .tag-input-row {
-    display: flex;
-    gap: var(--cui-space-xs);
-    margin-top: var(--cui-space-xs);
-  }
-
-  .tag-input-row input {
-    flex: 1;
-    min-width: 0;
-    min-height: var(--cui-touch-min);
-    background: var(--cui-input-bg);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-sm);
     color: var(--cui-text-primary);
-    padding: 0.5rem 0.75rem;
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-sm);
-    transition: border-color var(--cui-duration-fast) var(--cui-ease-standard);
   }
-
-  .tag-input-row input:focus {
-    border-color: var(--cui-glass-border-active);
-    box-shadow: var(--cui-glow-primary);
-    outline: none;
-  }
-
-  .tag-list {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--cui-space-xs);
-    margin-top: var(--cui-space-sm);
-  }
-
-  .tag-wrap {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-  }
-
-  .tag-remove {
-    background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
-    color: var(--cui-text-tertiary);
-    cursor: pointer;
-    padding: 3px;
-    line-height: 1;
-    display: inline-flex;
-    align-items: center;
-    transition:
-      color var(--cui-duration-fast) var(--cui-ease-standard),
-      border-color var(--cui-duration-fast) var(--cui-ease-standard);
-  }
-
-  .tag-remove:hover {
+  .callout .material-icons {
+    font-size: 18px;
     color: var(--cui-danger);
-    border-color: color-mix(in srgb, var(--cui-danger) 45%, var(--cui-glass-border));
   }
-
-  .tag-remove .material-icons {
-    font-size: 13px;
+  .path-readout {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-tertiary);
+    overflow: hidden;
+  }
+  .path-readout span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .path-readout .material-icons {
+    font-size: 16px;
   }
 </style>

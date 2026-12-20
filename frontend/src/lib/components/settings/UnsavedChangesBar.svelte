@@ -68,16 +68,31 @@
 <style>
   .u250 {
     overflow: hidden;
-    max-height: 0;
+    block-size: 0;
     opacity: 0;
+    interpolate-size: allow-keywords;
     transition:
-      max-height 0.4s cubic-bezier(0.3, 1.3, 0.5, 1),
+      block-size 0.4s cubic-bezier(0.3, 1.3, 0.5, 1),
       opacity 0.25s var(--cui-ease-standard);
   }
 
   .u250.is-dirty {
-    max-height: 64px;
+    block-size: auto;
     opacity: 1;
+  }
+
+  @supports not (interpolate-size: allow-keywords) {
+    .u250 {
+      block-size: auto;
+      max-block-size: 0;
+      transition:
+        max-block-size 0.4s cubic-bezier(0.3, 1.3, 0.5, 1),
+        opacity 0.25s var(--cui-ease-standard);
+    }
+
+    .u250.is-dirty {
+      max-block-size: 64px;
+    }
   }
 
   .u250-br {

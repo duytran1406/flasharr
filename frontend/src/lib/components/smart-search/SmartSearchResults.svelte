@@ -1,11 +1,12 @@
 <script lang="ts">
   import SmartSearchTvResults from './SmartSearchTvResults.svelte';
   import SmartSearchMovieResults from './SmartSearchMovieResults.svelte';
-  import type {
-    RawSearchResult,
-    SmartSearchEpisodeGroupLike,
-    SmartSearchResponseLike,
-    SourceFilter,
+  import {
+    enrichSmartSearchResponse,
+    type RawSearchResult,
+    type SmartSearchEpisodeGroupLike,
+    type SmartSearchResponseLike,
+    type SourceFilter,
   } from './resultUtils';
 
   interface Props {
@@ -33,13 +34,15 @@
     onDetails,
     onManualAdd,
   }: Props = $props();
+
+  const enrichedResults = $derived(enrichSmartSearchResponse(results));
 </script>
 
 <!-- TV responses carry seasons[].episodes_grouped[]; movie responses carry groups[].files[]. -->
 <div class="results-container">
-  {#if (results?.seasons?.length ?? 0) > 0}
+  {#if (enrichedResults?.seasons?.length ?? 0) > 0}
     <SmartSearchTvResults
-      {results}
+      results={enrichedResults}
       {existingDownloads}
       {expandedEpisodes}
       {source}
@@ -50,9 +53,9 @@
       {onManualAdd}
       {onSelectSource}
     />
-  {:else if (results?.groups?.length ?? 0) > 0}
+  {:else if (enrichedResults?.groups?.length ?? 0) > 0}
     <SmartSearchMovieResults
-      {results}
+      results={enrichedResults}
       {source}
       {onDownload}
       {onDetails}

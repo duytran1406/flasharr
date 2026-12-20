@@ -12,6 +12,7 @@ import type {
   DownloadState,
   DownloadTask,
 } from '$lib/stores/downloads.svelte';
+import type { BatchHierarchyKind, BatchSubItem, SeasonSubGroup } from './batchHierarchy';
 import { aggregateQueueSource } from './mediaQueue';
 
 /** Status priority for urgency-based sorting (lower = more urgent). */
@@ -33,8 +34,12 @@ export const STATUS_PRIORITY: Record<string, number> = {
 export type SourceFilter = 'ALL' | 'direct' | 'fshare' | 'torrent' | 'torbox';
 /** `ALL` or an upper-case DownloadState. */
 export type StatusFilter = 'ALL' | DownloadState | (string & {});
-export type SortColumn = 'added' | 'status' | 'filename' | 'size' | 'progress';
+export type SortColumn =
+  'added' | 'status' | 'source' | 'filename' | 'size' | 'progress' | 'speed' | 'eta';
 export type SortDirection = 'asc' | 'desc';
+export type PaginationItem = number | '...';
+
+export const PAGE_SIZE_OPTIONS = [20, 50, 100] as const;
 
 export interface SourceCounts {
   all: number;
@@ -43,12 +48,16 @@ export interface SourceCounts {
   torbox: number;
 }
 
-/** A batch summary joined with its (lazily loaded) items. */
+/** A batch summary joined with its hierarchical seasons / sub-items and underlying tasks. */
 export interface BatchGroup {
   batchId: string;
   batchName: string;
+  hierarchyKind?: BatchHierarchyKind;
+  seasons?: SeasonSubGroup[];
+  subItems?: BatchSubItem[];
+  itemSummaryLabel?: string;
   downloads: DownloadTask[];
-  /** Total count from the API (downloads is lazy-loaded) */
+  /** Total count from the API (or unique member tasks) */
   totalItems: number;
   totalSize: number;
   downloaded: number;
@@ -73,11 +82,13 @@ export interface BatchStatus {
   icon: string;
 }
 
-/** Target of the batch delete confirmation. */
+/** Target of the batch / season / bulk delete confirmation. */
 export interface BatchDeleteTarget {
   batchId: string;
   batchName: string;
   itemCount: number;
+  /** Optional explicit task IDs when deleting a season sub-group or custom multi-selection. */
+  taskIds?: string[];
 }
 
 export interface ContextMenuPosition {
@@ -85,10 +96,55 @@ export interface ContextMenuPosition {
   y: number;
 }
 
+export interface ContextMenuPlacement {
+  left: number;
+  top: number;
+  originX: 'left' | 'right';
+  originY: 'top' | 'bottom';
+}
+
+/**
+ * Anchors a context menu directly at the pointer `(x, y)` in viewport coordinates.
+ * Flips horizontally/vertically around the cursor only when the menu would overflow
+ * the viewport edge, keeping a menu corner at the pointer whenever space permits.
+ */
+export function computeContextMenuPlacement(
+  pointer: ContextMenuPosition,
+  menuSize: { width: number; height: number },
+  viewport: { width: number; height: number },
+  margin = 10,
+): ContextMenuPlacement {
+  const maxLeft = Math.max(margin, viewport.width - menuSize.width - margin);
+  const maxTop = Math.max(margin, viewport.height - menuSize.height - margin);
+
+  let left = Math.max(margin, pointer.x);
+  let originX: 'left' | 'right' = 'left';
+  if (pointer.x + menuSize.width > viewport.width - margin) {
+    const flippedX = pointer.x - menuSize.width;
+    left = flippedX >= margin ? flippedX : maxLeft;
+    originX = 'right';
+  }
+
+  let top = Math.max(margin, pointer.y);
+  let originY: 'top' | 'bottom' = 'top';
+  if (pointer.y + menuSize.height > viewport.height - margin) {
+    const flippedY = pointer.y - menuSize.height;
+    top = flippedY >= margin ? flippedY : maxTop;
+    originY = 'bottom';
+  }
+
+  return { left, top, originX, originY };
+}
+
 export function getStateColor(state: string): string {
   if (state === 'COMPLETED') return 'var(--cui-secondary)';
   if (state === 'FAILED') return 'var(--cui-danger)';
-  if (state === 'DOWNLOADING' || state === 'EXTRACTING' || state === 'STARTING')
+  if (
+    state === 'DOWNLOADING' ||
+    state === 'EXTRACTING' ||
+    state === 'STARTING' ||
+    state === 'IMPORTING'
+  )
     return 'var(--cui-primary)';
   if (state === 'QUEUED' || state === 'WAITING') return 'var(--cui-gold)';
   return 'var(--cui-text-tertiary)';
@@ -97,7 +153,13 @@ export function getStateColor(state: string): string {
 export function getStateIcon(state: string): string {
   if (state === 'COMPLETED') return 'check_circle';
   if (state === 'FAILED') return 'report_problem';
-  if (state === 'DOWNLOADING' || state === 'EXTRACTING' || state === 'STARTING') return 'sync';
+  if (
+    state === 'DOWNLOADING' ||
+    state === 'EXTRACTING' ||
+    state === 'STARTING' ||
+    state === 'IMPORTING'
+  )
+    return 'sync';
   if (state === 'QUEUED' || state === 'WAITING') return 'hourglass_bottom';
   return 'pause_circle';
 }
@@ -117,8 +179,17 @@ export function formatAddedDate(dateStr: string | null | undefined): string {
 /** Normalise legacy source names to display labels. */
 export function normalizeSource(source: string | null | undefined): string {
   const s = (source || 'unknown').toLowerCase();
-  if (s === 'flasharr-http') return 'fshare';
-  if (s === 'torbox') return 'debrid';
+  if (s === 'flasharr-http' || s === 'hosted_file' || s === 'hosted_folder') return 'fshare';
+  if (
+    s === 'torbox' ||
+    s === 'debrid' ||
+    s === 'debrid_item' ||
+    s === 'real-debrid' ||
+    s === 'realdebrid' ||
+    s === 'alldebrid' ||
+    s === 'premiumize'
+  )
+    return 'debrid';
   return s;
 }
 
@@ -132,6 +203,10 @@ export function isTorrentTask(task: DownloadTask): boolean {
   return taskSource(task) === 'torrent';
 }
 
+export function isDebridTask(task: DownloadTask): boolean {
+  return taskSource(task) === 'debrid';
+}
+
 export function sourceSubline(source: string | null | undefined): string {
   const s = normalizeSource(source);
   if (s === 'torrent') return 'Torrent-backed queue item';
@@ -142,30 +217,53 @@ export function sourceSubline(source: string | null | undefined): string {
 
 export function copySourceLabel(task: DownloadTask): string {
   const s = taskSource(task);
-  if (s === 'torrent') return 'Copy torrent hash';
-  if (s === 'debrid') return 'Copy Debrid source';
-  if (s === 'fshare') return 'Copy source link';
+  const hash = task.info_hash || task.external_id;
+  if (s === 'torrent') return 'Copy info hash';
+  if (s === 'debrid') return hash ? 'Copy info hash' : 'Copy Debrid source';
+  if (s === 'fshare') return 'Copy source host';
   return 'Copy source';
 }
 
 export function isActiveState(state: string): boolean {
-  return state === 'DOWNLOADING' || state === 'EXTRACTING' || state === 'STARTING';
+  return (
+    state === 'DOWNLOADING' ||
+    state === 'EXTRACTING' ||
+    state === 'STARTING' ||
+    state === 'IMPORTING'
+  );
 }
 
-/** `direct` covers the non-torrent Flasharr sources (Fshare and TorBox). */
+export function matchesStatusFilter(statusFilter: StatusFilter, state: string): boolean {
+  if (!statusFilter || statusFilter === 'ALL') return true;
+  if (statusFilter === 'DOWNLOADING') return isActiveState(state);
+  if (statusFilter === 'QUEUED') return state === 'QUEUED' || state === 'WAITING';
+  return state === statusFilter;
+}
+
+/** Intuitive initial direction when activating a sort column for the first time. */
+export function getDefaultSortDirection(column: SortColumn): SortDirection {
+  if (column === 'filename' || column === 'source' || column === 'status' || column === 'eta') {
+    return 'asc';
+  }
+  return 'desc';
+}
+
+/** `direct` covers the non-torrent Flasharr sources (Fshare and Debrid/TorBox). */
 export function matchesSourceFilter(
   filter: SourceFilter,
   source: string | null | undefined,
 ): boolean {
   if (filter === 'ALL') return true;
   const s = normalizeSource(source);
-  if (filter === 'direct') return s === 'fshare' || s === 'torbox';
-  return s === filter;
+  if (filter === 'direct') return s === 'fshare' || s === 'debrid';
+  if (filter === 'torbox') return s === 'debrid';
+  return s === normalizeSource(filter);
 }
 
 /** Parse a `?source=` value into a SourceFilter (unknown → `ALL`). */
 export function parseSourceFilter(value: string | null | undefined): SourceFilter {
   const v = (value || 'all').toLowerCase();
+  if (v === 'debrid') return 'torbox';
   if (!['all', 'direct', 'fshare', 'torrent', 'torbox'].includes(v)) return 'ALL';
   return v === 'all' ? 'ALL' : (v as SourceFilter);
 }
@@ -176,17 +274,160 @@ export function countSources(downloads: DownloadTask[], batches: BatchSummary[])
     const s = taskSource(task);
     counts.all += 1;
     if (s === 'torrent') counts.torrent += 1;
-    else if (s === 'torbox') counts.torbox += 1;
+    else if (s === 'debrid') counts.torbox += 1;
     else if (s === 'fshare') counts.fshare += 1;
   }
   for (const batch of batches) {
     const s = normalizeSource(batch.source);
     counts.all += 1;
     if (s === 'torrent') counts.torrent += 1;
-    else if (s === 'torbox') counts.torbox += 1;
+    else if (s === 'debrid') counts.torbox += 1;
     else if (s === 'fshare') counts.fshare += 1;
   }
   return counts;
+}
+
+function parseTimestamp(value: string | null | undefined): number {
+  if (!value) return 0;
+  const ts = Date.parse(value);
+  return Number.isFinite(ts) ? ts : 0;
+}
+
+function getRowProgress(row: DisplayRow): number {
+  return (row.kind === 'batch' ? row.group.progress : row.download.progress) || 0;
+}
+
+function getRowStatusPriority(row: DisplayRow): number {
+  if (row.kind === 'download') {
+    return STATUS_PRIORITY[row.download.state] ?? 99;
+  }
+  const { group } = row;
+  if (group.failedCount > 0) return STATUS_PRIORITY.FAILED;
+  if (group.activeCount > 0) return STATUS_PRIORITY.DOWNLOADING;
+  if (group.pausedCount > 0 && (group.totalItems === 0 || group.completedCount < group.totalItems))
+    return STATUS_PRIORITY.PAUSED;
+  if (group.queuedCount > 0) return STATUS_PRIORITY.QUEUED;
+  const batchState = getBatchStatus(group).state;
+  return STATUS_PRIORITY[batchState] ?? STATUS_PRIORITY.COMPLETED;
+}
+
+function getRowSpeed(row: DisplayRow): number {
+  if (row.kind === 'batch') {
+    if (row.group.speed > 0) return row.group.speed;
+    return row.group.activeCount > 0 ? 0 : -1;
+  }
+  return isActiveState(row.download.state) ? (row.download.speed ?? 0) : -1;
+}
+
+function getRowEta(row: DisplayRow): number {
+  if (row.kind === 'batch') {
+    if (row.group.speed > 0 && row.group.totalSize > row.group.downloaded) {
+      return Math.max(
+        1,
+        Math.round((row.group.totalSize - row.group.downloaded) / row.group.speed),
+      );
+    }
+    return Number.POSITIVE_INFINITY;
+  }
+  return isActiveState(row.download.state) && row.download.eta && row.download.eta > 0
+    ? row.download.eta
+    : Number.POSITIVE_INFINITY;
+}
+
+export function compareDisplayRows(
+  a: DisplayRow,
+  b: DisplayRow,
+  sortBy: SortColumn,
+  sortDir: SortDirection,
+): number {
+  if (sortBy === 'filename') {
+    const nameA = a.kind === 'batch' ? a.group.batchName : a.download.filename;
+    const nameB = b.kind === 'batch' ? b.group.batchName : b.download.filename;
+    const cmp = nameA.localeCompare(nameB, undefined, { numeric: true, sensitivity: 'base' });
+    return sortDir === 'asc' ? cmp : -cmp;
+  }
+  if (sortBy === 'source') {
+    const srcA = a.kind === 'batch' ? normalizeSource(a.group.source) : taskSource(a.download);
+    const srcB = b.kind === 'batch' ? normalizeSource(b.group.source) : taskSource(b.download);
+    const cmp = srcA.localeCompare(srcB, undefined, { numeric: true, sensitivity: 'base' });
+    return sortDir === 'asc' ? cmp : -cmp;
+  }
+  if (sortBy === 'status') {
+    const diff = getRowStatusPriority(a) - getRowStatusPriority(b);
+    if (diff !== 0) return sortDir === 'asc' ? diff : -diff;
+    return getRowProgress(b) - getRowProgress(a);
+  }
+  if (sortBy === 'size') {
+    const sizeA = (a.kind === 'batch' ? a.group.totalSize : a.download.size) || 0;
+    const sizeB = (b.kind === 'batch' ? b.group.totalSize : b.download.size) || 0;
+    return sortDir === 'asc' ? sizeA - sizeB : sizeB - sizeA;
+  }
+  if (sortBy === 'progress') {
+    const progA = getRowProgress(a);
+    const progB = getRowProgress(b);
+    return sortDir === 'asc' ? progA - progB : progB - progA;
+  }
+  if (sortBy === 'speed') {
+    const speedA = getRowSpeed(a);
+    const speedB = getRowSpeed(b);
+    return sortDir === 'asc' ? speedA - speedB : speedB - speedA;
+  }
+  if (sortBy === 'eta') {
+    const etaA = getRowEta(a);
+    const etaB = getRowEta(b);
+    if (!Number.isFinite(etaA) && !Number.isFinite(etaB)) return 0;
+    if (!Number.isFinite(etaA)) return 1;
+    if (!Number.isFinite(etaB)) return -1;
+    return sortDir === 'asc' ? etaA - etaB : etaB - etaA;
+  }
+  // 'added'
+  const timeA = parseTimestamp(a.kind === 'batch' ? a.group.createdAt : a.download.created_at);
+  const timeB = parseTimestamp(b.kind === 'batch' ? b.group.createdAt : b.download.created_at);
+  return sortDir === 'asc' ? timeA - timeB : timeB - timeA;
+}
+
+/** Pure unified sorter across both batch rows and standalone download rows. */
+export function sortDisplayRows(
+  rows: DisplayRow[],
+  sortBy: SortColumn,
+  sortDir: SortDirection,
+): DisplayRow[] {
+  return rows.toSorted((a, b) => compareDisplayRows(a, b, sortBy, sortDir));
+}
+
+/**
+ * Build smart ellipsis page items (`1 ... 4 5 6 ... 12`).
+ * Uses a stable 7-slot window whenever `totalPages > 7` so controls never shift width.
+ */
+export function buildPaginationItems(currentPage: number, totalPages: number): PaginationItem[] {
+  const total = Math.max(1, Math.trunc(totalPages || 1));
+  const current = Math.min(Math.max(1, Math.trunc(currentPage || 1)), total);
+
+  if (total <= 7) {
+    return Array.from({ length: total }, (_, idx) => idx + 1);
+  }
+  if (current <= 4) {
+    return [1, 2, 3, 4, 5, '...', total];
+  }
+  if (current >= total - 3) {
+    return [1, '...', total - 4, total - 3, total - 2, total - 1, total];
+  }
+  return [1, '...', current - 1, current, current + 1, '...', total];
+}
+
+export function formatPaginationRange(
+  currentPage: number,
+  pageSize: number,
+  totalItems: number,
+): string {
+  const total = Math.max(0, Math.trunc(totalItems || 0));
+  if (total === 0) return 'Showing 0 items';
+  const safeSize = Math.max(1, Math.trunc(pageSize || 20));
+  const totalPages = Math.max(1, Math.ceil(total / safeSize));
+  const safePage = Math.min(Math.max(1, Math.trunc(currentPage || 1)), totalPages);
+  const start = (safePage - 1) * safeSize + 1;
+  const end = Math.min(safePage * safeSize, total);
+  return `Showing ${start}\u2013${end} of ${total} ${total === 1 ? 'item' : 'items'}`;
 }
 
 export function filterStandaloneDownloads(
@@ -195,10 +436,13 @@ export function filterStandaloneDownloads(
   sourceFilter: SourceFilter,
   sortBy: SortColumn,
   sortDir: SortDirection,
+  statusFilter: StatusFilter = 'ALL',
 ): DownloadTask[] {
   let list = downloads;
   if (sourceFilter !== 'ALL')
     list = list.filter((task) => matchesSourceFilter(sourceFilter, taskSource(task)));
+  if (statusFilter !== 'ALL')
+    list = list.filter((task) => matchesStatusFilter(statusFilter, task.state));
   if (query.trim()) {
     const q = query.toLowerCase();
     list = list.filter(
@@ -206,41 +450,14 @@ export function filterStandaloneDownloads(
     );
   }
 
-  if (sortBy === 'status') {
-    return [...list].sort((a, b) => {
-      const diff = (STATUS_PRIORITY[a.state] ?? 99) - (STATUS_PRIORITY[b.state] ?? 99);
-      if (diff === 0) return b.progress - a.progress;
-      return sortDir === 'asc' ? -diff : diff;
-    });
-  }
-  if (sortBy === 'filename') {
-    return [...list].sort((a, b) => {
-      const result = a.filename.localeCompare(b.filename, undefined, {
-        numeric: true,
-        sensitivity: 'base',
-      });
-      return sortDir === 'asc' ? result : -result;
-    });
-  }
-  if (sortBy === 'progress') {
-    return [...list].sort((a, b) =>
-      sortDir === 'asc' ? a.progress - b.progress : b.progress - a.progress,
-    );
-  }
-  if (sortBy === 'size') {
-    return [...list].sort((a, b) => (sortDir === 'asc' ? a.size - b.size : b.size - a.size));
-  }
-  if ((sortBy as string) === 'source') {
-    return [...list].sort((a, b) => {
-      const result = taskSource(a).localeCompare(taskSource(b), undefined, {
-        numeric: true,
-        sensitivity: 'base',
-      });
-      return sortDir === 'asc' ? result : -result;
-    });
-  }
-  // 'added': server order
-  return list;
+  return list.toSorted((a, b) =>
+    compareDisplayRows(
+      { id: a.id, kind: 'download', download: a },
+      { id: b.id, kind: 'download', download: b },
+      sortBy,
+      sortDir,
+    ),
+  );
 }
 
 /** Join batch summaries with their cached items (`"<batch_id>|<sourceFilter>"` cache keys). */
@@ -253,7 +470,7 @@ export function buildBatchGroups(
     .filter((batch) => sourceFilter === 'ALL' || matchesSourceFilter(sourceFilter, batch.source))
     .map((batch): BatchGroup => {
       const cacheKey = `${batch.batch_id}|${sourceFilter === 'ALL' ? '' : sourceFilter}`;
-      const items = [...(batchItems.get(cacheKey) || [])].sort((a, b) =>
+      const items = (batchItems.get(cacheKey) || []).toSorted((a, b) =>
         a.filename.localeCompare(b.filename, undefined, { numeric: true, sensitivity: 'base' }),
       );
       return {
@@ -285,7 +502,31 @@ export function filterBatchGroups(
   let list = groups;
   if (query.trim()) {
     const q = query.toLowerCase();
-    list = list.filter((group) => group.batchName.toLowerCase().includes(q));
+    list = list.filter(
+      (group) =>
+        group.batchName.toLowerCase().includes(q) ||
+        group.downloads.some(
+          (task) =>
+            task.filename.toLowerCase().includes(q) ||
+            task.id.toLowerCase().includes(q) ||
+            (task.tmdb_title?.toLowerCase().includes(q) ?? false),
+        ) ||
+        (group.subItems?.some(
+          (sub) =>
+            sub.label.toLowerCase().includes(q) || (sub.sublabel?.toLowerCase().includes(q) ?? false),
+        ) ??
+          false) ||
+        (group.seasons?.some(
+          (season) =>
+            season.label.toLowerCase().includes(q) ||
+            season.episodes.some(
+              (ep) =>
+                ep.label.toLowerCase().includes(q) ||
+                (ep.sublabel?.toLowerCase().includes(q) ?? false),
+            ),
+        ) ??
+          false),
+    );
   }
   if (statusFilter === 'ALL') return list;
   return list.filter((group) => {
@@ -295,6 +536,8 @@ export function filterBatchGroups(
     if (statusFilter === 'COMPLETED') return group.completedCount > 0;
     if (statusFilter === 'FAILED') return group.failedCount > 0;
     if (statusFilter === 'QUEUED') return group.queuedCount > 0;
+    if (statusFilter === 'CANCELLED')
+      return group.downloads.some((task) => task.state === 'CANCELLED');
     return false;
   });
 }

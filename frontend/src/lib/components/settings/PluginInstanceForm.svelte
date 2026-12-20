@@ -20,25 +20,60 @@
     toCreatePayload,
     toTestPayload,
     toUpdatePayload,
+    type PluginFormState,
   } from './pluginForm';
+  import { ALERT_TRIGGER_SPECS, isAlertPlugin, isTriggerFieldName } from './settingsUxHelpers';
 
   interface Props {
     plugin: PluginDto;
     /** The instance to edit; absent to create one. */
     instance?: PluginInstanceDto;
     onDone: () => void;
+    onCancel?: () => void;
+    onRequestDelete?: (instance: PluginInstanceDto) => void;
   }
 
-  let { plugin, instance, onDone }: Props = $props();
+  let { plugin, instance, onDone, onCancel, onRequestDelete }: Props = $props();
+
+  function buildInitialState(p: PluginDto, inst?: PluginInstanceDto): PluginFormState {
+    const base = initialForm(p, inst);
+    if (isAlertPlugin(p.plugin)) {
+      for (const spec of ALERT_TRIGGER_SPECS) {
+        if (!(spec.key in base.values)) continue;
+        if (!inst) {
+          base.values[spec.key] = spec.defaultEnabled;
+        } else if (typeof inst.settings[spec.key] !== 'boolean') {
+          base.values[spec.key] = spec.defaultEnabled;
+        }
+      }
+    }
+    return base;
+  }
 
   // The form is created once for the plugin and instance it opened with.
   // svelte-ignore state_referenced_locally
-  let form = $state(initialForm(plugin, instance));
+  let form = $state(buildInitialState(plugin, instance));
   let fields = $state<FieldErrors>({});
   let error = $state('');
   let saving = $state(false);
   let testing = $state(false);
   let testResult = $state<HealthCheckDto | null>(null);
+
+  const isAlert = $derived(isAlertPlugin(plugin.plugin));
+  const regularSettingFields = $derived(
+    settingFields(plugin).filter((field) => !isAlert || !isTriggerFieldName(field.name)),
+  );
+  const allAlertTriggersSelected = $derived(
+    isAlert && ALERT_TRIGGER_SPECS.every((spec) => form.values[spec.key] === true),
+  );
+
+  function selectAllAlertTriggers() {
+    for (const spec of ALERT_TRIGGER_SPECS) {
+      if (spec.key in form.values) {
+        form.values[spec.key] = true;
+      }
+    }
+  }
 
   function toggleClear(name: string) {
     form.cleared = form.cleared.includes(name)
@@ -121,17 +156,17 @@
     <span class="u433-cb" aria-hidden="true">
       <svg viewBox="0 0 24 24"><path d="m5.5 12.5 4 4 9-9.5" /></svg>
     </span>
-    Enabled
+    <span>Enabled</span>
   </label>
 
-  {#each settingFields(plugin) as field (field.name)}
+  {#each regularSettingFields as field (field.name)}
     {#if field.kind === 'bool'}
       <label class="form-check u433-row">
         <input class="u433-in" type="checkbox" bind:checked={form.values[field.name] as boolean} />
         <span class="u433-cb" aria-hidden="true">
           <svg viewBox="0 0 24 24"><path d="m5.5 12.5 4 4 9-9.5" /></svg>
         </span>
-        {field.label}
+        <span>{field.label}</span>
       </label>
     {:else}
       <label class="form-field">
@@ -180,6 +215,39 @@
     {/if}
   {/each}
 
+  {#if isAlert}
+    <fieldset class="triggers-fieldset">
+      <div class="triggers-header">
+        <legend>When to Send Notifications</legend>
+        {#if !allAlertTriggersSelected}
+          <button type="button" class="select-all-btn" onclick={selectAllAlertTriggers}>
+            Enable all 5 events
+          </button>
+        {/if}
+      </div>
+      <div class="triggers-list">
+        {#each ALERT_TRIGGER_SPECS as spec (spec.key)}
+          {#if spec.key in form.values}
+            <label class="form-check trigger-check u433-row">
+              <input
+                class="u433-in"
+                type="checkbox"
+                bind:checked={form.values[spec.key] as boolean}
+              />
+              <span class="u433-cb" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="m5.5 12.5 4 4 9-9.5" /></svg>
+              </span>
+              <span class="trigger-copy">
+                <strong>{spec.shortLabel}</strong>
+                <small>{spec.description}</small>
+              </span>
+            </label>
+          {/if}
+        {/each}
+      </div>
+    </fieldset>
+  {/if}
+
   {#if testResult}
     <p class={testResult.healthy ? 'form-ok' : 'form-error'} role="status">
       {testResult.healthy ? 'Test passed' : 'Test failed'}: {testResult.message}
@@ -188,9 +256,37 @@
   {#if error}<p class="form-error" role="alert">{error}</p>{/if}
 
   <div class="form-actions">
-    <Button variant="primary" type="submit" loading={saving}>{instance ? 'Save' : 'Add'}</Button>
-    <Button variant="secondary" icon="network_check" loading={testing} onclick={test}>Test</Button>
-    <Button variant="ghost" onclick={onDone}>Cancel</Button>
+    <div class="form-actions-left">
+      {#if instance && onRequestDelete}
+        <Button
+          variant="danger"
+          size="sm"
+          icon="delete"
+          disabled={saving || testing}
+          onclick={() => onRequestDelete(instance)}
+        >
+          Delete
+        </Button>
+      {/if}
+    </div>
+    <div class="form-actions-right">
+      <Button
+        variant="secondary"
+        size="sm"
+        icon="network_check"
+        loading={testing}
+        disabled={saving}
+        onclick={test}
+      >
+        Test
+      </Button>
+      <Button variant="ghost" size="sm" disabled={saving} onclick={() => (onCancel ?? onDone)()}>
+        Cancel
+      </Button>
+      <Button variant="primary" size="sm" type="submit" loading={saving}>
+        {instance ? 'Save' : 'Save'}
+      </Button>
+    </div>
   </div>
 </form>
 
@@ -241,11 +337,82 @@
     min-height: var(--cui-touch-min);
     padding: 0 var(--cui-space-sm);
     border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-sm);
     background: color-mix(in srgb, var(--cui-surface-1) 75%, transparent);
     color: var(--cui-text-primary);
     font-size: var(--cui-text-sm);
     cursor: pointer;
     user-select: none;
+  }
+
+  .triggers-fieldset {
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 24%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-control, 8px);
+    padding: 0.75rem;
+    margin: 0;
+    background: color-mix(in srgb, var(--cui-primary) 3%, var(--cui-surface-1));
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .triggers-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+
+  .triggers-fieldset legend {
+    padding: 0;
+    font: 800 0.68rem/1.2 var(--cui-font-mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--cui-text-secondary);
+  }
+
+  .select-all-btn {
+    padding: 3px 8px;
+    border-radius: var(--cui-radius-sm, 6px);
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 38%, var(--cui-glass-border));
+    background: var(--cui-surface-0);
+    color: var(--cui-primary);
+    font: 700 0.65rem/1.2 var(--cui-font-mono);
+    cursor: pointer;
+  }
+
+  .select-all-btn:hover {
+    border-color: var(--cui-primary);
+  }
+
+  .triggers-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+  }
+
+  .trigger-check {
+    align-items: flex-start;
+    padding: 0.5rem 0.65rem;
+  }
+
+  .trigger-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .trigger-copy strong {
+    font-size: 0.8rem;
+    color: var(--cui-text-primary);
+  }
+
+  .trigger-copy small {
+    font-size: 0.72rem;
+    line-height: 1.35;
+    color: var(--cui-text-secondary);
   }
 
   .u433-in {
@@ -262,6 +429,7 @@
     flex: none;
     width: 22px;
     height: 22px;
+    margin-top: 1px;
     display: grid;
     place-items: center;
     border-radius: var(--cui-radius-control, 6px);
@@ -379,7 +547,21 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
+    justify-content: space-between;
     gap: var(--cui-space-xs);
-    padding-top: var(--cui-space-xs);
+    padding-top: var(--cui-space-sm);
+    border-top: 1px solid var(--cui-glass-border);
+  }
+
+  .form-actions-left,
+  .form-actions-right {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--cui-space-xs);
+  }
+
+  .form-actions-right {
+    margin-left: auto;
   }
 </style>

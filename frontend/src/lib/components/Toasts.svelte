@@ -12,7 +12,7 @@
 
   let toastList = $derived($toasts);
   // Newest toast sits in front (index 0) while older ones tuck behind (#070)
-  let orderedToasts = $derived([...toastList].reverse());
+  let orderedToasts = $derived(toastList.toReversed());
 
   let zoneEl: HTMLDivElement | undefined = $state();
   let expanded = $state(false);

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Button, Modal } from '@media-set/core-ui';
-  import { libraryWrite } from '$lib/stores/library-write.svelte';
   import type { LibraryKindDto } from '$lib/api/generated/LibraryKindDto';
+  import { libraryActions } from './libraryCrud';
 
   /**
    * Props for FileDeleteDialog component.
@@ -17,13 +17,23 @@
     fileId: number | bigint;
     fileName?: string;
     onClose: () => void;
+    /** Called after the file was deleted. */
+    onDeleted?: () => void;
   }
 
-  let { open, kind, fileId, fileName = '', onClose }: Props = $props();
+  let { open, kind, fileId, fileName = '', onClose, onDeleted }: Props = $props();
+  let busy = $state(false);
+
+  const displayName = $derived(fileName.split(/[/\\]/).pop() || fileName);
 
   async function handleDelete() {
-    const result = await libraryWrite.deleteFile(kind, fileId);
-    if (result) onClose();
+    if (busy) return;
+    busy = true;
+    const ok = await libraryActions.deleteFile(kind, Number(fileId), displayName);
+    busy = false;
+    if (!ok) return;
+    onDeleted?.();
+    onClose();
   }
 </script>
 
@@ -31,7 +41,7 @@
   {#snippet header()}
     <div class="header-lead">
       <span class="modal-icon material-icons danger" aria-hidden="true">delete</span>
-      <h2 class="modal-title">Delete File?</h2>
+      <h2 class="modal-title">Delete File from Disk?</h2>
     </div>
     <button type="button" class="close-btn" aria-label="Close" onclick={onClose}>
       <span class="material-icons" aria-hidden="true">close</span>
@@ -47,21 +57,22 @@
 
   <div class="danger-callout" role="alert">
     <span class="material-icons" aria-hidden="true">warning_amber</span>
-    <span>This file will be permanently deleted. This cannot be undone.</span>
+    <span>
+      The file is deleted from disk and cannot be restored. The title stays in your library, so
+      Auto-Grab can download a replacement.
+    </span>
   </div>
 
   {#snippet footer()}
     <div class="modal-actions">
-      <Button variant="ghost" size="sm" onclick={onClose} disabled={libraryWrite.busy}>
-        Cancel
-      </Button>
+      <Button variant="ghost" size="sm" onclick={onClose} disabled={busy}>Cancel</Button>
       <Button
         variant="danger"
         size="sm"
         icon="delete_forever"
         onclick={handleDelete}
-        disabled={libraryWrite.busy}
-        loading={libraryWrite.busy}
+        disabled={busy}
+        loading={busy}
       >
         Delete File
       </Button>

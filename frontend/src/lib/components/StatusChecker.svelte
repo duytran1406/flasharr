@@ -386,7 +386,7 @@
     <div
       use:portal
       class="status-tooltip"
-      style="top: 72px; right: 20px;"
+      style="top: 72px; right: 12px;"
       transition:animeFade={{ duration: 150 }}
     >
       {#if isLoading}
@@ -540,13 +540,15 @@
       <div class="status-grid">
         <div class="status-card">
           <div class="card-header">
-            <span class="material-icons">{getServiceIcon('websocket')}</span>
+            <span class="material-icons" aria-hidden="true">{getServiceIcon('websocket')}</span>
             <span class="service-name">WebSocket</span>
           </div>
           <div class="card-body">
-            <Badge variant={badgeVariant(healthData.websocket.status)}>
-              {healthData.websocket.status}
-            </Badge>
+            <div class="card-badge-row">
+              <Badge variant={badgeVariant(healthData.websocket.status)}>
+                {healthData.websocket.status}
+              </Badge>
+            </div>
             {#if healthData.websocket.message}
               <p class="status-message">{healthData.websocket.message}</p>
             {/if}
@@ -556,13 +558,18 @@
         {#if healthData.sonarr}
           <div class="status-card">
             <div class="card-header">
-              <span class="material-icons">{getServiceIcon('sonarr')}</span>
+              <span class="material-icons" aria-hidden="true">{getServiceIcon('sonarr')}</span>
               <span class="service-name">Sonarr</span>
             </div>
             <div class="card-body">
-              <Badge variant={badgeVariant(healthData.sonarr.status)}>
-                {healthData.sonarr.status}
-              </Badge>
+              <div class="card-badge-row">
+                <Badge variant={badgeVariant(healthData.sonarr.status)}>
+                  {healthData.sonarr.status}
+                </Badge>
+                {#if healthData.sonarr.response_time_ms !== null}
+                  <span class="latency-pill">{healthData.sonarr.response_time_ms}ms</span>
+                {/if}
+              </div>
               {#if healthData.sonarr.message}
                 <p class="status-message">{healthData.sonarr.message}</p>
               {/if}
@@ -573,13 +580,18 @@
         {#if healthData.radarr}
           <div class="status-card">
             <div class="card-header">
-              <span class="material-icons">{getServiceIcon('radarr')}</span>
+              <span class="material-icons" aria-hidden="true">{getServiceIcon('radarr')}</span>
               <span class="service-name">Radarr</span>
             </div>
             <div class="card-body">
-              <Badge variant={badgeVariant(healthData.radarr.status)}>
-                {healthData.radarr.status}
-              </Badge>
+              <div class="card-badge-row">
+                <Badge variant={badgeVariant(healthData.radarr.status)}>
+                  {healthData.radarr.status}
+                </Badge>
+                {#if healthData.radarr.response_time_ms !== null}
+                  <span class="latency-pill">{healthData.radarr.response_time_ms}ms</span>
+                {/if}
+              </div>
               {#if healthData.radarr.message}
                 <p class="status-message">{healthData.radarr.message}</p>
               {/if}
@@ -589,13 +601,18 @@
 
         <div class="status-card">
           <div class="card-header">
-            <span class="material-icons">{getServiceIcon('fshare')}</span>
+            <span class="material-icons" aria-hidden="true">{getServiceIcon('fshare')}</span>
             <span class="service-name">Fshare</span>
           </div>
           <div class="card-body">
-            <Badge variant={badgeVariant(healthData.fshare.status)}>
-              {healthData.fshare.status}
-            </Badge>
+            <div class="card-badge-row">
+              <Badge variant={badgeVariant(healthData.fshare.status)}>
+                {healthData.fshare.status}
+              </Badge>
+              {#if healthData.fshare.response_time_ms !== null}
+                <span class="latency-pill">{healthData.fshare.response_time_ms}ms</span>
+              {/if}
+            </div>
             {#if healthData.fshare.message}
               <p class="status-message">{healthData.fshare.message}</p>
             {/if}
@@ -604,13 +621,16 @@
 
         <div class="status-card">
           <div class="card-header">
-            <span class="material-icons">{getServiceIcon('internet_speed')}</span>
+            <span class="material-icons" aria-hidden="true">{getServiceIcon('internet_speed')}</span
+            >
             <span class="service-name">Internet Speed</span>
           </div>
           <div class="card-body">
-            <Badge variant={badgeVariant(healthData.internet_speed.status)}>
-              {healthData.internet_speed.status}
-            </Badge>
+            <div class="card-badge-row">
+              <Badge variant={badgeVariant(healthData.internet_speed.status)}>
+                {healthData.internet_speed.status}
+              </Badge>
+            </div>
             {#if healthData.internet_speed.message}
               <p class="status-message">{healthData.internet_speed.message}</p>
             {/if}
@@ -619,13 +639,15 @@
 
         <div class="status-card">
           <div class="card-header">
-            <span class="material-icons">{getServiceIcon('database')}</span>
+            <span class="material-icons" aria-hidden="true">{getServiceIcon('database')}</span>
             <span class="service-name">Database</span>
           </div>
           <div class="card-body">
-            <Badge variant={badgeVariant(healthData.database.status)}>
-              {healthData.database.status}
-            </Badge>
+            <div class="card-badge-row">
+              <Badge variant={badgeVariant(healthData.database.status)}>
+                {healthData.database.status}
+              </Badge>
+            </div>
             {#if healthData.database.message}
               <p class="status-message">{healthData.database.message}</p>
             {/if}
@@ -652,14 +674,7 @@
     height: 36px;
     background: var(--cui-input-bg);
     border: 1px solid var(--cui-glass-border);
-    clip-path: polygon(
-      6px 0%,
-      100% 0%,
-      100% calc(100% - 6px),
-      calc(100% - 6px) 100%,
-      0% 100%,
-      0% 6px
-    );
+    border-radius: var(--cui-radius-control, 8px);
     cursor: pointer;
     transition:
       background var(--cui-duration-fast) var(--cui-ease-standard),
@@ -696,24 +711,21 @@
   /* Tooltip */
   .status-tooltip {
     position: fixed;
-    min-width: 290px;
+    width: min(340px, calc(100vw - 24px));
+    min-width: 0;
+    max-width: calc(100vw - 24px);
+    max-height: calc(100dvh - 88px);
+    overflow-y: auto;
+    overflow-x: hidden;
     background: var(--cui-glass-heavy);
     backdrop-filter: blur(24px);
     -webkit-backdrop-filter: blur(24px);
     border: 1px solid var(--cui-glass-border-active);
+    border-radius: var(--cui-radius-card, 12px);
     padding: 0;
     z-index: var(--cui-z-modal);
     font-family: var(--cui-font-mono);
     box-shadow: var(--cui-shadow-glass), var(--cui-glow-primary);
-    clip-path: polygon(
-      8px 0%,
-      100% 0%,
-      100% calc(100% - 8px),
-      calc(100% - 8px) 100%,
-      0% 100%,
-      0% 8px
-    );
-    overflow: hidden;
   }
 
   .status-tooltip::after {
@@ -724,17 +736,20 @@
     background-size: 8px 8px;
     opacity: 0.03;
     pointer-events: none;
-    mask-image: linear-gradient(to left, black 0%, transparent 70%);
-    -webkit-mask-image: linear-gradient(to left, black 0%, transparent 70%);
+    mask-image: linear-gradient(to left, var(--cui-surface-0) 0%, transparent 70%);
+    -webkit-mask-image: linear-gradient(to left, var(--cui-surface-0) 0%, transparent 70%);
   }
 
   .tooltip-header {
+    position: sticky;
+    top: 0;
+    z-index: var(--cui-z-raised);
     display: flex;
     align-items: center;
     gap: 0.5rem;
     padding: 0.75rem 1rem;
-    background: color-mix(in srgb, var(--cui-primary) 10%, transparent);
-    border-bottom: 1px solid var(--cui-primary);
+    background: color-mix(in srgb, var(--cui-primary) 12%, var(--cui-surface-1));
+    border-bottom: 1px solid color-mix(in srgb, var(--cui-primary) 45%, var(--cui-glass-border));
     font-size: 0.7rem;
     font-weight: 700;
     text-transform: uppercase;
@@ -744,16 +759,20 @@
 
   .tooltip-title {
     flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .refresh-btn {
     display: inline-grid;
     place-items: center;
-    width: 24px;
-    height: 24px;
+    width: 26px;
+    height: 26px;
+    flex-shrink: 0;
     padding: 0;
     background: transparent;
     border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-sm, 6px);
     color: var(--cui-primary);
     cursor: pointer;
     transition: background var(--cui-duration-fast) var(--cui-ease-standard);
@@ -783,6 +802,7 @@
     padding: 0.4rem 0.75rem;
     background: var(--cui-surface-2);
     border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control, 8px);
     color: var(--cui-text-primary);
     font-family: var(--cui-font-mono);
     font-size: 0.75rem;
@@ -816,19 +836,22 @@
   .tooltip-services {
     display: flex;
     flex-direction: column;
-    padding: 0.75rem 1rem;
-    gap: 0.75rem;
+    padding: 0.75rem 0.9rem;
+    gap: 0.55rem;
+    min-width: 0;
   }
 
   .service-row {
     position: relative;
-    z-index: 1;
-    display: grid;
-    grid-template-columns: 24px 1fr auto;
+    z-index: var(--cui-z-base);
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 0.75rem;
+    gap: 0.45rem 0.65rem;
+    min-width: 0;
     font-size: 0.75rem;
     padding: 0.5rem 0.65rem;
+    border-radius: var(--cui-radius-control, 8px);
     background: color-mix(in srgb, var(--cui-primary) 4%, transparent);
     border: 1px solid color-mix(in srgb, var(--cui-primary) 16%, var(--cui-glass-border));
     transition:
@@ -842,31 +865,43 @@
   }
 
   .service-row .material-icons {
-    font-size: 1.1rem;
+    font-size: 1.05rem;
     color: var(--cui-primary);
+    flex-shrink: 0;
   }
 
   .service-row span:nth-child(2) {
+    flex: 1 1 auto;
+    min-width: 0;
     color: var(--cui-text-primary);
     font-weight: 600;
+    overflow-wrap: anywhere;
   }
 
   .service-status {
     font-family: var(--cui-font-mono);
-    font-size: 0.7rem;
+    font-size: 0.68rem;
     font-weight: 700;
+    line-height: 1.35;
     font-variant-numeric: tabular-nums;
     text-transform: uppercase;
-    letter-spacing: 0.05em;
-    padding: 0.25rem 0.5rem;
+    letter-spacing: 0.04em;
+    padding: 0.22rem 0.5rem;
     background: var(--cui-input-bg);
     border: 1px solid var(--cui-glass-border);
-    border-radius: 0;
+    border-radius: var(--cui-radius-sm, 6px);
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    text-align: right;
   }
 
   /* Detailed Status (Settings Page) */
   .status-checker-detailed {
     width: 100%;
+    min-width: 0;
   }
 
   .loading-state,
@@ -900,22 +935,22 @@
 
   .status-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
     gap: 1rem;
+    align-items: stretch;
   }
 
   .status-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 0.75rem;
+    min-width: 0;
     background: var(--cui-glass);
     border: 1px solid var(--cui-glass-border);
-    padding: 1rem;
-    clip-path: polygon(
-      12px 0%,
-      100% 0%,
-      100% calc(100% - 12px),
-      calc(100% - 12px) 100%,
-      0% 100%,
-      0% 12px
-    );
+    border-radius: var(--cui-radius-md);
+    padding: 1rem 1.1rem;
+    box-shadow: var(--cui-shadow-glass);
     transition:
       background var(--cui-duration-base) var(--cui-ease-standard),
       border-color var(--cui-duration-base) var(--cui-ease-standard);
@@ -929,32 +964,61 @@
   .card-header {
     display: flex;
     align-items: center;
-    gap: 0.75rem;
-    margin-bottom: 0.75rem;
+    gap: 0.65rem;
+    min-width: 0;
   }
 
   .card-header .material-icons {
-    font-size: 1.5rem;
+    font-size: 1.35rem;
     color: var(--cui-primary);
+    flex-shrink: 0;
   }
 
   .service-name {
-    font-size: 0.9rem;
+    font-size: 0.85rem;
     font-weight: 700;
+    line-height: 1.3;
     text-transform: uppercase;
-    letter-spacing: 0.05em;
+    letter-spacing: 0.06em;
     color: var(--cui-text-primary);
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .card-body {
     display: flex;
     flex-direction: column;
+    align-items: flex-start;
     gap: 0.5rem;
+    min-width: 0;
+  }
+
+  .card-badge-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+    min-width: 0;
+  }
+
+  .latency-pill {
+    font: 700 0.68rem/1.3 var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+    color: var(--cui-text-tertiary);
+    padding: 2px 6px;
+    border-radius: var(--cui-radius-sm, 6px);
+    background: var(--cui-surface-1);
+    border: 1px solid var(--cui-glass-border);
   }
 
   .status-message {
-    font-size: 0.75rem;
+    font-size: 0.78rem;
+    line-height: 1.45;
     color: var(--cui-text-secondary);
     margin: 0;
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
 </style>

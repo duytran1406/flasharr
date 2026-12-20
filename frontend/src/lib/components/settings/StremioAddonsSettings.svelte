@@ -1,164 +1,343 @@
 <script lang="ts">
-  import { Button, Modal, Tooltip } from '@media-set/core-ui';
+  import { onMount } from 'svelte';
+  import { Badge, Button, Modal } from '@media-set/core-ui';
   import { toasts } from '$lib/stores/toasts';
   import { get, post, put, del } from '$lib/api/client';
   import { ApiError } from '$lib/api/errors';
-  import type { PluginInstanceDto } from '$lib/api/generated/PluginInstanceDto';
   import type { CreatePluginInstance } from '$lib/api/generated/CreatePluginInstance';
+  import type { HealthCheckDto } from '$lib/api/generated/HealthCheckDto';
+  import type { InspectStremioManifestRequest } from '$lib/api/generated/InspectStremioManifestRequest';
+  import type { PluginInstanceDto } from '$lib/api/generated/PluginInstanceDto';
+  import type { ProviderStatusDto } from '$lib/api/generated/ProviderStatusDto';
+  import type { StremioManifestPreviewDto } from '$lib/api/generated/StremioManifestPreviewDto';
+  import type { StremioSyncResponseDto } from '$lib/api/generated/StremioSyncResponseDto';
   import type { UpdatePluginInstance } from '$lib/api/generated/UpdatePluginInstance';
-  import type { TestPluginSettings } from '$lib/api/generated/TestPluginSettings';
-
-  interface StremioAddon {
-    id: string;
-    name: string;
-    // ponytail: v2 PluginInstanceDto carries no version/description/logo.
-    // Manifest metadata is not fetched on preview/install in v2.
-    // Add a manifest-fetch endpoint to populate these fields.
-    version?: string | null;
-    description?: string | null;
-    logo?: string | null;
-    enabled: boolean;
-  }
+  import {
+    STREMIO_PRESETS,
+    addonMonogram,
+    formatIdPrefixPills,
+    formatMediaTypePills,
+    formatResourcePills,
+    getDebridConfigStatus,
+    instanceToStremioAddon,
+    isStremioPresetInstalled,
+    normalizeStremioInstallUrl,
+    previewToSettingsPayload,
+    reorderAddonList,
+    sortStremioAddons,
+    type StremioAddonView,
+    type StremioPreset,
+  } from './stremioAddonHelpers';
 
   const STREMIO_PLUGIN = 'stremio';
 
-  const PRESETS = [
-    { name: 'Torrentio', url: 'https://torrentio.strem.fun/manifest.json' },
-    { name: 'MediaFusion', url: 'https://mediafusion.elfhosted.com/manifest.json' },
-    { name: 'Comet', url: 'https://comet.elfhosted.com/manifest.json' },
-  ];
+  let showAddModal = $state(false);
+  let inspectedAddonId = $state<string | null>(null);
+  let pendingDelete = $state<StremioAddonView | null>(null);
 
   let installUrl = $state('');
-  let addons = $state<StremioAddon[]>([]);
+  let addons = $state<StremioAddonView[]>([]);
   let instances = $state<PluginInstanceDto[]>([]);
-  let preview = $state<StremioAddon | null>(null);
-  let pendingDelete = $state<StremioAddon | null>(null);
+  let healthById = $state<Record<string, HealthCheckDto>>({});
+  let preview = $state<StremioManifestPreviewDto | null>(null);
+  let previewNormalizedUrl = $state('');
+
   let message = $state('');
   let messageIsError = $state(false);
+  let modalMessage = $state('');
+  let modalMessageIsError = $state(false);
+  let detailMessage = $state('');
+  let detailMessageIsError = $state(false);
+  let deleteError = $state('');
+
   let busy = $state(false);
   let refreshing = $state(false);
   let rowBusyId = $state<string | null>(null);
+  let syncingIds = $state<string[]>([]);
   let failedLogos = $state<string[]>([]);
+  let previewLogoFailed = $state(false);
+
+  const inspectedAddon = $derived(
+    inspectedAddonId ? (addons.find((item) => item.id === inspectedAddonId) ?? null) : null,
+  );
+  const inspectedIndex = $derived(
+    inspectedAddonId ? addons.findIndex((item) => item.id === inspectedAddonId) : -1,
+  );
+
+  // Tracks legacy addons already queued for one-shot manifest enrichment (zero polling).
+  const attemptedLegacySyncIds: Record<string, boolean> = {};
 
   function setMessage(text: string, isError = false, toast = false) {
     message = text;
     messageIsError = isError;
-    if (toast) {
+    if (toast && text) {
       if (isError) toasts.error(text);
       else toasts.success(text);
     }
   }
 
-  function isValidManifestUrl(value: string): boolean {
-    try {
-      const url = new URL(value.trim());
-      return (
-        url.protocol === 'https:' &&
-        !url.username &&
-        !url.password &&
-        url.pathname.endsWith('/manifest.json')
-      );
-    } catch {
-      return false;
+  function setModalFeedback(text: string, isError = false, toast = false) {
+    modalMessage = text;
+    modalMessageIsError = isError;
+    if (toast && text) {
+      if (isError) toasts.error(text);
+      else toasts.success(text);
     }
   }
 
-  function originFromUrl(url: string): string {
-    try {
-      return new URL(url).origin;
-    } catch {
-      return url;
+  function openAddModal() {
+    installUrl = '';
+    preview = null;
+    previewNormalizedUrl = '';
+    previewLogoFailed = false;
+    modalMessage = '';
+    modalMessageIsError = false;
+    showAddModal = true;
+  }
+
+  function instanceFor(id: string): PluginInstanceDto | undefined {
+    return instances.find((inst) => inst.id === id);
+  }
+
+  function applyUpdatedInstance(updated: PluginInstanceDto, latencyMs?: number) {
+    const exists = instances.some((inst) => inst.id === updated.id);
+    instances = exists
+      ? instances.map((inst) => (inst.id === updated.id ? updated : inst))
+      : [...instances, updated];
+    addons = sortStremioAddons(instances.map(instanceToStremioAddon));
+    if (typeof latencyMs === 'number') {
+      const ver =
+        typeof updated.settings.version === 'string' && updated.settings.version.trim()
+          ? ` v${updated.settings.version.trim()}`
+          : '';
+      healthById = {
+        ...healthById,
+        [updated.id]: {
+          healthy: true,
+          message: `${updated.name}${ver}`,
+          latency_ms: latencyMs,
+        },
+      };
     }
   }
 
-  function instanceToAddon(inst: PluginInstanceDto): StremioAddon {
-    return {
-      id: inst.id,
-      name: inst.name,
-      enabled: inst.enabled,
-      // ponytail: v2 has no version/description/logo on PluginInstanceDto
-      version: undefined,
-      description: undefined,
-      logo: undefined,
-    };
-  }
-
-  function instanceFor(addon: StremioAddon): PluginInstanceDto | undefined {
-    return instances.find((i) => i.id === addon.id);
-  }
-
-  async function loadAddons() {
+  async function loadAddons(autoSyncLegacy = false) {
     try {
-      const all = await get<PluginInstanceDto[]>('/api/plugin-instances');
-      const stremio = all.filter((i) => i.plugin === STREMIO_PLUGIN);
+      const [allRes, statusRes] = await Promise.allSettled([
+        get<PluginInstanceDto[]>('/api/plugin-instances'),
+        get<ProviderStatusDto[]>('/api/providers/status'),
+      ]);
+
+      if (allRes.status === 'rejected') {
+        throw allRes.reason;
+      }
+
+      const stremio = allRes.value.filter((inst) => inst.plugin === STREMIO_PLUGIN);
       instances = stremio;
-      addons = stremio.map(instanceToAddon);
+      addons = sortStremioAddons(stremio.map(instanceToStremioAddon));
       failedLogos = [];
+
+      if (statusRes.status === 'fulfilled') {
+        const nextHealth: Record<string, HealthCheckDto> = { ...healthById };
+        for (const entry of statusRes.value) {
+          if (entry.plugin === STREMIO_PLUGIN && entry.last_check) {
+            nextHealth[entry.instance_id] = entry.last_check;
+          }
+        }
+        healthById = nextHealth;
+      }
+
+      if (autoSyncLegacy) {
+        const unsynced = addons.filter(
+          (addon) => addon.isLegacyUnsynced && !attemptedLegacySyncIds[addon.id],
+        );
+        for (const legacy of unsynced) {
+          attemptedLegacySyncIds[legacy.id] = true;
+          void syncAddonManifest(legacy.id, true);
+        }
+      }
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Unable to load addons.', true);
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : 'Unable to load Stremio addons. Refresh the page or verify server connectivity.',
+        true,
+      );
     }
   }
 
-  async function previewAddon() {
-    if (!isValidManifestUrl(installUrl)) {
-      setMessage('Invalid manifest URL. Use a public HTTPS manifest endpoint.', true);
+  async function syncAddonManifest(id: string, silent = false): Promise<boolean> {
+    if (syncingIds.includes(id)) return false;
+    syncingIds = [...syncingIds, id];
+    try {
+      const res = await post<StremioSyncResponseDto>(
+        `/api/plugin-instances/${encodeURIComponent(id)}/stremio-sync`,
+      );
+      applyUpdatedInstance(res.instance, res.manifest.latency_ms);
+      healthById = {
+        ...healthById,
+        [id]: {
+          healthy: true,
+          message: res.manifest.version
+            ? `${res.manifest.name} v${res.manifest.version}`
+            : res.manifest.name,
+          latency_ms: res.manifest.latency_ms,
+        },
+      };
+      if (!silent) {
+        toasts.success(`Synced ${res.manifest.name} (${res.manifest.latency_ms}ms)`);
+      }
+      return true;
+    } catch (error) {
+      const errMsg = error instanceof Error ? error.message : 'Manifest unreachable';
+      healthById = {
+        ...healthById,
+        [id]: {
+          healthy: false,
+          message: errMsg,
+          latency_ms: null,
+        },
+      };
+      if (!silent) {
+        setMessage(`Addon sync failed: ${errMsg}`, true, true);
+      }
+      return false;
+    } finally {
+      syncingIds = syncingIds.filter((item) => item !== id);
+    }
+  }
+
+  function handleUrlPaste(event: ClipboardEvent) {
+    const pasted = event.clipboardData?.getData('text')?.trim();
+    if (!pasted) return;
+    if (/^stremio:\/\//i.test(pasted)) {
+      event.preventDefault();
+      const normalized = normalizeStremioInstallUrl(pasted);
+      installUrl = normalized ?? pasted;
+      setModalFeedback('');
+    }
+  }
+
+  async function pasteFromClipboard() {
+    if (!navigator.clipboard?.readText) return;
+    try {
+      const clip = (await navigator.clipboard.readText()).trim();
+      if (!clip) return;
+      installUrl = normalizeStremioInstallUrl(clip) ?? clip;
+      setModalFeedback('');
+    } catch {
+      setModalFeedback(
+        'Clipboard read was blocked by the browser. Paste directly into the URL input.',
+        true,
+      );
+    }
+  }
+
+  async function previewAddon(overrideUrl?: string) {
+    const candidateUrl = (overrideUrl ?? installUrl).trim();
+    const normalized = normalizeStremioInstallUrl(candidateUrl);
+    if (!normalized) {
+      setModalFeedback(
+        'Invalid Stremio manifest URL. Paste an https://.../manifest.json or stremio://.../manifest.json URL.',
+        true,
+      );
       return;
     }
+
+    installUrl = normalized;
     busy = true;
-    setMessage('');
+    previewLogoFailed = false;
+    setModalFeedback('');
     try {
-      const url = installUrl.trim();
-      const name = originFromUrl(url);
-      const body: TestPluginSettings = {
-        settings: { manifest_id: name, name },
-        secrets: { install_url: url },
-      };
-      await post('/api/plugins/stremio/test', body);
-      // ponytail: v2 test_unsaved returns HealthCheckDto, not manifest metadata.
-      // Preview shows URL origin as name; version/description/logo unavailable
-      // until a manifest-fetch endpoint is added.
-      preview = {
-        id: '',
-        name,
-        version: undefined,
-        description: undefined,
-        logo: undefined,
-        enabled: true,
-      };
+      const body: InspectStremioManifestRequest = { install_url: normalized };
+      const inspected = await post<StremioManifestPreviewDto>(
+        '/api/plugins/stremio/manifest',
+        body,
+      );
+      preview = inspected;
+      previewNormalizedUrl = normalized;
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Unable to preview addon.', true, true);
+      setModalFeedback(
+        error instanceof Error
+          ? error.message
+          : 'Unable to fetch addon manifest. Verify the HTTPS URL is reachable.',
+        true,
+        true,
+      );
     } finally {
       busy = false;
     }
   }
 
   async function installAddon() {
+    if (!preview || !previewNormalizedUrl) return;
     busy = true;
     try {
-      const url = installUrl.trim();
-      const name = preview?.name || originFromUrl(url);
+      const nextPriority = addons.length;
       const body: CreatePluginInstance = {
         plugin: STREMIO_PLUGIN,
-        name,
+        name: preview.name,
         enabled: true,
-        settings: { manifest_id: originFromUrl(url), name },
-        secrets: { install_url: url },
+        settings: previewToSettingsPayload(preview, nextPriority),
+        secrets: { install_url: previewNormalizedUrl },
       };
-      await post<PluginInstanceDto>('/api/plugin-instances', body);
+      const created = await post<PluginInstanceDto>('/api/plugin-instances', body);
+      const installedName = preview.name;
+      const latency = preview.latency_ms;
       installUrl = '';
       preview = null;
-      setMessage('Addon added.', false, true);
-      await loadAddons();
+      previewNormalizedUrl = '';
+      showAddModal = false;
+      applyUpdatedInstance(created, latency);
+      setMessage(`${installedName} installed.`, false, true);
+      await loadAddons(false);
     } catch (error) {
       if (error instanceof ApiError && error.code === 'conflict') {
-        const text = `${preview?.name ?? 'Addon'} already installed`;
-        setMessage(text, true);
+        const text = `${preview?.name ?? 'Addon'} with this exact URL is already installed.`;
+        setModalFeedback(text, true);
         toasts.warning(text);
         return;
       }
-      setMessage(error instanceof Error ? error.message : 'Unable to add addon.', true, true);
+      setModalFeedback(
+        error instanceof Error ? error.message : 'Unable to install Stremio addon.',
+        true,
+        true,
+      );
     } finally {
       busy = false;
+    }
+  }
+
+  async function testSingleAddon(addon: StremioAddonView) {
+    rowBusyId = addon.id;
+    setMessage('');
+    detailMessage = '';
+    detailMessageIsError = false;
+    try {
+      const ok = await syncAddonManifest(addon.id, true);
+      const check = await post<HealthCheckDto>(
+        `/api/plugin-instances/${encodeURIComponent(addon.id)}/test`,
+      );
+      healthById = {
+        ...healthById,
+        [addon.id]: check,
+      };
+      if (check.healthy && ok) {
+        const ms = check.latency_ms !== null ? ` (${check.latency_ms}ms)` : '';
+        detailMessage = `${addon.name} healthy${ms}`;
+        toasts.success(detailMessage);
+      } else if (!check.healthy) {
+        detailMessage = `${addon.name}: ${check.message}`;
+        detailMessageIsError = true;
+        toasts.warning(detailMessage);
+      }
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Health check failed.';
+      detailMessage = `${addon.name}: ${msg}`;
+      detailMessageIsError = true;
+      setMessage(detailMessage, true, true);
+    } finally {
+      rowBusyId = null;
     }
   }
 
@@ -171,13 +350,18 @@
     let succeeded = 0;
     let failed = 0;
     const progressText = (done: number) =>
-      `Refreshing ${done}/${total} addons. ${succeeded} success, ${failed} failed`;
+      `Syncing ${done}/${total} Stremio addons · ${succeeded} healthy, ${failed} failed`;
     const toastId = toasts.info(progressText(0), null);
     try {
       for (const addon of queue) {
+        const synced = await syncAddonManifest(addon.id, true);
         try {
-          await post(`/api/plugin-instances/${encodeURIComponent(addon.id)}/test`);
-          succeeded += 1;
+          const check = await post<HealthCheckDto>(
+            `/api/plugin-instances/${encodeURIComponent(addon.id)}/test`,
+          );
+          healthById = { ...healthById, [addon.id]: check };
+          if (synced && check.healthy) succeeded += 1;
+          else failed += 1;
         } catch {
           failed += 1;
         }
@@ -186,272 +370,598 @@
       toasts.update(toastId, {
         type: failed === 0 ? 'success' : 'warning',
         message: progressText(total),
-        duration: 7000,
+        duration: 6000,
       });
-      await loadAddons();
+      await loadAddons(false);
     } finally {
       refreshing = false;
     }
   }
 
-  function pickPreset(name: string, url: string) {
-    if (addons.some((addon) => addon.name.toLocaleLowerCase() === name.toLocaleLowerCase())) {
-      toasts.warning(`${name} already installed`);
-      return;
-    }
-    installUrl = url;
+  function pickPreset(preset: StremioPreset) {
+    installUrl = preset.url;
     preview = null;
-    setMessage('');
+    setModalFeedback('');
+    void previewAddon(preset.url);
   }
 
-  async function toggleAddon(addon: StremioAddon) {
+  async function toggleAddon(addon: StremioAddonView) {
     rowBusyId = addon.id;
+    detailMessage = '';
+    detailMessageIsError = false;
     try {
-      const inst = instanceFor(addon);
-      const body: UpdatePluginInstance = {
-        name: inst?.name ?? addon.name,
-        enabled: !addon.enabled,
-        settings: inst?.settings ?? {},
-        secrets: {},
-      };
-      await put<PluginInstanceDto>(`/api/plugin-instances/${encodeURIComponent(addon.id)}`, body);
-      await loadAddons();
+      const inst = instanceFor(addon.id);
+      const updated = await put<PluginInstanceDto>(
+        `/api/plugin-instances/${encodeURIComponent(addon.id)}`,
+        {
+          name: inst?.name ?? addon.name,
+          enabled: !addon.enabled,
+          settings: inst?.settings ?? {},
+          secrets: {},
+        } satisfies UpdatePluginInstance,
+      );
+      applyUpdatedInstance(updated);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Unable to update addon status.', true);
+      const errText = error instanceof Error ? error.message : 'Unable to update addon state.';
+      detailMessage = errText;
+      detailMessageIsError = true;
+      setMessage(errText, true);
     } finally {
       rowBusyId = null;
     }
   }
 
-  async function moveAddon(addon: StremioAddon, offset: number) {
-    const index = addons.indexOf(addon);
-    const target = index + offset;
-    if (target < 0 || target >= addons.length) return;
-    // ponytail: v2 has no reorder endpoint for plugin instances.
-    // Reorder is client-side only; server order is unchanged.
-    // Add a PATCH /api/plugin-instances/reorder when server supports it.
-    [addons[index], addons[target]] = [addons[target], addons[index]];
-    addons = [...addons];
+  async function moveAddon(addon: StremioAddonView, offset: number) {
+    const res = reorderAddonList(addons, addon.id, offset);
+    if (!res) return;
+    addons = res.reordered;
+    rowBusyId = addon.id;
+    detailMessage = '';
+    detailMessageIsError = false;
+    try {
+      await Promise.all(
+        res.changedIds.map((id) => {
+          const moved = res.reordered.find((x) => x.id === id)!;
+          const inst = instanceFor(id);
+          return put<PluginInstanceDto>(`/api/plugin-instances/${encodeURIComponent(id)}`, {
+            name: inst?.name ?? moved.name,
+            enabled: moved.enabled,
+            settings: { ...(inst?.settings ?? {}), priority: moved.priority },
+            secrets: {},
+          } satisfies UpdatePluginInstance);
+        }),
+      );
+      await loadAddons(false);
+    } catch (error) {
+      const errText = error instanceof Error ? error.message : 'Unable to persist priority.';
+      detailMessage = errText;
+      detailMessageIsError = true;
+      setMessage(errText, true);
+      await loadAddons(false);
+    } finally {
+      rowBusyId = null;
+    }
   }
 
   async function deleteAddon() {
     if (!pendingDelete) return;
+    const target = pendingDelete;
     busy = true;
+    deleteError = '';
     try {
-      await del(`/api/plugin-instances/${encodeURIComponent(pendingDelete.id)}`);
+      const removedName = target.name;
+      await del(`/api/plugin-instances/${encodeURIComponent(target.id)}`);
+      if (inspectedAddonId === target.id) {
+        inspectedAddonId = null;
+      }
       pendingDelete = null;
-      setMessage('Addon deleted.');
-      await loadAddons();
+      setMessage(`${removedName} removed.`, false, true);
+      await loadAddons(false);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Unable to delete addon.', true);
+      const errText = error instanceof Error ? error.message : 'Unable to delete Stremio addon.';
+      deleteError = errText;
+      setMessage(errText, true);
     } finally {
       busy = false;
     }
   }
 
-  $effect(() => {
-    loadAddons();
+  onMount(() => {
+    void loadAddons(true);
   });
 </script>
 
-<section class="stremio-surface" aria-labelledby="stremio-addons-title">
-  <div class="bento-head">
-    <svg
-      class="head-logo"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="1.5"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      aria-hidden="true"
-      ><path
-        d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"
-      ></path></svg
-    >
-    <h2 id="stremio-addons-title">STREMIO ADDONS</h2>
-    <span class="installed-count">{addons.length} INSTALLED</span>
-    <Tooltip text="Refresh addon manifests">
-      <button
-        class="refresh-action"
-        type="button"
-        aria-label="Refresh addon manifests"
+<section class="stremio-cluster" aria-labelledby="stremio-addons-title">
+  <header class="cluster-header">
+    <div class="cluster-title-row">
+      <h3 id="stremio-addons-title">Stremio Stream &amp; Catalog Addons</h3>
+      <Badge
+        variant={addons.some((a) => a.enabled) ? 'success' : 'grey'}
+        text={`${addons.filter((a) => a.enabled).length}/${addons.length} Active`}
+        size="xs"
+        noDot={!addons.some((a) => a.enabled)}
+      />
+    </div>
+
+    <div class="cluster-actions">
+      <Button
+        variant="ghost"
+        size="sm"
+        icon="refresh"
+        loading={refreshing}
         disabled={refreshing || busy || addons.length === 0}
+        aria-label="Refresh addon manifests"
         onclick={refreshAll}
-        ><span class="material-icons" class:spinning={refreshing} aria-hidden="true">refresh</span
-        ></button
       >
-    </Tooltip>
-  </div>
-  <div class="card-banner">
-    <div class="banner-dots"></div>
-    <div class="banner-logo-ring" aria-hidden="true">
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.5"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        ><path
-          d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 1 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"
-        ></path></svg
-      >
+        Test All
+      </Button>
+      <Button variant="secondary" size="sm" icon="add" onclick={openAddModal}>
+        Add Stremio Addon
+      </Button>
     </div>
-  </div>
-  <div class="bento-body">
-    <div class="add-block">
-      <form
-        onsubmit={(event) => {
-          event.preventDefault();
-          previewAddon();
-        }}
-      >
-        <input
-          id="stremio-install-url"
-          aria-label="Addon manifest URL"
-          type="url"
-          bind:value={installUrl}
-          placeholder="https://addon.example.com/manifest.json"
-          autocomplete="url"
-          disabled={busy}
-        />
-        <Button
-          class="primary-add"
-          type="submit"
-          size="sm"
-          accent="var(--addon-accent)"
-          title="Add addon"
-          disabled={busy || !installUrl.trim()}>+</Button
+  </header>
+
+  {#if message}
+    <p class="status-banner" class:error={messageIsError} role="status" aria-live="polite">
+      {message}
+    </p>
+  {/if}
+
+  <div class="addon-tile-grid" role="group" aria-label="Installed Stremio addons">
+    {#each addons as addon, index (addon.id)}
+      {@const resourcePills = formatResourcePills(addon.resources, addon.catalogCount)}
+      {@const configStatus = getDebridConfigStatus({
+        configurable: addon.configurable,
+        configurationRequired: addon.configurationRequired,
+        hasCustomConfig: addon.hasCustomConfig,
+        transportHost: addon.transportHost,
+        configureUrl: addon.configureUrl,
+      })}
+      {@const health = healthById[addon.id]}
+      {@const isSyncing = syncingIds.includes(addon.id) || rowBusyId === addon.id}
+
+      <article class="bento-card addon-tile" class:disabled={!addon.enabled}>
+        <button
+          type="button"
+          class="tile-main-hit"
+          aria-label={`Inspect and configure ${addon.name}`}
+          onclick={() => {
+            detailMessage = '';
+            detailMessageIsError = false;
+            inspectedAddonId = addon.id;
+          }}
         >
-      </form>
-      <div class="quick-add">
-        <span>Quick add</span>
-        {#each PRESETS as preset (preset.url)}
-          <button type="button" disabled={busy} onclick={() => pickPreset(preset.name, preset.url)}
-            ><svg
-              class="puzzle-icon"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.5"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-              ><path
-                d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"
-              ></path></svg
-            >
-            {preset.name}</button
-          >
-        {/each}
-      </div>
-    </div>
-    <div class="block-divider"></div>
-    {#if message && messageIsError}
-      <p class="status error" role="status" aria-live="polite">{message}</p>
-    {/if}
-    {#if addons.length}
-      <div class="list-header">
-        <h3>YOUR ADDONS</h3>
-        <span>{addons.filter((addon) => addon.enabled).length} enabled</span>
-      </div>
-      <ol class="addon-list" aria-label="Addon resolution priority">
-        {#each addons as addon, index (addon.id)}
-          <li class="addon-card" class:disabled={!addon.enabled}>
-            <div class="card-summary">
-              <div class="addon-icon" aria-hidden="true">
-                {#if addon.logo && !failedLogos.includes(addon.id)}
-                  <img
-                    src={addon.logo}
-                    alt=""
-                    referrerpolicy="no-referrer"
-                    onerror={() => (failedLogos = [...failedLogos, addon.id])}
-                  />
-                {:else}
-                  <svg
-                    class="puzzle-icon"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.5"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    ><path
-                      d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"
-                    ></path></svg
-                  >
-                {/if}
-              </div>
-              <div class="addon-copy">
-                <div class="addon-name">
-                  <strong>{addon.name}</strong><span>· v{addon.version || 'latest'}</span>
-                </div>
-                <p>{addon.description || 'No description provided.'}</p>
-              </div>
-            </div>
-            <div class="card-divider"></div>
-            <div class="card-controls">
-              <label class="addon-toggle">
-                <input
-                  type="checkbox"
-                  checked={addon.enabled}
-                  disabled={rowBusyId !== null}
-                  onchange={() => toggleAddon(addon)}
+          <div class="tile-head">
+            <div class="addon-icon" aria-hidden="true">
+              {#if addon.logo && !failedLogos.includes(addon.id)}
+                <img
+                  src={addon.logo}
+                  alt=""
+                  referrerpolicy="no-referrer"
+                  onerror={() => (failedLogos = [...failedLogos, addon.id])}
                 />
-                <span aria-hidden="true"></span>
-                <b>{addon.enabled ? 'Enabled' : 'Disabled'}</b>
-              </label>
-              <div class="row-actions">
-                <Tooltip text="Move up in resolution priority">
-                  <button
-                    type="button"
-                    class="icon-action"
-                    aria-label={`Move ${addon.name} up`}
-                    disabled={index === 0 || rowBusyId !== null}
-                    onclick={() => moveAddon(addon, -1)}>↑</button
-                  >
-                </Tooltip>
-                <Tooltip text="Move down in resolution priority">
-                  <button
-                    type="button"
-                    class="icon-action"
-                    aria-label={`Move ${addon.name} down`}
-                    disabled={index === addons.length - 1 || rowBusyId !== null}
-                    onclick={() => moveAddon(addon, 1)}>↓</button
-                  >
-                </Tooltip>
-                <Tooltip text="Delete addon">
-                  <button
-                    type="button"
-                    class="icon-action danger material-icons"
-                    aria-label={`Delete ${addon.name}`}
-                    disabled={rowBusyId !== null}
-                    onclick={() => (pendingDelete = addon)}>delete</button
-                  >
-                </Tooltip>
-              </div>
+              {:else}
+                <span class="addon-monogram">{addonMonogram(addon.name)}</span>
+              {/if}
             </div>
-          </li>
-        {/each}
-      </ol>
-    {:else}
-      <p class="empty-state">No addons installed. Add a manifest URL or choose a preset.</p>
-    {/if}
+
+            <div class="tile-title-block">
+              <div class="tile-name-line">
+                <strong>{addon.name}</strong>
+                <span class="priority-pill" title="Resolution priority">#{index + 1}</span>
+              </div>
+              <span class="tile-host mono">
+                {addon.transportHost || addon.manifestId || 'Stremio manifest'}
+                {#if addon.version}· v{addon.version}{/if}
+              </span>
+            </div>
+
+            {#if isSyncing}
+              <span class="health-pill syncing">Syncing…</span>
+            {:else if health}
+              <span
+                class="health-pill"
+                class:ok={health.healthy}
+                class:bad={!health.healthy}
+                title={health.message}
+              >
+                <span class="health-dot" aria-hidden="true"></span>
+                {#if health.healthy}
+                  {health.latency_ms !== null ? `${health.latency_ms}ms` : 'Healthy'}
+                {:else}
+                  Offline
+                {/if}
+              </span>
+            {:else}
+              <span class="health-pill idle">{addon.enabled ? 'Enabled' : 'Disabled'}</span>
+            {/if}
+          </div>
+
+          <div class="tile-pills">
+            <span class="cap-pill config-{configStatus.kind}">{configStatus.label}</span>
+            {#each resourcePills.slice(0, 3) as pill (pill.key)}
+              <span class="cap-pill tone-{pill.tone}">{pill.label}</span>
+            {/each}
+          </div>
+        </button>
+
+        <div class="tile-controls">
+          <label class="quick-toggle">
+            <input
+              type="checkbox"
+              checked={addon.enabled}
+              disabled={rowBusyId !== null}
+              aria-label={`Toggle ${addon.name}`}
+              onchange={() => toggleAddon(addon)}
+            />
+            <span>{addon.enabled ? 'Enabled' : 'Paused'}</span>
+          </label>
+
+          <div class="tile-mini-actions">
+            <button
+              type="button"
+              class="mini-icon-btn"
+              title="Move up in resolution priority"
+              aria-label={`Move ${addon.name} up`}
+              disabled={index === 0 || rowBusyId !== null}
+              onclick={() => moveAddon(addon, -1)}
+            >
+              ↑
+            </button>
+            <button
+              type="button"
+              class="mini-icon-btn"
+              title="Move down in resolution priority"
+              aria-label={`Move ${addon.name} down`}
+              disabled={index === addons.length - 1 || rowBusyId !== null}
+              onclick={() => moveAddon(addon, 1)}
+            >
+              ↓
+            </button>
+            <button
+              type="button"
+              class="mini-icon-btn"
+              title={`Details & options for ${addon.name}`}
+              aria-label={`Configure ${addon.name}`}
+              onclick={() => {
+                detailMessage = '';
+                detailMessageIsError = false;
+                inspectedAddonId = addon.id;
+              }}
+            >
+              <span class="material-icons" aria-hidden="true">tune</span>
+            </button>
+          </div>
+        </div>
+      </article>
+    {/each}
+
+    <!-- Authentic Sonarr/Radarr '+' Add Tile -->
+    <button
+      type="button"
+      class="add-addon-tile"
+      aria-label="Add Stremio Addon"
+      onclick={openAddModal}
+    >
+      <span class="add-plus-circle" aria-hidden="true">
+        <span class="material-icons">add</span>
+      </span>
+      <strong>Add Stremio Addon</strong>
+      <span>Torrentio · Comet · MediaFusion · Manifest URL</span>
+    </button>
   </div>
 </section>
 
-{#if preview}
-  {@const addon = preview}
+<!-- Modal 1: Add & Inspect Stremio Addon -->
+<Modal
+  open={showAddModal}
+  onClose={() => {
+    if (!busy) showAddModal = false;
+  }}
+  maxWidth="640px"
+  accent="var(--cui-primary)"
+  ariaLabel="Add Stremio Addon"
+>
+  {#snippet header()}
+    <div class="modal-heading">
+      <span class="material-icons modal-lead-icon" aria-hidden="true">extension</span>
+      <div>
+        <h3>Add Stremio Addon</h3>
+        <p class="modal-sub">
+          Pick a curated Debrid-ready preset or paste any <code>https://</code> /
+          <code>stremio://</code> manifest URL to inspect before installing.
+        </p>
+      </div>
+    </div>
+    <button
+      class="close-btn"
+      type="button"
+      aria-label="Close Add Stremio Addon dialog"
+      disabled={busy}
+      onclick={() => {
+        showAddModal = false;
+      }}
+    >
+      <span class="material-icons" aria-hidden="true">close</span>
+    </button>
+  {/snippet}
+
+  <div class="add-modal-body">
+    <div class="presets-box">
+      <div class="presets-header">
+        <span class="box-label">Curated Addon Presets</span>
+        <span class="presets-hint">
+          Use <strong>Configure ↗</strong> first to attach your TorBox / Debrid key, then paste the generated
+          manifest URL below.
+        </span>
+      </div>
+      <div class="presets-grid" role="group" aria-label="Curated Stremio addon presets">
+        {#each STREMIO_PRESETS as preset (preset.name)}
+          {@const installed = isStremioPresetInstalled(preset, addons)}
+          <div class="preset-chip" class:installed>
+            <button
+              type="button"
+              class="preset-pick"
+              disabled={busy}
+              title={`${preset.name} — ${preset.tagline}`}
+              onclick={() => pickPreset(preset)}
+            >
+              <span class="preset-monogram" aria-hidden="true">{addonMonogram(preset.name)}</span>
+              <span class="preset-name">{preset.name}</span>
+              {#if installed}
+                <span class="preset-installed-dot" title="Installed" aria-label="Installed"></span>
+              {/if}
+            </button>
+            <a
+              class="preset-configure"
+              href={preset.configureUrl}
+              target="_blank"
+              rel="noreferrer external"
+              title={`Open ${preset.name} Configure page in new tab`}
+              aria-label={`Configure ${preset.name} in new tab`}
+            >
+              <span class="material-icons" aria-hidden="true">open_in_new</span>
+            </a>
+          </div>
+        {/each}
+      </div>
+    </div>
+
+    <form
+      class="inspect-form"
+      onsubmit={(event) => {
+        event.preventDefault();
+        void previewAddon();
+      }}
+    >
+      <label class="box-label" for="stremio-install-url">Manifest URL</label>
+      <div class="inspect-row">
+        <div class="url-input-wrap">
+          <input
+            id="stremio-install-url"
+            aria-label="Addon manifest URL"
+            type="text"
+            inputmode="url"
+            spellcheck="false"
+            bind:value={installUrl}
+            onpaste={handleUrlPaste}
+            placeholder="https://…/manifest.json or stremio://…/manifest.json"
+            autocomplete="url"
+            disabled={busy}
+          />
+          {#if installUrl.trim()}
+            <button
+              type="button"
+              class="inline-url-tool"
+              aria-label="Clear manifest URL"
+              disabled={busy}
+              onclick={() => {
+                installUrl = '';
+                preview = null;
+                previewNormalizedUrl = '';
+                setModalFeedback('');
+              }}
+            >
+              <span class="material-icons" aria-hidden="true">close</span>
+            </button>
+          {:else}
+            <button
+              type="button"
+              class="inline-url-tool paste-btn"
+              aria-label="Paste manifest URL from clipboard"
+              disabled={busy}
+              onclick={pasteFromClipboard}
+            >
+              <span class="material-icons" aria-hidden="true">content_paste</span>
+              <span>Paste</span>
+            </button>
+          {/if}
+        </div>
+        <Button
+          type="submit"
+          size="sm"
+          variant="secondary"
+          icon="manage_search"
+          loading={busy && !preview}
+          disabled={busy || !installUrl.trim()}
+        >
+          Inspect
+        </Button>
+      </div>
+    </form>
+
+    {#if modalMessage}
+      <p class="status-banner" class:error={modalMessageIsError} role="alert">
+        {modalMessage}
+      </p>
+    {/if}
+
+    {#if preview}
+      {@const item = preview}
+      {@const previewResources = formatResourcePills(item.resources, item.catalog_count)}
+      {@const previewTypes = formatMediaTypePills(item.types)}
+      {@const previewPrefixes = formatIdPrefixPills(item.id_prefixes)}
+      {@const previewConfig = getDebridConfigStatus({
+        configurable: item.configurable,
+        configurationRequired: item.configuration_required,
+        hasCustomConfig: item.has_custom_config,
+        transportHost: item.transport_host,
+        configureUrl: item.configure_url,
+      })}
+      {@const sameIdInstalled = addons.some((existing) => existing.manifestId === item.manifest_id)}
+
+      <div class="preview-card">
+        <div class="preview-head">
+          <div class="addon-icon" aria-hidden="true">
+            {#if item.logo && !previewLogoFailed}
+              <img
+                src={item.logo}
+                alt=""
+                referrerpolicy="no-referrer"
+                onerror={() => (previewLogoFailed = true)}
+              />
+            {:else}
+              <span class="addon-monogram">{addonMonogram(item.name)}</span>
+            {/if}
+          </div>
+          <div class="tile-title-block">
+            <div class="tile-name-line">
+              <strong>{item.name}</strong>
+              {#if item.version}
+                <span class="priority-pill">v{item.version}</span>
+              {/if}
+              <span class="health-pill ok">{item.latency_ms}ms</span>
+            </div>
+            <span class="tile-host mono">{item.manifest_id} · {item.transport_host}</span>
+          </div>
+        </div>
+
+        <p class="modal-copy">
+          {item.description || 'Verified Stremio stream provider manifest.'}
+        </p>
+
+        <div class="spec-grid">
+          <div class="spec-row">
+            <span class="spec-label">Debrid / Config</span>
+            <div class="spec-pills">
+              <span class="cap-pill config-{previewConfig.kind}">{previewConfig.label}</span>
+            </div>
+          </div>
+          <div class="spec-row">
+            <span class="spec-label">Resources</span>
+            <div class="spec-pills">
+              {#each previewResources as pill (pill.key)}
+                <span class="cap-pill tone-{pill.tone}">{pill.label}</span>
+              {/each}
+            </div>
+          </div>
+          <div class="spec-row">
+            <span class="spec-label">Media Types</span>
+            <div class="spec-pills">
+              {#each previewTypes as pill (pill.key)}
+                <span class="cap-pill media-type">{pill.label}</span>
+              {/each}
+            </div>
+          </div>
+          {#if previewPrefixes.length > 0}
+            <div class="spec-row">
+              <span class="spec-label">ID Prefixes</span>
+              <div class="spec-pills">
+                {#each previewPrefixes as pill (pill.key)}
+                  <span class="cap-pill id-prefix">{pill.label}</span>
+                {/each}
+              </div>
+            </div>
+          {/if}
+        </div>
+
+        {#if previewConfig.advisory}
+          <div
+            class="preview-advisory"
+            class:urgent={previewConfig.kind === 'required'}
+            role="note"
+          >
+            <p>{previewConfig.advisory}</p>
+            {#if previewConfig.configureUrl}
+              <a
+                class="advisory-link"
+                href={previewConfig.configureUrl}
+                target="_blank"
+                rel="noreferrer external"
+              >
+                <span>Open {item.name} Configure Page</span>
+                <span class="material-icons" aria-hidden="true">open_in_new</span>
+              </a>
+            {/if}
+          </div>
+        {/if}
+
+        {#if sameIdInstalled}
+          <div class="preview-advisory" role="note">
+            <p>
+              An addon with ID <code>{item.manifest_id}</code> is already installed. Installing a second
+              copy is supported when using a different Debrid provider configuration URL.
+            </p>
+          </div>
+        {/if}
+      </div>
+    {/if}
+  </div>
+
+  {#snippet footer()}
+    <div class="modal-footer-right">
+      <Button
+        variant="ghost"
+        size="sm"
+        disabled={busy}
+        onclick={() => {
+          showAddModal = false;
+        }}
+      >
+        Cancel
+      </Button>
+      <Button
+        variant="primary"
+        size="sm"
+        icon="download_done"
+        loading={busy && Boolean(preview)}
+        disabled={busy || !preview || !previewNormalizedUrl}
+        onclick={installAddon}
+      >
+        Install Addon
+      </Button>
+    </div>
+  {/snippet}
+</Modal>
+
+<!-- Modal 2: Addon Details & Configuration (Sonarr/Radarr Editor Footer) -->
+{#if inspectedAddon}
+  {@const addon = inspectedAddon}
+  {@const resourcePills = formatResourcePills(addon.resources, addon.catalogCount)}
+  {@const typePills = formatMediaTypePills(addon.types)}
+  {@const prefixPills = formatIdPrefixPills(addon.idPrefixes)}
+  {@const configStatus = getDebridConfigStatus({
+    configurable: addon.configurable,
+    configurationRequired: addon.configurationRequired,
+    hasCustomConfig: addon.hasCustomConfig,
+    transportHost: addon.transportHost,
+    configureUrl: addon.configureUrl,
+  })}
+  {@const health = healthById[addon.id]}
+  {@const isSyncing = syncingIds.includes(addon.id) || rowBusyId === addon.id}
+
   <Modal
     open={true}
-    onClose={() => !busy && (preview = null)}
-    maxWidth="480px"
-    ariaLabel={`Add ${addon.name}`}
+    onClose={() => {
+      inspectedAddonId = null;
+    }}
+    maxWidth="580px"
+    accent="var(--cui-primary)"
+    ariaLabel={`Configure ${addon.name}`}
   >
     {#snippet header()}
       <div class="modal-heading">
-        <span class="modal-addon-icon" aria-hidden="true">
+        <div class="addon-icon" aria-hidden="true">
           {#if addon.logo && !failedLogos.includes(addon.id)}
             <img
               src={addon.logo}
@@ -460,47 +970,197 @@
               onerror={() => (failedLogos = [...failedLogos, addon.id])}
             />
           {:else}
-            <svg
-              class="puzzle-icon"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.5"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              ><path
-                d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"
-              ></path></svg
-            >
+            <span class="addon-monogram">{addonMonogram(addon.name)}</span>
           {/if}
-        </span>
-        <strong>{addon.name} · v{addon.version || 'latest'}</strong>
+        </div>
+        <div>
+          <div class="tile-name-line">
+            <h3>{addon.name}</h3>
+            {#if addon.version}
+              <span class="priority-pill">v{addon.version}</span>
+            {/if}
+            <span class="priority-pill">Priority #{inspectedIndex + 1}</span>
+          </div>
+          <p class="modal-sub mono">
+            {addon.manifestId || 'stremio.addon'}
+            {#if addon.transportHost}· {addon.transportHost}{/if}
+          </p>
+        </div>
       </div>
       <button
-        class="close-action material-icons"
+        class="close-btn"
         type="button"
-        aria-label="Close"
-        disabled={busy}
-        onclick={() => (preview = null)}>close</button
+        aria-label="Close addon details dialog"
+        onclick={() => {
+          inspectedAddonId = null;
+        }}
       >
+        <span class="material-icons" aria-hidden="true">close</span>
+      </button>
     {/snippet}
-    <p class="modal-copy">{addon.description || 'No description provided.'}</p>
-    {#snippet footer()}
-      <div class="modal-actions">
-        <Button variant="ghost" size="md" disabled={busy} onclick={() => (preview = null)}
-          >Cancel</Button
-        ><Button
-          variant="primary"
-          size="md"
-          accent="var(--addon-accent)"
-          loading={busy}
-          onclick={installAddon}>Import addon</Button
+
+    <div class="detail-modal-body">
+      <div class="detail-control-bar">
+        <label class="quick-toggle">
+          <input
+            type="checkbox"
+            checked={addon.enabled}
+            disabled={rowBusyId !== null}
+            onchange={() => toggleAddon(addon)}
+          />
+          <span>{addon.enabled ? 'Enabled for Stream Resolution' : 'Disabled'}</span>
+        </label>
+
+        <div class="priority-controls">
+          <span class="box-label">Order</span>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={inspectedIndex <= 0 || rowBusyId !== null}
+            onclick={() => moveAddon(addon, -1)}
+          >
+            ↑ Higher
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={inspectedIndex >= addons.length - 1 || rowBusyId !== null}
+            onclick={() => moveAddon(addon, 1)}
+          >
+            ↓ Lower
+          </Button>
+        </div>
+      </div>
+
+      {#if addon.description}
+        <p class="modal-copy">{addon.description}</p>
+      {:else if addon.isLegacyUnsynced}
+        <p class="modal-copy">
+          Legacy addon entry — click <strong>Test</strong> below to fetch live manifest metadata.
+        </p>
+      {/if}
+
+      <div class="spec-grid">
+        <div class="spec-row">
+          <span class="spec-label">Health</span>
+          <div class="spec-pills">
+            {#if health}
+              <span class="health-pill" class:ok={health.healthy} class:bad={!health.healthy}>
+                <span class="health-dot" aria-hidden="true"></span>
+                {health.healthy
+                  ? `${health.message}${health.latency_ms !== null ? ` (${health.latency_ms}ms)` : ''}`
+                  : health.message}
+              </span>
+            {:else}
+              <span class="health-pill idle">Not tested in this session</span>
+            {/if}
+          </div>
+        </div>
+        <div class="spec-row">
+          <span class="spec-label">Debrid / Config</span>
+          <div class="spec-pills">
+            <span class="cap-pill config-{configStatus.kind}">{configStatus.label}</span>
+          </div>
+        </div>
+        <div class="spec-row">
+          <span class="spec-label">Resources</span>
+          <div class="spec-pills">
+            {#each resourcePills as pill (pill.key)}
+              <span class="cap-pill tone-{pill.tone}">{pill.label}</span>
+            {/each}
+          </div>
+        </div>
+        <div class="spec-row">
+          <span class="spec-label">Media Types</span>
+          <div class="spec-pills">
+            {#each typePills as pill (pill.key)}
+              <span class="cap-pill media-type">{pill.label}</span>
+            {/each}
+          </div>
+        </div>
+        {#if prefixPills.length > 0}
+          <div class="spec-row">
+            <span class="spec-label">ID Prefixes</span>
+            <div class="spec-pills">
+              {#each prefixPills as pill (pill.key)}
+                <span class="cap-pill id-prefix">{pill.label}</span>
+              {/each}
+            </div>
+          </div>
+        {/if}
+      </div>
+
+      {#if configStatus.advisory}
+        <div class="preview-advisory" class:urgent={configStatus.kind === 'required'} role="note">
+          <p>{configStatus.advisory}</p>
+        </div>
+      {/if}
+
+      {#if detailMessage}
+        <p
+          class="status-banner"
+          class:error={detailMessageIsError}
+          role={detailMessageIsError ? 'alert' : 'status'}
         >
+          {detailMessage}
+        </p>
+      {/if}
+    </div>
+
+    {#snippet footer()}
+      <div class="modal-footer-split">
+        <Button
+          variant="danger"
+          size="sm"
+          icon="delete"
+          disabled={rowBusyId !== null}
+          onclick={() => {
+            deleteError = '';
+            pendingDelete = addon;
+            inspectedAddonId = null;
+          }}
+        >
+          Delete
+        </Button>
+
+        <div class="footer-right-group">
+          <Button
+            variant="secondary"
+            size="sm"
+            icon="network_check"
+            loading={isSyncing}
+            disabled={rowBusyId !== null || isSyncing}
+            onclick={() => testSingleAddon(addon)}
+          >
+            Test
+          </Button>
+          {#if configStatus.configureUrl}
+            <a
+              class="external-config-link"
+              href={configStatus.configureUrl}
+              target="_blank"
+              rel="noreferrer external"
+            >
+              <span>Configure</span>
+              <span class="material-icons" aria-hidden="true">open_in_new</span>
+            </a>
+          {/if}
+          <Button
+            variant="primary"
+            size="sm"
+            onclick={() => {
+              inspectedAddonId = null;
+            }}
+          >
+            Done
+          </Button>
+        </div>
       </div>
     {/snippet}
   </Modal>
 {/if}
 
+<!-- Modal 3: Delete Addon Confirmation -->
 {#if pendingDelete}
   {@const addon = pendingDelete}
   <Modal
@@ -512,694 +1172,727 @@
   >
     {#snippet header()}
       <div class="modal-heading danger">
-        <span class="material-icons" aria-hidden="true">delete</span><strong
-          >Delete {addon.name}?</strong
-        >
+        <span class="material-icons modal-lead-icon" aria-hidden="true">delete_outline</span>
+        <h3>Delete {addon.name}?</h3>
       </div>
       <button
-        class="close-action material-icons"
+        class="close-btn"
         type="button"
-        aria-label="Close"
+        aria-label="Close delete confirmation"
         disabled={busy}
-        onclick={() => (pendingDelete = null)}>close</button
+        onclick={() => (pendingDelete = null)}
       >
+        <span class="material-icons" aria-hidden="true">close</span>
+      </button>
     {/snippet}
-    <p class="modal-copy">
-      This removes {addon.name} from the Stremio stream-resolution pipeline. Future searches and playback
-      will no longer receive streams from this addon.
-    </p>
+    <div class="detail-modal-body">
+      <p class="modal-copy">
+        This removes <strong>{addon.name}</strong> and its encrypted install URL from Flasharr’s Stremio
+        stream-resolution pipeline. Future searches will no longer query this addon.
+      </p>
+      {#if deleteError}
+        <p class="status-banner error" role="alert">{deleteError}</p>
+      {/if}
+    </div>
     {#snippet footer()}
-      <div class="modal-actions">
-        <Button variant="ghost" size="md" disabled={busy} onclick={() => (pendingDelete = null)}
-          >Cancel</Button
-        ><Button variant="danger" size="md" loading={busy} onclick={deleteAddon}
-          >Delete addon</Button
-        >
+      <div class="modal-footer-right">
+        <Button variant="ghost" size="sm" disabled={busy} onclick={() => (pendingDelete = null)}>
+          Cancel
+        </Button>
+        <Button variant="danger" size="sm" icon="delete" loading={busy} onclick={deleteAddon}>
+          Delete Addon
+        </Button>
       </div>
     {/snippet}
   </Modal>
 {/if}
 
 <style>
-  .stremio-surface {
-    --addon-accent: var(--cui-primary);
+  .stremio-cluster {
     display: flex;
+    flex-direction: column;
+    gap: var(--cui-space-sm);
     width: 100%;
-    height: 100%;
     min-width: 0;
-    min-height: 0;
-    max-height: 100%;
-    box-sizing: border-box;
-    flex-direction: column;
-    overflow: hidden;
-    border: 1px solid color-mix(in srgb, var(--addon-accent) 28%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-lg);
-    background: var(--cui-glass);
-    backdrop-filter: blur(12px);
-    box-shadow: var(--cui-shadow-glass);
   }
 
-  .bento-head,
-  .card-banner,
-  .refresh-action,
-  .quick-add,
-  .list-header,
-  .card-summary,
-  .card-controls,
-  .addon-toggle,
-  .row-actions,
-  .modal-heading,
-  .modal-actions {
+  .cluster-header {
     display: flex;
     align-items: center;
-  }
-
-  .bento-head {
-    position: relative;
-    flex: none;
-    gap: 0.5rem;
-    overflow: hidden;
-    padding: 0.55rem 0.75rem;
-    border-bottom: 1px solid var(--cui-glass-border);
-    background: linear-gradient(
-      90deg,
-      color-mix(in srgb, var(--addon-accent) 12%, transparent),
-      transparent 75%
-    );
-    font-family: var(--cui-font-mono);
-  }
-
-  .bento-head:after,
-  .banner-dots {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background-image: radial-gradient(circle, var(--addon-accent) 1px, transparent 1px);
-    background-size: 8px 8px;
-    opacity: 0.03;
-    pointer-events: none;
-    mask-image: linear-gradient(to left, var(--cui-surface-0) 0%, transparent 70%);
-    -webkit-mask-image: linear-gradient(to left, var(--cui-surface-0) 0%, transparent 70%);
-  }
-
-  .bento-head > * {
-    position: relative;
-    z-index: 1;
-  }
-
-  .bento-head h2 {
-    flex: 1;
-    margin: 0;
-    color: var(--cui-text-primary);
-    font-size: 0.75rem;
-    font-weight: 800;
-    letter-spacing: 0.12em;
-  }
-
-  .head-logo {
-    width: 22px;
-    height: 22px;
-    color: var(--addon-accent);
-    filter: drop-shadow(0 0 6px color-mix(in srgb, var(--addon-accent) 55%, transparent));
-  }
-
-  .installed-count {
-    color: color-mix(in srgb, var(--addon-accent) 75%, var(--cui-text-secondary));
-    font: 800 0.58rem/1 var(--cui-font-mono);
-    letter-spacing: 0.08em;
-  }
-
-  .card-banner {
-    position: relative;
-    justify-content: center;
-    height: 72px;
-    box-sizing: border-box;
-    flex: none;
-    border-bottom: 1px solid var(--cui-glass-border);
-    background: linear-gradient(
-      135deg,
-      color-mix(in srgb, var(--addon-accent) 14%, transparent),
-      color-mix(in srgb, var(--addon-accent) 5%, var(--cui-surface-1)) 55%,
-      var(--cui-surface-1)
-    );
-  }
-
-  .banner-logo-ring {
-    position: relative;
-    z-index: 1;
-    display: grid;
-    width: 48px;
-    height: 48px;
-    place-items: center;
-    flex: none;
-  }
-
-  .banner-logo-ring svg {
-    width: 42px;
-    height: 42px;
-    color: var(--addon-accent);
-    filter: drop-shadow(0 0 10px color-mix(in srgb, var(--addon-accent) 70%, transparent))
-      drop-shadow(0 0 20px color-mix(in srgb, var(--addon-accent) 35%, transparent));
-  }
-
-  .bento-body {
-    display: flex;
-    min-width: 0;
-    min-height: 0;
-    flex: 1;
-    flex-direction: column;
-    overflow: hidden;
-    padding: 0.75rem 0.85rem 0.25rem;
-  }
-
-  .refresh-action {
-    display: grid;
-    width: var(--cui-touch-min);
-    min-width: var(--cui-touch-min);
-    height: var(--cui-touch-min);
-    min-height: var(--cui-touch-min);
-    place-items: center;
-    flex: none;
-    padding: 0;
-    border: 1px solid color-mix(in srgb, var(--addon-accent) 40%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-sm);
-    background: color-mix(in srgb, var(--addon-accent) 8%, var(--cui-surface-1));
-    color: var(--addon-accent);
-    cursor: pointer;
-  }
-
-  .refresh-action:hover:not(:disabled),
-  .refresh-action:active:not(:disabled) {
-    border-color: var(--addon-accent);
-    background: color-mix(in srgb, var(--addon-accent) 16%, var(--cui-surface-1));
-    color: var(--addon-accent);
-  }
-
-  .refresh-action:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
-  }
-
-  .refresh-action .material-icons {
-    font-size: 1rem;
-  }
-
-  .spinning {
-    animation: spin 0.8s linear infinite;
-  }
-
-  .block-divider {
-    height: 1px;
-    background: var(--cui-glass-border);
-  }
-
-  .card-divider {
-    height: 1px;
-    background: color-mix(in srgb, var(--addon-accent) 20%, var(--cui-glass-border));
-  }
-
-  .block-divider {
-    margin: 1rem 0;
-  }
-
-  .list-header h3 {
-    color: var(--cui-text-secondary);
-    font: 800 0.7rem/1 var(--cui-font-mono);
-    letter-spacing: 0.08em;
-  }
-
-  .add-block form {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 0.5rem;
-  }
-
-  .add-block input {
-    min-width: 0;
-    min-height: var(--cui-touch-min);
-    padding: 0.55rem 0.8rem;
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-sm);
-    background: var(--cui-input-bg);
-    color: var(--cui-text-primary);
-    font: 0.78rem var(--cui-font-mono);
-  }
-
-  .add-block input:focus-visible,
-  .quick-add button:focus-visible,
-  .refresh-action:focus-visible,
-  .icon-action:focus-visible {
-    outline: 2px solid var(--addon-accent);
-    outline-offset: 2px;
-  }
-
-  :global(.primary-add.flasharr-btn) {
-    display: grid;
-    width: 44px;
-    min-width: 44px;
-    height: 44px;
-    min-height: 44px;
-    place-items: center;
-    padding: 0;
-    font-size: 1.15rem;
-  }
-
-  :global(.primary-add.flasharr-btn:disabled) {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
-
-  .quick-add {
-    gap: 0.45rem;
-    margin-top: 0.7rem;
-    flex-wrap: wrap;
-  }
-
-  .quick-add > span {
-    margin-right: 0.2rem;
-    color: var(--cui-text-secondary);
-    font-size: 0.72rem;
-  }
-
-  .quick-add button {
-    display: flex;
-    align-items: center;
-    gap: 0.3rem;
-    min-height: var(--cui-touch-min);
-    padding: 0.35rem 0.65rem;
-    border: 1px solid color-mix(in srgb, var(--addon-accent) 22%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-sm);
-    background: var(--cui-surface-1);
-    color: var(--cui-text-secondary);
-    font-family: var(--cui-font-mono);
-    font-size: 0.7rem;
-    cursor: pointer;
-    transition:
-      border-color var(--cui-duration-fast) var(--cui-ease-standard),
-      background var(--cui-duration-fast) var(--cui-ease-standard),
-      color var(--cui-duration-fast) var(--cui-ease-standard);
-  }
-
-  .quick-add button:hover:not(:disabled) {
-    border-color: color-mix(in srgb, var(--addon-accent) 55%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--addon-accent) 10%, var(--cui-surface-1));
-    color: var(--addon-accent);
-  }
-
-  .quick-add .puzzle-icon {
-    width: 15px;
-    height: 15px;
-    color: var(--cui-text-tertiary);
-  }
-
-  .list-header {
     justify-content: space-between;
-    gap: 1rem;
-    flex: none;
+    flex-wrap: wrap;
+    gap: var(--cui-space-xs);
   }
 
-  .list-header h3 {
+  .cluster-title-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.55rem;
+  }
+
+  .cluster-title-row h3 {
     margin: 0;
+    font-family: var(--cui-font-heading);
+    font-size: 0.96rem;
+    font-weight: 800;
+    color: var(--cui-text-primary);
   }
 
-  .list-header span {
-    color: var(--cui-text-secondary);
-    font-size: 0.72rem;
+  .cluster-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.45rem;
   }
 
-  .status,
-  .empty-state {
-    margin: 0.75rem 0 0;
-    color: var(--cui-success);
-    font-size: 0.75rem;
-    line-height: 1.45;
+  .status-banner {
+    margin: 0;
+    padding: 0.5rem 0.75rem;
+    border-radius: var(--cui-radius-control, 8px);
+    border: 1px solid color-mix(in srgb, var(--cui-secondary) 36%, var(--cui-glass-border));
+    background: color-mix(in srgb, var(--cui-secondary) 9%, var(--cui-surface-1));
+    color: var(--cui-secondary);
+    font-size: 0.76rem;
   }
 
-  .status.error {
+  .status-banner.error {
+    border-color: color-mix(in srgb, var(--cui-danger) 42%, var(--cui-glass-border));
+    background: color-mix(in srgb, var(--cui-danger) 10%, var(--cui-surface-1));
     color: var(--cui-danger);
   }
 
-  .empty-state {
-    padding: 1rem 0;
-    color: var(--cui-text-secondary);
-  }
-
-  .addon-list {
+  .addon-tile-grid {
     display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+    gap: var(--cui-space-sm);
+  }
+
+  .addon-tile {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    border-radius: var(--cui-radius-card, 12px);
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 22%, var(--cui-glass-border));
+    background: var(--cui-surface-2);
+    overflow: hidden;
+    transition: border-color var(--cui-duration-fast) var(--cui-ease-standard);
+  }
+
+  .addon-tile:hover {
+    border-color: color-mix(in srgb, var(--cui-primary) 52%, var(--cui-glass-border));
+  }
+
+  .addon-tile.disabled {
+    opacity: 0.72;
+    border-color: var(--cui-glass-border);
+  }
+
+  .tile-main-hit {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
     width: 100%;
-    min-width: 0;
-    min-height: 0;
-    align-content: start;
-    gap: 0.65rem;
-    padding: 0 0.35rem 0.25rem 0;
-    margin: 0.8rem 0 0;
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior-y: contain;
-    list-style: none;
-    scrollbar-gutter: stable;
+    padding: 0.85rem 0.95rem 0.7rem;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
   }
 
-  .addon-card {
-    position: relative;
-    width: auto;
-    max-width: 100%;
-    min-width: 0;
-    box-sizing: border-box;
-    padding: 0.8rem;
-    border: 1px solid color-mix(in srgb, var(--addon-accent) 24%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-md);
-    background: linear-gradient(
-      135deg,
-      color-mix(in srgb, var(--addon-accent) 7%, var(--cui-surface-2)),
-      var(--cui-surface-2) 55%,
-      color-mix(in srgb, var(--cui-primary) 4%, var(--cui-surface-2))
-    );
-    transition:
-      opacity var(--cui-duration-fast) var(--cui-ease-standard),
-      border-color var(--cui-duration-fast) var(--cui-ease-standard),
-      background var(--cui-duration-fast) var(--cui-ease-standard);
+  .tile-main-hit:focus-visible {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: -2px;
   }
 
-  .addon-card:hover {
-    border-color: color-mix(in srgb, var(--addon-accent) 45%, var(--cui-glass-border));
-    background: linear-gradient(
-      135deg,
-      color-mix(in srgb, var(--addon-accent) 10%, var(--cui-surface-2)),
-      var(--cui-surface-2) 52%,
-      color-mix(in srgb, var(--cui-primary) 7%, var(--cui-surface-2))
-    );
-  }
-
-  .addon-card.disabled {
-    opacity: 0.62;
-  }
-
-  .card-summary {
-    min-width: 0;
+  .tile-head {
+    display: flex;
     align-items: flex-start;
-    gap: 0.65rem;
+    gap: 0.6rem;
+    width: 100%;
   }
 
   .addon-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: var(--cui-radius-control, 8px);
+    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-surface-1);
     display: grid;
-    width: 44px;
-    height: 44px;
     place-items: center;
-    flex: none;
     overflow: hidden;
-    border-radius: 50%;
-  }
-
-  .puzzle-icon {
-    width: 24px;
-    height: 24px;
-    flex: none;
+    flex-shrink: 0;
   }
 
   .addon-icon img {
-    width: 44px;
-    height: 44px;
-    border-radius: 50%;
+    width: 100%;
+    height: 100%;
     object-fit: cover;
   }
 
-  .addon-copy {
-    min-width: 0;
+  .addon-monogram {
+    font: 800 0.74rem/1 var(--cui-font-mono);
+    color: var(--cui-primary);
+  }
+
+  .tile-title-block {
     flex: 1;
-  }
-
-  .addon-name {
-    display: flex;
-    align-items: baseline;
-    gap: 0.35rem;
     min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
   }
 
-  .addon-name strong {
-    overflow: hidden;
+  .tile-name-line {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+  }
+
+  .tile-name-line strong,
+  .tile-name-line h3 {
+    margin: 0;
+    font-family: var(--cui-font-heading);
+    font-size: 0.88rem;
+    font-weight: 700;
     color: var(--cui-text-primary);
-    font-size: 0.86rem;
+    overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .addon-name span {
+  .priority-pill {
+    padding: 1px 6px;
+    border-radius: var(--cui-radius-full);
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 34%, var(--cui-glass-border));
+    background: color-mix(in srgb, var(--cui-primary) 10%, var(--cui-surface-0));
+    color: var(--cui-primary);
+    font: 700 0.64rem/1.3 var(--cui-font-mono);
+  }
+
+  .tile-host {
+    font-size: 0.68rem;
     color: var(--cui-text-tertiary);
-    font: 600 0.7rem var(--cui-font-mono, monospace);
+    overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .addon-copy p {
-    display: -webkit-box;
-    overflow: hidden;
-    margin: 0.3rem 0 0;
-    color: var(--cui-text-secondary);
-    font-size: 0.75rem;
-    line-height: 1.45;
-    line-clamp: 2;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
+  .mono {
+    font-family: var(--cui-font-mono);
   }
 
-  .card-divider {
-    margin: 0.15rem 0;
-  }
-
-  .card-controls {
-    justify-content: space-between;
-    gap: 0.75rem;
-  }
-
-  .addon-toggle {
-    gap: 0.55rem;
-    min-height: 40px;
-    cursor: pointer;
-  }
-
-  .addon-toggle input {
-    position: absolute;
-    opacity: 0;
-    pointer-events: none;
-  }
-
-  .addon-toggle > span {
-    position: relative;
-    width: 34px;
-    height: 20px;
-    border: 1px solid color-mix(in srgb, var(--addon-accent) 32%, var(--cui-glass-border));
+  .health-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 2px 7px;
     border-radius: var(--cui-radius-full);
-    background: var(--cui-surface-0);
-  }
-
-  .addon-toggle > span:after {
-    content: '';
-    position: absolute;
-    top: 3px;
-    left: 3px;
-    width: 12px;
-    height: 12px;
     border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-full);
-    background: var(--cui-text-tertiary);
-    transition:
-      transform var(--cui-duration-fast) var(--cui-ease-standard),
-      background var(--cui-duration-fast) var(--cui-ease-standard),
-      box-shadow var(--cui-duration-fast) var(--cui-ease-standard);
-  }
-
-  .addon-toggle input:checked + span {
-    border-color: var(--cui-secondary);
-    background: color-mix(in srgb, var(--cui-secondary) 14%, var(--cui-surface-0));
-    box-shadow: 0 0 10px color-mix(in srgb, var(--cui-secondary) 18%, transparent);
-  }
-
-  .addon-toggle input:checked + span:after {
-    transform: translate(14px);
-    border-color: var(--cui-secondary);
-    background: var(--cui-secondary);
-    box-shadow: 0 0 8px color-mix(in srgb, var(--cui-secondary) 70%, transparent);
-  }
-
-  .addon-toggle input:focus-visible + span {
-    outline: 2px solid var(--cui-primary);
-    outline-offset: 2px;
-  }
-
-  .addon-toggle b {
+    background: var(--cui-surface-1);
+    font: 700 0.64rem/1.3 var(--cui-font-mono);
     color: var(--cui-text-secondary);
-    font: 800 0.68rem/1 var(--cui-font-mono);
-    letter-spacing: 0.04em;
+    flex-shrink: 0;
   }
 
-  .addon-toggle input:checked ~ b {
+  .health-pill .health-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+
+  .health-pill.ok {
+    border-color: color-mix(in srgb, var(--cui-secondary) 38%, var(--cui-glass-border));
     color: var(--cui-secondary);
   }
 
-  .row-actions {
+  .health-pill.bad {
+    border-color: color-mix(in srgb, var(--cui-danger) 42%, var(--cui-glass-border));
+    color: var(--cui-danger);
+  }
+
+  .health-pill.syncing {
+    color: var(--cui-primary);
+  }
+
+  .tile-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+  }
+
+  .cap-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: var(--cui-radius-full);
+    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-surface-1);
+    color: var(--cui-text-secondary);
+    font: 700 0.64rem/1.3 var(--cui-font-mono);
+  }
+
+  .cap-pill.config-configured,
+  .cap-pill.tone-stream {
+    border-color: color-mix(in srgb, var(--cui-secondary) 36%, var(--cui-glass-border));
+    background: color-mix(in srgb, var(--cui-secondary) 10%, var(--cui-surface-0));
+    color: var(--cui-secondary);
+  }
+
+  .cap-pill.config-required {
+    border-color: color-mix(in srgb, var(--cui-danger) 42%, var(--cui-glass-border));
+    background: color-mix(in srgb, var(--cui-danger) 10%, var(--cui-surface-0));
+    color: var(--cui-danger);
+  }
+
+  .cap-pill.config-optional {
+    border-color: color-mix(in srgb, var(--cui-gold) 42%, var(--cui-glass-border));
+    background: color-mix(in srgb, var(--cui-gold) 10%, var(--cui-surface-0));
+    color: var(--cui-gold);
+  }
+
+  .cap-pill.tone-catalog,
+  .cap-pill.tone-subtitles {
+    border-color: color-mix(in srgb, var(--cui-primary) 34%, var(--cui-glass-border));
+    color: var(--cui-primary);
+  }
+
+  .tile-controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.45rem;
+    padding: 0.5rem 0.95rem;
+    border-top: 1px solid var(--cui-glass-border);
+    background: color-mix(in srgb, var(--cui-surface-1) 75%, transparent);
+  }
+
+  .quick-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font: 700 0.7rem/1.2 var(--cui-font-mono);
+    color: var(--cui-text-secondary);
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .quick-toggle input {
+    accent-color: var(--cui-primary);
+    cursor: pointer;
+  }
+
+  .tile-mini-actions {
+    display: flex;
+    align-items: center;
     gap: 0.25rem;
   }
 
-  .icon-action {
+  .mini-icon-btn {
     display: grid;
     place-items: center;
-    width: 44px;
-    min-width: 44px;
-    height: 44px;
-    min-height: 44px;
+    width: 28px;
+    height: 28px;
     padding: 0;
-    border: 1px solid transparent;
-    border-radius: 7px;
-    background: transparent;
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-sm, 6px);
+    background: var(--cui-surface-2);
     color: var(--cui-text-secondary);
-    font-size: 0.9rem;
+    font: 700 0.75rem/1 var(--cui-font-mono);
     cursor: pointer;
   }
 
-  .icon-action:hover:not(:disabled) {
-    border-color: var(--cui-glass-border);
-    background: var(--cui-surface-hover);
-    color: var(--cui-text-primary);
+  .mini-icon-btn:hover:not(:disabled) {
+    color: var(--cui-primary);
+    border-color: var(--cui-primary);
   }
 
-  .icon-action.danger {
-    color: var(--cui-danger);
-    font-size: 1rem;
-  }
-
-  .icon-action:disabled {
-    opacity: 0.3;
+  .mini-icon-btn:disabled {
+    opacity: 0.35;
     cursor: not-allowed;
   }
 
+  .mini-icon-btn .material-icons {
+    font-size: 0.95rem;
+  }
+
+  .add-addon-tile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    min-height: 146px;
+    padding: 1rem;
+    border: 1.5px dashed color-mix(in srgb, var(--cui-primary) 38%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-card, 12px);
+    background: color-mix(in srgb, var(--cui-primary) 4%, var(--cui-surface-1));
+    color: var(--cui-text-primary);
+    cursor: pointer;
+    text-align: center;
+    transition:
+      border-color var(--cui-duration-fast) var(--cui-ease-standard),
+      background var(--cui-duration-fast) var(--cui-ease-standard);
+  }
+
+  .add-addon-tile:hover {
+    border-color: var(--cui-primary);
+    background: color-mix(in srgb, var(--cui-primary) 9%, var(--cui-surface-2));
+  }
+
+  .add-plus-circle {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 45%, var(--cui-glass-border));
+    background: color-mix(in srgb, var(--cui-primary) 12%, var(--cui-surface-0));
+    color: var(--cui-primary);
+  }
+
+  .add-addon-tile strong {
+    font-family: var(--cui-font-heading);
+    font-size: 0.86rem;
+  }
+
+  .add-addon-tile > span:last-child {
+    font-size: 0.72rem;
+    color: var(--cui-text-secondary);
+  }
+
+  /* ── Modals ── */
   .modal-heading {
-    gap: 0.55rem;
+    display: flex;
+    align-items: flex-start;
+    gap: 0.65rem;
     min-width: 0;
   }
 
-  .modal-heading .material-icons {
-    color: var(--addon-accent);
+  .modal-heading h3 {
+    margin: 0;
+    font-family: var(--cui-font-heading);
+    font-size: var(--cui-text-lg);
+    font-weight: 700;
+    color: var(--cui-text-primary);
   }
 
-  .modal-addon-icon {
-    display: grid;
-    width: 34px;
-    height: 34px;
-    place-items: center;
-    flex: none;
-    overflow: hidden;
-    border: 1px solid color-mix(in srgb, var(--addon-accent) 30%, var(--cui-glass-border));
-    border-radius: 8px;
-    background: color-mix(in srgb, var(--addon-accent) 8%, transparent);
+  .modal-lead-icon {
+    color: var(--cui-primary);
+    font-size: 1.3rem;
+    margin-top: 2px;
   }
 
-  .modal-addon-icon img {
-    width: 24px;
-    height: 24px;
-    object-fit: contain;
-  }
-
-  .modal-heading.danger .material-icons,
-  .modal-heading.danger strong {
+  .modal-heading.danger .modal-lead-icon {
     color: var(--cui-danger);
   }
 
-  .close-action {
+  .modal-sub {
+    margin: 3px 0 0;
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-secondary);
+    line-height: 1.4;
+  }
+
+  .add-modal-body,
+  .detail-modal-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+  }
+
+  .box-label {
+    font: 700 0.7rem/1.2 var(--cui-font-mono);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--cui-text-secondary);
+  }
+
+  .presets-box {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    padding: 0.75rem;
+    border-radius: var(--cui-radius-control, 8px);
+    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-surface-1);
+  }
+
+  .presets-header {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .presets-hint {
+    font-size: 0.73rem;
+    color: var(--cui-text-secondary);
+    line-height: 1.4;
+  }
+
+  .presets-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+
+  .preset-chip {
+    display: inline-flex;
+    align-items: center;
+    border-radius: var(--cui-radius-control, 8px);
+    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-surface-2);
+    overflow: hidden;
+  }
+
+  .preset-chip.installed {
+    border-color: color-mix(in srgb, var(--cui-secondary) 40%, var(--cui-glass-border));
+  }
+
+  .preset-pick {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    height: 32px;
+    padding: 0 0.65rem;
+    border: 0;
+    background: transparent;
+    color: var(--cui-text-primary);
+    font: 700 0.74rem/1 var(--cui-font-body);
+    cursor: pointer;
+  }
+
+  .preset-pick:hover:not(:disabled) {
+    color: var(--cui-primary);
+  }
+
+  .preset-monogram {
+    font: 800 0.64rem/1 var(--cui-font-mono);
+    color: var(--cui-primary);
+  }
+
+  .preset-installed-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--cui-secondary);
+  }
+
+  .preset-configure {
     display: grid;
     place-items: center;
-    width: 44px;
-    min-width: 44px;
-    height: 44px;
-    min-height: 44px;
-    padding: 0;
-    border: 0;
-    border-radius: 6px;
-    background: transparent;
+    width: 30px;
+    height: 32px;
+    border-left: 1px solid var(--cui-glass-border);
     color: var(--cui-text-secondary);
+    text-decoration: none;
+  }
+
+  .preset-configure:hover {
+    color: var(--cui-primary);
+    background: var(--cui-surface-1);
+  }
+
+  .preset-configure .material-icons {
+    font-size: 0.9rem;
+  }
+
+  .inspect-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+
+  .inspect-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+  }
+
+  .url-input-wrap {
+    flex: 1 1 260px;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control, 8px);
+    background: var(--cui-input-bg);
+    padding-right: 0.3rem;
+  }
+
+  .url-input-wrap input {
+    flex: 1;
+    min-width: 0;
+    min-height: 38px;
+    padding: 0.45rem 0.7rem;
+    border: 0;
+    background: transparent;
+    color: var(--cui-text-primary);
+    font: 400 0.78rem/1.3 var(--cui-font-mono);
+  }
+
+  .url-input-wrap input:focus-visible {
+    outline: none;
+  }
+
+  .url-input-wrap:focus-within {
+    border-color: var(--cui-primary);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--cui-primary) 35%, transparent);
+  }
+
+  .inline-url-tool {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    height: 28px;
+    padding: 0 0.5rem;
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-sm, 6px);
+    background: var(--cui-surface-2);
+    color: var(--cui-text-secondary);
+    font: 700 0.66rem/1 var(--cui-font-mono);
     cursor: pointer;
+  }
+
+  .inline-url-tool .material-icons {
+    font-size: 0.9rem;
+  }
+
+  .preview-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 0.85rem;
+    border-radius: var(--cui-radius-control, 8px);
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 34%, var(--cui-glass-border));
+    background: color-mix(in srgb, var(--cui-primary) 5%, var(--cui-surface-1));
+  }
+
+  .preview-head {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
   }
 
   .modal-copy {
     margin: 0;
+    font-size: 0.78rem;
+    line-height: 1.5;
     color: var(--cui-text-secondary);
-    font-size: 0.82rem;
-    line-height: 1.55;
   }
 
-  .modal-actions {
-    justify-content: flex-end;
+  .spec-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+  }
+
+  .spec-row {
+    display: flex;
+    align-items: flex-start;
+    flex-wrap: wrap;
     gap: 0.5rem;
+  }
+
+  .spec-label {
+    width: 112px;
+    flex-shrink: 0;
+    font: 700 0.66rem/1.6 var(--cui-font-mono);
+    text-transform: uppercase;
+    color: var(--cui-text-tertiary);
+  }
+
+  .spec-pills {
+    flex: 1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+  }
+
+  .preview-advisory {
+    padding: 0.6rem 0.75rem;
+    border-radius: var(--cui-radius-sm, 6px);
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 32%, var(--cui-glass-border));
+    background: var(--cui-surface-2);
+    font-size: 0.74rem;
+    color: var(--cui-text-secondary);
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+  }
+
+  .preview-advisory.urgent {
+    border-color: color-mix(in srgb, var(--cui-gold) 45%, var(--cui-glass-border));
+    color: var(--cui-gold);
+  }
+
+  .preview-advisory p {
+    margin: 0;
+    line-height: 1.45;
+  }
+
+  .advisory-link,
+  .external-config-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    height: 32px;
+    padding: 0 0.7rem;
+    border-radius: var(--cui-radius-control, 8px);
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 36%, var(--cui-glass-border));
+    background: var(--cui-surface-0);
+    color: var(--cui-primary);
+    font: 700 0.72rem/1 var(--cui-font-mono);
+    text-decoration: none;
+    align-self: flex-start;
+  }
+
+  .advisory-link .material-icons,
+  .external-config-link .material-icons {
+    font-size: 0.9rem;
+  }
+
+  .detail-control-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 0.6rem 0.75rem;
+    border-radius: var(--cui-radius-control, 8px);
+    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-surface-1);
+  }
+
+  .priority-controls {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  .modal-footer-split {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--cui-space-xs);
     width: 100%;
   }
 
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
+  .footer-right-group,
+  .modal-footer-right {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: var(--cui-space-xs);
   }
 
-  @media (max-width: 900px) {
-    .stremio-surface {
-      height: auto;
-      max-height: none;
-      overflow: visible;
-    }
-    .addon-list {
-      height: auto;
-      overflow: visible;
-    }
-  }
-
-  @media (max-width: 600px) {
-    .card-banner {
-      min-height: 72px;
-    }
-    .refresh-action {
-      width: 44px;
-      height: 44px;
-    }
-    .bento-body {
-      padding: 0.7rem 0.7rem 0.25rem;
-    }
-    .add-block form {
-      grid-template-columns: minmax(0, 1fr) auto;
-    }
-    :global(.primary-add.flasharr-btn) {
-      width: 44px;
-      height: 44px;
-    }
-    .quick-add button {
-      min-height: 44px;
-    }
-    .card-summary {
-      display: grid;
-      grid-template-columns: 44px minmax(0, 1fr);
-    }
-    .card-controls {
-      align-items: flex-end;
-      flex-direction: column;
-    }
-    .addon-toggle {
-      min-height: 44px;
-      align-self: flex-start;
-    }
-    .row-actions {
-      align-self: stretch;
-      justify-content: flex-end;
-    }
-    .icon-action {
-      width: 44px;
-      height: 44px;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .spinning {
-      animation: none;
-    }
-    .addon-card,
-    .addon-toggle > span:after {
-      transition: none;
-    }
+  .modal-footer-right {
+    width: 100%;
   }
 </style>

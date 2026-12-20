@@ -46,6 +46,8 @@
     getBadge: (item: DiscoverItem) => DiscoverBadge | null;
     getStatusType: (item: DiscoverItem) => DiscoverStatusType;
     getStatusLabel: (item: DiscoverItem) => string;
+    isInLibrary?: (item: DiscoverItem) => boolean;
+    onQuickAdd?: (item: DiscoverItem) => void;
     onRetry: () => void;
     onClear: () => void;
   }
@@ -62,6 +64,8 @@
     getBadge,
     getStatusType,
     getStatusLabel,
+    isInLibrary = () => false,
+    onQuickAdd,
     onRetry,
     onClear,
   }: Props = $props();
@@ -136,26 +140,45 @@
   {:else}
     {#each pool as slot (slot.slotId)}
       {#if slot.visible && slot.data}
-        <div class="u079-bloom" style="--d: {Math.min(slot.slotId % 20, 12) * 35}ms">
+        {@const item = slot.data}
+        {@const inLib = isInLibrary(item)}
+        <div
+          class="u079-bloom discover-card-wrap"
+          style="--d: {Math.min(slot.slotId % 20, 12) * 35}ms"
+        >
           <MediaCard
-            id={slot.data.id}
-            title={getTitle(slot.data)}
-            posterPath={slot.data.poster_path}
-            voteAverage={slot.data.vote_average}
-            releaseDate={'release_date' in slot.data
-              ? slot.data.release_date
-              : slot.data.first_air_date}
-            overview={slot.data.overview}
+            id={item.id}
+            title={getTitle(item)}
+            posterPath={item.poster_path}
+            voteAverage={item.vote_average}
+            releaseDate={'release_date' in item ? item.release_date : item.first_air_date}
+            overview={item.overview}
             mediaType={mediaType as 'movie' | 'tv'}
-            badge={getBadge(slot.data)
+            badge={getBadge(item)
               ? {
-                  text: getBadge(slot.data)!.text,
-                  variant: getBadge(slot.data)!.variant,
+                  text: getBadge(item)!.text,
+                  variant: getBadge(item)!.variant,
                 }
               : undefined}
-            statusType={getStatusType(slot.data)}
-            statusLabel={getStatusLabel(slot.data)}
+            statusType={getStatusType(item)}
+            statusLabel={getStatusLabel(item)}
           />
+          {#if !inLib && onQuickAdd}
+            <button
+              type="button"
+              class="discover-quick-add"
+              aria-label="Add {getTitle(item)} to library"
+              title="Add {getTitle(item)} to library"
+              onclick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onQuickAdd(item);
+              }}
+            >
+              <span class="material-icons" aria-hidden="true">add</span>
+              <span>Add</span>
+            </button>
+          {/if}
         </div>
       {/if}
     {/each}
@@ -174,10 +197,10 @@
 {/if}
 
 <style>
-  /* Grid — 5 items per row on wide screens */
+  /* Grid — intrinsic container-aware poster columns */
   .discover-grid {
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(auto-fill, minmax(192px, 1fr));
     gap: var(--cui-space-lg);
     padding-bottom: var(--cui-space-xl);
   }
@@ -260,6 +283,56 @@
     animation: u079-bloom-in 0.55s var(--cui-ease-spring, cubic-bezier(0.34, 1.45, 0.64, 1))
       backwards;
     animation-delay: var(--d, 0ms);
+  }
+
+  .discover-card-wrap {
+    position: relative;
+  }
+
+  .discover-quick-add {
+    position: absolute;
+    top: 0.6rem;
+    right: 0.6rem;
+    z-index: 7;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    min-height: 28px;
+    padding: 0 0.65rem 0 0.45rem;
+    border-radius: var(--cui-radius-full);
+    background: color-mix(in srgb, var(--cui-surface-0) 88%, var(--cui-surface-2));
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 55%, var(--cui-glass-border));
+    color: var(--cui-primary);
+    font-family: var(--cui-font-mono);
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    cursor: pointer;
+    box-shadow: var(--cui-shadow-glass);
+    transition:
+      background var(--cui-duration-fast) var(--cui-ease-standard),
+      color var(--cui-duration-fast) var(--cui-ease-standard),
+      transform var(--cui-duration-instant) var(--cui-ease-standard);
+  }
+
+  .discover-quick-add:hover,
+  .discover-quick-add:focus-visible {
+    background: var(--cui-primary);
+    color: var(--cui-surface-0);
+  }
+
+  .discover-quick-add:focus-visible {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 2px;
+  }
+
+  .discover-quick-add:active {
+    transform: scale(0.96);
+  }
+
+  .discover-quick-add .material-icons {
+    font-size: 15px;
   }
 
   @keyframes u079-bloom-in {
@@ -496,27 +569,18 @@
     text-transform: uppercase;
   }
 
-  /* Responsive */
-  @media (max-width: 1280px) {
+  /* Responsive (container-driven + viewport fallback) */
+  @container discover-grid (inline-size < 520px) {
     .discover-grid {
-      grid-template-columns: repeat(4, 1fr);
-      gap: var(--cui-space-lg);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--cui-space-sm);
     }
   }
 
-  @media (max-width: 1024px) {
+  @media (max-width: 640px) {
     .discover-grid {
-      grid-template-columns: repeat(3, 1fr);
-      gap: var(--cui-space-md);
-    }
-  }
-
-  @media (max-width: 768px) {
-    .discover-grid {
-      grid-template-columns: 1fr;
-      gap: var(--cui-space-md);
-      max-width: 430px;
-      margin-inline: auto;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--cui-space-sm);
     }
   }
 </style>

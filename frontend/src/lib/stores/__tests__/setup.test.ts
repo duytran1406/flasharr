@@ -545,4 +545,33 @@ describe('SetupStore (KR1.3)', () => {
       expect(store.torboxHasSavedKey).toBe(true);
     });
   });
+
+  describe('6-step wizard navigation (including Import & Scan step 4 and Review step 5)', () => {
+    it('supports steps 0 through 5 (totalSteps = 6) and clamps out-of-range transitions', () => {
+      const store = new SetupStore();
+      expect(store.totalSteps).toBe(6);
+      expect(store.currentStep).toBe(0);
+
+      for (let expected = 1; expected <= 5; expected += 1) {
+        store.nextStep();
+        expect(store.currentStep).toBe(expected);
+      }
+      // Clamps at step 5 (Review)
+      store.nextStep();
+      expect(store.currentStep).toBe(5);
+
+      // Direct jump to Step 4 (Import & Scan) for ?reconfigure=1&step=4
+      store.goToStep(4);
+      expect(store.currentStep).toBe(4);
+
+      // Rejects out-of-bounds step indices
+      store.goToStep(-1);
+      expect(store.currentStep).toBe(4);
+      store.goToStep(6);
+      expect(store.currentStep).toBe(4);
+
+      store.prevStep();
+      expect(store.currentStep).toBe(3);
+    });
+  });
 });

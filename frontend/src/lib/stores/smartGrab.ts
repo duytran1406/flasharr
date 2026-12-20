@@ -14,6 +14,8 @@ export interface SmartGrabData {
   tmdbSeasonEpisodeCounts?: Record<number, number>;
   /** Episode keys already downloaded (e.g. "S01E01", "S01E02") */
   existingDownloads?: Set<string>;
+  /** Active v2 search session ID when grabbing opaque candidate IDs (`download_ref`). */
+  searchSessionId?: string | null;
 }
 
 function createSmartGrabStore() {

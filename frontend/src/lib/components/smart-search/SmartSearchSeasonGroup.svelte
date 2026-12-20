@@ -33,8 +33,8 @@
   const packages = $derived(seasonPackageReleases(season, source));
   const packsEntry = $derived<SmartSearchEpisodeGroupLike>({
     episode_number: 'PACKS',
-    name: 'Season packs',
-    overview: `${packages.length} unique torrents · grouped by infoHash`,
+    name: 'Full-Season Packs',
+    overview: `${packages.length} season pack${packages.length === 1 ? '' : 's'} covering multiple episodes in one download`,
     files: packages,
   });
   const episodes = $derived(

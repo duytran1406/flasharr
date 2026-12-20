@@ -53,7 +53,7 @@
         // Legacy fields (filenameOverride, category, tmdb, buildFshareDownloadPayload) have no v2 create equivalent — dropped.
         const targetUrl = manual ? manualUrl.trim() : (file?.url ?? '');
         if (!targetUrl) throw new Error('No URL available for this Fshare file');
-        const result = await downloadStore.addDownload({ url: targetUrl });
+        const result = await downloadStore.addDownload({ url: targetUrl, tmdb: _tmdb });
         if (!result.success) throw new Error(result.error || 'Failed to add download');
       }
       filenameOverride = '';

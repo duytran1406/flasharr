@@ -2,56 +2,109 @@
   import { onMount, untrack } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { resolve } from '$app/paths';
-  import { countUp, animateRing, revealOnScroll } from '$lib/animations';
   import Carousel3D from '$lib/components/Carousel3D.svelte';
+  import ActiveQueueCard from '$lib/components/dashboard/ActiveQueueCard.svelte';
   import CalendarWidget from '$lib/components/dashboard/CalendarWidget.svelte';
+  import DashboardStatusStrip from '$lib/components/dashboard/DashboardStatusStrip.svelte';
   import RecentlyAdded from '$lib/components/dashboard/RecentlyAdded.svelte';
   import NetflowStats from '$lib/components/dashboard/NetflowStats.svelte';
+  import {
+    computeHeroCarouselDimensions,
+    normalizeMediaLookupKey,
+    parseQueueMediaInfo,
+    summarizeDashboardProviders,
+  } from '$lib/components/dashboard/dashboardHelpers';
   import { engineStats, downloadStore, type DownloadTask } from '$lib/stores/downloads.svelte';
   import { get } from '$lib/api/client';
   import { ApiError } from '$lib/api/errors';
   import type { DiscoveryPageDto } from '$lib/api/generated/DiscoveryPageDto';
   import type { SystemDoctorReportDto } from '$lib/api/generated/SystemDoctorReportDto';
-  import { getBackdropUrlOrPlaceholder } from '$lib/services/tmdb';
+  import {
+    getBackdropUrlOrPlaceholder,
+    getMovieDetails,
+    getPosterUrl,
+    getTVShowDetails,
+    searchTMDB,
+  } from '$lib/services/tmdb';
   import {
     fetchLibraryOverview,
     libraryOverview,
     fetchArrStatus,
     arrStatus,
+    fetchAllMovies,
+    fetchAllSeries,
+    getMoviePoster,
+    getSeriesPoster,
+    type RadarrMovie,
+    type SonarrSeries,
   } from '$lib/stores/arr';
   import { arrConfigured as hasAnyArrConfig } from '$lib/stores/system';
   import { accountStore } from '$lib/stores/account.svelte';
+  import { pluginsStore } from '$lib/stores/plugins.svelte';
   import { pageHeader } from '$lib/stores/pageHeader.svelte';
-  import { Badge } from '@media-set/core-ui';
 
   interface TrendingHeroItem {
     id: number | null;
     title: string;
     backdrop_path: string | null;
+    poster_path: string | null;
     vote_average: number | null;
     release_date: string;
     overview: string;
     media_type: 'movie' | 'tv';
   }
 
-  // Trending carousel state
-  let trendingItems = $state<TrendingHeroItem[]>([]);
+  type HeroFilter = 'all' | 'movie' | 'tv';
+
+  // Trending carousel state & live stage size
+  let allTrendingItems = $state<TrendingHeroItem[]>([]);
+  let heroFilter = $state<HeroFilter>('all');
+  let heroIndex = $state(0);
   let trendingLoading = $state(true);
-  // Set when the server has no metadata provider: discovery is optional, so this
-  // renders an "configure TMDB/TVDB" hint instead of an error.
   let discoveryUnavailable = $state(false);
+  let heroStageW = $state(960);
+  let heroStageH = $state(284);
+  let heroDims = $derived(computeHeroCarouselDimensions(heroStageW, heroStageH));
+
+  let trendingItems = $derived(
+    heroFilter === 'all'
+      ? allTrendingItems
+      : allTrendingItems.filter((item) => item.media_type === heroFilter),
+  );
+
+  function selectHeroFilter(next: HeroFilter) {
+    if (heroFilter === next) return;
+    heroFilter = next;
+    heroIndex = 0;
+  }
+
+  // Shared library cache for poster lookup + RecentlyAdded shelf
+  let libraryMovies = $state<RadarrMovie[] | null>(null);
+  let librarySeries = $state<SonarrSeries[] | null>(null);
+  let resolvedQueuePosters = $state<Record<string, string>>({});
+  const attemptedPosterLookups = new SvelteSet<string>();
+
   let doctorReport = $state<SystemDoctorReportDto | null>(null);
 
-  // Speed history for graph (last 30 readings)
+  // Speed history for graph (30-second rolling live telemetry)
   let speedHistory = $state<number[]>(Array.from({ length: 30 }, () => 0));
   let sessionPeak = $state(0);
   let sessionTotalBytes = $state(0);
 
-  // Engine stats from WebSocket
+  // Engine stats from WebSocket (with active task fallback before first WS tick)
   let stats = $derived($engineStats);
 
+  let effectiveSpeedBps = $derived.by(() => {
+    if (stats.total_speed && stats.total_speed > 0) return stats.total_speed;
+    let fallback = 0;
+    for (const d of $downloadStore.downloads.values()) {
+      if (d.state === 'DOWNLOADING' && d.speed && d.speed > 0) fallback += d.speed;
+    }
+    return fallback;
+  });
+
   let speedValueParts = $derived.by(() => {
-    const bytes = stats.total_speed || 0;
+    const bytes = effectiveSpeedBps;
     if (bytes === 0) return { v: '0.0', u: 'MB/s' };
     const k = 1024;
     const sizes = ['B/s', 'KB/s', 'MB/s', 'GB/s', 'TB/s'];
@@ -63,8 +116,6 @@
   // Library stats - reactive from store
   let libraryStats = $derived($libraryOverview);
 
-  // Real-time connection status from /api/arr/health endpoint
-  // Provides genuinely accurate ONLINE/OFFLINE state (not just "is configured")
   let sonarrConnected = $derived(
     $arrStatus?.sonarr?.connected ?? libraryStats?.sonarr_connected ?? false,
   );
@@ -72,7 +123,6 @@
     $arrStatus?.radarr?.connected ?? libraryStats?.radarr_connected ?? false,
   );
 
-  // Calculate coverage for library summary
   let movieCoverage = $derived(
     libraryStats && libraryStats.movie_count > 0
       ? Math.round(
@@ -91,21 +141,34 @@
       : 0,
   );
 
-  // Sonarr or Radarr is enabled with a URL and an API key
+  let avgCoverage = $derived.by(() => {
+    if (!libraryStats) return 0;
+    const hasMovies = libraryStats.movie_count > 0;
+    const hasEps = libraryStats.episodes_with_files + libraryStats.episodes_missing > 0;
+    if (hasMovies && hasEps) return Math.round((movieCoverage + episodeCoverage) / 2);
+    if (hasMovies) return movieCoverage;
+    if (hasEps) return episodeCoverage;
+    return 100;
+  });
+
   let hasArrIntegration = $derived($hasAnyArrConfig);
 
-  // Active downloads for queue — must read both standalone downloads AND batch items
-  // because TASK_BATCH_UPDATE only inserts batch tasks into batchItems, not downloads.
+  // Active downloads for queue (standalone + batch items)
   let activeDownloads = $derived.by(() => {
     const state = $downloadStore;
-    const ACTIVE_STATES = new Set(['DOWNLOADING', 'QUEUED', 'STARTING', 'WAITING']);
+    const ACTIVE_STATES = new Set([
+      'DOWNLOADING',
+      'IMPORTING',
+      'EXTRACTING',
+      'STARTING',
+      'WAITING',
+      'QUEUED',
+    ]);
 
-    // Collect from standalone downloads
     const standalone = Array.from(state.downloads.values()).filter((d) =>
       ACTIVE_STATES.has(d.state),
     );
 
-    // Collect from all expanded batch items
     const fromBatches: DownloadTask[] = [];
     for (const items of state.batchItems.values()) {
       for (const item of items) {
@@ -113,7 +176,6 @@
       }
     }
 
-    // Merge + deduplicate by task id, sort DOWNLOADING first
     const seen = new SvelteSet<string>();
     const all = [...standalone, ...fromBatches].filter((d) => {
       if (seen.has(d.id)) return false;
@@ -124,48 +186,168 @@
     return all
       .sort((a, b) => {
         const priority = (s: string) =>
-          s === 'DOWNLOADING' ? 0 : s === 'STARTING' ? 1 : s === 'WAITING' ? 2 : 3;
+          s === 'DOWNLOADING' || s === 'IMPORTING' || s === 'EXTRACTING'
+            ? 0
+            : s === 'STARTING'
+              ? 1
+              : s === 'WAITING'
+                ? 2
+                : 3;
         return priority(a.state) - priority(b.state);
       })
-      .slice(0, 5);
+      .slice(0, 6);
   });
 
-  // Account details for dashboard
+  // Unified Fshare + Debrid + Indexers provider summary
   let account = $derived(accountStore.primaryFormatted);
   let isAccountVip = $derived(accountStore.isVip);
+  let providerSummary = $derived(
+    summarizeDashboardProviders(
+      account,
+      isAccountVip,
+      pluginsStore.instances,
+      pluginsStore.statuses,
+    ),
+  );
 
-  // Update speed history when stats change
-  $effect(() => {
-    const speed = stats.total_speed;
-    const speedMBps = speed / (1024 * 1024);
+  // Resolve poster URL synchronously from Library + Trending + Discovery cache
+  function queuePosterFor(dl: DownloadTask): string | null {
+    const parsed = parseQueueMediaInfo(dl);
+    const titleKey = normalizeMediaLookupKey(parsed.cleanTitle);
 
-    untrack(() => {
-      speedHistory = [...speedHistory.slice(1), speedMBps];
-      if (speedMBps > sessionPeak) {
-        sessionPeak = speedMBps;
+    if (libraryMovies) {
+      const m = libraryMovies.find(
+        (movie) =>
+          (dl.tmdb_id && movie.tmdbId === dl.tmdb_id) ||
+          (titleKey.length >= 2 && normalizeMediaLookupKey(movie.title) === titleKey),
+      );
+      if (m) {
+        const url = getMoviePoster(m);
+        if (url) return url;
       }
-      sessionTotalBytes += speed;
-    });
+    }
+
+    if (librarySeries) {
+      const s = librarySeries.find(
+        (series) =>
+          (dl.tvdb_id && series.tvdbId === dl.tvdb_id) ||
+          (dl.tmdb_id && series.tmdbId === dl.tmdb_id) ||
+          (titleKey.length >= 2 && normalizeMediaLookupKey(series.title) === titleKey),
+      );
+      if (s) {
+        const url = getSeriesPoster(s);
+        if (url) return url;
+      }
+    }
+
+    const trendingHit = allTrendingItems.find(
+      (item) =>
+        (dl.tmdb_id && item.id === dl.tmdb_id) ||
+        (titleKey.length >= 2 && normalizeMediaLookupKey(item.title) === titleKey),
+    );
+    if (trendingHit?.poster_path) {
+      const url = getPosterUrl(trendingHit.poster_path, 'w185');
+      if (url) return url;
+    }
+
+    const cacheKey = dl.tmdb_id
+      ? `id:${parsed.kind}:${dl.tmdb_id}`
+      : `q:${parsed.kind}:${titleKey}`;
+    return resolvedQueuePosters[cacheKey] || null;
+  }
+
+  // Lazy one-time TMDB poster resolution for active queue items not yet in the library
+  $effect(() => {
+    if (discoveryUnavailable) return;
+    const queueSnapshot = activeDownloads;
+    for (const dl of queueSnapshot) {
+      if (queuePosterFor(dl)) continue;
+      const parsed = parseQueueMediaInfo(dl);
+      const titleKey = normalizeMediaLookupKey(parsed.cleanTitle);
+      if (!dl.tmdb_id && titleKey.length < 2) continue;
+      const cacheKey = dl.tmdb_id
+        ? `id:${parsed.kind}:${dl.tmdb_id}`
+        : `q:${parsed.kind}:${titleKey}`;
+      if (attemptedPosterLookups.has(cacheKey)) continue;
+      attemptedPosterLookups.add(cacheKey);
+
+      untrack(async () => {
+        try {
+          let posterPath: string | null = null;
+          if (dl.tmdb_id && dl.tmdb_id > 0) {
+            if (parsed.kind === 'tv') {
+              const tv = await getTVShowDetails(dl.tmdb_id);
+              posterPath = tv?.poster_path ?? null;
+            } else {
+              const movie = await getMovieDetails(dl.tmdb_id);
+              posterPath = movie?.poster_path ?? null;
+            }
+          }
+          if (!posterPath && parsed.cleanTitle.length >= 2) {
+            const results = await searchTMDB(
+              parsed.cleanTitle,
+              parsed.kind === 'tv' ? 'tv' : 'movie',
+            );
+            posterPath = results[0]?.poster_path ?? null;
+          }
+          const url = getPosterUrl(posterPath, 'w185');
+          if (url) {
+            resolvedQueuePosters = { ...resolvedQueuePosters, [cacheKey]: url };
+          }
+        } catch {
+          // Best-effort poster lookup; monogram fallback remains clean.
+        }
+      });
+    }
   });
 
-  onMount(async () => {
-    // Set dynamic header
+  // Immediate peak capture on WebSocket bursts
+  $effect(() => {
+    const speedMBps = effectiveSpeedBps / (1024 * 1024);
+    if (speedMBps > sessionPeak) {
+      untrack(() => {
+        sessionPeak = speedMBps;
+      });
+    }
+  });
+
+  onMount(() => {
     pageHeader.set({ kind: 'title', icon: 'dashboard', title: 'Dashboard' });
 
-    // Reactively fetch library stats + real connection status when integrations load
-    $effect(() => {
-      if (hasArrIntegration) {
-        untrack(() => {
-          fetchLibraryOverview();
-          fetchArrStatus(); // fetch real ONLINE/OFFLINE status per service
-        });
-      }
-    });
+    // Steady 1-second telemetry clock for accurate session bytes & smooth 30s waveform
+    let lastSampleAt = performance.now();
+    const telemetryTimer = setInterval(() => {
+      const now = performance.now();
+      const dtSec = Math.max(0.2, Math.min(3, (now - lastSampleAt) / 1000));
+      lastSampleAt = now;
+      const bytesPerSec = effectiveSpeedBps;
+      const speedMBps = bytesPerSec / (1024 * 1024);
+      speedHistory = [...speedHistory.slice(1), speedMBps];
+      if (speedMBps > sessionPeak) sessionPeak = speedMBps;
+      sessionTotalBytes += Math.round(bytesPerSec * dtSec);
+    }, 1000);
 
-    // If integrations were already loaded before this $effect ran, kick off immediately
-    if (hasArrIntegration) {
+    if (!pluginsStore.loaded) {
+      pluginsStore.load().catch(() => {});
+    }
+
+    const loadLibraryData = () => {
       fetchLibraryOverview();
       fetchArrStatus();
+      fetchAllMovies()
+        .then((movies) => {
+          libraryMovies = movies;
+        })
+        .catch(() => {});
+      fetchAllSeries()
+        .then((series) => {
+          librarySeries = series;
+        })
+        .catch(() => {});
+    };
+
+    if (hasArrIntegration) {
+      loadLibraryData();
     }
 
     get<SystemDoctorReportDto>('/api/system/doctor')
@@ -174,28 +356,78 @@
       })
       .catch(() => {});
 
-    // Fetch trending content for hero carousel from TMDB
-    try {
-      const data = await get<DiscoveryPageDto>('/api/discovery/trending', {
-        query: { kind: 'movie', page: 1 },
-      });
-      untrack(() => {
-        trendingItems = data.items.slice(0, 10).map((item) => ({
+    // Fetch interleaved Trending Movies + Series for open 3D coverflow stage
+    (async () => {
+      try {
+        const [moviesPage, seriesPage] = await Promise.all([
+          get<DiscoveryPageDto>('/api/discovery/trending', {
+            query: { kind: 'movie', page: 1 },
+          }),
+          get<DiscoveryPageDto>('/api/discovery/trending', {
+            query: { kind: 'series', page: 1 },
+          }).catch(() => ({ items: [], page: 1, total_pages: 1, header: null })),
+        ]);
+
+        const mappedMovies: TrendingHeroItem[] = moviesPage.items.slice(0, 8).map((item) => ({
           id: item.tmdb_id,
           title: item.title,
           backdrop_path: item.backdrop_path ?? item.poster_path,
+          poster_path: item.poster_path,
           vote_average: item.vote_average,
           release_date: item.release_date ?? '',
           overview: item.overview ?? '',
           media_type: 'movie',
         }));
+        const mappedSeries: TrendingHeroItem[] = seriesPage.items.slice(0, 8).map((item) => ({
+          id: item.tmdb_id,
+          title: item.title,
+          backdrop_path: item.backdrop_path ?? item.poster_path,
+          poster_path: item.poster_path,
+          vote_average: item.vote_average,
+          release_date: item.release_date ?? '',
+          overview: item.overview ?? '',
+          media_type: 'tv',
+        }));
+
+        const interleaved: TrendingHeroItem[] = [];
+        const maxLen = Math.max(mappedMovies.length, mappedSeries.length);
+        for (let idx = 0; idx < maxLen && interleaved.length < 14; idx += 1) {
+          if (mappedMovies[idx]) interleaved.push(mappedMovies[idx]!);
+          if (mappedSeries[idx] && interleaved.length < 14) interleaved.push(mappedSeries[idx]!);
+        }
+
+        untrack(() => {
+          allTrendingItems = interleaved;
+        });
+      } catch (e) {
+        discoveryUnavailable = e instanceof ApiError && e.code === 'unavailable';
+      } finally {
+        trendingLoading = false;
+      }
+    })();
+
+    return () => {
+      clearInterval(telemetryTimer);
+    };
+  });
+
+  // React if integrations finish loading after initial mount
+  $effect(() => {
+    if (hasArrIntegration && !libraryStats) {
+      untrack(() => {
+        fetchLibraryOverview();
+        fetchArrStatus();
+        fetchAllMovies()
+          .then((movies) => {
+            libraryMovies = movies;
+          })
+          .catch(() => {});
+        fetchAllSeries()
+          .then((series) => {
+            librarySeries = series;
+          })
+          .catch(() => {});
       });
-    } catch (e) {
-      // No metadata provider configured is a setup hint, not an error; other
-      // failures fall back to the empty state without logging.
-      discoveryUnavailable = e instanceof ApiError && e.code === 'unavailable';
-    } finally {
-      trendingLoading = false;
     }
   });
 </script>
@@ -205,26 +437,84 @@
 </svelte:head>
 
 <div class="dashboard-page">
-  <!-- COLUMN A (70%) -->
+  <!-- COLUMN A (69%) — Open 3D Trending Stage · V5 Tinted Status Strip · Poster Shelf -->
   <div class="column-a">
-    <!-- Row 1: Hero Banner with 3D Carousel (50%) -->
-    <section class="hero-section">
+    <!-- Row 1: Open 3D Trending Stage (no enclosing gray card box — floats in real 3D depth) -->
+    <section class="hero-section" aria-label="Trending movies and series">
+      <div class="hero-ambient-glow" aria-hidden="true"></div>
+
       <div class="hero-header">
-        <span class="material-icons">local_fire_department</span>
-        <h3>TRENDING</h3>
-        <a href={resolve('/discover')} class="view-all">
-          Explore More
-          <span class="material-icons">arrow_forward</span>
-        </a>
+        <div class="hero-title-cluster">
+          <span class="hero-flame-dot" aria-hidden="true"></span>
+          <h3>TRENDING</h3>
+
+          {#if allTrendingItems.length > 0}
+            <div class="hero-filter-pills" role="tablist" aria-label="Filter trending media">
+              {#each [
+                { id: 'all', label: 'All' },
+                { id: 'movie', label: 'Movies' },
+                { id: 'tv', label: 'Series' },
+              ] as pill, idx (pill.id)}
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={heroFilter === pill.id}
+                  tabindex={heroFilter === pill.id ? 0 : -1}
+                  class="hero-pill"
+                  class:active={heroFilter === pill.id}
+                  onclick={() => selectHeroFilter(pill.id as 'all' | 'movie' | 'tv')}
+                  onkeydown={(e) => {
+                    const order = ['all', 'movie', 'tv'] as const;
+                    const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
+                    if (!keys.includes(e.key)) return;
+                    e.preventDefault();
+                    const next =
+                      e.key === 'Home'
+                        ? 0
+                        : e.key === 'End'
+                          ? order.length - 1
+                          : e.key === 'ArrowRight'
+                            ? (idx + 1) % order.length
+                            : (idx - 1 + order.length) % order.length;
+                    selectHeroFilter(order[next]);
+                    const parent = e.currentTarget.parentElement;
+                    queueMicrotask(() =>
+                      parent?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus(),
+                    );
+                  }}
+                >
+                  {pill.label}
+                </button>
+              {/each}
+            </div>
+          {/if}
+        </div>
+
+        <div class="hero-right-cluster">
+          {#if trendingItems.length > 1}
+            <span class="hero-slide-counter">
+              {String((heroIndex % trendingItems.length) + 1).padStart(2, '0')} / {String(
+                trendingItems.length,
+              ).padStart(2, '0')}
+            </span>
+          {/if}
+          <a href={resolve('/discover')} class="view-all">Explore More →</a>
+        </div>
       </div>
 
-      <div class="carousel-viewport">
+      <div class="carousel-viewport" bind:clientWidth={heroStageW} bind:clientHeight={heroStageH}>
         {#if trendingLoading}
           <div class="hero-skeleton">
             <div class="shimmer"></div>
           </div>
         {:else if trendingItems.length > 0}
-          <Carousel3D items={trendingItems} height={180} width={600} space={320}>
+          <Carousel3D
+            items={trendingItems}
+            bind:currentIndex={heroIndex}
+            height={heroDims.height}
+            width={heroDims.width}
+            space={heroDims.space}
+          >
             {#snippet children(item)}
               <a
                 href={item.media_type === 'tv'
@@ -233,30 +523,26 @@
                 class="banner-card"
                 style="background-image: url('{getBackdropUrlOrPlaceholder(
                   item.backdrop_path,
-                  'w780',
+                  'w1280',
                 )}')"
               >
-                <!-- Gradient overlay -->
                 <div class="banner-overlay">
-                  <!-- Title row (always visible) -->
                   <div class="overlay-main">
                     <div class="title-row">
-                      <h3 class="banner-title">{item.title}</h3>
-                      <span class="banner-year">{item.release_date?.substring(0, 4) || ''}</span>
+                      <h4 class="banner-title">{item.title}</h4>
+                      {#if item.release_date}
+                        <span class="banner-year">{item.release_date.substring(0, 4)}</span>
+                      {/if}
                     </div>
                     <div class="banner-stats">
-                      {#if item.vote_average}
-                        <div class="stat-rating">
-                          <span class="material-icons">star</span>
-                          <span>{item.vote_average.toFixed(1)}</span>
-                        </div>
+                      {#if item.vote_average && item.vote_average > 0}
+                        <span class="stat-rating">★ {item.vote_average.toFixed(1)}</span>
                       {/if}
-                      <Badge variant="default" size="xs" noDot>
-                        {item.media_type?.toUpperCase() || 'MOVIE'}
-                      </Badge>
+                      <span class="media-badge" class:is-tv={item.media_type === 'tv'}>
+                        {item.media_type === 'tv' ? 'SERIES' : 'MOVIE'}
+                      </span>
                     </div>
                   </div>
-                  <!-- Expandable overview (on hover) -->
                   {#if item.overview}
                     <div class="overlay-expand">
                       <p class="expand-overview">{item.overview}</p>
@@ -267,318 +553,387 @@
             {/snippet}
           </Carousel3D>
         {:else if discoveryUnavailable}
-          <div
-            class="hero-empty hero-setup"
-            title="Add a TMDB or TheTVDB API key in Settings → General to enable Discovery"
-          >
-            <span class="material-icons">travel_explore</span>
-            <p>Trending needs a metadata provider</p>
-            <a href={resolve('/settings')}>Add a TMDB / TheTVDB key in Settings → General</a>
+          <div class="hero-empty">
+            <strong>Discovery metadata is not configured yet</strong>
+            <a href={resolve('/settings')}>Add a TMDB or TheTVDB key in Settings → General</a>
           </div>
         {:else}
           <div class="hero-empty">
-            <span class="material-icons">movie_filter</span>
-            <p>No trending content</p>
+            <strong>No trending titles available right now</strong>
+            <a href={resolve('/discover')}>Open Discover →</a>
           </div>
         {/if}
       </div>
     </section>
 
-    <!-- Row 2: Status Cards (15%) -->
-    <section class="status-section">
-      <!-- Library Summary -->
-      <a
-        href={resolve('/library')}
-        class="status-card-v5 card-library"
-        use:revealOnScroll={{ y: 20, delay: 0 }}
-      >
-        <div class="sc-head">
-          <span class="material-icons sc-icon">video_library</span>
-          <span class="sc-label">LIBRARY SUMMARY</span>
-        </div>
-        <div class="sc-banner purple-banner">
-          <div class="banner-dots"></div>
-          {#if libraryStats}
-            <div class="library-stats-row">
-              <div class="library-stat">
-                <span class="stat-value" use:countUp={libraryStats.movie_count}
-                  >{libraryStats.movie_count}</span
-                >
-                <span class="stat-label">MOVIES</span>
-              </div>
-              <div class="library-stat">
-                <span class="stat-value" use:countUp={libraryStats.total_episodes}
-                  >{libraryStats.total_episodes}</span
-                >
-                <span class="stat-label">EPISODES</span>
-              </div>
-              <div class="coverage-ring">
-                <svg viewBox="0 0 56 56" class="ring-svg">
-                  <circle cx="28" cy="28" r="23" class="ring-track" />
-                  <circle
-                    cx="28"
-                    cy="28"
-                    r="23"
-                    class="ring-fill"
-                    use:animateRing={{
-                      progress: Math.round((movieCoverage + episodeCoverage) / 2),
-                    }}
-                  />
-                </svg>
-                <div class="ring-text">
-                  <span class="ring-value">{Math.round((movieCoverage + episodeCoverage) / 2)}</span
-                  >
-                  <span class="ring-pct">%</span>
-                </div>
-              </div>
-            </div>
-          {:else}
-            <div class="sc-disconnected">
-              <span class="material-icons">cloud_off</span>
-              <span>DISCONNECTED</span>
-            </div>
-          {/if}
-        </div>
-      </a>
+    <!-- Row 2: V5 Tinted Glass Status Strip -->
+    <DashboardStatusStrip
+      {libraryStats}
+      {avgCoverage}
+      {providerSummary}
+      {radarrConnected}
+      {sonarrConnected}
+      {doctorReport}
+    />
 
-      <!-- Account Status -->
-      <a
-        href={resolve('/settings')}
-        class="status-card-v5 card-account"
-        class:card-warn={!isAccountVip}
-        use:revealOnScroll={{ y: 20, delay: 80 }}
-      >
-        <div class="sc-head">
-          <span class="material-icons sc-icon"
-            >{isAccountVip ? 'verified_user' : 'warning_amber'}</span
-          >
-          <span class="sc-label">ACCOUNT STATUS</span>
-        </div>
-        <div class="sc-banner gold-banner">
-          <div class="banner-dots"></div>
-          <div class="account-info-v5">
-            <div class="acc-email-v5">{account.email}</div>
-            <div class="acc-badges">
-              <Badge text={account.rank} variant={isAccountVip ? 'vip' : 'danger'} size="sm" />
-              {#if !isAccountVip}
-                <Badge text="No VIP" variant="warning" size="xs" />
-              {/if}
-              <span class="acc-expiry-v5">{account.expiry}</span>
-            </div>
-          </div>
-        </div>
-      </a>
-
-      <!-- System Health -->
-      <a
-        href={resolve('/settings')}
-        class="status-card-v5 card-system"
-        class:card-warn={doctorReport?.overall_status === 'WARN'}
-        class:card-fail={doctorReport?.overall_status === 'FAIL'}
-        use:revealOnScroll={{ y: 20, delay: 160 }}
-      >
-        <div class="sc-head">
-          <span class="material-icons sc-icon">monitor_heart</span>
-          <span class="sc-label">SYSTEM HEALTH</span>
-        </div>
-        <div class="sc-banner green-banner">
-          <div class="banner-dots"></div>
-          <div class="health-nodes">
-            <div class="health-node" class:online={radarrConnected} title="Embedded Movies Engine">
-              <div class="node-icon-wrap">
-                <span class="material-icons node-glyph" aria-hidden="true">movie</span>
-                <span class="pulse-dot"></span>
-              </div>
-              <span class="node-service">MOVIES</span>
-              <span class="node-label">{radarrConnected ? 'ONLINE' : 'OFFLINE'}</span>
-            </div>
-            <div class="health-node" class:online={sonarrConnected} title="Embedded Series Engine">
-              <div class="node-icon-wrap">
-                <span class="material-icons node-glyph" aria-hidden="true">live_tv</span>
-                <span class="pulse-dot"></span>
-              </div>
-              <span class="node-service">SERIES</span>
-              <span class="node-label">{sonarrConnected ? 'ONLINE' : 'OFFLINE'}</span>
-            </div>
-            <div
-              class="health-node"
-              class:online={!doctorReport || doctorReport.overall_status === 'OK'}
-              class:warn={doctorReport?.overall_status === 'WARN'}
-              class:fail={doctorReport?.overall_status === 'FAIL'}
-              title={doctorReport
-                ? `System Doctor: ${doctorReport.summary.ok} OK, ${doctorReport.summary.warn} Warn, ${doctorReport.summary.fail} Fail`
-                : 'System Doctor'}
-            >
-              <div class="node-icon-wrap">
-                <span class="material-icons node-glyph" aria-hidden="true">health_and_safety</span>
-                <span class="pulse-dot"></span>
-              </div>
-              <span class="node-service">DOCTOR</span>
-              <span class="node-label"
-                >{doctorReport?.overall_status === 'FAIL'
-                  ? `${doctorReport.summary.fail} FAIL`
-                  : doctorReport?.overall_status === 'WARN'
-                    ? `${doctorReport.summary.warn} WARN`
-                    : 'HEALTHY'}</span
-              >
-            </div>
-          </div>
-        </div>
-      </a>
-    </section>
-
-    <!-- Row 3: Recent Library (35%) -->
+    <!-- Row 3: Recently Added (Fluid height-fitted 2:3 posters, zero vertical scroll) -->
     <section class="library-section">
-      <RecentlyAdded enabled={sonarrConnected || radarrConnected} />
+      <RecentlyAdded
+        enabled={sonarrConnected || radarrConnected}
+        prefetchedMovies={libraryMovies}
+        prefetchedSeries={librarySeries}
+      />
     </section>
   </div>
 
-  <!-- COLUMN B (30%) - Card Drawer -->
+  <!-- COLUMN B (31%) — Upcoming Schedule · Netflow Telemetry · Active Queue -->
   <div class="column-b">
-    <!-- Mini Calendar -->
-    <div class="drawer-card premium-card">
+    <!-- Card 1: Upcoming Schedule -->
+    <section
+      class="drawer-card premium-card schedule-card no-hover-lift"
+      aria-label="Upcoming release schedule"
+    >
       <div class="card-header-premium">
-        <span class="material-icons">calendar_month</span>
+        <span class="header-dot schedule-dot" aria-hidden="true"></span>
         <span class="label-text">UPCOMING SCHEDULE</span>
-        <a href={resolve('/calendar')} class="view-link-premium" aria-label="View full calendar">
-          <span class="material-icons" aria-hidden="true">arrow_forward</span>
-        </a>
+        <a href={resolve('/calendar')} class="view-link-premium">Calendar →</a>
       </div>
+
       <div class="card-body-premium">
         <CalendarWidget compact enabled={sonarrConnected || radarrConnected} />
       </div>
-    </div>
+    </section>
 
-    <!-- Netflow Widget -->
+    <!-- Card 2: Netflow Telemetry -->
     <NetflowStats
       {speedHistory}
       {sessionPeak}
       {sessionTotalBytes}
       currentSpeedValue={speedValueParts.v}
       currentSpeedUnit={speedValueParts.u}
+      activeStreams={stats.active_downloads ||
+        activeDownloads.filter((d) => d.state === 'DOWNLOADING').length}
     />
 
-    <!-- Download Queue -->
-    <div class="drawer-card premium-card">
-      <div class="card-header-premium">
-        <span class="material-icons">download</span>
-        <span class="label-text">ACTIVE QUEUE</span>
-        <a href={resolve('/downloads')} class="view-link-premium" aria-label="View downloads queue">
-          <span class="material-icons" aria-hidden="true">arrow_forward</span>
-        </a>
-      </div>
-      <div class="card-body-premium">
-        {#if activeDownloads.length > 0}
-          {#each activeDownloads as dl (dl.id)}
-            <div class="queue-item">
-              <div class="queue-info">
-                <span class="queue-name" title={dl.filename}>{dl.filename}</span>
-                <div class="queue-progress-bar">
-                  <div class="progress-fill" style="width: {dl.progress || 0}%"></div>
-                </div>
-              </div>
-              <span class="queue-percent">{(dl.progress || 0).toFixed(0)}%</span>
-            </div>
-          {/each}
-        {:else}
-          <div class="queue-empty">
-            <span class="material-icons">check_circle</span>
-            <span>No active downloads</span>
-          </div>
-        {/if}
-      </div>
-    </div>
+    <!-- Card 3: Poster-Led Active Queue -->
+    <ActiveQueueCard {activeDownloads} resolvePoster={queuePosterFor} />
   </div>
 </div>
 
 <style>
   .dashboard-page {
     display: grid;
-    grid-template-columns: minmax(0, 7fr) minmax(0, 3fr);
-    /* Fill whatever .view-container gives us — don't recompute 100vh here.
-       The parent already subtracts the header; we just need to fill it. */
+    grid-template-columns: minmax(0, 6.9fr) minmax(320px, 3.1fr);
     height: 100%;
-    gap: 1rem;
-    padding: 1rem;
+    max-height: 100%;
+    gap: 0.9rem;
+    padding: 0.75rem 1rem 0.9rem;
     overflow: hidden;
     box-sizing: border-box;
+    background:
+      radial-gradient(
+        ellipse 58% 45% at 24% 8%,
+        color-mix(in srgb, var(--cui-primary) 5%, transparent) 0%,
+        transparent 72%
+      ),
+      radial-gradient(
+        ellipse 45% 40% at 88% 92%,
+        color-mix(in srgb, var(--cui-accent) 4%, transparent) 0%,
+        transparent 70%
+      );
   }
 
-  /* COLUMN A — scrolls its own content */
   .column-a {
-    display: flex;
-    flex-direction: column;
-    gap: 1rem;
+    display: grid;
+    grid-template-rows: minmax(228px, 47fr) auto minmax(156px, 37fr);
+    gap: 0.85rem;
+    height: 100%;
     min-height: 0;
-    overflow-y: auto;
-    overflow-x: hidden;
+    min-width: 0;
+    overflow: hidden;
   }
 
-  .hero-section {
-    flex: 0 0 auto;
-    min-height: 320px;
+  .column-b {
+    display: grid;
+    grid-template-rows: minmax(0, 1.08fr) minmax(0, 0.98fr) minmax(0, 0.94fr);
+    gap: 0.85rem;
+    height: 100%;
+    min-height: 0;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  :global(.premium-card) {
+    position: relative;
     display: flex;
     flex-direction: column;
-    margin-bottom: 0.15rem;
-    position: relative;
+    min-height: 0;
+    padding: 0.85rem 1rem;
+    border-radius: var(--cui-radius-card, 12px);
+    background: linear-gradient(
+      160deg,
+      color-mix(in srgb, var(--card-accent, var(--cui-primary)) 5%, var(--cui-surface-3)) 0%,
+      color-mix(in srgb, var(--cui-text-primary) 2%, var(--cui-surface-2)) 52%,
+      var(--cui-glass-heavy) 100%
+    );
+    border: 1px solid color-mix(in srgb, var(--cui-text-primary) 12%, transparent);
+    box-shadow:
+      inset 0 1px 0 color-mix(in srgb, var(--cui-text-primary) 10%, transparent),
+      var(--cui-shadow-glass);
     overflow: hidden;
+    text-decoration: none;
+    color: inherit;
+    transition:
+      border-color var(--cui-duration-base) var(--cui-ease-standard),
+      box-shadow var(--cui-duration-base) var(--cui-ease-standard);
   }
 
-  .carousel-viewport {
-    flex: 1;
-    overflow: hidden;
-    position: relative;
-    padding-top: 3.5%;
-    mask-image: linear-gradient(to right, transparent, black 5%, black 95%, transparent);
+  :global(.premium-card::before) {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 10%;
+    right: 10%;
+    height: 1px;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      color-mix(in srgb, var(--card-accent, var(--cui-primary)) 48%, transparent) 50%,
+      transparent 100%
+    );
+    pointer-events: none;
+    z-index: 2;
   }
 
-  .hero-header {
+  :global(.premium-card::after) {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(
+      circle,
+      var(--card-accent, var(--cui-primary)) 1px,
+      transparent 1px
+    );
+    background-size: 8px 8px;
+    opacity: 0.038;
+    pointer-events: none;
+    z-index: 0;
+    mask-image: radial-gradient(ellipse 85% 85% at 0% 0%, black 0%, transparent 68%);
+    -webkit-mask-image: radial-gradient(ellipse 85% 85% at 0% 0%, black 0%, transparent 68%);
+  }
+
+  :global(.card-header-premium) {
+    position: relative;
+    z-index: 1;
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    margin-bottom: 0.75rem;
-    padding: 0 0.5rem;
+    margin-bottom: 0.15rem;
+    flex-shrink: 0;
   }
 
-  .hero-header .material-icons {
-    color: var(--cui-gold);
-    font-size: 1.25rem;
+  :global(.card-header-premium .label-text) {
+    font-family: var(--cui-font-mono);
+    font-size: 0.64rem;
+    font-weight: 800;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--cui-text-secondary);
+  }
+
+  :global(.header-count-pill) {
+    padding: 1px 6px;
+    border-radius: var(--cui-radius-full);
+    background: color-mix(in srgb, var(--card-accent, var(--cui-primary)) 14%, transparent);
+    border: 1px solid color-mix(in srgb, var(--card-accent, var(--cui-primary)) 32%, transparent);
+    color: var(--cui-text-primary);
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 0.58rem;
+    font-weight: 800;
+  }
+
+  :global(.view-link-premium) {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+    font-family: var(--cui-font-mono);
+    font-size: 0.64rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: var(--cui-text-tertiary);
+    text-decoration: none;
+    white-space: nowrap;
+    transition: color var(--cui-duration-fast) var(--cui-ease-standard);
+  }
+
+  @media (hover: hover) {
+    :global(.view-link-premium:hover) {
+      color: var(--cui-primary);
+    }
+  }
+
+  :global(.card-body-premium) {
+    position: relative;
+    z-index: 1;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .hero-section {
+    position: relative;
+    min-height: 0;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    overflow: hidden;
+  }
+
+  .hero-ambient-glow {
+    position: absolute;
+    inset: 14% 16% 6%;
+    background: radial-gradient(
+      ellipse at 50% 55%,
+      color-mix(in srgb, var(--cui-primary) 11%, transparent) 0%,
+      color-mix(in srgb, var(--cui-accent) 6%, transparent) 45%,
+      transparent 75%
+    );
+    filter: blur(22px);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .hero-header {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0 0.25rem;
+    flex-shrink: 0;
+  }
+
+  .hero-title-cluster {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    min-width: 0;
+  }
+
+  .hero-flame-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--cui-gold);
+    box-shadow: 0 0 10px color-mix(in srgb, var(--cui-gold) 85%, transparent);
+    flex-shrink: 0;
   }
 
   .hero-header h3 {
     margin: 0;
-    font-size: 0.8rem;
-    font-weight: 800;
-    letter-spacing: 0.1em;
-    color: var(--text-primary);
+    font-family: var(--cui-font-mono);
+    font-size: 0.72rem;
+    font-weight: 900;
+    letter-spacing: 0.16em;
+    color: var(--cui-text-primary);
+  }
+
+  .hero-filter-pills {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    margin-left: 0.35rem;
+    padding: 2px;
+    border-radius: var(--cui-radius-full);
+    background: color-mix(in srgb, var(--cui-surface-2) 85%, transparent);
+    border: 1px solid var(--cui-glass-border);
+  }
+
+  .hero-pill {
+    padding: 2px 9px;
+    border-radius: var(--cui-radius-full);
+    border: none;
+    background: transparent;
+    color: var(--cui-text-tertiary);
+    font-family: var(--cui-font-mono);
+    font-size: 0.58rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    cursor: pointer;
+    transition:
+      background var(--cui-duration-fast) var(--cui-ease-standard),
+      color var(--cui-duration-fast) var(--cui-ease-standard);
+  }
+
+  @media (hover: hover) {
+    .hero-pill:hover {
+      color: var(--cui-text-primary);
+    }
+  }
+
+  .hero-pill.active {
+    background: color-mix(in srgb, var(--cui-primary) 18%, var(--cui-surface-3));
+    color: var(--cui-primary);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cui-primary) 38%, transparent);
+  }
+
+  .hero-right-cluster {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    flex-shrink: 0;
+  }
+
+  .hero-slide-counter {
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--cui-text-tertiary);
   }
 
   .hero-header .view-all {
-    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+    font-family: var(--cui-font-mono);
+    font-size: 0.66rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: var(--cui-text-secondary);
+    text-decoration: none;
+    transition: color var(--cui-duration-fast) var(--cui-ease-standard);
+  }
+
+  @media (hover: hover) {
+    .hero-header .view-all:hover {
+      color: var(--cui-primary);
+    }
+  }
+
+  .carousel-viewport {
+    position: relative;
+    z-index: 1;
+    flex: 1;
+    min-height: 0;
     display: flex;
     align-items: center;
-    gap: 0.25rem;
-    font-size: 0.7rem;
-    font-weight: 600;
-    color: var(--text-muted);
-    text-decoration: none;
-    transition: color 0.2s;
-  }
-
-  .hero-header .view-all:hover {
-    color: var(--color-primary);
-  }
-
-  .hero-header .view-all .material-icons {
-    font-size: 14px;
-    color: inherit;
+    justify-content: center;
+    overflow: hidden;
   }
 
   .hero-skeleton {
-    flex: 1;
-    background: var(--cui-surface-hover);
+    width: 100%;
+    height: 100%;
+    background: var(--cui-glass);
     border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-md);
+    border-radius: var(--cui-radius-card, 12px);
     position: relative;
     overflow: hidden;
   }
@@ -600,905 +955,311 @@
   }
 
   .hero-empty {
-    flex: 1;
+    width: 100%;
+    height: 100%;
+    border-radius: var(--cui-radius-card, 12px);
+    background: var(--cui-glass);
+    border: 1px solid var(--cui-glass-border);
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    color: var(--text-muted);
-    opacity: 0.5;
+    gap: 0.35rem;
+    text-align: center;
+    padding: 1rem;
   }
 
-  .hero-empty .material-icons {
-    font-size: 48px;
-    margin-bottom: 0.5rem;
-  }
-
-  .hero-setup {
-    opacity: 1;
-    gap: 0.25rem;
-  }
-
-  .hero-setup p {
-    margin: 0;
-  }
-
-  .hero-setup a {
-    color: var(--color-primary);
+  .hero-empty strong {
     font-size: 0.85rem;
+    color: var(--cui-text-primary);
   }
 
-  /* Banner Card Styles */
+  .hero-empty a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 28px;
+    padding: 2px 6px;
+    font-family: var(--cui-font-mono);
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--cui-primary);
+    text-decoration: none;
+  }
+
   .banner-card {
     display: block;
     width: 100%;
     height: 100%;
-    border-radius: var(--cui-radius-md);
-    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-card, 12px);
+    border: 1px solid color-mix(in srgb, var(--cui-text-primary) 16%, transparent);
     background-size: cover;
-    background-position: center;
+    background-position: center 22%;
     position: relative;
     overflow: hidden;
     text-decoration: none;
+    box-shadow: 0 18px 42px color-mix(in srgb, var(--cui-surface-0) 82%, transparent);
     transition:
       transform var(--cui-duration-base) var(--cui-ease-emphasized),
       border-color var(--cui-duration-base) var(--cui-ease-standard),
       box-shadow var(--cui-duration-base) var(--cui-ease-standard);
   }
 
-  .banner-card:hover {
-    transform: scale(1.02);
-    border-color: var(--cui-glass-border-active);
-    box-shadow: 0 8px 32px color-mix(in srgb, var(--cui-primary) 28%, transparent);
+  :global(.carousel-3d-item:not(.current)) .banner-overlay {
+    opacity: 0;
   }
 
-  /* Banner overlay (gradient background) */
+  :global(.carousel-3d-item.current) .banner-card {
+    border-color: color-mix(in srgb, var(--cui-primary) 34%, var(--cui-glass-border));
+  }
+
+  @media (hover: hover) {
+    :global(.carousel-3d-item.current) .banner-card:hover {
+      transform: scale(1.015);
+      border-color: var(--cui-glass-border-active);
+      box-shadow:
+        0 20px 46px color-mix(in srgb, var(--cui-surface-0) 88%, transparent),
+        0 0 32px color-mix(in srgb, var(--cui-primary) 26%, transparent);
+    }
+  }
+
   .banner-overlay {
     position: absolute;
     inset: 0;
     display: flex;
     flex-direction: column;
     justify-content: flex-end;
-    padding: 1rem;
+    padding: 1rem 1.2rem;
     background: linear-gradient(
       to top,
       color-mix(in srgb, var(--cui-surface-0) 95%, transparent) 0%,
-      color-mix(in srgb, var(--cui-surface-0) 62%, transparent) 30%,
-      color-mix(in srgb, var(--cui-surface-0) 22%, transparent) 60%,
+      color-mix(in srgb, var(--cui-surface-0) 64%, transparent) 34%,
+      color-mix(in srgb, var(--cui-surface-0) 14%, transparent) 68%,
       transparent 100%
     );
-    border-radius: var(--cui-radius-md);
-    transition: background var(--cui-duration-slow) var(--cui-ease-standard);
+    transition:
+      opacity var(--cui-duration-base) var(--cui-ease-standard),
+      background var(--cui-duration-base) var(--cui-ease-standard);
   }
 
-  .banner-card:hover .banner-overlay {
-    background: linear-gradient(
-      to top,
-      color-mix(in srgb, var(--cui-surface-0) 98%, transparent) 0%,
-      color-mix(in srgb, var(--cui-surface-0) 80%, transparent) 50%,
-      color-mix(in srgb, var(--cui-surface-0) 40%, transparent) 100%
-    );
+  @media (hover: hover) {
+    .banner-card:hover .banner-overlay {
+      background: linear-gradient(
+        to top,
+        color-mix(in srgb, var(--cui-surface-0) 98%, transparent) 0%,
+        color-mix(in srgb, var(--cui-surface-0) 82%, transparent) 52%,
+        color-mix(in srgb, var(--cui-surface-0) 28%, transparent) 100%
+      );
+    }
   }
 
   .overlay-main {
-    transform: translateY(0);
-    transition: transform 0.4s ease;
+    display: flex;
+    flex-direction: column;
+    gap: 0.32rem;
+    min-width: 0;
   }
 
   .title-row {
     display: flex;
+    align-items: baseline;
     justify-content: space-between;
-    align-items: flex-start;
     gap: 0.75rem;
-    margin-bottom: 0.5rem;
+    min-width: 0;
   }
 
   .banner-title {
     margin: 0;
-    font-size: 1rem;
+    font-family: var(--cui-font-heading);
+    font-size: 1.22rem;
     font-weight: 800;
+    letter-spacing: -0.02em;
     color: var(--cui-text-primary);
-    line-height: 1.2;
+    line-height: 1.18;
     display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
     -webkit-box-orient: vertical;
     overflow: hidden;
-    text-shadow: 0 2px 4px color-mix(in srgb, var(--cui-surface-0) 60%, transparent);
+    text-shadow: 0 2px 10px color-mix(in srgb, var(--cui-surface-0) 90%, transparent);
   }
 
   .banner-year {
-    font-size: 0.8rem;
-    font-weight: 700;
-    color: var(--cui-primary);
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    opacity: 0.9;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--cui-primary);
     flex-shrink: 0;
   }
 
   .banner-stats {
     display: flex;
     align-items: center;
-    gap: 0.75rem;
+    gap: 0.6rem;
   }
 
   .stat-rating {
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
-    font-size: 0.75rem;
-    font-weight: 600;
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 0.74rem;
+    font-weight: 700;
     color: var(--cui-gold);
   }
 
-  .stat-rating .material-icons {
-    font-size: 14px;
+  .media-badge {
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--cui-text-primary) 10%, transparent);
+    border: 1px solid color-mix(in srgb, var(--cui-text-primary) 18%, transparent);
+    color: var(--cui-text-secondary);
+    font-family: var(--cui-font-mono);
+    font-size: 0.56rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
   }
 
-  /* Expandable overview (hidden by default, expands on hover) */
+  .media-badge.is-tv {
+    background: color-mix(in srgb, var(--cui-score-elite) 20%, transparent);
+    border-color: color-mix(in srgb, var(--cui-score-elite) 42%, transparent);
+    color: var(--cui-text-primary);
+  }
+
   .overlay-expand {
-    max-height: 0;
+    block-size: 0;
     overflow: hidden;
     opacity: 0;
-    transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+    interpolate-size: allow-keywords;
+    transition:
+      block-size var(--cui-duration-slow) var(--cui-ease-emphasized),
+      opacity var(--cui-duration-base) var(--cui-ease-standard),
+      margin-top var(--cui-duration-base) var(--cui-ease-standard);
   }
 
-  .banner-card:hover .overlay-expand {
-    max-height: 100px;
+  .banner-card:hover .overlay-expand,
+  .banner-card:focus-visible .overlay-expand {
+    block-size: auto;
     opacity: 1;
-    margin-top: 0.75rem;
+    margin-top: 0.45rem;
+  }
+
+  @supports not (interpolate-size: allow-keywords) {
+    .overlay-expand {
+      block-size: auto;
+      max-block-size: 0;
+      transition:
+        max-block-size var(--cui-duration-slow) var(--cui-ease-emphasized),
+        opacity var(--cui-duration-base) var(--cui-ease-standard),
+        margin-top var(--cui-duration-base) var(--cui-ease-standard);
+    }
+
+    .banner-card:hover .overlay-expand,
+    .banner-card:focus-visible .overlay-expand {
+      max-block-size: 58px;
+    }
   }
 
   .expand-overview {
     margin: 0;
-    font-size: 0.75rem;
-    line-height: 1.5;
+    font-size: 0.73rem;
+    line-height: 1.44;
     color: var(--cui-text-secondary);
     display: -webkit-box;
-    -webkit-line-clamp: 3;
-    line-clamp: 3;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
 
-  .status-section {
-    flex: 0 0 15%;
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 1rem;
-    min-height: 0;
-  }
-
   .library-section {
-    flex: 1;
     min-height: 0;
-    overflow: hidden;
-  }
-
-  /* ══════════════════════════════════════════════
-     STATUS CARDS V5 — Enhanced Glassmorphism
-     Design System: MASTER.md compliant
-     ══════════════════════════════════════════════ */
-
-  .status-card-v5 {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    background: var(--cui-glass);
-    backdrop-filter: blur(24px);
-    -webkit-backdrop-filter: blur(24px);
-    border: 1px solid
-      color-mix(in srgb, var(--card-accent, var(--cui-primary)) 26%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-card, 12px);
-    padding: 0;
-    overflow: hidden;
-    text-decoration: none;
-    color: inherit;
-    transition:
-      transform var(--cui-duration-base) var(--cui-ease-emphasized),
-      border-color var(--cui-duration-base) var(--cui-ease-standard),
-      box-shadow var(--cui-duration-slow) var(--cui-ease-standard);
-    box-shadow: var(--cui-shadow-glass);
-  }
-
-  .status-card-v5:hover {
-    transform: translateY(-3px);
-    border-color: color-mix(
-      in srgb,
-      var(--card-accent, var(--cui-primary)) 65%,
-      var(--cui-glass-border)
-    );
-    box-shadow:
-      var(--cui-shadow-glass),
-      0 0 28px color-mix(in srgb, var(--card-accent, var(--cui-primary)) 24%, transparent);
-  }
-
-  /* Card accent variants */
-  .card-library {
-    --card-accent: var(--cui-accent);
-  }
-  .card-account {
-    --card-accent: var(--cui-gold);
-  }
-  .card-system {
-    --card-accent: var(--cui-success);
-  }
-
-  /* Card head overlays the top of banner */
-  .sc-head {
-    display: flex;
-    align-items: center;
-    gap: 0.55rem;
-    padding: 0.55rem 0.85rem;
-    flex-shrink: 0;
-    position: relative;
-    z-index: 2;
-    border-bottom: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-hover);
-  }
-  .sc-icon {
-    font-size: 1rem;
-    color: var(--card-accent, var(--cui-primary));
-    filter: drop-shadow(0 0 6px var(--card-accent, var(--cui-primary)));
-  }
-  .sc-label {
-    font-size: 0.58rem;
-    font-weight: 900;
-    letter-spacing: 0.16em;
-    text-transform: uppercase;
-    color: var(--cui-text-tertiary);
-    font-family: var(--cui-font-mono);
-  }
-
-  /* ── Banner: fills remaining card space, contains data ── */
-  .sc-banner {
-    position: relative;
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    justify-content: flex-end;
-    padding: 0.75rem 0.9rem;
-    gap: 0.5rem;
-    z-index: 1;
-  }
-  .sc-banner .banner-dots {
-    position: absolute;
-    inset: 0;
-    background-image: radial-gradient(
-      circle,
-      var(--card-accent, var(--cui-primary)) 1px,
-      transparent 1px
-    );
-    background-size: 8px 8px;
-    opacity: 0.04;
-    mask-image: linear-gradient(to left, black 0%, transparent 70%);
-    -webkit-mask-image: linear-gradient(to left, black 0%, transparent 70%);
-    pointer-events: none;
-  }
-  /* Top separator line in banner accent color */
-  .sc-banner::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 8%;
-    right: 8%;
-    height: 1px;
-    background: var(--card-accent, var(--cui-primary));
-    opacity: 0.25;
-  }
-
-  /* Banner color variants */
-  .sc-banner.purple-banner {
-    background: linear-gradient(
-      160deg,
-      color-mix(in srgb, var(--cui-accent) 22%, transparent) 0%,
-      color-mix(in srgb, var(--cui-accent) 8%, transparent) 55%,
-      transparent 100%
-    );
-  }
-  .sc-banner.gold-banner {
-    background: linear-gradient(
-      160deg,
-      color-mix(in srgb, var(--card-accent, var(--cui-gold)) 20%, transparent) 0%,
-      color-mix(in srgb, var(--card-accent, var(--cui-gold)) 7%, transparent) 55%,
-      transparent 100%
-    );
-  }
-  .sc-banner.green-banner {
-    background: linear-gradient(
-      160deg,
-      color-mix(in srgb, var(--cui-success) 20%, transparent) 0%,
-      color-mix(in srgb, var(--cui-success) 7%, transparent) 55%,
-      transparent 100%
-    );
-  }
-
-  .sc-disconnected {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    color: var(--cui-text-tertiary);
-    font-size: 0.7rem;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    font-family: var(--font-mono, monospace);
-    opacity: 0.5;
-  }
-
-  .sc-disconnected .material-icons {
-    font-size: 16px;
-  }
-
-  /* ── LIBRARY CARD ──────────────────────────── */
-
-  .library-stats-row {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-  }
-
-  .library-stat {
-    display: flex;
-    flex-direction: column;
-    gap: 0.1rem;
-  }
-
-  .stat-value {
-    font-size: 1.35rem;
-    font-weight: 800;
-    color: var(--cui-text-primary);
-    font-family: var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
-    letter-spacing: 0.05em;
-    line-height: 1;
-  }
-
-  .stat-label {
-    font-size: 0.5rem;
-    font-weight: 700;
-    color: var(--cui-text-tertiary);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-  }
-
-  /* Coverage Ring */
-  .coverage-ring {
-    position: relative;
-    width: 56px;
-    height: 56px;
-    margin-left: auto;
-    flex-shrink: 0;
-  }
-
-  .ring-svg {
-    width: 100%;
+    min-width: 0;
     height: 100%;
-    transform: rotate(-90deg);
-  }
-
-  .ring-track {
-    fill: none;
-    stroke: var(--cui-glass-border);
-    stroke-width: 3;
-  }
-
-  .ring-fill {
-    fill: none;
-    stroke: var(--card-accent, var(--cui-accent));
-    stroke-width: 3;
-    stroke-linecap: round;
-    stroke-dasharray: 144.5;
-    transition: stroke-dashoffset 0.6s cubic-bezier(0.16, 1, 0.3, 1);
-    filter: drop-shadow(0 0 4px var(--card-accent, var(--cui-accent)));
-  }
-
-  .ring-text {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 1px;
-  }
-
-  .ring-value {
-    font-size: 0.78rem;
-    font-weight: 900;
-    color: var(--cui-text-primary);
-    font-family: var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
-    text-shadow: 0 0 10px color-mix(in srgb, var(--card-accent, var(--cui-accent)) 45%, transparent);
-    line-height: 1;
-  }
-
-  .ring-pct {
-    font-size: 0.48rem;
-    font-weight: 700;
-    color: var(--cui-text-secondary);
-    opacity: 0.85;
-    line-height: 1;
-    margin-top: 0.08rem;
-  }
-
-  /* ── ACCOUNT CARD ─────────────────────────── */
-
-  .account-info-v5 {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-  }
-
-  .acc-email-v5 {
-    font-size: 0.8rem;
-    color: var(--cui-text-primary);
-    font-weight: 600;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .acc-badges {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-  }
-
-  /* Card warn: amber accent on the account card */
-  .card-account.card-warn {
-    --card-accent: var(--cui-warning);
-    border-color: color-mix(in srgb, var(--cui-warning) 24%, var(--cui-glass-border));
-    box-shadow:
-      var(--cui-shadow-glass),
-      0 0 0 1px color-mix(in srgb, var(--cui-warning) 10%, transparent) inset;
-  }
-
-  .acc-expiry-v5 {
-    font-size: 0.65rem;
-    color: var(--cui-text-tertiary);
-    font-family: var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
-  }
-
-  /* ── SYSTEM HEALTH CARD ───────────────────── */
-
-  .card-system.card-warn {
-    --card-accent: var(--cui-warning);
-  }
-  .card-system.card-fail {
-    --card-accent: var(--cui-danger);
-  }
-
-  .health-nodes {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    align-items: center;
-    gap: 0.4rem;
-    padding: 0.1rem 0;
-  }
-
-  .health-node {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 0.18rem;
-    transition: all 0.3s var(--cui-ease-standard);
-  }
-
-  .health-node:not(.online):not(.warn):not(.fail) {
-    filter: grayscale(1);
-    opacity: 0.45;
-  }
-
-  .node-icon-wrap {
-    position: relative;
-    width: 32px;
-    height: 32px;
-    border-radius: var(--cui-radius-control, 8px);
-    background: color-mix(in srgb, var(--cui-surface-0) 45%, transparent);
-    border: 1px solid var(--cui-glass-border);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .node-glyph {
-    font-size: 1.05rem;
-    color: var(--cui-text-secondary);
-    transition:
-      transform var(--cui-duration-base) var(--cui-ease-standard),
-      color var(--cui-duration-base) var(--cui-ease-standard);
-  }
-
-  .health-node.online .node-glyph {
-    color: var(--cui-success);
-    filter: drop-shadow(0 0 6px color-mix(in srgb, var(--cui-success) 45%, transparent));
-  }
-
-  .health-node.warn .node-glyph {
-    color: var(--cui-warning);
-  }
-
-  .health-node.fail .node-glyph {
-    color: var(--cui-danger);
-  }
-
-  .health-node:hover .node-glyph {
-    transform: scale(1.1);
-  }
-
-  .node-service {
-    font-size: 0.5rem;
-    font-weight: 800;
-    letter-spacing: 0.1em;
-    color: var(--cui-text-secondary);
-    font-family: var(--cui-font-mono);
-  }
-
-  /* Pulsing status dot */
-  .pulse-dot {
-    position: absolute;
-    bottom: -2px;
-    right: -2px;
-    width: 9px;
-    height: 9px;
-    border-radius: 50%;
-    background: var(--cui-danger);
-    border: 2px solid var(--cui-surface-2);
-    box-shadow: 0 0 5px color-mix(in srgb, var(--cui-danger) 45%, transparent);
-  }
-
-  .health-node.online .pulse-dot {
-    background: var(--cui-success);
-    box-shadow: 0 0 8px color-mix(in srgb, var(--cui-success) 60%, transparent);
-    animation: pulse-glow 2s ease-in-out infinite;
-  }
-
-  .health-node.warn .pulse-dot {
-    background: var(--cui-warning);
-    box-shadow: 0 0 8px color-mix(in srgb, var(--cui-warning) 60%, transparent);
-  }
-
-  @keyframes pulse-glow {
-    0%,
-    100% {
-      box-shadow: 0 0 4px color-mix(in srgb, var(--cui-success) 30%, transparent);
-    }
-    50% {
-      box-shadow: 0 0 14px color-mix(in srgb, var(--cui-success) 80%, transparent);
-    }
-  }
-
-  .node-label {
-    font-size: 0.5rem;
-    font-weight: 900;
-    letter-spacing: 0.08em;
-    color: var(--cui-danger);
-    font-family: var(--cui-font-mono);
-  }
-
-  .health-node.online .node-label {
-    color: var(--cui-success);
-  }
-
-  .health-node.warn .node-label {
-    color: var(--cui-warning);
-  }
-
-  /* ══════════════════════════════════════════════
-     COLUMN B / QUEUE / PREMIUM-CARD (unchanged)
-     ══════════════════════════════════════════════ */
-
-  /* COLUMN B — fills its grid cell, no independent 100vh math */
-  .column-b {
-    display: flex;
-    flex-direction: column;
-    gap: 1rem;
-    height: 100%;
-    min-height: 0;
-    overflow: hidden;
-    box-sizing: border-box;
-  }
-
-  /* Every direct child (drawer-card + netflow section) gets equal share */
-  .column-b > :global(*) {
-    flex: 1 1 0 !important; /* 0 basis → equal thirds regardless of content */
-    min-height: 0;
     overflow: hidden;
   }
 
   .drawer-card {
     display: flex;
     flex-direction: column;
-    border-radius: var(--cui-radius-card, 12px);
-    overflow: hidden;
+    gap: 0.55rem;
     min-height: 0;
-  }
-
-  /* Queue Styles */
-  .queue-item {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.5rem;
-    background: var(--cui-surface-hover);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-control, 8px);
-  }
-
-  .queue-info {
-    flex: 1;
-    min-width: 0;
-  }
-
-  .queue-name {
-    display: block;
-    font-size: 0.7rem;
-    font-weight: 600;
-    color: var(--text-primary);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    margin-bottom: 0.25rem;
-  }
-
-  .queue-progress-bar {
-    height: 4px;
-    background: var(--cui-surface-active);
-    border-radius: 2px;
     overflow: hidden;
   }
 
-  .progress-fill {
-    height: 100%;
-    background: var(--color-primary);
-    transition: width 0.3s;
+  .schedule-card {
+    --card-accent: var(--cui-secondary);
   }
 
-  .queue-percent {
-    font-size: 0.7rem;
-    font-weight: 800;
-    font-family: var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
-    color: var(--cui-primary);
-  }
-
-  .queue-empty {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 0.5rem;
-    padding: 2rem;
-    color: var(--text-muted);
-    opacity: 0.5;
-  }
-
-  .queue-empty .material-icons {
-    font-size: 32px;
-  }
-
-  .queue-empty span:not(.material-icons) {
-    font-size: 0.75rem;
-  }
-
-  /* Premium Unified Card Style (Column B & Recently Added cards — restored origin/main depth) */
-  :global(.premium-card) {
-    background: var(--cui-glass);
-    backdrop-filter: blur(24px);
-    -webkit-backdrop-filter: blur(24px);
-    border: 1px solid var(--cui-glass-border);
-    border-left: 1px solid
-      color-mix(in srgb, var(--card-accent, var(--cui-primary)) 65%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-card, 12px);
-    position: relative;
-    padding: 1.15rem;
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    transition:
-      transform var(--cui-duration-base) var(--cui-ease-standard),
-      border-color var(--cui-duration-base) var(--cui-ease-standard),
-      box-shadow var(--cui-duration-slow) var(--cui-ease-standard);
-    overflow: hidden;
-    text-decoration: none;
-    color: inherit;
-    box-shadow: var(--cui-shadow-glass);
-  }
-
-  :global(.premium-card::before) {
-    content: '';
-    position: absolute;
-    top: 5%;
-    bottom: 5%;
-    left: 0;
-    width: 1px;
-    background: linear-gradient(
-      180deg,
-      transparent 0%,
-      var(--card-accent, var(--cui-primary)) 25%,
-      var(--card-accent, var(--cui-primary)) 75%,
-      transparent 100%
-    );
-    filter: blur(0.5px);
-    opacity: 0.72;
-    z-index: 2;
-  }
-
-  /* Novu radial halftone dissolution glow from left border (origin/main signature) */
-  :global(.premium-card::after) {
-    content: '';
-    position: absolute;
-    top: -20px;
-    bottom: -20px;
-    left: -60px;
-    width: 280px;
-    background-image: radial-gradient(
-      circle,
-      var(--card-accent, var(--cui-primary)) 1.15px,
-      transparent 1.15px
-    );
-    background-size: 8px 8px;
-    opacity: 0.16;
-    pointer-events: none;
-    z-index: 0;
-    transition: opacity var(--cui-duration-base) var(--cui-ease-standard);
-    mask-image: radial-gradient(
-      ellipse at 0% 50%,
-      black 0%,
-      rgb(0 0 0 / 0.5) 8%,
-      rgb(0 0 0 / 0.15) 25%,
-      rgb(0 0 0 / 0.03) 45%,
-      transparent 60%
-    );
-    -webkit-mask-image: radial-gradient(
-      ellipse at 0% 50%,
-      black 0%,
-      rgb(0 0 0 / 0.5) 8%,
-      rgb(0 0 0 / 0.15) 25%,
-      rgb(0 0 0 / 0.03) 45%,
-      transparent 60%
-    );
-  }
-
-  :global(.premium-card:hover:not(.no-hover-lift)) {
-    transform: translateY(-3px);
-    border-color: color-mix(
-      in srgb,
-      var(--card-accent, var(--cui-primary)) 40%,
-      var(--cui-glass-border)
-    );
-    border-left-color: var(--card-accent, var(--cui-primary));
-    box-shadow:
-      var(--cui-shadow-glass),
-      0 0 25px color-mix(in srgb, var(--card-accent, var(--cui-primary)) 22%, transparent);
-  }
-
-  :global(.premium-card:hover::before) {
-    opacity: 1;
-  }
-
-  :global(.premium-card:hover::after) {
-    opacity: 0.28;
-  }
-
-  :global(.card-header-premium) {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    margin-bottom: 1.25rem;
-    padding: 0 0.5rem;
+  .header-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--cui-text-tertiary);
     flex-shrink: 0;
   }
 
-  :global(.card-header-premium .material-icons) {
-    font-size: 1.1rem;
-    color: var(--text-muted);
-    opacity: 0.8;
+  .schedule-dot {
+    background: var(--cui-secondary);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--cui-secondary) 75%, transparent);
   }
 
-  :global(.card-header-premium .label-text) {
-    font-size: 0.65rem;
-    font-weight: 900;
-    letter-spacing: 0.2rem;
-    text-transform: uppercase;
-    color: var(--text-muted);
-    font-family: var(--font-mono, monospace);
-  }
-
-  :global(.view-link-premium) {
-    margin-left: auto;
-    color: var(--text-muted);
-    text-decoration: none;
-    transition: color 0.2s;
-    display: flex;
-    align-items: center;
-  }
-
-  :global(.view-link-premium:hover) {
-    color: var(--color-primary);
-  }
-
-  :global(.card-body-premium) {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-  }
-
-  :global(.card-header-premium.no-margin) {
-    margin-bottom: 0.5rem;
-  }
-
-  /* Mobile Responsive */
-  @media (max-width: 1024px) {
+  @media (min-width: 1025px) and (max-height: 650px) {
     .dashboard-page {
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: auto;
-      height: auto;
-      min-height: 100%;
-      overflow-y: auto;
-      overflow-x: hidden;
+      gap: 0.55rem;
+      padding: 0.45rem 0.75rem 0.55rem;
     }
 
     .column-a {
-      order: 1;
-      min-width: 0;
-      overflow-x: hidden;
-      overflow-y: visible;
+      grid-template-rows: minmax(168px, 44fr) auto minmax(128px, 36fr);
+      gap: 0.55rem;
     }
 
     .column-b {
-      order: 2;
-      min-width: 0;
-      height: auto;
-      overflow: visible;
-      flex-direction: row;
-      flex-wrap: wrap;
+      gap: 0.55rem;
     }
 
-    .column-b > :global(*) {
-      flex: 1 1 calc(50% - 0.5rem) !important;
-      min-height: 220px;
-      overflow: visible;
-    }
-
-    .drawer-card {
-      flex: 1 1 calc(50% - 0.5rem);
-      min-width: 200px;
-    }
-
-    .hero-section {
-      flex: 0 0 300px;
-    }
-
-    .status-section {
-      flex: 0 0 auto;
-    }
-
-    .library-section {
-      flex: 0 0 auto;
+    :global(.premium-card) {
+      padding: 0.55rem 0.75rem;
     }
   }
 
-  @media (max-width: 768px) {
-    .status-section {
-      grid-template-columns: minmax(0, 1fr);
+  @media (max-width: 1024px) {
+    .dashboard-page {
+      grid-template-columns: 1fr;
+      grid-template-rows: auto auto;
+      flex-shrink: 0;
+      height: auto;
+      min-height: min-content;
+      max-height: none;
+      overflow: visible;
+      padding: 0.75rem;
+    }
+
+    .column-a {
+      grid-template-rows: 276px auto auto;
+      height: auto;
+      min-height: auto;
+      overflow: visible;
     }
 
     .column-b {
-      flex-direction: column;
+      grid-template-rows: auto minmax(220px, auto) auto;
+      height: auto;
+      min-height: auto;
+      overflow: visible;
+    }
+  }
+
+  @media (max-width: 767px) {
+    .column-a {
+      grid-template-rows: 236px auto auto;
     }
 
-    .column-b > :global(*) {
-      flex: 0 0 auto !important;
-      width: 100%;
-      min-height: 200px;
+    .hero-filter-pills {
+      display: none;
     }
 
-    .drawer-card {
-      flex: 0 0 auto;
-      min-height: 200px;
+    .banner-title {
+      font-size: 1rem;
     }
   }
 </style>

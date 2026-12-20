@@ -16,10 +16,13 @@
     type DiscoverStatusType,
     type PoolSlot,
   } from '$lib/components/discover/DiscoverResultsGrid.svelte';
+  import AddDialog from '$lib/components/library/AddDialog.svelte';
+  import { fetchLibraryItems, type LibraryKind } from '$lib/components/library/libraryCrud';
   import type { TMDBMovie, TMDBTVShow } from '$lib/types/tmdb';
   import type { DiscoveryItemDto } from '$lib/api/generated/DiscoveryItemDto';
-  import { fetchAllMovies, type RadarrMovie } from '$lib/stores/arr';
+  import type { LibraryItemDto } from '$lib/api/generated/LibraryItemDto';
   import { onDownloadEvent } from '$lib/stores/downloads.svelte';
+  import { radarrConfigured, sonarrConfigured } from '$lib/stores/system';
   import { get } from '$lib/api/client';
   import { ApiError } from '$lib/api/errors';
   import { fetchIncompleteCollections } from '$lib/api/p0';
@@ -30,21 +33,78 @@
   const ITEMS_PER_PAGE = 20; // TMDB returns 20 per page
   const POOL_SIZE = 1000; // Pre-create 1000 slots for extensive scrolling
 
-  // ============= LIBRARY STATE (status badges on cards) =============
-  let libraryMovies = $state<RadarrMovie[]>([]);
+  // ============= LIBRARY STATE (status badges & quick-add on cards) =============
+  interface CardLibrarySnap {
+    monitored: boolean;
+    hasFile: boolean;
+  }
+
+  let libraryMovies = $state<LibraryItemDto[]>([]);
+  let librarySeries = $state<LibraryItemDto[]>([]);
+  let discoveredLibrary = $state<Record<string, CardLibrarySnap>>({});
+  let optimisticAdded = $state<Record<string, CardLibrarySnap>>({});
   let downloadingTmdbIds = $state(new Set<number>());
   let incompleteCollections = $state<IncompleteCollectionDto[]>([]);
 
-  function libraryByTmdbId(): Map<number, RadarrMovie> {
-    return new Map(libraryMovies.map((movie) => [Number(movie.tmdbId), movie]));
+  let addDialogTarget = $state<{
+    kind: LibraryKind;
+    mediaKey: string;
+    tmdbId: number;
+    title: string;
+    year: string | null;
+    posterPath: string | null;
+  } | null>(null);
+
+  const movieSnapByTmdb = $derived(
+    new Map<number, CardLibrarySnap>(
+      libraryMovies
+        .filter((m): m is LibraryItemDto & { tmdb_id: number } =>
+          Boolean(m.tmdb_id && m.tmdb_id > 0),
+        )
+        .map((m) => [m.tmdb_id, { monitored: m.monitored, hasFile: m.has_file }]),
+    ),
+  );
+
+  const seriesSnapByTmdb = $derived(
+    new Map<number, CardLibrarySnap>(
+      librarySeries
+        .filter((s): s is LibraryItemDto & { tmdb_id: number } =>
+          Boolean(s.tmdb_id && s.tmdb_id > 0),
+        )
+        .map((s) => [
+          s.tmdb_id,
+          {
+            monitored: s.monitored,
+            hasFile: s.has_file || (s.episode_file_count ?? 0) > 0,
+          },
+        ]),
+    ),
+  );
+
+  function cardKey(item: DiscoverItem): string {
+    const kind = 'title' in item ? 'movie' : 'tv';
+    return `${kind}:${Number(item.id)}`;
+  }
+
+  function lookupCardLibrary(item: DiscoverItem): CardLibrarySnap | null {
+    const tmdbId = Number(item.id);
+    if (!tmdbId) return null;
+    const key = cardKey(item);
+    if (key in optimisticAdded) return optimisticAdded[key];
+    const fromCatalog =
+      'title' in item ? movieSnapByTmdb.get(tmdbId) : seriesSnapByTmdb.get(tmdbId);
+    if (fromCatalog) return fromCatalog;
+    return discoveredLibrary[key] ?? null;
   }
 
   async function loadLibrary() {
-    try {
-      libraryMovies = await fetchAllMovies();
-    } catch {
-      // Status badges are optional; keep the previous library snapshot
-    }
+    const [moviesRes, seriesRes] = await Promise.allSettled([
+      $radarrConfigured ? fetchLibraryItems('movies') : Promise.resolve(libraryMovies),
+      $sonarrConfigured ? fetchLibraryItems('series') : Promise.resolve(librarySeries),
+    ]);
+    if (moviesRes.status === 'fulfilled') libraryMovies = moviesRes.value;
+    if (seriesRes.status === 'fulfilled') librarySeries = seriesRes.value;
+
     fetchIncompleteCollections()
       .then((cols) => {
         incompleteCollections = cols;
@@ -169,6 +229,8 @@
     const requestSort = sortBy;
     const requestPage = reset ? 1 : currentPage;
     const requestGenres = resolveGenreIds(selectedGenres, requestType);
+    const requestProviders = [...selectedProviders];
+    const requestOriginCountry = originCountry;
     const requestFromYear = fromYear;
     const requestToYear = toYear;
     const requestMinRating = minRating;
@@ -207,11 +269,11 @@
           if (requestToYear) url += `&year_to=${encodeURIComponent(requestToYear)}`;
         }
         if (requestMinRating > 0) url += `&min_rating=${requestMinRating}`;
-        if (selectedProviders.length > 0) {
-          url += `&watch_providers=${selectedProviders.join(',')}&watch_region=US`;
+        if (requestProviders.length > 0) {
+          url += `&watch_providers=${requestProviders.join(',')}&watch_region=US`;
         }
-        if (originCountry) {
-          url += `&origin_country=${encodeURIComponent(originCountry)}`;
+        if (requestOriginCountry) {
+          url += `&origin_country=${encodeURIComponent(requestOriginCountry)}`;
         }
       }
 
@@ -228,6 +290,22 @@
         requestSort !== sortBy
       ) {
         return;
+      }
+
+      if (Array.isArray(data.items)) {
+        const nextDiscovered: Record<string, CardLibrarySnap> = { ...discoveredLibrary };
+        let changed = false;
+        for (const dto of data.items) {
+          if (dto.tmdb_id && dto.library) {
+            const k = `${requestType === 'movie' ? 'movie' : 'tv'}:${dto.tmdb_id}`;
+            nextDiscovered[k] = {
+              monitored: dto.library.monitored,
+              hasFile: dto.library.has_file,
+            };
+            changed = true;
+          }
+        }
+        if (changed) discoveredLibrary = nextDiscovered;
       }
 
       let newItems: DiscoverItem[] = Array.isArray(data.items)
@@ -262,7 +340,8 @@
       currentPage = requestPage + 1;
       const rawCount = Array.isArray(data.items) ? data.items.length : 0;
       const totalPages = Number(data.total_pages) || 0;
-      hasMore = rawCount > 0 && (totalPages > 0 ? requestPage < totalPages : rawCount === ITEMS_PER_PAGE);
+      hasMore =
+        rawCount > 0 && (totalPages > 0 ? requestPage < totalPages : rawCount === ITEMS_PER_PAGE);
       error = null;
       discoveryUnavailable = false;
     } catch (err) {
@@ -438,11 +517,15 @@
     return 'title' in item ? item.title : item.name;
   }
 
+  function isInLibrary(item: DiscoverItem): boolean {
+    return lookupCardLibrary(item) !== null || downloadingTmdbIds.has(Number(item.id));
+  }
+
   function getStatusType(item: DiscoverItem): DiscoverStatusType {
     const tmdbId = Number(item.id);
     if (downloadingTmdbIds.has(tmdbId)) return 'purple';
 
-    const libraryItem = libraryByTmdbId().get(tmdbId);
+    const libraryItem = lookupCardLibrary(item);
     if (!libraryItem) return 'gray';
 
     const releaseDate = 'release_date' in item ? item.release_date : item.first_air_date;
@@ -459,12 +542,35 @@
 
   function getStatusLabel(item: DiscoverItem): string {
     const status = getStatusType(item);
-    if (status === 'blue') return 'MONITORED · UNRELEASED';
-    if (status === 'yellow') return 'MISSING · UNMONITORED';
-    if (status === 'red') return 'MISSING · MONITORED';
+    if (status === 'blue') return 'IN LIBRARY · UNRELEASED';
+    if (status === 'yellow') return 'IN LIBRARY · PAUSED';
+    if (status === 'red') return 'IN LIBRARY · MONITORED';
     if (status === 'green') return 'DOWNLOADED · MONITORED';
     if (status === 'purple') return 'DOWNLOADING';
     return 'NOT IN LIBRARY';
+  }
+
+  function handleQuickAdd(item: DiscoverItem) {
+    const isMovie = 'title' in item;
+    const dateStr = isMovie ? item.release_date : item.first_air_date;
+    addDialogTarget = {
+      kind: isMovie ? 'movies' : 'series',
+      mediaKey: cardKey(item),
+      tmdbId: Number(item.id),
+      title: getTitle(item),
+      year: dateStr ? dateStr.slice(0, 4) : null,
+      posterPath: item.poster_path ?? null,
+    };
+  }
+
+  function handleAddedFromDiscover(_libraryId: number, monitored: boolean) {
+    if (addDialogTarget) {
+      optimisticAdded = {
+        ...optimisticAdded,
+        [addDialogTarget.mediaKey]: { monitored, hasFile: false },
+      };
+    }
+    void loadLibrary();
   }
 
   // /discover?search focuses the title search field
@@ -557,11 +663,24 @@
       {getBadge}
       {getStatusType}
       {getStatusLabel}
+      {isInLibrary}
+      onQuickAdd={handleQuickAdd}
       onRetry={() => fetchDiscoverData(true)}
       onClear={handleClearAll}
     />
   </div>
 </div>
+
+<AddDialog
+  open={addDialogTarget !== null}
+  kind={addDialogTarget?.kind ?? 'movies'}
+  tmdbId={addDialogTarget?.tmdbId ?? null}
+  title={addDialogTarget?.title ?? ''}
+  year={addDialogTarget?.year ?? null}
+  posterPath={addDialogTarget?.posterPath ?? null}
+  onClose={() => (addDialogTarget = null)}
+  onAdded={handleAddedFromDiscover}
+/>
 
 <style>
   .discover-page {
@@ -576,37 +695,19 @@
 
   /* Scrollable Container */
   .discover-scroll-container {
+    container: discover-grid / inline-size;
     position: relative;
     z-index: 1;
     flex: 1;
+    min-height: 0;
     overflow-y: auto;
-    padding: var(--cui-space-xl) calc(var(--cui-space-xl) + var(--cui-space-xs))
-      var(--cui-space-xxl);
+    overscroll-behavior: contain;
+    padding: var(--cui-space-lg) var(--cui-space-xl) var(--cui-space-xxl);
   }
 
   @media (max-width: 768px) {
     .discover-scroll-container {
-      padding: var(--cui-space-md) var(--cui-space-xs)
-        calc(var(--cui-mobile-bottom-nav-height) + var(--cui-space-xl));
-    }
-  }
-
-  @media (max-width: 767px) {
-    .discover-page {
-      padding-bottom: calc(
-        var(--cui-mobile-bottom-nav-height) + var(--cui-mobile-safe-area-bottom)
-      );
-    }
-
-    .discover-scroll-container {
-      padding-bottom: calc(
-        var(--cui-mobile-bottom-nav-height) + var(--cui-space-xxl) +
-          var(--cui-mobile-safe-area-bottom)
-      );
-      scroll-padding-bottom: calc(
-        var(--cui-mobile-bottom-nav-height) + var(--cui-space-xxl) +
-          var(--cui-mobile-safe-area-bottom)
-      );
+      padding: var(--cui-space-md) var(--cui-space-sm) var(--cui-space-xl);
     }
   }
 </style>

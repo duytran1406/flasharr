@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { Badge, type BadgeVariant } from '@media-set/core-ui';
   import { fetchTrailer, shouldSuppressHoverPreview } from '$lib/api/p0';
@@ -106,25 +105,11 @@
     return date?.substring(0, 4) || 'N/A';
   }
 
-  function handleClick() {
-    if (onClick) {
-      onClick();
-    } else {
-      // Use goto for smooth SPA navigation
-      goto(
-        mediaType === 'tv'
-          ? resolve('/tv/[id]', { id: String(id) })
-          : resolve('/movie/[id]', { id: String(id) }),
-      );
-    }
-  }
-
-  function handleKeydown(e: KeyboardEvent) {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      handleClick();
-    }
-  }
+  const cardHref = $derived(
+    mediaType === 'tv'
+      ? resolve('/tv/[id]', { id: String(id) })
+      : resolve('/movie/[id]', { id: String(id) }),
+  );
 
   function statusColor(): string {
     switch (statusType) {
@@ -195,14 +180,25 @@
 
 <div
   class="media-card-v3 mode-{mode}"
-  role="button"
-  tabindex="0"
-  onclick={handleClick}
-  onkeydown={handleKeydown}
   onpointerenter={handlePointerEnter}
   onpointerleave={handlePointerLeave}
 >
   <div class="card-inner">
+    {#if onClick}
+      <button
+        type="button"
+        class="card-primary-hit"
+        aria-label={`${title}${releaseDate ? ` (${getYear(releaseDate)})` : ''}`}
+        onclick={onClick}
+      ></button>
+    {:else}
+      <a
+        href={cardHref}
+        class="card-primary-hit"
+        aria-label={`${title}${releaseDate ? ` (${getYear(releaseDate)})` : ''}`}
+      ></a>
+    {/if}
+
     <div class="card-image-wrapper">
       {#if hasLibraryStatus}
         <div
@@ -213,7 +209,7 @@
       {/if}
       <img
         src={getImageUrl(mode === 'poster' ? posterPath : backdropPath)}
-        alt={title}
+        alt=""
         loading="lazy"
         class:loaded
         onload={() => (loaded = true)}
@@ -263,7 +259,7 @@
         <div class="card-stats">
           {#if voteAverage && voteAverage > 0}
             <div class="stat-item rating">
-              <span class="material-icons">star</span>
+              <span class="material-icons" aria-hidden="true">star</span>
               <span>{voteAverage.toFixed(1)}</span>
             </div>
           {/if}
@@ -282,7 +278,7 @@
             <div class="expand-actions">
               <div class="btn-more">
                 DETAILS
-                <span class="material-icons">arrow_forward</span>
+                <span class="material-icons" aria-hidden="true">arrow_forward</span>
               </div>
             </div>
           {/if}
@@ -335,6 +331,31 @@
       border-color var(--cui-duration-base) var(--cui-ease-standard),
       box-shadow var(--cui-duration-slow) var(--cui-ease-standard);
     isolation: isolate;
+  }
+  .card-primary-hit {
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    cursor: pointer;
+    border-radius: inherit;
+    text-decoration: none;
+  }
+  .card-primary-hit:focus-visible {
+    outline: none;
+  }
+  .media-card-v3:has(.card-primary-hit:focus-visible) .card-inner {
+    border-color: var(--cui-primary);
+    box-shadow:
+      0 0 0 2px var(--cui-primary),
+      0 0 18px var(--cui-input-focus);
+  }
+  .badge-container,
+  .card-status-corner,
+  .card-overlay {
+    pointer-events: none;
   }
   .media-card-v3:hover {
     transform: scale(1.04) translateY(-5px);
@@ -572,20 +593,36 @@
     font-size: 14px;
   }
   .overlay-expand {
-    max-height: 0;
+    block-size: 0;
     overflow: hidden;
     opacity: 0;
+    interpolate-size: allow-keywords;
     transition:
-      max-height var(--cui-duration-slow) var(--cui-ease-standard),
+      block-size var(--cui-duration-slow) var(--cui-ease-standard),
       opacity var(--cui-duration-slow) var(--cui-ease-standard),
       margin-top var(--cui-duration-slow) var(--cui-ease-standard);
     display: flex;
     flex-direction: column;
   }
-  .media-card-v3:hover .overlay-expand {
-    max-height: 180px;
+  .media-card-v3:hover .overlay-expand,
+  .media-card-v3:focus-within .overlay-expand {
+    block-size: auto;
     opacity: 1;
     margin-top: 0.75rem;
+  }
+  @supports not (interpolate-size: allow-keywords) {
+    .overlay-expand {
+      block-size: auto;
+      max-block-size: 0;
+      transition:
+        max-block-size var(--cui-duration-slow) var(--cui-ease-standard),
+        opacity var(--cui-duration-slow) var(--cui-ease-standard),
+        margin-top var(--cui-duration-slow) var(--cui-ease-standard);
+    }
+    .media-card-v3:hover .overlay-expand,
+    .media-card-v3:focus-within .overlay-expand {
+      max-block-size: 180px;
+    }
   }
   .expand-overview {
     margin: 0;
@@ -669,22 +706,18 @@
     }
   }
   @media (max-width: 768px) {
-    .media-card-v3.mode-poster {
-      aspect-ratio: 16/10;
-      background-image: url(/images/placeholder-banner.png);
-    }
     .card-overlay {
-      padding: 1rem;
+      padding: 0.75rem;
       background: linear-gradient(
         to top,
         var(--cui-surface-1) 0%,
-        color-mix(in srgb, var(--cui-surface-1) 94%, transparent) 45%,
-        color-mix(in srgb, var(--cui-surface-1) 30%, transparent) 76%,
+        color-mix(in srgb, var(--cui-surface-1) 92%, transparent) 44%,
+        color-mix(in srgb, var(--cui-surface-1) 24%, transparent) 74%,
         transparent 100%
       );
     }
     .card-title {
-      font-size: 1.2rem;
+      font-size: 0.88rem;
     }
     .card-status {
       color: var(--cui-text-primary);

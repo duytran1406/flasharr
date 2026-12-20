@@ -54,16 +54,19 @@
         },
       });
 
+      const activeTmdbIds = new Set(
+        page.items.map((a) => a.tmdb_id).filter((id): id is number => id != null && id > 0),
+      );
       const activeTitles = page.items.map((a) => a.title.toLowerCase());
 
       if (!collection?.parts?.length) return;
 
       const matched: number[] = [];
-      // Merge rather than replace: acquisition titles are only an approximation
-      // (no tmdb_id), so a miss here must not clear a mark set from a live event.
       for (const part of collection.parts) {
         const partTitleLower = part.title.toLowerCase();
-        const hasActiveDownload = activeTitles.some((title) => title.includes(partTitleLower));
+        const hasActiveDownload =
+          activeTmdbIds.has(part.id) ||
+          activeTitles.some((title) => title.includes(partTitleLower));
         if (hasActiveDownload) matched.push(part.id);
       }
       if (matched.length > 0) {
@@ -109,6 +112,8 @@
         type: 'movie',
         title: movie.title,
         year: getYear(movie.release_date) || undefined,
+        collectionId: collection?.id,
+        collectionName: collection?.name,
       },
       {
         context: { source: 'collection', tmdbId: movie.id },

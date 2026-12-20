@@ -1,34 +1,46 @@
 <script lang="ts">
-  import { Button } from '@media-set/core-ui';
-  import { libraryWrite } from '$lib/stores/library-write.svelte';
-  import type { MonitorRequest } from '$lib/api/generated/MonitorRequest';
+  import { Badge, Button } from '@media-set/core-ui';
+  import { isFutureEpisode, libraryActions } from './libraryCrud';
 
   /**
-   * Props for MonitorPanel component.
-   * @property seriesId - Series library ID
-   * @property seasons - Array of season numbers
-   * @property episodes - Array of episodes with season/episode numbers
-   * @property onRefresh - Callback to refresh data after changes
+   * Series, season and episode monitoring controls for `/library/series/[id]`.
    */
-  interface Episode {
+  export interface MonitorEpisodeItem {
     season: number;
     episode: number;
+    title?: string;
+    hasFile?: boolean;
+    airDate?: bigint | number | null;
     monitored?: boolean;
   }
 
   interface Props {
     seriesId: number | bigint;
+    seriesTitle?: string;
+    seriesMonitored?: boolean;
     seasons?: number[];
-    episodes?: Episode[];
+    episodes?: MonitorEpisodeItem[];
     onRefresh?: () => void;
   }
 
-  let { seriesId, seasons = [], episodes = [], onRefresh }: Props = $props();
+  let {
+    seriesId,
+    seriesTitle = 'Series',
+    seriesMonitored = true,
+    seasons = [],
+    episodes = [],
+    onRefresh,
+  }: Props = $props();
 
-  let selectedSeason = $state<number | null>(null);
+  let expandedSeason = $state<number | null>(null);
+  let busy = $state(false);
+  let localEpMonitored = $state<Record<string, boolean>>({});
+  let localSeasonMonitored = $state<Record<number, boolean>>({});
+
+  const numericId = $derived(Number(seriesId));
 
   const episodesBySeason = $derived.by(() => {
-    const grouped: Record<number, Episode[] | undefined> = {};
+    const grouped: Record<number, MonitorEpisodeItem[] | undefined> = {};
     for (const ep of episodes) {
       const list = grouped[ep.season] ?? [];
       list.push(ep);
@@ -37,225 +49,325 @@
     return grouped;
   });
 
-  async function toggleSeriesMonitoring(monitored: boolean) {
-    const body: MonitorRequest = {
-      scope: 'series',
-      season: null,
-      episode: null,
-      monitored,
-    };
-    const result = await libraryWrite.setMonitored(seriesId, body);
-    if (result && onRefresh) onRefresh();
+  function epKey(season: number, episode: number): string {
+    return `${season}:${episode}`;
   }
 
-  async function toggleSeasonMonitoring(season: number, monitored: boolean) {
-    const body: MonitorRequest = {
-      scope: 'season',
-      season,
-      episode: null,
-      monitored,
-    };
-    const result = await libraryWrite.setMonitored(seriesId, body);
-    if (result && onRefresh) onRefresh();
+  function isEpMonitored(ep: MonitorEpisodeItem): boolean {
+    const k = epKey(ep.season, ep.episode);
+    if (k in localEpMonitored) return localEpMonitored[k];
+    if (ep.season in localSeasonMonitored) return localSeasonMonitored[ep.season];
+    return ep.monitored ?? seriesMonitored;
   }
 
-  async function toggleEpisodeMonitoring(season: number, episode: number, monitored: boolean) {
-    const body: MonitorRequest = {
-      scope: 'episode',
-      season,
-      episode,
-      monitored,
-    };
-    const result = await libraryWrite.setMonitored(seriesId, body);
-    if (result && onRefresh) onRefresh();
+  async function setSeriesMonitor(monitored: boolean) {
+    if (busy) return;
+    busy = true;
+    const ok = await libraryActions.setAutoGrab('series', numericId, monitored, seriesTitle);
+    if (ok) {
+      localSeasonMonitored = {};
+      localEpMonitored = {};
+      onRefresh?.();
+    }
+    busy = false;
+  }
+
+  async function monitorMissingSeasonsOnly() {
+    if (busy) return;
+    busy = true;
+    for (const sn of seasons) {
+      const list = episodesBySeason[sn] ?? [];
+      const hasMissing = list.some((e) => !e.hasFile && !isFutureEpisode(e.airDate));
+      await libraryActions.monitor(
+        numericId,
+        { scope: 'season', season: sn, episode: null, monitored: hasMissing },
+        `Season ${sn}`,
+      );
+      localSeasonMonitored = { ...localSeasonMonitored, [sn]: hasMissing };
+    }
+    onRefresh?.();
+    busy = false;
+  }
+
+  async function setSeasonMonitor(season: number, monitored: boolean) {
+    if (busy) return;
+    busy = true;
+    const ok = await libraryActions.monitor(
+      numericId,
+      { scope: 'season', season, episode: null, monitored },
+      `Season ${season}`,
+    );
+    if (ok) {
+      localSeasonMonitored = { ...localSeasonMonitored, [season]: monitored };
+      const nextEp = { ...localEpMonitored };
+      for (const ep of episodesBySeason[season] ?? []) {
+        delete nextEp[epKey(season, ep.episode)];
+      }
+      localEpMonitored = nextEp;
+      onRefresh?.();
+    }
+    busy = false;
+  }
+
+  async function setEpisodeMonitor(ep: MonitorEpisodeItem, monitored: boolean) {
+    if (busy) return;
+    const code = `S${String(ep.season).padStart(2, '0')}E${String(ep.episode).padStart(2, '0')}`;
+    busy = true;
+    const ok = await libraryActions.monitor(
+      numericId,
+      { scope: 'episode', season: ep.season, episode: ep.episode, monitored },
+      code,
+    );
+    if (ok) {
+      localEpMonitored = { ...localEpMonitored, [epKey(ep.season, ep.episode)]: monitored };
+      onRefresh?.();
+    }
+    busy = false;
+  }
+
+  async function searchSeason(season: number) {
+    if (busy) return;
+    busy = true;
+    await libraryActions.search(
+      'series',
+      numericId,
+      { target: 'season', season, episode: null },
+      `${seriesTitle} Season ${season}`,
+    );
+    busy = false;
   }
 </script>
 
-<div class="monitor-panel">
-  <div class="series-monitor">
-    <span class="label">Series Monitoring</span>
-    <div class="monitor-actions">
+<section class="monitor-panel" aria-label="Season and episode monitoring">
+  <div class="mp-head">
+    <div class="mp-copy">
+      <h3>Season &amp; Episode Monitoring</h3>
+      <p>Choose which seasons or individual episodes Flasharr tracks for automatic downloads.</p>
+    </div>
+    <div class="mp-presets">
       <Button
         variant="ghost"
         size="sm"
-        icon="visibility"
-        onclick={() => toggleSeriesMonitoring(true)}
-        disabled={libraryWrite.busy}
+        icon="notifications_active"
+        onclick={() => setSeriesMonitor(true)}
+        disabled={busy}
       >
         Monitor All
       </Button>
       <Button
         variant="ghost"
         size="sm"
-        icon="visibility_off"
-        onclick={() => toggleSeriesMonitoring(false)}
-        disabled={libraryWrite.busy}
+        icon="playlist_add_check"
+        onclick={monitorMissingSeasonsOnly}
+        disabled={busy || seasons.length === 0}
       >
-        Unmonitor All
+        Missing Seasons Only
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        icon="pause_circle"
+        onclick={() => setSeriesMonitor(false)}
+        disabled={busy}
+      >
+        Pause All
       </Button>
     </div>
   </div>
 
   {#if seasons.length > 0}
-    <div class="seasons-section">
-      <span class="label">Seasons</span>
-      <div class="season-list">
-        {#each seasons as season (season)}
-          <div class="season-row">
+    <div class="mp-seasons">
+      {#each seasons as season (season)}
+        {@const list = episodesBySeason[season] ?? []}
+        {@const withFile = list.filter((e) => e.hasFile).length}
+        {@const isOpen = expandedSeason === season}
+        <div class="mp-season-card">
+          <div class="mp-season-row">
             <button
               type="button"
-              class="season-toggle"
-              class:expanded={selectedSeason === season}
-              aria-expanded={selectedSeason === season}
-              onclick={() => (selectedSeason = selectedSeason === season ? null : season)}
+              class="mp-season-toggle"
+              aria-expanded={isOpen}
+              onclick={() => (expandedSeason = isOpen ? null : season)}
             >
               <span class="material-icons" aria-hidden="true">
-                {selectedSeason === season ? 'expand_more' : 'chevron_right'}
+                {isOpen ? 'expand_more' : 'chevron_right'}
               </span>
-              <span>Season {season}</span>
+              <span class="mp-season-name">Season {String(season).padStart(2, '0')}</span>
+              <Badge
+                variant={withFile === list.length && list.length > 0 ? 'success' : 'default'}
+                size="xs"
+              >
+                {withFile}/{list.length} on disk
+              </Badge>
             </button>
-            <div class="season-actions">
+
+            <div class="mp-season-actions">
               <Button
                 variant="ghost"
                 size="sm"
-                onclick={() => toggleSeasonMonitoring(season, true)}
-                disabled={libraryWrite.busy}
+                icon="visibility"
+                onclick={() => setSeasonMonitor(season, true)}
+                disabled={busy}
               >
                 Monitor
               </Button>
               <Button
                 variant="ghost"
                 size="sm"
-                onclick={() => toggleSeasonMonitoring(season, false)}
-                disabled={libraryWrite.busy}
+                icon="visibility_off"
+                onclick={() => setSeasonMonitor(season, false)}
+                disabled={busy}
               >
-                Unmonitor
+                Pause
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                icon="search"
+                onclick={() => searchSeason(season)}
+                disabled={busy}
+              >
+                Auto-Search
               </Button>
             </div>
           </div>
 
-          {#if selectedSeason === season}
-            <div class="episode-list">
-              {#each episodesBySeason[season] ?? [] as ep (`${ep.season}-${ep.episode}`)}
+          {#if isOpen && list.length > 0}
+            <div class="mp-ep-list">
+              {#each list as ep (`${ep.season}:${ep.episode}`)}
                 {@const code = `S${String(ep.season).padStart(2, '0')}E${String(ep.episode).padStart(2, '0')}`}
-                <div class="episode-row">
-                  <span class="episode-number">{code}</span>
+                {@const mon = isEpMonitored(ep)}
+                {@const upcoming = !ep.hasFile && isFutureEpisode(ep.airDate)}
+                <div class="mp-ep-row">
+                  <span class="mp-ep-code">{code}</span>
+                  <span class="mp-ep-title">{ep.title || 'TBA'}</span>
+                  <Badge
+                    variant={ep.hasFile ? 'success' : upcoming ? 'primary' : 'default'}
+                    size="xs"
+                  >
+                    {ep.hasFile ? 'On disk' : upcoming ? 'Upcoming' : 'Missing'}
+                  </Badge>
                   <Button
                     variant="ghost"
                     size="sm"
-                    icon={ep.monitored ? 'visibility' : 'visibility_off'}
-                    onclick={() => toggleEpisodeMonitoring(ep.season, ep.episode, !ep.monitored)}
-                    disabled={libraryWrite.busy}
-                    title={ep.monitored ? `Unmonitor ${code}` : `Monitor ${code}`}
+                    icon={mon ? 'visibility' : 'visibility_off'}
+                    onclick={() => setEpisodeMonitor(ep, !mon)}
+                    disabled={busy}
+                    aria-label="{mon ? 'Pause monitoring for' : 'Monitor'} {code}"
                   >
-                    {ep.monitored ? 'Monitored' : 'Unmonitored'}
+                    {mon ? 'Monitored' : 'Paused'}
                   </Button>
                 </div>
               {/each}
             </div>
           {/if}
-        {/each}
-      </div>
+        </div>
+      {/each}
     </div>
   {/if}
-</div>
+</section>
 
 <style>
   .monitor-panel {
     display: flex;
     flex-direction: column;
-    gap: var(--cui-space-lg);
+    gap: var(--cui-space-md);
+    padding: var(--cui-space-md);
+    background: var(--cui-surface-1);
+    border: 1px solid var(--cui-glass-border);
   }
-
-  .series-monitor,
-  .seasons-section {
+  .mp-head {
     display: flex;
-    flex-direction: column;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
     gap: var(--cui-space-sm);
   }
-
-  .label {
-    font-family: var(--cui-font-mono);
-    color: var(--cui-text-secondary);
-    font-size: var(--cui-text-xs);
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    font-weight: 700;
+  .mp-copy h3 {
+    margin: 0;
+    font-family: var(--cui-font-heading);
+    font-size: var(--cui-text-base);
+    font-weight: 800;
+    color: var(--cui-text-primary);
   }
-
-  .monitor-actions {
+  .mp-copy p {
+    margin: 2px 0 0;
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-secondary);
+  }
+  .mp-presets {
     display: flex;
     flex-wrap: wrap;
     gap: var(--cui-space-xs);
   }
-
-  .season-list {
+  .mp-seasons {
     display: flex;
     flex-direction: column;
-    gap: var(--cui-space-xxs);
+    gap: var(--cui-space-xs);
   }
-
-  .season-row {
+  .mp-season-card {
+    background: var(--cui-surface-2);
+    border: 1px solid var(--cui-glass-border);
+  }
+  .mp-season-row {
     display: flex;
-    justify-content: space-between;
     align-items: center;
+    justify-content: space-between;
     flex-wrap: wrap;
     gap: var(--cui-space-xs);
     padding: var(--cui-space-xs) var(--cui-space-sm);
-    background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-sm);
   }
-
-  .season-toggle {
-    background: none;
-    border: 0;
-    color: var(--cui-text-primary);
-    cursor: pointer;
-    padding: 0;
-    min-height: var(--cui-touch-min);
+  .mp-season-toggle {
     display: inline-flex;
     align-items: center;
     gap: var(--cui-space-xs);
+    min-height: 36px;
+    padding: 0;
+    background: none;
+    border: 0;
+    color: var(--cui-text-primary);
     font-family: var(--cui-font-heading);
     font-size: var(--cui-text-sm);
     font-weight: 700;
-    font-variant-numeric: tabular-nums;
+    cursor: pointer;
   }
-
-  .season-toggle .material-icons {
-    font-size: 1.2rem;
+  .mp-season-toggle .material-icons {
     color: var(--cui-primary);
+    font-size: 1.2rem;
   }
-
-  .season-actions {
+  .mp-season-actions {
     display: flex;
+    flex-wrap: wrap;
     gap: var(--cui-space-xxs);
   }
-
-  .episode-list {
-    margin-top: var(--cui-space-xxs);
-    margin-left: var(--cui-space-md);
+  .mp-ep-list {
     display: flex;
     flex-direction: column;
-    gap: var(--cui-space-xxs);
+    gap: 2px;
+    padding: 0 var(--cui-space-sm) var(--cui-space-sm);
   }
-
-  .episode-row {
+  .mp-ep-row {
     display: flex;
-    justify-content: space-between;
     align-items: center;
-    padding: var(--cui-space-xs) var(--cui-space-sm);
+    gap: var(--cui-space-xs);
+    padding: 6px var(--cui-space-xs);
     background: var(--cui-surface-1);
     border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-sm);
   }
-
-  .episode-number {
+  .mp-ep-code {
     font-family: var(--cui-font-mono);
     font-size: var(--cui-text-xs);
-    font-variant-numeric: tabular-nums;
-    color: var(--cui-primary);
     font-weight: 700;
+    color: var(--cui-primary);
+    font-variant-numeric: tabular-nums;
+  }
+  .mp-ep-title {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 </style>

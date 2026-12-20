@@ -158,6 +158,7 @@ function hasSavedSecret(instance: PluginInstanceDto | undefined, secretName: str
 }
 
 export class SetupStore {
+  readonly totalSteps = 6;
   currentStep = $state(0);
   isComplete = $state(false);
   isLoading = $state(false);
@@ -703,7 +704,7 @@ export class SetupStore {
   }
 
   nextStep() {
-    if (this.currentStep < 4) this.currentStep++;
+    if (this.currentStep < this.totalSteps - 1) this.currentStep++;
   }
 
   prevStep() {
@@ -711,7 +712,9 @@ export class SetupStore {
   }
 
   goToStep(step: number) {
-    if (step >= 0 && step <= 4) this.currentStep = step;
+    if (Number.isInteger(step) && step >= 0 && step < this.totalSteps) {
+      this.currentStep = step;
+    }
   }
 
   reset() {

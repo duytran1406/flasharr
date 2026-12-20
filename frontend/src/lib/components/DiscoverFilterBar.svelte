@@ -1,5 +1,4 @@
 <!-- Lucian UX/UI Prompt #416 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#416 -->
-<!-- Lucian UX/UI Prompt #019 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#019 -->
 <script lang="ts" module>
   export interface UnifiedGenre {
     name: string;
@@ -21,6 +20,8 @@
     { id: 119, name: 'Prime Video' },
     { id: 1899, name: 'Max' },
     { id: 283, name: 'Crunchyroll' },
+    { id: 15, name: 'Hulu' },
+    { id: 531, name: 'Paramount+' },
   ];
 
   export const ORIGIN_COUNTRIES: readonly { code: string; label: string }[] = [
@@ -31,6 +32,10 @@
     { code: 'US', label: 'USA (US)' },
     { code: 'GB', label: 'UK (GB)' },
     { code: 'CN', label: 'China (CN)' },
+    { code: 'TW', label: 'Taiwan (TW)' },
+    { code: 'HK', label: 'Hong Kong (HK)' },
+    { code: 'TH', label: 'Thailand (TH)' },
+    { code: 'FR', label: 'France (FR)' },
   ];
 </script>
 
@@ -47,7 +52,16 @@
    */
 
   import { tick } from 'svelte';
-  import { X, Palette, Star, Search, ChevronDown, SlidersHorizontal } from 'lucide-svelte';
+  import {
+    X,
+    Palette,
+    Star,
+    Search,
+    ChevronDown,
+    SlidersHorizontal,
+    Tv,
+    Globe,
+  } from 'lucide-svelte';
 
   export const UNIFIED_GENRES: UnifiedGenre[] = [
     { name: 'Action', movieId: 28, tvId: 10759 },
@@ -96,6 +110,20 @@
     return map[name] ?? 'var(--cui-text-secondary)';
   }
 
+  function getProviderTint(id: number): string {
+    const map: Record<number, string> = {
+      8: 'var(--cui-danger)',
+      350: 'var(--cui-text-primary)',
+      337: 'var(--cui-info)',
+      119: 'var(--cui-primary)',
+      1899: 'var(--cui-accent)',
+      283: 'var(--cui-gold)',
+      15: 'var(--cui-secondary)',
+      531: 'var(--cui-info)',
+    };
+    return map[id] ?? 'var(--cui-primary)';
+  }
+
   // ── Props — all $bindable so parent can react to filter changes ───────────
   interface Props {
     mediaType: DiscoverMediaType;
@@ -142,7 +170,7 @@
     includeCollectionTab = false,
     hideNonCollectionFilters = false,
     customSortOptions,
-    showDiscoveryStreams = false,
+    showDiscoveryStreams = true,
     selectedProviders = $bindable([] as number[]),
     originCountry = $bindable(''),
     onStreamFilterChange,
@@ -174,6 +202,12 @@
     } else {
       selectedProviders = [...selectedProviders, providerId];
     }
+    onStreamFilterChange?.();
+  }
+
+  function selectCountry(code: string) {
+    originCountry = originCountry === code && code !== '' ? '' : code;
+    regionDropdownOpen = false;
     onStreamFilterChange?.();
   }
 
@@ -218,52 +252,61 @@
     placeThumb(dir);
   });
 
-  // Genre dropdown (desktop) / genre sheet (mobile) open/close
+  // Picker dropdowns (desktop) / portalled sheet (mobile) open/close
   let genreDropdownOpen = $state(false);
   let genreDropdownRef = $state<HTMLDivElement | null>(null);
   let genreButtonRef = $state<HTMLButtonElement | null>(null);
-  let genreSheetRef = $state<HTMLDivElement | null>(null);
+
+  let publisherDropdownOpen = $state(false);
+  let publisherDropdownRef = $state<HTMLDivElement | null>(null);
+  let publisherButtonRef = $state<HTMLButtonElement | null>(null);
+
+  let regionDropdownOpen = $state(false);
+  let regionDropdownRef = $state<HTMLDivElement | null>(null);
+  let regionButtonRef = $state<HTMLButtonElement | null>(null);
+
+  let pickerSheetRef = $state<HTMLDialogElement | null>(null);
   let isMobileSheet = $state(false);
 
-  /** Moves the node to <body> so the sheet escapes the filter bar's stacking context. */
-  function portal(node: HTMLElement) {
-    document.body.appendChild(node);
-    return { destroy: () => node.remove() };
+  const activeMobileSheet = $derived<'genre' | 'publisher' | 'region' | null>(
+    genreDropdownOpen
+      ? 'genre'
+      : publisherDropdownOpen
+        ? 'publisher'
+        : regionDropdownOpen
+          ? 'region'
+          : null,
+  );
+
+  function toggleDropdown(which: 'genre' | 'publisher' | 'region' | 'rating') {
+    const nextGenre = which === 'genre' ? !genreDropdownOpen : false;
+    const nextPublisher = which === 'publisher' ? !publisherDropdownOpen : false;
+    const nextRegion = which === 'region' ? !regionDropdownOpen : false;
+    const nextRating = which === 'rating' ? !ratingPanelOpen : false;
+    genreDropdownOpen = nextGenre;
+    publisherDropdownOpen = nextPublisher;
+    regionDropdownOpen = nextRegion;
+    ratingPanelOpen = nextRating;
   }
 
-  function closeGenreSheet(restoreFocus = true) {
+  function closeActiveSheet(restoreFocus = true) {
+    const sheet = activeMobileSheet;
     genreDropdownOpen = false;
-    if (restoreFocus) queueMicrotask(() => genreButtonRef?.focus());
-  }
-
-  // Keep keyboard focus inside the genre sheet while it is open
-  function trapGenreSheetFocus(e: KeyboardEvent) {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      closeGenreSheet();
-      return;
-    }
-    if (e.key !== 'Tab' || !genreSheetRef) return;
-    const focusable = [
-      ...genreSheetRef.querySelectorAll<HTMLElement>(
-        'button:not([disabled]),[href],input,select,[tabindex]:not([tabindex="-1"])',
-      ),
-    ];
-    if (!focusable.length) return;
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
-    if (e.shiftKey && document.activeElement === first) {
-      e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && document.activeElement === last) {
-      e.preventDefault();
-      first.focus();
+    publisherDropdownOpen = false;
+    regionDropdownOpen = false;
+    if (restoreFocus) {
+      queueMicrotask(() => {
+        if (sheet === 'genre') genreButtonRef?.focus();
+        else if (sheet === 'publisher') publisherButtonRef?.focus();
+        else if (sheet === 'region') regionButtonRef?.focus();
+      });
     }
   }
 
   // Rating panel open/close
   let ratingPanelOpen = $state(false);
   let ratingPanelRef = $state<HTMLDivElement | null>(null);
+  let ratingButtonRef = $state<HTMLButtonElement | null>(null);
 
   // Sync computed values to bindable props so parent can read them
   $effect(() => {
@@ -284,28 +327,52 @@
       .filter((id): id is number => id !== null);
   });
 
-  // ── Outside-click handler ────────────────────────────────────────────────
+  // ── Outside-click & Escape handlers ──────────────────────────────────────
   function onDocClick(e: MouseEvent) {
     const target = e.target as Node;
-    if (
-      genreDropdownRef &&
-      !genreDropdownRef.contains(target) &&
-      !genreSheetRef?.contains(target)
-    ) {
+    if (pickerSheetRef?.contains(target)) return;
+    if (genreDropdownRef && !genreDropdownRef.contains(target)) {
       genreDropdownOpen = false;
+    }
+    if (publisherDropdownRef && !publisherDropdownRef.contains(target)) {
+      publisherDropdownOpen = false;
+    }
+    if (regionDropdownRef && !regionDropdownRef.contains(target)) {
+      regionDropdownOpen = false;
     }
     if (ratingPanelRef && !ratingPanelRef.contains(target)) {
       ratingPanelOpen = false;
     }
   }
 
-  // Attach/detach document listener via $effect
+  function onDocKeydown(e: KeyboardEvent) {
+    if (e.key !== 'Escape' || isMobileSheet) return;
+    if (genreDropdownOpen) {
+      genreDropdownOpen = false;
+      genreButtonRef?.focus();
+    } else if (publisherDropdownOpen) {
+      publisherDropdownOpen = false;
+      publisherButtonRef?.focus();
+    } else if (regionDropdownOpen) {
+      regionDropdownOpen = false;
+      regionButtonRef?.focus();
+    } else if (ratingPanelOpen) {
+      ratingPanelOpen = false;
+      ratingButtonRef?.focus();
+    }
+  }
+
+  // Attach/detach document listeners via $effect
   $effect(() => {
     document.addEventListener('click', onDocClick);
-    return () => document.removeEventListener('click', onDocClick);
+    document.addEventListener('keydown', onDocKeydown);
+    return () => {
+      document.removeEventListener('click', onDocClick);
+      document.removeEventListener('keydown', onDocKeydown);
+    };
   });
 
-  // Phones get the portalled genre sheet instead of the inline dropdown
+  // Phones get the portalled picker sheet instead of the inline dropdown
   $effect(() => {
     const query = matchMedia('(max-width: 767px)');
     const update = () => (isMobileSheet = query.matches);
@@ -314,16 +381,40 @@
     return () => query.removeEventListener('change', update);
   });
 
-  // Move focus into the sheet when it opens
+  // Open native modal <dialog> and move focus into the sheet when it opens
   $effect(() => {
-    if (genreDropdownOpen && isMobileSheet) {
-      queueMicrotask(() => genreSheetRef?.querySelector('button')?.focus());
+    const dlg = pickerSheetRef;
+    if (!activeMobileSheet || !isMobileSheet || !dlg) return;
+    if (typeof dlg.showModal === 'function' && !dlg.open) {
+      dlg.showModal();
     }
+    queueMicrotask(() => dlg.querySelector('button')?.focus());
+    return () => {
+      if (typeof dlg.close === 'function' && dlg.open) {
+        dlg.close();
+      }
+    };
   });
 
   function isGenreSelected(g: UnifiedGenre): boolean {
     return selectedGenres.some((sg) => sg.name === g.name);
   }
+
+  const selectedProviderOptions = $derived(
+    STREAMING_PROVIDERS.filter((p) => selectedProviders.includes(p.id)),
+  );
+  const publisherButtonLabel = $derived(
+    selectedProviderOptions.length === 0
+      ? 'Publisher'
+      : selectedProviderOptions.length === 1
+        ? selectedProviderOptions[0].name
+        : `${selectedProviderOptions.length} Publishers`,
+  );
+  const regionButtonLabel = $derived(
+    originCountry === ''
+      ? 'Region'
+      : (ORIGIN_COUNTRIES.find((c) => c.code === originCountry)?.label ?? originCountry),
+  );
 
   // Genres filtered by current media type availability
   const availableGenres = $derived(
@@ -359,9 +450,29 @@
             type="button"
             role="tab"
             aria-selected={mediaType === m}
+            tabindex={mediaType === m ? 0 : -1}
             bind:this={toggleBtns[i]}
             class="toggle-btn {mediaType === m ? 'active' : ''}"
             onclick={() => onMediaTypeChange(m)}
+            onkeydown={(e) => {
+              const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
+              if (!keys.includes(e.key)) return;
+              e.preventDefault();
+              const len = toggleModes.length;
+              const next =
+                e.key === 'Home'
+                  ? 0
+                  : e.key === 'End'
+                    ? len - 1
+                    : e.key === 'ArrowRight'
+                      ? (i + 1) % len
+                      : (i - 1 + len) % len;
+              const nextMode = toggleModes[next];
+              if (nextMode) {
+                onMediaTypeChange(nextMode);
+                tick().then(() => toggleBtns[next]?.focus());
+              }
+            }}
           >
             {m === 'movie' ? 'Movies' : m === 'tv' ? 'TV' : 'Collection'}
           </button>
@@ -373,13 +484,14 @@
       <!-- GENRE DROPDOWN -->
       <div class="filter-group" bind:this={genreDropdownRef}>
         <button
+          type="button"
           bind:this={genreButtonRef}
           class="filter-btn {selectedGenres.length > 0 ? 'active' : ''}"
           aria-haspopup={isMobileSheet ? 'dialog' : 'menu'}
           aria-expanded={genreDropdownOpen}
           onclick={(e) => {
             e.stopPropagation();
-            genreDropdownOpen = !genreDropdownOpen;
+            toggleDropdown('genre');
           }}
         >
           <Palette size={15} />
@@ -394,6 +506,7 @@
         </button>
         {#if selectedGenres.length > 0}
           <button
+            type="button"
             class="clear-x"
             aria-label="Clear genres"
             onclick={(e) => {
@@ -407,14 +520,16 @@
         {/if}
 
         {#if genreDropdownOpen && !isMobileSheet}
-          <div class="genre-dropdown">
+          <div class="genre-dropdown" role="group" aria-label="Choose genres">
             <div class="genre-dropdown-grid">
               {#each availableGenres as g (g.name)}
                 {@const selected = isGenreSelected(g)}
                 {@const tint = getGenreTint(g.name)}
                 <button
+                  type="button"
                   class="genre-opt {selected ? 'selected' : ''}"
                   style="--tint: {tint}"
+                  aria-pressed={selected}
                   onclick={(e) => {
                     e.stopPropagation();
                     onGenreToggle(g);
@@ -427,6 +542,125 @@
           </div>
         {/if}
       </div>
+
+      {#if showDiscoveryStreams}
+        <!-- PUBLISHER DROPDOWN -->
+        <div class="filter-group" bind:this={publisherDropdownRef}>
+          <button
+            type="button"
+            bind:this={publisherButtonRef}
+            class="filter-btn {selectedProviders.length > 0 ? 'active' : ''}"
+            aria-haspopup={isMobileSheet ? 'dialog' : 'menu'}
+            aria-expanded={publisherDropdownOpen}
+            onclick={(e) => {
+              e.stopPropagation();
+              toggleDropdown('publisher');
+            }}
+          >
+            <Tv size={15} />
+            <span>{publisherButtonLabel}</span>
+            <ChevronDown size={13} class="opacity-50" />
+          </button>
+          {#if selectedProviders.length > 0}
+            <button
+              type="button"
+              class="clear-x"
+              aria-label="Clear publishers"
+              onclick={(e) => {
+                e.stopPropagation();
+                selectedProviders = [];
+                onStreamFilterChange?.();
+              }}
+            >
+              <X size={13} />
+            </button>
+          {/if}
+
+          {#if publisherDropdownOpen && !isMobileSheet}
+            <div
+              class="genre-dropdown publisher-dropdown"
+              role="group"
+              aria-label="Choose publishers"
+            >
+              <div class="genre-dropdown-grid two-col">
+                {#each STREAMING_PROVIDERS as sp (sp.id)}
+                  {@const selected = selectedProviders.includes(sp.id)}
+                  {@const tint = getProviderTint(sp.id)}
+                  <button
+                    type="button"
+                    class="genre-opt {selected ? 'selected' : ''}"
+                    style="--tint: {tint}"
+                    aria-pressed={selected}
+                    onclick={(e) => {
+                      e.stopPropagation();
+                      toggleProvider(sp.id);
+                    }}
+                  >
+                    {sp.name}
+                  </button>
+                {/each}
+              </div>
+            </div>
+          {/if}
+        </div>
+
+        <!-- REGION DROPDOWN -->
+        <div class="filter-group" bind:this={regionDropdownRef}>
+          <button
+            type="button"
+            bind:this={regionButtonRef}
+            class="filter-btn {originCountry !== '' ? 'active' : ''}"
+            aria-haspopup={isMobileSheet ? 'dialog' : 'menu'}
+            aria-expanded={regionDropdownOpen}
+            onclick={(e) => {
+              e.stopPropagation();
+              toggleDropdown('region');
+            }}
+          >
+            <Globe size={15} />
+            <span>{regionButtonLabel}</span>
+            <ChevronDown size={13} class="opacity-50" />
+          </button>
+          {#if originCountry !== ''}
+            <button
+              type="button"
+              class="clear-x"
+              aria-label="Clear region"
+              onclick={(e) => {
+                e.stopPropagation();
+                originCountry = '';
+                onStreamFilterChange?.();
+              }}
+            >
+              <X size={13} />
+            </button>
+          {/if}
+
+          {#if regionDropdownOpen && !isMobileSheet}
+            <div class="genre-dropdown region-dropdown" role="group" aria-label="Choose region">
+              <div class="genre-dropdown-grid two-col">
+                {#each ORIGIN_COUNTRIES as country (country.code)}
+                  {@const selected = originCountry === country.code}
+                  <button
+                    type="button"
+                    class="genre-opt {country.code === '' ? 'span-full' : ''} {selected
+                      ? 'selected'
+                      : ''}"
+                    style="--tint: var(--cui-primary)"
+                    aria-pressed={selected}
+                    onclick={(e) => {
+                      e.stopPropagation();
+                      selectCountry(country.code);
+                    }}
+                  >
+                    {country.label}
+                  </button>
+                {/each}
+              </div>
+            </div>
+          {/if}
+        </div>
+      {/if}
 
       <!-- YEAR RANGE -->
       <div class="filter-group">
@@ -460,10 +694,13 @@
       <!-- RATING RANGE (flyout panel) -->
       <div class="filter-group" bind:this={ratingPanelRef}>
         <button
+          type="button"
+          bind:this={ratingButtonRef}
           class="filter-btn {ratingActive ? 'active' : ''}"
+          aria-expanded={ratingPanelOpen}
           onclick={(e) => {
             e.stopPropagation();
-            ratingPanelOpen = !ratingPanelOpen;
+            toggleDropdown('rating');
           }}
         >
           <Star size={15} color={ratingActive ? 'var(--cui-gold)' : 'currentColor'} />
@@ -574,105 +811,111 @@
     {/if}
   </div>
 
-  {#if showDiscoveryStreams && (!hideNonCollectionFilters || mediaType !== 'collections')}
-    <div class="stream-strip ux" role="group" aria-label="Streaming services and origin country">
-      <div class="u019-chips">
-        {#each STREAMING_PROVIDERS as sp (sp.id)}
-          {@const pressed = selectedProviders.includes(sp.id)}
-          <button
-            type="button"
-            class="u019-chip"
-            aria-pressed={pressed}
-            onclick={() => toggleProvider(sp.id)}
-          >
-            <i aria-hidden="true">
-              <svg viewBox="0 0 16 16"><path d="M3.5 8.4l3 3 6-6.4" /></svg>
-            </i>
-            <span>{sp.name}</span>
-          </button>
-        {/each}
-      </div>
-
-      <div class="country-group">
-        <select
-          class="country-select"
-          aria-label="Filter by origin country"
-          bind:value={originCountry}
-          onchange={() => onStreamFilterChange?.()}
-        >
-          {#each ORIGIN_COUNTRIES as country (country.code)}
-            <option value={country.code}>{country.label}</option>
-          {/each}
-        </select>
-      </div>
-    </div>
-  {/if}
-
-  <!-- SELECTED GENRE BADGES (shown when 2+ genres selected) -->
-  {#if selectedGenres.length > 1}
+  <!-- SELECTED MULTI-PICK BADGES (shown when 2+ genres or 2+ publishers are selected) -->
+  {#if selectedGenres.length > 1 || selectedProviderOptions.length > 1}
     <div class="genre-badges">
-      {#each selectedGenres as g (g.name)}
-        {@const tint = getGenreTint(g.name)}
-        <div class="picked-badge" style="--tint: {tint}">
-          <span>{g.name}</span>
-          <button
-            class="badge-x"
-            aria-label={`Remove ${g.name} genre`}
-            onclick={() => onGenreToggle(g)}
-          >
-            <X size={11} />
-          </button>
-        </div>
-      {/each}
+      {#if selectedGenres.length > 1}
+        {#each selectedGenres as g (g.name)}
+          {@const tint = getGenreTint(g.name)}
+          <div class="picked-badge" style="--tint: {tint}">
+            <span>{g.name}</span>
+            <button
+              type="button"
+              class="badge-x"
+              aria-label={`Remove ${g.name} genre`}
+              onclick={() => onGenreToggle(g)}
+            >
+              <X size={11} />
+            </button>
+          </div>
+        {/each}
+      {/if}
+      {#if selectedProviderOptions.length > 1}
+        {#each selectedProviderOptions as sp (sp.id)}
+          {@const tint = getProviderTint(sp.id)}
+          <div class="picked-badge" style="--tint: {tint}">
+            <span>{sp.name}</span>
+            <button
+              type="button"
+              class="badge-x"
+              aria-label={`Remove ${sp.name} publisher`}
+              onclick={() => toggleProvider(sp.id)}
+            >
+              <X size={11} />
+            </button>
+          </div>
+        {/each}
+      {/if}
       <button
+        type="button"
         class="clear-genres-btn"
         onclick={() => {
-          selectedGenres = [];
-          onYearChange();
+          const hadGenres = selectedGenres.length > 1;
+          const hadProviders = selectedProviderOptions.length > 1;
+          if (hadGenres) {
+            selectedGenres = [];
+            onYearChange();
+          }
+          if (hadProviders) {
+            selectedProviders = [];
+            onStreamFilterChange?.();
+          }
         }}
       >
-        Clear genres
+        Clear picks
       </button>
     </div>
   {/if}
 </div>
 
-<!-- MOBILE GENRE SHEET (portalled to <body>) -->
-{#if genreDropdownOpen && isMobileSheet}
-  <div
-    class="genre-portal"
-    role="presentation"
-    use:portal
-    onclick={(e) => {
-      if (e.target === e.currentTarget) closeGenreSheet();
+<!-- MOBILE PICKER SHEET (native top-layer modal <dialog>) -->
+{#if activeMobileSheet && isMobileSheet}
+  <dialog
+    class="genre-sheet"
+    bind:this={pickerSheetRef}
+    aria-modal="true"
+    aria-labelledby="picker-sheet-title"
+    oncancel={(e) => {
+      e.preventDefault();
+      closeActiveSheet();
     }}
-    onkeydown={(e) => {
-      if (e.key === 'Escape') closeGenreSheet();
+    onclick={(e) => {
+      if (e.target === e.currentTarget && pickerSheetRef) {
+        const r = pickerSheetRef.getBoundingClientRect();
+        if (
+          e.clientX < r.left ||
+          e.clientX > r.right ||
+          e.clientY < r.top ||
+          e.clientY > r.bottom
+        ) {
+          closeActiveSheet();
+        }
+      }
     }}
   >
-    <div
-      class="genre-sheet"
-      bind:this={genreSheetRef}
-      role="dialog"
-      tabindex="-1"
-      aria-modal="true"
-      aria-labelledby="genre-sheet-title"
-      onkeydown={trapGenreSheetFocus}
-    >
-      <header>
-        <h2 id="genre-sheet-title">Choose genres</h2>
-        <button
-          class="genre-close"
-          aria-label="Close genre dialog"
-          onclick={() => closeGenreSheet()}><X size={20} /></button
-        >
-      </header>
-      <div class="genre-sheet-scroll">
+    <header>
+      <h2 id="picker-sheet-title">
+        {activeMobileSheet === 'genre'
+          ? 'Choose genres'
+          : activeMobileSheet === 'publisher'
+            ? 'Choose publishers'
+            : 'Choose region'}
+      </h2>
+      <button
+        type="button"
+        class="genre-close"
+        aria-label="Close filter dialog"
+        onclick={() => closeActiveSheet()}><X size={20} /></button
+      >
+    </header>
+    <div class="genre-sheet-scroll">
+      {#if activeMobileSheet === 'genre'}
         <div class="genre-dropdown-grid">
           {#each availableGenres as g (g.name)}
             {@const selected = isGenreSelected(g)}
             {@const tint = getGenreTint(g.name)}
             <button
+              type="button"
               class="genre-opt {selected ? 'selected' : ''}"
               style="--tint: {tint}"
               aria-pressed={selected}
@@ -682,9 +925,45 @@
             </button>
           {/each}
         </div>
-      </div>
+      {:else if activeMobileSheet === 'publisher'}
+        <div class="genre-dropdown-grid two-col">
+          {#each STREAMING_PROVIDERS as sp (sp.id)}
+            {@const selected = selectedProviders.includes(sp.id)}
+            {@const tint = getProviderTint(sp.id)}
+            <button
+              type="button"
+              class="genre-opt {selected ? 'selected' : ''}"
+              style="--tint: {tint}"
+              aria-pressed={selected}
+              onclick={() => toggleProvider(sp.id)}
+            >
+              {sp.name}
+            </button>
+          {/each}
+        </div>
+      {:else}
+        <div class="genre-dropdown-grid two-col">
+          {#each ORIGIN_COUNTRIES as country (country.code)}
+            {@const selected = originCountry === country.code}
+            <button
+              type="button"
+              class="genre-opt {country.code === '' ? 'span-full' : ''} {selected
+                ? 'selected'
+                : ''}"
+              style="--tint: var(--cui-primary)"
+              aria-pressed={selected}
+              onclick={() => {
+                selectCountry(country.code);
+                closeActiveSheet();
+              }}
+            >
+              {country.label}
+            </button>
+          {/each}
+        </div>
+      {/if}
     </div>
-  </div>
+  </dialog>
 {/if}
 
 <style>
@@ -840,10 +1119,23 @@
     backdrop-filter: blur(20px);
   }
 
+  .genre-dropdown.publisher-dropdown,
+  .genre-dropdown.region-dropdown {
+    width: 280px;
+  }
+
   .genre-dropdown-grid {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 0.3rem;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.35rem;
+  }
+
+  .genre-dropdown-grid.two-col {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .genre-opt.span-full {
+    grid-column: 1 / -1;
   }
 
   .genre-opt {
@@ -1053,6 +1345,8 @@
 
   .search-input {
     flex: 1;
+    height: 100%;
+    min-height: 24px;
     background: none;
     border: none;
     outline: none;
@@ -1071,7 +1365,9 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    padding: 2px;
+    min-width: 24px;
+    min-height: 24px;
+    padding: 4px;
     border-radius: 4px;
     color: var(--cui-text-tertiary);
     background: var(--cui-surface-hover);
@@ -1115,117 +1411,17 @@
     transform: translateY(-1px);
   }
 
-  /* ── Lucian #019 streaming chips & origin country row ────────────────── */
-  .stream-strip {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 0.5rem 0.75rem;
-    padding: 0 1.25rem 0.45rem;
+  .filter-btn:focus-visible,
+  .toggle-btn:focus-visible,
+  .genre-opt:focus-visible,
+  .clear-x:focus-visible,
+  .clear-all-btn:focus-visible,
+  .genre-close:focus-visible {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 2px;
   }
 
-  .u019-chips {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 0.4rem;
-  }
-
-  .u019-chip {
-    display: inline-flex;
-    align-items: center;
-    height: 32px;
-    padding: 0 12px;
-    border: 0;
-    border-radius: var(--cui-radius-full);
-    background: var(--cui-surface-2);
-    color: var(--cui-text-secondary);
-    font-size: 0.74rem;
-    font-weight: 700;
-    font-family: var(--cui-font-body);
-    box-shadow: inset 0 0 0 1px var(--cui-glass-border);
-    cursor: pointer;
-    transition:
-      background-color 0.25s var(--ux-ease),
-      color 0.22s var(--ux-ease),
-      box-shadow 0.25s var(--ux-ease),
-      padding 0.38s var(--ux-spring),
-      transform 0.32s var(--ux-spring);
-  }
-
-  .u019-chip:hover {
-    color: var(--cui-text-primary);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cui-primary) 40%, var(--cui-glass-border));
-  }
-
-  .u019-chip:active {
-    transform: scale(0.95);
-  }
-
-  .u019-chip i {
-    display: grid;
-    place-items: center;
-    width: 0;
-    height: 15px;
-    margin-right: 0;
-    overflow: hidden;
-    opacity: 0;
-    transition:
-      width 0.38s var(--ux-spring),
-      margin 0.38s var(--ux-spring),
-      opacity 0.2s var(--ux-ease);
-  }
-
-  .u019-chip svg {
-    width: 13px;
-    height: 13px;
-    flex: none;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 2.6;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
-
-  .u019-chip[aria-pressed='true'] {
-    background: color-mix(in srgb, var(--cui-primary) 18%, var(--cui-surface-2));
-    color: var(--cui-primary);
-    box-shadow:
-      inset 0 0 0 1px color-mix(in srgb, var(--cui-primary) 55%, transparent),
-      var(--cui-glow-primary);
-    padding-left: 9px;
-  }
-
-  .u019-chip[aria-pressed='true'] i {
-    width: 15px;
-    margin-right: 5px;
-    opacity: 1;
-  }
-
-  .country-select {
-    height: 32px;
-    padding: 0 1.85rem 0 0.65rem;
-    background: var(--cui-input-bg);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-control, 8px);
-    color: var(--cui-text-secondary);
-    font-size: 0.74rem;
-    font-weight: 700;
-    font-family: var(--cui-font-mono);
-    appearance: none;
-    cursor: pointer;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='white' stroke-opacity='0.45' stroke-width='2'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
-    background-repeat: no-repeat;
-    background-position: right 0.5rem center;
-  }
-
-  .country-select option {
-    background: var(--cui-surface-2);
-    color: var(--cui-text-primary);
-  }
-
-  /* ── Genre badges row ───────────────────────────────────────────────── */
+  /* ── Genre & Publisher badges row ───────────────────────────────────── */
   .genre-badges {
     display: flex;
     flex-wrap: wrap;
@@ -1297,23 +1493,28 @@
   }
 
   /* ── Responsive ─────────────────────────────────────────────────────── */
-  /* ── Mobile genre sheet (portalled to <body>) ── */
-  .genre-portal {
-    position: fixed;
-    inset: 0;
-    z-index: 2147483640;
-    display: flex;
-    align-items: flex-end;
-    justify-content: center;
-    padding: max(0.75rem, env(safe-area-inset-top)) 0.75rem
-      calc(var(--cui-mobile-bottom-nav-height, 60px) + max(0.75rem, env(safe-area-inset-bottom)));
-    background: color-mix(in srgb, var(--cui-surface-0) 76%, transparent);
+  /* ── Mobile genre sheet (top-layer modal <dialog>) ── */
+  dialog.genre-sheet {
+    padding: 0;
+    color: var(--cui-text-primary);
+    overscroll-behavior: contain;
   }
 
-  .genre-sheet {
+  dialog.genre-sheet::backdrop {
+    background: color-mix(in srgb, var(--cui-surface-0) 76%, transparent);
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+
+  dialog.genre-sheet[open] {
+    position: fixed;
+    inset: auto 0.75rem
+      calc(var(--cui-mobile-bottom-nav-height, 60px) + max(0.75rem, env(safe-area-inset-bottom)))
+      0.75rem;
+    margin: 0 auto;
     display: flex;
     flex-direction: column;
-    width: min(100%, 520px);
+    width: min(calc(100% - 1.5rem), 520px);
     max-height: min(76dvh, 620px);
     overflow: hidden;
     background: var(--cui-surface-2);
@@ -1383,29 +1584,40 @@
     .filter-group {
       flex-shrink: 0;
     }
+    .media-toggle {
+      height: auto;
+      min-height: 44px;
+    }
     .toggle-btn {
+      height: auto;
       padding: 0.4rem 0.7rem;
       font-size: 0.7rem;
     }
     .filter-btn {
+      height: auto;
       padding: 0.45rem 0.75rem;
       font-size: 0.75rem;
     }
     .sort-select {
+      height: auto;
       font-size: 0.75rem;
       padding: 0.4rem 1.6rem 0.4rem 0.6rem;
     }
     .search-group {
-      min-width: 100px;
-      max-width: 160px;
-      padding: 0.45rem 0.75rem;
+      height: auto;
+      min-height: 44px;
+      min-width: 120px;
+      max-width: 180px;
+      padding: 0 0.75rem;
     }
     .year-input {
+      height: auto;
       width: 58px;
       font-size: 0.75rem;
       padding: 0.4rem 0.45rem;
     }
     .clear-all-btn {
+      height: auto;
       padding: 0.45rem 0.75rem;
       font-size: 0.75rem;
     }

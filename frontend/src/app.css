@@ -113,9 +113,9 @@ body,
   z-index: 1;
 }
 
-/* Lock background scrolling while a modal is open */
+/* Contain background overscroll while a modal dialog is open */
+body:has(dialog:modal) .view-container,
 body.cui-modal-open .view-container {
-  overflow: hidden !important;
   overscroll-behavior: contain;
 }
 

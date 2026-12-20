@@ -62,7 +62,7 @@
       // Legacy payload fields (tmdb, seeders, info_hash, strategy, source, provider…) have no v2 create equivalent — dropped.
       const targetUrl = file?.url;
       if (!targetUrl) throw new Error('No URL available for this torrent');
-      const result = await downloadStore.addDownload({ url: targetUrl });
+      const result = await downloadStore.addDownload({ url: targetUrl, tmdb: _tmdb ?? undefined });
       if (!result.success) throw new Error(result.error || 'Failed to queue torrent');
       toasts.success('Torrent queued');
     }

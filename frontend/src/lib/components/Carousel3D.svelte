@@ -11,6 +11,7 @@
     loop?: boolean;
     autoplay?: boolean;
     autoplayTimeout?: number;
+    currentIndex?: number;
     children: Snippet<[T]>;
   }
 
@@ -20,10 +21,11 @@
     height = 304,
     space = 180, // Spacing between carousel items
     perspective = 1200,
-    display = 10,
+    display = 7,
     loop = true,
     autoplay = true,
-    autoplayTimeout = 3000,
+    autoplayTimeout = 4500,
+    currentIndex = $bindable(0),
     children,
   }: Props = $props();
 
@@ -44,8 +46,13 @@
   let interactionPaused = $state(false);
   let autoplayTimer: ReturnType<typeof setInterval> | null = null;
 
-  let currentIndex = $state(0);
   let totalItems = $derived(items.length);
+
+  $effect(() => {
+    if (totalItems > 0 && currentIndex >= totalItems) {
+      currentIndex = 0;
+    }
+  });
 
   // Pointer state
   let startX = 0;
@@ -271,11 +278,11 @@
   }
 
   function opacityFor(absDiff: number): number {
-    return absDiff === 0 ? 1 : Math.max(MIN_OPACITY, 0.82 - absDiff * 0.16);
+    return absDiff === 0 ? 1 : Math.max(MIN_OPACITY, 0.88 - absDiff * 0.16);
   }
 
   function blurFor(absDiff: number): number {
-    return absDiff === 0 ? 0 : Math.min(absDiff * 1.6, 4);
+    return absDiff === 0 ? 0 : Math.min(absDiff * 0.85, 2.6);
   }
 
   function shadowFor(absDiff: number): string {
@@ -379,25 +386,27 @@
   onfocusin={handleFocusIn}
   onfocusout={handleFocusOut}
 >
-  <div class="carousel-3d-slider" style="width: {width}px; height: {height}px;">
-    {#each items as item, i (i)}
-      <div
-        class={itemClass(i)}
-        style={itemStyle(i)}
-        role="group"
-        aria-current={itemAriaCurrent(i)}
-        aria-label={itemAriaLabel(i)}
-        title={itemTitle(i)}
-        aria-hidden={!isWithinRenderWindow(i)}
-        inert={!isWithinRenderWindow(i) || undefined}
-        onclick={(e) => handleItemClick(i, e)}
-        onkeydown={(e) => handleItemKeydown(i, e)}
-      >
-        <div class={wrapperClass(i)}>
-          {@render children(item)}
+  <div class="carousel-3d-stage">
+    <div class="carousel-3d-slider" style="width: {width}px; height: {height}px;">
+      {#each items as item, i (i)}
+        <div
+          class={itemClass(i)}
+          style={itemStyle(i)}
+          role="group"
+          aria-current={itemAriaCurrent(i)}
+          aria-label={itemAriaLabel(i)}
+          title={itemTitle(i)}
+          aria-hidden={!isWithinRenderWindow(i)}
+          inert={!isWithinRenderWindow(i) || undefined}
+          onclick={(e) => handleItemClick(i, e)}
+          onkeydown={(e) => handleItemKeydown(i, e)}
+        >
+          <div class={wrapperClass(i)}>
+            {@render children(item)}
+          </div>
         </div>
-      </div>
-    {/each}
+      {/each}
+    </div>
   </div>
 
   <div class="carousel-3d-controls {controlsClass()}">
@@ -438,6 +447,24 @@
 
   .carousel-3d-container:active {
     cursor: grabbing;
+  }
+
+  .carousel-3d-stage {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    transform-style: preserve-3d;
+    mask-image: linear-gradient(to right, transparent 0%, black 5%, black 95%, transparent 100%);
+    -webkit-mask-image: linear-gradient(
+      to right,
+      transparent 0%,
+      black 5%,
+      black 95%,
+      transparent 100%
+    );
   }
 
   .carousel-3d-slider {
@@ -492,14 +519,14 @@
   .carousel-3d-controls {
     position: absolute;
     top: 50%;
-    left: -12px;
-    right: -12px;
+    left: 16px;
+    right: 16px;
     transform: translateY(-50%);
     display: flex;
     justify-content: space-between;
     pointer-events: none;
-    z-index: 100;
-    opacity: 0.92;
+    z-index: 120;
+    opacity: 0.96;
   }
 
   .carousel-3d-controls.hidden {
@@ -507,23 +534,24 @@
   }
 
   .ctrl-btn {
-    width: var(--cui-touch-min);
-    height: var(--cui-touch-min);
+    width: 38px;
+    height: 38px;
     border-radius: var(--cui-radius-full);
-    background: var(--cui-glass-heavy);
-    border: 1px solid var(--cui-glass-border);
+    background: color-mix(in srgb, var(--cui-surface-0) 76%, var(--cui-glass-heavy));
+    border: 1px solid color-mix(in srgb, var(--cui-text-primary) 18%, transparent);
     color: var(--cui-text-primary);
     cursor: pointer;
     pointer-events: auto;
     display: flex;
     align-items: center;
     justify-content: center;
+    box-shadow: 0 8px 20px color-mix(in srgb, var(--cui-surface-0) 75%, transparent);
     transition:
       transform var(--cui-duration-fast) var(--cui-ease-standard),
       background var(--cui-duration-fast) var(--cui-ease-standard),
       border-color var(--cui-duration-fast) var(--cui-ease-standard),
       box-shadow var(--cui-duration-fast) var(--cui-ease-standard);
-    backdrop-filter: blur(10px);
+    backdrop-filter: blur(12px);
   }
 
   .ctrl-btn:hover {

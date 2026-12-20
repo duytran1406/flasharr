@@ -8,20 +8,35 @@
 </script>
 
 <a href={resolve('/settings')} class="status-card-v5 card-account" class:card-warn={!isVip}>
+  <div class="banner-dots" aria-hidden="true"></div>
   <div class="sc-head">
-    <span class="material-icons sc-icon">{isVip ? 'verified_user' : 'warning_amber'}</span>
-    <span class="sc-label">ACCOUNT STATUS</span>
+    <div class="sc-title-group">
+      <span class="sc-icon-box" aria-hidden="true">
+        <span class="material-icons sc-icon">{isVip ? 'verified_user' : 'warning_amber'}</span>
+      </span>
+      <span class="sc-label">ACCOUNT STATUS</span>
+    </div>
+    <Badge text={account.rank} variant={isVip ? 'vip' : 'warning'} size="xs" />
   </div>
-  <div class="sc-banner red-banner">
-    <div class="banner-dots"></div>
+
+  <div class="sc-body">
     <div class="account-info">
-      <div class="acc-email">{account.email}</div>
+      <div class="acc-email" title={account.email}>{account.email}</div>
       <div class="acc-badges">
-        <Badge text={account.rank} variant={isVip ? 'vip' : 'danger'} size="sm" />
         {#if !isVip}
-          <Badge text="No VIP" variant="warning" size="xs" />
+          <Badge text="No VIP" variant="danger" size="xs" />
         {/if}
-        <span class="acc-expiry">{account.expiry}</span>
+        <span class="acc-expiry">
+          {#if account.expiry !== 'N/A'}
+            Expires {account.expiry}
+          {:else if isVip}
+            VIP Direct Speed Active
+          {:else if account.email === 'No Account'}
+            Connect Fshare or Debrid
+          {:else}
+            Standard tier · Verify VIP
+          {/if}
+        </span>
       </div>
     </div>
   </div>
@@ -32,120 +47,136 @@
     position: relative;
     display: flex;
     flex-direction: column;
-    background: var(--cui-glass);
+    justify-content: space-between;
+    gap: 0.75rem;
+    min-width: 0;
+    min-height: 126px;
+    padding: 0.85rem 1rem;
+    background: linear-gradient(
+      155deg,
+      color-mix(in srgb, var(--card-accent, var(--cui-gold)) 11%, var(--cui-glass)) 0%,
+      var(--cui-glass) 62%
+    );
     backdrop-filter: blur(24px);
     -webkit-backdrop-filter: blur(24px);
     border: 1px solid
-      color-mix(in srgb, var(--card-accent, var(--cui-glass-border)) 30%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-md);
-    overflow: hidden;
+      color-mix(in srgb, var(--card-accent, var(--cui-gold)) 30%, var(--cui-glass-border));
+    border-left: 2px solid
+      color-mix(in srgb, var(--card-accent, var(--cui-gold)) 75%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-card, 12px);
     text-decoration: none;
     color: inherit;
+    box-shadow: var(--cui-shadow-glass);
     transition:
       transform var(--cui-duration-base) var(--cui-ease-emphasized),
       border-color var(--cui-duration-base) var(--cui-ease-standard),
       box-shadow var(--cui-duration-slow) var(--cui-ease-standard);
-    box-shadow: var(--cui-shadow-glass);
   }
 
   .status-card-v5:hover {
-    transform: translateY(-3px);
-    border-color: color-mix(in srgb, var(--card-accent) 70%, var(--cui-glass-border));
+    transform: translateY(-2px);
+    border-color: color-mix(in srgb, var(--card-accent) 68%, var(--cui-glass-border));
+    border-left-color: var(--card-accent);
     box-shadow:
       var(--cui-shadow-glass),
-      0 0 28px color-mix(in srgb, var(--card-accent) 25%, transparent);
+      0 0 26px color-mix(in srgb, var(--card-accent) 22%, transparent);
   }
 
   .card-account {
-    --card-accent: var(--cui-danger);
+    --card-accent: var(--cui-gold);
   }
+
   .card-account.card-warn {
     --card-accent: var(--cui-warning);
-    border-color: color-mix(in srgb, var(--cui-warning) 20%, transparent);
-  }
-
-  .sc-head {
-    display: flex;
-    align-items: center;
-    gap: 0.55rem;
-    padding: 0.55rem 0.85rem;
-    flex-shrink: 0;
-    position: relative;
-    z-index: 2;
-    border-bottom: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-hover);
-  }
-
-  .sc-icon {
-    font-size: 1rem;
-    color: var(--card-accent);
-    filter: drop-shadow(0 0 6px var(--card-accent));
-  }
-
-  .sc-label {
-    font-size: 0.58rem;
-    font-weight: 900;
-    letter-spacing: 0.16em;
-    color: var(--cui-text-tertiary);
-    font-family: var(--cui-font-mono, monospace);
-  }
-
-  .sc-banner {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    justify-content: flex-end;
-    padding: 0.75rem 0.9rem;
-    gap: 0.5rem;
-    flex: 1;
-    min-height: 80px;
   }
 
   .banner-dots {
     position: absolute;
     inset: 0;
+    border-radius: inherit;
     background-image: radial-gradient(
       circle,
-      var(--card-accent, var(--cui-primary)) 1px,
+      var(--card-accent, var(--cui-gold)) 1px,
       transparent 1px
     );
     background-size: 8px 8px;
-    opacity: 0.035;
-    mask-image: linear-gradient(to left, black 0%, transparent 70%);
-    -webkit-mask-image: linear-gradient(to left, black 0%, transparent 70%);
+    opacity: 0.045;
+    mask-image: linear-gradient(to left, var(--cui-surface-0) 0%, transparent 68%);
+    -webkit-mask-image: linear-gradient(to left, var(--cui-surface-0) 0%, transparent 68%);
     pointer-events: none;
   }
 
-  .sc-banner::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 8%;
-    right: 8%;
-    height: 1px;
-    background: var(--card-accent);
-    opacity: 0.25;
+  .sc-head {
+    position: relative;
+    z-index: var(--cui-z-base);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    min-width: 0;
+    flex-shrink: 0;
   }
 
-  .red-banner {
-    background: linear-gradient(
-      160deg,
-      color-mix(in srgb, var(--cui-danger) 20%, transparent) 0%,
-      color-mix(in srgb, var(--cui-danger) 7%, transparent) 55%,
-      transparent 100%
-    );
+  .sc-title-group {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    min-width: 0;
+  }
+
+  .sc-icon-box {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    flex-shrink: 0;
+    border-radius: var(--cui-radius-sm, 6px);
+    background: color-mix(in srgb, var(--card-accent) 14%, var(--cui-surface-1));
+    border: 1px solid color-mix(in srgb, var(--card-accent) 34%, var(--cui-glass-border));
+  }
+
+  .sc-icon {
+    font-size: 1rem;
+    color: var(--card-accent);
+    filter: drop-shadow(0 0 6px color-mix(in srgb, var(--card-accent) 45%, transparent));
+  }
+
+  .sc-label {
+    font-size: 0.66rem;
+    font-weight: 800;
+    letter-spacing: 0.11em;
+    text-transform: uppercase;
+    color: var(--cui-text-secondary);
+    font-family: var(--cui-font-mono);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sc-body {
+    position: relative;
+    z-index: var(--cui-z-base);
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-width: 0;
   }
 
   .account-info {
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
+    gap: 0.45rem;
+    min-width: 0;
   }
 
   .acc-email {
-    font-size: 0.8rem;
+    font-size: 0.86rem;
+    line-height: 1.3;
     color: var(--cui-text-primary);
-    font-weight: 600;
+    font-weight: 700;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -153,14 +184,19 @@
 
   .acc-badges {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 0.6rem;
+    gap: 0.4rem 0.55rem;
+    min-width: 0;
   }
 
   .acc-expiry {
-    font-size: 0.65rem;
+    font-size: 0.7rem;
+    line-height: 1.35;
     color: var(--cui-text-secondary);
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 </style>

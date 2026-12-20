@@ -1,13 +1,23 @@
 <script lang="ts">
   /**
-   * Embedded Release & Upgrade History (`/arr/history`) with failed-import
-   * retry and automated release failover (`resolveFailedImport`).
+   * Library Ops · Activity History (`/arr/history`).
+   * Authentic Sonarr/Radarr `Activity -> History` layout:
+   *   - Left Operations Cluster: Refresh, Blocklist shortcut
+   *   - Right Filter & Options Cluster: Event bucket pills, Media type pills, Search
+   *   - Clean scannable table + `<Modal>` History Event Inspector with `Block & Search Again`
    */
   import { onMount } from 'svelte';
   import { resolve } from '$app/paths';
-  import { Badge, Button, ErrorState, type BadgeVariant } from '@media-set/core-ui';
+  import { Badge, Button, ErrorState, Modal } from '@media-set/core-ui';
+  import type { HistoryItemDto } from '$lib/api/generated/HistoryItemDto';
+  import {
+    extractReleaseTraits,
+    formatArrMediaKind,
+    humanizeHistoryEvent,
+  } from '$lib/components/arr/arrOpsHelpers';
+  import HistoryRow from '$lib/components/arr/HistoryRow.svelte';
+  import LibraryOpsNav from '$lib/components/arr/LibraryOpsNav.svelte';
   import admin, {
-    formatLibraryLabel,
     itemRowKey,
     matchesLibraryScope,
     type LibraryScopeFilter,
@@ -19,11 +29,12 @@
   let eventFilter = $state<EventFilter>('all');
   let scope = $state<LibraryScopeFilter>('all');
   let query = $state('');
+  let inspectedItem = $state<HistoryItemDto | null>(null);
 
   const EVENT_FILTERS: readonly { id: EventFilter; label: string }[] = [
-    { id: 'all', label: 'All Events' },
+    { id: 'all', label: 'All' },
     { id: 'grabbed', label: 'Grabbed' },
-    { id: 'imported', label: 'Imported / Upgraded' },
+    { id: 'imported', label: 'Imported' },
     { id: 'failed', label: 'Failed' },
   ];
 
@@ -33,50 +44,34 @@
     { id: 'series', label: 'Series' },
   ];
 
-  function classifyEvent(
-    eventType: string,
-    failed: boolean,
-  ): 'grabbed' | 'imported' | 'failed' | 'other' {
-    const normalized = eventType.trim().toLowerCase();
-    if (failed || normalized.includes('fail')) return 'failed';
-    if (normalized.includes('grab')) return 'grabbed';
-    if (normalized.includes('import') || normalized.includes('upgrade')) return 'imported';
-    return 'other';
-  }
-
-  function eventBadgeVariant(bucket: 'grabbed' | 'imported' | 'failed' | 'other'): BadgeVariant {
-    if (bucket === 'failed') return 'danger';
-    if (bucket === 'imported') return 'success';
-    if (bucket === 'grabbed') return 'primary';
-    return 'default';
-  }
-
   const failedCount = $derived(
-    admin.history.filter((item) => classifyEvent(item.event_type, item.failed) === 'failed').length,
+    admin.history.filter(
+      (item) => humanizeHistoryEvent(item.event_type, item.failed).bucket === 'failed',
+    ).length,
   );
 
   const grabbedCount = $derived(
-    admin.history.filter((item) => classifyEvent(item.event_type, item.failed) === 'grabbed')
-      .length,
+    admin.history.filter(
+      (item) => humanizeHistoryEvent(item.event_type, item.failed).bucket === 'grabbed',
+    ).length,
   );
 
   const importedCount = $derived(
-    admin.history.filter((item) => classifyEvent(item.event_type, item.failed) === 'imported')
-      .length,
+    admin.history.filter(
+      (item) => humanizeHistoryEvent(item.event_type, item.failed).bucket === 'imported',
+    ).length,
   );
 
   const filteredHistory = $derived.by(() => {
     const term = query.trim().toLowerCase();
     return admin.history.filter((item) => {
       if (!matchesLibraryScope(item.library, scope)) return false;
-      if (eventFilter !== 'all') {
-        const bucket = classifyEvent(item.event_type, item.failed);
-        if (bucket !== eventFilter) return false;
-      }
+      const meta = humanizeHistoryEvent(item.event_type, item.failed);
+      if (eventFilter !== 'all' && meta.bucket !== eventFilter) return false;
       if (!term) return true;
       return (
         item.title.toLowerCase().includes(term) ||
-        item.event_type.toLowerCase().includes(term) ||
+        meta.label.toLowerCase().includes(term) ||
         (item.quality ?? '').toLowerCase().includes(term) ||
         (item.downloaded ?? '').toLowerCase().includes(term)
       );
@@ -87,7 +82,7 @@
     pageHeader.set({
       kind: 'title',
       icon: 'history',
-      title: 'Release & Upgrade History',
+      title: 'Import & Upgrade History',
       accent: 'var(--cui-secondary)',
     });
     void admin.fetchHistory();
@@ -95,67 +90,59 @@
 </script>
 
 <svelte:head>
-  <title>History - Flasharr</title>
+  <title>Library Ops · Import &amp; Upgrade History - Flasharr</title>
 </svelte:head>
 
 <section class="ops-page" aria-label="Release and Upgrade History">
-  <header class="ops-deck">
-    <div class="deck-heading">
-      <span class="deck-tag">Release &amp; Upgrade History</span>
-      <p class="deck-subtitle">
-        Audit trail of automated grabs, single-best-edition upgrades, and failed imports across
-        Embedded Movies and Series. Trigger failover on any bad release to blocklist it and search
-        for the next candidate.
-      </p>
-    </div>
+  <LibraryOpsNav active="history" />
 
-    <div class="deck-actions">
-      <Button href={resolve('/arr/blocklist')} variant="ghost" size="sm" icon="block">
-        Blocklist
-      </Button>
+  <div class="arr-toolbar" role="toolbar" aria-label="History operations and filters">
+    <div class="ops-cluster" role="group" aria-label="History operations">
       <Button
-        variant="primary"
+        variant="secondary"
         size="sm"
         icon="refresh"
         loading={admin.loading}
         onclick={() => admin.fetchHistory()}
       >
-        {admin.loading ? 'Refreshing…' : 'Refresh'}
+        Refresh
+      </Button>
+
+      <Button href={resolve('/arr/blocklist')} variant="ghost" size="sm" icon="block">
+        Blocklist
       </Button>
     </div>
-  </header>
 
-  <div class="controls-row">
-    <div class="event-group" role="group" aria-label="Filter by history event">
-      {#each EVENT_FILTERS as opt (opt.id)}
-        {@const count =
-          opt.id === 'all'
-            ? admin.history.length
-            : opt.id === 'grabbed'
-              ? grabbedCount
-              : opt.id === 'imported'
-                ? importedCount
-                : failedCount}
-        <button
-          type="button"
-          class="filter-btn"
-          class:active={eventFilter === opt.id}
-          class:danger-chip={opt.id === 'failed' && failedCount > 0}
-          aria-pressed={eventFilter === opt.id}
-          onclick={() => (eventFilter = opt.id)}
-        >
-          <span>{opt.label}</span>
-          <span class="chip-count">{count}</span>
-        </button>
-      {/each}
-    </div>
+    <div class="filter-cluster" role="group" aria-label="History filters">
+      <div class="pill-group" role="group" aria-label="Filter by history event">
+        {#each EVENT_FILTERS as opt (opt.id)}
+          {@const count =
+            opt.id === 'all'
+              ? admin.history.length
+              : opt.id === 'grabbed'
+                ? grabbedCount
+                : opt.id === 'imported'
+                  ? importedCount
+                  : failedCount}
+          <button
+            type="button"
+            class="pill-btn"
+            class:active={eventFilter === opt.id}
+            class:danger-chip={opt.id === 'failed' && failedCount > 0}
+            aria-pressed={eventFilter === opt.id}
+            onclick={() => (eventFilter = opt.id)}
+          >
+            <span>{opt.label}</span>
+            <span class="pill-count">{count}</span>
+          </button>
+        {/each}
+      </div>
 
-    <div class="filter-controls">
-      <div class="scope-group" role="group" aria-label="Filter Movies versus Series">
+      <div class="pill-group" role="group" aria-label="Filter media type">
         {#each SCOPE_OPTIONS as opt (opt.id)}
           <button
             type="button"
-            class="scope-btn"
+            class="pill-btn"
             class:active={scope === opt.id}
             aria-pressed={scope === opt.id}
             onclick={() => (scope = opt.id)}
@@ -179,7 +166,7 @@
 
   {#if admin.error && admin.history.length === 0}
     <ErrorState
-      title="Release history could not be loaded"
+      title="Import history could not be loaded"
       message={admin.error}
       showRetry
       onRetry={() => admin.fetchHistory()}
@@ -189,7 +176,7 @@
       <div class="error-copy">
         <span class="material-icons" aria-hidden="true">error_outline</span>
         <div>
-          <strong>Release history refresh failed.</strong>
+          <strong>Import history refresh failed.</strong>
           <p>{admin.error}</p>
         </div>
       </div>
@@ -202,7 +189,7 @@
   {#if admin.loading && admin.history.length === 0}
     <div class="table-shell" aria-busy="true" aria-live="polite">
       <div class="skeleton-list">
-        {#each [0, 1, 2, 3, 4] as row (row)}
+        {#each [0, 1, 2, 3, 4] as idx (idx)}
           <div class="skeleton-row">
             <span class="sk"></span>
             <span class="sk sk-pill"></span>
@@ -218,10 +205,9 @@
     <div class="empty-panel">
       <span class="material-icons empty-icon" aria-hidden="true">history</span>
       {#if admin.history.length === 0}
-        <h3>No release or upgrade events recorded yet</h3>
+        <h3>No grabs or imports recorded yet</h3>
         <p>
-          As Flasharr's embedded automation grabs, probes, imports, and upgrades Movies and Series,
-          every release decision appears here.
+          Automated grabs, verified imports, quality upgrades, and failures appear here as they run.
         </p>
         <div class="empty-links">
           <Button
@@ -230,17 +216,14 @@
             size="sm"
             icon="playlist_add_check"
           >
-            Open Wanted Titles
+            Wanted &amp; Upgrades
           </Button>
           <Button href={resolve('/search')} variant="ghost" size="sm" icon="manage_search">
-            Open Smart Search
+            Smart Search
           </Button>
         </div>
       {:else}
-        <h3>No history events match the active filter</h3>
-        <p>
-          Reset the event or library filters to view all {admin.history.length} recorded events.
-        </p>
+        <h3>No history events match your current filter</h3>
         <div class="empty-links">
           <Button
             variant="ghost"
@@ -263,67 +246,21 @@
         <thead>
           <tr>
             <th scope="col">Release</th>
-            <th scope="col">Library</th>
+            <th scope="col">Type</th>
             <th scope="col">Event</th>
             <th scope="col">Quality</th>
-            <th scope="col">Target / Acquisition</th>
-            <th scope="col" class="col-actions">Failover</th>
+            <th scope="col">Destination / Source</th>
+            <th scope="col" class="col-actions">Actions</th>
           </tr>
         </thead>
         <tbody>
           {#each filteredHistory as item (itemRowKey(item.library, item.id))}
-            {@const bucket = classifyEvent(item.event_type, item.failed)}
-            {@const isFailed = bucket === 'failed'}
-            {@const resolving = admin.isHistoryResolving(item.id, item.library)}
-            {@const isMovie = item.library.trim().toLowerCase() === 'radarr'}
-            <tr class:row-failed={isFailed}>
-              <td class="cell-title">
-                <span class="release-title" title={item.title}>{item.title}</span>
-                <span class="release-id">#{item.id}</span>
-              </td>
-              <td>
-                <Badge variant={isMovie ? 'success' : 'primary'} size="xs">
-                  {formatLibraryLabel(item.library)}
-                </Badge>
-              </td>
-              <td>
-                <Badge variant={eventBadgeVariant(bucket)} size="xs">
-                  {isFailed ? 'Import Failed' : item.event_type}
-                </Badge>
-              </td>
-              <td>
-                {#if item.quality}
-                  <Badge variant="quality" size="xs">{item.quality}</Badge>
-                {:else}
-                  <span class="muted-val">-</span>
-                {/if}
-              </td>
-              <td class="cell-source" title={item.downloaded ?? ''}>
-                {#if item.downloaded}
-                  <span class="source-mono">{item.downloaded}</span>
-                {:else}
-                  <span class="muted-val">-</span>
-                {/if}
-              </td>
-              <td class="cell-actions">
-                <Button
-                  variant={isFailed ? 'primary' : 'ghost'}
-                  size="sm"
-                  icon={isFailed ? 'autorenew' : 'report_problem'}
-                  loading={resolving}
-                  onclick={() => admin.resolveFailedImport(item.id, item.library)}
-                  title="Blocklist this release and trigger automated failover search"
-                >
-                  {#if resolving}
-                    Failing Over…
-                  {:else if isFailed}
-                    Retry &amp; Failover
-                  {:else}
-                    Mark Failed &amp; Retry
-                  {/if}
-                </Button>
-              </td>
-            </tr>
+            <HistoryRow
+              {item}
+              resolving={admin.isHistoryResolving(item.id, item.library)}
+              onMarkFailed={(id, lib) => admin.resolveFailedImport(id, lib)}
+              onInspect={(target) => (inspectedItem = target)}
+            />
           {/each}
         </tbody>
       </table>
@@ -331,199 +268,210 @@
   {/if}
 </section>
 
+<!-- History Event Inspector Modal -->
+<Modal
+  open={inspectedItem !== null}
+  onClose={() => (inspectedItem = null)}
+  maxWidth="580px"
+  accent="var(--cui-secondary)"
+  ariaLabel="History Event Details"
+>
+  {#snippet header()}
+    <div class="modal-head-wrap">
+      <div>
+        <h3>History Event Details</h3>
+        <p class="modal-sub">Automated grab, import, or failover audit record</p>
+      </div>
+      <button
+        type="button"
+        class="close-btn"
+        aria-label="Close history details"
+        onclick={() => (inspectedItem = null)}
+      >
+        <span class="material-icons" aria-hidden="true">close</span>
+      </button>
+    </div>
+  {/snippet}
+
+  {#if inspectedItem}
+    {@const kindMeta = formatArrMediaKind(inspectedItem.library)}
+    {@const eventMeta = humanizeHistoryEvent(inspectedItem.event_type, inspectedItem.failed)}
+    {@const traits = extractReleaseTraits(inspectedItem.title)}
+    <div class="inspect-stack">
+      <div class="inspect-box">
+        <small>RELEASE TITLE</small>
+        <code class="full-code">{inspectedItem.title}</code>
+        {#if traits.length > 0}
+          <div class="traits-row">
+            {#each traits as t (t)}
+              <span class="trait-pill">{t}</span>
+            {/each}
+          </div>
+        {/if}
+      </div>
+
+      <div class="inspect-grid">
+        <div class="inspect-box">
+          <small>MEDIA TYPE</small>
+          <b>{kindMeta.label} (#{inspectedItem.id})</b>
+        </div>
+        <div class="inspect-box">
+          <small>EVENT</small>
+          <Badge variant={eventMeta.variant} size="xs">{eventMeta.label}</Badge>
+        </div>
+        <div class="inspect-box">
+          <small>QUALITY TIER</small>
+          <b>{inspectedItem.quality ?? 'Auto-detected'}</b>
+        </div>
+      </div>
+
+      {#if inspectedItem.downloaded}
+        <div class="inspect-box">
+          <small>PLACED FILE / ACQUISITION</small>
+          <code class="full-code">{inspectedItem.downloaded}</code>
+        </div>
+      {/if}
+
+      <p class="explain-copy">{eventMeta.explanation}</p>
+    </div>
+  {/if}
+
+  {#snippet footer()}
+    {#if inspectedItem}
+      {@const current = inspectedItem}
+      <div class="modal-footer-bar">
+        <div>
+          <Button
+            variant="danger"
+            size="sm"
+            icon="report_problem"
+            loading={admin.isHistoryResolving(current.id, current.library)}
+            onclick={async () => {
+              const target = current;
+              await admin.resolveFailedImport(target.id, target.library);
+              inspectedItem = null;
+            }}
+          >
+            Block &amp; Search Again (Mark Failed)
+          </Button>
+        </div>
+        <div class="footer-right">
+          <Button variant="primary" size="sm" onclick={() => (inspectedItem = null)}>Close</Button>
+        </div>
+      </div>
+    {/if}
+  {/snippet}
+</Modal>
+
 <style>
   .ops-page {
     display: flex;
     flex-direction: column;
-    gap: var(--cui-space-md);
-    padding: var(--cui-space-lg) var(--cui-screen-margin);
+    gap: var(--cui-space-sm);
+    padding: var(--cui-space-md) var(--cui-screen-margin);
     max-width: 1440px;
     width: 100%;
     margin: 0 auto;
   }
 
-  .ops-deck {
-    position: relative;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--cui-space-md);
-    padding: var(--cui-space-sm) var(--cui-space-lg);
-    background: var(--cui-glass-heavy);
-    border: 1px solid var(--cui-glass-border);
-    border-top-color: color-mix(in srgb, var(--cui-secondary) 45%, var(--cui-glass-border));
-    box-shadow: var(--cui-shadow-glass);
-    overflow: hidden;
-  }
-
-  .ops-deck::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 5%;
-    right: 5%;
-    height: 1px;
-    background: linear-gradient(
-      90deg,
-      transparent 0%,
-      color-mix(in srgb, var(--cui-secondary) 55%, transparent) 30% 70%,
-      transparent 100%
-    );
-    pointer-events: none;
-  }
-
-  .ops-deck::after,
-  .empty-panel::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background-image: radial-gradient(circle, var(--cui-secondary) 1px, transparent 1px);
-    background-size: 8px 8px;
-    opacity: 0.03;
-    pointer-events: none;
-    mask-image: linear-gradient(to left, black 0%, transparent 70%);
-    -webkit-mask-image: linear-gradient(to left, black 0%, transparent 70%);
-  }
-
-  .deck-heading {
-    display: flex;
-    flex-direction: column;
-    gap: var(--cui-space-xxs);
-    min-width: 0;
-  }
-
-  .deck-tag {
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 800;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    color: var(--cui-secondary);
-  }
-
-  .deck-subtitle {
-    margin: 0;
-    font-size: var(--cui-text-sm);
-    color: var(--cui-text-secondary);
-    max-width: 68ch;
-    line-height: 1.5;
-  }
-
-  .deck-actions {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--cui-space-xs);
-  }
-
-  .controls-row {
+  .arr-toolbar {
     display: flex;
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
     gap: var(--cui-space-sm);
-  }
-
-  .event-group,
-  .scope-group {
-    display: inline-flex;
-    flex-wrap: wrap;
-    max-width: 100%;
-    padding: 3px;
-    gap: 2px;
+    padding: var(--cui-space-xs) var(--cui-space-md);
     background: var(--cui-glass-heavy);
     border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-sm);
+    border-radius: var(--cui-radius-card, 12px);
   }
 
-  .filter-btn,
-  .scope-btn {
+  .ops-cluster,
+  .filter-cluster {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--cui-space-xs);
+    min-width: 0;
+  }
+
+  .pill-group {
+    display: inline-flex;
+    flex-wrap: wrap;
+    padding: 3px;
+    gap: 2px;
+    background: var(--cui-input-bg);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control, 8px);
+  }
+
+  .pill-btn {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    min-height: var(--cui-touch-min);
-    padding: 0 var(--cui-space-sm);
+    gap: 5px;
+    min-height: 34px;
+    padding: 0 0.7rem;
     border: 1px solid transparent;
     border-radius: var(--cui-radius-sm);
     background: transparent;
     color: var(--cui-text-secondary);
     font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
+    font-size: 0.7rem;
     font-weight: 700;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.05em;
     text-transform: uppercase;
     cursor: pointer;
-    transition:
-      color var(--cui-duration-fast) var(--cui-ease-standard),
-      background var(--cui-duration-fast) var(--cui-ease-standard),
-      border-color var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
-  .filter-btn:hover,
-  .scope-btn:hover {
+  .pill-btn:hover {
     color: var(--cui-text-primary);
     background: var(--cui-surface-hover);
   }
 
-  .filter-btn.active,
-  .scope-btn.active {
+  .pill-btn.active {
     color: var(--cui-primary);
-    background: color-mix(in srgb, var(--cui-primary) 14%, transparent);
+    background: color-mix(in srgb, var(--cui-primary) 15%, var(--cui-surface-2));
     border-color: var(--cui-glass-border-active);
   }
 
-  .filter-btn.danger-chip {
+  .pill-btn.danger-chip {
     color: var(--cui-danger);
   }
 
-  .filter-btn.danger-chip.active {
+  .pill-btn.danger-chip.active {
     color: var(--cui-danger);
-    background: color-mix(in srgb, var(--cui-danger) 14%, transparent);
+    background: color-mix(in srgb, var(--cui-danger) 14%, var(--cui-surface-2));
     border-color: color-mix(in srgb, var(--cui-danger) 45%, transparent);
   }
 
-  .chip-count {
+  .pill-count {
     font-variant-numeric: tabular-nums;
     color: var(--cui-text-tertiary);
   }
 
-  .filter-btn.active .chip-count {
+  .pill-btn.active .pill-count {
     color: currentColor;
-  }
-
-  .filter-controls {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--cui-space-xs);
-    max-width: 100%;
-    min-width: 0;
   }
 
   .search-field {
     display: inline-flex;
     align-items: center;
-    flex: 1 1 11rem;
-    max-width: 100%;
-    min-width: 0;
-    gap: var(--cui-space-xs);
-    min-height: var(--cui-touch-min);
-    padding: 0 var(--cui-space-sm);
+    gap: 6px;
+    min-height: 36px;
+    padding: 0 0.65rem;
     background: var(--cui-input-bg);
     border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-sm);
+    border-radius: var(--cui-radius-control, 8px);
     color: var(--cui-text-tertiary);
-    transition: border-color var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
   .search-field:focus-within {
-    border-color: var(--cui-glass-border-active);
-    box-shadow: var(--cui-glow-primary);
+    border-color: var(--cui-primary);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--cui-primary) 35%, transparent);
   }
 
   .search-field .material-icons {
-    font-size: 1rem;
+    font-size: 0.95rem;
   }
 
   .search-field input {
@@ -531,14 +479,11 @@
     background: transparent;
     color: var(--cui-text-primary);
     font-family: var(--cui-font-body);
-    font-size: var(--cui-text-sm);
-    width: 100%;
+    font-size: var(--cui-text-xs);
+    width: 12rem;
+    min-height: 28px;
     min-width: 0;
     outline: none;
-  }
-
-  .search-field input::placeholder {
-    color: var(--cui-text-tertiary);
   }
 
   .error-banner {
@@ -550,22 +495,17 @@
     padding: var(--cui-space-md);
     background: color-mix(in srgb, var(--cui-danger) 10%, var(--cui-glass-heavy));
     border: 1px solid color-mix(in srgb, var(--cui-danger) 42%, transparent);
+    border-radius: var(--cui-radius-card, 12px);
   }
 
   .error-copy {
     display: flex;
     align-items: flex-start;
     gap: var(--cui-space-sm);
-    color: var(--cui-text-primary);
   }
 
   .error-copy .material-icons {
     color: var(--cui-danger);
-  }
-
-  .error-copy strong {
-    display: block;
-    font-size: var(--cui-text-sm);
   }
 
   .error-copy p {
@@ -578,6 +518,7 @@
     overflow-x: auto;
     background: var(--cui-glass-heavy);
     border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-card, 12px);
     box-shadow: var(--cui-shadow-glass);
   }
 
@@ -587,15 +528,10 @@
     font-size: var(--cui-text-sm);
   }
 
-  th,
-  td {
-    padding: var(--cui-space-sm) var(--cui-space-md);
+  th {
+    padding: 0.65rem var(--cui-space-md);
     text-align: left;
     border-bottom: 1px solid var(--cui-glass-border);
-    vertical-align: middle;
-  }
-
-  th {
     font-family: var(--cui-font-mono);
     font-size: var(--cui-text-xs);
     font-weight: 600;
@@ -606,102 +542,37 @@
     white-space: nowrap;
   }
 
-  tbody tr {
-    transition: background var(--cui-duration-fast) var(--cui-ease-standard);
-  }
-
-  tbody tr.row-failed {
-    background: color-mix(in srgb, var(--cui-danger) 6%, transparent);
-  }
-
-  tbody tr:hover {
-    background: var(--cui-surface-hover);
-  }
-
-  tbody tr.row-failed:hover {
-    background: color-mix(in srgb, var(--cui-danger) 11%, transparent);
-  }
-
-  tbody tr:last-child td {
-    border-bottom: none;
-  }
-
-  .cell-title {
-    max-width: 24rem;
-  }
-
-  .release-title {
-    display: block;
-    font-weight: 500;
-    color: var(--cui-text-primary);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .release-id {
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-tertiary);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .cell-source {
-    max-width: 18rem;
-  }
-
-  .source-mono {
-    display: block;
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-secondary);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .muted-val {
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-tertiary);
-  }
-
-  .col-actions,
-  .cell-actions {
-    text-align: right;
-    white-space: nowrap;
+  .col-actions {
+    text-align: end;
   }
 
   .empty-panel {
-    position: relative;
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: var(--cui-space-sm);
-    padding: var(--cui-space-xl) var(--cui-space-lg) calc(var(--cui-space-xl) + 6px);
+    gap: var(--cui-space-xs);
+    padding: var(--cui-space-lg);
     background: var(--cui-glass-heavy);
     border: 1px solid var(--cui-glass-border);
-    box-shadow: var(--cui-shadow-glass);
-    overflow: hidden;
+    border-radius: var(--cui-radius-card, 12px);
   }
 
   .empty-icon {
-    font-size: 2rem;
+    font-size: 1.75rem;
     color: var(--cui-secondary);
   }
 
   .empty-panel h3 {
     margin: 0;
     font-family: var(--cui-font-heading);
-    font-size: var(--cui-text-lg);
+    font-size: var(--cui-text-base);
     color: var(--cui-text-primary);
   }
 
   .empty-panel p {
     margin: 0;
-    max-width: 62ch;
-    font-size: var(--cui-text-sm);
-    line-height: 1.55;
+    max-width: 60ch;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
   }
 
@@ -709,7 +580,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--cui-space-xs);
-    margin-top: var(--cui-space-xs);
+    margin-top: 4px;
   }
 
   .skeleton-list {
@@ -721,33 +592,127 @@
 
   .skeleton-row {
     display: grid;
-    grid-template-columns: 2fr 0.7fr 0.8fr 0.8fr 1.4fr 0.9fr;
+    grid-template-columns: 2fr 0.7fr 0.9fr 0.8fr 1.3fr 0.9fr;
     gap: var(--cui-space-md);
     align-items: center;
-    padding: var(--cui-space-xs) 0;
+    padding: 4px 0;
   }
 
   .sk {
     display: block;
-    height: 14px;
+    height: 16px;
     border-radius: var(--cui-radius-sm);
-    background: linear-gradient(
-      90deg,
-      var(--cui-surface-2) 0%,
-      var(--cui-surface-hover) 50%,
-      var(--cui-surface-2) 100%
-    );
-    background-size: 200% 100%;
-    animation: sk-shimmer 1.5s var(--cui-ease-standard) infinite;
+    background: var(--cui-surface-2);
   }
 
-  @keyframes sk-shimmer {
-    0% {
-      background-position: 100% 0;
-    }
-    100% {
-      background-position: -100% 0;
-    }
+  .sk-pill {
+    width: 5rem;
+  }
+
+  .sk-btn {
+    width: 6rem;
+    justify-self: end;
+  }
+
+  /* ── Modal ── */
+  .modal-head-wrap {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--cui-space-md);
+    width: 100%;
+  }
+
+  .modal-head-wrap h3 {
+    margin: 0;
+    font-family: var(--cui-font-heading);
+    font-size: var(--cui-text-lg);
+    color: var(--cui-text-primary);
+  }
+
+  .modal-sub {
+    margin: 4px 0 0;
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-secondary);
+  }
+
+  .inspect-stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--cui-space-sm);
+  }
+
+  .inspect-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--cui-space-xs);
+  }
+
+  .inspect-box {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 0.6rem 0.75rem;
+    border-radius: var(--cui-radius-control, 8px);
+    background: var(--cui-surface-2);
+    border: 1px solid var(--cui-glass-border);
+  }
+
+  .inspect-box small {
+    font-family: var(--cui-font-mono);
+    font-size: 0.62rem;
+    font-weight: 800;
+    color: var(--cui-text-tertiary);
+  }
+
+  .inspect-box b {
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-primary);
+  }
+
+  .full-code {
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-primary);
+    overflow-wrap: anywhere;
+  }
+
+  .traits-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .trait-pill {
+    padding: 1px 6px;
+    border-radius: var(--cui-radius-sm);
+    background: var(--cui-input-bg-heavy);
+    border: 1px solid var(--cui-glass-border);
+    font-family: var(--cui-font-mono);
+    font-size: 0.65rem;
+    color: var(--cui-text-secondary);
+  }
+
+  .explain-copy {
+    margin: 0;
+    font-size: var(--cui-text-xs);
+    line-height: 1.5;
+    color: var(--cui-text-secondary);
+  }
+
+  .modal-footer-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--cui-space-xs);
+    width: 100%;
+  }
+
+  .footer-right {
+    display: flex;
+    align-items: center;
+    gap: var(--cui-space-xs);
   }
 
   @media (max-width: 768px) {
@@ -757,16 +722,17 @@
           var(--cui-space-md)
       );
     }
-  }
 
-  .sk-pill {
-    height: 22px;
-    width: 5.2rem;
-  }
+    .inspect-grid {
+      grid-template-columns: 1fr;
+    }
 
-  .sk-btn {
-    height: 32px;
-    width: 7rem;
-    justify-self: end;
+    .search-field {
+      flex: 1 1 100%;
+    }
+
+    .search-field input {
+      width: 100%;
+    }
   }
 </style>

@@ -3,6 +3,12 @@
   import { Badge, Button, Modal } from '@media-set/core-ui';
   import { toasts } from '$lib/stores/toasts';
   import { downloadStore } from '$lib/stores/downloads.svelte';
+  import {
+    formatDebridBadgeCode,
+    isOpaquePluginUuid,
+    normalizeDebridProviderName,
+    parseDebridStreamMeta,
+  } from '$lib/components/debrid/debridStreamParser';
 
   interface Props {
     open: boolean;
@@ -15,41 +21,94 @@
     ongrab?: (file: any) => Promise<{ duplicate: boolean }>;
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- tmdb kept for API compat; v2 create drops it.
-  let { open, file, onClose, onSuccess, tmdb: _tmdb, category = 'other', ongrab }: Props = $props();
+  let { open, file, onClose, onSuccess, tmdb, ongrab }: Props = $props();
 
   let submitting = $state(false);
   let error = $state('');
 
-  const cached = $derived(file?.cached === true);
-  const provider = $derived(file?.origin_provider ?? file?.originProvider ?? 'TorBox');
-  const indexer = $derived(file?.origin_indexer ?? file?.originIndexer ?? file?.indexer);
+  function formatSize(bytes: number): string {
+    if (!bytes) return '';
+    const k = 1024;
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + units[i];
+  }
+
+  function cleanOriginLabel(raw?: string | null): string | null {
+    if (!raw) return null;
+    const cleaned = raw
+      .split(',')
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0 && !isOpaquePluginUuid(item));
+    return cleaned.length > 0 ? cleaned.join(' · ') : null;
+  }
+
+  const rawTitle = $derived(String(file?.raw_title ?? file?.name ?? ''));
+  const streamMeta = $derived(
+    parseDebridStreamMeta(
+      rawTitle,
+      String(file?.origin_provider ?? file?.originProvider ?? file?.provider ?? ''),
+    ),
+  );
+
+  const cached = $derived(
+    file?.cached === true ||
+      file?.availability === 'cached' ||
+      file?.debrid_cache_state === 'instant' ||
+      streamMeta.debridCacheState === 'instant',
+  );
+
+  const resolvedProvider = $derived(
+    file?.debrid_provider ??
+      normalizeDebridProviderName(
+        file?.origin_provider ?? file?.originProvider ?? file?.provider,
+      ) ??
+      streamMeta.debridProvider ??
+      'TorBox',
+  );
+
+  const badgeCode = $derived(
+    file?.debrid_badge ?? formatDebridBadgeCode(resolvedProvider, cached ? 'instant' : 'download'),
+  );
+
+  const cleanFilename = $derived(streamMeta.cleanTitle || file?.name || 'Unnamed stream');
+  const effectiveSize = $derived(formatSize(file?.size ?? streamMeta.extractedSizeBytes ?? 0));
+
+  const resolvedIndexer = $derived.by(() => {
+    const base = cleanOriginLabel(
+      file?.origin_indexer ?? file?.originIndexer ?? file?.indexer ?? null,
+    );
+    const extracted = file?.extracted_indexer ?? streamMeta.extractedIndexer;
+    if (base && extracted && !base.toLowerCase().includes(extracted.toLowerCase())) {
+      return `${base} · ${extracted}`;
+    }
+    return base ?? extracted ?? null;
+  });
 
   async function submit() {
     error = '';
     submitting = true;
     try {
       if (ongrab) {
-        // v2 smart-search flow: grab via the search session.
         const res = await ongrab(file);
         if (res.duplicate) {
           toasts.info('Already in download queue');
         } else {
-          toasts.success('TorBox download queued');
+          toasts.success(`${resolvedProvider} download queued`);
         }
       } else {
-        // Manual flow: post URL through acquisitions API.
-        // Legacy payload fields (tmdb, seeders, info_hash, file_idx, strategy, source, provider…) have no v2 create equivalent — dropped.
         const targetUrl = file?.url;
-        if (!targetUrl) throw new Error('No URL available for this TorBox file');
-        const result = await downloadStore.addDownload({ url: targetUrl });
-        if (!result.success) throw new Error(result.error || 'Failed to queue TorBox download');
-        toasts.success('TorBox download queued');
+        if (!targetUrl) throw new Error(`No URL available for this ${resolvedProvider} file`);
+        const result = await downloadStore.addDownload({ url: targetUrl, tmdb });
+        if (!result.success) {
+          throw new Error(result.error || `Failed to queue ${resolvedProvider} download`);
+        }
+        toasts.success(`${resolvedProvider} download queued`);
       }
       onSuccess?.();
       onClose();
     } catch (err: any) {
-      error = err.message ?? 'Failed to queue TorBox download';
+      error = err.message ?? `Failed to queue ${resolvedProvider} download`;
     } finally {
       submitting = false;
     }
@@ -65,46 +124,82 @@
 <Modal
   {open}
   onClose={close}
-  maxWidth="480px"
-  accent="var(--cui-accent)"
+  maxWidth="500px"
+  accent="var(--cui-secondary)"
   ariaLabel="Add TorBox download"
 >
   {#snippet header()}
-    <span class="material-icons modal-icon">bolt</span>
-    <h2 class="modal-title">Add TorBox Download</h2>
-    <button class="close-btn" onclick={close} aria-label="Close">
-      <span class="material-icons">close</span>
+    <div class="header-title-cluster">
+      <span class="material-icons modal-icon" aria-hidden="true">bolt</span>
+      <h2 class="modal-title">Queue {resolvedProvider} Stream</h2>
+    </div>
+    <button type="button" class="close-btn" onclick={close} aria-label="Close">
+      <span class="material-icons" aria-hidden="true">close</span>
     </button>
   {/snippet}
 
   {#if file}
     <div class="confirm-body">
-      <div class="field">
-        <span class="label">File</span>
-        <span class="value mono">{file.name}</span>
+      <div class="release-preview" class:is-cached={cached}>
+        <div class="preview-badges">
+          <Badge
+            text={cached ? `⚡ ${resolvedProvider} Instant` : `☁️ ${resolvedProvider} Cloud`}
+            variant={cached ? 'success' : 'info'}
+            size="sm"
+          />
+          {#if badgeCode}
+            <span class="code-chip" class:instant={cached}>{badgeCode}</span>
+          {/if}
+          {#if effectiveSize}
+            <span class="size-chip">{effectiveSize}</span>
+          {/if}
+        </div>
+
+        <p class="clean-filename">{cleanFilename}</p>
+
+        {#if streamMeta.structuredTags.length > 0}
+          <div class="traits-row">
+            {#each streamMeta.structuredTags as tag (tag.label)}
+              <span
+                class="trait-pill"
+                class:hdr={tag.category === 'hdr'}
+                class:lang={tag.category === 'language'}
+                class:res={tag.category === 'resolution'}
+              >
+                {tag.label}
+              </span>
+            {/each}
+          </div>
+        {/if}
       </div>
-      <div class="field">
-        <span class="label">Status</span>
-        <Badge
-          text={cached ? 'CACHED' : 'DIRECT'}
-          variant={cached ? 'success' : 'source'}
-          size="sm"
-        />
+
+      <div class="route-summary">
+        <div class="route-item">
+          <span class="label">Source Route</span>
+          <strong class="value">
+            {resolvedProvider}{resolvedIndexer ? ` · ${resolvedIndexer}` : ''}
+          </strong>
+        </div>
+        <div class="route-item">
+          <span class="label">Engine Path</span>
+          <strong class="value">
+            {cached ? '1..16-Worker Segmented HTTPS' : 'Cloud Fetch → Direct HTTPS'}
+          </strong>
+        </div>
       </div>
-      <div class="field">
-        <span class="label">Via</span>
-        <span class="value">{provider}{indexer ? ` · ${indexer}` : ''}</span>
-      </div>
+
       {#if error}
         <div class="err-msg" role="alert">
-          <span class="material-icons">error</span>
-          {error}
+          <span class="material-icons" aria-hidden="true">error</span>
+          <span>{error}</span>
         </div>
       {/if}
+
       <div class="actions">
         <Button variant="ghost" size="md" onclick={close} disabled={submitting}>Cancel</Button>
         <Button
           size="md"
+          variant="primary"
           icon={submitting ? 'sync' : 'bolt'}
           loading={submitting}
           onclick={submit}
@@ -113,9 +208,9 @@
           {#if submitting}
             Queueing…
           {:else if cached}
-            Download (Cached)
+            Download Instant ({badgeCode ?? resolvedProvider})
           {:else}
-            Download via TorBox
+            Download via {resolvedProvider}
           {/if}
         </Button>
       </div>
@@ -124,8 +219,14 @@
 </Modal>
 
 <style>
+  .header-title-cluster {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
   .modal-icon {
-    color: var(--cui-accent);
+    color: var(--cui-secondary);
     font-size: 1.2rem;
   }
 
@@ -143,10 +244,13 @@
     cursor: pointer;
     display: flex;
     align-items: center;
+    padding: 0.25rem;
+    border-radius: var(--cui-radius-sm, 6px);
   }
 
   .close-btn:hover {
     color: var(--cui-text-primary);
+    background: var(--cui-surface-hover);
   }
 
   .confirm-body {
@@ -155,34 +259,120 @@
     gap: 0.75rem;
   }
 
-  .field {
+  .release-preview {
     display: flex;
-    gap: 1rem;
-    align-items: flex-start;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.75rem 0.85rem;
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-md);
+    background: var(--cui-surface-1);
+  }
+
+  .release-preview.is-cached {
+    border-color: color-mix(in srgb, var(--cui-secondary) 36%, var(--cui-glass-border));
+    background: color-mix(in srgb, var(--cui-secondary) 6%, var(--cui-surface-1));
+  }
+
+  .preview-badges {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .code-chip,
+  .size-chip {
+    padding: 0.16rem 0.48rem;
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-sm, 6px);
+    background: var(--cui-surface-0);
+    color: var(--cui-text-secondary);
+    font: 800 0.66rem/1.2 var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .code-chip.instant {
+    color: var(--cui-secondary);
+    border-color: color-mix(in srgb, var(--cui-secondary) 34%, var(--cui-glass-border));
+  }
+
+  .size-chip {
+    margin-left: auto;
+    color: var(--cui-primary);
+  }
+
+  .clean-filename {
+    margin: 0;
+    color: var(--cui-text-primary);
+    font-family: var(--cui-font-mono);
+    font-size: 0.76rem;
+    font-weight: 700;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+
+  .traits-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+
+  .trait-pill {
+    padding: 2px 7px;
+    border-radius: var(--cui-radius-sm, 6px);
+    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-surface-2);
+    color: var(--cui-text-primary);
+    font: 700 0.62rem/1.25 var(--cui-font-mono);
+  }
+
+  .trait-pill.res {
+    color: var(--cui-primary);
+    border-color: color-mix(in srgb, var(--cui-primary) 34%, var(--cui-glass-border));
+  }
+
+  .trait-pill.hdr {
+    color: var(--cui-gold);
+    border-color: color-mix(in srgb, var(--cui-gold) 36%, var(--cui-glass-border));
+  }
+
+  .trait-pill.lang {
+    color: var(--cui-secondary);
+    border-color: color-mix(in srgb, var(--cui-secondary) 36%, var(--cui-glass-border));
+  }
+
+  .route-summary {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+
+  .route-item {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.16rem;
+    padding: 0.5rem 0.65rem;
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-sm, 6px);
+    background: var(--cui-input-bg);
   }
 
   .label {
-    width: 70px;
-    flex-shrink: 0;
     font-family: var(--cui-font-mono);
-    font-size: 0.7rem;
-    font-weight: 700;
+    font-size: 0.6rem;
+    font-weight: 800;
     color: var(--cui-text-tertiary);
     text-transform: uppercase;
-    letter-spacing: 0.06em;
-    padding-top: 0.1rem;
+    letter-spacing: 0.08em;
   }
 
   .value {
-    flex: 1;
-    font-size: 0.82rem;
+    font-size: 0.78rem;
+    font-weight: 700;
     color: var(--cui-text-primary);
-    word-break: break-all;
-  }
-
-  .mono {
-    font-family: var(--cui-font-mono);
-    font-size: 0.72rem;
+    overflow-wrap: anywhere;
   }
 
   .err-msg {
@@ -203,7 +393,18 @@
 
   .actions {
     display: flex;
-    gap: 0.75rem;
+    justify-content: flex-end;
+    gap: 0.65rem;
     margin-top: 0.25rem;
+  }
+
+  @media (max-width: 480px) {
+    .route-summary {
+      grid-template-columns: 1fr;
+    }
+
+    .actions {
+      flex-direction: column-reverse;
+    }
   }
 </style>

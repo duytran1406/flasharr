@@ -7,28 +7,53 @@
 
   let { onPick }: Props = $props();
 
-  const options: { key: DownloadIntake; title: string; desc: string; icon: string }[] = [
+  const options: {
+    key: DownloadIntake;
+    title: string;
+    badge: string;
+    desc: string;
+    icon: string;
+    tone: 'fshare' | 'torbox';
+  }[] = [
     {
       key: 'fshare',
-      title: 'Fshare / Direct',
-      desc: 'Queue URL downloads in Flasharr.',
-      icon: 'cloud_download',
+      title: 'Fshare Folder / Direct',
+      badge: 'VIP HOST',
+      desc: 'Open dedicated Fshare folder & direct file intake with priority and filename controls.',
+      icon: 'folder_special',
+      tone: 'fshare',
     },
     {
       key: 'torbox',
-      title: 'TorBox',
-      desc: 'Queue TorBox refs or cached links in Flasharr.',
+      title: 'TorBox Cloud',
+      badge: 'DEBRID',
+      desc: 'Queue an existing TorBox cloud download reference ID or cached debrid link.',
       icon: 'bolt',
+      tone: 'torbox',
     },
   ];
 </script>
 
 <div class="chooser-grid">
   {#each options as option (option.key)}
-    <button type="button" class="chooser-card" onclick={() => onPick(option.key)}>
-      <span class="material-icons icon">{option.icon}</span>
+    <button
+      type="button"
+      class="chooser-card"
+      data-tone={option.tone}
+      onclick={() => onPick(option.key)}
+    >
+      <div class="card-top">
+        <span class="icon-wrap">
+          <span class="material-icons icon" aria-hidden="true">{option.icon}</span>
+        </span>
+        <span class="badge">{option.badge}</span>
+      </div>
       <span class="title">{option.title}</span>
       <span class="desc">{option.desc}</span>
+      <span class="launch-row">
+        <span>Open Intake</span>
+        <span class="material-icons arrow" aria-hidden="true">arrow_forward</span>
+      </span>
     </button>
   {/each}
 </div>
@@ -49,7 +74,7 @@
     padding: var(--cui-space-md);
     background: var(--cui-surface-hover);
     border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-md);
+    border-radius: var(--cui-radius-lg);
     color: var(--cui-text-primary);
     cursor: pointer;
     transition:
@@ -65,29 +90,103 @@
     transform: translateY(-1px);
   }
 
+  .chooser-card[data-tone='torbox']:hover {
+    border-color: color-mix(in srgb, var(--cui-secondary) 55%, transparent);
+    background: color-mix(in srgb, var(--cui-secondary) 7%, transparent);
+  }
+
   .chooser-card:focus-visible {
     border-color: var(--cui-glass-border-active);
     background: var(--cui-surface-focus);
     box-shadow: var(--cui-glow-primary);
   }
 
+  .card-top {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--cui-space-xs);
+  }
+
+  .icon-wrap {
+    width: 36px;
+    height: 36px;
+    border-radius: var(--cui-radius-md);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: color-mix(in srgb, var(--cui-primary) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 28%, transparent);
+  }
+
+  .chooser-card[data-tone='torbox'] .icon-wrap {
+    background: color-mix(in srgb, var(--cui-secondary) 12%, transparent);
+    border-color: color-mix(in srgb, var(--cui-secondary) 28%, transparent);
+  }
+
   .icon {
-    font-size: var(--cui-text-xl);
+    font-size: 1.2rem;
     color: var(--cui-primary);
+  }
+
+  .chooser-card[data-tone='torbox'] .icon {
+    color: var(--cui-secondary);
+  }
+
+  .badge {
+    font-family: var(--cui-font-mono);
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    padding: 0.18rem 0.45rem;
+    border-radius: var(--cui-radius-full);
+    color: var(--cui-primary);
+    background: color-mix(in srgb, var(--cui-primary) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 25%, transparent);
+  }
+
+  .chooser-card[data-tone='torbox'] .badge {
+    color: var(--cui-secondary);
+    background: color-mix(in srgb, var(--cui-secondary) 12%, transparent);
+    border-color: color-mix(in srgb, var(--cui-secondary) 25%, transparent);
   }
 
   .title {
     font-size: var(--cui-text-sm);
     font-weight: 800;
+    margin-top: 0.15rem;
   }
 
   .desc {
     font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
-    line-height: 1.4;
+    line-height: 1.45;
+    flex: 1;
   }
 
-  @media (max-width: 720px) {
+  .launch-row {
+    margin-top: 0.25rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-family: var(--cui-font-mono);
+    font-size: 0.68rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--cui-primary);
+  }
+
+  .chooser-card[data-tone='torbox'] .launch-row {
+    color: var(--cui-secondary);
+  }
+
+  .arrow {
+    font-size: 0.95rem;
+  }
+
+  @media (max-width: 560px) {
     .chooser-grid {
       grid-template-columns: 1fr;
     }

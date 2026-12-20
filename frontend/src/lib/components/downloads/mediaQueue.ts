@@ -152,7 +152,7 @@ export function mediaQueueKey(item: MediaQueueItem): string {
 // Source
 // ============================================================================
 
-/** Normalised source: flasharr-http → fshare. */
+/** Normalised source: flasharr-http → fshare, torbox/debrid_item → debrid. */
 export function queueItemSource(
   item: Pick<MediaQueueItem, 'download_source' | 'external_provider' | 'host'>,
 ): QueueSource {
@@ -162,7 +162,9 @@ export function queueItemSource(
     item.host ||
     'unknown'
   ).toLowerCase();
-  return raw === 'flasharr-http' ? 'fshare' : raw;
+  if (raw === 'flasharr-http') return 'fshare';
+  if (raw === 'torbox' || raw === 'debrid_item') return 'debrid';
+  return raw;
 }
 
 /**
@@ -352,7 +354,7 @@ export function queueStatusLabel(item: MediaQueueItem): QueueStatusLabel {
  * `created_at`, then id (descending).
  */
 export function pickCurrentQueueItem(items: MediaQueueItem[]): MediaQueueItem {
-  return [...items].sort(
+  return items.toSorted(
     (a, b) =>
       +(b.is_current === true) - +(a.is_current === true) ||
       (Date.parse(b.created_at || '') || 0) - (Date.parse(a.created_at || '') || 0) ||
@@ -375,7 +377,8 @@ export function filterMediaQueueGroups(
       (item) =>
         (!query ||
           `${group.title} ${item.filename || ''} ${item.id}`.toLowerCase().includes(query)) &&
-        (filter.source === 'all' || queueItemSource(item) === filter.source) &&
+        (filter.source === 'all' ||
+          queueItemSource(item) === (filter.source === 'torbox' ? 'debrid' : filter.source)) &&
         (filter.status === 'all' ||
           queueStatusLabel(item).toLowerCase() === filter.status.toLowerCase()) &&
         (filter.mediaType === 'all' || group.mediaType === filter.mediaType),

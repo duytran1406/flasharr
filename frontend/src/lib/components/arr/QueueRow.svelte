@@ -1,96 +1,241 @@
 <!-- Lucian UX/UI Prompt #083 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#083 -->
 <script lang="ts">
-  import { Badge, Button, type BadgeVariant } from '@media-set/core-ui';
+  /**
+   * Compact Sonarr/Radarr Activity Queue Row (`QueueRow.svelte`).
+   * Keeps table rows tight and scannable while routing verbose stage notes and
+   * removal confirmation through `@media-set/core-ui` `<Modal>` dialogs.
+   */
+  import { Badge, Button } from '@media-set/core-ui';
   import type { QueueItemDto } from '$lib/api/generated/QueueItemDto';
+  import {
+    buildMediaMonogram,
+    extractReleaseTraits,
+    formatArrMediaKind,
+    formatQueueBytes,
+    formatQueueEta,
+    humanizeQueueStage,
+  } from './arrOpsHelpers';
 
   interface Props {
     item: QueueItemDto;
-    onRemove: (id: number) => void;
-    onGrab: (id: number) => void;
+    onRemove: (id: number, library: string) => void;
+    onGrab: (id: number, library: string) => void;
+    onInspect?: (item: QueueItemDto) => void;
+    onRequestRemove?: (item: QueueItemDto) => void;
   }
 
-  let { item, onRemove, onGrab }: Props = $props();
+  let { item, onRemove, onGrab, onInspect, onRequestRemove }: Props = $props();
 
-  const etaText = $derived(item.eta < 0 ? '-' : `${Math.round(item.eta)}s`);
-  const isMovie = $derived(item.library.trim().toLowerCase() === 'radarr');
   const clampedPct = $derived(
     Number.isFinite(item.progress) ? Math.max(0, Math.min(100, item.progress)) : 0,
   );
-  const statusLower = $derived(item.status.trim().toLowerCase());
-  const isTerminal = $derived(['completed', 'failed', 'cancelled', 'paused'].includes(statusLower));
-  const isDone = $derived(statusLower === 'completed' || clampedPct >= 100);
-  const isDeterminate = $derived(clampedPct > 0 || isTerminal);
-
-  const stageVariant = $derived.by<BadgeVariant>(() => {
-    if (statusLower === 'failed' || statusLower === 'cancelled') return 'danger';
-    if (isDone) return 'success';
-    if (statusLower === 'paused') return 'grey';
-    if (statusLower === 'held' || statusLower === 'waiting') return 'warning';
-    return 'primary';
-  });
+  const kindMeta = $derived(formatArrMediaKind(item.library));
+  const stage = $derived(humanizeQueueStage(item.status, clampedPct));
+  const monogram = $derived(buildMediaMonogram(item.title));
+  const traits = $derived(extractReleaseTraits(item.title).slice(0, 3));
+  const isDeterminate = $derived(clampedPct > 0 || stage.isTerminal);
+  const etaLabel = $derived(formatQueueEta(item.eta, item.status));
+  const remainingLabel = $derived(
+    item.size_left <= 0 ? 'Complete' : `${formatQueueBytes(item.size_left)} left`,
+  );
 </script>
 
 <tr>
-  <td class="title" title={item.title}>{item.title}</td>
-  <td>
-    <Badge variant={isMovie ? 'success' : 'primary'} size="xs">{item.library}</Badge>
+  <td class="cell-title">
+    <div class="media-lead">
+      <div class="monogram-box" class:is-movie={kindMeta.kind === 'movie'} aria-hidden="true">
+        {monogram}
+      </div>
+
+      <div class="title-stack">
+        <span class="release-title" title={item.title}>{item.title}</span>
+        {#if traits.length > 0}
+          <div class="meta-line">
+            {#each traits as trait (trait)}
+              <span class="trait-chip">{trait}</span>
+            {/each}
+          </div>
+        {/if}
+      </div>
+    </div>
   </td>
+
   <td>
-    <Badge variant={stageVariant} size="xs">
-      <span class="u083-stage-dot" class:is-live={!isTerminal} aria-hidden="true"></span>
-      <span>{item.status}</span>
+    <Badge variant={kindMeta.badgeVariant} size="xs">
+      <span class="material-icons badge-icon" aria-hidden="true">{kindMeta.icon}</span>
+      <span>{kindMeta.label}</span>
     </Badge>
   </td>
-  <td class="progress-cell">
-    <div
-      class="progress u083-trk"
-      class:is-det={isDeterminate}
-      class:is-done={isDone}
-      role="progressbar"
-      aria-label={`${item.title} progress`}
-      aria-valuenow={isDeterminate ? Math.round(clampedPct) : undefined}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      style:--p={clampedPct / 100}
-    >
-      <span class="u083-seg a" aria-hidden="true"></span>
-      <span class="u083-seg b" aria-hidden="true"></span>
-      <span class="u083-fill" aria-hidden="true"></span>
-    </div>
-    <span class="pct">{isDeterminate ? `${Math.round(clampedPct)}%` : 'QUEUED'}</span>
+
+  <td>
+    <Badge variant={stage.variant} size="xs" title={stage.detail}>
+      <span class="u083-stage-dot" class:is-live={stage.isLive} aria-hidden="true"></span>
+      <span>{stage.label}</span>
+    </Badge>
   </td>
-  <td class="eta">{etaText}</td>
-  <td class="actions">
-    <Button
-      variant="primary"
-      size="sm"
-      icon="download"
-      onclick={() => onGrab(item.id)}
-      title="Grab"
-    >
-      Grab
-    </Button>
-    <Button
-      variant="danger"
-      size="sm"
-      icon="close"
-      onclick={() => onRemove(item.id)}
-      title="Remove"
-    >
-      Remove
-    </Button>
+
+  <td class="cell-progress">
+    <div class="progress-wrap">
+      <div
+        class="progress u083-trk"
+        class:is-det={isDeterminate}
+        class:is-done={stage.isDone}
+        role="progressbar"
+        aria-label={`${item.title} progress`}
+        aria-valuenow={isDeterminate ? Math.round(clampedPct) : undefined}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        style:--p={clampedPct / 100}
+      >
+        <span class="u083-seg a" aria-hidden="true"></span>
+        <span class="u083-seg b" aria-hidden="true"></span>
+        <span class="u083-fill" aria-hidden="true"></span>
+      </div>
+      <span class="pct">
+        {isDeterminate
+          ? `${clampedPct.toFixed(clampedPct > 0 && clampedPct < 100 ? 1 : 0)}%`
+          : 'QUEUED'}
+      </span>
+    </div>
+  </td>
+
+  <td class="cell-mono">
+    {#if item.size > 0}
+      <span class="size-total">{formatQueueBytes(item.size)}</span>
+      <span class="size-sub" class:is-done={item.size_left <= 0}>{remainingLabel}</span>
+    {:else}
+      <span class="muted-val">Pending</span>
+    {/if}
+  </td>
+
+  <td class="cell-mono">
+    <span class="eta" class:is-hold={stage.isHeld}>{etaLabel}</span>
+  </td>
+
+  <td class="cell-actions">
+    <div class="actions">
+      {#if stage.isHeld}
+        <Button
+          variant="primary"
+          size="sm"
+          icon="bolt"
+          onclick={() => onGrab(item.id, item.library)}
+          title="Bypass delay hold and start downloading immediately"
+        >
+          Grab Now
+        </Button>
+      {/if}
+      {#if onInspect}
+        <button
+          type="button"
+          class="icon-btn"
+          aria-label={`Inspect ${item.title}`}
+          title="Inspect transfer details"
+          onclick={() => onInspect(item)}
+        >
+          <span class="material-icons" aria-hidden="true">info_outline</span>
+        </button>
+      {/if}
+      <button
+        type="button"
+        class="icon-btn danger"
+        aria-label={`Remove ${item.title} from queue`}
+        title="Remove from queue"
+        onclick={() => {
+          if (onRequestRemove) onRequestRemove(item);
+          else onRemove(item.id, item.library);
+        }}
+      >
+        <span class="material-icons" aria-hidden="true">close</span>
+      </button>
+    </div>
   </td>
 </tr>
 
 <style>
-  .title {
-    max-width: 22rem;
+  td {
+    padding: 0.55rem var(--cui-space-md);
+    text-align: left;
+    border-bottom: 1px solid var(--cui-glass-border);
+    vertical-align: middle;
+  }
+
+  tr {
+    transition: background var(--cui-duration-fast) var(--cui-ease-standard);
+  }
+
+  tr:hover {
+    background: var(--cui-surface-hover);
+  }
+
+  .cell-title {
+    max-width: 26rem;
+  }
+
+  .media-lead {
+    display: flex;
+    align-items: center;
+    gap: var(--cui-space-xs);
+    min-width: 0;
+  }
+
+  .monogram-box {
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    border-radius: var(--cui-radius-sm);
+    border: 1px solid var(--cui-glass-border);
+    background: color-mix(in srgb, var(--cui-primary) 12%, var(--cui-surface-2));
+    font-family: var(--cui-font-mono);
+    font-size: 0.66rem;
+    font-weight: 800;
+    color: var(--cui-primary);
+  }
+
+  .monogram-box.is-movie {
+    background: color-mix(in srgb, var(--cui-secondary) 12%, var(--cui-surface-2));
+    color: var(--cui-secondary);
+  }
+
+  .title-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .release-title {
+    font-weight: 600;
+    color: var(--cui-text-primary);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    color: var(--cui-text-primary);
-    font-weight: 500;
   }
+
+  .meta-line {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .trait-chip {
+    padding: 1px 5px;
+    border-radius: var(--cui-radius-sm);
+    background: var(--cui-input-bg-heavy);
+    border: 1px solid var(--cui-glass-border);
+    font-family: var(--cui-font-mono);
+    font-size: 0.63rem;
+    color: var(--cui-text-secondary);
+  }
+
+  .badge-icon {
+    font-size: 0.85rem;
+    margin-inline-end: 3px;
+  }
+
   .u083-stage-dot {
     width: 6px;
     height: 6px;
@@ -98,28 +243,38 @@
     background: currentColor;
     flex: none;
   }
+
   .u083-stage-dot.is-live {
     animation: u083-blink 1.2s ease-in-out infinite;
   }
+
   @keyframes u083-blink {
     50% {
       opacity: 0.3;
     }
   }
-  .progress-cell {
+
+  .cell-progress {
     white-space: nowrap;
   }
+
+  .progress-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--cui-space-xs);
+  }
+
   .progress {
     position: relative;
     display: inline-block;
-    width: 5.5rem;
-    height: 7px;
-    vertical-align: middle;
+    width: 6rem;
+    height: 8px;
     border-radius: var(--cui-radius-sm);
     border: 1px solid var(--cui-glass-border);
     background: var(--cui-input-bg-heavy);
     overflow: hidden;
   }
+
   .u083-seg {
     position: absolute;
     top: 0;
@@ -127,12 +282,15 @@
     background: var(--cui-primary);
     transition: opacity var(--cui-duration-slow) var(--cui-ease-emphasized);
   }
+
   .u083-seg.a {
     animation: u083-a 1.6s cubic-bezier(0.65, 0.05, 0.35, 1) infinite;
   }
+
   .u083-seg.b {
     animation: u083-b 1.6s cubic-bezier(0.25, 0.6, 0.4, 1) 0.55s infinite;
   }
+
   @keyframes u083-a {
     0% {
       left: -35%;
@@ -144,6 +302,7 @@
       right: -90%;
     }
   }
+
   @keyframes u083-b {
     0% {
       left: -200%;
@@ -155,6 +314,7 @@
       right: -8%;
     }
   }
+
   .u083-fill {
     position: absolute;
     left: 0;
@@ -170,16 +330,20 @@
       opacity 0.3s var(--cui-ease-emphasized),
       background 0.4s var(--cui-ease-emphasized);
   }
+
   .u083-trk.is-det .u083-seg {
     opacity: 0;
     animation-play-state: paused;
   }
+
   .u083-trk.is-det .u083-fill {
     opacity: 1;
   }
+
   .u083-trk.is-done .u083-fill {
     background: var(--cui-secondary);
   }
+
   @media (prefers-reduced-motion: reduce) {
     .u083-stage-dot.is-live,
     .u083-seg.a,
@@ -194,20 +358,82 @@
       display: none;
     }
   }
+
+  .cell-mono {
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .size-total {
+    display: block;
+    color: var(--cui-text-primary);
+    font-weight: 600;
+  }
+
+  .size-sub,
+  .muted-val {
+    display: block;
+    color: var(--cui-text-tertiary);
+    font-size: 0.68rem;
+  }
+
+  .size-sub.is-done {
+    color: var(--cui-secondary);
+  }
+
   .pct,
   .eta {
     font-family: var(--cui-font-mono);
     font-size: var(--cui-text-xs);
     font-variant-numeric: tabular-nums;
     color: var(--cui-text-secondary);
+  }
+
+  .eta.is-hold {
+    color: var(--cui-gold);
+    font-weight: 600;
+  }
+
+  .cell-actions {
+    text-align: end;
     white-space: nowrap;
   }
-  .pct {
-    margin-left: var(--cui-space-xs);
-  }
+
   .actions {
-    display: flex;
+    display: inline-flex;
+    align-items: center;
     justify-content: flex-end;
-    gap: var(--cui-space-xs);
+    gap: 6px;
+  }
+
+  .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+    padding: 0;
+    border-radius: var(--cui-radius-sm);
+    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-input-bg);
+    color: var(--cui-text-secondary);
+    cursor: pointer;
+  }
+
+  .icon-btn:hover {
+    color: var(--cui-primary);
+    border-color: var(--cui-glass-border-active);
+  }
+
+  .icon-btn.danger:hover {
+    color: var(--cui-danger);
+    border-color: color-mix(in srgb, var(--cui-danger) 45%, var(--cui-glass-border));
+  }
+
+  .icon-btn .material-icons {
+    font-size: 1rem;
   }
 </style>

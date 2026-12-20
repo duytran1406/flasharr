@@ -3,9 +3,14 @@ export interface SmartSearchData {
   tmdbId: string;
   /** Canonical TV identity when known. */
   tvdbId?: string;
+  /** Canonical IMDb identity (`tt...`) when already loaded on the detail page. */
+  imdbId?: string;
   type: 'movie' | 'tv';
   title: string;
   year?: string | number;
+  /** TMDB collection identity when launched from `/collection/[id]` or `/movie/[id]`. */
+  collectionId?: number;
+  collectionName?: string;
   season?: number;
   episode?: number;
 }

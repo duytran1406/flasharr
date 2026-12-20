@@ -13,10 +13,14 @@
     getBatchStatus,
     getStateColor,
     isActiveState,
+    isDebridTask,
     isTorrentTask,
+    normalizeSource,
+    taskSource,
     type BatchDeleteTarget,
     type BatchGroup,
   } from './downloadsHelpers';
+  import { formatSeasonLabel, parseMovieFromName, parseTvFromName } from './batchHierarchy';
 
   type BatchAction = 'pause' | 'resume' | 'retry' | 'redownload' | 'delete';
 
@@ -31,7 +35,7 @@
     onHideBatchDetails: () => void;
     onConfirmDelete: () => void;
     onConfirmBatchDelete: () => void;
-    onBatchAction: (action: BatchAction, batchId: string) => void;
+    onBatchAction: (action: BatchAction, group: BatchGroup) => void;
     onCopySafeSource: (task: DownloadTask) => void;
   }
 
@@ -49,6 +53,55 @@
     onBatchAction,
     onCopySafeSource,
   }: Props = $props();
+
+  function formatTaskHierarchyBreadcrumb(task: DownloadTask): string | null {
+    const tv = parseTvFromName(task.filename);
+    const isTv =
+      task.media_kind === 'series' ||
+      task.media_type === 'tv' ||
+      (task.tvdb_id != null && task.tvdb_id > 0) ||
+      task.target?.kind === 'episode' ||
+      task.target?.kind === 'season' ||
+      Boolean(tv?.isTv);
+    if (isTv) {
+      const series = task.tmdb_title || task.batch_name || tv?.seriesTitle;
+      const season =
+        task.target?.kind === 'episode' || task.target?.kind === 'season'
+          ? task.target.season
+          : (task.tmdb_season ?? tv?.season);
+      const episode =
+        task.target?.kind === 'episode' ? task.target.episode : (task.tmdb_episode ?? tv?.episode);
+      const crumbs = [series].filter(Boolean) as string[];
+      if (season != null) crumbs.push(formatSeasonLabel(season));
+      if (season != null && episode != null) {
+        crumbs.push(`S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}`);
+      }
+      return crumbs.length >= 2 ? crumbs.join(' › ') : (crumbs[0] ?? null);
+    }
+
+    const collection =
+      task.collection_name ||
+      (task.batch_id?.startsWith('media:collection') ? task.batch_name : null);
+    const movie = parseMovieFromName(task.filename, task.tmdb_title, task.tmdb_year);
+    if (collection) {
+      return `${collection} › ${movie.displayLabel}`;
+    }
+    if (movie.isMovieLike && movie.displayLabel !== task.filename) {
+      return movie.displayLabel;
+    }
+    return null;
+  }
+
+  function formatSourceBadgeText(source: string, provider: string): string {
+    const norm = normalizeSource(source);
+    if (norm === 'mixed') return 'MIXED SOURCES';
+    if (norm === 'debrid') return `DEBRID · ${provider.toUpperCase()}`;
+    if (norm === 'torrent') return 'TORRENT · EMBEDDED BT';
+    if (norm === 'fshare' || provider.toLowerCase().includes('fshare')) {
+      return 'FSHARE VIP · HTTPS';
+    }
+    return `${provider.toUpperCase()} · HTTPS`;
+  }
 </script>
 
 <!-- Delete Confirmation Modal -->
@@ -167,6 +220,14 @@
   {#snippet header()}
     <div class="detail-header-main">
       {#if detailsTask}
+        {@const headerSource = taskSource(detailsTask)}
+        {@const headerProvider =
+          detailsTask.external_provider ||
+          (headerSource === 'debrid'
+            ? 'Debrid'
+            : headerSource === 'torrent'
+              ? 'Embedded BitTorrent'
+              : 'Fshare')}
         <!-- Left: big fingerprint icon, UUID overlaid at bottom -->
         <button
           class="id-badge-pill"
@@ -179,14 +240,29 @@
           <span class="material-icons id-big-icon">fingerprint</span>
           <span class="id-overlay-text">{detailsTask.id.substring(0, 8)}</span>
         </button>
-        <!-- Right: filename row + quality badge stacked -->
+        <!-- Right: filename row + source & quality badges -->
         <div class="detail-name-block">
-          <h3 class="filename-title" title={detailsTask.filename}>{detailsTask.filename}</h3>
-          {#if detailsTask.quality}
-            <Badge variant="purple" size="md" class="mt-[4px]" title={detailsTask.quality}
-              >{detailsTask.quality}</Badge
-            >
+          {#if formatTaskHierarchyBreadcrumb(detailsTask)}
+            <div class="detail-hierarchy-crumb">{formatTaskHierarchyBreadcrumb(detailsTask)}</div>
           {/if}
+          <h3 class="filename-title" title={detailsTask.filename}>{detailsTask.filename}</h3>
+          <div class="detail-badge-row">
+            <Badge
+              variant={headerSource === 'debrid'
+                ? 'success'
+                : headerSource === 'torrent'
+                  ? 'info'
+                  : 'primary'}
+              size="sm"
+            >
+              {formatSourceBadgeText(headerSource, headerProvider)}
+            </Badge>
+            {#if detailsTask.quality}
+              <Badge variant="purple" size="sm" title={detailsTask.quality}
+                >{detailsTask.quality}</Badge
+              >
+            {/if}
+          </div>
         </div>
       {/if}
     </div>
@@ -197,6 +273,23 @@
 
   {#if detailsTask}
     {@const torrent = isTorrentTask(detailsTask)}
+    {@const debrid = isDebridTask(detailsTask)}
+    {@const btih = detailsTask.info_hash || detailsTask.external_id || null}
+    {@const providerName =
+      detailsTask.external_provider ||
+      (debrid ? 'Debrid' : torrent ? 'Embedded BitTorrent' : 'Fshare')}
+    {@const stepTotal = detailsTask.step_total ?? 1}
+    {@const stepIndex = detailsTask.step_index ?? 0}
+    {@const planSummary =
+      debrid && stepTotal > 1
+        ? `Step ${stepIndex + 1}/${stepTotal} · ${providerName} HTTPS (BT fallback)`
+        : debrid
+          ? `${providerName} · Multi-Segment HTTPS`
+          : torrent && stepIndex > 0
+            ? `Step ${stepIndex + 1}/${stepTotal} · BitTorrent Fallback`
+            : torrent
+              ? 'Native BitTorrent Swarm'
+              : `${providerName} · Multi-Segment HTTPS`}
     <!-- Main Progress & State -->
     <div class="details-hero-section">
       <div class="hero-stats">
@@ -208,14 +301,12 @@
         </div>
         <div class="stat-block">
           <span class="label">PROGRESS</span><span class="value progress-text"
-            >{Math.round(detailsTask.progress)}%</span
+            >{detailsTask.progress.toFixed(1)}%</span
           >
         </div>
         <div class="stat-block">
           <span class="label">SPEED</span><span class="value speed-text"
-            >{isActiveState(detailsTask.state)
-              ? formatSpeed(detailsTask.speed || 0)
-              : '0 B/s'}</span
+            >{isActiveState(detailsTask.state) ? formatSpeed(detailsTask.speed || 0) : '--'}</span
           >
         </div>
       </div>
@@ -229,7 +320,7 @@
         </div>
         <div class="progress-meta">
           <span>{formatBytes(detailsTask.downloaded || 0)}</span><span>OF</span><span
-            >{formatBytes(detailsTask.size)}</span
+            >{detailsTask.size > 0 ? formatBytes(detailsTask.size) : 'Pending size'}</span
           >
         </div>
       </div>
@@ -238,30 +329,17 @@
     <div class="details-grid-premium">
       <!-- Technical Details Section -->
       <div class="details-section">
-        <div class="section-label">TECHNICAL LOGS</div>
+        <div class="section-label">TRANSFER OVERVIEW</div>
 
         <div class="data-row-premium">
           <div class="data-item">
             <span class="material-icons">calendar_today</span>
             <div class="item-content">
-              <span class="l">Created At</span><span class="v"
+              <span class="l">Added</span><span class="v"
                 >{formatAddedDate(detailsTask.created_at)}</span
               >
             </div>
           </div>
-          {#if detailsTask.started_at}
-            <div class="data-item">
-              <span class="material-icons">play_circle</span>
-              <div class="item-content">
-                <span class="l">Started At</span><span class="v"
-                  >{formatAddedDate(detailsTask.started_at)}</span
-                >
-              </div>
-            </div>
-          {/if}
-        </div>
-
-        <div class="data-row-premium">
           <div class="data-item">
             <span class="material-icons">timer</span>
             <div class="item-content">
@@ -278,68 +356,122 @@
               </span>
             </div>
           </div>
+        </div>
+
+        <div class="data-row-premium">
           <div class="data-item">
             <span class="material-icons">category</span>
             <div class="item-content">
-              <span class="l">Data Category</span><span class="v" style="text-transform:uppercase;"
+              <span class="l">Category</span><span class="v"
                 >{detailsTask.category || 'General'}</span
               >
+            </div>
+          </div>
+          <div class="data-item">
+            <span class="material-icons">alt_route</span>
+            <div class="item-content">
+              <span class="l">Execution Plan</span><span class="v">{planSummary}</span>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- Links Section -->
+      <!-- Source & Transport Section -->
       <div class="details-section">
-        <div class="section-label">ACCESS NODES</div>
+        <div class="section-label">SOURCE &amp; TRANSPORT</div>
 
         <div class="link-item-premium">
           <div class="link-info">
-            <span class="material-icons link-icon">link</span>
+            <span class="material-icons link-icon"
+              >{debrid ? 'bolt' : torrent ? 'hub' : 'cloud_done'}</span
+            >
             <div class="link-text">
-              <span class="l">{torrent ? 'Torrent Hash' : 'Premium Decoded URL'}</span><span
-                class="v"
-                >{torrent
-                  ? detailsTask.external_id || 'Resolving...'
-                  : detailsTask.url || 'Resolving...'}</span
-              >
+              <span class="l"
+                >{debrid ? 'Debrid Service' : torrent ? 'Torrent Engine' : 'Host Resolver'}</span
+              ><span class="v">
+                {#if debrid}
+                  {providerName} · Cached Direct HTTPS (1–16 segments)
+                {:else if torrent}
+                  {providerName} · Peer Swarm (DHT &amp; Trackers)
+                {:else}
+                  {providerName} · Direct Segmented HTTPS
+                {/if}
+              </span>
             </div>
           </div>
-          <button
-            class="copy-tiny"
-            aria-label="Copy source"
-            onclick={() => onCopySafeSource(detailsTask)}
-          >
-            <span class="material-icons">content_copy</span>
-          </button>
         </div>
 
         <div class="link-item-premium">
           <div class="link-info">
-            <span class="material-icons link-icon">cloud</span>
+            <span class="material-icons link-icon">{debrid || torrent ? 'tag' : 'link'}</span>
             <div class="link-text">
-              <span class="l">{torrent ? 'Torrent Provider' : 'Fshare Source Link'}</span><span
-                class="v"
-                >{torrent
-                  ? detailsTask.external_provider || 'Torrent'
-                  : detailsTask.original_url}</span
-              >
+              <span class="l"
+                >{debrid || torrent ? 'Info Hash (BTIH)' : 'Source Host (Redacted)'}</span
+              ><span class="v" title={btih || detailsTask.original_url || detailsTask.url || ''}>
+                {#if debrid}
+                  {btih || 'Direct Debrid Cloud Item'}
+                {:else if torrent}
+                  {btih ||
+                    (detailsTask.state === 'QUEUED' ||
+                    detailsTask.state === 'STARTING' ||
+                    detailsTask.state === 'DOWNLOADING'
+                      ? 'Fetching .torrent metadata…'
+                      : 'Not embedded in .torrent URL')}
+                {:else}
+                  {detailsTask.original_url || detailsTask.url || 'Resolved server-side'}
+                {/if}
+              </span>
             </div>
           </div>
-          <button
-            class="copy-tiny"
-            aria-label="Copy source link"
-            onclick={() => onCopySafeSource(detailsTask)}
-          >
-            <span class="material-icons">content_copy</span>
-          </button>
+          {#if btih || (!debrid && !torrent && (detailsTask.original_url || detailsTask.url))}
+            <button
+              class="copy-tiny"
+              aria-label={btih ? 'Copy info hash' : 'Copy source host'}
+              title={btih ? 'Copy info hash' : 'Copy source host'}
+              onclick={() => onCopySafeSource(detailsTask)}
+            >
+              <span class="material-icons">content_copy</span>
+            </button>
+          {/if}
         </div>
+
+        {#if detailsTask.destination}
+          <div class="link-item-premium">
+            <div class="link-info">
+              <span class="material-icons link-icon">folder_open</span>
+              <div class="link-text">
+                <span class="l">Placed Library Path</span><span
+                  class="v"
+                  title={detailsTask.destination}>{detailsTask.destination}</span
+                >
+              </div>
+            </div>
+            <button
+              class="copy-tiny"
+              aria-label="Copy placed path"
+              title="Copy placed path"
+              onclick={() =>
+                copyToClipboard(detailsTask.destination ?? '').then((ok) =>
+                  ok ? toasts.success('Path copied') : toasts.error('Failed to copy path'),
+                )}
+            >
+              <span class="material-icons">content_copy</span>
+            </button>
+          </div>
+        {/if}
+
+        {#if detailsTask.fallback_reason}
+          <div class="fallback-note">
+            <span class="material-icons" aria-hidden="true">info_outline</span>
+            <span>Previous step fallback: {detailsTask.fallback_reason}</span>
+          </div>
+        {/if}
       </div>
 
       <!-- Error Handling -->
       {#if detailsTask.error_message}
         <div class="details-section error">
-          <div class="section-label danger">INCIDENT REPORT</div>
+          <div class="section-label danger">LAST ERROR</div>
           <div class="error-box-premium">
             <span class="material-icons">error_outline</span>
             <p>{detailsTask.error_message}</p>
@@ -349,7 +481,7 @@
     </div>
 
     <div class="details-footer-premium">
-      <Button variant="ghost" size="md" onclick={onHideTaskDetails}>Close Terminal</Button>
+      <Button variant="ghost" size="md" onclick={onHideTaskDetails}>Close</Button>
     </div>
   {/if}
 </Modal>
@@ -380,6 +512,27 @@
         <!-- Right: batch name stacked -->
         <div class="detail-name-block">
           <h3 class="filename-title" title={detailsBatch.batchName}>{detailsBatch.batchName}</h3>
+          <div class="detail-badge-row">
+            {#if detailsBatch.hierarchyKind}
+              <Badge variant="purple" size="sm">{detailsBatch.hierarchyKind.toUpperCase()}</Badge>
+            {/if}
+            <Badge
+              variant={normalizeSource(detailsBatch.source) === 'debrid'
+                ? 'success'
+                : normalizeSource(detailsBatch.source) === 'torrent'
+                  ? 'info'
+                  : 'primary'}
+              size="sm"
+            >
+              {formatSourceBadgeText(
+                detailsBatch.source,
+                normalizeSource(detailsBatch.source) === 'debrid' ? 'TorBox' : 'Fshare',
+              )}
+            </Badge>
+            {#if detailsBatch.itemSummaryLabel}
+              <span class="batch-detail-summary">{detailsBatch.itemSummaryLabel}</span>
+            {/if}
+          </div>
         </div>
       {/if}
     </div>
@@ -403,11 +556,9 @@
             class="value state-text"
             style="color:{batchStatus.color};"
           >
-            {detailsBatch.completedCount === detailsBatch.totalItems
-              ? 'All Done'
-              : detailsBatch.activeCount > 0
-                ? `Mixed (${detailsBatch.completedCount}/${detailsBatch.totalItems})`
-                : `Paused (${detailsBatch.completedCount}/${detailsBatch.totalItems})`}
+            {detailsBatch.completedCount === detailsBatch.totalItems && detailsBatch.totalItems > 0
+              ? 'COMPLETED'
+              : `${batchStatus.state} (${detailsBatch.completedCount}/${detailsBatch.totalItems})`}
           </span>
         </div>
         <div class="stat-block">
@@ -507,7 +658,12 @@
             <span class="stat-label-compact"
               ><span class="material-icons stat-icon">timer</span> Est. Complete:</span
             ><span class="stat-value-compact">
-              {estimatedTime > 0 ? formatETA(estimatedTime) : '~15 minutes'}
+              {detailsBatch.completedCount === detailsBatch.totalItems &&
+              detailsBatch.totalItems > 0
+                ? 'Completed'
+                : estimatedTime > 0
+                  ? formatETA(estimatedTime)
+                  : '--'}
             </span>
           </div>
         </div>
@@ -518,27 +674,27 @@
     <div class="details-footer-premium batch-actions-footer">
       <div class="batch-action-buttons">
         <Button
-          size="md"
+          size="sm"
           icon="play_arrow"
-          onclick={() => onBatchAction('resume', detailsBatch.batchId)}
+          onclick={() => onBatchAction('resume', detailsBatch)}
           disabled={detailsBatch.pausedCount === 0 && detailsBatch.queuedCount === 0}
           >Resume All</Button
         >
         <Button
-          size="md"
+          size="sm"
           icon="pause"
-          onclick={() => onBatchAction('pause', detailsBatch.batchId)}
+          onclick={() => onBatchAction('pause', detailsBatch)}
           disabled={detailsBatch.activeCount === 0}>Pause All</Button
         >
         <Button
           variant="danger"
-          size="md"
+          size="sm"
           icon="refresh"
-          onclick={() => onBatchAction('retry', detailsBatch.batchId)}
+          onclick={() => onBatchAction('retry', detailsBatch)}
           disabled={detailsBatch.failedCount === 0}>Retry Failed</Button
         >
       </div>
-      <Button variant="ghost" size="md" onclick={onHideBatchDetails}>Close</Button>
+      <Button variant="ghost" size="sm" onclick={onHideBatchDetails}>Close</Button>
     </div>
   {/if}
 </Modal>
@@ -697,7 +853,46 @@
     display: flex;
     flex-direction: column;
     justify-content: center;
-    gap: 0.3rem;
+    gap: 0.35rem;
+  }
+  .detail-badge-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  .detail-hierarchy-crumb {
+    font-family: var(--cui-font-mono);
+    font-size: 0.65rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    color: var(--cui-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .batch-detail-summary {
+    font-family: var(--cui-font-mono);
+    font-size: 0.66rem;
+    font-weight: 600;
+    color: var(--cui-text-tertiary);
+  }
+  .fallback-note {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.65rem 0.85rem;
+    border-radius: var(--cui-radius-md);
+    border: 1px solid color-mix(in srgb, var(--cui-gold) 30%, var(--cui-glass-border));
+    background: color-mix(in srgb, var(--cui-gold) 8%, transparent);
+    color: var(--cui-text-secondary);
+    font-size: 0.76rem;
+    line-height: 1.4;
+  }
+  .fallback-note .material-icons {
+    font-size: 1rem;
+    color: var(--cui-gold);
+    flex-shrink: 0;
   }
   .filename-title {
     margin: 0;
@@ -917,7 +1112,7 @@
     line-height: 1.5;
   }
   .details-footer-premium {
-    padding: 1.5rem 2rem;
+    padding: 1.25rem 1.5rem;
     border-top: 1px solid var(--cui-glass-border);
     display: flex;
     justify-content: flex-end;
@@ -959,13 +1154,18 @@
   }
   .batch-actions-footer {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
-    gap: 1rem;
+    gap: 0.75rem;
+  }
+  .batch-actions-footer :global(button) {
+    flex-shrink: 0;
   }
   .batch-action-buttons {
     display: flex;
-    gap: 0.75rem;
+    flex-wrap: wrap;
+    gap: 0.5rem;
   }
   @media (max-width: 767px) {
     .details-hero-section {

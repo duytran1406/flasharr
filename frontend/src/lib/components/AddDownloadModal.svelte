@@ -1,6 +1,6 @@
 <!--
-  Root-layout entry point for "Add Download" (Ctrl+N). Since the 2026 intake redesign it only
-  forwards to the source chooser in add-download/AddDownloadEntryModal.svelte.
+  Root-layout entry point for "Add Download" (Ctrl+N). Forwards to the unified
+  multi-source intake modal in add-download/AddDownloadEntryModal.svelte.
 -->
 <script lang="ts">
   import AddDownloadEntryModal from './add-download/AddDownloadEntryModal.svelte';

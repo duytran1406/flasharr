@@ -111,6 +111,7 @@
   }
 
   function formatEpCode(s: number, e: number): string {
+    if (s <= 0 && e <= 0) return 'MOVIE';
     return `S${String(s).padStart(2, '0')}E${String(e).padStart(2, '0')}`;
   }
 

@@ -91,6 +91,8 @@ export interface RadarrMovie {
   monitored?: boolean;
   hasFile?: boolean;
   sizeOnDisk?: number;
+  genres?: string[];
+  rating?: number;
   images?: MediaImage[];
   qualityProfileId?: number;
   runtime?: number;
@@ -106,6 +108,11 @@ export interface CalendarEntry {
   episodeNumber: number;
   airDateUtc?: string;
   hasFile: boolean;
+  mediaKind?: 'movie' | 'series';
+  year?: number;
+  tmdbId?: number;
+  tvdbId?: number;
+  episodeResolved?: boolean;
   series?: {
     id: number;
     title: string;
@@ -226,6 +233,8 @@ function mapToMovie(item: LibraryItemDto): RadarrMovie {
     monitored: item.monitored,
     hasFile: item.has_file,
     sizeOnDisk: item.size_on_disk ?? undefined,
+    genres: item.genres,
+    rating: item.rating ?? undefined,
     images: item.poster ? [{ coverType: 'poster', remoteUrl: item.poster }] : [],
     qualityProfileId: undefined,
     runtime: item.runtime_minutes ?? undefined,
@@ -318,30 +327,131 @@ export async function fetchCalendar(
   startDate: Date = new Date(),
 ): Promise<CalendarEntry[]> {
   try {
-    const start = startDate.toISOString().split('T')[0];
-    const endDate = new Date(startDate);
+    const startDay = new Date(
+      startDate.getFullYear(),
+      startDate.getMonth(),
+      startDate.getDate(),
+      0,
+      0,
+      0,
+      0,
+    );
+    const endDate = new Date(startDay);
     endDate.setDate(endDate.getDate() + days);
-    const end = endDate.toISOString().split('T')[0];
+
+    const fmtDay = (d: Date) => {
+      const yyyy = d.getFullYear();
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const dd = String(d.getDate()).padStart(2, '0');
+      return `${yyyy}-${mm}-${dd}`;
+    };
+
+    const start = fmtDay(startDay);
+    const end = fmtDay(endDate);
+    const startMs = Date.UTC(startDay.getFullYear(), startDay.getMonth(), startDay.getDate());
+    const endMs =
+      Date.UTC(endDate.getFullYear(), endDate.getMonth(), endDate.getDate()) + 86_400_000 - 1;
 
     const data = await get<CalendarDto>('/api/library/calendar', {
       query: { start, end },
       signal: AbortSignal.timeout(ARR_TIMEOUT_MS),
     });
 
-    const entries: CalendarEntry[] = data.items.map((item) => ({
-      id: Number(item.library_id),
-      seriesId: Number(item.library_id),
-      title: item.title,
-      seasonNumber: 1,
-      episodeNumber: 1,
-      airDateUtc: isoFromMillis(item.air_date),
-      hasFile: item.has_file,
-      series: {
-        id: Number(item.library_id),
-        title: item.title,
-        images: item.poster ? [{ coverType: 'poster', remoteUrl: item.poster }] : [],
-      },
-    }));
+    const movieEntries: CalendarEntry[] = [];
+    const seriesItems = data.items.filter((item) => item.library === 'sonarr');
+
+    for (const item of data.items) {
+      if (item.library !== 'sonarr') {
+        movieEntries.push({
+          id: Number(item.library_id),
+          seriesId: Number(item.library_id),
+          title: item.title,
+          seasonNumber: 0,
+          episodeNumber: 0,
+          airDateUtc: isoFromMillis(item.air_date),
+          hasFile: item.has_file,
+          mediaKind: 'movie',
+          year: item.year ?? undefined,
+          tmdbId: item.tmdb_id ?? undefined,
+          tvdbId: item.tvdb_id ?? undefined,
+          episodeResolved: false,
+          series: {
+            id: Number(item.library_id),
+            title: item.title,
+            images: item.poster ? [{ coverType: 'poster', remoteUrl: item.poster }] : [],
+          },
+        });
+      }
+    }
+
+    // Expand airing series into real SxxExx episodes inside [startMs, endMs] when available
+    const seriesDetails = await Promise.all(
+      seriesItems.slice(0, 12).map((item) =>
+        get<SeriesDetailDto>(`/api/library/series/${item.library_id}`, withTimeout()).catch(
+          () => null,
+        ),
+      ),
+    );
+
+    const seriesEntries: CalendarEntry[] = [];
+    for (let i = 0; i < seriesItems.length; i += 1) {
+      const item = seriesItems[i]!;
+      const detail = i < seriesDetails.length ? seriesDetails[i] : null;
+      const images = item.poster ? [{ coverType: 'poster', remoteUrl: item.poster }] : [];
+      const matchingEpisodes = (detail?.episodes ?? []).filter((ep) => {
+        if (ep.air_date === null || ep.air_date === undefined) return false;
+        const ms = Number(ep.air_date);
+        return ms >= startMs && ms <= endMs;
+      });
+
+      if (matchingEpisodes.length > 0) {
+        for (const ep of matchingEpisodes) {
+          seriesEntries.push({
+            id: Number(item.library_id) * 10_000 + ep.season * 100 + ep.episode,
+            seriesId: Number(item.library_id),
+            title: ep.title || item.title,
+            seasonNumber: ep.season,
+            episodeNumber: ep.episode,
+            airDateUtc: isoFromMillis(ep.air_date),
+            hasFile: ep.has_file,
+            mediaKind: 'series',
+            year: item.year ?? undefined,
+            tmdbId: item.tmdb_id ?? undefined,
+            tvdbId: item.tvdb_id ?? undefined,
+            episodeResolved: true,
+            series: {
+              id: Number(item.library_id),
+              title: item.title,
+              images,
+            },
+          });
+        }
+      } else {
+        seriesEntries.push({
+          id: Number(item.library_id),
+          seriesId: Number(item.library_id),
+          title: item.title,
+          seasonNumber: 1,
+          episodeNumber: 1,
+          airDateUtc: isoFromMillis(item.air_date),
+          hasFile: item.has_file,
+          mediaKind: 'series',
+          year: item.year ?? undefined,
+          tmdbId: item.tmdb_id ?? undefined,
+          tvdbId: item.tvdb_id ?? undefined,
+          episodeResolved: false,
+          series: {
+            id: Number(item.library_id),
+            title: item.title,
+            images,
+          },
+        });
+      }
+    }
+
+    const entries = [...movieEntries, ...seriesEntries].sort(
+      (a, b) => new Date(a.airDateUtc || 0).getTime() - new Date(b.airDateUtc || 0).getTime(),
+    );
     calendarEntries.set(entries);
     return entries;
   } catch (e) {
@@ -445,9 +555,7 @@ export async function fetchAllMovies(): Promise<RadarrMovie[]> {
 }
 
 /** Kept from baseline; v2 history is not paginated, so pageSize is ignored. */
-export async function fetchHistory(
-  pageSize: number = 20,
-): Promise<HistoryListDto | null> {
+export async function fetchHistory(pageSize: number = 20): Promise<HistoryListDto | null> {
   void pageSize;
   try {
     return await get<HistoryListDto>('/api/arr/history', withTimeout());
@@ -498,9 +606,7 @@ export function getSeriesPoster(series: SonarrSeries): string | null {
 }
 
 export function getSeriesBanner(series: SonarrSeries): string | null {
-  const banner = series.images?.find(
-    (i) => i.coverType === 'banner' || i.coverType === 'fanart',
-  );
+  const banner = series.images?.find((i) => i.coverType === 'banner' || i.coverType === 'fanart');
   return getBackdropUrl(banner?.remoteUrl || banner?.url || null, 'w780');
 }
 

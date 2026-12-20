@@ -244,7 +244,9 @@
         ? resolve('/movie/[id]', { id: String(identity.tmdbId) })
         : isSeries && item.id
           ? resolve('/library/series/[id]', { id: String(item.id) })
-          : resolve('/library')}
+          : !isSeries && item.id
+            ? resolve('/movie/[id]', { id: `lib-${item.id}` })
+            : resolve('/library')}
     class="media-card list-view"
   >
     {#if showStatusBar()}
@@ -285,7 +287,7 @@
         />
       {:else}
         <div class="poster placeholder">
-          <span class="material-icons">{isSeries ? 'live_tv' : 'movie'}</span>
+          <span class="material-icons" aria-hidden="true">{isSeries ? 'live_tv' : 'movie'}</span>
         </div>
       {/if}
     </div>
@@ -344,7 +346,9 @@
         ? resolve('/movie/[id]', { id: String(identity.tmdbId) })
         : isSeries && item.id
           ? resolve('/library/series/[id]', { id: String(item.id) })
-          : resolve('/library')}
+          : !isSeries && item.id
+            ? resolve('/movie/[id]', { id: `lib-${item.id}` })
+            : resolve('/library')}
     class="media-card poster-card"
   >
     <div class="poster-wrap">
@@ -360,7 +364,7 @@
         />
       {:else}
         <div class="poster placeholder">
-          <span class="material-icons">{isSeries ? 'live_tv' : 'movie'}</span>
+          <span class="material-icons" aria-hidden="true">{isSeries ? 'live_tv' : 'movie'}</span>
         </div>
       {/if}
       {#if showStatusBar()}
@@ -425,8 +429,16 @@
     cursor: pointer;
     position: relative;
   }
-  .media-card.poster-card {
+  .media-card:where(.poster-card) {
     display: block;
+    width: 100%;
+    height: auto;
+  }
+  .media-card:where(.poster-card):focus-visible,
+  .media-card.list-view:focus-visible {
+    width: 100%;
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 2px;
   }
   .poster-wrap {
     position: relative;
@@ -458,17 +470,19 @@
     transition: opacity var(--cui-duration-base) var(--cui-ease-standard);
   }
 
-  .media-card.poster-card:hover .poster-wrap {
-    transform: translateY(-5px) scale(1.02);
-    border-color: color-mix(in srgb, var(--cui-primary) 40%, transparent);
-    box-shadow: var(--cui-shadow-glass-hover), var(--cui-glow-primary);
-  }
+  @media (hover: hover) {
+    .media-card.poster-card:hover .poster-wrap {
+      transform: translateY(-5px) scale(1.02);
+      border-color: color-mix(in srgb, var(--cui-primary) 40%, transparent);
+      box-shadow: var(--cui-shadow-glass-hover), var(--cui-glow-primary);
+    }
 
-  .media-card.poster-card:hover .poster-wrap::after {
-    opacity: 0.06;
-  }
-  .media-card.poster-card:hover .poster {
-    filter: brightness(1.08);
+    .media-card.poster-card:hover .poster-wrap::after {
+      opacity: 0.06;
+    }
+    .media-card.poster-card:hover .poster {
+      filter: brightness(1.08);
+    }
   }
   .library-status-bar {
     position: absolute;

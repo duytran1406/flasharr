@@ -1,0 +1,390 @@
+import { describe, expect, it } from 'vitest';
+import type { SearchRowDto } from '$lib/api/generated/SearchRowDto';
+import {
+  adaptSearchRowToRaw,
+  availableSourceTabs,
+  classifyDeliveryTier,
+  compactRejectionReason,
+  enrichSmartSearchResponse,
+  groupSearchRowsToLegacyResponse,
+  humanizeQualityRung,
+  humanizeRejectionReason,
+  matchesSourceFilter,
+  normalizeSearchResult,
+  rankReleases,
+  releaseSummary,
+  resultBadges,
+  resultSource,
+  summarizeVerdict,
+} from './resultUtils';
+
+function makeRow(overrides: Partial<SearchRowDto> & { id: string; name: string }): SearchRowDto {
+  return {
+    coverage: { kind: 'movie' },
+    quality: 1080,
+    size_bytes: 2_147_483_648,
+    seeders: null,
+    cache: { kind: 'unknown' },
+    candidates: [`cand-${overrides.id}`],
+    sources: [],
+    ...overrides,
+  };
+}
+
+describe('smart-search resultUtils v3 adapter & DebridUI stream intelligence', () => {
+  it('normalizes fshare, debrid, and torrent identifiers in resultSource', () => {
+    expect(resultSource({ result_source: 'fshare-catalog' })).toBe('fshare');
+    expect(resultSource({ result_source: 'fshare_vip' })).toBe('fshare');
+    expect(resultSource({ result_source: 'cached_debrid' })).toBe('debrid');
+    expect(resultSource({ result_source: 'torbox', cached: true })).toBe('debrid');
+    expect(resultSource({ result_source: 'torbox', cached: false })).toBe('torrent');
+    expect(resultSource({ result_source: 'native_torrent' })).toBe('torrent');
+    expect(resultSource({ result_source: 'real-debrid', cached: true })).toBe('debrid');
+    expect(
+      resultSource({
+        result_source: 'stremio',
+        name: '[RD+] Torrentio 4K\nDune.Part.Two.2024.2160p.WEB-DL.mkv',
+      }),
+    ).toBe('debrid');
+  });
+
+  it('classifies fshare-catalog, cached debrid, and plugin UUID torrent rows with readable labels', () => {
+    const labels = {
+      'fshare-catalog': 'Fshare',
+      a1b2c3d4e5f60718293a4b5c6d7e8f90: 'Prowlarr',
+      '00112233445566778899aabbccddeeff': 'Nyaa',
+    };
+
+    const fshareRow = makeRow({
+      id: 'r-fshare',
+      name: 'Stand.by.Me.Doraemon.2014.1080p.BluRay.ViE.mkv',
+      sources: ['fshare-catalog'],
+      verdict: {
+        accepted: true,
+        total_score: 1450,
+        quality_rung: 'Bluray-1080p',
+        source_tier: 'fshare_vip',
+        matched_traits: [],
+        rejection_reasons: [],
+      },
+    });
+
+    const debridRow = makeRow({
+      id: 'r-debrid',
+      name: 'Stand.by.Me.Doraemon.2014.2160p.WEB-DL.mkv',
+      quality: 2160,
+      seeders: 42,
+      cache: { kind: 'cached', provider: 'torbox' },
+      sources: ['a1b2c3d4e5f60718293a4b5c6d7e8f90'],
+      verdict: {
+        accepted: true,
+        total_score: 2100,
+        quality_rung: 'WEBDL-2160p',
+        source_tier: 'cached_debrid',
+        matched_traits: [],
+        rejection_reasons: [],
+      },
+    });
+
+    const torrentRow = makeRow({
+      id: 'r-torrent',
+      name: '[SubsPlease] Doraemon - S01E05 (1080p).mkv',
+      coverage: { kind: 'episodes', season: 1, episodes: [5] },
+      seeders: 18,
+      cache: { kind: 'not_cached' },
+      sources: ['00112233445566778899aabbccddeeff'],
+    });
+
+    const rawFshare = adaptSearchRowToRaw(fshareRow, labels);
+    expect(resultSource(rawFshare)).toBe('fshare');
+    expect(rawFshare.provider).toBe('fshare');
+    expect(rawFshare.quality).toBe('Bluray-1080p');
+    expect(rawFshare.download_ref).toBe('cand-r-fshare');
+    expect(normalizeSearchResult(rawFshare).vietdub).toBe(true);
+
+    const rawDebrid = adaptSearchRowToRaw(debridRow, labels);
+    expect(resultSource(rawDebrid)).toBe('debrid');
+    expect(rawDebrid.cached).toBe(true);
+    expect(rawDebrid.provider).toBe('torbox');
+    expect(rawDebrid.debrid_badge).toBe('TB+');
+    expect(rawDebrid.origin_indexer).toBe('Prowlarr');
+
+    const rawTorrent = adaptSearchRowToRaw(torrentRow, labels);
+    expect(resultSource(rawTorrent)).toBe('torrent');
+    expect(rawTorrent.provider).toBe('Nyaa');
+    expect(rawTorrent.indexer).toBe('Nyaa');
+    expect(rawTorrent.quality).toBe('S01E05');
+  });
+
+  it('aggregates per-source counts so Smart Search tabs and filters work end-to-end', () => {
+    const labels = {
+      'fshare-catalog': 'Fshare',
+      'p-prowlarr': 'Prowlarr',
+      'p-yts': 'YTS',
+    };
+    const grouped = groupSearchRowsToLegacyResponse(
+      [
+        makeRow({ id: '1', name: 'Fshare.2014.1080p.mkv', sources: ['fshare-catalog'] }),
+        makeRow({
+          id: '2',
+          name: 'Cached.2014.1080p.mkv',
+          cache: { kind: 'cached', provider: 'torbox' },
+          sources: ['p-prowlarr'],
+        }),
+        makeRow({ id: '3', name: 'TorrentA.2014.1080p.mkv', sources: ['p-prowlarr'] }),
+        makeRow({ id: '4', name: 'TorrentB.2014.720p.mkv', sources: ['p-yts'] }),
+      ],
+      labels,
+    );
+
+    expect(grouped.total_found).toBe(4);
+    expect(grouped.sources).toEqual({
+      fshare: 1,
+      debrid: 1,
+      torrent: 2,
+    });
+    expect(availableSourceTabs(grouped)).toEqual([
+      ['all', 'All'],
+      ['fshare', 'Fshare'],
+      ['torrent', 'Torrent'],
+      ['debrid', 'TorBox'],
+    ]);
+
+    const files = grouped.groups[0].files;
+    expect(files.filter((f) => matchesSourceFilter(f, 'fshare'))).toHaveLength(1);
+    expect(files.filter((f) => matchesSourceFilter(f, 'debrid'))).toHaveLength(1);
+    expect(files.filter((f) => matchesSourceFilter(f, 'torrent'))).toHaveLength(2);
+  });
+
+  it('enriches multi-line Stremio Debrid streams with clean filenames, RD+/TB+ badges, and extracted telemetry', () => {
+    const stremioRow = makeRow({
+      id: 'r-stremio-rd',
+      name: '[RD+] Torrentio 4K\nDune.Part.Two.2024.2160p.WEB-DL.DV.Atmos.H.265-FLUX.mkv\n👤 184 💾 18.5 GB ⚙️ TorrentGalaxy',
+      quality: 0,
+      size_bytes: null,
+      seeders: null,
+      cache: { kind: 'unknown' },
+      sources: ['stremio-torrentio'],
+    });
+
+    const raw = adaptSearchRowToRaw(stremioRow, { 'stremio-torrentio': 'Torrentio' });
+    expect(resultSource(raw)).toBe('debrid');
+    expect(raw.name).toBe('Dune.Part.Two.2024.2160p.WEB-DL.DV.Atmos.H.265-FLUX.mkv');
+    expect(raw.debrid_provider).toBe('Real-Debrid');
+    expect(raw.debrid_badge).toBe('RD+');
+    expect(raw.debrid_cache_state).toBe('instant');
+    expect(raw.seeders).toBe(184);
+    expect(raw.size).toBe(Math.round(18.5 * 1024 ** 3));
+    expect(raw.origin_indexer).toBe('Torrentio · TorrentGalaxy');
+
+    const summary = releaseSummary(raw);
+    expect(summary.fit).toBe('RD+ · TorrentGalaxy');
+    expect(summary.health).toBe('⚡ RD+ Instant');
+    expect(summary.size).toBe('18.5 GB');
+    expect(summary.quality).toContain('4K');
+    expect(summary.quality).toContain('DV');
+
+    const normalized = normalizeSearchResult(raw);
+    expect(normalized.dolbyVision).toBe(true);
+    const badges = resultBadges(normalized);
+    expect(badges.some((b) => b.text === '⚡ RD+')).toBe(true);
+
+    const displayResp = enrichSmartSearchResponse({ groups: [{ files: [raw] }] });
+    expect(displayResp.groups?.[0]?.files?.[0]?.name).toBe(
+      '[RD+] Dune.Part.Two.2024.2160p.WEB-DL.DV.Atmos.H.265-FLUX.mkv',
+    );
+    expect(displayResp.groups?.[0]?.files?.[0]?.raw_title).toContain('[RD+] Torrentio 4K');
+  });
+
+  it('classifies delivery speed tiers for Fshare VIP, Instant Debrid, Direct HTTP, and healthy vs low-seeder torrents', () => {
+    const fshareTier = classifyDeliveryTier(
+      { name: 'Movie.2025.2160p.WEB-DL.ViE.mkv', result_source: 'fshare' },
+      {
+        accepted: true,
+        total_score: 315,
+        quality_rung: 'WEBDL-2160p',
+        source_tier: 'fshare_vip',
+        matched_traits: [],
+        rejection_reasons: [],
+      },
+    );
+    expect(fshareTier.tier).toBe('fshare-vip');
+    expect(fshareTier.badge).toBe('⚡ Fshare VIP Direct');
+    expect(fshareTier.tone).toBe('gold');
+    expect(fshareTier.isInstant).toBe(true);
+
+    const debridTier = classifyDeliveryTier(
+      {
+        name: 'Movie.2025.2160p.WEB-DL.mkv',
+        result_source: 'debrid',
+        cached: true,
+        debrid_provider: 'Real-Debrid',
+        debrid_badge: 'RD+',
+      },
+      {
+        accepted: true,
+        total_score: 275,
+        quality_rung: 'WEBDL-2160p',
+        source_tier: 'cached_debrid',
+        matched_traits: [],
+        rejection_reasons: [],
+      },
+    );
+    expect(debridTier.tier).toBe('instant-debrid');
+    expect(debridTier.badge).toBe('⚡ Instant Debrid Cache');
+    expect(debridTier.tone).toBe('mint');
+    expect(debridTier.hint).toContain('Real-Debrid');
+    expect(debridTier.isInstant).toBe(true);
+
+    const directHttpTier = classifyDeliveryTier(
+      { name: 'Movie.2025.1080p.mkv', result_source: 'direct_http' },
+      {
+        accepted: true,
+        total_score: 120,
+        quality_rung: 'WEBDL-1080p',
+        source_tier: 'direct_http',
+        matched_traits: [],
+        rejection_reasons: [],
+      },
+    );
+    expect(directHttpTier.tier).toBe('direct-http');
+    expect(directHttpTier.badge).toBe('Direct HTTP');
+    expect(directHttpTier.tone).toBe('cyan');
+
+    const healthyTorrent = classifyDeliveryTier({
+      name: 'Movie.2025.1080p.BluRay.mkv',
+      result_source: 'torrent',
+      seeders: 42,
+    });
+    expect(healthyTorrent.tier).toBe('torrent');
+    expect(healthyTorrent.badge).toBe('Torrent · 42 seeders');
+    expect(healthyTorrent.tone).toBe('purple');
+    expect(healthyTorrent.lowSeeders).toBe(false);
+
+    const lowSeederTorrent = classifyDeliveryTier({
+      name: 'Movie.2025.1080p.BluRay.mkv',
+      result_source: 'torrent',
+      seeders: 1,
+    });
+    expect(lowSeederTorrent.badge).toBe('Torrent · 1 seeder');
+    expect(lowSeederTorrent.tone).toBe('warn');
+    expect(lowSeederTorrent.lowSeeders).toBe(true);
+    expect(lowSeederTorrent.hint).toContain('Low seeders');
+  });
+
+  it('builds explainable Recommended, Quality Upgrade, Matches Profile, and Rejected verdict summaries', () => {
+    const file = {
+      name: 'Dune.Part.Two.2024.2160p.WEB-DL.HDR10Plus.Atmos.mkv',
+      result_source: 'debrid',
+      cached: true,
+    };
+    const richVerdict = {
+      accepted: true,
+      total_score: 275,
+      quality_rung: 'WEBDL-2160p',
+      source_tier: 'cached_debrid',
+      matched_traits: [
+        { label: 'WEBDL-2160p', points: 170 },
+        { label: 'HDR10+', points: 45 },
+        { label: 'Atmos', points: 30 },
+        { label: 'Cached Debrid', points: 30 },
+      ],
+      rejection_reasons: [],
+    };
+
+    const rec = summarizeVerdict(file, richVerdict, 1);
+    expect(rec?.kind).toBe('recommended');
+    expect(rec?.label).toBe('Recommended');
+    expect(rec?.pillText).toBe('★ Recommended · 275 pts');
+    expect(rec?.primaryReason).toBe('4K WEB-DL · HDR10+ · Atmos · Instant Debrid Cache');
+    expect(rec?.positives).toHaveLength(4);
+
+    const upg = summarizeVerdict(file, richVerdict, 2);
+    expect(upg?.kind).toBe('upgrade');
+    expect(upg?.label).toBe('Quality Upgrade');
+    expect(upg?.pillText).toBe('↑ Upgrade · 275 pts');
+
+    const standard = summarizeVerdict(
+      { name: 'Movie.2024.1080p.WEBDL.mkv', result_source: 'torrent', seeders: 24 },
+      {
+        accepted: true,
+        total_score: 120,
+        quality_rung: 'WEBDL-1080p',
+        source_tier: 'native_torrent',
+        matched_traits: [{ label: 'WEBDL-1080p', points: 120 }],
+        rejection_reasons: [],
+      },
+      3,
+    );
+    expect(standard?.kind).toBe('eligible');
+    expect(standard?.label).toBe('Matches Profile');
+    expect(standard?.pillText).toBe('Matches Profile · 120 pts');
+
+    const rejected = summarizeVerdict(
+      { name: 'Movie.2024.CAM.mkv', result_source: 'torrent', seeders: 8 },
+      {
+        accepted: false,
+        total_score: -9990,
+        quality_rung: 'CAM',
+        source_tier: 'native_torrent',
+        matched_traits: [{ label: 'LQ / CAM', points: -10000 }],
+        rejection_reasons: [
+          'Cutoff already met (Bluray-1080p)',
+          'Blocklisted (btih:0123456789abcdef0123456789abcdef01234567)',
+          'Custom score -10000 below minimum 0',
+        ],
+      },
+      4,
+    );
+    expect(rejected?.kind).toBe('rejected');
+    expect(rejected?.pillText).toBe('Rejected · Below profile cutoff');
+    expect(rejected?.primaryReason).toBe('Below profile cutoff — 1080p Blu-ray is already on disk');
+    expect(rejected?.negatives[0]?.formattedPoints).toBe('-10000');
+    expect(rejected?.rejections[1]).not.toContain('btih:');
+    expect(rejected?.rejections[2]).toContain('Blocked by TRaSH / Custom Format rule');
+  });
+
+  it('humanizes backend rejection reasons and ranks accepted verdicts ahead of rejected ones', () => {
+    expect(humanizeQualityRung('Remux-2160p')).toBe('4K Blu-ray Remux');
+    expect(humanizeRejectionReason('Quality CAM not allowed by profile')).toBe(
+      'CAM is turned off in your Quality Profile',
+    );
+    expect(compactRejectionReason('Blocklisted (btih:deadbeef)')).toBe('Blocklisted release');
+    expect(humanizeRejectionReason('Size below bitrate floor (0.8 GiB < 1.5 GiB for 120m)')).toBe(
+      'File size is below minimum quality bitrate (0.8 GiB < 1.5 GiB for 120m)',
+    );
+    expect(humanizeRejectionReason('Would downgrade quality (Bluray-2160p -> WEBDL-1080p)')).toBe(
+      'Lower quality than existing file (4K Blu-ray → 1080p WEB-DL)',
+    );
+
+    const ranked = rankReleases([
+      {
+        name: 'Blocklisted.4K.Remux.mkv',
+        inspection_score: 500,
+        verdict: {
+          accepted: false,
+          total_score: 500,
+          quality_rung: 'Remux-2160p',
+          source_tier: 'cached_debrid',
+          matched_traits: [],
+          rejection_reasons: ['Blocklisted (btih:abc)'],
+        },
+      },
+      {
+        name: 'Clean.1080p.WEBDL.mkv',
+        inspection_score: 140,
+        verdict: {
+          accepted: true,
+          total_score: 140,
+          quality_rung: 'WEBDL-1080p',
+          source_tier: 'fshare_vip',
+          matched_traits: [],
+          rejection_reasons: [],
+        },
+      },
+    ]);
+
+    expect(ranked[0]?.name).toBe('Clean.1080p.WEBDL.mkv');
+    expect(ranked[1]?.name).toBe('Blocklisted.4K.Remux.mkv');
+  });
+});

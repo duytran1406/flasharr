@@ -303,14 +303,13 @@
 
 <style>
   .switch-account-modal :global(.modal-panel) {
-    width: min(520px, calc(100vw - 2rem));
-    height: 470px;
+    width: min(500px, calc(100vw - 2rem));
     max-height: calc(100dvh - 2rem);
   }
 
   .switch-account-modal :global(.modal-body) {
-    overflow-y: hidden;
-    padding: 2rem 2.25rem;
+    overflow-y: auto;
+    padding: 1.75rem 2rem;
   }
 
   .modal-title-row {
@@ -434,7 +433,7 @@
     right: 0;
     padding: 0.3rem;
     border: 1px solid var(--cui-glass-border);
-    border-radius: 0;
+    border-radius: var(--cui-radius-control, 8px);
     background: var(--cui-glass-heavy);
     backdrop-filter: blur(24px);
     -webkit-backdrop-filter: blur(24px);
@@ -506,11 +505,10 @@
   }
 
   .provider-body {
-    height: 15rem;
     display: flex;
     flex-direction: column;
-    gap: 1.25rem;
-    padding-top: 1.25rem;
+    gap: 1.15rem;
+    padding-top: 1.15rem;
   }
 
   .provider-note {

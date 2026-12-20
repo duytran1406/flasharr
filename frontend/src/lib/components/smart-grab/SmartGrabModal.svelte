@@ -1,8 +1,10 @@
 <script lang="ts">
   import { Modal } from '@media-set/core-ui';
   import { smartGrabStore } from '$lib/stores/smartGrab';
+  import { downloadStore } from '$lib/stores/downloads.svelte';
   import { toasts } from '$lib/stores/toasts';
   import { post } from '$lib/api/client';
+  import type { GrabResponse } from '$lib/api/generated/GrabResponse';
   import SmartGrabHeader from './SmartGrabHeader.svelte';
   import SmartGrabRecommendedSection from './SmartGrabRecommendedSection.svelte';
   import SmartGrabSetSection from './SmartGrabSetSection.svelte';
@@ -74,18 +76,53 @@
       let queued = 0;
       let failed = 0;
       let firstError: string | undefined;
+      const tvdbNum = data.tvdbId != null ? Number(data.tvdbId) : NaN;
+      const tmdbNum = data.tmdbId ? Number(data.tmdbId) : NaN;
+      const batchId =
+        Number.isFinite(tvdbNum) && tvdbNum > 0
+          ? `media:tv:${Math.trunc(tvdbNum)}`
+          : Number.isFinite(tmdbNum) && tmdbNum > 0
+            ? `media:tv-tmdb:${Math.trunc(tmdbNum)}`
+            : `batch:${Date.now()}`;
+      const batchName = data.title?.trim() || 'TV Series';
 
       for (let start = 0; start < files.length; start += concurrency) {
         const chunk = files.slice(start, start + concurrency);
         const responses = await Promise.all(
           chunk.map(async (entry) => {
-            const url = entry.file.download_ref ?? entry.file.url;
-            if (!url) return { ok: false, msg: 'No download_ref or url' };
+            const candidate = entry.file.download_ref;
+            const rawUrl = entry.file.url;
+            if (!candidate && !rawUrl) return { ok: false, msg: 'No download_ref or url' };
             try {
-              // TODO(M9-10c): replace with downloads.addAcquisition(request)
-              // once the acquisitions paste-link flow lands.
-              await post('/api/acquisitions', { url });
-              return { ok: true };
+              if (candidate && data.searchSessionId && !candidate.includes('://')) {
+                await post<GrabResponse>(
+                  `/api/searches/${encodeURIComponent(data.searchSessionId)}/grab`,
+                  {
+                    candidate,
+                    batch_id: batchId,
+                    batch_name: batchName,
+                  },
+                );
+                return { ok: true };
+              }
+              const res = await downloadStore.addDownload(
+                {
+                  url: rawUrl ?? candidate ?? '',
+                  batch_id: batchId,
+                  batch_name: batchName,
+                  tmdb: {
+                    tmdb_id: Number.isFinite(tmdbNum) && tmdbNum > 0 ? tmdbNum : null,
+                    tvdb_id: Number.isFinite(tvdbNum) && tvdbNum > 0 ? tvdbNum : null,
+                    media_type: 'tv',
+                    title: batchName,
+                    year: data.year ?? null,
+                    season: entry.seasonNum,
+                    episode: entry.epNum,
+                  },
+                },
+                { notify: false },
+              );
+              return res.success ? { ok: true } : { ok: false, msg: res.error };
             } catch (err) {
               const msg = err instanceof Error ? err.message : String(err);
               return { ok: false, msg };
@@ -115,6 +152,7 @@
           ? `Smart Grab complete! ${files.length} episodes queued.`
           : `Smart Grab complete! ${files.length} episodes (${files.length - fallbackCount} direct + ${fallbackCount} fallback).`;
       toasts.success(message);
+      void downloadStore.fetchBatches();
       smartGrabStore.close();
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);

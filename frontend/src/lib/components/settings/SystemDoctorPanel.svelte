@@ -1,19 +1,41 @@
 <!-- Lucian UX/UI Prompt #238 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#238 -->
 <!-- Lucian UX/UI Prompt #072 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#072 -->
 <script lang="ts">
+  /**
+   * Compact System Doctor Summary Tile + Full Diagnostic Modal (`SystemDoctorPanel.svelte`).
+   * Surfaces overall health status, check counters, and top advisory in a compact tile,
+   * while opening the full interactive diagnostic report inside `@media-set/core-ui` `<Modal>`.
+   */
   import { onMount } from 'svelte';
-  import { Badge, Button } from '@media-set/core-ui';
+  import { get as getStoreValue } from 'svelte/store';
+  import { resolve } from '$app/paths';
+  import { Badge, Button, Modal } from '@media-set/core-ui';
   import { fetchSystemDoctor } from '$lib/api/p0';
   import type { DoctorCheckDto } from '$lib/api/generated/DoctorCheckDto';
   import type { SystemDoctorReportDto } from '$lib/api/generated/SystemDoctorReportDto';
   import { formatDiskSize } from '$lib/stores/arr';
+  import { pageHeader } from '$lib/stores/pageHeader.svelte';
   import { toasts } from '$lib/stores/toasts';
   import { copyToClipboard } from '$lib/utils/clipboard';
+  import type { SettingsTabId } from './settingsTabs';
+  import {
+    doctorImpactForCheck,
+    doctorStatusLabel,
+    type DoctorQuickAction,
+  } from './settingsUxHelpers';
 
   let report = $state<SystemDoctorReportDto | null>(null);
   let loading = $state(true);
   let error = $state('');
+  let modalOpen = $state(false);
   let expandedIds = $state<Record<string, boolean>>({});
+
+  const previewChecks = $derived.by((): DoctorCheckDto[] => {
+    if (!report) return [];
+    const issues = report.checks.filter((c) => c.status !== 'OK');
+    if (issues.length > 0) return issues.slice(0, 2);
+    return report.checks.slice(0, 2);
+  });
 
   async function runChecks() {
     loading = true;
@@ -27,7 +49,10 @@
       }
       expandedIds = { ...autoExpand, ...expandedIds };
     } catch (err) {
-      error = err instanceof Error ? err.message : 'Could not run System Doctor probes.';
+      error =
+        err instanceof Error
+          ? err.message
+          : 'Could not run System Doctor probes. Check server connectivity and retry.';
     } finally {
       loading = false;
     }
@@ -38,14 +63,15 @@
   }
 
   async function copyFix(text: string) {
-    await copyToClipboard(text);
-    toasts.success('Remediation guidance copied to clipboard.');
+    const ok = await copyToClipboard(text);
+    if (ok) toasts.success('Fix instructions copied to clipboard.');
+    else toasts.error('Clipboard unavailable. Select and copy the fix text manually.');
   }
 
   function statusHeadline(rep: SystemDoctorReportDto): string {
-    if (rep.overall_status === 'FAIL') return 'Action required on host configuration';
-    if (rep.overall_status === 'WARN') return 'Operational with configuration advisories';
-    return 'All systems operational';
+    if (rep.overall_status === 'FAIL') return 'Action needed — failing preflight checks detected';
+    if (rep.overall_status === 'WARN') return 'Online with configuration advisories';
+    return 'All preflight checks passed — hardlinks, database & providers ready';
   }
 
   function statusColorVar(st: DoctorCheckDto['status']): string {
@@ -54,16 +80,36 @@
     return 'var(--cui-secondary)';
   }
 
+  function handleActionClick(event: MouseEvent, action: DoctorQuickAction) {
+    if (!action.tab) return;
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return;
+    }
+    const currentHeader = getStoreValue(pageHeader);
+    if (currentHeader?.kind === 'tabs' && currentHeader.tabs.some((tab) => tab.id === action.tab)) {
+      event.preventDefault();
+      modalOpen = false;
+      currentHeader.onSelect(action.tab as SettingsTabId);
+    }
+  }
+
   onMount(() => {
     void runChecks();
   });
 </script>
 
-<section class="bento-card doctor-panel ux" aria-labelledby="system-doctor-heading">
-  <div class="bento-head cyan-accent doctor-head">
+<article class="bento-card doctor-panel ux" aria-labelledby="system-doctor-heading">
+  <div class="doctor-head">
     <div class="head-left">
-      <span class="material-icons" aria-hidden="true">health_and_safety</span>
-      <h2 id="system-doctor-heading">ACTIONABLE SYSTEM DOCTOR</h2>
+      <span class="material-icons head-icon" aria-hidden="true">health_and_safety</span>
+      <h3 id="system-doctor-heading">ACTIONABLE SYSTEM DOCTOR</h3>
     </div>
     <div class="head-right">
       {#if report}
@@ -75,16 +121,6 @@
           <Badge variant="danger" size="xs">{report.summary.fail} FAIL</Badge>
         {/if}
       {/if}
-      <Button
-        variant="ghost"
-        size="sm"
-        icon="refresh"
-        {loading}
-        disabled={loading}
-        onclick={() => void runChecks()}
-      >
-        Run Probes
-      </Button>
     </div>
   </div>
 
@@ -101,61 +137,170 @@
         class:is-fail={report.overall_status === 'FAIL'}
       >
         <span class="u238-pulse" aria-hidden="true"></span>
-        <div class="u238-copy">
-          <b>{statusHeadline(report)}</b>
-          <small>
-            Inspected SQLite WAL mount, permissions, disk headroom, hardlink device topology,
-            provider health, and BitTorrent staging.
-          </small>
-        </div>
+        <b class="banner-headline">{statusHeadline(report)}</b>
       </div>
 
+      <ul class="compact-checks">
+        {#each previewChecks as check (check.id)}
+          <li class="u072-row compact" style={`--c:${statusColorVar(check.status)}`}>
+            <span class="row-led" aria-hidden="true"></span>
+            <span class="row-status-pill">{doctorStatusLabel(check.status)}</span>
+            <strong class="row-title">{check.title}</strong>
+            <span class="row-msg">{check.message}</span>
+          </li>
+        {/each}
+      </ul>
+
+      {#if report.seeding.length > 0}
+        <div class="seed-pill-note">
+          <span class="material-icons" aria-hidden="true">hub</span>
+          <span>{report.seeding.length} background seeding transfers active</span>
+        </div>
+      {/if}
+    {:else}
+      <p class="doctor-loading">Running storage, hardlink, and provider probes…</p>
+    {/if}
+  </div>
+
+  <div class="doctor-footer">
+    <Button
+      variant="ghost"
+      size="sm"
+      icon="refresh"
+      {loading}
+      disabled={loading}
+      onclick={() => void runChecks()}
+    >
+      Run Probes
+    </Button>
+    <Button
+      variant="secondary"
+      size="sm"
+      icon="analytics"
+      disabled={!report && !error}
+      onclick={() => (modalOpen = true)}
+    >
+      Inspect Report ({report?.checks.length ?? 0})
+    </Button>
+  </div>
+</article>
+
+<Modal
+  open={modalOpen}
+  onClose={() => (modalOpen = false)}
+  maxWidth="840px"
+  accent="var(--cui-primary)"
+  ariaLabel="Actionable System Doctor Diagnostics"
+>
+  {#snippet header()}
+    <div class="modal-head-wrap">
+      <div>
+        <div class="modal-title-line">
+          <span class="material-icons modal-icon" aria-hidden="true">health_and_safety</span>
+          <h3>Actionable System Doctor</h3>
+          {#if report}
+            <Badge variant="success" size="xs">{report.summary.ok} OK</Badge>
+            {#if report.summary.warn > 0}
+              <Badge variant="warning" size="xs">{report.summary.warn} WARN</Badge>
+            {/if}
+            {#if report.summary.fail > 0}
+              <Badge variant="danger" size="xs">{report.summary.fail} FAIL</Badge>
+            {/if}
+          {/if}
+        </div>
+        <p class="modal-sub">
+          Preflight diagnostics for instant hardlinks, SQLite filesystem safety, disk headroom, and
+          providers.
+        </p>
+      </div>
+      <button
+        type="button"
+        class="close-btn"
+        aria-label="Close System Doctor dialog"
+        onclick={() => (modalOpen = false)}
+      >
+        <span class="material-icons" aria-hidden="true">close</span>
+      </button>
+    </div>
+  {/snippet}
+
+  {#if report}
+    <div class="modal-stack">
       <ul class="u072-list">
         {#each report.checks as check (check.id)}
           {@const open = Boolean(expandedIds[check.id])}
-          {@const hasDrawer = Boolean(check.fix || check.detail)}
-          <li class="u072-row" style={`--c:${statusColorVar(check.status)}`}>
+          {@const insight = doctorImpactForCheck(check.id, check.status)}
+          <li
+            class="u072-row"
+            class:is-warn={check.status === 'WARN'}
+            class:is-fail={check.status === 'FAIL'}
+            style={`--c:${statusColorVar(check.status)}`}
+          >
             <div class="row-top">
               <span class="row-led" aria-hidden="true"></span>
+              <span class="row-status-pill">{doctorStatusLabel(check.status)}</span>
               <span class="row-sec">{check.section}</span>
               <strong class="row-title">{check.title}</strong>
               <span class="row-msg">{check.message}</span>
-              {#if hasDrawer}
+
+              <div class="row-actions">
+                {#if insight.action}
+                  <a
+                    class="row-action-link"
+                    href={resolve(
+                      (insight.action.tab
+                        ? `/settings?tab=${insight.action.tab}`
+                        : insight.action.href) as '/settings',
+                    )}
+                    onclick={(event) => handleActionClick(event, insight.action!)}
+                  >
+                    <span class="material-icons" aria-hidden="true">{insight.action.icon}</span>
+                    <span>{insight.action.label}</span>
+                  </a>
+                {/if}
                 <button
                   type="button"
                   class="row-toggle"
                   aria-expanded={open}
                   onclick={() => toggleRow(check.id)}
                 >
-                  {open ? 'Hide' : 'Details'}
+                  {open ? 'Hide' : check.status === 'OK' ? 'Impact' : 'How to Fix'}
                 </button>
-              {/if}
+              </div>
             </div>
 
-            {#if hasDrawer}
-              <div class="u072-drawer" class:is-open={open}>
-                <div>
-                  <div class="drawer-inner">
-                    {#if check.detail}
-                      <code class="detail-code">{check.detail}</code>
-                    {/if}
-                    {#if check.fix}
-                      <div class="fix-box">
-                        <div class="fix-text">
-                          <strong>Recommended Fix:</strong>
-                          <span>{check.fix}</span>
-                        </div>
-                        <button
-                          type="button"
-                          class="copy-fix-btn"
-                          onclick={() => void copyFix(check.fix!)}
-                        >
-                          Copy Fix
-                        </button>
-                      </div>
-                    {/if}
+            {#if open}
+              <div class="drawer-inner">
+                <div class="impact-grid">
+                  <div class="impact-cell">
+                    <span class="impact-label">WHAT WAS CHECKED</span>
+                    <p>{insight.whatChecked}</p>
+                  </div>
+                  <div class="impact-cell">
+                    <span class="impact-label">WHY IT MATTERS</span>
+                    <p>{insight.whyItMatters}</p>
                   </div>
                 </div>
+
+                {#if check.fix}
+                  <div class="fix-box">
+                    <div class="fix-text">
+                      <strong>How to fix:</strong>
+                      <span>{check.fix}</span>
+                    </div>
+                    <button
+                      type="button"
+                      class="copy-fix-btn"
+                      onclick={() => void copyFix(check.fix!)}
+                    >
+                      Copy Fix
+                    </button>
+                  </div>
+                {/if}
+
+                {#if check.detail}
+                  <code class="detail-code">{check.detail}</code>
+                {/if}
               </div>
             {/if}
           </li>
@@ -164,71 +309,103 @@
 
       {#if report.seeding.length > 0}
         <div class="seeding-box">
-          <div class="seeding-head">
-            <span class="material-icons" aria-hidden="true">hub</span>
-            <strong>Active BitTorrent Seeding Lifecycle ({report.seeding.length})</strong>
-          </div>
+          <strong>Active Background Seeding ({report.seeding.length})</strong>
           <div class="seeding-list">
             {#each report.seeding as item (item.acquisition_id)}
               <div class="seeding-row">
-                <code class="seed-id">{item.acquisition_id}</code>
-                <span>Ratio {item.ratio.toFixed(2)} / {item.ratio_goal.toFixed(2)}</span>
-                <span>Up {formatDiskSize(item.uploaded_bytes)}</span>
-                <span>{Math.round(item.elapsed_secs / 60)}m seeded</span>
+                <code>{item.acquisition_id}</code>
+                <span>Ratio {item.ratio.toFixed(2)} / {item.ratio_goal.toFixed(2)}×</span>
+                <span>Uploaded {formatDiskSize(item.uploaded_bytes)}</span>
               </div>
             {/each}
           </div>
         </div>
       {/if}
-    {:else}
-      <p class="doctor-loading">Running host and integration probes...</p>
-    {/if}
-  </div>
-</section>
+    </div>
+  {/if}
+
+  {#snippet footer()}
+    <div class="modal-footer-bar">
+      <Button
+        variant="ghost"
+        size="sm"
+        icon="refresh"
+        {loading}
+        disabled={loading}
+        onclick={() => void runChecks()}
+      >
+        Re-run Probes
+      </Button>
+      <Button variant="primary" size="sm" onclick={() => (modalOpen = false)}>Close</Button>
+    </div>
+  {/snippet}
+</Modal>
 
 <style>
   .doctor-panel {
-    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-width: 0;
+    border-radius: var(--cui-radius-card, 12px);
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 24%, var(--cui-glass-border));
+    background: var(--cui-glass);
+    box-shadow: var(--cui-shadow-glass);
+    overflow: hidden;
   }
 
   .doctor-head {
+    display: flex;
+    align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 0.6rem;
+    gap: 0.5rem;
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid var(--cui-glass-border);
+    background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--cui-primary) 10%, transparent),
+      transparent 75%
+    );
   }
 
   .head-left,
   .head-right {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: 0.45rem;
     flex-wrap: wrap;
+    min-width: 0;
   }
 
-  .head-left h2 {
+  .head-icon {
+    color: var(--cui-primary);
+    font-size: 1.15rem;
+  }
+
+  .head-left h3 {
     margin: 0;
-    font-size: 0.75rem;
-    font-weight: 900;
-    letter-spacing: 0.1em;
+    font: 800 0.75rem/1.2 var(--cui-font-heading);
+    letter-spacing: 0.09em;
     color: var(--cui-text-primary);
   }
 
   .doctor-body {
-    position: relative;
-    z-index: 1;
-    padding: 1rem 1.15rem;
+    flex: 1;
     display: flex;
     flex-direction: column;
-    gap: 0.85rem;
+    gap: 0.55rem;
+    padding: 0.85rem 1rem;
+    min-width: 0;
   }
 
   .u238-banner {
     --banner-col: var(--cui-secondary);
     display: flex;
     align-items: center;
-    gap: 0.85rem;
-    padding: 0.75rem 1rem;
-    border-radius: var(--cui-radius-surface, 10px);
+    gap: 0.65rem;
+    padding: 0.55rem 0.75rem;
+    border-radius: var(--cui-radius-control, 8px);
     background: color-mix(in srgb, var(--banner-col) 10%, var(--cui-surface-2));
     border: 1px solid color-mix(in srgb, var(--banner-col) 36%, var(--cui-glass-border));
   }
@@ -242,155 +419,261 @@
   }
 
   .u238-pulse {
-    position: relative;
     flex: none;
-    width: 11px;
-    height: 11px;
+    width: 9px;
+    height: 9px;
     border-radius: 50%;
     background: var(--banner-col);
   }
 
-  .u238-pulse::after {
-    content: '';
-    position: absolute;
-    inset: -5px;
-    border-radius: 50%;
-    border: 2px solid var(--banner-col);
-    animation: u238-ring 1.9s ease-out infinite;
-  }
-
-  @keyframes u238-ring {
-    from {
-      transform: scale(0.5);
-      opacity: 0.95;
-    }
-    to {
-      transform: scale(1.55);
-      opacity: 0;
-    }
-  }
-
-  .u238-copy {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
+  .banner-headline {
+    font-size: 0.8rem;
+    color: var(--cui-text-primary);
     min-width: 0;
   }
 
-  .u238-copy b {
-    font-size: 0.86rem;
-    font-weight: 800;
-    color: var(--cui-text-primary);
-  }
-
-  .u238-copy small {
-    font-size: 0.72rem;
-    color: var(--cui-text-secondary);
-  }
-
+  .compact-checks,
   .u072-list {
     list-style: none;
     margin: 0;
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 0.45rem;
+    gap: 6px;
   }
 
   .u072-row {
+    min-width: 0;
     border-radius: var(--cui-radius-control, 8px);
-    background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
-    border-left: 3px solid var(--c);
-    padding: 0.6rem 0.85rem;
+    background: color-mix(in srgb, var(--c) 5%, var(--cui-surface-2));
+    border: 1px solid color-mix(in srgb, var(--c) 24%, var(--cui-glass-border));
+    padding: 0.55rem 0.75rem;
+  }
+
+  .u072-row.compact {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.4rem 0.6rem;
+  }
+
+  .u072-row.compact .row-msg {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .u072-row.is-warn,
+  .u072-row.is-fail {
+    background: color-mix(in srgb, var(--c) 9%, var(--cui-surface-2));
+    border-color: color-mix(in srgb, var(--c) 40%, var(--cui-glass-border));
   }
 
   .row-top {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 0.55rem;
+    gap: 0.45rem 0.6rem;
+    min-width: 0;
   }
 
   .row-led {
-    width: 8px;
-    height: 8px;
+    width: 7px;
+    height: 7px;
     border-radius: 50%;
     background: var(--c);
-    box-shadow: 0 0 8px var(--c);
     flex-shrink: 0;
   }
 
-  .row-sec {
+  .row-status-pill {
+    flex-shrink: 0;
     font-family: var(--cui-font-mono);
-    font-size: 0.62rem;
+    font-size: 0.6rem;
     font-weight: 800;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--c);
+    padding: 2px 5px;
+    border-radius: var(--cui-radius-sm, 6px);
+    border: 1px solid color-mix(in srgb, var(--c) 38%, var(--cui-glass-border));
+    background: color-mix(in srgb, var(--c) 12%, var(--cui-surface-0));
+  }
+
+  .row-sec {
+    flex-shrink: 0;
+    font-family: var(--cui-font-mono);
+    font-size: 0.6rem;
+    font-weight: 800;
     text-transform: uppercase;
     color: var(--cui-text-tertiary);
-    padding: 2px 6px;
-    border-radius: 4px;
+    padding: 2px 5px;
+    border-radius: var(--cui-radius-sm, 6px);
     background: var(--cui-surface-hover);
   }
 
   .row-title {
-    font-size: 0.8rem;
+    font-size: 0.78rem;
     color: var(--cui-text-primary);
+    flex-shrink: 0;
   }
 
   .row-msg {
-    font-size: 0.76rem;
+    font-size: 0.73rem;
     color: var(--cui-text-secondary);
     flex: 1;
-    min-width: 180px;
+    min-width: 0;
+  }
+
+  .seed-pill-note {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-family: var(--cui-font-mono);
+    font-size: 0.68rem;
+    color: var(--cui-secondary);
+  }
+
+  .seed-pill-note .material-icons {
+    font-size: 0.95rem;
+  }
+
+  .doctor-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--cui-space-xs);
+    padding: 0.65rem 1rem;
+    border-top: 1px solid var(--cui-glass-border);
+    background: color-mix(in srgb, var(--cui-surface-1) 65%, transparent);
+  }
+
+  .doctor-error,
+  .doctor-loading {
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-secondary);
+  }
+
+  .doctor-error {
+    color: var(--cui-danger);
+  }
+
+  /* ── Modal ── */
+  .modal-head-wrap {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--cui-space-md);
+    width: 100%;
+  }
+
+  .modal-title-line {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--cui-space-xs);
+  }
+
+  .modal-icon {
+    color: var(--cui-primary);
+    font-size: 1.25rem;
+  }
+
+  .modal-title-line h3 {
+    margin: 0;
+    font-family: var(--cui-font-heading);
+    font-size: var(--cui-text-lg);
+    color: var(--cui-text-primary);
+  }
+
+  .modal-sub {
+    margin: 4px 0 0;
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-secondary);
+  }
+
+  .modal-stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--cui-space-md);
+  }
+
+  .row-actions {
+    margin-inline-start: auto;
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .row-action-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    min-height: 28px;
+    padding: 0 0.55rem;
+    border-radius: var(--cui-radius-sm, 6px);
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 38%, var(--cui-glass-border));
+    background: color-mix(in srgb, var(--cui-primary) 10%, var(--cui-surface-0));
+    color: var(--cui-primary);
+    font: 700 0.65rem/1 var(--cui-font-mono);
+    text-decoration: none;
+  }
+
+  .row-action-link .material-icons {
+    font-size: 0.85rem;
   }
 
   .row-toggle {
-    padding: 3px 9px;
-    border-radius: 6px;
+    min-height: 28px;
+    padding: 0 0.6rem;
+    border-radius: var(--cui-radius-sm, 6px);
     border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-hover);
-    color: var(--cui-primary);
+    background: var(--cui-surface-0);
+    color: var(--cui-text-secondary);
     font-family: var(--cui-font-mono);
-    font-size: 0.65rem;
+    font-size: 0.64rem;
     font-weight: 700;
     text-transform: uppercase;
     cursor: pointer;
   }
 
-  .u072-drawer {
-    display: grid;
-    grid-template-rows: 0fr;
-    transition: grid-template-rows 0.3s var(--cui-ease-emphasized);
-  }
-
-  .u072-drawer.is-open {
-    grid-template-rows: 1fr;
-  }
-
-  .u072-drawer > div {
-    min-height: 0;
-    overflow: hidden;
-  }
-
   .drawer-inner {
-    margin-top: 0.55rem;
-    padding-top: 0.55rem;
+    margin-top: 0.5rem;
+    padding-top: 0.5rem;
     border-top: 1px solid var(--cui-glass-border);
     display: flex;
     flex-direction: column;
     gap: 0.45rem;
   }
 
-  .detail-code {
+  .impact-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+
+  .impact-cell {
+    padding: 0.45rem 0.6rem;
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-sm, 6px);
+    background: color-mix(in srgb, var(--cui-surface-0) 70%, transparent);
+  }
+
+  .impact-label {
     display: block;
-    padding: 0.4rem 0.6rem;
-    border-radius: 6px;
-    background: var(--cui-input-bg);
-    font-family: var(--cui-font-mono);
-    font-size: 0.68rem;
+    font: 800 0.6rem/1.2 var(--cui-font-mono);
+    letter-spacing: 0.08em;
+    color: var(--cui-text-tertiary);
+  }
+
+  .impact-cell p {
+    margin: 3px 0 0;
+    font-size: 0.73rem;
+    line-height: 1.4;
     color: var(--cui-text-secondary);
-    word-break: break-all;
   }
 
   .fix-box {
@@ -400,92 +683,74 @@
     flex-wrap: wrap;
     gap: 0.5rem;
     padding: 0.5rem 0.65rem;
-    border-radius: 6px;
+    border-radius: var(--cui-radius-sm, 6px);
     background: color-mix(in srgb, var(--cui-primary) 7%, var(--cui-surface-1));
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 24%, var(--cui-glass-border));
-  }
-
-  .fix-text {
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 28%, var(--cui-glass-border));
     font-size: 0.74rem;
-    color: var(--cui-text-primary);
-    flex: 1;
-    min-width: 200px;
   }
 
   .copy-fix-btn {
-    padding: 4px 10px;
-    border-radius: 6px;
+    min-height: 28px;
+    padding: 3px 9px;
+    border-radius: var(--cui-radius-sm, 6px);
     border: 1px solid var(--cui-primary);
     background: color-mix(in srgb, var(--cui-primary) 15%, var(--cui-surface-2));
     color: var(--cui-primary);
     font-family: var(--cui-font-mono);
-    font-size: 0.65rem;
+    font-size: 0.64rem;
     font-weight: 800;
-    text-transform: uppercase;
     cursor: pointer;
   }
 
-  .seeding-box {
-    padding: 0.7rem 0.85rem;
-    border-radius: var(--cui-radius-control, 8px);
-    background: var(--cui-surface-2);
+  .detail-code {
+    display: block;
+    padding: 0.4rem 0.6rem;
+    border-radius: var(--cui-radius-sm, 6px);
+    background: var(--cui-input-bg);
     border: 1px solid var(--cui-glass-border);
+    font-family: var(--cui-font-mono);
+    font-size: 0.68rem;
+    color: var(--cui-text-secondary);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .seeding-box {
     display: flex;
     flex-direction: column;
-    gap: 0.45rem;
-  }
-
-  .seeding-head {
-    display: flex;
-    align-items: center;
-    gap: 0.45rem;
-    font-size: 0.76rem;
-    color: var(--cui-primary);
-  }
-
-  .seeding-head .material-icons {
-    font-size: 1rem;
+    gap: 6px;
+    padding: 0.65rem 0.85rem;
+    border-radius: var(--cui-radius-control, 8px);
+    background: color-mix(in srgb, var(--cui-secondary) 5%, var(--cui-surface-2));
+    border: 1px solid color-mix(in srgb, var(--cui-secondary) 24%, var(--cui-glass-border));
+    font-size: var(--cui-text-xs);
   }
 
   .seeding-list {
     display: flex;
     flex-direction: column;
-    gap: 0.3rem;
+    gap: 4px;
   }
 
   .seeding-row {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.75rem;
+    gap: 0.5rem;
     font-family: var(--cui-font-mono);
     font-size: 0.68rem;
     color: var(--cui-text-secondary);
   }
 
-  .seed-id {
-    color: var(--cui-text-primary);
-  }
-
-  .doctor-error,
-  .doctor-loading {
+  .modal-footer-bar {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
-    font-size: 0.78rem;
-    color: var(--cui-text-secondary);
-    margin: 0;
+    justify-content: space-between;
+    width: 100%;
   }
 
-  .doctor-error {
-    color: var(--cui-danger);
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .u238-pulse::after {
-      animation: none;
-    }
-    .u072-drawer {
-      transition: none;
+  @media (max-width: 640px) {
+    .impact-grid {
+      grid-template-columns: 1fr;
     }
   }
 </style>

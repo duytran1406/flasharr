@@ -14,22 +14,41 @@
   let thumbRight = $state(4);
   let thumbReady = $state(false);
   let thumbDuration = $state('0s, 0s');
+  let fadeStart = $state(false);
+  let fadeEnd = $state(false);
   let lastIndex = -1;
 
-  function syncThumb(index: number) {
+  function updateScrollFade() {
+    if (!toggleWrap) {
+      fadeStart = false;
+      fadeEnd = false;
+      return;
+    }
+    const maxScroll = toggleWrap.scrollWidth - toggleWrap.clientWidth;
+    fadeStart = toggleWrap.scrollLeft > 4;
+    fadeEnd = maxScroll - toggleWrap.scrollLeft > 4;
+  }
+
+  function syncThumb(index: number, revealActive = false) {
     if (!toggleWrap || index < 0) {
       thumbReady = false;
+      updateScrollFade();
       return;
     }
     const btn = toggleWrap.querySelectorAll<HTMLElement>('.page-header-tab')[index];
     if (!btn) {
       thumbReady = false;
+      updateScrollFade();
       return;
+    }
+    if (revealActive) {
+      btn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
     const totalW = Math.max(toggleWrap.scrollWidth, toggleWrap.clientWidth);
     thumbLeft = btn.offsetLeft;
     thumbRight = Math.max(4, totalW - btn.offsetLeft - btn.offsetWidth);
     thumbReady = btn.offsetWidth > 0;
+    updateScrollFade();
   }
 
   $effect(() => {
@@ -37,6 +56,8 @@
     if (header?.kind !== 'tabs') {
       lastIndex = -1;
       thumbReady = false;
+      fadeStart = false;
+      fadeEnd = false;
       return;
     }
     const index = header.tabs.findIndex((tab) => tab.id === header.active);
@@ -45,12 +66,12 @@
     lastIndex = index;
     thumbDuration = first ? '0s, 0s' : forward ? '0.48s, 0.3s' : '0.3s, 0.48s';
 
-    tick().then(() => syncThumb(index));
+    tick().then(() => syncThumb(index, true));
 
     if (!toggleWrap || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => {
       thumbDuration = '0s, 0s';
-      syncThumb(index);
+      syncThumb(index, true);
     });
     ro.observe(toggleWrap);
     return () => ro.disconnect();
@@ -88,9 +109,12 @@
       <div
         class="media-toggle page-header-tabs"
         class:thumb-ready={thumbReady}
+        class:fade-start={fadeStart}
+        class:fade-end={fadeEnd}
         role="tablist"
         aria-label="Settings sections"
         bind:this={toggleWrap}
+        onscroll={updateScrollFade}
       >
         <span
           class="u416-th"
@@ -107,6 +131,7 @@
             class:active={$pageHeader.active === tab.id}
             role="tab"
             aria-selected={$pageHeader.active === tab.id}
+            aria-controls={`settings-tabpanel-${tab.id}`}
             tabindex={$pageHeader.active === tab.id ? 0 : -1}
             onclick={() => select(tab.id)}
             onkeydown={(event) => {
@@ -124,7 +149,14 @@
                       ? (current + 1) % tabs.length
                       : (current - 1 + tabs.length) % tabs.length;
               const target = tabs[next];
-              if (target) select(target.id);
+              if (target) {
+                select(target.id);
+                tick().then(() => {
+                  const nextBtn = toggleWrap?.querySelectorAll<HTMLElement>('.page-header-tab')[next];
+                  nextBtn?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                  nextBtn?.focus();
+                });
+              }
             }}
           >
             <span class="material-icons" aria-hidden="true">{tab.icon}</span>{tab.label}
@@ -157,6 +189,9 @@
 
   .title {
     margin: 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     font-family: var(--cui-font-heading);
     font-size: var(--cui-text-sm);
     font-weight: 800;
@@ -167,10 +202,14 @@
   }
 
   .back-link {
-    display: flex;
+    display: inline-flex;
     align-items: center;
+    justify-content: center;
+    min-width: 28px;
+    min-height: 28px;
     color: var(--cui-text-tertiary);
     text-decoration: none;
+    flex-shrink: 0;
   }
 
   .back-link:hover {
@@ -188,13 +227,48 @@
     max-width: 100%;
     overflow-x: auto;
     scrollbar-width: none;
+    scroll-padding-inline: 28px;
     background: var(--cui-input-bg);
     border: 1px solid var(--cui-glass-border);
     border-radius: var(--cui-radius-control, 8px);
   }
 
-  .media-toggle::-webkit-scrollbar {
-    display: none;
+  .media-toggle.fade-end:not(.fade-start) {
+    mask-image: linear-gradient(to right, black 0%, black calc(100% - 28px), transparent 100%);
+    -webkit-mask-image: linear-gradient(
+      to right,
+      black 0%,
+      black calc(100% - 28px),
+      transparent 100%
+    );
+  }
+
+  .media-toggle.fade-start:not(.fade-end) {
+    mask-image: linear-gradient(to right, transparent 0%, black 28px, black 100%);
+    -webkit-mask-image: linear-gradient(to right, transparent 0%, black 28px, black 100%);
+  }
+
+  .media-toggle.fade-start.fade-end {
+    mask-image: linear-gradient(
+      to right,
+      transparent 0%,
+      black 28px,
+      black calc(100% - 28px),
+      transparent 100%
+    );
+    -webkit-mask-image: linear-gradient(
+      to right,
+      transparent 0%,
+      black 28px,
+      black calc(100% - 28px),
+      transparent 100%
+    );
+  }
+
+  @supports not (scrollbar-width: none) {
+    .media-toggle::-webkit-scrollbar {
+      display: none;
+    }
   }
 
   .u416-th {

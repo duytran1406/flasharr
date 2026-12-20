@@ -2,11 +2,12 @@
   import { onMount } from 'svelte';
   import { Button, Modal } from '@media-set/core-ui';
   import { messageOf } from '$lib/api/fieldErrors';
-  import type { HealthCheckDto } from '$lib/api/generated/HealthCheckDto';
   import type { PluginDto } from '$lib/api/generated/PluginDto';
   import type { PluginInstanceDto } from '$lib/api/generated/PluginInstanceDto';
   import AlertChannelsPanel from '$lib/components/settings/AlertChannelsPanel.svelte';
+  import CalendarFeedCard from '$lib/components/settings/CalendarFeedCard.svelte';
   import IntegrationCards, {
+    type IntegrationsMode,
     type RecentHealthCheck,
   } from '$lib/components/settings/IntegrationCards.svelte';
   import PluginInstanceForm from '$lib/components/settings/PluginInstanceForm.svelte';
@@ -16,12 +17,16 @@
   import { toasts } from '$lib/stores/toasts';
 
   interface Props {
+    mode?: IntegrationsMode;
+    apiKeySet?: boolean | null;
     integrationStatusValue?: IntegrationStatusState;
     libraryOverview?: LibraryOverview | null;
     indexerApiKey?: string;
   }
 
   let {
+    mode = 'integrations',
+    apiKeySet = null,
     integrationStatusValue = undefined,
     libraryOverview = null,
     indexerApiKey = $bindable(''),
@@ -39,17 +44,15 @@
   let loadError = $state('');
 
   let testingInstanceIds = $state<Record<string, boolean>>({});
-  let testingPluginSlugs = $state<Record<string, boolean>>({});
-  let enablingSlugs = $state<Record<string, boolean>>({});
   let enablingAllPublic = $state(false);
   let togglingIds = $state<Record<string, boolean>>({});
 
   let recentChecks = $state<Record<string, RecentHealthCheck>>({});
-  let unsavedChecks = $state<Record<string, HealthCheckDto>>({});
 
   let modalTarget = $state<{ plugin: PluginDto; instance?: PluginInstanceDto } | null>(null);
   let deleteTarget = $state<PluginInstanceDto | null>(null);
   let deleting = $state(false);
+  let deleteError = $state('');
 
   async function reloadPlugins(initial = false) {
     if (initial) loading = true;
@@ -69,30 +72,6 @@
     pluginsStore.start();
     void reloadPlugins(!pluginsStore.loaded);
   });
-
-  async function handleQuickEnable(slug: string) {
-    const descriptor = pluginsStore.pluginOf(slug);
-    if (!descriptor) {
-      toasts.error(`Plugin "${slug}" is not registered on this server.`);
-      return;
-    }
-    enablingSlugs = { ...enablingSlugs, [slug]: true };
-    try {
-      await pluginsStore.create({
-        plugin: descriptor.plugin,
-        name: descriptor.name,
-        enabled: true,
-        settings: {},
-        secrets: {},
-      });
-      await pluginsStore.load().catch(() => {});
-      toasts.success(`${descriptor.name} enabled with default settings.`);
-    } catch (err) {
-      toasts.error(messageOf(err, `Could not enable ${descriptor.name}.`));
-    } finally {
-      enablingSlugs = { ...enablingSlugs, [slug]: false };
-    }
-  }
 
   async function handleQuickEnableAllPublic() {
     const missing = PUBLIC_TRACKER_SLUGS.map((slug) => pluginsStore.pluginOf(slug)).filter(
@@ -191,29 +170,6 @@
     }
   }
 
-  async function handleTestZeroConfig(slug: string) {
-    const label = pluginsStore.pluginOf(slug)?.name ?? slug;
-    testingPluginSlugs = { ...testingPluginSlugs, [slug]: true };
-    try {
-      const result = await pluginsStore.testUnsaved(slug, { settings: {}, secrets: {} });
-      unsavedChecks = { ...unsavedChecks, [slug]: result };
-      if (result.healthy) {
-        toasts.success(`${label}: ${result.message}`);
-      } else {
-        toasts.error(`${label}: ${result.message}`);
-      }
-    } catch (err) {
-      const msg = messageOf(err, 'Default endpoint probe failed.');
-      unsavedChecks = {
-        ...unsavedChecks,
-        [slug]: { healthy: false, message: msg, latency_ms: null },
-      };
-      toasts.error(`${label}: ${msg}`);
-    } finally {
-      testingPluginSlugs = { ...testingPluginSlugs, [slug]: false };
-    }
-  }
-
   async function handleToggleEnabled(instance: PluginInstanceDto) {
     togglingIds = { ...togglingIds, [instance.id]: true };
     const nextEnabled = !instance.enabled;
@@ -236,6 +192,7 @@
     if (!deleteTarget) return;
     const target = deleteTarget;
     deleting = true;
+    deleteError = '';
     try {
       await pluginsStore.remove(target.id);
       const restChecks = { ...recentChecks };
@@ -244,7 +201,8 @@
       deleteTarget = null;
       toasts.success(`${target.name} removed.`);
     } catch (err) {
-      toasts.error(messageOf(err, `Could not delete ${target.name}.`));
+      deleteError = messageOf(err, `Could not delete ${target.name}.`);
+      toasts.error(deleteError);
     } finally {
       deleting = false;
     }
@@ -252,64 +210,76 @@
 
   function modalHintFor(slug: string): string {
     switch (slug) {
+      case 'discord':
+        return 'Create a Webhook in Discord Channel Settings -> Integrations -> Webhooks, then paste the Webhook URL below.';
+      case 'telegram':
+        return 'Create a bot via @BotFather for your Bot Token, then enter your numeric Chat ID or @channelhandle.';
+      case 'ntfy':
+        return 'Enter https://ntfy.sh (or your self-hosted ntfy server) and the topic name subscribed in your ntfy mobile app.';
+      case 'webhook':
+        return 'Sends structured JSON event POSTs to Home Assistant, Gotify, Apprise, n8n, or your custom endpoint.';
       case 'jellyfin':
       case 'emby':
         return 'Set path_from and path_to when Flasharr and your media server mount the library at different container paths.';
       case 'torznab':
-        return 'Supports torznab, newznab, and plain rss feed formats with automatic polite request pacing.';
+      case 'rss':
+        return 'Supports Torznab, Newznab, and plain RSS feed formats with automatic polite request pacing.';
       case 'opensubtitles':
       case 'subdl':
       case 'podnapisi':
         return 'Used by the embedded Bazarr-lite pipeline for Vietnamese (VI) and English (EN) subtitle sidecars.';
-      case 'tmdb':
-      case 'tvdb':
-        return 'Secrets are stored encrypted. Leave the API key empty to fall back to the server environment variable.';
       case 'http_host':
         return 'Leave fields blank for direct HTTP/HTTPS downloads, or configure a debrid /unrestrict/link endpoint and auth headers.';
       default:
-        return 'Changes apply live to the plugin registry without restarting Flasharr.';
+        return 'Changes apply live without restarting Flasharr.';
     }
   }
 </script>
 
-<AlertChannelsPanel
-  plugins={pluginsStore.plugins}
-  instances={pluginsStore.instances}
-  onOpenAdd={handleOpenAdd}
-  onOpenEdit={handleOpenEdit}
-  onToggleEnabled={(instance) => void handleToggleEnabled(instance)}
-  onRequestDelete={(instance) => {
-    deleteTarget = instance;
-  }}
-/>
+<div class="integrations-tab-shell">
+  {#if mode === 'integrations'}
+    <!-- Promoted to Top: Push Notifications & Calendar .ics Feed -->
+    <AlertChannelsPanel
+      plugins={pluginsStore.plugins}
+      instances={pluginsStore.instances}
+      statuses={pluginsStore.statuses}
+      onOpenAdd={handleOpenAdd}
+      onOpenEdit={handleOpenEdit}
+      onToggleEnabled={(instance) => void handleToggleEnabled(instance)}
+      onRequestDelete={(instance) => {
+        deleteError = '';
+        deleteTarget = instance;
+      }}
+    />
 
-<IntegrationCards
-  plugins={pluginsStore.plugins}
-  instances={pluginsStore.instances}
-  statuses={pluginsStore.statuses}
-  {recentChecks}
-  {unsavedChecks}
-  {libraryOverview}
-  {loading}
-  {refreshing}
-  {loadError}
-  {testingInstanceIds}
-  {testingPluginSlugs}
-  {enablingSlugs}
-  {enablingAllPublic}
-  {togglingIds}
-  onRefresh={() => void reloadPlugins(false)}
-  onQuickEnable={(slug) => void handleQuickEnable(slug)}
-  onQuickEnableAllPublic={() => void handleQuickEnableAllPublic()}
-  onOpenAdd={handleOpenAdd}
-  onOpenEdit={handleOpenEdit}
-  onTestInstance={(instance) => void handleTestInstance(instance)}
-  onTestZeroConfig={(slug) => void handleTestZeroConfig(slug)}
-  onToggleEnabled={(instance) => void handleToggleEnabled(instance)}
-  onRequestDelete={(instance) => {
-    deleteTarget = instance;
-  }}
-/>
+    <CalendarFeedCard />
+  {/if}
+
+  <IntegrationCards
+    {mode}
+    {apiKeySet}
+    plugins={pluginsStore.plugins}
+    instances={pluginsStore.instances}
+    statuses={pluginsStore.statuses}
+    {recentChecks}
+    {libraryOverview}
+    {loading}
+    {refreshing}
+    {loadError}
+    {testingInstanceIds}
+    {enablingAllPublic}
+    {togglingIds}
+    onRefresh={() => void reloadPlugins(false)}
+    onQuickEnableAllPublic={() => void handleQuickEnableAllPublic()}
+    onOpenAdd={handleOpenAdd}
+    onOpenEdit={handleOpenEdit}
+    onTestInstance={(instance) => void handleTestInstance(instance)}
+    onToggleEnabled={(instance) => void handleToggleEnabled(instance)}
+    onRequestDelete={(instance) => {
+      deleteTarget = instance;
+    }}
+  />
+</div>
 
 {#if modalTarget}
   {@const activeTarget = modalTarget}
@@ -354,6 +324,14 @@
           plugin={activeTarget.plugin}
           instance={activeTarget.instance}
           onDone={() => void handleFormDone()}
+          onCancel={() => {
+            modalTarget = null;
+          }}
+          onRequestDelete={(inst) => {
+            deleteError = '';
+            deleteTarget = inst;
+            modalTarget = null;
+          }}
         />
       {/key}
     </div>
@@ -365,7 +343,10 @@
   <Modal
     open={true}
     onClose={() => {
-      if (!deleting) deleteTarget = null;
+      if (!deleting) {
+        deleteError = '';
+        deleteTarget = null;
+      }
     }}
     maxWidth="460px"
     accent="var(--cui-danger)"
@@ -374,7 +355,7 @@
     {#snippet header()}
       <div class="modal-title-wrap danger">
         <span class="material-icons modal-title-icon" aria-hidden="true">delete_outline</span>
-        <h3>Delete {target.name}?</h3>
+        <h3>Delete {target.name}</h3>
       </div>
       <button
         type="button"
@@ -382,6 +363,7 @@
         aria-label="Close delete dialog"
         disabled={deleting}
         onclick={() => {
+          deleteError = '';
           deleteTarget = null;
         }}
       >
@@ -389,10 +371,15 @@
       </button>
     {/snippet}
 
-    <p class="delete-copy">
-      Removing <strong>{target.name}</strong> permanently deletes its instance configuration and any encrypted
-      secrets stored for it. Active downloads already in flight are not interrupted.
-    </p>
+    <div class="delete-body">
+      <p class="delete-copy">
+        Removing <strong>{target.name}</strong> permanently deletes its configuration and any encrypted
+        secrets stored for it. Active downloads already in flight are not interrupted.
+      </p>
+      {#if deleteError}
+        <p class="delete-error" role="alert">{deleteError}</p>
+      {/if}
+    </div>
 
     {#snippet footer()}
       <div class="delete-actions">
@@ -401,6 +388,7 @@
           size="sm"
           disabled={deleting}
           onclick={() => {
+            deleteError = '';
             deleteTarget = null;
           }}
         >
@@ -421,6 +409,17 @@
 {/if}
 
 <style>
+  .integrations-tab-shell {
+    display: flex;
+    flex-direction: column;
+    gap: var(--cui-space-md);
+    width: 100%;
+    max-width: 1280px;
+    margin: 0 auto;
+    min-width: 0;
+    padding-bottom: var(--cui-space-xl);
+  }
+
   .modal-title-wrap {
     display: flex;
     align-items: flex-start;
@@ -453,11 +452,28 @@
     line-height: 1.4;
   }
 
+  .delete-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--cui-space-sm);
+  }
+
   .delete-copy {
     margin: 0;
     color: var(--cui-text-secondary);
     font-size: var(--cui-text-sm);
     line-height: 1.55;
+    overflow-wrap: anywhere;
+  }
+
+  .delete-error {
+    margin: 0;
+    padding: var(--cui-space-xs) var(--cui-space-sm);
+    border-radius: var(--cui-radius-sm);
+    border: 1px solid color-mix(in srgb, var(--cui-danger) 42%, var(--cui-glass-border));
+    background: color-mix(in srgb, var(--cui-danger) 10%, var(--cui-surface-1));
+    color: var(--cui-danger);
+    font-size: var(--cui-text-xs);
   }
 
   .delete-copy strong {

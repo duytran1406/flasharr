@@ -4,6 +4,8 @@
   import type { TMDBTVShowDetails } from '$lib/services/tmdb';
   import { formatDiskSize, type SonarrSeries } from '$lib/stores/arr';
   import type { LibraryProgress } from './TVDetailHero.svelte';
+  import { realExternalId } from './libraryCrud';
+  import { tvArrController } from './libraryTitleController.svelte';
 
   interface Props {
     tv: TMDBTVShowDetails | null;
@@ -13,12 +15,10 @@
     libraryProgress: LibraryProgress | null;
     contentRating: string;
     tags: { id?: number; name: string }[];
-    addingToLibrary: boolean;
-    onSmartSearch: () => void;
     onWatchTrailer?: () => void;
-    onAddToLibrary: () => void;
-    /** Compact layout used by the mobile action panels. */
-    compact?: boolean;
+    onOpenAddModal?: () => void;
+    onOpenEditModal?: () => void;
+    onOpenFilesModal?: () => void;
   }
 
   let {
@@ -29,12 +29,35 @@
     libraryProgress,
     contentRating,
     tags,
-    addingToLibrary,
-    onSmartSearch,
     onWatchTrailer,
-    onAddToLibrary,
-    compact = false,
+    onOpenAddModal,
+    onOpenEditModal,
+    onOpenFilesModal,
   }: Props = $props();
+
+  $effect(() => {
+    if (inLibrary && librarySeries) {
+      tvArrController.sync({
+        id: librarySeries.id,
+        title: librarySeries.title,
+        monitored: librarySeries.monitored,
+        path: librarySeries.path,
+        qualityProfileId: librarySeries.qualityProfileId,
+      });
+    } else if (!inLibrary) {
+      tvArrController.sync(null);
+    }
+  });
+
+  const synced = $derived(
+    tvArrController.titleId !== null && tvArrController.titleId === librarySeries?.id,
+  );
+  const isMonitored = $derived(
+    synced ? tvArrController.monitored : Boolean(librarySeries?.monitored ?? true),
+  );
+  const selectedProfile = $derived(
+    tvArrController.qualityProfiles.find((p) => p.id === tvArrController.activeProfileId) ?? null,
+  );
 
   function formatScore(score: number): number {
     return Math.round(score * 10);
@@ -44,55 +67,54 @@
     if (dateStr) {
       const parsed = new Date(dateStr);
       if (!Number.isNaN(parsed.getTime())) {
-        return parsed.toLocaleDateString();
+        return new Intl.DateTimeFormat(undefined, {
+          year: 'numeric',
+          month: 'short',
+          day: 'numeric',
+        }).format(parsed);
       }
     }
     return fallbackYear ? String(fallbackYear) : 'TBA';
   }
 </script>
 
-<aside class="detail-sidebar" class:compact>
+<aside class="detail-sidebar">
   <div class="action-panel glass-panel">
     {#if inLibrary}
       <div class="library-control">
         <Badge variant="success" size="sm" class="w-full justify-center">
-          <span class="material-icons" style="font-size: 13px">video_library</span>
+          <span class="material-icons" style="font-size: 13px" aria-hidden="true"
+            >video_library</span
+          >
           IN LIBRARY
         </Badge>
       </div>
+    {:else if !loading && tv && onOpenAddModal}
+      <Button icon="library_add" size="md" width="100%" onclick={onOpenAddModal}>
+        Add to Library
+      </Button>
     {/if}
-    <Button icon="manage_search" size="md" width="100%" disabled={loading} onclick={onSmartSearch}
-      >Smart Search</Button
-    >
-    {#if onWatchTrailer}
-      <Button
-        variant="ghost"
-        icon="smart_display"
-        size="md"
-        width="100%"
-        disabled={loading}
-        onclick={onWatchTrailer}>Watch Trailer</Button
-      >
-    {/if}
+
     {#if inLibrary && librarySeries?.id}
       <Button
         href={resolve('/library/series/[id]', { id: String(librarySeries.id) })}
-        variant="ghost"
+        variant="secondary"
         icon="subtitles"
-        size="md"
+        size="sm"
         width="100%"
       >
         Files &amp; Subtitles
       </Button>
     {/if}
-    {#if !inLibrary && !loading}
+
+    {#if onWatchTrailer}
       <Button
         variant="ghost"
-        icon="library_add"
-        size="md"
+        icon="smart_display"
+        size="sm"
         width="100%"
-        disabled={addingToLibrary}
-        onclick={onAddToLibrary}>{addingToLibrary ? 'Adding...' : 'Add to Library'}</Button
+        disabled={loading}
+        onclick={onWatchTrailer}>Watch Trailer</Button
       >
     {/if}
   </div>
@@ -110,7 +132,7 @@
         <span class="value value-primary">{tv.status || 'Unknown'}</span>
       </div>
 
-      <div class="info-section-label">Broadcast Intelligence</div>
+      <div class="info-section-label">Broadcast Details</div>
       <div class="info-row">
         <span class="label">First Air</span>
         <span class="value">{formatFirstAir(tv.first_air_date, librarySeries?.year)}</span>
@@ -134,14 +156,14 @@
         </div>
       {/if}
 
-      <div class="info-section-label">Intelligence Scores</div>
+      <div class="info-section-label">Community Ratings</div>
       <div class="info-row">
-        <span class="label">TMDB SCORE</span>
+        <span class="label">TMDB Score</span>
         <span class="value">{formatScore(tv.vote_average)}%</span>
       </div>
       {#if tv.external_ids?.imdb_id}
         <div class="info-row">
-          <span class="label">IMDB SCORE</span>
+          <span class="label">IMDb Score</span>
           <span class="value">{tv.vote_average.toFixed(1)}</span>
         </div>
       {/if}
@@ -151,15 +173,18 @@
         <span class="value">{(tv.original_language || 'N/A').toUpperCase()}</span>
       </div>
 
-      {#if tv.id > 0 || tv.external_ids?.imdb_id}
+      {@const cleanTmdb = realExternalId(tv.id)}
+      {@const cleanImdb = tv.external_ids?.imdb_id || (synced ? tvArrController.imdbId : null)}
+      {#if cleanTmdb !== null || cleanImdb}
         <div class="external-links">
-          {#if tv.id > 0}
+          {#if cleanTmdb !== null}
             <a
-              href="https://www.themoviedb.org/tv/{tv.id}"
+              href="https://www.themoviedb.org/tv/{cleanTmdb}"
               target="_blank"
               rel="noreferrer"
               class="link-icon"
-              title="TMDB"
+              aria-label="Open on TMDB"
+              title="Open on TMDB"
             >
               <img
                 src="https://www.themoviedb.org/assets/2/v4/logos/v2/blue_square_2-d537fb228cf3ded904ef09b136fe3fec72548ebc1fea3fbbd1ad9e36364db38b.svg"
@@ -167,13 +192,14 @@
               />
             </a>
           {/if}
-          {#if tv.external_ids?.imdb_id}
+          {#if cleanImdb}
             <a
-              href="https://www.imdb.com/title/{tv.external_ids.imdb_id}"
+              href="https://www.imdb.com/title/{cleanImdb}"
               target="_blank"
               rel="noreferrer"
               class="link-icon"
-              title="IMDb"
+              aria-label="Open on IMDb"
+              title="Open on IMDb"
             >
               <img
                 src="https://upload.wikimedia.org/wikipedia/commons/6/69/IMDB_Logo_2016.svg"
@@ -185,17 +211,19 @@
       {/if}
 
       {#if inLibrary && librarySeries}
-        <div class="info-section-label">Library Data</div>
+        <div class="info-section-label">Library Status</div>
         <div class="info-row">
-          <span class="label">Monitored</span>
-          <span
-            class="value"
-            class:value-mint={Boolean(librarySeries.monitored)}
-            class:value-muted={!librarySeries.monitored}
-          >
-            {librarySeries.monitored ? 'Yes' : 'No'}
+          <span class="label">Auto-Grab</span>
+          <span class="value" class:value-mint={isMonitored} class:value-muted={!isMonitored}>
+            {isMonitored ? 'Active' : 'Paused'}
           </span>
         </div>
+        {#if tvArrController.activeProfileName || selectedProfile}
+          <div class="info-row">
+            <span class="label">Profile</span>
+            <span class="value">{selectedProfile?.name ?? tvArrController.activeProfileName}</span>
+          </div>
+        {/if}
         {#if libraryProgress}
           <div class="info-row">
             <span class="label">Acquired</span>
@@ -251,16 +279,13 @@
     display: flex;
     flex-direction: column;
     gap: 1.5rem;
-  }
-  .detail-sidebar.compact .stats-panel,
-  .detail-sidebar.compact .keywords-panel {
-    display: none;
+    min-width: 0;
   }
   .action-panel {
-    padding: 1.5rem;
+    padding: 1.15rem;
     background: color-mix(in srgb, var(--cui-primary) 5%, var(--cui-glass));
     border: 1px solid color-mix(in srgb, var(--cui-primary) 24%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-md);
+    border-radius: var(--cui-radius-card, 12px);
     position: relative;
     overflow: hidden;
     display: flex;
@@ -297,7 +322,7 @@
   .stats-panel {
     padding: 0.5rem 0;
     border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-md);
+    border-radius: var(--cui-radius-card, 12px);
     background: var(--cui-glass);
     -webkit-backdrop-filter: blur(20px);
     backdrop-filter: blur(20px);
@@ -322,15 +347,18 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 0.9rem 1.5rem;
+    gap: 0.75rem;
+    padding: 0.85rem 1.35rem;
     border-bottom: 1px solid var(--cui-glass-border);
     transition:
       background var(--cui-duration-fast) var(--cui-ease-standard),
       padding-left var(--cui-duration-fast) var(--cui-ease-standard);
   }
-  .info-row:hover {
-    background: var(--cui-surface-focus);
-    padding-left: 1.75rem;
+  @media (hover: hover) {
+    .info-row:hover {
+      background: var(--cui-surface-focus);
+      padding-left: 1.55rem;
+    }
   }
   .info-row:last-child {
     border-bottom: none;
@@ -342,13 +370,18 @@
     text-transform: uppercase;
     letter-spacing: 0.15em;
     font-family: var(--cui-font-mono);
+    flex-shrink: 0;
   }
   .info-row .value {
-    font-size: 0.9rem;
+    font-size: 0.86rem;
     font-weight: 700;
     color: var(--cui-text-primary);
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
+    text-align: right;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .info-row .value.value-primary {
     color: var(--cui-primary);
@@ -363,7 +396,7 @@
     color: var(--cui-text-secondary);
   }
   .info-section-label {
-    padding: 1rem 1.5rem 0.5rem;
+    padding: 0.9rem 1.35rem 0.45rem;
     font-size: 0.6rem;
     font-weight: 900;
     color: var(--cui-primary);
@@ -376,7 +409,7 @@
     display: flex;
     justify-content: center;
     gap: 1.5rem;
-    padding: 1.5rem;
+    padding: 1.25rem;
     border-top: 1px solid var(--cui-glass-border);
     background: var(--cui-input-bg);
   }
@@ -393,10 +426,12 @@
       transform var(--cui-duration-base) var(--cui-ease-standard);
     filter: grayscale(1);
   }
-  .link-icon:hover {
-    opacity: 1;
-    filter: grayscale(0);
-    transform: scale(1.1);
+  @media (hover: hover) {
+    .link-icon:hover {
+      opacity: 1;
+      filter: grayscale(0);
+      transform: scale(1.1);
+    }
   }
   .link-icon img {
     max-width: 100%;
@@ -404,11 +439,11 @@
     object-fit: contain;
   }
   .keywords-panel {
-    margin-top: 1.5rem;
+    margin-top: 0.5rem;
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
-    padding: 0.5rem;
+    padding: 0.25rem;
   }
   .keyword-tag {
     background: var(--cui-surface-hover);
@@ -431,9 +466,25 @@
       0% 4px
     );
   }
-  .keyword-tag:hover {
-    background: var(--cui-surface-active);
-    color: var(--cui-primary);
-    border-color: var(--cui-glass-border-active);
+  @media (hover: hover) {
+    .keyword-tag:hover {
+      background: var(--cui-surface-active);
+      color: var(--cui-primary);
+      border-color: var(--cui-glass-border-active);
+    }
+  }
+  @media (max-width: 768px) {
+    .action-panel {
+      display: none;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .skeleton::after,
+    .info-row,
+    .link-icon,
+    .keyword-tag {
+      animation: none;
+      transition: none;
+    }
   }
 </style>

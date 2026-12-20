@@ -1,14 +1,28 @@
 <!-- Lucian UX/UI Prompt #433 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#433 -->
-<!-- Lucian UX/UI Prompt #250 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#250 -->
 <script lang="ts">
-  import { onDestroy, onMount, untrack } from 'svelte';
-  import { Button } from '@media-set/core-ui';
-  import UnsavedChangesBar from '$lib/components/settings/UnsavedChangesBar.svelte';
+  /**
+   * Settings · Download Config Tab (`DownloadTab.svelte`).
+   * Authentic Sonarr/Radarr Download Clients & Media Management Tile-Grid + Modal Editors.
+   * Replaces 3 sprawling inline forms with 2 clean Functional Clusters of compact
+   * Status Tiles (`HTTP & VIP Segmented Engine`, `BitTorrent & Seeding Engine`,
+   * and `Download Staging & File Placement Strategy`) that open dedicated `<Modal>` editors.
+   */
+  import { onMount, untrack } from 'svelte';
+  import { resolve } from '$app/paths';
+  import { Badge, Button, Modal } from '@media-set/core-ui';
+  import {
+    SEEDING_PRESETS,
+    formatSeedDuration,
+    matchingSeedingPresetId,
+    type SeedingPreset,
+  } from '$lib/components/settings/settingsUxHelpers';
   import { api } from '$lib/api/client';
   import { ApiError } from '$lib/api/errors';
   import { systemStore } from '$lib/stores/system';
+  import { toasts } from '$lib/stores/toasts';
 
-  type LinkKind = 'hardlink' | 'copy' | 'move' | 'symlink';
+  type LinkKind = 'hardlink' | 'move' | 'copy' | 'symlink';
+  type ActiveModal = 'none' | 'http' | 'torrent' | 'folders';
 
   interface LibrarySettingsPayload {
     movies_root: string;
@@ -33,55 +47,73 @@
     initialAutoSpeedUp,
   }: Props = $props();
 
-  const PLACEMENT_MODES: { value: LinkKind; label: string; icon: string; summary: string }[] = [
+  const PLACEMENT_MODES: readonly {
+    value: LinkKind;
+    label: string;
+    icon: string;
+    recommended?: boolean;
+    summary: string;
+  }[] = [
     {
       value: 'hardlink',
       label: 'HARDLINK',
       icon: 'link',
-      summary: 'Zero-copy inode link on same filesystem; keeps torrents seeding.',
-    },
-    {
-      value: 'copy',
-      label: 'COPY',
-      icon: 'content_copy',
-      summary: 'Independent copy across filesystems; keeps torrents seeding.',
+      recommended: true,
+      summary:
+        'Instant 0s import with zero duplicate disk usage while torrents keep seeding (requires shared Docker mount).',
     },
     {
       value: 'move',
       label: 'MOVE',
       icon: 'drive_file_move',
-      summary: 'Relocates HTTP downloads; active torrents stay seeding-safe.',
+      summary: 'Moves finished HTTP downloads directly; active torrents stay seeding-safe.',
+    },
+    {
+      value: 'copy',
+      label: 'COPY',
+      icon: 'content_copy',
+      summary: 'Full independent file copy across separate disks; uses 2× space while seeding.',
     },
     {
       value: 'symlink',
       label: 'SYMLINK',
       icon: 'shortcut',
-      summary: 'Symbolic pointer from library folder back to download root.',
+      summary: 'Symbolic pointer from library folder back to staging file.',
     },
   ];
 
-  // ── Download engine state ──
-  let downloadPath = $state(untrack(() => initialDirectory));
+  let activeModal = $state<ActiveModal>('none');
+
+  // ── HTTP Segmented Engine state ──
   let concurrency = $state(untrack(() => initialConcurrency));
   let segmentsPerFile = $state(untrack(() => initialSegments));
   let maxReassignKib = $state(untrack(() => initialReassign));
   let autoSpeedUp = $state(untrack(() => initialAutoSpeedUp));
-  let seedRatioLimit = $state(1.0);
-  let seedTimeMinutes = $state(0);
-  let cleanupStagingOnSeedStop = $state(true);
-  let savedDownloadPath = $state(untrack(() => initialDirectory));
+
   let savedConcurrency = $state(untrack(() => initialConcurrency));
   let savedSegments = $state(untrack(() => initialSegments));
   let savedReassign = $state(untrack(() => initialReassign));
   let savedAutoSpeedUp = $state(untrack(() => initialAutoSpeedUp));
+
+  let savingHttp = $state(false);
+  let httpError = $state('');
+
+  // ── BitTorrent & Seeding Engine state ──
+  let seedRatioLimit = $state(1.0);
+  let seedTimeMinutes = $state(0);
+  let cleanupStagingOnSeedStop = $state(true);
+
   let savedSeedRatioLimit = $state(1.0);
   let savedSeedTimeMinutes = $state(0);
   let savedCleanupStaging = $state(true);
-  let downloadMessage = $state('');
-  let savingDownload = $state(false);
-  let downloadError = $state('');
 
-  // ── Library root folders & placement state ──
+  let savingTorrent = $state(false);
+  let torrentError = $state('');
+
+  // ── Folders & Library Placement state ──
+  let downloadPath = $state(untrack(() => initialDirectory));
+  let savedDownloadPath = $state(untrack(() => initialDirectory));
+
   let moviesRoot = $state('');
   let seriesRoot = $state('');
   let linkKind = $state<LinkKind>('move');
@@ -89,168 +121,114 @@
   let savedMoviesRoot = $state('');
   let savedSeriesRoot = $state('');
   let savedLinkKind = $state<LinkKind>('move');
+
   let loadingLibrary = $state(true);
-  let savingLibrary = $state(false);
-  let libraryError = $state('');
-  let libraryMessage = $state('');
+  let savingFolders = $state(false);
+  let foldersError = $state('');
 
-  const libraryDirtyCount = $derived(
-    (moviesRoot !== savedMoviesRoot ? 1 : 0) +
-      (seriesRoot !== savedSeriesRoot ? 1 : 0) +
-      (linkKind !== savedLinkKind ? 1 : 0),
-  );
-  const libraryUnchanged = $derived(libraryDirtyCount === 0);
-
-  const downloadDirtyCount = $derived(
-    (downloadPath !== savedDownloadPath ? 1 : 0) +
-      (concurrency !== savedConcurrency ? 1 : 0) +
-      (segmentsPerFile !== savedSegments ? 1 : 0) +
-      (maxReassignKib !== savedReassign ? 1 : 0) +
-      (autoSpeedUp !== savedAutoSpeedUp ? 1 : 0) +
-      (Number(seedRatioLimit) !== Number(savedSeedRatioLimit) ? 1 : 0) +
-      (Number(seedTimeMinutes) !== Number(savedSeedTimeMinutes) ? 1 : 0) +
-      (cleanupStagingOnSeedStop !== savedCleanupStaging ? 1 : 0),
+  const activeSeedingPreset = $derived(
+    matchingSeedingPresetId(
+      Number(seedRatioLimit),
+      Number(seedTimeMinutes),
+      cleanupStagingOnSeedStop,
+    ),
   );
 
-  let downloadSavedOk = $state(false);
-  let downloadFlash = $state(false);
-  let librarySavedOk = $state(false);
-  let libraryFlash = $state(false);
-  let dlOkTimer: ReturnType<typeof setTimeout> | null = null;
-  let dlFlashTimer: ReturnType<typeof setTimeout> | null = null;
-  let libOkTimer: ReturnType<typeof setTimeout> | null = null;
-  let libFlashTimer: ReturnType<typeof setTimeout> | null = null;
+  const savedSeedingPresetLabel = $derived.by(() => {
+    const id = matchingSeedingPresetId(
+      Number(savedSeedRatioLimit),
+      Number(savedSeedTimeMinutes),
+      savedCleanupStaging,
+    );
+    return SEEDING_PRESETS.find((p) => p.id === id)?.label ?? 'Custom Policy';
+  });
 
-  function discardDownloadChanges() {
-    downloadPath = savedDownloadPath;
+  const seedDurationSummary = $derived(formatSeedDuration(Number(seedTimeMinutes)));
+
+  function openHttpModal(): void {
     concurrency = savedConcurrency;
     segmentsPerFile = savedSegments;
     maxReassignKib = savedReassign;
     autoSpeedUp = savedAutoSpeedUp;
+    httpError = '';
+    activeModal = 'http';
+  }
+
+  function openTorrentModal(): void {
     seedRatioLimit = savedSeedRatioLimit;
     seedTimeMinutes = savedSeedTimeMinutes;
     cleanupStagingOnSeedStop = savedCleanupStaging;
-    downloadError = '';
-    downloadMessage = '';
-    if (dlFlashTimer) clearTimeout(dlFlashTimer);
-    downloadFlash = false;
-    queueMicrotask(() => {
-      downloadFlash = true;
-      dlFlashTimer = setTimeout(() => {
-        downloadFlash = false;
-        dlFlashTimer = null;
-      }, 800);
-    });
+    torrentError = '';
+    activeModal = 'torrent';
   }
 
-  function discardLibraryChanges() {
+  function openFoldersModal(): void {
+    downloadPath = savedDownloadPath;
     moviesRoot = savedMoviesRoot;
     seriesRoot = savedSeriesRoot;
     linkKind = savedLinkKind;
-    libraryError = '';
-    libraryMessage = '';
-    if (libFlashTimer) clearTimeout(libFlashTimer);
-    libraryFlash = false;
+    foldersError = '';
+    activeModal = 'folders';
+  }
+
+  function closeModal(): void {
+    if (savingHttp || savingTorrent || savingFolders) return;
+    activeModal = 'none';
+  }
+
+  function handlePlacementKeydown(event: KeyboardEvent): void {
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) {
+      return;
+    }
+    event.preventDefault();
+    const curIdx = PLACEMENT_MODES.findIndex((m) => m.value === linkKind);
+    const safeIdx = curIdx >= 0 ? curIdx : 0;
+    const nextIdx =
+      event.key === 'Home'
+        ? 0
+        : event.key === 'End'
+          ? PLACEMENT_MODES.length - 1
+          : event.key === 'ArrowLeft' || event.key === 'ArrowUp'
+            ? (safeIdx - 1 + PLACEMENT_MODES.length) % PLACEMENT_MODES.length
+            : (safeIdx + 1) % PLACEMENT_MODES.length;
+    const nextMode = PLACEMENT_MODES[nextIdx]!.value;
+    linkKind = nextMode;
     queueMicrotask(() => {
-      libraryFlash = true;
-      libFlashTimer = setTimeout(() => {
-        libraryFlash = false;
-        libFlashTimer = null;
-      }, 800);
+      document.getElementById(`dl-placement-radio-${nextMode}`)?.focus();
     });
   }
 
-  onDestroy(() => {
-    if (dlOkTimer) clearTimeout(dlOkTimer);
-    if (dlFlashTimer) clearTimeout(dlFlashTimer);
-    if (libOkTimer) clearTimeout(libOkTimer);
-    if (libFlashTimer) clearTimeout(libFlashTimer);
-  });
-
-  function handleSliderPointerDown(event: PointerEvent) {
-    const slider = event.currentTarget as HTMLElement;
-    slider.setPointerCapture(event.pointerId);
-    setConcurrencyFromPointer(event, slider);
-  }
-  function handleSliderPointerMove(event: PointerEvent) {
-    const slider = event.currentTarget as HTMLElement;
-    if (slider.hasPointerCapture(event.pointerId)) setConcurrencyFromPointer(event, slider);
-  }
-  function handleSliderPointerUp(event: PointerEvent) {
-    const slider = event.currentTarget as HTMLElement;
-    if (slider.hasPointerCapture(event.pointerId)) slider.releasePointerCapture(event.pointerId);
-  }
-  function handleSliderKeydown(event: KeyboardEvent) {
-    const steps: Record<string, number> = {
-      ArrowRight: 1,
-      ArrowUp: 1,
-      ArrowLeft: -1,
-      ArrowDown: -1,
-    };
-    if (event.key === 'Home') concurrency = 1;
-    else if (event.key === 'End') concurrency = 10;
-    else if (steps[event.key])
-      concurrency = Math.min(10, Math.max(1, concurrency + steps[event.key]));
-    else return;
-    event.preventDefault();
-  }
-  function setConcurrencyFromPointer(event: PointerEvent, slider: HTMLElement) {
-    const rect = slider.getBoundingClientRect();
-    const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
-    concurrency = Math.round(ratio * 9) + 1;
+  function applySeedingPreset(preset: SeedingPreset) {
+    seedRatioLimit = preset.ratio;
+    seedTimeMinutes = preset.timeMinutes;
+    cleanupStagingOnSeedStop = preset.cleanup;
+    torrentError = '';
   }
 
-  function validateDownloadSettings(): string {
-    if (!downloadPath.trim().startsWith('/')) return 'Download path must be absolute.';
+  function effectiveStagingDirectory(): string {
+    const saved = savedDownloadPath.trim();
+    if (saved.startsWith('/')) return saved;
+    const draft = downloadPath.trim();
+    if (draft.startsWith('/')) return draft;
+    return '/downloads';
+  }
+
+  function validateHttpSettings(): string {
     if (!Number.isInteger(Number(concurrency)) || concurrency < 1 || concurrency > 10)
-      return 'Concurrency must be between 1 and 10.';
+      return 'Choose between 1 and 10 concurrent downloads.';
     if (!Number.isInteger(Number(segmentsPerFile)) || segmentsPerFile < 1 || segmentsPerFile > 16)
-      return 'Connections per file must be between 1 and 16.';
+      return 'Choose between 1 and 16 parallel segments per file.';
     if (!Number.isInteger(Number(maxReassignKib)) || maxReassignKib < 64 || maxReassignKib > 65536)
-      return 'Reassignment floor must be between 64 and 65536 KiB.';
-    if (!Number.isFinite(Number(seedRatioLimit)) || Number(seedRatioLimit) < 0)
-      return 'Seed ratio limit must be 0 or greater.';
-    if (!Number.isInteger(Number(seedTimeMinutes)) || Number(seedTimeMinutes) < 0)
-      return 'Seed time limit must be 0 or a positive integer in minutes.';
+      return 'Enter a tail reassign threshold between 64 and 65536 KiB.';
     return '';
   }
 
-  async function saveDownloadConfig() {
-    downloadError = validateDownloadSettings();
-    if (downloadError) return;
-    savingDownload = true;
-    downloadMessage = '';
-    const result = await systemStore.saveDownloadSettings({
-      directory: downloadPath.trim(),
-      max_concurrent: Number(concurrency),
-      segments_per_file: Number(segmentsPerFile),
-      max_reassign_kib: Number(maxReassignKib),
-      auto_speed_up: autoSpeedUp,
-      seed_ratio_limit: Number(seedRatioLimit),
-      seed_time_minutes: Number(seedTimeMinutes),
-      cleanup_staging_on_seed_stop: cleanupStagingOnSeedStop,
-    });
-    savingDownload = false;
-    if (!result.success) {
-      downloadError = result.message || 'Failed to save download configuration.';
-      return;
-    }
-    downloadPath = downloadPath.trim();
-    savedDownloadPath = downloadPath;
-    savedConcurrency = concurrency;
-    savedSegments = segmentsPerFile;
-    savedReassign = maxReassignKib;
-    savedAutoSpeedUp = autoSpeedUp;
-    savedSeedRatioLimit = Number(seedRatioLimit);
-    savedSeedTimeMinutes = Number(seedTimeMinutes);
-    savedCleanupStaging = cleanupStagingOnSeedStop;
-    downloadMessage = result.message || 'Download configuration saved.';
-    if (dlOkTimer) clearTimeout(dlOkTimer);
-    downloadSavedOk = true;
-    dlOkTimer = setTimeout(() => {
-      downloadSavedOk = false;
-      dlOkTimer = null;
-    }, 900);
+  function validateTorrentSettings(): string {
+    if (!Number.isFinite(Number(seedRatioLimit)) || Number(seedRatioLimit) < 0)
+      return 'Enter a target seed ratio of 0 or greater.';
+    if (!Number.isInteger(Number(seedTimeMinutes)) || Number(seedTimeMinutes) < 0)
+      return 'Enter 0 or a positive whole number of minutes for maximum seed time.';
+    return '';
   }
 
   function validateOptionalRoot(label: string, raw: string): string {
@@ -265,16 +243,79 @@
     return '';
   }
 
-  function validateLibrarySettings(): string {
+  function validateFoldersSettings(): string {
+    if (!downloadPath.trim().startsWith('/')) {
+      return 'Download staging folder must be an absolute path starting with "/".';
+    }
+    if (downloadPath.trim().split('/').includes('..')) {
+      return 'Download staging folder must not contain ".." segments.';
+    }
     return (
-      validateOptionalRoot('Movies root', moviesRoot) ||
-      validateOptionalRoot('Series root', seriesRoot)
+      validateOptionalRoot('Movies library root', moviesRoot) ||
+      validateOptionalRoot('TV series library root', seriesRoot)
     );
+  }
+
+  async function saveHttpConfig() {
+    httpError = validateHttpSettings();
+    if (httpError) return;
+
+    savingHttp = true;
+    const directory = effectiveStagingDirectory();
+    const result = await systemStore.saveDownloadSettings({
+      directory,
+      max_concurrent: Number(concurrency),
+      segments_per_file: Number(segmentsPerFile),
+      max_reassign_kib: Number(maxReassignKib),
+      auto_speed_up: autoSpeedUp,
+      seed_ratio_limit: Number(savedSeedRatioLimit),
+      seed_time_minutes: Number(savedSeedTimeMinutes),
+      cleanup_staging_on_seed_stop: savedCleanupStaging,
+    });
+    savingHttp = false;
+    if (!result.success) {
+      httpError = result.message || 'Unable to save HTTP engine settings. Retry when ready.';
+      return;
+    }
+    savedConcurrency = Number(concurrency);
+    savedSegments = Number(segmentsPerFile);
+    savedReassign = Number(maxReassignKib);
+    savedAutoSpeedUp = autoSpeedUp;
+    toasts.success(result.message || 'HTTP segmented engine saved.');
+    activeModal = 'none';
+  }
+
+  async function saveTorrentConfig() {
+    torrentError = validateTorrentSettings();
+    if (torrentError) return;
+
+    savingTorrent = true;
+    const directory = effectiveStagingDirectory();
+    const result = await systemStore.saveDownloadSettings({
+      directory,
+      max_concurrent: Number(savedConcurrency),
+      segments_per_file: Number(savedSegments),
+      max_reassign_kib: Number(savedReassign),
+      auto_speed_up: savedAutoSpeedUp,
+      seed_ratio_limit: Number(seedRatioLimit),
+      seed_time_minutes: Number(seedTimeMinutes),
+      cleanup_staging_on_seed_stop: cleanupStagingOnSeedStop,
+    });
+    savingTorrent = false;
+    if (!result.success) {
+      torrentError = result.message || 'Unable to save BitTorrent seeding rules. Retry when ready.';
+      return;
+    }
+    savedSeedRatioLimit = Number(seedRatioLimit);
+    savedSeedTimeMinutes = Number(seedTimeMinutes);
+    savedCleanupStaging = cleanupStagingOnSeedStop;
+    toasts.success(result.message || 'BitTorrent seeding configuration saved.');
+    activeModal = 'none';
   }
 
   async function loadLibraryConfig(): Promise<void> {
     loadingLibrary = true;
-    libraryError = '';
+    foldersError = '';
     try {
       const data = await api.get<LibrarySettingsPayload>('/api/settings/library');
       moviesRoot = data.movies_root ?? '';
@@ -285,22 +326,40 @@
       savedSeriesRoot = seriesRoot;
       savedLinkKind = linkKind;
     } catch (err) {
-      libraryError =
+      foldersError =
         err instanceof ApiError
           ? `Could not load library placement settings: ${err.message}`
-          : 'Could not load library placement settings. Click Retry.';
+          : 'Could not load library placement settings.';
     } finally {
       loadingLibrary = false;
     }
   }
 
-  async function saveLibraryConfig(): Promise<void> {
-    libraryError = validateLibrarySettings();
-    if (libraryError) return;
+  async function saveFoldersConfig(): Promise<void> {
+    foldersError = validateFoldersSettings();
+    if (foldersError) return;
 
-    savingLibrary = true;
-    libraryMessage = '';
+    savingFolders = true;
     try {
+      if (downloadPath.trim() !== savedDownloadPath) {
+        const dlRes = await systemStore.saveDownloadSettings({
+          directory: downloadPath.trim(),
+          max_concurrent: Number(savedConcurrency),
+          segments_per_file: Number(savedSegments),
+          max_reassign_kib: Number(savedReassign),
+          auto_speed_up: savedAutoSpeedUp,
+          seed_ratio_limit: Number(savedSeedRatioLimit),
+          seed_time_minutes: Number(savedSeedTimeMinutes),
+          cleanup_staging_on_seed_stop: savedCleanupStaging,
+        });
+        if (!dlRes.success) {
+          foldersError = dlRes.message || 'Unable to save download staging folder.';
+          return;
+        }
+        downloadPath = downloadPath.trim();
+        savedDownloadPath = downloadPath;
+      }
+
       const payload: LibrarySettingsPayload = {
         movies_root: moviesRoot.trim(),
         series_root: seriesRoot.trim(),
@@ -315,20 +374,16 @@
       savedMoviesRoot = saved.movies_root;
       savedSeriesRoot = saved.series_root;
       savedLinkKind = saved.link_kind;
-      libraryMessage = 'Library root folders and placement mode saved.';
-      if (libOkTimer) clearTimeout(libOkTimer);
-      librarySavedOk = true;
-      libOkTimer = setTimeout(() => {
-        librarySavedOk = false;
-        libOkTimer = null;
-      }, 900);
+
+      toasts.success('Download staging and file placement saved.');
+      activeModal = 'none';
     } catch (err) {
-      libraryError =
+      foldersError =
         err instanceof ApiError
           ? err.message
-          : 'Failed to save library root folders. Check the folder paths and try again.';
+          : 'Unable to save library placement folders. Check the folder paths and try again.';
     } finally {
-      savingLibrary = false;
+      savingFolders = false;
     }
   }
 
@@ -336,11 +391,17 @@
     void loadLibraryConfig();
     api
       .get<{
+        download_root?: string;
+        directory?: string;
         seed_ratio_limit?: number;
         seed_time_minutes?: number;
         cleanup_staging_on_seed_stop?: boolean;
       }>('/api/settings/downloads')
       .then((dl) => {
+        if (!downloadPath && (dl.download_root || dl.directory)) {
+          downloadPath = dl.download_root || dl.directory || '';
+          savedDownloadPath = downloadPath;
+        }
         seedRatioLimit = dl.seed_ratio_limit ?? 1.0;
         seedTimeMinutes = dl.seed_time_minutes ?? 0;
         cleanupStagingOnSeedStop = dl.cleanup_staging_on_seed_stop ?? true;
@@ -352,724 +413,867 @@
   });
 </script>
 
-<article class="bento-card bento-download" aria-labelledby="download-engine-title">
-  <div class="bento-head cyan-accent">
-    <span class="material-icons" aria-hidden="true">speed</span>
-    <h2 id="download-engine-title">DOWNLOAD ENGINE</h2>
-  </div>
-  <div class="card-banner cyan-banner">
-    <div class="banner-dots"></div>
-    <div class="banner-logo-ring download-logo">
-      <img src="/images/flasharr_logo.png" alt="Flasharr" />
-    </div>
-  </div>
-  <UnsavedChangesBar
-    dirtyCount={downloadDirtyCount}
-    saving={savingDownload}
-    savedOk={downloadSavedOk}
-    warnMessage={downloadError}
-    onDiscard={discardDownloadChanges}
-    onSave={saveDownloadConfig}
-  />
-  <div class="bento-body dl-body" class:is-flash={downloadFlash}>
-    <div class="dl-section">
-      <label class="dl-path-field" for="b-dl-path"
-        ><span class="dl-path-label"
-          ><span class="material-icons" aria-hidden="true">folder_open</span>DOWNLOAD ROOT</span
-        ><input
-          id="b-dl-path"
-          class="dl-path-input"
-          bind:value={downloadPath}
-          placeholder="/appData/downloads"
-          aria-invalid={!!downloadError}
-        /></label
+<div class="download-clusters bento-download">
+  <!-- CLUSTER 1: Transfer & Seeding Engines -->
+  <section class="settings-cluster" aria-labelledby="dl-cluster-engines">
+    <header class="cluster-head">
+      <h2 id="dl-cluster-engines">Download &amp; Seeding Engines</h2>
+      <span class="cluster-sub">
+        Built-in multi-segment HTTP VIP accelerator and native BitTorrent post-import seeding
+      </span>
+    </header>
+
+    <div class="two-col-grid">
+      <!-- Tile 1: HTTP & VIP Segmented Engine -->
+      <button
+        type="button"
+        class="engine-tile"
+        aria-label="Configure HTTP & VIP Segmented Engine"
+        onclick={openHttpModal}
       >
-    </div>
-    <div class="dl-section dl-section--conc dl-section--sep">
-      <div class="dl-conc-hud">
-        <span class="dl-conc-label">CONCURRENCY</span>
-        <div
-          class="dl-dot-slider"
-          role="slider"
-          aria-label="Concurrent downloads"
-          aria-valuemin="1"
-          aria-valuemax="10"
-          aria-valuenow={concurrency}
-          tabindex="0"
-          style={`--pct:${(concurrency - 1) / 9}`}
-          onpointerdown={handleSliderPointerDown}
-          onpointermove={handleSliderPointerMove}
-          onpointerup={handleSliderPointerUp}
-          onpointercancel={handleSliderPointerUp}
-          onkeydown={handleSliderKeydown}
-        >
-          <div class="dl-dots" aria-hidden="true">
-            {#each Array.from({ length: 10 }, (_, i) => i) as index (index)}<span
-                class="dl-dot"
-                class:lit={index < concurrency}
-                class:hidden={index === concurrency - 1}
-                style={`left:calc(${index / 9} * (100% - 40px) + 16px)`}
-              ></span>{/each}
+        <div class="tile-top">
+          <div class="title-lead">
+            <span class="material-icons icon-cyan" aria-hidden="true">bolt</span>
+            <strong>HTTP &amp; VIP Segmented Engine</strong>
           </div>
-          <span class="dl-thumb-orb" aria-hidden="true">{concurrency}</span>
+          <Badge
+            variant="primary"
+            size="xs"
+            text={`${savedConcurrency}× FILES · ${savedSegments}× SEG`}
+          />
         </div>
-      </div>
+
+        <p class="tile-desc">
+          Parallel HTTP Range byte-streaming for Fshare VIP, TorBox Cached Debrid, and direct HTTP
+          hosts.
+        </p>
+
+        <div class="pill-strip">
+          <span class="meta-pill">Concurrent: <b>{savedConcurrency}</b></span>
+          <span class="meta-pill">Segments: <b>{savedSegments}/file</b></span>
+          <span class="meta-pill">
+            Tail Split: <b>{savedAutoSpeedUp ? `Auto (${savedReassign} KiB)` : 'Off'}</b>
+          </span>
+        </div>
+
+        <div class="tile-foot">
+          <span>Active built-in engine</span>
+          <span class="cta-text">Configure →</span>
+        </div>
+      </button>
+
+      <!-- Tile 2: BitTorrent & Seeding Engine -->
+      <button
+        type="button"
+        class="engine-tile emerald"
+        aria-label="Configure BitTorrent & Seeding Engine"
+        onclick={openTorrentModal}
+      >
+        <div class="tile-top">
+          <div class="title-lead">
+            <span class="material-icons icon-emerald" aria-hidden="true">hub</span>
+            <strong>BitTorrent &amp; Seeding Engine</strong>
+          </div>
+          <Badge
+            variant="success"
+            size="xs"
+            text={Number(savedSeedRatioLimit) === 0
+              ? 'STOP ON IMPORT'
+              : `${savedSeedRatioLimit}× RATIO`}
+          />
+        </div>
+
+        <p class="tile-desc">
+          Imports finished torrents immediately while seeding quietly in the background until ratio
+          or time goals finish.
+        </p>
+
+        <div class="pill-strip">
+          <span class="meta-pill">Preset: <b>{savedSeedingPresetLabel}</b></span>
+          <span class="meta-pill">
+            Max Time: <b>{savedSeedTimeMinutes === 0 ? 'No cap' : `${savedSeedTimeMinutes}m`}</b>
+          </span>
+          <span class="meta-pill">
+            Staging: <b>{savedCleanupStaging ? 'Auto-Cleanup' : 'Keep Copy'}</b>
+          </span>
+        </div>
+
+        <div class="tile-foot">
+          <span>Native P2P fallback</span>
+          <span class="cta-text">Configure →</span>
+        </div>
+      </button>
     </div>
-    <div class="dl-section dl-section--conc dl-section--sep dl-fields-stack">
-      <label class="dl-path-field" for="b-dl-segments"
-        ><span class="dl-path-label">CONNECTIONS PER FILE</span><input
+  </section>
+
+  <!-- CLUSTER 2: Staging & Library Placement -->
+  <section class="settings-cluster" aria-labelledby="dl-cluster-placement">
+    <header class="cluster-head">
+      <div class="head-left">
+        <h2 id="dl-cluster-placement">Staging &amp; File Placement Strategy</h2>
+      </div>
+      <a href={resolve('/arr/settings')} class="cluster-link">
+        <span>Multi-Root Library Folders &amp; Disk Scanner</span>
+        <span class="material-icons" aria-hidden="true">arrow_forward</span>
+      </a>
+    </header>
+
+    <button
+      type="button"
+      class="engine-tile gold"
+      aria-label="Configure Download Staging & File Placement Strategy"
+      onclick={openFoldersModal}
+    >
+      <div class="tile-top">
+        <div class="title-lead">
+          <span class="material-icons icon-gold" aria-hidden="true">folder_open</span>
+          <strong>Download Staging &amp; Placement Mode</strong>
+        </div>
+        <Badge variant="warning" size="xs" text={savedLinkKind.toUpperCase()} />
+      </div>
+
+      <p class="tile-desc">
+        {PLACEMENT_MODES.find((m) => m.value === savedLinkKind)?.summary ??
+          'Controls where active downloads stage and how finished files enter your library.'}
+      </p>
+
+      <div class="pill-strip">
+        <span class="meta-pill mono">Staging: <b>{savedDownloadPath || '/downloads'}</b></span>
+        <span class="meta-pill mono">
+          Movies Default: <b>{savedMoviesRoot || 'Managed via /arr/settings'}</b>
+        </span>
+        <span class="meta-pill mono">
+          Series Default: <b>{savedSeriesRoot || 'Managed via /arr/settings'}</b>
+        </span>
+      </div>
+
+      <div class="tile-foot">
+        <span>{loadingLibrary ? 'Checking paths…' : 'Shared-mount hardlinks recommended'}</span>
+        <span class="cta-text">Configure Paths &amp; Mode →</span>
+      </div>
+    </button>
+  </section>
+</div>
+
+<!-- MODAL 1: HTTP & VIP Segmented Engine -->
+<Modal
+  open={activeModal === 'http'}
+  onClose={closeModal}
+  maxWidth="580px"
+  accent="var(--cui-primary)"
+  ariaLabel="Configure HTTP & VIP Segmented Engine"
+>
+  {#snippet header()}
+    <div class="modal-head-wrap">
+      <div>
+        <h3>HTTP &amp; VIP Segmented Engine</h3>
+        <p class="modal-sub">
+          Tune concurrent transfers and parallel byte-range connections per file.
+        </p>
+      </div>
+      <button
+        type="button"
+        class="close-btn"
+        aria-label="Close HTTP engine dialog"
+        disabled={savingHttp}
+        onclick={closeModal}
+      >
+        <span class="material-icons" aria-hidden="true">close</span>
+      </button>
+    </div>
+  {/snippet}
+
+  <form
+    class="modal-form"
+    onsubmit={(e) => {
+      e.preventDefault();
+      void saveHttpConfig();
+    }}
+  >
+    <div class="two-field-grid">
+      <label class="field-col" for="b-dl-concurrency">
+        <span class="field-label">CONCURRENT DOWNLOADS (1–10)</span>
+        <input
+          id="b-dl-concurrency"
+          class="cyber-input mono"
+          type="number"
+          min="1"
+          max="10"
+          bind:value={concurrency}
+        />
+        <small>Active files transferred simultaneously.</small>
+      </label>
+
+      <label class="field-col" for="b-dl-segments">
+        <span class="field-label">SEGMENTS PER FILE (1–16)</span>
+        <input
           id="b-dl-segments"
-          class="dl-path-input"
+          class="cyber-input mono"
           type="number"
           min="1"
           max="16"
           bind:value={segmentsPerFile}
-          aria-invalid={!!downloadError}
-        /></label
-      >
-      <label class="dl-path-field" for="b-dl-reassign"
-        ><span class="dl-path-label">REASSIGN FLOOR (KiB)</span><input
-          id="b-dl-reassign"
-          class="dl-path-input"
-          type="number"
-          min="64"
-          max="65536"
-          bind:value={maxReassignKib}
-          aria-invalid={!!downloadError}
-        /></label
-      >
-      <label class="dl-checkbox-field u433-row" for="b-dl-autospeed">
-        <input id="b-dl-autospeed" class="u433-in" type="checkbox" bind:checked={autoSpeedUp} />
-        <span class="u433-cb" aria-hidden="true">
-          <svg viewBox="0 0 24 24"><path d="m5.5 12.5 4 4 9-9.5" /></svg>
-        </span>
-        <span class="dl-path-label">AUTO SPEED UP (DEFERRED)</span>
+        />
+        <small>4–8 saturates most residential gigabit links.</small>
       </label>
     </div>
-    <div class="dl-section dl-section--conc dl-section--sep dl-fields-stack">
-      <label class="dl-path-field" for="b-dl-seed-ratio"
-        ><span class="dl-path-label">BITTORRENT SEED RATIO LIMIT (0 = STOP ON IMPORT)</span><input
+
+    <label class="field-col" for="b-dl-reassign">
+      <span class="field-label">TAIL REASSIGN THRESHOLD (KiB)</span>
+      <input
+        id="b-dl-reassign"
+        class="cyber-input mono"
+        type="number"
+        min="64"
+        max="65536"
+        bind:value={maxReassignKib}
+      />
+      <small>Minimum remaining chunk size eligible for dynamic worker splitting.</small>
+    </label>
+
+    <label class="check-card" for="b-dl-autospeed">
+      <input id="b-dl-autospeed" type="checkbox" bind:checked={autoSpeedUp} />
+      <div>
+        <strong>Auto Speed-Up Slow Tail Segments</strong>
+        <small>
+          Reassigns stalled final byte-ranges across idle workers so downloads never hang at 99%.
+        </small>
+      </div>
+    </label>
+
+    {#if httpError}
+      <p class="form-error" role="alert">{httpError}</p>
+    {/if}
+  </form>
+
+  {#snippet footer()}
+    <div class="modal-footer-end">
+      <Button variant="ghost" size="sm" disabled={savingHttp} onclick={closeModal}>Cancel</Button>
+      <Button
+        variant="primary"
+        size="sm"
+        icon="save"
+        loading={savingHttp}
+        onclick={() => void saveHttpConfig()}
+      >
+        SAVE HTTP ENGINE
+      </Button>
+    </div>
+  {/snippet}
+</Modal>
+
+<!-- MODAL 2: BitTorrent & Seeding Engine -->
+<Modal
+  open={activeModal === 'torrent'}
+  onClose={closeModal}
+  maxWidth="620px"
+  accent="var(--cui-secondary)"
+  ariaLabel="Configure BitTorrent & Seeding Engine"
+>
+  {#snippet header()}
+    <div class="modal-head-wrap">
+      <div>
+        <h3>BitTorrent &amp; Seeding Engine</h3>
+        <p class="modal-sub">
+          Post-import background seeding ratio, time cap, and staging cleanup.
+        </p>
+      </div>
+      <button
+        type="button"
+        class="close-btn"
+        aria-label="Close BitTorrent seeding dialog"
+        disabled={savingTorrent}
+        onclick={closeModal}
+      >
+        <span class="material-icons" aria-hidden="true">close</span>
+      </button>
+    </div>
+  {/snippet}
+
+  <form
+    class="modal-form"
+    onsubmit={(e) => {
+      e.preventDefault();
+      void saveTorrentConfig();
+    }}
+  >
+    <div class="preset-group" role="group" aria-label="Quick seeding presets">
+      {#each SEEDING_PRESETS as preset (preset.id)}
+        {@const isSelected = activeSeedingPreset === preset.id}
+        <button
+          type="button"
+          class="seed-preset-btn"
+          class:selected={isSelected}
+          aria-pressed={isSelected}
+          onclick={() => applySeedingPreset(preset)}
+        >
+          <div class="preset-top">
+            <strong>{preset.label}</strong>
+            <code>{preset.badge}</code>
+          </div>
+          <small>{preset.summary}</small>
+        </button>
+      {/each}
+    </div>
+
+    <div class="two-field-grid">
+      <label class="field-col" for="b-dl-seed-ratio">
+        <span class="field-label">TARGET SEED RATIO</span>
+        <input
           id="b-dl-seed-ratio"
-          class="dl-path-input"
+          class="cyber-input mono"
           type="number"
           min="0"
           max="50"
           step="0.1"
           bind:value={seedRatioLimit}
-          aria-invalid={!!downloadError}
-        /></label
-      >
-      <label class="dl-path-field" for="b-dl-seed-time"
-        ><span class="dl-path-label">SEED TIME GOAL (MINUTES, 0 = RATIO ONLY)</span><input
+        />
+        <small>0 = stop on import · 1.0–1.5 = recommended.</small>
+      </label>
+
+      <label class="field-col" for="b-dl-seed-time">
+        <span class="field-label">MAX SEED TIME (MINUTES)</span>
+        <input
           id="b-dl-seed-time"
-          class="dl-path-input"
+          class="cyber-input mono"
           type="number"
           min="0"
           max="43200"
           step="15"
           bind:value={seedTimeMinutes}
-          aria-invalid={!!downloadError}
-        /></label
-      >
-      <label class="dl-checkbox-field u433-row" for="b-dl-seed-cleanup">
-        <input
-          id="b-dl-seed-cleanup"
-          class="u433-in"
-          type="checkbox"
-          bind:checked={cleanupStagingOnSeedStop}
         />
-        <span class="u433-cb" aria-hidden="true">
-          <svg viewBox="0 0 24 24"><path d="m5.5 12.5 4 4 9-9.5" /></svg>
-        </span>
-        <span class="dl-path-label">CLEAN UP HARDLINKED STAGING COPY AFTER SEED GOAL</span>
+        <small>{seedDurationSummary}</small>
       </label>
     </div>
-    {#if downloadError}
-      <p class="settings-result error" role="alert">{downloadError}</p>
-    {:else if downloadMessage}
-      <p class="settings-result success" role="status">{downloadMessage}</p>
+
+    <label class="check-card" for="b-dl-seed-cleanup">
+      <input id="b-dl-seed-cleanup" type="checkbox" bind:checked={cleanupStagingOnSeedStop} />
+      <div>
+        <strong>Auto-Cleanup Staging Copy on Seed Completion</strong>
+        <small>
+          Deletes only the temporary download copy in <code>/downloads</code> after seeding ends. Your
+          imported movie or episode in your library stays untouched.
+        </small>
+      </div>
+    </label>
+
+    {#if torrentError}
+      <p class="form-error" role="alert">{torrentError}</p>
     {/if}
-    <div class="compact-actions">
+  </form>
+
+  {#snippet footer()}
+    <div class="modal-footer-end">
+      <Button variant="ghost" size="sm" disabled={savingTorrent} onclick={closeModal}>
+        Cancel
+      </Button>
       <Button
-        accent="var(--cui-primary)"
+        variant="primary"
+        size="sm"
         icon="save"
-        width="100%"
-        loading={savingDownload}
-        disabled={savingDownload || downloadDirtyCount === 0}
-        onclick={saveDownloadConfig}>APPLY ENGINE</Button
+        loading={savingTorrent}
+        onclick={() => void saveTorrentConfig()}
       >
+        APPLY ENGINE
+      </Button>
     </div>
-  </div>
-</article>
+  {/snippet}
+</Modal>
 
-<article class="bento-card bento-library" aria-labelledby="library-roots-title">
-  <div class="bento-head cyan-accent">
-    <span class="material-icons" aria-hidden="true">account_tree</span>
-    <h2 id="library-roots-title">LIBRARY ROOT FOLDERS &amp; PLACEMENT</h2>
-  </div>
-
-  {#if !loadingLibrary}
-    <UnsavedChangesBar
-      dirtyCount={libraryDirtyCount}
-      saving={savingLibrary}
-      savedOk={librarySavedOk}
-      warnMessage={libraryError}
-      onDiscard={discardLibraryChanges}
-      onSave={saveLibraryConfig}
-    />
-  {/if}
-
-  <div class="bento-body dl-body" class:is-flash={libraryFlash}>
-    {#if loadingLibrary}
-      <div class="dl-section">
-        <p class="library-hint" aria-live="polite">Loading library root folder settings…</p>
+<!-- MODAL 3: Download Staging & File Placement -->
+<Modal
+  open={activeModal === 'folders'}
+  onClose={closeModal}
+  maxWidth="700px"
+  accent="var(--cui-gold)"
+  ariaLabel="Configure Download Staging & File Placement"
+>
+  {#snippet header()}
+    <div class="modal-head-wrap">
+      <div>
+        <h3>Download Staging &amp; File Placement Strategy</h3>
+        <p class="modal-sub">
+          Configure temporary download staging and how finished media lands in your library.
+        </p>
       </div>
-    {:else}
-      <div class="dl-section dl-fields-stack">
-        <label class="dl-path-field" for="b-lib-movies-root">
-          <span class="dl-path-label">
-            <span class="material-icons" aria-hidden="true">movie</span>MOVIES ROOT
-          </span>
-          <input
-            id="b-lib-movies-root"
-            class="dl-path-input"
-            bind:value={moviesRoot}
-            placeholder="/media/movies"
-            aria-invalid={!!libraryError}
-          />
-          <span class="library-hint">
-            Absolute folder where finished movies are placed. Leave empty to keep in download root.
-          </span>
-        </label>
+      <button
+        type="button"
+        class="close-btn"
+        aria-label="Close staging and placement dialog"
+        disabled={savingFolders}
+        onclick={closeModal}
+      >
+        <span class="material-icons" aria-hidden="true">close</span>
+      </button>
+    </div>
+  {/snippet}
 
-        <label class="dl-path-field" for="b-lib-series-root">
-          <span class="dl-path-label">
-            <span class="material-icons" aria-hidden="true">live_tv</span>SERIES ROOT
-          </span>
-          <input
-            id="b-lib-series-root"
-            class="dl-path-input"
-            bind:value={seriesRoot}
-            placeholder="/media/tv"
-            aria-invalid={!!libraryError}
-          />
-          <span class="library-hint">
-            Absolute folder where finished series episodes are placed. Leave empty to skip
-            placement.
-          </span>
-        </label>
-      </div>
+  <form
+    class="modal-form"
+    onsubmit={(e) => {
+      e.preventDefault();
+      void saveFoldersConfig();
+    }}
+  >
+    <label class="field-col" for="b-dl-path">
+      <span class="field-label">DOWNLOAD STAGING FOLDER (CONTAINER PATH)</span>
+      <input
+        id="b-dl-path"
+        class="cyber-input mono"
+        bind:value={downloadPath}
+        placeholder="/data/downloads"
+      />
+    </label>
 
-      <div class="dl-section dl-section--sep dl-section--conc">
-        <span class="dl-path-label" id="placement-mode-label">
-          <span class="material-icons" aria-hidden="true">swap_horiz</span>PLACEMENT MODE
-        </span>
-        <div class="placement-grid" role="radiogroup" aria-labelledby="placement-mode-label">
-          {#each PLACEMENT_MODES as mode (mode.value)}
-            {@const selected = linkKind === mode.value}
-            <button
-              type="button"
-              class="placement-option"
-              class:selected
-              role="radio"
-              aria-checked={selected}
-              onclick={() => {
-                linkKind = mode.value;
-                libraryMessage = '';
-              }}
-            >
-              <span class="placement-head">
-                <span class="material-icons" aria-hidden="true">{mode.icon}</span>
-                <b>{mode.label}</b>
-              </span>
-              <span class="placement-summary">{mode.summary}</span>
-            </button>
-          {/each}
-        </div>
-      </div>
+    <div class="two-field-grid">
+      <label class="field-col" for="b-dl-movies-root">
+        <span class="field-label">DEFAULT MOVIES PLACEMENT ROOT (OPTIONAL)</span>
+        <input
+          id="b-dl-movies-root"
+          class="cyber-input mono"
+          bind:value={moviesRoot}
+          placeholder="/data/media/movies"
+        />
+      </label>
 
-      {#if libraryError}
-        <div class="library-error-row" role="alert">
-          <p class="settings-result error">{libraryError}</p>
-          <Button variant="ghost" size="sm" icon="refresh" onclick={() => void loadLibraryConfig()}
-            >RETRY</Button
+      <label class="field-col" for="b-dl-series-root">
+        <span class="field-label">DEFAULT TV SERIES PLACEMENT ROOT (OPTIONAL)</span>
+        <input
+          id="b-dl-series-root"
+          class="cyber-input mono"
+          bind:value={seriesRoot}
+          placeholder="/data/media/tv"
+        />
+      </label>
+    </div>
+
+    <div class="field-col">
+      <span class="field-label">FILE PLACEMENT STRATEGY</span>
+      <div class="placement-grid" role="radiogroup" aria-label="File placement strategy">
+        {#each PLACEMENT_MODES as mode (mode.value)}
+          <button
+            id={`dl-placement-radio-${mode.value}`}
+            type="button"
+            role="radio"
+            aria-checked={linkKind === mode.value}
+            tabindex={linkKind === mode.value ? 0 : -1}
+            class="placement-card"
+            class:selected={linkKind === mode.value}
+            onclick={() => (linkKind = mode.value)}
+            onkeydown={handlePlacementKeydown}
           >
-        </div>
-      {:else if libraryMessage}
-        <p class="settings-result success" role="status">{libraryMessage}</p>
-      {/if}
-
-      <div class="compact-actions">
-        <Button
-          accent="var(--cui-primary)"
-          icon="save"
-          width="100%"
-          loading={savingLibrary}
-          disabled={savingLibrary || libraryUnchanged}
-          onclick={() => void saveLibraryConfig()}>SAVE LIBRARY ROOTS</Button
-        >
+            <div class="placement-top">
+              <span class="material-icons" aria-hidden="true">{mode.icon}</span>
+              <strong>{mode.label}</strong>
+              {#if mode.recommended}
+                <Badge variant="success" size="xs" text="RECOMMENDED" />
+              {/if}
+            </div>
+            <small>{mode.summary}</small>
+          </button>
+        {/each}
       </div>
+    </div>
+
+    {#if foldersError}
+      <p class="form-error" role="alert">{foldersError}</p>
     {/if}
-  </div>
-</article>
+  </form>
+
+  {#snippet footer()}
+    <div class="modal-footer-end">
+      <Button variant="ghost" size="sm" disabled={savingFolders} onclick={closeModal}>
+        Cancel
+      </Button>
+      <Button
+        variant="primary"
+        size="sm"
+        icon="save"
+        loading={savingFolders}
+        onclick={() => void saveFoldersConfig()}
+      >
+        Save Placement Settings
+      </Button>
+    </div>
+  {/snippet}
+</Modal>
 
 <style>
-  .bento-download,
-  .bento-library {
+  .download-clusters {
     display: flex;
     flex-direction: column;
-    min-width: 0;
-    min-height: 0;
-    overflow-y: auto;
-    border-color: color-mix(in srgb, var(--cui-primary) 24%, var(--cui-glass-border));
+    gap: var(--cui-space-lg);
+    max-width: 1240px;
+    width: 100%;
+    margin: 0 auto;
+    padding-bottom: var(--cui-space-xl);
   }
 
-  .bento-download .bento-head,
-  .bento-library .bento-head {
-    border-left: none;
-    background: linear-gradient(
-      90deg,
-      color-mix(in srgb, var(--cui-primary) 10%, transparent),
-      transparent 75%
-    );
-  }
-
-  .bento-download .bento-head h2,
-  .bento-library .bento-head h2 {
-    flex: 1;
-    margin: 0;
-    color: var(--cui-text-primary);
-    font: 800 0.76rem/1.2 var(--cui-font-heading);
-    letter-spacing: 0.1em;
-  }
-
-  .card-banner {
-    position: relative;
+  .settings-cluster {
     display: flex;
-    align-items: center;
-    justify-content: center;
-    height: 68px;
-    flex-shrink: 0;
-    overflow: hidden;
-    border-bottom: 1px solid var(--cui-glass-border);
-  }
-
-  .banner-dots {
-    position: absolute;
-    inset: 0;
-    background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
-    background-size: 8px 8px;
-    opacity: 0.035;
-    pointer-events: none;
-    mask-image: linear-gradient(to left, var(--cui-surface-0) 0%, transparent 70%);
-    -webkit-mask-image: linear-gradient(to left, var(--cui-surface-0) 0%, transparent 70%);
-  }
-
-  .banner-logo-ring {
-    position: relative;
-    z-index: 1;
-    display: grid;
-    place-items: center;
-    width: 46px;
-    height: 46px;
-  }
-
-  .cyan-banner {
-    background: linear-gradient(
-      135deg,
-      color-mix(in srgb, var(--cui-primary) 14%, transparent),
-      color-mix(in srgb, var(--cui-primary) 5%, var(--cui-surface-1)) 55%,
-      var(--cui-surface-1)
-    );
-  }
-
-  .download-logo img {
-    width: 42px;
-    height: 42px;
-    object-fit: contain;
-    filter: drop-shadow(0 0 10px color-mix(in srgb, var(--cui-primary) 65%, transparent))
-      drop-shadow(0 0 20px color-mix(in srgb, var(--cui-primary) 28%, transparent));
-  }
-
-  .dl-body {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    gap: 0;
-    padding: 0;
-  }
-
-  .dl-section {
-    padding: 0.85rem;
-  }
-
-  .dl-section--sep {
-    border-top: 1px solid var(--cui-glass-border);
-  }
-
-  .dl-section--conc {
-    display: flex;
-    flex: 1;
     flex-direction: column;
     gap: var(--cui-space-sm);
   }
 
-  .dl-fields-stack {
+  .cluster-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--cui-space-xs) var(--cui-space-md);
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--cui-glass-border);
+  }
+
+  .cluster-head h2 {
+    margin: 0;
+    font-family: var(--cui-font-heading);
+    font-size: 1.05rem;
+    color: var(--cui-text-primary);
+  }
+
+  .cluster-sub {
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-tertiary);
+  }
+
+  .cluster-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 28px;
+    gap: 4px;
+    font-family: var(--cui-font-mono);
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: var(--cui-primary);
+    text-decoration: none;
+  }
+
+  .cluster-link:hover {
+    text-decoration: underline;
+  }
+
+  .cluster-link .material-icons {
+    font-size: 0.9rem;
+  }
+
+  .two-col-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--cui-space-sm);
+  }
+
+  .engine-tile {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: stretch;
+    gap: 0.65rem;
+    padding: 0.95rem 1.1rem;
+    border-radius: var(--cui-radius-card, 12px);
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 26%, var(--cui-glass-border));
+    background: var(--cui-glass);
+    box-shadow: var(--cui-shadow-glass);
+    color: inherit;
+    text-align: start;
+    cursor: pointer;
+    min-width: 0;
+    transition:
+      border-color var(--cui-duration-fast) var(--cui-ease-standard),
+      background var(--cui-duration-fast) var(--cui-ease-standard);
+  }
+
+  .engine-tile.emerald {
+    border-color: color-mix(in srgb, var(--cui-secondary) 28%, var(--cui-glass-border));
+  }
+
+  .engine-tile.gold {
+    border-color: color-mix(in srgb, var(--cui-gold) 28%, var(--cui-glass-border));
+  }
+
+  .engine-tile:hover {
+    border-color: var(--cui-primary);
+    background: color-mix(in srgb, var(--cui-primary) 5%, var(--cui-glass));
+  }
+
+  .tile-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--cui-space-xs);
+  }
+
+  .title-lead {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .title-lead strong {
+    font-family: var(--cui-font-heading);
+    font-size: 0.98rem;
+    color: var(--cui-text-primary);
+  }
+
+  .icon-cyan {
+    color: var(--cui-primary);
+  }
+
+  .icon-emerald {
+    color: var(--cui-secondary);
+  }
+
+  .icon-gold {
+    color: var(--cui-gold);
+  }
+
+  .tile-desc {
+    margin: 0;
+    font-size: 0.76rem;
+    line-height: 1.45;
+    color: var(--cui-text-secondary);
+  }
+
+  .pill-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .meta-pill {
+    padding: 3px 8px;
+    border-radius: var(--cui-radius-sm);
+    background: var(--cui-surface-2);
+    border: 1px solid var(--cui-glass-border);
+    font-family: var(--cui-font-mono);
+    font-size: 0.67rem;
+    color: var(--cui-text-tertiary);
+  }
+
+  .meta-pill b {
+    color: var(--cui-text-primary);
+  }
+
+  .tile-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--cui-space-xs);
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--cui-glass-border);
+    font-family: var(--cui-font-mono);
+    font-size: 0.67rem;
+    color: var(--cui-text-tertiary);
+  }
+
+  .cta-text {
+    color: var(--cui-primary);
+    font-weight: 700;
+  }
+
+  /* ── Modals ── */
+  .modal-head-wrap {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--cui-space-md);
+    width: 100%;
+  }
+
+  .modal-head-wrap h3 {
+    margin: 0;
+    font-family: var(--cui-font-heading);
+    font-size: var(--cui-text-lg);
+    color: var(--cui-text-primary);
+  }
+
+  .modal-sub {
+    margin: 4px 0 0;
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-secondary);
+  }
+
+  .modal-form {
     display: flex;
     flex-direction: column;
     gap: var(--cui-space-md);
   }
 
-  .dl-path-field,
-  .dl-conc-hud {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-  }
-
-  .dl-body.is-flash {
-    animation: u250-fl 0.8s var(--cui-ease-standard);
-  }
-
-  @keyframes u250-fl {
-    25% {
-      box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--cui-gold) 60%, transparent);
-    }
-  }
-
-  .dl-checkbox-field {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: var(--cui-space-xs);
-    min-height: var(--cui-touch-min);
-    cursor: pointer;
-    user-select: none;
-  }
-
-  .u433-in {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: 0;
-    opacity: 0;
-    pointer-events: none;
-  }
-
-  .u433-cb {
-    position: relative;
-    flex: none;
-    width: 22px;
-    height: 22px;
-    display: grid;
-    place-items: center;
-    border-radius: var(--cui-radius-control, 6px);
-    background: var(--cui-input-bg);
-    color: var(--cui-surface-0);
-    box-shadow: inset 0 0 0 1.75px
-      color-mix(in srgb, var(--cui-primary) 38%, var(--cui-glass-border));
-    transition:
-      background-color 0.2s var(--cui-ease-standard),
-      box-shadow 0.2s var(--cui-ease-standard),
-      transform 0.1s var(--cui-ease-standard);
-  }
-
-  .u433-row:hover .u433-cb {
-    box-shadow: inset 0 0 0 1.75px
-      color-mix(in srgb, var(--cui-primary) 70%, var(--cui-glass-border));
-  }
-
-  .u433-row:active .u433-cb {
-    transform: scale(0.88);
-  }
-
-  .u433-cb svg {
-    width: 14px;
-    height: 14px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 3;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
-
-  .u433-cb path {
-    stroke-dasharray: 22;
-    stroke-dashoffset: 22;
-    transition: stroke-dashoffset 0.12s var(--cui-ease-standard);
-  }
-
-  .u433-in:checked + .u433-cb {
-    background: var(--cui-primary);
-    box-shadow: inset 0 0 0 1.75px var(--cui-primary);
-    animation: u433-bounce 0.5s cubic-bezier(0.3, 1.6, 0.5, 1);
-  }
-
-  .u433-in:checked + .u433-cb path {
-    stroke-dashoffset: 0;
-    transition: stroke-dashoffset 0.32s var(--cui-ease-standard) 0.08s;
-  }
-
-  .u433-in:focus-visible + .u433-cb {
-    outline: 2px solid var(--cui-primary);
-    outline-offset: 3px;
-  }
-
-  @keyframes u433-bounce {
-    0% {
-      transform: scale(0.8);
-    }
-    45% {
-      transform: scale(1.14);
-    }
-    100% {
-      transform: none;
-    }
-  }
-
-  .dl-path-label,
-  .dl-conc-label {
-    display: flex;
-    align-items: center;
-    gap: 0.35rem;
-    color: var(--cui-text-tertiary);
-    font: 700 0.68rem/1 var(--cui-font-mono);
-    letter-spacing: 0.12em;
-  }
-
-  .dl-path-label .material-icons {
-    color: var(--cui-primary);
-    font-size: 1rem;
-  }
-
-  .dl-path-input {
-    width: 100%;
-    box-sizing: border-box;
-    min-height: var(--cui-touch-min);
-    padding: 0.6rem 0.7rem;
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 22%, var(--cui-glass-border));
-    background: var(--cui-input-bg);
-    color: var(--cui-text-primary);
-    font: 0.82rem var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .dl-path-input:focus-visible {
-    outline: 2px solid var(--cui-primary);
-    outline-offset: 1px;
-    border-color: var(--cui-primary);
-  }
-
-  .library-hint {
-    margin: 0;
-    color: var(--cui-text-tertiary);
-    font-size: 0.72rem;
-    line-height: 1.4;
-  }
-
+  .two-field-grid,
   .placement-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--cui-space-sm);
+  }
+
+  .field-col {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+  }
+
+  .field-label {
+    font-family: var(--cui-font-mono);
+    font-size: 0.64rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    color: var(--cui-text-tertiary);
+  }
+
+  .field-col small {
+    font-size: 0.7rem;
+    color: var(--cui-text-tertiary);
+  }
+
+  .cyber-input {
+    min-height: var(--cui-touch-min);
+    padding: 0 0.75rem;
+    border-radius: var(--cui-radius-control, 8px);
+    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-input-bg);
+    color: var(--cui-text-primary);
+    font-size: var(--cui-text-xs);
+  }
+
+  .mono {
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .check-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.6rem;
+    padding: 0.7rem 0.85rem;
+    border-radius: var(--cui-radius-control, 8px);
+    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-surface-2);
+    cursor: pointer;
+  }
+
+  .check-card input {
+    width: 18px;
+    height: 18px;
+    margin-top: 2px;
+    accent-color: var(--cui-primary);
+    flex-shrink: 0;
+  }
+
+  .check-card strong {
+    display: block;
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-primary);
+  }
+
+  .check-card small {
+    display: block;
+    margin-top: 2px;
+    font-size: 0.72rem;
+    line-height: 1.4;
+    color: var(--cui-text-secondary);
+  }
+
+  .check-card code {
+    font-family: var(--cui-font-mono);
+    color: var(--cui-primary);
+  }
+
+  .preset-group {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--cui-space-xs);
   }
 
-  .placement-option {
+  .seed-preset-btn,
+  .placement-card {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: var(--cui-space-xxs);
-    min-height: 44px;
-    padding: var(--cui-space-sm);
+    gap: 4px;
+    padding: 0.6rem 0.75rem;
+    border-radius: var(--cui-radius-control, 8px);
     border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-0);
+    background: var(--cui-surface-2);
     color: var(--cui-text-secondary);
-    text-align: left;
+    text-align: start;
     cursor: pointer;
-    transition:
-      border-color var(--cui-duration-fast),
-      background var(--cui-duration-fast),
-      color var(--cui-duration-fast);
   }
 
-  .placement-option:hover {
-    border-color: color-mix(in srgb, var(--cui-primary) 40%, var(--cui-glass-border));
-    background: var(--cui-surface-hover);
-    color: var(--cui-text-primary);
+  .seed-preset-btn.selected {
+    border-color: var(--cui-secondary);
+    background: color-mix(in srgb, var(--cui-secondary) 11%, var(--cui-surface-2));
   }
 
-  .placement-option.selected {
-    border-color: var(--cui-primary);
-    background: color-mix(in srgb, var(--cui-primary) 11%, var(--cui-surface-0));
-    color: var(--cui-text-primary);
-    box-shadow: var(--cui-glow-primary);
+  .placement-card.selected {
+    border-color: var(--cui-gold);
+    background: color-mix(in srgb, var(--cui-gold) 11%, var(--cui-surface-2));
   }
 
-  .placement-head {
+  .preset-top,
+  .placement-top {
     display: flex;
     align-items: center;
-    gap: var(--cui-space-xxs);
-    font: 800 0.72rem/1 var(--cui-font-mono);
-    letter-spacing: 0.08em;
-  }
-
-  .placement-head .material-icons {
-    color: var(--cui-primary);
-    font-size: 0.95rem;
-  }
-
-  .placement-summary {
-    color: var(--cui-text-tertiary);
-    font-size: 0.68rem;
-    line-height: 1.35;
-  }
-
-  .placement-option.selected .placement-summary {
-    color: var(--cui-text-secondary);
-  }
-
-  .dl-dot-slider {
-    position: relative;
-    display: flex;
-    align-items: center;
-    height: 48px;
-    cursor: col-resize;
-    touch-action: none;
-    outline: none;
-    user-select: none;
-  }
-
-  .dl-dot-slider:focus-visible {
-    outline: 2px solid var(--cui-primary);
-    outline-offset: 2px;
-  }
-
-  .dl-dot-slider::before {
-    content: '';
-    position: absolute;
-    right: 22px;
-    left: 22px;
-    top: 50%;
-    height: 2px;
-    background: linear-gradient(
-      to right,
-      color-mix(in srgb, var(--cui-primary) 55%, transparent) 0% calc(var(--pct) * 100%),
-      var(--cui-glass-border) calc(var(--pct) * 100%)
-    );
-    transform: translateY(-50%);
-  }
-
-  .dl-dots {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-  }
-
-  .dl-dot {
-    position: absolute;
-    top: 50%;
-    width: 8px;
-    height: 8px;
-    border-radius: var(--cui-radius-full);
-    background: var(--cui-glass-border);
-    transform: translateY(-50%);
-  }
-
-  .dl-dot.lit {
-    background: var(--cui-primary);
-    box-shadow: 0 0 9px color-mix(in srgb, var(--cui-primary) 75%, transparent);
-  }
-
-  .dl-dot.hidden {
-    opacity: 0;
-  }
-
-  .dl-thumb-orb {
-    position: absolute;
-    z-index: 1;
-    top: 50%;
-    left: calc(var(--pct) * (100% - 40px));
-    display: grid;
-    width: 40px;
-    height: 40px;
-    place-items: center;
-    border: 2px solid var(--cui-primary);
-    border-radius: var(--cui-radius-full);
-    background: radial-gradient(
-      circle at 38% 32%,
-      color-mix(in srgb, var(--cui-primary) 24%, var(--cui-surface-2)),
-      var(--cui-surface-1)
-    );
-    box-shadow: 0 0 16px color-mix(in srgb, var(--cui-primary) 35%, transparent);
-    color: var(--cui-primary);
-    font: 900 1rem var(--cui-font-mono);
-    transform: translateY(-50%);
-    pointer-events: none;
-  }
-
-  .library-error-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--cui-space-xs);
-    padding: 0 0.85rem;
-  }
-
-  :global(.settings-panel) .dl-body > .settings-result {
-    padding: 0 0.85rem;
-  }
-
-  :global(.settings-panel) .dl-body > .compact-actions {
-    padding: 0.4rem 0.85rem 0.85rem;
-  }
-
-  :global(.settings-panel) .dl-body > .compact-actions :global(.flasharr-btn) {
-    min-height: 44px;
-  }
-
-  .settings-result {
-    margin: 0;
+    flex-wrap: wrap;
+    gap: 6px;
+    width: 100%;
     font-size: var(--cui-text-xs);
-    color: var(--cui-text-secondary);
+    color: var(--cui-text-primary);
   }
 
-  .settings-result.success {
-    color: var(--cui-success);
+  .preset-top code {
+    margin-inline-start: auto;
+    font-family: var(--cui-font-mono);
+    font-size: 0.64rem;
+    color: var(--cui-secondary);
   }
 
-  .settings-result.error {
+  .placement-top .material-icons {
+    font-size: 1rem;
+    color: var(--cui-gold);
+  }
+
+  .seed-preset-btn small,
+  .placement-card small {
+    font-size: 0.7rem;
+    line-height: 1.35;
+    color: var(--cui-text-tertiary);
+  }
+
+  .form-error {
+    margin: 0;
+    padding: var(--cui-space-xs) var(--cui-space-sm);
+    border-radius: var(--cui-radius-sm);
+    border: 1px solid color-mix(in srgb, var(--cui-danger) 40%, var(--cui-glass-border));
+    background: color-mix(in srgb, var(--cui-danger) 10%, var(--cui-surface-1));
     color: var(--cui-danger);
+    font-size: var(--cui-text-xs);
   }
 
-  .compact-actions {
+  .modal-footer-end {
     display: flex;
-    gap: 0.4rem;
-    margin-top: auto;
-    padding-top: 0.6rem;
+    justify-content: flex-end;
+    gap: var(--cui-space-xs);
   }
 
-  .compact-actions :global(.flasharr-btn) {
-    height: 44px;
-    min-height: 44px;
-    box-sizing: border-box;
+  @media (max-width: 900px) {
+    .two-col-grid {
+      grid-template-columns: 1fr;
+    }
   }
 
-  @media (max-width: 560px) {
-    .placement-grid {
+  @media (max-width: 640px) {
+    .two-field-grid,
+    .placement-grid,
+    .preset-group {
       grid-template-columns: 1fr;
     }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .dl-dot,
-    .dl-thumb-orb,
-    .placement-option,
-    .u433-cb,
-    .u433-cb path {
+    .engine-tile {
       transition: none;
-    }
-    .dl-body.is-flash,
-    .u433-in:checked + .u433-cb {
-      animation: none;
     }
   }
 </style>

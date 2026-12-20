@@ -1,148 +1,360 @@
-<!-- Lucian UX/UI Prompt #178 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#178 -->
-<!-- Lucian UX/UI Prompt #433 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#433 -->
 <script lang="ts">
   import { Badge, Button, Modal } from '@media-set/core-ui';
-  import { libraryWrite } from '$lib/stores/library-write.svelte';
-  import type { LibraryKindDto } from '$lib/api/generated/LibraryKindDto';
-  import type { BulkEditRequest } from '$lib/api/generated/BulkEditRequest';
-  import type { BulkDeleteRequest } from '$lib/api/generated/BulkDeleteRequest';
+  import type { QualityProfileDto } from '$lib/api/generated/QualityProfileDto';
+  import type { RootFolderDto } from '$lib/api/generated/RootFolderDto';
+  import type { TagDto } from '$lib/api/generated/TagDto';
+  import LibrarySettingsFields from './LibrarySettingsFields.svelte';
+  import TagPicker from './TagPicker.svelte';
+  import ToggleRow from './ToggleRow.svelte';
+  import {
+    buildBulkDeleteRequest,
+    buildBulkEditRequest,
+    hasBulkChanges,
+    kindNoun,
+    libraryActions,
+    loadLibraryOptions,
+    type BulkPatch,
+    type LibraryKind,
+  } from './libraryCrud';
+
+  export type MassEditFocusSection = 'all' | 'monitored' | 'profile' | 'folder' | 'tags';
 
   /**
-   * BulkActionBar - appears when several library items are selected.
-   * @property kind - Library kind: 'series' or 'movies'
-   * @property selectedIds - Array of selected library IDs
-   * @property onClear - Callback to clear selection
-   * @property onRefresh - Callback to refresh data after changes
+   * Sonarr v4 / Radarr v5 Sticky Bottom Mass Edit Bar + Modal Pickers on `/library`.
+   * Keeps the top header clean and delegates multi-field edits and bulk deletes
+   * to dedicated `<Modal>` dialogs instead of cramming inline dropdowns into the bar.
    */
   interface Props {
-    kind: LibraryKindDto;
-    selectedIds: Array<number | bigint>;
+    kind: LibraryKind;
+    selectMode?: boolean;
+    selectedIds: number[];
+    totalFilteredCount?: number;
+    onSelectAll?: () => void;
     onClear: () => void;
+    onExitSelectMode?: () => void;
     onRefresh?: () => void;
   }
 
-  let { kind, selectedIds, onClear, onRefresh }: Props = $props();
+  let {
+    kind,
+    selectMode = false,
+    selectedIds,
+    totalFilteredCount = 0,
+    onSelectAll,
+    onClear,
+    onExitSelectMode,
+    onRefresh,
+  }: Props = $props();
 
-  let showEditDialog = $state(false);
-  let showDeleteDialog = $state(false);
-
+  const uid = $props.id();
   const count = $derived(selectedIds.length);
-  const isVisible = $derived(count > 0);
+  const canSelectMore = $derived(Boolean(onSelectAll) && totalFilteredCount > count);
+  const visible = $derived(selectMode || count > 0);
 
-  let editMonitored = $state<boolean | null>(null);
+  let busy = $state(false);
+  let showEditModal = $state(false);
+  let editFocus = $state<MassEditFocusSection>('all');
+  let editBodyEl = $state<HTMLDivElement | null>(null);
+  let showDeleteModal = $state(false);
+
+  // Bulk edit form state
+  let monitoredChoice = $state<'keep' | 'on' | 'off'>('keep');
+  let rootFolderId = $state<number | null>(null);
+  let qualityProfileId = $state<number | null>(null);
+  let moveFiles = $state(true);
+  let tagMode = $state<'keep' | 'set' | 'clear'>('keep');
+  let tags = $state<string[]>([]);
+
+  let rootFolders = $state<RootFolderDto[]>([]);
+  let profiles = $state<QualityProfileDto[]>([]);
+  let knownTags = $state<TagDto[]>([]);
+  let optionsLoading = $state(false);
+
+  // Bulk delete two-step state
   let deleteFiles = $state(false);
   let addExclusion = $state(false);
+  let deleteConfirmText = $state('');
 
-  function openEdit() {
-    editMonitored = null;
-    showEditDialog = true;
+  const bulkPatch = $derived<BulkPatch>({
+    monitored: monitoredChoice === 'keep' ? null : monitoredChoice === 'on',
+    qualityProfileId,
+    rootFolderId,
+    tags: tagMode === 'keep' ? null : tagMode === 'clear' ? [] : tags,
+    moveFiles,
+  });
+
+  const canApplyEdit = $derived(!busy && !optionsLoading && hasBulkChanges(bulkPatch));
+  const deleteConfirmed = $derived(
+    !deleteFiles || deleteConfirmText.trim().toUpperCase() === 'DELETE',
+  );
+
+  function focusTargetedControl(section: MassEditFocusSection) {
+    if (!editBodyEl || section === 'all') return;
+    if (section === 'monitored') {
+      editBodyEl
+        .querySelector<HTMLInputElement>(`input[name="${uid}-mon"]:checked, input[name="${uid}-mon"]`)
+        ?.focus();
+      return;
+    }
+    if (section === 'folder' || section === 'profile') {
+      const selects = editBodyEl.querySelectorAll<HTMLSelectElement>('.lsf-select');
+      const targetSelect = section === 'folder' ? selects[0] : selects[1];
+      targetSelect?.focus();
+      return;
+    }
+    if (section === 'tags') {
+      editBodyEl.querySelector<HTMLInputElement>('.tp-input')?.focus();
+    }
   }
 
-  function openDelete() {
+  function openEditModal(section: MassEditFocusSection = 'all') {
+    editFocus = section;
+    monitoredChoice = 'keep';
+    rootFolderId = null;
+    qualityProfileId = null;
+    moveFiles = true;
+    tagMode = section === 'tags' ? 'set' : 'keep';
+    tags = [];
+    showEditModal = true;
+    optionsLoading = true;
+    void loadLibraryOptions(kind).then((opts) => {
+      rootFolders = opts.rootFolders;
+      profiles = opts.profiles;
+      knownTags = opts.tags;
+      optionsLoading = false;
+      queueMicrotask(() => focusTargetedControl(section));
+    });
+    queueMicrotask(() => {
+      requestAnimationFrame(() => focusTargetedControl(section));
+    });
+  }
+
+  function openDeleteModal() {
     deleteFiles = false;
     addExclusion = false;
-    showDeleteDialog = true;
+    deleteConfirmText = '';
+    showDeleteModal = true;
   }
 
-  async function handleBulkEdit() {
-    const body: BulkEditRequest = {
-      ids: selectedIds.map((id) => BigInt(id)),
-      monitored: editMonitored,
-      quality_profile_id: null,
-      root_folder_id: null,
-      tags: null,
-      move_files: null,
-    };
+  async function handleBulkSearch() {
+    if (busy || count === 0) return;
+    busy = true;
+    await libraryActions.bulkSearch(kind, selectedIds);
+    busy = false;
+  }
 
-    const result = await libraryWrite.bulkEdit(kind, body);
-    if (result) {
-      showEditDialog = false;
+  async function handleApplyEdit() {
+    if (!canApplyEdit || count === 0) return;
+    busy = true;
+    const req = buildBulkEditRequest(selectedIds, bulkPatch);
+    const changed = await libraryActions.bulkEdit(kind, req);
+    busy = false;
+    if (changed !== null) {
+      showEditModal = false;
       onClear();
       onRefresh?.();
     }
   }
 
-  async function handleBulkDelete() {
-    const body: BulkDeleteRequest = {
-      ids: selectedIds.map((id) => BigInt(id)),
-      delete_files: deleteFiles,
-      add_import_list_exclusion: addExclusion,
-    };
-
-    const result = await libraryWrite.bulkDelete(kind, body);
-    if (result) {
-      showDeleteDialog = false;
+  async function handleConfirmDelete() {
+    if (busy || !deleteConfirmed || count === 0) return;
+    busy = true;
+    const req = buildBulkDeleteRequest(selectedIds, deleteFiles, addExclusion);
+    const res = await libraryActions.bulkRemove(kind, req);
+    busy = false;
+    if (res) {
+      showDeleteModal = false;
       onClear();
       onRefresh?.();
+    }
+  }
+
+  function handleDone() {
+    if (onExitSelectMode) {
+      onExitSelectMode();
+    } else {
+      onClear();
     }
   }
 </script>
 
-{#if isVisible}
-  <div class="bulk-action-bar u178-dock" role="region" aria-label="Bulk selection actions">
-    <div class="selection-info">
-      <span class="material-icons" aria-hidden="true">check_circle</span>
-      <span class="count" aria-live="polite">{count} selected</span>
-      <Badge variant="primary" size="xs">{kind === 'series' ? 'Series' : 'Movies'}</Badge>
+{#if visible}
+  <div class="bulk-dock" role="region" aria-label="Mass Edit selected titles">
+    <div class="selection-summary">
+      <span class="material-icons check-icon" aria-hidden="true">
+        {count > 0 ? 'check_circle' : 'checklist'}
+      </span>
+      <span class="count" aria-live="polite">
+        {count > 0 ? `${count} selected` : '0 selected — click titles'}
+      </span>
+      <Badge variant="primary" size="xs">{kind === 'series' ? 'TV Series' : 'Movies'}</Badge>
+      {#if canSelectMore && onSelectAll}
+        <button type="button" class="link-btn" onclick={onSelectAll} disabled={busy}>
+          Select All ({totalFilteredCount})
+        </button>
+      {/if}
+      {#if count > 0}
+        <button type="button" class="link-btn subtle" onclick={onClear} disabled={busy}>
+          Clear
+        </button>
+      {/if}
     </div>
 
-    <div class="actions">
-      <Button variant="ghost" size="sm" icon="edit" onclick={openEdit} disabled={libraryWrite.busy}>
-        Edit
+    <div class="dock-actions">
+      <Button
+        variant="ghost"
+        size="sm"
+        icon="bookmark"
+        onclick={() => openEditModal('monitored')}
+        disabled={busy || count === 0}
+      >
+        Monitored
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        icon="high_quality"
+        onclick={() => openEditModal('profile')}
+        disabled={busy || count === 0}
+      >
+        Quality Profile
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        icon="folder_open"
+        onclick={() => openEditModal('folder')}
+        disabled={busy || count === 0}
+      >
+        Root Folder
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        icon="sell"
+        onclick={() => openEditModal('tags')}
+        disabled={busy || count === 0}
+      >
+        Tags
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        icon="search"
+        onclick={handleBulkSearch}
+        disabled={busy || count === 0}
+      >
+        Search Selected
       </Button>
       <Button
         variant="danger"
         size="sm"
-        icon="delete"
-        onclick={openDelete}
-        disabled={libraryWrite.busy}
+        icon="delete_outline"
+        onclick={openDeleteModal}
+        disabled={busy || count === 0}
       >
         Delete
       </Button>
-      <Button variant="ghost" size="sm" onclick={onClear}>Clear</Button>
+      <Button variant="ghost" size="sm" icon="close" onclick={handleDone} disabled={busy}>
+        Done
+      </Button>
     </div>
   </div>
 {/if}
 
 <Modal
-  open={showEditDialog}
-  onClose={() => (showEditDialog = false)}
-  ariaLabel="Bulk edit"
-  maxWidth="440px"
+  open={showEditModal}
+  onClose={() => (showEditModal = false)}
+  ariaLabel="Mass edit selected titles"
+  maxWidth="560px"
 >
   {#snippet header()}
     <div class="header-lead">
-      <span class="modal-icon material-icons" aria-hidden="true">edit</span>
-      <h2 class="modal-title">Bulk Edit {count} Title{count === 1 ? '' : 's'}</h2>
+      <span class="modal-icon material-icons" aria-hidden="true">tune</span>
+      <h2 class="modal-title">
+        Mass Edit {count}
+        {count === 1 ? kindNoun(kind) : kindNoun(kind, true)}
+      </h2>
     </div>
     <button
       type="button"
       class="close-btn"
       aria-label="Close"
-      onclick={() => (showEditDialog = false)}
+      onclick={() => (showEditModal = false)}
     >
       <span class="material-icons" aria-hidden="true">close</span>
     </button>
   {/snippet}
 
-  <div class="form-section">
-    <span class="label">Monitoring</span>
-    <div class="radio-group" role="radiogroup" aria-label="Monitoring state">
-      <label class="u433-row radio-row">
-        <input class="u433-in" type="radio" bind:group={editMonitored} value={true} />
-        <span class="u433-rd" aria-hidden="true"></span>
-        <span>Monitored</span>
-      </label>
-      <label class="u433-row radio-row">
-        <input class="u433-in" type="radio" bind:group={editMonitored} value={false} />
-        <span class="u433-rd" aria-hidden="true"></span>
-        <span>Unmonitored</span>
-      </label>
-      <label class="u433-row radio-row">
-        <input class="u433-in" type="radio" bind:group={editMonitored} value={null} />
-        <span class="u433-rd" aria-hidden="true"></span>
-        <span>No change</span>
-      </label>
+  <div class="modal-body" bind:this={editBodyEl}>
+    <p class="lead-copy">
+      Only the fields you change below are updated across the {count} selected
+      {count === 1 ? 'title' : 'titles'}.
+    </p>
+
+    <div class="field-block" class:is-focused={editFocus === 'monitored'}>
+      <span class="field-label" id="{uid}-mon">Monitored (Auto-Grab)</span>
+      <div class="seg-row" role="radiogroup" aria-labelledby="{uid}-mon">
+        <label class:active={monitoredChoice === 'keep'}>
+          <input type="radio" name="{uid}-mon" value="keep" bind:group={monitoredChoice} />
+          No Change
+        </label>
+        <label class:active={monitoredChoice === 'on'}>
+          <input type="radio" name="{uid}-mon" value="on" bind:group={monitoredChoice} />
+          Monitored
+        </label>
+        <label class:active={monitoredChoice === 'off'}>
+          <input type="radio" name="{uid}-mon" value="off" bind:group={monitoredChoice} />
+          Unmonitored
+        </label>
+      </div>
+    </div>
+
+    <div
+      class="field-block"
+      class:is-focused={editFocus === 'profile' || editFocus === 'folder'}
+    >
+      <LibrarySettingsFields
+        bind:rootFolderId
+        bind:qualityProfileId
+        {rootFolders}
+        {profiles}
+        loading={optionsLoading}
+        allowUnchanged
+        disabled={busy}
+      />
+
+      {#if rootFolderId !== null}
+        <ToggleRow
+          bind:checked={moveFiles}
+          label="Move existing files to new Root Folder"
+          description={moveFiles
+            ? 'Moves downloaded files on disk into the selected library folder.'
+            : 'Leaves existing files in place and uses the new folder for future downloads.'}
+          disabled={busy}
+        />
+      {/if}
+    </div>
+
+    <div class="field-block" class:is-focused={editFocus === 'tags'}>
+      <span class="field-label" id="{uid}-tags">Tags</span>
+      <div class="seg-row" role="radiogroup" aria-labelledby="{uid}-tags">
+        <label class:active={tagMode === 'keep'}>
+          <input type="radio" name="{uid}-tags" value="keep" bind:group={tagMode} />
+          No Change
+        </label>
+        <label class:active={tagMode === 'set'}>
+          <input type="radio" name="{uid}-tags" value="set" bind:group={tagMode} />
+          Apply Tags
+        </label>
+        <label class:active={tagMode === 'clear'}>
+          <input type="radio" name="{uid}-tags" value="clear" bind:group={tagMode} />
+          Remove All Tags
+        </label>
+      </div>
+      {#if tagMode === 'set'}
+        <TagPicker bind:tags suggestions={knownTags.map((t) => t.label)} disabled={busy} />
+      {/if}
     </div>
   </div>
 
@@ -151,217 +363,234 @@
       <Button
         variant="ghost"
         size="sm"
-        onclick={() => (showEditDialog = false)}
-        disabled={libraryWrite.busy}
+        accent="var(--cui-danger)"
+        icon="delete_outline"
+        disabled={busy}
+        onclick={() => {
+          showEditModal = false;
+          openDeleteModal();
+        }}
       >
-        Cancel
+        Delete Selected…
       </Button>
-      <Button
-        variant="primary"
-        size="sm"
-        icon="check"
-        onclick={handleBulkEdit}
-        disabled={libraryWrite.busy}
-        loading={libraryWrite.busy}
-      >
-        Apply Changes
-      </Button>
+      <div class="dialog-actions-right">
+        <Button variant="ghost" size="sm" onclick={() => (showEditModal = false)} disabled={busy}>
+          Cancel
+        </Button>
+        <Button
+          variant="primary"
+          size="sm"
+          icon="check"
+          onclick={handleApplyEdit}
+          disabled={!canApplyEdit}
+          loading={busy}
+        >
+          Apply Changes ({count})
+        </Button>
+      </div>
     </div>
   {/snippet}
 </Modal>
 
 <Modal
-  open={showDeleteDialog}
-  onClose={() => (showDeleteDialog = false)}
-  ariaLabel="Bulk delete"
+  open={showDeleteModal}
+  onClose={() => (showDeleteModal = false)}
+  ariaLabel="Delete selected titles from library"
   accent="var(--cui-danger)"
-  maxWidth="440px"
+  maxWidth="480px"
 >
   {#snippet header()}
     <div class="header-lead">
-      <span class="modal-icon material-icons danger" aria-hidden="true">delete</span>
-      <h2 class="modal-title">Delete {count} Title{count === 1 ? '' : 's'}?</h2>
+      <span class="modal-icon danger material-icons" aria-hidden="true">delete_forever</span>
+      <h2 class="modal-title">
+        Delete {count}
+        {count === 1 ? 'Title' : 'Titles'} from Library?
+      </h2>
     </div>
     <button
       type="button"
       class="close-btn"
       aria-label="Close"
-      onclick={() => (showDeleteDialog = false)}
+      onclick={() => (showDeleteModal = false)}
     >
       <span class="material-icons" aria-hidden="true">close</span>
     </button>
   {/snippet}
 
-  <p class="warning">This will remove the selected titles from your library.</p>
+  <div class="modal-body" bind:this={editBodyEl}>
+    <p class="lead-copy">
+      Flasharr stops tracking these {count}
+      {count === 1 ? 'title' : 'titles'}. Files on disk are kept unless you turn on file deletion
+      below.
+    </p>
 
-  <label class="u433-row check-row danger">
-    <input class="u433-in" type="checkbox" bind:checked={deleteFiles} />
-    <span class="u433-cb danger" aria-hidden="true">
-      <svg viewBox="0 0 24 24"><path d="m5.5 12.5 4 4 9-9.5" /></svg>
-    </span>
-    <span>Also permanently delete files</span>
-  </label>
+    <ToggleRow
+      bind:checked={deleteFiles}
+      tone="danger"
+      label="Also delete all files from disk"
+      description="Permanently deletes downloaded media files for every selected title."
+      disabled={busy}
+      onchange={() => (deleteConfirmText = '')}
+    />
 
-  {#if deleteFiles}
-    <div class="danger-callout" role="alert">
-      <span class="material-icons" aria-hidden="true">warning_amber</span>
-      <span>Files will be permanently deleted from disk.</span>
-    </div>
-  {/if}
+    {#if deleteFiles}
+      <div class="danger-callout" role="alert">
+        <span class="material-icons" aria-hidden="true">warning_amber</span>
+        <div class="danger-copy">
+          <span>
+            Permanent disk deletion cannot be undone. Type <strong>DELETE</strong> to unlock:
+          </span>
+          <input
+            class="confirm-input"
+            type="text"
+            bind:value={deleteConfirmText}
+            placeholder="DELETE"
+            aria-label="Type DELETE to confirm permanent file deletion"
+            autocomplete="off"
+            spellcheck="false"
+          />
+        </div>
+      </div>
+    {/if}
 
-  <label class="u433-row check-row">
-    <input class="u433-in" type="checkbox" bind:checked={addExclusion} />
-    <span class="u433-cb" aria-hidden="true">
-      <svg viewBox="0 0 24 24"><path d="m5.5 12.5 4 4 9-9.5" /></svg>
-    </span>
-    <span>Add to import list exclusion</span>
-  </label>
+    <ToggleRow
+      bind:checked={addExclusion}
+      label="Add Import List Exclusion"
+      description="Prevents Trakt, TMDB or MDBList syncs from re-adding these titles automatically."
+      disabled={busy}
+    />
+  </div>
 
   {#snippet footer()}
     <div class="dialog-actions">
-      <Button
-        variant="ghost"
-        size="sm"
-        onclick={() => (showDeleteDialog = false)}
-        disabled={libraryWrite.busy}
-      >
-        Cancel
-      </Button>
-      <Button
-        variant="danger"
-        size="sm"
-        icon="delete_forever"
-        onclick={handleBulkDelete}
-        disabled={libraryWrite.busy}
-        loading={libraryWrite.busy}
-      >
-        {deleteFiles ? 'Delete Files' : 'Remove from Library'}
-      </Button>
+      <div></div>
+      <div class="dialog-actions-right">
+        <Button variant="ghost" size="sm" onclick={() => (showDeleteModal = false)} disabled={busy}>
+          Cancel
+        </Button>
+        <Button
+          variant="danger"
+          size="sm"
+          icon="delete_forever"
+          onclick={handleConfirmDelete}
+          disabled={busy || !deleteConfirmed}
+          loading={busy}
+        >
+          {deleteFiles ? `Delete & Remove Files (${count})` : `Remove from Library (${count})`}
+        </Button>
+      </div>
     </div>
   {/snippet}
 </Modal>
 
 <style>
-  /* Lucian #178 spring bulk-selection dock */
-  .bulk-action-bar {
-    position: relative;
+  .bulk-dock {
+    position: sticky;
+    bottom: var(--cui-space-sm);
+    z-index: var(--cui-z-modal, 40);
     display: flex;
-    justify-content: space-between;
     align-items: center;
+    justify-content: space-between;
     flex-wrap: wrap;
     gap: var(--cui-space-sm);
-    background: var(--cui-glass-heavy);
-    border: 1px solid var(--cui-glass-border-active);
+    margin: 0 var(--cui-space-md) var(--cui-space-md);
+    padding: 0.65rem 1rem;
+    border-radius: var(--cui-radius-card, 12px);
+    background: color-mix(in srgb, var(--cui-surface-2) 95%, var(--cui-surface-0));
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 48%, var(--cui-glass-border));
     box-shadow: var(--cui-shadow-glass), var(--cui-glow-primary);
-    padding: var(--cui-space-sm) var(--cui-space-md);
-    margin-bottom: var(--cui-space-md);
-    overflow: hidden;
-    animation: u178-dock-in 0.42s var(--cui-ease-spring, cubic-bezier(0.34, 1.45, 0.64, 1));
   }
-
-  .bulk-action-bar::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 5%;
-    right: 5%;
-    height: 1px;
-    background: linear-gradient(
-      90deg,
-      transparent 0%,
-      color-mix(in srgb, var(--cui-primary) 65%, transparent) 30% 70%,
-      transparent 100%
-    );
-    pointer-events: none;
-  }
-
-  .bulk-action-bar::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
-    background-size: 8px 8px;
-    opacity: 0.035;
-    pointer-events: none;
-    mask-image: linear-gradient(to left, black 0%, transparent 65%);
-    -webkit-mask-image: linear-gradient(to left, black 0%, transparent 65%);
-  }
-
-  @keyframes u178-dock-in {
-    from {
-      opacity: 0;
-      transform: translateY(10px) scale(0.985);
-    }
-    to {
-      opacity: 1;
-      transform: none;
-    }
-  }
-
-  .selection-info {
-    position: relative;
-    z-index: 1;
+  .selection-summary {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
     gap: var(--cui-space-xs);
-    color: var(--cui-primary);
   }
-
-  .selection-info .material-icons {
+  .check-icon {
+    color: var(--cui-primary);
     font-size: 1.2rem;
   }
-
   .count {
     font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-sm);
-    font-variant-numeric: tabular-nums;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
+    font-variant-numeric: tabular-nums;
+    color: var(--cui-text-primary);
   }
-
-  .actions {
-    position: relative;
-    z-index: 1;
+  .link-btn {
+    min-height: 28px;
+    padding: 3px 8px;
+    border-radius: var(--cui-radius-sm, 6px);
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 36%, var(--cui-glass-border));
+    background: color-mix(in srgb, var(--cui-primary) 12%, transparent);
+    color: var(--cui-primary);
+    font-family: var(--cui-font-mono);
+    font-size: 0.7rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .link-btn.subtle {
+    border-color: var(--cui-glass-border);
+    background: var(--cui-surface-1);
+    color: var(--cui-text-secondary);
+  }
+  .link-btn:hover,
+  .link-btn:focus-visible {
+    background: color-mix(in srgb, var(--cui-primary) 22%, transparent);
+    color: var(--cui-primary);
+  }
+  .dock-actions {
     display: flex;
+    align-items: center;
     flex-wrap: wrap;
-    gap: var(--cui-space-xs);
+    gap: 0.35rem;
   }
-
   .header-lead {
     display: flex;
     align-items: center;
     gap: var(--cui-space-xs);
     min-width: 0;
   }
-
-  .modal-icon {
-    color: var(--cui-primary);
-    font-size: 1.25rem;
-  }
-
-  .modal-icon.danger {
-    color: var(--cui-danger);
-  }
-
   .modal-title {
     margin: 0;
     font-family: var(--cui-font-heading);
     font-size: var(--cui-text-base);
     font-weight: 800;
     color: var(--cui-text-primary);
-    font-variant-numeric: tabular-nums;
+    text-transform: capitalize;
   }
-
-  .form-section {
+  .modal-icon {
+    color: var(--cui-primary);
+    font-size: 1.3rem;
+  }
+  .modal-icon.danger {
+    color: var(--cui-danger);
+  }
+  .modal-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--cui-space-md);
+  }
+  .lead-copy {
+    margin: 0;
+    font-size: var(--cui-text-sm);
+    color: var(--cui-text-secondary);
+    line-height: 1.5;
+  }
+  .field-block {
     display: flex;
     flex-direction: column;
     gap: var(--cui-space-xs);
-    margin-bottom: var(--cui-space-md);
+    padding: 0.65rem 0.75rem;
+    border-radius: var(--cui-radius-control, 8px);
+    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-surface-1);
   }
-
-  .label {
+  .field-block.is-focused {
+    border-color: color-mix(in srgb, var(--cui-primary) 42%, var(--cui-glass-border));
+    background: color-mix(in srgb, var(--cui-primary) 5%, var(--cui-surface-1));
+  }
+  .field-label {
     font-family: var(--cui-font-mono);
     color: var(--cui-text-secondary);
     font-size: var(--cui-text-xs);
@@ -369,205 +598,115 @@
     letter-spacing: 0.08em;
     font-weight: 700;
   }
-
-  .radio-group {
+  .seg-row {
+    display: inline-flex;
+    flex-wrap: wrap;
+    padding: 3px;
+    gap: 2px;
+    border-radius: var(--cui-radius-control, 8px);
+    background: var(--cui-input-bg);
+    border: 1px solid var(--cui-glass-border);
+  }
+  .seg-row label {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    min-height: 32px;
+    padding: 0 0.8rem;
+    border-radius: var(--cui-radius-sm, 6px);
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
+    font-weight: 700;
+    color: var(--cui-text-secondary);
+    cursor: pointer;
+  }
+  .seg-row label.active {
+    background: color-mix(in srgb, var(--cui-primary) 16%, var(--cui-surface-2));
+    color: var(--cui-primary);
+  }
+  .seg-row label:focus-within {
+    outline: 2px solid var(--cui-primary);
+  }
+  .seg-row input {
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+    pointer-events: none;
+  }
+  .danger-callout {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--cui-space-xs);
+    padding: var(--cui-space-sm);
+    border-radius: var(--cui-radius-control, 8px);
+    background: color-mix(in srgb, var(--cui-danger) 10%, var(--cui-surface-2));
+    border: 1px solid color-mix(in srgb, var(--cui-danger) 40%, var(--cui-glass-border));
+    color: var(--cui-text-primary);
+    font-size: var(--cui-text-xs);
+  }
+  .danger-callout .material-icons {
+    color: var(--cui-danger);
+    font-size: 20px;
+  }
+  .danger-copy {
+    flex: 1;
     display: flex;
     flex-direction: column;
     gap: var(--cui-space-xs);
   }
-
-  .radio-row {
-    display: flex;
-    align-items: center;
-    gap: var(--cui-space-sm);
-    padding: var(--cui-space-xs) var(--cui-space-sm);
-    background: var(--cui-surface-1);
-    border: 1px solid var(--cui-glass-border);
+  .confirm-input {
+    min-height: 36px;
+    padding: 0.4rem 0.65rem;
+    border-radius: var(--cui-radius-control, 6px);
+    background: var(--cui-input-bg);
+    border: 1px solid color-mix(in srgb, var(--cui-danger) 45%, var(--cui-glass-border));
     color: var(--cui-text-primary);
-    cursor: pointer;
-    -webkit-user-select: none;
-    user-select: none;
-  }
-
-  .check-row {
-    display: flex;
-    gap: var(--cui-space-sm);
-    align-items: center;
-    padding: var(--cui-space-xs) var(--cui-space-sm);
-    background: var(--cui-surface-1);
-    border: 1px solid var(--cui-glass-border);
-    color: var(--cui-text-secondary);
-    margin: var(--cui-space-xs) 0;
-    cursor: pointer;
-    -webkit-user-select: none;
-    user-select: none;
-  }
-
-  .check-row.danger {
-    color: var(--cui-danger);
-    border-color: color-mix(in srgb, var(--cui-danger) 30%, var(--cui-glass-border));
-  }
-
-  /* Lucian #433 bouncy SVG checkbox & spring radio */
-  .u433-in {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: 0;
-    opacity: 0;
-    pointer-events: none;
-  }
-
-  .u433-cb,
-  .u433-rd {
-    position: relative;
-    flex: none;
-    width: 22px;
-    height: 22px;
-    display: grid;
-    place-items: center;
-    background: var(--cui-surface-2);
-    box-shadow: inset 0 0 0 1.75px color-mix(in srgb, var(--cui-text-primary) 22%, transparent);
-    transition:
-      background-color var(--cui-duration-fast) var(--cui-ease-emphasized),
-      box-shadow var(--cui-duration-fast) var(--cui-ease-emphasized),
-      transform var(--cui-duration-instant) var(--cui-ease-emphasized);
-  }
-
-  .u433-cb {
-    border-radius: var(--cui-radius-control, 8px);
-    color: var(--cui-surface-0);
-  }
-
-  .u433-rd {
-    border-radius: var(--cui-radius-full);
-  }
-
-  .u433-rd::after {
-    content: '';
-    width: 9px;
-    height: 9px;
-    border-radius: var(--cui-radius-full);
-    background: var(--cui-surface-0);
-    transform: scale(0);
-    transition: transform var(--cui-duration-fast) var(--cui-ease-emphasized);
-  }
-
-  .u433-row:hover .u433-cb,
-  .u433-row:hover .u433-rd {
-    box-shadow: inset 0 0 0 1.75px color-mix(in srgb, var(--cui-text-primary) 42%, transparent);
-  }
-
-  .u433-row:hover .u433-cb.danger {
-    box-shadow: inset 0 0 0 1.75px color-mix(in srgb, var(--cui-danger) 60%, transparent);
-  }
-
-  .u433-row:active .u433-cb,
-  .u433-row:active .u433-rd {
-    transform: scale(0.88);
-  }
-
-  .u433-cb svg {
-    width: 14px;
-    height: 14px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 3;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
-
-  .u433-cb path {
-    stroke-dasharray: 22;
-    stroke-dashoffset: 22;
-    transition: stroke-dashoffset 0.12s var(--cui-ease-emphasized);
-  }
-
-  .u433-in:checked + .u433-cb {
-    background: var(--cui-primary);
-    box-shadow: inset 0 0 0 1.75px var(--cui-primary);
-    animation: u433-bounce 0.5s var(--cui-ease-spring, cubic-bezier(0.34, 1.45, 0.64, 1));
-  }
-
-  .u433-in:checked + .u433-cb.danger {
-    background: var(--cui-danger);
-    box-shadow: inset 0 0 0 1.75px var(--cui-danger);
-  }
-
-  .u433-in:checked + .u433-cb path {
-    stroke-dashoffset: 0;
-    transition: stroke-dashoffset 0.32s var(--cui-ease-emphasized) 0.08s;
-  }
-
-  .u433-in:checked + .u433-rd {
-    background: var(--cui-primary);
-    box-shadow: inset 0 0 0 1.75px var(--cui-primary);
-  }
-
-  .u433-in:checked + .u433-rd::after {
-    transform: scale(1);
-    transition: transform 0.5s var(--cui-ease-spring, cubic-bezier(0.34, 1.45, 0.64, 1));
-  }
-
-  .u433-in:focus-visible + .u433-cb,
-  .u433-in:focus-visible + .u433-rd {
-    outline: 2px solid var(--cui-primary);
-    outline-offset: 2px;
-  }
-
-  .u433-in:focus-visible + .u433-cb.danger {
-    outline-color: var(--cui-danger);
-  }
-
-  @keyframes u433-bounce {
-    0% {
-      transform: scale(0.8);
-    }
-    45% {
-      transform: scale(1.14);
-    }
-    100% {
-      transform: none;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .bulk-action-bar,
-    .u433-in:checked + .u433-cb {
-      animation: none;
-    }
-    .u433-in:checked + .u433-rd::after {
-      transition: none;
-    }
-  }
-
-  .warning {
-    color: var(--cui-text-secondary);
+    font-family: var(--cui-font-mono);
     font-size: var(--cui-text-sm);
-    margin: 0 0 var(--cui-space-sm) 0;
   }
-
-  .danger-callout {
-    display: flex;
-    align-items: center;
-    gap: var(--cui-space-xs);
-    padding: var(--cui-space-xs) var(--cui-space-sm);
-    margin: var(--cui-space-xs) 0;
-    background: color-mix(in srgb, var(--cui-danger) 10%, var(--cui-surface-1));
-    border: 1px solid color-mix(in srgb, var(--cui-danger) 42%, var(--cui-glass-border));
-    color: var(--cui-danger);
-    font-size: var(--cui-text-xs);
-    font-weight: 700;
+  .confirm-input:focus {
+    outline: 2px solid var(--cui-danger);
   }
-
-  .danger-callout .material-icons {
-    font-size: 1rem;
-  }
-
   .dialog-actions {
     display: flex;
-    justify-content: flex-end;
+    align-items: center;
+    justify-content: space-between;
     flex-wrap: wrap;
     gap: var(--cui-space-xs);
+    width: 100%;
+  }
+  .dialog-actions-right {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--cui-space-xs);
+  }
+  @media (max-width: 768px) {
+    .bulk-dock {
+      bottom: calc(var(--cui-mobile-bottom-nav-height) + var(--cui-space-xs));
+      margin: 0 var(--cui-space-xs) var(--cui-space-sm);
+      padding: 0.45rem 0.65rem;
+      gap: 0.35rem;
+    }
+    .selection-summary {
+      width: 100%;
+      gap: 0.35rem;
+    }
+    .dock-actions {
+      width: 100%;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      scrollbar-width: none;
+      padding-bottom: 2px;
+    }
+    .dock-actions > :global(*) {
+      flex-shrink: 0;
+    }
+    @supports not (scrollbar-width: none) {
+      .dock-actions::-webkit-scrollbar {
+        display: none;
+      }
+    }
   }
 </style>

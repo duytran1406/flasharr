@@ -9,6 +9,7 @@
   import { canChoosePath } from '$lib/stores/search.paths';
   import SearchSourceStatus from './SearchSourceStatus.svelte';
   import SearchResultRow from './SearchResultRow.svelte';
+  import OrbitSearchSpinner from '$lib/components/smart-search/OrbitSearchSpinner.svelte';
   let {
     open,
     media,
@@ -18,9 +19,26 @@
   const search = new SearchStore();
   let filter = $state('');
   let sort = $state('Best');
+  const sourceLabelMap = $derived.by((): Record<string, string> => {
+    const map: Record<string, string> = { 'fshare-catalog': 'Fshare' };
+    for (const inst of pluginsStore.instances) {
+      if (inst.name?.trim()) map[inst.id] = inst.name.trim();
+    }
+    return map;
+  });
+  const labeledState = $derived({
+    ...search.state,
+    sources: search.state.sources.map((s) => ({
+      ...s,
+      label:
+        sourceLabelMap[s.source] ??
+        (s.label.toLowerCase().startsWith('fshare') ? 'Fshare' : s.label),
+    })),
+  });
+  const isSearching = $derived(search.starting || search.state.lifecycle === 'running');
   const sources = $derived([
     ...new Set([
-      ...search.state.sources.map((s) => s.source),
+      ...labeledState.sources.map((s) => s.source),
       ...search.state.rows.flatMap((r) => r.sources),
     ]),
   ]);
@@ -83,50 +101,55 @@
   {/snippet}
   <div class="body">
     {#if search.error}<p role="alert" class="error">{search.error}</p>{/if}
-    <SearchSourceStatus state={search.state} />
-    <div class="controls">
-      <div class="filters" aria-label="Filter sources">
-        <button
-          type="button"
-          class="filter-chip"
-          class:active={!filter}
-          aria-pressed={!filter}
-          onclick={() => (filter = '')}>All · {search.state.rows.length}</button
-        >
-        {#each sources as source (source)}
+    {#if !isSearching || search.state.rows.length > 0}
+      <SearchSourceStatus state={labeledState} />
+    {/if}
+    {#if !isSearching || search.state.rows.length > 0}
+      <div class="controls">
+        <div class="filters" aria-label="Filter sources">
           <button
             type="button"
             class="filter-chip"
-            class:active={filter === source}
-            aria-pressed={filter === source}
-            onclick={() => (filter = source)}
+            class:active={!filter}
+            aria-pressed={!filter}
+            onclick={() => (filter = '')}>All · {search.state.rows.length}</button
           >
-            {search.state.sources.find((s) => s.source === source)?.label ?? source} · {search.state.rows.filter(
-              (r) => r.sources.includes(source),
-            ).length}
-          </button>
-        {/each}
+          {#each sources as source (source)}
+            <button
+              type="button"
+              class="filter-chip"
+              class:active={filter === source}
+              aria-pressed={filter === source}
+              onclick={() => (filter = source)}
+            >
+              {labeledState.sources.find((s) => s.source === source)?.label ??
+                sourceLabelMap[source] ??
+                source} · {search.state.rows.filter((r) => r.sources.includes(source)).length}
+            </button>
+          {/each}
+        </div>
+        <label class="sort-field"
+          ><span>Sort</span>
+          <select bind:value={sort}
+            >{#each ['Best', 'Size', 'Seeders', 'Cache'] as value (value)}<option>{value}</option
+              >{/each}</select
+          ></label
+        >
       </div>
-      <label class="sort-field"
-        ><span>Sort</span>
-        <select bind:value={sort}
-          >{#each ['Best', 'Size', 'Seeders', 'Cache'] as value (value)}<option>{value}</option
-            >{/each}</select
-        ></label
-      >
-    </div>
-    <div class="results" role="region" aria-label="Search results" aria-busy={search.starting}>
+    {/if}
+    <div class="results" role="region" aria-label="Search results" aria-busy={isSearching}>
       {#each rows as row (row.id)}
         <SearchResultRow
           {row}
           {target}
+          sourceLabels={sourceLabelMap}
           choosePath={canChoosePath(row, pluginsStore.instances)}
           grabbed={search.grabbed[row.candidates[0]]}
           busy={search.busy.has(row.candidates[0])}
           onGrab={(candidate, path) => search.grab(candidate, path)}
         />
       {:else}
-        {#if !search.starting && search.state.lifecycle === 'finished'}
+        {#if !isSearching && search.state.lifecycle === 'finished'}
           <div class="u092-empty" role="status">
             <div class="u092-art" aria-hidden="true">
               <svg viewBox="0 0 150 92">
@@ -141,7 +164,11 @@
             <p class="empty-note">No matching results.</p>
             {#if filter && search.state.rows.length > 0}
               <button type="button" class="u092-sg" onclick={() => (filter = '')}>
-                <s>{search.state.sources.find((s) => s.source === filter)?.label ?? filter}</s>
+                <s
+                  >{labeledState.sources.find((s) => s.source === filter)?.label ??
+                    sourceLabelMap[filter] ??
+                    filter}</s
+                >
                 <span><b>Show all {search.state.rows.length} results</b></span>
                 <svg viewBox="0 0 15 15" aria-hidden="true">
                   <path d="M3 7.5h9M8.5 4l3.5 3.5L8.5 11" />
@@ -150,9 +177,9 @@
             {/if}
           </div>
         {:else}
-          <p class="empty-note">
-            {search.starting ? 'Starting search…' : 'Waiting for results…'}
-          </p>
+          <div class="orbit-loading-wrap">
+            <OrbitSearchSpinner sources={labeledState.sources} done={false} onCancel={onClose} />
+          </div>
         {/if}
       {/each}
       {#if target.kind === 'season' && (episodes.length || pack)}
@@ -248,6 +275,12 @@
     gap: var(--cui-space-xs);
     overflow-y: auto;
     min-height: 160px;
+  }
+  .orbit-loading-wrap {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--cui-space-md) 0;
   }
   .empty-note {
     padding: var(--cui-space-md);

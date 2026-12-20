@@ -111,6 +111,24 @@
     </div>
     <p class="u080-sub">{subtitle}</p>
   </div>
+  {#if sources.length > 0}
+    <div class="u080-sources" aria-label="Live search source status">
+      {#each sources as src (src.source)}
+        <span
+          class="u080-chip"
+          class:searching={src.state === 'searching'}
+          class:done={src.state === 'done'}
+          class:failed={src.state === 'failed' || src.state === 'timed_out'}
+        >
+          <span class="u080-chip-dot" aria-hidden="true"></span>
+          <span>{src.label}</span>
+          {#if src.state === 'done'}
+            <strong class="u080-chip-count">{src.count ?? 0}</strong>
+          {/if}
+        </span>
+      {/each}
+    </div>
+  {/if}
   {#if onCancel}
     <button class="u080-b" type="button" onclick={cancel}>Cancel</button>
   {/if}
@@ -136,12 +154,13 @@
     -webkit-font-smoothing: antialiased;
     letter-spacing: -0.01em;
     position: relative;
-    width: 340px;
+    width: 420px;
     max-width: 100%;
-    height: 390px;
+    min-height: 390px;
     display: flex;
     flex-direction: column;
     align-items: center;
+    gap: 10px;
     padding: 26px 24px 22px;
     border-radius: var(--cui-radius-md);
     background:
@@ -332,6 +351,81 @@
     font-variant-numeric: tabular-nums;
   }
 
+  .u080-sources {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    width: 100%;
+    margin-top: 4px;
+  }
+
+  .u080-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: var(--cui-radius-full);
+    background: var(--cui-surface-2);
+    border: 1px solid var(--cui-glass-border);
+    font-family: var(--cui-font-mono);
+    font-size: 0.65rem;
+    font-weight: 700;
+    color: var(--cui-text-secondary);
+    font-variant-numeric: tabular-nums;
+    transition:
+      border-color var(--cui-duration-fast) var(--cui-ease-standard),
+      color var(--cui-duration-fast) var(--cui-ease-standard);
+  }
+
+  .u080-chip-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--cui-text-tertiary);
+    flex-shrink: 0;
+  }
+
+  .u080-chip.searching {
+    border-color: color-mix(in srgb, var(--cui-primary) 36%, var(--cui-glass-border));
+    color: var(--cui-text-primary);
+  }
+
+  .u080-chip.searching .u080-chip-dot {
+    background: var(--cui-primary);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--cui-primary) 70%, transparent);
+    animation: u080-dot-pulse 1.1s ease-in-out infinite;
+  }
+
+  .u080-chip.done {
+    border-color: color-mix(in srgb, var(--cui-secondary) 40%, var(--cui-glass-border));
+    color: var(--cui-secondary);
+  }
+
+  .u080-chip.done .u080-chip-dot {
+    background: var(--cui-secondary);
+  }
+
+  .u080-chip.failed {
+    border-color: color-mix(in srgb, var(--cui-danger) 42%, var(--cui-glass-border));
+    color: var(--cui-danger);
+  }
+
+  .u080-chip.failed .u080-chip-dot {
+    background: var(--cui-danger);
+  }
+
+  .u080-chip-count {
+    font-weight: 800;
+    opacity: 0.9;
+  }
+
+  @keyframes u080-dot-pulse {
+    50% {
+      opacity: 0.35;
+    }
+  }
+
   .u080-b {
     margin-top: auto;
     height: 44px;
@@ -378,6 +472,10 @@
     }
 
     .u080.is-done .u080-wave {
+      animation: none;
+    }
+
+    .u080-chip.searching .u080-chip-dot {
       animation: none;
     }
   }

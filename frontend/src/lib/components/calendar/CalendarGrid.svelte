@@ -90,12 +90,16 @@
 <style>
   /* Calendar Grid */
   .cal-grid {
+    --cal-scrollbar-thumb: var(--cui-glass-border);
     flex: 1;
     min-width: 0;
     min-height: 0;
     max-height: 100%;
     box-sizing: border-box;
     overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--cal-scrollbar-thumb) transparent;
     padding: var(--cui-space-md) var(--cui-space-lg);
     display: flex;
     flex-direction: column;
@@ -303,14 +307,19 @@
   }
 
   /* Scrollbar */
-  .cal-grid::-webkit-scrollbar {
-    width: 4px;
-  }
-  .cal-grid::-webkit-scrollbar-track {
-    background: transparent;
-  }
-  .cal-grid::-webkit-scrollbar-thumb {
-    background: var(--cui-glass-border);
+  @supports not (scrollbar-color: auto) {
+    .cal-grid {
+      scrollbar-width: auto;
+    }
+    .cal-grid::-webkit-scrollbar {
+      width: 4px;
+    }
+    .cal-grid::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .cal-grid::-webkit-scrollbar-thumb {
+      background: var(--cal-scrollbar-thumb);
+    }
   }
 
   /* Month view adaptations */
@@ -332,10 +341,22 @@
   }
 
   /* Responsive */
+  @media (max-width: 1120px) {
+    .cal-grid.month-view {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+
   @media (max-width: 768px) {
     .cal-grid {
       padding: var(--cui-space-sm);
     }
+    .cal-grid.month-view {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 440px) {
     .cal-grid.month-view {
       grid-template-columns: 1fr;
     }

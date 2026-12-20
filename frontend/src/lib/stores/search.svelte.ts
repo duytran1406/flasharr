@@ -139,15 +139,17 @@ export class SearchStore {
       this.clearTimers();
       this.state = {
         lifecycle: status.state,
-        sources: status.sources.map((s) => ({
-          source: s.source,
-          label: s.source,
-          state: s.state,
-          count: s.count,
-          message: s.message,
-          startedAt:
-            this.state.sources.find((old) => old.source === s.source)?.startedAt ?? Date.now(),
-        })),
+        sources: status.sources.map((s) => {
+          const prev = this.state.sources.find((old) => old.source === s.source);
+          return {
+            source: s.source,
+            label: prev?.label ?? (s.source === 'fshare-catalog' ? 'Fshare' : s.source),
+            state: s.state,
+            count: s.count,
+            message: s.message,
+            startedAt: prev?.startedAt ?? Date.now(),
+          };
+        }),
         rows: status.rows,
         total: status.rows.reduce((sum, row) => sum + row.candidates.length, 0),
       };

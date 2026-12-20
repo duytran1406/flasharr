@@ -16,12 +16,12 @@ export const NAV_ITEMS = [
 
 /** Embedded *arr operational sub-navigation strip shown on `/library*` and `/arr*` surfaces. */
 export const LIBRARY_OPS_ITEMS = [
-  { href: '/arr/wanted', label: 'Wanted', icon: 'playlist_add_check' },
-  { href: '/arr/queue', label: 'Queue', icon: 'queue' },
-  { href: '/arr/history', label: 'History', icon: 'history' },
+  { href: '/arr/wanted', label: 'Missing & Upgrades', icon: 'playlist_add_check' },
+  { href: '/arr/queue', label: 'Active Queue', icon: 'queue' },
+  { href: '/arr/history', label: 'Import History', icon: 'history' },
   { href: '/arr/blocklist', label: 'Blocklist', icon: 'block' },
-  { href: '/arr/tasks', label: 'Tasks', icon: 'schedule' },
-  { href: '/arr/settings', label: 'Settings', icon: 'settings' },
+  { href: '/arr/tasks', label: 'Schedules', icon: 'schedule' },
+  { href: '/arr/settings', label: 'Profiles & Folders', icon: 'tune' },
 ] as const;
 
 /** The `data-view` attribute value for a path, used by page-specific CSS. */

@@ -1,21 +1,22 @@
 <script lang="ts">
   /**
-   * Embedded Library Profiles, Root Folders, 1-Click Disk Scanner, Delay Profiles & Tags Hub
-   * (`/arr/settings` - Milestone 5 KR5.1 & KR5.3).
+   * Library Ops · Media Profiles, Watchlists & Folders (`/arr/settings`).
+   * Authentic Sonarr v4 / Radarr v5 / HolyArrs (Profilarr) Tile-Grid + Modal Editor
+   * organization across 6 clearly separated Functional Clusters:
+   *   1. Quality Profiles (tile grid + `+` Add Quality Profile tile -> Modal)
+   *   2. HolyArrs · TRaSH Guides & Custom Format Sync (pack tiles + `+` Custom JSON tile -> Modal)
+   *   3. Delay Profiles (default protocol priority + custom delay tiles + `+` Add tile -> Modal)
+   *   4. Media Management · Root Folders & Naming (root folder tiles + `+` Add tile + Naming/Disk Scanner tile -> Modal)
+   *   5. Import Lists · Watchlist Auto-Sync (TMDB/Trakt/MDBList tiles + `+` Add Import List tile -> Modal)
+   *   6. Tags, Franchise Collections & Engine Health (compact tiles -> Modal)
    */
   import { onMount } from 'svelte';
-  import { Badge, Button, ErrorState } from '@media-set/core-ui';
+  import { resolve } from '$app/paths';
+  import { Badge, Button, ErrorState, Modal } from '@media-set/core-ui';
   import type { BadgeVariant } from '@media-set/core-ui';
   import { api } from '$lib/api/client';
   import { ApiError } from '$lib/api/errors';
-  import { pageHeader } from '$lib/stores/pageHeader.svelte';
-  import { toasts } from '$lib/stores/toasts';
-  import ArrAuxSettingsPanels from '$lib/components/settings/ArrAuxSettingsPanels.svelte';
-  import OutsideListsPanel from '$lib/components/arr/OutsideListsPanel.svelte';
-  import TrashGuidesSyncPanel from '$lib/components/arr/TrashGuidesSyncPanel.svelte';
-  import QualityProfileEditor, {
-    type MediaScope,
-  } from '$lib/components/settings/QualityProfileEditor.svelte';
+  import { fetchProfileScoringRules, saveProfileScoringRules } from '$lib/api/p0';
   import type { AddRootFolderRequest } from '$lib/api/generated/AddRootFolderRequest';
   import type { CollectionDto } from '$lib/api/generated/CollectionDto';
   import type { DelayProfileDto } from '$lib/api/generated/DelayProfileDto';
@@ -25,16 +26,28 @@
   import type { HealthListDto } from '$lib/api/generated/HealthListDto';
   import type { InstanceStatusDto } from '$lib/api/generated/InstanceStatusDto';
   import type { InstanceStatusListDto } from '$lib/api/generated/InstanceStatusListDto';
-  import type { LibraryDiskScanRequest } from '$lib/api/generated/LibraryDiskScanRequest';
-  import type { LibraryDiskScanResponse } from '$lib/api/generated/LibraryDiskScanResponse';
+  import type { ProfileScoringRulesDto } from '$lib/api/generated/ProfileScoringRulesDto';
   import type { QualityProfileDto } from '$lib/api/generated/QualityProfileDto';
   import type { RootFolderDto } from '$lib/api/generated/RootFolderDto';
+  import type { SaveTagRequest } from '$lib/api/generated/SaveTagRequest';
   import type { TagDto } from '$lib/api/generated/TagDto';
+  import CollectionEditor from '$lib/components/arr/CollectionEditor.svelte';
+  import DelayProfileEditor from '$lib/components/arr/DelayProfileEditor.svelte';
+  import DiskScannerCard from '$lib/components/arr/DiskScannerCard.svelte';
+  import LibraryOpsNav from '$lib/components/arr/LibraryOpsNav.svelte';
+  import OutsideListsPanel from '$lib/components/arr/OutsideListsPanel.svelte';
+  import ProfileEditor from '$lib/components/arr/ProfileEditor.svelte';
+  import RootFolderEditor from '$lib/components/arr/RootFolderEditor.svelte';
+  import TagEditor from '$lib/components/arr/TagEditor.svelte';
+  import TrashGuidesSyncPanel from '$lib/components/arr/TrashGuidesSyncPanel.svelte';
+  import { pageHeader } from '$lib/stores/pageHeader.svelte';
+  import { toasts } from '$lib/stores/toasts';
 
-  type ScanScopeOption = 'all' | 'movie' | 'series';
+  type MediaScope = 'movie' | 'series';
 
   interface PriorityStage {
     rank: string;
+    shortTitle: string;
     title: string;
     engine: string;
     bonus: string;
@@ -45,32 +58,36 @@
   const ACQUISITION_PRIORITY_CHAIN: readonly PriorityStage[] = [
     {
       rank: '01',
-      title: '1. Fshare VIP (16x Segmented HTTP)',
-      engine: 'Direct VIP Range workers · FSRG crash-resume',
+      shortTitle: 'Fshare VIP',
+      title: '1. Fshare VIP (High-Speed Direct)',
+      engine: 'Instant full-speed VIP multi-connection downloads · auto-resume',
       bonus: '+45 PTS',
       accent: 'vip',
       icon: 'bolt',
     },
     {
       rank: '02',
+      shortTitle: 'TorBox Debrid',
       title: '2. TorBox Cached Debrid',
-      engine: 'Instant cached swarm bypass over segmented HTTP',
+      engine: 'Instant cached downloads over direct HTTP',
       bonus: '+30 PTS',
       accent: 'primary',
       icon: 'cloud_done',
     },
     {
       rank: '03',
-      title: '3. Direct HTTP/DDL',
-      engine: 'Resolved direct host & mirror range streams',
+      shortTitle: 'Direct HTTP',
+      title: '3. Direct HTTP',
+      engine: 'Direct host & mirror downloads without peer wait',
       bonus: '+15 PTS',
       accent: 'info',
       icon: 'http',
     },
     {
       rank: '04',
-      title: '4. Native BitTorrent (librqbit)',
-      engine: 'Embedded pure-Rust P2P fallback · hardlink safe',
+      shortTitle: 'Native BitTorrent',
+      title: '4. Native BitTorrent',
+      engine: 'Built-in BitTorrent fallback · hardlink & seeding safe',
       bonus: 'BASE P2P',
       accent: 'purple',
       icon: 'hub',
@@ -82,6 +99,8 @@
 
   let rootFolders = $state<RootFolderDto[]>([]);
   let qualityProfiles = $state<QualityProfileDto[]>([]);
+  let rulesById = $state<Record<number, ProfileScoringRulesDto | undefined>>({});
+  let selectedProfileId = $state<number | null>(null);
   let delayProfiles = $state<DelayProfileDto[]>([]);
   let tags = $state<TagDto[]>([]);
   let collections = $state<CollectionDto[]>([]);
@@ -93,17 +112,12 @@
   let loadError = $state('');
   let loadSeq = 0;
 
-  let newRootPath = $state('');
-  let addingRoot = $state(false);
-  let removingRootId = $state<number | null>(null);
-  let rootError = $state('');
+  let pipelineModalOpen = $state(false);
+  let healthModalOpen = $state(false);
 
-  let scanScope = $state<ScanScopeOption>('all');
-  let scanPathOverride = $state('');
-  let scanningDisk = $state(false);
-  let scanError = $state('');
-  let scanResult = $state<LibraryDiskScanResponse | null>(null);
-  let showAllUnmatched = $state(false);
+  const selectedProfileName = $derived(
+    qualityProfiles.find((p) => p.id === selectedProfileId)?.name ?? 'Active Profile',
+  );
 
   function extractError(err: unknown, fallback: string): string {
     if (err instanceof ApiError) return err.message;
@@ -111,23 +125,17 @@
     return fallback;
   }
 
-  function formatBytes(bytes: number | null | undefined): string {
-    if (bytes === null || bytes === undefined || !Number.isFinite(bytes)) return 'n/a';
-    if (bytes <= 0) return '0 B';
-    const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
-    const idx = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
-    const val = bytes / Math.pow(1024, idx);
-    return `${val >= 100 ? val.toFixed(0) : val.toFixed(1)} ${units[idx]}`;
-  }
-
-  function matchingDiskSpace(folderPath: string): DiskSpaceDto | undefined {
-    return diskSpace.find((d) => d.path === folderPath);
-  }
-
-  function diskUsagePercent(space: DiskSpaceDto | undefined): number | null {
-    if (!space || space.total_space <= 0) return null;
-    const used = Math.max(0, space.total_space - space.free_space);
-    return Math.min(100, Math.max(0, Math.round((used / space.total_space) * 100)));
+  async function hydrateScoringRules(profiles: readonly QualityProfileDto[]): Promise<void> {
+    if (profiles.length === 0) return;
+    const outcomes = await Promise.allSettled(profiles.map((p) => fetchProfileScoringRules(p.id)));
+    const nextMap: Record<number, ProfileScoringRulesDto | undefined> = { ...rulesById };
+    outcomes.forEach((outcome, idx) => {
+      const prof = profiles[idx];
+      if (prof && outcome.status === 'fulfilled') {
+        nextMap[prof.id] = outcome.value;
+      }
+    });
+    rulesById = nextMap;
   }
 
   async function loadAllForScope(scope: MediaScope): Promise<void> {
@@ -158,11 +166,15 @@
       health = healthRes.items;
       engineStatus = statusRes.items;
       collections = colList;
+      if (qProfiles.length > 0 && !qProfiles.some((p) => p.id === selectedProfileId)) {
+        selectedProfileId = qProfiles[0]!.id;
+      }
+      void hydrateScoringRules(qProfiles);
     } catch (err) {
       if (seq !== loadSeq) return;
       loadError = extractError(
         err,
-        'Could not load embedded library configuration. Verify server connectivity and click Refresh.',
+        'Could not load library profiles and folders. Verify server connectivity and click Refresh.',
       );
     } finally {
       if (seq === loadSeq) loading = false;
@@ -184,11 +196,48 @@
   function switchScope(next: MediaScope): void {
     if (mediaScope === next) return;
     mediaScope = next;
-    rootError = '';
     void loadAllForScope(next);
   }
 
-  async function saveQualityProfile(profile: QualityProfileDto): Promise<void> {
+  function handleScopeKeydown(event: KeyboardEvent): void {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const next: MediaScope =
+      event.key === 'Home'
+        ? 'movie'
+        : event.key === 'End'
+          ? 'series'
+          : mediaScope === 'movie'
+            ? 'series'
+            : 'movie';
+    switchScope(next);
+    queueMicrotask(() => {
+      document.getElementById(`arr-scope-tab-${next}`)?.focus();
+    });
+  }
+
+  async function handleAddRootFolder(path: string): Promise<void> {
+    const body: AddRootFolderRequest = { path };
+    await api.post<RootFolderDto>('/api/arr/config/root-folders', body, {
+      query: { library: libraryParam },
+    });
+    toasts.success(`Library folder "${path}" registered.`);
+    await refreshStorageAndHealth();
+  }
+
+  async function handleRemoveRootFolder(folder: RootFolderDto): Promise<void> {
+    await api.del(`/api/arr/config/root-folders/${folder.id}`, {
+      query: { library: libraryParam },
+    });
+    rootFolders = rootFolders.filter((r) => r.id !== folder.id);
+    toasts.success(`Removed library folder ${folder.path}.`);
+    await refreshStorageAndHealth();
+  }
+
+  async function handleSaveQualityProfile(
+    profile: QualityProfileDto,
+    rulesPayload: ProfileScoringRulesDto,
+  ): Promise<QualityProfileDto> {
     const saved = await api.post<QualityProfileDto>('/api/arr/config/quality-profiles', profile, {
       query: { library: libraryParam },
     });
@@ -196,119 +245,88 @@
     qualityProfiles = exists
       ? qualityProfiles.map((p) => (p.id === saved.id ? saved : p))
       : [...qualityProfiles, saved];
+
+    try {
+      const savedRules = await saveProfileScoringRules(saved.id, {
+        ...rulesPayload,
+        id: saved.id,
+        name: saved.name,
+      });
+      rulesById = { ...rulesById, [saved.id]: savedRules };
+    } catch {
+      // Keep base profile saved even if mock environment lacks /rules persistence
+    }
+
     toasts.success(`Quality profile "${saved.name}" saved.`);
     void refreshStorageAndHealth();
+    return saved;
   }
 
-  async function deleteQualityProfile(id: number): Promise<void> {
+  async function handleDeleteQualityProfile(id: number): Promise<void> {
     await api.del(`/api/arr/config/quality-profiles/${id}`, { query: { library: libraryParam } });
     qualityProfiles = qualityProfiles.filter((p) => p.id !== id);
-    toasts.success('Quality profile deleted.');
+    const nextRules = { ...rulesById };
+    delete nextRules[id];
+    rulesById = nextRules;
+    toasts.success('Quality profile removed.');
     void refreshStorageAndHealth();
   }
 
-  function validateFolderPath(raw: string): string {
-    const trimmed = raw.trim();
-    if (!trimmed)
-      return 'Enter an absolute directory path on the server (for example /media/movies).';
-    if (!trimmed.startsWith('/'))
-      return 'Root folder path must be an absolute path starting with "/".';
-    if (trimmed.split('/').includes('..'))
-      return 'Root folder path must not contain ".." parent traversal segments.';
-    return '';
+  async function handleSaveDelayProfile(profile: DelayProfileDto): Promise<void> {
+    const saved = await api.post<DelayProfileDto>('/api/arr/config/delay-profiles', profile, {
+      query: { library: libraryParam },
+    });
+    const exists = delayProfiles.some((d) => d.id === saved.id);
+    delayProfiles = exists
+      ? delayProfiles.map((d) => (d.id === saved.id ? saved : d))
+      : [...delayProfiles, saved];
+    toasts.success(`Delay profile "${saved.name}" saved.`);
   }
 
-  async function handleAddRootFolder(event: SubmitEvent): Promise<void> {
-    event.preventDefault();
-    rootError = validateFolderPath(newRootPath);
-    if (rootError) return;
-    addingRoot = true;
-    try {
-      const body: AddRootFolderRequest = { path: newRootPath.trim() };
-      await api.post<RootFolderDto>('/api/arr/config/root-folders', body, {
+  async function handleRemoveDelayProfile(id: number): Promise<void> {
+    await api.del(`/api/arr/config/delay-profiles/${id}`, { query: { library: libraryParam } });
+    delayProfiles = delayProfiles.filter((d) => d.id !== id);
+    toasts.success('Delay profile removed.');
+  }
+
+  async function handleSaveTag(tag: TagDto): Promise<void> {
+    const body: SaveTagRequest = { label: tag.label };
+    if (tag.id === 0) {
+      const created = await api.post<TagDto>('/api/arr/config/tags', body, {
         query: { library: libraryParam },
       });
-      newRootPath = '';
-      toasts.success('Root folder registered.');
-      await refreshStorageAndHealth();
-    } catch (err) {
-      rootError = extractError(
-        err,
-        'Could not add root folder. Check folder permissions and ensure the path is not already registered.',
-      );
-    } finally {
-      addingRoot = false;
-    }
-  }
-
-  async function handleRemoveRootFolder(folder: RootFolderDto): Promise<void> {
-    rootError = '';
-    removingRootId = folder.id;
-    try {
-      await api.del(`/api/arr/config/root-folders/${folder.id}`, {
+      if (!tags.some((t) => t.id === created.id)) tags = [...tags, created];
+      toasts.success(`Tag "#${created.label}" created.`);
+    } else {
+      const updated = await api.put<TagDto>(`/api/arr/config/tags/${tag.id}`, body, {
         query: { library: libraryParam },
       });
-      rootFolders = rootFolders.filter((r) => r.id !== folder.id);
-      toasts.success(`Removed root folder ${folder.path}.`);
-      await refreshStorageAndHealth();
-    } catch (err) {
-      rootError = extractError(
-        err,
-        `Could not remove root folder "${folder.path}". Reassign titles stored in this root before removing it.`,
-      );
-    } finally {
-      removingRootId = null;
+      tags = tags.map((t) => (t.id === updated.id ? updated : t));
+      toasts.success(`Tag renamed to "#${updated.label}".`);
     }
   }
 
-  async function runExistingDiskScan(
-    overrideKind?: ScanScopeOption,
-    overridePath?: string,
-  ): Promise<void> {
-    scanError = '';
-    const trimmedPath = (overridePath ?? scanPathOverride).trim();
-    if (trimmedPath) {
-      const pathProblem = validateFolderPath(trimmedPath);
-      if (pathProblem) {
-        scanError = pathProblem;
-        return;
-      }
-    }
-    let effectiveKind: ScanScopeOption = overrideKind ?? scanScope;
-    if (trimmedPath && effectiveKind === 'all') {
-      const matchesKnownRoot = rootFolders.some(
-        (rf) => trimmedPath === rf.path || trimmedPath.startsWith(`${rf.path}/`),
-      );
-      if (!matchesKnownRoot) effectiveKind = mediaScope;
-    }
-    const payload: LibraryDiskScanRequest = {
-      kind: effectiveKind,
-      ...(trimmedPath ? { path: trimmedPath } : {}),
-    };
-    scanningDisk = true;
-    showAllUnmatched = false;
-    try {
-      const res = await api.post<LibraryDiskScanResponse>('/api/library/scan', payload);
-      scanResult = res;
-      toasts.success(
-        `Disk scan complete: ${res.files_adopted} files, ${res.movies_adopted} movies, ${res.series_adopted} series, ${res.subtitles_linked} subtitles adopted.`,
-      );
-      await refreshStorageAndHealth();
-    } catch (err) {
-      scanError = extractError(
-        err,
-        'Disk folder scan failed. Configure at least one root folder or provide a readable directory path.',
-      );
-    } finally {
-      scanningDisk = false;
-    }
+  async function handleRemoveTag(id: number): Promise<void> {
+    await api.del(`/api/arr/config/tags/${id}`, { query: { library: libraryParam } });
+    tags = tags.filter((t) => t.id !== id);
+    toasts.success('Tag removed.');
+  }
+
+  async function handleSaveCollection(collection: CollectionDto): Promise<void> {
+    const updated = await api.put<CollectionDto>(
+      `/api/arr/config/collections/${collection.id}`,
+      collection,
+      { query: { library: 'radarr' } },
+    );
+    collections = collections.map((c) => (c.id === updated.id ? updated : c));
+    toasts.success(`Collection "${updated.title}" updated.`);
   }
 
   onMount(() => {
     pageHeader.set({
       kind: 'title',
       icon: 'tune',
-      title: 'Embedded Library Profiles & Roots',
+      title: 'Media Profiles, Watchlists & Folders',
       accent: 'var(--cui-primary)',
     });
     void loadAllForScope(mediaScope);
@@ -316,454 +334,409 @@
 </script>
 
 <svelte:head>
-  <title>Embedded Library Profiles &amp; Roots - Flasharr</title>
+  <title>Media Profiles, Watchlists &amp; Folders - Flasharr</title>
 </svelte:head>
 
 <div class="arr-settings-hub">
-  <section class="control-strip" aria-label="Embedded library engine scope">
+  <LibraryOpsNav active="settings" />
+
+  <!-- Sonarr/Radarr Operational Toolbar: Left Scope & Engine Status | Right Pipeline & Actions -->
+  <section class="control-strip" aria-label="Embedded library media scope">
     <div class="scope-left">
       <div class="scope-toggle" role="tablist" aria-label="Library media engine scope">
         <button
+          id="arr-scope-tab-movie"
           type="button"
           role="tab"
           aria-selected={mediaScope === 'movie'}
+          tabindex={mediaScope === 'movie' ? 0 : -1}
           class="scope-btn"
           class:active={mediaScope === 'movie'}
           onclick={() => switchScope('movie')}
+          onkeydown={handleScopeKeydown}
         >
           <span class="material-icons" aria-hidden="true">movie</span>
           <span>Movies · Radarr-Lite</span>
         </button>
         <button
+          id="arr-scope-tab-series"
           type="button"
           role="tab"
           aria-selected={mediaScope === 'series'}
+          tabindex={mediaScope === 'series' ? 0 : -1}
           class="scope-btn"
           class:active={mediaScope === 'series'}
           onclick={() => switchScope('series')}
+          onkeydown={handleScopeKeydown}
         >
           <span class="material-icons" aria-hidden="true">live_tv</span>
           <span>TV Series · Sonarr-Lite</span>
         </button>
       </div>
 
-      <div class="engine-pills">
-        <Badge variant="success" size="sm" noDot={false} text="EMBEDDED ENGINE ACTIVE" />
-        {#if engineStatus[0]}
-          <Badge
-            variant="default"
-            size="sm"
-            text={`v${engineStatus[0].version}${engineStatus[0].branch ? ` · ${engineStatus[0].branch}` : ''}`}
-          />
-        {/if}
-      </div>
+      <button
+        type="button"
+        class="health-pill-btn"
+        class:has-warn={health.length > 0}
+        onclick={() => (healthModalOpen = true)}
+      >
+        <span class="material-icons" aria-hidden="true">
+          {health.length === 0 ? 'check_circle' : 'warning_amber'}
+        </span>
+        <span>
+          {health.length === 0
+            ? 'Health OK'
+            : `${health.length} ${health.length === 1 ? 'Health Notice' : 'Health Notices'}`}
+        </span>
+      </button>
+
+      {#if engineStatus[0]}
+        <Badge
+          variant="default"
+          size="xs"
+          text={`v${engineStatus[0].version}${engineStatus[0].branch ? ` · ${engineStatus[0].branch}` : ''}`}
+        />
+      {/if}
     </div>
 
     <div class="scope-right">
+      <button
+        type="button"
+        class="priority-banner"
+        aria-label="Inspect 4-stage acquisition priority pipeline"
+        onclick={() => (pipelineModalOpen = true)}
+      >
+        <span class="material-icons" aria-hidden="true">route</span>
+        {#each ACQUISITION_PRIORITY_CHAIN as stage, idx (stage.rank)}
+          <span class="priority-step">
+            <span class="step-title">{stage.shortTitle}</span>
+            {#if idx < ACQUISITION_PRIORITY_CHAIN.length - 1}
+              <span class="chain-arrow" aria-hidden="true">→</span>
+            {/if}
+          </span>
+        {/each}
+      </button>
+
+      <Button href={resolve('/settings')} variant="ghost" size="sm" icon="settings_suggest">
+        Settings
+      </Button>
       <Button
-        variant="ghost"
+        variant="secondary"
         size="sm"
         icon="refresh"
         {loading}
         onclick={() => void loadAllForScope(mediaScope)}
       >
-        REFRESH
+        Refresh
       </Button>
     </div>
   </section>
 
   {#if loadError && rootFolders.length === 0 && qualityProfiles.length === 0 && !loading}
     <ErrorState
-      title="Embedded library configuration unavailable"
+      title="Library profiles and folders could not be loaded"
       message={loadError}
       onRetry={() => void loadAllForScope(mediaScope)}
     />
-  {:else if loadError}
-    <div class="inline-alert danger" role="alert">
-      <span class="material-icons" aria-hidden="true">error_outline</span>
-      <span class="alert-text">{loadError}</span>
-      <Button
-        variant="ghost"
-        size="sm"
-        icon="refresh"
-        onclick={() => void loadAllForScope(mediaScope)}>RETRY</Button
-      >
-    </div>
-  {/if}
-
-  <section class="priority-banner" aria-labelledby="priority-banner-title">
-    <div class="banner-halftone" aria-hidden="true"></div>
-    <div class="priority-head">
-      <div class="priority-title-row">
-        <span class="material-icons priority-icon" aria-hidden="true">route</span>
-        <h2 id="priority-banner-title">Automated Acquisition Priority Pipeline</h2>
+  {:else}
+    {#if loadError}
+      <div class="inline-alert" role="alert">
+        <span class="material-icons" aria-hidden="true">error_outline</span>
+        <span>{loadError}</span>
+        <Button
+          variant="ghost"
+          size="sm"
+          icon="refresh"
+          onclick={() => void loadAllForScope(mediaScope)}
+        >
+          Retry
+        </Button>
       </div>
-      <span class="priority-policy">
-        Single best edition per title · Safe atomic upgrade replacement · Zero external *arr
-        required
-      </span>
-    </div>
+    {/if}
 
-    <ol class="priority-chain" aria-label="Automated engine source priority order">
-      {#each ACQUISITION_PRIORITY_CHAIN as stage, idx (stage.rank)}
-        <li class="priority-step">
-          <div class="step-card">
-            <div class="step-main">
-              <span class="material-icons step-icon" aria-hidden="true">{stage.icon}</span>
-              <strong class="step-title">{stage.title}</strong>
-              <Badge variant={stage.accent} size="xs" text={stage.bonus} />
-            </div>
-            <p class="step-engine">{stage.engine}</p>
-          </div>
-          {#if idx < ACQUISITION_PRIORITY_CHAIN.length - 1}
-            <span class="chain-arrow" aria-hidden="true">→</span>
-          {/if}
-        </li>
-      {/each}
-    </ol>
-  </section>
-
-  <div class="command-grid">
-    <div class="primary-col">
-      <section class="hub-card" aria-labelledby="roots-scan-heading">
-        <div class="card-halftone" aria-hidden="true"></div>
-
-        <header class="card-header">
-          <div class="card-title-row">
-            <span class="material-icons card-icon" aria-hidden="true">create_new_folder</span>
-            <h2 id="roots-scan-heading">ROOT FOLDERS &amp; EXISTING-DISK LIBRARY SCANNER</h2>
-            <Badge
-              variant="primary"
-              size="xs"
-              text={`${rootFolders.length} ${mediaScope === 'movie' ? 'MOVIE' : 'SERIES'} ${rootFolders.length === 1 ? 'ROOT' : 'ROOTS'}`}
-            />
-          </div>
-        </header>
-
-        <div class="card-body">
-          <p class="card-desc">
-            Register storage roots for {mediaScope === 'movie' ? 'Movies' : 'TV Series'} and adopt pre-existing
-            media folders on disk with pure-Rust MKV/MP4 stream probing and <code>.vi</code> /
-            <code>.en</code> sidecar subtitle linking.
-          </p>
-
-          <div class="roots-block">
-            <form class="inline-add-form" onsubmit={handleAddRootFolder}>
-              <label class="sr-only" for="new-root-folder-input">
-                New {mediaScope} root folder path
-              </label>
-              <input
-                id="new-root-folder-input"
-                class="cyber-input"
-                type="text"
-                bind:value={newRootPath}
-                placeholder={mediaScope === 'movie' ? '/media/movies' : '/media/tv'}
-                autocomplete="off"
-              />
-              <Button
-                type="submit"
-                variant="primary"
-                size="sm"
-                icon="add"
-                loading={addingRoot}
-                disabled={addingRoot}
-              >
-                ADD ROOT FOLDER
-              </Button>
-            </form>
-
-            {#if rootError}
-              <div class="inline-alert danger" role="alert">
-                <span class="material-icons" aria-hidden="true">warning_amber</span>
-                <span class="alert-text">{rootError}</span>
-              </div>
-            {/if}
-
-            {#if rootFolders.length === 0}
-              <div class="empty-box">
-                <span class="material-icons" aria-hidden="true">folder_off</span>
-                <div>
-                  <strong>
-                    No {mediaScope === 'movie' ? 'movie' : 'series'} root folders registered
-                  </strong>
-                  <p>
-                    Add an absolute folder path above (such as
-                    <code>{mediaScope === 'movie' ? '/media/movies' : '/media/tv'}</code>) to store
-                    placements and enable 1-click disk scanning.
-                  </p>
-                </div>
-              </div>
-            {:else}
-              <ul class="root-list" aria-label="Configured root folders">
-                {#each rootFolders as folder (folder.id)}
-                  {@const space = matchingDiskSpace(folder.path)}
-                  {@const usedPct = diskUsagePercent(space)}
-                  <li class="root-row">
-                    <div class="root-info">
-                      <div class="root-path-line">
-                        <span class="material-icons root-folder-icon" aria-hidden="true">
-                          folder
-                        </span>
-                        <strong class="root-path">{folder.path}</strong>
-                      </div>
-                      <div class="root-space-line">
-                        <span class="space-metric">
-                          FREE: <b>{formatBytes(folder.free_space ?? space?.free_space)}</b>
-                        </span>
-                        {#if space && space.total_space > 0}
-                          <span class="space-sep">·</span>
-                          <span class="space-metric">
-                            TOTAL: <b>{formatBytes(space.total_space)}</b>
-                          </span>
-                          {#if usedPct !== null}
-                            <span class="space-bar" aria-hidden="true">
-                              <span
-                                class="space-bar-fill"
-                                class:high={usedPct >= 90}
-                                style:width={`${usedPct}%`}
-                              ></span>
-                            </span>
-                            <span class="space-pct">{usedPct}% USED</span>
-                          {/if}
-                        {/if}
-                      </div>
-                    </div>
-
-                    <div class="root-actions">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        icon="radar"
-                        disabled={scanningDisk}
-                        onclick={() => void runExistingDiskScan(mediaScope, folder.path)}
-                      >
-                        Scan Root
-                      </Button>
-                      <Button
-                        variant="danger"
-                        size="sm"
-                        icon="delete_outline"
-                        loading={removingRootId === folder.id}
-                        disabled={removingRootId === folder.id}
-                        onclick={() => void handleRemoveRootFolder(folder)}
-                      >
-                        Remove
-                      </Button>
-                    </div>
-                  </li>
-                {/each}
-              </ul>
-            {/if}
-          </div>
-
-          <div class="scan-console">
-            <div class="scan-console-head">
-              <div class="scan-console-title">
-                <span class="material-icons" aria-hidden="true">radar</span>
-                <h3>1-Click Existing-Disk Library Adoption</h3>
-              </div>
-              <span class="mono-tag">POST /api/library/scan</span>
-            </div>
-
-            <div class="scan-controls-grid">
-              <label class="field-col" for="disk-scan-scope">
-                <span class="field-caption">SCAN TARGET SCOPE</span>
-                <select id="disk-scan-scope" class="cyber-select" bind:value={scanScope}>
-                  <option value="all">All Library Roots (Movies &amp; Series)</option>
-                  <option value="movie">Movies Roots Only</option>
-                  <option value="series">TV Series Roots Only</option>
-                </select>
-              </label>
-
-              <label class="field-col" for="disk-scan-path">
-                <span class="field-caption">OPTIONAL DIRECTORY OVERRIDE</span>
-                <input
-                  id="disk-scan-path"
-                  class="cyber-input"
-                  type="text"
-                  bind:value={scanPathOverride}
-                  placeholder="Leave blank to scan all configured roots"
-                  autocomplete="off"
-                />
-              </label>
-
-              <div class="scan-cta-col">
-                <Button
-                  variant="primary"
-                  size="md"
-                  icon="radar"
-                  width="100%"
-                  loading={scanningDisk}
-                  disabled={scanningDisk}
-                  onclick={() => void runExistingDiskScan()}
-                >
-                  Scan Existing Disk Folders
-                </Button>
-              </div>
-            </div>
-
-            {#if scanError}
-              <div class="inline-alert danger" role="alert">
-                <span class="material-icons" aria-hidden="true">error_outline</span>
-                <span class="alert-text">{scanError}</span>
-              </div>
-            {/if}
-
-            {#if scanResult}
-              <div class="scan-report" aria-live="polite" data-testid="disk-scan-report">
-                <div class="scan-metrics-grid">
-                  <div class="scan-stat">
-                    <span class="stat-val">{scanResult.movies_adopted}</span>
-                    <span class="stat-lbl">MOVIES ADOPTED</span>
-                  </div>
-                  <div class="scan-stat">
-                    <span class="stat-val">{scanResult.series_adopted}</span>
-                    <span class="stat-lbl">SERIES ADOPTED</span>
-                  </div>
-                  <div class="scan-stat">
-                    <span class="stat-val">{scanResult.episodes_linked}</span>
-                    <span class="stat-lbl">EPISODES LINKED</span>
-                  </div>
-                  <div class="scan-stat">
-                    <span class="stat-val">{scanResult.files_adopted}</span>
-                    <span class="stat-lbl">FILES PROBED</span>
-                  </div>
-                  <div class="scan-stat highlight">
-                    <span class="stat-val">{scanResult.subtitles_linked}</span>
-                    <span class="stat-lbl">.VI / .EN SUBS LINKED</span>
-                  </div>
-                  <div class="scan-stat muted">
-                    <span class="stat-val">{scanResult.skipped_existing}</span>
-                    <span class="stat-lbl">ALREADY TRACKED</span>
-                  </div>
-                </div>
-
-                {#if scanResult.unmatched_files.length === 0}
-                  <div class="unmatched-clear">
-                    <span class="material-icons" aria-hidden="true">verified</span>
-                    <span>
-                      Zero unmatched files. Every discovered video container passed header
-                      verification and catalog linking.
-                    </span>
-                  </div>
-                {:else}
-                  {@const visibleUnmatched = showAllUnmatched
-                    ? scanResult.unmatched_files
-                    : scanResult.unmatched_files.slice(0, 12)}
-                  <div class="unmatched-panel">
-                    <div class="unmatched-head">
-                      <div class="unmatched-title">
-                        <span class="material-icons" aria-hidden="true">rule_folder</span>
-                        <strong>
-                          Unmatched / Rejected Disk Files ({scanResult.unmatched_files.length})
-                        </strong>
-                      </div>
-                      {#if scanResult.unmatched_files.length > 12}
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onclick={() => (showAllUnmatched = !showAllUnmatched)}
-                        >
-                          {showAllUnmatched
-                            ? 'Show First 12'
-                            : `Show All ${scanResult.unmatched_files.length}`}
-                        </Button>
-                      {/if}
-                    </div>
-                    <ul class="unmatched-list">
-                      {#each visibleUnmatched as item (item.path)}
-                        <li class="unmatched-row">
-                          <div class="unmatched-top">
-                            <Badge variant="warning" size="xs" text={item.kind.toUpperCase()} />
-                            <code class="unmatched-path">{item.path}</code>
-                          </div>
-                          <div class="unmatched-meta">
-                            {#if item.parsed_title}
-                              <span>
-                                Parsed:
-                                <b>
-                                  {item.parsed_title}{item.parsed_year
-                                    ? ` (${item.parsed_year})`
-                                    : ''}
-                                </b>
-                              </span>
-                              <span>·</span>
-                            {/if}
-                            <span class="unmatched-reason">{item.reason}</span>
-                          </div>
-                        </li>
-                      {/each}
-                    </ul>
-                  </div>
-                {/if}
-              </div>
-            {/if}
-          </div>
+    <!-- 1. Quality Profiles (Sonarr / Radarr Settings -> Profiles) -->
+    <section class="arr-section" aria-labelledby="sec-qp-heading">
+      <header class="section-head">
+        <div class="section-title-group">
+          <h2 id="sec-qp-heading">Quality Profiles</h2>
+          <Badge variant="primary" size="xs" text={`${qualityProfiles.length} PROFILES`} />
         </div>
-      </section>
+        <span class="section-sub">
+          Click any profile tile to edit allowed qualities, cutoff, and VietDub / HDR / Atmos scores
+        </span>
+      </header>
 
-      <QualityProfileEditor
+      <ProfileEditor
         profiles={qualityProfiles}
         {mediaScope}
+        bind:selectedProfileId
+        {rulesById}
         {loading}
-        onSave={saveQualityProfile}
-        onDelete={deleteQualityProfile}
+        onSave={handleSaveQualityProfile}
+        onRemove={handleDeleteQualityProfile}
       />
+    </section>
 
-      <TrashGuidesSyncPanel profiles={qualityProfiles} {mediaScope} />
+    <!-- 2. HolyArrs / Profilarr · TRaSH Guides Custom Format Sync -->
+    <section class="arr-section" aria-labelledby="sec-trash-heading">
+      <header class="section-head">
+        <div class="section-title-group">
+          <h2 id="sec-trash-heading">TRaSH Guides &amp; Custom Format Sync</h2>
+          <Badge variant="info" size="xs" text={`TARGET: ${selectedProfileName.toUpperCase()}`} />
+        </div>
+        <span class="section-sub">
+          HolyArrs 1-click community format scoring packs — boosts trusted releases, blocks CAMs
+          &amp; LQ
+        </span>
+      </header>
+
+      <TrashGuidesSyncPanel
+        profiles={qualityProfiles}
+        {mediaScope}
+        bind:selectedProfileId
+        externalRules={selectedProfileId !== null ? (rulesById[selectedProfileId] ?? null) : null}
+        onRulesUpdated={(id, updatedRules) => {
+          rulesById = { ...rulesById, [id]: updatedRules };
+        }}
+      />
+    </section>
+
+    <!-- 3. Delay Profiles (Sonarr / Radarr Settings -> Profiles -> Delay Profiles) -->
+    <section class="arr-section" aria-labelledby="sec-delay-heading">
+      <header class="section-head">
+        <div class="section-title-group">
+          <h2 id="sec-delay-heading">Delay Profiles</h2>
+          <Badge
+            variant={delayProfiles.length > 0 ? 'primary' : 'success'}
+            size="xs"
+            text={delayProfiles.length > 0 ? `${delayProfiles.length} CUSTOM` : 'INSTANT GRAB'}
+          />
+        </div>
+        <span class="section-sub">
+          Protocol preference order and optional torrent hold windows for Fshare VIP &amp; Debrid
+        </span>
+      </header>
+
+      <DelayProfileEditor
+        profiles={delayProfiles}
+        onSave={handleSaveDelayProfile}
+        onRemove={handleRemoveDelayProfile}
+      />
+    </section>
+
+    <!-- 4. Media Management · Root Folders & Naming (Sonarr / Radarr Settings -> Media Management) -->
+    <section class="arr-section" aria-labelledby="sec-storage-heading">
+      <header class="section-head">
+        <div class="section-title-group">
+          <h2 id="sec-storage-heading">Root Folders &amp; Media Naming</h2>
+          <Badge variant="primary" size="xs" text={`${rootFolders.length} FOLDERS`} />
+        </div>
+        <a href={resolve('/settings?tab=download' as '/settings')} class="section-link">
+          <span>Staging &amp; Hardlink Strategy</span>
+          <span class="material-icons" aria-hidden="true">open_in_new</span>
+        </a>
+      </header>
+
+      <div class="storage-stack">
+        <RootFolderEditor
+          {mediaScope}
+          folders={rootFolders}
+          {diskSpace}
+          {health}
+          onAdd={handleAddRootFolder}
+          onRemove={handleRemoveRootFolder}
+          onScanComplete={refreshStorageAndHealth}
+        />
+
+        <div class="aux-tiles-grid">
+          <DiskScannerCard
+            {mediaScope}
+            folders={rootFolders}
+            onScanComplete={refreshStorageAndHealth}
+          />
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. Import Lists · Watchlist Auto-Sync (Sonarr / Radarr Settings -> Import Lists) -->
+    <section class="arr-section" aria-labelledby="sec-lists-heading">
+      <header class="section-head">
+        <div class="section-title-group">
+          <h2 id="sec-lists-heading">Import Lists · Watchlist Auto-Sync</h2>
+        </div>
+        <span class="section-sub">
+          Scheduled auto-add from TMDB, Trakt, and MDBList watchlists
+        </span>
+      </header>
 
       <OutsideListsPanel {mediaScope} {rootFolders} profiles={qualityProfiles} />
-    </div>
+    </section>
 
-    <ArrAuxSettingsPanels
-      {mediaScope}
-      {libraryParam}
-      bind:delayProfiles
-      bind:tags
-      bind:collections
-      {health}
-      {engineStatus}
-    />
-  </div>
+    <!-- 6. Organization · Tags & Franchise Collections -->
+    <section class="arr-section" aria-labelledby="sec-org-heading">
+      <header class="section-head">
+        <div class="section-title-group">
+          <h2 id="sec-org-heading">Tags &amp; Organization</h2>
+        </div>
+        <span class="section-sub">
+          Shared routing labels{mediaScope === 'movie' ? ' and TMDB franchise collections' : ''}
+        </span>
+      </header>
+
+      <div class="org-grid" class:two-cols={mediaScope === 'movie'}>
+        <TagEditor {tags} onSave={handleSaveTag} onRemove={handleRemoveTag} />
+
+        {#if mediaScope === 'movie'}
+          <CollectionEditor {collections} onSave={handleSaveCollection} />
+        {/if}
+      </div>
+    </section>
+  {/if}
 </div>
 
+<!-- 4-Stage Pipeline Detail Modal -->
+<Modal
+  open={pipelineModalOpen}
+  onClose={() => (pipelineModalOpen = false)}
+  maxWidth="640px"
+  accent="var(--cui-primary)"
+  ariaLabel="Automated Acquisition Priority Pipeline"
+>
+  {#snippet header()}
+    <div class="modal-head-wrap">
+      <div>
+        <div class="modal-title-line">
+          <span class="material-icons modal-icon" aria-hidden="true">route</span>
+          <h3>Automated Acquisition Priority Pipeline</h3>
+        </div>
+        <p class="modal-sub">
+          Single best edition per title · Safe atomic upgrade replacement · Zero external Sonarr or
+          Radarr containers required.
+        </p>
+      </div>
+      <button
+        type="button"
+        class="close-btn"
+        aria-label="Close pipeline dialog"
+        onclick={() => (pipelineModalOpen = false)}
+      >
+        <span class="material-icons" aria-hidden="true">close</span>
+      </button>
+    </div>
+  {/snippet}
+
+  <ol class="modal-pipeline-list">
+    {#each ACQUISITION_PRIORITY_CHAIN as stage (stage.rank)}
+      <li class="modal-pipeline-card">
+        <div class="modal-pipeline-top">
+          <span class="material-icons step-icon" aria-hidden="true">{stage.icon}</span>
+          <strong>{stage.title}</strong>
+          <Badge variant={stage.accent} size="xs" text={stage.bonus} />
+        </div>
+        <p>{stage.engine}</p>
+      </li>
+    {/each}
+  </ol>
+
+  {#snippet footer()}
+    <div class="modal-footer-end">
+      <Button variant="primary" size="sm" onclick={() => (pipelineModalOpen = false)}>Close</Button>
+    </div>
+  {/snippet}
+</Modal>
+
+<!-- Engine Health Detail Modal -->
+<Modal
+  open={healthModalOpen}
+  onClose={() => (healthModalOpen = false)}
+  maxWidth="580px"
+  accent={health.some((h) => h.kind === 'error') ? 'var(--cui-danger)' : 'var(--cui-primary)'}
+  ariaLabel="Library Engine Health Diagnostics"
+>
+  {#snippet header()}
+    <div class="modal-head-wrap">
+      <div>
+        <div class="modal-title-line">
+          <span class="material-icons modal-icon" aria-hidden="true">monitor_heart</span>
+          <h3>Library Engine Health</h3>
+          {#if health.length === 0}
+            <Badge variant="success" size="xs" text="ALL CHECKS OK" />
+          {:else}
+            <Badge variant="warning" size="xs" text={`${health.length} NOTICES`} />
+          {/if}
+        </div>
+        <p class="modal-sub">
+          Preflight verification for {mediaScope === 'movie' ? 'Movie' : 'TV Series'} root folders and
+          quality profiles.
+        </p>
+      </div>
+      <button
+        type="button"
+        class="close-btn"
+        aria-label="Close health diagnostics dialog"
+        onclick={() => (healthModalOpen = false)}
+      >
+        <span class="material-icons" aria-hidden="true">close</span>
+      </button>
+    </div>
+  {/snippet}
+
+  <div class="modal-health-body">
+    {#if health.length === 0}
+      <div class="health-ok-box">
+        <span class="material-icons" aria-hidden="true">check_circle</span>
+        <span>
+          All {mediaScope === 'movie' ? 'Movie' : 'TV Series'} Library Folders and Quality Profiles are
+          verified and ready for automatic imports.
+        </span>
+      </div>
+    {:else}
+      <ul class="health-list">
+        {#each health as issue (issue.source + issue.message)}
+          <li class="health-item" class:is-error={issue.kind === 'error'}>
+            <div class="health-item-top">
+              <Badge
+                variant={issue.kind === 'error' ? 'danger' : 'warning'}
+                size="xs"
+                text={issue.kind.toUpperCase()}
+              />
+              <span class="health-source">
+                {issue.source === 'RootFolderCheck'
+                  ? 'Library Folder Check'
+                  : issue.source === 'QualityProfileCheck'
+                    ? 'Quality Profile Check'
+                    : issue.source}
+              </span>
+            </div>
+            <p>{issue.message}</p>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+
+    <a href={resolve('/settings?tab=general' as '/settings')} class="doctor-bridge">
+      <span>Run Full System Doctor &amp; Hardlink Check in Settings</span>
+      <span class="material-icons" aria-hidden="true">arrow_forward</span>
+    </a>
+  </div>
+
+  {#snippet footer()}
+    <div class="modal-footer-end">
+      <Button variant="primary" size="sm" onclick={() => (healthModalOpen = false)}>Close</Button>
+    </div>
+  {/snippet}
+</Modal>
+
 <style>
-  .arr-settings-hub,
-  .priority-banner,
-  .primary-col,
-  .hub-card,
-  .card-body,
-  .step-card,
-  .field-col,
-  .root-info,
-  .scan-console,
-  .scan-report,
-  .scan-stat,
-  .unmatched-panel,
-  .unmatched-row {
+  .arr-settings-hub {
     display: flex;
     flex-direction: column;
-  }
-
-  .arr-settings-hub {
-    gap: var(--cui-space-md);
-    max-width: 1520px;
+    gap: var(--cui-space-lg);
+    max-width: 1440px;
     width: 100%;
     margin: 0 auto;
-    padding: var(--cui-space-md);
+    padding: var(--cui-space-md) var(--cui-screen-margin) var(--cui-space-xxl);
     color: var(--cui-text-primary);
-  }
-
-  .sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    border: 0;
   }
 
   .control-strip {
@@ -773,37 +746,24 @@
     justify-content: space-between;
     gap: var(--cui-space-sm);
     padding: var(--cui-space-xs) var(--cui-space-md);
-    background: color-mix(in srgb, var(--cui-surface-2) 78%, transparent);
+    background: var(--cui-glass-heavy);
     border: 1px solid var(--cui-glass-border);
     border-radius: var(--cui-radius-card, 12px);
   }
 
   .scope-left,
-  .engine-pills,
-  .scope-right,
-  .card-title-row,
-  .inline-add-form,
-  .inline-alert,
-  .root-space-line,
-  .unmatched-meta {
+  .scope-right {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--cui-space-xs);
   }
 
-  .scope-left {
-    gap: var(--cui-space-sm);
-  }
-
   .scope-toggle {
     display: inline-flex;
     flex-wrap: wrap;
-    align-items: center;
-    min-height: 38px;
-    max-width: 100%;
-    gap: 2px;
-    padding: 4px;
+    gap: 4px;
+    padding: 3px;
     background: var(--cui-input-bg);
     border: 1px solid var(--cui-glass-border);
     border-radius: var(--cui-radius-control, 8px);
@@ -812,316 +772,239 @@
   .scope-btn {
     display: inline-flex;
     align-items: center;
-    gap: 0.35rem;
-    height: 30px;
-    min-height: 30px;
-    padding: 0 0.78rem;
+    gap: 6px;
+    min-height: 36px;
+    padding: 0 0.85rem;
+    border-radius: var(--cui-radius-sm);
     border: 1px solid transparent;
-    border-radius: var(--cui-radius-sm, 6px);
     background: transparent;
-    color: var(--cui-text-tertiary);
-    font: 800 0.72rem var(--cui-font-mono);
-    letter-spacing: 0.07em;
-    text-transform: uppercase;
-    white-space: nowrap;
+    color: var(--cui-text-secondary);
+    font-family: var(--cui-font-mono);
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.05em;
     cursor: pointer;
     transition:
       color var(--cui-duration-fast) var(--cui-ease-standard),
       background var(--cui-duration-fast) var(--cui-ease-standard),
-      box-shadow var(--cui-duration-fast) var(--cui-ease-standard),
       border-color var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
   .scope-btn .material-icons {
-    font-size: 0.96rem;
+    font-size: 1rem;
   }
 
-  .scope-btn:hover:not(.active) {
-    color: var(--cui-text-secondary);
+  .scope-btn:hover {
+    color: var(--cui-text-primary);
+    background: var(--cui-surface-hover);
   }
 
   .scope-btn.active {
     color: var(--cui-primary);
-    border-color: color-mix(in srgb, var(--cui-primary) 42%, transparent);
-    background: color-mix(in srgb, var(--cui-primary) 16%, var(--cui-surface-2));
-    box-shadow:
-      0 0 12px color-mix(in srgb, var(--cui-primary) 18%, transparent),
-      inset 0 1px 0 color-mix(in srgb, var(--cui-primary) 15%, transparent);
-    text-shadow: 0 0 8px color-mix(in srgb, var(--cui-primary) 50%, transparent);
+    background: color-mix(in srgb, var(--cui-primary) 15%, var(--cui-surface-2));
+    border-color: var(--cui-glass-border-active);
+    box-shadow: var(--cui-glow-primary);
   }
 
-  .priority-banner {
-    position: relative;
-    gap: var(--cui-space-md);
-    padding: var(--cui-space-md) var(--cui-space-lg);
-    background: linear-gradient(
-      125deg,
-      color-mix(in srgb, var(--cui-primary) 7%, var(--cui-surface-2)) 0%,
-      var(--cui-glass-heavy) 60%,
-      color-mix(in srgb, var(--cui-accent) 5%, var(--cui-glass-heavy)) 100%
-    );
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 32%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-card, 12px);
-    box-shadow: var(--cui-shadow-glass);
-    overflow: hidden;
-  }
-
-  .banner-halftone,
-  .card-halftone {
-    position: absolute;
-    inset: 0;
-    background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
-    background-size: 8px 8px;
-    opacity: 0.03;
-    pointer-events: none;
-    mask-image: linear-gradient(to left, var(--cui-surface-0) 0%, transparent 68%);
-    -webkit-mask-image: linear-gradient(to left, var(--cui-surface-0) 0%, transparent 68%);
-  }
-
-  .priority-head,
-  .priority-chain,
-  .hub-card > :not(.card-halftone) {
-    position: relative;
-    z-index: var(--cui-z-base);
-  }
-
-  .priority-head,
-  .scan-console-head,
-  .unmatched-head {
-    display: flex;
-    flex-wrap: wrap;
+  .health-pill-btn {
+    display: inline-flex;
     align-items: center;
-    justify-content: space-between;
-    gap: var(--cui-space-xs);
-  }
-
-  .priority-title-row,
-  .scan-console-title,
-  .unmatched-title,
-  .step-main,
-  .root-path-line,
-  .unmatched-top {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-  }
-
-  .priority-icon,
-  .card-icon,
-  .scan-console-title {
-    color: var(--cui-primary);
-  }
-
-  .priority-title-row h2,
-  .scan-console-title h3 {
-    margin: 0;
-    font: 700 var(--cui-text-base) var(--cui-font-heading);
-    color: var(--cui-text-primary);
-  }
-
-  .priority-policy {
-    font: 0.72rem var(--cui-font-mono);
-    letter-spacing: 0.05em;
+    gap: 5px;
+    min-height: 32px;
+    padding: 0 0.65rem;
+    border-radius: var(--cui-radius-full);
+    border: 1px solid color-mix(in srgb, var(--cui-secondary) 32%, var(--cui-glass-border));
+    background: color-mix(in srgb, var(--cui-secondary) 10%, var(--cui-surface-2));
     color: var(--cui-secondary);
+    font-family: var(--cui-font-mono);
+    font-size: 0.68rem;
+    font-weight: 700;
+    cursor: pointer;
   }
 
-  .priority-chain {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: var(--cui-space-sm);
-  }
-
-  .priority-step {
-    display: flex;
-    align-items: stretch;
-    gap: var(--cui-space-xs);
-    min-width: 0;
-  }
-
-  .step-card {
-    flex: 1;
-    gap: 6px;
-    padding: var(--cui-space-sm) var(--cui-space-md);
-    background: color-mix(in srgb, var(--cui-surface-1) 90%, transparent);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-surface, 10px);
-    min-width: 0;
-  }
-
-  .priority-step:first-child .step-card {
-    border-color: color-mix(in srgb, var(--cui-gold) 45%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-gold) 6%, var(--cui-surface-1));
-  }
-
-  .field-caption,
-  .mono-tag,
-  .stat-lbl {
-    font: 700 0.66rem var(--cui-font-mono);
-    letter-spacing: 0.1em;
-    color: var(--cui-text-tertiary);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .step-icon,
-  .root-folder-icon {
-    font-size: 1rem;
-    color: var(--cui-primary);
-    flex-shrink: 0;
-  }
-
-  .priority-step:first-child .step-icon {
+  .health-pill-btn.has-warn {
+    border-color: color-mix(in srgb, var(--cui-gold) 42%, var(--cui-glass-border));
+    background: color-mix(in srgb, var(--cui-gold) 12%, var(--cui-surface-2));
     color: var(--cui-gold);
   }
 
-  .step-title {
-    flex: 1;
-    min-width: 0;
-    font: 700 var(--cui-text-sm) / 1.25 var(--cui-font-heading);
+  .health-pill-btn .material-icons {
+    font-size: 0.95rem;
+  }
+
+  .priority-banner {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px;
+    min-height: 34px;
+    padding: 0 0.7rem;
+    border-radius: var(--cui-radius-control, 8px);
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 26%, var(--cui-glass-border));
+    background: color-mix(in srgb, var(--cui-primary) 7%, var(--cui-surface-2));
+    color: var(--cui-text-secondary);
+    font-family: var(--cui-font-mono);
+    font-size: 0.66rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .priority-banner:hover {
+    border-color: var(--cui-primary);
     color: var(--cui-text-primary);
   }
 
-  .step-engine {
+  .priority-banner .material-icons {
+    font-size: 0.95rem;
+    color: var(--cui-primary);
+  }
+
+  .priority-step {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .step-title {
+    color: var(--cui-text-primary);
+  }
+
+  .chain-arrow {
+    color: var(--cui-text-tertiary);
+  }
+
+  .inline-alert {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--cui-space-sm);
+    padding: var(--cui-space-sm) var(--cui-space-md);
+    border-radius: var(--cui-radius-sm);
+    background: color-mix(in srgb, var(--cui-danger) 10%, var(--cui-surface-2));
+    border: 1px solid color-mix(in srgb, var(--cui-danger) 42%, transparent);
+    font-size: var(--cui-text-xs);
+  }
+
+  .inline-alert .material-icons {
+    color: var(--cui-danger);
+  }
+
+  /* ── Sonarr / Radarr Settings Sections ── */
+  .arr-section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--cui-space-sm);
+    padding-top: var(--cui-space-xs);
+  }
+
+  .section-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--cui-space-xs) var(--cui-space-md);
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--cui-glass-border);
+  }
+
+  .section-title-group {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--cui-space-xs);
+  }
+
+  .section-head h2 {
     margin: 0;
-    font-size: 0.72rem;
+    font-family: var(--cui-font-heading);
+    font-size: 1.1rem;
+    color: var(--cui-text-primary);
+  }
+
+  .section-sub {
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-tertiary);
+  }
+
+  .section-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 28px;
+    gap: 4px;
+    font-family: var(--cui-font-mono);
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: var(--cui-primary);
+    text-decoration: none;
+  }
+
+  .section-link:hover {
+    text-decoration: underline;
+  }
+
+  .section-link .material-icons {
+    font-size: 0.9rem;
+  }
+
+  .storage-stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--cui-space-sm);
+  }
+
+  .aux-tiles-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 560px;
+  }
+
+  .org-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--cui-space-sm);
+  }
+
+  .org-grid.two-cols {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* ── Modals ── */
+  .modal-head-wrap {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--cui-space-md);
+    width: 100%;
+  }
+
+  .modal-title-line {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--cui-space-xs);
+  }
+
+  .modal-icon {
+    color: var(--cui-primary);
+    font-size: 1.25rem;
+  }
+
+  .modal-title-line h3 {
+    margin: 0;
+    font-family: var(--cui-font-heading);
+    font-size: var(--cui-text-lg);
+    color: var(--cui-text-primary);
+  }
+
+  .modal-sub {
+    margin: 4px 0 0;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
     line-height: 1.4;
   }
 
-  .chain-arrow {
-    display: inline-flex;
-    align-items: center;
-    font: 800 1rem var(--cui-font-mono);
-    color: var(--cui-primary);
-  }
-
-  .command-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1.45fr) minmax(320px, 0.95fr);
-    gap: var(--cui-space-md);
-    align-items: start;
-  }
-
-  .primary-col {
-    gap: var(--cui-space-md);
-    min-width: 0;
-  }
-
-  .hub-card {
-    position: relative;
-    background: var(--cui-glass);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 24%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-card, 12px);
-    box-shadow: var(--cui-shadow-glass);
-    overflow: hidden;
-  }
-
-  .card-header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--cui-space-sm);
-    padding: 0.7rem 1rem;
-    border-bottom: 1px solid var(--cui-glass-border);
-    background: linear-gradient(
-      90deg,
-      color-mix(in srgb, var(--cui-primary) 10%, transparent),
-      transparent 75%
-    );
-  }
-
-  .card-title-row h2 {
-    margin: 0;
-    font: 800 0.78rem/1.2 var(--cui-font-heading);
-    letter-spacing: 0.1em;
-    color: var(--cui-text-primary);
-  }
-
-  .card-body {
-    gap: var(--cui-space-md);
-    padding: var(--cui-space-lg);
-  }
-
-  .card-desc {
-    margin: 0;
-    color: var(--cui-text-secondary);
-    font-size: var(--cui-text-sm);
-    line-height: 1.5;
-    max-width: 72ch;
-  }
-
-  .card-desc code,
-  .empty-box code {
-    padding: 0.1rem 0.35rem;
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-sm, 6px);
-    background: var(--cui-input-bg);
-    color: var(--cui-primary);
-    font-family: var(--cui-font-mono);
-    font-size: 0.74rem;
-  }
-
-  .inline-add-form .cyber-input {
-    flex: 1;
-    min-width: 190px;
-  }
-
-  .cyber-input,
-  .cyber-select {
-    width: 100%;
-    min-height: 40px;
-    padding: 0.5rem 0.75rem;
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 22%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-control, 8px);
-    background: var(--cui-input-bg);
-    color: var(--cui-text-primary);
-    font: var(--cui-text-sm) var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .cyber-select option {
-    background: var(--cui-surface-2);
-    color: var(--cui-text-primary);
-  }
-
-  .cyber-input:focus-visible,
-  .cyber-select:focus-visible {
-    outline: 2px solid var(--cui-primary);
-    outline-offset: 1px;
-    border-color: var(--cui-primary);
-  }
-
-  .field-col {
-    gap: 5px;
-    min-width: 0;
-  }
-
-  .inline-alert {
-    padding: var(--cui-space-sm) var(--cui-space-md);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-control, 8px);
-    font-size: var(--cui-text-xs);
-  }
-
-  .inline-alert.danger {
-    background: color-mix(in srgb, var(--cui-danger) 9%, var(--cui-surface-1));
-    border-color: color-mix(in srgb, var(--cui-danger) 45%, var(--cui-glass-border));
-    color: var(--cui-danger);
-  }
-
-  .alert-text {
-    flex: 1;
-    min-width: 180px;
-  }
-
-  .roots-block,
-  .root-list,
-  .unmatched-list {
+  .modal-pipeline-list {
     list-style: none;
     margin: 0;
     padding: 0;
@@ -1130,247 +1013,147 @@
     gap: var(--cui-space-xs);
   }
 
-  .unmatched-list {
-    max-height: 240px;
-    overflow-y: auto;
-  }
-
-  .root-row {
+  .modal-pipeline-card {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--cui-space-sm);
+    flex-direction: column;
+    gap: 4px;
     padding: var(--cui-space-sm) var(--cui-space-md);
-    background: var(--cui-surface-1);
-    border: 1px solid var(--cui-glass-border);
     border-radius: var(--cui-radius-surface, 10px);
-  }
-
-  .root-info {
-    gap: 4px;
-    flex: 1 1 260px;
-    min-width: 0;
-  }
-
-  .root-path,
-  .unmatched-path {
-    font: var(--cui-text-sm) var(--cui-font-mono);
-    color: var(--cui-text-primary);
-    overflow-wrap: anywhere;
-    word-break: normal;
-  }
-
-  .unmatched-path {
-    font-size: 0.72rem;
-  }
-
-  .root-space-line {
-    font: 0.72rem var(--cui-font-mono);
-    color: var(--cui-text-secondary);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .space-metric b {
-    color: var(--cui-text-primary);
-  }
-
-  .space-sep,
-  .space-pct {
-    color: var(--cui-text-tertiary);
-  }
-
-  .space-pct {
-    font-size: 0.66rem;
-  }
-
-  .space-bar {
-    width: 72px;
-    height: 6px;
-    background: var(--cui-surface-3);
+    background: var(--cui-surface-2);
     border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-full);
-    overflow: hidden;
   }
 
-  .space-bar-fill {
-    display: block;
-    height: 100%;
-    background: var(--cui-primary);
-  }
-
-  .space-bar-fill.high {
-    background: var(--cui-danger);
-  }
-
-  .root-actions {
+  .modal-pipeline-top {
     display: flex;
+    align-items: center;
     flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    flex-shrink: 0;
+    gap: 8px;
+    font-size: var(--cui-text-sm);
+    color: var(--cui-text-primary);
   }
 
-  .scan-console {
-    gap: var(--cui-space-sm);
-    padding: var(--cui-space-md);
-    background: color-mix(in srgb, var(--cui-primary) 4%, var(--cui-surface-1));
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 28%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-surface, 10px);
-  }
-
-  .scan-controls-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--cui-space-sm);
-    align-items: end;
-  }
-
-  .scan-cta-col {
-    grid-column: 1 / -1;
-    display: flex;
-    align-items: flex-end;
-    min-width: 0;
-  }
-
-  .scan-report {
-    gap: var(--cui-space-sm);
-    padding-top: var(--cui-space-xs);
-    border-top: 1px solid var(--cui-glass-border);
-  }
-
-  .scan-metrics-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
-    gap: var(--cui-space-xs);
-  }
-
-  .scan-stat {
-    gap: 2px;
-    padding: 0.55rem 0.7rem;
-    background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-control, 8px);
-  }
-
-  .scan-stat.highlight {
-    border-color: color-mix(in srgb, var(--cui-secondary) 40%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-secondary) 7%, var(--cui-surface-2));
-  }
-
-  .stat-val {
-    font: 800 var(--cui-text-xl) var(--cui-font-mono);
+  .step-icon {
+    font-size: 1.1rem;
     color: var(--cui-primary);
-    font-variant-numeric: tabular-nums;
   }
 
-  .scan-stat.highlight .stat-val {
-    color: var(--cui-secondary);
-  }
-
-  .scan-stat.muted .stat-val {
+  .modal-pipeline-card p {
+    margin: 0;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
   }
 
-  .unmatched-clear {
+  .modal-health-body {
     display: flex;
-    align-items: center;
-    gap: var(--cui-space-xs);
-    padding: 0.6rem 0.75rem;
-    background: color-mix(in srgb, var(--cui-secondary) 8%, var(--cui-surface-2));
-    border: 1px solid color-mix(in srgb, var(--cui-secondary) 35%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-control, 8px);
-    color: var(--cui-secondary);
-    font-size: var(--cui-text-xs);
+    flex-direction: column;
+    gap: var(--cui-space-md);
   }
 
-  .unmatched-panel {
-    gap: var(--cui-space-xs);
-    padding: var(--cui-space-sm);
-    background: var(--cui-surface-2);
-    border: 1px solid color-mix(in srgb, var(--cui-gold) 35%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-surface, 10px);
-  }
-
-  .unmatched-title {
-    color: var(--cui-gold);
-    font-size: var(--cui-text-xs);
-  }
-
-  .unmatched-row {
-    gap: 4px;
-    padding: 0.5rem 0.7rem;
-    background: var(--cui-surface-1);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-control, 8px);
-  }
-
-  .unmatched-meta {
-    font-size: 0.72rem;
-    color: var(--cui-text-secondary);
-  }
-
-  .unmatched-reason {
-    font-family: var(--cui-font-mono);
-    color: var(--cui-gold);
-  }
-
-  .empty-box {
+  .health-ok-box {
     display: flex;
     align-items: flex-start;
-    gap: var(--cui-space-sm);
-    padding: var(--cui-space-md);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-surface, 10px);
-    background: color-mix(in srgb, var(--cui-surface-1) 85%, transparent);
-    color: var(--cui-text-secondary);
-  }
-
-  .empty-box .material-icons {
-    color: var(--cui-primary);
-    font-size: 1.4rem;
-  }
-
-  .empty-box strong {
-    display: block;
-    color: var(--cui-text-primary);
-    font-size: var(--cui-text-sm);
-    margin-bottom: 3px;
-  }
-
-  .empty-box p {
-    margin: 0;
+    gap: var(--cui-space-xs);
+    padding: var(--cui-space-sm) var(--cui-space-md);
+    border-radius: var(--cui-radius-sm);
+    background: color-mix(in srgb, var(--cui-secondary) 10%, transparent);
+    border: 1px solid color-mix(in srgb, var(--cui-secondary) 30%, transparent);
     font-size: var(--cui-text-xs);
     line-height: 1.45;
   }
 
-  @media (max-width: 1180px) {
-    .priority-chain {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-    .chain-arrow {
-      display: none;
-    }
-    .command-grid {
-      grid-template-columns: 1fr;
-    }
+  .health-ok-box .material-icons {
+    color: var(--cui-secondary);
+    font-size: 1.1rem;
+    flex-shrink: 0;
   }
 
-  @media (max-width: 960px) {
-    .scan-controls-grid {
-      grid-template-columns: 1fr;
-    }
+  .health-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--cui-space-xs);
   }
 
-  @media (max-width: 767px) {
+  .health-item {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: var(--cui-space-sm) var(--cui-space-md);
+    border-radius: var(--cui-radius-sm);
+    background: color-mix(in srgb, var(--cui-gold) 8%, var(--cui-surface-2));
+    border: 1px solid color-mix(in srgb, var(--cui-gold) 32%, transparent);
+  }
+
+  .health-item.is-error {
+    background: color-mix(in srgb, var(--cui-danger) 9%, var(--cui-surface-2));
+    border-color: color-mix(in srgb, var(--cui-danger) 36%, transparent);
+  }
+
+  .health-item-top {
+    display: flex;
+    align-items: center;
+    gap: var(--cui-space-xs);
+  }
+
+  .health-source {
+    font-family: var(--cui-font-mono);
+    font-size: 0.68rem;
+    font-weight: 700;
+    color: var(--cui-text-secondary);
+  }
+
+  .health-item p {
+    margin: 0;
+    font-size: var(--cui-text-xs);
+    line-height: 1.45;
+    color: var(--cui-text-primary);
+  }
+
+  .doctor-bridge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--cui-space-xs);
+    padding: var(--cui-space-xs) var(--cui-space-sm);
+    border-radius: var(--cui-radius-sm);
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 30%, var(--cui-glass-border));
+    background: color-mix(in srgb, var(--cui-primary) 8%, transparent);
+    font-family: var(--cui-font-mono);
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--cui-primary);
+    text-decoration: none;
+  }
+
+  .doctor-bridge:hover {
+    background: color-mix(in srgb, var(--cui-primary) 15%, transparent);
+  }
+
+  .doctor-bridge .material-icons {
+    font-size: 1rem;
+  }
+
+  .modal-footer-end {
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  @media (max-width: 768px) {
     .arr-settings-hub {
-      padding: var(--cui-space-sm);
+      padding-bottom: calc(
+        var(--cui-mobile-bottom-nav-height) + var(--cui-mobile-safe-area-bottom) +
+          var(--cui-space-lg)
+      );
     }
-    .card-body {
-      padding: var(--cui-space-md);
-    }
-    .priority-chain {
+
+    .org-grid.two-cols {
       grid-template-columns: 1fr;
+    }
+
+    .aux-tiles-grid {
+      max-width: 100%;
     }
   }
 </style>

@@ -2,8 +2,8 @@
 <!-- Lucian UX/UI Prompt #433 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#433 -->
 <script lang="ts">
   import { Button, Modal } from '@media-set/core-ui';
-  import { libraryWrite } from '$lib/stores/library-write.svelte';
   import type { LibraryKindDto } from '$lib/api/generated/LibraryKindDto';
+  import { libraryActions } from './libraryCrud';
 
   /**
    * Props for DeleteDialog component.
@@ -12,6 +12,7 @@
    * @property id - Library ID
    * @property title - Display title
    * @property onClose - Callback when dialog closes
+   * @property onDeleted - Called after the title was removed
    */
   interface Props {
     open: boolean;
@@ -19,9 +20,11 @@
     id: number | bigint;
     title?: string;
     onClose: () => void;
+    onDeleted?: (filesRemoved: number) => void;
   }
 
-  let { open, kind, id, title = '', onClose }: Props = $props();
+  let { open, kind, id, title = '', onClose, onDeleted }: Props = $props();
+  let busy = $state(false);
 
   let deleteFiles = $state(false);
   let addExclusion = $state(false);
@@ -88,17 +91,27 @@
   }
 
   async function handleDelete() {
-    if (!isNameConfirmed || libraryWrite.busy) return;
-    const result = await libraryWrite.deleteTitle(kind, id, deleteFiles, addExclusion);
-    if (result) onClose();
+    if (!isNameConfirmed || busy) return;
+    busy = true;
+    const result = await libraryActions.remove(kind, Number(id), title, deleteFiles, addExclusion);
+    busy = false;
+    if (!result) return;
+    onDeleted?.(result.files_removed ?? 0);
+    onClose();
   }
 </script>
 
-<Modal {open} {onClose} ariaLabel="Delete title" accent="var(--cui-danger)" maxWidth="440px">
+<Modal
+  {open}
+  {onClose}
+  ariaLabel="Remove title from library"
+  accent="var(--cui-danger)"
+  maxWidth="440px"
+>
   {#snippet header()}
     <div class="header-lead">
       <span class="modal-icon material-icons danger" aria-hidden="true">delete_forever</span>
-      <h2 class="modal-title">Delete {kind === 'series' ? 'Series' : 'Movie'}?</h2>
+      <h2 class="modal-title">Remove {kind === 'series' ? 'Series' : 'Movie'} from Library?</h2>
     </div>
     <button type="button" class="close-btn" aria-label="Close" onclick={onClose}>
       <span class="material-icons" aria-hidden="true">close</span>
@@ -109,7 +122,10 @@
     <p class="title-display">{title}</p>
   {/if}
 
-  <p class="muted-text">This will remove the title from your library.</p>
+  <p class="muted-text">
+    Flasharr stops tracking this {kind === 'series' ? 'series' : 'movie'}: no more automatic
+    searches or upgrades. Files on disk are kept unless you choose to delete them.
+  </p>
 
   <label class="u433-row check-row danger">
     <input
@@ -121,7 +137,7 @@
     <span class="u433-cb danger" aria-hidden="true">
       <svg viewBox="0 0 24 24"><path d="m5.5 12.5 4 4 9-9.5" /></svg>
     </span>
-    <span>Also permanently delete files</span>
+    <span>Also delete its files from disk</span>
   </label>
 
   {#if deleteFiles}
@@ -148,7 +164,7 @@
           oninput={handleConfirmInput}
           onanimationend={() => (isShaking = false)}
           onkeydown={(e) => {
-            if (e.key === 'Enter' && isNameConfirmed && !libraryWrite.busy) {
+            if (e.key === 'Enter' && isNameConfirmed && !busy) {
               e.preventDefault();
               void handleDelete();
             }
@@ -167,25 +183,25 @@
     <span class="u433-cb" aria-hidden="true">
       <svg viewBox="0 0 24 24"><path d="m5.5 12.5 4 4 9-9.5" /></svg>
     </span>
-    <span>Add to import list exclusion</span>
+    <span>Don’t add it back from watchlists</span>
   </label>
 
-  <p class="hint">Prevents the title from being re-added automatically.</p>
+  <p class="hint">
+    Adds an import-list exclusion, so a Trakt, TMDB or MDBList sync never re-adds this title.
+  </p>
 
   {#snippet footer()}
     <div class="modal-actions">
-      <Button variant="ghost" size="sm" onclick={onClose} disabled={libraryWrite.busy}>
-        Cancel
-      </Button>
+      <Button variant="ghost" size="sm" onclick={onClose} disabled={busy}>Cancel</Button>
       <Button
         variant="danger"
         size="sm"
         icon="delete_forever"
         onclick={handleDelete}
-        disabled={libraryWrite.busy || !isNameConfirmed}
-        loading={libraryWrite.busy}
+        disabled={busy || !isNameConfirmed}
+        loading={busy}
       >
-        {deleteFiles ? 'Delete Files' : 'Remove from Library'}
+        {deleteFiles ? 'Remove and Delete Files' : 'Remove from Library'}
       </Button>
     </div>
   {/snippet}

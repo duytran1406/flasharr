@@ -14,16 +14,20 @@
     (['torrent', 'torbox'] as const).flatMap((key) => {
       const status = results?.sources?.[key];
       return status && typeof status === 'object' && status.state !== 'ok'
-        ? [`${key === 'torrent' ? 'Prowlarr' : 'TorBox'}: ${status.message || status.state}`]
+        ? [
+            `${key === 'torrent' ? 'Trackers & Indexers' : 'TorBox'}: ${status.message || status.state}`,
+          ]
         : [];
     }),
   );
 </script>
 
 <div class="empty-state" role="status" aria-live="polite">
-  <span class="material-icons">search_off</span>
-  <p>No high-quality matches found.</p>
-  <span class="hint">Try another source tab, broader title, or manual add.</span>
+  <span class="material-icons" aria-hidden="true">search_off</span>
+  <p>No matching releases found yet.</p>
+  <span class="hint"
+    >Try switching source tabs, checking indexer connections in Settings, or pasting a direct link.</span
+  >
   {#if sourceStatuses.length > 0}
     <div class="live-sources" aria-label="Queried search sources">
       {#each sourceStatuses as src (src.source)}

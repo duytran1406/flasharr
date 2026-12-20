@@ -8,10 +8,11 @@
   interface Props {
     steps: SetupStep[];
     currentStep: number;
+    allowJumpAhead?: boolean;
     onStepClick?: (step: number) => void;
   }
 
-  let { steps, currentStep, onStepClick }: Props = $props();
+  let { steps, currentStep, allowJumpAhead = false, onStepClick }: Props = $props();
 
   const progress = $derived(steps.length > 1 ? currentStep / (steps.length - 1) : 0);
 </script>
@@ -20,19 +21,21 @@
 <ol class="progress-tracker" aria-label="Setup progress" style:--p={progress}>
   <li class="progress-line" aria-hidden="true"><i></i></li>
   {#each steps as step, i (step.id)}
+    {@const clickable = allowJumpAhead ? currentStep !== i : currentStep > i}
     <li
       class="step-indicator"
       class:active={currentStep === i}
       class:complete={currentStep > i}
+      class:jumpable={clickable}
       aria-current={currentStep === i ? 'step' : undefined}
     >
       <button
         class="step-dot"
         type="button"
-        tabindex={currentStep > i ? 0 : -1}
-        aria-label={`Step ${i + 1}, ${step.title}${currentStep > i ? ', done. Press to go back' : currentStep === i ? ', current step' : ''}`}
+        tabindex={clickable ? 0 : -1}
+        aria-label={`Step ${i + 1}, ${step.title}${currentStep > i ? ', done. Press to go back' : currentStep === i ? ', current step' : allowJumpAhead ? ', press to jump to step' : ''}`}
         aria-current={currentStep === i ? 'step' : undefined}
-        disabled={currentStep <= i}
+        disabled={!clickable}
         onclick={() => onStepClick?.(i)}
       >
         {#if currentStep > i}
@@ -56,8 +59,9 @@
     position: relative;
     display: flex;
     align-items: flex-start;
-    gap: 1.5rem;
-    margin-bottom: 3rem;
+    gap: 1.15rem;
+    margin: 0 0 2.25rem;
+    padding: 0;
     justify-content: center;
   }
 
@@ -65,15 +69,16 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 0.75rem;
+    gap: 0.6rem;
     text-align: center;
     position: relative;
     list-style: none;
+    min-width: 72px;
   }
 
   .step-dot {
-    width: 48px;
-    height: 48px;
+    width: 44px;
+    height: 44px;
     border-radius: var(--cui-radius-full);
     background: var(--cui-surface-hover);
     border: 2px solid var(--cui-glass-border);
@@ -93,8 +98,11 @@
     font: inherit;
   }
 
-  .step-indicator.complete .step-dot {
+  .step-indicator.jumpable .step-dot {
     cursor: pointer;
+  }
+
+  .step-indicator.complete .step-dot {
     background: color-mix(in srgb, var(--cui-secondary) 12%, var(--cui-surface-1));
     border-color: var(--cui-secondary);
   }
@@ -119,8 +127,8 @@
   }
 
   .step-check {
-    width: 20px;
-    height: 20px;
+    width: 18px;
+    height: 18px;
     fill: none;
     stroke: var(--cui-secondary);
     stroke-width: 3;
@@ -142,7 +150,7 @@
 
   .step-num {
     font-family: var(--cui-font-mono);
-    font-size: 1.05rem;
+    font-size: 0.98rem;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     color: var(--cui-text-tertiary);
@@ -155,13 +163,14 @@
   /* #042: one continuous progress line filling behind the dots */
   .progress-line {
     position: absolute;
-    left: 8%;
-    right: 8%;
-    top: 23px;
+    left: 7%;
+    right: 7%;
+    top: 21px;
     height: 2px;
     background: var(--cui-glass-border);
     border-radius: var(--cui-radius-full);
     z-index: 1;
+    list-style: none;
   }
 
   .progress-line i {
@@ -177,15 +186,15 @@
   .step-meta {
     display: flex;
     flex-direction: column;
-    gap: 0.25rem;
+    gap: 0.2rem;
   }
 
   .step-label {
     font-family: var(--cui-font-mono);
-    font-size: 0.62rem;
+    font-size: 0.6rem;
     font-weight: 700;
     color: var(--cui-text-tertiary);
-    letter-spacing: 0.14em;
+    letter-spacing: 0.13em;
     transition: color var(--cui-duration-base) var(--cui-ease-standard);
   }
 
@@ -194,9 +203,10 @@
   }
 
   .step-title {
-    font-size: 0.85rem;
+    font-size: 0.8rem;
     font-weight: 600;
     color: var(--cui-text-secondary);
+    white-space: nowrap;
     transition: color var(--cui-duration-base) var(--cui-ease-standard);
   }
 
@@ -207,11 +217,14 @@
   @media (max-width: 768px) {
     .progress-tracker {
       flex-wrap: wrap;
-      gap: 1rem;
-      margin-bottom: 2rem;
+      gap: 0.85rem;
+      margin-bottom: 1.5rem;
     }
     .progress-line {
       display: none;
+    }
+    .step-indicator {
+      min-width: 64px;
     }
   }
 

@@ -34,7 +34,7 @@
   }: Props = $props();
 </script>
 
-<main class="main-viewport" {inert}>
+<main id="main-content" class="main-viewport" tabindex="-1" {inert}>
   <!-- Mobile header -->
   <header class="mobile-header">
     <div class="mobile-header-left">
@@ -44,7 +44,7 @@
         aria-label="Open navigation menu"
         title="Menu"
       >
-        <span class="material-icons">menu</span>
+        <span class="material-icons" aria-hidden="true">menu</span>
       </button>
       <img
         src="/images/flasharr_logo.png"
@@ -57,7 +57,7 @@
     </div>
     <div class="mobile-header-right">
       <div class="mobile-stat-pill" title="Current Speed">
-        <span class="material-icons">speed</span>
+        <span class="material-icons" aria-hidden="true">speed</span>
         <span class="mobile-stat-value">{globalSpeed}</span>
       </div>
       <button
@@ -66,7 +66,7 @@
         aria-label="Add Download"
         title="Add Download"
       >
-        <span class="material-icons">add_circle</span>
+        <span class="material-icons" aria-hidden="true">add_circle</span>
       </button>
     </div>
   </header>
@@ -84,6 +84,7 @@
         <div class="add-dl-wrap">
           <Button
             icon="add_circle"
+            aria-label="Add Download"
             onclick={() => ui.openAddDownload()}
             title="Add Download (Ctrl+N)"
           >
@@ -94,12 +95,12 @@
       <div class="status-wrap">
         <StatusChecker />
       </div>
-      <div class="stat-pill" title="Current Speed">
-        <span class="material-icons">speed</span>
+      <div class="stat-pill speed-pill" title="Current Speed">
+        <span class="material-icons" aria-hidden="true">speed</span>
         <span class="stat-value" id="global-speed">{globalSpeed}</span>
       </div>
-      <div class="stat-pill" title="Active Downloads">
-        <span class="material-icons">downloading</span>
+      <div class="stat-pill active-pill" title="Active Downloads">
+        <span class="material-icons" aria-hidden="true">downloading</span>
         <span class="stat-value" id="global-active">{activeCount}</span>
       </div>
     </div>
@@ -124,6 +125,7 @@
   .header-left {
     flex: 1;
     min-width: 0;
+    margin-inline-end: var(--cui-space-sm);
   }
 
   .header-right {
@@ -287,6 +289,25 @@
     flex-direction: column;
   }
 
+  @media (min-width: 1025px) {
+    .view-container[data-view='dashboard'] {
+      overflow: hidden !important;
+    }
+
+    .view-container[data-view='dashboard'] > .transition-wrapper {
+      height: 100%;
+      max-height: 100%;
+      overflow: hidden;
+    }
+  }
+
+  @media (max-width: 1024px) {
+    .view-container[data-view='dashboard'] > .transition-wrapper {
+      height: auto;
+      min-height: 100%;
+    }
+  }
+
   .add-dl-wrap {
     margin-right: var(--cui-space-xs);
     display: flex;
@@ -368,6 +389,10 @@
       padding-bottom: calc(
         var(--cui-mobile-bottom-nav-height) + var(--cui-mobile-safe-area-bottom)
       ) !important;
+      scroll-padding-bottom: calc(
+        var(--cui-mobile-bottom-nav-height) + var(--cui-mobile-safe-area-bottom) +
+          var(--cui-space-md)
+      );
     }
   }
 
@@ -389,9 +414,19 @@
     }
   }
 
+  @media (max-width: 960px) {
+    :global(.desktop-header) {
+      padding-inline: var(--cui-space-md) !important;
+    }
+
+    .active-pill {
+      display: none;
+    }
+  }
+
   @media (max-width: 768px) {
     .add-dl-wrap {
-      margin-right: 1rem;
+      margin-right: 0.5rem;
     }
 
     .dl-btn-text {
