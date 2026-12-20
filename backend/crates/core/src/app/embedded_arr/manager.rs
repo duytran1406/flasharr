@@ -12,6 +12,8 @@ mod commands;
 mod read;
 mod write;
 
+pub use commands::{expected_episode_relative_path, expected_movie_relative_path};
+
 #[cfg(test)]
 mod tests;
 

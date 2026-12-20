@@ -301,6 +301,7 @@ async fn the_first_source_request_does_not_wait_for_metadata() {
     let request = SearchRequest {
         media: movie_intent().media,
         target: Target::Movie,
+        collection: None,
     };
     let started = std::time::Instant::now();
     let (_session, future) = service.start_request(request).await.unwrap();
@@ -334,6 +335,7 @@ async fn a_failed_enrichment_is_not_remembered_and_is_used_once_metadata_recover
     let request = SearchRequest {
         media: movie_intent().media,
         target: Target::Movie,
+        collection: None,
     };
     let (session, future) = service.start_request(request.clone()).await.unwrap();
     future.run().await;
@@ -384,6 +386,7 @@ async fn metadata_is_asked_once_per_search_not_once_per_source() {
     let request = SearchRequest {
         media: movie_intent().media,
         target: Target::Movie,
+        collection: None,
     };
     let (_session, future) = service.start_request(request).await.unwrap();
     future.run().await;

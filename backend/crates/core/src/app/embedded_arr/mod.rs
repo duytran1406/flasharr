@@ -9,7 +9,8 @@ pub mod scheduler;
 pub mod store_port;
 
 pub use manager::{
-    DiskSpaceProbe, EmbeddedAutomationTrigger, EmbeddedLibraryManager, EmbeddedLibraryParts,
+    expected_episode_relative_path, expected_movie_relative_path, DiskSpaceProbe,
+    EmbeddedAutomationTrigger, EmbeddedLibraryManager, EmbeddedLibraryParts,
 };
 pub use scheduler::{
     AcquisitionGrabSubmitter, AutomatedCandidate, AutomatedGrabRequest, AutomatedGrabSubmitter,
@@ -20,9 +21,10 @@ pub use scheduler::{
     SubtitleAndMediaServerHook, WantedTickReport,
 };
 pub use store_port::{
-    is_cutoff_met, quality_rung_score, CatalogBlocklistEntry, CatalogCollection,
+    is_cutoff_met, quality_rung_score, real_external_id, CatalogBlocklistEntry, CatalogCollection,
     CatalogDelayProfile, CatalogEpisode, CatalogFile, CatalogHistoryEntry, CatalogMediaKind,
     CatalogMovie, CatalogQualityProfile, CatalogRootFolder, CatalogSeason, CatalogSeries,
     CatalogTag, EmbeddedCatalogStore, FakeEmbeddedCatalogStore, FileSwapOutcome, HistoryEventType,
-    WantedJob, WantedReason, WantedState, WantedTargetKind,
+    WantedJob, WantedReason, WantedState, WantedTargetKind, SYNTHETIC_EXTERNAL_ID_MAX,
+    SYNTHETIC_EXTERNAL_ID_MIN,
 };

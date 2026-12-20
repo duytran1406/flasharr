@@ -66,6 +66,9 @@ fn locator_of(candidate: &RawCandidate) -> String {
         Locator::Torrent { source, .. } => match source {
             TorrentSource::Magnet { uri } => format!("magnet:{}", uri.expose()),
             TorrentSource::TorrentUrl { url } => url.expose().to_owned(),
+            TorrentSource::TorrentBytes { filename, .. } => {
+                format!("torrent-bytes:{}", filename.as_deref().unwrap_or("unnamed"))
+            }
         },
         _ => "other".to_owned(),
     }

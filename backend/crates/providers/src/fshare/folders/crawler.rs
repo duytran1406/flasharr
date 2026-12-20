@@ -190,15 +190,6 @@ async fn crawl_folder_pages(
             outcome.errors.push(error);
             outcome.failed = true;
         }
-        PageWalk::Empty => {
-            // B-FSH-14: a page that parses to zero items, for example an HTML
-            // error page with status 200, fails the folder.
-            outcome.errors.push(format!(
-                "source '{}': folder {} returned a page with no items",
-                entry.source.label, entry.source.code
-            ));
-            outcome.failed = true;
-        }
         PageWalk::Done(walk) => {
             finish_folder(ctx, entry, outcome, queue, state, walk).await;
         }
@@ -209,8 +200,6 @@ async fn crawl_folder_pages(
 enum PageWalk {
     /// A request failed; the message names the folder.
     Failed(String),
-    /// A page parsed to zero items (B-FSH-14).
-    Empty,
     /// The walk ended: its aggregate and the subfolders it found.
     Done(Walk),
 }
@@ -252,10 +241,18 @@ async fn walk_pages(
         if page == 1 {
             page1_modified = items.iter().filter_map(|i| i.modified).max();
         }
-        // B-FSH-14: a page that parses to zero items, for example an HTML
-        // error page with status 200, fails the folder.
         if items.is_empty() {
-            return PageWalk::Empty;
+            tracing::debug!(
+                code = %entry.source.code,
+                page,
+                "fshare folder returned an empty page; treating as empty"
+            );
+            return PageWalk::Done(Walk {
+                modified: page1_modified.unwrap_or_default(),
+                pages: if page == 1 { 1 } else { page - 1 },
+                item_ids,
+                subfolders,
+            });
         }
         collect_items(&items, source_id, state, &mut item_ids, &mut subfolders);
         // `_links.next` is the only end signal (X10): a page can be shorter

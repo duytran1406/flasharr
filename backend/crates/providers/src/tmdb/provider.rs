@@ -188,6 +188,21 @@ impl MetadataProvider for TmdbProvider {
         };
         Ok(best_trailer(&videos))
     }
+
+    async fn distribution_meta(
+        &self,
+        media: &MediaRef,
+    ) -> Result<(Vec<u32>, Vec<String>), CoreError> {
+        let id = self.tmdb_id(media).await?;
+        match media.kind {
+            MediaKind::Movie => Ok(super::mapper::movie_distribution_meta(
+                &self.client.movie_details(id).await?,
+            )),
+            MediaKind::Series => Ok(super::mapper::series_distribution_meta(
+                &self.client.series_details(id).await?,
+            )),
+        }
+    }
 }
 
 /// `trending` and `popular` map to TMDB lists; `None` means "use discover".

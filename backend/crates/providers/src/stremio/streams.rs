@@ -26,6 +26,16 @@ pub struct BehaviorHints {
     pub binge_group: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub video_size: Option<u64>,
+    /// Sanitized release line extracted from `stream.title` or `stream.description`
+    /// when `behaviorHints.filename` is omitted by the add-on (`B-SRCH-12`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream_title: Option<String>,
+    /// Seeder count extracted from `👤 <N>` in the stream's description/title.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seeders: Option<u32>,
+    /// Byte size parsed from `💾 <N.M GB/MB>` when `videoSize` is absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parsed_size: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -39,6 +49,10 @@ struct Streams {
 struct RawStream {
     info_hash: Option<String>,
     file_idx: Option<u32>,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    description: Option<String>,
     #[serde(default)]
     behavior_hints: serde_json::Value,
 }
@@ -64,17 +78,109 @@ pub fn parse_streams(body: &[u8]) -> Result<Vec<StreamCandidate>, CoreError> {
         .streams
         .into_iter()
         .filter_map(|stream| {
-            let hash = stream.info_hash?.to_ascii_lowercase();
-            if !valid_btih(&hash) {
-                return None;
+            let hash = stream
+                .info_hash
+                .as_deref()
+                .map(str::to_ascii_lowercase)
+                .filter(|h| valid_btih(h))
+                .or_else(|| extract_binge_group_hash(&stream.behavior_hints))?;
+            let meta_blob = stream
+                .title
+                .as_deref()
+                .or(stream.description.as_deref())
+                .unwrap_or("");
+            let mut hints = sanitize_behavior_hints(&stream.behavior_hints);
+            if hints.filename.is_none() {
+                hints.stream_title = extract_clean_release_line(meta_blob);
+            }
+            hints.seeders = extract_emoji_seeders(meta_blob);
+            if hints.video_size.is_none() {
+                hints.parsed_size = extract_emoji_size_bytes(meta_blob);
             }
             Some(StreamCandidate {
                 info_hash: hash,
                 file_idx: stream.file_idx,
-                behavior_hints: sanitize_behavior_hints(&stream.behavior_hints),
+                behavior_hints: hints,
             })
         })
         .collect())
+}
+
+/// Fallback used by Debrid-native Stremio addons (such as TorBox/DebridUI bridges)
+/// that place `"torbox|<40-char-hex>"` in `behaviorHints.bingeGroup` when `infoHash`
+/// is omitted on instant-cached streams.
+fn extract_binge_group_hash(raw_hints: &serde_json::Value) -> Option<String> {
+    let group = raw_hints.get("bingeGroup").and_then(|v| v.as_str())?;
+    let safe_group = safe_hint(group)?;
+    safe_group
+        .split(['|', ':', '-'])
+        .map(|part| part.trim().to_ascii_lowercase())
+        .find(|part| part.len() == 40 && part.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+fn extract_clean_release_line(text: &str) -> Option<String> {
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty()
+            || trimmed.starts_with('👤')
+            || trimmed.starts_with('💾')
+            || trimmed.starts_with('⚙')
+        {
+            continue;
+        }
+        // Strip trailing inline emoji telemetry if packed onto line 1.
+        let head = trimmed
+            .split(['👤', '💾', '⚙'])
+            .next()
+            .unwrap_or(trimmed)
+            .trim();
+        if let Some(clean) = safe_hint(head).filter(|s| !s.is_empty()) {
+            return Some(clean);
+        }
+    }
+    None
+}
+
+fn extract_emoji_seeders(text: &str) -> Option<u32> {
+    let (_, after) = text.split_once('👤')?;
+    let digits: String = after
+        .trim_start()
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    digits.parse::<u32>().ok()
+}
+
+fn extract_emoji_size_bytes(text: &str) -> Option<u64> {
+    const MAX_VIDEO_SIZE: u64 = 1 << 50;
+    let (_, after) = text.split_once('💾')?;
+    let trimmed = after.trim_start();
+    let num_str: String = trimmed
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '.')
+        .collect();
+    if num_str.is_empty() {
+        return None;
+    }
+    let value = num_str.parse::<f64>().ok()?;
+    if !value.is_finite() || value <= 0.0 {
+        return None;
+    }
+    let unit: String = trimmed[num_str.len()..]
+        .trim_start()
+        .chars()
+        .take_while(char::is_ascii_alphabetic)
+        .collect::<String>()
+        .to_ascii_uppercase();
+    let mult: f64 = match unit.as_str() {
+        "TB" | "TIB" => (1_u64 << 40) as f64,
+        "GB" | "GIB" => (1_u64 << 30) as f64,
+        "MB" | "MIB" => (1_u64 << 20) as f64,
+        "KB" | "KIB" => (1_u64 << 10) as f64,
+        _ => return None,
+    };
+    let bytes = (value * mult).round() as u64;
+    (bytes > 0 && bytes <= MAX_VIDEO_SIZE).then_some(bytes)
 }
 
 /// Keeps only the hints that are safe to show and to store.
@@ -93,6 +199,9 @@ fn sanitize_behavior_hints(raw: &serde_json::Value) -> BehaviorHints {
             .get("videoSize")
             .and_then(|value| value.as_u64())
             .filter(|size| *size <= MAX_VIDEO_SIZE),
+        stream_title: None,
+        seeders: None,
+        parsed_size: None,
     }
 }
 
@@ -176,11 +285,19 @@ mod tests {
     #[test]
     fn links_and_tokens_never_survive() {
         let body = br#"{"streams":[{"infoHash":"0123456789abcdef0123456789abcdef01234567",
+            "title":"https://signed.example/secret?token=TITLE_SECRET",
             "behaviorHints":{"filename":"https://signed/x?token=HINT","bingeGroup":"magnet:BINGE",
             "configUrl":"https://CONFIG","ciphertext":"CIPHER"},"url":"https://TOP"}]}"#;
         let wire = serde_json::to_string(&parse_streams(body).unwrap()).unwrap();
         for sentinel in [
-            "HINT", "BINGE", "CONFIG", "CIPHER", "TOP", "magnet:", "https://",
+            "HINT",
+            "BINGE",
+            "CONFIG",
+            "CIPHER",
+            "TOP",
+            "TITLE_SECRET",
+            "magnet:",
+            "https://",
         ] {
             assert!(!wire.contains(sentinel), "leaked {sentinel}: {wire}");
         }
@@ -193,6 +310,30 @@ mod tests {
                 .unwrap();
         assert_eq!(streams.len(), 1);
         assert_eq!(streams[0].info_hash, "abcdefghijklmnopqrstuvwxyz234567");
+    }
+
+    #[test]
+    fn extracts_torrentio_title_seeders_size_and_binge_group_hash_fallback() {
+        let streams = parse_streams(
+            r#"{"streams":[{
+                "name":"[TB+] Torrentio 4k",
+                "title":"Inception.2010.2160p.UHD.BluRay.x265-IAMABLE.mkv\n👤 142 💾 14.5 GB ⚙️ 1337x",
+                "behaviorHints":{"bingeGroup":"torbox|0123456789ABCDEF0123456789ABCDEF01234567"}
+            }]}"#
+            .as_bytes(),
+        )
+        .unwrap();
+        assert_eq!(streams.len(), 1);
+        assert_eq!(
+            streams[0].info_hash,
+            "0123456789abcdef0123456789abcdef01234567"
+        );
+        assert_eq!(
+            streams[0].behavior_hints.stream_title.as_deref(),
+            Some("Inception.2010.2160p.UHD.BluRay.x265-IAMABLE.mkv")
+        );
+        assert_eq!(streams[0].behavior_hints.seeders, Some(142));
+        assert!(streams[0].behavior_hints.parsed_size.unwrap() > 15_000_000_000);
     }
 
     #[test]

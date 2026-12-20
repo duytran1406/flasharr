@@ -11,7 +11,7 @@
 
 use crate::{
     domain::media::{MediaRef, Target},
-    ports::{MediaDetails, SearchCaps, SearchQuery},
+    ports::{metadata::CollectionRef, MediaDetails, SearchCaps, SearchQuery},
 };
 
 /// What a caller asks for, before any metadata is resolved.
@@ -24,6 +24,8 @@ use crate::{
 pub struct SearchRequest {
     pub media: MediaRef,
     pub target: Target,
+    /// Optional movie collection hint known by the caller (e.g. from `/collection/:id`).
+    pub collection: Option<CollectionRef>,
 }
 
 /// One search: a media title, the part of it wanted, and the titles to try.
@@ -41,6 +43,8 @@ pub struct SearchIntent {
     /// A source without season packs is expanded into this many episode
     /// searches (B-SRCH-15); without it the source is skipped.
     pub season_episodes: Option<u32>,
+    /// TMDB collection a movie belongs to, resolved from metadata or supplied by the caller.
+    pub collection: Option<CollectionRef>,
 }
 
 impl SearchIntent {
@@ -51,27 +55,48 @@ impl SearchIntent {
             target,
             aliases,
             season_episodes: None,
+            collection: None,
         }
     }
 
     /// The intent a request resolves to before metadata is asked.
     pub fn from_request(request: &SearchRequest) -> Self {
-        Self::from_media(request.media.clone(), request.target, Vec::new())
+        Self {
+            collection: request.collection.clone(),
+            ..Self::from_media(request.media.clone(), request.target, Vec::new())
+        }
     }
 
-    /// The same intent with the metadata's alternative titles and, for a
-    /// season, its episode count.
+    /// The same intent with the metadata's alternative titles, missing external
+    /// ids / release year, and, for a season, its episode count.
     ///
     /// Only successful details reach here, so a failed lookup leaves the
     /// request's own title and the next search asks again (B-SRCH-06: an
     /// outage is not remembered).
     pub fn with_details(self, details: &MediaDetails) -> Self {
+        let mut media = self.media;
+        if media.ids.tmdb.is_none() {
+            media.ids.tmdb = details.media.ids.tmdb;
+        }
+        if media.ids.tvdb.is_none() {
+            media.ids.tvdb = details.media.ids.tvdb;
+        }
+        if media.ids.imdb.is_none() {
+            media.ids.imdb = details.media.ids.imdb.clone();
+        }
+        if media.year.is_none() {
+            media.year = details.media.year;
+        }
+
         let mut aliases = self.aliases;
-        for alias in &details.aliases {
+        let title = media.title.trim();
+        let candidate_aliases = std::iter::once(details.media.title.as_str())
+            .chain(details.original_title.as_deref())
+            .chain(details.aliases.iter().map(String::as_str));
+        for alias in candidate_aliases {
             let alias = alias.trim();
             // The media title itself is not an alternative title, whether or
             // not the caller padded it; the provider often echoes it back.
-            let title = self.media.title.trim();
             if !alias.is_empty()
                 && !alias.eq_ignore_ascii_case(title)
                 && !aliases
@@ -89,11 +114,13 @@ impl SearchIntent {
                 .map(|info| info.episode_count),
             _ => None,
         };
+        let collection = details.belongs_to_collection.clone().or(self.collection);
         Self {
-            media: self.media,
+            media,
             target: self.target,
             aliases,
             season_episodes,
+            collection,
         }
     }
 
@@ -111,6 +138,7 @@ impl SearchIntent {
             target: Target::Movie,
             aliases: Vec::new(),
             season_episodes: None,
+            collection: None,
         }
     }
 

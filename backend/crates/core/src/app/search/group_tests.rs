@@ -257,6 +257,7 @@ fn a_movie_name_with_a_year_answers_a_request_without_one() {
             year: None,
         },
         target: Target::Movie,
+        collection: None,
     });
     let candidate = candidate_from_raw(
         &raw,

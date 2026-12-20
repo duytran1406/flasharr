@@ -30,10 +30,13 @@ pub struct CatalogSource {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-/// Quoted-prefix FTS query: each whitespace-separated word becomes `"word"*`,
-/// all required. Matches legacy behaviour (db/sqlite.rs:5079-5091).
+/// Quoted-prefix FTS query: each alphanumeric word token becomes `"word"*`,
+/// all required. Splitting on non-alphanumeric separators matches FTS5
+/// `unicode61` tokenization and prevents multi-token quoted prefix syntax
+/// errors on titles with hyphens, colons, apostrophes, or dots (e.g.
+/// `Spider-Man`, `Wall-E`, `Nobita's`, `Doraemon:`).
 fn build_fts_query(text: &str) -> String {
-    text.split_whitespace()
+    text.split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
         .map(|w| {
             let escaped = w.replace('"', "\"\"");
@@ -180,6 +183,9 @@ impl CatalogIndex for SqliteCatalogIndex {
             return Err(CoreError::invalid("catalog search query must not be empty"));
         }
         let fts_query = build_fts_query(&query.text);
+        if fts_query.is_empty() {
+            return Ok(Vec::new());
+        }
         let limit = query.limit as i64;
         let query = query.clone();
         self.store
@@ -221,6 +227,7 @@ fn search_inner(
                  ON ci.source_id = substr(fts.item_key, 1, instr(fts.item_key, char(31)) - 1)
                 AND ci.source_item_id = substr(fts.item_key, instr(fts.item_key, char(31)) + 1)
                WHERE catalog_fts MATCH ?1
+                 AND ci.is_folder = 0
                ORDER BY fts.rank
                LIMIT ?2";
     let mut stmt = conn.prepare(sql)?;

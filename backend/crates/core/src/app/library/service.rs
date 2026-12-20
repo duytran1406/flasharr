@@ -313,6 +313,20 @@ impl LibraryService {
         }
     }
 
+    /// One movie by its library id.
+    pub async fn movie(&self, library_id: i64) -> Result<LibraryRow, CoreError> {
+        let library = self.manager(LibraryKind::Radarr)?;
+        let entries = self.entries(library.as_ref(), LibraryKind::Radarr).await?;
+        let entry = entries
+            .into_iter()
+            .find(|entry| entry.library_id == library_id)
+            .ok_or_else(|| CoreError::not_found("There is no such movie in Radarr."))?;
+        let rows = self.mark(vec![entry]).await?;
+        rows.into_iter()
+            .next()
+            .ok_or_else(|| CoreError::not_found("There is no such movie in Radarr."))
+    }
+
     /// One series and its episodes.
     pub async fn series(
         &self,

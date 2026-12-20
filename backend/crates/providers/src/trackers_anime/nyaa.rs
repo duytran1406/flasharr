@@ -268,26 +268,46 @@ impl ProviderHealth for NyaaSource {
     }
 }
 
-/// Builds ordered Nyaa search terms for `query` (primary title first, plus at most one
-/// distinct alias fallback when TMDB English title differs from Romaji Nyaa releases).
+/// Builds ordered Nyaa search terms for `query` (year-qualified movie title
+/// first when `year` is known, then bare title, plus distinct alias fallback
+/// when TMDB English title differs from Romaji Nyaa releases).
 pub fn build_nyaa_query_terms(query: &SearchQuery) -> Vec<String> {
     let mut terms = Vec::new();
-    push_terms_for_title(&mut terms, &query.media.title, query.target);
+    push_terms_for_title(
+        &mut terms,
+        &query.media.title,
+        query.media.year,
+        query.target,
+    );
     for alias in &query.aliases {
         let trimmed = alias.trim();
         if trimmed.is_empty() || trimmed.eq_ignore_ascii_case(query.media.title.trim()) {
             continue;
         }
-        push_terms_for_title(&mut terms, trimmed, query.target);
+        push_terms_for_title(&mut terms, trimmed, query.media.year, query.target);
         break;
     }
     terms
 }
 
-fn push_terms_for_title(out: &mut Vec<String>, raw_title: &str, target: Target) {
+fn push_terms_for_title(out: &mut Vec<String>, raw_title: &str, year: Option<u16>, target: Target) {
     let title = raw_title.trim();
     if title.is_empty() {
         return;
+    }
+    if matches!(target, Target::Movie) {
+        if let Some(y) = year {
+            let y_str = y.to_string();
+            if !title.contains(&y_str) {
+                let with_year = format!("{title} {y_str}");
+                if !out
+                    .iter()
+                    .any(|existing| existing.eq_ignore_ascii_case(&with_year))
+                {
+                    out.push(with_year);
+                }
+            }
+        }
     }
     let primary = match target {
         Target::Movie => title.to_owned(),

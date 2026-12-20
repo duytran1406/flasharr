@@ -36,6 +36,7 @@ fn season_intent(episodes: u32) -> SearchIntent {
         target: Target::Season { season: 1 },
         aliases: Vec::new(),
         season_episodes: Some(episodes),
+        collection: None,
     }
 }
 

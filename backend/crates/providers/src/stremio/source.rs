@@ -120,12 +120,11 @@ impl StremioSource {
 
     /// True when the add-on declares only TMDB id prefixes (B-SRCH-27).
     pub fn accepts_only_tmdb(&self) -> bool {
-        self.manifest.id_prefixes.as_ref().is_some_and(|prefixes| {
-            !prefixes.is_empty()
-                && prefixes
-                    .iter()
-                    .all(|prefix| prefix.to_ascii_lowercase().starts_with("tmdb"))
-        })
+        let prefixes = self.manifest.merged_id_prefixes();
+        !prefixes.is_empty()
+            && prefixes
+                .iter()
+                .all(|prefix| prefix.to_ascii_lowercase().starts_with("tmdb"))
     }
 
     /// The id to send to this add-on, or `None` when it cannot answer
@@ -148,15 +147,20 @@ impl StremioSource {
             .filter_map(|stream| {
                 let info_hash = InfoHash::parse(&stream.info_hash).ok()?;
                 let magnet = format!("magnet:?xt=urn:btih:{info_hash}");
-                let name = stream
+                let file_name = stream
                     .behavior_hints
                     .filename
+                    .or(stream.behavior_hints.stream_title);
+                let name = file_name
                     .clone()
                     .unwrap_or_else(|| format!("{} stream", self.addon_name));
                 Some(RawCandidate {
-                    name: name.clone(),
-                    file_name: stream.behavior_hints.filename,
-                    size_bytes: stream.behavior_hints.video_size,
+                    name,
+                    file_name,
+                    size_bytes: stream
+                        .behavior_hints
+                        .video_size
+                        .or(stream.behavior_hints.parsed_size),
                     locator: Locator::Torrent {
                         info_hash: Some(info_hash.clone()),
                         source: TorrentSource::Magnet {
@@ -164,7 +168,7 @@ impl StremioSource {
                         },
                     },
                     info_hash: Some(info_hash),
-                    seeders: None,
+                    seeders: stream.behavior_hints.seeders,
                     origin_label: Some(self.addon_name.clone()),
                 })
             })
@@ -330,9 +334,10 @@ impl SearchSource for StremioSource {
     }
 
     fn capabilities(&self) -> SearchCaps {
+        let types = self.manifest.merged_types();
         SearchCaps {
-            movies: self.manifest.types.iter().any(|kind| kind == "movie"),
-            episodes: self.manifest.types.iter().any(|kind| kind == "series"),
+            movies: types.iter().any(|kind| kind == "movie"),
+            episodes: types.iter().any(|kind| kind == "series" || kind == "anime"),
             // Stremio has no season endpoint; the caller expands a season.
             season_packs: false,
             needs_external_ids: true,

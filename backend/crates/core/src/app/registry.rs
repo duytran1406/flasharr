@@ -147,7 +147,21 @@ impl Registry {
     }
 
     pub fn search_sources(&self) -> Vec<Arc<dyn SearchSource>> {
-        self.collect(|instance| instance.search.clone())
+        self.read()
+            .values()
+            .filter_map(|live| {
+                let inner = live.instance.search.clone()?;
+                let label = live.name.trim();
+                if label.is_empty() {
+                    Some(inner)
+                } else {
+                    Some(Arc::new(NamedSearchSource {
+                        label: label.to_owned(),
+                        inner,
+                    }) as Arc<dyn SearchSource>)
+                }
+            })
+            .collect()
     }
 
     pub fn cache_checkers(&self) -> Vec<Arc<dyn CacheChecker>> {
@@ -219,6 +233,34 @@ pub(crate) fn parse_settings(json: &str) -> Result<Map<String, Value>, CoreError
         Err(_) => Err(CoreError::permanent(
             "stored plugin settings cannot be read",
         )),
+    }
+}
+
+/// Decorates a plugin [`SearchSource`] with the user-facing instance name from [`LiveInstance`].
+struct NamedSearchSource {
+    label: String,
+    inner: Arc<dyn SearchSource>,
+}
+
+#[async_trait]
+impl SearchSource for NamedSearchSource {
+    fn id(&self) -> crate::domain::ids::SourceId {
+        self.inner.id()
+    }
+
+    fn label(&self) -> String {
+        self.label.clone()
+    }
+
+    fn capabilities(&self) -> crate::ports::SearchCaps {
+        self.inner.capabilities()
+    }
+
+    async fn search(
+        &self,
+        query: &crate::ports::SearchQuery,
+    ) -> Result<Vec<crate::ports::RawCandidate>, CoreError> {
+        self.inner.search(query).await
     }
 }
 

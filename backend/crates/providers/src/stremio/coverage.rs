@@ -32,6 +32,7 @@ pub fn compute_coverage(
                 .behavior_hints
                 .filename
                 .as_ref()
+                .or(stream.behavior_hints.stream_title.as_ref())
                 .and_then(|name| episode_of(name, season))
             else {
                 continue;
@@ -77,6 +78,7 @@ mod tests {
                 filename: filename.map(str::to_owned),
                 binge_group: binge_group.map(str::to_owned),
                 video_size: None,
+                ..BehaviorHints::default()
             },
         }
     }

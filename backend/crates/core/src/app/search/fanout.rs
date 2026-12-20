@@ -110,13 +110,15 @@ pub async fn run_fanout(
             continue;
         }
         let source_id = source.id();
+        let source_label = source.label();
+        session.set_source_state(source_id.clone(), SourceState::Searching);
         publish(
             &bus,
             &session,
             DomainEvent::SearchSourceStarted {
                 search: session.id.clone(),
                 source: source_id.clone(),
-                label: source_id.to_string(),
+                label: source_label,
             },
         );
         running.push(source_id.clone());

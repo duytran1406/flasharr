@@ -51,9 +51,9 @@ pub async fn attempt(ctx: &Transfer<'_>, file: &Arc<FileTarget>) -> Result<(), F
     // until T-A2). Anything else — and any stale sidecar the segmented path
     // could not resolve — falls back to the single stream, whose worst case
     // is "no faster than today".
+    let record_path = super::segment::record::record_path_for(&file.path);
+    let has_sidecar = tokio::fs::try_exists(&record_path).await.unwrap_or(false);
     if link.reusable {
-        let record_path = super::segment::record::record_path_for(&file.path);
-        let has_sidecar = tokio::fs::try_exists(&record_path).await.unwrap_or(false);
         let probe = file.probed_or(ctx).await?;
         let total = probe.and_then(|probe| probe.total.filter(|_| probe.range_ok));
         let part_len = match total {
@@ -80,6 +80,14 @@ pub async fn attempt(ctx: &Transfer<'_>, file: &Arc<FileTarget>) -> Result<(), F
                 return Ok(());
             }
         }
+    }
+    if has_sidecar {
+        // A `.part` accompanied by `.segrecord` is a sparse pre-allocation,
+        // never a contiguous legacy prefix: discard both before falling back
+        // to the single-stream path.
+        super::segment::record::remove(&record_path).await?;
+        resume::discard(&file.part_path()).await?;
+        file.done.store(0, Ordering::Relaxed);
     }
 
     if resume::already_complete(file, provider_size).await? {

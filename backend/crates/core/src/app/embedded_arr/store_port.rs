@@ -404,6 +404,14 @@ pub fn quality_rung_score(label: &str) -> i32 {
     }
 }
 
+pub const SYNTHETIC_EXTERNAL_ID_MIN: u32 = 1_900_000_000;
+pub const SYNTHETIC_EXTERNAL_ID_MAX: u32 = 2_100_000_000;
+
+/// Filters out zero or synthetic disk-scan external IDs (`1_900_000_000..2_100_000_000`).
+pub fn real_external_id(id: Option<u32>) -> Option<u32> {
+    id.filter(|&n| n > 0 && !(SYNTHETIC_EXTERNAL_ID_MIN..SYNTHETIC_EXTERNAL_ID_MAX).contains(&n))
+}
+
 /// Evaluates whether a file's `(quality_score, custom_format_score)` satisfies `profile`.
 pub fn is_cutoff_met(
     profile: &CatalogQualityProfile,
@@ -572,6 +580,15 @@ pub trait EmbeddedCatalogStore: Send + Sync {
         relative_path: &str,
         absolute_path: &str,
     ) -> Result<Option<CatalogFile>, CoreError>;
+    async fn set_file_cutoff_met(
+        &self,
+        file_id: i64,
+        cutoff_met: bool,
+        now_ms: i64,
+    ) -> Result<(), CoreError> {
+        let _ = (file_id, cutoff_met, now_ms);
+        Ok(())
+    }
     async fn delete_file(
         &self,
         file_id: i64,
@@ -1476,6 +1493,28 @@ impl EmbeddedCatalogStore for FakeEmbeddedCatalogStore {
             f.relative_path = relative_path.to_owned();
             f.absolute_path = absolute_path.to_owned();
             Ok(Some(f.clone()))
+        })
+    }
+
+    async fn set_file_cutoff_met(
+        &self,
+        file_id: i64,
+        cutoff_met: bool,
+        now_ms: i64,
+    ) -> Result<(), CoreError> {
+        self.with_lock(|st| {
+            let movie_id = st.files.get(&file_id).and_then(|f| f.movie_id);
+            if let Some(m) = movie_id.and_then(|mid| st.movies.get_mut(&mid)) {
+                m.cutoff_met = cutoff_met;
+                m.updated_at = now_ms;
+            }
+            for ep in st.episodes.values_mut() {
+                if ep.file_id == Some(file_id) {
+                    ep.cutoff_met = cutoff_met;
+                    ep.updated_at = now_ms;
+                }
+            }
+            Ok(())
         })
     }
 

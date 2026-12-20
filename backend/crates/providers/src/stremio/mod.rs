@@ -18,6 +18,10 @@
 //! | `coverage.rs` | episode coverage from stream candidates |
 //! | `settings.rs` | the plugin's settings and the per-add-on limiter |
 
+use std::time::Instant;
+
+use flasharr_core::domain::CoreError;
+
 pub mod client;
 pub mod coverage;
 pub mod descriptor;
@@ -30,4 +34,56 @@ pub mod source;
 pub mod streams;
 
 pub use descriptor::{descriptor, descriptor_with_library, StremioFactory};
-pub use settings::{AddonLimiter, PLUGIN};
+pub use settings::{
+    AddonLimiter, StremioSettings, INSTALL_URL_SECRET, MAX_ADDONS, PLUGIN, PRIORITY_SETTING,
+};
+
+/// Normalizes `install_url` (`https://` or `stremio://`), fetches & validates its
+/// live Stremio manifest through the SSRF-checked [`client::StremioClient`], and
+/// returns sanitized [`StremioSettings`] plus round-trip latency in milliseconds.
+pub async fn fetch_and_inspect_manifest(
+    install_url: &str,
+) -> Result<(StremioSettings, u64), CoreError> {
+    let url = manifest::parse_install_url(install_url)?;
+    let client = client::StremioClient::new()?;
+    let started = Instant::now();
+    let fetched = client.manifest(&url).await?;
+    let latency_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    manifest::validate_manifest(&fetched)?;
+    Ok((
+        StremioSettings::from_manifest_and_url(&fetched, &url),
+        latency_ms,
+    ))
+}
+
+/// Test-only manifest inspection supporting `http://127.0.0.1:<port>/...` loopback
+/// fake add-on servers via [`client::StremioClient::for_test`].
+#[doc(hidden)]
+pub async fn inspect_loopback_manifest_for_test(
+    install_url: &str,
+    client: &client::StremioClient,
+) -> Result<(StremioSettings, u64), CoreError> {
+    let trimmed = install_url.trim();
+    let normalized = if trimmed
+        .to_ascii_lowercase()
+        .starts_with("http://127.0.0.1:")
+    {
+        let mut parsed =
+            reqwest::Url::parse(trimmed).map_err(|_| CoreError::invalid("Invalid install URL."))?;
+        let path = parsed.path().trim_end_matches('/');
+        let base = path.strip_suffix("/manifest.json").unwrap_or(path);
+        parsed.set_path(&format!("{base}/manifest.json"));
+        parsed.set_fragment(None);
+        parsed
+    } else {
+        manifest::parse_install_url(trimmed)?
+    };
+    let started = Instant::now();
+    let fetched = client.manifest(&normalized).await?;
+    let latency_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    manifest::validate_manifest(&fetched)?;
+    Ok((
+        StremioSettings::from_manifest_and_url(&fetched, &normalized),
+        latency_ms,
+    ))
+}

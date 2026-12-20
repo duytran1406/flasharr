@@ -876,3 +876,80 @@ async fn a_size_change_after_refresh_restarts_the_file() {
         );
     }
 }
+
+#[tokio::test]
+async fn segmented_requests_never_send_an_empty_if_range_header() {
+    let h = harness().await;
+    let mut events = h.engine.events();
+    let link = reusable_link(h.server.url("/file/ifrange.mkv"), "a.mkv", SIZE);
+    h.engine
+        .submit(&job("no-empty-if-range", vec![link], false))
+        .await
+        .unwrap();
+    let item = wait_end(&mut events, "no-empty-if-range").await;
+    assert_finished_with_file(&h, &item, "no-empty-if-range");
+    let requests = h.server.state.requests_for("/file/ifrange.mkv");
+    assert!(requests.len() >= 2, "probe + segmented transfer");
+    for seen in &requests {
+        assert!(
+            seen.if_range
+                .as_deref()
+                .is_none_or(|value| !value.trim().is_empty()),
+            "RFC 9110 §13.1.5 forbids empty If-Range headers: {seen:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_reusable_link_whose_server_ignores_segment_ranges_falls_back_to_single_stream() {
+    // Reproduces the WAITING <-> DOWNLOADING loop on quirky CDNs that answer
+    // `206` to `bytes=0-0` probes and `200 OK` to wide segment ranges, even
+    // when a stale `.segrecord` and sparse zero-filled `.part` already exist.
+    let h = harness().await;
+    let target = h.path("fallback200", "a.mkv");
+    std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+    std::fs::write(part(&target), vec![0u8; FILE_LEN]).unwrap();
+    let mut record_name = target.file_name().unwrap().to_os_string();
+    record_name.push(".segrecord");
+    let mut raw_record = Vec::new();
+    raw_record.extend_from_slice(b"FSRG");
+    raw_record.extend_from_slice(&(FILE_LEN as u64).to_le_bytes());
+    raw_record.extend_from_slice(&0u64.to_le_bytes());
+    raw_record.extend_from_slice(&0u64.to_le_bytes());
+    raw_record.extend_from_slice(&(FILE_LEN as u64).to_le_bytes());
+    std::fs::write(target.with_file_name(record_name), raw_record).unwrap();
+
+    let mut events = h.engine.events();
+    let link = reusable_link(h.server.url("/probe206/a.mkv"), "a.mkv", SIZE);
+    h.engine
+        .submit(&job("fallback200", vec![link], false))
+        .await
+        .unwrap();
+    let item = wait_end(&mut events, "fallback200").await;
+    assert_finished_with_file(&h, &item, "fallback200");
+    assert!(
+        segrecord(&target).is_none(),
+        "stale sidecar is removed before single-stream fallback"
+    );
+}
+
+#[tokio::test]
+async fn a_corrupt_sidecar_on_disk_is_discarded_and_restarted_cleanly() {
+    let h = harness().await;
+    let target = h.path("corrupt-sidecar", "a.mkv");
+    std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+    std::fs::write(part(&target), vec![0u8; FILE_LEN]).unwrap();
+    let mut record_name = target.file_name().unwrap().to_os_string();
+    record_name.push(".segrecord");
+    std::fs::write(target.with_file_name(record_name), b"FSRG-truncated").unwrap();
+
+    let mut events = h.engine.events();
+    let link = reusable_link(h.server.url("/file/corrupt.mkv"), "a.mkv", SIZE);
+    h.engine
+        .submit(&job("corrupt-sidecar", vec![link], false))
+        .await
+        .unwrap();
+    let item = wait_end(&mut events, "corrupt-sidecar").await;
+    assert_finished_with_file(&h, &item, "corrupt-sidecar");
+    assert!(segrecord(&target).is_none());
+}

@@ -646,6 +646,9 @@ impl AutomatedGrabSubmitter for AcquisitionGrabSubmitter {
             .chars()
             .take(MAX_ACQ_TITLE_CHARS)
             .collect();
+        let (batch_id, batch_name) =
+            crate::app::acquisition::labels::canonical_title_batch(&request.media, None)
+                .map_or((None, None), |(id, name)| (Some(id), Some(name)));
         let outcome = self
             .acquisitions
             .create(NewAcquisition {
@@ -655,8 +658,8 @@ impl AutomatedGrabSubmitter for AcquisitionGrabSubmitter {
                 media: Some(request.media.clone()),
                 target: Some(request.target),
                 cache_hint: request.cache_hint.clone(),
-                batch_id: None,
-                batch_name: None,
+                batch_id,
+                batch_name,
             })
             .await?;
         match outcome {

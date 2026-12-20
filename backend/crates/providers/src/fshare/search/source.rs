@@ -8,14 +8,23 @@
 use async_trait::async_trait;
 
 use flasharr_core::{
-    domain::{ids::SourceId, media::Target, CoreError},
+    domain::{
+        ids::SourceId,
+        media::Target,
+        release::{extract_core_title, normalize_vietnamese},
+        CoreError,
+    },
     ports::{CatalogIndex, CatalogQuery, RawCandidate, SearchCaps, SearchQuery, SearchSource},
 };
 
 use super::query::expand_query_variants;
 
-/// How many items one search asks the index for at most.
+/// How many items one catalog query asks the index for at most.
 const SEARCH_LIMIT: u32 = 200;
+/// Upper bound on total deduplicated candidates returned across all title/alias variants.
+const MAX_CANDIDATES: usize = 400;
+/// Upper bound on catalog query variants executed per search.
+const MAX_QUERY_VARIANTS: usize = 24;
 
 /// A search source over the crawled Fshare catalog.
 pub struct FshareSearch {
@@ -35,6 +44,10 @@ impl SearchSource for FshareSearch {
         self.id.clone()
     }
 
+    fn label(&self) -> String {
+        "Fshare".to_owned()
+    }
+
     fn capabilities(&self) -> SearchCaps {
         SearchCaps {
             movies: true,
@@ -45,22 +58,20 @@ impl SearchSource for FshareSearch {
     }
 
     async fn search(&self, query: &SearchQuery) -> Result<Vec<RawCandidate>, CoreError> {
-        let text = search_text(query);
-        let variants = expand_query_variants(&text);
+        let variants = build_catalog_variants(query);
         let mut seen = std::collections::HashSet::new();
         let mut candidates = Vec::new();
         for variant in variants {
-            if candidates.len() >= SEARCH_LIMIT as usize {
+            if candidates.len() >= MAX_CANDIDATES {
                 break;
             }
-            let remaining = SEARCH_LIMIT - candidates.len() as u32;
             let catalog_query = CatalogQuery {
-                text: variant.clone(),
+                text: variant,
                 kind: None,
                 year: query.media.year,
                 season: season_of(&query.target),
                 episode: episode_of(&query.target),
-                limit: remaining,
+                limit: SEARCH_LIMIT,
             };
             let hits = self.index.search(&catalog_query).await?;
             for hit in hits {
@@ -79,23 +90,112 @@ impl SearchSource for FshareSearch {
                     locator: item.locator.clone(),
                     info_hash: None,
                     seeders: None,
-                    origin_label: None,
+                    origin_label: Some("Fshare".to_owned()),
                 });
+                if candidates.len() >= MAX_CANDIDATES {
+                    break;
+                }
             }
         }
         Ok(candidates)
     }
 }
 
-/// The text of a search: title plus episode marker when the target is one episode.
-fn search_text(query: &SearchQuery) -> String {
-    let title = query.media.title.trim();
-    match (&query.target, season_of(&query.target)) {
-        (Target::Episode { episode, .. }, Some(season)) => {
-            format!("{title} S{season:02}E{episode:02}")
+/// Builds prioritized FTS query strings across primary title, year-qualified
+/// movie queries (preventing sequel crowding), and TMDB/TVDB aliases
+/// (including Vietnamese diacritic-folded forms).
+fn build_catalog_variants(query: &SearchQuery) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
+    let mut push = |raw: String| {
+        if out.len() >= MAX_QUERY_VARIANTS {
+            return;
         }
-        _ => title.to_owned(),
+        let normalized = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+        let key = normalized.to_lowercase();
+        if !normalized.is_empty() && seen.insert(key) {
+            out.push(normalized);
+        }
+    };
+
+    let mut titles = Vec::new();
+    let mut seen_titles = std::collections::HashSet::new();
+    let mut record_title = |candidate: String| {
+        let collapsed = candidate.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !collapsed.is_empty() && seen_titles.insert(collapsed.to_lowercase()) {
+            titles.push(collapsed);
+        }
+    };
+    let sanitize_words = |s: &str| -> String {
+        s.chars()
+            .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+            .collect::<String>()
+    };
+    let mut push_title = |raw: &str| {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        record_title(trimmed.to_owned());
+        record_title(sanitize_words(trimmed));
+        let folded = normalize_vietnamese(trimmed);
+        if !folded.is_empty() {
+            record_title(sanitize_words(&folded));
+            record_title(folded);
+        }
+        let core = extract_core_title(trimmed);
+        if !core.is_empty() {
+            record_title(core.clone());
+            let folded_core = normalize_vietnamese(&core);
+            if !folded_core.is_empty() {
+                record_title(sanitize_words(&folded_core));
+            }
+        }
+    };
+
+    push_title(&query.media.title);
+    for alias in &query.aliases {
+        push_title(alias);
     }
+
+    match query.target {
+        Target::Movie => {
+            if let Some(year) = query.media.year {
+                let year_str = year.to_string();
+                for t in &titles {
+                    if !t.contains(&year_str) {
+                        push(format!("{t} {year_str}"));
+                    }
+                }
+            }
+            for t in &titles {
+                push(t.clone());
+            }
+        }
+        Target::Episode { season, episode } => {
+            for (idx, t) in titles.iter().enumerate() {
+                let marker_query = format!("{t} S{season:02}E{episode:02}");
+                if idx <= 2 {
+                    for variant in expand_query_variants(&marker_query) {
+                        push(variant);
+                    }
+                } else {
+                    push(marker_query);
+                }
+                push(format!("{t} S{season:02}"));
+            }
+        }
+        Target::Season { season } => {
+            for t in &titles {
+                push(format!("{t} S{season:02}"));
+                push(format!("{t} Season {season}"));
+                push(t.clone());
+            }
+        }
+    }
+
+    out
 }
 
 fn season_of(target: &Target) -> Option<u32> {

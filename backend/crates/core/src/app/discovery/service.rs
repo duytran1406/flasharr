@@ -417,6 +417,46 @@ impl DiscoveryService {
         Ok(None)
     }
 
+    /// Streaming watch-provider IDs and ISO-3166-1 origin countries for `media` (ADR 0020).
+    pub async fn distribution_meta(
+        &self,
+        media: &MediaRef,
+    ) -> Result<(Vec<u32>, Vec<String>), CoreError> {
+        let mut last_error = None;
+        for provider in &self.metadata_providers() {
+            match provider.distribution_meta(media).await {
+                Ok((providers, countries)) if !providers.is_empty() || !countries.is_empty() => {
+                    return Ok((providers, countries));
+                }
+                Ok(_) => {}
+                Err(err) => record_provider_error(&mut last_error, err),
+            }
+        }
+        if media.kind == MediaKind::Series && media.ids.tvdb.is_none() {
+            if let Some((bridged_ids, _)) =
+                self.bridge_series_ids_from_library(media.ids.tmdb).await
+            {
+                let bridged = MediaRef {
+                    kind: MediaKind::Series,
+                    ids: bridged_ids,
+                    title: media.title.clone(),
+                    year: media.year,
+                };
+                for provider in &self.metadata_providers() {
+                    if let Ok((providers, countries)) = provider.distribution_meta(&bridged).await {
+                        if !providers.is_empty() || !countries.is_empty() {
+                            return Ok((providers, countries));
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(err) = last_error {
+            return Err(err);
+        }
+        Ok((Vec::new(), Vec::new()))
+    }
+
     /// Calendar entries from both Sonarr and Radarr, merged and sorted.
     ///
     /// Every entry is in a library by definition, so the library state comes

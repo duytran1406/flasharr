@@ -45,6 +45,7 @@ pub fn file_bytes(len: usize) -> Vec<u8> {
 }
 
 pub const FILE_LEN: usize = 64 * 1024;
+pub const TEST_ETAG: &str = "\"flasharr-test-etag\"";
 
 /// One request as the server saw it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,6 +53,7 @@ pub struct Seen {
     pub path: String,
     pub range_start: Option<u64>,
     pub range_end: Option<u64>,
+    pub if_range: Option<String>,
 }
 
 #[derive(Debug)]
@@ -137,17 +139,34 @@ fn range_of(headers: &HeaderMap) -> (Option<u64>, Option<u64>) {
 
 fn handle(state: &Arc<ServerState>, uri: &Uri, headers: &HeaderMap) -> Response {
     let path = uri.path().to_owned();
-    let (start, end) = range_of(headers);
+    let (raw_start, raw_end) = range_of(headers);
+    let if_range = headers
+        .get(header::IF_RANGE)
+        .map(|value| value.to_str().unwrap_or("<non-utf8>").to_owned());
     state.seen.lock().unwrap().push(Seen {
         path: path.clone(),
-        range_start: start,
-        range_end: end,
+        range_start: raw_start,
+        range_end: raw_end,
+        if_range,
     });
+    // RFC 9110 §13.1.5: if `If-Range` is present and does not match the
+    // representation's strong validator (including an empty `If-Range: ""`),
+    // ignore `Range` and serve the full representation (`200 OK`).
+    let if_range_valid = headers
+        .get(header::IF_RANGE)
+        .is_none_or(|value| value.to_str().ok() == Some(TEST_ETAG));
+    let (start, end) = if if_range_valid {
+        (raw_start, raw_end)
+    } else {
+        (None, None)
+    };
     let segments: Vec<&str> = path.trim_start_matches('/').split('/').collect();
     let data = &state.data;
     match segments.first().copied().unwrap_or("") {
         "file" => ranged(data, start),
         "norange" => whole(data),
+        "probe206" if start == Some(0) && end == Some(0) => ranged(data, start),
+        "probe206" => whole(data),
         "cut" if state.first(&path) => broken(data, data.len() / 2),
         "cut" => ranged(data, start),
         "stall" if state.first(&path) => stalled(data, data.len() / 3),
@@ -182,6 +201,7 @@ fn handle(state: &Arc<ServerState>, uri: &Uri, headers: &HeaderMap) -> Response 
 fn whole(data: &[u8]) -> Response {
     Response::builder()
         .status(200)
+        .header(header::ETAG, TEST_ETAG)
         .header(header::CONTENT_LENGTH, data.len())
         .body(Body::from(data.to_vec()))
         .unwrap()
@@ -197,6 +217,7 @@ fn ranged(data: &[u8], start: Option<u64>) -> Response {
     }
     Response::builder()
         .status(206)
+        .header(header::ETAG, TEST_ETAG)
         .header(header::CONTENT_LENGTH, data.len() - start)
         .header(
             header::CONTENT_RANGE,

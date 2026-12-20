@@ -661,6 +661,28 @@ impl EmbeddedCatalogStore for SqliteEmbeddedLibraryRepo {
             .await
     }
 
+    async fn set_file_cutoff_met(
+        &self,
+        file_id: i64,
+        cutoff_met: bool,
+        now_ms: i64,
+    ) -> Result<(), CoreError> {
+        self.store
+            .tx(move |tx| {
+                tx.execute(
+                    "UPDATE library_episodes SET cutoff_met = ?2, updated_at = ?3 WHERE file_id = ?1",
+                    params![file_id, i64::from(cutoff_met), now_ms],
+                )?;
+                tx.execute(
+                    "UPDATE library_movies SET cutoff_met = ?2, updated_at = ?3
+                     WHERE id IN (SELECT movie_id FROM library_files WHERE id = ?1 AND movie_id IS NOT NULL)",
+                    params![file_id, i64::from(cutoff_met), now_ms],
+                )?;
+                Ok(())
+            })
+            .await
+    }
+
     async fn delete_file(
         &self,
         file_id: i64,

@@ -150,7 +150,8 @@ impl StremioClient {
             if error.is_timeout() {
                 CoreError::transient("Stremio: request timed out")
             } else {
-                CoreError::unavailable(format!("Stremio: request failed: {error}"))
+                let clean = error.without_url();
+                CoreError::unavailable(format!("Stremio: request failed: {clean}"))
             }
         })?;
 
@@ -183,7 +184,8 @@ impl StremioClient {
         let mut stream = response.bytes_stream();
         while let Some(chunk) = stream.next().await {
             let chunk = chunk.map_err(|error| {
-                CoreError::unavailable(format!("Stremio: read failed: {error}"))
+                let clean = error.without_url();
+                CoreError::unavailable(format!("Stremio: read failed: {clean}"))
             })?;
             if body.len() + chunk.len() > BODY_CAP {
                 return Err(CoreError::unavailable("Stremio: response too large"));

@@ -103,28 +103,28 @@ impl TmdbClient {
         })
     }
 
-    /// `/movie/{id}` with alternative titles, external ids, keywords and
-    /// release dates.
+    /// `/movie/{id}` with alternative titles, translations, external ids,
+    /// keywords, release dates and watch providers.
     pub async fn movie_details(&self, id: u32) -> Result<MovieDetails, CoreError> {
         self.get_json(
             &format!("/movie/{id}"),
             &[(
                 "append_to_response",
-                "alternative_titles,external_ids,keywords,release_dates",
+                "alternative_titles,translations,external_ids,keywords,release_dates,watch/providers",
             )],
             CacheKind::Details,
         )
         .await
     }
 
-    /// `/tv/{id}` with alternative titles, translations, external ids, keywords
-    /// and content ratings.
+    /// `/tv/{id}` with alternative titles, translations, external ids, keywords,
+    /// content ratings and watch providers.
     pub async fn series_details(&self, id: u32) -> Result<SeriesDetails, CoreError> {
         self.get_json(
             &format!("/tv/{id}"),
             &[(
                 "append_to_response",
-                "alternative_titles,translations,external_ids,keywords,content_ratings",
+                "alternative_titles,translations,external_ids,keywords,content_ratings,watch/providers",
             )],
             CacheKind::Details,
         )
@@ -440,7 +440,7 @@ mod client_tests {
                 get(|Query(params): Query<Value>| async move {
                     assert_eq!(
                         params["append_to_response"],
-                        "alternative_titles,external_ids,keywords,release_dates"
+                        "alternative_titles,translations,external_ids,keywords,release_dates,watch/providers"
                     );
                     r#"{"id":550,"title":"Fight Club"}"#
                 }),
@@ -450,7 +450,7 @@ mod client_tests {
                 get(|Query(params): Query<Value>| async move {
                     assert_eq!(
                         params["append_to_response"],
-                        "alternative_titles,translations,external_ids,keywords,content_ratings"
+                        "alternative_titles,translations,external_ids,keywords,content_ratings,watch/providers"
                     );
                     r#"{"id":1399,"name":"Game of Thrones"}"#
                 }),

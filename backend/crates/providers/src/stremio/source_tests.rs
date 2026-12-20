@@ -21,11 +21,10 @@ fn manifest(types: &[&str], id_prefixes: Option<&[&str]>) -> Manifest {
         id: "test-addon".into(),
         name: "Test".into(),
         version: "1".into(),
-        description: String::new(),
-        logo: None,
         resources: vec![serde_json::json!("stream")],
         types: types.iter().map(|t| (*t).to_owned()).collect(),
         id_prefixes: id_prefixes.map(|p| p.iter().map(|s| (*s).to_owned()).collect()),
+        ..Manifest::default()
     }
 }
 
@@ -149,4 +148,29 @@ fn a_stream_without_a_filename_is_named_after_the_addon() {
     }]);
     assert_eq!(candidates[0].name, "Test stream");
     assert_eq!(candidates[0].file_name, None);
+}
+
+#[test]
+fn stream_title_seeders_and_parsed_size_populate_candidate_when_filename_omitted() {
+    use crate::stremio::streams::{BehaviorHints, StreamCandidate};
+
+    let source = source(manifest(&["movie"], None));
+    let candidates = source.streams_to_candidates(vec![StreamCandidate {
+        info_hash: "b".repeat(40),
+        file_idx: Some(0),
+        behavior_hints: BehaviorHints {
+            stream_title: Some("Dune.Part.Two.2024.2160p.WEB-DL.mkv".into()),
+            seeders: Some(88),
+            parsed_size: Some(18_200_000_000),
+            ..BehaviorHints::default()
+        },
+    }]);
+    assert_eq!(candidates.len(), 1);
+    assert_eq!(candidates[0].name, "Dune.Part.Two.2024.2160p.WEB-DL.mkv");
+    assert_eq!(
+        candidates[0].file_name.as_deref(),
+        Some("Dune.Part.Two.2024.2160p.WEB-DL.mkv")
+    );
+    assert_eq!(candidates[0].seeders, Some(88));
+    assert_eq!(candidates[0].size_bytes, Some(18_200_000_000));
 }

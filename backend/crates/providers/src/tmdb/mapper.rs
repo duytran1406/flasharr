@@ -18,7 +18,8 @@ use flasharr_core::{
 
 use super::models::{
     year_of, AlternativeTitle, Collection, Episode, FindResults, MovieDetails, MovieSummary,
-    SeasonDetails as TmdbSeasonDetails, SeriesDetails, SeriesSummary, Translations, Videos,
+    NetworkRef, ProductionCountry, SeasonDetails as TmdbSeasonDetails, SeriesDetails,
+    SeriesSummary, Translations, Videos, WatchProviders,
 };
 
 /// The kind of a name field in TMDB JSON: a movie uses `title` and
@@ -48,6 +49,16 @@ pub fn movie_details(record: &MovieDetails) -> MediaDetails {
         year: year_of(record.release_date.as_deref()),
     };
     let mut aliases = alternative_titles(&record.alternative_titles);
+    for translation in &record.translations.translations {
+        aliases.push(
+            translation
+                .data
+                .title
+                .clone()
+                .or_else(|| translation.data.name.clone())
+                .unwrap_or_default(),
+        );
+    }
     aliases.push(record.original_title.clone().unwrap_or_default());
     MediaDetails {
         media,
@@ -206,6 +217,100 @@ pub fn best_trailer(videos: &Videos) -> Option<TrailerVideo> {
             },
             official: v.official,
         })
+}
+
+/// Extracts streaming watch-provider IDs and ISO-3166-1 origin countries for a movie.
+pub fn movie_distribution_meta(record: &MovieDetails) -> (Vec<u32>, Vec<String>) {
+    let providers = collect_watch_provider_ids(&record.watch_providers, &[]);
+    let countries = collect_origin_countries(&record.origin_country, &record.production_countries);
+    (providers, countries)
+}
+
+/// Extracts streaming watch-provider IDs (including TV network fallbacks) and origin countries for a series.
+pub fn series_distribution_meta(record: &SeriesDetails) -> (Vec<u32>, Vec<String>) {
+    let providers = collect_watch_provider_ids(&record.watch_providers, &record.networks);
+    let countries = collect_origin_countries(&record.origin_country, &record.production_countries);
+    (providers, countries)
+}
+
+fn collect_origin_countries(
+    origin_country: &[String],
+    production_countries: &[ProductionCountry],
+) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for raw in origin_country
+        .iter()
+        .map(String::as_str)
+        .chain(production_countries.iter().map(|c| c.iso_3166_1.as_str()))
+    {
+        let code = raw.trim().to_ascii_uppercase();
+        if code.len() == 2 && !out.contains(&code) {
+            out.push(code);
+        }
+    }
+    out
+}
+
+fn collect_watch_provider_ids(
+    watch_providers: &WatchProviders,
+    networks: &[NetworkRef],
+) -> Vec<u32> {
+    let mut ids: Vec<u32> = Vec::new();
+    for region in watch_providers.results.values() {
+        for entry in region
+            .flatrate
+            .iter()
+            .chain(region.free.iter())
+            .chain(region.ads.iter())
+        {
+            if entry.provider_id > 0 && !ids.contains(&entry.provider_id) {
+                ids.push(entry.provider_id);
+            }
+        }
+    }
+    for net in networks {
+        if let Some(mapped) = network_to_watch_provider_id(net) {
+            if !ids.contains(&mapped) {
+                ids.push(mapped);
+            }
+        }
+    }
+    ids.sort_unstable();
+    ids
+}
+
+fn network_to_watch_provider_id(net: &NetworkRef) -> Option<u32> {
+    match net.id {
+        213 => return Some(8),                 // Netflix
+        2552 => return Some(350),              // Apple TV+
+        2739 => return Some(337),              // Disney+
+        1024 => return Some(119),              // Prime Video
+        49 | 3186 | 6783 => return Some(1899), // HBO / HBO Max / Max
+        1112 => return Some(283),              // Crunchyroll
+        453 => return Some(15),                // Hulu
+        4330 => return Some(531),              // Paramount+
+        _ => {}
+    }
+    let lower = net.name.as_deref()?.trim().to_ascii_lowercase();
+    if lower == "netflix" {
+        Some(8)
+    } else if lower == "apple tv+" || lower == "apple tv" {
+        Some(350)
+    } else if lower == "disney+" || lower == "disney plus" {
+        Some(337)
+    } else if lower == "prime video" || lower == "amazon" {
+        Some(119)
+    } else if lower == "max" || lower == "hbo" || lower == "hbo max" {
+        Some(1899)
+    } else if lower == "crunchyroll" {
+        Some(283)
+    } else if lower == "hulu" {
+        Some(15)
+    } else if lower == "paramount+" || lower == "paramount plus" {
+        Some(531)
+    } else {
+        None
+    }
 }
 
 fn is_clean_youtube_key(key: &str) -> bool {
@@ -397,14 +502,16 @@ pub fn alternative_titles(titles: &super::models::AlternativeTitles) -> Vec<Stri
     collected(titles.titles.iter().chain(&titles.results).map(title_of))
 }
 
-/// The translated names of a series, deduped.
+/// The translated names of a movie or series, deduped.
 pub fn translation_names(translations: &Translations) -> Vec<String> {
-    collected(
-        translations
-            .translations
-            .iter()
-            .map(|translation| translation.data.name.clone().unwrap_or_default()),
-    )
+    collected(translations.translations.iter().map(|translation| {
+        translation
+            .data
+            .title
+            .clone()
+            .or_else(|| translation.data.name.clone())
+            .unwrap_or_default()
+    }))
 }
 
 fn collected(values: impl Iterator<Item = String>) -> Vec<String> {
@@ -638,5 +745,36 @@ mod tests {
         assert!(exact.is_some());
         let first = items.first().map(|s| s.media.title.as_str());
         assert_eq!(first, Some("Shopaholics"));
+    }
+
+    #[test]
+    fn distribution_meta_collects_watch_providers_networks_and_origin_countries() {
+        let movie: MovieDetails = serde_json::from_value(serde_json::json!({
+            "id": 265712,
+            "title": "Stand by Me Doraemon",
+            "origin_country": ["jp"],
+            "production_countries": [{"iso_3166_1": "JP"}, {"iso_3166_1": "US"}],
+            "watch/providers": {
+                "results": {
+                    "VN": { "flatrate": [{ "provider_id": 8 }] },
+                    "US": { "ads": [{ "provider_id": 283 }] }
+                }
+            }
+        }))
+        .unwrap();
+        let (m_providers, m_countries) = movie_distribution_meta(&movie);
+        assert_eq!(m_providers, vec![8, 283]);
+        assert_eq!(m_countries, vec!["JP".to_owned(), "US".to_owned()]);
+
+        let series: SeriesDetails = serde_json::from_value(serde_json::json!({
+            "id": 95396,
+            "name": "Severance",
+            "origin_country": ["US"],
+            "networks": [{ "id": 2552, "name": "Apple TV+" }]
+        }))
+        .unwrap();
+        let (s_providers, s_countries) = series_distribution_meta(&series);
+        assert_eq!(s_providers, vec![350]);
+        assert_eq!(s_countries, vec!["US".to_owned()]);
     }
 }

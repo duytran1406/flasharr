@@ -12,7 +12,7 @@ use std::{
 };
 
 use flasharr_core::{
-    domain::locator::{Locator, TorrentSource},
+    domain::locator::{decode_base64_bounded, Locator, TorrentSource, MAX_TORRENT_BYTES},
     ports::JobPayload,
 };
 use librqbit::{
@@ -300,8 +300,8 @@ fn torrent_hash(locator: &Locator) -> Option<TorrentIdOrHash> {
     None
 }
 
-/// Turns a locator into what `add_torrent` takes: a magnet URI or the URL of a
-/// `.torrent` file.
+/// Turns a locator into what `add_torrent` takes: a magnet URI, the URL of a
+/// `.torrent` file, or decoded `.torrent` file bytes.
 fn add_for(locator: &Locator) -> Result<AddTorrent<'static>, Failure> {
     match locator {
         Locator::Torrent {
@@ -312,6 +312,14 @@ fn add_for(locator: &Locator) -> Result<AddTorrent<'static>, Failure> {
             source: TorrentSource::TorrentUrl { url },
             ..
         } => Ok(AddTorrent::Url(url.expose().to_owned().into())),
+        Locator::Torrent {
+            source: TorrentSource::TorrentBytes { bytes_base64, .. },
+            ..
+        } => {
+            let bytes = decode_base64_bounded(bytes_base64, MAX_TORRENT_BYTES)
+                .map_err(|error| Failure::InvalidPath(error.message().to_owned()))?;
+            Ok(AddTorrent::TorrentFileBytes(bytes.into()))
+        }
         other => Err(Failure::InvalidPath(format!(
             "not a torrent locator: {other:?}"
         ))),
@@ -396,6 +404,33 @@ mod tests {
             Err(Failure::InvalidPath(_))
         ));
         cancel.cancel();
+    }
+
+    #[test]
+    fn add_for_decodes_uploaded_torrent_bytes_and_rejects_bad_base64() {
+        let valid_locator = Locator::Torrent {
+            info_hash: InfoHash::parse("6eaf2d89d7a8e1ea1c640340f6b49e9126cc3df1").ok(),
+            source: TorrentSource::TorrentBytes {
+                bytes_base64: "ZDQ6aW5mb2Q2Omxlbmd0aGkxMjNlNDpuYW1lNDp0ZXN0ZWU=".to_owned(),
+                filename: Some("test.torrent".to_owned()),
+            },
+        };
+        assert!(matches!(
+            add_for(&valid_locator),
+            Ok(AddTorrent::TorrentFileBytes(_))
+        ));
+
+        let bad_locator = Locator::Torrent {
+            info_hash: None,
+            source: TorrentSource::TorrentBytes {
+                bytes_base64: "@@@not-base64@@@".to_owned(),
+                filename: None,
+            },
+        };
+        assert!(matches!(
+            add_for(&bad_locator),
+            Err(Failure::InvalidPath(_))
+        ));
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

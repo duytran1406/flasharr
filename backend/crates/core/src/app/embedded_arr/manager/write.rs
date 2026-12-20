@@ -18,9 +18,10 @@ use super::{
     super::{
         importer::fold_title,
         store_port::{
-            is_cutoff_met, CatalogCollection, CatalogEpisode, CatalogFile, CatalogHistoryEntry,
-            CatalogMovie, CatalogQualityProfile, CatalogRootFolder, CatalogSeason, CatalogSeries,
-            HistoryEventType, WantedJob, WantedReason, WantedState, WantedTargetKind,
+            is_cutoff_met, real_external_id, CatalogCollection, CatalogEpisode, CatalogFile,
+            CatalogHistoryEntry, CatalogMovie, CatalogQualityProfile, CatalogRootFolder,
+            CatalogSeason, CatalogSeries, HistoryEventType, WantedJob, WantedReason, WantedState,
+            WantedTargetKind,
         },
     },
     read::{
@@ -208,13 +209,20 @@ impl EmbeddedLibraryManager {
         if let Some(raw_tags) = &patch.tags {
             movie.tags = self.ensure_tag_labels(raw_tags, now_ms).await?;
         }
+        if let Some(avail) = &patch.minimum_availability {
+            if let Some(normalized) = normalize_minimum_availability(avail) {
+                movie.minimum_availability = normalized.to_owned();
+            }
+        }
         if let Some(rf_id) = patch.root_folder_id {
             if rf_id != movie.root_folder_id {
                 let new_rf = self.resolve_root_folder(Some(rf_id)).await?;
                 let new_folder = format_title_folder(&new_rf.path, &movie.title, movie.year);
-                let files = self.store.list_files_for_movie(movie.id).await?;
-                self.migrate_files_to_folder(&files, &movie.folder_path, &new_folder)
-                    .await?;
+                if patch.move_files.unwrap_or(true) {
+                    let files = self.store.list_files_for_movie(movie.id).await?;
+                    self.migrate_files_to_folder(&files, &movie.folder_path, &new_folder)
+                        .await?;
+                }
                 movie.root_folder_id = new_rf.id;
                 movie.folder_path = new_folder;
             }
@@ -242,17 +250,27 @@ impl EmbeddedLibraryManager {
         if let Some(qp_id) = patch.quality_profile_id {
             let profile = self.resolve_quality_profile(Some(qp_id)).await?;
             series.quality_profile_id = profile.id;
+            let files = self.store.list_files_for_series(series.id).await?;
+            for f in &files {
+                let met = is_cutoff_met(&profile, f.quality_score, f.custom_format_score);
+                self.store.set_file_cutoff_met(f.id, met, now_ms).await?;
+            }
         }
         if let Some(raw_tags) = &patch.tags {
             series.tags = self.ensure_tag_labels(raw_tags, now_ms).await?;
+        }
+        if let Some(season_folder) = patch.season_folder {
+            series.season_folder = season_folder;
         }
         if let Some(rf_id) = patch.root_folder_id {
             if rf_id != series.root_folder_id {
                 let new_rf = self.resolve_root_folder(Some(rf_id)).await?;
                 let new_folder = format_title_folder(&new_rf.path, &series.title, series.year);
-                let files = self.store.list_files_for_series(series.id).await?;
-                self.migrate_files_to_folder(&files, &series.folder_path, &new_folder)
-                    .await?;
+                if patch.move_files.unwrap_or(true) {
+                    let files = self.store.list_files_for_series(series.id).await?;
+                    self.migrate_files_to_folder(&files, &series.folder_path, &new_folder)
+                        .await?;
+                }
                 series.root_folder_id = new_rf.id;
                 series.folder_path = new_folder;
             }
@@ -972,6 +990,15 @@ pub(super) fn normalize_movie_status(raw: Option<&str>) -> String {
     }
 }
 
+fn normalize_minimum_availability(raw: &str) -> Option<&'static str> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "announced" => Some("announced"),
+        "in_cinemas" | "incinemas" | "in cinemas" => Some("in_cinemas"),
+        "released" | "digital" | "physical" => Some("released"),
+        _ => None,
+    }
+}
+
 pub(super) fn normalize_series_status(raw: Option<&str>) -> String {
     match raw.unwrap_or("continuing").to_ascii_lowercase().as_str() {
         "ended" | "canceled" | "cancelled" => "ended".to_owned(),
@@ -984,7 +1011,7 @@ pub(super) fn movie_media_ref(m: &CatalogMovie) -> MediaRef {
     MediaRef {
         kind: MediaKind::Movie,
         ids: ExternalIds {
-            tmdb: Some(m.tmdb_id),
+            tmdb: real_external_id(Some(m.tmdb_id)),
             tvdb: None,
             imdb: m.imdb_id.clone(),
         },
@@ -997,8 +1024,8 @@ pub(super) fn series_media_ref(s: &CatalogSeries) -> MediaRef {
     MediaRef {
         kind: MediaKind::Series,
         ids: ExternalIds {
-            tmdb: s.tmdb_id,
-            tvdb: Some(s.tvdb_id),
+            tmdb: real_external_id(s.tmdb_id),
+            tvdb: real_external_id(Some(s.tvdb_id)),
             imdb: s.imdb_id.clone(),
         },
         title: s.title.clone(),

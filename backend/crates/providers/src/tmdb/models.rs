@@ -92,7 +92,15 @@ pub struct MovieDetails {
     #[serde(default)]
     pub alternative_titles: AlternativeTitles,
     #[serde(default)]
+    pub translations: Translations,
+    #[serde(default)]
     pub external_ids: ExternalIds,
+    #[serde(default)]
+    pub origin_country: Vec<String>,
+    #[serde(default)]
+    pub production_countries: Vec<ProductionCountry>,
+    #[serde(default, rename = "watch/providers")]
+    pub watch_providers: WatchProviders,
 }
 
 /// A series' full record
@@ -129,6 +137,14 @@ pub struct SeriesDetails {
     pub translations: Translations,
     #[serde(default)]
     pub external_ids: ExternalIds,
+    #[serde(default)]
+    pub origin_country: Vec<String>,
+    #[serde(default)]
+    pub production_countries: Vec<ProductionCountry>,
+    #[serde(default)]
+    pub networks: Vec<NetworkRef>,
+    #[serde(default, rename = "watch/providers")]
+    pub watch_providers: WatchProviders,
 }
 
 /// One genre a title belongs to.
@@ -198,9 +214,10 @@ pub struct Translation {
     pub data: TranslationData,
 }
 
-/// The translated text of one language.
+/// The translated text of one language (`title` for movies, `name` for series).
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct TranslationData {
+    pub title: Option<String>,
     pub name: Option<String>,
 }
 
@@ -342,6 +359,45 @@ pub struct FindResults {
     pub tv_results: Vec<SeriesSummary>,
     #[serde(default)]
     pub tv_episode_results: Vec<serde_json::Value>,
+}
+
+/// One production country attached to a movie or TV series.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct ProductionCountry {
+    #[serde(default)]
+    pub iso_3166_1: String,
+}
+
+/// One broadcast or streaming network attached to a TV series.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct NetworkRef {
+    #[serde(default)]
+    pub id: u32,
+    pub name: Option<String>,
+}
+
+/// The `watch/providers` block returned via `append_to_response=...,watch/providers`.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct WatchProviders {
+    #[serde(default)]
+    pub results: std::collections::HashMap<String, CountryWatchProviders>,
+}
+
+/// Streaming / free / ad-supported availability in one country.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct CountryWatchProviders {
+    #[serde(default)]
+    pub flatrate: Vec<WatchProviderEntry>,
+    #[serde(default)]
+    pub free: Vec<WatchProviderEntry>,
+    #[serde(default)]
+    pub ads: Vec<WatchProviderEntry>,
+}
+
+/// One watch-provider entry in TMDB's `watch/providers` block.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct WatchProviderEntry {
+    pub provider_id: u32,
 }
 
 /// Reads the year out of an ISO date such as `2010-07-16`.

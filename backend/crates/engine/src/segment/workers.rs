@@ -73,12 +73,25 @@ pub async fn run(ctx: &Transfer<'_>, file: Arc<FileTarget>, total: u64) -> Resul
             .map_err(|error| local(&error, &part, "create the folder"))?;
     }
 
-    let table = match record::read(&record_path).await? {
+    let loaded = match record::read(&record_path).await {
+        Ok(loaded) => loaded,
+        Err(Failure::StaleSegments { .. }) => {
+            // Corrupt sidecar on disk: discard both the sidecar and the sparse
+            // pre-allocated `.part` and start fresh from byte 0.
+            record::remove(&record_path).await?;
+            discard_part(&part).await?;
+            file.done.store(0, std::sync::atomic::Ordering::Relaxed);
+            None
+        }
+        Err(other) => return Err(other),
+    };
+    let table = match loaded {
         Some((recorded, records)) => {
             if recorded != total {
                 // The server's size changed under us: everything restarts.
                 record::remove(&record_path).await?;
                 discard_part(&part).await?;
+                file.done.store(0, std::sync::atomic::Ordering::Relaxed);
                 SegmentTable::split(total, 1)
             } else if let Some(table) = SegmentTable::restore(&records, total) {
                 table
@@ -86,6 +99,7 @@ pub async fn run(ctx: &Transfer<'_>, file: Arc<FileTarget>, total: u64) -> Resul
                 // Corrupt or non-tiling record: restart the file.
                 record::remove(&record_path).await?;
                 discard_part(&part).await?;
+                file.done.store(0, std::sync::atomic::Ordering::Relaxed);
                 SegmentTable::split(total, 1)
             }
         }
@@ -131,6 +145,7 @@ pub async fn run(ctx: &Transfer<'_>, file: Arc<FileTarget>, total: u64) -> Resul
     // work worth splitting. Each worker is a tokio task with its own
     // connection and file handle.
     let initial_unfinished = u32::try_from(segments.unfinished_count()).unwrap_or(u32::MAX);
+    let attempt_cancel = cancel.child_token();
     let mut handles = Vec::new();
     let mut connections = 1u32;
     loop {
@@ -138,7 +153,7 @@ pub async fn run(ctx: &Transfer<'_>, file: Arc<FileTarget>, total: u64) -> Resul
             http: ctx.http.clone(),
             idle_timeout: ctx.idle_timeout,
             limiter: Arc::clone(&ctx.limiter),
-            cancel: cancel.clone(),
+            cancel: attempt_cancel.clone(),
             config,
         };
         let task_file = Arc::clone(&file);
@@ -161,6 +176,14 @@ pub async fn run(ctx: &Transfer<'_>, file: Arc<FileTarget>, total: u64) -> Resul
     for handle in handles {
         match handle.await {
             Ok(Ok(())) => {}
+            Ok(Err(failure @ Failure::StaleSegments { .. })) => {
+                if !matches!(first_error, Some(Failure::StaleSegments { .. })) {
+                    first_error = Some(failure);
+                }
+            }
+            Ok(Err(Failure::Cancelled)) if !cancel.is_cancelled() => {
+                // Stopped early because a sibling worker hit `StaleSegments`.
+            }
             Ok(Err(failure)) if first_error.is_none() => first_error = Some(failure),
             Ok(Err(_)) => {}
             Err(join_error) if first_error.is_none() => {
@@ -175,7 +198,18 @@ pub async fn run(ctx: &Transfer<'_>, file: Arc<FileTarget>, total: u64) -> Resul
         }
     }
     if let Some(failure) = first_error {
-        segments.flush(file.as_ref()).await?;
+        if let Failure::StaleSegments { ref reason } = failure {
+            record::remove(&record_path).await?;
+            discard_part(&part).await?;
+            file.done.store(0, std::sync::atomic::Ordering::Relaxed);
+            if reason == "the server's size changed" {
+                file.clear_probe();
+            } else {
+                file.disable_range();
+            }
+        } else {
+            segments.flush(file.as_ref()).await?;
+        }
         return Err(failure);
     }
 
@@ -221,7 +255,11 @@ async fn worker(
             },
         };
         if let Err(failure) = fetch_segment(task, &file, &segments, index).await {
-            segments.flush(file.as_ref()).await?;
+            if matches!(failure, Failure::StaleSegments { .. }) {
+                task.cancel.cancel();
+            } else {
+                segments.flush(file.as_ref()).await?;
+            }
             return Err(failure);
         }
         segments.flush(file.as_ref()).await?;
@@ -246,14 +284,13 @@ async fn fetch_segment(
         None => return Ok(()),
     };
     let part = file.part_path();
-    let request = task
-        .http
-        .get(file.link().url.expose())
-        .header(
-            header::RANGE,
-            format!("bytes={}-{}", segment.position, segment.end - 1),
-        )
-        .header(header::IF_RANGE, if_range_value(file));
+    let mut request = task.http.get(file.link().url.expose()).header(
+        header::RANGE,
+        format!("bytes={}-{}", segment.position, segment.end - 1),
+    );
+    if let Some(validator) = if_range_value(file).filter(|value| !value.trim().is_empty()) {
+        request = request.header(header::IF_RANGE, validator);
+    }
     let response = tokio::select! {
         () = task.cancel.cancelled() => return Err(Failure::Cancelled),
         sent = request.send() => sent.map_err(|error| crate::transfer::classify(&error))?,
@@ -353,11 +390,14 @@ async fn accept(
     }
 }
 
-/// `If-Range` validator captured at resolve; empty for now until the probe
-/// stores ETag/Last-Modified (T-A3 carries the validator).
-fn if_range_value(file: &FileTarget) -> String {
+/// Optional strong `If-Range` validator (`ETag` or `Last-Modified`).
+///
+/// RFC 9110 §13.1.5 requires a valid strong entity-tag or HTTP-date whenever
+/// `If-Range` is sent; an empty or mismatched header forces compliant HTTP
+/// servers and CDNs to ignore `Range` and answer `200 OK` with the full body.
+fn if_range_value(file: &FileTarget) -> Option<String> {
     let _ = file;
-    String::new()
+    None
 }
 
 async fn discard_part(part: &std::path::Path) -> Result<(), Failure> {

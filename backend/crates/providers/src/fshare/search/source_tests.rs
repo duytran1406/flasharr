@@ -172,3 +172,58 @@ async fn an_empty_result_is_empty_not_an_error() {
         .unwrap();
     assert!(results.is_empty());
 }
+
+#[tokio::test]
+async fn movie_search_prioritizes_year_variant_over_sequel_crowding_and_checks_aliases() {
+    let index = index();
+    let mut items = Vec::new();
+    for i in 0..220 {
+        items.push(item(
+            &format!("SEQ-{i}"),
+            &format!("Stand.by.Me.Doraemon.2.2020.1080p.Copy{i}.mkv"),
+            false,
+        ));
+    }
+    items.push(item(
+        "TARGET-2014",
+        "Stand.by.Me.Doraemon.2014.1080p.BluRay.mkv",
+        false,
+    ));
+    items.push(item(
+        "TARGET-VN",
+        "Doraemon.Doi.Ban.Than.2014.ViE.1080p.BluRay.mkv",
+        false,
+    ));
+    index.upsert(&items).await.unwrap();
+
+    let doraemon_query = SearchQuery {
+        media: MediaRef {
+            kind: MediaKind::Movie,
+            ids: ExternalIds {
+                tmdb: Some(265712),
+                tvdb: None,
+                imdb: Some("tt3331846".to_owned()),
+            },
+            title: "Stand by Me Doraemon".to_owned(),
+            year: Some(2014),
+        },
+        target: Target::Movie,
+        aliases: vec!["Doraemon: Đôi Bạn Thân".to_owned()],
+    };
+
+    let source = search_over(&index);
+    assert_eq!(source.label(), "Fshare");
+    let results = source.search(&doraemon_query).await.unwrap();
+    assert!(
+        results
+            .iter()
+            .any(|c| c.name == "Stand.by.Me.Doraemon.2014.1080p.BluRay.mkv"),
+        "year-qualified query must surface 2014 movie before 220 sequel copies"
+    );
+    assert!(
+        results
+            .iter()
+            .any(|c| c.name == "Doraemon.Doi.Ban.Than.2014.ViE.1080p.BluRay.mkv"),
+        "diacritic-folded Vietnamese alias must match ASCII Vietnamese Fshare release"
+    );
+}

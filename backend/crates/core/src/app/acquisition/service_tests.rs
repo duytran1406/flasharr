@@ -235,4 +235,41 @@ async fn a_pasted_magnet_becomes_a_torrent_locator_without_any_resolver() {
             },
         })
     );
+
+    let upper_magnet = "MAGNET:?xt=urn:btih:6162636465666768696a6b6c6d6e6f7071727374&dn=Upper";
+    assert_eq!(
+        nothing.locator_for_url(upper_magnet),
+        Some(Locator::Torrent {
+            info_hash: InfoHash::from_magnet(upper_magnet),
+            source: TorrentSource::Magnet {
+                uri: SensitiveUrl::new(upper_magnet)
+            },
+        })
+    );
+}
+
+#[tokio::test]
+async fn an_http_torrent_url_becomes_a_torrent_locator_before_generic_http_resolvers() {
+    // Even if a generic HTTP file resolver claims every HostedFile URL, a `.torrent`
+    // URL (with or without query/fragment) must route to the BitTorrent engine!
+    let greedy_http = service_with(|locator| matches!(locator, Locator::HostedFile { .. }));
+    let torrent_url = "https://tracker.example/dl/Ubuntu-24.04.TORRENT?passkey=SECRET#frag";
+    assert_eq!(
+        greedy_http.locator_for_url(torrent_url),
+        Some(Locator::Torrent {
+            info_hash: None,
+            source: TorrentSource::TorrentUrl {
+                url: SensitiveUrl::new(torrent_url),
+            },
+        })
+    );
+
+    // Non-torrent HTTP URLs with UTF-8 characters still go to the HTTP resolver cleanly.
+    let utf8_http = "https://host.example/files/Phim-Động-2026.mkv?type=.torrent";
+    assert_eq!(
+        greedy_http.locator_for_url(utf8_http),
+        Some(Locator::HostedFile {
+            url: SensitiveUrl::new(utf8_http),
+        })
+    );
 }

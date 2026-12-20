@@ -82,16 +82,30 @@ impl AcquisitionService {
 
     /// The locator for a pasted link, when some link resolver handles it.
     ///
-    /// A folder is tried before a file. The service names no provider: it asks
-    /// every resolver whether it `handles` the locator. `None` when nothing does.
+    /// Magnets and `.torrent` HTTP(S) URLs become torrent locators directly;
+    /// otherwise a folder is tried before a file. The service names no provider:
+    /// it asks every resolver whether it `handles` the locator. `None` when
+    /// nothing does.
     pub fn locator_for_url(&self, url: &str) -> Option<Locator> {
+        let url = url.trim();
+        if url.is_empty() {
+            return None;
+        }
         // A magnet URI is its own locator: the hash comes from the URI and the
         // planner routes it straight to the embedded BT engine.
-        if url.starts_with("magnet:") {
+        if url.len() >= 7 && url.as_bytes()[..7].eq_ignore_ascii_case(b"magnet:") {
             return Some(Locator::Torrent {
                 info_hash: InfoHash::from_magnet(url),
                 source: TorrentSource::Magnet {
                     uri: SensitiveUrl::new(url),
+                },
+            });
+        }
+        if is_http_torrent_url(url) {
+            return Some(Locator::Torrent {
+                info_hash: None,
+                source: TorrentSource::TorrentUrl {
+                    url: SensitiveUrl::new(url),
                 },
             });
         }
@@ -201,13 +215,45 @@ fn clean_title(title: Option<&str>) -> Result<Option<String>, CoreError> {
     Ok(Some(title.to_owned()))
 }
 
+fn is_http_torrent_url(url: &str) -> bool {
+    let bytes = url.as_bytes();
+    let rest = if bytes.len() > 8 && bytes[..8].eq_ignore_ascii_case(b"https://") {
+        &url[8..]
+    } else if bytes.len() > 7 && bytes[..7].eq_ignore_ascii_case(b"http://") {
+        &url[7..]
+    } else {
+        return false;
+    };
+    let Some((host, path_and_more)) = rest.split_once('/') else {
+        return false;
+    };
+    if host.is_empty() {
+        return false;
+    }
+    let path = path_and_more.split(['?', '#']).next().unwrap_or("");
+    let file_segment = path.rsplit('/').next().unwrap_or(path).as_bytes();
+    file_segment.len() > b".torrent".len()
+        && file_segment[file_segment.len() - 8..].eq_ignore_ascii_case(b".torrent")
+}
+
 fn validate(locator: &Locator) -> Result<(), CoreError> {
     let blank = match locator {
         Locator::HostedFile { url } | Locator::HostedFolder { url } => {
             url.expose().trim().is_empty()
         }
         Locator::DebridItem { remote_id, .. } => remote_id.trim().is_empty(),
-        Locator::Torrent { .. } => false,
+        Locator::Torrent {
+            source: TorrentSource::Magnet { uri },
+            ..
+        } => uri.expose().trim().is_empty(),
+        Locator::Torrent {
+            source: TorrentSource::TorrentUrl { url },
+            ..
+        } => url.expose().trim().is_empty(),
+        Locator::Torrent {
+            source: TorrentSource::TorrentBytes { bytes_base64, .. },
+            ..
+        } => bytes_base64.trim().is_empty(),
     };
     if blank {
         return Err(CoreError::invalid("Paste a link to download."));

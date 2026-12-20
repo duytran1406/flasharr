@@ -173,7 +173,10 @@ async fn one_series_returns_its_episodes() {
         episode: 5,
         title: "Episode".into(),
         air_date: None,
+        monitored: true,
         has_file: true,
+        cutoff_met: true,
+        overview: None,
         file_id: None,
         file_path: None,
     }]));

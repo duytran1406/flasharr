@@ -168,7 +168,10 @@ impl EmbeddedLibraryManager {
                 episode: ep.episode_number,
                 title: ep.title,
                 air_date: ep.air_date_ms.map(Timestamp),
+                monitored: ep.monitored,
                 has_file: ep.has_file,
+                cutoff_met: ep.cutoff_met,
+                overview: ep.overview,
                 file_id: ep.file_id,
                 file_path: ep.file_id.and_then(|fid| files.get(&fid).cloned()),
             })

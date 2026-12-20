@@ -132,3 +132,41 @@ async fn two_sources_do_not_interfere() {
     assert!(idx.search(&query("Alpha")).await.unwrap().is_empty());
     assert_eq!(idx.search(&query("Beta")).await.unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn punctuated_queries_and_folder_crowding_do_not_drop_file_hits() {
+    let (_dir, idx) = make().await;
+    idx.upsert(&[
+        item("s1", "f1", "Stand by Me Doraemon (Folder)", true),
+        item("s1", "f2", "Spider-Man: No Way Home (Folder)", true),
+        item(
+            "s1",
+            "m1",
+            "Stand.by.Me.Doraemon.2014.1080p.BluRay.mkv",
+            false,
+        ),
+        item(
+            "s1",
+            "m2",
+            "Spider-Man.No.Way.Home.2021.2160p.WEB-DL.mkv",
+            false,
+        ),
+    ])
+    .await
+    .unwrap();
+
+    // Limit 1 must still return the file, never the folder.
+    let mut doraemon_q = query("Doraemon: Stand by Me 2014");
+    doraemon_q.limit = 1;
+    let doraemon_hits = idx.search(&doraemon_q).await.unwrap();
+    assert_eq!(doraemon_hits.len(), 1);
+    assert_eq!(doraemon_hits[0].item.source_item_id, "m1");
+
+    // Hyphen + colon + apostrophe tokens must not trigger FTS5 syntax errors.
+    let spider_hits = idx
+        .search(&query("Spider-Man: No Way Home 2021"))
+        .await
+        .unwrap();
+    assert_eq!(spider_hits.len(), 1);
+    assert_eq!(spider_hits[0].item.source_item_id, "m2");
+}

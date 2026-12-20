@@ -108,6 +108,7 @@ fn a_season_is_expanded_into_one_query_per_episode_for_an_episode_only_source() 
         target: Target::Season { season: 2 },
         aliases: Vec::new(),
         season_episodes: Some(3),
+        collection: None,
     };
     let mut caps = all_caps();
     caps.season_packs = false;
@@ -132,6 +133,7 @@ fn a_season_without_an_episode_count_skips_the_episode_only_source() {
         target: Target::Season { season: 2 },
         aliases: Vec::new(),
         season_episodes: None,
+        collection: None,
     };
     let mut caps = all_caps();
     caps.season_packs = false;
@@ -145,6 +147,7 @@ fn a_source_that_searches_seasons_gets_one_season_query() {
         target: Target::Season { season: 2 },
         aliases: Vec::new(),
         season_episodes: Some(3),
+        collection: None,
     };
     let queries = intent.queries_for(&all_caps());
     assert_eq!(queries.len(), 1);
@@ -176,4 +179,45 @@ fn the_details_add_the_aliases_and_the_season_episode_count() {
         .with_details(&details);
     assert_eq!(intent.aliases, vec!["Severed".to_owned()]);
     assert_eq!(intent.season_episodes, Some(9));
+}
+
+#[test]
+fn with_details_merges_missing_external_ids_year_and_original_title() {
+    let detail_page_ref = MediaRef {
+        kind: MediaKind::Movie,
+        ids: ExternalIds {
+            tmdb: Some(265712),
+            tvdb: None,
+            imdb: None,
+        },
+        title: "Stand by Me Doraemon".into(),
+        year: Some(2014),
+    };
+    let details = crate::ports::MediaDetails {
+        media: MediaRef {
+            kind: MediaKind::Movie,
+            ids: ExternalIds {
+                tmdb: Some(265712),
+                tvdb: None,
+                imdb: Some("tt3331846".into()),
+            },
+            title: "Stand by Me Doraemon".into(),
+            year: Some(2014),
+        },
+        original_title: Some("STAND BY ME ドラえもん".into()),
+        aliases: vec!["Doraemon: Đôi Bạn Thân".into()],
+        ..Default::default()
+    };
+    let intent =
+        SearchIntent::from_media(detail_page_ref, Target::Movie, Vec::new()).with_details(&details);
+    assert_eq!(intent.media.ids.tmdb, Some(265712));
+    assert_eq!(intent.media.ids.imdb.as_deref(), Some("tt3331846"));
+    assert_eq!(intent.media.year, Some(2014));
+    assert_eq!(
+        intent.aliases,
+        vec![
+            "STAND BY ME ドラえもん".to_owned(),
+            "Doraemon: Đôi Bạn Thân".to_owned(),
+        ]
+    );
 }

@@ -1,6 +1,9 @@
 //! Per-title action commands (`search`, `refresh`, `rename`, `import_files`, `remove_file`).
 
-use std::{collections::HashMap, path::Path};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+};
 
 use crate::{
     app::import::{classify, normalize_video_extension, sanitize_name, FileKind},
@@ -78,7 +81,7 @@ impl EmbeddedLibraryManager {
     }
 
     async fn find_movie_for_search(&self, media: &MediaRef) -> Result<CatalogMovie, CoreError> {
-        if let Some(tmdb) = media.ids.tmdb {
+        if let Some(tmdb) = media.ids.tmdb.filter(|&n| n > 0) {
             return self
                 .store
                 .get_movie_by_tmdb(tmdb)
@@ -87,14 +90,15 @@ impl EmbeddedLibraryManager {
         }
         let folded = fold_title(&media.title);
         if !folded.is_empty() {
-            if let Some(found) = self
-                .store
-                .list_movies()
-                .await?
-                .into_iter()
-                .find(|m| m.title_folded == folded)
+            let movies = self.store.list_movies().await?;
+            if let Some(found) = movies
+                .iter()
+                .find(|m| {
+                    m.title_folded == folded && (media.year.is_none() || m.year == media.year)
+                })
+                .or_else(|| movies.iter().find(|m| m.title_folded == folded))
             {
-                return Ok(found);
+                return Ok(found.clone());
             }
             return Err(CoreError::not_found("Movie not found in library."));
         }
@@ -102,23 +106,26 @@ impl EmbeddedLibraryManager {
     }
 
     async fn find_series_for_search(&self, media: &MediaRef) -> Result<CatalogSeries, CoreError> {
-        if media.ids.tvdb.is_some() || media.ids.tmdb.is_some() {
+        let tvdb = media.ids.tvdb.filter(|&n| n > 0);
+        let tmdb = media.ids.tmdb.filter(|&n| n > 0);
+        if tvdb.is_some() || tmdb.is_some() {
             return self
                 .store
-                .get_series_by_external(media.ids.tvdb, media.ids.tmdb)
+                .get_series_by_external(tvdb, tmdb)
                 .await?
                 .ok_or_else(|| CoreError::not_found("Series not found in library."));
         }
         let folded = fold_title(&media.title);
         if !folded.is_empty() {
-            if let Some(found) = self
-                .store
-                .list_series()
-                .await?
-                .into_iter()
-                .find(|s| s.title_folded == folded)
+            let all = self.store.list_series().await?;
+            if let Some(found) = all
+                .iter()
+                .find(|s| {
+                    s.title_folded == folded && (media.year.is_none() || s.year == media.year)
+                })
+                .or_else(|| all.iter().find(|s| s.title_folded == folded))
             {
-                return Ok(found);
+                return Ok(found.clone());
             }
             return Err(CoreError::not_found("Series not found in library."));
         }
@@ -179,13 +186,24 @@ impl EmbeddedLibraryManager {
     }
 
     async fn refresh_movie_meta(&self, library_id: i64, now_ms: i64) -> Result<(), CoreError> {
+        let initial = self
+            .store
+            .get_movie(library_id)
+            .await?
+            .ok_or_else(|| CoreError::not_found(format!("Movie {library_id} not found.")))?;
+        self.rescan_movie_disk(&initial, now_ms).await?;
+
         let mut movie = self
             .store
             .get_movie(library_id)
             .await?
             .ok_or_else(|| CoreError::not_found(format!("Movie {library_id} not found.")))?;
         let media = movie_media_ref(&movie);
-        let (ids, details) = self.fetch_metadata(&media).await?;
+        let (ids, details) = if media.ids.tmdb.is_some() || media.ids.imdb.is_some() {
+            self.fetch_metadata(&media).await?
+        } else {
+            (media.ids.clone(), None)
+        };
         if ids.imdb.is_some() {
             movie.imdb_id = ids.imdb;
         }
@@ -232,14 +250,75 @@ impl EmbeddedLibraryManager {
         self.sync_movie_wanted(&saved, false, now_ms).await
     }
 
+    async fn rescan_movie_disk(&self, movie: &CatalogMovie, now_ms: i64) -> Result<(), CoreError> {
+        let tracked = self.store.list_files_for_movie(movie.id).await?;
+        let mut live_paths = HashSet::new();
+        for f in tracked {
+            if self.files.exists(Path::new(&f.absolute_path)).await? {
+                live_paths.insert(f.absolute_path);
+            } else {
+                self.store.delete_file(f.id, now_ms).await?;
+            }
+        }
+        if !live_paths.is_empty() || movie.folder_path.trim().is_empty() {
+            return Ok(());
+        }
+        let folder = Path::new(&movie.folder_path);
+        if !self.files.exists(folder).await? {
+            return Ok(());
+        }
+        let mut candidates: Vec<(String, i64)> = self
+            .files
+            .list_files(folder)
+            .await?
+            .into_iter()
+            .filter_map(|(p, sz)| {
+                let s = p.to_string_lossy().into_owned();
+                (matches!(classify(&s), FileKind::Video { .. }) && !live_paths.contains(&s))
+                    .then_some((s, i64::try_from(sz).unwrap_or(i64::MAX)))
+            })
+            .collect();
+        candidates.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        if let Some((video_path, size_bytes)) = candidates.first() {
+            let Some(fresh_movie) = self.store.get_movie(movie.id).await? else {
+                return Ok(());
+            };
+            let profile = self
+                .resolve_quality_profile(Some(fresh_movie.quality_profile_id))
+                .await?;
+            let ctx = self.importer_ctx();
+            import_single_movie_file(
+                &ctx,
+                &fresh_movie,
+                &profile,
+                video_path,
+                *size_bytes,
+                None,
+                None,
+                now_ms,
+            )
+            .await?;
+            self.sync_importer_tickets(&ctx);
+        }
+        Ok(())
+    }
+
     async fn refresh_series_meta(&self, library_id: i64, now_ms: i64) -> Result<(), CoreError> {
         let mut series = self
             .store
             .get_series(library_id)
             .await?
             .ok_or_else(|| CoreError::not_found(format!("Series {library_id} not found.")))?;
+        self.prune_missing_series_files(series.id, now_ms).await?;
+
         let media = series_media_ref(&series);
-        let (ids, details) = self.fetch_metadata(&media).await?;
+        let has_real_id =
+            media.ids.tvdb.is_some() || media.ids.tmdb.is_some() || media.ids.imdb.is_some();
+        let (ids, details) = if has_real_id {
+            self.fetch_metadata(&media).await?
+        } else {
+            (media.ids.clone(), None)
+        };
         series.tmdb_id = series.tmdb_id.or(ids.tmdb);
         series.imdb_id = series.imdb_id.or(ids.imdb.clone());
 
@@ -271,9 +350,88 @@ impl EmbeddedLibraryManager {
                 .min();
         }
         series.refreshed_at = Some(now_ms);
-        if let Some(saved) = self.store.save_series(&series, now_ms).await? {
+        let _ = self.store.save_series(&series, now_ms).await?;
+        self.adopt_untracked_series_files(series.id, now_ms).await?;
+        if let Some(saved) = self.store.get_series(series.id).await? {
             self.sync_all_series_wanted(&saved, false, now_ms).await?;
         }
+        Ok(())
+    }
+
+    async fn prune_missing_series_files(
+        &self,
+        series_id: i64,
+        now_ms: i64,
+    ) -> Result<(), CoreError> {
+        let tracked = self.store.list_files_for_series(series_id).await?;
+        for f in tracked {
+            if !self.files.exists(Path::new(&f.absolute_path)).await? {
+                self.store.delete_file(f.id, now_ms).await?;
+            }
+        }
+        Ok(())
+    }
+
+    async fn adopt_untracked_series_files(
+        &self,
+        series_id: i64,
+        now_ms: i64,
+    ) -> Result<(), CoreError> {
+        let Some(series) = self.store.get_series(series_id).await? else {
+            return Ok(());
+        };
+        if series.folder_path.trim().is_empty() {
+            return Ok(());
+        }
+        let folder = Path::new(&series.folder_path);
+        if !self.files.exists(folder).await? {
+            return Ok(());
+        }
+        let live_paths: HashSet<String> = self
+            .store
+            .list_files_for_series(series_id)
+            .await?
+            .into_iter()
+            .map(|f| f.absolute_path)
+            .collect();
+        let mut candidates: Vec<(String, i64)> = self
+            .files
+            .list_files(folder)
+            .await?
+            .into_iter()
+            .filter_map(|(p, sz)| {
+                let s = p.to_string_lossy().into_owned();
+                (matches!(classify(&s), FileKind::Video { .. }) && !live_paths.contains(&s))
+                    .then_some((s, i64::try_from(sz).unwrap_or(i64::MAX)))
+            })
+            .collect();
+        if candidates.is_empty() {
+            return Ok(());
+        }
+        candidates.sort_by(|a, b| a.0.cmp(&b.0));
+        let profile = self
+            .resolve_quality_profile(Some(series.quality_profile_id))
+            .await?;
+        let ctx = self.importer_ctx();
+        for (video_path, size_bytes) in &candidates {
+            let Some((season, ep_nums)) = parse_episode_numbers(video_path, None) else {
+                continue;
+            };
+            let pairs: Vec<(u32, u32)> = ep_nums.into_iter().map(|en| (season, en)).collect();
+            import_single_episode_file(
+                &ctx,
+                &series,
+                &profile,
+                &pairs,
+                video_path,
+                *size_bytes,
+                None,
+                None,
+                now_ms,
+            )
+            .await?;
+        }
+        self.sync_importer_tickets(&ctx);
         Ok(())
     }
 
@@ -304,11 +462,17 @@ impl EmbeddedLibraryManager {
             .await?
             .ok_or_else(|| CoreError::not_found(format!("Movie {movie_id} not found.")))?;
         let files = self.store.list_files_for_movie(movie_id).await?;
+        let mut occupied: HashSet<String> = files.iter().map(|f| f.absolute_path.clone()).collect();
         for f in files {
             let ext = file_extension_or_mkv(&f.absolute_path);
             let rel = canonical_movie_filename(&movie.title, movie.year, &ext);
             let dest = format!("{}/{rel}", movie.folder_path.trim_end_matches('/'));
+            if f.absolute_path != dest && occupied.contains(&dest) {
+                continue;
+            }
+            occupied.remove(&f.absolute_path);
             self.move_and_repoint_file(&f, &rel, &dest).await?;
+            occupied.insert(dest);
         }
         Ok(())
     }
@@ -327,6 +491,7 @@ impl EmbeddedLibraryManager {
             }
         }
         let files = self.store.list_files_for_series(series_id).await?;
+        let mut occupied: HashSet<String> = files.iter().map(|f| f.absolute_path.clone()).collect();
         for f in files {
             let Some(covered) = by_file.get(&f.id) else {
                 continue;
@@ -334,7 +499,12 @@ impl EmbeddedLibraryManager {
             let ext = file_extension_or_mkv(&f.absolute_path);
             let rel = canonical_episode_relpath(&series, covered, &ext);
             let dest = format!("{}/{rel}", series.folder_path.trim_end_matches('/'));
+            if f.absolute_path != dest && occupied.contains(&dest) {
+                continue;
+            }
+            occupied.remove(&f.absolute_path);
             self.move_and_repoint_file(&f, &rel, &dest).await?;
+            occupied.insert(dest);
         }
         Ok(())
     }
@@ -355,7 +525,10 @@ impl EmbeddedLibraryManager {
         }
         if self.files.exists(src).await? {
             if self.files.exists(dst).await? {
-                self.files.remove_file(dst).await?;
+                return Err(CoreError::invalid(format!(
+                    "Cannot rename '{}' to '{}': destination file already exists on disk.",
+                    file.relative_path, new_rel
+                )));
             }
             self.files.place(src, dst, LinkKind::Move).await?;
         }
@@ -628,6 +801,22 @@ impl EmbeddedLibraryManager {
             .await?;
         Ok(())
     }
+}
+
+/// Canonical relative filename that `rename` assigns to a movie's video file.
+pub fn expected_movie_relative_path(movie: &CatalogMovie, current_path: &str) -> String {
+    let ext = file_extension_or_mkv(current_path);
+    canonical_movie_filename(&movie.title, movie.year, &ext)
+}
+
+/// Canonical relative path that `rename` assigns to an episode's video file.
+pub fn expected_episode_relative_path(
+    series: &CatalogSeries,
+    covered: &[&CatalogEpisode],
+    current_path: &str,
+) -> String {
+    let ext = file_extension_or_mkv(current_path);
+    canonical_episode_relpath(series, covered, &ext)
 }
 
 fn file_extension_or_mkv(path: &str) -> String {

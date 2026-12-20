@@ -160,7 +160,11 @@ impl TorznabSource {
                 let Some(t) = title else {
                     return Err(err);
                 };
-                self.client.search_text(t).await
+                let text = match year {
+                    Some(y) if !t.contains(&y.to_string()) => format!("{t} {y}"),
+                    _ => t.to_owned(),
+                };
+                self.client.search_text(&text).await
             }
             Err(err) => Err(err),
         }

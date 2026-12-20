@@ -53,6 +53,11 @@ pub trait SearchSource: Send + Sync {
     /// The configured instance this source belongs to.
     fn id(&self) -> SourceId;
 
+    /// Human-readable display label for live search progress badges.
+    fn label(&self) -> String {
+        self.id().to_string()
+    }
+
     /// What this source can search for. The search service does not call
     /// [`SearchSource::search`] for a query the source cannot answer.
     fn capabilities(&self) -> SearchCaps;

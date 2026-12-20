@@ -90,12 +90,40 @@ impl FileTarget {
             .clone()
     }
 
-    /// Replaces the link after a refresh.
+    /// Replaces the link after a refresh and clears any cached probe from the
+    /// previous URL so the next attempt probes the new endpoint.
     pub fn set_link(&self, link: DirectLink) {
         *self
             .link
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = link;
+        self.clear_probe();
+    }
+
+    /// Marks segmented `Range` mode unusable for the current link while
+    /// keeping any known total size, so the next attempt falls back to the
+    /// single stream without spending another probe request.
+    pub fn disable_range(&self) {
+        let mut guard = self
+            .probed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let total = guard
+            .and_then(|probe| probe.total)
+            .or_else(|| Some(self.size.load(Ordering::Relaxed)).filter(|size| *size > 0));
+        *guard = Some(crate::segment::probe::Probe {
+            total,
+            range_ok: false,
+        });
+    }
+
+    /// Clears the cached transfer-mode probe so the next attempt probes the
+    /// server again (for example after a remote size change).
+    pub fn clear_probe(&self) {
+        *self
+            .probed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
 }
 

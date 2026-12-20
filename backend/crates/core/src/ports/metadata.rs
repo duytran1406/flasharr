@@ -270,4 +270,12 @@ pub trait MetadataProvider: Send + Sync {
     async fn trailer(&self, _media: &MediaRef) -> Result<Option<TrailerVideo>, CoreError> {
         Ok(None)
     }
+
+    /// Streaming watch-provider IDs and ISO-3166-1 origin country codes for `media` (ADR 0020).
+    async fn distribution_meta(
+        &self,
+        _media: &MediaRef,
+    ) -> Result<(Vec<u32>, Vec<String>), CoreError> {
+        Ok((Vec::new(), Vec::new()))
+    }
 }

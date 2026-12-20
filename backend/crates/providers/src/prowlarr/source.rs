@@ -83,7 +83,7 @@ impl SearchSource for ProwlarrSource {
 
     async fn search(&self, query: &SearchQuery) -> Result<Vec<RawCandidate>, CoreError> {
         let indexers = self.client.indexers().await?;
-        let query_text = query.media.title.clone();
+        let query_text = primary_query_text(query);
         let mut all_items: Vec<Item> = Vec::new();
         // Each request is keyed by its query shape: a lane projected for one
         // indexer is skipped when an earlier indexer projected the same shape,
@@ -124,28 +124,75 @@ impl SearchSource for ProwlarrSource {
         // answering, so one slow indexer can hold this call past the client
         // timeout. Losing the lane results (which already succeeded) to a
         // failed aggregate is the wrong trade — keep them.
-        let aggregate = SearchRequest {
-            query: query_text,
-            search_type: "search".to_owned(),
-            limit: self.limit,
-            categories: self.categories.clone(),
+        let aggregate_lane = Lane {
+            search_type: "search",
             tmdb_id: None,
             imdb_id: None,
             tvdb_id: None,
             season: None,
             episode: None,
         };
-        match self.request_items(&aggregate).await {
-            Ok(items) => {
-                any_ok = true;
-                all_items.extend(items);
+        if issued.insert(request_key(&aggregate_lane, &query_text, self.limit)) {
+            let aggregate = SearchRequest {
+                query: query_text.clone(),
+                search_type: "search".to_owned(),
+                limit: self.limit,
+                categories: self.categories.clone(),
+                tmdb_id: None,
+                imdb_id: None,
+                tvdb_id: None,
+                season: None,
+                episode: None,
+            };
+            match self.request_items(&aggregate).await {
+                Ok(items) => {
+                    any_ok = true;
+                    all_items.extend(items);
+                }
+                Err(error) => {
+                    tracing::debug!(
+                        error = %error,
+                        "Prowlarr aggregate search failed; keeping lane results"
+                    );
+                    last_error = Some(error);
+                }
             }
-            Err(error) => {
-                tracing::debug!(
-                    error = %error,
-                    "Prowlarr aggregate search failed; keeping lane results"
-                );
-                last_error = Some(error);
+        }
+        // Fallback text queries (bare title without year, then distinct aliases)
+        // run only when the primary lanes + aggregate returned zero items.
+        if all_items.is_empty() {
+            for fallback_text in fallback_query_texts(query, &query_text) {
+                if !issued.insert(request_key(&aggregate_lane, &fallback_text, self.limit)) {
+                    continue;
+                }
+                let fallback_req = SearchRequest {
+                    query: fallback_text,
+                    search_type: "search".to_owned(),
+                    limit: self.limit,
+                    categories: self.categories.clone(),
+                    tmdb_id: None,
+                    imdb_id: None,
+                    tvdb_id: None,
+                    season: None,
+                    episode: None,
+                };
+                match self.request_items(&fallback_req).await {
+                    Ok(items) => {
+                        any_ok = true;
+                        let found_any = !items.is_empty();
+                        all_items.extend(items);
+                        if found_any {
+                            break;
+                        }
+                    }
+                    Err(error) => {
+                        tracing::debug!(
+                            error = %error,
+                            "Prowlarr fallback search failed"
+                        );
+                        last_error = Some(error);
+                    }
+                }
             }
         }
         // Every request failed: report the source as failed, not as an empty
@@ -175,6 +222,71 @@ impl SearchSource for ProwlarrSource {
         add_items(&self.refs, &mut candidates, &mut seen, enriched);
         Ok(candidates)
     }
+}
+
+/// Primary query string sent to Prowlarr: movie queries qualify with `year`
+/// when known (and not already present in `title`) so sequels from other years
+/// do not crowd out the target movie's releases.
+fn primary_query_text(query: &SearchQuery) -> String {
+    let trimmed = query.media.title.trim();
+    if matches!(query.target, flasharr_core::domain::media::Target::Movie)
+        && query.media.kind == flasharr_core::domain::media::MediaKind::Movie
+    {
+        if let Some(year) = query.media.year {
+            let year_str = year.to_string();
+            if !trimmed.is_empty() && !trimmed.contains(&year_str) {
+                return format!("{trimmed} {year_str}");
+            }
+        }
+    }
+    query.media.title.clone()
+}
+
+fn push_fallback(out: &mut Vec<String>, seen: &mut HashSet<String>, candidate: &str, max: usize) {
+    if out.len() >= max {
+        return;
+    }
+    let clean = candidate.trim();
+    if !clean.is_empty() && seen.insert(clean.to_lowercase()) {
+        out.push(clean.to_owned());
+    }
+}
+
+/// Bounded fallback query strings tried only when the primary Prowlarr lanes
+/// and aggregate query returned zero items.
+fn fallback_query_texts(query: &SearchQuery, primary: &str) -> Vec<String> {
+    const MAX_FALLBACKS: usize = 3;
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    seen.insert(primary.trim().to_lowercase());
+
+    push_fallback(&mut out, &mut seen, &query.media.title, MAX_FALLBACKS);
+    let is_movie = matches!(query.target, flasharr_core::domain::media::Target::Movie)
+        && query.media.kind == flasharr_core::domain::media::MediaKind::Movie;
+    for alias in &query.aliases {
+        let clean = alias.trim();
+        if clean.is_empty() {
+            continue;
+        }
+        if is_movie {
+            if let Some(year) = query.media.year {
+                let year_str = year.to_string();
+                if !clean.contains(&year_str) {
+                    push_fallback(
+                        &mut out,
+                        &mut seen,
+                        &format!("{clean} {year_str}"),
+                        MAX_FALLBACKS,
+                    );
+                }
+            }
+        }
+        push_fallback(&mut out, &mut seen, clean, MAX_FALLBACKS);
+        if out.len() >= MAX_FALLBACKS {
+            break;
+        }
+    }
+    out
 }
 
 /// How two results are recognised as the same torrent: the info hash when one
@@ -609,5 +721,34 @@ mod tests {
         add_items(&refs, &mut candidates, &mut seen, items);
         assert_eq!(candidates.len(), 1, "the same hash is one candidate");
         assert!(candidates[0].locator.info_hash().is_some());
+    }
+
+    #[test]
+    fn movie_primary_query_includes_year_and_falls_back_to_bare_title_and_aliases() {
+        let movie_q = SearchQuery {
+            media: MediaRef {
+                kind: MediaKind::Movie,
+                ids: ExternalIds {
+                    tmdb: Some(265712),
+                    tvdb: None,
+                    imdb: Some("tt3331846".to_owned()),
+                },
+                title: "Stand by Me Doraemon".to_owned(),
+                year: Some(2014),
+            },
+            target: Target::Movie,
+            aliases: vec!["Doraemon Stand by Me".to_owned()],
+        };
+        let primary = primary_query_text(&movie_q);
+        assert_eq!(primary, "Stand by Me Doraemon 2014");
+        let fallbacks = fallback_query_texts(&movie_q, &primary);
+        assert_eq!(
+            fallbacks,
+            vec![
+                "Stand by Me Doraemon".to_owned(),
+                "Doraemon Stand by Me 2014".to_owned(),
+                "Doraemon Stand by Me".to_owned(),
+            ]
+        );
     }
 }

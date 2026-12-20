@@ -166,7 +166,10 @@ pub struct LibraryEpisode {
     pub episode: u32,
     pub title: String,
     pub air_date: Option<Timestamp>,
+    pub monitored: bool,
     pub has_file: bool,
+    pub cutoff_met: bool,
+    pub overview: Option<String>,
     /// The manager's id for the episode's file, when it has one.
     pub file_id: Option<i64>,
     /// The file path, when it has one.
@@ -397,8 +400,14 @@ pub struct LibraryPatch {
     pub monitored: Option<bool>,
     pub quality_profile_id: Option<i64>,
     pub tags: Option<Vec<String>>,
-    /// The manager moves the files when this changes.
+    /// The manager moves the files when this changes (unless `move_files` is `Some(false)`).
     pub root_folder_id: Option<i64>,
+    /// Whether changing `root_folder_id` migrates existing files on disk (`true` by default).
+    pub move_files: Option<bool>,
+    /// Series only: organize episodes into `Season XX` subfolders.
+    pub season_folder: Option<bool>,
+    /// Movies only: `announced`, `in_cinemas`, or `released`.
+    pub minimum_availability: Option<String>,
 }
 
 /// What a delete does.
