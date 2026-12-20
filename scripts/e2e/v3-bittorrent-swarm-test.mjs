@@ -1104,7 +1104,7 @@ function seedOfflineTmdbMetadataCache(dbPath) {
   const entries = [
     // Health probe fixture (`TmdbHealth` probes `movie_details(550)`)
     {
-      key: 'TMDB:/movie/550?append_to_response=alternative_titles,external_ids,keywords,release_dates',
+      key: 'TMDB:/movie/550?append_to_response=alternative_titles,translations,external_ids,keywords,release_dates,watch/providers',
       value: {
         id: 550,
         title: 'Fight Club',
@@ -1116,7 +1116,7 @@ function seedOfflineTmdbMetadataCache(dbPath) {
     // Scenario 3: `Dune: Part Two` (`2024`, `tmdb_id: 693134`, `imdb_id: tt15239678`)
     // `runtime: null` allows synthetic 640 KiB multi-piece MKV payloads to pass MiB/min fake guard.
     {
-      key: 'TMDB:/movie/693134?append_to_response=alternative_titles,external_ids,keywords,release_dates',
+      key: 'TMDB:/movie/693134?append_to_response=alternative_titles,translations,external_ids,keywords,release_dates,watch/providers',
       value: {
         id: 693134,
         title: 'Dune: Part Two',
@@ -1145,7 +1145,7 @@ function seedOfflineTmdbMetadataCache(dbPath) {
       },
     },
     {
-      key: 'TMDB:/tv/95396?append_to_response=alternative_titles,translations,external_ids,keywords,content_ratings',
+      key: 'TMDB:/tv/95396?append_to_response=alternative_titles,translations,external_ids,keywords,content_ratings,watch/providers',
       value: {
         id: 95396,
         name: 'Severance',
