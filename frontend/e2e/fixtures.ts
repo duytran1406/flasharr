@@ -58,18 +58,27 @@ function resolveFlasharrBinary(): string {
 		return envBin;
 	}
 
+	const cargoTargetDir = process.env.CARGO_TARGET_DIR?.trim();
 	const candidates = [
+		...(cargoTargetDir
+			? [
+					path.join(cargoTargetDir, 'debug', 'flasharr'),
+					path.join(cargoTargetDir, 'release', 'flasharr'),
+				]
+			: []),
 		path.join(REPO_ROOT, 'backend', 'target', 'debug', 'flasharr'),
 		path.join(REPO_ROOT, 'backend', 'target', 'release', 'flasharr'),
 		'/home/queen/agent-workspace/flasharr/backend/target/debug/flasharr',
 		'/home/queen/agent-workspace/flasharr/backend/target/release/flasharr',
 	];
 
-	for (const candidate of candidates) {
-		if (fs.existsSync(candidate)) {
-			cachedBinaryPath = candidate;
-			return candidate;
-		}
+	// Prefer the most recently built binary so a stale target dir is never picked over a fresh one.
+	const existing = candidates
+		.filter((candidate) => fs.existsSync(candidate))
+		.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs);
+	if (existing.length > 0) {
+		cachedBinaryPath = existing[0];
+		return existing[0];
 	}
 
 	const manifestPath = path.join(REPO_ROOT, 'backend', 'Cargo.toml');

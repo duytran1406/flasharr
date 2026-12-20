@@ -635,48 +635,46 @@ test.describe('05 · WCAG Accessibility, Semantic Landmarks, Keyboard Navigation
     );
     expect(returnedToSubTrigger).toBe(true);
 
-    // Also verify Ctrl+n opens Add Download chooser modal and Escape dismisses it
+    // Also verify Ctrl+n opens Add Download modal and Escape dismisses it
     await page.keyboard.press('Control+n');
-    const addChooserDialog = page.getByRole('dialog', {
-      name: 'Choose download source',
+    const addDownloadDialog = page.getByRole('dialog', {
+      name: 'Add Download',
     });
-    await expect(addChooserDialog).toBeVisible();
+    await expect(addDownloadDialog).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(addChooserDialog).toHaveCount(0);
+    await expect(addDownloadDialog).toHaveCount(0);
 
     // ─────────────────────────────────────────────────────────────────────────
     // 3. Interactive Form Validation & User-Readable Error Feedback
     // ─────────────────────────────────────────────────────────────────────────
-    // 3a. Submitting an unsupported link scheme in Add Download -> Fshare / Direct URL
+    // 3a. Submitting an unsupported link scheme in unified Add Download modal
     await page.goto(`${flasharrServer.baseURL}/downloads`);
     await waitForAppShellReady(page);
     await page
       .locator('header.desktop-header')
       .getByRole('button', { name: /Add Download/i })
       .click();
-    await expect(addChooserDialog).toBeVisible();
-    await addChooserDialog.getByRole('button', { name: /Fshare \/ Direct/i }).click();
-
-    const fshareModal = page.getByRole('dialog', {
-      name: /Add Fshare \/ direct download/i,
-    });
-    await expect(fshareModal).toBeVisible();
+    await expect(addDownloadDialog).toBeVisible();
 
     // First: unsupported scheme rejected cleanly by client form validation with zero network noise
-    await fshareModal
-      .locator('#download-url')
+    await addDownloadDialog
+      .locator('#intake-links-textarea')
       .fill('ftp://unsupported.invalid/nonexistent-video.mkv');
-    await fshareModal.getByRole('button', { name: /Queue Download/i }).click();
+    await addDownloadDialog.getByRole('button', { name: /Queue Download/i }).click();
 
-    const urlErrorBanner = fshareModal.locator('.error-message[role="alert"]');
-    await expect(urlErrorBanner).toContainText('Only http:// and https:// URLs are supported');
+    const urlErrorBanner = addDownloadDialog.locator('.error-message[role="alert"]');
+    await expect(urlErrorBanner).toContainText(
+      'only magnet:, http://, and https:// links are supported',
+    );
 
     // Second: unconfigured Fshare host rejected by backend (HTTP 422) and surfaced in role="alert"
     const expected422Promise = page.waitForResponse(
       (res) => res.url().includes('/api/acquisitions') && res.request().method() === 'POST',
     );
-    await fshareModal.locator('#download-url').fill('https://www.fshare.vn/file/UNCONFIGURED123');
-    await fshareModal.getByRole('button', { name: /Queue Fshare/i }).click();
+    await addDownloadDialog
+      .locator('#intake-links-textarea')
+      .fill('https://www.fshare.vn/file/UNCONFIGURED123');
+    await addDownloadDialog.getByRole('button', { name: /Queue Download/i }).click();
     const acq422Res = await expected422Promise;
     expect(acq422Res.status()).toBe(422);
     await expect(urlErrorBanner).toContainText('No enabled account or plugin can fetch');
@@ -692,15 +690,16 @@ test.describe('05 · WCAG Accessibility, Semantic Landmarks, Keyboard Navigation
 
     // Modal stays open on validation/intake failure and dismisses cleanly on Escape
     await page.keyboard.press('Escape');
-    await expect(fshareModal).toHaveCount(0);
+    await expect(addDownloadDialog).toHaveCount(0);
 
     // 3b. Submitting a relative path in /arr/settings Root Folder form shows user-readable validation alert
     await page.goto(`${flasharrServer.baseURL}/arr/settings`);
     await waitForAppShellReady(page);
+    await page.getByRole('button', { name: /Add Movie root folder/i }).click();
     const rootInput = page.locator('#new-root-folder-input');
     await rootInput.fill('relative/path/without/leading-slash');
     await rootInput.press('Enter');
-    await expect(page.locator('.arr-settings-hub [role="alert"]')).toContainText(
+    await expect(page.getByRole('dialog', { name: /Add Root Folder/i }).getByRole('alert')).toContainText(
       'Root folder path must be an absolute path starting with "/"',
     );
 

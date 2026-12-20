@@ -242,6 +242,13 @@ function scanDirectoryForPlaintextCanaries(dirPath, forbiddenSecrets) {
 // Process Lifecycle & HTTP Test Client Helpers
 // ============================================================================
 
+// Additive-tolerant: every expected field must match; extra fields are allowed.
+function assertSupersetOf(actual, expected, label) {
+  for (const [k, v] of Object.entries(expected)) {
+    assert.deepEqual(actual?.[k], v, `${label}: field ${k}`);
+  }
+}
+
 async function spawnFlasharrInstance({
   binPath,
   port,
@@ -824,7 +831,10 @@ async function main() {
         body: expectedDownloadsSettings,
       });
       assert.equal(putDl.status, 200, `PUT /api/settings/downloads: ${putDl.rawText}`);
-      assert.deepEqual(putDl.json, expectedDownloadsSettings);
+      assertSupersetOf(putDl.json, expectedDownloadsSettings, 'PUT downloads');
+      for (const k of ['seed_ratio_limit', 'seed_time_minutes', 'cleanup_staging_on_seed_stop']) {
+        assert.ok(k in putDl.json, `DownloadSettings must expose ${k}`);
+      }
 
       const expectedLibrarySettings = {
         movies_root: moviesDir,
@@ -1016,7 +1026,8 @@ async function main() {
       // Download & library settings persisted intact.
       const getDlAfter = await client2.withCookie('GET', '/api/settings/downloads');
       assert.equal(getDlAfter.status, 200);
-      assert.deepEqual(getDlAfter.json, expectedDownloadsSettings);
+      assertSupersetOf(getDlAfter.json, expectedDownloadsSettings, 'GET downloads after restart');
+      assert.deepEqual(getDlAfter.json, putDl.json);
 
       const getLibAfter = await client2.withCookie('GET', '/api/settings/library');
       assert.equal(getLibAfter.status, 200);
