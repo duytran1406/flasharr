@@ -8,6 +8,7 @@ use flasharr_core::{
     },
     ports::ProviderStatus,
 };
+use flasharr_providers::stremio::StremioSettings;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use ts_rs::TS;
@@ -141,6 +142,71 @@ pub struct ProviderStatusDto {
     /// When the last check ran, in milliseconds since the Unix epoch.
     #[ts(type = "number | null")]
     pub checked_at: Option<i64>,
+}
+
+/// Body of `POST /api/plugins/stremio/manifest`.
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct InspectStremioManifestRequest {
+    pub install_url: String,
+}
+
+/// Sanitized rich metadata inspected from a Stremio add-on manifest.
+///
+/// Never echoes secret path tokens or query parameters embedded in `install_url`.
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+pub struct StremioManifestPreviewDto {
+    pub manifest_id: String,
+    pub name: String,
+    pub version: Option<String>,
+    pub description: Option<String>,
+    pub logo: Option<String>,
+    pub background: Option<String>,
+    pub resources: Vec<String>,
+    pub types: Vec<String>,
+    pub id_prefixes: Vec<String>,
+    #[ts(type = "number")]
+    pub catalog_count: usize,
+    pub configurable: bool,
+    pub configuration_required: bool,
+    pub has_custom_config: bool,
+    pub transport_host: String,
+    pub configure_url: Option<String>,
+    #[ts(type = "number")]
+    pub latency_ms: u64,
+}
+
+impl StremioManifestPreviewDto {
+    pub fn from_settings(settings: StremioSettings, latency_ms: u64) -> Self {
+        Self {
+            manifest_id: settings.manifest_id,
+            name: settings.name,
+            version: settings.version,
+            description: settings.description,
+            logo: settings.logo,
+            background: settings.background,
+            resources: settings.resources,
+            types: settings.types,
+            id_prefixes: settings.id_prefixes,
+            catalog_count: settings.catalog_count,
+            configurable: settings.configurable,
+            configuration_required: settings.configuration_required,
+            has_custom_config: settings.has_custom_config,
+            transport_host: settings.transport_host,
+            configure_url: settings.configure_url,
+            latency_ms,
+        }
+    }
+}
+
+/// Response of `POST /api/plugin-instances/{id}/stremio-sync`.
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+pub struct StremioSyncResponseDto {
+    pub instance: PluginInstanceDto,
+    pub manifest: StremioManifestPreviewDto,
 }
 
 impl From<&PluginDescriptor> for PluginDto {

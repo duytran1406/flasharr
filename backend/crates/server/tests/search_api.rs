@@ -251,3 +251,218 @@ async fn session_nobody_subscribes_to_is_cancelled_after_grace_period() {
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn grab_correlates_movie_collections_and_tv_series_episode_targets() {
+    use flasharr_core::{
+        app::acquisition::{
+            AcquisitionService, KeepInDownloadFolder, PipelineConfig, PipelineParts, Supervisor,
+        },
+        domain::{
+            ids::{ClientId, ProviderId},
+            media::{ExternalIds, MediaKind, MediaRef},
+            time::Timestamp,
+        },
+        ports::{
+            metadata::CollectionRef, AcquisitionRepo, Clock, DownloadClient, LinkResolver,
+            MediaDetails, MetadataProvider,
+        },
+        testing::{
+            FakeClock, FakeDownloadClient, FakeLinkResolver, FakeMetadataProvider, FixedProviders,
+            InMemoryAcquisitionRepo,
+        },
+    };
+
+    let bus = Arc::new(EventBus::new(256, 256));
+
+    // 1) Search source scripted for Movie Collection part + TV Series episode
+    let source = FakeSearchSource::new(SourceId::new("fshare-fake").unwrap());
+    source.results.push(Ok(vec![RawCandidate {
+        name: "The.Witch.Part.1.The.Subversion.2018.1080p.BluRay.x265.mkv".to_owned(),
+        file_name: None,
+        locator: flasharr_core::domain::locator::Locator::HostedFile {
+            url: flasharr_core::domain::locator::SensitiveUrl::new(
+                "https://fshare.vn/file/WITCH2018",
+            ),
+        },
+        size_bytes: Some(8_000_000_000),
+        info_hash: None,
+        seeders: None,
+        origin_label: None,
+    }]));
+    source.results.push(Ok(vec![RawCandidate {
+        name: "Severance.S01E03.In.Perpetuity.2160p.ATVP.WEB-DL.x265.mkv".to_owned(),
+        file_name: None,
+        locator: flasharr_core::domain::locator::Locator::HostedFile {
+            url: flasharr_core::domain::locator::SensitiveUrl::new("https://fshare.vn/file/SEV103"),
+        },
+        size_bytes: Some(4_500_000_000),
+        info_hash: None,
+        seeders: None,
+        origin_label: None,
+    }]));
+
+    // 2) Metadata provider returning `belongs_to_collection = The Witch Collection`
+    let metadata = Arc::new(FakeMetadataProvider::new());
+    metadata.details.push(Ok(MediaDetails {
+        media: MediaRef {
+            kind: MediaKind::Movie,
+            ids: ExternalIds {
+                tmdb: Some(523849),
+                tvdb: None,
+                imdb: None,
+            },
+            title: "The Witch: Part 1 - The Subversion".to_owned(),
+            year: Some(2018),
+        },
+        belongs_to_collection: Some(CollectionRef {
+            id: 974787,
+            name: Some("The Witch Collection".to_owned()),
+            poster: None,
+            backdrop: None,
+        }),
+        ..MediaDetails::default()
+    }));
+
+    let search_service = Arc::new(
+        SearchService::new(
+            vec![Arc::new(source) as Arc<dyn SearchSource>],
+            Vec::new(),
+            Arc::clone(&bus),
+            Arc::new(SequentialIds::new("s-")) as Arc<dyn IdGenerator>,
+        )
+        .with_metadata(vec![metadata as Arc<dyn MetadataProvider>]),
+    );
+
+    // 3) Minimal in-memory AcquisitionService so `/api/searches/:id/grab` creates real acquisitions
+    let resolver =
+        FakeLinkResolver::new(ProviderId::new("fshare-1").unwrap()).with_handles(|loc| {
+            matches!(
+                loc,
+                flasharr_core::domain::locator::Locator::HostedFile { .. }
+            )
+        });
+    let client = FakeDownloadClient::new(ClientId::new("engine").unwrap());
+    let providers = FixedProviders::new(
+        vec![Arc::new(resolver) as Arc<dyn LinkResolver>],
+        vec![Arc::new(client) as Arc<dyn DownloadClient>],
+    );
+    let repo = Arc::new(InMemoryAcquisitionRepo::new()) as Arc<dyn AcquisitionRepo>;
+    let clock = Arc::new(FakeClock::new(Timestamp(1_700_000_000_000))) as Arc<dyn Clock>;
+    let supervisor = Supervisor::new(
+        PipelineParts {
+            repo,
+            providers: Arc::new(providers),
+            placement: Arc::new(KeepInDownloadFolder),
+            bus: Arc::clone(&bus),
+            clock,
+            import: None,
+        },
+        PipelineConfig::default(),
+    );
+    let acquisitions = Arc::new(AcquisitionService::new(
+        supervisor,
+        Arc::new(SequentialIds::new("acq-")) as Arc<dyn IdGenerator>,
+    ));
+
+    let state = AppState::new(
+        Arc::new(AcceptAll),
+        vec!["search".to_owned(), "downloads".to_owned()],
+    )
+    .with_events(bus)
+    .with_searches(search_service)
+    .with_acquisitions(acquisitions);
+
+    // Grab 1: Movie in "The Witch Collection"
+    let (status, started) = call(
+        &state,
+        Method::POST,
+        "/api/searches",
+        Some(json!({
+            "media": {
+                "type": "movie",
+                "tmdb": 523849,
+                "title": "The Witch: Part 1 - The Subversion",
+                "year": 2018
+            },
+            "target": { "kind": "movie" }
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{started}");
+    let witch_sid = started["id"].as_str().unwrap();
+    sleep(Duration::from_millis(120)).await;
+    let (_, snap) = call(
+        &state,
+        Method::GET,
+        &format!("/api/searches/{witch_sid}"),
+        None,
+    )
+    .await;
+    let witch_cand = snap["rows"][0]["candidates"][0].as_str().unwrap();
+
+    let (grab_status, grabbed) = call(
+        &state,
+        Method::POST,
+        &format!("/api/searches/{witch_sid}/grab"),
+        Some(json!({ "candidate": witch_cand })),
+    )
+    .await;
+    assert_eq!(grab_status, StatusCode::CREATED, "{grabbed}");
+    assert_eq!(
+        grabbed["acquisition"]["batch_id"],
+        "media:collection:974787"
+    );
+    assert_eq!(grabbed["acquisition"]["batch_name"], "The Witch Collection");
+    assert_eq!(grabbed["acquisition"]["tmdb_id"], 523849);
+    assert_eq!(grabbed["acquisition"]["media_ref"]["collection_id"], 974787);
+    assert_eq!(
+        grabbed["acquisition"]["media_ref"]["collection_name"],
+        "The Witch Collection"
+    );
+
+    // Grab 2: TV Series "Severance" season search -> grabbing single episode S01E03
+    let (status, tv_started) = call(
+        &state,
+        Method::POST,
+        "/api/searches",
+        Some(json!({
+            "media": {
+                "type": "series",
+                "tmdb": 95396,
+                "tvdb": 371980,
+                "title": "Severance",
+                "year": 2022
+            },
+            "target": { "kind": "season", "season": 1 }
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{tv_started}");
+    let tv_sid = tv_started["id"].as_str().unwrap();
+    sleep(Duration::from_millis(120)).await;
+    let (_, tv_snap) = call(
+        &state,
+        Method::GET,
+        &format!("/api/searches/{tv_sid}"),
+        None,
+    )
+    .await;
+    let tv_cand = tv_snap["rows"][0]["candidates"][0].as_str().unwrap();
+
+    let (tv_grab_status, tv_grabbed) = call(
+        &state,
+        Method::POST,
+        &format!("/api/searches/{tv_sid}/grab"),
+        Some(json!({ "candidate": tv_cand })),
+    )
+    .await;
+    assert_eq!(tv_grab_status, StatusCode::CREATED, "{tv_grabbed}");
+    assert_eq!(tv_grabbed["acquisition"]["batch_id"], "media:tv:371980");
+    assert_eq!(tv_grabbed["acquisition"]["batch_name"], "Severance");
+    assert_eq!(tv_grabbed["acquisition"]["tvdb_id"], 371980);
+    assert_eq!(
+        tv_grabbed["acquisition"]["target"],
+        json!({ "kind": "episode", "season": 1, "episode": 3 })
+    );
+}

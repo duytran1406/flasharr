@@ -131,6 +131,21 @@ fn locators_of_every_kind_have_a_safe_display() {
         },
     };
     assert_eq!(source_of(&torrent).display, "torrent");
+    let uploaded = Locator::Torrent {
+        info_hash: flasharr_core::domain::info_hash::InfoHash::parse(
+            "6eaf2d89d7a8e1ea1c640340f6b49e9126cc3df1",
+        )
+        .ok(),
+        source: TorrentSource::TorrentBytes {
+            bytes_base64: "ZDQ6aW5mb2Q2Omxlbmd0aGkxMjNlNDpuYW1lNDp0ZXN0ZWU=".to_owned(),
+            filename: Some("secret-passkey.torrent".to_owned()),
+        },
+    };
+    assert_eq!(source_of(&uploaded).kind, SourceKindDto::Torrent);
+    assert_eq!(
+        source_of(&uploaded).display,
+        "6eaf2d89d7a8e1ea1c640340f6b49e9126cc3df1"
+    );
     let debrid = Locator::DebridItem {
         provider: ProviderId::new("p").unwrap(),
         remote_id: "12345".to_owned(),

@@ -4,12 +4,16 @@
 //! the source shows only scheme and host, and an error message has any URL in it
 //! cut down the same way, because a message could quote one.
 
-use flasharr_core::domain::{
-    acquisition::{Acquisition, AcquisitionFile, AcquisitionState, Origin},
-    event::Progress,
-    locator::{Locator, SensitiveUrl},
-    media::{MediaKind, MediaRef},
-    CoreError, ErrorClass,
+use flasharr_core::{
+    app::registry::Registry,
+    domain::{
+        acquisition::{Acquisition, AcquisitionFile, AcquisitionState, Origin},
+        event::Progress,
+        locator::{Locator, SensitiveUrl},
+        media::{MediaKind, MediaRef},
+        plan::{Executor, Transport},
+        CoreError, ErrorClass,
+    },
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -44,7 +48,12 @@ fn media_kind_dto(kind: MediaKind) -> MediaKindDto {
     }
 }
 
-fn media_ref_dto(media: &MediaRef) -> MediaRefDto {
+fn media_ref_dto(
+    media: &MediaRef,
+    batch_id: Option<&str>,
+    batch_name: Option<&str>,
+) -> MediaRefDto {
+    let (collection_id, collection_name) = extract_collection_from_batch(batch_id, batch_name);
     MediaRefDto {
         kind: media_kind_dto(media.kind),
         tmdb: media.ids.tmdb,
@@ -52,7 +61,34 @@ fn media_ref_dto(media: &MediaRef) -> MediaRefDto {
         imdb: media.ids.imdb.clone(),
         title: media.title.clone(),
         year: media.year,
+        collection_id,
+        collection_name,
     }
+}
+
+fn extract_collection_from_batch(
+    batch_id: Option<&str>,
+    batch_name: Option<&str>,
+) -> (Option<u32>, Option<String>) {
+    let Some(bid) = batch_id else {
+        return (None, None);
+    };
+    if let Some(raw_id) = bid.strip_prefix("media:collection:") {
+        let cid = raw_id.parse::<u32>().ok().filter(|id| *id > 0);
+        let cname = batch_name
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned);
+        return (cid, cname);
+    }
+    if bid.starts_with("media:collection-title:") {
+        let cname = batch_name
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned);
+        return (None, cname);
+    }
+    (None, None)
 }
 
 /// Who asked for an acquisition.
@@ -128,6 +164,141 @@ fn source_of(locator: &Locator) -> SourceDto {
     }
 }
 
+fn active_source_of(acquisition: &Acquisition) -> SourceDto {
+    if let Locator::Torrent { info_hash, .. } = &acquisition.locator {
+        if matches!(
+            acquisition.plan.current().map(|step| &step.executor),
+            Some(Executor::Engine {
+                transport: Transport::Http,
+                ..
+            })
+        ) {
+            return SourceDto {
+                kind: SourceKindDto::DebridItem,
+                display: info_hash
+                    .as_ref()
+                    .map_or_else(|| "debrid".to_owned(), ToString::to_string),
+            };
+        }
+    }
+    source_of(&acquisition.locator)
+}
+
+fn canonical_plugin_label(plugin: &str) -> Option<&'static str> {
+    match plugin.trim().to_ascii_lowercase().as_str() {
+        "torbox" => Some("TorBox"),
+        "realdebrid" | "real-debrid" | "real_debrid" => Some("Real-Debrid"),
+        "alldebrid" | "all-debrid" | "all_debrid" => Some("AllDebrid"),
+        "premiumize" => Some("Premiumize"),
+        "debridlink" | "debrid-link" | "debrid_link" => Some("Debrid-Link"),
+        "fshare" => Some("Fshare"),
+        "http-host" | "http_host" => Some("Direct HTTP"),
+        _ => None,
+    }
+}
+
+fn infer_provider_from_id(raw_id: &str) -> Option<&'static str> {
+    let lower = raw_id.trim().to_ascii_lowercase();
+    if lower.contains("torbox") {
+        Some("TorBox")
+    } else if lower.contains("realdebrid") || lower.contains("real-debrid") {
+        Some("Real-Debrid")
+    } else if lower.contains("alldebrid") || lower.contains("all-debrid") {
+        Some("AllDebrid")
+    } else if lower.contains("premiumize") {
+        Some("Premiumize")
+    } else if lower.contains("fshare") {
+        Some("Fshare")
+    } else {
+        None
+    }
+}
+
+fn registry_provider_label(registry: Option<&Registry>, provider_id: &str) -> Option<String> {
+    let registry = registry?;
+    let live = registry.instance(provider_id)?;
+    if let Some(label) = canonical_plugin_label(&live.plugin) {
+        return Some(label.to_owned());
+    }
+    if let Ok(descriptor) = registry.descriptor(&live.plugin) {
+        return Some(descriptor.name.to_owned());
+    }
+    None
+}
+
+fn transport_and_provider_of(
+    acquisition: &Acquisition,
+    registry: Option<&Registry>,
+) -> (Option<String>, Option<String>) {
+    match acquisition.plan.current().map(|step| &step.executor) {
+        Some(Executor::Engine {
+            resolver,
+            transport: Transport::NativeTorrent,
+            ..
+        }) => {
+            let _ = resolver;
+            (
+                Some("bittorrent".to_owned()),
+                Some("Embedded BitTorrent".to_owned()),
+            )
+        }
+        Some(Executor::External { client }) => (
+            Some("bittorrent".to_owned()),
+            Some(
+                infer_provider_from_id(client.as_str())
+                    .unwrap_or("External Torrent Client")
+                    .to_owned(),
+            ),
+        ),
+        Some(Executor::Engine {
+            resolver,
+            transport: Transport::Http,
+            ..
+        }) => {
+            let is_debrid = matches!(
+                acquisition.locator,
+                Locator::Torrent { .. } | Locator::DebridItem { .. }
+            );
+            let transport = if is_debrid { "debrid_http" } else { "http" };
+            let label = registry_provider_label(registry, resolver.as_str())
+                .or_else(|| infer_provider_from_id(resolver.as_str()).map(str::to_owned))
+                .or_else(|| match &acquisition.locator {
+                    Locator::HostedFile { url } | Locator::HostedFolder { url } => {
+                        let redacted = url.redacted().to_ascii_lowercase();
+                        if redacted.contains("fshare.") {
+                            Some("Fshare".to_owned())
+                        } else {
+                            Some("Direct HTTP".to_owned())
+                        }
+                    }
+                    Locator::Torrent { .. } | Locator::DebridItem { .. } => {
+                        Some("Debrid".to_owned())
+                    }
+                });
+            (Some(transport.to_owned()), label)
+        }
+        None => match &acquisition.locator {
+            Locator::Torrent { .. } => (
+                Some("bittorrent".to_owned()),
+                Some("Embedded BitTorrent".to_owned()),
+            ),
+            Locator::DebridItem { provider, .. } => (
+                Some("debrid_http".to_owned()),
+                registry_provider_label(registry, provider.as_str())
+                    .or_else(|| infer_provider_from_id(provider.as_str()).map(str::to_owned))
+                    .or_else(|| Some("Debrid".to_owned())),
+            ),
+            Locator::HostedFile { url } | Locator::HostedFolder { url } => {
+                let label = if url.redacted().to_ascii_lowercase().contains("fshare.") {
+                    "Fshare"
+                } else {
+                    "Direct HTTP"
+                };
+                (Some("http".to_owned()), Some(label.to_owned()))
+            }
+        },
+    }
+}
 /// How far a transfer has got.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -253,6 +424,10 @@ pub struct AcquisitionDto {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub media_ref: Option<MediaRefDto>,
+    /// Correlated target part (`movie`, `season`, or `episode`) from `acquisition.target`.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub target: Option<TargetDto>,
     pub files: Vec<FileDto>,
     pub error: Option<AcquisitionErrorDto>,
     #[ts(type = "number")]
@@ -271,10 +446,24 @@ pub struct AcquisitionDto {
     pub batch_id: Option<String>,
     /// Display name of the batch, as the client named it at create time.
     pub batch_name: Option<String>,
+    /// Non-secret BitTorrent info-hash when backed by a torrent or debrid-cached torrent.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub info_hash: Option<String>,
+    /// Canonical active provider or engine label (`TorBox`, `Fshare`, `Embedded BitTorrent`, etc.).
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub provider_label: Option<String>,
+    /// Active step transport (`debrid_http`, `http`, or `bittorrent`).
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub transport: Option<String>,
 }
 
-impl From<&Acquisition> for AcquisitionDto {
-    fn from(acquisition: &Acquisition) -> Self {
+impl AcquisitionDto {
+    /// Converts `acquisition` into its wire DTO, resolving any opaque plugin
+    /// instance ID on the active plan step through `registry` when supplied.
+    pub fn from_with_registry(acquisition: &Acquisition, registry: Option<&Registry>) -> Self {
         let active = !matches!(
             acquisition.state,
             AcquisitionState::Paused
@@ -304,19 +493,29 @@ impl From<&Acquisition> for AcquisitionDto {
             .media
             .as_ref()
             .map(|media| media_kind_dto(media.kind));
-        let media_ref = acquisition.media.as_ref().map(media_ref_dto);
+        let media_ref = acquisition.media.as_ref().map(|media| {
+            media_ref_dto(
+                media,
+                acquisition.batch_id.as_deref(),
+                acquisition.batch_name.as_deref(),
+            )
+        });
+        let target = acquisition.target.as_ref().map(TargetDto::from);
+        let info_hash = acquisition.locator.info_hash().map(ToString::to_string);
+        let (transport, provider_label) = transport_and_provider_of(acquisition, registry);
         Self {
             id: acquisition.id.to_string(),
             origin: acquisition.origin.into(),
             title: acquisition.title.clone(),
             state: acquisition.state.into(),
-            source: source_of(&acquisition.locator),
+            source: active_source_of(acquisition),
             progress,
             eta_seconds,
             tmdb_id,
             tvdb_id,
             media_kind,
             media_ref,
+            target,
             files: acquisition.files.iter().map(FileDto::from).collect(),
             error: acquisition.error.as_ref().map(Into::into),
             created_at: acquisition.created_at.millis(),
@@ -326,7 +525,16 @@ impl From<&Acquisition> for AcquisitionDto {
             fallback_reason: fallback_reason(&acquisition.plan),
             batch_id: acquisition.batch_id.clone(),
             batch_name: acquisition.batch_name.clone(),
+            info_hash,
+            provider_label,
+            transport,
         }
+    }
+}
+
+impl From<&Acquisition> for AcquisitionDto {
+    fn from(acquisition: &Acquisition) -> Self {
+        Self::from_with_registry(acquisition, None)
     }
 }
 
@@ -372,8 +580,17 @@ pub struct AcquisitionPage {
 #[serde(deny_unknown_fields)]
 #[ts(export)]
 pub struct CreateAcquisitionRequest {
-    /// A link to a file on a host one of the configured accounts handles.
+    /// A link to a file, magnet, or `.torrent` URL (may be empty when `torrent_base64` is provided).
+    #[serde(default)]
     pub url: String,
+    /// Optional base64-encoded `.torrent` file bytes (at most 4 MiB decoded).
+    #[serde(default)]
+    #[ts(optional)]
+    pub torrent_base64: Option<String>,
+    /// Optional original `.torrent` filename for display fallback.
+    #[serde(default)]
+    #[ts(optional)]
+    pub torrent_filename: Option<String>,
     /// Groups this acquisition with others from the same bulk request. A
     /// client-generated string, opaque to the server (ADR 0017).
     #[serde(default)]
@@ -599,10 +816,105 @@ mod eta_and_media_tests {
 
         // Uncorrelated acquisition maps all media fields to None.
         acq.media = None;
+        acq.target = None;
         let bare_dto = AcquisitionDto::from(&acq);
         assert_eq!(bare_dto.tmdb_id, None);
         assert_eq!(bare_dto.tvdb_id, None);
         assert_eq!(bare_dto.media_kind, None);
         assert_eq!(bare_dto.media_ref, None);
+        assert_eq!(bare_dto.target, None);
+        assert_eq!(bare_dto.provider_label.as_deref(), Some("Fshare"));
+        assert_eq!(bare_dto.transport.as_deref(), Some("http"));
+
+        // Collection-batched movie acquisition surfaces collection_id, collection_name, and target.
+        acq.media = Some(MediaRef {
+            kind: MediaKind::Movie,
+            ids: ExternalIds {
+                tmdb: Some(523849),
+                tvdb: None,
+                imdb: None,
+            },
+            title: "The Witch: Part 1 - The Subversion".to_owned(),
+            year: Some(2018),
+        });
+        acq.target = Some(Target::Episode {
+            season: 1,
+            episode: 4,
+        });
+        acq.batch_id = Some("media:collection:974787".to_owned());
+        acq.batch_name = Some("The Witch Collection".to_owned());
+        let coll_dto = AcquisitionDto::from(&acq);
+        assert_eq!(
+            coll_dto.target,
+            Some(TargetDto::Episode {
+                season: 1,
+                episode: 4
+            })
+        );
+        let coll_media = coll_dto.media_ref.as_ref().unwrap();
+        assert_eq!(coll_media.collection_id, Some(974787));
+        assert_eq!(
+            coll_media.collection_name.as_deref(),
+            Some("The Witch Collection")
+        );
+    }
+
+    #[test]
+    fn debrid_backed_torrent_reports_debrid_source_and_flips_to_torrent_on_fallback() {
+        use flasharr_core::domain::{info_hash::InfoHash, locator::TorrentSource};
+
+        let hash = InfoHash::parse("6162636465666768696a6b6c6d6e6f7071727374").unwrap();
+        let plan = Plan::new(vec![
+            Executor::Engine {
+                client: ClientId::new("engine").unwrap(),
+                resolver: ProviderId::new("torbox-1").unwrap(),
+                transport: Transport::Http,
+            },
+            Executor::Engine {
+                client: ClientId::new("engine").unwrap(),
+                resolver: ProviderId::new("engine").unwrap(),
+                transport: Transport::NativeTorrent,
+            },
+        ])
+        .unwrap();
+
+        let mut acq = sample_acquisition();
+        acq.locator = Locator::Torrent {
+            info_hash: Some(hash),
+            source: TorrentSource::Magnet {
+                uri: SensitiveUrl::new(
+                    "magnet:?xt=urn:btih:6162636465666768696a6b6c6d6e6f7071727374",
+                ),
+            },
+        };
+        acq.plan = plan;
+
+        let debrid_dto = AcquisitionDto::from(&acq);
+        assert_eq!(debrid_dto.source.kind, SourceKindDto::DebridItem);
+        assert_eq!(
+            debrid_dto.source.display,
+            "6162636465666768696a6b6c6d6e6f7071727374"
+        );
+        assert_eq!(
+            debrid_dto.info_hash.as_deref(),
+            Some("6162636465666768696a6b6c6d6e6f7071727374")
+        );
+        assert_eq!(debrid_dto.provider_label.as_deref(), Some("TorBox"));
+        assert_eq!(debrid_dto.transport.as_deref(), Some("debrid_http"));
+
+        // If Step 0 (Debrid) fails and advances to Step 1 (NativeTorrent),
+        // the DTO reflects native BitTorrent execution while keeping info_hash.
+        assert!(acq.plan.advance("not cached"));
+        let bt_dto = AcquisitionDto::from(&acq);
+        assert_eq!(bt_dto.source.kind, SourceKindDto::Torrent);
+        assert_eq!(
+            bt_dto.info_hash.as_deref(),
+            Some("6162636465666768696a6b6c6d6e6f7071727374")
+        );
+        assert_eq!(
+            bt_dto.provider_label.as_deref(),
+            Some("Embedded BitTorrent")
+        );
+        assert_eq!(bt_dto.transport.as_deref(), Some("bittorrent"));
     }
 }

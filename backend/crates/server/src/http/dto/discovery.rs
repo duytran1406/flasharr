@@ -204,6 +204,10 @@ pub struct DiscoveryDetailDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub trailer_youtube_key: Option<String>,
+    #[serde(default)]
+    pub origin_countries: Vec<String>,
+    #[serde(default)]
+    pub watch_provider_ids: Vec<u32>,
 }
 
 /// Response of `GET /api/discovery/trailer/:kind/:id` (ADR 0020 P0.6).

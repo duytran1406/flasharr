@@ -214,11 +214,53 @@ mod tests {
     #[tokio::test]
     async fn app_routes_get_index_html_and_assets_are_served() {
         let dir = temp_static_dir("spa");
+        fs::create_dir_all(dir.join("_app/immutable")).unwrap();
+        fs::write(dir.join("_app/immutable/chunk.123.js"), "export{}").unwrap();
         let app = || router(testing::state(), &options(&dir, &[]));
-        let (status, kind, _, body) = get(app(), "/some/app/route", None).await;
-        assert_eq!(status, StatusCode::OK);
-        assert!(kind.is_some_and(|kind| kind.starts_with("text/html")));
-        assert_eq!(body, "<html>app</html>");
+
+        let spa_resp = app()
+            .oneshot(
+                Request::builder()
+                    .uri("/some/app/route")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(spa_resp.status(), StatusCode::OK);
+        assert_eq!(
+            spa_resp
+                .headers()
+                .get(header::CACHE_CONTROL)
+                .and_then(|v| v.to_str().ok()),
+            Some("no-cache, no-store, must-revalidate")
+        );
+        assert!(spa_resp
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|kind| kind.starts_with("text/html")));
+        let body = to_bytes(spa_resp.into_body(), 1024 * 1024).await.unwrap();
+        assert_eq!(String::from_utf8_lossy(&body), "<html>app</html>");
+
+        let imm_resp = app()
+            .oneshot(
+                Request::builder()
+                    .uri("/_app/immutable/chunk.123.js")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(imm_resp.status(), StatusCode::OK);
+        assert_eq!(
+            imm_resp
+                .headers()
+                .get(header::CACHE_CONTROL)
+                .and_then(|v| v.to_str().ok()),
+            Some("public, max-age=31536000, immutable")
+        );
+
         let (status, _, _, body) = get(app(), "/_app/app.js", None).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body, "console.log(1)");

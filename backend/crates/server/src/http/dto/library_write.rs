@@ -49,6 +49,12 @@ pub struct EditTitleRequest {
     pub tags: Option<Vec<String>>,
     pub root_folder_id: Option<i64>,
     pub move_files: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub season_folder: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub minimum_availability: Option<String>,
 }
 
 /// `DELETE /api/library/{kind}/:id` and the bulk editor.
@@ -89,6 +95,9 @@ pub struct ManualImportRequest {
     pub files: Vec<String>,
     #[serde(default)]
     pub upgrade: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub library_id: Option<i64>,
 }
 
 /// `DELETE /api/library/{kind}/editor`.

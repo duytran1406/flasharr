@@ -34,7 +34,9 @@ use flasharr_core::{
         event::Topic,
         ids::{CandidateId, SearchId, SourceId},
         media::{MediaKind, MediaRef, Target},
+        release::Coverage,
     },
+    ports::metadata::CollectionRef,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -179,6 +181,7 @@ pub async fn grab(
                 "There is no such result in this search. Search again.",
             )
         })?;
+    let session = searches.session(&session_id);
     // The acquisition service is needed only for a candidate that exists, so
     // an unknown candidate answers 404 without a build error about it.
     let acquisitions = state.acquisitions()?;
@@ -191,15 +194,30 @@ pub async fn grab(
             _ => None,
         },
     };
+    let (media, target, collection) =
+        correlate_grab_metadata(session.as_deref(), &candidate.release.coverage);
+    let (batch_id, batch_name) = if body.batch_id.is_none() && body.batch_name.is_none() {
+        if let Some(ref media_ref) = media {
+            let coll_hint = collection
+                .as_ref()
+                .map(|c| (Some(c.id).filter(|id| *id > 0), c.name.as_deref()));
+            flasharr_core::app::acquisition::labels::canonical_title_batch(media_ref, coll_hint)
+                .map_or((None, None), |(id, name)| (Some(id), Some(name)))
+        } else {
+            (None, None)
+        }
+    } else {
+        (body.batch_id.clone(), body.batch_name.clone())
+    };
     let request = NewAcquisition {
         locator: candidate.locator,
         origin: Origin::Ui,
         title: Some(candidate.release.name.clone()),
-        media: None,
-        target: None,
+        media,
+        target,
         cache_hint,
-        batch_id: body.batch_id.clone(),
-        batch_name: body.batch_name.clone(),
+        batch_id,
+        batch_name,
     };
     let (acquisition, duplicate) = match acquisitions.create(request).await? {
         CreateOutcome::Created(created) => (*created, false),
@@ -210,10 +228,14 @@ pub async fn grab(
     } else {
         StatusCode::CREATED
     };
+    let registry = state.config.as_ref().map(|cfg| cfg.registry.as_ref());
     Ok((
         status,
         Json(GrabResponse {
-            acquisition: (&acquisition).into(),
+            acquisition: crate::http::dto::acquisitions::AcquisitionDto::from_with_registry(
+                &acquisition,
+                registry,
+            ),
             duplicate,
         }),
     ))
@@ -225,7 +247,72 @@ fn request_of(body: &StartSearchRequest) -> Result<SearchRequest, ApiError> {
         MediaRef::try_from(&body.media).map_err(|message| field_error("media.title", &message))?;
     let target =
         Target::try_from(&body.target).map_err(|message| field_error("target", &message))?;
-    Ok(SearchRequest { media, target })
+    let collection_name = body
+        .media
+        .collection_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
+    let collection_id = body.media.collection_id.filter(|id| *id > 0);
+    let collection = if collection_id.is_some() || collection_name.is_some() {
+        Some(CollectionRef {
+            id: collection_id.unwrap_or(0),
+            name: collection_name,
+            poster: None,
+            backdrop: None,
+        })
+    } else {
+        None
+    };
+    Ok(SearchRequest {
+        media,
+        target,
+        collection,
+    })
+}
+
+fn correlate_grab_metadata(
+    session: Option<&SearchSession>,
+    coverage: &Coverage,
+) -> (Option<MediaRef>, Option<Target>, Option<CollectionRef>) {
+    let Some(session) = session else {
+        return (None, None, None);
+    };
+    let mut media = session.intent.media.clone();
+    let has_ids = media.ids.tmdb.is_some() || media.ids.tvdb.is_some() || media.ids.imdb.is_some();
+    let target = match coverage {
+        Coverage::Episodes { season, episodes } => {
+            if !has_ids {
+                media.kind = MediaKind::Series;
+            }
+            if episodes.len() == 1 {
+                Target::Episode {
+                    season: *season,
+                    episode: episodes[0],
+                }
+            } else {
+                Target::Season { season: *season }
+            }
+        }
+        Coverage::SeasonPack { season } => {
+            if !has_ids {
+                media.kind = MediaKind::Series;
+            }
+            Target::Season { season: *season }
+        }
+        Coverage::MultiSeason { seasons } => {
+            if !has_ids {
+                media.kind = MediaKind::Series;
+            }
+            seasons
+                .first()
+                .copied()
+                .map_or(session.intent.target, |season| Target::Season { season })
+        }
+        Coverage::Movie | Coverage::Unknown => session.intent.target,
+    };
+    (Some(media), Some(target), session.intent.collection.clone())
 }
 
 fn field_error(field: &str, message: &str) -> ApiError {
@@ -245,7 +332,7 @@ fn session_dto(session: &SearchSession) -> SearchSessionDto {
     SearchSessionDto {
         id: session.id.to_string(),
         topic: search_topic(&session.id).key(),
-        media: media_dto(&session.intent.media),
+        media: media_dto(&session.intent.media, session.intent.collection.as_ref()),
         target: (&session.intent.target).into(),
     }
 }
@@ -254,7 +341,7 @@ fn search_topic(id: &SearchId) -> Topic {
     Topic::Search { search: id.clone() }
 }
 
-fn media_dto(media: &MediaRef) -> MediaRefDto {
+fn media_dto(media: &MediaRef, collection: Option<&CollectionRef>) -> MediaRefDto {
     MediaRefDto {
         kind: match media.kind {
             MediaKind::Movie => MediaKindDto::Movie,
@@ -265,6 +352,8 @@ fn media_dto(media: &MediaRef) -> MediaRefDto {
         imdb: media.ids.imdb.clone(),
         title: media.title.clone(),
         year: media.year,
+        collection_id: collection.and_then(|c| (c.id > 0).then_some(c.id)),
+        collection_name: collection.and_then(|c| c.name.clone()),
     }
 }
 

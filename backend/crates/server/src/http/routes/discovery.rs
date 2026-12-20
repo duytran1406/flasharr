@@ -219,11 +219,17 @@ pub async fn movie_detail(
         .ok()
         .flatten()
         .map(|v| v.youtube_key);
+    let (watch_provider_ids, origin_countries) = svc
+        .distribution_meta(&details.media)
+        .await
+        .unwrap_or_default();
     Ok(Json(detail_to_dto(
         details,
         library,
         acquisition,
         trailer_key,
+        origin_countries,
+        watch_provider_ids,
     )))
 }
 
@@ -250,11 +256,17 @@ pub async fn series_detail(
         .ok()
         .flatten()
         .map(|v| v.youtube_key);
+    let (watch_provider_ids, origin_countries) = svc
+        .distribution_meta(&details.media)
+        .await
+        .unwrap_or_default();
     Ok(Json(detail_to_dto(
         details,
         library,
         acquisition,
         trailer_key,
+        origin_countries,
+        watch_provider_ids,
     )))
 }
 
@@ -699,6 +711,8 @@ fn detail_to_dto(
     library: Option<flasharr_core::app::discovery::LibraryState>,
     acquisition: Option<flasharr_core::domain::acquisition::AcquisitionState>,
     trailer_youtube_key: Option<String>,
+    origin_countries: Vec<String>,
+    watch_provider_ids: Vec<u32>,
 ) -> DiscoveryDetailDto {
     use flasharr_core::domain::acquisition::AcquisitionState;
     let item = DiscoveryItemDto {
@@ -802,6 +816,8 @@ fn detail_to_dto(
         imdb_id: details.media.ids.imdb,
         tvdb_id: details.media.ids.tvdb,
         trailer_youtube_key,
+        origin_countries,
+        watch_provider_ids,
     }
 }
 

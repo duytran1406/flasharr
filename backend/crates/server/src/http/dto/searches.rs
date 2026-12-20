@@ -40,6 +40,14 @@ pub struct MediaRefDto {
     pub title: String,
     #[serde(default)]
     pub year: Option<u16>,
+    /// Optional TMDB collection ID (`belongs_to_collection.id`) for collection batch grouping.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub collection_id: Option<u32>,
+    /// Optional TMDB collection display name (`belongs_to_collection.name`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub collection_name: Option<String>,
 }
 
 /// A movie or a series, as the request states it.
@@ -274,6 +282,8 @@ mod tests {
             imdb: None,
             title: "   ".to_owned(),
             year: None,
+            collection_id: None,
+            collection_name: None,
         };
         assert_eq!(
             MediaRef::try_from(&media).unwrap_err(),

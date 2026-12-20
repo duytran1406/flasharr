@@ -31,6 +31,12 @@ use crate::http::{
     state::AppState,
 };
 
+fn invalidate_library_cache(state: &AppState) {
+    if let Some(lib) = &state.library {
+        lib.invalidate();
+    }
+}
+
 fn require_manager(
     state: &AppState,
     kind: LibraryKind,
@@ -98,6 +104,7 @@ async fn add_for(
         search_on_add: body.search_on_add,
     };
     let item = manager.add(&media, &options).await?;
+    invalidate_library_cache(&state);
     Ok(Json(CommandTicketDto {
         id: item.library_id.to_string(),
     }))
@@ -133,8 +140,12 @@ async fn edit_for(
         quality_profile_id: body.quality_profile_id,
         tags: body.tags,
         root_folder_id: body.root_folder_id,
+        move_files: body.move_files,
+        season_folder: body.season_folder,
+        minimum_availability: body.minimum_availability,
     };
     let item = manager.update(id, &patch).await?;
+    invalidate_library_cache(&state);
     Ok(Json(CommandTicketDto {
         id: item.library_id.to_string(),
     }))
@@ -172,6 +183,7 @@ async fn remove_for(
         add_import_list_exclusion: query.add_import_list_exclusion,
     };
     let outcome = manager.remove(id, &options).await?;
+    invalidate_library_cache(&state);
     Ok(Json(DeleteResultDto {
         files_removed: outcome.files_removed,
     }))
@@ -208,8 +220,12 @@ async fn bulk_edit_for(
         quality_profile_id: body.patch.quality_profile_id,
         tags: body.patch.tags,
         root_folder_id: body.patch.root_folder_id,
+        move_files: body.patch.move_files,
+        season_folder: body.patch.season_folder,
+        minimum_availability: body.patch.minimum_availability,
     };
     let changed = manager.bulk_update(&body.ids, &patch).await?;
+    invalidate_library_cache(&state);
     Ok(Json(BulkResultDto { changed }))
 }
 
@@ -238,6 +254,7 @@ async fn bulk_delete_for(
         add_import_list_exclusion: body.add_import_list_exclusion,
     };
     let outcome = manager.bulk_remove(&body.ids, &options).await?;
+    invalidate_library_cache(&state);
     Ok(Json(DeleteResultDto {
         files_removed: outcome.files_removed,
     }))
@@ -298,6 +315,7 @@ pub async fn monitor(
         }
     };
     let changed = manager.set_monitored(&scope).await?;
+    invalidate_library_cache(&state);
     Ok(Json(BulkResultDto { changed }))
 }
 
@@ -311,6 +329,52 @@ fn media_ref_for(kind: LibraryKind) -> MediaRef {
         ids: ExternalIds::default(),
         title: String::new(),
         year: None,
+    }
+}
+
+async fn resolve_search_media(
+    state: &AppState,
+    kind: LibraryKind,
+    id: i64,
+) -> Result<MediaRef, ApiError> {
+    let Some(raw_repo) = &state.embedded_library else {
+        return Ok(media_ref_for(kind));
+    };
+    use flasharr_core::app::embedded_arr::EmbeddedCatalogStore;
+    let repo: &dyn EmbeddedCatalogStore = raw_repo.as_ref();
+    match kind {
+        LibraryKind::Radarr => {
+            let movie = repo
+                .get_movie(id)
+                .await?
+                .ok_or_else(|| ApiError::not_found(format!("Movie {id} not found in library.")))?;
+            Ok(MediaRef {
+                kind: kind.media_kind(),
+                ids: ExternalIds {
+                    tmdb: (movie.tmdb_id > 0).then_some(movie.tmdb_id),
+                    tvdb: None,
+                    imdb: movie.imdb_id,
+                },
+                title: movie.title,
+                year: movie.year,
+            })
+        }
+        LibraryKind::Sonarr => {
+            let series = repo
+                .get_series(id)
+                .await?
+                .ok_or_else(|| ApiError::not_found(format!("Series {id} not found in library.")))?;
+            Ok(MediaRef {
+                kind: kind.media_kind(),
+                ids: ExternalIds {
+                    tmdb: series.tmdb_id.filter(|&n| n > 0),
+                    tvdb: (series.tvdb_id > 0).then_some(series.tvdb_id),
+                    imdb: series.imdb_id,
+                },
+                title: series.title,
+                year: series.year,
+            })
+        }
     }
 }
 
@@ -345,8 +409,7 @@ async fn search_for(
             )))
         }
     };
-    let media = media_ref_for(kind);
-    let _ = id; // the *arr search uses the library id inside the manager
+    let media = resolve_search_media(&state, kind, id).await?;
     let ticket = manager.search(&media, &target).await?;
     Ok(Json(CommandTicketDto { id: ticket.0 }))
 }
@@ -374,6 +437,7 @@ async fn refresh_for(
 ) -> Result<Json<CommandTicketDto>, ApiError> {
     let manager = require_manager(&state, kind)?;
     let ticket = manager.refresh(id).await?;
+    invalidate_library_cache(&state);
     Ok(Json(CommandTicketDto { id: ticket.0 }))
 }
 
@@ -402,6 +466,7 @@ async fn rename_for(
         LibraryKind::Radarr => RenameScope::Movie { library_id: id },
     };
     let ticket = manager.rename(&scope).await?;
+    invalidate_library_cache(&state);
     Ok(Json(CommandTicketDto { id: ticket.0 }))
 }
 
@@ -434,7 +499,10 @@ async fn import_for(
         files: body.files,
         upgrade: body.upgrade,
     };
-    let items = manager.import_files(0, &options).await?;
+    let items = manager
+        .import_files(body.library_id.unwrap_or(0), &options)
+        .await?;
+    invalidate_library_cache(&state);
     Ok(Json(
         items
             .into_iter()
@@ -467,6 +535,7 @@ async fn remove_file_for(
 ) -> Result<Json<DeleteResultDto>, ApiError> {
     let manager = require_manager(&state, kind)?;
     manager.remove_file(0, file_id).await?;
+    invalidate_library_cache(&state);
     Ok(Json(DeleteResultDto { files_removed: 1 }))
 }
 

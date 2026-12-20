@@ -5,14 +5,28 @@
 //! through `LibraryManager` with the manager's own short cache and marks each
 //! row with the acquisition Flasharr has in flight for that title.
 
+use std::collections::{BTreeMap, HashMap, HashSet};
+
 use axum::{extract::State, Json};
 use flasharr_core::{
-    app::library::{ListKind, ListQuery},
+    app::{
+        embedded_arr::{
+            expected_episode_relative_path, expected_movie_relative_path, CatalogBlocklistEntry,
+            CatalogEpisode, CatalogFile, CatalogHistoryEntry, EmbeddedCatalogStore,
+            HistoryEventType, WantedJob,
+        },
+        library::{ListKind, ListQuery},
+    },
     domain::{time::Timestamp, CoreError},
+    ports::LibraryKind,
 };
 
 use crate::http::{
-    dto::library::{CalendarDto, EpisodeDto, LibraryItemDto, LibraryListDto, SeriesDetailDto},
+    dto::library::{
+        CalendarDto, EpisodeDto, LibraryFileDto, LibraryItemDto, LibraryListDto, MovieDetailDto,
+        SeasonSummaryDto, SeriesDetailDto, TitleBlocklistItemDto, TitleHistoryItemDto,
+        TitleWantedItemDto,
+    },
     error::ApiError,
     extract::{ApiPath, ApiQuery},
     state::AppState,
@@ -58,7 +72,96 @@ async fn list(
     }))
 }
 
-/// One series with its episodes.
+/// One movie with its on-disk files, metadata details, and activity history.
+pub async fn one_movie(
+    State(state): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Json<MovieDetailDto>, ApiError> {
+    let library_id = id
+        .parse::<i64>()
+        .map_err(|_| ApiError::from(CoreError::invalid("A movie id is a number.")))?;
+    let row = state.library()?.movie(library_id).await?;
+    let movie = LibraryItemDto::from(row);
+
+    let Some(raw_repo) = &state.embedded_library else {
+        return Ok(Json(MovieDetailDto {
+            cutoff_met: movie.has_file,
+            movie,
+            quality_profile_id: None,
+            root_folder_id: None,
+            minimum_availability: "released".to_owned(),
+            overview: None,
+            imdb_id: None,
+            files: Vec::new(),
+            history: Vec::new(),
+            blocklist: Vec::new(),
+            wanted: Vec::new(),
+        }));
+    };
+    let repo: &dyn EmbeddedCatalogStore = raw_repo.as_ref();
+
+    let catalog_movie = repo.get_movie(library_id).await?;
+    let raw_files = repo.list_files_for_movie(library_id).await?;
+    let existing_rels: HashSet<(i64, String)> = raw_files
+        .iter()
+        .map(|f| (f.id, f.relative_path.clone()))
+        .collect();
+    let files = raw_files
+        .into_iter()
+        .map(|f| {
+            let expected = catalog_movie
+                .as_ref()
+                .map(|m| expected_movie_relative_path(m, &f.absolute_path))
+                .filter(|exp| {
+                    !existing_rels
+                        .iter()
+                        .any(|(oid, orel)| *oid != f.id && orel == exp)
+                });
+            file_to_dto(f, expected, None, Vec::new())
+        })
+        .collect();
+
+    let history = repo
+        .list_history(LibraryKind::Radarr, 200)
+        .await?
+        .into_iter()
+        .filter(|h| h.movie_id == Some(library_id))
+        .map(history_to_dto)
+        .collect();
+    let blocklist = repo
+        .list_blocklist(LibraryKind::Radarr)
+        .await?
+        .into_iter()
+        .filter(|b| b.movie_id == Some(library_id))
+        .map(blocklist_to_dto)
+        .collect();
+    let wanted = repo
+        .list_wanted_jobs(Some(LibraryKind::Radarr))
+        .await?
+        .into_iter()
+        .filter(|w| w.movie_id == Some(library_id))
+        .map(wanted_to_dto)
+        .collect();
+
+    Ok(Json(MovieDetailDto {
+        movie,
+        quality_profile_id: catalog_movie.as_ref().map(|m| m.quality_profile_id),
+        root_folder_id: catalog_movie.as_ref().map(|m| m.root_folder_id),
+        cutoff_met: catalog_movie.as_ref().is_some_and(|m| m.cutoff_met),
+        minimum_availability: catalog_movie
+            .as_ref()
+            .map(|m| m.minimum_availability.clone())
+            .unwrap_or_else(|| "released".to_owned()),
+        overview: catalog_movie.as_ref().and_then(|m| m.overview.clone()),
+        imdb_id: catalog_movie.and_then(|m| m.imdb_id),
+        files,
+        history,
+        blocklist,
+        wanted,
+    }))
+}
+
+/// One series with its episodes, files, season rollups, and activity history.
 pub async fn one_series(
     State(state): State<AppState>,
     ApiPath(id): ApiPath<String>,
@@ -66,11 +169,252 @@ pub async fn one_series(
     let library_id = id
         .parse::<i64>()
         .map_err(|_| ApiError::from(CoreError::invalid("A series id is a number.")))?;
-    let (row, episodes) = state.library()?.series(library_id).await?;
+    let (row, raw_episodes) = state.library()?.series(library_id).await?;
+    let series = LibraryItemDto::from(row);
+    let mut episodes: Vec<EpisodeDto> = raw_episodes.into_iter().map(EpisodeDto::from).collect();
+
+    let Some(raw_repo) = &state.embedded_library else {
+        return Ok(Json(SeriesDetailDto {
+            series,
+            episodes,
+            quality_profile_id: None,
+            root_folder_id: None,
+            season_folder: None,
+            series_type: None,
+            network: None,
+            overview: None,
+            imdb_id: None,
+            seasons: None,
+            files: None,
+            history: None,
+            blocklist: None,
+            wanted: None,
+        }));
+    };
+    let repo: &dyn EmbeddedCatalogStore = raw_repo.as_ref();
+
+    let catalog_series = repo.get_series(library_id).await?;
+    let catalog_seasons = repo.list_seasons(library_id).await?;
+    let catalog_episodes = repo.list_episodes(library_id).await?;
+    let raw_files = repo.list_files_for_series(library_id).await?;
+
+    let file_meta: HashMap<i64, (String, i64)> = raw_files
+        .iter()
+        .map(|f| (f.id, (f.quality_name.clone(), f.size_bytes)))
+        .collect();
+    for ep in &mut episodes {
+        if let Some((q, sz)) = ep.file_id.and_then(|fid| file_meta.get(&fid)) {
+            ep.quality_name = Some(q.clone());
+            ep.size_bytes = Some(*sz);
+        }
+    }
+
+    let mut covered_by_file: HashMap<i64, Vec<&CatalogEpisode>> = HashMap::new();
+    for ep in &catalog_episodes {
+        if let Some(fid) = ep.file_id {
+            covered_by_file.entry(fid).or_default().push(ep);
+        }
+    }
+
+    let seasons = build_season_summaries(
+        &catalog_seasons,
+        &catalog_episodes,
+        &file_meta,
+        series.monitored,
+    );
+
+    let existing_rels: HashSet<(i64, String)> = raw_files
+        .iter()
+        .map(|f| (f.id, f.relative_path.clone()))
+        .collect();
+    let files = raw_files
+        .into_iter()
+        .map(|f| {
+            let covered = covered_by_file.get(&f.id);
+            let season = covered.and_then(|eps| eps.first().map(|e| e.season_number));
+            let mut ep_nums: Vec<u32> = covered
+                .map(|eps| eps.iter().map(|e| e.episode_number).collect())
+                .unwrap_or_default();
+            ep_nums.sort_unstable();
+            ep_nums.dedup();
+            let expected = match (catalog_series.as_ref(), covered) {
+                (Some(s), Some(eps)) if !eps.is_empty() => {
+                    Some(expected_episode_relative_path(s, eps, &f.absolute_path))
+                }
+                _ => None,
+            }
+            .filter(|exp| {
+                !existing_rels
+                    .iter()
+                    .any(|(oid, orel)| *oid != f.id && orel == exp)
+            });
+            file_to_dto(f, expected, season, ep_nums)
+        })
+        .collect();
+
+    let history = repo
+        .list_history(LibraryKind::Sonarr, 200)
+        .await?
+        .into_iter()
+        .filter(|h| h.series_id == Some(library_id))
+        .map(history_to_dto)
+        .collect();
+    let blocklist = repo
+        .list_blocklist(LibraryKind::Sonarr)
+        .await?
+        .into_iter()
+        .filter(|b| b.series_id == Some(library_id))
+        .map(blocklist_to_dto)
+        .collect();
+    let wanted = repo
+        .list_wanted_jobs(Some(LibraryKind::Sonarr))
+        .await?
+        .into_iter()
+        .filter(|w| w.series_id == Some(library_id))
+        .map(wanted_to_dto)
+        .collect();
+
     Ok(Json(SeriesDetailDto {
-        series: LibraryItemDto::from(row),
-        episodes: episodes.into_iter().map(EpisodeDto::from).collect(),
+        series,
+        episodes,
+        quality_profile_id: catalog_series.as_ref().map(|s| s.quality_profile_id),
+        root_folder_id: catalog_series.as_ref().map(|s| s.root_folder_id),
+        season_folder: catalog_series.as_ref().map(|s| s.season_folder),
+        series_type: catalog_series.as_ref().map(|s| s.series_type.clone()),
+        network: catalog_series.as_ref().and_then(|s| s.network.clone()),
+        overview: catalog_series.as_ref().and_then(|s| s.overview.clone()),
+        imdb_id: catalog_series.and_then(|s| s.imdb_id),
+        seasons: Some(seasons),
+        files: Some(files),
+        history: Some(history),
+        blocklist: Some(blocklist),
+        wanted: Some(wanted),
     }))
+}
+
+fn build_season_summaries(
+    catalog_seasons: &[flasharr_core::app::embedded_arr::CatalogSeason],
+    catalog_episodes: &[CatalogEpisode],
+    file_meta: &HashMap<i64, (String, i64)>,
+    series_monitored: bool,
+) -> Vec<SeasonSummaryDto> {
+    let monitored_by_season: HashMap<u32, bool> = catalog_seasons
+        .iter()
+        .map(|s| (s.season_number, s.monitored))
+        .collect();
+    let mut by_season: BTreeMap<u32, (u32, u32, i64, HashSet<i64>)> = BTreeMap::new();
+    for s in catalog_seasons {
+        by_season
+            .entry(s.season_number)
+            .or_insert_with(|| (0, 0, 0, HashSet::new()));
+    }
+    for ep in catalog_episodes {
+        let entry = by_season
+            .entry(ep.season_number)
+            .or_insert_with(|| (0, 0, 0, HashSet::new()));
+        entry.0 += 1;
+        if ep.has_file {
+            entry.1 += 1;
+        }
+        if let Some(fid) = ep.file_id {
+            if entry.3.insert(fid) {
+                if let Some((_, sz)) = file_meta.get(&fid) {
+                    entry.2 += *sz;
+                }
+            }
+        }
+    }
+    by_season
+        .into_iter()
+        .map(
+            |(season_number, (episode_count, episode_file_count, size_on_disk, _))| {
+                SeasonSummaryDto {
+                    season_number,
+                    monitored: monitored_by_season
+                        .get(&season_number)
+                        .copied()
+                        .unwrap_or(series_monitored),
+                    episode_count,
+                    episode_file_count,
+                    size_on_disk,
+                }
+            },
+        )
+        .collect()
+}
+
+fn file_to_dto(
+    f: CatalogFile,
+    expected_relative_path: Option<String>,
+    season: Option<u32>,
+    episodes: Vec<u32>,
+) -> LibraryFileDto {
+    let needs_rename = expected_relative_path
+        .as_deref()
+        .is_some_and(|exp| exp != f.relative_path);
+    LibraryFileDto {
+        id: f.id,
+        relative_path: f.relative_path,
+        absolute_path: f.absolute_path,
+        expected_relative_path,
+        needs_rename,
+        size_bytes: f.size_bytes,
+        quality_name: f.quality_name,
+        quality_score: f.quality_score,
+        custom_format_score: f.custom_format_score,
+        resolution: f.resolution,
+        source: f.source,
+        video_codec: f.video_codec,
+        audio_codec: f.audio_codec,
+        hdr_flags: f.hdr_flags,
+        languages: f.languages,
+        release_group: f.release_group,
+        original_release: f.original_release,
+        placed_kind: f.placed_kind,
+        imported_at: f.imported_at,
+        season,
+        episodes,
+    }
+}
+
+fn history_to_dto(h: CatalogHistoryEntry) -> TitleHistoryItemDto {
+    TitleHistoryItemDto {
+        id: h.id,
+        event_type: h.event_type.as_str().to_owned(),
+        release_title: h.release_title,
+        quality_name: h.quality_name,
+        score: h.score,
+        season_number: h.season_number,
+        episode_number: h.episode_number,
+        file_path: h.file_path,
+        message: h.message,
+        failed: h.event_type == HistoryEventType::Failed,
+        created_at: h.created_at,
+    }
+}
+
+fn blocklist_to_dto(b: CatalogBlocklistEntry) -> TitleBlocklistItemDto {
+    TitleBlocklistItemDto {
+        id: b.id,
+        release_title: b.release_title,
+        quality_name: b.quality_name,
+        reason: b.reason,
+        created_at: b.created_at,
+    }
+}
+
+fn wanted_to_dto(w: WantedJob) -> TitleWantedItemDto {
+    TitleWantedItemDto {
+        id: w.id,
+        target_key: w.target_key,
+        season_number: w.season_number,
+        episode_number: w.episode_number,
+        reason: w.reason.as_str().to_owned(),
+        state: w.state.as_str().to_owned(),
+        last_searched_at: w.last_searched_at,
+        hold_until_ms: w.hold_until_ms,
+        last_error: w.last_error,
+    }
 }
 
 /// What airs or releases in the window, from both managers.

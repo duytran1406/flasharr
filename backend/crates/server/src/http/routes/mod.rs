@@ -111,6 +111,11 @@ pub fn table() -> Vec<RouteEntry> {
 fn library_routes() -> Vec<RouteEntry> {
     vec![
         entry(Verb::Get, "/api/library/movies", library_read::movies),
+        entry(
+            Verb::Get,
+            "/api/library/movies/:id",
+            library_read::one_movie,
+        ),
         entry(Verb::Get, "/api/library/series", library_read::series),
         entry(
             Verb::Get,
@@ -566,6 +571,11 @@ fn settings_and_plugin_routes() -> Vec<RouteEntry> {
         entry(Verb::Get, "/api/plugins", plugins::list_plugins),
         entry(
             Verb::Post,
+            "/api/plugins/stremio/manifest",
+            plugins::inspect_stremio_manifest,
+        ),
+        entry(
+            Verb::Post,
             "/api/plugins/:plugin/test",
             plugins::test_unsaved,
         ),
@@ -594,6 +604,11 @@ fn settings_and_plugin_routes() -> Vec<RouteEntry> {
             Verb::Post,
             "/api/plugin-instances/:id/test",
             plugins::test_instance,
+        ),
+        entry(
+            Verb::Post,
+            "/api/plugin-instances/:id/stremio-sync",
+            plugins::sync_stremio_instance,
         ),
         entry(
             Verb::Get,

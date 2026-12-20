@@ -15,7 +15,7 @@ use flasharr_core::{
     domain::{
         acquisition::{AcquisitionState, Origin},
         ids::AcquisitionId,
-        locator::SensitiveUrl,
+        locator::{locator_from_torrent_base64, Locator, SensitiveUrl},
         media::{MediaRef, Target},
         CoreError, ErrorClass,
     },
@@ -41,6 +41,14 @@ const MAX_BATCH: usize = 200;
 /// The only sort the repository can do (`adr/0005`).
 const ONLY_SORT: &str = "created_desc";
 
+fn dto_of(
+    state: &AppState,
+    acquisition: &flasharr_core::domain::acquisition::Acquisition,
+) -> AcquisitionDto {
+    let registry = state.config.as_ref().map(|cfg| cfg.registry.as_ref());
+    AcquisitionDto::from_with_registry(acquisition, registry)
+}
+
 /// One page of acquisitions, newest first.
 pub async fn list(
     State(state): State<AppState>,
@@ -53,7 +61,7 @@ pub async fn list(
     };
     let (items, next_cursor) = state.acquisitions()?.list(&filter, &page).await?;
     Ok(Json(AcquisitionPage {
-        items: items.iter().map(AcquisitionDto::from).collect(),
+        items: items.iter().map(|item| dto_of(&state, item)).collect(),
         next_cursor,
     }))
 }
@@ -64,15 +72,69 @@ pub async fn get(
     ApiPath(id): ApiPath<String>,
 ) -> Result<Json<AcquisitionDto>, ApiError> {
     let acquisition = state.acquisitions()?.get(&id_of(&id)?).await?;
-    Ok(Json(AcquisitionDto::from(&acquisition)))
+    Ok(Json(dto_of(&state, &acquisition)))
 }
 
-/// Creates an acquisition from a pasted link.
+/// Creates an acquisition from a pasted link or an uploaded `.torrent` file.
 pub async fn create(
     State(state): State<AppState>,
     ApiJson(body): ApiJson<CreateAcquisitionRequest>,
 ) -> Result<(StatusCode, Json<AcquisitionDto>), ApiError> {
     let service = state.acquisitions()?;
+    let (locator, title) = resolve_intake(service, &body)?;
+    let (media, target) = parse_media_and_target(&body)?;
+    let (batch_id, batch_name) = if body.batch_id.is_none() && body.batch_name.is_none() {
+        if let Some(ref media_ref) = media {
+            let collection = body
+                .media
+                .as_ref()
+                .map(|dto| (dto.collection_id, dto.collection_name.as_deref()));
+            flasharr_core::app::acquisition::labels::canonical_title_batch(media_ref, collection)
+                .map_or((None, None), |(id, name)| (Some(id), Some(name)))
+        } else {
+            (None, None)
+        }
+    } else {
+        (body.batch_id.clone(), body.batch_name.clone())
+    };
+    let request = NewAcquisition {
+        locator,
+        origin: Origin::Ui,
+        title,
+        media,
+        target,
+        cache_hint: None,
+        batch_id,
+        batch_name,
+    };
+    match service.create(request).await? {
+        CreateOutcome::Created(created) => {
+            Ok((StatusCode::CREATED, Json(dto_of(&state, &created))))
+        }
+        CreateOutcome::Duplicate(existing) => Err(ApiError::conflict(
+            "That link is already being downloaded.",
+            serde_json::json!({ "existing_id": existing.id.as_str() }),
+        )),
+    }
+}
+
+fn resolve_intake(
+    service: &AcquisitionService,
+    body: &CreateAcquisitionRequest,
+) -> Result<(Locator, Option<String>), ApiError> {
+    if let Some(raw_b64) = body.torrent_base64.as_deref() {
+        let trimmed = raw_b64.trim();
+        if !trimmed.is_empty() {
+            return locator_from_torrent_base64(trimmed, body.torrent_filename.as_deref())
+                .map_err(ApiError::from);
+        }
+        if body.url.trim().is_empty() {
+            return Err(ApiError::new(
+                ErrorCode::Invalid,
+                "Upload a valid .torrent file or paste a link to download.",
+            ));
+        }
+    }
     let url = body.url.trim();
     let locator = service.locator_for_url(url).ok_or_else(|| {
         ApiError::new(
@@ -83,26 +145,7 @@ pub async fn create(
             ),
         )
     })?;
-    let (media, target) = parse_media_and_target(&body)?;
-    let request = NewAcquisition {
-        locator,
-        origin: Origin::Ui,
-        title: None,
-        media,
-        target,
-        cache_hint: None,
-        batch_id: body.batch_id.clone(),
-        batch_name: body.batch_name.clone(),
-    };
-    match service.create(request).await? {
-        CreateOutcome::Created(created) => {
-            Ok((StatusCode::CREATED, Json(AcquisitionDto::from(&*created))))
-        }
-        CreateOutcome::Duplicate(existing) => Err(ApiError::conflict(
-            "That link is already being downloaded.",
-            serde_json::json!({ "existing_id": existing.id.as_str() }),
-        )),
-    }
+    Ok((locator, None))
 }
 
 fn parse_media_and_target(
@@ -135,7 +178,7 @@ pub async fn pause(
         .pause(&id)
         .await
         .map_err(|e| action_error(e, before.state))?;
-    Ok(Json(AcquisitionDto::from(&after)))
+    Ok(Json(dto_of(&state, &after)))
 }
 
 /// Resumes a paused download; it continues from the bytes on disk.
@@ -150,7 +193,7 @@ pub async fn resume(
         .resume(&id)
         .await
         .map_err(|e| action_error(e, before.state))?;
-    Ok(Json(AcquisitionDto::from(&after)))
+    Ok(Json(dto_of(&state, &after)))
 }
 
 /// Cancels a download and removes what it downloaded.
@@ -165,7 +208,7 @@ pub async fn cancel(
         .cancel(&id)
         .await
         .map_err(|e| action_error(e, before.state))?;
-    Ok(Json(AcquisitionDto::from(&after)))
+    Ok(Json(dto_of(&state, &after)))
 }
 
 /// Starts a failed or cancelled download again.
@@ -180,7 +223,7 @@ pub async fn retry(
         .retry(&id)
         .await
         .map_err(|e| action_error(e, before.state))?;
-    Ok(Json(AcquisitionDto::from(&after)))
+    Ok(Json(dto_of(&state, &after)))
 }
 
 /// Runs placement again without downloading anything again.
@@ -195,7 +238,7 @@ pub async fn retry_placement(
         .retry_placement(&id)
         .await
         .map_err(|e| action_error(e, before.state))?;
-    Ok(Json(AcquisitionDto::from(&after)))
+    Ok(Json(dto_of(&state, &after)))
 }
 
 /// Removes an acquisition from the list; a running one is stopped first.
@@ -373,5 +416,27 @@ mod create_media_tests {
         let err = parse_media_and_target(&invalid).unwrap_err();
         assert_eq!(err.code(), ErrorCode::Invalid);
         assert_eq!(err.status(), 422);
+
+        // Uploaded `.torrent` request with empty `url` deserializes cleanly.
+        let torrent_req: CreateAcquisitionRequest = serde_json::from_value(serde_json::json!({
+            "url": "",
+            "torrent_base64": "ZDQ6aW5mb2Q2Omxlbmd0aGkxMjNlNDpuYW1lNDp0ZXN0ZWU=",
+            "torrent_filename": "Ubuntu.torrent"
+        }))
+        .unwrap();
+        assert_eq!(
+            torrent_req.torrent_filename.as_deref(),
+            Some("Ubuntu.torrent")
+        );
+        let (loc, title) = locator_from_torrent_base64(
+            torrent_req.torrent_base64.as_deref().unwrap(),
+            torrent_req.torrent_filename.as_deref(),
+        )
+        .unwrap();
+        assert_eq!(title.as_deref(), Some("test"));
+        assert_eq!(
+            loc.info_hash().map(|h| h.as_str()),
+            Some("6eaf2d89d7a8e1ea1c640340f6b49e9126cc3df1")
+        );
     }
 }

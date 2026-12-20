@@ -84,6 +84,117 @@ pub struct LibraryListDto {
     pub total: u32,
 }
 
+/// One on-disk video file tracked by the embedded library catalog.
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+pub struct LibraryFileDto {
+    #[ts(type = "number")]
+    pub id: i64,
+    pub relative_path: String,
+    pub absolute_path: String,
+    pub expected_relative_path: Option<String>,
+    pub needs_rename: bool,
+    #[ts(type = "number")]
+    pub size_bytes: i64,
+    pub quality_name: String,
+    pub quality_score: i32,
+    pub custom_format_score: i32,
+    pub resolution: Option<String>,
+    pub source: Option<String>,
+    pub video_codec: Option<String>,
+    pub audio_codec: Option<String>,
+    pub hdr_flags: Vec<String>,
+    pub languages: Vec<String>,
+    pub release_group: Option<String>,
+    pub original_release: Option<String>,
+    pub placed_kind: String,
+    #[ts(type = "number")]
+    pub imported_at: i64,
+    pub season: Option<u32>,
+    pub episodes: Vec<u32>,
+}
+
+/// Per-season monitoring and completion rollup on a series detail response.
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+pub struct SeasonSummaryDto {
+    pub season_number: u32,
+    pub monitored: bool,
+    pub episode_count: u32,
+    pub episode_file_count: u32,
+    #[ts(type = "number")]
+    pub size_on_disk: i64,
+}
+
+/// Per-title release grab, import, upgrade, failure, or file-delete event.
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+pub struct TitleHistoryItemDto {
+    #[ts(type = "number")]
+    pub id: i64,
+    pub event_type: String,
+    pub release_title: String,
+    pub quality_name: Option<String>,
+    pub score: Option<i32>,
+    pub season_number: Option<u32>,
+    pub episode_number: Option<u32>,
+    pub file_path: Option<String>,
+    pub message: Option<String>,
+    pub failed: bool,
+    #[ts(type = "number")]
+    pub created_at: i64,
+}
+
+/// Per-title blocked release entry.
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+pub struct TitleBlocklistItemDto {
+    #[ts(type = "number")]
+    pub id: i64,
+    pub release_title: String,
+    pub quality_name: Option<String>,
+    pub reason: String,
+    #[ts(type = "number")]
+    pub created_at: i64,
+}
+
+/// Per-title wanted / upgrade / delay-hold automation entry.
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+pub struct TitleWantedItemDto {
+    #[ts(type = "number")]
+    pub id: i64,
+    pub target_key: String,
+    pub season_number: Option<u32>,
+    pub episode_number: Option<u32>,
+    pub reason: String,
+    pub state: String,
+    #[ts(type = "number | null")]
+    pub last_searched_at: Option<i64>,
+    #[ts(type = "number | null")]
+    pub hold_until_ms: Option<i64>,
+    pub last_error: Option<String>,
+}
+
+/// Body of `GET /api/library/movies/:id`: full Radarr-style movie detail, files, and activity.
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+pub struct MovieDetailDto {
+    pub movie: LibraryItemDto,
+    #[ts(type = "number | null")]
+    pub quality_profile_id: Option<i64>,
+    #[ts(type = "number | null")]
+    pub root_folder_id: Option<i64>,
+    pub cutoff_met: bool,
+    pub minimum_availability: String,
+    pub overview: Option<String>,
+    pub imdb_id: Option<String>,
+    pub files: Vec<LibraryFileDto>,
+    pub history: Vec<TitleHistoryItemDto>,
+    pub blocklist: Vec<TitleBlocklistItemDto>,
+    pub wanted: Vec<TitleWantedItemDto>,
+}
+
 /// One episode of a series.
 #[derive(Debug, Clone, Serialize, TS)]
 #[ts(export)]
@@ -97,14 +208,65 @@ pub struct EpisodeDto {
     pub file_id: Option<i64>,
     /// The file path, when it has one.
     pub file_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub monitored: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub cutoff_met: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub overview: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub quality_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub size_bytes: Option<i64>,
 }
 
-/// Body of `GET /api/library/series/:id`: the series and its episodes.
+/// Body of `GET /api/library/series/:id`: the series, its episodes, files, and activity.
 #[derive(Debug, Clone, Serialize, TS)]
 #[ts(export)]
 pub struct SeriesDetailDto {
     pub series: LibraryItemDto,
     pub episodes: Vec<EpisodeDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub quality_profile_id: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub root_folder_id: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub season_folder: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub series_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub network: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub overview: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub imdb_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub seasons: Option<Vec<SeasonSummaryDto>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub files: Option<Vec<LibraryFileDto>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub history: Option<Vec<TitleHistoryItemDto>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub blocklist: Option<Vec<TitleBlocklistItemDto>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub wanted: Option<Vec<TitleWantedItemDto>>,
 }
 
 /// Body of `GET /api/library/calendar`.
@@ -194,6 +356,11 @@ impl From<LibraryEpisode> for EpisodeDto {
             has_file: episode.has_file,
             file_id: episode.file_id,
             file_path: episode.file_path,
+            monitored: Some(episode.monitored),
+            cutoff_met: Some(episode.cutoff_met),
+            overview: episode.overview,
+            quality_name: None,
+            size_bytes: None,
         }
     }
 }
