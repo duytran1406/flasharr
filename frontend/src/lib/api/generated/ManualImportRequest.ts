@@ -3,4 +3,4 @@
 /**
  * `POST /api/library/{kind}/import`.
  */
-export type ManualImportRequest = { folder: string | null, files: Array<string>, upgrade: boolean, };
+export type ManualImportRequest = { folder: string | null, files: Array<string>, upgrade: boolean, library_id?: number, };

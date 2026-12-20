@@ -6,6 +6,7 @@ import type { MediaKindDto } from "./MediaKindDto";
 import type { MediaRefDto } from "./MediaRefDto";
 import type { OriginDto } from "./OriginDto";
 import type { SourceDto } from "./SourceDto";
+import type { TargetDto } from "./TargetDto";
 import type { TransferDto } from "./TransferDto";
 
 /**
@@ -33,7 +34,11 @@ media_kind?: MediaKindDto | null,
 /**
  * Full correlated media reference from `acquisition.media`.
  */
-media_ref?: MediaRefDto | null, files: Array<FileDto>, error: AcquisitionErrorDto | null, created_at: number, updated_at: number, 
+media_ref?: MediaRefDto | null, 
+/**
+ * Correlated target part (`movie`, `season`, or `episode`) from `acquisition.target`.
+ */
+target?: TargetDto | null, files: Array<FileDto>, error: AcquisitionErrorDto | null, created_at: number, updated_at: number, 
 /**
  * Zero-based index of the current plan step (0 = first attempt).
  */
@@ -55,4 +60,16 @@ batch_id: string | null,
 /**
  * Display name of the batch, as the client named it at create time.
  */
-batch_name: string | null, };
+batch_name: string | null, 
+/**
+ * Non-secret BitTorrent info-hash when backed by a torrent or debrid-cached torrent.
+ */
+info_hash?: string | null, 
+/**
+ * Canonical active provider or engine label (`TorBox`, `Fshare`, `Embedded BitTorrent`, etc.).
+ */
+provider_label?: string | null, 
+/**
+ * Active step transport (`debrid_http`, `http`, or `bittorrent`).
+ */
+transport?: string | null, };

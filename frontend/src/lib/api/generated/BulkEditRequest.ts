@@ -3,4 +3,4 @@
 /**
  * `POST|DELETE /api/library/{kind}/editor`.
  */
-export type BulkEditRequest = { ids: Array<bigint>, monitored: boolean | null, quality_profile_id: bigint | null, tags: Array<string> | null, root_folder_id: bigint | null, move_files: boolean | null, };
+export type BulkEditRequest = { ids: Array<bigint>, monitored: boolean | null, quality_profile_id: bigint | null, tags: Array<string> | null, root_folder_id: bigint | null, move_files: boolean | null, season_folder?: boolean, minimum_availability?: string, };

@@ -3,4 +3,4 @@
 /**
  * `PATCH /api/library/{kind}/:id`: edit a title.
  */
-export type EditTitleRequest = { monitored: boolean | null, quality_profile_id: bigint | null, tags: Array<string> | null, root_folder_id: bigint | null, move_files: boolean | null, };
+export type EditTitleRequest = { monitored: boolean | null, quality_profile_id: bigint | null, tags: Array<string> | null, root_folder_id: bigint | null, move_files: boolean | null, season_folder?: boolean, minimum_availability?: string, };

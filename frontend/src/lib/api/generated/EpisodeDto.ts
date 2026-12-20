@@ -11,4 +11,4 @@ file_id: bigint | null,
 /**
  * The file path, when it has one.
  */
-file_path: string | null, };
+file_path: string | null, monitored?: boolean, cutoff_met?: boolean, overview?: string, quality_name?: string, size_bytes?: number, };

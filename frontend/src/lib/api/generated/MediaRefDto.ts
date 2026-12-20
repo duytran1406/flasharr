@@ -12,4 +12,12 @@ tmdb: number | null, tvdb: number | null, imdb: string | null,
 /**
  * The title to search for. Required: it is the query.
  */
-title: string, year: number | null, };
+title: string, year: number | null, 
+/**
+ * Optional TMDB collection ID (`belongs_to_collection.id`) for collection batch grouping.
+ */
+collection_id?: number | null, 
+/**
+ * Optional TMDB collection display name (`belongs_to_collection.name`).
+ */
+collection_name?: string | null, };

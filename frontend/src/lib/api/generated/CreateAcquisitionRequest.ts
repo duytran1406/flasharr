@@ -7,9 +7,17 @@ import type { TargetDto } from "./TargetDto";
  */
 export type CreateAcquisitionRequest = { 
 /**
- * A link to a file on a host one of the configured accounts handles.
+ * A link to a file, magnet, or `.torrent` URL (may be empty when `torrent_base64` is provided).
  */
 url: string, 
+/**
+ * Optional base64-encoded `.torrent` file bytes (at most 4 MiB decoded).
+ */
+torrent_base64?: string, 
+/**
+ * Optional original `.torrent` filename for display fallback.
+ */
+torrent_filename?: string, 
 /**
  * Groups this acquisition with others from the same bulk request. A
  * client-generated string, opaque to the server (ADR 0017).
