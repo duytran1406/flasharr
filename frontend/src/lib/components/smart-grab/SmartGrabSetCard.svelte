@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Badge, Button, type BadgeVariant } from '@media-set/core-ui';
   import SmartGrabFileList from './SmartGrabFileList.svelte';
-  import { coverageGradient, type SmartGrabSet } from './smartGrabUtils';
+  import { coverageGradient, uniqueGrabFiles, type SmartGrabSet } from './smartGrabUtils';
   import { formatResultSize } from '../smart-search/resultUtils';
 
   interface Props {
@@ -30,10 +30,12 @@
   }: Props = $props();
 
   const knownSizes = $derived(
-    set.files.map((entry) => entry.file.size ?? 0).filter((size) => size > 0),
+    uniqueGrabFiles(set.files)
+      .map((entry) => entry.file.size ?? 0)
+      .filter((size) => size > 0),
   );
   const knownTotal = $derived(knownSizes.reduce((sum, size) => sum + size, 0));
-  const unknownSizeCount = $derived(set.files.length - knownSizes.length);
+  const unknownSizeCount = $derived(uniqueGrabFiles(set.files).length - knownSizes.length);
 </script>
 
 <div class="set-card" class:quick-card={quick} class:uncut-card={set.isUncut}>
@@ -46,15 +48,24 @@
     />
     {#if set.isUncut}
       <Badge text="UNCUT" variant="warning" size="xs" />
-    {:else if set.missingEpisodes.length > 0}
-      <Badge text={`+${set.missingEpisodes.length} fallback`} variant="warning" size="xs" />
+    {:else if set.coverageKnown === false}
+      <Badge text="Season coverage unknown" variant="warning" size="xs" />
+    {:else if set.missingEpisodes.length > 0 || set.coverage < 100}
+      <Badge text="Incomplete set" variant="warning" size="xs" />
     {:else if quick}
-      <Badge text="Complete - Best quality per episode" variant="success" size="xs" />
+      <Badge text="Complete episode coverage" variant="success" size="xs" />
     {:else}
       <Badge text="Complete set" variant="success" size="xs" />
     {/if}
   </div>
 
+  {#if set.files.some((entry) => entry.isFallback)}
+    <Badge
+      text={`+${set.files.filter((entry) => entry.isFallback).length} fallback`}
+      variant="warning"
+      size="xs"
+    />
+  {/if}
   <div class="set-info">
     <div class="coverage-row">
       <div class="coverage-bar-container">
@@ -63,13 +74,20 @@
           style={`width:${set.coverage}%;background:${set.isUncut ? 'linear-gradient(90deg, var(--cui-gold), color-mix(in srgb, var(--cui-gold) 75%, var(--cui-surface-0)))' : coverageGradient(set.coverage)}`}
         ></div>
       </div>
-      <span class="coverage-text">{set.coverage.toFixed(0)}%</span>
+      <span class="coverage-text"
+        >{set.coverageKnown === false ? 'Unknown' : `${set.coverage.toFixed(0)}%`}</span
+      >
     </div>
     <div class="set-stats">
-      <span>{set.episodeCount}/{set.totalEpisodes} episodes</span>
+      <span
+        >{set.episodeCount}/{set.totalEpisodes}
+        {set.coverageKnown === false ? 'discovered episodes' : 'episodes'}</span
+      >
       <span class="dot">•</span>
       <span
-        >{knownSizes.length ? `~${formatResultSize(set.avgSize)} avg known` : 'Size unknown'}</span
+        >{knownSizes.length
+          ? `~${formatResultSize(knownTotal / knownSizes.length)} avg known`
+          : 'Size unknown'}</span
       >
       <span class="dot">•</span>
       <span
@@ -98,7 +116,7 @@
   <div class="set-actions">
     <button class="expand-files-btn" type="button" aria-expanded={expanded} onclick={onToggleFiles}>
       <span class="material-icons">{expanded ? 'expand_less' : 'expand_more'}</span>
-      {set.files.length} files
+      {set.files.length} episodes · {uniqueGrabFiles(set.files).length} releases
     </button>
     <Button
       icon={isGrabbing ? 'sync' : 'download'}
@@ -107,7 +125,7 @@
       onclick={onGrab}
       disabled={isGrabbing}
     >
-      GRAB {set.files.length}{downloadedCount > 0 ? ' MISSING' : ''}
+      GRAB {uniqueGrabFiles(set.files).length} RELEASES{downloadedCount > 0 ? ' · MISSING' : ''}
     </Button>
   </div>
 

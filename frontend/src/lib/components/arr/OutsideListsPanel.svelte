@@ -103,8 +103,8 @@
   let rootFolderId = $state<number>(0);
   let qualityProfileId = $state<number>(0);
   let syncIntervalHours = $state<number>(6);
-  let autoMonitor = $state(true);
-  let searchOnAdd = $state(true);
+  let autoMonitor = $state(false);
+  let searchOnAdd = $state(false);
 
   $effect(() => {
     if (rootFolders.length > 0 && !rootFolders.some((f) => f.id === rootFolderId)) {
@@ -145,8 +145,8 @@
     apiKey = '';
     enabled = true;
     syncIntervalHours = 6;
-    autoMonitor = true;
-    searchOnAdd = true;
+    autoMonitor = false;
+    searchOnAdd = false;
     confirmingDelete = false;
     formError = '';
     formNotice = '';

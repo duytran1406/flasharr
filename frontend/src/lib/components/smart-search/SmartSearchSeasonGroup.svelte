@@ -2,6 +2,7 @@
   import SmartSearchEpisodeGroup from './SmartSearchEpisodeGroup.svelte';
   import {
     seasonPackageReleases,
+    seasonCoverage,
     type RawSearchResult,
     type SmartSearchEpisodeGroupLike,
     type SmartSearchSeasonLike,
@@ -33,18 +34,52 @@
   const packages = $derived(seasonPackageReleases(season, source));
   const packsEntry = $derived<SmartSearchEpisodeGroupLike>({
     episode_number: 'PACKS',
-    name: 'Full-Season Packs',
-    overview: `${packages.length} season pack${packages.length === 1 ? '' : 's'} covering multiple episodes in one download`,
+    name: 'Season packs',
+    overview: 'Pack titles do not verify episode coverage. Inspect contents before downloading.',
     files: packages,
   });
   const episodes = $derived(
     (season.episodes_grouped ?? []).filter((ep) => ep.episode_number !== 0),
   );
+  const coverage = $derived(seasonCoverage(season, source, existingDownloads));
 </script>
 
 {#if episodes.length > 0 || packages.length > 0}
   <div class="season-section">
-    <h3 class="season-title">{season.season === 0 ? 'Specials' : `Season ${season.season}`}</h3>
+    <header class="season-header">
+      <div>
+        <h3 class="season-title">Season {season.season}</h3>
+        <p>
+          {coverage.covered} episodes found · {coverage.existing} owned · {coverage.sources} sources
+        </p>
+      </div>
+      <div class="fill-rate">
+        <strong>{coverage.percent === null ? 'Unknown' : `${coverage.percent}%`}</strong><span
+          >fill rate</span
+        >
+      </div>
+    </header>
+    {#if coverage.total !== null}
+      <progress
+        max={coverage.total || 1}
+        value={coverage.ready}
+        aria-label={`Season ${season.season} coverage: ${coverage.ready} of ${coverage.total} episodes`}
+      ></progress>
+      <p class="coverage-note">
+        {coverage.ready}/{coverage.total} episodes covered · {coverage.missing} gap{coverage.missing ===
+        1
+          ? ''
+          : 's'}. Fill rate combines this source view with owned episodes.
+      </p>
+    {:else}
+      <p class="coverage-note">
+        Episode total unavailable. Found releases do not establish full-season coverage.
+      </p>
+    {/if}
+    {#if coverage.unverifiedPacks}<p class="coverage-note">
+        {coverage.unverifiedPacks} pack{coverage.unverifiedPacks === 1 ? '' : 's'} with unverified contents;
+        excluded from fill rate.
+      </p>{/if}
     <div class="episode-list">
       {#if packages.length > 0}
         <SmartSearchEpisodeGroup
@@ -79,29 +114,52 @@
 
 <style>
   .season-section {
-    margin-bottom: 2rem;
+    min-width: 0;
+    margin-block: var(--cui-space-md);
   }
-
-  .season-title {
-    display: inline-flex;
+  .season-header {
+    display: flex;
     align-items: center;
+    justify-content: space-between;
+    gap: var(--cui-space-md);
+  }
+  .season-title {
+    margin: 0;
+    font-size: var(--cui-text-lg);
+    color: var(--cui-text-primary);
+  }
+  .season-header p,
+  .coverage-note {
+    margin-block: var(--cui-space-xs);
+    color: var(--cui-text-secondary);
+    font-size: var(--cui-text-xs);
+    overflow-wrap: anywhere;
+  }
+  .fill-rate {
+    display: flex;
+    gap: var(--cui-space-xs);
+    align-items: baseline;
+    flex-wrap: wrap;
+    justify-content: flex-end;
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: 0.82rem;
-    font-weight: 800;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: var(--cui-primary);
-    margin: 0 0 1rem;
-    padding: 0.4rem 0.75rem;
-    background: color-mix(in srgb, var(--cui-primary) 7%, var(--cui-glass));
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 26%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-md);
   }
-
+  .fill-rate strong {
+    color: var(--cui-primary);
+    font-size: var(--cui-text-xl);
+  }
+  .fill-rate span {
+    color: var(--cui-text-secondary);
+    font-size: var(--cui-text-xs);
+  }
+  progress {
+    width: 100%;
+    height: 4px;
+    accent-color: var(--cui-primary);
+  }
   .episode-list {
     display: flex;
     flex-direction: column;
-    gap: 0.75rem;
+    margin-top: var(--cui-space-md);
   }
 </style>

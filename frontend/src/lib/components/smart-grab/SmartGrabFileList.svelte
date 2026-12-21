@@ -12,7 +12,7 @@
 
   const fileLabel = (entry: SmartGrabFile) =>
     entry.file.packageSelection
-      ? `Season ${entry.seasonNum} · Episode ${entry.epNum} · package file #${entry.file.file_idx}`
+      ? `Season ${entry.seasonNum} · Episode ${entry.epNum} · ${entry.file.file_idx == null ? 'included in release' : `package file #${entry.file.file_idx}`}`
       : entry.file.name;
 </script>
 

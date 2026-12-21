@@ -369,6 +369,7 @@ fn placement(downloads: &Path, movies: &Path, series: &Path, kind: LinkKind) -> 
             series_root: series.to_string_lossy().into_owned(),
             link_kind: kind,
             symlink_real_base: None,
+            ..LibrarySettings::default()
         },
     };
     Placement::new(Arc::new(RealFileOps), Arc::new(FixedConfig(config)))

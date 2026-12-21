@@ -584,6 +584,12 @@ pub(crate) async fn execute_single_list_sync(
     let mut already_present = 0usize;
     let mut add_failures = 0usize;
     let mut first_add_error: Option<String> = None;
+    let auto_grab_enabled = config
+        .settings
+        .get::<flasharr_core::app::settings::LibrarySettings>()
+        .await
+        .map(|cfg| cfg.auto_grab_enabled)
+        .unwrap_or(false);
     let monitored = !matches!(
         entry.monitor_scope.trim().to_ascii_lowercase().as_str(),
         "none" | "unmonitored"
@@ -600,7 +606,7 @@ pub(crate) async fn execute_single_list_sync(
             monitored: Some(monitored),
             tags: vec!["outside-list".to_owned()],
             season_folder: Some(true),
-            search_on_add: Some(entry.search_on_add),
+            search_on_add: Some(entry.search_on_add && auto_grab_enabled),
         };
         match manager.add(&cand.media, &opts).await {
             Ok(_) => newly_added += 1,

@@ -39,6 +39,7 @@ export interface LibrarySettingsPayload {
   series_root: string;
   link_kind: LibraryLinkKind;
   symlink_real_base: string | null;
+  auto_grab_enabled: boolean;
 }
 
 export interface WizardData {
@@ -54,6 +55,7 @@ export interface WizardData {
   seriesRoot: string;
   linkKind: LibraryLinkKind;
   symlinkRealBase: string | null;
+  autoGrabEnabled: boolean;
   torboxEnabled: boolean;
   torboxApiKey: string;
   tmdbEnabled: boolean;
@@ -100,6 +102,7 @@ function defaultWizardData(): WizardData {
     seriesRoot: '',
     linkKind: 'move',
     symlinkRealBase: null,
+    autoGrabEnabled: false,
     torboxEnabled: false,
     torboxApiKey: '',
     tmdbEnabled: false,
@@ -289,6 +292,9 @@ export class SetupStore {
       }
       if (lib.symlink_real_base === null || typeof lib.symlink_real_base === 'string') {
         this.data.symlinkRealBase = lib.symlink_real_base;
+      }
+      if (typeof lib.auto_grab_enabled === 'boolean') {
+        this.data.autoGrabEnabled = lib.auto_grab_enabled;
       }
     }
 
@@ -677,6 +683,7 @@ export class SetupStore {
         series_root: this.data.seriesRoot.trim(),
         link_kind: this.data.linkKind,
         symlink_real_base: this.data.symlinkRealBase,
+        auto_grab_enabled: this.data.autoGrabEnabled,
       };
       await put('/api/settings/library', libraryBody);
 

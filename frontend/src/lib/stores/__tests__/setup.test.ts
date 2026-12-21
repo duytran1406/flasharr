@@ -326,6 +326,7 @@ describe('SetupStore (KR1.3)', () => {
         series_root: '/media/series',
         link_kind: 'hardlink',
         symlink_real_base: null,
+        auto_grab_enabled: false,
       });
 
       const reloaded = readStore(settingsStore);

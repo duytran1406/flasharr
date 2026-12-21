@@ -23,6 +23,7 @@ use crate::{
             },
         },
         events::EventBus,
+        settings::{LibrarySettings, SettingsService},
         subtitles::{FakeSidecarWriter, FakeSubtitleProvider, SubtitleService},
     },
     domain::{
@@ -46,7 +47,7 @@ use crate::{
     },
     testing::{
         FakeCacheChecker, FakeClock, FakeFileOps, FakeMetadataProvider, FakeSearchSource,
-        InMemoryCatalogIndex,
+        InMemoryCatalogIndex, InMemorySettingsRepo,
     },
 };
 
@@ -1761,4 +1762,86 @@ async fn all_five_supervised_run_loops_are_send_and_shutdown_cleanly_on_cancel()
     })
     .await;
     assert!(joined.is_ok(), "all 5 automation loops must stop on cancel");
+}
+
+#[tokio::test]
+async fn auto_grab_is_disabled_by_default_and_resumes_when_enabled() {
+    let store = Arc::new(FakeEmbeddedCatalogStore::with_seeded_defaults());
+    let clock = Arc::new(FakeClock::new(Timestamp(T0_MS)));
+    let bus = Arc::new(EventBus::new(16, 16));
+    let settings = Arc::new(
+        SettingsService::new(Arc::new(InMemorySettingsRepo::new()), bus)
+            .with_section::<LibrarySettings>(),
+    );
+    assert!(
+        !settings
+            .get::<LibrarySettings>()
+            .await
+            .unwrap()
+            .auto_grab_enabled,
+        "LibrarySettings.auto_grab_enabled must default to false"
+    );
+
+    let movie = seed_movie(&store, 27205, "Inception", 2010, 1, None).await;
+    seed_movie_wanted(&store, movie.id, WantedState::Wanted, T0_MS, T0_MS).await;
+
+    let grabs = Arc::new(FakeGrabSubmitter::default());
+    let search = Arc::new(ScriptedSearchExecutor::new(|_| {
+        vec![AutomatedCandidate::build(
+            "cand-1",
+            "fshare",
+            "Inception.2010.1080p.BluRay.x264.ViE-GRP.mkv",
+            fshare_locator("ABC123456789"),
+            Some(8_000_000_000),
+            None,
+            CacheState::Unknown,
+        )
+        .unwrap()]
+    }));
+    let poller = Arc::new(FakeRssPoller::new(vec![RawRssItem {
+        source_id: "rss-test".to_owned(),
+        guid: "guid-1".to_owned(),
+        title: "Inception.2010.1080p.BluRay.x264-GRP.mkv".to_owned(),
+        locator: torrent_locator(HASH_A),
+        size_bytes: Some(8_000_000_000),
+        seeders: Some(25),
+        info_hash: Some(InfoHash::parse(HASH_A).unwrap()),
+        published_at_ms: Some(T0_MS),
+        imdb_id: None,
+        tmdb_id: Some(27205),
+        tvdb_id: None,
+        origin_label: Some("RSS".to_owned()),
+    }]));
+
+    let sched = EmbeddedArrScheduler::new(Arc::clone(&store) as _, clock)
+        .with_config(SchedulerConfig::for_tests())
+        .with_settings(Arc::clone(&settings))
+        .with_search_executor(Arc::clone(&search) as _)
+        .with_rss_poller(Arc::clone(&poller) as _)
+        .with_grab_submitter(Arc::clone(&grabs) as _);
+
+    // With default settings (auto_grab_enabled = false), none of the background grab paths run.
+    let w_off = sched.tick_wanted().await.unwrap();
+    let r_off = sched.tick_rss().await.unwrap();
+    let c_off = sched.on_catalog_synced().await.unwrap();
+    assert_eq!(w_off.grabbed, 0);
+    assert_eq!(r_off.polled_items, 0);
+    assert_eq!(r_off.grabbed, 0);
+    assert_eq!(c_off.grabbed, 0);
+    assert!(search.requests().is_empty());
+    assert_eq!(poller.polls.load(Ordering::SeqCst), 0);
+    assert!(grabs.recorded().is_empty());
+
+    // Once the user enables auto-grab, wanted search grabs as expected.
+    settings
+        .set(LibrarySettings {
+            auto_grab_enabled: true,
+            ..LibrarySettings::default()
+        })
+        .await
+        .unwrap();
+
+    let w_on = sched.tick_wanted().await.unwrap();
+    assert_eq!(w_on.grabbed, 1);
+    assert_eq!(grabs.recorded().len(), 1);
 }

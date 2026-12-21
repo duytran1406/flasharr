@@ -9,7 +9,7 @@
   import { canChoosePath } from '$lib/stores/search.paths';
   import SearchSourceStatus from './SearchSourceStatus.svelte';
   import SearchResultRow from './SearchResultRow.svelte';
-  import OrbitSearchSpinner from '$lib/components/smart-search/OrbitSearchSpinner.svelte';
+  import SmartSearchProgress from '$lib/components/smart-search/SmartSearchProgress.svelte';
   let {
     open,
     media,
@@ -177,9 +177,7 @@
             {/if}
           </div>
         {:else}
-          <div class="orbit-loading-wrap">
-            <OrbitSearchSpinner sources={labeledState.sources} done={false} onCancel={onClose} />
-          </div>
+          <SmartSearchProgress sources={labeledState.sources} onCancel={onClose} />
         {/if}
       {/each}
       {#if target.kind === 'season' && (episodes.length || pack)}
@@ -275,12 +273,6 @@
     gap: var(--cui-space-xs);
     overflow-y: auto;
     min-height: 160px;
-  }
-  .orbit-loading-wrap {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: var(--cui-space-md) 0;
   }
   .empty-note {
     padding: var(--cui-space-md);

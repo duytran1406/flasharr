@@ -229,6 +229,8 @@ export class ArrAdminStore {
   // -- ui state -------------------------------------------------------------
   loading = $state(false);
   error = $state<string | null>(null);
+  autoGrabEnabled = $state(false);
+  autoGrabBusy = $state(false);
   lastQueueSyncAt = $state<number | null>(null);
   queueBusy = $state(false);
   wantedSearching = $state<'missing' | 'cutoff' | null>(null);
@@ -849,6 +851,41 @@ export class ArrAdminStore {
       await this.fetchCollections();
     } catch (err) {
       toasts.error(sanitizeEmbeddedError(err, 'Failed to update collections'));
+    }
+  }
+
+  // =========================================================================
+  // Global Background Auto-Grab Gate (`/api/settings/library`)
+  // =========================================================================
+
+  async fetchAutoGrab(): Promise<void> {
+    try {
+      const data = await api.get<{ auto_grab_enabled?: boolean }>('/api/settings/library');
+      this.autoGrabEnabled = Boolean(data.auto_grab_enabled);
+    } catch {
+      // Keep default false on transient failure so UI never misleads as active.
+    }
+  }
+
+  async setAutoGrabEnabled(enabled: boolean): Promise<void> {
+    if (this.autoGrabBusy) return;
+    this.autoGrabBusy = true;
+    try {
+      const current = await api.get<Record<string, unknown>>('/api/settings/library');
+      const saved = await api.put<{ auto_grab_enabled?: boolean }>('/api/settings/library', {
+        ...current,
+        auto_grab_enabled: enabled,
+      });
+      this.autoGrabEnabled = Boolean(saved.auto_grab_enabled);
+      toasts.success(
+        this.autoGrabEnabled
+          ? 'Background Auto-Grab enabled.'
+          : 'Background Auto-Grab paused. Manual searches still work.',
+      );
+    } catch (err) {
+      toasts.error(sanitizeEmbeddedError(err, 'Failed to update Auto-Grab setting'));
+    } finally {
+      this.autoGrabBusy = false;
     }
   }
 }

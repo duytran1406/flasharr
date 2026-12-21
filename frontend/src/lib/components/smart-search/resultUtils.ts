@@ -26,6 +26,7 @@ import { humanizeQualityRung } from './verdictHelpers';
 
 /** One release as returned by the backend (SmartSearchResult + optional extras). */
 export interface RawSearchResult {
+  coverage?: SearchRowDto['coverage'];
   name?: string;
   raw_title?: string;
   url?: string;
@@ -128,12 +129,15 @@ export interface SmartSearchEpisodeGroupLike {
   name?: string;
   overview?: string;
   still_path?: string | null;
+  air_date?: string | null;
   files?: RawSearchResult[];
 }
 
 export interface SmartSearchSeasonLike {
   season: number;
   episode_count?: number;
+  episode_numbers?: number[];
+  episode_metadata_known?: boolean;
   aired_episode_count?: number;
   packages?: SmartSearchPackageLike[];
   seasonPackages?: SmartSearchPackageLike[];
@@ -298,20 +302,26 @@ export function matchesSourceFilter(result: RawSearchResult, filter: SourceFilte
 export function collectResultFiles(
   response: SmartSearchResponseLike | null | undefined,
 ): RawSearchResult[] {
-  if ((response?.seasons?.length ?? 0) > 0) {
-    return (response?.seasons ?? []).flatMap((season) => [
+  const files = [
+    ...(response?.seasons ?? []).flatMap((season) => [
       ...(season.packages ?? season.seasonPackages ?? []).flatMap((pkg) =>
         pkg.result ? [pkg.result] : [],
       ),
       ...(season.episodes_grouped ?? season.episodesGrouped ?? []).flatMap(
         (group) => group.files ?? [],
       ),
-    ]);
-  }
-  if ((response?.groups?.length ?? 0) > 0) {
-    return (response?.groups ?? []).flatMap((group) => group.files ?? []);
-  }
-  return [];
+    ]),
+    ...(response?.groups ?? []).flatMap((group) => group.files ?? []),
+  ];
+  const seen = new Set<string>();
+  return files.filter((file) => {
+    const key =
+      file.download_ref ?? file.downloadRef ?? file.info_hash ?? file.infoHash ?? file.url;
+    if (!key) return true;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 /** True when the response has any result, release or season plan. */
@@ -619,7 +629,7 @@ export function episodeReleaseRow(
     releaseCount: releases.length,
     ...summary,
     downloaded: isDownloaded,
-    missing: releases.length === 0 && !isDownloaded,
+    missing: !releases.some((file) => file.verdict?.accepted !== false) && !isDownloaded,
   };
 }
 
@@ -1044,6 +1054,7 @@ export function adaptSearchRowToRaw(
   const totalScore = row.verdict?.total_score ?? row.quality ?? 0;
 
   return {
+    coverage: row.coverage,
     name: meta.cleanTitle || row.name,
     raw_title: row.name,
     url: undefined,
@@ -1080,7 +1091,10 @@ export function adaptSearchRowToRaw(
     extracted_indexer: meta.extractedIndexer,
     quality_tags: meta.qualityTags,
     packageSelection: undefined,
-    coveredEpisodes: undefined,
+    coveredEpisodes:
+      row.coverage.kind === 'episodes'
+        ? [...new Set(row.coverage.episodes.filter((n) => Number.isInteger(n) && n > 0))]
+        : undefined,
     verdict: row.verdict,
   };
 }
@@ -1093,24 +1107,131 @@ export function adaptSearchRowToRaw(
 export function groupSearchRowsToLegacyResponse(
   rows: SearchRowDto[],
   sourceLabels?: Record<string, string>,
+  metadata: SmartSearchSeasonLike[] = [],
 ): {
-  seasons: never[];
+  seasons: SmartSearchSeasonLike[];
   groups: Array<{ files: RawSearchResult[] }>;
   total_found: number;
   sources: Record<string, number>;
 } {
   const files = rows.map((row) => adaptSearchRowToRaw(row, sourceLabels));
   const sources: Record<string, number> = {};
-  for (const file of files) {
+  const seasons = new Map<number, SmartSearchSeasonLike>();
+  for (const known of metadata)
+    seasons.set(known.season, {
+      ...known,
+      episode_numbers:
+        known.episode_numbers ??
+        (known.episode_metadata_known
+          ? (known.episodes_grouped ?? []).flatMap((ep) =>
+              typeof ep.episode_number === 'number' ? [ep.episode_number] : [],
+            )
+          : undefined),
+      packages: [],
+      episodes_grouped: (known.episodes_grouped ?? []).map((ep) => ({ ...ep, files: [] })),
+    });
+  const ensure = (number: number) => {
+    let season = seasons.get(number);
+    if (!season) {
+      season = { season: number, packages: [], episodes_grouped: [] };
+      seasons.set(number, season);
+    }
+    return season;
+  };
+  const ungrouped: RawSearchResult[] = [];
+  files.forEach((file) => {
     const src = resultSource(file);
     sources[src] = (sources[src] ?? 0) + 1;
-  }
-
+    const coverage = file.coverage!;
+    if (coverage.kind === 'episodes' && coverage.season > 0) {
+      const season = ensure(coverage.season);
+      for (const number of file.coveredEpisodes ?? []) {
+        let group = season.episodes_grouped!.find((ep) => ep.episode_number === number);
+        if (!group) {
+          group = { episode_number: number, name: `Episode ${number}`, files: [] };
+          season.episodes_grouped!.push(group);
+        }
+        group.files!.push(file);
+      }
+    } else if (coverage.kind === 'season_pack' || coverage.kind === 'multi_season') {
+      const numbers = coverage.kind === 'season_pack' ? [coverage.season] : coverage.seasons;
+      for (const number of new Set(numbers.filter((n) => Number.isInteger(n) && n > 0))) {
+        // ponytail: a pack label is not a manifest; only inspection can verify its episode coverage.
+        ensure(number).packages!.push({ result: file, coveredEpisodes: [] });
+      }
+    } else ungrouped.push(file);
+  });
+  for (const season of seasons.values())
+    season.episodes_grouped!.sort((a, b) => Number(a.episode_number) - Number(b.episode_number));
   return {
-    seasons: [],
-    groups: files.length > 0 ? [{ files }] : [],
+    seasons: [...seasons.values()].sort((a, b) => a.season - b.season),
+    groups: ungrouped.length ? [{ files: ungrouped }] : [],
     total_found: files.length,
     sources,
+  };
+}
+
+/** Union of explicit, profile-eligible episode coverage, never inferred from a pack label. */
+export function seasonCoverage(
+  season: SmartSearchSeasonLike,
+  source: SourceFilter = 'all',
+  downloaded = new Set<string>(),
+) {
+  const episodeGroups = (season.episodes_grouped ?? []).filter(
+    (ep) => typeof ep.episode_number === 'number' && ep.episode_number > 0,
+  );
+  const expectedNumbers =
+    season.episode_numbers ??
+    (season.episode_count != null
+      ? Array.from({ length: season.episode_count }, (_, i) => i + 1)
+      : season.episode_metadata_known
+        ? episodeGroups.map((ep) => Number(ep.episode_number))
+        : null);
+  const expected = expectedNumbers === null ? null : new Set(expectedNumbers);
+  const covered = new Set<number>();
+  const existing = new Set<number>();
+  const providers = new Set<string>();
+  for (const ep of episodeGroups) {
+    const number = Number(ep.episode_number);
+    if (expected && !expected.has(number)) continue;
+    const key = `S${String(season.season).padStart(2, '0')}E${String(number).padStart(2, '0')}`;
+    if (downloaded.has(key)) existing.add(number);
+    for (const file of ep.files ?? [])
+      if (file.verdict?.accepted !== false && matchesSourceFilter(file, source)) {
+        covered.add(number);
+        for (const id of Array.isArray(file.sources)
+          ? file.sources
+          : [file.provider ?? resultSource(file)])
+          if (typeof id === 'string') providers.add(id);
+      }
+  }
+  for (const pkg of season.packages ?? []) {
+    if (
+      !pkg.result ||
+      pkg.result.verdict?.accepted === false ||
+      !matchesSourceFilter(pkg.result, source)
+    )
+      continue;
+    for (const number of pkg.coveredEpisodes ?? pkg.covered_episodes ?? [])
+      if (Number.isInteger(number) && number > 0 && (!expected || expected.has(number)))
+        covered.add(number);
+  }
+  const ready = new Set([...existing, ...covered]);
+  const total = expected?.size ?? null;
+  return {
+    covered: covered.size,
+    existing: existing.size,
+    ready: ready.size,
+    total,
+    percent: total ? Math.min(100, Math.round((100 * ready.size) / total)) : null,
+    missing: total === null ? null : Math.max(0, total - ready.size),
+    sources: providers.size,
+    unverifiedPacks: (season.packages ?? []).filter(
+      (pkg) =>
+        !(pkg.coveredEpisodes?.length || pkg.covered_episodes?.length) &&
+        pkg.result &&
+        matchesSourceFilter(pkg.result, source),
+    ).length,
   };
 }
 

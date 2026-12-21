@@ -27,6 +27,7 @@ pub fn config(kind: LinkKind) -> PlacementConfig {
             series_root: SERIES.into(),
             link_kind: kind,
             symlink_real_base: None,
+            ..LibrarySettings::default()
         },
     }
 }

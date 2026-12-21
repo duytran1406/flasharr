@@ -86,7 +86,7 @@
   }
 </script>
 
-<div class="episode-card glass-panel" class:expanded class:downloaded={row.downloaded}>
+<div class="episode-card" class:expanded class:downloaded={row.downloaded}>
   <div
     class="episode-trigger"
     role="button"
@@ -151,9 +151,8 @@
 
 <style>
   .episode-card {
-    background: var(--cui-glass);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-md);
+    background: transparent;
+    border-bottom: 1px solid var(--cui-glass-border);
     overflow: hidden;
   }
 
@@ -163,6 +162,7 @@
   }
 
   .episode-trigger {
+    min-width: 0;
     display: flex;
     padding: 0.75rem;
     align-items: center;
@@ -181,8 +181,8 @@
   }
 
   .episode-thumb {
-    width: 160px;
-    height: 90px;
+    width: 88px;
+    height: 50px;
     background: var(--cui-surface-0);
     border: 1px solid var(--cui-glass-border);
     border-radius: var(--cui-radius-md);
@@ -229,6 +229,7 @@
   }
 
   h4 {
+    overflow-wrap: anywhere;
     margin: 0;
     font-size: 1rem;
     font-weight: 700;
@@ -261,8 +262,8 @@
     display: flex;
     flex-direction: column;
     gap: var(--cui-space-sm);
-    padding: var(--cui-space-sm);
-    background: var(--cui-input-bg);
+    padding: var(--cui-space-sm) 0;
+    background: transparent;
     border-top: 1px solid var(--cui-glass-border);
   }
 

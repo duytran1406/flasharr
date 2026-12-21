@@ -12,7 +12,7 @@
   import type { TargetDto } from '$lib/api/generated/TargetDto';
   import SearchResultRow from '$lib/components/search/SearchResultRow.svelte';
   import SearchSourceStatus from '$lib/components/search/SearchSourceStatus.svelte';
-  import OrbitSearchSpinner from '$lib/components/smart-search/OrbitSearchSpinner.svelte';
+  import SmartSearchProgress from '$lib/components/smart-search/SmartSearchProgress.svelte';
   import { pageHeader } from '$lib/stores/pageHeader.svelte';
   import { pluginsStore } from '$lib/stores/plugins.svelte';
   import { canChoosePath } from '$lib/stores/search.paths';
@@ -517,7 +517,7 @@
         <div class="ready-sources-box">
           <div class="ready-sources-head">
             <span>ACTIVE INDEXERS</span>
-            <a href={`${resolve('/settings')}?tab=sources`}>Manage Sources →</a>
+            <a href="{resolve('/settings')}?tab=sources">Manage Sources →</a>
           </div>
           <div class="ready-chips">
             {#each configuredIndexers as name (name)}
@@ -530,9 +530,7 @@
         </div>
       </div>
     {:else if isSearching && search.state.rows.length === 0}
-      <div class="orbit-stage">
-        <OrbitSearchSpinner sources={labeledState.sources} done={false} onCancel={stopSearch} />
-      </div>
+      <SmartSearchProgress sources={labeledState.sources} onCancel={stopSearch} />
     {:else}
       <SearchSourceStatus state={labeledState} />
 
@@ -1079,13 +1077,6 @@
     height: 6px;
     border-radius: 50%;
     background: var(--cui-secondary);
-  }
-
-  .orbit-stage {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: var(--cui-space-xl) 0;
   }
 
   .results-toolbar {

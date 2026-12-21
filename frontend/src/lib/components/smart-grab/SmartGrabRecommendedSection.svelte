@@ -1,11 +1,12 @@
 <script lang="ts">
   import { Badge } from '@media-set/core-ui';
   import SmartGrabSetCard from './SmartGrabSetCard.svelte';
-  import type {
-    QuickGrabScenario,
-    SmartGrabFile,
-    SmartGrabPlan,
-    SmartGrabSet,
+  import {
+    uniqueGrabFiles,
+    type QuickGrabScenario,
+    type SmartGrabFile,
+    type SmartGrabPlan,
+    type SmartGrabSet,
   } from './smartGrabUtils';
 
   interface Props {
@@ -44,7 +45,9 @@
   );
   const balancedFiles = $derived(balanced?.files ?? plan.quickGrabInfo.files);
   const knownSizes = $derived(
-    balancedFiles.map((entry) => entry.file.size ?? 0).filter((size) => size > 0),
+    uniqueGrabFiles(balancedFiles)
+      .map((entry) => entry.file.size ?? 0)
+      .filter((size) => size > 0),
   );
   const balancedSet = $derived<SmartGrabSet>({
     id: balanced?.id ?? 'balanced',
@@ -59,7 +62,8 @@
     avgSize: knownSizes.length
       ? knownSizes.reduce((sum, size) => sum + size, 0) / knownSizes.length
       : 0,
-    missingEpisodes: [],
+    missingEpisodes: balanced?.missingEpisodes ?? [],
+    coverageKnown: plan.coverageKnown,
     files: balancedFiles,
   });
 
@@ -70,7 +74,8 @@
     totalEpisodes: plan.totalAvailableEpisodes,
     coverage: scenario.coverage,
     avgSize: 0,
-    missingEpisodes: [],
+    missingEpisodes: scenario.missingEpisodes,
+    coverageKnown: scenario.coverageKnown,
     files: scenario.files,
   });
 </script>

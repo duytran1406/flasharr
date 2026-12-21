@@ -53,9 +53,13 @@
       {onManualAdd}
       {onSelectSource}
     />
-  {:else if (enrichedResults?.groups?.length ?? 0) > 0}
+  {/if}
+  {#if (enrichedResults?.groups?.length ?? 0) > 0}
+    {#if (enrichedResults?.seasons?.length ?? 0) > 0}<h3>
+        Unmatched releases · episode coverage unknown
+      </h3>{/if}
     <SmartSearchMovieResults
-      results={enrichedResults}
+      results={{ ...enrichedResults, seasons: [] }}
       {source}
       {onDownload}
       {onDetails}

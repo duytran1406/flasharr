@@ -361,7 +361,8 @@ pub fn start_embedded_scheduler(
             .with_rss_seen_store(rss_seen)
             .with_grab_submitter(grab_submitter)
             .with_post_import_hook(post_import)
-            .with_registry(Arc::clone(&deps.services.registry)),
+            .with_registry(Arc::clone(&deps.services.registry))
+            .with_settings(Arc::clone(&deps.services.settings)),
     );
     let gates = Arc::clone(&scheduler);
     supervisor.spawn("embedded-arr-gates", move |token| async move {

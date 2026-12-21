@@ -133,7 +133,10 @@ impl EmbeddedArrScheduler {
             .reset_failed_wanted_jobs(tied_jobs, &grab.target_keys, &reason_msg, now_ms)
             .await?;
 
-        if self.config.auto_failover_grab && !reset_jobs.is_empty() {
+        if self.config.auto_failover_grab
+            && !reset_jobs.is_empty()
+            && self.is_auto_grab_enabled().await
+        {
             let _ = self.execute_wanted_batch(reset_jobs, now_ms).await?;
         }
         Ok(())

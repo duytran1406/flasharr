@@ -6,6 +6,7 @@ import {
   classifyDeliveryTier,
   compactRejectionReason,
   enrichSmartSearchResponse,
+  episodeReleaseRow,
   groupSearchRowsToLegacyResponse,
   humanizeQualityRung,
   humanizeRejectionReason,
@@ -15,6 +16,8 @@ import {
   releaseSummary,
   resultBadges,
   resultSource,
+  seasonCoverage,
+  collectResultFiles,
   summarizeVerdict,
 } from './resultUtils';
 
@@ -32,6 +35,133 @@ function makeRow(overrides: Partial<SearchRowDto> & { id: string; name: string }
 }
 
 describe('smart-search resultUtils v3 adapter & DebridUI stream intelligence', () => {
+  it('marks episodes with only rejected releases as missing', () => {
+    const rejected = adaptSearchRowToRaw(
+      makeRow({
+        id: 'blocked',
+        name: 'Show.S01E01',
+        verdict: {
+          accepted: false,
+          total_score: 0,
+          quality_rung: '1080p',
+          source_tier: 'torrent',
+          matched_traits: [],
+          rejection_reasons: ['blocked'],
+        },
+      }),
+    );
+    expect(
+      episodeReleaseRow(1, { episode_number: 1, files: [rejected] }, 'all', new Set()).missing,
+    ).toBe(true);
+  });
+
+  it('does not count discovered extras outside canonical episode metadata', () => {
+    const grouped = groupSearchRowsToLegacyResponse(
+      [
+        makeRow({
+          id: 'extra',
+          name: 'Show.S01E99',
+          coverage: { kind: 'episodes', season: 1, episodes: [99] },
+        }),
+      ],
+      {},
+      [
+        {
+          season: 1,
+          episode_metadata_known: true,
+          episode_count: 2,
+          episodes_grouped: [1, 3].map((episode_number) => ({ episode_number })),
+        },
+      ],
+    );
+    expect(seasonCoverage(grouped.seasons[0])).toMatchObject({
+      total: 2,
+      covered: 0,
+      percent: 0,
+      missing: 2,
+    });
+    expect(grouped.seasons[0].episode_numbers).toEqual([1, 3]);
+  });
+
+  it('groups explicit episodes across sources without counting pack labels as full seasons', () => {
+    const rows = [
+      makeRow({
+        id: 'a',
+        name: 'Show.S01E01E02',
+        sources: ['fshare-catalog'],
+        coverage: { kind: 'episodes', season: 1, episodes: [1, 2, 2] },
+      }),
+      makeRow({
+        id: 'b',
+        name: 'Show.S01E03',
+        sources: ['tracker'],
+        coverage: { kind: 'episodes', season: 1, episodes: [3] },
+      }),
+      makeRow({
+        id: 'pack',
+        name: 'Show.S01.Complete',
+        coverage: { kind: 'season_pack', season: 1 },
+      }),
+      makeRow({ id: 'unknown', name: 'Show.Unsorted', coverage: { kind: 'unknown' } }),
+    ];
+    const metadata = [
+      {
+        season: 1,
+        episode_count: 4,
+        episode_metadata_known: true,
+        episodes_grouped: [1, 2, 3, 4].map((n) => ({ episode_number: n, name: `Ep ${n}` })),
+      },
+    ];
+    const grouped = groupSearchRowsToLegacyResponse(rows, {}, metadata);
+    expect(grouped.seasons).toHaveLength(1);
+    const season = grouped.seasons[0];
+    expect(season.episodes_grouped?.map((ep) => ep.files?.length)).toEqual([1, 1, 1, 0]);
+    expect(season.episodes_grouped?.[1].files?.[0].download_ref).toBe('cand-a');
+    expect(grouped.groups[0].files[0].download_ref).toBe('cand-unknown');
+    expect(collectResultFiles(grouped)).toHaveLength(4);
+    expect(seasonCoverage(season)).toMatchObject({
+      percent: 75,
+      missing: 1,
+      total: 4,
+      sources: 2,
+      unverifiedPacks: 1,
+    });
+    expect(seasonCoverage(season, 'fshare')).toMatchObject({ percent: 50, missing: 2 });
+    expect(seasonCoverage(season, 'all', new Set(['S01E04']))).toMatchObject({
+      percent: 100,
+      missing: 0,
+      existing: 1,
+    });
+    expect(seasonCoverage(groupSearchRowsToLegacyResponse(rows).seasons[0]).percent).toBeNull();
+  });
+
+  it('keeps rejected episodes out of fill rate and deduplicates multi-season packs', () => {
+    const rejected = makeRow({
+      id: 'bad',
+      name: 'Show.S02E01',
+      coverage: { kind: 'episodes', season: 2, episodes: [1] },
+      verdict: {
+        accepted: false,
+        total_score: 0,
+        quality_rung: null,
+        source_tier: 'torrent',
+        matched_traits: [],
+        rejection_reasons: ['blocked'],
+      },
+    });
+    const grouped = groupSearchRowsToLegacyResponse([
+      rejected,
+      makeRow({
+        id: 'multi',
+        name: 'Show.S01-S02',
+        coverage: { kind: 'multi_season', seasons: [1, 2, 2] },
+      }),
+    ]);
+    expect(grouped.seasons.map((s) => s.season)).toEqual([1, 2]);
+    expect(collectResultFiles(grouped)).toHaveLength(2);
+    expect(seasonCoverage(grouped.seasons[1])).toMatchObject({ covered: 0, unverifiedPacks: 1 });
+  });
+
   it('normalizes fshare, debrid, and torrent identifiers in resultSource', () => {
     expect(resultSource({ result_source: 'fshare-catalog' })).toBe('fshare');
     expect(resultSource({ result_source: 'fshare_vip' })).toBe('fshare');

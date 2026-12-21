@@ -674,6 +674,7 @@ fn build_placement(downloads: &Path, movies: &Path, series: &Path) -> Placement 
             series_root: series.to_string_lossy().into_owned(),
             link_kind: LinkKind::Move,
             symlink_real_base: None,
+            ..LibrarySettings::default()
         },
     };
     Placement::new(

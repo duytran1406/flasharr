@@ -29,6 +29,7 @@
     series_root: string;
     link_kind: LinkKind;
     symlink_real_base: string | null;
+    auto_grab_enabled?: boolean;
   }
 
   interface Props {
@@ -118,9 +119,11 @@
   let seriesRoot = $state('');
   let linkKind = $state<LinkKind>('move');
   let symlinkRealBase = $state<string | null>(null);
+  let autoGrabEnabled = $state(false);
   let savedMoviesRoot = $state('');
   let savedSeriesRoot = $state('');
   let savedLinkKind = $state<LinkKind>('move');
+  let savedAutoGrabEnabled = $state(false);
 
   let loadingLibrary = $state(true);
   let savingFolders = $state(false);
@@ -167,6 +170,7 @@
     moviesRoot = savedMoviesRoot;
     seriesRoot = savedSeriesRoot;
     linkKind = savedLinkKind;
+    autoGrabEnabled = savedAutoGrabEnabled;
     foldersError = '';
     activeModal = 'folders';
   }
@@ -322,9 +326,11 @@
       seriesRoot = data.series_root ?? '';
       linkKind = data.link_kind ?? 'move';
       symlinkRealBase = data.symlink_real_base ?? null;
+      autoGrabEnabled = Boolean(data.auto_grab_enabled);
       savedMoviesRoot = moviesRoot;
       savedSeriesRoot = seriesRoot;
       savedLinkKind = linkKind;
+      savedAutoGrabEnabled = autoGrabEnabled;
     } catch (err) {
       foldersError =
         err instanceof ApiError
@@ -365,15 +371,18 @@
         series_root: seriesRoot.trim(),
         link_kind: linkKind,
         symlink_real_base: symlinkRealBase,
+        auto_grab_enabled: autoGrabEnabled,
       };
       const saved = await api.put<LibrarySettingsPayload>('/api/settings/library', payload);
       moviesRoot = saved.movies_root;
       seriesRoot = saved.series_root;
       linkKind = saved.link_kind;
       symlinkRealBase = saved.symlink_real_base;
+      autoGrabEnabled = Boolean(saved.auto_grab_enabled);
       savedMoviesRoot = saved.movies_root;
       savedSeriesRoot = saved.series_root;
       savedLinkKind = saved.link_kind;
+      savedAutoGrabEnabled = autoGrabEnabled;
 
       toasts.success('Download staging and file placement saved.');
       activeModal = 'none';
@@ -544,6 +553,9 @@
         </span>
         <span class="meta-pill mono">
           Series Default: <b>{savedSeriesRoot || 'Managed via /arr/settings'}</b>
+        </span>
+        <span class="meta-pill mono">
+          Auto-Grab: <b>{savedAutoGrabEnabled ? 'ON' : 'OFF'}</b>
         </span>
       </div>
 
@@ -874,6 +886,18 @@
         {/each}
       </div>
     </div>
+
+    <label class="u433-row" for="b-dl-auto-grab">
+      <input id="b-dl-auto-grab" class="u433-in" type="checkbox" bind:checked={autoGrabEnabled} />
+      <span class="u433-box" aria-hidden="true"></span>
+      <span class="u433-copy">
+        <span class="u433-title">Background Auto-Grab</span>
+        <span class="u433-desc">
+          Off by default. Turn on only after reviewing Quality Profiles, Root Folders, and Indexers
+          to allow automatic Wanted, RSS, and Fshare catalog downloads.
+        </span>
+      </span>
+    </label>
 
     {#if foldersError}
       <p class="form-error" role="alert">{foldersError}</p>

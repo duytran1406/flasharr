@@ -10,6 +10,7 @@
   import SmartGrabSetSection from './SmartGrabSetSection.svelte';
   import {
     buildSmartGrabPlan,
+    uniqueGrabFiles,
     type SmartGrabFile,
     type SmartGrabPlan,
     type SmartGrabSet,
@@ -28,6 +29,7 @@
     tmdbEpisodeCount: 0,
     airedEpisodes: 0,
     downloadedCount: 0,
+    coverageKnown: false,
   };
 
   let expandedSection = $state<SectionKey | null>('quick');
@@ -43,6 +45,7 @@
           skipDownloaded,
           existingDownloads: data.existingDownloads,
           targetSeason: data.targetSeason,
+          tmdbSeasonEpisodeCounts: data.tmdbSeasonEpisodeCounts,
         })
       : emptyPlan;
   });
@@ -59,17 +62,11 @@
     expandedSection = expandedSection === section ? null : section;
   }
 
-  /**
-   * Queue every planned episode as one batch, three requests at a time.
-   *
-   * M9-10c will expose an acquisitions.add(url) that the planner can call
-   * directly. Until then this stubs the v2 path: each episode's download_ref
-   * (a v2 candidate id) or url is posted to /api/acquisitions via $lib/api/client.
-   * No raw fetch.
-   */
+  /** Queue each distinct whole release once, three requests at a time. */
   async function grabFiles(files: SmartGrabFile[], fallbackCount: number) {
     const data = $smartGrabStore.data;
-    if (!data || files.length === 0) return;
+    if (!data || files.length === 0 || isGrabbing) return;
+    const acquisitions = uniqueGrabFiles(files);
     isGrabbing = true;
     try {
       const concurrency = 3;
@@ -86,13 +83,18 @@
             : `batch:${Date.now()}`;
       const batchName = data.title?.trim() || 'TV Series';
 
-      for (let start = 0; start < files.length; start += concurrency) {
-        const chunk = files.slice(start, start + concurrency);
+      for (let start = 0; start < acquisitions.length; start += concurrency) {
+        const chunk = acquisitions.slice(start, start + concurrency);
         const responses = await Promise.all(
           chunk.map(async (entry) => {
-            const candidate = entry.file.download_ref;
+            const candidate = entry.file.download_ref ?? entry.file.downloadRef;
             const rawUrl = entry.file.url;
+            if (entry.file.verdict?.accepted === false)
+              return { ok: false, msg: 'Release was rejected' };
             if (!candidate && !rawUrl) return { ok: false, msg: 'No download_ref or url' };
+            if (candidate && !candidate.includes('://') && !data.searchSessionId) {
+              return { ok: false, msg: 'Search session expired. Search again before grabbing.' };
+            }
             try {
               if (candidate && data.searchSessionId && !candidate.includes('://')) {
                 await post<GrabResponse>(
@@ -141,7 +143,7 @@
       if (failed > 0) {
         const summary =
           queued > 0
-            ? `Smart Grab partially failed: queued ${queued}/${files.length}.`
+            ? `Smart Grab partially failed: queued ${queued}/${acquisitions.length} releases.`
             : 'Smart Grab failed.';
         toasts.error(firstError ? `${summary} ${firstError}` : summary);
         return;
@@ -149,8 +151,8 @@
 
       const message =
         fallbackCount === 0
-          ? `Smart Grab complete! ${files.length} episodes queued.`
-          : `Smart Grab complete! ${files.length} episodes (${files.length - fallbackCount} direct + ${fallbackCount} fallback).`;
+          ? `Smart Grab: ${files.length} episodes queued in ${acquisitions.length} releases.`
+          : `Smart Grab: ${files.length} episodes (${files.length - fallbackCount} direct + ${fallbackCount} fallback) in ${acquisitions.length} releases.`;
       toasts.success(message);
       void downloadStore.fetchBatches();
       smartGrabStore.close();
@@ -187,7 +189,8 @@
         totalEpisodes: plan.totalAvailableEpisodes,
         coverage: scenario.coverage,
         avgSize: 0,
-        missingEpisodes: [],
+        missingEpisodes: scenario.missingEpisodes,
+        coverageKnown: scenario.coverageKnown,
         files: scenario.files,
       })),
   );

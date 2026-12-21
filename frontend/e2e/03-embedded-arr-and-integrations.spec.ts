@@ -443,6 +443,32 @@ test.describe('03 · Embedded *arr Engine, Pure-Rust MediaProbe, Bazarr-Lite & I
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
       'base64',
     );
+    let publishSearch: (events: Record<string, unknown>[]) => void = () => {};
+    await page.routeWebSocket('**/api/ws', (socket) => {
+      const server = socket.connectToServer();
+      socket.onMessage((message) => {
+        const frame = JSON.parse(String(message));
+        if (frame.topic === 'search:tv-ui-check') {
+          if (frame.type === 'subscribe') {
+            socket.send(JSON.stringify({ type: 'subscribed', topic: frame.topic, latest: 0 }));
+            let seq = 0;
+            publishSearch = (events) =>
+              socket.send(
+                JSON.stringify({
+                  type: 'events',
+                  topic: frame.topic,
+                  latest: seq + events.length,
+                  items: events.map((event) => ({ seq: ++seq, event })),
+                }),
+              );
+            publishSearch([
+              { kind: 'search_source_started', source: 'fshare-catalog', label: 'Fshare' },
+              { kind: 'search_source_started', source: 'tracker', label: 'Nyaa' },
+            ]);
+          }
+        } else server.send(message);
+      });
+    });
     const observed404s: string[] = [];
     const seasonRequests: string[] = [];
 
@@ -741,6 +767,120 @@ test.describe('03 · Embedded *arr Engine, Pure-Rust MediaProbe, Bazarr-Lite & I
     await page.goto(`${flasharrServer.baseURL}/tv/127532`);
     await expect(page).toHaveURL(/\/tv\/389597$/);
     await expect(page.locator('h1.detail-title')).toHaveText('Solo Leveling');
+
+    // Smart Search: known season denominator, multi-source union, unverified packs.
+    await page.route('**/api/discovery/series/127532/season/1', (route) =>
+      route.fulfill({
+        json: {
+          season_number: 1,
+          name: 'Season 1',
+          overview: null,
+          poster_path: null,
+          episodes: [1, 2, 3, 4, 5, 6].map((n) => ({
+            id: n,
+            name: `Episode ${n}`,
+            overview: null,
+            still_path: null,
+            air_date: '2024-01-07',
+            episode_number: n,
+            season_number: 1,
+            vote_average: null,
+          })),
+        },
+      }),
+    );
+    await page.route('**/api/library/series/10', (route) =>
+      route.fulfill({
+        json: {
+          series: soloSeriesItem,
+          episodes: [1, 2, 3, 4].map((n) => ({
+            season: 1,
+            episode: n,
+            title: `Episode ${n}`,
+            air_date: null,
+            has_file: n === 1,
+            file_id: null,
+            file_path: null,
+          })),
+        },
+      }),
+    );
+    let connectSearch: () => void = () => {};
+    await page.route('**/api/searches', async (route) => {
+      const request = route.request().postDataJSON();
+      await new Promise<void>((resolve) => {
+        connectSearch = resolve;
+      });
+      await route.fulfill({ json: { id: 'tv-ui-check', topic: 'search:tv-ui-check', ...request } });
+    });
+    await page.route('**/api/searches/tv-ui-check/verdicts?*', (route) =>
+      route.fulfill({ json: [] }),
+    );
+    await page.route('**/api/searches/tv-ui-check', (route) => route.fulfill({ status: 204 }));
+    await page.getByRole('button', { name: 'Interactive search Season 1', exact: true }).click();
+    const searchDialog = page.getByRole('dialog', { name: 'Smart Search', exact: true });
+    await expect(searchDialog.getByText('Connecting to sources', { exact: true })).toBeVisible();
+    connectSearch();
+    await expect(searchDialog.getByText('Scanning sources', { exact: true })).toBeVisible();
+    await expect(searchDialog.locator('[role="progressbar"]')).toHaveAttribute(
+      'aria-valuenow',
+      '0',
+    );
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await searchDialog.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const row = (id: string, episode: number, source: string) => ({
+      id,
+      name: `Solo.Leveling.S01E0${episode}.1080p`,
+      coverage: { kind: 'episodes', season: 1, episodes: [episode] },
+      quality: 1080,
+      size_bytes: 1000000,
+      seeders: 5,
+      cache: { kind: 'unknown' },
+      candidates: [id],
+      sources: [source],
+    });
+    const rows = [
+      row('candidate-2', 2, 'fshare-catalog'),
+      row('candidate-3', 3, 'tracker'),
+      {
+        ...row('pack', 1, 'tracker'),
+        name: 'Solo.Leveling.S01.Complete',
+        coverage: { kind: 'season_pack', season: 1 },
+      },
+    ];
+    publishSearch([
+      {
+        kind: 'search_candidates',
+        rows,
+        placements: rows.map((r, index) => ({ candidate: r.candidates[0], index })),
+      },
+      { kind: 'search_source_finished', source: 'fshare-catalog', count: 1 },
+      { kind: 'search_source_finished', source: 'tracker', count: 2 },
+      { kind: 'search_done', total: 3 },
+    ]);
+    await expect(searchDialog.locator('.fill-rate')).toContainText('75%');
+    await expect(searchDialog).toContainText('1 gap');
+    await expect(searchDialog).toContainText('2 sources');
+    await expect(searchDialog).toContainText('pack with unverified contents');
+    await expect(searchDialog.locator('.episode-list')).toContainText('Episode 4');
+    await page.setViewportSize({ width: 390, height: 844 });
+    const bounds = await searchDialog.boundingBox();
+    expect(bounds!.width).toBeLessThanOrEqual(390);
+    expect(await searchDialog.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await searchDialog.locator('.episode-trigger').last().focus();
+    await page.keyboard.press('Enter');
+    await expect(searchDialog.locator('.episode-trigger').last()).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    await searchDialog.getByRole('button', { name: 'Build season plan' }).click();
+    const planDialog = page.getByRole('dialog', { name: 'Smart Grab', exact: true });
+    await expect(planDialog).toContainText('Solo Leveling');
+    await expect(planDialog).toContainText('67%');
+    await expect(planDialog).toContainText('Incomplete set');
+    await expect(planDialog).toContainText('2 releases');
 
     expect(observed404s).toEqual([]);
     diag.assertClean('03-tv-detail-edge-cases');

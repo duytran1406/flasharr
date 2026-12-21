@@ -47,8 +47,8 @@
     onAdded,
   }: Props = $props();
 
-  let monitored = $state(true);
-  let searchOnAdd = $state(true);
+  let monitored = $state(false);
+  let searchOnAdd = $state(false);
   let seasonFolder = $state(true);
   let rootFolderId = $state<number | null>(null);
   let qualityProfileId = $state<number | null>(null);
@@ -84,8 +84,8 @@
     const currentTmdb = tmdbId;
     const currentTvdb = tvdbId;
 
-    monitored = true;
-    searchOnAdd = true;
+    monitored = false;
+    searchOnAdd = false;
     seasonFolder = true;
     tags = [];
     formError = null;

@@ -21,7 +21,11 @@ impl EmbeddedArrScheduler {
         self.record_task_execution("air_date_gates", now_ms);
 
         let promoted_air_date = self.store.promote_due_air_date_gates(now_ms).await?;
-        let (promoted_held, grabbed_held) = self.promote_expired_holds(now_ms).await?;
+        let (promoted_held, grabbed_held) = if self.is_auto_grab_enabled().await {
+            self.promote_expired_holds(now_ms).await?
+        } else {
+            (0, 0)
+        };
 
         Ok(GatesTickReport {
             promoted_air_date,

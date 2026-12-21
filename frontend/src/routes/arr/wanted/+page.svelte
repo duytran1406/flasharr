@@ -66,6 +66,7 @@
   function loadAll(): void {
     void admin.fetchAllWanted();
     void admin.fetchQueue({ silent: true });
+    void admin.fetchAutoGrab();
     void loadLibraryCatalog();
   }
 
@@ -194,6 +195,16 @@
           Search All Cutoff Unmet ({admin.wantedCutoff.length})
         </Button>
       {/if}
+
+      <Button
+        variant={admin.autoGrabEnabled ? 'primary' : 'secondary'}
+        size="sm"
+        icon={admin.autoGrabEnabled ? 'bolt' : 'pause_circle'}
+        loading={admin.autoGrabBusy}
+        onclick={() => admin.setAutoGrabEnabled(!admin.autoGrabEnabled)}
+      >
+        Auto-Grab: {admin.autoGrabEnabled ? 'On' : 'Off'}
+      </Button>
 
       <Button href={resolve('/arr/settings')} variant="ghost" size="sm" icon="tune">
         Profiles

@@ -52,7 +52,11 @@ use std::{
 use async_trait::async_trait;
 
 use crate::{
-    app::{events::EventBus, registry::Registry},
+    app::{
+        events::EventBus,
+        registry::Registry,
+        settings::{LibrarySettings, SettingsService},
+    },
     domain::{media::MediaRef, time::Timestamp, CoreError},
     ports::{
         AcquisitionRepo, CacheChecker, CatalogIndex, Clock, CommandTicket, FileOps, LibraryKind,
@@ -134,6 +138,7 @@ pub struct EmbeddedArrScheduler {
     pub(super) metadata_providers: Vec<Arc<dyn MetadataProvider>>,
     pub(super) cache_checkers: Vec<Arc<dyn CacheChecker>>,
     pub(super) registry: Option<Arc<Registry>>,
+    pub(super) settings: Option<Arc<SettingsService>>,
     task_runs: Mutex<HashMap<String, i64>>,
     tracked_grabs: Mutex<HashMap<String, TrackedGrab>>,
     held_cache: Mutex<HashMap<i64, HeldCandidatePayload>>,
@@ -162,6 +167,7 @@ impl EmbeddedArrScheduler {
             metadata_providers: Vec::new(),
             cache_checkers: Vec::new(),
             registry: None,
+            settings: None,
             task_runs: Mutex::new(HashMap::new()),
             tracked_grabs: Mutex::new(HashMap::new()),
             held_cache: Mutex::new(HashMap::new()),
@@ -249,6 +255,27 @@ impl EmbeddedArrScheduler {
     pub fn with_registry(mut self, registry: Arc<Registry>) -> Self {
         self.registry = Some(registry);
         self
+    }
+
+    pub fn with_settings(mut self, settings: Arc<SettingsService>) -> Self {
+        self.settings = Some(settings);
+        self
+    }
+
+    /// Returns `true` when automatic background grabbing is enabled.
+    ///
+    /// When wired with [`SettingsService`] (production), reads
+    /// [`LibrarySettings::auto_grab_enabled`] (default `false`). When omitted
+    /// in isolated unit tests, returns `true` so direct tick tests execute.
+    pub(super) async fn is_auto_grab_enabled(&self) -> bool {
+        let Some(settings) = &self.settings else {
+            return true;
+        };
+        settings
+            .get::<LibrarySettings>()
+            .await
+            .map(|cfg| cfg.auto_grab_enabled)
+            .unwrap_or(false)
     }
 
     pub fn config(&self) -> &SchedulerConfig {

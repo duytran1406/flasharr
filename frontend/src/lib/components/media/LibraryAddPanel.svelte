@@ -67,9 +67,9 @@
   let selectedProfileId = $state<number | null>(null);
   let selectedTags = $state<string[]>([]);
   let newTagText = $state('');
-  let monitored = $state(true);
+  let monitored = $state(false);
   let seasonFolder = $state(true);
-  let searchOnAdd = $state(true);
+  let searchOnAdd = $state(false);
   let submitting = $state(false);
   let errorMessage = $state<string | null>(null);
 

@@ -25,6 +25,11 @@ pub struct LibrarySettings {
     /// Flasharr sees it. Symlinks point there (legacy `FLASHARR_SYMLINK_REAL_BASE`).
     /// The same path must also exist inside Flasharr's own container.
     pub symlink_real_base: Option<String>,
+    /// Global switch for background automatic grabbing (wanted search, RSS sync,
+    /// Fshare catalog delta sweep, expired delay-hold grabs, and failover retries).
+    /// Defaults to `false` so fresh installs and migrations never download
+    /// unexpectedly before the user reviews profiles, folders, and sources.
+    pub auto_grab_enabled: bool,
 }
 
 impl Default for LibrarySettings {
@@ -34,6 +39,7 @@ impl Default for LibrarySettings {
             series_root: String::new(),
             link_kind: LinkKind::Move,
             symlink_real_base: None,
+            auto_grab_enabled: false,
         }
     }
 }
@@ -82,6 +88,7 @@ mod tests {
         assert!(settings.validate().is_empty());
         assert!(settings.movies_root.is_empty() && settings.series_root.is_empty());
         assert_eq!(settings.link_kind, LinkKind::Move);
+        assert!(!settings.auto_grab_enabled);
     }
 
     #[test]
@@ -99,6 +106,7 @@ mod tests {
             series_root: "/media/TV Shows/".into(),
             symlink_real_base: Some("/data/flasharr-download".into()),
             link_kind: LinkKind::Hardlink,
+            auto_grab_enabled: true,
         };
         assert!(good.validate().is_empty());
     }
@@ -108,11 +116,13 @@ mod tests {
         let json = serde_json::to_value(LibrarySettings::default()).unwrap();
         assert_eq!(json["link_kind"], "move");
         assert!(json["symlink_real_base"].is_null());
+        assert_eq!(json["auto_grab_enabled"], false);
         let parsed: LibrarySettings = serde_json::from_value(serde_json::json!({
             "movies_root": "/m", "series_root": "", "link_kind": "hardlink",
             "symlink_real_base": null
         }))
         .unwrap();
         assert_eq!(parsed.link_kind, LinkKind::Hardlink);
+        assert!(!parsed.auto_grab_enabled);
     }
 }

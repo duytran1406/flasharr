@@ -40,6 +40,10 @@ impl EmbeddedArrScheduler {
     ) -> Result<WantedTickReport, CoreError> {
         let now_ms = self.now_ms();
         self.record_task_execution("wanted_search", now_ms);
+        if !self.is_auto_grab_enabled().await {
+            tracing::debug!("auto-grab disabled; skipping wanted search tick");
+            return Ok(WantedTickReport::default());
+        }
         let _ = self.store.promote_due_air_date_gates(now_ms).await?;
 
         let due = self

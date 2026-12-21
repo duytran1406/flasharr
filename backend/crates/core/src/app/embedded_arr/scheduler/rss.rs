@@ -64,6 +64,10 @@ impl EmbeddedArrScheduler {
     pub async fn tick_rss(&self) -> Result<RssTickReport, CoreError> {
         let now_ms = self.now_ms();
         self.record_task_execution("rss_sync", now_ms);
+        if !self.is_auto_grab_enabled().await {
+            tracing::debug!("auto-grab disabled; skipping RSS sync tick");
+            return Ok(RssTickReport::default());
+        }
 
         let cutoff_ms = now_ms.saturating_sub(self.config.rss_seen_retention_ms);
         let pruned_seen = self.rss_seen.prune_older_than(cutoff_ms).await?;
@@ -356,6 +360,10 @@ impl EmbeddedArrScheduler {
     /// wanted and cutoff-unmet movies and TV episodes (with `>= 3` episode season-pack grouping),
     /// grabbing newly crawled VIP releases immediately without touching external trackers!
     pub async fn on_catalog_synced(&self) -> Result<CatalogSyncDeltaReport, CoreError> {
+        if !self.is_auto_grab_enabled().await {
+            tracing::debug!("auto-grab disabled; skipping catalog sync delta sweep");
+            return Ok(CatalogSyncDeltaReport::default());
+        }
         let now_ms = self.now_ms();
         let _ = self.store.promote_due_air_date_gates(now_ms).await?;
 

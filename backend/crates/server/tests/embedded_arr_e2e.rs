@@ -180,6 +180,7 @@ impl TestEnv {
                 series_root: self.tv.to_string_lossy().into_owned(),
                 link_kind,
                 symlink_real_base: None,
+                ..LibrarySettings::default()
             },
         };
         Placement::new(Arc::new(self.real_fs), Arc::new(FixedConfig(cfg)))
@@ -491,11 +492,14 @@ async fn handle_jellyfin_updated(
     headers: HeaderMap,
     Json(body): Json<WireMediaUpdatedRequest>,
 ) -> StatusCode {
-    let token = headers
-        .get(EMBY_TOKEN_HEADER)
+    let expected_auth = format!("MediaBrowser Token=\"{JELLYFIN_TOKEN}\"");
+    let auth_ok = headers
+        .get(axum::http::header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    if token != JELLYFIN_TOKEN {
+        == Some(expected_auth.as_str());
+    let emby_ok =
+        headers.get(EMBY_TOKEN_HEADER).and_then(|v| v.to_str().ok()) == Some(JELLYFIN_TOKEN);
+    if !auth_ok && !emby_ok {
         return StatusCode::UNAUTHORIZED;
     }
     state.updates.lock().await.extend(body.updates);

@@ -1,5 +1,9 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
+  import { get } from '$lib/api/client';
+  import { getSeasonDetails } from '$lib/services/tmdb';
+  import type { LibraryListDto } from '$lib/api/generated/LibraryListDto';
+  import type { SeriesDetailDto } from '$lib/api/generated/SeriesDetailDto';
   import { Modal } from '@media-set/core-ui';
   import { ui } from '$lib/stores/ui.svelte';
   import { smartGrabStore } from '$lib/stores/smartGrab';
@@ -13,7 +17,7 @@
   import SmartSearchResults from './smart-search/SmartSearchResults.svelte';
   import SmartSearchEmptyState from './smart-search/SmartSearchEmptyState.svelte';
   import SmartSearchErrorState from './smart-search/SmartSearchErrorState.svelte';
-  import OrbitSearchSpinner from './smart-search/OrbitSearchSpinner.svelte';
+  import SmartSearchProgress from './smart-search/SmartSearchProgress.svelte';
   import FshareDetailModal from './fshare/FshareDetailModal.svelte';
   import FshareAddDownloadModal from './fshare/FshareAddDownloadModal.svelte';
   import TorrentDetailModal from './torrents/TorrentDetailModal.svelte';
@@ -27,6 +31,7 @@
     resultSource,
     type RawSearchResult,
     type SmartSearchResponseLike,
+    type SmartSearchSeasonLike,
     type SourceFilter,
   } from './smart-search/resultUtils';
 
@@ -41,6 +46,8 @@
   /** Legacy-shaped response the recovery markup consumes (v2 rows adapted). */
   let results = $state<SmartSearchResponseLike | null>(null);
   let error = $state<string | null>(null);
+  let seasonMetadata = $state<SmartSearchSeasonLike[]>([]);
+  let metadataRequest = 0;
   /** Per-row profile & blocklist verdict overrides loaded from SQLite (`/api/searches/:id/verdicts`). */
   let profileVerdicts = $state<Record<string, ReleaseVerdictDto>>({});
   let lastVerdictKey = '';
@@ -77,7 +84,6 @@
     search.starting || (sessionActive && search.state.lifecycle === 'running'),
   );
   const hasResults = $derived(Boolean(results && hasSmartSearchResults(results)));
-  const answeredCount = $derived(labeledSources.filter((s) => s.state !== 'searching').length);
 
   function providerModal(file: RawSearchResult): ProviderModal {
     const kind = resultSource(file);
@@ -188,6 +194,8 @@
     lastVerdictKey = '';
     source = 'all';
     existingDownloads = new Set();
+    seasonMetadata = [];
+    const requestId = ++metadataRequest;
     if (!pluginsStore.loaded) void pluginsStore.load().catch(() => {});
 
     const d = ui.smartSearchData;
@@ -215,6 +223,58 @@
       target = { kind: 'season', season: 1 };
     }
 
+    if (d.type === 'tv') {
+      const number = d.season ?? 1;
+      void (async () => {
+        const [detail, library] = await Promise.all([
+          Number.isFinite(tmdb) && tmdb > 0
+            ? getSeasonDetails(tmdb, number)
+            : Promise.resolve(null),
+          get<LibraryListDto>('/api/library/series').catch(() => null),
+        ]);
+        const item = library?.items.find(
+          (item) =>
+            (media.tvdb !== null && item.tvdb_id === media.tvdb) ||
+            (media.tmdb !== null && item.tmdb_id === media.tmdb),
+        );
+        const managed = item
+          ? await get<SeriesDetailDto>(`/api/library/series/${item.library_id}`).catch(() => null)
+          : null;
+        if (requestId !== metadataRequest || !ui.smartSearchModalOpen) return;
+        const managedEpisodes = managed?.episodes.filter((ep) => ep.season === number);
+        // Managed searches use the library's numbering; TVDB and TMDB seasons can differ.
+        const episodes = managedEpisodes?.length
+          ? managedEpisodes.map((ep) => ({
+              episode_number: ep.episode,
+              name: ep.title,
+              overview: ep.overview,
+              still_path: null,
+              air_date: null,
+            }))
+          : detail?.episodes;
+        if (episodes?.length)
+          seasonMetadata = [
+            {
+              season: number,
+              episode_count: episodes.length,
+              episode_metadata_known: true,
+              episodes_grouped: episodes.map((ep) => ({
+                ...ep,
+                overview: ep.overview ?? '',
+                files: [],
+              })),
+            },
+          ];
+        existingDownloads = new Set(
+          (managed?.episodes ?? [])
+            .filter((ep) => ep.has_file)
+            .map(
+              (ep) =>
+                `S${String(ep.season).padStart(2, '0')}E${String(ep.episode).padStart(2, '0')}`,
+            ),
+        );
+      })();
+    }
     await search.start(media, target);
   }
 
@@ -263,7 +323,7 @@
     const enrichedRows = st.rows.map((row) =>
       overrides[row.id] ? { ...row, verdict: overrides[row.id] } : row,
     );
-    results = groupSearchRowsToLegacyResponse(enrichedRows, labels);
+    results = groupSearchRowsToLegacyResponse(enrichedRows, labels, seasonMetadata);
   });
 
   let expandedEpisodes = $state<Record<string, boolean>>({});
@@ -282,7 +342,7 @@
       title: ui.smartSearchData?.title || '',
       year: ui.smartSearchData?.year,
       seasons: results?.seasons ?? [],
-      targetSeason: ui.smartSearchData?.season,
+      targetSeason: ui.smartSearchData?.season ?? 1,
       existingDownloads,
       searchSessionId: search.session?.id ?? null,
     };
@@ -323,7 +383,9 @@
       loading={isSearching}
       title={ui.smartSearchData?.title || 'Results'}
       year={ui.smartSearchData?.year}
-      canSmartGrab={((results?.seasons?.length ?? 0) > 0 || !!results?.seasonPlan) && !isSearching}
+      canSmartGrab={ui.smartSearchData?.type === 'tv' &&
+        (results?.seasons?.length ?? 0) > 0 &&
+        !isSearching}
       onClose={() => ui.closeSmartSearch()}
       onSmartGrab={openSmartGrab}
     />
@@ -332,40 +394,17 @@
   {#if error}
     <SmartSearchErrorState {error} onRetry={performSearch} />
   {:else if isSearching && !hasResults}
-    <div class="loading-wrap">
-      <OrbitSearchSpinner
-        sources={labeledSources}
-        done={false}
-        onCancel={() => ui.closeSmartSearch()}
-      />
-    </div>
-  {:else if results && hasResults}
+    <SmartSearchProgress sources={labeledSources} onCancel={() => ui.closeSmartSearch()} />
+  {:else if results && (hasResults || (!isSearching && (results.seasons?.length ?? 0) > 0))}
     {#if isSearching}
-      <div class="streaming-banner" role="status" aria-live="polite">
-        <span class="mini-orbit" aria-hidden="true"></span>
-        <span class="streaming-text">
-          Scanning sources ({answeredCount}/{labeledSources.length})…
-        </span>
-        <div class="streaming-pills">
-          {#each labeledSources as src (src.source)}
-            <span
-              class="stream-pill"
-              class:searching={src.state === 'searching'}
-              class:done={src.state === 'done'}
-              class:failed={src.state === 'failed' || src.state === 'timed_out'}
-            >
-              {src.label}{src.state === 'done' ? ` · ${src.count ?? 0}` : ''}
-            </span>
-          {/each}
-        </div>
-      </div>
+      <SmartSearchProgress sources={labeledSources} compact />
     {/if}
     <SmartSearchResults
       {results}
       {existingDownloads}
       {expandedEpisodes}
       {source}
-      targetSeason={ui.smartSearchData?.season}
+      targetSeason={ui.smartSearchData?.type === 'tv' ? (ui.smartSearchData?.season ?? 1) : null}
       onSelectSource={(next) => (source = next)}
       onToggleEpisode={toggleEpisode}
       onDownload={(file) => openDownload(file)}
@@ -411,90 +450,6 @@
 />
 
 <style>
-  .loading-wrap {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 360px;
-    padding: var(--cui-space-md);
-  }
-
-  .streaming-banner {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--cui-space-sm);
-    margin-bottom: var(--cui-space-md);
-    padding: 8px 12px;
-    border-radius: var(--cui-radius-control, 8px);
-    background: color-mix(in srgb, var(--cui-primary) 8%, var(--cui-surface-2));
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 28%, var(--cui-glass-border));
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-primary);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .mini-orbit {
-    width: 14px;
-    height: 14px;
-    border-radius: 50%;
-    border: 2px solid color-mix(in srgb, var(--cui-primary) 25%, transparent);
-    border-top-color: var(--cui-primary);
-    border-right-color: var(--cui-secondary);
-    animation: mini-orbit-spin 0.9s linear infinite;
-    flex-shrink: 0;
-  }
-
-  .streaming-text {
-    font-weight: 700;
-    color: var(--cui-primary);
-  }
-
-  .streaming-pills {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 5px;
-    margin-left: auto;
-  }
-
-  .stream-pill {
-    padding: 2px 8px;
-    border-radius: var(--cui-radius-full);
-    background: var(--cui-surface-1);
-    border: 1px solid var(--cui-glass-border);
-    font-size: 0.64rem;
-    font-weight: 700;
-    color: var(--cui-text-tertiary);
-  }
-
-  .stream-pill.searching {
-    border-color: color-mix(in srgb, var(--cui-primary) 38%, var(--cui-glass-border));
-    color: var(--cui-primary);
-  }
-
-  .stream-pill.done {
-    border-color: color-mix(in srgb, var(--cui-secondary) 38%, var(--cui-glass-border));
-    color: var(--cui-secondary);
-  }
-
-  .stream-pill.failed {
-    border-color: color-mix(in srgb, var(--cui-danger) 38%, var(--cui-glass-border));
-    color: var(--cui-danger);
-  }
-
-  @keyframes mini-orbit-spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .mini-orbit {
-      animation: none;
-    }
-  }
-
   .sr-only {
     position: absolute;
     width: 1px;

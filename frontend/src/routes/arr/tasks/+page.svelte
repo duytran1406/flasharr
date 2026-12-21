@@ -91,6 +91,7 @@
       accent: 'var(--cui-primary)',
     });
     void admin.fetchTasks();
+    void admin.fetchAutoGrab();
   });
 </script>
 
@@ -113,6 +114,15 @@
         Refresh
       </Button>
       <Badge variant="primary" size="sm">5 Supervised Jobs</Badge>
+      <Button
+        variant={admin.autoGrabEnabled ? 'primary' : 'secondary'}
+        size="sm"
+        icon={admin.autoGrabEnabled ? 'bolt' : 'pause_circle'}
+        loading={admin.autoGrabBusy}
+        onclick={() => admin.setAutoGrabEnabled(!admin.autoGrabEnabled)}
+      >
+        Auto-Grab: {admin.autoGrabEnabled ? 'On' : 'Off'}
+      </Button>
     </div>
 
     <div class="filter-cluster" role="group" aria-label="Task domain filter">

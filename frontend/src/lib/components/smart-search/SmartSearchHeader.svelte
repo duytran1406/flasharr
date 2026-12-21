@@ -23,11 +23,13 @@
 <div class="header-main">
   <div class="badge-row">
     <Badge text="SMART SEARCH" variant="smart" size="sm" />
-    <span class="header-hint">Ranked by Quality Profile &amp; instant download speed</span>
+    <span class="header-hint"
+      >{loading ? 'Searching configured sources' : 'Ranked by Quality Profile · all sources'}</span
+    >
   </div>
   <h2>
-    {loading ? 'Searching VIP catalogs, Debrid cache & indexers…' : title}
-    {#if year && !loading}<span class="year">({year})</span>{/if}
+    {title}
+    {#if year}<span class="year">({year})</span>{/if}
   </h2>
 </div>
 <div class="header-actions">
@@ -35,8 +37,8 @@
     <Button
       icon="auto_awesome"
       size="md"
-      title="Automatically pick the highest-scored releases across episodes"
-      onclick={() => onSmartGrab?.()}>Auto-Pick Best (Smart Grab)</Button
+      title="Combine eligible releases across sources and show season gaps"
+      onclick={() => onSmartGrab?.()}>Build season plan</Button
     >
   {/if}
   <button
