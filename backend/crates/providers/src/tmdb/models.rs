@@ -209,6 +209,8 @@ pub struct Translations {
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Translation {
     #[serde(default)]
+    pub iso_639_1: String,
+    #[serde(default)]
     pub iso_3166_1: String,
     #[serde(default)]
     pub data: TranslationData,

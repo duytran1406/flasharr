@@ -63,6 +63,13 @@ impl FakeServerState {
 }
 
 fn reject_bad_token(headers: &HeaderMap, expected: &str) -> Option<Response> {
+    if let Some(auth) = headers.get("Authorization") {
+        assert!(!headers.contains_key(EMBY_TOKEN_HEADER));
+        if auth == format!(r#"MediaBrowser Token="{expected}""#).as_str() {
+            return None;
+        }
+        return Some(StatusCode::UNAUTHORIZED.into_response());
+    }
     let provided = headers
         .get(EMBY_TOKEN_HEADER)
         .and_then(|v| v.to_str().ok())
@@ -377,9 +384,15 @@ fn factory_and_client_reject_missing_secret_or_invalid_url() {
 }
 
 #[tokio::test]
-async fn system_info_and_provider_health_verify_x_emby_token_and_subpath() {
+async fn system_info_and_provider_health_verify_jellyfin_authorization_and_subpath() {
     let state = FakeServerState::new("Flasharr Homelab", "10.10.3");
-    let subpath_router = Router::new().nest("/jellyfin", build_fake_router(state));
+    let router = build_fake_router(state).layer(axum::middleware::from_fn(
+        |req: axum::extract::Request, next: axum::middleware::Next| async move {
+            assert!(req.headers().contains_key("Authorization"));
+            next.run(req).await
+        },
+    ));
+    let subpath_router = Router::new().nest("/jellyfin", router);
     let base = format!("{}/jellyfin", spawn_server(subpath_router).await);
 
     let desc = jellyfin();

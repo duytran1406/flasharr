@@ -134,7 +134,11 @@ impl TvdbClient {
     /// `GET /series/{id}/extended`: the record with its aliases and seasons.
     pub async fn series(&self, id: u64) -> Result<SeriesRecord, CoreError> {
         let envelope: Envelope<SeriesRecord> = self
-            .get(&format!("/series/{id}/extended"), &[], CacheKind::Details)
+            .get(
+                &format!("/series/{id}/extended"),
+                &[("meta", "translations")],
+                CacheKind::Details,
+            )
             .await?;
         envelope
             .data

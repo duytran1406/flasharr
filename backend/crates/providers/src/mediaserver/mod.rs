@@ -4,7 +4,7 @@
 //! Delivers incremental filesystem change notifications (`POST /Library/Media/Updated`)
 //! and targeted item refreshes (`POST /Items/{id}/Refresh?ReplaceAllMetadata=false`)
 //! with boundary-safe `path_from -> path_to` container mount translation and
-//! `X-Emby-Token` header authentication, falling back to `POST /Library/Refresh`
+//! service-specific header authentication, falling back to `POST /Library/Refresh`
 //! only if `/Library/Media/Updated` returns HTTP `404`.
 
 pub mod client;

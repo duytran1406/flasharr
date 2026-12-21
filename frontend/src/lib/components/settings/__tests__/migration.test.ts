@@ -43,28 +43,34 @@ describe('MigrationTab (KR5.1 — 1-Click Sonarr/Radarr Importer & Disk Adoption
   });
 
   describe('zero-required-props component SSR & Cyber-Dark Elite hygiene', () => {
-    it('renders both workflow cards and primary controls with zero props', () => {
+    it('requires connection preview before showing import options', () => {
       const { body } = render(MigrationTab);
       const normalizedBody = body.replace(/\s+/g, ' ');
 
       // Card 1: 1-Click Import from Legacy Sonarr / Radarr
-      expect(normalizedBody).toContain('1-CLICK IMPORT FROM LEGACY SONARR / RADARR');
+      expect(normalizedBody).toContain('1 of 3: Connect to Arr Suite');
       expect(normalizedBody).toContain('Radarr (Movies)');
       expect(normalizedBody).toContain('Sonarr (TV Series)');
       expect(normalizedBody).toContain('arr-migrate-url');
       expect(normalizedBody).toContain('arr-migrate-apikey');
-      expect(normalizedBody).toContain('arr-monitored-only');
-      expect(normalizedBody).toContain('CONTAINER PATH MAPPINGS');
-      expect(normalizedBody).toContain('Preview Migration');
-      expect(normalizedBody).toContain('Import into Flasharr Embedded Library');
+      expect(normalizedBody).toContain('Test connection and preview');
+      expect(normalizedBody).not.toContain('Import into Flasharr');
+      expect(normalizedBody).toContain('Scan existing folders');
+    });
 
-      // Card 2: Existing-Disk Media Folder Adoption
-      expect(normalizedBody).toContain('EXISTING-DISK MEDIA FOLDER ADOPTION');
-      expect(normalizedBody).toContain('All Root Folders');
-      expect(normalizedBody).toContain('Movies Only');
-      expect(normalizedBody).toContain('Series Only');
-      expect(normalizedBody).toContain('disk-scan-override');
-      expect(normalizedBody).toContain('Scan &amp; Adopt Existing Media');
+    it('normalizes LAN sources without accepting embedded keys', () => {
+      const build = (url: string) => buildArrPreviewPayload({ kind: 'sonarr', url, apiKey: 'key' });
+      expect(build('192.168.1.20')).toMatchObject({ payload: { url: 'http://192.168.1.20:8989' } });
+      expect(build('arr.lan:9999/tv')).toMatchObject({
+        payload: { url: 'http://arr.lan:9999/tv' },
+      });
+      for (const url of [
+        'http://user:pass@arr.lan',
+        'arr.lan?key=secret',
+        'arr.lan:99999',
+        '//arr.lan',
+      ])
+        expect(build(url).ok).toBe(false);
     });
 
     it('complies with Cyber-Dark Elite CSS token rules and zero-polling contract', () => {

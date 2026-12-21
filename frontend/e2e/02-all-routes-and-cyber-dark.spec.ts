@@ -89,7 +89,7 @@ const ALL_ROUTES_AND_SETTINGS_TABS: readonly RouteCheck[] = [
   {
     path: '/settings?tab=migration',
     readySelector: '#settings-tabpanel-migration',
-    expectedText: /1-CLICK IMPORT FROM LEGACY SONARR \/ RADARR/i,
+    expectedText: /Connect to Arr Suite/i,
   },
   {
     path: '/settings?tab=logs',

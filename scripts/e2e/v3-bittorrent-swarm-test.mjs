@@ -1036,8 +1036,8 @@ ${itemsXml.join('\n')}
 
       // ---- 5) Jellyfin Media Server Notification Receiver ------------------
       if (pathname === '/System/Info' && req.method === 'GET') {
-        if (req.headers['x-emby-token'] !== JELLYFIN_TOKEN) {
-          sendJson(res, 401, { message: 'Invalid X-Emby-Token' });
+        if (req.headers.authorization !== `MediaBrowser Token="${JELLYFIN_TOKEN}"`) {
+          sendJson(res, 401, { message: 'Invalid media server token' });
           return;
         }
         mockState.jellyfinInfoHits += 1;
@@ -1050,8 +1050,8 @@ ${itemsXml.join('\n')}
         return;
       }
       if (pathname === '/Library/Media/Updated' && req.method === 'POST') {
-        if (req.headers['x-emby-token'] !== JELLYFIN_TOKEN) {
-          sendJson(res, 401, { message: 'Invalid X-Emby-Token' });
+        if (req.headers.authorization !== `MediaBrowser Token="${JELLYFIN_TOKEN}"`) {
+          sendJson(res, 401, { message: 'Invalid media server token' });
           return;
         }
         const raw = await readBody(req);

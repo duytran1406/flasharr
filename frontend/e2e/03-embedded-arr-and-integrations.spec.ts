@@ -300,9 +300,12 @@ test.describe('03 · Embedded *arr Engine, Pure-Rust MediaProbe, Bazarr-Lite & I
     await fshareDialog.getByRole('button', { name: /Load Bundled List/i }).click();
     const importRes = await importResponsePromise;
     expect(importRes.status()).toBe(200);
-    await expect(fshareDialog.locator('.catalog-feedback-ok')).toContainText(/Bundled list loaded/i, {
-      timeout: 60_000,
-    });
+    await expect(fshareDialog.locator('.catalog-feedback-ok')).toContainText(
+      /Bundled list loaded/i,
+      {
+        timeout: 60_000,
+      },
+    );
     await fshareDialog.getByRole('button', { name: 'Done', exact: true }).click();
     await expect(fshareDialog).toHaveCount(0);
 
@@ -345,23 +348,63 @@ test.describe('03 · Embedded *arr Engine, Pure-Rust MediaProbe, Bazarr-Lite & I
     // ─────────────────────────────────────────────────────────────────────────
     // 7. Radarr / Sonarr Importer Form (`Settings -> Migration & Scan`)
     // ─────────────────────────────────────────────────────────────────────────
-    await page.goto(`${flasharrServer.baseURL}/settings?tab=migration`);
+    await page.goto(`${flasharrServer.baseURL}/settings`);
     await waitForAppShellReady(page);
+    await page.getByText('Migrate from Arr Suite', { exact: true }).click();
     const migrationPanel = page.locator('#settings-tabpanel-migration');
     await expect(migrationPanel).toBeVisible();
-    await expect(migrationPanel).toContainText('1-CLICK IMPORT FROM LEGACY SONARR / RADARR');
+    await expect(migrationPanel).toContainText('Connect to Arr Suite');
     await expect(migrationPanel.getByRole('radio', { name: /Radarr \(Movies\)/i })).toBeVisible();
     await expect(
       migrationPanel.getByRole('radio', { name: /Sonarr \(TV Series\)/i }),
     ).toBeVisible();
     await expect(migrationPanel.locator('#arr-migrate-url')).toBeVisible();
     await expect(migrationPanel.locator('#arr-migrate-apikey')).toBeVisible();
-    await expect(migrationPanel.getByRole('button', { name: /Preview Migration/i })).toBeVisible();
-    await expect(
-      migrationPanel.getByRole('button', {
-        name: /Import into Flasharr Embedded Library/i,
+    await expect(migrationPanel.getByText('Import into Flasharr')).toHaveCount(0);
+    await page.route('**/api/library/migrate/arr/preview', (route) =>
+      route.fulfill({
+        json: {
+          app_name: 'Radarr',
+          version: '5.0',
+          root_folders: ['/movies'],
+          quality_profiles: 1,
+          tags: 0,
+          titles_count: 2,
+          monitored_count: 1,
+          episodes_count: 0,
+          files_count: 1,
+        },
       }),
-    ).toBeVisible();
+    );
+    await page.route('**/api/library/migrate/arr', (route) =>
+      route.fulfill({
+        json: {
+          movies_imported: 2,
+          series_imported: 0,
+          root_folders_imported: 1,
+          profiles_imported: 1,
+          episodes_imported: 0,
+          files_linked: 1,
+          wanted_queued: 0,
+        },
+      }),
+    );
+    await migrationPanel.locator('#arr-migrate-url').fill('radarr.local:7878');
+    await migrationPanel.locator('#arr-migrate-apikey').fill('fixture-key');
+    await migrationPanel.getByText('Test connection and preview').click();
+    await expect(migrationPanel).toContainText('http://radarr.local:7878');
+    await migrationPanel.getByText('Import into Flasharr').click();
+    await expect(migrationPanel).toContainText('Import complete');
+    await migrationPanel.getByText('Add Jellyfin').click();
+    await expect(migrationPanel.getByText('Base URL', { exact: true })).toBeVisible();
+    await migrationPanel.getByText('Cancel', { exact: true }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await migrationPanel.getByText('Import from Sonarr').click();
+    await expect(migrationPanel.locator('#arr-migrate-apikey')).toHaveValue('');
+    await expect(migrationPanel.locator('#arr-migrate-url')).toHaveAttribute('placeholder', /8989/);
+    await migrationPanel.getByText('Scan existing folders').click();
+    await expect(migrationPanel.locator('#disk-scan-override')).toBeVisible();
+    await page.setViewportSize({ width: 1440, height: 900 });
 
     // ─────────────────────────────────────────────────────────────────────────
     // 8. Live Server Logs & Mounted Disk Storage Bars (`Settings -> Logs`)

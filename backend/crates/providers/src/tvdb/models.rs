@@ -29,9 +29,6 @@ pub struct LoginData {
 pub struct SeriesRecord {
     pub id: Option<u64>,
     pub name: Option<String>,
-    /// The original-language name, in TVDB's `nameTranslations` list.
-    #[serde(default)]
-    pub name_translations: Vec<String>,
     pub image: Option<String>,
     pub year: Option<String>,
     pub first_aired: Option<String>,
@@ -115,16 +112,6 @@ pub struct SearchPage {
     pub results: Vec<SearchResult>,
 }
 
-/// The first non-empty translated name, as the legacy code took it
-/// (`tvdb_service.rs:180`).
-pub fn first_name(names: &[String]) -> Option<String> {
-    names
-        .iter()
-        .map(|name| name.trim())
-        .find(|name| !name.is_empty())
-        .map(str::to_owned)
-}
-
 /// The year of a series: `year` when parseable, else the first four characters
 /// of `firstAired` (the legacy order, `tvdb_service.rs:186-194`).
 pub fn year_of(record: &SeriesRecord) -> Option<u16> {
@@ -159,13 +146,6 @@ mod tests {
         .unwrap();
         assert_eq!(year_of(&by_date), Some(2011));
         assert_eq!(year_of(&SeriesRecord::default()), None);
-    }
-
-    #[test]
-    fn the_first_non_empty_translation_wins() {
-        let names = vec!["".to_owned(), "  ".to_owned(), "Killeroo".to_owned()];
-        assert_eq!(first_name(&names).as_deref(), Some("Killeroo"));
-        assert_eq!(first_name(&[]), None);
     }
 
     #[test]

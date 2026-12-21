@@ -38,6 +38,17 @@ const instance: PluginInstanceDto = {
 };
 
 describe('plugin form mapping', () => {
+  it('uses the same LAN URL for media server test, create and update', () => {
+    const jf = { ...plugin, plugin: 'jellyfin' };
+    const form = initialForm(jf);
+    for (const build of [toCreatePayload, toUpdatePayload, toTestPayload]) {
+      form.values.url = '192.168.1.10:8096';
+      expect(build(jf, form).payload.settings).toMatchObject({ url: 'http://192.168.1.10:8096' });
+      form.values.url = 'https://media.example.org/jellyfin';
+      expect(build(jf, form).payload.settings).toMatchObject({ url: form.values.url });
+    }
+  });
+
   it('starts a new form from the schema, with empty secrets', () => {
     const form = initialForm(plugin);
     expect(form).toEqual({

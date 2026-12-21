@@ -212,6 +212,12 @@ impl EmbeddedLibraryManager {
                 movie.title.clone_from(&d.media.title);
                 movie.title_folded = fold_title(&movie.title);
             }
+            if d.original_title.is_some() {
+                movie.original_title.clone_from(&d.original_title);
+            }
+            if !d.aliases.is_empty() {
+                movie.aliases.clone_from(&d.aliases);
+            }
             movie.year = d
                 .media
                 .year
@@ -326,6 +332,12 @@ impl EmbeddedLibraryManager {
             if !d.media.title.trim().is_empty() {
                 series.title.clone_from(&d.media.title);
                 series.title_folded = fold_title(&series.title);
+            }
+            if d.original_title.is_some() {
+                series.original_title.clone_from(&d.original_title);
+            }
+            if !d.aliases.is_empty() {
+                series.aliases.clone_from(&d.aliases);
             }
             series.status = normalize_series_status(d.status.as_deref());
             series.overview = d.overview.clone().or(series.overview);

@@ -132,9 +132,22 @@
     const built = toTestPayload(plugin, form);
     fields = built.problems;
     if (Object.keys(built.problems).length > 0) return;
+    const useStoredKey =
+      instance &&
+      ['jellyfin', 'emby', 'prowlarr'].includes(plugin.plugin) &&
+      !built.payload.secrets.api_key;
+    if (
+      useStoredKey &&
+      (form.cleared.includes('api_key') || built.payload.settings.url !== instance.settings.url)
+    ) {
+      fields = { api_key: 'Enter the API key to test a different server address.' };
+      return;
+    }
     testing = true;
     try {
-      testResult = await pluginsStore.testUnsaved(plugin.plugin, built.payload);
+      testResult = useStoredKey
+        ? await pluginsStore.test(instance.id)
+        : await pluginsStore.testUnsaved(plugin.plugin, built.payload);
     } catch (err) {
       const problems = fieldErrorsOf(err);
       if (problems) fields = problems;
@@ -174,7 +187,10 @@
         <input
           class:mono-input={isMonoField(field.kind, field.name)}
           bind:value={form.values[field.name] as string}
-          type={field.kind === 'url' ? 'url' : 'text'}
+          type={field.kind === 'url' &&
+          !(field.name === 'url' && ['jellyfin', 'emby', 'prowlarr'].includes(plugin.plugin))
+            ? 'url'
+            : 'text'}
           inputmode={field.kind === 'number' ? 'decimal' : undefined}
           spellcheck={isMonoField(field.kind, field.name) ? 'false' : undefined}
           required={field.required}

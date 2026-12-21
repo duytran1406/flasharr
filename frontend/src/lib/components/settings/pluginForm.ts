@@ -59,6 +59,36 @@ export function initialForm(plugin: PluginDto, instance?: PluginInstanceDto): Pl
   };
 }
 
+/** Bare LAN addresses use HTTP. Keep explicit reverse proxy URLs and ports intact. */
+export function serviceUrl(raw: string, defaultPort: number): string {
+  const text = raw.trim();
+  const explicit = text.includes('://');
+  if (!text || /[\s\\?#@]/.test(text) || (!explicit && text.startsWith('/'))) return '';
+  try {
+    const url = new URL(explicit ? text : `http://${text}`);
+    if (!['http:', 'https:'].includes(url.protocol) || url.port === '0') return '';
+    if (!explicit && !/:\d+$/.test(text.split('/')[0] ?? '')) url.port = String(defaultPort);
+    return url.href.replace(/\/+$/, '');
+  } catch {
+    return '';
+  }
+}
+
+function pluginSettings(plugin: PluginDto, form: PluginFormState) {
+  const built = toSettings(plugin.fields, form.values);
+  if (['jellyfin', 'emby', 'prowlarr'].includes(plugin.plugin)) {
+    const url = serviceUrl(
+      String(built.settings.url ?? ''),
+      plugin.plugin === 'prowlarr' ? 9696 : 8096,
+    );
+    if (url) built.settings.url = url;
+    else
+      built.problems.url =
+        'Enter a host, IP:port or HTTP(S) URL without credentials or query parameters.';
+  }
+  return built;
+}
+
 /** Whether a stored secret is set, per the instance the API returned. */
 export function secretIsSet(instance: PluginInstanceDto | undefined, name: string): boolean {
   return instance?.secrets.some((secret) => secret.name === name && secret.set) ?? false;
@@ -118,7 +148,7 @@ export function toCreatePayload(
   plugin: PluginDto,
   form: PluginFormState,
 ): { payload: CreatePluginInstance; problems: Record<string, string> } {
-  const { settings, problems } = toSettings(plugin.fields, form.values);
+  const { settings, problems } = pluginSettings(plugin, form);
   const payload: CreatePluginInstance = {
     plugin: plugin.plugin,
     name: form.name.trim(),
@@ -133,7 +163,7 @@ export function toUpdatePayload(
   plugin: PluginDto,
   form: PluginFormState,
 ): { payload: UpdatePluginInstance; problems: Record<string, string> } {
-  const { settings, problems } = toSettings(plugin.fields, form.values);
+  const { settings, problems } = pluginSettings(plugin, form);
   const payload: UpdatePluginInstance = {
     name: form.name.trim(),
     enabled: form.enabled,
@@ -148,7 +178,7 @@ export function toTestPayload(
   plugin: PluginDto,
   form: PluginFormState,
 ): { payload: TestPluginSettings; problems: Record<string, string> } {
-  const { settings, problems } = toSettings(plugin.fields, form.values);
+  const { settings, problems } = pluginSettings(plugin, form);
   const secrets: Record<string, string> = {};
   for (const [name, value] of Object.entries(toSecrets(plugin.fields, form, 'create'))) {
     if (value !== null) secrets[name] = value;

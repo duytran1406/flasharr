@@ -465,7 +465,7 @@ async function startMockUpstreamSuite({ mkv2160pEngBytes, moviesDir, tvDir }) {
 
       // ---- d) Mock Jellyfin Server (/System/Info & /Library/Media/Updated) -
       if (pathname === '/System/Info' && req.method === 'GET') {
-        if (req.headers['x-emby-token'] !== JELLYFIN_TOKEN) {
+        if (req.headers.authorization !== `MediaBrowser Token="${JELLYFIN_TOKEN}"`) {
           sendJson(res, 401, { message: 'Unauthorized Jellyfin token' });
           return;
         }
@@ -480,7 +480,7 @@ async function startMockUpstreamSuite({ mkv2160pEngBytes, moviesDir, tvDir }) {
         return;
       }
       if (pathname === '/Library/Media/Updated' && req.method === 'POST') {
-        if (req.headers['x-emby-token'] !== JELLYFIN_TOKEN) {
+        if (req.headers.authorization !== `MediaBrowser Token="${JELLYFIN_TOKEN}"`) {
           sendJson(res, 401, { message: 'Unauthorized Jellyfin token' });
           return;
         }
@@ -1371,7 +1371,7 @@ async function main() {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'X-Emby-Token': JELLYFIN_TOKEN,
+            Authorization: `MediaBrowser Token="${JELLYFIN_TOKEN}"`,
           },
           body: JSON.stringify({
             Updates: [

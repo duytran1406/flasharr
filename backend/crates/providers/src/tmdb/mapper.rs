@@ -40,30 +40,58 @@ impl Naming {
     }
 }
 
+fn library_title(
+    primary: &str,
+    original: Option<&str>,
+    translations: &Translations,
+    alternatives: &super::models::AlternativeTitles,
+) -> (String, Vec<String>) {
+    let mut aliases = alternative_titles(alternatives);
+    let english = translations
+        .translations
+        .iter()
+        .filter(|t| t.iso_639_1 == "en")
+        .filter_map(|t| {
+            clean(t.data.title.as_deref())
+                .or_else(|| clean(t.data.name.as_deref()))
+                .map(|name| (t.iso_3166_1 != "US", name))
+        })
+        .min_by_key(|(other, _)| *other)
+        .map(|(_, name)| name);
+    // TMDB defaults to en-US, falling back to the original when untranslated.
+    let primary = primary.trim();
+    let base = if primary.is_empty() {
+        original.unwrap_or_default()
+    } else {
+        primary
+    };
+    let title = english.unwrap_or_else(|| crate::common::fallback_title(base, &aliases).to_owned());
+    if title != primary {
+        aliases.push(primary.to_owned());
+    }
+    aliases.extend(translation_names(translations));
+    aliases.push(original.unwrap_or_default().to_owned());
+    (title, dedupe(aliases))
+}
+
 /// Details of one movie, with ids and aliases.
 pub fn movie_details(record: &MovieDetails) -> MediaDetails {
+    let (title, aliases) = library_title(
+        &record.title,
+        record.original_title.as_deref(),
+        &record.translations,
+        &record.alternative_titles,
+    );
     let media = MediaRef {
         kind: MediaKind::Movie,
         ids: external_ids(&record.external_ids, Some(record.id)),
-        title: record.title.trim().to_owned(),
+        title,
         year: year_of(record.release_date.as_deref()),
     };
-    let mut aliases = alternative_titles(&record.alternative_titles);
-    for translation in &record.translations.translations {
-        aliases.push(
-            translation
-                .data
-                .title
-                .clone()
-                .or_else(|| translation.data.name.clone())
-                .unwrap_or_default(),
-        );
-    }
-    aliases.push(record.original_title.clone().unwrap_or_default());
     MediaDetails {
         media,
         original_title: clean(record.original_title.as_deref()),
-        aliases: dedupe(aliases),
+        aliases,
         overview: clean(record.overview.as_deref()),
         poster: clean(record.poster_path.as_deref()),
         backdrop: clean(record.backdrop_path.as_deref()),
@@ -90,21 +118,22 @@ pub fn movie_details(record: &MovieDetails) -> MediaDetails {
 
 /// Details of one series, with ids, seasons and aliases.
 pub fn series_details(record: &SeriesDetails) -> MediaDetails {
+    let (title, aliases) = library_title(
+        &record.name,
+        record.original_name.as_deref(),
+        &record.translations,
+        &record.alternative_titles,
+    );
     let media = MediaRef {
         kind: MediaKind::Series,
         ids: external_ids(&record.external_ids, Some(record.id)),
-        title: record.name.trim().to_owned(),
+        title,
         year: year_of(record.first_air_date.as_deref()),
     };
-    let mut aliases = alternative_titles(&record.alternative_titles);
-    for translation in &record.translations.translations {
-        aliases.push(translation.data.name.clone().unwrap_or_default());
-    }
-    aliases.push(record.original_name.clone().unwrap_or_default());
     MediaDetails {
         media,
         original_title: clean(record.original_name.as_deref()),
-        aliases: dedupe(aliases),
+        aliases,
         overview: clean(record.overview.as_deref()),
         poster: clean(record.poster_path.as_deref()),
         backdrop: clean(record.backdrop_path.as_deref()),
@@ -589,6 +618,20 @@ mod tests {
             "external_ids": { "imdb_id": "tt0944947", "tvdb_id": 121361 }
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn english_beats_localized_names_for_both_kinds() {
+        let data = serde_json::json!({"id":1,"title":"灵笼","name":"灵笼","translations":{"translations":[
+            {"iso_639_1":"en","data":{"name":" "}},
+            {"iso_639_1":"en","iso_3166_1":"US","data":{"name":"Spirit Cage","title":"Spirit Cage"}}
+        ]}});
+        let movie = movie_details(&serde_json::from_value(data.clone()).unwrap());
+        let series = series_details(&serde_json::from_value(data).unwrap());
+        for d in [movie, series] {
+            assert_eq!(d.media.title, "Spirit Cage");
+            assert!(d.aliases.iter().any(|name| name == "灵笼"));
+        }
     }
 
     #[test]

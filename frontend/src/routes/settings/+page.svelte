@@ -347,25 +347,9 @@
           role="tabpanel"
           aria-label="Migration and disk scan"
         >
-          <div class="migration-relocated-banner" role="note">
-            <div class="relocated-copy">
-              <span class="material-icons" aria-hidden="true">auto_fix_high</span>
-              <span>
-                <strong>Migration &amp; Disk Scan</strong> now lives in the one-time Setup Wizard (<code
-                >
-                  /setup?reconfigure=1
-                </code>).
-              </span>
-            </div>
-            <Button
-              size="sm"
-              variant="secondary"
-              icon="open_in_new"
-              href={resolve('/setup?reconfigure=1&step=4' as '/setup')}
-            >
-              Launch Setup &amp; Migration Wizard
-            </Button>
-          </div>
+          <Button size="sm" variant="ghost" icon="arrow_back" href={resolve('/settings')}
+            >Back to Settings</Button
+          >
           <MigrationTab />
         </div>
       {:else}
@@ -461,49 +445,6 @@
   .general-panel,
   .migration-panel {
     padding-bottom: var(--cui-space-md);
-  }
-
-  .migration-relocated-banner {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--cui-space-sm);
-    max-width: 1220px;
-    margin: 0 auto var(--cui-space-md);
-    padding: 0.65rem 0.9rem;
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 32%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-card, 12px);
-    background: color-mix(in srgb, var(--cui-primary) 8%, var(--cui-surface-2));
-    font-size: var(--cui-text-sm);
-    color: var(--cui-text-secondary);
-  }
-
-  .relocated-copy {
-    display: flex;
-    align-items: center;
-    gap: var(--cui-space-xs);
-    min-width: 0;
-  }
-
-  .relocated-copy .material-icons {
-    font-size: 1.15rem;
-    color: var(--cui-primary);
-    flex-shrink: 0;
-  }
-
-  .relocated-copy strong {
-    color: var(--cui-text-primary);
-  }
-
-  .relocated-copy code {
-    padding: 0.1rem 0.35rem;
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-sm, 6px);
-    background: var(--cui-input-bg);
-    color: var(--cui-primary);
-    font-family: var(--cui-font-mono);
-    font-size: 0.72rem;
   }
 
   .account-settings {

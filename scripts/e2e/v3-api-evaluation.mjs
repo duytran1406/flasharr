@@ -1108,7 +1108,7 @@ async function startMockUpstreamSuite({ fourMibMkvBytes, fastImportMkvBytes }) {
       // ---- 6) Mock Jellyfin & Emby Media Servers ---------------------------
       if (pathname === '/System/Info' && req.method === 'GET') {
         const token = req.headers['x-emby-token'];
-        if (token === JELLYFIN_TOKEN) {
+        if (req.headers.authorization === `MediaBrowser Token="${JELLYFIN_TOKEN}"`) {
           stats.jellyfinInfoHits += 1;
           sendJson(res, 200, {
             ServerName: 'Flasharr v3 Jellyfin',
@@ -1128,7 +1128,7 @@ async function startMockUpstreamSuite({ fourMibMkvBytes, fastImportMkvBytes }) {
           });
           return;
         }
-        sendJson(res, 401, { message: 'Invalid X-Emby-Token' });
+        sendJson(res, 401, { message: 'Invalid media server token' });
         return;
       }
 
@@ -1137,7 +1137,7 @@ async function startMockUpstreamSuite({ fourMibMkvBytes, fastImportMkvBytes }) {
         const raw = await readBody(req);
         const body = raw ? JSON.parse(raw) : {};
         const updates = body.Updates ?? body.updates ?? [];
-        if (token === JELLYFIN_TOKEN) {
+        if (req.headers.authorization === `MediaBrowser Token="${JELLYFIN_TOKEN}"`) {
           stats.jellyfinUpdates.push(...updates);
           res.writeHead(204);
           res.end();
@@ -1149,7 +1149,7 @@ async function startMockUpstreamSuite({ fourMibMkvBytes, fastImportMkvBytes }) {
           res.end();
           return;
         }
-        sendJson(res, 401, { message: 'Invalid X-Emby-Token' });
+        sendJson(res, 401, { message: 'Invalid media server token' });
         return;
       }
 

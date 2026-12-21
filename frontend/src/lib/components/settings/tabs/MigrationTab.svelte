@@ -1,6 +1,7 @@
 <!-- Lucian UX/UI Prompt #015 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#015 -->
 <!-- Lucian UX/UI Prompt #433 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#433 -->
 <script lang="ts" module>
+  import { serviceUrl } from '../pluginForm';
   import { post } from '$lib/api/client';
   import { ApiError } from '$lib/api/errors';
   import type { ArrMigrateExecuteRequest } from '$lib/api/generated/ArrMigrateExecuteRequest';
@@ -105,22 +106,12 @@
       };
     }
 
-    let parsed: URL;
-    try {
-      parsed = new URL(trimmedUrl);
-    } catch {
+    const url = serviceUrl(trimmedUrl, kind === 'radarr' ? 7878 : 8989);
+    if (!url)
       return {
         ok: false,
-        error: `${label} base URL must include http:// or https:// and a valid host.`,
+        error: `${label}: enter a host, IP:port or http:// or https:// URL without credentials or query parameters.`,
       };
-    }
-
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      return {
-        ok: false,
-        error: `${label} base URL must use http:// or https://.`,
-      };
-    }
 
     const trimmedKey = rawApiKey.trim();
     if (!trimmedKey) {
@@ -130,7 +121,7 @@
       };
     }
 
-    return { ok: true, url: trimmedUrl, apiKey: trimmedKey };
+    return { ok: true, url, apiKey: trimmedKey };
   }
 
   export function serializePathMappings(
@@ -295,6 +286,9 @@
 </script>
 
 <script lang="ts">
+  import { tick } from 'svelte';
+  import { pluginsStore } from '$lib/stores/plugins.svelte';
+  import PluginInstanceForm from '../PluginInstanceForm.svelte';
   import { Badge, Button } from '@media-set/core-ui';
   import MigrationSourceKindRadio from '$lib/components/settings/MigrationSourceKindRadio.svelte';
   import { toasts } from '$lib/stores/toasts';
@@ -328,12 +322,46 @@
   let scanResult = $state<LibraryDiskScanResponse | null>(null);
   let unmatchedExpanded = $state(false);
 
-  function selectArrKind(next: ArrMigrateKind): void {
-    if (arrKind === next) return;
+  let heading = $state<HTMLHeadingElement>();
+  let mediaPlugin = $state<string>('');
+  let loadingMedia = $state(false);
+  const step = $derived(
+    executeResult
+      ? '3 of 3: Import complete'
+      : previewResult
+        ? '2 of 3: Review import'
+        : '1 of 3: Connect to Arr Suite',
+  );
+
+  async function openMedia(slug: string) {
+    loadingMedia = true;
+    arrError = '';
+    try {
+      await pluginsStore.load();
+      if (!pluginsStore.pluginOf(slug)) throw new Error();
+      mediaPlugin = slug;
+    } catch {
+      arrError = 'Could not load the media server settings. Retry or open Settings > Integrations.';
+    } finally {
+      loadingMedia = false;
+    }
+  }
+
+  function resetSource(next: ArrMigrateKind) {
+    arrUrl = '';
+    arrApiKey = '';
+    revealApiKey = false;
+    monitoredOnly = false;
+    mediaPlugin = '';
+    pathMappings = [{ id: nextRowId++, from: '', to: '' }];
     arrKind = next;
     arrError = '';
     previewResult = null;
     executeResult = null;
+  }
+
+  function selectArrKind(next: ArrMigrateKind): void {
+    if (arrKind !== next) resetSource(next);
   }
 
   function addPathMappingRow(prefillFrom = ''): void {
@@ -382,6 +410,10 @@
     try {
       const summary = await previewArrMigration(built.payload);
       previewResult = summary;
+      arrUrl = built.payload.url;
+      revealApiKey = false;
+      await tick();
+      heading?.focus();
       toasts.success(
         `Verified ${summary.app_name} v${summary.version} (${summary.titles_count} titles found).`,
       );
@@ -396,6 +428,7 @@
   }
 
   async function handleExecuteMigration(): Promise<void> {
+    if (!previewResult || executing || executeResult) return;
     arrError = '';
 
     const built = buildArrExecutePayload({
@@ -416,6 +449,9 @@
     try {
       const result = await executeArrMigration(built.payload);
       executeResult = result;
+      arrApiKey = '';
+      await tick();
+      heading?.focus();
       const importedTitles = result.movies_imported + result.series_imported;
       toasts.success(
         `Imported ${importedTitles} titles, ${result.files_linked} files, and queued ${result.wanted_queued} wanted items.`,
@@ -459,8 +495,8 @@
       scanningDisk = false;
     }
   }
-  type MigrationFocus = 'all' | 'arr' | 'disk';
-  let workflowFocus = $state<MigrationFocus>('all');
+  type MigrationFocus = 'arr' | 'disk';
+  let workflowFocus = $state<MigrationFocus>('arr');
 
   function handleScanScopeKeydown(event: KeyboardEvent): void {
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) {
@@ -491,216 +527,219 @@
     <button
       type="button"
       class="focus-pill"
-      class:active={workflowFocus === 'all'}
-      aria-pressed={workflowFocus === 'all'}
-      onclick={() => (workflowFocus = 'all')}
-    >
-      Side-by-Side
-    </button>
-    <button
-      type="button"
-      class="focus-pill"
+      disabled={executing || previewing || scanningDisk || loadingMedia}
       class:active={workflowFocus === 'arr'}
       aria-pressed={workflowFocus === 'arr'}
       onclick={() => (workflowFocus = 'arr')}
     >
-      1 · Import from Sonarr / Radarr
+      Connection Wizard
     </button>
     <button
       type="button"
       class="focus-pill"
+      disabled={executing || previewing || scanningDisk || loadingMedia}
       class:active={workflowFocus === 'disk'}
       aria-pressed={workflowFocus === 'disk'}
       onclick={() => (workflowFocus = 'disk')}
     >
-      2 · Adopt Existing Disk Folders
+      Scan existing folders
     </button>
   </div>
 
-  <div class="migration-grid" class:single-focus={workflowFocus !== 'all'}>
+  <div class="migration-grid">
     <!-- Card 1: 1-Click Import from Legacy Sonarr / Radarr -->
-    {#if workflowFocus === 'all' || workflowFocus === 'arr'}
+    {#if workflowFocus === 'arr'}
       <article class="bento-card migration-card" aria-labelledby="arr-migration-heading">
         <div class="bento-head cyan-accent">
           <span class="material-icons" aria-hidden="true">sync_alt</span>
-          <h2 id="arr-migration-heading">1-CLICK IMPORT FROM LEGACY SONARR / RADARR</h2>
+          <h2 id="arr-migration-heading" tabindex="-1" bind:this={heading}>{step}</h2>
         </div>
 
         <div class="card-hero">
           <div class="hero-halftone" aria-hidden="true"></div>
           <p class="hero-copy">
-            Import root folders, quality profiles, tags, monitored catalog titles, and existing
-            on-disk media links from a Sonarr v3/v4 or Radarr v3/v5 server directly into Flasharr's
-            embedded library.
+            {#if executeResult}
+              {activeKindMeta.label} imported. Add another source or connect a media server for library
+              updates.
+            {:else if previewResult}
+              Connected to {arrUrl}. Check folder paths before importing. Missing monitored titles
+              may be queued for download.
+            {:else}
+              Import movies from Radarr or series from Sonarr. Checking the connection reads your
+              catalog without changing it. Bare addresses use HTTP. Use HTTPS outside a trusted
+              network.
+            {/if}
           </p>
         </div>
 
         <div class="card-body">
-          <!-- Source Kind Selector (Lucian #015 spring-sliding radio cards) -->
-          <div class="field-group">
-            <span class="field-label" id="arr-kind-label">
-              <span class="material-icons" aria-hidden="true">dns</span>SOURCE APPLICATION
-            </span>
-            <MigrationSourceKindRadio
-              options={ARR_KIND_OPTIONS}
-              value={arrKind}
-              disabled={previewing || executing}
-              labelId="arr-kind-label"
-              onSelect={selectArrKind}
-            />
-          </div>
-
-          <!-- Connection Inputs -->
-          <div class="two-col-fields">
-            <label class="field-group" for="arr-migrate-url">
-              <span class="field-label">
-                <span class="material-icons" aria-hidden="true">lan</span>BASE URL
-              </span>
-              <input
-                id="arr-migrate-url"
-                class="mono-input"
-                type="url"
-                bind:value={arrUrl}
-                placeholder={urlPlaceholder}
-                autocomplete="off"
-                spellcheck="false"
-                disabled={previewing || executing}
-                aria-invalid={!!arrError}
-              />
-            </label>
-
+          {#if !previewResult}
+            <!-- Source Kind Selector (Lucian #015 spring-sliding radio cards) -->
             <div class="field-group">
-              <label class="field-label" for="arr-migrate-apikey">
-                <span class="material-icons" aria-hidden="true">vpn_key</span>API KEY
-              </label>
-              <div class="secret-input-wrap">
+              <span class="field-label" id="arr-kind-label">
+                <span class="material-icons" aria-hidden="true">dns</span>SOURCE APPLICATION
+              </span>
+              <MigrationSourceKindRadio
+                options={ARR_KIND_OPTIONS}
+                value={arrKind}
+                disabled={previewing || executing}
+                labelId="arr-kind-label"
+                onSelect={selectArrKind}
+              />
+            </div>
+
+            <!-- Connection Inputs -->
+            <div class="two-col-fields">
+              <label class="field-group" for="arr-migrate-url">
+                <span class="field-label">
+                  <span class="material-icons" aria-hidden="true">lan</span>Server address
+                </span>
                 <input
-                  id="arr-migrate-apikey"
-                  class="mono-input secret-input"
-                  type={revealApiKey ? 'text' : 'password'}
-                  bind:value={arrApiKey}
-                  placeholder="32-character API key"
+                  id="arr-migrate-url"
+                  class="mono-input"
+                  type="text"
+                  inputmode="url"
+                  bind:value={arrUrl}
+                  placeholder={urlPlaceholder}
                   autocomplete="off"
                   spellcheck="false"
                   disabled={previewing || executing}
                   aria-invalid={!!arrError}
                 />
-                <button
-                  type="button"
-                  class="icon-btn"
-                  aria-label={revealApiKey ? 'Hide API key' : 'Show API key'}
-                  title={revealApiKey ? 'Hide API key' : 'Show API key'}
-                  disabled={previewing || executing}
-                  onclick={() => {
-                    revealApiKey = !revealApiKey;
-                  }}
-                >
-                  <span class="material-icons" aria-hidden="true">
-                    {revealApiKey ? 'visibility_off' : 'visibility'}
-                  </span>
-                </button>
-              </div>
-            </div>
-          </div>
+              </label>
 
-          <!-- Monitored Only Toggle (Lucian #433 animated stroke-draw checkbox) -->
-          <label class="toggle-row u433-row" for="arr-monitored-only">
-            <input
-              id="arr-monitored-only"
-              class="u433-in"
-              type="checkbox"
-              bind:checked={monitoredOnly}
-              disabled={previewing || executing}
-            />
-            <span class="u433-cb" aria-hidden="true">
-              <svg viewBox="0 0 24 24"><path d="m5.5 12.5 4 4 9-9.5" /></svg>
-            </span>
-            <span class="toggle-copy">
-              <span class="toggle-title">Import monitored titles only</span>
-              <span class="toggle-hint">
-                Skip unmonitored movies or series from the remote {activeKindMeta.label} catalog.
-              </span>
-            </span>
-          </label>
-
-          <!-- Container Path Mappings Editor (Collapsed until needed) -->
-          <details
-            class="mappings-box mappings-disclosure"
-            open={pathMappings.some((r) => r.from.trim() !== '' || r.to.trim() !== '')}
-          >
-            <summary class="mappings-summary">
-              <span class="field-label">
-                <span class="material-icons" aria-hidden="true">alt_route</span>CONTAINER PATH
-                MAPPINGS
-              </span>
-              <small>Optional remote → local mount prefix rewrites</small>
-            </summary>
-            <div class="mappings-inner">
-              <div class="mappings-header">
-                <div class="mappings-heading-copy">
-                  <p class="field-hint">
-                    Optional prefix rewrites when the remote server mounts media at a different path
-                    than Flasharr (for example <code>{activeKindMeta.exampleFrom}</code> to
-                    <code>{activeKindMeta.exampleTo}</code>).
-                  </p>
-                </div>
-                <div class="mappings-add-wrap">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    icon="add"
+              <div class="field-group">
+                <label class="field-label" for="arr-migrate-apikey">
+                  <span class="material-icons" aria-hidden="true">vpn_key</span>API KEY
+                </label>
+                <div class="secret-input-wrap">
+                  <input
+                    id="arr-migrate-apikey"
+                    class="mono-input secret-input"
+                    type={revealApiKey ? 'text' : 'password'}
+                    bind:value={arrApiKey}
+                    placeholder="32-character API key"
+                    autocomplete="off"
+                    spellcheck="false"
                     disabled={previewing || executing}
-                    onclick={() => addPathMappingRow()}
+                    aria-invalid={!!arrError}
+                  />
+                  <button
+                    type="button"
+                    class="icon-btn"
+                    aria-label={revealApiKey ? 'Hide API key' : 'Show API key'}
+                    title={revealApiKey ? 'Hide API key' : 'Show API key'}
+                    disabled={previewing || executing}
+                    onclick={() => {
+                      revealApiKey = !revealApiKey;
+                    }}
                   >
-                    Add Row
-                  </Button>
+                    <span class="material-icons" aria-hidden="true">
+                      {revealApiKey ? 'visibility_off' : 'visibility'}
+                    </span>
+                  </button>
                 </div>
               </div>
-
-              <div class="mapping-rows">
-                {#each pathMappings as row, index (row.id)}
-                  <div class="mapping-row">
-                    <label class="sr-only" for={`map-from-${row.id}`}>
-                      Remote path {index + 1}
-                    </label>
-                    <input
-                      id={`map-from-${row.id}`}
-                      class="mono-input"
-                      type="text"
-                      bind:value={row.from}
-                      placeholder={`Remote (${activeKindMeta.exampleFrom})`}
-                      spellcheck="false"
-                      disabled={previewing || executing}
-                    />
-                    <span class="mapping-arrow material-icons" aria-hidden="true">east</span>
-                    <label class="sr-only" for={`map-to-${row.id}`}>
-                      Local Flasharr path {index + 1}
-                    </label>
-                    <input
-                      id={`map-to-${row.id}`}
-                      class="mono-input"
-                      type="text"
-                      bind:value={row.to}
-                      placeholder={`Local (${activeKindMeta.exampleTo})`}
-                      spellcheck="false"
-                      disabled={previewing || executing}
-                    />
-                    <button
-                      type="button"
-                      class="icon-btn remove-row-btn"
-                      aria-label={`Remove path mapping row ${index + 1}`}
-                      title="Remove path mapping row"
-                      disabled={previewing || executing}
-                      onclick={() => removePathMappingRow(row.id)}
-                    >
-                      <span class="material-icons" aria-hidden="true">close</span>
-                    </button>
-                  </div>
-                {/each}
-              </div>
             </div>
-          </details>
+          {:else if !executeResult}
+            <!-- Monitored Only Toggle (Lucian #433 animated stroke-draw checkbox) -->
+            <label class="toggle-row u433-row" for="arr-monitored-only">
+              <input
+                id="arr-monitored-only"
+                class="u433-in"
+                type="checkbox"
+                bind:checked={monitoredOnly}
+                disabled={previewing || executing}
+              />
+              <span class="u433-cb" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="m5.5 12.5 4 4 9-9.5" /></svg>
+              </span>
+              <span class="toggle-copy">
+                <span class="toggle-title">Import monitored titles only</span>
+                <span class="toggle-hint">
+                  Skip unmonitored movies or series from the remote {activeKindMeta.label} catalog.
+                </span>
+              </span>
+            </label>
 
+            <!-- Container Path Mappings Editor (Collapsed until needed) -->
+            <details
+              class="mappings-box mappings-disclosure"
+              open={pathMappings.some((r) => r.from.trim() !== '' || r.to.trim() !== '')}
+            >
+              <summary class="mappings-summary">
+                <span class="field-label">
+                  <span class="material-icons" aria-hidden="true">alt_route</span>CONTAINER PATH
+                  MAPPINGS
+                </span>
+                <small>Optional remote → local mount prefix rewrites</small>
+              </summary>
+              <div class="mappings-inner">
+                <div class="mappings-header">
+                  <div class="mappings-heading-copy">
+                    <p class="field-hint">
+                      Optional prefix rewrites when the remote server mounts media at a different
+                      path than Flasharr (for example <code>{activeKindMeta.exampleFrom}</code> to
+                      <code>{activeKindMeta.exampleTo}</code>).
+                    </p>
+                  </div>
+                  <div class="mappings-add-wrap">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      icon="add"
+                      disabled={previewing || executing}
+                      onclick={() => addPathMappingRow()}
+                    >
+                      Add Row
+                    </Button>
+                  </div>
+                </div>
+
+                <div class="mapping-rows">
+                  {#each pathMappings as row, index (row.id)}
+                    <div class="mapping-row">
+                      <label class="sr-only" for={`map-from-${row.id}`}>
+                        Remote path {index + 1}
+                      </label>
+                      <input
+                        id={`map-from-${row.id}`}
+                        class="mono-input"
+                        type="text"
+                        bind:value={row.from}
+                        placeholder={`Remote (${activeKindMeta.exampleFrom})`}
+                        spellcheck="false"
+                        disabled={previewing || executing}
+                      />
+                      <span class="mapping-arrow material-icons" aria-hidden="true">east</span>
+                      <label class="sr-only" for={`map-to-${row.id}`}>
+                        Local Flasharr path {index + 1}
+                      </label>
+                      <input
+                        id={`map-to-${row.id}`}
+                        class="mono-input"
+                        type="text"
+                        bind:value={row.to}
+                        placeholder={`Local (${activeKindMeta.exampleTo})`}
+                        spellcheck="false"
+                        disabled={previewing || executing}
+                      />
+                      <button
+                        type="button"
+                        class="icon-btn remove-row-btn"
+                        aria-label={`Remove path mapping row ${index + 1}`}
+                        title="Remove path mapping row"
+                        disabled={previewing || executing}
+                        onclick={() => removePathMappingRow(row.id)}
+                      >
+                        <span class="material-icons" aria-hidden="true">close</span>
+                      </button>
+                    </div>
+                  {/each}
+                </div>
+              </div>
+            </details>
+          {/if}
           <!-- Inline Error Alert -->
           {#if arrError}
             <div class="status-banner error-banner" role="alert">
@@ -710,7 +749,7 @@
           {/if}
 
           <!-- Step 1 Preview Telemetry -->
-          {#if previewResult}
+          {#if previewResult && !executeResult}
             <section class="telemetry-panel" aria-label="Migration preview summary">
               <div class="telemetry-header">
                 <div class="verified-server">
@@ -822,35 +861,70 @@
             </section>
           {/if}
 
-          <!-- Workflow Actions -->
-          <div class="workflow-actions">
-            <Button
-              variant="secondary"
-              icon="travel_explore"
-              loading={previewing}
-              disabled={previewing || executing}
-              onclick={() => void handlePreviewMigration()}
-            >
-              Preview Migration
-            </Button>
-
-            <Button
-              variant="primary"
-              accent="var(--cui-primary)"
-              icon="download_done"
-              loading={executing}
-              disabled={previewing || executing}
-              onclick={() => void handleExecuteMigration()}
-            >
-              Import into Flasharr Embedded Library
-            </Button>
-          </div>
+          {#if executeResult && mediaPlugin}
+            {@const plugin = pluginsStore.pluginOf(mediaPlugin)}
+            {#if plugin}
+              <h3>Connect {plugin.name}</h3>
+              <PluginInstanceForm
+                {plugin}
+                onDone={() => {
+                  mediaPlugin = '';
+                  toasts.success(`${plugin.name} saved.`);
+                }}
+                onCancel={() => (mediaPlugin = '')}
+              />
+            {/if}
+          {:else}
+            <div class="workflow-actions">
+              {#if executeResult}
+                <Button
+                  disabled={loadingMedia}
+                  onclick={() => {
+                    resetSource(arrKind === 'radarr' ? 'sonarr' : 'radarr');
+                    heading?.focus();
+                  }}>Import from {arrKind === 'radarr' ? 'Sonarr' : 'Radarr'}</Button
+                >
+                {#each ['Jellyfin', 'Emby'] as name (name)}
+                  <Button
+                    variant="secondary"
+                    disabled={loadingMedia}
+                    onclick={() => void openMedia(name.toLowerCase())}>Add {name}</Button
+                  >
+                {/each}
+              {:else if previewResult}
+                <Button
+                  variant="secondary"
+                  disabled={executing}
+                  onclick={() => {
+                    previewResult = null;
+                    arrError = '';
+                    heading?.focus();
+                  }}>Back</Button
+                >
+                <Button
+                  variant="primary"
+                  icon="download_done"
+                  loading={executing}
+                  disabled={executing}
+                  onclick={() => void handleExecuteMigration()}>Import into Flasharr</Button
+                >
+              {:else}
+                <Button
+                  variant="primary"
+                  icon="network_check"
+                  loading={previewing}
+                  disabled={previewing}
+                  onclick={() => void handlePreviewMigration()}>Test connection and preview</Button
+                >
+              {/if}
+            </div>
+          {/if}
         </div>
       </article>
     {/if}
 
     <!-- Card 2: Existing-Disk Media Folder Adoption -->
-    {#if workflowFocus === 'all' || workflowFocus === 'disk'}
+    {#if workflowFocus === 'disk'}
       <article class="bento-card migration-card" aria-labelledby="disk-adoption-heading">
         <div class="bento-head cyan-accent">
           <span class="material-icons" aria-hidden="true">radar</span>
@@ -1069,7 +1143,7 @@
   }
 
   .focus-pill {
-    height: 30px;
+    min-height: 36px;
     padding: 0 0.8rem;
     border: 1px solid transparent;
     border-radius: 6px;
@@ -1096,14 +1170,10 @@
 
   .migration-grid {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 760px);
     gap: var(--cui-space-md);
     align-items: start;
     min-width: 0;
-  }
-
-  .migration-grid.single-focus {
-    grid-template-columns: minmax(0, 760px);
   }
 
   .mappings-disclosure summary {

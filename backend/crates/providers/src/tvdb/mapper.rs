@@ -11,11 +11,48 @@ use flasharr_core::{
     ports::{MediaDetails, MediaSummary, SeasonInfo},
 };
 
-use super::models::{first_name, year_of, Alias, SearchResult, SeriesRecord};
+use super::models::{year_of, Alias, SearchResult, SeriesRecord};
 
 /// Details of one series from a TVDB record.
 pub fn series_details(record: &SeriesRecord, tvdb_id: u64) -> MediaDetails {
-    let title = record.name.as_deref().unwrap_or("").trim().to_owned();
+    let original = record.name.as_deref().unwrap_or_default().trim();
+    let mut aliases = alias_names(&record.aliases);
+    let alternate_count = aliases.len();
+    let mut english = None;
+    // TVDB v4 nests translated records under translations.nameTranslations.
+    // The top-level nameTranslations contains language codes, not titles.
+    for (key, value) in &record.translations {
+        let entries = match key.as_str() {
+            "nameTranslations" => value.as_array().map(Vec::as_slice).unwrap_or_default(),
+            _ => std::slice::from_ref(value),
+        };
+        for entry in entries {
+            let Some(name) = entry["name"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            else {
+                continue;
+            };
+            if matches!(entry["language"].as_str().unwrap_or(key), "eng" | "en") {
+                english.get_or_insert(name);
+            }
+            aliases.push(name.to_owned());
+        }
+    }
+    let title = english
+        .or_else(|| {
+            record
+                .aliases
+                .iter()
+                .filter(|a| matches!(a.language.as_deref(), Some("eng" | "en")))
+                .filter_map(|a| a.name.as_deref())
+                .map(str::trim)
+                .find(|s| !s.is_empty())
+        })
+        .unwrap_or_else(|| crate::common::fallback_title(original, &aliases[..alternate_count]))
+        .to_owned();
+    aliases.push(original.to_owned());
     let media = MediaRef {
         kind: MediaKind::Series,
         ids: ExternalIds {
@@ -23,19 +60,12 @@ pub fn series_details(record: &SeriesRecord, tvdb_id: u64) -> MediaDetails {
             tvdb: u32::try_from(tvdb_id).ok(),
             imdb: None,
         },
-        title: title.clone(),
+        title,
         year: year_of(record),
     };
-    let mut aliases = alias_names(&record.aliases);
-    for name in translated_names(record) {
-        aliases.push(name);
-    }
-    if let Some(original) = first_name(&record.name_translations) {
-        aliases.push(original);
-    }
     MediaDetails {
         media,
-        original_title: first_name(&record.name_translations),
+        original_title: (!original.is_empty()).then(|| original.to_owned()),
         aliases: dedupe(aliases),
         overview: None,
         poster: record.image.clone(),
@@ -132,20 +162,6 @@ fn alias_names(aliases: &[Alias]) -> Vec<String> {
         .collect()
 }
 
-fn translated_names(record: &SeriesRecord) -> Vec<String> {
-    record
-        .translations
-        .values()
-        .filter_map(|translation| {
-            translation["name"]
-                .as_str()
-                .map(str::trim)
-                .filter(|name| !name.is_empty())
-                .map(str::to_owned)
-        })
-        .collect()
-}
-
 fn dedupe(titles: Vec<String>) -> Vec<String> {
     let mut seen: Vec<String> = Vec::with_capacity(titles.len());
     for title in titles.into_iter().map(|t| t.trim().to_owned()) {
@@ -160,6 +176,24 @@ fn dedupe(titles: Vec<String>) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn english_then_romanized_then_original() {
+        let mut record: SeriesRecord = serde_json::from_value(serde_json::json!({
+            "name":"灵笼", "nameTranslations":["deu","eng"],
+            "aliases":[{"name":"Ling Long","language":"zho"}],
+            "translations":{"nameTranslations":[{"language":"eng","name":" Spirit Cage "}]}
+        }))
+        .unwrap();
+        let d = series_details(&record, 1);
+        assert_eq!(d.media.title, "Spirit Cage");
+        assert_eq!(d.original_title.as_deref(), Some("灵笼"));
+        assert!(!d.aliases.iter().any(|a| a == "deu"));
+        record.translations.clear();
+        assert_eq!(series_details(&record, 1).media.title, "Ling Long");
+        record.aliases.clear();
+        assert_eq!(series_details(&record, 1).media.title, "灵笼");
+    }
 
     fn got_record() -> SeriesRecord {
         serde_json::from_value(serde_json::json!({

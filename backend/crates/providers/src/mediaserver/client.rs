@@ -1,10 +1,10 @@
 //! Targeted non-destructive HTTP client for Jellyfin (10.8–10.10+) and Emby
 //! (4.x) media servers.
 //!
-//! Authenticates via the `X-Emby-Token` request header (never URL query tokens)
+//! Authenticates via a service-specific request header (never URL query tokens)
 //! and enforces [`crate::common::net_guard`] DNS-pinned resolution, redirect
 //! origin checks, timeouts, and response size bounds (`fetch_checked` security
-//! model extended to support `X-Emby-Token` and `POST` JSON bodies while
+//! model extended to support token headers and `POST` JSON bodies while
 //! permitting configured homelab LAN origins).
 
 use std::{net::SocketAddr, sync::Arc, time::Duration};
@@ -22,7 +22,7 @@ use crate::common::{
     net_guard::{check_resolved, plan_redirect, resolve, FETCH_TIMEOUT, MAX_REDIRECTS},
 };
 
-/// Authentication header accepted by both Jellyfin (10.8–10.10+) and Emby (4.x).
+/// Emby authentication header. Jellyfin uses MediaBrowser authorization.
 pub const EMBY_TOKEN_HEADER: &str = "X-Emby-Token";
 
 /// Upper bound on any media-server control response body (1 MiB).
@@ -259,7 +259,7 @@ struct WireSystemInfo {
     operating_system: Option<String>,
 }
 
-/// Shared Jellyfin & Emby client using `X-Emby-Token` authentication and
+/// Shared Jellyfin & Emby client using service-specific token authentication and
 /// [`PathMapper`] container path translation.
 #[derive(Clone)]
 pub struct JellyfinEmbyClient {
@@ -630,7 +630,18 @@ impl JellyfinEmbyClient {
             .request(method.clone(), url.clone())
             .header(reqwest::header::ACCEPT, "application/json");
         if forward_credentials {
-            req = req.header(EMBY_TOKEN_HEADER, self.inner.api_key.expose());
+            let token = self.inner.api_key.expose().trim();
+            let (name, value) = match self.kind() {
+                MediaServerKind::Jellyfin => (
+                    reqwest::header::AUTHORIZATION.as_str(),
+                    format!(r#"MediaBrowser Token="{token}""#),
+                ),
+                MediaServerKind::Emby => (EMBY_TOKEN_HEADER, token.to_owned()),
+            };
+            let mut header = reqwest::header::HeaderValue::from_str(&value)
+                .map_err(|_| CoreError::invalid(format!("{label}: invalid API key")))?;
+            header.set_sensitive(true);
+            req = req.header(name, header);
         }
         req = match json_body {
             Some(payload) => req
@@ -688,9 +699,11 @@ fn validate_api_key(kind: MediaServerKind, api_key: &Secret) -> Result<(), CoreE
             kind.display_name()
         )));
     }
-    if raw.chars().any(char::is_control) {
+    if raw.chars().any(char::is_control)
+        || (kind == MediaServerKind::Jellyfin && raw.contains(['"', '\\']))
+    {
         return Err(CoreError::invalid(format!(
-            "{}: the API key contains invalid control characters",
+            "{}: the API key contains invalid characters",
             kind.display_name()
         )));
     }

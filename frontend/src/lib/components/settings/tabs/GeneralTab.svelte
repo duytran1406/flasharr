@@ -114,9 +114,9 @@
               size="sm"
               variant="secondary"
               icon="sync_alt"
-              href={resolve('/setup?reconfigure=1&step=4' as '/setup')}
+              href={resolve('/settings?tab=migration' as '/settings')}
             >
-              Import / Scan Library
+              Migrate from Arr Suite
             </Button>
           </div>
         </div>

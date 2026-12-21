@@ -151,7 +151,7 @@ impl PluginFactory for MediaServerFactory {
     }
 }
 
-/// [`ProviderHealth`] check probing `GET /System/Info` with `X-Emby-Token`.
+/// [`ProviderHealth`] check probing `GET /System/Info` with the configured token.
 pub struct MediaServerHealth {
     client: Arc<JellyfinEmbyClient>,
 }
