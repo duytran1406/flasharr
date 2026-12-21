@@ -1,4 +1,14 @@
 <script lang="ts">
+  import {
+    CircleAlert,
+    CircleCheck,
+    ListPlus,
+    Plus,
+    RefreshCw,
+    Save,
+    Trash2,
+    X,
+  } from 'lucide-svelte';
   /**
    * Authentic Sonarr/Radarr Import Lists (Watchlist Auto-Sync) Tile Grid + Modal Editor
    * (`OutsideListsPanel.svelte`).
@@ -355,7 +365,7 @@
           aria-label={`Sync ${item.name} now`}
           onclick={() => void handleSyncNow(item)}
         >
-          <span class="material-icons" aria-hidden="true">sync</span>
+          <RefreshCw size={16} aria-hidden="true" />
           <span>{syncingIds[item.id] ? 'Syncing…' : 'Sync'}</span>
         </button>
       </div>
@@ -369,7 +379,7 @@
     aria-label="Add import list (TMDB, Trakt, or MDBList)"
     onclick={openAddModal}
   >
-    <span class="material-icons add-plus" aria-hidden="true">add</span>
+    <span class="add-plus"><Plus size={24} aria-hidden="true" /></span>
     <strong>Add Import List</strong>
     <span class="add-hint">TMDB · Trakt · MDBList Auto-Sync</span>
   </button>
@@ -386,7 +396,7 @@
     <div class="modal-head-wrap">
       <div>
         <div class="modal-title-line">
-          <span class="material-icons modal-icon" aria-hidden="true">playlist_add</span>
+          <span class="modal-icon"><ListPlus size={18} aria-hidden="true" /></span>
           <h3>{editingId === null ? 'Add Import List' : `Edit Import List - ${name}`}</h3>
           <Badge
             variant="primary"
@@ -405,7 +415,7 @@
         disabled={saving || deleting}
         onclick={closeModal}
       >
-        <span class="material-icons" aria-hidden="true">close</span>
+        <X size={18} aria-hidden="true" />
       </button>
     </div>
   {/snippet}
@@ -543,12 +553,12 @@
 
     {#if formError}
       <div class="modal-notice is-error" role="alert">
-        <span class="material-icons" aria-hidden="true">error_outline</span>
+        <CircleAlert size={16} aria-hidden="true" />
         <span>{formError}</span>
       </div>
     {:else if formNotice}
       <div class="modal-notice is-ok" role="status">
-        <span class="material-icons" aria-hidden="true">check_circle</span>
+        <CircleCheck size={16} aria-hidden="true" />
         <span>{formNotice}</span>
       </div>
     {/if}
@@ -563,11 +573,10 @@
             <Button
               variant="danger"
               size="sm"
-              icon="delete_forever"
               loading={deleting}
               disabled={saving}
               onclick={() => void handleDeleteCurrent()}
-            >
+              ><Trash2 size={16} aria-hidden="true" />
               Confirm Delete
             </Button>
             <Button
@@ -582,10 +591,9 @@
             <Button
               variant="danger"
               size="sm"
-              icon="delete_outline"
               disabled={saving || deleting}
               onclick={() => (confirmingDelete = true)}
-            >
+              ><Trash2 size={16} aria-hidden="true" />
               Delete
             </Button>
           {/if}
@@ -596,11 +604,10 @@
           <Button
             variant="secondary"
             size="sm"
-            icon="sync"
             loading={Boolean(syncingIds[editingItem.id])}
             disabled={saving || deleting}
             onclick={() => void handleSyncNow(editingItem)}
-          >
+            ><RefreshCw size={16} aria-hidden="true" />
             Sync Now
           </Button>
         {/if}
@@ -610,11 +617,10 @@
         <Button
           variant="primary"
           size="sm"
-          icon="save"
           loading={saving}
           disabled={deleting}
           onclick={() => void saveWatchlist()}
-        >
+          ><Save size={16} aria-hidden="true" />
           Save
         </Button>
       </div>
@@ -636,7 +642,7 @@
     min-height: 142px;
     background: var(--cui-glass);
     border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-card, 12px);
+    border-radius: var(--cui-radius-md);
     overflow: hidden;
     transition:
       border-color var(--cui-duration-fast) var(--cui-ease-standard),
@@ -777,10 +783,6 @@
     border-color: var(--cui-primary);
   }
 
-  .quick-sync-btn .material-icons {
-    font-size: 0.85rem;
-  }
-
   .arr-add-tile {
     display: flex;
     flex-direction: column;
@@ -789,7 +791,7 @@
     gap: 4px;
     min-height: 142px;
     padding: var(--cui-space-md);
-    border-radius: var(--cui-radius-card, 12px);
+    border-radius: var(--cui-radius-md);
     border: 1px dashed color-mix(in srgb, var(--cui-primary) 34%, var(--cui-glass-border));
     background: color-mix(in srgb, var(--cui-surface-2) 55%, transparent);
     color: var(--cui-text-secondary);
@@ -1011,8 +1013,7 @@
     font-size: var(--cui-text-xs);
   }
 
-  .modal-notice .material-icons {
-    font-size: 1rem;
+  .modal-notice :global(svg) {
     flex-shrink: 0;
   }
 

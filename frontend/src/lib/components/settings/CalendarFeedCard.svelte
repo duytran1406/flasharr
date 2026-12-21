@@ -1,4 +1,16 @@
 <script lang="ts">
+  import {
+    CalendarCheck,
+    CalendarDays,
+    Check,
+    CircleAlert,
+    Copy,
+    Eye,
+    EyeOff,
+    RefreshCw,
+    SlidersHorizontal,
+    X,
+  } from 'lucide-svelte';
   import { onMount } from 'svelte';
   import { resolve } from '$app/paths';
   import { Badge, Button, Modal } from '@media-set/core-ui';
@@ -69,7 +81,7 @@
 <article class="bento-card calendar-tile" aria-labelledby="calendar-feed-heading">
   <div class="tile-main">
     <span class="tile-icon-box" aria-hidden="true">
-      <span class="material-icons">event_available</span>
+      <CalendarCheck size={16} aria-hidden="true" />
     </span>
     <div class="tile-copy">
       <div class="tile-title-row">
@@ -90,24 +102,20 @@
   </div>
 
   <div class="tile-actions">
-    <Button
-      variant="ghost"
-      size="sm"
-      icon={copied ? 'check' : 'content_copy'}
-      {loading}
-      disabled={loading}
-      onclick={() => void handleCopy()}
-    >
+    <Button variant="ghost" size="sm" {loading} disabled={loading} onclick={() => void handleCopy()}
+      >{#if copied}<Check size={16} aria-hidden="true" />{:else}<Copy
+          size={16}
+          aria-hidden="true"
+        />{/if}
       {copied ? 'Copied' : 'Copy .ics Link'}
     </Button>
     <Button
       variant="secondary"
       size="sm"
-      icon="tune"
       onclick={() => {
         showFeedModal = true;
       }}
-    >
+      ><SlidersHorizontal size={16} aria-hidden="true" />
       Feed Details
     </Button>
   </div>
@@ -124,7 +132,7 @@
 >
   {#snippet header()}
     <div class="modal-title-wrap">
-      <span class="material-icons modal-icon" aria-hidden="true">event_available</span>
+      <span class="modal-icon"><CalendarCheck size={18} aria-hidden="true" /></span>
       <div>
         <h3>Calendar iCal Subscription (.ics)</h3>
         <p class="modal-sub">
@@ -140,16 +148,17 @@
         showFeedModal = false;
       }}
     >
-      <span class="material-icons" aria-hidden="true">close</span>
+      <X size={18} aria-hidden="true" />
     </button>
   {/snippet}
 
   <div class="modal-body">
     {#if error}
       <div class="feed-error" role="alert">
-        <span class="material-icons" aria-hidden="true">error_outline</span>
+        <CircleAlert size={16} aria-hidden="true" />
         <span>{error}</span>
-        <Button variant="ghost" size="sm" icon="refresh" onclick={() => void loadFeedUrl()}>
+        <Button variant="ghost" size="sm" onclick={() => void loadFeedUrl()}
+          ><RefreshCw size={16} aria-hidden="true" />
           Retry
         </Button>
       </div>
@@ -166,9 +175,10 @@
               title={revealUrl ? 'Hide token' : 'Reveal full URL'}
               onclick={() => (revealUrl = !revealUrl)}
             >
-              <span class="material-icons" aria-hidden="true">
-                {revealUrl ? 'visibility_off' : 'visibility'}
-              </span>
+              {#if revealUrl}<EyeOff size={16} aria-hidden="true" />{:else}<Eye
+                  size={16}
+                  aria-hidden="true"
+                />{/if}
             </button>
           {/if}
         </div>
@@ -181,18 +191,21 @@
 
   {#snippet footer()}
     <div class="modal-footer-split">
-      <Button variant="ghost" size="sm" icon="calendar_month" href={resolve('/calendar')}>
+      <Button variant="ghost" size="sm" href={resolve('/calendar')}
+        ><CalendarDays size={16} aria-hidden="true" />
         Open Calendar
       </Button>
       <div class="footer-right">
         <Button
           variant="secondary"
           size="sm"
-          icon={copied ? 'check' : 'content_copy'}
           {loading}
           disabled={loading}
           onclick={() => void handleCopy()}
-        >
+          >{#if copied}<Check size={16} aria-hidden="true" />{:else}<Copy
+              size={16}
+              aria-hidden="true"
+            />{/if}
           {copied ? 'Copied .ics Link' : 'Copy .ics Link'}
         </Button>
         <Button
@@ -217,9 +230,7 @@
     justify-content: space-between;
     gap: var(--cui-space-sm);
     padding: 0.8rem 1rem;
-    border-radius: var(--cui-radius-card, 12px);
     border: 1px solid color-mix(in srgb, var(--cui-primary) 24%, var(--cui-glass-border));
-    background: var(--cui-surface-2);
   }
 
   .tile-main {
@@ -240,10 +251,6 @@
     display: grid;
     place-items: center;
     flex-shrink: 0;
-  }
-
-  .tile-icon-box .material-icons {
-    font-size: 1.05rem;
   }
 
   .tile-copy {
@@ -381,10 +388,6 @@
   .reveal-btn:hover {
     color: var(--cui-primary);
     border-color: var(--cui-primary);
-  }
-
-  .reveal-btn .material-icons {
-    font-size: 0.95rem;
   }
 
   .feed-error {

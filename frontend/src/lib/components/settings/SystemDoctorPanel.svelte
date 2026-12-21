@@ -108,7 +108,7 @@
 </script>
 
 <article class="doctor-panel ux" aria-labelledby="system-doctor-heading">
-  <div class="doctor-head">
+  <div class="doctor-head bento-head cyan-accent">
     <div class="head-left">
       <span class="head-icon"><ShieldPlus size={18} aria-hidden="true" /></span>
       <h3 id="system-doctor-heading">ACTIONABLE SYSTEM DOCTOR</h3>
@@ -343,7 +343,8 @@
     justify-content: space-between;
     min-width: 0;
     border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-1);
+    background: var(--cui-glass);
+    box-shadow: var(--cui-shadow-glass);
     overflow: hidden;
   }
 
@@ -355,7 +356,6 @@
     gap: 0.5rem;
     padding: 0.75rem 1rem;
     border-bottom: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-2);
   }
 
   .head-left,

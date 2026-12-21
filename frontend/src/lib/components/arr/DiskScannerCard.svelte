@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { BadgeCheck, CircleAlert, Radar, X, Zap } from 'lucide-svelte';
   /**
    * Existing-Disk Media Scanner & Naming Summary Card + Modal (`DiskScannerCard.svelte`).
    * Concise storage & naming summary tile on `/arr/settings` that launches the
@@ -100,7 +101,7 @@
 
   <header class="tile-head">
     <div class="tile-title-row">
-      <span class="material-icons tile-icon" aria-hidden="true">radar</span>
+      <span class="tile-icon"><Radar size={18} aria-hidden="true" /></span>
       <h3 id="disk-scanner-heading">Disk Adoption &amp; Media Naming</h3>
     </div>
     <Badge
@@ -135,14 +136,14 @@
     <Button
       variant="ghost"
       size="sm"
-      icon="bolt"
       loading={scanningDisk}
       disabled={scanningDisk || folders.length === 0}
       onclick={() => void runExistingDiskScan()}
-    >
+      ><Zap size={16} aria-hidden="true" />
       Quick Scan All
     </Button>
-    <Button variant="primary" size="sm" icon="radar" onclick={() => (modalOpen = true)}>
+    <Button variant="primary" size="sm" onclick={() => (modalOpen = true)}
+      ><Radar size={16} aria-hidden="true" />
       Disk Scanner
     </Button>
   </footer>
@@ -161,7 +162,7 @@
     <div class="modal-head-wrap">
       <div>
         <div class="modal-title-line">
-          <span class="material-icons modal-icon" aria-hidden="true">radar</span>
+          <span class="modal-icon"><Radar size={18} aria-hidden="true" /></span>
           <h3>1-Click Existing-Disk Library Adoption &amp; Naming</h3>
         </div>
         <p class="modal-sub">
@@ -176,7 +177,7 @@
         disabled={scanningDisk}
         onclick={() => (modalOpen = false)}
       >
-        <span class="material-icons" aria-hidden="true">close</span>
+        <X size={18} aria-hidden="true" />
       </button>
     </div>
   {/snippet}
@@ -195,7 +196,7 @@
         </div>
         <div class="naming-item">
           <small>SUBTITLE SIDECARS</small>
-          <code>{'<video_stem>.vi.srt · <video_stem>.en.srt'}</code>
+          <code>&lt;video_stem&gt;.vi.srt · &lt;video_stem&gt;.en.srt</code>
         </div>
       </div>
     </div>
@@ -227,19 +228,18 @@
       <Button
         variant="primary"
         size="md"
-        icon="radar"
         width="100%"
         loading={scanningDisk}
         disabled={scanningDisk}
         onclick={() => void runExistingDiskScan()}
-      >
+        ><Radar size={16} aria-hidden="true" />
         Scan Existing Disk Folders
       </Button>
     </div>
 
     {#if scanError}
       <div class="inline-alert" role="alert">
-        <span class="material-icons" aria-hidden="true">error_outline</span>
+        <CircleAlert size={16} aria-hidden="true" />
         <span>{scanError}</span>
       </div>
     {/if}
@@ -275,7 +275,7 @@
 
         {#if scanResult.unmatched_files.length === 0}
           <div class="unmatched-clear">
-            <span class="material-icons" aria-hidden="true">verified</span>
+            <BadgeCheck size={16} aria-hidden="true" />
             <span>
               Every discovered video file passed stream verification and matched your library
               catalog cleanly.
@@ -349,7 +349,7 @@
     min-width: 0;
     background: var(--cui-glass);
     border: 1px solid color-mix(in srgb, var(--cui-primary) 22%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-card, 12px);
+    border-radius: var(--cui-radius-md);
     box-shadow: var(--cui-shadow-glass);
     overflow: hidden;
   }
@@ -607,9 +607,8 @@
     color: var(--cui-text-primary);
   }
 
-  .inline-alert .material-icons {
+  .inline-alert :global(svg) {
     color: var(--cui-danger);
-    font-size: 1.1rem;
   }
 
   .scan-report {

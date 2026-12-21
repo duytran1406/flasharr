@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Check, FolderHeart, Pencil, TriangleAlert, X } from 'lucide-svelte';
   /**
    * TMDB Franchise Collections Summary Card + Modal (`CollectionEditor.svelte`).
    * Concise summary tile on `/arr/settings` that opens the full franchise collections
@@ -73,7 +74,7 @@
 
   <header class="tile-head">
     <div class="tile-title-row">
-      <span class="material-icons tile-icon" aria-hidden="true">collections_bookmark</span>
+      <span class="tile-icon"><FolderHeart size={18} aria-hidden="true" /></span>
       <h3 id="collections-heading">Franchise Collections</h3>
     </div>
     <Badge variant="purple" size="xs" text={`${collections.length} SAGAS`} />
@@ -102,12 +103,8 @@
   </div>
 
   <footer class="tile-footer">
-    <Button
-      variant="ghost"
-      size="sm"
-      icon="collections_bookmark"
-      onclick={() => (modalOpen = true)}
-    >
+    <Button variant="ghost" size="sm" onclick={() => (modalOpen = true)}
+      ><FolderHeart size={16} aria-hidden="true" />
       Manage Collections
     </Button>
   </footer>
@@ -129,7 +126,7 @@
     <div class="modal-head-wrap">
       <div>
         <div class="modal-title-line">
-          <span class="material-icons modal-icon" aria-hidden="true">collections_bookmark</span>
+          <span class="modal-icon"><FolderHeart size={18} aria-hidden="true" /></span>
           <h3>Franchise Collections</h3>
           <Badge variant="purple" size="xs" text={String(collections.length)} />
         </div>
@@ -145,7 +142,7 @@
           editingId = null;
         }}
       >
-        <span class="material-icons" aria-hidden="true">close</span>
+        <X size={18} aria-hidden="true" />
       </button>
     </div>
   {/snippet}
@@ -153,7 +150,7 @@
   <div class="modal-stack">
     {#if errorMsg}
       <div class="inline-alert" role="alert">
-        <span class="material-icons" aria-hidden="true">warning_amber</span>
+        <TriangleAlert size={16} aria-hidden="true" />
         <span>{errorMsg}</span>
       </div>
     {/if}
@@ -190,7 +187,8 @@
 
         <div class="form-actions">
           <Button variant="ghost" size="sm" onclick={cancel}>Cancel</Button>
-          <Button type="submit" variant="primary" size="sm" icon="check" loading={saving}>
+          <Button type="submit" variant="primary" size="sm" loading={saving}
+            ><Check size={16} aria-hidden="true" />
             Save Collection
           </Button>
         </div>
@@ -224,7 +222,8 @@
                 </span>
               </div>
             </div>
-            <Button variant="ghost" size="sm" icon="edit" onclick={() => startEdit(collection)}>
+            <Button variant="ghost" size="sm" onclick={() => startEdit(collection)}
+              ><Pencil size={16} aria-hidden="true" />
               Edit
             </Button>
           </li>
@@ -259,7 +258,7 @@
     min-width: 0;
     background: var(--cui-glass);
     border: 1px solid color-mix(in srgb, var(--cui-accent) 26%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-card, 12px);
+    border-radius: var(--cui-radius-md);
     box-shadow: var(--cui-shadow-glass);
     overflow: hidden;
   }
@@ -446,9 +445,8 @@
     color: var(--cui-text-primary);
   }
 
-  .inline-alert .material-icons {
+  .inline-alert :global(svg) {
     color: var(--cui-danger);
-    font-size: 1rem;
   }
 
   .edit-form {

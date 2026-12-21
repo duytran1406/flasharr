@@ -22,6 +22,7 @@
 }
 
 .ops-page .arr-toolbar {
+  padding: var(--cui-space-sm);
   justify-content: space-between;
   gap: var(--cui-space-sm) var(--cui-space-md);
 }
@@ -104,8 +105,6 @@
 
 .ops-page .table-shell {
   overflow-x: auto;
-  background: var(--cui-surface-1);
-  border-block: 1px solid var(--cui-glass-border);
 }
 
 .ops-page .table-shell table {
@@ -118,7 +117,9 @@
 .ops-page .table-shell :where(th) {
   padding: var(--cui-space-sm) var(--cui-space-md);
   border-bottom: 1px solid var(--cui-glass-border);
-  font: 600 var(--cui-text-xs)/1.35 var(--cui-font-body);
+  font: 700 var(--cui-text-xs)/1.35 var(--cui-font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   text-align: start;
   color: var(--cui-text-secondary);
   background: var(--cui-surface-3);
@@ -135,8 +136,6 @@
   align-items: flex-start;
   gap: var(--cui-space-xs);
   padding: var(--cui-space-lg) var(--cui-space-md);
-  background: var(--cui-surface-1);
-  border-block: 1px solid var(--cui-glass-border);
 }
 
 .ops-page .empty-icon {

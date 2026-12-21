@@ -34,7 +34,7 @@
 <section class="premium-card netflow-section no-hover-lift" aria-label="Live bandwidth telemetry">
   <div class="card-header-premium">
     <Activity size={18} aria-hidden="true" />
-    <h2 class="label-text">Network activity</h2>
+    <h2 class="label-text">Netflow telemetry</h2>
     <span class="stream-state" class:live={isTransferring}>
       {#if isTransferring}
         {activeStreams > 0 ? `${activeStreams} ACTIVE` : 'LIVE'}

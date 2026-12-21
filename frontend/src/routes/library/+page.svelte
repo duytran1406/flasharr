@@ -886,7 +886,7 @@
   }
   .media-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: var(--cui-space-md);
   }
   .library-list-stack {
@@ -990,6 +990,16 @@
     justify-content: center;
     gap: var(--cui-space-xs);
     margin-top: var(--cui-space-xs);
+  }
+  @container library-grid (inline-size < 920px) {
+    .media-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+  @container library-grid (inline-size < 680px) {
+    .media-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
   }
   @container library-grid (inline-size < 460px) {
     .media-grid {

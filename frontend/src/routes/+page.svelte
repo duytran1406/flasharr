@@ -633,11 +633,11 @@
 <style>
   .dashboard-page {
     display: grid;
-    grid-template-columns: minmax(0, 6.9fr) minmax(340px, 3.1fr);
+    grid-template-columns: minmax(0, 7fr) minmax(320px, 3fr);
     min-height: 0;
     height: 100%;
     gap: var(--cui-space-md);
-    padding: var(--cui-space-sm) var(--cui-space-md) var(--cui-space-md);
+    padding: var(--cui-space-md);
     overflow: auto;
   }
   .column-a,
@@ -647,10 +647,10 @@
     min-width: 0;
   }
   .column-a {
-    grid-template-rows: minmax(268px, 47fr) auto minmax(210px, 37fr);
+    grid-template-rows: minmax(320px, 47fr) auto minmax(210px, 37fr);
   }
   .column-b {
-    grid-template-rows: minmax(248px, 1.08fr) minmax(212px, 0.98fr) minmax(176px, 0.94fr);
+    grid-template-rows: repeat(3, minmax(204px, 1fr));
   }
   .dashboard-page :global(.premium-card) {
     display: flex;
@@ -658,8 +658,10 @@
     min-height: 0;
     min-width: 0;
     padding: var(--cui-space-sm) var(--cui-space-md);
-    background: var(--cui-surface-1);
-    border-top: 1px solid var(--cui-glass-border);
+    background: var(--cui-glass);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-xl);
+    box-shadow: var(--cui-shadow-glass);
     overflow: hidden;
   }
   .dashboard-page :global(.card-header-premium),
@@ -670,9 +672,11 @@
     gap: var(--cui-space-xs);
     flex: none;
   }
-  .dashboard-page :global(.card-header-premium > svg),
-  .hero-header :global(h2 svg) {
+  .dashboard-page :global(.card-header-premium > svg) {
     color: var(--cui-primary);
+  }
+  .hero-header :global(h2 svg) {
+    color: var(--cui-gold);
   }
   .dashboard-page :global(.card-header-premium .label-text),
   .hero-header h2 {
@@ -680,8 +684,20 @@
     align-items: center;
     gap: var(--cui-space-xs);
     margin: 0;
-    font: 600 var(--cui-text-base)/1.3 var(--cui-font-heading);
+    font: 800 0.69rem/1.3 var(--cui-font-mono);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--cui-text-secondary);
+  }
+  .hero-header h2 {
+    font-size: 0.8rem;
     color: var(--cui-text-primary);
+  }
+  .dashboard-page :global(.header-count-pill) {
+    padding: 1px 6px;
+    border-radius: var(--cui-radius-full);
+    border: 1px solid var(--cui-glass-border-active);
+    background: var(--cui-surface-active);
   }
   .dashboard-page :global(.header-count-pill),
   .hero-slide-counter {
@@ -726,14 +742,15 @@
   .hero-filter-pills {
     display: flex;
     background: var(--cui-surface-2);
-    border-radius: var(--cui-radius-control);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-full);
   }
   .hero-pill {
     display: inline-grid;
     place-items: center;
     min-height: 34px;
     padding: 0 var(--cui-space-sm);
-    border-radius: var(--cui-radius-sm);
+    border-radius: var(--cui-radius-full);
     border: none;
     background: transparent;
     color: var(--cui-text-secondary);
@@ -767,7 +784,9 @@
   .hero-empty {
     width: 100%;
     height: 100%;
-    background: var(--cui-surface-1);
+    background: var(--cui-glass);
+    border: 1px solid var(--cui-glass-border);
+    box-shadow: var(--cui-shadow-glass);
     color: var(--cui-text-secondary);
     font-size: var(--cui-text-sm);
     display: flex;
@@ -800,7 +819,7 @@
     display: block;
     width: 100%;
     height: 100%;
-    border-radius: var(--cui-radius-card, 12px);
+    border-radius: var(--cui-radius-xl);
     border: 1px solid color-mix(in srgb, var(--cui-text-primary) 16%, transparent);
     background-size: cover;
     background-position: center 22%;
@@ -1007,6 +1026,14 @@
       min-height: var(--cui-touch-min);
     }
   }
+  @media (min-width: 1025px) {
+    .column-a,
+    .column-b {
+      min-height: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+    }
+  }
   @media (max-width: 1024px) {
     .dashboard-page {
       grid-template-columns: minmax(0, 1fr);
@@ -1016,7 +1043,7 @@
       padding: var(--cui-space-sm);
     }
     .column-a {
-      grid-template-rows: 292px auto auto;
+      grid-template-rows: 320px auto auto;
     }
     .column-b {
       grid-template-rows: minmax(248px, auto) minmax(220px, auto) auto;

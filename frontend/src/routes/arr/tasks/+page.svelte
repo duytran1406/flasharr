@@ -104,7 +104,10 @@
 <section class="ops-page" aria-label="Automation Tasks">
   <LibraryOpsNav active="tasks" />
 
-  <header class="ops-deck arr-toolbar" aria-label="Scheduled task operations and filters">
+  <header
+    class="ops-deck arr-toolbar bento-card"
+    aria-label="Scheduled task operations and filters"
+  >
     <div class="ops-cluster" role="group" aria-label="Task operations">
       <Button
         variant="secondary"
@@ -185,7 +188,7 @@
   {/if}
 
   {#if admin.loading && admin.tasks.length === 0}
-    <div class="table-shell" aria-busy="true" aria-live="polite">
+    <div class="table-shell bento-card" aria-busy="true" aria-live="polite">
       <div class="skeleton-list">
         {#each [0, 1, 2, 3, 4] as idx (idx)}
           <div class="skeleton-row">
@@ -199,7 +202,7 @@
       </div>
     </div>
   {:else}
-    <div class="table-shell">
+    <div class="table-shell bento-card">
       <table>
         <thead>
           <tr>

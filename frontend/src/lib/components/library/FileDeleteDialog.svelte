@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Trash2, TriangleAlert, X } from 'lucide-svelte';
   import { Button, Modal } from '@media-set/core-ui';
   import type { LibraryKindDto } from '$lib/api/generated/LibraryKindDto';
   import { libraryActions } from './libraryCrud';
@@ -40,11 +41,11 @@
 <Modal {open} {onClose} ariaLabel="Delete file" accent="var(--cui-danger)" maxWidth="420px">
   {#snippet header()}
     <div class="header-lead">
-      <span class="modal-icon material-icons danger" aria-hidden="true">delete</span>
+      <Trash2 size={20} color="var(--cui-danger)" aria-hidden="true" />
       <h2 class="modal-title">Delete File from Disk?</h2>
     </div>
     <button type="button" class="close-btn" aria-label="Close" onclick={onClose}>
-      <span class="material-icons" aria-hidden="true">close</span>
+      <X size={18} aria-hidden="true" />
     </button>
   {/snippet}
 
@@ -56,7 +57,7 @@
   {/if}
 
   <div class="danger-callout" role="alert">
-    <span class="material-icons" aria-hidden="true">warning_amber</span>
+    <TriangleAlert size={16} aria-hidden="true" />
     <span>
       The file is deleted from disk and cannot be restored. The title stays in your library, so
       Auto-Grab can download a replacement.
@@ -66,15 +67,8 @@
   {#snippet footer()}
     <div class="modal-actions">
       <Button variant="ghost" size="sm" onclick={onClose} disabled={busy}>Cancel</Button>
-      <Button
-        variant="danger"
-        size="sm"
-        icon="delete_forever"
-        onclick={handleDelete}
-        disabled={busy}
-        loading={busy}
-      >
-        Delete File
+      <Button variant="danger" size="sm" onclick={handleDelete} disabled={busy} loading={busy}>
+        <Trash2 size={16} aria-hidden="true" /> Delete File
       </Button>
     </div>
   {/snippet}
@@ -96,15 +90,6 @@
     text-transform: uppercase;
     letter-spacing: 0.04em;
     color: var(--cui-text-primary);
-  }
-
-  .modal-icon {
-    color: var(--cui-primary);
-    font-size: 1.3rem;
-  }
-
-  .modal-icon.danger {
-    color: var(--cui-danger);
   }
 
   .modal-actions {
@@ -154,7 +139,7 @@
     font-weight: 700;
   }
 
-  .danger-callout .material-icons {
-    font-size: 1rem;
+  .danger-callout :global(svg) {
+    flex: none;
   }
 </style>

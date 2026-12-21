@@ -294,9 +294,11 @@
     left: 0;
     right: 0;
     width: 100%;
-    background: var(--cui-surface-2);
+    background: var(--cui-glass-heavy);
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
     border: 1px solid color-mix(in srgb, var(--toast-color) 40%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-control);
+    border-radius: 0;
     overflow: hidden;
     box-shadow: var(--cui-shadow-glass);
     pointer-events: auto;
@@ -341,6 +343,23 @@
   .toast-terminal.back > .toast-header,
   .toast-terminal.back > .toast-message {
     opacity: 0.18;
+  }
+
+  /* Halftone dot bleed - masked to left edge, uses severity color */
+  .toast-terminal::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 110px;
+    background-image: radial-gradient(circle, var(--toast-color) 1px, transparent 1px);
+    background-size: 8px 8px;
+    opacity: 0.08;
+    pointer-events: none;
+    z-index: 0;
+    mask-image: linear-gradient(to right, black 0%, transparent 75%);
+    -webkit-mask-image: linear-gradient(to right, black 0%, transparent 75%);
   }
 
   /* Lucian #070 2px severity countdown bar */

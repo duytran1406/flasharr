@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Film, Tv } from 'lucide-svelte';
   /**
    * CalendarWidget - compact upcoming-releases widget for the home page (M7-3).
    * Shows the next N calendar items from both Sonarr and Radarr.
@@ -54,9 +55,10 @@
         <img class="widget-poster" src={thumb} alt={item.title} loading="lazy" />
       {:else}
         <div class="widget-poster-placeholder">
-          <span class="material-icons" aria-hidden="true">
-            {isSonarr(item) ? 'tv' : 'movie'}
-          </span>
+          {#if isSonarr(item)}<Tv size={16} aria-hidden="true" />{:else}<Film
+              size={16}
+              aria-hidden="true"
+            />{/if}
         </div>
       {/if}
       <div class="widget-info">
@@ -122,10 +124,6 @@
     border-radius: var(--cui-radius-sm);
     flex-shrink: 0;
     color: var(--cui-text-tertiary);
-  }
-
-  .widget-poster-placeholder .material-icons {
-    font-size: 0.9rem;
   }
 
   .widget-info {

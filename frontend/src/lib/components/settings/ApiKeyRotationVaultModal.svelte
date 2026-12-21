@@ -1,6 +1,7 @@
 <!-- Lucian UX/UI Prompt #185 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#185 -->
 <!-- Lucian UX/UI Prompt #008 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#008 -->
 <script lang="ts">
+  import { Check, Copy, Eye, EyeOff, RefreshCw, X } from 'lucide-svelte';
   import { onDestroy } from 'svelte';
   import { Button, Modal } from '@media-set/core-ui';
 
@@ -105,7 +106,7 @@
         disabled={rotating}
         onclick={handleClose}
       >
-        <span class="material-icons">close</span>
+        <X size={18} aria-hidden="true" />
       </button>
     </div>
   {/snippet}
@@ -142,9 +143,10 @@
               tabindex={isRotated ? 0 : -1}
               onclick={() => (revealKey = !revealKey)}
             >
-              <span class="material-icons" aria-hidden="true">
-                {revealKey ? 'visibility_off' : 'visibility'}
-              </span>
+              {#if revealKey}<EyeOff size={16} aria-hidden="true" />{:else}<Eye
+                  size={16}
+                  aria-hidden="true"
+                />{/if}
             </button>
 
             <button
@@ -186,12 +188,11 @@
 
       <div class="vault-actions">
         {#if isRotated}
-          <Button
-            variant="secondary"
-            size="sm"
-            icon={isCopied ? 'check' : 'content_copy'}
-            onclick={() => void handleCopyClick()}
-          >
+          <Button variant="secondary" size="sm" onclick={() => void handleCopyClick()}
+            >{#if isCopied}<Check size={16} aria-hidden="true" />{:else}<Copy
+                size={16}
+                aria-hidden="true"
+              />{/if}
             {isCopied ? 'Copied' : 'Copy API Key'}
           </Button>
           <Button variant="primary" size="sm" onclick={handleClose}>Done</Button>
@@ -202,11 +203,10 @@
           <Button
             variant="primary"
             size="sm"
-            icon="autorenew"
             loading={rotating}
             disabled={rotating}
             onclick={() => void onRotate()}
-          >
+            ><RefreshCw size={16} aria-hidden="true" />
             Rotate &amp; Reveal Key
           </Button>
         {/if}
@@ -438,10 +438,6 @@
   .u008-btn:focus-visible {
     outline: 2px solid var(--cui-primary);
     outline-offset: 2px;
-  }
-
-  .reveal-btn .material-icons {
-    font-size: 1.05rem;
   }
 
   .u008-btn svg {

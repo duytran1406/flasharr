@@ -81,10 +81,26 @@ body,
   overflow: hidden !important;
 }
 
-/* Structural chrome stays flush. Keep elevation for overlays. */
+/* Glass sidebar — fixed width, full height, never shrinks */
+.glass-sidebar {
+  flex-shrink: 0 !important;
+  height: 100dvh !important;
+}
+
+/* Glass header — fixed height, never grows */
 .glass-header {
-  flex: none;
-  height: var(--cui-header-height);
+  flex-shrink: 0 !important;
+  height: var(--cui-header-height) !important;
+  min-height: var(--cui-header-height) !important;
+  max-height: var(--cui-header-height) !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  background: var(--cui-glass-heavy);
+  border-top: none;
+  border-left: none;
+  border-right: none;
+  border-bottom: 1px solid var(--cui-glass-border);
 }
 
 :where(.lucide) {
@@ -112,31 +128,76 @@ body.cui-modal-open .view-container {
    ═══════════════════════════════════════════════════════════ */
 .bento-card {
   position: relative;
-  background: var(--cui-surface-1);
+  background: var(--cui-glass);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   border: 1px solid var(--cui-glass-border);
-  border-radius: var(--cui-radius-card);
+  border-radius: 0;
+  box-shadow: var(--cui-shadow-glass);
   overflow: hidden;
 }
 
+.bento-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
+  background-size: 8px 8px;
+  opacity: 0.025;
+  pointer-events: none;
+  mask-image: linear-gradient(to left, black 0%, transparent 70%);
+  -webkit-mask-image: linear-gradient(to left, black 0%, transparent 70%);
+}
+
 .bento-head {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
-  gap: var(--cui-space-xs);
-  padding: var(--cui-space-sm) var(--cui-space-md);
+  gap: 0.6rem;
+  padding: 0.7rem 1rem;
   border-bottom: 1px solid var(--cui-glass-border);
 }
 
-.bento-head .material-icons,
-.bento-head.cyan-accent > .lucide {
+.bento-head.cyan-accent {
+  border-left: 3px solid var(--cui-primary);
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--cui-primary) 10%, transparent) 0%,
+    transparent 65%
+  );
+  border-bottom-color: color-mix(in srgb, var(--cui-primary) 24%, var(--cui-glass-border));
+}
+
+.bento-head span.material-icons,
+.bento-head svg.lucide {
   color: var(--cui-primary);
-  font-size: var(--cui-text-lg);
+  font-size: 1.1rem;
+  flex-shrink: 0;
 }
 
 .bento-head h3 {
-  font: 600 var(--cui-text-base)/1.3 var(--cui-font-heading);
+  margin: 0;
+  font-size: 0.7rem;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
   color: var(--cui-text-primary);
 }
 
-:where(.setup-panel) {
-  border-radius: var(--cui-radius-card);
+/* Sharp-edged surfaces: square off structural Cyber-Dark Elite chrome */
+:where(
+  .glass-panel,
+  .glass-sidebar,
+  .glass-header,
+  .stat-pill,
+  .modal-panel,
+  .toast-terminal,
+  .media-card-v3,
+  .media-card-v3 .card-inner,
+  .media-card-v3 .card-image-wrapper,
+  .media-card-v3 .card-overlay,
+  .setup-panel
+) {
+  border-radius: 0 !important;
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { SlidersHorizontal, Trash2, X } from 'lucide-svelte';
   import { onMount } from 'svelte';
   import { Button, Modal } from '@media-set/core-ui';
   import { messageOf } from '$lib/api/fieldErrors';
@@ -243,7 +244,7 @@
   >
     {#snippet header()}
       <div class="modal-title-wrap">
-        <span class="material-icons modal-title-icon" aria-hidden="true">tune</span>
+        <span class="modal-title-icon"><SlidersHorizontal size={18} aria-hidden="true" /></span>
         <div>
           <h3>
             {activeTarget.instance
@@ -261,7 +262,7 @@
           modalTarget = null;
         }}
       >
-        <span class="material-icons" aria-hidden="true">close</span>
+        <X size={18} aria-hidden="true" />
       </button>
     {/snippet}
 
@@ -301,7 +302,7 @@
   >
     {#snippet header()}
       <div class="modal-title-wrap danger">
-        <span class="material-icons modal-title-icon" aria-hidden="true">delete_outline</span>
+        <span class="modal-title-icon"><Trash2 size={18} aria-hidden="true" /></span>
         <h3>Delete {target.name}</h3>
       </div>
       <button
@@ -314,7 +315,7 @@
           deleteTarget = null;
         }}
       >
-        <span class="material-icons" aria-hidden="true">close</span>
+        <X size={18} aria-hidden="true" />
       </button>
     {/snippet}
 
@@ -341,13 +342,8 @@
         >
           Cancel
         </Button>
-        <Button
-          variant="danger"
-          size="sm"
-          icon="delete"
-          loading={deleting}
-          onclick={() => void confirmDelete()}
-        >
+        <Button variant="danger" size="sm" loading={deleting} onclick={() => void confirmDelete()}
+          ><Trash2 size={16} aria-hidden="true" />
           Delete Integration
         </Button>
       </div>

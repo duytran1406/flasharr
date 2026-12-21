@@ -237,8 +237,8 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--cui-space-sm);
-    padding-block-end: var(--cui-space-md);
-    background: var(--cui-surface-0);
+    padding: var(--cui-space-sm) var(--cui-space-md);
+    border-bottom: 1px solid var(--cui-glass-border);
   }
   .search {
     display: flex;
@@ -279,6 +279,7 @@
     gap: var(--cui-space-xxs);
   }
   .actions {
+    gap: var(--cui-space-xs);
     margin-inline-start: auto;
     justify-content: flex-end;
   }
@@ -289,9 +290,9 @@
     justify-content: center;
     align-items: center;
     gap: var(--cui-space-xxs);
-    background: transparent;
-    border: none;
-    border-radius: var(--cui-radius-sm);
+    background: var(--cui-surface-2);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control);
     color: var(--cui-text-secondary);
     cursor: pointer;
     font: 600 var(--cui-text-sm)/1.3 var(--cui-font-body);
@@ -307,12 +308,17 @@
   .actions .bulk-delete {
     color: var(--cui-danger);
   }
+  .actions button[aria-expanded='true'] {
+    border-color: var(--cui-glass-border-active);
+    background: var(--cui-surface-selected);
+  }
   .actions .bulk-retry,
   .actions button[aria-expanded='true'] {
     color: var(--cui-primary);
   }
   @media (hover: hover) {
     .actions button:hover:not(:disabled) {
+      border-color: var(--cui-glass-border-active);
       background: var(--cui-surface-hover);
     }
   }
@@ -321,6 +327,7 @@
     outline-offset: -2px;
   }
   .bulk-bar {
+    border: 1px solid var(--cui-glass-border-active);
     padding-inline-start: var(--cui-space-sm);
     margin-inline-end: var(--cui-space-xs);
     background: var(--cui-surface-selected);
@@ -354,6 +361,11 @@
     border-radius: var(--cui-radius-control);
     box-shadow: var(--cui-shadow-glass);
   }
+  .bulk-bar button,
+  .columns-menu button {
+    border-color: transparent;
+    background: transparent;
+  }
   .columns-menu button {
     width: 100%;
     justify-content: flex-start;
@@ -369,7 +381,7 @@
   }
   @media (max-width: 767px), (pointer: coarse) and (max-height: 500px) {
     .toolbar {
-      padding-block-end: var(--cui-space-sm);
+      padding: var(--cui-space-sm);
     }
     .search {
       max-width: none;

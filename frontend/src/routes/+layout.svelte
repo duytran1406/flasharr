@@ -2,9 +2,11 @@
   import '../app.css';
   import type { Snippet } from 'svelte';
   import { page } from '$app/stores';
-  import { beforeNavigate, goto } from '$app/navigation';
+  import { beforeNavigate, afterNavigate, goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { onMount, onDestroy } from 'svelte';
+  import { SlidersHorizontal } from 'lucide-svelte';
+  import { animate } from '$lib/animations';
   import ShellIcon from '$lib/components/layout/ShellIcon.svelte';
   import { downloadStore, engineStats, formatSpeed } from '$lib/stores/downloads.svelte';
   import { systemStore } from '$lib/stores/system';
@@ -35,6 +37,7 @@
   let sidebarOpen = $state(false);
   let sidebarCollapsed = $state(false);
   let userToggledSidebar = false;
+  let viewContainerEl: HTMLDivElement | undefined = $state();
   let opsSubnavLinksEl: HTMLDivElement | undefined = $state();
   let opsFadeStart = $state(false);
   let opsFadeEnd = $state(false);
@@ -245,6 +248,28 @@
     }
   });
 
+  // Subtle route-change entrance animation (skipped under prefers-reduced-motion)
+  afterNavigate(() => {
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return;
+    }
+    const wrapper = viewContainerEl?.querySelector<HTMLElement>('.transition-wrapper');
+    if (wrapper) {
+      animate(wrapper, {
+        opacity: [0, 1],
+        translateY: [10, 0],
+        duration: 240,
+        ease: 'outQuad',
+        onComplete: () => {
+          wrapper.style.removeProperty('transform');
+        },
+      });
+    }
+  });
+
   onMount(() => {
     authStore.refresh();
     ui.startIntroSequence();
@@ -357,6 +382,10 @@
       {#snippet viewportContent()}
         {#if showLibraryOpsNav}
           <nav class="ops-subnav" aria-label="Automation and Library Operations">
+            <div class="ops-subnav-brand">
+              <SlidersHorizontal size={15} aria-hidden="true" />
+              <span>Automation / Library Ops</span>
+            </div>
             <div
               class="ops-subnav-links"
               class:fade-start={opsFadeStart}
@@ -375,7 +404,7 @@
                     ? 'page'
                     : undefined}
                 >
-                  <ShellIcon name={item.icon} size={16} />
+                  <ShellIcon name={item.icon} size={15} />
                   <span>{item.label}</span>
                 </a>
               {/each}
@@ -392,6 +421,7 @@
         {activeCount}
         {openMobileDrawer}
         inert={sidebarOpen}
+        bind:viewContainerEl
       />
     {:else}
       <!-- Setup route renders without the app shell -->
@@ -470,20 +500,68 @@
   }
 
   .ops-subnav {
+    position: relative;
     display: flex;
-    flex: none;
-    padding-inline: clamp(var(--cui-space-xs), 2vw, var(--cui-space-lg));
-    background: var(--cui-surface-1);
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--cui-space-sm);
+    padding: var(--cui-space-xs) var(--cui-space-lg);
+    background: var(--cui-glass-heavy);
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
     border-bottom: 1px solid var(--cui-glass-border);
+    border-radius: 0;
+    flex-shrink: 0;
+    overflow: hidden;
+  }
+
+  .ops-subnav::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
+    background-size: 8px 8px;
+    opacity: 0.03;
+    pointer-events: none;
+    mask-image: linear-gradient(to left, black 0%, transparent 70%);
+    -webkit-mask-image: linear-gradient(to left, black 0%, transparent 70%);
+  }
+
+  .ops-subnav-brand {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--cui-space-xs);
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--cui-text-tertiary);
+    white-space: nowrap;
+  }
+
+  .ops-subnav-brand :global(svg) {
+    color: var(--cui-primary);
   }
 
   .ops-subnav-links {
-    display: flex;
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
     align-items: center;
-    gap: var(--cui-space-xxs);
+    height: 38px;
+    padding: 4px;
+    gap: 2px;
+    background: var(--cui-input-bg);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control, 8px);
     overflow-x: auto;
+    max-width: 100%;
     scrollbar-width: none;
-    scroll-padding-inline: 28px;
+    scroll-padding-inline: 24px;
   }
 
   .ops-subnav-links.fade-end:not(.fade-start) {
@@ -525,21 +603,35 @@
   }
 
   .ops-subnav-link {
+    position: relative;
+    z-index: 1;
     display: inline-flex;
     flex: none;
     align-items: center;
-    gap: var(--cui-space-xs);
-    min-height: var(--cui-touch-min);
-    padding-inline: var(--cui-space-sm);
-    border-bottom: 2px solid transparent;
+    gap: 0.35rem;
+    height: 30px;
+    min-height: 30px;
+    padding: 0 0.72rem;
+    border: 1px solid transparent;
+    border-radius: var(--cui-radius-sm, 6px);
+    background: transparent;
     color: var(--cui-text-secondary);
-    font: 500 var(--cui-text-sm)/1.3 var(--cui-font-body);
+    font-family: var(--cui-font-mono);
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
     text-decoration: none;
     white-space: nowrap;
-    transition: color var(--cui-duration-fast) var(--cui-ease-standard);
+    transition:
+      color var(--cui-duration-fast) var(--cui-ease-standard),
+      background var(--cui-duration-fast) var(--cui-ease-standard),
+      border-color var(--cui-duration-fast) var(--cui-ease-standard),
+      box-shadow var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
   .ops-subnav-link:focus-visible {
+    outline: 2px solid var(--cui-primary);
     outline-offset: -2px;
   }
 
@@ -552,8 +644,24 @@
 
   .ops-subnav-link.active {
     color: var(--cui-primary);
-    border-bottom-color: currentColor;
-    font-weight: 600;
+    background: color-mix(in srgb, var(--cui-primary) 16%, var(--cui-surface-2));
+    border-color: color-mix(in srgb, var(--cui-primary) 42%, transparent);
+    box-shadow:
+      0 0 12px color-mix(in srgb, var(--cui-primary) 18%, transparent),
+      inset 0 1px 0 color-mix(in srgb, var(--cui-primary) 15%, transparent);
+    text-shadow: 0 0 8px color-mix(in srgb, var(--cui-primary) 45%, transparent);
+  }
+
+  @media (pointer: coarse) {
+    .ops-subnav-links {
+      height: auto;
+      min-height: var(--cui-touch-min);
+    }
+
+    .ops-subnav-link {
+      height: auto;
+      min-height: var(--cui-touch-min);
+    }
   }
 
   .mobile-drawer-overlay {

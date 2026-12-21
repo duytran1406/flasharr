@@ -1,4 +1,22 @@
 <script lang="ts">
+  import {
+    BadgeCheck,
+    Captions,
+    CircleAlert,
+    CirclePause,
+    CirclePlay,
+    Cpu,
+    KeyRound,
+    Languages,
+    Network,
+    Plus,
+    Puzzle,
+    RefreshCw,
+    Server,
+    SlidersHorizontal,
+    Trash2,
+    Tv,
+  } from 'lucide-svelte';
   import { get as getStoreValue } from 'svelte/store';
   import { resolve } from '$app/paths';
   import { Badge, Button, type BadgeVariant } from '@media-set/core-ui';
@@ -18,7 +36,7 @@
   export interface CatalogPluginMeta {
     slug: string;
     fallbackName: string;
-    icon: string;
+    icon: typeof BadgeCheck;
     logo?: string;
     summary: string;
     zeroKey?: boolean;
@@ -57,7 +75,7 @@
     {
       slug: 'jellyfin',
       fallbackName: 'Jellyfin',
-      icon: 'dns',
+      icon: Server,
       summary: 'Automatic Jellyfin library scan right after movie or episode import.',
       multiInstance: true,
       actionLabel: 'Add',
@@ -65,7 +83,7 @@
     {
       slug: 'emby',
       fallbackName: 'Emby',
-      icon: 'connected_tv',
+      icon: Tv,
       summary: 'Automatic Emby library scan when new media lands on disk.',
       multiInstance: true,
       actionLabel: 'Add',
@@ -76,21 +94,21 @@
     {
       slug: 'opensubtitles',
       fallbackName: 'OpenSubtitles',
-      icon: 'closed_caption',
+      icon: Captions,
       summary: 'REST API v1 provider for Vietnamese (VI) & English (EN) subtitles.',
       actionLabel: 'Configure',
     },
     {
       slug: 'subdl',
       fallbackName: 'SubDL',
-      icon: 'translate',
+      icon: Languages,
       summary: 'Archive subtitle provider for Vietnamese & English releases.',
       actionLabel: 'Configure',
     },
     {
       slug: 'podnapisi',
       fallbackName: 'Podnapisi',
-      icon: 'verified',
+      icon: BadgeCheck,
       summary: 'Zero-key subtitle fallback for movies and TV episodes.',
       zeroKey: true,
       actionLabel: 'Configure',
@@ -151,7 +169,7 @@
       .map((plugin) => ({
         slug: plugin.plugin,
         fallbackName: plugin.name,
-        icon: 'extension',
+        icon: Puzzle,
         summary: `${plugin.name} plugin integration.`,
         zeroKey: plugin.fields.every((field) => !field.required),
         multiInstance: true,
@@ -245,9 +263,10 @@
         disabled={isTesting || isToggling}
         onclick={() => onTestInstance(instance)}
       >
-        <span class="material-icons" aria-hidden="true">
-          {isTesting ? 'sync' : 'network_check'}
-        </span>
+        {#if isTesting}<RefreshCw size={16} aria-hidden="true" />{:else}<Network
+            size={16}
+            aria-hidden="true"
+          />{/if}
       </button>
       <button
         type="button"
@@ -257,7 +276,7 @@
         disabled={!isRegistered(instance.plugin)}
         onclick={() => onOpenEdit(instance)}
       >
-        <span class="material-icons" aria-hidden="true">tune</span>
+        <SlidersHorizontal size={16} aria-hidden="true" />
       </button>
       <button
         type="button"
@@ -267,9 +286,10 @@
         disabled={isToggling}
         onclick={() => onToggleEnabled(instance)}
       >
-        <span class="material-icons" aria-hidden="true">
-          {instance.enabled ? 'pause_circle' : 'play_circle'}
-        </span>
+        {#if instance.enabled}<CirclePause size={16} aria-hidden="true" />{:else}<CirclePlay
+            size={16}
+            aria-hidden="true"
+          />{/if}
       </button>
       <button
         type="button"
@@ -278,7 +298,7 @@
         aria-label={`Delete ${instance.name}`}
         onclick={() => onRequestDelete(instance)}
       >
-        <span class="material-icons" aria-hidden="true">delete_outline</span>
+        <Trash2 size={16} aria-hidden="true" />
       </button>
     </div>
   </div>
@@ -289,14 +309,14 @@
   {@const registered = isRegistered(meta.slug)}
   {@const badge = cardStatusBadge(configured)}
   {@const editSingle = configured.length === 1 && !meta.multiInstance ? configured[0] : null}
-  <article class="plugin-card" class:configured={configured.some((i) => i.enabled)}>
+  <article class="bento-card plugin-card" class:configured={configured.some((i) => i.enabled)}>
     <div class="plugin-card-head">
       <div class="plugin-title-group">
         <span class="plugin-icon-box" aria-hidden="true">
           {#if meta.logo}
             <img src={meta.logo} alt="" class="plugin-logo" />
           {:else}
-            <span class="material-icons">{meta.icon}</span>
+            <meta.icon size={16} aria-hidden="true" />
           {/if}
         </span>
         <h4>{displayNameFor(meta)}</h4>
@@ -324,20 +344,21 @@
         <Button
           variant="ghost"
           size="sm"
-          icon="tune"
           disabled={!registered}
           onclick={() => onOpenEdit(editSingle)}
-        >
+          ><SlidersHorizontal size={16} aria-hidden="true" />
           Configure
         </Button>
       {:else}
         <Button
           variant={configured.length === 0 ? 'secondary' : 'ghost'}
           size="sm"
-          icon={meta.actionLabel === 'Add' ? 'add' : 'tune'}
           disabled={!registered}
           onclick={() => onOpenAdd(meta.slug)}
-        >
+          >{#if meta.actionLabel === 'Add'}<Plus
+              size={16}
+              aria-hidden="true"
+            />{:else}<SlidersHorizontal size={16} aria-hidden="true" />{/if}
           {meta.actionLabel}
         </Button>
       {/if}
@@ -348,12 +369,14 @@
 <div class="integrations-workspace" aria-label="Integrations">
   {#if loadError}
     <div class="error-callout" role="alert">
-      <span class="material-icons" aria-hidden="true">error_outline</span>
+      <CircleAlert size={16} aria-hidden="true" />
       <div class="error-callout-copy">
         <strong>Plugin registry could not be loaded</strong>
         <p>{loadError}</p>
       </div>
-      <Button variant="secondary" size="sm" icon="refresh" onclick={onRefresh}>Retry</Button>
+      <Button variant="secondary" size="sm" onclick={onRefresh}
+        ><RefreshCw size={16} aria-hidden="true" /> Retry</Button
+      >
     </div>
   {/if}
 
@@ -368,10 +391,10 @@
     </div>
   {:else}
     <!-- INTEGRATIONS MODE: Media Servers, Subtitles & Embedded Arr Bar -->
-    <section class="embedded-arr-bar" aria-labelledby="embedded-arr-heading">
+    <section class="bento-card embedded-arr-bar" aria-labelledby="embedded-arr-heading">
       <div class="embedded-bar-left">
         <span class="embedded-icon" aria-hidden="true">
-          <span class="material-icons">memory</span>
+          <Cpu size={16} aria-hidden="true" />
         </span>
         <h2 id="embedded-arr-heading">Embedded Radarr-lite &amp; Sonarr-lite</h2>
         <Badge variant="success" text="Native" size="xs" noDot={false} />
@@ -396,20 +419,20 @@
           href={resolve('/settings?tab=general' as '/settings')}
           onclick={(event) => jumpToSettingsTab(event, 'general')}
         >
-          <span class="material-icons" aria-hidden="true">vpn_key</span>
+          <KeyRound size={16} aria-hidden="true" />
           <span>API Key</span>
         </a>
-        <Button variant="primary" size="sm" icon="tune" href={resolve('/arr/settings')}>
+        <Button variant="primary" size="sm" href={resolve('/arr/settings')}
+          ><SlidersHorizontal size={16} aria-hidden="true" />
           Profiles, TRaSH &amp; Watchlists
         </Button>
         <Button
           variant="ghost"
           size="sm"
-          icon="refresh"
           loading={refreshing}
           disabled={loading}
           onclick={onRefresh}
-        >
+          ><RefreshCw size={16} aria-hidden="true" />
           Refresh
         </Button>
       </div>
@@ -479,7 +502,6 @@
     gap: var(--cui-space-sm);
     padding: 0.65rem 0.95rem;
     border: 1px solid color-mix(in srgb, var(--cui-primary) 30%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-card, 12px);
     background: linear-gradient(
       90deg,
       color-mix(in srgb, var(--cui-primary) 7%, var(--cui-surface-2)) 0%,
@@ -506,10 +528,6 @@
     background: color-mix(in srgb, var(--cui-primary) 12%, var(--cui-surface-1));
     color: var(--cui-primary);
     flex-shrink: 0;
-  }
-
-  .embedded-icon .material-icons {
-    font-size: 1rem;
   }
 
   .embedded-bar-left h2 {
@@ -572,10 +590,6 @@
   .bar-key-link:hover {
     border-color: var(--cui-primary);
     background: color-mix(in srgb, var(--cui-primary) 12%, var(--cui-surface-0));
-  }
-
-  .bar-key-link .material-icons {
-    font-size: 0.95rem;
   }
 
   .error-callout {
@@ -673,9 +687,6 @@
     flex-direction: column;
     gap: 0.45rem;
     padding: 0.8rem 0.9rem;
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-card, 12px);
-    background: var(--cui-glass);
     transition: border-color var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
@@ -717,10 +728,6 @@
     border: 1px solid var(--cui-glass-border);
     background: var(--cui-surface-1);
     color: var(--cui-primary);
-  }
-
-  .plugin-icon-box .material-icons {
-    font-size: 1.05rem;
   }
 
   .plugin-logo {
@@ -853,10 +860,6 @@
   .icon-action:disabled {
     opacity: 0.45;
     cursor: not-allowed;
-  }
-
-  .icon-action .material-icons {
-    font-size: 0.95rem;
   }
 
   .plugin-card-footer {

@@ -1,4 +1,17 @@
 <script lang="ts">
+  import {
+    CircleAlert,
+    CircleCheck,
+    FileUp,
+    FolderHeart,
+    ListChecks,
+    Network,
+    RefreshCw,
+    SlidersHorizontal,
+    Trash2,
+    TriangleAlert,
+    X,
+  } from 'lucide-svelte';
   import { onMount } from 'svelte';
   import { SvelteDate } from 'svelte/reactivity';
   import { get as getStore } from 'svelte/store';
@@ -432,9 +445,8 @@
               disabled={loadingCatalog}
               onclick={loadCatalogState}
             >
-              <span class="material-icons" class:spinning={loadingCatalog} aria-hidden="true">
-                refresh
-              </span>
+              <span class:spinning={loadingCatalog}><RefreshCw size={16} aria-hidden="true" /></span
+              >
             </button>
           </div>
         </div>
@@ -456,7 +468,7 @@
 
         {#if syncStatus?.last_error}
           <div class="tile-error-bar" role="alert" title={syncStatus.last_error}>
-            <span class="material-icons" aria-hidden="true">error_outline</span>
+            <CircleAlert size={16} aria-hidden="true" />
             <span>{singleLineText(syncStatus.last_error)}</span>
           </div>
         {/if}
@@ -465,21 +477,19 @@
           <Button
             size="sm"
             variant="ghost"
-            icon="sync"
             loading={startingSync}
             disabled={startingSync || syncStatus?.status === 'syncing'}
             onclick={triggerSyncNow}
-          >
+            ><RefreshCw size={16} aria-hidden="true" />
             {syncStatus?.status === 'syncing' ? 'Syncing…' : 'Sync Catalog'}
           </Button>
           <Button
             size="sm"
             variant="secondary"
-            icon="folder_special"
             onclick={() => {
               showFshareModal = true;
             }}
-          >
+            ><FolderHeart size={16} aria-hidden="true" />
             Manage Folders ({displayedFolderCount.toLocaleString()})
           </Button>
         </div>
@@ -523,15 +533,15 @@
             <Button
               size="sm"
               variant="ghost"
-              icon="network_check"
               loading={testingProwlarr}
               disabled={testingProwlarr || savingProwlarr}
               onclick={testProwlarr}
-            >
+              ><Network size={16} aria-hidden="true" />
               Test
             </Button>
           {/if}
-          <Button size="sm" variant="secondary" icon="tune" onclick={openProwlarrEditor}>
+          <Button size="sm" variant="secondary" onclick={openProwlarrEditor}
+            ><SlidersHorizontal size={16} aria-hidden="true" />
             Configure
           </Button>
         </div>
@@ -572,7 +582,7 @@
         showFshareModal = false;
       }}
     >
-      <span class="material-icons" aria-hidden="true">close</span>
+      <X size={18} aria-hidden="true" />
     </button>
   {/snippet}
 
@@ -594,7 +604,7 @@
 
     {#if catalogNotice && catalogNoticeKind === 'error'}
       <div class="tile-error-bar" role="alert">
-        <span class="material-icons" aria-hidden="true">warning_amber</span>
+        <TriangleAlert size={16} aria-hidden="true" />
         <span>{singleLineText(catalogNotice)}</span>
         <button
           type="button"
@@ -605,12 +615,12 @@
             catalogNoticeKind = '';
           }}
         >
-          <span class="material-icons" aria-hidden="true">close</span>
+          <X size={18} aria-hidden="true" />
         </button>
       </div>
     {:else if catalogNotice}
       <p class="catalog-feedback-ok" role="status">
-        <span class="material-icons" aria-hidden="true">check_circle</span>
+        <CircleCheck size={16} aria-hidden="true" />
         <span>{singleLineText(catalogNotice)}</span>
       </p>
     {/if}
@@ -638,7 +648,7 @@
         disabled={importingBulk}
         onclick={() => sourceFileInput?.click()}
       >
-        <span class="material-icons" aria-hidden="true">upload_file</span>
+        <FileUp size={16} aria-hidden="true" />
         <span>.txt</span>
       </button>
       <Button
@@ -688,11 +698,10 @@
       <Button
         size="sm"
         variant="secondary"
-        icon="playlist_add_check"
         loading={loadingBundled}
         disabled={loadingBundled || importingBulk}
         onclick={loadBundledFolderList}
-      >
+        ><ListChecks size={16} aria-hidden="true" />
         Load Bundled List
       </Button>
     </div>
@@ -748,7 +757,7 @@
                 disabled={deletingSourceId === source.source_id}
                 onclick={() => removeSource(source)}
               >
-                <span class="material-icons" aria-hidden="true">delete_outline</span>
+                <Trash2 size={16} aria-hidden="true" />
               </button>
             </li>
           {/each}
@@ -775,11 +784,10 @@
       <Button
         size="sm"
         variant="secondary"
-        icon="sync"
         loading={startingSync}
         disabled={startingSync || syncStatus?.status === 'syncing'}
         onclick={triggerSyncNow}
-      >
+        ><RefreshCw size={16} aria-hidden="true" />
         {syncStatus?.status === 'syncing' ? 'Syncing…' : 'Sync Catalog Now'}
       </Button>
       <Button
@@ -824,7 +832,7 @@
         showProwlarrModal = false;
       }}
     >
-      <span class="material-icons" aria-hidden="true">close</span>
+      <X size={18} aria-hidden="true" />
     </button>
   {/snippet}
 
@@ -869,12 +877,12 @@
 
     {#if prowlarrError}
       <div class="tile-error-bar" role="alert">
-        <span class="material-icons" aria-hidden="true">error_outline</span>
+        <CircleAlert size={16} aria-hidden="true" />
         <span>{singleLineText(prowlarrError)}</span>
       </div>
     {:else if prowlarrFeedback}
       <p class="catalog-feedback-ok" role="status">
-        <span class="material-icons" aria-hidden="true">check_circle</span>
+        <CircleCheck size={16} aria-hidden="true" />
         <span>{singleLineText(prowlarrFeedback)}</span>
       </p>
     {/if}
@@ -885,11 +893,10 @@
       <Button
         variant="secondary"
         size="sm"
-        icon="network_check"
         loading={testingProwlarr}
         disabled={testingProwlarr || savingProwlarr}
         onclick={testProwlarr}
-      >
+        ><Network size={16} aria-hidden="true" />
         Test
       </Button>
       <Button
@@ -968,9 +975,6 @@
     justify-content: space-between;
     gap: 0.8rem;
     padding: 0.95rem 1.05rem;
-    border-radius: var(--cui-radius-card, 12px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-2);
   }
 
   .fshare-tile {
@@ -1040,10 +1044,6 @@
   .icon-refresh-btn:hover:not(:disabled) {
     color: var(--cui-primary);
     border-color: var(--cui-primary);
-  }
-
-  .icon-refresh-btn .material-icons {
-    font-size: 0.95rem;
   }
 
   .spinning {
@@ -1139,8 +1139,7 @@
     font-size: 0.73rem;
   }
 
-  .tile-error-bar .material-icons {
-    font-size: 0.95rem;
+  .tile-error-bar :global(svg) {
     flex-shrink: 0;
   }
 
@@ -1204,10 +1203,6 @@
     font-size: 0.75rem;
   }
 
-  .catalog-feedback-ok .material-icons {
-    font-size: 0.95rem;
-  }
-
   .dismiss-notice-btn {
     display: grid;
     place-items: center;
@@ -1266,10 +1261,6 @@
   .upload-txt-btn:hover:not(:disabled) {
     color: var(--cui-primary);
     border-color: var(--cui-primary);
-  }
-
-  .upload-txt-btn .material-icons {
-    font-size: 1rem;
   }
 
   .staged-bar,

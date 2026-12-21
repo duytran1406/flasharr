@@ -1,4 +1,17 @@
 <script lang="ts">
+  import {
+    ClipboardPaste,
+    Download,
+    ExternalLink,
+    Network,
+    Plus,
+    Puzzle,
+    RefreshCw,
+    Search,
+    SlidersHorizontal,
+    Trash2,
+    X,
+  } from 'lucide-svelte';
   import { onMount } from 'svelte';
   import { Badge, Button, Modal } from '@media-set/core-ui';
   import { toasts } from '$lib/stores/toasts';
@@ -487,15 +500,15 @@
       <Button
         variant="ghost"
         size="sm"
-        icon="refresh"
         loading={refreshing}
         disabled={refreshing || busy || addons.length === 0}
         aria-label="Refresh addon manifests"
         onclick={refreshAll}
-      >
+        ><RefreshCw size={16} aria-hidden="true" />
         Test All
       </Button>
-      <Button variant="secondary" size="sm" icon="add" onclick={openAddModal}>
+      <Button variant="secondary" size="sm" onclick={openAddModal}
+        ><Plus size={16} aria-hidden="true" />
         Add Stremio Addon
       </Button>
     </div>
@@ -629,7 +642,7 @@
                 inspectedAddonId = addon.id;
               }}
             >
-              <span class="material-icons" aria-hidden="true">tune</span>
+              <SlidersHorizontal size={16} aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -644,7 +657,7 @@
       onclick={openAddModal}
     >
       <span class="add-plus-circle" aria-hidden="true">
-        <span class="material-icons">add</span>
+        <Plus size={16} aria-hidden="true" />
       </span>
       <strong>Add Stremio Addon</strong>
       <span>Torrentio · Comet · MediaFusion · Manifest URL</span>
@@ -664,7 +677,7 @@
 >
   {#snippet header()}
     <div class="modal-heading">
-      <span class="material-icons modal-lead-icon" aria-hidden="true">extension</span>
+      <span class="modal-lead-icon"><Puzzle size={18} aria-hidden="true" /></span>
       <div>
         <h3>Add Stremio Addon</h3>
         <p class="modal-sub">
@@ -682,7 +695,7 @@
         showAddModal = false;
       }}
     >
-      <span class="material-icons" aria-hidden="true">close</span>
+      <X size={18} aria-hidden="true" />
     </button>
   {/snippet}
 
@@ -720,7 +733,7 @@
               title={`Open ${preset.name} Configure page in new tab`}
               aria-label={`Configure ${preset.name} in new tab`}
             >
-              <span class="material-icons" aria-hidden="true">open_in_new</span>
+              <ExternalLink size={16} aria-hidden="true" />
             </a>
           </div>
         {/each}
@@ -762,7 +775,7 @@
                 setModalFeedback('');
               }}
             >
-              <span class="material-icons" aria-hidden="true">close</span>
+              <X size={18} aria-hidden="true" />
             </button>
           {:else}
             <button
@@ -772,7 +785,7 @@
               disabled={busy}
               onclick={pasteFromClipboard}
             >
-              <span class="material-icons" aria-hidden="true">content_paste</span>
+              <ClipboardPaste size={16} aria-hidden="true" />
               <span>Paste</span>
             </button>
           {/if}
@@ -781,10 +794,9 @@
           type="submit"
           size="sm"
           variant="secondary"
-          icon="manage_search"
           loading={busy && !preview}
           disabled={busy || !installUrl.trim()}
-        >
+          ><Search size={16} aria-hidden="true" />
           Inspect
         </Button>
       </div>
@@ -890,7 +902,7 @@
                 rel="noreferrer external"
               >
                 <span>Open {item.name} Configure Page</span>
-                <span class="material-icons" aria-hidden="true">open_in_new</span>
+                <ExternalLink size={16} aria-hidden="true" />
               </a>
             {/if}
           </div>
@@ -923,11 +935,10 @@
       <Button
         variant="primary"
         size="sm"
-        icon="download_done"
         loading={busy && Boolean(preview)}
         disabled={busy || !preview || !previewNormalizedUrl}
         onclick={installAddon}
-      >
+        ><Download size={16} aria-hidden="true" />
         Install Addon
       </Button>
     </div>
@@ -995,7 +1006,7 @@
           inspectedAddonId = null;
         }}
       >
-        <span class="material-icons" aria-hidden="true">close</span>
+        <X size={18} aria-hidden="true" />
       </button>
     {/snippet}
 
@@ -1112,14 +1123,13 @@
         <Button
           variant="danger"
           size="sm"
-          icon="delete"
           disabled={rowBusyId !== null}
           onclick={() => {
             deleteError = '';
             pendingDelete = addon;
             inspectedAddonId = null;
           }}
-        >
+          ><Trash2 size={16} aria-hidden="true" />
           Delete
         </Button>
 
@@ -1127,11 +1137,10 @@
           <Button
             variant="secondary"
             size="sm"
-            icon="network_check"
             loading={isSyncing}
             disabled={rowBusyId !== null || isSyncing}
             onclick={() => testSingleAddon(addon)}
-          >
+            ><Network size={16} aria-hidden="true" />
             Test
           </Button>
           {#if configStatus.configureUrl}
@@ -1142,7 +1151,7 @@
               rel="noreferrer external"
             >
               <span>Configure</span>
-              <span class="material-icons" aria-hidden="true">open_in_new</span>
+              <ExternalLink size={16} aria-hidden="true" />
             </a>
           {/if}
           <Button
@@ -1172,7 +1181,7 @@
   >
     {#snippet header()}
       <div class="modal-heading danger">
-        <span class="material-icons modal-lead-icon" aria-hidden="true">delete_outline</span>
+        <span class="modal-lead-icon"><Trash2 size={18} aria-hidden="true" /></span>
         <h3>Delete {addon.name}?</h3>
       </div>
       <button
@@ -1182,7 +1191,7 @@
         disabled={busy}
         onclick={() => (pendingDelete = null)}
       >
-        <span class="material-icons" aria-hidden="true">close</span>
+        <X size={18} aria-hidden="true" />
       </button>
     {/snippet}
     <div class="detail-modal-body">
@@ -1199,7 +1208,8 @@
         <Button variant="ghost" size="sm" disabled={busy} onclick={() => (pendingDelete = null)}>
           Cancel
         </Button>
-        <Button variant="danger" size="sm" icon="delete" loading={busy} onclick={deleteAddon}>
+        <Button variant="danger" size="sm" loading={busy} onclick={deleteAddon}
+          ><Trash2 size={16} aria-hidden="true" />
           Delete Addon
         </Button>
       </div>
@@ -1272,9 +1282,7 @@
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    border-radius: var(--cui-radius-card, 12px);
     border: 1px solid color-mix(in srgb, var(--cui-primary) 22%, var(--cui-glass-border));
-    background: var(--cui-surface-2);
     overflow: hidden;
     transition: border-color var(--cui-duration-fast) var(--cui-ease-standard);
   }
@@ -1515,10 +1523,6 @@
     cursor: not-allowed;
   }
 
-  .mini-icon-btn .material-icons {
-    font-size: 0.95rem;
-  }
-
   .add-addon-tile {
     display: flex;
     flex-direction: column;
@@ -1528,7 +1532,7 @@
     min-height: 146px;
     padding: 1rem;
     border: 1.5px dashed color-mix(in srgb, var(--cui-primary) 38%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-card, 12px);
+    border-radius: var(--cui-radius-md);
     background: color-mix(in srgb, var(--cui-primary) 4%, var(--cui-surface-1));
     color: var(--cui-text-primary);
     cursor: pointer;
@@ -1696,10 +1700,6 @@
     background: var(--cui-surface-1);
   }
 
-  .preset-configure .material-icons {
-    font-size: 0.9rem;
-  }
-
   .inspect-form {
     display: flex;
     flex-direction: column;
@@ -1756,10 +1756,6 @@
     color: var(--cui-text-secondary);
     font: 700 0.66rem/1 var(--cui-font-mono);
     cursor: pointer;
-  }
-
-  .inline-url-tool .material-icons {
-    font-size: 0.9rem;
   }
 
   .preview-card {
@@ -1849,11 +1845,6 @@
     font: 700 0.72rem/1 var(--cui-font-mono);
     text-decoration: none;
     align-self: flex-start;
-  }
-
-  .advisory-link .material-icons,
-  .external-config-link .material-icons {
-    font-size: 0.9rem;
   }
 
   .detail-control-bar {

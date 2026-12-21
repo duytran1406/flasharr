@@ -54,8 +54,8 @@
     <div class="two-col-grid">
       <SystemDoctorPanel />
 
-      <article class="runtime-tile" aria-labelledby="general-runtime">
-        <div class="tile-head">
+      <article class="bento-card runtime-tile" aria-labelledby="general-runtime">
+        <div class="tile-head bento-head cyan-accent">
           <div class="head-lead">
             <Activity size={16} aria-hidden="true" />
             <h3 id="general-runtime">RUNTIME &amp; ONBOARDING</h3>
@@ -197,14 +197,10 @@
   }
 
   .runtime-tile {
-    border-radius: var(--cui-radius-card);
     display: flex;
     flex-direction: column;
     justify-content: space-between;
     min-width: 0;
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-1);
-    overflow: hidden;
   }
 
   .tile-head {
@@ -215,7 +211,6 @@
     gap: 0.5rem;
     padding: 0.75rem 1rem;
     border-bottom: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-2);
   }
 
   .head-lead {

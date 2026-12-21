@@ -1,4 +1,18 @@
 <script lang="ts">
+  import {
+    Activity,
+    Check,
+    CircleCheck,
+    FolderHeart,
+    Hourglass,
+    Pencil,
+    Plus,
+    Save,
+    Tag,
+    Trash2,
+    TriangleAlert,
+    X,
+  } from 'lucide-svelte';
   /**
    * Auxiliary Embedded *arr panels for `/arr/settings`:
    * Delay Profiles, Reusable Library Tags, TMDB Movie Collections, and Engine Health & Diagnostics.
@@ -313,11 +327,13 @@
     <div class="card-halftone" aria-hidden="true"></div>
     <header class="card-header">
       <div class="card-title-row">
-        <span class="material-icons card-icon" aria-hidden="true">hourglass_top</span>
+        <span class="card-icon"><Hourglass size={18} aria-hidden="true" /></span>
         <h2 id="delay-profiles-heading">DELAY PROFILES</h2>
         <Badge variant="default" size="xs" text={String(delayProfiles.length)} />
       </div>
-      <Button variant="ghost" size="sm" icon="add" onclick={openNewDelayProfile}>ADD</Button>
+      <Button variant="ghost" size="sm" onclick={openNewDelayProfile}
+        ><Plus size={16} aria-hidden="true" /> ADD</Button
+      >
     </header>
 
     <div class="card-body">
@@ -328,7 +344,7 @@
 
       {#if delayError}
         <div class="inline-alert danger" role="alert">
-          <span class="material-icons" aria-hidden="true">warning_amber</span>
+          <TriangleAlert size={16} aria-hidden="true" />
           <span class="alert-text">{delayError}</span>
         </div>
       {/if}
@@ -382,9 +398,9 @@
               type="submit"
               variant="primary"
               size="sm"
-              icon="save"
               loading={savingDelay}
-              disabled={savingDelay}>SAVE DELAY PROFILE</Button
+              disabled={savingDelay}
+              ><Save size={16} aria-hidden="true" /> SAVE DELAY PROFILE</Button
             >
           </div>
         </form>
@@ -400,20 +416,16 @@
               <div class="delay-row-head">
                 <strong class="compact-title">{dp.name}</strong>
                 <div class="compact-actions">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    icon="edit"
-                    onclick={() => openEditDelayProfile(dp)}>Edit</Button
+                  <Button variant="ghost" size="sm" onclick={() => openEditDelayProfile(dp)}
+                    ><Pencil size={16} aria-hidden="true" /> Edit</Button
                   >
                   <Button
                     variant="danger"
                     size="sm"
-                    icon="delete_outline"
                     loading={deletingDelayId === dp.id}
                     disabled={deletingDelayId === dp.id}
                     onclick={() => void handleDeleteDelayProfile(dp)}
-                  >
+                    ><Trash2 size={16} aria-hidden="true" />
                     Delete
                   </Button>
                 </div>
@@ -433,7 +445,7 @@
     <div class="card-halftone" aria-hidden="true"></div>
     <header class="card-header">
       <div class="card-title-row">
-        <span class="material-icons card-icon" aria-hidden="true">sell</span>
+        <span class="card-icon"><Tag size={18} aria-hidden="true" /></span>
         <h2 id="tags-heading">REUSABLE LIBRARY TAGS</h2>
         <Badge variant="default" size="xs" text={String(tags.length)} />
       </div>
@@ -458,15 +470,14 @@
           type="submit"
           variant="primary"
           size="sm"
-          icon="add"
           loading={savingTag && editingTagId === null}
-          disabled={savingTag}>ADD TAG</Button
+          disabled={savingTag}><Plus size={16} aria-hidden="true" /> ADD TAG</Button
         >
       </form>
 
       {#if tagError}
         <div class="inline-alert danger" role="alert">
-          <span class="material-icons" aria-hidden="true">warning_amber</span>
+          <TriangleAlert size={16} aria-hidden="true" />
           <span class="alert-text">{tagError}</span>
         </div>
       {/if}
@@ -494,9 +505,8 @@
               type="submit"
               variant="primary"
               size="sm"
-              icon="check"
               loading={savingTag}
-              disabled={savingTag}>RENAME</Button
+              disabled={savingTag}><Check size={16} aria-hidden="true" /> RENAME</Button
             >
           </div>
         </form>
@@ -517,7 +527,7 @@
                   aria-label={`Rename tag ${tag.label}`}
                   onclick={() => startRenameTag(tag)}
                 >
-                  <span class="material-icons" aria-hidden="true">edit</span>
+                  <Pencil size={16} aria-hidden="true" />
                 </button>
               </Tooltip>
               <Tooltip text={`Delete ${tag.label}`}>
@@ -528,7 +538,7 @@
                   disabled={deletingTagId === tag.id}
                   onclick={() => void handleDeleteTag(tag)}
                 >
-                  <span class="material-icons" aria-hidden="true">close</span>
+                  <X size={18} aria-hidden="true" />
                 </button>
               </Tooltip>
             </li>
@@ -543,7 +553,7 @@
       <div class="card-halftone" aria-hidden="true"></div>
       <header class="card-header">
         <div class="card-title-row">
-          <span class="material-icons card-icon" aria-hidden="true">collections_bookmark</span>
+          <span class="card-icon"><FolderHeart size={18} aria-hidden="true" /></span>
           <h2 id="collections-heading">TMDB MOVIE COLLECTIONS</h2>
           <Badge variant="purple" size="xs" text={String(collections.length)} />
         </div>
@@ -552,7 +562,7 @@
       <div class="card-body">
         {#if collectionError}
           <div class="inline-alert danger" role="alert">
-            <span class="material-icons" aria-hidden="true">warning_amber</span>
+            <TriangleAlert size={16} aria-hidden="true" />
             <span class="alert-text">{collectionError}</span>
           </div>
         {/if}
@@ -610,8 +620,8 @@
                   {col.movie_ids.length === 1 ? 'movie' : 'movies'}
                 </span>
               </div>
-              <Button variant="ghost" size="sm" icon="edit" onclick={() => startEditCollection(col)}
-                >Edit</Button
+              <Button variant="ghost" size="sm" onclick={() => startEditCollection(col)}
+                ><Pencil size={16} aria-hidden="true" /> Edit</Button
               >
             </li>
           {/each}
@@ -624,7 +634,7 @@
     <div class="card-halftone" aria-hidden="true"></div>
     <header class="card-header">
       <div class="card-title-row">
-        <span class="material-icons card-icon" aria-hidden="true">monitor_heart</span>
+        <span class="card-icon"><Activity size={18} aria-hidden="true" /></span>
         <h2 id="engine-health-heading">ENGINE HEALTH &amp; DIAGNOSTICS</h2>
         {#if health.length === 0}
           <Badge variant="success" size="xs" text="HEALTHY" />
@@ -641,7 +651,7 @@
     <div class="card-body">
       {#if health.length === 0}
         <div class="health-ok">
-          <span class="material-icons" aria-hidden="true">check_circle</span>
+          <CircleCheck size={16} aria-hidden="true" />
           <span>
             All {mediaScope === 'movie' ? 'Radarr-Lite movie' : 'Sonarr-Lite series'} root folder and
             quality profile checks passed.
@@ -718,7 +728,7 @@
     min-width: 0;
     background: var(--cui-glass);
     border: 1px solid color-mix(in srgb, var(--cui-primary) 22%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-card, 12px);
+    border-radius: var(--cui-radius-md);
     box-shadow: var(--cui-shadow-glass);
     overflow: hidden;
   }
@@ -1000,10 +1010,6 @@
       background var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
-  .tag-icon-btn .material-icons {
-    font-size: 0.95rem;
-  }
-
   .tag-icon-btn:hover:not(:disabled) {
     color: var(--cui-primary);
     border-color: var(--cui-glass-border);
@@ -1042,9 +1048,8 @@
     overflow-wrap: anywhere;
   }
 
-  .health-ok .material-icons {
+  .health-ok :global(svg) {
     flex-shrink: 0;
-    font-size: 1.05rem;
     margin-top: 1px;
   }
 

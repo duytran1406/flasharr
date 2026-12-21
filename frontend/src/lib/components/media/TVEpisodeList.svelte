@@ -371,7 +371,7 @@
                     <div class="col-title">
                       <span class="episode-name">{episode.name}</span>
                       {#if episode.overview}
-                        <p class="episode-overview">{episode.overview}</p>
+                        <p class="episode-overview" title={episode.overview}>{episode.overview}</p>
                       {/if}
                       {#if fileInfo?.fileId ?? catalogFile?.id}
                         <div class="ep-tracks-inline">
@@ -679,10 +679,10 @@
   }
   .ep-table-head {
     display: grid;
-    grid-template-columns: 5rem minmax(0, 1fr) 7rem 7.5rem 8.75rem;
+    grid-template-columns: 4.25rem minmax(0, 1fr) 6.5rem 6rem 8.75rem;
     align-items: center;
-    gap: 0.75rem;
-    padding: 0.5rem 1rem;
+    gap: 0.5rem;
+    padding: 0.5rem 0.75rem;
     border-bottom: 1px solid var(--cui-glass-border);
     background: color-mix(in srgb, var(--cui-surface-0) 40%, var(--cui-surface-1));
     font-family: var(--cui-font-mono);
@@ -694,10 +694,10 @@
   }
   .ep-table-row {
     display: grid;
-    grid-template-columns: 5rem minmax(0, 1fr) 7rem 7.5rem 8.75rem;
+    grid-template-columns: 4.25rem minmax(0, 1fr) 6.5rem 6rem 8.75rem;
     align-items: center;
-    gap: 0.75rem;
-    padding: 0.7rem 1rem;
+    gap: 0.5rem;
+    padding: 0.375rem 0.75rem;
     border-bottom: 1px solid var(--cui-glass-border);
     transition: background var(--cui-duration-fast) var(--cui-ease-standard);
   }
@@ -738,8 +738,8 @@
     line-height: 1.45;
     color: var(--cui-text-secondary);
     display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
@@ -776,6 +776,13 @@
   .episodes-empty p {
     margin: 0;
   }
+  @media (pointer: fine) and (min-width: 769px) {
+    .ep-bookmark-btn,
+    .ep-table-row .icon-action-btn {
+      width: 32px;
+      height: 32px;
+    }
+  }
   .air-label {
     display: none;
   }
@@ -784,15 +791,15 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  @container (max-width: 48rem) {
+  @container (max-width: 38rem) {
     .ep-table-head {
       display: none;
     }
     .ep-table-row {
       grid-template-columns: auto minmax(0, 1fr) auto;
       grid-template-areas: 'code title status' 'air air actions';
-      gap: 0.5rem 0.75rem;
-      padding: 0.75rem;
+      gap: 0.25rem 0.5rem;
+      padding: 0.5rem;
     }
     .col-num {
       grid-area: code;
@@ -811,12 +818,12 @@
       grid-area: actions;
     }
     .air-label {
-      display: block;
+      display: inline;
     }
   }
-  @container (max-width:40rem) {
+  @container (max-width: 31rem) {
     .ep-table-row {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-columns: minmax(0, 1fr) minmax(0, 8.75rem);
       grid-template-areas: 'code status' 'title title' 'air actions';
     }
   }
@@ -831,9 +838,7 @@
   .icon-action-btn.danger {
     color: var(--cui-danger);
   }
-  .season-accordion :global(.subtitles-trigger) {
-    min-height: var(--cui-touch-min);
-  }
+
   @container (max-width: 22rem) {
     .season-acc-header {
       padding: 0.5rem;

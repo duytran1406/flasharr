@@ -1,4 +1,21 @@
 <script lang="ts">
+  import {
+    Bell,
+    BellRing,
+    CircleAlert,
+    CircleCheck,
+    CirclePause,
+    CirclePlay,
+    Megaphone,
+    MessagesSquare,
+    Plus,
+    Send,
+    SlidersHorizontal,
+    Trash2,
+    TriangleAlert,
+    Webhook,
+    X,
+  } from 'lucide-svelte';
   import { Badge, Button, Modal } from '@media-set/core-ui';
   import { sendAlertTest } from '$lib/api/p0';
   import type { PluginDto } from '$lib/api/generated/PluginDto';
@@ -31,25 +48,25 @@
     {
       slug: 'discord',
       name: 'Discord Webhook',
-      icon: 'forum',
+      icon: MessagesSquare,
       summary: 'Rich embeds with release score breakdowns, quality badges, and poster thumbnails.',
     },
     {
       slug: 'telegram',
       name: 'Telegram Bot',
-      icon: 'send',
+      icon: Send,
       summary: 'Instant Telegram chat messages on grab, library import, upgrade, or failure.',
     },
     {
       slug: 'ntfy',
       name: 'ntfy Push',
-      icon: 'notifications_active',
+      icon: BellRing,
       summary: 'Self-hosted or ntfy.sh mobile push alerts with priority tags.',
     },
     {
       slug: 'webhook',
       name: 'Generic JSON Webhook',
-      icon: 'webhook',
+      icon: Webhook,
       summary: 'Structured JSON POST payloads for Home Assistant, Gotify, Apprise, or n8n.',
     },
   ] as const;
@@ -61,8 +78,8 @@
   let sendingTestIds = $state<Record<string, boolean>>({});
   let testFeedback = $state<Record<string, { ok: boolean; message: string }>>({});
 
-  function channelIconFor(slug: string): string {
-    return ALERT_CHANNELS.find((c) => c.slug === slug)?.icon ?? 'campaign';
+  function channelIconFor(slug: string) {
+    return ALERT_CHANNELS.find((c) => c.slug === slug)?.icon ?? Megaphone;
   }
 
   function pickChannel(slug: string) {
@@ -109,11 +126,10 @@
     <Button
       variant="secondary"
       size="sm"
-      icon="add"
       onclick={() => {
         showChannelPicker = true;
       }}
-    >
+      ><Plus size={16} aria-hidden="true" />
       Add Notification
     </Button>
   </header>
@@ -124,6 +140,7 @@
       {@const health = statuses[inst.id]?.last_check}
       {@const feedback = testFeedback[inst.id]}
 
+      {@const ChannelIcon = channelIconFor(inst.plugin)}
       <article class="bento-card connect-tile" class:disabled={!inst.enabled}>
         <button
           type="button"
@@ -133,7 +150,7 @@
         >
           <div class="tile-top">
             <span class="channel-icon-box" aria-hidden="true">
-              <span class="material-icons">{channelIconFor(inst.plugin)}</span>
+              <ChannelIcon size={18} aria-hidden="true" />
             </span>
 
             <div class="tile-identity">
@@ -161,7 +178,7 @@
               {/each}
             {:else}
               <span class="no-triggers-pill">
-                <span class="material-icons" aria-hidden="true">warning_amber</span>
+                <TriangleAlert size={16} aria-hidden="true" />
                 <span>No events selected</span>
               </span>
             {/if}
@@ -170,9 +187,10 @@
 
         {#if feedback}
           <p class="test-feedback" class:ok={feedback.ok} class:err={!feedback.ok} role="status">
-            <span class="material-icons" aria-hidden="true">
-              {feedback.ok ? 'check_circle' : 'error_outline'}
-            </span>
+            {#if feedback.ok}<CircleCheck size={16} aria-hidden="true" />{:else}<CircleAlert
+                size={16}
+                aria-hidden="true"
+              />{/if}
             <span>{feedback.message}</span>
           </p>
         {/if}
@@ -186,9 +204,10 @@
               aria-label={`${inst.enabled ? 'Pause' : 'Enable'} ${inst.name}`}
               onclick={() => onToggleEnabled(inst)}
             >
-              <span class="material-icons" aria-hidden="true">
-                {inst.enabled ? 'pause_circle' : 'play_circle'}
-              </span>
+              {#if inst.enabled}<CirclePause size={16} aria-hidden="true" />{:else}<CirclePlay
+                  size={16}
+                  aria-hidden="true"
+                />{/if}
             </button>
             <button
               type="button"
@@ -197,7 +216,7 @@
               aria-label={`Delete ${inst.name}`}
               onclick={() => onRequestDelete(inst)}
             >
-              <span class="material-icons" aria-hidden="true">delete_outline</span>
+              <Trash2 size={16} aria-hidden="true" />
             </button>
           </div>
 
@@ -205,14 +224,14 @@
             <Button
               variant="ghost"
               size="sm"
-              icon="notifications"
               loading={Boolean(sendingTestIds[inst.id])}
               disabled={!inst.enabled || Boolean(sendingTestIds[inst.id])}
               onclick={() => void handleSendTest(inst)}
-            >
+              ><Bell size={16} aria-hidden="true" />
               Test
             </Button>
-            <Button variant="secondary" size="sm" icon="tune" onclick={() => onOpenEdit(inst)}>
+            <Button variant="secondary" size="sm" onclick={() => onOpenEdit(inst)}
+              ><SlidersHorizontal size={16} aria-hidden="true" />
               Configure
             </Button>
           </div>
@@ -230,7 +249,7 @@
       }}
     >
       <span class="add-plus-circle" aria-hidden="true">
-        <span class="material-icons">add</span>
+        <Plus size={16} aria-hidden="true" />
       </span>
       <strong>Add Notification</strong>
       <span>Discord · Telegram · ntfy · Webhook</span>
@@ -250,7 +269,7 @@
 >
   {#snippet header()}
     <div class="modal-title-wrap">
-      <span class="material-icons modal-icon" aria-hidden="true">campaign</span>
+      <span class="modal-icon"><Megaphone size={18} aria-hidden="true" /></span>
       <div>
         <h3>Add Notification Connection</h3>
         <p class="modal-sub">
@@ -267,7 +286,7 @@
         showChannelPicker = false;
       }}
     >
-      <span class="material-icons" aria-hidden="true">close</span>
+      <X size={18} aria-hidden="true" />
     </button>
   {/snippet}
 
@@ -282,7 +301,7 @@
       >
         <div class="picker-top">
           <span class="channel-icon-box" aria-hidden="true">
-            <span class="material-icons">{ch.icon}</span>
+            <ch.icon size={16} aria-hidden="true" />
           </span>
           <strong>{ch.name}</strong>
         </div>
@@ -348,9 +367,7 @@
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    border-radius: var(--cui-radius-card, 12px);
     border: 1px solid color-mix(in srgb, var(--cui-primary) 24%, var(--cui-glass-border));
-    background: var(--cui-surface-2);
     overflow: hidden;
   }
 
@@ -393,10 +410,6 @@
     display: grid;
     place-items: center;
     flex-shrink: 0;
-  }
-
-  .channel-icon-box .material-icons {
-    font-size: 1.05rem;
   }
 
   .tile-identity {
@@ -476,10 +489,6 @@
     font: 700 0.64rem/1.3 var(--cui-font-mono);
   }
 
-  .no-triggers-pill .material-icons {
-    font-size: 0.85rem;
-  }
-
   .test-feedback {
     margin: 0 0.95rem 0.55rem;
     padding: 0.35rem 0.6rem;
@@ -488,10 +497,6 @@
     align-items: center;
     gap: 0.35rem;
     font-size: 0.72rem;
-  }
-
-  .test-feedback .material-icons {
-    font-size: 0.9rem;
   }
 
   .test-feedback.ok {
@@ -545,10 +550,6 @@
     color: var(--cui-danger);
   }
 
-  .mini-btn .material-icons {
-    font-size: 1rem;
-  }
-
   .add-connect-tile {
     display: flex;
     flex-direction: column;
@@ -558,7 +559,7 @@
     min-height: 140px;
     padding: 1rem;
     border: 1.5px dashed color-mix(in srgb, var(--cui-primary) 38%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-card, 12px);
+    border-radius: var(--cui-radius-md);
     background: color-mix(in srgb, var(--cui-primary) 4%, var(--cui-surface-1));
     color: var(--cui-text-primary);
     cursor: pointer;

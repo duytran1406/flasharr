@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Captions } from 'lucide-svelte';
   import { untrack } from 'svelte';
   import {
     formatProviderName,
@@ -176,7 +177,7 @@
       onclick={handleTriggerClick}
       title="Inspect streams, auto-fetch VI/EN sidecars, or interactively search subtitles"
     >
-      <span class="material-icons trigger-icon" aria-hidden="true">subtitles</span>
+      <Captions size={16} aria-hidden="true" />
       <span class="trigger-text">{buttonLabel}</span>
     </button>
   {/if}
@@ -360,7 +361,7 @@
     font-weight: 800;
     letter-spacing: 0.08em;
     text-transform: uppercase;
-    white-space: nowrap;
+    white-space: normal;
     cursor: pointer;
     clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px);
     transition:
@@ -389,8 +390,14 @@
     transform: translateY(0) scale(0.98);
   }
 
-  .trigger-icon {
-    font-size: 14px;
-    line-height: 1;
+  .subtitles-trigger:focus-visible {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: -3px;
+  }
+  @media (pointer: coarse), (max-width: 768px) {
+    .subtitles-trigger,
+    .subtitles-trigger.compact {
+      min-height: var(--cui-touch-min);
+    }
   }
 </style>

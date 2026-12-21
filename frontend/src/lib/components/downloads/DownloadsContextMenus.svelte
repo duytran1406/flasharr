@@ -1,5 +1,17 @@
 <!-- Lucian UX/UI Prompt #038 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#038 -->
 <script lang="ts">
+  import {
+    Bug,
+    CloudDownload,
+    Copy,
+    ExternalLink,
+    Info,
+    Pause,
+    Play,
+    RefreshCw,
+    ScrollText,
+    Trash2,
+  } from 'lucide-svelte';
   import { tick } from 'svelte';
   import type { DownloadTask } from '$lib/stores/downloads.svelte';
   import {
@@ -151,21 +163,21 @@
           role="menuitem"
           class="context-item"
           onclick={() => onAction('pause', contextMenuId)}
-          ><span class="material-icons">pause</span>Pause Download</button
+          ><Pause size={16} aria-hidden="true" />Pause Download</button
         >
       {:else if contextTask.state === 'PAUSED'}
         <button
           role="menuitem"
           class="context-item"
           onclick={() => onAction('resume', contextMenuId)}
-          ><span class="material-icons">play_arrow</span>Resume Download</button
+          ><Play size={16} aria-hidden="true" />Resume Download</button
         >
       {:else if contextTask.state === 'QUEUED' || contextTask.state === 'WAITING'}
         <button
           role="menuitem"
           class="context-item"
           onclick={() => onAction('resume', contextMenuId)}
-          ><span class="material-icons">play_arrow</span>Start Now</button
+          ><Play size={16} aria-hidden="true" />Start Now</button
         >
       {/if}
       {#if contextTask.state === 'FAILED'}
@@ -173,7 +185,7 @@
           role="menuitem"
           class="context-item"
           onclick={() => onAction('retry', contextMenuId)}
-          ><span class="material-icons">refresh</span>Retry Download</button
+          ><RefreshCw size={16} aria-hidden="true" />Retry Download</button
         >
       {/if}
       {#if contextTask.state === 'COMPLETED' || contextTask.state === 'FAILED' || contextTask.state === 'PAUSED' || contextTask.state === 'CANCELLED'}
@@ -182,14 +194,14 @@
           class="context-item"
           style="color:var(--cui-secondary)"
           onclick={() => onAction('redownload', contextMenuId)}
-          ><span class="material-icons">cloud_download</span>Re-download Task</button
+          ><CloudDownload size={16} aria-hidden="true" />Re-download Task</button
         >
       {/if}
       <button role="menuitem" class="context-item" onclick={() => onOpenInfo(contextTask)}
-        ><span class="material-icons">open_in_new</span>Open Media Info</button
+        ><ExternalLink size={16} aria-hidden="true" />Open Media Info</button
       >
       <button role="menuitem" class="context-item" onclick={() => onShowTaskDetails(contextTask)}
-        ><span class="material-icons">info_outline</span>View Details</button
+        ><Info size={16} aria-hidden="true" />View Details</button
       >
       <div class="context-divider"></div>
       <button
@@ -198,14 +210,14 @@
         onclick={() => {
           onCopySafeSource(contextTask);
           onHide();
-        }}><span class="material-icons">content_copy</span> {copySourceLabel(contextTask)}</button
+        }}><Copy size={16} aria-hidden="true" /> {copySourceLabel(contextTask)}</button
       >
       {#if contextTask.error_message}
         <button
           role="menuitem"
           class="context-item"
           onclick={() => onCopyError(contextTask.error_message ?? '')}
-          ><span class="material-icons">bug_report</span>Copy Error Message</button
+          ><Bug size={16} aria-hidden="true" />Copy Error Message</button
         >
       {/if}
       <div class="context-divider"></div>
@@ -213,7 +225,7 @@
         role="menuitem"
         class="context-item danger"
         onclick={() => onShowDeleteConfirm(contextTask)}
-        ><span class="material-icons">delete</span>Delete Task</button
+        ><Trash2 size={16} aria-hidden="true" />Delete Task</button
       >
     </div>
   {/key}
@@ -238,34 +250,34 @@
         role="menuitem"
         class="context-item"
         onclick={() => onBatchAction('resume', batchContextMenu)}
-        ><span class="material-icons">play_arrow</span>Resume All</button
+        ><Play size={16} aria-hidden="true" />Resume All</button
       >
       <button
         role="menuitem"
         class="context-item"
         onclick={() => onBatchAction('pause', batchContextMenu)}
-        ><span class="material-icons">pause</span>Pause All</button
+        ><Pause size={16} aria-hidden="true" />Pause All</button
       >
       {#if batchContextMenu.failedCount > 0}
         <button
           role="menuitem"
           class="context-item"
           onclick={() => onBatchAction('retry', batchContextMenu)}
-          ><span class="material-icons">refresh</span>Retry Failed ({batchContextMenu.failedCount})</button
+          ><RefreshCw size={16} aria-hidden="true" />Retry Failed ({batchContextMenu.failedCount})</button
         >
       {/if}
       <button
         role="menuitem"
         class="context-item"
         onclick={() => onShowBatchDetails(batchContextMenu)}
-        ><span class="material-icons">info_outline</span>View Details</button
+        ><Info size={16} aria-hidden="true" />View Details</button
       >
       {#if batchContextMenu.downloads.length === 1}
         <button
           role="menuitem"
           class="context-item"
           onclick={() => onShowTaskDetails(batchContextMenu.downloads[0]!)}
-          ><span class="material-icons">receipt_long</span>View Transfer Plan</button
+          ><ScrollText size={16} aria-hidden="true" />View Transfer Plan</button
         >
       {/if}
       <button
@@ -273,14 +285,14 @@
         class="context-item"
         style="color:var(--cui-secondary)"
         onclick={() => onBatchAction('redownload', batchContextMenu)}
-        ><span class="material-icons">cloud_download</span>Re-download All Tasks</button
+        ><CloudDownload size={16} aria-hidden="true" />Re-download All Tasks</button
       >
       <div class="context-divider"></div>
       <button
         role="menuitem"
         class="context-item danger"
         onclick={() => onBatchAction('delete', batchContextMenu)}
-        ><span class="material-icons">delete</span>Delete ({batchContextMenu.totalItems})</button
+        ><Trash2 size={16} aria-hidden="true" />Delete ({batchContextMenu.totalItems})</button
       >
     </div>
   {/key}
@@ -344,15 +356,14 @@
     outline: 2px solid var(--cui-primary);
     outline-offset: -2px;
   }
-  .context-item .material-icons {
-    font-size: 18px;
+  .context-item :global(svg) {
     color: var(--cui-text-tertiary);
   }
   .context-item.danger:hover {
     background: color-mix(in srgb, var(--cui-danger) 12%, transparent);
     color: var(--cui-danger);
   }
-  .context-item.danger:hover .material-icons {
+  .context-item.danger:hover :global(svg) {
     color: var(--cui-danger);
   }
   .context-divider {

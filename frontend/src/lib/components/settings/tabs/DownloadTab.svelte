@@ -1,5 +1,17 @@
 <!-- Lucian UX/UI Prompt #433 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#433 -->
 <script lang="ts">
+  import {
+    ArrowRight,
+    Copy,
+    CornerUpRight,
+    FolderInput,
+    FolderOpen,
+    Link,
+    Network,
+    Save,
+    X,
+    Zap,
+  } from 'lucide-svelte';
   /**
    * Settings · Download Config Tab (`DownloadTab.svelte`).
    * Authentic Sonarr/Radarr Download Clients & Media Management Tile-Grid + Modal Editors.
@@ -51,14 +63,14 @@
   const PLACEMENT_MODES: readonly {
     value: LinkKind;
     label: string;
-    icon: string;
+    icon: typeof Copy;
     recommended?: boolean;
     summary: string;
   }[] = [
     {
       value: 'hardlink',
       label: 'HARDLINK',
-      icon: 'link',
+      icon: Link,
       recommended: true,
       summary:
         'Instant 0s import with zero duplicate disk usage while torrents keep seeding (requires shared Docker mount).',
@@ -66,19 +78,19 @@
     {
       value: 'move',
       label: 'MOVE',
-      icon: 'drive_file_move',
+      icon: FolderInput,
       summary: 'Moves finished HTTP downloads directly; active torrents stay seeding-safe.',
     },
     {
       value: 'copy',
       label: 'COPY',
-      icon: 'content_copy',
+      icon: Copy,
       summary: 'Full independent file copy across separate disks; uses 2× space while seeding.',
     },
     {
       value: 'symlink',
       label: 'SYMLINK',
-      icon: 'shortcut',
+      icon: CornerUpRight,
       summary: 'Symbolic pointer from library folder back to staging file.',
     },
   ];
@@ -436,13 +448,13 @@
       <!-- Tile 1: HTTP & VIP Segmented Engine -->
       <button
         type="button"
-        class="engine-tile"
+        class="bento-card engine-tile"
         aria-label="Configure HTTP & VIP Segmented Engine"
         onclick={openHttpModal}
       >
         <div class="tile-top">
           <div class="title-lead">
-            <span class="material-icons icon-cyan" aria-hidden="true">bolt</span>
+            <span class="icon-cyan"><Zap size={18} aria-hidden="true" /></span>
             <strong>HTTP &amp; VIP Segmented Engine</strong>
           </div>
           <Badge
@@ -474,13 +486,13 @@
       <!-- Tile 2: BitTorrent & Seeding Engine -->
       <button
         type="button"
-        class="engine-tile emerald"
+        class="bento-card engine-tile emerald"
         aria-label="Configure BitTorrent & Seeding Engine"
         onclick={openTorrentModal}
       >
         <div class="tile-top">
           <div class="title-lead">
-            <span class="material-icons icon-emerald" aria-hidden="true">hub</span>
+            <span class="icon-emerald"><Network size={18} aria-hidden="true" /></span>
             <strong>BitTorrent &amp; Seeding Engine</strong>
           </div>
           <Badge
@@ -523,19 +535,19 @@
       </div>
       <a href={resolve('/arr/settings')} class="cluster-link">
         <span>Multi-Root Library Folders &amp; Disk Scanner</span>
-        <span class="material-icons" aria-hidden="true">arrow_forward</span>
+        <ArrowRight size={16} aria-hidden="true" />
       </a>
     </header>
 
     <button
       type="button"
-      class="engine-tile gold"
+      class="bento-card engine-tile gold"
       aria-label="Configure Download Staging & File Placement Strategy"
       onclick={openFoldersModal}
     >
       <div class="tile-top">
         <div class="title-lead">
-          <span class="material-icons icon-gold" aria-hidden="true">folder_open</span>
+          <span class="icon-gold"><FolderOpen size={18} aria-hidden="true" /></span>
           <strong>Download Staging &amp; Placement Mode</strong>
         </div>
         <Badge variant="warning" size="xs" text={savedLinkKind.toUpperCase()} />
@@ -590,7 +602,7 @@
         disabled={savingHttp}
         onclick={closeModal}
       >
-        <span class="material-icons" aria-hidden="true">close</span>
+        <X size={18} aria-hidden="true" />
       </button>
     </div>
   {/snippet}
@@ -661,13 +673,8 @@
   {#snippet footer()}
     <div class="modal-footer-end">
       <Button variant="ghost" size="sm" disabled={savingHttp} onclick={closeModal}>Cancel</Button>
-      <Button
-        variant="primary"
-        size="sm"
-        icon="save"
-        loading={savingHttp}
-        onclick={() => void saveHttpConfig()}
-      >
+      <Button variant="primary" size="sm" loading={savingHttp} onclick={() => void saveHttpConfig()}
+        ><Save size={16} aria-hidden="true" />
         SAVE HTTP ENGINE
       </Button>
     </div>
@@ -697,7 +704,7 @@
         disabled={savingTorrent}
         onclick={closeModal}
       >
-        <span class="material-icons" aria-hidden="true">close</span>
+        <X size={18} aria-hidden="true" />
       </button>
     </div>
   {/snippet}
@@ -782,10 +789,9 @@
       <Button
         variant="primary"
         size="sm"
-        icon="save"
         loading={savingTorrent}
         onclick={() => void saveTorrentConfig()}
-      >
+        ><Save size={16} aria-hidden="true" />
         APPLY ENGINE
       </Button>
     </div>
@@ -815,7 +821,7 @@
         disabled={savingFolders}
         onclick={closeModal}
       >
-        <span class="material-icons" aria-hidden="true">close</span>
+        <X size={18} aria-hidden="true" />
       </button>
     </div>
   {/snippet}
@@ -875,7 +881,7 @@
             onkeydown={handlePlacementKeydown}
           >
             <div class="placement-top">
-              <span class="material-icons" aria-hidden="true">{mode.icon}</span>
+              <mode.icon size={16} aria-hidden="true" />
               <strong>{mode.label}</strong>
               {#if mode.recommended}
                 <Badge variant="success" size="xs" text="RECOMMENDED" />
@@ -912,10 +918,9 @@
       <Button
         variant="primary"
         size="sm"
-        icon="save"
         loading={savingFolders}
         onclick={() => void saveFoldersConfig()}
-      >
+        ><Save size={16} aria-hidden="true" />
         Save Placement Settings
       </Button>
     </div>
@@ -977,10 +982,6 @@
     text-decoration: underline;
   }
 
-  .cluster-link .material-icons {
-    font-size: 0.9rem;
-  }
-
   .two-col-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -994,9 +995,7 @@
     align-items: stretch;
     gap: 0.65rem;
     padding: 0.95rem 1.1rem;
-    border-radius: var(--cui-radius-card, 12px);
     border: 1px solid color-mix(in srgb, var(--cui-primary) 26%, var(--cui-glass-border));
-    background: var(--cui-glass);
     box-shadow: var(--cui-shadow-glass);
     color: inherit;
     text-align: start;
@@ -1253,8 +1252,7 @@
     color: var(--cui-secondary);
   }
 
-  .placement-top .material-icons {
-    font-size: 1rem;
+  .placement-top :global(svg) {
     color: var(--cui-gold);
   }
 

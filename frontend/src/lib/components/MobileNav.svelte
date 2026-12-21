@@ -5,7 +5,7 @@
   import { resolve } from '$app/paths';
 
   /**
-   * MobileNav — fixed bottom navigation bar (mobile / short landscape only).
+   * MobileNav — fixed Cyber-Dark Elite glass bottom navigation bar (mobile / short landscape only).
    * Tabs: Home, Discover, Downloads, Library, plus a "More" button that opens
    * the full navigation drawer.
    */
@@ -48,7 +48,7 @@
         : undefined}
     >
       <span class="tab-indicator" aria-hidden="true"></span>
-      <ShellIcon name={tab.icon} />
+      <span class="tab-icon" aria-hidden="true"><ShellIcon name={tab.icon} size={20} /></span>
       <span class="tab-label">{tab.label}</span>
     </a>
   {/each}
@@ -62,15 +62,14 @@
     onclick={onMore}
   >
     <span class="tab-indicator" aria-hidden="true"></span>
-    <Ellipsis size={20} aria-hidden="true" />
+    <span class="tab-icon" aria-hidden="true"><Ellipsis size={20} aria-hidden="true" /></span>
     <span class="tab-label">More</span>
   </button>
 </nav>
 
 <style>
-  /* ── Container ─────────────────────────────────────────────── */
   .mobile-bottom-nav {
-    display: none; /* hidden on desktop - shown via media query below */
+    display: none;
     position: fixed;
     bottom: 0;
     left: 0;
@@ -80,9 +79,15 @@
     height: calc(var(--cui-mobile-bottom-nav-height) + var(--cui-mobile-safe-area-bottom));
     padding-block-end: var(--cui-mobile-safe-area-bottom);
     padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
-    background: var(--cui-surface-1);
+
+    background: var(--cui-glass-heavy);
+    backdrop-filter: blur(24px) saturate(160%);
+    -webkit-backdrop-filter: blur(24px) saturate(160%);
     border-top: 1px solid var(--cui-glass-border);
+    box-shadow: var(--cui-shadow-glass);
     align-items: stretch;
+    max-width: 100vw;
+    overflow: hidden;
   }
 
   @media (max-width: 767px), (pointer: coarse) and (max-height: 500px) {
@@ -94,12 +99,17 @@
 
   .mobile-nav-tab {
     min-width: 0;
+    overflow: hidden;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: var(--cui-space-xxs);
+    gap: 4px;
     min-height: var(--cui-touch-min);
+    padding: 0 4px;
+    border: 0;
+    background: transparent;
+    font: inherit;
     color: var(--cui-text-secondary);
     text-decoration: none;
     position: relative;
@@ -108,22 +118,71 @@
   }
 
   .mobile-nav-tab:focus-visible {
+    outline: 2px solid var(--cui-primary);
     outline-offset: -2px;
+    color: var(--cui-primary);
   }
 
   .mobile-nav-tab.active {
     color: var(--cui-primary);
+    text-shadow: 0 0 8px color-mix(in srgb, var(--cui-primary) 45%, transparent);
+  }
+
+  .tab-indicator {
+    position: absolute;
+    top: 0;
+    left: 20%;
+    right: 20%;
+    height: 2px;
+    background: transparent;
+    transition:
+      background var(--cui-duration-fast) var(--cui-ease-standard),
+      box-shadow var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
   .mobile-nav-tab.active .tab-indicator {
-    position: absolute;
-    inset: 0 20% auto;
-    height: 2px;
-    background: currentColor;
+    background: var(--cui-primary);
+    box-shadow: 0 0 10px var(--cui-primary);
+  }
+
+  .tab-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    transition: transform var(--cui-duration-fast) var(--cui-ease-out);
+  }
+
+  .mobile-nav-tab.active .tab-icon {
+    transform: translateY(-1px);
   }
 
   .tab-label {
-    font: 500 var(--cui-text-xs)/1.2 var(--cui-font-body);
+    font-family: var(--cui-font-mono);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  .mobile-nav-tab.active::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -55%);
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    background: radial-gradient(
+      circle,
+      color-mix(in srgb, var(--cui-primary) 14%, transparent) 0%,
+      transparent 70%
+    );
+    pointer-events: none;
   }
 
   @media (hover: hover) {

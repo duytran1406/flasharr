@@ -155,6 +155,7 @@
             id={item.id}
             title={getTitle(item)}
             posterPath={item.poster_path}
+            backdropPath={item.backdrop_path}
             voteAverage={item.vote_average}
             releaseDate={'release_date' in item ? item.release_date : item.first_air_date}
             overview={item.overview}
@@ -180,7 +181,7 @@
                 onQuickAdd(item);
               }}
             >
-              <Plus size={18} aria-hidden="true" />
+              <Plus size={13} strokeWidth={2.5} aria-hidden="true" />
               <span>Add</span>
             </button>
           {/if}
@@ -199,18 +200,20 @@
 {/if}
 
 <style>
-  /* Grid — intrinsic container-aware poster columns */
   .discover-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(192px, 1fr));
-    gap: var(--cui-space-md);
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: var(--cui-space-lg);
     padding-bottom: var(--cui-space-xl);
   }
 
   .setup-hint,
   .empty-results {
     position: relative;
-    padding: var(--cui-space-xl) var(--cui-space-sm);
+    padding: var(--cui-space-xxl) var(--cui-space-xl);
+    background: var(--cui-glass);
+    border: 1px solid var(--cui-glass-border);
+    box-shadow: var(--cui-shadow-glass);
     overflow: hidden;
     text-align: center;
     color: var(--cui-text-secondary);
@@ -280,40 +283,47 @@
 
   .discover-card-wrap {
     position: relative;
-    container: result / inline-size;
   }
   .discover-quick-add {
     position: absolute;
-    inset: 9px 9px auto auto;
+    top: 0.55rem;
+    right: 0.55rem;
     z-index: 7;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 4px;
-    min-height: var(--cui-touch-min);
-    min-width: var(--cui-touch-min);
-    padding: 0 10px;
-    border-radius: var(--cui-radius-sm);
-    background: var(--cui-glass-heavy);
-    border: 1px solid var(--cui-glass-border-active);
+    gap: 3px;
+    min-height: 28px;
+    padding: 0 0.6rem 0 0.45rem;
+    border-radius: var(--cui-radius-full);
+    background: color-mix(in srgb, var(--cui-surface-0) 86%, var(--cui-surface-2));
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 55%, var(--cui-glass-border));
     color: var(--cui-primary);
-    font: 600 var(--cui-text-sm) var(--cui-font-body);
+    font-family: var(--cui-font-mono);
+    font-size: 0.66rem;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
     cursor: pointer;
+    box-shadow: var(--cui-shadow-glass);
+    transition:
+      background var(--cui-duration-fast) var(--cui-ease-standard),
+      color var(--cui-duration-fast) var(--cui-ease-standard),
+      transform var(--cui-duration-instant) var(--cui-ease-standard);
   }
-  @container result (width < 190px) {
-    .discover-quick-add span {
-      display: none;
-    }
-  }
-  @media (hover: hover) {
-    .discover-quick-add:hover {
-      background: var(--cui-primary);
-      color: var(--cui-surface-0);
-    }
+  .discover-quick-add:hover,
+  .discover-quick-add:focus-visible {
+    background: var(--cui-primary);
+    color: var(--cui-surface-0);
   }
   .discover-quick-add:focus-visible {
     outline: 2px solid var(--cui-primary);
     outline-offset: 2px;
+  }
+  .discover-quick-add:active {
+    transform: scale(0.96);
   }
 
   @keyframes u079-bloom-in {
@@ -525,18 +535,29 @@
     text-transform: uppercase;
   }
 
-  /* Responsive (container-driven + viewport fallback) */
-  @container discover-grid (inline-size < 520px) {
+  @media (max-width: 1280px) {
     .discover-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: var(--cui-space-sm);
+      grid-template-columns: repeat(4, minmax(0, 1fr));
     }
   }
-
-  @media (max-width: 640px) {
+  @media (max-width: 1024px) {
     .discover-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: var(--cui-space-sm);
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: var(--cui-space-md);
+    }
+  }
+  @media (max-width: 768px) {
+    .discover-grid {
+      grid-template-columns: minmax(0, 1fr);
+      --poster-ratio: 16 / 10;
+      --poster-title-size: 1.2rem;
+      max-width: 430px;
+      margin-inline: auto;
+    }
+  }
+  @media (pointer: coarse) {
+    .discover-quick-add {
+      min-height: var(--cui-touch-min);
     }
   }
 </style>

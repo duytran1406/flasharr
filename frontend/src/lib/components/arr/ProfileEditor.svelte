@@ -1,4 +1,18 @@
 <script lang="ts">
+  import {
+    Brain,
+    Check,
+    Circle,
+    CircleAlert,
+    CircleCheck,
+    Copy,
+    Layers,
+    Plus,
+    Save,
+    SlidersHorizontal,
+    Trash2,
+    X,
+  } from 'lucide-svelte';
   /**
    * Authentic Sonarr/Radarr Quality Profiles Tile Grid + Modal Editor (`ProfileEditor.svelte`).
    * Renders each Quality Profile as a clickable tile showing allowed quality rungs,
@@ -455,7 +469,7 @@
           <span>{isSelected ? 'TRaSH Sync Target' : 'Target for TRaSH'}</span>
         </button>
         <span class="edit-cue" aria-hidden="true">
-          <span class="material-icons">tune</span>
+          <SlidersHorizontal size={16} aria-hidden="true" />
         </span>
       </div>
     </div>
@@ -468,7 +482,7 @@
     aria-label={`Add ${mediaScope === 'movie' ? 'Movie' : 'TV Series'} quality profile`}
     onclick={() => openNewModal(STARTER_QUALITY_PRESETS[0]!)}
   >
-    <span class="material-icons add-plus" aria-hidden="true">add</span>
+    <span class="add-plus"><Plus size={24} aria-hidden="true" /></span>
     <strong>Add Quality Profile</strong>
     <span class="add-hint">4 HolyArrs 1-click starter presets</span>
   </button>
@@ -485,7 +499,7 @@
     <div class="modal-head-wrap">
       <div>
         <div class="modal-title-line">
-          <span class="material-icons modal-icon" aria-hidden="true">auto_awesome_motion</span>
+          <span class="modal-icon"><Layers size={18} aria-hidden="true" /></span>
           <h3>
             {editingId === 0 ? 'Add Quality Profile' : `Edit Quality Profile - ${draftName}`}
           </h3>
@@ -507,7 +521,7 @@
         disabled={saving || deleting}
         onclick={closeModal}
       >
-        <span class="material-icons" aria-hidden="true">close</span>
+        <X size={18} aria-hidden="true" />
       </button>
     </div>
   {/snippet}
@@ -540,7 +554,7 @@
     </div>
 
     <div class="verdict-preview">
-      <span class="material-icons" aria-hidden="true">psychology</span>
+      <Brain size={16} aria-hidden="true" />
       <div>
         <strong>Scoring behavior:</strong>
         <p>{liveDraftSummary}</p>
@@ -634,9 +648,12 @@
                   aria-pressed={active}
                   onclick={() => toggleRung(rung.id)}
                 >
-                  <span class="material-icons rung-check" aria-hidden="true">
-                    {active ? 'check_circle' : 'radio_button_unchecked'}
-                  </span>
+                  <span class="rung-check"
+                    >{#if active}<CircleCheck size={18} aria-hidden="true" />{:else}<Circle
+                        size={18}
+                        aria-hidden="true"
+                      />{/if}</span
+                  >
                   <span>{rung.label}</span>
                   {#if isCutoff}
                     <span class="cutoff-tag">CUTOFF</span>
@@ -664,9 +681,12 @@
               aria-pressed={active}
               onclick={() => toggleRung(rung.id)}
             >
-              <span class="material-icons rung-check" aria-hidden="true">
-                {active ? 'check_circle' : 'radio_button_unchecked'}
-              </span>
+              <span class="rung-check"
+                >{#if active}<CircleCheck size={18} aria-hidden="true" />{:else}<Circle
+                    size={18}
+                    aria-hidden="true"
+                  />{/if}</span
+              >
               <span>{rung.label}</span>
             </button>
           {/each}
@@ -768,10 +788,12 @@
           <p class="json-error" role="alert">{jsonParseError}</p>
         {/if}
         <div class="json-actions">
-          <Button variant="ghost" size="sm" icon="content_copy" onclick={copyJsonToClipboard}>
+          <Button variant="ghost" size="sm" onclick={copyJsonToClipboard}
+            ><Copy size={16} aria-hidden="true" />
             Copy JSON
           </Button>
-          <Button variant="ghost" size="sm" icon="check" onclick={applyEditedJson}>
+          <Button variant="ghost" size="sm" onclick={applyEditedJson}
+            ><Check size={16} aria-hidden="true" />
             Apply JSON
           </Button>
         </div>
@@ -780,7 +802,7 @@
 
     {#if formError}
       <div class="inline-alert" role="alert" data-testid="profile-delete-error">
-        <span class="material-icons" aria-hidden="true">error_outline</span>
+        <CircleAlert size={16} aria-hidden="true" />
         <span>{formError}</span>
       </div>
     {/if}
@@ -794,10 +816,9 @@
             <Button
               variant="danger"
               size="sm"
-              icon="delete_forever"
               loading={deleting}
               onclick={() => void handleConfirmDelete()}
-            >
+              ><Trash2 size={16} aria-hidden="true" />
               Confirm Delete
             </Button>
             <Button
@@ -812,10 +833,9 @@
             <Button
               variant="danger"
               size="sm"
-              icon="delete_outline"
               disabled={saving || deleting}
               onclick={() => (confirmingDelete = true)}
-            >
+              ><Trash2 size={16} aria-hidden="true" />
               Delete
             </Button>
           {/if}
@@ -828,11 +848,10 @@
         <Button
           variant="primary"
           size="sm"
-          icon="save"
           loading={saving}
           disabled={deleting}
           onclick={() => void submitProfile()}
-        >
+          ><Save size={16} aria-hidden="true" />
           Save
         </Button>
       </div>
@@ -854,7 +873,7 @@
     min-height: 144px;
     background: var(--cui-glass);
     border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-card, 12px);
+    border-radius: var(--cui-radius-md);
     overflow: hidden;
     transition:
       border-color var(--cui-duration-fast) var(--cui-ease-standard),
@@ -1009,10 +1028,6 @@
     display: inline-flex;
   }
 
-  .edit-cue .material-icons {
-    font-size: 0.95rem;
-  }
-
   .arr-add-tile {
     display: flex;
     flex-direction: column;
@@ -1021,7 +1036,7 @@
     gap: 4px;
     min-height: 144px;
     padding: var(--cui-space-md);
-    border-radius: var(--cui-radius-card, 12px);
+    border-radius: var(--cui-radius-md);
     border: 1px dashed color-mix(in srgb, var(--cui-primary) 34%, var(--cui-glass-border));
     background: color-mix(in srgb, var(--cui-surface-2) 55%, transparent);
     color: var(--cui-text-secondary);
@@ -1163,9 +1178,8 @@
     font-size: var(--cui-text-xs);
   }
 
-  .verdict-preview .material-icons {
+  .verdict-preview :global(svg) {
     color: var(--cui-primary);
-    font-size: 1.1rem;
   }
 
   .verdict-preview p {
@@ -1497,9 +1511,8 @@
     color: var(--cui-text-primary);
   }
 
-  .inline-alert .material-icons {
+  .inline-alert :global(svg) {
     color: var(--cui-danger);
-    font-size: 1.1rem;
   }
 
   /* Authentic Sonarr/Radarr Modal Footer: Delete on Left, Cancel + Save on Right */

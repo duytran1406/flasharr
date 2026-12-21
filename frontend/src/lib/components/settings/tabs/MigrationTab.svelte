@@ -286,6 +286,30 @@
 </script>
 
 <script lang="ts">
+  import {
+    ArrowLeftRight,
+    ArrowRight,
+    BadgeCheck,
+    ChevronDown,
+    CircleAlert,
+    Download,
+    Eye,
+    EyeOff,
+    Folder,
+    FolderHeart,
+    FolderOpen,
+    KeyRound,
+    Network,
+    Plus,
+    Radar,
+    Route,
+    Scan,
+    ScanLine,
+    SearchCheck,
+    Server,
+    X,
+  } from 'lucide-svelte';
+  import ShellIcon from '$lib/components/layout/ShellIcon.svelte';
   import { tick } from 'svelte';
   import { pluginsStore } from '$lib/stores/plugins.svelte';
   import PluginInstanceForm from '../PluginInstanceForm.svelte';
@@ -551,7 +575,7 @@
     {#if workflowFocus === 'arr'}
       <article class="bento-card migration-card" aria-labelledby="arr-migration-heading">
         <div class="bento-head cyan-accent">
-          <span class="material-icons" aria-hidden="true">sync_alt</span>
+          <ArrowLeftRight size={16} aria-hidden="true" />
           <h2 id="arr-migration-heading" tabindex="-1" bind:this={heading}>{step}</h2>
         </div>
 
@@ -577,7 +601,7 @@
             <!-- Source Kind Selector (Lucian #015 spring-sliding radio cards) -->
             <div class="field-group">
               <span class="field-label" id="arr-kind-label">
-                <span class="material-icons" aria-hidden="true">dns</span>SOURCE APPLICATION
+                <Server size={16} aria-hidden="true" />SOURCE APPLICATION
               </span>
               <MigrationSourceKindRadio
                 options={ARR_KIND_OPTIONS}
@@ -592,7 +616,7 @@
             <div class="two-col-fields">
               <label class="field-group" for="arr-migrate-url">
                 <span class="field-label">
-                  <span class="material-icons" aria-hidden="true">lan</span>Server address
+                  <Network size={16} aria-hidden="true" />Server address
                 </span>
                 <input
                   id="arr-migrate-url"
@@ -610,7 +634,7 @@
 
               <div class="field-group">
                 <label class="field-label" for="arr-migrate-apikey">
-                  <span class="material-icons" aria-hidden="true">vpn_key</span>API KEY
+                  <KeyRound size={16} aria-hidden="true" />API KEY
                 </label>
                 <div class="secret-input-wrap">
                   <input
@@ -634,9 +658,10 @@
                       revealApiKey = !revealApiKey;
                     }}
                   >
-                    <span class="material-icons" aria-hidden="true">
-                      {revealApiKey ? 'visibility_off' : 'visibility'}
-                    </span>
+                    {#if revealApiKey}<EyeOff size={16} aria-hidden="true" />{:else}<Eye
+                        size={16}
+                        aria-hidden="true"
+                      />{/if}
                   </button>
                 </div>
               </div>
@@ -669,8 +694,7 @@
             >
               <summary class="mappings-summary">
                 <span class="field-label">
-                  <span class="material-icons" aria-hidden="true">alt_route</span>CONTAINER PATH
-                  MAPPINGS
+                  <Route size={16} aria-hidden="true" />CONTAINER PATH MAPPINGS
                 </span>
                 <small>Optional remote → local mount prefix rewrites</small>
               </summary>
@@ -687,10 +711,9 @@
                     <Button
                       variant="ghost"
                       size="sm"
-                      icon="add"
                       disabled={previewing || executing}
                       onclick={() => addPathMappingRow()}
-                    >
+                      ><Plus size={16} aria-hidden="true" />
                       Add Row
                     </Button>
                   </div>
@@ -711,7 +734,7 @@
                         spellcheck="false"
                         disabled={previewing || executing}
                       />
-                      <span class="mapping-arrow material-icons" aria-hidden="true">east</span>
+                      <span class="mapping-arrow"><ArrowRight size={16} aria-hidden="true" /></span>
                       <label class="sr-only" for={`map-to-${row.id}`}>
                         Local Flasharr path {index + 1}
                       </label>
@@ -732,7 +755,7 @@
                         disabled={previewing || executing}
                         onclick={() => removePathMappingRow(row.id)}
                       >
-                        <span class="material-icons" aria-hidden="true">close</span>
+                        <X size={18} aria-hidden="true" />
                       </button>
                     </div>
                   {/each}
@@ -743,7 +766,7 @@
           <!-- Inline Error Alert -->
           {#if arrError}
             <div class="status-banner error-banner" role="alert">
-              <span class="material-icons" aria-hidden="true">error_outline</span>
+              <CircleAlert size={16} aria-hidden="true" />
               <p>{arrError}</p>
             </div>
           {/if}
@@ -803,7 +826,7 @@
                         disabled={previewing || executing}
                         onclick={() => addPathMappingRow(rootPath)}
                       >
-                        <span class="material-icons" aria-hidden="true">folder</span>
+                        <Folder size={16} aria-hidden="true" />
                         <code>{rootPath}</code>
                         <span class="chip-action">+ map</span>
                       </button>
@@ -903,18 +926,18 @@
                 >
                 <Button
                   variant="primary"
-                  icon="download_done"
                   loading={executing}
                   disabled={executing}
-                  onclick={() => void handleExecuteMigration()}>Import into Flasharr</Button
+                  onclick={() => void handleExecuteMigration()}
+                  ><Download size={16} aria-hidden="true" /> Import into Flasharr</Button
                 >
               {:else}
                 <Button
                   variant="primary"
-                  icon="network_check"
                   loading={previewing}
                   disabled={previewing}
-                  onclick={() => void handlePreviewMigration()}>Test connection and preview</Button
+                  onclick={() => void handlePreviewMigration()}
+                  ><Network size={16} aria-hidden="true" /> Test connection and preview</Button
                 >
               {/if}
             </div>
@@ -927,7 +950,7 @@
     {#if workflowFocus === 'disk'}
       <article class="bento-card migration-card" aria-labelledby="disk-adoption-heading">
         <div class="bento-head cyan-accent">
-          <span class="material-icons" aria-hidden="true">radar</span>
+          <Radar size={16} aria-hidden="true" />
           <h2 id="disk-adoption-heading">EXISTING-DISK MEDIA FOLDER ADOPTION</h2>
         </div>
 
@@ -944,7 +967,7 @@
           <!-- Scope Selector -->
           <div class="field-group">
             <span class="field-label" id="disk-scope-label">
-              <span class="material-icons" aria-hidden="true">filter_center_focus</span>SCAN SCOPE
+              <Scan size={16} aria-hidden="true" />SCAN SCOPE
             </span>
             <div
               class="segmented-grid scope-grid"
@@ -969,7 +992,10 @@
                   onkeydown={handleScanScopeKeydown}
                 >
                   <span class="scope-head">
-                    <span class="material-icons" aria-hidden="true">{option.icon}</span>
+                    {#if option.value === 'all'}<FolderOpen
+                        size={16}
+                        aria-hidden="true"
+                      />{:else}<ShellIcon name={option.icon} size={16} />{/if}
                     <b>{option.label}</b>
                   </span>
                   <span class="scope-summary">{option.summary}</span>
@@ -981,8 +1007,7 @@
           <!-- Optional Custom Folder Path Override -->
           <label class="field-group" for="disk-scan-override">
             <span class="field-label">
-              <span class="material-icons" aria-hidden="true">folder_special</span>CUSTOM FOLDER
-              PATH OVERRIDE (OPTIONAL)
+              <FolderHeart size={16} aria-hidden="true" />CUSTOM FOLDER PATH OVERRIDE (OPTIONAL)
             </span>
             <input
               id="disk-scan-override"
@@ -1004,7 +1029,7 @@
           <!-- Inline Error Alert -->
           {#if scanError}
             <div class="status-banner error-banner" role="alert">
-              <span class="material-icons" aria-hidden="true">error_outline</span>
+              <CircleAlert size={16} aria-hidden="true" />
               <p>{scanError}</p>
             </div>
           {/if}
@@ -1051,7 +1076,7 @@
               <div class="unmatched-section">
                 {#if scanResult.unmatched_files.length === 0}
                   <p class="unmatched-clean">
-                    <span class="material-icons" aria-hidden="true">verified</span>
+                    <BadgeCheck size={16} aria-hidden="true" />
                     0 unmatched files. Every candidate video file on disk resolved cleanly.
                   </p>
                 {:else}
@@ -1065,16 +1090,12 @@
                     }}
                   >
                     <span class="unmatched-toggle-label">
-                      <span class="material-icons" aria-hidden="true">troubleshoot</span>
+                      <SearchCheck size={16} aria-hidden="true" />
                       <span>Unmatched file diagnostics ({scanResult.unmatched_files.length})</span>
                     </span>
-                    <span
-                      class="material-icons chevron"
-                      class:open={unmatchedExpanded}
-                      aria-hidden="true"
+                    <span class="chevron" class:open={unmatchedExpanded}
+                      ><ChevronDown size={18} aria-hidden="true" /></span
                     >
-                      expand_more
-                    </span>
                   </button>
 
                   {#if unmatchedExpanded}
@@ -1107,12 +1128,11 @@
             <Button
               variant="primary"
               accent="var(--cui-primary)"
-              icon="document_scanner"
               width="100%"
               loading={scanningDisk}
               disabled={scanningDisk}
               onclick={() => void handleDiskScan()}
-            >
+              ><ScanLine size={16} aria-hidden="true" />
               Scan &amp; Adopt Existing Media
             </Button>
           </div>
@@ -1207,7 +1227,6 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
-    background: var(--cui-glass);
     border-color: color-mix(in srgb, var(--cui-primary) 24%, var(--cui-glass-border));
   }
 
@@ -1301,9 +1320,8 @@
     text-transform: uppercase;
   }
 
-  .field-label .material-icons {
+  .field-label :global(svg) {
     color: var(--cui-primary);
-    font-size: 0.95rem;
   }
 
   .field-hint {
@@ -1423,8 +1441,7 @@
       box-shadow var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
-  .segment-btn .material-icons {
-    font-size: 1rem;
+  .segment-btn :global(svg) {
     color: var(--cui-primary);
   }
 
@@ -1661,8 +1678,7 @@
     color: var(--cui-danger);
   }
 
-  .error-banner .material-icons {
-    font-size: 1.1rem;
+  .error-banner :global(svg) {
     color: var(--cui-danger);
   }
 
@@ -1779,8 +1795,7 @@
     background: var(--cui-surface-hover);
   }
 
-  .root-chip .material-icons {
-    font-size: 0.9rem;
+  .root-chip :global(svg) {
     color: var(--cui-primary);
   }
 
@@ -1813,10 +1828,6 @@
     font-size: 0.78rem;
   }
 
-  .unmatched-clean .material-icons {
-    font-size: 1rem;
-  }
-
   .unmatched-toggle {
     display: flex;
     align-items: center;
@@ -1843,9 +1854,8 @@
     gap: 0.4rem;
   }
 
-  .unmatched-toggle-label .material-icons {
+  .unmatched-toggle-label :global(svg) {
     color: var(--cui-gold);
-    font-size: 1rem;
   }
 
   .chevron {

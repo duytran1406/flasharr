@@ -695,19 +695,19 @@
 
   /* Scrollable Container */
   .discover-scroll-container {
-    container: discover-grid / inline-size;
     position: relative;
     z-index: 1;
     flex: 1;
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: var(--cui-space-md) var(--cui-space-lg) var(--cui-space-xxl);
+    padding: var(--cui-space-xl) calc(var(--cui-space-xl) + var(--cui-space-xs))
+      var(--cui-space-xxl);
   }
 
   @media (max-width: 768px) {
     .discover-scroll-container {
-      padding: var(--cui-space-md) var(--cui-space-sm) var(--cui-space-xl);
+      padding: var(--cui-space-md) var(--cui-space-xs) var(--cui-space-xl);
     }
   }
 </style>

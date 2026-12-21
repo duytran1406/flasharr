@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { Captions, ExternalLink, Play } from 'lucide-svelte';
   import { resolve } from '$app/paths';
   import { Button } from '@media-set/core-ui';
@@ -16,6 +17,7 @@
     libraryProgress: LibraryProgress | null;
     contentRating: string;
     tags: { id?: number; name: string }[];
+    discovery: Snippet;
     onWatchTrailer?: () => void;
     ratingSource: string;
   }
@@ -28,6 +30,7 @@
     libraryProgress,
     contentRating,
     tags,
+    discovery,
     onWatchTrailer,
     ratingSource,
   }: Props = $props();
@@ -73,7 +76,7 @@
 
 <aside class="detail-sidebar">
   {#if inLibrary && librarySeries?.id}
-    <div class="action-panel">
+    <div class="action-panel glass-panel">
       <div class="sidebar-card-title">Media</div>
       <Button
         href={resolve('/library/series/[id]', { id: String(librarySeries.id) })}
@@ -89,8 +92,10 @@
         >
       {/if}
     </div>
+  {:else if !inLibrary}
+    {@render discovery()}
   {/if}
-  <div class="stats-panel">
+  <div class="stats-panel glass-panel">
     {#if loading}
       {#each [1, 2, 3, 4] as idx (idx)}
         <div class="info-row">
@@ -242,18 +247,33 @@
     min-width: 0;
   }
   .action-panel {
+    padding: 1.25rem;
     display: flex;
     flex-direction: column;
     gap: var(--cui-space-xs);
   }
+  .action-panel::before {
+    inset: 0 auto 0 0;
+    width: 4px;
+    height: auto;
+    background: var(--cui-primary);
+    box-shadow: 0 0 15px var(--cui-primary);
+  }
+  .action-panel :global(.flasharr-btn) {
+    width: 100%;
+    min-height: var(--cui-touch-min);
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 25%, var(--cui-glass-border));
+  }
   .sidebar-card-title,
   .info-section-label {
-    font: 650 var(--cui-text-base)/1.3 var(--cui-font-heading);
-    color: var(--cui-text-primary);
+    font: 800 var(--cui-text-xs)/1.3 var(--cui-font-mono);
+    text-transform: uppercase;
+    letter-spacing: 0.13em;
+    color: var(--cui-primary);
     margin: 0;
   }
   .stats-panel {
-    border-block: 1px solid var(--cui-glass-border);
+    padding: 0.5rem 1.25rem;
   }
   .info-row {
     display: flex;

@@ -136,7 +136,7 @@
     {#if inLibrary && controller.titleId !== null}
       <div class="command-grid" role="group" aria-label="{title} operations">
         <!-- Panel 1: Search & Monitoring -->
-        <div class="cmd-panel" role="group" aria-label="Refresh and search">
+        <div class="cmd-panel glass-panel" role="group" aria-label="Refresh and search">
           <div class="cmd-panel-head">
             <h2>
               <Radar size={18} aria-hidden="true" />
@@ -204,7 +204,7 @@
         </div>
 
         <!-- Panel 2: Files & Storage -->
-        <div class="cmd-panel" role="group" aria-label="Files and rename">
+        <div class="cmd-panel glass-panel" role="group" aria-label="Files and rename">
           <div class="cmd-panel-head">
             <h2>
               <FolderOpen size={18} aria-hidden="true" />
@@ -272,7 +272,7 @@
         </div>
 
         <!-- Panel 3: Library Controls -->
-        <div class="cmd-panel" role="group" aria-label="History, edit and delete">
+        <div class="cmd-panel glass-panel" role="group" aria-label="History, edit and delete">
           <div class="cmd-panel-head">
             <h2>
               <SlidersHorizontal size={18} aria-hidden="true" />
@@ -316,7 +316,11 @@
         </div>
       </div>
     {:else}
-      <div class="discovery-grid" role="group" aria-label="{title} discovery actions">
+      <div
+        class="discovery-grid action-panel glass-panel"
+        role="group"
+        aria-label="{title} discovery actions"
+      >
         {#if canAddToLibrary}
           <button type="button" class="cmd-btn is-primary" onclick={() => (addModalOpen = true)}>
             <ListPlus size={18} aria-hidden="true" /> Add to Library
@@ -326,10 +330,11 @@
           <button
             type="button"
             class="cmd-btn"
+            aria-label="Smart Search (Interactive Search)"
             class:is-primary={!canAddToLibrary}
             onclick={() => onChooseRelease()}
           >
-            <TextSearch size={18} aria-hidden="true" /> Interactive Search
+            <TextSearch size={18} aria-hidden="true" /> Smart Search
           </button>
         {/if}
         {#if onWatchTrailer}
@@ -419,9 +424,7 @@
   .command-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 1px;
-    background: var(--cui-glass-border);
-    border-block: 1px solid var(--cui-glass-border);
+    gap: var(--cui-space-sm);
   }
   .cmd-panel {
     display: flex;
@@ -429,7 +432,6 @@
     min-width: 0;
     gap: var(--cui-space-sm);
     padding: var(--cui-space-md);
-    background: var(--cui-surface-2);
   }
   .cmd-panel-head,
   .cmd-head-badges,
@@ -446,7 +448,9 @@
   }
   h2 {
     margin: 0;
-    font: 650 var(--cui-text-base)/1.25 var(--cui-font-heading);
+    font: 800 var(--cui-text-xs)/1.25 var(--cui-font-mono);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
     color: var(--cui-text-primary);
   }
   h2 :global(svg) {
@@ -480,7 +484,15 @@
     gap: var(--cui-space-xs);
   }
   .discovery-grid {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    grid-template-columns: minmax(0, 1fr);
+    padding: 1.25rem;
+  }
+  .action-panel::before {
+    inset: 0 auto 0 0;
+    width: 4px;
+    height: auto;
+    background: var(--cui-primary);
+    box-shadow: 0 0 15px var(--cui-primary);
   }
   .is-span-2 {
     grid-column: 1 / -1;
@@ -541,6 +553,12 @@
       background: color-mix(in srgb, var(--cui-danger) 10%, transparent);
     }
   }
+  @media (max-width: 1024px) {
+    .discovery-grid {
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+      padding: 0.75rem;
+    }
+  }
   @container (max-width: 65rem) {
     .command-grid {
       grid-template-columns: minmax(0, 1fr);
@@ -566,16 +584,9 @@
     .cmd-btn {
       font-size: var(--cui-text-xs);
     }
-    .discovery-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-    .discovery-grid > :last-child:nth-child(odd) {
-      grid-column: 1/-1;
-    }
   }
   @container (max-width: 20rem) {
-    .cmd-actions,
-    .discovery-grid {
+    .cmd-actions {
       grid-template-columns: minmax(0, 1fr);
     }
   }

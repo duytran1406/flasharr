@@ -353,7 +353,7 @@
   >
     <thead>
       <tr>
-        <th style="width:28.5%;" aria-sort={getAriaSort('filename')}>
+        <th style="width:26%;" aria-sort={getAriaSort('filename')}>
           <div class="th-media-wrap">
             {#if onToggleTaskSelect}
               <button
@@ -385,7 +385,7 @@
           </div>
         </th>
         <th
-          style="width:14.5%;"
+          style="width:16%;"
           class="status-filter-th"
           aria-label="Source"
           aria-sort={getAriaSort('source')}
@@ -405,7 +405,9 @@
                 }}
               >
                 <span class="filter-label">Source</span>
-                <span class="status-badge-v2">{sourceOptionLabel(sourceFilter)}</span>
+                <span class="status-badge-v2" title={sourceOptionLabel(sourceFilter)}
+                  >{sourceOptionLabel(sourceFilter)}</span
+                >
                 <span class="dropdown-count">({sourceCount(sourceFilter)})</span>
                 <span class="dropdown-arrow" class:open={isSourceDropdownOpen}
                   ><ChevronDown size={14} aria-hidden="true" /></span
@@ -451,7 +453,7 @@
           </div>
         </th>
         <th
-          style="width:15%;"
+          style="width:16%;"
           class="status-filter-th"
           aria-label="Status"
           aria-sort={getAriaSort('status')}
@@ -471,7 +473,10 @@
                 }}
               >
                 <span class="filter-label">Status</span>
-                <span class="status-badge-v2" style={statusBadgeStyle(statusFilter)}
+                <span
+                  class="status-badge-v2"
+                  title={statusFilter === 'ALL' ? 'All' : statusFilter}
+                  style={statusBadgeStyle(statusFilter)}
                   >{statusFilter === 'ALL' ? 'All' : statusFilter}</span
                 >
                 <span class="dropdown-count">({statusCount(statusFilter)})</span>
@@ -1071,7 +1076,7 @@
   }
   .status-filter-header {
     position: relative;
-    padding: 0.45rem 0.45rem;
+    padding: 0.45rem 0.25rem;
     gap: 0.25rem;
   }
   .status-dropdown-wrapper {
@@ -1115,12 +1120,12 @@
     outline-offset: 1px;
   }
   .status-dropdown-trigger {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    text-align: start;
+    display: flex;
+    white-space: nowrap;
     align-items: center;
-    gap: 0.25rem;
-    padding: 0.3rem 0.42rem;
+    gap: 3px;
+    min-height: 28px;
+    padding: 3px 5px;
     background: var(--cui-input-bg);
     border: 1px solid var(--cui-glass-border);
     border-radius: 8px;
@@ -1146,7 +1151,8 @@
     background: var(--cui-glass-heavy);
   }
   .filter-label {
-    font-weight: 600;
+    font-size: 0.6875rem;
+    font-weight: 700;
     color: var(--cui-text-secondary);
     white-space: nowrap;
   }
@@ -1167,21 +1173,18 @@
   }
   .status-dropdown-trigger .status-badge-v2 {
     display: block;
-    grid-area: 2 / 1;
-    width: fit-content;
-    max-width: 100%;
+    min-width: 0;
+    max-width: 72px;
+    font-size: 0.625rem;
     overflow: hidden;
     text-overflow: ellipsis;
-    padding: 0;
-    border: none;
-    background: transparent;
+    padding: 1px 4px;
     letter-spacing: normal;
     text-transform: none;
     font-weight: 600;
   }
   .dropdown-count {
-    justify-self: end;
-    font-size: var(--cui-text-xs);
+    font-size: 0.6875rem;
     font-variant-numeric: tabular-nums;
     color: var(--cui-text-secondary);
     font-weight: 600;

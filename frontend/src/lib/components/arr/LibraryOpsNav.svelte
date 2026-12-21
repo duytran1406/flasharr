@@ -65,7 +65,7 @@
   );
 </script>
 
-<div class="ops-context-banner" role="region" aria-label="Library Operations context">
+<div class="ops-context-banner bento-card" role="region" aria-label="Library Operations context">
   <div class="context-lead">
     <span class="context-icon"><ShellIcon name={current.icon} /></span>
     <div class="context-copy">
@@ -113,8 +113,8 @@
     justify-content: space-between;
     flex-wrap: wrap;
     gap: var(--cui-space-xs) var(--cui-space-sm);
-    padding-block-end: var(--cui-space-md);
-    border-bottom: 1px solid var(--cui-glass-border);
+    padding: var(--cui-space-md);
+    border-inline-start: 3px solid var(--cui-primary);
   }
 
   .context-lead {

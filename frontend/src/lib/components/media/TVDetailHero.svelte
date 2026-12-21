@@ -80,7 +80,7 @@
   <div class="hero-overlay"></div>
 
   <div class="hero-content">
-    <div class="poster-container" class:skeleton={loading}>
+    <div class="poster-container glass-panel" class:skeleton={loading}>
       {#if posterSrc}
         <img
           src={posterSrc}
@@ -197,14 +197,13 @@
 
 <style>
   .detail-hero {
-    min-height: 320px;
+    min-height: 450px;
     background-size: cover;
     background-position: center;
     position: relative;
     display: flex;
     align-items: flex-end;
-    padding: 3rem 2rem 2.25rem;
-    border-bottom: 1px solid var(--cui-glass-border);
+    padding: 3rem 2rem;
   }
   .skeleton-bg {
     position: relative;
@@ -260,7 +259,7 @@
     transition: opacity var(--cui-duration-fast) var(--cui-ease-standard);
   }
   .backdrop-real.loaded {
-    opacity: 0.65;
+    opacity: 1;
   }
   .hidden-loader {
     display: none;
@@ -270,8 +269,9 @@
     inset: 0;
     background: linear-gradient(
       to bottom,
-      color-mix(in srgb, var(--cui-surface-1) 25%, transparent),
-      var(--cui-surface-1)
+      rgba(1, 2, 3, 0.35),
+      rgba(1, 2, 3, 0.85),
+      var(--cui-surface-0)
     );
   }
   .hero-content {
@@ -285,12 +285,10 @@
     margin: 0 auto;
   }
   .poster-container {
-    width: 160px;
+    width: 220px;
     aspect-ratio: 2/3;
-    border-radius: var(--cui-radius-sm);
-    overflow: hidden;
-    outline: 1px solid var(--cui-glass-border);
-    outline-offset: -1px;
+    clip-path: none;
+    box-shadow: 0 20px 50px var(--ux-shadow-strong);
     flex-shrink: 0;
     background-image: url(/images/placeholder-poster.svg);
     background-size: cover;
@@ -352,7 +350,7 @@
     overflow-wrap: anywhere;
   }
   .detail-title {
-    font: 750 clamp(2rem, 4vw, 3rem)/1.1 var(--cui-font-heading);
+    font: 800 clamp(2rem, 4vw, 3.5rem)/1.1 var(--cui-font-heading);
     margin: 0;
     overflow-wrap: anywhere;
     text-shadow: 0 2px 12px color-mix(in srgb, var(--cui-surface-0) 75%, transparent);
@@ -442,6 +440,9 @@
     color: var(--cui-text-secondary);
   }
   @media (max-width: 1024px) {
+    .detail-hero {
+      min-height: 320px;
+    }
     .hero-content {
       gap: 1.5rem;
     }

@@ -1,5 +1,6 @@
 <!-- Lucian UX/UI Prompt #433 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#433 -->
 <script lang="ts">
+  import { Network, Trash2 } from 'lucide-svelte';
   /**
    * Creates or edits one plugin instance. The fields come from the plugin's
    * schema (`GET /api/plugins`), so a new plugin needs no frontend change.
@@ -277,23 +278,16 @@
         <Button
           variant="danger"
           size="sm"
-          icon="delete"
           disabled={saving || testing}
           onclick={() => onRequestDelete(instance)}
-        >
+          ><Trash2 size={16} aria-hidden="true" />
           Delete
         </Button>
       {/if}
     </div>
     <div class="form-actions-right">
-      <Button
-        variant="secondary"
-        size="sm"
-        icon="network_check"
-        loading={testing}
-        disabled={saving}
-        onclick={test}
-      >
+      <Button variant="secondary" size="sm" loading={testing} disabled={saving} onclick={test}
+        ><Network size={16} aria-hidden="true" />
         Test
       </Button>
       <Button variant="ghost" size="sm" disabled={saving} onclick={() => (onCancel ?? onDone)()}>

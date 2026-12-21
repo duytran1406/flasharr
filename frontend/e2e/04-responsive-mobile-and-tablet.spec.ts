@@ -328,6 +328,19 @@ test.describe('04 · Responsive Mobile (390x844, 360x740), Tablet (768x1024) & L
     );
     await assertZeroHorizontalOverflow(page, '390x844 bottom-nav -> /discover');
 
+    const filterBar = page.locator('.filter-bar');
+    const filters = filterBar.getByRole('button', { name: 'Filters', exact: true });
+    const genre = filterBar.getByRole('button', { name: 'Genre', exact: true });
+    await expect(filterBar.locator('#filter-search')).toBeVisible();
+    await expect(filters).toHaveAttribute('aria-expanded', 'false');
+    await filters.click();
+    await genre.click();
+    await expect(page.locator('dialog.genre-sheet')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(genre).toBeFocused();
+    await filters.click();
+    await expect(genre).toBeHidden();
+
     await mobileBottomNav.getByRole('link', { name: 'Downloads' }).click();
     await expect(page).toHaveURL(/\/downloads$/);
     await expect(page.locator('.downloads-container')).toBeVisible();

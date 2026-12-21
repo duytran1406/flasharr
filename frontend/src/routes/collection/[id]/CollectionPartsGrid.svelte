@@ -1,5 +1,6 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
+  import { ListPlus, RefreshCw, Search, Star } from 'lucide-svelte';
   import { Badge, Button } from '@media-set/core-ui';
   import { animeFly } from '$lib/animations';
   import type { DiscoveryItemDto } from '$lib/api/generated/DiscoveryItemDto';
@@ -121,7 +122,7 @@
                 <div class="card-meta">
                   {#if item.vote_average && item.vote_average > 0}
                     <span class="meta-rating">
-                      <span class="material-icons star-icon" aria-hidden="true">star</span>
+                      <Star size={12} color="var(--cui-gold)" aria-hidden="true" />
                       {item.vote_average.toFixed(1)}
                     </span>
                   {/if}
@@ -137,21 +138,22 @@
                       onclick={(e) =>
                         onSearch(e, item.tmdb_id!, item.title, formatYear(item.release_date))}
                     >
-                      <span class="material-icons" style="font-size: 14px" aria-hidden="true"
-                        >manage_search</span
-                      >
+                      <Search size={14} aria-hidden="true" />
                       Search
                     </button>
                     {#if !isInLibrary(item)}
                       <Button
                         size="sm"
                         variant="ghost"
-                        icon={addingIds.has(item.tmdb_id) ? 'sync' : 'library_add'}
                         disabled={addingIds.has(item.tmdb_id)}
                         onclick={(e: MouseEvent) => onAdd(e, item.tmdb_id!, item.title)}
                         aria-label={`Add ${item.title} to library`}
                         title="Add to Library"
-                      ></Button>
+                        >{#if addingIds.has(item.tmdb_id)}<RefreshCw
+                            size={16}
+                            aria-hidden="true"
+                          />{:else}<ListPlus size={16} aria-hidden="true" />{/if}</Button
+                      >
                     {/if}
                   {/if}
                 </div>
@@ -355,11 +357,6 @@
     display: flex;
     align-items: center;
     gap: 3px;
-  }
-  .star-icon {
-    font-size: 0.75rem;
-    vertical-align: middle;
-    color: var(--cui-gold);
   }
   .overlay-bottom {
     max-height: 120px;

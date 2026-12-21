@@ -1,5 +1,6 @@
 <!-- Lucian UX/UI Prompt #015 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#015 -->
 <script lang="ts">
+  import ShellIcon from '$lib/components/layout/ShellIcon.svelte';
   import { onMount, tick } from 'svelte';
   import type { ArrMigrateKind } from '$lib/api/generated/ArrMigrateKind';
 
@@ -110,7 +111,7 @@
         onkeydown={(event) => handleKeydown(event, idx)}
       >
         <span class="u015-dot" aria-hidden="true"></span>
-        <span class="material-icons opt-icon" aria-hidden="true">{option.icon}</span>
+        <span class="opt-icon"><ShellIcon name={option.icon} size={18} /></span>
         <span class="u015-txt">
           <b>{option.label}</b>
           <small>DEFAULT :{option.defaultPort}</small>

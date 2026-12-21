@@ -8,7 +8,7 @@
     maxWidth?: string;
     /** Panel max-height (any CSS length) */
     maxHeight?: string;
-    /** Accent color for the modal header */
+    /** Accent color used for the header banner / border glow */
     accent?: string;
     ariaLabel?: string;
     /** Remove the default body padding */
@@ -127,6 +127,9 @@
   >
     {#if header}
       <div class="modal-header-banner">
+        <div class="banner-dot-grid" aria-hidden="true"></div>
+        <div class="banner-vignette" aria-hidden="true"></div>
+        <div class="banner-glow" aria-hidden="true"></div>
         <div class="modal-header-content">
           {@render header()}
         </div>
@@ -159,8 +162,8 @@
 
   dialog.modal-panel::backdrop {
     background: color-mix(in srgb, var(--cui-surface-0) 82%, transparent);
-    backdrop-filter: blur(6px);
-    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
     overflow: hidden;
     overscroll-behavior: contain;
     animation: modal-fade-in var(--cui-duration-fast) var(--cui-ease-standard)
@@ -197,11 +200,25 @@
           env(safe-area-inset-bottom, 0px)
       )
     );
-    background: var(--cui-surface-2);
-    border: 1px solid var(--ux-line-2);
-    border-radius: var(--cui-radius-card);
+    background: var(--cui-glass-heavy);
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
+    border: 1px solid
+      color-mix(
+        in srgb,
+        var(--modal-accent, var(--cui-primary)) 22%,
+        var(--cui-glass-border)
+      );
+    border-radius: 0;
     overflow: hidden;
-    box-shadow: var(--cui-shadow-glass);
+    box-shadow:
+      var(--cui-shadow-glass),
+      0 0 40px
+        color-mix(
+          in srgb,
+          var(--modal-accent, var(--cui-primary)) 12%,
+          transparent
+        );
     animation: modal-slide-up var(--cui-duration-base)
       var(--cui-ease-emphasized) both;
   }
@@ -209,30 +226,122 @@
   @keyframes modal-slide-up {
     from {
       opacity: 0;
-      transform: translateY(8px);
+      transform: translateY(14px) scale(0.98);
     }
     to {
       opacity: 1;
-      transform: translateY(0);
+      transform: translateY(0) scale(1);
     }
   }
 
+  /* ── Header banner ── */
   .modal-header-banner {
-    flex: none;
-    background: color-mix(
-      in srgb,
-      var(--modal-accent) 4%,
-      var(--cui-surface-2)
+    position: relative;
+    flex-shrink: 0;
+    background: linear-gradient(
+      160deg,
+      color-mix(
+          in srgb,
+          var(--modal-accent, var(--cui-primary)) 18%,
+          var(--cui-surface-3)
+        )
+        0%,
+      color-mix(
+          in srgb,
+          var(--modal-accent, var(--cui-primary)) 10%,
+          var(--cui-surface-2)
+        )
+        55%,
+      var(--cui-surface-2) 100%
     );
-    border-bottom: 1px solid var(--cui-glass-border);
+    border-bottom: 1px solid
+      color-mix(
+        in srgb,
+        var(--modal-accent, var(--cui-primary)) 18%,
+        var(--cui-glass-border)
+      );
+    overflow: hidden;
+  }
+
+  .banner-dot-grid {
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(
+      circle,
+      var(--modal-accent, var(--cui-primary)) 1px,
+      transparent 1px
+    );
+    background-size: 8px 8px;
+    pointer-events: none;
+    z-index: 0;
+    opacity: 0.04;
+    mask-image: linear-gradient(to left, black 0%, transparent 70%);
+    -webkit-mask-image: linear-gradient(to left, black 0%, transparent 70%);
+  }
+
+  .banner-vignette {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(
+      ellipse 70% 120% at 50% 0%,
+      color-mix(
+          in srgb,
+          var(--modal-accent, var(--cui-primary)) 8%,
+          transparent
+        )
+        0%,
+      transparent 70%
+    );
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  .banner-glow {
+    position: absolute;
+    top: -20px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 60%;
+    height: 60px;
+    background: var(--modal-accent, var(--cui-primary));
+    filter: blur(32px);
+    opacity: 0.12;
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  /* accent hairline along the top edge */
+  .modal-header-banner::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      var(--modal-accent, var(--cui-primary)) 25%,
+      color-mix(
+          in srgb,
+          var(--modal-accent, var(--cui-primary)) 70%,
+          var(--cui-text-primary)
+        )
+        50%,
+      var(--modal-accent, var(--cui-primary)) 75%,
+      transparent 100%
+    );
+    z-index: 3;
   }
 
   .modal-header-content {
+    position: relative;
+    z-index: 2;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: var(--cui-space-md);
-    padding: var(--cui-space-sm) var(--cui-space-lg);
+    gap: 1rem;
+    padding: 1.1rem 1.75rem 1rem;
     overflow-wrap: anywhere;
   }
 
@@ -241,7 +350,7 @@
     flex: 1;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: var(--cui-space-lg);
+    padding: 1.5rem 1.75rem;
     min-height: 0;
   }
 
@@ -250,7 +359,7 @@
   }
 
   .modal-footer {
-    padding: var(--cui-space-md) var(--cui-space-lg);
+    padding: 1rem 1.75rem 1.25rem;
     border-top: 1px solid var(--cui-glass-border);
     flex-shrink: 0;
   }
@@ -302,15 +411,15 @@
     }
 
     .modal-header-content {
-      padding: var(--cui-space-xs) var(--cui-space-md);
+      padding: 1rem 1.25rem 0.9rem;
     }
 
     .modal-body {
-      padding: var(--cui-space-md);
+      padding: 1.25rem;
     }
 
     .modal-footer {
-      padding: var(--cui-space-sm) var(--cui-space-md);
+      padding: 0.85rem 1.25rem 1rem;
     }
 
     .modal-footer :global(*) {

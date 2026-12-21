@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { FolderSync, X } from 'lucide-svelte';
   import { Button, Modal } from '@media-set/core-ui';
 
   interface Props {
@@ -40,11 +41,11 @@
 <Modal {open} onClose={onclose} maxWidth="520px" ariaLabel="Refresh one Fshare folder">
   {#snippet header()}
     <div class="title">
-      <span class="material-icons">folder_sync</span>
+      <FolderSync size={16} aria-hidden="true" />
       <div><b>REFRESH ONE FOLDER</b><small>Updates only this folder’s cached subtree.</small></div>
     </div>
     <button class="close-btn" onclick={onclose} aria-label="Close"
-      ><span class="material-icons">close</span></button
+      ><X size={18} aria-hidden="true" /></button
     >
   {/snippet}
 
@@ -83,7 +84,7 @@
     color: var(--cui-text-primary);
   }
 
-  .title > .material-icons {
+  .title > :global(svg) {
     color: var(--cui-primary);
   }
 

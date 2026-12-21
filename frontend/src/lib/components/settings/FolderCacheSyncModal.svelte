@@ -31,6 +31,7 @@
 </script>
 
 <script lang="ts">
+  import { CircleAlert, CircleCheck, RefreshCw, X } from 'lucide-svelte';
   import { Modal } from '@media-set/core-ui';
 
   interface Props {
@@ -55,7 +56,7 @@
 <Modal {open} onClose={onclose} maxWidth="520px" ariaLabel="Folder cache sync">
   {#snippet header()}
     <div class="title">
-      <span class="material-icons">sync</span>
+      <RefreshCw size={16} aria-hidden="true" />
       <div>
         <b>FOLDER CACHE</b><small
           >{PHASE_LABELS[status?.progress.phase ?? 'idle'] ?? status?.progress.phase}</small
@@ -63,7 +64,7 @@
       </div>
     </div>
     <button class="close-btn" onclick={onclose} aria-label="Close"
-      ><span class="material-icons">close</span></button
+      ><X size={18} aria-hidden="true" /></button
     >
   {/snippet}
 
@@ -83,14 +84,14 @@
       {/if}
       <p class="hint">You can close this window. Sync continues in background.</p>
     {:else if status?.progress.outcome === 'success'}
-      <span class="material-icons success">check_circle</span>
+      <span class="success"><CircleCheck size={18} aria-hidden="true" /></span>
       <p>Cache updated: {status.folder_count} folders · {status.file_count} files.</p>
       <p class="hint">
         +{status.last_diff_added} added · {status.last_diff_changed} changed · {status.last_diff_removed}
         removed
       </p>
     {:else if status?.progress.outcome === 'failed'}
-      <span class="material-icons failure">error</span>
+      <span class="failure"><CircleAlert size={18} aria-hidden="true" /></span>
       <p role="alert">Cache sync failed.</p>
     {:else}
       <p>No cache sync is running.</p>
@@ -120,7 +121,7 @@
     color: var(--cui-text-primary);
   }
 
-  .title > .material-icons {
+  .title > :global(svg) {
     color: var(--cui-primary);
   }
 

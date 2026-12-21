@@ -2,6 +2,7 @@
 <!--
   PageHeader — the single type-safe slot for the shell header.
   Replaces six routes writing innerHTML into #header-dynamic-content.
+  Flasharr Cyber-Dark Elite language: uppercase tracked headings, cyan Lucide icons, mono tab controls.
 -->
 <script lang="ts">
   import { tick } from 'svelte';
@@ -78,11 +79,11 @@
       <div class="title-group">
         {#if $pageHeader.backHref}
           <a href={resolve($pageHeader.backHref as '/')} class="back-link" aria-label="Go back">
-            <ArrowLeft size={20} aria-hidden="true" />
+            <ArrowLeft size={18} aria-hidden="true" />
           </a>
         {/if}
         <span class="title-icon" style:color={$pageHeader.accent ?? 'var(--cui-primary)'}>
-          <ShellIcon name={$pageHeader.icon} />
+          <ShellIcon name={$pageHeader.icon} size={20} />
         </span>
         <h1 class="title" title={$pageHeader.title}>{$pageHeader.title}</h1>
       </div>
@@ -140,7 +141,8 @@
               }
             }}
           >
-            <ShellIcon name={tab.icon} size={16} />{tab.label}
+            <ShellIcon name={tab.icon} size={15} />
+            <span>{tab.label}</span>
           </button>
         {/each}
       </div>
@@ -164,7 +166,9 @@
   }
 
   .title-icon {
-    display: flex;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     flex: none;
   }
 
@@ -174,9 +178,10 @@
     overflow: hidden;
     text-overflow: ellipsis;
     font-family: var(--cui-font-heading);
-    font-size: var(--cui-text-xl);
-    font-weight: 600;
-    letter-spacing: -0.02em;
+    font-size: var(--cui-text-sm);
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
     color: var(--cui-text-primary);
     white-space: nowrap;
   }
@@ -185,12 +190,15 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: var(--cui-touch-min);
-    height: var(--cui-touch-min);
-    border-radius: var(--cui-radius-control);
+    width: 32px;
+    height: 32px;
+    border-radius: var(--cui-radius-sm);
     color: var(--cui-text-secondary);
     text-decoration: none;
     flex-shrink: 0;
+    transition:
+      color var(--cui-duration-fast) var(--cui-ease-standard),
+      background var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
   .media-toggle {
@@ -198,14 +206,14 @@
     display: inline-flex;
     flex-wrap: nowrap;
     align-items: center;
-    min-height: var(--cui-touch-min);
+    height: 38px;
     gap: 2px;
     padding: 4px;
     max-width: 100%;
     overflow-x: auto;
     scrollbar-width: none;
     scroll-padding-inline: 28px;
-    background: var(--cui-surface-2);
+    background: var(--cui-input-bg);
     border: 1px solid var(--cui-glass-border);
     border-radius: var(--cui-radius-control, 8px);
   }
@@ -251,9 +259,12 @@
   .u416-th {
     position: absolute;
     inset: 4px auto 4px 0;
-    border-radius: var(--cui-radius-sm);
-    background: var(--cui-surface-active);
-    border: 1px solid var(--cui-glass-border-active);
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--cui-primary) 16%, var(--cui-surface-2));
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 42%, transparent);
+    box-shadow:
+      0 0 12px color-mix(in srgb, var(--cui-primary) 18%, transparent),
+      inset 0 1px 0 color-mix(in srgb, var(--cui-primary) 15%, transparent);
     opacity: 0;
     pointer-events: none;
   }
@@ -264,15 +275,23 @@
 
   .page-header-tab {
     position: relative;
+    z-index: 1;
     display: inline-flex;
     flex-shrink: 0;
     align-items: center;
-    gap: var(--cui-space-xs);
-    min-height: 36px;
-    padding-inline: var(--cui-space-sm);
-    border-radius: var(--cui-radius-sm);
+    gap: 0.35rem;
+    height: 30px;
+    min-height: 30px;
+    padding: 0 0.78rem;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
     color: var(--cui-text-secondary);
-    font: 600 var(--cui-text-sm)/1.3 var(--cui-font-body);
+    font-family: var(--cui-font-mono);
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
     white-space: nowrap;
     cursor: pointer;
     transition: color var(--cui-duration-fast) var(--cui-ease-standard);
@@ -280,20 +299,26 @@
 
   .page-header-tab.active {
     color: var(--cui-primary);
+    text-shadow: 0 0 8px color-mix(in srgb, var(--cui-primary) 45%, transparent);
   }
 
   .media-toggle:not(.thumb-ready) .page-header-tab.active {
-    background: var(--cui-surface-active);
+    background: color-mix(in srgb, var(--cui-primary) 16%, var(--cui-surface-2));
+    border-color: color-mix(in srgb, var(--cui-primary) 42%, transparent);
   }
 
   .page-header-tab:focus-visible {
+    outline: 2px solid var(--cui-primary);
     outline-offset: -2px;
   }
 
   @media (hover: hover) {
-    .page-header-tab:hover:not(.active),
     .back-link:hover {
+      color: var(--cui-primary);
       background: var(--cui-surface-hover);
+    }
+
+    .page-header-tab:hover:not(.active) {
       color: var(--cui-text-primary);
     }
 
@@ -303,8 +328,14 @@
   }
 
   @media (pointer: coarse) {
+    .media-toggle {
+      height: auto;
+      min-height: var(--cui-touch-min);
+    }
+
     .page-header-tab {
       min-height: var(--cui-touch-min);
+      height: auto;
     }
   }
 </style>

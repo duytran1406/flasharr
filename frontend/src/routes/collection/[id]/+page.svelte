@@ -335,7 +335,7 @@
 
       <div class="hero-inner">
         {#if collection?.poster_path}
-          <div class="hero-poster">
+          <div class="hero-poster glass-panel">
             <img src={getPosterUrl(collection.poster_path, 'w342')} alt="" decoding="async" />
           </div>
         {/if}
@@ -360,151 +360,171 @@
                 {/if}
                 {#if stats.totalVotes > 0}<span>{stats.totalVotes.toLocaleString()} votes</span
                   >{/if}
-                <span>TMDB #{collectionId}</span>
-              </div>
-            {/if}
-            {#if collection?.overview}
-              <p class="hero-overview">{collection.overview}</p>
-            {/if}
-            {#if stats}
-              <div class="completion">
-                <div class="collection-meta">
-                  <span class="owned"
-                    ><HardDrive size={16} aria-hidden="true" />{stats.onDisk}/{stats.total} on disk</span
-                  >
-                  <span
-                    ><Library size={16} aria-hidden="true" />{stats.inLib}/{stats.total} in library</span
-                  >
-                  <strong>{stats.pct}%</strong>
-                </div>
-                <progress
-                  aria-label="Collection completion on disk"
-                  max={stats.total}
-                  value={stats.onDisk}>{stats.pct}%</progress
-                >
+                <span>{stats.total} {stats.total === 1 ? 'movie' : 'movies'}</span>
               </div>
             {/if}
           {/if}
         </div>
       </div>
     </header>
-    <section class="collection-body" aria-labelledby="movies-heading" aria-busy={loading}>
-      <div class="section-header">
-        <h2 id="movies-heading">
-          Movies{#if stats}
-            ({stats.total}){/if}
-        </h2>
-        {#if stats}<span>Release order</span>{/if}
-      </div>
-      {#if !loading && sortedParts.length === 0}
-        <p>No movies are listed in this collection yet.</p>
-      {/if}
-      <div class="movies-grid">
-        {#if loading}
-          {#each [1, 2, 3, 4, 5, 6] as idx (idx)}
-            <div class="movie-card-skeleton">
-              <div class="skeleton skeleton-poster"></div>
-              <div class="skeleton-footer">
-                <div class="skeleton skeleton-line"></div>
-                <div class="skeleton skeleton-line short"></div>
-              </div>
-            </div>
-          {/each}
-        {:else}
-          {#each sortedParts as movie (movie.id)}
-            {@const status = partStatus(movie)}
-            {@const year = getYear(movie.release_date)}
-            {@const inLib = isInLibrary(movie.id)}
-            <article class="movie-card">
-              <a
-                href={resolve('/movie/[id]', { id: String(movie.id) })}
-                class="poster-link"
-                aria-label={`Open ${movie.title} · ${status.label}`}
-              >
-                <img
-                  src={movie.poster_path
-                    ? getPosterUrl(movie.poster_path, 'w342')
-                    : '/images/placeholder-poster.svg'}
-                  alt=""
-                  loading="lazy"
-                  decoding="async"
-                />
-                <div class="poster-top-row">
-                  <span class="status-chip" data-status={status.kind}
-                    >{#if status.kind === 'owned'}<Check
-                        size={14}
-                        aria-hidden="true"
-                      />{/if}{status.label}</span
+    <div class="collection-grid-container">
+      <div class="main-column">
+        <section class="overview-section glass-panel">
+          <h2>Overview</h2>
+          {#if loading}
+            <div class="skeleton skeleton-meta"></div>
+          {:else}
+            <p class="overview-text">{collection?.overview || 'No overview available.'}</p>
+          {/if}
+        </section>
+        <section class="collection-body" aria-labelledby="movies-heading" aria-busy={loading}>
+          <div class="section-header">
+            <h2 id="movies-heading">
+              Asset Sequence{#if stats}
+                ({stats.total}){/if}
+            </h2>
+            {#if stats}<span>Release order</span>{/if}
+          </div>
+          {#if !loading && sortedParts.length === 0}
+            <p>No movies are listed in this collection yet.</p>
+          {/if}
+          <div class="movies-grid">
+            {#if loading}
+              {#each [1, 2, 3, 4, 5, 6] as idx (idx)}
+                <div class="skeleton skeleton-poster"></div>
+              {/each}
+            {:else}
+              {#each sortedParts as movie (movie.id)}
+                {@const status = partStatus(movie)}
+                {@const year = getYear(movie.release_date)}
+                {@const inLib = isInLibrary(movie.id)}
+                <article class="movie-card col-card" data-status={status.kind}>
+                  <a
+                    href={resolve('/movie/[id]', { id: String(movie.id) })}
+                    class="poster-link"
+                    title={`${movie.title} · ${status.label}`}
+                    aria-label={`Open ${movie.title} · ${status.label}`}
                   >
-                </div>
-              </a>
-
-              <div class="card-footer">
-                <div class="card-info">
-                  <h3 class="card-title">
-                    <a href={resolve('/movie/[id]', { id: String(movie.id) })}>{movie.title}</a>
-                  </h3>
-                  <div class="card-meta">
-                    {#if movie.vote_average > 0}
-                      <span class="meta-rating">
-                        <Star size={14} fill="currentColor" aria-hidden="true" />
-                        {movie.vote_average.toFixed(1)}
-                      </span>
-                    {:else}
-                      <span class="meta-muted">Unrated</span>
-                    {/if}
-                    {#if year}
-                      <span class="meta-dot" aria-hidden="true">·</span>
-                      <span>{year}</span>
-                    {/if}
-                  </div>
-                </div>
-
-                <div class="card-actions">
-                  <button
-                    type="button"
-                    class="card-btn is-search"
-                    aria-label={`Search for ${movie.title}`}
-                    onclick={(e) => handleSearchClick(e, movie)}
-                  >
-                    <Search size={16} aria-hidden="true" />
-                    <span>Search</span>
-                  </button>
-                  {#if !inLib}
+                    <img
+                      src={movie.poster_path
+                        ? getPosterUrl(movie.poster_path, 'w342')
+                        : '/images/placeholder-poster.svg'}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                    />
+                    <span class="library-status-bar" aria-hidden="true"></span>
+                    {#if year}<span class="year-badge">{year}</span>{/if}
+                    <div class="card-overlay">
+                      <h3 class="card-title">{movie.title}</h3>
+                      <div class="card-meta">
+                        {#if movie.vote_average > 0}
+                          <span class="meta-rating"
+                            ><Star size={12} fill="currentColor" aria-hidden="true" />
+                            {movie.vote_average.toFixed(1)}</span
+                          >
+                        {:else}
+                          <span>Unrated</span>
+                        {/if}
+                        <span class="status-chip"
+                          >{#if status.kind === 'owned'}<Check
+                              size={12}
+                              aria-hidden="true"
+                            />{/if}{status.label}</span
+                        >
+                      </div>
+                    </div>
+                  </a>
+                  <div class="card-actions">
                     <button
                       type="button"
-                      class="card-btn is-icon"
-                      disabled={addingIds.includes(movie.id)}
-                      onclick={(e) => handleAddClick(e, movie)}
-                      aria-busy={addingIds.includes(movie.id)}
-                      aria-label={addingIds.includes(movie.id)
-                        ? `Adding ${movie.title} to library`
-                        : `Add ${movie.title} to library`}
-                      title="Add to library"
+                      class="card-btn is-search"
+                      aria-label={`Search for ${movie.title}`}
+                      onclick={(e) => handleSearchClick(e, movie)}
                     >
-                      {#if addingIds.includes(movie.id)}
-                        <RefreshCw size={18} aria-hidden="true" />
-                      {:else}
-                        <ListPlus size={18} aria-hidden="true" />
-                      {/if}
+                      <Search size={16} aria-hidden="true" />
+                      <span>Search</span>
                     </button>
-                  {/if}
-                </div>
-              </div>
-            </article>
-          {/each}
-        {/if}
+                    {#if !inLib}
+                      <button
+                        type="button"
+                        class="card-btn is-icon"
+                        disabled={addingIds.includes(movie.id)}
+                        onclick={(e) => handleAddClick(e, movie)}
+                        aria-busy={addingIds.includes(movie.id)}
+                        aria-label={addingIds.includes(movie.id)
+                          ? `Adding ${movie.title} to library`
+                          : `Add ${movie.title} to library`}
+                        title="Add to library"
+                      >
+                        {#if addingIds.includes(movie.id)}
+                          <RefreshCw size={18} aria-hidden="true" />
+                        {:else}
+                          <ListPlus size={18} aria-hidden="true" />
+                        {/if}
+                      </button>
+                    {/if}
+                  </div>
+                </article>
+              {/each}
+            {/if}
+          </div>
+        </section>
       </div>
-    </section>
+      <aside class="sidebar-column" aria-label="Collection details">
+        <section class="telemetry-panel glass-panel">
+          <h2>Collection Status</h2>
+          {#if stats}
+            <div class="completion">
+              <strong>{stats.pct}%</strong> on disk
+              <progress
+                aria-label="Collection completion on disk"
+                max={stats.total}
+                value={stats.onDisk}>{stats.pct}%</progress
+              >
+            </div>
+            <dl>
+              <div>
+                <dt><HardDrive size={16} aria-hidden="true" /> On Disk</dt>
+                <dd>{stats.onDisk} / {stats.total}</dd>
+              </div>
+              <div>
+                <dt><Library size={16} aria-hidden="true" /> In Library</dt>
+                <dd>{stats.inLib} / {stats.total}</dd>
+              </div>
+              <div>
+                <dt>Release span</dt>
+                <dd>{stats.yearSpan}</dd>
+              </div>
+              <div>
+                <dt>Avg rating</dt>
+                <dd>{stats.avgScore > 0 ? `${stats.avgScore.toFixed(1)} / 10` : 'Unrated'}</dd>
+              </div>
+              <div>
+                <dt>TMDB ID</dt>
+                <dd>#{collectionId}</dd>
+              </div>
+            </dl>
+          {:else if loading}
+            <div class="skeleton skeleton-meta"></div>
+          {:else}
+            <p>No movies listed.</p>
+          {/if}
+        </section>
+      </aside>
+    </div>
   {/if}
 </div>
 
 <style>
   .collection-view {
+    --gutter: 4rem;
     flex: none;
     width: 100%;
+    max-width: 1440px;
+    margin-inline: auto;
     min-height: 100%;
-    background: var(--cui-surface-1);
+    background: var(--cui-surface-0);
     color: var(--cui-text-primary);
     padding-bottom: max(4rem, env(safe-area-inset-bottom));
   }
@@ -518,12 +538,11 @@
   /* Hero */
   .collection-hero {
     position: relative;
-    min-height: 320px;
+    min-height: 500px;
     display: flex;
     align-items: flex-end;
     overflow: hidden;
     background: var(--cui-surface-0);
-    border-bottom: 1px solid var(--cui-glass-border);
   }
 
   .hero-backdrop {
@@ -536,7 +555,7 @@
   }
 
   .hero-backdrop.loaded {
-    opacity: 0.48;
+    opacity: 1;
   }
 
   .hidden-loader {
@@ -548,9 +567,9 @@
     inset: 0;
     background: linear-gradient(
       to bottom,
-      color-mix(in srgb, var(--cui-surface-1) 25%, transparent) 0%,
-      color-mix(in srgb, var(--cui-surface-1) 80%, transparent) 68%,
-      var(--cui-surface-1) 100%
+      rgba(1, 2, 3, 0.35),
+      rgba(1, 2, 3, 0.85),
+      var(--cui-surface-0)
     );
     z-index: 1;
   }
@@ -559,23 +578,18 @@
     position: relative;
     z-index: 2;
     width: 100%;
-    max-width: 1400px;
-    margin: 0 auto;
-    padding: 2.5rem clamp(1rem, 3vw, 2rem) 2rem;
+    padding: 3rem var(--gutter) 4rem;
     display: flex;
     align-items: flex-end;
     gap: 1.75rem;
   }
 
   .hero-poster {
-    width: 150px;
+    width: 180px;
     aspect-ratio: 2 / 3;
-    border-radius: var(--cui-radius-sm);
-    overflow: hidden;
     flex-shrink: 0;
-    background: var(--cui-surface-2);
-    outline: 1px solid var(--cui-glass-border);
-    outline-offset: -1px;
+    clip-path: none;
+    box-shadow: 0 20px 50px var(--ux-shadow-strong);
   }
 
   .hero-poster img {
@@ -596,15 +610,16 @@
   .collection-title {
     font-family: var(--cui-font-heading);
     margin: 0;
-    font-size: clamp(1.65rem, 3.6vw, 2.75rem);
-    font-weight: 800;
+    font-size: clamp(1.4rem, 4.5vw, 3rem);
+    font-weight: 900;
+    text-transform: uppercase;
     line-height: 1.1;
     letter-spacing: -0.02em;
     color: var(--cui-text-primary);
     overflow-wrap: anywhere;
   }
 
-  .hero-overview {
+  .overview-text {
     overflow-wrap: anywhere;
     margin: 0;
     font-size: 0.95rem;
@@ -628,210 +643,205 @@
   .collection-meta span {
     gap: 0.375rem;
   }
-  .collection-meta .owned,
+  .collection-grid-container {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 340px;
+    position: relative;
+    z-index: 3;
+    gap: 2rem;
+    margin-top: -2rem;
+    padding-inline: var(--gutter);
+  }
+  .main-column,
+  .sidebar-column {
+    min-width: 0;
+  }
+  .overview-section,
+  .telemetry-panel {
+    padding: clamp(1rem, 2vw, 1.5rem);
+  }
+  .collection-body {
+    container-type: inline-size;
+    margin-top: 2rem;
+  }
+  .section-header,
+  .glass-panel h2 {
+    margin-bottom: 1rem;
+  }
+  .section-header {
+    justify-content: space-between;
+  }
+  h2 {
+    margin: 0;
+    font: 800 var(--cui-text-xs)/1.4 var(--cui-font-mono);
+    text-transform: uppercase;
+    letter-spacing: 0.13em;
+    color: var(--cui-primary);
+  }
+  .completion,
+  dt {
+    color: var(--cui-text-secondary);
+    font-size: var(--cui-text-sm);
+  }
   .completion strong {
+    font: 800 var(--cui-text-xl)/1.2 var(--cui-font-mono);
     color: var(--cui-secondary);
-  }
-  .completion {
-    width: min(100%, 32rem);
-    margin-top: 0.5rem;
-  }
-  .completion strong {
-    margin-inline-start: auto;
   }
   progress {
     display: block;
     width: 100%;
     margin-top: var(--cui-space-xs);
-    height: 0.375rem;
+    height: 0.5rem;
     accent-color: var(--cui-secondary);
   }
-  .collection-body {
-    width: 100%;
-    max-width: 1400px;
-    margin: 0 auto;
-    padding: 1.5rem clamp(1rem, 3vw, 2rem) 0;
-    container-type: inline-size;
+  dl {
+    margin: 1rem 0 0;
   }
-  .section-header {
-    margin-bottom: var(--cui-space-md);
-    align-items: baseline;
+  dl div,
+  dt {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
   }
-  h2 {
+  dl div {
+    justify-content: space-between;
+    padding: 0.75rem 0;
+    border-top: 1px solid var(--cui-glass-border);
+  }
+  dd {
     margin: 0;
-    font: 650 var(--cui-text-xl)/1.3 var(--cui-font-heading);
-    color: var(--cui-text-primary);
+    font: 700 var(--cui-text-sm)/1.3 var(--cui-font-mono);
+    text-align: end;
+    overflow-wrap: anywhere;
   }
   .movies-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 11.5rem), 1fr));
-    gap: 1.5rem var(--cui-space-md);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1rem;
   }
-  .movie-card {
-    display: flex;
-    flex-direction: column;
+  .col-card {
+    --status: var(--cui-text-secondary);
+    --action-height: 32px;
+    container-type: inline-size;
+    position: relative;
     min-width: 0;
+    aspect-ratio: 2 / 3;
+    overflow: hidden;
+    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-surface-2);
+  }
+  .col-card[data-status='owned'] {
+    --status: var(--cui-secondary);
+  }
+  .col-card[data-status='downloading'] {
+    --status: var(--cui-primary);
+  }
+  .col-card[data-status='missing'] {
+    --status: var(--cui-gold);
+  }
+  .col-card[data-status='failed'] {
+    --status: var(--cui-danger);
   }
   .poster-link {
-    position: relative;
     display: block;
-    aspect-ratio: 2 / 3;
-    width: 100%;
-    overflow: hidden;
-    background: var(--cui-surface-2);
-    border-radius: var(--cui-radius-sm);
-    outline: 1px solid var(--cui-glass-border);
-    outline-offset: -1px;
+    height: 100%;
+    color: var(--cui-text-primary);
+    text-decoration: none;
   }
-
   .poster-link:focus-visible {
     outline: 2px solid var(--cui-primary);
-    outline-offset: -2px;
+    outline-offset: -3px;
   }
-
   .poster-link img {
+    display: block;
     width: 100%;
     height: 100%;
     object-fit: cover;
-    display: block;
     transition: transform 300ms var(--cui-ease-standard);
   }
-
+  .col-card:focus-within {
+    border-color: var(--cui-primary);
+  }
   @media (hover: hover) {
-    .movie-card:hover .poster-link img {
+    .col-card:hover {
+      border-color: var(--cui-primary);
+    }
+    .col-card:hover img {
       transform: scale(1.03);
     }
   }
-
-  .poster-top-row {
+  .library-status-bar {
     position: absolute;
-    inset-block-start: 0.55rem;
-    inset-inline: 0.55rem;
-    z-index: 2;
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: 0.35rem;
-    pointer-events: none;
+    inset: 0 0 auto;
+    height: 3px;
+    background: var(--status);
+    box-shadow: 0 0 8px var(--status);
   }
-
-  .status-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.25rem;
-    overflow-wrap: anywhere;
-    padding: 0.2rem 0.45rem;
-    border-radius: var(--cui-radius-sm, 6px);
-    background: color-mix(in srgb, var(--cui-surface-0) 86%, transparent);
-    border: 1px solid var(--cui-glass-border);
-    font-family: var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
-    font-size: var(--cui-text-xs);
-    font-weight: 700;
-    line-height: 1.2;
-    color: var(--cui-text-secondary);
+  .year-badge {
+    position: absolute;
+    inset-block-start: 0.625rem;
+    inset-inline-end: 0.5rem;
+    background: var(--cui-glass-heavy);
+    padding: 0.15rem 0.4rem;
+    font: 700 var(--cui-text-xs)/1.4 var(--cui-font-mono);
   }
-
-  .status-chip[data-status='owned'] {
-    color: var(--cui-secondary);
-    border-color: color-mix(in srgb, var(--cui-secondary) 45%, transparent);
+  .card-overlay {
+    position: absolute;
+    inset: auto 0 0;
+    background: linear-gradient(
+      transparent,
+      color-mix(in srgb, var(--cui-surface-0) 86%, transparent) 33%,
+      var(--cui-surface-0) 100%
+    );
+    padding: 3rem 0.625rem calc(var(--action-height) + 1rem);
   }
-  .status-chip[data-status='downloading'] {
-    color: var(--cui-primary);
-    border-color: color-mix(in srgb, var(--cui-primary) 45%, transparent);
-  }
-  .status-chip[data-status='missing'] {
-    color: var(--cui-gold);
-    border-color: color-mix(in srgb, var(--cui-gold) 45%, transparent);
-  }
-  .status-chip[data-status='failed'] {
-    color: var(--cui-danger);
-    border-color: color-mix(in srgb, var(--cui-danger) 45%, transparent);
-  }
-
-  .card-footer {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    gap: 0.75rem;
-    padding: 0.625rem 0 0;
-    min-width: 0;
-  }
-
-  .card-info {
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 0.3rem;
-  }
-
   .card-title {
     margin: 0;
     font-size: 0.9rem;
     font-weight: 700;
-    line-height: 1.3;
-    color: var(--cui-text-primary);
+    line-height: 1.25;
     overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
   }
-
-  .card-title a {
-    color: inherit;
-    text-decoration: none;
-  }
-
-  .card-title a:focus-visible {
-    outline: 2px solid var(--cui-primary);
-    outline-offset: 2px;
-    border-radius: 3px;
-  }
-
-  @media (hover: hover) {
-    .card-title a:hover {
-      color: var(--cui-primary);
-    }
-  }
-
-  .card-meta {
-    flex-wrap: wrap;
+  .card-meta,
+  .status-chip,
+  .meta-rating {
     display: flex;
     align-items: center;
-    gap: 0.35rem;
-    font-family: var(--cui-font-mono);
+    gap: 0.2rem;
     font-variant-numeric: tabular-nums;
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-secondary);
   }
-
+  .card-meta {
+    margin-top: 0.25rem;
+    justify-content: space-between;
+    gap: 0.375rem;
+    font-size: var(--cui-text-xs);
+  }
   .meta-rating :global(svg) {
     color: var(--cui-gold);
   }
-  .meta-rating {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.2rem;
-    color: var(--cui-text-primary);
-    font-weight: 600;
+  .status-chip {
+    color: var(--status);
+    text-align: end;
+    overflow-wrap: anywhere;
+    line-height: 1.15;
   }
-
-  .meta-muted,
-  .meta-dot {
-    color: var(--cui-text-secondary);
-  }
-
   .card-actions {
+    position: absolute;
+    inset: auto 0.5rem 0.5rem;
     display: flex;
-    align-items: center;
-    gap: 0.45rem;
+    gap: 0.375rem;
   }
-
   .card-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 0.35rem;
-    min-height: var(--cui-touch-min);
-    border-radius: var(--cui-radius-control, 8px);
+    min-height: var(--action-height);
     border: 1px solid var(--cui-glass-border);
     background: var(--cui-surface-2);
     color: var(--cui-text-primary);
@@ -854,7 +864,7 @@
   }
 
   .card-btn.is-icon {
-    width: var(--cui-touch-min);
+    width: var(--action-height);
     padding: 0;
     flex-shrink: 0;
     color: var(--cui-text-secondary);
@@ -899,34 +909,9 @@
     height: 1.1rem;
   }
 
-  .movie-card-skeleton {
-    border-radius: var(--cui-radius-sm);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-2);
-    overflow: hidden;
-  }
-
   .skeleton-poster {
     aspect-ratio: 2 / 3;
-    border-radius: 0;
   }
-
-  .skeleton-footer {
-    padding: 0.625rem 0 0;
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-  }
-
-  .skeleton-line {
-    height: 0.9rem;
-    width: 100%;
-  }
-
-  .skeleton-line.short {
-    width: 55%;
-  }
-
   @keyframes pulse {
     0%,
     100% {
@@ -937,7 +922,25 @@
     }
   }
 
-  @container (max-width: 36rem) {
+  @media (max-width: 1024px) {
+    .collection-view {
+      --gutter: 2rem;
+    }
+    .collection-grid-container {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @media (pointer: coarse), (max-width: 768px) {
+    .col-card {
+      --action-height: var(--cui-touch-min);
+    }
+  }
+  @container (max-width: 40rem) {
+    .movies-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+  @container (max-width: 31rem) {
     .movies-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 1.25rem 0.75rem;
@@ -946,24 +949,35 @@
       gap: 0.25rem;
     }
   }
-  @container (max-width: 18rem) {
+  @container (max-width: 9.5rem) {
+    .card-meta {
+      font-size: 0.6875rem;
+    }
     .card-btn.is-search :global(svg) {
       display: none;
     }
   }
-  @container (max-width: 16rem) {
+  @container (max-width: 17rem) {
     .movies-grid {
       grid-template-columns: minmax(0, 1fr);
     }
   }
-  @media (max-width: 640px) {
+  @media (max-width: 768px) {
+    .collection-view {
+      --gutter: 1rem;
+    }
     .collection-hero {
-      min-height: 220px;
+      min-height: 300px;
     }
     .hero-inner {
-      padding-block: 1.5rem;
-      align-items: flex-start;
+      padding-block: 2rem;
     }
+    .collection-grid-container {
+      margin-top: -1rem;
+      gap: 1rem;
+    }
+  }
+  @media (max-width: 640px) {
     .hero-poster {
       display: none;
     }

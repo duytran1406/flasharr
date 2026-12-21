@@ -1,6 +1,18 @@
 <!-- Lucian UX/UI Prompt #472 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#472 -->
 <!-- Lucian UX/UI Prompt #166 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#166 -->
 <script lang="ts">
+  import {
+    CircleAlert,
+    Copy,
+    Hourglass,
+    RefreshCw,
+    Search,
+    Terminal,
+    Trash2,
+    TriangleAlert,
+    X,
+  } from 'lucide-svelte';
+  import ShellIcon from '$lib/components/layout/ShellIcon.svelte';
   import { onMount } from 'svelte';
   import { get as getStoreValue } from 'svelte/store';
   import { resolve } from '$app/paths';
@@ -229,10 +241,10 @@
   <section class="storage-strip" aria-label="Filesystem storage capacity">
     {#if storageError}
       <div class="diag-error" role="alert">
-        <span class="material-icons" aria-hidden="true">error_outline</span>
+        <CircleAlert size={16} aria-hidden="true" />
         <span>{storageError}</span>
-        <Button variant="ghost" size="sm" icon="refresh" onclick={() => void refreshAll()}
-          >RETRY</Button
+        <Button variant="ghost" size="sm" onclick={() => void refreshAll()}
+          ><RefreshCw size={16} aria-hidden="true" /> RETRY</Button
         >
       </div>
     {:else}
@@ -250,7 +262,7 @@
           >
             <div class="storage-tile-head">
               <div class="storage-title">
-                <span class="material-icons" aria-hidden="true">{rootIcon(item.key)}</span>
+                <ShellIcon name={rootIcon(item.key)} size={16} />
                 <h3>{item.label.toUpperCase()}</h3>
               </div>
               {#if !item.configured}
@@ -382,7 +394,7 @@
     <header class="bento-head cyan-accent log-toolbar">
       <div class="log-ops-cluster">
         <div class="log-heading">
-          <span class="material-icons" aria-hidden="true">terminal</span>
+          <Terminal size={16} aria-hidden="true" />
           <h2 id="server-logs-heading">SERVER LOGS</h2>
           <Badge variant="primary" size="xs">{visibleEntries.length}</Badge>
         </div>
@@ -391,11 +403,10 @@
           <Button
             variant="ghost"
             size="sm"
-            icon="refresh"
             {loading}
             disabled={loading}
             onclick={() => void refreshAll()}
-          >
+            ><RefreshCw size={16} aria-hidden="true" />
             REFRESH
           </Button>
           <button
@@ -405,7 +416,7 @@
             aria-label="Clear current browser view"
             onclick={clearLocalView}
           >
-            <span class="material-icons" aria-hidden="true">delete_sweep</span>
+            <Trash2 size={16} aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -417,7 +428,7 @@
           aria-pressed={errorsOnly}
           onclick={toggleErrorsOnly}
         >
-          <span class="material-icons" aria-hidden="true">error_outline</span>
+          <CircleAlert size={16} aria-hidden="true" />
           Errors only
         </button>
 
@@ -436,7 +447,7 @@
         </div>
 
         <form class="search-form" onsubmit={handleSearchSubmit}>
-          <span class="material-icons" aria-hidden="true">search</span>
+          <Search size={16} aria-hidden="true" />
           <input
             type="search"
             class="search-input"
@@ -450,7 +461,7 @@
 
     {#if logsError}
       <div class="diag-error diag-error--inline" role="alert">
-        <span class="material-icons" aria-hidden="true">warning_amber</span>
+        <TriangleAlert size={16} aria-hidden="true" />
         <span>{logsError}</span>
       </div>
     {/if}
@@ -458,12 +469,12 @@
     <div class="log-stream" role="log" aria-live="off">
       {#if loading && entries.length === 0}
         <div class="log-empty">
-          <span class="material-icons" aria-hidden="true">sync</span>
+          <RefreshCw size={16} aria-hidden="true" />
           <span>Reading server ring buffer…</span>
         </div>
       {:else if visibleEntries.length === 0}
         <div class="log-empty">
-          <span class="material-icons" aria-hidden="true">hourglass_empty</span>
+          <Hourglass size={16} aria-hidden="true" />
           <span>No matching log entries in ring buffer. Click Refresh to fetch latest events.</span>
         </div>
       {:else}
@@ -529,7 +540,7 @@
           selectedLogEntry = null;
         }}
       >
-        <span class="material-icons" aria-hidden="true">close</span>
+        <X size={18} aria-hidden="true" />
       </button>
     {/snippet}
 
@@ -554,12 +565,8 @@
 
     {#snippet footer()}
       <div class="log-modal-footer">
-        <Button
-          variant="secondary"
-          size="sm"
-          icon="content_copy"
-          onclick={() => void copySelectedLog(entry)}
-        >
+        <Button variant="secondary" size="sm" onclick={() => void copySelectedLog(entry)}
+          ><Copy size={16} aria-hidden="true" />
           Copy Log Line
         </Button>
         <Button
@@ -602,7 +609,6 @@
     flex-direction: column;
     gap: var(--cui-space-xs);
     padding: var(--cui-space-sm) var(--cui-space-md);
-    background: var(--cui-surface-2);
   }
 
   .storage-tile-head {
@@ -619,9 +625,8 @@
     min-width: 0;
   }
 
-  .storage-title .material-icons {
+  .storage-title :global(svg) {
     color: var(--cui-primary);
-    font-size: 1rem;
   }
 
   .storage-title h3 {
@@ -904,17 +909,12 @@
     border-top: none;
   }
 
-  .diag-error .material-icons {
-    font-size: 1.05rem;
-  }
-
   .log-viewer {
     display: flex;
     flex: 1;
     flex-direction: column;
     min-width: 0;
     min-height: 0;
-    background: var(--cui-surface-1);
   }
 
   .log-toolbar {
@@ -977,8 +977,7 @@
       transform 0.25s var(--cui-ease-standard);
   }
 
-  .u166-filter .material-icons {
-    font-size: 0.92rem;
+  .u166-filter :global(svg) {
     color: var(--cui-danger);
   }
 
@@ -1050,9 +1049,8 @@
     box-shadow: 0 0 0 2px color-mix(in srgb, var(--cui-primary) 35%, transparent);
   }
 
-  .search-form .material-icons {
+  .search-form :global(svg) {
     color: var(--cui-text-tertiary);
-    font-size: 0.95rem;
   }
 
   .search-input {
@@ -1092,10 +1090,6 @@
   .clear-btn:hover {
     border-color: var(--cui-danger);
     color: var(--cui-danger);
-  }
-
-  .clear-btn .material-icons {
-    font-size: 1rem;
   }
 
   .log-stream {

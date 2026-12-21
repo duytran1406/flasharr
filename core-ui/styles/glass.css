@@ -4,7 +4,10 @@
  * Recovered from the compiled 2026-09-02 Flasharr CSS.
  */
 
-.glass-panel {
+.glass-sidebar,
+.glass-header,
+.glass-panel,
+.stat-pill {
   background: var(--cui-glass);
   -webkit-backdrop-filter: blur(24px);
   backdrop-filter: blur(24px);
@@ -29,11 +32,13 @@
     0 calc(100% - 8px),
     0 8px
   );
-  transition: all var(--duration-normal, 0.25s)
-    var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+  transition:
+    border-color var(--cui-duration-fast) var(--cui-ease-out),
+    box-shadow var(--cui-duration-fast) var(--cui-ease-out);
 }
 .glass-panel:before {
   content: "";
+  pointer-events: none;
   background: linear-gradient(
     90deg,
     transparent 0%,
@@ -81,7 +86,6 @@
   box-shadow:
     0 8px 32px color-mix(in srgb, var(--cui-surface-0) 65%, transparent),
     0 0 30px color-mix(in srgb, var(--glow-color) 25%, transparent);
-  transform: translateY(-1px);
 }
 .glass-panel:hover:after {
   opacity: 0.35;
@@ -324,12 +328,35 @@
   right: 5%;
 }
 .inset-input {
-  color: var(--cui-text-primary);
-  font: 400 var(--cui-text-base)/1.3 var(--cui-font-body);
-  background: var(--cui-input-bg);
-  border: 1px solid var(--ux-line-2);
-  border-radius: var(--cui-radius-control);
-  padding: var(--cui-space-sm) var(--cui-space-md);
+  color: var(--cui-text-primary) !important;
+  font-family: var(--cui-font-body) !important;
+  background: var(--cui-input-bg)
+    repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 3px,
+      color-mix(in srgb, var(--cui-surface-0) 15%, transparent) 3px 4px
+    ) !important;
+  border: 1px solid var(--cui-input-border) !important;
+  border-radius: var(--cui-radius-control, 8px) !important;
+  padding: 0.75rem 1rem !important;
+  font-size: 0.95rem !important;
+  transition:
+    border-color var(--cui-duration-fast) var(--cui-ease-standard),
+    box-shadow var(--cui-duration-fast) var(--cui-ease-standard) !important;
+  box-shadow: inset 0 2px 6px
+    color-mix(in srgb, var(--cui-surface-0) 45%, transparent) !important;
+}
+.inset-input:focus {
+  border-color: color-mix(
+    in srgb,
+    var(--cui-primary) 45%,
+    transparent
+  ) !important;
+  outline: none !important;
+  box-shadow:
+    inset 0 2px 6px color-mix(in srgb, var(--cui-surface-0) 45%, transparent),
+    0 0 8px color-mix(in srgb, var(--cui-primary) 16%, transparent) !important;
 }
 .modal-input {
   border: 1px solid var(--cui-glass-border);
@@ -338,9 +365,10 @@
   border-radius: var(--cui-radius-control-lg, 10px);
   padding: 1rem;
 }
-.inset-input:focus,
 .modal-input:focus {
   border-color: var(--cui-primary);
+  box-shadow: var(--cui-glow-primary);
+  outline: none;
 }
 @keyframes shimmer {
   0% {
@@ -374,6 +402,7 @@
   flex-shrink: 0;
   height: 100vh;
   height: 100dvh;
+  transition: width var(--cui-duration-slow) var(--cui-ease-standard);
   display: flex;
   overflow: hidden;
 }

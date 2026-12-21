@@ -1,4 +1,14 @@
 <script lang="ts">
+  import {
+    BellRing,
+    ListChecks,
+    CirclePause,
+    ChevronDown,
+    ChevronRight,
+    Eye,
+    EyeOff,
+    Search,
+  } from 'lucide-svelte';
   import { Badge, Button } from '@media-set/core-ui';
   import { isFutureEpisode, libraryActions } from './libraryCrud';
 
@@ -145,32 +155,19 @@
       <p>Choose which seasons or individual episodes Flasharr tracks for automatic downloads.</p>
     </div>
     <div class="mp-presets">
-      <Button
-        variant="ghost"
-        size="sm"
-        icon="notifications_active"
-        onclick={() => setSeriesMonitor(true)}
-        disabled={busy}
-      >
-        Monitor All
+      <Button variant="ghost" size="sm" onclick={() => setSeriesMonitor(true)} disabled={busy}>
+        <BellRing size={16} aria-hidden="true" /> Monitor All
       </Button>
       <Button
         variant="ghost"
         size="sm"
-        icon="playlist_add_check"
         onclick={monitorMissingSeasonsOnly}
         disabled={busy || seasons.length === 0}
       >
-        Missing Seasons Only
+        <ListChecks size={16} aria-hidden="true" /> Missing Seasons Only
       </Button>
-      <Button
-        variant="ghost"
-        size="sm"
-        icon="pause_circle"
-        onclick={() => setSeriesMonitor(false)}
-        disabled={busy}
-      >
-        Pause All
+      <Button variant="ghost" size="sm" onclick={() => setSeriesMonitor(false)} disabled={busy}>
+        <CirclePause size={16} aria-hidden="true" /> Pause All
       </Button>
     </div>
   </div>
@@ -189,9 +186,10 @@
               aria-expanded={isOpen}
               onclick={() => (expandedSeason = isOpen ? null : season)}
             >
-              <span class="material-icons" aria-hidden="true">
-                {isOpen ? 'expand_more' : 'chevron_right'}
-              </span>
+              {#if isOpen}<ChevronDown size={18} aria-hidden="true" />{:else}<ChevronRight
+                  size={18}
+                  aria-hidden="true"
+                />{/if}
               <span class="mp-season-name">Season {String(season).padStart(2, '0')}</span>
               <Badge
                 variant={withFile === list.length && list.length > 0 ? 'success' : 'default'}
@@ -205,29 +203,26 @@
               <Button
                 variant="ghost"
                 size="sm"
-                icon="visibility"
                 onclick={() => setSeasonMonitor(season, true)}
                 disabled={busy}
               >
-                Monitor
+                <Eye size={16} aria-hidden="true" /> Monitor
               </Button>
               <Button
                 variant="ghost"
                 size="sm"
-                icon="visibility_off"
                 onclick={() => setSeasonMonitor(season, false)}
                 disabled={busy}
               >
-                Pause
+                <EyeOff size={16} aria-hidden="true" /> Pause
               </Button>
               <Button
                 variant="ghost"
                 size="sm"
-                icon="search"
                 onclick={() => searchSeason(season)}
                 disabled={busy}
               >
-                Auto-Search
+                <Search size={16} aria-hidden="true" /> Auto-Search
               </Button>
             </div>
           </div>
@@ -331,9 +326,8 @@
     font-weight: 700;
     cursor: pointer;
   }
-  .mp-season-toggle .material-icons {
+  .mp-season-toggle :global(svg) {
     color: var(--cui-primary);
-    font-size: 1.2rem;
   }
   .mp-season-actions {
     display: flex;

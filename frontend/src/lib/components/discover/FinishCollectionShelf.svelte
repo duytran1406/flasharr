@@ -100,12 +100,22 @@
 
 <style>
   .finish-shelf {
-    margin: 0 0 var(--cui-space-md);
+    margin: 0 0 var(--cui-space-lg);
+    background: var(--cui-glass);
+    border: 1px solid var(--cui-glass-border);
+    box-shadow: var(--cui-shadow-glass);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
   }
 
   h2 {
     margin: 0;
-    font: 600 var(--cui-text-lg) var(--cui-font-heading);
+    font-family: var(--cui-font-mono);
+    font-size: 0.78rem;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--cui-text-primary);
   }
   .finish-head {
     display: flex;
@@ -113,6 +123,8 @@
     flex-wrap: wrap;
     gap: var(--cui-space-xs);
     justify-content: space-between;
+    padding: 0.65rem 0.95rem;
+    border-bottom: 1px solid var(--cui-glass-border);
   }
 
   .head-left {
@@ -132,8 +144,10 @@
     border: 1px solid var(--cui-glass-border);
     background: var(--cui-surface-2);
     color: var(--cui-text-secondary);
-    font: 600 var(--cui-text-xs) var(--cui-font-body);
-    min-height: var(--cui-touch-min);
+    font: 600 var(--cui-text-xs) var(--cui-font-mono);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    min-height: 32px;
     cursor: pointer;
     transition:
       color var(--cui-duration-fast) var(--cui-ease-standard),
@@ -150,7 +164,7 @@
     z-index: 1;
     display: flex;
     gap: 0.7rem;
-    padding: var(--cui-space-xs) 0;
+    padding: 0.75rem 0.95rem;
     overflow-x: auto;
     scrollbar-width: thin;
     scrollbar-color: color-mix(in srgb, var(--cui-primary) 30%, transparent) transparent;
@@ -162,17 +176,19 @@
     align-items: center;
     gap: 0.65rem;
     padding: 0.55rem 0.7rem;
-    border-radius: var(--cui-radius-surface, 10px);
+    border-radius: 0;
     background: var(--cui-surface-2);
     border: 1px solid var(--cui-glass-border);
-    transition: border-color var(--cui-duration-fast) var(--cui-ease-standard);
+    transition:
+      border-color var(--cui-duration-fast) var(--cui-ease-standard),
+      transform var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
   .franchise-poster {
     flex: 0 0 42px;
     width: 42px;
     height: 63px;
-    border-radius: 6px;
+    border-radius: 0;
     overflow: hidden;
     background: var(--cui-surface-1);
     border: 1px solid var(--cui-glass-border);

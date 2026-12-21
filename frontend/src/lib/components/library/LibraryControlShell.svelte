@@ -91,20 +91,20 @@
   const statusOptions = $derived<readonly { id: string; label: string }[]>(
     activeTab === 'tv'
       ? [
-          { id: 'all', label: 'Status: All' },
-          { id: 'continuing', label: 'Status: Continuing' },
-          { id: 'ended', label: 'Status: Ended' },
-          { id: 'missing', label: 'Status: Missing' },
-          { id: 'complete', label: 'Status: Complete' },
-          { id: 'monitored', label: 'Status: Monitored' },
-          { id: 'unmonitored', label: 'Status: Unmonitored' },
+          { id: 'all', label: 'All statuses' },
+          { id: 'continuing', label: 'Continuing' },
+          { id: 'ended', label: 'Ended' },
+          { id: 'missing', label: 'Missing' },
+          { id: 'complete', label: 'Complete' },
+          { id: 'monitored', label: 'Monitored' },
+          { id: 'unmonitored', label: 'Unmonitored' },
         ]
       : [
-          { id: 'all', label: 'Status: All' },
-          { id: 'downloaded', label: 'Status: On Disk' },
-          { id: 'missing', label: 'Status: Missing' },
-          { id: 'monitored', label: 'Status: Monitored' },
-          { id: 'unmonitored', label: 'Status: Unmonitored' },
+          { id: 'all', label: 'All statuses' },
+          { id: 'downloaded', label: 'On Disk' },
+          { id: 'missing', label: 'Missing' },
+          { id: 'monitored', label: 'Monitored' },
+          { id: 'unmonitored', label: 'Unmonitored' },
         ],
   );
 </script>
@@ -148,7 +148,7 @@
       </div>
       {#if onOpenQuickAdd}
         <button type="button" class="lib-tb-btn is-primary" onclick={onOpenQuickAdd}>
-          <Plus size={18} aria-hidden="true" /> Add
+          <Plus size={16} aria-hidden="true" /> Add
         </button>
       {/if}
     </div>
@@ -158,23 +158,32 @@
       <div class="ops-cluster" role="group" aria-label="Library operations">
         {#if onOpenQuickAdd}
           <button type="button" class="lib-tb-btn is-primary" onclick={onOpenQuickAdd}>
-            <Plus size={18} aria-hidden="true" />
+            <Plus size={16} aria-hidden="true" />
             <span>Add</span>
           </button>
         {/if}
 
         {#if onOpenDiskModal}
           <button type="button" class="lib-tb-btn" onclick={() => onOpenDiskModal('manual')}>
-            <FolderUp size={18} aria-hidden="true" />
-            <span>Manual Import</span>
+            <FolderUp size={16} aria-hidden="true" />
+            <span class="full-label">Manual Import</span><span
+              class="short-label"
+              aria-hidden="true">Import</span
+            >
           </button>
           <button type="button" class="lib-tb-btn" onclick={() => onOpenDiskModal('scan')}>
-            <RefreshCw size={18} aria-hidden="true" />
-            <span>Refresh &amp; Scan</span>
+            <RefreshCw size={16} aria-hidden="true" />
+            <span class="full-label">Refresh &amp; Scan</span><span
+              class="short-label"
+              aria-hidden="true">Scan</span
+            >
           </button>
           <button type="button" class="lib-tb-btn" onclick={() => onOpenDiskModal('missing')}>
-            <Search size={18} aria-hidden="true" />
-            <span>Search Missing</span>
+            <Search size={16} aria-hidden="true" />
+            <span class="full-label">Search Missing</span><span
+              class="short-label"
+              aria-hidden="true">Missing</span
+            >
             {#if missingCount > 0}
               <span class="lib-tb-count is-warn">{missingCount}</span>
             {/if}
@@ -189,8 +198,11 @@
             aria-pressed={selectMode}
             onclick={onToggleSelectMode}
           >
-            <ListChecks size={18} aria-hidden="true" />
-            <span>{selectMode && selectedCount === 0 ? 'Exit Mass Edit' : 'Mass Edit'}</span>
+            <ListChecks size={16} aria-hidden="true" />
+            <span class="full-label">{selectMode ? 'Exit Mass Edit' : 'Mass Edit'}</span><span
+              class="short-label"
+              aria-hidden="true">{selectMode ? 'Exit' : 'Edit'}</span
+            >
             {#if selectMode && selectedCount > 0}
               <span class="lib-tb-count">{selectedCount}</span>
             {/if}
@@ -245,7 +257,7 @@
               }
             }}
           >
-            <LayoutGrid size={18} aria-hidden="true" />
+            <LayoutGrid size={16} aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -268,7 +280,7 @@
               }
             }}
           >
-            <List size={18} aria-hidden="true" />
+            <List size={16} aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -281,13 +293,8 @@
     display: flex;
     flex-direction: column;
     gap: var(--cui-space-xs);
-    padding: var(--cui-space-sm) var(--cui-space-md) 0;
+    min-width: 0;
     flex-shrink: 0;
-  }
-  .library-control-shell :global(.filter-bar) {
-    padding-inline: 0;
-    padding-top: 0;
-    background: transparent;
   }
   .library-toolbar,
   .ops-cluster,
@@ -301,7 +308,7 @@
   .library-toolbar {
     justify-content: space-between;
     flex-wrap: wrap;
-    padding-bottom: var(--cui-space-sm);
+    padding: 0 var(--cui-space-md) var(--cui-space-xs);
     border-bottom: 1px solid var(--cui-glass-border);
   }
   .ops-cluster {
@@ -324,8 +331,10 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
+    gap: 5px;
     padding-inline: var(--cui-space-xs);
+    border-color: var(--cui-glass-border);
+    background: var(--cui-glass);
   }
   .lib-tb-btn:focus-visible,
   .view-btn:focus-visible,
@@ -351,7 +360,7 @@
   }
   .toolbar-filter-select {
     min-width: 0;
-    max-width: 11rem;
+    max-width: 10rem;
     text-overflow: ellipsis;
     color: var(--cui-text-primary);
     padding-inline: var(--cui-space-xs);
@@ -374,6 +383,9 @@
     border-color: var(--cui-glass-border-active);
     background: var(--cui-surface-selected);
     color: var(--cui-primary);
+  }
+  .short-label {
+    display: none;
   }
   .collection-mode-copy h2 {
     margin: 0;
@@ -405,55 +417,42 @@
     }
   }
   @media (max-width: 768px) {
-    .library-control-shell {
+    .library-toolbar {
       padding-inline: var(--cui-space-sm);
     }
     .view-cluster {
       width: 100%;
+      gap: var(--cui-space-xxs);
     }
     .toolbar-filter-select {
       flex: 1 1 0;
       max-width: none;
+      padding-inline: var(--cui-space-xxs);
     }
     .ops-cluster {
       width: 100%;
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: repeat(5, minmax(0, 1fr));
     }
     .ops-cluster .lib-tb-btn {
-      gap: var(--cui-space-xxs);
-      padding-inline: var(--cui-space-xxs);
+      gap: 3px;
+      padding: 5px 1px;
       flex-wrap: wrap;
-      background: var(--cui-surface-2);
+      font-size: 0.69rem;
+      overflow-wrap: anywhere;
     }
-    .ops-cluster .lib-tb-btn.is-primary {
-      background: var(--cui-primary);
+    .full-label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
     }
-    .ops-cluster .lib-tb-btn.is-active {
-      background: var(--cui-surface-selected);
-    }
-  }
-  @media (max-width: 520px) {
-    .ops-cluster {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-    .ops-cluster .lib-tb-btn.is-primary {
-      grid-column: 1 / -1;
-    }
-    .ops-cluster .lib-tb-btn span:first-of-type {
-      min-width: 0;
-      flex: 0 1 auto;
-    }
-  }
-  @media (max-width: 380px) {
-    .view-cluster {
-      flex-wrap: wrap;
-    }
-    .toolbar-filter-select {
-      flex-basis: 40%;
-    }
-    .view-switch {
-      margin-inline-start: auto;
+    .short-label,
+    .ops-cluster .lib-tb-btn.is-primary span {
+      display: block;
+      flex-basis: 100%;
+      order: 1;
     }
   }
 </style>

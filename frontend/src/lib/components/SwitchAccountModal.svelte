@@ -1,4 +1,17 @@
 <script lang="ts">
+  import {
+    ArrowLeftRight,
+    Check,
+    ChevronDown,
+    Eye,
+    EyeOff,
+    KeyRound,
+    Lock,
+    Mail,
+    Save,
+    UserCog,
+    X,
+  } from 'lucide-svelte';
   import { get } from 'svelte/store';
   import { Button, Modal } from '@media-set/core-ui';
   import { toasts } from '$lib/stores/toasts';
@@ -154,14 +167,14 @@
   >
     {#snippet header()}
       <div class="modal-title-row">
-        <span class="material-icons modal-icon" aria-hidden="true">manage_accounts</span>
+        <span class="modal-icon" aria-hidden="true"><UserCog size="1em" /></span>
         <div>
           <h2 id="switch-modal-title" class="modal-title">Add Account</h2>
           <p class="modal-sub">Connect an Fshare or TorBox account</p>
         </div>
       </div>
       <button class="close-btn" onclick={close} aria-label="Close"
-        ><span class="material-icons" aria-hidden="true">close</span></button
+        ><span class="account-icon" aria-hidden="true"><X size="1em" /></span></button
       >
     {/snippet}
 
@@ -179,7 +192,7 @@
           onclick={() => (pickerOpen = !pickerOpen)}
           onkeydown={handleTriggerKeydown}
           ><img src={PROVIDERS[provider].icon} alt="" /><span>{PROVIDERS[provider].label}</span
-          ><span class="material-icons" aria-hidden="true">expand_more</span></button
+          ><span class="account-icon" aria-hidden="true"><ChevronDown size="1em" /></span></button
         >
         {#if pickerOpen}
           <div
@@ -197,8 +210,8 @@
                 onclick={() => selectProvider(option)}
                 onkeydown={(event) => handleOptionKeydown(event, option)}
                 ><img src={PROVIDERS[option].icon} alt="" /><span>{PROVIDERS[option].label}</span
-                >{#if provider === option}<span class="material-icons" aria-hidden="true"
-                    >check</span
+                >{#if provider === option}<span class="account-icon" aria-hidden="true"
+                    ><Check size="1em" /></span
                   >{/if}</button
               >
             {/each}
@@ -218,7 +231,7 @@
         <div class="field-group">
           <label class="field-label" for="sw-email">EMAIL</label>
           <div class="input-row">
-            <span class="material-icons input-icon">email</span><input
+            <span class="input-icon" aria-hidden="true"><Mail size="1em" /></span><input
               id="sw-email"
               type="email"
               bind:value={email}
@@ -231,7 +244,7 @@
         <div class="field-group">
           <label class="field-label" for="sw-password">PASSWORD</label>
           <div class="input-row">
-            <span class="material-icons input-icon">lock</span><input
+            <span class="input-icon" aria-hidden="true"><Lock size="1em" /></span><input
               id="sw-password"
               type={showPassword ? 'text' : 'password'}
               bind:value={password}
@@ -244,8 +257,8 @@
               aria-label={showPassword ? 'Hide password' : 'Show password'}
               aria-pressed={showPassword}
               onclick={() => (showPassword = !showPassword)}
-              ><span class="material-icons" aria-hidden="true"
-                >{showPassword ? 'visibility_off' : 'visibility'}</span
+              ><span class="account-icon" aria-hidden="true"
+                >{#if showPassword}<EyeOff size="1em" />{:else}<Eye size="1em" />{/if}</span
               ></button
             >
           </div>
@@ -253,16 +266,18 @@
         <Button
           type="submit"
           size="lg"
-          icon={busy ? 'sync' : 'swap_horiz'}
           loading={busy}
           disabled={busy || !email || !password}
-          width="100%">{busy ? 'Switching…' : 'Add Fshare'}</Button
+          width="100%"
+          >{#if !busy}<ArrowLeftRight size={16} aria-hidden="true" />{/if}{busy
+            ? 'Switching…'
+            : 'Add Fshare'}</Button
         >
       {:else}
         <div class="field-group">
           <label class="field-label" for="sw-torbox-key">API KEY</label>
           <div class="input-row">
-            <span class="material-icons input-icon">key</span><input
+            <span class="input-icon" aria-hidden="true"><KeyRound size="1em" /></span><input
               id="sw-torbox-key"
               type={showApiKey ? 'text' : 'password'}
               bind:value={torbox.api_key}
@@ -275,8 +290,8 @@
               aria-label={showApiKey ? 'Hide API key' : 'Show API key'}
               aria-pressed={showApiKey}
               onclick={() => (showApiKey = !showApiKey)}
-              ><span class="material-icons" aria-hidden="true"
-                >{showApiKey ? 'visibility_off' : 'visibility'}</span
+              ><span class="account-icon" aria-hidden="true"
+                >{#if showApiKey}<EyeOff size="1em" />{:else}<Eye size="1em" />{/if}</span
               ></button
             >
           </div>
@@ -288,12 +303,8 @@
             size="md"
             onclick={() => submitTorBox(true)}
             disabled={busy || !torbox.api_key}>Test</Button
-          ><Button
-            size="md"
-            icon="save"
-            loading={busy}
-            onclick={submit}
-            disabled={busy || !torbox.api_key}>Save TorBox</Button
+          ><Button size="md" loading={busy} onclick={submit} disabled={busy || !torbox.api_key}
+            >{#if !busy}<Save size={16} aria-hidden="true" />{/if}Save TorBox</Button
           >
         </div>
       {/if}
@@ -414,7 +425,7 @@
     filter: drop-shadow(0 0 5px color-mix(in srgb, var(--cui-primary) 20%, transparent));
   }
 
-  .provider-trigger .material-icons {
+  .provider-trigger .account-icon {
     margin-left: auto;
     color: var(--cui-text-tertiary);
   }
@@ -455,7 +466,7 @@
     color: var(--cui-primary);
   }
 
-  .provider-options button .material-icons {
+  .provider-options button .account-icon {
     margin-left: auto;
     color: var(--cui-primary);
     font-size: 1rem;
@@ -542,7 +553,7 @@
     color: var(--cui-text-primary);
   }
 
-  .vis-toggle .material-icons {
+  .vis-toggle .account-icon {
     font-size: 1rem;
   }
 </style>

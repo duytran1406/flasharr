@@ -1,4 +1,14 @@
 <script lang="ts">
+  import {
+    CircleAlert,
+    CircleCheck,
+    CloudDownload,
+    Layers2,
+    RefreshCw,
+    Sparkles,
+    Trash2,
+    X,
+  } from 'lucide-svelte';
   /**
    * Authentic HolyArrs / Profilarr TRaSH Guides Custom-Format Pack Tile Grid + Modal
    * (`TrashGuidesSyncPanel.svelte`).
@@ -234,7 +244,7 @@
     aria-label="Inspect synced custom formats or import TRaSH JSON URL"
     onclick={() => openPackModal(null)}
   >
-    <span class="material-icons add-plus" aria-hidden="true">auto_awesome</span>
+    <span class="add-plus"><Sparkles size={24} aria-hidden="true" /></span>
     <strong>
       {activeFormats.length > 0
         ? `${activeFormats.length} Active Custom Formats`
@@ -261,7 +271,7 @@
     <div class="modal-head-wrap">
       <div>
         <div class="modal-title-line">
-          <span class="material-icons modal-icon" aria-hidden="true">auto_awesome</span>
+          <span class="modal-icon"><Sparkles size={18} aria-hidden="true" /></span>
           <h3>HolyArrs · 1-Click TRaSH Guides Custom-Format Sync</h3>
           {#if rules}
             <Badge variant="primary" size="xs">{rules.custom_formats.length} FORMAT RULES</Badge>
@@ -279,7 +289,7 @@
         disabled={syncingPackId !== null}
         onclick={() => (modalOpen = false)}
       >
-        <span class="material-icons" aria-hidden="true">close</span>
+        <X size={18} aria-hidden="true" />
       </button>
     </div>
   {/snippet}
@@ -298,12 +308,12 @@
 
     {#if modalError}
       <div class="modal-notice is-error" role="alert">
-        <span class="material-icons" aria-hidden="true">error_outline</span>
+        <CircleAlert size={16} aria-hidden="true" />
         <span>{modalError}</span>
       </div>
     {:else if modalFeedback}
       <div class="modal-notice is-ok" role="status">
-        <span class="material-icons" aria-hidden="true">check_circle</span>
+        <CircleCheck size={16} aria-hidden="true" />
         <span>{modalFeedback}</span>
       </div>
     {/if}
@@ -346,11 +356,10 @@
           <Button
             variant="primary"
             size="sm"
-            icon="sync"
             loading={syncingPackId === pack.id}
             disabled={!selectedProfileId || syncingPackId !== null}
             onclick={() => void handleSyncPack(pack.id)}
-          >
+            ><RefreshCw size={16} aria-hidden="true" />
             1-Click Sync Pack
           </Button>
         </article>
@@ -403,11 +412,10 @@
         <Button
           variant="secondary"
           size="sm"
-          icon="cloud_download"
           loading={syncingPackId === 'remote'}
           disabled={!selectedProfileId || !remoteJsonUrl.trim() || syncingPackId !== null}
           onclick={() => void handleSyncPack(null)}
-        >
+          ><CloudDownload size={16} aria-hidden="true" />
           Import URL
         </Button>
       </div>
@@ -422,10 +430,9 @@
             <Button
               variant="danger"
               size="sm"
-              icon="delete_forever"
               disabled={syncingPackId !== null}
               onclick={() => void clearAllCustomFormats()}
-            >
+              ><Trash2 size={16} aria-hidden="true" />
               Confirm Clear ({rules.custom_formats.length})
             </Button>
             <Button
@@ -440,10 +447,9 @@
             <Button
               variant="danger"
               size="sm"
-              icon="layers_clear"
               disabled={syncingPackId !== null}
               onclick={() => (confirmingClear = true)}
-            >
+              ><Layers2 size={16} aria-hidden="true" />
               Clear All ({rules.custom_formats.length})
             </Button>
           {/if}
@@ -480,7 +486,7 @@
     padding: 0.85rem 1rem 0.7rem;
     background: var(--cui-glass);
     border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-card, 12px);
+    border-radius: var(--cui-radius-md);
     color: inherit;
     text-align: start;
     cursor: pointer;
@@ -579,7 +585,7 @@
     gap: 4px;
     min-height: 140px;
     padding: var(--cui-space-md);
-    border-radius: var(--cui-radius-card, 12px);
+    border-radius: var(--cui-radius-md);
     border: 1px dashed color-mix(in srgb, var(--cui-primary) 34%, var(--cui-glass-border));
     background: color-mix(in srgb, var(--cui-surface-2) 55%, transparent);
     color: var(--cui-text-secondary);
@@ -710,8 +716,7 @@
     font-size: var(--cui-text-xs);
   }
 
-  .modal-notice .material-icons {
-    font-size: 1rem;
+  .modal-notice :global(svg) {
     flex-shrink: 0;
   }
 

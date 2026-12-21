@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Lightbulb, Plus, RefreshCw, Trash2, X } from 'lucide-svelte';
   /**
    * Settings · VIP & Debrid Accounts Tab (`AccountsTab.svelte`).
    * Authentic Sonarr/Radarr Download Client Tile-Grid + `+` Add Account Tile + Modal Inspector
@@ -320,7 +321,7 @@
       {#each rows as account (account.id)}
         <button
           type="button"
-          class="account-tile"
+          class="bento-card account-tile"
           class:is-torbox={account.provider === 'torbox'}
           class:is-inactive={!account.active}
           onclick={() => openAccountModal(account)}
@@ -370,7 +371,7 @@
         aria-label="Add VIP or Debrid account"
         onclick={() => (addAccountOpen = true)}
       >
-        <span class="material-icons add-plus" aria-hidden="true">add</span>
+        <span class="add-plus"><Plus size={24} aria-hidden="true" /></span>
         <strong>Add Account</strong>
         <span class="add-hint">Fshare VIP · TorBox Debrid</span>
       </button>
@@ -383,8 +384,8 @@
       <h2 id="accounts-bridges-title">Other Debrid &amp; Stream Bridges</h2>
     </header>
 
-    <div class="bridge-note-card">
-      <span class="material-icons" aria-hidden="true">tips_and_updates</span>
+    <div class="bento-card bridge-note-card">
+      <Lightbulb size={16} aria-hidden="true" />
       <p>
         Using Real-Debrid, AllDebrid, or Premiumize through Stremio resolvers or custom unrestrict
         endpoints? Configure them in
@@ -427,7 +428,7 @@
         disabled={removingAccount}
         onclick={closeAccountModal}
       >
-        <span class="material-icons" aria-hidden="true">close</span>
+        <X size={18} aria-hidden="true" />
       </button>
     </div>
   {/snippet}
@@ -471,10 +472,9 @@
             <Button
               size="sm"
               variant="danger"
-              icon="delete_forever"
               loading={removingAccount}
               onclick={() => void removeInspectedAccount()}
-            >
+              ><Trash2 size={16} aria-hidden="true" />
               Confirm Remove
             </Button>
             <Button
@@ -489,10 +489,9 @@
             <Button
               size="sm"
               variant="danger"
-              icon="delete_outline"
               disabled={refreshingAccountId === current.id}
               onclick={() => (confirmingRemoval = true)}
-            >
+              ><Trash2 size={16} aria-hidden="true" />
               Remove
             </Button>
           {/if}
@@ -502,11 +501,10 @@
           <Button
             size="sm"
             variant="secondary"
-            icon="sync"
             loading={refreshingAccountId === current.id}
             disabled={removingAccount}
             onclick={() => void refreshAccount(current)}
-          >
+            ><RefreshCw size={16} aria-hidden="true" />
             {current.provider === 'fshare' ? 'Refresh Session' : 'Test Connection'}
           </Button>
           <Button
@@ -592,9 +590,7 @@
     gap: 0.7rem;
     min-height: 128px;
     padding: 0.9rem 1.05rem;
-    border-radius: var(--cui-radius-card, 12px);
     border: 1px solid color-mix(in srgb, var(--cui-gold) 32%, var(--cui-glass-border));
-    background: var(--cui-glass);
     color: inherit;
     text-align: start;
     cursor: pointer;
@@ -707,7 +703,7 @@
     gap: 4px;
     min-height: 128px;
     padding: var(--cui-space-md);
-    border-radius: var(--cui-radius-card, 12px);
+    border-radius: var(--cui-radius-md);
     border: 1px dashed color-mix(in srgb, var(--cui-primary) 34%, var(--cui-glass-border));
     background: color-mix(in srgb, var(--cui-surface-2) 55%, transparent);
     color: var(--cui-text-secondary);
@@ -746,16 +742,14 @@
     align-items: center;
     gap: 0.6rem;
     padding: 0.7rem 0.95rem;
-    border-radius: var(--cui-radius-card, 12px);
     border: 1px solid var(--cui-glass-border);
     background: color-mix(in srgb, var(--cui-surface-1) 80%, transparent);
     font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
   }
 
-  .bridge-note-card .material-icons {
+  .bridge-note-card :global(svg) {
     color: var(--cui-primary);
-    font-size: 1.1rem;
     flex-shrink: 0;
   }
 

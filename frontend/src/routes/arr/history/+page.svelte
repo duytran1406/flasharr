@@ -108,7 +108,7 @@
 <section class="ops-page" aria-label="Release and Upgrade History">
   <LibraryOpsNav active="history" />
 
-  <div class="arr-toolbar" role="toolbar" aria-label="History operations and filters">
+  <div class="arr-toolbar bento-card" role="toolbar" aria-label="History operations and filters">
     <div class="ops-cluster" role="group" aria-label="History operations">
       <Button
         variant="secondary"
@@ -200,7 +200,7 @@
   {/if}
 
   {#if admin.loading && admin.history.length === 0}
-    <div class="table-shell" aria-busy="true" aria-live="polite">
+    <div class="table-shell bento-card" aria-busy="true" aria-live="polite">
       <div class="skeleton-list">
         {#each [0, 1, 2, 3, 4] as idx (idx)}
           <div class="skeleton-row">
@@ -215,7 +215,7 @@
       </div>
     </div>
   {:else if !admin.error && filteredHistory.length === 0}
-    <div class="empty-panel">
+    <div class="empty-panel bento-card">
       <span class="empty-icon"><History size={26} aria-hidden="true" /></span>
       {#if admin.history.length === 0}
         <h3>No grabs or imports recorded yet</h3>
@@ -250,7 +250,7 @@
       {/if}
     </div>
   {:else if filteredHistory.length > 0}
-    <div class="table-shell">
+    <div class="table-shell bento-card">
       <table>
         <thead>
           <tr>

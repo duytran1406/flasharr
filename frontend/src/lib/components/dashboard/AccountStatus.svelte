@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ShieldCheck, TriangleAlert } from 'lucide-svelte';
   import { resolve } from '$app/paths';
   import { accountStore } from '$lib/stores/account.svelte';
   import { Badge } from '@media-set/core-ui';
@@ -12,7 +13,7 @@
   <div class="sc-head">
     <div class="sc-title-group">
       <span class="sc-icon-box" aria-hidden="true">
-        <span class="material-icons sc-icon">{isVip ? 'verified_user' : 'warning_amber'}</span>
+        {#if isVip}<ShieldCheck size={16} />{:else}<TriangleAlert size={16} />{/if}
       </span>
       <span class="sc-label">ACCOUNT STATUS</span>
     </div>
@@ -63,7 +64,7 @@
       color-mix(in srgb, var(--card-accent, var(--cui-gold)) 30%, var(--cui-glass-border));
     border-left: 2px solid
       color-mix(in srgb, var(--card-accent, var(--cui-gold)) 75%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-card, 12px);
+    border-radius: var(--cui-radius-xl);
     text-decoration: none;
     color: inherit;
     box-shadow: var(--cui-shadow-glass);
@@ -136,8 +137,7 @@
     border: 1px solid color-mix(in srgb, var(--card-accent) 34%, var(--cui-glass-border));
   }
 
-  .sc-icon {
-    font-size: 1rem;
+  .sc-icon-box :global(svg) {
     color: var(--card-accent);
     filter: drop-shadow(0 0 6px color-mix(in srgb, var(--card-accent) 45%, transparent));
   }

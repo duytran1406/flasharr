@@ -1,5 +1,6 @@
 <!-- Lucian UX/UI Prompt #015 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#015 -->
 <script lang="ts">
+  import { ListPlus, SlidersHorizontal } from 'lucide-svelte';
   import { onMount, tick } from 'svelte';
   import { Badge, Button } from '@media-set/core-ui';
   import type { BadgeVariant } from '@media-set/core-ui';
@@ -166,17 +167,13 @@
 
       <div class="u015-cta-actions">
         {#if activePreset.installedProfileId !== null}
-          <Button variant="ghost" size="sm" icon="tune" {disabled} onclick={triggerPresetAction}>
+          <Button variant="ghost" size="sm" {disabled} onclick={triggerPresetAction}
+            ><SlidersHorizontal size={16} aria-hidden="true" />
             Configure Seeded
           </Button>
         {:else}
-          <Button
-            variant="secondary"
-            size="sm"
-            icon="playlist_add"
-            {disabled}
-            onclick={triggerPresetAction}
-          >
+          <Button variant="secondary" size="sm" {disabled} onclick={triggerPresetAction}
+            ><ListPlus size={16} aria-hidden="true" />
             Create from Preset
           </Button>
         {/if}

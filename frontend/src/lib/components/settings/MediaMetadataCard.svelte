@@ -114,7 +114,7 @@
     {@const row = providerRow(provider.id)}
     <button
       type="button"
-      class="provider-tile"
+      class="bento-card provider-tile"
       class:connected={row.reachable === true}
       aria-label={`Configure ${provider.name} metadata API key`}
       onclick={() => openProviderEditor(provider.id)}
@@ -281,7 +281,6 @@
   }
 
   .provider-tile {
-    border-radius: var(--cui-radius-card);
     display: flex;
     flex-direction: column;
     justify-content: space-between;
@@ -289,8 +288,6 @@
     gap: 0.65rem;
     min-height: 118px;
     padding: 0.85rem 1rem;
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-1);
     color: inherit;
     text-align: start;
     cursor: pointer;

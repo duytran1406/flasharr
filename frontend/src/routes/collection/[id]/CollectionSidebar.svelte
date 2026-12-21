@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ArrowLeft } from 'lucide-svelte';
   import { Button } from '@media-set/core-ui';
 
   interface Stats {
@@ -46,8 +47,8 @@
   </div>
 
   <div class="action-panel glass-panel">
-    <Button variant="ghost" icon="arrow_back" width="100%" onclick={() => window.history.back()}>
-      Back to Previous
+    <Button variant="ghost" width="100%" onclick={() => window.history.back()}>
+      <ArrowLeft size={16} aria-hidden="true" /> Back to Previous
     </Button>
   </div>
 </aside>

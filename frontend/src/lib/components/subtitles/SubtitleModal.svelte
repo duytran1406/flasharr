@@ -1,4 +1,20 @@
 <script lang="ts">
+  import {
+    Captions,
+    CaptionsOff,
+    CircleAlert,
+    CircleCheck,
+    Download,
+    FileX,
+    Info,
+    ListPlus,
+    Lock,
+    Search,
+    Sparkles,
+    TextSearch,
+    TriangleAlert,
+    X,
+  } from 'lucide-svelte';
   import { untrack } from 'svelte';
   import { Badge, Button, Modal } from '@media-set/core-ui';
   import { formatDiskSize } from '$lib/stores/arr';
@@ -230,7 +246,7 @@
   {#snippet header()}
     <div class="header-main">
       <div class="header-title-row">
-        <span class="material-icons header-icon" aria-hidden="true">subtitles</span>
+        <Captions class="header-icon" size={20} aria-hidden="true" />
         <h2 class="modal-title">{title}</h2>
       </div>
       <div class="header-telemetry">
@@ -256,7 +272,7 @@
       </div>
     </div>
     <button type="button" class="close-btn" onclick={onClose} aria-label="Close subtitle manager">
-      <span class="material-icons" aria-hidden="true">close</span>
+      <X size={20} aria-hidden="true" />
     </button>
   {/snippet}
 
@@ -339,21 +355,15 @@
               <span class="toggle-box"></span>
               <span class="toggle-label">Force sidecar</span>
             </label>
-            <Button
-              variant="primary"
-              size="sm"
-              icon="auto_awesome"
-              loading={autoFetching}
-              onclick={handleAutoFetch}
-            >
-              1-Click Auto Fetch (VI + EN)
+            <Button variant="primary" size="sm" loading={autoFetching} onclick={handleAutoFetch}>
+              <Sparkles size={16} aria-hidden="true" /> 1-Click Auto Fetch (VI + EN)
             </Button>
           </div>
         </div>
 
         {#if autoFetchError}
           <div class="error-callout" role="alert">
-            <span class="material-icons" aria-hidden="true">error_outline</span>
+            <CircleAlert size={17} aria-hidden="true" />
             <span>Auto-fetch failed: {autoFetchError}. Try Interactive Search below.</span>
           </div>
         {/if}
@@ -376,7 +386,7 @@
       </section>
     {:else if canSearch}
       <section class="notice-banner">
-        <span class="material-icons notice-icon" aria-hidden="true">info_outline</span>
+        <Info class="notice-icon" size={20} aria-hidden="true" />
         <div class="notice-copy">
           <strong>Catalog Search Mode</strong>
           <span>
@@ -394,7 +404,7 @@
       </section>
     {:else}
       <section class="notice-banner">
-        <span class="material-icons notice-icon" aria-hidden="true">library_add</span>
+        <ListPlus class="notice-icon" size={20} aria-hidden="true" />
         <div class="notice-copy">
           <strong>Add Title to Embedded Library First</strong>
           <span>
@@ -448,12 +458,11 @@
         <Button
           variant="primary"
           size="sm"
-          icon="manage_search"
           disabled={!canSearch}
           loading={subtitlesStore.searching}
           onclick={handleSearch}
         >
-          Search Subtitles
+          <TextSearch size={16} aria-hidden="true" /> Search Subtitles
         </Button>
       </div>
 
@@ -482,7 +491,7 @@
 
       {#if subtitlesStore.searchError}
         <div class="error-callout" role="alert">
-          <span class="material-icons" aria-hidden="true">warning_amber</span>
+          <TriangleAlert size={17} aria-hidden="true" />
           <span>
             Search failed: {subtitlesStore.searchError}. Verify provider API keys in Settings →
             Integrations or retry.
@@ -492,7 +501,7 @@
 
       {#if subtitlesStore.downloadError}
         <div class="error-callout" role="alert">
-          <span class="material-icons" aria-hidden="true">file_download_off</span>
+          <FileX size={17} aria-hidden="true" />
           <span>Download failed: {subtitlesStore.downloadError}</span>
         </div>
       {/if}
@@ -557,22 +566,24 @@
                   <Button
                     variant={isDownloaded ? 'success' : 'ghost'}
                     size="sm"
-                    icon={isDownloaded ? 'check_circle' : 'download'}
                     loading={isDownloading}
                     disabled={subtitlesStore.downloadingKey !== null && !isDownloading}
                     onclick={() => handleDownload(candidate)}
                   >
+                    {#if isDownloaded}<CircleCheck size={16} aria-hidden="true" />{:else}<Download
+                        size={16}
+                        aria-hidden="true"
+                      />{/if}
                     {isDownloaded ? 'Downloaded' : 'Download Sidecar'}
                   </Button>
                 {:else}
                   <Button
                     variant="ghost"
                     size="sm"
-                    icon="lock"
                     disabled
                     title="Import or scan a media file on disk to write sidecar subtitles"
                   >
-                    Needs Disk File
+                    <Lock size={16} aria-hidden="true" /> Needs Disk File
                   </Button>
                 {/if}
               </div>
@@ -581,7 +592,7 @@
         </div>
       {:else if subtitlesStore.hasSearched}
         <div class="empty-candidates">
-          <span class="material-icons empty-icon" aria-hidden="true">subtitles_off</span>
+          <CaptionsOff class="empty-icon" size={28} aria-hidden="true" />
           <p class="empty-title">No matching subtitle candidates found</p>
           <p class="empty-hint">
             Toggle <strong>HI / SDH</strong> or switch language filter between <strong>VI</strong>
@@ -591,7 +602,7 @@
         </div>
       {:else}
         <div class="empty-candidates">
-          <span class="material-icons empty-icon" aria-hidden="true">travel_explore</span>
+          <Search class="empty-icon" size={28} aria-hidden="true" />
           <p class="empty-title">Ready to query active subtitle providers</p>
           <p class="empty-hint">
             Select <strong>VI + EN</strong>, <strong>VI</strong>, or <strong>EN</strong> above and
@@ -618,9 +629,8 @@
     min-width: 0;
   }
 
-  .header-icon {
+  .header-title-row :global(.header-icon) {
     color: var(--cui-primary);
-    font-size: 20px;
     flex-shrink: 0;
   }
 
@@ -895,9 +905,8 @@
     background: color-mix(in srgb, var(--cui-primary) 6%, var(--cui-surface-2));
   }
 
-  .notice-icon {
+  .notice-banner :global(.notice-icon) {
     color: var(--cui-primary);
-    font-size: 20px;
     flex-shrink: 0;
     margin-top: 1px;
   }
@@ -1069,8 +1078,7 @@
     font-size: var(--cui-text-xs);
   }
 
-  .error-callout .material-icons {
-    font-size: 17px;
+  .error-callout :global(svg) {
     flex-shrink: 0;
   }
 
@@ -1270,8 +1278,7 @@
     -webkit-mask-image: linear-gradient(to left, black 0%, transparent 70%);
   }
 
-  .empty-icon {
-    font-size: 28px;
+  .empty-candidates :global(.empty-icon) {
     color: var(--cui-primary);
     opacity: 0.55;
   }

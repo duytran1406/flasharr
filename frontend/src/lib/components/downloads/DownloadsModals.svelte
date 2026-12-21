@@ -1,4 +1,33 @@
 <script lang="ts">
+  import {
+    CalendarDays,
+    CircleAlert,
+    CircleCheck,
+    CirclePause,
+    Clock,
+    CloudCheck,
+    Copy,
+    Download,
+    File,
+    FingerprintPattern,
+    FolderArchive,
+    FolderHeart,
+    FolderMinus,
+    FolderOpen,
+    Hash,
+    Info,
+    Link,
+    Network,
+    Pause,
+    Play,
+    RefreshCw,
+    Route,
+    Shapes,
+    Timer,
+    Trash2,
+    X,
+    Zap,
+  } from 'lucide-svelte';
   import { Modal, Button, Badge } from '@media-set/core-ui';
   import {
     formatBytes,
@@ -114,20 +143,20 @@
 >
   {#snippet header()}
     <div class="del-modal-title">
-      <span class="del-modal-icon material-icons">delete_forever</span>
+      <span class="del-modal-icon"><Trash2 size={24} aria-hidden="true" /></span>
       <div>
         <div class="del-modal-heading">Delete Download</div>
         <div class="del-modal-sub">This action cannot be undone</div>
       </div>
     </div>
     <button class="close-btn" onclick={onHideDeleteConfirm} aria-label="Close">
-      <span class="material-icons">close</span>
+      <X size={18} aria-hidden="true" />
     </button>
   {/snippet}
 
   <p class="del-confirm-text">Are you sure you want to delete this download?</p>
   <div class="del-filename-pill">
-    <span class="material-icons">insert_drive_file</span>
+    <File size={16} aria-hidden="true" />
     <span class="del-filename-text">
       {deleteConfirmTask
         ? deleteConfirmTask.filename.length > 48
@@ -137,7 +166,7 @@
     </span>
   </div>
   <div class="del-warning-row">
-    <span class="material-icons del-warn-icon">folder_delete</span>
+    <span class="del-warn-icon"><FolderMinus size={18} aria-hidden="true" /></span>
     <p class="del-warn-text">
       <strong>Warning:</strong> The downloaded file will also be permanently deleted from disk.
     </p>
@@ -146,8 +175,8 @@
   {#snippet footer()}
     <div class="del-modal-actions">
       <Button variant="ghost" size="md" onclick={onHideDeleteConfirm}>Cancel</Button>
-      <Button variant="danger" size="md" icon="delete_forever" onclick={onConfirmDelete}
-        >Delete Permanently</Button
+      <Button variant="danger" size="md" onclick={onConfirmDelete}
+        ><Trash2 size={16} aria-hidden="true" /> Delete Permanently</Button
       >
     </div>
   {/snippet}
@@ -163,20 +192,20 @@
 >
   {#snippet header()}
     <div class="del-modal-title">
-      <span class="del-modal-icon material-icons">delete_sweep</span>
+      <span class="del-modal-icon"><Trash2 size={24} aria-hidden="true" /></span>
       <div>
         <div class="del-modal-heading">Delete Batch</div>
         <div class="del-modal-sub">This action cannot be undone</div>
       </div>
     </div>
     <button class="close-btn" onclick={onHideBatchDeleteConfirm} aria-label="Close">
-      <span class="material-icons">close</span>
+      <X size={18} aria-hidden="true" />
     </button>
   {/snippet}
 
   <p class="del-confirm-text">Are you sure you want to delete this entire batch?</p>
   <div class="del-filename-pill">
-    <span class="material-icons">folder_zip</span>
+    <FolderArchive size={16} aria-hidden="true" />
     <span class="del-filename-text">
       {deleteConfirmBatch
         ? deleteConfirmBatch.batchName.length > 48
@@ -186,7 +215,7 @@
     </span>
   </div>
   <div class="del-warning-row">
-    <span class="material-icons del-warn-icon">folder_delete</span>
+    <span class="del-warn-icon"><FolderMinus size={18} aria-hidden="true" /></span>
     <p class="del-warn-text">
       <strong>Warning:</strong> Deleting this batch will permanently remove
       {#if deleteConfirmBatch}
@@ -202,8 +231,8 @@
   {#snippet footer()}
     <div class="del-modal-actions">
       <Button variant="ghost" size="md" onclick={onHideBatchDeleteConfirm}>Cancel</Button>
-      <Button variant="danger" size="md" icon="delete_sweep" onclick={onConfirmBatchDelete}
-        >Delete Batch</Button
+      <Button variant="danger" size="md" onclick={onConfirmBatchDelete}
+        ><Trash2 size={16} aria-hidden="true" /> Delete Batch</Button
       >
     </div>
   {/snippet}
@@ -237,7 +266,7 @@
               ok ? toasts.success('ID copied') : toasts.error('Failed to copy'),
             )}
         >
-          <span class="material-icons id-big-icon">fingerprint</span>
+          <span class="id-big-icon"><FingerprintPattern size={24} aria-hidden="true" /></span>
           <span class="id-overlay-text">{detailsTask.id.substring(0, 8)}</span>
         </button>
         <!-- Right: filename row + source & quality badges -->
@@ -267,7 +296,7 @@
       {/if}
     </div>
     <button class="close-btn" onclick={onHideTaskDetails} aria-label="Close">
-      <span class="material-icons">close</span>
+      <X size={18} aria-hidden="true" />
     </button>
   {/snippet}
 
@@ -333,7 +362,7 @@
 
         <div class="data-row-premium">
           <div class="data-item">
-            <span class="material-icons">calendar_today</span>
+            <CalendarDays size={16} aria-hidden="true" />
             <div class="item-content">
               <span class="l">Added</span><span class="v"
                 >{formatAddedDate(detailsTask.created_at)}</span
@@ -341,7 +370,7 @@
             </div>
           </div>
           <div class="data-item">
-            <span class="material-icons">timer</span>
+            <Timer size={16} aria-hidden="true" />
             <div class="item-content">
               <span class="l"
                 >{detailsTask.state === 'COMPLETED' ? 'Completed At' : 'Estimated Time'}</span
@@ -360,7 +389,7 @@
 
         <div class="data-row-premium">
           <div class="data-item">
-            <span class="material-icons">category</span>
+            <Shapes size={16} aria-hidden="true" />
             <div class="item-content">
               <span class="l">Category</span><span class="v"
                 >{detailsTask.category || 'General'}</span
@@ -368,7 +397,7 @@
             </div>
           </div>
           <div class="data-item">
-            <span class="material-icons">alt_route</span>
+            <Route size={16} aria-hidden="true" />
             <div class="item-content">
               <span class="l">Execution Plan</span><span class="v">{planSummary}</span>
             </div>
@@ -382,8 +411,11 @@
 
         <div class="link-item-premium">
           <div class="link-info">
-            <span class="material-icons link-icon"
-              >{debrid ? 'bolt' : torrent ? 'hub' : 'cloud_done'}</span
+            <span class="link-icon"
+              >{#if debrid}<Zap size={18} aria-hidden="true" />{:else if torrent}<Network
+                  size={18}
+                  aria-hidden="true"
+                />{:else}<CloudCheck size={18} aria-hidden="true" />{/if}</span
             >
             <div class="link-text">
               <span class="l"
@@ -403,7 +435,12 @@
 
         <div class="link-item-premium">
           <div class="link-info">
-            <span class="material-icons link-icon">{debrid || torrent ? 'tag' : 'link'}</span>
+            <span class="link-icon"
+              >{#if debrid || torrent}<Hash size={18} aria-hidden="true" />{:else}<Link
+                  size={18}
+                  aria-hidden="true"
+                />{/if}</span
+            >
             <div class="link-text">
               <span class="l"
                 >{debrid || torrent ? 'Info Hash (BTIH)' : 'Source Host (Redacted)'}</span
@@ -430,7 +467,7 @@
               title={btih ? 'Copy info hash' : 'Copy source host'}
               onclick={() => onCopySafeSource(detailsTask)}
             >
-              <span class="material-icons">content_copy</span>
+              <Copy size={16} aria-hidden="true" />
             </button>
           {/if}
         </div>
@@ -438,7 +475,7 @@
         {#if detailsTask.destination}
           <div class="link-item-premium">
             <div class="link-info">
-              <span class="material-icons link-icon">folder_open</span>
+              <span class="link-icon"><FolderOpen size={18} aria-hidden="true" /></span>
               <div class="link-text">
                 <span class="l">Placed Library Path</span><span
                   class="v"
@@ -455,14 +492,14 @@
                   ok ? toasts.success('Path copied') : toasts.error('Failed to copy path'),
                 )}
             >
-              <span class="material-icons">content_copy</span>
+              <Copy size={16} aria-hidden="true" />
             </button>
           </div>
         {/if}
 
         {#if detailsTask.fallback_reason}
           <div class="fallback-note">
-            <span class="material-icons" aria-hidden="true">info_outline</span>
+            <Info size={16} aria-hidden="true" />
             <span>Previous step fallback: {detailsTask.fallback_reason}</span>
           </div>
         {/if}
@@ -473,7 +510,7 @@
         <div class="details-section error">
           <div class="section-label danger">LAST ERROR</div>
           <div class="error-box-premium">
-            <span class="material-icons">error_outline</span>
+            <CircleAlert size={16} aria-hidden="true" />
             <p>{detailsTask.error_message}</p>
           </div>
         </div>
@@ -506,7 +543,7 @@
               ok ? toasts.success('Batch ID copied') : toasts.error('Failed to copy'),
             )}
         >
-          <span class="material-icons id-big-icon">folder_special</span>
+          <span class="id-big-icon"><FolderHeart size={24} aria-hidden="true" /></span>
           <span class="id-overlay-text">{detailsBatch.batchId.substring(0, 8)}</span>
         </button>
         <!-- Right: batch name stacked -->
@@ -537,7 +574,7 @@
       {/if}
     </div>
     <button class="close-btn" onclick={onHideBatchDetails} aria-label="Close">
-      <span class="material-icons">close</span>
+      <X size={18} aria-hidden="true" />
     </button>
   {/snippet}
 
@@ -602,15 +639,15 @@
           </div>
           <div class="stat-row">
             <span class="stat-label-compact"
-              ><span class="material-icons stat-icon">pause_circle</span> Paused:</span
+              ><span class="stat-icon"><CirclePause size={18} aria-hidden="true" /></span> Paused:</span
             ><span class="stat-value-compact" style="color:var(--cui-text-tertiary);"
               >{detailsBatch.pausedCount}</span
             >
           </div>
           <div class="stat-row">
             <span class="stat-label-compact"
-              ><span class="material-icons stat-icon" style="color:var(--cui-secondary)"
-                >check_circle</span
+              ><span class="stat-icon" style="color:var(--cui-secondary)"
+                ><CircleCheck size={18} aria-hidden="true" /></span
               > Completed:</span
             ><span class="stat-value-compact" style="color:var(--cui-secondary);"
               >{detailsBatch.completedCount}</span
@@ -618,8 +655,8 @@
           </div>
           <div class="stat-row">
             <span class="stat-label-compact"
-              ><span class="material-icons stat-icon" style="color:var(--cui-warning)"
-                >schedule</span
+              ><span class="stat-icon" style="color:var(--cui-warning)"
+                ><Clock size={18} aria-hidden="true" /></span
               > Queued:</span
             ><span class="stat-value-compact" style="color:var(--cui-warning);"
               >{detailsBatch.queuedCount}</span
@@ -627,8 +664,8 @@
           </div>
           <div class="stat-row">
             <span class="stat-label-compact"
-              ><span class="material-icons stat-icon" style="color:var(--cui-primary)"
-                >download</span
+              ><span class="stat-icon" style="color:var(--cui-primary)"
+                ><Download size={18} aria-hidden="true" /></span
               > Downloading:</span
             ><span class="stat-value-compact" style="color:var(--cui-primary);"
               >{detailsBatch.activeCount}</span
@@ -636,7 +673,9 @@
           </div>
           <div class="stat-row">
             <span class="stat-label-compact"
-              ><span class="material-icons stat-icon" style="color:var(--cui-danger)">error</span> Failed:</span
+              ><span class="stat-icon" style="color:var(--cui-danger)"
+                ><CircleAlert size={18} aria-hidden="true" /></span
+              > Failed:</span
             ><span class="stat-value-compact" style="color:var(--cui-danger);"
               >{detailsBatch.failedCount}</span
             >
@@ -651,12 +690,12 @@
         <div class="batch-stats-compact">
           <div class="stat-row">
             <span class="stat-label-compact"
-              ><span class="material-icons stat-icon">event</span> Created:</span
+              ><span class="stat-icon"><CalendarDays size={18} aria-hidden="true" /></span> Created:</span
             ><span class="stat-value-compact">{formatAddedDate(detailsBatch.createdAt)}</span>
           </div>
           <div class="stat-row">
             <span class="stat-label-compact"
-              ><span class="material-icons stat-icon">timer</span> Est. Complete:</span
+              ><span class="stat-icon"><Timer size={18} aria-hidden="true" /></span> Est. Complete:</span
             ><span class="stat-value-compact">
               {detailsBatch.completedCount === detailsBatch.totalItems &&
               detailsBatch.totalItems > 0
@@ -675,23 +714,22 @@
       <div class="batch-action-buttons">
         <Button
           size="sm"
-          icon="play_arrow"
           onclick={() => onBatchAction('resume', detailsBatch)}
           disabled={detailsBatch.pausedCount === 0 && detailsBatch.queuedCount === 0}
-          >Resume All</Button
+          ><Play size={16} aria-hidden="true" /> Resume All</Button
         >
         <Button
           size="sm"
-          icon="pause"
           onclick={() => onBatchAction('pause', detailsBatch)}
-          disabled={detailsBatch.activeCount === 0}>Pause All</Button
+          disabled={detailsBatch.activeCount === 0}
+          ><Pause size={16} aria-hidden="true" /> Pause All</Button
         >
         <Button
           variant="danger"
           size="sm"
-          icon="refresh"
           onclick={() => onBatchAction('retry', detailsBatch)}
-          disabled={detailsBatch.failedCount === 0}>Retry Failed</Button
+          disabled={detailsBatch.failedCount === 0}
+          ><RefreshCw size={16} aria-hidden="true" /> Retry Failed</Button
         >
       </div>
       <Button variant="ghost" size="sm" onclick={onHideBatchDetails}>Close</Button>
@@ -756,8 +794,7 @@
     color: var(--cui-text-primary);
     word-break: break-all;
   }
-  .del-filename-pill .material-icons {
-    font-size: 1rem;
+  .del-filename-pill :global(svg) {
     color: var(--cui-text-tertiary);
     flex-shrink: 0;
   }
@@ -889,8 +926,7 @@
     font-size: 0.76rem;
     line-height: 1.4;
   }
-  .fallback-note .material-icons {
-    font-size: 1rem;
+  .fallback-note :global(svg) {
     color: var(--cui-gold);
     flex-shrink: 0;
   }
@@ -1013,8 +1049,7 @@
     align-items: center;
     gap: 0.85rem;
   }
-  .data-item .material-icons {
-    font-size: 1.25rem;
+  .data-item :global(svg) {
     color: var(--cui-text-tertiary);
   }
   .item-content {
@@ -1101,9 +1136,8 @@
     border-radius: var(--cui-radius-md);
     align-items: flex-start;
   }
-  .error-box-premium .material-icons {
+  .error-box-premium :global(svg) {
     color: var(--cui-danger);
-    font-size: 1.5rem;
   }
   .error-box-premium p {
     margin: 0;

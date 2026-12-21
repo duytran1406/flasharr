@@ -1,4 +1,19 @@
 <script lang="ts">
+  import {
+    Activity,
+    CircleAlert,
+    CircleCheck,
+    CircleHelp,
+    Cloud,
+    Database,
+    Film,
+    Gauge,
+    RefreshCw,
+    TriangleAlert,
+    Tv,
+    Webhook,
+    Wifi,
+  } from 'lucide-svelte';
   import { onMount, onDestroy, untrack } from 'svelte';
   import { animeFade } from '$lib/animations';
   import { Badge } from '@media-set/core-ui';
@@ -78,17 +93,17 @@
     }
   }
 
-  function statusIcon(status: HealthStatus): string {
+  function statusIcon(status: HealthStatus) {
     switch (status) {
       case 'healthy':
-        return 'check_circle';
+        return CircleCheck;
       case 'degraded':
-        return 'warning';
+        return TriangleAlert;
       case 'unhealthy':
-        return 'error';
+        return CircleAlert;
       case 'unknown':
       case 'notconfigured':
-        return 'help';
+        return CircleHelp;
     }
   }
 
@@ -112,7 +127,7 @@
 
   let overallStatus = $derived<HealthStatus>(healthData?.overall_status || 'unhealthy');
   let overallColor = $derived(statusColor(overallStatus));
-  let overallIcon = $derived(statusIcon(overallStatus));
+  let OverallIcon = $derived(statusIcon(overallStatus));
 
   function scheduleTooltipAutoHide() {
     if (hideTimeout) {
@@ -332,29 +347,6 @@
       },
     };
   }
-
-  function getServiceIcon(serviceName: string): string {
-    switch (serviceName) {
-      case 'websocket':
-        return 'wifi';
-      case 'webhook':
-        return 'webhook';
-      case 'sonarr':
-        return 'tv';
-      case 'radarr':
-        return 'movie';
-      case 'fshare':
-        return 'cloud';
-      case 'fshare_ping':
-        return 'network_ping';
-      case 'internet_speed':
-        return 'speed';
-      case 'database':
-        return 'storage';
-      default:
-        return 'help';
-    }
-  }
 </script>
 
 {#if !showDetails}
@@ -391,12 +383,12 @@
     >
       {#if isLoading}
         <div class="tooltip-header">
-          <span class="material-icons rotating">refresh</span>
+          <span aria-hidden="true" class="health-icon rotating"><RefreshCw size="1em" /></span>
           <span>Loading...</span>
         </div>
       {:else if healthData}
         <div class="tooltip-header">
-          <span class="material-icons">{overallIcon}</span>
+          <span aria-hidden="true" class="health-icon"><OverallIcon size="1em" /></span>
           <span class="tooltip-title">System: {overallStatus.toUpperCase()}</span>
           <button
             type="button"
@@ -406,12 +398,14 @@
             title="Refresh health status"
             disabled={isRefreshing}
           >
-            <span class="material-icons" class:rotating={isRefreshing}>refresh</span>
+            <span aria-hidden="true" class="health-icon" class:rotating={isRefreshing}
+              ><RefreshCw size="1em" /></span
+            >
           </button>
         </div>
         <div class="tooltip-services">
           <div class="service-row">
-            <span class="material-icons">{getServiceIcon('websocket')}</span>
+            <span aria-hidden="true" class="health-icon"><Wifi size="1em" /></span>
             <span>WebSocket</span>
             <span class="service-status" style="color: {statusColor(healthData.websocket.status)};">
               {statusSymbol(healthData.websocket.status)}
@@ -423,7 +417,7 @@
 
           {#if healthData.webhook}
             <div class="service-row">
-              <span class="material-icons">{getServiceIcon('webhook')}</span>
+              <span aria-hidden="true" class="health-icon"><Webhook size="1em" /></span>
               <span>Webhook</span>
               <span class="service-status" style="color: {statusColor(healthData.webhook.status)};">
                 {statusSymbol(healthData.webhook.status)}
@@ -436,7 +430,7 @@
 
           {#if healthData.sonarr}
             <div class="service-row">
-              <span class="material-icons">{getServiceIcon('sonarr')}</span>
+              <span aria-hidden="true" class="health-icon"><Tv size="1em" /></span>
               <span>Sonarr</span>
               <span class="service-status" style="color: {statusColor(healthData.sonarr.status)};">
                 {statusSymbol(healthData.sonarr.status)}
@@ -449,7 +443,7 @@
 
           {#if healthData.radarr}
             <div class="service-row">
-              <span class="material-icons">{getServiceIcon('radarr')}</span>
+              <span aria-hidden="true" class="health-icon"><Film size="1em" /></span>
               <span>Radarr</span>
               <span class="service-status" style="color: {statusColor(healthData.radarr.status)};">
                 {statusSymbol(healthData.radarr.status)}
@@ -461,7 +455,7 @@
           {/if}
 
           <div class="service-row">
-            <span class="material-icons">{getServiceIcon('fshare')}</span>
+            <span aria-hidden="true" class="health-icon"><Cloud size="1em" /></span>
             <span>Fshare</span>
             <span class="service-status" style="color: {statusColor(healthData.fshare.status)};">
               {statusSymbol(healthData.fshare.status)}
@@ -470,7 +464,7 @@
 
           {#if healthData.fshare_ping}
             <div class="service-row">
-              <span class="material-icons">{getServiceIcon('fshare_ping')}</span>
+              <span aria-hidden="true" class="health-icon"><Activity size="1em" /></span>
               <span>Fshare Ping</span>
               <span
                 class="service-status"
@@ -486,7 +480,7 @@
 
           {#if healthData.internet_speed}
             <div class="service-row">
-              <span class="material-icons">{getServiceIcon('internet_speed')}</span>
+              <span aria-hidden="true" class="health-icon"><Gauge size="1em" /></span>
               <span>Internet Speed</span>
               <span
                 class="service-status"
@@ -500,7 +494,7 @@
         </div>
       {:else}
         <div class="tooltip-header">
-          <span class="material-icons">error</span>
+          <span aria-hidden="true" class="health-icon"><CircleAlert size="1em" /></span>
           <span class="tooltip-title">Failed to load</span>
           <button
             type="button"
@@ -510,7 +504,9 @@
             title="Retry health check"
             disabled={isRefreshing}
           >
-            <span class="material-icons" class:rotating={isRefreshing}>refresh</span>
+            <span aria-hidden="true" class="health-icon" class:rotating={isRefreshing}
+              ><RefreshCw size="1em" /></span
+            >
           </button>
         </div>
       {/if}
@@ -527,20 +523,22 @@
         disabled={isLoading || isRefreshing}
         aria-label="Refresh health status"
       >
-        <span class="material-icons" class:rotating={isRefreshing}>refresh</span>
+        <span aria-hidden="true" class="health-icon" class:rotating={isRefreshing}
+          ><RefreshCw size="1em" /></span
+        >
         <span>Refresh</span>
       </button>
     </div>
     {#if isLoading}
       <div class="loading-state">
-        <span class="material-icons rotating">refresh</span>
+        <span aria-hidden="true" class="health-icon rotating"><RefreshCw size="1em" /></span>
         <span>Checking system health...</span>
       </div>
     {:else if healthData}
       <div class="status-grid">
         <div class="status-card">
           <div class="card-header">
-            <span class="material-icons" aria-hidden="true">{getServiceIcon('websocket')}</span>
+            <span aria-hidden="true" class="health-icon"><Wifi size="1em" /></span>
             <span class="service-name">WebSocket</span>
           </div>
           <div class="card-body">
@@ -558,7 +556,7 @@
         {#if healthData.sonarr}
           <div class="status-card">
             <div class="card-header">
-              <span class="material-icons" aria-hidden="true">{getServiceIcon('sonarr')}</span>
+              <span aria-hidden="true" class="health-icon"><Tv size="1em" /></span>
               <span class="service-name">Sonarr</span>
             </div>
             <div class="card-body">
@@ -580,7 +578,7 @@
         {#if healthData.radarr}
           <div class="status-card">
             <div class="card-header">
-              <span class="material-icons" aria-hidden="true">{getServiceIcon('radarr')}</span>
+              <span aria-hidden="true" class="health-icon"><Film size="1em" /></span>
               <span class="service-name">Radarr</span>
             </div>
             <div class="card-body">
@@ -601,7 +599,7 @@
 
         <div class="status-card">
           <div class="card-header">
-            <span class="material-icons" aria-hidden="true">{getServiceIcon('fshare')}</span>
+            <span aria-hidden="true" class="health-icon"><Cloud size="1em" /></span>
             <span class="service-name">Fshare</span>
           </div>
           <div class="card-body">
@@ -621,8 +619,7 @@
 
         <div class="status-card">
           <div class="card-header">
-            <span class="material-icons" aria-hidden="true">{getServiceIcon('internet_speed')}</span
-            >
+            <span aria-hidden="true" class="health-icon"><Gauge size="1em" /></span>
             <span class="service-name">Internet Speed</span>
           </div>
           <div class="card-body">
@@ -639,7 +636,7 @@
 
         <div class="status-card">
           <div class="card-header">
-            <span class="material-icons" aria-hidden="true">{getServiceIcon('database')}</span>
+            <span aria-hidden="true" class="health-icon"><Database size="1em" /></span>
             <span class="service-name">Database</span>
           </div>
           <div class="card-body">
@@ -656,7 +653,7 @@
       </div>
     {:else}
       <div class="error-state">
-        <span class="material-icons">error_outline</span>
+        <span aria-hidden="true" class="health-icon"><CircleAlert size="1em" /></span>
         <span>Failed to load health status</span>
       </div>
     {/if}
@@ -825,11 +822,11 @@
     cursor: default;
   }
 
-  .refresh-panel-btn .material-icons {
+  .refresh-panel-btn .health-icon {
     font-size: 1rem;
   }
 
-  .tooltip-header .material-icons {
+  .tooltip-header .health-icon {
     font-size: 1rem;
   }
 
@@ -864,7 +861,7 @@
     border-color: var(--cui-glass-border-active);
   }
 
-  .service-row .material-icons {
+  .service-row .health-icon {
     font-size: 1.05rem;
     color: var(--cui-primary);
     flex-shrink: 0;
@@ -915,9 +912,13 @@
     font-size: 0.9rem;
   }
 
-  .loading-state .material-icons,
-  .error-state .material-icons {
+  .loading-state .health-icon,
+  .error-state .health-icon {
     font-size: 1.5rem;
+  }
+
+  .health-icon {
+    display: inline-flex;
   }
 
   .rotating {
@@ -968,7 +969,7 @@
     min-width: 0;
   }
 
-  .card-header .material-icons {
+  .card-header .health-icon {
     font-size: 1.35rem;
     color: var(--cui-primary);
     flex-shrink: 0;

@@ -1,4 +1,17 @@
 <script lang="ts">
+  import {
+    CircleAlert,
+    CircleCheck,
+    Film,
+    FolderHeart,
+    FolderPlus,
+    Plus,
+    Radar,
+    Trash2,
+    TriangleAlert,
+    Tv,
+    X,
+  } from 'lucide-svelte';
   /**
    * Authentic Sonarr/Radarr Root Folders Tile Grid + Modal (`RootFolderEditor.svelte`).
    * Renders each configured Root Folder as a compact tile with disk free space bar &
@@ -181,9 +194,12 @@
     >
       <div class="tile-top">
         <div class="path-group">
-          <span class="material-icons folder-icon" aria-hidden="true">
-            {mediaScope === 'movie' ? 'movie' : 'live_tv'}
-          </span>
+          <span class="folder-icon"
+            >{#if mediaScope === 'movie'}<Film size={18} aria-hidden="true" />{:else}<Tv
+                size={18}
+                aria-hidden="true"
+              />{/if}</span
+          >
           <strong class="tile-path" title={folder.path}>{folder.path}</strong>
         </div>
         {#if healthProblem}
@@ -224,7 +240,7 @@
     aria-label={`Add ${mediaScope === 'movie' ? 'Movie' : 'TV Series'} root folder`}
     onclick={openAdd}
   >
-    <span class="material-icons add-plus" aria-hidden="true">create_new_folder</span>
+    <span class="add-plus"><FolderPlus size={24} aria-hidden="true" /></span>
     <strong>Add Root Folder</strong>
     <span class="add-hint">
       e.g. {mediaScope === 'movie' ? '/media/movies' : '/media/tv'}
@@ -246,7 +262,7 @@
     <div class="modal-head-wrap">
       <div>
         <div class="modal-title-line">
-          <span class="material-icons modal-icon" aria-hidden="true">create_new_folder</span>
+          <span class="modal-icon"><FolderPlus size={18} aria-hidden="true" /></span>
           <h3>Add {mediaScope === 'movie' ? 'Movie' : 'TV Series'} Root Folder</h3>
         </div>
         <p class="modal-sub">
@@ -261,7 +277,7 @@
         disabled={addingRoot}
         onclick={() => (addModalOpen = false)}
       >
-        <span class="material-icons" aria-hidden="true">close</span>
+        <X size={18} aria-hidden="true" />
       </button>
     </div>
   {/snippet}
@@ -293,7 +309,7 @@
 
     {#if rootError}
       <div class="inline-alert" role="alert">
-        <span class="material-icons" aria-hidden="true">warning_amber</span>
+        <TriangleAlert size={16} aria-hidden="true" />
         <span>{rootError}</span>
       </div>
     {/if}
@@ -314,10 +330,9 @@
         <Button
           variant="primary"
           size="sm"
-          icon="add"
           loading={addingRoot}
           onclick={() => void submitNewRootFolder()}
-        >
+          ><Plus size={16} aria-hidden="true" />
           ADD ROOT FOLDER
         </Button>
       </div>
@@ -339,7 +354,7 @@
     <div class="modal-head-wrap">
       <div>
         <div class="modal-title-line">
-          <span class="material-icons modal-icon" aria-hidden="true">folder_special</span>
+          <span class="modal-icon"><FolderHeart size={18} aria-hidden="true" /></span>
           <h3>Root Folder Details</h3>
         </div>
         <p class="modal-sub">Inspect disk free space, verify health, or scan existing files.</p>
@@ -351,7 +366,7 @@
         disabled={removingRoot || scanningFolder}
         onclick={() => (inspectTarget = null)}
       >
-        <span class="material-icons" aria-hidden="true">close</span>
+        <X size={18} aria-hidden="true" />
       </button>
     </div>
   {/snippet}
@@ -380,19 +395,19 @@
 
       {#if healthProblem}
         <div class="inline-alert" role="alert">
-          <span class="material-icons" aria-hidden="true">error_outline</span>
+          <CircleAlert size={16} aria-hidden="true" />
           <span>{healthProblem.message}</span>
         </div>
       {/if}
 
       {#if rootError}
         <div class="inline-alert" role="alert">
-          <span class="material-icons" aria-hidden="true">warning_amber</span>
+          <TriangleAlert size={16} aria-hidden="true" />
           <span>{rootError}</span>
         </div>
       {:else if scanNotice}
         <div class="inline-ok" role="status">
-          <span class="material-icons" aria-hidden="true">check_circle</span>
+          <CircleCheck size={16} aria-hidden="true" />
           <span>{scanNotice}</span>
         </div>
       {/if}
@@ -406,11 +421,10 @@
           <Button
             variant="danger"
             size="sm"
-            icon="delete_forever"
             loading={removingRoot}
             disabled={scanningFolder}
             onclick={() => void handleRemoveInspected()}
-          >
+            ><Trash2 size={16} aria-hidden="true" />
             Confirm Remove
           </Button>
           <Button
@@ -425,10 +439,9 @@
           <Button
             variant="danger"
             size="sm"
-            icon="delete_outline"
             disabled={removingRoot || scanningFolder}
             onclick={() => (confirmingRemove = true)}
-          >
+            ><Trash2 size={16} aria-hidden="true" />
             Remove Folder
           </Button>
         {/if}
@@ -437,11 +450,10 @@
         <Button
           variant="secondary"
           size="sm"
-          icon="radar"
           loading={scanningFolder}
           disabled={removingRoot}
           onclick={() => void scanInspectedFolder()}
-        >
+          ><Radar size={16} aria-hidden="true" />
           Scan Folder
         </Button>
         <Button
@@ -474,7 +486,7 @@
     padding: 0.85rem 1rem;
     background: var(--cui-glass);
     border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-card, 12px);
+    border-radius: var(--cui-radius-md);
     color: inherit;
     text-align: start;
     cursor: pointer;
@@ -573,7 +585,7 @@
     gap: 4px;
     min-height: 118px;
     padding: var(--cui-space-md);
-    border-radius: var(--cui-radius-card, 12px);
+    border-radius: var(--cui-radius-md);
     border: 1px dashed color-mix(in srgb, var(--cui-primary) 34%, var(--cui-glass-border));
     background: color-mix(in srgb, var(--cui-surface-2) 55%, transparent);
     color: var(--cui-text-secondary);
@@ -726,9 +738,8 @@
     color: var(--cui-text-primary);
   }
 
-  .inline-alert .material-icons {
+  .inline-alert :global(svg) {
     color: var(--cui-danger);
-    font-size: 1.1rem;
   }
 
   .inline-ok {
@@ -741,10 +752,6 @@
     border: 1px solid color-mix(in srgb, var(--cui-secondary) 36%, transparent);
     font-size: var(--cui-text-xs);
     color: var(--cui-secondary);
-  }
-
-  .inline-ok .material-icons {
-    font-size: 1.1rem;
   }
 
   .arr-modal-footer {

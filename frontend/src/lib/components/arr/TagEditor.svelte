@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Check, Pencil, Plus, Tag, TriangleAlert, X } from 'lucide-svelte';
   /**
    * Routing & Organization Tags Summary Card + Modal (`TagEditor.svelte`).
    * Displays `#tag` pills concisely on `/arr/settings` and opens full tag creation,
@@ -93,7 +94,7 @@
 
   <header class="tile-head">
     <div class="tile-title-row">
-      <span class="material-icons tile-icon" aria-hidden="true">sell</span>
+      <span class="tile-icon"><Tag size={18} aria-hidden="true" /></span>
       <h3 id="tags-heading">Routing &amp; Organization Tags</h3>
     </div>
     <Badge variant="default" size="xs" text={`${tags.length} TAGS`} />
@@ -121,7 +122,8 @@
   </div>
 
   <footer class="tile-footer">
-    <Button variant="secondary" size="sm" icon="sell" onclick={() => (modalOpen = true)}>
+    <Button variant="secondary" size="sm" onclick={() => (modalOpen = true)}
+      ><Tag size={16} aria-hidden="true" />
       {tags.length > 0 ? 'Manage Tags' : 'Add Tags'}
     </Button>
   </footer>
@@ -140,7 +142,7 @@
     <div class="modal-head-wrap">
       <div>
         <div class="modal-title-line">
-          <span class="material-icons modal-icon" aria-hidden="true">sell</span>
+          <span class="modal-icon"><Tag size={18} aria-hidden="true" /></span>
           <h3>Routing &amp; Organization Tags</h3>
           <Badge variant="default" size="xs" text={String(tags.length)} />
         </div>
@@ -155,7 +157,7 @@
         disabled={busy}
         onclick={() => (modalOpen = false)}
       >
-        <span class="material-icons" aria-hidden="true">close</span>
+        <X size={18} aria-hidden="true" />
       </button>
     </div>
   {/snippet}
@@ -177,13 +179,8 @@
         placeholder="e.g. viet-vip, anime-4k, family"
         autocomplete="off"
       />
-      <Button
-        type="submit"
-        variant="primary"
-        size="sm"
-        icon="add"
-        loading={busy && editingId === null}
-      >
+      <Button type="submit" variant="primary" size="sm" loading={busy && editingId === null}
+        ><Plus size={16} aria-hidden="true" />
         Add Tag
       </Button>
     </form>
@@ -206,7 +203,7 @@
 
     {#if errorMsg}
       <div class="inline-alert" role="alert">
-        <span class="material-icons" aria-hidden="true">warning_amber</span>
+        <TriangleAlert size={16} aria-hidden="true" />
         <span>{errorMsg}</span>
       </div>
     {/if}
@@ -219,7 +216,8 @@
         </label>
         <div class="rename-actions">
           <Button variant="ghost" size="sm" onclick={() => (editingId = null)}>Cancel</Button>
-          <Button type="submit" variant="primary" size="sm" icon="check" loading={busy}>
+          <Button type="submit" variant="primary" size="sm" loading={busy}
+            ><Check size={16} aria-hidden="true" />
             Save Name
           </Button>
         </div>
@@ -241,7 +239,7 @@
                 aria-label={`Rename tag ${tag.label}`}
                 onclick={() => startRename(tag)}
               >
-                <span class="material-icons" aria-hidden="true">edit</span>
+                <Pencil size={16} aria-hidden="true" />
               </button>
             </Tooltip>
             <Tooltip text={`Remove ${tag.label}`}>
@@ -252,7 +250,7 @@
                 disabled={busy}
                 onclick={() => void handleRemove(tag.id)}
               >
-                <span class="material-icons" aria-hidden="true">close</span>
+                <X size={18} aria-hidden="true" />
               </button>
             </Tooltip>
           </li>
@@ -291,7 +289,7 @@
     min-width: 0;
     background: var(--cui-glass);
     border: 1px solid color-mix(in srgb, var(--cui-primary) 22%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-card, 12px);
+    border-radius: var(--cui-radius-md);
     box-shadow: var(--cui-shadow-glass);
     overflow: hidden;
   }
@@ -515,9 +513,8 @@
     color: var(--cui-text-primary);
   }
 
-  .inline-alert .material-icons {
+  .inline-alert :global(svg) {
     color: var(--cui-danger);
-    font-size: 1rem;
   }
 
   .rename-form {
@@ -612,9 +609,5 @@
 
   .tag-icon-btn.danger:hover {
     color: var(--cui-danger);
-  }
-
-  .tag-icon-btn .material-icons {
-    font-size: 0.9rem;
   }
 </style>

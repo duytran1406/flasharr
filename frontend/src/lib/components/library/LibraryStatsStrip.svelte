@@ -69,7 +69,7 @@
 
 <ul class="stats-strip" aria-label="Library summary metrics">
   {#each cells as cell (cell.label)}
-    <li class="stat" class:is-warn={cell.warn}>
+    <li class="stat-chip" class:is-warn={cell.warn}>
       <span class="stat-label">{cell.label}</span>
       <span class="stat-value">{cell.value}</span>
     </li>
@@ -81,30 +81,48 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--cui-space-xxs) var(--cui-space-lg);
+    gap: var(--cui-space-xs);
     margin: 0;
     padding: var(--cui-space-sm) var(--cui-space-md) var(--cui-space-xxs);
     list-style: none;
     font-size: var(--cui-text-xs);
   }
-  .stat {
-    display: flex;
-    align-items: baseline;
+  .stat-chip {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    padding: 0.45rem 0.8rem;
+    background: var(--cui-surface-hover);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control-lg);
     gap: var(--cui-space-xs);
     color: var(--cui-text-secondary);
+  }
+  .stat-label {
+    font-size: 0.64rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
   }
   .stat-value {
     color: var(--cui-text-primary);
     font: 600 var(--cui-text-sm) var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
   }
-  .stat.is-warn .stat-value {
+  .stat-chip.is-warn {
+    border-color: color-mix(in srgb, var(--cui-warning) 30%, transparent);
+  }
+  .stat-chip.is-warn .stat-value {
     color: var(--cui-warning);
   }
   @media (max-width: 768px) {
     .stats-strip {
       padding-inline: var(--cui-space-sm);
-      gap: var(--cui-space-xxs) var(--cui-space-md);
+      gap: var(--cui-space-xxs);
+    }
+    .stat-chip {
+      gap: var(--cui-space-xxs);
+      padding: var(--cui-space-xxs) var(--cui-space-xs);
     }
   }
 </style>

@@ -8,6 +8,7 @@
     Download,
     Film,
     FolderHeart,
+    FolderOpen,
     Globe,
     History,
     KeyRound,
@@ -48,6 +49,8 @@
     terminal: Terminal,
     movie: Film,
     tv: Tv,
+    live_tv: Tv,
+    folder_open: FolderOpen,
     collections_bookmark: FolderHeart,
   };
 </script>

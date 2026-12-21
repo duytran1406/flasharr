@@ -623,7 +623,7 @@
     aria-live="polite"
     aria-label={`${mediaRecordCount} top-level media records`}>{mediaRecordCount} media</span
   >
-  <div class="section-box">
+  <div class="section-box bento-card">
     <DownloadsToolbar
       connectionText={$realtimeConnectionIndicator.text}
       connected={$isRealtimeConnected}
@@ -795,8 +795,7 @@
     font-size: 0.8rem;
   }
   .section-box {
-    background: var(--cui-surface-1);
-    overflow: hidden;
+    padding: 0;
     display: flex;
     flex-direction: column;
     flex: 1;

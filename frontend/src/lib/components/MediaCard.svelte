@@ -365,7 +365,7 @@
     text-decoration: none;
     color: inherit;
     display: block;
-    border-radius: var(--cui-radius-surface, 10px);
+    border-radius: var(--cui-radius-control-lg);
     cursor: pointer;
     position: relative;
   }
@@ -383,15 +383,19 @@
   .poster-wrap {
     position: relative;
     aspect-ratio: 2/3;
-    border-radius: var(--cui-radius-surface, 10px);
+    border-radius: var(--cui-radius-control-lg);
     overflow: hidden;
     background: var(--cui-surface-hover);
     border: 1px solid var(--cui-glass-border);
-    transition: border-color var(--cui-duration-fast) var(--cui-ease-standard);
+    box-shadow: 0 4px 12px var(--ux-shadow);
   }
-  @media (hover: hover) {
+  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .poster-wrap {
+      transition: transform 220ms var(--cui-ease-out);
+    }
     .media-card.poster-card:hover .poster-wrap {
-      border-color: var(--cui-primary);
+      transform: translateY(-5px) scale(1.02);
+      box-shadow: 0 16px 32px var(--ux-shadow);
     }
   }
   .library-status-bar {
@@ -403,6 +407,14 @@
     z-index: 3;
     overflow: visible;
     box-shadow: 0 1px 6px var(--cui-glass);
+  }
+  .library-status-bar::after {
+    content: '';
+    position: absolute;
+    inset: -2px 0 0;
+    background: inherit;
+    opacity: 0.65;
+    filter: blur(8px);
   }
   .poster {
     width: 100%;
@@ -430,7 +442,7 @@
       color-mix(in srgb, var(--cui-surface-0) 88%, transparent) 68%,
       transparent 100%
     );
-    padding: 2rem var(--cui-space-sm) var(--cui-space-xs);
+    padding: 0.9rem 0.55rem 0.5rem;
     display: flex;
     flex-direction: column;
     gap: 3px;

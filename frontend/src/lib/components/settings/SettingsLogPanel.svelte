@@ -1,5 +1,15 @@
 <!-- Lucian UX/UI Prompt #166 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#166 -->
 <script lang="ts">
+  import {
+    CircleAlert,
+    CircleCheck,
+    CloudDownload,
+    History,
+    Hourglass,
+    Inbox,
+    Terminal,
+    Trash2,
+  } from 'lucide-svelte';
   import type { ActivityEvent, LogEntry } from '$lib/stores/system';
 
   type LogCategory = 'services' | 'system';
@@ -22,15 +32,15 @@
     errorsOnly ? activities.filter((item) => item.kind === 'failed') : activities,
   );
 
-  const activityIcons: Record<string, string> = {
-    queued: 'cloud_download',
-    completed: 'check_circle',
-    failed: 'error',
+  const activityIcons: Record<string, typeof CloudDownload> = {
+    queued: CloudDownload,
+    completed: CircleCheck,
+    failed: CircleAlert,
   };
 
-  const categories: { id: LogCategory; label: string; icon: string }[] = [
-    { id: 'services', label: 'System Log', icon: 'terminal' },
-    { id: 'system', label: 'Activity', icon: 'history' },
+  const categories: { id: LogCategory; label: string; icon: typeof History }[] = [
+    { id: 'services', label: 'System Log', icon: Terminal },
+    { id: 'system', label: 'Activity', icon: History },
   ];
 
   function handleTabKeydown(event: KeyboardEvent, index: number) {
@@ -59,7 +69,7 @@
           tabindex={activeCategory === category.id ? 0 : -1}
           onclick={() => (activeCategory = category.id)}
           onkeydown={(event) => handleTabKeydown(event, index)}
-          ><span class="material-icons" aria-hidden="true">{category.icon}</span>
+          ><category.icon size={16} aria-hidden="true" />
           {category.label}</button
         >
       {/each}
@@ -79,7 +89,7 @@
           class="btn-clear-log"
           onclick={onClearLogs}
           title="Clear local log view"
-          aria-label="Clear local log view"><span class="material-icons">delete_sweep</span></button
+          aria-label="Clear local log view"><Trash2 size={16} aria-hidden="true" /></button
         >
       {/if}
     </div>
@@ -94,7 +104,7 @@
     {#if activeCategory === 'services'}
       {#if visibleLogs.length === 0}
         <div class="log-empty">
-          <span class="material-icons">hourglass_empty</span>
+          <Hourglass size={16} aria-hidden="true" />
           {errorsOnly ? 'No error lines in current stream.' : 'Waiting for system signals...'}
         </div>
       {:else}
@@ -109,14 +119,15 @@
       <div class="activity-feed">
         {#if visibleActivities.length === 0}
           <div class="log-empty">
-            <span class="material-icons">inbox</span>
+            <Inbox size={16} aria-hidden="true" />
             {errorsOnly ? 'No failed activities.' : 'No recent activity'}
           </div>
         {:else}
           {#each visibleActivities as activity, idx (`${idx}:${activity.timestamp}:${activity.kind}`)}
+            {@const ActivityIcon = activityIcons[activity.kind] ?? CircleAlert}
             <div class="activity-item" class:failed={activity.kind === 'failed'}>
               <div class="activity-icon">
-                <span class="material-icons">{activityIcons[activity.kind]}</span>
+                <ActivityIcon size={16} aria-hidden="true" />
               </div>
               <div class="activity-content">
                 <span class="activity-msg">{activity.message}</span><span class="activity-time"
@@ -149,7 +160,7 @@
     max-width: 100%;
     background: var(--cui-surface-1);
     border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-card, 12px);
+    border-radius: var(--cui-radius-md);
     overflow: hidden;
   }
 
@@ -193,10 +204,6 @@
       color var(--cui-duration-fast) var(--cui-ease-standard),
       background var(--cui-duration-fast) var(--cui-ease-standard),
       border-color var(--cui-duration-fast) var(--cui-ease-standard);
-  }
-
-  .log-tab .material-icons {
-    font-size: 0.96rem;
   }
 
   .log-tab:hover:not(.active) {
@@ -380,8 +387,7 @@
     flex-shrink: 0;
   }
 
-  .activity-icon .material-icons {
-    font-size: 0.85rem;
+  .activity-icon :global(svg) {
     color: var(--cui-primary);
   }
 
@@ -389,7 +395,7 @@
     background: color-mix(in srgb, var(--cui-danger) 14%, transparent);
   }
 
-  .activity-item.failed .material-icons {
+  .activity-item.failed :global(svg) {
     color: var(--cui-danger);
   }
 

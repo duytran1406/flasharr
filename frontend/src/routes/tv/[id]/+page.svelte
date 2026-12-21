@@ -590,30 +590,45 @@
     {:else}
       <TVDetailHero {tv} {loading} {libraryProgress} bind:posterLoaded bind:backdropLoaded />
 
-      <div class="top-deck-wrap">
-        <TitleManagementDeck
-          controller={tvArrController}
-          {inLibrary}
-          {loading}
-          title={tv?.name ?? librarySeries?.title ?? 'TV Series'}
-          tmdbId={addTmdbId}
-          tvdbId={addTvdbId}
-          seasons={regularSeasons}
-          episodeProgress={libraryProgress}
-          bind:filesModalOpen
-          bind:editModalOpen
-          bind:addModalOpen
-          onChooseRelease={handleSmartSearch}
-          onWatchTrailer={addTmdbId !== null ? handleWatchTrailer : undefined}
-          onLibraryAdded={handleLibraryAdded}
-          onRemoved={handleLibraryRemoved}
-          onFilesChanged={handleFilesChanged}
-        />
-      </div>
+      {#snippet titleDeck()}
+        <div class="top-deck-wrap" class:discovery-deck={!inLibrary}>
+          <TitleManagementDeck
+            controller={tvArrController}
+            {inLibrary}
+            {loading}
+            title={tv?.name ?? librarySeries?.title ?? 'TV Series'}
+            tmdbId={addTmdbId}
+            tvdbId={addTvdbId}
+            seasons={regularSeasons}
+            episodeProgress={libraryProgress}
+            bind:filesModalOpen
+            bind:editModalOpen
+            bind:addModalOpen
+            onChooseRelease={handleSmartSearch}
+            onWatchTrailer={addTmdbId !== null ? handleWatchTrailer : undefined}
+            onLibraryAdded={handleLibraryAdded}
+            onRemoved={handleLibraryRemoved}
+            onFilesChanged={handleFilesChanged}
+          />
+        </div>
+      {/snippet}
+      {#if inLibrary}{@render titleDeck()}{/if}
 
       <div class="detail-grid">
+        <TVActionPanel
+          discovery={titleDeck}
+          {loading}
+          {inLibrary}
+          {librarySeries}
+          {libraryProgress}
+          {contentRating}
+          {tags}
+          {tv}
+          onWatchTrailer={addTmdbId !== null ? handleWatchTrailer : undefined}
+          {ratingSource}
+        />
         <div class="main-content">
-          <section class="overview-card">
+          <section class="overview-card glass-panel">
             <h2 class="section-label">Overview</h2>
             {#if loading}
               <div class="skeleton skeleton-text"></div>
@@ -665,18 +680,6 @@
             />
           {/if}
         </div>
-
-        <TVActionPanel
-          {loading}
-          {inLibrary}
-          {librarySeries}
-          {libraryProgress}
-          {contentRating}
-          {tags}
-          {tv}
-          onWatchTrailer={addTmdbId !== null ? handleWatchTrailer : undefined}
-          {ratingSource}
-        />
       </div>
     {/if}
   </div>
@@ -702,7 +705,7 @@
     width: 100%;
     min-height: calc(100dvh - 80px);
     padding-bottom: max(2rem, env(safe-area-inset-bottom));
-    background: var(--cui-surface-1);
+    background: var(--cui-surface-0);
     color: var(--cui-text-primary);
   }
   .detail-container {
@@ -715,12 +718,15 @@
     margin: 0 auto;
     padding: 1.5rem 2rem 0;
   }
+  .top-deck-wrap.discovery-deck {
+    padding: 0;
+  }
   .top-deck-wrap :global(.title-deck) {
     margin-bottom: 0;
   }
   .detail-grid {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 330px;
+    grid-template-columns: minmax(0, 1fr) 350px;
     gap: 1.75rem;
     padding: 1.5rem 2rem 3rem;
     max-width: 1400px;
@@ -729,12 +735,14 @@
     align-items: start;
   }
   .main-content {
+    grid-area: 1 / 1;
     min-width: 0;
     display: flex;
     flex-direction: column;
     gap: 1.5rem;
   }
   .overview-card {
+    padding: clamp(1rem, 2vw, 1.5rem);
     display: flex;
     flex-direction: column;
     min-width: 0;
@@ -742,9 +750,11 @@
     overflow-wrap: anywhere;
   }
   .section-label {
-    font: 650 var(--cui-text-lg)/1.3 var(--cui-font-heading);
+    font: 800 var(--cui-text-xs)/1.3 var(--cui-font-mono);
+    text-transform: uppercase;
+    letter-spacing: 0.13em;
     margin: 0;
-    color: var(--cui-text-primary);
+    color: var(--cui-primary);
   }
   .overview-text {
     font-size: 0.98rem;
@@ -779,6 +789,12 @@
     margin-bottom: 0.75rem;
   }
   @media (max-width: 1024px) {
+    .detail-grid :global(.detail-sidebar) {
+      display: contents;
+    }
+    .main-content {
+      grid-row: 2;
+    }
     .detail-grid {
       grid-template-columns: minmax(0, 1fr);
     }

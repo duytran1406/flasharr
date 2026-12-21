@@ -58,8 +58,8 @@
   });
 </script>
 
-<section class="bridge-card" aria-labelledby="general-library-bridge">
-  <div class="bridge-head">
+<section class="bento-card bridge-card" aria-labelledby="general-library-bridge">
+  <div class="bridge-head bento-head cyan-accent">
     <div class="head-left">
       <Layers size={16} aria-hidden="true" />
       <div>
@@ -177,19 +177,14 @@
 
 <style>
   .bridge-card {
-    overflow: hidden;
-    border-radius: var(--cui-radius-card);
     display: flex;
     flex-direction: column;
     min-width: 0;
     min-height: 0;
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-1);
   }
 
   .bridge-head {
     padding: var(--cui-space-sm) var(--cui-space-md);
-    background: var(--cui-surface-2);
   }
 
   .head-left {

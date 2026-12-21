@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Hourglass, Plus, Save, Trash2, TriangleAlert, X } from 'lucide-svelte';
   /**
    * Authentic Sonarr/Radarr Delay Profiles Tile Grid + Modal Editor (`DelayProfileEditor.svelte`).
    * Renders the Default Protocol Order tile, each configured Delay Profile tile, and a
@@ -139,7 +140,7 @@
   {/each}
 
   <button type="button" class="arr-add-tile" aria-label="Add delay profile" onclick={openCreate}>
-    <span class="material-icons add-plus" aria-hidden="true">add</span>
+    <span class="add-plus"><Plus size={24} aria-hidden="true" /></span>
     <strong>Add Delay Profile</strong>
     <span class="add-hint">Hold P2P torrents for VIP / Debrid</span>
   </button>
@@ -156,7 +157,7 @@
     <div class="modal-head-wrap">
       <div>
         <div class="modal-title-line">
-          <span class="material-icons modal-icon" aria-hidden="true">hourglass_top</span>
+          <span class="modal-icon"><Hourglass size={18} aria-hidden="true" /></span>
           <h3>{draftId === 0 ? 'Add Delay Profile' : `Edit Delay Profile - ${draftName}`}</h3>
         </div>
         <p class="modal-sub">
@@ -170,7 +171,7 @@
         disabled={saving || deleting}
         onclick={closeModal}
       >
-        <span class="material-icons" aria-hidden="true">close</span>
+        <X size={18} aria-hidden="true" />
       </button>
     </div>
   {/snippet}
@@ -184,7 +185,7 @@
   >
     {#if errorMsg}
       <div class="inline-alert" role="alert">
-        <span class="material-icons" aria-hidden="true">warning_amber</span>
+        <TriangleAlert size={16} aria-hidden="true" />
         <span>{errorMsg}</span>
       </div>
     {/if}
@@ -250,11 +251,10 @@
             <Button
               variant="danger"
               size="sm"
-              icon="delete_forever"
               loading={deleting}
               disabled={saving}
               onclick={() => void handleDeleteCurrent()}
-            >
+              ><Trash2 size={16} aria-hidden="true" />
               Confirm Delete
             </Button>
             <Button
@@ -269,10 +269,9 @@
             <Button
               variant="danger"
               size="sm"
-              icon="delete_outline"
               disabled={saving || deleting}
               onclick={() => (confirmingDelete = true)}
-            >
+              ><Trash2 size={16} aria-hidden="true" />
               Delete
             </Button>
           {/if}
@@ -285,11 +284,10 @@
         <Button
           variant="primary"
           size="sm"
-          icon="save"
           loading={saving}
           disabled={deleting}
           onclick={() => void saveDelayRule()}
-        >
+          ><Save size={16} aria-hidden="true" />
           Save
         </Button>
       </div>
@@ -314,7 +312,7 @@
     padding: 0.85rem 1rem;
     background: var(--cui-glass);
     border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-card, 12px);
+    border-radius: var(--cui-radius-md);
     color: inherit;
     text-align: start;
     min-width: 0;
@@ -406,7 +404,7 @@
     gap: 4px;
     min-height: 126px;
     padding: var(--cui-space-md);
-    border-radius: var(--cui-radius-card, 12px);
+    border-radius: var(--cui-radius-md);
     border: 1px dashed color-mix(in srgb, var(--cui-primary) 34%, var(--cui-glass-border));
     background: color-mix(in srgb, var(--cui-surface-2) 55%, transparent);
     color: var(--cui-text-secondary);
@@ -492,9 +490,8 @@
     color: var(--cui-text-primary);
   }
 
-  .inline-alert .material-icons {
+  .inline-alert :global(svg) {
     color: var(--cui-danger);
-    font-size: 1rem;
   }
 
   .field-col {

@@ -11,7 +11,7 @@
   --cui-accent: #7000ff;
   --cui-gold: #ffb700;
   --cui-success: #22c55e;
-  --cui-warning: var(--cui-gold);
+  --cui-warning: gold;
   --cui-danger: #ff5252;
   --cui-info: #2196f3;
   --cui-score-elite: #8b5cf6;
@@ -62,13 +62,13 @@
   --cui-space-xl: 32px;
   --cui-space-xxl: 48px;
   --cui-radius-none: 0px;
-  --cui-radius-sm: 6px;
-  --cui-radius-md: 8px;
-  --cui-radius-lg: 10px;
-  --cui-radius-xl: 12px;
+  --cui-radius-sm: 0;
+  --cui-radius-md: 0;
+  --cui-radius-lg: 0;
+  --cui-radius-xl: 0;
   --cui-radius-control: 8px;
   --cui-radius-control-lg: 10px;
-  --cui-radius-surface: 10px;
+  --cui-radius-surface: var(--cui-radius-lg);
   --cui-radius-card: 12px;
   --cui-radius-full: 9999px;
   --cui-duration-instant: 80ms;
@@ -253,6 +253,14 @@ h6 {
 :focus-visible {
   outline: 2px solid var(--cui-primary);
   outline-offset: 2px;
+}
+button:focus-visible,
+a:focus-visible,
+[role="button"]:focus-visible {
+  box-shadow:
+    0 0 0 2px var(--cui-primary),
+    0 0 15px var(--cui-input-focus);
+  outline: none;
 }
 .font-heading {
   font-family: var(--cui-font-heading);

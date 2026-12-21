@@ -1,5 +1,6 @@
 <!-- Lucian UX/UI Prompt #062 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#062 -->
 <script lang="ts">
+  import { CircleCheck } from 'lucide-svelte';
   import { tick } from 'svelte';
   import { Button } from '@media-set/core-ui';
   import { authStore } from '$lib/stores/auth.svelte';
@@ -62,7 +63,7 @@
       <div class="brand-lockup">
         <img src="/images/flasharr_logo.png" width="28" height="28" alt="" aria-hidden="true" />
         <span class="brand-wordmark">FLASHARR</span>
-        <span class="material-icons status-glyph" aria-hidden="true">check_circle</span>
+        <span class="status-glyph" aria-hidden="true"><CircleCheck size="1em" /></span>
       </div>
       <h1>Administrator created</h1>
       <p class="copy">

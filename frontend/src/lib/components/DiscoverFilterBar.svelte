@@ -232,7 +232,7 @@
     const wrap = toggleWrap;
     const btn = toggleBtns[TOGGLE_ORDER.indexOf(mediaType)];
     if (!wrap || !btn) return;
-    const instant = !thumbPlaced;
+    const instant = !thumbPlaced || dir === 0;
     thumbPlaced = true;
     thumbTransition = instant
       ? { l: '0s', r: '0s' }
@@ -252,6 +252,16 @@
     placeThumb(dir);
   });
 
+  $effect(() => {
+    const wrap = toggleWrap;
+    if (!wrap || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      void placeThumb(0);
+    });
+    ro.observe(wrap);
+    return () => ro.disconnect();
+  });
+
   // Picker dropdowns (desktop) / portalled sheet (mobile) open/close
   let genreDropdownOpen = $state(false);
   let genreDropdownRef = $state<HTMLDivElement | null>(null);
@@ -267,6 +277,7 @@
 
   let pickerSheetRef = $state<HTMLDialogElement | null>(null);
   let isMobileSheet = $state(false);
+  let filtersExpanded = $state(false);
 
   const activeMobileSheet = $derived<'genre' | 'publisher' | 'region' | null>(
     genreDropdownOpen
@@ -346,7 +357,7 @@
   }
 
   function onDocKeydown(e: KeyboardEvent) {
-    if (e.key !== 'Escape' || isMobileSheet) return;
+    if (e.key !== 'Escape' || (isMobileSheet && activeMobileSheet)) return;
     if (genreDropdownOpen) {
       genreDropdownOpen = false;
       genreButtonRef?.focus();
@@ -434,7 +445,7 @@
 <div class="filter-bar-wrap">
   <div class="filter-bar">
     <!-- MEDIA TYPE TOGGLE -->
-    <div class="filter-group">
+    <div class="filter-group media-toggle-group">
       <div class="media-toggle" role="tablist" aria-label="Media type" bind:this={toggleWrap}>
         <span
           class="u416-th"
@@ -483,7 +494,7 @@
     {#if !hideNonCollectionFilters || mediaType !== 'collections'}
       <!-- SEARCH -->
       <div class="filter-group search-group">
-        <Search size={16} aria-hidden="true" color="var(--cui-text-secondary)" />
+        <Search size={14} aria-hidden="true" color="var(--cui-text-secondary)" />
         <input
           id="filter-search"
           type="text"
@@ -502,116 +513,68 @@
               onSearchInput();
             }}
           >
-            <X size={16} aria-hidden="true" />
+            <X size={14} aria-hidden="true" />
           </button>
         {/if}
       </div>
 
-      <!-- GENRE DROPDOWN -->
-      <div class="filter-group" bind:this={genreDropdownRef}>
+      {#if isMobileSheet}
         <button
           type="button"
-          bind:this={genreButtonRef}
-          class="filter-btn {selectedGenres.length > 0 ? 'active' : ''}"
-          aria-haspopup={isMobileSheet ? 'dialog' : 'menu'}
-          aria-expanded={genreDropdownOpen}
-          onclick={(e) => {
-            e.stopPropagation();
-            toggleDropdown('genre');
-          }}
+          class="filter-btn"
+          class:active={hasFilter}
+          aria-expanded={filtersExpanded}
+          onclick={() => (filtersExpanded = !filtersExpanded)}
         >
-          <Palette size={16} aria-hidden="true" />
-          <span
-            >{selectedGenres.length === 0
-              ? 'Genre'
-              : selectedGenres.length === 1
-                ? selectedGenres[0].name
-                : `${selectedGenres.length} Genres`}</span
-          >
-          <ChevronDown size={16} aria-hidden="true" />
+          <SlidersHorizontal size={16} aria-hidden="true" />
+          Filters
         </button>
-        {#if selectedGenres.length > 0}
+      {/if}
+      {#if !isMobileSheet || filtersExpanded}
+        <!-- GENRE DROPDOWN -->
+        <div class="filter-group" bind:this={genreDropdownRef}>
           <button
             type="button"
-            class="clear-x"
-            aria-label="Clear genres"
+            bind:this={genreButtonRef}
+            class="filter-btn {selectedGenres.length > 0 ? 'active' : ''}"
+            aria-haspopup={isMobileSheet ? 'dialog' : undefined}
+            aria-expanded={genreDropdownOpen}
             onclick={(e) => {
               e.stopPropagation();
-              selectedGenres = [];
-              onYearChange();
+              toggleDropdown('genre');
             }}
           >
-            <X size={16} aria-hidden="true" />
+            <Palette size={14} aria-hidden="true" />
+            <span
+              >{selectedGenres.length === 0
+                ? 'Genre'
+                : selectedGenres.length === 1
+                  ? selectedGenres[0].name
+                  : `${selectedGenres.length} Genres`}</span
+            >
+            <ChevronDown size={14} aria-hidden="true" />
           </button>
-        {/if}
-
-        {#if genreDropdownOpen && !isMobileSheet}
-          <div class="genre-dropdown" role="group" aria-label="Choose genres">
-            <div class="genre-dropdown-grid">
-              {#each availableGenres as g (g.name)}
-                {@const selected = isGenreSelected(g)}
-                {@const tint = getGenreTint(g.name)}
-                <button
-                  type="button"
-                  class="genre-opt {selected ? 'selected' : ''}"
-                  style="--tint: {tint}"
-                  aria-pressed={selected}
-                  onclick={(e) => {
-                    e.stopPropagation();
-                    onGenreToggle(g);
-                  }}
-                >
-                  {g.name}
-                </button>
-              {/each}
-            </div>
-          </div>
-        {/if}
-      </div>
-
-      {#if showDiscoveryStreams}
-        <!-- PUBLISHER DROPDOWN -->
-        <div class="filter-group" bind:this={publisherDropdownRef}>
-          <button
-            type="button"
-            bind:this={publisherButtonRef}
-            class="filter-btn {selectedProviders.length > 0 ? 'active' : ''}"
-            aria-haspopup={isMobileSheet ? 'dialog' : 'menu'}
-            aria-expanded={publisherDropdownOpen}
-            onclick={(e) => {
-              e.stopPropagation();
-              toggleDropdown('publisher');
-            }}
-          >
-            <Tv size={16} aria-hidden="true" />
-            <span>{publisherButtonLabel}</span>
-            <ChevronDown size={16} aria-hidden="true" />
-          </button>
-          {#if selectedProviders.length > 0}
+          {#if selectedGenres.length > 0}
             <button
               type="button"
               class="clear-x"
-              aria-label="Clear publishers"
+              aria-label="Clear genres"
               onclick={(e) => {
                 e.stopPropagation();
-                selectedProviders = [];
-                onStreamFilterChange?.();
+                selectedGenres = [];
+                onYearChange();
               }}
             >
-              <X size={16} aria-hidden="true" />
+              <X size={14} aria-hidden="true" />
             </button>
           {/if}
 
-          {#if publisherDropdownOpen && !isMobileSheet}
-            <div
-              class="genre-dropdown publisher-dropdown"
-              role="group"
-              aria-label="Choose publishers"
-            >
-              <div class="genre-dropdown-grid two-col">
-                {#each STREAMING_PROVIDERS as sp (sp.id)}
-                  {@const selected = selectedProviders.includes(sp.id)}
-                  {@const tint = getProviderTint(sp.id)}
+          {#if genreDropdownOpen && !isMobileSheet}
+            <div class="genre-dropdown" role="group" aria-label="Choose genres">
+              <div class="genre-dropdown-grid">
+                {#each availableGenres as g (g.name)}
+                  {@const selected = isGenreSelected(g)}
+                  {@const tint = getGenreTint(g.name)}
                   <button
                     type="button"
                     class="genre-opt {selected ? 'selected' : ''}"
@@ -619,10 +582,10 @@
                     aria-pressed={selected}
                     onclick={(e) => {
                       e.stopPropagation();
-                      toggleProvider(sp.id);
+                      onGenreToggle(g);
                     }}
                   >
-                    {sp.name}
+                    {g.name}
                   </button>
                 {/each}
               </div>
@@ -630,187 +593,249 @@
           {/if}
         </div>
 
-        <!-- REGION DROPDOWN -->
-        <div class="filter-group" bind:this={regionDropdownRef}>
-          <button
-            type="button"
-            bind:this={regionButtonRef}
-            class="filter-btn {originCountry !== '' ? 'active' : ''}"
-            aria-haspopup={isMobileSheet ? 'dialog' : 'menu'}
-            aria-expanded={regionDropdownOpen}
-            onclick={(e) => {
-              e.stopPropagation();
-              toggleDropdown('region');
-            }}
-          >
-            <Globe size={16} aria-hidden="true" />
-            <span>{regionButtonLabel}</span>
-            <ChevronDown size={16} aria-hidden="true" />
-          </button>
-          {#if originCountry !== ''}
+        {#if showDiscoveryStreams}
+          <!-- PUBLISHER DROPDOWN -->
+          <div class="filter-group" bind:this={publisherDropdownRef}>
             <button
               type="button"
-              class="clear-x"
-              aria-label="Clear region"
+              bind:this={publisherButtonRef}
+              class="filter-btn {selectedProviders.length > 0 ? 'active' : ''}"
+              aria-haspopup={isMobileSheet ? 'dialog' : undefined}
+              aria-expanded={publisherDropdownOpen}
               onclick={(e) => {
                 e.stopPropagation();
-                originCountry = '';
-                onStreamFilterChange?.();
+                toggleDropdown('publisher');
               }}
             >
-              <X size={16} aria-hidden="true" />
+              <Tv size={14} aria-hidden="true" />
+              <span>{publisherButtonLabel}</span>
+              <ChevronDown size={14} aria-hidden="true" />
+            </button>
+            {#if selectedProviders.length > 0}
+              <button
+                type="button"
+                class="clear-x"
+                aria-label="Clear publishers"
+                onclick={(e) => {
+                  e.stopPropagation();
+                  selectedProviders = [];
+                  onStreamFilterChange?.();
+                }}
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            {/if}
+
+            {#if publisherDropdownOpen && !isMobileSheet}
+              <div
+                class="genre-dropdown publisher-dropdown"
+                role="group"
+                aria-label="Choose publishers"
+              >
+                <div class="genre-dropdown-grid two-col">
+                  {#each STREAMING_PROVIDERS as sp (sp.id)}
+                    {@const selected = selectedProviders.includes(sp.id)}
+                    {@const tint = getProviderTint(sp.id)}
+                    <button
+                      type="button"
+                      class="genre-opt {selected ? 'selected' : ''}"
+                      style="--tint: {tint}"
+                      aria-pressed={selected}
+                      onclick={(e) => {
+                        e.stopPropagation();
+                        toggleProvider(sp.id);
+                      }}
+                    >
+                      {sp.name}
+                    </button>
+                  {/each}
+                </div>
+              </div>
+            {/if}
+          </div>
+
+          <!-- REGION DROPDOWN -->
+          <div class="filter-group" bind:this={regionDropdownRef}>
+            <button
+              type="button"
+              bind:this={regionButtonRef}
+              class="filter-btn {originCountry !== '' ? 'active' : ''}"
+              aria-haspopup={isMobileSheet ? 'dialog' : undefined}
+              aria-expanded={regionDropdownOpen}
+              onclick={(e) => {
+                e.stopPropagation();
+                toggleDropdown('region');
+              }}
+            >
+              <Globe size={14} aria-hidden="true" />
+              <span>{regionButtonLabel}</span>
+              <ChevronDown size={14} aria-hidden="true" />
+            </button>
+            {#if originCountry !== ''}
+              <button
+                type="button"
+                class="clear-x"
+                aria-label="Clear region"
+                onclick={(e) => {
+                  e.stopPropagation();
+                  originCountry = '';
+                  onStreamFilterChange?.();
+                }}
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            {/if}
+
+            {#if regionDropdownOpen && !isMobileSheet}
+              <div class="genre-dropdown region-dropdown" role="group" aria-label="Choose region">
+                <div class="genre-dropdown-grid two-col">
+                  {#each ORIGIN_COUNTRIES as country (country.code)}
+                    {@const selected = originCountry === country.code}
+                    <button
+                      type="button"
+                      class="genre-opt {country.code === '' ? 'span-full' : ''} {selected
+                        ? 'selected'
+                        : ''}"
+                      style="--tint: var(--cui-primary)"
+                      aria-pressed={selected}
+                      onclick={(e) => {
+                        e.stopPropagation();
+                        selectCountry(country.code);
+                      }}
+                    >
+                      {country.label}
+                    </button>
+                  {/each}
+                </div>
+              </div>
+            {/if}
+          </div>
+        {/if}
+
+        <!-- YEAR RANGE -->
+        <div class="filter-group">
+          <div class="year-pair">
+            <input
+              id="filter-year-from"
+              type="number"
+              class="year-input {fromYear ? 'active' : ''}"
+              aria-label="From year"
+              placeholder="From"
+              min="1900"
+              max={currentYear}
+              bind:value={fromYear}
+              onchange={onYearChange}
+            />
+            <span class="year-sep">-</span>
+            <input
+              id="filter-year-to"
+              type="number"
+              class="year-input {toYear ? 'active' : ''}"
+              aria-label="To year"
+              placeholder="To"
+              min="1900"
+              max={currentYear + 2}
+              bind:value={toYear}
+              onchange={onYearChange}
+            />
+          </div>
+        </div>
+
+        <!-- RATING RANGE (flyout panel) -->
+        <div class="filter-group" bind:this={ratingPanelRef}>
+          <button
+            type="button"
+            bind:this={ratingButtonRef}
+            class="filter-btn {ratingActive ? 'active' : ''}"
+            aria-expanded={ratingPanelOpen}
+            onclick={(e) => {
+              e.stopPropagation();
+              toggleDropdown('rating');
+            }}
+          >
+            <Star
+              size={14}
+              aria-hidden="true"
+              color={ratingActive ? 'var(--cui-gold)' : 'currentColor'}
+            />
+            <span>{ratingLabel}</span>
+            <ChevronDown size={14} aria-hidden="true" />
+          </button>
+          {#if ratingActive}
+            <button
+              class="clear-x"
+              aria-label="Clear rating"
+              onclick={(e) => {
+                e.stopPropagation();
+                minRating = 0;
+                maxRating = 10;
+                onRatingChange();
+              }}
+            >
+              <X size={14} aria-hidden="true" />
             </button>
           {/if}
 
-          {#if regionDropdownOpen && !isMobileSheet}
-            <div class="genre-dropdown region-dropdown" role="group" aria-label="Choose region">
-              <div class="genre-dropdown-grid two-col">
-                {#each ORIGIN_COUNTRIES as country (country.code)}
-                  {@const selected = originCountry === country.code}
-                  <button
-                    type="button"
-                    class="genre-opt {country.code === '' ? 'span-full' : ''} {selected
-                      ? 'selected'
-                      : ''}"
-                    style="--tint: var(--cui-primary)"
-                    aria-pressed={selected}
-                    onclick={(e) => {
-                      e.stopPropagation();
-                      selectCountry(country.code);
-                    }}
-                  >
-                    {country.label}
-                  </button>
-                {/each}
+          {#if ratingPanelOpen}
+            <div class="rating-panel">
+              <div class="rating-row-item">
+                <span class="rating-row-label">Min: <strong>{minRating.toFixed(1)}</strong></span>
+                <input
+                  id="filter-min-rating"
+                  type="range"
+                  class="score-slider"
+                  aria-label="Minimum rating"
+                  min="0"
+                  max="10"
+                  step="0.5"
+                  bind:value={minRating}
+                  style="--val: {minRating}"
+                  onchange={onRatingChange}
+                />
+              </div>
+              <div class="rating-row-item">
+                <span class="rating-row-label">Max: <strong>{maxRating.toFixed(1)}</strong></span>
+                <input
+                  id="filter-max-rating"
+                  type="range"
+                  class="score-slider"
+                  aria-label="Maximum rating"
+                  min="0"
+                  max="10"
+                  step="0.5"
+                  bind:value={maxRating}
+                  style="--val: {maxRating}"
+                  onchange={onRatingChange}
+                />
               </div>
             </div>
           {/if}
         </div>
-      {/if}
 
-      <!-- YEAR RANGE -->
-      <div class="filter-group">
-        <div class="year-pair">
-          <input
-            id="filter-year-from"
-            type="number"
-            class="year-input {fromYear ? 'active' : ''}"
-            aria-label="From year"
-            placeholder="From"
-            min="1900"
-            max={currentYear}
-            bind:value={fromYear}
-            onchange={onYearChange}
-          />
-          <span class="year-sep">-</span>
-          <input
-            id="filter-year-to"
-            type="number"
-            class="year-input {toYear ? 'active' : ''}"
-            aria-label="To year"
-            placeholder="To"
-            min="1900"
-            max={currentYear + 2}
-            bind:value={toYear}
-            onchange={onYearChange}
-          />
+        <!-- SORT -->
+        <div class="filter-group sort-group">
+          <div class="select-wrapper">
+            <SlidersHorizontal size={14} aria-hidden="true" class="select-icon" />
+            <select
+              class="sort-select"
+              aria-label="Sort titles by"
+              bind:value={sortBy}
+              onchange={() => onSortChange(sortBy)}
+            >
+              {#each sortOptions as opt (opt.value)}
+                <option value={opt.value}>{opt.label}</option>
+              {/each}
+            </select>
+          </div>
         </div>
-      </div>
 
-      <!-- RATING RANGE (flyout panel) -->
-      <div class="filter-group" bind:this={ratingPanelRef}>
-        <button
-          type="button"
-          bind:this={ratingButtonRef}
-          class="filter-btn {ratingActive ? 'active' : ''}"
-          aria-expanded={ratingPanelOpen}
-          onclick={(e) => {
-            e.stopPropagation();
-            toggleDropdown('rating');
-          }}
-        >
-          <Star
-            size={16}
-            aria-hidden="true"
-            color={ratingActive ? 'var(--cui-gold)' : 'currentColor'}
-          />
-          <span>{ratingLabel}</span>
-          <ChevronDown size={16} aria-hidden="true" />
-        </button>
-        {#if ratingActive}
-          <button
-            class="clear-x"
-            aria-label="Clear rating"
-            onclick={(e) => {
-              e.stopPropagation();
-              minRating = 0;
-              maxRating = 10;
-              onRatingChange();
-            }}
-          >
-            <X size={16} aria-hidden="true" />
+        <!-- CLEAR ALL -->
+        {#if hasFilter}
+          <button class="clear-all-btn" onclick={onClearAll}>
+            <X size={14} aria-hidden="true" />
+            Clear
           </button>
         {/if}
-
-        {#if ratingPanelOpen}
-          <div class="rating-panel">
-            <div class="rating-row-item">
-              <span class="rating-row-label">Min: <strong>{minRating.toFixed(1)}</strong></span>
-              <input
-                id="filter-min-rating"
-                type="range"
-                class="score-slider"
-                aria-label="Minimum rating"
-                min="0"
-                max="10"
-                step="0.5"
-                bind:value={minRating}
-                style="--val: {minRating}"
-                onchange={onRatingChange}
-              />
-            </div>
-            <div class="rating-row-item">
-              <span class="rating-row-label">Max: <strong>{maxRating.toFixed(1)}</strong></span>
-              <input
-                id="filter-max-rating"
-                type="range"
-                class="score-slider"
-                aria-label="Maximum rating"
-                min="0"
-                max="10"
-                step="0.5"
-                bind:value={maxRating}
-                style="--val: {maxRating}"
-                onchange={onRatingChange}
-              />
-            </div>
-          </div>
-        {/if}
-      </div>
-
-      <!-- SORT -->
-      <div class="filter-group">
-        <div class="select-wrapper">
-          <SlidersHorizontal size={16} aria-hidden="true" class="select-icon" />
-          <select
-            class="sort-select"
-            aria-label="Sort titles by"
-            bind:value={sortBy}
-            onchange={() => onSortChange(sortBy)}
-          >
-            {#each sortOptions as opt (opt.value)}
-              <option value={opt.value}>{opt.label}</option>
-            {/each}
-          </select>
-        </div>
-      </div>
-
-      <!-- CLEAR ALL -->
-      {#if hasFilter}
-        <button class="clear-all-btn" onclick={onClearAll}>
-          <X size={16} aria-hidden="true" />
-          Clear
-        </button>
       {/if}
     {/if}
   </div>
@@ -987,10 +1012,20 @@
     position: relative;
     align-items: center;
     flex-wrap: wrap;
-    gap: var(--cui-space-xs);
-    padding: var(--cui-space-sm) var(--cui-space-lg);
-    background: var(--cui-surface-1);
+    gap: 0.45rem;
+    padding: 0.65rem 1rem;
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--cui-surface-2) 82%, transparent) 0%,
+      color-mix(in srgb, var(--cui-surface-0) 92%, transparent) 100%
+    );
+    backdrop-filter: blur(24px) saturate(160%);
+    -webkit-backdrop-filter: blur(24px) saturate(160%);
     border-bottom: 1px solid var(--cui-glass-border);
+    border-top: 1px solid color-mix(in srgb, var(--cui-glass-border) 60%, transparent);
+    box-shadow:
+      var(--cui-shadow-glass),
+      inset 0 1px 0 color-mix(in srgb, var(--cui-text-primary) 4%, transparent);
   }
 
   /* ── Group ──────────────────────────────────────────────────────────── */
@@ -998,7 +1033,8 @@
     position: relative;
     display: flex;
     align-items: center;
-    gap: 0.3rem;
+    gap: 0.25rem;
+    flex-shrink: 0;
   }
 
   /* ── Media type toggle ──────────────────────────────────────────────── */
@@ -1006,45 +1042,51 @@
     position: relative;
     display: flex;
     align-items: center;
-    height: 38px;
+    height: 36px;
     gap: 2px;
-    background: var(--cui-input-bg);
+    background: color-mix(in srgb, var(--cui-surface-0) 55%, transparent);
     border: 1px solid var(--cui-glass-border);
     border-radius: var(--cui-radius-control, 8px);
-    padding: 4px;
+    padding: 3px;
+    box-shadow: inset 0 2px 4px color-mix(in srgb, var(--cui-surface-0) 50%, transparent);
   }
 
   /* Jelly thumb (Lucian #416 motion, Flasharr colours) */
   .u416-th {
     position: absolute;
-    top: 4px;
-    bottom: 4px;
+    top: 3px;
+    bottom: 3px;
     border-radius: 6px;
-    background: color-mix(in srgb, var(--cui-primary) 16%, var(--cui-surface-2));
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 40%, transparent);
+    background: color-mix(in srgb, var(--cui-primary) 15%, var(--cui-surface-2));
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 38%, transparent);
+    box-shadow: 0 0 10px color-mix(in srgb, var(--cui-primary) 16%, transparent);
     pointer-events: none;
   }
 
   .toggle-btn {
     position: relative;
     z-index: 1;
-    height: 30px;
-    padding: 0 0.85rem;
+    height: 28px;
+    padding: 0 0.65rem;
     border-radius: var(--cui-radius-sm, 6px);
-    font-size: var(--cui-text-sm);
-    font-weight: 600;
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    white-space: nowrap;
     color: var(--cui-text-secondary);
     background: transparent;
     border: none;
     cursor: pointer;
     transition: color var(--cui-duration-base) var(--cui-ease-standard);
-    font-family: var(--cui-font-body);
+    font-family: var(--cui-font-mono);
   }
   .toggle-btn:hover:not(.active) {
-    color: var(--cui-text-secondary);
+    color: var(--cui-text-primary);
   }
   .toggle-btn.active {
     color: var(--cui-primary);
+    text-shadow: 0 0 8px color-mix(in srgb, var(--cui-primary) 45%, transparent);
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -1057,14 +1099,14 @@
   .filter-btn {
     display: inline-flex;
     align-items: center;
-    height: 38px;
-    gap: 0.4rem;
-    padding: 0 0.85rem;
+    height: 36px;
+    gap: 0.3rem;
+    padding: 0 0.6rem;
     background: var(--cui-surface-hover);
     border: 1px solid var(--cui-glass-border);
     border-radius: var(--cui-radius-control, 8px);
     color: var(--cui-text-secondary);
-    font-size: 0.8rem;
+    font-size: 0.76rem;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     cursor: pointer;
@@ -1078,14 +1120,20 @@
   }
   @media (hover: hover) {
     .filter-btn:hover {
-      background: var(--cui-surface-hover);
+      background: color-mix(in srgb, var(--cui-text-primary) 8%, var(--cui-surface-hover));
       color: var(--cui-text-primary);
+      border-color: color-mix(in srgb, var(--cui-primary) 30%, var(--cui-glass-border));
     }
   }
   .filter-btn.active {
-    background: var(--cui-surface-selected);
-    border-color: var(--cui-glass-border-active);
+    background: linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--cui-primary) 15%, transparent),
+      color-mix(in srgb, var(--cui-primary) 6%, transparent)
+    );
+    border-color: color-mix(in srgb, var(--cui-primary) 40%, transparent);
     color: var(--cui-primary);
+    box-shadow: 0 0 10px color-mix(in srgb, var(--cui-primary) 14%, transparent);
   }
 
   /* ── Genre dropdown ─────────────────────────────────────────────────── */
@@ -1156,17 +1204,17 @@
   .year-pair {
     display: flex;
     align-items: center;
-    gap: 0.25rem;
+    gap: 0.2rem;
   }
   .year-input {
-    width: 72px;
-    height: 38px;
-    padding: 0 0.55rem;
+    width: 56px;
+    height: 36px;
+    padding: 0 0.3rem;
     background: var(--cui-input-bg);
     border: 1px solid var(--cui-glass-border);
     border-radius: var(--cui-radius-control, 8px);
     color: var(--cui-text-primary);
-    font-size: 0.8rem;
+    font-size: 0.76rem;
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
     text-align: center;
@@ -1267,7 +1315,7 @@
     position: relative;
     display: flex;
     align-items: center;
-    gap: 0.4rem;
+    gap: 0.3rem;
   }
 
   :global(.select-wrapper .select-icon) {
@@ -1277,24 +1325,26 @@
   }
 
   .sort-select {
-    height: 38px;
-    padding: 0 2rem 0 0.75rem;
+    height: 36px;
+    max-width: 148px;
+    padding: 0 1.6rem 0 0.6rem;
     background: var(--cui-input-bg);
     border: 1px solid var(--cui-glass-border);
     border-radius: var(--cui-radius-control, 8px);
     color: var(--cui-text-secondary);
-    font-size: 0.78rem;
+    font-size: 0.74rem;
     font-weight: 600;
     font-family: var(--cui-font-mono);
     cursor: pointer;
     appearance: none;
+    text-overflow: ellipsis;
     transition:
       border-color var(--cui-duration-fast) var(--cui-ease-standard),
       box-shadow var(--cui-duration-fast) var(--cui-ease-standard),
       color var(--cui-duration-fast) var(--cui-ease-standard);
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='white' stroke-opacity='0.45' stroke-width='2'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
     background-repeat: no-repeat;
-    background-position: right 0.6rem center;
+    background-position: right 0.5rem center;
   }
   .sort-select:focus {
     outline: none;
@@ -1309,14 +1359,15 @@
 
   /* ── Search ─────────────────────────────────────────────────────────── */
   .search-group {
-    flex: 1;
-    height: 38px;
-    min-width: 160px;
-    max-width: 300px;
+    flex: 1 1 130px;
+    height: 36px;
+    min-width: 110px;
+    max-width: 240px;
+    gap: 0.35rem;
     background: var(--cui-input-bg);
     border: 1px solid var(--cui-glass-border);
     border-radius: var(--cui-radius-control, 8px);
-    padding: 0 0.85rem;
+    padding: 0 0.6rem;
     transition:
       background var(--cui-duration-fast) var(--cui-ease-standard),
       border-color var(--cui-duration-fast) var(--cui-ease-standard),
@@ -1336,7 +1387,7 @@
     border: none;
     outline: none;
     color: var(--cui-text-primary);
-    font-size: 0.88rem;
+    font-size: 0.82rem;
     font-family: var(--cui-font-body);
     min-width: 0;
     width: 100%;
@@ -1371,14 +1422,14 @@
   .clear-all-btn {
     display: inline-flex;
     align-items: center;
-    height: 38px;
-    gap: 0.35rem;
-    padding: 0 0.85rem;
+    height: 36px;
+    gap: 0.3rem;
+    padding: 0 0.65rem;
     background: color-mix(in srgb, var(--cui-danger) 6%, transparent);
     border: 1px solid color-mix(in srgb, var(--cui-danger) 24%, transparent);
     border-radius: var(--cui-radius-control, 8px);
     color: var(--cui-danger);
-    font-size: 0.8rem;
+    font-size: 0.75rem;
     font-weight: 700;
     cursor: pointer;
     transition:
@@ -1568,51 +1619,76 @@
   /* ── Mobile ── */
   @media (max-width: 767px) {
     .filter-bar-wrap {
+      max-height: 60dvh;
+      overflow-y: auto;
       position: sticky;
       top: 0;
       z-index: 2;
       isolation: isolate;
       gap: 0;
+      width: 100%;
+      max-width: 100%;
     }
     .filter-bar {
-      flex-wrap: nowrap;
-      overflow-x: auto;
-      overflow-y: visible;
-      -webkit-overflow-scrolling: touch;
-      touch-action: pan-x;
-      padding: 0.6rem 0.75rem;
-      gap: 0.5rem;
-      scrollbar-width: none;
-    }
-    .filter-bar::-webkit-scrollbar {
-      display: none;
+      flex-shrink: 0;
+      flex-wrap: wrap;
+      overflow-x: visible;
+      width: 100%;
+      max-width: 100%;
+      box-sizing: border-box;
+      padding: 0.55rem 0.75rem;
+      gap: 0.45rem;
     }
     .filter-group {
-      flex-shrink: 0;
+      flex-shrink: 1;
+      min-width: 0;
+      max-width: 100%;
+    }
+    .media-toggle-group {
+      flex: 1 1 100%;
+      width: 100%;
     }
     .media-toggle {
+      width: 100%;
       height: auto;
       min-height: 44px;
     }
     .toggle-btn {
+      flex: 1 1 0;
+      min-width: 0;
       height: auto;
-      padding: 0.4rem 0.7rem;
-      font-size: var(--cui-text-xs);
+      padding: 0.4rem 0.45rem;
+      font-size: 0.7rem;
+      text-align: center;
+    }
+    .search-group {
+      flex: 1 1 0;
+      width: auto;
+      min-width: 0;
+      max-width: 100%;
+      box-sizing: border-box;
+      height: auto;
+      min-height: 44px;
+      padding: 0 0.75rem;
     }
     .filter-btn {
       height: auto;
-      padding: 0.45rem 0.75rem;
+      padding: 0.4rem 0.65rem;
       font-size: 0.75rem;
+    }
+    .sort-group {
+      flex: 1 1 130px;
+    }
+    .select-wrapper {
+      width: 100%;
+      min-width: 0;
     }
     .sort-select {
       height: auto;
-      padding: 0.4rem 1.6rem 0.4rem 0.6rem;
-    }
-    .search-group {
-      height: auto;
-      min-height: 44px;
-      flex: 0 0 190px;
-      padding: 0 0.75rem;
+      width: 100%;
+      min-width: 0;
+      max-width: 100%;
+      padding: 0.4rem 1.65rem 0.4rem 0.6rem;
     }
     .search-input,
     .sort-select {
@@ -1623,13 +1699,13 @@
     }
     .year-input {
       height: auto;
-      width: 68px;
+      width: 62px;
       font-size: var(--cui-text-base);
-      padding: 0.4rem 0.45rem;
+      padding: 0.35rem 0.4rem;
     }
     .clear-all-btn {
       height: auto;
-      padding: 0.45rem 0.75rem;
+      padding: 0.4rem 0.7rem;
       font-size: 0.75rem;
     }
     .genre-badges {
@@ -1662,13 +1738,16 @@
     .clear-x {
       min-height: 44px;
     }
+    .filter-group:has(.rating-panel) {
+      position: static;
+    }
     .rating-panel {
-      position: fixed;
+      position: absolute;
       left: 0.75rem;
       right: 0.75rem;
       width: auto;
       max-width: none;
-      bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+      bottom: 4rem;
       top: auto;
       z-index: 1200;
       touch-action: pan-y;

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ShellIcon from '$lib/components/layout/ShellIcon.svelte';
   /**
    * One titled card of a settings tab. Also holds the form styles the tabs and
    * the plugin form share (`.form-field`, `.field-error`, `.form-actions`).
@@ -19,7 +20,7 @@
   <div class="card-halftone" aria-hidden="true"></div>
   <header>
     <div class="title-row">
-      {#if icon}<span class="material-icons card-icon" aria-hidden="true">{icon}</span>{/if}
+      {#if icon}<span class="card-icon"><ShellIcon name={icon} size={18} /></span>{/if}
       <h2>{title}</h2>
     </div>
     {#if description}<p>{description}</p>{/if}
@@ -35,7 +36,7 @@
     display: flex;
     flex-direction: column;
     border: 1px solid color-mix(in srgb, var(--cui-primary) 24%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-lg);
+    border-radius: var(--cui-radius-md);
     background: var(--cui-glass);
     box-shadow: var(--cui-shadow-glass);
     overflow: hidden;

@@ -122,7 +122,7 @@
 <section class="ops-page" aria-label="Automation Queue">
   <LibraryOpsNav active="queue" />
 
-  <div class="arr-toolbar" role="toolbar" aria-label="Queue operations and filters">
+  <div class="arr-toolbar bento-card" role="toolbar" aria-label="Queue operations and filters">
     <div class="ops-cluster" role="group" aria-label="Queue operations">
       <Button
         variant="secondary"
@@ -214,7 +214,7 @@
   {/if}
 
   {#if admin.loading && admin.queue.length === 0}
-    <div class="table-shell" aria-busy="true" aria-live="polite">
+    <div class="table-shell bento-card" aria-busy="true" aria-live="polite">
       <div class="skeleton-list">
         {#each [0, 1, 2, 3] as idx (idx)}
           <div class="skeleton-row">
@@ -228,7 +228,7 @@
       </div>
     </div>
   {:else if !admin.error && filteredQueue.length === 0}
-    <div class="empty-panel">
+    <div class="empty-panel bento-card">
       <span class="empty-icon"><Zap size={26} aria-hidden="true" /></span>
       {#if admin.queue.length === 0}
         <h3>Activity queue is clear</h3>
@@ -260,7 +260,7 @@
       {/if}
     </div>
   {:else if filteredQueue.length > 0}
-    <div class="table-shell">
+    <div class="table-shell bento-card">
       <table>
         <thead>
           <tr>

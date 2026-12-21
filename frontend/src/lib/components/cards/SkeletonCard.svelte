@@ -48,7 +48,7 @@
   }
 
   .skeleton-card.mode-poster {
-    aspect-ratio: 2/3;
+    aspect-ratio: var(--poster-ratio, 2 / 3);
   }
 
   .skeleton-card.mode-banner {

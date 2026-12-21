@@ -142,7 +142,7 @@
   letter-spacing: 0.1em;
   padding: 0 8px;
 }
-.card-overlay {
+:where(.media-card) .card-overlay {
   pointer-events: none;
   z-index: 2;
   background-image: radial-gradient(

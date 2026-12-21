@@ -178,7 +178,7 @@
   <LibraryOpsNav active="wanted" />
 
   <!-- Authentic Sonarr/Radarr Operational Toolbar: Left Operations | Right Filters -->
-  <div class="arr-toolbar" role="toolbar" aria-label="Wanted operations and filters">
+  <div class="arr-toolbar bento-card" role="toolbar" aria-label="Wanted operations and filters">
     <div class="ops-cluster" role="group" aria-label="Batch operations">
       <Button variant="secondary" size="sm" loading={admin.loading} onclick={loadAll}
         ><RefreshCw size={16} aria-hidden="true" />
@@ -346,7 +346,7 @@
     {/if}
 
     {#if admin.loading && rawActiveItems.length === 0}
-      <div class="table-shell" aria-busy="true" aria-live="polite">
+      <div class="table-shell bento-card" aria-busy="true" aria-live="polite">
         <div class="skeleton-list">
           {#each [0, 1, 2, 3, 4] as idx (idx)}
             <div class="skeleton-row">
@@ -360,7 +360,7 @@
         </div>
       </div>
     {:else if !admin.error && displayRows.length === 0}
-      <div class="empty-panel">
+      <div class="empty-panel bento-card">
         <span class="empty-icon"
           >{#if tab === 'missing'}<CircleCheck size={26} aria-hidden="true" />{:else}<BadgeCheck
               size={26}
@@ -411,7 +411,7 @@
         {/if}
       </div>
     {:else if displayRows.length > 0}
-      <div class="table-shell">
+      <div class="table-shell bento-card">
         <table>
           <thead>
             <tr>

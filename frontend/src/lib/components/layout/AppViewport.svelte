@@ -10,8 +10,8 @@
   import { ui } from '$lib/stores/ui.svelte';
 
   /**
-   * AppViewport — main content column: mobile header, desktop header
-   * (dynamic page slot, health dot, speed / active stats) and the routed view.
+   * AppViewport — main content column: mobile glass header, desktop glass header
+   * (dynamic page slot, health status, boxed speed / active capsules) and the routed view.
    */
 
   interface Props {
@@ -65,7 +65,7 @@
         aria-label="Open navigation menu"
         title="Menu"
       >
-        <Menu size={22} aria-hidden="true" />
+        <Menu size={20} aria-hidden="true" />
       </button>
       {#if $pageHeader?.kind === 'title' && $pageHeader.backHref}
         <a
@@ -77,17 +77,23 @@
           <ArrowLeft size={20} aria-hidden="true" />
         </a>
       {:else}
-        <img src="/images/flasharr_logo.png" width="28" height="28" alt="Flasharr" />
+        <img
+          src="/images/flasharr_logo.png"
+          class="mobile-logo"
+          width="30"
+          height="30"
+          alt="Flasharr"
+        />
       {/if}
       <h1 class="mobile-title">
-        {$pageHeader?.kind === 'title' ? $pageHeader.title : $pageHeader ? 'Settings' : 'Flasharr'}
+        {$pageHeader?.kind === 'title' ? $pageHeader.title : $pageHeader ? 'Settings' : 'FLASHARR'}
       </h1>
     </div>
     <div class="mobile-header-right">
-      <div class="stat" title="Current Speed">
-        <Gauge size={16} aria-hidden="true" />
+      <div class="mobile-stat-pill" title="Current Speed">
+        <Gauge size={14} aria-hidden="true" />
         <span class="sr-only">Current speed:</span>
-        <span class="stat-value">{globalSpeed}</span>
+        <span class="mobile-stat-value">{globalSpeed}</span>
       </div>
       <button
         type="button"
@@ -96,7 +102,7 @@
         aria-label="Add Download"
         title="Add Download"
       >
-        <Plus size={22} aria-hidden="true" />
+        <Plus size={20} aria-hidden="true" />
       </button>
     </div>
   </header>
@@ -113,11 +119,12 @@
       {#if currentRoute === '/downloads'}
         <div class="add-dl-wrap">
           <Button
+            size="sm"
             aria-label="Add Download"
             onclick={() => ui.openAddDownload()}
             title="Add Download (Ctrl+N)"
           >
-            <Plus size={18} aria-hidden="true" />
+            <Plus size={16} aria-hidden="true" />
             <span class="dl-btn-text">Add Download</span>
           </Button>
         </div>
@@ -125,13 +132,13 @@
       <div class="status-wrap">
         <StatusChecker />
       </div>
-      <div class="stat speed-pill" title="Current Speed">
-        <Gauge size={18} aria-hidden="true" />
+      <div class="stat-pill speed-pill" title="Current Speed">
+        <Gauge size={16} aria-hidden="true" />
         <span class="sr-only">Current speed:</span>
         <span class="stat-value" id="global-speed">{globalSpeed}</span>
       </div>
-      <div class="stat active-pill" title="Active Downloads">
-        <Download size={18} aria-hidden="true" />
+      <div class="stat-pill active-pill" title="Active Downloads">
+        <Download size={16} aria-hidden="true" />
         <span class="sr-only">Active downloads:</span>
         <span class="stat-value" id="global-active">{activeCount}</span>
       </div>
@@ -180,40 +187,37 @@
     overflow: hidden;
   }
 
-  .mobile-header,
-  .desktop-header {
-    background: var(--cui-surface-1);
-    border-bottom: 1px solid var(--cui-glass-border);
-  }
-
-  .desktop-header {
-    padding-inline: var(--cui-space-lg);
-  }
-
   .mobile-header {
     display: none;
+    height: var(--cui-mobile-header-height);
     align-items: center;
     justify-content: space-between;
-    flex: none;
     gap: var(--cui-space-xs);
     padding-inline: max(var(--cui-space-xs), env(safe-area-inset-left, 0px))
       max(var(--cui-space-xs), env(safe-area-inset-right, 0px));
+    flex-shrink: 0;
+    background: var(--cui-glass-heavy);
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
+    border-bottom: 1px solid var(--cui-glass-border);
     z-index: var(--cui-z-sticky);
+    position: sticky;
+    top: 0;
   }
 
   .mobile-header-left,
   .mobile-header-right {
     display: flex;
     align-items: center;
-    gap: var(--cui-space-xs);
+    gap: 0.45rem;
   }
 
   .mobile-header-left {
     min-width: 0;
   }
 
-  .mobile-header-left img {
-    flex: none;
+  .mobile-header-right {
+    flex-shrink: 0;
   }
 
   .mobile-menu-btn,
@@ -223,57 +227,87 @@
     height: var(--cui-touch-min);
     display: grid;
     place-items: center;
-    border-radius: var(--cui-radius-control);
-    color: var(--cui-text-primary);
+    border-radius: var(--cui-radius-sm, 6px);
+    border: 1px solid var(--cui-glass-border);
+    color: var(--cui-primary);
     cursor: pointer;
     flex: none;
+    text-decoration: none;
+  }
+
+  .mobile-menu-btn,
+  .mobile-back {
+    background: var(--cui-surface-hover);
   }
 
   .mobile-icon-btn {
-    background: var(--cui-surface-active);
-    color: var(--cui-primary);
+    background: var(--cui-surface-selected);
+    transition:
+      background var(--cui-duration-fast) var(--cui-ease-standard),
+      box-shadow var(--cui-duration-fast) var(--cui-ease-standard);
+  }
+
+  .mobile-logo {
+    width: 30px;
+    height: 30px;
+    object-fit: contain;
+    flex-shrink: 0;
+    filter: brightness(1.25)
+      drop-shadow(0 0 8px color-mix(in srgb, var(--cui-primary) 50%, transparent));
   }
 
   .mobile-title {
-    font: 600 var(--cui-text-base)/1.25 var(--cui-font-heading);
+    margin: 0;
+    font-family: var(--cui-font-heading);
+    font-size: 0.8rem;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--cui-text-primary);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
-  .stat {
+  .mobile-stat-pill {
     display: flex;
     align-items: center;
-    gap: var(--cui-space-xs);
+    gap: 0.35rem;
+    padding: 0.35rem 0.6rem;
+    background: var(--cui-input-bg);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: 0;
+    color: var(--cui-primary);
     white-space: nowrap;
-    color: var(--cui-text-secondary);
+    flex-shrink: 0;
   }
 
-  .stat-value {
-    color: var(--cui-text-primary);
-    font: 600 var(--cui-text-sm)/1.3 var(--cui-font-mono);
+  .mobile-stat-value {
+    font-family: var(--cui-font-mono);
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--cui-primary);
     font-variant-numeric: tabular-nums;
   }
 
-  .mobile-header-right .stat-value {
-    font-size: var(--cui-text-xs);
+  .desktop-header {
+    display: flex;
+    padding-inline: var(--cui-space-lg);
+    background: var(--cui-glass-heavy);
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
   }
 
-  .active-pill {
-    margin-inline-start: var(--cui-space-xs);
-    border-inline-start: 1px solid var(--cui-glass-border);
-    padding-inline-start: var(--cui-space-md);
-  }
-
-  .status-wrap :global(.status-checker-compact) {
-    width: var(--cui-touch-min);
-    height: var(--cui-touch-min);
-    border-color: transparent;
-  }
-
-  .status-wrap :global(.status-dot-health) {
-    animation: none;
-    box-shadow: none;
+  .desktop-header::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
+    background-size: 8px 8px;
+    opacity: 0.025;
+    pointer-events: none;
+    mask-image: linear-gradient(to left, black 0%, transparent 65%);
+    -webkit-mask-image: linear-gradient(to left, black 0%, transparent 65%);
   }
 
   .transition-wrapper {
@@ -302,10 +336,39 @@
     }
   }
 
-  .add-dl-wrap {
-    margin-right: var(--cui-space-xs);
+  .add-dl-wrap,
+  .status-wrap {
     display: flex;
     align-items: center;
+  }
+
+  /* Boxed Cyber-Dark Elite header stat capsules */
+  .header-right .stat-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.45rem 0.78rem;
+    background: var(--cui-input-bg);
+    border: 1px solid var(--cui-glass-border);
+    border-radius: 0;
+    box-shadow: none;
+    color: color-mix(in srgb, var(--cui-primary) 75%, var(--cui-text-secondary));
+    white-space: nowrap;
+  }
+
+  .header-right .stat-pill .stat-value {
+    font-family: var(--cui-font-mono);
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--cui-primary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  @media (hover: hover) {
+    .mobile-icon-btn:hover {
+      background: var(--cui-surface-active);
+      box-shadow: var(--cui-glow-primary);
+    }
   }
 
   @media (max-width: 767px), (pointer: coarse) and (max-height: 500px) {
@@ -316,7 +379,7 @@
     }
 
     .desktop-header {
-      display: none;
+      display: none !important;
     }
 
     /* Keep the scrollport itself above the fixed nav, even when a routed child overflows. */
@@ -329,12 +392,12 @@
   }
 
   @media (max-width: 380px) {
-    .mobile-header-left img,
-    .mobile-header-right :global(svg.lucide-gauge) {
+    .mobile-header-left .mobile-logo,
+    .mobile-stat-pill :global(svg.lucide-gauge) {
       display: none;
     }
     .mobile-header-left {
-      gap: 0;
+      gap: 0.25rem;
     }
   }
 
@@ -342,6 +405,11 @@
     .desktop-header {
       padding-inline: var(--cui-space-md);
     }
+
+    .header-right .active-pill {
+      display: none;
+    }
+
     .dl-btn-text {
       display: none;
     }

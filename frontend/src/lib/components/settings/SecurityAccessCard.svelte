@@ -209,8 +209,8 @@
 
 <div class="security-tiles-grid">
   <!-- Tile 1: Authentication & Reverse-Proxy SSO -->
-  <article class="security-tile" aria-labelledby="general-auth-sso">
-    <div class="tile-head">
+  <article class="bento-card security-tile" aria-labelledby="general-auth-sso">
+    <div class="tile-head bento-head cyan-accent">
       <div class="head-lead">
         <ShieldCheck size={16} aria-hidden="true" />
         <h3 id="general-auth-sso">AUTHENTICATION &amp; TRUSTED REVERSE-PROXY SSO</h3>
@@ -270,8 +270,8 @@
   </article>
 
   <!-- Tile 2: Admin Header API Key Vault -->
-  <article class="security-tile" aria-labelledby="general-api-key-title">
-    <div class="tile-head">
+  <article class="bento-card security-tile" aria-labelledby="general-api-key-title">
+    <div class="tile-head bento-head cyan-accent">
       <div class="head-lead">
         <KeyRound size={16} aria-hidden="true" />
         <h3 id="general-api-key-title">ADMIN HEADER API KEY</h3>
@@ -513,14 +513,10 @@
   }
 
   .security-tile {
-    border-radius: var(--cui-radius-card);
     display: flex;
     flex-direction: column;
     justify-content: space-between;
     min-width: 0;
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-1);
-    overflow: hidden;
   }
 
   .tile-head {
@@ -531,7 +527,6 @@
     gap: 0.45rem;
     padding: 0.75rem 1rem;
     border-bottom: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-2);
   }
 
   .head-lead {

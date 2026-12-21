@@ -360,7 +360,7 @@
   <LibraryOpsNav active="settings" />
 
   <!-- Sonarr/Radarr Operational Toolbar: Left Scope & Engine Status | Right Pipeline & Actions -->
-  <section class="control-strip" aria-label="Embedded library media scope">
+  <section class="control-strip bento-card" aria-label="Embedded library media scope">
     <div class="scope-left">
       <div class="scope-toggle" role="tablist" aria-label="Library media engine scope">
         <button
@@ -471,7 +471,7 @@
     {/if}
 
     <!-- 1. Quality Profiles (Sonarr / Radarr Settings -> Profiles) -->
-    <section class="arr-section" aria-labelledby="sec-qp-heading">
+    <section class="arr-section bento-card" aria-labelledby="sec-qp-heading">
       <header class="section-head">
         <div class="section-title-group">
           <h2 id="sec-qp-heading">Quality Profiles</h2>
@@ -494,7 +494,7 @@
     </section>
 
     <!-- 2. HolyArrs / Profilarr · TRaSH Guides Custom Format Sync -->
-    <section class="arr-section" aria-labelledby="sec-trash-heading">
+    <section class="arr-section bento-card" aria-labelledby="sec-trash-heading">
       <header class="section-head">
         <div class="section-title-group">
           <h2 id="sec-trash-heading">TRaSH Guides &amp; Custom Format Sync</h2>
@@ -518,7 +518,7 @@
     </section>
 
     <!-- 3. Delay Profiles (Sonarr / Radarr Settings -> Profiles -> Delay Profiles) -->
-    <section class="arr-section" aria-labelledby="sec-delay-heading">
+    <section class="arr-section bento-card" aria-labelledby="sec-delay-heading">
       <header class="section-head">
         <div class="section-title-group">
           <h2 id="sec-delay-heading">Delay Profiles</h2>
@@ -541,7 +541,7 @@
     </section>
 
     <!-- 4. Media Management · Root Folders & Naming (Sonarr / Radarr Settings -> Media Management) -->
-    <section class="arr-section" aria-labelledby="sec-storage-heading">
+    <section class="arr-section bento-card" aria-labelledby="sec-storage-heading">
       <header class="section-head">
         <div class="section-title-group">
           <h2 id="sec-storage-heading">Root Folders &amp; Media Naming</h2>
@@ -575,7 +575,7 @@
     </section>
 
     <!-- 5. Import Lists · Watchlist Auto-Sync (Sonarr / Radarr Settings -> Import Lists) -->
-    <section class="arr-section" aria-labelledby="sec-lists-heading">
+    <section class="arr-section bento-card" aria-labelledby="sec-lists-heading">
       <header class="section-head">
         <div class="section-title-group">
           <h2 id="sec-lists-heading">Import Lists · Watchlist Auto-Sync</h2>
@@ -589,7 +589,7 @@
     </section>
 
     <!-- 6. Organization · Tags & Franchise Collections -->
-    <section class="arr-section" aria-labelledby="sec-org-heading">
+    <section class="arr-section bento-card" aria-labelledby="sec-org-heading">
       <header class="section-head">
         <div class="section-title-group">
           <h2 id="sec-org-heading">Tags &amp; Organization</h2>
@@ -757,6 +757,7 @@
   }
 
   .control-strip {
+    padding: var(--cui-space-sm);
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -900,7 +901,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--cui-space-sm);
-    padding-top: var(--cui-space-xs);
+    padding: 0 var(--cui-space-sm) var(--cui-space-sm);
   }
 
   .section-head {
@@ -909,7 +910,10 @@
     justify-content: space-between;
     flex-wrap: wrap;
     gap: var(--cui-space-xs) var(--cui-space-md);
-    padding-bottom: 6px;
+    margin-inline: calc(-1 * var(--cui-space-sm));
+    padding: var(--cui-space-sm);
+    border-inline-start: 3px solid var(--cui-primary);
+    background: linear-gradient(90deg, var(--cui-surface-selected), transparent 65%);
     border-bottom: 1px solid var(--cui-glass-border);
   }
 
@@ -922,8 +926,9 @@
 
   .section-head h2 {
     margin: 0;
-    font-family: var(--cui-font-heading);
-    font-size: var(--cui-text-lg);
+    font: 700 var(--cui-text-sm)/1.35 var(--cui-font-heading);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
     color: var(--cui-text-primary);
   }
 

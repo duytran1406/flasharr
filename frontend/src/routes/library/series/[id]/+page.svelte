@@ -351,7 +351,7 @@
       <div class="hero-overlay"></div>
       <div class="hero-halftone" aria-hidden="true"></div>
       <div class="hero-content">
-        <div class="hero-poster">
+        <div class="hero-poster glass-panel">
           {#if resolvedPoster && !posterFailed}
             <img
               src={resolvedPoster}
@@ -1185,10 +1185,10 @@
   }
   .ep-table-head {
     display: grid;
-    grid-template-columns: 7rem minmax(0, 1fr) 7rem minmax(12rem, 24%) 7.5rem 8.75rem;
+    grid-template-columns: 6.75rem minmax(0, 1fr) 6.5rem minmax(11rem, 27%) 6rem 8.75rem;
     align-items: center;
-    gap: 0.85rem;
-    padding: 0.5rem 1rem;
+    gap: 0.5rem;
+    padding: 0.5rem 0.75rem;
     border-bottom: 1px solid var(--cui-glass-border);
     background: color-mix(in srgb, var(--cui-surface-0) 40%, var(--cui-surface-1));
     font-family: var(--cui-font-mono);
@@ -1203,10 +1203,10 @@
   }
   .episode-row {
     display: grid;
-    grid-template-columns: 7rem minmax(0, 1fr) 7rem minmax(12rem, 24%) 7.5rem 8.75rem;
+    grid-template-columns: 6.75rem minmax(0, 1fr) 6.5rem minmax(11rem, 27%) 6rem 8.75rem;
     align-items: center;
-    gap: 0.85rem;
-    padding: 0.7rem 1rem;
+    gap: 0.5rem;
+    padding: 0.375rem 0.75rem;
     border-bottom: 1px solid var(--cui-glass-border);
     transition: background var(--cui-duration-fast) var(--cui-ease-standard);
   }
@@ -1333,6 +1333,13 @@
     letter-spacing: 0.1em;
     text-transform: uppercase;
   }
+  @media (pointer: fine) and (min-width: 769px) {
+    .ep-bookmark-btn,
+    .episode-row .ep-icon-btn {
+      width: 32px;
+      height: 32px;
+    }
+  }
   .air-label {
     display: none;
   }
@@ -1342,15 +1349,15 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  @container (max-width: 65rem) {
+  @container (max-width: 53rem) {
     .ep-table-head {
       display: none;
     }
     .episode-row {
       grid-template-columns: auto minmax(0, 1fr) auto;
       grid-template-areas: 'code title status' 'air tracks actions';
-      gap: 0.5rem 0.75rem;
-      padding: 0.75rem;
+      gap: 0.25rem 0.5rem;
+      padding: 0.5rem;
     }
     .ep-number {
       grid-area: code;
@@ -1360,6 +1367,7 @@
     }
     .ep-air-col {
       grid-area: air;
+      font-size: var(--cui-text-xs);
     }
     .ep-tracks {
       grid-area: tracks;
@@ -1372,14 +1380,14 @@
       grid-area: actions;
     }
     .air-label {
-      display: block;
+      display: inline;
       color: var(--cui-text-secondary);
       font-size: var(--cui-text-xs);
     }
   }
-  @container (max-width: 40rem) {
+  @container (max-width: 33rem) {
     .episode-row {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-columns: minmax(0, 1fr) minmax(0, 8.75rem);
       grid-template-areas: 'code status' 'title title' 'tracks tracks' 'air actions';
     }
     .ep-tracks :global(.tracks-strip) {
@@ -1433,9 +1441,7 @@
   .ep-icon-btn.danger {
     color: var(--cui-danger);
   }
-  .season-accordion :global(.subtitles-trigger) {
-    min-height: var(--cui-touch-min);
-  }
+
   @container (max-width: 22rem) {
     .season-acc-header {
       padding: 0.5rem;

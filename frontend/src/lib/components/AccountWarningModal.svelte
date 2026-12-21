@@ -1,4 +1,17 @@
 <script lang="ts">
+  import {
+    ArrowLeftRight,
+    CircleUserRound,
+    Download,
+    ExternalLink,
+    Eye,
+    EyeOff,
+    Lock,
+    Mail,
+    TriangleAlert,
+    UserCog,
+    X,
+  } from 'lucide-svelte';
   import { resolve } from '$app/paths';
   import { accountStore } from '$lib/stores/account.svelte';
   import { toasts } from '$lib/stores/toasts';
@@ -55,26 +68,26 @@
 >
   {#snippet header()}
     <div class="header-icon">
-      <span class="material-icons">warning_amber</span>
+      <span class="account-icon" aria-hidden="true"><TriangleAlert size="1em" /></span>
     </div>
     <div class="header-text">
       <h2>Account No Longer VIP</h2>
       <p>Downloads are paused until a valid VIP account is connected</p>
     </div>
     <button class="close-btn" onclick={dismiss} aria-label="Dismiss">
-      <span class="material-icons">close</span>
+      <span class="account-icon" aria-hidden="true"><X size="1em" /></span>
     </button>
   {/snippet}
 
   <!-- Account info -->
   <div class="account-status-row">
-    <span class="material-icons acc-icon">account_circle</span>
+    <span class="acc-icon" aria-hidden="true"><CircleUserRound size="1em" /></span>
     <div class="acc-info">
       <span class="acc-email">{account?.email ?? 'Unknown'}</span>
       <Badge text="{account?.rank ?? 'FREE'} - No download access" variant="danger" size="sm" />
     </div>
     <a href={resolve('/settings')} class="manage-link" onclick={dismiss}>
-      <span class="material-icons">open_in_new</span>
+      <span class="account-icon" aria-hidden="true"><ExternalLink size="1em" /></span>
       Manage
     </a>
   </div>
@@ -82,35 +95,38 @@
   <!-- What this means -->
   <ul class="what-list">
     <li>
-      <span class="material-icons">download_for_offline</span>New downloads cannot be resolved
+      <span class="account-icon" aria-hidden="true"><Download size="1em" /></span>New downloads
+      cannot be resolved
     </li>
     <li>
-      <span class="material-icons">lock</span>Fshare VIP subscription required for access
+      <span class="account-icon" aria-hidden="true"><Lock size="1em" /></span>Fshare VIP
+      subscription required for access
     </li>
     <li>
-      <span class="material-icons">swap_horiz</span>Switch to a VIP account to resume
+      <span class="account-icon" aria-hidden="true"><ArrowLeftRight size="1em" /></span>Switch to a
+      VIP account to resume
     </li>
   </ul>
 
   <!-- Actions -->
   {#if !showSwitchForm}
     <div class="modal-actions">
-      <Button icon="swap_horiz" size="md" onclick={() => (showSwitchForm = true)}
-        >Switch Account</Button
+      <Button size="md" onclick={() => (showSwitchForm = true)}
+        ><ArrowLeftRight size={16} aria-hidden="true" />Switch Account</Button
       >
       <Button variant="ghost" size="md" onclick={dismiss}>Dismiss for now</Button>
     </div>
   {:else}
     <div class="switch-form">
       <p class="form-title">
-        <span class="material-icons">manage_accounts</span>
+        <span class="account-icon" aria-hidden="true"><UserCog size="1em" /></span>
         Switch Account
       </p>
 
       <div class="field-group">
         <label for="warn-email">EMAIL</label>
         <div class="input-box">
-          <span class="material-icons">email</span>
+          <span class="account-icon" aria-hidden="true"><Mail size="1em" /></span>
           <input
             id="warn-email"
             type="email"
@@ -125,7 +141,7 @@
       <div class="field-group">
         <label for="warn-pass">PASSWORD</label>
         <div class="input-box">
-          <span class="material-icons">lock</span>
+          <span class="account-icon" aria-hidden="true"><Lock size="1em" /></span>
           <input
             id="warn-pass"
             type={showPassword ? 'text' : 'password'}
@@ -141,8 +157,8 @@
             aria-pressed={showPassword}
             onclick={() => (showPassword = !showPassword)}
           >
-            <span class="material-icons" aria-hidden="true"
-              >{showPassword ? 'visibility_off' : 'visibility'}</span
+            <span class="account-icon" aria-hidden="true"
+              >{#if showPassword}<EyeOff size="1em" />{:else}<Eye size="1em" />{/if}</span
             >
           </button>
         </div>
@@ -157,11 +173,12 @@
         >
         <Button
           size="md"
-          icon={switching ? 'sync' : 'swap_horiz'}
           loading={switching}
           onclick={handleSwitch}
           disabled={switching || !newEmail || !newPassword}
-          >{switching ? 'Switching…' : 'Confirm Switch'}</Button
+          >{#if !switching}<ArrowLeftRight size={16} aria-hidden="true" />{/if}{switching
+            ? 'Switching…'
+            : 'Confirm Switch'}</Button
         >
       </div>
     </div>
@@ -181,7 +198,7 @@
     flex-shrink: 0;
   }
 
-  .header-icon .material-icons {
+  .header-icon .account-icon {
     font-size: 1.4rem;
     color: var(--cui-gold);
   }
@@ -219,7 +236,7 @@
     color: var(--cui-text-primary);
   }
 
-  .close-btn .material-icons {
+  .close-btn .account-icon {
     font-size: 1.2rem;
   }
 
@@ -277,7 +294,7 @@
     color: var(--cui-primary);
   }
 
-  .manage-link .material-icons {
+  .manage-link .account-icon {
     font-size: 0.9rem;
   }
 
@@ -298,7 +315,7 @@
     color: var(--cui-text-secondary);
   }
 
-  .what-list .material-icons {
+  .what-list .account-icon {
     font-size: 1rem;
     color: var(--cui-gold);
     flex-shrink: 0;
@@ -327,7 +344,7 @@
     margin: 0 0 1rem;
   }
 
-  .form-title .material-icons {
+  .form-title .account-icon {
     font-size: 1rem;
     color: var(--cui-primary);
   }
@@ -366,7 +383,7 @@
     box-shadow: var(--cui-glow-primary);
   }
 
-  .input-box .material-icons {
+  .input-box .account-icon {
     font-size: 1rem;
     color: var(--cui-text-tertiary);
     flex-shrink: 0;
@@ -404,7 +421,7 @@
     color: var(--cui-text-primary);
   }
 
-  .vis-toggle .material-icons {
+  .vis-toggle .account-icon {
     font-size: 1rem;
   }
 

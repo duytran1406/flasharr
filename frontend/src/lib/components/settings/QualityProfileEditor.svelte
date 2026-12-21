@@ -1,5 +1,23 @@
 <!-- Lucian UX/UI Prompt #015 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#015 -->
 <script lang="ts">
+  import {
+    ArrowDown,
+    ArrowUp,
+    CircleAlert,
+    CirclePlus,
+    FilePenLine,
+    Layers,
+    Layers2,
+    LockKeyhole,
+    Pencil,
+    Plus,
+    Save,
+    Square,
+    SquareCheck,
+    Trash2,
+    TriangleAlert,
+    X,
+  } from 'lucide-svelte';
   /**
    * QualityProfileEditor - Cyber-Dark Elite quality profile & custom format scoring editor
    * for Flasharr's Embedded Radarr-lite & Sonarr-lite engine (KR5.1 & KR5.3).
@@ -669,7 +687,7 @@
 
   <header class="qp-header">
     <div class="qp-title-row">
-      <span class="material-icons qp-icon" aria-hidden="true">auto_awesome_motion</span>
+      <span class="qp-icon"><Layers size={18} aria-hidden="true" /></span>
       <h2 id="qp-heading">QUALITY PROFILES &amp; CUSTOM FORMAT SCORING</h2>
       <Badge
         variant="primary"
@@ -682,10 +700,9 @@
       <Button
         variant="primary"
         size="sm"
-        icon="add"
         disabled={saving}
         onclick={() => startNewFromPreset(BUILTIN_PRESETS[0])}
-      >
+        ><Plus size={16} aria-hidden="true" />
         NEW PROFILE
       </Button>
     </div>
@@ -715,9 +732,12 @@
     {#if refusalBanner}
       <div class="refusal-alert" role="alert" data-testid="profile-delete-error">
         <div class="refusal-main">
-          <span class="material-icons refusal-icon" aria-hidden="true">
-            {refusalBanner.inUse ? 'lock_person' : 'error_outline'}
-          </span>
+          <span class="refusal-icon"
+            >{#if refusalBanner.inUse}<LockKeyhole
+                size={18}
+                aria-hidden="true"
+              />{:else}<CircleAlert size={18} aria-hidden="true" />{/if}</span
+          >
           <div class="refusal-copy">
             <strong class="refusal-title">
               {refusalBanner.inUse
@@ -747,9 +767,10 @@
       <form class="editor-panel" onsubmit={handleSubmit} aria-label="Quality profile editor">
         <div class="editor-head">
           <div class="editor-head-title">
-            <span class="material-icons" aria-hidden="true"
-              >{editingId === 0 ? 'add_circle_outline' : 'edit_note'}</span
-            >
+            {#if editingId === 0}<CirclePlus size={16} aria-hidden="true" />{:else}<FilePenLine
+                size={16}
+                aria-hidden="true"
+              />{/if}
             <h3>
               {editingId === 0
                 ? 'Create Quality Profile'
@@ -859,8 +880,11 @@
                         aria-pressed={active}
                         onclick={() => toggleRung(rung.id)}
                       >
-                        <span class="rung-check material-icons" aria-hidden="true"
-                          >{active ? 'check_box' : 'check_box_outline_blank'}</span
+                        <span class="rung-check"
+                          >{#if active}<SquareCheck size={16} aria-hidden="true" />{:else}<Square
+                              size={16}
+                              aria-hidden="true"
+                            />{/if}</span
                         >
                         <span class="rung-name">{rung.id}</span>
                         <span class="rung-pts">{rung.points}p</span>
@@ -881,7 +905,7 @@
                         aria-pressed="true"
                         onclick={() => toggleRung(rung.id)}
                       >
-                        <span class="rung-check material-icons" aria-hidden="true">check_box</span>
+                        <span class="rung-check"><SquareCheck size={16} aria-hidden="true" /></span>
                         <span class="rung-name">{rung.id}</span>
                         <span class="rung-pts">{rung.points}p</span>
                       </button>
@@ -927,7 +951,7 @@
                         disabled={idx === 0}
                         onclick={() => moveRung(idx, -1)}
                       >
-                        <span class="material-icons" aria-hidden="true">arrow_upward</span>
+                        <ArrowUp size={16} aria-hidden="true" />
                       </button>
                       <button
                         type="button"
@@ -936,7 +960,7 @@
                         disabled={idx === draftRungs.length - 1}
                         onclick={() => moveRung(idx, 1)}
                       >
-                        <span class="material-icons" aria-hidden="true">arrow_downward</span>
+                        <ArrowDown size={16} aria-hidden="true" />
                       </button>
                     </div>
                   </li>
@@ -1011,23 +1035,17 @@
 
         {#if formError}
           <div class="form-error-box" role="alert">
-            <span class="material-icons" aria-hidden="true">warning_amber</span>
+            <TriangleAlert size={16} aria-hidden="true" />
             <span>{formError}</span>
           </div>
         {/if}
 
         <div class="editor-footer">
-          <Button variant="ghost" size="sm" icon="close" disabled={saving} onclick={closeEditor}
-            >CANCEL</Button
+          <Button variant="ghost" size="sm" disabled={saving} onclick={closeEditor}
+            ><X size={16} aria-hidden="true" /> CANCEL</Button
           >
-          <Button
-            type="submit"
-            variant="primary"
-            size="sm"
-            icon="save"
-            loading={saving}
-            disabled={saving}
-          >
+          <Button type="submit" variant="primary" size="sm" loading={saving} disabled={saving}
+            ><Save size={16} aria-hidden="true" />
             {editingId === 0 ? 'CREATE QUALITY PROFILE' : 'SAVE PROFILE CHANGES'}
           </Button>
         </div>
@@ -1041,7 +1059,7 @@
       </div>
     {:else if parsedProfiles.length === 0}
       <div class="empty-state">
-        <span class="material-icons" aria-hidden="true">layers_clear</span>
+        <Layers2 size={16} aria-hidden="true" />
         <div>
           <strong>No quality profiles configured yet</strong>
           <p>
@@ -1083,17 +1101,17 @@
               </div>
 
               <div class="profile-actions">
-                <Button variant="ghost" size="sm" icon="edit" onclick={() => startEdit(profile)}>
+                <Button variant="ghost" size="sm" onclick={() => startEdit(profile)}
+                  ><Pencil size={16} aria-hidden="true" />
                   Edit
                 </Button>
                 <Button
                   variant="danger"
                   size="sm"
-                  icon="delete_outline"
                   loading={deletingId === profile.id}
                   disabled={deletingId === profile.id}
                   onclick={() => void handleDelete(profile)}
-                >
+                  ><Trash2 size={16} aria-hidden="true" />
                   Delete
                 </Button>
               </div>
@@ -1149,7 +1167,7 @@
     flex-direction: column;
     background: var(--cui-glass);
     border: 1px solid color-mix(in srgb, var(--cui-primary) 24%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-card, 12px);
+    border-radius: var(--cui-radius-md);
     box-shadow: var(--cui-shadow-glass);
     overflow: hidden;
   }
@@ -1572,9 +1590,6 @@
     color: var(--cui-text-secondary);
     cursor: pointer;
   }
-  .icon-step-btn .material-icons {
-    font-size: 0.9rem;
-  }
   .icon-step-btn:hover:not(:disabled) {
     border-color: var(--cui-primary);
     color: var(--cui-primary);
@@ -1774,8 +1789,7 @@
     background: var(--cui-surface-1);
     color: var(--cui-text-secondary);
   }
-  .empty-state .material-icons {
-    font-size: 1.75rem;
+  .empty-state :global(svg) {
     color: var(--cui-primary);
   }
   .empty-state strong {
