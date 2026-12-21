@@ -22,6 +22,7 @@ librqbit = { version = "9.1.0", default-features = false, features = ["default-t
 [dev-dependencies]
 axum.workspace = true
 flasharr-core = { workspace = true, features = ["testing"] }
+regex.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

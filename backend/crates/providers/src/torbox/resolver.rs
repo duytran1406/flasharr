@@ -18,6 +18,8 @@ use flasharr_core::{
         ids::ProviderId,
         info_hash::InfoHash,
         locator::{Locator, TorrentSource},
+        media::Target,
+        release::smart_parse,
         time::Timestamp,
         CoreError, ErrorClass,
     },
@@ -26,7 +28,10 @@ use flasharr_core::{
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use super::client::{TorBoxClient, LINK_LIFETIME, READY_POLL_INTERVAL};
+use super::{
+    client::{TorBoxClient, LINK_LIFETIME, READY_POLL_INTERVAL},
+    selection::{self, Episode, SelectionInput},
+};
 
 /// How long to wait for a cached torrent to be ready.
 ///
@@ -90,8 +95,12 @@ impl TorBoxResolver {
     }
 
     /// Creates the remote torrent and waits for its manifest, then selects
-    /// files. Returns `Pending` while the manifest is not yet ready.
-    async fn prepare(&self, hash: &str) -> Result<ResolveOutcome, CoreError> {
+    /// files matching `target` (when given). Returns `Pending` while the manifest is not yet ready.
+    async fn prepare(
+        &self,
+        hash: &str,
+        target: Option<&Target>,
+    ) -> Result<ResolveOutcome, CoreError> {
         let existing = self
             .state
             .lock()
@@ -125,7 +134,8 @@ impl TorBoxResolver {
             .ok_or_else(|| super::errors::not_available("TorBox torrent was released"))?;
         if !resolved.files.is_empty() {
             return Ok(ResolveOutcome::Ready(
-                self.links_for(torrent_id, &resolved.files).await?,
+                self.links_for_target(hash, torrent_id, &resolved.files, target)
+                    .await?,
             ));
         }
         let started = resolved.started;
@@ -161,27 +171,27 @@ impl TorBoxResolver {
                     started,
                 },
             );
-        // The selection rules decide the files (T14); with no caller input,
-        // the whole manifest is the selection (a single-file movie is the
-        // usual case, B-TOR-02).
-        let links = self.links_for(torrent_id, &details.files).await?;
+        // Select only files matching the requested target (e.g. a single episode
+        // or single season out of a multi-file pack) instead of downloading the
+        // entire torrent unconditionally.
+        let links = self
+            .links_for_target(hash, torrent_id, &details.files, target)
+            .await?;
         if links.is_empty() {
             return Err(super::errors::not_available("no file could be selected"));
         }
         Ok(ResolveOutcome::Ready(links))
     }
 
-    /// Direct links for the files of a ready torrent.
-    async fn links_for(
+    /// Direct links for the files of a ready torrent filtered by `target`.
+    async fn links_for_target(
         &self,
+        hash: &str,
         torrent_id: u64,
         files: &[super::models::TorBoxFile],
+        target: Option<&Target>,
     ) -> Result<Vec<DirectLink>, CoreError> {
-        let selected = files
-            .iter()
-            .filter(|file| file.size > 0)
-            .cloned()
-            .collect::<Vec<_>>();
+        let selected = select_files_for_target(hash, files, target)?;
         let mut links = Vec::with_capacity(selected.len());
         for file in &selected {
             let url = self.client.download_link(torrent_id, file.id).await?;
@@ -220,12 +230,20 @@ impl LinkResolver for TorBoxResolver {
     }
 
     async fn resolve(&self, locator: &Locator) -> Result<ResolveOutcome, CoreError> {
+        self.resolve_for_target(locator, None).await
+    }
+
+    async fn resolve_for_target(
+        &self,
+        locator: &Locator,
+        target: Option<&Target>,
+    ) -> Result<ResolveOutcome, CoreError> {
         let hash = self.hash_of(locator)?;
         // A cache miss, a TorBox outage or a dead remote item is an error the
         // supervisor turns into "advance to the next plan step" (A-M4-2,
         // A-M4-4, T24). Only a manifest that is still being prepared is
         // `Pending`; `prepare` returns that itself.
-        self.prepare(&hash).await
+        self.prepare(&hash, target).await
     }
 
     async fn refresh(&self, link: &DirectLink) -> Result<DirectLink, CoreError> {
@@ -307,6 +325,115 @@ fn basename(path: &str) -> String {
 /// Reads an info hash from a magnet URI, or `None`.
 fn magnet_hash(uri: &str) -> Option<String> {
     InfoHash::from_magnet(uri).map(|hash| hash.to_string())
+}
+
+fn is_video_filename(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    [
+        ".mkv", ".mp4", ".avi", ".mov", ".m4v", ".ts", ".wmv", ".webm",
+    ]
+    .iter()
+    .any(|ext| lower.ends_with(ext))
+}
+
+fn has_bounded_season_token(haystack: &str, needle: &str) -> bool {
+    haystack.match_indices(needle).any(|(idx, _)| {
+        let before_ok = idx == 0 || !haystack.as_bytes()[idx - 1].is_ascii_alphanumeric();
+        let after = idx + needle.len();
+        let after_ok = after >= haystack.len() || !haystack.as_bytes()[after].is_ascii_digit();
+        before_ok && after_ok
+    })
+}
+
+fn file_matches_season(name: &str, season: u32) -> bool {
+    let parsed = smart_parse(name);
+    if let Some(parsed_season) = parsed.season {
+        return parsed_season == season;
+    }
+    let lower = name.to_ascii_lowercase();
+    let patterns = [
+        format!("s{season:02}"),
+        format!("s{season}e"),
+        format!("season {season:02}"),
+        format!("season {season}"),
+        format!("season.{season:02}"),
+        format!("season.{season}"),
+        format!("season_{season:02}"),
+        format!("season_{season}"),
+    ];
+    patterns
+        .iter()
+        .any(|pat| has_bounded_season_token(&lower, pat))
+}
+
+fn select_files_for_target(
+    hash: &str,
+    files: &[super::models::TorBoxFile],
+    target: Option<&Target>,
+) -> Result<Vec<super::models::TorBoxFile>, CoreError> {
+    let non_empty: Vec<super::models::TorBoxFile> =
+        files.iter().filter(|f| f.size > 0).cloned().collect();
+    if non_empty.is_empty() {
+        return Ok(Vec::new());
+    }
+    let videos: Vec<super::models::TorBoxFile> = non_empty
+        .iter()
+        .filter(|f| is_video_filename(&f.name))
+        .cloned()
+        .collect();
+    let pool = if videos.is_empty() {
+        &non_empty
+    } else {
+        &videos
+    };
+
+    match target {
+        Some(Target::Episode { season, episode }) => {
+            let input =
+                SelectionInput::new(hash).with_episodes(vec![Episode::new(*season, *episode)]);
+            if let Ok(matched) = selection::select(&input, pool) {
+                return Ok(matched);
+            }
+            let parsed_matches: Vec<_> = pool
+                .iter()
+                .filter(|f| {
+                    let parsed = smart_parse(&f.name);
+                    parsed.season == Some(*season) && parsed.episode == Some(*episode)
+                })
+                .cloned()
+                .collect();
+            if !parsed_matches.is_empty() {
+                return Ok(parsed_matches);
+            }
+            if pool.len() == 1 {
+                return Ok(pool.clone());
+            }
+            Err(super::errors::not_available(&format!(
+                "TorBox torrent does not contain a file matching S{season:02}E{episode:02}"
+            )))
+        }
+        Some(Target::Season { season }) => {
+            let matched: Vec<_> = pool
+                .iter()
+                .filter(|f| file_matches_season(&f.name, *season))
+                .cloned()
+                .collect();
+            if !matched.is_empty() {
+                return Ok(matched);
+            }
+            let mentions_other_season = pool.iter().any(|f| {
+                let parsed = smart_parse(&f.name);
+                parsed.season.is_some_and(|s| s != *season)
+            });
+            if !mentions_other_season {
+                return Ok(pool.clone());
+            }
+            Err(super::errors::not_available(&format!(
+                "TorBox torrent does not contain files for Season {season}"
+            )))
+        }
+        _ => Ok(non_empty),
+    }
 }
 
 // ---- tests -----------------------------------------------------------------
@@ -397,7 +524,16 @@ mod tests {
             size: 10,
             mimetype: None,
         };
-        let old = resolver.links_for(42, &[file]).await.unwrap().remove(0);
+        let old = resolver
+            .links_for_target(
+                "abcdef0123456789abcdef0123456789abcdef01",
+                42,
+                &[file],
+                None,
+            )
+            .await
+            .unwrap()
+            .remove(0);
         let refreshed = resolver.refresh(&old).await.unwrap();
         assert_eq!(refreshed.url.expose(), "https://example.test/1");
         let mut unknown = old;
@@ -456,5 +592,54 @@ mod tests {
     use flasharr_core::ports::Secret;
     fn test_secret(value: &str) -> Secret {
         Secret::new(value)
+    }
+
+    #[test]
+    fn episode_target_selects_only_matching_episode_from_season_pack() {
+        let files = vec![
+            super::super::models::TorBoxFile {
+                id: 1,
+                name: "Pack/Penguins.S01E01.Gone.in.a.Flash.1080p.mkv".into(),
+                size: 446_000_000,
+                mimetype: None,
+            },
+            super::super::models::TorBoxFile {
+                id: 2,
+                name: "Pack/Penguins.S01E01.Gone.in.a.Flash.1080p.srt".into(),
+                size: 42_000,
+                mimetype: None,
+            },
+            super::super::models::TorBoxFile {
+                id: 3,
+                name: "Pack/Penguins.S01E02.Launchtime.1080p.mkv".into(),
+                size: 455_000_000,
+                mimetype: None,
+            },
+            super::super::models::TorBoxFile {
+                id: 4,
+                name: "Pack/Penguins.S02E01.Other.1080p.mkv".into(),
+                size: 420_000_000,
+                mimetype: None,
+            },
+        ];
+        let ep1 = select_files_for_target(
+            "abcdef0123456789abcdef0123456789abcdef01",
+            &files,
+            Some(&Target::Episode {
+                season: 1,
+                episode: 1,
+            }),
+        )
+        .unwrap();
+        assert_eq!(ep1.len(), 1);
+        assert_eq!(ep1[0].id, 1);
+
+        let s1 = select_files_for_target(
+            "abcdef0123456789abcdef0123456789abcdef01",
+            &files,
+            Some(&Target::Season { season: 1 }),
+        )
+        .unwrap();
+        assert_eq!(s1.iter().map(|f| f.id).collect::<Vec<_>>(), vec![1, 3]);
     }
 }

@@ -69,6 +69,7 @@ fn raw_movie(name: &str) -> RawCandidate {
         info_hash: None,
         seeders: None,
         origin_label: None,
+        cache_hint: None,
     }
 }
 
@@ -87,6 +88,7 @@ fn raw_torrent(hash: &str) -> RawCandidate {
         info_hash: Some(info_hash),
         seeders: Some(12),
         origin_label: None,
+        cache_hint: None,
     }
 }
 
@@ -443,4 +445,100 @@ async fn a_season_whose_episodes_run_out_of_time_reports_a_timeout_not_unavailab
     assert_eq!(state, SourceState::TimedOut, "not a failure: {state:?}");
     // The source was asked and did not answer: a timeout, not "unavailable".
     assert!(addon.calls.count() >= 1);
+}
+
+#[tokio::test]
+async fn cache_checks_stream_per_source_before_slow_sources_finish() {
+    let events = bus();
+    let mut receiver = events.receiver();
+
+    let fast = source("fast");
+    fast.results.push(Ok(vec![raw_torrent(HASH)]));
+    let slow = source("slow");
+    slow.set_delay(Some(Duration::from_secs(5)));
+
+    let checker = Arc::new(FakeCacheChecker::new(
+        ProviderId::new("torbox").unwrap(),
+        50,
+    ));
+    checker.results.push(Ok(vec![CacheStatus {
+        hash: InfoHash::parse(HASH).unwrap(),
+        cached: true,
+    }]));
+
+    let mut config = fast_config();
+    config.deadline = Duration::from_millis(1200);
+    config.source_timeout = Duration::from_millis(1000);
+
+    let session = session(movie_intent());
+    let handle = tokio::spawn(run_fanout(
+        session.clone(),
+        vec![
+            Arc::clone(&fast) as Arc<dyn SearchSource>,
+            Arc::clone(&slow) as Arc<dyn SearchSource>,
+        ],
+        vec![Arc::clone(&checker) as Arc<dyn crate::ports::CacheChecker>],
+        Arc::clone(&events),
+        Arc::new(SequentialIds::new("c-")),
+        config,
+    ));
+
+    // Cache check must complete and emit SearchCacheUpdated well before slow times out (1000ms).
+    tokio::time::timeout(Duration::from_millis(500), async {
+        loop {
+            let batch = drain(&mut receiver);
+            if batch
+                .iter()
+                .any(|ev| matches!(ev, DomainEvent::SearchCacheUpdated { .. }))
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("SearchCacheUpdated must stream immediately after fast source returns");
+
+    assert!(
+        !session.is_finished(),
+        "slow source should still be running when fast cache check completes"
+    );
+    let _ = handle.await.unwrap();
+    assert_eq!(checker.calls.count(), 1);
+}
+
+#[tokio::test]
+async fn pre_cached_debrid_candidate_skips_redundant_cache_check() {
+    let events = bus();
+    let stremio_tb = source("stremio-tb");
+    let mut cand = raw_movie("Inception.2010.1080p.BluRay.mkv");
+    cand.cache_hint = Some(crate::domain::release::CacheState::Cached {
+        provider: ProviderId::new("torbox").unwrap(),
+    });
+    stremio_tb.results.push(Ok(vec![cand]));
+
+    let checker = Arc::new(FakeCacheChecker::new(
+        ProviderId::new("torbox").unwrap(),
+        50,
+    ));
+
+    let session = session(movie_intent());
+    run_fanout(
+        session.clone(),
+        vec![Arc::clone(&stremio_tb) as Arc<dyn SearchSource>],
+        vec![Arc::clone(&checker) as Arc<dyn crate::ports::CacheChecker>],
+        events,
+        Arc::new(SequentialIds::new("c-")),
+        fast_config(),
+    )
+    .await;
+
+    assert_eq!(checker.calls.count(), 0);
+    let groups = session.all_groups();
+    assert_eq!(
+        groups[0].candidates[0].cache,
+        crate::domain::release::CacheState::Cached {
+            provider: ProviderId::new("torbox").unwrap(),
+        }
+    );
 }

@@ -223,6 +223,7 @@ mod tests {
             info_hash: None,
             seeders: None,
             origin_label: None,
+            cache_hint: None,
         }
     }
 

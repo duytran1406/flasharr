@@ -1691,6 +1691,7 @@ fn sample_multi_tier_raw_candidates() -> Vec<RawCandidate> {
             info_hash: Some(InfoHash::parse(HASH_A).unwrap()),
             seeders: Some(50),
             origin_label: None,
+            cache_hint: None,
         },
         RawCandidate {
             name: "Oppenheimer.2023.1080p.WEB-DL.x265-DDL.mkv".to_owned(),
@@ -1700,6 +1701,7 @@ fn sample_multi_tier_raw_candidates() -> Vec<RawCandidate> {
             info_hash: None,
             seeders: None,
             origin_label: None,
+            cache_hint: None,
         },
         RawCandidate {
             name: "Oppenheimer.2023.1080p.WEB-DL.x265-SWARM".to_owned(),
@@ -1709,6 +1711,7 @@ fn sample_multi_tier_raw_candidates() -> Vec<RawCandidate> {
             info_hash: Some(InfoHash::parse(HASH_B).unwrap()),
             seeders: Some(15),
             origin_label: None,
+            cache_hint: None,
         },
     ]
 }

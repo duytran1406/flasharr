@@ -7,7 +7,6 @@
   import AlertChannelsPanel from '$lib/components/settings/AlertChannelsPanel.svelte';
   import CalendarFeedCard from '$lib/components/settings/CalendarFeedCard.svelte';
   import IntegrationCards, {
-    type IntegrationsMode,
     type RecentHealthCheck,
   } from '$lib/components/settings/IntegrationCards.svelte';
   import PluginInstanceForm from '$lib/components/settings/PluginInstanceForm.svelte';
@@ -17,7 +16,6 @@
   import { toasts } from '$lib/stores/toasts';
 
   interface Props {
-    mode?: IntegrationsMode;
     apiKeySet?: boolean | null;
     integrationStatusValue?: IntegrationStatusState;
     libraryOverview?: LibraryOverview | null;
@@ -25,7 +23,6 @@
   }
 
   let {
-    mode = 'integrations',
     apiKeySet = null,
     integrationStatusValue = undefined,
     libraryOverview = null,
@@ -37,14 +34,11 @@
   }
   void retainLegacyPropCompat;
 
-  const PUBLIC_TRACKER_SLUGS = ['nyaa', 'subsplease', 'yts', 'eztv', 'x1337'] as const;
-
   let loading = $state(false);
   let refreshing = $state(false);
   let loadError = $state('');
 
   let testingInstanceIds = $state<Record<string, boolean>>({});
-  let enablingAllPublic = $state(false);
   let togglingIds = $state<Record<string, boolean>>({});
 
   let recentChecks = $state<Record<string, RecentHealthCheck>>({});
@@ -72,48 +66,6 @@
     pluginsStore.start();
     void reloadPlugins(!pluginsStore.loaded);
   });
-
-  async function handleQuickEnableAllPublic() {
-    const missing = PUBLIC_TRACKER_SLUGS.map((slug) => pluginsStore.pluginOf(slug)).filter(
-      (descriptor): descriptor is PluginDto =>
-        descriptor !== undefined &&
-        !pluginsStore.instances.some((instance) => instance.plugin === descriptor.plugin),
-    );
-    if (missing.length === 0) return;
-
-    enablingAllPublic = true;
-    let createdCount = 0;
-    let firstFailure = '';
-    try {
-      for (const descriptor of missing) {
-        try {
-          await pluginsStore.create({
-            plugin: descriptor.plugin,
-            name: descriptor.name,
-            enabled: true,
-            settings: {},
-            secrets: {},
-          });
-          createdCount += 1;
-        } catch (err) {
-          if (!firstFailure) {
-            firstFailure = messageOf(err, `Could not enable ${descriptor.name}.`);
-          }
-        }
-      }
-      await pluginsStore.load().catch(() => {});
-      if (createdCount > 0) {
-        toasts.success(
-          `Enabled ${createdCount} built-in public tracker${createdCount === 1 ? '' : 's'} with default settings.`,
-        );
-      }
-      if (firstFailure) {
-        toasts.error(firstFailure);
-      }
-    } finally {
-      enablingAllPublic = false;
-    }
-  }
 
   function handleOpenAdd(slug: string) {
     const descriptor = pluginsStore.pluginOf(slug);
@@ -237,26 +189,23 @@
 </script>
 
 <div class="integrations-tab-shell">
-  {#if mode === 'integrations'}
-    <!-- Promoted to Top: Push Notifications & Calendar .ics Feed -->
-    <AlertChannelsPanel
-      plugins={pluginsStore.plugins}
-      instances={pluginsStore.instances}
-      statuses={pluginsStore.statuses}
-      onOpenAdd={handleOpenAdd}
-      onOpenEdit={handleOpenEdit}
-      onToggleEnabled={(instance) => void handleToggleEnabled(instance)}
-      onRequestDelete={(instance) => {
-        deleteError = '';
-        deleteTarget = instance;
-      }}
-    />
+  <!-- Promoted to Top: Push Notifications & Calendar .ics Feed -->
+  <AlertChannelsPanel
+    plugins={pluginsStore.plugins}
+    instances={pluginsStore.instances}
+    statuses={pluginsStore.statuses}
+    onOpenAdd={handleOpenAdd}
+    onOpenEdit={handleOpenEdit}
+    onToggleEnabled={(instance) => void handleToggleEnabled(instance)}
+    onRequestDelete={(instance) => {
+      deleteError = '';
+      deleteTarget = instance;
+    }}
+  />
 
-    <CalendarFeedCard />
-  {/if}
+  <CalendarFeedCard />
 
   <IntegrationCards
-    {mode}
     {apiKeySet}
     plugins={pluginsStore.plugins}
     instances={pluginsStore.instances}
@@ -267,10 +216,8 @@
     {refreshing}
     {loadError}
     {testingInstanceIds}
-    {enablingAllPublic}
     {togglingIds}
     onRefresh={() => void reloadPlugins(false)}
-    onQuickEnableAllPublic={() => void handleQuickEnableAllPublic()}
     onOpenAdd={handleOpenAdd}
     onOpenEdit={handleOpenEdit}
     onTestInstance={(instance) => void handleTestInstance(instance)}

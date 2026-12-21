@@ -55,6 +55,16 @@ pub trait LinkResolver: Send + Sync {
     /// `Unavailable` means this resolver cannot fetch it (not cached, file gone).
     async fn resolve(&self, locator: &Locator) -> Result<ResolveOutcome, CoreError>;
 
+    /// Resolves the locator scoped to an optional media [`crate::domain::media::Target`]
+    /// (e.g. picking only `S01E01` or `Season 1` from a multi-file pack).
+    async fn resolve_for_target(
+        &self,
+        locator: &Locator,
+        _target: Option<&crate::domain::media::Target>,
+    ) -> Result<ResolveOutcome, CoreError> {
+        self.resolve(locator).await
+    }
+
     /// A fresh link for one that expired or was refused.
     async fn refresh(&self, link: &DirectLink) -> Result<DirectLink, CoreError>;
 

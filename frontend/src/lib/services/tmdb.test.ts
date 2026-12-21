@@ -301,7 +301,8 @@ describe('tmdb media service (ADR 0016 v3 discovery endpoints)', () => {
             status: 'ended',
             genres: ['Animation', 'Comedy'],
             rating: 7.1,
-            poster: 'https://artworks.thetvdb.com/banners/v4/series/393201/posters/629ced1043180.jpg',
+            poster:
+              'https://artworks.thetvdb.com/banners/v4/series/393201/posters/629ced1043180.jpg',
             tmdb_id: null,
             tvdb_id: 393201,
             collection: null,
@@ -358,5 +359,16 @@ describe('tmdb media service (ADR 0016 v3 discovery endpoints)', () => {
     const movies = await fetchAllMovies();
     expect(movies).toHaveLength(1);
     expect(getMoviePoster(movies[0])).toBe('/api/images/w342/oYuLEt3zVCKq57qu2F8dT7NIa6f.jpg');
+    expect(
+      getMoviePoster({
+        ...movies[0],
+        images: [
+          {
+            coverType: 'poster',
+            remoteUrl: 'https://image.tmdb.org/t/p/original/oix0aNv1lvW3nUGspUyvSIBlpbs.jpg',
+          },
+        ],
+      }),
+    ).toBe('/api/images/w342/oix0aNv1lvW3nUGspUyvSIBlpbs.jpg');
   });
 });

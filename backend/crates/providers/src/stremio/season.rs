@@ -120,6 +120,8 @@ mod tests {
                     info_hash: "a".repeat(40),
                     file_idx: Some(episode),
                     behavior_hints: Default::default(),
+                    debrid: None,
+                    playback_url: None,
                 }]
             }
         })
@@ -145,6 +147,8 @@ mod tests {
                     info_hash: "b".repeat(40),
                     file_idx: Some(episode),
                     behavior_hints: Default::default(),
+                    debrid: None,
+                    playback_url: None,
                 }]
             } else {
                 Vec::new()

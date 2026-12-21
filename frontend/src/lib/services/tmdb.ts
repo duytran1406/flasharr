@@ -186,10 +186,17 @@ function normalizeSize(size: string): ImageSize {
   return size as ImageSize;
 }
 
+const TMDB_REMOTE_IMAGE_RE = /^https?:\/\/image\.tmdb\.org\/t\/p\/[^/]+\/(.+)$/i;
+
 function imageUrl(path: string | null, size: string): string | null {
   if (!path) return null;
   const trimmed = path.trim();
   if (!trimmed) return null;
+  // Downscale full-resolution migrated TMDB poster URLs (e.g. `/t/p/original/...`) through the cached proxy.
+  const tmdbRemote = trimmed.match(TMDB_REMOTE_IMAGE_RE);
+  if (tmdbRemote?.[1]) {
+    return `/api/images/${normalizeSize(size)}/${tmdbRemote[1].replace(/^\/+/, '')}`;
+  }
   if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith('/api/images/')) return trimmed;
   if (/^\/?mediacover\//i.test(trimmed)) return null;
   const cleanPath = trimmed.startsWith('/') ? trimmed.substring(1) : trimmed;

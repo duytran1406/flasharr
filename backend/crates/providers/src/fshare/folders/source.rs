@@ -155,6 +155,7 @@ impl SearchSource for CatalogSearchSource {
                             info_hash: None,
                             seeders: None,
                             origin_label: Some("fshare-catalog".to_owned()),
+                            cache_hint: None,
                         });
                     }
                 }

@@ -44,6 +44,7 @@
 
   function resolveViewFromParam(param: string | null): SettingsViewId {
     if (param === 'migration') return 'migration';
+    if (param === 'indexers') return 'sources';
     if (SETTINGS_TABS.some((tab) => tab.id === param)) {
       return param as SettingsTabId;
     }
@@ -311,20 +312,6 @@
             savedFolderSourceUrl={$folderSourceUrl}
           />
         </div>
-      {:else if activeView === 'indexers'}
-        <div
-          id="settings-tabpanel-indexers"
-          class="settings-panel integrations-panel"
-          role="tabpanel"
-          aria-label="Indexers settings"
-        >
-          <IntegrationsTab
-            mode="indexers"
-            integrationStatusValue={$integrationStatus}
-            {libraryOverview}
-            bind:indexerApiKey
-          />
-        </div>
       {:else if activeView === 'integrations'}
         <div
           id="settings-tabpanel-integrations"
@@ -333,7 +320,6 @@
           aria-label="Integrations settings"
         >
           <IntegrationsTab
-            mode="integrations"
             {apiKeySet}
             integrationStatusValue={$integrationStatus}
             {libraryOverview}

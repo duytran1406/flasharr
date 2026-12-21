@@ -244,6 +244,7 @@ fn a_movie_name_with_a_year_answers_a_request_without_one() {
         info_hash: None,
         seeders: None,
         origin_label: None,
+        cache_hint: None,
     };
     let intent = SearchIntent::from_request(&crate::app::search::intent::SearchRequest {
         media: MediaRef {

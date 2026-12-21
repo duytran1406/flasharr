@@ -708,6 +708,7 @@ mod tests {
                 folder: "acq-multi-1".to_owned(),
                 label: "flasharr".to_owned(),
                 resolver: None,
+                target: None,
             },
             &root,
         )
@@ -729,6 +730,7 @@ mod tests {
                 folder: String::new(),
                 label: "flasharr".to_owned(),
                 resolver: None,
+                target: None,
             },
             &root,
         )

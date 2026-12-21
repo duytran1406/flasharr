@@ -24,6 +24,7 @@ use crate::{
     domain::{
         event::{DomainEvent, Topic},
         ids::{CandidateId, SourceId},
+        info_hash::InfoHash,
         search::SearchRow,
         CoreError,
     },
@@ -136,43 +137,43 @@ pub async fn run_fanout(
     let mut answered: HashSet<SourceId> = HashSet::new();
     let mut timed_out: Vec<SourceId> = Vec::new();
     let mut published_timeout: HashSet<SourceId> = HashSet::new();
+    let mut checked_hashes: HashSet<InfoHash> = HashSet::new();
+    let mut cache_tasks = JoinSet::new();
     let started = std::time::Instant::now();
     while let Some(answer) =
         next_answer(&mut rx, config.deadline.saturating_sub(started.elapsed())).await
     {
         answered.insert(answer.source.clone());
-        // A source that ran past its own bound is timed out even though it
-        // answered (the answer carries the unfinished queries). Its state and
-        // event are published by `apply_answer`.
         if answer.unfinished > 0 {
             timed_out.push(answer.source.clone());
             published_timeout.insert(answer.source.clone());
         }
         apply_answer(&session, &bus, &ids, answer);
+        spawn_streaming_cache_checks(
+            &session,
+            &cache_checkers,
+            &bus,
+            config.cache_timeout,
+            &mut checked_hashes,
+            &mut cache_tasks,
+        );
     }
-    // The deadline cut the rest off: they never answered at all.
     for source in unanswered(&running, &answered) {
         if !timed_out.contains(&source) {
             timed_out.push(source);
         }
     }
     abort_outstanding(&mut tasks).await;
-    for source in &timed_out {
-        if published_timeout.contains(source) {
-            continue;
-        }
-        session.set_source_state(source.clone(), SourceState::TimedOut);
-        publish(
-            &bus,
-            &session,
-            DomainEvent::SearchSourceFailed {
-                search: session.id.clone(),
-                source: source.clone(),
-                message: TIMED_OUT_REASON.to_owned(),
-            },
-        );
-    }
-    run_cache_checks(&session, &cache_checkers, &bus, config.cache_timeout).await;
+    publish_timeouts(&session, &bus, &timed_out, &published_timeout);
+    spawn_streaming_cache_checks(
+        &session,
+        &cache_checkers,
+        &bus,
+        config.cache_timeout,
+        &mut checked_hashes,
+        &mut cache_tasks,
+    );
+    finish_cache_tasks(&mut cache_tasks, config.cache_timeout).await;
     session.finish();
     publish(
         &bus,
@@ -355,32 +356,105 @@ fn apply_answer(
     }
 }
 
-/// The cache check after every source has answered (spec rule 2.11).
-///
-/// Every checker is asked once per batch of hashes; a failing check is
-/// skipped, never an error. Answers that changed a candidate's state are
-/// published as one `cache_updated` event.
-async fn run_cache_checks(
+/// Marks timed-out sources that have not already published a partial-timeout state.
+fn publish_timeouts(
+    session: &Arc<SearchSession>,
+    bus: &Arc<EventBus>,
+    timed_out: &[SourceId],
+    published_timeout: &HashSet<SourceId>,
+) {
+    for source in timed_out {
+        if published_timeout.contains(source) {
+            continue;
+        }
+        session.set_source_state(source.clone(), SourceState::TimedOut);
+        publish(
+            bus,
+            session,
+            DomainEvent::SearchSourceFailed {
+                search: session.id.clone(),
+                source: source.clone(),
+                message: TIMED_OUT_REASON.to_owned(),
+            },
+        );
+    }
+}
+
+/// Immediately dispatches a background Debrid cache check for any newly discovered
+/// unchecked torrent hashes without waiting for slower sources to finish.
+fn spawn_streaming_cache_checks(
     session: &Arc<SearchSession>,
     checkers: &[Arc<dyn CacheChecker>],
     bus: &Arc<EventBus>,
     bound: Duration,
+    checked_hashes: &mut HashSet<InfoHash>,
+    cache_tasks: &mut JoinSet<()>,
 ) {
-    let hashes = session.torrent_hashes();
+    if checkers.is_empty() {
+        return;
+    }
+    let new_hashes: Vec<InfoHash> = session
+        .unchecked_torrent_hashes()
+        .into_iter()
+        .filter(|hash| checked_hashes.insert(hash.clone()))
+        .collect();
+    if new_hashes.is_empty() {
+        return;
+    }
+    let session = Arc::clone(session);
+    let checkers = checkers.to_vec();
+    let bus = Arc::clone(bus);
+    cache_tasks.spawn(async move {
+        run_cache_checks_for_hashes(&session, &checkers, &bus, &new_hashes, bound).await;
+    });
+}
+
+/// Waits for all in-flight streaming cache checks up to `bound`, then aborts stragglers.
+async fn finish_cache_tasks(cache_tasks: &mut JoinSet<()>, bound: Duration) {
+    let _ = timeout(bound, async {
+        while cache_tasks.join_next().await.is_some() {}
+    })
+    .await;
+    abort_outstanding(cache_tasks).await;
+}
+
+/// Queries each cache checker for `hashes` and immediately publishes `SearchCacheUpdated`.
+///
+/// A failing or timed-out check is logged and skipped, never failing the search.
+async fn run_cache_checks_for_hashes(
+    session: &Arc<SearchSession>,
+    checkers: &[Arc<dyn CacheChecker>],
+    bus: &Arc<EventBus>,
+    hashes: &[InfoHash],
+    bound: Duration,
+) {
     if hashes.is_empty() {
         return;
     }
     let mut updates = Vec::new();
     for checker in checkers {
         for batch in hashes.chunks(checker.max_batch().max(1)) {
-            let Ok(statuses) = timeout(bound, checker.check(batch)).await else {
-                continue;
-            };
-            let Ok(statuses) = statuses else {
-                continue;
-            };
-            for status in statuses {
-                updates.push((status.hash, status.cached, checker.id().clone()));
+            match timeout(bound, checker.check(batch)).await {
+                Ok(Ok(statuses)) => {
+                    for status in statuses {
+                        updates.push((status.hash, status.cached, checker.id().clone()));
+                    }
+                }
+                Ok(Err(error)) => {
+                    tracing::warn!(
+                        checker = %checker.id(),
+                        hashes = batch.len(),
+                        %error,
+                        "debrid cache check failed"
+                    );
+                }
+                Err(_) => {
+                    tracing::warn!(
+                        checker = %checker.id(),
+                        hashes = batch.len(),
+                        "debrid cache check timed out"
+                    );
+                }
             }
         }
     }

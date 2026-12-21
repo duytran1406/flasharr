@@ -9,7 +9,10 @@ use std::{
 };
 
 use flasharr_core::{
-    domain::ids::{AcquisitionId, ProviderId},
+    domain::{
+        ids::{AcquisitionId, ProviderId},
+        media::Target,
+    },
     ports::{ClientJob, DirectLink, JobPayload},
 };
 
@@ -145,6 +148,8 @@ pub struct Job {
     pub files: Vec<Arc<FileTarget>>,
     /// What was asked for: links (HTTP) or a torrent (native BT).
     pub payload: JobPayload,
+    /// Optional episode/season scope so native BT downloads only matching files.
+    pub target: Option<Target>,
     /// Bytes on disk for a torrent job, sampled from rqbit's stats.
     pub bt_done: Arc<AtomicU64>,
     /// The torrent's total size, sampled from rqbit's stats.
@@ -164,6 +169,7 @@ impl Job {
                 // engine has no per-file targets for it.
                 files: Vec::new(),
                 payload: payload.clone(),
+                target: job.target,
                 bt_done: Arc::new(AtomicU64::new(0)),
                 bt_total: Arc::new(AtomicU64::new(0)),
             }),
@@ -182,6 +188,7 @@ impl Job {
                     folder,
                     files,
                     payload: job.payload.clone(),
+                    target: job.target,
                     bt_done: Arc::new(AtomicU64::new(0)),
                     bt_total: Arc::new(AtomicU64::new(0)),
                 })
@@ -264,6 +271,7 @@ mod tests {
             folder: folder.to_owned(),
             label: "flasharr".to_owned(),
             resolver: None,
+            target: None,
         }
     }
 

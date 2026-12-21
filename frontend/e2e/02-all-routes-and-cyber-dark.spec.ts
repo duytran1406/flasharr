@@ -77,11 +77,6 @@ const ALL_ROUTES_AND_SETTINGS_TABS: readonly RouteCheck[] = [
     expectedText: /FSHARE CATALOG SOURCES/i,
   },
   {
-    path: '/settings?tab=indexers',
-    readySelector: '#settings-tabpanel-indexers',
-    expectedText: /Public Trackers/i,
-  },
-  {
     path: '/settings?tab=integrations',
     readySelector: '#settings-tabpanel-integrations',
     expectedText: /Embedded Radarr-lite & Sonarr-lite/i,

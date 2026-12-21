@@ -91,6 +91,7 @@ impl SearchSource for FshareSearch {
                     info_hash: None,
                     seeders: None,
                     origin_label: Some("Fshare".to_owned()),
+                    cache_hint: None,
                 });
                 if candidates.len() >= MAX_CANDIDATES {
                     break;

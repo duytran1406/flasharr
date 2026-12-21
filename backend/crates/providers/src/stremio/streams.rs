@@ -1,19 +1,39 @@
 //! Parsing the streams an add-on returns.
 
-use flasharr_core::domain::CoreError;
+use flasharr_core::domain::{locator::SensitiveUrl, CoreError};
 use serde::{Deserialize, Serialize};
+
+use crate::common::net_guard::is_disallowed_ip;
+
+/// Debrid metadata reported directly by a Debrid-configured Stremio add-on
+/// (e.g. Torrentio TB, Comet | ElfHosted | TB, Jackettio TB, StremThru Torz).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DebridStreamHint {
+    /// Canonical provider slug (e.g. `"torbox"`, `"real-debrid"`, `"alldebrid"`).
+    pub provider: String,
+    /// True only when the add-on explicitly flags the stream as instant-cached.
+    pub instant_cached: bool,
+}
 
 /// One stream from an add-on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StreamCandidate {
-    /// The info hash, lowercased.
+    /// The info hash, lowercased (empty when the add-on returned an opaque Debrid playback URL).
     pub info_hash: String,
     /// The file index inside the torrent.
     pub file_idx: Option<u32>,
     /// The sanitised hints of the stream.
     #[serde(default)]
     pub behavior_hints: BehaviorHints,
+    /// Embedded Debrid provider + instant-cache state reported by the add-on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub debrid: Option<DebridStreamHint>,
+    /// Direct HTTPS playback URL returned by a Debrid-configured add-on.
+    /// Never serialized so credentials/tokens embedded in add-on URLs never leak.
+    #[serde(skip)]
+    pub playback_url: Option<SensitiveUrl>,
 }
 
 /// The hints of a stream, sanitised.
@@ -50,6 +70,10 @@ struct RawStream {
     info_hash: Option<String>,
     file_idx: Option<u32>,
     #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    url: Option<String>,
+    #[serde(default)]
     title: Option<String>,
     #[serde(default)]
     description: Option<String>,
@@ -70,40 +94,314 @@ pub fn valid_btih(hash: &str) -> bool {
 ///
 /// Spec rule 38-45, KEEP. Fixes rule 40 (suspected): a base32 hash is
 /// normalised to hexadecimal, so the same torrent from two add-ons is one
-/// candidate and not two season packs (B-SRCH-15).
+/// candidate and not two season packs (B-SRCH-15). Also supports Debrid-configured
+/// Stremio add-ons that return HTTPS playback URLs instead of raw `infoHash` fields.
 pub fn parse_streams(body: &[u8]) -> Result<Vec<StreamCandidate>, CoreError> {
     let parsed: Streams = serde_json::from_slice(body)
         .map_err(|error| CoreError::invalid(format!("Invalid stream response: {error}")))?;
     Ok(parsed
         .streams
         .into_iter()
-        .filter_map(|stream| {
-            let hash = stream
-                .info_hash
-                .as_deref()
-                .map(str::to_ascii_lowercase)
-                .filter(|h| valid_btih(h))
-                .or_else(|| extract_binge_group_hash(&stream.behavior_hints))?;
-            let meta_blob = stream
-                .title
-                .as_deref()
-                .or(stream.description.as_deref())
-                .unwrap_or("");
-            let mut hints = sanitize_behavior_hints(&stream.behavior_hints);
-            if hints.filename.is_none() {
-                hints.stream_title = extract_clean_release_line(meta_blob);
-            }
-            hints.seeders = extract_emoji_seeders(meta_blob);
-            if hints.video_size.is_none() {
-                hints.parsed_size = extract_emoji_size_bytes(meta_blob);
-            }
-            Some(StreamCandidate {
-                info_hash: hash,
-                file_idx: stream.file_idx,
-                behavior_hints: hints,
-            })
-        })
+        .filter_map(parse_one_stream)
         .collect())
+}
+
+fn parse_one_stream(stream: RawStream) -> Option<StreamCandidate> {
+    let playback_url = stream.url.as_deref().and_then(validate_playback_url);
+    let (url_hash, url_file_idx) = stream
+        .url
+        .as_deref()
+        .map(extract_url_hash_and_idx)
+        .unwrap_or((None, None));
+    let hash = stream
+        .info_hash
+        .as_deref()
+        .map(str::to_ascii_lowercase)
+        .filter(|h| valid_btih(h))
+        .or_else(|| extract_binge_group_hash(&stream.behavior_hints))
+        .or(url_hash);
+    let meta_blob = stream
+        .title
+        .as_deref()
+        .or(stream.description.as_deref())
+        .unwrap_or("");
+    let mut hints = sanitize_behavior_hints(&stream.behavior_hints);
+    hints.stream_title = extract_clean_release_line(meta_blob);
+    if hints.filename.is_some() && hints.stream_title == hints.filename {
+        hints.stream_title = None;
+    }
+    hints.seeders = extract_emoji_seeders(meta_blob);
+    if hints.video_size.is_none() {
+        hints.parsed_size = extract_emoji_size_bytes(meta_blob);
+    }
+    let debrid = detect_debrid_hint(stream.name.as_deref(), meta_blob, stream.url.as_deref());
+    let has_release_name = hints.filename.is_some() || hints.stream_title.is_some();
+    if hash.is_none() && !(playback_url.is_some() && (debrid.is_some() || has_release_name)) {
+        return None;
+    }
+    Some(StreamCandidate {
+        info_hash: hash.unwrap_or_default(),
+        file_idx: stream.file_idx.or(url_file_idx),
+        behavior_hints: hints,
+        debrid,
+        playback_url,
+    })
+}
+
+/// Validates a direct Stremio playback URL (HTTPS only, no userinfo, no private IP literal).
+fn validate_playback_url(raw: &str) -> Option<SensitiveUrl> {
+    let parsed = reqwest::Url::parse(raw.trim()).ok()?;
+    if parsed.scheme() != "https" {
+        return None;
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return None;
+    }
+    let host = parsed.host_str().filter(|h| !h.is_empty())?;
+    let unbracketed = host.trim_matches(['[', ']']);
+    if let Ok(ip) = unbracketed.parse::<std::net::IpAddr>() {
+        if is_disallowed_ip(ip) {
+            return None;
+        }
+    }
+    Some(SensitiveUrl::new(parsed.to_string()))
+}
+
+/// Extracts a 40-char hex info hash (and optional following numeric `fileIdx`)
+/// from Debrid addon playback URLs such as Torrentio `/resolve/torbox/<key>/<hash>/<idx>/...`
+/// or Comet `/playback/<hash>/<idx>/...`. Query parameters are never inspected.
+fn extract_url_hash_and_idx(raw: &str) -> (Option<String>, Option<u32>) {
+    let Ok(parsed) = reqwest::Url::parse(raw.trim()) else {
+        return (None, None);
+    };
+    if !matches!(parsed.scheme(), "https" | "http") {
+        return (None, None);
+    }
+    let segments: Vec<&str> = parsed
+        .path_segments()
+        .map(|segs| segs.collect())
+        .unwrap_or_default();
+    let mut found: Option<(usize, String)> = None;
+    for (idx, seg) in segments.iter().enumerate() {
+        if seg.len() == 40 && seg.bytes().all(|b| b.is_ascii_hexdigit()) {
+            found = Some((idx, seg.to_ascii_lowercase()));
+        }
+    }
+    let Some((pos, hash)) = found else {
+        return (None, None);
+    };
+    let file_idx = segments
+        .get(pos + 1)
+        .filter(|s| !s.is_empty() && s.len() <= 6 && s.bytes().all(|b| b.is_ascii_digit()))
+        .and_then(|s| s.parse::<u32>().ok());
+    (Some(hash), file_idx)
+}
+
+/// Detects embedded Debrid provider + instant-cached vs uncached state from a stream's
+/// `name`, `title`/`description` header, and optional addon resolve URL path.
+fn detect_debrid_hint(
+    name: Option<&str>,
+    meta_blob: &str,
+    raw_url: Option<&str>,
+) -> Option<DebridStreamHint> {
+    let name_str = name.unwrap_or("");
+    let meta_head = meta_blob.lines().next().unwrap_or("");
+    let badge_text = format!("{name_str}\n{meta_head}");
+    let badge_lower = badge_text.to_ascii_lowercase();
+    let name_lower = name_str.to_ascii_lowercase();
+
+    let provider = detect_provider_slug(&badge_lower, raw_url);
+    let has_uncached = badge_text.contains('⏳')
+        || badge_text.contains('☁')
+        || badge_text.contains('📥')
+        || badge_lower.contains("uncached")
+        || name_lower.contains("download")
+        || has_bracketed_download(&badge_lower);
+    let has_instant = !has_uncached
+        && (badge_text.contains('⚡')
+            || badge_text.contains('✅')
+            || has_instant_provider_token(&badge_lower));
+
+    match (provider, has_instant, has_uncached) {
+        (Some(slug), true, false) => Some(DebridStreamHint {
+            provider: slug.to_owned(),
+            instant_cached: true,
+        }),
+        (Some(slug), _, _) => Some(DebridStreamHint {
+            provider: slug.to_owned(),
+            instant_cached: false,
+        }),
+        (None, true, false) => Some(DebridStreamHint {
+            provider: "debrid".to_owned(),
+            instant_cached: true,
+        }),
+        (None, _, true) => Some(DebridStreamHint {
+            provider: "debrid".to_owned(),
+            instant_cached: false,
+        }),
+        (None, false, false) => None,
+    }
+}
+
+const PROVIDER_BADGE_NEEDLES: &[(&str, &[&str])] = &[
+    (
+        "torbox",
+        &[
+            "torbox", "[tb+", "[tb⚡", "[⚡ tb", "(tb+", "tb+", "⚡ tb", "tb ⚡", "[tb ", "[tb]",
+            "(tb)", "| tb", "tb |",
+        ],
+    ),
+    (
+        "real-debrid",
+        &[
+            "real-debrid",
+            "realdebrid",
+            "real debrid",
+            "[rd+",
+            "[rd⚡",
+            "[⚡ rd",
+            "(rd+",
+            "rd+",
+            "⚡ rd",
+            "rd ⚡",
+            "[rd ",
+            "[rd]",
+            "(rd)",
+        ],
+    ),
+    (
+        "alldebrid",
+        &[
+            "alldebrid",
+            "all-debrid",
+            "all debrid",
+            "[ad+",
+            "[ad⚡",
+            "[⚡ ad",
+            "(ad+",
+            "ad+",
+            "⚡ ad",
+            "ad ⚡",
+            "[ad ",
+            "[ad]",
+        ],
+    ),
+    (
+        "premiumize",
+        &[
+            "premiumize",
+            "[pm+",
+            "[pm⚡",
+            "(pm+",
+            "pm+",
+            "⚡ pm",
+            "pm ⚡",
+            "[pm ",
+            "[pm]",
+        ],
+    ),
+    (
+        "debrid-link",
+        &[
+            "debrid-link",
+            "debridlink",
+            "debrid link",
+            "[dl+",
+            "[dl⚡",
+            "(dl+",
+            "[dl download",
+            "[dl]",
+        ],
+    ),
+    (
+        "easydebrid",
+        &[
+            "easydebrid",
+            "easy-debrid",
+            "[ed+",
+            "[ed⚡",
+            "(ed+",
+            "ed+",
+            "[ed ",
+            "[ed]",
+        ],
+    ),
+    (
+        "offcloud",
+        &["offcloud", "[oc+", "[oc⚡", "(oc+", "oc+", "[oc ", "[oc]"],
+    ),
+];
+
+fn detect_provider_slug(badge_lower: &str, raw_url: Option<&str>) -> Option<&'static str> {
+    for &(slug, needles) in PROVIDER_BADGE_NEEDLES {
+        if needles.iter().any(|needle| badge_lower.contains(needle)) {
+            return Some(slug);
+        }
+    }
+    detect_provider_slug_from_url(raw_url)
+}
+
+fn detect_provider_slug_from_url(raw_url: Option<&str>) -> Option<&'static str> {
+    let url_path = raw_url
+        .and_then(|u| reqwest::Url::parse(u.trim()).ok())
+        .map(|u| u.path().to_ascii_lowercase())
+        .unwrap_or_default();
+    if url_path.contains("/torbox/") {
+        Some("torbox")
+    } else if url_path.contains("/realdebrid/") || url_path.contains("/real-debrid/") {
+        Some("real-debrid")
+    } else if url_path.contains("/alldebrid/") {
+        Some("alldebrid")
+    } else if url_path.contains("/premiumize/") {
+        Some("premiumize")
+    } else if url_path.contains("/debridlink/") {
+        Some("debrid-link")
+    } else if url_path.contains("/easydebrid/") {
+        Some("easydebrid")
+    } else if url_path.contains("/offcloud/") {
+        Some("offcloud")
+    } else {
+        None
+    }
+}
+
+fn has_instant_provider_token(badge_lower: &str) -> bool {
+    const TOKENS: &[&str] = &[
+        "[tb+]",
+        "[rd+]",
+        "[ad+]",
+        "[pm+]",
+        "[dl+]",
+        "[ed+]",
+        "[oc+]",
+        "(tb+)",
+        "(rd+)",
+        "(ad+)",
+        "(pm+)",
+        "(dl+)",
+        "(ed+)",
+        "(oc+)",
+        "torbox+",
+        "realdebrid+",
+        "alldebrid+",
+        "[instant]",
+        "[cached]",
+    ];
+    if TOKENS.iter().any(|tok| badge_lower.contains(tok)) {
+        return true;
+    }
+    badge_lower.split_whitespace().any(|word| {
+        matches!(
+            word.trim_matches(|c: char| matches!(c, '[' | ']' | '(' | ')' | '|' | ':')),
+            "tb+" | "rd+" | "ad+" | "pm+" | "dl+" | "ed+" | "oc+"
+        )
+    })
+}
+
+fn has_bracketed_download(badge_lower: &str) -> bool {
+    ["download]", "download )", "cloud]", "dl]"]
+        .iter()
+        .any(|needle| badge_lower.contains(needle))
 }
 
 /// Fallback used by Debrid-native Stremio addons (such as TorBox/DebridUI bridges)
@@ -119,30 +417,59 @@ fn extract_binge_group_hash(raw_hints: &serde_json::Value) -> Option<String> {
 }
 
 fn extract_clean_release_line(text: &str) -> Option<String> {
+    let mut candidates = Vec::new();
     for line in text.lines() {
-        let trimmed = line.trim();
+        let trimmed = line
+            .trim()
+            .trim_start_matches([
+                '📄', '📁', '🎬', '🎞', '📺', '🎥', '⚡', '⏳', '✅', '☁', '📥', '\u{fe0f}', ' ',
+            ])
+            .trim();
         if trimmed.is_empty()
-            || trimmed.starts_with('👤')
-            || trimmed.starts_with('💾')
-            || trimmed.starts_with('⚙')
+            || trimmed.starts_with([
+                '👤', '👥', '🌱', '💾', '📦', '💿', '⚙', '🔗', '📡', '🔎', '🏷', '🔊', '💬', '🌐',
+            ])
         {
             continue;
         }
-        // Strip trailing inline emoji telemetry if packed onto line 1.
         let head = trimmed
-            .split(['👤', '💾', '⚙'])
+            .split(['👤', '👥', '🌱', '💾', '📦', '💿', '⚙', '🔗', '📡', '🔎'])
             .next()
             .unwrap_or(trimmed)
             .trim();
         if let Some(clean) = safe_hint(head).filter(|s| !s.is_empty()) {
-            return Some(clean);
+            candidates.push(clean);
         }
     }
-    None
+    if candidates.is_empty() {
+        return None;
+    }
+    // Prefer an explicit video filename line when multi-line title has folder + episode file.
+    if let Some(video_line) = candidates.iter().find(|line| is_video_line(line)) {
+        if video_line.len() >= 18 || candidates.len() == 1 {
+            return Some(video_line.clone());
+        }
+        let combined = format!("{} {}", candidates[0], video_line);
+        if let Some(safe) = safe_hint(&combined) {
+            return Some(safe);
+        }
+    }
+    candidates.into_iter().next()
+}
+
+fn is_video_line(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    [
+        ".mkv", ".mp4", ".avi", ".mov", ".m4v", ".ts", ".wmv", ".webm",
+    ]
+    .iter()
+    .any(|ext| lower.ends_with(ext))
 }
 
 fn extract_emoji_seeders(text: &str) -> Option<u32> {
-    let (_, after) = text.split_once('👤')?;
+    let (_, after) = ['👤', '👥', '🌱']
+        .into_iter()
+        .find_map(|icon| text.split_once(icon))?;
     let digits: String = after
         .trim_start()
         .chars()
@@ -153,7 +480,9 @@ fn extract_emoji_seeders(text: &str) -> Option<u32> {
 
 fn extract_emoji_size_bytes(text: &str) -> Option<u64> {
     const MAX_VIDEO_SIZE: u64 = 1 << 50;
-    let (_, after) = text.split_once('💾')?;
+    let (_, after) = ['💾', '📦', '💿']
+        .into_iter()
+        .find_map(|icon| text.split_once(icon))?;
     let trimmed = after.trim_start();
     let num_str: String = trimmed
         .chars()
@@ -334,6 +663,75 @@ mod tests {
         );
         assert_eq!(streams[0].behavior_hints.seeders, Some(142));
         assert!(streams[0].behavior_hints.parsed_size.unwrap() > 15_000_000_000);
+    }
+
+    #[test]
+    fn parses_torrentio_debrid_url_with_embedded_hash_and_instant_badge() {
+        let hash = "12096ff67735584980c2d6e44c545b20d62dd10b";
+        let body = format!(
+            r#"{{"streams":[{{
+                "name":"[TB+] Torrentio\n1080p",
+                "title":"The.Penguins.of.Madagascar.S01.1080p.WEB-DL-CtrlHD\nThe Penguins of Madagascar S01E01 - Gone in a Flash.mkv\n👤 12 💾 420 MB ⚙️ 1337x",
+                "url":"https://torrentio.strem.fun/resolve/torbox/secret-key-123/{hash}/0/ep1.mkv",
+                "behaviorHints":{{"filename":"The Penguins of Madagascar S01E01 - Gone in a Flash.mkv"}}
+            }}]}}"#
+        );
+        let streams = parse_streams(body.as_bytes()).unwrap();
+        assert_eq!(streams.len(), 1);
+        assert_eq!(streams[0].info_hash, hash);
+        assert_eq!(streams[0].file_idx, Some(0));
+        assert_eq!(
+            streams[0].debrid,
+            Some(DebridStreamHint {
+                provider: "torbox".into(),
+                instant_cached: true,
+            })
+        );
+        assert!(streams[0].playback_url.is_some());
+        // Serializing the parsed stream must never leak the secret playback URL.
+        let wire = serde_json::to_string(&streams).unwrap();
+        assert!(!wire.contains("secret-key-123"));
+        assert!(!wire.contains("torrentio.strem.fun"));
+    }
+
+    #[test]
+    fn parses_comet_opaque_debrid_url_and_marks_uncached_separately() {
+        let body = r#"{"streams":[
+            {
+                "name":"[TB⚡]\nComet\n1080p",
+                "description":"📄 Penguins.S01E01.1080p.WEB-DL.mkv\n💾 450 MB ⚙️ MediaFusion",
+                "url":"https://comet.elfhosted.com/eyJ0b2tlbiI6InNlY3JldCJ9/playback/opaque-token",
+                "behaviorHints":{"filename":"Penguins.S01E01.1080p.WEB-DL.mkv","videoSize":471859200}
+            },
+            {
+                "name":"[TB download] Torrentio\n1080p",
+                "title":"Penguins.S01E01.1080p.mkv\n👤 3 💾 410 MB",
+                "url":"https://torrentio.strem.fun/resolve/torbox/key/abcdef0123456789abcdef0123456789abcdef01/0/ep1.mkv"
+            }
+        ]}"#;
+        let streams = parse_streams(body.as_bytes()).unwrap();
+        assert_eq!(streams.len(), 2);
+        assert_eq!(streams[0].info_hash, "");
+        assert_eq!(
+            streams[0].debrid,
+            Some(DebridStreamHint {
+                provider: "torbox".into(),
+                instant_cached: true,
+            })
+        );
+        assert!(streams[0].playback_url.is_some());
+
+        assert_eq!(
+            streams[1].info_hash,
+            "abcdef0123456789abcdef0123456789abcdef01"
+        );
+        assert_eq!(
+            streams[1].debrid,
+            Some(DebridStreamHint {
+                provider: "torbox".into(),
+                instant_cached: false,
+            })
+        );
     }
 
     #[test]

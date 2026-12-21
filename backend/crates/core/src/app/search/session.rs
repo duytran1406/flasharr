@@ -70,6 +70,9 @@ pub struct SearchSession {
     order: Mutex<Vec<(ReleaseIdentity, f32)>>,
     /// Per-source state, keyed by source so the API output is deterministic.
     source_states: Mutex<BTreeMap<SourceId, SourceState>>,
+    /// Cache answers learned during streaming per-source checks so late-arriving
+    /// candidates sharing an already-checked hash receive their badge immediately.
+    known_cache: Mutex<HashMap<InfoHash, CacheState>>,
     created_at: Instant,
     finished_at: Mutex<Option<Instant>>,
     retention: Duration,
@@ -85,6 +88,7 @@ impl SearchSession {
             groups: Mutex::new(GroupSet::new()),
             order: Mutex::new(Vec::new()),
             source_states: Mutex::new(BTreeMap::new()),
+            known_cache: Mutex::new(HashMap::new()),
             created_at: Instant::now(),
             finished_at: Mutex::new(None),
             retention,
@@ -106,11 +110,17 @@ impl SearchSession {
     pub fn add_candidates(&self, candidates: Vec<ReleaseCandidate>) -> Batch {
         let mut groups = self.lock_groups();
         let mut by_id = self.lock_candidates();
+        let known = self.lock_known_cache();
         let mut touched: Vec<ReleaseIdentity> = Vec::new();
         let mut added: Vec<(ReleaseIdentity, CandidateId)> = Vec::new();
-        for candidate in candidates {
+        for mut candidate in candidates {
             if by_id.contains_key(&candidate.id) {
                 continue;
+            }
+            if candidate.cache == CacheState::Unknown {
+                if let Some(state) = candidate.info_hash.as_ref().and_then(|h| known.get(h)) {
+                    candidate.cache = state.clone();
+                }
             }
             let candidate_id = candidate.id.clone();
             let identity = groups.insert(candidate.clone());
@@ -120,6 +130,7 @@ impl SearchSession {
                 touched.push(identity);
             }
         }
+        drop(known);
         let mut order = self.lock_order();
         let current: Vec<(ReleaseIdentity, f32)> = order.clone();
         let new_groups = unshown_ranked(&current, &groups, &touched);
@@ -178,43 +189,68 @@ impl SearchSession {
             .collect()
     }
 
+    /// Info hashes belonging to candidates whose cache state is still unknown.
+    pub fn unchecked_torrent_hashes(&self) -> Vec<InfoHash> {
+        let mut seen = HashSet::new();
+        self.lock_candidates()
+            .values()
+            .filter(|candidate| candidate.cache == CacheState::Unknown)
+            .filter_map(|candidate| candidate.info_hash.clone())
+            .filter(|hash| seen.insert(hash.clone()))
+            .collect()
+    }
+
     /// Applies debrid cache answers and returns the candidates whose state
     /// changed, best first by row so the event order is deterministic.
     ///
     /// A hash the checker did not answer keeps [`CacheState::Unknown`] — the
-    /// port says a missing hash is unknown, not "not cached".
+    /// port says a missing hash is unknown, not "not cached". An already
+    /// cached candidate is never downgraded to `NotCached` by another checker.
     pub fn apply_cache_stats(
         &self,
         stats: &[(InfoHash, bool, ProviderId)],
     ) -> Vec<(CandidateId, CacheState)> {
         let mut by_id = self.lock_candidates();
         let mut groups = self.lock_groups();
-        let answers: HashMap<&InfoHash, (bool, &ProviderId)> = stats
-            .iter()
-            .map(|(hash, cached, provider)| (hash, (*cached, provider)))
-            .collect();
+        let mut known = self.lock_known_cache();
+        let mut answers: HashMap<&InfoHash, CacheState> = HashMap::new();
+        for (hash, cached, provider) in stats {
+            let state = if *cached {
+                CacheState::Cached {
+                    provider: provider.clone(),
+                }
+            } else {
+                CacheState::NotCached
+            };
+            let entry = answers.entry(hash).or_insert_with(|| state.clone());
+            if matches!(state, CacheState::Cached { .. }) {
+                *entry = state.clone();
+            }
+            let remembered = known.entry(hash.clone()).or_insert_with(|| state.clone());
+            if matches!(state, CacheState::Cached { .. }) {
+                *remembered = state;
+            }
+        }
         let mut changed = Vec::new();
         for candidate in by_id.values_mut() {
             let Some(hash) = candidate.info_hash.as_ref() else {
                 continue;
             };
-            let Some((cached, provider)) = answers.get(&hash) else {
+            let Some(state) = answers.get(&hash) else {
                 continue;
             };
-            let state = if *cached {
-                CacheState::Cached {
-                    provider: (*provider).clone(),
-                }
-            } else {
-                CacheState::NotCached
-            };
-            if candidate.cache != state {
+            if matches!(candidate.cache, CacheState::Cached { .. })
+                && matches!(state, CacheState::NotCached)
+            {
+                continue;
+            }
+            if &candidate.cache != state {
                 candidate.cache = state.clone();
                 // The row reads the group's copies of the candidates, so the
                 // same offer must be updated there too; the group's identity,
                 // quality and order do not change (B-SRCH-22).
                 groups.set_cache(&candidate.id, state.clone());
-                changed.push((candidate.id.clone(), state));
+                changed.push((candidate.id.clone(), state.clone()));
             }
         }
         changed.sort_by(|(a, _), (b, _)| a.as_str().cmp(b.as_str()));
@@ -262,6 +298,12 @@ impl SearchSession {
 
     fn lock_states(&self) -> std::sync::MutexGuard<'_, BTreeMap<SourceId, SourceState>> {
         self.source_states
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn lock_known_cache(&self) -> std::sync::MutexGuard<'_, HashMap<InfoHash, CacheState>> {
+        self.known_cache
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
     }

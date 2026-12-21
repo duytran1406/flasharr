@@ -486,6 +486,7 @@ fn candidate_of(refs: &DownloadRefs, item: Item) -> RawCandidate {
         info_hash,
         seeders: item.seeders,
         origin_label: item.indexer,
+        cache_hint: None,
     }
 }
 

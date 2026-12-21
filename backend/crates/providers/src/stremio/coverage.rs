@@ -80,6 +80,8 @@ mod tests {
                 video_size: None,
                 ..BehaviorHints::default()
             },
+            debrid: None,
+            playback_url: None,
         }
     }
 

@@ -4,11 +4,10 @@
     getSeriesPoster,
     getMoviePoster,
     formatDiskSize,
-    fetchLibraryOverview,
     type SonarrSeries,
     type RadarrMovie,
   } from '$lib/stores/arr';
-  import { downloadStore, onDownloadEvent } from '$lib/stores/downloads.svelte';
+  import { downloadStore } from '$lib/stores/downloads.svelte';
   import { resolveMediaIdentity } from '$lib/utils/mediaIdentity';
 
   type LibraryCardItem = (SonarrSeries | RadarrMovie) & {
@@ -35,7 +34,10 @@
   let { item, type, viewMode = 'grid', disableTopStatusBar = false }: Props = $props();
 
   const isSeries = $derived(type === 'series');
-  let isDownloading = $state(false);
+  const isDownloading = $derived.by(() => {
+    const tmdbId = itemTmdbId();
+    return Boolean(tmdbId && downloadStore.activeTmdbIds.has(tmdbId));
+  });
 
   const epCount = $derived((isSeries && item.statistics?.episodeCount) || 0);
   const epFileCount = $derived((isSeries && item.statistics?.episodeFileCount) || 0);
@@ -158,81 +160,6 @@
   function seriesProgressLabel(): string {
     return `Series fill rate ${progress}%`;
   }
-
-  function taskTmdbId(task: unknown): number | null {
-    const rec = (task ?? {}) as Record<string, unknown>;
-    const direct = Number(rec.tmdb_id ?? rec.tmdbId);
-    if (Number.isFinite(direct) && direct > 0) return direct;
-    const match = String(rec.info_path || rec.infoPath || '').match(/\/(movie|tv)\/(\d+)/i);
-    if (match?.[2]) {
-      const parsed = Number(match[2]);
-      if (Number.isFinite(parsed) && parsed > 0) return parsed;
-    }
-    return null;
-  }
-
-  function isActiveTaskFor(task: unknown, tmdbId: number): boolean {
-    const taskId = taskTmdbId(task);
-    if (!taskId || taskId !== tmdbId) return false;
-    const rec = (task ?? {}) as Record<string, unknown>;
-    const state = String(rec.state || '').toUpperCase();
-    return (
-      state !== 'COMPLETED' && state !== 'FAILED' && state !== 'CANCELLED' && state !== 'SKIPPED'
-    );
-  }
-
-  $effect(() => {
-    const tmdbId = itemTmdbId();
-    if (!tmdbId) return;
-
-    isDownloading = Array.from(downloadStore.downloads.values()).some((task) =>
-      isActiveTaskFor(task, tmdbId),
-    );
-    for (const tasks of downloadStore.batchItems.values()) {
-      if (tasks.some((task) => isActiveTaskFor(task, tmdbId))) {
-        isDownloading = true;
-        break;
-      }
-    }
-
-    // Store may still be loading: watch it briefly.
-    if (!isDownloading) {
-      const unsubscribe = downloadStore.subscribe((state) => {
-        const inDownloads = Array.from(state.downloads.values()).some((task) =>
-          isActiveTaskFor(task, tmdbId),
-        );
-        const inBatches = Array.from(state.batchItems.values()).some((tasks) =>
-          tasks.some((task) => isActiveTaskFor(task, tmdbId)),
-        );
-        isDownloading = inDownloads || inBatches;
-      });
-      setTimeout(unsubscribe, 2000);
-    }
-
-    const offUpdated = onDownloadEvent('TASK_UPDATED', (event) => {
-      const task = event.detail;
-      const taskId = taskTmdbId(task);
-      if (!taskId || taskId !== tmdbId) return;
-      const state = String(task?.state || '').toUpperCase();
-      isDownloading = state !== 'COMPLETED';
-    });
-
-    const offCompleted = onDownloadEvent('TASK_COMPLETED', (event) => {
-      const task = event.detail;
-      const taskId = taskTmdbId(task);
-      if (!taskId || taskId !== tmdbId) return;
-      isDownloading = false;
-      item.hasFile = true;
-      item.monitored = true;
-      fetchLibraryOverview().catch(() => {});
-      downloadStore.fetchAll().catch(() => {});
-    });
-
-    return () => {
-      offUpdated();
-      offCompleted();
-    };
-  });
 </script>
 
 <!-- ─── LIST VIEW ─── -->
@@ -281,6 +208,7 @@
           alt={item.title}
           class="poster"
           loading="lazy"
+          decoding="async"
           onerror={() => {
             posterFailed = true;
           }}
@@ -358,6 +286,7 @@
           alt={item.title}
           class="poster"
           loading="lazy"
+          decoding="async"
           onerror={() => {
             posterFailed = true;
           }}

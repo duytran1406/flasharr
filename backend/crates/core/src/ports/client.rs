@@ -9,6 +9,7 @@ use crate::domain::{
     event::Progress,
     ids::{AcquisitionId, ClientId, ProviderId},
     locator::Locator,
+    media::Target,
     CoreError, ErrorClass,
 };
 
@@ -35,6 +36,9 @@ pub struct ClientJob {
     /// The resolver that produced the links, so the client can ask it for fresh
     /// ones when a link expires. `None` for payloads that need no resolver.
     pub resolver: Option<ProviderId>,
+    /// Optional media target so torrent clients can restrict multi-file packs
+    /// to only the requested episode or season.
+    pub target: Option<Target>,
 }
 
 /// A client's handle for a job.

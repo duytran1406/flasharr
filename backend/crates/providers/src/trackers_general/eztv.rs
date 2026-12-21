@@ -283,6 +283,7 @@ fn entry_to_candidate(entry: EztvEntry, seen: &mut HashSet<String>) -> Option<Ra
         info_hash,
         seeders: entry.seeds,
         origin_label: Some(DISPLAY_NAME.to_owned()),
+        cache_hint: None,
     })
 }
 

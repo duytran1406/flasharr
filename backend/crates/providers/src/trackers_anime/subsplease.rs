@@ -136,6 +136,7 @@ impl SubsPleaseSearchHit {
             info_hash: self.info_hash,
             seeders: None,
             origin_label: Some(self.origin_label),
+            cache_hint: None,
         }
     }
 }

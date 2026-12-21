@@ -287,6 +287,7 @@ fn append_movie_candidates(
             info_hash: Some(info_hash),
             seeders: torrent.seeds,
             origin_label: Some(DISPLAY_NAME.to_owned()),
+            cache_hint: None,
         });
     }
 }

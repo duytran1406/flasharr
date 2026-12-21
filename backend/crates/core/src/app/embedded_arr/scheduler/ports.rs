@@ -401,6 +401,7 @@ impl PortSearchExecutor {
                     info_hash: None,
                     seeders: None,
                     origin_label: None,
+                    cache_hint: None,
                 };
                 if let Some(cand) = candidate_from_raw(
                     &raw,

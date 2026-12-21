@@ -128,6 +128,8 @@ fn a_base32_hash_becomes_hexadecimal() {
             filename: Some("x.mkv".into()),
             ..BehaviorHints::default()
         },
+        debrid: None,
+        playback_url: None,
     }]);
     assert_eq!(candidates.len(), 1);
     let hash = candidates[0].info_hash.as_ref().unwrap().as_str();
@@ -145,6 +147,8 @@ fn a_stream_without_a_filename_is_named_after_the_addon() {
         info_hash: "a".repeat(40),
         file_idx: None,
         behavior_hints: Default::default(),
+        debrid: None,
+        playback_url: None,
     }]);
     assert_eq!(candidates[0].name, "Test stream");
     assert_eq!(candidates[0].file_name, None);
@@ -164,6 +168,8 @@ fn stream_title_seeders_and_parsed_size_populate_candidate_when_filename_omitted
             parsed_size: Some(18_200_000_000),
             ..BehaviorHints::default()
         },
+        debrid: None,
+        playback_url: None,
     }]);
     assert_eq!(candidates.len(), 1);
     assert_eq!(candidates[0].name, "Dune.Part.Two.2024.2160p.WEB-DL.mkv");
@@ -173,4 +179,81 @@ fn stream_title_seeders_and_parsed_size_populate_candidate_when_filename_omitted
     );
     assert_eq!(candidates[0].seeders, Some(88));
     assert_eq!(candidates[0].size_bytes, Some(18_200_000_000));
+}
+
+#[test]
+fn embedded_debrid_streams_become_cached_hosted_files_and_uncached_stay_torrents() {
+    use crate::stremio::streams::{BehaviorHints, DebridStreamHint, StreamCandidate};
+    use flasharr_core::domain::{
+        ids::ProviderId,
+        locator::{Locator, SensitiveUrl},
+        release::CacheState,
+    };
+
+    let source = source(manifest(&["series"], None));
+    let candidates = source.streams_to_candidates(vec![
+        StreamCandidate {
+            info_hash: String::new(),
+            file_idx: Some(0),
+            behavior_hints: BehaviorHints {
+                filename: Some("Penguins.S01E01.1080p.mkv".into()),
+                ..BehaviorHints::default()
+            },
+            debrid: Some(DebridStreamHint {
+                provider: "torbox".into(),
+                instant_cached: true,
+            }),
+            playback_url: Some(SensitiveUrl::new(
+                "https://comet.elfhosted.com/cfg/playback/ep1",
+            )),
+        },
+        StreamCandidate {
+            info_hash: "c".repeat(40),
+            file_idx: Some(0),
+            behavior_hints: BehaviorHints {
+                filename: Some("Penguins.S01E01.720p.mkv".into()),
+                ..BehaviorHints::default()
+            },
+            debrid: Some(DebridStreamHint {
+                provider: "torbox".into(),
+                instant_cached: false,
+            }),
+            playback_url: Some(SensitiveUrl::new(
+                "https://torrentio.strem.fun/resolve/torbox/key/cccccccccccccccccccccccccccccccccccccccc/0/ep1.mkv",
+            )),
+        },
+        // Uncached stream with no info_hash must be skipped (never download placeholder clip).
+        StreamCandidate {
+            info_hash: String::new(),
+            file_idx: None,
+            behavior_hints: BehaviorHints {
+                filename: Some("Penguins.S01E01.480p.mkv".into()),
+                ..BehaviorHints::default()
+            },
+            debrid: Some(DebridStreamHint {
+                provider: "torbox".into(),
+                instant_cached: false,
+            }),
+            playback_url: Some(SensitiveUrl::new(
+                "https://comet.elfhosted.com/cfg/playback/uncached",
+            )),
+        },
+    ]);
+
+    assert_eq!(candidates.len(), 2);
+    assert!(matches!(candidates[0].locator, Locator::HostedFile { .. }));
+    assert_eq!(candidates[0].info_hash, None);
+    assert_eq!(
+        candidates[0].cache_hint,
+        Some(CacheState::Cached {
+            provider: ProviderId::new("torbox").unwrap(),
+        })
+    );
+
+    assert!(matches!(candidates[1].locator, Locator::Torrent { .. }));
+    assert_eq!(candidates[1].cache_hint, None);
+    assert_eq!(
+        candidates[1].info_hash.as_ref().map(|h| h.as_str()),
+        Some("cccccccccccccccccccccccccccccccccccccccc")
+    );
 }

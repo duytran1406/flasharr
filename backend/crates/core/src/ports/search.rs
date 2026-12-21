@@ -7,6 +7,7 @@ use crate::domain::{
     info_hash::InfoHash,
     locator::Locator,
     media::{MediaRef, Target},
+    release::CacheState,
     CoreError,
 };
 
@@ -45,6 +46,9 @@ pub struct RawCandidate {
     pub seeders: Option<u32>,
     /// Where inside the source it came from, for display: an indexer or add-on name.
     pub origin_label: Option<String>,
+    /// Pre-known Debrid cache state reported directly by the source (for example,
+    /// an instant-cached stream from a Debrid-configured Stremio add-on).
+    pub cache_hint: Option<CacheState>,
 }
 
 /// One configured search source.

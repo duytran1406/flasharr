@@ -337,6 +337,8 @@ fn the_coverage_of_a_pack_is_its_episodes() {
                 filename: Some("Show.S01E01.mkv".into()),
                 ..Default::default()
             },
+            debrid: None,
+            playback_url: None,
         }],
     )];
     let covered = compute_coverage(1, &targets, &results);

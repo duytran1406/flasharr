@@ -279,14 +279,15 @@
   }
 
   // Refresh per-row verdicts against the user's SQLite Quality Profile (incl. synced TRaSH Custom
-  // Formats) & Blocklist whenever rows arrive or the search session finishes.
+  // Formats) & Blocklist whenever rows arrive, streaming Debrid cache hits update, or the search finishes.
   $effect(() => {
     const sessionId = search.session?.id;
     const rowCount = search.state.rows.length;
+    const cachedCount = search.state.rows.filter((r) => r.cache.kind === 'cached').length;
     const lifecycle = search.state.lifecycle;
     const libKind = ui.smartSearchData?.type === 'tv' ? 'sonarr' : 'radarr';
     if (!sessionId || rowCount === 0) return;
-    const key = `${sessionId}:${rowCount}:${lifecycle}:${libKind}`;
+    const key = `${sessionId}:${rowCount}:${cachedCount}:${lifecycle}:${libKind}`;
     if (key === lastVerdictKey) return;
     lastVerdictKey = key;
     fetchSearchVerdicts(sessionId, { library: libKind })

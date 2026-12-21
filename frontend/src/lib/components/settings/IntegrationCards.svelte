@@ -10,8 +10,6 @@
   import type { LibraryOverview } from '$lib/stores/arr';
   import { pageHeader } from '$lib/stores/pageHeader.svelte';
 
-  export type IntegrationsMode = 'indexers' | 'integrations';
-
   export interface RecentHealthCheck {
     check: HealthCheckDto;
     checkedAt: number;
@@ -29,7 +27,6 @@
   }
 
   interface Props {
-    mode?: IntegrationsMode;
     apiKeySet?: boolean | null;
     plugins: PluginDto[];
     instances: PluginInstanceDto[];
@@ -40,10 +37,8 @@
     refreshing?: boolean;
     loadError?: string;
     testingInstanceIds?: Record<string, boolean>;
-    enablingAllPublic?: boolean;
     togglingIds?: Record<string, boolean>;
     onRefresh: () => void;
-    onQuickEnableAllPublic: () => void;
     onOpenAdd: (slug: string) => void;
     onOpenEdit: (instance: PluginInstanceDto) => void;
     onTestInstance: (instance: PluginInstanceDto) => void;
@@ -57,80 +52,6 @@
     const gb = mb / 1024;
     return gb < 1024 ? `${gb.toFixed(1)} GB` : `${(gb / 1024).toFixed(1)} TB`;
   }
-
-  const PUBLIC_TRACKERS: readonly CatalogPluginMeta[] = [
-    {
-      slug: 'x1337',
-      fallbackName: '1337x',
-      icon: 'public',
-      summary: 'General movie, TV, and season-pack torrent search.',
-      zeroKey: true,
-      actionLabel: 'Configure',
-    },
-    {
-      slug: 'nyaa',
-      fallbackName: 'Nyaa',
-      icon: 'animation',
-      summary: 'Public anime tracker and RSS feed with uploader filters.',
-      zeroKey: true,
-      actionLabel: 'Configure',
-    },
-    {
-      slug: 'yts',
-      fallbackName: 'YTS',
-      icon: 'movie',
-      summary: 'Compact 1080p & 2160p movie torrents matched by IMDb ID.',
-      zeroKey: true,
-      actionLabel: 'Configure',
-    },
-    {
-      slug: 'eztv',
-      fallbackName: 'EZTV',
-      icon: 'live_tv',
-      summary: 'TV episode and season-pack releases with polite pacing.',
-      zeroKey: true,
-      actionLabel: 'Configure',
-    },
-    {
-      slug: 'subsplease',
-      fallbackName: 'SubsPlease',
-      icon: 'subtitles',
-      summary: 'Simulcast anime releases and recent-episode RSS feed.',
-      zeroKey: true,
-      actionLabel: 'Configure',
-    },
-  ];
-
-  const FEED_PLUGINS: readonly CatalogPluginMeta[] = [
-    {
-      slug: 'torznab',
-      fallbackName: 'Torznab / RSS Feed',
-      icon: 'rss_feed',
-      summary: 'Private or public Torznab, Newznab, or RSS/Atom tracker feeds.',
-      multiInstance: true,
-      actionLabel: 'Add',
-    },
-    {
-      slug: 'rss',
-      fallbackName: 'RSS Feed',
-      icon: 'dynamic_feed',
-      summary: 'Direct RSS/Atom torrent syndication feed.',
-      multiInstance: true,
-      actionLabel: 'Add',
-    },
-  ];
-
-  const DIRECT_HOST_PLUGINS: readonly CatalogPluginMeta[] = [
-    {
-      slug: 'http_host',
-      fallbackName: 'Direct HTTP / Debrid Host',
-      icon: 'cloud_download',
-      summary: 'Segmented HTTP hosts and /unrestrict/link debrid endpoints.',
-      zeroKey: true,
-      multiInstance: true,
-      actionLabel: 'Add',
-    },
-  ];
 
   const MEDIA_SERVERS: readonly CatalogPluginMeta[] = [
     {
@@ -176,6 +97,7 @@
     },
   ];
 
+  // Indexers are managed through Prowlarr under Sources; keep legacy indexer/host slugs out of Integrations.
   const KNOWN_SLUGS = new Set<string>([
     'fshare',
     'torbox',
@@ -187,15 +109,19 @@
     'telegram',
     'ntfy',
     'webhook',
-    ...PUBLIC_TRACKERS.map((item) => item.slug),
-    ...FEED_PLUGINS.map((item) => item.slug),
-    ...DIRECT_HOST_PLUGINS.map((item) => item.slug),
+    'x1337',
+    'nyaa',
+    'yts',
+    'eztv',
+    'subsplease',
+    'torznab',
+    'rss',
+    'http_host',
     ...MEDIA_SERVERS.map((item) => item.slug),
     ...SUBTITLE_PROVIDERS.map((item) => item.slug),
   ]);
 
   let {
-    mode = 'integrations',
     apiKeySet = null,
     plugins,
     instances,
@@ -206,10 +132,8 @@
     refreshing = false,
     loadError = '',
     testingInstanceIds = {},
-    enablingAllPublic = false,
     togglingIds = {},
     onRefresh,
-    onQuickEnableAllPublic,
     onOpenAdd,
     onOpenEdit,
     onTestInstance,
@@ -219,15 +143,6 @@
 
   const pluginBySlug = $derived<Record<string, PluginDto>>(
     Object.fromEntries(plugins.map((plugin) => [plugin.plugin, plugin])),
-  );
-
-  const visibleFeeds = $derived(
-    FEED_PLUGINS.filter(
-      (meta) =>
-        meta.slug === 'torznab' ||
-        Boolean(pluginBySlug[meta.slug]) ||
-        instances.some((inst) => inst.plugin === meta.slug),
-    ),
   );
 
   const extraPlugins = $derived<CatalogPluginMeta[]>(
@@ -242,14 +157,6 @@
         multiInstance: true,
         actionLabel: 'Add',
       })),
-  );
-
-  const missingPublicTrackersCount = $derived(
-    PUBLIC_TRACKERS.filter(
-      (meta) =>
-        Boolean(pluginBySlug[meta.slug]) &&
-        !instances.some((instance) => instance.plugin === meta.slug),
-    ).length,
   );
 
   function instancesFor(slug: string): PluginInstanceDto[] {
@@ -438,7 +345,7 @@
   </article>
 {/snippet}
 
-<div class="integrations-workspace" aria-label={mode === 'indexers' ? 'Indexers' : 'Integrations'}>
+<div class="integrations-workspace" aria-label="Integrations">
   {#if loadError}
     <div class="error-callout" role="alert">
       <span class="material-icons" aria-hidden="true">error_outline</span>
@@ -459,81 +366,6 @@
         </div>
       {/each}
     </div>
-  {:else if mode === 'indexers'}
-    <!-- INDEXERS ORIENTATION BANNER (bridges Indexers <-> Sources) -->
-    <div class="sibling-guide-banner" role="note">
-      <div class="guide-copy">
-        <span class="material-icons" aria-hidden="true">radar</span>
-        <span>
-          <strong>Direct Torrent Trackers &amp; Feeds:</strong> Enable zero-key built-in trackers or add
-          private Torznab/RSS feeds here. Looking for the 6,178-folder Fshare catalog, Stremio addons,
-          or Prowlarr multi-indexer sync?
-        </span>
-      </div>
-      <a
-        class="inline-tab-link"
-        href={resolve('/settings?tab=sources' as '/settings')}
-        onclick={(event) => jumpToSettingsTab(event, 'sources')}
-      >
-        <span>Switch to Sources</span>
-        <span class="material-icons" aria-hidden="true">arrow_forward</span>
-      </a>
-    </div>
-
-    <section class="category-section" aria-labelledby="section-public-trackers">
-      <header class="section-header">
-        <div class="section-title-row">
-          <h3 id="section-public-trackers">Public Trackers</h3>
-          <Badge variant="primary" text="5 Built-in · Zero API Key Needed" size="xs" />
-        </div>
-
-        <div class="section-header-actions">
-          {#if missingPublicTrackersCount > 0}
-            <Button
-              variant="flash"
-              size="sm"
-              icon="bolt"
-              loading={enablingAllPublic}
-              onclick={onQuickEnableAllPublic}
-            >
-              Quick Enable All Defaults ({missingPublicTrackersCount})
-            </Button>
-          {:else}
-            <Badge variant="success" text="All 5 Active" size="xs" noDot={false} />
-          {/if}
-          <Button
-            variant="ghost"
-            size="sm"
-            icon="refresh"
-            loading={refreshing}
-            disabled={loading}
-            onclick={onRefresh}
-          >
-            Refresh
-          </Button>
-        </div>
-      </header>
-
-      <div class="cards-grid">
-        {#each PUBLIC_TRACKERS as meta (meta.slug)}
-          {@render pluginCard(meta)}
-        {/each}
-      </div>
-    </section>
-
-    <section class="category-section" aria-labelledby="section-feeds-hosts">
-      <header class="section-header">
-        <div class="section-title-row">
-          <h3 id="section-feeds-hosts">Private / Custom Torznab, RSS Feeds &amp; HTTP Hosts</h3>
-        </div>
-      </header>
-
-      <div class="cards-grid">
-        {#each [...visibleFeeds, ...DIRECT_HOST_PLUGINS] as meta (meta.slug)}
-          {@render pluginCard(meta)}
-        {/each}
-      </div>
-    </section>
   {:else}
     <!-- INTEGRATIONS MODE: Media Servers, Subtitles & Embedded Arr Bar -->
     <section class="embedded-arr-bar" aria-labelledby="embedded-arr-heading">
@@ -639,39 +471,6 @@
     min-width: 0;
   }
 
-  .sibling-guide-banner {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--cui-space-sm);
-    padding: 0.65rem 0.9rem;
-    border-radius: var(--cui-radius-card, 12px);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 28%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-primary) 6%, var(--cui-surface-2));
-    font-size: 0.76rem;
-    color: var(--cui-text-secondary);
-  }
-
-  .guide-copy {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    flex: 1 1 320px;
-    min-width: 0;
-    line-height: 1.45;
-  }
-
-  .guide-copy .material-icons {
-    color: var(--cui-primary);
-    font-size: 1.1rem;
-    flex-shrink: 0;
-  }
-
-  .guide-copy strong {
-    color: var(--cui-text-primary);
-  }
-
   .embedded-arr-bar {
     display: flex;
     flex-wrap: wrap;
@@ -752,8 +551,7 @@
     gap: var(--cui-space-xs);
   }
 
-  .bar-key-link,
-  .inline-tab-link {
+  .bar-key-link {
     display: inline-flex;
     align-items: center;
     gap: 0.35rem;
@@ -771,14 +569,12 @@
       background var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
-  .bar-key-link:hover,
-  .inline-tab-link:hover {
+  .bar-key-link:hover {
     border-color: var(--cui-primary);
     background: color-mix(in srgb, var(--cui-primary) 12%, var(--cui-surface-0));
   }
 
-  .bar-key-link .material-icons,
-  .inline-tab-link .material-icons {
+  .bar-key-link .material-icons {
     font-size: 0.95rem;
   }
 
@@ -864,13 +660,6 @@
     font-size: 0.92rem;
     font-weight: 700;
     color: var(--cui-text-primary);
-  }
-
-  .section-header-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--cui-space-xs);
   }
 
   .cards-grid {
@@ -1090,7 +879,6 @@
 
   @media (prefers-reduced-motion: reduce) {
     .bar-key-link,
-    .inline-tab-link,
     .plugin-card,
     .icon-action {
       transition: none;

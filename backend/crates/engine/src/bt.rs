@@ -12,7 +12,10 @@ use std::{
 };
 
 use flasharr_core::{
-    domain::locator::{decode_base64_bounded, Locator, TorrentSource, MAX_TORRENT_BYTES},
+    domain::{
+        locator::{decode_base64_bounded, Locator, TorrentSource, MAX_TORRENT_BYTES},
+        media::Target,
+    },
     ports::JobPayload,
 };
 use librqbit::{
@@ -121,6 +124,17 @@ impl Bt {
         job_payload: &JobPayload,
         folder: &str,
     ) -> Result<(usize, ManagedTorrentHandle), Failure> {
+        self.add_job_for_target(job_payload, folder, None).await
+    }
+
+    /// Adds a torrent job scoped to an optional media [`Target`], restricting
+    /// multi-file packs to only the requested episode or season via `only_files_regex`.
+    pub async fn add_job_for_target(
+        &self,
+        job_payload: &JobPayload,
+        folder: &str,
+        target: Option<&Target>,
+    ) -> Result<(usize, ManagedTorrentHandle), Failure> {
         let locator = match job_payload {
             JobPayload::Torrent(locator) => locator,
             other => {
@@ -130,7 +144,26 @@ impl Bt {
             }
         };
         let output_folder = self.resolve_output_folder(folder)?;
-        self.add_locator(locator, &output_folder, None).await
+        let regex = only_files_regex_for_target(target);
+        match self
+            .add_locator(locator, &output_folder, None, regex.clone())
+            .await
+        {
+            Ok(ok) => Ok(ok),
+            Err(err @ Failure::InvalidPath(_))
+                if regex.is_some()
+                    && format!("{err:?}").contains("none of the filenames match") =>
+            {
+                // Single-file episode torrents with unconventional names (e.g. anime)
+                // should still proceed; multi-file packs with zero matching files must fail.
+                if self.is_single_video_torrent(locator).await {
+                    self.add_locator(locator, &output_folder, None, None).await
+                } else {
+                    Err(err)
+                }
+            }
+            Err(err) => Err(err),
+        }
     }
 
     /// Waits until a managed torrent finishes downloading or either the
@@ -217,17 +250,46 @@ impl Bt {
         })
     }
 
+    async fn is_single_video_torrent(&self, locator: &Locator) -> bool {
+        let Ok(add) = add_for(locator) else {
+            return false;
+        };
+        let opts = AddTorrentOptions {
+            list_only: true,
+            ..AddTorrentOptions::default()
+        };
+        let Ok(AddTorrentResponse::ListOnly(listed)) =
+            self.session.add_torrent(add, Some(opts)).await
+        else {
+            return false;
+        };
+        let videos = listed
+            .info
+            .iter_file_details()
+            .filter(|fd| {
+                let lower = fd.filename.to_string().to_ascii_lowercase();
+                [
+                    ".mkv", ".mp4", ".avi", ".mov", ".m4v", ".ts", ".wmv", ".webm",
+                ]
+                .iter()
+                .any(|ext| lower.ends_with(ext))
+            })
+            .count();
+        videos <= 1
+    }
+
     async fn add_locator(
         &self,
         locator: &Locator,
         output_folder: &Path,
         only_files: Option<Vec<usize>>,
+        only_files_regex: Option<String>,
     ) -> Result<(usize, ManagedTorrentHandle), Failure> {
         let response = self
             .session
             .add_torrent(
                 add_for(locator)?,
-                Some(self.options(output_folder, only_files.clone())),
+                Some(self.options(output_folder, only_files.clone(), only_files_regex.clone())),
             )
             .await
             .map_err(|error| add_error(&error))?;
@@ -248,7 +310,7 @@ impl Bt {
                     .session
                     .add_torrent(
                         add_for(locator)?,
-                        Some(self.options(output_folder, only_files)),
+                        Some(self.options(output_folder, only_files, only_files_regex)),
                     )
                     .await
                     .map_err(|error| add_error(&error))?
@@ -268,13 +330,35 @@ impl Bt {
         }
     }
 
-    fn options(&self, output_folder: &Path, only_files: Option<Vec<usize>>) -> AddTorrentOptions {
+    fn options(
+        &self,
+        output_folder: &Path,
+        only_files: Option<Vec<usize>>,
+        only_files_regex: Option<String>,
+    ) -> AddTorrentOptions {
         AddTorrentOptions {
             overwrite: true,
             output_folder: Some(output_folder.display().to_string()),
             only_files,
+            only_files_regex,
             ..AddTorrentOptions::default()
         }
+    }
+}
+
+/// Regex passed to `librqbit` (`only_files_regex`) so multi-file season/series
+/// packs only download the video file(s) matching the requested episode or season.
+pub(crate) fn only_files_regex_for_target(target: Option<&Target>) -> Option<String> {
+    let video_ext = r"\.(?:mkv|mp4|avi|mov|m4v|ts|wmv|webm)$";
+    let end_with_video = format!(r"(?:{video_ext}|[^0-9].*{video_ext})");
+    match target? {
+        Target::Episode { season, episode } => Some(format!(
+            r"(?i)(?:^|[^a-z0-9])(?:s0*{season}\s*[._ -]*e0*{episode}|0*{season}x0*{episode}){end_with_video}"
+        )),
+        Target::Season { season } => Some(format!(
+            r"(?i)(?:^|[^a-z0-9])(?:s0*{season}|season[\s._-]*0*{season}|0*{season}x[0-9]{{1,3}}){end_with_video}"
+        )),
+        Target::Movie => None,
     }
 }
 
@@ -404,6 +488,44 @@ mod tests {
             Err(Failure::InvalidPath(_))
         ));
         cancel.cancel();
+    }
+
+    #[test]
+    fn only_files_regex_for_target_filters_episode_and_season_videos() {
+        let ep_re = regex::Regex::new(
+            &only_files_regex_for_target(Some(&Target::Episode {
+                season: 1,
+                episode: 1,
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        assert!(ep_re.is_match(
+            "Season 01/The Penguins of Madagascar (2008) S01E01 - Gone in a Flash.1080p.mkv"
+        ));
+        assert!(ep_re.is_match("Penguins.S01E01.mkv"));
+        assert!(ep_re.is_match("Penguins.1x01.mkv"));
+        assert!(ep_re.is_match("Penguins.01x01.mkv"));
+        assert!(!ep_re
+            .is_match("Season 01/The Penguins of Madagascar (2008) S01E01 - Gone in a Flash.srt"));
+        assert!(!ep_re.is_match(
+            "Season 01/The Penguins of Madagascar (2008) S01E10 - Assault and Batteries.mkv"
+        ));
+        assert!(!ep_re
+            .is_match("Season 02/The Penguins of Madagascar (2008) S02E01 - The Red Squirrel.mkv"));
+
+        let season_re = regex::Regex::new(
+            &only_files_regex_for_target(Some(&Target::Season { season: 1 })).unwrap(),
+        )
+        .unwrap();
+        assert!(season_re.is_match("Season 01/Penguins.S01E01.mkv"));
+        assert!(season_re.is_match("Season 01/Penguins.S01E48.mp4"));
+        assert!(!season_re.is_match("Season 02/Penguins.S02E01.mkv"));
+        assert!(!season_re.is_match("Season 10/Penguins.S10E01.mkv"));
+        assert!(!season_re.is_match("Season 01/Penguins.S01E01.nfo"));
+
+        assert!(only_files_regex_for_target(Some(&Target::Movie)).is_none());
+        assert!(only_files_regex_for_target(None).is_none());
     }
 
     #[test]

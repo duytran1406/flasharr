@@ -991,6 +991,7 @@ dependencies = [
  "flasharr-core",
  "futures-util",
  "librqbit",
+ "regex",
  "reqwest 0.11.27",
  "serde",
  "serde_json",

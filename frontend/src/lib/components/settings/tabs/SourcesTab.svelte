@@ -2,10 +2,7 @@
   import { onMount } from 'svelte';
   import { SvelteDate } from 'svelte/reactivity';
   import { get as getStore } from 'svelte/store';
-  import { resolve } from '$app/paths';
   import { Badge, Button, Modal } from '@media-set/core-ui';
-  import { pageHeader } from '$lib/stores/pageHeader.svelte';
-  import type { SettingsTabId } from '$lib/components/settings/settingsTabs';
   import { api } from '$lib/api/client';
   import { ApiError } from '$lib/api/errors';
   import type { AddFolderSourceRequest } from '$lib/api/generated/AddFolderSourceRequest';
@@ -397,46 +394,9 @@
   onMount(() => {
     void loadCatalogState();
   });
-
-  function jumpToSettingsTab(event: MouseEvent, targetTab: SettingsTabId) {
-    if (
-      event.defaultPrevented ||
-      event.button !== 0 ||
-      event.metaKey ||
-      event.ctrlKey ||
-      event.shiftKey ||
-      event.altKey
-    ) {
-      return;
-    }
-    const currentHeader = getStore(pageHeader);
-    if (currentHeader?.kind === 'tabs' && currentHeader.tabs.some((tab) => tab.id === targetTab)) {
-      event.preventDefault();
-      currentHeader.onSelect(targetTab);
-    }
-  }
 </script>
 
 <div class="sources-tab-shell">
-  <div class="sibling-guide-banner" role="note">
-    <div class="guide-copy">
-      <span class="material-icons" aria-hidden="true">travel_explore</span>
-      <span>
-        <strong>Catalogs, Stremio Addons &amp; Prowlarr Bridge:</strong> Aggregated release catalogs and
-        Debrid stream resolvers live here. Looking for 1-click built-in public trackers (Nyaa, 1337x,
-        YTS, EZTV) or direct Torznab/RSS feeds?
-      </span>
-    </div>
-    <a
-      class="inline-tab-link"
-      href={resolve('/settings?tab=indexers' as '/settings')}
-      onclick={(event) => jumpToSettingsTab(event, 'indexers')}
-    >
-      <span>Switch to Indexers</span>
-      <span class="material-icons" aria-hidden="true">arrow_forward</span>
-    </a>
-  </div>
-
   <!-- Functional Cluster 1: Catalogs & Multi-Indexer Bridges -->
   <section class="cluster-section" aria-labelledby="cluster-bridges-heading">
     <header class="cluster-header">
@@ -965,63 +925,6 @@
     margin: 0 auto;
     min-width: 0;
     padding-bottom: var(--cui-space-xl);
-  }
-
-  .sibling-guide-banner {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--cui-space-sm);
-    padding: 0.65rem 0.9rem;
-    border-radius: var(--cui-radius-card, 12px);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 28%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-primary) 6%, var(--cui-surface-2));
-    font-size: 0.76rem;
-    color: var(--cui-text-secondary);
-  }
-
-  .guide-copy {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    flex: 1 1 320px;
-    min-width: 0;
-    line-height: 1.45;
-  }
-
-  .guide-copy .material-icons {
-    color: var(--cui-primary);
-    font-size: 1.1rem;
-    flex-shrink: 0;
-  }
-
-  .guide-copy strong {
-    color: var(--cui-text-primary);
-  }
-
-  .inline-tab-link {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-    height: 32px;
-    padding: 0 0.75rem;
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 36%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-control, 8px);
-    background: var(--cui-surface-0);
-    color: var(--cui-primary);
-    font: 700 0.72rem/1 var(--cui-font-mono);
-    text-decoration: none;
-    white-space: nowrap;
-  }
-
-  .inline-tab-link:hover {
-    border-color: var(--cui-primary);
-    background: color-mix(in srgb, var(--cui-primary) 12%, var(--cui-surface-0));
-  }
-
-  .inline-tab-link .material-icons {
-    font-size: 0.95rem;
   }
 
   .cluster-section {

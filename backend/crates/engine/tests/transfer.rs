@@ -120,6 +120,7 @@ fn job(acquisition: &str, links: Vec<DirectLink>, resolver: bool) -> ClientJob {
         folder: acquisition.to_owned(),
         label: "flasharr".to_owned(),
         resolver: resolver.then(|| ProviderId::new(RESOLVER).unwrap()),
+        target: None,
     }
 }
 

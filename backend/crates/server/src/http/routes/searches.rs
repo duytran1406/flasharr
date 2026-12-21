@@ -281,8 +281,28 @@ fn correlate_grab_metadata(
     };
     let mut media = session.intent.media.clone();
     let has_ids = media.ids.tmdb.is_some() || media.ids.tvdb.is_some() || media.ids.imdb.is_some();
-    let target = match coverage {
-        Coverage::Episodes { season, episodes } => {
+    let target = match (session.intent.target, coverage) {
+        // Never widen a single-episode search/grab into a full-season download when
+        // the selected candidate comes from a season or multi-season pack; keeping
+        // `Target::Episode` lets TorBox and native BitTorrent select only that episode.
+        (
+            ep @ Target::Episode { .. },
+            Coverage::SeasonPack { .. } | Coverage::MultiSeason { .. },
+        ) => {
+            if !has_ids {
+                media.kind = MediaKind::Series;
+            }
+            ep
+        }
+        (Target::Season { season }, Coverage::MultiSeason { seasons })
+            if seasons.contains(&season) =>
+        {
+            if !has_ids {
+                media.kind = MediaKind::Series;
+            }
+            Target::Season { season }
+        }
+        (_, Coverage::Episodes { season, episodes }) => {
             if !has_ids {
                 media.kind = MediaKind::Series;
             }
@@ -295,13 +315,13 @@ fn correlate_grab_metadata(
                 Target::Season { season: *season }
             }
         }
-        Coverage::SeasonPack { season } => {
+        (_, Coverage::SeasonPack { season }) => {
             if !has_ids {
                 media.kind = MediaKind::Series;
             }
             Target::Season { season: *season }
         }
-        Coverage::MultiSeason { seasons } => {
+        (_, Coverage::MultiSeason { seasons }) => {
             if !has_ids {
                 media.kind = MediaKind::Series;
             }
@@ -310,7 +330,7 @@ fn correlate_grab_metadata(
                 .copied()
                 .map_or(session.intent.target, |season| Target::Season { season })
         }
-        Coverage::Movie | Coverage::Unknown => session.intent.target,
+        (_, Coverage::Movie | Coverage::Unknown) => session.intent.target,
     };
     (Some(media), Some(target), session.intent.collection.clone())
 }
@@ -441,3 +461,75 @@ fn spawn_no_subscriber_watch(state: &AppState, session: Arc<SearchSession>) {
 }
 
 // Integration tests are in `backend/crates/server/tests/search_api.rs`.
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use flasharr_core::{
+        app::search::intent::SearchIntent,
+        domain::media::{ExternalIds, MediaKind, MediaRef, Target},
+    };
+
+    fn series_session(target: Target) -> SearchSession {
+        SearchSession::with_default_retention(
+            SearchId::new("search-test").unwrap(),
+            SearchIntent::from_media(
+                MediaRef {
+                    kind: MediaKind::Series,
+                    ids: ExternalIds {
+                        tmdb: Some(12345),
+                        tvdb: None,
+                        imdb: None,
+                    },
+                    title: "The Penguins of Madagascar".into(),
+                    year: Some(2008),
+                },
+                target,
+                Vec::new(),
+            ),
+        )
+    }
+
+    #[test]
+    fn episode_grab_from_season_pack_keeps_episode_target() {
+        let session = series_session(Target::Episode {
+            season: 1,
+            episode: 1,
+        });
+        let (_, target, _) =
+            correlate_grab_metadata(Some(&session), &Coverage::SeasonPack { season: 1 });
+        assert_eq!(
+            target,
+            Some(Target::Episode {
+                season: 1,
+                episode: 1
+            })
+        );
+
+        let (_, target_multi, _) = correlate_grab_metadata(
+            Some(&session),
+            &Coverage::MultiSeason {
+                seasons: vec![1, 2, 3],
+            },
+        );
+        assert_eq!(
+            target_multi,
+            Some(Target::Episode {
+                season: 1,
+                episode: 1
+            })
+        );
+    }
+
+    #[test]
+    fn season_grab_from_multi_season_keeps_requested_season() {
+        let session = series_session(Target::Season { season: 2 });
+        let (_, target, _) = correlate_grab_metadata(
+            Some(&session),
+            &Coverage::MultiSeason {
+                seasons: vec![1, 2, 3],
+            },
+        );
+        assert_eq!(target, Some(Target::Season { season: 2 }));
+    }
+}

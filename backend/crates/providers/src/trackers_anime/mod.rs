@@ -88,6 +88,7 @@ impl AnimeRssItem {
             info_hash: self.info_hash,
             seeders: self.seeders,
             origin_label: self.origin_label,
+            cache_hint: None,
         }
     }
 }

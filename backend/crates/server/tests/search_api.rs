@@ -75,6 +75,7 @@ async fn state_and_server() -> (AppState, SocketAddr) {
         info_hash: None,
         seeders: Some(5),
         origin_label: None,
+        cache_hint: None,
     }]));
     let service = Arc::new(SearchService::new(
         vec![Arc::new(source) as Arc<dyn SearchSource>],
@@ -289,6 +290,7 @@ async fn grab_correlates_movie_collections_and_tv_series_episode_targets() {
         info_hash: None,
         seeders: None,
         origin_label: None,
+        cache_hint: None,
     }]));
     source.results.push(Ok(vec![RawCandidate {
         name: "Severance.S01E03.In.Perpetuity.2160p.ATVP.WEB-DL.x265.mkv".to_owned(),
@@ -300,6 +302,7 @@ async fn grab_correlates_movie_collections_and_tv_series_episode_targets() {
         info_hash: None,
         seeders: None,
         origin_label: None,
+        cache_hint: None,
     }]));
 
     // 2) Metadata provider returning `belongs_to_collection = The Witch Collection`

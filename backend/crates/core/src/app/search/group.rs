@@ -56,7 +56,7 @@ pub fn candidate_from_raw(
         locator: raw.locator.clone(),
         info_hash: raw.info_hash.clone(),
         seeders: raw.seeders,
-        cache: CacheState::Unknown,
+        cache: raw.cache_hint.clone().unwrap_or(CacheState::Unknown),
     })
 }
 

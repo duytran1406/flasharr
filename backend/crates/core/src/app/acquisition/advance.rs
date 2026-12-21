@@ -182,6 +182,7 @@ impl Supervisor {
                     folder: job_folder(&acquisition.id),
                     label: self.config.label.clone(),
                     resolver: None,
+                    target: acquisition.target,
                 };
                 Ok(Prepared::Job {
                     client,
@@ -205,7 +206,10 @@ impl Supervisor {
                         "The download client for this link is no longer available.",
                     )
                 })?;
-                let links = match resolver.resolve(&acquisition.locator).await? {
+                let links = match resolver
+                    .resolve_for_target(&acquisition.locator, acquisition.target.as_ref())
+                    .await?
+                {
                     ResolveOutcome::Pending { retry_after } => {
                         return Ok(Prepared::Pending(retry_after));
                     }
@@ -224,6 +228,7 @@ impl Supervisor {
                     folder: job_folder(&acquisition.id),
                     label: self.config.label.clone(),
                     resolver: Some(resolver.id()),
+                    target: acquisition.target,
                 };
                 Ok(Prepared::Job {
                     client,
@@ -244,6 +249,7 @@ impl Supervisor {
                     folder: job_folder(&acquisition.id),
                     label: self.config.label.clone(),
                     resolver: None,
+                    target: acquisition.target,
                 };
                 Ok(Prepared::Job {
                     client,

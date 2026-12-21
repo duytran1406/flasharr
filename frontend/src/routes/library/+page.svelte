@@ -68,8 +68,8 @@
   let distributionLoading = $state(false);
 
   // Infinite scroll
-  let visibleCount = $state(60);
-  const PAGE_SIZE = 60;
+  let visibleCount = $state(36);
+  const PAGE_SIZE = 36;
   let sentinel = $state<HTMLDivElement | undefined>(undefined);
 
   // Raw library DTOs
@@ -705,12 +705,7 @@
               <Button variant="primary" size="sm" icon="add" onclick={() => (quickAddOpen = true)}>
                 + Add {activeTab === 'tv' ? 'Series' : 'Movie'}
               </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                icon="sync"
-                onclick={() => openDiskModal('scan')}
-              >
+              <Button variant="ghost" size="sm" icon="sync" onclick={() => openDiskModal('scan')}>
                 Refresh &amp; Scan Disk
               </Button>
               <Button href={resolve('/discover')} variant="ghost" size="sm" icon="explore">

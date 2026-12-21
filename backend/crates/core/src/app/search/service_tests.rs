@@ -58,6 +58,7 @@ fn raw_candidate() -> RawCandidate {
         info_hash: None,
         seeders: None,
         origin_label: None,
+        cache_hint: None,
     }
 }
 

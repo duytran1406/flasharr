@@ -393,13 +393,6 @@
           onclick={(event) => jumpToSettingsTab(event, 'sources')}
         >
           Sources → Stremio Addons
-        </a>
-        or
-        <a
-          href={resolve('/settings?tab=indexers' as '/settings')}
-          onclick={(event) => jumpToSettingsTab(event, 'indexers')}
-        >
-          Indexers → Direct HTTP / Debrid Hosts
         </a>.
       </p>
     </div>

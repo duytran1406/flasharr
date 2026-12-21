@@ -315,23 +315,12 @@ test.describe('03 · Embedded *arr Engine, Pure-Rust MediaProbe, Bazarr-Lite & I
     expect(importedFolderCount).toBeGreaterThan(6000);
 
     // ─────────────────────────────────────────────────────────────────────────
-    // 5. Zero-Prowlarr Public Trackers (`Settings -> Indexers`)
+    // 5. Legacy `?tab=indexers` redirects cleanly to `Sources` (Prowlarr lives there)
     // ─────────────────────────────────────────────────────────────────────────
     await page.goto(`${flasharrServer.baseURL}/settings?tab=indexers`);
     await waitForAppShellReady(page);
-    const indexersPanel = page.locator('#settings-tabpanel-indexers');
-    await expect(indexersPanel).toBeVisible();
-
-    await indexersPanel.getByRole('button', { name: /Quick Enable All Defaults/i }).click();
-
-    const nyaaCard = indexersPanel
-      .locator('.plugin-card', {
-        has: page.locator('h4', { hasText: /^Nyaa$/i }),
-      })
-      .first();
-    await expect(nyaaCard).toBeVisible();
-    await expect(nyaaCard).toContainText('Active (1)');
-    await expect(nyaaCard.locator('.instance-row')).toContainText('Nyaa');
+    await expect(page.locator('#settings-tabpanel-sources')).toBeVisible();
+    await expect(page.locator('#settings-tabpanel-sources')).toContainText(/Prowlarr/i);
 
     // ─────────────────────────────────────────────────────────────────────────
     // 6. M10 Authentication Status (`Settings -> General`)

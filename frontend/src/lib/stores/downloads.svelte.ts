@@ -10,6 +10,7 @@
  * server-side batch pagination (needs dedicated endpoint).
  */
 
+import { SvelteSet } from 'svelte/reactivity';
 import { del, get, post, type Query } from '$lib/api/client';
 import { ApiError } from '$lib/api/errors';
 import type { AcquisitionDto } from '$lib/api/generated/AcquisitionDto';
@@ -536,8 +537,7 @@ export function acquisitionToTask(dto: AcquisitionDto): DownloadTask {
     ? dto.media_ref.collection_name.trim()
     : null;
   const target = dto.target ?? null;
-  const tmdbSeason =
-    target?.kind === 'episode' || target?.kind === 'season' ? target.season : null;
+  const tmdbSeason = target?.kind === 'episode' || target?.kind === 'season' ? target.season : null;
   const tmdbEpisode = target?.kind === 'episode' ? target.episode : null;
   const infoPath =
     mediaType === 'tv'
@@ -740,6 +740,36 @@ class DownloadStore {
   batchItems = $state<Map<string, DownloadTask[]>>(new Map());
   /** Row order of top-level Title Batches */
   displayRows = $state<DisplayRowRef[]>([]);
+  /** Active TMDB IDs currently downloading/queued — O(1) lookup for MediaCard badges without per-card subscriptions. */
+  activeTmdbIds = $derived.by(() => {
+    const ids = new SvelteSet<number>();
+    const visit = (task: DownloadTask) => {
+      const state = String(task.state || '').toUpperCase();
+      if (
+        state === 'COMPLETED' ||
+        state === 'FAILED' ||
+        state === 'CANCELLED' ||
+        state === 'SKIPPED'
+      ) {
+        return;
+      }
+      const direct = Number(task.tmdb_id);
+      if (Number.isFinite(direct) && direct > 0) {
+        ids.add(direct);
+        return;
+      }
+      const match = String(task.info_path || '').match(/\/(movie|tv)\/(\d+)/i);
+      if (match?.[2]) {
+        const parsed = Number(match[2]);
+        if (Number.isFinite(parsed) && parsed > 0) ids.add(parsed);
+      }
+    };
+    for (const task of this.downloads.values()) visit(task);
+    for (const tasks of this.batchItems.values()) {
+      for (const task of tasks) visit(task);
+    }
+    return ids;
+  });
   stats = $state<EngineStats>({
     active_downloads: 0,
     queued: 0,

@@ -10,10 +10,11 @@ use std::{collections::BTreeSet, sync::Arc, time::Duration};
 use async_trait::async_trait;
 use flasharr_core::{
     domain::{
-        ids::SourceId,
+        ids::{ProviderId, SourceId},
         info_hash::InfoHash,
         locator::{Locator, SensitiveUrl, TorrentSource},
         media::{MediaRef, Target},
+        release::CacheState,
         CoreError,
     },
     ports::{RawCandidate, SearchCaps, SearchQuery, SearchSource, Secret},
@@ -140,27 +141,59 @@ impl StremioSource {
     /// Maps streams from the add-on to raw candidates.
     ///
     /// Base32 hashes are normalised to hexadecimal (spec rule 40, FIX), so the
-    /// same torrent from two add-ons is one candidate.
+    /// same torrent from two add-ons is one candidate. Instant-cached Debrid
+    /// streams carrying a direct HTTPS playback URL become `HostedFile`
+    /// candidates marked immediately as `CacheState::Cached`, while uncached or
+    /// plain P2P streams resolve as `Locator::Torrent` for Debrid cache check or
+    /// native BitTorrent.
     pub fn streams_to_candidates(&self, streams: Vec<StreamCandidate>) -> Vec<RawCandidate> {
         streams
             .into_iter()
-            .filter_map(|stream| {
+            .filter_map(|stream| self.stream_to_candidate(stream))
+            .collect()
+    }
+
+    fn stream_to_candidate(&self, stream: StreamCandidate) -> Option<RawCandidate> {
+        let file_name = stream
+            .behavior_hints
+            .filename
+            .or(stream.behavior_hints.stream_title);
+        let name = file_name
+            .clone()
+            .unwrap_or_else(|| format!("{} stream", self.addon_name));
+        let size_bytes = stream
+            .behavior_hints
+            .video_size
+            .or(stream.behavior_hints.parsed_size);
+        let seeders = stream.behavior_hints.seeders;
+        let origin_label = Some(self.addon_name.clone());
+
+        if let Some(ref debrid) = stream.debrid {
+            if debrid.instant_cached {
+                if let Some(url) = stream.playback_url {
+                    let cache_hint = ProviderId::new(&debrid.provider)
+                        .ok()
+                        .map(|provider| CacheState::Cached { provider });
+                    return Some(RawCandidate {
+                        name,
+                        file_name,
+                        size_bytes,
+                        locator: Locator::HostedFile { url },
+                        info_hash: None,
+                        seeders,
+                        origin_label,
+                        cache_hint,
+                    });
+                }
+            } else {
+                // Never emit an uncached Debrid playback URL (addons serve placeholder clips);
+                // fall back to torrent hash when known so Flasharr checks cache or downloads safely.
                 let info_hash = InfoHash::parse(&stream.info_hash).ok()?;
                 let magnet = format!("magnet:?xt=urn:btih:{info_hash}");
-                let file_name = stream
-                    .behavior_hints
-                    .filename
-                    .or(stream.behavior_hints.stream_title);
-                let name = file_name
-                    .clone()
-                    .unwrap_or_else(|| format!("{} stream", self.addon_name));
-                Some(RawCandidate {
+                return Some(RawCandidate {
                     name,
                     file_name,
-                    size_bytes: stream
-                        .behavior_hints
-                        .video_size
-                        .or(stream.behavior_hints.parsed_size),
+                    size_bytes,
                     locator: Locator::Torrent {
                         info_hash: Some(info_hash.clone()),
                         source: TorrentSource::Magnet {
@@ -168,11 +201,42 @@ impl StremioSource {
                         },
                     },
                     info_hash: Some(info_hash),
-                    seeders: stream.behavior_hints.seeders,
-                    origin_label: Some(self.addon_name.clone()),
-                })
-            })
-            .collect()
+                    seeders,
+                    origin_label,
+                    cache_hint: None,
+                });
+            }
+        }
+
+        if let Ok(info_hash) = InfoHash::parse(&stream.info_hash) {
+            let magnet = format!("magnet:?xt=urn:btih:{info_hash}");
+            return Some(RawCandidate {
+                name,
+                file_name,
+                size_bytes,
+                locator: Locator::Torrent {
+                    info_hash: Some(info_hash.clone()),
+                    source: TorrentSource::Magnet {
+                        uri: SensitiveUrl::new(magnet),
+                    },
+                },
+                info_hash: Some(info_hash),
+                seeders,
+                origin_label,
+                cache_hint: None,
+            });
+        }
+
+        stream.playback_url.map(|url| RawCandidate {
+            name,
+            file_name,
+            size_bytes,
+            locator: Locator::HostedFile { url },
+            info_hash: None,
+            seeders,
+            origin_label,
+            cache_hint: None,
+        })
     }
 
     /// Waits for one of the add-on's slots.
@@ -331,6 +395,10 @@ impl StremioSource {
 impl SearchSource for StremioSource {
     fn id(&self) -> SourceId {
         self.source_id.clone()
+    }
+
+    fn label(&self) -> String {
+        self.addon_name.clone()
     }
 
     fn capabilities(&self) -> SearchCaps {

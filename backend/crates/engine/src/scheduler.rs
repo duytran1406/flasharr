@@ -350,6 +350,7 @@ mod tests {
             folder: "acq-sched-bt".to_owned(),
             label: "flasharr".to_owned(),
             resolver: None,
+            target: None,
         };
         engine.submit(&job).await.unwrap();
 

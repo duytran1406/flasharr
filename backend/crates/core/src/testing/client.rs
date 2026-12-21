@@ -144,6 +144,7 @@ mod tests {
             folder: "movies".into(),
             label: "flasharr".into(),
             resolver: None,
+            target: None,
         }
     }
 

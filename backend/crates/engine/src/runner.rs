@@ -164,7 +164,7 @@ async fn run_torrent(ctx: &RunContext, job: &Job, cancel: &CancellationToken) ->
     loop {
         let added = tokio::select! {
             () = cancel.cancelled() => return RunEnd::Stopped,
-            result = bt.add_job(&job.payload, &folder) => result,
+            result = bt.add_job_for_target(&job.payload, &folder, job.target.as_ref()) => result,
         };
         let outcome = match added {
             Ok((id, handle)) => {
@@ -362,6 +362,7 @@ mod tests {
             folder: "acq-bt-1".to_owned(),
             label: "flasharr".to_owned(),
             resolver: None,
+            target: None,
         };
         Job::from_client_job(&client_job, root).unwrap()
     }

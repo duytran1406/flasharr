@@ -279,6 +279,7 @@ pub fn items_to_candidates(items: Vec<RssFeedItem>, default_origin: &str) -> Vec
             info_hash: item.info_hash,
             seeders: item.seeders,
             origin_label,
+            cache_hint: None,
         });
     }
     out

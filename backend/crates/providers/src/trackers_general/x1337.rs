@@ -261,6 +261,7 @@ fn candidate_from_row(row: X1337SearchRow, magnet: String, info_hash: InfoHash) 
         info_hash: Some(info_hash),
         seeders: row.seeders,
         origin_label: Some(DISPLAY_NAME.to_owned()),
+        cache_hint: None,
     }
 }
 
