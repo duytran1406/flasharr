@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Film } from 'lucide-svelte';
   import MediaCard from '../cards/MediaCard.svelte';
   import SkeletonCard from '../cards/SkeletonCard.svelte';
 
@@ -36,7 +37,7 @@
 </script>
 
 <section class="related-section">
-  <h3 class="section-label">{title}</h3>
+  <h2 class="section-label">{title}</h2>
   <div class="related-grid" style="--columns: {columns}">
     {#if loading}
       {#each Array.from({ length: safeColumns }, (_, idx) => idx) as idx (idx)}
@@ -56,7 +57,7 @@
       {/each}
     {:else}
       <div class="empty-state">
-        <span class="material-icons">movie_filter</span>
+        <Film size={32} aria-hidden="true" />
         <p>No related content found</p>
       </div>
     {/if}
@@ -65,19 +66,13 @@
 
 <style>
   .related-section {
-    margin-bottom: 4rem;
+    container-type: inline-size;
   }
 
   .section-label {
-    text-transform: uppercase;
-    letter-spacing: 0.15em;
-    font-size: 0.75rem;
-    color: var(--cui-primary);
-    margin-bottom: 1.5rem;
-    font-weight: 800;
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
+    font: 650 var(--cui-text-lg)/1.3 var(--cui-font-heading);
+    margin: 0 0 0.75rem;
+    color: var(--cui-text-primary);
   }
 
   .related-grid {
@@ -98,7 +93,7 @@
     background: var(--cui-glass);
   }
 
-  .empty-state .material-icons {
+  .empty-state :global(svg) {
     font-size: 40px;
     margin-bottom: 0.75rem;
     color: var(--cui-text-tertiary);
@@ -109,13 +104,13 @@
     font-family: var(--cui-font-mono);
   }
 
-  @media (max-width: 900px) {
+  @container (max-width: 48rem) {
     .related-grid {
       grid-template-columns: repeat(3, minmax(0, 1fr));
     }
   }
 
-  @media (max-width: 600px) {
+  @container (max-width: 36rem) {
     .related-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 0.9rem;

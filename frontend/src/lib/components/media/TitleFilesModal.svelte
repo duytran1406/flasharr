@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Files, X } from 'lucide-svelte';
   import { Button, Modal } from '@media-set/core-ui';
   import { formatDiskSize } from '$lib/stores/arr';
   import TitleFilesPanel, { type FilesModalMode } from './TitleFilesPanel.svelte';
@@ -37,22 +38,17 @@
   const totalBytes = $derived(controller.files.reduce((sum, f) => sum + (f.size_bytes || 0), 0));
 </script>
 
-<Modal
-  {open}
-  {onClose}
-  maxWidth="920px"
-  ariaLabel={`Manage files and rename for ${title}`}
->
+<Modal {open} {onClose} maxWidth="920px" ariaLabel={`Manage files and rename for ${title}`}>
   {#snippet header()}
     <div class="header-lead">
-      <span class="modal-icon material-icons" aria-hidden="true">folder_special</span>
+      <span class="modal-icon" aria-hidden="true"><Files size={20} aria-hidden="true" /></span>
       <div class="header-copy">
         <h2 class="modal-title">Files, Rename &amp; Manual Import</h2>
         <p class="modal-subtitle">{title}</p>
       </div>
     </div>
     <button type="button" class="close-btn" aria-label="Close files manager" onclick={onClose}>
-      <span class="material-icons" aria-hidden="true">close</span>
+      <X size={20} aria-hidden="true" />
     </button>
   {/snippet}
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { FolderUp, Plus, RefreshCw, ScanSearch, Search, X } from 'lucide-svelte';
   import { Badge, Button, Modal } from '@media-set/core-ui';
   import { post } from '$lib/api/client';
   import type { AdminCommandDto } from '$lib/api/generated/AdminCommandDto';
@@ -67,8 +68,7 @@
   const folderInvalid = $derived(folder.trim() !== '' && !pathLooksAbsolute(folder));
   const request = $derived(buildImportRequest(folder, files, upgrade, libraryId));
   const canSubmit = $derived(
-    !busy &&
-      (mode === 'scan' || mode === 'missing' ? true : request !== null && !folderInvalid),
+    !busy && (mode === 'scan' || mode === 'missing' ? true : request !== null && !folderInvalid),
   );
 
   const modalHeading = $derived(
@@ -143,22 +143,19 @@
       busy = false;
     }
   }
+  const ModeIcon = $derived(
+    mode === 'scan' ? RefreshCw : mode === 'manual' ? FolderUp : ScanSearch,
+  );
 </script>
 
 <Modal {open} {onClose} ariaLabel={modalHeading} maxWidth="600px">
   {#snippet header()}
     <div class="header-lead">
-      <span class="modal-icon material-icons" aria-hidden="true">
-        {mode === 'manual'
-          ? 'drive_folder_upload'
-          : mode === 'missing'
-            ? 'travel_explore'
-            : 'sync'}
-      </span>
+      <span class="modal-icon" aria-hidden="true"><ModeIcon size={20} /></span>
       <h2 class="modal-title">{modalHeading}</h2>
     </div>
     <button type="button" class="close-btn" aria-label="Close" onclick={onClose}>
-      <span class="material-icons" aria-hidden="true">close</span>
+      <X size={16} aria-hidden="true" />
     </button>
   {/snippet}
 
@@ -175,7 +172,7 @@
         onclick={() => (mode = 'scan')}
         onkeydown={(e) => handleTabKeydown(e, 'scan')}
       >
-        <span class="material-icons" aria-hidden="true">sync</span>
+        <RefreshCw size={16} aria-hidden="true" />
         <span>Refresh &amp; Scan</span>
       </button>
       <button
@@ -189,7 +186,7 @@
         onclick={() => (mode = 'manual')}
         onkeydown={(e) => handleTabKeydown(e, 'manual')}
       >
-        <span class="material-icons" aria-hidden="true">drive_folder_upload</span>
+        <FolderUp size={16} aria-hidden="true" />
         <span>Manual Import</span>
       </button>
       {#if libraryId === null}
@@ -204,7 +201,7 @@
           onclick={() => (mode = 'missing')}
           onkeydown={(e) => handleTabKeydown(e, 'missing')}
         >
-          <span class="material-icons" aria-hidden="true">search</span>
+          <Search size={16} aria-hidden="true" />
           <span>Search Missing</span>
           {#if missingCount > 0}
             <Badge variant="warning" size="xs">{missingCount}</Badge>
@@ -267,8 +264,8 @@
           <p class="hint">
             {scanResult.unmatched_files.length} file{scanResult.unmatched_files.length === 1
               ? ''
-              : 's'} could not be matched automatically. Add the title first, then use the Manual
-            Import tab.
+              : 's'} could not be matched automatically. Add the title first, then use the Manual Import
+            tab.
           </p>
         {/if}
       {/if}
@@ -328,14 +325,8 @@
             autocomplete="off"
             spellcheck="false"
           />
-          <Button
-            variant="ghost"
-            size="sm"
-            icon="add"
-            onclick={addFile}
-            disabled={!fileInput.trim()}
-          >
-            Add
+          <Button variant="ghost" size="sm" onclick={addFile} disabled={!fileInput.trim()}>
+            <Plus size={16} aria-hidden="true" /> Add
           </Button>
         </div>
         {#if files.length > 0}
@@ -344,7 +335,7 @@
               <li class="file-row">
                 <span class="file-path" title={path}>{path}</span>
                 <button type="button" onclick={() => removeFile(path)} aria-label="Remove {path}">
-                  <span class="material-icons" aria-hidden="true">close</span>
+                  <X size={16} aria-hidden="true" />
                 </button>
               </li>
             {/each}
@@ -368,12 +359,11 @@
       {/if}
     {:else}
       <div class="missing-callout">
-        <span class="material-icons" aria-hidden="true">travel_explore</span>
+        <ScanSearch size={16} aria-hidden="true" />
         <div class="missing-copy">
           <h3>Background Wanted Search</h3>
           <p>
-            Queues staggered automatic indexer searches across your monitored library so trackers
-            are not rate-limited.
+            Queues searches for monitored titles. Background downloads require Auto-Grab.
             {#if missingCount > 0}
               Currently <strong>{missingCount}</strong> missing
               {kind === 'series' ? 'episodes' : 'movies'} in this view.
@@ -393,8 +383,7 @@
 
       {#if searchQueued}
         <p class="hint is-ok" aria-live="polite">
-          Search job queued. Matching releases will appear in Active Queue and Downloads
-          automatically.
+          Search job queued. Automatic downloads require Auto-Grab to be enabled.
         </p>
       {/if}
     {/if}
@@ -405,18 +394,8 @@
       <Button variant="ghost" size="sm" onclick={onClose} disabled={busy}>
         {scanResult || imported || searchQueued ? 'Done' : 'Cancel'}
       </Button>
-      <Button
-        variant="primary"
-        size="sm"
-        icon={mode === 'scan'
-          ? 'sync'
-          : mode === 'manual'
-            ? 'drive_folder_upload'
-            : 'travel_explore'}
-        onclick={submit}
-        disabled={!canSubmit}
-        loading={busy}
-      >
+      <Button variant="primary" size="sm" onclick={submit} disabled={!canSubmit} loading={busy}>
+        <ModeIcon size={16} aria-hidden="true" />
         {mode === 'scan'
           ? 'Refresh & Scan Now'
           : mode === 'manual'
@@ -444,8 +423,9 @@
     color: var(--cui-text-primary);
   }
   .modal-icon {
+    display: inline-flex;
+    flex: none;
     color: var(--cui-primary);
-    font-size: 1.3rem;
   }
   .modal-actions {
     display: flex;
@@ -469,8 +449,8 @@
   }
   .mode-tab {
     flex: 1 1 auto;
-    min-height: 36px;
-    padding: 0 0.75rem;
+    min-height: var(--cui-touch-min);
+    padding: 0 var(--cui-space-xs);
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -480,16 +460,13 @@
     background: transparent;
     color: var(--cui-text-secondary);
     font-family: var(--cui-font-mono);
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     cursor: pointer;
     transition:
       color var(--cui-duration-fast) var(--cui-ease-standard),
       background var(--cui-duration-fast) var(--cui-ease-standard),
       border-color var(--cui-duration-fast) var(--cui-ease-standard);
-  }
-  .mode-tab .material-icons {
-    font-size: 16px;
   }
   .mode-tab:hover:not(.active) {
     color: var(--cui-text-primary);
@@ -636,9 +613,6 @@
   .file-row button:focus-visible {
     color: var(--cui-danger);
   }
-  .file-row .material-icons {
-    font-size: 16px;
-  }
   .scan-stats {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
@@ -671,7 +645,7 @@
     border: 1px solid color-mix(in srgb, var(--cui-primary) 30%, var(--cui-glass-border));
     background: var(--cui-surface-1);
   }
-  .missing-callout .material-icons {
+  .missing-callout :global(svg) {
     color: var(--cui-primary);
     font-size: 1.4rem;
     flex-shrink: 0;

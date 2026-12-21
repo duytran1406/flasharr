@@ -1,4 +1,23 @@
 <script lang="ts">
+  import {
+    Activity,
+    ArrowRight,
+    ChevronRight,
+    CircleAlert,
+    CircleCheck,
+    CloudCheck,
+    ExternalLink,
+    Film,
+    Globe,
+    Network,
+    RefreshCw,
+    Route,
+    Settings,
+    TriangleAlert,
+    Tv,
+    X,
+    Zap,
+  } from 'lucide-svelte';
   /**
    * Library Ops · Media Profiles, Watchlists & Folders (`/arr/settings`).
    * Authentic Sonarr v4 / Radarr v5 / HolyArrs (Profilarr) Tile-Grid + Modal Editor
@@ -52,7 +71,7 @@
     engine: string;
     bonus: string;
     accent: BadgeVariant;
-    icon: string;
+    icon: typeof Zap;
   }
 
   const ACQUISITION_PRIORITY_CHAIN: readonly PriorityStage[] = [
@@ -63,7 +82,7 @@
       engine: 'Instant full-speed VIP multi-connection downloads · auto-resume',
       bonus: '+45 PTS',
       accent: 'vip',
-      icon: 'bolt',
+      icon: Zap,
     },
     {
       rank: '02',
@@ -72,7 +91,7 @@
       engine: 'Instant cached downloads over direct HTTP',
       bonus: '+30 PTS',
       accent: 'primary',
-      icon: 'cloud_done',
+      icon: CloudCheck,
     },
     {
       rank: '03',
@@ -81,7 +100,7 @@
       engine: 'Direct host & mirror downloads without peer wait',
       bonus: '+15 PTS',
       accent: 'info',
-      icon: 'http',
+      icon: Globe,
     },
     {
       rank: '04',
@@ -90,7 +109,7 @@
       engine: 'Built-in BitTorrent fallback · hardlink & seeding safe',
       bonus: 'BASE P2P',
       accent: 'purple',
-      icon: 'hub',
+      icon: Network,
     },
   ];
 
@@ -355,7 +374,7 @@
           onclick={() => switchScope('movie')}
           onkeydown={handleScopeKeydown}
         >
-          <span class="material-icons" aria-hidden="true">movie</span>
+          <Film size={16} aria-hidden="true" />
           <span>Movies · Radarr-Lite</span>
         </button>
         <button
@@ -369,7 +388,7 @@
           onclick={() => switchScope('series')}
           onkeydown={handleScopeKeydown}
         >
-          <span class="material-icons" aria-hidden="true">live_tv</span>
+          <Tv size={16} aria-hidden="true" />
           <span>TV Series · Sonarr-Lite</span>
         </button>
       </div>
@@ -380,9 +399,10 @@
         class:has-warn={health.length > 0}
         onclick={() => (healthModalOpen = true)}
       >
-        <span class="material-icons" aria-hidden="true">
-          {health.length === 0 ? 'check_circle' : 'warning_amber'}
-        </span>
+        {#if health.length === 0}<CircleCheck size={16} aria-hidden="true" />{:else}<TriangleAlert
+            size={16}
+            aria-hidden="true"
+          />{/if}
         <span>
           {health.length === 0
             ? 'Health OK'
@@ -406,27 +426,27 @@
         aria-label="Inspect 4-stage acquisition priority pipeline"
         onclick={() => (pipelineModalOpen = true)}
       >
-        <span class="material-icons" aria-hidden="true">route</span>
+        <Route size={16} aria-hidden="true" />
         {#each ACQUISITION_PRIORITY_CHAIN as stage, idx (stage.rank)}
           <span class="priority-step">
             <span class="step-title">{stage.shortTitle}</span>
             {#if idx < ACQUISITION_PRIORITY_CHAIN.length - 1}
-              <span class="chain-arrow" aria-hidden="true">→</span>
+              <span class="chain-arrow"><ChevronRight size={14} aria-hidden="true" /></span>
             {/if}
           </span>
         {/each}
       </button>
 
-      <Button href={resolve('/settings')} variant="ghost" size="sm" icon="settings_suggest">
+      <Button href={resolve('/settings')} variant="ghost" size="sm"
+        ><Settings size={16} aria-hidden="true" />
         Settings
       </Button>
       <Button
         variant="secondary"
         size="sm"
-        icon="refresh"
         {loading}
         onclick={() => void loadAllForScope(mediaScope)}
-      >
+        ><RefreshCw size={16} aria-hidden="true" />
         Refresh
       </Button>
     </div>
@@ -441,14 +461,10 @@
   {:else}
     {#if loadError}
       <div class="inline-alert" role="alert">
-        <span class="material-icons" aria-hidden="true">error_outline</span>
+        <CircleAlert size={16} aria-hidden="true" />
         <span>{loadError}</span>
-        <Button
-          variant="ghost"
-          size="sm"
-          icon="refresh"
-          onclick={() => void loadAllForScope(mediaScope)}
-        >
+        <Button variant="ghost" size="sm" onclick={() => void loadAllForScope(mediaScope)}
+          ><RefreshCw size={16} aria-hidden="true" />
           Retry
         </Button>
       </div>
@@ -533,7 +549,7 @@
         </div>
         <a href={resolve('/settings?tab=download' as '/settings')} class="section-link">
           <span>Staging &amp; Hardlink Strategy</span>
-          <span class="material-icons" aria-hidden="true">open_in_new</span>
+          <ExternalLink size={16} aria-hidden="true" />
         </a>
       </header>
 
@@ -606,7 +622,7 @@
     <div class="modal-head-wrap">
       <div>
         <div class="modal-title-line">
-          <span class="material-icons modal-icon" aria-hidden="true">route</span>
+          <span class="modal-icon"><Route size={18} aria-hidden="true" /></span>
           <h3>Automated Acquisition Priority Pipeline</h3>
         </div>
         <p class="modal-sub">
@@ -620,7 +636,7 @@
         aria-label="Close pipeline dialog"
         onclick={() => (pipelineModalOpen = false)}
       >
-        <span class="material-icons" aria-hidden="true">close</span>
+        <X size={18} aria-hidden="true" />
       </button>
     </div>
   {/snippet}
@@ -629,7 +645,7 @@
     {#each ACQUISITION_PRIORITY_CHAIN as stage (stage.rank)}
       <li class="modal-pipeline-card">
         <div class="modal-pipeline-top">
-          <span class="material-icons step-icon" aria-hidden="true">{stage.icon}</span>
+          <span class="step-icon"><stage.icon size={18} aria-hidden="true" /></span>
           <strong>{stage.title}</strong>
           <Badge variant={stage.accent} size="xs" text={stage.bonus} />
         </div>
@@ -657,7 +673,7 @@
     <div class="modal-head-wrap">
       <div>
         <div class="modal-title-line">
-          <span class="material-icons modal-icon" aria-hidden="true">monitor_heart</span>
+          <span class="modal-icon"><Activity size={18} aria-hidden="true" /></span>
           <h3>Library Engine Health</h3>
           {#if health.length === 0}
             <Badge variant="success" size="xs" text="ALL CHECKS OK" />
@@ -676,7 +692,7 @@
         aria-label="Close health diagnostics dialog"
         onclick={() => (healthModalOpen = false)}
       >
-        <span class="material-icons" aria-hidden="true">close</span>
+        <X size={18} aria-hidden="true" />
       </button>
     </div>
   {/snippet}
@@ -684,7 +700,7 @@
   <div class="modal-health-body">
     {#if health.length === 0}
       <div class="health-ok-box">
-        <span class="material-icons" aria-hidden="true">check_circle</span>
+        <CircleCheck size={16} aria-hidden="true" />
         <span>
           All {mediaScope === 'movie' ? 'Movie' : 'TV Series'} Library Folders and Quality Profiles are
           verified and ready for automatic imports.
@@ -716,7 +732,7 @@
 
     <a href={resolve('/settings?tab=general' as '/settings')} class="doctor-bridge">
       <span>Run Full System Doctor &amp; Hardlink Check in Settings</span>
-      <span class="material-icons" aria-hidden="true">arrow_forward</span>
+      <ArrowRight size={16} aria-hidden="true" />
     </a>
   </div>
 
@@ -735,7 +751,8 @@
     max-width: 1440px;
     width: 100%;
     margin: 0 auto;
-    padding: var(--cui-space-md) var(--cui-screen-margin) var(--cui-space-xxl);
+    padding: var(--cui-space-md) clamp(var(--cui-space-sm), 2vw, var(--cui-space-xl))
+      var(--cui-space-xxl);
     color: var(--cui-text-primary);
   }
 
@@ -745,14 +762,12 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--cui-space-sm);
-    padding: var(--cui-space-xs) var(--cui-space-md);
-    background: var(--cui-glass-heavy);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-card, 12px);
+    min-width: 0;
   }
 
   .scope-left,
   .scope-right {
+    min-width: 0;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -764,34 +779,28 @@
     flex-wrap: wrap;
     gap: 4px;
     padding: 3px;
-    background: var(--cui-input-bg);
-    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-surface-2);
     border-radius: var(--cui-radius-control, 8px);
   }
 
   .scope-btn {
+    flex: auto;
+    justify-content: center;
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    min-height: 36px;
+    min-height: var(--cui-touch-min);
     padding: 0 0.85rem;
     border-radius: var(--cui-radius-sm);
     border: 1px solid transparent;
     background: transparent;
     color: var(--cui-text-secondary);
-    font-family: var(--cui-font-mono);
-    font-size: 0.72rem;
-    font-weight: 800;
-    letter-spacing: 0.05em;
+    font: 600 var(--cui-text-sm)/1.25 var(--cui-font-body);
     cursor: pointer;
     transition:
       color var(--cui-duration-fast) var(--cui-ease-standard),
       background var(--cui-duration-fast) var(--cui-ease-standard),
       border-color var(--cui-duration-fast) var(--cui-ease-standard);
-  }
-
-  .scope-btn .material-icons {
-    font-size: 1rem;
   }
 
   .scope-btn:hover {
@@ -803,21 +812,20 @@
     color: var(--cui-primary);
     background: color-mix(in srgb, var(--cui-primary) 15%, var(--cui-surface-2));
     border-color: var(--cui-glass-border-active);
-    box-shadow: var(--cui-glow-primary);
   }
 
   .health-pill-btn {
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    min-height: 32px;
+    min-height: var(--cui-touch-min);
     padding: 0 0.65rem;
-    border-radius: var(--cui-radius-full);
+    border-radius: var(--cui-radius-control);
     border: 1px solid color-mix(in srgb, var(--cui-secondary) 32%, var(--cui-glass-border));
     background: color-mix(in srgb, var(--cui-secondary) 10%, var(--cui-surface-2));
     color: var(--cui-secondary);
     font-family: var(--cui-font-mono);
-    font-size: 0.68rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     cursor: pointer;
   }
@@ -828,23 +836,19 @@
     color: var(--cui-gold);
   }
 
-  .health-pill-btn .material-icons {
-    font-size: 0.95rem;
-  }
-
   .priority-banner {
     display: inline-flex;
     align-items: center;
     flex-wrap: wrap;
     gap: 5px;
-    min-height: 34px;
+    min-height: var(--cui-touch-min);
     padding: 0 0.7rem;
     border-radius: var(--cui-radius-control, 8px);
     border: 1px solid color-mix(in srgb, var(--cui-primary) 26%, var(--cui-glass-border));
     background: color-mix(in srgb, var(--cui-primary) 7%, var(--cui-surface-2));
     color: var(--cui-text-secondary);
     font-family: var(--cui-font-mono);
-    font-size: 0.66rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     cursor: pointer;
   }
@@ -854,7 +858,7 @@
     color: var(--cui-text-primary);
   }
 
-  .priority-banner .material-icons {
+  .priority-banner :global(svg) {
     font-size: 0.95rem;
     color: var(--cui-primary);
   }
@@ -870,6 +874,7 @@
   }
 
   .chain-arrow {
+    display: flex;
     color: var(--cui-text-tertiary);
   }
 
@@ -886,7 +891,7 @@
     font-size: var(--cui-text-xs);
   }
 
-  .inline-alert .material-icons {
+  .inline-alert :global(svg) {
     color: var(--cui-danger);
   }
 
@@ -918,7 +923,7 @@
   .section-head h2 {
     margin: 0;
     font-family: var(--cui-font-heading);
-    font-size: 1.1rem;
+    font-size: var(--cui-text-lg);
     color: var(--cui-text-primary);
   }
 
@@ -933,7 +938,7 @@
     min-height: 28px;
     gap: 4px;
     font-family: var(--cui-font-mono);
-    font-size: 0.7rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     color: var(--cui-primary);
     text-decoration: none;
@@ -941,10 +946,6 @@
 
   .section-link:hover {
     text-decoration: underline;
-  }
-
-  .section-link .material-icons {
-    font-size: 0.9rem;
   }
 
   .storage-stack {
@@ -1061,7 +1062,7 @@
     line-height: 1.45;
   }
 
-  .health-ok-box .material-icons {
+  .health-ok-box :global(svg) {
     color: var(--cui-secondary);
     font-size: 1.1rem;
     flex-shrink: 0;
@@ -1099,7 +1100,7 @@
 
   .health-source {
     font-family: var(--cui-font-mono);
-    font-size: 0.68rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     color: var(--cui-text-secondary);
   }
@@ -1121,7 +1122,7 @@
     border: 1px solid color-mix(in srgb, var(--cui-primary) 30%, var(--cui-glass-border));
     background: color-mix(in srgb, var(--cui-primary) 8%, transparent);
     font-family: var(--cui-font-mono);
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     color: var(--cui-primary);
     text-decoration: none;
@@ -1129,10 +1130,6 @@
 
   .doctor-bridge:hover {
     background: color-mix(in srgb, var(--cui-primary) 15%, transparent);
-  }
-
-  .doctor-bridge .material-icons {
-    font-size: 1rem;
   }
 
   .modal-footer-end {

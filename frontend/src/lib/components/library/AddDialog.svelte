@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { CircleAlert, Film, ListPlus, Tv, X } from 'lucide-svelte';
   import { Button, Modal } from '@media-set/core-ui';
   import type { QualityProfileDto } from '$lib/api/generated/QualityProfileDto';
   import type { RootFolderDto } from '$lib/api/generated/RootFolderDto';
@@ -156,11 +157,11 @@
 <Modal {open} {onClose} ariaLabel="Add {noun.toLowerCase()} to library" maxWidth="520px">
   {#snippet header()}
     <div class="header-lead">
-      <span class="modal-icon material-icons" aria-hidden="true">library_add</span>
+      <span class="modal-icon" aria-hidden="true"><ListPlus size={20} aria-hidden="true" /></span>
       <h2 class="modal-title">Add {noun} to Library</h2>
     </div>
     <button type="button" class="close-btn" aria-label="Close" onclick={onClose}>
-      <span class="material-icons" aria-hidden="true">close</span>
+      <X size={16} aria-hidden="true" />
     </button>
   {/snippet}
 
@@ -177,8 +178,8 @@
           }}
         />
       {:else}
-        <span class="tc-poster tc-fallback material-icons" aria-hidden="true">
-          {kind === 'movies' ? 'movie' : 'live_tv'}
+        <span class="tc-poster tc-fallback" aria-hidden="true">
+          {#if kind === 'movies'}<Film size={20} />{:else}<Tv size={20} />{/if}
         </span>
       {/if}
       <div class="tc-text">
@@ -196,7 +197,7 @@
 
     {#if resolveFailed}
       <div class="callout danger" role="alert">
-        <span class="material-icons" aria-hidden="true">error_outline</span>
+        <CircleAlert size={16} aria-hidden="true" />
         <span>
           No TVDB id was found for this series, and series are added by TVDB id. Check the TheTVDB
           key in Settings, then try again.
@@ -205,7 +206,7 @@
     {/if}
     {#if optionsError}
       <div class="callout danger" role="alert">
-        <span class="material-icons" aria-hidden="true">error_outline</span>
+        <CircleAlert size={16} aria-hidden="true" />
         <span>{optionsError}</span>
       </div>
     {/if}
@@ -222,10 +223,10 @@
     <div class="toggles">
       <ToggleRow
         bind:checked={monitored}
-        label="Auto-Grab (monitored)"
+        label="Monitor this title"
         description={monitored
-          ? 'Downloads new releases and quality upgrades automatically.'
-          : 'Adds the title without downloading anything automatically.'}
+          ? 'Tracks missing releases and upgrades. Automatic downloads require Auto-Grab.'
+          : 'Adds the title without monitoring it for new releases.'}
         disabled={busy}
       />
       {#if kind === 'series'}
@@ -256,15 +257,8 @@
   {#snippet footer()}
     <div class="modal-actions">
       <Button variant="ghost" size="sm" onclick={onClose} disabled={busy}>Cancel</Button>
-      <Button
-        variant="primary"
-        size="sm"
-        icon="library_add"
-        onclick={handleAdd}
-        disabled={!canAdd}
-        loading={busy}
-      >
-        Add {noun}
+      <Button variant="primary" size="sm" onclick={handleAdd} disabled={!canAdd} loading={busy}>
+        <ListPlus size={16} aria-hidden="true" /> Add {noun}
       </Button>
     </div>
   {/snippet}
@@ -285,8 +279,9 @@
     color: var(--cui-text-primary);
   }
   .modal-icon {
+    display: inline-flex;
+    flex: none;
     color: var(--cui-primary);
-    font-size: 1.3rem;
   }
   .modal-actions {
     display: flex;
@@ -355,7 +350,7 @@
     border: 1px solid color-mix(in srgb, var(--cui-danger) 38%, var(--cui-glass-border));
     color: var(--cui-text-primary);
   }
-  .callout .material-icons {
+  .callout :global(svg) {
     font-size: 18px;
     color: var(--cui-danger);
   }

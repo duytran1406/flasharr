@@ -5,7 +5,17 @@
   import { resolve } from '$app/paths';
   import { page } from '$app/stores';
   import { Button } from '@media-set/core-ui';
-  import { Search, X, SlidersHorizontal, History, Compass } from 'lucide-svelte';
+  import {
+    Search,
+    X,
+    SlidersHorizontal,
+    History,
+    Server,
+    Settings,
+    Film,
+    Tv,
+    ListVideo,
+  } from 'lucide-svelte';
   import { fetchSearchVerdicts } from '$lib/api/p0';
   import type { MediaRefDto } from '$lib/api/generated/MediaRefDto';
   import type { ReleaseVerdictDto } from '$lib/api/generated/ReleaseVerdictDto';
@@ -334,10 +344,7 @@
     <div class="command-top">
       <div class="heading-copy">
         <h1 id="search-workspace-heading">Smart Release Search</h1>
-        <p>
-          Fan out live across Fshare VIP catalog, TorBox cached debrid, and enabled torrent indexers
-          in one stream.
-        </p>
+        <p>Compare Fshare, TorBox and indexer releases as they arrive.</p>
       </div>
 
       <!-- Target Mode Segmented Toggle (#416) -->
@@ -376,6 +383,13 @@
               tick().then(() => toggleBtns[next]?.focus());
             }}
           >
+            {#if mode === 'movie'}<Film
+                size={16}
+                aria-hidden="true"
+              />{:else if mode === 'season'}<Tv size={16} aria-hidden="true" />{:else}<ListVideo
+                size={16}
+                aria-hidden="true"
+              />{/if}
             {mode === 'movie' ? 'Movie' : mode === 'season' ? 'TV Season' : 'Single Episode'}
           </button>
         {/each}
@@ -384,7 +398,7 @@
 
     <form class="omnibar" onsubmit={submit}>
       <div class="query-field">
-        <Search size={17} class="query-icon" />
+        <Search size={16} aria-hidden="true" class="query-icon" />
         <input
           bind:this={titleInputEl}
           id="direct-search-title"
@@ -393,9 +407,7 @@
           maxlength="300"
           aria-label="Title or release query"
           bind:value={title}
-          placeholder={kind === 'movie'
-            ? 'Movie title (e.g. Stand by Me Doraemon, Inception, Dune Part Two)…'
-            : 'Series or anime title (e.g. Severance, Frieren, Shogun)…'}
+          placeholder={kind === 'movie' ? 'Movie title or release name' : 'Series or anime title'}
         />
         {#if title}
           <button
@@ -407,14 +419,14 @@
               titleInputEl?.focus();
             }}
           >
-            <X size={14} />
+            <X size={16} aria-hidden="true" />
           </button>
         {/if}
       </div>
 
       {#if kind === 'movie'}
         <label class="inline-param">
-          <span>YEAR</span>
+          <span>Year</span>
           <input
             type="number"
             min="1880"
@@ -426,7 +438,7 @@
         </label>
       {:else}
         <label class="inline-param">
-          <span>SEASON</span>
+          <span>Season</span>
           <input
             type="number"
             required
@@ -438,7 +450,7 @@
         </label>
         {#if kind === 'episode'}
           <label class="inline-param">
-            <span>EPISODE</span>
+            <span>Episode</span>
             <input
               type="number"
               required
@@ -452,14 +464,8 @@
       {/if}
 
       <div class="omnibar-actions">
-        <Button
-          type="submit"
-          variant="primary"
-          icon="travel_explore"
-          loading={search.starting}
-          disabled={!title.trim()}
-        >
-          Search
+        <Button type="submit" variant="primary" loading={search.starting} disabled={!title.trim()}>
+          <Search size={18} aria-hidden="true" /> Search
         </Button>
         {#if isSearching}
           <Button variant="ghost" onclick={stopSearch}>Cancel</Button>
@@ -469,7 +475,7 @@
 
     {#if recentSearches.length > 0 && !isSearching}
       <div class="recent-row" aria-label="Recent searches">
-        <span class="recent-label"><History size={12} /> RECENT</span>
+        <span class="recent-label"><History size={16} aria-hidden="true" /> Recent</span>
         <div class="recent-chips">
           {#each recentSearches as item, index (`${item.kind}:${item.title}:${item.year ?? ''}:${item.season ?? ''}:${item.episode ?? ''}`)}
             <div class="recent-pill">
@@ -482,7 +488,7 @@
                 aria-label={`Remove ${item.title} from recent searches`}
                 onclick={() => removeRecent(index)}
               >
-                <X size={11} />
+                <X size={16} aria-hidden="true" />
               </button>
             </div>
           {/each}
@@ -501,33 +507,22 @@
     {/if}
 
     {#if !activeRequest}
-      <!-- Idle Onboarding & Active Indexer Readiness Canvas -->
       <div class="idle-state">
         <div class="idle-head">
-          <Compass size={26} class="idle-icon" />
-          <div>
-            <h2>Ready to scan {configuredIndexers.length} active release sources</h2>
-            <p>
-              Enter any title above to stream deduplicated releases with quality profile scoring,
-              Vietnamese audio/subtitle detection, and instant TorBox cache checks.
-            </p>
-          </div>
+          <h2>
+            <Server size={18} aria-hidden="true" /> Configured sources ({configuredIndexers.length})
+          </h2>
+          <a href="{resolve('/settings')}?tab=sources"
+            ><Settings size={16} aria-hidden="true" /> Manage sources</a
+          >
         </div>
-
-        <div class="ready-sources-box">
-          <div class="ready-sources-head">
-            <span>ACTIVE INDEXERS</span>
-            <a href="{resolve('/settings')}?tab=sources">Manage Sources →</a>
-          </div>
-          <div class="ready-chips">
-            {#each configuredIndexers as name (name)}
-              <span class="ready-chip">
-                <span class="ready-dot" aria-hidden="true"></span>
-                {name}
-              </span>
-            {/each}
-          </div>
-        </div>
+        <ul class="ready-chips">
+          {#each configuredIndexers as name (name)}<li>{name}</li>{/each}
+        </ul>
+        <p>
+          Results show quality profile scores, Vietnamese audio and subtitles, and TorBox cache
+          status.
+        </p>
       </div>
     {:else if isSearching && search.state.rows.length === 0}
       <SmartSearchProgress sources={labeledState.sources} onCancel={stopSearch} />
@@ -578,7 +573,7 @@
 
           <div class="toolbar-right">
             <div class="quick-filter">
-              <Search size={13} />
+              <Search size={16} aria-hidden="true" />
               <input
                 type="text"
                 aria-label="Filter release names"
@@ -591,13 +586,13 @@
                   aria-label="Clear release filter"
                   onclick={() => (textFilter = '')}
                 >
-                  <X size={12} />
+                  <X size={16} aria-hidden="true" />
                 </button>
               {/if}
             </div>
 
             <label class="sort-box">
-              <SlidersHorizontal size={13} />
+              <SlidersHorizontal size={16} aria-hidden="true" />
               <select aria-label="Sort releases" bind:value={sort}>
                 <option value="Best">Sort: Best Match</option>
                 <option value="Cache">Sort: Cached First</option>
@@ -668,7 +663,7 @@
           <div class="coverage-head">
             <strong>Season {activeRequest.target.season} Coverage</strong>
             <span>
-              {hasSeasonPack ? 'Full Season Pack available' : 'Individual episodes'}
+              {hasSeasonPack ? 'Season pack listed · contents unverified' : 'Individual episodes'}
             </span>
           </div>
           {#if coveredEpisodes.length > 0}
@@ -701,15 +696,8 @@
     display: flex;
     flex-direction: column;
     gap: var(--cui-space-md);
-    padding: var(--cui-space-lg);
-    background: linear-gradient(
-      135deg,
-      color-mix(in srgb, var(--cui-surface-3) 84%, transparent) 0%,
-      var(--cui-glass-heavy) 100%
-    );
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-card, 12px);
-    box-shadow: var(--cui-shadow-glass);
+    padding-bottom: var(--cui-space-md);
+    border-bottom: 1px solid var(--cui-glass-border);
   }
 
   .command-top {
@@ -727,14 +715,14 @@
   .heading-copy h1 {
     margin: 0;
     font-family: var(--cui-font-heading);
-    font-size: var(--cui-text-lg);
+    font-size: var(--cui-text-2xl);
     font-weight: 800;
     color: var(--cui-text-primary);
   }
 
   .heading-copy p {
     margin: 0.2rem 0 0;
-    font-size: var(--cui-text-xs);
+    font-size: var(--cui-text-sm);
     color: var(--cui-text-secondary);
   }
 
@@ -742,7 +730,7 @@
     position: relative;
     display: inline-flex;
     align-items: center;
-    height: 38px;
+    min-height: var(--cui-touch-min);
     padding: 4px;
     gap: 2px;
     background: var(--cui-input-bg);
@@ -757,7 +745,7 @@
     border-radius: 6px;
     background: color-mix(in srgb, var(--cui-primary) 16%, var(--cui-surface-2));
     border: 1px solid color-mix(in srgb, var(--cui-primary) 42%, transparent);
-    box-shadow: 0 0 12px color-mix(in srgb, var(--cui-primary) 18%, transparent);
+
     pointer-events: none;
     transition-property: left, right;
     transition-timing-function: cubic-bezier(0.25, 1, 0.5, 1);
@@ -766,26 +754,27 @@
   .target-btn {
     position: relative;
     z-index: 1;
-    height: 30px;
-    padding: 0 0.85rem;
+    min-height: 36px;
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 12px;
     border: none;
-    border-radius: 6px;
+    border-radius: var(--cui-radius-sm);
     background: transparent;
-    color: var(--cui-text-tertiary);
-    font: 800 0.72rem/1 var(--cui-font-mono);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    color: var(--cui-text-secondary);
+    font: 600 var(--cui-text-sm)/1.25 var(--cui-font-body);
     cursor: pointer;
     transition: color var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
   .target-btn:hover:not(.active) {
-    color: var(--cui-text-secondary);
+    color: var(--cui-text-primary);
   }
 
   .target-btn.active {
     color: var(--cui-primary);
-    text-shadow: 0 0 8px color-mix(in srgb, var(--cui-primary) 50%, transparent);
   }
 
   .target-btn:focus-visible {
@@ -797,10 +786,11 @@
     display: flex;
     flex-wrap: wrap;
     align-items: stretch;
-    gap: 0.6rem;
+    gap: var(--cui-space-sm);
   }
 
   .query-field {
+    min-width: 0;
     flex: 1 1 320px;
     display: flex;
     align-items: center;
@@ -834,7 +824,7 @@
     outline: none;
     background: transparent;
     color: var(--cui-text-primary);
-    font-size: 0.92rem;
+    font-size: var(--cui-text-base);
     font-family: var(--cui-font-body);
   }
 
@@ -845,8 +835,8 @@
   .clear-query {
     display: grid;
     place-items: center;
-    width: 24px;
-    height: 24px;
+    width: 32px;
+    height: 32px;
     border: none;
     border-radius: 6px;
     background: var(--cui-surface-hover);
@@ -875,8 +865,7 @@
   }
 
   .inline-param span {
-    font: 800 0.64rem/1 var(--cui-font-mono);
-    letter-spacing: 0.08em;
+    font: 600 var(--cui-text-xs) var(--cui-font-body);
     color: var(--cui-text-tertiary);
   }
 
@@ -887,7 +876,7 @@
     outline: none;
     background: transparent;
     color: var(--cui-text-primary);
-    font: 700 0.86rem/1 var(--cui-font-mono);
+    font: 600 var(--cui-text-base)/1 var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
     text-align: center;
     appearance: textfield;
@@ -917,32 +906,35 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    font: 800 0.64rem/1 var(--cui-font-mono);
-    letter-spacing: 0.1em;
+    font: 600 var(--cui-text-xs) var(--cui-font-body);
     color: var(--cui-text-tertiary);
   }
 
   .recent-chips {
+    min-width: 0;
     display: flex;
     flex-wrap: wrap;
     gap: 0.4rem;
   }
 
   .recent-pill {
+    max-width: 100%;
     display: inline-flex;
     align-items: center;
     border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-full);
+    border-radius: var(--cui-radius-control);
     background: var(--cui-surface-1);
-    overflow: hidden;
   }
 
   .recent-apply {
+    overflow-wrap: anywhere;
+    min-height: 32px;
+    text-align: start;
     border: none;
     background: transparent;
     color: var(--cui-text-secondary);
     padding: 4px 8px 4px 11px;
-    font-size: 0.74rem;
+    font-size: var(--cui-text-xs);
     font-weight: 600;
     cursor: pointer;
   }
@@ -952,6 +944,8 @@
   }
 
   .recent-del {
+    min-width: 32px;
+    min-height: 32px;
     display: grid;
     place-items: center;
     border: none;
@@ -973,6 +967,8 @@
   }
 
   .error-banner {
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -985,98 +981,48 @@
     font-size: var(--cui-text-sm);
   }
 
-  .idle-state {
-    display: flex;
-    flex-direction: column;
-    gap: var(--cui-space-md);
-    padding: var(--cui-space-xl);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-card, 12px);
-    background: var(--cui-glass);
-  }
-
-  .idle-head {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--cui-space-md);
-  }
-
-  :global(.idle-icon) {
-    color: var(--cui-primary);
-    flex-shrink: 0;
-    margin-top: 2px;
-  }
-
-  .idle-head h2 {
-    margin: 0;
-    font-family: var(--cui-font-heading);
-    font-size: var(--cui-text-base);
-    color: var(--cui-text-primary);
-  }
-
-  .idle-head p {
-    margin: 0.25rem 0 0;
-    max-width: 68ch;
-    font-size: var(--cui-text-sm);
-    color: var(--cui-text-secondary);
-    line-height: 1.5;
-  }
-
-  .ready-sources-box {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-    padding: 0.75rem 0.9rem;
-    border-radius: var(--cui-radius-control, 8px);
-    background: var(--cui-surface-1);
-    border: 1px solid var(--cui-glass-border);
-  }
-
-  .ready-sources-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--cui-space-sm);
-    font: 800 0.65rem/1 var(--cui-font-mono);
-    letter-spacing: 0.09em;
-    color: var(--cui-text-tertiary);
-  }
-
-  .ready-sources-head a {
-    display: inline-flex;
-    align-items: center;
-    min-height: 26px;
-    color: var(--cui-primary);
-    text-decoration: none;
-  }
-
-  .ready-sources-head a:hover {
-    text-decoration: underline;
-  }
-
+  .idle-head,
+  .idle-head h2,
+  .idle-head a,
   .ready-chips {
     display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
-  .ready-chip {
-    display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: 4px 10px;
-    border-radius: var(--cui-radius-full);
-    background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
-    font: 700 0.72rem/1.2 var(--cui-font-mono);
-    color: var(--cui-text-primary);
+    gap: var(--cui-space-xs);
+    flex-wrap: wrap;
+    margin: 0;
   }
-
-  .ready-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--cui-secondary);
+  .idle-head {
+    justify-content: space-between;
+  }
+  .idle-head h2 {
+    font: 600 var(--cui-text-lg) var(--cui-font-heading);
+  }
+  .idle-head a {
+    color: var(--cui-primary);
+    font-size: var(--cui-text-sm);
+    min-height: var(--cui-touch-min);
+    text-decoration: none;
+  }
+  .idle-head a:hover {
+    text-decoration: underline;
+  }
+  .ready-chips {
+    padding: var(--cui-space-xs) 0;
+    list-style: none;
+  }
+  .ready-chips li {
+    padding: 6px 10px;
+    background: var(--cui-surface-3);
+    border-radius: var(--cui-radius-sm);
+    color: var(--cui-text-primary);
+    font-size: var(--cui-text-sm);
+    overflow-wrap: anywhere;
+  }
+  .idle-state p {
+    margin: var(--cui-space-xs) 0 0;
+    line-height: 1.5;
+    color: var(--cui-text-secondary);
+    font-size: var(--cui-text-sm);
   }
 
   .results-toolbar {
@@ -1085,10 +1031,6 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--cui-space-sm);
-    padding: 0.55rem 0.75rem;
-    background: var(--cui-glass);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-control, 8px);
   }
 
   .source-filters {
@@ -1102,13 +1044,14 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    height: 34px;
+    min-height: 38px;
     padding: 0 11px;
     border-radius: var(--cui-radius-control, 8px);
     border: 1px solid var(--cui-glass-border);
     background: var(--cui-input-bg);
     color: var(--cui-text-secondary);
-    font: 700 0.72rem/1 var(--cui-font-mono);
+    font: 600 var(--cui-text-sm) var(--cui-font-body);
+    overflow-wrap: anywhere;
     font-variant-numeric: tabular-nums;
     cursor: pointer;
     transition:
@@ -1157,7 +1100,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    height: 34px;
+    min-height: 38px;
     padding: 0 10px;
     border-radius: var(--cui-radius-control, 8px);
     border: 1px solid var(--cui-glass-border);
@@ -1165,12 +1108,15 @@
     color: var(--cui-text-tertiary);
   }
 
+  .sort-box:focus-within,
   .quick-filter:focus-within {
+    outline: 2px solid var(--cui-primary);
     border-color: var(--cui-glass-border-active);
   }
 
   .quick-filter input {
     width: 170px;
+    min-width: 0;
     border: none;
     outline: none;
     background: transparent;
@@ -1192,7 +1138,7 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    height: 34px;
+    min-height: 38px;
     padding: 0 10px;
     border-radius: var(--cui-radius-control, 8px);
     border: 1px solid var(--cui-glass-border);
@@ -1205,7 +1151,7 @@
     outline: none;
     background: transparent;
     color: var(--cui-text-primary);
-    font: 700 0.74rem/1 var(--cui-font-mono);
+    font: 600 var(--cui-text-sm) var(--cui-font-body);
     cursor: pointer;
   }
 
@@ -1217,19 +1163,17 @@
   .results-list {
     display: flex;
     flex-direction: column;
-    gap: 0.45rem;
+    border-top: 1px solid var(--cui-glass-border);
   }
 
   .u092-empty {
+    overflow-wrap: anywhere;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: 0.5rem;
     padding: var(--cui-space-xxl) var(--cui-space-lg);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-card, 12px);
-    background: var(--cui-glass);
     text-align: center;
   }
 
@@ -1314,10 +1258,11 @@
     background: var(--cui-surface-1);
     border: 1px solid var(--cui-glass-border);
     font-family: var(--cui-font-mono);
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
   }
 
   .coverage-head {
+    flex-wrap: wrap;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -1361,8 +1306,38 @@
         calc(var(--cui-mobile-bottom-nav-height) + var(--cui-space-xxl));
     }
 
-    .command-bar {
-      padding: var(--cui-space-md);
+    .source-tab,
+    .target-btn,
+    .recent-apply,
+    .sort-box,
+    .quick-filter,
+    .sort-box select,
+    .quick-filter input {
+      min-height: var(--cui-touch-min);
+    }
+    .clear-query,
+    .recent-del,
+    .quick-filter button {
+      min-width: var(--cui-touch-min);
+      min-height: var(--cui-touch-min);
+    }
+    .toolbar-right,
+    .quick-filter,
+    .sort-box {
+      width: 100%;
+      min-width: 0;
+    }
+    .sort-box select,
+    .quick-filter input {
+      flex: 1;
+      min-width: 0;
+      font-size: var(--cui-text-base);
+    }
+    .inline-param {
+      padding-inline: var(--cui-space-xs);
+    }
+    .inline-param input {
+      width: 5ch;
     }
 
     .target-toggle {
@@ -1372,7 +1347,7 @@
     .target-btn {
       flex: 1;
       padding: 0 0.4rem;
-      font-size: 0.68rem;
+      font-size: var(--cui-text-xs);
     }
 
     .query-field {
@@ -1390,6 +1365,11 @@
 
     .omnibar-actions :global(.flasharr-btn) {
       flex: 1;
+    }
+  }
+  @media (max-width: 520px) {
+    .target-btn :global(svg) {
+      display: none;
     }
   }
 </style>

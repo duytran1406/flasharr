@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Activity, ArrowLeftRight, RefreshCw, Zap } from 'lucide-svelte';
   /**
    * Settings · General Tab (`GeneralTab.svelte`).
    * Organized into 3 clear Functional Clusters of concise Status & Bridge Tiles:
@@ -56,7 +57,7 @@
       <article class="runtime-tile" aria-labelledby="general-runtime">
         <div class="tile-head">
           <div class="head-lead">
-            <span class="material-icons" aria-hidden="true">monitor_heart</span>
+            <Activity size={16} aria-hidden="true" />
             <h3 id="general-runtime">RUNTIME &amp; ONBOARDING</h3>
           </div>
           <Badge
@@ -71,7 +72,7 @@
         <div class="runtime-body">
           <div class="runtime-kv-grid">
             <div class="kv-cell">
-              <small>BUILD VERSION</small>
+              <small>Version</small>
               <b class="mono">{systemHealth?.version || 'Unknown'}</b>
             </div>
             <div class="kv-cell">
@@ -93,29 +94,23 @@
             <Button
               size="sm"
               variant="ghost"
-              icon="sync"
               onclick={() => {
                 void onRefresh();
               }}
-            >
+              ><RefreshCw size={16} aria-hidden="true" />
               Sync All
             </Button>
           {/if}
           <div class="foot-links">
-            <Button
-              size="sm"
-              variant="ghost"
-              icon="bolt"
-              href={resolve('/setup?reconfigure=1' as '/setup')}
-            >
+            <Button size="sm" variant="ghost" href={resolve('/setup?reconfigure=1' as '/setup')}
+              ><Zap size={16} aria-hidden="true" />
               Setup Wizard
             </Button>
             <Button
               size="sm"
               variant="secondary"
-              icon="sync_alt"
               href={resolve('/settings?tab=migration' as '/settings')}
-            >
+              ><ArrowLeftRight size={16} aria-hidden="true" />
               Migrate from Arr Suite
             </Button>
           </div>
@@ -128,9 +123,7 @@
   <section class="settings-cluster" aria-labelledby="gen-cluster-security">
     <header class="cluster-head">
       <h2 id="gen-cluster-security">Metadata &amp; Host Security</h2>
-      <span class="cluster-sub">
-        Click any provider or security tile to configure API keys, passwords, or SSO diagnostics
-      </span>
+      <span class="cluster-sub"> Manage API keys, passwords and SSO diagnostics </span>
     </header>
 
     <div class="cluster-stack">
@@ -182,13 +175,13 @@
   .cluster-head h2 {
     margin: 0;
     font-family: var(--cui-font-heading);
-    font-size: 1.05rem;
+    font-size: var(--cui-text-lg);
     color: var(--cui-text-primary);
   }
 
   .cluster-sub {
     font-size: var(--cui-text-xs);
-    color: var(--cui-text-tertiary);
+    color: var(--cui-text-secondary);
   }
 
   .two-col-grid {
@@ -204,29 +197,25 @@
   }
 
   .runtime-tile {
+    border-radius: var(--cui-radius-card);
     display: flex;
     flex-direction: column;
     justify-content: space-between;
     min-width: 0;
-    border-radius: var(--cui-radius-card, 12px);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 24%, var(--cui-glass-border));
-    background: var(--cui-glass);
-    box-shadow: var(--cui-shadow-glass);
+    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-surface-1);
     overflow: hidden;
   }
 
   .tile-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 0.5rem;
     padding: 0.75rem 1rem;
     border-bottom: 1px solid var(--cui-glass-border);
-    background: linear-gradient(
-      90deg,
-      color-mix(in srgb, var(--cui-primary) 10%, transparent),
-      transparent 75%
-    );
+    background: var(--cui-surface-2);
   }
 
   .head-lead {
@@ -235,15 +224,14 @@
     gap: 0.45rem;
   }
 
-  .head-lead .material-icons {
+  .head-lead :global(svg) {
     color: var(--cui-primary);
     font-size: 1.1rem;
   }
 
   .head-lead h3 {
     margin: 0;
-    font: 800 0.75rem/1.2 var(--cui-font-heading);
-    letter-spacing: 0.08em;
+    font: 600 var(--cui-text-sm)/1.3 var(--cui-font-heading);
     color: var(--cui-text-primary);
   }
 
@@ -257,7 +245,7 @@
 
   .runtime-kv-grid {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));
     gap: var(--cui-space-xs);
   }
 
@@ -266,16 +254,13 @@
     flex-direction: column;
     align-items: flex-start;
     gap: 4px;
-    padding: 0.55rem 0.7rem;
-    border-radius: var(--cui-radius-control, 8px);
-    background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .kv-cell small {
-    font: 800 0.62rem/1.2 var(--cui-font-mono);
-    letter-spacing: 0.06em;
-    color: var(--cui-text-tertiary);
+    font: 500 var(--cui-text-xs)/1.4 var(--cui-font-body);
+    color: var(--cui-text-secondary);
   }
 
   .kv-cell code {
@@ -292,7 +277,7 @@
 
   .runtime-note {
     margin: 0;
-    font-size: 0.74rem;
+    font-size: var(--cui-text-sm);
     line-height: 1.45;
     color: var(--cui-text-secondary);
   }

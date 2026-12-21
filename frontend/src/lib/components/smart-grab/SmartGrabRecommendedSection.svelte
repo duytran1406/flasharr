@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ChevronDown, ChevronUp, ListChecks } from 'lucide-svelte';
   import { Badge } from '@media-set/core-ui';
   import SmartGrabSetCard from './SmartGrabSetCard.svelte';
   import {
@@ -83,13 +84,15 @@
 <div class="grab-section" class:expanded>
   <button class="section-header" type="button" aria-expanded={expanded} onclick={onToggle}>
     <div class="section-left">
-      <span class="material-icons section-icon">auto_awesome</span><span class="section-title"
-        >RECOMMENDED</span
+      <span class="section-icon" aria-hidden="true"><ListChecks size={18} /></span><span
+        class="section-title">RECOMMENDED</span
       ><Badge text="BALANCED" variant="best" size="xs" />
     </div>
     <div class="section-right">
       <span class="section-meta">{balancedSet.episodeCount}/{plan.totalAvailableEpisodes}</span
-      ><span class="material-icons chevron">{expanded ? 'expand_less' : 'expand_more'}</span>
+      ><span class="chevron" aria-hidden="true"
+        >{#if expanded}<ChevronUp size={18} />{:else}<ChevronDown size={18} />{/if}</span
+      >
     </div>
   </button>
   {#if expanded}
@@ -107,8 +110,10 @@
       />
       {#if balanced}
         <div class="facts" aria-label="Balanced plan summary">
-          <span>{balanced.sourceCount} sources</span><span
-            >{balanced.acquisitionCount} acquisitions</span
+          <span>{balanced.sourceCount} source{balanced.sourceCount === 1 ? '' : 's'}</span><span
+            >{balanced.acquisitionCount} acquisition{balanced.acquisitionCount === 1
+              ? ''
+              : 's'}</span
           >{#each balanced.warnings as warning (warning)}<span class="warning">{warning}</span
             >{/each}
         </div>
@@ -135,25 +140,17 @@
 
 <style>
   .grab-section {
-    background: var(--cui-glass);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-md);
-    margin-bottom: 12px;
-    overflow: hidden;
-    transition:
-      border-color var(--cui-duration-fast) var(--cui-ease-standard),
-      background var(--cui-duration-fast) var(--cui-ease-standard);
+    border-bottom: 1px solid var(--cui-glass-border);
   }
-
-  .grab-section.expanded {
-    border-color: var(--cui-glass-border-active);
-    background: var(--cui-surface-2);
+  .grab-section.expanded .section-header {
+    background: var(--cui-surface-selected);
   }
-
   .section-header {
     width: 100%;
     min-height: var(--cui-touch-min);
-    padding: 16px 20px;
+    padding: var(--cui-space-sm);
+    gap: var(--cui-space-xs);
+    flex-wrap: wrap;
     background: transparent;
     border: none;
     display: flex;
@@ -177,16 +174,17 @@
   .facts {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--cui-space-xs);
+    flex-wrap: wrap;
   }
 
   .section-icon {
-    font-size: 20px;
+    display: flex;
     color: var(--cui-primary);
   }
 
   .section-title {
-    font-family: var(--cui-font-mono);
+    font-family: var(--cui-font-body);
     font-size: 12px;
     font-weight: 800;
     letter-spacing: 0.08em;
@@ -201,29 +199,26 @@
   }
 
   .chevron {
+    display: flex;
     color: var(--cui-text-tertiary);
-  }
-
-  .section-content {
-    padding: 0 16px 16px;
   }
 
   h3 {
     margin: 1rem 0.25rem 0.5rem;
     color: var(--cui-text-secondary);
     font-family: var(--cui-font-mono);
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     letter-spacing: 0.08em;
     text-transform: uppercase;
   }
 
   .facts {
-    padding: 0.25rem 0.35rem 0.6rem;
+    padding: 0.25rem 0.35rem var(--cui-space-sm);
     flex-wrap: wrap;
     color: var(--cui-text-secondary);
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
   }
 
   .facts span {

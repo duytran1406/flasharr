@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ArrowRight, ChevronLeft, ChevronRight, History } from 'lucide-svelte';
   import { untrack } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { resolve } from '$app/paths';
@@ -32,7 +33,7 @@
   function scrollShelf(dir: -1 | 1) {
     if (!scrollerEl) return;
     const step = Math.max(240, Math.round(scrollerEl.clientWidth * 0.65));
-    scrollerEl.scrollBy({ left: dir * step, behavior: 'smooth' });
+    scrollerEl.scrollBy({ left: dir * step });
   }
 
   $effect(() => {
@@ -138,8 +139,8 @@
 
 <div class="recently-added premium-card no-hover-lift">
   <div class="card-header-premium shelf-header">
-    <span class="shelf-accent-dot" aria-hidden="true"></span>
-    <span class="label-text">RECENTLY ADDED</span>
+    <History size={18} aria-hidden="true" />
+    <h2 class="label-text">Recently added</h2>
     {#if items.length > 0}
       <span class="header-count-pill">{items.length}</span>
     {/if}
@@ -153,7 +154,7 @@
             aria-label="Scroll recently added left"
             onclick={() => scrollShelf(-1)}
           >
-            ‹
+            <ChevronLeft size={16} aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -161,16 +162,12 @@
             aria-label="Scroll recently added right"
             onclick={() => scrollShelf(1)}
           >
-            ›
+            <ChevronRight size={16} aria-hidden="true" />
           </button>
         </div>
       {/if}
-      <a
-        href={resolve('/library')}
-        class="view-link-premium"
-        aria-label="Library → View full media library"
-      >
-        Library →
+      <a href={resolve('/library')} class="view-link-premium" aria-label="Library: view all media">
+        Library <ArrowRight size={16} aria-hidden="true" />
       </a>
     </div>
   </div>
@@ -193,14 +190,15 @@
         <strong>Your library shelf is empty</strong>
         <span>Imported movies and episodes appear here automatically as downloads finish.</span>
       </div>
-      <a href={resolve('/discover')} class="shelf-cta">Discover →</a>
+      <a href={resolve('/discover')} class="shelf-cta"
+        >Discover <ArrowRight size={16} aria-hidden="true" /></a
+      >
     </div>
   {/if}
 </div>
 
 <style>
   .recently-added {
-    --card-accent: var(--cui-score-elite);
     width: 100%;
     height: 100%;
     min-height: 0;
@@ -214,15 +212,6 @@
 
   .shelf-header {
     padding: 0 1rem !important;
-  }
-
-  .shelf-accent-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--cui-score-elite);
-    box-shadow: 0 0 8px color-mix(in srgb, var(--cui-score-elite) 75%, transparent);
-    flex-shrink: 0;
   }
 
   .shelf-actions {
@@ -239,8 +228,8 @@
   }
 
   .shelf-arrow {
-    width: 26px;
-    height: 26px;
+    width: 32px;
+    height: 32px;
     border-radius: var(--cui-radius-sm, 6px);
     background: color-mix(in srgb, var(--cui-surface-0) 50%, transparent);
     border: 1px solid var(--cui-glass-border);
@@ -277,7 +266,7 @@
     overflow-x: auto;
     overflow-y: hidden;
     padding: 0.25rem 1rem 0.1rem;
-    scroll-behavior: smooth;
+
     scroll-snap-type: x proximity;
     scrollbar-width: none;
     mask-image: linear-gradient(to right, black 0%, black calc(100% - 28px), transparent 100%);
@@ -333,10 +322,6 @@
     position: relative;
     z-index: 1;
     margin: auto 1rem;
-    padding: 0.75rem 0.95rem;
-    border-radius: var(--cui-radius-control, 8px);
-    background: color-mix(in srgb, var(--cui-surface-0) 48%, transparent);
-    border: 1px solid var(--cui-glass-border);
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -357,12 +342,15 @@
   }
 
   .shelf-empty-copy span {
-    font-size: 0.68rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
     line-height: 1.35;
   }
 
   .shelf-cta {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--cui-space-xxs);
     flex-shrink: 0;
     padding: 0.36rem 0.72rem;
     border-radius: var(--cui-radius-sm, 6px);
@@ -370,16 +358,36 @@
     border: 1px solid color-mix(in srgb, var(--cui-primary) 30%, transparent);
     color: var(--cui-primary);
     font-family: var(--cui-font-mono);
-    font-size: 0.66rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     text-decoration: none;
     white-space: nowrap;
   }
 
+  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .scroller {
+      scroll-behavior: smooth;
+    }
+  }
+  @media (pointer: coarse), (max-width: 768px) {
+    .shelf-arrow {
+      width: var(--cui-touch-min);
+      height: var(--cui-touch-min);
+    }
+    .shelf-cta {
+      min-height: var(--cui-touch-min);
+    }
+  }
   @media (max-width: 1024px) {
     .recently-added {
       height: auto;
       min-height: 215px;
+    }
+    .scroller {
+      flex: none;
+    }
+    .shelf-empty {
+      flex-wrap: wrap;
     }
 
     :global(.recently-added .scroller .media-card),

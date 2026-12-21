@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Film, Info, LockOpen, Tv } from 'lucide-svelte';
   /**
    * Compact Sonarr/Radarr Blocked Release Row (`BlocklistRow.svelte`).
    * Keeps table rows tight while exposing full release details & block reason in `<Modal>`.
@@ -66,7 +67,12 @@
 
   <td>
     <Badge variant={kindMeta.badgeVariant} size="xs">
-      <span class="material-icons badge-icon" aria-hidden="true">{kindMeta.icon}</span>
+      <span class="badge-icon"
+        >{#if kindMeta.icon === 'movie'}<Film size={16} aria-hidden="true" />{:else}<Tv
+            size={16}
+            aria-hidden="true"
+          />{/if}</span
+      >
       <span>{kindMeta.label}</span>
     </Badge>
   </td>
@@ -89,18 +95,17 @@
           title="Inspect block reason"
           onclick={() => onInspect(item)}
         >
-          <span class="material-icons" aria-hidden="true">info_outline</span>
+          <Info size={16} aria-hidden="true" />
         </button>
       {/if}
       <Button
         variant="ghost"
         size="sm"
-        icon="lock_open"
         loading={removing}
         disabled={removing || disabled}
         onclick={() => onRemove(item.id, item.library)}
         title="Remove from blocklist so automatic searches can consider this release again"
-      >
+        ><LockOpen size={16} aria-hidden="true" />
         {removing ? 'Unblocking…' : 'Unblock'}
       </Button>
     </div>
@@ -169,7 +174,7 @@
     border: 1px solid color-mix(in srgb, var(--cui-gold) 35%, var(--cui-glass-border));
     background: color-mix(in srgb, var(--cui-gold) 12%, var(--cui-surface-2));
     font-family: var(--cui-font-mono);
-    font-size: 0.66rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     color: var(--cui-gold);
   }
@@ -202,11 +207,12 @@
     background: var(--cui-input-bg-heavy);
     border: 1px solid var(--cui-glass-border);
     font-family: var(--cui-font-mono);
-    font-size: 0.63rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
   }
 
   .badge-icon {
+    display: inline-flex;
     font-size: 0.85rem;
     margin-inline-end: 3px;
   }
@@ -249,7 +255,10 @@
     border-color: var(--cui-glass-border-active);
   }
 
-  .icon-btn .material-icons {
-    font-size: 1rem;
+  @media (pointer: coarse) {
+    .icon-btn {
+      min-width: var(--cui-touch-min);
+      min-height: var(--cui-touch-min);
+    }
   }
 </style>

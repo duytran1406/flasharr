@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { ArrowRight, CalendarDays, Pause, Play, Star, TrendingUp } from 'lucide-svelte';
   import { onMount, untrack } from 'svelte';
+  import { prefersReducedMotion } from 'svelte/motion';
   import { SvelteSet } from 'svelte/reactivity';
   import { resolve } from '$app/paths';
   import Carousel3D from '$lib/components/Carousel3D.svelte';
@@ -60,6 +62,7 @@
   let allTrendingItems = $state<TrendingHeroItem[]>([]);
   let heroFilter = $state<HeroFilter>('all');
   let heroIndex = $state(0);
+  let autoplay = $state(true);
   let trendingLoading = $state(true);
   let discoveryUnavailable = $state(false);
   let heroStageW = $state(960);
@@ -437,24 +440,15 @@
 </svelte:head>
 
 <div class="dashboard-page">
-  <!-- COLUMN A (69%) — Open 3D Trending Stage · V5 Tinted Status Strip · Poster Shelf -->
   <div class="column-a">
-    <!-- Row 1: Open 3D Trending Stage (no enclosing gray card box — floats in real 3D depth) -->
     <section class="hero-section" aria-label="Trending movies and series">
-      <div class="hero-ambient-glow" aria-hidden="true"></div>
-
       <div class="hero-header">
         <div class="hero-title-cluster">
-          <span class="hero-flame-dot" aria-hidden="true"></span>
-          <h3>TRENDING</h3>
+          <h2><TrendingUp size={18} aria-hidden="true" /> Trending</h2>
 
           {#if allTrendingItems.length > 0}
             <div class="hero-filter-pills" role="tablist" aria-label="Filter trending media">
-              {#each [
-                { id: 'all', label: 'All' },
-                { id: 'movie', label: 'Movies' },
-                { id: 'tv', label: 'Series' },
-              ] as pill, idx (pill.id)}
+              {#each [{ id: 'all', label: 'All' }, { id: 'movie', label: 'Movies' }, { id: 'tv', label: 'Series' }] as pill, idx (pill.id)}
                 <button
                   type="button"
                   role="tab"
@@ -492,31 +486,46 @@
 
         <div class="hero-right-cluster">
           {#if trendingItems.length > 1}
+            {#if !prefersReducedMotion.current}
+              <button
+                type="button"
+                class="hero-pill"
+                aria-label={autoplay ? 'Pause slideshow' : 'Play slideshow'}
+                onclick={() => (autoplay = !autoplay)}
+              >
+                {#if autoplay}<Pause size={16} aria-hidden="true" />{:else}<Play
+                    size={16}
+                    aria-hidden="true"
+                  />{/if}
+              </button>
+            {/if}
             <span class="hero-slide-counter">
               {String((heroIndex % trendingItems.length) + 1).padStart(2, '0')} / {String(
                 trendingItems.length,
               ).padStart(2, '0')}
             </span>
           {/if}
-          <a href={resolve('/discover')} class="view-all">Explore More →</a>
+          <a href={resolve('/discover')} class="view-all"
+            >Discover <ArrowRight size={16} aria-hidden="true" /></a
+          >
         </div>
       </div>
 
       <div class="carousel-viewport" bind:clientWidth={heroStageW} bind:clientHeight={heroStageH}>
         {#if trendingLoading}
-          <div class="hero-skeleton">
-            <div class="shimmer"></div>
-          </div>
+          <div class="hero-skeleton" role="status">Loading trending titles…</div>
         {:else if trendingItems.length > 0}
           <Carousel3D
             items={trendingItems}
+            {autoplay}
             bind:currentIndex={heroIndex}
             height={heroDims.height}
-            width={heroDims.width}
+            width={Math.min(heroDims.width, heroStageW)}
             space={heroDims.space}
           >
-            {#snippet children(item)}
+            {#snippet children(item, current)}
               <a
+                tabindex={current ? 0 : -1}
                 href={item.media_type === 'tv'
                   ? resolve('/tv/[id]', { id: String(item.id ?? 0) })
                   : resolve('/movie/[id]', { id: String(item.id ?? 0) })}
@@ -529,14 +538,17 @@
                 <div class="banner-overlay">
                   <div class="overlay-main">
                     <div class="title-row">
-                      <h4 class="banner-title">{item.title}</h4>
+                      <h4 class="banner-title" title={item.title}>{item.title}</h4>
                       {#if item.release_date}
                         <span class="banner-year">{item.release_date.substring(0, 4)}</span>
                       {/if}
                     </div>
                     <div class="banner-stats">
                       {#if item.vote_average && item.vote_average > 0}
-                        <span class="stat-rating">★ {item.vote_average.toFixed(1)}</span>
+                        <span class="stat-rating"
+                          ><Star size={16} aria-hidden="true" />
+                          {item.vote_average.toFixed(1)}</span
+                        >
                       {/if}
                       <span class="media-badge" class:is-tv={item.media_type === 'tv'}>
                         {item.media_type === 'tv' ? 'SERIES' : 'MOVIE'}
@@ -555,18 +567,19 @@
         {:else if discoveryUnavailable}
           <div class="hero-empty">
             <strong>Discovery metadata is not configured yet</strong>
-            <a href={resolve('/settings')}>Add a TMDB or TheTVDB key in Settings → General</a>
+            <a href={resolve('/settings')}>Add a TMDB or TheTVDB key in Settings under General</a>
           </div>
         {:else}
           <div class="hero-empty">
             <strong>No trending titles available right now</strong>
-            <a href={resolve('/discover')}>Open Discover →</a>
+            <a href={resolve('/discover')}
+              >Open Discover <ArrowRight size={16} aria-hidden="true" /></a
+            >
           </div>
         {/if}
       </div>
     </section>
 
-    <!-- Row 2: V5 Tinted Glass Status Strip -->
     <DashboardStatusStrip
       {libraryStats}
       {avgCoverage}
@@ -576,7 +589,6 @@
       {doctorReport}
     />
 
-    <!-- Row 3: Recently Added (Fluid height-fitted 2:3 posters, zero vertical scroll) -->
     <section class="library-section">
       <RecentlyAdded
         enabled={sonarrConnected || radarrConnected}
@@ -586,17 +598,17 @@
     </section>
   </div>
 
-  <!-- COLUMN B (31%) — Upcoming Schedule · Netflow Telemetry · Active Queue -->
   <div class="column-b">
-    <!-- Card 1: Upcoming Schedule -->
     <section
       class="drawer-card premium-card schedule-card no-hover-lift"
       aria-label="Upcoming release schedule"
     >
       <div class="card-header-premium">
-        <span class="header-dot schedule-dot" aria-hidden="true"></span>
-        <span class="label-text">UPCOMING SCHEDULE</span>
-        <a href={resolve('/calendar')} class="view-link-premium">Calendar →</a>
+        <CalendarDays size={18} aria-hidden="true" />
+        <h2 class="label-text">Upcoming schedule</h2>
+        <a href={resolve('/calendar')} class="view-link-premium"
+          >Calendar <ArrowRight size={16} aria-hidden="true" /></a
+        >
       </div>
 
       <div class="card-body-premium">
@@ -604,7 +616,6 @@
       </div>
     </section>
 
-    <!-- Card 2: Netflow Telemetry -->
     <NetflowStats
       {speedHistory}
       {sessionPeak}
@@ -615,7 +626,6 @@
         activeDownloads.filter((d) => d.state === 'DOWNLOADING').length}
     />
 
-    <!-- Card 3: Poster-Led Active Queue -->
     <ActiveQueueCard {activeDownloads} resolvePoster={queuePosterFor} />
   </div>
 </div>
@@ -623,303 +633,129 @@
 <style>
   .dashboard-page {
     display: grid;
-    grid-template-columns: minmax(0, 6.9fr) minmax(320px, 3.1fr);
-    height: 100%;
-    max-height: 100%;
-    gap: 0.9rem;
-    padding: 0.75rem 1rem 0.9rem;
-    overflow: hidden;
-    box-sizing: border-box;
-    background:
-      radial-gradient(
-        ellipse 58% 45% at 24% 8%,
-        color-mix(in srgb, var(--cui-primary) 5%, transparent) 0%,
-        transparent 72%
-      ),
-      radial-gradient(
-        ellipse 45% 40% at 88% 92%,
-        color-mix(in srgb, var(--cui-accent) 4%, transparent) 0%,
-        transparent 70%
-      );
-  }
-
-  .column-a {
-    display: grid;
-    grid-template-rows: minmax(228px, 47fr) auto minmax(156px, 37fr);
-    gap: 0.85rem;
-    height: 100%;
+    grid-template-columns: minmax(0, 6.9fr) minmax(340px, 3.1fr);
     min-height: 0;
-    min-width: 0;
-    overflow: hidden;
+    height: 100%;
+    gap: var(--cui-space-md);
+    padding: var(--cui-space-sm) var(--cui-space-md) var(--cui-space-md);
+    overflow: auto;
   }
-
+  .column-a,
   .column-b {
     display: grid;
-    grid-template-rows: minmax(0, 1.08fr) minmax(0, 0.98fr) minmax(0, 0.94fr);
-    gap: 0.85rem;
-    height: 100%;
-    min-height: 0;
+    gap: var(--cui-space-md);
     min-width: 0;
-    overflow: hidden;
   }
-
-  :global(.premium-card) {
-    position: relative;
+  .column-a {
+    grid-template-rows: minmax(268px, 47fr) auto minmax(210px, 37fr);
+  }
+  .column-b {
+    grid-template-rows: minmax(248px, 1.08fr) minmax(212px, 0.98fr) minmax(176px, 0.94fr);
+  }
+  .dashboard-page :global(.premium-card) {
     display: flex;
     flex-direction: column;
     min-height: 0;
-    padding: 0.85rem 1rem;
-    border-radius: var(--cui-radius-card, 12px);
-    background: linear-gradient(
-      160deg,
-      color-mix(in srgb, var(--card-accent, var(--cui-primary)) 5%, var(--cui-surface-3)) 0%,
-      color-mix(in srgb, var(--cui-text-primary) 2%, var(--cui-surface-2)) 52%,
-      var(--cui-glass-heavy) 100%
-    );
-    border: 1px solid color-mix(in srgb, var(--cui-text-primary) 12%, transparent);
-    box-shadow:
-      inset 0 1px 0 color-mix(in srgb, var(--cui-text-primary) 10%, transparent),
-      var(--cui-shadow-glass);
+    min-width: 0;
+    padding: var(--cui-space-sm) var(--cui-space-md);
+    background: var(--cui-surface-1);
+    border-top: 1px solid var(--cui-glass-border);
     overflow: hidden;
-    text-decoration: none;
-    color: inherit;
-    transition:
-      border-color var(--cui-duration-base) var(--cui-ease-standard),
-      box-shadow var(--cui-duration-base) var(--cui-ease-standard);
   }
-
-  :global(.premium-card::before) {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 10%;
-    right: 10%;
-    height: 1px;
-    background: linear-gradient(
-      90deg,
-      transparent 0%,
-      color-mix(in srgb, var(--card-accent, var(--cui-primary)) 48%, transparent) 50%,
-      transparent 100%
-    );
-    pointer-events: none;
-    z-index: 2;
-  }
-
-  :global(.premium-card::after) {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background-image: radial-gradient(
-      circle,
-      var(--card-accent, var(--cui-primary)) 1px,
-      transparent 1px
-    );
-    background-size: 8px 8px;
-    opacity: 0.038;
-    pointer-events: none;
-    z-index: 0;
-    mask-image: radial-gradient(ellipse 85% 85% at 0% 0%, black 0%, transparent 68%);
-    -webkit-mask-image: radial-gradient(ellipse 85% 85% at 0% 0%, black 0%, transparent 68%);
-  }
-
-  :global(.card-header-premium) {
-    position: relative;
-    z-index: 1;
+  .dashboard-page :global(.card-header-premium),
+  .hero-header {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
-    margin-bottom: 0.15rem;
-    flex-shrink: 0;
+    flex-wrap: wrap;
+    gap: var(--cui-space-xs);
+    flex: none;
   }
-
-  :global(.card-header-premium .label-text) {
-    font-family: var(--cui-font-mono);
-    font-size: 0.64rem;
-    font-weight: 800;
-    letter-spacing: 0.15em;
-    text-transform: uppercase;
-    color: var(--cui-text-secondary);
+  .dashboard-page :global(.card-header-premium > svg),
+  .hero-header :global(h2 svg) {
+    color: var(--cui-primary);
   }
-
-  :global(.header-count-pill) {
-    padding: 1px 6px;
-    border-radius: var(--cui-radius-full);
-    background: color-mix(in srgb, var(--card-accent, var(--cui-primary)) 14%, transparent);
-    border: 1px solid color-mix(in srgb, var(--card-accent, var(--cui-primary)) 32%, transparent);
-    color: var(--cui-text-primary);
-    font-family: var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
-    font-size: 0.58rem;
-    font-weight: 800;
-  }
-
-  :global(.view-link-premium) {
-    margin-left: auto;
+  .dashboard-page :global(.card-header-premium .label-text),
+  .hero-header h2 {
     display: inline-flex;
     align-items: center;
-    min-height: 24px;
-    font-family: var(--cui-font-mono);
-    font-size: 0.64rem;
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    color: var(--cui-text-tertiary);
+    gap: var(--cui-space-xs);
+    margin: 0;
+    font: 600 var(--cui-text-base)/1.3 var(--cui-font-heading);
+    color: var(--cui-text-primary);
+  }
+  .dashboard-page :global(.header-count-pill),
+  .hero-slide-counter {
+    font: 500 var(--cui-text-xs) var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+    color: var(--cui-text-secondary);
+  }
+  .dashboard-page :global(.view-link-premium),
+  .view-all {
+    margin-inline-start: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--cui-space-xxs);
+    min-height: 32px;
+    font-size: var(--cui-text-xs);
+    font-weight: 600;
+    color: var(--cui-text-secondary);
     text-decoration: none;
-    white-space: nowrap;
-    transition: color var(--cui-duration-fast) var(--cui-ease-standard);
   }
-
-  @media (hover: hover) {
-    :global(.view-link-premium:hover) {
-      color: var(--cui-primary);
-    }
-  }
-
-  :global(.card-body-premium) {
-    position: relative;
-    z-index: 1;
+  .dashboard-page :global(.card-body-premium) {
     flex: 1;
     min-height: 0;
     display: flex;
     flex-direction: column;
   }
-
   .hero-section {
-    position: relative;
-    min-height: 0;
-    height: 100%;
     display: flex;
     flex-direction: column;
-    gap: 0.35rem;
+    min-height: 0;
+    gap: var(--cui-space-xxs);
     overflow: hidden;
   }
-
-  .hero-ambient-glow {
-    position: absolute;
-    inset: 14% 16% 6%;
-    background: radial-gradient(
-      ellipse at 50% 55%,
-      color-mix(in srgb, var(--cui-primary) 11%, transparent) 0%,
-      color-mix(in srgb, var(--cui-accent) 6%, transparent) 45%,
-      transparent 75%
-    );
-    filter: blur(22px);
-    pointer-events: none;
-    z-index: 0;
-  }
-
   .hero-header {
-    position: relative;
-    z-index: 2;
-    display: flex;
-    align-items: center;
     justify-content: space-between;
-    gap: 0.75rem;
-    padding: 0 0.25rem;
-    flex-shrink: 0;
   }
-
-  .hero-title-cluster {
-    display: flex;
-    align-items: center;
-    gap: 0.55rem;
-    min-width: 0;
-  }
-
-  .hero-flame-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--cui-gold);
-    box-shadow: 0 0 10px color-mix(in srgb, var(--cui-gold) 85%, transparent);
-    flex-shrink: 0;
-  }
-
-  .hero-header h3 {
-    margin: 0;
-    font-family: var(--cui-font-mono);
-    font-size: 0.72rem;
-    font-weight: 900;
-    letter-spacing: 0.16em;
-    color: var(--cui-text-primary);
-  }
-
-  .hero-filter-pills {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    margin-left: 0.35rem;
-    padding: 2px;
-    border-radius: var(--cui-radius-full);
-    background: color-mix(in srgb, var(--cui-surface-2) 85%, transparent);
-    border: 1px solid var(--cui-glass-border);
-  }
-
-  .hero-pill {
-    padding: 2px 9px;
-    border-radius: var(--cui-radius-full);
-    border: none;
-    background: transparent;
-    color: var(--cui-text-tertiary);
-    font-family: var(--cui-font-mono);
-    font-size: 0.58rem;
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    cursor: pointer;
-    transition:
-      background var(--cui-duration-fast) var(--cui-ease-standard),
-      color var(--cui-duration-fast) var(--cui-ease-standard);
-  }
-
-  @media (hover: hover) {
-    .hero-pill:hover {
-      color: var(--cui-text-primary);
-    }
-  }
-
-  .hero-pill.active {
-    background: color-mix(in srgb, var(--cui-primary) 18%, var(--cui-surface-3));
-    color: var(--cui-primary);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cui-primary) 38%, transparent);
-  }
-
+  .hero-title-cluster,
   .hero-right-cluster {
     display: flex;
     align-items: center;
-    gap: 0.75rem;
-    flex-shrink: 0;
+    gap: var(--cui-space-md);
   }
-
-  .hero-slide-counter {
-    font-family: var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
-    font-size: 0.62rem;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    color: var(--cui-text-tertiary);
+  .hero-filter-pills {
+    display: flex;
+    background: var(--cui-surface-2);
+    border-radius: var(--cui-radius-control);
   }
-
-  .hero-header .view-all {
-    display: inline-flex;
-    align-items: center;
-    min-height: 24px;
-    font-family: var(--cui-font-mono);
-    font-size: 0.66rem;
-    font-weight: 700;
-    letter-spacing: 0.04em;
+  .hero-pill {
+    display: inline-grid;
+    place-items: center;
+    min-height: 34px;
+    padding: 0 var(--cui-space-sm);
+    border-radius: var(--cui-radius-sm);
+    border: none;
+    background: transparent;
     color: var(--cui-text-secondary);
-    text-decoration: none;
-    transition: color var(--cui-duration-fast) var(--cui-ease-standard);
+    font: 600 var(--cui-text-xs) var(--cui-font-body);
+    cursor: pointer;
   }
-
+  .hero-pill.active {
+    background: var(--cui-surface-active);
+    color: var(--cui-primary);
+  }
   @media (hover: hover) {
-    .hero-header .view-all:hover {
+    .hero-pill:hover,
+    .view-all:hover,
+    .dashboard-page :global(.view-link-premium:hover) {
       color: var(--cui-primary);
     }
   }
-
+  .dashboard-page :global(:is(button, a):focus-visible) {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: -2px;
+  }
   .carousel-viewport {
-    position: relative;
-    z-index: 1;
     flex: 1;
     min-height: 0;
     display: flex;
@@ -927,39 +763,13 @@
     justify-content: center;
     overflow: hidden;
   }
-
-  .hero-skeleton {
-    width: 100%;
-    height: 100%;
-    background: var(--cui-glass);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-card, 12px);
-    position: relative;
-    overflow: hidden;
-  }
-
-  .hero-skeleton .shimmer {
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(90deg, transparent, var(--cui-surface-hover), transparent);
-    animation: shimmer 1.5s infinite;
-  }
-
-  @keyframes shimmer {
-    0% {
-      transform: translateX(-100%);
-    }
-    100% {
-      transform: translateX(100%);
-    }
-  }
-
+  .hero-skeleton,
   .hero-empty {
     width: 100%;
     height: 100%;
-    border-radius: var(--cui-radius-card, 12px);
-    background: var(--cui-glass);
-    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-surface-1);
+    color: var(--cui-text-secondary);
+    font-size: var(--cui-text-sm);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -980,7 +790,7 @@
     min-height: 28px;
     padding: 2px 6px;
     font-family: var(--cui-font-mono);
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     color: var(--cui-primary);
     text-decoration: none;
@@ -1076,8 +886,10 @@
     color: var(--cui-text-primary);
     line-height: 1.18;
     display: -webkit-box;
-    -webkit-line-clamp: 1;
-    line-clamp: 1;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    min-width: 0;
+    overflow-wrap: anywhere;
     -webkit-box-orient: vertical;
     overflow: hidden;
     text-shadow: 0 2px 10px color-mix(in srgb, var(--cui-surface-0) 90%, transparent);
@@ -1099,9 +911,12 @@
   }
 
   .stat-rating {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--cui-space-xxs);
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: 0.74rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     color: var(--cui-gold);
   }
@@ -1113,7 +928,7 @@
     border: 1px solid color-mix(in srgb, var(--cui-text-primary) 18%, transparent);
     color: var(--cui-text-secondary);
     font-family: var(--cui-font-mono);
-    font-size: 0.56rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     letter-spacing: 0.08em;
   }
@@ -1185,81 +1000,59 @@
     overflow: hidden;
   }
 
-  .schedule-card {
-    --card-accent: var(--cui-secondary);
-  }
-
-  .header-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--cui-text-tertiary);
-    flex-shrink: 0;
-  }
-
-  .schedule-dot {
-    background: var(--cui-secondary);
-    box-shadow: 0 0 8px color-mix(in srgb, var(--cui-secondary) 75%, transparent);
-  }
-
-  @media (min-width: 1025px) and (max-height: 650px) {
-    .dashboard-page {
-      gap: 0.55rem;
-      padding: 0.45rem 0.75rem 0.55rem;
-    }
-
-    .column-a {
-      grid-template-rows: minmax(168px, 44fr) auto minmax(128px, 36fr);
-      gap: 0.55rem;
-    }
-
-    .column-b {
-      gap: 0.55rem;
-    }
-
-    :global(.premium-card) {
-      padding: 0.55rem 0.75rem;
+  @media (pointer: coarse), (max-width: 768px) {
+    .hero-pill,
+    .view-all,
+    .dashboard-page :global(.view-link-premium) {
+      min-height: var(--cui-touch-min);
     }
   }
-
   @media (max-width: 1024px) {
     .dashboard-page {
-      grid-template-columns: 1fr;
-      grid-template-rows: auto auto;
-      flex-shrink: 0;
+      grid-template-columns: minmax(0, 1fr);
+      flex: none;
       height: auto;
-      min-height: min-content;
-      max-height: none;
       overflow: visible;
-      padding: 0.75rem;
+      padding: var(--cui-space-sm);
     }
-
     .column-a {
-      grid-template-rows: 276px auto auto;
-      height: auto;
-      min-height: auto;
-      overflow: visible;
+      grid-template-rows: 292px auto auto;
     }
-
     .column-b {
-      grid-template-rows: auto minmax(220px, auto) auto;
-      height: auto;
-      min-height: auto;
-      overflow: visible;
+      grid-template-rows: minmax(248px, auto) minmax(220px, auto) auto;
+    }
+    .dashboard-page :global(.premium-card) {
+      padding-inline: var(--cui-space-sm);
     }
   }
-
-  @media (max-width: 767px) {
+  @media (max-width: 540px) {
     .column-a {
-      grid-template-rows: 236px auto auto;
+      grid-template-rows: 324px auto auto;
     }
-
-    .hero-filter-pills {
-      display: none;
+    .hero-title-cluster {
+      flex-wrap: wrap;
+      gap: var(--cui-space-xs);
     }
-
+    .hero-right-cluster {
+      width: 100%;
+    }
+    .hero-header {
+      gap: 0;
+    }
+    .hero-pill {
+      padding-inline: var(--cui-space-xs);
+      min-width: var(--cui-touch-min);
+    }
     .banner-title {
-      font-size: 1rem;
+      font-size: var(--cui-text-base);
+    }
+    .banner-overlay {
+      padding: var(--cui-space-sm);
+    }
+  }
+  @media (max-width: 340px) {
+    .column-a {
+      grid-template-rows: 356px auto auto;
     }
   }
 </style>

@@ -1,5 +1,7 @@
 <script lang="ts" generics="T">
-  import { onMount, type Snippet } from 'svelte';
+  import { ChevronLeft, ChevronRight } from 'lucide-svelte';
+  import { tick, type Snippet } from 'svelte';
+  import { prefersReducedMotion } from 'svelte/motion';
 
   interface Props {
     items: T[];
@@ -12,7 +14,7 @@
     autoplay?: boolean;
     autoplayTimeout?: number;
     currentIndex?: number;
-    children: Snippet<[T]>;
+    children: Snippet<[T, boolean]>;
   }
 
   let {
@@ -34,8 +36,6 @@
   const DRAG_INTENT_MIN = 8; // px before a drag is considered intentional
   const HORIZONTAL_BIAS = 1.25; // dx must beat dy by this factor to be horizontal
 
-  let reducedMotion = $state(false);
-
   // ── 3D layout tuning ───────────────────────────────────────────────────
   const ROTATE_STEP = 32; // deg of rotateY per step away from centre (capped at 46)
   const DEPTH_STEP = 220; // px of translateZ per step away from centre
@@ -43,8 +43,8 @@
   const MIN_OPACITY = 0.42;
   const RENDER_BUFFER = 1; // extra items kept rendered beyond the visible window
 
-  let interactionPaused = $state(false);
-  let autoplayTimer: ReturnType<typeof setInterval> | null = null;
+  let hovered = $state(false);
+  let focused = $state(false);
 
   let totalItems = $derived(items.length);
 
@@ -58,36 +58,23 @@
   let startX = 0;
   let startY = 0;
   let activePointerId: number | null = null;
-  let pointerActive = false;
+  let pointerActive = $state(false);
   let suppressNextClick = false;
 
   // ── Autoplay ───────────────────────────────────────────────────────────
-  function stopAutoplay() {
-    if (autoplayTimer) {
-      clearInterval(autoplayTimer);
-      autoplayTimer = null;
-    }
-  }
-
-  function startAutoplay() {
-    stopAutoplay();
-    if (!autoplay || reducedMotion || totalItems <= 1) return;
-    autoplayTimer = setInterval(next, autoplayTimeout);
-  }
-
-  function resumeAutoplay() {
-    if (!interactionPaused) startAutoplay();
-  }
-
-  function pauseInteraction() {
-    interactionPaused = true;
-    stopAutoplay();
-  }
-
-  function resumeInteraction() {
-    interactionPaused = false;
-    resumeAutoplay();
-  }
+  $effect(() => {
+    if (
+      !autoplay ||
+      prefersReducedMotion.current ||
+      totalItems <= 1 ||
+      hovered ||
+      focused ||
+      pointerActive
+    )
+      return;
+    const timer = setInterval(next, autoplayTimeout);
+    return () => clearInterval(timer);
+  });
 
   // ── Navigation ─────────────────────────────────────────────────────────
   function normalizeIndex(index: number): number {
@@ -110,16 +97,6 @@
   function swipe(delta: number) {
     if (delta > 0) next();
     else prev();
-  }
-
-  function handleArrowKeys(e: KeyboardEvent) {
-    if (e.key === 'ArrowRight') {
-      e.preventDefault();
-      next();
-    } else if (e.key === 'ArrowLeft') {
-      e.preventDefault();
-      prev();
-    }
   }
 
   /** Signed distance from the current item, taking the short way round when looping. */
@@ -154,22 +131,21 @@
   function endPointer() {
     activePointerId = null;
     pointerActive = false;
-    resumeInteraction();
   }
 
   function handlePointerDown(e: PointerEvent) {
-    if (!e.isPrimary || e.button !== 0) return;
+    if (!e.isPrimary || e.button !== 0 || (e.target as Element).closest('button')) return;
     activePointerId = e.pointerId;
     startX = e.clientX;
     startY = e.clientY;
     pointerActive = true;
-    pauseInteraction();
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    suppressNextClick = false;
   }
 
   function handlePointerMove(e: PointerEvent) {
     if (!pointerActive || e.pointerId !== activePointerId) return;
     if (!isHorizontalDrag(e.clientX, e.clientY)) return;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     e.preventDefault();
   }
 
@@ -192,26 +168,9 @@
     if (e.pointerId === activePointerId) endPointer();
   }
 
-  function handleMouseEnter() {
-    pauseInteraction();
-  }
-
-  function handleMouseLeave() {
-    endPointer();
-    resumeInteraction();
-  }
-
-  function handleFocusIn() {
-    pauseInteraction();
-  }
-
-  function handleFocusOut() {
-    resumeInteraction();
-  }
-
   // ── Item interaction ────────────────────────────────────────────────────
   function handleItemClick(index: number, e: MouseEvent) {
-    if (suppressNextClick) {
+    if (suppressNextClick && e.detail > 0) {
       e.preventDefault();
       e.stopPropagation();
       suppressNextClick = false;
@@ -225,31 +184,30 @@
     }
   }
 
-  function handleItemKeydown(index: number, e: KeyboardEvent) {
-    if (e.key === 'Enter' || e.key === ' ') {
+  async function handleItemKeydown(e: KeyboardEvent) {
+    const item = e.currentTarget as HTMLElement;
+    if (e.key === ' ' && e.target instanceof HTMLAnchorElement) {
       e.preventDefault();
-      if (index !== currentIndex) {
-        goTo(index);
-        return;
-      }
-      // Centered item: activate its link / button
-      (e.currentTarget as HTMLElement)
-        .querySelector<HTMLElement>('a[href],button:not([disabled])')
-        ?.click();
-    } else {
-      handleArrowKeys(e);
+      e.target.click();
+      return;
     }
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    goTo(currentIndex + (e.key === 'ArrowRight' ? 1 : -1));
+    await tick();
+    item.parentElement
+      ?.querySelector<HTMLElement>('.current :is(a[href],button:not([disabled]))')
+      ?.focus({ preventScroll: true });
   }
 
   function handleControlClick(direction: 'prev' | 'next') {
     if (direction === 'prev') prev();
     else next();
-    resumeInteraction();
   }
 
   // ── Per-item styling ────────────────────────────────────────────────────
   function transitionValue(): string {
-    return reducedMotion
+    return prefersReducedMotion.current
       ? 'opacity 0.18s ease'
       : 'transform 0.42s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease, filter 0.24s ease';
   }
@@ -263,7 +221,7 @@
   }
 
   function rotationFor(diff: number): number {
-    if (reducedMotion) return 0;
+    if (prefersReducedMotion.current) return 0;
     if (diff > 0) return -Math.min(Math.abs(diff) * ROTATE_STEP, 46);
     if (diff < 0) return Math.min(Math.abs(diff) * ROTATE_STEP, 46);
     return 0;
@@ -355,21 +313,6 @@
   function controlsClass(): string {
     return totalItems > 1 ? '' : 'hidden';
   }
-
-  onMount(() => {
-    const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const updateMotion = () => {
-      reducedMotion = motionQuery.matches;
-      resumeAutoplay();
-    };
-    updateMotion();
-    motionQuery.addEventListener('change', updateMotion);
-    startAutoplay();
-    return () => {
-      motionQuery.removeEventListener('change', updateMotion);
-      stopAutoplay();
-    };
-  });
 </script>
 
 <section
@@ -380,11 +323,12 @@
   onpointermove={handlePointerMove}
   onpointerup={handlePointerUp}
   onpointercancel={handlePointerCancel}
+  onpointerleave={handlePointerCancel}
   onlostpointercapture={handleLostPointerCapture}
-  onmouseleave={handleMouseLeave}
-  onmouseenter={handleMouseEnter}
-  onfocusin={handleFocusIn}
-  onfocusout={handleFocusOut}
+  onmouseleave={() => (hovered = false)}
+  onmouseenter={() => (hovered = true)}
+  onfocusin={() => (focused = true)}
+  onfocusout={() => (focused = false)}
 >
   <div class="carousel-3d-stage">
     <div class="carousel-3d-slider" style="width: {width}px; height: {height}px;">
@@ -399,10 +343,10 @@
           aria-hidden={!isWithinRenderWindow(i)}
           inert={!isWithinRenderWindow(i) || undefined}
           onclick={(e) => handleItemClick(i, e)}
-          onkeydown={(e) => handleItemKeydown(i, e)}
+          onkeydown={handleItemKeydown}
         >
           <div class={wrapperClass(i)}>
-            {@render children(item)}
+            {@render children(item, i === currentIndex)}
           </div>
         </div>
       {/each}
@@ -416,7 +360,7 @@
       aria-label={controlLabel('prev')}
       onclick={() => handleControlClick('prev')}
     >
-      <span class="material-icons">chevron_left</span>
+      <ChevronLeft size={20} aria-hidden="true" />
     </button>
     <button
       type="button"
@@ -424,7 +368,7 @@
       aria-label={controlLabel('next')}
       onclick={() => handleControlClick('next')}
     >
-      <span class="material-icons">chevron_right</span>
+      <ChevronRight size={20} aria-hidden="true" />
     </button>
   </div>
 </section>
@@ -441,7 +385,7 @@
     justify-content: center;
     user-select: none;
     cursor: grab;
-    touch-action: pan-y;
+    touch-action: pan-y pinch-zoom;
     contain: layout paint style;
   }
 
@@ -545,25 +489,23 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    box-shadow: 0 8px 20px color-mix(in srgb, var(--cui-surface-0) 75%, transparent);
-    transition:
-      transform var(--cui-duration-fast) var(--cui-ease-standard),
-      background var(--cui-duration-fast) var(--cui-ease-standard),
-      border-color var(--cui-duration-fast) var(--cui-ease-standard),
-      box-shadow var(--cui-duration-fast) var(--cui-ease-standard);
-    backdrop-filter: blur(12px);
   }
-
-  .ctrl-btn:hover {
-    background: color-mix(in srgb, var(--cui-primary) 16%, transparent);
-    color: var(--cui-text-primary);
-    box-shadow: var(--cui-glow-primary);
-    border-color: var(--cui-glass-border-active);
-    transform: translateY(-1px);
+  @media (hover: hover) {
+    .ctrl-btn:hover {
+      background: var(--cui-surface-2);
+      color: var(--cui-primary);
+      border-color: var(--cui-glass-border-active);
+    }
   }
-
-  .ctrl-btn .material-icons {
-    font-size: 20px;
+  @media (pointer: coarse), (max-width: 768px) {
+    .ctrl-btn {
+      width: var(--cui-touch-min);
+      height: var(--cui-touch-min);
+    }
+    .carousel-3d-controls {
+      inset-inline: var(--cui-space-xs);
+      top: 33%;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

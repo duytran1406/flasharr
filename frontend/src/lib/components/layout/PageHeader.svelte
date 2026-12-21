@@ -2,21 +2,21 @@
 <!--
   PageHeader — the single type-safe slot for the shell header.
   Replaces six routes writing innerHTML into #header-dynamic-content.
-  Flasharr language: glass chrome, cyan glow on the active element, mono labels.
 -->
 <script lang="ts">
   import { tick } from 'svelte';
+  import { ArrowLeft } from 'lucide-svelte';
+  import ShellIcon from './ShellIcon.svelte';
+  import type { SettingsTabId } from '$lib/components/settings/settingsTabs';
   import { resolve } from '$app/paths';
   import { pageHeader } from '$lib/stores/pageHeader.svelte';
 
   let toggleWrap: HTMLElement | undefined = $state();
   let thumbLeft = $state(4);
-  let thumbRight = $state(4);
+  let thumbWidth = $state(0);
   let thumbReady = $state(false);
-  let thumbDuration = $state('0s, 0s');
   let fadeStart = $state(false);
   let fadeEnd = $state(false);
-  let lastIndex = -1;
 
   function updateScrollFade() {
     if (!toggleWrap) {
@@ -29,7 +29,7 @@
     fadeEnd = maxScroll - toggleWrap.scrollLeft > 4;
   }
 
-  function syncThumb(index: number, revealActive = false) {
+  function syncThumb(index: number) {
     if (!toggleWrap || index < 0) {
       thumbReady = false;
       updateScrollFade();
@@ -41,12 +41,9 @@
       updateScrollFade();
       return;
     }
-    if (revealActive) {
-      btn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    }
-    const totalW = Math.max(toggleWrap.scrollWidth, toggleWrap.clientWidth);
+    btn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     thumbLeft = btn.offsetLeft;
-    thumbRight = Math.max(4, totalW - btn.offsetLeft - btn.offsetWidth);
+    thumbWidth = btn.offsetWidth;
     thumbReady = btn.offsetWidth > 0;
     updateScrollFade();
   }
@@ -54,38 +51,24 @@
   $effect(() => {
     const header = $pageHeader;
     if (header?.kind !== 'tabs') {
-      lastIndex = -1;
       thumbReady = false;
       fadeStart = false;
       fadeEnd = false;
       return;
     }
     const index = header.tabs.findIndex((tab) => tab.id === header.active);
-    const first = lastIndex < 0;
-    const forward = index >= lastIndex;
-    lastIndex = index;
-    thumbDuration = first ? '0s, 0s' : forward ? '0.48s, 0.3s' : '0.3s, 0.48s';
-
-    tick().then(() => syncThumb(index, true));
+    tick().then(() => syncThumb(index));
 
     if (!toggleWrap || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => {
-      thumbDuration = '0s, 0s';
-      syncThumb(index, true);
-    });
+    const ro = new ResizeObserver(() => syncThumb(index));
     ro.observe(toggleWrap);
+    for (const button of toggleWrap.querySelectorAll('.page-header-tab')) ro.observe(button);
     return () => ro.disconnect();
   });
 
-  function select(
-    id: (
-      typeof $pageHeader extends { kind: 'tabs'; tabs: readonly (infer T)[] } ? T : never
-    ) extends { id: infer I }
-      ? I
-      : never,
-  ) {
+  function select(id: SettingsTabId) {
     const header = $pageHeader;
-    if (header?.kind === 'tabs') header.onSelect(id as never);
+    if (header?.kind === 'tabs') header.onSelect(id);
   }
 </script>
 
@@ -95,15 +78,13 @@
       <div class="title-group">
         {#if $pageHeader.backHref}
           <a href={resolve($pageHeader.backHref as '/')} class="back-link" aria-label="Go back">
-            <span class="material-icons" aria-hidden="true">arrow_back</span>
+            <ArrowLeft size={20} aria-hidden="true" />
           </a>
         {/if}
-        <span
-          class="material-icons title-icon"
-          style:color={$pageHeader.accent ?? 'var(--cui-primary)'}
-          aria-hidden="true">{$pageHeader.icon}</span
-        >
-        <h1 class="title">{$pageHeader.title}</h1>
+        <span class="title-icon" style:color={$pageHeader.accent ?? 'var(--cui-primary)'}>
+          <ShellIcon name={$pageHeader.icon} />
+        </span>
+        <h1 class="title" title={$pageHeader.title}>{$pageHeader.title}</h1>
       </div>
     {:else}
       <div
@@ -120,9 +101,8 @@
           class="u416-th"
           class:is-ready={thumbReady}
           aria-hidden="true"
-          style:left={`${thumbLeft}px`}
-          style:right={`${thumbRight}px`}
-          style:transition-duration={thumbDuration}
+          style:transform={`translateX(${thumbLeft}px)`}
+          style:width={`${thumbWidth}px`}
         ></span>
         {#each $pageHeader.tabs as tab (tab.id)}
           <button
@@ -152,14 +132,15 @@
               if (target) {
                 select(target.id);
                 tick().then(() => {
-                  const nextBtn = toggleWrap?.querySelectorAll<HTMLElement>('.page-header-tab')[next];
+                  const nextBtn =
+                    toggleWrap?.querySelectorAll<HTMLElement>('.page-header-tab')[next];
                   nextBtn?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
                   nextBtn?.focus();
                 });
               }
             }}
           >
-            <span class="material-icons" aria-hidden="true">{tab.icon}</span>{tab.label}
+            <ShellIcon name={tab.icon} size={16} />{tab.label}
           </button>
         {/each}
       </div>
@@ -183,7 +164,7 @@
   }
 
   .title-icon {
-    font-size: var(--cui-text-2xl);
+    display: flex;
     flex: none;
   }
 
@@ -193,10 +174,9 @@
     overflow: hidden;
     text-overflow: ellipsis;
     font-family: var(--cui-font-heading);
-    font-size: var(--cui-text-sm);
-    font-weight: 800;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
+    font-size: var(--cui-text-xl);
+    font-weight: 600;
+    letter-spacing: -0.02em;
     color: var(--cui-text-primary);
     white-space: nowrap;
   }
@@ -205,15 +185,12 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 28px;
-    min-height: 28px;
-    color: var(--cui-text-tertiary);
+    width: var(--cui-touch-min);
+    height: var(--cui-touch-min);
+    border-radius: var(--cui-radius-control);
+    color: var(--cui-text-secondary);
     text-decoration: none;
     flex-shrink: 0;
-  }
-
-  .back-link:hover {
-    color: var(--cui-primary);
   }
 
   .media-toggle {
@@ -221,14 +198,14 @@
     display: inline-flex;
     flex-wrap: nowrap;
     align-items: center;
-    height: 38px;
+    min-height: var(--cui-touch-min);
     gap: 2px;
     padding: 4px;
     max-width: 100%;
     overflow-x: auto;
     scrollbar-width: none;
     scroll-padding-inline: 28px;
-    background: var(--cui-input-bg);
+    background: var(--cui-surface-2);
     border: 1px solid var(--cui-glass-border);
     border-radius: var(--cui-radius-control, 8px);
   }
@@ -273,18 +250,12 @@
 
   .u416-th {
     position: absolute;
-    top: 4px;
-    bottom: 4px;
-    border-radius: var(--cui-radius-sm, 6px);
-    background: color-mix(in srgb, var(--cui-primary) 16%, var(--cui-surface-2));
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 42%, transparent);
-    box-shadow:
-      0 0 12px color-mix(in srgb, var(--cui-primary) 18%, transparent),
-      inset 0 1px 0 color-mix(in srgb, var(--cui-primary) 15%, transparent);
+    inset: 4px auto 4px 0;
+    border-radius: var(--cui-radius-sm);
+    background: var(--cui-surface-active);
+    border: 1px solid var(--cui-glass-border-active);
     opacity: 0;
     pointer-events: none;
-    transition-property: left, right;
-    transition-timing-function: cubic-bezier(0.25, 1, 0.5, 1);
   }
 
   .u416-th.is-ready {
@@ -293,54 +264,47 @@
 
   .page-header-tab {
     position: relative;
-    z-index: 1;
     display: inline-flex;
     flex-shrink: 0;
     align-items: center;
-    gap: 0.35rem;
-    height: 30px;
-    min-height: 30px;
-    padding: 0 0.78rem;
-    border: 1px solid transparent;
-    border-radius: var(--cui-radius-sm, 6px);
-    background: transparent;
-    color: var(--cui-text-tertiary);
-    font-family: var(--cui-font-mono);
-    font-size: 0.72rem;
-    font-weight: 800;
-    letter-spacing: 0.07em;
-    text-transform: uppercase;
+    gap: var(--cui-space-xs);
+    min-height: 36px;
+    padding-inline: var(--cui-space-sm);
+    border-radius: var(--cui-radius-sm);
+    color: var(--cui-text-secondary);
+    font: 600 var(--cui-text-sm)/1.3 var(--cui-font-body);
     white-space: nowrap;
     cursor: pointer;
     transition: color var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
-  .page-header-tab .material-icons {
-    font-size: 0.96rem;
-  }
-
-  .page-header-tab:hover:not(.active) {
-    color: var(--cui-text-secondary);
-  }
-
   .page-header-tab.active {
     color: var(--cui-primary);
-    text-shadow: 0 0 8px color-mix(in srgb, var(--cui-primary) 50%, transparent);
   }
 
   .media-toggle:not(.thumb-ready) .page-header-tab.active {
-    background: color-mix(in srgb, var(--cui-primary) 16%, var(--cui-surface-2));
-    border-color: color-mix(in srgb, var(--cui-primary) 42%, transparent);
+    background: var(--cui-surface-active);
   }
 
   .page-header-tab:focus-visible {
-    outline: 2px solid var(--cui-primary);
-    outline-offset: 2px;
+    outline-offset: -2px;
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .u416-th {
-      transition-duration: 0.01ms !important;
+  @media (hover: hover) {
+    .page-header-tab:hover:not(.active),
+    .back-link:hover {
+      background: var(--cui-surface-hover);
+      color: var(--cui-text-primary);
+    }
+
+    .media-toggle:not(:has(:focus-visible)) .u416-th.is-ready {
+      transition: transform var(--cui-duration-fast) var(--cui-ease-out);
+    }
+  }
+
+  @media (pointer: coarse) {
+    .page-header-tab {
+      min-height: var(--cui-touch-min);
     }
   }
 </style>

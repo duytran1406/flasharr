@@ -1,5 +1,21 @@
 <!-- Lucian UX/UI Prompt #083 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#083 -->
 <script lang="ts">
+  import {
+    ChevronDown,
+    ChevronLeft,
+    ChevronRight,
+    CloudDownload,
+    ExternalLink,
+    Gauge,
+    HardDrive,
+    Inbox,
+    Info,
+    Link,
+    Pause,
+    Play,
+    RefreshCw,
+    Trash2,
+  } from 'lucide-svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { Badge } from '@media-set/core-ui';
   import { formatBytes, type DownloadTask, type StatusCounts } from '$lib/stores/downloads.svelte';
@@ -191,7 +207,7 @@
       onclick={(e) => {
         e.stopPropagation();
         onAction('pause', task.id);
-      }}><span class="material-icons" aria-hidden="true">pause</span>Pause</button
+      }}><Pause size={16} aria-hidden="true" />Pause</button
     >
   {:else if task.state === 'PAUSED'}
     <button
@@ -199,7 +215,7 @@
       onclick={(e) => {
         e.stopPropagation();
         onAction('resume', task.id);
-      }}><span class="material-icons" aria-hidden="true">play_arrow</span>Resume</button
+      }}><Play size={16} aria-hidden="true" />Resume</button
     >
   {:else if task.state === 'FAILED'}
     <button
@@ -207,7 +223,7 @@
       onclick={(e) => {
         e.stopPropagation();
         onAction('retry', task.id);
-      }}><span class="material-icons" aria-hidden="true">refresh</span>Retry</button
+      }}><RefreshCw size={16} aria-hidden="true" />Retry</button
     >
   {:else if task.state === 'QUEUED' || task.state === 'WAITING'}
     <button
@@ -215,7 +231,7 @@
       onclick={(e) => {
         e.stopPropagation();
         onAction('resume', task.id);
-      }}><span class="material-icons" aria-hidden="true">play_arrow</span>Start</button
+      }}><Play size={16} aria-hidden="true" />Start</button
     >
   {/if}
 {/snippet}
@@ -228,7 +244,7 @@
       onclick={(e) => {
         e.stopPropagation();
         onAction('redownload', task.id);
-      }}><span class="material-icons" aria-hidden="true">cloud_download</span>Re-download</button
+      }}><CloudDownload size={16} aria-hidden="true" />Re-download</button
     >
   {/if}
 {/snippet}
@@ -290,13 +306,11 @@
     </div>
     <div class="card-meta-mobile">
       <div class="meta-item">
-        <span class="material-icons" aria-hidden="true">storage</span><span
-          >{formatBytes(subItem.size)}</span
-        >
+        <HardDrive size={16} aria-hidden="true" /><span>{formatBytes(subItem.size)}</span>
       </div>
       <div class="meta-item">
-        <span class="material-icons" aria-hidden="true">speed</span><span
-          style="color:{stateColor};">{active ? `${formatBytes(task.speed || 0)}/s` : '-'}</span
+        <Gauge size={16} aria-hidden="true" /><span style="color:{stateColor};"
+          >{active ? `${formatBytes(task.speed || 0)}/s` : '-'}</span
         >
       </div>
       <div class="meta-item"><span>{Math.round(task.progress)}%</span></div>
@@ -315,7 +329,7 @@
           onclick={(e) => {
             e.stopPropagation();
             onOpenInfo(task);
-          }}><span class="material-icons" aria-hidden="true">open_in_new</span>Info</button
+          }}><ExternalLink size={16} aria-hidden="true" />Info</button
         >
       {:else}
         <button
@@ -324,7 +338,7 @@
           onclick={(e) => {
             e.stopPropagation();
             onCopySafeSource(task);
-          }}><span class="material-icons" aria-hidden="true">link</span>Copy Link</button
+          }}><Link size={16} aria-hidden="true" />Copy Link</button
         >
       {/if}
       <button
@@ -333,7 +347,7 @@
         onclick={(e) => {
           e.stopPropagation();
           onShowTaskDetails(task);
-        }}><span class="material-icons" aria-hidden="true">info_outline</span>Details</button
+        }}><Info size={16} aria-hidden="true" />Details</button
       >
       <button
         type="button"
@@ -341,18 +355,19 @@
         onclick={(e) => {
           e.stopPropagation();
           onShowDeleteConfirm(task);
-        }}><span class="material-icons" aria-hidden="true">delete_outline</span>Delete</button
+        }}><Trash2 size={16} aria-hidden="true" />Delete</button
       >
     </div>
   </div>
 {/snippet}
 
 <div class="mobile-cards">
-  <div class="mobile-status-chips">
+  <div class="mobile-status-chips" role="group" aria-label="Filter downloads by status">
     {#each STATUS_CHIPS as chip (chip.key)}
       <button
         class="mobile-status-chip"
         class:active={statusFilter === chip.key}
+        aria-pressed={statusFilter === chip.key}
         onclick={() => onStatusFilter(chip.key)}
         >{chip.label} <span class="chip-count">({chip.count(filterCounts)})</span></button
       >
@@ -386,8 +401,11 @@
           onlostpointercapture={onCancelLongPress}
         >
           <div class="batch-header-top">
-            <span class="material-icons expand-icon" aria-hidden="true"
-              >{expanded ? 'expand_more' : 'chevron_right'}</span
+            <span class="expand-icon"
+              >{#if expanded}<ChevronDown size={16} aria-hidden="true" />{:else}<ChevronRight
+                  size={16}
+                  aria-hidden="true"
+                />{/if}</span
             >
             <span class="mobile-kind-tag mobile-kind-tag--{group.hierarchyKind || 'general'}">
               {kindTag(group.hierarchyKind)}
@@ -453,9 +471,12 @@
                     onpointercancel={onCancelLongPress}
                     onlostpointercapture={onCancelLongPress}
                   >
-                    <span class="material-icons mobile-season-chevron" aria-hidden="true">
-                      {seasonOpen ? 'expand_more' : 'chevron_right'}
-                    </span>
+                    <span class="mobile-season-chevron"
+                      >{#if seasonOpen}<ChevronDown
+                          size={16}
+                          aria-hidden="true"
+                        />{:else}<ChevronRight size={16} aria-hidden="true" />{/if}</span
+                    >
                     <strong class="mobile-season-title">{season.label}</strong>
                     <span class="mobile-season-count">
                       ({season.episodes.length}
@@ -504,8 +525,7 @@
 
   {#if displayRows.length === 0}
     <div class="empty-state-inline" style="padding:2rem;text-align:center;">
-      <span class="material-icons" style="font-size:36px;opacity:.3;" aria-hidden="true">inbox</span
-      >
+      <Inbox size={28} aria-hidden="true" />
       <p style="margin-top:.5rem;color:var(--cui-text-tertiary);font-size:.8rem;">
         {#if statusFilter !== 'ALL'}
           No {statusFilter.toLowerCase()} downloads. Show all to continue.
@@ -545,25 +565,23 @@
           class="mobile-bar-btn btn-success"
           aria-label="Resume all downloads"
           title="Resume"
-          onclick={onResumeAll}
-          ><span class="material-icons" aria-hidden="true">play_arrow</span></button
+          onclick={onResumeAll}><Play size={16} aria-hidden="true" /></button
         >
         <button
           type="button"
           class="mobile-bar-btn btn-danger"
           aria-label="Pause all downloads"
           title="Pause"
-          onclick={onPauseAll}><span class="material-icons" aria-hidden="true">pause</span></button
+          onclick={onPauseAll}><Pause size={16} aria-hidden="true" /></button
         >
         <button
           type="button"
           class="mobile-bar-btn"
           aria-label="Refresh downloads"
           title="Refresh"
-          onclick={onRefresh}><span class="material-icons" aria-hidden="true">refresh</span></button
+          onclick={onRefresh}><RefreshCw size={16} aria-hidden="true" /></button
         >
       </div>
-      <div class="mobile-bar-divider"></div>
       <div class="mobile-bar-pagination">
         <button
           type="button"
@@ -571,7 +589,7 @@
           aria-label="Previous page"
           disabled={currentPage <= 1}
           onclick={() => onPage(currentPage - 1)}
-          ><span class="material-icons" aria-hidden="true">chevron_left</span></button
+          ><ChevronLeft size={16} aria-hidden="true" /></button
         >
         <span class="mobile-bar-page-info">{currentPage} / {totalPages}</span>
         <button
@@ -580,7 +598,7 @@
           aria-label="Next page"
           disabled={currentPage >= totalPages}
           onclick={() => onPage(currentPage + 1)}
-          ><span class="material-icons" aria-hidden="true">chevron_right</span></button
+          ><ChevronRight size={16} aria-hidden="true" /></button
         >
       </div>
     </div>
@@ -596,7 +614,7 @@
     align-items: center;
     gap: 5px;
     padding: 2px 7px;
-    font-size: 0.55rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     color: var(--badge-accent, var(--cui-primary));
     background: color-mix(in srgb, var(--badge-accent, var(--cui-primary)) 12%, transparent);
@@ -625,7 +643,7 @@
     border-radius: var(--cui-radius-full);
     background: color-mix(in srgb, var(--cui-primary) 8%, transparent);
     color: var(--cui-secondary);
-    font-size: 0.55rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     letter-spacing: 0.07em;
     text-transform: uppercase;
@@ -710,22 +728,20 @@
   .mobile-subline {
     margin: -0.25rem 0 0.55rem;
     color: var(--cui-text-tertiary);
-    font-size: 0.66rem;
+    font-size: var(--cui-text-xs);
     line-height: 1.4;
   }
   @media (max-width: 767px), (pointer: coarse) and (max-height: 500px) {
     .mobile-cards {
       display: flex;
       flex-direction: column;
-      gap: 0.85rem;
+      gap: var(--cui-space-xs);
       padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
     }
     .download-card-mobile {
-      background: var(--cui-glass);
-      border: 1px solid var(--cui-glass-border);
-      border-radius: var(--cui-radius-md);
+      background: var(--cui-surface-1);
+      border-top: 1px solid var(--cui-glass-border);
       padding: 1rem;
-      box-shadow: var(--cui-shadow-glass);
     }
     .download-card-mobile:focus-visible {
       outline: 2px solid var(--cui-primary);
@@ -739,7 +755,7 @@
       margin-bottom: 0.75rem;
     }
     .card-name {
-      font-size: 0.8rem;
+      font-size: var(--cui-text-sm);
       font-weight: 600;
       color: var(--cui-text-primary);
       overflow: hidden;
@@ -757,7 +773,7 @@
     }
     .card-raw-sublabel {
       font-family: var(--cui-font-mono);
-      font-size: 0.62rem;
+      font-size: var(--cui-text-xs);
       color: var(--cui-text-tertiary);
       overflow: hidden;
       text-overflow: ellipsis;
@@ -768,7 +784,7 @@
       padding: 2px 5px;
       border-radius: 4px;
       font-family: var(--cui-font-mono);
-      font-size: 0.5rem;
+      font-size: var(--cui-text-xs);
       font-weight: 800;
       letter-spacing: 0.06em;
       border: 1px solid var(--cui-glass-border);
@@ -816,7 +832,7 @@
     }
     .mobile-season-title {
       font-family: var(--cui-font-mono);
-      font-size: 0.68rem;
+      font-size: var(--cui-text-xs);
       font-weight: 800;
       text-transform: uppercase;
       letter-spacing: 0.06em;
@@ -824,7 +840,7 @@
     .mobile-season-count {
       font-family: var(--cui-font-mono);
       font-variant-numeric: tabular-nums;
-      font-size: 0.62rem;
+      font-size: var(--cui-text-xs);
       color: var(--cui-text-tertiary);
     }
     .mobile-season-episodes .download-card-mobile.tier-3-mobile {
@@ -844,7 +860,7 @@
       gap: 0.45rem 0.9rem;
       font-family: var(--cui-font-mono);
       font-variant-numeric: tabular-nums;
-      font-size: 0.7rem;
+      font-size: var(--cui-text-xs);
       color: var(--cui-text-tertiary);
     }
     .meta-item {
@@ -853,12 +869,10 @@
       gap: 0.25rem;
       min-width: 0;
     }
-    .meta-item .material-icons {
-      font-size: 14px;
-    }
+
     .card-error-mobile {
       margin-top: 0.5rem;
-      font-size: 0.65rem;
+      font-size: var(--cui-text-xs);
       color: var(--cui-danger);
       padding: 0.5rem;
       background: color-mix(in srgb, var(--cui-danger) 10%, transparent);
@@ -882,11 +896,11 @@
       padding: 0.35rem 0.85rem;
       background: var(--cui-surface-hover);
       border: 1px solid var(--cui-glass-border);
-      border-radius: var(--cui-radius-full);
-      color: var(--cui-text-tertiary);
+      border-radius: var(--cui-radius-control);
+      color: var(--cui-text-secondary);
       font-family: var(--cui-font-mono);
       font-variant-numeric: tabular-nums;
-      font-size: 0.7rem;
+      font-size: var(--cui-text-xs);
       font-weight: 600;
       cursor: pointer;
       white-space: nowrap;
@@ -905,13 +919,11 @@
       color: var(--cui-primary);
     }
     .chip-count {
-      opacity: 0.65;
-      font-size: 0.65rem;
+      font-size: var(--cui-text-xs);
     }
     .mobile-batch-card {
-      background: var(--cui-glass);
-      border: 1px solid var(--cui-glass-border);
-      border-radius: var(--cui-radius-md);
+      background: var(--cui-surface-1);
+      border-top: 1px solid var(--cui-glass-border);
       overflow: hidden;
     }
     .mobile-batch-header {
@@ -940,6 +952,7 @@
     }
     .batch-header-top {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       gap: 0.5rem;
     }
@@ -950,8 +963,8 @@
       color: var(--cui-primary);
     }
     .batch-header-top .batch-name {
-      flex: 1;
-      font-size: 0.8rem;
+      flex: 1 1 8rem;
+      font-size: var(--cui-text-sm);
       font-weight: 700;
       color: var(--cui-text-primary);
       overflow: hidden;
@@ -984,24 +997,25 @@
     }
     .batch-meta-mobile {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       gap: 0.75rem;
     }
     .batch-pct-mobile {
-      font-size: 0.65rem;
+      font-size: var(--cui-text-xs);
       font-family: var(--cui-font-mono);
       font-variant-numeric: tabular-nums;
       color: var(--cui-text-tertiary);
       font-weight: 700;
     }
     .batch-speed-mobile {
-      font-size: 0.65rem;
+      font-size: var(--cui-text-xs);
       font-family: var(--cui-font-mono);
       font-variant-numeric: tabular-nums;
       font-weight: 700;
     }
     .batch-count-mobile {
-      font-size: 0.65rem;
+      font-size: var(--cui-text-xs);
       font-family: var(--cui-font-mono);
       font-variant-numeric: tabular-nums;
       color: var(--cui-text-tertiary);
@@ -1050,7 +1064,7 @@
       border: 1px solid var(--cui-glass-border);
       border-radius: 6px;
       color: var(--cui-text-secondary);
-      font-size: 0.68rem;
+      font-size: var(--cui-text-xs);
       font-weight: 600;
       cursor: pointer;
       transition:
@@ -1065,9 +1079,7 @@
     .mobile-action-btn:active {
       background: var(--cui-surface-active);
     }
-    .mobile-action-btn .material-icons {
-      font-size: 14px;
-    }
+
     .mobile-action-btn.action-pause {
       color: var(--cui-warning);
       border-color: color-mix(in srgb, var(--cui-warning) 28%, transparent);
@@ -1101,11 +1113,10 @@
       display: flex;
       flex-direction: column;
       gap: 0.6rem;
-      padding: 0.75rem 0.85rem calc(0.75rem + env(safe-area-inset-bottom, 0px));
+      padding-block: var(--cui-space-sm);
       margin-top: 1rem;
-      background: var(--cui-glass);
-      border: 1px solid var(--cui-glass-border);
-      border-radius: var(--cui-radius-md);
+      background: var(--cui-surface-1);
+      border-top: 1px solid var(--cui-glass-border);
       overflow: hidden;
     }
     .mobile-pagination-meta {
@@ -1120,7 +1131,7 @@
     .mobile-range-info {
       font-family: var(--cui-font-mono);
       font-variant-numeric: tabular-nums;
-      font-size: 0.66rem;
+      font-size: var(--cui-text-xs);
       font-weight: 700;
       color: var(--cui-text-secondary);
     }
@@ -1134,8 +1145,8 @@
       border-radius: 7px;
     }
     .mobile-page-size-pill {
-      min-width: 34px;
-      min-height: 28px;
+      min-width: var(--cui-touch-min);
+      min-height: var(--cui-touch-min);
       padding: 0 0.45rem;
       border: 1px solid transparent;
       border-radius: 5px;
@@ -1143,7 +1154,7 @@
       color: var(--cui-text-tertiary);
       font-family: var(--cui-font-mono);
       font-variant-numeric: tabular-nums;
-      font-size: 0.65rem;
+      font-size: var(--cui-text-xs);
       font-weight: 700;
       cursor: pointer;
     }
@@ -1154,6 +1165,7 @@
     }
     .mobile-bar-controls {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       gap: 0.5rem;
       width: 100%;
@@ -1179,9 +1191,7 @@
     .mobile-bar-btn:active {
       background: var(--cui-surface-active);
     }
-    .mobile-bar-btn .material-icons {
-      font-size: 18px;
-    }
+
     .mobile-bar-btn.btn-success {
       color: var(--cui-secondary);
       border-color: color-mix(in srgb, var(--cui-secondary) 25%, transparent);
@@ -1190,19 +1200,14 @@
       color: var(--cui-warning);
       border-color: color-mix(in srgb, var(--cui-warning) 25%, transparent);
     }
-    .mobile-bar-divider {
-      width: 1px;
-      height: 24px;
-      background: var(--cui-glass-border);
-      flex-shrink: 0;
-    }
+
     .mobile-bar-pagination {
       display: flex;
       align-items: center;
       gap: 0.5rem;
       flex: 1;
       justify-content: flex-end;
-      min-width: 0;
+      min-width: max-content;
     }
     .mobile-bar-page-btn {
       display: flex;
@@ -1225,11 +1230,9 @@
     .mobile-bar-page-btn:not(:disabled):active {
       background: var(--cui-surface-active);
     }
-    .mobile-bar-page-btn .material-icons {
-      font-size: 18px;
-    }
+
     .mobile-bar-page-info {
-      font-size: 0.7rem;
+      font-size: var(--cui-text-xs);
       font-weight: 700;
       color: var(--cui-primary);
       font-family: var(--cui-font-mono);

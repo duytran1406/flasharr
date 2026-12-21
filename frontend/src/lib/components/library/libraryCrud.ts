@@ -549,8 +549,8 @@ export function addedMessage(
   if (searchOnAdd) {
     return `${lead} Searching for ${kind === 'movies' ? 'a release' : 'episodes'} now.`;
   }
-  if (monitored) return `${lead} Auto-Grab is on for new releases.`;
-  return `${lead} Auto-Grab is paused, so nothing downloads until you search.`;
+  if (monitored) return `${lead} Monitoring is on. Automatic downloads require Auto-Grab.`;
+  return `${lead} Monitoring is off. You can still search manually.`;
 }
 
 export function removedMessage(title: string, deleteFiles: boolean, filesRemoved: number): string {
@@ -672,12 +672,12 @@ export const libraryActions = {
             episode: null,
             monitored,
           } satisfies MonitorRequest);
-    const ok = await attempt(run, `Could not change Auto-Grab for ${quoted(title)}.`);
+    const ok = await attempt(run, `Could not change monitoring for ${quoted(title)}.`);
     if (ok === null) return false;
     toasts.success(
       monitored
-        ? `Auto-Grab is on for ${quoted(title)}. New releases and upgrades download automatically.`
-        : `Auto-Grab is paused for ${quoted(title)}. Files are kept; automatic searches stop.`,
+        ? `Monitoring is on for ${quoted(title)}. Automatic downloads require Auto-Grab.`
+        : `Monitoring is off for ${quoted(title)}. Auto-Grab is paused for this title. Files are kept.`,
     );
     return true;
   },

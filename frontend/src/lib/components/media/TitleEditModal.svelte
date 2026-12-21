@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ArrowRight, SlidersHorizontal, Trash2, X } from 'lucide-svelte';
   import { resolve } from '$app/paths';
   import { Button, Modal } from '@media-set/core-ui';
   import LibraryManagePanel from './LibraryManagePanel.svelte';
@@ -35,14 +36,16 @@
 >
   {#snippet header()}
     <div class="header-lead">
-      <span class="modal-icon material-icons" aria-hidden="true">tune</span>
+      <span class="modal-icon" aria-hidden="true"
+        ><SlidersHorizontal size={20} aria-hidden="true" /></span
+      >
       <div class="header-copy">
         <h2 class="modal-title">Edit {isSeries ? 'Series' : 'Movie'} Settings</h2>
         <p class="modal-subtitle">{title}</p>
       </div>
     </div>
     <button type="button" class="close-btn" aria-label="Close settings modal" onclick={onClose}>
-      <span class="material-icons" aria-hidden="true">close</span>
+      <X size={20} aria-hidden="true" />
     </button>
   {/snippet}
 
@@ -56,12 +59,11 @@
             variant="ghost"
             size="sm"
             accent="var(--cui-danger)"
-            icon="delete_outline"
             onclick={() => {
               onClose();
               onRequestDelete();
             }}
-          >
+            ><Trash2 size={16} aria-hidden="true" />
             Remove from Library…
           </Button>
         {/if}
@@ -69,7 +71,7 @@
 
       <div class="footer-right">
         <a href={resolve('/arr/settings')} class="global-link" onclick={onClose}>
-          Global Profiles &amp; Folders →
+          Global Profiles &amp; Folders <ArrowRight size={16} aria-hidden="true" />
         </a>
         <Button variant="primary" size="sm" onclick={onClose}>Done</Button>
       </div>

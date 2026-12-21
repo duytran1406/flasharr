@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Check, Clock, Radio, TriangleAlert } from 'lucide-svelte';
   import type { SourceRow } from '$lib/stores/search.reducer';
 
   interface Props {
@@ -26,7 +27,7 @@
 <section class="search-progress" class:compact aria-label="Search progress">
   <div class="progress-heading">
     <div class="progress-message" role="status" aria-atomic="true">
-      <h3><span class="signal" aria-hidden="true"></span>{title}</h3>
+      <h3><Radio size={18} aria-hidden="true" color="var(--cui-primary)" />{title}</h3>
       <p>
         {#if total > 0}
           <strong>{answered} / {total}</strong> sources responded
@@ -67,7 +68,11 @@
           <span class="source-name">{source.label}</span>
           <span class="source-state" class:active={source.state === 'searching'}>
             <span class="state-mark" aria-hidden="true">
-              {source.state === 'done' ? '✓' : source.state === 'searching' ? '−' : '!'}
+              {#if source.state === 'done'}<Check
+                  size={16}
+                />{:else if source.state === 'searching'}<Clock size={16} />{:else}<TriangleAlert
+                  size={16}
+                />{/if}
             </span>
             {source.state === 'done'
               ? 'Complete'
@@ -121,14 +126,6 @@
     font-size: clamp(1.125rem, 2vw, 1.5rem);
     font-weight: 600;
     letter-spacing: -0.02em;
-  }
-
-  .signal {
-    width: 0.45rem;
-    height: 0.8rem;
-    flex: 0 0 auto;
-    background: var(--cui-primary);
-    clip-path: polygon(0 0, 100% 0, 100% 60%, 0 100%);
   }
 
   p {
@@ -228,14 +225,14 @@
 
   .source-state {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: 0.5rem;
     color: var(--cui-text-secondary);
     font-size: var(--cui-text-xs);
   }
 
   .state-mark {
-    width: 0.75rem;
+    display: flex;
     flex: 0 0 auto;
     color: var(--cui-primary);
     text-align: center;
@@ -324,8 +321,7 @@
       border: 1px solid CanvasText;
     }
 
-    .response-track > span,
-    .signal {
+    .response-track > span {
       background: Highlight;
       forced-color-adjust: none;
     }

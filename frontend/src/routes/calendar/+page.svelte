@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { CalendarDays, Compass, FolderCog } from 'lucide-svelte';
   import { onMount } from 'svelte';
   import { resolve } from '$app/paths';
   import { Button, ErrorState } from '@media-set/core-ui';
@@ -22,7 +23,7 @@
       kind: 'title',
       icon: 'calendar_month',
       title: 'Calendar',
-      accent: 'var(--cui-secondary)',
+      accent: 'var(--cui-primary)',
     });
 
     if (hasSonarr) {
@@ -146,6 +147,7 @@
 <div class="calendar-page">
   <CalendarToolbar
     {viewMode}
+    {loading}
     totalEpisodes={totalEpisodes()}
     acquiredCount={acquiredCount()}
     {rangeLabel}
@@ -155,24 +157,20 @@
     onNext={() => shiftRange(1)}
   />
 
-  {#if loading && entries.length === 0}
-    <div class="cal-loading">
-      <div class="pulse-ring"></div>
-      <span class="loading-caption">LOADING CALENDAR...</span>
-    </div>
-  {:else if !hasSonarr}
+  {#if !hasSonarr && !loading}
     <div class="cal-empty-panel">
-      <span class="material-icons empty-icon" aria-hidden="true">calendar_month</span>
-      <h3>Embedded series schedule awaits catalog titles</h3>
+      <CalendarDays size={36} color="var(--cui-primary)" aria-hidden="true" />
+      <h2>Track upcoming episodes</h2>
       <p>
-        Configure a TV Series root folder or add monitored series from Discover to track upcoming
-        episode air dates here.
+        Set up a series root folder or add monitored series from Discover to see air dates here.
       </p>
       <div class="empty-actions">
-        <Button href={resolve('/arr/settings')} variant="primary" size="sm" icon="settings">
+        <Button href={resolve('/arr/settings')} variant="primary" size="sm">
+          <FolderCog size={16} aria-hidden="true" />
           Configure Series Roots
         </Button>
-        <Button href={resolve('/discover')} variant="ghost" size="sm" icon="explore">
+        <Button href={resolve('/discover')} variant="ghost" size="sm">
+          <Compass size={16} aria-hidden="true" />
           Discover Series
         </Button>
       </div>
@@ -189,6 +187,7 @@
       />
     {/if}
     <CalendarGrid
+      {loading}
       {viewMode}
       {groupedByDate}
       {formatDayOfWeek}
@@ -204,64 +203,20 @@
   .calendar-page {
     display: flex;
     flex-direction: column;
-    height: 100%;
-    overflow: hidden;
-  }
-
-  .cal-loading {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: var(--cui-space-md);
-    padding: var(--cui-space-xxl);
-    color: var(--cui-text-tertiary);
-    flex: 1;
-  }
-
-  .loading-caption {
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 800;
-    letter-spacing: 0.15em;
-    color: var(--cui-text-secondary);
+    flex: none;
+    container: calendar / inline-size;
   }
 
   .cal-empty-panel {
-    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
     gap: var(--cui-space-sm);
-    margin: var(--cui-space-lg);
-    padding: var(--cui-space-xxl) var(--cui-space-lg);
-    background: var(--cui-glass-heavy);
-    border: 1px solid var(--cui-glass-border);
-    box-shadow: var(--cui-shadow-glass);
+    padding: var(--cui-space-xxl) var(--cui-space-md);
     text-align: center;
-    overflow: hidden;
   }
 
-  .cal-empty-panel::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background-image: radial-gradient(circle, var(--cui-secondary) 1px, transparent 1px);
-    background-size: 8px 8px;
-    opacity: 0.03;
-    pointer-events: none;
-    mask-image: linear-gradient(to left, black 0%, transparent 70%);
-    -webkit-mask-image: linear-gradient(to left, black 0%, transparent 70%);
-  }
-
-  .empty-icon {
-    font-size: 2.5rem;
-    color: var(--cui-secondary);
-    opacity: 0.8;
-  }
-
-  .cal-empty-panel h3 {
+  .cal-empty-panel h2 {
     margin: 0;
     font-family: var(--cui-font-heading);
     font-size: var(--cui-text-lg);
@@ -282,35 +237,5 @@
     justify-content: center;
     gap: var(--cui-space-xs);
     margin-top: var(--cui-space-xs);
-  }
-
-  .pulse-ring {
-    width: 28px;
-    height: 28px;
-    border: 2px solid color-mix(in srgb, var(--cui-secondary) 30%, transparent);
-    border-top-color: var(--cui-secondary);
-    border-radius: var(--cui-radius-full);
-    animation: spin var(--cui-duration-slow) linear infinite;
-  }
-
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-
-  @media (max-width: 768px) {
-    .calendar-page {
-      padding-bottom: calc(
-        var(--cui-mobile-bottom-nav-height) + var(--cui-mobile-safe-area-bottom)
-      );
-      box-sizing: border-box;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .pulse-ring {
-      animation: none;
-    }
   }
 </style>

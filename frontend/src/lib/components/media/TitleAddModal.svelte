@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ListPlus, X } from 'lucide-svelte';
   import { Modal } from '@media-set/core-ui';
   import LibraryAddPanel from './LibraryAddPanel.svelte';
   import { titleNoun, type LibraryTitleKind } from './libraryCrud';
@@ -26,14 +27,14 @@
 <Modal {open} {onClose} maxWidth="540px" ariaLabel={`Add ${title} to library`}>
   {#snippet header()}
     <div class="header-lead">
-      <span class="modal-icon material-icons" aria-hidden="true">library_add</span>
+      <span class="modal-icon" aria-hidden="true"><ListPlus size={20} aria-hidden="true" /></span>
       <div class="header-copy">
         <h2 class="modal-title">Add {noun} to Library</h2>
         <p class="modal-subtitle">{title}</p>
       </div>
     </div>
     <button type="button" class="close-btn" aria-label="Close add dialog" onclick={onClose}>
-      <span class="material-icons" aria-hidden="true">close</span>
+      <X size={20} aria-hidden="true" />
     </button>
   {/snippet}
 

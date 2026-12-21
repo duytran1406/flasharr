@@ -55,6 +55,30 @@ describe('smart-search resultUtils v3 adapter & DebridUI stream intelligence', (
     ).toBe(true);
   });
 
+  it('never renders TV seasons or unknown fill rate during movie searches', () => {
+    const grouped = groupSearchRowsToLegacyResponse(
+      [
+        makeRow({
+          id: 'ep-like',
+          name: 'Spider-Man.Brand.New.Day.2026.S01E01.1080p.mkv',
+          coverage: { kind: 'episodes', season: 1, episodes: [1] },
+        }),
+        makeRow({
+          id: 'pack-like',
+          name: 'Spider-Man.Brand.New.Day.2026.S01.1080p.mkv',
+          coverage: { kind: 'season_pack', season: 1 },
+        }),
+      ],
+      {},
+      [],
+      'movie',
+    );
+    expect(grouped.seasons).toEqual([]);
+    expect(grouped.groups).toHaveLength(1);
+    expect(grouped.groups[0].files).toHaveLength(2);
+    expect(grouped.total_found).toBe(2);
+  });
+
   it('does not count discovered extras outside canonical episode metadata', () => {
     const grouped = groupSearchRowsToLegacyResponse(
       [

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Clock, Hourglass, Info, Play, Radar, RefreshCw, Rss, Search } from 'lucide-svelte';
   /**
    * Compact Sonarr/Radarr Scheduled Task Row (`TaskRow.svelte`).
    * Keeps table rows crisp (title + scope badge + cadence + relative times + Run Now)
@@ -27,12 +28,12 @@
 
   let { job, running = false, onRun, onInspect }: Props = $props();
 
-  const JOB_ICONS: Record<string, string> = {
-    release_gates: 'hourglass_top',
-    rss_sync: 'rss_feed',
-    wanted_search: 'travel_explore',
-    metadata_refresh: 'sync',
-    library_rescan: 'radar',
+  const JOB_ICONS: Record<string, typeof Clock> = {
+    release_gates: Hourglass,
+    rss_sync: Rss,
+    wanted_search: Search,
+    metadata_refresh: RefreshCw,
+    library_rescan: Radar,
   };
 
   function humanizeScope(raw: string): string {
@@ -49,7 +50,7 @@
       .replace(/root folders/gi, 'library folders');
   }
 
-  const iconName = $derived(JOB_ICONS[job.displayKey] ?? 'schedule');
+  const JobIcon = $derived(JOB_ICONS[job.displayKey] ?? Clock);
   const scopeLabel = $derived(humanizeScope(job.scope));
   const summaryText = $derived(humanizeSummary(job.summary));
   const cadenceLabel = $derived(
@@ -65,7 +66,7 @@
   <td class="cell-job">
     <div class="job-lead">
       <div class="job-icon-box" aria-hidden="true">
-        <span class="material-icons">{iconName}</span>
+        <JobIcon size={18} aria-hidden="true" />
       </div>
 
       <div class="job-copy">
@@ -104,16 +105,11 @@
           title="Inspect task details"
           onclick={() => onInspect(job)}
         >
-          <span class="material-icons" aria-hidden="true">info_outline</span>
+          <Info size={16} aria-hidden="true" />
         </button>
       {/if}
-      <Button
-        variant="primary"
-        size="sm"
-        icon="play_arrow"
-        loading={running}
-        onclick={() => onRun(job.wireName)}
-      >
+      <Button variant="primary" size="sm" loading={running} onclick={() => onRun(job.wireName)}
+        ><Play size={16} aria-hidden="true" />
         {running ? 'Running…' : 'Run Now'}
       </Button>
     </div>
@@ -157,10 +153,6 @@
     border: 1px solid color-mix(in srgb, var(--cui-primary) 30%, var(--cui-glass-border));
     background: color-mix(in srgb, var(--cui-primary) 10%, var(--cui-surface-2));
     color: var(--cui-primary);
-  }
-
-  .job-icon-box .material-icons {
-    font-size: 1.05rem;
   }
 
   .job-copy {
@@ -231,7 +223,7 @@
     display: block;
     margin-top: 2px;
     font-family: var(--cui-font-mono);
-    font-size: 0.66rem;
+    font-size: var(--cui-text-xs);
     font-variant-numeric: tabular-nums;
     color: var(--cui-text-tertiary);
   }
@@ -268,7 +260,10 @@
     border-color: var(--cui-glass-border-active);
   }
 
-  .icon-btn .material-icons {
-    font-size: 1rem;
+  @media (pointer: coarse) {
+    .icon-btn {
+      min-width: var(--cui-touch-min);
+      min-height: var(--cui-touch-min);
+    }
   }
 </style>

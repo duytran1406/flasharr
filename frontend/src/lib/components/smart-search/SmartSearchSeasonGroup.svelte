@@ -118,10 +118,11 @@
     margin-block: var(--cui-space-md);
   }
   .season-header {
+    flex-wrap: wrap;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: var(--cui-space-md);
+    gap: 0 var(--cui-space-md);
   }
   .season-title {
     margin: 0;

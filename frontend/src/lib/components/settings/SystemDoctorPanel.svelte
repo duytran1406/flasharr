@@ -1,6 +1,8 @@
 <!-- Lucian UX/UI Prompt #238 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#238 -->
 <!-- Lucian UX/UI Prompt #072 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#072 -->
 <script lang="ts">
+  import { CircleAlert, ClipboardList, Network, RefreshCw, ShieldPlus, X } from 'lucide-svelte';
+  import ShellIcon from '$lib/components/layout/ShellIcon.svelte';
   /**
    * Compact System Doctor Summary Tile + Full Diagnostic Modal (`SystemDoctorPanel.svelte`).
    * Surfaces overall health status, check counters, and top advisory in a compact tile,
@@ -105,10 +107,10 @@
   });
 </script>
 
-<article class="bento-card doctor-panel ux" aria-labelledby="system-doctor-heading">
+<article class="doctor-panel ux" aria-labelledby="system-doctor-heading">
   <div class="doctor-head">
     <div class="head-left">
-      <span class="material-icons head-icon" aria-hidden="true">health_and_safety</span>
+      <span class="head-icon"><ShieldPlus size={18} aria-hidden="true" /></span>
       <h3 id="system-doctor-heading">ACTIONABLE SYSTEM DOCTOR</h3>
     </div>
     <div class="head-right">
@@ -127,7 +129,7 @@
   <div class="doctor-body">
     {#if error}
       <div class="doctor-error" role="alert">
-        <span class="material-icons" aria-hidden="true">error_outline</span>
+        <CircleAlert size={16} aria-hidden="true" />
         <span>{error}</span>
       </div>
     {:else if report}
@@ -153,7 +155,7 @@
 
       {#if report.seeding.length > 0}
         <div class="seed-pill-note">
-          <span class="material-icons" aria-hidden="true">hub</span>
+          <Network size={16} aria-hidden="true" />
           <span>{report.seeding.length} background seeding transfers active</span>
         </div>
       {/if}
@@ -163,23 +165,16 @@
   </div>
 
   <div class="doctor-footer">
-    <Button
-      variant="ghost"
-      size="sm"
-      icon="refresh"
-      {loading}
-      disabled={loading}
-      onclick={() => void runChecks()}
-    >
+    <Button variant="ghost" size="sm" {loading} disabled={loading} onclick={() => void runChecks()}
+      ><RefreshCw size={16} aria-hidden="true" />
       Run Probes
     </Button>
     <Button
       variant="secondary"
       size="sm"
-      icon="analytics"
       disabled={!report && !error}
       onclick={() => (modalOpen = true)}
-    >
+      ><ClipboardList size={16} aria-hidden="true" />
       Inspect Report ({report?.checks.length ?? 0})
     </Button>
   </div>
@@ -196,7 +191,7 @@
     <div class="modal-head-wrap">
       <div>
         <div class="modal-title-line">
-          <span class="material-icons modal-icon" aria-hidden="true">health_and_safety</span>
+          <span class="modal-icon"><ShieldPlus size={18} aria-hidden="true" /></span>
           <h3>Actionable System Doctor</h3>
           {#if report}
             <Badge variant="success" size="xs">{report.summary.ok} OK</Badge>
@@ -219,7 +214,7 @@
         aria-label="Close System Doctor dialog"
         onclick={() => (modalOpen = false)}
       >
-        <span class="material-icons" aria-hidden="true">close</span>
+        <X size={18} aria-hidden="true" />
       </button>
     </div>
   {/snippet}
@@ -254,7 +249,7 @@
                     )}
                     onclick={(event) => handleActionClick(event, insight.action!)}
                   >
-                    <span class="material-icons" aria-hidden="true">{insight.action.icon}</span>
+                    <ShellIcon name={insight.action.icon} size={16} />
                     <span>{insight.action.label}</span>
                   </a>
                 {/if}
@@ -329,11 +324,10 @@
       <Button
         variant="ghost"
         size="sm"
-        icon="refresh"
         {loading}
         disabled={loading}
         onclick={() => void runChecks()}
-      >
+        ><RefreshCw size={16} aria-hidden="true" />
         Re-run Probes
       </Button>
       <Button variant="primary" size="sm" onclick={() => (modalOpen = false)}>Close</Button>
@@ -343,14 +337,13 @@
 
 <style>
   .doctor-panel {
+    border-radius: var(--cui-radius-card);
     display: flex;
     flex-direction: column;
     justify-content: space-between;
     min-width: 0;
-    border-radius: var(--cui-radius-card, 12px);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 24%, var(--cui-glass-border));
-    background: var(--cui-glass);
-    box-shadow: var(--cui-shadow-glass);
+    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-surface-1);
     overflow: hidden;
   }
 
@@ -362,11 +355,7 @@
     gap: 0.5rem;
     padding: 0.75rem 1rem;
     border-bottom: 1px solid var(--cui-glass-border);
-    background: linear-gradient(
-      90deg,
-      color-mix(in srgb, var(--cui-primary) 10%, transparent),
-      transparent 75%
-    );
+    background: var(--cui-surface-2);
   }
 
   .head-left,
@@ -385,8 +374,7 @@
 
   .head-left h3 {
     margin: 0;
-    font: 800 0.75rem/1.2 var(--cui-font-heading);
-    letter-spacing: 0.09em;
+    font: 600 var(--cui-text-sm)/1.3 var(--cui-font-heading);
     color: var(--cui-text-primary);
   }
 
@@ -454,7 +442,11 @@
     display: flex;
     align-items: center;
     gap: 0.45rem;
-    padding: 0.4rem 0.6rem;
+    padding: 0.4rem 0;
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    border-bottom: 1px solid var(--cui-glass-border);
   }
 
   .u072-row.compact .row-msg {
@@ -488,7 +480,7 @@
   .row-status-pill {
     flex-shrink: 0;
     font-family: var(--cui-font-mono);
-    font-size: 0.6rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     letter-spacing: 0.06em;
     text-transform: uppercase;
@@ -502,7 +494,7 @@
   .row-sec {
     flex-shrink: 0;
     font-family: var(--cui-font-mono);
-    font-size: 0.6rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     text-transform: uppercase;
     color: var(--cui-text-tertiary);
@@ -512,13 +504,16 @@
   }
 
   .row-title {
+    max-width: 100%;
+    overflow-wrap: anywhere;
     font-size: 0.78rem;
     color: var(--cui-text-primary);
     flex-shrink: 0;
   }
 
   .row-msg {
-    font-size: 0.73rem;
+    overflow-wrap: anywhere;
+    font-size: var(--cui-text-sm);
     color: var(--cui-text-secondary);
     flex: 1;
     min-width: 0;
@@ -529,16 +524,13 @@
     align-items: center;
     gap: 5px;
     font-family: var(--cui-font-mono);
-    font-size: 0.68rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-secondary);
-  }
-
-  .seed-pill-note .material-icons {
-    font-size: 0.95rem;
   }
 
   .doctor-footer {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: flex-end;
     gap: var(--cui-space-xs);
@@ -618,12 +610,8 @@
     border: 1px solid color-mix(in srgb, var(--cui-primary) 38%, var(--cui-glass-border));
     background: color-mix(in srgb, var(--cui-primary) 10%, var(--cui-surface-0));
     color: var(--cui-primary);
-    font: 700 0.65rem/1 var(--cui-font-mono);
+    font: 700 var(--cui-text-xs)/1 var(--cui-font-mono);
     text-decoration: none;
-  }
-
-  .row-action-link .material-icons {
-    font-size: 0.85rem;
   }
 
   .row-toggle {
@@ -634,7 +622,7 @@
     background: var(--cui-surface-0);
     color: var(--cui-text-secondary);
     font-family: var(--cui-font-mono);
-    font-size: 0.64rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     text-transform: uppercase;
     cursor: pointer;
@@ -664,14 +652,14 @@
 
   .impact-label {
     display: block;
-    font: 800 0.6rem/1.2 var(--cui-font-mono);
+    font: 800 var(--cui-text-xs)/1.2 var(--cui-font-mono);
     letter-spacing: 0.08em;
     color: var(--cui-text-tertiary);
   }
 
   .impact-cell p {
     margin: 3px 0 0;
-    font-size: 0.73rem;
+    font-size: var(--cui-text-sm);
     line-height: 1.4;
     color: var(--cui-text-secondary);
   }
@@ -686,7 +674,7 @@
     border-radius: var(--cui-radius-sm, 6px);
     background: color-mix(in srgb, var(--cui-primary) 7%, var(--cui-surface-1));
     border: 1px solid color-mix(in srgb, var(--cui-primary) 28%, var(--cui-glass-border));
-    font-size: 0.74rem;
+    font-size: var(--cui-text-xs);
   }
 
   .copy-fix-btn {
@@ -697,19 +685,23 @@
     background: color-mix(in srgb, var(--cui-primary) 15%, var(--cui-surface-2));
     color: var(--cui-primary);
     font-family: var(--cui-font-mono);
-    font-size: 0.64rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     cursor: pointer;
   }
 
   .detail-code {
     display: block;
-    padding: 0.4rem 0.6rem;
+    padding: 0.4rem 0;
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    border-bottom: 1px solid var(--cui-glass-border);
     border-radius: var(--cui-radius-sm, 6px);
     background: var(--cui-input-bg);
     border: 1px solid var(--cui-glass-border);
     font-family: var(--cui-font-mono);
-    font-size: 0.68rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
@@ -737,7 +729,7 @@
     flex-wrap: wrap;
     gap: 0.5rem;
     font-family: var(--cui-font-mono);
-    font-size: 0.68rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
   }
 
@@ -751,6 +743,15 @@
   @media (max-width: 640px) {
     .impact-grid {
       grid-template-columns: 1fr;
+    }
+  }
+  @media (max-width: 600px) {
+    .u072-row.compact {
+      flex-wrap: wrap;
+    }
+    .u072-row.compact .row-msg {
+      flex-basis: 100%;
+      white-space: normal;
     }
   }
 </style>

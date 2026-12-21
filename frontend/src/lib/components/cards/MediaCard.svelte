@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ArrowRight, Play, Star } from 'lucide-svelte';
   import { onDestroy } from 'svelte';
   import { resolve } from '$app/paths';
   import { Badge, type BadgeVariant } from '@media-set/core-ui';
@@ -188,6 +189,7 @@
       <button
         type="button"
         class="card-primary-hit"
+        {title}
         aria-label={`${title}${releaseDate ? ` (${getYear(releaseDate)})` : ''}`}
         onclick={onClick}
       ></button>
@@ -195,6 +197,7 @@
       <a
         href={cardHref}
         class="card-primary-hit"
+        {title}
         aria-label={`${title}${releaseDate ? ` (${getYear(releaseDate)})` : ''}`}
       ></a>
     {/if}
@@ -224,14 +227,7 @@
           allow="autoplay; encrypted-media"
         ></iframe>
       {/if}
-      <div class="card-shine"></div>
     </div>
-
-    {#if badge}
-      <div class="badge-container">
-        <Badge text={badge.text} variant={badge.variant} color={badge.color} />
-      </div>
-    {/if}
 
     {#if hasLibraryStatus && statusLabel}
       <span class="card-status-corner" style={`--st-col:${statusColor()}`}>{statusLabel}</span>
@@ -244,27 +240,34 @@
       title="Watch trailer"
       onclick={openTrailerModal}
     >
-      <span class="material-icons" aria-hidden="true">play_circle</span>
+      <Play size={18} aria-hidden="true" />
     </button>
 
     <div class="card-overlay">
       <div class="overlay-main">
+        {#if badge}
+          <div class="badge-container">
+            <Badge text={badge.text} variant={badge.variant} color={badge.color} />
+          </div>
+        {/if}
+
         <div class="card-title-row">
           <h3 class="card-title">{title}</h3>
-          {#if releaseDate}
-            <span class="card-year">{getYear(releaseDate)}</span>
-          {/if}
         </div>
 
         <div class="card-stats">
+          {#if releaseDate}
+            <span class="card-year">{getYear(releaseDate)}</span>
+          {/if}
+
           {#if voteAverage && voteAverage > 0}
             <div class="stat-item rating">
-              <span class="material-icons" aria-hidden="true">star</span>
+              <Star size={14} aria-hidden="true" />
               <span>{voteAverage.toFixed(1)}</span>
             </div>
           {/if}
           {#if mediaType}
-            <Badge text={mediaType.toUpperCase()} variant="source" size="xs" noDot />
+            <span>{mediaType === 'tv' ? 'TV' : 'Movie'}</span>
           {/if}
         </div>
       </div>
@@ -278,7 +281,7 @@
             <div class="expand-actions">
               <div class="btn-more">
                 DETAILS
-                <span class="material-icons" aria-hidden="true">arrow_forward</span>
+                <ArrowRight size={16} aria-hidden="true" />
               </div>
             </div>
           {/if}
@@ -301,78 +304,38 @@
   .media-card-v3 {
     position: relative;
     width: 100%;
-    cursor: pointer;
-    background: transparent;
-    transition: transform var(--cui-duration-slow) var(--cui-ease-emphasized);
-    z-index: 1;
-    background-image: url(/images/placeholder-poster.svg);
-    background-size: cover;
-    background-position: center;
-    border-radius: var(--cui-radius-surface, 10px);
+    aspect-ratio: 2 / 3;
+    container: poster / inline-size;
+    border-radius: var(--cui-radius-md);
+    background: var(--cui-surface-2) url(/images/placeholder-poster.svg) center / cover;
   }
-  .media-card-v3.mode-banner {
+  .mode-banner {
+    aspect-ratio: 16 / 9;
     background-image: url(/images/placeholder-banner.png);
   }
-  .media-card-v3.mode-poster {
-    aspect-ratio: 2/3;
-  }
-  .media-card-v3.mode-banner {
-    aspect-ratio: 16/9;
-  }
-  .card-inner {
-    position: relative;
-    width: 100%;
-    height: 100%;
-    border-radius: var(--cui-radius-surface, 10px);
-    overflow: hidden;
-    border: 1px solid var(--cui-glass-border);
-    box-shadow: var(--cui-shadow-glass);
-    transition:
-      border-color var(--cui-duration-base) var(--cui-ease-standard),
-      box-shadow var(--cui-duration-slow) var(--cui-ease-standard);
-    isolation: isolate;
-  }
-  .card-primary-hit {
+  .card-inner,
+  .card-primary-hit,
+  .card-image-wrapper,
+  .card-overlay {
     position: absolute;
     inset: 0;
+    border-radius: inherit;
+  }
+  .card-inner {
+    overflow: hidden;
+    isolation: isolate;
+    border: 1px solid var(--cui-glass-border);
+  }
+  .card-primary-hit {
     z-index: 4;
     border: 0;
     padding: 0;
     background: transparent;
     cursor: pointer;
-    border-radius: inherit;
-    text-decoration: none;
   }
   .card-primary-hit:focus-visible {
-    outline: none;
-  }
-  .media-card-v3:has(.card-primary-hit:focus-visible) .card-inner {
-    border-color: var(--cui-primary);
-    box-shadow:
-      0 0 0 2px var(--cui-primary),
-      0 0 18px var(--cui-input-focus);
-  }
-  .badge-container,
-  .card-status-corner,
-  .card-overlay {
-    pointer-events: none;
-  }
-  .media-card-v3:hover {
-    transform: scale(1.04) translateY(-5px);
-    z-index: 50;
-  }
-  .media-card-v3:hover .card-inner {
-    border-color: color-mix(in srgb, var(--cui-primary) 45%, transparent);
-    box-shadow:
-      0 20px 50px -10px color-mix(in srgb, var(--cui-primary) 20%, transparent),
-      0 0 20px color-mix(in srgb, var(--cui-primary) 12%, transparent);
-  }
-  .card-image-wrapper {
-    position: absolute;
-    inset: 0;
-    z-index: 1;
-    overflow: hidden;
-    border-radius: var(--cui-radius-surface, 10px);
+    outline: 2px solid var(--cui-primary);
+    outline-offset: -2px;
   }
   .hover-trailer-frame {
     position: absolute;
@@ -380,352 +343,169 @@
     width: 116%;
     height: 116%;
     border: 0;
-    z-index: 2;
     pointer-events: none;
     background: var(--cui-surface-0);
   }
   .library-status-bar {
     position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: 4px;
+    inset: 0 0 auto;
+    height: 3px;
     z-index: 3;
-    box-shadow: 0 1px 6px var(--cui-glass);
   }
   .card-image-wrapper img {
     width: 100%;
     height: 100%;
     object-fit: cover;
-    transition:
-      transform var(--cui-duration-glacial) var(--cui-ease-standard),
-      opacity var(--cui-duration-fast) var(--cui-ease-standard);
     opacity: 0;
+    transition: opacity var(--cui-duration-fast) var(--cui-ease-out);
   }
   .card-image-wrapper img.loaded {
     opacity: 1;
   }
-  .media-card-v3:hover img {
-    transform: scale(1.08);
-  }
-  .card-shine {
-    position: absolute;
-    top: 0;
-    left: -100%;
-    width: 50%;
-    height: 100%;
-    background: linear-gradient(to right, transparent, var(--cui-glass-border), transparent);
-    transform: skew(-25deg);
-    transition: left var(--cui-duration-glacial) var(--cui-ease-standard);
-    z-index: 1;
-  }
-  .media-card-v3:hover .card-shine {
-    left: 150%;
-  }
-  .badge-container {
-    position: absolute;
-    top: 0.65rem;
-    left: 0.65rem;
-    z-index: 5;
-  }
-  .card-status-corner {
-    position: absolute;
-    top: 0.65rem;
-    right: 0.65rem;
-    z-index: 5;
-    padding: 0.22rem 0.5rem;
-    border-radius: var(--cui-radius-full);
-    background: color-mix(in srgb, var(--cui-surface-0) 84%, transparent);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    border: 1px solid
-      color-mix(in srgb, var(--st-col, var(--cui-primary)) 55%, var(--cui-glass-border));
-    color: var(--cui-text-primary);
-    font-family: var(--cui-font-mono);
-    font-size: 0.56rem;
-    font-weight: 800;
-    letter-spacing: 0.06em;
-  }
+  .card-status-corner,
   .trailer-pill-btn {
     position: absolute;
-    bottom: 0.85rem;
-    right: 0.75rem;
-    z-index: 6;
-    width: 30px;
-    height: 30px;
-    border-radius: 50%;
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 45%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-surface-0) 78%, transparent);
-    color: var(--cui-primary);
+    top: var(--cui-space-xs);
+    background: var(--cui-glass-heavy);
+    border-radius: var(--cui-radius-sm);
+  }
+  .card-status-corner {
+    right: var(--cui-space-xs);
+    max-width: calc(100% - var(--cui-touch-min) - 24px);
+    z-index: 3;
+    padding: 4px 6px;
+    border: 1px solid color-mix(in srgb, var(--st-col) 60%, transparent);
+    color: var(--cui-text-primary);
+    font-size: var(--cui-text-xs);
+    line-height: 1.3;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+    text-align: end;
+  }
+  .trailer-pill-btn {
+    left: var(--cui-space-xs);
+    z-index: 5;
+    width: var(--cui-touch-min);
+    height: var(--cui-touch-min);
+    border: 1px solid var(--cui-glass-border);
+    color: var(--cui-text-primary);
     display: grid;
     place-items: center;
-    opacity: 0;
-    transform: scale(0.88);
     cursor: pointer;
-    transition:
-      opacity var(--cui-duration-fast) var(--cui-ease-standard),
-      transform var(--cui-duration-fast) var(--cui-ease-standard),
-      background var(--cui-duration-fast) var(--cui-ease-standard);
   }
-  .media-card-v3:hover .trailer-pill-btn,
-  .media-card-v3:focus-within .trailer-pill-btn {
-    opacity: 1;
-    transform: scale(1);
-  }
-  .trailer-pill-btn:hover {
-    background: var(--cui-primary);
-    color: var(--cui-surface-0);
-  }
-  .trailer-pill-btn .material-icons {
-    font-size: 18px;
+  .trailer-pill-btn:focus-visible {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 2px;
   }
   .card-overlay {
-    position: absolute;
-    inset: 0;
     display: flex;
     flex-direction: column;
     justify-content: flex-end;
-    padding: 0.95rem 1rem;
+    padding: clamp(8px, 6cqi, 16px);
     background: linear-gradient(
       to top,
-      color-mix(in srgb, var(--cui-surface-0) 98%, transparent) 0%,
-      color-mix(in srgb, var(--cui-surface-0) 78%, transparent) 34%,
-      color-mix(in srgb, var(--cui-surface-0) 18%, transparent) 62%,
-      transparent 100%
+      var(--cui-surface-0),
+      color-mix(in srgb, var(--cui-surface-0) 82%, transparent) 24%,
+      transparent 59%
     );
-    border-radius: var(--cui-radius-surface, 10px);
-    z-index: 2;
-    transition: background var(--cui-duration-slow) var(--cui-ease-standard);
-  }
-  .card-overlay:before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: var(--cui-radius-md);
-    background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
-    background-size: 8px 8px;
-    opacity: 0.025;
-    mask-image: linear-gradient(to top, black 0%, transparent 70%);
-    -webkit-mask-image: linear-gradient(to top, black 0%, transparent 70%);
     pointer-events: none;
-    z-index: 0;
-    transition: opacity var(--cui-duration-base) var(--cui-ease-standard);
-  }
-  .media-card-v3:hover .card-overlay {
-    background: linear-gradient(
-      to top,
-      color-mix(in srgb, var(--cui-surface-0) 98%, transparent) 0%,
-      color-mix(in srgb, var(--cui-surface-0) 76%, transparent) 55%,
-      color-mix(in srgb, var(--cui-surface-0) 36%, transparent) 100%
-    );
-  }
-  .media-card-v3:hover .card-overlay:before {
-    opacity: 0.06;
-  }
-  .card-status {
-    display: inline-flex;
-    width: fit-content;
-    margin-bottom: 0.55rem;
-    padding: 0.3rem 0.5rem;
-    border: 1px solid var(--cui-surface-active);
-    border-radius: var(--cui-radius-full);
-    background: var(--cui-glass-heavy);
-    color: var(--cui-text-primary);
-    font-family: var(--cui-font-mono);
-    font-size: 0.65rem;
-    font-weight: 800;
-    letter-spacing: 0.06em;
   }
   .overlay-main {
-    transform: translateY(0);
-    transition: transform var(--cui-duration-slow) var(--cui-ease-standard);
+    display: grid;
+    gap: 6px;
   }
-  .media-card-v3:hover .overlay-main {
-    transform: translateY(0);
-  }
-  .card-title-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: 0.75rem;
-    margin-bottom: 0.5rem;
+  .badge-container :global(.badge) {
+    background: var(--cui-glass-heavy);
   }
   .card-title {
     margin: 0;
-    font-size: 1.05rem;
-    font-weight: 800;
+    font: 700 var(--cui-text-lg)/1.18 var(--cui-font-heading);
     color: var(--cui-text-primary);
-    line-height: 1.2;
-    display: -webkit-box;
+    text-shadow: 0 1px 3px var(--cui-surface-0);
     -webkit-line-clamp: 2;
     line-clamp: 2;
+  }
+  .card-title,
+  .expand-overview {
+    display: -webkit-box;
     -webkit-box-orient: vertical;
     overflow: hidden;
-    text-shadow: 0 2px 4px color-mix(in srgb, var(--cui-surface-0) 65%, transparent);
+    overflow-wrap: anywhere;
   }
-  .card-year {
-    font-size: 0.8rem;
-    font-weight: 700;
-    color: var(--cui-primary);
-    font-family: var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
-    opacity: 0.9;
-    flex-shrink: 0;
-  }
-  .card-stats {
+  .card-stats,
+  .stat-item,
+  .btn-more {
     display: flex;
     align-items: center;
-    gap: 0.75rem;
+    gap: var(--cui-space-xs);
+    flex-wrap: wrap;
+    color: var(--cui-text-secondary);
+    font-size: var(--cui-text-xs);
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
   }
   .stat-item {
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
-    font-size: 0.75rem;
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-    color: var(--cui-text-secondary);
-  }
-  .stat-item.rating {
+    gap: 4px;
     color: var(--cui-gold);
   }
-  .stat-item.rating .material-icons {
-    font-size: 14px;
-  }
   .overlay-expand {
-    block-size: 0;
-    overflow: hidden;
-    opacity: 0;
-    interpolate-size: allow-keywords;
-    transition:
-      block-size var(--cui-duration-slow) var(--cui-ease-standard),
-      opacity var(--cui-duration-slow) var(--cui-ease-standard),
-      margin-top var(--cui-duration-slow) var(--cui-ease-standard);
-    display: flex;
-    flex-direction: column;
-  }
-  .media-card-v3:hover .overlay-expand,
-  .media-card-v3:focus-within .overlay-expand {
-    block-size: auto;
-    opacity: 1;
-    margin-top: 0.75rem;
-  }
-  @supports not (interpolate-size: allow-keywords) {
-    .overlay-expand {
-      block-size: auto;
-      max-block-size: 0;
-      transition:
-        max-block-size var(--cui-duration-slow) var(--cui-ease-standard),
-        opacity var(--cui-duration-slow) var(--cui-ease-standard),
-        margin-top var(--cui-duration-slow) var(--cui-ease-standard);
-    }
-    .media-card-v3:hover .overlay-expand,
-    .media-card-v3:focus-within .overlay-expand {
-      max-block-size: 180px;
-    }
+    display: none;
+    margin-top: var(--cui-space-xs);
   }
   .expand-overview {
     margin: 0;
-    font-size: 0.8rem;
-    line-height: 1.5;
-    color: var(--cui-text-secondary);
-    display: -webkit-box;
+    font-size: var(--cui-text-xs);
+    line-height: 1.45;
+    color: var(--cui-text-primary);
     -webkit-line-clamp: 3;
     line-clamp: 3;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
   }
   .expand-overview.clamp-2 {
     -webkit-line-clamp: 2;
     line-clamp: 2;
   }
-  .expand-actions {
-    margin-top: 0.75rem;
-    display: flex;
-    justify-content: flex-end;
-  }
   .btn-more {
-    background: color-mix(in srgb, var(--cui-primary) 5%, transparent);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 30%, transparent);
+    margin-top: 6px;
     color: var(--cui-primary);
-    padding: 0.3rem 0.6rem;
-    font-size: 0.65rem;
-    font-weight: 900;
-    letter-spacing: 0.15em;
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-    transition:
-      background var(--cui-duration-fast) var(--cui-ease-standard),
-      color var(--cui-duration-fast) var(--cui-ease-standard),
-      border-color var(--cui-duration-fast) var(--cui-ease-standard),
-      box-shadow var(--cui-duration-fast) var(--cui-ease-standard);
-    font-family: var(--cui-font-mono);
-    clip-path: polygon(
-      4px 0%,
-      100% 0%,
-      100% calc(100% - 4px),
-      calc(100% - 4px) 100%,
-      0% 100%,
-      0% 4px
-    );
   }
-  .media-card-v3:hover .btn-more {
-    border-color: color-mix(in srgb, var(--cui-primary) 60%, transparent);
-    background: color-mix(in srgb, var(--cui-primary) 10%, transparent);
+  .media-card-v3:focus-within .overlay-expand {
+    display: block;
   }
-  .btn-more:hover {
-    background: var(--cui-primary);
-    color: var(--cui-surface-0);
-    border-color: var(--cui-primary);
-    box-shadow: 0 0 15px color-mix(in srgb, var(--cui-primary) 40%, transparent);
+  .media-card-v3:focus-within .card-overlay {
+    background: linear-gradient(to top, var(--cui-surface-0), var(--cui-glass) 55%, transparent);
   }
-  .btn-more .material-icons {
-    font-size: 14px;
-  }
-  @media (hover: none), (pointer: coarse) {
-    .media-card-v3:hover {
-      transform: none;
+  @media (hover: hover) {
+    .media-card-v3:hover .card-inner {
+      border-color: var(--cui-glass-border-active);
     }
-    .card-overlay {
-      background: linear-gradient(
-        to top,
-        var(--cui-surface-0) 0%,
-        color-mix(in srgb, var(--cui-surface-0) 84%, transparent) 48%,
-        color-mix(in srgb, var(--cui-surface-0) 18%, transparent) 78%,
-        transparent 100%
-      );
+    .media-card-v3:hover .overlay-expand {
+      display: block;
     }
+    .media-card-v3:hover .card-overlay {
+      background: linear-gradient(to top, var(--cui-surface-0), var(--cui-glass) 55%, transparent);
+    }
+    .trailer-pill-btn:hover {
+      background: var(--cui-primary);
+      color: var(--cui-surface-0);
+    }
+  }
+  @container poster (width < 175px) {
+    .card-status-corner {
+      font-size: var(--cui-text-xs);
+      text-transform: lowercase;
+      padding: 3px;
+    }
+    .card-status-corner::first-letter {
+      text-transform: uppercase;
+    }
+  }
+  @container poster (width < 190px) {
     .card-title {
-      font-size: 1.1rem;
-      text-shadow: 0 2px 6px var(--cui-surface-0);
+      font-size: var(--cui-text-base);
     }
-    .card-year,
-    .stat-item {
-      opacity: 1;
-    }
-  }
-  @media (max-width: 768px) {
-    .card-overlay {
-      padding: 0.75rem;
-      background: linear-gradient(
-        to top,
-        var(--cui-surface-1) 0%,
-        color-mix(in srgb, var(--cui-surface-1) 92%, transparent) 44%,
-        color-mix(in srgb, var(--cui-surface-1) 24%, transparent) 74%,
-        transparent 100%
-      );
-    }
-    .card-title {
-      font-size: 0.88rem;
-    }
-    .card-status {
-      color: var(--cui-text-primary);
-      background: var(--cui-surface-2);
-      border-color: var(--cui-glass-border);
-    }
-    .stat-item {
-      color: var(--cui-text-primary);
+    .expand-overview {
+      -webkit-line-clamp: 1;
+      line-clamp: 1;
     }
   }
 </style>

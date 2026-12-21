@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ListChecks, X } from 'lucide-svelte';
   import { Badge, Button } from '@media-set/core-ui';
 
   interface Props {
@@ -35,10 +36,10 @@
 <div class="header-actions">
   {#if canSmartGrab}
     <Button
-      icon="auto_awesome"
       size="md"
       title="Combine eligible releases across sources and show season gaps"
-      onclick={() => onSmartGrab?.()}>Build season plan</Button
+      onclick={() => onSmartGrab?.()}
+      ><ListChecks size={18} aria-hidden="true" /> Build season plan</Button
     >
   {/if}
   <button
@@ -47,7 +48,7 @@
     onclick={() => onClose?.()}
     aria-label="Close Smart Search"
   >
-    <span class="material-icons" aria-hidden="true">close</span>
+    <X size={20} aria-hidden="true" />
   </button>
 </div>
 
@@ -70,6 +71,7 @@
   }
 
   h2 {
+    overflow-wrap: anywhere;
     margin: var(--cui-space-xs) 0 0;
     font-size: var(--cui-text-xl);
     font-weight: 800;
@@ -87,7 +89,7 @@
   .header-actions {
     display: flex;
     align-items: center;
-    gap: 1rem;
+    gap: var(--cui-space-xs);
   }
 
   .close-btn {
@@ -121,6 +123,22 @@
   }
 
   @media (max-width: 640px) {
+    :global(.modal-header-content):has(.header-main) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: var(--cui-space-xs);
+    }
+    .header-actions {
+      display: contents;
+    }
+    .header-actions :global(.flasharr-btn) {
+      grid-column: 1 / -1;
+      justify-self: start;
+    }
+    .close-btn {
+      grid-column: 2;
+      grid-row: 1;
+    }
     .header-hint {
       display: none;
     }

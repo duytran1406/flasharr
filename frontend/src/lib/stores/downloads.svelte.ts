@@ -469,18 +469,32 @@ export function acquisitionToTask(dto: AcquisitionDto): DownloadTask {
       : 0;
 
   const sourceKind = dto.source.kind;
+  const providerHint = (dto.provider_label ?? '').trim().toLowerCase();
+  const displayLower = (dto.source.display ?? '').trim().toLowerCase();
+  const isDebridDto =
+    sourceKind === 'debrid_item' ||
+    dto.transport === 'debrid_http' ||
+    /\b(torbox|debrid|real-debrid|alldebrid|premiumize|offcloud)\b/.test(providerHint);
+  const isDirectHttpDto =
+    !isDebridDto &&
+    (sourceKind === 'hosted_file' || sourceKind === 'hosted_folder') &&
+    (providerHint === 'direct http' ||
+      (displayLower.includes('://') && !displayLower.includes('fshare.')));
+
   let download_source: string | null = null;
   if (sourceKind === 'torrent') download_source = 'torrent';
-  else if (sourceKind === 'debrid_item') download_source = 'torbox';
+  else if (isDebridDto) download_source = 'torbox';
+  else if (isDirectHttpDto) download_source = 'http';
   else if (sourceKind === 'hosted_file' || sourceKind === 'hosted_folder')
     download_source = 'fshare';
 
   const infoHash = extractBtihHash(dto.info_hash) ?? extractBtihHash(dto.source.display);
-  const defaultProvider =
-    sourceKind === 'debrid_item'
-      ? 'Debrid'
-      : sourceKind === 'torrent'
-        ? 'Embedded BitTorrent'
+  const defaultProvider = isDebridDto
+    ? 'Debrid'
+    : sourceKind === 'torrent'
+      ? 'Embedded BitTorrent'
+      : isDirectHttpDto
+        ? 'Direct HTTP'
         : 'Fshare';
   const providerLabel = dto.provider_label?.trim() || defaultProvider;
   const transport =

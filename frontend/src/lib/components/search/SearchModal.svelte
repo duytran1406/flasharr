@@ -1,5 +1,6 @@
 <!-- Lucian UX/UI Prompt #092 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#092 -->
 <script lang="ts">
+  import { X } from 'lucide-svelte';
   import { untrack } from 'svelte';
   import { Button, Modal } from '@media-set/core-ui';
   import type { MediaRefDto } from '$lib/api/generated/MediaRefDto';
@@ -96,7 +97,7 @@
       {media.title}{target.kind !== 'movie' ? ` · Season ${target.season}` : ''}
     </h2>
     <button type="button" class="close-btn" aria-label="Close search dialog" onclick={onClose}>
-      <span class="material-icons" aria-hidden="true">close</span>
+      <X size={20} aria-hidden="true" />
     </button>
   {/snippet}
   <div class="body">
@@ -270,7 +271,6 @@
   .results {
     display: flex;
     flex-direction: column;
-    gap: var(--cui-space-xs);
     overflow-y: auto;
     min-height: 160px;
   }

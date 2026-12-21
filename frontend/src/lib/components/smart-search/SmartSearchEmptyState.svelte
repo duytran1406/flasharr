@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { SearchX } from 'lucide-svelte';
   import type { SourceRow } from '$lib/stores/search.reducer';
   import type { SmartSearchResponseLike } from './resultUtils';
 
@@ -23,7 +24,7 @@
 </script>
 
 <div class="empty-state" role="status" aria-live="polite">
-  <span class="material-icons" aria-hidden="true">search_off</span>
+  <SearchX size={32} aria-hidden="true" />
   <p>No matching releases found yet.</p>
   <span class="hint"
     >Try switching source tabs, checking indexer connections in Settings, or pasting a direct link.</span
@@ -70,7 +71,7 @@
   .source-status {
     color: var(--cui-gold);
     font-family: var(--cui-font-mono);
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
   }
 
   .live-sources {
@@ -82,12 +83,13 @@
   }
 
   .src-pill {
+    overflow-wrap: anywhere;
     padding: 3px 9px;
     border-radius: var(--cui-radius-full);
     background: var(--cui-surface-2);
     border: 1px solid var(--cui-glass-border);
     font-family: var(--cui-font-mono);
-    font-size: 0.65rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     color: var(--cui-text-secondary);
   }

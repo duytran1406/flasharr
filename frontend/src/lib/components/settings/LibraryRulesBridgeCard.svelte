@@ -1,4 +1,16 @@
 <script lang="ts">
+  import {
+    ArrowRight,
+    CircleAlert,
+    FolderOpen,
+    HardDrive,
+    Layers,
+    ListChecks,
+    Lock,
+    Megaphone,
+    Radar,
+    SlidersHorizontal,
+  } from 'lucide-svelte';
   import { onMount } from 'svelte';
   import { get as getStoreValue } from 'svelte/store';
   import { resolve } from '$app/paths';
@@ -46,12 +58,12 @@
   });
 </script>
 
-<section class="bento-card bridge-card" aria-labelledby="general-library-bridge">
-  <div class="bento-head cyan-accent bridge-head">
+<section class="bridge-card" aria-labelledby="general-library-bridge">
+  <div class="bridge-head">
     <div class="head-left">
-      <span class="material-icons" aria-hidden="true">auto_awesome_motion</span>
+      <Layers size={16} aria-hidden="true" />
       <div>
-        <h2 id="general-library-bridge">MEDIA PROFILES, LISTS &amp; NOTIFICATIONS</h2>
+        <h3 id="general-library-bridge">MEDIA PROFILES, LISTS &amp; NOTIFICATIONS</h3>
         <p class="card-sub">
           Quick jump to Radarr / Sonarr automation rules, TRaSH presets, watchlists, and alerts.
         </p>
@@ -63,9 +75,9 @@
     <div class="bridge-grid">
       <a class="bridge-tile primary-tile" href={resolve('/arr/settings')}>
         <div class="tile-head">
-          <span class="material-icons tile-icon" aria-hidden="true">tune</span>
+          <span class="tile-icon"><SlidersHorizontal size={18} aria-hidden="true" /></span>
           <strong>Quality Profiles &amp; TRaSH Guides</strong>
-          <span class="material-icons arrow" aria-hidden="true">arrow_forward</span>
+          <span class="arrow"><ArrowRight size={18} aria-hidden="true" /></span>
         </div>
         <p>
           Choose 4K / 1080p / VietDub quality presets, set Upgrade-Until cutoffs, and apply 1-click
@@ -75,9 +87,9 @@
 
       <a class="bridge-tile" href={resolve('/arr/settings')}>
         <div class="tile-head">
-          <span class="material-icons tile-icon" aria-hidden="true">playlist_add_check</span>
+          <span class="tile-icon"><ListChecks size={18} aria-hidden="true" /></span>
           <strong>Watchlists &amp; Library Folders</strong>
-          <span class="material-icons arrow" aria-hidden="true">arrow_forward</span>
+          <span class="arrow"><ArrowRight size={18} aria-hidden="true" /></span>
         </div>
         <p>
           Auto-sync TMDB, Trakt, and MDBList watchlists, manage Movie &amp; TV root folders, and
@@ -91,7 +103,7 @@
         onclick={(event) => jumpToSettingsTab(event, 'integrations')}
       >
         <div class="tile-head">
-          <span class="material-icons tile-icon" aria-hidden="true">campaign</span>
+          <span class="tile-icon"><Megaphone size={18} aria-hidden="true" /></span>
           <strong>Push Alerts &amp; Calendar .ics</strong>
           <Badge variant={activeAlertsCount > 0 ? 'success' : 'grey'} size="xs">
             {activeAlertsCount > 0 ? `${activeAlertsCount} Active` : 'Set Up'}
@@ -105,9 +117,9 @@
 
       <a class="bridge-tile" href={resolve('/arr/wanted')}>
         <div class="tile-head">
-          <span class="material-icons tile-icon" aria-hidden="true">radar</span>
+          <span class="tile-icon"><Radar size={18} aria-hidden="true" /></span>
           <strong>Library Ops: Wanted &amp; Queue</strong>
-          <span class="material-icons arrow" aria-hidden="true">arrow_forward</span>
+          <span class="arrow"><ArrowRight size={18} aria-hidden="true" /></span>
         </div>
         <p>
           Monitor missing episodes, Cutoff Unmet upgrades, active queue holds, import history, and
@@ -120,9 +132,13 @@
       {#if storageStatus}
         <div class="storage-top">
           <div class="storage-copy">
-            <span class="material-icons" aria-hidden="true">
-              {storageStatus.mounted ? (storageStatus.read_only ? 'lock' : 'storage') : 'error'}
-            </span>
+            {#if !storageStatus.mounted}<CircleAlert
+                size={18}
+                aria-hidden="true"
+              />{:else if storageStatus.read_only}<Lock
+                size={18}
+                aria-hidden="true"
+              />{:else}<HardDrive size={18} aria-hidden="true" />{/if}
             <div class="storage-paths">
               <b>{storageStatus.message || 'Library root mounted'}</b>
               <small class="mono" title={storageStatus.path || 'Not mounted'}>
@@ -147,7 +163,7 @@
         </div>
       {:else}
         <div class="storage-empty">
-          <span class="material-icons" aria-hidden="true">folder_open</span>
+          <FolderOpen size={16} aria-hidden="true" />
           <div class="storage-empty-copy">
             <b>No Movie or TV library folders configured yet</b>
             <span>Add your `/media/movies` and `/media/tv` root folders in Media Profiles.</span>
@@ -161,17 +177,19 @@
 
 <style>
   .bridge-card {
+    overflow: hidden;
+    border-radius: var(--cui-radius-card);
     display: flex;
     flex-direction: column;
     min-width: 0;
     min-height: 0;
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 24%, var(--cui-glass-border));
-    background: var(--cui-glass);
-    box-shadow: var(--cui-shadow-glass);
+    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-surface-1);
   }
 
   .bridge-head {
-    border-left: none;
+    padding: var(--cui-space-sm) var(--cui-space-md);
+    background: var(--cui-surface-2);
   }
 
   .head-left {
@@ -181,17 +199,16 @@
     min-width: 0;
   }
 
-  .head-left h2 {
+  .head-left h3 {
     margin: 0;
     color: var(--cui-text-primary);
-    font: 800 0.76rem/1.2 var(--cui-font-heading);
-    letter-spacing: 0.1em;
+    font: 600 var(--cui-text-sm)/1.3 var(--cui-font-heading);
   }
 
   .card-sub {
     margin: 2px 0 0;
     color: var(--cui-text-secondary);
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     line-height: 1.35;
   }
 
@@ -200,7 +217,7 @@
     flex: 1;
     flex-direction: column;
     gap: 0.75rem;
-    padding: 1rem 1.15rem;
+    padding: var(--cui-space-md);
   }
 
   .bridge-grid {
@@ -214,9 +231,8 @@
     flex-direction: column;
     gap: 0.35rem;
     padding: 0.75rem 0.85rem;
-    border-radius: var(--cui-radius-surface, 10px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-2);
+    border-radius: var(--cui-radius-sm);
+    background: var(--cui-surface-hover);
     text-decoration: none;
     transition:
       border-color var(--cui-duration-fast) var(--cui-ease-standard),
@@ -224,13 +240,11 @@
   }
 
   .bridge-tile.primary-tile {
-    border-color: color-mix(in srgb, var(--cui-primary) 34%, var(--cui-glass-border));
     background: color-mix(in srgb, var(--cui-primary) 6%, var(--cui-surface-2));
   }
 
   .bridge-tile:hover {
-    border-color: var(--cui-primary);
-    background: color-mix(in srgb, var(--cui-primary) 10%, var(--cui-surface-2));
+    background: var(--cui-surface-active);
   }
 
   .tile-head {
@@ -251,7 +265,7 @@
     min-width: 0;
     color: var(--cui-text-primary);
     font-family: var(--cui-font-heading);
-    font-size: 0.82rem;
+    font-size: var(--cui-text-sm);
     line-height: 1.25;
   }
 
@@ -268,7 +282,7 @@
   .bridge-tile p {
     margin: 0;
     color: var(--cui-text-secondary);
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     line-height: 1.42;
   }
 
@@ -300,7 +314,7 @@
     flex: 1;
   }
 
-  .storage-copy .material-icons {
+  .storage-copy :global(svg) {
     color: var(--cui-primary);
     font-size: 1.2rem;
     flex-shrink: 0;
@@ -321,12 +335,12 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 0.68rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
   }
 
   .storage-nums {
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
     white-space: nowrap;
   }
@@ -355,7 +369,7 @@
     gap: 0.55rem;
   }
 
-  .storage-empty .material-icons {
+  .storage-empty :global(svg) {
     color: var(--cui-primary);
     font-size: 1.25rem;
   }
@@ -373,7 +387,7 @@
 
   .storage-empty-copy span {
     display: block;
-    font-size: 0.7rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
   }
 
@@ -386,7 +400,7 @@
     border: 1px solid color-mix(in srgb, var(--cui-primary) 38%, var(--cui-glass-border));
     background: color-mix(in srgb, var(--cui-primary) 10%, var(--cui-surface-0));
     color: var(--cui-primary);
-    font: 700 0.7rem/1 var(--cui-font-mono);
+    font: 700 var(--cui-text-xs)/1 var(--cui-font-mono);
     text-decoration: none;
   }
 

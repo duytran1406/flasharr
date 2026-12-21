@@ -1,5 +1,6 @@
 <!-- Lucian UX/UI Prompt #070 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#070 -->
 <script lang="ts">
+  import { CircleAlert, CircleCheck, Info, TriangleAlert, X } from 'lucide-svelte';
   import { onDestroy, untrack } from 'svelte';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import { toasts } from '$lib/stores/toasts';
@@ -244,13 +245,13 @@
       <div class="toast-header">
         <div class="toast-icon" aria-hidden="true">
           {#if toast.type === 'success'}
-            <span class="material-icons">check_circle</span>
+            <CircleCheck size={18} aria-hidden="true" />
           {:else if toast.type === 'error'}
-            <span class="material-icons">error</span>
+            <CircleAlert size={18} aria-hidden="true" />
           {:else if toast.type === 'warning'}
-            <span class="material-icons">warning</span>
+            <TriangleAlert size={18} aria-hidden="true" />
           {:else}
-            <span class="material-icons">info</span>
+            <Info size={18} aria-hidden="true" />
           {/if}
         </div>
         <span class="toast-timestamp">[{toast.timestamp}]</span>
@@ -261,7 +262,7 @@
           onclick={() => toasts.remove(toast.id)}
           aria-label="Close notification"
         >
-          <span class="material-icons" aria-hidden="true">close</span>
+          <X size={18} aria-hidden="true" />
         </button>
       </div>
       <div class="toast-message">{toast.message}</div>
@@ -293,11 +294,9 @@
     left: 0;
     right: 0;
     width: 100%;
-    background: var(--cui-glass-heavy);
-    backdrop-filter: blur(24px);
-    -webkit-backdrop-filter: blur(24px);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: 0;
+    background: var(--cui-surface-2);
+    border: 1px solid color-mix(in srgb, var(--toast-color) 40%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-control);
     overflow: hidden;
     box-shadow: var(--cui-shadow-glass);
     pointer-events: auto;
@@ -344,23 +343,6 @@
     opacity: 0.18;
   }
 
-  /* Halftone dot bleed - masked to left edge, uses severity color */
-  .toast-terminal::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    width: 110px;
-    background-image: radial-gradient(circle, var(--toast-color) 1px, transparent 1px);
-    background-size: 8px 8px;
-    opacity: 0.08;
-    pointer-events: none;
-    z-index: 0;
-    mask-image: linear-gradient(to right, black 0%, transparent 75%);
-    -webkit-mask-image: linear-gradient(to right, black 0%, transparent 75%);
-  }
-
   /* Lucian #070 2px severity countdown bar */
   .u070-bar {
     position: absolute;
@@ -380,7 +362,7 @@
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    padding: 0.65rem 0.9rem;
+    padding-inline: var(--cui-space-md) var(--cui-space-xxs);
     background: var(--cui-surface-hover);
     border-bottom: 1px solid var(--cui-glass-border);
     font-size: 0.75rem;
@@ -394,19 +376,20 @@
     justify-content: center;
   }
 
-  .toast-icon .material-icons {
-    font-size: 1.125rem;
+  .toast-icon,
+  .toast-level {
+    color: var(--toast-color);
   }
 
   .toast-timestamp {
-    color: var(--cui-text-tertiary);
-    font-size: 0.7rem;
+    color: var(--cui-text-secondary);
+    font-size: var(--cui-text-xs);
     font-variant-numeric: tabular-nums;
   }
 
   .toast-level {
     font-weight: 700;
-    font-size: 0.7rem;
+    font-size: var(--cui-text-xs);
     letter-spacing: 0.5px;
   }
 
@@ -414,21 +397,23 @@
     margin-left: auto;
     background: none;
     border: none;
-    color: var(--cui-text-tertiary);
+    color: var(--cui-text-secondary);
     cursor: pointer;
     width: var(--cui-touch-min, 44px);
     height: var(--cui-touch-min, 44px);
     padding: 0;
     border-radius: 0;
-    transition: all var(--cui-duration-fast) var(--cui-ease-standard);
+    transition: color var(--cui-duration-fast) var(--cui-ease-standard);
     display: flex;
     align-items: center;
     justify-content: center;
   }
 
-  .toast-close:hover {
-    background: var(--cui-surface-active);
-    color: var(--cui-text-primary);
+  @media (hover: hover) {
+    .toast-close:hover {
+      background: var(--cui-surface-active);
+      color: var(--cui-text-primary);
+    }
   }
 
   .toast-close:focus-visible {
@@ -436,15 +421,10 @@
     outline-offset: -2px;
   }
 
-  .toast-close .material-icons {
-    font-size: 1rem;
-  }
-
   .toast-message {
     padding: 0.85rem 1rem 0.95rem;
     color: var(--cui-text-primary);
-    font-size: 0.8rem;
-    line-height: 1.5;
+    font: 400 var(--cui-text-sm)/1.5 var(--cui-font-body);
     white-space: pre-line;
     word-break: break-word;
     position: relative;
@@ -453,43 +433,19 @@
 
   /* Severity colors - full border tint + icon + level text */
   .toast-success {
-    border-color: color-mix(in srgb, var(--cui-secondary) 40%, var(--cui-glass-border));
     --toast-color: var(--cui-secondary);
   }
 
-  .toast-success .toast-icon .material-icons,
-  .toast-success .toast-level {
-    color: var(--cui-secondary);
-  }
-
   .toast-error {
-    border-color: color-mix(in srgb, var(--cui-danger) 40%, var(--cui-glass-border));
     --toast-color: var(--cui-danger);
   }
 
-  .toast-error .toast-icon .material-icons,
-  .toast-error .toast-level {
-    color: var(--cui-danger);
-  }
-
   .toast-warning {
-    border-color: color-mix(in srgb, var(--cui-warning) 40%, var(--cui-glass-border));
     --toast-color: var(--cui-warning);
   }
 
-  .toast-warning .toast-icon .material-icons,
-  .toast-warning .toast-level {
-    color: var(--cui-warning);
-  }
-
   .toast-info {
-    border-color: color-mix(in srgb, var(--cui-primary) 40%, var(--cui-glass-border));
     --toast-color: var(--cui-primary);
-  }
-
-  .toast-info .toast-icon .material-icons,
-  .toast-info .toast-level {
-    color: var(--cui-primary);
   }
 
   /* Mobile Responsive */
@@ -499,16 +455,6 @@
       right: max(10px, env(safe-area-inset-right, 0px));
       left: max(10px, env(safe-area-inset-left, 0px));
       width: auto;
-    }
-
-    .toast-header {
-      padding: 0.6rem 0.85rem;
-      font-size: 0.7rem;
-    }
-
-    .toast-message {
-      padding: 0.75rem 0.875rem 0.85rem;
-      font-size: 0.75rem;
     }
 
     .toast-timestamp {

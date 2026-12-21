@@ -41,6 +41,7 @@
   const routeId = $derived(page.params.id as string);
 
   let tv = $state<TMDBTVShowDetails | null>(null);
+  let ratingSource = $state('TMDB');
   let canonicalTvdbId = $state<number | null>(null);
   let legacyTmdbId = $state<number | null>(null);
   let similar = $state<TMDBTVShow[]>([]);
@@ -239,6 +240,7 @@
         activeTmdbId && fetchedTv ? fetchedTv.seasons.map((s) => s.season_number) : [];
 
       sonarrEpisodes = fetchedEpisodes;
+      ratingSource = fetchedTv?.vote_average ? 'TMDB' : 'Library';
       const effectiveTv =
         fetchedTv ??
         (matchedSeries ? buildLibraryFallbackTv(matchedSeries, fetchedEpisodes) : null);
@@ -568,10 +570,6 @@
       });
     }
   });
-
-  function goBack() {
-    window.history.back();
-  }
 </script>
 
 <svelte:head>
@@ -580,11 +578,6 @@
 
 <div class="media-detail-view" data-view="tv">
   <div class="detail-container">
-    <button class="detail-back" type="button" onclick={goBack}>
-      <span class="material-icons" aria-hidden="true">arrow_back</span>
-      Back
-    </button>
-
     {#if !loading && loadError && !tv}
       <div class="detail-error-wrap">
         <ErrorState
@@ -595,6 +588,8 @@
         />
       </div>
     {:else}
+      <TVDetailHero {tv} {loading} {libraryProgress} bind:posterLoaded bind:backdropLoaded />
+
       <div class="top-deck-wrap">
         <TitleManagementDeck
           controller={tvArrController}
@@ -616,12 +611,10 @@
         />
       </div>
 
-      <TVDetailHero {tv} {loading} {libraryProgress} bind:posterLoaded bind:backdropLoaded />
-
       <div class="detail-grid">
         <div class="main-content">
-          <section class="overview-section">
-            <h3 class="section-label">Overview</h3>
+          <section class="overview-card">
+            <h2 class="section-label">Overview</h2>
             {#if loading}
               <div class="skeleton skeleton-text"></div>
               <div class="skeleton skeleton-text"></div>
@@ -682,9 +675,7 @@
           {tags}
           {tv}
           onWatchTrailer={addTmdbId !== null ? handleWatchTrailer : undefined}
-          onOpenAddModal={() => (addModalOpen = true)}
-          onOpenEditModal={() => (editModalOpen = true)}
-          onOpenFilesModal={() => (filesModalOpen = true)}
+          {ratingSource}
         />
       </div>
     {/if}
@@ -722,76 +713,45 @@
     width: 100%;
     max-width: 1400px;
     margin: 0 auto;
-    padding: 1rem 2rem 0.75rem;
+    padding: 1.5rem 2rem 0;
   }
   .top-deck-wrap :global(.title-deck) {
     margin-bottom: 0;
   }
-  .detail-back {
-    align-self: flex-start;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    min-height: var(--cui-touch-min);
-    margin: 0.75rem 2rem 0;
-    padding: 0.5rem 0.75rem;
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-md);
-    background: var(--cui-glass);
-    color: var(--cui-text-primary);
-    font: 700 0.75rem var(--cui-font-mono);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    cursor: pointer;
-    transition:
-      border-color var(--cui-duration-fast) var(--cui-ease-standard),
-      color var(--cui-duration-fast) var(--cui-ease-standard);
-  }
-  @media (min-width: 768px) {
-    .detail-back {
-      display: none;
-    }
-  }
-  .detail-back:hover,
-  .detail-back:focus-visible {
-    border-color: var(--cui-primary);
-    color: var(--cui-primary);
-  }
-  .detail-back .material-icons {
-    font-size: 1rem;
-  }
   .detail-grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 330px;
-    gap: 2.5rem;
-    padding: 2.25rem 2rem 3rem;
+    gap: 1.75rem;
+    padding: 1.5rem 2rem 3rem;
     max-width: 1400px;
     margin: 0 auto;
     width: 100%;
+    align-items: start;
   }
   .main-content {
     min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+  }
+  .overview-card {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    gap: var(--cui-space-sm);
+    overflow-wrap: anywhere;
   }
   .section-label {
-    text-transform: uppercase;
-    letter-spacing: 0.15em;
-    font-size: 0.75rem;
-    color: var(--cui-primary);
-    margin-bottom: 1.25rem;
-    font-weight: 800;
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
+    font: 650 var(--cui-text-lg)/1.3 var(--cui-font-heading);
+    margin: 0;
+    color: var(--cui-text-primary);
   }
   .overview-text {
-    font-size: 1.05rem;
-    line-height: 1.75;
+    font-size: 0.98rem;
+    line-height: 1.7;
     color: var(--cui-text-secondary);
-    margin-bottom: 3rem;
+    margin: 0;
     max-width: 68ch;
-  }
-  .overview-section {
-    margin-bottom: 0;
   }
   .skeleton {
     position: relative;
@@ -824,9 +784,6 @@
     }
   }
   @media (max-width: 768px) {
-    .detail-back {
-      margin: 0.5rem 1rem 0;
-    }
     .top-deck-wrap {
       padding: 0.75rem 1rem 0.65rem;
     }
@@ -838,7 +795,7 @@
     .overview-text {
       font-size: 0.95rem;
       line-height: 1.6;
-      margin-bottom: 1.75rem;
+      margin-bottom: 0;
     }
   }
   @media (max-width: 480px) {

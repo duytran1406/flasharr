@@ -4,10 +4,7 @@
  * Recovered from the compiled 2026-09-02 Flasharr CSS.
  */
 
-.glass-sidebar,
-.glass-header,
-.glass-panel,
-.stat-pill {
+.glass-panel {
   background: var(--cui-glass);
   -webkit-backdrop-filter: blur(24px);
   backdrop-filter: blur(24px);
@@ -236,8 +233,16 @@
   --glow-tint: color-mix(in srgb, var(--cui-accent) 3%, transparent);
 }
 .glow-magenta {
-  --glow-color: color-mix(in srgb, var(--cui-danger) 50%, var(--cui-accent) 25%);
-  --glow-color-solid: color-mix(in srgb, var(--cui-danger) 65%, var(--cui-accent));
+  --glow-color: color-mix(
+    in srgb,
+    var(--cui-danger) 50%,
+    var(--cui-accent) 25%
+  );
+  --glow-color-solid: color-mix(
+    in srgb,
+    var(--cui-danger) 65%,
+    var(--cui-accent)
+  );
   --glow-tint: color-mix(in srgb, var(--cui-danger) 2%, transparent);
 }
 .glow-dim {
@@ -319,30 +324,12 @@
   right: 5%;
 }
 .inset-input {
-  color: var(--cui-text-primary) !important;
-  font-family: var(--cui-font-body) !important;
-  background: var(--cui-input-bg)
-    repeating-linear-gradient(
-      0deg,
-      transparent,
-      transparent 3px,
-      color-mix(in srgb, var(--cui-surface-0) 15%, transparent) 3px 4px
-    ) !important;
-  border: 1px solid var(--cui-input-border) !important;
-  border-radius: var(--cui-radius-control, 8px) !important;
-  padding: 0.75rem 1rem !important;
-  font-size: 0.95rem !important;
-  transition:
-    border-color var(--cui-duration-fast) var(--cui-ease-standard),
-    box-shadow var(--cui-duration-fast) var(--cui-ease-standard) !important;
-  box-shadow: inset 0 2px 6px color-mix(in srgb, var(--cui-surface-0) 45%, transparent) !important;
-}
-.inset-input:focus {
-  border-color: color-mix(in srgb, var(--cui-primary) 35%, transparent) !important;
-  outline: none !important;
-  box-shadow:
-    inset 0 2px 6px color-mix(in srgb, var(--cui-surface-0) 45%, transparent),
-    0 0 8px color-mix(in srgb, var(--cui-primary) 12%, transparent) !important;
+  color: var(--cui-text-primary);
+  font: 400 var(--cui-text-base)/1.3 var(--cui-font-body);
+  background: var(--cui-input-bg);
+  border: 1px solid var(--ux-line-2);
+  border-radius: var(--cui-radius-control);
+  padding: var(--cui-space-sm) var(--cui-space-md);
 }
 .modal-input {
   border: 1px solid var(--cui-glass-border);
@@ -351,10 +338,9 @@
   border-radius: var(--cui-radius-control-lg, 10px);
   padding: 1rem;
 }
+.inset-input:focus,
 .modal-input:focus {
   border-color: var(--cui-primary);
-  box-shadow: var(--cui-glow-primary);
-  outline: none;
 }
 @keyframes shimmer {
   0% {
@@ -388,7 +374,6 @@
   flex-shrink: 0;
   height: 100vh;
   height: 100dvh;
-  transition: width var(--cui-duration-slow) var(--cui-ease-standard);
   display: flex;
   overflow: hidden;
 }
@@ -403,6 +388,7 @@ body.sidebar-collapsed {
   overflow: hidden;
 }
 .glass-header {
+  position: relative;
   height: var(--header-height);
   z-index: 40;
   justify-content: space-between;

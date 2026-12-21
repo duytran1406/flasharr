@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { CheckCheck } from 'lucide-svelte';
   import { Modal } from '@media-set/core-ui';
   import { smartGrabStore } from '$lib/stores/smartGrab';
   import { downloadStore } from '$lib/stores/downloads.svelte';
@@ -28,6 +29,7 @@
     allExpectedEpisodes: [],
     tmdbEpisodeCount: 0,
     airedEpisodes: 0,
+    ownedCount: 0,
     downloadedCount: 0,
     coverageKnown: false,
   };
@@ -208,7 +210,7 @@
   {#snippet header()}
     <SmartGrabHeader
       title={$smartGrabStore.data?.title || 'Smart Grab'}
-      downloadedCount={plan.downloadedCount}
+      downloadedCount={plan.ownedCount}
       {skipDownloaded}
       disabled={isGrabbing}
       onSkipToggle={(skip) => (skipDownloaded = skip)}
@@ -219,7 +221,7 @@
   {#if $smartGrabStore.isOpen && $smartGrabStore.data}
     {#if !hasOptions}
       <div class="empty-state" role="status" aria-live="polite">
-        <span class="material-icons">done_all</span>
+        <CheckCheck size={32} color="var(--cui-secondary)" aria-hidden="true" />
         <p>No eligible episodes to queue.</p>
         <span>Everything is already downloaded or no matching files remain.</span>
       </div>
@@ -237,7 +239,7 @@
       <SmartGrabSetSection
         title="BY QUALITY"
         icon="high_quality"
-        meta={`${plan.qualitySets.length} groups`}
+        meta={`${plan.qualitySets.length} group${plan.qualitySets.length === 1 ? '' : 's'}`}
         sets={plan.qualitySets}
         expanded={expandedSection === 'quality'}
         {expandedSetId}
@@ -250,7 +252,7 @@
       <SmartGrabSetSection
         title="BY RELEASE GROUP"
         icon="group_work"
-        meta={`${plan.releaseGroupSets.length} groups`}
+        meta={`${plan.releaseGroupSets.length} group${plan.releaseGroupSets.length === 1 ? '' : 's'}`}
         sets={plan.releaseGroupSets}
         expanded={expandedSection === 'release'}
         {expandedSetId}
@@ -263,7 +265,7 @@
       <SmartGrabSetSection
         title="BY SOURCE"
         icon="source"
-        meta={`${sourceSets.length} sources`}
+        meta={`${sourceSets.length} source${sourceSets.length === 1 ? '' : 's'}`}
         sets={sourceSets}
         expanded={expandedSection === 'source'}
         {expandedSetId}
@@ -287,11 +289,6 @@
     gap: 0.75rem;
     text-align: center;
     color: var(--cui-text-secondary);
-  }
-
-  .empty-state .material-icons {
-    font-size: 2rem;
-    color: var(--cui-secondary);
   }
 
   .empty-state p,

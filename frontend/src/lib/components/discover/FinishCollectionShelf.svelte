@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ChevronDown, ChevronUp, CirclePlus, LibraryBig } from 'lucide-svelte';
   import { resolve } from '$app/paths';
   import { Badge } from '@media-set/core-ui';
   import type { IncompleteCollectionDto } from '$lib/api/generated/IncompleteCollectionDto';
@@ -13,12 +14,14 @@
 </script>
 
 {#if collections.length > 0}
-  <section class="finish-shelf bento-card" aria-label="Finish the Collection">
-    <div class="bento-head cyan-accent finish-head">
+  <section class="finish-shelf" aria-label="Finish the Collection">
+    <div class="finish-head">
       <div class="head-left">
-        <span class="material-icons" aria-hidden="true">collections_bookmark</span>
-        <h3>FINISH THE COLLECTION</h3>
-        <Badge variant="primary" size="xs">{collections.length} FRANCHISES</Badge>
+        <LibraryBig size={20} aria-hidden="true" color="var(--cui-primary)" />
+        <h2>Finish the collection</h2>
+        <Badge variant="primary" size="xs"
+          >{collections.length} franchise{collections.length === 1 ? '' : 's'}</Badge
+        >
       </div>
       <button
         type="button"
@@ -27,9 +30,10 @@
         onclick={() => (collapsed = !collapsed)}
       >
         <span>{collapsed ? 'Expand' : 'Compact'}</span>
-        <span class="material-icons" aria-hidden="true">
-          {collapsed ? 'expand_more' : 'expand_less'}
-        </span>
+        {#if collapsed}<ChevronDown size={16} aria-hidden="true" />{:else}<ChevronUp
+            size={16}
+            aria-hidden="true"
+          />{/if}
       </button>
     </div>
 
@@ -53,6 +57,7 @@
                 <a
                   href={resolve('/collection/[id]', { id: String(col.tmdb_collection_id) })}
                   class="franchise-title"
+                  title={col.name}
                 >
                   {col.name}
                 </a>
@@ -68,7 +73,7 @@
                       class="missing-part"
                       title={`Missing: ${part.title}`}
                     >
-                      <span class="material-icons" aria-hidden="true">add_circle_outline</span>
+                      <CirclePlus size={16} color="var(--cui-primary)" aria-hidden="true" />
                       <span class="part-name">{part.title}</span>
                       {#if part.release_date}
                         <small>{part.release_date.slice(0, 4)}</small>
@@ -98,11 +103,20 @@
     margin: 0 0 var(--cui-space-md);
   }
 
+  h2 {
+    margin: 0;
+    font: 600 var(--cui-text-lg) var(--cui-font-heading);
+  }
   .finish-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--cui-space-xs);
     justify-content: space-between;
   }
 
   .head-left {
+    flex-wrap: wrap;
     display: flex;
     align-items: center;
     gap: 0.55rem;
@@ -118,11 +132,8 @@
     border: 1px solid var(--cui-glass-border);
     background: var(--cui-surface-2);
     color: var(--cui-text-secondary);
-    font-family: var(--cui-font-mono);
-    font-size: 0.64rem;
-    font-weight: 800;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    font: 600 var(--cui-text-xs) var(--cui-font-body);
+    min-height: var(--cui-touch-min);
     cursor: pointer;
     transition:
       color var(--cui-duration-fast) var(--cui-ease-standard),
@@ -134,16 +145,12 @@
     border-color: color-mix(in srgb, var(--cui-primary) 40%, var(--cui-glass-border));
   }
 
-  .shelf-toggle .material-icons {
-    font-size: 0.95rem;
-  }
-
   .collection-rail {
     position: relative;
     z-index: 1;
     display: flex;
     gap: 0.7rem;
-    padding: 0.75rem 0.95rem;
+    padding: var(--cui-space-xs) 0;
     overflow-x: auto;
     scrollbar-width: thin;
     scrollbar-color: color-mix(in srgb, var(--cui-primary) 30%, transparent) transparent;
@@ -158,9 +165,7 @@
     border-radius: var(--cui-radius-surface, 10px);
     background: var(--cui-surface-2);
     border: 1px solid var(--cui-glass-border);
-    transition:
-      border-color var(--cui-duration-fast) var(--cui-ease-standard),
-      transform var(--cui-duration-fast) var(--cui-ease-standard);
+    transition: border-color var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
   .franchise-poster {
@@ -190,7 +195,6 @@
 
   .franchise-card:hover {
     border-color: color-mix(in srgb, var(--cui-primary) 42%, var(--cui-glass-border));
-    transform: translateY(-2px);
   }
 
   .franchise-head {
@@ -217,7 +221,7 @@
 
   .franchise-count {
     font-family: var(--cui-font-mono);
-    font-size: 0.65rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     color: var(--cui-primary);
     font-variant-numeric: tabular-nums;
@@ -240,7 +244,7 @@
     background: var(--cui-surface-hover);
     border: 1px solid var(--cui-glass-border);
     color: var(--cui-text-secondary);
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     font-weight: 600;
     text-decoration: none;
     transition:
@@ -253,12 +257,6 @@
     border-color: var(--cui-glass-border-active);
   }
 
-  .missing-part .material-icons {
-    font-size: 0.9rem;
-    color: var(--cui-primary);
-    flex-shrink: 0;
-  }
-
   .part-name {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -267,17 +265,25 @@
 
   .missing-part small {
     font-family: var(--cui-font-mono);
-    font-size: 0.64rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
     flex-shrink: 0;
   }
 
   .more-parts {
     font-family: var(--cui-font-mono);
-    font-size: 0.65rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     color: var(--cui-primary);
     text-decoration: none;
     padding: 0.2rem 0.35rem;
+  }
+  @media (pointer: coarse) {
+    .missing-part,
+    .more-parts {
+      min-height: var(--cui-touch-min);
+      display: inline-flex;
+      align-items: center;
+    }
   }
 </style>

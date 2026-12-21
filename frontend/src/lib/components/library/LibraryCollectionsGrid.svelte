@@ -10,6 +10,7 @@
 </script>
 
 <script lang="ts">
+  import { Film, Library, Plus } from 'lucide-svelte';
   import { resolve } from '$app/paths';
   import { Badge } from '@media-set/core-ui';
   import { getMoviePoster } from '$lib/stores/arr';
@@ -28,7 +29,7 @@
 
 {#if collections.length === 0}
   <div class="empty-state">
-    <span class="material-icons" aria-hidden="true">collections_bookmark</span>
+    <Library color="var(--cui-primary)" size={36} aria-hidden="true" />
     <h3>No movie collections assembled yet</h3>
     <p>Movies sharing a TMDB franchise ID group here automatically as your library grows.</p>
   </div>
@@ -44,20 +45,20 @@
                 <img src={poster} alt={movie.title} loading="lazy" />
               {:else}
                 <div class="col-lib-tile-blank">
-                  <span class="material-icons" aria-hidden="true">movie</span>
+                  <Film size={20} aria-hidden="true" />
                 </div>
               {/if}
             </div>
           {/each}
           {#each emptySlotIndexes(collection.movies.length) as slotIdx (slotIdx)}
             <div class="col-lib-tile col-lib-tile-blank">
-              <span class="material-icons" aria-hidden="true">add</span>
+              <Plus size={20} aria-hidden="true" />
             </div>
           {/each}
         </div>
         <div class="col-lib-info">
-          <span class="col-lib-title">{collection.title}</span>
-          <Badge variant="purple" size="xs">{collection.movies.length} IN LIBRARY</Badge>
+          <span class="col-lib-title" title={collection.title}>{collection.title}</span>
+          <Badge variant="primary" size="xs">{collection.movies.length} IN LIBRARY</Badge>
         </div>
       </a>
     {/each}
@@ -77,34 +78,16 @@
     display: flex;
     flex-direction: column;
     gap: var(--cui-space-sm);
-    padding: var(--cui-space-xs);
-    background: var(--cui-glass);
-    border: 1px solid var(--cui-glass-border);
-    transition:
-      border-color var(--cui-duration-fast) var(--cui-ease-standard),
-      box-shadow var(--cui-duration-base) var(--cui-ease-standard),
-      transform var(--cui-duration-base) var(--cui-ease-standard);
-    overflow: hidden;
+    min-width: 0;
   }
-  .col-lib-card::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background-image: radial-gradient(circle, var(--cui-accent) 1px, transparent 1px);
-    background-size: 8px 8px;
-    opacity: 0;
-    pointer-events: none;
-    mask-image: linear-gradient(to top, black 0%, transparent 65%);
-    -webkit-mask-image: linear-gradient(to top, black 0%, transparent 65%);
-    transition: opacity var(--cui-duration-base) var(--cui-ease-standard);
+  .col-lib-card:focus-visible {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 2px;
   }
-  .col-lib-card:hover {
-    border-color: var(--cui-glass-border-active);
-    box-shadow: var(--cui-shadow-glass-hover);
-    transform: translateY(-2px);
-  }
-  .col-lib-card:hover::after {
-    opacity: 0.06;
+  @media (hover: hover) {
+    .col-lib-card:hover .col-lib-title {
+      color: var(--cui-primary);
+    }
   }
   .col-lib-mosaic {
     display: grid;
@@ -139,6 +122,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
     gap: var(--cui-space-xs);
     padding: 0 var(--cui-space-xxs) var(--cui-space-xxs);
   }
@@ -147,9 +131,7 @@
     font-size: var(--cui-text-sm);
     font-weight: 700;
     color: var(--cui-text-primary);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
   .empty-state {
     position: relative;
@@ -160,27 +142,9 @@
     gap: var(--cui-space-sm);
     min-height: 36vh;
     padding: var(--cui-space-xxl) var(--cui-space-lg);
-    background: var(--cui-glass-heavy);
-    border: 1px solid var(--cui-glass-border);
     color: var(--cui-text-tertiary);
     text-align: center;
     overflow: hidden;
-  }
-  .empty-state::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background-image: radial-gradient(circle, var(--cui-accent) 1px, transparent 1px);
-    background-size: 8px 8px;
-    opacity: 0.03;
-    pointer-events: none;
-    mask-image: linear-gradient(to left, black 0%, transparent 70%);
-    -webkit-mask-image: linear-gradient(to left, black 0%, transparent 70%);
-  }
-  .empty-state .material-icons {
-    font-size: 2.25rem;
-    color: var(--cui-accent);
-    opacity: 0.7;
   }
   .empty-state h3 {
     margin: 0;
@@ -207,15 +171,6 @@
     .col-lib-info {
       flex-direction: column;
       align-items: flex-start;
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .col-lib-card,
-    .col-lib-card::after {
-      transition: none;
-    }
-    .col-lib-card:hover {
-      transform: none;
     }
   }
 </style>

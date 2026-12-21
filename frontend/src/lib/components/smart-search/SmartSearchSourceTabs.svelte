@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Zap } from 'lucide-svelte';
   import {
     availableSourceTabs,
     collectResultFiles,
@@ -86,7 +87,7 @@
   const tabs = $derived(
     availableSourceTabs({ sources: counts }).map(([key, label]): [SourceFilter, string] => {
       if (key === 'debrid') {
-        return [key, debridTelemetry.hasMultiDebrid ? '⚡ Debrid' : '⚡ TorBox'];
+        return [key, debridTelemetry.hasMultiDebrid ? 'Debrid' : 'TorBox'];
       }
       return [key, label];
     }),
@@ -167,7 +168,7 @@
         aria-pressed={normalizedActive === key}
         onclick={() => onSelect?.(key)}
       >
-        <span>{label}</span>
+        {#if key === 'debrid'}<Zap size={16} aria-hidden="true" />{/if}<span>{label}</span>
         <strong>{counts[key] ?? 0}</strong>
       </button>
     {/each}
@@ -180,7 +181,8 @@
           class="telemetry-chip instant-chip"
           title="Cached on Debrid — starts downloading immediately over direct HTTP"
         >
-          ⚡ {debridTelemetry.instantCount} Instant Cache
+          <Zap size={16} aria-hidden="true" />
+          {debridTelemetry.instantCount} Instant Cache
         </span>
       {/if}
       {#each debridTelemetry.badges as [badge, count] (badge)}
@@ -237,6 +239,7 @@
   }
 
   .source-pill {
+    overflow-wrap: anywhere;
     min-height: 36px;
     padding: 0.35rem 0.75rem;
     display: inline-flex;
@@ -247,11 +250,8 @@
     background: var(--cui-input-bg);
     color: var(--cui-text-secondary);
     cursor: pointer;
-    font-family: var(--cui-font-mono);
+    font: 600 var(--cui-text-sm) var(--cui-font-body);
     font-variant-numeric: tabular-nums;
-    font-size: var(--cui-text-xs);
-    font-weight: 700;
-    text-transform: uppercase;
     transition:
       background var(--cui-duration-fast) var(--cui-ease-standard),
       border-color var(--cui-duration-fast) var(--cui-ease-standard),
@@ -302,6 +302,7 @@
   }
 
   .telemetry-chip {
+    overflow-wrap: anywhere;
     display: inline-flex;
     align-items: center;
     gap: 4px;
@@ -310,7 +311,7 @@
     border: 1px solid var(--cui-glass-border);
     background: var(--cui-surface-2);
     color: var(--cui-text-secondary);
-    font: 700 0.66rem/1.2 var(--cui-font-mono);
+    font: 700 var(--cui-text-xs)/1.2 var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
     letter-spacing: 0.04em;
   }
@@ -334,10 +335,11 @@
     color: var(--cui-gold);
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
   }
 
   .source-status summary {
+    padding-block: 8px;
     cursor: pointer;
   }
 

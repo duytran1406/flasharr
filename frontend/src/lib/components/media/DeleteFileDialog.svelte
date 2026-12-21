@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Trash2, X } from 'lucide-svelte';
   import { Button, Modal } from '@media-set/core-ui';
 
   interface Props {
@@ -7,7 +8,7 @@
     label: string;
     path?: string | null;
     busy?: boolean;
-    autoGrabOn?: boolean;
+    monitored?: boolean;
     onCancel: () => void;
     onConfirm: () => void;
   }
@@ -17,7 +18,7 @@
     label,
     path = null,
     busy = false,
-    autoGrabOn = true,
+    monitored = true,
     onCancel,
     onConfirm,
   }: Props = $props();
@@ -32,11 +33,11 @@
 >
   {#snippet header()}
     <div class="dialog-head">
-      <span class="material-icons" aria-hidden="true">delete_forever</span>
+      <Trash2 size={20} aria-hidden="true" />
       <h2 class="dialog-title">Delete File from Disk</h2>
     </div>
     <button type="button" class="close-btn" aria-label="Close" disabled={busy} onclick={onCancel}>
-      <span class="material-icons" aria-hidden="true">close</span>
+      <X size={20} aria-hidden="true" />
     </button>
   {/snippet}
 
@@ -48,22 +49,17 @@
       <code class="path" title={path}>{path}</code>
     {/if}
     <p class="note">
-      {autoGrabOn
-        ? 'Auto-Grab is on, so Flasharr will search for a replacement copy.'
-        : 'Auto-Grab is paused, so no replacement will download until you search for one.'}
+      {monitored
+        ? 'This title is monitored. Flasharr may replace this file if Auto-Grab is enabled in settings.'
+        : 'This title is unmonitored. You can search manually for a replacement.'}
     </p>
   </div>
 
   {#snippet footer()}
     <div class="dialog-actions">
       <Button variant="ghost" size="sm" disabled={busy} onclick={onCancel}>Keep File</Button>
-      <Button
-        variant="danger"
-        size="sm"
-        icon="delete_forever"
-        loading={busy}
-        disabled={busy}
-        onclick={onConfirm}>Delete File</Button
+      <Button variant="danger" size="sm" loading={busy} disabled={busy} onclick={onConfirm}
+        ><Trash2 size={16} aria-hidden="true" /> Delete File</Button
       >
     </div>
   {/snippet}
@@ -76,7 +72,7 @@
     gap: 0.55rem;
     min-width: 0;
   }
-  .dialog-head .material-icons {
+  .dialog-head :global(svg) {
     color: var(--cui-danger);
     font-size: 1.25rem;
     flex-shrink: 0;
@@ -113,7 +109,7 @@
     background: var(--cui-surface-0);
     border: 1px solid var(--cui-glass-border);
     font-family: var(--cui-font-mono);
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
     overflow-wrap: anywhere;
   }

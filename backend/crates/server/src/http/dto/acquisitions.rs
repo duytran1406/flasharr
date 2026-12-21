@@ -164,22 +164,91 @@ fn source_of(locator: &Locator) -> SourceDto {
     }
 }
 
+fn debrid_label_from_hosted_url(
+    url: &flasharr_core::domain::locator::SensitiveUrl,
+) -> Option<&'static str> {
+    let raw = url.expose().trim();
+    let after_scheme = raw.split_once("://").map_or(raw, |(_, rest)| rest);
+    let (authority, path_and_more) = after_scheme
+        .split_once('/')
+        .map_or((after_scheme, ""), |(h, p)| (h, p));
+    let host = authority
+        .rsplit('@')
+        .next()
+        .unwrap_or(authority)
+        .split(':')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let path = path_and_more
+        .split(['?', '#'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+
+    if host.contains("torbox.") || path.contains("torbox/") {
+        return Some("TorBox");
+    }
+    if host.contains("real-debrid.")
+        || path.contains("realdebrid/")
+        || path.contains("real-debrid/")
+    {
+        return Some("Real-Debrid");
+    }
+    if host.contains("alldebrid.") || path.contains("alldebrid/") {
+        return Some("AllDebrid");
+    }
+    if host.contains("premiumize.") || path.contains("premiumize/") {
+        return Some("Premiumize");
+    }
+    if host.contains("debrid-link.")
+        || path.contains("debridlink/")
+        || path.contains("debrid-link/")
+    {
+        return Some("Debrid-Link");
+    }
+    if host.contains("easydebrid.") || path.contains("easydebrid/") {
+        return Some("EasyDebrid");
+    }
+    if host.contains("offcloud.") || path.contains("offcloud/") {
+        return Some("Offcloud");
+    }
+    let is_stremio_debrid_addon = (host.contains("torrentio.") && path.contains("resolve/"))
+        || (host.contains("comet.") && path.contains("playback/"))
+        || (host.contains("jackettio.")
+            && (path.contains("download/") || path.contains("playback/")))
+        || (host.contains("mediafusion.") && path.contains("streaming_provider/"))
+        || (host.contains("stremthru.")
+            && (path.contains("playback/") || path.contains("stremio/torz/")))
+        || host.contains("debridio.");
+    is_stremio_debrid_addon.then_some("Debrid")
+}
+
 fn active_source_of(acquisition: &Acquisition) -> SourceDto {
-    if let Locator::Torrent { info_hash, .. } = &acquisition.locator {
-        if matches!(
-            acquisition.plan.current().map(|step| &step.executor),
-            Some(Executor::Engine {
-                transport: Transport::Http,
-                ..
-            })
-        ) {
+    match &acquisition.locator {
+        Locator::Torrent { info_hash, .. } => {
+            if matches!(
+                acquisition.plan.current().map(|step| &step.executor),
+                Some(Executor::Engine {
+                    transport: Transport::Http,
+                    ..
+                })
+            ) {
+                return SourceDto {
+                    kind: SourceKindDto::DebridItem,
+                    display: info_hash
+                        .as_ref()
+                        .map_or_else(|| "debrid".to_owned(), ToString::to_string),
+                };
+            }
+        }
+        Locator::HostedFile { url } if debrid_label_from_hosted_url(url).is_some() => {
             return SourceDto {
                 kind: SourceKindDto::DebridItem,
-                display: info_hash
-                    .as_ref()
-                    .map_or_else(|| "debrid".to_owned(), ToString::to_string),
+                display: url.redacted(),
             };
         }
+        _ => {}
     }
     source_of(&acquisition.locator)
 }
@@ -255,12 +324,19 @@ fn transport_and_provider_of(
             transport: Transport::Http,
             ..
         }) => {
-            let is_debrid = matches!(
-                acquisition.locator,
-                Locator::Torrent { .. } | Locator::DebridItem { .. }
-            );
+            let hosted_debrid = match &acquisition.locator {
+                Locator::HostedFile { url } => debrid_label_from_hosted_url(url),
+                _ => None,
+            };
+            let is_debrid = hosted_debrid.is_some()
+                || matches!(
+                    acquisition.locator,
+                    Locator::Torrent { .. } | Locator::DebridItem { .. }
+                );
             let transport = if is_debrid { "debrid_http" } else { "http" };
-            let label = registry_provider_label(registry, resolver.as_str())
+            let label = hosted_debrid
+                .map(str::to_owned)
+                .or_else(|| registry_provider_label(registry, resolver.as_str()))
                 .or_else(|| infer_provider_from_id(resolver.as_str()).map(str::to_owned))
                 .or_else(|| match &acquisition.locator {
                     Locator::HostedFile { url } | Locator::HostedFolder { url } => {
@@ -289,12 +365,16 @@ fn transport_and_provider_of(
                     .or_else(|| Some("Debrid".to_owned())),
             ),
             Locator::HostedFile { url } | Locator::HostedFolder { url } => {
-                let label = if url.redacted().to_ascii_lowercase().contains("fshare.") {
-                    "Fshare"
+                if let Some(debrid) = debrid_label_from_hosted_url(url) {
+                    (Some("debrid_http".to_owned()), Some(debrid.to_owned()))
                 } else {
-                    "Direct HTTP"
-                };
-                (Some("http".to_owned()), Some(label.to_owned()))
+                    let label = if url.redacted().to_ascii_lowercase().contains("fshare.") {
+                        "Fshare"
+                    } else {
+                        "Direct HTTP"
+                    };
+                    (Some("http".to_owned()), Some(label.to_owned()))
+                }
             }
         },
     }
@@ -916,5 +996,37 @@ mod eta_and_media_tests {
             Some("Embedded BitTorrent")
         );
         assert_eq!(bt_dto.transport.as_deref(), Some("bittorrent"));
+    }
+
+    #[test]
+    fn stremio_debrid_hosted_file_reports_debrid_source_and_transport() {
+        let mut acq = sample_acquisition();
+        acq.locator = Locator::HostedFile {
+            url: SensitiveUrl::new(
+                "https://comet.elfhosted.com/eyJ0b2tlbiI6InNlY3JldCJ9/playback/abc",
+            ),
+        };
+        acq.plan = Plan::new(vec![Executor::Engine {
+            client: ClientId::new("engine").unwrap(),
+            resolver: ProviderId::new("http_host").unwrap(),
+            transport: Transport::Http,
+        }])
+        .unwrap();
+
+        let comet_dto = AcquisitionDto::from(&acq);
+        assert_eq!(comet_dto.source.kind, SourceKindDto::DebridItem);
+        assert_eq!(comet_dto.source.display, "https://comet.elfhosted.com/…");
+        assert_eq!(comet_dto.transport.as_deref(), Some("debrid_http"));
+        assert_eq!(comet_dto.provider_label.as_deref(), Some("Debrid"));
+
+        acq.locator = Locator::HostedFile {
+            url: SensitiveUrl::new(
+                "https://torrentio.strem.fun/resolve/torbox/secret/12096ff67735584980c2d6e44c545b20d62dd10b/0/ep1.mkv",
+            ),
+        };
+        let torrentio_dto = AcquisitionDto::from(&acq);
+        assert_eq!(torrentio_dto.source.kind, SourceKindDto::DebridItem);
+        assert_eq!(torrentio_dto.transport.as_deref(), Some("debrid_http"));
+        assert_eq!(torrentio_dto.provider_label.as_deref(), Some("TorBox"));
     }
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ListPlus, Plus } from 'lucide-svelte';
   import { onMount } from 'svelte';
   import { resolve } from '$app/paths';
   import { Button } from '@media-set/core-ui';
@@ -158,7 +159,7 @@
       const ticket = await api.post<CommandTicketDto>(`/api/library/${kind}`, body);
       toasts.success(
         searchOnAdd && monitored
-          ? `"${title}" added — searching for releases now`
+          ? `"${title}" added. Release search requested.`
           : `"${title}" added to your library`,
       );
       const newId = Number(ticket?.id);
@@ -178,14 +179,14 @@
 
 <div class="add-panel" class:compact class:in-modal={inModal}>
   {#if !expanded}
-    <Button icon="library_add" size="md" width="100%" {disabled} onclick={() => (expanded = true)}
-      >Add to Library…</Button
+    <Button size="md" width="100%" {disabled} onclick={() => (expanded = true)}
+      ><ListPlus size={16} aria-hidden="true" /> Add to Library…</Button
     >
-    <p class="hint">Choose a folder and quality, then Flasharr tracks and downloads it for you.</p>
+    <p class="hint">Choose a folder and a quality profile. Monitoring is optional.</p>
   {:else}
     {#if !inModal}
       <div class="add-head">
-        <span class="material-icons" aria-hidden="true">library_add</span>
+        <ListPlus size={16} aria-hidden="true" />
         <span class="add-title">Add {noun} to Library</span>
       </div>
     {/if}
@@ -265,9 +266,8 @@
         <Button
           size="sm"
           variant="secondary"
-          icon="add"
           disabled={!newTagText.trim() || submitting}
-          onclick={addTypedTags}>Add</Button
+          onclick={addTypedTags}><Plus size={16} aria-hidden="true" /> Add</Button
         >
       </div>
     </div>
@@ -276,7 +276,7 @@
       <label class="check" for={monitorId}>
         <input id={monitorId} type="checkbox" bind:checked={monitored} disabled={submitting} />
         <span>
-          <span class="check-title">Auto-Grab (Monitored)</span>
+          <span class="check-title">Monitor this title</span>
           <span class="check-hint">{describeAutoGrab(kind, monitored)}</span>
         </span>
       </label>
@@ -306,11 +306,11 @@
           disabled={submitting || !monitored}
         />
         <span>
-          <span class="check-title">Start searching immediately</span>
+          <span class="check-title">Search on add</span>
           <span class="check-hint">
             {kind === 'series'
-              ? 'Looks for every missing aired episode right after adding.'
-              : 'Looks for the best release right after adding.'}
+              ? 'Request a search for missing aired episodes when added.'
+              : 'Request a search for this movie when added.'}
           </span>
         </span>
       </label>
@@ -324,20 +324,18 @@
       {#if inModal && onCancel}
         <Button variant="ghost" size="sm" disabled={submitting} onclick={onCancel}>Cancel</Button>
       {:else if compact}
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={submitting}
-          onclick={() => (expanded = false)}>Cancel</Button
+        <Button variant="ghost" size="sm" disabled={submitting} onclick={() => (expanded = false)}
+          >Cancel</Button
         >
       {/if}
       <Button
-        icon="library_add"
         size={inModal ? 'sm' : 'md'}
         width={inModal ? undefined : '100%'}
         loading={submitting}
         disabled={disabled || submitting || optionsLoading}
-        onclick={submit}>{submitting ? `Adding ${noun}…` : `Add ${noun} to Library`}</Button
+        onclick={submit}
+        ><ListPlus size={16} aria-hidden="true" />
+        {submitting ? `Adding ${noun}…` : `Add ${noun} to Library`}</Button
       >
     </div>
   {/if}
@@ -360,7 +358,7 @@
     align-items: center;
     gap: 0.45rem;
   }
-  .add-head .material-icons {
+  .add-head :global(svg) {
     font-size: 1.05rem;
     color: var(--cui-primary);
   }
@@ -381,14 +379,14 @@
   .field-label {
     padding: 0;
     font-family: var(--cui-font-mono);
-    font-size: 0.65rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     letter-spacing: 0.12em;
     text-transform: uppercase;
     color: var(--cui-text-tertiary);
   }
   .field-select {
-    min-height: 40px;
+    min-height: var(--cui-touch-min);
     width: 100%;
     padding: 0.45rem 0.7rem;
     border-radius: var(--cui-radius-control, 8px);
@@ -405,7 +403,7 @@
   }
   .field-hint {
     margin: 0;
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     line-height: 1.38;
     color: var(--cui-text-secondary);
   }
@@ -418,14 +416,15 @@
     gap: 0.35rem;
   }
   .tag-chip {
-    min-height: 30px;
+    min-height: 36px;
+    overflow-wrap: anywhere;
     padding: 0.2rem 0.65rem;
     border-radius: var(--cui-radius-full);
     border: 1px solid var(--cui-glass-border);
     background: var(--cui-surface-2);
     color: var(--cui-text-secondary);
     font-family: var(--cui-font-mono);
-    font-size: 0.7rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     cursor: pointer;
   }
@@ -446,14 +445,14 @@
   .tag-input {
     flex: 1;
     min-width: 0;
-    min-height: 38px;
+    min-height: var(--cui-touch-min);
     padding: 0.35rem 0.65rem;
     border-radius: var(--cui-radius-control, 8px);
     border: 1px solid var(--cui-glass-border);
     background: var(--cui-input-bg);
     color: var(--cui-text-primary);
     font-family: var(--cui-font-mono);
-    font-size: 0.74rem;
+    font-size: var(--cui-text-xs);
   }
   .tag-input:focus-visible {
     border-color: var(--cui-primary);
@@ -464,12 +463,11 @@
     display: flex;
     flex-direction: column;
     gap: 0.55rem;
-    padding: 0.75rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-1);
+    padding-block: 0.5rem;
+    border-top: 1px solid var(--cui-glass-border);
   }
   .check {
+    min-height: var(--cui-touch-min);
     display: flex;
     align-items: flex-start;
     gap: 0.55rem;
@@ -498,7 +496,7 @@
     color: var(--cui-text-primary);
   }
   .check-hint {
-    font-size: 0.7rem;
+    font-size: var(--cui-text-xs);
     line-height: 1.38;
     color: var(--cui-text-secondary);
   }
@@ -518,10 +516,26 @@
     gap: 0.45rem;
   }
   .submit-row.in-modal {
+    flex-wrap: wrap;
     flex-direction: row;
     justify-content: flex-end;
     align-items: center;
     padding-top: 0.4rem;
     border-top: 1px solid var(--cui-glass-border);
+  }
+  @media (max-width: 24rem) {
+    .submit-row.in-modal {
+      flex-direction: column;
+      align-items: stretch;
+    }
+  }
+  @media (max-width: 48rem), (pointer: coarse) {
+    .tag-input,
+    .field-select {
+      font-size: var(--cui-text-base);
+    }
+    .tag-chip {
+      min-height: var(--cui-touch-min);
+    }
   }
 </style>

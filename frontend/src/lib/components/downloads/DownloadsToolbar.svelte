@@ -1,4 +1,16 @@
 <script lang="ts">
+  import {
+    Columns3,
+    Pause,
+    Play,
+    RefreshCw,
+    Search,
+    Square,
+    SquareCheck,
+    Trash2,
+    Wifi,
+    X,
+  } from 'lucide-svelte';
   import { tick } from 'svelte';
 
   interface Props {
@@ -56,7 +68,7 @@
     columnsOpen = !columnsOpen;
     if (columnsOpen) {
       await tick();
-      columnsMenu?.querySelector<HTMLElement>('[role=menuitemcheckbox]')?.focus();
+      columnsMenu?.querySelector<HTMLElement>('[role=menuitemcheckbox]:not(:disabled)')?.focus();
     }
   }
 
@@ -72,7 +84,8 @@
 
   function handleMenuKeydown(e: KeyboardEvent) {
     const items = [
-      ...(columnsMenu?.querySelectorAll<HTMLElement>('[role=menuitemcheckbox]') || []),
+      ...(columnsMenu?.querySelectorAll<HTMLElement>('[role=menuitemcheckbox]:not(:disabled)') ||
+        []),
     ];
     const index = items.indexOf(document.activeElement as HTMLElement);
     if (e.key === 'Escape') {
@@ -108,7 +121,7 @@
 
 <div class="toolbar">
   <label class="search"
-    ><span class="material-icons" aria-hidden="true">search</span><input
+    ><Search size={20} aria-hidden="true" /><input
       type="search"
       placeholder="Search downloads…"
       aria-label="Search downloads"
@@ -125,9 +138,7 @@
           title="Resume selected"
           aria-label="Resume selected"
           onclick={onBulkResume}
-          ><span class="material-icons" aria-hidden="true">play_arrow</span><span class="bulk-txt"
-            >Resume</span
-          ></button
+          ><Play size={16} aria-hidden="true" /><span class="bulk-txt">Resume</span></button
         >
         <button
           type="button"
@@ -135,9 +146,7 @@
           title="Pause selected"
           aria-label="Pause selected"
           onclick={onBulkPause}
-          ><span class="material-icons" aria-hidden="true">pause</span><span class="bulk-txt"
-            >Pause</span
-          ></button
+          ><Pause size={16} aria-hidden="true" /><span class="bulk-txt">Pause</span></button
         >
         <button
           type="button"
@@ -145,9 +154,7 @@
           title="Retry selected"
           aria-label="Retry selected"
           onclick={onBulkRetry}
-          ><span class="material-icons" aria-hidden="true">refresh</span><span class="bulk-txt"
-            >Retry</span
-          ></button
+          ><RefreshCw size={16} aria-hidden="true" /><span class="bulk-txt">Retry</span></button
         >
         <button
           type="button"
@@ -155,17 +162,14 @@
           title="Delete selected"
           aria-label="Delete selected"
           onclick={onBulkDelete}
-          ><span class="material-icons" aria-hidden="true">delete_outline</span><span
-            class="bulk-txt">Delete</span
-          ></button
+          ><Trash2 size={16} aria-hidden="true" /><span class="bulk-txt">Delete</span></button
         >
         <button
           type="button"
           class="bulk-clear"
           title="Clear selection"
           aria-label="Clear selection"
-          onclick={onClearSelection}
-          ><span class="material-icons" aria-hidden="true">close</span></button
+          onclick={onClearSelection}><X size={18} aria-hidden="true" /></button
         >
       </div>
     {/if}
@@ -173,17 +177,17 @@
       <button
         aria-label="Reconnect live updates"
         title={`Reconnect · ${connectionText}`}
-        onclick={onReconnect}><span class="material-icons" aria-hidden="true">wifi</span></button
+        onclick={onReconnect}><Wifi size={20} aria-hidden="true" /></button
       >
     {/if}
-    <button title="Resume all" aria-label="Resume all" onclick={onResumeAll}
-      ><span class="material-icons resume" aria-hidden="true">play_arrow</span></button
+    <button class="resume" title="Resume all" aria-label="Resume all" onclick={onResumeAll}
+      ><Play size={20} aria-hidden="true" /></button
     >
-    <button title="Pause all" aria-label="Pause all" onclick={onPauseAll}
-      ><span class="material-icons pause" aria-hidden="true">pause</span></button
+    <button class="pause" title="Pause all" aria-label="Pause all" onclick={onPauseAll}
+      ><Pause size={20} aria-hidden="true" /></button
     >
     <button title="Refresh" aria-label="Refresh downloads" onclick={onRefresh}
-      ><span class="material-icons" aria-hidden="true">refresh</span></button
+      ><RefreshCw size={20} aria-hidden="true" /></button
     >
     <div class="columns-wrap">
       <button
@@ -195,7 +199,7 @@
         onclick={(e) => {
           e.stopPropagation();
           toggleColumnsMenu();
-        }}><span class="material-icons" aria-hidden="true">view_column</span></button
+        }}><Columns3 size={20} aria-hidden="true" /></button
       >
       {#if columnsOpen}
         <div
@@ -213,9 +217,10 @@
               aria-checked={visibleColumns.has(column)}
               disabled={column === 'Filename'}
               onclick={() => toggleColumn(column)}
-              ><span class="material-icons" aria-hidden="true"
-                >{visibleColumns.has(column) ? 'check_box' : 'check_box_outline_blank'}</span
-              >
+              >{#if visibleColumns.has(column)}<SquareCheck
+                  size={16}
+                  aria-hidden="true"
+                />{:else}<Square size={16} aria-hidden="true" />{/if}
               {column}</button
             >
           {/each}
@@ -227,138 +232,107 @@
 
 <style>
   .toolbar {
-    min-height: 68px;
-    padding: 12px 20px;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    border-bottom: 1px solid var(--cui-glass-border);
+    gap: var(--cui-space-sm);
+    padding-block-end: var(--cui-space-md);
+    background: var(--cui-surface-0);
   }
   .search {
-    height: 42px;
-    flex: 1 1 160px;
-    max-width: 680px;
-    min-width: 0;
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 0 14px;
-    background: var(--cui-input-bg);
+    min-height: var(--cui-touch-min);
+    flex: 1 1 15rem;
+    max-width: 40rem;
+    min-width: 0;
+    gap: var(--cui-space-xs);
+    padding-inline: var(--cui-space-sm);
+    background: var(--cui-surface-2);
     border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-control, 8px);
-    color: var(--cui-text-tertiary);
+    border-radius: var(--cui-radius-control);
+    color: var(--cui-text-secondary);
   }
   .search:focus-within {
-    border-color: var(--cui-glass-border-active);
-    box-shadow: var(--cui-glow-primary);
-  }
-  .search .material-icons {
-    font-size: 19px;
+    border-color: var(--cui-primary);
+    color: var(--cui-primary);
   }
   .search input {
     flex: 1;
     min-width: 0;
+    min-height: 40px;
     border: 0;
     outline: 0;
     background: transparent;
     color: var(--cui-text-primary);
     font: inherit;
   }
-  .actions {
+  .search input::placeholder {
+    color: var(--cui-text-secondary);
+  }
+  .actions,
+  .bulk-bar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
-    flex-shrink: 0;
+    gap: var(--cui-space-xxs);
+  }
+  .actions {
+    margin-inline-start: auto;
+    justify-content: flex-end;
   }
   .actions button {
-    width: 42px;
-    height: 42px;
-    display: grid;
-    place-items: center;
-    background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-control, 8px);
+    min-width: var(--cui-touch-min);
+    min-height: var(--cui-touch-min);
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    gap: var(--cui-space-xxs);
+    background: transparent;
+    border: none;
+    border-radius: var(--cui-radius-sm);
     color: var(--cui-text-secondary);
     cursor: pointer;
+    font: 600 var(--cui-text-sm)/1.3 var(--cui-font-body);
   }
-  .actions button:hover,
-  .actions button:focus-visible {
-    border-color: var(--cui-glass-border-active);
-    color: var(--cui-primary);
-    outline: none;
-  }
-  .actions .material-icons {
-    font-size: 20px;
-  }
-  .actions .resume {
-    color: var(--cui-secondary);
-  }
-  .actions .pause {
-    color: var(--cui-danger);
-  }
-  .bulk-bar {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 42px;
-    padding: 0 8px 0 12px;
-    background: color-mix(in srgb, var(--cui-primary) 10%, var(--cui-surface-2));
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 34%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-control, 8px);
-    margin-right: 4px;
-  }
-  .bulk-count {
-    font-family: var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
-    font-size: 0.7rem;
-    font-weight: 800;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: var(--cui-primary);
-    padding-right: 4px;
-    white-space: nowrap;
-  }
-  .actions .bulk-btn {
-    width: auto;
-    height: 30px;
-    padding: 0 9px;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    font-family: var(--cui-font-mono);
-    font-size: 0.66rem;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    background: var(--cui-surface-1);
-    border-radius: 6px;
-  }
-  .actions .bulk-btn .material-icons {
-    font-size: 15px;
-  }
+  .actions .resume,
   .actions .bulk-resume {
     color: var(--cui-secondary);
   }
+  .actions .pause,
   .actions .bulk-pause {
     color: var(--cui-warning);
-  }
-  .actions .bulk-retry {
-    color: var(--cui-primary);
   }
   .actions .bulk-delete {
     color: var(--cui-danger);
   }
-  .actions .bulk-clear {
-    width: 28px;
-    height: 28px;
-    background: transparent;
-    border-color: transparent;
+  .actions .bulk-retry,
+  .actions button[aria-expanded='true'] {
+    color: var(--cui-primary);
   }
-  .actions .bulk-clear .material-icons {
-    font-size: 16px;
+  @media (hover: hover) {
+    .actions button:hover:not(:disabled) {
+      background: var(--cui-surface-hover);
+    }
   }
-  @media (max-width: 1120px) {
+  .actions button:focus-visible {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: -2px;
+  }
+  .bulk-bar {
+    padding-inline-start: var(--cui-space-sm);
+    margin-inline-end: var(--cui-space-xs);
+    background: var(--cui-surface-selected);
+    border-radius: var(--cui-radius-control);
+  }
+  .bulk-count {
+    font-variant-numeric: tabular-nums;
+    font-size: var(--cui-text-sm);
+    font-weight: 600;
+    color: var(--cui-primary);
+  }
+  @media (max-width: 1220px) {
     .bulk-txt {
       display: none;
     }
@@ -368,45 +342,38 @@
   }
   .columns-menu {
     position: absolute;
-    z-index: 1000;
-    right: 0;
+    z-index: var(--cui-z-dropdown);
+    inset-inline-end: 0;
     top: 48px;
     width: 190px;
-    padding: 6px;
-    background: var(--cui-glass-heavy);
+    max-height: calc(100dvh - 17rem);
+    overflow: auto;
+    padding: var(--cui-space-xxs);
+    background: var(--cui-surface-3);
     border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control);
     box-shadow: var(--cui-shadow-glass);
   }
   .columns-menu button {
     width: 100%;
-    min-height: 44px;
-    display: flex;
-    grid-template-columns: none;
     justify-content: flex-start;
-    gap: 9px;
-    padding: 0 9px;
-    border: 0;
-    background: transparent;
+    gap: var(--cui-space-xs);
+    padding-inline: var(--cui-space-xs);
   }
-  .columns-menu button:hover,
-  .columns-menu button:focus-visible {
-    background: var(--cui-surface-active);
+  .columns-menu button[aria-checked='true'] :global(svg) {
+    color: var(--cui-primary);
   }
   .columns-menu button:disabled {
     opacity: 0.75;
     cursor: not-allowed;
   }
-  .columns-menu .material-icons {
-    font-size: 17px;
-    color: var(--cui-primary);
-  }
   @media (max-width: 767px), (pointer: coarse) and (max-height: 500px) {
     .toolbar {
-      height: auto;
-      padding: 12px;
+      padding-block-end: var(--cui-space-sm);
     }
     .search {
-      width: 100%;
+      max-width: none;
+      font-size: var(--cui-text-base);
     }
     .actions {
       display: none;

@@ -3,6 +3,7 @@
   and one-click suggestions from the tags that already exist on the server.
 -->
 <script lang="ts">
+  import { Plus, X } from 'lucide-svelte';
   import { normalizeTags, parseTagInput } from './libraryCrud';
 
   interface Props {
@@ -71,7 +72,7 @@
           {disabled}
           onclick={() => remove(tag)}
         >
-          <span class="material-icons" aria-hidden="true">close</span>
+          <X size={14} aria-hidden="true" />
         </button>
       </span>
     {/each}
@@ -91,7 +92,7 @@
     <div class="tp-suggest" role="group" aria-label="Existing tags">
       {#each filtered as s (s)}
         <button type="button" class="tp-sg" {disabled} onclick={() => add(s)}>
-          <span class="material-icons" aria-hidden="true">add</span>{s}
+          <Plus size={14} aria-hidden="true" />{s}
         </button>
       {/each}
     </div>
@@ -132,6 +133,11 @@
   .tp-field.is-disabled {
     opacity: 0.6;
   }
+  .tp-chip,
+  .tp-sg {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
   .tp-chip {
     display: inline-flex;
     align-items: center;
@@ -147,8 +153,9 @@
   .tp-remove {
     display: inline-grid;
     place-items: center;
-    width: 22px;
-    height: 22px;
+    width: 24px;
+    height: 24px;
+    flex: none;
     padding: 0;
     border: 0;
     border-radius: var(--cui-radius-full);
@@ -161,9 +168,6 @@
     color: var(--cui-danger);
     background: color-mix(in srgb, var(--cui-danger) 14%, transparent);
   }
-  .tp-remove .material-icons {
-    font-size: 14px;
-  }
   .tp-input {
     flex: 1;
     min-width: 8ch;
@@ -172,7 +176,7 @@
     background: transparent;
     color: var(--cui-text-primary);
     font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-sm);
+    font-size: var(--cui-text-base);
     outline: none;
   }
   .tp-suggest {
@@ -199,12 +203,16 @@
     border-color: color-mix(in srgb, var(--cui-primary) 50%, var(--cui-glass-border));
     color: var(--cui-text-primary);
   }
-  .tp-sg .material-icons {
-    font-size: 14px;
-  }
   .tp-hint {
     margin: 0;
     color: var(--cui-text-tertiary);
     font-size: var(--cui-text-xs);
+  }
+  @media (pointer: coarse) {
+    .tp-remove,
+    .tp-sg {
+      min-height: var(--cui-touch-min);
+      min-width: var(--cui-touch-min);
+    }
   }
 </style>

@@ -81,26 +81,14 @@ body,
   overflow: hidden !important;
 }
 
-/* Glass sidebar — fixed width, full height, never shrinks */
-.glass-sidebar {
-  flex-shrink: 0 !important;
-  height: 100dvh !important;
+/* Structural chrome stays flush. Keep elevation for overlays. */
+.glass-header {
+  flex: none;
+  height: var(--cui-header-height);
 }
 
-/* Glass header — fixed height, never grows */
-.glass-header {
-  flex-shrink: 0 !important;
-  height: var(--cui-header-height) !important;
-  min-height: var(--cui-header-height) !important;
-  max-height: var(--cui-header-height) !important;
-  display: flex !important;
-  align-items: center !important;
-  justify-content: space-between !important;
-  background: var(--cui-glass-heavy);
-  border-top: none;
-  border-left: none;
-  border-right: none;
-  border-bottom: 1px solid var(--cui-glass-border);
+:where(.lucide) {
+  flex: none;
 }
 
 /* View Container — scrollable content area, fills remaining height */
@@ -124,66 +112,31 @@ body.cui-modal-open .view-container {
    ═══════════════════════════════════════════════════════════ */
 .bento-card {
   position: relative;
-  background: var(--cui-glass);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: var(--cui-surface-1);
   border: 1px solid var(--cui-glass-border);
-  border-radius: var(--cui-radius-card, 12px);
-  box-shadow: var(--cui-shadow-glass);
+  border-radius: var(--cui-radius-card);
   overflow: hidden;
 }
 
-.bento-card::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
-  background-size: 8px 8px;
-  opacity: 0.025;
-  pointer-events: none;
-  mask-image: linear-gradient(to left, black 0%, transparent 70%);
-  -webkit-mask-image: linear-gradient(to left, black 0%, transparent 70%);
-}
-
 .bento-head {
-  position: relative;
-  z-index: 1;
   display: flex;
   align-items: center;
-  gap: 0.6rem;
-  padding: 0.7rem 1rem;
+  gap: var(--cui-space-xs);
+  padding: var(--cui-space-sm) var(--cui-space-md);
   border-bottom: 1px solid var(--cui-glass-border);
 }
 
-.bento-head.cyan-accent {
-  border-left: 3px solid var(--cui-primary);
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--cui-primary) 10%, transparent) 0%,
-    transparent 65%
-  );
-  border-bottom-color: color-mix(in srgb, var(--cui-primary) 24%, var(--cui-glass-border));
-}
-
-.bento-head span.material-icons {
+.bento-head .material-icons,
+.bento-head.cyan-accent > .lucide {
   color: var(--cui-primary);
-  font-size: 1.1rem;
+  font-size: var(--cui-text-lg);
 }
 
 .bento-head h3 {
-  margin: 0;
-  font-size: 0.7rem;
-  font-weight: 900;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
+  font: 600 var(--cui-text-base)/1.3 var(--cui-font-heading);
   color: var(--cui-text-primary);
 }
 
-/* Structural viewport chrome stays flush; cards, modals and pills keep machined radii */
-:where(.glass-sidebar, .glass-header) {
-  border-radius: 0 !important;
-}
-
-:where(.modal-panel, .setup-panel) {
-  border-radius: var(--cui-radius-card, 12px) !important;
+:where(.setup-panel) {
+  border-radius: var(--cui-radius-card);
 }

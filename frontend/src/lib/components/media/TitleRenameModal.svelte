@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { CircleCheck, FilePenLine, FolderOpen, HardDrive, X } from 'lucide-svelte';
   import { Badge, Button, Modal } from '@media-set/core-ui';
   import type { LibraryFileDto } from '$lib/api/generated/LibraryFileDto';
   import { episodeKey } from './libraryCrud';
@@ -38,21 +39,22 @@
 <Modal {open} {onClose} maxWidth="780px" ariaLabel={`Preview rename for ${title}`}>
   {#snippet header()}
     <div class="header-lead">
-      <span class="modal-icon material-icons" aria-hidden="true">drive_file_rename_outline</span>
+      <span class="modal-icon" aria-hidden="true"><FilePenLine size={20} aria-hidden="true" /></span
+      >
       <div class="header-copy">
         <h2 class="modal-title">Organize &amp; Preview Rename</h2>
         <p class="modal-subtitle">{title}</p>
       </div>
     </div>
     <button type="button" class="close-btn" aria-label="Close rename preview" onclick={onClose}>
-      <span class="material-icons" aria-hidden="true">close</span>
+      <X size={20} aria-hidden="true" />
     </button>
   {/snippet}
 
   <div class="rename-body">
     {#if controller.titlePath}
       <div class="root-bar">
-        <span class="material-icons" aria-hidden="true">folder_open</span>
+        <FolderOpen size={16} aria-hidden="true" />
         <span class="root-path" title={controller.titlePath}>{controller.titlePath}</span>
         {#if isSeries}
           <Badge variant="default" size="xs">
@@ -64,7 +66,9 @@
 
     {#if controller.files.length === 0}
       <div class="state-card">
-        <span class="material-icons state-icon warn" aria-hidden="true">hard_drive</span>
+        <span class="state-icon warn" aria-hidden="true"
+          ><HardDrive size={32} aria-hidden="true" /></span
+        >
         <div class="state-copy">
           <h3>No tracked files on disk</h3>
           <p>Download or manually import video files first to preview canonical file naming.</p>
@@ -72,7 +76,9 @@
       </div>
     {:else if pendingFiles.length === 0}
       <div class="state-card is-ok">
-        <span class="material-icons state-icon ok" aria-hidden="true">check_circle</span>
+        <span class="state-icon ok" aria-hidden="true"
+          ><CircleCheck size={32} aria-hidden="true" /></span
+        >
         <div class="state-copy">
           <h3>All files match your canonical naming format</h3>
           <p>
@@ -139,11 +145,10 @@
           <Button
             variant={pendingFiles.length > 0 ? 'primary' : 'secondary'}
             size="sm"
-            icon="drive_file_rename_outline"
             loading={controller.renaming}
             disabled={controller.renaming}
             onclick={handleOrganize}
-          >
+            ><FilePenLine size={16} aria-hidden="true" />
             {pendingFiles.length > 0
               ? `Organize & Rename (${pendingFiles.length})`
               : 'Re-run Organize'}
@@ -205,7 +210,7 @@
     font-size: 0.74rem;
     color: var(--cui-text-secondary);
   }
-  .root-bar .material-icons {
+  .root-bar :global(svg) {
     font-size: 16px;
     color: var(--cui-primary);
     flex-shrink: 0;

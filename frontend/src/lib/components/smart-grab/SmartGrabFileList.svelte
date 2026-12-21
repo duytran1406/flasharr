@@ -39,11 +39,7 @@
 
 <style>
   .files-list {
-    margin-top: 12px;
-    padding: 12px;
-    background: var(--cui-input-bg);
-    border-radius: var(--cui-radius-md);
-    border: 1px solid var(--cui-glass-border);
+    border-top: 1px solid var(--cui-glass-border);
     max-height: 300px;
     overflow-y: auto;
   }
@@ -71,15 +67,13 @@
   .file-name {
     font-size: 12px;
     color: var(--cui-text-primary);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .file-size {
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: 11px;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
     flex-shrink: 0;
   }
@@ -93,9 +87,6 @@
     .file-main {
       flex-basis: 100%;
       order: 2;
-    }
-    .file-name {
-      font-size: 0.65rem;
     }
   }
 </style>

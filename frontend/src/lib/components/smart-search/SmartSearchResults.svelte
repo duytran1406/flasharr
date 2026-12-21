@@ -14,6 +14,7 @@
     existingDownloads?: Set<string>;
     expandedEpisodes?: Record<string, boolean>;
     source?: SourceFilter;
+    mediaType?: 'movie' | 'tv';
     targetSeason?: number | null;
     onSelectSource?: (source: SourceFilter) => void;
     onToggleEpisode?: (key: string) => void;
@@ -27,6 +28,7 @@
     existingDownloads,
     expandedEpisodes,
     source,
+    mediaType,
     targetSeason,
     onSelectSource,
     onToggleEpisode,
@@ -36,11 +38,14 @@
   }: Props = $props();
 
   const enrichedResults = $derived(enrichSmartSearchResponse(results));
+  const showTvSeasons = $derived(
+    mediaType !== 'movie' && (enrichedResults?.seasons?.length ?? 0) > 0,
+  );
 </script>
 
 <!-- TV responses carry seasons[].episodes_grouped[]; movie responses carry groups[].files[]. -->
 <div class="results-container">
-  {#if (enrichedResults?.seasons?.length ?? 0) > 0}
+  {#if showTvSeasons}
     <SmartSearchTvResults
       results={enrichedResults}
       {existingDownloads}
@@ -55,9 +60,7 @@
     />
   {/if}
   {#if (enrichedResults?.groups?.length ?? 0) > 0}
-    {#if (enrichedResults?.seasons?.length ?? 0) > 0}<h3>
-        Unmatched releases · episode coverage unknown
-      </h3>{/if}
+    {#if showTvSeasons}<h3>Unmatched releases · episode coverage unknown</h3>{/if}
     <SmartSearchMovieResults
       results={{ ...enrichedResults, seasons: [] }}
       {source}

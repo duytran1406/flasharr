@@ -1,5 +1,18 @@
 <script lang="ts">
+  import {
+    Compass,
+    FunnelX,
+    FolderOpen,
+    FolderUp,
+    Library,
+    Plus,
+    RefreshCw,
+    SearchX,
+    Square,
+    SquareCheck,
+  } from 'lucide-svelte';
   import { onMount } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import { resolve } from '$app/paths';
   import { Button, ErrorState } from '@media-set/core-ui';
   import MediaCard from '$lib/components/MediaCard.svelte';
@@ -119,7 +132,7 @@
 
   const activeProfileOptions = $derived.by(() => {
     const source = activeTab === 'tv' ? rawSeries : rawMovies;
-    const names = new Set<string>();
+    const names = new SvelteSet<string>();
     for (const item of source) {
       if (item.quality_profile?.trim()) {
         names.add(item.quality_profile.trim());
@@ -141,7 +154,7 @@
       kind: 'title',
       icon: 'video_library',
       title: 'Media Library',
-      accent: 'var(--cui-accent)',
+      accent: 'var(--cui-primary)',
     });
 
     await loadLibrary(false);
@@ -628,7 +641,7 @@
     bind:filterStatus
   />
 
-  {#if !loading}
+  {#if !loading && activeTab !== 'collections'}
     <LibraryStatsStrip
       {activeTab}
       {seriesStats}
@@ -639,32 +652,33 @@
   {/if}
 
   {#if loading}
-    <div class="loading-state">
-      <div class="pulse-ring"></div>
-      <span class="state-caption">SYNCING LIBRARY DATA...</span>
+    <div class="content-wrapper" aria-busy="true">
+      <div class="loading-state">Loading library…</div>
+      <div
+        class={viewMode === 'list' && activeTab !== 'collections'
+          ? 'library-list-stack'
+          : 'media-grid'}
+        aria-hidden="true"
+      >
+        {#each [1, 2, 3, 4, 5, 6] as slot (slot)}
+          <div class="placeholder"></div>
+        {/each}
+      </div>
     </div>
   {:else if !hasLibrary}
     <div class="empty-panel">
-      <span class="material-icons state-icon" aria-hidden="true">video_library</span>
-      <h3>Your library is ready for Movies and TV Series</h3>
-      <p>
-        Add your first title right here, import media files already on disk, or set up your library
-        folders first.
-      </p>
+      <Library size={36} color="var(--cui-primary)" aria-hidden="true" />
+      <h2>Add movies and TV series</h2>
+      <p>Add a title, import files from disk, or set up your library folders.</p>
       <div class="empty-actions">
-        <Button variant="primary" size="sm" icon="add" onclick={() => (quickAddOpen = true)}>
-          + Add Title
+        <Button variant="primary" size="sm" onclick={() => (quickAddOpen = true)}>
+          <Plus size={16} aria-hidden="true" /> Add Title
         </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          icon="drive_folder_upload"
-          onclick={() => openDiskModal('manual')}
-        >
-          Manual Import
+        <Button variant="ghost" size="sm" onclick={() => openDiskModal('manual')}>
+          <FolderUp size={16} aria-hidden="true" /> Manual Import
         </Button>
-        <Button href={resolve('/arr/settings')} variant="ghost" size="sm" icon="folder_open">
-          Configure Library Folders
+        <Button href={resolve('/arr/settings')} variant="ghost" size="sm">
+          <FolderOpen size={16} aria-hidden="true" /> Configure Library Folders
         </Button>
       </div>
     </div>
@@ -680,14 +694,11 @@
       {#if activeTab === 'collections'}
         <LibraryCollectionsGrid {collections} />
       {:else if visibleItems.length === 0 && distributionLoading && (selectedProviders.length > 0 || originCountry !== '')}
-        <div class="loading-state">
-          <div class="pulse-ring"></div>
-          <span class="state-caption">RESOLVING PUBLISHER &amp; REGION METADATA...</span>
-        </div>
+        <div class="loading-state" role="status">Checking publishers and regions…</div>
       {:else if visibleItems.length === 0}
         <div class="empty-panel">
-          <span class="material-icons state-icon" aria-hidden="true">search_off</span>
-          <h3>No matching titles in {activeTab === 'tv' ? 'TV Series' : 'Movies'}</h3>
+          <SearchX size={36} color="var(--cui-primary)" aria-hidden="true" />
+          <h2>No matching titles in {activeTab === 'tv' ? 'TV Series' : 'Movies'}</h2>
           <p>
             {#if searchQuery || filterStatus !== 'all' || filterProfile !== 'all' || hasFilter}
               Clear the active search or status filters to view all catalog titles.
@@ -698,18 +709,18 @@
           </p>
           <div class="empty-actions">
             {#if searchQuery || filterStatus !== 'all' || filterProfile !== 'all' || hasFilter}
-              <Button variant="ghost" size="sm" icon="filter_alt_off" onclick={handleClearAll}>
-                Reset Filters
+              <Button variant="ghost" size="sm" onclick={handleClearAll}>
+                <FunnelX size={16} aria-hidden="true" /> Reset Filters
               </Button>
             {:else}
-              <Button variant="primary" size="sm" icon="add" onclick={() => (quickAddOpen = true)}>
-                + Add {activeTab === 'tv' ? 'Series' : 'Movie'}
+              <Button variant="primary" size="sm" onclick={() => (quickAddOpen = true)}>
+                <Plus size={16} aria-hidden="true" /> Add {activeTab === 'tv' ? 'Series' : 'Movie'}
               </Button>
-              <Button variant="ghost" size="sm" icon="sync" onclick={() => openDiskModal('scan')}>
-                Refresh &amp; Scan Disk
+              <Button variant="ghost" size="sm" onclick={() => openDiskModal('scan')}>
+                <RefreshCw size={16} aria-hidden="true" /> Refresh &amp; Scan Disk
               </Button>
-              <Button href={resolve('/discover')} variant="ghost" size="sm" icon="explore">
-                Discover Titles
+              <Button href={resolve('/discover')} variant="ghost" size="sm">
+                <Compass size={16} aria-hidden="true" /> Discover Titles
               </Button>
             {/if}
           </div>
@@ -754,13 +765,6 @@
               </div>
 
               {#if selectMode}
-                <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-                <div
-                  class="select-card-hit"
-                  aria-hidden="true"
-                  onclick={(e) => handleItemSelect(item.id, e.shiftKey)}
-                ></div>
-
                 <button
                   type="button"
                   class="card-select-btn"
@@ -775,9 +779,12 @@
                     handleItemSelect(item.id, e.shiftKey);
                   }}
                 >
-                  <span class="material-icons" aria-hidden="true">
-                    {isSelected ? 'check_box' : 'check_box_outline_blank'}
-                  </span>
+                  <span class="card-checkbox"
+                    >{#if isSelected}<SquareCheck size={20} aria-hidden="true" />{:else}<Square
+                        size={20}
+                        aria-hidden="true"
+                      />{/if}</span
+                  >
                 </button>
               {/if}
             </div>
@@ -787,7 +794,7 @@
 
       {#if hasMoreItems}
         <div class="scroll-sentinel" bind:this={sentinel}>
-          <div class="pulse-ring"></div>
+          Showing {visibleItems.length} of {currentItems.length} titles
         </div>
       {/if}
     </div>
@@ -885,7 +892,7 @@
   .library-list-stack {
     display: flex;
     flex-direction: column;
-    gap: var(--cui-space-xs);
+    gap: 0;
   }
   .library-card-cell {
     position: relative;
@@ -897,7 +904,7 @@
     outline: 2px solid var(--cui-primary);
     outline-offset: 2px;
   }
-  .select-card-hit {
+  .card-select-btn {
     position: absolute;
     inset: 0;
     z-index: 8;
@@ -905,7 +912,7 @@
     background: transparent;
     cursor: pointer;
   }
-  .card-select-btn {
+  .card-checkbox {
     position: absolute;
     top: 8px;
     left: 8px;
@@ -924,9 +931,8 @@
       color var(--cui-duration-fast) var(--cui-ease-standard),
       border-color var(--cui-duration-fast) var(--cui-ease-standard);
   }
-  .card-select-btn:hover,
-  .card-select-btn:focus-visible,
-  .card-select-btn.checked {
+  .card-select-btn:focus-visible .card-checkbox,
+  .card-select-btn.checked .card-checkbox {
     color: var(--cui-primary);
     border-color: color-mix(in srgb, var(--cui-primary) 55%, var(--cui-glass-border));
     background: var(--cui-surface-2);
@@ -935,58 +941,37 @@
     outline: 2px solid var(--cui-primary);
     outline-offset: 2px;
   }
-  .card-select-btn .material-icons {
-    font-size: 18px;
+  @media (hover: hover) {
+    .card-select-btn:hover .card-checkbox {
+      color: var(--cui-primary);
+    }
   }
-  .loading-state {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: var(--cui-space-sm);
-    min-height: 40vh;
-    color: var(--cui-text-tertiary);
-    text-align: center;
+  .loading-state,
+  .scroll-sentinel {
+    padding-block: var(--cui-space-sm);
+    color: var(--cui-text-secondary);
+    font-size: var(--cui-text-sm);
+    font-variant-numeric: tabular-nums;
   }
-  .state-caption {
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 800;
-    letter-spacing: 0.12em;
+  .placeholder {
+    background: var(--cui-surface-2);
+    border-radius: var(--cui-radius-sm);
+    aspect-ratio: 2 / 3;
+  }
+  .library-list-stack .placeholder {
+    aspect-ratio: auto;
+    height: 72px;
+    margin-bottom: var(--cui-space-xs);
   }
   .empty-panel {
-    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
     gap: var(--cui-space-sm);
-    margin: var(--cui-space-md);
-    padding: var(--cui-space-xxl) var(--cui-space-lg);
-    border-radius: var(--cui-radius-card, 12px);
-    background: var(--cui-glass-heavy);
-    border: 1px solid var(--cui-glass-border);
-    box-shadow: var(--cui-shadow-glass);
+    padding: var(--cui-space-xxl) var(--cui-space-md);
     text-align: center;
-    overflow: hidden;
   }
-  .empty-panel::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background-image: radial-gradient(circle, var(--cui-accent) 1px, transparent 1px);
-    background-size: 8px 8px;
-    opacity: 0.03;
-    pointer-events: none;
-    mask-image: linear-gradient(to left, black 0%, transparent 70%);
-    -webkit-mask-image: linear-gradient(to left, black 0%, transparent 70%);
-  }
-  .state-icon {
-    font-size: 2.5rem;
-    color: var(--cui-accent);
-    opacity: 0.75;
-  }
-  .empty-panel h3 {
+  .empty-panel h2 {
     margin: 0;
     font-family: var(--cui-font-heading);
     font-size: var(--cui-text-lg);
@@ -1005,19 +990,6 @@
     justify-content: center;
     gap: var(--cui-space-xs);
     margin-top: var(--cui-space-xs);
-  }
-  .pulse-ring {
-    width: 24px;
-    height: 24px;
-    border-radius: var(--cui-radius-full);
-    border: 2px solid color-mix(in srgb, var(--cui-score-elite) 18%, transparent);
-    border-top-color: var(--cui-score-elite);
-    animation: spin var(--cui-duration-slow) linear infinite;
-  }
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
   }
   @container library-grid (inline-size < 460px) {
     .media-grid {
@@ -1040,9 +1012,7 @@
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    .pulse-ring,
-    .card-select-btn {
-      animation: none;
+    .card-checkbox {
       transition: none;
     }
   }

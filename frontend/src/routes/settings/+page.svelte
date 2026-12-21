@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ArrowLeft } from 'lucide-svelte';
   import { onMount } from 'svelte';
   import { page } from '$app/stores';
   import { get as getStoreValue } from 'svelte/store';
@@ -333,8 +334,8 @@
           role="tabpanel"
           aria-label="Migration and disk scan"
         >
-          <Button size="sm" variant="ghost" icon="arrow_back" href={resolve('/settings')}
-            >Back to Settings</Button
+          <Button size="sm" variant="ghost" href={resolve('/settings')}
+            ><ArrowLeft size={16} aria-hidden="true" /> Back to Settings</Button
           >
           <MigrationTab />
         </div>
@@ -357,7 +358,7 @@
     height: 100%;
     min-width: 0;
     overflow: hidden;
-    padding: var(--cui-space-md);
+    padding: var(--cui-space-md) clamp(var(--cui-space-sm), 2vw, var(--cui-space-xl));
     display: flex;
     flex-direction: column;
     gap: var(--cui-space-sm);
@@ -405,13 +406,7 @@
   .skeleton-card {
     min-height: 220px;
     border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-card, 12px);
-    background: linear-gradient(
-      110deg,
-      var(--cui-surface-1) 20%,
-      color-mix(in srgb, var(--cui-primary) 5%, var(--cui-surface-2)) 50%,
-      var(--cui-surface-1) 80%
-    );
+    background: var(--cui-surface-2);
   }
 
   .skeleton-wide {
@@ -425,7 +420,6 @@
     overflow-y: auto;
     overflow-x: hidden;
     overscroll-behavior: contain;
-    animation: slideUp var(--cui-duration-base) var(--cui-ease-out);
   }
 
   .general-panel,
@@ -475,27 +469,9 @@
     padding: 0;
     margin: -1px;
     overflow: hidden;
-    clip: rect(0, 0, 0, 0);
+    clip-path: inset(50%);
     white-space: nowrap;
     border: 0;
-  }
-
-  @keyframes slideUp {
-    from {
-      opacity: 0;
-      transform: translateY(6px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .settings-panel {
-      animation: none;
-      transition: none;
-    }
   }
 
   @media (max-width: 900px) {

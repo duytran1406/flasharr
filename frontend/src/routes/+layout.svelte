@@ -2,10 +2,10 @@
   import '../app.css';
   import type { Snippet } from 'svelte';
   import { page } from '$app/stores';
-  import { beforeNavigate, afterNavigate, goto } from '$app/navigation';
+  import { beforeNavigate, goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { onMount, onDestroy } from 'svelte';
-  import { animate } from '$lib/animations';
+  import ShellIcon from '$lib/components/layout/ShellIcon.svelte';
   import { downloadStore, engineStats, formatSpeed } from '$lib/stores/downloads.svelte';
   import { systemStore } from '$lib/stores/system';
   import { theme } from '$lib/stores/theme';
@@ -35,7 +35,6 @@
   let sidebarOpen = $state(false);
   let sidebarCollapsed = $state(false);
   let userToggledSidebar = false;
-  let viewContainerEl: HTMLDivElement | undefined = $state();
   let opsSubnavLinksEl: HTMLDivElement | undefined = $state();
   let opsFadeStart = $state(false);
   let opsFadeEnd = $state(false);
@@ -120,7 +119,9 @@
 
   function closeMobileDrawer() {
     sidebarOpen = false;
-    queueMicrotask(() => drawerReturnFocus?.focus());
+    const trigger = drawerReturnFocus;
+    drawerReturnFocus = null;
+    queueMicrotask(() => trigger?.focus({ preventScroll: true }));
   }
 
   function openMobileDrawer() {
@@ -244,36 +245,22 @@
     }
   });
 
-  // Animate page content on route change
-  afterNavigate(() => {
-    const wrapper = viewContainerEl?.querySelector<HTMLElement>('.transition-wrapper');
-    if (wrapper) {
-      animate(wrapper, {
-        opacity: [0, 1],
-        translateY: [12, 0],
-        duration: 350,
-        ease: 'outQuad',
-        onComplete: () => {
-          wrapper.style.removeProperty('transform');
-        },
-      });
-    }
-  });
-
   onMount(() => {
     authStore.refresh();
     ui.startIntroSequence();
 
     const drawerQuery = matchMedia('(max-width: 767px), (pointer: coarse) and (max-height: 500px)');
     const compactRailQuery = matchMedia('(min-width: 768px) and (max-width: 1120px)');
-    const onDrawerQueryChange = () => syncMobileDrawer();
+    const onDrawerQueryChange = () => {
+      syncMobileDrawer();
+      onCompactRailChange();
+    };
     const onCompactRailChange = () => {
       if (!userToggledSidebar && !drawerQuery.matches) {
         setSidebarCollapsed(compactRailQuery.matches);
       }
     };
     onDrawerQueryChange();
-    onCompactRailChange();
     drawerQuery.addEventListener('change', onDrawerQueryChange);
     compactRailQuery.addEventListener('change', onCompactRailChange);
 
@@ -305,6 +292,7 @@
       // Add Download modal shortcut (Ctrl+N / Cmd+N)
       if ((e.ctrlKey || e.metaKey) && e.key === 'n') {
         e.preventDefault();
+        if (sidebarOpen) closeMobileDrawer();
         ui.openAddDownload();
       }
     }
@@ -355,7 +343,7 @@
 
   <div class="app-shell" class:hidden={showIntro}>
     {#if !currentRoute.startsWith('/setup')}
-      <a class="skip-to-main" href="#main-content">Skip to main content</a>
+      <a class="skip-to-main" href="#main-content" inert={sidebarOpen}>Skip to main content</a>
       <AppSidebar
         {navItems}
         {currentRoute}
@@ -369,10 +357,6 @@
       {#snippet viewportContent()}
         {#if showLibraryOpsNav}
           <nav class="ops-subnav" aria-label="Automation and Library Operations">
-            <div class="ops-subnav-brand">
-              <span class="material-icons" aria-hidden="true">tune</span>
-              <span>Automation / Library Ops</span>
-            </div>
             <div
               class="ops-subnav-links"
               class:fade-start={opsFadeStart}
@@ -391,7 +375,7 @@
                     ? 'page'
                     : undefined}
                 >
-                  <span class="material-icons" aria-hidden="true">{item.icon}</span>
+                  <ShellIcon name={item.icon} size={16} />
                   <span>{item.label}</span>
                 </a>
               {/each}
@@ -408,7 +392,6 @@
         {activeCount}
         {openMobileDrawer}
         inert={sidebarOpen}
-        bind:viewContainerEl
       />
     {:else}
       <!-- Setup route renders without the app shell -->
@@ -487,65 +470,20 @@
   }
 
   .ops-subnav {
-    position: relative;
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--cui-space-sm);
-    padding: var(--cui-space-xs) var(--cui-space-lg);
-    background: var(--cui-glass-heavy);
-    backdrop-filter: blur(24px);
-    -webkit-backdrop-filter: blur(24px);
+    flex: none;
+    padding-inline: clamp(var(--cui-space-xs), 2vw, var(--cui-space-lg));
+    background: var(--cui-surface-1);
     border-bottom: 1px solid var(--cui-glass-border);
-    border-radius: 0;
-    flex-shrink: 0;
-    overflow: hidden;
-  }
-
-  .ops-subnav::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
-    background-size: 8px 8px;
-    opacity: 0.03;
-    pointer-events: none;
-    mask-image: linear-gradient(to left, black 0%, transparent 70%);
-    -webkit-mask-image: linear-gradient(to left, black 0%, transparent 70%);
-  }
-
-  .ops-subnav-brand {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--cui-space-xs);
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 700;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    color: var(--cui-text-tertiary);
-    white-space: nowrap;
-  }
-
-  .ops-subnav-brand .material-icons {
-    font-size: 1rem;
-    color: var(--cui-primary);
   }
 
   .ops-subnav-links {
-    display: inline-flex;
+    display: flex;
     align-items: center;
-    height: 38px;
-    padding: 4px;
-    gap: 2px;
-    background: var(--cui-input-bg);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-control, 8px);
+    gap: var(--cui-space-xxs);
     overflow-x: auto;
-    max-width: 100%;
     scrollbar-width: none;
-    scroll-padding-inline: 24px;
+    scroll-padding-inline: 28px;
   }
 
   .ops-subnav-links.fade-end:not(.fade-start) {
@@ -587,48 +525,35 @@
   }
 
   .ops-subnav-link {
-    position: relative;
-    z-index: 1;
     display: inline-flex;
+    flex: none;
     align-items: center;
-    gap: 0.35rem;
-    height: 30px;
-    min-height: 30px;
-    padding: 0 0.72rem;
-    border: 1px solid transparent;
-    border-radius: var(--cui-radius-sm, 6px);
-    background: transparent;
-    color: var(--cui-text-tertiary);
-    font-family: var(--cui-font-mono);
-    font-size: 0.72rem;
-    font-weight: 800;
-    letter-spacing: 0.07em;
-    text-transform: uppercase;
+    gap: var(--cui-space-xs);
+    min-height: var(--cui-touch-min);
+    padding-inline: var(--cui-space-sm);
+    border-bottom: 2px solid transparent;
+    color: var(--cui-text-secondary);
+    font: 500 var(--cui-text-sm)/1.3 var(--cui-font-body);
     text-decoration: none;
     white-space: nowrap;
-    transition:
-      color var(--cui-duration-fast) var(--cui-ease-standard),
-      background var(--cui-duration-fast) var(--cui-ease-standard),
-      border-color var(--cui-duration-fast) var(--cui-ease-standard),
-      box-shadow var(--cui-duration-fast) var(--cui-ease-standard);
+    transition: color var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
-  .ops-subnav-link .material-icons {
-    font-size: 0.96rem;
+  .ops-subnav-link:focus-visible {
+    outline-offset: -2px;
   }
 
-  .ops-subnav-link:hover:not(.active) {
-    color: var(--cui-text-secondary);
+  @media (hover: hover) {
+    .ops-subnav-link:hover:not(.active) {
+      color: var(--cui-text-primary);
+      background: var(--cui-surface-hover);
+    }
   }
 
   .ops-subnav-link.active {
     color: var(--cui-primary);
-    background: color-mix(in srgb, var(--cui-primary) 16%, var(--cui-surface-2));
-    border-color: color-mix(in srgb, var(--cui-primary) 42%, transparent);
-    box-shadow:
-      0 0 12px color-mix(in srgb, var(--cui-primary) 18%, transparent),
-      inset 0 1px 0 color-mix(in srgb, var(--cui-primary) 15%, transparent);
-    text-shadow: 0 0 8px color-mix(in srgb, var(--cui-primary) 50%, transparent);
+    border-bottom-color: currentColor;
+    font-weight: 600;
   }
 
   .mobile-drawer-overlay {

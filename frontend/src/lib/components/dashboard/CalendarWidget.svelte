@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { ArrowRight } from 'lucide-svelte';
   import { untrack } from 'svelte';
+  import { SvelteDate } from 'svelte/reactivity';
   import { resolve } from '$app/paths';
   import {
     fetchCalendar,
@@ -31,7 +33,7 @@
     if (enabled) {
       untrack(async () => {
         try {
-          const start = new Date();
+          const start = new SvelteDate();
           start.setDate(start.getDate() - 1);
           const calendar = await fetchCalendar(22, start);
           entries = calendar.toSorted(
@@ -68,19 +70,6 @@
   function posterOf(entry: CalendarEntry): string | null {
     if (!entry.series?.images?.length) return null;
     return getSeriesPoster(entry.series as SonarrSeries);
-  }
-
-  function hrefFor(entry: CalendarEntry): string {
-    if (entry.mediaKind === 'movie' && entry.tmdbId) {
-      return resolve('/movie/[id]', { id: String(entry.tmdbId) });
-    }
-    if (entry.mediaKind === 'series' && entry.tvdbId) {
-      return resolve('/tv/[id]', { id: String(entry.tvdbId) });
-    }
-    if (entry.mediaKind === 'series' && entry.seriesId) {
-      return resolve('/library/series/[id]', { id: String(entry.seriesId) });
-    }
-    return resolve('/calendar');
   }
 </script>
 
@@ -177,7 +166,9 @@
           All dates
         </button>
       {:else}
-        <a href={resolve('/discover')} class="quiet-action">Discover →</a>
+        <a href={resolve('/discover')} class="quiet-action"
+          >Discover <ArrowRight size={16} aria-hidden="true" /></a
+        >
       {/if}
     </div>
   {:else}
@@ -201,7 +192,13 @@
               {@const poster = posterOf(entry)}
               {@const posterKey = `${entry.seriesId}-${entry.id}-${idx}`}
               <a
-                href={hrefFor(entry)}
+                href={entry.mediaKind === 'movie' && entry.tmdbId
+                  ? resolve('/movie/[id]', { id: String(entry.tmdbId) })
+                  : entry.mediaKind === 'series' && entry.tvdbId
+                    ? resolve('/tv/[id]', { id: String(entry.tvdbId) })
+                    : entry.mediaKind === 'series' && entry.seriesId
+                      ? resolve('/library/series/[id]', { id: String(entry.seriesId) })
+                      : resolve('/calendar')}
                 class="timeline-entry"
                 class:has-file={entry.hasFile}
                 class:is-movie={entry.mediaKind === 'movie'}
@@ -210,7 +207,7 @@
                   {#if poster && !failedPosters[posterKey]}
                     <img
                       src={poster}
-                      alt={seriesTitle}
+                      alt=""
                       loading="lazy"
                       onerror={() => {
                         failedPosters = { ...failedPosters, [posterKey]: true };
@@ -258,7 +255,7 @@
     gap: 0.55rem;
     flex: 1;
     min-height: 0;
-    overflow: hidden;
+    overflow: auto;
   }
 
   /* Unified 7-day strip inside one continuous recessed glass bar */
@@ -274,6 +271,7 @@
   }
 
   .horizon-day {
+    min-height: var(--cui-touch-min);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -307,15 +305,14 @@
   .horizon-day.selected {
     background: color-mix(in srgb, var(--cui-primary) 18%, var(--cui-surface-2));
     border-color: color-mix(in srgb, var(--cui-primary) 55%, transparent);
-    box-shadow: 0 0 12px color-mix(in srgb, var(--cui-primary) 18%, transparent);
   }
 
   .h-weekday {
-    font-family: var(--cui-font-mono);
-    font-size: 0.52rem;
+    font-family: var(--cui-font-body);
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     letter-spacing: 0.06em;
-    color: var(--cui-text-tertiary);
+    color: var(--cui-text-secondary);
     line-height: 1;
   }
 
@@ -327,7 +324,7 @@
   .h-num {
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     color: var(--cui-text-secondary);
     line-height: 1.15;
@@ -348,16 +345,15 @@
 
   .h-dot.visible {
     background: var(--cui-primary);
-    box-shadow: 0 0 6px color-mix(in srgb, var(--cui-primary) 75%, transparent);
   }
 
   .h-dot.visible.ready {
     background: var(--cui-secondary);
-    box-shadow: 0 0 6px color-mix(in srgb, var(--cui-secondary) 75%, transparent);
   }
 
   .filter-bar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 0.5rem;
@@ -367,8 +363,8 @@
 
   .filter-caption {
     font-family: var(--cui-font-mono);
-    font-size: 0.58rem;
-    color: var(--cui-text-tertiary);
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-secondary);
   }
 
   .filter-reset {
@@ -376,7 +372,7 @@
     border: none;
     padding: 0;
     font-family: var(--cui-font-mono);
-    font-size: 0.58rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     color: var(--cui-primary);
     cursor: pointer;
@@ -405,7 +401,7 @@
   }
 
   .timeline-group.is-past {
-    opacity: 0.78;
+    color: var(--cui-text-secondary);
   }
 
   .timeline-date {
@@ -425,7 +421,6 @@
 
   .timeline-date.today .date-marker {
     background: var(--cui-primary);
-    box-shadow: 0 0 8px color-mix(in srgb, var(--cui-primary) 80%, transparent);
   }
 
   .timeline-date.tomorrow .date-marker {
@@ -434,7 +429,7 @@
 
   .date-heading {
     font-family: var(--cui-font-mono);
-    font-size: 0.58rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     letter-spacing: 0.11em;
     color: var(--cui-text-secondary);
@@ -446,18 +441,18 @@
 
   .date-caption {
     font-family: var(--cui-font-mono);
-    font-size: 0.54rem;
+    font-size: var(--cui-text-xs);
     font-weight: 600;
-    color: var(--cui-text-tertiary);
+    color: var(--cui-text-secondary);
   }
 
   .date-count {
     margin-left: auto;
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: 0.54rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
-    color: var(--cui-text-tertiary);
+    color: var(--cui-text-secondary);
   }
 
   .timeline-items {
@@ -478,9 +473,7 @@
     align-items: center;
     gap: 0.55rem;
     padding: 0.35rem 0.5rem;
-    border-radius: var(--cui-radius-sm, 6px);
-    background: color-mix(in srgb, var(--cui-surface-0) 45%, transparent);
-    border: 1px solid var(--cui-glass-border);
+    border-bottom: 1px solid var(--cui-glass-border);
     text-decoration: none;
     color: inherit;
     min-width: 0;
@@ -523,9 +516,9 @@
 
   .poster-monogram {
     font-family: var(--cui-font-mono);
-    font-size: 0.52rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
-    color: var(--cui-text-tertiary);
+    color: var(--cui-text-secondary);
   }
 
   .entry-body {
@@ -537,7 +530,7 @@
   }
 
   .entry-series {
-    font-size: 0.74rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     color: var(--cui-text-primary);
     white-space: nowrap;
@@ -556,7 +549,7 @@
   .ep-code {
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: 0.6rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     color: var(--cui-primary);
     flex-shrink: 0;
@@ -567,7 +560,7 @@
   }
 
   .ep-title {
-    font-size: 0.64rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
     white-space: nowrap;
     overflow: hidden;
@@ -577,12 +570,12 @@
 
   .entry-pill {
     font-family: var(--cui-font-mono);
-    font-size: 0.52rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     letter-spacing: 0.08em;
     padding: 2px 6px;
     border-radius: var(--cui-radius-full);
-    color: var(--cui-text-tertiary);
+    color: var(--cui-text-secondary);
     background: color-mix(in srgb, var(--cui-text-primary) 5%, transparent);
     border: 1px solid var(--cui-glass-border);
     flex-shrink: 0;
@@ -600,10 +593,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 0.75rem;
-    padding: 0.65rem 0.75rem;
-    border-radius: var(--cui-radius-control, 8px);
-    background: color-mix(in srgb, var(--cui-surface-0) 45%, transparent);
-    border: 1px solid var(--cui-glass-border);
+    padding-block: var(--cui-space-xs);
   }
 
   .quiet-body {
@@ -614,18 +604,22 @@
   }
 
   .quiet-title {
-    font-size: 0.74rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     color: var(--cui-text-primary);
   }
 
   .quiet-sub {
-    font-size: 0.64rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
     line-height: 1.35;
   }
 
   .quiet-action {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--cui-space-xxs);
+    min-height: var(--cui-touch-min);
     flex-shrink: 0;
     padding: 0.32rem 0.62rem;
     border-radius: var(--cui-radius-sm, 6px);
@@ -633,7 +627,7 @@
     border: 1px solid color-mix(in srgb, var(--cui-primary) 30%, transparent);
     color: var(--cui-primary);
     font-family: var(--cui-font-mono);
-    font-size: 0.62rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     text-decoration: none;
     cursor: pointer;
@@ -653,6 +647,11 @@
     border: 1px solid var(--cui-glass-border);
   }
 
+  @media (max-width: 1024px) {
+    .calendar-timeline {
+      max-height: 360px;
+    }
+  }
   @supports not (scrollbar-color: auto) {
     .calendar-timeline {
       scrollbar-width: auto;

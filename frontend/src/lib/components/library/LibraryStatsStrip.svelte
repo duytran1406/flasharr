@@ -69,7 +69,7 @@
 
 <ul class="stats-strip" aria-label="Library summary metrics">
   {#each cells as cell (cell.label)}
-    <li class="stat-pill" class:is-warn={cell.warn}>
+    <li class="stat" class:is-warn={cell.warn}>
       <span class="stat-label">{cell.label}</span>
       <span class="stat-value">{cell.value}</span>
     </li>
@@ -81,52 +81,30 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.45rem 0.65rem;
-    margin: 0.25rem var(--cui-space-md) 0;
-    padding: 0.45rem 0.75rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-2);
+    gap: var(--cui-space-xxs) var(--cui-space-lg);
+    margin: 0;
+    padding: var(--cui-space-sm) var(--cui-space-md) var(--cui-space-xxs);
     list-style: none;
-    overflow: hidden;
+    font-size: var(--cui-text-xs);
   }
-  .stat-pill {
-    display: inline-flex;
+  .stat {
+    display: flex;
     align-items: baseline;
-    gap: 0.4rem;
-    padding-inline-end: 0.65rem;
-    border-inline-end: 1px solid var(--cui-glass-border);
-    font-family: var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
-  }
-  .stat-pill:last-child {
-    padding-inline-end: 0;
-    border-inline-end: none;
-  }
-  .stat-label {
-    font-size: 0.64rem;
-    font-weight: 800;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    color: var(--cui-text-tertiary);
+    gap: var(--cui-space-xs);
+    color: var(--cui-text-secondary);
   }
   .stat-value {
-    font-size: 0.78rem;
-    font-weight: 800;
     color: var(--cui-text-primary);
+    font: 600 var(--cui-text-sm) var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
   }
-  .stat-pill.is-warn .stat-label,
-  .stat-pill.is-warn .stat-value {
-    color: var(--cui-score-suboptimal);
+  .stat.is-warn .stat-value {
+    color: var(--cui-warning);
   }
   @media (max-width: 768px) {
     .stats-strip {
-      margin: 0.25rem 0.75rem 0;
-      padding: 0.45rem 0.65rem;
-      gap: 0.35rem 0.55rem;
-    }
-    .stat-pill {
-      padding-inline-end: 0.55rem;
+      padding-inline: var(--cui-space-sm);
+      gap: var(--cui-space-xxs) var(--cui-space-md);
     }
   }
 </style>

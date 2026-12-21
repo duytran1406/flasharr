@@ -1,4 +1,17 @@
 <script lang="ts">
+  import {
+    CircleAlert,
+    CirclePlus,
+    Film,
+    KeyRound,
+    Plus,
+    RefreshCw,
+    Search,
+    SearchX,
+    Star,
+    Tv,
+    X,
+  } from 'lucide-svelte';
   import { resolve } from '$app/paths';
   import { Badge, Button, Modal } from '@media-set/core-ui';
   import { api } from '$lib/api/client';
@@ -137,11 +150,11 @@
 <Modal {open} {onClose} ariaLabel="Search and add title to library" maxWidth="620px">
   {#snippet header()}
     <div class="header-lead">
-      <span class="modal-icon material-icons" aria-hidden="true">add_circle</span>
+      <span class="modal-icon" aria-hidden="true"><CirclePlus size={20} aria-hidden="true" /></span>
       <h2 class="modal-title">Add Title to Library</h2>
     </div>
     <button type="button" class="close-btn" aria-label="Close" onclick={onClose}>
-      <span class="material-icons" aria-hidden="true">close</span>
+      <X size={16} aria-hidden="true" />
     </button>
   {/snippet}
 
@@ -176,7 +189,7 @@
 
       <div class="qa-search">
         <label class="sr-only" for="{uid}-q">Search title</label>
-        <span class="material-icons" aria-hidden="true">search</span>
+        <Search size={16} aria-hidden="true" />
         <input
           id="{uid}-q"
           bind:this={searchInputEl}
@@ -200,7 +213,7 @@
 
     {#if unavailable}
       <div class="qa-empty">
-        <span class="material-icons" aria-hidden="true">key</span>
+        <KeyRound size={16} aria-hidden="true" />
         <p>
           Title search needs a TMDB or TheTVDB API key. Add your metadata key in
           <a href={resolve('/settings')} onclick={onClose}>Settings → General</a>, or import
@@ -209,17 +222,17 @@
       </div>
     {:else if error}
       <div class="qa-empty">
-        <span class="material-icons" aria-hidden="true">error_outline</span>
+        <CircleAlert size={16} aria-hidden="true" />
         <p>{error}</p>
-        <Button variant="ghost" size="sm" icon="refresh" onclick={() => runLookup(query, kind)}>
-          Try Again
+        <Button variant="ghost" size="sm" onclick={() => runLookup(query, kind)}>
+          <RefreshCw size={16} aria-hidden="true" /> Try Again
         </Button>
       </div>
     {:else if loading && results.length === 0}
       <p class="qa-caption" aria-live="polite">Searching catalog…</p>
     {:else if results.length === 0}
       <div class="qa-empty">
-        <span class="material-icons" aria-hidden="true">search_off</span>
+        <SearchX size={16} aria-hidden="true" />
         <p>No matching {kind === 'movies' ? 'movies' : 'series'} found. Try another title.</p>
       </div>
     {:else}
@@ -246,8 +259,8 @@
                 }}
               />
             {:else}
-              <span class="qa-poster qa-fallback material-icons" aria-hidden="true">
-                {kind === 'movies' ? 'movie' : 'live_tv'}
+              <span class="qa-poster qa-fallback" aria-hidden="true">
+                {#if kind === 'movies'}<Film size={20} />{:else}<Tv size={20} />{/if}
               </span>
             {/if}
             <div class="qa-info">
@@ -257,7 +270,9 @@
                   <span class="qa-year">{year}</span>
                 {/if}
                 {#if item.vote_average && item.vote_average > 0}
-                  <span class="qa-rating">★ {item.vote_average.toFixed(1)}</span>
+                  <span class="qa-rating"
+                    ><Star size={14} aria-hidden="true" /> {item.vote_average.toFixed(1)}</span
+                  >
                 {/if}
               </div>
               {#if item.overview}
@@ -271,11 +286,10 @@
                 <Button
                   variant="primary"
                   size="sm"
-                  icon="add"
                   onclick={() => pick(item)}
                   aria-label="Add {item.title} to library"
                 >
-                  Add
+                  <Plus size={16} aria-hidden="true" /> Add
                 </Button>
               {/if}
             </div>
@@ -314,8 +328,9 @@
     color: var(--cui-text-primary);
   }
   .modal-icon {
+    display: inline-flex;
+    flex: none;
     color: var(--cui-primary);
-    font-size: 1.3rem;
   }
   .modal-actions {
     display: flex;
@@ -339,7 +354,7 @@
     border: 1px solid var(--cui-glass-border);
   }
   .qa-kind button {
-    min-height: 34px;
+    min-height: var(--cui-touch-min);
     padding: 0 0.8rem;
     border: 0;
     background: transparent;
@@ -372,7 +387,7 @@
     border-color: var(--cui-glass-border-active);
     box-shadow: var(--cui-glow-primary);
   }
-  .qa-search .material-icons {
+  .qa-search :global(svg) {
     color: var(--cui-text-tertiary);
     font-size: 18px;
   }
@@ -382,7 +397,7 @@
     border: 0;
     background: transparent;
     color: var(--cui-text-primary);
-    font-size: var(--cui-text-sm);
+    font-size: var(--cui-text-base);
     outline: none;
   }
   .qa-caption {
@@ -438,6 +453,7 @@
     gap: 6px;
   }
   .qa-title {
+    overflow-wrap: anywhere;
     font-family: var(--cui-font-heading);
     font-size: var(--cui-text-sm);
     font-weight: 700;
@@ -450,6 +466,9 @@
     color: var(--cui-text-tertiary);
   }
   .qa-rating {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--cui-space-xxs);
     color: var(--cui-warning);
   }
   .qa-overview {
@@ -477,7 +496,7 @@
     color: var(--cui-text-secondary);
     font-size: var(--cui-text-sm);
   }
-  .qa-empty .material-icons {
+  .qa-empty :global(svg) {
     font-size: 32px;
     color: var(--cui-primary);
   }

@@ -1,6 +1,7 @@
 <!-- Lucian UX/UI Prompt #185 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#185 -->
 <!-- Lucian UX/UI Prompt #008 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#008 -->
 <script lang="ts">
+  import { KeyRound, LockKeyhole, LogOut, RefreshCw, Shield, ShieldCheck, X } from 'lucide-svelte';
   /**
    * Compact Authentication, Reverse-Proxy SSO & API Key Status Tiles + Modals
    * (`SecurityAccessCard.svelte`).
@@ -211,7 +212,7 @@
   <article class="security-tile" aria-labelledby="general-auth-sso">
     <div class="tile-head">
       <div class="head-lead">
-        <span class="material-icons" aria-hidden="true">verified_user</span>
+        <ShieldCheck size={16} aria-hidden="true" />
         <h3 id="general-auth-sso">AUTHENTICATION &amp; TRUSTED REVERSE-PROXY SSO</h3>
       </div>
       {#if authConfig}
@@ -241,27 +242,26 @@
     </div>
 
     <div class="tile-foot">
-      <Button variant="ghost" size="sm" icon="shield" onclick={() => (ssoModalOpen = true)}>
+      <Button variant="ghost" size="sm" onclick={() => (ssoModalOpen = true)}
+        ><Shield size={16} aria-hidden="true" />
         SSO &amp; Auth Details
       </Button>
       <div class="foot-right">
         <Button
           variant="secondary"
           size="sm"
-          icon="password"
           disabled={!localPasswordAllowed}
           onclick={() => (passwordModalOpen = true)}
-        >
+          ><LockKeyhole size={16} aria-hidden="true" />
           Password
         </Button>
         {#if !authConfig?.authenticated_via_proxy}
           <Button
             variant="danger"
             size="sm"
-            icon="logout"
             loading={signingOut}
             onclick={() => void handleSignOut()}
-          >
+            ><LogOut size={16} aria-hidden="true" />
             Sign Out
           </Button>
         {/if}
@@ -273,7 +273,7 @@
   <article class="security-tile" aria-labelledby="general-api-key-title">
     <div class="tile-head">
       <div class="head-lead">
-        <span class="material-icons" aria-hidden="true">vpn_key</span>
+        <KeyRound size={16} aria-hidden="true" />
         <h3 id="general-api-key-title">ADMIN HEADER API KEY</h3>
       </div>
       {#if authConfig && !authConfig.api_key_auth_enabled}
@@ -297,22 +297,16 @@
     </div>
 
     <div class="tile-foot">
-      <Button
-        variant="ghost"
-        size="sm"
-        icon="refresh"
-        loading={loadingAuth}
-        onclick={() => void loadAuthPosture()}
-      >
+      <Button variant="ghost" size="sm" loading={loadingAuth} onclick={() => void loadAuthPosture()}
+        ><RefreshCw size={16} aria-hidden="true" />
         Verify
       </Button>
       <Button
         variant="primary"
         size="sm"
-        icon="vpn_key"
         disabled={authConfig !== null && !authConfig.api_key_auth_enabled}
         onclick={openApiKeyModal}
-      >
+        ><KeyRound size={16} aria-hidden="true" />
         Rotate API Key
       </Button>
     </div>
@@ -341,7 +335,7 @@
         aria-label="Close SSO diagnostics"
         onclick={() => (ssoModalOpen = false)}
       >
-        <span class="material-icons">close</span>
+        <X size={18} aria-hidden="true" />
       </button>
     </div>
   {/snippet}
@@ -436,7 +430,7 @@
         disabled={changingPassword}
         onclick={closePasswordModal}
       >
-        <span class="material-icons">close</span>
+        <X size={18} aria-hidden="true" />
       </button>
     </div>
   {/snippet}
@@ -519,14 +513,13 @@
   }
 
   .security-tile {
+    border-radius: var(--cui-radius-card);
     display: flex;
     flex-direction: column;
     justify-content: space-between;
     min-width: 0;
-    border-radius: var(--cui-radius-card, 12px);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 24%, var(--cui-glass-border));
-    background: var(--cui-glass);
-    box-shadow: var(--cui-shadow-glass);
+    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-surface-1);
     overflow: hidden;
   }
 
@@ -538,11 +531,7 @@
     gap: 0.45rem;
     padding: 0.75rem 1rem;
     border-bottom: 1px solid var(--cui-glass-border);
-    background: linear-gradient(
-      90deg,
-      color-mix(in srgb, var(--cui-primary) 10%, transparent),
-      transparent 75%
-    );
+    background: var(--cui-surface-2);
   }
 
   .head-lead {
@@ -552,7 +541,7 @@
     min-width: 0;
   }
 
-  .head-lead .material-icons {
+  .head-lead :global(svg) {
     color: var(--cui-primary);
     font-size: 1.1rem;
     flex-shrink: 0;
@@ -560,8 +549,7 @@
 
   .head-lead h3 {
     margin: 0;
-    font: 800 0.72rem/1.2 var(--cui-font-heading);
-    letter-spacing: 0.08em;
+    font: 600 var(--cui-text-sm)/1.3 var(--cui-font-heading);
     color: var(--cui-text-primary);
   }
 
@@ -581,6 +569,7 @@
   }
 
   .user-name {
+    overflow-wrap: anywhere;
     font-family: var(--cui-font-heading);
     font-size: var(--cui-text-sm);
     color: var(--cui-text-primary);
@@ -593,12 +582,12 @@
     background: var(--cui-input-bg);
     color: var(--cui-primary);
     font-family: var(--cui-font-mono);
-    font-size: 0.68rem;
+    font-size: var(--cui-text-xs);
   }
 
   .tile-summary {
     margin: 0;
-    font-size: 0.74rem;
+    font-size: var(--cui-text-sm);
     line-height: 1.45;
     color: var(--cui-text-secondary);
   }
@@ -680,7 +669,7 @@
   .cidr-box small,
   .field-label {
     font-family: var(--cui-font-mono);
-    font-size: 0.62rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     letter-spacing: 0.08em;
     color: var(--cui-text-tertiary);
@@ -694,7 +683,7 @@
   .telemetry-cell span,
   .cidr-empty {
     margin: 0;
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
   }
 

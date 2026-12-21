@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Ban, History, LockOpen, ShieldCheck, Zap } from 'lucide-svelte';
   import { resolve } from '$app/paths';
   import { Badge, Button } from '@media-set/core-ui';
   import { episodeKey, formatHistoryEvent, formatWantedStatus } from './libraryCrud';
@@ -62,7 +63,9 @@
   }
 
   const visibleTabs = $derived<ActivityFilterTab[]>(
-    activeWanted.length > 0 ? ['all', 'history', 'blocklist', 'wanted'] : ['all', 'history', 'blocklist'],
+    activeWanted.length > 0
+      ? ['all', 'history', 'blocklist', 'wanted']
+      : ['all', 'history', 'blocklist'],
   );
 
   function handleFilterKeydown(e: KeyboardEvent, current: ActivityFilterTab) {
@@ -186,12 +189,11 @@
               <Button
                 size="sm"
                 variant="primary"
-                icon="bolt"
                 loading={controller.actingWantedId === job.id}
                 disabled={controller.actingWantedId !== null}
                 title="Bypass the delay hold timer and start downloading this release immediately"
                 onclick={() => handleGrabHeld(job.id)}
-              >
+                ><Zap size={16} aria-hidden="true" />
                 Grab Now
               </Button>
             {/if}
@@ -223,7 +225,7 @@
 
       {#if controller.history.length === 0}
         <div class="empty-box">
-          <span class="material-icons" aria-hidden="true">history</span>
+          <History size={16} aria-hidden="true" />
           <p>No grabs, imports, or upgrades recorded for this title yet.</p>
         </div>
       {:else}
@@ -265,12 +267,11 @@
                 <Button
                   size="sm"
                   variant="ghost"
-                  icon="block"
                   loading={controller.actingHistoryId === entry.id}
                   disabled={controller.actingHistoryId !== null}
-                  title="Add this release to Blocklist and trigger an automatic replacement search"
+                  title="Block this release. Automatic replacement requires Auto-Grab in settings."
                   onclick={() => handleBlockAndRetry(entry.id)}
-                >
+                  ><Ban size={16} aria-hidden="true" />
                   Block &amp; Search Again
                 </Button>
               {/if}
@@ -302,7 +303,7 @@
 
       {#if controller.blocklist.length === 0}
         <div class="empty-box">
-          <span class="material-icons" aria-hidden="true">verified_user</span>
+          <ShieldCheck size={16} aria-hidden="true" />
           <p>No releases are blocked for this title.</p>
         </div>
       {:else}
@@ -328,11 +329,10 @@
               <Button
                 size="sm"
                 variant="secondary"
-                icon="lock_open"
                 loading={controller.actingBlocklistId === item.id}
                 disabled={controller.actingBlocklistId !== null}
                 onclick={() => handleUnblock(item.id)}
-              >
+                ><LockOpen size={16} aria-hidden="true" />
                 Unblock
               </Button>
             </div>
@@ -373,7 +373,7 @@
     background: transparent;
     color: var(--cui-text-secondary);
     font-family: var(--cui-font-mono);
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     letter-spacing: 0.04em;
     cursor: pointer;
@@ -425,7 +425,7 @@
   }
   .ops-link {
     font-family: var(--cui-font-mono);
-    font-size: 0.7rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     color: var(--cui-primary);
     text-decoration: none;
@@ -450,7 +450,7 @@
     color: var(--cui-text-secondary);
     font-size: 0.82rem;
   }
-  .empty-box .material-icons {
+  .empty-box :global(svg) {
     font-size: 18px;
     color: var(--cui-text-tertiary);
   }
@@ -502,7 +502,7 @@
     background: var(--cui-surface-2);
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: 0.66rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     color: var(--cui-text-secondary);
   }
@@ -520,7 +520,7 @@
     gap: 0.35rem;
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: 0.7rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
   }
   .sub-path {
@@ -532,7 +532,7 @@
   }
   .error-note {
     margin: 0;
-    font-size: 0.74rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-danger);
   }
 </style>

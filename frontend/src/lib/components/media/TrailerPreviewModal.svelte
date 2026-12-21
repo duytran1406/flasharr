@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Play, VideoOff, X } from 'lucide-svelte';
   import { Modal } from '@media-set/core-ui';
 
   interface Props {
@@ -27,11 +28,11 @@
   {#snippet header()}
     <div class="trailer-head">
       <div class="trailer-title-wrap">
-        <span class="material-icons" aria-hidden="true">smart_display</span>
+        <Play size={20} aria-hidden="true" />
         <h3>{title} · Trailer</h3>
       </div>
       <button type="button" class="close-btn" aria-label="Close trailer" onclick={onClose}>
-        <span class="material-icons" aria-hidden="true">close</span>
+        <X size={20} aria-hidden="true" />
       </button>
     </div>
   {/snippet}
@@ -46,7 +47,7 @@
       ></iframe>
     {:else}
       <div class="trailer-empty">
-        <span class="material-icons" aria-hidden="true">videocam_off</span>
+        <VideoOff size={32} aria-hidden="true" />
         <p>No official trailer key is indexed for this title yet.</p>
       </div>
     {/if}
@@ -71,7 +72,7 @@
     min-width: 0;
   }
 
-  .trailer-title-wrap .material-icons {
+  .trailer-title-wrap :global(svg) {
     color: var(--cui-primary);
     font-size: 1.2rem;
   }
@@ -132,7 +133,7 @@
     text-align: center;
   }
 
-  .trailer-empty .material-icons {
+  .trailer-empty :global(svg) {
     font-size: 2rem;
     color: var(--cui-text-tertiary);
   }

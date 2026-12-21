@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { FolderInput, Plus, Tags } from 'lucide-svelte';
   import { resolve } from '$app/paths';
   import { Button } from '@media-set/core-ui';
   import {
@@ -177,7 +178,7 @@
       onclick={handleToggleMonitored}
     >
       <span class="switch-copy">
-        <span class="switch-title">Auto-Grab (Monitored)</span>
+        <span class="switch-title">Monitor this title</span>
         <span class="switch-state">{controller.monitored ? 'On' : 'Paused'}</span>
       </span>
       <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
@@ -314,10 +315,11 @@
           <Button
             size="sm"
             variant="primary"
-            icon="drive_file_move"
             loading={controller.savingFolder}
             disabled={controller.savingFolder}
-            onclick={applyFolder}>{moveFiles ? 'Move to Folder' : 'Change Folder'}</Button
+            onclick={applyFolder}
+            ><FolderInput size={16} aria-hidden="true" />
+            {moveFiles ? 'Move to Folder' : 'Change Folder'}</Button
           >
           <Button size="sm" variant="ghost" onclick={() => (pendingFolderId = null)}>Cancel</Button>
         </div>
@@ -355,9 +357,8 @@
       <Button
         size="sm"
         variant="secondary"
-        icon="add"
         disabled={!newTagText.trim() || controller.savingTags}
-        onclick={addTypedTags}>Add</Button
+        onclick={addTypedTags}><Plus size={16} aria-hidden="true" /> Add</Button
       >
     </div>
     {#if tagsDirty}
@@ -365,10 +366,9 @@
         <Button
           size="sm"
           variant="primary"
-          icon="sell"
           loading={controller.savingTags}
           disabled={controller.savingTags}
-          onclick={saveTags}>Save Tags</Button
+          onclick={saveTags}><Tags size={16} aria-hidden="true" /> Save Tags</Button
         >
         <Button size="sm" variant="ghost" onclick={discardTagDraft}>Discard</Button>
       </div>
@@ -420,7 +420,7 @@
   .control-label {
     padding: 0;
     font-family: var(--cui-font-mono);
-    font-size: 0.65rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     letter-spacing: 0.12em;
     text-transform: uppercase;
@@ -442,7 +442,7 @@
   }
   .control-hint {
     margin: 0;
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     line-height: 1.4;
     color: var(--cui-text-secondary);
   }
@@ -451,7 +451,7 @@
     align-items: center;
     min-height: 24px;
     font-family: var(--cui-font-mono);
-    font-size: 0.66rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     color: var(--cui-primary);
     text-decoration: none;
@@ -493,7 +493,7 @@
     background: var(--cui-surface-1);
     border: 1px solid var(--cui-glass-border);
     font-family: var(--cui-font-mono);
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
     overflow-wrap: anywhere;
   }
@@ -547,7 +547,7 @@
     padding: 1px 7px;
     border-radius: var(--cui-radius-full);
     font-family: var(--cui-font-mono);
-    font-size: 0.62rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     letter-spacing: 0.06em;
     text-transform: uppercase;
@@ -607,7 +607,7 @@
     outline-offset: 2px;
   }
   .check-copy {
-    font-size: 0.74rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-primary);
   }
   .tag-chips {
@@ -623,7 +623,7 @@
     background: var(--cui-surface-2);
     color: var(--cui-text-secondary);
     font-family: var(--cui-font-mono);
-    font-size: 0.7rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     cursor: pointer;
   }
@@ -646,7 +646,7 @@
     background: var(--cui-input-bg);
     color: var(--cui-text-primary);
     font-family: var(--cui-font-mono);
-    font-size: 0.74rem;
+    font-size: var(--cui-text-xs);
   }
   .tag-input:focus-visible {
     border-color: var(--cui-primary);
@@ -658,6 +658,15 @@
     .switch-track,
     .switch-thumb {
       transition: none;
+    }
+  }
+  @media (max-width: 48rem), (pointer: coarse) {
+    .tag-input,
+    .field-select {
+      font-size: var(--cui-text-base);
+    }
+    .tag-chip {
+      min-height: var(--cui-touch-min);
     }
   }
 </style>

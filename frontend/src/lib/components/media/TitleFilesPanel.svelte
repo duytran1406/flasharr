@@ -1,4 +1,20 @@
 <script lang="ts">
+  import {
+    ArrowLeftRight,
+    Captions,
+    Copy,
+    FilePenLine,
+    Files,
+    FolderInput,
+    FolderOpen,
+    HardDrive,
+    Plus,
+    RefreshCw,
+    Search,
+    TextSearch,
+    Trash2,
+    X,
+  } from 'lucide-svelte';
   import { Badge, Button } from '@media-set/core-ui';
   import type { ImportedFileDto } from '$lib/api/generated/ImportedFileDto';
   import type { LibraryFileDto } from '$lib/api/generated/LibraryFileDto';
@@ -186,7 +202,7 @@
         onclick={() => (mode = 'files')}
         onkeydown={(e) => handleModeKeydown(e, 'files')}
       >
-        <span class="material-icons" aria-hidden="true">folder_special</span>
+        <Files size={16} aria-hidden="true" />
         <span>Tracked Files &amp; Rename</span>
         <span class="tab-count" class:warn={renameNeededCount > 0}>
           {renameNeededCount > 0
@@ -205,7 +221,7 @@
         onclick={() => (mode = 'import')}
         onkeydown={(e) => handleModeKeydown(e, 'import')}
       >
-        <span class="material-icons" aria-hidden="true">drive_folder_upload</span>
+        <FolderInput size={16} aria-hidden="true" />
         <span>Manual Import</span>
       </button>
     </div>
@@ -215,23 +231,21 @@
         <Button
           size="sm"
           variant={renameNeededCount > 0 ? 'primary' : 'secondary'}
-          icon="drive_file_rename_outline"
           loading={controller.renaming}
           disabled={controller.renaming}
           title="Rename files and folders on disk to match Flasharr canonical Jellyfin/Plex naming"
           onclick={handleOrganizeRename}
-        >
+          ><FilePenLine size={16} aria-hidden="true" />
           {renameNeededCount > 0 ? `Organize & Rename (${renameNeededCount})` : 'Organize & Rename'}
         </Button>
       {/if}
       <Button
         size="sm"
         variant="ghost"
-        icon="sync"
         loading={controller.refreshing}
         disabled={controller.refreshing}
         onclick={handleRescan}
-      >
+        ><RefreshCw size={16} aria-hidden="true" />
         Rescan Disk
       </Button>
     </div>
@@ -263,7 +277,7 @@
 
     {#if controller.titlePath}
       <div class="folder-strip">
-        <span class="material-icons" aria-hidden="true">folder_open</span>
+        <FolderOpen size={16} aria-hidden="true" />
         <span class="folder-path" title={controller.titlePath}>{controller.titlePath}</span>
         <button
           type="button"
@@ -271,7 +285,7 @@
           aria-label="Copy title folder path"
           onclick={() => controller.titlePath && copyPath(controller.titlePath)}
         >
-          <span class="material-icons" aria-hidden="true">content_copy</span>
+          <Copy size={16} aria-hidden="true" />
           Copy
         </button>
       </div>
@@ -336,10 +350,9 @@
             <Button
               size="sm"
               variant="secondary"
-              icon="add"
               disabled={!importFileInput.trim()}
               onclick={addImportFile}
-            >
+              ><Plus size={16} aria-hidden="true" />
               Add
             </Button>
           </div>
@@ -354,7 +367,7 @@
                     aria-label="Remove {path}"
                     onclick={() => removeImportFile(path)}
                   >
-                    <span class="material-icons" aria-hidden="true">close</span>
+                    <X size={20} aria-hidden="true" />
                   </button>
                 </li>
               {/each}
@@ -383,11 +396,10 @@
           <Button
             size="sm"
             variant="primary"
-            icon="drive_folder_upload"
             loading={controller.importing}
             disabled={!canImport}
             onclick={submitManualImport}
-          >
+            ><FolderInput size={16} aria-hidden="true" />
             Import into {isSeries ? 'Series' : 'Movie'}
           </Button>
         </div>
@@ -413,41 +425,32 @@
     </div>
   {:else if controller.files.length === 0}
     <div class="empty-files">
-      <span class="material-icons empty-icon" aria-hidden="true">hard_drive</span>
+      <span class="empty-icon" aria-hidden="true"><HardDrive size={32} aria-hidden="true" /></span>
       <div class="empty-copy">
         <h4>No video files on disk yet</h4>
         <p>
           {controller.monitored
-            ? 'Auto-Grab is active and watching indexers for matching releases. You can search immediately, pick a specific release, or import an existing file on disk.'
-            : 'Auto-Grab is currently paused. Pick a release interactively or import an existing video file from disk.'}
+            ? 'This title is monitored. Search for a release or import a file from disk.'
+            : 'Monitoring is off. You can still search for a release or import a file from disk.'}
         </p>
         <div class="empty-actions">
           <Button
             size="sm"
             variant="primary"
-            icon="travel_explore"
             loading={controller.searching}
             disabled={controller.searching}
             onclick={() => controller.autoSearch()}
-          >
+            ><Search size={16} aria-hidden="true" />
             {isSeries ? 'Auto-Search Missing Episodes' : 'Auto-Search Release Now'}
           </Button>
           {#if onChooseRelease}
-            <Button
-              size="sm"
-              variant="secondary"
-              icon="manage_search"
-              onclick={() => onChooseRelease()}
-            >
+            <Button size="sm" variant="secondary" onclick={() => onChooseRelease()}
+              ><TextSearch size={16} aria-hidden="true" />
               Choose Release (Smart Search)
             </Button>
           {/if}
-          <Button
-            size="sm"
-            variant="ghost"
-            icon="drive_folder_upload"
-            onclick={() => (mode = 'import')}
-          >
+          <Button size="sm" variant="ghost" onclick={() => (mode = 'import')}
+            ><FolderInput size={16} aria-hidden="true" />
             Import Existing File
           </Button>
         </div>
@@ -468,31 +471,26 @@
                 aria-label="Copy path for {file.relative_path}"
                 onclick={() => copyPath(file.absolute_path)}
               >
-                <span class="material-icons" aria-hidden="true">content_copy</span>
+                <Copy size={16} aria-hidden="true" />
               </button>
             </div>
 
             <div class="file-actions">
-              <Button
-                size="sm"
-                variant="ghost"
-                icon="subtitles"
-                onclick={() => (subtitleFile = file)}
-              >
+              <Button size="sm" variant="ghost" onclick={() => (subtitleFile = file)}
+                ><Captions size={16} aria-hidden="true" />
                 Subtitles
               </Button>
               {#if onChooseRelease}
                 <Button
                   size="sm"
                   variant="ghost"
-                  icon="swap_horiz"
                   onclick={() =>
                     onChooseRelease(
                       isSeries && file.season !== null
                         ? { season: file.season, episode: file.episodes[0] }
                         : undefined,
                     )}
-                >
+                  ><ArrowLeftRight size={16} aria-hidden="true" />
                   Replace
                 </Button>
               {/if}
@@ -500,9 +498,8 @@
                 size="sm"
                 variant="ghost"
                 accent="var(--cui-danger)"
-                icon="delete_outline"
                 onclick={() => (deletingFile = file)}
-              >
+                ><Trash2 size={16} aria-hidden="true" />
                 Delete File
               </Button>
             </div>
@@ -543,7 +540,7 @@
 
           {#if file.needs_rename && file.expected_relative_path}
             <div class="rename-preview">
-              <span class="material-icons" aria-hidden="true">drive_file_rename_outline</span>
+              <FilePenLine size={16} aria-hidden="true" />
               <span class="rename-label">Rename preview:</span>
               <code>{file.expected_relative_path}</code>
             </div>
@@ -563,7 +560,7 @@
   label={deletingFile ? `${title} · ${formatFileScope(deletingFile)}` : title}
   path={deletingFile?.absolute_path ?? null}
   busy={controller.deletingFileId !== null}
-  autoGrabOn={controller.monitored}
+  monitored={controller.monitored}
   onCancel={() => (deletingFile = null)}
   onConfirm={confirmDeleteFile}
 />
@@ -639,7 +636,7 @@
     background: transparent;
     color: var(--cui-text-secondary);
     font-family: var(--cui-font-mono);
-    font-size: 0.73rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     letter-spacing: 0.04em;
     cursor: pointer;
@@ -648,7 +645,7 @@
       background var(--cui-duration-fast) var(--cui-ease-standard),
       border-color var(--cui-duration-fast) var(--cui-ease-standard);
   }
-  .mode-tab .material-icons {
+  .mode-tab :global(svg) {
     font-size: 16px;
   }
   .mode-tab:hover:not(.active) {
@@ -665,7 +662,7 @@
     border-radius: var(--cui-radius-full);
     border: 1px solid var(--cui-glass-border);
     background: var(--cui-surface-2);
-    font-size: 0.65rem;
+    font-size: var(--cui-text-xs);
     font-variant-numeric: tabular-nums;
     color: var(--cui-text-secondary);
   }
@@ -702,10 +699,10 @@
     border: 1px solid var(--cui-glass-border);
     background: var(--cui-input-bg);
     font-family: var(--cui-font-mono);
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
   }
-  .folder-strip > .material-icons {
+  .folder-strip > :global(svg) {
     font-size: 16px;
     color: var(--cui-primary);
     flex-shrink: 0;
@@ -728,7 +725,7 @@
     background: var(--cui-surface-2);
     color: var(--cui-text-secondary);
     font-family: var(--cui-font-mono);
-    font-size: 0.68rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     cursor: pointer;
     flex-shrink: 0;
@@ -743,7 +740,7 @@
     outline: 2px solid var(--cui-primary);
     outline-offset: 2px;
   }
-  .copy-btn .material-icons {
+  .copy-btn :global(svg) {
     font-size: 14px;
   }
   .import-view {
@@ -783,7 +780,7 @@
   }
   .field-label {
     font-family: var(--cui-font-mono);
-    font-size: 0.66rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     letter-spacing: 0.1em;
     text-transform: uppercase;
@@ -807,13 +804,13 @@
   }
   .field-hint {
     margin: 0;
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
     line-height: 1.4;
   }
   .field-error {
     margin: 0;
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-danger);
   }
   .file-add-row {
@@ -842,7 +839,7 @@
     border: 1px solid var(--cui-glass-border);
     background: var(--cui-surface-2);
     font-family: var(--cui-font-mono);
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
   }
   .picked-files li span {
@@ -897,7 +894,7 @@
     border: 1px solid var(--cui-glass-border);
     background: var(--cui-surface-2);
     font-family: var(--cui-font-mono);
-    font-size: 0.74rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
   }
   .empty-files {
@@ -983,7 +980,7 @@
     background: color-mix(in srgb, var(--cui-primary) 12%, var(--cui-surface-2));
     color: var(--cui-primary);
     font-family: var(--cui-font-mono);
-    font-size: 0.68rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     letter-spacing: 0.06em;
     flex-shrink: 0;
@@ -1014,7 +1011,7 @@
     background: var(--cui-surface-2);
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: 0.68rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     color: var(--cui-text-secondary);
   }
@@ -1027,12 +1024,12 @@
     margin-left: auto;
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: 0.68rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
   }
   .orig-release {
     font-family: var(--cui-font-mono);
-    font-size: 0.7rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
     overflow-wrap: anywhere;
   }
@@ -1048,10 +1045,10 @@
     border-radius: var(--cui-radius-control, 8px);
     border: 1px solid color-mix(in srgb, var(--cui-gold) 38%, var(--cui-glass-border));
     background: color-mix(in srgb, var(--cui-gold) 9%, var(--cui-surface-2));
-    font-size: 0.74rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-primary);
   }
-  .rename-preview .material-icons {
+  .rename-preview :global(svg) {
     font-size: 16px;
     color: var(--cui-gold);
   }
@@ -1061,7 +1058,7 @@
   }
   .rename-preview code {
     font-family: var(--cui-font-mono);
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-primary);
     overflow-wrap: anywhere;
   }

@@ -1,4 +1,22 @@
 <script lang="ts">
+  import {
+    ArrowUpFromLine,
+    BadgeCheck,
+    CircleAlert,
+    CircleCheck,
+    CirclePause,
+    Compass,
+    ExternalLink,
+    FunnelX,
+    ListPlus,
+    Network,
+    RefreshCw,
+    Search,
+    SlidersHorizontal,
+    X,
+    Zap,
+  } from 'lucide-svelte';
+  import '../operations.css';
   /**
    * Library Ops · Wanted: Missing & Cutoff Unmet (`/arr/wanted`).
    * Authentic Sonarr v4 / Radarr v5 Wanted layout:
@@ -162,13 +180,8 @@
   <!-- Authentic Sonarr/Radarr Operational Toolbar: Left Operations | Right Filters -->
   <div class="arr-toolbar" role="toolbar" aria-label="Wanted operations and filters">
     <div class="ops-cluster" role="group" aria-label="Batch operations">
-      <Button
-        variant="secondary"
-        size="sm"
-        icon="refresh"
-        loading={admin.loading}
-        onclick={loadAll}
-      >
+      <Button variant="secondary" size="sm" loading={admin.loading} onclick={loadAll}
+        ><RefreshCw size={16} aria-hidden="true" />
         Refresh
       </Button>
 
@@ -176,22 +189,20 @@
         <Button
           variant="primary"
           size="sm"
-          icon="travel_explore"
           loading={admin.wantedSearching === 'missing'}
           disabled={admin.wantedSearching !== null || admin.wantedMissing.length === 0}
           onclick={() => admin.searchWanted(false)}
-        >
+          ><Search size={16} aria-hidden="true" />
           Search All Missing ({admin.wantedMissing.length})
         </Button>
       {:else}
         <Button
           variant="primary"
           size="sm"
-          icon="upgrade"
           loading={admin.wantedSearching === 'cutoff'}
           disabled={admin.wantedSearching !== null || admin.wantedCutoff.length === 0}
           onclick={() => admin.searchWanted(true)}
-        >
+          ><ArrowUpFromLine size={16} aria-hidden="true" />
           Search All Cutoff Unmet ({admin.wantedCutoff.length})
         </Button>
       {/if}
@@ -199,14 +210,17 @@
       <Button
         variant={admin.autoGrabEnabled ? 'primary' : 'secondary'}
         size="sm"
-        icon={admin.autoGrabEnabled ? 'bolt' : 'pause_circle'}
         loading={admin.autoGrabBusy}
         onclick={() => admin.setAutoGrabEnabled(!admin.autoGrabEnabled)}
-      >
+        >{#if admin.autoGrabEnabled}<Zap size={16} aria-hidden="true" />{:else}<CirclePause
+            size={16}
+            aria-hidden="true"
+          />{/if}
         Auto-Grab: {admin.autoGrabEnabled ? 'On' : 'Off'}
       </Button>
 
-      <Button href={resolve('/arr/settings')} variant="ghost" size="sm" icon="tune">
+      <Button href={resolve('/arr/settings')} variant="ghost" size="sm"
+        ><SlidersHorizontal size={16} aria-hidden="true" />
         Profiles
       </Button>
     </div>
@@ -286,13 +300,13 @@
           aria-pressed={groupSeries}
           onclick={() => (groupSeries = !groupSeries)}
         >
-          <span class="material-icons" aria-hidden="true">account_tree</span>
+          <Network size={16} aria-hidden="true" />
           <span>Group</span>
         </button>
       {/if}
 
       <label class="search-field">
-        <span class="material-icons" aria-hidden="true">search</span>
+        <Search size={18} aria-hidden="true" />
         <input
           type="search"
           bind:value={query}
@@ -319,13 +333,15 @@
     {:else if admin.error}
       <div class="error-banner" role="alert">
         <div class="error-copy">
-          <span class="material-icons" aria-hidden="true">error_outline</span>
+          <CircleAlert size={16} aria-hidden="true" />
           <div>
             <strong>Wanted queue refresh failed.</strong>
             <p>{admin.error}</p>
           </div>
         </div>
-        <Button variant="ghost" size="sm" icon="refresh" onclick={loadAll}>Retry</Button>
+        <Button variant="ghost" size="sm" onclick={loadAll}
+          ><RefreshCw size={16} aria-hidden="true" /> Retry</Button
+        >
       </div>
     {/if}
 
@@ -345,18 +361,23 @@
       </div>
     {:else if !admin.error && displayRows.length === 0}
       <div class="empty-panel">
-        <span class="material-icons empty-icon" aria-hidden="true">
-          {tab === 'missing' ? 'check_circle' : 'verified'}
-        </span>
+        <span class="empty-icon"
+          >{#if tab === 'missing'}<CircleCheck size={26} aria-hidden="true" />{:else}<BadgeCheck
+              size={26}
+              aria-hidden="true"
+            />{/if}</span
+        >
         {#if rawActiveItems.length === 0}
           {#if tab === 'missing'}
             <h3>Nothing is missing from disk</h3>
             <p>Every monitored Movie and aired TV episode already has a verified file on disk.</p>
             <div class="empty-links">
-              <Button href={resolve('/discover')} variant="primary" size="sm" icon="explore">
+              <Button href={resolve('/discover')} variant="primary" size="sm"
+                ><Compass size={16} aria-hidden="true" />
                 Add Titles from Discover
               </Button>
-              <Button href={resolve('/arr/settings')} variant="ghost" size="sm" icon="playlist_add">
+              <Button href={resolve('/arr/settings')} variant="ghost" size="sm"
+                ><ListPlus size={16} aria-hidden="true" />
                 Import Lists
               </Button>
             </div>
@@ -367,7 +388,8 @@
               Quality Profile.
             </p>
             <div class="empty-links">
-              <Button href={resolve('/arr/settings')} variant="primary" size="sm" icon="tune">
+              <Button href={resolve('/arr/settings')} variant="primary" size="sm"
+                ><SlidersHorizontal size={16} aria-hidden="true" />
                 Configure Quality Profiles
               </Button>
             </div>
@@ -378,12 +400,11 @@
             <Button
               variant="ghost"
               size="sm"
-              icon="filter_alt_off"
               onclick={() => {
                 scope = 'all';
                 query = '';
               }}
-            >
+              ><FunnelX size={16} aria-hidden="true" />
               Reset Filters
             </Button>
           </div>
@@ -447,7 +468,7 @@
         aria-label="Close wanted details"
         onclick={() => (inspectedRow = null)}
       >
-        <span class="material-icons" aria-hidden="true">close</span>
+        <X size={18} aria-hidden="true" />
       </button>
     </div>
   {/snippet}
@@ -482,13 +503,12 @@
               <Button
                 variant="ghost"
                 size="sm"
-                icon="search"
                 onclick={() => {
                   const target = ep;
                   inspectedRow = null;
                   openItemSearch(target);
                 }}
-              >
+                ><Search size={16} aria-hidden="true" />
                 Search
               </Button>
             </li>
@@ -532,8 +552,7 @@
             href={resolve(`/library/series/${inspectedRow.seriesLibraryId}`)}
             variant="ghost"
             size="sm"
-            icon="open_in_new"
-          >
+            ><ExternalLink size={16} aria-hidden="true" />
             Open Series
           </Button>
         {:else if inspectedRow?.kind === 'single' && inspectedRow.item.detailHref}
@@ -541,8 +560,7 @@
             href={resolve(inspectedRow.item.detailHref as '/library')}
             variant="ghost"
             size="sm"
-            icon="open_in_new"
-          >
+            ><ExternalLink size={16} aria-hidden="true" />
             Open in Library
           </Button>
         {/if}
@@ -553,7 +571,6 @@
           <Button
             variant="primary"
             size="sm"
-            icon="travel_explore"
             onclick={() => {
               const target = inspectedRow;
               inspectedRow = null;
@@ -561,7 +578,7 @@
               if (target.kind === 'series-group') openSeriesGroupSearch(target);
               else openItemSearch(target.item);
             }}
-          >
+            ><Search size={16} aria-hidden="true" />
             Interactive Search
           </Button>
         {/if}
@@ -571,232 +588,10 @@
 </Modal>
 
 <style>
-  .ops-page {
-    display: flex;
-    flex-direction: column;
-    gap: var(--cui-space-sm);
-    padding: var(--cui-space-md) var(--cui-screen-margin);
-    max-width: 1440px;
-    width: 100%;
-    margin: 0 auto;
-  }
-
-  .arr-toolbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--cui-space-sm);
-    padding: var(--cui-space-xs) var(--cui-space-md);
-    background: var(--cui-glass-heavy);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-card, 12px);
-  }
-
-  .ops-cluster,
-  .filter-cluster {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--cui-space-xs);
-    min-width: 0;
-  }
-
-  .pill-group {
-    display: inline-flex;
-    flex-wrap: wrap;
-    padding: 3px;
-    gap: 2px;
-    background: var(--cui-input-bg);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-control, 8px);
-  }
-
-  .pill-btn,
-  .toggle-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    min-height: 34px;
-    padding: 0 0.7rem;
-    border: 1px solid transparent;
-    border-radius: var(--cui-radius-sm);
-    background: transparent;
-    color: var(--cui-text-secondary);
-    font-family: var(--cui-font-mono);
-    font-size: 0.7rem;
-    font-weight: 700;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
-    cursor: pointer;
-  }
-
-  .toggle-chip {
-    background: var(--cui-input-bg);
-    border-color: var(--cui-glass-border);
-  }
-
-  .toggle-chip .material-icons {
-    font-size: 0.95rem;
-  }
-
-  .pill-btn:hover,
-  .toggle-chip:hover {
-    color: var(--cui-text-primary);
-    background: var(--cui-surface-hover);
-  }
-
-  .pill-btn.active,
-  .toggle-chip.active {
-    color: var(--cui-primary);
-    background: color-mix(in srgb, var(--cui-primary) 15%, var(--cui-surface-2));
-    border-color: var(--cui-glass-border-active);
-  }
-
-  .pill-count {
-    font-variant-numeric: tabular-nums;
-    color: var(--cui-text-tertiary);
-  }
-
-  .pill-btn.active .pill-count {
-    color: var(--cui-primary);
-  }
-
-  .search-field {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 36px;
-    padding: 0 0.65rem;
-    background: var(--cui-input-bg);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-control, 8px);
-    color: var(--cui-text-tertiary);
-  }
-
-  .search-field:focus-within {
-    border-color: var(--cui-primary);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--cui-primary) 35%, transparent);
-  }
-
-  .search-field .material-icons {
-    font-size: 0.95rem;
-  }
-
-  .search-field input {
-    border: none;
-    background: transparent;
-    color: var(--cui-text-primary);
-    font-family: var(--cui-font-body);
-    font-size: var(--cui-text-xs);
-    width: 12.5rem;
-    min-height: 28px;
-    min-width: 0;
-    outline: none;
-  }
-
   .queue-panel {
     display: flex;
     flex-direction: column;
     gap: var(--cui-space-sm);
-  }
-
-  .error-banner {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--cui-space-sm);
-    padding: var(--cui-space-md);
-    background: color-mix(in srgb, var(--cui-danger) 10%, var(--cui-glass-heavy));
-    border: 1px solid color-mix(in srgb, var(--cui-danger) 42%, transparent);
-    border-radius: var(--cui-radius-card, 12px);
-  }
-
-  .error-copy {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--cui-space-sm);
-  }
-
-  .error-copy .material-icons {
-    color: var(--cui-danger);
-  }
-
-  .error-copy p {
-    margin: 2px 0 0;
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-secondary);
-  }
-
-  .table-shell {
-    overflow-x: auto;
-    background: var(--cui-glass-heavy);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-card, 12px);
-    box-shadow: var(--cui-shadow-glass);
-  }
-
-  table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: var(--cui-text-sm);
-  }
-
-  th {
-    padding: 0.65rem var(--cui-space-md);
-    text-align: left;
-    border-bottom: 1px solid var(--cui-glass-border);
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--cui-text-tertiary);
-    background: color-mix(in srgb, var(--cui-surface-2) 75%, transparent);
-    white-space: nowrap;
-  }
-
-  .col-actions {
-    text-align: end;
-  }
-
-  .empty-panel {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--cui-space-xs);
-    padding: var(--cui-space-lg);
-    background: var(--cui-glass-heavy);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-card, 12px);
-  }
-
-  .empty-icon {
-    font-size: 1.75rem;
-    color: var(--cui-primary);
-  }
-
-  .empty-panel h3 {
-    margin: 0;
-    font-family: var(--cui-font-heading);
-    font-size: var(--cui-text-base);
-    color: var(--cui-text-primary);
-  }
-
-  .empty-panel p {
-    margin: 0;
-    max-width: 60ch;
-    font-size: var(--cui-text-xs);
-    line-height: 1.5;
-    color: var(--cui-text-secondary);
-  }
-
-  .empty-links {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--cui-space-xs);
-    margin-top: 4px;
   }
 
   .skeleton-list {
@@ -882,7 +677,7 @@
   .kv-box small,
   .raw-box small {
     font-family: var(--cui-font-mono);
-    font-size: 0.62rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     color: var(--cui-text-tertiary);
   }
@@ -954,19 +749,8 @@
   }
 
   @media (max-width: 768px) {
-    .ops-page {
-      padding-bottom: calc(
-        var(--cui-mobile-bottom-nav-height) + var(--cui-mobile-safe-area-bottom) +
-          var(--cui-space-md)
-      );
-    }
-
     .search-field {
       flex: 1 1 100%;
-    }
-
-    .search-field input {
-      width: 100%;
     }
   }
 </style>

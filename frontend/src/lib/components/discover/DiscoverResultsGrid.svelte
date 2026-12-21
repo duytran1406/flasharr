@@ -1,6 +1,7 @@
 <!-- Lucian UX/UI Prompt #079 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#079 -->
 <!-- Lucian UX/UI Prompt #092 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#092 -->
 <script lang="ts">
+  import { Compass, FunnelX, Plus, RotateCw, Settings } from 'lucide-svelte';
   import type { TMDBMovie, TMDBTVShow } from '$lib/types/tmdb';
   import { resolve } from '$app/paths';
   import { Button, ErrorState, type BadgeVariant } from '@media-set/core-ui';
@@ -78,7 +79,7 @@
     <SkeletonCard mode="poster" count={10} />
   {:else if unavailable && visibleCount === 0}
     <div class="setup-hint" role="status">
-      <span class="material-icons" aria-hidden="true">travel_explore</span>
+      <Compass size={36} color="var(--cui-primary)" aria-hidden="true" />
       <h2>Discovery needs a metadata provider</h2>
       <p>
         Trending, popular and search come from TMDB (movies and TV) and TheTVDB (TV). Add an API key
@@ -92,10 +93,13 @@
         <li>Paste the key, save, and retry.</li>
       </ol>
       <div class="setup-actions">
-        <Button href={resolve('/settings')} variant="primary" size="sm" icon="settings">
+        <Button href={resolve('/settings')} variant="primary" size="sm"
+          ><Settings size={16} aria-hidden="true" />
           Open Settings
         </Button>
-        <Button variant="ghost" size="sm" icon="refresh" onclick={onRetry}>Try again</Button>
+        <Button variant="ghost" size="sm" onclick={onRetry}
+          ><RotateCw size={16} aria-hidden="true" />Try again</Button
+        >
       </div>
     </div>
   {:else if error && visibleCount === 0}
@@ -133,7 +137,8 @@
           {/each}
         </div>
       {/if}
-      <Button variant="primary" size="sm" icon="filter_alt_off" onclick={onClear}>
+      <Button variant="primary" size="sm" onclick={onClear}
+        ><FunnelX size={16} aria-hidden="true" />
         Clear filters
       </Button>
     </div>
@@ -144,7 +149,7 @@
         {@const inLib = isInLibrary(item)}
         <div
           class="u079-bloom discover-card-wrap"
-          style="--d: {Math.min(slot.slotId % 20, 12) * 35}ms"
+          style="--d: {Math.min(slot.slotId % 20, 4) * 15}ms"
         >
           <MediaCard
             id={item.id}
@@ -175,7 +180,7 @@
                 onQuickAdd(item);
               }}
             >
-              <span class="material-icons" aria-hidden="true">add</span>
+              <Plus size={18} aria-hidden="true" />
               <span>Add</span>
             </button>
           {/if}
@@ -186,10 +191,7 @@
 </div>
 
 {#if loading && visibleCount > 0}
-  <div class="loading-indicator">
-    <div class="spinner"></div>
-    <p>Loading more...</p>
-  </div>
+  <div class="loading-indicator" role="status">Loading more titles…</div>
 {/if}
 
 {#if !hasMore && visibleCount > 0 && !loading}
@@ -201,17 +203,14 @@
   .discover-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(192px, 1fr));
-    gap: var(--cui-space-lg);
+    gap: var(--cui-space-md);
     padding-bottom: var(--cui-space-xl);
   }
 
   .setup-hint,
   .empty-results {
     position: relative;
-    padding: var(--cui-space-xxl) var(--cui-space-xl);
-    background: var(--cui-glass);
-    border: 1px solid var(--cui-glass-border);
-    box-shadow: var(--cui-shadow-glass);
+    padding: var(--cui-space-xl) var(--cui-space-sm);
     overflow: hidden;
     text-align: center;
     color: var(--cui-text-secondary);
@@ -228,11 +227,6 @@
     pointer-events: none;
     mask-image: linear-gradient(to left, black 0%, transparent 70%);
     -webkit-mask-image: linear-gradient(to left, black 0%, transparent 70%);
-  }
-
-  .setup-hint .material-icons {
-    font-size: 48px;
-    color: var(--cui-primary);
   }
 
   .setup-hint h2 {
@@ -280,59 +274,46 @@
 
   .u079-bloom {
     min-width: 0;
-    animation: u079-bloom-in 0.55s var(--cui-ease-spring, cubic-bezier(0.34, 1.45, 0.64, 1))
-      backwards;
+    animation: u079-bloom-in var(--cui-duration-fast) var(--cui-ease-out) backwards;
     animation-delay: var(--d, 0ms);
   }
 
   .discover-card-wrap {
     position: relative;
+    container: result / inline-size;
   }
-
   .discover-quick-add {
     position: absolute;
-    top: 0.6rem;
-    right: 0.6rem;
+    inset: 9px 9px auto auto;
     z-index: 7;
     display: inline-flex;
     align-items: center;
-    gap: 2px;
-    min-height: 28px;
-    padding: 0 0.65rem 0 0.45rem;
-    border-radius: var(--cui-radius-full);
-    background: color-mix(in srgb, var(--cui-surface-0) 88%, var(--cui-surface-2));
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 55%, var(--cui-glass-border));
+    justify-content: center;
+    gap: 4px;
+    min-height: var(--cui-touch-min);
+    min-width: var(--cui-touch-min);
+    padding: 0 10px;
+    border-radius: var(--cui-radius-sm);
+    background: var(--cui-glass-heavy);
+    border: 1px solid var(--cui-glass-border-active);
     color: var(--cui-primary);
-    font-family: var(--cui-font-mono);
-    font-size: 0.68rem;
-    font-weight: 800;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
+    font: 600 var(--cui-text-sm) var(--cui-font-body);
     cursor: pointer;
-    box-shadow: var(--cui-shadow-glass);
-    transition:
-      background var(--cui-duration-fast) var(--cui-ease-standard),
-      color var(--cui-duration-fast) var(--cui-ease-standard),
-      transform var(--cui-duration-instant) var(--cui-ease-standard);
   }
-
-  .discover-quick-add:hover,
-  .discover-quick-add:focus-visible {
-    background: var(--cui-primary);
-    color: var(--cui-surface-0);
+  @container result (width < 190px) {
+    .discover-quick-add span {
+      display: none;
+    }
   }
-
+  @media (hover: hover) {
+    .discover-quick-add:hover {
+      background: var(--cui-primary);
+      color: var(--cui-surface-0);
+    }
+  }
   .discover-quick-add:focus-visible {
     outline: 2px solid var(--cui-primary);
     outline-offset: 2px;
-  }
-
-  .discover-quick-add:active {
-    transform: scale(0.96);
-  }
-
-  .discover-quick-add .material-icons {
-    font-size: 15px;
   }
 
   @keyframes u079-bloom-in {
@@ -533,32 +514,7 @@
     }
   }
 
-  /* Loading */
-  .loading-indicator {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    padding: var(--cui-space-xxl);
-    gap: var(--cui-space-lg);
-    color: var(--cui-text-tertiary);
-  }
-
-  .spinner {
-    width: 30px;
-    height: 30px;
-    border: 2px solid var(--cui-surface-active);
-    border-top-color: var(--cui-primary);
-    border-radius: var(--cui-radius-full);
-    animation: spin var(--cui-duration-slow) linear infinite;
-  }
-
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-
+  .loading-indicator,
   .end-label {
     text-align: center;
     padding: var(--cui-space-lg) 0 var(--cui-space-xxl);

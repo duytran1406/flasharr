@@ -49,10 +49,14 @@ pub fn candidate_from_raw(
     if is_archive(&name) || !answers_intent(&name, intent) {
         return None;
     }
+    let mut release = parse_release(&name, raw.size_bytes);
+    if intent.target == Target::Movie {
+        release.coverage = Coverage::Movie;
+    }
     Some(ReleaseCandidate {
         id,
         source: source.clone(),
-        release: parse_release(&name, raw.size_bytes),
+        release,
         locator: raw.locator.clone(),
         info_hash: raw.info_hash.clone(),
         seeders: raw.seeders,
@@ -113,7 +117,7 @@ impl CandidateGroup {
     pub fn from_candidate(candidate: ReleaseCandidate) -> Self {
         Self {
             quality: quality_of(&candidate.release.name),
-            coverage: coverage_of(&candidate.release.name),
+            coverage: candidate.release.coverage.clone(),
             seeders: candidate.seeders,
             candidates: vec![candidate],
         }
@@ -124,7 +128,7 @@ impl CandidateGroup {
         self.quality = self.quality.max(quality_of(&candidate.release.name));
         self.seeders = self.seeders.max(candidate.seeders);
         if self.coverage == Coverage::Unknown {
-            self.coverage = coverage_of(&candidate.release.name);
+            self.coverage = candidate.release.coverage.clone();
         }
         self.candidates.push(candidate);
     }

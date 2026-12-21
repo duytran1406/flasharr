@@ -107,6 +107,23 @@ describe('acquisitionToTask', () => {
     expect(
       acquisitionToTask(dto({ source: { kind: 'hosted_folder', display: '' } })).download_source,
     ).toBe('fshare');
+    expect(
+      acquisitionToTask(
+        dto({
+          source: { kind: 'hosted_file', display: 'https://comet.elfhosted.com/…' },
+          transport: 'debrid_http',
+          provider_label: 'Debrid',
+        }),
+      ).download_source,
+    ).toBe('torbox');
+    expect(
+      acquisitionToTask(
+        dto({
+          source: { kind: 'hosted_file', display: 'https://cdn.example.com/…' },
+          provider_label: 'Direct HTTP',
+        }),
+      ).download_source,
+    ).toBe('http');
   });
 
   it('carries batch_id and batch_name', () => {

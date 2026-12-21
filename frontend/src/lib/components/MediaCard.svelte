@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Film, Tv } from 'lucide-svelte';
   import { resolve } from '$app/paths';
   import {
     getSeriesPoster,
@@ -180,6 +181,8 @@
       <div
         class="library-status-bar"
         style={`background:${statusColor()}`}
+        role="img"
+        aria-label={statusLabel()}
         title={statusLabel()}
       ></div>
     {:else if showSeriesTopProgress()}
@@ -205,7 +208,7 @@
       {#if posterUrl && !posterFailed}
         <img
           src={posterUrl}
-          alt={item.title}
+          alt=""
           class="poster"
           loading="lazy"
           decoding="async"
@@ -215,7 +218,10 @@
         />
       {:else}
         <div class="poster placeholder">
-          <span class="material-icons" aria-hidden="true">{isSeries ? 'live_tv' : 'movie'}</span>
+          {#if isSeries}<Tv size={24} aria-hidden="true" />{:else}<Film
+              size={24}
+              aria-hidden="true"
+            />{/if}
         </div>
       {/if}
     </div>
@@ -283,7 +289,7 @@
       {#if posterUrl && !posterFailed}
         <img
           src={posterUrl}
-          alt={item.title}
+          alt=""
           class="poster"
           loading="lazy"
           decoding="async"
@@ -293,13 +299,18 @@
         />
       {:else}
         <div class="poster placeholder">
-          <span class="material-icons" aria-hidden="true">{isSeries ? 'live_tv' : 'movie'}</span>
+          {#if isSeries}<Tv size={24} aria-hidden="true" />{:else}<Film
+              size={24}
+              aria-hidden="true"
+            />{/if}
         </div>
       {/if}
       {#if showStatusBar()}
         <div
           class="library-status-bar"
           style={`background:${statusColor()}`}
+          role="img"
+          aria-label={statusLabel()}
           title={statusLabel()}
         ></div>
       {:else if showSeriesTopProgress()}
@@ -376,41 +387,11 @@
     overflow: hidden;
     background: var(--cui-surface-hover);
     border: 1px solid var(--cui-glass-border);
-    box-shadow: var(--cui-shadow-glass);
-    transition:
-      transform var(--cui-duration-base) var(--cui-ease-emphasized),
-      box-shadow var(--cui-duration-base) var(--cui-ease-emphasized),
-      border-color var(--cui-duration-base) var(--cui-ease-emphasized);
-    will-change: transform;
+    transition: border-color var(--cui-duration-fast) var(--cui-ease-standard);
   }
-
-  /* Halftone bleed on hover — one authored reveal, not a decoration everywhere */
-  .poster-wrap::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
-    background-size: 8px 8px;
-    opacity: 0;
-    pointer-events: none;
-    z-index: 2;
-    mask-image: linear-gradient(to top, black 0%, transparent 65%);
-    -webkit-mask-image: linear-gradient(to top, black 0%, transparent 65%);
-    transition: opacity var(--cui-duration-base) var(--cui-ease-standard);
-  }
-
   @media (hover: hover) {
     .media-card.poster-card:hover .poster-wrap {
-      transform: translateY(-5px) scale(1.02);
-      border-color: color-mix(in srgb, var(--cui-primary) 40%, transparent);
-      box-shadow: var(--cui-shadow-glass-hover), var(--cui-glow-primary);
-    }
-
-    .media-card.poster-card:hover .poster-wrap::after {
-      opacity: 0.06;
-    }
-    .media-card.poster-card:hover .poster {
-      filter: brightness(1.08);
+      border-color: var(--cui-primary);
     }
   }
   .library-status-bar {
@@ -423,74 +404,17 @@
     overflow: visible;
     box-shadow: 0 1px 6px var(--cui-glass);
   }
-  .library-status-bar:before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: inherit;
-  }
-  .library-status-bar:after {
-    content: '';
-    position: absolute;
-    inset: -2px 0 0;
-    background: inherit;
-    opacity: 0.65;
-    filter: blur(8px);
-    z-index: -1;
-  }
-  .media-card:hover .library-status-bar:after {
-    opacity: 0.85;
-  }
-  .media-card:hover .library-status-bar:before {
-    filter: brightness(1.08);
-  }
-  .library-status-bar[style*='var(--cui-info)'] {
-    background: linear-gradient(
-      135deg,
-      color-mix(in srgb, var(--cui-info) 95%, transparent),
-      color-mix(in srgb, var(--cui-info) 75%, var(--cui-text-primary))
-    ) !important;
-  }
-  .library-status-bar[style*='var(--cui-warning)'] {
-    background: linear-gradient(
-      135deg,
-      color-mix(in srgb, var(--cui-warning) 95%, transparent),
-      color-mix(in srgb, var(--cui-warning) 75%, var(--cui-text-primary))
-    ) !important;
-  }
-  .library-status-bar[style*='var(--cui-danger)'] {
-    background: linear-gradient(
-      135deg,
-      color-mix(in srgb, var(--cui-danger) 95%, transparent),
-      color-mix(in srgb, var(--cui-danger) 75%, var(--cui-text-primary))
-    ) !important;
-  }
-  .library-status-bar[style*='var(--cui-success)'] {
-    background: linear-gradient(
-      135deg,
-      color-mix(in srgb, var(--cui-success) 95%, transparent),
-      color-mix(in srgb, var(--cui-success) 75%, var(--cui-text-primary))
-    ) !important;
-  }
-  .library-status-bar[style*='var(--cui-text-tertiary)'] {
-    background: linear-gradient(
-      135deg,
-      color-mix(in srgb, var(--cui-text-tertiary) 95%, transparent),
-      color-mix(in srgb, var(--cui-text-secondary) 85%, transparent)
-    ) !important;
-  }
   .poster {
     width: 100%;
     height: 100%;
     object-fit: cover;
     display: block;
-    transition: filter var(--cui-duration-base) var(--cui-ease-standard);
   }
   .poster.placeholder {
     display: flex;
     align-items: center;
     justify-content: center;
-    color: var(--cui-text-tertiary);
+    color: var(--cui-text-secondary);
     background: var(--cui-surface-hover);
     width: 100%;
     height: 100%;
@@ -503,38 +427,30 @@
     background: linear-gradient(
       to top,
       color-mix(in srgb, var(--cui-surface-0) 98%, transparent) 0%,
-      color-mix(in srgb, var(--cui-surface-0) 84%, transparent) 52%,
+      color-mix(in srgb, var(--cui-surface-0) 88%, transparent) 68%,
       transparent 100%
     );
-    padding: 1.15rem 0.65rem 0.55rem;
+    padding: 2rem var(--cui-space-sm) var(--cui-space-xs);
     display: flex;
     flex-direction: column;
     gap: 3px;
     z-index: 1;
     transition: background var(--cui-duration-fast) var(--cui-ease-standard);
   }
-  .media-card.poster-card:hover .card-scrim {
-    background: linear-gradient(
-      to top,
-      var(--cui-surface-0) 0%,
-      color-mix(in srgb, var(--cui-surface-0) 84%, transparent) 50%,
-      transparent 100%
-    );
-  }
   .scrim-title {
-    font-size: 0.72rem;
-    font-weight: 700;
+    font: 600 var(--cui-text-sm)/1.25 var(--cui-font-heading);
     color: var(--cui-text-primary);
-    white-space: nowrap;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow-wrap: anywhere;
     overflow: hidden;
-    text-overflow: ellipsis;
-    line-height: 1.2;
-    text-shadow: 0 1px 4px color-mix(in srgb, var(--cui-surface-0) 85%, transparent);
   }
   .scrim-meta {
-    font-size: 0.6rem;
+    font-size: var(--cui-text-xs);
     font-variant-numeric: tabular-nums;
-    color: var(--cui-text-tertiary);
+    color: var(--cui-text-secondary);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -566,7 +482,7 @@
     transition: width var(--cui-duration-slow) var(--cui-ease-standard);
   }
   .series-top-progress-count {
-    font-size: 0.58rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     color: var(--cui-text-primary);
     font-family: var(--cui-font-mono);
@@ -583,7 +499,7 @@
     margin-bottom: 2px;
   }
   .scrim-ep-count {
-    font-size: 0.5rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     color: var(--cui-text-secondary);
     font-family: var(--cui-font-mono);
@@ -662,9 +578,9 @@
     white-space: nowrap;
   }
   .meta-item {
-    font-size: 0.62rem;
+    font-size: var(--cui-text-xs);
     font-variant-numeric: tabular-nums;
-    color: var(--cui-text-tertiary);
+    color: var(--cui-text-secondary);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -683,7 +599,7 @@
     flex-wrap: wrap;
   }
   .indicator-badge {
-    font-size: 0.52rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     line-height: 1;
     padding: 3px 6px;
@@ -729,7 +645,7 @@
     }
     .indicator-badge,
     .meta-item {
-      font-size: 0.5rem;
+      font-size: var(--cui-text-xs);
     }
     .progress-bar-mini {
       width: 56px;
@@ -739,7 +655,7 @@
       padding: 4px 5px 0;
     }
     .series-top-progress-count {
-      font-size: 0.52rem;
+      font-size: var(--cui-text-xs);
     }
   }
 </style>

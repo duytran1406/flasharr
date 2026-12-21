@@ -702,7 +702,7 @@
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: var(--cui-space-lg) var(--cui-space-xl) var(--cui-space-xxl);
+    padding: var(--cui-space-md) var(--cui-space-lg) var(--cui-space-xxl);
   }
 
   @media (max-width: 768px) {

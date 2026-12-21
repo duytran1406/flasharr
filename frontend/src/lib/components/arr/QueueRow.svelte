@@ -1,5 +1,6 @@
 <!-- Lucian UX/UI Prompt #083 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#083 -->
 <script lang="ts">
+  import { Film, Info, Tv, X, Zap } from 'lucide-svelte';
   /**
    * Compact Sonarr/Radarr Activity Queue Row (`QueueRow.svelte`).
    * Keeps table rows tight and scannable while routing verbose stage notes and
@@ -62,7 +63,12 @@
 
   <td>
     <Badge variant={kindMeta.badgeVariant} size="xs">
-      <span class="material-icons badge-icon" aria-hidden="true">{kindMeta.icon}</span>
+      <span class="badge-icon"
+        >{#if kindMeta.icon === 'movie'}<Film size={16} aria-hidden="true" />{:else}<Tv
+            size={16}
+            aria-hidden="true"
+          />{/if}</span
+      >
       <span>{kindMeta.label}</span>
     </Badge>
   </td>
@@ -118,10 +124,9 @@
         <Button
           variant="primary"
           size="sm"
-          icon="bolt"
           onclick={() => onGrab(item.id, item.library)}
           title="Bypass delay hold and start downloading immediately"
-        >
+          ><Zap size={16} aria-hidden="true" />
           Grab Now
         </Button>
       {/if}
@@ -133,7 +138,7 @@
           title="Inspect transfer details"
           onclick={() => onInspect(item)}
         >
-          <span class="material-icons" aria-hidden="true">info_outline</span>
+          <Info size={16} aria-hidden="true" />
         </button>
       {/if}
       <button
@@ -146,7 +151,7 @@
           else onRemove(item.id, item.library);
         }}
       >
-        <span class="material-icons" aria-hidden="true">close</span>
+        <X size={18} aria-hidden="true" />
       </button>
     </div>
   </td>
@@ -189,7 +194,7 @@
     border: 1px solid var(--cui-glass-border);
     background: color-mix(in srgb, var(--cui-primary) 12%, var(--cui-surface-2));
     font-family: var(--cui-font-mono);
-    font-size: 0.66rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     color: var(--cui-primary);
   }
@@ -227,11 +232,12 @@
     background: var(--cui-input-bg-heavy);
     border: 1px solid var(--cui-glass-border);
     font-family: var(--cui-font-mono);
-    font-size: 0.63rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
   }
 
   .badge-icon {
+    display: inline-flex;
     font-size: 0.85rem;
     margin-inline-end: 3px;
   }
@@ -376,7 +382,7 @@
   .muted-val {
     display: block;
     color: var(--cui-text-tertiary);
-    font-size: 0.68rem;
+    font-size: var(--cui-text-xs);
   }
 
   .size-sub.is-done {
@@ -433,7 +439,10 @@
     border-color: color-mix(in srgb, var(--cui-danger) 45%, var(--cui-glass-border));
   }
 
-  .icon-btn .material-icons {
-    font-size: 1rem;
+  @media (pointer: coarse) {
+    .icon-btn {
+      min-width: var(--cui-touch-min);
+      min-height: var(--cui-touch-min);
+    }
   }
 </style>

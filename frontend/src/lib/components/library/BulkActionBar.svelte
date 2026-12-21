@@ -1,4 +1,18 @@
 <script lang="ts">
+  import {
+    Bookmark,
+    Check,
+    CircleCheck,
+    FolderOpen,
+    ListChecks,
+    MonitorPlay,
+    Search,
+    SlidersHorizontal,
+    Tag,
+    Trash2,
+    TriangleAlert,
+    X,
+  } from 'lucide-svelte';
   import { Badge, Button, Modal } from '@media-set/core-ui';
   import type { QualityProfileDto } from '$lib/api/generated/QualityProfileDto';
   import type { RootFolderDto } from '$lib/api/generated/RootFolderDto';
@@ -92,7 +106,9 @@
     if (!editBodyEl || section === 'all') return;
     if (section === 'monitored') {
       editBodyEl
-        .querySelector<HTMLInputElement>(`input[name="${uid}-mon"]:checked, input[name="${uid}-mon"]`)
+        .querySelector<HTMLInputElement>(
+          `input[name="${uid}-mon"]:checked, input[name="${uid}-mon"]`,
+        )
         ?.focus();
       return;
     }
@@ -181,11 +197,11 @@
 {#if visible}
   <div class="bulk-dock" role="region" aria-label="Mass Edit selected titles">
     <div class="selection-summary">
-      <span class="material-icons check-icon" aria-hidden="true">
-        {count > 0 ? 'check_circle' : 'checklist'}
-      </span>
+      <span class="check-icon" aria-hidden="true"
+        >{#if count > 0}<CircleCheck size={18} />{:else}<ListChecks size={18} />{/if}</span
+      >
       <span class="count" aria-live="polite">
-        {count > 0 ? `${count} selected` : '0 selected — click titles'}
+        {count > 0 ? `${count} selected` : 'Select titles'}
       </span>
       <Badge variant="primary" size="xs">{kind === 'series' ? 'TV Series' : 'Movies'}</Badge>
       {#if canSelectMore && onSelectAll}
@@ -204,59 +220,43 @@
       <Button
         variant="ghost"
         size="sm"
-        icon="bookmark"
         onclick={() => openEditModal('monitored')}
         disabled={busy || count === 0}
       >
-        Monitored
+        <Bookmark size={16} aria-hidden="true" /> Monitored
       </Button>
       <Button
         variant="ghost"
         size="sm"
-        icon="high_quality"
         onclick={() => openEditModal('profile')}
         disabled={busy || count === 0}
       >
-        Quality Profile
+        <MonitorPlay size={16} aria-hidden="true" /> Quality Profile
       </Button>
       <Button
         variant="ghost"
         size="sm"
-        icon="folder_open"
         onclick={() => openEditModal('folder')}
         disabled={busy || count === 0}
       >
-        Root Folder
+        <FolderOpen size={16} aria-hidden="true" /> Root Folder
       </Button>
       <Button
         variant="ghost"
         size="sm"
-        icon="sell"
         onclick={() => openEditModal('tags')}
         disabled={busy || count === 0}
       >
-        Tags
+        <Tag size={16} aria-hidden="true" /> Tags
       </Button>
-      <Button
-        variant="ghost"
-        size="sm"
-        icon="search"
-        onclick={handleBulkSearch}
-        disabled={busy || count === 0}
-      >
-        Search Selected
+      <Button variant="ghost" size="sm" onclick={handleBulkSearch} disabled={busy || count === 0}>
+        <Search size={16} aria-hidden="true" /> Search Selected
       </Button>
-      <Button
-        variant="danger"
-        size="sm"
-        icon="delete_outline"
-        onclick={openDeleteModal}
-        disabled={busy || count === 0}
-      >
-        Delete
+      <Button variant="danger" size="sm" onclick={openDeleteModal} disabled={busy || count === 0}>
+        <Trash2 size={16} aria-hidden="true" /> Delete
       </Button>
-      <Button variant="ghost" size="sm" icon="close" onclick={handleDone} disabled={busy}>
-        Done
+      <Button variant="ghost" size="sm" onclick={handleDone} disabled={busy}>
+        <X size={16} aria-hidden="true" /> Done
       </Button>
     </div>
   </div>
@@ -270,7 +270,9 @@
 >
   {#snippet header()}
     <div class="header-lead">
-      <span class="modal-icon material-icons" aria-hidden="true">tune</span>
+      <span class="modal-icon" aria-hidden="true"
+        ><SlidersHorizontal size={20} aria-hidden="true" /></span
+      >
       <h2 class="modal-title">
         Mass Edit {count}
         {count === 1 ? kindNoun(kind) : kindNoun(kind, true)}
@@ -282,7 +284,7 @@
       aria-label="Close"
       onclick={() => (showEditModal = false)}
     >
-      <span class="material-icons" aria-hidden="true">close</span>
+      <X size={16} aria-hidden="true" />
     </button>
   {/snippet}
 
@@ -293,7 +295,7 @@
     </p>
 
     <div class="field-block" class:is-focused={editFocus === 'monitored'}>
-      <span class="field-label" id="{uid}-mon">Monitored (Auto-Grab)</span>
+      <span class="field-label" id="{uid}-mon">Monitoring</span>
       <div class="seg-row" role="radiogroup" aria-labelledby="{uid}-mon">
         <label class:active={monitoredChoice === 'keep'}>
           <input type="radio" name="{uid}-mon" value="keep" bind:group={monitoredChoice} />
@@ -310,10 +312,7 @@
       </div>
     </div>
 
-    <div
-      class="field-block"
-      class:is-focused={editFocus === 'profile' || editFocus === 'folder'}
-    >
+    <div class="field-block" class:is-focused={editFocus === 'profile' || editFocus === 'folder'}>
       <LibrarySettingsFields
         bind:rootFolderId
         bind:qualityProfileId
@@ -364,14 +363,13 @@
         variant="ghost"
         size="sm"
         accent="var(--cui-danger)"
-        icon="delete_outline"
         disabled={busy}
         onclick={() => {
           showEditModal = false;
           openDeleteModal();
         }}
       >
-        Delete Selected…
+        <Trash2 size={16} aria-hidden="true" /> Delete Selected…
       </Button>
       <div class="dialog-actions-right">
         <Button variant="ghost" size="sm" onclick={() => (showEditModal = false)} disabled={busy}>
@@ -380,12 +378,11 @@
         <Button
           variant="primary"
           size="sm"
-          icon="check"
           onclick={handleApplyEdit}
           disabled={!canApplyEdit}
           loading={busy}
         >
-          Apply Changes ({count})
+          <Check size={16} aria-hidden="true" /> Apply Changes ({count})
         </Button>
       </div>
     </div>
@@ -401,7 +398,9 @@
 >
   {#snippet header()}
     <div class="header-lead">
-      <span class="modal-icon danger material-icons" aria-hidden="true">delete_forever</span>
+      <span class="modal-icon danger" aria-hidden="true"
+        ><Trash2 size={20} aria-hidden="true" /></span
+      >
       <h2 class="modal-title">
         Delete {count}
         {count === 1 ? 'Title' : 'Titles'} from Library?
@@ -413,7 +412,7 @@
       aria-label="Close"
       onclick={() => (showDeleteModal = false)}
     >
-      <span class="material-icons" aria-hidden="true">close</span>
+      <X size={16} aria-hidden="true" />
     </button>
   {/snippet}
 
@@ -435,7 +434,7 @@
 
     {#if deleteFiles}
       <div class="danger-callout" role="alert">
-        <span class="material-icons" aria-hidden="true">warning_amber</span>
+        <TriangleAlert size={16} aria-hidden="true" />
         <div class="danger-copy">
           <span>
             Permanent disk deletion cannot be undone. Type <strong>DELETE</strong> to unlock:
@@ -471,11 +470,11 @@
         <Button
           variant="danger"
           size="sm"
-          icon="delete_forever"
           onclick={handleConfirmDelete}
           disabled={busy || !deleteConfirmed}
           loading={busy}
         >
+          <Trash2 size={16} aria-hidden="true" />
           {deleteFiles ? `Delete & Remove Files (${count})` : `Remove from Library (${count})`}
         </Button>
       </div>
@@ -487,7 +486,7 @@
   .bulk-dock {
     position: sticky;
     bottom: var(--cui-space-sm);
-    z-index: var(--cui-z-modal, 40);
+    z-index: var(--cui-z-sticky);
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -498,7 +497,7 @@
     border-radius: var(--cui-radius-card, 12px);
     background: color-mix(in srgb, var(--cui-surface-2) 95%, var(--cui-surface-0));
     border: 1px solid color-mix(in srgb, var(--cui-primary) 48%, var(--cui-glass-border));
-    box-shadow: var(--cui-shadow-glass), var(--cui-glow-primary);
+    box-shadow: var(--cui-shadow-glass);
   }
   .selection-summary {
     display: flex;
@@ -507,6 +506,7 @@
     gap: var(--cui-space-xs);
   }
   .check-icon {
+    display: inline-flex;
     color: var(--cui-primary);
     font-size: 1.2rem;
   }
@@ -525,7 +525,7 @@
     background: color-mix(in srgb, var(--cui-primary) 12%, transparent);
     color: var(--cui-primary);
     font-family: var(--cui-font-mono);
-    font-size: 0.7rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     cursor: pointer;
   }
@@ -560,8 +560,9 @@
     text-transform: capitalize;
   }
   .modal-icon {
+    display: inline-flex;
+    flex: none;
     color: var(--cui-primary);
-    font-size: 1.3rem;
   }
   .modal-icon.danger {
     color: var(--cui-danger);
@@ -645,7 +646,7 @@
     color: var(--cui-text-primary);
     font-size: var(--cui-text-xs);
   }
-  .danger-callout .material-icons {
+  .danger-callout :global(svg) {
     color: var(--cui-danger);
     font-size: 20px;
   }
@@ -684,10 +685,16 @@
   }
   @media (max-width: 768px) {
     .bulk-dock {
-      bottom: calc(var(--cui-mobile-bottom-nav-height) + var(--cui-space-xs));
+      bottom: calc(
+        var(--cui-mobile-bottom-nav-height) + var(--cui-mobile-safe-area-bottom) +
+          var(--cui-space-xs)
+      );
       margin: 0 var(--cui-space-xs) var(--cui-space-sm);
       padding: 0.45rem 0.65rem;
       gap: 0.35rem;
+    }
+    .link-btn {
+      min-height: var(--cui-touch-min);
     }
     .selection-summary {
       width: 100%;

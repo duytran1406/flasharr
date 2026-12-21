@@ -245,12 +245,12 @@ export function formatWantedStatus(
   if (s === 'searching') return { label: 'Searching Indexers', tone: 'primary' };
   if (s === 'grabbed') return { label: 'Release Grabbed', tone: 'success' };
   if (s === 'waiting_air_date') return { label: 'Waiting for Release Date', tone: 'default' };
-  if (s === 'paused') return { label: 'Auto-Grab Paused', tone: 'default' };
+  if (s === 'paused') return { label: 'Search paused', tone: 'default' };
   if (r === 'cutoff_unmet' || r === 'upgrade') {
     return { label: 'Watching for Quality Upgrade', tone: 'primary' };
   }
   if (r === 'retry_after_fail') return { label: 'Retrying After Failure', tone: 'warning' };
-  return { label: 'Missing · Queued for Auto-Grab', tone: 'warning' };
+  return { label: 'Missing · Wanted', tone: 'warning' };
 }
 
 /** `?delete_files=…&add_import_list_exclusion=…` for `DELETE /api/library/{kind}/:id`. */
@@ -331,12 +331,12 @@ export function describeRemoveOutcome(
 export function describeAutoGrab(kind: LibraryTitleKind, monitored: boolean): string {
   if (kind === 'movies') {
     return monitored
-      ? 'Downloads the movie when a release matches your Quality Profile, then upgrades it until the cutoff.'
-      : 'Paused — keeps any file on disk and skips automatic searches and upgrades.';
+      ? 'If Auto-Grab is enabled in settings, Flasharr downloads a matching movie and upgrades it until the cutoff.'
+      : 'Paused. Existing files stay on disk. You can still search manually.';
   }
   return monitored
-    ? 'Automatically downloads new aired episodes and quality upgrades.'
-    : 'Paused — keeps existing files on disk and skips automatic searches.';
+    ? 'If Auto-Grab is enabled in settings, Flasharr can download aired episodes and quality upgrades.'
+    : 'Paused. Existing files stay on disk. You can still search manually.';
 }
 
 export function episodeKey(season: number, episode: number): string {

@@ -1,6 +1,7 @@
 <!-- Lucian UX/UI Prompt #269 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#269 -->
 <!-- Lucian UX/UI Prompt #433 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#433 -->
 <script lang="ts">
+  import { Trash2, TriangleAlert, X } from 'lucide-svelte';
   import { Button, Modal } from '@media-set/core-ui';
   import type { LibraryKindDto } from '$lib/api/generated/LibraryKindDto';
   import { libraryActions } from './libraryCrud';
@@ -110,11 +111,13 @@
 >
   {#snippet header()}
     <div class="header-lead">
-      <span class="modal-icon material-icons danger" aria-hidden="true">delete_forever</span>
+      <span class="modal-icon danger" aria-hidden="true"
+        ><Trash2 size={20} aria-hidden="true" /></span
+      >
       <h2 class="modal-title">Remove {kind === 'series' ? 'Series' : 'Movie'} from Library?</h2>
     </div>
     <button type="button" class="close-btn" aria-label="Close" onclick={onClose}>
-      <span class="material-icons" aria-hidden="true">close</span>
+      <X size={16} aria-hidden="true" />
     </button>
   {/snippet}
 
@@ -142,7 +145,7 @@
 
   {#if deleteFiles}
     <div class="danger-callout" role="alert">
-      <span class="material-icons" aria-hidden="true">warning_amber</span>
+      <TriangleAlert size={16} aria-hidden="true" />
       <span>Files will be permanently deleted. This cannot be undone.</span>
     </div>
 
@@ -196,11 +199,11 @@
       <Button
         variant="danger"
         size="sm"
-        icon="delete_forever"
         onclick={handleDelete}
         disabled={busy || !isNameConfirmed}
         loading={busy}
       >
+        <Trash2 size={16} aria-hidden="true" />
         {deleteFiles ? 'Remove and Delete Files' : 'Remove from Library'}
       </Button>
     </div>
@@ -226,8 +229,9 @@
   }
 
   .modal-icon {
+    display: inline-flex;
+    flex: none;
     color: var(--cui-primary);
-    font-size: 1.3rem;
   }
 
   .modal-icon.danger {
@@ -380,7 +384,7 @@
     font-weight: 700;
   }
 
-  .danger-callout .material-icons {
+  .danger-callout :global(svg) {
     font-size: 1rem;
   }
 

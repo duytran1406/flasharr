@@ -1,4 +1,16 @@
 <script lang="ts">
+  import {
+    Ban,
+    CircleAlert,
+    FunnelX,
+    History,
+    ListChecks,
+    RefreshCw,
+    Search,
+    TriangleAlert,
+    X,
+  } from 'lucide-svelte';
+  import '../operations.css';
   /**
    * Library Ops · Activity History (`/arr/history`).
    * Authentic Sonarr/Radarr `Activity -> History` layout:
@@ -101,14 +113,14 @@
       <Button
         variant="secondary"
         size="sm"
-        icon="refresh"
         loading={admin.loading}
         onclick={() => admin.fetchHistory()}
-      >
+        ><RefreshCw size={16} aria-hidden="true" />
         Refresh
       </Button>
 
-      <Button href={resolve('/arr/blocklist')} variant="ghost" size="sm" icon="block">
+      <Button href={resolve('/arr/blocklist')} variant="ghost" size="sm"
+        ><Ban size={16} aria-hidden="true" />
         Blocklist
       </Button>
     </div>
@@ -153,7 +165,7 @@
       </div>
 
       <label class="search-field">
-        <span class="material-icons" aria-hidden="true">search</span>
+        <Search size={18} aria-hidden="true" />
         <input
           type="search"
           bind:value={query}
@@ -174,13 +186,14 @@
   {:else if admin.error}
     <div class="error-banner" role="alert">
       <div class="error-copy">
-        <span class="material-icons" aria-hidden="true">error_outline</span>
+        <CircleAlert size={16} aria-hidden="true" />
         <div>
           <strong>Import history refresh failed.</strong>
           <p>{admin.error}</p>
         </div>
       </div>
-      <Button variant="ghost" size="sm" icon="refresh" onclick={() => admin.fetchHistory()}>
+      <Button variant="ghost" size="sm" onclick={() => admin.fetchHistory()}
+        ><RefreshCw size={16} aria-hidden="true" />
         Retry
       </Button>
     </div>
@@ -203,22 +216,19 @@
     </div>
   {:else if !admin.error && filteredHistory.length === 0}
     <div class="empty-panel">
-      <span class="material-icons empty-icon" aria-hidden="true">history</span>
+      <span class="empty-icon"><History size={26} aria-hidden="true" /></span>
       {#if admin.history.length === 0}
         <h3>No grabs or imports recorded yet</h3>
         <p>
           Automated grabs, verified imports, quality upgrades, and failures appear here as they run.
         </p>
         <div class="empty-links">
-          <Button
-            href={resolve('/arr/wanted')}
-            variant="primary"
-            size="sm"
-            icon="playlist_add_check"
-          >
+          <Button href={resolve('/arr/wanted')} variant="primary" size="sm"
+            ><ListChecks size={16} aria-hidden="true" />
             Wanted &amp; Upgrades
           </Button>
-          <Button href={resolve('/search')} variant="ghost" size="sm" icon="manage_search">
+          <Button href={resolve('/search')} variant="ghost" size="sm"
+            ><Search size={16} aria-hidden="true" />
             Smart Search
           </Button>
         </div>
@@ -228,13 +238,12 @@
           <Button
             variant="ghost"
             size="sm"
-            icon="filter_alt_off"
             onclick={() => {
               eventFilter = 'all';
               scope = 'all';
               query = '';
             }}
-          >
+            ><FunnelX size={16} aria-hidden="true" />
             Reset Filters
           </Button>
         </div>
@@ -288,7 +297,7 @@
         aria-label="Close history details"
         onclick={() => (inspectedItem = null)}
       >
-        <span class="material-icons" aria-hidden="true">close</span>
+        <X size={18} aria-hidden="true" />
       </button>
     </div>
   {/snippet}
@@ -344,14 +353,13 @@
           <Button
             variant="danger"
             size="sm"
-            icon="report_problem"
             loading={admin.isHistoryResolving(current.id, current.library)}
             onclick={async () => {
               const target = current;
               await admin.resolveFailedImport(target.id, target.library);
               inspectedItem = null;
             }}
-          >
+            ><TriangleAlert size={16} aria-hidden="true" />
             Block &amp; Search Again (Mark Failed)
           </Button>
         </div>
@@ -364,76 +372,6 @@
 </Modal>
 
 <style>
-  .ops-page {
-    display: flex;
-    flex-direction: column;
-    gap: var(--cui-space-sm);
-    padding: var(--cui-space-md) var(--cui-screen-margin);
-    max-width: 1440px;
-    width: 100%;
-    margin: 0 auto;
-  }
-
-  .arr-toolbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--cui-space-sm);
-    padding: var(--cui-space-xs) var(--cui-space-md);
-    background: var(--cui-glass-heavy);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-card, 12px);
-  }
-
-  .ops-cluster,
-  .filter-cluster {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--cui-space-xs);
-    min-width: 0;
-  }
-
-  .pill-group {
-    display: inline-flex;
-    flex-wrap: wrap;
-    padding: 3px;
-    gap: 2px;
-    background: var(--cui-input-bg);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-control, 8px);
-  }
-
-  .pill-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    min-height: 34px;
-    padding: 0 0.7rem;
-    border: 1px solid transparent;
-    border-radius: var(--cui-radius-sm);
-    background: transparent;
-    color: var(--cui-text-secondary);
-    font-family: var(--cui-font-mono);
-    font-size: 0.7rem;
-    font-weight: 700;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
-    cursor: pointer;
-  }
-
-  .pill-btn:hover {
-    color: var(--cui-text-primary);
-    background: var(--cui-surface-hover);
-  }
-
-  .pill-btn.active {
-    color: var(--cui-primary);
-    background: color-mix(in srgb, var(--cui-primary) 15%, var(--cui-surface-2));
-    border-color: var(--cui-glass-border-active);
-  }
-
   .pill-btn.danger-chip {
     color: var(--cui-danger);
   }
@@ -442,145 +380,6 @@
     color: var(--cui-danger);
     background: color-mix(in srgb, var(--cui-danger) 14%, var(--cui-surface-2));
     border-color: color-mix(in srgb, var(--cui-danger) 45%, transparent);
-  }
-
-  .pill-count {
-    font-variant-numeric: tabular-nums;
-    color: var(--cui-text-tertiary);
-  }
-
-  .pill-btn.active .pill-count {
-    color: currentColor;
-  }
-
-  .search-field {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 36px;
-    padding: 0 0.65rem;
-    background: var(--cui-input-bg);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-control, 8px);
-    color: var(--cui-text-tertiary);
-  }
-
-  .search-field:focus-within {
-    border-color: var(--cui-primary);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--cui-primary) 35%, transparent);
-  }
-
-  .search-field .material-icons {
-    font-size: 0.95rem;
-  }
-
-  .search-field input {
-    border: none;
-    background: transparent;
-    color: var(--cui-text-primary);
-    font-family: var(--cui-font-body);
-    font-size: var(--cui-text-xs);
-    width: 12rem;
-    min-height: 28px;
-    min-width: 0;
-    outline: none;
-  }
-
-  .error-banner {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--cui-space-sm);
-    padding: var(--cui-space-md);
-    background: color-mix(in srgb, var(--cui-danger) 10%, var(--cui-glass-heavy));
-    border: 1px solid color-mix(in srgb, var(--cui-danger) 42%, transparent);
-    border-radius: var(--cui-radius-card, 12px);
-  }
-
-  .error-copy {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--cui-space-sm);
-  }
-
-  .error-copy .material-icons {
-    color: var(--cui-danger);
-  }
-
-  .error-copy p {
-    margin: 2px 0 0;
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-secondary);
-  }
-
-  .table-shell {
-    overflow-x: auto;
-    background: var(--cui-glass-heavy);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-card, 12px);
-    box-shadow: var(--cui-shadow-glass);
-  }
-
-  table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: var(--cui-text-sm);
-  }
-
-  th {
-    padding: 0.65rem var(--cui-space-md);
-    text-align: left;
-    border-bottom: 1px solid var(--cui-glass-border);
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--cui-text-tertiary);
-    background: color-mix(in srgb, var(--cui-surface-2) 75%, transparent);
-    white-space: nowrap;
-  }
-
-  .col-actions {
-    text-align: end;
-  }
-
-  .empty-panel {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--cui-space-xs);
-    padding: var(--cui-space-lg);
-    background: var(--cui-glass-heavy);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-card, 12px);
-  }
-
-  .empty-icon {
-    font-size: 1.75rem;
-    color: var(--cui-secondary);
-  }
-
-  .empty-panel h3 {
-    margin: 0;
-    font-family: var(--cui-font-heading);
-    font-size: var(--cui-text-base);
-    color: var(--cui-text-primary);
-  }
-
-  .empty-panel p {
-    margin: 0;
-    max-width: 60ch;
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-secondary);
-  }
-
-  .empty-links {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--cui-space-xs);
-    margin-top: 4px;
   }
 
   .skeleton-list {
@@ -660,7 +459,7 @@
 
   .inspect-box small {
     font-family: var(--cui-font-mono);
-    font-size: 0.62rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     color: var(--cui-text-tertiary);
   }
@@ -689,7 +488,7 @@
     background: var(--cui-input-bg-heavy);
     border: 1px solid var(--cui-glass-border);
     font-family: var(--cui-font-mono);
-    font-size: 0.65rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
   }
 
@@ -716,23 +515,8 @@
   }
 
   @media (max-width: 768px) {
-    .ops-page {
-      padding-bottom: calc(
-        var(--cui-mobile-bottom-nav-height) + var(--cui-mobile-safe-area-bottom) +
-          var(--cui-space-md)
-      );
-    }
-
     .inspect-grid {
       grid-template-columns: 1fr;
-    }
-
-    .search-field {
-      flex: 1 1 100%;
-    }
-
-    .search-field input {
-      width: 100%;
     }
   }
 </style>

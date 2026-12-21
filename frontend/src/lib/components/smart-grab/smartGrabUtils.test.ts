@@ -48,13 +48,14 @@ describe('Smart Grab season coverage', () => {
     const input = [season([file('one'), file('two')], 3)];
     const existingDownloads = new Set(['S01E01', 'S01E03']);
     const skipped = buildSmartGrabPlan(input, { existingDownloads, skipDownloaded: true });
+    expect(skipped.ownedCount).toBe(2);
     expect(skipped.downloadedCount).toBe(2);
     expect(skipped.totalAvailableEpisodes).toBe(1);
     expect(skipped.quickGrabScenarios[0].files.map((entry) => entry.epNum)).toEqual([2]);
-    expect(
-      buildSmartGrabPlan(input, { existingDownloads, skipDownloaded: false }).quickGrabScenarios[0]
-        .files,
-    ).toHaveLength(2);
+    const included = buildSmartGrabPlan(input, { existingDownloads, skipDownloaded: false });
+    expect(included.ownedCount).toBe(2);
+    expect(included.downloadedCount).toBe(0);
+    expect(included.quickGrabScenarios[0].files).toHaveLength(2);
   });
 
   it('does not count season_pack claims without verified episode coverage', () => {

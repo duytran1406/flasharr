@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { CircleAlert, CirclePause, Play, RefreshCw, X, Zap } from 'lucide-svelte';
+  import '../operations.css';
   /**
    * Library Ops · System Scheduled Tasks (`/arr/tasks`).
    * Authentic Sonarr/Radarr `System -> Tasks` layout:
@@ -107,20 +109,21 @@
       <Button
         variant="secondary"
         size="sm"
-        icon="refresh"
         loading={admin.loading}
         onclick={() => admin.fetchTasks()}
-      >
+        ><RefreshCw size={16} aria-hidden="true" />
         Refresh
       </Button>
       <Badge variant="primary" size="sm">5 Supervised Jobs</Badge>
       <Button
         variant={admin.autoGrabEnabled ? 'primary' : 'secondary'}
         size="sm"
-        icon={admin.autoGrabEnabled ? 'bolt' : 'pause_circle'}
         loading={admin.autoGrabBusy}
         onclick={() => admin.setAutoGrabEnabled(!admin.autoGrabEnabled)}
-      >
+        >{#if admin.autoGrabEnabled}<Zap size={16} aria-hidden="true" />{:else}<CirclePause
+            size={16}
+            aria-hidden="true"
+          />{/if}
         Auto-Grab: {admin.autoGrabEnabled ? 'On' : 'Off'}
       </Button>
     </div>
@@ -168,13 +171,14 @@
   {:else if admin.error}
     <div class="error-banner" role="alert">
       <div class="error-copy">
-        <span class="material-icons" aria-hidden="true">error_outline</span>
+        <CircleAlert size={16} aria-hidden="true" />
         <div>
           <strong>Scheduled task refresh failed.</strong>
           <p>{admin.error}</p>
         </div>
       </div>
-      <Button variant="ghost" size="sm" icon="refresh" onclick={() => admin.fetchTasks()}>
+      <Button variant="ghost" size="sm" onclick={() => admin.fetchTasks()}
+        ><RefreshCw size={16} aria-hidden="true" />
         Retry
       </Button>
     </div>
@@ -241,7 +245,7 @@
         aria-label="Close task details"
         onclick={() => (inspectedJob = null)}
       >
-        <span class="material-icons" aria-hidden="true">close</span>
+        <X size={18} aria-hidden="true" />
       </button>
     </div>
   {/snippet}
@@ -283,7 +287,6 @@
           <Button
             variant="primary"
             size="sm"
-            icon="play_arrow"
             loading={admin.isTaskRunning(current.wireName) ||
               admin.isTaskRunning(current.displayKey)}
             onclick={async () => {
@@ -291,7 +294,7 @@
               await admin.runTask(target.wireName);
               inspectedJob = null;
             }}
-          >
+            ><Play size={16} aria-hidden="true" />
             Run Now
           </Button>
         </div>
@@ -301,134 +304,6 @@
 </Modal>
 
 <style>
-  .ops-page {
-    display: flex;
-    flex-direction: column;
-    gap: var(--cui-space-sm);
-    padding: var(--cui-space-md) var(--cui-screen-margin);
-    max-width: 1440px;
-    width: 100%;
-    margin: 0 auto;
-  }
-
-  .arr-toolbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--cui-space-sm);
-    padding: var(--cui-space-xs) var(--cui-space-md);
-    background: var(--cui-glass-heavy);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-card, 12px);
-  }
-
-  .ops-cluster,
-  .filter-cluster {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--cui-space-xs);
-  }
-
-  .pill-group {
-    display: inline-flex;
-    flex-wrap: wrap;
-    padding: 3px;
-    gap: 2px;
-    background: var(--cui-input-bg);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-control, 8px);
-  }
-
-  .pill-btn {
-    display: inline-flex;
-    align-items: center;
-    min-height: 34px;
-    padding: 0 0.7rem;
-    border: 1px solid transparent;
-    border-radius: var(--cui-radius-sm);
-    background: transparent;
-    color: var(--cui-text-secondary);
-    font-family: var(--cui-font-mono);
-    font-size: 0.7rem;
-    font-weight: 700;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
-    cursor: pointer;
-  }
-
-  .pill-btn:hover {
-    color: var(--cui-text-primary);
-    background: var(--cui-surface-hover);
-  }
-
-  .pill-btn.active {
-    color: var(--cui-primary);
-    background: color-mix(in srgb, var(--cui-primary) 15%, var(--cui-surface-2));
-    border-color: var(--cui-glass-border-active);
-  }
-
-  .error-banner {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--cui-space-sm);
-    padding: var(--cui-space-md);
-    background: color-mix(in srgb, var(--cui-danger) 10%, var(--cui-glass-heavy));
-    border: 1px solid color-mix(in srgb, var(--cui-danger) 42%, transparent);
-    border-radius: var(--cui-radius-card, 12px);
-  }
-
-  .error-copy {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--cui-space-sm);
-  }
-
-  .error-copy .material-icons {
-    color: var(--cui-danger);
-  }
-
-  .error-copy p {
-    margin: 2px 0 0;
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-secondary);
-  }
-
-  .table-shell {
-    overflow-x: auto;
-    background: var(--cui-glass-heavy);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-card, 12px);
-    box-shadow: var(--cui-shadow-glass);
-  }
-
-  table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: var(--cui-text-sm);
-  }
-
-  th {
-    padding: 0.65rem var(--cui-space-md);
-    text-align: left;
-    border-bottom: 1px solid var(--cui-glass-border);
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--cui-text-tertiary);
-    background: color-mix(in srgb, var(--cui-surface-2) 75%, transparent);
-    white-space: nowrap;
-  }
-
-  .col-actions {
-    text-align: end;
-  }
-
   .skeleton-list {
     display: flex;
     flex-direction: column;
@@ -521,7 +396,7 @@
 
   .inspect-box small {
     font-family: var(--cui-font-mono);
-    font-size: 0.62rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     color: var(--cui-text-tertiary);
   }
@@ -533,7 +408,7 @@
 
   .sub-ts {
     font-family: var(--cui-font-mono);
-    font-size: 0.66rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
   }
 
@@ -551,13 +426,6 @@
   }
 
   @media (max-width: 768px) {
-    .ops-page {
-      padding-bottom: calc(
-        var(--cui-mobile-bottom-nav-height) + var(--cui-mobile-safe-area-bottom) +
-          var(--cui-space-md)
-      );
-    }
-
     .inspect-grid {
       grid-template-columns: 1fr;
     }

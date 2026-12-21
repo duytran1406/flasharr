@@ -1,4 +1,14 @@
 <script lang="ts">
+  import {
+    ArrowRight,
+    ChevronDown,
+    ChevronUp,
+    Cloud,
+    Download,
+    RotateCw,
+    Server,
+    Zap,
+  } from 'lucide-svelte';
   import { resolve } from '$app/paths';
   import { Badge } from '@media-set/core-ui';
   import type { ReleaseVerdictDto } from '$lib/api/generated/ReleaseVerdictDto';
@@ -136,25 +146,23 @@
           <Badge
             variant="success"
             size="xs"
-            text={`⚡ ${effectiveDebridProvider ?? 'Debrid'} Instant`}
+            noDot
             title={debridBadgeCode
               ? `${debridBadgeCode} · Instant Debrid cached stream`
               : 'Instant Debrid cached stream'}
-          />
+            ><Zap size={14} aria-hidden="true" />{effectiveDebridProvider ?? 'Debrid'} Instant</Badge
+          >
         {:else if isUncachedDebrid}
-          <Badge
-            variant="info"
-            size="xs"
-            text={`☁️ ${effectiveDebridProvider ?? 'Debrid'} Cloud`}
-            title="Uncached — downloads to Debrid cloud first"
-          />
+          <Badge variant="info" size="xs" noDot title="Uncached — downloads to Debrid cloud first"
+            ><Cloud size={14} aria-hidden="true" />{effectiveDebridProvider ?? 'Debrid'} Cloud</Badge
+          >
         {/if}
         {#each uniqueSources as sourceName (sourceName)}
           <Badge variant="source" size="xs" text={sourceName} />
         {/each}
         {#if distinctIndexer}
           <span class="pill pill-indexer" title="Tracker / indexer origin">
-            ⚙ {distinctIndexer}
+            <Server size={14} aria-hidden="true" />{distinctIndexer}
           </span>
         {/if}
         {#if qualityLabel}
@@ -217,6 +225,10 @@
           aria-expanded={expanded}
         >
           {expanded ? 'Hide' : 'Why'}
+          {#if expanded}<ChevronUp size={16} aria-hidden="true" />{:else}<ChevronDown
+              size={16}
+              aria-hidden="true"
+            />{/if}
         </button>
       {/if}
 
@@ -225,7 +237,9 @@
           <span class="cached">
             {grabbed === 'sent' ? 'Queued' : 'Already queued'}
           </span>
-          <a class="queue-link" href={resolve('/downloads')}>Queue →</a>
+          <a class="queue-link" href={resolve('/downloads')}
+            >Queue <ArrowRight size={16} aria-hidden="true" /></a
+          >
         </div>
       {:else}
         {#if choosePath}
@@ -250,6 +264,10 @@
           aria-busy={busy}
           onclick={() => candidate && onGrab(candidate, choosePath ? path : undefined)}
         >
+          {#if !busy}{#if grabbed === 'error'}<RotateCw
+                size={16}
+                aria-hidden="true"
+              />{:else}<Download size={16} aria-hidden="true" />{/if}{/if}
           {busy ? 'Queueing…' : grabbed === 'error' ? 'Retry' : 'Download'}
         </button>
       {/if}
@@ -262,7 +280,7 @@
         <div>
           <small>SOURCES</small>
           <span>
-            {uniqueSources.join(', ') || 'Direct'}{distinctIndexer ? ` · ⚙ ${distinctIndexer}` : ''}
+            {uniqueSources.join(', ') || 'Direct'}{distinctIndexer ? ` · ${distinctIndexer}` : ''}
           </span>
         </div>
         <div>
@@ -312,23 +330,19 @@
 
 <style>
   .release-card {
-    padding: 0.7rem 0.95rem;
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-card, 12px);
-    background: var(--cui-glass);
-    transition:
-      background var(--cui-duration-fast) var(--cui-ease-standard),
-      border-color var(--cui-duration-fast) var(--cui-ease-standard);
+    container: result-row / inline-size;
+    padding: var(--cui-space-sm) var(--cui-space-xs);
+    border-bottom: 1px solid var(--cui-glass-border);
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
   }
-
-  .release-card:hover {
-    background: color-mix(in srgb, var(--cui-primary) 4%, var(--cui-glass));
-    border-color: color-mix(in srgb, var(--cui-primary) 24%, var(--cui-glass-border));
+  @media (hover: hover) {
+    .release-card:hover {
+      background: var(--cui-surface-hover);
+    }
   }
-
   .release-card.new {
-    background: color-mix(in srgb, var(--cui-primary) 7%, var(--cui-glass));
-    border-color: color-mix(in srgb, var(--cui-primary) 34%, var(--cui-glass-border));
+    background: var(--cui-surface-selected);
   }
 
   .release-main {
@@ -350,7 +364,7 @@
     display: block;
     overflow-wrap: anywhere;
     color: var(--cui-text-primary);
-    font-size: 0.86rem;
+    font-size: var(--cui-text-sm);
     font-weight: 700;
     line-height: 1.35;
   }
@@ -362,83 +376,60 @@
     gap: 5px;
   }
 
+  .badge-row :global(.badge),
+  .pill {
+    max-width: 100%;
+    white-space: normal;
+    font-size: var(--cui-text-xs);
+    letter-spacing: normal;
+    line-height: 1.35;
+  }
   .pill {
     display: inline-flex;
+    gap: 4px;
     align-items: center;
-    padding: 2px 7px;
-    border-radius: var(--cui-radius-sm, 6px);
-    font: 700 0.64rem/1.3 var(--cui-font-mono);
-    letter-spacing: 0.04em;
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-2);
+    padding: 2px 5px;
+    font-weight: 600;
     color: var(--cui-text-secondary);
-    font-variant-numeric: tabular-nums;
   }
-
-  .pill-indexer {
-    color: var(--cui-text-primary);
-    border-color: color-mix(in srgb, var(--cui-primary) 26%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-primary) 7%, var(--cui-surface-1));
-  }
-
+  .pill-coverage,
   .pill-quality {
     color: var(--cui-primary);
-    border-color: color-mix(in srgb, var(--cui-primary) 34%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-primary) 10%, var(--cui-surface-1));
   }
-
-  .pill-coverage {
-    color: var(--cui-info);
-    border-color: color-mix(in srgb, var(--cui-info) 34%, var(--cui-glass-border));
-  }
-
-  .pill-lang {
-    color: var(--cui-secondary);
-    border-color: color-mix(in srgb, var(--cui-secondary) 38%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-secondary) 10%, var(--cui-surface-1));
-  }
-
-  .pill-hdr {
-    color: var(--cui-gold);
-    border-color: color-mix(in srgb, var(--cui-gold) 38%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-gold) 10%, var(--cui-surface-1));
-  }
-
-  .pill-codec {
-    color: var(--cui-text-primary);
-    border-color: color-mix(in srgb, var(--cui-text-secondary) 32%, var(--cui-glass-border));
-    background: var(--cui-surface-2);
-  }
-
+  .pill-indexer,
+  .pill-codec,
   .pill-audio {
-    color: var(--cui-info);
-    border-color: color-mix(in srgb, var(--cui-info) 34%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-info) 9%, var(--cui-surface-1));
+    color: var(--cui-text-primary);
   }
-
+  .pill-lang,
   .pill-verdict-ok {
     color: var(--cui-secondary);
-    border-color: color-mix(in srgb, var(--cui-secondary) 40%, transparent);
   }
-
+  .pill-hdr {
+    color: var(--cui-gold);
+  }
   .pill-verdict-veto {
     color: var(--cui-danger);
-    border-color: color-mix(in srgb, var(--cui-danger) 40%, transparent);
+  }
+  .pill-verdict-ok,
+  .pill-verdict-veto {
+    background: color-mix(in srgb, currentColor 10%, transparent);
+    border-radius: var(--cui-radius-sm);
   }
 
   .signals {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.65rem;
-    font: 600 0.73rem/1.2 var(--cui-font-mono);
+    gap: var(--cui-space-sm);
+    font: 600 var(--cui-text-xs)/1.2 var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    color: var(--cui-text-tertiary);
+    color: var(--cui-text-secondary);
   }
 
   .signals span + span::before {
     content: '·';
-    margin-right: 0.65rem;
+    margin-right: var(--cui-space-sm);
     opacity: 0.55;
   }
 
@@ -461,10 +452,12 @@
     align-items: center;
     justify-content: flex-end;
     gap: 0.45rem;
-    flex-shrink: 0;
+    max-width: 50%;
   }
 
   .path-switch {
+    min-width: 0;
+    flex-wrap: wrap;
     display: inline-flex;
     margin: 0;
     padding: 2px;
@@ -478,12 +471,12 @@
     position: relative;
     display: inline-flex;
     align-items: center;
-    height: 30px;
+    min-height: 32px;
     padding: 0 9px;
     border-radius: 6px;
-    font: 700 0.66rem/1 var(--cui-font-mono);
+    font: 700 var(--cui-text-xs)/1 var(--cui-font-mono);
     text-transform: uppercase;
-    color: var(--cui-text-tertiary);
+    color: var(--cui-text-secondary);
     cursor: pointer;
   }
 
@@ -498,6 +491,13 @@
     pointer-events: none;
   }
 
+  button,
+  .queue-link {
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+    justify-content: center;
+  }
   button {
     min-height: 36px;
     padding: 0 13px;
@@ -505,11 +505,7 @@
     border-radius: var(--cui-radius-control, 8px);
     background: var(--cui-input-bg);
     color: var(--cui-text-secondary);
-    font-family: var(--cui-font-mono);
-    font-size: 0.72rem;
-    font-weight: 800;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    font: 600 var(--cui-text-sm) var(--cui-font-body);
     cursor: pointer;
     transition:
       background var(--cui-duration-fast) var(--cui-ease-standard),
@@ -523,6 +519,7 @@
     background: var(--cui-surface-hover);
   }
 
+  .path-switch label:has(input:focus-visible),
   button:focus-visible {
     outline: 2px solid var(--cui-primary);
     outline-offset: 2px;
@@ -550,7 +547,7 @@
     align-items: center;
     gap: 8px;
     font-family: var(--cui-font-mono);
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
   }
 
   .cached {
@@ -570,13 +567,13 @@
 
   .grab-error {
     font-family: var(--cui-font-mono);
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-danger);
   }
 
   .details-drawer {
-    margin-top: 0.6rem;
-    padding-top: 0.6rem;
+    margin-top: var(--cui-space-sm);
+    padding-top: var(--cui-space-sm);
     border-top: 1px solid var(--cui-glass-border);
     display: flex;
     flex-direction: column;
@@ -593,9 +590,9 @@
 
   .detail-grid small {
     display: block;
-    font: 800 0.6rem/1.2 var(--cui-font-mono);
+    font: 800 var(--cui-text-xs)/1.2 var(--cui-font-mono);
     letter-spacing: 0.08em;
-    color: var(--cui-text-tertiary);
+    color: var(--cui-text-secondary);
     margin-bottom: 2px;
   }
 
@@ -608,7 +605,7 @@
   .trait-chip {
     padding: 2px 8px;
     border-radius: var(--cui-radius-full);
-    font: 700 0.65rem/1.3 var(--cui-font-mono);
+    font: 700 var(--cui-text-xs)/1.3 var(--cui-font-mono);
     background: color-mix(in srgb, var(--cui-secondary) 12%, var(--cui-surface-1));
     border: 1px solid color-mix(in srgb, var(--cui-secondary) 36%, transparent);
     color: var(--cui-secondary);
@@ -621,13 +618,20 @@
     color: var(--cui-danger);
   }
 
-  @media (max-width: 720px) {
+  @container result-row (width < 690px) {
+    button,
+    .path-switch label,
+    .queue-link {
+      min-height: var(--cui-touch-min);
+    }
+
     .release-main {
       flex-direction: column;
       align-items: stretch;
     }
 
     .actions {
+      max-width: 100%;
       width: 100%;
       justify-content: space-between;
     }

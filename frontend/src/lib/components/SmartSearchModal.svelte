@@ -324,7 +324,13 @@
     const enrichedRows = st.rows.map((row) =>
       overrides[row.id] ? { ...row, verdict: overrides[row.id] } : row,
     );
-    results = groupSearchRowsToLegacyResponse(enrichedRows, labels, seasonMetadata);
+    const activeMediaType = ui.smartSearchData?.type === 'tv' ? 'tv' : 'movie';
+    results = groupSearchRowsToLegacyResponse(
+      enrichedRows,
+      labels,
+      activeMediaType === 'tv' ? seasonMetadata : [],
+      activeMediaType,
+    );
   });
 
   let expandedEpisodes = $state<Record<string, boolean>>({});
@@ -405,6 +411,7 @@
       {existingDownloads}
       {expandedEpisodes}
       {source}
+      mediaType={ui.smartSearchData?.type === 'tv' ? 'tv' : 'movie'}
       targetSeason={ui.smartSearchData?.type === 'tv' ? (ui.smartSearchData?.season ?? 1) : null}
       onSelectSource={(next) => (source = next)}
       onToggleEpisode={toggleEpisode}

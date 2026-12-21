@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { History, X } from 'lucide-svelte';
   import { resolve } from '$app/paths';
   import { Button, Modal } from '@media-set/core-ui';
   import TitleActivityPanel from './TitleActivityPanel.svelte';
@@ -15,22 +16,17 @@
   let { open, controller, title, onClose, onChanged }: Props = $props();
 </script>
 
-<Modal
-  {open}
-  {onClose}
-  maxWidth="860px"
-  ariaLabel={`Activity, history and blocklist for ${title}`}
->
+<Modal {open} {onClose} maxWidth="860px" ariaLabel={`Activity, history and blocklist for ${title}`}>
   {#snippet header()}
     <div class="header-lead">
-      <span class="modal-icon material-icons" aria-hidden="true">history</span>
+      <span class="modal-icon" aria-hidden="true"><History size={20} aria-hidden="true" /></span>
       <div class="header-copy">
         <h2 class="modal-title">Activity · History &amp; Blocklist</h2>
         <p class="modal-subtitle">{title}</p>
       </div>
     </div>
     <button type="button" class="close-btn" aria-label="Close activity modal" onclick={onClose}>
-      <span class="material-icons" aria-hidden="true">close</span>
+      <X size={20} aria-hidden="true" />
     </button>
   {/snippet}
 

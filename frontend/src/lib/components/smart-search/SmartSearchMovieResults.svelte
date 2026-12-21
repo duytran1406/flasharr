@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Link2 } from 'lucide-svelte';
   import { Button } from '@media-set/core-ui';
   import SmartSearchSourceTabs from './SmartSearchSourceTabs.svelte';
   import SmartSearchReleaseRow from './SmartSearchReleaseRow.svelte';
@@ -35,8 +36,8 @@
 </script>
 
 <div class="movie-toolbar">
-  <Button size="sm" variant="ghost" icon="link" onclick={() => onManualAdd?.()}
-    >Add Fshare URL</Button
+  <Button size="sm" variant="ghost" onclick={() => onManualAdd?.()}
+    ><Link2 size={16} aria-hidden="true" /> Add Fshare URL</Button
   >
 </div>
 <SmartSearchSourceTabs {results} active={source} onSelect={onSelectSource} />
@@ -64,7 +65,7 @@
   .ranked-list {
     display: flex;
     flex-direction: column;
-    gap: var(--cui-space-sm);
+    border-top: 1px solid var(--cui-glass-border);
   }
 
   .filtered-empty {

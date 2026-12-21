@@ -90,6 +90,9 @@ export interface SmartGrabPlan {
   /** TMDB episode count of the first regular season (0 = unknown) */
   tmdbEpisodeCount: number;
   airedEpisodes: number;
+  /** Owned in scope, even when including them in the plan. */
+  ownedCount: number;
+  /** Owned episodes excluded from the plan. */
   downloadedCount: number;
   coverageKnown: boolean;
 }
@@ -384,7 +387,11 @@ export function buildQuickGrabScenarios(
         coverageKnown,
         missingEpisodes,
         warnings: [
-          ...(coverage < 100 ? [`${availableEpisodes - files.length} episodes missing`] : []),
+          ...(coverage < 100
+            ? [
+                `${availableEpisodes - files.length} episode${availableEpisodes - files.length === 1 ? '' : 's'} missing`,
+              ]
+            : []),
           ...(!coverageKnown
             ? ['Season episode count unknown; coverage is based on discovered episodes']
             : []),
@@ -501,7 +508,7 @@ export function buildSmartGrabPlan(
 ): SmartGrabPlan {
   const existing = options.existingDownloads ?? new Set<string>();
   const expectedEntries: SmartGrabFile[] = [];
-  let downloadedCount = 0;
+  let ownedCount = 0;
   let coverageKnown = true;
   const scoped = seasons.filter(
     (season) =>
@@ -530,9 +537,9 @@ export function buildSmartGrabPlan(
       .filter((episode) => Number.isInteger(episode) && episode > 0)
       .sort((a, b) => a - b);
     const groups = expected.flatMap((episode) => {
-      if (options.skipDownloaded && existing.has(episodeKey(season.season, episode))) {
-        downloadedCount++;
-        return [];
+      if (existing.has(episodeKey(season.season, episode))) {
+        ownedCount++;
+        if (options.skipDownloaded) return [];
       }
       expectedEntries.push({ seasonNum: season.season, epNum: episode, file: {} });
       const files = (season.episodes_grouped ?? [])
@@ -653,7 +660,8 @@ export function buildSmartGrabPlan(
     allExpectedEpisodes: expectedEpisodes,
     tmdbEpisodeCount,
     airedEpisodes,
-    downloadedCount,
+    ownedCount,
+    downloadedCount: options.skipDownloaded ? ownedCount : 0,
     coverageKnown,
   };
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { CircleAlert, X, Zap } from 'lucide-svelte';
   import { Modal, Button } from '@media-set/core-ui';
   import { downloadStore } from '$lib/stores/downloads.svelte';
 
@@ -56,14 +57,14 @@
   {open}
   onClose={close}
   maxWidth="500px"
-  accent="var(--cui-accent)"
+  accent="var(--cui-primary)"
   ariaLabel="Add TorBox download"
 >
   {#snippet header()}
-    <span class="material-icons modal-icon">bolt</span>
+    <span class="modal-icon"><Zap size={18} aria-hidden="true" /></span>
     <h2 class="modal-title">Add TorBox Download</h2>
     <button class="close-btn" aria-label="Close" onclick={close}
-      ><span class="material-icons">close</span></button
+      ><X size={18} aria-hidden="true" /></button
     >
   {/snippet}
 
@@ -86,7 +87,7 @@
         ></select
       ></label
     >{#if error}
-      <div class="err-msg" role="alert"><span class="material-icons">error</span> {error}</div>
+      <div class="err-msg" role="alert"><CircleAlert size={16} aria-hidden="true" /> {error}</div>
     {/if}
   </div>
 
@@ -105,14 +106,11 @@
 <style>
   .modal-title {
     margin: 0;
-    font-size: 0.95rem;
-    font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
+    font: 600 var(--cui-text-lg)/1.2 var(--cui-font-heading);
     color: var(--cui-text-primary);
   }
   .modal-icon {
-    color: var(--cui-accent);
+    color: var(--cui-primary);
     font-size: 1.3rem;
   }
   .modal-actions {
@@ -133,7 +131,7 @@
   .stack span {
     font-family: var(--cui-font-mono);
     color: var(--cui-text-secondary);
-    font-size: 0.68rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.08em;
@@ -141,10 +139,13 @@
   .hint {
     margin: -0.35rem 0 0.2rem;
     color: var(--cui-text-tertiary);
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     line-height: 1.4;
   }
   .close-btn {
+    min-width: var(--cui-touch-min);
+    min-height: var(--cui-touch-min);
+    justify-content: center;
     background: none;
     border: 0;
     color: var(--cui-text-secondary);
@@ -166,7 +167,7 @@
     color: var(--cui-text-primary);
     padding: 0.55rem 0.75rem;
     font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-sm);
+    font-size: var(--cui-text-base);
   }
   input:focus,
   select:focus {

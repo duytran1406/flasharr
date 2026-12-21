@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ListX, Trash2, X } from 'lucide-svelte';
   import { Button, Modal } from '@media-set/core-ui';
   import { formatDiskSize } from '$lib/stores/arr';
   import { describeRemoveOutcome, titleNoun, type LibraryTitleKind } from './libraryCrud';
@@ -46,11 +47,11 @@
 >
   {#snippet header()}
     <div class="dialog-head">
-      <span class="material-icons" aria-hidden="true">delete_outline</span>
+      <Trash2 size={20} aria-hidden="true" />
       <h2 class="dialog-title">Remove {noun} from Library</h2>
     </div>
     <button type="button" class="close-btn" aria-label="Close" disabled={busy} onclick={onCancel}>
-      <span class="material-icons" aria-hidden="true">close</span>
+      <X size={20} aria-hidden="true" />
     </button>
   {/snippet}
 
@@ -92,10 +93,14 @@
       <Button
         variant="danger"
         size="sm"
-        icon={deleteFiles ? 'delete_forever' : 'playlist_remove'}
         loading={busy}
         disabled={busy}
-        onclick={() => onConfirm({ deleteFiles, addExclusion })}>{confirmLabel}</Button
+        onclick={() => onConfirm({ deleteFiles, addExclusion })}
+        >{#if deleteFiles}<Trash2 size={16} aria-hidden="true" />{:else}<ListX
+            size={16}
+            aria-hidden="true"
+          />{/if}
+        {confirmLabel}</Button
       >
     </div>
   {/snippet}
@@ -108,7 +113,7 @@
     gap: 0.55rem;
     min-width: 0;
   }
-  .dialog-head .material-icons {
+  .dialog-head :global(svg) {
     color: var(--cui-danger);
     font-size: 1.25rem;
     flex-shrink: 0;

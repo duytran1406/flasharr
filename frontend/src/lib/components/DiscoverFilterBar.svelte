@@ -481,6 +481,32 @@
     </div>
 
     {#if !hideNonCollectionFilters || mediaType !== 'collections'}
+      <!-- SEARCH -->
+      <div class="filter-group search-group">
+        <Search size={16} aria-hidden="true" color="var(--cui-text-secondary)" />
+        <input
+          id="filter-search"
+          type="text"
+          class="search-input"
+          aria-label="Search titles"
+          placeholder="Search title…"
+          bind:value={searchQuery}
+          oninput={onSearchInput}
+        />
+        {#if searchQuery}
+          <button
+            class="clear-x"
+            aria-label="Clear title search"
+            onclick={() => {
+              searchQuery = '';
+              onSearchInput();
+            }}
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
+        {/if}
+      </div>
+
       <!-- GENRE DROPDOWN -->
       <div class="filter-group" bind:this={genreDropdownRef}>
         <button
@@ -494,7 +520,7 @@
             toggleDropdown('genre');
           }}
         >
-          <Palette size={15} />
+          <Palette size={16} aria-hidden="true" />
           <span
             >{selectedGenres.length === 0
               ? 'Genre'
@@ -502,7 +528,7 @@
                 ? selectedGenres[0].name
                 : `${selectedGenres.length} Genres`}</span
           >
-          <ChevronDown size={13} class="opacity-50" />
+          <ChevronDown size={16} aria-hidden="true" />
         </button>
         {#if selectedGenres.length > 0}
           <button
@@ -515,7 +541,7 @@
               onYearChange();
             }}
           >
-            <X size={13} />
+            <X size={16} aria-hidden="true" />
           </button>
         {/if}
 
@@ -557,9 +583,9 @@
               toggleDropdown('publisher');
             }}
           >
-            <Tv size={15} />
+            <Tv size={16} aria-hidden="true" />
             <span>{publisherButtonLabel}</span>
-            <ChevronDown size={13} class="opacity-50" />
+            <ChevronDown size={16} aria-hidden="true" />
           </button>
           {#if selectedProviders.length > 0}
             <button
@@ -572,7 +598,7 @@
                 onStreamFilterChange?.();
               }}
             >
-              <X size={13} />
+              <X size={16} aria-hidden="true" />
             </button>
           {/if}
 
@@ -617,9 +643,9 @@
               toggleDropdown('region');
             }}
           >
-            <Globe size={15} />
+            <Globe size={16} aria-hidden="true" />
             <span>{regionButtonLabel}</span>
-            <ChevronDown size={13} class="opacity-50" />
+            <ChevronDown size={16} aria-hidden="true" />
           </button>
           {#if originCountry !== ''}
             <button
@@ -632,7 +658,7 @@
                 onStreamFilterChange?.();
               }}
             >
-              <X size={13} />
+              <X size={16} aria-hidden="true" />
             </button>
           {/if}
 
@@ -703,9 +729,13 @@
             toggleDropdown('rating');
           }}
         >
-          <Star size={15} color={ratingActive ? 'var(--cui-gold)' : 'currentColor'} />
+          <Star
+            size={16}
+            aria-hidden="true"
+            color={ratingActive ? 'var(--cui-gold)' : 'currentColor'}
+          />
           <span>{ratingLabel}</span>
-          <ChevronDown size={13} class="opacity-50" />
+          <ChevronDown size={16} aria-hidden="true" />
         </button>
         {#if ratingActive}
           <button
@@ -718,7 +748,7 @@
               onRatingChange();
             }}
           >
-            <X size={13} />
+            <X size={16} aria-hidden="true" />
           </button>
         {/if}
 
@@ -761,7 +791,7 @@
       <!-- SORT -->
       <div class="filter-group">
         <div class="select-wrapper">
-          <SlidersHorizontal size={15} class="select-icon" />
+          <SlidersHorizontal size={16} aria-hidden="true" class="select-icon" />
           <select
             class="sort-select"
             aria-label="Sort titles by"
@@ -775,36 +805,10 @@
         </div>
       </div>
 
-      <!-- SEARCH -->
-      <div class="filter-group search-group">
-        <Search size={15} class="opacity-40 shrink-0" />
-        <input
-          id="filter-search"
-          type="text"
-          class="search-input"
-          aria-label="Search titles"
-          placeholder="Search title…"
-          bind:value={searchQuery}
-          oninput={onSearchInput}
-        />
-        {#if searchQuery}
-          <button
-            class="clear-x"
-            aria-label="Clear title search"
-            onclick={() => {
-              searchQuery = '';
-              onSearchInput();
-            }}
-          >
-            <X size={13} />
-          </button>
-        {/if}
-      </div>
-
       <!-- CLEAR ALL -->
       {#if hasFilter}
         <button class="clear-all-btn" onclick={onClearAll}>
-          <X size={14} />
+          <X size={16} aria-hidden="true" />
           Clear
         </button>
       {/if}
@@ -825,7 +829,7 @@
               aria-label={`Remove ${g.name} genre`}
               onclick={() => onGenreToggle(g)}
             >
-              <X size={11} />
+              <X size={16} aria-hidden="true" />
             </button>
           </div>
         {/each}
@@ -841,7 +845,7 @@
               aria-label={`Remove ${sp.name} publisher`}
               onclick={() => toggleProvider(sp.id)}
             >
-              <X size={11} />
+              <X size={16} aria-hidden="true" />
             </button>
           </div>
         {/each}
@@ -905,7 +909,7 @@
         type="button"
         class="genre-close"
         aria-label="Close filter dialog"
-        onclick={() => closeActiveSheet()}><X size={20} /></button
+        onclick={() => closeActiveSheet()}><X size={20} aria-hidden="true" /></button
       >
     </header>
     <div class="genre-sheet-scroll">
@@ -970,6 +974,7 @@
   /* ── Wrapper ────────────────────────────────────────────────────────── */
   .filter-bar-wrap {
     display: flex;
+    min-width: 0;
     flex-direction: column;
     gap: 0.6rem;
     flex-shrink: 0;
@@ -979,20 +984,13 @@
   /* ── Bar ────────────────────────────────────────────────────────────── */
   .filter-bar {
     display: flex;
+    position: relative;
     align-items: center;
     flex-wrap: wrap;
-    gap: 0.7rem;
-    padding: 0.75rem 1.25rem;
-    background: linear-gradient(
-      135deg,
-      color-mix(in srgb, var(--cui-surface-3) 84%, transparent) 0%,
-      var(--cui-glass-heavy) 100%
-    );
-    backdrop-filter: blur(24px) saturate(160%);
-    -webkit-backdrop-filter: blur(24px) saturate(160%);
+    gap: var(--cui-space-xs);
+    padding: var(--cui-space-sm) var(--cui-space-lg);
+    background: var(--cui-surface-1);
     border-bottom: 1px solid var(--cui-glass-border);
-    border-top: 1px solid var(--cui-glass-border);
-    box-shadow: var(--cui-shadow-glass);
   }
 
   /* ── Group ──────────────────────────────────────────────────────────── */
@@ -1024,9 +1022,6 @@
     border-radius: 6px;
     background: color-mix(in srgb, var(--cui-primary) 16%, var(--cui-surface-2));
     border: 1px solid color-mix(in srgb, var(--cui-primary) 40%, transparent);
-    box-shadow:
-      0 0 12px color-mix(in srgb, var(--cui-primary) 18%, transparent),
-      inset 0 1px 0 color-mix(in srgb, var(--cui-primary) 15%, transparent);
     pointer-events: none;
   }
 
@@ -1036,23 +1031,20 @@
     height: 30px;
     padding: 0 0.85rem;
     border-radius: var(--cui-radius-sm, 6px);
-    font-size: 0.72rem;
-    font-weight: 800;
-    letter-spacing: 0.07em;
-    text-transform: uppercase;
-    color: var(--cui-text-tertiary);
+    font-size: var(--cui-text-sm);
+    font-weight: 600;
+    color: var(--cui-text-secondary);
     background: transparent;
     border: none;
     cursor: pointer;
     transition: color var(--cui-duration-base) var(--cui-ease-standard);
-    font-family: var(--cui-font-mono);
+    font-family: var(--cui-font-body);
   }
   .toggle-btn:hover:not(.active) {
     color: var(--cui-text-secondary);
   }
   .toggle-btn.active {
     color: var(--cui-primary);
-    text-shadow: 0 0 8px color-mix(in srgb, var(--cui-primary) 50%, transparent);
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -1084,23 +1076,16 @@
     white-space: nowrap;
     font-family: var(--cui-font-body);
   }
-  .filter-btn:hover {
-    background: color-mix(in srgb, var(--cui-text-primary) 7%, transparent);
-    color: var(--cui-text-primary);
-    transform: translateY(-1px);
+  @media (hover: hover) {
+    .filter-btn:hover {
+      background: var(--cui-surface-hover);
+      color: var(--cui-text-primary);
+    }
   }
   .filter-btn.active {
-    background: linear-gradient(
-      to bottom,
-      color-mix(in srgb, var(--cui-primary) 14%, transparent),
-      color-mix(in srgb, var(--cui-primary) 6%, transparent)
-    );
-    border-color: color-mix(in srgb, var(--cui-primary) 34%, var(--cui-glass-border));
+    background: var(--cui-surface-selected);
+    border-color: var(--cui-glass-border-active);
     color: var(--cui-primary);
-    box-shadow:
-      inset 0 1px 0 color-mix(in srgb, var(--cui-primary) 18%, transparent),
-      0 0 10px color-mix(in srgb, var(--cui-primary) 12%, transparent);
-    text-shadow: 0 0 8px color-mix(in srgb, var(--cui-primary) 40%, transparent);
   }
 
   /* ── Genre dropdown ─────────────────────────────────────────────────── */
@@ -1139,9 +1124,10 @@
   }
 
   .genre-opt {
+    overflow-wrap: anywhere;
     padding: 0.38rem 0.5rem;
     border-radius: 8px;
-    font-size: 0.7rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     text-align: center;
     cursor: pointer;
@@ -1164,7 +1150,6 @@
     background: color-mix(in srgb, var(--tint) 22%, var(--cui-surface-1));
     border-color: var(--tint);
     color: var(--cui-text-primary);
-    box-shadow: 0 0 10px color-mix(in srgb, var(--tint) 35%, transparent);
   }
 
   /* ── Year inputs ────────────────────────────────────────────────────── */
@@ -1234,7 +1219,7 @@
   }
 
   .rating-row-label {
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
     color: var(--cui-text-tertiary);
@@ -1416,6 +1401,8 @@
   .genre-opt:focus-visible,
   .clear-x:focus-visible,
   .clear-all-btn:focus-visible,
+  .badge-x:focus-visible,
+  .clear-genres-btn:focus-visible,
   .genre-close:focus-visible {
     outline: 2px solid var(--cui-primary);
     outline-offset: 2px;
@@ -1439,7 +1426,7 @@
     border: 1px solid color-mix(in srgb, var(--tint) 40%, transparent);
     border-radius: var(--cui-radius-full);
     color: var(--cui-text-primary);
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     font-weight: 600;
     animation: badgeIn var(--cui-duration-base) var(--cui-ease-emphasized);
   }
@@ -1456,6 +1443,8 @@
   }
 
   .badge-x {
+    min-width: 24px;
+    min-height: 24px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -1475,7 +1464,7 @@
   }
 
   .clear-genres-btn {
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     color: var(--cui-danger);
     background: none;
@@ -1556,6 +1545,26 @@
     padding: 0.75rem;
   }
 
+  @media (min-width: 768px) {
+    .filter-bar-wrap {
+      container: filters / inline-size;
+    }
+    @container filters (width < 1150px) {
+      .filter-group:has(.genre-dropdown, .rating-panel) {
+        position: static;
+      }
+      .genre-dropdown,
+      .rating-panel {
+        left: 0;
+        right: 0;
+        margin-inline: auto;
+        top: 100%;
+        max-height: 50dvh;
+        overflow-y: auto;
+      }
+    }
+  }
+
   /* ── Mobile ── */
   @media (max-width: 767px) {
     .filter-bar-wrap {
@@ -1574,9 +1583,6 @@
       padding: 0.6rem 0.75rem;
       gap: 0.5rem;
       scrollbar-width: none;
-      border-bottom: none;
-      border-top: 1px solid var(--cui-glass-border);
-      box-shadow: var(--cui-shadow-glass);
     }
     .filter-bar::-webkit-scrollbar {
       display: none;
@@ -1591,7 +1597,7 @@
     .toggle-btn {
       height: auto;
       padding: 0.4rem 0.7rem;
-      font-size: 0.7rem;
+      font-size: var(--cui-text-xs);
     }
     .filter-btn {
       height: auto;
@@ -1600,20 +1606,25 @@
     }
     .sort-select {
       height: auto;
-      font-size: 0.75rem;
       padding: 0.4rem 1.6rem 0.4rem 0.6rem;
     }
     .search-group {
       height: auto;
       min-height: 44px;
-      min-width: 120px;
-      max-width: 180px;
+      flex: 0 0 190px;
       padding: 0 0.75rem;
+    }
+    .search-input,
+    .sort-select {
+      font-size: var(--cui-text-base);
+    }
+    .clear-x {
+      min-width: var(--cui-touch-min);
     }
     .year-input {
       height: auto;
-      width: 58px;
-      font-size: 0.75rem;
+      width: 68px;
+      font-size: var(--cui-text-base);
       padding: 0.4rem 0.45rem;
     }
     .clear-all-btn {

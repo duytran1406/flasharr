@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { CircleCheck, X } from 'lucide-svelte';
   import { Badge } from '@media-set/core-ui';
 
   interface Props {
@@ -26,7 +27,7 @@
   {#if downloadedCount > 0}
     <div class="downloaded-controls">
       <span class="downloaded-info"
-        ><span class="material-icons">check_circle</span>{downloadedCount} already downloaded</span
+        ><CircleCheck size={16} aria-hidden="true" />{downloadedCount} already downloaded</span
       >
       <label class="toggle-switch">
         <input
@@ -42,7 +43,7 @@
   {/if}
 </div>
 <button class="close-btn" type="button" onclick={onClose} aria-label="Close smart grab">
-  <span class="material-icons">close</span>
+  <X size={20} aria-hidden="true" />
 </button>
 
 <style>
@@ -52,7 +53,7 @@
     gap: 4px;
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     color: var(--cui-secondary);
     background: color-mix(in srgb, var(--cui-secondary) 10%, transparent);
@@ -62,10 +63,10 @@
     margin-top: 6px;
   }
 
-  .downloaded-info .material-icons {
-    font-size: 0.85rem;
+  .header-info {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
-
   .downloaded-controls {
     display: flex;
     align-items: center;
@@ -75,6 +76,8 @@
   }
 
   .toggle-switch {
+    position: relative;
+    min-height: var(--cui-touch-min);
     display: inline-flex;
     align-items: center;
     gap: 8px;
@@ -84,7 +87,14 @@
   }
 
   .toggle-switch input {
-    display: none;
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+  }
+  .toggle-switch input:focus-visible + .toggle-slider {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 3px;
   }
 
   .toggle-switch:has(input:disabled) {
@@ -124,7 +134,7 @@
   }
 
   .toggle-label {
-    font-size: 0.7rem;
+    font-size: var(--cui-text-xs);
     font-weight: 600;
     color: var(--cui-text-secondary);
     letter-spacing: 0.02em;

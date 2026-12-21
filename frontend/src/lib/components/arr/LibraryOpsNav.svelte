@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ArrowRight, Settings } from 'lucide-svelte';
   /**
    * Unified Library Operations Context & Live Summary Banner (`LibraryOpsNav.svelte`).
    * Complements the top `.ops-subnav` route strip in `+layout.svelte` without
@@ -6,6 +7,7 @@
    * surfaces live queue/wanted/failed/blocked counts, and bridges directly to
    * `/settings` for Accounts, Download Engine, Indexers, and Push Alerts.
    */
+  import ShellIcon from '$lib/components/layout/ShellIcon.svelte';
   import { resolve } from '$app/paths';
   import admin from '$lib/stores/arr-admin.svelte';
   import { humanizeHistoryEvent } from './arrOpsHelpers';
@@ -65,11 +67,11 @@
 
 <div class="ops-context-banner" role="region" aria-label="Library Operations context">
   <div class="context-lead">
-    <span class="material-icons context-icon" aria-hidden="true">{current.icon}</span>
-    <p class="context-copy">
-      <strong>{current.label}:</strong>
+    <span class="context-icon"><ShellIcon name={current.icon} /></span>
+    <div class="context-copy">
+      <h2>{current.label}</h2>
       <span>{current.note}</span>
-    </p>
+    </div>
   </div>
 
   <div class="context-trailing">
@@ -97,9 +99,9 @@
     </div>
 
     <a href={resolve('/settings')} class="settings-bridge-link">
-      <span class="material-icons" aria-hidden="true">settings_suggest</span>
+      <Settings size={16} aria-hidden="true" />
       <span>Accounts, Download Engine, Indexers &amp; Alerts</span>
-      <span class="material-icons" aria-hidden="true">arrow_forward</span>
+      <ArrowRight size={16} aria-hidden="true" />
     </a>
   </div>
 </div>
@@ -111,10 +113,8 @@
     justify-content: space-between;
     flex-wrap: wrap;
     gap: var(--cui-space-xs) var(--cui-space-sm);
-    padding: 0.35rem var(--cui-space-md);
-    background: var(--cui-glass-heavy);
-    border: 1px solid var(--cui-glass-border);
-    box-shadow: var(--cui-shadow-glass);
+    padding-block-end: var(--cui-space-md);
+    border-bottom: 1px solid var(--cui-glass-border);
   }
 
   .context-lead {
@@ -126,25 +126,27 @@
   }
 
   .context-icon {
-    font-size: 1.05rem;
+    display: flex;
+    align-self: flex-start;
+    padding-block-start: 2px;
     color: var(--cui-primary);
     flex-shrink: 0;
   }
 
   .context-copy {
     margin: 0;
-    font-size: var(--cui-text-xs);
+    font-size: var(--cui-text-sm);
     line-height: 1.4;
     color: var(--cui-text-secondary);
     min-width: 0;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    max-width: 76ch;
+    overflow-wrap: anywhere;
   }
 
-  .context-copy strong {
+  .context-copy h2 {
     color: var(--cui-text-primary);
-    margin-inline-end: 4px;
+    margin: 0 0 var(--cui-space-xxs);
+    font: 600 var(--cui-text-xl)/1.2 var(--cui-font-heading);
   }
 
   .context-trailing {
@@ -164,13 +166,13 @@
   .count-pill {
     display: inline-flex;
     align-items: center;
-    min-height: 28px;
+    min-height: var(--cui-touch-min);
     padding: 2px 9px;
-    border-radius: var(--cui-radius-full);
+    border-radius: var(--cui-radius-sm);
     background: color-mix(in srgb, var(--cui-primary) 12%, var(--cui-surface-2));
     border: 1px solid color-mix(in srgb, var(--cui-primary) 32%, transparent);
     font-family: var(--cui-font-mono);
-    font-size: 0.66rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     color: var(--cui-primary);
@@ -190,34 +192,23 @@
   .settings-bridge-link {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    min-height: 32px;
-    padding: 4px 10px;
-    border-radius: var(--cui-radius-sm);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 28%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-primary) 8%, transparent);
-    color: var(--cui-primary);
-    font-family: var(--cui-font-mono);
-    font-size: 0.68rem;
-    font-weight: 700;
-    letter-spacing: 0.04em;
+    gap: var(--cui-space-xs);
+    min-height: var(--cui-touch-min);
+    color: var(--cui-text-secondary);
+    font-size: var(--cui-text-sm);
     text-decoration: none;
-    transition:
-      background var(--cui-duration-fast) var(--cui-ease-standard),
-      border-color var(--cui-duration-fast) var(--cui-ease-standard);
   }
-
-  .settings-bridge-link:hover {
-    background: color-mix(in srgb, var(--cui-primary) 16%, transparent);
-    border-color: var(--cui-glass-border-active);
-  }
-
-  .settings-bridge-link .material-icons {
-    font-size: 0.95rem;
-    flex-shrink: 0;
+  .settings-bridge-link:is(:hover, :focus-visible) {
+    color: var(--cui-primary);
   }
 
   @media (max-width: 640px) {
+    .context-trailing {
+      width: 100%;
+    }
+    .live-pills:empty {
+      display: none;
+    }
     .settings-bridge-link {
       width: 100%;
       justify-content: center;

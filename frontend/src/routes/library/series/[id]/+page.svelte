@@ -1,4 +1,19 @@
 <script lang="ts">
+  import {
+    ArrowLeft,
+    Bookmark,
+    ChevronDown,
+    ChevronUp,
+    CircleAlert,
+    Eye,
+    Info,
+    TextSearch,
+    ListX,
+    Search,
+    Trash2,
+    Tv,
+    X,
+  } from 'lucide-svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
@@ -98,7 +113,6 @@
         kind: 'title',
         icon: 'tv',
         title: detail.series.title || 'Series Detail',
-        accent: 'var(--cui-accent)',
         backHref: '/library',
       });
     } catch (err) {
@@ -137,7 +151,6 @@
       kind: 'title',
       icon: 'tv',
       title: 'Series Detail',
-      accent: 'var(--cui-accent)',
       backHref: '/library',
     });
     void loadSeries(id);
@@ -158,9 +171,7 @@
   const seasonsAscending = $derived(seasons);
 
   function episodesForSeason(seasonNum: number): EpisodeDto[] {
-    return episodes
-      .filter((ep) => ep.season === seasonNum)
-      .sort((a, b) => a.episode - b.episode);
+    return episodes.filter((ep) => ep.season === seasonNum).sort((a, b) => a.episode - b.episode);
   }
 
   function toggleAccordion(seasonNum: number) {
@@ -243,7 +254,7 @@
         type: 'tv',
         title: series.title,
         year: series.year ?? undefined,
-        season: seasonNum ?? (seasonsAscending[0] ?? 1),
+        season: seasonNum ?? seasonsAscending[0] ?? 1,
         episode: episodeNum,
       },
       {
@@ -331,22 +342,6 @@
       onRetry={() => loadSeries(seriesId)}
     />
   {:else if series}
-    <div class="top-deck-wrap">
-      <TitleManagementDeck
-        controller={tvArrController}
-        inLibrary={true}
-        title={series.title}
-        tmdbId={realSeriesTmdbId}
-        tvdbId={realSeriesTvdbId}
-        seasons={seasonsAscending.filter((s) => s > 0)}
-        episodeProgress={{ acquired: acquiredEpisodesCount, total: totalEpisodesCount }}
-        onChooseRelease={(target) => openSeriesSmartSearch(target?.season, target?.episode)}
-        onOpenMonitorSeasons={() => (showMonitorModal = true)}
-        onRemoved={() => void goto(resolve('/library'))}
-        onFilesChanged={reloadSeries}
-      />
-    </div>
-
     <div
       class="hero"
       style={resolvedPoster && !posterFailed
@@ -367,7 +362,7 @@
             />
           {:else}
             <div class="poster-placeholder">
-              <span class="material-icons" aria-hidden="true">live_tv</span>
+              <Tv size={40} aria-hidden="true" />
             </div>
           {/if}
         </div>
@@ -382,15 +377,15 @@
                 aria-label={series.monitored
                   ? `Unmonitor ${series.title}`
                   : `Monitor ${series.title}`}
-                title={series.monitored
-                  ? 'Monitored (Auto-Grab On) — click to pause'
-                  : 'Unmonitored (Paused) — click to monitor'}
+                title={series.monitored ? 'Stop monitoring this title' : 'Monitor this title'}
                 disabled={actionBusy}
                 onclick={handleToggleSeriesMonitor}
               >
-                <span class="material-icons" aria-hidden="true">
-                  {series.monitored ? 'bookmark' : 'bookmark_border'}
-                </span>
+                <Bookmark
+                  size={20}
+                  fill={series.monitored ? 'currentColor' : 'none'}
+                  aria-hidden="true"
+                />
               </button>
               <h1>{series.title}</h1>
             </div>
@@ -400,9 +395,8 @@
                 href={resolve('/tv/[id]', { id: String(realSeriesTvdbId) })}
                 variant="ghost"
                 size="sm"
-                icon="info"
               >
-                Series Info
+                <Info size={16} aria-hidden="true" /> Series Info
               </Button>
             {/if}
           </div>
@@ -425,7 +419,10 @@
               <span class="meta-item">{seriesNetwork}</span>
             {/if}
             {#if (series.season_count ?? seasons.length) > 0}
-              <span class="meta-item">{series.season_count ?? seasons.length} Seasons</span>
+              <span class="meta-item"
+                >{series.season_count ?? seasons.length}
+                {(series.season_count ?? seasons.length) === 1 ? 'Season' : 'Seasons'}</span
+              >
             {/if}
             {#if series.quality_profile}
               <Badge variant="quality" size="xs">{series.quality_profile}</Badge>
@@ -468,6 +465,22 @@
       </div>
     </div>
 
+    <div class="top-deck-wrap">
+      <TitleManagementDeck
+        controller={tvArrController}
+        inLibrary={true}
+        title={series.title}
+        tmdbId={realSeriesTmdbId}
+        tvdbId={realSeriesTvdbId}
+        seasons={seasonsAscending.filter((s) => s > 0)}
+        episodeProgress={{ acquired: acquiredEpisodesCount, total: totalEpisodesCount }}
+        onChooseRelease={(target) => openSeriesSmartSearch(target?.season, target?.episode)}
+        onOpenMonitorSeasons={() => (showMonitorModal = true)}
+        onRemoved={() => void goto(resolve('/library'))}
+        onFilesChanged={reloadSeries}
+      />
+    </div>
+
     <div class="series-workspace-wrap">
       <!-- Sonarr v4 Season Accordions -->
       <div class="seasons-stack">
@@ -475,7 +488,7 @@
           {@const seasonEps = episodesForSeason(sn)}
           {@const withFile = seasonEps.filter((e) => e.has_file).length}
           {@const seasonBytes = seasonEps.reduce((sum, e) => sum + Number(e.size_bytes ?? 0), 0)}
-          {@const seasonMonitored = seasonEps.some((e) => (e.monitored ?? series?.monitored ?? true))}
+          {@const seasonMonitored = seasonEps.some((e) => e.monitored ?? series?.monitored ?? true)}
           {@const isExpanded = expandedSeasons.has(sn)}
           <section
             class="season-accordion"
@@ -488,16 +501,16 @@
                 class="bookmark-btn"
                 class:is-on={seasonMonitored}
                 aria-pressed={seasonMonitored}
-                aria-label={seasonMonitored
-                  ? `Unmonitor Season ${sn}`
-                  : `Monitor Season ${sn}`}
+                aria-label={seasonMonitored ? `Unmonitor Season ${sn}` : `Monitor Season ${sn}`}
                 title={seasonMonitored ? 'Season monitored' : 'Season unmonitored'}
                 disabled={actionBusy}
                 onclick={() => handleSeasonMonitor(sn, !seasonMonitored)}
               >
-                <span class="material-icons" aria-hidden="true">
-                  {seasonMonitored ? 'bookmark' : 'bookmark_border'}
-                </span>
+                <Bookmark
+                  size={18}
+                  fill={seasonMonitored ? 'currentColor' : 'none'}
+                  aria-hidden="true"
+                />
               </button>
 
               <button
@@ -522,9 +535,11 @@
                 {#if seasonBytes > 0}
                   <span class="season-size">{formatDiskSize(seasonBytes)}</span>
                 {/if}
-                <span class="material-icons acc-chevron" aria-hidden="true">
-                  {isExpanded ? 'expand_less' : 'expand_more'}
-                </span>
+                <span class="acc-chevron" aria-hidden="true"
+                  >{#if isExpanded}<ChevronUp size={18} />{:else}<ChevronDown
+                      size={18}
+                    />{/if}</span
+                >
               </button>
 
               <div class="season-acc-actions">
@@ -536,7 +551,7 @@
                   disabled={actionBusy}
                   onclick={() => handleSeasonSearch(sn)}
                 >
-                  <span class="material-icons" aria-hidden="true">search</span>
+                  <Search size={16} aria-hidden="true" />
                 </button>
                 <button
                   type="button"
@@ -545,7 +560,7 @@
                   title={`Interactive search Season ${sn} (Smart Search)`}
                   onclick={() => openSeriesSmartSearch(sn)}
                 >
-                  <span class="material-icons" aria-hidden="true">manage_search</span>
+                  <TextSearch size={16} aria-hidden="true" />
                 </button>
               </div>
             </div>
@@ -583,9 +598,11 @@
                         disabled={actionBusy}
                         onclick={() => handleEpisodeMonitor(ep, !epMon)}
                       >
-                        <span class="material-icons" aria-hidden="true">
-                          {epMon ? 'bookmark' : 'bookmark_border'}
-                        </span>
+                        <Bookmark
+                          size={18}
+                          fill={epMon ? 'currentColor' : 'none'}
+                          aria-hidden="true"
+                        />
                       </button>
                       <span>{code}</span>
                     </div>
@@ -608,7 +625,9 @@
                     </div>
 
                     <div class="ep-air-col">
-                      <span class="ep-date">{formatAirDate(ep.air_date)}</span>
+                      <span class="air-label">Air date: </span><span class="ep-date"
+                        >{formatAirDate(ep.air_date)}</span
+                      >
                     </div>
 
                     <div class="ep-tracks">
@@ -650,7 +669,7 @@
                         disabled={actionBusy}
                         onclick={() => handleEpisodeSearch(ep)}
                       >
-                        <span class="material-icons" aria-hidden="true">search</span>
+                        <Search size={16} aria-hidden="true" />
                       </button>
                       <button
                         type="button"
@@ -659,7 +678,7 @@
                         title="Interactive search {code} (Smart Search)"
                         onclick={() => openSeriesSmartSearch(ep.season, ep.episode)}
                       >
-                        <span class="material-icons" aria-hidden="true">manage_search</span>
+                        <TextSearch size={16} aria-hidden="true" />
                       </button>
                       {#if ep.has_file && epFileId}
                         <button
@@ -670,7 +689,7 @@
                           onclick={() =>
                             (deletingFile = { id: epFileId, name: ep.file_path ?? fname ?? code })}
                         >
-                          <span class="material-icons" aria-hidden="true">delete_outline</span>
+                          <Trash2 size={16} aria-hidden="true" />
                         </button>
                       {/if}
                     </div>
@@ -682,7 +701,7 @@
         {:else}
           <div class="episode-list">
             <div class="empty-episodes">
-              <span class="material-icons" aria-hidden="true">playlist_remove</span>
+              <ListX size={24} aria-hidden="true" />
               <p>No episodes found for this series yet</p>
             </div>
           </div>
@@ -691,10 +710,10 @@
     </div>
   {:else}
     <div class="not-found-state">
-      <span class="material-icons" aria-hidden="true">error_outline</span>
+      <CircleAlert size={32} aria-hidden="true" />
       <span class="not-found-label">SERIES NOT FOUND</span>
-      <Button href={resolve('/library')} variant="ghost" size="sm" icon="arrow_back">
-        Back to Library
+      <Button href={resolve('/library')} variant="ghost" size="sm">
+        <ArrowLeft size={16} aria-hidden="true" /> Back to Library
       </Button>
     </div>
   {/if}
@@ -729,7 +748,7 @@
   >
     {#snippet header()}
       <div class="modal-head">
-        <span class="modal-icon material-icons" aria-hidden="true">visibility</span>
+        <span class="modal-icon"><Eye size={20} aria-hidden="true" /></span>
         <div class="modal-copy">
           <h2 class="modal-title">Season &amp; Episode Monitoring</h2>
           <p class="modal-subtitle">{series?.title}</p>
@@ -741,7 +760,7 @@
         aria-label="Close season monitoring modal"
         onclick={() => (showMonitorModal = false)}
       >
-        <span class="material-icons" aria-hidden="true">close</span>
+        <X size={16} aria-hidden="true" />
       </button>
     {/snippet}
 
@@ -766,8 +785,7 @@
   .series-detail {
     display: flex;
     flex-direction: column;
-    height: 100%;
-    overflow-y: auto;
+    min-height: 100%;
     background: var(--cui-surface-0);
     color: var(--cui-text-primary);
   }
@@ -778,7 +796,7 @@
     margin: 0 auto;
   }
   .top-deck-wrap {
-    padding: 1rem 1.5rem 0.75rem;
+    padding: 1.5rem 2rem 0;
     max-width: 1400px;
     width: 100%;
     margin: 0 auto;
@@ -792,7 +810,8 @@
     gap: 0.75rem;
   }
   .season-accordion {
-    border-radius: var(--cui-radius-card, 12px);
+    container-type: inline-size;
+    border-radius: var(--cui-radius-sm);
     border: 1px solid var(--cui-glass-border);
     background: var(--cui-surface-1);
     overflow: hidden;
@@ -801,6 +820,7 @@
     border-color: color-mix(in srgb, var(--cui-primary) 28%, var(--cui-glass-border));
   }
   .season-acc-header {
+    flex-wrap: wrap;
     display: flex;
     align-items: center;
     gap: 0.5rem;
@@ -814,39 +834,32 @@
   .ep-bookmark-btn {
     display: inline-grid;
     place-items: center;
-    width: 32px;
-    height: 32px;
+    width: var(--cui-touch-min);
+    height: var(--cui-touch-min);
     padding: 0;
     border: 0;
     border-radius: var(--cui-radius-control, 6px);
     background: transparent;
-    color: var(--cui-text-tertiary);
+    color: var(--cui-text-secondary);
     cursor: pointer;
     flex-shrink: 0;
   }
-  .ep-bookmark-btn {
-    width: 26px;
-    height: 26px;
-  }
+
   .bookmark-btn.is-on,
   .ep-bookmark-btn.is-on {
     color: var(--cui-primary);
   }
-  .bookmark-btn:hover:not(:disabled),
-  .ep-bookmark-btn:hover:not(:disabled) {
-    color: var(--cui-primary);
-    background: var(--cui-surface-hover);
-  }
-  .bookmark-btn .material-icons {
-    font-size: 19px;
-  }
-  .ep-bookmark-btn .material-icons {
-    font-size: 16px;
+  @media (hover: hover) and (pointer: fine) {
+    .bookmark-btn:hover:not(:disabled),
+    .ep-bookmark-btn:hover:not(:disabled) {
+      color: var(--cui-primary);
+      background: var(--cui-surface-hover);
+    }
   }
   .season-acc-toggle {
-    flex: 1;
+    flex: 1 1 10rem;
     min-width: 0;
-    min-height: 36px;
+    min-height: var(--cui-touch-min);
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -866,16 +879,19 @@
   .season-size {
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
-    color: var(--cui-text-tertiary);
+    color: var(--cui-text-secondary);
   }
   .acc-chevron {
+    flex-shrink: 0;
+    display: inline-flex;
     margin-inline-start: auto;
     font-size: 19px;
-    color: var(--cui-text-tertiary);
+    color: var(--cui-text-secondary);
   }
   .season-acc-actions {
+    margin-inline-start: auto;
     display: inline-flex;
     align-items: center;
     gap: 4px;
@@ -938,6 +954,7 @@
     flex-shrink: 0;
   }
   .sk-info {
+    min-width: 0;
     flex: 1;
     display: flex;
     flex-direction: column;
@@ -957,15 +974,15 @@
     border: 1px solid var(--cui-glass-border);
   }
   .sk-title {
-    width: 280px;
+    width: min(100%, 280px);
     height: 28px;
   }
   .sk-meta {
-    width: 200px;
+    width: min(100%, 200px);
     height: 16px;
   }
   .sk-bar {
-    width: 340px;
+    width: min(100%, 340px);
     height: 12px;
   }
   .skeleton-rows {
@@ -992,13 +1009,9 @@
     justify-content: center;
     gap: var(--cui-space-sm);
     padding: 4rem;
-    color: var(--cui-text-tertiary);
+    color: var(--cui-text-secondary);
     flex: 1;
     overflow: hidden;
-  }
-  .not-found-state .material-icons {
-    font-size: 42px;
-    opacity: 0.35;
   }
   .not-found-label {
     font-family: var(--cui-font-mono);
@@ -1025,13 +1038,11 @@
       color-mix(in srgb, var(--cui-surface-1) 88%, transparent) 45%,
       color-mix(in srgb, var(--cui-surface-1) 75%, transparent) 100%
     );
-    backdrop-filter: blur(18px);
-    -webkit-backdrop-filter: blur(18px);
   }
   .hero-halftone {
     position: absolute;
     inset: 0;
-    background-image: radial-gradient(circle, var(--cui-accent) 1px, transparent 1px);
+    background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
     background-size: 8px 8px;
     opacity: 0.035;
     pointer-events: none;
@@ -1051,11 +1062,11 @@
   }
   .hero-poster {
     width: 126px;
+    aspect-ratio: 2/3;
     flex-shrink: 0;
     overflow: hidden;
     border: 1px solid var(--cui-glass-border);
     background: var(--cui-surface-3);
-    box-shadow: var(--cui-shadow-glass);
   }
   .hero-poster img {
     width: 100%;
@@ -1067,13 +1078,11 @@
     align-items: center;
     justify-content: center;
     background: var(--cui-surface-2);
-    color: var(--cui-text-tertiary);
-  }
-  .poster-placeholder .material-icons {
-    font-size: 44px;
-    opacity: 0.4;
+    color: var(--cui-text-secondary);
   }
   .hero-info {
+    max-width: 100%;
+    overflow-wrap: anywhere;
     flex: 1;
     min-width: 0;
   }
@@ -1094,22 +1103,19 @@
   .hero-bookmark-btn {
     display: inline-grid;
     place-items: center;
-    width: 36px;
-    height: 36px;
+    width: var(--cui-touch-min);
+    height: var(--cui-touch-min);
     padding: 0;
     border-radius: var(--cui-radius-control, 8px);
     border: 1px solid var(--cui-glass-border);
     background: var(--cui-surface-2);
-    color: var(--cui-text-tertiary);
+    color: var(--cui-text-secondary);
     cursor: pointer;
     flex-shrink: 0;
   }
   .hero-bookmark-btn.is-on {
     color: var(--cui-primary);
     border-color: color-mix(in srgb, var(--cui-primary) 45%, var(--cui-glass-border));
-  }
-  .hero-bookmark-btn .material-icons {
-    font-size: 20px;
   }
   .hero-info h1 {
     font-family: var(--cui-font-heading);
@@ -1139,6 +1145,7 @@
     color: var(--cui-text-secondary);
   }
   .hero-stats {
+    flex-wrap: wrap;
     display: flex;
     gap: 1.75rem;
     margin-bottom: 0.65rem;
@@ -1150,10 +1157,10 @@
   }
   .h-stat .hl {
     font-family: var(--cui-font-mono);
-    font-size: 10px;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     letter-spacing: 0.12em;
-    color: var(--cui-text-tertiary);
+    color: var(--cui-text-secondary);
   }
   .h-stat .hv {
     font-family: var(--cui-font-mono);
@@ -1170,8 +1177,7 @@
   }
   .hero-progress-fill {
     height: 100%;
-    background: linear-gradient(90deg, var(--cui-primary), var(--cui-accent));
-    transition: width var(--cui-duration-glacial) var(--cui-ease-emphasized);
+    background: var(--cui-secondary);
   }
   .episode-list {
     display: flex;
@@ -1179,25 +1185,25 @@
   }
   .ep-table-head {
     display: grid;
-    grid-template-columns: 98px minmax(0, 1fr) 104px auto 96px 102px;
+    grid-template-columns: 7rem minmax(0, 1fr) 7rem minmax(12rem, 24%) 7.5rem 8.75rem;
     align-items: center;
     gap: 0.85rem;
     padding: 0.5rem 1rem;
     border-bottom: 1px solid var(--cui-glass-border);
     background: color-mix(in srgb, var(--cui-surface-0) 40%, var(--cui-surface-1));
     font-family: var(--cui-font-mono);
-    font-size: 0.64rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     letter-spacing: 0.1em;
     text-transform: uppercase;
-    color: var(--cui-text-tertiary);
+    color: var(--cui-text-secondary);
   }
   .align-end {
     text-align: end;
   }
   .episode-row {
     display: grid;
-    grid-template-columns: 98px minmax(0, 1fr) 104px auto 96px 102px;
+    grid-template-columns: 7rem minmax(0, 1fr) 7rem minmax(12rem, 24%) 7.5rem 8.75rem;
     align-items: center;
     gap: 0.85rem;
     padding: 0.7rem 1rem;
@@ -1207,12 +1213,12 @@
   .episode-row:last-child {
     border-bottom: none;
   }
-  .episode-row:hover {
-    background: var(--cui-surface-hover);
+  @media (hover: hover) and (pointer: fine) {
+    .episode-row:hover {
+      background: var(--cui-surface-hover);
+    }
   }
-  .episode-row.missing {
-    opacity: 0.88;
-  }
+
   .ep-number {
     display: flex;
     align-items: center;
@@ -1233,9 +1239,7 @@
     font-size: 0.85rem;
     font-weight: 600;
     color: var(--cui-text-primary);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
   }
   .ep-submeta {
     display: flex;
@@ -1251,8 +1255,8 @@
   .ep-dot,
   .ep-filename {
     font-family: var(--cui-font-mono);
-    font-size: 10.5px;
-    color: var(--cui-text-tertiary);
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-secondary);
   }
   .ep-date {
     flex-shrink: 0;
@@ -1264,9 +1268,10 @@
     white-space: nowrap;
   }
   .ep-tracks {
+    min-width: 0;
     display: flex;
     align-items: center;
-    justify-content: flex-end;
+    justify-content: flex-start;
     flex-shrink: 0;
   }
   .ep-status {
@@ -1284,8 +1289,8 @@
   .ep-icon-btn {
     display: inline-grid;
     place-items: center;
-    width: 30px;
-    height: 30px;
+    width: var(--cui-touch-min);
+    height: var(--cui-touch-min);
     padding: 0;
     border-radius: var(--cui-radius-control, 6px);
     border: 1px solid var(--cui-glass-border);
@@ -1293,18 +1298,19 @@
     color: var(--cui-text-secondary);
     cursor: pointer;
   }
-  .ep-icon-btn:hover,
-  .ep-icon-btn:focus-visible {
-    color: var(--cui-primary);
-    border-color: color-mix(in srgb, var(--cui-primary) 50%, var(--cui-glass-border));
+  @media (hover: hover) and (pointer: fine) {
+    .ep-icon-btn:hover,
+    .ep-icon-btn:focus-visible {
+      color: var(--cui-primary);
+      border-color: color-mix(in srgb, var(--cui-primary) 50%, var(--cui-glass-border));
+    }
   }
-  .ep-icon-btn.danger:hover,
-  .ep-icon-btn.danger:focus-visible {
-    color: var(--cui-danger);
-    border-color: color-mix(in srgb, var(--cui-danger) 50%, var(--cui-glass-border));
-  }
-  .ep-icon-btn .material-icons {
-    font-size: 16px;
+  @media (hover: hover) and (pointer: fine) {
+    .ep-icon-btn.danger:hover,
+    .ep-icon-btn.danger:focus-visible {
+      color: var(--cui-danger);
+      border-color: color-mix(in srgb, var(--cui-danger) 50%, var(--cui-glass-border));
+    }
   }
   .empty-episodes {
     position: relative;
@@ -1314,15 +1320,11 @@
     justify-content: center;
     gap: 0.75rem;
     padding: 3rem;
-    color: var(--cui-text-tertiary);
-    border-radius: var(--cui-radius-card, 12px);
+    color: var(--cui-text-secondary);
+    border-radius: var(--cui-radius-sm);
     border: 1px solid var(--cui-glass-border);
     background: var(--cui-surface-1);
     overflow: hidden;
-  }
-  .empty-episodes .material-icons {
-    font-size: 36px;
-    opacity: 0.35;
   }
   .empty-episodes p {
     font-family: var(--cui-font-mono);
@@ -1331,35 +1333,69 @@
     letter-spacing: 0.1em;
     text-transform: uppercase;
   }
-  @media (max-width: 980px) {
+  .air-label {
+    display: none;
+  }
+  .ep-status :global(.badge),
+  .hero-meta :global(.badge) {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  @container (max-width: 65rem) {
     .ep-table-head {
       display: none;
     }
     .episode-row {
-      display: flex;
-      flex-wrap: wrap;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      grid-template-areas: 'code title status' 'air tracks actions';
       gap: 0.5rem 0.75rem;
-      padding: 0.75rem 0.85rem;
+      padding: 0.75rem;
+    }
+    .ep-number {
+      grid-area: code;
     }
     .ep-info {
-      flex: 1 1 calc(100% - 115px);
+      grid-area: title;
+    }
+    .ep-air-col {
+      grid-area: air;
     }
     .ep-tracks {
-      justify-content: flex-start;
+      grid-area: tracks;
+    }
+    .ep-status {
+      grid-area: status;
+      justify-content: flex-end;
     }
     .ep-actions {
-      margin-inline-start: auto;
+      grid-area: actions;
+    }
+    .air-label {
+      display: block;
+      color: var(--cui-text-secondary);
+      font-size: var(--cui-text-xs);
+    }
+  }
+  @container (max-width: 40rem) {
+    .episode-row {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-areas: 'code status' 'title title' 'tracks tracks' 'air actions';
+    }
+    .ep-tracks :global(.tracks-strip) {
+      max-width: 100%;
     }
   }
   @media (max-width: 768px) {
     .top-deck-wrap {
-      padding: 0.75rem 0.85rem 0.65rem;
+      padding: 1rem 1rem 0;
     }
     .series-workspace-wrap {
-      padding: 1rem 0.85rem calc(
-        var(--cui-mobile-bottom-nav-height) + var(--cui-mobile-safe-area-bottom) +
-          var(--cui-space-lg)
-      );
+      padding: 1rem 1rem
+        calc(
+          var(--cui-mobile-bottom-nav-height) + var(--cui-mobile-safe-area-bottom) +
+            var(--cui-space-lg)
+        );
     }
     .hero-content {
       flex-direction: column;
@@ -1379,10 +1415,38 @@
     }
     .hero-meta,
     .hero-stats {
+      flex-wrap: wrap;
       justify-content: center;
     }
     .hero-progress {
       max-width: 100%;
+    }
+  }
+  .season-accordion button:focus-visible {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 2px;
+  }
+  .season-accordion button:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+  .ep-icon-btn.danger {
+    color: var(--cui-danger);
+  }
+  .season-accordion :global(.subtitles-trigger) {
+    min-height: var(--cui-touch-min);
+  }
+  @container (max-width: 22rem) {
+    .season-acc-header {
+      padding: 0.5rem;
+      gap: 0.25rem;
+    }
+    .season-acc-toggle {
+      gap: 0.375rem;
+    }
+    .season-acc-actions {
+      width: 100%;
+      justify-content: flex-end;
     }
   }
   @media (prefers-reduced-motion: reduce) {

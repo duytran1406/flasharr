@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Badge, Button } from '@media-set/core-ui';
+  import { FolderUp, LayoutGrid, List, ListChecks, Plus, RefreshCw, Search } from 'lucide-svelte';
   import DiscoverFilterBar, {
     type DiscoverMediaType,
     type UnifiedGenre,
@@ -138,55 +138,42 @@
   />
 
   {#if activeTab === 'collections'}
-    <div class="collection-mode-bar glass-panel">
+    <div class="library-toolbar">
       <div class="collection-mode-copy">
-        <h3>Grouped Movie Collections</h3>
-        <p>Assembled automatically from TMDB collection metadata across your movie catalog.</p>
+        <h2>Movie collections</h2>
+        <p>
+          {collections.length} collections · {collectionMovieCount} movies grouped automatically using
+          TMDB metadata.
+        </p>
       </div>
-      <div class="collection-bar-right">
-        <Badge variant="purple" size="sm">
-          {collections.length} Collections · {collectionMovieCount} Movies
-        </Badge>
-        {#if onOpenQuickAdd}
-          <Button variant="primary" size="sm" icon="add" onclick={onOpenQuickAdd}>+ Add</Button>
-        {/if}
-      </div>
+      {#if onOpenQuickAdd}
+        <button type="button" class="lib-tb-btn is-primary" onclick={onOpenQuickAdd}>
+          <Plus size={18} aria-hidden="true" /> Add
+        </button>
+      {/if}
     </div>
   {:else}
-    <!-- Sonarr/Radarr + HolyArrs Dual-Cluster Single-Row Index Toolbar -->
     <div class="library-toolbar">
       <!-- Left: Operations Cluster -->
       <div class="ops-cluster" role="group" aria-label="Library operations">
         {#if onOpenQuickAdd}
           <button type="button" class="lib-tb-btn is-primary" onclick={onOpenQuickAdd}>
-            <span class="material-icons" aria-hidden="true">add</span>
-            <span>+ Add</span>
+            <Plus size={18} aria-hidden="true" />
+            <span>Add</span>
           </button>
         {/if}
 
         {#if onOpenDiskModal}
-          <button
-            type="button"
-            class="lib-tb-btn"
-            onclick={() => onOpenDiskModal('manual')}
-          >
-            <span class="material-icons" aria-hidden="true">drive_folder_upload</span>
+          <button type="button" class="lib-tb-btn" onclick={() => onOpenDiskModal('manual')}>
+            <FolderUp size={18} aria-hidden="true" />
             <span>Manual Import</span>
           </button>
-          <button
-            type="button"
-            class="lib-tb-btn"
-            onclick={() => onOpenDiskModal('scan')}
-          >
-            <span class="material-icons" aria-hidden="true">sync</span>
+          <button type="button" class="lib-tb-btn" onclick={() => onOpenDiskModal('scan')}>
+            <RefreshCw size={18} aria-hidden="true" />
             <span>Refresh &amp; Scan</span>
           </button>
-          <button
-            type="button"
-            class="lib-tb-btn"
-            onclick={() => onOpenDiskModal('missing')}
-          >
-            <span class="material-icons" aria-hidden="true">search</span>
+          <button type="button" class="lib-tb-btn" onclick={() => onOpenDiskModal('missing')}>
+            <Search size={18} aria-hidden="true" />
             <span>Search Missing</span>
             {#if missingCount > 0}
               <span class="lib-tb-count is-warn">{missingCount}</span>
@@ -202,9 +189,7 @@
             aria-pressed={selectMode}
             onclick={onToggleSelectMode}
           >
-            <span class="material-icons" aria-hidden="true">
-              {selectMode ? 'checklist_rtl' : 'checklist'}
-            </span>
+            <ListChecks size={18} aria-hidden="true" />
             <span>{selectMode && selectedCount === 0 ? 'Exit Mass Edit' : 'Mass Edit'}</span>
             {#if selectMode && selectedCount > 0}
               <span class="lib-tb-count">{selectedCount}</span>
@@ -260,7 +245,7 @@
               }
             }}
           >
-            <span class="material-icons" aria-hidden="true">grid_view</span>
+            <LayoutGrid size={18} aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -283,7 +268,7 @@
               }
             }}
           >
-            <span class="material-icons" aria-hidden="true">view_list</span>
+            <List size={18} aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -299,256 +284,176 @@
     padding: var(--cui-space-sm) var(--cui-space-md) 0;
     flex-shrink: 0;
   }
-  .library-toolbar {
+  .library-control-shell :global(.filter-bar) {
+    padding-inline: 0;
+    padding-top: 0;
+    background: transparent;
+  }
+  .library-toolbar,
+  .ops-cluster,
+  .view-cluster,
+  .view-switch {
     display: flex;
     align-items: center;
+    gap: var(--cui-space-xs);
+    min-width: 0;
+  }
+  .library-toolbar {
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 0.45rem 0.75rem;
-    padding: 0.2rem 0;
+    padding-bottom: var(--cui-space-sm);
+    border-bottom: 1px solid var(--cui-glass-border);
   }
   .ops-cluster {
-    display: flex;
-    align-items: center;
     flex-wrap: wrap;
-    gap: 2px;
-    padding: 2px;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
-    background: color-mix(in srgb, var(--cui-surface-0) 45%, var(--cui-surface-2));
+    gap: var(--cui-space-xxs);
   }
-  .lib-tb-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.32rem;
-    min-height: 32px;
-    padding: 0 0.6rem;
-    border-radius: var(--cui-radius-sm, 6px);
+  .lib-tb-btn,
+  .view-btn,
+  .toolbar-filter-select {
+    min-height: 36px;
+    border-radius: var(--cui-radius-sm);
     border: 1px solid transparent;
     background: transparent;
-    color: var(--cui-text-primary);
-    font-family: var(--cui-font-body);
-    font-size: 0.75rem;
-    font-weight: 600;
-    white-space: nowrap;
-    cursor: pointer;
-    transition:
-      background var(--cui-duration-fast) var(--cui-ease-standard),
-      border-color var(--cui-duration-fast) var(--cui-ease-standard),
-      color var(--cui-duration-fast) var(--cui-ease-standard);
-  }
-  .lib-tb-btn .material-icons {
-    font-size: 16px;
     color: var(--cui-text-secondary);
-    flex-shrink: 0;
+    font: 600 var(--cui-text-xs) var(--cui-font-body);
+    cursor: pointer;
   }
-  @media (hover: hover) {
-    .lib-tb-btn:hover {
-      background: var(--cui-surface-hover);
-      border-color: var(--cui-glass-border);
-      color: var(--cui-primary);
-    }
-    .lib-tb-btn:hover .material-icons {
-      color: var(--cui-primary);
-    }
+  .lib-tb-btn,
+  .view-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding-inline: var(--cui-space-xs);
   }
-  .lib-tb-btn:focus-visible {
+  .lib-tb-btn:focus-visible,
+  .view-btn:focus-visible,
+  .toolbar-filter-select:focus-visible {
     outline: 2px solid var(--cui-primary);
     outline-offset: 2px;
   }
   .lib-tb-btn.is-primary {
     background: var(--cui-primary);
-    border-color: var(--cui-primary);
     color: var(--cui-surface-0);
-    font-weight: 700;
-  }
-  .lib-tb-btn.is-primary .material-icons {
-    color: var(--cui-surface-0);
-  }
-  @media (hover: hover) {
-    .lib-tb-btn.is-primary:hover {
-      background: color-mix(in srgb, var(--cui-primary) 86%, var(--cui-text-primary));
-      border-color: var(--cui-primary);
-      color: var(--cui-surface-0);
-    }
-    .lib-tb-btn.is-primary:hover .material-icons {
-      color: var(--cui-surface-0);
-    }
-  }
-  .lib-tb-btn.is-active {
-    background: color-mix(in srgb, var(--cui-primary) 16%, var(--cui-surface-2));
-    border-color: color-mix(in srgb, var(--cui-primary) 45%, var(--cui-glass-border));
-    color: var(--cui-primary);
-  }
-  .lib-tb-btn.is-active .material-icons {
-    color: var(--cui-primary);
+    padding-inline: var(--cui-space-md);
   }
   .lib-tb-count {
-    padding: 0 6px;
-    min-height: 17px;
-    display: inline-flex;
-    align-items: center;
-    border-radius: var(--cui-radius-full);
-    background: var(--cui-surface-1);
-    border: 1px solid var(--cui-glass-border);
     font-family: var(--cui-font-mono);
-    font-size: 0.64rem;
-    font-weight: 800;
     font-variant-numeric: tabular-nums;
-    color: var(--cui-text-secondary);
+    color: var(--cui-primary);
   }
   .lib-tb-count.is-warn {
-    border-color: color-mix(in srgb, var(--cui-gold) 45%, transparent);
-    background: color-mix(in srgb, var(--cui-gold) 16%, var(--cui-surface-1));
-    color: var(--cui-gold);
+    color: var(--cui-warning);
   }
   .view-cluster {
-    margin-inline-start: auto;
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 0.4rem;
-    min-width: 0;
     max-width: 100%;
   }
   .toolbar-filter-select {
-    min-height: 36px;
-    max-width: 175px;
-    padding: 0 0.65rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-input-bg);
+    min-width: 0;
+    max-width: 11rem;
+    text-overflow: ellipsis;
     color: var(--cui-text-primary);
-    font-family: var(--cui-font-mono);
-    font-size: 0.72rem;
-    font-weight: 700;
-    cursor: pointer;
-    transition:
-      border-color var(--cui-duration-fast) var(--cui-ease-standard),
-      color var(--cui-duration-fast) var(--cui-ease-standard);
+    padding-inline: var(--cui-space-xs);
+    border-color: var(--cui-glass-border);
+    background: var(--cui-surface-2);
   }
-  .toolbar-filter-select.is-filtered {
-    border-color: color-mix(in srgb, var(--cui-primary) 50%, var(--cui-glass-border));
-    color: var(--cui-primary);
-    background: color-mix(in srgb, var(--cui-primary) 10%, var(--cui-input-bg));
-  }
-  .toolbar-filter-select:focus-visible {
-    outline: 2px solid var(--cui-primary);
-    outline-offset: 2px;
+  .toolbar-filter-select option {
+    color: var(--cui-text-primary);
+    background: var(--cui-surface-2);
   }
   .view-switch {
-    display: inline-flex;
-    padding: 2px;
-    gap: 2px;
-    border-radius: var(--cui-radius-control, 8px);
-    background: var(--cui-input-bg);
-    border: 1px solid var(--cui-glass-border);
-    flex-shrink: 0;
+    flex: none;
+    gap: 0;
+    border-radius: var(--cui-radius-sm);
+    background: var(--cui-surface-2);
   }
-  .view-btn {
-    display: inline-grid;
-    place-items: center;
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    border: 0;
-    border-radius: var(--cui-radius-sm, 6px);
-    background: transparent;
-    color: var(--cui-text-tertiary);
-    cursor: pointer;
-  }
-  .view-btn:focus-visible {
-    outline: 2px solid var(--cui-primary);
-    outline-offset: 2px;
-  }
-  .view-btn.active {
-    background: color-mix(in srgb, var(--cui-primary) 16%, var(--cui-surface-2));
+  .view-btn.active,
+  .lib-tb-btn.is-active,
+  .toolbar-filter-select.is-filtered {
+    border-color: var(--cui-glass-border-active);
+    background: var(--cui-surface-selected);
     color: var(--cui-primary);
   }
-  .view-btn:hover:not(.active) {
-    color: var(--cui-text-primary);
-  }
-  .view-btn .material-icons {
-    font-size: 18px;
-  }
-  .collection-mode-bar {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--cui-space-md);
-    padding: var(--cui-space-md) var(--cui-space-lg);
-  }
-  .collection-mode-copy {
-    min-width: 0;
-  }
-  .collection-bar-right {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--cui-space-xs);
-  }
-  .collection-mode-bar h3 {
+  .collection-mode-copy h2 {
     margin: 0;
-    font-family: var(--cui-font-heading);
-    font-size: var(--cui-text-base);
-    font-weight: 800;
-    color: var(--cui-text-primary);
+    font: 600 var(--cui-text-base) var(--cui-font-heading);
   }
-  .collection-mode-bar p {
-    margin: 0.2rem 0 0;
-    color: var(--cui-text-secondary);
+  .collection-mode-copy p {
+    margin: var(--cui-space-xxs) 0 0;
     font-size: var(--cui-text-xs);
+    color: var(--cui-text-secondary);
   }
-  @media (max-width: 1020px) {
-    .view-cluster {
-      margin-inline-start: 0;
-      width: 100%;
+  @media (hover: hover) {
+    .lib-tb-btn:not(.is-primary):hover,
+    .view-btn:not(.active):hover {
+      color: var(--cui-text-primary);
+      background: var(--cui-surface-hover);
+    }
+    .lib-tb-btn.is-primary:hover {
+      background: color-mix(in srgb, var(--cui-primary) 75%, var(--cui-text-primary));
+    }
+  }
+  @media (pointer: coarse), (max-width: 768px) {
+    .lib-tb-btn,
+    .view-btn,
+    .toolbar-filter-select {
+      min-height: var(--cui-touch-min);
+    }
+    .view-btn {
+      min-width: var(--cui-touch-min);
     }
   }
   @media (max-width: 768px) {
     .library-control-shell {
-      position: relative;
-      background: var(--cui-glass-heavy);
-      padding: 0.5rem 0.75rem 0.6rem;
-      border-bottom: 1px solid var(--cui-glass-border);
-      gap: var(--cui-space-xs);
+      padding-inline: var(--cui-space-sm);
     }
-    .library-toolbar {
-      gap: 6px;
-      padding: 0;
+    .view-cluster {
+      width: 100%;
+    }
+    .toolbar-filter-select {
+      flex: 1 1 0;
+      max-width: none;
     }
     .ops-cluster {
       width: 100%;
-      flex-wrap: nowrap;
-      overflow-x: auto;
-      scrollbar-width: none;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
     }
-    .ops-cluster > :global(*) {
-      flex-shrink: 0;
+    .ops-cluster .lib-tb-btn {
+      gap: var(--cui-space-xxs);
+      padding-inline: var(--cui-space-xxs);
+      flex-wrap: wrap;
+      background: var(--cui-surface-2);
     }
-    @supports not (scrollbar-width: none) {
-      .ops-cluster::-webkit-scrollbar {
-        display: none;
-      }
+    .ops-cluster .lib-tb-btn.is-primary {
+      background: var(--cui-primary);
     }
-    .lib-tb-btn {
-      min-height: 36px;
-    }
-    .toolbar-filter-select {
-      flex: 1 1 120px;
-      max-width: none;
-    }
-    .collection-mode-bar {
-      flex-direction: column;
-      align-items: flex-start;
-      padding: var(--cui-space-sm) var(--cui-space-md);
+    .ops-cluster .lib-tb-btn.is-active {
+      background: var(--cui-surface-selected);
     }
   }
-  @media (prefers-reduced-motion: reduce) {
-    .lib-tb-btn,
+  @media (max-width: 520px) {
+    .ops-cluster {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .ops-cluster .lib-tb-btn.is-primary {
+      grid-column: 1 / -1;
+    }
+    .ops-cluster .lib-tb-btn span:first-of-type {
+      min-width: 0;
+      flex: 0 1 auto;
+    }
+  }
+  @media (max-width: 380px) {
+    .view-cluster {
+      flex-wrap: wrap;
+    }
     .toolbar-filter-select {
-      transition: none;
+      flex-basis: 40%;
+    }
+    .view-switch {
+      margin-inline-start: auto;
     }
   }
 </style>

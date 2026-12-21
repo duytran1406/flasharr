@@ -1108,6 +1108,7 @@ export function groupSearchRowsToLegacyResponse(
   rows: SearchRowDto[],
   sourceLabels?: Record<string, string>,
   metadata: SmartSearchSeasonLike[] = [],
+  mediaType?: 'movie' | 'tv',
 ): {
   seasons: SmartSearchSeasonLike[];
   groups: Array<{ files: RawSearchResult[] }>;
@@ -1116,6 +1117,18 @@ export function groupSearchRowsToLegacyResponse(
 } {
   const files = rows.map((row) => adaptSearchRowToRaw(row, sourceLabels));
   const sources: Record<string, number> = {};
+  if (mediaType === 'movie') {
+    for (const file of files) {
+      const src = resultSource(file);
+      sources[src] = (sources[src] ?? 0) + 1;
+    }
+    return {
+      seasons: [],
+      groups: files.length ? [{ files }] : [],
+      total_found: files.length,
+      sources,
+    };
+  }
   const seasons = new Map<number, SmartSearchSeasonLike>();
   for (const known of metadata)
     seasons.set(known.season, {

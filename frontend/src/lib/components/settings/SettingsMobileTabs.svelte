@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ShellIcon from '$lib/components/layout/ShellIcon.svelte';
   import { tick } from 'svelte';
   import { SETTINGS_TABS, nextSettingsTab, type SettingsTabId } from './settingsTabs';
 
@@ -77,7 +78,7 @@
       onclick={() => onSelect?.(tab.id)}
       onkeydown={(event) => handleKeydown(event, tab.id)}
     >
-      <span class="material-icons" aria-hidden="true">{tab.icon}</span>
+      <ShellIcon name={tab.icon} size={16} />
       <span>{tab.label}</span>
     </button>
   {/each}
@@ -98,8 +99,7 @@
       overflow-x: auto;
       scrollbar-width: none;
       scroll-padding-inline: 24px;
-      background: var(--cui-input-bg);
-      border: 1px solid var(--cui-glass-border);
+      background: var(--cui-surface-2);
       border-radius: var(--cui-radius-control, 8px);
       padding: 4px;
       flex-shrink: 0;
@@ -139,7 +139,7 @@
     .mobile-tab {
       display: flex;
       min-width: max-content;
-      min-height: 36px;
+      min-height: var(--cui-touch-min);
       align-items: center;
       justify-content: center;
       gap: 0.35rem;
@@ -147,34 +147,22 @@
       background: transparent;
       border: 1px solid transparent;
       border-radius: var(--cui-radius-sm, 6px);
-      color: var(--cui-text-tertiary);
-      font-size: 0.7rem;
-      font-weight: 800;
-      font-family: var(--cui-font-mono);
-      letter-spacing: 0.07em;
-      text-transform: uppercase;
+      color: var(--cui-text-secondary);
+      font: 600 var(--cui-text-sm)/1.25 var(--cui-font-body);
       cursor: pointer;
       transition:
         color var(--cui-duration-fast) var(--cui-ease-standard),
         background var(--cui-duration-fast) var(--cui-ease-standard),
         border-color var(--cui-duration-fast) var(--cui-ease-standard);
     }
-    .mobile-tab .material-icons {
-      font-size: 0.96rem;
-    }
-    .mobile-tab:hover:not(.active) {
-      color: var(--cui-text-secondary);
-    }
     .mobile-tab.active {
       background: color-mix(in srgb, var(--cui-primary) 16%, var(--cui-surface-2));
       border-color: color-mix(in srgb, var(--cui-primary) 42%, transparent);
-      box-shadow: 0 0 12px color-mix(in srgb, var(--cui-primary) 18%, transparent);
       color: var(--cui-primary);
-      text-shadow: 0 0 8px color-mix(in srgb, var(--cui-primary) 50%, transparent);
     }
     .mobile-tab:focus-visible {
       outline: 2px solid var(--cui-primary);
-      outline-offset: 2px;
+      outline-offset: -2px;
     }
   }
 

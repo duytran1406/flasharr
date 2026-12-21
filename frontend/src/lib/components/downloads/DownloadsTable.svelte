@@ -1,5 +1,24 @@
 <!-- Lucian UX/UI Prompt #083 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#083 -->
 <script lang="ts">
+  import {
+    ArrowUpDown,
+    Check,
+    ChevronDown,
+    ChevronLeft,
+    ChevronRight,
+    ChevronUp,
+    ChevronsLeft,
+    ChevronsRight,
+    CircleAlert,
+    Film,
+    FolderArchive,
+    Inbox,
+    Library,
+    Square,
+    SquareCheck,
+    SquareMinus,
+    Tv,
+  } from 'lucide-svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { Badge } from '@media-set/core-ui';
   import {
@@ -171,11 +190,11 @@
   );
   let pageCheckState = $derived(selectionState(pageTaskIds));
 
-  function kindBadgeMeta(kind?: BatchHierarchyKind): { icon: string; label: string } {
-    if (kind === 'series') return { icon: 'tv', label: 'SERIES' };
-    if (kind === 'collection') return { icon: 'collections_bookmark', label: 'COLLECTION' };
-    if (kind === 'movie') return { icon: 'movie', label: 'MOVIE' };
-    return { icon: 'folder_zip', label: 'BATCH' };
+  function kindBadgeMeta(kind?: BatchHierarchyKind) {
+    if (kind === 'series') return { icon: Tv, label: 'SERIES' };
+    if (kind === 'collection') return { icon: Library, label: 'COLLECTION' };
+    if (kind === 'movie') return { icon: Film, label: 'MOVIE' };
+    return { icon: FolderArchive, label: 'BATCH' };
   }
 
   /** CSS modifier for the source label (`source-label--fshare|torrent|torbox`). */
@@ -224,11 +243,6 @@
     formatPaginationRange(currentPage, effectivePageSize, effectiveTotalItems),
   );
   let paginationItems = $derived(buildPaginationItems(currentPage, totalPages));
-
-  function getSortIcon(column: SortColumn): string {
-    if (activeSortBy !== column) return 'sort';
-    return activeSortDir === 'asc' ? 'expand_less' : 'expand_more';
-  }
 
   function getAriaSort(column: SortColumn): 'ascending' | 'descending' | 'none' {
     if (activeSortBy !== column) return 'none';
@@ -303,6 +317,28 @@
   }
 </script>
 
+{#snippet sortIcon(column: SortColumn)}
+  <span class="sort-icon" class:active={activeSortBy === column}>
+    {#if activeSortBy !== column}<ArrowUpDown
+        size={14}
+        aria-hidden="true"
+      />{:else if activeSortDir === 'asc'}<ChevronUp
+        size={16}
+        aria-hidden="true"
+      />{:else}<ChevronDown size={16} aria-hidden="true" />{/if}
+  </span>
+{/snippet}
+
+{#snippet checkIcon(selection: 'all' | 'some' | 'none')}
+  {#if selection === 'all'}<SquareCheck
+      size={16}
+      aria-hidden="true"
+    />{:else if selection === 'some'}<SquareMinus size={16} aria-hidden="true" />{:else}<Square
+      size={16}
+      aria-hidden="true"
+    />{/if}
+{/snippet}
+
 <div class="table-wrapper">
   <table
     class="data-table"
@@ -337,24 +373,14 @@
                   onToggleTaskSelect(pageTaskIds);
                 }}
               >
-                <span class="material-icons" aria-hidden="true">
-                  {pageCheckState === 'all'
-                    ? 'check_box'
-                    : pageCheckState === 'some'
-                      ? 'indeterminate_check_box'
-                      : 'check_box_outline_blank'}
-                </span>
+                {@render checkIcon(pageCheckState)}
               </button>
             {/if}
             <button
               type="button"
               class="sort-button th-media-sort"
               onclick={() => onSort('filename')}
-              ><span class="th-label">Media / File</span><span
-                class="material-icons sort-icon"
-                class:active={activeSortBy === 'filename'}
-                aria-hidden="true">{getSortIcon('filename')}</span
-              ></button
+              ><span class="th-label">Media / File</span>{@render sortIcon('filename')}</button
             >
           </div>
         </th>
@@ -381,10 +407,8 @@
                 <span class="filter-label">Source</span>
                 <span class="status-badge-v2">{sourceOptionLabel(sourceFilter)}</span>
                 <span class="dropdown-count">({sourceCount(sourceFilter)})</span>
-                <span
-                  class="material-icons dropdown-arrow"
-                  class:open={isSourceDropdownOpen}
-                  aria-hidden="true">expand_more</span
+                <span class="dropdown-arrow" class:open={isSourceDropdownOpen}
+                  ><ChevronDown size={14} aria-hidden="true" /></span
                 >
               </button>
               {#if isSourceDropdownOpen}
@@ -405,9 +429,8 @@
                       }}
                       ><span class="status-badge-v2">{sourceOptionLabel(source)}</span><span
                         class="count">({sourceCount(source)})</span
-                      >{#if sourceFilter === source}<span
-                          class="material-icons check-icon"
-                          aria-hidden="true">check</span
+                      >{#if sourceFilter === source}<span class="check-icon"
+                          ><Check size={16} aria-hidden="true" /></span
                         >{/if}</button
                     >
                   {/each}
@@ -423,12 +446,7 @@
               onclick={(e) => {
                 e.stopPropagation();
                 onSort('source');
-              }}
-              ><span
-                class="material-icons sort-icon"
-                class:active={activeSortBy === 'source'}
-                aria-hidden="true">{getSortIcon('source')}</span
-              ></button
+              }}>{@render sortIcon('source')}</button
             >
           </div>
         </th>
@@ -457,10 +475,8 @@
                   >{statusFilter === 'ALL' ? 'All' : statusFilter}</span
                 >
                 <span class="dropdown-count">({statusCount(statusFilter)})</span>
-                <span
-                  class="material-icons dropdown-arrow"
-                  class:open={isStatusDropdownOpen}
-                  aria-hidden="true">expand_more</span
+                <span class="dropdown-arrow" class:open={isStatusDropdownOpen}
+                  ><ChevronDown size={14} aria-hidden="true" /></span
                 >
               </button>
               {#if isStatusDropdownOpen}
@@ -485,9 +501,8 @@
                         >{status === 'ALL' ? 'All' : status}</span
                       >
                       <span class="count">({statusCount(status)})</span>
-                      {#if statusFilter === status}<span
-                          class="material-icons check-icon"
-                          aria-hidden="true">check</span
+                      {#if statusFilter === status}<span class="check-icon"
+                          ><Check size={16} aria-hidden="true" /></span
                         >{/if}
                     </button>
                   {/each}
@@ -503,58 +518,33 @@
               onclick={(e) => {
                 e.stopPropagation();
                 onSort('status');
-              }}
-              ><span
-                class="material-icons sort-icon"
-                class:active={activeSortBy === 'status'}
-                aria-hidden="true">{getSortIcon('status')}</span
-              ></button
+              }}>{@render sortIcon('status')}</button
             >
           </div>
         </th>
         <th style="width:7.5%;" aria-sort={getAriaSort('size')}
           ><button type="button" class="sort-button" onclick={() => onSort('size')}
-            ><span class="th-label">Size</span><span
-              class="material-icons sort-icon"
-              class:active={activeSortBy === 'size'}
-              aria-hidden="true">{getSortIcon('size')}</span
-            ></button
+            ><span class="th-label">Size</span>{@render sortIcon('size')}</button
           ></th
         >
         <th style="width:9.5%;" aria-sort={getAriaSort('progress')}
           ><button type="button" class="sort-button" onclick={() => onSort('progress')}
-            ><span class="th-label">Progress</span><span
-              class="material-icons sort-icon"
-              class:active={activeSortBy === 'progress'}
-              aria-hidden="true">{getSortIcon('progress')}</span
-            ></button
+            ><span class="th-label">Progress</span>{@render sortIcon('progress')}</button
           ></th
         >
         <th style="width:7.5%;" aria-sort={getAriaSort('speed')}
           ><button type="button" class="sort-button" onclick={() => onSort('speed')}
-            ><span class="th-label">Speed</span><span
-              class="material-icons sort-icon"
-              class:active={activeSortBy === 'speed'}
-              aria-hidden="true">{getSortIcon('speed')}</span
-            ></button
+            ><span class="th-label">Speed</span>{@render sortIcon('speed')}</button
           ></th
         >
         <th style="width:5.5%;" aria-sort={getAriaSort('eta')}
           ><button type="button" class="sort-button" onclick={() => onSort('eta')}
-            ><span class="th-label">ETA</span><span
-              class="material-icons sort-icon"
-              class:active={activeSortBy === 'eta'}
-              aria-hidden="true">{getSortIcon('eta')}</span
-            ></button
+            ><span class="th-label">ETA</span>{@render sortIcon('eta')}</button
           ></th
         >
         <th style="width:12.0%;" aria-sort={getAriaSort('added')}
           ><button type="button" class="sort-button" onclick={() => onSort('added')}
-            ><span class="th-label">Added</span><span
-              class="material-icons sort-icon"
-              class:active={activeSortBy === 'added'}
-              aria-hidden="true">{getSortIcon('added')}</span
-            ></button
+            ><span class="th-label">Added</span>{@render sortIcon('added')}</button
           ></th
         >
       </tr>
@@ -578,7 +568,7 @@
         <tr
           ><td colspan="8" class="table-empty-cell"
             ><div class="empty-state-inline" role="alert" aria-live="polite">
-              <span class="material-icons" aria-hidden="true">error_outline</span>
+              <CircleAlert size={16} aria-hidden="true" />
               <span>{error}</span>
             </div></td
           ></tr
@@ -587,7 +577,7 @@
         <tr
           ><td colspan="8" class="table-empty-cell"
             ><div class="empty-state-inline" role="status" aria-live="polite">
-              <span class="material-icons" aria-hidden="true">inbox</span>
+              <Inbox size={16} aria-hidden="true" />
               <span
                 >{#if statusFilter !== 'ALL'}
                   No {statusFilter.toLowerCase()} downloads.
@@ -662,20 +652,17 @@
                         onToggleTaskSelect(groupTaskIds);
                       }}
                     >
-                      <span class="material-icons" aria-hidden="true">
-                        {groupCheck === 'all'
-                          ? 'check_box'
-                          : groupCheck === 'some'
-                            ? 'indeterminate_check_box'
-                            : 'check_box_outline_blank'}
-                      </span>
+                      {@render checkIcon(groupCheck)}
                     </button>
                   {/if}
-                  <span class="expand-icon material-icons" aria-hidden="true"
-                    >{expanded ? 'expand_more' : 'chevron_right'}</span
+                  <span class="expand-icon"
+                    >{#if expanded}<ChevronDown size={16} aria-hidden="true" />{:else}<ChevronRight
+                        size={16}
+                        aria-hidden="true"
+                      />{/if}</span
                   >
                   <span class="kind-pill kind-pill--{group.hierarchyKind || 'general'}">
-                    <span class="material-icons" aria-hidden="true">{kindMeta.icon}</span>
+                    <kindMeta.icon size={14} aria-hidden="true" />
                     <span>{kindMeta.label}</span>
                   </span>
                   <div class="batch-title-stack">
@@ -783,18 +770,15 @@
                               onToggleTaskSelect(seasonTaskIds);
                             }}
                           >
-                            <span class="material-icons" aria-hidden="true">
-                              {seasonCheck === 'all'
-                                ? 'check_box'
-                                : seasonCheck === 'some'
-                                  ? 'indeterminate_check_box'
-                                  : 'check_box_outline_blank'}
-                            </span>
+                            {@render checkIcon(seasonCheck)}
                           </button>
                         {/if}
                         <span class="tree-elbow" aria-hidden="true"></span>
-                        <span class="material-icons season-chevron" aria-hidden="true"
-                          >{seasonExpanded ? 'expand_more' : 'chevron_right'}</span
+                        <span class="season-chevron"
+                          >{#if seasonExpanded}<ChevronDown
+                              size={16}
+                              aria-hidden="true"
+                            />{:else}<ChevronRight size={16} aria-hidden="true" />{/if}</span
                         >
                         <strong class="season-label">{season.label}</strong>
                         <span class="season-ep-count">
@@ -910,7 +894,6 @@
 <div class="pagination-footer-v2">
   <div class="paginator-meta">
     <div class="page-range-badge" role="status" aria-live="polite">
-      <span class="range-dot" class:empty={effectiveTotalItems === 0} aria-hidden="true"></span>
       <span class="page-info-v2">{paginationRangeText}</span>
     </div>
     {#if onPageSizeChange}
@@ -941,8 +924,7 @@
       aria-label="First page"
       title="First page"
       disabled={currentPage <= 1}
-      onclick={() => onPage(1)}
-      ><span class="material-icons" aria-hidden="true">first_page</span></button
+      onclick={() => onPage(1)}><ChevronsLeft size={16} aria-hidden="true" /></button
     >
     <button
       type="button"
@@ -950,8 +932,7 @@
       aria-label="Previous page"
       title="Previous page"
       disabled={currentPage <= 1}
-      onclick={() => onPage(currentPage - 1)}
-      ><span class="material-icons" aria-hidden="true">chevron_left</span></button
+      onclick={() => onPage(currentPage - 1)}><ChevronLeft size={16} aria-hidden="true" /></button
     >
     <div class="page-numbers">
       {#each paginationItems as item, idx (typeof item === 'number' ? `page-${item}` : `ellipsis-${idx}`)}
@@ -977,8 +958,7 @@
       aria-label="Next page"
       title="Next page"
       disabled={currentPage >= totalPages}
-      onclick={() => onPage(currentPage + 1)}
-      ><span class="material-icons" aria-hidden="true">chevron_right</span></button
+      onclick={() => onPage(currentPage + 1)}><ChevronRight size={16} aria-hidden="true" /></button
     >
     <button
       type="button"
@@ -986,8 +966,7 @@
       aria-label="Last page"
       title="Last page"
       disabled={currentPage >= totalPages}
-      onclick={() => onPage(totalPages)}
-      ><span class="material-icons" aria-hidden="true">last_page</span></button
+      onclick={() => onPage(totalPages)}><ChevronsRight size={16} aria-hidden="true" /></button
     >
   </nav>
 </div>
@@ -1029,20 +1008,14 @@
   .data-table thead {
     position: sticky;
     top: 0;
-    background: var(--cui-glass-heavy);
+    background: var(--cui-surface-3);
     z-index: 10;
-    -webkit-backdrop-filter: blur(12px);
-    backdrop-filter: blur(12px);
   }
   .data-table th {
     padding: 0.75rem 1rem;
     text-align: left;
-    font-family: var(--cui-font-mono);
-    font-size: 0.68rem;
-    font-weight: 800;
+    font: 600 var(--cui-text-xs)/1.4 var(--cui-font-body);
     color: var(--cui-text-secondary);
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
     border-bottom: 1px solid var(--cui-glass-border);
     -webkit-user-select: none;
     user-select: none;
@@ -1081,13 +1054,10 @@
     align-items: center;
     gap: 6px;
   }
-  .th-label {
-    font-weight: 900;
-    letter-spacing: 0.1em;
-  }
+
   .sort-icon {
-    font-size: 14px !important;
-    opacity: 0.4;
+    display: inline-flex;
+    opacity: 0.8;
     transition:
       opacity var(--cui-duration-fast) var(--cui-ease-standard),
       color var(--cui-duration-fast) var(--cui-ease-standard);
@@ -1145,7 +1115,9 @@
     outline-offset: 1px;
   }
   .status-dropdown-trigger {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    text-align: start;
     align-items: center;
     gap: 0.25rem;
     padding: 0.3rem 0.42rem;
@@ -1154,7 +1126,7 @@
     border-radius: 8px;
     color: var(--cui-text-secondary);
     font-family: var(--cui-font-mono);
-    font-size: 0.65rem;
+    font-size: var(--cui-text-xs);
     font-variant-numeric: tabular-nums;
     cursor: pointer;
     transition:
@@ -1174,8 +1146,7 @@
     background: var(--cui-glass-heavy);
   }
   .filter-label {
-    font-weight: 800;
-    letter-spacing: 0.08em;
+    font-weight: 600;
     color: var(--cui-text-secondary);
     white-space: nowrap;
   }
@@ -1188,28 +1159,35 @@
     background: var(--cui-surface-hover);
     color: var(--cui-text-primary);
     font-family: var(--cui-font-mono);
-    font-size: 0.52rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     letter-spacing: 0.06em;
     text-transform: uppercase;
     white-space: nowrap;
   }
   .status-dropdown-trigger .status-badge-v2 {
-    flex-shrink: 0;
-    font-size: 0.5rem;
-    padding: 2px 5px;
-    max-width: 72px;
+    display: block;
+    grid-area: 2 / 1;
+    width: fit-content;
+    max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
+    padding: 0;
+    border: none;
+    background: transparent;
+    letter-spacing: normal;
+    text-transform: none;
+    font-weight: 600;
   }
   .dropdown-count {
-    font-size: 0.6rem;
+    justify-self: end;
+    font-size: var(--cui-text-xs);
     font-variant-numeric: tabular-nums;
-    color: var(--cui-text-tertiary);
+    color: var(--cui-text-secondary);
     font-weight: 600;
   }
   .dropdown-arrow {
-    font-size: 14px !important;
+    display: inline-flex;
     color: var(--cui-text-tertiary);
     transition: transform var(--cui-duration-fast) var(--cui-ease-standard);
     margin-left: auto;
@@ -1262,24 +1240,24 @@
     background: var(--cui-surface-selected);
   }
   .status-option .status-badge-v2 {
-    font-size: 0.5rem;
+    font-size: var(--cui-text-xs);
     padding: 2px 5px;
   }
   .status-option .count {
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: 0.6rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
     font-weight: 500;
   }
   .check-icon {
-    font-size: 14px !important;
+    display: inline-flex;
     color: var(--cui-primary);
     margin-left: auto;
   }
   .data-table td {
     padding: 0.48rem 1rem;
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
     border-bottom: 1px solid var(--cui-glass-border);
     vertical-align: middle;
@@ -1306,8 +1284,8 @@
     gap: 0.5rem;
   }
   .expand-icon {
-    font-size: 1.2rem;
-    color: var(--cui-text-tertiary);
+    display: inline-flex;
+    color: var(--cui-text-secondary);
     transition:
       transform var(--cui-duration-fast) var(--cui-ease-standard),
       color var(--cui-duration-fast) var(--cui-ease-standard);
@@ -1316,6 +1294,7 @@
     color: var(--cui-primary);
   }
   .batch-name {
+    font-size: var(--cui-text-sm);
     font-weight: 600;
     color: var(--cui-text-primary);
   }
@@ -1323,14 +1302,14 @@
     color: var(--cui-text-tertiary);
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     font-weight: 500;
   }
   .row-subline {
     margin-top: 4px;
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: 0.62rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
     line-height: 1.35;
   }
@@ -1349,8 +1328,8 @@
   }
   .tree-check {
     flex-shrink: 0;
-    width: 22px;
-    height: 22px;
+    width: 28px;
+    height: 28px;
     padding: 0;
     border: 0;
     background: transparent;
@@ -1369,9 +1348,7 @@
     opacity: 0.35;
     cursor: not-allowed;
   }
-  .tree-check .material-icons {
-    font-size: 16px;
-  }
+
   .batch-title-cluster {
     display: flex;
     align-items: center;
@@ -1399,16 +1376,14 @@
     padding: 2px 6px;
     border-radius: 4px;
     font-family: var(--cui-font-mono);
-    font-size: 0.52rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
-    letter-spacing: 0.07em;
+    letter-spacing: normal;
     border: 1px solid var(--cui-glass-border);
     background: var(--cui-surface-2);
     color: var(--cui-text-secondary);
   }
-  .kind-pill .material-icons {
-    font-size: 11px;
-  }
+
   .kind-pill--series {
     color: var(--cui-primary);
     border-color: color-mix(in srgb, var(--cui-primary) 32%, var(--cui-glass-border));
@@ -1455,13 +1430,13 @@
     width: 100%;
   }
   .season-chevron {
-    font-size: 16px;
+    display: inline-flex;
     color: var(--cui-primary);
     flex-shrink: 0;
   }
   .season-label {
     font-family: var(--cui-font-mono);
-    font-size: 0.68rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     text-transform: uppercase;
     letter-spacing: 0.08em;
@@ -1471,7 +1446,7 @@
   .season-ep-count {
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: 0.62rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
     white-space: nowrap;
   }
@@ -1611,7 +1586,7 @@
     gap: 2px;
   }
   .progress-text-v2 {
-    font-size: 0.65rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
@@ -1619,7 +1594,7 @@
   }
   .error-preview {
     margin-top: 4px;
-    font-size: 0.6rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-danger);
     max-width: 200px;
     overflow: hidden;
@@ -1630,13 +1605,13 @@
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
     color: var(--cui-text-secondary);
-    font-size: 0.7rem;
+    font-size: var(--cui-text-xs);
     white-space: nowrap;
   }
   .speed-cell {
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: 0.7rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     color: var(--cui-primary);
     white-space: nowrap;
@@ -1645,7 +1620,7 @@
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
     color: var(--cui-text-secondary);
-    font-size: 0.7rem;
+    font-size: var(--cui-text-xs);
     white-space: nowrap;
   }
   .date-cell {
@@ -1653,7 +1628,7 @@
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
     color: var(--cui-text-tertiary);
-    font-size: 0.64rem;
+    font-size: var(--cui-text-xs);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1664,13 +1639,14 @@
     color: var(--cui-text-tertiary);
   }
   .empty-state-inline {
+    overflow-wrap: anywhere;
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 0.5rem;
     padding: 3rem 1rem;
-    color: var(--cui-text-tertiary);
-    font-size: 0.8rem;
+    color: var(--cui-text-secondary);
+    font-size: var(--cui-text-sm);
     text-wrap: pretty;
   }
   @supports (width: 100cqi) {
@@ -1681,8 +1657,7 @@
       box-sizing: border-box;
     }
   }
-  .empty-state-inline .material-icons {
-    font-size: 18px;
+  .empty-state-inline :global(svg) {
     color: var(--cui-primary);
     opacity: 0.7;
   }
@@ -1721,18 +1696,14 @@
     flex-shrink: 0;
     position: relative;
     z-index: 12;
-    padding: 0.6rem 1.25rem;
+    padding: var(--cui-space-xs) var(--cui-space-md);
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
     gap: 0.65rem 1.25rem;
     border-top: 1px solid var(--cui-glass-border);
-    background: linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--cui-surface-2) 85%, transparent),
-      var(--cui-surface-1)
-    );
+    background: var(--cui-surface-1);
   }
   .paginator-meta {
     display: flex;
@@ -1741,33 +1712,10 @@
     gap: 0.65rem 1rem;
     min-width: 0;
   }
-  .page-range-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-    height: 36px;
-    padding: 0 0.75rem;
-    background: var(--cui-input-bg);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-control, 8px);
-  }
-  .range-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--cui-primary);
-    box-shadow: 0 0 8px color-mix(in srgb, var(--cui-primary) 65%, transparent);
-    flex-shrink: 0;
-  }
-  .range-dot.empty {
-    background: var(--cui-text-tertiary);
-    box-shadow: none;
-    opacity: 0.5;
-  }
   .page-info-v2 {
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: 0.7rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
     letter-spacing: 0.04em;
     font-weight: 700;
@@ -1779,12 +1727,8 @@
     gap: 0.5rem;
   }
   .page-size-label {
-    font-family: var(--cui-font-mono);
-    font-size: 0.64rem;
-    font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--cui-text-tertiary);
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-secondary);
     white-space: nowrap;
   }
   .page-size-pills {
@@ -1807,7 +1751,7 @@
     color: var(--cui-text-tertiary);
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: 0.68rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     cursor: pointer;
     transition:
@@ -1824,7 +1768,6 @@
     background: color-mix(in srgb, var(--cui-primary) 16%, var(--cui-surface-2));
     color: var(--cui-primary);
     border-color: color-mix(in srgb, var(--cui-primary) 44%, transparent);
-    box-shadow: 0 0 12px color-mix(in srgb, var(--cui-primary) 22%, transparent);
   }
   .page-controls {
     display: inline-flex;
@@ -1851,7 +1794,7 @@
     color: var(--cui-text-secondary);
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     cursor: pointer;
     display: inline-flex;
@@ -1872,18 +1815,24 @@
     background: color-mix(in srgb, var(--cui-primary) 16%, var(--cui-surface-2));
     color: var(--cui-primary);
     border-color: color-mix(in srgb, var(--cui-primary) 48%, transparent);
-    box-shadow:
-      0 0 14px color-mix(in srgb, var(--cui-primary) 26%, transparent),
-      inset 0 0 0 1px color-mix(in srgb, var(--cui-primary) 16%, transparent);
+
     font-weight: 800;
   }
   .page-btn:disabled {
-    opacity: 0.32;
-    color: var(--cui-text-disabled);
+    color: var(--cui-text-tertiary);
     cursor: not-allowed;
   }
-  .page-nav-btn .material-icons {
-    font-size: 16px;
+
+  @media (pointer: coarse) {
+    .page-size-pills {
+      height: auto;
+    }
+    .page-btn,
+    .page-size-pill,
+    .tree-check {
+      min-width: var(--cui-touch-min);
+      min-height: var(--cui-touch-min);
+    }
   }
   .page-ellipsis {
     min-width: 26px;
@@ -1892,7 +1841,7 @@
     align-items: center;
     justify-content: center;
     font-family: var(--cui-font-mono);
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
     -webkit-user-select: none;
     user-select: none;

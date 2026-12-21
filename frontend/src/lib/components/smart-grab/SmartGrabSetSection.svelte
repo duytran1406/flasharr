@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ChevronDown, ChevronUp, Layers, Server, Video } from 'lucide-svelte';
   import { Badge, type BadgeVariant } from '@media-set/core-ui';
   import SmartGrabSetCard from './SmartGrabSetCard.svelte';
   import type { SmartGrabSet } from './smartGrabUtils';
@@ -39,7 +40,11 @@
 <div class="grab-section" class:expanded>
   <button class="section-header" type="button" aria-expanded={expanded} onclick={onToggle}>
     <div class="section-left">
-      <span class="material-icons section-icon">{icon}</span>
+      <span class="section-icon" aria-hidden="true"
+        >{#if icon === 'high_quality'}<Video size={18} />{:else if icon === 'group_work'}<Layers
+            size={18}
+          />{:else}<Server size={18} />{/if}</span
+      >
       <span class="section-title">{title}</span>
       {#if badgeText}
         <Badge text={badgeText} variant={badgeVariant} size="xs" />
@@ -47,7 +52,9 @@
     </div>
     <div class="section-right">
       <span class="section-meta">{meta}</span>
-      <span class="material-icons chevron">{expanded ? 'expand_less' : 'expand_more'}</span>
+      <span class="chevron" aria-hidden="true"
+        >{#if expanded}<ChevronUp size={18} />{:else}<ChevronDown size={18} />{/if}</span
+      >
     </div>
   </button>
   {#if expanded}
@@ -77,25 +84,17 @@
 
 <style>
   .grab-section {
-    background: var(--cui-glass);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-md);
-    margin-bottom: 12px;
-    overflow: hidden;
-    transition:
-      border-color var(--cui-duration-fast) var(--cui-ease-standard),
-      background var(--cui-duration-fast) var(--cui-ease-standard);
+    border-bottom: 1px solid var(--cui-glass-border);
   }
-
-  .grab-section.expanded {
-    border-color: var(--cui-glass-border-active);
-    background: var(--cui-surface-2);
+  .grab-section.expanded .section-header {
+    background: var(--cui-surface-selected);
   }
-
   .section-header {
     width: 100%;
     min-height: var(--cui-touch-min);
-    padding: 16px 20px;
+    padding: var(--cui-space-sm);
+    gap: var(--cui-space-xs);
+    flex-wrap: wrap;
     background: transparent;
     border: none;
     display: flex;
@@ -119,16 +118,17 @@
   .section-right {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--cui-space-xs);
+    flex-wrap: wrap;
   }
 
   .section-icon {
-    font-size: 20px;
+    display: flex;
     color: var(--cui-text-secondary);
   }
 
   .section-title {
-    font-family: var(--cui-font-mono);
+    font-family: var(--cui-font-body);
     font-size: 12px;
     font-weight: 800;
     letter-spacing: 0.08em;
@@ -143,11 +143,8 @@
   }
 
   .chevron {
+    display: flex;
     color: var(--cui-text-tertiary);
-  }
-
-  .section-content {
-    padding: 0 16px 16px;
   }
 
   .section-empty {

@@ -3,6 +3,7 @@
 </script>
 
 <script lang="ts">
+  import { ChevronDown, ChevronUp, Download, Info, TriangleAlert } from 'lucide-svelte';
   import { Button } from '@media-set/core-ui';
   import {
     classifyDeliveryTier,
@@ -55,11 +56,7 @@
   });
 </script>
 
-<div
-  class="release-row"
-  class:is-recommended={verdictSummary?.kind === 'recommended'}
-  class:is-rejected={isRejected}
->
+<div class="release-row">
   <div class="release-header">
     <div class="release-title-block">
       <div class="release-heading">
@@ -82,26 +79,23 @@
     <div class="actions">
       <Button
         size="sm"
-        icon="info_outline"
         variant="ghost"
         aria-label={`Details for ${file.name ?? 'release'}`}
-        onclick={() => onDetails?.(file)}>Details</Button
+        onclick={() => onDetails?.(file)}><Info size={16} aria-hidden="true" /> Details</Button
       >
       {#if canDownload}
         {#if isRejected}
           <Button
             size="sm"
             variant="ghost"
-            accent="var(--cui-gold)"
-            icon="warning_amber"
+            class="force-grab"
             title="Overrides profile rejection and downloads this release anyway"
-            onclick={(event: MouseEvent) => onDownload?.(file, event)}>Force Grab</Button
+            onclick={(event: MouseEvent) => onDownload?.(file, event)}
+            ><TriangleAlert size={16} aria-hidden="true" /> Force Grab</Button
           >
         {:else}
-          <Button
-            size="sm"
-            icon="download"
-            onclick={(event: MouseEvent) => onDownload?.(file, event)}>Grab</Button
+          <Button size="sm" onclick={(event: MouseEvent) => onDownload?.(file, event)}
+            ><Download size={16} aria-hidden="true" /> Grab</Button
           >
         {/if}
       {/if}
@@ -153,13 +147,14 @@
           type="button"
           class="why-btn"
           aria-expanded={breakdownOpen}
-          aria-controls={panelId}
+          aria-controls={breakdownOpen ? panelId : undefined}
           onclick={() => (breakdownOpen = !breakdownOpen)}
         >
           <span>{breakdownOpen ? 'Hide Why' : 'Why?'}</span>
-          <span class="material-icons" aria-hidden="true">
-            {breakdownOpen ? 'expand_less' : 'expand_more'}
-          </span>
+          {#if breakdownOpen}<ChevronUp size={16} aria-hidden="true" />{:else}<ChevronDown
+              size={16}
+              aria-hidden="true"
+            />{/if}
         </button>
       {/if}
     {/if}
@@ -241,418 +236,184 @@
 
 <style>
   .release-row {
-    display: flex;
-    flex-direction: column;
-    gap: 0.55rem;
-    padding: 0.85rem 1rem;
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-control-lg, 10px);
-    background: var(--cui-input-bg);
-    transition:
-      border-color var(--cui-duration-fast) var(--cui-ease-standard),
-      background var(--cui-duration-fast) var(--cui-ease-standard);
-  }
-
-  .release-row.is-recommended {
-    border-color: color-mix(in srgb, var(--cui-secondary) 38%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-secondary) 5%, var(--cui-input-bg));
-  }
-
-  .release-row.is-rejected {
-    border-color: color-mix(in srgb, var(--cui-danger) 30%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-danger) 4%, var(--cui-input-bg));
-  }
-
-  @media (hover: hover) {
-    .release-row:hover {
-      border-color: color-mix(in srgb, var(--cui-primary) 34%, var(--cui-glass-border));
-    }
-    .release-row.is-recommended:hover {
-      border-color: color-mix(in srgb, var(--cui-secondary) 55%, var(--cui-glass-border));
-    }
-    .release-row.is-rejected:hover {
-      border-color: color-mix(in srgb, var(--cui-danger) 45%, var(--cui-glass-border));
-    }
-  }
-
-  .release-header {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: var(--cui-space-md);
-  }
-
-  .release-title-block {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-  }
-
-  .release-heading {
-    display: flex;
-    gap: var(--cui-space-xs);
-    min-width: 0;
-    align-items: baseline;
-  }
-
-  .rank {
-    color: var(--cui-primary);
-    font: 800 var(--cui-text-sm) var(--cui-font-mono);
+    container: release / inline-size;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    padding: var(--cui-space-sm) 0;
+    border-bottom: 1px solid var(--cui-glass-border);
+    color: var(--cui-text-secondary);
+    font-size: var(--cui-text-xs);
+    line-height: 1.45;
+    overflow-wrap: anywhere;
     font-variant-numeric: tabular-nums;
-    flex-shrink: 0;
   }
-
-  .filename {
+  .release-header,
+  .release-heading,
+  .actions,
+  .verdict-strip,
+  .signal-grid,
+  .signal,
+  .breakdown-meta,
+  .point-item {
+    display: flex;
+    align-items: center;
+    gap: var(--cui-space-xs);
+  }
+  .release-header,
+  .point-item {
+    justify-content: space-between;
+  }
+  .release-title-block {
     min-width: 0;
+  }
+  .release-heading {
+    align-items: baseline;
     color: var(--cui-text-primary);
     font-size: var(--cui-text-sm);
-    font-weight: 700;
-    line-height: 1.35;
-    overflow-wrap: break-word;
+    font-weight: 600;
   }
-
-  .verdict-reason {
-    margin: 0;
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-secondary);
-    line-height: 1.38;
-  }
-
-  .verdict-reason.reason-rejected {
-    color: color-mix(in srgb, var(--cui-danger) 82%, var(--cui-text-primary));
-  }
-
-  .actions {
-    display: flex;
-    gap: var(--cui-space-xs);
-    align-items: center;
+  .rank {
+    color: var(--cui-primary);
+    font-family: var(--cui-font-mono);
     flex-shrink: 0;
   }
-
-  .verdict-strip {
-    display: flex;
+  .verdict-reason {
+    margin: 3px 0 0;
+  }
+  .actions :global(.force-grab) {
+    color: var(--cui-gold);
+  }
+  .actions {
+    flex-shrink: 0;
+  }
+  .verdict-strip,
+  .signal-grid,
+  .signal,
+  .breakdown-meta {
     flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
+    gap: 4px 12px;
   }
-
   .delivery-pill,
-  .verdict-pill,
-  .trait-chip {
-    display: inline-flex;
-    align-items: center;
-    padding: 2px 9px;
-    border-radius: var(--cui-radius-full);
-    font-family: var(--cui-font-mono);
-    font-size: 0.65rem;
-    font-weight: 800;
-    letter-spacing: 0.03em;
-    font-variant-numeric: tabular-nums;
+  .verdict-pill {
+    font-weight: 700;
   }
-
-  .delivery-pill.tone-gold {
-    background: color-mix(in srgb, var(--cui-gold) 15%, transparent);
-    border: 1px solid color-mix(in srgb, var(--cui-gold) 44%, transparent);
+  .tone-gold,
+  .tone-warn {
     color: var(--cui-gold);
   }
-
-  .delivery-pill.tone-mint {
-    background: color-mix(in srgb, var(--cui-secondary) 15%, transparent);
-    border: 1px solid color-mix(in srgb, var(--cui-secondary) 44%, transparent);
+  .tone-cyan,
+  .upgrade {
+    color: var(--cui-primary);
+  }
+  .tone-purple {
+    color: color-mix(in srgb, var(--cui-score-elite) 40%, var(--cui-text-primary));
+  }
+  .tone-mint,
+  .recommended,
+  .eligible,
+  .point-val {
     color: var(--cui-secondary);
   }
-
-  .delivery-pill.tone-cyan {
-    background: color-mix(in srgb, var(--cui-primary) 14%, transparent);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 42%, transparent);
-    color: var(--cui-primary);
+  .verdict-pill {
+    background: color-mix(in srgb, currentColor 9%, transparent);
+    border-radius: var(--cui-radius-sm);
+    padding: 3px 7px;
   }
-
-  .delivery-pill.tone-purple {
-    background: color-mix(in srgb, var(--cui-accent) 18%, var(--cui-surface-2));
-    border: 1px solid color-mix(in srgb, var(--cui-accent) 45%, var(--cui-glass-border));
-    color: color-mix(in srgb, var(--cui-accent) 35%, var(--cui-text-primary));
+  .rejected,
+  .reason-rejected,
+  .neg,
+  .is-neg .point-val,
+  .rejection-section .section-heading {
+    color: color-mix(in srgb, var(--cui-danger) 80%, var(--cui-text-primary));
   }
-
-  .delivery-pill.tone-warn {
-    background: color-mix(in srgb, var(--cui-gold) 12%, var(--cui-surface-2));
-    border: 1px solid color-mix(in srgb, var(--cui-gold) 38%, var(--cui-glass-border));
-    color: var(--cui-gold);
-  }
-
-  .verdict-pill.recommended {
-    background: color-mix(in srgb, var(--cui-secondary) 18%, transparent);
-    border: 1px solid color-mix(in srgb, var(--cui-secondary) 48%, transparent);
-    color: var(--cui-secondary);
-  }
-
-  .verdict-pill.upgrade {
-    background: color-mix(in srgb, var(--cui-primary) 16%, transparent);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 46%, transparent);
-    color: var(--cui-primary);
-  }
-
-  .verdict-pill.eligible {
-    background: color-mix(in srgb, var(--cui-primary) 10%, var(--cui-surface-2));
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 30%, var(--cui-glass-border));
-    color: var(--cui-text-primary);
-  }
-
-  .verdict-pill.rejected {
-    background: color-mix(in srgb, var(--cui-danger) 16%, transparent);
-    border: 1px solid color-mix(in srgb, var(--cui-danger) 45%, transparent);
-    color: var(--cui-danger);
-  }
-
-  .trait-chip {
-    background: color-mix(in srgb, var(--cui-primary) 10%, transparent);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 28%, transparent);
-    color: var(--cui-primary);
-  }
-
-  .trait-chip.neg {
-    background: color-mix(in srgb, var(--cui-danger) 12%, transparent);
-    border-color: color-mix(in srgb, var(--cui-danger) 36%, transparent);
-    color: var(--cui-danger);
-  }
-
   .why-btn {
     display: inline-flex;
     align-items: center;
-    gap: 2px;
-    padding: 2px 9px;
-    border-radius: var(--cui-radius-full);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-2);
-    color: var(--cui-text-secondary);
-    font-family: var(--cui-font-mono);
-    font-size: 0.65rem;
-    font-weight: 700;
+    justify-content: center;
+    gap: 4px;
+    min-height: 32px;
+    padding: 0 8px;
+    border-radius: var(--cui-radius-sm);
+    border: 0;
+    background: transparent;
+    color: var(--cui-primary);
+    font: inherit;
+    font-weight: 600;
     cursor: pointer;
-    transition:
-      color var(--cui-duration-fast) var(--cui-ease-standard),
-      border-color var(--cui-duration-fast) var(--cui-ease-standard),
-      background var(--cui-duration-fast) var(--cui-ease-standard);
   }
-
-  .why-btn .material-icons {
-    font-size: 13px;
-  }
-
   @media (hover: hover) {
     .why-btn:hover {
-      color: var(--cui-primary);
-      border-color: color-mix(in srgb, var(--cui-primary) 45%, var(--cui-glass-border));
       background: var(--cui-surface-hover);
     }
   }
-
   .why-btn:focus-visible {
     outline: 2px solid var(--cui-primary);
-    outline-offset: 2px;
   }
-
-  .signal-grid {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: var(--cui-space-xs);
-  }
-
   .signal {
-    min-width: 0;
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 4px 8px;
-    padding: 5px 10px;
-    border-radius: var(--cui-radius-control, 8px);
-    background: var(--cui-surface-hover);
-    border: 1px solid transparent;
+    gap: 0 5px;
   }
-
-  .signal span {
-    color: var(--cui-text-tertiary);
-    font-size: 0.68rem;
-    font-weight: 600;
-    flex-shrink: 0;
-  }
-
-  .signal strong {
+  .signal strong,
+  .meta-chip strong,
+  .section-heading,
+  .rejection-list {
     color: var(--cui-text-primary);
-    font-family: var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
-    font-size: var(--cui-text-xs);
-    overflow-wrap: break-word;
   }
-
   .breakdown-panel {
-    display: flex;
-    flex-direction: column;
+    display: grid;
     gap: var(--cui-space-sm);
-    padding: var(--cui-space-sm) var(--cui-space-md);
-    border-radius: var(--cui-radius-control, 8px);
-    background: var(--cui-surface-1);
-    border: 1px solid var(--cui-glass-border);
-  }
-
-  .breakdown-header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--cui-space-xs);
-  }
-
-  .breakdown-meta {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--cui-space-xs);
-  }
-
-  .meta-chip {
-    padding: 3px 8px;
-    border-radius: var(--cui-radius-control, 6px);
+    padding: var(--cui-space-sm);
     background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
-    font-family: var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
-    font-size: 0.68rem;
-    color: var(--cui-text-secondary);
   }
-
-  .meta-chip strong {
-    color: var(--cui-text-primary);
-  }
-
-  .delivery-hint {
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-tertiary);
-  }
-
   .full-release-name {
-    padding: 6px 10px;
-    border-radius: var(--cui-radius-control, 6px);
-    background: var(--cui-surface-0);
-    border: 1px solid var(--cui-glass-border);
     font-family: var(--cui-font-mono);
-    font-size: 0.7rem;
-    color: var(--cui-text-secondary);
-    overflow-wrap: anywhere;
     white-space: pre-wrap;
   }
-
-  .breakdown-section {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
   .section-heading {
-    font-family: var(--cui-font-mono);
-    font-size: 0.64rem;
-    font-weight: 800;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--cui-text-tertiary);
+    font-weight: 600;
   }
-
   .points-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-    gap: 6px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    gap: 0 var(--cui-space-lg);
   }
-
   .point-item {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--cui-space-sm);
-    padding: 6px 10px;
-    border-radius: var(--cui-radius-control, 6px);
-    background: color-mix(in srgb, var(--cui-secondary) 8%, var(--cui-surface-2));
-    border: 1px solid color-mix(in srgb, var(--cui-secondary) 26%, var(--cui-glass-border));
-    font-family: var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
-    font-size: 0.7rem;
+    padding-block: 4px;
+    border-bottom: 1px solid var(--cui-glass-border);
   }
-
-  .point-item.is-neg {
-    background: color-mix(in srgb, var(--cui-danger) 9%, var(--cui-surface-2));
-    border-color: color-mix(in srgb, var(--cui-danger) 30%, var(--cui-glass-border));
-  }
-
-  .point-label {
-    color: var(--cui-text-primary);
-    line-height: 1.35;
-    overflow-wrap: break-word;
-  }
-
   .point-val {
-    color: var(--cui-secondary);
     flex-shrink: 0;
   }
-
-  .point-item.is-neg .point-val {
-    color: var(--cui-danger);
-  }
-
-  .rejection-section {
-    padding: 8px 10px;
-    border-radius: var(--cui-radius-control, 6px);
-    background: color-mix(in srgb, var(--cui-danger) 8%, var(--cui-surface-2));
-    border: 1px solid color-mix(in srgb, var(--cui-danger) 28%, var(--cui-glass-border));
-  }
-
-  .rejection-section .section-heading {
-    color: var(--cui-danger);
-  }
-
   .rejection-list {
-    margin: 0;
-    padding-left: 1.1rem;
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-primary);
-    line-height: 1.45;
+    padding-inline-start: 1rem;
+    margin-block: 4px;
   }
-
   .override-note {
-    margin: 2px 0 0;
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-secondary);
+    margin: 0;
   }
-
   .override-note strong {
     color: var(--cui-gold);
   }
-
-  @media (max-width: 720px) {
+  @container release (width < 580px) {
     .release-header {
       flex-direction: column;
       align-items: stretch;
     }
-    .signal-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
     .actions {
-      justify-content: stretch;
+      flex-wrap: wrap;
     }
     .actions :global(button) {
-      flex: 1;
+      flex: 1 0 auto;
       min-height: var(--cui-touch-min);
     }
-    .why-btn {
-      min-height: 32px;
-      padding: 4px 10px;
+    .signal-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
-
-  @media (prefers-reduced-motion: reduce) {
-    .release-row,
+  @media (pointer: coarse), (max-width: 720px) {
     .why-btn {
-      transition: none;
+      min-height: var(--cui-touch-min);
     }
   }
 </style>

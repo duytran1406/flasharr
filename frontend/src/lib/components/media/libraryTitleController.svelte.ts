@@ -429,12 +429,12 @@ export class LibraryTitleController {
       toasts.success(
         next
           ? this.kind === 'series'
-            ? 'Auto-Grab on — new episodes and upgrades will download automatically'
-            : 'Auto-Grab on — Flasharr will grab and upgrade this movie automatically'
-          : 'Auto-Grab paused — existing files stay on disk',
+            ? 'Monitoring this series'
+            : 'Monitoring this movie'
+          : 'Monitoring off. Existing files stay on disk.',
       );
     } catch (err) {
-      toasts.error(`Unable to change Auto-Grab: ${errorText(err, 'request failed')}. Try again.`);
+      toasts.error(`Unable to change monitoring: ${errorText(err, 'request failed')}. Try again.`);
     } finally {
       this.togglingMonitor = false;
     }
@@ -634,7 +634,7 @@ export class LibraryTitleController {
     this.deletingFileId = fileId;
     try {
       await api.del<DeleteResultDto>(`/api/library/${this.kind}/files/${fileId}`);
-      toasts.success(`Deleted file for ${label}. Auto-Grab can download a new copy.`);
+      toasts.success(`Deleted file for ${label}. Search for a release to replace it.`);
       await this.reload();
       this.revision += 1;
       return true;
@@ -763,8 +763,8 @@ export class LibraryTitleController {
       this.persistedMonitor = persistedNext;
       toasts.success(
         monitored
-          ? `Auto-Grab on for every episode in Season ${season}`
-          : `Auto-Grab paused for Season ${season}`,
+          ? `Monitoring every episode in Season ${season}`
+          : `Monitoring off for Season ${season}`,
       );
     } catch (err) {
       toasts.error(`Unable to update Season ${season}: ${errorText(err, 'request failed')}.`);
@@ -780,7 +780,7 @@ export class LibraryTitleController {
     try {
       await this.putMonitor({ scope: 'episode', season, episode, monitored });
       this.monitorOverrides = { ...this.monitorOverrides, [key]: monitored };
-      toasts.success(monitored ? `Auto-Grab on for ${key}` : `Auto-Grab paused for ${key}`);
+      toasts.success(monitored ? `Monitoring ${key}` : `Monitoring off for ${key}`);
     } catch (err) {
       toasts.error(`Unable to update ${key}: ${errorText(err, 'request failed')}.`);
     } finally {
@@ -851,12 +851,10 @@ export class LibraryTitleController {
       }
       this.monitorOverrides = overrides;
       const copy: Record<MonitorPreset, string> = {
-        all: 'Auto-Grab on for every season and episode',
-        missing: 'Auto-Grab on for missing episodes only — files on disk will not be upgraded',
-        latest: latest
-          ? `Auto-Grab on for Season ${latest} only`
-          : 'Auto-Grab on for the latest season',
-        none: 'Auto-Grab paused for the whole series',
+        all: 'Monitoring every season and episode',
+        missing: 'Monitoring missing episodes only',
+        latest: latest ? `Monitoring Season ${latest} only` : 'Monitoring the latest season',
+        none: 'Monitoring off for the whole series',
       };
       toasts.success(copy[preset]);
     } catch (err) {

@@ -212,6 +212,7 @@ export function sourceSubline(source: string | null | undefined): string {
   if (s === 'torrent') return 'Torrent-backed queue item';
   if (s === 'debrid') return 'Debrid queue item';
   if (s === 'fshare') return 'Fshare queue item';
+  if (s === 'http') return 'Direct HTTP queue item';
   return 'Flasharr queue item';
 }
 
@@ -220,7 +221,7 @@ export function copySourceLabel(task: DownloadTask): string {
   const hash = task.info_hash || task.external_id;
   if (s === 'torrent') return 'Copy info hash';
   if (s === 'debrid') return hash ? 'Copy info hash' : 'Copy Debrid source';
-  if (s === 'fshare') return 'Copy source host';
+  if (s === 'fshare' || s === 'http') return 'Copy source host';
   return 'Copy source';
 }
 
@@ -255,7 +256,7 @@ export function matchesSourceFilter(
 ): boolean {
   if (filter === 'ALL') return true;
   const s = normalizeSource(source);
-  if (filter === 'direct') return s === 'fshare' || s === 'debrid';
+  if (filter === 'direct') return s === 'fshare' || s === 'debrid' || s === 'http';
   if (filter === 'torbox') return s === 'debrid';
   return s === normalizeSource(filter);
 }
@@ -513,7 +514,8 @@ export function filterBatchGroups(
         ) ||
         (group.subItems?.some(
           (sub) =>
-            sub.label.toLowerCase().includes(q) || (sub.sublabel?.toLowerCase().includes(q) ?? false),
+            sub.label.toLowerCase().includes(q) ||
+            (sub.sublabel?.toLowerCase().includes(q) ?? false),
         ) ??
           false) ||
         (group.seasons?.some(

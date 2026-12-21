@@ -1,4 +1,26 @@
 <script lang="ts">
+  import {
+    ChevronDown,
+    CircleAlert,
+    CirclePlus,
+    Clapperboard,
+    ClipboardPaste,
+    Cloud,
+    CloudCheck,
+    Download,
+    FileText,
+    FileUp,
+    Film,
+    Folder,
+    FolderOpen,
+    Globe,
+    Link,
+    Network,
+    Search,
+    Tv,
+    X,
+    Zap,
+  } from 'lucide-svelte';
   import { Button, Modal } from '@media-set/core-ui';
   import FshareManualAddModal from '$lib/components/fshare/FshareManualAddModal.svelte';
   import { downloadStore } from '$lib/stores/downloads.svelte';
@@ -25,12 +47,21 @@
 
   let { isOpen = $bindable(false), onClose }: Props = $props();
 
-  const MODES: { id: IntakeMode; label: string; shortLabel: string; icon: string }[] = [
-    { id: 'links', label: 'Links & Magnets', shortLabel: 'Links', icon: 'link' },
-    { id: 'torrents', label: '.torrent Files', shortLabel: '.torrent', icon: 'upload_file' },
-    { id: 'cloud', label: 'Fshare Folder / TorBox', shortLabel: 'Cloud', icon: 'cloud_queue' },
+  const MODES: { id: IntakeMode; label: string; shortLabel: string; icon: typeof Link }[] = [
+    { id: 'links', label: 'Links & Magnets', shortLabel: 'Links', icon: Link },
+    { id: 'torrents', label: '.torrent Files', shortLabel: '.torrent', icon: FileUp },
+    { id: 'cloud', label: 'Fshare Folder / TorBox', shortLabel: 'Cloud', icon: Cloud },
   ];
 
+  const chipIcons: Record<string, typeof Link> = {
+    hub: Network,
+    description: FileText,
+    bolt: Zap,
+    folder: Folder,
+    cloud_done: CloudCheck,
+    language: Globe,
+    error_outline: CircleAlert,
+  };
   const LINKS_PLACEHOLDER = [
     'magnet:?xt=urn:btih:...',
     'https://www.fshare.vn/file/...',
@@ -408,7 +439,7 @@
 >
   {#snippet header()}
     <div class="title-row">
-      <span class="material-icons title-icon" aria-hidden="true">add_circle</span>
+      <span class="title-icon"><CirclePlus size={18} aria-hidden="true" /></span>
       <div>
         <h2>Add Download</h2>
       </div>
@@ -420,7 +451,7 @@
       onclick={closeAll}
       disabled={submitting}
     >
-      <span class="material-icons" aria-hidden="true">close</span>
+      <X size={18} aria-hidden="true" />
     </button>
   {/snippet}
 
@@ -442,7 +473,7 @@
           onkeydown={(e) => handleTabKeydown(e, idx)}
           disabled={submitting}
         >
-          <span class="material-icons tab-icon" aria-hidden="true">{mode.icon}</span>
+          <mode.icon size={16} aria-hidden="true" />
           <span class="tab-label-full">{mode.label}</span>
           <span class="tab-label-short">{mode.shortLabel}</span>
         </button>
@@ -473,7 +504,7 @@
                 }}
                 disabled={submitting}
               >
-                <span class="material-icons" aria-hidden="true">clear</span>
+                <X size={16} aria-hidden="true" />
                 <span>Clear</span>
               </button>
             {/if}
@@ -483,7 +514,7 @@
               onclick={pasteFromClipboard}
               disabled={submitting}
             >
-              <span class="material-icons" aria-hidden="true">content_paste</span>
+              <ClipboardPaste size={16} aria-hidden="true" />
               <span>Paste</span>
             </button>
           </div>
@@ -507,8 +538,9 @@
           <div class="chips-bar" aria-live="polite">
             <span class="detected-prefix">Detected:</span>
             {#each previewChips as chip (chip.key)}
-              <span class="intake-chip" data-tone={chip.tone}>
-                <span class="material-icons chip-icon" aria-hidden="true">{chip.icon}</span>
+              {@const ChipIcon = chipIcons[chip.icon] ?? Link}
+              <span class="intake-chip" data-tone={chip.tone}
+                ><ChipIcon size={16} aria-hidden="true" />
                 <span>{chip.label}</span>
               </span>
             {/each}
@@ -525,7 +557,7 @@
         {#if singleFshareFolderUrl}
           <div class="folder-callout">
             <div class="folder-callout-text">
-              <span class="material-icons folder-icon" aria-hidden="true">folder_open</span>
+              <span class="folder-icon"><FolderOpen size={18} aria-hidden="true" /></span>
               <span>Fshare folder detected — queue directly or open Fshare folder options.</span>
             </div>
             <button
@@ -534,7 +566,7 @@
               onclick={() => pickLauncher('fshare')}
               disabled={submitting}
             >
-              <span class="material-icons" aria-hidden="true">travel_explore</span>
+              <Search size={16} aria-hidden="true" />
               <span>Browse Folder Files</span>
             </button>
           </div>
@@ -574,7 +606,7 @@
           ondrop={onDropzoneDrop}
         >
           <span class="dropzone-icon-ring">
-            <span class="material-icons dropzone-icon" aria-hidden="true">upload_file</span>
+            <span class="dropzone-icon"><FileUp size={18} aria-hidden="true" /></span>
           </span>
           <span class="dropzone-title">Drop .torrent files here or click to browse</span>
           <span class="dropzone-sub"
@@ -605,7 +637,7 @@
             <ul class="staged-list">
               {#each stagedFiles as file, idx (`${file.name}-${file.size}-${idx}`)}
                 <li class="staged-row">
-                  <span class="material-icons file-icon" aria-hidden="true">description</span>
+                  <span class="file-icon"><FileText size={18} aria-hidden="true" /></span>
                   <span class="file-name" title={file.name}>{file.name}</span>
                   <span class="file-size">{formatTorrentSize(file.size)}</span>
                   <button
@@ -615,7 +647,7 @@
                     onclick={() => removeStagedFile(idx)}
                     disabled={submitting}
                   >
-                    <span class="material-icons" aria-hidden="true">close</span>
+                    <X size={18} aria-hidden="true" />
                   </button>
                 </li>
               {/each}
@@ -672,12 +704,12 @@
           disabled={submitting}
         >
           <span class="metadata-toggle-left">
-            <span class="material-icons meta-icon" aria-hidden="true">movie_filter</span>
+            <span class="meta-icon"><Clapperboard size={18} aria-hidden="true" /></span>
             <span class="meta-heading">Library Metadata</span>
             <span class="meta-optional-tag">Optional</span>
           </span>
-          <span class="material-icons chevron" class:open={metaExpanded} aria-hidden="true"
-            >expand_more</span
+          <span class="chevron" class:open={metaExpanded}
+            ><ChevronDown size={16} aria-hidden="true" /></span
           >
         </button>
 
@@ -693,7 +725,7 @@
                 onclick={() => (metaMediaType = 'movie')}
                 disabled={submitting}
               >
-                <span class="material-icons" aria-hidden="true">movie</span>
+                <Film size={16} aria-hidden="true" />
                 <span>Movie</span>
               </button>
               <button
@@ -705,7 +737,7 @@
                 onclick={() => (metaMediaType = 'tv')}
                 disabled={submitting}
               >
-                <span class="material-icons" aria-hidden="true">tv</span>
+                <Tv size={16} aria-hidden="true" />
                 <span>TV Episode / Season</span>
               </button>
             </div>
@@ -769,7 +801,7 @@
 
     {#if error}
       <div class="error-message" role="alert">
-        <span class="material-icons error-icon" aria-hidden="true">error</span>
+        <span class="error-icon"><CircleAlert size={18} aria-hidden="true" /></span>
         <span>{error}</span>
       </div>
     {/if}
@@ -785,11 +817,10 @@
           variant="primary"
           size="md"
           type="button"
-          icon={submitting ? 'sync' : 'download'}
           loading={submitting}
           disabled={!canSubmit}
           onclick={submit}
-        >
+          ><Download size={16} aria-hidden="true" />
           {submitButtonLabel}
         </Button>
       </div>
@@ -813,13 +844,14 @@
   }
 
   h2 {
-    font-size: 1.05rem;
-    font-weight: 800;
+    font: 600 var(--cui-text-lg)/1.25 var(--cui-font-heading);
     color: var(--cui-text-primary);
     margin: 0;
   }
 
   .close-btn {
+    min-height: var(--cui-touch-min);
+    min-width: var(--cui-touch-min);
     background: transparent;
     border: none;
     color: var(--cui-text-tertiary);
@@ -861,7 +893,7 @@
     align-items: center;
     justify-content: center;
     gap: 0.4rem;
-    min-height: 38px;
+    min-height: var(--cui-touch-min);
     padding: 0.45rem 0.6rem;
     border: 1px solid transparent;
     border-radius: var(--cui-radius-md);
@@ -886,11 +918,6 @@
     background: color-mix(in srgb, var(--cui-primary) 14%, var(--cui-surface-2));
     border-color: color-mix(in srgb, var(--cui-primary) 42%, transparent);
     color: var(--cui-primary);
-    box-shadow: var(--cui-glow-primary);
-  }
-
-  .tab-icon {
-    font-size: 1.05rem;
   }
 
   .tab-label-short {
@@ -917,7 +944,7 @@
     gap: 0.5rem;
     flex-wrap: wrap;
     font-family: var(--cui-font-mono);
-    font-size: 0.7rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.07em;
@@ -925,7 +952,7 @@
   }
 
   .sub-hint {
-    font-size: 0.64rem;
+    font-size: var(--cui-text-xs);
     font-weight: 600;
     color: var(--cui-text-tertiary);
     text-transform: none;
@@ -939,6 +966,7 @@
   }
 
   .tool-pill {
+    min-height: var(--cui-touch-min);
     display: inline-flex;
     align-items: center;
     gap: 0.3rem;
@@ -948,16 +976,12 @@
     background: color-mix(in srgb, var(--cui-primary) 10%, transparent);
     color: var(--cui-primary);
     font-family: var(--cui-font-mono);
-    font-size: 0.7rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     cursor: pointer;
     transition:
       background var(--cui-duration-fast) var(--cui-ease-standard),
       border-color var(--cui-duration-fast) var(--cui-ease-standard);
-  }
-
-  .tool-pill .material-icons {
-    font-size: 0.95rem;
   }
 
   .tool-pill:hover:not(:disabled) {
@@ -1025,7 +1049,7 @@
 
   .detected-prefix {
     font-family: var(--cui-font-mono);
-    font-size: 0.66rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.06em;
@@ -1035,7 +1059,7 @@
 
   .format-tag {
     font-family: var(--cui-font-mono);
-    font-size: 0.65rem;
+    font-size: var(--cui-text-xs);
     font-weight: 600;
     padding: 0.18rem 0.5rem;
     border-radius: var(--cui-radius-full);
@@ -1051,7 +1075,7 @@
     padding: 0.22rem 0.55rem;
     border-radius: var(--cui-radius-full);
     font-family: var(--cui-font-mono);
-    font-size: 0.68rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     background: color-mix(in srgb, var(--cui-primary) 12%, transparent);
     border: 1px solid color-mix(in srgb, var(--cui-primary) 32%, transparent);
@@ -1080,10 +1104,6 @@
     background: color-mix(in srgb, var(--cui-danger) 14%, transparent);
     border-color: color-mix(in srgb, var(--cui-danger) 36%, transparent);
     color: var(--cui-danger);
-  }
-
-  .chip-icon {
-    font-size: 0.88rem;
   }
 
   .folder-callout {
@@ -1142,7 +1162,6 @@
   .torrent-dropzone.drag-over {
     border-color: var(--cui-primary);
     background: color-mix(in srgb, var(--cui-primary) 10%, var(--cui-input-bg));
-    box-shadow: var(--cui-glow-primary);
   }
 
   .dropzone-icon-ring {
@@ -1169,7 +1188,7 @@
 
   .dropzone-sub {
     font-family: var(--cui-font-mono);
-    font-size: 0.68rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
   }
 
@@ -1217,7 +1236,7 @@
 
   .file-size {
     font-family: var(--cui-font-mono);
-    font-size: 0.68rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
     flex-shrink: 0;
   }
@@ -1237,10 +1256,6 @@
   .remove-file-btn:hover:not(:disabled) {
     color: var(--cui-danger);
     background: color-mix(in srgb, var(--cui-danger) 12%, transparent);
-  }
-
-  .remove-file-btn .material-icons {
-    font-size: 1rem;
   }
 
   .cloud-intro {
@@ -1305,7 +1320,7 @@
 
   .meta-optional-tag {
     font-family: var(--cui-font-mono);
-    font-size: 0.62rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.06em;
@@ -1359,10 +1374,6 @@
     cursor: pointer;
   }
 
-  .kind-pill .material-icons {
-    font-size: 0.95rem;
-  }
-
   .kind-pill.active {
     background: color-mix(in srgb, var(--cui-primary) 14%, var(--cui-surface-2));
     border-color: color-mix(in srgb, var(--cui-primary) 38%, transparent);
@@ -1383,7 +1394,7 @@
 
   .meta-field span {
     font-family: var(--cui-font-mono);
-    font-size: 0.65rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.06em;
@@ -1417,7 +1428,15 @@
     width: 100%;
   }
 
-  @media (max-width: 540px) {
+  @media (max-width: 628px) {
+    .links-textarea,
+    .text-input {
+      font-size: var(--cui-text-base);
+    }
+    .mode-tab {
+      flex-wrap: wrap;
+      white-space: normal;
+    }
     .tab-label-full {
       display: none;
     }
@@ -1428,7 +1447,7 @@
 
     .mode-tab {
       padding: 0.45rem 0.35rem;
-      font-size: 0.74rem;
+      font-size: var(--cui-text-xs);
     }
 
     .meta-grid,

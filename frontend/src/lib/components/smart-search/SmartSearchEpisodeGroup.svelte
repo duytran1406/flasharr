@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ChevronDown, ChevronUp, Link2 } from 'lucide-svelte';
   import { Badge, Button } from '@media-set/core-ui';
   import { animeSlideDown } from '$lib/animations';
   import { getPosterUrl } from '$lib/services/tmdb';
@@ -124,8 +125,8 @@
         <p class="ep-overview">{ep.overview}</p>
       {/if}
     </div>
-    <span class="material-icons chevron" aria-hidden="true"
-      >{expanded ? 'expand_less' : 'expand_more'}</span
+    <span class="chevron" aria-hidden="true"
+      >{#if expanded}<ChevronUp size={18} />{:else}<ChevronDown size={18} />{/if}</span
     >
   </div>
   {#if expanded}
@@ -140,8 +141,8 @@
       {/each}
       {#if !isPacks}
         <div class="manual-url-action">
-          <Button size="sm" variant="ghost" icon="link" onclick={() => onManualAdd?.()}
-            >Add Fshare URL</Button
+          <Button size="sm" variant="ghost" onclick={() => onManualAdd?.()}
+            ><Link2 size={16} aria-hidden="true" /> Add Fshare URL</Button
           >
         </div>
       {/if}
@@ -239,7 +240,7 @@
   .ep-meta-row {
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
   }
 
@@ -255,19 +256,20 @@
   }
 
   .chevron {
+    display: flex;
     color: var(--cui-text-tertiary);
   }
 
   .release-list {
     display: flex;
     flex-direction: column;
-    gap: var(--cui-space-sm);
-    padding: var(--cui-space-sm) 0;
+    padding-bottom: var(--cui-space-xs);
     background: transparent;
     border-top: 1px solid var(--cui-glass-border);
   }
 
   .manual-url-action {
+    padding-top: var(--cui-space-xs);
     display: flex;
     justify-content: flex-end;
   }
@@ -284,7 +286,7 @@
       font-size: 0.8rem;
     }
     .episode-trigger {
-      gap: 0.75rem;
+      gap: var(--cui-space-xs);
     }
   }
 </style>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ArrowRight, ExternalLink, Eye, EyeOff, X } from 'lucide-svelte';
   /**
    * Compact Metadata Provider Status Tiles + API Key Modal (`MediaMetadataCard.svelte`).
    * Renders TMDB and TheTVDB as concise clickable tiles and moves detailed explanations
@@ -144,7 +145,10 @@
         <small class="masked-key mono">
           {row.maskedKey ? `Key: ${row.maskedKey}` : 'No API key saved'}
         </small>
-        <span class="edit-cta">{row.configured ? 'Edit Key →' : 'Add Key →'}</span>
+        <span class="edit-cta"
+          >{row.configured ? 'Edit Key' : 'Add Key'}
+          <ArrowRight size={16} aria-hidden="true" /></span
+        >
       </div>
     </button>
   {/each}
@@ -175,7 +179,7 @@
         disabled={savingProvider || testingProvider}
         onclick={closeProviderEditor}
       >
-        <span class="material-icons">close</span>
+        <X size={18} aria-hidden="true" />
       </button>
     </div>
   {/snippet}
@@ -211,7 +215,10 @@
         aria-label={showProviderKey ? 'Hide API key' : 'Reveal API key'}
         onclick={() => (showProviderKey = !showProviderKey)}
       >
-        <span class="material-icons">{showProviderKey ? 'visibility_off' : 'visibility'}</span>
+        {#if showProviderKey}<EyeOff size={16} aria-hidden="true" />{:else}<Eye
+            size={16}
+            aria-hidden="true"
+          />{/if}
       </button>
     </div>
 
@@ -219,7 +226,10 @@
       <p class="key-portal-hint">
         Need a key? Open
         <a href={providerMeta(editingProvider).url} target="_blank" rel="noreferrer external">
-          {providerMeta(editingProvider).name} API settings ↗
+          {providerMeta(editingProvider).name} API settings <ExternalLink
+            size={14}
+            aria-hidden="true"
+          />
         </a>
       </p>
     {/if}
@@ -271,6 +281,7 @@
   }
 
   .provider-tile {
+    border-radius: var(--cui-radius-card);
     display: flex;
     flex-direction: column;
     justify-content: space-between;
@@ -278,9 +289,8 @@
     gap: 0.65rem;
     min-height: 118px;
     padding: 0.85rem 1rem;
-    border-radius: var(--cui-radius-card, 12px);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 22%, var(--cui-glass-border));
-    background: var(--cui-glass);
+    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-surface-1);
     color: inherit;
     text-align: start;
     cursor: pointer;
@@ -294,9 +304,11 @@
     border-color: color-mix(in srgb, var(--cui-secondary) 28%, var(--cui-glass-border));
   }
 
-  .provider-tile:hover {
-    border-color: color-mix(in srgb, var(--cui-primary) 52%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-primary) 5%, var(--cui-glass));
+  @media (hover: hover) {
+    .provider-tile:hover {
+      border-color: color-mix(in srgb, var(--cui-primary) 52%, var(--cui-glass-border));
+      background: color-mix(in srgb, var(--cui-primary) 5%, var(--cui-surface-1));
+    }
   }
 
   .tile-top {
@@ -347,7 +359,7 @@
   }
 
   .role-sub {
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -365,15 +377,18 @@
 
   .masked-key {
     color: var(--cui-text-tertiary);
-    font-size: 0.68rem;
+    font-size: var(--cui-text-xs);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
   .edit-cta {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--cui-space-xxs);
     font-family: var(--cui-font-mono);
-    font-size: 0.66rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     color: var(--cui-primary);
     flex-shrink: 0;
@@ -420,7 +435,7 @@
     gap: var(--cui-space-xs);
     margin: 0;
     color: var(--cui-text-tertiary);
-    font: 800 0.64rem/1 var(--cui-font-mono);
+    font: 800 var(--cui-text-xs)/1 var(--cui-font-mono);
     letter-spacing: 0.08em;
   }
 
@@ -468,7 +483,7 @@
   .key-portal-hint {
     margin: 0;
     color: var(--cui-text-tertiary);
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
   }
 
   .key-portal-hint a {

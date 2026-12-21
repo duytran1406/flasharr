@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ArrowRight, FolderOpen, Zap } from 'lucide-svelte';
   export type DownloadIntake = 'fshare' | 'torbox';
 
   interface Props {
@@ -12,7 +13,7 @@
     title: string;
     badge: string;
     desc: string;
-    icon: string;
+    icon: typeof Zap;
     tone: 'fshare' | 'torbox';
   }[] = [
     {
@@ -20,7 +21,7 @@
       title: 'Fshare Folder / Direct',
       badge: 'VIP HOST',
       desc: 'Open dedicated Fshare folder & direct file intake with priority and filename controls.',
-      icon: 'folder_special',
+      icon: FolderOpen,
       tone: 'fshare',
     },
     {
@@ -28,7 +29,7 @@
       title: 'TorBox Cloud',
       badge: 'DEBRID',
       desc: 'Queue an existing TorBox cloud download reference ID or cached debrid link.',
-      icon: 'bolt',
+      icon: Zap,
       tone: 'torbox',
     },
   ];
@@ -44,7 +45,7 @@
     >
       <div class="card-top">
         <span class="icon-wrap">
-          <span class="material-icons icon" aria-hidden="true">{option.icon}</span>
+          <span class="icon"><option.icon size={20} aria-hidden="true" /></span>
         </span>
         <span class="badge">{option.badge}</span>
       </div>
@@ -52,7 +53,7 @@
       <span class="desc">{option.desc}</span>
       <span class="launch-row">
         <span>Open Intake</span>
-        <span class="material-icons arrow" aria-hidden="true">arrow_forward</span>
+        <span class="arrow"><ArrowRight size={18} aria-hidden="true" /></span>
       </span>
     </button>
   {/each}
@@ -78,23 +79,22 @@
     color: var(--cui-text-primary);
     cursor: pointer;
     transition:
-      transform var(--cui-duration-fast) var(--cui-ease-standard),
       background var(--cui-duration-fast) var(--cui-ease-standard),
       border-color var(--cui-duration-fast) var(--cui-ease-standard);
-    text-align: left;
+    text-align: start;
   }
 
-  .chooser-card:hover {
-    border-color: var(--cui-glass-border-active);
-    background: var(--cui-surface-focus);
-    transform: translateY(-1px);
-  }
+  @media (hover: hover) {
+    .chooser-card:hover {
+      border-color: var(--cui-glass-border-active);
+      background: var(--cui-surface-focus);
+    }
 
-  .chooser-card[data-tone='torbox']:hover {
-    border-color: color-mix(in srgb, var(--cui-secondary) 55%, transparent);
-    background: color-mix(in srgb, var(--cui-secondary) 7%, transparent);
+    .chooser-card[data-tone='torbox']:hover {
+      border-color: color-mix(in srgb, var(--cui-secondary) 55%, transparent);
+      background: color-mix(in srgb, var(--cui-secondary) 7%, transparent);
+    }
   }
-
   .chooser-card:focus-visible {
     border-color: var(--cui-glass-border-active);
     background: var(--cui-surface-focus);
@@ -136,7 +136,7 @@
 
   .badge {
     font-family: var(--cui-font-mono);
-    font-size: 0.62rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     letter-spacing: 0.08em;
     padding: 0.18rem 0.45rem;
@@ -171,7 +171,7 @@
     align-items: center;
     gap: 0.3rem;
     font-family: var(--cui-font-mono);
-    font-size: 0.68rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.06em;

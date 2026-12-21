@@ -1,4 +1,16 @@
 <script lang="ts">
+  import {
+    ArrowUpFromLine,
+    CircleAlert,
+    CircleCheck,
+    CloudDownload,
+    Film,
+    History,
+    Info,
+    RefreshCw,
+    TriangleAlert,
+    Tv,
+  } from 'lucide-svelte';
   /**
    * Compact Sonarr/Radarr Activity History Row (`HistoryRow.svelte`).
    * Keeps table rows tight (1-line truncated destination + human event badge)
@@ -27,6 +39,13 @@
   const isFailed = $derived(eventMeta.bucket === 'failed');
   const monogram = $derived(buildMediaMonogram(item.title));
   const traits = $derived(extractReleaseTraits(item.title).slice(0, 3));
+  const eventIcons: Record<string, typeof History> = {
+    error_outline: CircleAlert,
+    upgrade: ArrowUpFromLine,
+    check_circle: CircleCheck,
+    cloud_download: CloudDownload,
+  };
+  const EventIcon = $derived(eventIcons[eventMeta.icon] ?? History);
 </script>
 
 <tr class:row-failed={isFailed}>
@@ -56,14 +75,19 @@
 
   <td>
     <Badge variant={kindMeta.badgeVariant} size="xs">
-      <span class="material-icons badge-icon" aria-hidden="true">{kindMeta.icon}</span>
+      <span class="badge-icon"
+        >{#if kindMeta.icon === 'movie'}<Film size={16} aria-hidden="true" />{:else}<Tv
+            size={16}
+            aria-hidden="true"
+          />{/if}</span
+      >
       <span>{kindMeta.label}</span>
     </Badge>
   </td>
 
   <td>
     <Badge variant={eventMeta.variant} size="xs" title={eventMeta.explanation}>
-      <span class="material-icons badge-icon" aria-hidden="true">{eventMeta.icon}</span>
+      <span class="badge-icon"><EventIcon size={16} aria-hidden="true" /></span>
       <span>{eventMeta.label}</span>
     </Badge>
   </td>
@@ -94,17 +118,20 @@
           title="Inspect history event details"
           onclick={() => onInspect(item)}
         >
-          <span class="material-icons" aria-hidden="true">info_outline</span>
+          <Info size={16} aria-hidden="true" />
         </button>
       {/if}
       <Button
         variant={isFailed ? 'primary' : 'ghost'}
         size="sm"
-        icon={isFailed ? 'autorenew' : 'report_problem'}
         loading={resolving}
         onclick={() => onMarkFailed(item.id, item.library)}
         title="Blocklists this release and triggers an automated search for another copy"
       >
+        {#if isFailed}<RefreshCw size={16} aria-hidden="true" />{:else}<TriangleAlert
+            size={16}
+            aria-hidden="true"
+          />{/if}
         {resolving ? 'Blocking…' : 'Block & Search'}
       </Button>
     </div>
@@ -156,7 +183,7 @@
     border: 1px solid var(--cui-glass-border);
     background: color-mix(in srgb, var(--cui-primary) 12%, var(--cui-surface-2));
     font-family: var(--cui-font-mono);
-    font-size: 0.66rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     color: var(--cui-primary);
   }
@@ -200,11 +227,12 @@
     background: var(--cui-input-bg-heavy);
     border: 1px solid var(--cui-glass-border);
     font-family: var(--cui-font-mono);
-    font-size: 0.63rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
   }
 
   .badge-icon {
+    display: inline-flex;
     font-size: 0.85rem;
     margin-inline-end: 3px;
   }
@@ -261,7 +289,10 @@
     border-color: var(--cui-glass-border-active);
   }
 
-  .icon-btn .material-icons {
-    font-size: 1rem;
+  @media (pointer: coarse) {
+    .icon-btn {
+      min-width: var(--cui-touch-min);
+      min-height: var(--cui-touch-min);
+    }
   }
 </style>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ArrowRight, Bookmark, Captions, ExternalLink, Play, Star } from 'lucide-svelte';
   import { untrack } from 'svelte';
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
@@ -48,6 +49,7 @@
   });
 
   let movie = $state<TMDBMovieDetails | null>(null);
+  let ratingSource = $state('TMDB');
   let similar = $state<TMDBMovie[]>([]);
   let recommended = $state<TMDBMovie[]>([]);
   let loading = $state(true);
@@ -63,7 +65,7 @@
   });
 
   const movieBackdropSrc = $derived.by(() => {
-    const src = resolveMediaBackdropSrc(movie?.backdrop_path, 'original');
+    const src = resolveMediaBackdropSrc(movie?.backdrop_path, 'w1280');
     return src && src !== failedBackdropSrc ? src : null;
   });
 
@@ -175,6 +177,7 @@
       }
 
       movie = activeDetails;
+      ratingSource = activeDetails?.vote_average ? 'TMDB' : 'Library';
       similar = activeRelated.slice(0, 4);
       const simIds = new Set(similar.map((s) => s.id));
       recommended = activeRelated.filter((r: TMDBMovie) => !simIds.has(r.id)).slice(0, 4);
@@ -297,8 +300,8 @@
   const effectiveFilePath = $derived(
     (managedMovie
       ? (movieArrController.primaryFile?.relative_path ??
-          movieArrController.primaryFile?.absolute_path ??
-          movieArrController.titlePath)
+        movieArrController.primaryFile?.absolute_path ??
+        movieArrController.titlePath)
       : null) ??
       libraryMovie?.path ??
       null,
@@ -365,11 +368,6 @@
     subtitleModalOpen = true;
   }
 
-  function openFilesManager(mode: FilesModalMode = 'files') {
-    filesModalMode = mode;
-    filesModalOpen = true;
-  }
-
   let releaseInfo = $derived.by(() => {
     if (!movie?.release_dates) return null;
     const us = movie.release_dates.results.find((r) => r.iso_3166_1 === 'US');
@@ -390,20 +388,6 @@
   });
 
   let tags = $derived(movie?.keywords?.keywords || []);
-
-  function formatScore(score: number) {
-    return Math.round(score * 10);
-  }
-
-  function handleCollectionClick() {
-    if (movie?.belongs_to_collection) {
-      goto(resolve('/collection/[id]', { id: String(movie.belongs_to_collection.id) }));
-    }
-  }
-
-  function goBack() {
-    window.history.back();
-  }
 </script>
 
 <svelte:head>
@@ -412,11 +396,6 @@
 
 <div class="media-detail-view" data-view="movie">
   <div class="detail-container">
-    <button class="detail-back" type="button" onclick={goBack}>
-      <span class="material-icons" aria-hidden="true">arrow_back</span>
-      Back
-    </button>
-
     {#if !loading && loadError && !movie}
       <div class="detail-error-wrap">
         <ErrorState
@@ -427,7 +406,115 @@
         />
       </div>
     {:else}
-      <!-- Radarr v5 Full-Width Top Operational Bar -->
+      <!-- Hero Section First -->
+      <div
+        class="detail-hero"
+        class:skeleton-bg={loading}
+        style="background-image: url(/images/placeholder-banner.png)"
+      >
+        {#if movieBackdropSrc}
+          <div
+            class="backdrop-real"
+            class:loaded={backdropLoaded}
+            style={`background-image: url(${movieBackdropSrc})`}
+          ></div>
+          <img
+            src={movieBackdropSrc}
+            alt=""
+            class="hidden-loader"
+            decoding="async"
+            onload={() => (backdropLoaded = true)}
+            onerror={() => {
+              failedBackdropSrc = movieBackdropSrc;
+              backdropLoaded = false;
+            }}
+          />
+        {/if}
+        <div class="hero-overlay"></div>
+        <div class="hero-content">
+          <div class="poster-container" class:skeleton={loading}>
+            {#if moviePosterSrc}
+              <img
+                src={moviePosterSrc}
+                alt={movie?.title || 'Movie Poster'}
+                class="detail-poster"
+                class:loaded={posterLoaded}
+                decoding="async"
+                onload={() => (posterLoaded = true)}
+                onerror={() => {
+                  failedPosterSrc = moviePosterSrc;
+                  posterLoaded = false;
+                }}
+              />
+            {/if}
+          </div>
+          <div class="hero-info">
+            {#if loading}
+              <div class="skeleton skeleton-tagline"></div>
+              <div class="skeleton skeleton-title"></div>
+              <div class="skeleton skeleton-meta"></div>
+            {:else}
+              <div class="hero-title-row">
+                {#if inLibrary && managedMovie}
+                  <button
+                    type="button"
+                    class="hero-bookmark-btn"
+                    class:is-on={movieArrController.monitored}
+                    aria-pressed={movieArrController.monitored}
+                    aria-label={movieArrController.monitored
+                      ? `Unmonitor ${movie?.title ?? 'movie'}`
+                      : `Monitor ${movie?.title ?? 'movie'}`}
+                    title={movieArrController.monitored
+                      ? 'Stop monitoring this title'
+                      : 'Monitor this title'}
+                    disabled={movieArrController.togglingMonitor}
+                    onclick={() => movieArrController.toggleMonitored()}
+                  >
+                    <Bookmark
+                      size={20}
+                      fill={movieArrController.monitored ? 'currentColor' : 'none'}
+                      aria-hidden="true"
+                    />
+                  </button>
+                {/if}
+                <h1 class="detail-title">{movie?.title || libraryMovie?.title || 'Movie'}</h1>
+              </div>
+              {#if movie?.tagline}
+                <p class="detail-tagline">{movie.tagline}</p>
+              {/if}
+              <div class="detail-meta">
+                {#if movie}
+                  {#if getYear(movie.release_date)}
+                    <span class="meta-year">{getYear(movie.release_date)}</span>
+                  {/if}
+                  {#if movie.vote_average > 0}
+                    {#if getYear(movie.release_date)}<span class="meta-divider">•</span>{/if}
+                    <span class="meta-rating">
+                      <Star size={16} aria-hidden="true" />
+                      {movie.vote_average.toFixed(1)}
+                    </span>
+                  {/if}
+                  {#if movie.runtime > 0}
+                    <span class="meta-divider">•</span>
+                    <span class="meta-runtime">{formatRuntime(movie.runtime)}</span>
+                  {/if}
+                  {#if movie.genres.filter((g) => g.name).length > 0}
+                    <span class="meta-divider">•</span>
+                    <span class="meta-genres">
+                      {movie.genres
+                        .filter((g) => g.name)
+                        .slice(0, 3)
+                        .map((g) => g.name)
+                        .join(' / ')}
+                    </span>
+                  {/if}
+                {/if}
+              </div>
+            {/if}
+          </div>
+        </div>
+      </div>
+
       <div class="top-deck-wrap">
         <TitleManagementDeck
           controller={movieArrController}
@@ -449,466 +536,314 @@
         />
       </div>
 
-      <!-- Hero Section -->
-      <div
-        class="detail-hero"
-        class:skeleton-bg={loading}
-        style="background-image: url(/images/placeholder-banner.png)"
-      >
-      {#if movieBackdropSrc}
-        <div
-          class="backdrop-real"
-          class:loaded={backdropLoaded}
-          style={`background-image: url(${movieBackdropSrc})`}
-        ></div>
-        <img
-          src={movieBackdropSrc}
-          alt=""
-          class="hidden-loader"
-          onload={() => (backdropLoaded = true)}
-          onerror={() => {
-            failedBackdropSrc = movieBackdropSrc;
-            backdropLoaded = false;
-          }}
-        />
-      {/if}
-      <div class="hero-overlay"></div>
-      <div class="hero-content">
-        <div class="poster-container glass-panel" class:skeleton={loading}>
-          {#if moviePosterSrc}
-            <img
-              src={moviePosterSrc}
-              alt={movie?.title || 'Movie Poster'}
-              class="detail-poster"
-              class:loaded={posterLoaded}
-              onload={() => (posterLoaded = true)}
-              onerror={() => {
-                failedPosterSrc = moviePosterSrc;
-                posterLoaded = false;
-              }}
-            />
-          {/if}
-        </div>
-        <div class="hero-info">
-          {#if loading}
-            <div class="skeleton skeleton-tagline"></div>
-            <div class="skeleton skeleton-title"></div>
-            <div class="skeleton skeleton-meta"></div>
-          {:else}
-            <div class="hero-title-row">
-              {#if inLibrary && managedMovie}
-                <button
-                  type="button"
-                  class="hero-bookmark-btn"
-                  class:is-on={movieArrController.monitored}
-                  aria-pressed={movieArrController.monitored}
-                  aria-label={movieArrController.monitored
-                    ? `Unmonitor ${movie?.title ?? 'movie'}`
-                    : `Monitor ${movie?.title ?? 'movie'}`}
-                  title={movieArrController.monitored
-                    ? 'Monitored (Auto-Grab On) — click to pause'
-                    : 'Unmonitored (Paused) — click to monitor'}
-                  disabled={movieArrController.togglingMonitor}
-                  onclick={() => movieArrController.toggleMonitored()}
-                >
-                  <span class="material-icons" aria-hidden="true">
-                    {movieArrController.monitored ? 'bookmark' : 'bookmark_border'}
-                  </span>
-                </button>
-              {/if}
-              <h1 class="detail-title">{movie?.title || libraryMovie?.title || 'Movie'}</h1>
-            </div>
-            {#if movie?.tagline}
-              <p class="detail-tagline">{movie.tagline}</p>
-            {/if}
-            <div class="detail-meta">
-              {#if movie}
-                {#if getYear(movie.release_date)}
-                  <span class="meta-year">{getYear(movie.release_date)}</span>
-                {/if}
-                {#if movie.vote_average > 0}
-                  {#if getYear(movie.release_date)}<span class="meta-divider">•</span>{/if}
-                  <span class="meta-rating">
-                    <span class="material-icons">star</span>
-                    {movie.vote_average.toFixed(1)}
-                  </span>
-                {/if}
-                {#if movie.runtime > 0}
-                  <span class="meta-divider">•</span>
-                  <span class="meta-runtime">{formatRuntime(movie.runtime)}</span>
-                {/if}
-                {#if movie.genres.filter((g) => g.name).length > 0}
-                  <span class="meta-divider">•</span>
-                  <span class="meta-genres">
-                    {movie.genres
-                      .filter((g) => g.name)
-                      .slice(0, 3)
-                      .map((g) => g.name)
-                      .join(' / ')}
-                  </span>
-                {/if}
-              {/if}
-            </div>
-          {/if}
-        </div>
-      </div>
-    </div>
-
-    <!-- Content Grid -->
-    <div class="detail-grid">
-      <!-- Main Content: Concise File Strip + Movie Info -->
-      <div class="main-content">
-        {#if !loading && (inLibrary || effectiveFileId !== null)}
-          <section class="subtitles-telemetry-strip" aria-label="Movie files and streams summary">
-            <div class="strip-halftone" aria-hidden="true"></div>
-            <div class="strip-info">
-              <div class="strip-title-line">
-                <span class="strip-heading">Files</span>
-                <Badge variant={effectiveHasFile ? 'success' : 'warning'} size="xs">
-                  {effectiveHasFile ? 'Acquired' : 'Missing'}
-                </Badge>
-                {#if effectiveQualityName}
-                  <Badge variant="quality" size="xs">{effectiveQualityName}</Badge>
-                {/if}
-                {#if managedMovie && effectiveHasFile}
-                  <Badge variant={movieArrController.cutoffMet ? 'success' : 'primary'} size="xs">
-                    {movieArrController.cutoffMet ? 'Cutoff Met' : 'Upgrade Wanted'}
+      <!-- Content Grid -->
+      <div class="detail-grid">
+        <!-- Main Content: Structured Media, Collection & Overview Cards -->
+        <div class="main-content">
+          {#if !loading && (inLibrary || effectiveFileId !== null)}
+            <section class="media-file-card" aria-label="Movie files and streams summary">
+              <div class="card-head">
+                <div class="strip-title-line">
+                  <span class="card-head-title">Media File &amp; Streams</span>
+                  <Badge variant={effectiveHasFile ? 'success' : 'warning'} size="xs">
+                    {effectiveHasFile ? 'On Disk' : 'Missing'}
                   </Badge>
-                {/if}
-                {#if effectiveSizeOnDisk && effectiveSizeOnDisk > 0}
-                  <span class="strip-size">{formatDiskSize(effectiveSizeOnDisk)}</span>
-                {/if}
+                  {#if effectiveQualityName}
+                    <Badge variant="quality" size="xs">{effectiveQualityName}</Badge>
+                  {/if}
+                  {#if managedMovie && effectiveHasFile}
+                    <Badge variant={movieArrController.cutoffMet ? 'success' : 'primary'} size="xs">
+                      {movieArrController.cutoffMet ? 'Cutoff Met' : 'Upgrade Wanted'}
+                    </Badge>
+                  {/if}
+                  {#if effectiveSizeOnDisk && effectiveSizeOnDisk > 0}
+                    <span class="strip-size">{formatDiskSize(effectiveSizeOnDisk)}</span>
+                  {/if}
+                </div>
+                <Button size="sm" variant="ghost" onclick={openSubtitlesModal}>
+                  <Captions size={16} aria-hidden="true" /> Subtitles
+                </Button>
               </div>
               {#if effectiveFilePath}
-                <span class="strip-path" title={effectiveFilePath}>{effectiveFilePath}</span>
+                <div class="strip-path" title={effectiveFilePath}>{effectiveFilePath}</div>
               {:else}
-                <span class="strip-path">
+                <div class="strip-path">
                   {effectiveHasFile
                     ? 'Media file tracked in Embedded Library'
-                    : 'No video file on disk yet · run Interactive Search or Manual Import'}
-                </span>
-              {/if}
-            </div>
-
-            <div class="strip-controls">
-              <MediaTracksBadges
-                fileId={effectiveFileId}
-                hasFile={effectiveHasFile}
-                onOpenModal={openSubtitlesModal}
-              />
-              <Button
-                size="sm"
-                variant="ghost"
-                icon="manage_search"
-                onclick={() => handleSmartSearch()}
-              >
-                Interactive Search
-              </Button>
-              {#if inLibrary}
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  icon="folder_special"
-                  onclick={() => openFilesManager('files')}
-                >
-                  Manage Files
-                </Button>
-              {/if}
-            </div>
-          </section>
-        {/if}
-
-        {#if movie?.belongs_to_collection}
-          <div class="collection-intro">
-            <button class="collection-banner glass-panel" onclick={handleCollectionClick}>
-              <div
-                class="banner-bg"
-                style={`background-image: url(${getBackdropUrl(movie.belongs_to_collection.backdrop_path, 'w1280')})`}
-              ></div>
-              <div class="banner-overlay"></div>
-              <div class="banner-content">
-                <div class="banner-text">
-                  <h4 class="collection-title">
-                    {movie.belongs_to_collection.name}
-                  </h4>
-                  <span class="banner-tag">Part of Collection</span>
+                    : 'No file on disk. Search for a release or import a local file.'}
                 </div>
-                <div class="banner-view-btn">
-                  <span>VIEW</span>
-                </div>
+              {/if}
+              <div class="strip-controls">
+                <MediaTracksBadges
+                  fileId={effectiveFileId}
+                  hasFile={effectiveHasFile}
+                  onOpenModal={openSubtitlesModal}
+                />
               </div>
-            </button>
-          </div>
-        {/if}
-
-        <section class="overview-section">
-          <h3 class="section-label">Overview</h3>
-          {#if loading}
-            <div class="skeleton skeleton-text"></div>
-            <div class="skeleton skeleton-text"></div>
-            <div class="skeleton skeleton-text" style="width: 60%"></div>
-          {:else}
-            <p class="overview-text">
-              {effectiveOverview || 'No synopsis is available for this movie yet.'}
-            </p>
+            </section>
           {/if}
-        </section>
 
-        <!-- Similar Titles -->
-        {#if loading || similar.length > 0}
-          <section class="related-section">
-            <h3 class="section-label">Similar Titles</h3>
-            <div class="related-grid">
-              {#if loading}
-                {#each [1, 2, 3, 4] as idx (idx)}
-                  <div class="related-card">
-                    <div class="related-poster skeleton"></div>
-                    <div class="related-info">
-                      <div class="skeleton skeleton-small-text"></div>
-                      <div class="skeleton skeleton-small-text" style="width: 40%"></div>
-                    </div>
-                  </div>
-                {/each}
-              {:else}
-                {#each similar as item, idx (item.id || `sim-${idx}`)}
-                  <MediaCard
-                    id={item.id}
-                    title={item.title}
-                    posterPath={item.poster_path}
-                    voteAverage={item.vote_average}
-                    releaseDate={item.release_date}
-                    overview={item.overview}
-                    mediaType="movie"
-                  />
-                {/each}
-              {/if}
-            </div>
+          <section class="overview-card">
+            <h2 class="section-label">Overview</h2>
+            {#if loading}
+              <div class="skeleton skeleton-text"></div>
+              <div class="skeleton skeleton-text"></div>
+              <div class="skeleton skeleton-text" style="width: 60%"></div>
+            {:else}
+              <p class="overview-text">
+                {effectiveOverview || 'No synopsis is available for this movie yet.'}
+              </p>
+            {/if}
           </section>
-        {/if}
 
-        <!-- Recommendations -->
-        {#if loading || recommended.length > 0}
-          <section class="related-section">
-            <h3 class="section-label">Recommended for You</h3>
-            <div class="related-grid">
-              {#if loading}
-                {#each [1, 2, 3, 4] as idx (idx)}
-                  <div class="related-card">
-                    <div class="related-poster skeleton"></div>
-                    <div class="related-info">
-                      <div class="skeleton skeleton-small-text"></div>
-                      <div class="skeleton skeleton-small-text" style="width: 40%"></div>
-                    </div>
+          {#if movie?.belongs_to_collection}
+            <div class="collection-intro">
+              <a
+                class="collection-banner"
+                href={resolve('/collection/[id]', { id: String(movie.belongs_to_collection.id) })}
+              >
+                <div
+                  class="banner-bg"
+                  style={`background-image: url(${getBackdropUrl(movie.belongs_to_collection.backdrop_path, 'w1280')})`}
+                ></div>
+                <div class="banner-overlay"></div>
+                <div class="banner-content">
+                  <div class="banner-text">
+                    <h2 class="collection-title">
+                      {movie.belongs_to_collection.name}
+                    </h2>
                   </div>
-                {/each}
-              {:else}
-                {#each recommended as item, idx (item.id || `rec-${idx}`)}
-                  <MediaCard
-                    id={item.id}
-                    title={item.title}
-                    posterPath={item.poster_path}
-                    voteAverage={item.vote_average}
-                    releaseDate={item.release_date}
-                    overview={item.overview}
-                    mediaType="movie"
-                  />
-                {/each}
-              {/if}
+                  <span class="banner-view-btn">
+                    <span>View Collection</span>
+                    <ArrowRight size={16} aria-hidden="true" />
+                  </span>
+                </div>
+              </a>
             </div>
-          </section>
-        {/if}
-      </div>
-
-      <!-- Compact Metadata & Media Sidebar -->
-      <aside class="detail-sidebar">
-        <div class="action-panel glass-panel">
-          {#if inLibrary}
-            <div class="sidebar-badge-wrap">
-              <Badge variant="success" size="sm" class="w-full justify-center">
-                <span class="material-icons" style="font-size: 13px;" aria-hidden="true"
-                  >video_library</span
-                >
-                IN LIBRARY
-              </Badge>
-            </div>
-          {:else if !loading && movie && realTmdbId !== null}
-            <Button
-              icon="library_add"
-              size="md"
-              width="100%"
-              onclick={() => (addModalOpen = true)}
-            >
-              Add to Library
-            </Button>
           {/if}
 
-          {#if realTmdbId !== null}
-            <Button
-              variant="ghost"
-              icon="smart_display"
-              size="sm"
-              width="100%"
-              disabled={loading}
-              onclick={handleWatchTrailer}>Watch Trailer</Button
-            >
+          <!-- Similar Titles -->
+          {#if loading || similar.length > 0}
+            <section class="related-section">
+              <h2 class="section-label">Similar Titles</h2>
+              <div class="related-grid">
+                {#if loading}
+                  {#each [1, 2, 3, 4] as idx (idx)}
+                    <div class="related-card">
+                      <div class="related-poster skeleton"></div>
+                      <div class="related-info">
+                        <div class="skeleton skeleton-small-text"></div>
+                        <div class="skeleton skeleton-small-text" style="width: 40%"></div>
+                      </div>
+                    </div>
+                  {/each}
+                {:else}
+                  {#each similar as item, idx (item.id || `sim-${idx}`)}
+                    <MediaCard
+                      id={item.id}
+                      title={item.title}
+                      posterPath={item.poster_path}
+                      voteAverage={item.vote_average}
+                      releaseDate={item.release_date}
+                      overview={item.overview}
+                      mediaType="movie"
+                    />
+                  {/each}
+                {/if}
+              </div>
+            </section>
           {/if}
 
-          <Button
-            variant="ghost"
-            icon="subtitles"
-            size="sm"
-            width="100%"
-            disabled={loading}
-            onclick={openSubtitlesModal}>Subtitles (VI/EN)</Button
-          >
+          <!-- Recommendations -->
+          {#if loading || recommended.length > 0}
+            <section class="related-section">
+              <h2 class="section-label">Recommended for You</h2>
+              <div class="related-grid">
+                {#if loading}
+                  {#each [1, 2, 3, 4] as idx (idx)}
+                    <div class="related-card">
+                      <div class="related-poster skeleton"></div>
+                      <div class="related-info">
+                        <div class="skeleton skeleton-small-text"></div>
+                        <div class="skeleton skeleton-small-text" style="width: 40%"></div>
+                      </div>
+                    </div>
+                  {/each}
+                {:else}
+                  {#each recommended as item, idx (item.id || `rec-${idx}`)}
+                    <MediaCard
+                      id={item.id}
+                      title={item.title}
+                      posterPath={item.poster_path}
+                      voteAverage={item.vote_average}
+                      releaseDate={item.release_date}
+                      overview={item.overview}
+                      mediaType="movie"
+                    />
+                  {/each}
+                {/if}
+              </div>
+            </section>
+          {/if}
         </div>
 
-        <div class="stats-panel glass-panel">
-          {#if loading}
-            {#each [1, 2, 3, 4] as idx (idx)}
-              <div class="info-row">
-                <div class="skeleton skeleton-small-text" style="width: 40%"></div>
-                <div class="skeleton skeleton-small-text" style="width: 30%"></div>
-              </div>
-            {/each}
-          {:else if movie}
-            <div class="info-row">
-              <span class="label">Status</span>
-              <span class="value value-primary">{movie.status}</span>
-            </div>
+        <!-- Structured Media & Details Sidebar -->
+        <aside class="detail-sidebar">
+          {#if inLibrary}
+            <div class="action-panel">
+              <div class="sidebar-card-title">Media</div>
+              {#if realTmdbId !== null}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  width="100%"
+                  disabled={loading}
+                  onclick={handleWatchTrailer}
+                  ><Play size={16} aria-hidden="true" /> Watch Trailer</Button
+                >
+              {/if}
 
-            {#if releaseInfo}
-              <div class="info-section-label">Release Dates</div>
-              {#each Object.entries(releaseInfo) as [type, date] (type)}
+              <Button
+                variant="ghost"
+                size="sm"
+                width="100%"
+                disabled={loading}
+                onclick={openSubtitlesModal}
+                ><Captions size={16} aria-hidden="true" /> Subtitles (VI/EN)</Button
+              >
+            </div>
+          {/if}
+          <div class="stats-panel">
+            {#if loading}
+              {#each [1, 2, 3, 4] as idx (idx)}
                 <div class="info-row">
-                  <span class="label sub-label">{type}</span>
-                  <span class="value">{date}</span>
+                  <div class="skeleton skeleton-small-text" style="width: 40%"></div>
+                  <div class="skeleton skeleton-small-text" style="width: 30%"></div>
                 </div>
               {/each}
-            {:else}
+            {:else if movie}
               <div class="info-row">
-                <span class="label">Release Date</span>
-                <span class="value"
-                  >{formatReleaseDate(movie.release_date, libraryMovie?.year)}</span
-                >
+                <span class="label">Status</span>
+                <span class="value value-primary">{movie.status}</span>
               </div>
-            {/if}
 
-            {#if movie.vote_average > 0 || effectiveImdbId}
-              <div class="info-section-label">Community Ratings</div>
+              {#if releaseInfo}
+                <div class="info-section-label">Release Dates</div>
+                {#each Object.entries(releaseInfo) as [type, date] (type)}
+                  <div class="info-row">
+                    <span class="label sub-label">{type}</span>
+                    <span class="value">{date}</span>
+                  </div>
+                {/each}
+              {:else}
+                <div class="info-row">
+                  <span class="label">Release Date</span>
+                  <span class="value"
+                    >{formatReleaseDate(movie.release_date, libraryMovie?.year)}</span
+                  >
+                </div>
+              {/if}
+
               {#if movie.vote_average > 0}
                 <div class="info-row">
-                  <span class="label">TMDB SCORE</span>
-                  <span class="value">{formatScore(movie.vote_average)}%</span>
+                  <span class="label">{ratingSource} rating</span>
+                  <span class="value">{movie.vote_average.toFixed(1)} / 10</span>
                 </div>
               {/if}
-              {#if effectiveImdbId && movie.vote_average > 0}
-                <div class="info-row">
-                  <span class="label">IMDB SCORE</span>
-                  <span class="value">{movie.vote_average.toFixed(1)}</span>
-                </div>
-              {/if}
-            {/if}
 
-            {#if movie.budget > 0 || movie.revenue > 0}
-              <div class="info-section-label">Box Office</div>
-              {#if movie.budget > 0}
-                <div class="info-row">
-                  <span class="label">Budget</span>
-                  <span class="value">{formatCurrency(movie.budget)}</span>
-                </div>
-              {/if}
-              {#if movie.revenue > 0}
-                <div class="info-row">
-                  <span class="label">Revenue</span>
-                  <span class="value">{formatCurrency(movie.revenue)}</span>
-                </div>
-              {/if}
-            {/if}
-
-            {#if movie.original_language}
-              <div class="info-row">
-                <span class="label">Language</span>
-                <span class="value">{movie.original_language.toUpperCase()}</span>
-              </div>
-            {/if}
-
-            {#if realTmdbId !== null || effectiveImdbId}
-              <div class="external-links">
-                {#if realTmdbId !== null}
-                  <a
-                    href="https://www.themoviedb.org/movie/{realTmdbId}"
-                    target="_blank"
-                    rel="noreferrer"
-                    class="link-icon"
-                    aria-label="Open on TMDB"
-                    title="Open on TMDB"
-                  >
-                    <img
-                      src="https://www.themoviedb.org/assets/2/v4/logos/v2/blue_square_2-d537fb228cf3ded904ef09b136fe3fec72548ebc1fea3fbbd1ad9e36364db38b.svg"
-                      alt="TMDB"
-                    />
-                  </a>
+              {#if movie.budget > 0 || movie.revenue > 0}
+                <div class="info-section-label">Box Office</div>
+                {#if movie.budget > 0}
+                  <div class="info-row">
+                    <span class="label">Budget</span>
+                    <span class="value">{formatCurrency(movie.budget)}</span>
+                  </div>
                 {/if}
-                {#if effectiveImdbId}
-                  <a
-                    href="https://www.imdb.com/title/{effectiveImdbId}"
-                    target="_blank"
-                    rel="noreferrer"
-                    class="link-icon"
-                    aria-label="Open on IMDb"
-                    title="Open on IMDb"
-                  >
-                    <img
-                      src="https://upload.wikimedia.org/wikipedia/commons/6/69/IMDB_Logo_2016.svg"
-                      alt="IMDb"
-                    />
-                  </a>
+                {#if movie.revenue > 0}
+                  <div class="info-row">
+                    <span class="label">Revenue</span>
+                    <span class="value">{formatCurrency(movie.revenue)}</span>
+                  </div>
                 {/if}
-              </div>
-            {/if}
+              {/if}
 
-            {#if inLibrary && libraryMovie}
-              <div class="info-section-label">Library Status</div>
-              <div class="info-row">
-                <span class="label">Auto-Grab</span>
-                <span
-                  class="value"
-                  class:value-mint={movieMonitored}
-                  class:value-muted={!movieMonitored}
-                >
-                  {movieMonitored ? 'Active' : 'Paused'}
-                </span>
-              </div>
-              <div class="info-row">
-                <span class="label">File Status</span>
-                <span
-                  class="value"
-                  class:value-mint={effectiveHasFile}
-                  class:value-danger={!effectiveHasFile}
-                >
-                  {effectiveHasFile ? 'Acquired' : 'Missing'}
-                </span>
-              </div>
-              {#if effectiveSizeOnDisk && effectiveSizeOnDisk > 0}
+              {#if movie.original_language}
                 <div class="info-row">
-                  <span class="label">On Disk</span>
-                  <span class="value">{formatDiskSize(effectiveSizeOnDisk)}</span>
+                  <span class="label">Language</span>
+                  <span class="value">{movie.original_language.toUpperCase()}</span>
                 </div>
               {/if}
-            {/if}
-          {/if}
-        </div>
 
-        {#if tags.length > 0}
-          <div class="keywords-panel">
-            {#each tags.slice(0, 10) as tag, idx (tag.id ?? `${tag.name}-${idx}`)}
-              <span class="keyword-tag">{tag.name}</span>
-            {/each}
+              {#if realTmdbId !== null || effectiveImdbId}
+                <div class="external-links">
+                  {#if realTmdbId !== null}
+                    <a
+                      href="https://www.themoviedb.org/movie/{realTmdbId}"
+                      target="_blank"
+                      rel="noreferrer"
+                      class="ext-link-pill"
+                      aria-label="Open on TMDB"
+                    >
+                      <span>TMDB</span>
+                      <ExternalLink size={16} aria-hidden="true" />
+                    </a>
+                  {/if}
+                  {#if effectiveImdbId}
+                    <a
+                      href="https://www.imdb.com/title/{effectiveImdbId}"
+                      target="_blank"
+                      rel="noreferrer"
+                      class="ext-link-pill is-gold"
+                      aria-label="Open on IMDb"
+                    >
+                      <span>IMDb</span>
+                      <ExternalLink size={16} aria-hidden="true" />
+                    </a>
+                  {/if}
+                </div>
+              {/if}
+
+              {#if inLibrary && libraryMovie}
+                <div class="info-section-label">IN LIBRARY</div>
+                <div class="info-row">
+                  <span class="label">Monitoring</span>
+                  <span
+                    class="value"
+                    class:value-mint={movieMonitored}
+                    class:value-muted={!movieMonitored}
+                  >
+                    {movieMonitored ? 'On' : 'Off'}
+                  </span>
+                </div>
+                <div class="info-row">
+                  <span class="label">File Status</span>
+                  <span
+                    class="value"
+                    class:value-mint={effectiveHasFile}
+                    class:value-danger={!effectiveHasFile}
+                  >
+                    {effectiveHasFile ? 'Acquired' : 'Missing'}
+                  </span>
+                </div>
+                {#if effectiveSizeOnDisk && effectiveSizeOnDisk > 0}
+                  <div class="info-row">
+                    <span class="label">On Disk</span>
+                    <span class="value">{formatDiskSize(effectiveSizeOnDisk)}</span>
+                  </div>
+                {/if}
+              {/if}
+            {/if}
           </div>
-        {/if}
-      </aside>
-    </div>
+
+          {#if tags.length > 0}
+            <div class="keywords-panel">
+              {#each tags.slice(0, 10) as tag, idx (tag.id ?? `${tag.name}-${idx}`)}
+                <span class="keyword-tag">{tag.name}</span>
+              {/each}
+            </div>
+          {/if}
+        </aside>
+      </div>
     {/if}
   </div>
 </div>
@@ -939,33 +874,6 @@
     padding-bottom: max(2rem, env(safe-area-inset-bottom));
     background: var(--cui-surface-1);
     color: var(--cui-text-primary);
-  }
-  .detail-back {
-    align-self: flex-start;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    min-height: var(--cui-touch-min);
-    margin: 0.75rem 2rem 0;
-    padding: 0.5rem 0.75rem;
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-glass);
-    color: var(--cui-text-primary);
-    font: 700 0.75rem var(--cui-font-mono);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    cursor: pointer;
-    transition:
-      border-color var(--cui-duration-fast) var(--cui-ease-standard),
-      color var(--cui-duration-fast) var(--cui-ease-standard);
-  }
-  .detail-back:hover,
-  .detail-back:focus-visible {
-    border-color: var(--cui-primary);
-    color: var(--cui-primary);
-  }
-  .detail-back .material-icons {
-    font-size: 1rem;
   }
   .skeleton-bg {
     position: relative;
@@ -998,17 +906,17 @@
     }
   }
   .skeleton-tagline {
-    width: 200px;
+    width: min(100%, 200px);
     height: 1rem;
     margin-bottom: 0.5rem;
   }
   .skeleton-title {
-    width: 400px;
+    width: min(100%, 400px);
     height: 3.5rem;
     margin-bottom: 1rem;
   }
   .skeleton-meta {
-    width: 300px;
+    width: min(100%, 300px);
     height: 1.2rem;
   }
   .skeleton-text {
@@ -1035,24 +943,20 @@
     width: 100%;
     max-width: 1400px;
     margin: 0 auto;
-    padding: 1rem 2rem 0.75rem;
+    padding: 1.5rem 2rem 0;
   }
   .top-deck-wrap :global(.title-deck) {
     margin-bottom: 0;
   }
-  @media (min-width: 768px) {
-    .detail-back {
-      display: none;
-    }
-  }
   .detail-hero {
-    height: 430px;
+    min-height: 320px;
     background-size: cover;
     background-position: center;
     position: relative;
     display: flex;
     align-items: flex-end;
-    padding: 0 2rem 2.75rem;
+    padding: 3rem 2rem 2.25rem;
+    border-bottom: 1px solid var(--cui-glass-border);
   }
   .hero-overlay {
     position: absolute;
@@ -1060,6 +964,7 @@
     background: linear-gradient(
       to bottom,
       color-mix(in srgb, var(--cui-surface-1) 25%, transparent),
+      color-mix(in srgb, var(--cui-surface-1) 78%, transparent) 70%,
       var(--cui-surface-1)
     );
   }
@@ -1067,7 +972,7 @@
     position: relative;
     z-index: 1;
     display: flex;
-    gap: 2.5rem;
+    gap: 2.25rem;
     align-items: flex-end;
     width: 100%;
     max-width: 1400px;
@@ -1087,22 +992,23 @@
     position: absolute;
     inset: 0;
     background-size: cover;
-    background-position: center;
+    background-position: center 22%;
     opacity: 0;
     transition: opacity var(--cui-duration-fast) var(--cui-ease-standard);
   }
   .backdrop-real.loaded {
-    opacity: 1;
+    opacity: 0.65;
   }
   .hidden-loader {
     display: none;
   }
   .poster-container {
-    width: 210px;
+    width: 160px;
     aspect-ratio: 2/3;
+    border-radius: var(--cui-radius-sm);
     overflow: hidden;
-    box-shadow: var(--cui-shadow-glass);
-    border: 1px solid var(--cui-glass-border);
+    outline: 1px solid var(--cui-glass-border);
+    outline-offset: -1px;
     flex-shrink: 0;
     background-image: url(/images/placeholder-poster.svg);
     background-size: cover;
@@ -1143,9 +1049,6 @@
       color var(--cui-duration-fast) var(--cui-ease-standard),
       border-color var(--cui-duration-fast) var(--cui-ease-standard);
   }
-  .hero-bookmark-btn .material-icons {
-    font-size: 1.55rem;
-  }
   .hero-bookmark-btn.is-on {
     color: var(--cui-primary);
     border-color: color-mix(in srgb, var(--cui-primary) 45%, var(--cui-glass-border));
@@ -1157,10 +1060,8 @@
     }
   }
   .detail-title {
-    font-size: 3.25rem;
-    font-weight: 800;
+    font: 750 clamp(2rem, 4vw, 3rem)/1.1 var(--cui-font-heading);
     margin: 0;
-    line-height: 1.1;
     overflow-wrap: anywhere;
     text-shadow: 0 2px 12px color-mix(in srgb, var(--cui-surface-0) 75%, transparent);
   }
@@ -1168,10 +1069,10 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.4rem 1rem;
-    font-size: 0.9rem;
-    color: var(--cui-text-tertiary);
-    font-family: var(--cui-font-mono);
+    gap: 0.4rem 0.75rem;
+    overflow-wrap: anywhere;
+    font-size: var(--cui-text-sm);
+    color: var(--cui-text-secondary);
     font-variant-numeric: tabular-nums;
   }
   .meta-year {
@@ -1183,110 +1084,90 @@
     gap: 4px;
     color: var(--cui-gold);
   }
-  .meta-rating .material-icons {
-    font-size: 16px;
-  }
   .detail-grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 330px;
-    gap: 2.5rem;
-    padding: 2.25rem 2rem 3rem;
+    gap: 1.75rem;
+    padding: 1.5rem 2rem 3rem;
     max-width: 1400px;
     margin: 0 auto;
     width: 100%;
+    align-items: start;
   }
   .main-content {
     min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
   }
-  .subtitles-telemetry-strip {
-    position: relative;
+  .media-file-card,
+  .overview-card {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    gap: var(--cui-space-sm);
+    overflow-wrap: anywhere;
+  }
+  .card-head {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: var(--cui-space-sm) var(--cui-space-md);
-    padding: 0.85rem 1.05rem;
-    margin-bottom: 2rem;
-    border-radius: var(--cui-radius-card, 12px);
-    background: var(--cui-glass);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 22%, var(--cui-glass-border));
-    overflow: hidden;
+    gap: 0.5rem 0.75rem;
   }
-  .strip-halftone {
-    position: absolute;
-    inset: 0;
-    background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
-    background-size: 8px 8px;
-    opacity: 0.03;
-    pointer-events: none;
-    mask-image: linear-gradient(to left, black 0%, transparent 70%);
-    -webkit-mask-image: linear-gradient(to left, black 0%, transparent 70%);
-  }
-  .strip-info {
-    position: relative;
-    z-index: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    min-width: 0;
-    flex: 1 1 240px;
+  .card-head-title {
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--cui-primary);
   }
   .strip-title-line {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.45rem;
-  }
-  .strip-heading {
-    font-family: var(--cui-font-heading);
-    font-size: var(--cui-text-sm);
-    font-weight: 800;
-    color: var(--cui-text-primary);
+    min-width: 0;
   }
   .strip-size {
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     color: var(--cui-text-secondary);
   }
   .strip-path {
     font-family: var(--cui-font-mono);
-    font-size: 11px;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    max-width: min(520px, 100%);
+    overflow-wrap: anywhere;
+    min-width: 0;
   }
   .strip-controls {
-    position: relative;
-    z-index: 1;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem;
   }
   .section-label {
-    text-transform: uppercase;
-    letter-spacing: 0.15em;
-    font-size: 0.75rem;
-    color: var(--cui-primary);
-    margin-bottom: 1.25rem;
-    font-weight: 800;
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
+    font: 650 var(--cui-text-lg)/1.3 var(--cui-font-heading);
+    margin: 0 0 0.75rem;
+    color: var(--cui-text-primary);
+  }
+  .overview-card .section-label {
+    margin: 0;
   }
   .overview-text {
-    font-size: 1.05rem;
-    line-height: 1.75;
+    font-size: 0.98rem;
+    line-height: 1.7;
     color: var(--cui-text-secondary);
-    margin-bottom: 3rem;
+    margin: 0;
     max-width: 68ch;
   }
   .related-section {
-    margin-bottom: 3.5rem;
+    container-type: inline-size;
+    margin-top: 0.5rem;
   }
   .related-grid {
     display: grid;
@@ -1297,7 +1178,7 @@
   }
   .detail-sidebar {
     position: relative;
-    z-index: 5;
+    z-index: 2;
     display: flex;
     flex-direction: column;
     gap: 1.25rem;
@@ -1306,85 +1187,42 @@
   .action-panel {
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
-    padding: 1.15rem;
-    border-radius: var(--cui-radius-card, 12px);
-    background: color-mix(in srgb, var(--cui-primary) 5%, var(--cui-glass));
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 24%, var(--cui-glass-border));
-    position: relative;
-    overflow: hidden;
+    gap: var(--cui-space-xs);
   }
-  .sidebar-badge-wrap {
-    width: 100%;
-    display: flex;
-  }
-  .sidebar-badge-wrap :global(.badge) {
-    width: 100%;
-    justify-content: center;
+  .sidebar-card-title,
+  .info-section-label {
+    font: 650 var(--cui-text-base)/1.3 var(--cui-font-heading);
+    color: var(--cui-text-primary);
+    margin: 0;
   }
   .stats-panel {
-    padding: 0.5rem 0;
-    border-radius: var(--cui-radius-card, 12px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-glass);
-    -webkit-backdrop-filter: blur(20px);
-    backdrop-filter: blur(20px);
-    overflow: hidden;
-    position: relative;
-  }
-  .stats-panel::after {
-    content: '';
-    position: absolute;
-    bottom: 0;
-    right: 0;
-    width: 20px;
-    height: 20px;
-    background: linear-gradient(
-      135deg,
-      transparent 50%,
-      color-mix(in srgb, var(--cui-primary) 22%, transparent) 50%
-    );
-    pointer-events: none;
+    border-block: 1px solid var(--cui-glass-border);
   }
   .info-row {
     display: flex;
     justify-content: space-between;
     align-items: center;
     gap: 0.75rem;
-    padding: 0.85rem 1.35rem;
+    padding: 0.625rem 0;
     border-bottom: 1px solid var(--cui-glass-border);
-    transition:
-      background var(--cui-duration-fast) var(--cui-ease-standard),
-      padding-left var(--cui-duration-fast) var(--cui-ease-standard);
-  }
-  @media (hover: hover) {
-    .info-row:hover {
-      background: var(--cui-surface-focus);
-      padding-left: 1.55rem;
-    }
   }
   .info-row:last-child {
     border-bottom: none;
   }
   .info-row .label {
-    font-size: 0.65rem;
-    font-weight: 800;
+    font-size: var(--cui-text-xs);
+    font-weight: 600;
     color: var(--cui-text-tertiary);
-    text-transform: uppercase;
-    letter-spacing: 0.15em;
-    font-family: var(--cui-font-mono);
     flex-shrink: 0;
   }
   .info-row .value {
-    font-size: 0.86rem;
+    font-size: 0.84rem;
     font-weight: 700;
     color: var(--cui-text-primary);
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    text-align: right;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    text-align: end;
+    overflow-wrap: anywhere;
   }
   .info-row .value.value-primary {
     color: var(--cui-primary);
@@ -1398,91 +1236,110 @@
   .info-row .value.value-danger {
     color: var(--cui-danger);
   }
+  .info-section-label {
+    padding: var(--cui-space-md) 0 var(--cui-space-xxs);
+    font-variant-caps: all-small-caps;
+    letter-spacing: 0.03em;
+  }
   .external-links {
     display: flex;
-    justify-content: center;
-    gap: 1.5rem;
-    padding: 1.25rem;
+    gap: 0.6rem;
+    padding: 0.75rem 0;
+    flex-wrap: wrap;
     border-top: 1px solid var(--cui-glass-border);
-    background: var(--cui-input-bg);
+    background: color-mix(in srgb, var(--cui-surface-0) 40%, transparent);
   }
-  .link-icon {
-    width: 40px;
-    height: 24px;
-    display: flex;
+  .ext-link-pill {
+    flex: 1;
+    display: inline-flex;
     align-items: center;
     justify-content: center;
-    opacity: 0.5;
+    gap: 0.35rem;
+    min-height: var(--cui-touch-min);
+    padding: 0 0.75rem;
+    border-radius: var(--cui-radius-control, 8px);
+    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-surface-2);
+    color: var(--cui-primary);
+    text-decoration: none;
+    font-family: var(--cui-font-mono);
+    font-size: 0.76rem;
+    font-weight: 700;
     transition:
-      opacity var(--cui-duration-base) var(--cui-ease-standard),
-      filter var(--cui-duration-base) var(--cui-ease-standard),
-      transform var(--cui-duration-base) var(--cui-ease-standard);
-    filter: grayscale(1);
+      border-color 150ms var(--cui-ease-standard),
+      background 150ms var(--cui-ease-standard);
   }
-  .link-icon:hover {
-    opacity: 1;
-    filter: grayscale(0);
-    transform: scale(1.1);
+  .ext-link-pill.is-gold {
+    color: var(--cui-gold);
   }
-  .link-icon img {
-    max-width: 100%;
-    max-height: 100%;
-    object-fit: contain;
+  .ext-link-pill:focus-visible {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 2px;
+  }
+  @media (hover: hover) {
+    .ext-link-pill:hover {
+      border-color: var(--cui-primary);
+      background: var(--cui-surface-hover);
+    }
   }
   .collection-intro {
-    margin-bottom: 2.25rem;
+    margin: 0;
   }
   .collection-banner {
+    text-decoration: none;
     width: 100%;
-    height: 112px;
+    min-height: 104px;
     position: relative;
     display: flex;
     align-items: center;
-    padding: 0 2.25rem;
+    padding: 1.15rem 1.5rem;
+    border-radius: var(--cui-radius-sm);
     border: 1px solid var(--cui-glass-border);
     background: var(--cui-surface-0);
     overflow: hidden;
     cursor: pointer;
+    text-align: start;
     transition:
-      border-color var(--cui-duration-base) var(--cui-ease-standard),
-      transform var(--cui-duration-base) var(--cui-ease-standard),
-      box-shadow var(--cui-duration-base) var(--cui-ease-standard);
-    text-align: left;
-    clip-path: polygon(
-      0% 0%,
-      calc(100% - 20px) 0%,
-      100% 20px,
-      100% 100%,
-      20px 100%,
-      0% calc(100% - 20px)
-    );
+      border-color 150ms var(--cui-ease-standard),
+      transform 150ms var(--cui-ease-standard);
   }
-  .collection-banner:hover {
-    border-color: var(--cui-primary);
-    transform: translateY(-2px);
-    box-shadow: var(--cui-shadow-glass-hover);
+  .collection-banner:focus-visible {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 2px;
+  }
+  @media (hover: hover) {
+    .collection-banner:hover {
+      border-color: var(--cui-primary);
+      transform: translateY(-1px);
+    }
+    .collection-banner:hover .banner-bg {
+      transform: scale(1.04);
+      opacity: 0.65;
+    }
+    .collection-banner:hover .banner-view-btn {
+      background: var(--cui-primary);
+      color: var(--cui-surface-0);
+      border-color: var(--cui-primary);
+    }
   }
   .banner-bg {
     position: absolute;
     inset: 0;
     background-size: cover;
     background-position: center 30%;
-    opacity: 0.65;
-    transition: transform var(--cui-duration-glacial) var(--cui-ease-emphasized);
-    filter: saturate(1.2) contrast(1.1);
-  }
-  .collection-banner:hover .banner-bg {
-    transform: scale(1.08);
-    opacity: 0.8;
+    opacity: 0.5;
+    transition:
+      transform 300ms var(--cui-ease-standard),
+      opacity 300ms var(--cui-ease-standard);
   }
   .banner-overlay {
     position: absolute;
     inset: 0;
     background: linear-gradient(
       90deg,
-      var(--cui-surface-0),
-      color-mix(in srgb, var(--cui-surface-0) 80%, transparent) 35%,
-      color-mix(in srgb, var(--cui-primary) 8%, transparent)
+      color-mix(in srgb, var(--cui-surface-0) 94%, transparent) 0%,
+      color-mix(in srgb, var(--cui-surface-0) 72%, transparent) 55%,
+      color-mix(in srgb, var(--cui-surface-0) 35%, transparent) 100%
     );
   }
   .banner-content {
@@ -1492,122 +1349,72 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 1rem;
   }
   .banner-text {
     display: flex;
     flex-direction: column;
-    gap: 0.35rem;
+    gap: 0.25rem;
+    min-width: 0;
   }
-  .banner-tag {
-    font-size: 0.6rem;
-    color: var(--cui-primary);
-    text-transform: uppercase;
-    letter-spacing: 0.25em;
-    font-weight: 800;
-    font-family: var(--cui-font-mono);
-    opacity: 0.9;
-  }
+
   .collection-title {
     margin: 0;
-    font-size: 1.65rem;
-    font-weight: 900;
+    font-size: 1.2rem;
+    overflow-wrap: anywhere;
+    font-weight: 800;
     color: var(--cui-text-primary);
-    text-transform: uppercase;
-    letter-spacing: 0.02em;
   }
   .banner-view-btn {
-    background: var(--cui-glass);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex-shrink: 0;
+    padding: 0.45rem 0.9rem;
+    border-radius: var(--cui-radius-control, 8px);
+    background: color-mix(in srgb, var(--cui-surface-2) 90%, transparent);
     border: 1px solid var(--cui-glass-border);
-    padding: 0.55rem 1.25rem;
-    font-size: 0.65rem;
-    font-weight: 900;
-    letter-spacing: 0.15em;
+    font-size: 0.78rem;
+    font-weight: 700;
     color: var(--cui-text-primary);
-    font-family: var(--cui-font-mono);
     transition:
-      background var(--cui-duration-base) var(--cui-ease-standard),
-      color var(--cui-duration-base) var(--cui-ease-standard),
-      border-color var(--cui-duration-base) var(--cui-ease-standard),
-      box-shadow var(--cui-duration-base) var(--cui-ease-standard);
-  }
-  .collection-banner:hover .banner-view-btn {
-    background: var(--cui-primary);
-    color: var(--cui-surface-0);
-    border-color: var(--cui-primary);
-    box-shadow: var(--cui-glow-primary-strong);
-  }
-  .info-section-label {
-    padding: 0.9rem 1.35rem 0.45rem;
-    font-size: 0.6rem;
-    font-weight: 900;
-    color: var(--cui-primary);
-    text-transform: uppercase;
-    letter-spacing: 0.25em;
-    background: var(--cui-surface-focus);
-    border-top: 1px solid color-mix(in srgb, var(--cui-primary) 16%, var(--cui-glass-border));
+      background 150ms var(--cui-ease-standard),
+      color 150ms var(--cui-ease-standard),
+      border-color 150ms var(--cui-ease-standard);
   }
   .info-row .sub-label {
     font-weight: 500;
-    opacity: 0.8;
-    padding-left: 0.5rem;
+    padding-inline-start: 0.45rem;
   }
   .keywords-panel {
-    margin-top: 0.5rem;
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
-    padding: 0.25rem;
   }
   .keyword-tag {
-    background: var(--cui-surface-hover);
+    overflow-wrap: anywhere;
+    background: var(--cui-surface-2);
     border: 1px solid var(--cui-glass-border);
-    padding: 0.35rem 0.75rem;
-    font-size: 0.65rem;
+    border-radius: var(--cui-radius-full);
+    padding: 0.25rem 0.65rem;
+    font-size: var(--cui-text-xs);
     font-weight: 600;
-    color: var(--cui-text-tertiary);
-    transition:
-      background var(--cui-duration-fast) var(--cui-ease-standard),
-      color var(--cui-duration-fast) var(--cui-ease-standard),
-      border-color var(--cui-duration-fast) var(--cui-ease-standard);
-    cursor: default;
-    clip-path: polygon(
-      4px 0%,
-      100% 0%,
-      100% calc(100% - 4px),
-      calc(100% - 4px) 100%,
-      0% 100%,
-      0% 4px
-    );
-  }
-  .keyword-tag:hover {
-    background: var(--cui-surface-active);
-    color: var(--cui-primary);
-    border-color: var(--cui-glass-border-active);
+    color: var(--cui-text-secondary);
   }
   @media (max-width: 1024px) {
     .detail-grid {
       grid-template-columns: minmax(0, 1fr);
     }
     .detail-hero {
-      height: 350px;
+      min-height: 320px;
     }
     .detail-title {
-      font-size: 2.5rem;
-    }
-    .collection-banner {
-      height: 80px;
-      padding: 0 1.5rem;
-    }
-    .collection-title {
-      font-size: 1rem;
+      font-size: 2.35rem;
     }
   }
   @media (max-width: 768px) {
-    .detail-back {
-      margin: 0.5rem 1rem 0;
-    }
     .top-deck-wrap {
-      padding: 0.75rem 1rem 0.65rem;
+      padding: 1rem 1rem 0;
     }
     .detail-meta {
       gap: 0.35rem 0.65rem;
@@ -1616,31 +1423,29 @@
       display: none;
     }
     .detail-hero {
-      height: 320px;
-      padding: 0 1rem 1.75rem;
+      min-height: 260px;
+      padding: 2rem 1rem 1.5rem;
     }
     .poster-container {
       display: none;
     }
     .detail-title {
-      font-size: 2rem;
+      font-size: 1.85rem;
     }
     .detail-grid {
       grid-template-columns: minmax(0, 1fr);
-      gap: 1.5rem;
-      padding: 1.5rem 1rem;
+      gap: 1.25rem;
+      padding: 1.25rem 1rem 2rem;
     }
-    .action-panel {
-      display: none;
+    .banner-content {
+      flex-direction: column;
+      align-items: flex-start;
     }
+  }
+  @container (max-width: 39rem) {
     .related-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 0.9rem;
-    }
-    .overview-text {
-      font-size: 0.95rem;
-      line-height: 1.6;
-      margin-bottom: 1.75rem;
+      gap: 0.85rem;
     }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -1648,12 +1453,10 @@
     .skeleton::after,
     .detail-poster,
     .backdrop-real,
-    .info-row,
-    .link-icon,
+    .ext-link-pill,
     .collection-banner,
     .banner-bg,
-    .banner-view-btn,
-    .keyword-tag {
+    .banner-view-btn {
       animation: none;
       transition: none;
     }

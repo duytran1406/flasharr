@@ -1,5 +1,6 @@
 <!-- Hierarchical leaf row (Tier 2: Movie Part / File; Tier 3: TV Episode) -->
 <script lang="ts">
+  import { Square, SquareCheck } from 'lucide-svelte';
   import { Badge } from '@media-set/core-ui';
   import {
     formatBytes,
@@ -125,9 +126,10 @@
           onToggleCheck(task.id);
         }}
       >
-        <span class="material-icons" aria-hidden="true">
-          {checked ? 'check_box' : 'check_box_outline_blank'}
-        </span>
+        {#if checked}<SquareCheck size={16} aria-hidden="true" />{:else}<Square
+            size={16}
+            aria-hidden="true"
+          />{/if}
       </button>
       <span class="tree-elbow" aria-hidden="true"></span>
       <div class="leaf-titles">
@@ -221,7 +223,7 @@
   }
   .leaf-row td {
     padding: 0.46rem 1rem;
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
     border-bottom: 1px solid var(--cui-glass-border);
     vertical-align: middle;
@@ -240,8 +242,8 @@
   }
   .tree-check {
     flex-shrink: 0;
-    width: 22px;
-    height: 22px;
+    width: 28px;
+    height: 28px;
     padding: 0;
     border: 0;
     background: transparent;
@@ -256,8 +258,11 @@
   .tree-check.is-checked {
     color: var(--cui-primary);
   }
-  .tree-check .material-icons {
-    font-size: 16px;
+  @media (pointer: coarse) {
+    .tree-check {
+      min-width: var(--cui-touch-min);
+      min-height: var(--cui-touch-min);
+    }
   }
   .tree-elbow {
     flex-shrink: 0;
@@ -281,7 +286,8 @@
     min-width: 0;
   }
   .leaf-title {
-    font-weight: 700;
+    font-size: var(--cui-text-sm);
+    font-weight: 600;
     color: var(--cui-text-primary);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -290,7 +296,7 @@
   }
   .leaf-sublabel {
     font-family: var(--cui-font-mono);
-    font-size: 0.62rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -379,7 +385,7 @@
     gap: 2px;
   }
   .progress-text-v2 {
-    font-size: 0.65rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
@@ -387,7 +393,7 @@
   }
   .error-preview {
     margin-top: 4px;
-    font-size: 0.6rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-danger);
     max-width: 200px;
     overflow: hidden;
@@ -398,13 +404,13 @@
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
     color: var(--cui-text-secondary);
-    font-size: 0.7rem;
+    font-size: var(--cui-text-xs);
     white-space: nowrap;
   }
   .speed-cell {
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: 0.7rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     color: var(--cui-primary);
     white-space: nowrap;
@@ -413,7 +419,7 @@
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
     color: var(--cui-text-secondary);
-    font-size: 0.7rem;
+    font-size: var(--cui-text-xs);
     white-space: nowrap;
   }
   .leaf-row td.date-cell {
@@ -421,7 +427,7 @@
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
     color: var(--cui-text-tertiary);
-    font-size: 0.64rem;
+    font-size: var(--cui-text-xs);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;

@@ -1,4 +1,16 @@
 <script lang="ts">
+  import {
+    BellRing,
+    CirclePause,
+    Ellipsis,
+    SlidersHorizontal,
+    Search,
+    ScanSearch,
+    Clapperboard,
+    RefreshCw,
+    FilePen,
+    Trash2,
+  } from 'lucide-svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { ui } from '$lib/stores/ui.svelte';
@@ -169,7 +181,7 @@
     disabled={busy}
     onclick={toggleMenu}
   >
-    <span class="material-icons" aria-hidden="true">more_horiz</span>
+    <Ellipsis size={16} aria-hidden="true" />
   </button>
 
   {#if open}
@@ -192,30 +204,31 @@
           onEdit(row);
         }}
       >
-        <span class="material-icons" aria-hidden="true">tune</span>
+        <SlidersHorizontal size={16} aria-hidden="true" />
         <span>Edit Profile, Folder &amp; Tags</span>
       </button>
 
       <button type="button" role="menuitem" class="menu-item" onclick={toggleAutoGrab}>
-        <span class="material-icons" aria-hidden="true">
-          {row.monitored ? 'pause_circle' : 'notifications_active'}
-        </span>
-        <span>{row.monitored ? 'Pause Auto-Grab' : 'Turn On Auto-Grab'}</span>
+        {#if row.monitored}<CirclePause size={16} aria-hidden="true" />{:else}<BellRing
+            size={16}
+            aria-hidden="true"
+          />{/if}
+        <span>{row.monitored ? 'Stop monitoring' : 'Monitor title'}</span>
       </button>
 
       <button type="button" role="menuitem" class="menu-item" onclick={triggerAutoSearch}>
-        <span class="material-icons" aria-hidden="true">search</span>
+        <Search size={16} aria-hidden="true" />
         <span>Auto-Search Missing</span>
       </button>
 
       <button type="button" role="menuitem" class="menu-item" onclick={openSmartSearch}>
-        <span class="material-icons" aria-hidden="true">travel_explore</span>
+        <ScanSearch size={16} aria-hidden="true" />
         <span>Choose Release (Smart Search)</span>
       </button>
 
       {#if row.kind === 'series'}
         <button type="button" role="menuitem" class="menu-item" onclick={openSeriesFiles}>
-          <span class="material-icons" aria-hidden="true">video_settings</span>
+          <Clapperboard size={16} aria-hidden="true" />
           <span>Seasons, Files &amp; Subtitles</span>
         </button>
       {/if}
@@ -223,12 +236,12 @@
       <div class="menu-sep" role="separator"></div>
 
       <button type="button" role="menuitem" class="menu-item" onclick={triggerRefresh}>
-        <span class="material-icons" aria-hidden="true">sync</span>
+        <RefreshCw size={16} aria-hidden="true" />
         <span>Refresh &amp; Rescan Disk</span>
       </button>
 
       <button type="button" role="menuitem" class="menu-item" onclick={triggerRename}>
-        <span class="material-icons" aria-hidden="true">drive_file_rename_outline</span>
+        <FilePen size={16} aria-hidden="true" />
         <span>Organize &amp; Rename Files</span>
       </button>
 
@@ -244,7 +257,7 @@
           onRemove(row);
         }}
       >
-        <span class="material-icons" aria-hidden="true">delete</span>
+        <Trash2 size={16} aria-hidden="true" />
         <span>Remove from Library</span>
       </button>
     </div>
@@ -259,6 +272,7 @@
   .menu-trigger {
     display: inline-grid;
     place-items: center;
+    border-radius: var(--cui-radius-sm);
     width: 32px;
     height: 32px;
     padding: 0;
@@ -281,8 +295,12 @@
     outline: 2px solid var(--cui-primary);
     outline-offset: 2px;
   }
-  .menu-trigger .material-icons {
-    font-size: 18px;
+  @media (pointer: coarse), (max-width: 768px) {
+    .menu-trigger,
+    .menu-item {
+      min-width: var(--cui-touch-min);
+      min-height: var(--cui-touch-min);
+    }
   }
   .menu-popover {
     position: absolute;
@@ -312,8 +330,8 @@
     font-family: var(--cui-font-body);
     font-size: var(--cui-text-xs);
     font-weight: 600;
-    text-align: left;
-    white-space: nowrap;
+    text-align: start;
+    overflow-wrap: anywhere;
     cursor: pointer;
   }
   .menu-item:hover,
@@ -330,9 +348,9 @@
     background: color-mix(in srgb, var(--cui-danger) 14%, var(--cui-surface-3));
     color: var(--cui-danger);
   }
-  .menu-item .material-icons {
-    font-size: 17px;
-    opacity: 0.9;
+  .menu-item:focus-visible {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: -2px;
   }
   .menu-sep {
     height: 1px;

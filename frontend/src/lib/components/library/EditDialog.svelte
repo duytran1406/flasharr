@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Check, CircleAlert, FolderOpen, SlidersHorizontal, X } from 'lucide-svelte';
   import { Button, Modal } from '@media-set/core-ui';
   import type { QualityProfileDto } from '$lib/api/generated/QualityProfileDto';
   import type { RootFolderDto } from '$lib/api/generated/RootFolderDto';
@@ -103,11 +104,13 @@
 <Modal {open} {onClose} ariaLabel="Edit {noun.toLowerCase()}" maxWidth="520px">
   {#snippet header()}
     <div class="header-lead">
-      <span class="modal-icon material-icons" aria-hidden="true">tune</span>
+      <span class="modal-icon" aria-hidden="true"
+        ><SlidersHorizontal size={20} aria-hidden="true" /></span
+      >
       <h2 class="modal-title">Edit {noun}</h2>
     </div>
     <button type="button" class="close-btn" aria-label="Close" onclick={onClose}>
-      <span class="material-icons" aria-hidden="true">close</span>
+      <X size={16} aria-hidden="true" />
     </button>
   {/snippet}
 
@@ -117,16 +120,16 @@
 
       {#if loadError}
         <div class="callout" role="alert">
-          <span class="material-icons" aria-hidden="true">error_outline</span>
+          <CircleAlert size={16} aria-hidden="true" />
           <span>{loadError}</span>
         </div>
       {/if}
 
       <ToggleRow
         bind:checked={monitored}
-        label="Auto-Grab (monitored)"
+        label="Monitor this title"
         description={monitored
-          ? 'Downloads new releases and quality upgrades automatically.'
+          ? 'Tracks missing releases and upgrades. Automatic downloads require Auto-Grab.'
           : 'Keeps existing files and skips automatic searches.'}
         disabled={busy}
       />
@@ -155,7 +158,7 @@
 
       {#if row.path}
         <p class="path-readout" title={row.path}>
-          <span class="material-icons" aria-hidden="true">folder_open</span>
+          <FolderOpen size={16} aria-hidden="true" />
           <span>{row.path}</span>
         </p>
       {/if}
@@ -171,12 +174,11 @@
       <Button
         variant="primary"
         size="sm"
-        icon="check"
         onclick={handleSave}
         disabled={busy || loading || !patch}
         loading={busy}
       >
-        Save Changes
+        <Check size={16} aria-hidden="true" /> Save Changes
       </Button>
     </div>
   {/snippet}
@@ -197,8 +199,9 @@
     color: var(--cui-text-primary);
   }
   .modal-icon {
+    display: inline-flex;
+    flex: none;
     color: var(--cui-primary);
-    font-size: 1.3rem;
   }
   .modal-actions {
     display: flex;
@@ -235,7 +238,7 @@
     font-size: var(--cui-text-xs);
     color: var(--cui-text-primary);
   }
-  .callout .material-icons {
+  .callout :global(svg) {
     font-size: 18px;
     color: var(--cui-danger);
   }
@@ -253,8 +256,5 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .path-readout .material-icons {
-    font-size: 16px;
   }
 </style>

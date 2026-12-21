@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ChevronDown, ChevronRight, Film, Info, Search, Tv } from 'lucide-svelte';
   /**
    * Compact Sonarr/Radarr Wanted Row (`WantedRow.svelte`).
    * Renders single Movie / Episode rows and collapsible TV Series group rows
@@ -40,9 +41,10 @@
           aria-label={`${expanded ? 'Collapse' : 'Expand'} episodes for ${row.seriesTitle}`}
           onclick={() => onToggleGroup?.(row.groupKey)}
         >
-          <span class="material-icons" aria-hidden="true">
-            {expanded ? 'expand_more' : 'chevron_right'}
-          </span>
+          {#if expanded}<ChevronDown size={16} aria-hidden="true" />{:else}<ChevronRight
+              size={16}
+              aria-hidden="true"
+            />{/if}
         </button>
 
         <div class="poster-thumb is-series" aria-hidden="true">
@@ -93,7 +95,7 @@
 
     <td>
       <Badge variant="primary" size="xs">
-        <span class="material-icons badge-icon" aria-hidden="true">live_tv</span>
+        <span class="badge-icon"><Tv size={18} aria-hidden="true" /></span>
         <span>TV Series</span>
       </Badge>
     </td>
@@ -125,15 +127,11 @@
             aria-label={`Inspect ${row.seriesTitle}`}
             onclick={() => onInspect(row)}
           >
-            <span class="material-icons" aria-hidden="true">info_outline</span>
+            <Info size={16} aria-hidden="true" />
           </button>
         {/if}
-        <Button
-          variant="ghost"
-          size="sm"
-          icon="travel_explore"
-          onclick={() => onSearchSeriesGroup(row)}
-        >
+        <Button variant="ghost" size="sm" onclick={() => onSearchSeriesGroup(row)}
+          ><Search size={16} aria-hidden="true" />
           Search Season
         </Button>
       </div>
@@ -168,7 +166,8 @@
         </td>
         <td class="cell-actions">
           <div class="row-actions">
-            <Button variant="ghost" size="sm" icon="search" onclick={() => onSearchItem(ep)}>
+            <Button variant="ghost" size="sm" onclick={() => onSearchItem(ep)}
+              ><Search size={16} aria-hidden="true" />
               Search
             </Button>
           </div>
@@ -235,7 +234,12 @@
 
     <td>
       <Badge variant={kindMeta.badgeVariant} size="xs">
-        <span class="material-icons badge-icon" aria-hidden="true">{kindMeta.icon}</span>
+        <span class="badge-icon"
+          >{#if kindMeta.icon === 'movie'}<Film size={16} aria-hidden="true" />{:else}<Tv
+              size={16}
+              aria-hidden="true"
+            />{/if}</span
+        >
         <span>{item.mediaKind === 'movie' ? 'Movie' : 'TV Episode'}</span>
       </Badge>
     </td>
@@ -267,10 +271,11 @@
             aria-label={`Inspect ${item.displayTitle}`}
             onclick={() => onInspect(row)}
           >
-            <span class="material-icons" aria-hidden="true">info_outline</span>
+            <Info size={16} aria-hidden="true" />
           </button>
         {/if}
-        <Button variant="ghost" size="sm" icon="travel_explore" onclick={() => onSearchItem(item)}>
+        <Button variant="ghost" size="sm" onclick={() => onSearchItem(item)}
+          ><Search size={16} aria-hidden="true" />
           Search
         </Button>
       </div>
@@ -327,7 +332,7 @@
     border: 1px solid var(--cui-glass-border);
     background: color-mix(in srgb, var(--cui-primary) 12%, var(--cui-surface-2));
     font-family: var(--cui-font-mono);
-    font-size: 0.65rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     color: var(--cui-primary);
     overflow: hidden;
@@ -380,11 +385,6 @@
     border-color: var(--cui-glass-border-active);
   }
 
-  .expand-btn .material-icons,
-  .icon-btn .material-icons {
-    font-size: 1rem;
-  }
-
   .title-link,
   .title-text {
     display: inline-flex;
@@ -428,7 +428,7 @@
     background: var(--cui-input-bg-heavy);
     border: 1px solid var(--cui-glass-border);
     font-family: var(--cui-font-mono);
-    font-size: 0.68rem;
+    font-size: var(--cui-text-xs);
     font-variant-numeric: tabular-nums;
     color: var(--cui-text-tertiary);
     flex-shrink: 0;
@@ -443,7 +443,7 @@
     border-radius: var(--cui-radius-sm);
     background: color-mix(in srgb, var(--cui-primary) 8%, transparent);
     font-family: var(--cui-font-mono);
-    font-size: 0.66rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-primary);
     cursor: pointer;
   }
@@ -454,7 +454,7 @@
     background: color-mix(in srgb, var(--cui-primary) 12%, transparent);
     border: 1px solid color-mix(in srgb, var(--cui-primary) 28%, transparent);
     font-family: var(--cui-font-mono);
-    font-size: 0.68rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     color: var(--cui-primary);
@@ -479,6 +479,7 @@
   }
 
   .badge-icon {
+    display: inline-flex;
     font-size: 0.85rem;
     margin-inline-end: 3px;
   }
@@ -513,5 +514,12 @@
     align-items: center;
     justify-content: flex-end;
     gap: 6px;
+  }
+  @media (pointer: coarse) {
+    .expand-btn,
+    .icon-btn {
+      min-width: var(--cui-touch-min);
+      min-height: var(--cui-touch-min);
+    }
   }
 </style>

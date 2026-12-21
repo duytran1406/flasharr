@@ -623,7 +623,7 @@
     aria-live="polite"
     aria-label={`${mediaRecordCount} top-level media records`}>{mediaRecordCount} media</span
   >
-  <div class="section-box bento-card">
+  <div class="section-box">
     <DownloadsToolbar
       connectionText={$realtimeConnectionIndicator.text}
       connected={$isRealtimeConnected}
@@ -767,7 +767,7 @@
 
 <style>
   .downloads-container {
-    padding: 24px;
+    padding: var(--cui-space-md) clamp(var(--cui-space-sm), 2vw, var(--cui-space-xl));
     height: 100%;
     box-sizing: border-box;
     display: flex;
@@ -781,7 +781,7 @@
     padding: 0;
     margin: -1px;
     overflow: hidden;
-    clip: rect(0, 0, 0, 0);
+    clip-path: inset(50%);
     white-space: nowrap;
     border: 0;
   }
@@ -795,10 +795,7 @@
     font-size: 0.8rem;
   }
   .section-box {
-    background: var(--cui-glass);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-lg);
-    padding: 0;
+    background: var(--cui-surface-1);
     overflow: hidden;
     display: flex;
     flex-direction: column;

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ArrowRight, ListVideo, Plus } from 'lucide-svelte';
   import { resolve } from '$app/paths';
   import { isActiveState, taskSource } from '$lib/components/downloads/downloadsHelpers';
   import { formatETA, formatSpeed, type DownloadTask } from '$lib/stores/downloads.svelte';
@@ -20,13 +21,14 @@
   aria-label="Active download queue"
 >
   <div class="card-header-premium">
-    <span class="header-dot queue-dot" class:active={activeDownloads.length > 0} aria-hidden="true"
-    ></span>
-    <span class="label-text">ACTIVE QUEUE</span>
+    <ListVideo size={18} aria-hidden="true" />
+    <h2 class="label-text">Active queue</h2>
     {#if activeDownloads.length > 0}
       <span class="header-count-pill">{activeDownloads.length}</span>
     {/if}
-    <a href={resolve('/downloads')} class="view-link-premium">Queue →</a>
+    <a href={resolve('/downloads')} class="view-link-premium"
+      >Queue <ArrowRight size={16} aria-hidden="true" /></a
+    >
   </div>
 
   <div class="card-body-premium queue-list">
@@ -37,7 +39,7 @@
         {@const source = taskSource(dl)}
         {@const active = isActiveState(dl.state)}
         <a
-          href={`${resolve('/downloads')}?task=${encodeURIComponent(dl.id)}`}
+          href={resolve(`/downloads?task=${encodeURIComponent(dl.id)}` as '/downloads')}
           class="queue-row"
           class:is-active={active}
         >
@@ -45,7 +47,7 @@
             {#if posterUrl && !failedPosters[dl.id]}
               <img
                 src={posterUrl}
-                alt={mediaInfo.cleanTitle}
+                alt=""
                 loading="lazy"
                 onerror={() => {
                   failedPosters = { ...failedPosters, [dl.id]: true };
@@ -60,9 +62,9 @@
             <div class="queue-top-line">
               <span class="queue-title" title={dl.filename}>
                 {mediaInfo.cleanTitle}{#if mediaInfo.episodeTag}
-                  <span class="queue-ep">{' · '}{mediaInfo.episodeTag}</span>
+                  <span class="queue-ep"> · {mediaInfo.episodeTag}</span>
                 {:else if mediaInfo.year}
-                  <span class="queue-year">{' '}({mediaInfo.year})</span>
+                  <span class="queue-year"> ({mediaInfo.year})</span>
                 {/if}
               </span>
               <span class="queue-pct">{(dl.progress || 0).toFixed(0)}%</span>
@@ -97,7 +99,7 @@
           <span>Queued Fshare, Debrid, and torrent jobs stream live here.</span>
         </div>
         <button type="button" class="queue-add-btn" onclick={() => ui.openAddDownload()}>
-          + Add
+          <Plus size={16} aria-hidden="true" /> Add
         </button>
       </div>
     {/if}
@@ -106,25 +108,11 @@
 
 <style>
   .drawer-card {
-    --card-accent: var(--cui-primary);
     display: flex;
     flex-direction: column;
     gap: 0.55rem;
     min-height: 0;
     overflow: hidden;
-  }
-
-  .header-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--cui-text-tertiary);
-    flex-shrink: 0;
-  }
-
-  .queue-dot.active {
-    background: var(--cui-primary);
-    box-shadow: 0 0 8px color-mix(in srgb, var(--cui-primary) 75%, transparent);
   }
 
   .queue-list {
@@ -143,9 +131,7 @@
     align-items: center;
     gap: 0.62rem;
     padding: 0.42rem 0.55rem;
-    border-radius: var(--cui-radius-control, 8px);
-    background: color-mix(in srgb, var(--cui-surface-0) 48%, transparent);
-    border: 1px solid var(--cui-glass-border);
+    border-bottom: 1px solid var(--cui-glass-border);
     text-decoration: none;
     color: inherit;
     min-width: 0;
@@ -187,10 +173,10 @@
 
   .queue-monogram {
     font-family: var(--cui-font-mono);
-    font-size: 0.58rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     letter-spacing: 0.04em;
-    color: var(--cui-text-tertiary);
+    color: var(--cui-text-secondary);
   }
 
   .queue-main {
@@ -221,28 +207,29 @@
 
   .queue-ep {
     font-family: var(--cui-font-mono);
-    font-size: 0.65rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     color: var(--cui-primary);
   }
 
   .queue-year {
     font-family: var(--cui-font-mono);
-    font-size: 0.65rem;
+    font-size: var(--cui-text-xs);
     font-weight: 600;
-    color: var(--cui-text-tertiary);
+    color: var(--cui-text-secondary);
   }
 
   .queue-pct {
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: 0.68rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     color: var(--cui-primary);
     flex-shrink: 0;
   }
 
   .queue-sub-line {
+    flex-wrap: wrap;
     display: flex;
     align-items: center;
     gap: 0.45rem;
@@ -253,7 +240,7 @@
     padding: 1px 5px;
     border-radius: 4px;
     font-family: var(--cui-font-mono);
-    font-size: 0.54rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     letter-spacing: 0.05em;
     text-transform: uppercase;
@@ -284,7 +271,7 @@
   .queue-telemetry {
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: 0.63rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
     white-space: nowrap;
     overflow: hidden;
@@ -312,10 +299,6 @@
 
   .queue-idle {
     margin: auto 0;
-    padding: 0.68rem 0.78rem;
-    border-radius: var(--cui-radius-control, 8px);
-    background: color-mix(in srgb, var(--cui-surface-0) 45%, transparent);
-    border: 1px solid var(--cui-glass-border);
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -330,18 +313,22 @@
   }
 
   .queue-idle-copy strong {
-    font-size: 0.74rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     color: var(--cui-text-primary);
   }
 
   .queue-idle-copy span {
-    font-size: 0.64rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
     line-height: 1.35;
   }
 
   .queue-add-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--cui-space-xxs);
+    min-height: var(--cui-touch-min);
     flex-shrink: 0;
     padding: 0.34rem 0.66rem;
     border-radius: var(--cui-radius-sm, 6px);
@@ -349,7 +336,7 @@
     border: 1px solid color-mix(in srgb, var(--cui-primary) 32%, transparent);
     color: var(--cui-primary);
     font-family: var(--cui-font-mono);
-    font-size: 0.62rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     cursor: pointer;
     transition:
@@ -364,6 +351,11 @@
     }
   }
 
+  @media (max-width: 1024px) {
+    .queue-list {
+      max-height: 360px;
+    }
+  }
   @supports not (scrollbar-color: auto) {
     .queue-list {
       scrollbar-width: auto;

@@ -41,7 +41,7 @@
               ? `${source.count ?? 0}`
               : source.state === 'timed_out'
                 ? 'timeout'
-                : 'err'}
+                : 'failed'}
         </span>
       </div>
     {/each}
@@ -65,10 +65,7 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--cui-space-sm);
-    padding: 0.5rem 0.75rem;
-    background: color-mix(in srgb, var(--cui-surface-2) 76%, transparent);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-control, 8px);
+    padding-block: var(--cui-space-xs);
     color: var(--cui-text-secondary);
     font: 12px var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
@@ -83,6 +80,7 @@
   }
 
   .source-pill {
+    overflow-wrap: anywhere;
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -90,7 +88,7 @@
     border-radius: var(--cui-radius-full);
     background: var(--cui-surface-1);
     border: 1px solid var(--cui-glass-border);
-    font-size: 0.7rem;
+    font-size: var(--cui-text-xs);
   }
 
   .source-pill strong {
@@ -139,7 +137,6 @@
 
   .searching .dot {
     background: var(--cui-primary);
-    box-shadow: 0 0 6px color-mix(in srgb, var(--cui-primary) 70%, transparent);
   }
 
   .done .dot {
@@ -152,9 +149,9 @@
 
   .summary {
     margin: 0;
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .summary b {

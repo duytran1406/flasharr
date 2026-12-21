@@ -254,14 +254,6 @@ h6 {
   outline: 2px solid var(--cui-primary);
   outline-offset: 2px;
 }
-button:focus-visible,
-a:focus-visible,
-[role="button"]:focus-visible {
-  box-shadow:
-    0 0 0 2px var(--cui-primary),
-    0 0 15px var(--cui-input-focus);
-  outline: none;
-}
 .font-heading {
   font-family: var(--cui-font-heading);
   letter-spacing: -0.02em;
