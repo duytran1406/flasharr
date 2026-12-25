@@ -378,6 +378,7 @@ pub async fn build(config: &ServerConfig) -> Result<App, CoreError> {
         &services,
         Arc::clone(&engine),
         built_in_managers.clone(),
+        Arc::clone(&embedded.repo) as Arc<dyn EmbeddedCatalogStore>,
         direct_http,
     );
     let auth = Arc::new(build_auth(&store, key.clone()));
@@ -665,12 +666,14 @@ async fn start_engine(
 /// The acquisition pipeline (task M2-5): wired with the built-in direct HTTP
 /// fallback resolver and always-active [`ImportService`] backed by the two
 /// embedded `Radarr` + `Sonarr` library managers.
+#[allow(clippy::too_many_arguments)]
 fn start_acquisitions(
     tasks: &TaskSupervisor,
     repo: Arc<dyn AcquisitionRepo>,
     services: &ConfigServices,
     engine: Arc<Engine>,
     mut libraries: Vec<Arc<dyn LibraryManager>>,
+    catalog_store: Arc<dyn EmbeddedCatalogStore>,
     direct_http: Arc<dyn LinkResolver>,
 ) -> Arc<AcquisitionService> {
     let providers = RegistryProviders::new(
@@ -701,7 +704,10 @@ fn start_acquisitions(
         providers: Arc::new(providers),
         placement: Arc::new(Placement::new(
             Arc::new(RealFileOps),
-            Arc::new(SettingsPlacementConfig::new(Arc::clone(&services.settings))),
+            Arc::new(
+                SettingsPlacementConfig::new(Arc::clone(&services.settings))
+                    .with_catalog(catalog_store),
+            ),
         )),
         bus: Arc::clone(&services.bus),
         clock: Arc::new(SystemClock),

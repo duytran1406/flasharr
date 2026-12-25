@@ -147,12 +147,62 @@ fn number(bytes: &[u8], from: usize, len: usize) -> Option<u32> {
         .ok()
 }
 
-/// `Title (Year)`, or `Title` when the year is unknown. The title is sanitised.
+/// Formats a media title for folder/file naming: converts spaced colons
+/// (`": "` / `" : "`) to `" - "` (Sonarr/Radarr smart colon replacement),
+/// trims trailing colons, turns in-word colons (e.g. `"Re:Zero"`) into `"-"`,
+/// and passes the result through [`sanitize_name`].
+pub fn sanitize_title(title: &str) -> String {
+    let trimmed = title.trim();
+    let mut normalized = String::with_capacity(trimmed.len() + 4);
+    let mut chars = trimmed.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == ':' {
+            let mut had_space_after = false;
+            while chars.peek().is_some_and(|c| c.is_whitespace()) {
+                had_space_after = true;
+                chars.next();
+            }
+            if chars.peek().is_none() {
+                while normalized.ends_with(char::is_whitespace) {
+                    normalized.pop();
+                }
+                continue;
+            }
+            if normalized.trim().is_empty() {
+                normalized.clear();
+                continue;
+            }
+            if had_space_after {
+                while normalized.ends_with(char::is_whitespace) {
+                    normalized.pop();
+                }
+                normalized.push_str(" - ");
+            } else {
+                normalized.push('-');
+            }
+        } else {
+            normalized.push(ch);
+        }
+    }
+    sanitize_name(&normalized)
+}
+
+/// `Title (Year)`, or `Title` when the year is unknown or already present in the
+/// title. Colons follow smart replacement before remaining illegal path characters
+/// are sanitised.
 pub fn title_with_year(title: &str, year: Option<u16>) -> String {
-    let title = sanitize_name(title);
+    let clean = sanitize_title(title);
     match year {
-        Some(year) => format!("{title} ({year})"),
-        None => title,
+        Some(year) => {
+            let suffix = format!(" ({year})");
+            let token = format!(" ({year}) ");
+            if clean.ends_with(&suffix) || clean.contains(&token) {
+                clean
+            } else {
+                format!("{clean} ({year})")
+            }
+        }
+        None => clean,
     }
 }
 
@@ -380,6 +430,53 @@ mod tests {
         for bad in ["", "/", "../a.mkv", "a/../../b.mkv", "a/..", "a\0b"] {
             assert!(safe_relative(bad).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn title_with_year_prevents_double_year_and_formats_colons_smartly() {
+        assert_eq!(title_with_year("Bluey (2018)", Some(2018)), "Bluey (2018)");
+        assert_eq!(title_with_year("Bluey (2018) ", Some(2018)), "Bluey (2018)");
+        assert_eq!(
+            title_with_year("The Office (2005) (US)", Some(2005)),
+            "The Office (2005) (US)"
+        );
+        assert_eq!(
+            title_with_year("The Office (US)", Some(2005)),
+            "The Office (US) (2005)"
+        );
+        assert_eq!(
+            title_with_year("Title (2017)", Some(2018)),
+            "Title (2017) (2018)"
+        );
+        assert_eq!(title_with_year("1984", Some(1984)), "1984 (1984)");
+
+        assert_eq!(
+            title_with_year("The Walking Dead: Dead City", Some(2023)),
+            "The Walking Dead - Dead City (2023)"
+        );
+        assert_eq!(
+            title_with_year("Doraemon: Nobita's Dinosaur", Some(2006)),
+            "Doraemon - Nobita's Dinosaur (2006)"
+        );
+        assert_eq!(
+            title_with_year("Title : Subtitle", Some(2020)),
+            "Title - Subtitle (2020)"
+        );
+        assert_eq!(title_with_year("Title:", Some(2020)), "Title (2020)");
+        assert_eq!(title_with_year("Re:Zero", Some(2016)), "Re-Zero (2016)");
+        assert_eq!(title_with_year("12:01", Some(1993)), "12-01 (1993)");
+        assert_eq!(
+            title_with_year("Steins;Gate", Some(2011)),
+            "Steins;Gate (2011)"
+        );
+        assert_eq!(
+            episode_file_name("Bluey (2018)", Some(2018), 1, 1, "mkv"),
+            "Bluey (2018) - S01E01.mkv"
+        );
+        assert_eq!(
+            movie_folder("Doraemon: Nobita's Dinosaur", Some(2006), None),
+            PathBuf::from("Doraemon - Nobita's Dinosaur (2006)")
+        );
     }
 
     #[test]

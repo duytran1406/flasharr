@@ -19,26 +19,28 @@ use regex::Regex;
 use std::sync::OnceLock;
 
 use crate::{
-    app::import::{classify, FileKind},
+    app::import::{classify, is_inside, FileKind},
     domain::{
-        media::{MediaKind, Target},
+        media::{MediaKind, MediaRef, Target},
         media_probe::{self, ContainerFormat, MediaProbeReport, ProbeError},
         release::{normalize_vietnamese, smart_parse, ParsedMedia, QualityAttributes},
-        CoreError,
+        CoreError, ErrorClass,
     },
     ports::{
-        AcquisitionRepo, Clock, FileOps, ImportStatus, ImportTicket, LibraryKind, PlacedFiles,
+        AcquisitionRepo, Clock, FileOps, ImportStatus, ImportTicket, LibraryKind, LinkKind,
+        PlacedFiles,
     },
 };
 
 use super::store_port::{
-    is_cutoff_met, CatalogFile, CatalogHistoryEntry, CatalogMediaKind, CatalogMovie,
-    CatalogQualityProfile, CatalogSeries, EmbeddedCatalogStore, FileSwapOutcome, HistoryEventType,
-    WantedJob, WantedReason, WantedState, WantedTargetKind,
+    is_cutoff_met, real_external_id, CatalogFile, CatalogHistoryEntry, CatalogMediaKind,
+    CatalogMovie, CatalogQualityProfile, CatalogSeries, EmbeddedCatalogStore, FileSwapOutcome,
+    HistoryEventType, WantedJob, WantedReason, WantedState, WantedTargetKind,
 };
 
 const TICKET_PREFIX: &str = "embedded:";
 const MAX_EPISODE_SPAN: u32 = 100;
+const SIDECAR_EXTENSIONS: [&str; 8] = ["srt", "ass", "ssa", "vtt", "sub", "smi", "mka", "nfo"];
 
 /// Context shared between [`super::manager::EmbeddedLibraryManager`] and the importer.
 pub struct ImporterContext {
@@ -69,6 +71,14 @@ impl ImporterContext {
     }
 }
 
+fn encode_files_ticket(acq_id: &str, paths: &[String]) -> Result<ImportTicket, CoreError> {
+    Ok(ImportTicket(format!(
+        "{TICKET_PREFIX}files:{}",
+        serde_json::to_string(&(acq_id, paths))
+            .map_err(|e| CoreError::permanent(e.to_string()))?
+    )))
+}
+
 /// Executes synchronous post-placement file registration for movies and TV episodes.
 pub async fn request_import(
     ctx: &ImporterContext,
@@ -76,45 +86,58 @@ pub async fn request_import(
 ) -> Result<ImportTicket, CoreError> {
     validate_placed_kind(ctx.kind, placed)?;
     let acq_str = placed.acquisition.as_str();
-    // Persist exact requested paths in the ticket: another episode of the same
-    // torrent must never reuse the first episode's successful import.
-    let ticket = ImportTicket(format!(
-        "{TICKET_PREFIX}files:{}",
-        serde_json::to_string(&(acq_str, &placed.paths))
-            .map_err(|e| CoreError::permanent(e.to_string()))?
-    ));
-    if ctx.cached_ticket(&ticket).is_some() {
-        return Ok(ticket);
-    }
     let existing = ctx.store.find_files_by_acquisition(acq_str).await?;
-    let mut remaining = placed.clone();
-    remaining
-        .paths
-        .retain(|path| !existing.iter().any(|file| file.absolute_path == *path));
-    if !placed.paths.is_empty() && remaining.paths.is_empty() {
+    let mut already_registered = Vec::new();
+    let mut remaining_paths = Vec::new();
+    for path in &placed.paths {
+        if let Some(found) = existing.iter().find(|file| file.absolute_path == *path) {
+            already_registered.push(found.absolute_path.clone());
+            continue;
+        }
+        if !ctx.files.exists(Path::new(path)).await? {
+            if let Some(found) = existing
+                .iter()
+                .find(|file| basename_of(&file.absolute_path) == basename_of(path))
+            {
+                already_registered.push(found.absolute_path.clone());
+                continue;
+            }
+        }
+        remaining_paths.push(path.clone());
+    }
+    if !placed.paths.is_empty() && remaining_paths.is_empty() {
+        let ticket = encode_files_ticket(acq_str, &already_registered)?;
         ctx.remember_ticket(&ticket, ImportStatus::Imported);
         return Ok(ticket);
     }
-    let placed = &remaining;
-    if placed.paths.is_empty() {
+    if remaining_paths.is_empty() {
         return Err(CoreError::invalid(
             "No placed file paths were supplied for import.",
         ));
     }
+    let remaining = PlacedFiles {
+        paths: remaining_paths,
+        ..placed.clone()
+    };
 
-    let release_hint = lookup_acquisition_title(ctx.acquisitions.as_deref(), placed).await;
-    let sizes = collect_placed_sizes(ctx.files.as_ref(), &placed.paths).await?;
+    let release_hint = lookup_acquisition_title(ctx.acquisitions.as_deref(), &remaining).await;
+    let sizes = collect_placed_sizes(ctx.files.as_ref(), &remaining.paths).await?;
     let now_ms = ctx.clock.now().millis();
 
-    match ctx.kind {
+    let imported_paths = match ctx.kind {
         LibraryKind::Radarr => {
-            import_placed_movie(ctx, placed, release_hint.as_deref(), &sizes, now_ms).await?;
+            import_placed_movie(ctx, &remaining, release_hint.as_deref(), &sizes, now_ms).await?
         }
         LibraryKind::Sonarr => {
-            import_placed_series(ctx, placed, release_hint.as_deref(), &sizes, now_ms).await?;
+            import_placed_series(ctx, &remaining, release_hint.as_deref(), &sizes, now_ms).await?
         }
-    }
+    };
 
+    // Persist exact effective registered paths in the ticket so `import_status`
+    // immediately confirms even when out-of-folder files were relocated.
+    let mut effective_paths = already_registered;
+    effective_paths.extend(imported_paths);
+    let ticket = encode_files_ticket(acq_str, &effective_paths)?;
     ctx.remember_ticket(&ticket, ImportStatus::Imported);
     Ok(ticket)
 }
@@ -251,7 +274,7 @@ async fn import_placed_movie(
     release_hint: Option<&str>,
     sizes: &HashMap<String, i64>,
     now_ms: i64,
-) -> Result<(), CoreError> {
+) -> Result<Vec<String>, CoreError> {
     let movie = resolve_target_movie(ctx.store.as_ref(), placed).await?;
     let profile =
         load_profile_or_default(ctx.store.as_ref(), ctx.kind, movie.quality_profile_id).await?;
@@ -262,7 +285,7 @@ async fn import_placed_movie(
         .ok_or_else(|| CoreError::invalid("No importable video file in movie placement."))?;
 
     let size_bytes = sizes.get(video_path).copied().unwrap_or(0);
-    import_single_movie_file(
+    let swap = import_single_movie_file(
         ctx,
         &movie,
         &profile,
@@ -273,7 +296,7 @@ async fn import_placed_movie(
         now_ms,
     )
     .await?;
-    Ok(())
+    Ok(vec![swap.stored.absolute_path])
 }
 
 /// Registers one movie file, unlinks any superseded old file on upgrade, updates wanted
@@ -289,22 +312,40 @@ pub async fn import_single_movie_file(
     acquisition_id: Option<&str>,
     now_ms: i64,
 ) -> Result<FileSwapOutcome, CoreError> {
+    let probe_report = probe_media_file(video_path)?;
+    let reloc = prepare_relocation(ctx.files.as_ref(), &movie.folder_path, video_path, None, false)
+        .await?;
+    let effective_path = match &reloc {
+        RelocationPlan::Moved { effective_path } => effective_path.clone(),
+        _ => video_path.to_owned(),
+    };
     let mut record = build_catalog_file_record(
         CatalogMediaKind::Movie,
         &movie.folder_path,
-        video_path,
+        &effective_path,
         size_bytes,
         release_hint,
         acquisition_id,
     );
-    enrich_record_with_media_probe(&mut record, video_path)?;
+    if let Some(report) = probe_report.as_ref() {
+        apply_probe_report(&mut record, report);
+    }
     let cutoff_met = is_cutoff_met(profile, record.quality_score, record.custom_format_score);
-    let swap = ctx
+    let mut swap = ctx
         .store
         .register_movie_file(movie.id, &record, cutoff_met, now_ms)
         .await?;
 
-    unlink_superseded_files(ctx.files.as_ref(), &swap.replaced, video_path).await?;
+    unlink_superseded_files(ctx.files.as_ref(), &swap.replaced, &effective_path).await?;
+    let final_path = finalize_deferred_relocation(
+        ctx,
+        CatalogMediaKind::Movie,
+        &movie.folder_path,
+        &reloc,
+        &mut swap,
+        effective_path,
+    )
+    .await?;
     settle_movie_wanted_job(ctx.store.as_ref(), movie, cutoff_met, now_ms).await?;
 
     let event_type = if swap.was_upgrade {
@@ -315,7 +356,7 @@ pub async fn import_single_movie_file(
     let rel_title = record
         .original_release
         .clone()
-        .unwrap_or_else(|| basename_of(video_path).to_owned());
+        .unwrap_or_else(|| basename_of(&final_path).to_owned());
     ctx.store
         .append_history(
             &CatalogHistoryEntry {
@@ -333,7 +374,7 @@ pub async fn import_single_movie_file(
                 dedupe_key: None,
                 info_hash: None,
                 acquisition_id: acquisition_id.map(str::to_owned),
-                file_path: Some(video_path.to_owned()),
+                file_path: Some(final_path),
                 message: None,
                 created_at: now_ms,
             },
@@ -349,12 +390,12 @@ async fn import_placed_series(
     release_hint: Option<&str>,
     sizes: &HashMap<String, i64>,
     now_ms: i64,
-) -> Result<(), CoreError> {
+) -> Result<Vec<String>, CoreError> {
     let series = resolve_target_series(ctx.store.as_ref(), placed).await?;
     let profile =
         load_profile_or_default(ctx.store.as_ref(), ctx.kind, series.quality_profile_id).await?;
 
-    let mut imported_count = 0usize;
+    let mut effective_paths = Vec::new();
     for path in &placed.paths {
         if !matches!(classify(path), FileKind::Video { .. }) {
             continue;
@@ -364,7 +405,7 @@ async fn import_placed_series(
         };
         let pairs: Vec<(u32, u32)> = episodes.into_iter().map(|ep| (season, ep)).collect();
         let size_bytes = sizes.get(path).copied().unwrap_or(0);
-        import_single_episode_file(
+        let swap = import_single_episode_file(
             ctx,
             &series,
             &profile,
@@ -376,15 +417,15 @@ async fn import_placed_series(
             now_ms,
         )
         .await?;
-        imported_count += 1;
+        effective_paths.push(swap.stored.absolute_path);
     }
 
-    if imported_count == 0 {
+    if effective_paths.is_empty() {
         return Err(CoreError::invalid(
             "Could not map any placed video file to a season and episode number.",
         ));
     }
-    Ok(())
+    Ok(effective_paths)
 }
 
 /// Registers one single- or multi-episode file, unlinks any superseded old file on
@@ -401,22 +442,50 @@ pub async fn import_single_episode_file(
     acquisition_id: Option<&str>,
     now_ms: i64,
 ) -> Result<FileSwapOutcome, CoreError> {
+    let probe_report = probe_media_file(video_path)?;
+    let episode_season = episode_pairs
+        .first()
+        .map(|(s, _)| *s)
+        .or_else(|| extract_parent_season(video_path));
+    let reloc = prepare_relocation(
+        ctx.files.as_ref(),
+        &series.folder_path,
+        video_path,
+        episode_season,
+        series.season_folder,
+    )
+    .await?;
+    let effective_path = match &reloc {
+        RelocationPlan::Moved { effective_path } => effective_path.clone(),
+        _ => video_path.to_owned(),
+    };
     let mut record = build_catalog_file_record(
         CatalogMediaKind::Episode,
         &series.folder_path,
-        video_path,
+        &effective_path,
         size_bytes,
         release_hint,
         acquisition_id,
     );
-    enrich_record_with_media_probe(&mut record, video_path)?;
+    if let Some(report) = probe_report.as_ref() {
+        apply_probe_report(&mut record, report);
+    }
     let cutoff_met = is_cutoff_met(profile, record.quality_score, record.custom_format_score);
-    let swap = ctx
+    let mut swap = ctx
         .store
         .register_episode_file(series.id, episode_pairs, &record, cutoff_met, now_ms)
         .await?;
 
-    unlink_superseded_files(ctx.files.as_ref(), &swap.replaced, video_path).await?;
+    unlink_superseded_files(ctx.files.as_ref(), &swap.replaced, &effective_path).await?;
+    let final_path = finalize_deferred_relocation(
+        ctx,
+        CatalogMediaKind::Episode,
+        &series.folder_path,
+        &reloc,
+        &mut swap,
+        effective_path,
+    )
+    .await?;
     settle_episode_wanted_jobs(
         ctx.store.as_ref(),
         series,
@@ -435,7 +504,7 @@ pub async fn import_single_episode_file(
     let rel_title = record
         .original_release
         .clone()
-        .unwrap_or_else(|| basename_of(video_path).to_owned());
+        .unwrap_or_else(|| basename_of(&final_path).to_owned());
     ctx.store
         .append_history(
             &CatalogHistoryEntry {
@@ -453,7 +522,7 @@ pub async fn import_single_episode_file(
                 dedupe_key: None,
                 info_hash: None,
                 acquisition_id: acquisition_id.map(str::to_owned),
-                file_path: Some(video_path.to_owned()),
+                file_path: Some(final_path),
                 message: None,
                 created_at: now_ms,
             },
@@ -558,51 +627,183 @@ async fn resolve_target_movie(
     store: &dyn EmbeddedCatalogStore,
     placed: &PlacedFiles,
 ) -> Result<CatalogMovie, CoreError> {
-    if let Some(tmdb) = placed.media.ids.tmdb {
-        if let Some(found) = store.get_movie_by_tmdb(tmdb).await? {
-            return Ok(found);
-        }
-    }
-    let folded = fold_title(&placed.media.title);
-    if !folded.is_empty() {
-        if let Some(found) = store
-            .list_movies()
-            .await?
-            .into_iter()
-            .find(|m| m.title_folded == folded)
-        {
-            return Ok(found);
-        }
-    }
-    Err(CoreError::not_found(
-        "Target movie is not present in the embedded library.",
-    ))
+    find_catalog_movie(store, &placed.media)
+        .await?
+        .ok_or_else(|| CoreError::not_found("Target movie is not present in the embedded library."))
 }
 
 async fn resolve_target_series(
     store: &dyn EmbeddedCatalogStore,
     placed: &PlacedFiles,
 ) -> Result<CatalogSeries, CoreError> {
-    if let Some(found) = store
-        .get_series_by_external(placed.media.ids.tvdb, placed.media.ids.tmdb)
+    find_catalog_series(store, &placed.media)
         .await?
-    {
-        return Ok(found);
-    }
-    let folded = fold_title(&placed.media.title);
-    if !folded.is_empty() {
-        if let Some(found) = store
-            .list_series()
-            .await?
-            .into_iter()
-            .find(|s| s.title_folded == folded)
-        {
-            return Ok(found);
+        .ok_or_else(|| {
+            CoreError::not_found("Target series is not present in the embedded library.")
+        })
+}
+
+/// Resolves a tracked [`CatalogMovie`] by external IDs (TMDB -> IMDb) or unique
+/// year-disambiguated [`fold_title`] fallback while refusing candidates with
+/// conflicting real external IDs.
+pub async fn find_catalog_movie(
+    store: &dyn EmbeddedCatalogStore,
+    media: &MediaRef,
+) -> Result<Option<CatalogMovie>, CoreError> {
+    let tmdb = real_external_id(media.ids.tmdb);
+    if let Some(id) = tmdb {
+        if let Some(found) = store.get_movie_by_tmdb(id).await? {
+            return Ok(Some(found));
         }
     }
-    Err(CoreError::not_found(
-        "Target series is not present in the embedded library.",
-    ))
+    let imdb = normalize_imdb(media.ids.imdb.as_deref());
+    let folded = fold_title(&media.title);
+    if imdb.is_none() && folded.is_empty() {
+        return Ok(None);
+    }
+    let movies = store.list_movies().await?;
+    let compatible: Vec<&CatalogMovie> = movies
+        .iter()
+        .filter(|m| !movie_has_conflicting_ids(m, tmdb, imdb.as_deref()))
+        .collect();
+    if let Some(imdb_id) = imdb.as_deref() {
+        if let Some(found) = compatible
+            .iter()
+            .find(|m| normalize_imdb(m.imdb_id.as_deref()).as_deref() == Some(imdb_id))
+        {
+            return Ok(Some((*found).clone()));
+        }
+    }
+    if folded.is_empty() {
+        return Ok(None);
+    }
+    let matches: Vec<&CatalogMovie> = compatible
+        .into_iter()
+        .filter(|m| m.title_folded == folded)
+        .collect();
+    Ok(pick_unique_by_year(&matches, media.year, |m| m.year).cloned())
+}
+
+/// Resolves a tracked [`CatalogSeries`] by external IDs (TVDB/TMDB -> IMDb) or
+/// unique year-disambiguated [`fold_title`] fallback while refusing candidates
+/// with conflicting real external IDs.
+pub async fn find_catalog_series(
+    store: &dyn EmbeddedCatalogStore,
+    media: &MediaRef,
+) -> Result<Option<CatalogSeries>, CoreError> {
+    let tvdb = real_external_id(media.ids.tvdb);
+    let tmdb = real_external_id(media.ids.tmdb);
+    if tvdb.is_some() || tmdb.is_some() {
+        if let Some(found) = store.get_series_by_external(tvdb, tmdb).await? {
+            return Ok(Some(found));
+        }
+    }
+    let imdb = normalize_imdb(media.ids.imdb.as_deref());
+    let folded = fold_title(&media.title);
+    if imdb.is_none() && folded.is_empty() {
+        return Ok(None);
+    }
+    let series_list = store.list_series().await?;
+    let compatible: Vec<&CatalogSeries> = series_list
+        .iter()
+        .filter(|s| !series_has_conflicting_ids(s, tvdb, tmdb, imdb.as_deref()))
+        .collect();
+    if let Some(imdb_id) = imdb.as_deref() {
+        if let Some(found) = compatible
+            .iter()
+            .find(|s| normalize_imdb(s.imdb_id.as_deref()).as_deref() == Some(imdb_id))
+        {
+            return Ok(Some((*found).clone()));
+        }
+    }
+    if folded.is_empty() {
+        return Ok(None);
+    }
+    let matches: Vec<&CatalogSeries> = compatible
+        .into_iter()
+        .filter(|s| s.title_folded == folded)
+        .collect();
+    Ok(pick_unique_by_year(&matches, media.year, |s| s.year).cloned())
+}
+
+fn normalize_imdb(raw: Option<&str>) -> Option<String> {
+    raw.map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_ascii_lowercase)
+}
+
+fn movie_has_conflicting_ids(
+    movie: &CatalogMovie,
+    tmdb: Option<u32>,
+    imdb: Option<&str>,
+) -> bool {
+    if let (Some(want), Some(have)) = (tmdb, real_external_id(Some(movie.tmdb_id))) {
+        if want != have {
+            return true;
+        }
+    }
+    if let (Some(want), Some(have)) = (imdb, normalize_imdb(movie.imdb_id.as_deref()).as_deref()) {
+        if want != have {
+            return true;
+        }
+    }
+    false
+}
+
+fn series_has_conflicting_ids(
+    series: &CatalogSeries,
+    tvdb: Option<u32>,
+    tmdb: Option<u32>,
+    imdb: Option<&str>,
+) -> bool {
+    if let (Some(want), Some(have)) = (tvdb, real_external_id(Some(series.tvdb_id))) {
+        if want != have {
+            return true;
+        }
+    }
+    if let (Some(want), Some(have)) = (tmdb, real_external_id(series.tmdb_id)) {
+        if want != have {
+            return true;
+        }
+    }
+    if let (Some(want), Some(have)) = (imdb, normalize_imdb(series.imdb_id.as_deref()).as_deref()) {
+        if want != have {
+            return true;
+        }
+    }
+    false
+}
+
+/// Disambiguates title-folded matches using `wanted_year` without blindly picking
+/// the first row when remakes share a title.
+fn pick_unique_by_year<'a, T>(
+    candidates: &[&'a T],
+    wanted_year: Option<u16>,
+    year_of: impl Fn(&T) -> Option<u16>,
+) -> Option<&'a T> {
+    if candidates.is_empty() {
+        return None;
+    }
+    match wanted_year {
+        Some(year) => {
+            let exact: Vec<&'a T> = candidates
+                .iter()
+                .copied()
+                .filter(|item| year_of(item) == Some(year))
+                .collect();
+            if exact.len() == 1 {
+                return Some(exact[0]);
+            }
+            if exact.len() > 1 {
+                return None;
+            }
+            if candidates.len() == 1 && year_of(candidates[0]).is_none() {
+                return Some(candidates[0]);
+            }
+            None
+        }
+        None => (candidates.len() == 1).then(|| candidates[0]),
+    }
 }
 
 async fn load_profile_or_default(
@@ -660,12 +861,7 @@ pub fn build_catalog_file_record(
         languages.push("vi-sub".to_owned());
     }
 
-    let relative_path = Path::new(video_path)
-        .strip_prefix(Path::new(title_folder))
-        .ok()
-        .map(|p| p.to_string_lossy().into_owned())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| base.to_owned());
+    let relative_path = compute_relative_path(kind, title_folder, video_path);
 
     CatalogFile {
         id: 0,
@@ -693,17 +889,262 @@ pub fn build_catalog_file_record(
     }
 }
 
+enum RelocationPlan {
+    AlreadyInside,
+    Moved { effective_path: String },
+    DeferredForUpgrade { target_path: String },
+    KeptOriginal,
+}
+
+fn canonical_target_in_folder(
+    title_folder: &str,
+    video_path: &str,
+    episode_season: Option<u32>,
+    season_folder: bool,
+) -> Option<PathBuf> {
+    let trimmed = title_folder.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let folder = Path::new(trimmed);
+    if !folder.is_absolute() {
+        return None;
+    }
+    let base = basename_of(video_path);
+    if base.is_empty() || base == "." || base == ".." {
+        return None;
+    }
+    let dest = match episode_season {
+        Some(season) if season_folder => folder.join(format!("Season {season}")).join(base),
+        _ => folder.join(base),
+    };
+    is_inside(folder, &dest).then_some(dest)
+}
+
+async fn prepare_relocation(
+    files: &dyn FileOps,
+    title_folder: &str,
+    video_path: &str,
+    episode_season: Option<u32>,
+    season_folder: bool,
+) -> Result<RelocationPlan, CoreError> {
+    let trimmed = title_folder.trim();
+    if trimmed.is_empty() {
+        return Ok(RelocationPlan::KeptOriginal);
+    }
+    let folder = Path::new(trimmed);
+    if !folder.is_absolute() {
+        return Ok(RelocationPlan::KeptOriginal);
+    }
+    let src = Path::new(video_path);
+    if src.strip_prefix(folder).is_ok() {
+        return Ok(RelocationPlan::AlreadyInside);
+    }
+    let Some(dest) = canonical_target_in_folder(trimmed, video_path, episode_season, season_folder)
+    else {
+        return Ok(RelocationPlan::KeptOriginal);
+    };
+    if !files.exists(src).await? {
+        return Ok(RelocationPlan::KeptOriginal);
+    }
+    let Some(parent) = dest.parent() else {
+        return Ok(RelocationPlan::KeptOriginal);
+    };
+    files.create_dir_all(parent).await?;
+    if !files.confined(folder, parent).await? {
+        tracing::warn!(
+            src = video_path,
+            dst = %dest.display(),
+            title_folder = trimmed,
+            "refusing to relocate out-of-folder file outside canonical title folder"
+        );
+        return Ok(RelocationPlan::KeptOriginal);
+    }
+    if files.exists(&dest).await? {
+        return Ok(RelocationPlan::DeferredForUpgrade {
+            target_path: dest.to_string_lossy().into_owned(),
+        });
+    }
+    match files.place(src, &dest, LinkKind::Move).await {
+        Ok(()) => {
+            relocate_matching_sidecars(files, src, &dest).await;
+            Ok(RelocationPlan::Moved {
+                effective_path: dest.to_string_lossy().into_owned(),
+            })
+        }
+        Err(err) if is_non_regular_source_error(&err) => {
+            tracing::warn!(
+                %err,
+                src = video_path,
+                dst = %dest.display(),
+                "skipping importer relocation for non-regular/symlink file"
+            );
+            Ok(RelocationPlan::KeptOriginal)
+        }
+        Err(err) => Err(err),
+    }
+}
+
+async fn finalize_deferred_relocation(
+    ctx: &ImporterContext,
+    kind: CatalogMediaKind,
+    title_folder: &str,
+    reloc: &RelocationPlan,
+    swap: &mut FileSwapOutcome,
+    effective_path: String,
+) -> Result<String, CoreError> {
+    let RelocationPlan::DeferredForUpgrade { target_path } = reloc else {
+        return Ok(effective_path);
+    };
+    let was_superseded = swap
+        .replaced
+        .iter()
+        .any(|old| old.absolute_path == *target_path);
+    if !was_superseded {
+        tracing::warn!(
+            src = %effective_path,
+            dst = %target_path,
+            "destination already exists and is not superseded; keeping original placed path"
+        );
+        return Ok(effective_path);
+    }
+    let src = Path::new(&effective_path);
+    let dst = Path::new(target_path);
+    if ctx.files.exists(dst).await? {
+        tracing::warn!(
+            src = %effective_path,
+            dst = %target_path,
+            "superseded destination still exists on disk; keeping original placed path"
+        );
+        return Ok(effective_path);
+    }
+    match ctx.files.place(src, dst, LinkKind::Move).await {
+        Ok(()) => {
+            relocate_matching_sidecars(ctx.files.as_ref(), src, dst).await;
+            let new_rel = compute_relative_path(kind, title_folder, target_path);
+            ctx.store
+                .update_file_path(swap.stored.id, &new_rel, target_path)
+                .await?;
+            swap.stored.relative_path = new_rel;
+            swap.stored.absolute_path.clone_from(target_path);
+            Ok(target_path.clone())
+        }
+        Err(err) if is_non_regular_source_error(&err) => {
+            tracing::warn!(
+                %err,
+                src = %effective_path,
+                dst = %target_path,
+                "skipping post-upgrade importer relocation for non-regular/symlink file"
+            );
+            Ok(effective_path)
+        }
+        Err(err) => Err(err),
+    }
+}
+
+fn is_non_regular_source_error(err: &CoreError) -> bool {
+    err.class() == &ErrorClass::Invalid && err.message().contains("not a regular file")
+}
+
+async fn relocate_matching_sidecars(files: &dyn FileOps, src_video: &Path, dst_video: &Path) {
+    let (Some(src_dir), Some(dst_dir)) = (src_video.parent(), dst_video.parent()) else {
+        return;
+    };
+    let Some(stem) = src_video.file_stem().and_then(|s| s.to_str()) else {
+        return;
+    };
+    if stem.is_empty() {
+        return;
+    }
+    let Ok(entries) = files.list_files(src_dir).await else {
+        return;
+    };
+    for (path, _) in entries {
+        if path.parent() != Some(src_dir) || path == src_video {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if !is_matching_sidecar_name(name, stem) {
+            continue;
+        }
+        let dst_sidecar = dst_dir.join(name);
+        if files.exists(&dst_sidecar).await.unwrap_or(true) {
+            continue;
+        }
+        if let Err(err) = files.place(&path, &dst_sidecar, LinkKind::Move).await {
+            tracing::warn!(
+                %err,
+                src = %path.display(),
+                dst = %dst_sidecar.display(),
+                "could not relocate matching sidecar"
+            );
+        }
+    }
+}
+
+fn is_matching_sidecar_name(file_name: &str, video_stem: &str) -> bool {
+    let mut chars = file_name.chars();
+    for expected in video_stem.chars() {
+        let Some(actual) = chars.next() else {
+            return false;
+        };
+        if !actual.to_lowercase().eq(expected.to_lowercase()) {
+            return false;
+        }
+    }
+    if chars.next() != Some('.') {
+        return false;
+    }
+    let rest = chars.as_str();
+    let ext = rest.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    SIDECAR_EXTENSIONS.contains(&ext.as_str())
+}
+
+fn compute_relative_path(kind: CatalogMediaKind, title_folder: &str, video_path: &str) -> String {
+    let base = basename_of(video_path);
+    let trimmed = title_folder.trim();
+    if !trimmed.is_empty() {
+        if let Ok(rel) = Path::new(video_path).strip_prefix(Path::new(trimmed)) {
+            let s = rel.to_string_lossy().into_owned();
+            if !s.is_empty() {
+                return s;
+            }
+        }
+    }
+    if kind == CatalogMediaKind::Episode {
+        if let Some(parent_name) = Path::new(video_path)
+            .parent()
+            .and_then(|p| p.file_name())
+            .and_then(|n| n.to_str())
+        {
+            if is_season_dir_name(parent_name) {
+                return format!("{parent_name}/{base}");
+            }
+        }
+    }
+    base.to_owned()
+}
+
+fn is_season_dir_name(name: &str) -> bool {
+    if name.eq_ignore_ascii_case("specials") {
+        return true;
+    }
+    static SEASON_DIR: OnceLock<Option<Regex>> = OnceLock::new();
+    SEASON_DIR
+        .get_or_init(|| Regex::new(r"(?i)^(?:season\s*|s)\d{1,2}$").ok())
+        .as_ref()
+        .is_some_and(|re| re.is_match(name))
+}
+
 /// Probes an on-disk media file with [`media_probe::probe_path`] when present on the
 /// host filesystem, rejecting disguised executables/scripts/HTML or corrupt containers
-/// and enriching `record` with verified container stream metadata (`probed_json`,
-/// codecs, resolution, HDR hints, and embedded `vi`/`en` audio/subtitle tags).
+/// before any file relocation or catalog registration occurs.
 ///
 /// Virtual paths used by in-memory [`FileOps`] fakes (`NotFound` on the host OS) pass
-/// filename extension safety checks and leave `probed_json` as `"{}"`.
-fn enrich_record_with_media_probe(
-    record: &mut CatalogFile,
-    video_path: &str,
-) -> Result<(), CoreError> {
+/// filename extension safety checks and return `Ok(None)`.
+fn probe_media_file(video_path: &str) -> Result<Option<MediaProbeReport>, CoreError> {
     media_probe::safety::check_filename_safety(basename_of(video_path))?;
     let report = match media_probe::probe_path(Path::new(video_path)) {
         Ok(report) => report,
@@ -713,12 +1154,9 @@ fn enrich_record_with_media_probe(
                 "Malformed {container:?} container header in '{video_path}': {reason}"
             )));
         }
-        Err(ProbeError::Io(_)) => return Ok(()),
+        Err(ProbeError::Io(_)) => return Ok(None),
     };
-    if report.container != ContainerFormat::Unknown {
-        apply_probe_report(record, &report);
-    }
-    Ok(())
+    Ok((report.container != ContainerFormat::Unknown).then_some(report))
 }
 
 fn apply_probe_report(record: &mut CatalogFile, report: &MediaProbeReport) {
@@ -897,7 +1335,7 @@ pub(crate) fn basename_of(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
-pub(crate) fn fold_title(title: &str) -> String {
+pub fn fold_title(title: &str) -> String {
     normalize_vietnamese(title)
         .chars()
         .filter(|c| c.is_alphanumeric() || c.is_whitespace())
@@ -906,3 +1344,7 @@ pub(crate) fn fold_title(title: &str) -> String {
         .collect::<Vec<_>>()
         .join(" ")
 }
+
+#[cfg(test)]
+#[path = "importer_tests.rs"]
+mod tests;

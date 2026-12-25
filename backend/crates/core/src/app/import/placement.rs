@@ -16,12 +16,17 @@ use std::{
     sync::Arc,
 };
 
+#[cfg(test)]
+use super::plan::plan;
 use super::{
     config::PlacementConfigSource,
-    plan::{download_folder, plan, NotApplicable, PlanOutcome, PlannedMove, SkipReason},
+    plan::{
+        download_folder, plan_with_target_folder, validate_existing_target, NotApplicable,
+        PlanOutcome, PlannedMove, SkipReason,
+    },
 };
 use crate::{
-    domain::{acquisition::Acquisition, CoreError},
+    domain::{acquisition::Acquisition, media::MediaKind, CoreError},
     ports::{FileOps, LinkKind},
 };
 
@@ -223,15 +228,38 @@ impl Placement {
         source_dir: &Path,
         config: &super::PlacementConfig,
     ) -> Result<PlacementReport, CoreError> {
-        let planned = match plan(acquisition, source_dir, config) {
-            PlanOutcome::NotApplicable(reason) => {
-                return Ok(PlacementReport {
-                    not_applicable: Some(reason),
-                    files: Vec::new(),
-                });
-            }
-            PlanOutcome::Plan(planned) => planned,
+        let existing = match &acquisition.media {
+            Some(media) => self.config.existing_title_folder(media).await?,
+            None => None,
         };
+        if let (Some(media), Some(target)) = (&acquisition.media, existing.as_ref()) {
+            let configured = match media.kind {
+                MediaKind::Movie => &config.library.movies_root,
+                MediaKind::Series => &config.library.series_root,
+            };
+            let default_root = Path::new(configured.trim());
+            if !configured.trim().is_empty()
+                && validate_existing_target(default_root, target).is_none()
+            {
+                tracing::warn!(
+                    acquisition = %acquisition.id,
+                    title = %media.title,
+                    existing_folder = %target.folder.display(),
+                    configured_root = %default_root.display(),
+                    "existing catalog folder_path is outside configured library roots; falling back to default folder"
+                );
+            }
+        }
+        let planned =
+            match plan_with_target_folder(acquisition, source_dir, config, existing.as_ref()) {
+                PlanOutcome::NotApplicable(reason) => {
+                    return Ok(PlacementReport {
+                        not_applicable: Some(reason),
+                        files: Vec::new(),
+                    });
+                }
+                PlanOutcome::Plan(planned) => planned,
+            };
         let mut files = Vec::new();
         for skipped in planned.skipped {
             files.push(FilePlacement {

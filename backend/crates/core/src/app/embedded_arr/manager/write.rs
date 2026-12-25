@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::{
-    app::import::sanitize_name,
+    app::import::title_with_year,
     domain::{
         media::{ExternalIds, MediaKind, MediaRef},
         CoreError,
@@ -826,14 +826,13 @@ fn merge_external_ids(base: &ExternalIds, extra: &ExternalIds) -> ExternalIds {
 }
 
 pub(super) fn format_title_folder(root_path: &str, title: &str, year: Option<u16>) -> String {
-    let clean = if title.trim().is_empty() {
-        "Unknown Title".to_owned()
+    let leaf = if title.trim().is_empty() {
+        match year {
+            Some(y) => format!("Unknown Title ({y})"),
+            None => "Unknown Title".to_owned(),
+        }
     } else {
-        sanitize_name(title)
-    };
-    let leaf = match year {
-        Some(y) => format!("{clean} ({y})"),
-        None => clean,
+        title_with_year(title, year)
     };
     let base = root_path.trim_end_matches('/');
     if base.is_empty() {
@@ -1049,5 +1048,34 @@ pub(super) fn series_media_ref(s: &CatalogSeries) -> MediaRef {
         },
         title: s.title.clone(),
         year: s.year,
+    }
+}
+
+#[cfg(test)]
+mod format_title_folder_tests {
+    use super::format_title_folder;
+
+    #[test]
+    fn format_title_folder_prevents_double_year_and_uses_smart_colons() {
+        assert_eq!(
+            format_title_folder("/tv", "Bluey (2018)", Some(2018)),
+            "/tv/Bluey (2018)"
+        );
+        assert_eq!(
+            format_title_folder("/tv/", "The Walking Dead: Dead City", Some(2023)),
+            "/tv/The Walking Dead - Dead City (2023)"
+        );
+        assert_eq!(
+            format_title_folder("/movies", "Doraemon: Nobita's Dinosaur", Some(2006)),
+            "/movies/Doraemon - Nobita's Dinosaur (2006)"
+        );
+        assert_eq!(
+            format_title_folder("/tv", "Re:Zero", Some(2016)),
+            "/tv/Re-Zero (2016)"
+        );
+        assert_eq!(
+            format_title_folder("/tv", "   ", Some(2024)),
+            "/tv/Unknown Title (2024)"
+        );
     }
 }

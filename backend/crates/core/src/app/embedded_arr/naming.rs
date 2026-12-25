@@ -524,7 +524,15 @@ struct TokenValues<'a> {
 }
 
 fn render_template(template: &str, values: &TokenValues<'_>) -> String {
-    let year_str = values.year.map(|y| y.to_string()).unwrap_or_default();
+    let year_str = values
+        .year
+        .filter(|y| {
+            let suffix = format!(" ({y})");
+            let token = format!(" ({y}) ");
+            !(values.title.ends_with(&suffix) || values.title.contains(&token))
+        })
+        .map(|y| y.to_string())
+        .unwrap_or_default();
     let season_raw = values.season.map(|s| s.to_string()).unwrap_or_default();
     let season_pad = values.season.map(|s| format!("{s:02}")).unwrap_or_default();
     let ep_raw = format_episode_span(values.episodes, false);
@@ -980,6 +988,30 @@ mod tests {
         assert_eq!(
             format_episode_path(Path::new("/tv"), &ep, &cfg),
             PathBuf::from("/tv/The Bear {tvdb-403294}/Season 3/The Bear - 3x4 [403294].mkv")
+        );
+    }
+
+    #[test]
+    fn render_template_does_not_duplicate_year_already_in_title() {
+        let cfg = NamingConfig::default();
+        assert_eq!(
+            series_folder_name("Bluey (2018)", Some(2018), Some(353545), None),
+            "Bluey (2018) {tvdb-353545}"
+        );
+        assert_eq!(
+            movie_folder_name("Title (2020)", Some(2020), Some(12345)),
+            "Title (2020) {tmdb-12345}"
+        );
+        let ep = EpisodeNaming::single("Bluey (2018)", 1, 1, "mkv")
+            .with_year(2018)
+            .with_tvdb_id(353545)
+            .with_episode_title("Magic Xylophone")
+            .with_quality("WEB-DL-1080p");
+        assert_eq!(
+            format_episode_path(Path::new("/tv"), &ep, &cfg),
+            PathBuf::from(
+                "/tv/Bluey (2018) {tvdb-353545}/Season 01/Bluey (2018) - S01E01 - Magic Xylophone [WEB-DL-1080p].mkv"
+            )
         );
     }
 }

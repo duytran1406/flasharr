@@ -483,3 +483,150 @@ fn ready_smaller_movie_never_replaces_incomplete_larger_selected_movie() {
     assert_eq!(result.moves.len(), 1);
     assert_eq!(result.moves[0].index, 1);
 }
+
+#[test]
+fn plan_with_target_folder_reuses_sonarr_and_radarr_folders_and_respects_season_folder() {
+    use crate::app::import::ExistingTitleTarget;
+
+    let series_acq = acquisition(
+        "s2",
+        Some(media(MediaKind::Series, "Chi's Sweet Adventure", Some(2016))),
+        Some(Target::Episode {
+            season: 2,
+            episode: 1,
+        }),
+        &[("Chis.S02E01.mkv", 100)],
+    );
+    let existing_series = ExistingTitleTarget {
+        folder: PathBuf::from("/media/TV/Chi's Sweet Adventure"),
+        root: Some(PathBuf::from(SERIES)),
+        season_folder: Some(true),
+    };
+    let series_plan = planned(plan_with_target_folder(
+        &series_acq,
+        Path::new("/downloads/s2"),
+        &config(LinkKind::Hardlink),
+        Some(&existing_series),
+    ));
+    assert_eq!(
+        series_plan.moves[0].target,
+        Path::new(
+            "/media/TV/Chi's Sweet Adventure/Season 2/Chi's Sweet Adventure (2016) - S02E01.mkv"
+        )
+    );
+
+    let flat_target = ExistingTitleTarget {
+        folder: PathBuf::from("/media/TV/Chi's Sweet Adventure/"),
+        root: None,
+        season_folder: Some(false),
+    };
+    let flat_plan = planned(plan_with_target_folder(
+        &series_acq,
+        Path::new("/downloads/s2"),
+        &config(LinkKind::Hardlink),
+        Some(&flat_target),
+    ));
+    assert_eq!(
+        flat_plan.moves[0].target,
+        Path::new("/media/TV/Chi's Sweet Adventure/Chi's Sweet Adventure (2016) - S02E01.mkv")
+    );
+
+    let movie_acq = acquisition(
+        "m1",
+        Some(media(
+            MediaKind::Movie,
+            "Doraemon: Nobita's Dinosaur",
+            Some(2006),
+        )),
+        Some(Target::Movie),
+        &[("doraemon.mkv", 100)],
+    );
+    let existing_movie = ExistingTitleTarget {
+        folder: PathBuf::from("/media/Movies/Doraemon - Nobita's Dinosaur (2006)"),
+        root: Some(PathBuf::from(MOVIES)),
+        season_folder: None,
+    };
+    let movie_plan = planned(plan_with_target_folder(
+        &movie_acq,
+        Path::new("/downloads/m1"),
+        &config(LinkKind::Hardlink),
+        Some(&existing_movie),
+    ));
+    assert_eq!(
+        movie_plan.moves[0].target,
+        Path::new(
+            "/media/Movies/Doraemon - Nobita's Dinosaur (2006)/Doraemon - Nobita's Dinosaur (2006).mkv"
+        )
+    );
+}
+
+#[test]
+fn plan_with_target_folder_supports_multi_root_and_rejects_escaped_folders() {
+    use crate::app::import::ExistingTitleTarget;
+
+    let acq = acquisition(
+        "a1",
+        Some(media(MediaKind::Series, "Solo Leveling", Some(2024))),
+        Some(Target::Episode {
+            season: 1,
+            episode: 3,
+        }),
+        &[("Solo.S01E03.mkv", 100)],
+    );
+    let multi_root = ExistingTitleTarget {
+        folder: PathBuf::from("/media/Anime/Solo Leveling"),
+        root: Some(PathBuf::from("/media/Anime")),
+        season_folder: Some(true),
+    };
+    let multi_plan = planned(plan_with_target_folder(
+        &acq,
+        Path::new("/downloads/a1"),
+        &config(LinkKind::Hardlink),
+        Some(&multi_root),
+    ));
+    assert_eq!(multi_plan.moves[0].root, PathBuf::from("/media/Anime"));
+    assert_eq!(
+        multi_plan.moves[0].target,
+        Path::new("/media/Anime/Solo Leveling/Season 1/Solo Leveling (2024) - S01E03.mkv")
+    );
+
+    for bad in [
+        ExistingTitleTarget {
+            folder: PathBuf::from("/elsewhere/Solo Leveling"),
+            root: None,
+            season_folder: Some(true),
+        },
+        ExistingTitleTarget {
+            folder: PathBuf::from("/media/TV/../Other/Solo Leveling"),
+            root: Some(PathBuf::from(SERIES)),
+            season_folder: Some(true),
+        },
+        ExistingTitleTarget {
+            folder: PathBuf::from("Solo Leveling"),
+            root: Some(PathBuf::from(SERIES)),
+            season_folder: Some(true),
+        },
+        ExistingTitleTarget {
+            folder: PathBuf::from("/media/TV"),
+            root: Some(PathBuf::from(SERIES)),
+            season_folder: Some(true),
+        },
+        ExistingTitleTarget {
+            folder: PathBuf::new(),
+            root: None,
+            season_folder: Some(true),
+        },
+    ] {
+        let fallback = planned(plan_with_target_folder(
+            &acq,
+            Path::new("/downloads/a1"),
+            &config(LinkKind::Hardlink),
+            Some(&bad),
+        ));
+        assert_eq!(fallback.moves[0].root, PathBuf::from(SERIES));
+        assert_eq!(
+            fallback.moves[0].target,
+            Path::new("/media/TV/Solo Leveling (2024)/Season 1/Solo Leveling (2024) - S01E03.mkv")
+        );
+    }
+}

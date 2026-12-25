@@ -417,3 +417,83 @@ async fn ready_file_does_not_bypass_full_pack_duplicate_arbitration() {
         .file_size(Path::new("/downloads/p1/Show.S01E01.large.mkv"))
         .is_some());
 }
+
+struct WithExistingFolder {
+    cfg: PlacementConfig,
+    existing: Option<super::super::config::ExistingTitleTarget>,
+}
+
+#[async_trait]
+impl PlacementConfigSource for WithExistingFolder {
+    async fn current(&self) -> Result<PlacementConfig, CoreError> {
+        Ok(self.cfg.clone())
+    }
+
+    async fn existing_title_folder(
+        &self,
+        _media: &crate::domain::media::MediaRef,
+    ) -> Result<Option<super::super::config::ExistingTitleTarget>, CoreError> {
+        Ok(self.existing.clone())
+    }
+}
+
+#[tokio::test]
+async fn placement_reuses_existing_catalog_folder_and_falls_back_when_outside_root() {
+    use super::super::config::ExistingTitleTarget;
+
+    let fs = Arc::new(FakeFileOps::new());
+    fs.add_dir(SERIES);
+    fs.add_file("/downloads/s2/Show.S02E01.mkv", 100);
+    let acq = acquisition(
+        "s2",
+        Some(media(MediaKind::Series, "Chi's Sweet Adventure", Some(2016))),
+        Some(Target::Episode {
+            season: 2,
+            episode: 1,
+        }),
+        &[("Show.S02E01.mkv", 100)],
+    );
+    let placement = Placement::new(
+        fs.clone(),
+        Arc::new(WithExistingFolder {
+            cfg: config(LinkKind::Hardlink),
+            existing: Some(ExistingTitleTarget {
+                folder: "/media/TV/Chi's Sweet Adventure".into(),
+                root: Some(SERIES.into()),
+                season_folder: Some(true),
+            }),
+        }),
+    );
+    let report = placement.run(&acq).await.unwrap();
+    assert_eq!(report.outcome(), PlacementOutcome::Placed);
+    assert_eq!(
+        report.placed_paths(),
+        [Path::new(
+            "/media/TV/Chi's Sweet Adventure/Season 2/Chi's Sweet Adventure (2016) - S02E01.mkv"
+        )]
+    );
+
+    // Out-of-root catalog folder safely falls back to the default configured root.
+    let fs2 = Arc::new(FakeFileOps::new());
+    fs2.add_dir(SERIES);
+    fs2.add_file("/downloads/s2/Show.S02E01.mkv", 100);
+    let placement2 = Placement::new(
+        fs2,
+        Arc::new(WithExistingFolder {
+            cfg: config(LinkKind::Hardlink),
+            existing: Some(ExistingTitleTarget {
+                folder: "/outside/Chi's Sweet Adventure".into(),
+                root: None,
+                season_folder: Some(true),
+            }),
+        }),
+    );
+    let fallback_report = placement2.run(&acq).await.unwrap();
+    assert_eq!(fallback_report.outcome(), PlacementOutcome::Placed);
+    assert_eq!(
+        fallback_report.placed_paths(),
+        [Path::new(
+            "/media/TV/Chi's Sweet Adventure (2016)/Season 2/Chi's Sweet Adventure (2016) - S02E01.mkv"
+        )]
+    );
+}

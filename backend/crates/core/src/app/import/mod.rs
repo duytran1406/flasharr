@@ -23,12 +23,13 @@ mod service_tests;
 #[cfg(test)]
 mod test_support;
 
-pub use config::{FixedConfig, PlacementConfig, PlacementConfigSource};
+pub use config::{ExistingTitleTarget, FixedConfig, PlacementConfig, PlacementConfigSource};
 pub use naming::{
-    classify, episode_number, normalize_video_extension, sanitize_name, FileKind, VIDEO_EXTENSIONS,
+    classify, episode_number, is_inside, normalize_video_extension, sanitize_name, sanitize_title,
+    title_with_year, FileKind, VIDEO_EXTENSIONS,
 };
 pub use placement::{FileOutcome, FilePlacement, Placement, PlacementOutcome, PlacementReport};
 pub use plan::{
-    download_folder, plan, NotApplicable, Plan, PlanOutcome, PlannedMove, Rejected, SkipReason,
-    Skipped,
+    download_folder, plan, plan_with_target_folder, NotApplicable, Plan, PlanOutcome, PlannedMove,
+    Rejected, SkipReason, Skipped,
 };

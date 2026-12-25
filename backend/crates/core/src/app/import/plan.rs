@@ -9,10 +9,10 @@
 //! only paths that really are under the download root are re-rooted for symlinks
 //! (rule 28).
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use super::{
-    config::PlacementConfig,
+    config::{ExistingTitleTarget, PlacementConfig},
     naming::{
         classify, episode_file_name, episode_number, is_inside, movie_file_name, movie_folder,
         safe_relative, season_folder, series_folder, FileKind,
@@ -118,6 +118,17 @@ pub fn download_folder(acquisition: &Acquisition) -> String {
 
 /// Plans the placement of `acquisition`, whose files are in `source_dir`.
 pub fn plan(acquisition: &Acquisition, source_dir: &Path, config: &PlacementConfig) -> PlanOutcome {
+    plan_with_target_folder(acquisition, source_dir, config, None)
+}
+
+/// Plans the placement of `acquisition`, optionally reusing a canonical catalog
+/// folder (`existing`) when it is strictly confined inside a valid library root.
+pub fn plan_with_target_folder(
+    acquisition: &Acquisition,
+    source_dir: &Path,
+    config: &PlacementConfig,
+    existing: Option<&ExistingTitleTarget>,
+) -> PlanOutcome {
     let Some(media) = &acquisition.media else {
         return PlanOutcome::NotApplicable(NotApplicable::NoMediaInfo);
     };
@@ -132,11 +143,22 @@ pub fn plan(acquisition: &Acquisition, source_dir: &Path, config: &PlacementConf
     if acquisition.files.is_empty() {
         return PlanOutcome::NotApplicable(NotApplicable::NoFiles);
     }
+    let default_root = PathBuf::from(configured.trim());
+    let (root, existing_folder, season_folder) = match existing
+        .and_then(|target| validate_existing_target(&default_root, target))
+    {
+        Some((effective_root, rel_folder, use_season_folder)) => {
+            (effective_root, Some(rel_folder), use_season_folder)
+        }
+        None => (default_root, None, true),
+    };
     let mut builder = Builder {
         acquisition,
         source_dir,
         config,
-        root: PathBuf::from(configured.trim()),
+        root,
+        existing_folder,
+        season_folder,
         kind: link_kind(acquisition, config),
         plan: Plan::default(),
     };
@@ -155,6 +177,55 @@ pub fn plan(acquisition: &Acquisition, source_dir: &Path, config: &PlacementConf
     builder.plan.skipped.sort_by_key(|s| s.index);
     builder.plan.rejected.sort_by_key(|r| r.index);
     PlanOutcome::Plan(builder.plan)
+}
+
+/// Validates that `existing.folder` is strictly confined inside either its own
+/// registered root (`existing.root`) or `default_root`, returning
+/// `(effective_root, relative_title_folder, use_season_folder)`.
+pub(super) fn validate_existing_target(
+    default_root: &Path,
+    existing: &ExistingTitleTarget,
+) -> Option<(PathBuf, PathBuf, bool)> {
+    let folder = existing.folder.as_path();
+    if folder.as_os_str().is_empty() || !folder.is_absolute() {
+        return None;
+    }
+    let mut candidate_roots: Vec<&Path> = Vec::with_capacity(2);
+    if let Some(root) = existing
+        .root
+        .as_deref()
+        .filter(|r| !r.as_os_str().is_empty() && r.is_absolute())
+    {
+        candidate_roots.push(root);
+    }
+    if !candidate_roots.contains(&default_root) {
+        candidate_roots.push(default_root);
+    }
+    for root in candidate_roots {
+        if let Some(rel) = relative_inside_root(root, folder) {
+            return Some((
+                root.to_path_buf(),
+                rel,
+                existing.season_folder.unwrap_or(true),
+            ));
+        }
+    }
+    None
+}
+
+fn relative_inside_root(root: &Path, folder: &Path) -> Option<PathBuf> {
+    let stripped = folder.strip_prefix(root).ok()?;
+    let mut clean = PathBuf::new();
+    for comp in stripped.components() {
+        match comp {
+            Component::Normal(part) => clean.push(part),
+            _ => return None,
+        }
+    }
+    if clean.as_os_str().is_empty() {
+        return None;
+    }
+    is_inside(root, &root.join(&clean)).then_some(clean)
 }
 
 /// The configured link kind, except that active torrents are never moved out
@@ -191,6 +262,8 @@ struct Builder<'a> {
     source_dir: &'a Path,
     config: &'a PlacementConfig,
     root: PathBuf,
+    existing_folder: Option<PathBuf>,
+    season_folder: bool,
     kind: LinkKind,
     plan: Plan,
 }
@@ -266,7 +339,11 @@ impl Builder<'_> {
             return;
         };
         self.skip_others(candidates, main);
-        let relative = movie_folder(&media.title, media.year, None).join(movie_file_name(
+        let folder = self
+            .existing_folder
+            .clone()
+            .unwrap_or_else(|| movie_folder(&media.title, media.year, None));
+        let relative = folder.join(movie_file_name(
             &media.title,
             media.year,
             &candidates[main].ext,
@@ -329,15 +406,22 @@ impl Builder<'_> {
     }
 
     fn episode_path(&self, media: &MediaRef, season: u32, episode: u32, ext: &str) -> PathBuf {
-        PathBuf::from(series_folder(&media.title, media.year))
-            .join(season_folder(season))
-            .join(episode_file_name(
-                &media.title,
-                media.year,
-                season,
-                episode,
-                ext,
-            ))
+        let folder = self
+            .existing_folder
+            .clone()
+            .unwrap_or_else(|| PathBuf::from(series_folder(&media.title, media.year)));
+        let dir = if self.season_folder {
+            folder.join(season_folder(season))
+        } else {
+            folder
+        };
+        dir.join(episode_file_name(
+            &media.title,
+            media.year,
+            season,
+            episode,
+            ext,
+        ))
     }
 
     /// Adds a move to `root/relative_target`, or rejects it if that would leave the root.
