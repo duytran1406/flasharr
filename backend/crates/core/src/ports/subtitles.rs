@@ -276,6 +276,16 @@ pub trait SubtitleCatalogStore: Send + Sync {
 
     /// Deletes all subtitle records associated with `file_id`.
     async fn delete_subtitles_for_file(&self, file_id: i64) -> Result<usize, CoreError>;
+
+    /// Updates the on-disk `path` for an existing sidecar subtitle row (`subtitle_id`),
+    /// returning `true` when the row existed and was updated.
+    async fn update_subtitle_path(
+        &self,
+        _subtitle_id: i64,
+        _new_path: &str,
+    ) -> Result<bool, CoreError> {
+        Ok(false)
+    }
 }
 
 /// In-memory [`SubtitleCatalogStore`] used by default in unit tests and standalone services.
@@ -369,6 +379,25 @@ impl SubtitleCatalogStore for InMemorySubtitleCatalogStore {
             guard.rows.remove(&id);
         }
         Ok(count)
+    }
+
+    async fn update_subtitle_path(
+        &self,
+        subtitle_id: i64,
+        new_path: &str,
+    ) -> Result<bool, CoreError> {
+        let mut guard = self
+            .inner
+            .lock()
+            .map_err(|_| CoreError::permanent("Subtitle catalog store lock poisoned."))?;
+        let Some(row) = guard.rows.get_mut(&subtitle_id) else {
+            return Ok(false);
+        };
+        if row.path.is_none() {
+            return Ok(false);
+        }
+        row.path = Some(new_path.to_owned());
+        Ok(true)
     }
 }
 

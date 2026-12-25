@@ -24,6 +24,9 @@ use super::{
             basename_of, collect_placed_sizes, fold_title, import_single_episode_file,
             import_single_movie_file, parse_episode_numbers,
         },
+        reconcile::{
+            collect_occupied_file_paths, reconcile_movie_files, reconcile_series_files,
+        },
         store_port::{
             CatalogEpisode, CatalogFile, CatalogHistoryEntry, CatalogMediaKind, CatalogMovie,
             CatalogSeries, HistoryEventType, WantedState,
@@ -260,6 +263,16 @@ impl EmbeddedLibraryManager {
     }
 
     async fn rescan_movie_disk(&self, movie: &CatalogMovie, now_ms: i64) -> Result<(), CoreError> {
+        let mut occupied = collect_occupied_file_paths(self.store.as_ref()).await?;
+        let _ = reconcile_movie_files(
+            self.store.as_ref(),
+            self.subtitle_store.as_deref(),
+            self.files.as_ref(),
+            movie,
+            &mut occupied,
+        )
+        .await?;
+
         let tracked = self.store.list_files_for_movie(movie.id).await?;
         let mut live_paths = HashSet::new();
         for f in tracked {
@@ -318,7 +331,7 @@ impl EmbeddedLibraryManager {
             .get_series(library_id)
             .await?
             .ok_or_else(|| CoreError::not_found(format!("Series {library_id} not found.")))?;
-        self.prune_missing_series_files(series.id, now_ms).await?;
+        self.prune_missing_series_files(&series, now_ms).await?;
 
         let media = series_media_ref(&series);
         let has_real_id =
@@ -375,10 +388,20 @@ impl EmbeddedLibraryManager {
 
     async fn prune_missing_series_files(
         &self,
-        series_id: i64,
+        series: &CatalogSeries,
         now_ms: i64,
     ) -> Result<(), CoreError> {
-        let tracked = self.store.list_files_for_series(series_id).await?;
+        let mut occupied = collect_occupied_file_paths(self.store.as_ref()).await?;
+        let _ = reconcile_series_files(
+            self.store.as_ref(),
+            self.subtitle_store.as_deref(),
+            self.files.as_ref(),
+            series,
+            &mut occupied,
+        )
+        .await?;
+
+        let tracked = self.store.list_files_for_series(series.id).await?;
         for f in tracked {
             if !self.files.exists(Path::new(&f.absolute_path)).await? {
                 self.store.delete_file(f.id, now_ms).await?;

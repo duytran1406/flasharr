@@ -18,8 +18,8 @@ use flasharr_core::{
     },
     domain::{media::MediaRef, CoreError},
     ports::{
-        subtitles::SubtitleProvider, AcquisitionRepo, CatalogIndex, CommandTicket, LibraryKind,
-        ScheduledTask, SearchTarget,
+        subtitles::{SubtitleCatalogStore, SubtitleProvider},
+        AcquisitionRepo, CatalogIndex, CommandTicket, LibraryKind, ScheduledTask, SearchTarget,
     },
 };
 use flasharr_providers::{
@@ -364,6 +364,7 @@ pub fn start_embedded_scheduler(
     deps: EmbeddedSchedulerDeps,
 ) -> Arc<EmbeddedArrScheduler> {
     let store: Arc<dyn EmbeddedCatalogStore> = Arc::clone(&deps.repo) as _;
+    let subtitle_store: Arc<dyn SubtitleCatalogStore> = Arc::clone(&deps.repo) as _;
     let rss_seen: Arc<dyn RssSeenStore> = deps.repo;
     let alert_services = Arc::clone(&deps.services);
     let alert_acquisitions = Arc::clone(&deps.acq_repo);
@@ -379,6 +380,7 @@ pub fn start_embedded_scheduler(
     let grab_submitter = Arc::new(AcquisitionGrabSubmitter::new(deps.acquisitions));
     let scheduler = Arc::new(
         EmbeddedArrScheduler::new(store, Arc::new(SystemClock))
+            .with_subtitle_store(subtitle_store)
             .with_event_bus(Arc::clone(&deps.services.bus))
             .with_acquisitions_repo(deps.acq_repo)
             .with_file_ops(Arc::new(RealFileOps))

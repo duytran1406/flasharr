@@ -12,6 +12,7 @@ use std::{
 use crate::{
     app::embedded_arr::{
         importer::{build_catalog_file_record, fold_title},
+        reconcile::reconcile_library_paths,
         scanner::{LibraryDiskScanner, ScannedMovie, ScannedSeries},
         store_port::{
             is_cutoff_met, CatalogCollection, CatalogEpisode, CatalogMediaKind, CatalogMovie,
@@ -364,9 +365,30 @@ impl EmbeddedArrScheduler {
         let Some(files) = &self.files else {
             return Ok(0);
         };
+
+        let reconciled = reconcile_library_paths(
+            self.store.as_ref(),
+            self.subtitle_store.as_deref(),
+            files.as_ref(),
+            filter_kind,
+        )
+        .await?;
+        if reconciled.files_reconciled > 0
+            || reconciled.relative_paths_repaired > 0
+            || reconciled.subtitles_reconciled > 0
+        {
+            tracing::info!(
+                files_reconciled = reconciled.files_reconciled,
+                relative_paths_repaired = reconciled.relative_paths_repaired,
+                subtitles_reconciled = reconciled.subtitles_reconciled,
+                missing_unresolved = reconciled.missing_unresolved,
+                "embedded-arr library rescan reconciled tracked catalog paths"
+            );
+        }
+
         let providers = self.all_metadata_providers();
         if providers.is_empty() {
-            return Ok(0);
+            return Ok(reconciled.files_reconciled);
         }
 
         let tracked = self.collect_tracked_paths().await?;
@@ -397,7 +419,7 @@ impl EmbeddedArrScheduler {
                 }
             }
         }
-        Ok(adopted)
+        Ok(reconciled.files_reconciled + adopted)
     }
 
     async fn collect_tracked_paths(&self) -> Result<HashSet<String>, CoreError> {

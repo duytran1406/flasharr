@@ -1916,3 +1916,221 @@ async fn metadata_refresh_preserves_member_backfilled_earlier_in_same_pass() {
     assert!(a.monitored);
     assert_eq!(store.list_movies().await.unwrap().len(), 2);
 }
+
+#[tokio::test]
+async fn library_rescan_reconciles_consolidated_series_and_sidecars_without_metadata_providers() {
+    use crate::{
+        app::embedded_arr::{CatalogFile, CatalogMediaKind},
+        ports::subtitles::SubtitleCatalogStore,
+    };
+
+    let store = Arc::new(FakeEmbeddedCatalogStore::with_seeded_defaults());
+    let sub_store = Arc::new(InMemorySubtitleCatalogStore::new());
+    let files = Arc::new(FakeFileOps::new());
+    let clock = Arc::new(FakeClock::new(Timestamp(10_000)));
+
+    let rf = store
+        .add_root_folder(LibraryKind::Sonarr, "/data/media/tv", 1_000)
+        .await
+        .unwrap();
+    let series = store
+        .insert_series(
+            &CatalogSeries {
+                tvdb_id: 270915,
+                tmdb_id: Some(60574),
+                title: "Peaky Blinders".to_owned(),
+                title_folded: "peaky blinders".to_owned(),
+                year: Some(2013),
+                root_folder_id: rf.id,
+                folder_path: "/data/media/tv/Peaky Blinders".to_owned(),
+                season_folder: true,
+                quality_profile_id: 1,
+                monitored: true,
+                ..CatalogSeries::default()
+            },
+            &[CatalogSeason {
+                series_id: 0,
+                season_number: 6,
+                monitored: true,
+                ..CatalogSeason::default()
+            }],
+            &[
+                CatalogEpisode {
+                    season_number: 6,
+                    episode_number: 1,
+                    title: "Black Day".to_owned(),
+                    monitored: true,
+                    ..CatalogEpisode::default()
+                },
+                CatalogEpisode {
+                    season_number: 6,
+                    episode_number: 2,
+                    title: "Black Shirt".to_owned(),
+                    monitored: true,
+                    ..CatalogEpisode::default()
+                },
+            ],
+            1_000,
+        )
+        .await
+        .unwrap();
+
+    let old_ep1 = "/data/media/tv/Peaky Blinders (2013)/Season 6/Peaky Blinders (2013) - S06E01.mkv";
+    let old_sub1 =
+        "/data/media/tv/Peaky Blinders (2013)/Season 6/Peaky Blinders (2013) - S06E01.vi.ass";
+    let old_ep2 = "/data/media/tv/Peaky Blinders (2013)/Season 6/Peaky Blinders (2013) - S06E02.mkv";
+    let old_sub2 =
+        "/data/media/tv/Peaky Blinders (2013)/Season 6/Peaky Blinders (2013) - S06E02.vi.srt";
+
+    let new_ep1 = "/data/media/tv/Peaky Blinders/Season 6/Peaky Blinders (2013) - S06E01.mkv";
+    let new_sub1 = "/data/media/tv/Peaky Blinders/Season 6/Peaky Blinders (2013) - S06E01.vi.ass";
+    let new_ep2 = "/data/media/tv/Peaky Blinders/Season 6/Peaky Blinders (2013) - S06E02.mkv";
+    let new_sub2 = "/data/media/tv/Peaky Blinders/Season 6/Peaky Blinders (2013) - S06E02.vi.srt";
+
+    let f1 = store
+        .register_episode_file(
+            series.id,
+            &[(6, 1)],
+            &CatalogFile {
+                kind: CatalogMediaKind::Episode,
+                relative_path: "Peaky Blinders (2013) - S06E01.mkv".to_owned(),
+                absolute_path: old_ep1.to_owned(),
+                size_bytes: 2_500_000_000,
+                quality_name: "bluray-1080p".to_owned(),
+                quality_score: 130,
+                original_release: Some("Peaky.Blinders.S06.1080p.BluRay.x264-CARVED".to_owned()),
+                acquisition_id: Some("acq-peaky-s6".to_owned()),
+                ..CatalogFile::default()
+            },
+            true,
+            5_000,
+        )
+        .await
+        .unwrap()
+        .stored;
+    let f2 = store
+        .register_episode_file(
+            series.id,
+            &[(6, 2)],
+            &CatalogFile {
+                kind: CatalogMediaKind::Episode,
+                relative_path: "Peaky Blinders (2013) - S06E02.mkv".to_owned(),
+                absolute_path: old_ep2.to_owned(),
+                size_bytes: 2_600_000_000,
+                quality_name: "bluray-1080p".to_owned(),
+                quality_score: 130,
+                original_release: Some("Peaky.Blinders.S06.1080p.BluRay.x264-CARVED".to_owned()),
+                acquisition_id: Some("acq-peaky-s6".to_owned()),
+                ..CatalogFile::default()
+            },
+            true,
+            5_000,
+        )
+        .await
+        .unwrap()
+        .stored;
+
+    let s1 = sub_store
+        .upsert_subtitle(
+            &crate::ports::subtitles::CatalogSubtitleRecord {
+                id: 0,
+                file_id: f1.id,
+                language: "vi".to_owned(),
+                format: "ass".to_owned(),
+                path: Some(old_sub1.to_owned()),
+                provider: Some("subdl".to_owned()),
+                score: 118,
+                hearing_impaired: false,
+                forced: false,
+                created_at: 5_500,
+            },
+            5_500,
+        )
+        .await
+        .unwrap();
+    let s2 = sub_store
+        .upsert_subtitle(
+            &crate::ports::subtitles::CatalogSubtitleRecord {
+                id: 0,
+                file_id: f2.id,
+                language: "vi".to_owned(),
+                format: "srt".to_owned(),
+                path: Some(old_sub2.to_owned()),
+                provider: Some("subdl".to_owned()),
+                score: 118,
+                hearing_impaired: false,
+                forced: false,
+                created_at: 5_500,
+            },
+            5_500,
+        )
+        .await
+        .unwrap();
+
+    // Disk consolidation moved Season 6 into canonical folder.
+    files.add_file(new_ep1, 2_500_000_000);
+    files.add_file(new_sub1, 40_000);
+    files.add_file(new_ep2, 2_600_000_000);
+    files.add_file(new_sub2, 35_000);
+
+    // Zero metadata providers configured: reconciliation must still heal in-place!
+    let sched = EmbeddedArrScheduler::new(store.clone(), clock)
+        .with_file_ops(files)
+        .with_subtitle_store(sub_store.clone());
+
+    let reconciled = sched
+        .tick_library_rescan_for_kind(Some(LibraryKind::Sonarr))
+        .await
+        .unwrap();
+    assert_eq!(reconciled, 2);
+
+    let healed1 = store.get_file(f1.id).await.unwrap().unwrap();
+    assert_eq!(healed1.id, f1.id);
+    assert_eq!(healed1.absolute_path, new_ep1);
+    assert_eq!(
+        healed1.relative_path,
+        "Season 6/Peaky Blinders (2013) - S06E01.mkv"
+    );
+    assert_eq!(healed1.quality_name, "bluray-1080p");
+    assert_eq!(healed1.quality_score, 130);
+    assert_eq!(
+        healed1.original_release.as_deref(),
+        Some("Peaky.Blinders.S06.1080p.BluRay.x264-CARVED")
+    );
+    assert_eq!(healed1.acquisition_id.as_deref(), Some("acq-peaky-s6"));
+    assert_eq!(healed1.imported_at, 5_000);
+
+    let healed2 = store.get_file(f2.id).await.unwrap().unwrap();
+    assert_eq!(healed2.id, f2.id);
+    assert_eq!(healed2.absolute_path, new_ep2);
+    assert_eq!(
+        healed2.relative_path,
+        "Season 6/Peaky Blinders (2013) - S06E02.mkv"
+    );
+
+    let eps = store.list_episodes(series.id).await.unwrap();
+    assert!(eps.iter().all(|e| e.has_file && e.cutoff_met));
+    assert!(store.list_wanted_jobs(None).await.unwrap().is_empty());
+
+    let sub1_after = sub_store
+        .list_subtitles_for_file(f1.id)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|s| s.id == s1.id)
+        .unwrap();
+    assert_eq!(sub1_after.path.as_deref(), Some(new_sub1));
+    assert_eq!(sub1_after.provider.as_deref(), Some("subdl"));
+    assert_eq!(sub1_after.score, 118);
+
+    let sub2_after = sub_store
+        .list_subtitles_for_file(f2.id)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|s| s.id == s2.id)
+        .unwrap();
+    assert_eq!(sub2_after.path.as_deref(), Some(new_sub2));
+    assert_eq!(sub2_after.provider.as_deref(), Some("subdl"));
+    assert_eq!(sub2_after.score, 118);
+}

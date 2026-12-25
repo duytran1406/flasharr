@@ -59,8 +59,8 @@ use crate::{
     },
     domain::{media::MediaRef, time::Timestamp, CoreError},
     ports::{
-        AcquisitionRepo, CacheChecker, CatalogIndex, Clock, CommandTicket, FileOps, LibraryKind,
-        MetadataProvider, ScheduledTask, SearchTarget,
+        subtitles::SubtitleCatalogStore, AcquisitionRepo, CacheChecker, CatalogIndex, Clock,
+        CommandTicket, FileOps, LibraryKind, MetadataProvider, ScheduledTask, SearchTarget,
     },
 };
 
@@ -123,6 +123,7 @@ impl SchedulerConfig {
 /// implementing [`EmbeddedAutomationTrigger`] for on-demand library commands.
 pub struct EmbeddedArrScheduler {
     pub(super) store: Arc<dyn EmbeddedCatalogStore>,
+    pub(super) subtitle_store: Option<Arc<dyn SubtitleCatalogStore>>,
     pub(super) clock: Arc<dyn Clock>,
     pub(super) config: SchedulerConfig,
     pub(super) bus: Option<Arc<EventBus>>,
@@ -152,6 +153,7 @@ impl EmbeddedArrScheduler {
     pub fn new(store: Arc<dyn EmbeddedCatalogStore>, clock: Arc<dyn Clock>) -> Self {
         Self {
             store,
+            subtitle_store: None,
             clock,
             config: SchedulerConfig::default(),
             bus: None,
@@ -234,6 +236,11 @@ impl EmbeddedArrScheduler {
 
     pub fn with_rescan_hook(mut self, hook: Arc<dyn LibraryRescanHook>) -> Self {
         self.rescan_hook = Some(hook);
+        self
+    }
+
+    pub fn with_subtitle_store(mut self, subtitle_store: Arc<dyn SubtitleCatalogStore>) -> Self {
+        self.subtitle_store = Some(subtitle_store);
         self
     }
 

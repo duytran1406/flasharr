@@ -13,6 +13,7 @@ use flasharr_core::{
         embedded_arr::{
             importer::build_catalog_file_record,
             is_cutoff_met,
+            reconcile::reconcile_library_paths,
             scanner::{
                 LibraryDiskScanner, ScannedEpisode, ScannedMovie, ScannedSeries, SidecarSubtitle,
             },
@@ -222,6 +223,22 @@ pub(super) async fn run_disk_scan_adoption(
     scanner: &LibraryDiskScanner,
     targets: &[ScanTarget],
 ) -> Result<LibraryDiskScanResponse, CoreError> {
+    if let Some(filter_kind) = reconcile_kind_for_targets(targets) {
+        let files = RealFileOps;
+        let rec = reconcile_library_paths(repo, Some(repo), &files, filter_kind).await?;
+        if rec.files_reconciled > 0
+            || rec.relative_paths_repaired > 0
+            || rec.subtitles_reconciled > 0
+        {
+            tracing::info!(
+                files_reconciled = rec.files_reconciled,
+                relative_paths_repaired = rec.relative_paths_repaired,
+                subtitles_reconciled = rec.subtitles_reconciled,
+                missing_unresolved = rec.missing_unresolved,
+                "disk scan reconciled tracked catalog paths before adoption"
+            );
+        }
+    }
     let mut tracked_paths = repo.all_tracked_file_paths().await?;
     let movie_profiles =
         EmbeddedCatalogStore::list_quality_profiles(repo, LibraryKind::Radarr).await?;
@@ -274,6 +291,17 @@ pub(super) async fn run_disk_scan_adoption(
         }
     }
     Ok(resp)
+}
+
+fn reconcile_kind_for_targets(targets: &[ScanTarget]) -> Option<Option<LibraryKind>> {
+    let has_movies = targets.iter().any(|t| t.kind == StoreMediaKind::Movie);
+    let has_series = targets.iter().any(|t| t.kind == StoreMediaKind::Series);
+    match (has_movies, has_series) {
+        (true, true) => Some(None),
+        (true, false) => Some(Some(LibraryKind::Radarr)),
+        (false, true) => Some(Some(LibraryKind::Sonarr)),
+        (false, false) => None,
+    }
 }
 
 async fn adopt_scanned_movie(

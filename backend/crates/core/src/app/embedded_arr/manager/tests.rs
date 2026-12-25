@@ -994,3 +994,206 @@ async fn collection_discovery_outage_keeps_known_movie_add_successful() {
     assert_eq!(h.store.list_movies().await.unwrap().len(), 1);
     assert!(h.auto.searches.lock().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn per_title_refresh_reconciles_consolidated_series_and_movie_preserving_metadata() {
+    use crate::{
+        app::embedded_arr::store_port::{
+            CatalogEpisode, CatalogFile, CatalogMediaKind, CatalogMovie, CatalogSeason,
+            CatalogSeries, EmbeddedCatalogStore, FakeEmbeddedCatalogStore,
+        },
+        ports::subtitles::{
+            CatalogSubtitleRecord, InMemorySubtitleCatalogStore, SubtitleCatalogStore,
+        },
+    };
+
+    let store = Arc::new(FakeEmbeddedCatalogStore::with_seeded_defaults());
+    let sub_store = Arc::new(InMemorySubtitleCatalogStore::new());
+    let files = Arc::new(FakeFileOps::new());
+    let clock = Arc::new(FakeClock::new(Timestamp(20_000)));
+
+    let tv_root = store
+        .add_root_folder(LibraryKind::Sonarr, "/data/media/tv", 1_000)
+        .await
+        .unwrap();
+    let mv_root = store
+        .add_root_folder(LibraryKind::Radarr, "/data/media/movies", 1_000)
+        .await
+        .unwrap();
+
+    let series = store
+        .insert_series(
+            &CatalogSeries {
+                tvdb_id: 270915,
+                tmdb_id: Some(60574),
+                title: "Peaky Blinders".to_owned(),
+                title_folded: "peaky blinders".to_owned(),
+                year: Some(2013),
+                root_folder_id: tv_root.id,
+                folder_path: "/data/media/tv/Peaky Blinders".to_owned(),
+                season_folder: true,
+                quality_profile_id: 1,
+                monitored: true,
+                ..CatalogSeries::default()
+            },
+            &[CatalogSeason {
+                series_id: 0,
+                season_number: 6,
+                monitored: true,
+                ..CatalogSeason::default()
+            }],
+            &[CatalogEpisode {
+                season_number: 6,
+                episode_number: 1,
+                title: "Black Day".to_owned(),
+                monitored: true,
+                ..CatalogEpisode::default()
+            }],
+            1_000,
+        )
+        .await
+        .unwrap();
+
+    let old_ep = "/data/media/tv/Peaky Blinders (2013)/Season 6/Peaky Blinders (2013) - S06E01.mkv";
+    let old_sub =
+        "/data/media/tv/Peaky Blinders (2013)/Season 6/Peaky Blinders (2013) - S06E01.vi.srt";
+    let new_ep = "/data/media/tv/Peaky Blinders/Season 6/Peaky Blinders (2013) - S06E01.mkv";
+    let new_sub = "/data/media/tv/Peaky Blinders/Season 6/Peaky Blinders (2013) - S06E01.vi.srt";
+
+    let ep_file = store
+        .register_episode_file(
+            series.id,
+            &[(6, 1)],
+            &CatalogFile {
+                kind: CatalogMediaKind::Episode,
+                relative_path: "Peaky Blinders (2013) - S06E01.mkv".to_owned(),
+                absolute_path: old_ep.to_owned(),
+                size_bytes: 2_500_000_000,
+                quality_name: "bluray-1080p".to_owned(),
+                quality_score: 130,
+                original_release: Some("Peaky.Blinders.S06.1080p.BluRay.x264-CARVED".to_owned()),
+                acquisition_id: Some("acq-peaky-s6".to_owned()),
+                ..CatalogFile::default()
+            },
+            true,
+            5_000,
+        )
+        .await
+        .unwrap()
+        .stored;
+    let sub_rec = sub_store
+        .upsert_subtitle(
+            &CatalogSubtitleRecord {
+                id: 0,
+                file_id: ep_file.id,
+                language: "vi".to_owned(),
+                format: "srt".to_owned(),
+                path: Some(old_sub.to_owned()),
+                provider: Some("subdl".to_owned()),
+                score: 118,
+                hearing_impaired: false,
+                forced: false,
+                created_at: 5_500,
+            },
+            5_500,
+        )
+        .await
+        .unwrap();
+
+    let movie = store
+        .save_movie(
+            &CatalogMovie {
+                tmdb_id: 70841,
+                title: "Doraemon: Nobita's Dinosaur".to_owned(),
+                title_folded: "doraemon nobitas dinosaur".to_owned(),
+                year: Some(2006),
+                root_folder_id: mv_root.id,
+                folder_path: "/data/media/movies/Doraemon - Nobita's Dinosaur (2006)".to_owned(),
+                quality_profile_id: 1,
+                monitored: true,
+                ..CatalogMovie::default()
+            },
+            1_000,
+        )
+        .await
+        .unwrap();
+    let old_mv = "/data/media/movies/Doraemon_ Nobita's Dinosaur (2006)/Doraemon_ Nobita's Dinosaur (2006).mkv";
+    let new_mv = "/data/media/movies/Doraemon - Nobita's Dinosaur (2006)/Doraemon_ Nobita's Dinosaur (2006).mkv";
+    let mv_file = store
+        .register_movie_file(
+            movie.id,
+            &CatalogFile {
+                kind: CatalogMediaKind::Movie,
+                relative_path: "Doraemon_ Nobita's Dinosaur (2006).mkv".to_owned(),
+                absolute_path: old_mv.to_owned(),
+                size_bytes: 1_800_000_000,
+                quality_name: "bluray-1080p".to_owned(),
+                quality_score: 130,
+                original_release: Some("Doraemon.2006.1080p.BluRay-TRiM.mkv".to_owned()),
+                acquisition_id: Some("acq-doraemon-18".to_owned()),
+                ..CatalogFile::default()
+            },
+            true,
+            6_000,
+        )
+        .await
+        .unwrap()
+        .stored;
+
+    files.add_file(new_ep, 2_500_000_000);
+    files.add_file(new_sub, 35_000);
+    files.add_file(new_mv, 1_800_000_000);
+
+    let sonarr = EmbeddedLibraryManager::new(LibraryKind::Sonarr, store.clone(), files.clone())
+        .with_clock(clock.clone())
+        .with_subtitle_store(sub_store.clone());
+    let radarr = EmbeddedLibraryManager::new(LibraryKind::Radarr, store.clone(), files.clone())
+        .with_clock(clock)
+        .with_subtitle_store(sub_store.clone());
+
+    sonarr.refresh(series.id).await.unwrap();
+    radarr.refresh(movie.id).await.unwrap();
+
+    let healed_ep = store.get_file(ep_file.id).await.unwrap().unwrap();
+    assert_eq!(healed_ep.id, ep_file.id);
+    assert_eq!(healed_ep.absolute_path, new_ep);
+    assert_eq!(
+        healed_ep.relative_path,
+        "Season 6/Peaky Blinders (2013) - S06E01.mkv"
+    );
+    assert_eq!(healed_ep.quality_name, "bluray-1080p");
+    assert_eq!(healed_ep.quality_score, 130);
+    assert_eq!(
+        healed_ep.original_release.as_deref(),
+        Some("Peaky.Blinders.S06.1080p.BluRay.x264-CARVED")
+    );
+    assert_eq!(healed_ep.acquisition_id.as_deref(), Some("acq-peaky-s6"));
+    assert_eq!(healed_ep.imported_at, 5_000);
+
+    let eps = store.list_episodes(series.id).await.unwrap();
+    assert!(eps[0].has_file);
+    assert!(eps[0].cutoff_met);
+
+    let healed_sub = sub_store
+        .list_subtitles_for_file(ep_file.id)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|s| s.id == sub_rec.id)
+        .unwrap();
+    assert_eq!(healed_sub.path.as_deref(), Some(new_sub));
+    assert_eq!(healed_sub.provider.as_deref(), Some("subdl"));
+    assert_eq!(healed_sub.score, 118);
+
+    let healed_mv = store.get_file(mv_file.id).await.unwrap().unwrap();
+    assert_eq!(healed_mv.id, mv_file.id);
+    assert_eq!(healed_mv.absolute_path, new_mv);
+    assert_eq!(healed_mv.quality_name, "bluray-1080p");
+    assert_eq!(healed_mv.acquisition_id.as_deref(), Some("acq-doraemon-18"));
+    assert_eq!(healed_mv.imported_at, 6_000);
+
+    // Zero spurious wanted_jobs and zero bogus imported history rows.
+    assert!(store.list_wanted_jobs(None).await.unwrap().is_empty());
+    assert!(store.list_history(LibraryKind::Sonarr, 50).await.unwrap().is_empty());
+    assert!(store.list_history(LibraryKind::Radarr, 50).await.unwrap().is_empty());
+}

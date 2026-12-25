@@ -5,6 +5,7 @@ pub mod importer;
 pub mod manager;
 pub mod naming;
 pub mod profiles;
+pub mod reconcile;
 pub mod scanner;
 pub mod scheduler;
 pub mod store_port;
@@ -12,6 +13,10 @@ pub mod store_port;
 pub use manager::{
     expected_episode_relative_path, expected_movie_relative_path, DiskSpaceProbe,
     EmbeddedAutomationTrigger, EmbeddedLibraryManager, EmbeddedLibraryParts,
+};
+pub use reconcile::{
+    collect_occupied_file_paths, reconcile_library_paths, reconcile_movie_files,
+    reconcile_series_files, ReconcileReport,
 };
 pub use scheduler::{
     AcquisitionGrabSubmitter, AutomatedCandidate, AutomatedGrabRequest, AutomatedGrabSubmitter,

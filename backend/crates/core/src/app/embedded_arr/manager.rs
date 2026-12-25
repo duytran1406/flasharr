@@ -36,12 +36,12 @@ use crate::{
         CoreError,
     },
     ports::{
-        AcquisitionRepo, AddOptions, BlocklistItem, Clock, Collection, CommandTicket, DelayProfile,
-        DiskSpace, FileOps, HistoryItem, ImportOptions, ImportStatus, ImportTicket, ImportedFile,
-        InstanceHealth, InstanceStatus, LibraryAdmin, LibraryEntry, LibraryEpisode, LibraryItem,
-        LibraryKind, LibraryManager, LibraryPatch, MetadataProvider, MonitorScope, PlacedFiles,
-        QualityProfile, QueueItem, RemoveOptions, RemoveOutcome, RenameScope, RootFolder,
-        ScheduledTask, SearchTarget, Tag, WantedItem,
+        subtitles::SubtitleCatalogStore, AcquisitionRepo, AddOptions, BlocklistItem, Clock,
+        Collection, CommandTicket, DelayProfile, DiskSpace, FileOps, HistoryItem, ImportOptions,
+        ImportStatus, ImportTicket, ImportedFile, InstanceHealth, InstanceStatus, LibraryAdmin,
+        LibraryEntry, LibraryEpisode, LibraryItem, LibraryKind, LibraryManager, LibraryPatch,
+        MetadataProvider, MonitorScope, PlacedFiles, QualityProfile, QueueItem, RemoveOptions,
+        RemoveOutcome, RenameScope, RootFolder, ScheduledTask, SearchTarget, Tag, WantedItem,
     },
 };
 
@@ -154,6 +154,7 @@ pub struct EmbeddedLibraryParts {
 pub struct EmbeddedLibraryManager {
     pub(super) kind: LibraryKind,
     pub(super) store: Arc<dyn EmbeddedCatalogStore>,
+    pub(super) subtitle_store: Option<Arc<dyn SubtitleCatalogStore>>,
     pub(super) files: Arc<dyn FileOps>,
     pub(super) clock: Arc<dyn Clock>,
     pub(super) metadata: Option<Arc<dyn MetadataProvider>>,
@@ -177,6 +178,7 @@ impl EmbeddedLibraryManager {
         Self {
             kind,
             store,
+            subtitle_store: None,
             files,
             clock: Arc::new(StdSystemClock),
             metadata: None,
@@ -241,6 +243,12 @@ impl EmbeddedLibraryManager {
     /// Attaches an OS [`DiskSpaceProbe`] for root-folder capacity checks.
     pub fn with_disk_probe(mut self, probe: Arc<dyn DiskSpaceProbe>) -> Self {
         self.disk_probe = Some(probe);
+        self
+    }
+
+    /// Attaches a [`SubtitleCatalogStore`] so per-title refresh reconciles moved sidecar paths.
+    pub fn with_subtitle_store(mut self, subtitle_store: Arc<dyn SubtitleCatalogStore>) -> Self {
+        self.subtitle_store = Some(subtitle_store);
         self
     }
 
