@@ -12,6 +12,7 @@
     resynthCue,
     type DubbingCueItem,
   } from '$lib/api/dubbing';
+  import { authStore } from '$lib/stores/auth.svelte';
   import { toasts } from '$lib/stores/toasts';
   import { formatMsRange } from './dubbingManagementHelpers';
   import {
@@ -47,6 +48,7 @@
   let audioEl = $state<HTMLAudioElement | null>(null);
   let audioPlaying = $state(false);
 
+  const readOnly = $derived(authStore.isViewer);
   const exceptionCues = $derived(cues.filter((c) => isActionableReviewCue(c)));
   const visibleCues = $derived(tab === 'exceptions' ? exceptionCues : cues);
 
@@ -145,7 +147,7 @@
   }
 
   async function toggleSingingLock(cue: DubbingCueItem) {
-    if (!jobId) return;
+    if (readOnly || !jobId) return;
     const currentlyLocked = isCueLocked(cue);
     busyCueId = cue.cue_id;
     try {
@@ -189,7 +191,7 @@
   }
 
   async function handleHotRemix() {
-    if (!jobId) return;
+    if (readOnly || !jobId) return;
     remixing = true;
     try {
       await remixJob(jobId, {});
@@ -203,7 +205,7 @@
   }
 
   async function saveCue(cue: DubbingCueItem, shouldResynth: boolean) {
-    if (!jobId) return;
+    if (readOnly || !jobId) return;
     if (shouldResynth && isCueLocked(cue)) {
       toasts.warning('Unlock singing cue before paying to re-synthesize.');
       return;
@@ -248,7 +250,7 @@
   title="Cue Review & A/B Audio"
   subtitle={jobId ? `Job ${jobId}` : undefined}
 >
-  <div class="cr-root">
+  <div class="cr-root" class:is-readonly={readOnly}>
     <div class="cr-toolbar">
       <div class="cr-tabs" role="tablist" aria-label="Cue filter tabs">
         <button
@@ -276,9 +278,11 @@
       </div>
       {#if jobId}
         <div class="cr-toolbar-actions">
-          <Button variant="secondary" size="sm" loading={remixing} onclick={handleHotRemix}>
-            <RefreshCw size={14} aria-hidden="true" /> Hot Remix
-          </Button>
+          {#if !readOnly}
+            <Button variant="secondary" size="sm" loading={remixing} onclick={handleHotRemix}>
+              <RefreshCw size={14} aria-hidden="true" /> Hot Remix
+            </Button>
+          {/if}
           <Button variant="ghost" size="sm" {loading} onclick={() => loadCues(jobId)}>
             <RefreshCw size={14} aria-hidden="true" /> Refresh
           </Button>
@@ -389,8 +393,11 @@
                   type="text"
                   class="inset-input"
                   placeholder="Character name"
+                  readonly={readOnly}
+                  aria-readonly={readOnly ? 'true' : undefined}
                   value={draftCharacter[cue.cue_id] ?? ''}
                   oninput={(e) => {
+                    if (readOnly) return;
                     draftCharacter = {
                       ...draftCharacter,
                       [cue.cue_id]: (e.currentTarget as HTMLInputElement).value,
@@ -403,8 +410,11 @@
                 <textarea
                   rows="2"
                   class="inset-input cr-textarea"
+                  readonly={readOnly}
+                  aria-readonly={readOnly ? 'true' : undefined}
                   value={draftText[cue.cue_id] ?? ''}
                   oninput={(e) => {
+                    if (readOnly) return;
                     draftText = {
                       ...draftText,
                       [cue.cue_id]: (e.currentTarget as HTMLTextAreaElement).value,
@@ -413,37 +423,39 @@
               </label>
             </div>
 
-            <div class="cr-card-foot">
-              <Button
-                variant={locked ? 'secondary' : 'ghost'}
-                size="sm"
-                loading={isBusy}
-                onclick={() => toggleSingingLock(cue)}
-              >
-                {#if locked}
-                  <Unlock size={13} aria-hidden="true" /> Unlock Dub
-                {:else}
-                  <Lock size={13} aria-hidden="true" /> ♪ Lock Song
-                {/if}
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                loading={isBusy}
-                onclick={() => saveCue(cue, false)}
-              >
-                <Save size={13} aria-hidden="true" /> Save ($0)
-              </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                loading={isBusy}
-                disabled={locked || isBusy}
-                onclick={() => saveCue(cue, true)}
-              >
-                <Sparkles size={13} aria-hidden="true" /> Save & Re-synth
-              </Button>
-            </div>
+            {#if !readOnly}
+              <div class="cr-card-foot">
+                <Button
+                  variant={locked ? 'secondary' : 'ghost'}
+                  size="sm"
+                  loading={isBusy}
+                  onclick={() => toggleSingingLock(cue)}
+                >
+                  {#if locked}
+                    <Unlock size={13} aria-hidden="true" /> Unlock Dub
+                  {:else}
+                    <Lock size={13} aria-hidden="true" /> ♪ Lock Song
+                  {/if}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  loading={isBusy}
+                  onclick={() => saveCue(cue, false)}
+                >
+                  <Save size={13} aria-hidden="true" /> Save ($0)
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  loading={isBusy}
+                  disabled={locked || isBusy}
+                  onclick={() => saveCue(cue, true)}
+                >
+                  <Sparkles size={13} aria-hidden="true" /> Save & Re-synth
+                </Button>
+              </div>
+            {/if}
           </article>
         {/each}
       </div>
@@ -653,6 +665,11 @@
   .cr-textarea {
     resize: vertical;
     min-height: 52px;
+  }
+
+  .cr-root.is-readonly .inset-input {
+    opacity: 0.82;
+    cursor: default;
   }
 
   .mono {

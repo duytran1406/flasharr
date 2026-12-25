@@ -28,6 +28,7 @@
   import SmartSearchModal from '$lib/components/smart-search/SmartSearchModal.svelte';
   import SmartGrabModal from '$lib/components/smart-grab/SmartGrabModal.svelte';
   import DubbingCueReviewModal from '$lib/components/dubbing/DubbingCueReviewModal.svelte';
+  import DubbingJobModal from '$lib/components/dubbing/DubbingJobModal.svelte';
   import DubbingWizardModal from '$lib/components/dubbing/DubbingWizardModal.svelte';
   import { dubbingStore } from '$lib/stores/dubbing.svelte';
   import { capabilities } from '$lib/stores/capabilities.svelte';
@@ -451,18 +452,23 @@
     <AddDownloadModal bind:isOpen={ui.addDownloadModalOpen} />
     <SmartGrabModal />
     <DubbingWizardModal />
-    <DubbingCueReviewModal
-      open={Boolean(dubbingStore.reviewJobId)}
-      jobId={dubbingStore.reviewJobId}
-      onClose={() => dubbingStore.closeCueReview()}
-      onChanged={() => {
-        void dubbingStore.refreshBatches(50);
-        if (dubbingStore.selectedDetailJobId) {
-          void dubbingStore.refreshSelectedJobDetail();
-        }
-      }}
+  {:else}
+    <DubbingJobModal
+      open={dubbingStore.modalOpen && dubbingStore.uiMode === 'tracker'}
+      onClose={() => dubbingStore.closeModal()}
     />
   {/if}
+  <DubbingCueReviewModal
+    open={Boolean(dubbingStore.reviewJobId)}
+    jobId={dubbingStore.reviewJobId}
+    onClose={() => dubbingStore.closeCueReview()}
+    onChanged={() => {
+      void dubbingStore.refreshBatches(50);
+      if (dubbingStore.selectedDetailJobId) {
+        void dubbingStore.refreshSelectedJobDetail();
+      }
+    }}
+  />
   <SmartSearchModal />
   <ToastStack />
 {/if}

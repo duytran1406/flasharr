@@ -1,6 +1,7 @@
-<!-- Lucian UX/UI Prompt #038 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#038 -->
+<!-- Lucian UX/UI Prompts #019, #038 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/ -->
 <script lang="ts">
   import {
+    AlertTriangle,
     ArrowUpDown,
     Check,
     ChevronDown,
@@ -10,17 +11,18 @@
     Eye,
     FileAudio,
     FolderKanban,
+    FunnelX,
     Inbox,
     RotateCcw,
     Search,
-    Square,
-    Trash2,
+    X,
   } from 'lucide-svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import {
     Badge,
     Button,
     CuiTableCell,
+    Modal,
     Tag,
     dubbingStatusBadge,
     sourceBadge,
@@ -32,18 +34,23 @@
     RetryDubbingJobRequest,
   } from '$lib/api/dubbing';
   import type { DubbingLiveEvent, DubbingQueueFilter } from '$lib/stores/dubbing.svelte';
+  import HoldToConfirmButton from '$lib/components/ui/HoldToConfirmButton.svelte';
   import LucianPagination from '$lib/components/ui/LucianPagination.svelte';
   import LucianSelect from '$lib/components/ui/LucianSelect.svelte';
-  import {
-    formatPaginationRange,
-    PAGE_SIZE_OPTIONS,
-  } from '$lib/components/downloads/downloadsHelpers';
+  import { PAGE_SIZE_OPTIONS } from '$lib/components/downloads/downloadsHelpers';
+  import { copyToClipboard } from '$lib/utils/clipboard';
+  import { toasts } from '$lib/stores/toasts';
   import { resolveDubbingPosterUrl, type MediaPosterIndex } from '$lib/utils/mediaPosterLookup';
   import {
     buildDubbingQueueRows,
     countDubbingSources,
+    formatBatchBreakdown,
     formatCredits,
+    formatDubbingPaginationSummary,
+    formatDurationSec,
     formatIntroOutroBadge,
+    formatRelativeTime,
+    formatSourceFileName,
     formatStageLabel,
     sortDubbingQueueRows,
     statusBadgeTone,
@@ -63,6 +70,7 @@
     expandedBatches: Set<string>;
     liveByJobId: Record<string, DubbingLiveEvent>;
     busyIds?: Set<string>;
+    busyActions?: Map<string, string>;
     readOnly?: boolean;
     onFilterChange: (filter: DubbingQueueFilter) => void;
     onSearchChange: (value: string) => void;
@@ -81,6 +89,22 @@
     onDeleteBatch: (batchId: string) => void;
   }
 
+  type PendingDestructiveAction =
+    | {
+        kind: 'cancel-job' | 'delete-job';
+        id: string;
+        title: string;
+        status: string;
+        detail: string;
+      }
+    | {
+        kind: 'cancel-batch' | 'delete-batch';
+        id: string;
+        title: string;
+        status: string;
+        detail: string;
+      };
+
   let {
     batches,
     posterIndex = null,
@@ -90,6 +114,7 @@
     expandedBatches,
     liveByJobId,
     busyIds = new Set<string>(),
+    busyActions,
     readOnly = false,
     onFilterChange,
     onSearchChange,
@@ -109,14 +134,12 @@
   }: Props = $props();
 
   let sourceFilter = $state<DubbingSourceFilter>('all');
-  let sortBy = $state<DubbingSortColumn>('label');
+  let sortBy = $state<DubbingSortColumn>('status');
   let sortDir = $state<DubbingSortDirection>('asc');
   let selectedRowId = $state<string | null>(null);
   let currentPage = $state(1);
-  let pageSize = $state<number>(8);
-
-  let isSourceDropdownOpen = $state(false);
-  let isStatusDropdownOpen = $state(false);
+  let pageSize = $state<number>(PAGE_SIZE_OPTIONS[0]);
+  let pendingAction = $state<PendingDestructiveAction | null>(null);
   let failedPosters = new SvelteSet<string>();
 
   const sourceCounts = $derived(countDubbingSources(batches));
@@ -127,6 +150,9 @@
 
   const view = $derived(buildDubbingQueueRows(batches, filter, search, liveByJobId, sourceFilter));
   const sortedRows = $derived(sortDubbingQueueRows(view.rows, sortBy, sortDir));
+  const filteredJobCount = $derived(
+    sortedRows.reduce((sum, row) => sum + (row.kind === 'batch' ? row.jobs.length : 1), 0),
+  );
   const totalPages = $derived(Math.max(1, Math.ceil(sortedRows.length / pageSize)));
   const tableSlots = $derived(
     sortedRows.length === 0
@@ -140,13 +166,16 @@
     sortedRows.slice((effectivePage - 1) * pageSize, effectivePage * pageSize),
   );
   const paginationInfo = $derived(
-    formatPaginationRange(effectivePage, pageSize, sortedRows.length),
+    formatDubbingPaginationSummary(effectivePage, pageSize, sortedRows.length, filteredJobCount),
   );
 
   const hasMultiJobBatches = $derived(sortedRows.some((r) => r.kind === 'batch'));
   const allExpanded = $derived(
     hasMultiJobBatches &&
       sortedRows.every((r) => r.kind !== 'batch' || expandedBatches.has(r.batchId)),
+  );
+  const hasActiveFilters = $derived(
+    filter !== 'all' || sourceFilter !== 'all' || search.trim().length > 0,
   );
 
   let prevResetSig = '';
@@ -169,7 +198,7 @@
     { id: 'active', label: 'Running' },
     { id: 'awaiting', label: 'Awaiting' },
     { id: 'done', label: 'Done' },
-    { id: 'stopped', label: 'Failed / Cancelled' },
+    { id: 'stopped', label: 'Stopped' },
   ];
 
   function statusOptionLabel(id: DubbingQueueFilter): string {
@@ -178,6 +207,12 @@
 
   function sourceOptionLabel(id: DubbingSourceFilter): string {
     return SOURCE_OPTIONS.find((opt) => opt.id === id)?.label ?? 'All';
+  }
+
+  function resetFilters() {
+    onFilterChange('all');
+    sourceFilter = 'all';
+    onSearchChange('');
   }
 
   function toggleSort(column: DubbingSortColumn) {
@@ -209,14 +244,119 @@
     return 'var(--cui-primary)';
   }
 
+  function shortId(id: string): string {
+    const clean = id.trim();
+    if (!clean) return '—';
+    return clean.length > 12 ? clean.slice(0, 10) : clean;
+  }
+
+  function jobStatusSubline(job: NormalizedQueueJob): string | null {
+    if (job.failedAtStep) {
+      return `Failed at ${formatStageLabel(job.failedAtStep)}`;
+    }
+    if (job.resumableFromStep && job.statusGroup === 'stopped') {
+      return `Resume: ${formatStageLabel(job.resumableFromStep)}`;
+    }
+    if (job.checkpoints.length > 0 && job.statusGroup !== 'done') {
+      return `${job.checkpoints.length} ${job.checkpoints.length === 1 ? 'checkpoint' : 'checkpoints'}`;
+    }
+    if (job.dubCueCount != null && job.dubCueCount > 0) {
+      if (job.unknownCount != null && job.unknownCount > 0) {
+        return `${job.dubCueCount} cues · ${job.unknownCount} unk`;
+      }
+      return `${job.dubCueCount} cues`;
+    }
+    return null;
+  }
+
+  function jobStageDetail(job: NormalizedQueueJob): string | null {
+    if (job.message && job.message.trim()) return job.message.trim();
+    if (job.gateTitle) return job.gateTitle;
+    if (job.recheckHardBlockers.length > 0) return job.recheckHardBlockers[0];
+    if (job.recheckReasons.length > 0) return job.recheckReasons[0];
+    if (job.speakerCount != null && job.speakerCount > 0 && job.dubCueCount != null) {
+      return `${job.dubCueCount} cues · ${job.speakerCount} speakers`;
+    }
+    if (job.statusGroup === 'done') {
+      return job.outputFormat === 'mkv'
+        ? 'Remuxed MKV published'
+        : job.outputFormat === 'mka'
+          ? 'Sidecar MKA published'
+          : 'All stages complete';
+    }
+    return null;
+  }
+
+  function jobCreditsDisplay(job: NormalizedQueueJob): {
+    primary: string;
+    sub: string | null;
+    title: string;
+  } {
+    if (job.actualCredits != null) {
+      const estPart = job.credits > 0 ? ` · Est: ${formatCredits(job.credits)}` : '';
+      return {
+        primary: formatCredits(job.actualCredits),
+        sub: 'actual',
+        title: `Actual credits spent: ${formatCredits(job.actualCredits)}${estPart}`,
+      };
+    }
+    if (job.credits > 0) {
+      return {
+        primary: `~${formatCredits(job.credits)}`,
+        sub: 'est.',
+        title: `Estimated credits: ${formatCredits(job.credits)}`,
+      };
+    }
+    return {
+      primary: '0',
+      sub: job.dubCueCount ? `${job.dubCueCount} cues` : null,
+      title: 'No TTS credits recorded yet',
+    };
+  }
+
+  function requestDestructiveConfirm(action: PendingDestructiveAction) {
+    pendingAction = action;
+  }
+
+  function executePendingAction() {
+    const target = pendingAction;
+    if (!target) return;
+    pendingAction = null;
+    if (target.kind === 'cancel-job') onCancelJob(target.id);
+    else if (target.kind === 'delete-job') onDeleteJob(target.id);
+    else if (target.kind === 'cancel-batch') onCancelBatch(target.id);
+    else if (target.kind === 'delete-batch') onDeleteBatch(target.id);
+  }
+
+  function copyText(value: string, label: string) {
+    void copyToClipboard(value).then((ok) => {
+      if (ok) toasts.success(`${label} copied.`);
+      else toasts.error(`Failed to copy ${label.toLowerCase()}.`);
+    });
+  }
+
   function buildJobMenuItems(job: NormalizedQueueJob): CuiTableCellMenuItem[] {
     const items: CuiTableCellMenuItem[] = [
       {
         id: 'inspect',
-        label: 'Inspect Job',
+        label: 'Inspect Job Details',
         onSelect: () => onOpenDetail(job.jobId),
       },
     ];
+    if (job.jobId) {
+      items.push({
+        id: 'copy-id',
+        label: 'Copy Job ID',
+        onSelect: () => copyText(job.jobId, 'Job ID'),
+      });
+    }
+    if (job.sourcePath) {
+      items.push({
+        id: 'copy-path',
+        label: 'Copy Source Path',
+        onSelect: () => copyText(job.sourcePath, 'Source path'),
+      });
+    }
     if (readOnly) return items;
     if (job.actions.canApprove) {
       items.push(
@@ -224,6 +364,7 @@
           id: 'approve-fallback',
           label: 'Approve (Fallback)',
           tone: 'primary',
+          separatorBefore: true,
           onSelect: () =>
             onApproveJob(job.jobId, {
               strategy: 'recommended_fallback',
@@ -246,18 +387,12 @@
         });
       }
     }
-    if (job.actions.canCancel) {
-      items.push({
-        id: 'cancel',
-        label: 'Cancel Job',
-        onSelect: () => onCancelJob(job.jobId),
-      });
-    }
     if (job.actions.canRetryMediaAsr) {
       items.push({
         id: 'retry-media-asr',
         label: 'Retry with Whisper ASR',
         tone: 'primary',
+        separatorBefore: true,
         onSelect: () => onRetryJob(job.jobId, { from_step: 'transcribing', enable_asr: true }),
       });
     } else if (job.actions.canReconcileTts && onReconcileTts) {
@@ -265,6 +400,7 @@
         id: 'reconcile-tts',
         label: 'Reconcile TTS & Resume',
         tone: 'primary',
+        separatorBefore: true,
         onSelect: () => onReconcileTts(job.jobId),
       });
     } else if (job.actions.canRetryPublish) {
@@ -272,6 +408,7 @@
         id: 'retry-publish',
         label: 'Retry Publish ($0)',
         tone: 'primary',
+        separatorBefore: true,
         onSelect: () => onRetryJob(job.jobId, { from_step: 'publishing' }),
       });
     } else if (job.actions.canRetry) {
@@ -279,6 +416,7 @@
         id: 'retry',
         label: job.actions.highlightRetryAsr ? 'Retry with Whisper ASR' : 'Retry Job',
         tone: 'primary',
+        separatorBefore: true,
         onSelect: () =>
           onRetryJob(
             job.jobId,
@@ -288,13 +426,39 @@
           ),
       });
     }
+    if (job.actions.canCancel) {
+      items.push({
+        id: 'cancel',
+        label: 'Cancel Job…',
+        tone: 'warning',
+        separatorBefore: true,
+        onSelect: () =>
+          requestDestructiveConfirm({
+            kind: 'cancel-job',
+            id: job.jobId,
+            title: job.label,
+            status: formatStageLabel(job.status),
+            detail:
+              job.checkpoints.length > 0
+                ? `${job.checkpoints.length} checkpoints on disk will be preserved for future resume.`
+                : 'Active processing will stop immediately.',
+          }),
+      });
+    }
     if (job.actions.canDelete) {
       items.push({
         id: 'delete',
-        label: 'Delete Job',
+        label: 'Delete Job…',
         tone: 'danger',
-        separatorBefore: true,
-        onSelect: () => onDeleteJob(job.jobId),
+        separatorBefore: !job.actions.canCancel,
+        onSelect: () =>
+          requestDestructiveConfirm({
+            kind: 'delete-job',
+            id: job.jobId,
+            title: job.label,
+            status: formatStageLabel(job.status),
+            detail: 'This permanently removes the job record and scratch state from Dubarr.',
+          }),
       });
     }
     return items;
@@ -303,13 +467,25 @@
   function buildBatchMenuItems(
     batch: Extract<DubbingQueueRow, { kind: 'batch' }>,
   ): CuiTableCellMenuItem[] {
-    const items: CuiTableCellMenuItem[] = [];
+    const items: CuiTableCellMenuItem[] = [
+      {
+        id: 'toggle-batch',
+        label: expandedBatches.has(batch.batchId) ? 'Collapse Episodes' : 'Expand Episodes',
+        onSelect: () => onToggleBatch(batch.batchId),
+      },
+      {
+        id: 'copy-batch-id',
+        label: 'Copy Batch ID',
+        onSelect: () => copyText(batch.batchId, 'Batch ID'),
+      },
+    ];
     if (readOnly) return items;
     if (batch.canApproveBatch && onApproveBatch) {
       items.push({
         id: 'approve-batch',
         label: 'Approve All with Recommended',
         tone: 'primary',
+        separatorBefore: true,
         onSelect: () =>
           onApproveBatch(batch.batchId, {
             strategy: 'recommended_fallback',
@@ -320,25 +496,36 @@
     if (batch.canCancel) {
       items.push({
         id: 'cancel-batch',
-        label: 'Cancel Batch',
-        onSelect: () => onCancelBatch(batch.batchId),
+        label: 'Cancel Batch…',
+        tone: 'warning',
+        separatorBefore: true,
+        onSelect: () =>
+          requestDestructiveConfirm({
+            kind: 'cancel-batch',
+            id: batch.batchId,
+            title: batch.title,
+            status: `${batch.jobs.length} jobs · ${formatStageLabel(batch.aggregateStatus)}`,
+            detail: 'All queued and active jobs in this batch will be cancelled.',
+          }),
       });
     }
     if (batch.canDelete) {
       items.push({
         id: 'delete-batch',
-        label: 'Delete Batch',
+        label: 'Delete Batch…',
         tone: 'danger',
-        separatorBefore: items.length > 0,
-        onSelect: () => onDeleteBatch(batch.batchId),
+        separatorBefore: !batch.canCancel,
+        onSelect: () =>
+          requestDestructiveConfirm({
+            kind: 'delete-batch',
+            id: batch.batchId,
+            title: batch.title,
+            status: `${batch.jobs.length} jobs · ${formatStageLabel(batch.aggregateStatus)}`,
+            detail: 'This permanently removes this batch and all job records inside it.',
+          }),
       });
     }
     return items;
-  }
-
-  function hideContextMenu() {
-    isSourceDropdownOpen = false;
-    isStatusDropdownOpen = false;
   }
 
   function handleTableKeydown(e: KeyboardEvent) {
@@ -374,56 +561,106 @@
       table.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(prevId)}"]`)?.focus();
     } else if (e.key === 'Escape') {
       selectedRowId = null;
-      hideContextMenu();
     }
   }
 </script>
 
-<svelte:window
-  onclick={hideContextMenu}
-  onkeydown={(e) => {
-    if (e.key === 'Escape') {
-      isSourceDropdownOpen = false;
-      isStatusDropdownOpen = false;
-      hideContextMenu();
-    }
-  }}
-/>
-
 {#snippet sortIcon(column: DubbingSortColumn)}
   <span class="sort-icon" class:active={sortBy === column} aria-hidden="true">
     {#if sortBy !== column}
-      <ArrowUpDown size={14} />
+      <ArrowUpDown size={13} />
     {:else if sortDir === 'asc'}
-      <ChevronUp size={14} />
+      <ChevronUp size={13} />
     {:else}
-      <ChevronDown size={14} />
+      <ChevronDown size={13} />
     {/if}
   </span>
 {/snippet}
 
-{#snippet jobActions(job: NormalizedQueueJob)}
-  {@const isBusy = busyIds.has(job.jobId)}
-  <div class="dq-actions">
-    <Button
-      variant="ghost"
-      size="sm"
-      iconOnly
-      aria-label={`Inspect ${job.label}`}
-      title="Job Inspector"
+{#snippet jobLeadContent(job: NormalizedQueueJob, scopeFallback?: string | null)}
+  {@const jSrc = sourceBadge(job.inputSource)}
+  {@const fileName = formatSourceFileName(job.sourcePath)}
+  {@const ioBadge = formatIntroOutroBadge(job.introOutro)}
+  <div class="dq-title-row">
+    <button
+      type="button"
+      class="dq-title-btn"
+      title={`Inspect ${job.label}`}
       onclick={(e) => {
         e.stopPropagation();
         onOpenDetail(job.jobId);
       }}
     >
-      <Eye size={14} aria-hidden="true" />
-    </Button>
+      {job.label}
+    </button>
+    {#if job.outputFormat}
+      <Tag
+        variant="format"
+        size="xs"
+        label={job.outputFormat.toUpperCase()}
+        title={job.outputFormat === 'mkv' ? 'Remuxed MKV track' : 'Sidecar MKA track'}
+      />
+    {/if}
+  </div>
+  <div class="dq-meta-row">
+    <Badge tone={jSrc.tone} size="xs" text={jSrc.label} />
+    {#if fileName && fileName !== job.label}
+      <span class="mono dq-filename" title={job.sourcePath}>{fileName}</span>
+    {/if}
+    <span class="mono dq-id" title={job.jobId || scopeFallback || ''}>
+      #{shortId(job.jobId || scopeFallback || '')}
+    </span>
+  </div>
+  {#if job.error}
+    <div class="dq-error-line" title={job.error}>
+      <AlertTriangle size={12} aria-hidden="true" />
+      <span>{job.error}</span>
+    </div>
+  {/if}
+  {#if (job.hybridAutoFallback?.applied && job.hybridAutoFallback.badge) || ioBadge || (job.actions.canApprove && job.recommendedFallbackVoice?.voice_name)}
+    <div class="dq-policy-badges">
+      {#if job.hybridAutoFallback?.applied && job.hybridAutoFallback.badge}
+        <span class="dq-policy-badge" title={job.hybridAutoFallback.badge}>
+          <Tag variant="filter" size="xs" label={job.hybridAutoFallback.badge} />
+        </span>
+      {/if}
+      {#if ioBadge}
+        <span class="dq-policy-badge" title={ioBadge}>
+          <Tag variant="neutral" size="xs" label={ioBadge} />
+        </span>
+      {/if}
+      {#if job.actions.canApprove && job.recommendedFallbackVoice?.voice_name}
+        <span
+          class="dq-policy-badge"
+          title={`Recommended fallback voice: ${job.recommendedFallbackVoice.voice_name}`}
+        >
+          <Tag
+            variant="neutral"
+            size="xs"
+            label={`Fallback: ${job.recommendedFallbackVoice.voice_name}`}
+          />
+        </span>
+      {/if}
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet jobActions(job: NormalizedQueueJob)}
+  {@const isBusy = busyIds.has(job.jobId)}
+  {@const busyAction = busyActions?.get(job.jobId)}
+  <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
+  <div
+    class="dq-actions"
+    onclick={(e) => e.stopPropagation()}
+    ondblclick={(e) => e.stopPropagation()}
+  >
     {#if !readOnly && job.actions.canApprove}
       {@const recName = job.recommendedFallbackVoice?.voice_name}
       <Button
         variant="primary"
         size="sm"
         disabled={isBusy}
+        loading={busyAction === 'approve'}
         aria-label={`Approve ${job.label} with recommended fallback`}
         title={recName
           ? `Approve using recommended fallback voice: ${recName}`
@@ -436,7 +673,7 @@
           });
         }}
       >
-        <Check size={13} aria-hidden="true" /> Approve (Fallback)
+        <Check size={12} aria-hidden="true" /> Approve (Fallback)
       </Button>
       <Button
         variant="secondary"
@@ -470,41 +707,28 @@
         </Button>
       {/if}
     {/if}
-    {#if !readOnly && job.actions.canCancel}
-      <Button
-        variant="ghost"
-        size="sm"
-        iconOnly
-        disabled={isBusy}
-        aria-label={`Cancel ${job.label}`}
-        title="Cancel job"
-        onclick={(e) => {
-          e.stopPropagation();
-          onCancelJob(job.jobId);
-        }}
-      >
-        <Square size={13} aria-hidden="true" />
-      </Button>
-    {/if}
+
     {#if !readOnly && job.actions.canRetryMediaAsr}
       <Button
         variant="primary"
         size="sm"
         disabled={isBusy}
+        loading={busyAction === 'retry'}
         aria-label={`Retry ${job.label} with Whisper ASR`}
-        title="Preserve stems and retry with Whisper ASR"
+        title="Preserve stems and retry transcription with Whisper ASR"
         onclick={(e) => {
           e.stopPropagation();
           onRetryJob(job.jobId, { from_step: 'transcribing', enable_asr: true });
         }}
       >
-        Retry with Whisper ASR
+        <RotateCcw size={12} aria-hidden="true" /> Retry with Whisper ASR
       </Button>
     {:else if !readOnly && job.actions.canReconcileTts && onReconcileTts}
       <Button
         variant="primary"
         size="sm"
         disabled={isBusy}
+        loading={busyAction === 'reconcile'}
         aria-label={`Reconcile TTS and resume ${job.label}`}
         title="Reconcile uncertain TTS holds and resume synthesis"
         onclick={(e) => {
@@ -512,13 +736,14 @@
           onReconcileTts(job.jobId);
         }}
       >
-        Reconcile TTS &amp; Resume
+        <RotateCcw size={12} aria-hidden="true" /> Reconcile TTS &amp; Resume
       </Button>
     {:else if !readOnly && job.actions.canRetryPublish}
       <Button
         variant="primary"
         size="sm"
         disabled={isBusy}
+        loading={busyAction === 'retry'}
         aria-label={`Retry publish for ${job.label}`}
         title="Republish existing mix at $0 TTS credit"
         onclick={(e) => {
@@ -526,16 +751,18 @@
           onRetryJob(job.jobId, { from_step: 'publishing' });
         }}
       >
-        Retry Publish ($0)
+        <RotateCcw size={12} aria-hidden="true" /> Retry Publish ($0)
       </Button>
     {:else if !readOnly && job.actions.canRetry}
       <Button
-        variant="ghost"
+        variant="secondary"
         size="sm"
-        iconOnly
         disabled={isBusy}
+        loading={busyAction === 'retry'}
         aria-label={`Retry ${job.label}`}
-        title={job.actions.highlightRetryAsr ? 'Retry with Whisper ASR' : 'Retry job'}
+        title={job.actions.highlightRetryAsr
+          ? 'Retry transcription with Whisper ASR'
+          : `Resume from ${job.resumableFromStep ?? 'auto'} checkpoint`}
         onclick={(e) => {
           e.stopPropagation();
           onRetryJob(
@@ -546,29 +773,66 @@
           );
         }}
       >
-        <RotateCcw size={14} aria-hidden="true" />
+        <RotateCcw size={12} aria-hidden="true" /> Retry
       </Button>
     {/if}
-    {#if !readOnly && job.actions.canDelete}
-      <Button
-        variant="danger"
-        size="sm"
+
+    <Button
+      variant="ghost"
+      size="sm"
+      aria-label={`Inspect details for ${job.label}`}
+      title="Open Job Inspector: live pipeline steps, logs, checkpoints & audio preview"
+      onclick={(e) => {
+        e.stopPropagation();
+        onOpenDetail(job.jobId);
+      }}
+    >
+      <Eye size={12} aria-hidden="true" /> Details
+    </Button>
+
+    {#if !readOnly && job.actions.canCancel}
+      <HoldToConfirmButton
+        label="Hold to Cancel"
+        loadingLabel="Cancelling…"
+        ariaLabel={`Hold to cancel ${job.label}`}
+        title="Hold 1.1s to cancel this dubbing job"
+        icon="cancel"
         iconOnly
+        tone="warning"
+        size="xs"
+        holdMs={1100}
         disabled={isBusy}
-        aria-label={`Delete ${job.label}`}
-        title="Delete job"
-        onclick={(e) => {
-          e.stopPropagation();
-          onDeleteJob(job.jobId);
-        }}
-      >
-        <Trash2 size={14} aria-hidden="true" />
-      </Button>
+        loading={busyAction === 'cancel'}
+        stopPropagation
+        onConfirm={() => onCancelJob(job.jobId)}
+      />
+    {:else if !readOnly && job.actions.canDelete}
+      <HoldToConfirmButton
+        label="Hold to Delete"
+        loadingLabel="Deleting…"
+        ariaLabel={`Hold to delete ${job.label}`}
+        title="Hold 1.1s to permanently delete this job"
+        icon="delete"
+        iconOnly
+        tone="danger"
+        size="xs"
+        holdMs={1100}
+        disabled={isBusy}
+        loading={busyAction === 'delete'}
+        stopPropagation
+        onConfirm={() => onDeleteJob(job.jobId)}
+      />
     {/if}
   </div>
 {/snippet}
 
-{#snippet progressTrack(status: string, progress: number | null, indeterminate: boolean)}
+{#snippet progressTrack(
+  status: string,
+  progress: number | null,
+  indeterminate: boolean,
+  stageCaption: string,
+  detailLine?: string | null,
+)}
   <div class="progress-cell-v2">
     <div class="progress-bar-v2" class:is-indeterminate={indeterminate}>
       <div
@@ -577,30 +841,85 @@
       ></div>
     </div>
     <div class="dq-progress-meta">
-      <span class="dq-stage">{formatStageLabel(status)}</span>
+      <span class="dq-stage" title={stageCaption}>{stageCaption}</span>
       <span class="progress-text-v2">{indeterminate ? '…' : `${pct(progress)}%`}</span>
     </div>
+    {#if detailLine}
+      <div class="dq-stage-detail" title={detailLine}>{detailLine}</div>
+    {/if}
   </div>
 {/snippet}
 
 <section class="section-box" aria-labelledby="dubbing-queue-heading">
-  <div class="toolbar">
-    <div class="toolbar-left">
-      <h2 id="dubbing-queue-heading" class="sr-only">Dubbing Queue</h2>
+  <div class="toolbar" role="toolbar" aria-label="Dubbing queue filters and controls">
+    <h2 id="dubbing-queue-heading" class="sr-only">Dubbing Queue</h2>
+
+    <div class="toolbar-filters">
+      <div class="pill-group u019" role="group" aria-label="Filter dubbing queue by status">
+        {#each STATUS_OPTIONS as opt (opt.id)}
+          {@const count = view.counts[opt.id]}
+          <button
+            type="button"
+            class="pill-btn"
+            class:active={filter === opt.id}
+            class:is-attention={opt.id === 'awaiting' && count > 0 && filter !== opt.id}
+            class:is-danger={opt.id === 'stopped' && count > 0 && filter !== opt.id}
+            aria-pressed={filter === opt.id}
+            onclick={() => onFilterChange(opt.id)}
+          >
+            <i aria-hidden="true">
+              <svg viewBox="0 0 16 16"><path d="M3.5 8.4l3 3 6-6.4" /></svg>
+            </i>
+            <span>{opt.label}</span>
+            <span class="pill-count">{count}</span>
+          </button>
+        {/each}
+      </div>
+
+      <div class="source-pills" role="group" aria-label="Filter dubbing queue by source">
+        {#each SOURCE_OPTIONS as opt (opt.id)}
+          <button
+            type="button"
+            class="source-pill"
+            class:active={sourceFilter === opt.id}
+            aria-pressed={sourceFilter === opt.id}
+            onclick={() => (sourceFilter = opt.id)}
+          >
+            <span>{opt.label}</span>
+            <span class="pill-count">{sourceCounts[opt.id]}</span>
+          </button>
+        {/each}
+      </div>
+    </div>
+
+    <div class="toolbar-actions">
       <div class="search">
         <Search size={15} aria-hidden="true" />
         <input
           type="search"
-          placeholder="Search title, label, job ID, path…"
+          placeholder="Search title, file, job ID…"
           aria-label="Search dubbing queue"
           value={search}
           oninput={(e) => onSearchChange((e.currentTarget as HTMLInputElement).value)}
         />
+        {#if search.trim()}
+          <button
+            type="button"
+            class="search-clear"
+            aria-label="Clear search"
+            onclick={() => onSearchChange('')}
+          >
+            <X size={13} aria-hidden="true" />
+          </button>
+        {/if}
       </div>
-      <span class="mono dq-count">{view.counts.all} {view.counts.all === 1 ? 'job' : 'jobs'}</span>
-    </div>
 
-    <div class="toolbar-actions">
+      {#if hasActiveFilters}
+        <Button variant="ghost" size="sm" onclick={resetFilters} title="Reset all active filters">
+          <FunnelX size={14} aria-hidden="true" /> Reset
+        </Button>
+      {/if}
+
       {#if hasMultiJobBatches}
         <Button
           variant="secondary"
@@ -614,17 +933,6 @@
           {/if}
         </Button>
       {/if}
-      <div class="dq-pagesize">
-        <span class="sr-only">Rows per page</span>
-        <LucianSelect
-          ariaLabel="Rows per page"
-          options={pageSizeOptions}
-          value={String(pageSize)}
-          onchange={(v) => {
-            pageSize = Number(v) || 20;
-          }}
-        />
-      </div>
     </div>
   </div>
 
@@ -637,159 +945,25 @@
     <table class="data-table" aria-label="Dubarr job queue">
       <thead>
         <tr>
-          <th style="width:31%;" aria-sort={getAriaSort('label')}>
+          <th style="width:30%;" aria-sort={getAriaSort('label')}>
             <button type="button" class="sort-button" onclick={() => toggleSort('label')}>
               <span class="th-label">Media / Job</span>
               {@render sortIcon('label')}
             </button>
           </th>
-          <th style="width:12%;" class="status-filter-th" aria-label="Source">
-            <div class="th-content status-filter-header">
-              <div class="status-dropdown-wrapper">
-                <button
-                  type="button"
-                  class="status-dropdown-trigger"
-                  class:open={isSourceDropdownOpen}
-                  aria-label="Filter dubbing queue by source"
-                  aria-haspopup="menu"
-                  aria-expanded={isSourceDropdownOpen}
-                  onclick={(e) => {
-                    e.stopPropagation();
-                    isStatusDropdownOpen = false;
-                    isSourceDropdownOpen = !isSourceDropdownOpen;
-                  }}
-                >
-                  <span class="filter-label">Source</span>
-                  {#if sourceFilter === 'all'}
-                    <Badge tone="neutral" size="xs" text="All" />
-                  {:else}
-                    {@const sfBadge = sourceBadge(sourceFilter)}
-                    <Badge tone={sfBadge.tone} size="xs" text={sfBadge.label} />
-                  {/if}
-                  <span class="dropdown-count">({sourceCounts[sourceFilter]})</span>
-                  <span class="dropdown-arrow" class:open={isSourceDropdownOpen}>
-                    <ChevronDown size={13} aria-hidden="true" />
-                  </span>
-                </button>
-                {#if isSourceDropdownOpen}
-                  <button
-                    type="button"
-                    class="dropdown-backdrop"
-                    aria-label="Close source filter"
-                    onclick={() => (isSourceDropdownOpen = false)}
-                  ></button>
-                  <div class="status-dropdown-menu" role="menu" aria-label="Source filter">
-                    {#each SOURCE_OPTIONS as opt (opt.id)}
-                      <button
-                        type="button"
-                        role="menuitemradio"
-                        class="status-option"
-                        class:selected={sourceFilter === opt.id}
-                        aria-checked={sourceFilter === opt.id}
-                        onclick={() => {
-                          sourceFilter = opt.id;
-                          isSourceDropdownOpen = false;
-                        }}
-                      >
-                        {#if opt.id === 'all'}
-                          <Badge tone="neutral" size="xs" text={opt.label} />
-                        {:else}
-                          {@const optSrc = sourceBadge(opt.id)}
-                          <Badge tone={optSrc.tone} size="xs" text={optSrc.label} />
-                        {/if}
-                        <span class="count">({sourceCounts[opt.id]})</span>
-                        {#if sourceFilter === opt.id}
-                          <span class="check-icon"><Check size={14} aria-hidden="true" /></span>
-                        {/if}
-                      </button>
-                    {/each}
-                  </div>
-                {/if}
-              </div>
-            </div>
+          <th style="width:12.5%;" aria-sort={getAriaSort('status')}>
+            <button type="button" class="sort-button" onclick={() => toggleSort('status')}>
+              <span class="th-label">Status</span>
+              {@render sortIcon('status')}
+            </button>
           </th>
-          <th style="width:15%;" class="status-filter-th" aria-label="Status">
-            <div class="th-content status-filter-header">
-              <div class="status-dropdown-wrapper">
-                <button
-                  type="button"
-                  class="status-dropdown-trigger"
-                  class:open={isStatusDropdownOpen}
-                  aria-label="Filter dubbing queue by status"
-                  aria-haspopup="menu"
-                  aria-expanded={isStatusDropdownOpen}
-                  onclick={(e) => {
-                    e.stopPropagation();
-                    isSourceDropdownOpen = false;
-                    isStatusDropdownOpen = !isStatusDropdownOpen;
-                  }}
-                >
-                  <span class="filter-label">Status</span>
-                  {#if filter === 'all'}
-                    <Badge tone="neutral" size="xs" text="All" />
-                  {:else}
-                    {@const curDub = dubbingStatusBadge(filter)}
-                    <Badge
-                      tone={curDub.tone}
-                      dot={curDub.dot}
-                      size="xs"
-                      text={statusOptionLabel(filter)}
-                    />
-                  {/if}
-                  <span class="dropdown-count">({view.counts[filter]})</span>
-                  <span class="dropdown-arrow" class:open={isStatusDropdownOpen}>
-                    <ChevronDown size={13} aria-hidden="true" />
-                  </span>
-                </button>
-                {#if isStatusDropdownOpen}
-                  <button
-                    type="button"
-                    class="dropdown-backdrop"
-                    aria-label="Close status filter"
-                    onclick={() => (isStatusDropdownOpen = false)}
-                  ></button>
-                  <div class="status-dropdown-menu" role="menu" aria-label="Status filter">
-                    {#each STATUS_OPTIONS as opt (opt.id)}
-                      <button
-                        type="button"
-                        role="menuitemradio"
-                        class="status-option"
-                        class:selected={filter === opt.id}
-                        aria-checked={filter === opt.id}
-                        onclick={() => {
-                          onFilterChange(opt.id);
-                          isStatusDropdownOpen = false;
-                        }}
-                      >
-                        {#if opt.id === 'all'}
-                          <Badge tone="neutral" size="xs" text={opt.label} />
-                        {:else}
-                          {@const optDub = dubbingStatusBadge(opt.id)}
-                          <Badge
-                            tone={optDub.tone}
-                            dot={optDub.dot}
-                            size="xs"
-                            text={opt.label}
-                          />
-                        {/if}
-                        <span class="count">({view.counts[opt.id]})</span>
-                        {#if filter === opt.id}
-                          <span class="check-icon"><Check size={14} aria-hidden="true" /></span>
-                        {/if}
-                      </button>
-                    {/each}
-                  </div>
-                {/if}
-              </div>
-            </div>
-          </th>
-          <th style="width:16%;" aria-sort={getAriaSort('progress')}>
+          <th style="width:15.5%;" aria-sort={getAriaSort('progress')}>
             <button type="button" class="sort-button" onclick={() => toggleSort('progress')}>
               <span class="th-label">Stage &amp; Progress</span>
               {@render sortIcon('progress')}
             </button>
           </th>
-          <th style="width:8%;" class="num-th" aria-sort={getAriaSort('credits')}>
+          <th style="width:9%;" class="num-th" aria-sort={getAriaSort('credits')}>
             <button
               type="button"
               class="sort-button sort-button--num"
@@ -799,7 +973,17 @@
               {@render sortIcon('credits')}
             </button>
           </th>
-          <th style="width:18%;" class="num-th">
+          <th style="width:9%;" class="num-th" aria-sort={getAriaSort('updated')}>
+            <button
+              type="button"
+              class="sort-button sort-button--num"
+              onclick={() => toggleSort('updated')}
+            >
+              <span class="th-label">Updated</span>
+              {@render sortIcon('updated')}
+            </button>
+          </th>
+          <th style="width:24%;" class="num-th">
             <div class="th-content th-content--num"><span class="th-label">Actions</span></div>
           </th>
         </tr>
@@ -808,12 +992,12 @@
         {#if loading && pagedRows.length === 0}
           {#each [1, 2, 3, 4] as idx (idx)}
             <tr class="skeleton-row">
-              <td><div class="skeleton-box" style="width:65%;"></div></td>
-              <td><div class="skeleton-box" style="width:55px;"></div></td>
-              <td><div class="skeleton-box" style="width:75px;"></div></td>
+              <td><div class="skeleton-box" style="width:72%;"></div></td>
+              <td><div class="skeleton-box" style="width:84px;"></div></td>
               <td><div class="skeleton-box progress-skeleton" style="width:100%;"></div></td>
-              <td class="size-cell"><div class="skeleton-box" style="width:50px;"></div></td>
-              <td class="actions-cell"><div class="skeleton-box" style="width:90px;"></div></td>
+              <td class="num-cell"><div class="skeleton-box" style="width:46px;margin-left:auto;"></div></td>
+              <td class="num-cell"><div class="skeleton-box" style="width:54px;margin-left:auto;"></div></td>
+              <td class="actions-cell"><div class="skeleton-box" style="width:130px;margin-left:auto;"></div></td>
             </tr>
           {/each}
         {:else if pagedRows.length === 0}
@@ -856,6 +1040,10 @@
           {#each pagedRows as row (row.key)}
             {#if row.kind === 'single'}
               {@const job = row.job}
+              {@const jSt = dubbingStatusBadge(job.status)}
+              {@const creditsView = jobCreditsDisplay(job)}
+              {@const statusSub = jobStatusSubline(job)}
+              {@const stageDetail = jobStageDetail(job)}
               {@const jobPoster = resolveDubbingPosterUrl(posterIndex, {
                 scopeRef: row.batch.scope_ref,
                 title: row.batch.title,
@@ -870,7 +1058,7 @@
                 error={job.status === 'failed'}
                 interactive={true}
                 statusColor={stageBarColor(job.status)}
-                statusLabel={job.status || 'unknown'}
+                statusLabel={formatStageLabel(job.status)}
                 leadClass="filename-cell"
                 menuLabel={job.label}
                 menuItems={buildJobMenuItems(job)}
@@ -902,50 +1090,54 @@
                 {/snippet}
 
                 {#snippet lead()}
-                  <div class="dq-title" title={job.label}>{job.label}</div>
-                  <div class="mono dq-meta" title={job.sourcePath}>
-                    {job.jobId || row.batch.scope_ref || '—'}
-                  </div>
-                  {#if (job.hybridAutoFallback?.applied && job.hybridAutoFallback.badge) || formatIntroOutroBadge(job.introOutro)}
-                    {@const ioBadge = formatIntroOutroBadge(job.introOutro)}
-                    <div class="dq-policy-badges">
-                      {#if job.hybridAutoFallback?.applied && job.hybridAutoFallback.badge}
-                        <span class="dq-policy-badge" title={job.hybridAutoFallback.badge}>
-                          <Tag variant="filter" size="xs" label={job.hybridAutoFallback.badge} />
-                        </span>
-                      {/if}
-                      {#if ioBadge}
-                        <span class="dq-policy-badge" title={ioBadge}>
-                          <Tag variant="neutral" size="xs" label={ioBadge} />
-                        </span>
-                      {/if}
-                    </div>
-                  {/if}
+                  {@render jobLeadContent(job, row.batch.scope_ref)}
                 {/snippet}
 
                 {#snippet cells()}
-                  {@const jSrc = sourceBadge(job.inputSource)}
-                  {@const jSt = dubbingStatusBadge(job.status)}
-                  <td class="source-cell">
-                    <Badge tone={jSrc.tone} size="xs" text={jSrc.label} />
-                  </td>
                   <td>
                     <Badge
                       tone={statusBadgeTone(job.status)}
                       dot={jSt.dot}
                       size="xs"
-                      text={job.status || 'unknown'}
+                      text={formatStageLabel(job.status)}
                     />
+                    {#if statusSub}
+                      <div class="row-subline" title={statusSub}>{statusSub}</div>
+                    {/if}
                   </td>
-                  <td>{@render progressTrack(job.status, job.progress, job.indeterminate)}</td>
-                  <td class="size-cell">{formatCredits(job.credits)}</td>
+                  <td>
+                    {@render progressTrack(
+                      job.status,
+                      job.progress,
+                      job.indeterminate,
+                      `Step ${job.stepIndex}/${job.stepTotal} · ${formatStageLabel(job.status)}`,
+                      stageDetail,
+                    )}
+                  </td>
+                  <td class="num-cell" title={creditsView.title}>
+                    <div class="num-primary">{creditsView.primary}</div>
+                    {#if creditsView.sub}
+                      <div class="row-subline">{creditsView.sub}</div>
+                    {/if}
+                  </td>
+                  <td class="num-cell" title={job.updatedAt ?? job.createdAt ?? ''}>
+                    <div class="num-primary">{formatRelativeTime(job.updatedAt ?? job.createdAt)}</div>
+                    {#if job.elapsedSeconds != null && job.elapsedSeconds > 0}
+                      <div class="row-subline">{formatDurationSec(job.elapsedSeconds)}</div>
+                    {:else if job.durationSec != null && job.durationSec > 0}
+                      <div class="row-subline">{formatDurationSec(job.durationSec)}</div>
+                    {/if}
+                  </td>
                   <td class="actions-cell">{@render jobActions(job)}</td>
                 {/snippet}
               </CuiTableCell>
             {:else}
               {@const expanded = expandedBatches.has(row.batchId)}
               {@const bBusy = busyIds.has(row.batchId)}
-              {@const doneCount = row.jobs.filter((j) => j.statusGroup === 'done').length}
+              {@const bBusyAction = busyActions?.get(row.batchId)}
+              {@const bSrc = sourceBadge(row.inputSource)}
+              {@const bSt = dubbingStatusBadge(row.aggregateStatus)}
+              {@const breakdown = formatBatchBreakdown(row)}
               {@const batchPoster = resolveDubbingPosterUrl(posterIndex, {
                 scopeRef: row.scope,
                 title: row.title,
@@ -961,7 +1153,7 @@
                 expandLabel={`Toggle batch ${row.title}`}
                 ariaLabel={`Toggle batch ${row.title}`}
                 statusColor={stageBarColor(row.aggregateStatus)}
-                statusLabel={row.aggregateStatus}
+                statusLabel={formatStageLabel(row.aggregateStatus)}
                 leadClass="filename-cell"
                 menuLabel={row.title}
                 menuItems={buildBatchMenuItems(row)}
@@ -997,41 +1189,65 @@
                     <span class="batch-count">
                       ({row.jobs.length} {row.jobs.length === 1 ? 'job' : 'jobs'})
                     </span>
+                    <Tag variant="neutral" size="xs" label={row.scope.toUpperCase()} />
                   </div>
-                  <div class="mono dq-meta">{row.scope} · {row.batchId}</div>
+                  <div class="dq-meta-row">
+                    <Badge tone={bSrc.tone} size="xs" text={bSrc.label} />
+                    <span class="mono dq-id" title={row.batchId}>#{shortId(row.batchId)}</span>
+                  </div>
                 {/snippet}
 
                 {#snippet cells()}
-                  <td class="source-cell">
-                    <Badge
-                      tone={row.inputSource === 'flasharr' ? 'primary' : 'neutral'}
-                      size="xs"
-                      mono
-                    >
-                      {row.inputSource}
-                    </Badge>
-                  </td>
                   <td>
-                    <Badge tone={statusBadgeTone(row.aggregateStatus)} size="xs" mono>
-                      {row.aggregateStatus}
-                    </Badge>
-                    <div class="row-subline">{doneCount}/{row.jobs.length} done</div>
+                    <Badge
+                      tone={statusBadgeTone(row.aggregateStatus)}
+                      dot={bSt.dot}
+                      size="xs"
+                      text={formatStageLabel(row.aggregateStatus)}
+                    />
+                    {#if breakdown.length > 0}
+                      <div class="batch-breakdown">
+                        {#each breakdown as part, idx (part.label)}
+                          {#if idx > 0}<span class="bd-sep">·</span>{/if}
+                          <span class="bd-item" data-tone={part.tone}>{part.label}</span>
+                        {/each}
+                      </div>
+                    {/if}
                   </td>
                   <td>
                     {@render progressTrack(
                       row.aggregateStatus,
                       row.aggregateProgress,
                       row.indeterminate,
+                      `${row.doneCount}/${row.jobs.length} complete`,
+                      row.awaitingCount > 0
+                        ? `${row.awaitingCount} awaiting approval`
+                        : row.activeCount > 0
+                          ? `${row.activeCount} active in pipeline`
+                          : null,
                     )}
                   </td>
-                  <td class="size-cell">{formatCredits(row.totalCredits)}</td>
+                  <td class="num-cell" title={`Total credits across ${row.jobs.length} jobs`}>
+                    <div class="num-primary">{formatCredits(row.totalCredits)}</div>
+                    <div class="row-subline">total</div>
+                  </td>
+                  <td class="num-cell" title={row.updatedAt ?? ''}>
+                    <div class="num-primary">{formatRelativeTime(row.updatedAt)}</div>
+                    <div class="row-subline">{row.jobs.length} ep</div>
+                  </td>
                   <td class="actions-cell">
-                    <div class="dq-actions">
+                    <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
+                    <div
+                      class="dq-actions"
+                      onclick={(e) => e.stopPropagation()}
+                      ondblclick={(e) => e.stopPropagation()}
+                    >
                       {#if !readOnly && row.canApproveBatch && onApproveBatch}
                         <Button
                           variant="primary"
                           size="sm"
                           disabled={bBusy}
+                          loading={bBusyAction === 'approve'}
                           title={`Approve ${row.approvableCount} pending ${row.approvableCount === 1 ? 'job' : 'jobs'} with recommended fallback`}
                           onclick={(e) => {
                             e.stopPropagation();
@@ -1041,37 +1257,41 @@
                             });
                           }}
                         >
-                          <Check size={13} aria-hidden="true" /> Approve All with Recommended
+                          <Check size={12} aria-hidden="true" /> Approve All with Recommended
                         </Button>
                       {/if}
                       {#if !readOnly && row.canCancel}
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          disabled={bBusy}
-                          onclick={(e) => {
-                            e.stopPropagation();
-                            onCancelBatch(row.batchId);
-                          }}
-                        >
-                          Cancel Batch
-                        </Button>
-                      {/if}
-                      {#if !readOnly && row.canDelete}
-                        <Button
-                          variant="danger"
-                          size="sm"
+                        <HoldToConfirmButton
+                          label="Hold to Cancel Batch"
+                          loadingLabel="Cancelling…"
+                          ariaLabel={`Hold to cancel batch ${row.title}`}
+                          title="Hold 1.2s to cancel all active jobs in this batch"
+                          icon="cancel"
                           iconOnly
+                          tone="warning"
+                          size="xs"
+                          holdMs={1200}
                           disabled={bBusy}
-                          aria-label={`Delete batch ${row.title}`}
-                          title="Delete batch"
-                          onclick={(e) => {
-                            e.stopPropagation();
-                            onDeleteBatch(row.batchId);
-                          }}
-                        >
-                          <Trash2 size={14} aria-hidden="true" />
-                        </Button>
+                          loading={bBusyAction === 'cancel'}
+                          stopPropagation
+                          onConfirm={() => onCancelBatch(row.batchId)}
+                        />
+                      {:else if !readOnly && row.canDelete}
+                        <HoldToConfirmButton
+                          label="Hold to Delete"
+                          loadingLabel="Deleting…"
+                          ariaLabel={`Hold to delete batch ${row.title}`}
+                          title="Hold 1.2s to permanently delete this batch"
+                          icon="delete"
+                          iconOnly
+                          tone="danger"
+                          size="xs"
+                          holdMs={1200}
+                          disabled={bBusy}
+                          loading={bBusyAction === 'delete'}
+                          stopPropagation
+                          onConfirm={() => onDeleteBatch(row.batchId)}
+                        />
                       {/if}
                     </div>
                   </td>
@@ -1079,6 +1299,10 @@
 
                 {#snippet expandedContent()}
                   {#each row.jobs as child (child.jobId)}
+                    {@const cSt = dubbingStatusBadge(child.status)}
+                    {@const childCredits = jobCreditsDisplay(child)}
+                    {@const childSub = jobStatusSubline(child)}
+                    {@const childDetail = jobStageDetail(child)}
                     <CuiTableCell
                       class={`transfer-row batch-child-row${child.status === 'failed' ? ' error-row' : ''}${selectedRowId === child.jobId ? ' selected-row' : ''}`}
                       tier={2}
@@ -1087,7 +1311,7 @@
                       error={child.status === 'failed'}
                       interactive={true}
                       statusColor={stageBarColor(child.status)}
-                      statusLabel={child.status}
+                      statusLabel={formatStageLabel(child.status)}
                       leadClass="filename-cell batch-child-filename"
                       menuLabel={child.label}
                       menuItems={buildJobMenuItems(child)}
@@ -1108,47 +1332,46 @@
                       {/snippet}
 
                       {#snippet lead()}
-                        <div class="dq-title" title={child.label}>{child.label}</div>
-                        <div class="mono dq-meta" title={child.sourcePath}>{child.jobId}</div>
-                        {#if (child.hybridAutoFallback?.applied && child.hybridAutoFallback.badge) || formatIntroOutroBadge(child.introOutro)}
-                          {@const childIoBadge = formatIntroOutroBadge(child.introOutro)}
-                          <div class="dq-policy-badges">
-                            {#if child.hybridAutoFallback?.applied && child.hybridAutoFallback.badge}
-                              <span class="dq-policy-badge" title={child.hybridAutoFallback.badge}>
-                                <Tag
-                                  variant="filter"
-                                  size="xs"
-                                  label={child.hybridAutoFallback.badge}
-                                />
-                              </span>
-                            {/if}
-                            {#if childIoBadge}
-                              <span class="dq-policy-badge" title={childIoBadge}>
-                                <Tag variant="neutral" size="xs" label={childIoBadge} />
-                              </span>
-                            {/if}
-                          </div>
-                        {/if}
+                        {@render jobLeadContent(child, row.batchId)}
                       {/snippet}
 
                       {#snippet cells()}
-                        {@const cSrc = sourceBadge(child.inputSource)}
-                        {@const cSt = dubbingStatusBadge(child.status)}
-                        <td class="source-cell">
-                          <Badge tone={cSrc.tone} size="xs" text={cSrc.label} />
-                        </td>
                         <td>
                           <Badge
                             tone={statusBadgeTone(child.status)}
                             dot={cSt.dot}
                             size="xs"
-                            text={child.status}
+                            text={formatStageLabel(child.status)}
                           />
+                          {#if childSub}
+                            <div class="row-subline" title={childSub}>{childSub}</div>
+                          {/if}
                         </td>
                         <td>
-                          {@render progressTrack(child.status, child.progress, child.indeterminate)}
+                          {@render progressTrack(
+                            child.status,
+                            child.progress,
+                            child.indeterminate,
+                            `Step ${child.stepIndex}/${child.stepTotal} · ${formatStageLabel(child.status)}`,
+                            childDetail,
+                          )}
                         </td>
-                        <td class="size-cell">{formatCredits(child.credits)}</td>
+                        <td class="num-cell" title={childCredits.title}>
+                          <div class="num-primary">{childCredits.primary}</div>
+                          {#if childCredits.sub}
+                            <div class="row-subline">{childCredits.sub}</div>
+                          {/if}
+                        </td>
+                        <td class="num-cell" title={child.updatedAt ?? child.createdAt ?? ''}>
+                          <div class="num-primary">
+                            {formatRelativeTime(child.updatedAt ?? child.createdAt)}
+                          </div>
+                          {#if child.elapsedSeconds != null && child.elapsedSeconds > 0}
+                            <div class="row-subline">{formatDurationSec(child.elapsedSeconds)}</div>
+                          {:else if child.durationSec != null && child.durationSec > 0}
+                            <div class="row-subline">{formatDurationSec(child.durationSec)}</div>
+                          {/if}
+                        </td>
                         <td class="actions-cell">{@render jobActions(child)}</td>
                       {/snippet}
                     </CuiTableCell>
@@ -1163,7 +1386,22 @@
   </div>
 
   <div class="pagination-footer-v2">
-    <span class="page-info-v2">{paginationInfo}</span>
+    <div class="dq-page-meta">
+      <span class="page-info-v2">{paginationInfo}</span>
+      <div class="dq-pagesize">
+        <span class="sr-only">Rows per page</span>
+        <LucianSelect
+          ariaLabel="Rows per page"
+          compact
+          preferUp
+          options={pageSizeOptions}
+          value={String(pageSize)}
+          onchange={(v) => {
+            pageSize = Number(v) || PAGE_SIZE_OPTIONS[0];
+          }}
+        />
+      </div>
+    </div>
     <LucianPagination
       currentPage={effectivePage}
       {totalPages}
@@ -1173,10 +1411,66 @@
   </div>
 </section>
 
+<Modal
+  open={pendingAction !== null}
+  onClose={() => (pendingAction = null)}
+  maxWidth="460px"
+  accent={pendingAction?.kind.startsWith('cancel') ? 'var(--cui-warning)' : 'var(--cui-danger)'}
+  ariaLabel="Confirm dubbing action"
+>
+  {#snippet header()}
+    {#if pendingAction}
+      {@const isCancel = pendingAction.kind.startsWith('cancel')}
+      <div class="dq-confirm-head">
+        <h3 class="modal-title">
+          {pendingAction.kind === 'cancel-batch'
+            ? 'Cancel Dubbing Batch'
+            : pendingAction.kind === 'delete-batch'
+              ? 'Delete Dubbing Batch'
+              : isCancel
+                ? 'Cancel Dubbing Job'
+                : 'Delete Dubbing Job'}
+        </h3>
+        <button
+          type="button"
+          class="cui-icon-button"
+          aria-label="Close confirmation"
+          onclick={() => (pendingAction = null)}
+        >
+          <X size={18} aria-hidden="true" />
+        </button>
+      </div>
+    {/if}
+  {/snippet}
+
+  {#if pendingAction}
+    {@const isCancel = pendingAction.kind.startsWith('cancel')}
+    <div class="dq-confirm-body">
+      <div class="dq-confirm-target">
+        <strong>{pendingAction.title}</strong>
+        <span class="mono dq-confirm-status">{pendingAction.status} · #{shortId(pendingAction.id)}</span>
+      </div>
+      <p class="dq-confirm-detail">{pendingAction.detail}</p>
+      <div class="dq-confirm-footer">
+        <Button variant="ghost" size="sm" onclick={() => (pendingAction = null)}>Keep</Button>
+        <HoldToConfirmButton
+          label={isCancel ? 'Hold to Confirm Cancel' : 'Hold to Confirm Delete'}
+          loadingLabel={isCancel ? 'Cancelling…' : 'Deleting…'}
+          icon={isCancel ? 'cancel' : 'delete'}
+          tone={isCancel ? 'warning' : 'danger'}
+          size="md"
+          holdMs={1200}
+          onConfirm={executePendingAction}
+        />
+      </div>
+    </div>
+  {/if}
+</Modal>
+
 <style>
   .section-box {
     --section-edge: color-mix(in srgb, var(--cui-line-strong) 78%, var(--cui-primary) 16%);
-    flex: 1;
+    flex: none;
     min-height: 0;
     display: flex;
     flex-direction: column;
@@ -1185,48 +1479,198 @@
     background:
       linear-gradient(135deg, var(--section-edge) 0 9.8px, transparent 10.1px),
       linear-gradient(315deg, var(--section-edge) 0 9.8px, transparent 10.1px),
-      var(--cui-surface-1);
+      linear-gradient(
+          90deg,
+          transparent,
+          color-mix(in srgb, var(--cui-primary) 42%, transparent) 24% 76%,
+          transparent
+        )
+        top center / 92% 1px no-repeat,
+      linear-gradient(
+        180deg,
+        color-mix(in srgb, var(--cui-surface-3) 82%, var(--cui-info) 4%) 0%,
+        color-mix(in srgb, var(--cui-surface-2) 86%, transparent) 100%
+      );
     background-origin: border-box;
-    border: 1px solid var(--section-edge);
+    border: 1px solid color-mix(in srgb, var(--cui-line-strong) 78%, var(--cui-primary) 12%);
     border-radius: 0;
-    clip-path: var(--cui-chamfer-md);
+    clip-path: var(--cui-chamfer-lg);
+    box-shadow:
+      0 18px 42px var(--cui-shadow-color-strong),
+      inset 0 1px 0 color-mix(in srgb, var(--cui-text-primary) 8%, transparent);
   }
 
   .toolbar {
     flex: none;
-    min-height: 46px;
-    padding: 7px 14px;
+    padding: var(--cui-space-sm) var(--cui-space-md);
     display: flex;
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 8px 12px;
+    gap: 10px 14px;
     background: color-mix(in srgb, var(--cui-surface-3) 82%, var(--cui-primary) 3%);
     border-bottom: 1px solid color-mix(in srgb, var(--cui-line-strong) 78%, transparent);
   }
 
-  .toolbar-left,
+  .toolbar-filters {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 10px;
+    min-width: 0;
+  }
+
   .toolbar-actions {
     display: flex;
     align-items: center;
-    gap: 10px;
+    flex-wrap: nowrap;
+    gap: 8px;
     min-width: 0;
-    flex-wrap: wrap;
+    margin-left: auto;
   }
 
-  .toolbar-left {
-    flex: 1 1 280px;
+  .pill-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    max-width: 100%;
+  }
+
+  .pill-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    padding: 0 10px;
+    border: 1px solid transparent;
+    border-radius: 0;
+    clip-path: var(--cui-chamfer-sm);
+    background: transparent;
+    color: var(--cui-text-secondary);
+    font: 600 var(--cui-text-xs) / 1.2 var(--cui-font-body);
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    transition:
+      background-color 0.25s var(--ux-ease),
+      color 0.2s var(--ux-ease),
+      border-color 0.2s var(--ux-ease),
+      transform 0.35s var(--ux-spring);
+  }
+
+  .pill-btn:hover {
+    color: var(--cui-text-primary);
+    background: var(--cui-surface-2);
+  }
+
+  .pill-btn:active {
+    transform: scale(0.95);
+  }
+
+  .pill-btn.active {
+    --pill-edge: var(--cui-glass-border-active);
+    color: var(--cui-primary);
+    border-color: var(--pill-edge);
+    background:
+      linear-gradient(135deg, var(--pill-edge) 0 4.5px, transparent 4.8px),
+      linear-gradient(315deg, var(--pill-edge) 0 4.5px, transparent 4.8px),
+      var(--cui-surface-active);
+    background-origin: border-box;
+    filter: drop-shadow(0 0 8px color-mix(in srgb, var(--cui-primary) 22%, transparent));
+  }
+
+  .pill-btn.is-attention {
+    color: var(--cui-warning);
+    background: color-mix(in srgb, var(--cui-warning) 9%, transparent);
+  }
+
+  .pill-btn.is-danger {
+    color: var(--cui-danger);
+    background: color-mix(in srgb, var(--cui-danger) 9%, transparent);
+  }
+
+  .u019 .pill-btn i {
+    display: grid;
+    place-items: center;
+    width: 0;
+    height: 15px;
+    overflow: hidden;
+    opacity: 0;
+    margin-right: -6px;
+    transition:
+      width 0.4s var(--ux-spring),
+      margin 0.4s var(--ux-spring),
+      opacity 0.2s var(--ux-ease);
+  }
+
+  .u019 .pill-btn svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .u019 [aria-pressed='true'] i {
+    width: 15px;
+    margin-right: 0;
+    opacity: 1;
+  }
+
+  .pill-count {
+    font-family: var(--cui-font-mono);
+    font-size: 0.68rem;
+    font-weight: 700;
+    opacity: 0.85;
+  }
+
+  .source-pills {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    background: color-mix(in srgb, var(--cui-surface-1) 88%, var(--cui-surface-3) 12%);
+    border: 1px solid color-mix(in srgb, var(--cui-line-strong) 75%, transparent);
+    clip-path: var(--cui-chamfer-xs);
+  }
+
+  .source-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 26px;
+    padding: 0 8px;
+    border: 0;
+    background: transparent;
+    color: var(--cui-text-secondary);
+    font-size: 0.7rem;
+    font-weight: 600;
+    cursor: pointer;
+    clip-path: var(--cui-chamfer-xs);
+    transition:
+      background-color 0.2s var(--ux-ease),
+      color 0.2s var(--ux-ease);
+  }
+
+  .source-pill:hover {
+    color: var(--cui-text-primary);
+  }
+
+  .source-pill.active {
+    background: color-mix(in srgb, var(--cui-primary) 16%, var(--cui-surface-2));
+    color: var(--cui-primary);
   }
 
   .search {
     height: 32px;
-    flex: 1 1 220px;
-    max-width: 420px;
-    min-width: 0;
+    width: 220px;
+    min-width: 150px;
+    flex: 0 1 220px;
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 0 12px;
+    gap: 7px;
+    padding: 0 10px;
     border-radius: 0;
     clip-path: var(--cui-chamfer-sm);
     background: color-mix(in srgb, var(--cui-surface-1) 88%, var(--cui-surface-3) 12%);
@@ -1247,51 +1691,44 @@
     background: transparent;
     color: var(--cui-text-primary);
     font: inherit;
-    font-size: var(--cui-text-sm);
+    font-size: var(--cui-text-xs);
   }
 
-  .dq-count {
-    font-size: var(--cui-text-xs);
+  .search-clear {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: 0;
+    background: transparent;
     color: var(--cui-text-tertiary);
-    white-space: nowrap;
+    cursor: pointer;
   }
 
-  .dq-pagesize-select {
-    width: auto;
-    min-width: 104px;
-    min-height: 32px;
-    height: 32px;
-    padding-inline: 10px 26px;
-    border-radius: 0;
-    clip-path: var(--cui-chamfer-xs);
-    font-size: var(--cui-text-xs);
-    font-family: var(--cui-font-mono);
+  .search-clear:hover {
+    color: var(--cui-text-primary);
   }
 
   .table-wrapper {
     --cui-table-thead-h: 44px;
-    --cui-table-row-h: 64px;
-    flex: 1;
+    --cui-table-row-h: 68px;
+    flex: none;
     min-height: calc(var(--cui-table-thead-h) + var(--cui-table-slots, 8) * var(--cui-table-row-h));
-    overflow-y: auto;
+    box-sizing: border-box;
     overflow-x: auto;
-    overscroll-behavior: contain;
-    scroll-padding-top: 44px;
+    overflow-y: visible;
+    overscroll-behavior-x: contain;
     scrollbar-gutter: stable;
     scrollbar-color: color-mix(in srgb, var(--cui-primary) 35%, transparent) transparent;
     scrollbar-width: thin;
   }
 
-  @media (max-width: 768px) {
-    .table-wrapper {
-      min-height: 0;
-    }
-  }
-
   .data-table {
-    --cui-table-row-h: 64px;
+    --cui-table-row-h: 68px;
     width: 100%;
-    min-width: 920px;
+    min-width: 840px;
     border-collapse: collapse;
     table-layout: fixed;
   }
@@ -1308,13 +1745,13 @@
 
   .data-table th {
     height: 44px;
-    padding: 0.5rem 0.75rem;
+    padding: 0.5rem 0.65rem;
     text-align: left;
     font-size: 0.7rem;
     font-weight: 800;
     color: var(--cui-text-secondary);
     text-transform: uppercase;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.06em;
     border-bottom: 1px solid color-mix(in srgb, var(--cui-line-strong) 85%, var(--cui-primary) 15%);
     user-select: none;
   }
@@ -1325,19 +1762,24 @@
 
   .sort-button {
     display: flex;
-    width: calc(100% + 1.5rem);
+    width: calc(100% + 1.3rem);
     min-height: 34px;
     align-items: center;
-    gap: 6px;
-    margin: -0.5rem -0.75rem;
-    padding: 0.5rem 0.75rem;
+    gap: 4px;
+    margin: -0.5rem -0.65rem;
+    padding: 0.5rem 0.65rem;
     border: 0;
     background: transparent;
     color: inherit;
     font: inherit;
     text-transform: inherit;
     letter-spacing: inherit;
+    white-space: nowrap;
     cursor: pointer;
+  }
+
+  .sort-button:hover {
+    color: var(--cui-text-primary);
   }
 
   .sort-button--num {
@@ -1369,142 +1811,8 @@
     color: var(--cui-primary);
   }
 
-  .status-filter-th {
-    padding: 0 !important;
-  }
-
-  .status-filter-header {
-    position: relative;
-    padding: 0.4rem 0.5rem;
-  }
-
-  .status-dropdown-wrapper {
-    position: relative;
-    display: block;
-    width: 100%;
-    max-width: 170px;
-  }
-
-  .status-dropdown-trigger {
-    --sdt-edge: color-mix(in srgb, var(--cui-line-strong) 88%, transparent);
-    display: flex;
-    align-items: center;
-    gap: 0.3rem;
-    width: 100%;
-    min-width: 0;
-    padding: 0.35rem 0.45rem;
-    background:
-      linear-gradient(135deg, var(--sdt-edge) 0 4px, transparent 4.3px),
-      linear-gradient(315deg, var(--sdt-edge) 0 4px, transparent 4.3px),
-      color-mix(in srgb, var(--cui-surface-2) 92%, var(--cui-text-primary) 4%);
-    background-origin: border-box;
-    border: 1px solid var(--sdt-edge);
-    border-radius: 0;
-    clip-path: var(--cui-chamfer-xs);
-    color: var(--cui-text-primary);
-    font: inherit;
-    cursor: pointer;
-  }
-
-  .status-dropdown-trigger.open {
-    --sdt-edge: color-mix(in srgb, var(--cui-primary) 38%, var(--cui-line-strong));
-    border-color: var(--sdt-edge);
-    border-bottom-color: transparent;
-    clip-path: polygon(4px 0%, 100% 0%, 100% 100%, 0% 100%, 0% 4px);
-    background:
-      linear-gradient(135deg, var(--sdt-edge) 0 4px, transparent 4.3px),
-      color-mix(in srgb, var(--cui-surface-1) 96%, transparent);
-    background-origin: border-box;
-  }
-
-  .filter-label {
-    font-size: 0.64rem;
-    font-weight: 800;
-    flex-shrink: 0;
-  }
-
-  .dropdown-count {
-    font-family: var(--cui-font-mono);
-    font-size: 0.62rem;
-    color: var(--cui-text-secondary);
-    font-weight: 500;
-    flex-shrink: 0;
-  }
-
-  .dropdown-arrow {
-    display: inline-flex;
-    margin-left: auto;
-    color: var(--cui-text-tertiary);
-    transition: transform var(--cui-duration-fast) var(--cui-ease-out);
-  }
-
-  .dropdown-arrow.open {
-    transform: rotate(180deg);
-  }
-
-  .dropdown-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 999;
-    background: transparent;
-    border: 0;
-    cursor: default;
-  }
-
-  .status-dropdown-menu {
-    position: absolute;
-    top: 100%;
-    left: 0;
-    z-index: 1000;
-    min-width: 184px;
-    width: max-content;
-    padding: 0.4rem;
-    background: color-mix(in srgb, var(--cui-surface-2) 98%, transparent);
-    -webkit-backdrop-filter: blur(12px);
-    backdrop-filter: blur(12px);
-    border: 1px solid var(--cui-line-strong);
-    border-top: none;
-    border-radius: 0;
-    clip-path: polygon(0 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%);
-    box-shadow: 0 12px 36px var(--cui-shadow-color-strong);
-  }
-
-  .status-option {
-    width: 100%;
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.45rem 0.6rem;
-    border: 0;
-    border-radius: 0;
-    clip-path: var(--cui-chamfer-xs);
-    background: transparent;
-    cursor: pointer;
-    text-align: left;
-  }
-
-  .status-option:hover {
-    background: color-mix(in srgb, var(--cui-text-primary) 6%, transparent);
-  }
-
-  .status-option.selected {
-    background: color-mix(in srgb, var(--cui-primary) 10%, transparent);
-  }
-
-  .status-option .count {
-    font-family: var(--cui-font-mono);
-    font-size: 0.65rem;
-    color: var(--cui-text-tertiary);
-  }
-
-  .check-icon {
-    display: inline-flex;
-    margin-left: auto;
-    color: var(--cui-primary);
-  }
-
   .data-table :global(td) {
-    padding: 0.5rem 0.75rem;
+    padding: 0.5rem 0.65rem;
     font-size: var(--cui-text-xs);
     line-height: 1.35;
     color: var(--cui-text-secondary);
@@ -1596,15 +1904,37 @@
     outline-offset: -2px;
   }
 
+  .dq-title-row,
   .batch-name-row {
     display: flex;
     align-items: center;
-    gap: 0.45rem;
+    gap: 0.4rem;
     min-width: 0;
   }
 
-  .batch-name,
-  .dq-title {
+  .dq-title-btn {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font-family: inherit;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--cui-text-primary);
+    text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+    min-width: 0;
+  }
+
+  .dq-title-btn:hover {
+    color: var(--cui-primary);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .batch-name {
     font-size: 0.8125rem;
     font-weight: 600;
     color: var(--cui-text-primary);
@@ -1620,24 +1950,47 @@
     color: var(--cui-text-secondary);
   }
 
-  .dq-meta {
-    margin-top: 2px;
+  .dq-meta-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 3px;
+    min-width: 0;
+  }
+
+  .dq-filename {
     font-size: 0.68rem;
-    color: var(--cui-text-tertiary);
+    color: var(--cui-text-secondary);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    min-width: 0;
   }
 
-  .dq-meta-indent {
-    padding-inline-start: 22px;
-  }
-
-  .row-subline {
-    margin-top: 3px;
-    font-family: var(--cui-font-mono);
-    font-size: 0.65rem;
+  .dq-id {
+    flex: none;
+    font-size: 0.66rem;
     color: var(--cui-text-tertiary);
+  }
+
+  .dq-error-line {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 4px;
+    font-size: 0.68rem;
+    color: var(--cui-danger);
+    min-width: 0;
+  }
+
+  .dq-error-line :global(svg) {
+    flex: none;
+  }
+
+  .dq-error-line span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .dq-policy-badges {
@@ -1652,10 +2005,55 @@
     min-width: 0;
   }
 
+  .row-subline {
+    margin-top: 3px;
+    font-family: var(--cui-font-mono);
+    font-size: 0.65rem;
+    color: var(--cui-text-tertiary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .batch-breakdown {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 3px;
+    margin-top: 4px;
+    font-family: var(--cui-font-mono);
+    font-size: 0.64rem;
+  }
+
+  .bd-sep {
+    color: var(--cui-text-tertiary);
+  }
+
+  .bd-item[data-tone='success'] {
+    color: var(--cui-success);
+  }
+
+  .bd-item[data-tone='warning'] {
+    color: var(--cui-warning);
+  }
+
+  .bd-item[data-tone='danger'] {
+    color: var(--cui-danger);
+  }
+
+  .bd-item[data-tone='primary'] {
+    color: var(--cui-primary);
+  }
+
+  .bd-item[data-tone='neutral'] {
+    color: var(--cui-text-tertiary);
+  }
+
   .progress-cell-v2 {
     display: flex;
     flex-direction: column;
     gap: 4px;
+    min-width: 0;
   }
 
   .progress-bar-v2 {
@@ -1695,8 +2093,17 @@
   }
 
   .dq-stage {
-    font-size: 0.66rem;
+    font-size: 0.68rem;
+    font-weight: 600;
     color: var(--cui-text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .dq-stage-detail {
+    font-size: 0.65rem;
+    color: var(--cui-text-tertiary);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1711,12 +2118,17 @@
     flex: none;
   }
 
-  .size-cell {
+  .num-cell {
     text-align: right;
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    color: var(--cui-text-secondary);
     white-space: nowrap;
+  }
+
+  .num-primary {
+    font-size: 0.74rem;
+    font-weight: 600;
+    color: var(--cui-text-primary);
   }
 
   .actions-cell {
@@ -1724,11 +2136,25 @@
   }
 
   .dq-actions {
-    display: inline-flex;
+    display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: flex-end;
     gap: 5px;
+    max-width: 100%;
+  }
+
+  .dq-actions :global(button:not(.u003-btn)) {
+    min-height: 28px;
+    height: 28px;
+    padding: 0 8px;
+    gap: 4px;
+    font-family: var(--cui-font-body);
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    text-transform: none;
+    max-width: 100%;
   }
 
   .table-empty-cell {
@@ -1756,14 +2182,21 @@
 
   .pagination-footer-v2 {
     flex: none;
-    padding: 0.45rem 1rem;
+    padding: 0.55rem 1rem;
     display: flex;
     justify-content: space-between;
     align-items: center;
     flex-wrap: wrap;
-    gap: 0.5rem 1rem;
+    gap: 0.6rem 1rem;
     border-top: 1px solid color-mix(in srgb, var(--cui-line-strong) 78%, transparent);
     background: color-mix(in srgb, var(--cui-surface-3) 82%, transparent);
+  }
+
+  .dq-page-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.75rem;
   }
 
   .page-info-v2 {
@@ -1772,6 +2205,11 @@
     font-size: 0.72rem;
     color: var(--cui-text-secondary);
     font-weight: 600;
+  }
+
+  .dq-pagesize {
+    min-width: 136px;
+    width: 136px;
   }
 
   .skeleton-box {
@@ -1799,30 +2237,54 @@
     }
   }
 
-  .context-menu {
-    position: fixed;
-    min-width: 220px;
-    max-width: min(320px, calc(100vw - 24px));
-    z-index: var(--cui-z-overlay);
+  .dq-confirm-head {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--cui-space-sm);
   }
 
-  .context-header {
-    padding: var(--cui-space-xs) var(--cui-space-sm) var(--cui-space-sm);
-    color: var(--cui-text-secondary);
+  .dq-confirm-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--cui-space-md);
+  }
+
+  .dq-confirm-target {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 10px 12px;
+    background: var(--cui-surface-2);
+    border: 1px solid var(--cui-line);
+    clip-path: var(--cui-chamfer-sm);
+  }
+
+  .dq-confirm-target strong {
+    font-size: var(--cui-text-sm);
+    color: var(--cui-text-primary);
+    overflow-wrap: anywhere;
+  }
+
+  .dq-confirm-status {
     font-size: var(--cui-text-xs);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    color: var(--cui-text-secondary);
   }
 
-  .context-divider {
-    height: 1px;
-    margin: var(--cui-space-xs) 0;
-    background: var(--cui-line);
+  .dq-confirm-detail {
+    margin: 0;
+    font-size: var(--cui-text-sm);
+    line-height: 1.5;
+    color: var(--cui-text-secondary);
   }
 
-  .context-item.danger {
-    color: var(--cui-danger);
+  .dq-confirm-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--cui-space-sm);
+    padding-top: var(--cui-space-xs);
   }
 
   .mono {
@@ -1830,22 +2292,49 @@
     font-variant-numeric: tabular-nums;
   }
 
-  @media (max-width: 900px), (max-height: 620px) {
-    .section-box {
-      flex: none;
-    }
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  @media (max-width: 768px) {
     .table-wrapper {
-      flex: none;
-      overflow-y: visible;
+      min-height: 0;
+    }
+
+    .toolbar {
+      padding: var(--cui-space-sm);
+    }
+
+    .toolbar-actions {
+      width: 100%;
+      margin-left: 0;
+      flex-wrap: wrap;
+    }
+
+    .search {
+      width: 100%;
+      flex: 1 1 180px;
     }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .transfer-row,
-    .batch-header-row,
+    .data-table :global(tr.transfer-row),
+    .data-table :global(tr.batch-header-row),
     .progress-fill-v2,
-    .dropdown-arrow {
+    .pill-btn,
+    .u019 .pill-btn i {
       transition: none !important;
+    }
+    .pill-btn:active {
+      transform: none;
     }
     .progress-bar-v2.is-indeterminate .progress-fill-v2,
     .skeleton-box {

@@ -290,7 +290,7 @@ describe('DubbingStore', () => {
     }
 
     expect(calls).toHaveLength(0);
-    await vi.advanceTimersByTimeAsync(260);
+    await vi.advanceTimersByTimeAsync(650);
     expect(calls.some((u) => u.includes('/api/dubbing/batches?limit=50'))).toBe(true);
     expect(calls.some((u) => u.endsWith('/api/dubbing/health'))).toBe(true);
     expect(calls.some((u) => u.endsWith('/api/dubbing/jobs/j1'))).toBe(true);
@@ -435,5 +435,153 @@ describe('DubbingStore', () => {
     expect(finalHistory[0].href).toBe('/dubbing?job=j-track');
     expect(finalHistory[0].status).toBe('Completed');
     expect(socket.unsubscribed).toBe(true);
+  });
+
+  it('merges partial WS events without wiping live progress/message or injecting bogus log rows', () => {
+    const store = new DubbingStore();
+    const socket = new FakeSocket();
+    store.openHandover(
+      { scope: 'episode', scope_ref: 'ep:1', title: 'Partial Test', items: [] },
+      socket,
+    );
+
+    socket.emit('dubbing', [
+      {
+        seq: 1,
+        event: {
+          kind: 'dubbing_event',
+          event_type: 'job.demucs',
+          batch_id: 'b1',
+          job_id: 'j1',
+          status: 'demucs',
+          progress_bps: 3500,
+          label: 'Ep 1',
+          message: 'Separating stems chunk 4/10',
+          error: null,
+          payload_json: '{}',
+        },
+      },
+      {
+        seq: 2,
+        event: {
+          kind: 'dubbing_event',
+          event_type: 'job.updated',
+          batch_id: 'b1',
+          job_id: 'j1',
+          status: 'demucs',
+          progress_bps: null,
+          label: null,
+          message: null,
+          error: null,
+          payload_json: '{}',
+        },
+      },
+    ]);
+
+    expect(store.liveByJobId.j1.progress).toBeCloseTo(0.35);
+    expect(store.liveByJobId.j1.message).toBe('Separating stems chunk 4/10');
+    expect(store.liveByJobId.j1.label).toBe('Ep 1');
+    expect(store.activityLogByJobId.j1).toHaveLength(1);
+    expect(store.activityLogByJobId.j1[0].message).toBe('Separating stems chunk 4/10');
+
+    // A transition back to active status clears any prior stale error.
+    socket.emit('dubbing', [
+      {
+        seq: 3,
+        event: {
+          kind: 'dubbing_event',
+          event_type: 'job.failed',
+          batch_id: 'b1',
+          job_id: 'j1',
+          status: 'failed',
+          progress_bps: 3500,
+          label: 'Ep 1',
+          message: null,
+          error: 'Transient crash',
+          payload_json: '{}',
+        },
+      },
+      {
+        seq: 4,
+        event: {
+          kind: 'dubbing_event',
+          event_type: 'job.updated',
+          batch_id: 'b1',
+          job_id: 'j1',
+          status: 'synthesizing',
+          progress_bps: 5500,
+          label: null,
+          message: null,
+          error: null,
+          payload_json: '{}',
+        },
+      },
+    ]);
+    expect(store.liveByJobId.j1.error).toBeNull();
+    expect(store.liveByJobId.j1.status).toBe('synthesizing');
+
+    store.closeModal();
+    expect(store.activeBatch).toBeNull();
+    expect(store.activeBatchId).toBeNull();
+  });
+
+  it('pre-seeds selectedJobDetail from cached batches and clears stale activeBatch when opening a different job', async () => {
+    let resolveDetail!: (r: Response) => void;
+    const fetchMock = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/api/dubbing/jobs/j-cached')) {
+        return new Promise<Response>((res) => {
+          resolveDetail = res;
+        });
+      }
+      if (url.endsWith('/api/dubbing/jobs/j-missing')) {
+        return new Response(JSON.stringify({ id: 'j-missing', status: 'queued' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.endsWith('/api/dubbing/batches/b-cached')) {
+        return new Response(JSON.stringify({ id: 'b-cached', jobs: [{ id: 'j-cached', status: 'demucs' }] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response('{}', { status: 404 });
+    });
+    configureClient({ fetch: fetchMock });
+
+    const store = new DubbingStore();
+    const socket = new FakeSocket();
+    store.batches = [
+      {
+        id: 'b-cached',
+        batch_id: 'b-cached',
+        title: 'Cached Series',
+        status: 'demucs',
+        jobs: [{ id: 'j-cached', batch_id: 'b-cached', label: 'Cached Ep 1', status: 'demucs', progress: 0.25 }],
+      },
+    ];
+
+    const openPromise = store.openJobInspector('j-cached', socket);
+    expect(store.selectedJobLoading).toBe(false);
+    expect(store.selectedJobDetail?.id).toBe('j-cached');
+    expect(store.activeBatchId).toBe('b-cached');
+
+    resolveDetail(
+      new Response(
+        JSON.stringify({ id: 'j-cached', batch_id: 'b-cached', label: 'Cached Ep 1', status: 'demucs', progress: 0.3 }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    await openPromise;
+    expect(store.selectedJobDetail?.progress).toBe(0.3);
+
+    // Opening an uncached standalone job must drop the stale b-cached batch immediately.
+    await store.openJobInspector('j-missing', socket);
+    expect(store.activeBatch).toBeNull();
+    expect(store.activeBatchId).toBeNull();
+    expect(store.selectedJobDetail?.id).toBe('j-missing');
+
+    store.closeModal();
   });
 });

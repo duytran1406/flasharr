@@ -164,6 +164,40 @@ describe('Lucian UX/UI 8-element batch', () => {
     expect(body).toContain('1.2 seconds');
   });
 
+  it('#003 HoldToConfirmButton supports compact iconOnly mode and loading spinner', () => {
+    const idle = render(HoldToConfirmButton, {
+      props: {
+        label: 'Hold to Cancel',
+        ariaLabel: 'Hold to cancel Dune',
+        icon: 'cancel',
+        iconOnly: true,
+        size: 'xs',
+        tone: 'warning',
+        onConfirm: vi.fn(),
+      },
+    });
+    expect(idle.body).toContain('u003-btn');
+    expect(idle.body).toContain('is-icon-only');
+    expect(idle.body).toContain('aria-label="Hold to cancel Dune"');
+    expect(idle.body).not.toContain('<span>Hold to Cancel</span>');
+    expect(idle.body).not.toContain('u003-spin');
+
+    const busy = render(HoldToConfirmButton, {
+      props: {
+        label: 'Hold to Cancel',
+        loadingLabel: 'Cancelling…',
+        icon: 'cancel',
+        iconOnly: true,
+        loading: true,
+        onConfirm: vi.fn(),
+      },
+    });
+    expect(busy.body).toContain('is-icon-only');
+    expect(busy.body).toContain('aria-label="Cancelling…"');
+    expect(busy.body).toContain('aria-busy="true"');
+    expect(busy.body).toContain('u003-spin');
+  });
+
   it('#244 FormErrorSummary counts only unfixed items and marks fixed items', () => {
     const { body } = render(FormErrorSummary, {
       props: {

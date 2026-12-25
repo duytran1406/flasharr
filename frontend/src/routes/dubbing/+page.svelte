@@ -3,7 +3,7 @@
   import { afterNavigate } from '$app/navigation';
   import { page } from '$app/stores';
   import { onMount } from 'svelte';
-  import { SvelteSet } from 'svelte/reactivity';
+  import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import { Badge, Button } from '@media-set/core-ui';
   import {
     approveDubbingBatch,
@@ -20,7 +20,10 @@
     type DubbingConfigDto,
     type RetryDubbingJobRequest,
   } from '$lib/api/dubbing';
-  import { formatBatchApproveToast } from '$lib/components/dubbing/dubbingManagementHelpers';
+  import {
+    buildDubbingQueueRows,
+    formatBatchApproveToast,
+  } from '$lib/components/dubbing/dubbingManagementHelpers';
   import DubbingQueueTable from '$lib/components/dubbing/DubbingQueueTable.svelte';
   import DubbingRuntimeSettingsModal from '$lib/components/dubbing/DubbingRuntimeSettingsModal.svelte';
   import DubbingTelemetryStrip from '$lib/components/dubbing/DubbingTelemetryStrip.svelte';
@@ -39,7 +42,9 @@
   let config = $state<DubbingConfigDto | null>(null);
   let posterIndex = $state<MediaPosterIndex | null>(null);
 
+  type BusyActionKind = 'approve' | 'retry' | 'reconcile' | 'cancel' | 'delete';
   let busyIds = new SvelteSet<string>();
+  let busyActions = new SvelteMap<string, BusyActionKind>();
   let handledQueryJob = '';
 
   let viewerMode = $derived(authStore.isViewer);
@@ -68,6 +73,10 @@
       second: '2-digit',
     });
   });
+
+  const queueCounts = $derived(
+    buildDubbingQueueRows(dubbingStore.batches, 'all', '', dubbingStore.liveByJobId).counts,
+  );
 
   async function syncNow() {
     refreshing = true;
@@ -134,9 +143,15 @@
     }
   }
 
-  async function runAction(id: string, task: () => Promise<unknown>, successMsg: string) {
+  async function runAction(
+    id: string,
+    kind: BusyActionKind,
+    task: () => Promise<unknown>,
+    successMsg: string,
+  ) {
     if (!id || busyIds.has(id)) return;
     busyIds.add(id);
+    busyActions.set(id, kind);
     try {
       await task();
       toasts.success(successMsg);
@@ -148,6 +163,7 @@
       toasts.error(formatDubbingApiError(err));
     } finally {
       busyIds.delete(id);
+      busyActions.delete(id);
     }
   }
 
@@ -157,7 +173,7 @@
       acknowledge_recheck: true,
     };
     const label = req.strategy === 'keep_original' ? 'Keep Original' : 'Recommended Fallback';
-    void runAction(jobId, () => approveJob(jobId, req), `Job ${jobId} approved (${label}).`);
+    void runAction(jobId, 'approve', () => approveJob(jobId, req), `Job ${jobId} approved (${label}).`);
   }
 
   function handleApproveBatch(batchId: string, payload?: DubbingApprovePayload) {
@@ -168,6 +184,7 @@
     };
     const label = req.strategy === 'keep_original' ? 'Keep Original' : 'Recommended Fallback';
     busyIds.add(batchId);
+    busyActions.set(batchId, 'approve');
     void (async () => {
       try {
         const res = await approveDubbingBatch(batchId, req);
@@ -180,12 +197,13 @@
         toasts.error(formatDubbingApiError(err));
       } finally {
         busyIds.delete(batchId);
+        busyActions.delete(batchId);
       }
     })();
   }
 
   function handleCancelJob(jobId: string) {
-    void runAction(jobId, () => cancelJob(jobId), `Job ${jobId} cancelled.`);
+    void runAction(jobId, 'cancel', () => cancelJob(jobId), `Job ${jobId} cancelled.`);
   }
 
   function handleRetryJob(jobId: string, optionsOrEnableAsr?: boolean | RetryDubbingJobRequest) {
@@ -203,12 +221,13 @@
           : body.from_step && body.from_step !== 'auto'
             ? `Resuming ${jobId} from ${body.from_step}.`
             : `Retrying ${jobId}.`;
-    void runAction(jobId, () => retryDubbingJob(jobId, body), msg);
+    void runAction(jobId, 'retry', () => retryDubbingJob(jobId, body), msg);
   }
 
   function handleReconcileTts(jobId: string) {
     void runAction(
       jobId,
+      'reconcile',
       () => reconcileDubbingJobTts(jobId, { resume: true, clear_provider_hold: true }),
       `Reconciled TTS holds and resumed ${jobId}.`,
     );
@@ -217,6 +236,7 @@
   function handleDeleteJob(jobId: string) {
     void runAction(
       jobId,
+      'delete',
       async () => {
         await deleteJob(jobId);
         if (dubbingStore.selectedDetailJobId === jobId) {
@@ -228,11 +248,11 @@
   }
 
   function handleCancelBatch(batchId: string) {
-    void runAction(batchId, () => cancelDubbingBatch(batchId), `Batch ${batchId} cancelled.`);
+    void runAction(batchId, 'cancel', () => cancelDubbingBatch(batchId), `Batch ${batchId} cancelled.`);
   }
 
   function handleDeleteBatch(batchId: string) {
-    void runAction(batchId, () => deleteBatch(batchId), `Batch ${batchId} deleted.`);
+    void runAction(batchId, 'delete', () => deleteBatch(batchId), `Batch ${batchId} deleted.`);
   }
 
   afterNavigate(({ to }) => {
@@ -269,25 +289,32 @@
   <title>Dubbing - Flasharr</title>
 </svelte:head>
 
-<div class="dubbing-page" class:is-scrollable={showConnectionCard || !configured}>
+<div class="dubbing-page">
   <header class="dp-head">
-    <div class="dp-title">
+    <div class="dp-status-cluster">
       <span class="dp-title-icon" aria-hidden="true">
-        <AudioLines size={17} />
+        <AudioLines size={16} />
       </span>
-      <div class="dp-title-copy">
-        <div class="dp-title-row">
-          <h1>Dubarr Management</h1>
-          <Badge tone={connectionState.tone} size="xs" dot>{connectionState.label}</Badge>
-          {#if lastSyncedLabel}
-            <span class="dp-synced mono">Synced {lastSyncedLabel}</span>
+      <div class="dp-title-row">
+        <h1>Dubarr</h1>
+        <Badge tone={connectionState.tone} size="xs" dot>{connectionState.label}</Badge>
+        {#if lastSyncedLabel}
+          <span class="dp-synced mono">Synced {lastSyncedLabel}</span>
+        {/if}
+      </div>
+      {#if !loading && configured}
+        <div class="dp-counters mono" aria-label="Dubbing queue summary">
+          <span>Running: <b class="c-cyan">{queueCounts.active}</b></span>
+          <span aria-hidden="true">·</span>
+          <span>Awaiting: <b class="c-amber">{queueCounts.awaiting}</b></span>
+          <span aria-hidden="true">·</span>
+          <span>Done: <b class="c-green">{queueCounts.done}</b></span>
+          {#if queueCounts.stopped > 0}
+            <span aria-hidden="true">·</span>
+            <span>Stopped: <b class="c-red">{queueCounts.stopped}</b></span>
           {/if}
         </div>
-        <p class="dp-sub">
-          Monitor GPU telemetry, configure live BYOK TTS and Whisper ASR settings, and manage every
-          dubbing batch and job.
-        </p>
-      </div>
+      {/if}
     </div>
     <div class="dp-actions">
       {#if configured && !viewerMode}
@@ -341,7 +368,7 @@
     </div>
   {/if}
 
-  {#if !viewerMode && (showConnectionCard || !configured)}
+  {#if !viewerMode && !loading && (showConnectionCard || !configured)}
     <DubbingSettingsCard onSaved={() => void loadAll(false)} />
   {/if}
 
@@ -360,6 +387,7 @@
       expandedBatches={dubbingStore.expandedBatches}
       liveByJobId={dubbingStore.liveByJobId}
       {busyIds}
+      {busyActions}
       readOnly={viewerMode}
       onFilterChange={(f) => (dubbingStore.filter = f)}
       onSearchChange={(q) => (dubbingStore.search = q)}
@@ -395,18 +423,13 @@
   .dubbing-page {
     display: flex;
     flex-direction: column;
-    gap: var(--cui-space-sm);
+    gap: var(--cui-space-md);
     width: min(100%, 1440px);
-    height: 100%;
+    height: auto;
     min-height: 0;
     box-sizing: border-box;
     margin: 0 auto;
-    padding: var(--cui-space-sm) var(--cui-screen-margin);
-    overflow: hidden;
-  }
-
-  .dubbing-page.is-scrollable {
-    height: auto;
+    padding: var(--cui-space-md) var(--cui-screen-margin) var(--cui-space-xl);
     overflow: visible;
   }
 
@@ -416,14 +439,15 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: var(--cui-space-sm);
+    gap: var(--cui-space-sm) var(--cui-space-md);
     padding-bottom: var(--cui-space-xs);
     border-bottom: 1px solid var(--cui-line);
   }
 
-  .dp-title {
+  .dp-status-cluster {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: var(--cui-space-sm);
     min-width: 0;
     flex: 1 1 320px;
@@ -431,8 +455,8 @@
 
   .dp-title-icon {
     flex: none;
-    width: 34px;
-    height: 34px;
+    width: 30px;
+    height: 30px;
     border-radius: 0;
     clip-path: var(--cui-chamfer-sm);
     display: grid;
@@ -442,10 +466,6 @@
     color: var(--cui-primary);
   }
 
-  .dp-title-copy {
-    min-width: 0;
-  }
-
   .dp-title-row {
     display: flex;
     align-items: center;
@@ -453,10 +473,10 @@
     flex-wrap: wrap;
   }
 
-  .dp-title h1 {
+  .dp-title-row h1 {
     margin: 0;
     font-family: var(--cui-font-heading);
-    font-size: var(--cui-text-lg);
+    font-size: var(--cui-text-md);
     font-weight: 800;
     line-height: 1.15;
     color: var(--cui-text-primary);
@@ -468,15 +488,45 @@
     color: var(--cui-text-tertiary);
   }
 
+  .dp-counters {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 3px 10px;
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-secondary);
+    background: color-mix(in srgb, var(--cui-surface-2) 88%, transparent);
+    border: 1px solid var(--cui-line);
+    clip-path: var(--cui-chamfer-xs);
+  }
+
+  .dp-counters b {
+    font-weight: 700;
+  }
+
+  .c-cyan {
+    color: var(--cui-primary);
+  }
+
+  .c-amber {
+    color: var(--cui-warning);
+  }
+
+  .c-green {
+    color: var(--cui-success);
+  }
+
+  .c-red {
+    color: var(--cui-danger);
+  }
+
   .dp-sub {
     margin: 2px 0 0;
     max-width: none;
     font-size: var(--cui-text-xs);
-    line-height: 1.35;
+    line-height: 1.4;
     color: var(--cui-text-secondary);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   .dp-actions {
@@ -527,14 +577,13 @@
     font-variant-numeric: tabular-nums;
   }
 
-  @media (max-width: 900px), (max-height: 620px) {
+  @media (max-width: 767px) {
     .dubbing-page {
-      height: auto;
-      overflow: visible;
-    }
-
-    .dp-sub {
-      white-space: normal;
+      padding: var(--cui-space-sm);
+      padding-bottom: calc(
+        var(--cui-mobile-bottom-nav-height, 64px) + var(--cui-mobile-safe-area-bottom, 0px) +
+          var(--cui-space-lg)
+      );
     }
   }
 </style>

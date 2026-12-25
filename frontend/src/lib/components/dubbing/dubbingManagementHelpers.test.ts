@@ -198,6 +198,43 @@ describe('dubbingManagementHelpers', () => {
     expect(rowsView.counts.all).toBe(0);
   });
 
+  it('preserves full batch jobs when liveJobs is truncated (pruneMissing: false)', () => {
+    const batchJobs = Array.from({ length: 20 }, (_, i) => ({
+      id: `j-${i + 1}`,
+      batch_id: 'batch_06fe4e7182cf',
+      status: 'queued',
+      label: `S05E${String(i + 1).padStart(2, '0')}`,
+    }));
+    const batches = [
+      {
+        id: 'batch_06fe4e7182cf',
+        title: 'Spidey S05',
+        scope: 'season',
+        jobs: batchJobs,
+      },
+      {
+        id: 'b-empty-ghost',
+        title: 'Ghost Batch',
+        status: 'failed',
+        jobs: [],
+      },
+    ];
+    const truncatedLiveJobs = [
+      { id: 'j-1', batch_id: 'batch_06fe4e7182cf', status: 'diarizing', progress: 0.25 },
+      { id: 'j-2', batch_id: 'batch_06fe4e7182cf', status: 'diarizing', progress: 0.1 },
+    ];
+
+    const reconciled = reconcileBatchesWithJobs(batches, truncatedLiveJobs, {
+      pruneMissing: false,
+    });
+    expect(reconciled).toHaveLength(1);
+    expect(reconciled[0].id).toBe('batch_06fe4e7182cf');
+    expect(reconciled[0].jobs).toHaveLength(20);
+    expect(reconciled[0].jobs?.find((j) => j.id === 'j-1')?.status).toBe('diarizing');
+    expect(reconciled[0].jobs?.find((j) => j.id === 'j-2')?.status).toBe('diarizing');
+    expect(reconciled[0].jobs?.find((j) => j.id === 'j-20')?.status).toBe('queued');
+  });
+
   it('supports Dubarr V4.3.0 needs_auto_recheck approval, hybrid_auto_fallback, batch approve count, and legacy jobs', () => {
     const recheckFlags = getJobActionFlags({
       status: 'needs_auto_recheck',
@@ -730,5 +767,30 @@ describe('dubbingManagementHelpers', () => {
       endpoint: 'retry',
       body: { from_step: 'publishing' },
     });
+  });
+
+  it('produces deterministic timestamps in mergeJobActivityLog without relying on Date.now()', () => {
+    const first = mergeJobActivityLog({
+      stageLog: [],
+      currentStage: 'demucs',
+      currentMessage: 'Separating stems',
+      currentTs: '2026-12-25T10:15:30.000Z',
+    });
+    const second = mergeJobActivityLog({
+      stageLog: [],
+      currentStage: 'demucs',
+      currentMessage: 'Separating stems',
+      currentTs: '2026-12-25T10:15:30.000Z',
+    });
+    expect(first).toEqual(second);
+    expect(first[0].ts).toBe('2026-12-25T10:15:30.000Z');
+
+    const noTs = mergeJobActivityLog({
+      stageLog: [],
+      currentStage: 'demucs',
+      currentMessage: 'Separating stems',
+    });
+    expect(noTs[0].ts).toBeNull();
+    expect(noTs[0].timeLabel).toBe('--:--:--');
   });
 });

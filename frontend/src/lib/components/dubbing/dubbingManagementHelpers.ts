@@ -655,6 +655,16 @@ export interface NormalizedQueueJob {
   sourcePath: string;
   error: string | null;
   message: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+  elapsedSeconds: number | null;
+  durationSec: number | null;
+  speakerCount: number | null;
+  outputFormat: 'mkv' | 'mka' | null;
+  gateTitle: string | null;
+  gateCause: string | null;
+  stepIndex: number;
+  stepTotal: number;
   unknownCount: number | null;
   dubCueCount: number | null;
   unknownPct: number | null;
@@ -691,6 +701,12 @@ export type DubbingQueueRow =
       aggregateProgress: number | null;
       indeterminate: boolean;
       totalCredits: number;
+      updatedAt: string | null;
+      doneCount: number;
+      activeCount: number;
+      awaitingCount: number;
+      failedCount: number;
+      cancelledCount: number;
       approvableCount: number;
       canApproveBatch: boolean;
       canCancel: boolean;
@@ -730,6 +746,32 @@ function resolveInputSource(
   return 'flasharr';
 }
 
+function resolveOutputFormat(job: DubbingJobRecord): 'mkv' | 'mka' | null {
+  if (typeof job.output_video === 'string' && job.output_video.trim()) return 'mkv';
+  if (typeof job.output_mka === 'string' && job.output_mka.trim()) return 'mka';
+  return null;
+}
+
+function resolveIsoString(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed ? trimmed : null;
+}
+
+function resolveLatestTimestamp(timestamps: Array<string | null | undefined>): string | null {
+  let bestIso: string | null = null;
+  let bestMs = -Infinity;
+  for (const ts of timestamps) {
+    if (!ts) continue;
+    const ms = Date.parse(ts);
+    if (!Number.isNaN(ms) && ms > bestMs) {
+      bestMs = ms;
+      bestIso = ts;
+    }
+  }
+  return bestIso;
+}
+
 function normalizeJob(
   batch: DubbingBatchRecord,
   job: DubbingJobRecord,
@@ -751,14 +793,44 @@ function normalizeJob(
     'Untitled Job';
   const sourcePath = String(job.canonical_path ?? job.source_path ?? '').trim();
   const unknownCount = asNum(job.unknown_count);
-  const dubCueCount = asNum(job.dub_cue_count);
+  const dubCueCount = asNum(job.dub_cue_count) ?? asNum(job.cue_count);
   const unknownPct = asNum(job.unknown_pct);
   const reviewItemCount = asNum(job.review_item_count);
+  const speakerCount = asNum(job.speaker_count);
+  const durationSec =
+    asNum(job.duration_seconds) ??
+    asNum(job.duration_sec) ??
+    (asNum(job.duration_ms) != null ? Math.round(asNum(job.duration_ms)! / 1000) : null);
+  const createdAt = resolveIsoString(job.created_at) ?? resolveIsoString(batch.created_at);
+  const updatedAt =
+    resolveIsoString(job.updated_at) ??
+    resolveIsoString(job.completed_at) ??
+    resolveIsoString(job.started_at) ??
+    createdAt ??
+    resolveIsoString(batch.updated_at);
+  const elapsedSeconds = computeJobElapsedSeconds({
+    elapsed_seconds: job.elapsed_seconds,
+    started_at: job.started_at,
+    created_at: job.created_at ?? batch.created_at,
+    completed_at: job.completed_at,
+    updated_at: job.updated_at ?? batch.updated_at,
+    status,
+  });
+  const gateRec = asRecord(job.gate_info);
+  const gateTitle = resolveIsoString(gateRec?.title);
+  const gateCause = resolveIsoString(gateRec?.cause) ?? resolveIsoString(gateRec?.reason);
   const hybridAutoFallback = parseHybridAutoFallback(job.hybrid_auto_fallback);
   const recommendedFallbackVoice = parseRecommendedFallbackVoice(job.recommended_fallback_voice);
   const recheckReasons = parseStringArray(job.recheck_reasons);
   const recheckHardBlockers = parseStringArray(job.recheck_hard_blockers);
   const introOutro = parseIntroOutro(job.intro_outro);
+  const stepIdxZero = resolvePipelineStepIndex({
+    status,
+    stage: job.stage,
+    phase: job.phase,
+    failed_at_step: job.failed_at_step,
+    stage_log: undefined,
+  });
 
   return {
     jobId: jId,
@@ -774,6 +846,16 @@ function normalizeJob(
     sourcePath,
     error,
     message: live?.message ?? (typeof job.message === 'string' ? job.message : null),
+    createdAt,
+    updatedAt,
+    elapsedSeconds,
+    durationSec,
+    speakerCount,
+    outputFormat: resolveOutputFormat(job),
+    gateTitle,
+    gateCause,
+    stepIndex: Math.min(PIPELINE_STEP_DEFS.length, Math.max(1, stepIdxZero + 1)),
+    stepTotal: PIPELINE_STEP_DEFS.length,
     unknownCount,
     dubCueCount,
     unknownPct,
@@ -840,7 +922,9 @@ function aggregateBatchStatus(jobs: NormalizedQueueJob[], fallback: unknown): st
 export function reconcileBatchesWithJobs(
   batches: DubbingBatchRecord[],
   liveJobs: DubbingJobRecord[],
+  options?: { pruneMissing?: boolean },
 ): DubbingBatchRecord[] {
+  const pruneMissing = options?.pruneMissing ?? true;
   const liveById = new Map<string, DubbingJobRecord>();
   for (const job of liveJobs) {
     const id = jobIdOf(job);
@@ -849,6 +933,7 @@ export function reconcileBatchesWithJobs(
 
   const seenJobIds = new Set<string>();
   const out: DubbingBatchRecord[] = [];
+  const outByBatchId = new Map<string, DubbingBatchRecord>();
 
   for (const batch of batches) {
     const rawJobs = Array.isArray(batch.jobs) ? batch.jobs : [];
@@ -857,21 +942,35 @@ export function reconcileBatchesWithJobs(
       const id = jobIdOf(embedded);
       if (!id) continue;
       const fresh = liveById.get(id);
-      if (!fresh) continue;
+      if (!fresh && pruneMissing) continue;
       seenJobIds.add(id);
-      aliveJobs.push({ ...embedded, ...fresh });
+      aliveJobs.push(fresh ? { ...embedded, ...fresh } : embedded);
     }
     if (aliveJobs.length > 0) {
-      out.push({ ...batch, jobs: aliveJobs });
+      const merged: DubbingBatchRecord = { ...batch, jobs: aliveJobs };
+      out.push(merged);
+      const bId = batchIdOf(merged);
+      if (bId) outByBatchId.set(bId, merged);
     }
   }
 
+  const syntheticByBatchId = new Map<string, DubbingBatchRecord>();
   for (const job of liveJobs) {
     const id = jobIdOf(job);
     if (!id || seenJobIds.has(id)) continue;
-    const batchId =
-      typeof job.batch_id === 'string' && job.batch_id.trim() ? job.batch_id.trim() : id;
-    out.push({
+    const rawBatchId =
+      typeof job.batch_id === 'string' && job.batch_id.trim() ? job.batch_id.trim() : '';
+    const batchId = rawBatchId || id;
+    if (rawBatchId) {
+      const existingBatch = outByBatchId.get(rawBatchId) ?? syntheticByBatchId.get(rawBatchId);
+      if (existingBatch) {
+        if (!Array.isArray(existingBatch.jobs)) existingBatch.jobs = [];
+        existingBatch.jobs.push(job);
+        seenJobIds.add(id);
+        continue;
+      }
+    }
+    const synthetic: DubbingBatchRecord = {
       id: batchId,
       batch_id: batchId,
       title: job.title || job.label || id,
@@ -880,14 +979,17 @@ export function reconcileBatchesWithJobs(
       status: job.status ?? 'queued',
       input_source: job.input_source ?? 'manual',
       jobs: [job],
-    });
+    };
+    out.push(synthetic);
+    if (rawBatchId) syntheticByBatchId.set(rawBatchId, synthetic);
+    seenJobIds.add(id);
   }
 
   return out;
 }
 
 export type DubbingSourceFilter = 'all' | 'flasharr' | 'manual';
-export type DubbingSortColumn = 'label' | 'status' | 'progress' | 'credits';
+export type DubbingSortColumn = 'label' | 'status' | 'progress' | 'credits' | 'updated';
 export type DubbingSortDirection = 'asc' | 'desc';
 
 export interface DubbingSourceCounts {
@@ -904,25 +1006,25 @@ const DUBBING_STATUS_SORT_RANK: Record<string, number> = {
   needs_tts_reconciliation: 5,
   needs_publish_recheck: 6,
   needs_gpu: 7,
-  synthesizing: 6,
-  qc_retake: 6,
-  mixing: 7,
-  qc: 8,
-  publishing: 9,
-  translating: 10,
-  diarizing: 11,
-  transcribing: 12,
-  demucs: 13,
-  preparing: 14,
-  probing: 15,
-  approved: 16,
-  queued: 17,
-  running: 18,
-  partial: 19,
-  completed: 20,
-  published: 21,
-  cancelled: 22,
-  skipped: 23,
+  synthesizing: 8,
+  qc_retake: 9,
+  mixing: 10,
+  qc: 11,
+  publishing: 12,
+  translating: 13,
+  diarizing: 14,
+  transcribing: 15,
+  demucs: 16,
+  preparing: 17,
+  probing: 18,
+  approved: 19,
+  queued: 20,
+  running: 21,
+  partial: 22,
+  completed: 23,
+  published: 24,
+  cancelled: 25,
+  skipped: 26,
 };
 
 export function countDubbingSources(batches: DubbingBatchRecord[]): DubbingSourceCounts {
@@ -953,7 +1055,14 @@ function rowProgress(row: DubbingQueueRow): number {
 }
 
 function rowCredits(row: DubbingQueueRow): number {
-  return row.kind === 'batch' ? row.totalCredits : row.job.credits;
+  return row.kind === 'batch' ? row.totalCredits : (row.job.actualCredits ?? row.job.credits);
+}
+
+function rowUpdatedMs(row: DubbingQueueRow): number {
+  const iso = row.kind === 'batch' ? row.updatedAt : (row.job.updatedAt ?? row.job.createdAt);
+  if (!iso) return 0;
+  const ms = Date.parse(iso);
+  return Number.isNaN(ms) ? 0 : ms;
 }
 
 export function sortDubbingQueueRows(
@@ -973,10 +1082,20 @@ export function sortDubbingQueueRows(
       const rankA = DUBBING_STATUS_SORT_RANK[normalizeStatus(rowStatus(a))] ?? 50;
       const rankB = DUBBING_STATUS_SORT_RANK[normalizeStatus(rowStatus(b))] ?? 50;
       if (rankA !== rankB) return (rankA - rankB) * dir;
-      return (rowProgress(b) - rowProgress(a)) * dir;
+      const progDiff = rowProgress(b) - rowProgress(a);
+      if (progDiff !== 0) return progDiff * dir;
+      return (rowUpdatedMs(b) - rowUpdatedMs(a)) * dir;
     }
     if (sortBy === 'progress') {
       const diff = rowProgress(a) - rowProgress(b);
+      if (diff !== 0) return diff * dir;
+      return rowLabel(a).localeCompare(rowLabel(b), undefined, {
+        numeric: true,
+        sensitivity: 'base',
+      });
+    }
+    if (sortBy === 'updated') {
+      const diff = rowUpdatedMs(a) - rowUpdatedMs(b);
       if (diff !== 0) return diff * dir;
       return rowLabel(a).localeCompare(rowLabel(b), undefined, {
         numeric: true,
@@ -990,6 +1109,67 @@ export function sortDubbingQueueRows(
       sensitivity: 'base',
     });
   });
+}
+
+export function formatSourceFileName(path: string | null | undefined): string {
+  if (!path || !path.trim()) return '';
+  const cleaned = path.trim().replace(/[\\/]+$/, '');
+  const parts = cleaned.split(/[\\/]/).filter(Boolean);
+  return parts.at(-1) ?? cleaned;
+}
+
+export function formatRelativeTime(
+  iso: string | null | undefined,
+  nowMs = Date.now(),
+): string {
+  if (!iso || !iso.trim()) return '—';
+  const ts = Date.parse(iso);
+  if (Number.isNaN(ts)) return '—';
+  const diffSec = Math.floor((nowMs - ts) / 1000);
+  if (diffSec < 0) return 'Just now';
+  if (diffSec < 45) return 'Just now';
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+  if (diffSec < 86400 * 7) return `${Math.floor(diffSec / 86400)}d ago`;
+  const d = new Date(ts);
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
+export interface BatchBreakdownItem {
+  label: string;
+  tone: BadgeTone;
+}
+
+export function formatBatchBreakdown(
+  row: Pick<
+    Extract<DubbingQueueRow, { kind: 'batch' }>,
+    'doneCount' | 'activeCount' | 'awaitingCount' | 'failedCount' | 'cancelledCount'
+  >,
+): BatchBreakdownItem[] {
+  const items: BatchBreakdownItem[] = [];
+  if (row.activeCount > 0) items.push({ label: `${row.activeCount} running`, tone: 'primary' });
+  if (row.awaitingCount > 0) items.push({ label: `${row.awaitingCount} awaiting`, tone: 'warning' });
+  if (row.failedCount > 0) items.push({ label: `${row.failedCount} failed`, tone: 'danger' });
+  if (row.doneCount > 0) items.push({ label: `${row.doneCount} done`, tone: 'success' });
+  if (row.cancelledCount > 0) items.push({ label: `${row.cancelledCount} cancelled`, tone: 'neutral' });
+  return items;
+}
+
+export function formatDubbingPaginationSummary(
+  page: number,
+  pageSize: number,
+  totalRows: number,
+  totalJobs: number,
+): string {
+  if (totalRows <= 0) return 'Showing 0 jobs';
+  const safeSize = Math.max(1, Math.trunc(pageSize));
+  const safePage = Math.max(1, Math.trunc(page));
+  const start = Math.min((safePage - 1) * safeSize + 1, totalRows);
+  const end = Math.min(safePage * safeSize, totalRows);
+  if (totalJobs > totalRows) {
+    return `Showing ${start}–${end} of ${totalRows} items (${totalJobs} jobs)`;
+  }
+  return `Showing ${start}–${end} of ${totalRows} ${totalRows === 1 ? 'job' : 'jobs'}`;
 }
 
 export function buildDubbingQueueRows(
@@ -1047,7 +1227,19 @@ export function buildDubbingQueueRows(
       progressValues.length > 0
         ? progressValues.reduce((sum, v) => sum + v, 0) / progressValues.length
         : null;
-    const totalCredits = filteredJobs.reduce((sum, j) => sum + j.credits, 0);
+    const totalCredits = filteredJobs.reduce((sum, j) => sum + (j.actualCredits ?? j.credits), 0);
+    const updatedAt = resolveLatestTimestamp([
+      ...filteredJobs.map((j) => j.updatedAt ?? j.createdAt),
+      resolveIsoString(batch.updated_at),
+      resolveIsoString(batch.created_at),
+    ]);
+    const doneCount = filteredJobs.filter((j) => j.statusGroup === 'done').length;
+    const activeCount = filteredJobs.filter((j) => j.statusGroup === 'active').length;
+    const awaitingCount = filteredJobs.filter((j) => j.statusGroup === 'awaiting').length;
+    const failedCount = filteredJobs.filter((j) => j.status === 'failed').length;
+    const cancelledCount = filteredJobs.filter(
+      (j) => j.status === 'cancelled' || j.status === 'skipped',
+    ).length;
     const approvableCount = normalizedJobs.filter((j) => j.actions.canApprove).length;
     const hasActiveRunning = normalizedJobs.some(
       (j) => j.statusGroup === 'active' && !DELETABLE_ACTIVE_STATUSES.has(j.status),
@@ -1068,6 +1260,12 @@ export function buildDubbingQueueRows(
       indeterminate:
         filteredJobs.every((j) => j.indeterminate) && isIndeterminateJobStatus(aggregateStatus),
       totalCredits,
+      updatedAt,
+      doneCount,
+      activeCount,
+      awaitingCount,
+      failedCount,
+      cancelledCount,
       approvableCount,
       canApproveBatch: approvableCount > 0,
       canCancel,
@@ -1463,6 +1661,7 @@ export function mergeJobActivityLog(params: {
   currentMessage?: string | null;
   currentProgress?: number | null;
   currentError?: string | null;
+  currentTs?: string | null;
 }): ActivityLogLine[] {
   const combined: DubbingStageLogEntry[] = [
     ...(Array.isArray(params.stageLog) ? params.stageLog : []),
@@ -1470,12 +1669,16 @@ export function mergeJobActivityLog(params: {
   ];
 
   const curStage = (params.currentStage ?? 'queued').trim() || 'queued';
+  const curTs =
+    typeof params.currentTs === 'string' && params.currentTs.trim()
+      ? params.currentTs.trim()
+      : null;
   if (params.currentMessage && params.currentMessage.trim()) {
     combined.push({
       stage: curStage,
       progress: params.currentProgress ?? null,
       message: params.currentMessage.trim(),
-      ts: new Date().toISOString(),
+      ts: curTs,
     });
   }
   if (params.currentError && params.currentError.trim()) {
@@ -1483,7 +1686,7 @@ export function mergeJobActivityLog(params: {
       stage: 'failed',
       progress: params.currentProgress ?? null,
       message: params.currentError.trim(),
-      ts: new Date().toISOString(),
+      ts: curTs,
       level: 'error',
     });
   }

@@ -149,10 +149,12 @@
   }
   :global(.u084-dots i) {
     width: 6px;
-    height: calc(10px + var(--h, 0) * 22px);
+    height: 30px;
     border-radius: 999px;
     background: linear-gradient(180deg, var(--c1), var(--c2));
-    transition: height 0.12s linear;
+    transform-origin: center;
+    transform: scaleY(calc(0.28 + var(--h, 0) * 0.72));
+    will-change: transform;
     display: block;
   }
   :global(.u084-dots i:nth-child(1)) {
@@ -181,13 +183,17 @@
     opacity: 0.6;
   }
   @keyframes u084-breath {
+    0%,
+    100% {
+      transform: scaleY(0.28);
+    }
     50% {
-      transform: scaleY(1.22);
+      transform: scaleY(0.42);
       opacity: 0.85;
     }
   }
   :global(.u084[data-s='think'] .u084-dots i) {
-    height: 10px;
+    transform: scaleY(0.32);
     animation: u084-wave 1s cubic-bezier(0.45, 0, 0.55, 1) infinite;
     animation-delay: calc(var(--i) * 0.1s);
   }
@@ -195,10 +201,10 @@
     0%,
     60%,
     100% {
-      transform: translateY(0);
+      transform: translateY(0) scaleY(0.32);
     }
     30% {
-      transform: translateY(-7px);
+      transform: translateY(-7px) scaleY(0.32);
     }
   }
   :global(.u084-copy) {
@@ -224,6 +230,7 @@
   :global(.u084-msg) {
     font-size: 13px;
     line-height: 1.4;
+    min-height: 2.8em;
     font-weight: 560;
     color: var(--ux-ink);
     overflow-wrap: break-word;

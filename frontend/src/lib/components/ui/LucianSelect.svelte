@@ -14,6 +14,8 @@
     ariaLabel: string;
     id?: string;
     disabled?: boolean;
+    compact?: boolean;
+    preferUp?: boolean;
     onchange?: (value: string) => void;
   }
 
@@ -23,6 +25,8 @@
     ariaLabel,
     id,
     disabled = false,
+    compact = false,
+    preferUp = false,
     onchange,
   }: Props = $props();
 
@@ -64,7 +68,7 @@
     let cur = el.parentElement;
     while (cur && cur !== document.body) {
       const style = getComputedStyle(cur);
-      if (/(auto|scroll|clip)/.test(style.overflowY)) {
+      if (/(auto|scroll|clip|hidden)/.test(style.overflowY)) {
         const r = cur.getBoundingClientRect();
         top = Math.max(top, r.top);
         bottom = Math.min(bottom, r.bottom);
@@ -76,14 +80,18 @@
 
   function computePlacement() {
     if (!btnEl || typeof window === 'undefined') {
-      openUp = false;
+      openUp = preferUp;
       return;
     }
     const rect = btnEl.getBoundingClientRect();
     const bounds = findScrollBounds(btnEl);
-    const estHeight = Math.min(264, options.length * 42 + 16);
+    const estHeight = Math.min(264, options.length * (compact ? 34 : 42) + 16);
     const spaceBelow = bounds.bottom - rect.bottom - 12;
     const spaceAbove = rect.top - bounds.top - 12;
+    if (preferUp) {
+      openUp = spaceAbove >= estHeight || spaceAbove >= spaceBelow;
+      return;
+    }
     openUp = spaceBelow < estHeight && spaceAbove > spaceBelow;
   }
 
@@ -205,7 +213,13 @@
   });
 </script>
 
-<div class="ux u031-wrap" class:is-open={open} class:is-up={openUp} bind:this={rootEl}>
+<div
+  class="ux u031-wrap"
+  class:is-open={open}
+  class:is-up={openUp}
+  class:is-compact={compact}
+  bind:this={rootEl}
+>
   <button
     {id}
     bind:this={btnEl}
@@ -276,6 +290,32 @@
     position: relative;
     width: 100%;
     min-width: 0;
+  }
+
+  .u031-wrap.is-compact {
+    --u031-row-h: 34px;
+  }
+
+  .u031-wrap.is-compact .u031-list {
+    scrollbar-gutter: auto;
+  }
+
+  .u031-wrap.is-compact .u031-btn {
+    min-height: 32px;
+    padding: 4px 10px;
+    gap: 6px;
+    clip-path: var(--cui-chamfer-xs);
+    background:
+      linear-gradient(135deg, var(--u031-edge) 0 4px, transparent 4.3px),
+      linear-gradient(315deg, var(--u031-edge) 0 4px, transparent 4.3px),
+      var(--cui-surface-2);
+    background-origin: border-box;
+  }
+
+  .u031-wrap.is-compact .u031-v b {
+    font-size: var(--cui-text-xs);
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
   }
 
   .u031-wrap.is-open {

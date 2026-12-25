@@ -55,7 +55,11 @@ const HYDRATE_ON_STATUSES = new Set([
 
 const PROBE_CHUNK_SIZE = 60;
 const PROBE_COALESCE_MS = 30;
-const MANAGEMENT_REFRESH_DEBOUNCE_MS = 250;
+const MANAGEMENT_REFRESH_DEBOUNCE_MS = 600;
+const BATCHES_REFRESH_MIN_INTERVAL_MS = 1500;
+const DETAIL_REFRESH_MIN_INTERVAL_MS = 3000;
+const HEALTH_REFRESH_MIN_INTERVAL_MS = 10_000;
+const HEALTH_SILENT_GRACE_MS = 15_000;
 
 export type DubbingQueueFilter = 'all' | 'active' | 'awaiting' | 'done' | 'stopped';
 
@@ -125,6 +129,8 @@ export class DubbingStore {
   private probeFlushTimer: ReturnType<typeof setTimeout> | null = null;
   private managementRefreshTimer: ReturnType<typeof setTimeout> | null = null;
   private lastDetailRefreshAt = 0;
+  private lastBatchesRefreshAt = 0;
+  private lastHealthRefreshAt = 0;
   private inFlightActiveSync: Promise<void> | null = null;
   private trackedBackgroundJobs = new Map<
     string,
@@ -358,6 +364,8 @@ export class DubbingStore {
   closeModal(): void {
     this.modalOpen = false;
     this.conflictingBatch = null;
+    this.activeBatch = null;
+    this.activeBatchId = null;
     this.selectedDetailJobId = null;
     this.selectedJobDetail = null;
     this.selectedJobError = null;
@@ -462,24 +470,34 @@ export class DubbingStore {
     };
   }
 
-  async refreshHealth(): Promise<DubbingHealthResponse | null> {
+  async refreshHealth(silent = false): Promise<DubbingHealthResponse | null> {
+    this.lastHealthRefreshAt = Date.now();
     try {
       const h = await fetchDubbingHealth();
       this.health = h;
       this.healthError = null;
       return h;
     } catch (err) {
-      this.healthError = formatDubbingApiError(err, 'Dubarr did not respond.');
+      const recentStreamActivity =
+        silent &&
+        this.health !== null &&
+        this.lastEventAt !== null &&
+        Date.now() - this.lastEventAt < HEALTH_SILENT_GRACE_MS;
+      if (!recentStreamActivity) {
+        this.healthError = formatDubbingApiError(err, 'Dubarr did not respond.');
+      }
       return null;
     }
   }
 
   async refreshBatches(limit = 50): Promise<DubbingBatchRecord[]> {
+    this.lastBatchesRefreshAt = Date.now();
     this.batchesLoading = true;
     try {
+      const jobsLimit = Math.min(500, Math.max(limit * 4, 500));
       const [batchesRes, jobsRes] = await Promise.allSettled([
         fetchDubbingBatches(limit),
-        listJobs({ limit: Math.max(limit * 4, 200) }),
+        listJobs({ limit: jobsLimit }),
       ]);
 
       const rawBatches =
@@ -504,7 +522,10 @@ export class DubbingStore {
 
       let reconciled: DubbingBatchRecord[] | null = null;
       if (liveJobs !== null) {
-        reconciled = reconcileBatchesWithJobs(rawBatches ?? this.batches, liveJobs);
+        const pruneMissing = liveJobs.length < jobsLimit;
+        reconciled = reconcileBatchesWithJobs(rawBatches ?? this.batches, liveJobs, {
+          pruneMissing,
+        });
       } else if (rawBatches !== null) {
         reconciled = rawBatches.filter((b) => Array.isArray(b.jobs) && b.jobs.length > 0);
       }
@@ -542,10 +563,13 @@ export class DubbingStore {
         this.expandedBatches = nextExpanded;
 
         // Close inspector cleanly if the open job was deleted externally (for example in miniUI).
+        const snapshotExhaustive =
+          (rawBatches !== null && rawBatches.length < limit) ||
+          (liveJobs !== null && liveJobs.length < jobsLimit);
         if (
           this.selectedDetailJobId &&
           !this.selectedJobLoading &&
-          liveJobs !== null &&
+          snapshotExhaustive &&
           !aliveJobIds.has(this.selectedDetailJobId)
         ) {
           const removedId = this.selectedDetailJobId;
@@ -586,11 +610,39 @@ export class DubbingStore {
     this.modalMode = 'inspector';
     this.modalOpen = true;
     this.selectedDetailJobId = jobId;
-    this.selectedJobDetail = null;
     this.selectedJobError = null;
-    this.selectedJobLoading = true;
     this.expanding = false;
     this.expandError = null;
+
+    // Pre-seed immediately from the cached queue list to avoid an empty-state or stale-batch flash.
+    let seededBatch: DubbingBatchRecord | null = null;
+    let seededJob: DubbingJobRecord | null = null;
+    for (const batch of this.batches) {
+      const jobs = Array.isArray(batch.jobs) ? batch.jobs : [];
+      const found = jobs.find((j) => jobIdOf(j) === jobId);
+      if (found) {
+        seededBatch = batch;
+        seededJob = found;
+        break;
+      }
+    }
+    if (seededBatch && seededJob) {
+      this.activeBatch = seededBatch;
+      this.activeBatchId = batchIdOf(seededBatch) || null;
+      this.selectedJobDetail = { ...seededJob } as DubbingJobDetail;
+      this.selectedJobLoading = false;
+    } else {
+      const currentBatchJobs = Array.isArray(this.activeBatch?.jobs)
+        ? (this.activeBatch.jobs as DubbingJobRecord[])
+        : [];
+      if (!currentBatchJobs.some((j) => jobIdOf(j) === jobId)) {
+        this.activeBatch = null;
+        this.activeBatchId = null;
+      }
+      this.selectedJobDetail = null;
+      this.selectedJobLoading = true;
+    }
+
     this.startLiveSubscription(socket);
     try {
       const detail = await getJobDetail(jobId);
@@ -669,14 +721,16 @@ export class DubbingStore {
     this.managementRefreshTimer = setTimeout(() => {
       this.managementRefreshTimer = null;
       if (!this.managementMounted) return;
-      void this.refreshBatches();
-      void this.refreshHealth();
-      if (this.selectedDetailJobId) {
-        const now = Date.now();
-        if (now - this.lastDetailRefreshAt >= 2000) {
-          this.lastDetailRefreshAt = now;
-          void this.refreshSelectedJobDetail();
-        }
+      const now = Date.now();
+      if (now - this.lastBatchesRefreshAt >= BATCHES_REFRESH_MIN_INTERVAL_MS) {
+        void this.refreshBatches();
+      }
+      if (now - this.lastHealthRefreshAt >= HEALTH_REFRESH_MIN_INTERVAL_MS) {
+        void this.refreshHealth(true);
+      }
+      if (this.selectedDetailJobId && now - this.lastDetailRefreshAt >= DETAIL_REFRESH_MIN_INTERVAL_MS) {
+        this.lastDetailRefreshAt = now;
+        void this.refreshSelectedJobDetail();
       }
     }, MANAGEMENT_REFRESH_DEBOUNCE_MS);
   }
@@ -787,25 +841,63 @@ export class DubbingStore {
       }
 
       if (live.job_id) {
+        const prevLive = this.liveByJobId[live.job_id];
+        const incomingStatus =
+          typeof live.status === 'string' && live.status.trim() ? live.status.trim() : null;
+        const nextStatus = incomingStatus ?? prevLive?.status ?? null;
+        const statusLower = (nextStatus ?? '').toLowerCase();
+        const isErrorOrGatedStatus =
+          statusLower === 'failed' ||
+          statusLower === 'cancelled' ||
+          statusLower.startsWith('needs_');
+        const nextError =
+          typeof live.error === 'string' && live.error.trim()
+            ? live.error.trim()
+            : incomingStatus && !isErrorOrGatedStatus
+              ? null
+              : (prevLive?.error ?? null);
+        const mergedLive: DubbingLiveEvent = {
+          event_type: live.event_type,
+          batch_id: live.batch_id ?? prevLive?.batch_id ?? null,
+          job_id: live.job_id,
+          status: nextStatus,
+          progress: live.progress ?? prevLive?.progress ?? null,
+          label:
+            typeof live.label === 'string' && live.label.trim()
+              ? live.label
+              : (prevLive?.label ?? null),
+          message:
+            typeof live.message === 'string' && live.message.trim()
+              ? live.message
+              : (prevLive?.message ?? null),
+          error: nextError,
+          payload: live.payload,
+        };
         this.liveByJobId = {
           ...this.liveByJobId,
-          [live.job_id]: live,
+          [live.job_id]: mergedLive,
         };
+
+        const incomingError = typeof live.error === 'string' ? live.error.trim() : '';
+        const incomingMessage = typeof live.message === 'string' ? live.message.trim() : '';
+        const statusChanged =
+          Boolean(incomingStatus) &&
+          incomingStatus!.toLowerCase() !== (prevLive?.status ?? '').toLowerCase();
         const logMsg =
-          (typeof live.error === 'string' && live.error.trim()) ||
-          (typeof live.message === 'string' && live.message.trim()) ||
-          (live.status ? formatStageLabel(live.status) : '');
+          incomingError ||
+          incomingMessage ||
+          (statusChanged && incomingStatus ? formatStageLabel(incomingStatus) : '');
         if (logMsg) {
           const prev = this.activityLogByJobId[live.job_id] ?? [];
-          const stage = (live.status ?? 'queued').trim().toLowerCase() || 'queued';
+          const stage = (mergedLive.status ?? 'queued').trim().toLowerCase() || 'queued';
           const last = prev[prev.length - 1];
           if (!last || last.stage !== stage || last.message !== logMsg) {
             const entry: DubbingStageLogEntry = {
               stage,
-              progress: live.progress,
+              progress: mergedLive.progress,
               message: logMsg,
               ts: new Date().toISOString(),
-              level: live.error ? 'error' : undefined,
+              level: incomingError ? 'error' : undefined,
             };
             const next = [...prev, entry];
             this.activityLogByJobId = {
@@ -1144,7 +1236,6 @@ export class DubbingStore {
         /* Active overlay is best-effort; keep previous snapshot. */
       } finally {
         this.inFlightActiveSync = null;
-    this.lastDetailRefreshAt = 0;
       }
     })();
     return this.inFlightActiveSync;
@@ -1207,6 +1298,8 @@ export class DubbingStore {
     this.inFlightProbePaths.clear();
     this.inFlightActiveSync = null;
     this.lastDetailRefreshAt = 0;
+    this.lastBatchesRefreshAt = 0;
+    this.lastHealthRefreshAt = 0;
     this.modalOpen = false;
     this.expanding = false;
     this.expandError = null;

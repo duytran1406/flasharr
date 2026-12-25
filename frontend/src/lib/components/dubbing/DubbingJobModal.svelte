@@ -7,14 +7,13 @@
     Download,
     RefreshCw,
     RotateCcw,
-    Square,
     Terminal,
-    Trash2,
     Volume2,
     X,
   } from 'lucide-svelte';
   import { Badge, Button, Modal } from '@media-set/core-ui';
   import { SvelteSet } from 'svelte/reactivity';
+  import HoldToConfirmButton from '$lib/components/ui/HoldToConfirmButton.svelte';
   import LucianSelect from '$lib/components/ui/LucianSelect.svelte';
   import {
     approveDubbingBatch,
@@ -35,6 +34,7 @@
     type DubbingJobRecord,
     type DubbingResumeStep,
   } from '$lib/api/dubbing';
+  import { authStore } from '$lib/stores/auth.svelte';
   import { dubbingStore } from '$lib/stores/dubbing.svelte';
   import { toasts } from '$lib/stores/toasts';
   import {
@@ -94,7 +94,9 @@
   let selectedFallbackVoiceId = $state('');
   let restartStep = $state<string>('auto');
   let actionBusy = $state(false);
+  let busyKind = $state<'retry' | 'remix' | 'cancel' | 'delete' | null>(null);
   let refreshBusy = $state(false);
+  const readOnly = $derived(authStore.isViewer);
 
   // Unified inline tree expansion state (#454 + #453)
   let selectedStepId = $state<string | null>(null);
@@ -192,6 +194,7 @@
         (typeof activeDetail?.stage_message === 'string' ? activeDetail.stage_message : null),
       currentProgress: activeProgress,
       currentError: activeError,
+      currentTs: activeDetail?.updated_at ?? null,
     }),
   );
 
@@ -314,7 +317,7 @@
         expanded: expandedStepIds.has(step.id),
         isActiveRunning: !isTerminal && step.state === 'active',
         resumeStep: step.resumeStep,
-        canInlineResume: step.canInlineResume,
+        canInlineResume: !readOnly && step.canInlineResume,
         selected: selectedStepId === step.id,
       };
     }),
@@ -359,6 +362,59 @@
       activeStatus,
     ),
   );
+
+  const approvalDetailText = $derived.by(() => {
+    const items: string[] = [];
+    const seen = new Set<string>();
+    for (const raw of [
+      ...(activeDetail?.recheck_hard_blockers ?? []),
+      ...(activeDetail?.recheck_reasons ?? []),
+    ]) {
+      if (typeof raw !== 'string') continue;
+      const trimmed = raw.trim();
+      if (!trimmed || seen.has(trimmed)) continue;
+      seen.add(trimmed);
+      items.push(trimmed);
+    }
+    return items.join(' · ');
+  });
+
+  const readOnlyGate = $derived.by(() => {
+    const stepLabel = macroProgress.failedStepLabel ?? formatStageLabel(activeStatus);
+    const isGpuWait = activeStatus === 'needs_gpu';
+    const isCancelled = activeStatus === 'cancelled';
+    const tone: 'warning' | 'danger' | 'info' | 'neutral' = showApprovalCard
+      ? 'warning'
+      : isGpuWait
+        ? 'info'
+        : isCancelled
+          ? 'neutral'
+          : 'danger';
+    const defaultTitle =
+      activeStatus === 'awaiting_approval'
+        ? 'Awaiting Approval'
+        : showApprovalCard
+          ? `Awaiting approval: ${formatStageLabel(activeStatus)}`
+          : isGpuWait
+            ? 'Waiting for GPU'
+            : isCancelled
+              ? 'Job Cancelled'
+              : `Recovery required: ${formatStageLabel(activeStatus)}`;
+    const defaultSubtitle = showApprovalCard
+      ? 'Waiting for an operator to approve speaker fallback options before TTS synthesis begins.'
+      : isGpuWait
+        ? 'Waiting for a GPU worker to become available.'
+        : isCancelled
+          ? `Job was cancelled at ${stepLabel}.`
+          : `Job stopped at ${stepLabel}. Operator recovery required.`;
+
+    return {
+      tone,
+      isAlert: tone === 'danger',
+      title: normalizedGate?.title ?? defaultTitle,
+      subtitle: normalizedGate?.cause || defaultSubtitle,
+    };
+  });
 
   const fallbackVoiceOptions = $derived(
     buildFallbackVoiceOptions(activeDetail).map((opt) => ({
@@ -666,7 +722,7 @@
     strategy: 'recommended_fallback' | 'keep_original',
     applyToBatch = false,
   ) {
-    if (!activeJobId && !batchId) return;
+    if (readOnly || (!activeJobId && !batchId)) return;
     gateActionBusy = true;
     gateActionState = 'run';
     const voiceId =
@@ -710,9 +766,10 @@
   }
 
   async function handleResumeFromStep(step: string) {
-    if (!activeJobId) return;
+    if (readOnly || !activeJobId) return;
     gateActionBusy = true;
     actionBusy = true;
+    busyKind = 'retry';
     gateActionState = 'run';
     const normalizedStep = (step || 'auto').trim() as DubbingResumeStep;
     try {
@@ -727,13 +784,15 @@
     } finally {
       gateActionBusy = false;
       actionBusy = false;
+      busyKind = null;
     }
   }
 
   async function handleRetryWithAsr() {
-    if (!activeJobId) return;
+    if (readOnly || !activeJobId) return;
     gateActionBusy = true;
     actionBusy = true;
+    busyKind = 'retry';
     gateActionState = 'run';
     try {
       await retryDubbingJob(activeJobId, { from_step: 'transcribing', enable_asr: true });
@@ -747,13 +806,15 @@
     } finally {
       gateActionBusy = false;
       actionBusy = false;
+      busyKind = null;
     }
   }
 
   async function handleReconcileTts() {
-    if (!activeJobId) return;
+    if (readOnly || !activeJobId) return;
     gateActionBusy = true;
     actionBusy = true;
+    busyKind = 'retry';
     gateActionState = 'run';
     try {
       await reconcileDubbingJobTts(activeJobId, { resume: true, clear_provider_hold: true });
@@ -767,13 +828,15 @@
     } finally {
       gateActionBusy = false;
       actionBusy = false;
+      busyKind = null;
     }
   }
 
   async function handleRetryPublish() {
-    if (!activeJobId) return;
+    if (readOnly || !activeJobId) return;
     gateActionBusy = true;
     actionBusy = true;
+    busyKind = 'retry';
     gateActionState = 'run';
     try {
       await retryDubbingJob(activeJobId, { from_step: 'publishing' });
@@ -787,10 +850,12 @@
     } finally {
       gateActionBusy = false;
       actionBusy = false;
+      busyKind = null;
     }
   }
 
   async function handlePrimaryRecovery() {
+    if (readOnly) return;
     switch (recoveryAction.kind) {
       case 'retry_asr':
         return handleRetryWithAsr();
@@ -804,8 +869,9 @@
   }
 
   async function handleCancel() {
-    if (isTerminal) return;
+    if (readOnly || isTerminal) return;
     actionBusy = true;
+    busyKind = 'cancel';
     try {
       if (jobs.length > 1 && batchId) {
         await cancelDubbingBatch(batchId);
@@ -820,12 +886,14 @@
       toasts.error(formatDubbingApiError(err, 'Could not cancel this job.'));
     } finally {
       actionBusy = false;
+      busyKind = null;
     }
   }
 
   async function handleRemix() {
-    if (!activeJobId) return;
+    if (readOnly || !activeJobId) return;
     actionBusy = true;
+    busyKind = 'remix';
     try {
       await remixJob(activeJobId, {});
       toasts.success('Triggered Hot Remix & republish.');
@@ -835,12 +903,14 @@
       toasts.error(formatDubbingApiError(err, 'Could not trigger Hot Remix.'));
     } finally {
       actionBusy = false;
+      busyKind = null;
     }
   }
 
   async function handleDelete() {
-    if (!activeJobId) return;
+    if (readOnly || !activeJobId) return;
     actionBusy = true;
+    busyKind = 'delete';
     try {
       await deleteJob(activeJobId);
       toasts.success('Deleted dubbing job.');
@@ -856,6 +926,7 @@
       toasts.error(formatDubbingApiError(err, 'Could not delete this job.'));
     } finally {
       actionBusy = false;
+      busyKind = null;
     }
   }
 </script>
@@ -864,6 +935,7 @@
   {open}
   {onClose}
   size="xl"
+  surface="flat"
   noPad
   accent="var(--cui-primary)"
   ariaLabel="Dubbing Job Inspector"
@@ -871,7 +943,7 @@
   {#snippet header()}
     <div class="jm-header">
       <div class="jm-header-left">
-        {#if onBackToWizard}
+        {#if onBackToWizard && !readOnly}
           <Button variant="ghost" size="sm" onclick={onBackToWizard}>
             <ArrowLeft size={14} aria-hidden="true" />
             Wizard
@@ -984,7 +1056,7 @@
               busy={actionBusy || gateActionBusy}
               onSelectStep={handleSelectStep}
               onToggleStep={handleToggleStep}
-              onResumeStep={(step) => void handleResumeFromStep(step)}
+              onResumeStep={readOnly ? undefined : (step) => void handleResumeFromStep(step)}
               onRefresh={() => void refreshAll()}
             />
           </div>
@@ -1002,12 +1074,12 @@
             isLive={!isTerminal}
           />
 
-          {#if showApprovalCard}
+          {#if !readOnly && showApprovalCard}
             <LucianApprovalCard
               mode="approval"
               title={normalizedGate?.title ?? `Action required: ${formatStageLabel(activeStatus)}`}
-              subtitle={normalizedGate?.cause ?? 'Review speaker fallback options before TTS synthesis begins.'}
-              detail={activeDetail?.recheck_reasons?.length ? activeDetail.recheck_reasons.join(' · ') : ''}
+              subtitle={normalizedGate?.cause || 'Review speaker fallback options before TTS synthesis begins.'}
+              detail={approvalDetailText}
               status={gateActionState}
               busy={gateActionBusy}
               allowLabel={gateRemember && jobs.length > 1
@@ -1027,11 +1099,11 @@
               ondeny={() => void handleApprove('keep_original', false)}
               onreview={activeJobId ? () => dubbingStore.openCueReview(activeJobId) : undefined}
             />
-          {:else if showRecoveryCard}
+          {:else if !readOnly && showRecoveryCard}
             <LucianApprovalCard
               mode="recovery"
               title={normalizedGate?.title ?? `Recovery required: ${formatStageLabel(activeStatus)}`}
-              subtitle={normalizedGate?.cause ?? `Job stopped at ${macroProgress.failedStepLabel ?? formatStageLabel(activeStatus)}.`}
+              subtitle={normalizedGate?.cause || `Job stopped at ${macroProgress.failedStepLabel ?? formatStageLabel(activeStatus)}.`}
               detail={activeError ?? ''}
               status={gateActionState}
               busy={gateActionBusy || actionBusy}
@@ -1043,6 +1115,34 @@
               onPrimaryRecovery={() => void handlePrimaryRecovery()}
               onResumeSelected={(step) => void handleResumeFromStep(step)}
             />
+          {:else if readOnly && (showApprovalCard || showRecoveryCard)}
+            <div
+              class="jm-readonly-gate"
+              class:is-recovery={readOnlyGate.tone === 'danger'}
+              class:is-info={readOnlyGate.tone === 'info'}
+              class:is-neutral={readOnlyGate.tone === 'neutral'}
+              role={readOnlyGate.isAlert ? 'alert' : 'status'}
+            >
+              <div class="jm-readonly-gate-head">
+                <AlertTriangle size={14} aria-hidden="true" />
+                <strong>{readOnlyGate.title}</strong>
+              </div>
+              <p class="jm-readonly-gate-sub">{readOnlyGate.subtitle}</p>
+              {#if showApprovalCard && approvalDetailText}
+                <p class="jm-readonly-gate-detail mono">{approvalDetailText}</p>
+              {/if}
+              {#if showRecoveryCard && activeError}
+                <p class="jm-readonly-gate-detail mono">{activeError}</p>
+              {/if}
+              {#if showRecoveryCard && checkpointPills.length > 0}
+                <div class="jm-readonly-ckps" aria-label="Preserved checkpoints">
+                  <span class="jm-readonly-ckps-label">Kept checkpoints:</span>
+                  {#each checkpointPills as ckp (ckp.key)}
+                    <span class="jm-readonly-ckp-pill">{ckp.label} ✓</span>
+                  {/each}
+                </div>
+              {/if}
+            </div>
           {/if}
 
           {#if activeError && !showRecoveryCard}
@@ -1130,10 +1230,18 @@
                   Download .srt
                 </a>
                 <!-- eslint-enable svelte/no-navigation-without-resolve -->
-                <Button variant="secondary" size="sm" loading={actionBusy} onclick={handleRemix}>
-                  <RefreshCw size={13} aria-hidden="true" />
-                  Hot Remix
-                </Button>
+                {#if !readOnly}
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={actionBusy}
+                    loading={busyKind === 'remix'}
+                    onclick={handleRemix}
+                  >
+                    <RefreshCw size={13} aria-hidden="true" />
+                    Hot Remix
+                  </Button>
+                {/if}
               </div>
             {/if}
           </div>
@@ -1155,11 +1263,12 @@
             Review Cues (A/B)
           </Button>
         {/if}
-        {#if actionFlags.canRetry && !showRecoveryCard}
+        {#if !readOnly && actionFlags.canRetry && !showRecoveryCard}
           <Button
             variant="secondary"
             size="sm"
-            loading={actionBusy}
+            disabled={actionBusy}
+            loading={busyKind === 'retry'}
             onclick={() => void handleResumeFromStep('auto')}
           >
             <RotateCcw size={14} aria-hidden="true" />
@@ -1169,23 +1278,31 @@
       </div>
 
       <div class="jm-footer-right">
-        {#if !isTerminal && actionFlags.canCancel}
-          <Button variant="ghost" size="sm" disabled={actionBusy} onclick={handleCancel}>
-            <Square size={13} aria-hidden="true" />
-            {jobs.length > 1 && batchId ? 'Cancel Batch' : 'Cancel'}
-          </Button>
-        {/if}
-        {#if actionFlags.canDelete && activeJobId}
-          <Button
-            variant="ghost"
+        {#if !readOnly && !isTerminal && actionFlags.canCancel}
+          <HoldToConfirmButton
+            label={jobs.length > 1 && batchId ? 'Hold to Cancel Batch' : 'Hold to Cancel'}
+            loadingLabel="Cancelling…"
+            icon="cancel"
+            tone="warning"
             size="sm"
-            accent="var(--cui-danger)"
+            holdMs={1100}
             disabled={actionBusy}
-            onclick={handleDelete}
-          >
-            <Trash2 size={14} aria-hidden="true" />
-            Delete
-          </Button>
+            loading={busyKind === 'cancel'}
+            onConfirm={handleCancel}
+          />
+        {/if}
+        {#if !readOnly && actionFlags.canDelete && activeJobId}
+          <HoldToConfirmButton
+            label="Hold to Delete"
+            loadingLabel="Deleting…"
+            icon="delete"
+            tone="danger"
+            size="sm"
+            holdMs={1100}
+            disabled={actionBusy}
+            loading={busyKind === 'delete'}
+            onConfirm={handleDelete}
+          />
         {/if}
         <Button variant="secondary" size="sm" onclick={onClose}>Close</Button>
       </div>
@@ -1238,7 +1355,7 @@
   .jm-shell {
     display: flex;
     flex-direction: column;
-    min-height: 0;
+    min-height: min(74dvh, 700px);
     overscroll-behavior: contain;
   }
   .jm-ep-switcher {
@@ -1343,6 +1460,80 @@
     border: 1px solid color-mix(in srgb, var(--cui-warning) 30%, transparent);
     color: var(--cui-warning);
     font-size: 12px;
+  }
+  .jm-readonly-gate {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px 14px;
+    background: color-mix(in srgb, var(--cui-warning) 8%, var(--cui-surface-1));
+    border: 1px solid color-mix(in srgb, var(--cui-warning) 40%, var(--cui-line));
+    color: var(--cui-text-primary);
+  }
+  .jm-readonly-gate.is-recovery {
+    background: color-mix(in srgb, var(--cui-danger) 8%, var(--cui-surface-1));
+    border-color: color-mix(in srgb, var(--cui-danger) 42%, var(--cui-line));
+  }
+  .jm-readonly-gate.is-info {
+    background: color-mix(in srgb, var(--cui-info, var(--cui-primary)) 8%, var(--cui-surface-1));
+    border-color: color-mix(in srgb, var(--cui-info, var(--cui-primary)) 40%, var(--cui-line));
+  }
+  .jm-readonly-gate.is-neutral {
+    background: var(--cui-surface-1);
+    border-color: var(--cui-line-strong, var(--cui-line));
+  }
+  .jm-readonly-gate-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13px;
+    color: var(--cui-warning);
+  }
+  .jm-readonly-gate.is-recovery .jm-readonly-gate-head {
+    color: var(--cui-danger);
+  }
+  .jm-readonly-gate.is-info .jm-readonly-gate-head {
+    color: var(--cui-info, var(--cui-primary));
+  }
+  .jm-readonly-gate.is-neutral .jm-readonly-gate-head {
+    color: var(--cui-text-secondary);
+  }
+  .jm-readonly-gate-sub {
+    margin: 0;
+    font-size: 12px;
+    color: var(--cui-text-secondary);
+  }
+  .jm-readonly-gate-detail {
+    margin: 2px 0 0;
+    padding-top: 6px;
+    border-top: 1px solid var(--cui-line);
+    font-size: 11.5px;
+    color: var(--cui-text-primary);
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .jm-readonly-ckps {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding-top: 4px;
+  }
+  .jm-readonly-ckps-label {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--cui-text-secondary);
+  }
+  .jm-readonly-ckp-pill {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 7px;
+    border: 1px solid color-mix(in srgb, var(--cui-success) 42%, transparent);
+    background: color-mix(in srgb, var(--cui-success) 12%, transparent);
+    color: var(--cui-success);
+    font-size: 10.5px;
+    font-weight: 700;
   }
   .jm-log-title {
     display: inline-flex;
@@ -1482,6 +1673,9 @@
     font-variant-numeric: tabular-nums;
   }
   @media (max-width: 900px) {
+    .jm-shell {
+      min-height: 0;
+    }
     .jd-split-tree {
       grid-template-columns: 1fr;
     }

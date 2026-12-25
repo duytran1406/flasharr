@@ -148,7 +148,7 @@
       update(next: { count: number; open: boolean; active: boolean }) {
         const justOpened = next.open && !wasOpen;
         wasOpen = next.open;
-        if (next.open && (justOpened || nearBottom || next.active)) {
+        if (next.open && (justOpened || nearBottom)) {
           node.scrollTop = node.scrollHeight;
         }
       },
