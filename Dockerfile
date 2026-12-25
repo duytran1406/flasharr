@@ -2,10 +2,10 @@
 # Multi-stage build for Flasharr
 
 # ── Chef stage: install cargo-chef once (cached layer) ──────────────────────
-# Pin the builder to bookworm: the runtime stage is debian:12-slim (glibc 2.36).
-# A floating rust:slim can move to trixie/glibc 2.38+, producing a binary the
-# runtime cannot load (found during M11 staging acceptance, 2026-11-23).
-FROM rust:slim-bookworm AS chef
+# Pin the builder to Rust 1.99.1 on bookworm: the runtime stage is debian:12-slim
+# (glibc 2.36; floating rust:slim can move to trixie/glibc 2.38+), and librqbit 9.1.0
+# fails to compile under rustc 1.100.1 (E0381).
+FROM rust:1.99.1-slim-bookworm AS chef
 RUN cargo install cargo-chef --locked
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libssl-dev \
