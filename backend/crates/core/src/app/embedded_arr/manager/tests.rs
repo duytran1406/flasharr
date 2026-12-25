@@ -1197,3 +1197,91 @@ async fn per_title_refresh_reconciles_consolidated_series_and_movie_preserving_m
     assert!(store.list_history(LibraryKind::Sonarr, 50).await.unwrap().is_empty());
     assert!(store.list_history(LibraryKind::Radarr, 50).await.unwrap().is_empty());
 }
+
+#[test]
+fn canonical_movie_filename_avoids_double_year_and_formats_colons() {
+    use super::expected_movie_relative_path;
+    use crate::app::embedded_arr::store_port::CatalogMovie;
+
+    let bluey_movie = CatalogMovie {
+        title: "Bluey (2018)".to_owned(),
+        year: Some(2018),
+        ..CatalogMovie::default()
+    };
+    assert_eq!(
+        expected_movie_relative_path(&bluey_movie, "/movies/raw.mkv"),
+        "Bluey (2018).mkv"
+    );
+
+    let doraemon = CatalogMovie {
+        title: "Doraemon: Nobita's Dinosaur".to_owned(),
+        year: Some(2006),
+        ..CatalogMovie::default()
+    };
+    assert_eq!(
+        expected_movie_relative_path(&doraemon, "/movies/Doraemon_ Nobita's Dinosaur (2006).mkv"),
+        "Doraemon - Nobita's Dinosaur (2006).mkv"
+    );
+
+    let no_year = CatalogMovie {
+        title: "The Walking Dead: Dead City".to_owned(),
+        year: None,
+        ..CatalogMovie::default()
+    };
+    assert_eq!(
+        expected_movie_relative_path(&no_year, "/movies/source.MP4"),
+        "The Walking Dead - Dead City.mp4"
+    );
+}
+
+#[test]
+fn canonical_episode_relpath_avoids_double_year_and_formats_colons() {
+    use super::expected_episode_relative_path;
+    use crate::app::embedded_arr::store_port::{CatalogEpisode, CatalogSeries};
+
+    let bluey = CatalogSeries {
+        title: "Bluey (2018)".to_owned(),
+        year: Some(2018),
+        season_folder: true,
+        ..CatalogSeries::default()
+    };
+    let ep1 = CatalogEpisode {
+        season_number: 1,
+        episode_number: 5,
+        ..CatalogEpisode::default()
+    };
+    assert_eq!(
+        expected_episode_relative_path(&bluey, &[&ep1], "/tv/Bluey (2018)/Season 1/raw.mkv"),
+        "Season 1/Bluey (2018) - S01E05.mkv"
+    );
+
+    let dead_city = CatalogSeries {
+        title: "The Walking Dead: Dead City".to_owned(),
+        year: Some(2023),
+        season_folder: true,
+        ..CatalogSeries::default()
+    };
+    let s2e1 = CatalogEpisode {
+        season_number: 2,
+        episode_number: 1,
+        ..CatalogEpisode::default()
+    };
+    let s2e2 = CatalogEpisode {
+        season_number: 2,
+        episode_number: 2,
+        ..CatalogEpisode::default()
+    };
+    assert_eq!(
+        expected_episode_relative_path(&dead_city, &[&s2e1, &s2e2], "/tv/raw.mkv"),
+        "Season 2/The Walking Dead - Dead City (2023) - S02E01-E02.mkv"
+    );
+
+    let flat_dead_city = CatalogSeries {
+        season_folder: false,
+        ..dead_city
+    };
+    assert_eq!(
+        expected_episode_relative_path(&flat_dead_city, &[&s2e1], "/tv/raw.mp4"),
+        "The Walking Dead - Dead City (2023) - S02E01.mp4"
+    );
+}

@@ -38,9 +38,9 @@ use flasharr_core::{
         CoreError,
     },
     ports::{
-        AcquisitionRepo, Clock, DiscoverQuery, DownloadClient, FileOps, LibraryAdmin, LibraryKind,
-        LibraryManager, LinkResolver, MediaDetails, MediaSummary, MetadataProvider, Page,
-        PluginInstanceRepo, SeasonDetails, SecretStore,
+        subtitles::SubtitleCatalogStore, AcquisitionRepo, Clock, DiscoverQuery, DownloadClient,
+        FileOps, LibraryAdmin, LibraryKind, LibraryManager, LinkResolver, MediaDetails,
+        MediaSummary, MetadataProvider, Page, PluginInstanceRepo, SeasonDetails, SecretStore,
     },
 };
 use flasharr_engine::{follow_settings, DownloadSettings, Engine, EngineConfig, ResolverLookup};
@@ -240,6 +240,7 @@ fn build_embedded_libraries(
 ) -> EmbeddedLibraries {
     let repo = Arc::new(SqliteEmbeddedLibraryRepo::new(store.clone()));
     let catalog_store = Arc::clone(&repo) as Arc<dyn EmbeddedCatalogStore>;
+    let subtitle_store = Arc::clone(&repo) as Arc<dyn SubtitleCatalogStore>;
     let files: Arc<dyn FileOps> = Arc::new(RealFileOps);
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let disk_probe: Arc<dyn DiskSpaceProbe> = Arc::new(RealDiskSpaceProbe);
@@ -252,6 +253,7 @@ fn build_embedded_libraries(
             Arc::clone(&catalog_store),
             Arc::clone(&files),
         )
+        .with_subtitle_store(Arc::clone(&subtitle_store))
         .with_clock(Arc::clone(&clock))
         .with_event_bus(Arc::clone(&bus))
         .with_disk_probe(Arc::clone(&disk_probe))
@@ -261,6 +263,7 @@ fn build_embedded_libraries(
     );
     let series = Arc::new(
         EmbeddedLibraryManager::new(LibraryKind::Sonarr, catalog_store, files)
+            .with_subtitle_store(subtitle_store)
             .with_clock(clock)
             .with_event_bus(bus)
             .with_disk_probe(disk_probe)

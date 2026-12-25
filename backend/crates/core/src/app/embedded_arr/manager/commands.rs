@@ -6,7 +6,7 @@ use std::{
 };
 
 use crate::{
-    app::import::{classify, normalize_video_extension, sanitize_name, FileKind},
+    app::import::{classify, normalize_video_extension, title_with_year, FileKind},
     domain::{
         media::{MediaKind, MediaRef},
         release::smart_parse,
@@ -864,11 +864,8 @@ fn file_extension_or_mkv(path: &str) -> String {
 }
 
 fn canonical_movie_filename(title: &str, year: Option<u16>, ext: &str) -> String {
-    let clean = sanitize_name(title);
-    match year {
-        Some(y) => format!("{clean} ({y}).{ext}"),
-        None => format!("{clean}.{ext}"),
-    }
+    let stem = title_with_year(title, year);
+    format!("{stem}.{ext}")
 }
 
 fn canonical_episode_relpath(
@@ -889,11 +886,7 @@ fn canonical_episode_relpath_from_nums(
     ep_nums: &[u32],
     ext: &str,
 ) -> String {
-    let clean = sanitize_name(&series.title);
-    let prefix = match series.year {
-        Some(y) => format!("{clean} ({y})"),
-        None => clean,
-    };
+    let prefix = title_with_year(&series.title, series.year);
     let ep_tag = match (ep_nums.first(), ep_nums.last()) {
         (Some(&a), Some(&b)) if a != b && ep_nums.len() > 1 => {
             format!("S{season:02}E{a:02}-E{b:02}")
