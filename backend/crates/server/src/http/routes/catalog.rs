@@ -339,7 +339,10 @@ mod tests {
     #[async_trait]
     impl SessionValidator for AcceptTestSession {
         async fn validate(&self, token: &str) -> Option<SessionUser> {
-            (token == TEST_TOKEN).then_some(SessionUser { user_id: 1 })
+            (token == TEST_TOKEN).then_some(SessionUser {
+                user_id: 1,
+                role: flasharr_core::ports::UserRole::Admin,
+            })
         }
     }
 

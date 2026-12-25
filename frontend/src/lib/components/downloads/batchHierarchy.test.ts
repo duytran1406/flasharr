@@ -4,6 +4,7 @@ import {
   buildTitleBatchGroups,
   parseMovieFromName,
   parseTvFromName,
+  titleGroupsToDisplayRows,
 } from './batchHierarchy';
 
 function makeTask(
@@ -81,13 +82,13 @@ describe('parseTvFromName & parseMovieFromName', () => {
       displayLabel: '1917 (2019)',
     });
 
-    expect(
-      parseMovieFromName('2001.A.Space.Odyssey.1968.2160p.UHD.BluRay.x265.mkv'),
-    ).toMatchObject({
-      cleanTitle: '2001 A Space Odyssey',
-      year: 1968,
-      displayLabel: '2001 A Space Odyssey (1968)',
-    });
+    expect(parseMovieFromName('2001.A.Space.Odyssey.1968.2160p.UHD.BluRay.x265.mkv')).toMatchObject(
+      {
+        cleanTitle: '2001 A Space Odyssey',
+        year: 1968,
+        displayLabel: '2001 A Space Odyssey (1968)',
+      },
+    );
 
     expect(
       parseMovieFromName('The.Witch.Part.2.The.Other.One.2022.2160p.WEB-DL.x265.mkv'),
@@ -197,7 +198,11 @@ describe('buildTitleBatchGroups — 3-level TV Series & 2-level Movie / Collecti
       speed: 1_200,
       files: [
         { name: 'Shogun.S01E01.Anjin.2160p.mkv', size_bytes: 6_000, placed_path: null },
-        { name: 'Shogun.S01E02.Servants.of.Two.Masters.2160p.mkv', size_bytes: 6_000, placed_path: null },
+        {
+          name: 'Shogun.S01E02.Servants.of.Two.Masters.2160p.mkv',
+          size_bytes: 6_000,
+          placed_path: null,
+        },
       ],
     });
 
@@ -216,7 +221,106 @@ describe('buildTitleBatchGroups — 3-level TV Series & 2-level Movie / Collecti
     ]);
   });
 
-  it('groups Movie Collections via TMDB belongs_to_collection metadata AND raw franchise part parsing (The Witch Collection -> 2018, 2022)', () => {
+  it('keeps verified file bytes, import state and path identity independent of the transfer', () => {
+    const files = [
+      {
+        name: 'Show/S01E01.mkv',
+        size_bytes: 100,
+        placed_path: null,
+        tracking: {
+          index: 3,
+          done_bytes: 100,
+          selected: true,
+          ready: true,
+          state: 'imported' as const,
+          error: null,
+          ticket: null,
+        },
+      },
+      {
+        name: 'Show/S01E02.mkv',
+        size_bytes: 300,
+        placed_path: null,
+        tracking: {
+          index: 7,
+          done_bytes: 60,
+          selected: true,
+          ready: false,
+          state: 'downloading' as const,
+          error: null,
+          ticket: null,
+        },
+      },
+    ];
+    const task = makeTask({
+      id: 'pack',
+      filename: 'Show.S01.Complete',
+      size: 400,
+      downloaded: 160,
+      progress: 40,
+      speed: 80,
+      files,
+    });
+    const group = buildTitleBatchGroups([task])[0]!;
+    const season = group.seasons![0]!;
+    expect(
+      season.episodes.map((leaf) => [leaf.task.state, leaf.task.progress, leaf.task.downloaded]),
+    ).toEqual([
+      ['COMPLETED', 100, 100],
+      ['DOWNLOADING', 20, 60],
+    ]);
+    expect(season.episodes.map((leaf) => leaf.task.id)).toEqual(['pack', 'pack']);
+    expect(season.downloaded).toBe(160);
+    expect(season.totalItems).toBe(2);
+    expect(season.completedCount).toBe(1);
+    expect(season.speed).toBe(0);
+    expect(group.speed).toBe(80);
+    expect(group.totalSize).toBe(400);
+    const reordered = buildTitleBatchGroups([{ ...task, files: [...files].reverse() }])[0]!;
+    expect(reordered.seasons![0]!.episodes.map((leaf) => leaf.key)).toEqual(
+      season.episodes.map((leaf) => leaf.key),
+    );
+  });
+
+  it('never invents file telemetry from parent progress or split sizes; excludes unselected files', () => {
+    const task = makeTask({
+      id: 'unknown',
+      filename: 'Show.S01.Complete',
+      progress: 75,
+      size: 400,
+      downloaded: 300,
+      speed: 100,
+      files: [
+        {
+          name: 'Show.S01E01.mkv',
+          size_bytes: null,
+          placed_path: '/library/file.mkv',
+          tracking: null,
+        },
+        { name: 'Show.S01E02.mkv', size_bytes: 200, placed_path: null, tracking: null },
+      ],
+    });
+    const leaves = buildTitleBatchGroups([task])[0]!.seasons![0]!.episodes;
+    expect(leaves[0]).toMatchObject({
+      size: 0,
+      progressKnown: false,
+      task: { progress: 0, state: 'QUEUED', speed: 0 },
+    });
+    expect(leaves[0]!.task.downloaded).toBeUndefined();
+    expect(leaves[1]!.task.progress).toBe(0);
+    task.files![1]!.tracking = {
+      index: 1,
+      done_bytes: 0,
+      selected: false,
+      ready: false,
+      state: 'pending',
+      error: null,
+      ticket: null,
+    };
+    expect(buildTitleBatchGroups([task])[0]!.seasons![0]!.episodes).toHaveLength(1);
+  });
+
+  it('groups only confirmed movie collections; keeps raw franchise parts standalone', () => {
     // 1) Via TMDB collection metadata
     const tmdbCollectionTasks: DownloadTask[] = [
       makeTask({
@@ -270,16 +374,14 @@ describe('buildTitleBatchGroups — 3-level TV Series & 2-level Movie / Collecti
     ];
 
     const rawGroups = buildTitleBatchGroups(rawFranchiseTasks);
-    expect(rawGroups).toHaveLength(1);
-    expect(rawGroups[0]!.batchName).toBe('The Witch Collection');
-    expect(rawGroups[0]!.hierarchyKind).toBe('collection');
-    expect(rawGroups[0]!.subItems!.map((s) => s.label)).toEqual([
-      'The Witch (2018)',
-      'The Witch Part 2 The Other One (2022)',
+    expect(rawGroups).toHaveLength(2);
+    expect(titleGroupsToDisplayRows(rawGroups).map((row) => row.kind)).toEqual([
+      'download',
+      'download',
     ]);
   });
 
-  it('represents Standalone Movies as Title Batches without falsely merging unrelated movies, and keeps unresolved placeholders distinct', () => {
+  it('keeps each unconfirmed movie acquisition standalone and unresolved placeholders distinct', () => {
     const tasks: DownloadTask[] = [
       makeTask({
         id: 'opp-4k',
@@ -300,12 +402,15 @@ describe('buildTitleBatchGroups — 3-level TV Series & 2-level Movie / Collecti
     ];
 
     const groups = buildTitleBatchGroups(tasks);
-    expect(groups).toHaveLength(4);
+    expect(groups).toHaveLength(5);
 
     const opp = groups.find((g) => g.batchName === 'Oppenheimer (2023)')!;
     expect(opp.hierarchyKind).toBe('movie');
-    expect(opp.itemSummaryLabel).toBe('2 releases');
-    expect(opp.subItems).toHaveLength(2);
+    expect(opp.itemSummaryLabel).toBe('1 movie');
+    expect(opp.subItems).toHaveLength(1);
+    expect(titleGroupsToDisplayRows(groups).filter((row) => row.kind === 'download')).toHaveLength(
+      3,
+    );
 
     const inter = groups.find((g) => g.batchName === 'Interstellar (2014)')!;
     expect(inter.hierarchyKind).toBe('movie');
@@ -315,4 +420,168 @@ describe('buildTitleBatchGroups — 3-level TV Series & 2-level Movie / Collecti
     const rawGeneral = groups.filter((g) => g.hierarchyKind === 'general');
     expect(rawGeneral).toHaveLength(2);
   });
+});
+
+it('requires authoritative positive collection IDs, never names or opaque bulk batches', () => {
+  const tasks = [
+    makeTask({
+      id: 'a',
+      filename: 'Film.Part.1.2020.mkv',
+      tmdb_id: 1,
+      collection_name: 'Film Collection',
+      batch_id: 'bulk-user',
+    }),
+    makeTask({
+      id: 'b',
+      filename: 'Film.Part.2.2022.mkv',
+      tmdb_id: 2,
+      collection_name: 'Film Collection',
+      batch_id: 'bulk-user',
+    }),
+    makeTask({
+      id: 'same-title',
+      filename: 'Film.Part.1.2020.mkv',
+      tmdb_id: 3,
+      collection_id: 0,
+      batch_id: 'media:collection:0',
+    }),
+  ];
+  expect(titleGroupsToDisplayRows(buildTitleBatchGroups(tasks)).map((row) => row.kind)).toEqual([
+    'download',
+    'download',
+    'download',
+  ]);
+  tasks[0]!.collection_id = 9;
+  tasks[1]!.batch_id = 'media:collection:9';
+  tasks[1]!.collection_name = 'Different name';
+  const groups = buildTitleBatchGroups(tasks);
+  expect(groups).toHaveLength(2);
+  expect(
+    groups.find((group) => group.hierarchyKind === 'collection')!.downloads.map((task) => task.id),
+  ).toEqual(['a', 'b']);
+});
+
+it('preserves standalone native torrent file telemetry below the download row', () => {
+  const task = makeTask({
+    id: 'pack-movie',
+    media_kind: 'movie',
+    filename: 'Movie.2020.mkv',
+    files: [
+      { name: 'Movie.2020.mkv', size_bytes: 100, placed_path: null, tracking: null },
+      { name: 'Extras.mkv', size_bytes: null, placed_path: null, tracking: null },
+    ],
+  });
+  const row = titleGroupsToDisplayRows(buildTitleBatchGroups([task]))[0]!;
+  expect(row.kind).toBe('download');
+  if (row.kind !== 'download') throw new Error('Expected standalone movie');
+  expect(row.subItems).toHaveLength(2);
+  expect(row.subItems!.every((item) => item.progressKnown === false)).toBe(true);
+});
+
+it('never merges collections with identical titles but distinct confirmed IDs', () => {
+  const groups = buildTitleBatchGroups([
+    makeTask({ id: 'a', collection_id: 1, collection_name: 'Same Collection' }),
+    makeTask({ id: 'b', collection_id: 2, collection_name: 'Same Collection' }),
+  ]);
+  expect(groups.map((group) => group.batchId)).toEqual([
+    'media:collection:1',
+    'media:collection:2',
+  ]);
+  expect(groups.map((group) => group.totalItems)).toEqual([1, 1]);
+});
+
+it('prefers episode coordinates from a single resolved video file when the task title only names the season', () => {
+  const task = makeTask({
+    id: 'spidey-s02-single',
+    media_kind: 'series',
+    filename: "Marvel's Spidey and His Amazing Friends 2022 S02 720p DSNP WEB-DL",
+    size: 457_087_431,
+    files: [
+      {
+        name: "Marvel's Spidey and His Amazing Friends S02E01E02.mkv",
+        size_bytes: 457_087_431,
+        placed_path:
+          '/data/media/tv/Spidey and His Amazing Friends (2021)/Season 2/Spidey and His Amazing Friends (2021) - S02E01.mkv',
+        tracking: null,
+      },
+    ],
+  });
+  const groups = buildTitleBatchGroups([task]);
+  expect(groups).toHaveLength(1);
+  expect(groups[0]!.hierarchyKind).toBe('series');
+  expect(groups[0]!.seasons).toHaveLength(1);
+  const season = groups[0]!.seasons![0]!;
+  expect(season.season).toBe(2);
+  expect(season.episodes).toHaveLength(1);
+  const ep = season.episodes[0]!;
+  expect(ep.label).not.toContain('Full Season Pack');
+  expect(ep.label).toContain('S02E01');
+  expect(ep.season).toBe(2);
+  expect(ep.episode).toBe(1);
+  expect(ep.episodeEnd).toBe(2);
+  expect(ep.sublabel).toBe("Marvel's Spidey and His Amazing Friends S02E01E02.mkv");
+});
+
+it('projects COMPLETED and FAILED pack children without tracking honestly instead of QUEUED', () => {
+  const completedPack = makeTask({
+    id: 'twd-dc-s03',
+    media_kind: 'series',
+    tvdb_id: 417549,
+    tmdb_title: 'The Walking Dead: Dead City',
+    filename: 'The Walking Dead Dead City S03 1080p HEVC x265-MeGusta',
+    target: { kind: 'season', season: 3 },
+    state: 'COMPLETED',
+    progress: 100,
+    size: 800,
+    downloaded: 800,
+    files: Array.from({ length: 8 }, (_, idx) => ({
+      name: `The.Walking.Dead.Dead.City.S03E0${idx + 1}.1080p.mkv`,
+      size_bytes: 100,
+      placed_path: `/data/media/tv/Dead City/Season 3/S03E0${idx + 1}.mkv`,
+      tracking: null,
+    })),
+  });
+  const completedSeason = buildTitleBatchGroups([completedPack])[0]!.seasons![0]!;
+  expect(completedSeason.completedCount).toBe(8);
+  expect(completedSeason.progress).toBe(100);
+  expect(completedSeason.episodes.every((ep) => ep.task.state === 'COMPLETED')).toBe(true);
+  expect(completedSeason.episodes.every((ep) => ep.task.progress === 100)).toBe(true);
+  expect(completedSeason.episodes.every((ep) => ep.progressKnown === true)).toBe(true);
+
+  const partialPlacedPack = makeTask({
+    id: 'peppa-s08',
+    media_kind: 'series',
+    filename: 'Peppa Pig S08 Complete',
+    state: 'COMPLETED',
+    progress: 100,
+    files: [
+      {
+        name: 'Peppa.Pig.S08E01.mkv',
+        size_bytes: 100,
+        placed_path: null,
+        tracking: null,
+      },
+      {
+        name: 'Peppa.Pig.S08E02.mkv',
+        size_bytes: 100,
+        placed_path: '/data/media/tv/Peppa Pig/Season 8/S08E02.mkv',
+        tracking: null,
+      },
+    ],
+  });
+  const partialEps = buildTitleBatchGroups([partialPlacedPack])[0]!.seasons![0]!.episodes;
+  expect(partialEps.map((ep) => ep.task.state)).toEqual(['SKIPPED', 'COMPLETED']);
+
+  const failedPack = makeTask({
+    id: 'failed-pack',
+    media_kind: 'series',
+    filename: 'Broken.Show.S01.1080p',
+    state: 'FAILED',
+    files: [
+      { name: 'Broken.Show.S01E01.mkv', size_bytes: 100, placed_path: null, tracking: null },
+      { name: 'Broken.Show.S01E02.mkv', size_bytes: 100, placed_path: null, tracking: null },
+    ],
+  });
+  const failedEps = buildTitleBatchGroups([failedPack])[0]!.seasons![0]!.episodes;
+  expect(failedEps.map((ep) => ep.task.state)).toEqual(['FAILED', 'FAILED']);
 });

@@ -1,8 +1,10 @@
+<!-- Lucian UX/UI Prompt #044 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#044 -->
 <script lang="ts">
-  import { ChevronDown, ChevronUp, Download, Info } from 'lucide-svelte';
-  import { Badge, Button, type BadgeVariant } from '@media-set/core-ui';
+  import { Disclosure, navigateDisclosure } from '@media-set/core-ui';
+  import { Download, Info } from 'lucide-svelte';
+  import { Badge, Button, PrimaryButton, type BadgeVariant } from '@media-set/core-ui';
   import SmartGrabFileList from './SmartGrabFileList.svelte';
-  import { coverageGradient, uniqueGrabFiles, type SmartGrabSet } from './smartGrabUtils';
+  import { uniqueGrabFiles, type SmartGrabSet } from './smartGrabUtils';
   import { formatResultSize } from '../smart-search/resultUtils';
 
   interface Props {
@@ -36,6 +38,7 @@
   );
   const knownTotal = $derived(knownSizes.reduce((sum, size) => sum + size, 0));
   const unknownSizeCount = $derived(releases.length - knownSizes.length);
+  const panelId = $props.id();
 </script>
 
 <div class="set-card" class:quick-card={quick} class:uncut-card={set.isUncut}>
@@ -71,7 +74,12 @@
       <div class="coverage-bar-container">
         <div
           class="coverage-bar"
-          style={`width:${set.coverage}%;background:${set.isUncut ? 'linear-gradient(90deg, var(--cui-gold), color-mix(in srgb, var(--cui-gold) 75%, var(--cui-surface-0)))' : coverageGradient(set.coverage)}`}
+          class:complete={set.coverageKnown !== false &&
+            !set.missingEpisodes.length &&
+            set.coverage >= 100 &&
+            !set.isUncut}
+          class:uncut={set.isUncut}
+          style:width={(set.coverageKnown === false ? 0 : Math.min(100, set.coverage)) + '%'}
         ></div>
       </div>
       <span class="coverage-text"
@@ -114,26 +122,48 @@
   </div>
 
   <div class="set-actions">
-    <button class="expand-files-btn" type="button" aria-expanded={expanded} onclick={onToggleFiles}>
-      {#if expanded}<ChevronUp size={18} aria-hidden="true" />{:else}<ChevronDown
-          size={18}
-          aria-hidden="true"
-        />{/if}
+    <button
+      class="expand-files-btn cui-button u044-q"
+      data-variant="ghost"
+      type="button"
+      id="{panelId}-trigger"
+      aria-controls={panelId}
+      onkeydown={navigateDisclosure}
+      aria-expanded={expanded}
+      onclick={onToggleFiles}
+    >
+      <span class="cui-disclosure-trigger-pm" aria-hidden="true"></span>
       {set.files.length} episode{set.files.length === 1 ? '' : 's'} · {releases.length} release{releases.length ===
       1
         ? ''
         : 's'}
     </button>
-    <Button loading={isGrabbing} size="md" onclick={onGrab} disabled={isGrabbing}>
-      <Download size={16} aria-hidden="true" /> Grab {releases.length} release{releases.length === 1
-        ? ''
-        : 's'}{downloadedCount > 0 ? ' · Missing' : ''}
-    </Button>
+    {#if quick}
+      <PrimaryButton loading={isGrabbing} size="md" onclick={onGrab} disabled={isGrabbing}>
+        <Download size={16} aria-hidden="true" /> Grab {releases.length} release{releases.length ===
+        1
+          ? ''
+          : 's'}{downloadedCount > 0 ? ' · Missing' : ''}
+      </PrimaryButton>
+    {:else}
+      <Button
+        variant="primary"
+        loading={isGrabbing}
+        size="md"
+        onclick={onGrab}
+        disabled={isGrabbing}
+      >
+        <Download size={16} aria-hidden="true" /> Grab {releases.length} release{releases.length ===
+        1
+          ? ''
+          : 's'}{downloadedCount > 0 ? ' · Missing' : ''}
+      </Button>
+    {/if}
   </div>
 
-  {#if expanded}
+  <Disclosure bodyOnly id={panelId} open={expanded}>
     <SmartGrabFileList files={set.files} />
-  {/if}
+  </Disclosure>
 </div>
 
 <style>
@@ -141,172 +171,135 @@
     display: flex;
     flex-direction: column;
     gap: var(--cui-space-sm);
-    padding: var(--cui-space-md) var(--cui-space-sm);
-    border-top: 1px solid var(--cui-glass-border);
+    padding: var(--cui-space-md) 0;
+    border-top: 1px solid var(--cui-line, var(--cui-glass-border));
     overflow-wrap: anywhere;
   }
   .quick-card {
-    border-color: var(--cui-glass-border-active);
+    border-top: 0;
   }
   .uncut-card {
-    background: color-mix(in srgb, var(--cui-gold) 5%, transparent);
+    background: color-mix(in srgb, var(--cui-warning) 5%, transparent);
+  }
+  .set-header {
+    display: flex;
+    align-items: center;
+    gap: var(--cui-space-xs);
+    flex-wrap: wrap;
   }
   .set-header :global(.badge) {
     max-width: 100%;
     white-space: normal;
     line-height: 1.35;
   }
-  .set-header {
+  .set-info {
     display: flex;
-    align-items: center;
-    gap: 10px;
-    flex-wrap: wrap;
+    flex-direction: column;
+    gap: var(--cui-space-xs);
   }
-
   .coverage-row {
     display: flex;
     align-items: center;
-    gap: 12px;
-    margin-bottom: 8px;
+    gap: var(--cui-space-sm);
   }
-
   .coverage-bar-container {
     flex: 1;
     height: 6px;
-    background: var(--cui-surface-active);
-    border-radius: var(--cui-radius-md);
+    border-radius: var(--cui-radius-full);
+    background: var(--cui-surface-3);
     overflow: hidden;
   }
-
   .coverage-bar {
     height: 100%;
-    border-radius: var(--cui-radius-md);
+    border-radius: inherit;
+    background: var(--cui-primary);
+    transition: width var(--cui-duration-base) var(--cui-ease-out);
   }
-
+  .coverage-bar.complete {
+    background: var(--cui-success);
+  }
+  .coverage-bar.uncut {
+    background: var(--cui-warning);
+  }
   .coverage-text {
-    font-family: var(--cui-font-mono);
+    font: 600 var(--cui-text-sm) var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: 13px;
-    font-weight: 700;
     color: var(--cui-text-primary);
-    min-width: 40px;
+    min-width: 4ch;
     text-align: right;
   }
-
   .set-stats {
-    font-family: var(--cui-font-mono);
+    font: 400 var(--cui-text-xs) var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: 12px;
     color: var(--cui-text-secondary);
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--cui-space-xs);
     flex-wrap: wrap;
   }
-
   .dot {
     color: var(--cui-text-tertiary);
   }
-
   .missing-section {
-    margin-top: 10px;
     display: flex;
     align-items: flex-start;
-    gap: 8px;
+    gap: var(--cui-space-xs);
     flex-wrap: wrap;
   }
-
   .missing-label {
-    font-size: 12px;
+    font-size: var(--cui-text-xs);
     font-weight: 600;
     color: var(--cui-danger);
-    padding-top: 2px;
   }
-
   .missing-tags {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: var(--cui-space-xxs);
   }
-
   .missing-more {
-    font-family: var(--cui-font-mono);
+    font: 400 var(--cui-text-xs) var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: 12px;
     color: var(--cui-text-tertiary);
   }
-
   .uncut-warning {
-    margin-top: 10px;
     display: flex;
     align-items: center;
-    gap: 6px;
-    font-size: 12px;
-    color: var(--cui-gold);
-    font-weight: 500;
-    padding: 8px 12px;
-    background: color-mix(in srgb, var(--cui-gold) 10%, transparent);
-    border-radius: var(--cui-radius-md);
-    border: 1px solid color-mix(in srgb, var(--cui-gold) 24%, transparent);
+    gap: var(--cui-space-xs);
+    font-size: var(--cui-text-xs);
+    color: var(--cui-warning);
+    padding: var(--cui-space-xs) var(--cui-space-sm);
+    background: color-mix(in srgb, var(--cui-warning) 8%, transparent);
+    border: 1px solid color-mix(in srgb, var(--cui-warning) 24%, transparent);
+    border-radius: var(--cui-radius-control);
   }
-
   .set-actions {
+    display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
-    display: flex;
-    gap: 8px;
     align-items: center;
+    gap: var(--cui-space-xs);
   }
-
   .expand-files-btn {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    min-height: var(--cui-touch-min);
-    padding: 8px 12px;
-    background: var(--cui-surface-hover);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-control, 8px);
-    color: var(--cui-text-secondary);
-    font-family: var(--cui-font-mono);
+    font: 500 var(--cui-text-xs) var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: 12px;
-    font-weight: 600;
-    cursor: pointer;
-    transition:
-      background var(--cui-duration-fast) var(--cui-ease-standard),
-      color var(--cui-duration-fast) var(--cui-ease-standard),
-      border-color var(--cui-duration-fast) var(--cui-ease-standard);
   }
-
-  .expand-files-btn:hover {
-    background: var(--cui-surface-active);
-    border-color: var(--cui-glass-border-active);
-    color: var(--cui-text-primary);
-  }
-
-  .expand-files-btn:focus-visible {
-    outline: 2px solid var(--cui-primary);
-    outline-offset: 2px;
-  }
-
   @media (max-width: 768px) {
-    .set-card {
-      padding-inline: 0;
+    .set-actions {
+      flex-direction: column;
+      align-items: stretch;
     }
     .set-actions :global(button) {
       width: 100%;
       white-space: normal;
     }
-    .set-actions {
-      flex-wrap: wrap;
-      justify-content: space-between;
-      flex-direction: column;
-      gap: 0.5rem;
-    }
     .expand-files-btn {
-      width: 100%;
       justify-content: center;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .expand-files-btn,
+    .coverage-bar {
+      transition: none;
     }
   }
 </style>

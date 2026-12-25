@@ -46,6 +46,10 @@ pub struct Timeouts {
     pub connect: Duration,
 }
 
+/// Wait used when Fshare's login endpoint returns a WAF / shadow-ban HTML page
+/// (e.g. nginx `405 Not Allowed`, `400 Bad Request`, or `403 Forbidden`).
+pub const WAF_LOGIN_COOLDOWN: Duration = Duration::from_secs(10 * 60);
+
 /// API calls: 15 s.
 pub const API_TIMEOUT: Duration = Duration::from_secs(15);
 /// The account call: 5 s.
@@ -157,6 +161,9 @@ impl FshareClient {
         // rejecting on status alone broke every API login and forced the web
         // fallback, which cannot read account details.
         let status = response.status();
+        if status == StatusCode::TOO_MANY_REQUESTS {
+            return Err(errors::from_status("login", &response));
+        }
         let content_type = response
             .headers()
             .get(header::CONTENT_TYPE)
@@ -179,6 +186,20 @@ impl FshareClient {
                 parse = %error,
                 "Fshare login answered a body that is not the expected JSON"
             );
+            if !content_type.to_ascii_lowercase().contains("json")
+                && matches!(
+                    status,
+                    StatusCode::METHOD_NOT_ALLOWED | StatusCode::BAD_REQUEST | StatusCode::FORBIDDEN
+                )
+            {
+                return CoreError::rate_limited(
+                    WAF_LOGIN_COOLDOWN,
+                    format!(
+                        "{PROVIDER}: login blocked by server/WAF (HTTP {} HTML); cooling down",
+                        status.as_u16()
+                    ),
+                );
+            }
             errors::unexpected("login")
         })?;
         if !is_ok_code(&data.code) {

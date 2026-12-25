@@ -191,6 +191,7 @@ mod tests {
             progress: None,
             step_index: 0,
             step_total: 1,
+            files: Vec::new(),
             fallback_reason: None,
         }
     }
@@ -271,6 +272,33 @@ mod tests {
         };
         assert_eq!(*latest, 100);
         assert!(feed.take_frames().is_empty(), "nothing is sent twice");
+    }
+
+    #[test]
+    fn collection_metadata_invalidation_shares_acquisition_feed_without_losing_progress() {
+        let bus = Arc::new(EventBus::new(16, 16));
+        let mut rx = bus.receiver();
+        let mut feed = Feed::new(Arc::clone(&bus));
+        feed.subscribe("acquisition".into(), None);
+        publish(
+            &bus,
+            &mut feed,
+            &mut rx,
+            changed("a1", AcquisitionState::Downloading),
+        );
+        publish(
+            &bus,
+            &mut feed,
+            &mut rx,
+            DomainEvent::SettingsChanged {
+                section: "library_collections".into(),
+            },
+        );
+        let frames = feed.take_frames();
+        assert_eq!(frames.len(), 1);
+        assert_eq!(items_of(&frames[0]), vec![1, 2]);
+        let serialized = serde_json::to_value(&frames[0]).unwrap();
+        assert!(serialized.to_string().contains("library_collections"));
     }
 
     #[test]
@@ -372,5 +400,35 @@ mod tests {
         feed.unsubscribe("acquisition");
         assert!(!feed.is_subscribed("acquisition"));
         assert!(feed.take_frames().is_empty());
+    }
+
+    #[test]
+    fn dubbing_topic_coalesces_by_job_and_replays() {
+        let bus = Arc::new(EventBus::new(16, 16));
+        let mut rx = bus.receiver();
+        let mut feed = Feed::new(Arc::clone(&bus));
+        feed.subscribe("dubbing".into(), Some(0));
+        for bps in [1000u16, 5000u16] {
+            bus.publish(
+                Topic::Dubbing,
+                DomainEvent::DubbingEvent {
+                    event_type: "job.synthesizing".into(),
+                    batch_id: Some("b1".into()),
+                    job_id: Some("j1".into()),
+                    status: Some("synthesizing".into()),
+                    progress_bps: Some(bps),
+                    label: Some("S03E01".into()),
+                    message: None,
+                    error: None,
+                    payload_json: "{}".into(),
+                },
+            );
+            feed.on_event(rx.try_recv().unwrap());
+        }
+        let frames = feed.take_frames();
+        assert_eq!(frames.len(), 1);
+        assert_eq!(items_of(&frames[0]), vec![2]);
+        let replay = feed.subscribe("dubbing".into(), Some(0));
+        assert_eq!(items_of(&replay[1]), vec![2]);
     }
 }

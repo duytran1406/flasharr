@@ -19,8 +19,12 @@ import type { UpsertOutsideListRequestDto } from './generated/UpsertOutsideListR
 
 const trailerMemo = new Map<string, Promise<TrailerDto | null>>();
 
-export function fetchSystemDoctor(): Promise<SystemDoctorReportDto> {
-  return api.get<SystemDoctorReportDto>('/api/system/doctor');
+export function fetchSystemDoctor(
+  options: { live?: boolean } = {},
+): Promise<SystemDoctorReportDto> {
+  return api.get<SystemDoctorReportDto>('/api/system/doctor', {
+    query: options.live ? { live: 'true' } : undefined,
+  });
 }
 
 export function sendAlertTest(instanceId: string): Promise<AlertTestResponseDto> {

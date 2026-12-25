@@ -160,3 +160,88 @@ test.describe('01 · Fresh Onboarding, Setup Wizard & Session Security', () => {
     diag.assertClean('01-onboarding-and-auth');
   });
 });
+
+test('Keyboard setup keeps focus and progress aligned when going back under reduced motion', async ({
+  flasharrServer,
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(flasharrServer.baseURL);
+  const password = page.locator('input[name="password"]');
+  await page.getByLabel('Username').fill(E2E_ADMIN_USERNAME);
+  await password.fill(E2E_ADMIN_PASSWORD);
+  await page.getByRole('button', { name: 'Show password' }).press('Space');
+  await expect(password).toHaveAttribute('type', 'text');
+  await page.getByRole('button', { name: 'Hide password' }).press('Space');
+  await expect(password).toHaveAttribute('type', 'password');
+  await password.press('Enter');
+  await page.getByRole('button', { name: 'Continue to Flasharr' }).press('Enter');
+  await page.getByRole('button', { name: 'Begin setup' }).press('Enter');
+  const account = page.getByRole('heading', { name: /Fshare VIP account/i });
+  await expect(account).toBeFocused();
+  const email = page.getByLabel('Email address');
+  await email.fill('bad-input');
+  const next = page.getByRole('button', { name: 'Continue' });
+  await next.press('Enter');
+  await expect(email).toBeFocused();
+  await expect(email).toHaveAccessibleDescription(/Enter a valid email/);
+  await page.getByRole('button', { name: 'Skip Fshare' }).press('Enter');
+  await expect(page.getByRole('heading', { name: /Download & library roots/i })).toBeFocused();
+  const root = page.locator('#setup-download-root');
+  await root.fill('relative');
+  await next.press('Enter');
+  await expect(root).toBeFocused();
+  await expect(root).toHaveAccessibleDescription(/absolute path/);
+  await root.fill(flasharrServer.dirs.downloads);
+  await expect(root).toHaveAttribute('aria-invalid', 'false');
+  await expect(page.locator('#setup-link-kind option')).toHaveText([
+    /Hardlink/,
+    /Move/,
+    /Copy/,
+    /Symlink/,
+  ]);
+  const step = page.getByRole('button', { name: /Step 2, Fshare VIP/i });
+  await step.press('Enter');
+  await expect(step).toHaveAttribute('aria-current', 'step');
+  await expect(account).toBeFocused();
+  await expect(page.locator('.u042-pane')).toHaveCSS('animation-name', 'none');
+  await page.keyboard.press('Tab');
+  await expect(page.getByLabel('Email address')).toBeFocused();
+
+  await page.goto(`${flasharrServer.baseURL}/setup?reconfigure=1&step=3`);
+  await expect(page.getByRole('button', { name: /Step 4, Providers/i })).toHaveAttribute(
+    'aria-current',
+    'step',
+  );
+  const review = page.getByRole('button', { name: /Step 6, Review/i });
+  await expect(review).toBeEnabled();
+  const torbox = page.getByRole('switch', { name: 'Enable TorBox' });
+  await torbox.press('Space');
+  await next.press('Enter');
+  const key = page.getByLabel('TorBox API key');
+  await expect(key).toBeFocused();
+  await expect(key).toHaveAccessibleDescription(/Enter a TorBox API key/);
+  await torbox.press('Space');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await torbox.press('Space');
+  await key.fill('test-key');
+  const result = Promise.withResolvers<void>();
+  await page.route('**/api/plugins/torbox/test', async (route) => {
+    await result.promise;
+    await route.fulfill({ json: { healthy: false, message: 'Invalid test key' } });
+  });
+  await next.press('Enter');
+  try {
+    await expect(review).toBeDisabled();
+    await expect(key).toBeDisabled();
+    await expect(torbox).toBeDisabled();
+  } finally {
+    result.resolve();
+  }
+  await expect(key).toBeFocused();
+  await expect(key).toHaveAccessibleDescription('Invalid test key');
+  await page.getByRole('button', { name: 'Skip providers' }).press('Enter');
+  await review.press('Enter');
+  await expect(page.locator('.review-stack')).toContainText('None enabled');
+  await expect(page.locator('.review-stack')).not.toContainText('Could not save configuration');
+});

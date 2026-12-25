@@ -30,6 +30,7 @@ fn group(name: &str, quality: i32, seeders: Option<u32>, cached: bool) -> Candid
             info_hash: None,
             seeders,
             cache,
+            files: Vec::new(),
         }],
         quality,
         seeders,

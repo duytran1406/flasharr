@@ -10,7 +10,7 @@ use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Instant};
 
 use flasharr_core::{
     domain::{event::Progress, CoreError},
-    ports::{ClientEvent, ClientItem, ClientItemState, ClientRef},
+    ports::{ClientEvent, ClientFileSnapshot, ClientItem, ClientItemState, ClientRef},
 };
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
@@ -59,6 +59,7 @@ pub(crate) struct Entry {
     /// Place in the queue; lower runs first among equal sizes.
     pub seq: u64,
     pub tracker: Tracker,
+    pub last_files: Vec<ClientFileSnapshot>,
 }
 
 #[derive(Debug)]
@@ -123,6 +124,7 @@ impl Inner {
                 state: EntryState::Queued,
                 seq,
                 tracker: Tracker::default(),
+                last_files: Vec::new(),
             },
         );
     }
@@ -271,7 +273,46 @@ impl Engine {
             state,
             progress,
             content_path: Some(entry.job.folder.display().to_string()),
+            files: self.file_snapshots(&entry.job),
         }
+    }
+
+    fn file_snapshots(&self, job: &Job) -> Vec<ClientFileSnapshot> {
+        if matches!(job.payload, flasharr_core::ports::JobPayload::Torrent(_)) {
+            let bt = self
+                .run
+                .bt
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
+            return bt
+                .and_then(|bt| {
+                    bt.handle(&job.payload, &job.folder.display().to_string())
+                        .map(|handle| bt.files_of(&handle))
+                })
+                .unwrap_or_default();
+        }
+        job.files
+            .iter()
+            .filter_map(|file| {
+                let name = file
+                    .path
+                    .strip_prefix(&job.folder)
+                    .ok()?
+                    .to_str()?
+                    .to_owned();
+                let ready = file.ready.load(std::sync::atomic::Ordering::Acquire);
+                let size = file.size.load(std::sync::atomic::Ordering::Relaxed);
+                Some(ClientFileSnapshot {
+                    name,
+                    index: None,
+                    total_bytes: (size > 0).then_some(size),
+                    done_bytes: file.done.load(std::sync::atomic::Ordering::Relaxed),
+                    selected: true,
+                    ready,
+                })
+            })
+            .collect()
     }
 
     pub(crate) fn reference(&self, key: &str) -> ClientRef {
@@ -299,6 +340,73 @@ mod tests {
 
     use super::*;
     use crate::{client::EngineConfig, settings::DownloadSettings};
+
+    #[tokio::test]
+    async fn file_changes_publish_when_aggregate_does_not_change() {
+        use flasharr_core::ports::DirectLink;
+        use std::sync::atomic::Ordering;
+        let root = tempfile::tempdir().unwrap();
+        let engine = Engine::new(
+            ClientId::new("engine").unwrap(),
+            EngineConfig::default(),
+            Arc::new(|_| None),
+        )
+        .unwrap();
+        let client_job = ClientJob {
+            acquisition: AcquisitionId::new("files").unwrap(),
+            payload: JobPayload::Links(
+                ["01.mkv", "02.mkv"]
+                    .into_iter()
+                    .map(|name| DirectLink {
+                        url: SensitiveUrl::new("http://localhost/unused"),
+                        file_name: name.to_owned(),
+                        size_bytes: Some(100),
+                        expires_at: None,
+                        reusable: false,
+                        checksum: None,
+                    })
+                    .collect(),
+            ),
+            folder: "files".to_owned(),
+            label: String::new(),
+            resolver: None,
+            target: None,
+        };
+        let job = Job::from_client_job(&client_job, root.path()).unwrap();
+        {
+            let mut inner = engine.lock();
+            inner.insert("files".to_owned(), job);
+            inner.jobs.get_mut("files").unwrap().state = EntryState::Running(Running {
+                started: 1,
+                cancel: CancellationToken::new(),
+                stop: None,
+                handle: None,
+            });
+        }
+        let mut events = engine.events();
+        let now = Instant::now();
+        engine.tick(now);
+        let initial = events.next().await.unwrap();
+        {
+            let inner = engine.lock();
+            inner.jobs["files"].job.files[0]
+                .ready
+                .store(true, Ordering::Release);
+        }
+        engine.tick(now);
+        let changed = tokio::time::timeout(Duration::from_secs(1), events.next())
+            .await
+            .unwrap()
+            .unwrap();
+        let (ClientEvent::Changed(initial), ClientEvent::Changed(changed)) = (initial, changed)
+        else {
+            panic!("expected changed events")
+        };
+        assert_eq!(initial.progress, changed.progress);
+        assert!(!initial.files[0].ready && changed.files[0].ready);
+        assert!(!changed.files[1].ready);
+        assert_eq!(changed.files[0].name, "01.mkv");
+    }
 
     #[test]
     fn dropping_running_state_cancels_its_token_and_children() {

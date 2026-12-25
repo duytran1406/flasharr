@@ -70,6 +70,7 @@ pub fn acquisition(
                 name: (*name).into(),
                 size_bytes: Some(*size),
                 placed_path: None,
+                tracking: None,
             })
             .collect(),
         plan: Plan::new(vec![engine]).unwrap(),

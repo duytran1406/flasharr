@@ -1,12 +1,31 @@
+<!-- Lucian UX/UI Prompt #042 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#042 -->
 <!-- Lucian UX/UI Prompt #433 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#433 -->
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import {
+    ArrowLeft,
+    ArrowRight,
+    ArrowRightLeft,
+    CircleAlert,
+    CircleCheckBig,
+    Download,
+    Film,
+    FolderOpen,
+    Folders,
+    Gauge,
+    Globe,
+    Puzzle,
+    Rocket,
+    ShieldCheck,
+    Tv,
+    User,
+  } from 'lucide-svelte';
+  import { onMount, tick } from 'svelte';
   import { page } from '$app/stores';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
-  import { Badge, Button } from '@media-set/core-ui';
+  import { Badge, Button, Switch } from '@media-set/core-ui';
   import { ui } from '$lib/stores/ui.svelte';
-  import { setupStore, type LibraryLinkKind } from '$lib/stores/setup.svelte';
+  import { SetupStore, type LibraryLinkKind } from '$lib/stores/setup.svelte';
   import { downloadStore } from '$lib/stores/downloads.svelte';
   import { systemStore } from '$lib/stores/system';
   import { accountStore } from '$lib/stores/account.svelte';
@@ -16,7 +35,38 @@
   } from '$lib/components/setup/SetupProgressTracker.svelte';
   import MigrationTab from '$lib/components/settings/tabs/MigrationTab.svelte';
 
-  let pressingSwitch = $state<'torbox' | 'tmdb' | 'tvdb' | null>(null);
+  // Unsaved credentials and verification results belong to this visit only.
+  const setupStore = new SetupStore();
+  const providers = [
+    {
+      id: 'torbox',
+      name: 'TorBox',
+      heading: 'TorBox debrid',
+      description: 'Cached torrent debrid fallback and high-speed HTTP link resolution.',
+      label: 'TorBox API key',
+      placeholder: 'Enter TorBox API key',
+      test: () => setupStore.testTorbox(),
+    },
+    {
+      id: 'tmdb',
+      name: 'TMDB',
+      heading: 'TMDB metadata',
+      description: 'Movie & TV trending discovery, posters, and release calendars.',
+      label: 'TMDB v3 API key (optional if TMDB_API_KEY is set)',
+      placeholder: 'Leave empty to use TMDB_API_KEY',
+      test: () => setupStore.testTmdb(),
+    },
+    {
+      id: 'tvdb',
+      name: 'TheTVDB',
+      heading: 'TheTVDB metadata',
+      description: 'Series & anime episode numbering and season metadata.',
+      label: 'TVDB v4 API key (optional if TVDB_API_KEY is set)',
+      placeholder: 'Leave empty to use TVDB_API_KEY',
+      test: () => setupStore.testTvdb(),
+    },
+  ] as const;
+  type Provider = (typeof providers)[number];
   let currentStep = $derived(setupStore.currentStep);
   let isLoading = $derived(setupStore.isLoading);
   let isReconfigure = $derived(
@@ -29,28 +79,34 @@
   let passwordError = $state('');
   let validationError = $state('');
   let storageErrors = $state<Record<string, string>>({});
+  let providerError = $state<Provider['id'] | null>(null);
   let integrationError = $state('');
+  let saveError = $state('');
 
   let direction = $state(1);
-  let lastStep = 0;
+  let lastStep = -1;
+  let setupPanel: HTMLElement;
   $effect(() => {
-    if (currentStep !== lastStep) {
+    if (ready && !ui.showIntro && currentStep !== lastStep) {
       direction = currentStep > lastStep ? 1 : -1;
       lastStep = currentStep;
+      saveError = '';
+      setupPanel.scrollTop = 0;
+      setupPanel.querySelector('h1')?.focus({ preventScroll: true });
     }
   });
 
   const steps: SetupStep[] = [
-    { id: 0, title: 'Welcome', label: 'INIT' },
-    { id: 1, title: 'Fshare VIP', label: 'AUTH' },
-    { id: 2, title: 'Storage', label: 'PATHS' },
-    { id: 3, title: 'Providers', label: 'EXTEND' },
-    { id: 4, title: 'Import & Scan', label: 'MIGRATE' },
-    { id: 5, title: 'Review', label: 'DEPLOY' },
+    { id: 0, title: 'Welcome' },
+    { id: 1, title: 'Fshare VIP' },
+    { id: 2, title: 'Storage' },
+    { id: 3, title: 'Providers' },
+    { id: 4, title: 'Import & scan' },
+    { id: 5, title: 'Review' },
   ];
 
   const linkKindOptions: Array<{ value: LibraryLinkKind; label: string }> = [
-    { value: 'hardlink', label: 'Hardlink (instant, zero extra disk)' },
+    { value: 'hardlink', label: 'Hardlink (requires shared mount)' },
     { value: 'move', label: 'Move (relocate HTTP downloads into library)' },
     { value: 'copy', label: 'Copy (duplicate into library root)' },
     { value: 'symlink', label: 'Symlink (symbolic reference)' },
@@ -66,32 +122,14 @@
   }
 
   onMount(async () => {
-    const reconfigure =
-      $page.url.searchParams.get('reconfigure') === '1' ||
-      $page.url.searchParams.get('reconfigure') === 'true';
-    if (await setupStore.checkStatus({ reconfigure })) {
+    if (await setupStore.checkStatus({ reconfigure: isReconfigure })) {
       await goto(resolve('/'));
       return;
     }
     await setupStore.loadCurrentConfig();
     const rawStep = $page.url.searchParams.get('step');
-    if (rawStep !== null && rawStep !== '') {
-      const parsedStep = Number.parseInt(rawStep, 10);
-      if (Number.isInteger(parsedStep) && parsedStep >= 0 && parsedStep < setupStore.totalSteps) {
-        setupStore.goToStep(parsedStep);
-      }
-    } else if (!reconfigure) {
-      setupStore.goToStep(0);
-    }
-    if (reconfigure && ui.showIntro) {
-      ui.finishIntro();
-    }
+    if (rawStep && /^\d+$/.test(rawStep)) setupStore.goToStep(Number(rawStep));
     ready = true;
-    if (ui.showIntro) {
-      setTimeout(() => {
-        ui.finishIntro();
-      }, 1800);
-    }
   });
 
   function isValidEmail(email: string): boolean {
@@ -115,6 +153,11 @@
     setupStore.nextStep();
   }
 
+  async function focusInvalidField() {
+    await tick();
+    setupPanel.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }
+
   async function handleFshareNext() {
     emailError = '';
     passwordError = '';
@@ -123,15 +166,15 @@
     const email = setupStore.data.fshareEmail.trim();
     if (!email) {
       emailError = 'Enter your Fshare email address, or choose Skip Fshare.';
-      return;
+      return focusInvalidField();
     }
     if (!isValidEmail(email)) {
       emailError = 'Enter a valid email address (for example vip@example.com).';
-      return;
+      return focusInvalidField();
     }
     if (!setupStore.data.fsharePassword && !setupStore.fshareHasSavedPassword) {
       passwordError = 'Enter your Fshare password to verify credentials.';
-      return;
+      return focusInvalidField();
     }
     if (!setupStore.data.fsharePassword && setupStore.fshareHasSavedPassword) {
       setupStore.nextStep();
@@ -148,51 +191,42 @@
 
   function handleStorageNext() {
     storageErrors = setupStore.validateStorageFields();
-    if (Object.keys(storageErrors).length > 0) return;
+    if (Object.keys(storageErrors).length > 0) return focusInvalidField();
     setupStore.nextStep();
   }
 
+  function skipProviders() {
+    for (const { id } of providers) {
+      setupStore.data[`${id}Enabled`] = false;
+      setupStore.data[`${id}ApiKey`] = '';
+      setupStore[`${id}Validated`] = false;
+    }
+    providerError = null;
+    setupStore.nextStep();
+  }
+
+  async function verifyProvider(provider: Provider) {
+    providerError = null;
+    if (await provider.test()) return true;
+    providerError = provider.id;
+    integrationError =
+      setupStore.lastError || `${provider.name} verification failed. Check the API key.`;
+    await focusInvalidField();
+    return false;
+  }
+
   async function handleProvidersNext() {
-    integrationError = '';
-
-    if (setupStore.data.torboxEnabled) {
-      const hasKey = setupStore.data.torboxApiKey.trim().length > 0 || setupStore.torboxHasSavedKey;
-      if (!hasKey) {
+    for (const provider of providers) {
+      const { id } = provider;
+      if (!setupStore.data[`${id}Enabled`]) continue;
+      const key = setupStore.data[`${id}ApiKey`].trim();
+      if (id === 'torbox' && !key && !setupStore.torboxHasSavedKey) {
+        providerError = id;
         integrationError = 'Enter a TorBox API key or disable TorBox before continuing.';
-        return;
+        return focusInvalidField();
       }
-      if (setupStore.data.torboxApiKey.trim() && !setupStore.torboxValidated) {
-        if (!(await setupStore.testTorbox())) {
-          integrationError =
-            setupStore.lastError || 'TorBox verification failed. Check the API key.';
-          return;
-        }
-      }
+      if (key && !setupStore[`${id}Validated`] && !(await verifyProvider(provider))) return;
     }
-
-    if (
-      setupStore.data.tmdbEnabled &&
-      setupStore.data.tmdbApiKey.trim() &&
-      !setupStore.tmdbValidated
-    ) {
-      if (!(await setupStore.testTmdb())) {
-        integrationError = setupStore.lastError || 'TMDB verification failed. Check the API key.';
-        return;
-      }
-    }
-
-    if (
-      setupStore.data.tvdbEnabled &&
-      setupStore.data.tvdbApiKey.trim() &&
-      !setupStore.tvdbValidated
-    ) {
-      if (!(await setupStore.testTvdb())) {
-        integrationError =
-          setupStore.lastError || 'TheTVDB verification failed. Check the API key.';
-        return;
-      }
-    }
-
     setupStore.nextStep();
   }
 
@@ -201,6 +235,8 @@
       ui.finishIntro();
       activateAppStores();
       await goto(resolve('/'));
+    } else {
+      saveError = setupStore.lastError;
     }
   }
 </script>
@@ -210,62 +246,72 @@
 </svelte:head>
 
 <div class="setup-viewport" class:visible={!ui.showIntro && ready}>
-  <div class="setup-topbar" class:wide={currentStep === 4}>
+  <div class="setup-topbar">
     <SetupProgressTracker
       {steps}
       {currentStep}
       allowJumpAhead={isReconfigure}
+      disabled={isLoading}
       onStepClick={(step) => setupStore.goToStep(step)}
     />
     <Button variant="ghost" size="sm" onclick={handleSkipSetup} disabled={isLoading}>
-      {isReconfigure ? 'RETURN TO APP' : 'SKIP FOR NOW'}
+      {isReconfigure ? 'Return to app' : 'Skip for now'}
     </Button>
   </div>
 
-  <div class="setup-panel" class:wide={currentStep === 4} aria-live="polite">
-    <div class="panel-halftone" aria-hidden="true"></div>
+  <main class="setup-panel glass-panel" class:wide={currentStep === 4} bind:this={setupPanel}>
     {#key currentStep}
       <div class="u042-pane" style="--d: {direction}">
         {#if currentStep === 0}
           <div class="pane-body">
             <div class="pane-header">
               <div class="header-icon">
-                <span class="material-icons" aria-hidden="true">bolt</span>
+                <img src="/images/flasharr_logo.png" width="48" height="48" alt="" />
               </div>
               <div>
-                <h1>Configure Flasharr</h1>
+                <h1 tabindex="-1">Configure Flasharr</h1>
                 <p>
-                  Connect your Fshare VIP or TorBox accounts, set download and library roots, and
-                  enable metadata discovery.
+                  Choose where to store downloads and how to organize your library. You can change
+                  these choices in Settings.
                 </p>
               </div>
             </div>
 
-            <div class="features-grid">
-              <div class="feature-card">
-                <span class="material-icons feature-glyph" aria-hidden="true">speed</span>
-                <h2>Multi-Segment &amp; BitTorrent</h2>
-                <p>Range-accelerated HTTP transfers up to 16 segments plus native BitTorrent.</p>
-              </div>
-              <div class="feature-card">
-                <span class="material-icons feature-glyph" aria-hidden="true">folder_copy</span>
-                <h2>Automated Placement</h2>
-                <p>Hardlink, move, or copy completed movies and series into clean library roots.</p>
-              </div>
-              <div class="feature-card">
-                <span class="material-icons feature-glyph" aria-hidden="true">travel_explore</span>
-                <h2>Metadata &amp; Debrid</h2>
-                <p>Optional TorBox cached debrid and TMDB / TheTVDB discovery integration.</p>
-              </div>
-            </div>
+            <ul class="setup-outline">
+              <li>
+                <Gauge size={22} aria-hidden="true" />
+                <div>
+                  <h2>Downloads</h2>
+                  <p>
+                    Connect Fshare VIP or TorBox, or skip this step for BitTorrent and direct links.
+                  </p>
+                </div>
+              </li>
+              <li>
+                <Folders size={22} aria-hidden="true" />
+                <div>
+                  <h2>Library folders</h2>
+                  <p>
+                    Choose a placement method for movies and series: hardlink, move, copy or
+                    symlink.
+                  </p>
+                </div>
+              </li>
+              <li>
+                <Globe size={22} aria-hidden="true" />
+                <div>
+                  <h2>Metadata and imports</h2>
+                  <p>
+                    Connect TMDB or TheTVDB, scan your folders or import from Sonarr and Radarr.
+                  </p>
+                </div>
+              </li>
+            </ul>
 
             <div class="action-bar">
-              <Button variant="ghost" onclick={handleSkipSetup} disabled={isLoading}>
-                SKIP FOR NOW
-              </Button>
               <Button variant="primary" onclick={() => setupStore.nextStep()}>
-                BEGIN SETUP
-                <span class="material-icons" aria-hidden="true">arrow_forward</span>
+                Begin setup
+                <ArrowRight size={24} class="shrink-0" aria-hidden="true" />
               </Button>
             </div>
           </div>
@@ -275,29 +321,31 @@
           <div class="pane-body">
             <div class="pane-header">
               <div class="header-icon">
-                <span class="material-icons" aria-hidden="true">verified_user</span>
+                <ShieldCheck size={24} class="shrink-0" aria-hidden="true" />
               </div>
               <div>
-                <h1>Fshare VIP Account</h1>
+                <h1 tabindex="-1">Fshare VIP account</h1>
                 <p>
-                  Authenticate your Fshare.vn account for direct VIP high-speed link resolution, or
-                  skip if using TorBox / BitTorrent only.
+                  Sign in for Fshare VIP downloads. Skip this step if you only use TorBox or
+                  BitTorrent.
                 </p>
               </div>
             </div>
 
             <div class="form-stack">
               <div class="field-group">
-                <label for="setup-fshare-email">EMAIL ADDRESS</label>
+                <label for="setup-fshare-email">Email address</label>
                 <input
                   id="setup-fshare-email"
                   name="email"
                   type="email"
                   autocomplete="email"
-                  class="field-input"
+                  class="cui-field field-input"
                   class:invalid={!!emailError}
                   bind:value={setupStore.data.fshareEmail}
                   oninput={() => {
+                    emailError = '';
+                    validationError = '';
                     setupStore.fshareValidated = false;
                   }}
                   placeholder="vip.member@example.com"
@@ -313,16 +361,18 @@
               </div>
 
               <div class="field-group">
-                <label for="setup-fshare-password">PASSWORD</label>
+                <label for="setup-fshare-password">Password</label>
                 <input
                   id="setup-fshare-password"
                   name="password"
                   type="password"
                   autocomplete="current-password"
-                  class="field-input"
+                  class="cui-field field-input"
                   class:invalid={!!passwordError}
                   bind:value={setupStore.data.fsharePassword}
                   oninput={() => {
+                    passwordError = '';
+                    validationError = '';
                     setupStore.fshareValidated = false;
                   }}
                   placeholder={setupStore.fshareHasSavedPassword
@@ -341,7 +391,12 @@
 
               {#if validationError}
                 <div class="alert-banner" role="alert">
-                  <span class="material-icons" aria-hidden="true">error_outline</span>
+                  <CircleAlert
+                    size={24}
+                    color="var(--cui-danger)"
+                    class="shrink-0"
+                    aria-hidden="true"
+                  />
                   <div>
                     <strong>Fshare verification failed</strong>
                     <p>{validationError}</p>
@@ -351,16 +406,12 @@
             </div>
 
             <div class="action-bar">
-              <Button
-                variant="ghost"
-                icon="arrow_back"
-                onclick={() => setupStore.prevStep()}
-                disabled={isLoading}
-              >
-                BACK
+              <Button variant="ghost" onclick={() => setupStore.prevStep()} disabled={isLoading}
+                ><ArrowLeft size={24} class="shrink-0" aria-hidden="true" />
+                Back
               </Button>
               <Button variant="secondary" onclick={handleSkipFshareStep} disabled={isLoading}>
-                SKIP FSHARE
+                Skip Fshare
               </Button>
               <Button
                 variant="primary"
@@ -368,8 +419,8 @@
                 disabled={isLoading}
                 onclick={handleFshareNext}
               >
-                CONTINUE
-                <span class="material-icons" aria-hidden="true">arrow_forward</span>
+                Continue
+                <ArrowRight size={24} class="shrink-0" aria-hidden="true" />
               </Button>
             </div>
           </div>
@@ -379,10 +430,10 @@
           <div class="pane-body">
             <div class="pane-header">
               <div class="header-icon">
-                <span class="material-icons" aria-hidden="true">folder_open</span>
+                <FolderOpen size={24} class="shrink-0" aria-hidden="true" />
               </div>
               <div>
-                <h1>Download &amp; Library Roots</h1>
+                <h1 tabindex="-1">Download &amp; library roots</h1>
                 <p>
                   Set where active transfers write and where finished movies and series are placed.
                 </p>
@@ -391,19 +442,23 @@
 
             <div class="form-stack">
               <div class="field-group">
-                <label for="setup-download-root">DOWNLOAD ROOT (REQUIRED)</label>
+                <label for="setup-download-root">Download root (required)</label>
                 <input
                   id="setup-download-root"
                   type="text"
-                  class="field-input mono-field"
+                  class="cui-field field-input mono-field"
                   class:invalid={!!storageErrors.downloadPath}
                   bind:value={setupStore.data.downloadPath}
                   placeholder="/appData/downloads"
                   spellcheck={false}
                   aria-invalid={!!storageErrors.downloadPath}
+                  aria-describedby={storageErrors.downloadPath ? 'error-downloadPath' : undefined}
+                  oninput={() => delete storageErrors.downloadPath}
                 />
                 {#if storageErrors.downloadPath}
-                  <span class="field-error" role="alert">{storageErrors.downloadPath}</span>
+                  <span id="error-downloadPath" class="field-error" role="alert"
+                    >{storageErrors.downloadPath}</span
+                  >
                 {:else}
                   <span class="field-hint"
                     >Absolute directory for active HTTP and BitTorrent jobs.</span
@@ -413,74 +468,94 @@
 
               <div class="field-row">
                 <div class="field-group">
-                  <label for="setup-max-concurrent"> MAX CONCURRENT DOWNLOADS (1-10) </label>
+                  <label for="setup-max-concurrent"> Max concurrent downloads (1-10) </label>
                   <input
                     id="setup-max-concurrent"
                     type="number"
                     min="1"
                     max="10"
-                    class="field-input mono-field"
+                    class="cui-field field-input mono-field"
                     class:invalid={!!storageErrors.maxConcurrent}
                     bind:value={setupStore.data.maxConcurrent}
                     aria-invalid={!!storageErrors.maxConcurrent}
+                    aria-describedby={storageErrors.maxConcurrent
+                      ? 'error-maxConcurrent'
+                      : undefined}
+                    oninput={() => delete storageErrors.maxConcurrent}
                   />
                   {#if storageErrors.maxConcurrent}
-                    <span class="field-error" role="alert">{storageErrors.maxConcurrent}</span>
+                    <span id="error-maxConcurrent" class="field-error" role="alert"
+                      >{storageErrors.maxConcurrent}</span
+                    >
                   {/if}
                 </div>
 
                 <div class="field-group">
-                  <label for="setup-segments-per-file"> SEGMENTS PER FILE (1-16) </label>
+                  <label for="setup-segments-per-file"> Segments per file (1-16) </label>
                   <input
                     id="setup-segments-per-file"
                     type="number"
                     min="1"
                     max="16"
-                    class="field-input mono-field"
+                    class="cui-field field-input mono-field"
                     class:invalid={!!storageErrors.segmentsPerFile}
                     bind:value={setupStore.data.segmentsPerFile}
                     aria-invalid={!!storageErrors.segmentsPerFile}
+                    aria-describedby={storageErrors.segmentsPerFile
+                      ? 'error-segmentsPerFile'
+                      : undefined}
+                    oninput={() => delete storageErrors.segmentsPerFile}
                   />
                   {#if storageErrors.segmentsPerFile}
-                    <span class="field-error" role="alert">{storageErrors.segmentsPerFile}</span>
+                    <span id="error-segmentsPerFile" class="field-error" role="alert"
+                      >{storageErrors.segmentsPerFile}</span
+                    >
                   {/if}
                 </div>
               </div>
 
               <div class="field-row">
                 <div class="field-group">
-                  <label for="setup-movies-root">MOVIES LIBRARY ROOT (OPTIONAL)</label>
+                  <label for="setup-movies-root">Movies library root (optional)</label>
                   <input
                     id="setup-movies-root"
                     type="text"
-                    class="field-input mono-field"
+                    class="cui-field field-input mono-field"
                     class:invalid={!!storageErrors.moviesRoot}
                     bind:value={setupStore.data.moviesRoot}
                     placeholder="/media/movies"
                     spellcheck={false}
                     aria-invalid={!!storageErrors.moviesRoot}
+                    aria-describedby={storageErrors.moviesRoot ? 'error-moviesRoot' : undefined}
+                    oninput={() => delete storageErrors.moviesRoot}
                   />
                   {#if storageErrors.moviesRoot}
-                    <span class="field-error" role="alert">{storageErrors.moviesRoot}</span>
+                    <span id="error-moviesRoot" class="field-error" role="alert"
+                      >{storageErrors.moviesRoot}</span
+                    >
                   {:else}
                     <span class="field-hint">Leave empty to keep movies in the download root.</span>
                   {/if}
                 </div>
 
                 <div class="field-group">
-                  <label for="setup-series-root">SERIES LIBRARY ROOT (OPTIONAL)</label>
+                  <label for="setup-series-root">Series library root (optional)</label>
                   <input
                     id="setup-series-root"
                     type="text"
-                    class="field-input mono-field"
+                    class="cui-field field-input mono-field"
                     class:invalid={!!storageErrors.seriesRoot}
                     bind:value={setupStore.data.seriesRoot}
                     placeholder="/media/tv"
                     spellcheck={false}
                     aria-invalid={!!storageErrors.seriesRoot}
+                    aria-describedby={storageErrors.seriesRoot ? 'error-seriesRoot' : undefined}
+                    oninput={() => delete storageErrors.seriesRoot}
                   />
                   {#if storageErrors.seriesRoot}
-                    <span class="field-error" role="alert">{storageErrors.seriesRoot}</span>
+                    <span id="error-seriesRoot" class="field-error" role="alert"
+                      >{storageErrors.seriesRoot}</span
+                    >
                   {:else}
                     <span class="field-hint"
                       >Leave empty to keep episodes in the download root.</span
@@ -490,10 +565,10 @@
               </div>
 
               <div class="field-group">
-                <label for="setup-link-kind">LIBRARY PLACEMENT MODE</label>
+                <label for="setup-link-kind">Library placement mode</label>
                 <select
                   id="setup-link-kind"
-                  class="field-input"
+                  class="cui-field field-input"
                   bind:value={setupStore.data.linkKind}
                 >
                   {#each linkKindOptions as opt (opt.value)}
@@ -507,12 +582,13 @@
             </div>
 
             <div class="action-bar">
-              <Button variant="ghost" icon="arrow_back" onclick={() => setupStore.prevStep()}>
-                BACK
+              <Button variant="ghost" onclick={() => setupStore.prevStep()}
+                ><ArrowLeft size={24} class="shrink-0" aria-hidden="true" />
+                Back
               </Button>
               <Button variant="primary" onclick={handleStorageNext}>
-                CONTINUE
-                <span class="material-icons" aria-hidden="true">arrow_forward</span>
+                Continue
+                <ArrowRight size={24} class="shrink-0" aria-hidden="true" />
               </Button>
             </div>
           </div>
@@ -522,10 +598,10 @@
           <div class="pane-body">
             <div class="pane-header">
               <div class="header-icon">
-                <span class="material-icons" aria-hidden="true">extension</span>
+                <Puzzle size={24} class="shrink-0" aria-hidden="true" />
               </div>
               <div>
-                <h1>Optional Debrid &amp; Metadata Providers</h1>
+                <h1 tabindex="-1">Optional debrid &amp; metadata providers</h1>
                 <p>
                   Enable TorBox cached debrid and TMDB / TheTVDB discovery keys now, or configure
                   them later in Settings.
@@ -534,222 +610,83 @@
             </div>
 
             <div class="form-stack">
-              <div class="provider-card">
-                <div class="provider-head">
-                  <div>
-                    <h2>TorBox Debrid</h2>
-                    <p>Cached torrent debrid fallback and high-speed HTTP link resolution.</p>
-                  </div>
-                  <label
-                    class="toggle-control u433-row u433-sw-row"
-                    class:is-press={pressingSwitch === 'torbox'}
-                    onpointerdown={(e) => {
-                      if (e.button === 0) pressingSwitch = 'torbox';
-                    }}
-                    onpointerup={() => (pressingSwitch = null)}
-                    onpointerleave={() => (pressingSwitch = null)}
-                    onpointercancel={() => (pressingSwitch = null)}
-                  >
-                    <input
-                      class="u433-in"
-                      type="checkbox"
-                      role="switch"
-                      bind:checked={setupStore.data.torboxEnabled}
-                      aria-label="Enable TorBox"
-                      onkeydown={(e) => {
-                        if (e.key === ' ') pressingSwitch = 'torbox';
-                      }}
-                      onkeyup={() => (pressingSwitch = null)}
-                    />
-                    <span class="u433-sw" aria-hidden="true"></span>
-                    <span>{setupStore.data.torboxEnabled ? 'ENABLED' : 'OFF'}</span>
-                  </label>
-                </div>
-                {#if setupStore.data.torboxEnabled}
-                  <div class="provider-fields">
-                    <label for="setup-torbox-key">TORBOX API KEY</label>
-                    <div class="inline-test-row">
-                      <input
-                        id="setup-torbox-key"
-                        type="password"
-                        autocomplete="off"
-                        spellcheck={false}
-                        class="field-input mono-field"
-                        bind:value={setupStore.data.torboxApiKey}
-                        oninput={() => {
-                          setupStore.torboxValidated = false;
-                        }}
-                        placeholder={setupStore.torboxHasSavedKey
-                          ? 'Saved on server - leave blank to keep'
-                          : 'Enter TorBox API key'}
-                      />
-                      <Button
-                        variant={setupStore.torboxValidated ? 'success' : 'secondary'}
-                        size="sm"
-                        onclick={() => setupStore.testTorbox()}
-                        disabled={isLoading || !setupStore.data.torboxApiKey.trim()}
-                      >
-                        {setupStore.torboxValidated ? 'CONNECTED' : 'TEST'}
-                      </Button>
+              {#each providers as provider (provider.id)}
+                {@const id = provider.id}
+                {@const keyId = `setup-${id}-key`}
+                {@const enabled = `${id}Enabled` as const}
+                {@const apiKey = `${id}ApiKey` as const}
+                {@const validated = `${id}Validated` as const}
+                <div class="provider-card">
+                  <div class="provider-head">
+                    <div>
+                      <h2>{provider.heading}</h2>
+                      <p>{provider.description}</p>
                     </div>
-                  </div>
-                {/if}
-              </div>
-
-              <div class="provider-card">
-                <div class="provider-head">
-                  <div>
-                    <h2>TMDB Metadata</h2>
-                    <p>Movie &amp; TV trending discovery, posters, and release calendars.</p>
-                  </div>
-                  <label
-                    class="toggle-control u433-row u433-sw-row"
-                    class:is-press={pressingSwitch === 'tmdb'}
-                    onpointerdown={(e) => {
-                      if (e.button === 0) pressingSwitch = 'tmdb';
-                    }}
-                    onpointerup={() => (pressingSwitch = null)}
-                    onpointerleave={() => (pressingSwitch = null)}
-                    onpointercancel={() => (pressingSwitch = null)}
-                  >
-                    <input
-                      class="u433-in"
-                      type="checkbox"
-                      role="switch"
-                      bind:checked={setupStore.data.tmdbEnabled}
-                      aria-label="Enable TMDB"
-                      onkeydown={(e) => {
-                        if (e.key === ' ') pressingSwitch = 'tmdb';
-                      }}
-                      onkeyup={() => (pressingSwitch = null)}
-                    />
-                    <span class="u433-sw" aria-hidden="true"></span>
-                    <span>{setupStore.data.tmdbEnabled ? 'ENABLED' : 'OFF'}</span>
-                  </label>
-                </div>
-                {#if setupStore.data.tmdbEnabled}
-                  <div class="provider-fields">
-                    <label for="setup-tmdb-key"
-                      >TMDB V3 API KEY (OPTIONAL IF TMDB_API_KEY SET)</label
-                    >
-                    <div class="inline-test-row">
-                      <input
-                        id="setup-tmdb-key"
-                        type="password"
-                        autocomplete="off"
-                        spellcheck={false}
-                        class="field-input mono-field"
-                        bind:value={setupStore.data.tmdbApiKey}
-                        oninput={() => {
-                          setupStore.tmdbValidated = false;
-                        }}
-                        placeholder={setupStore.tmdbHasSavedKey
-                          ? 'Saved on server - leave blank to keep'
-                          : 'Leave empty to use TMDB_API_KEY env var'}
-                      />
-                      <Button
-                        variant={setupStore.tmdbValidated ? 'success' : 'secondary'}
+                    <div class="toggle-control">
+                      <Switch
+                        bind:checked={setupStore.data[enabled]}
+                        tone="secondary"
                         size="sm"
-                        onclick={() => setupStore.testTmdb()}
                         disabled={isLoading}
-                      >
-                        {setupStore.tmdbValidated ? 'CONNECTED' : 'TEST'}
-                      </Button>
-                    </div>
-                  </div>
-                {/if}
-              </div>
-
-              <div class="provider-card">
-                <div class="provider-head">
-                  <div>
-                    <h2>TheTVDB Metadata</h2>
-                    <p>Series &amp; anime episode numbering and season metadata.</p>
-                  </div>
-                  <label
-                    class="toggle-control u433-row u433-sw-row"
-                    class:is-press={pressingSwitch === 'tvdb'}
-                    onpointerdown={(e) => {
-                      if (e.button === 0) pressingSwitch = 'tvdb';
-                    }}
-                    onpointerup={() => (pressingSwitch = null)}
-                    onpointerleave={() => (pressingSwitch = null)}
-                    onpointercancel={() => (pressingSwitch = null)}
-                  >
-                    <input
-                      class="u433-in"
-                      type="checkbox"
-                      role="switch"
-                      bind:checked={setupStore.data.tvdbEnabled}
-                      aria-label="Enable TheTVDB"
-                      onkeydown={(e) => {
-                        if (e.key === ' ') pressingSwitch = 'tvdb';
-                      }}
-                      onkeyup={() => (pressingSwitch = null)}
-                    />
-                    <span class="u433-sw" aria-hidden="true"></span>
-                    <span>{setupStore.data.tvdbEnabled ? 'ENABLED' : 'OFF'}</span>
-                  </label>
-                </div>
-                {#if setupStore.data.tvdbEnabled}
-                  <div class="provider-fields">
-                    <label for="setup-tvdb-key"
-                      >TVDB V4 API KEY (OPTIONAL IF TVDB_API_KEY SET)</label
-                    >
-                    <div class="inline-test-row">
-                      <input
-                        id="setup-tvdb-key"
-                        type="password"
-                        autocomplete="off"
-                        spellcheck={false}
-                        class="field-input mono-field"
-                        bind:value={setupStore.data.tvdbApiKey}
-                        oninput={() => {
-                          setupStore.tvdbValidated = false;
+                        aria-label={`Enable ${provider.name}`}
+                        onchange={() => {
+                          if (providerError === id) providerError = null;
                         }}
-                        placeholder={setupStore.tvdbHasSavedKey
-                          ? 'Saved on server - leave blank to keep'
-                          : 'Leave empty to use TVDB_API_KEY env var'}
                       />
-                      <Button
-                        variant={setupStore.tvdbValidated ? 'success' : 'secondary'}
-                        size="sm"
-                        onclick={() => setupStore.testTvdb()}
-                        disabled={isLoading}
-                      >
-                        {setupStore.tvdbValidated ? 'CONNECTED' : 'TEST'}
-                      </Button>
+                      <span>{setupStore.data[enabled] ? 'On' : 'Off'}</span>
                     </div>
                   </div>
-                {/if}
-              </div>
-
-              {#if integrationError}
-                <div class="alert-banner" role="alert">
-                  <span class="material-icons" aria-hidden="true">error_outline</span>
-                  <div>
-                    <strong>Provider check failed</strong>
-                    <p>{integrationError}</p>
-                  </div>
+                  {#if setupStore.data[enabled]}
+                    <div class="provider-fields">
+                      <label for={keyId}>{provider.label}</label>
+                      <div class="inline-test-row">
+                        <input
+                          id={keyId}
+                          type="password"
+                          autocomplete="off"
+                          spellcheck={false}
+                          class="cui-field field-input mono-field"
+                          bind:value={setupStore.data[apiKey]}
+                          disabled={isLoading}
+                          aria-invalid={providerError === id}
+                          aria-describedby={providerError === id ? `${keyId}-error` : undefined}
+                          oninput={() => {
+                            if (providerError === id) providerError = null;
+                            setupStore[validated] = false;
+                          }}
+                          placeholder={setupStore[`${id}HasSavedKey`]
+                            ? 'Saved on server - leave blank to keep'
+                            : provider.placeholder}
+                        />
+                        <Button
+                          variant={setupStore[validated] ? 'primary' : 'secondary'}
+                          accent={setupStore[validated] ? 'var(--cui-success)' : undefined}
+                          size="sm"
+                          onclick={() => verifyProvider(provider)}
+                          disabled={isLoading ||
+                            (id === 'torbox' && !setupStore.data[apiKey].trim())}
+                        >
+                          {setupStore[validated] ? 'Connected' : 'Test'}
+                        </Button>
+                      </div>
+                      {#if providerError === id}
+                        <span class="field-error" id={`${keyId}-error`} role="alert"
+                          >{integrationError}</span
+                        >
+                      {/if}
+                    </div>
+                  {/if}
                 </div>
-              {/if}
+              {/each}
             </div>
 
             <div class="action-bar">
-              <Button
-                variant="ghost"
-                icon="arrow_back"
-                onclick={() => setupStore.prevStep()}
-                disabled={isLoading}
-              >
-                BACK
+              <Button variant="ghost" onclick={() => setupStore.prevStep()} disabled={isLoading}
+                ><ArrowLeft size={24} class="shrink-0" aria-hidden="true" />
+                Back
               </Button>
-              <Button
-                variant="secondary"
-                onclick={() => setupStore.nextStep()}
-                disabled={isLoading}
-              >
-                SKIP PROVIDERS
+              <Button variant="secondary" onclick={skipProviders} disabled={isLoading}>
+                Skip providers
               </Button>
               <Button
                 variant="primary"
@@ -757,8 +694,8 @@
                 disabled={isLoading}
                 onclick={handleProvidersNext}
               >
-                CONTINUE
-                <span class="material-icons" aria-hidden="true">arrow_forward</span>
+                Continue
+                <ArrowRight size={24} class="shrink-0" aria-hidden="true" />
               </Button>
             </div>
           </div>
@@ -768,10 +705,10 @@
           <div class="pane-body">
             <div class="pane-header">
               <div class="header-icon">
-                <span class="material-icons" aria-hidden="true">sync_alt</span>
+                <ArrowRightLeft size={24} class="shrink-0" aria-hidden="true" />
               </div>
               <div>
-                <h1>Import &amp; Existing Library Scan</h1>
+                <h1 tabindex="-1">Import &amp; existing library scan</h1>
                 <p>
                   Optional one-time setup: adopt existing movies &amp; series from disk or import
                   from legacy Sonarr / Radarr. Skip if starting fresh.
@@ -784,12 +721,8 @@
             </div>
 
             <div class="action-bar">
-              <Button
-                variant="ghost"
-                icon="arrow_back"
-                onclick={() => setupStore.prevStep()}
-                disabled={isLoading}
-              >
+              <Button variant="ghost" onclick={() => setupStore.prevStep()} disabled={isLoading}
+                ><ArrowLeft size={24} class="shrink-0" aria-hidden="true" />
                 Back
               </Button>
               <Button
@@ -801,7 +734,7 @@
               </Button>
               <Button variant="primary" onclick={() => setupStore.nextStep()} disabled={isLoading}>
                 Continue to Review
-                <span class="material-icons" aria-hidden="true">arrow_forward</span>
+                <ArrowRight size={24} class="shrink-0" aria-hidden="true" />
               </Button>
             </div>
           </div>
@@ -811,10 +744,10 @@
           <div class="pane-body">
             <div class="pane-header">
               <div class="header-icon">
-                <span class="material-icons" aria-hidden="true">task_alt</span>
+                <CircleCheckBig size={24} class="shrink-0" aria-hidden="true" />
               </div>
               <div>
-                <h1>Review &amp; Save Configuration</h1>
+                <h1 tabindex="-1">Review &amp; save configuration</h1>
                 <p>
                   Confirm your accounts and folder roots. Completing setup persists all selections
                   immediately.
@@ -825,15 +758,20 @@
             <div class="review-stack">
               <div class="review-card">
                 <div class="review-card-head">
-                  <h2>FSHARE VIP</h2>
+                  <h2>Fshare VIP</h2>
                   <Badge
                     variant={setupStore.data.fshareEmail.trim() ? 'vip' : 'grey'}
                     size="xs"
-                    text={setupStore.data.fshareEmail.trim() ? 'CONFIGURED' : 'SKIPPED'}
+                    text={setupStore.data.fshareEmail.trim() ? 'Configured' : 'Skipped'}
                   />
                 </div>
                 <div class="review-row">
-                  <span class="material-icons" aria-hidden="true">person</span>
+                  <User
+                    size="1.15rem"
+                    color="var(--cui-primary)"
+                    class="shrink-0"
+                    aria-hidden="true"
+                  />
                   <span class="mono-text">
                     {setupStore.data.fshareEmail.trim()
                       ? setupStore.data.fshareEmail.trim()
@@ -844,44 +782,65 @@
 
               <div class="review-card">
                 <div class="review-card-head">
-                  <h2>DOWNLOADS &amp; LIBRARY</h2>
-                  <Badge
-                    variant="primary"
-                    size="xs"
-                    text={setupStore.data.linkKind.toUpperCase()}
-                  />
+                  <h2>Downloads &amp; library</h2>
+                  <Badge variant="primary" size="xs" text={setupStore.data.linkKind} />
                 </div>
                 <div class="review-row">
-                  <span class="material-icons" aria-hidden="true">download</span>
+                  <Download
+                    size="1.15rem"
+                    color="var(--cui-primary)"
+                    class="shrink-0"
+                    aria-hidden="true"
+                  />
                   <span class="mono-text">
                     {setupStore.data.downloadPath.trim()} ({setupStore.data.maxConcurrent} concurrent,
                     {setupStore.data.segmentsPerFile} segments/file)
                   </span>
                 </div>
                 <div class="review-row">
-                  <span class="material-icons" aria-hidden="true">movie</span>
+                  <Film
+                    size="1.15rem"
+                    color="var(--cui-primary)"
+                    class="shrink-0"
+                    aria-hidden="true"
+                  />
                   <span class="mono-text">
                     Movies root: {setupStore.data.moviesRoot.trim() || 'Keep in download root'}
                   </span>
                 </div>
                 <div class="review-row">
-                  <span class="material-icons" aria-hidden="true">tv</span>
+                  <Tv
+                    size="1.15rem"
+                    color="var(--cui-primary)"
+                    class="shrink-0"
+                    aria-hidden="true"
+                  />
                   <span class="mono-text">
                     Series root: {setupStore.data.seriesRoot.trim() || 'Keep in download root'}
                   </span>
                 </div>
                 <div class="review-row">
-                  <span class="material-icons" aria-hidden="true">swap_horiz</span>
+                  <ArrowRightLeft
+                    size="1.15rem"
+                    color="var(--cui-primary)"
+                    class="shrink-0"
+                    aria-hidden="true"
+                  />
                   <span class="mono-text">Placement mode: {setupStore.data.linkKind}</span>
                 </div>
               </div>
 
               <div class="review-card">
                 <div class="review-card-head">
-                  <h2>OPTIONAL PROVIDERS</h2>
+                  <h2>Optional providers</h2>
                 </div>
                 <div class="review-row">
-                  <span class="material-icons" aria-hidden="true">extension</span>
+                  <Puzzle
+                    size="1.15rem"
+                    color="var(--cui-primary)"
+                    class="shrink-0"
+                    aria-hidden="true"
+                  />
                   <span>
                     {[
                       setupStore.data.torboxEnabled ? 'TorBox' : '',
@@ -894,41 +853,41 @@
                 </div>
               </div>
 
-              {#if setupStore.lastError}
+              {#if saveError}
                 <div class="alert-banner" role="alert">
-                  <span class="material-icons" aria-hidden="true">error_outline</span>
+                  <CircleAlert
+                    size={24}
+                    color="var(--cui-danger)"
+                    class="shrink-0"
+                    aria-hidden="true"
+                  />
                   <div>
                     <strong>Could not save configuration</strong>
-                    <p>{setupStore.lastError}</p>
+                    <p>{saveError}</p>
                   </div>
                 </div>
               {/if}
             </div>
 
             <div class="action-bar">
-              <Button
-                variant="ghost"
-                icon="arrow_back"
-                onclick={() => setupStore.prevStep()}
-                disabled={isLoading}
-              >
-                BACK
+              <Button variant="ghost" onclick={() => setupStore.prevStep()} disabled={isLoading}
+                ><ArrowLeft size={24} class="shrink-0" aria-hidden="true" />
+                Back
               </Button>
               <Button
                 variant="primary"
-                icon="rocket_launch"
                 loading={isLoading}
                 disabled={isLoading}
                 onclick={handleComplete}
-              >
-                COMPLETE SETUP
+                ><Rocket size={24} class="shrink-0" aria-hidden="true" />
+                Complete setup
               </Button>
             </div>
           </div>
         {/if}
       </div>
     {/key}
-  </div>
+  </main>
 </div>
 
 <style>
@@ -936,26 +895,28 @@
     position: fixed;
     inset: 0;
     background: radial-gradient(
-      circle at top right,
-      var(--cui-surface-3) 0%,
-      var(--cui-surface-0) 100%
+      ellipse at top,
+      color-mix(in srgb, var(--cui-primary) 10%, transparent),
+      transparent 50%
     );
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: var(--cui-space-md);
+    gap: var(--cui-space-lg);
     padding: var(--cui-space-xl);
+    visibility: hidden;
     opacity: 0;
-    transition: opacity var(--cui-duration-glacial) var(--cui-ease-standard);
+    transition: opacity var(--cui-duration-base) var(--ux-ease);
   }
 
   .setup-viewport.visible {
+    visibility: visible;
     opacity: 1;
   }
 
   .setup-topbar {
-    width: min(920px, 95vw);
+    width: min(920px, 100%);
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
@@ -964,37 +925,23 @@
 
   .setup-topbar :global(.progress-tracker) {
     flex: 1;
-    margin-bottom: var(--cui-space-sm);
   }
 
   .setup-panel {
-    background: linear-gradient(145deg, var(--cui-glass), var(--cui-glass-heavy));
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 26%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-lg);
-    width: min(920px, 95vw);
-    min-height: min(640px, 75vh);
-    max-height: 78vh;
-    overflow-y: auto;
-    box-shadow: var(--cui-shadow-glass), var(--cui-glow-primary);
-    position: relative;
-  }
-
-  .panel-halftone {
-    position: absolute;
-    inset: 0;
-    background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
-    background-size: 8px 8px;
-    opacity: 0.03;
-    pointer-events: none;
-    mask-image: linear-gradient(to left, var(--cui-surface-0) 0%, transparent 65%);
-    -webkit-mask-image: linear-gradient(to left, var(--cui-surface-0) 0%, transparent 65%);
+    width: min(920px, 100%);
+    height: min(640px, 75vh);
+    min-height: 0;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
   }
 
   .u042-pane {
     position: relative;
     z-index: var(--cui-z-base);
     min-height: 100%;
-    animation: u042-in var(--cui-duration-slow) var(--cui-ease-emphasized) both;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    animation: u042-in var(--cui-duration-slow) var(--ux-ease) backwards;
   }
 
   @keyframes u042-in {
@@ -1010,7 +957,6 @@
 
   .pane-body {
     padding: var(--cui-space-xl);
-    min-height: min(638px, 74vh);
     display: flex;
     flex-direction: column;
     gap: var(--cui-space-lg);
@@ -1021,7 +967,7 @@
     align-items: flex-start;
     gap: var(--cui-space-md);
     padding-bottom: var(--cui-space-md);
-    border-bottom: 1px solid var(--cui-glass-border);
+    border-bottom: 1px solid var(--cui-line);
   }
 
   .header-icon {
@@ -1030,9 +976,6 @@
     flex-shrink: 0;
     display: grid;
     place-items: center;
-    background: color-mix(in srgb, var(--cui-primary) 12%, transparent);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 35%, transparent);
-    border-radius: var(--cui-radius-md);
     color: var(--cui-primary);
   }
 
@@ -1050,40 +993,34 @@
     margin: 0;
   }
 
-  .features-grid {
+  .setup-outline {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    gap: var(--cui-space-lg);
+    margin: auto 0;
+    list-style: none;
+  }
+
+  .setup-outline li {
+    display: grid;
+    grid-template-columns: 52px minmax(0, 1fr);
     gap: var(--cui-space-md);
-    flex: 1;
-    align-content: center;
   }
 
-  .feature-card {
-    background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-md);
-    padding: var(--cui-space-lg);
-    display: flex;
-    flex-direction: column;
-    gap: var(--cui-space-xs);
-  }
-
-  .feature-glyph {
-    font-size: 1.75rem;
+  .setup-outline :global(svg) {
+    justify-self: center;
     color: var(--cui-primary);
   }
 
-  .feature-card h2 {
-    font-size: var(--cui-text-base);
-    color: var(--cui-text-primary);
-    margin: 0;
+  .setup-outline h2 {
+    font-size: var(--cui-text-lg);
+    line-height: 1.25;
+    margin: 0 0 var(--cui-space-xxs);
   }
 
-  .feature-card p {
+  .setup-outline p {
     font-size: var(--cui-text-sm);
     color: var(--cui-text-secondary);
     line-height: 1.5;
-    margin: 0;
   }
 
   .form-stack,
@@ -1096,7 +1033,7 @@
 
   .field-row {
     display: grid;
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--cui-space-md);
   }
 
@@ -1108,37 +1045,18 @@
 
   .field-group label,
   .provider-fields label {
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 700;
+    font-size: var(--cui-text-sm);
+    font-weight: 600;
     color: var(--cui-text-secondary);
-    letter-spacing: 0.08em;
   }
 
   .field-input {
-    width: 100%;
-    min-height: var(--cui-touch-min);
-    padding: var(--cui-space-xs) var(--cui-space-sm);
-    background: var(--cui-input-bg);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-sm);
-    color: var(--cui-text-primary);
     font-family: var(--cui-font-body);
-    font-size: var(--cui-text-sm);
-    transition:
-      border-color var(--cui-duration-fast) var(--cui-ease-standard),
-      box-shadow var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
   .field-input.mono-field {
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-  }
-
-  .field-input:focus-visible {
-    outline: 2px solid var(--cui-primary);
-    outline-offset: 1px;
-    border-color: var(--cui-primary);
   }
 
   .field-input.invalid {
@@ -1157,13 +1075,16 @@
 
   .provider-card,
   .review-card {
-    background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-md);
-    padding: var(--cui-space-md);
+    padding-block: var(--cui-space-xs);
     display: flex;
     flex-direction: column;
     gap: var(--cui-space-sm);
+  }
+
+  .provider-card + .provider-card,
+  .review-card + .review-card {
+    padding-top: var(--cui-space-lg);
+    border-top: 1px solid var(--cui-line);
   }
 
   .provider-head {
@@ -1175,10 +1096,9 @@
 
   .provider-head h2,
   .review-card h2 {
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-sm);
+    font-family: var(--cui-font-heading);
+    font-size: var(--cui-text-lg);
     color: var(--cui-text-primary);
-    letter-spacing: 0.06em;
     margin: 0;
   }
 
@@ -1190,13 +1110,12 @@
 
   .toggle-control {
     position: relative;
-    min-height: var(--cui-touch-min);
+    min-height: var(--cui-control-height);
     display: inline-flex;
     align-items: center;
     gap: var(--cui-space-xs);
-    padding: 0 var(--cui-space-sm);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-1);
+    flex: none;
+    width: 6rem;
     color: var(--cui-text-secondary);
     font-family: var(--cui-font-mono);
     font-size: var(--cui-text-xs);
@@ -1205,71 +1124,9 @@
     user-select: none;
   }
 
-  .u433-in {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: 0;
-    opacity: 0;
-    pointer-events: none;
-  }
-
-  .u433-sw {
-    position: relative;
-    flex: none;
-    width: 44px;
-    height: 24px;
-    border-radius: var(--cui-radius-full);
-    background: var(--cui-surface-3);
-    box-shadow: inset 0 0 0 1px var(--cui-glass-border);
-    transition:
-      background-color 0.3s var(--cui-ease-standard),
-      box-shadow 0.3s var(--cui-ease-standard);
-  }
-
-  .u433-sw::after {
-    content: '';
-    position: absolute;
-    left: 3px;
-    top: 3px;
-    width: 18px;
-    height: 18px;
-    border-radius: var(--cui-radius-full);
-    background: var(--cui-text-primary);
-    transition:
-      transform 0.55s cubic-bezier(0.3, 1.5, 0.5, 1),
-      width 0.3s cubic-bezier(0.3, 1.5, 0.5, 1),
-      background-color 0.25s var(--cui-ease-standard);
-  }
-
-  .u433-in:checked + .u433-sw {
-    background: color-mix(in srgb, var(--cui-secondary) 28%, var(--cui-surface-0));
-    box-shadow: inset 0 0 0 1px var(--cui-secondary);
-  }
-
-  .u433-in:checked + .u433-sw::after {
-    transform: translateX(20px);
-    background: var(--cui-secondary);
-  }
-
-  .u433-row.is-press .u433-sw::after {
-    width: 24px;
-  }
-
-  .u433-row.is-press .u433-in:checked + .u433-sw::after {
-    transform: translateX(14px);
-  }
-
-  .u433-in:focus-visible + .u433-sw {
-    outline: 2px solid var(--cui-primary);
-    outline-offset: 2px;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .u433-sw,
-    .u433-sw::after {
-      transition: none;
-    }
+  .toggle-control:has(:disabled) {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
 
   .provider-fields {
@@ -1277,7 +1134,12 @@
     flex-direction: column;
     gap: var(--cui-space-xs);
     padding-top: var(--cui-space-xs);
-    border-top: 1px solid var(--cui-glass-border);
+    border-top: 1px solid var(--cui-line);
+  }
+
+  .inline-test-row input,
+  .field-group {
+    min-width: 0;
   }
 
   .inline-test-row {
@@ -1297,6 +1159,7 @@
     font-family: var(--cui-font-mono);
     font-size: var(--cui-text-xs);
     font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
   }
 
   .review-row {
@@ -1305,11 +1168,6 @@
     gap: var(--cui-space-sm);
     color: var(--cui-text-secondary);
     font-size: var(--cui-text-sm);
-  }
-
-  .review-row .material-icons {
-    font-size: 1.15rem;
-    color: var(--cui-primary);
   }
 
   .alert-banner {
@@ -1321,10 +1179,6 @@
     border: 1px solid color-mix(in srgb, var(--cui-danger) 40%, transparent);
     border-radius: var(--cui-radius-sm);
     color: var(--cui-text-primary);
-  }
-
-  .alert-banner .material-icons {
-    color: var(--cui-danger);
   }
 
   .alert-banner strong {
@@ -1340,9 +1194,8 @@
     color: var(--cui-text-secondary);
   }
 
-  .setup-topbar.wide,
   .setup-panel.wide {
-    width: min(1180px, 95vw);
+    width: min(1180px, 100%);
   }
 
   .migration-step-host {
@@ -1357,8 +1210,28 @@
     justify-content: flex-end;
     gap: var(--cui-space-sm);
     padding-top: var(--cui-space-md);
-    border-top: 1px solid var(--cui-glass-border);
+    border-top: 1px solid var(--cui-line);
     margin-top: auto;
+  }
+
+  @media (min-width: 769px) and (max-height: 820px) {
+    .setup-viewport {
+      gap: var(--cui-space-md);
+      padding-block: var(--cui-space-md);
+    }
+
+    .setup-panel {
+      height: min(640px, 100%);
+    }
+
+    .pane-body {
+      padding-block: var(--cui-space-lg);
+      gap: var(--cui-space-md);
+    }
+
+    .form-stack {
+      gap: var(--cui-space-sm);
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -1377,24 +1250,12 @@
       align-items: stretch;
     }
 
-    .setup-panel {
-      width: 100%;
-      min-height: 0;
-      max-height: 82vh;
-    }
-
     .pane-body {
       padding: var(--cui-space-md);
     }
 
-    .features-grid,
     .field-row {
       grid-template-columns: 1fr;
-    }
-
-    .setup-topbar.wide,
-    .setup-panel.wide {
-      width: 100%;
     }
 
     .action-bar {

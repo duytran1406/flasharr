@@ -1,6 +1,7 @@
+<!-- Lucian UX/UI Prompts #019, #027 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/ -->
 <script lang="ts">
+  import { authStore } from '$lib/stores/auth.svelte';
   import {
-    ArrowUpFromLine,
     BadgeCheck,
     CircleAlert,
     CircleCheck,
@@ -19,32 +20,36 @@
   import '../operations.css';
   /**
    * Library Ops · Wanted: Missing & Cutoff Unmet (`/arr/wanted`).
-   * Authentic Sonarr v4 / Radarr v5 Wanted layout:
-   *   - Left Operations Cluster: Refresh, Search All Missing / Upgrades, Profiles shortcut
-   *   - Right Filter & Options Cluster: Missing vs Cutoff Unmet, Media Type, Group Series, Search
-   *   - Clean scannable table + `<Modal>` detail inspector for any item or series group
+   * Compact single-row toolbar:
+   *   - Mode tabs (Missing / Cutoff Unmet), media-type filter pills, optional Group toggle
+   *   - Icon buttons for Refresh & Auto-Grab, plus Lucian #027 expanding search icon button
    */
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { resolve } from '$app/paths';
   import { Badge, Button, ErrorState, Modal } from '@media-set/core-ui';
   import { api } from '$lib/api/client';
   import type { LibraryItemDto } from '$lib/api/generated/LibraryItemDto';
   import type { LibraryListDto } from '$lib/api/generated/LibraryListDto';
-  import LibraryOpsNav from '$lib/components/arr/LibraryOpsNav.svelte';
   import WantedRow from '$lib/components/arr/WantedRow.svelte';
   import {
     buildWantedDisplayRows,
+    computeTableSlots,
     enrichWantedItems,
     filterEnrichedWantedItems,
+    OPS_PAGE_SIZE_DEFAULT,
+    OPS_PAGE_SIZE_OPTIONS,
+    paginateWantedRows,
     type EnrichedWantedItem,
     type WantedDisplayRow,
     type WantedSeriesGroupRow,
   } from '$lib/components/arr/wantedHelpers';
+  import LucianPagination from '$lib/components/ui/LucianPagination.svelte';
   import admin, {
     matchesLibraryScope,
     type LibraryScopeFilter,
   } from '$lib/stores/arr-admin.svelte';
+  import TabIndicator from '$lib/components/ui/TabIndicator.svelte';
   import { pageHeader } from '$lib/stores/pageHeader.svelte';
   import { ui } from '$lib/stores/ui.svelte';
 
@@ -56,9 +61,68 @@
   let groupSeries = $state(true);
   let expandedGroups = new SvelteSet<string>();
   let inspectedRow = $state<WantedDisplayRow | null>(null);
+  let currentPage = $state(1);
+  let pageSize = $state<number>(OPS_PAGE_SIZE_DEFAULT);
+  let tableShellEl = $state<HTMLDivElement | null>(null);
 
   let libraryMovies = $state<LibraryItemDto[]>([]);
   let librarySeries = $state<LibraryItemDto[]>([]);
+
+  let searchOpen = $state(false);
+  let toolbarRootEl = $state<HTMLDivElement | null>(null);
+  let searchTriggerEl = $state<HTMLButtonElement | null>(null);
+  let searchInputEl = $state<HTMLInputElement | null>(null);
+  let focusTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function openSearch() {
+    searchOpen = true;
+    if (focusTimer) clearTimeout(focusTimer);
+    const reduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    focusTimer = setTimeout(
+      () => {
+        focusTimer = null;
+        searchInputEl?.focus({ preventScroll: true });
+      },
+      reduced ? 0 : 180,
+    );
+  }
+
+  function closeSearch(refocusTrigger: boolean, clearQuery = false) {
+    if (clearQuery) query = '';
+    if (!searchOpen) return;
+    searchOpen = false;
+    if (focusTimer) {
+      clearTimeout(focusTimer);
+      focusTimer = null;
+    }
+    if (refocusTrigger) {
+      searchTriggerEl?.focus({ preventScroll: true });
+    }
+  }
+
+  function handleSearchKeydown(event: KeyboardEvent) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      if (query.trim()) {
+        query = '';
+      } else {
+        closeSearch(true);
+      }
+    }
+  }
+
+  function handleWindowClick(event: MouseEvent) {
+    if (!searchOpen || !toolbarRootEl) return;
+    if (!toolbarRootEl.contains(event.target as Node | null)) {
+      closeSearch(false);
+    }
+  }
+
+  onDestroy(() => {
+    if (focusTimer) clearTimeout(focusTimer);
+  });
 
   const rawActiveItems = $derived(tab === 'missing' ? admin.wantedMissing : admin.wantedCutoff);
   const activeEnriched = $derived(enrichWantedItems(rawActiveItems, libraryMovies, librarySeries));
@@ -71,6 +135,28 @@
   );
   const filteredItems = $derived(filterEnrichedWantedItems(activeEnriched, scope, query));
   const displayRows = $derived(buildWantedDisplayRows(filteredItems, groupSeries));
+  const paged = $derived(paginateWantedRows(displayRows, currentPage, pageSize));
+  const tableSlots = $derived(computeTableSlots(pageSize, paged.totalItems, paged.totalPages));
+
+  let prevFilterSig = '';
+  $effect(() => {
+    const sig = `${tab}|${scope}|${query}|${groupSeries}|${pageSize}`;
+    if (prevFilterSig && sig !== prevFilterSig) {
+      currentPage = 1;
+    }
+    prevFilterSig = sig;
+  });
+
+  function handlePageChange(nextPage: number): void {
+    currentPage = nextPage;
+    if (tableShellEl && typeof window !== 'undefined') {
+      const top = tableShellEl.getBoundingClientRect().top;
+      if (top < 0) {
+        const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        tableShellEl.scrollIntoView({ block: 'start', behavior: reduced ? 'auto' : 'smooth' });
+      }
+    }
+  }
 
   async function loadLibraryCatalog(): Promise<void> {
     const [moviesRes, seriesRes] = await Promise.allSettled([
@@ -92,7 +178,7 @@
     pageHeader.set({
       kind: 'title',
       icon: 'playlist_add_check',
-      title: 'Wanted · Missing & Cutoff Unmet',
+      title: 'Wanted',
       accent: 'var(--cui-primary)',
     });
     loadAll();
@@ -110,12 +196,6 @@
   function toggleGroup(groupKey: string): void {
     if (expandedGroups.has(groupKey)) expandedGroups.delete(groupKey);
     else expandedGroups.add(groupKey);
-  }
-
-  function handleTabKeydown(event: KeyboardEvent): void {
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-    event.preventDefault();
-    selectTab(tab === 'missing' ? 'cutoff' : 'missing');
   }
 
   function openItemSearch(item: EnrichedWantedItem): void {
@@ -174,146 +254,176 @@
   <title>Library Ops · Wanted &amp; Quality Upgrades - Flasharr</title>
 </svelte:head>
 
-<section class="ops-page" aria-label="Library Operations: Wanted Missing and Cutoff Unmet">
-  <LibraryOpsNav active="wanted" />
+<svelte:window onclick={handleWindowClick} />
 
-  <!-- Authentic Sonarr/Radarr Operational Toolbar: Left Operations | Right Filters -->
-  <div class="arr-toolbar bento-card" role="toolbar" aria-label="Wanted operations and filters">
-    <div class="ops-cluster" role="group" aria-label="Batch operations">
-      <Button variant="secondary" size="sm" loading={admin.loading} onclick={loadAll}
-        ><RefreshCw size={16} aria-hidden="true" />
-        Refresh
-      </Button>
+<section
+  class="ops-page glass-panel"
+  aria-label="Library Operations: Wanted Missing and Cutoff Unmet"
+>
+  <!-- Compact single-row toolbar: Tabs, Filters, Icon Actions & Lucian #027 Search -->
+  <div
+    class="arr-toolbar wanted-toolbar ux u027"
+    class:is-open={searchOpen}
+    class:has-query={query.trim().length > 0}
+    role="toolbar"
+    aria-label="Wanted operations and filters"
+    bind:this={toolbarRootEl}
+  >
+    <div class="u027-bar wanted-bar">
+      <div class="u027-nav wanted-nav" inert={searchOpen ? true : undefined}>
+        <div class="cui-tabs wanted-mode-tabs" role="tablist" aria-label="Wanted mode">
+          <button
+            type="button"
+            role="tab"
+            id="wanted-tab-missing"
+            aria-controls="wanted-queue-panel"
+            aria-selected={tab === 'missing'}
+            tabindex={tab === 'missing' ? 0 : -1}
+            class="wanted-tab"
+            onclick={() => selectTab('missing')}
+          >
+            <span>Missing</span>
+            <span class="pill-count">{admin.wantedMissing.length}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="wanted-tab-cutoff"
+            aria-controls="wanted-queue-panel"
+            aria-selected={tab === 'cutoff'}
+            tabindex={tab === 'cutoff' ? 0 : -1}
+            class="wanted-tab"
+            onclick={() => selectTab('cutoff')}
+          >
+            <span>Cutoff Unmet</span>
+            <span class="pill-count">{admin.wantedCutoff.length}</span>
+          </button>
+          <TabIndicator active={tab} />
+        </div>
 
-      {#if tab === 'missing'}
-        <Button
-          variant="primary"
-          size="sm"
-          loading={admin.wantedSearching === 'missing'}
-          disabled={admin.wantedSearching !== null || admin.wantedMissing.length === 0}
-          onclick={() => admin.searchWanted(false)}
-          ><Search size={16} aria-hidden="true" />
-          Search All Missing ({admin.wantedMissing.length})
-        </Button>
-      {:else}
-        <Button
-          variant="primary"
-          size="sm"
-          loading={admin.wantedSearching === 'cutoff'}
-          disabled={admin.wantedSearching !== null || admin.wantedCutoff.length === 0}
-          onclick={() => admin.searchWanted(true)}
-          ><ArrowUpFromLine size={16} aria-hidden="true" />
-          Search All Cutoff Unmet ({admin.wantedCutoff.length})
-        </Button>
-      {/if}
+        <div class="pill-group u019" role="group" aria-label="Filter media type">
+          <button
+            type="button"
+            class="pill-btn"
+            class:active={scope === 'all'}
+            aria-pressed={scope === 'all'}
+            onclick={() => (scope = 'all')}
+          >
+            <i aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.4l3 3 6-6.4" /></svg></i>
+            <span>All</span>
+            <span class="pill-count">{activeEnriched.length}</span>
+          </button>
+          <button
+            type="button"
+            class="pill-btn"
+            class:active={scope === 'movies'}
+            aria-pressed={scope === 'movies'}
+            onclick={() => (scope = 'movies')}
+          >
+            <i aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.4l3 3 6-6.4" /></svg></i>
+            <span>Movies</span>
+            <span class="pill-count">{movieCount}</span>
+          </button>
+          <button
+            type="button"
+            class="pill-btn"
+            class:active={scope === 'series'}
+            aria-pressed={scope === 'series'}
+            onclick={() => (scope = 'series')}
+          >
+            <i aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.4l3 3 6-6.4" /></svg></i>
+            <span>Series</span>
+            <span class="pill-count">{episodeCount}</span>
+          </button>
+        </div>
 
-      <Button
-        variant={admin.autoGrabEnabled ? 'primary' : 'secondary'}
-        size="sm"
-        loading={admin.autoGrabBusy}
-        onclick={() => admin.setAutoGrabEnabled(!admin.autoGrabEnabled)}
-        >{#if admin.autoGrabEnabled}<Zap size={16} aria-hidden="true" />{:else}<CirclePause
-            size={16}
-            aria-hidden="true"
-          />{/if}
-        Auto-Grab: {admin.autoGrabEnabled ? 'On' : 'Off'}
-      </Button>
+        {#if episodeCount > 0 && scope !== 'movies'}
+          <button
+            type="button"
+            class="toggle-chip"
+            class:active={groupSeries}
+            aria-pressed={groupSeries}
+            onclick={() => (groupSeries = !groupSeries)}
+          >
+            <Network size={16} aria-hidden="true" />
+            <span>Group</span>
+          </button>
+        {/if}
 
-      <Button href={resolve('/arr/settings')} variant="ghost" size="sm"
-        ><SlidersHorizontal size={16} aria-hidden="true" />
-        Profiles
-      </Button>
-    </div>
+        <div class="wanted-icon-actions" role="group" aria-label="Queue actions">
+          <button
+            type="button"
+            class="wanted-icon-btn"
+            aria-label="Refresh wanted queue"
+            title="Refresh wanted queue"
+            disabled={admin.loading}
+            onclick={loadAll}
+          >
+            <RefreshCw size={16} class={admin.loading ? 'is-spin' : ''} aria-hidden="true" />
+          </button>
 
-    <div class="filter-cluster" role="group" aria-label="Filter options">
-      <div class="pill-group" role="tablist" aria-label="Wanted mode">
-        <button
-          type="button"
-          role="tab"
-          id="wanted-tab-missing"
-          aria-controls="wanted-queue-panel"
-          aria-selected={tab === 'missing'}
-          tabindex={tab === 'missing' ? 0 : -1}
-          class="pill-btn"
-          class:active={tab === 'missing'}
-          onclick={() => selectTab('missing')}
-          onkeydown={handleTabKeydown}
-        >
-          <span>Missing</span>
-          <span class="pill-count">{admin.wantedMissing.length}</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          id="wanted-tab-cutoff"
-          aria-controls="wanted-queue-panel"
-          aria-selected={tab === 'cutoff'}
-          tabindex={tab === 'cutoff' ? 0 : -1}
-          class="pill-btn"
-          class:active={tab === 'cutoff'}
-          onclick={() => selectTab('cutoff')}
-          onkeydown={handleTabKeydown}
-        >
-          <span>Cutoff Unmet</span>
-          <span class="pill-count">{admin.wantedCutoff.length}</span>
-        </button>
+          {#if !authStore.isViewer}
+            <button
+              type="button"
+              class="wanted-icon-btn"
+              class:is-active={admin.autoGrabEnabled}
+              aria-pressed={admin.autoGrabEnabled}
+              aria-label={admin.autoGrabEnabled
+                ? 'Auto-Grab: On (click to turn off)'
+                : 'Auto-Grab: Off (click to turn on)'}
+              title={admin.autoGrabEnabled ? 'Auto-Grab: On' : 'Auto-Grab: Off'}
+              disabled={admin.autoGrabBusy}
+              onclick={() => admin.setAutoGrabEnabled(!admin.autoGrabEnabled)}
+            >
+              {#if admin.autoGrabEnabled}
+                <Zap size={16} aria-hidden="true" />
+              {:else}
+                <CirclePause size={16} aria-hidden="true" />
+              {/if}
+            </button>
+          {/if}
+        </div>
       </div>
 
-      <div class="pill-group" role="group" aria-label="Filter media type">
+      <div class="u027-field">
         <button
+          bind:this={searchTriggerEl}
+          class="u027-go"
           type="button"
-          class="pill-btn"
-          class:active={scope === 'all'}
-          aria-pressed={scope === 'all'}
-          onclick={() => (scope = 'all')}
+          aria-label={query.trim()
+            ? `Filter wanted titles (active: ${query.trim()})`
+            : 'Filter wanted titles'}
+          title={query.trim() ? `Active filter: ${query.trim()}` : 'Filter wanted titles'}
+          aria-expanded={searchOpen}
+          onclick={() => (searchOpen ? searchInputEl?.focus() : openSearch())}
         >
-          <span>All</span>
-          <span class="pill-count">{activeEnriched.length}</span>
+          <Search size={16} aria-hidden="true" />
+          {#if query.trim() && !searchOpen}
+            <span class="u027-dot" aria-hidden="true"></span>
+          {/if}
         </button>
-        <button
-          type="button"
-          class="pill-btn"
-          class:active={scope === 'movies'}
-          aria-pressed={scope === 'movies'}
-          onclick={() => (scope = 'movies')}
-        >
-          <span>Movies</span>
-          <span class="pill-count">{movieCount}</span>
-        </button>
-        <button
-          type="button"
-          class="pill-btn"
-          class:active={scope === 'series'}
-          aria-pressed={scope === 'series'}
-          onclick={() => (scope = 'series')}
-        >
-          <span>Series</span>
-          <span class="pill-count">{episodeCount}</span>
-        </button>
-      </div>
-
-      {#if episodeCount > 0 && scope !== 'movies'}
-        <button
-          type="button"
-          class="toggle-chip"
-          class:active={groupSeries}
-          aria-pressed={groupSeries}
-          onclick={() => (groupSeries = !groupSeries)}
-        >
-          <Network size={16} aria-hidden="true" />
-          <span>Group</span>
-        </button>
-      {/if}
-
-      <label class="search-field">
-        <Search size={18} aria-hidden="true" />
         <input
-          type="search"
+          bind:this={searchInputEl}
           bind:value={query}
+          class="u027-in"
+          type="search"
           placeholder="Filter title, S01E02, profile…"
           aria-label="Filter wanted titles"
+          tabindex={searchOpen ? 0 : -1}
+          autocomplete="off"
+          onkeydown={handleSearchKeydown}
         />
-      </label>
+        <button
+          class="u027-x"
+          type="button"
+          aria-label={query.trim() ? 'Clear filter and close search' : 'Close search'}
+          title={query.trim() ? 'Clear filter' : 'Close'}
+          tabindex={searchOpen ? 0 : -1}
+          onclick={() => closeSearch(true, true)}
+        >
+          <X size={16} aria-hidden="true" />
+        </button>
+      </div>
     </div>
   </div>
 
@@ -346,7 +456,7 @@
     {/if}
 
     {#if admin.loading && rawActiveItems.length === 0}
-      <div class="table-shell bento-card" aria-busy="true" aria-live="polite">
+      <div class="table-shell" aria-busy="true" aria-live="polite">
         <div class="skeleton-list">
           {#each [0, 1, 2, 3, 4] as idx (idx)}
             <div class="skeleton-row">
@@ -360,7 +470,7 @@
         </div>
       </div>
     {:else if !admin.error && displayRows.length === 0}
-      <div class="empty-panel bento-card">
+      <div class="empty-panel">
         <span class="empty-icon"
           >{#if tab === 'missing'}<CircleCheck size={26} aria-hidden="true" />{:else}<BadgeCheck
               size={26}
@@ -411,7 +521,11 @@
         {/if}
       </div>
     {:else if displayRows.length > 0}
-      <div class="table-shell bento-card">
+      <div
+        class="table-shell"
+        bind:this={tableShellEl}
+        style={`--cui-table-slots: ${tableSlots};`}
+      >
         <table>
           <thead>
             <tr>
@@ -423,7 +537,7 @@
             </tr>
           </thead>
           <tbody>
-            {#each displayRows as row (row.kind === 'series-group' ? row.groupKey : row.rowKey)}
+            {#each paged.items as row (row.kind === 'series-group' ? row.groupKey : row.rowKey)}
               <WantedRow
                 {row}
                 expanded={row.kind === 'series-group' && expandedGroups.has(row.groupKey)}
@@ -435,6 +549,36 @@
             {/each}
           </tbody>
         </table>
+      </div>
+      <div class="ops-pagination-footer">
+        <div class="ops-page-meta">
+          <span class="ops-page-range">
+            Showing {paged.start}–{paged.end} of {paged.totalItems}
+            {groupSeries ? 'entries' : 'items'}
+          </span>
+          <label class="ops-page-size">
+            <span class="sr-only">Rows per page</span>
+            <select
+              class="cui-field ops-page-size-select"
+              aria-label="Rows per page"
+              value={String(pageSize)}
+              onchange={(e) => {
+                pageSize =
+                  Number((e.currentTarget as HTMLSelectElement).value) || OPS_PAGE_SIZE_DEFAULT;
+              }}
+            >
+              {#each OPS_PAGE_SIZE_OPTIONS as opt (opt)}
+                <option value={String(opt)}>{opt} / page</option>
+              {/each}
+            </select>
+          </label>
+        </div>
+        <LucianPagination
+          currentPage={paged.currentPage}
+          totalPages={paged.totalPages}
+          onPage={handlePageChange}
+          ariaLabel="Wanted table pagination"
+        />
       </div>
     {/if}
   </div>
@@ -449,14 +593,14 @@
   ariaLabel="Wanted Item Details"
 >
   {#snippet header()}
-    <div class="modal-head-wrap">
+    <div class="ops-modal-head">
       <div>
-        <h3>
+        <h3 class="modal-title">
           {inspectedRow?.kind === 'series-group'
             ? inspectedRow.seriesTitle
             : (inspectedRow?.item.displayTitle ?? 'Wanted Item')}
         </h3>
-        <p class="modal-sub">
+        <p class="ops-modal-sub">
           {tab === 'missing'
             ? 'Monitored and waiting for an initial verified file on disk.'
             : 'Playable file on disk; hunting for a higher-scored Cutoff upgrade.'}
@@ -475,18 +619,18 @@
 
   {#if inspectedRow}
     {#if inspectedRow.kind === 'series-group'}
-      <div class="inspect-stack">
+      <div class="ops-inspector inspect-stack">
         <div class="inspect-kv-grid">
           <div class="kv-box">
-            <small>QUALITY PROFILE</small>
+            <small>Quality profile</small>
             <b>{inspectedRow.qualityProfile ?? 'Default Profile'}</b>
           </div>
           <div class="kv-box">
-            <small>SEASONS</small>
+            <small>Seasons</small>
             <b>{inspectedRow.seasonsSummary}</b>
           </div>
           <div class="kv-box">
-            <small>WANTED EPISODES</small>
+            <small>Wanted episodes</small>
             <b>{inspectedRow.episodes.length}</b>
           </div>
         </div>
@@ -517,18 +661,18 @@
       </div>
     {:else}
       {@const item = inspectedRow.item}
-      <div class="inspect-stack">
+      <div class="ops-inspector inspect-stack">
         <div class="inspect-kv-grid">
           <div class="kv-box">
-            <small>MEDIA TYPE</small>
+            <small>Media type</small>
             <b>{item.mediaKind === 'movie' ? 'Movie' : 'TV Episode'}</b>
           </div>
           <div class="kv-box">
-            <small>QUALITY PROFILE</small>
+            <small>Quality profile</small>
             <b>{item.qualityProfile ?? 'Default Profile'}</b>
           </div>
           <div class="kv-box">
-            <small>DISK STATUS</small>
+            <small>Disk status</small>
             <Badge variant={item.hasFile ? 'warning' : 'primary'} size="xs">
               {item.hasFile ? 'On disk · Cutoff Unmet' : 'Missing from disk'}
             </Badge>
@@ -536,7 +680,7 @@
         </div>
         {#if item.rawTitle !== item.displayTitle}
           <div class="raw-box">
-            <small>FULL TARGET LABEL</small>
+            <small>Full target label</small>
             <code>{item.rawTitle}</code>
           </div>
         {/if}
@@ -545,7 +689,7 @@
   {/if}
 
   {#snippet footer()}
-    <div class="modal-footer-bar">
+    <div class="ops-modal-footer">
       <div>
         {#if inspectedRow?.kind === 'series-group' && inspectedRow.seriesLibraryId !== null}
           <Button
@@ -565,7 +709,7 @@
           </Button>
         {/if}
       </div>
-      <div class="footer-right">
+      <div class="ops-footer-actions">
         <Button variant="ghost" size="sm" onclick={() => (inspectedRow = null)}>Close</Button>
         {#if inspectedRow}
           <Button
@@ -588,17 +732,254 @@
 </Modal>
 
 <style>
+  :global(.ops-page) .wanted-toolbar {
+    display: block;
+    padding: var(--cui-space-sm) var(--cui-space-lg);
+  }
+
+  .u027-bar.wanted-bar {
+    position: relative;
+    width: 100%;
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+  }
+
+  .u027-nav.wanted-nav {
+    display: flex;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: var(--cui-space-sm);
+    width: 100%;
+    min-width: 0;
+    padding-inline-end: 48px;
+    transition:
+      opacity 0.25s var(--ux-ease),
+      transform 0.5s var(--ux-ease);
+  }
+
+  .u027.is-open .u027-nav.wanted-nav {
+    opacity: 0;
+    transform: translateX(-24px);
+    pointer-events: none;
+  }
+
+  .wanted-mode-tabs {
+    flex: none;
+  }
+
+  .wanted-mode-tabs :global([role='tab']) {
+    min-height: 32px;
+    height: 32px;
+    padding: 0 12px;
+    gap: 6px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .wanted-icon-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-inline-start: auto;
+    flex: none;
+  }
+
+  .wanted-icon-btn {
+    --btn-edge: var(--cui-input-border);
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 1px solid var(--btn-edge);
+    border-radius: 0;
+    clip-path: var(--cui-chamfer-sm);
+    background:
+      linear-gradient(135deg, var(--btn-edge) 0 5.5px, transparent 5.8px),
+      linear-gradient(315deg, var(--btn-edge) 0 5.5px, transparent 5.8px), var(--cui-surface-1);
+    background-origin: border-box;
+    color: var(--cui-text-secondary);
+    cursor: pointer;
+    transition:
+      color 0.18s var(--ux-ease),
+      background-color 0.18s var(--ux-ease),
+      border-color 0.18s var(--ux-ease),
+      filter 0.18s var(--ux-ease);
+  }
+
+  .wanted-icon-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .wanted-icon-btn:focus-visible {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 2px;
+  }
+
+  @media (hover: hover) {
+    .wanted-icon-btn:hover:not(:disabled) {
+      color: var(--cui-text-primary);
+      background-color: var(--cui-surface-2);
+    }
+  }
+
+  .wanted-icon-btn.is-active {
+    --btn-edge: var(--cui-glass-border-active);
+    color: var(--cui-primary);
+    background:
+      linear-gradient(135deg, var(--btn-edge) 0 5.5px, transparent 5.8px),
+      linear-gradient(315deg, var(--btn-edge) 0 5.5px, transparent 5.8px), var(--cui-surface-active);
+    background-origin: border-box;
+    filter: drop-shadow(0 0 8px color-mix(in srgb, var(--cui-primary) 24%, transparent));
+  }
+
+  .wanted-icon-btn :global(.is-spin) {
+    animation: wanted-spin 0.8s linear infinite;
+  }
+
+  @keyframes wanted-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  .u027-field {
+    position: absolute;
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    height: 40px;
+    width: 40px;
+    border-radius: 0;
+    clip-path: var(--cui-chamfer-sm);
+    background: var(--cui-surface-1);
+    border: 1px solid var(--cui-input-border);
+    overflow: hidden;
+    transition:
+      width 0.6s var(--ux-spring),
+      background-color 0.3s,
+      border-color 0.3s,
+      box-shadow 0.3s;
+  }
+
+  .u027.has-query:not(.is-open) .u027-field {
+    border-color: var(--cui-primary);
+  }
+
+  .u027.is-open .u027-field {
+    width: 100%;
+    background: var(--cui-surface-1);
+    border-color: var(--cui-primary);
+    box-shadow: inset 0 0 0 1px var(--cui-primary);
+  }
+
+  .u027-go {
+    position: relative;
+    width: 38px;
+    height: 38px;
+    border: 0;
+    padding: 0;
+    background: none;
+    color: var(--cui-text-secondary);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    z-index: 1;
+    transition: color 0.18s var(--ux-ease);
+  }
+
+  .u027.has-query:not(.is-open) .u027-go,
+  .u027-go:hover {
+    color: var(--cui-primary);
+  }
+
+  .u027-go:focus-visible {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: -2px;
+  }
+
+  .u027-dot {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--cui-primary);
+  }
+
+  .u027-in {
+    position: absolute;
+    left: 40px;
+    right: 40px;
+    top: 0;
+    height: 38px;
+    border: 0;
+    outline: 0;
+    background: none;
+    padding: 0 4px;
+    font-size: var(--cui-text-sm);
+    color: var(--cui-text-primary);
+    opacity: 0;
+    transition: opacity 0.3s var(--ux-ease) 0.15s;
+  }
+
+  .u027-in::-webkit-search-cancel-button {
+    display: none;
+  }
+
+  .u027-in::placeholder {
+    color: var(--cui-text-tertiary);
+  }
+
+  .u027.is-open .u027-in {
+    opacity: 1;
+  }
+
+  .u027-x {
+    position: absolute;
+    right: 3px;
+    top: 3px;
+    width: 32px;
+    height: 32px;
+    border: 0;
+    padding: 0;
+    border-radius: 0;
+    clip-path: var(--cui-chamfer-xs);
+    background: var(--cui-surface-2);
+    color: var(--cui-text-secondary);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    opacity: 0;
+    transform: scale(0.6) rotate(-90deg);
+    transition:
+      opacity 0.25s,
+      color 0.18s var(--ux-ease),
+      background-color 0.18s var(--ux-ease),
+      transform 0.5s var(--ux-spring);
+  }
+
+  .u027.is-open .u027-x {
+    opacity: 1;
+    transform: none;
+  }
+
+  .u027-x:hover {
+    color: var(--cui-text-primary);
+    background: var(--cui-surface-3, var(--cui-surface-2));
+  }
+
+  .u027-x:focus-visible {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 1px;
+  }
+
   .queue-panel {
     display: flex;
     flex-direction: column;
     gap: var(--cui-space-sm);
-  }
-
-  .skeleton-list {
-    display: flex;
-    flex-direction: column;
-    gap: var(--cui-space-xs);
-    padding: var(--cui-space-md);
   }
 
   .skeleton-row {
@@ -609,90 +990,7 @@
     padding: 4px 0;
   }
 
-  .sk {
-    display: block;
-    height: 16px;
-    border-radius: var(--cui-radius-sm);
-    background: var(--cui-surface-2);
-  }
-
-  .sk-wide {
-    height: 28px;
-  }
-
-  .sk-pill {
-    width: 5rem;
-  }
-
-  .sk-action {
-    width: 5rem;
-    justify-self: end;
-  }
-
   /* ── Inspector Modal ── */
-  .modal-head-wrap {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: var(--cui-space-md);
-    width: 100%;
-  }
-
-  .modal-head-wrap h3 {
-    margin: 0;
-    font-family: var(--cui-font-heading);
-    font-size: var(--cui-text-lg);
-    color: var(--cui-text-primary);
-  }
-
-  .modal-sub {
-    margin: 4px 0 0;
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-secondary);
-  }
-
-  .inspect-stack {
-    display: flex;
-    flex-direction: column;
-    gap: var(--cui-space-md);
-  }
-
-  .inspect-kv-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
-    gap: var(--cui-space-xs);
-  }
-
-  .kv-box,
-  .raw-box {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 0.6rem 0.75rem;
-    border-radius: var(--cui-radius-control, 8px);
-    background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
-  }
-
-  .kv-box small,
-  .raw-box small {
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 800;
-    color: var(--cui-text-tertiary);
-  }
-
-  .kv-box b {
-    font-size: var(--cui-text-sm);
-    color: var(--cui-text-primary);
-  }
-
-  .raw-box code {
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-secondary);
-    overflow-wrap: anywhere;
-  }
 
   .inspect-ep-list {
     list-style: none;
@@ -703,6 +1001,7 @@
     gap: 6px;
     max-height: 260px;
     overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   .inspect-ep-row {
@@ -711,9 +1010,7 @@
     justify-content: space-between;
     gap: var(--cui-space-xs);
     padding: 0.45rem 0.65rem;
-    border-radius: var(--cui-radius-control, 8px);
-    background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
+    border-bottom: 1px solid var(--cui-line);
     font-size: var(--cui-text-xs);
   }
 
@@ -733,24 +1030,32 @@
     color: var(--cui-primary);
   }
 
-  .modal-footer-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--cui-space-xs);
-    width: 100%;
-  }
-
-  .footer-right {
-    display: flex;
-    align-items: center;
-    gap: var(--cui-space-xs);
+  @media (max-width: 860px) {
+    .u027-nav.wanted-nav {
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .u027-nav.wanted-nav::-webkit-scrollbar {
+      display: none;
+    }
   }
 
   @media (max-width: 768px) {
-    .search-field {
-      flex: 1 1 100%;
+    :global(.ops-page) .wanted-toolbar {
+      padding-inline: var(--cui-space-sm);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .u027-nav.wanted-nav,
+    .u027-field,
+    .u027-in,
+    .u027-x,
+    .wanted-icon-btn {
+      transition: none;
+    }
+    .wanted-icon-btn :global(.is-spin) {
+      animation: none;
     }
   }
 </style>

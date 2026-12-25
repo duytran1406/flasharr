@@ -1,10 +1,28 @@
 //! Request and response types of the auth and setup routes.
 
-use flasharr_core::app::auth::UserInfo;
+use flasharr_core::app::auth::{UserInfo, UserRole};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::http::proxy_auth::AuthMode;
+
+/// Authorization role of an account (`admin` or read-only `viewer`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum UserRoleDto {
+    Admin,
+    Viewer,
+}
+
+impl From<UserRole> for UserRoleDto {
+    fn from(role: UserRole) -> Self {
+        match role {
+            UserRole::Admin => Self::Admin,
+            UserRole::Viewer => Self::Viewer,
+        }
+    }
+}
 
 /// Body of `POST /api/auth/login` and `POST /api/setup`.
 #[derive(Debug, Clone, Deserialize, TS)]
@@ -21,6 +39,7 @@ pub struct UserResponse {
     #[ts(type = "number")]
     pub id: i64,
     pub username: String,
+    pub role: UserRoleDto,
 }
 
 impl From<UserInfo> for UserResponse {
@@ -28,8 +47,31 @@ impl From<UserInfo> for UserResponse {
         Self {
             id: user.id,
             username: user.username,
+            role: user.role.into(),
         }
     }
+}
+
+/// Body of `GET /api/auth/users`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct UsersListResponse {
+    pub users: Vec<UserResponse>,
+}
+
+/// Body of `POST /api/auth/users` (creates a read-only viewer account).
+#[derive(Debug, Clone, Deserialize, TS)]
+#[ts(export)]
+pub struct CreateViewerRequest {
+    pub username: String,
+    pub password: String,
+}
+
+/// Body of `PUT /api/auth/users/:id/password` (resets a viewer account's password).
+#[derive(Debug, Clone, Deserialize, TS)]
+#[ts(export)]
+pub struct ResetViewerPasswordRequest {
+    pub new_password: String,
 }
 
 /// Body of a successful login and of `GET /api/auth/me`.

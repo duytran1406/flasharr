@@ -191,6 +191,24 @@ async fn a_cancelled_download_can_be_retried_too() {
 }
 
 #[tokio::test]
+async fn normal_retry_reuses_a_finished_transfer_after_placement_failed() {
+    let harness = Harness::new();
+    let id = harness.downloading().await.id;
+    harness
+        .placement
+        .results
+        .push(Err(CoreError::permanent("cross-device link")));
+    harness
+        .report(harness.item(&id, ClientItemState::Finished, 1_000))
+        .await;
+    harness.supervisor.advance(&id).await.unwrap();
+    assert_eq!(harness.service.retry(&id).await.unwrap().state, S::Placing);
+    harness.supervisor.advance(&id).await.unwrap();
+    assert_eq!(harness.state(&id).await, S::Completed);
+    assert_eq!(harness.client.submit_calls.count(), 1);
+}
+
+#[tokio::test]
 async fn a_failed_placement_is_shown_as_the_failed_step_and_can_be_retried_alone() {
     let harness = Harness::new();
     let id = harness.downloading().await.id;
@@ -472,4 +490,30 @@ async fn the_loop_drives_a_download_from_a_wake_up_to_completion() {
         .await
         .expect("the loop stops when asked")
         .unwrap();
+}
+
+#[tokio::test]
+async fn retry_after_import_failure_keeps_download_and_placement() {
+    let harness = Harness::new();
+    let id = harness.downloading().await.id;
+    harness
+        .report(harness.item(&id, ClientItemState::Finished, 1_000))
+        .await;
+    let mut acq = harness.repo.get(&id).await.unwrap().unwrap();
+    let previous = acq.state;
+    acq.state = S::Failed;
+    acq.plan.post_mut().placement = StepStatus::Done;
+    acq.plan.post_mut().import = StepStatus::Failed {
+        reason: "Target movie is not present in the embedded library.".into(),
+    };
+    acq.error = Some(CoreError::not_found("Target movie is missing"));
+    harness.repo.save_if_state(&acq, previous).await.unwrap();
+    let retried = harness.service.retry(&id).await.unwrap();
+    assert_eq!(retried.state, S::Importing);
+    assert!(retried.plan.download_done());
+    assert_eq!(retried.plan.post().placement, StepStatus::Done);
+    assert_eq!(retried.plan.post().import, StepStatus::Pending);
+    assert!(retried.error.is_none());
+    assert_eq!(retried.files, acq.files);
+    assert_eq!(harness.client.submit_calls.count(), 1);
 }

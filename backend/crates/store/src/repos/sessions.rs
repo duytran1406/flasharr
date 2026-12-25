@@ -117,7 +117,7 @@ impl SessionRepo for SqliteSessionRepo {
 
 #[cfg(test)]
 mod tests {
-    use flasharr_core::ports::{NewUser, UserRepo};
+    use flasharr_core::ports::{NewUser, UserRepo, UserRole};
 
     use super::*;
     use crate::{repos::test_store, SqliteUserRepo};
@@ -127,6 +127,7 @@ mod tests {
         let new = NewUser {
             username: "admin".into(),
             password_hash: "h".into(),
+            role: UserRole::Admin,
         };
         users.create_first(&new, Timestamp(0)).await.unwrap().id
     }

@@ -218,7 +218,10 @@ async fn run_file(
             None => {
                 let before = file.done.load(Ordering::Relaxed);
                 match transfer::attempt(&transfer, file).await {
-                    Ok(()) => return Ok(()),
+                    Ok(()) => {
+                        file.ready.store(true, Ordering::Release);
+                        return Ok(());
+                    }
                     Err(failure) => {
                         if file.done.load(Ordering::Relaxed) > before {
                             budget.reset();

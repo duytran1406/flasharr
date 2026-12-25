@@ -14,7 +14,7 @@
     X,
   } from 'lucide-svelte';
   /**
-   * Authentic Sonarr/Radarr Quality Profiles Tile Grid + Modal Editor (`ProfileEditor.svelte`).
+   * Authentic Sonarr/Radarr Quality profiles Tile Grid + Modal Editor (`ProfileEditor.svelte`).
    * Renders each Quality Profile as a clickable tile showing allowed quality rungs,
    * highlighted Cutoff pill, and HolyArrs trait/CF badges, followed by a `+` Add Profile
    * tile. Clicking any tile opens a `<Modal>` with `Delete` on the left and `Cancel`/`Save`
@@ -483,7 +483,7 @@
     onclick={() => openNewModal(STARTER_QUALITY_PRESETS[0]!)}
   >
     <span class="add-plus"><Plus size={24} aria-hidden="true" /></span>
-    <strong>Add Quality Profile</strong>
+    <strong>Add quality profile</strong>
     <span class="add-hint">4 HolyArrs 1-click starter presets</span>
   </button>
 </div>
@@ -493,7 +493,7 @@
   onClose={closeModal}
   maxWidth="900px"
   accent="var(--cui-primary)"
-  ariaLabel={editingId === 0 ? 'Add Quality Profile' : `Edit Quality Profile - ${draftName}`}
+  ariaLabel={editingId === 0 ? 'Add quality profile' : `Edit Quality Profile - ${draftName}`}
 >
   {#snippet header()}
     <div class="modal-head-wrap">
@@ -501,7 +501,7 @@
         <div class="modal-title-line">
           <span class="modal-icon"><Layers size={18} aria-hidden="true" /></span>
           <h3>
-            {editingId === 0 ? 'Add Quality Profile' : `Edit Quality Profile - ${draftName}`}
+            {editingId === 0 ? 'Add quality profile' : `Edit Quality Profile - ${draftName}`}
           </h3>
           <Badge
             variant="primary"
@@ -535,7 +535,7 @@
     aria-label="Quality profile editor"
   >
     <div class="presets-strip">
-      <span class="mono-caption">1-CLICK STARTER PRESETS:</span>
+      <span class="mono-caption">1-Click starter presets:</span>
       <div class="preset-cards-mini">
         {#each STARTER_QUALITY_PRESETS as preset (preset.id)}
           <button
@@ -563,10 +563,10 @@
 
     <div class="editor-top-grid">
       <label class="field-block" for="qp-name-input">
-        <span class="field-label">NAME</span>
+        <span class="field-label">Name</span>
         <input
           id="qp-name-input"
-          class="cyber-input"
+          class="cui-field cyber-input"
           type="text"
           bind:value={draftName}
           placeholder="e.g. Living Room 4K Dolby Vision"
@@ -576,10 +576,10 @@
       </label>
 
       <label class="field-block" for="qp-cutoff-select">
-        <span class="field-label">UPGRADE UNTIL (CUTOFF)</span>
+        <span class="field-label">Upgrade until (cutoff)</span>
         <select
           id="qp-cutoff-select"
-          class="cyber-select"
+          class="cui-field cyber-select"
           bind:value={draftCutoff}
           disabled={draftRungs.length === 0}
           onchange={() => queueMicrotask(syncAdvancedJsonText)}
@@ -597,7 +597,7 @@
       </label>
 
       <div class="field-block">
-        <span class="field-label">UPGRADES ALLOWED</span>
+        <span class="field-label">Upgrades allowed</span>
         <label class="upgrade-check">
           <input
             type="checkbox"
@@ -613,7 +613,7 @@
 
     <div class="ladder-section">
       <div class="section-caption-row">
-        <span class="section-caption">QUALITIES (ORDERED LOW → HIGH)</span>
+        <span class="section-caption">Qualities (ordered low → high)</span>
         <span class="section-hint">{draftRungs.length} allowed</span>
       </div>
 
@@ -656,7 +656,7 @@
                   >
                   <span>{rung.label}</span>
                   {#if isCutoff}
-                    <span class="cutoff-tag">CUTOFF</span>
+                    <span class="cutoff-tag">Cutoff</span>
                   {/if}
                 </button>
               {/each}
@@ -696,7 +696,7 @@
 
     <div class="traits-section">
       <div class="section-caption-row">
-        <span class="section-caption">CUSTOM FORMAT &amp; LANGUAGE SCORES</span>
+        <span class="section-caption">Custom format & language scores</span>
         <span class="section-hint">Positive = prefer · Negative = penalize / veto</span>
       </div>
 
@@ -731,7 +731,7 @@
               </button>
               <input
                 type="number"
-                class="score-input"
+                class="cui-field score-input"
                 aria-label={`${trait.shortLabel} custom score`}
                 value={val}
                 min="-10000"
@@ -750,10 +750,10 @@
 
       <div class="thresholds-grid">
         <label class="field-block" for="qp-min-score">
-          <span class="field-label">MINIMUM CUSTOM FORMAT SCORE</span>
+          <span class="field-label">Minimum custom format score</span>
           <input
             id="qp-min-score"
-            class="cyber-input mono-input"
+            class="cui-field cyber-input mono-input"
             type="number"
             step="5"
             bind:value={draftMinScore}
@@ -762,10 +762,10 @@
         </label>
 
         <label class="field-block" for="qp-cutoff-score">
-          <span class="field-label">UPGRADE UNTIL CUSTOM FORMAT SCORE</span>
+          <span class="field-label">Upgrade until custom format score</span>
           <input
             id="qp-cutoff-score"
-            class="cyber-input mono-input"
+            class="cui-field cyber-input mono-input"
             type="number"
             step="10"
             bind:value={draftCutoffScoreInput}
@@ -780,7 +780,7 @@
       <summary>Advanced Profile Scoring JSON</summary>
       <div class="advanced-json-body">
         <textarea
-          class="json-textarea"
+          class="cui-field json-textarea"
           rows="6"
           aria-label="Advanced profile scoring rules JSON"
           bind:value={advancedJsonDraft}></textarea>
@@ -862,7 +862,7 @@
 <style>
   .arr-tile-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 265px), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 248px), 1fr));
     gap: var(--cui-space-sm);
   }
 
@@ -871,8 +871,8 @@
     flex-direction: column;
     justify-content: space-between;
     min-height: 144px;
-    background: var(--cui-glass);
-    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-surface-1);
+    border: 1px solid var(--cui-line);
     border-radius: var(--cui-radius-md);
     overflow: hidden;
     transition:
@@ -881,13 +881,12 @@
   }
 
   .arr-tile:hover {
-    border-color: color-mix(in srgb, var(--cui-primary) 50%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-primary) 4%, var(--cui-glass));
+    border-color: color-mix(in srgb, var(--cui-primary) 50%, var(--cui-line));
+    background: color-mix(in srgb, var(--cui-primary) 4%, var(--cui-surface-1));
   }
 
   .arr-tile.is-selected {
-    border-color: color-mix(in srgb, var(--cui-primary) 42%, var(--cui-glass-border));
-    box-shadow: var(--cui-shadow-glass);
+    border-color: color-mix(in srgb, var(--cui-primary) 42%, var(--cui-line));
   }
 
   .tile-hit {
@@ -908,7 +907,6 @@
   .tile-hit:focus-visible {
     outline: 2px solid var(--cui-primary);
     outline-offset: -2px;
-    box-shadow: none;
   }
 
   .tile-top {
@@ -921,7 +919,7 @@
 
   .tile-name {
     font-family: var(--cui-font-heading);
-    font-size: 0.95rem;
+    font-size: var(--cui-text-base);
     color: var(--cui-text-primary);
     min-width: 0;
     overflow: hidden;
@@ -940,9 +938,9 @@
     padding: 2px 6px;
     border-radius: var(--cui-radius-sm);
     background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
     font-family: var(--cui-font-mono);
-    font-size: 0.64rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
   }
 
@@ -952,7 +950,7 @@
 
   .mini-rung.is-cutoff {
     background: color-mix(in srgb, var(--cui-primary) 15%, var(--cui-surface-2));
-    border-color: color-mix(in srgb, var(--cui-primary) 48%, var(--cui-glass-border));
+    border-color: color-mix(in srgb, var(--cui-primary) 48%, var(--cui-line));
     color: var(--cui-primary);
     font-weight: 800;
   }
@@ -963,7 +961,7 @@
     background: color-mix(in srgb, var(--cui-secondary) 11%, transparent);
     border: 1px solid color-mix(in srgb, var(--cui-secondary) 28%, transparent);
     font-family: var(--cui-font-mono);
-    font-size: 0.63rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-secondary);
   }
 
@@ -979,7 +977,7 @@
     background: color-mix(in srgb, var(--cui-info) 12%, transparent);
     border: 1px solid color-mix(in srgb, var(--cui-info) 30%, transparent);
     font-family: var(--cui-font-mono);
-    font-size: 0.63rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-info);
   }
 
@@ -988,7 +986,7 @@
     align-items: center;
     justify-content: space-between;
     padding: 0.38rem 0.85rem;
-    border-top: 1px solid var(--cui-glass-border);
+    border-top: 1px solid var(--cui-line);
     background: color-mix(in srgb, var(--cui-surface-1) 68%, transparent);
   }
 
@@ -1003,7 +1001,7 @@
     background: transparent;
     color: var(--cui-text-tertiary);
     font-family: var(--cui-font-mono);
-    font-size: 0.64rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     cursor: pointer;
   }
@@ -1037,7 +1035,7 @@
     min-height: 144px;
     padding: var(--cui-space-md);
     border-radius: var(--cui-radius-md);
-    border: 1px dashed color-mix(in srgb, var(--cui-primary) 34%, var(--cui-glass-border));
+    border: 1px dashed color-mix(in srgb, var(--cui-primary) 34%, var(--cui-line));
     background: color-mix(in srgb, var(--cui-surface-2) 55%, transparent);
     color: var(--cui-text-secondary);
     cursor: pointer;
@@ -1054,7 +1052,7 @@
   }
 
   .add-plus {
-    font-size: 1.8rem;
+    font-size: var(--cui-text-3xl);
     color: var(--cui-primary);
   }
 
@@ -1066,7 +1064,7 @@
 
   .add-hint {
     font-family: var(--cui-font-mono);
-    font-size: 0.65rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
   }
 
@@ -1088,7 +1086,7 @@
 
   .modal-icon {
     color: var(--cui-primary);
-    font-size: 1.25rem;
+    font-size: var(--cui-text-xl);
   }
 
   .modal-title-line h3 {
@@ -1129,8 +1127,8 @@
     align-items: flex-start;
     gap: 4px;
     padding: 0.5rem 0.65rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control);
+    border: 1px solid var(--cui-line);
     background: var(--cui-surface-2);
     color: var(--cui-text-primary);
     text-align: start;
@@ -1153,7 +1151,7 @@
 
   .preset-mini-card small {
     font-family: var(--cui-font-mono);
-    font-size: 0.65rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
   }
 
@@ -1161,9 +1159,8 @@
   .field-label,
   .section-caption {
     font-family: var(--cui-font-mono);
-    font-size: 0.65rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
-    letter-spacing: 0.08em;
     color: var(--cui-text-tertiary);
   }
 
@@ -1172,9 +1169,9 @@
     align-items: flex-start;
     gap: var(--cui-space-xs);
     padding: var(--cui-space-xs) var(--cui-space-sm);
-    border-radius: var(--cui-radius-control, 8px);
+    border-radius: var(--cui-radius-control);
     background: color-mix(in srgb, var(--cui-primary) 8%, var(--cui-surface-2));
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 26%, var(--cui-glass-border));
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 26%, var(--cui-line));
     font-size: var(--cui-text-xs);
   }
 
@@ -1203,13 +1200,6 @@
 
   .cyber-input,
   .cyber-select {
-    min-height: 40px;
-    padding: 0 0.75rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-input-bg);
-    color: var(--cui-text-primary);
-    font-size: var(--cui-text-xs);
     min-width: 0;
   }
 
@@ -1229,8 +1219,8 @@
     gap: 0.5rem;
     min-height: 40px;
     padding: 0 0.75rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control);
+    border: 1px solid var(--cui-line);
     background: var(--cui-surface-2);
     font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
@@ -1264,7 +1254,7 @@
   }
 
   .section-hint {
-    font-size: 0.7rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
   }
 
@@ -1279,9 +1269,9 @@
     flex-direction: column;
     gap: var(--cui-space-xs);
     padding: var(--cui-space-sm);
-    border-radius: var(--cui-radius-control, 8px);
+    border-radius: var(--cui-radius-control);
     background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
   }
 
   .tier-head {
@@ -1299,7 +1289,7 @@
   }
 
   .tier-head span {
-    font-size: 0.7rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
   }
 
@@ -1307,18 +1297,18 @@
     min-height: 28px;
     padding: 0 0.6rem;
     border-radius: var(--cui-radius-sm);
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
     background: var(--cui-input-bg);
     color: var(--cui-text-secondary);
     font-family: var(--cui-font-mono);
-    font-size: 0.66rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     cursor: pointer;
   }
 
   .tier-toggle-btn:hover {
     color: var(--cui-primary);
-    border-color: var(--cui-glass-border-active);
+    border-color: var(--cui-input-focus);
   }
 
   .rung-pills {
@@ -1334,18 +1324,18 @@
     min-height: 30px;
     padding: 0 0.6rem;
     border-radius: var(--cui-radius-full);
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
     background: var(--cui-input-bg);
     color: var(--cui-text-secondary);
     font-family: var(--cui-font-mono);
-    font-size: 0.69rem;
+    font-size: var(--cui-text-xs);
     cursor: pointer;
   }
 
   .rung-pill.active {
     color: var(--cui-primary);
     background: color-mix(in srgb, var(--cui-primary) 14%, var(--cui-surface-2));
-    border-color: var(--cui-glass-border-active);
+    border-color: var(--cui-input-focus);
   }
 
   .rung-pill.is-cutoff {
@@ -1353,7 +1343,7 @@
   }
 
   .rung-check {
-    font-size: 0.9rem;
+    font-size: var(--cui-text-sm);
   }
 
   .cutoff-tag {
@@ -1361,7 +1351,7 @@
     border-radius: var(--cui-radius-sm);
     background: color-mix(in srgb, var(--cui-secondary) 20%, transparent);
     color: var(--cui-secondary);
-    font-size: 0.58rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
   }
 
@@ -1370,13 +1360,13 @@
     padding: var(--cui-space-xs) var(--cui-space-sm);
     border-radius: var(--cui-radius-sm);
     background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
   }
 
   .legacy-sd-disclosure summary,
   .advanced-json-disclosure summary {
     font-family: var(--cui-font-mono);
-    font-size: 0.7rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     color: var(--cui-text-secondary);
     cursor: pointer;
@@ -1397,17 +1387,17 @@
     flex-direction: column;
     gap: 6px;
     padding: 0.55rem 0.7rem;
-    border-radius: var(--cui-radius-control, 8px);
+    border-radius: var(--cui-radius-control);
     background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
   }
 
   .trait-tile.boosted {
-    border-color: color-mix(in srgb, var(--cui-secondary) 32%, var(--cui-glass-border));
+    border-color: color-mix(in srgb, var(--cui-secondary) 32%, var(--cui-line));
   }
 
   .trait-tile.penalized {
-    border-color: color-mix(in srgb, var(--cui-danger) 32%, var(--cui-glass-border));
+    border-color: color-mix(in srgb, var(--cui-danger) 32%, var(--cui-line));
   }
 
   .trait-top {
@@ -1418,7 +1408,7 @@
   }
 
   .trait-name {
-    font-size: 0.74rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     color: var(--cui-text-primary);
   }
@@ -1433,18 +1423,18 @@
     min-height: 26px;
     padding: 0 0.45rem;
     border-radius: var(--cui-radius-sm);
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
     background: var(--cui-input-bg);
     color: var(--cui-text-secondary);
     font-family: var(--cui-font-mono);
-    font-size: 0.65rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     cursor: pointer;
   }
 
   .quick-score-btn.selected {
     color: var(--cui-primary);
-    border-color: var(--cui-glass-border-active);
+    border-color: var(--cui-input-focus);
     background: color-mix(in srgb, var(--cui-primary) 12%, transparent);
   }
 
@@ -1454,11 +1444,11 @@
     padding: 0 0.4rem;
     margin-inline-start: auto;
     border-radius: var(--cui-radius-sm);
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-input-border);
     background: var(--cui-input-bg);
     color: var(--cui-text-primary);
     font-family: var(--cui-font-mono);
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     font-variant-numeric: tabular-nums;
   }
 
@@ -1480,11 +1470,11 @@
     width: 100%;
     padding: var(--cui-space-xs);
     border-radius: var(--cui-radius-sm);
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-input-border);
     background: var(--cui-input-bg);
     color: var(--cui-text-primary);
     font-family: var(--cui-font-mono);
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
   }
 
   .json-error {

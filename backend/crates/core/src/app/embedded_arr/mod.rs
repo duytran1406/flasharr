@@ -1,5 +1,6 @@
 //! Embedded Lite \*arr core engine (Radarr-lite & Sonarr-lite).
 
+pub mod collections;
 pub mod importer;
 pub mod manager;
 pub mod naming;

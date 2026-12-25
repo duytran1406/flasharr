@@ -728,3 +728,143 @@ async fn subtitles_vi_en_embedded_and_file_delete_cascade() {
         .unwrap()
         .is_empty());
 }
+
+#[tokio::test]
+async fn collection_attach_existing_tmdb_members_is_additive_and_preserves_settings() {
+    use flasharr_core::app::embedded_arr::{CatalogCollection, EmbeddedCatalogStore};
+    let (_dir, repo) = open_repo().await;
+    let root = repo
+        .add_root_folder(CatalogMediaKind::Movie, "/movies")
+        .await
+        .unwrap();
+    let profile = EmbeddedCatalogStore::list_quality_profiles(
+        &repo,
+        flasharr_core::ports::LibraryKind::Radarr,
+    )
+    .await
+    .unwrap()[0]
+        .id;
+    let mut row = sample_new_movie(root.id, profile);
+    row.monitored = false;
+    let a = repo.insert_movie(&row).await.unwrap();
+    row.tmdb_id = 11;
+    row.imdb_id = None;
+    row.title = "Same Collection Name".into();
+    let outsider = repo.insert_movie(&row).await.unwrap();
+    let collection = EmbeddedCatalogStore::upsert_collection_by_tmdb(
+        &repo,
+        &CatalogCollection {
+            tmdb_id: 999,
+            title: "Same Collection Name".into(),
+            ..Default::default()
+        },
+        1,
+    )
+    .await
+    .unwrap();
+    let mut configured = collection.clone();
+    configured.monitored = true;
+    configured.root_folder_id = Some(root.id);
+    configured.quality_profile_id = Some(profile);
+    EmbeddedCatalogStore::update_collection(&repo, &configured, 1)
+        .await
+        .unwrap();
+    let refreshed = EmbeddedCatalogStore::upsert_collection_by_tmdb(
+        &repo,
+        &CatalogCollection {
+            tmdb_id: 999,
+            title: "Updated Metadata Name".into(),
+            monitored: false,
+            root_folder_id: None,
+            quality_profile_id: None,
+            ..Default::default()
+        },
+        2,
+    )
+    .await
+    .unwrap();
+    assert!(refreshed.monitored);
+    assert_eq!(refreshed.root_folder_id, Some(root.id));
+    assert_eq!(refreshed.quality_profile_id, Some(profile));
+    EmbeddedCatalogStore::attach_collection_movies(&repo, collection.id, &[a.tmdb_id, 22], 2)
+        .await
+        .unwrap();
+    EmbeddedCatalogStore::attach_collection_movies(&repo, collection.id, &[22], 3)
+        .await
+        .unwrap();
+    let after = EmbeddedCatalogStore::get_movie_by_tmdb(&repo, a.tmdb_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(after.collection_id, Some(collection.id));
+    assert!(!after.monitored);
+    assert_eq!(after.root_folder_id, a.root_folder_id);
+    assert_eq!(after.quality_profile_id, a.quality_profile_id);
+    assert_eq!(
+        EmbeddedCatalogStore::get_movie_by_tmdb(&repo, outsider.tmdb_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .collection_id,
+        None
+    );
+    assert!(EmbeddedCatalogStore::get_movie_by_tmdb(&repo, 22)
+        .await
+        .unwrap()
+        .is_none());
+    assert_eq!(
+        EmbeddedCatalogStore::list_collections(&repo).await.unwrap()[0].movie_ids,
+        vec![a.id]
+    );
+}
+
+#[tokio::test]
+async fn acquisition_collection_lookup_uses_external_ids_and_current_membership() {
+    let (_dir, repo) = open_repo().await;
+    let root = repo
+        .add_root_folder(CatalogMediaKind::Movie, "/movies")
+        .await
+        .unwrap();
+    let profile = repo
+        .default_quality_profile(CatalogMediaKind::Movie)
+        .await
+        .unwrap()
+        .unwrap();
+    let movie = repo
+        .insert_movie(&sample_new_movie(root.id, profile.id))
+        .await
+        .unwrap();
+    assert!(repo
+        .movie_collections_by_tmdb_ids(&[movie.tmdb_id])
+        .await
+        .unwrap()
+        .is_empty());
+    let collection = repo
+        .upsert_collection(&UpsertCollection {
+            tmdb_id: 974787,
+            title: "Confirmed collection".into(),
+            monitored: false,
+            root_folder_id: None,
+            quality_profile_id: None,
+            overview: None,
+            poster: None,
+        })
+        .await
+        .unwrap();
+    use flasharr_core::app::embedded_arr::EmbeddedCatalogStore;
+    repo.attach_collection_movies(collection.id, &[movie.tmdb_id], 55)
+        .await
+        .unwrap();
+    assert_ne!(collection.id, 974787);
+    assert_eq!(
+        repo.movie_collections_by_tmdb_ids(&[movie.tmdb_id, 123])
+            .await
+            .unwrap(),
+        vec![(movie.tmdb_id, 974787, "Confirmed collection".into())]
+    );
+    assert!(repo
+        .movie_collections_by_tmdb_ids(&[])
+        .await
+        .unwrap()
+        .is_empty());
+}

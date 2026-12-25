@@ -5,7 +5,7 @@ use std::{collections::HashMap, sync::Mutex};
 use async_trait::async_trait;
 
 use crate::{
-    domain::{time::Timestamp, CoreError},
+    domain::{time::Timestamp, CoreError, FieldError},
     ports::{NewUser, SessionRecord, SessionRepo, UserRecord, UserRepo},
 };
 
@@ -38,10 +38,43 @@ impl UserRepo for InMemoryUserRepo {
             id: 1,
             username: user.username.clone(),
             password_hash: user.password_hash.clone(),
+            role: user.role,
             created_at: now,
         };
         users.push(record.clone());
         Ok(record)
+    }
+
+    async fn create(&self, user: &NewUser, now: Timestamp) -> Result<UserRecord, CoreError> {
+        let mut users = lock(&self.users);
+        if users
+            .iter()
+            .any(|existing| existing.username.eq_ignore_ascii_case(&user.username))
+        {
+            return Err(CoreError::invalid_fields(
+                "Check the highlighted fields.",
+                vec![FieldError {
+                    field: "username".into(),
+                    message: "That username is already in use.".into(),
+                }],
+            ));
+        }
+        let next_id = users.iter().map(|u| u.id).max().unwrap_or(0) + 1;
+        let record = UserRecord {
+            id: next_id,
+            username: user.username.clone(),
+            password_hash: user.password_hash.clone(),
+            role: user.role,
+            created_at: now,
+        };
+        users.push(record.clone());
+        Ok(record)
+    }
+
+    async fn list(&self) -> Result<Vec<UserRecord>, CoreError> {
+        let mut out = lock(&self.users).clone();
+        out.sort_by_key(|u| u.id);
+        Ok(out)
     }
 
     async fn find_by_username(&self, username: &str) -> Result<Option<UserRecord>, CoreError> {
@@ -62,6 +95,16 @@ impl UserRepo for InMemoryUserRepo {
             .find(|user| user.id == id)
             .ok_or_else(|| CoreError::not_found(format!("user {id}")))?;
         password_hash.clone_into(&mut user.password_hash);
+        Ok(())
+    }
+
+    async fn delete(&self, id: i64) -> Result<(), CoreError> {
+        let mut users = lock(&self.users);
+        let before = users.len();
+        users.retain(|user| user.id != id);
+        if users.len() == before {
+            return Err(CoreError::not_found(format!("user {id}")));
+        }
         Ok(())
     }
 }
@@ -123,12 +166,13 @@ impl SessionRepo for InMemorySessionRepo {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::ErrorClass;
+    use crate::{domain::ErrorClass, ports::UserRole};
 
     fn new_user(name: &str) -> NewUser {
         NewUser {
             username: name.into(),
             password_hash: "$argon2id$fake".into(),
+            role: UserRole::Admin,
         }
     }
 

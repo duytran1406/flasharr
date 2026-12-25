@@ -521,6 +521,7 @@ mod tests {
         let file = super::super::models::TorBoxFile {
             id: 7,
             name: "movie.mkv".into(),
+            short_name: None,
             size: 10,
             mimetype: None,
         };
@@ -600,24 +601,28 @@ mod tests {
             super::super::models::TorBoxFile {
                 id: 1,
                 name: "Pack/Penguins.S01E01.Gone.in.a.Flash.1080p.mkv".into(),
+                short_name: None,
                 size: 446_000_000,
                 mimetype: None,
             },
             super::super::models::TorBoxFile {
                 id: 2,
                 name: "Pack/Penguins.S01E01.Gone.in.a.Flash.1080p.srt".into(),
+                short_name: None,
                 size: 42_000,
                 mimetype: None,
             },
             super::super::models::TorBoxFile {
                 id: 3,
                 name: "Pack/Penguins.S01E02.Launchtime.1080p.mkv".into(),
+                short_name: None,
                 size: 455_000_000,
                 mimetype: None,
             },
             super::super::models::TorBoxFile {
                 id: 4,
                 name: "Pack/Penguins.S02E01.Other.1080p.mkv".into(),
+                short_name: None,
                 size: 420_000_000,
                 mimetype: None,
             },

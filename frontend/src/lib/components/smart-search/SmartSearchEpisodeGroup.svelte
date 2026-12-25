@@ -1,7 +1,7 @@
+<!-- Lucian UX/UI Prompt #044 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#044 -->
 <script lang="ts">
-  import { ChevronDown, ChevronUp, Link2 } from 'lucide-svelte';
-  import { Badge, Button } from '@media-set/core-ui';
-  import { animeSlideDown } from '$lib/animations';
+  import { Badge, Button, Disclosure, libraryStatusBadge, navigateDisclosure } from '@media-set/core-ui';
+  import { Link2, Package } from 'lucide-svelte';
   import { getPosterUrl } from '$lib/services/tmdb';
   import SmartSearchReleaseRow from './SmartSearchReleaseRow.svelte';
   import {
@@ -42,6 +42,8 @@
     onManualAdd,
   }: Props = $props();
 
+  let stillFailed = $state(false);
+
   const numericEpisode = $derived(
     typeof ep.episode_number === 'number' ? ep.episode_number : undefined,
   );
@@ -69,12 +71,18 @@
     ),
   );
   const isPacks = $derived(ep.episode_number === 'PACKS');
-
-  function handleKeydown(event: KeyboardEvent) {
-    if (event.key !== 'Enter' && event.key !== ' ') return;
-    event.preventDefault();
-    onToggle?.();
-  }
+  const hasUnverifiedPack = $derived(
+    isPacks && releases.some((r) => !(r.packFiles?.length || r.coveredEpisodes?.length)),
+  );
+  const hasVerifiedPack = $derived(
+    isPacks && releases.some((r) => Boolean(r.packFiles?.length)),
+  );
+  const epBadgeText = $derived(
+    isPacks ? `S${String(season).padStart(2, '0')} PACK` : row.key,
+  );
+  const stillUrl = $derived(
+    !isPacks && ep.still_path ? getPosterUrl(ep.still_path, 'w342') : null,
+  );
 
   /** Tag a release with the episode it is grabbed for, so the download is attributed to it. */
   function withEpisodeContext(release: RawSearchResult): RawSearchResult {
@@ -85,52 +93,83 @@
       : numericEpisode;
     return episode === undefined ? release : { ...release, _episodeContext: { season, episode } };
   }
+  const panelId = $props.id();
 </script>
 
-<div class="episode-card" class:expanded class:downloaded={row.downloaded}>
-  <div
-    class="episode-trigger"
-    role="button"
-    tabindex="0"
+<div class="episode-row" class:is-packs={isPacks} class:is-downloaded={row.downloaded}>
+  <button
+    class="episode-trigger u044-q"
+    type="button"
+    id="{panelId}-trigger"
+    aria-controls={panelId}
+    onkeydown={navigateDisclosure}
     aria-expanded={expanded}
     onclick={onToggle}
-    onkeydown={handleKeydown}
   >
-    <div class="episode-thumb">
-      {#if ep.still_path}
-        <img src={getPosterUrl(ep.still_path, 'w500')} alt="" class="ep-img" />
+    <span class="ep-thumb" class:is-packs-thumb={isPacks} aria-hidden="true">
+      {#if isPacks}
+        <Package size={18} />
+        <span class="ep-thumb-code">PACKS</span>
+      {:else if stillUrl && !stillFailed}
+        <img
+          src={stillUrl}
+          alt=""
+          loading="lazy"
+          class="ep-img"
+          onerror={() => (stillFailed = true)}
+        />
+      {:else}
+        <span class="ep-thumb-code">{row.key}</span>
       {/if}
-      <div class="ep-badge-wrapper">
-        <Badge text={isPacks ? 'PACKS' : row.key} variant="episode" size="xs" noDot />
-      </div>
-    </div>
-    <div class="episode-main">
-      <div class="ep-header-row">
-        <span class="ep-num">{isPacks ? 'PACKS' : row.key}</span>
-        <h4>{row.title}</h4>
+    </span>
+
+    <span class="episode-main">
+      <span class="ep-header-row">
+        <Badge
+          text={epBadgeText}
+          tone={isPacks ? 'warning' : 'info'}
+          size="xs"
+          mono
+          noDot
+        />
+        <strong class="ep-title">{row.title}</strong>
         {#if row.downloaded}
-          <Badge text="DOWNLOADED" variant="downloaded" size="xs" />
+          {@const owned = libraryStatusBadge('owned')}
+          <Badge text={owned.label} tone={owned.tone} size="xs" />
+        {:else if row.missing}
+          {@const missing = libraryStatusBadge('missing')}
+          <Badge text={missing.label} tone={missing.tone} size="xs" />
         {/if}
-        {#if row.missing}
-          <Badge text="MISSING" variant="warning" size="xs" />
-        {/if}
-      </div>
-      <div class="ep-meta-row">
+      </span>
+      <span class="ep-meta-row">
         <span>{row.releaseCount} release{row.releaseCount === 1 ? '' : 's'}</span>
-        <span>•</span><span>{row.quality}</span>
-        <span>•</span><span>{row.health}</span>
-        <span>•</span><span>{row.size}</span>
-      </div>
-      {#if ep.overview}
-        <p class="ep-overview">{ep.overview}</p>
+        {#if row.releaseCount}
+          <span class="sep">·</span><span>{row.quality}</span>
+          {#if row.health && row.health !== 'Unknown'}
+            <span class="sep">·</span><span>{row.health}</span>
+          {/if}
+          {#if row.size && row.size !== '—'}
+            <span class="sep">·</span><span>{row.size}</span>
+          {/if}
+        {/if}
+      </span>
+    </span>
+    <span class="cui-disclosure-trigger-pm" aria-hidden="true"></span>
+  </button>
+  <Disclosure bodyOnly id={panelId} open={expanded}>
+    <div class="release-list">
+      {#if isPacks}
+        {#if hasVerifiedPack && !hasUnverifiedPack}
+          <p class="pack-note is-verified">
+            Verified pack manifests from Debrid. Expand <strong>Contents</strong> on any batch to
+            inspect or grab individual episodes.
+          </p>
+        {:else}
+          <p class="pack-note">
+            Pack titles do not verify episode coverage. Inspect contents before downloading.
+          </p>
+        {/if}
       {/if}
-    </div>
-    <span class="chevron" aria-hidden="true"
-      >{#if expanded}<ChevronUp size={18} />{:else}<ChevronDown size={18} />{/if}</span
-    >
-  </div>
-  {#if expanded}
-    <div class="release-list" transition:animeSlideDown>
       {#each releases as release, index (`${release.download_ref ?? release.info_hash ?? release.url ?? release.name ?? 'rel'}-${index}`)}
         <SmartSearchReleaseRow
           file={withEpisodeContext(release)}
@@ -142,151 +181,162 @@
       {#if !isPacks}
         <div class="manual-url-action">
           <Button size="sm" variant="ghost" onclick={() => onManualAdd?.()}
-            ><Link2 size={16} aria-hidden="true" /> Add Fshare URL</Button
+            ><Link2 size={15} aria-hidden="true" /> Add Fshare URL</Button
           >
         </div>
       {/if}
     </div>
-  {/if}
+  </Disclosure>
 </div>
 
 <style>
-  .episode-card {
-    background: transparent;
-    border-bottom: 1px solid var(--cui-glass-border);
+  .episode-row {
+    border: 1px solid var(--cui-line);
+    border-radius: 0;
+    clip-path: var(--cui-chamfer-sm);
+    background: color-mix(in srgb, var(--cui-surface-2) 65%, transparent);
     overflow: hidden;
   }
-
-  .episode-card.downloaded {
-    border-color: color-mix(in srgb, var(--cui-secondary) 32%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-secondary) 6%, var(--cui-glass));
+  .episode-row.is-packs {
+    border-color: color-mix(in srgb, var(--cui-warning) 35%, var(--cui-line));
+    box-shadow: inset 2px 0 color-mix(in srgb, var(--cui-warning) 60%, transparent);
   }
-
+  .episode-row.is-downloaded {
+    border-color: color-mix(in srgb, var(--cui-success) 32%, var(--cui-line));
+    box-shadow: inset 2px 0 color-mix(in srgb, var(--cui-success) 55%, transparent);
+  }
   .episode-trigger {
-    min-width: 0;
     display: flex;
-    padding: 0.75rem;
     align-items: center;
-    gap: 1rem;
+    width: 100%;
+    min-height: 64px;
+    gap: var(--cui-space-sm);
+    padding: 8px 12px;
+    border: 0;
+    background: transparent;
+    color: var(--cui-text-primary);
     cursor: pointer;
-    transition: background var(--cui-duration-fast) var(--cui-ease-standard);
+    text-align: start;
+    font: inherit;
+    font-size: var(--cui-text-sm);
+    transition: background-color var(--cui-duration-fast) var(--cui-ease-out);
   }
-
-  .episode-trigger:hover {
-    background: var(--cui-surface-hover);
+  @media (hover: hover) {
+    .episode-trigger:hover {
+      background: var(--cui-surface-hover);
+    }
   }
-
+  .episode-trigger[aria-expanded='true'] {
+    background: var(--cui-surface-selected);
+  }
   .episode-trigger:focus-visible {
     outline: 2px solid var(--cui-primary);
     outline-offset: -2px;
   }
-
-  .episode-thumb {
+  .ep-thumb {
+    flex: none;
     width: 88px;
     height: 50px;
-    background: var(--cui-surface-0);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-md);
-    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
     overflow: hidden;
-    flex-shrink: 0;
+    background: var(--cui-surface-1);
+    border: 1px solid var(--cui-line);
+    border-radius: 0;
+    clip-path: var(--cui-chamfer-xs);
+    color: var(--cui-text-tertiary);
   }
-
+  .ep-thumb.is-packs-thumb {
+    color: var(--cui-warning);
+    border-color: color-mix(in srgb, var(--cui-warning) 35%, var(--cui-line));
+    background: color-mix(in srgb, var(--cui-warning) 8%, var(--cui-surface-1));
+  }
   .ep-img {
     width: 100%;
     height: 100%;
     object-fit: cover;
   }
-
-  .ep-badge-wrapper {
-    position: absolute;
-    bottom: 4px;
-    left: 4px;
-    z-index: 2;
+  .ep-thumb-code {
+    font: 700 0.62rem/1 var(--cui-font-mono);
+    letter-spacing: 0.04em;
   }
-
   .episode-main {
+    display: grid;
+    gap: 4px;
     flex: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 0.25rem;
     min-width: 0;
   }
-
-  .ep-header-row,
-  .ep-meta-row {
+  .ep-header-row {
     display: flex;
-    align-items: center;
-    gap: 0.5rem;
     flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    min-width: 0;
   }
-
-  .ep-num {
-    color: var(--cui-primary);
-    font-weight: 800;
-    font-size: 0.78rem;
-    font-family: var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
-  }
-
-  h4 {
-    overflow-wrap: anywhere;
-    margin: 0;
-    font-size: 1rem;
-    font-weight: 700;
+  .ep-title {
     color: var(--cui-text-primary);
-  }
-
-  .ep-meta-row {
-    font-family: var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-secondary);
-  }
-
-  .ep-overview {
-    margin: 0.25rem 0 0;
-    font-size: 0.8rem;
-    color: var(--cui-text-secondary);
-    display: -webkit-box;
-    line-clamp: 2;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
+    font-size: var(--cui-text-sm);
+    font-weight: 700;
+    min-width: 0;
     overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
-
-  .chevron {
+  .ep-meta-row {
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    color: var(--cui-text-secondary);
+    font-family: var(--cui-font-mono);
+    font-size: 0.7rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .ep-meta-row .sep {
     color: var(--cui-text-tertiary);
   }
-
   .release-list {
-    display: flex;
-    flex-direction: column;
-    padding-bottom: var(--cui-space-xs);
-    background: transparent;
-    border-top: 1px solid var(--cui-glass-border);
+    border-top: 1px solid var(--cui-line);
+    background: color-mix(in srgb, var(--cui-surface-0) 78%, var(--cui-surface-1));
+    padding: 4px 10px 8px;
   }
-
+  .pack-note {
+    color: var(--cui-warning);
+    font-size: var(--cui-text-xs);
+    margin: 6px 0 4px;
+    padding: 6px 10px;
+    border: 1px solid var(--cui-tone-warning-border);
+    background: var(--cui-tone-warning-bg);
+    clip-path: var(--cui-chamfer-xs);
+  }
+  .pack-note.is-verified {
+    color: var(--cui-secondary);
+    border-color: color-mix(in srgb, var(--cui-secondary) 35%, var(--cui-line));
+    background: color-mix(in srgb, var(--cui-secondary) 8%, transparent);
+  }
   .manual-url-action {
-    padding-top: var(--cui-space-xs);
-    display: flex;
-    justify-content: flex-end;
+    padding-top: 6px;
+    text-align: end;
   }
-
-  @media (max-width: 768px) {
-    .episode-thumb {
-      width: 72px;
-      height: 48px;
-    }
-    .ep-overview {
-      display: none;
-    }
-    h4 {
-      font-size: 0.8rem;
-    }
+  @media (max-width: 580px) {
     .episode-trigger {
       gap: var(--cui-space-xs);
+      padding: 8px;
+    }
+    .ep-thumb {
+      width: 68px;
+      height: 38px;
+    }
+    .ep-title {
+      white-space: normal;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .episode-trigger {
+      transition: none;
     }
   }
 </style>

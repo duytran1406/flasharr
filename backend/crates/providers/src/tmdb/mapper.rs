@@ -12,14 +12,20 @@ use flasharr_core::{
             CollectionRef, ContentRating, EpisodeInfo, Genre, Keyword, ReleaseDate, SeasonDetails,
             TrailerVideo,
         },
-        MediaDetails, MediaSummary, Page, PageHeader, SeasonInfo,
+        CreditEntry, CreditRole, MediaCredits, MediaDetails, MediaSummary, Page, PageHeader,
+        SeasonInfo,
     },
 };
 
-use super::models::{
-    year_of, AlternativeTitle, Collection, Episode, FindResults, MovieDetails, MovieSummary,
-    NetworkRef, ProductionCountry, SeasonDetails as TmdbSeasonDetails, SeriesDetails,
-    SeriesSummary, Translations, Videos, WatchProviders,
+use super::{
+    models::{
+        year_of, AlternativeTitle, Collection, Episode, FindResults, MovieDetails, MovieSummary,
+        NetworkRef, ProductionCountry, SeasonDetails as TmdbSeasonDetails, SeriesDetails,
+        SeriesSummary, TmdbAggregateCastMember, TmdbCastMember, TmdbEpisodeCreditsResponse,
+        TmdbMovieCreditsResponse, TmdbSeasonAggregateCreditsResponse, Translations, Videos,
+        WatchProviders,
+    },
+    PROVIDER,
 };
 
 /// The kind of a name field in TMDB JSON: a movie uses `title` and
@@ -471,6 +477,133 @@ pub fn seasons_of(record: &SeriesDetails) -> Vec<SeasonInfo> {
 }
 
 /// One season and its episodes, mapped to the port type (ADR 0016 §2/§7).
+fn map_cast_member(member: &TmdbCastMember, credit_group: &str) -> CreditEntry {
+    CreditEntry {
+        person_id: member.id,
+        name: member.name.clone(),
+        character: member.character.clone(),
+        roles: member
+            .character
+            .as_deref()
+            .filter(|c| !c.trim().is_empty())
+            .map(|c| {
+                vec![CreditRole {
+                    character: c.to_owned(),
+                    episode_count: None,
+                }]
+            })
+            .unwrap_or_default(),
+        order: member.order,
+        episode_count: None,
+        known_for_department: member.known_for_department.clone(),
+        credit_group: credit_group.to_owned(),
+        source: PROVIDER.to_owned(),
+        profile_path: clean(member.profile_path.as_deref()),
+        character_image: None,
+        gender: member.gender,
+    }
+}
+
+fn map_aggregate_member(member: &TmdbAggregateCastMember) -> CreditEntry {
+    let roles: Vec<CreditRole> = member
+        .roles
+        .iter()
+        .filter_map(|r| {
+            let name = r.character.as_deref()?.trim();
+            if name.is_empty() {
+                None
+            } else {
+                Some(CreditRole {
+                    character: name.to_owned(),
+                    episode_count: r.episode_count,
+                })
+            }
+        })
+        .collect();
+    let character = match roles.len() {
+        0 => None,
+        1 => Some(roles[0].character.clone()),
+        _ => Some(
+            roles
+                .iter()
+                .map(|r| r.character.as_str())
+                .collect::<Vec<_>>()
+                .join(" / "),
+        ),
+    };
+    CreditEntry {
+        person_id: member.id,
+        name: member.name.clone(),
+        character,
+        roles,
+        order: member.order,
+        episode_count: member.total_episode_count,
+        known_for_department: member.known_for_department.clone(),
+        credit_group: "season_aggregate".to_owned(),
+        source: PROVIDER.to_owned(),
+        profile_path: clean(member.profile_path.as_deref()),
+        character_image: None,
+        gender: member.gender,
+    }
+}
+
+pub fn movie_credits(media: &MediaRef, record: &TmdbMovieCreditsResponse) -> MediaCredits {
+    MediaCredits {
+        media: media.clone(),
+        season_number: None,
+        episode_number: None,
+        source: PROVIDER.to_owned(),
+        cast: record
+            .cast
+            .iter()
+            .map(|m| map_cast_member(m, "cast"))
+            .collect(),
+        guest_stars: Vec::new(),
+        season_aggregate_cast: Vec::new(),
+    }
+}
+
+pub fn season_aggregate_credits(
+    media: &MediaRef,
+    season: u32,
+    record: &TmdbSeasonAggregateCreditsResponse,
+) -> MediaCredits {
+    MediaCredits {
+        media: media.clone(),
+        season_number: Some(season),
+        episode_number: None,
+        source: PROVIDER.to_owned(),
+        cast: Vec::new(),
+        guest_stars: Vec::new(),
+        season_aggregate_cast: record.cast.iter().map(map_aggregate_member).collect(),
+    }
+}
+
+pub fn episode_credits(
+    media: &MediaRef,
+    season: u32,
+    episode: u32,
+    record: &TmdbEpisodeCreditsResponse,
+) -> MediaCredits {
+    MediaCredits {
+        media: media.clone(),
+        season_number: Some(season),
+        episode_number: Some(episode),
+        source: PROVIDER.to_owned(),
+        cast: record
+            .cast
+            .iter()
+            .map(|m| map_cast_member(m, "cast"))
+            .collect(),
+        guest_stars: record
+            .guest_stars
+            .iter()
+            .map(|m| map_cast_member(m, "guest_star"))
+            .collect(),
+        season_aggregate_cast: Vec::new(),
+    }
+}
+
 pub fn season_details(record: &TmdbSeasonDetails) -> SeasonDetails {
     SeasonDetails {
         season: SeasonInfo {

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { RawSearchResult } from '../smart-search/resultUtils';
-import { buildSmartGrabPlan, uniqueGrabFiles, type SmartGrabSeasonInput } from './smartGrabUtils';
+import {
+  buildSmartGrabPlan,
+  collectSeasonPackCandidates,
+  uniqueGrabFiles,
+  type SmartGrabSeasonInput,
+} from './smartGrabUtils';
 
 const file = (id: string, source = 'torrent', episodes?: number[]): RawSearchResult => ({
   name: `${id}.1080p.mkv`,
@@ -210,5 +215,42 @@ describe('Smart Grab season coverage', () => {
       expect(set.files.some((entry) => entry.isFallback)).toBe(true);
       expect(set.missingEpisodes).toEqual([3]);
     }
+  });
+
+  it('exposes unverified season packs for explicit grabbing without inflating episode coverage', () => {
+    const input: SmartGrabSeasonInput[] = [
+      {
+        season: 1,
+        episode_count: 8,
+        episodes_grouped: [],
+        packages: [
+          {
+            coveredEpisodes: [],
+            result: {
+              ...file('spidey-pack', 'torrent'),
+              name: 'Marvels.Spidey.S01.COMPLETE.720p.WEB-DL',
+              seeders: 12,
+              size: 4 * 1024 ** 3,
+              coverage: { kind: 'season_pack', season: 1 },
+            },
+          },
+          {
+            coveredEpisodes: [],
+            result: {
+              ...file('spidey-pack', 'torrent'),
+              name: 'Marvels.Spidey.S01.COMPLETE.720p.WEB-DL',
+              coverage: { kind: 'season_pack', season: 1 },
+            },
+          },
+        ],
+      },
+    ];
+    expect(buildSmartGrabPlan(input, {}).quickGrabScenarios).toEqual([]);
+    const packs = collectSeasonPackCandidates(input, 1);
+    expect(packs).toHaveLength(1);
+    expect(packs[0].verifiedEpisodeCount).toBe(0);
+    expect(packs[0].quality).toBe('720p');
+    expect(packs[0].seeders).toBe(12);
+    expect(packs[0].file.packageSelection).toBe(true);
   });
 });

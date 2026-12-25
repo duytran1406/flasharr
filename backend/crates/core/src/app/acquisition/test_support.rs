@@ -55,6 +55,9 @@ pub(super) fn test_config() -> PipelineConfig {
         progress_flush: secs(3),
         client_rescan: secs(10),
         label: "flasharr".to_owned(),
+        resolve_concurrency: 4,
+        retry_jitter_max: Duration::ZERO,
+        recovery_stagger: Duration::ZERO,
     }
 }
 
@@ -101,6 +104,29 @@ impl Harness {
         Self::build(Arc::new(InMemoryAcquisitionRepo::new()), None, None)
     }
 
+    pub fn with_config(config: PipelineConfig) -> Self {
+        Self::build_with(
+            Arc::new(InMemoryAcquisitionRepo::new()),
+            None,
+            None,
+            None,
+            config,
+        )
+    }
+
+    pub fn with_config_and_resolver(
+        config: PipelineConfig,
+        resolver: Arc<dyn LinkResolver>,
+    ) -> Self {
+        Self::build_with(
+            Arc::new(InMemoryAcquisitionRepo::new()),
+            None,
+            None,
+            Some(resolver),
+            config,
+        )
+    }
+
     /// `repo` is what the test reads and writes directly. `supervisor_repo`, when
     /// set, is what the supervisor sees (a wrapper around `repo`), and
     /// `client`, when set, replaces the fake client.
@@ -109,12 +135,24 @@ impl Harness {
         supervisor_repo: Option<Arc<dyn AcquisitionRepo>>,
         client: Option<Arc<dyn DownloadClient>>,
     ) -> Self {
+        Self::build_with(repo, supervisor_repo, client, None, test_config())
+    }
+
+    fn build_with(
+        repo: Arc<InMemoryAcquisitionRepo>,
+        supervisor_repo: Option<Arc<dyn AcquisitionRepo>>,
+        client: Option<Arc<dyn DownloadClient>>,
+        custom_resolver: Option<Arc<dyn LinkResolver>>,
+        config: PipelineConfig,
+    ) -> Self {
         let clock = Arc::new(FakeClock::new(Timestamp(1_000_000)));
         let resolver = Arc::new(FakeLinkResolver::new(ProviderId::new(RESOLVER).unwrap()));
+        let resolver_in_use: Arc<dyn LinkResolver> =
+            custom_resolver.unwrap_or_else(|| resolver.clone());
         let fake_client = Arc::new(FakeDownloadClient::new(ClientId::new(ENGINE).unwrap()));
         let client_in_use: Arc<dyn DownloadClient> = client.unwrap_or_else(|| fake_client.clone());
         let providers = Arc::new(FixedProviders::new(
-            vec![resolver.clone() as Arc<dyn LinkResolver>],
+            vec![resolver_in_use],
             vec![client_in_use],
         ));
         let placement = Arc::new(FakePlacement::default());
@@ -127,7 +165,7 @@ impl Harness {
             clock: clock.clone(),
             import: None,
         };
-        let supervisor = Supervisor::new(parts, test_config());
+        let supervisor = Supervisor::new(parts, config);
         let service =
             AcquisitionService::new(supervisor.clone(), Arc::new(SequentialIds::new("acq")));
         Self {
@@ -195,6 +233,7 @@ impl Harness {
                 bytes_per_sec: 100,
             },
             content_path: Some(format!("/downloads/{id}")),
+            files: Vec::new(),
         }
     }
 

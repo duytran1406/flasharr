@@ -41,6 +41,8 @@ pub enum ApiLogin {
     /// in production; the legacy code ignored the status and parsed the body.
     OkWithBadStatus,
     Refuse,
+    /// Returns an nginx HTML 405 page (shadow-ban / WAF block).
+    WafHtml405,
     RedirectSameOrigin,
     /// Redirect to another origin (the URL is set in [`Behaviour::other_origin`]).
     RedirectOtherOrigin,
@@ -207,6 +209,12 @@ async fn api_login(
                 .into_response()
         }
         ApiLogin::Refuse => json_text(LOGIN_REFUSED),
+        ApiLogin::WafHtml405 => (
+            StatusCode::METHOD_NOT_ALLOWED,
+            [(header::CONTENT_TYPE, "text/html")],
+            "<html><head><title>405 Not Allowed</title></head><body>nginx</body></html>".to_owned(),
+        )
+            .into_response(),
         ApiLogin::RedirectSameOrigin => (
             StatusCode::TEMPORARY_REDIRECT,
             [(header::LOCATION, "/api/user/login-again")],

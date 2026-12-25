@@ -1,12 +1,14 @@
+<!-- Lucian UX/UI Prompt #044 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#044 -->
 <script lang="ts">
-  import { ChevronDown, ChevronUp, Layers, Server, Video } from 'lucide-svelte';
+  import { Disclosure, navigateDisclosure } from '@media-set/core-ui';
+  import type { ChevronDown } from 'lucide-svelte';
   import { Badge, type BadgeVariant } from '@media-set/core-ui';
   import SmartGrabSetCard from './SmartGrabSetCard.svelte';
   import type { SmartGrabSet } from './smartGrabUtils';
 
   interface Props {
     title: string;
-    icon: string;
+    icon: typeof ChevronDown;
     meta: string;
     sets: SmartGrabSet[];
     expanded: boolean;
@@ -22,7 +24,7 @@
 
   let {
     title,
-    icon,
+    icon: Icon,
     meta,
     sets,
     expanded,
@@ -35,16 +37,21 @@
     onToggleSet,
     onGrabSet,
   }: Props = $props();
+  const panelId = $props.id();
 </script>
 
 <div class="grab-section" class:expanded>
-  <button class="section-header" type="button" aria-expanded={expanded} onclick={onToggle}>
+  <button
+    class="section-header u044-q"
+    type="button"
+    id="{panelId}-trigger"
+    aria-controls={panelId}
+    onkeydown={navigateDisclosure}
+    aria-expanded={expanded}
+    onclick={onToggle}
+  >
     <div class="section-left">
-      <span class="section-icon" aria-hidden="true"
-        >{#if icon === 'high_quality'}<Video size={18} />{:else if icon === 'group_work'}<Layers
-            size={18}
-          />{:else}<Server size={18} />{/if}</span
-      >
+      <span class="section-icon" aria-hidden="true"><Icon size={18} /></span>
       <span class="section-title">{title}</span>
       {#if badgeText}
         <Badge text={badgeText} variant={badgeVariant} size="xs" />
@@ -52,13 +59,11 @@
     </div>
     <div class="section-right">
       <span class="section-meta">{meta}</span>
-      <span class="chevron" aria-hidden="true"
-        >{#if expanded}<ChevronUp size={18} />{:else}<ChevronDown size={18} />{/if}</span
-      >
+      <span class="cui-disclosure-trigger-pm" aria-hidden="true"></span>
     </div>
   </button>
-  {#if expanded}
-    <div class="section-content">
+  <Disclosure bodyOnly id={panelId} open={expanded}>
+    <div class="section-content u044-group">
       {#if sets.length === 0}
         <div class="section-empty" role="status">No eligible {title.toLowerCase()} groups.</div>
       {:else}
@@ -68,9 +73,9 @@
             expanded={expandedSetId === set.id}
             {isGrabbing}
             {downloadedCount}
-            badgeVariant={title === 'BY QUALITY'
+            badgeVariant={title === 'By quality'
               ? 'quality'
-              : title === 'BY RELEASE GROUP'
+              : title === 'By release group'
                 ? 'source'
                 : 'purple'}
             onToggleFiles={() => onToggleSet(set.id)}
@@ -79,20 +84,20 @@
         {/each}
       {/if}
     </div>
-  {/if}
+  </Disclosure>
 </div>
 
 <style>
   .grab-section {
-    border-bottom: 1px solid var(--cui-glass-border);
+    border-bottom: 1px solid var(--cui-line, var(--cui-glass-border));
   }
   .grab-section.expanded .section-header {
     background: var(--cui-surface-selected);
   }
   .section-header {
     width: 100%;
-    min-height: var(--cui-touch-min);
-    padding: var(--cui-space-sm);
+    min-height: var(--cui-row-height, 56px);
+    padding: var(--cui-space-sm) var(--cui-space-xs);
     gap: var(--cui-space-xs);
     flex-wrap: wrap;
     background: transparent;
@@ -102,18 +107,17 @@
     align-items: center;
     cursor: pointer;
     color: var(--cui-text-primary);
-    transition: background var(--cui-duration-fast) var(--cui-ease-standard);
+    transition: background-color 0.4s var(--ux-ease);
   }
-
-  .section-header:hover {
-    background: var(--cui-surface-hover);
+  @media (hover: hover) {
+    .section-header:hover {
+      background: var(--cui-surface-hover);
+    }
   }
-
   .section-header:focus-visible {
     outline: 2px solid var(--cui-primary);
     outline-offset: -2px;
   }
-
   .section-left,
   .section-right {
     display: flex;
@@ -121,46 +125,30 @@
     gap: var(--cui-space-xs);
     flex-wrap: wrap;
   }
-
   .section-icon {
     display: flex;
     color: var(--cui-text-secondary);
   }
-
   .section-title {
-    font-family: var(--cui-font-body);
-    font-size: 12px;
-    font-weight: 800;
-    letter-spacing: 0.08em;
+    font-family: var(--cui-font-heading);
+    font-size: var(--cui-text-base);
+    font-weight: 700;
     color: var(--cui-text-primary);
   }
-
   .section-meta {
-    font-family: var(--cui-font-mono);
+    font: 400 var(--cui-text-xs) var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: 12px;
     color: var(--cui-text-secondary);
   }
-
-  .chevron {
-    display: flex;
-    color: var(--cui-text-tertiary);
-  }
-
   .section-empty {
-    padding: 1rem;
+    padding: var(--cui-space-md);
     text-align: center;
     color: var(--cui-text-tertiary);
-    font-size: 0.78rem;
+    font-size: var(--cui-text-sm);
   }
-
-  @media (max-width: 768px) {
+  @media (prefers-reduced-motion: reduce) {
     .section-header {
-      min-height: 48px;
-      padding: 0.75rem;
-    }
-    .section-title {
-      font-size: 0.75rem;
+      transition: none;
     }
   }
 </style>

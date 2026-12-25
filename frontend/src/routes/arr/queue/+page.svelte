@@ -1,5 +1,7 @@
+<!-- Lucian UX/UI Prompt #019 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#019 -->
 <!-- Lucian UX/UI Prompt #083 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#083 -->
 <script lang="ts">
+  import { authStore } from '$lib/stores/auth.svelte';
   import {
     BrushCleaning,
     CircleAlert,
@@ -33,8 +35,14 @@
     formatQueueEta,
     humanizeQueueStage,
   } from '$lib/components/arr/arrOpsHelpers';
-  import LibraryOpsNav from '$lib/components/arr/LibraryOpsNav.svelte';
   import QueueRow from '$lib/components/arr/QueueRow.svelte';
+  import {
+    computeTableSlots,
+    OPS_PAGE_SIZE_DEFAULT,
+    OPS_PAGE_SIZE_OPTIONS,
+    paginateWantedRows,
+  } from '$lib/components/arr/wantedHelpers';
+  import LucianPagination from '$lib/components/ui/LucianPagination.svelte';
   import admin, {
     itemRowKey,
     matchesLibraryScope,
@@ -49,6 +57,8 @@
 
   let scope = $state<LibraryScopeFilter>('all');
   let query = $state('');
+  let currentPage = $state(1);
+  let pageSize = $state<number>(OPS_PAGE_SIZE_DEFAULT);
   let inspectedItem = $state<QueueItemDto | null>(null);
   let pendingRemove = $state<QueueItemDto | null>(null);
 
@@ -92,11 +102,23 @@
     });
   });
 
+  const paged = $derived(paginateWantedRows(filteredQueue, currentPage, pageSize));
+  const tableSlots = $derived(computeTableSlots(pageSize, paged.totalItems, paged.totalPages));
+
+  let prevFilterSig = '';
+  $effect(() => {
+    const sig = `${scope}|${query}|${pageSize}`;
+    if (prevFilterSig && sig !== prevFilterSig) {
+      currentPage = 1;
+    }
+    prevFilterSig = sig;
+  });
+
   onMount(() => {
     pageHeader.set({
       kind: 'title',
       icon: 'downloading',
-      title: 'Activity Queue',
+      title: 'Activity queue',
       accent: 'var(--cui-primary)',
     });
     ensureRealtimeStatusSync();
@@ -119,10 +141,8 @@
   <title>Library Ops · Activity Queue - Flasharr</title>
 </svelte:head>
 
-<section class="ops-page" aria-label="Automation Queue">
-  <LibraryOpsNav active="queue" />
-
-  <div class="arr-toolbar bento-card" role="toolbar" aria-label="Queue operations and filters">
+<section class="ops-page glass-panel" aria-label="Automation Queue">
+  <div class="arr-toolbar" role="toolbar" aria-label="Queue operations and filters">
     <div class="ops-cluster" role="group" aria-label="Queue operations">
       <Button
         variant="secondary"
@@ -133,16 +153,18 @@
         Refresh
       </Button>
 
-      <Button
-        variant="ghost"
-        size="sm"
-        loading={admin.queueBusy}
-        disabled={admin.queueBusy || admin.loading}
-        onclick={() => admin.sweepQueue()}
-        title="Remove stale or completed entries from the queue"
-        ><BrushCleaning size={16} aria-hidden="true" />
-        Sweep Stale
-      </Button>
+      {#if !authStore.isViewer}
+        <Button
+          variant="ghost"
+          size="sm"
+          loading={admin.queueBusy}
+          disabled={admin.queueBusy || admin.loading}
+          onclick={() => admin.sweepQueue()}
+          title="Remove stale or completed entries from the queue"
+          ><BrushCleaning size={16} aria-hidden="true" />
+          Sweep Stale
+        </Button>
+      {/if}
 
       <span class="ws-pill" class:live={$isRealtimeConnected}>
         <span class="ws-dot" aria-hidden="true"></span>
@@ -157,7 +179,7 @@
     </div>
 
     <div class="filter-cluster" role="group" aria-label="Queue filters">
-      <div class="pill-group" role="group" aria-label="Filter media type">
+      <div class="pill-group u019" role="group" aria-label="Filter media type">
         {#each SCOPE_OPTIONS as opt (opt.id)}
           <button
             type="button"
@@ -166,6 +188,7 @@
             aria-pressed={scope === opt.id}
             onclick={() => (scope = opt.id)}
           >
+            <i aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.4l3 3 6-6.4" /></svg></i>
             <span>{opt.label}</span>
             <span class="pill-count">
               {opt.id === 'all'
@@ -214,7 +237,7 @@
   {/if}
 
   {#if admin.loading && admin.queue.length === 0}
-    <div class="table-shell bento-card" aria-busy="true" aria-live="polite">
+    <div class="table-shell" aria-busy="true" aria-live="polite">
       <div class="skeleton-list">
         {#each [0, 1, 2, 3] as idx (idx)}
           <div class="skeleton-row">
@@ -228,7 +251,7 @@
       </div>
     </div>
   {:else if !admin.error && filteredQueue.length === 0}
-    <div class="empty-panel bento-card">
+    <div class="empty-panel">
       <span class="empty-icon"><Zap size={26} aria-hidden="true" /></span>
       {#if admin.queue.length === 0}
         <h3>Activity queue is clear</h3>
@@ -260,7 +283,7 @@
       {/if}
     </div>
   {:else if filteredQueue.length > 0}
-    <div class="table-shell bento-card">
+    <div class="table-shell" style={`--cui-table-slots: ${tableSlots};`}>
       <table>
         <thead>
           <tr>
@@ -274,7 +297,7 @@
           </tr>
         </thead>
         <tbody>
-          {#each filteredQueue as item (itemRowKey(item.library, item.id))}
+          {#each paged.items as item (itemRowKey(item.library, item.id))}
             <QueueRow
               {item}
               onGrab={(id, lib) => admin.grabQueueItem(id, lib)}
@@ -285,6 +308,35 @@
           {/each}
         </tbody>
       </table>
+    </div>
+    <div class="ops-pagination-footer">
+      <div class="ops-page-meta">
+        <span class="ops-page-range">
+          Showing {paged.start}–{paged.end} of {paged.totalItems} items
+        </span>
+        <label class="ops-page-size">
+          <span class="sr-only">Rows per page</span>
+          <select
+            class="cui-field ops-page-size-select"
+            aria-label="Rows per page"
+            value={String(pageSize)}
+            onchange={(e) => {
+              pageSize =
+                Number((e.currentTarget as HTMLSelectElement).value) || OPS_PAGE_SIZE_DEFAULT;
+            }}
+          >
+            {#each OPS_PAGE_SIZE_OPTIONS as opt (opt)}
+              <option value={String(opt)}>{opt} / page</option>
+            {/each}
+          </select>
+        </label>
+      </div>
+      <LucianPagination
+        currentPage={paged.currentPage}
+        totalPages={paged.totalPages}
+        onPage={(p) => (currentPage = p)}
+        ariaLabel="Queue table pagination"
+      />
     </div>
   {/if}
 </section>
@@ -298,10 +350,10 @@
   ariaLabel="Queue Release Details"
 >
   {#snippet header()}
-    <div class="modal-head-wrap">
+    <div class="ops-modal-head">
       <div>
-        <h3>Queue Transfer Details</h3>
-        <p class="modal-sub">Live acquisition &amp; library import state</p>
+        <h3 class="modal-title">Queue Transfer Details</h3>
+        <p class="ops-modal-sub">Live acquisition &amp; library import state</p>
       </div>
       <button
         type="button"
@@ -318,9 +370,9 @@
     {@const stage = humanizeQueueStage(inspectedItem.status, inspectedItem.progress)}
     {@const kindMeta = formatArrMediaKind(inspectedItem.library)}
     {@const traits = extractReleaseTraits(inspectedItem.title)}
-    <div class="inspect-stack">
+    <div class="ops-inspector inspect-stack">
       <div class="inspect-box">
-        <small>RELEASE TITLE</small>
+        <small>Release title</small>
         <code class="full-title">{inspectedItem.title}</code>
         {#if traits.length > 0}
           <div class="traits-row">
@@ -333,21 +385,21 @@
 
       <div class="inspect-grid">
         <div class="inspect-box">
-          <small>MEDIA TYPE</small>
+          <small>Media type</small>
           <b>{kindMeta.label} (#{inspectedItem.id})</b>
         </div>
         <div class="inspect-box">
-          <small>CURRENT STAGE</small>
+          <small>Current stage</small>
           <Badge variant={stage.variant} size="xs">{stage.label}</Badge>
         </div>
         <div class="inspect-box">
-          <small>REMAINING / TOTAL</small>
+          <small>Remaining / total</small>
           <b>
             {formatQueueBytes(inspectedItem.size_left)} / {formatQueueBytes(inspectedItem.size)}
           </b>
         </div>
         <div class="inspect-box">
-          <small>ETA</small>
+          <small>Eta</small>
           <b>{formatQueueEta(inspectedItem.eta, inspectedItem.status)}</b>
         </div>
       </div>
@@ -360,7 +412,7 @@
     {#if inspectedItem}
       {@const current = inspectedItem}
       {@const stage = humanizeQueueStage(current.status, current.progress)}
-      <div class="modal-footer-bar">
+      <div class="ops-modal-footer">
         <div>
           <Button
             variant="danger"
@@ -371,10 +423,10 @@
               pendingRemove = target;
             }}
             ><Trash2 size={16} aria-hidden="true" />
-            <Trash2 size={16} aria-hidden="true" /> Remove from Queue
+            Remove from Queue
           </Button>
         </div>
-        <div class="footer-right">
+        <div class="ops-footer-actions">
           {#if stage.isHeld}
             <Button
               variant="primary"
@@ -404,9 +456,9 @@
   ariaLabel="Remove from Activity Queue"
 >
   {#snippet header()}
-    <div class="modal-head-wrap">
+    <div class="ops-modal-head">
       <div>
-        <h3>Remove from Queue</h3>
+        <h3 class="modal-title">Remove from Queue</h3>
       </div>
       <button
         type="button"
@@ -426,9 +478,9 @@
   {/if}
 
   {#snippet footer()}
-    <div class="modal-footer-bar">
+    <div class="ops-modal-footer">
       <div></div>
-      <div class="footer-right">
+      <div class="ops-footer-actions">
         <Button variant="ghost" size="sm" onclick={() => (pendingRemove = null)}>Cancel</Button>
         <Button
           variant="danger"
@@ -454,22 +506,14 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 4px 10px;
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-sm);
-    background: var(--cui-input-bg);
-    font-family: var(--cui-font-mono);
+    min-height: var(--cui-control-height);
     font-size: var(--cui-text-xs);
-    font-weight: 800;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-weight: 500;
     color: var(--cui-text-tertiary);
   }
 
   .ws-pill.live {
-    color: var(--cui-secondary);
-    border-color: color-mix(in srgb, var(--cui-secondary) 35%, transparent);
-    background: color-mix(in srgb, var(--cui-secondary) 10%, transparent);
+    color: var(--cui-success);
   }
 
   .ws-dot {
@@ -485,6 +529,7 @@
     gap: 6px;
     padding: 0 6px;
     font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
     font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
   }
@@ -494,14 +539,7 @@
   }
 
   .mini-counters b.gold {
-    color: var(--cui-gold);
-  }
-
-  .skeleton-list {
-    display: flex;
-    flex-direction: column;
-    gap: var(--cui-space-xs);
-    padding: var(--cui-space-md);
+    color: var(--cui-warning);
   }
 
   .skeleton-row {
@@ -512,107 +550,13 @@
     padding: 4px 0;
   }
 
-  .sk {
-    display: block;
-    height: 16px;
-    border-radius: var(--cui-radius-sm);
-    background: var(--cui-surface-2);
-  }
-
-  .sk-wide {
-    height: 28px;
-  }
-
-  .sk-pill {
-    width: 5rem;
-  }
-
-  .sk-bar {
-    height: 10px;
-  }
-
-  .sk-num {
-    width: 4rem;
-    justify-self: end;
-  }
-
   /* ── Modals ── */
-  .modal-head-wrap {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: var(--cui-space-md);
-    width: 100%;
-  }
-
-  .modal-head-wrap h3 {
-    margin: 0;
-    font-family: var(--cui-font-heading);
-    font-size: var(--cui-text-lg);
-    color: var(--cui-text-primary);
-  }
-
-  .modal-sub {
-    margin: 4px 0 0;
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-secondary);
-  }
-
-  .inspect-stack {
-    display: flex;
-    flex-direction: column;
-    gap: var(--cui-space-sm);
-  }
-
-  .inspect-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--cui-space-xs);
-  }
-
-  .inspect-box {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    padding: 0.6rem 0.75rem;
-    border-radius: var(--cui-radius-control, 8px);
-    background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
-  }
-
-  .inspect-box small {
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 800;
-    color: var(--cui-text-tertiary);
-  }
-
-  .inspect-box b {
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-primary);
-  }
 
   .full-title {
     font-family: var(--cui-font-mono);
     font-size: var(--cui-text-xs);
     color: var(--cui-text-primary);
     overflow-wrap: anywhere;
-  }
-
-  .traits-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-
-  .trait-pill {
-    padding: 1px 6px;
-    border-radius: var(--cui-radius-sm);
-    background: var(--cui-input-bg-heavy);
-    border: 1px solid var(--cui-glass-border);
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-secondary);
   }
 
   .stage-explain,
@@ -626,26 +570,5 @@
 
   .confirm-copy strong {
     color: var(--cui-text-primary);
-  }
-
-  .modal-footer-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--cui-space-xs);
-    width: 100%;
-  }
-
-  .footer-right {
-    display: flex;
-    align-items: center;
-    gap: var(--cui-space-xs);
-  }
-
-  @media (max-width: 768px) {
-    .inspect-grid {
-      grid-template-columns: 1fr;
-    }
   }
 </style>

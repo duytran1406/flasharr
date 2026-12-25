@@ -92,6 +92,24 @@ impl Segments {
         Some(index)
     }
 
+    /// The current end offset (exclusive) of segment `index`.
+    pub fn segment_end(&self, index: usize) -> Option<u64> {
+        self.lock()
+            .inner
+            .segments()
+            .get(index)
+            .map(|segment| segment.end)
+    }
+
+    /// Marks segment `index` unowned so another worker can pick up its
+    /// remaining bytes via [`Segments::take_unfinished`].
+    pub fn release(&self, index: usize) {
+        let mut table = self.lock();
+        if let Some(taken) = table.taken.get_mut(index) {
+            *taken = false;
+        }
+    }
+
     /// Takes the first segment nobody owns and that still has work, marking
     /// it owned. This is how the first worker picks up a fresh or resumed
     /// table; later workers steal via [`Segments::claim`].
@@ -207,5 +225,20 @@ mod tests {
         // Because claim_owned marked segment 1 taken, another worker calling
         // take_unfinished must NOT claim segment 1 concurrently.
         assert_eq!(state.take_unfinished(), None);
+    }
+
+    #[test]
+    fn segment_end_reflects_stolen_tail_and_release_allows_reclaim() {
+        let state = Segments::new(SegmentTable::split(1000, 1), 1000);
+        assert_eq!(state.take_unfinished(), Some(0));
+        assert_eq!(state.segment_end(0), Some(1000));
+        let stolen = state.claim_owned(100).expect("split succeeds");
+        assert_eq!(stolen, 1);
+        assert_eq!(state.segment_end(0), Some(500));
+        assert_eq!(state.segment_end(1), Some(1000));
+        assert_eq!(state.take_unfinished(), None);
+
+        state.release(0);
+        assert_eq!(state.take_unfinished(), Some(0));
     }
 }

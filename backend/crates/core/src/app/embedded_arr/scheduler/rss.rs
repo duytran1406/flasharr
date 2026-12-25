@@ -804,6 +804,7 @@ fn build_rss_automated_candidate(
         info_hash,
         seeders: item.seeders,
         cache: CacheState::Unknown,
+        files: Vec::new(),
     };
     Ok(AutomatedCandidate::from_release_candidate(cand))
 }

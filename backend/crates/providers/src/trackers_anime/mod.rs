@@ -89,6 +89,7 @@ impl AnimeRssItem {
             seeders: self.seeders,
             origin_label: self.origin_label,
             cache_hint: None,
+            files: Vec::new(),
         }
     }
 }

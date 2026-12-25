@@ -17,4 +17,16 @@ topic: string,
 /**
  * Media and target, as the session will search them.
  */
-media: MediaRefDto, target: TargetDto, };
+media: MediaRefDto, target: TargetDto, 
+/**
+ * True when this response reused a finished session from the warm cache.
+ */
+cached: boolean, 
+/**
+ * True when this response attached to an already-running session.
+ */
+resumed: boolean, 
+/**
+ * Seconds elapsed since a cached session finished (`None` while running/fresh).
+ */
+cached_age_secs?: number | null, };

@@ -580,7 +580,6 @@
         </div>
 
         <div class="card-hero">
-          <div class="hero-halftone" aria-hidden="true"></div>
           <p class="hero-copy">
             {#if executeResult}
               {activeKindMeta.label} imported. Add another source or connect a media server for library
@@ -601,7 +600,7 @@
             <!-- Source Kind Selector (Lucian #015 spring-sliding radio cards) -->
             <div class="field-group">
               <span class="field-label" id="arr-kind-label">
-                <Server size={16} aria-hidden="true" />SOURCE APPLICATION
+                <Server size={16} aria-hidden="true" />Source application
               </span>
               <MigrationSourceKindRadio
                 options={ARR_KIND_OPTIONS}
@@ -620,7 +619,7 @@
                 </span>
                 <input
                   id="arr-migrate-url"
-                  class="mono-input"
+                  class="cui-field mono-input"
                   type="text"
                   inputmode="url"
                   bind:value={arrUrl}
@@ -634,12 +633,12 @@
 
               <div class="field-group">
                 <label class="field-label" for="arr-migrate-apikey">
-                  <KeyRound size={16} aria-hidden="true" />API KEY
+                  <KeyRound size={16} aria-hidden="true" />API key
                 </label>
                 <div class="secret-input-wrap">
                   <input
                     id="arr-migrate-apikey"
-                    class="mono-input secret-input"
+                    class="cui-field mono-input secret-input"
                     type={revealApiKey ? 'text' : 'password'}
                     bind:value={arrApiKey}
                     placeholder="32-character API key"
@@ -694,7 +693,7 @@
             >
               <summary class="mappings-summary">
                 <span class="field-label">
-                  <Route size={16} aria-hidden="true" />CONTAINER PATH MAPPINGS
+                  <Route size={16} aria-hidden="true" />Container path mappings
                 </span>
                 <small>Optional remote → local mount prefix rewrites</small>
               </summary>
@@ -727,7 +726,7 @@
                       </label>
                       <input
                         id={`map-from-${row.id}`}
-                        class="mono-input"
+                        class="cui-field mono-input"
                         type="text"
                         bind:value={row.from}
                         placeholder={`Remote (${activeKindMeta.exampleFrom})`}
@@ -740,7 +739,7 @@
                       </label>
                       <input
                         id={`map-to-${row.id}`}
-                        class="mono-input"
+                        class="cui-field mono-input"
                         type="text"
                         bind:value={row.to}
                         placeholder={`Local (${activeKindMeta.exampleTo})`}
@@ -776,43 +775,43 @@
             <section class="telemetry-panel" aria-label="Migration preview summary">
               <div class="telemetry-header">
                 <div class="verified-server">
-                  <Badge variant="primary" noDot={false}>VERIFIED</Badge>
+                  <Badge variant="primary" noDot={false}>Verified</Badge>
                   <strong class="server-name">{previewResult.app_name}</strong>
                   <span class="server-version">v{previewResult.version}</span>
                 </div>
-                <span class="step-tag">DRY-RUN SNAPSHOT</span>
+                <span class="step-tag">Dry-run snapshot</span>
               </div>
 
               <div class="metrics-grid">
                 <div class="metric-cell">
-                  <small>TITLES</small>
+                  <small>Titles</small>
                   <b>{previewResult.titles_count}</b>
                 </div>
                 <div class="metric-cell">
-                  <small>MONITORED</small>
+                  <small>Monitored</small>
                   <b>{previewResult.monitored_count}</b>
                 </div>
                 <div class="metric-cell">
-                  <small>EPISODES</small>
+                  <small>Episodes</small>
                   <b>{previewResult.episodes_count}</b>
                 </div>
                 <div class="metric-cell">
-                  <small>ON-DISK FILES</small>
+                  <small>On-disk files</small>
                   <b>{previewResult.files_count}</b>
                 </div>
                 <div class="metric-cell">
-                  <small>PROFILES</small>
+                  <small>Profiles</small>
                   <b>{previewResult.quality_profiles}</b>
                 </div>
                 <div class="metric-cell">
-                  <small>TAGS</small>
+                  <small>Tags</small>
                   <b>{previewResult.tags}</b>
                 </div>
               </div>
 
               <div class="roots-list">
                 <span class="roots-caption">
-                  REMOTE ROOT FOLDERS ({previewResult.root_folders.length})
+                  Remote root folders ({previewResult.root_folders.length})
                 </span>
                 {#if previewResult.root_folders.length === 0}
                   <p class="field-hint">No root folders configured on remote server.</p>
@@ -845,39 +844,39 @@
             >
               <div class="telemetry-header">
                 <div class="verified-server">
-                  <Badge variant="success" noDot={false}>IMPORTED</Badge>
+                  <Badge variant="success" noDot={false}>Imported</Badge>
                   <strong class="server-name">Embedded Library Updated</strong>
                 </div>
-                <span class="step-tag success-tag">COMMITTED</span>
+                <span class="step-tag success-tag">Committed</span>
               </div>
 
               <div class="metrics-grid">
                 <div class="metric-cell">
-                  <small>ROOT FOLDERS</small>
+                  <small>Root folders</small>
                   <b>{executeResult.root_folders_imported}</b>
                 </div>
                 <div class="metric-cell">
-                  <small>PROFILES</small>
+                  <small>Profiles</small>
                   <b>{executeResult.profiles_imported}</b>
                 </div>
                 <div class="metric-cell">
-                  <small>MOVIES</small>
+                  <small>Movies</small>
                   <b>{executeResult.movies_imported}</b>
                 </div>
                 <div class="metric-cell">
-                  <small>SERIES</small>
+                  <small>Series</small>
                   <b>{executeResult.series_imported}</b>
                 </div>
                 <div class="metric-cell">
-                  <small>EPISODES</small>
+                  <small>Episodes</small>
                   <b>{executeResult.episodes_imported}</b>
                 </div>
                 <div class="metric-cell">
-                  <small>FILES LINKED</small>
+                  <small>Files linked</small>
                   <b>{executeResult.files_linked}</b>
                 </div>
                 <div class="metric-cell">
-                  <small>WANTED QUEUED</small>
+                  <small>Wanted queued</small>
                   <b>{executeResult.wanted_queued}</b>
                 </div>
               </div>
@@ -951,11 +950,10 @@
       <article class="bento-card migration-card" aria-labelledby="disk-adoption-heading">
         <div class="bento-head cyan-accent">
           <Radar size={16} aria-hidden="true" />
-          <h2 id="disk-adoption-heading">EXISTING-DISK MEDIA FOLDER ADOPTION</h2>
+          <h2 id="disk-adoption-heading">Existing media folders</h2>
         </div>
 
         <div class="card-hero">
-          <div class="hero-halftone accent-halftone" aria-hidden="true"></div>
           <p class="hero-copy">
             Walk existing movie and TV folders on disk, verify MKV/MP4 stream headers with
             Flasharr's built-in container probe, link <code>.vi</code> and <code>.en</code> sidecar subtitles,
@@ -967,7 +965,7 @@
           <!-- Scope Selector -->
           <div class="field-group">
             <span class="field-label" id="disk-scope-label">
-              <Scan size={16} aria-hidden="true" />SCAN SCOPE
+              <Scan size={16} aria-hidden="true" />Scan scope
             </span>
             <div
               class="segmented-grid scope-grid"
@@ -1007,11 +1005,11 @@
           <!-- Optional Custom Folder Path Override -->
           <label class="field-group" for="disk-scan-override">
             <span class="field-label">
-              <FolderHeart size={16} aria-hidden="true" />CUSTOM FOLDER PATH OVERRIDE (OPTIONAL)
+              <FolderHeart size={16} aria-hidden="true" />Custom folder path override (optional)
             </span>
             <input
               id="disk-scan-override"
-              class="mono-input"
+              class="cui-field mono-input"
               type="text"
               bind:value={scanPathOverride}
               placeholder="/data/media/movies"
@@ -1039,35 +1037,35 @@
             <section class="telemetry-panel success-panel" aria-label="Disk adoption summary">
               <div class="telemetry-header">
                 <div class="verified-server">
-                  <Badge variant="success" noDot={false}>SCAN COMPLETE</Badge>
+                  <Badge variant="success" noDot={false}>Scan complete</Badge>
                   <strong class="server-name">Catalog &amp; Sidecars Synchronized</strong>
                 </div>
-                <span class="step-tag success-tag">IDEMPOTENT</span>
+                <span class="step-tag success-tag">Idempotent</span>
               </div>
 
               <div class="metrics-grid">
                 <div class="metric-cell">
-                  <small>ADOPTED MOVIES</small>
+                  <small>Adopted movies</small>
                   <b>{scanResult.movies_adopted}</b>
                 </div>
                 <div class="metric-cell">
-                  <small>ADOPTED SERIES</small>
+                  <small>Adopted series</small>
                   <b>{scanResult.series_adopted}</b>
                 </div>
                 <div class="metric-cell">
-                  <small>EPISODES LINKED</small>
+                  <small>Episodes linked</small>
                   <b>{scanResult.episodes_linked}</b>
                 </div>
                 <div class="metric-cell">
-                  <small>ADOPTED FILES</small>
+                  <small>Adopted files</small>
                   <b>{scanResult.files_adopted}</b>
                 </div>
                 <div class="metric-cell">
-                  <small>.VI / .EN SUBTITLES</small>
+                  <small>.vi / .en subtitles</small>
                   <b>{scanResult.subtitles_linked}</b>
                 </div>
                 <div class="metric-cell">
-                  <small>SKIPPED EXISTING</small>
+                  <small>Skipped existing</small>
                   <b>{scanResult.skipped_existing}</b>
                 </div>
               </div>
@@ -1158,18 +1156,18 @@
     gap: 4px;
     padding: 4px;
     background: var(--cui-input-bg);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-control, 8px);
+    border: 1px solid var(--cui-line);
+    border-radius: var(--cui-radius-control);
   }
 
   .focus-pill {
     min-height: 36px;
     padding: 0 0.8rem;
     border: 1px solid transparent;
-    border-radius: 6px;
+    border-radius: var(--cui-radius-md);
     background: transparent;
     color: var(--cui-text-secondary);
-    font: 700 0.72rem/1 var(--cui-font-mono);
+    font: 700 var(--cui-text-xs)/1 var(--cui-font-mono);
     cursor: pointer;
     transition:
       background var(--cui-duration-fast) var(--cui-ease-standard),
@@ -1210,14 +1208,14 @@
   }
 
   .mappings-disclosure summary small {
-    font: 600 0.68rem/1.2 var(--cui-font-mono);
+    font: 600 var(--cui-text-xs)/1.2 var(--cui-font-mono);
     color: var(--cui-text-tertiary);
   }
 
   .mappings-inner {
     margin-top: var(--cui-space-sm);
     padding-top: var(--cui-space-sm);
-    border-top: 1px solid var(--cui-glass-border);
+    border-top: 1px solid var(--cui-line);
     display: flex;
     flex-direction: column;
     gap: var(--cui-space-sm);
@@ -1227,16 +1225,12 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
-    border-color: color-mix(in srgb, var(--cui-primary) 24%, var(--cui-glass-border));
+    border-color: color-mix(in srgb, var(--cui-primary) 24%, var(--cui-line));
   }
 
   .migration-card .bento-head {
     border-left: none;
-    background: linear-gradient(
-      90deg,
-      color-mix(in srgb, var(--cui-primary) 10%, transparent),
-      transparent 75%
-    );
+    background: var(--cui-surface-1);
   }
 
   .migration-card .bento-head h2 {
@@ -1244,36 +1238,16 @@
     margin: 0;
     color: var(--cui-text-primary);
     font-family: var(--cui-font-heading);
-    font-size: 0.78rem;
+    font-size: var(--cui-text-sm);
     font-weight: 800;
-    letter-spacing: 0.1em;
   }
 
   .card-hero {
     position: relative;
     overflow: hidden;
     padding: 0.9rem 1rem;
-    border-bottom: 1px solid var(--cui-glass-border);
-    background: linear-gradient(
-      135deg,
-      color-mix(in srgb, var(--cui-primary) 8%, var(--cui-surface-1)),
-      var(--cui-surface-1) 70%
-    );
-  }
-
-  .hero-halftone {
-    position: absolute;
-    inset: 0;
-    background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
-    background-size: 8px 8px;
-    opacity: 0.035;
-    pointer-events: none;
-    mask-image: linear-gradient(to left, var(--cui-surface-0) 0%, transparent 70%);
-    -webkit-mask-image: linear-gradient(to left, var(--cui-surface-0) 0%, transparent 70%);
-  }
-
-  .accent-halftone {
-    background-image: radial-gradient(circle, var(--cui-secondary) 1px, transparent 1px);
+    border-bottom: 1px solid var(--cui-line);
+    background: var(--cui-surface-1);
   }
 
   .hero-copy {
@@ -1281,7 +1255,7 @@
     margin: 0;
     max-width: 65ch;
     color: var(--cui-text-secondary);
-    font-size: 0.8rem;
+    font-size: var(--cui-text-sm);
     line-height: 1.5;
     text-wrap: pretty;
   }
@@ -1289,11 +1263,11 @@
   .hero-copy code,
   .field-hint code {
     padding: 0.1rem 0.35rem;
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
     background: var(--cui-input-bg);
     color: var(--cui-primary);
     font-family: var(--cui-font-mono);
-    font-size: 0.74rem;
+    font-size: var(--cui-text-xs);
   }
 
   .card-body {
@@ -1315,9 +1289,7 @@
     align-items: center;
     gap: 0.35rem;
     color: var(--cui-text-tertiary);
-    font: 700 0.68rem/1.2 var(--cui-font-mono);
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
+    font: 700 var(--cui-text-xs)/1.2 var(--cui-font-mono);
   }
 
   .field-label :global(svg) {
@@ -1327,7 +1299,7 @@
   .field-hint {
     margin: 0;
     color: var(--cui-text-tertiary);
-    font-size: 0.74rem;
+    font-size: var(--cui-text-xs);
     line-height: 1.45;
   }
 
@@ -1338,18 +1310,8 @@
   }
 
   .mono-input {
-    width: 100%;
     min-width: 0;
-    min-height: var(--cui-touch-min);
-    padding: 0.55rem 0.7rem;
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 20%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-sm);
-    background: var(--cui-input-bg);
-    color: var(--cui-text-primary);
-    font: 0.82rem/1.3 var(--cui-font-mono);
-    transition:
-      border-color var(--cui-duration-fast) var(--cui-ease-standard),
-      box-shadow var(--cui-duration-fast) var(--cui-ease-standard);
+    font-family: var(--cui-font-mono);
   }
 
   .mono-input::placeholder {
@@ -1357,7 +1319,6 @@
   }
 
   .mono-input:focus-visible {
-    outline: none;
     border-color: var(--cui-primary);
     box-shadow: 0 0 0 2px color-mix(in srgb, var(--cui-primary) 22%, transparent);
   }
@@ -1381,10 +1342,10 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: var(--cui-touch-min);
-    min-height: var(--cui-touch-min);
+    min-width: var(--cui-control-height);
+    min-height: var(--cui-control-height);
     padding: 0 0.6rem;
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
     border-radius: var(--cui-radius-sm);
     background: var(--cui-surface-1);
     color: var(--cui-text-secondary);
@@ -1396,7 +1357,7 @@
   }
 
   .icon-btn:hover:not(:disabled) {
-    border-color: color-mix(in srgb, var(--cui-primary) 45%, var(--cui-glass-border));
+    border-color: color-mix(in srgb, var(--cui-primary) 45%, var(--cui-line));
     background: var(--cui-surface-hover);
     color: var(--cui-text-primary);
   }
@@ -1407,7 +1368,7 @@
   }
 
   .remove-row-btn:hover:not(:disabled) {
-    border-color: color-mix(in srgb, var(--cui-danger) 55%, var(--cui-glass-border));
+    border-color: color-mix(in srgb, var(--cui-danger) 55%, var(--cui-line));
     color: var(--cui-danger);
   }
 
@@ -1425,14 +1386,13 @@
     align-items: center;
     justify-content: center;
     gap: 0.45rem;
-    min-height: var(--cui-touch-min);
+    min-height: var(--cui-control-height);
     padding: 0.6rem 0.75rem;
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
     border-radius: var(--cui-radius-sm);
     background: var(--cui-surface-0);
     color: var(--cui-text-secondary);
-    font: 700 0.75rem/1.2 var(--cui-font-mono);
-    letter-spacing: 0.05em;
+    font: 700 var(--cui-text-xs)/1.2 var(--cui-font-mono);
     cursor: pointer;
     transition:
       border-color var(--cui-duration-fast) var(--cui-ease-standard),
@@ -1446,7 +1406,7 @@
   }
 
   .segment-btn:hover:not(:disabled) {
-    border-color: color-mix(in srgb, var(--cui-primary) 40%, var(--cui-glass-border));
+    border-color: color-mix(in srgb, var(--cui-primary) 40%, var(--cui-line));
     background: var(--cui-surface-hover);
     color: var(--cui-text-primary);
   }
@@ -1455,7 +1415,6 @@
     border-color: var(--cui-primary);
     background: color-mix(in srgb, var(--cui-primary) 12%, var(--cui-surface-0));
     color: var(--cui-text-primary);
-    box-shadow: var(--cui-glow-primary);
   }
 
   .segment-btn:disabled {
@@ -1475,12 +1434,12 @@
     display: flex;
     align-items: center;
     gap: 0.35rem;
-    font: 800 0.72rem/1.2 var(--cui-font-mono);
+    font: 800 var(--cui-text-xs)/1.2 var(--cui-font-mono);
   }
 
   .scope-summary {
     color: var(--cui-text-tertiary);
-    font: 400 0.7rem/1.35 var(--cui-font-body);
+    font: 400 var(--cui-text-xs)/1.35 var(--cui-font-body);
     letter-spacing: normal;
   }
 
@@ -1493,9 +1452,9 @@
     display: flex;
     align-items: flex-start;
     gap: 0.7rem;
-    min-height: var(--cui-touch-min);
+    min-height: var(--cui-control-height);
     padding: 0.65rem 0.75rem;
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
     background: color-mix(in srgb, var(--cui-surface-2) 70%, transparent);
     cursor: pointer;
     user-select: none;
@@ -1521,8 +1480,7 @@
     border-radius: var(--cui-radius-control, 6px);
     background: var(--cui-input-bg);
     color: var(--cui-surface-0);
-    box-shadow: inset 0 0 0 1.75px
-      color-mix(in srgb, var(--cui-primary) 38%, var(--cui-glass-border));
+    box-shadow: inset 0 0 0 1.75px color-mix(in srgb, var(--cui-primary) 38%, var(--cui-line));
     transition:
       background-color 0.2s var(--cui-ease-standard),
       box-shadow 0.2s var(--cui-ease-standard),
@@ -1530,8 +1488,7 @@
   }
 
   .u433-row:hover .u433-cb {
-    box-shadow: inset 0 0 0 1.75px
-      color-mix(in srgb, var(--cui-primary) 70%, var(--cui-glass-border));
+    box-shadow: inset 0 0 0 1.75px color-mix(in srgb, var(--cui-primary) 70%, var(--cui-line));
   }
 
   .u433-row:active .u433-cb {
@@ -1604,13 +1561,13 @@
 
   .toggle-title {
     color: var(--cui-text-primary);
-    font-size: 0.82rem;
+    font-size: var(--cui-text-sm);
     font-weight: 600;
   }
 
   .toggle-hint {
     color: var(--cui-text-tertiary);
-    font-size: 0.73rem;
+    font-size: var(--cui-text-xs);
     line-height: 1.35;
   }
 
@@ -1619,7 +1576,7 @@
     flex-direction: column;
     gap: var(--cui-space-sm);
     padding: 0.85rem;
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
     background: color-mix(in srgb, var(--cui-surface-1) 80%, transparent);
   }
 
@@ -1654,7 +1611,7 @@
 
   .mapping-arrow {
     color: var(--cui-primary);
-    font-size: 1rem;
+    font-size: var(--cui-text-base);
   }
 
   .status-banner {
@@ -1662,8 +1619,8 @@
     align-items: flex-start;
     gap: 0.55rem;
     padding: 0.75rem 0.85rem;
-    border: 1px solid var(--cui-glass-border);
-    font-size: 0.8rem;
+    border: 1px solid var(--cui-line);
+    font-size: var(--cui-text-sm);
     line-height: 1.45;
   }
 
@@ -1673,7 +1630,7 @@
   }
 
   .error-banner {
-    border-color: color-mix(in srgb, var(--cui-danger) 42%, var(--cui-glass-border));
+    border-color: color-mix(in srgb, var(--cui-danger) 42%, var(--cui-line));
     background: color-mix(in srgb, var(--cui-danger) 10%, var(--cui-surface-1));
     color: var(--cui-danger);
   }
@@ -1687,12 +1644,12 @@
     flex-direction: column;
     gap: 0.75rem;
     padding: 0.9rem;
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 30%, var(--cui-glass-border));
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 30%, var(--cui-line));
     background: color-mix(in srgb, var(--cui-primary) 5%, var(--cui-surface-1));
   }
 
   .success-panel {
-    border-color: color-mix(in srgb, var(--cui-secondary) 32%, var(--cui-glass-border));
+    border-color: color-mix(in srgb, var(--cui-secondary) 32%, var(--cui-line));
     background: color-mix(in srgb, var(--cui-secondary) 6%, var(--cui-surface-1));
   }
 
@@ -1714,15 +1671,14 @@
   .server-name {
     color: var(--cui-text-primary);
     font-family: var(--cui-font-heading);
-    font-size: 0.9rem;
+    font-size: var(--cui-text-sm);
     font-weight: 700;
   }
 
   .server-version,
   .step-tag {
     color: var(--cui-text-tertiary);
-    font: 700 0.7rem/1 var(--cui-font-mono);
-    letter-spacing: 0.08em;
+    font: 700 var(--cui-text-xs)/1 var(--cui-font-mono);
   }
 
   .success-tag {
@@ -1740,19 +1696,18 @@
     flex-direction: column;
     gap: 0.25rem;
     padding: 0.55rem 0.65rem;
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
     background: var(--cui-surface-0);
   }
 
   .metric-cell small {
     color: var(--cui-text-tertiary);
-    font: 700 0.62rem/1.1 var(--cui-font-mono);
-    letter-spacing: 0.1em;
+    font: 700 var(--cui-text-xs)/1.1 var(--cui-font-mono);
   }
 
   .metric-cell b {
     color: var(--cui-text-primary);
-    font: 800 1.05rem/1.1 var(--cui-font-mono);
+    font: 800 var(--cui-text-base)/1.1 var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
   }
 
@@ -1764,8 +1719,7 @@
 
   .roots-caption {
     color: var(--cui-text-tertiary);
-    font: 700 0.64rem/1.1 var(--cui-font-mono);
-    letter-spacing: 0.1em;
+    font: 700 var(--cui-text-xs)/1.1 var(--cui-font-mono);
   }
 
   .root-chips {
@@ -1780,10 +1734,10 @@
     gap: 0.35rem;
     min-height: 36px;
     padding: 0.3rem 0.6rem;
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 26%, var(--cui-glass-border));
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 26%, var(--cui-line));
     background: var(--cui-surface-0);
     color: var(--cui-text-primary);
-    font: 0.75rem/1.2 var(--cui-font-mono);
+    font: var(--cui-text-xs)/1.2 var(--cui-font-mono);
     cursor: pointer;
     transition:
       border-color var(--cui-duration-fast) var(--cui-ease-standard),
@@ -1805,10 +1759,8 @@
 
   .chip-action {
     color: var(--cui-primary);
-    font-size: 0.66rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
   }
 
   .unmatched-section {
@@ -1816,7 +1768,7 @@
     flex-direction: column;
     gap: 0.5rem;
     padding-top: 0.35rem;
-    border-top: 1px solid var(--cui-glass-border);
+    border-top: 1px solid var(--cui-line);
   }
 
   .unmatched-clean {
@@ -1825,7 +1777,7 @@
     gap: 0.4rem;
     margin: 0;
     color: var(--cui-secondary);
-    font-size: 0.78rem;
+    font-size: var(--cui-text-sm);
   }
 
   .unmatched-toggle {
@@ -1834,13 +1786,12 @@
     justify-content: space-between;
     gap: 0.5rem;
     width: 100%;
-    min-height: var(--cui-touch-min);
+    min-height: var(--cui-control-height);
     padding: 0.5rem 0.7rem;
-    border: 1px solid color-mix(in srgb, var(--cui-gold) 32%, var(--cui-glass-border));
+    border: 1px solid color-mix(in srgb, var(--cui-gold) 32%, var(--cui-line));
     background: color-mix(in srgb, var(--cui-gold) 7%, var(--cui-surface-0));
     color: var(--cui-text-primary);
-    font: 700 0.74rem/1.2 var(--cui-font-mono);
-    letter-spacing: 0.04em;
+    font: 700 var(--cui-text-xs)/1.2 var(--cui-font-mono);
     cursor: pointer;
   }
 
@@ -1882,7 +1833,7 @@
     flex-direction: column;
     gap: 0.25rem;
     padding: 0.6rem 0.7rem;
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
     background: var(--cui-surface-0);
   }
 
@@ -1895,19 +1846,19 @@
 
   .parsed-guess {
     color: var(--cui-text-secondary);
-    font: 600 0.72rem/1.2 var(--cui-font-mono);
+    font: 600 var(--cui-text-xs)/1.2 var(--cui-font-mono);
   }
 
   .unmatched-path {
     color: var(--cui-text-primary);
-    font: 0.74rem/1.35 var(--cui-font-mono);
+    font: var(--cui-text-xs)/1.35 var(--cui-font-mono);
     word-break: break-all;
   }
 
   .unmatched-reason {
     margin: 0;
     color: var(--cui-text-tertiary);
-    font-size: 0.73rem;
+    font-size: var(--cui-text-xs);
     line-height: 1.35;
   }
 

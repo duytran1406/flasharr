@@ -64,7 +64,10 @@ struct AcceptCookie;
 #[async_trait]
 impl SessionValidator for AcceptCookie {
     async fn validate(&self, token: &str) -> Option<SessionUser> {
-        (token == "valid-session").then_some(SessionUser { user_id: 1 })
+        (token == "valid-session").then_some(SessionUser {
+            user_id: 1,
+            role: flasharr_core::ports::UserRole::Admin,
+        })
     }
 }
 
@@ -925,7 +928,7 @@ async fn state_with_fake_metadata(dir: &Path) -> (AppState, Arc<SqliteEmbeddedLi
     let plugins = Arc::new(PluginService::new(PluginServiceParts {
         registry: Arc::clone(&registry),
         repo: plugin_repo,
-        secrets,
+        secrets: Arc::clone(&secrets) as _,
         bus: Arc::clone(&bus),
         clock,
         ids: Arc::new(RandomIds),
@@ -935,6 +938,7 @@ async fn state_with_fake_metadata(dir: &Path) -> (AppState, Arc<SqliteEmbeddedLi
         settings,
         plugins,
         health,
+        secrets: secrets as _,
         bus,
         registry,
     });

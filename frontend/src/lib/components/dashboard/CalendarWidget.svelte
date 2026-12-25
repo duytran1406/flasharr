@@ -1,6 +1,7 @@
+<!-- Lucian UX/UI Prompt #431 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#431 -->
 <script lang="ts">
-  import { ArrowRight } from 'lucide-svelte';
-  import { untrack } from 'svelte';
+  import { ArrowRight, CalendarCheck, CircleCheck, Clock, Unplug } from 'lucide-svelte';
+  import { tick, untrack } from 'svelte';
   import { SvelteDate } from 'svelte/reactivity';
   import { resolve } from '$app/paths';
   import {
@@ -19,10 +20,12 @@
 
   interface Props {
     compact?: boolean;
+    showWeek?: boolean;
     enabled?: boolean;
+    weekToggle?: HTMLButtonElement;
   }
 
-  let { compact = false, enabled = true }: Props = $props();
+  let { compact = false, enabled = true, showWeek = true, weekToggle }: Props = $props();
 
   let entries = $state<CalendarEntry[]>([]);
   let loading = $state(true);
@@ -67,179 +70,179 @@
   );
   let dayGroups = $derived(groupCalendarByDate(visibleEntries));
 
+  async function resetDay(event: MouseEvent) {
+    const widget = (event.currentTarget as HTMLElement).closest('.calendar-widget');
+    selectedDayKey = 'ALL';
+    await tick();
+    (widget?.querySelector<HTMLButtonElement>('.horizon-day[tabindex="0"]') ?? weekToggle)?.focus();
+  }
+
   function posterOf(entry: CalendarEntry): string | null {
     if (!entry.series?.images?.length) return null;
     return getSeriesPoster(entry.series as SonarrSeries);
   }
+
+  // Group headings use the same casing as the rest of the dashboard.
+  function sentenceCase(text: string): string {
+    return text.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+  }
 </script>
 
 <div class="calendar-widget" class:compact>
-  <!-- Unified 7-Day Horizon Bar (zero calculator-box clutter) -->
-  <div class="week-horizon" role="tablist" aria-label="7-day release horizon">
-    {#each weekStrip as slot, idx (slot.key)}
-      <button
-        type="button"
-        role="tab"
-        aria-selected={selectedDayKey === slot.key}
-        tabindex={focusableDayIndex === idx ? 0 : -1}
-        class="horizon-day"
-        class:today={slot.isToday}
-        class:has-events={slot.count > 0}
-        class:selected={selectedDayKey === slot.key}
-        onclick={() => (selectedDayKey = selectedDayKey === slot.key ? 'ALL' : slot.key)}
-        onkeydown={(e) => {
-          const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
-          if (!keys.includes(e.key) || weekStrip.length === 0) return;
-          e.preventDefault();
-          const len = weekStrip.length;
-          const next =
-            e.key === 'Home'
-              ? 0
-              : e.key === 'End'
-                ? len - 1
-                : e.key === 'ArrowRight'
-                  ? (idx + 1) % len
-                  : (idx - 1 + len) % len;
-          const nextSlot = weekStrip[next];
-          if (nextSlot) {
-            selectedDayKey = nextSlot.key;
-            const parent = e.currentTarget.parentElement;
-            queueMicrotask(() =>
-              parent?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus(),
-            );
-          }
-        }}
-        title={slot.count > 0
-          ? `${slot.shortWeekday} ${slot.dayNum}: ${slot.count} scheduled`
-          : `${slot.shortWeekday} ${slot.dayNum}: Nothing scheduled`}
-      >
-        <span class="h-weekday">{slot.shortWeekday}</span>
-        <span class="h-num">{slot.dayNum}</span>
-        <span
-          class="h-dot"
-          class:visible={slot.count > 0}
-          class:ready={slot.allReady}
-          aria-hidden="true"
-        ></span>
-      </button>
-    {/each}
-  </div>
-
+  {#if showWeek}
+    <div class="week-horizon ux u431" role="group" aria-label="7-day release horizon">
+      <span
+        class="u431-sel"
+        class:visible={selectedDayKey !== 'ALL'}
+        aria-hidden="true"
+        style:transform={`translateX(${focusableDayIndex * 100}%)`}
+      ></span>
+      {#each weekStrip as slot, idx (slot.key)}
+        <button
+          type="button"
+          aria-pressed={selectedDayKey === slot.key}
+          aria-current={slot.isToday ? 'date' : undefined}
+          aria-label={`${slot.weekday} ${slot.dayNum}, ${slot.count} scheduled`}
+          tabindex={focusableDayIndex === idx ? 0 : -1}
+          class="horizon-day"
+          class:today={slot.isToday}
+          class:selected={selectedDayKey === slot.key}
+          onclick={() => (selectedDayKey = selectedDayKey === slot.key ? 'ALL' : slot.key)}
+          onkeydown={(e) => {
+            const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
+            if (!keys.includes(e.key) || weekStrip.length === 0) return;
+            e.preventDefault();
+            const len = weekStrip.length;
+            const next =
+              e.key === 'Home'
+                ? 0
+                : e.key === 'End'
+                  ? len - 1
+                  : e.key === 'ArrowRight'
+                    ? (idx + 1) % len
+                    : (idx - 1 + len) % len;
+            const nextSlot = weekStrip[next];
+            if (nextSlot) {
+              selectedDayKey = nextSlot.key;
+              const parent = e.currentTarget.parentElement;
+              queueMicrotask(() =>
+                parent?.querySelectorAll<HTMLButtonElement>('button')[next]?.focus(),
+              );
+            }
+          }}
+          title={slot.count > 0
+            ? `${slot.shortWeekday} ${slot.dayNum}: ${slot.count} scheduled`
+            : `${slot.shortWeekday} ${slot.dayNum}: Nothing scheduled`}
+        >
+          <span class="h-weekday">{slot.shortWeekday}</span>
+          <span class="h-num">{slot.dayNum}</span>
+          <span
+            class="h-dot"
+            class:visible={slot.count > 0}
+            class:ready={slot.allReady}
+            aria-hidden="true"
+          ></span>
+        </button>
+      {/each}
+    </div>
+  {/if}
   {#if selectedDayKey !== 'ALL'}
     <div class="filter-bar">
-      <span class="filter-caption">Filtered to selected day</span>
-      <button type="button" class="filter-reset" onclick={() => (selectedDayKey = 'ALL')}>
-        Show full window ({entries.length})
+      <span class="filter-caption" role="status">Showing selected day only</span>
+      <button type="button" class="filter-reset" onclick={resetDay}>
+        Show all ({entries.length})
       </button>
     </div>
   {/if}
 
-  <!-- Date-Grouped Release Timeline -->
   {#if loading}
-    <div class="timeline-skeleton" aria-hidden="true">
-      {#each [1, 2, 3] as row (row)}
-        <div class="skel-row"></div>
-      {/each}
-    </div>
+    <div class="calendar-loading" role="status"><span>Loading schedule…</span></div>
   {:else if dayGroups.length === 0}
-    <div class="calendar-quiet">
-      <div class="quiet-body">
-        <span class="quiet-title">
-          {#if !enabled}
-            No monitored library titles yet
-          {:else if selectedDayKey !== 'ALL'}
-            No releases on this date
-          {:else}
-            No releases in the next 3 weeks
-          {/if}
-        </span>
-        <span class="quiet-sub">
-          {#if selectedDayKey !== 'ALL'}
-            Tap the highlighted date again to return to the full 21-day schedule.
-          {:else}
-            Upcoming episodes and movie releases from your monitored library appear here.
-          {/if}
-        </span>
-      </div>
-      {#if selectedDayKey !== 'ALL'}
-        <button type="button" class="quiet-action" onclick={() => (selectedDayKey = 'ALL')}>
-          All dates
-        </button>
-      {:else}
-        <a href={resolve('/discover')} class="quiet-action"
-          >Discover <ArrowRight size={16} aria-hidden="true" /></a
-        >
-      {/if}
+    <div class="calendar-empty">
+      {#if !enabled}<Unplug size={32} aria-hidden="true" />
+        <p>Library not connected</p>
+      {:else}<CalendarCheck size={32} aria-hidden="true" />
+        <p>{selectedDayKey !== 'ALL' ? 'No releases on this day' : 'No upcoming releases'}</p>{/if}
+      {#if selectedDayKey === 'ALL'}<a href={resolve('/discover')} class="quiet-action"
+          >Discover <ArrowRight size={14} aria-hidden="true" /></a
+        >{/if}
     </div>
   {:else}
     <div class="calendar-timeline">
       {#each dayGroups as group (group.dateKey)}
-        <div class="timeline-group" class:is-today={group.isToday} class:is-past={group.isPast}>
-          <div class="timeline-date" class:today={group.isToday} class:tomorrow={group.isTomorrow}>
-            <span class="date-marker" aria-hidden="true"></span>
-            <span class="date-heading">{group.heading}</span>
-            {#if group.isToday || group.isTomorrow}
-              <span class="date-caption">{group.dateCaption}</span>
-            {/if}
-            <span class="date-count">{group.items.length}</span>
+        <div class="timeline-group">
+          <div
+            class="timeline-date"
+            class:today={group.isToday}
+            title={sentenceCase(group.dateCaption)}
+          >
+            <div class="date-marker"></div>
+            <span>{sentenceCase(group.heading)}</span>
           </div>
-
-          <div class="timeline-items">
-            {#each group.items as entry, idx (`${entry.id}-${idx}`)}
-              {@const seriesTitle = entry.series?.title || entry.title || 'Untitled'}
-              {@const epSubtitle =
-                entry.title && entry.title !== seriesTitle ? entry.title : undefined}
-              {@const poster = posterOf(entry)}
-              {@const posterKey = `${entry.seriesId}-${entry.id}-${idx}`}
-              <a
-                href={entry.mediaKind === 'movie' && entry.tmdbId
-                  ? resolve('/movie/[id]', { id: String(entry.tmdbId) })
-                  : entry.mediaKind === 'series' && entry.tvdbId
-                    ? resolve('/tv/[id]', { id: String(entry.tvdbId) })
-                    : entry.mediaKind === 'series' && entry.seriesId
-                      ? resolve('/library/series/[id]', { id: String(entry.seriesId) })
-                      : resolve('/calendar')}
-                class="timeline-entry"
-                class:has-file={entry.hasFile}
-                class:is-movie={entry.mediaKind === 'movie'}
-              >
-                <div class="entry-poster">
-                  {#if poster && !failedPosters[posterKey]}
-                    <img
-                      src={poster}
-                      alt=""
-                      loading="lazy"
-                      onerror={() => {
-                        failedPosters = { ...failedPosters, [posterKey]: true };
-                      }}
-                    />
-                  {:else}
-                    <span class="poster-monogram">{makeMonogram(seriesTitle)}</span>
+          {#each group.items as entry, idx (`${entry.id}-${idx}`)}
+            {@const seriesTitle = entry.series?.title || entry.title || 'Untitled'}
+            {@const epSubtitle =
+              entry.title && entry.title !== seriesTitle ? entry.title : undefined}
+            {@const poster = posterOf(entry)}
+            {@const posterKey = `${entry.seriesId}-${entry.id}-${idx}`}
+            <a
+              href={entry.mediaKind === 'movie' && entry.tmdbId
+                ? resolve('/movie/[id]', { id: String(entry.tmdbId) })
+                : entry.mediaKind === 'series' && entry.tvdbId
+                  ? resolve('/tv/[id]', { id: String(entry.tvdbId) })
+                  : entry.mediaKind === 'series' && entry.seriesId
+                    ? resolve('/library/series/[id]', { id: String(entry.seriesId) })
+                    : resolve('/calendar')}
+              class="timeline-entry"
+              class:has-file={entry.hasFile}
+              class:is-movie={entry.mediaKind === 'movie'}
+            >
+              <div class="entry-poster" aria-hidden="true">
+                {#if poster && !failedPosters[posterKey]}
+                  <img
+                    src={poster}
+                    alt=""
+                    loading="lazy"
+                    onerror={() => {
+                      failedPosters = { ...failedPosters, [posterKey]: true };
+                    }}
+                  />
+                {:else}
+                  <span class="poster-monogram">{makeMonogram(seriesTitle)}</span>
+                {/if}
+              </div>
+              <div class="entry-body">
+                <div class="entry-series" title={seriesTitle}>{seriesTitle}</div>
+                <div class="entry-episode">
+                  <span class="ep-code" class:movie-code={entry.mediaKind === 'movie'}>
+                    {formatCalendarEntryCode(entry)}
+                  </span>
+                  {#if epSubtitle}
+                    <span class="ep-title" title={epSubtitle}>{epSubtitle}</span>
                   {/if}
                 </div>
+              </div>
 
-                <div class="entry-body">
-                  <div class="entry-series" title={seriesTitle}>{seriesTitle}</div>
-                  <div class="entry-episode">
-                    <span class="ep-code" class:movie-code={entry.mediaKind === 'movie'}>
-                      {formatCalendarEntryCode(entry)}
-                    </span>
-                    {#if epSubtitle}
-                      <span class="ep-title" title={epSubtitle}>{epSubtitle}</span>
-                    {/if}
-                  </div>
-                </div>
-
+              <div
+                class="entry-status"
+                title={entry.hasFile ? 'In library' : group.isPast ? 'Aired' : 'Scheduled'}
+              >
                 <span
-                  class="entry-pill"
+                  class="status-icon"
                   class:acquired={entry.hasFile}
-                  title={entry.hasFile ? 'In library' : 'Scheduled'}
+                  class:pending={!entry.hasFile}
                 >
-                  {entry.hasFile ? 'READY' : group.isPast ? 'AIRED' : 'SOON'}
+                  {#if entry.hasFile}<CircleCheck size={18} aria-hidden="true" />{:else}<Clock
+                      size={18}
+                      aria-hidden="true"
+                    />{/if}
+                  <span class="sr-only"
+                    >{entry.hasFile ? 'In library' : group.isPast ? 'Aired' : 'Scheduled'}</span
+                  >
                 </span>
-              </a>
-            {/each}
-          </div>
+              </div>
+            </a>
+          {/each}
         </div>
       {/each}
     </div>
@@ -248,107 +251,126 @@
 
 <style>
   .calendar-widget {
-    position: relative;
-    z-index: 1;
     display: flex;
     flex-direction: column;
-    gap: 0.55rem;
     flex: 1;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
     min-height: 0;
-    overflow: auto;
+    min-width: 0;
+    padding: var(--cui-space-xs) var(--cui-space-sm);
   }
 
-  /* Unified 7-day strip inside one continuous recessed glass bar */
-  .week-horizon {
-    display: grid;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
-    gap: 2px;
-    padding: 3px;
-    border-radius: var(--cui-radius-control, 8px);
-    background: color-mix(in srgb, var(--cui-surface-0) 55%, transparent);
-    border: 1px solid var(--cui-glass-border);
-    flex-shrink: 0;
-  }
-
-  .horizon-day {
-    min-height: var(--cui-touch-min);
+  .calendar-loading,
+  .calendar-empty {
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 2px;
-    padding: 0.26rem 0.1rem 0.24rem;
-    border-radius: var(--cui-radius-sm, 6px);
-    border: 1px solid transparent;
-    background: transparent;
-    color: var(--cui-text-secondary);
-    cursor: pointer;
-    min-width: 0;
-    transition:
-      background var(--cui-duration-fast) var(--cui-ease-standard),
-      border-color var(--cui-duration-fast) var(--cui-ease-standard),
-      color var(--cui-duration-fast) var(--cui-ease-standard);
+    gap: var(--cui-space-sm);
+    padding: var(--cui-space-sm);
+    color: var(--cui-text-tertiary);
+    flex: 1;
   }
 
-  @media (hover: hover) {
-    .horizon-day:hover {
+  .calendar-empty > :global(svg) {
+    color: var(--cui-text-secondary);
+  }
+
+  .calendar-empty p,
+  .calendar-loading span {
+    margin: 0;
+    font-size: var(--cui-text-sm);
+    color: var(--cui-text-secondary);
+  }
+
+  .week-horizon {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    flex: none;
+    padding-block: var(--cui-space-xs);
+  }
+  .horizon-day {
+    position: relative;
+    display: grid;
+    place-items: center;
+    gap: var(--cui-space-xxs);
+    padding: 0;
+    background: none;
+    border: 0;
+    border-radius: var(--cui-radius-md);
+    color: var(--ux-ink-2);
+    font-size: var(--cui-text-xs);
+    line-height: 16px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .horizon-day:focus-visible {
+    outline: var(--cui-focus-ring);
+    outline-offset: 2px;
+  }
+  .u431-sel {
+    position: absolute;
+    pointer-events: none;
+    left: 0;
+    top: calc(var(--cui-space-xs) + 20px);
+    width: calc(100% / 7);
+    display: grid;
+    place-items: center;
+    opacity: 0;
+  }
+  .u431-sel.visible {
+    opacity: 1;
+    transition: transform 0.5s cubic-bezier(0.3, 1.45, 0.5, 1);
+  }
+  .u431-sel::before {
+    content: '';
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: var(--ux-accent);
+    box-shadow: 0 6px 14px -6px var(--ux-accent);
+  }
+  .h-num {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    font-size: var(--cui-text-sm);
+    font-variant-numeric: tabular-nums;
+    color: var(--ux-ink);
+    transition:
+      color 0.2s var(--ux-ease),
+      background-color 0.15s;
+  }
+  .today .h-num,
+  .today .h-weekday,
+  .selected .h-weekday {
+    color: var(--ux-accent);
+  }
+  .selected .h-num {
+    color: var(--ux-accent-ink);
+    transition: color 0.2s var(--ux-ease) 0.12s;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .horizon-day:hover:not(.selected) .h-num {
       background: var(--cui-surface-hover);
-      color: var(--cui-text-primary);
     }
   }
-
-  .horizon-day.today {
-    background: color-mix(in srgb, var(--cui-primary) 10%, transparent);
-    border-color: color-mix(in srgb, var(--cui-primary) 26%, transparent);
-  }
-
-  .horizon-day.selected {
-    background: color-mix(in srgb, var(--cui-primary) 18%, var(--cui-surface-2));
-    border-color: color-mix(in srgb, var(--cui-primary) 55%, transparent);
-  }
-
-  .h-weekday {
-    font-family: var(--cui-font-body);
-    font-size: var(--cui-text-xs);
-    font-weight: 800;
-    letter-spacing: 0.06em;
-    color: var(--cui-text-secondary);
-    line-height: 1;
-  }
-
-  .horizon-day.today .h-weekday,
-  .horizon-day.selected .h-weekday {
-    color: var(--cui-primary);
-  }
-
-  .h-num {
-    font-family: var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
-    font-size: var(--cui-text-xs);
-    font-weight: 800;
-    color: var(--cui-text-secondary);
-    line-height: 1.15;
-  }
-
-  .horizon-day.has-events .h-num,
-  .horizon-day.today .h-num,
-  .horizon-day.selected .h-num {
-    color: var(--cui-text-primary);
-  }
-
   .h-dot {
     width: 4px;
     height: 4px;
     border-radius: 50%;
     background: transparent;
   }
-
   .h-dot.visible {
     background: var(--cui-primary);
   }
-
   .h-dot.visible.ready {
-    background: var(--cui-secondary);
+    background: var(--cui-success);
   }
 
   .filter-bar {
@@ -356,66 +378,85 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 0.5rem;
-    padding: 0 0.15rem;
+    gap: var(--cui-space-xs);
+    padding: var(--cui-space-xxs) 0;
     flex-shrink: 0;
   }
 
   .filter-caption {
-    font-family: var(--cui-font-mono);
     font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
   }
 
   .filter-reset {
+    min-height: var(--cui-control-height);
     background: none;
     border: none;
     padding: 0;
-    font-family: var(--cui-font-mono);
     font-size: var(--cui-text-xs);
-    font-weight: 700;
+    font-weight: 600;
     color: var(--cui-primary);
     cursor: pointer;
   }
 
-  /* Date-grouped timeline (origin/main DNA + poster clarity) */
+  .filter-reset:hover {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .filter-reset:focus-visible {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 2px;
+  }
+
+  .quiet-action {
+    min-height: var(--cui-control-height);
+    display: inline-flex;
+    gap: var(--cui-space-xxs);
+    align-items: center;
+    color: var(--cui-primary);
+    font-size: var(--cui-text-sm);
+    font-weight: 600;
+  }
+
+  .quiet-action:focus-visible {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 2px;
+  }
+
   .calendar-timeline {
-    --timeline-scrollbar-thumb: var(--cui-surface-active);
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    overflow-x: hidden;
-    overscroll-behavior: contain;
-    scrollbar-width: thin;
-    scrollbar-color: var(--timeline-scrollbar-thumb) transparent;
     display: flex;
     flex-direction: column;
-    gap: 0.6rem;
-    padding-right: 2px;
+    gap: var(--cui-space-sm);
   }
 
   .timeline-group {
     display: flex;
     flex-direction: column;
-    gap: 0.3rem;
-  }
-
-  .timeline-group.is-past {
-    color: var(--cui-text-secondary);
+    gap: 2px;
   }
 
   .timeline-date {
     display: flex;
     align-items: center;
-    gap: 0.42rem;
-    padding: 0.05rem 0.1rem;
+    gap: var(--cui-space-xs);
+    font-size: var(--cui-text-xs);
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    color: var(--cui-text-tertiary);
+    padding: var(--cui-space-xxs) 0;
+    margin-top: var(--cui-space-xxs);
+  }
+
+  .timeline-date.today {
+    color: var(--cui-primary);
   }
 
   .date-marker {
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: var(--cui-text-tertiary);
+    background: var(--cui-line, var(--cui-glass-border));
     flex-shrink: 0;
   }
 
@@ -423,126 +464,86 @@
     background: var(--cui-primary);
   }
 
-  .timeline-date.tomorrow .date-marker {
-    background: var(--cui-secondary);
-  }
-
-  .date-heading {
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 800;
-    letter-spacing: 0.11em;
-    color: var(--cui-text-secondary);
-  }
-
-  .timeline-date.today .date-heading {
-    color: var(--cui-primary);
-  }
-
-  .date-caption {
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 600;
-    color: var(--cui-text-secondary);
-  }
-
-  .date-count {
-    margin-left: auto;
-    font-family: var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
-    font-size: var(--cui-text-xs);
-    font-weight: 700;
-    color: var(--cui-text-secondary);
-  }
-
-  .timeline-items {
-    display: flex;
-    flex-direction: column;
-    gap: 0.32rem;
-    padding-left: 0.55rem;
-    border-left: 1px solid color-mix(in srgb, var(--cui-text-primary) 9%, transparent);
-    margin-left: 2px;
-  }
-
-  .timeline-group.is-today .timeline-items {
-    border-left-color: color-mix(in srgb, var(--cui-primary) 32%, transparent);
-  }
-
   .timeline-entry {
+    text-decoration: none;
     display: flex;
     align-items: center;
-    gap: 0.55rem;
-    padding: 0.35rem 0.5rem;
-    border-bottom: 1px solid var(--cui-glass-border);
-    text-decoration: none;
-    color: inherit;
+    gap: var(--cui-space-sm);
+    padding: var(--cui-space-xs) var(--cui-space-sm);
+    border-radius: var(--cui-radius-control, 6px);
+    margin-left: var(--cui-space-sm);
     min-width: 0;
-    transition:
-      background var(--cui-duration-fast) var(--cui-ease-standard),
-      border-color var(--cui-duration-fast) var(--cui-ease-standard);
+    transition: background-color var(--cui-duration-fast) var(--cui-ease-out);
+  }
+
+  .calendar-widget.compact .timeline-entry {
+    padding: var(--cui-space-xxs) var(--cui-space-xs);
   }
 
   @media (hover: hover) {
     .timeline-entry:hover {
       background: var(--cui-surface-hover);
-      border-color: color-mix(in srgb, var(--cui-primary) 36%, transparent);
     }
   }
 
+  .timeline-entry:focus-visible {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 2px;
+  }
+
   .timeline-entry.has-file {
-    border-color: color-mix(in srgb, var(--cui-secondary) 28%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-secondary) 4%, transparent);
+    background: color-mix(in srgb, var(--cui-success) 6%, transparent);
   }
 
   .entry-poster {
-    width: 25px;
-    height: 37px;
-    border-radius: 4px;
-    overflow: hidden;
-    flex-shrink: 0;
-    background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
+    flex: none;
+    width: 24px;
     display: flex;
     align-items: center;
     justify-content: center;
   }
 
   .entry-poster img {
-    width: 100%;
-    height: 100%;
+    width: 24px;
+    height: 36px;
     object-fit: cover;
-    display: block;
+    border-radius: var(--cui-radius-sm, 4px);
+    outline: 1px solid var(--cui-line, var(--cui-glass-border));
+    outline-offset: -1px;
   }
 
   .poster-monogram {
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 800;
-    color: var(--cui-text-secondary);
+    width: 24px;
+    height: 36px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--cui-surface-2);
+    border-radius: var(--cui-radius-sm, 4px);
+    font: 700 9px var(--cui-font-mono);
+    letter-spacing: 0.02em;
+    color: var(--cui-text-tertiary);
   }
 
   .entry-body {
     flex: 1;
     min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
   }
 
   .entry-series {
-    font-size: var(--cui-text-xs);
-    font-weight: 700;
+    font-size: var(--cui-text-sm);
+    font-weight: 600;
     color: var(--cui-text-primary);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    line-height: 1.22;
   }
 
   .entry-episode {
     display: flex;
+    gap: var(--cui-space-xs);
     align-items: center;
-    gap: 0.38rem;
+    margin-top: 2px;
     min-width: 0;
   }
 
@@ -550,13 +551,13 @@
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
     font-size: var(--cui-text-xs);
-    font-weight: 800;
+    font-weight: 600;
     color: var(--cui-primary);
-    flex-shrink: 0;
+    white-space: nowrap;
   }
 
   .ep-code.movie-code {
-    color: var(--cui-gold);
+    color: var(--cui-warning);
   }
 
   .ep-title {
@@ -568,106 +569,28 @@
     min-width: 0;
   }
 
-  .entry-pill {
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 800;
-    letter-spacing: 0.08em;
-    padding: 2px 6px;
-    border-radius: var(--cui-radius-full);
-    color: var(--cui-text-secondary);
-    background: color-mix(in srgb, var(--cui-text-primary) 5%, transparent);
-    border: 1px solid var(--cui-glass-border);
+  .entry-status {
     flex-shrink: 0;
-  }
-
-  .entry-pill.acquired {
-    color: var(--cui-secondary);
-    background: color-mix(in srgb, var(--cui-secondary) 10%, transparent);
-    border-color: color-mix(in srgb, var(--cui-secondary) 30%, transparent);
-  }
-
-  /* Compact quiet state — never stretches into a giant dead box */
-  .calendar-quiet {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-    padding-block: var(--cui-space-xs);
   }
 
-  .quiet-body {
+  .status-icon {
     display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
   }
 
-  .quiet-title {
-    font-size: var(--cui-text-xs);
-    font-weight: 700;
-    color: var(--cui-text-primary);
+  .status-icon.acquired {
+    color: var(--cui-success);
   }
 
-  .quiet-sub {
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-secondary);
-    line-height: 1.35;
+  .status-icon.pending {
+    color: var(--cui-text-tertiary);
   }
 
-  .quiet-action {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--cui-space-xxs);
-    min-height: var(--cui-touch-min);
-    flex-shrink: 0;
-    padding: 0.32rem 0.62rem;
-    border-radius: var(--cui-radius-sm, 6px);
-    background: color-mix(in srgb, var(--cui-primary) 12%, transparent);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 30%, transparent);
-    color: var(--cui-primary);
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 700;
-    text-decoration: none;
-    cursor: pointer;
-    white-space: nowrap;
-  }
-
-  .timeline-skeleton {
-    display: flex;
-    flex-direction: column;
-    gap: 0.38rem;
-  }
-
-  .skel-row {
-    height: 44px;
-    border-radius: var(--cui-radius-sm, 6px);
-    background: color-mix(in srgb, var(--cui-surface-0) 45%, transparent);
-    border: 1px solid var(--cui-glass-border);
-  }
-
-  @media (max-width: 1024px) {
-    .calendar-timeline {
-      max-height: 360px;
-    }
-  }
-  @supports not (scrollbar-color: auto) {
-    .calendar-timeline {
-      scrollbar-width: auto;
-    }
-
-    .calendar-timeline::-webkit-scrollbar {
-      width: 3px;
-    }
-
-    .calendar-timeline::-webkit-scrollbar-track {
-      background: transparent;
-    }
-
-    .calendar-timeline::-webkit-scrollbar-thumb {
-      background: var(--timeline-scrollbar-thumb);
-      border-radius: 2px;
+  @media (prefers-reduced-motion: reduce) {
+    .u431-sel.visible,
+    .h-num,
+    .selected .h-num {
+      transition: none;
     }
   }
 </style>

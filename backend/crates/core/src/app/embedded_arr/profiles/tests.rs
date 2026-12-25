@@ -31,6 +31,7 @@ fn fshare_candidate(id: &str, name: &str, code: &str, size_bytes: Option<u64>) -
         info_hash: None,
         seeders: None,
         cache: CacheState::Unknown,
+        files: Vec::new(),
     }
 }
 
@@ -57,6 +58,7 @@ fn torbox_cached_candidate(
         cache: CacheState::Cached {
             provider: ProviderId::new("torbox").unwrap(),
         },
+        files: Vec::new(),
     }
 }
 
@@ -71,6 +73,7 @@ fn direct_http_candidate(id: &str, name: &str, url: &str) -> ReleaseCandidate {
         info_hash: None,
         seeders: None,
         cache: CacheState::Unknown,
+        files: Vec::new(),
     }
 }
 
@@ -95,6 +98,7 @@ fn native_torrent_candidate(
         info_hash: Some(hash),
         seeders: Some(seeders),
         cache: CacheState::NotCached,
+        files: Vec::new(),
     }
 }
 
@@ -129,6 +133,7 @@ fn source_tier_classifies_fshare_torbox_debrid_http_and_native_torrent() {
         info_hash: None,
         seeders: None,
         cache: CacheState::Unknown,
+        files: Vec::new(),
     };
 
     assert_eq!(SourceTier::from_candidate(&fshare), SourceTier::FshareVip);

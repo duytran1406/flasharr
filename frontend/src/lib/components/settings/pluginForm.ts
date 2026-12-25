@@ -74,13 +74,18 @@ export function serviceUrl(raw: string, defaultPort: number): string {
   }
 }
 
+const SERVICE_DEFAULT_PORTS: Record<string, number> = {
+  jellyfin: 8096,
+  emby: 8096,
+  prowlarr: 9696,
+  bazarr: 6767,
+};
+
 function pluginSettings(plugin: PluginDto, form: PluginFormState) {
   const built = toSettings(plugin.fields, form.values);
-  if (['jellyfin', 'emby', 'prowlarr'].includes(plugin.plugin)) {
-    const url = serviceUrl(
-      String(built.settings.url ?? ''),
-      plugin.plugin === 'prowlarr' ? 9696 : 8096,
-    );
+  const defaultPort = SERVICE_DEFAULT_PORTS[plugin.plugin];
+  if (defaultPort !== undefined) {
+    const url = serviceUrl(String(built.settings.url ?? ''), defaultPort);
     if (url) built.settings.url = url;
     else
       built.problems.url =

@@ -80,6 +80,7 @@ backend/appData-dev/
 
 # Graphify knowledge-graph cache
 graphify-out/
+.codemaps/
 
 # Locally installed agent skills at repo root
 .agents/

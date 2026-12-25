@@ -51,3 +51,92 @@ fn a_blank_search_and_a_blank_link_are_not_filters_and_not_ids() {
     let error = id_of("  ").unwrap_err();
     assert_eq!(error.status(), 422);
 }
+
+#[tokio::test]
+async fn old_standalone_acquisitions_project_current_confirmed_library_collection() {
+    use crate::http::auth_layer::{SessionUser, SessionValidator};
+    use flasharr_core::app::embedded_arr::{CatalogCollection, CatalogMovie, EmbeddedCatalogStore};
+    use std::sync::Arc;
+    struct NoSession;
+    #[async_trait::async_trait]
+    impl SessionValidator for NoSession {
+        async fn validate(&self, _: &str) -> Option<SessionUser> {
+            None
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let store = flasharr_store::Store::open(dir.path()).await.unwrap();
+    let repo = Arc::new(flasharr_store::SqliteEmbeddedLibraryRepo::new(store));
+    let root = repo
+        .add_root_folder(
+            flasharr_store::embedded_library::CatalogMediaKind::Movie,
+            "/movies",
+        )
+        .await
+        .unwrap();
+    let profile = repo
+        .default_quality_profile(flasharr_store::embedded_library::CatalogMediaKind::Movie)
+        .await
+        .unwrap()
+        .unwrap();
+    let movie = repo
+        .save_movie(
+            &CatalogMovie {
+                tmdb_id: 603,
+                title: "Old A".into(),
+                root_folder_id: root.id,
+                quality_profile_id: profile.id,
+                folder_path: "/movies/A".into(),
+                status: "released".into(),
+                minimum_availability: "released".into(),
+                ..Default::default()
+            },
+            1,
+        )
+        .await
+        .unwrap();
+    let state = AppState::new(Arc::new(NoSession), vec![]).with_embedded_library(Arc::clone(&repo));
+    let mut dto: AcquisitionDto = serde_json::from_value(serde_json::json!({
+        "id":"old-a", "origin":"ui", "title":"Old A", "state":"downloading",
+        "source":{"kind":"hosted_file","display":"host"}, "progress":null, "files":[],
+        "error":null, "created_at":1, "updated_at":2, "step_index":0, "step_total":1,
+        "fallback_reason":null, "batch_id":"media:movie:603", "batch_name":"Old A",
+        "media_ref":{"type":"movie","tmdb":603,"title":"Old A"}
+    }))
+    .unwrap();
+    hydrate_collections(&state, std::slice::from_mut(&mut dto))
+        .await
+        .unwrap();
+    assert_eq!(dto.media_ref.as_ref().unwrap().collection_id, None);
+    let collection = repo
+        .upsert_collection_by_tmdb(
+            &CatalogCollection {
+                tmdb_id: 974787,
+                title: "Confirmed collection".into(),
+                ..Default::default()
+            },
+            3,
+        )
+        .await
+        .unwrap();
+    repo.attach_collection_movies(collection.id, &[movie.tmdb_id], 3)
+        .await
+        .unwrap();
+    hydrate_collections(&state, std::slice::from_mut(&mut dto))
+        .await
+        .unwrap();
+    assert_eq!(dto.media_ref.as_ref().unwrap().collection_id, Some(974787));
+    assert_eq!(
+        dto.media_ref.as_ref().unwrap().collection_name.as_deref(),
+        Some("Confirmed collection")
+    );
+    assert_eq!(dto.batch_id.as_deref(), Some("media:movie:603"));
+    assert_eq!(dto.updated_at, 2);
+    // Unknown title with stale/name-only association must remain standalone.
+    dto.media_ref.as_mut().unwrap().tmdb = Some(123);
+    hydrate_collections(&state, std::slice::from_mut(&mut dto))
+        .await
+        .unwrap();
+    assert_eq!(dto.media_ref.as_ref().unwrap().collection_id, None);
+    assert_eq!(dto.media_ref.as_ref().unwrap().collection_name, None);
+}

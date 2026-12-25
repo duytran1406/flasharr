@@ -200,6 +200,7 @@ mod tests {
             remote_id: "r".into(),
         };
         let item = ClientItem {
+            files: Vec::new(),
             reference: reference.clone(),
             acquisition: None,
             state: ClientItemState::Downloading,

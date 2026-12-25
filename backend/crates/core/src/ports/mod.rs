@@ -33,8 +33,8 @@ pub use api_key::{key_from_env, KeySource, Keyed, ProcessKeyProvider};
 pub use cache::{CacheChecker, CacheStatus};
 pub use catalog::{CatalogHit, CatalogIndex, CatalogItem, CatalogQuery};
 pub use client::{
-    ClientCommand, ClientEvent, ClientEventStream, ClientItem, ClientItemState, ClientJob,
-    ClientRef, DownloadClient, JobPayload,
+    ClientCommand, ClientEvent, ClientEventStream, ClientFileSnapshot, ClientItem, ClientItemState,
+    ClientJob, ClientRef, DownloadClient, JobPayload,
 };
 pub use clock::{Clock, IdGenerator};
 pub use files::{FileOps, LinkKind};
@@ -48,14 +48,15 @@ pub use library::{
     WantedItem,
 };
 pub use metadata::{
-    DiscoverQuery, EpisodeInfo, MediaDetails, MediaSummary, MetadataProvider, Page, PageHeader,
-    SeasonDetails, SeasonInfo, TrailerVideo,
+    CharacterArtwork, CreditEntry, CreditRole, DiscoverQuery, EpisodeInfo, MediaCredits,
+    MediaDetails, MediaSummary, MetadataProvider, Page, PageHeader, SeasonDetails, SeasonInfo,
+    TrailerVideo,
 };
 pub use metadata_cache::MetadataCache;
 pub use repos::{
     AcquisitionFilter, AcquisitionRepo, NewUser, PageRequest, PluginInstanceRecord,
     PluginInstanceRepo, SaveOutcome, SessionRecord, SessionRepo, SettingsRepo, UserRecord,
-    UserRepo,
+    UserRepo, UserRole,
 };
 pub use resolver::{DirectLink, LinkResolver, ResolveOutcome};
 pub use search::{RawCandidate, SearchCaps, SearchQuery, SearchSource};

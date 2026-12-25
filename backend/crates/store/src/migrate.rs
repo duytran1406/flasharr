@@ -48,6 +48,16 @@ pub static MIGRATIONS: &[Migration] = &[
         name: "embedded_arr",
         sql: include_str!("../migrations/0006_embedded_arr.sql"),
     },
+    Migration {
+        version: 7,
+        name: "file_lifecycle",
+        sql: include_str!("../migrations/0007_file_lifecycle.sql"),
+    },
+    Migration {
+        version: 8,
+        name: "user_roles",
+        sql: include_str!("../migrations/0008_user_roles.sql"),
+    },
 ];
 
 const CREATE_TABLE: &str = "CREATE TABLE IF NOT EXISTS schema_migrations (

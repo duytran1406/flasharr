@@ -60,7 +60,8 @@ impl Supervisor {
         error: CoreError,
         delay: Duration,
     ) -> Result<bool, CoreError> {
-        let until = self.after(delay);
+        let attempts = acquisition.plan.current().map_or(0, |step| step.attempts);
+        let until = self.after(delay + self.jitter_for(&acquisition.id, attempts));
         let reason = error.message().to_owned();
         let applied = self
             .apply(&acquisition, AcquisitionEvent::RetryLater, |a| {

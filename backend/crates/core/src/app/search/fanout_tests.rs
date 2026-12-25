@@ -70,6 +70,7 @@ fn raw_movie(name: &str) -> RawCandidate {
         seeders: None,
         origin_label: None,
         cache_hint: None,
+        files: Vec::new(),
     }
 }
 
@@ -89,6 +90,7 @@ fn raw_torrent(hash: &str) -> RawCandidate {
         seeders: Some(12),
         origin_label: None,
         cache_hint: None,
+        files: Vec::new(),
     }
 }
 
@@ -323,6 +325,7 @@ async fn cache_answers_arrive_after_the_sources_without_delaying_them() {
     checker.results.push(Ok(vec![CacheStatus {
         hash: InfoHash::parse(HASH).unwrap(),
         cached: true,
+        files: Vec::new(),
     }]));
 
     let session = session(movie_intent());
@@ -464,6 +467,7 @@ async fn cache_checks_stream_per_source_before_slow_sources_finish() {
     checker.results.push(Ok(vec![CacheStatus {
         hash: InfoHash::parse(HASH).unwrap(),
         cached: true,
+        files: Vec::new(),
     }]));
 
     let mut config = fast_config();

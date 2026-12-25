@@ -26,4 +26,4 @@ pub mod search;
 pub mod session;
 pub mod web;
 
-pub use descriptor::{descriptor, FshareFactory, PLUGIN};
+pub use descriptor::{descriptor, descriptor_with_secrets, FshareFactory, PLUGIN};

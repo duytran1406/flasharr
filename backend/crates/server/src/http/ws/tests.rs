@@ -34,7 +34,10 @@ struct AcceptToken;
 #[async_trait]
 impl SessionValidator for AcceptToken {
     async fn validate(&self, token: &str) -> Option<SessionUser> {
-        (token == "good").then_some(SessionUser { user_id: 1 })
+        (token == "good").then_some(SessionUser {
+            user_id: 1,
+            role: flasharr_core::ports::UserRole::Admin,
+        })
     }
 }
 
@@ -122,6 +125,7 @@ fn changed(id: &str) -> DomainEvent {
         progress: None,
         step_index: 0,
         step_total: 1,
+        files: Vec::new(),
         fallback_reason: None,
     }
 }

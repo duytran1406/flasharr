@@ -299,7 +299,10 @@ mod tests {
     #[async_trait::async_trait]
     impl SessionValidator for AcceptAll {
         async fn validate(&self, _token: &str) -> Option<SessionUser> {
-            Some(SessionUser { user_id: 1 })
+            Some(SessionUser {
+                user_id: 1,
+                role: flasharr_core::ports::UserRole::Admin,
+            })
         }
     }
 

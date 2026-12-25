@@ -13,6 +13,7 @@ import {
   matchesSourceFilter,
   matchesStatusFilter,
   parseSourceFilter,
+  resolveBatchMediaInfoPath,
   sortDisplayRows,
   taskSource,
   type BatchGroup,
@@ -454,5 +455,73 @@ describe('Debrid, Torrent, and Fshare source classification & filtering', () => 
         'desc',
       ).map((t) => t.id),
     ).toEqual(['d-debrid']);
+  });
+});
+
+describe('resolveBatchMediaInfoPath', () => {
+  it('routes TV series batches and season sub-groups to /tv/<id>', () => {
+    const byTvdb = makeBatch({
+      batchId: 'media:tv:371980',
+      hierarchyKind: 'series',
+      downloads: [makeTask({ id: 't1', tvdb_id: 371980, tmdb_id: 95396 })],
+    });
+    expect(resolveBatchMediaInfoPath(byTvdb)).toEqual({
+      kind: 'tv',
+      id: '371980',
+      path: '/tv/371980',
+    });
+
+    const seasonByBatchId = makeBatch({
+      batchId: 'media:tv:12345:s:1',
+      hierarchyKind: 'series',
+      downloads: [makeTask({ id: 't2' })],
+    });
+    expect(resolveBatchMediaInfoPath(seasonByBatchId)).toEqual({
+      kind: 'tv',
+      id: '12345',
+      path: '/tv/12345',
+    });
+
+    const byTmdb = makeBatch({
+      batchId: 'media:tv-tmdb:95396',
+      hierarchyKind: 'series',
+      downloads: [makeTask({ id: 't3', tmdb_id: 95396 })],
+    });
+    expect(resolveBatchMediaInfoPath(byTmdb)).toEqual({
+      kind: 'tv',
+      id: '95396',
+      path: '/tv/95396',
+    });
+  });
+
+  it('routes movie collection batches to /collection/<id> and returns null for general batches', () => {
+    const colByField = makeBatch({
+      batchId: 'batch-1',
+      hierarchyKind: 'collection',
+      downloads: [makeTask({ id: 'c1', collection_id: 10 })],
+    });
+    expect(resolveBatchMediaInfoPath(colByField)).toEqual({
+      kind: 'collection',
+      id: '10',
+      path: '/collection/10',
+    });
+
+    const colByBatchId = makeBatch({
+      batchId: 'media:collection:87359',
+      hierarchyKind: 'collection',
+      downloads: [makeTask({ id: 'c2' })],
+    });
+    expect(resolveBatchMediaInfoPath(colByBatchId)).toEqual({
+      kind: 'collection',
+      id: '87359',
+      path: '/collection/87359',
+    });
+
+    const general = makeBatch({
+      batchId: 'general:archive',
+      hierarchyKind: 'general',
+      downloads: [makeTask({ id: 'g1' })],
+    });
+    expect(resolveBatchMediaInfoPath(general)).toBeNull();
   });
 });

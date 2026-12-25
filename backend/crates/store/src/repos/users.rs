@@ -2,14 +2,14 @@
 
 use async_trait::async_trait;
 use flasharr_core::{
-    domain::{CoreError, Timestamp},
-    ports::{NewUser, UserRecord, UserRepo},
+    domain::{CoreError, FieldError, Timestamp},
+    ports::{NewUser, UserRecord, UserRepo, UserRole},
 };
 use rusqlite::{params, OptionalExtension, Row};
 
 use crate::Store;
 
-const COLUMNS: &str = "id, username, password_hash, created_at";
+const COLUMNS: &str = "id, username, password_hash, role, created_at";
 
 /// [`UserRepo`] over the `users` table.
 #[derive(Clone, Debug)]
@@ -24,11 +24,13 @@ impl SqliteUserRepo {
 }
 
 fn user_from_row(row: &Row<'_>) -> rusqlite::Result<UserRecord> {
+    let role_raw: String = row.get(3)?;
     Ok(UserRecord {
         id: row.get(0)?,
         username: row.get(1)?,
         password_hash: row.get(2)?,
-        created_at: Timestamp(row.get(3)?),
+        role: UserRole::parse_role(&role_raw),
+        created_at: Timestamp(row.get(4)?),
     })
 }
 
@@ -52,15 +54,71 @@ impl UserRepo for SqliteUserRepo {
                     return Err(CoreError::invalid("a user already exists").into());
                 }
                 tx.execute(
-                    "INSERT INTO users (username, password_hash, created_at) VALUES (?1, ?2, ?3)",
-                    params![user.username, user.password_hash, now.millis()],
+                    "INSERT INTO users (username, password_hash, role, created_at) VALUES (?1, ?2, ?3, ?4)",
+                    params![
+                        user.username,
+                        user.password_hash,
+                        user.role.as_str(),
+                        now.millis()
+                    ],
                 )?;
                 Ok(UserRecord {
                     id: tx.last_insert_rowid(),
                     username: user.username,
                     password_hash: user.password_hash,
+                    role: user.role,
                     created_at: now,
                 })
+            })
+            .await
+    }
+
+    async fn create(&self, user: &NewUser, now: Timestamp) -> Result<UserRecord, CoreError> {
+        let user = user.clone();
+        self.store
+            .tx(move |tx| {
+                let exists: i64 = tx.query_row(
+                    "SELECT count(*) FROM users WHERE username = ?1 COLLATE NOCASE",
+                    params![user.username],
+                    |row| row.get(0),
+                )?;
+                if exists > 0 {
+                    return Err(CoreError::invalid_fields(
+                        "Check the highlighted fields.",
+                        vec![FieldError {
+                            field: "username".into(),
+                            message: "That username is already in use.".into(),
+                        }],
+                    )
+                    .into());
+                }
+                tx.execute(
+                    "INSERT INTO users (username, password_hash, role, created_at) VALUES (?1, ?2, ?3, ?4)",
+                    params![
+                        user.username,
+                        user.password_hash,
+                        user.role.as_str(),
+                        now.millis()
+                    ],
+                )?;
+                Ok(UserRecord {
+                    id: tx.last_insert_rowid(),
+                    username: user.username,
+                    password_hash: user.password_hash,
+                    role: user.role,
+                    created_at: now,
+                })
+            })
+            .await
+    }
+
+    async fn list(&self) -> Result<Vec<UserRecord>, CoreError> {
+        self.store
+            .run(|conn| {
+                let sql = format!("SELECT {COLUMNS} FROM users ORDER BY id ASC");
+                let mut stmt = conn.prepare(&sql)?;
+                let rows = stmt.query_map([], user_from_row)?;
+                Ok(rows.collect::<Result<Vec<_>, _>>()?)
             })
             .await
     }
@@ -99,6 +157,18 @@ impl UserRepo for SqliteUserRepo {
             })
             .await
     }
+
+    async fn delete(&self, id: i64) -> Result<(), CoreError> {
+        self.store
+            .run(move |conn| {
+                let changed = conn.execute("DELETE FROM users WHERE id = ?1", params![id])?;
+                if changed == 0 {
+                    return Err(CoreError::not_found("no such user").into());
+                }
+                Ok(())
+            })
+            .await
+    }
 }
 
 #[cfg(test)]
@@ -112,6 +182,7 @@ mod tests {
         NewUser {
             username: "admin".into(),
             password_hash: "$argon2id$x".into(),
+            role: UserRole::Admin,
         }
     }
 
@@ -122,14 +193,60 @@ mod tests {
         assert_eq!(repo.count().await.unwrap(), 0);
         let user = repo.create_first(&admin(), Timestamp(5)).await.unwrap();
         assert_eq!(user.username, "admin");
+        assert_eq!(user.role, UserRole::Admin);
         assert_eq!(repo.count().await.unwrap(), 1);
         let other = NewUser {
             username: "other".into(),
             password_hash: "h".into(),
+            role: UserRole::Viewer,
         };
         let error = repo.create_first(&other, Timestamp(6)).await.unwrap_err();
         assert_eq!(error.class(), &ErrorClass::Invalid);
         assert_eq!(repo.count().await.unwrap(), 1);
+    }
+
+    #[tokio::test]
+    async fn create_list_duplicate_and_delete_viewer() {
+        let (_dir, store) = test_store().await;
+        let repo = SqliteUserRepo::new(store);
+        let a = repo.create_first(&admin(), Timestamp(5)).await.unwrap();
+        let viewer = repo
+            .create(
+                &NewUser {
+                    username: "guest".into(),
+                    password_hash: "$argon2id$v".into(),
+                    role: UserRole::Viewer,
+                },
+                Timestamp(10),
+            )
+            .await
+            .unwrap();
+        assert_eq!(viewer.role, UserRole::Viewer);
+
+        let dup = repo
+            .create(
+                &NewUser {
+                    username: "GUEST".into(),
+                    password_hash: "$argon2id$v2".into(),
+                    role: UserRole::Viewer,
+                },
+                Timestamp(11),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(dup.class(), &ErrorClass::Invalid);
+
+        let all = repo.list().await.unwrap();
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[0].id, a.id);
+        assert_eq!(all[1].id, viewer.id);
+
+        repo.delete(viewer.id).await.unwrap();
+        assert_eq!(repo.list().await.unwrap().len(), 1);
+        assert_eq!(
+            repo.delete(viewer.id).await.unwrap_err().class(),
+            &ErrorClass::NotFound
+        );
     }
 
     #[tokio::test]
@@ -142,6 +259,7 @@ mod tests {
                 let user = NewUser {
                     username: format!("u{index}"),
                     password_hash: "h".into(),
+                    role: UserRole::Admin,
                 };
                 repo.create_first(&user, Timestamp(index)).await
             })

@@ -19,17 +19,18 @@
     Zap,
   } from 'lucide-svelte';
   /**
-   * Library Ops · Media Profiles, Watchlists & Folders (`/arr/settings`).
+   * Library Ops · Media profiles, watchlists & folders (`/arr/settings`).
    * Authentic Sonarr v4 / Radarr v5 / HolyArrs (Profilarr) Tile-Grid + Modal Editor
    * organization across 6 clearly separated Functional Clusters:
-   *   1. Quality Profiles (tile grid + `+` Add Quality Profile tile -> Modal)
+   *   1. Quality profiles (tile grid + `+` Add quality profile tile -> Modal)
    *   2. HolyArrs · TRaSH Guides & Custom Format Sync (pack tiles + `+` Custom JSON tile -> Modal)
-   *   3. Delay Profiles (default protocol priority + custom delay tiles + `+` Add tile -> Modal)
-   *   4. Media Management · Root Folders & Naming (root folder tiles + `+` Add tile + Naming/Disk Scanner tile -> Modal)
-   *   5. Import Lists · Watchlist Auto-Sync (TMDB/Trakt/MDBList tiles + `+` Add Import List tile -> Modal)
-   *   6. Tags, Franchise Collections & Engine Health (compact tiles -> Modal)
+   *   3. Delay profiles (default protocol priority + custom delay tiles + `+` Add tile -> Modal)
+   *   4. Media Management · Root Folders & Naming (root folder tiles + `+` Add tile + Naming/Disk scanner tile -> Modal)
+   *   5. Import lists · Watchlist auto-sync (TMDB/Trakt/MDBList tiles + `+` Add import list tile -> Modal)
+   *   6. Tags, Franchise collections & Engine Health (compact tiles -> Modal)
    */
   import { onMount } from 'svelte';
+  import TabIndicator from '$lib/components/ui/TabIndicator.svelte';
   import { resolve } from '$app/paths';
   import { Badge, Button, ErrorState, Modal } from '@media-set/core-ui';
   import type { BadgeVariant } from '@media-set/core-ui';
@@ -53,13 +54,13 @@
   import CollectionEditor from '$lib/components/arr/CollectionEditor.svelte';
   import DelayProfileEditor from '$lib/components/arr/DelayProfileEditor.svelte';
   import DiskScannerCard from '$lib/components/arr/DiskScannerCard.svelte';
-  import LibraryOpsNav from '$lib/components/arr/LibraryOpsNav.svelte';
   import OutsideListsPanel from '$lib/components/arr/OutsideListsPanel.svelte';
   import ProfileEditor from '$lib/components/arr/ProfileEditor.svelte';
   import RootFolderEditor from '$lib/components/arr/RootFolderEditor.svelte';
   import TagEditor from '$lib/components/arr/TagEditor.svelte';
   import TrashGuidesSyncPanel from '$lib/components/arr/TrashGuidesSyncPanel.svelte';
   import { pageHeader } from '$lib/stores/pageHeader.svelte';
+  import { authStore } from '$lib/stores/auth.svelte';
   import { toasts } from '$lib/stores/toasts';
 
   type MediaScope = 'movie' | 'series';
@@ -86,7 +87,7 @@
     },
     {
       rank: '02',
-      shortTitle: 'TorBox Debrid',
+      shortTitle: 'TorBox debrid',
       title: '2. TorBox Cached Debrid',
       engine: 'Instant cached downloads over direct HTTP',
       bonus: '+30 PTS',
@@ -106,7 +107,7 @@
       rank: '04',
       shortTitle: 'Native BitTorrent',
       title: '4. Native BitTorrent',
-      engine: 'Built-in BitTorrent fallback · hardlink & seeding safe',
+      engine: 'Built-in BitTorrent fallback with background seeding',
       bonus: 'BASE P2P',
       accent: 'purple',
       icon: Network,
@@ -128,6 +129,7 @@
   let engineStatus = $state<InstanceStatusDto[]>([]);
 
   let loading = $state(true);
+  let scopeReady = $state(false);
   let loadError = $state('');
   let loadSeq = 0;
 
@@ -146,7 +148,9 @@
 
   async function hydrateScoringRules(profiles: readonly QualityProfileDto[]): Promise<void> {
     if (profiles.length === 0) return;
+    const seq = loadSeq;
     const outcomes = await Promise.allSettled(profiles.map((p) => fetchProfileScoringRules(p.id)));
+    if (seq !== loadSeq) return;
     const nextMap: Record<number, ProfileScoringRulesDto | undefined> = { ...rulesById };
     outcomes.forEach((outcome, idx) => {
       const prof = profiles[idx];
@@ -177,6 +181,7 @@
             : Promise.resolve<CollectionDto[]>([]),
         ]);
       if (seq !== loadSeq) return;
+      scopeReady = true;
       rootFolders = roots;
       qualityProfiles = qProfiles;
       delayProfiles = dProfiles;
@@ -201,38 +206,31 @@
   }
 
   async function refreshStorageAndHealth(): Promise<void> {
+    const seq = loadSeq;
     const library = libraryParam;
     const [rootsResult, diskResult, healthResult] = await Promise.allSettled([
       api.get<RootFolderDto[]>('/api/arr/config/root-folders', { query: { library } }),
       api.get<DiskSpaceListDto>('/api/arr/disk-space', { query: { library } }),
       api.get<HealthListDto>('/api/arr/health', { query: { library } }),
     ]);
+    if (seq !== loadSeq) return;
     if (rootsResult.status === 'fulfilled') rootFolders = rootsResult.value;
     if (diskResult.status === 'fulfilled') diskSpace = diskResult.value.items;
     if (healthResult.status === 'fulfilled') health = healthResult.value.items;
   }
 
-  function switchScope(next: MediaScope): void {
-    if (mediaScope === next) return;
-    mediaScope = next;
-    void loadAllForScope(next);
+  function reloadScope(): void {
+    document.getElementById(`arr-scope-tab-${mediaScope}`)?.focus();
+    void loadAllForScope(mediaScope);
   }
 
-  function handleScopeKeydown(event: KeyboardEvent): void {
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-    event.preventDefault();
-    const next: MediaScope =
-      event.key === 'Home'
-        ? 'movie'
-        : event.key === 'End'
-          ? 'series'
-          : mediaScope === 'movie'
-            ? 'series'
-            : 'movie';
-    switchScope(next);
-    queueMicrotask(() => {
-      document.getElementById(`arr-scope-tab-${next}`)?.focus();
-    });
+  function switchScope(next: MediaScope): void {
+    if (mediaScope === next) return;
+    scopeReady = false;
+    rulesById = {};
+    selectedProfileId = null;
+    mediaScope = next;
+    void loadAllForScope(next);
   }
 
   async function handleAddRootFolder(path: string): Promise<void> {
@@ -345,34 +343,38 @@
     pageHeader.set({
       kind: 'title',
       icon: 'tune',
-      title: 'Media Profiles, Watchlists & Folders',
+      title: 'Media profiles, watchlists & folders',
       accent: 'var(--cui-primary)',
     });
+    if (authStore.isViewer) return;
     void loadAllForScope(mediaScope);
   });
 </script>
 
 <svelte:head>
-  <title>Media Profiles, Watchlists &amp; Folders - Flasharr</title>
+  <title>Media profiles, watchlists &amp; folders - Flasharr</title>
 </svelte:head>
 
 <div class="arr-settings-hub">
-  <LibraryOpsNav active="settings" />
-
+  {#if authStore.isViewer}
+    <ErrorState
+      title="View-only access"
+      message="Library Ops settings are restricted to administrators."
+    />
+  {:else}
   <!-- Sonarr/Radarr Operational Toolbar: Left Scope & Engine Status | Right Pipeline & Actions -->
-  <section class="control-strip bento-card" aria-label="Embedded library media scope">
+  <section class="control-strip" aria-label="Embedded library media scope">
     <div class="scope-left">
-      <div class="scope-toggle" role="tablist" aria-label="Library media engine scope">
+      <div class="scope-toggle cui-tabs" role="tablist" aria-label="Library media engine scope">
         <button
           id="arr-scope-tab-movie"
           type="button"
           role="tab"
+          aria-controls="arr-scope-panel"
           aria-selected={mediaScope === 'movie'}
           tabindex={mediaScope === 'movie' ? 0 : -1}
           class="scope-btn"
-          class:active={mediaScope === 'movie'}
           onclick={() => switchScope('movie')}
-          onkeydown={handleScopeKeydown}
         >
           <Film size={16} aria-hidden="true" />
           <span>Movies · Radarr-Lite</span>
@@ -381,41 +383,43 @@
           id="arr-scope-tab-series"
           type="button"
           role="tab"
+          aria-controls="arr-scope-panel"
           aria-selected={mediaScope === 'series'}
           tabindex={mediaScope === 'series' ? 0 : -1}
           class="scope-btn"
-          class:active={mediaScope === 'series'}
           onclick={() => switchScope('series')}
-          onkeydown={handleScopeKeydown}
         >
           <Tv size={16} aria-hidden="true" />
           <span>TV Series · Sonarr-Lite</span>
         </button>
+        <TabIndicator active={mediaScope} />
       </div>
 
-      <button
-        type="button"
-        class="health-pill-btn"
-        class:has-warn={health.length > 0}
-        onclick={() => (healthModalOpen = true)}
-      >
-        {#if health.length === 0}<CircleCheck size={16} aria-hidden="true" />{:else}<TriangleAlert
-            size={16}
-            aria-hidden="true"
-          />{/if}
-        <span>
-          {health.length === 0
-            ? 'Health OK'
-            : `${health.length} ${health.length === 1 ? 'Health Notice' : 'Health Notices'}`}
-        </span>
-      </button>
+      {#if scopeReady}
+        <button
+          type="button"
+          class="health-pill-btn"
+          class:has-warn={health.length > 0}
+          onclick={() => (healthModalOpen = true)}
+        >
+          {#if health.length === 0}<CircleCheck size={16} aria-hidden="true" />{:else}<TriangleAlert
+              size={16}
+              aria-hidden="true"
+            />{/if}
+          <span>
+            {health.length === 0
+              ? 'Health OK'
+              : `${health.length} ${health.length === 1 ? 'Health Notice' : 'Health Notices'}`}
+          </span>
+        </button>
 
-      {#if engineStatus[0]}
-        <Badge
-          variant="default"
-          size="xs"
-          text={`v${engineStatus[0].version}${engineStatus[0].branch ? ` · ${engineStatus[0].branch}` : ''}`}
-        />
+        {#if engineStatus[0]}
+          <Badge
+            variant="default"
+            size="xs"
+            text={`v${engineStatus[0].version}${engineStatus[0].branch ? ` · ${engineStatus[0].branch}` : ''}`}
+          />
+        {/if}
       {/if}
     </div>
 
@@ -441,172 +445,189 @@
         ><Settings size={16} aria-hidden="true" />
         Settings
       </Button>
-      <Button
-        variant="secondary"
-        size="sm"
-        {loading}
-        onclick={() => void loadAllForScope(mediaScope)}
+      <Button variant="secondary" size="sm" {loading} onclick={reloadScope}
         ><RefreshCw size={16} aria-hidden="true" />
         Refresh
       </Button>
     </div>
   </section>
 
-  {#if loadError && rootFolders.length === 0 && qualityProfiles.length === 0 && !loading}
-    <ErrorState
-      title="Library profiles and folders could not be loaded"
-      message={loadError}
-      onRetry={() => void loadAllForScope(mediaScope)}
-    />
-  {:else}
-    {#if loadError}
-      <div class="inline-alert" role="alert">
-        <CircleAlert size={16} aria-hidden="true" />
-        <span>{loadError}</span>
-        <Button variant="ghost" size="sm" onclick={() => void loadAllForScope(mediaScope)}
-          ><RefreshCw size={16} aria-hidden="true" />
-          Retry
-        </Button>
-      </div>
-    {/if}
-
-    <!-- 1. Quality Profiles (Sonarr / Radarr Settings -> Profiles) -->
-    <section class="arr-section bento-card" aria-labelledby="sec-qp-heading">
-      <header class="section-head">
-        <div class="section-title-group">
-          <h2 id="sec-qp-heading">Quality Profiles</h2>
-          <Badge variant="primary" size="xs" text={`${qualityProfiles.length} PROFILES`} />
-        </div>
-        <span class="section-sub">
-          Click any profile tile to edit allowed qualities, cutoff, and VietDub / HDR / Atmos scores
-        </span>
-      </header>
-
-      <ProfileEditor
-        profiles={qualityProfiles}
-        {mediaScope}
-        bind:selectedProfileId
-        {rulesById}
-        {loading}
-        onSave={handleSaveQualityProfile}
-        onRemove={handleDeleteQualityProfile}
+  <div
+    id="arr-scope-panel"
+    role="tabpanel"
+    aria-labelledby="arr-scope-tab-{mediaScope}"
+    aria-busy={loading}
+  >
+    {#if !scopeReady && loading}
+      <div role="status">Loading {mediaScope === 'movie' ? 'movie' : 'TV series'} settings…</div>
+    {:else if !scopeReady}
+      <ErrorState
+        title="Library profiles and folders could not be loaded"
+        message={loadError}
+        onRetry={reloadScope}
       />
-    </section>
-
-    <!-- 2. HolyArrs / Profilarr · TRaSH Guides Custom Format Sync -->
-    <section class="arr-section bento-card" aria-labelledby="sec-trash-heading">
-      <header class="section-head">
-        <div class="section-title-group">
-          <h2 id="sec-trash-heading">TRaSH Guides &amp; Custom Format Sync</h2>
-          <Badge variant="info" size="xs" text={`TARGET: ${selectedProfileName.toUpperCase()}`} />
+    {:else}
+      {#if loadError}
+        <div class="inline-alert" role="alert">
+          <CircleAlert size={16} aria-hidden="true" />
+          <span>{loadError}</span>
+          <Button variant="ghost" size="sm" onclick={reloadScope}
+            ><RefreshCw size={16} aria-hidden="true" />
+            Retry
+          </Button>
         </div>
-        <span class="section-sub">
-          HolyArrs 1-click community format scoring packs — boosts trusted releases, blocks CAMs
-          &amp; LQ
-        </span>
-      </header>
+      {/if}
 
-      <TrashGuidesSyncPanel
-        profiles={qualityProfiles}
-        {mediaScope}
-        bind:selectedProfileId
-        externalRules={selectedProfileId !== null ? (rulesById[selectedProfileId] ?? null) : null}
-        onRulesUpdated={(id, updatedRules) => {
-          rulesById = { ...rulesById, [id]: updatedRules };
-        }}
-      />
-    </section>
+      <!-- 1. Quality profiles (Sonarr / Radarr Settings -> Profiles) -->
+      <section class="arr-section bento-card" aria-labelledby="sec-qp-heading">
+        <header class="bento-head section-head">
+          <div class="section-title-group">
+            <h2 id="sec-qp-heading">Quality profiles</h2>
+            <Badge variant="primary" size="xs" text={`${qualityProfiles.length} PROFILES`} />
+          </div>
+          <span class="section-sub">
+            Click any profile tile to edit allowed qualities, cutoff, and VietDub / HDR / Atmos
+            scores
+          </span>
+        </header>
 
-    <!-- 3. Delay Profiles (Sonarr / Radarr Settings -> Profiles -> Delay Profiles) -->
-    <section class="arr-section bento-card" aria-labelledby="sec-delay-heading">
-      <header class="section-head">
-        <div class="section-title-group">
-          <h2 id="sec-delay-heading">Delay Profiles</h2>
-          <Badge
-            variant={delayProfiles.length > 0 ? 'primary' : 'success'}
-            size="xs"
-            text={delayProfiles.length > 0 ? `${delayProfiles.length} CUSTOM` : 'INSTANT GRAB'}
+        <div class="section-body">
+          <ProfileEditor
+            profiles={qualityProfiles}
+            {mediaScope}
+            bind:selectedProfileId
+            {rulesById}
+            {loading}
+            onSave={handleSaveQualityProfile}
+            onRemove={handleDeleteQualityProfile}
           />
         </div>
-        <span class="section-sub">
-          Protocol preference order and optional torrent hold windows for Fshare VIP &amp; Debrid
-        </span>
-      </header>
+      </section>
 
-      <DelayProfileEditor
-        profiles={delayProfiles}
-        onSave={handleSaveDelayProfile}
-        onRemove={handleRemoveDelayProfile}
-      />
-    </section>
+      <!-- 2. HolyArrs / Profilarr · TRaSH Guides Custom Format Sync -->
+      <section class="arr-section bento-card" aria-labelledby="sec-trash-heading">
+        <header class="bento-head section-head">
+          <div class="section-title-group">
+            <h2 id="sec-trash-heading">TRaSH Guides &amp; custom format sync</h2>
+            <Badge variant="info" size="xs" text={`TARGET: ${selectedProfileName.toUpperCase()}`} />
+          </div>
+          <span class="section-sub">
+            HolyArrs 1-click community format scoring packs — boosts trusted releases, blocks CAMs
+            &amp; LQ
+          </span>
+        </header>
 
-    <!-- 4. Media Management · Root Folders & Naming (Sonarr / Radarr Settings -> Media Management) -->
-    <section class="arr-section bento-card" aria-labelledby="sec-storage-heading">
-      <header class="section-head">
-        <div class="section-title-group">
-          <h2 id="sec-storage-heading">Root Folders &amp; Media Naming</h2>
-          <Badge variant="primary" size="xs" text={`${rootFolders.length} FOLDERS`} />
+        <div class="section-body">
+          <TrashGuidesSyncPanel
+            profiles={qualityProfiles}
+            {mediaScope}
+            bind:selectedProfileId
+            externalRules={selectedProfileId !== null
+              ? (rulesById[selectedProfileId] ?? null)
+              : null}
+            onRulesUpdated={(id, updatedRules) => {
+              rulesById = { ...rulesById, [id]: updatedRules };
+            }}
+          />
         </div>
-        <a href={resolve('/settings?tab=download' as '/settings')} class="section-link">
-          <span>Staging &amp; Hardlink Strategy</span>
-          <ExternalLink size={16} aria-hidden="true" />
-        </a>
-      </header>
+      </section>
 
-      <div class="storage-stack">
-        <RootFolderEditor
-          {mediaScope}
-          folders={rootFolders}
-          {diskSpace}
-          {health}
-          onAdd={handleAddRootFolder}
-          onRemove={handleRemoveRootFolder}
-          onScanComplete={refreshStorageAndHealth}
-        />
+      <!-- 3. Delay profiles (Sonarr / Radarr Settings -> Profiles -> Delay profiles) -->
+      <section class="arr-section bento-card" aria-labelledby="sec-delay-heading">
+        <header class="bento-head section-head">
+          <div class="section-title-group">
+            <h2 id="sec-delay-heading">Delay profiles</h2>
+            <Badge
+              variant={delayProfiles.length > 0 ? 'primary' : 'success'}
+              size="xs"
+              text={delayProfiles.length > 0 ? `${delayProfiles.length} CUSTOM` : 'INSTANT GRAB'}
+            />
+          </div>
+          <span class="section-sub">
+            Protocol preference order and optional torrent hold windows for Fshare VIP &amp; Debrid
+          </span>
+        </header>
 
-        <div class="aux-tiles-grid">
-          <DiskScannerCard
+        <div class="section-body">
+          <DelayProfileEditor
+            profiles={delayProfiles}
+            onSave={handleSaveDelayProfile}
+            onRemove={handleRemoveDelayProfile}
+          />
+        </div>
+      </section>
+
+      <!-- 4. Media Management · Root Folders & Naming (Sonarr / Radarr Settings -> Media Management) -->
+      <section class="arr-section bento-card" aria-labelledby="sec-storage-heading">
+        <header class="bento-head section-head">
+          <div class="section-title-group">
+            <h2 id="sec-storage-heading">Root folders &amp; media naming</h2>
+            <Badge variant="primary" size="xs" text={`${rootFolders.length} FOLDERS`} />
+          </div>
+          <a href={resolve('/settings?tab=download' as '/settings')} class="section-link">
+            <span>Staging &amp; hardlink strategy</span>
+            <ExternalLink size={16} aria-hidden="true" />
+          </a>
+        </header>
+
+        <div class="section-body storage-stack">
+          <RootFolderEditor
             {mediaScope}
             folders={rootFolders}
+            {diskSpace}
+            {health}
+            onAdd={handleAddRootFolder}
+            onRemove={handleRemoveRootFolder}
             onScanComplete={refreshStorageAndHealth}
           />
+
+          <div class="aux-tiles-grid">
+            <DiskScannerCard
+              {mediaScope}
+              folders={rootFolders}
+              onScanComplete={refreshStorageAndHealth}
+            />
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <!-- 5. Import Lists · Watchlist Auto-Sync (Sonarr / Radarr Settings -> Import Lists) -->
-    <section class="arr-section bento-card" aria-labelledby="sec-lists-heading">
-      <header class="section-head">
-        <div class="section-title-group">
-          <h2 id="sec-lists-heading">Import Lists · Watchlist Auto-Sync</h2>
+      <!-- 5. Import lists · Watchlist auto-sync (Sonarr / Radarr Settings -> Import Lists) -->
+      <section class="arr-section bento-card" aria-labelledby="sec-lists-heading">
+        <header class="bento-head section-head">
+          <div class="section-title-group">
+            <h2 id="sec-lists-heading">Import lists · Watchlist auto-sync</h2>
+          </div>
+          <span class="section-sub">
+            Scheduled auto-add from TMDB, Trakt, and MDBList watchlists
+          </span>
+        </header>
+
+        <div class="section-body">
+          <OutsideListsPanel {mediaScope} {rootFolders} profiles={qualityProfiles} />
         </div>
-        <span class="section-sub">
-          Scheduled auto-add from TMDB, Trakt, and MDBList watchlists
-        </span>
-      </header>
+      </section>
 
-      <OutsideListsPanel {mediaScope} {rootFolders} profiles={qualityProfiles} />
-    </section>
+      <!-- 6. Organization · Tags & Franchise collections -->
+      <section class="arr-section bento-card" aria-labelledby="sec-org-heading">
+        <header class="bento-head section-head">
+          <div class="section-title-group">
+            <h2 id="sec-org-heading">Tags &amp; organization</h2>
+          </div>
+          <span class="section-sub">
+            Shared routing labels{mediaScope === 'movie' ? ' and TMDB franchise collections' : ''}
+          </span>
+        </header>
 
-    <!-- 6. Organization · Tags & Franchise Collections -->
-    <section class="arr-section bento-card" aria-labelledby="sec-org-heading">
-      <header class="section-head">
-        <div class="section-title-group">
-          <h2 id="sec-org-heading">Tags &amp; Organization</h2>
+        <div class="section-body org-grid" class:two-cols={mediaScope === 'movie'}>
+          <TagEditor {tags} onSave={handleSaveTag} onRemove={handleRemoveTag} />
+
+          {#if mediaScope === 'movie'}
+            <CollectionEditor {collections} onSave={handleSaveCollection} />
+          {/if}
         </div>
-        <span class="section-sub">
-          Shared routing labels{mediaScope === 'movie' ? ' and TMDB franchise collections' : ''}
-        </span>
-      </header>
-
-      <div class="org-grid" class:two-cols={mediaScope === 'movie'}>
-        <TagEditor {tags} onSave={handleSaveTag} onRemove={handleRemoveTag} />
-
-        {#if mediaScope === 'movie'}
-          <CollectionEditor {collections} onSave={handleSaveCollection} />
-        {/if}
-      </div>
-    </section>
+      </section>
+    {/if}
+  </div>
   {/if}
 </div>
 
@@ -616,14 +637,14 @@
   onClose={() => (pipelineModalOpen = false)}
   maxWidth="640px"
   accent="var(--cui-primary)"
-  ariaLabel="Automated Acquisition Priority Pipeline"
+  ariaLabel="Automated acquisition priority pipeline"
 >
   {#snippet header()}
     <div class="modal-head-wrap">
       <div>
         <div class="modal-title-line">
           <span class="modal-icon"><Route size={18} aria-hidden="true" /></span>
-          <h3>Automated Acquisition Priority Pipeline</h3>
+          <h3>Automated acquisition priority pipeline</h3>
         </div>
         <p class="modal-sub">
           Single best edition per title · Safe atomic upgrade replacement · Zero external Sonarr or
@@ -667,16 +688,16 @@
   onClose={() => (healthModalOpen = false)}
   maxWidth="580px"
   accent={health.some((h) => h.kind === 'error') ? 'var(--cui-danger)' : 'var(--cui-primary)'}
-  ariaLabel="Library Engine Health Diagnostics"
+  ariaLabel="Library engine health Diagnostics"
 >
   {#snippet header()}
     <div class="modal-head-wrap">
       <div>
         <div class="modal-title-line">
           <span class="modal-icon"><Activity size={18} aria-hidden="true" /></span>
-          <h3>Library Engine Health</h3>
+          <h3>Library engine health</h3>
           {#if health.length === 0}
-            <Badge variant="success" size="xs" text="ALL CHECKS OK" />
+            <Badge variant="success" size="xs" text="All checks OK" />
           {:else}
             <Badge variant="warning" size="xs" text={`${health.length} NOTICES`} />
           {/if}
@@ -702,7 +723,7 @@
       <div class="health-ok-box">
         <CircleCheck size={16} aria-hidden="true" />
         <span>
-          All {mediaScope === 'movie' ? 'Movie' : 'TV Series'} Library Folders and Quality Profiles are
+          All {mediaScope === 'movie' ? 'Movie' : 'TV Series'} Library Folders and Quality profiles are
           verified and ready for automatic imports.
         </span>
       </div>
@@ -731,7 +752,7 @@
     {/if}
 
     <a href={resolve('/settings?tab=general' as '/settings')} class="doctor-bridge">
-      <span>Run Full System Doctor &amp; Hardlink Check in Settings</span>
+      <span>Check mount topology in System Doctor</span>
       <ArrowRight size={16} aria-hidden="true" />
     </a>
   </div>
@@ -744,20 +765,23 @@
 </Modal>
 
 <style>
-  .arr-settings-hub {
+  .arr-settings-hub,
+  #arr-scope-panel {
     display: flex;
     flex-direction: column;
     gap: var(--cui-space-lg);
+  }
+  .arr-settings-hub {
     max-width: 1440px;
     width: 100%;
     margin: 0 auto;
-    padding: var(--cui-space-md) clamp(var(--cui-space-sm), 2vw, var(--cui-space-xl))
-      var(--cui-space-xxl);
+    padding: var(--cui-space-md) var(--cui-screen-margin) var(--cui-space-xxl);
     color: var(--cui-text-primary);
   }
 
   .control-strip {
-    padding: var(--cui-space-sm);
+    border-bottom: 1px solid var(--cui-glass-border);
+    padding-block-end: var(--cui-space-sm);
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -776,53 +800,21 @@
   }
 
   .scope-toggle {
-    display: inline-flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    padding: 3px;
-    background: var(--cui-surface-2);
-    border-radius: var(--cui-radius-control, 8px);
+    max-width: 100%;
+    overflow-x: auto;
   }
-
-  .scope-btn {
-    flex: auto;
-    justify-content: center;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: var(--cui-touch-min);
-    padding: 0 0.85rem;
-    border-radius: var(--cui-radius-sm);
-    border: 1px solid transparent;
-    background: transparent;
-    color: var(--cui-text-secondary);
-    font: 600 var(--cui-text-sm)/1.25 var(--cui-font-body);
-    cursor: pointer;
-    transition:
-      color var(--cui-duration-fast) var(--cui-ease-standard),
-      background var(--cui-duration-fast) var(--cui-ease-standard),
-      border-color var(--cui-duration-fast) var(--cui-ease-standard);
-  }
-
-  .scope-btn:hover {
-    color: var(--cui-text-primary);
-    background: var(--cui-surface-hover);
-  }
-
-  .scope-btn.active {
-    color: var(--cui-primary);
-    background: color-mix(in srgb, var(--cui-primary) 15%, var(--cui-surface-2));
-    border-color: var(--cui-glass-border-active);
+  .scope-btn:focus-visible {
+    outline-offset: -2px;
   }
 
   .health-pill-btn {
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    min-height: var(--cui-touch-min);
+    min-height: var(--cui-control-height);
     padding: 0 0.65rem;
     border-radius: var(--cui-radius-control);
-    border: 1px solid color-mix(in srgb, var(--cui-secondary) 32%, var(--cui-glass-border));
+    border: 1px solid color-mix(in srgb, var(--cui-secondary) 32%, var(--cui-line));
     background: color-mix(in srgb, var(--cui-secondary) 10%, var(--cui-surface-2));
     color: var(--cui-secondary);
     font-family: var(--cui-font-mono);
@@ -832,7 +824,7 @@
   }
 
   .health-pill-btn.has-warn {
-    border-color: color-mix(in srgb, var(--cui-gold) 42%, var(--cui-glass-border));
+    border-color: color-mix(in srgb, var(--cui-gold) 42%, var(--cui-line));
     background: color-mix(in srgb, var(--cui-gold) 12%, var(--cui-surface-2));
     color: var(--cui-gold);
   }
@@ -842,10 +834,10 @@
     align-items: center;
     flex-wrap: wrap;
     gap: 5px;
-    min-height: var(--cui-touch-min);
+    min-height: var(--cui-control-height);
     padding: 0 0.7rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 26%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-control);
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 26%, var(--cui-line));
     background: color-mix(in srgb, var(--cui-primary) 7%, var(--cui-surface-2));
     color: var(--cui-text-secondary);
     font-family: var(--cui-font-mono);
@@ -860,7 +852,7 @@
   }
 
   .priority-banner :global(svg) {
-    font-size: 0.95rem;
+    font-size: var(--cui-text-base);
     color: var(--cui-primary);
   }
 
@@ -900,8 +892,8 @@
   .arr-section {
     display: flex;
     flex-direction: column;
-    gap: var(--cui-space-sm);
-    padding: 0 var(--cui-space-sm) var(--cui-space-sm);
+    padding: 0;
+    overflow: hidden;
   }
 
   .section-head {
@@ -910,11 +902,11 @@
     justify-content: space-between;
     flex-wrap: wrap;
     gap: var(--cui-space-xs) var(--cui-space-md);
-    margin-inline: calc(-1 * var(--cui-space-sm));
-    padding: var(--cui-space-sm);
-    border-inline-start: 3px solid var(--cui-primary);
-    background: linear-gradient(90deg, var(--cui-surface-selected), transparent 65%);
-    border-bottom: 1px solid var(--cui-glass-border);
+    padding: var(--cui-space-sm) var(--cui-space-md);
+  }
+
+  .section-body {
+    padding: var(--cui-space-md);
   }
 
   .section-title-group {
@@ -926,9 +918,8 @@
 
   .section-head h2 {
     margin: 0;
-    font: 700 var(--cui-text-sm)/1.35 var(--cui-font-heading);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    flex: 1;
+    font: 700 var(--cui-text-lg)/1.25 var(--cui-font-heading);
     color: var(--cui-text-primary);
   }
 
@@ -956,19 +947,19 @@
   .storage-stack {
     display: flex;
     flex-direction: column;
-    gap: var(--cui-space-sm);
+    gap: var(--cui-space-md);
   }
 
   .aux-tiles-grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    max-width: 560px;
+    max-width: 720px;
   }
 
   .org-grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--cui-space-sm);
+    gap: var(--cui-space-md);
   }
 
   .org-grid.two-cols {
@@ -993,7 +984,7 @@
 
   .modal-icon {
     color: var(--cui-primary);
-    font-size: 1.25rem;
+    font-size: var(--cui-text-xl);
   }
 
   .modal-title-line h3 {
@@ -1024,9 +1015,9 @@
     flex-direction: column;
     gap: 4px;
     padding: var(--cui-space-sm) var(--cui-space-md);
-    border-radius: var(--cui-radius-surface, 10px);
+    border-radius: var(--cui-radius-surface);
     background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
   }
 
   .modal-pipeline-top {
@@ -1039,7 +1030,7 @@
   }
 
   .step-icon {
-    font-size: 1.1rem;
+    font-size: var(--cui-text-lg);
     color: var(--cui-primary);
   }
 
@@ -1069,7 +1060,7 @@
 
   .health-ok-box :global(svg) {
     color: var(--cui-secondary);
-    font-size: 1.1rem;
+    font-size: var(--cui-text-lg);
     flex-shrink: 0;
   }
 
@@ -1124,7 +1115,7 @@
     gap: var(--cui-space-xs);
     padding: var(--cui-space-xs) var(--cui-space-sm);
     border-radius: var(--cui-radius-sm);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 30%, var(--cui-glass-border));
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 30%, var(--cui-line));
     background: color-mix(in srgb, var(--cui-primary) 8%, transparent);
     font-family: var(--cui-font-mono);
     font-size: var(--cui-text-xs);

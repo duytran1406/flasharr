@@ -1,8 +1,17 @@
-//! What this binary was built from. The values are set by `build.rs`.
+//! Docker stamps the image at packaging time. Native builds use `build.rs`.
 
-/// Version of the `flasharr-server` crate.
+use std::sync::LazyLock;
+
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-/// Git commit the binary was built from, or `unknown`.
-pub const COMMIT: &str = env!("FLASHARR_VCS_REF");
-/// Build date as passed to the build, or `unknown`.
-pub const BUILT_AT: &str = env!("FLASHARR_BUILD_DATE");
+pub static COMMIT: LazyLock<String> =
+    LazyLock::new(|| stamp("FLASHARR_VCS_REF", env!("FLASHARR_VCS_REF")));
+pub static BUILT_AT: LazyLock<String> =
+    LazyLock::new(|| stamp("FLASHARR_BUILD_DATE", env!("FLASHARR_BUILD_DATE")));
+
+fn stamp(key: &str, fallback: &str) -> String {
+    let value = std::env::var(key).unwrap_or_default();
+    match value.trim() {
+        "" => fallback.to_owned(),
+        stamp => stamp.to_owned(),
+    }
+}

@@ -3,8 +3,9 @@
   and one-click suggestions from the tags that already exist on the server.
 -->
 <script lang="ts">
-  import { Plus, X } from 'lucide-svelte';
-  import { normalizeTags, parseTagInput } from './libraryCrud';
+  import { Plus } from 'lucide-svelte';
+  import { Tag } from '@media-set/core-ui';
+  import { normalizeTags, parseTagInput } from '$lib/services/libraryCrud';
 
   interface Props {
     tags: string[];
@@ -63,18 +64,7 @@
   <label class="tp-label" for="{uid}-input">{label}</label>
   <div class="tp-field" class:is-disabled={disabled}>
     {#each tags as tag (tag)}
-      <span class="tp-chip">
-        <span>{tag}</span>
-        <button
-          type="button"
-          class="tp-remove"
-          aria-label="Remove tag {tag}"
-          {disabled}
-          onclick={() => remove(tag)}
-        >
-          <X size={14} aria-hidden="true" />
-        </button>
-      </span>
+      <Tag variant="user" size="sm" label={tag} removable {disabled} onRemove={() => remove(tag)} />
     {/each}
     <input
       id="{uid}-input"
@@ -91,7 +81,13 @@
   {#if filtered.length > 0}
     <div class="tp-suggest" role="group" aria-label="Existing tags">
       {#each filtered as s (s)}
-        <button type="button" class="tp-sg" {disabled} onclick={() => add(s)}>
+        <button
+          type="button"
+          class="cui-button tp-sg"
+          data-variant="ghost"
+          {disabled}
+          onclick={() => add(s)}
+        >
           <Plus size={14} aria-hidden="true" />{s}
         </button>
       {/each}
@@ -104,31 +100,31 @@
   .tag-picker {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--cui-space-xs);
   }
   .tp-label {
-    font-family: var(--cui-font-mono);
-    color: var(--cui-text-secondary);
-    font-size: var(--cui-text-xs);
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    font-weight: 700;
+    color: var(--cui-text-primary);
+    font-size: var(--cui-text-sm);
+    font-weight: 600;
   }
   .tp-field {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
-    min-height: var(--cui-touch-min, 40px);
-    padding: 4px 8px;
+    gap: var(--cui-space-xs);
+    min-height: var(--cui-control-height);
+    padding: var(--cui-space-xxs) var(--cui-space-xs);
     background: var(--cui-input-bg);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-sm);
-    transition: border-color var(--cui-duration-fast) var(--cui-ease-standard);
+    border: 1px solid var(--cui-input-border);
+    border-radius: var(--cui-radius-md);
+    transition: border-color var(--cui-duration-fast) var(--cui-ease-out);
   }
   .tp-field:focus-within {
-    border-color: var(--cui-glass-border-active);
-    box-shadow: var(--cui-glow-primary);
+    border-color: var(--cui-primary);
+  }
+  .tp-field:has(input:focus-visible) {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 2px;
   }
   .tp-field.is-disabled {
     opacity: 0.6;
@@ -141,32 +137,25 @@
   .tp-chip {
     display: inline-flex;
     align-items: center;
-    gap: 2px;
-    padding: 2px 2px 2px 8px;
-    background: color-mix(in srgb, var(--cui-primary) 14%, var(--cui-surface-2));
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 40%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-full);
+    gap: var(--cui-space-xxs);
+    padding: 0 0 0 var(--cui-space-xs);
+    background: var(--cui-surface-selected);
+    border-radius: var(--cui-radius-sm);
     color: var(--cui-text-primary);
-    font-family: var(--cui-font-mono);
     font-size: var(--cui-text-xs);
   }
   .tp-remove {
     display: inline-grid;
     place-items: center;
-    width: 24px;
-    height: 24px;
+    width: 28px;
+    height: 28px;
     flex: none;
     padding: 0;
     border: 0;
-    border-radius: var(--cui-radius-full);
+    border-radius: var(--cui-radius-sm);
     background: transparent;
     color: var(--cui-text-secondary);
     cursor: pointer;
-  }
-  .tp-remove:hover,
-  .tp-remove:focus-visible {
-    color: var(--cui-danger);
-    background: color-mix(in srgb, var(--cui-danger) 14%, transparent);
   }
   .tp-input {
     flex: 1;
@@ -175,44 +164,41 @@
     border: 0;
     background: transparent;
     color: var(--cui-text-primary);
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-base);
+    font-family: var(--cui-font-body);
+    font-size: var(--cui-text-sm);
     outline: none;
   }
   .tp-suggest {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: var(--cui-space-xs);
   }
   .tp-sg {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    min-height: 28px;
-    padding: 0 10px 0 6px;
-    border: 1px dashed var(--cui-glass-border);
-    border-radius: var(--cui-radius-full);
-    background: var(--cui-surface-1);
-    color: var(--cui-text-secondary);
-    font-family: var(--cui-font-mono);
+    white-space: normal;
+    min-height: 32px;
+    padding: var(--cui-space-xxs) var(--cui-space-xs);
     font-size: var(--cui-text-xs);
-    cursor: pointer;
-  }
-  .tp-sg:hover,
-  .tp-sg:focus-visible {
-    border-color: color-mix(in srgb, var(--cui-primary) 50%, var(--cui-glass-border));
-    color: var(--cui-text-primary);
   }
   .tp-hint {
     margin: 0;
-    color: var(--cui-text-tertiary);
+    color: var(--cui-text-secondary);
     font-size: var(--cui-text-xs);
+    line-height: 1.5;
+  }
+  @media (hover: hover) {
+    .tp-remove:hover {
+      color: var(--cui-danger);
+      background: var(--cui-surface-hover);
+    }
   }
   @media (pointer: coarse) {
     .tp-remove,
     .tp-sg {
       min-height: var(--cui-touch-min);
       min-width: var(--cui-touch-min);
+    }
+    .tp-input {
+      font-size: var(--cui-text-base);
     }
   }
 </style>

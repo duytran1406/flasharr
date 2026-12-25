@@ -220,6 +220,62 @@ fn apply_context_fixes(classified: &mut [ClassifiedToken]) {
                 classified[i].value = None;
             }
         }
+
+        // 5. Split video codec: "H 264", "H 265", "x 264", "x 265"
+        if (current_text == "h" || current_text == "x")
+            && (next_text == "264" || next_text == "265")
+        {
+            let codec = format!("{current_text}{next_text}");
+            classified[i].token_type = TokenType::VideoCodec;
+            classified[i].value = Some(codec.clone());
+            classified[i + 1].token_type = TokenType::VideoCodec;
+            classified[i + 1].value = Some(codec);
+        }
+
+        // 6. Split audio channels after audio codec: "DDP5 1", "DD5 1", "AAC2 0", "DDP 5 1"
+        if classified[i].token_type == TokenType::AudioCodec
+            && is_standalone_number(&classified[i + 1])
+            && matches!(next_text.as_str(), "0" | "1" | "2" | "5" | "6" | "7")
+        {
+            classified[i + 1].token_type = TokenType::AudioChannels;
+            if matches!(next_text.as_str(), "2" | "5" | "7")
+                && i + 2 < classified.len()
+                && is_standalone_number(&classified[i + 2])
+                && matches!(classified[i + 2].text.as_str(), "0" | "1")
+            {
+                let combined = format!("{next_text}.{}", classified[i + 2].text);
+                classified[i + 1].value = Some(combined.clone());
+                classified[i + 2].token_type = TokenType::AudioChannels;
+                classified[i + 2].value = Some(combined);
+            }
+        }
+    }
+
+    // 7. Post-technical-metadata guard: bare standalone numbers appearing after
+    // quality/source/codec/audio metadata (e.g. "1" from "DDP5 1", "264" from "H 264")
+    // are never episode numbers. Explicit E01/EP01/Tap01 tokens are untouched.
+    let mut seen_tech_metadata = false;
+    for token in classified.iter_mut() {
+        if matches!(
+            token.token_type,
+            TokenType::Resolution
+                | TokenType::Source
+                | TokenType::VideoCodec
+                | TokenType::AudioCodec
+                | TokenType::AudioChannels
+                | TokenType::BitDepth
+                | TokenType::HDR
+        ) {
+            seen_tech_metadata = true;
+            continue;
+        }
+        if seen_tech_metadata
+            && token.token_type == TokenType::Episode
+            && is_standalone_number(token)
+        {
+            token.token_type = TokenType::Unknown;
+            token.value = None;
+        }
     }
 }
 

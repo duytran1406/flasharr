@@ -271,6 +271,32 @@ impl SqliteEmbeddedLibraryRepo {
             .await
     }
 
+    /// Current, confirmed collection membership for one acquisition page.
+    /// Returns external TMDB collection ids, never local database ids.
+    pub async fn movie_collections_by_tmdb_ids(
+        &self,
+        tmdb_ids: &[u32],
+    ) -> Result<Vec<(u32, u32, String)>, CoreError> {
+        if tmdb_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let ids = tmdb_ids.to_vec();
+        self.store
+            .run(move |conn| {
+                let placeholders = vec!["?"; ids.len()].join(",");
+                let mut stmt = conn.prepare(&format!(
+                    "SELECT m.tmdb_id, c.tmdb_id, c.title FROM library_movies m \
+                     JOIN library_collections c ON c.id = m.collection_id \
+                     WHERE m.tmdb_id IN ({placeholders}) AND c.tmdb_id > 0"
+                ))?;
+                let rows = stmt.query_map(rusqlite::params_from_iter(ids), |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                })?;
+                Ok(rows.collect::<Result<Vec<_>, _>>()?)
+            })
+            .await
+    }
+
     pub async fn all_movies(&self) -> Result<Vec<MovieRecord>, CoreError> {
         self.store
             .run(|conn| query_movies_where(conn, "ORDER BY m.title_folded ASC, m.id ASC", &[]))

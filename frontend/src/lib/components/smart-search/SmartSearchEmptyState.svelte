@@ -1,14 +1,27 @@
 <script lang="ts">
+  import { Button } from '@media-set/core-ui';
   import { SearchX } from 'lucide-svelte';
   import type { SourceRow } from '$lib/stores/search.reducer';
   import type { SmartSearchResponseLike } from './resultUtils';
+  import SmartSearchClearCacheButton from './SmartSearchClearCacheButton.svelte';
 
   interface Props {
+    onRetry?: () => void;
+    onManualAdd?: () => void;
+    onClearCache?: () => void;
+    fromCache?: boolean;
     results?: SmartSearchResponseLike | null;
     sourceStatuses?: SourceRow[];
   }
 
-  let { results = null, sourceStatuses = [] }: Props = $props();
+  let {
+    results = null,
+    sourceStatuses = [],
+    fromCache = false,
+    onRetry,
+    onManualAdd,
+    onClearCache,
+  }: Props = $props();
 
   /** Torrent-side providers that did not answer cleanly, e.g. "Prowlarr: timeout". */
   const sourceIssues = $derived(
@@ -25,10 +38,15 @@
 
 <div class="empty-state" role="status" aria-live="polite">
   <SearchX size={32} aria-hidden="true" />
-  <p>No matching releases found yet.</p>
-  <span class="hint"
-    >Try switching source tabs, checking indexer connections in Settings, or pasting a direct link.</span
-  >
+  <p>No matching releases found.</p>
+  <span class="hint">Retry the search or check source connections in Settings.</span>
+  <div class="empty-actions">
+    {#if onClearCache && fromCache}
+      <SmartSearchClearCacheButton onClear={onClearCache} />
+    {/if}
+    {#if onRetry}<Button onclick={onRetry}>Retry search</Button>{/if}
+    {#if onManualAdd}<Button variant="ghost" onclick={onManualAdd}>Add Fshare URL</Button>{/if}
+  </div>
   {#if sourceStatuses.length > 0}
     <div class="live-sources" aria-label="Queried search sources">
       {#each sourceStatuses as src (src.source)}
@@ -48,6 +66,12 @@
 </div>
 
 <style>
+  .empty-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+  }
   .empty-state {
     display: flex;
     flex-direction: column;
@@ -69,7 +93,7 @@
   }
 
   .source-status {
-    color: var(--cui-gold);
+    color: var(--cui-warning);
     font-family: var(--cui-font-mono);
     font-size: var(--cui-text-xs);
   }
@@ -84,10 +108,10 @@
 
   .src-pill {
     overflow-wrap: anywhere;
-    padding: 3px 9px;
+    padding: 3px 0;
     border-radius: var(--cui-radius-full);
-    background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
+    background: transparent;
+    border: 0;
     font-family: var(--cui-font-mono);
     font-size: var(--cui-text-xs);
     font-weight: 700;

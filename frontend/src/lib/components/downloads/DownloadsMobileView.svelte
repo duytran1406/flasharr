@@ -1,8 +1,10 @@
-<!-- Lucian UX/UI Prompt #083 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#083 -->
+<!-- Lucian UX/UI Prompt #102 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#102 -->
+<!-- Lucian UX/UI Prompt #044 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#044 -->
 <script lang="ts">
+  import { slide } from 'svelte/transition';
+  import { cubicOut } from 'svelte/easing';
+  import { ProgressBar } from '@media-set/core-ui';
   import {
-    ChevronDown,
-    ChevronLeft,
     ChevronRight,
     CloudDownload,
     ExternalLink,
@@ -17,7 +19,8 @@
     Trash2,
   } from 'lucide-svelte';
   import { SvelteSet } from 'svelte/reactivity';
-  import { Badge } from '@media-set/core-ui';
+  import { Badge, Tag, downloadStatusBadge, mediaKindBadge, sourceBadge } from '@media-set/core-ui';
+  import LucianPagination from '$lib/components/ui/LucianPagination.svelte';
   import { formatBytes, type DownloadTask, type StatusCounts } from '$lib/stores/downloads.svelte';
   import type { BatchHierarchyKind, BatchSubItem, SeasonSubGroup } from './batchHierarchy';
   import {
@@ -25,9 +28,10 @@
     getBatchStatus,
     getStateColor,
     isActiveState,
-    normalizeSource,
-    PAGE_SIZE_OPTIONS,
+    DOWNLOAD_PAGE_SIZE_DEFAULT,
+    DOWNLOAD_PAGE_SIZE_OPTIONS,
     sourceSubline,
+    statusBadgeTone,
     taskSource,
     type BatchGroup,
     type DisplayRow,
@@ -58,6 +62,7 @@
     onAction: (action: DownloadAction, id: string) => void;
     onOpenInfo: (task: DownloadTask) => void;
     onShowTaskDetails: (task: DownloadTask) => void;
+    onRetryFileImport?: (taskId: string, name: string) => void;
     onShowDeleteConfirm: (task: DownloadTask) => void;
     onCopySafeSource: (task: DownloadTask) => void;
     onPage: (page: number) => void;
@@ -90,6 +95,7 @@
     onAction,
     onOpenInfo,
     onShowTaskDetails,
+    onRetryFileImport,
     onShowDeleteConfirm,
     onCopySafeSource,
     onPage,
@@ -100,7 +106,7 @@
     onLongPressFiredReset,
   }: Props = $props();
 
-  let effectivePageSize = $derived(pageSize ?? 20);
+  let effectivePageSize = $derived(pageSize ?? DOWNLOAD_PAGE_SIZE_DEFAULT);
   let effectiveTotalItems = $derived(totalItems ?? displayRows.length);
   let paginationRangeText = $derived(
     formatPaginationRange(currentPage, effectivePageSize, effectiveTotalItems),
@@ -135,6 +141,11 @@
   function toggleMobileSeason(seasonKey: string) {
     if (collapsedMobileSeasons.has(seasonKey)) collapsedMobileSeasons.delete(seasonKey);
     else collapsedMobileSeasons.add(seasonKey);
+  }
+
+  function slideDuration(): number {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return 220;
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 220;
   }
 
   function seasonToBatchGroup(series: BatchGroup, season: SeasonSubGroup): BatchGroup {
@@ -175,28 +186,6 @@
     if (kind === 'collection') return 'COLLECTION';
     if (kind === 'movie') return 'MOVIE';
     return 'BATCH';
-  }
-
-  /** True while queued/resolving at 0% so Lucian #083 dual-segment sweep animates. */
-  function isIndeterminateTrack(state: string, progress: number): boolean {
-    const s = state.toUpperCase();
-    if (
-      s === 'COMPLETED' ||
-      s === 'SEEDING' ||
-      s === 'FAILED' ||
-      s === 'PAUSED' ||
-      s === 'CANCELLED'
-    ) {
-      return false;
-    }
-    return (
-      progress < 0.5 &&
-      (s === 'QUEUED' ||
-        s === 'WAITING' ||
-        s === 'STARTING' ||
-        s === 'RESOLVING' ||
-        s === 'DOWNLOADING')
-    );
   }
 </script>
 
@@ -254,6 +243,10 @@
   {@const stateColor = getStateColor(task.state)}
   {@const active = isActiveState(task.state)}
   {@const cardExpanded = expandedMobileCardId === subItem.key}
+  {@const mSt = downloadStatusBadge(
+    subItem.isPackFile ? (task.file_state ?? 'pending') : task.state,
+  )}
+  {@const mSrc = sourceBadge(taskSource(task))}
   <div
     class="download-card-mobile"
     class:expanded={cardExpanded}
@@ -263,26 +256,34 @@
     <div
       class="card-header-mobile"
       role="presentation"
-      onpointerdown={(e) => onStartCardLongPress(e, task.id)}
+      onpointerdown={(e) => {
+        if (!subItem.isPackFile) onStartCardLongPress(e, task.id);
+      }}
       onpointermove={onMoveLongPress}
       onpointerup={onCancelLongPress}
       onpointercancel={onCancelLongPress}
       onlostpointercapture={onCancelLongPress}
     >
       <div class="card-name-stack">
-        <div class="card-name">
+        <div class="card-name" title={subItem.label}>
           {subItem.label}
           {#if task.quality}
-            <Badge variant="purple" size="xs" class="ml-[6px]" title={task.quality}>
-              {task.resolution || task.quality}
-            </Badge>
+            <Tag
+              variant="format"
+              size="xs"
+              class="ml-[6px]"
+              label={task.resolution || task.quality}
+              title={task.quality}
+            />
           {/if}
         </div>
         {#if subItem.sublabel}
-          <div class="card-raw-sublabel">{subItem.sublabel}</div>
+          <div class="card-raw-sublabel" title={subItem.sublabel}>{subItem.sublabel}</div>
         {/if}
       </div>
-      <span class="status-badge-v2" style="--badge-accent:{stateColor};">{task.state}</span>
+      <span class="status-badge-wrap">
+        <Badge tone={mSt.tone} dot={mSt.dot} size="xs" text={mSt.label} />
+      </span>
       <button
         type="button"
         class="mobile-more-btn"
@@ -292,53 +293,64 @@
       >
     </div>
     <div class="mobile-subline">{sourceSubline(taskSource(task))}</div>
-    <div
-      class="card-progress-mobile u083-trk"
-      class:is-det={!isIndeterminateTrack(task.state, task.progress)}
-      class:is-done={task.state === 'COMPLETED'}
-    >
-      <span class="u083-seg a" aria-hidden="true"></span>
-      <span class="u083-seg b" aria-hidden="true"></span>
-      <div
-        class="progress-fill-v2 u083-fill"
-        style="width:{task.progress}%;background:{stateColor};"
-      ></div>
-    </div>
+    {#if subItem.progressKnown !== false}
+      <ProgressBar
+        label={`Progress for ${subItem.label}`}
+        progress={task.progress}
+        state={task.state}
+        color={stateColor}
+      />
+    {:else}<div class="mobile-subline">Progress not reported</div>{/if}
     <div class="card-meta-mobile">
       <div class="meta-item">
-        <HardDrive size={16} aria-hidden="true" /><span>{formatBytes(subItem.size)}</span>
+        <HardDrive size={16} aria-hidden="true" /><span
+          >{task.file_size_known === false ? 'Size not reported' : formatBytes(subItem.size)}</span
+        >
       </div>
       <div class="meta-item">
         <Gauge size={16} aria-hidden="true" /><span style="color:{stateColor};"
-          >{active ? `${formatBytes(task.speed || 0)}/s` : '-'}</span
+          >{!subItem.isPackFile && active ? `${formatBytes(task.speed || 0)}/s` : '-'}</span
         >
       </div>
-      <div class="meta-item"><span>{Math.round(task.progress)}%</span></div>
-      <div class="meta-item"><span class="source-badge">{taskSource(task)}</span></div>
+      {#if subItem.progressKnown !== false}<div class="meta-item">
+          <span>{Math.round(task.progress)}%</span>
+        </div>{/if}
+      <div class="meta-item">
+        <Badge tone={mSrc.tone} size="xs" text={mSrc.label} />
+      </div>
     </div>
     {#if task.error_message}
       <div class="card-error-mobile">⚠ {task.error_message}</div>
     {/if}
     <div class="mobile-card-actions">
-      {@render primaryAction(task)}
-      {@render redownloadAction(task)}
-      {#if task.info_path}
+      {#if !subItem.isPackFile}
+        {@render primaryAction(task)}
+        {@render redownloadAction(task)}
+        {#if task.info_path}
+          <button
+            type="button"
+            class="mobile-action-btn"
+            onclick={(e) => {
+              e.stopPropagation();
+              onOpenInfo(task);
+            }}><ExternalLink size={16} aria-hidden="true" />Info</button
+          >
+        {:else}
+          <button
+            type="button"
+            class="mobile-action-btn"
+            onclick={(e) => {
+              e.stopPropagation();
+              onCopySafeSource(task);
+            }}><Link size={16} aria-hidden="true" />Copy Link</button
+          >
+        {/if}
+      {/if}
+      {#if subItem.isPackFile && subItem.fileName && task.file_state === 'failed' && onRetryFileImport}
         <button
           type="button"
           class="mobile-action-btn"
-          onclick={(e) => {
-            e.stopPropagation();
-            onOpenInfo(task);
-          }}><ExternalLink size={16} aria-hidden="true" />Info</button
-        >
-      {:else}
-        <button
-          type="button"
-          class="mobile-action-btn"
-          onclick={(e) => {
-            e.stopPropagation();
-            onCopySafeSource(task);
-          }}><Link size={16} aria-hidden="true" />Copy Link</button
+          onclick={() => onRetryFileImport?.(task.id, subItem.fileName!)}>Retry import</button
         >
       {/if}
       <button
@@ -347,16 +359,21 @@
         onclick={(e) => {
           e.stopPropagation();
           onShowTaskDetails(task);
-        }}><Info size={16} aria-hidden="true" />Details</button
+        }}
+        ><Info size={16} aria-hidden="true" />{subItem.isPackFile
+          ? 'Pack details'
+          : 'Details'}</button
       >
-      <button
-        type="button"
-        class="mobile-action-btn action-delete"
-        onclick={(e) => {
-          e.stopPropagation();
-          onShowDeleteConfirm(task);
-        }}><Trash2 size={16} aria-hidden="true" />Delete</button
-      >
+      {#if !subItem.isPackFile}
+        <button
+          type="button"
+          class="mobile-action-btn action-delete"
+          onclick={(e) => {
+            e.stopPropagation();
+            onShowDeleteConfirm(task);
+          }}><Trash2 size={16} aria-hidden="true" />Delete</button
+        >
+      {/if}
     </div>
   </div>
 {/snippet}
@@ -379,12 +396,14 @@
       {@const group = row.group}
       {@const batchStatus = getBatchStatus(group)}
       {@const expanded = expandedMobileBatches.has(group.batchId)}
+      {@const mKind = mediaKindBadge(group.hierarchyKind || 'batch')}
+      {@const mbSrc = sourceBadge(group.source)}
       <div class="mobile-batch-card">
         <button
           type="button"
-          class="mobile-batch-header"
+          class="mobile-batch-header u102-folder"
           aria-expanded={expanded}
-          aria-controls={`mobile-batch-${group.batchId}`}
+          aria-controls={expanded ? `mobile-batch-${group.batchId}` : undefined}
           onclick={(e) => {
             if (longPressFired) {
               e.preventDefault();
@@ -392,6 +411,7 @@
               e.stopPropagation();
               return;
             }
+            e.currentTarget.focus();
             onToggleMobileBatch(group.batchId);
           }}
           onpointerdown={(e) => onStartBatchLongPress(e, group)}
@@ -401,36 +421,26 @@
           onlostpointercapture={onCancelLongPress}
         >
           <div class="batch-header-top">
-            <span class="expand-icon"
-              >{#if expanded}<ChevronDown size={16} aria-hidden="true" />{:else}<ChevronRight
-                  size={16}
-                  aria-hidden="true"
-                />{/if}</span
-            >
-            <span class="mobile-kind-tag mobile-kind-tag--{group.hierarchyKind || 'general'}">
-              {kindTag(group.hierarchyKind)}
-            </span>
+            <span class="expand-icon u102-arrow"><ChevronRight size={16} aria-hidden="true" /></span>
+            <Badge tone={mKind.tone} size="xs" text={kindTag(group.hierarchyKind)} />
             <span class="batch-name">{group.batchName}</span>
-            <span class="status-badge-v2" style="--badge-accent:{batchStatus.color};flex-shrink:0;"
-              >{group.completedCount}/{group.totalItems}</span
-            >
+            <span class="batch-ratio-badge">
+              <Badge tone={statusBadgeTone(batchStatus.state)} size="xs" mono dot
+                >{group.completedCount}/{group.totalItems}</Badge
+              >
+            </span>
           </div>
           <div class="batch-progress-mobile">
-            <div
-              class="batch-progress-bar-mobile u083-trk"
-              class:is-det={!isIndeterminateTrack(batchStatus.state, group.progress)}
-              class:is-done={group.completedCount === group.totalItems && group.totalItems > 0}
-            >
-              <span class="u083-seg a" aria-hidden="true"></span>
-              <span class="u083-seg b" aria-hidden="true"></span>
-              <div
-                class="batch-progress-fill-mobile u083-fill"
-                style="width:{group.progress}%;background:{batchStatus.color};"
-              ></div>
-            </div>
+            <ProgressBar
+              label={`Progress for ${group.batchName}`}
+              progress={group.progress}
+              state={batchStatus.state}
+              color={batchStatus.color}
+              done={group.totalItems > 0 && group.completedCount === group.totalItems}
+            />
             <div class="batch-meta-mobile">
               <span class="batch-pct-mobile">{Math.round(group.progress)}%</span>
-              <span class="source-badge">{normalizeSource(group.source)}</span>
+              <Badge tone={mbSrc.tone} size="xs" text={mbSrc.label} />
               {#if group.activeCount > 0}
                 <span class="batch-speed-mobile" style="color:{batchStatus.color};"
                   >{formatBytes(group.speed)}/s</span
@@ -445,7 +455,11 @@
           </div>
         </button>
         {#if expanded}
-          <div class="mobile-batch-children" id={`mobile-batch-${group.batchId}`}>
+          <div
+            class="mobile-batch-children u102-branch"
+            id={`mobile-batch-${group.batchId}`}
+            transition:slide={{ duration: slideDuration(), easing: cubicOut }}
+          >
             {#if group.hierarchyKind === 'series' && group.seasons && group.seasons.length > 0}
               {#each group.seasons as season (season.key)}
                 {@const seasonOpen = isMobileSeasonExpanded(season.key)}
@@ -454,8 +468,9 @@
                 <div class="mobile-season-block">
                   <button
                     type="button"
-                    class="mobile-season-header"
+                    class="mobile-season-header u102-folder"
                     aria-expanded={seasonOpen}
+                    aria-controls={seasonOpen ? `mobile-season-${season.key}` : undefined}
                     onclick={(e) => {
                       if (longPressFired) {
                         e.preventDefault();
@@ -463,6 +478,7 @@
                         e.stopPropagation();
                         return;
                       }
+                      e.currentTarget.focus();
                       toggleMobileSeason(season.key);
                     }}
                     onpointerdown={(e) => onStartBatchLongPress(e, seasonGroup)}
@@ -471,26 +487,26 @@
                     onpointercancel={onCancelLongPress}
                     onlostpointercapture={onCancelLongPress}
                   >
-                    <span class="mobile-season-chevron"
-                      >{#if seasonOpen}<ChevronDown
-                          size={16}
-                          aria-hidden="true"
-                        />{:else}<ChevronRight size={16} aria-hidden="true" />{/if}</span
+                    <span class="mobile-season-chevron u102-arrow"
+                      ><ChevronRight size={16} aria-hidden="true" /></span
                     >
                     <strong class="mobile-season-title">{season.label}</strong>
                     <span class="mobile-season-count">
                       ({season.episodes.length}
                       {season.episodes.length === 1 ? 'ep' : 'eps'})
                     </span>
-                    <span
-                      class="status-badge-v2"
-                      style="--badge-accent:{seasonStatus.color};margin-left:auto;flex-shrink:0;"
-                    >
-                      {Math.round(season.progress)}%
+                    <span class="season-pct-badge">
+                      <Badge tone={statusBadgeTone(seasonStatus.state)} size="xs" mono
+                        >{Math.round(season.progress)}%</Badge
+                      >
                     </span>
                   </button>
                   {#if seasonOpen}
-                    <div class="mobile-season-episodes">
+                    <div
+                      class="mobile-season-episodes u102-branch"
+                      id={`mobile-season-${season.key}`}
+                      transition:slide={{ duration: slideDuration(), easing: cubicOut }}
+                    >
                       {#each season.episodes as ep (ep.key)}
                         {@render mobileSubItemCard(ep, 3)}
                       {/each}
@@ -520,6 +536,9 @@
         },
         2,
       )}
+      {#each row.subItems ?? [] as subItem (subItem.key)}
+        {@render mobileSubItemCard(subItem, 3)}
+      {/each}
     {/if}
   {/each}
 
@@ -543,7 +562,7 @@
       <span class="mobile-range-info">{paginationRangeText}</span>
       {#if onPageSizeChange}
         <div class="mobile-page-size-pills" role="group" aria-label="Rows per page">
-          {#each PAGE_SIZE_OPTIONS as size (size)}
+          {#each DOWNLOAD_PAGE_SIZE_OPTIONS as size (size)}
             <button
               type="button"
               class="mobile-page-size-pill"
@@ -583,23 +602,12 @@
         >
       </div>
       <div class="mobile-bar-pagination">
-        <button
-          type="button"
-          class="mobile-bar-page-btn"
-          aria-label="Previous page"
-          disabled={currentPage <= 1}
-          onclick={() => onPage(currentPage - 1)}
-          ><ChevronLeft size={16} aria-hidden="true" /></button
-        >
-        <span class="mobile-bar-page-info">{currentPage} / {totalPages}</span>
-        <button
-          type="button"
-          class="mobile-bar-page-btn"
-          aria-label="Next page"
-          disabled={currentPage >= totalPages}
-          onclick={() => onPage(currentPage + 1)}
-          ><ChevronRight size={16} aria-hidden="true" /></button
-        >
+        <LucianPagination
+          {currentPage}
+          {totalPages}
+          {onPage}
+          ariaLabel="Downloads pagination"
+        />
       </div>
     </div>
   </div>
@@ -609,112 +617,13 @@
   .mobile-cards {
     display: none;
   }
-  .status-badge-v2 {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 2px 7px;
-    font-size: var(--cui-text-xs);
-    font-weight: 800;
-    color: var(--badge-accent, var(--cui-primary));
-    background: color-mix(in srgb, var(--badge-accent, var(--cui-primary)) 12%, transparent);
-    border: 1px solid color-mix(in srgb, var(--badge-accent, var(--cui-primary)) 30%, transparent);
-    border-radius: var(--cui-radius-full);
-    text-transform: uppercase;
-    font-family: var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
-    letter-spacing: 0.07em;
-  }
-  .status-badge-v2:before {
-    content: '';
-    display: inline-block;
-    width: 4px;
-    height: 4px;
-    border-radius: 50%;
-    background: currentColor;
-    opacity: 0.8;
+  .status-badge-wrap,
+  .batch-ratio-badge {
     flex-shrink: 0;
   }
-  .source-badge {
-    display: inline-flex;
-    align-items: center;
-    padding: 2px 7px;
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 24%, transparent);
-    border-radius: var(--cui-radius-full);
-    background: color-mix(in srgb, var(--cui-primary) 8%, transparent);
-    color: var(--cui-secondary);
-    font-size: var(--cui-text-xs);
-    font-weight: 800;
-    letter-spacing: 0.07em;
-    text-transform: uppercase;
-    font-family: var(--cui-font-mono);
-    white-space: nowrap;
-  }
-  .progress-fill-v2 {
-    position: relative;
-    height: 100%;
-    border-radius: var(--cui-radius-md);
-    opacity: 0;
-    transition:
-      width var(--cui-duration-base) var(--cui-ease-standard),
-      opacity 0.3s var(--cui-ease-standard),
-      background-color 0.4s var(--cui-ease-standard);
-  }
-  .u083-trk {
-    position: relative;
-  }
-  .u083-seg {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    border-radius: inherit;
-    background: var(--cui-primary);
-    transition: opacity 0.4s var(--cui-ease-standard);
-  }
-  .u083-seg.a {
-    animation: u083-a 1.6s cubic-bezier(0.65, 0.05, 0.35, 1) infinite;
-  }
-  .u083-seg.b {
-    animation: u083-b 1.6s cubic-bezier(0.25, 0.6, 0.4, 1) 0.55s infinite;
-  }
-  @keyframes u083-a {
-    0% {
-      left: -35%;
-      right: 100%;
-    }
-    60%,
-    100% {
-      left: 100%;
-      right: -90%;
-    }
-  }
-  @keyframes u083-b {
-    0% {
-      left: -200%;
-      right: 100%;
-    }
-    60%,
-    100% {
-      left: 107%;
-      right: -8%;
-    }
-  }
-  .u083-trk.is-det .u083-seg {
-    opacity: 0;
-  }
-  .u083-trk.is-det .u083-fill {
-    opacity: 1;
-  }
-  .u083-trk.is-done .u083-fill {
-    background: var(--cui-secondary) !important;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .u083-seg.a,
-    .u083-seg.b {
-      animation: none !important;
-      left: 0;
-      right: 60%;
-    }
+  .season-pct-badge {
+    margin-inline-start: auto;
+    flex-shrink: 0;
   }
   .empty-state-inline {
     display: flex;
@@ -730,6 +639,27 @@
     color: var(--cui-text-tertiary);
     font-size: var(--cui-text-xs);
     line-height: 1.4;
+  }
+  .expand-icon,
+  .mobile-season-chevron,
+  .u102-arrow {
+    display: inline-flex;
+    transition: transform 200ms;
+  }
+  .u102-folder[aria-expanded='true'] > .mobile-season-chevron,
+  .u102-folder[aria-expanded='true'] > .batch-header-top > .expand-icon {
+    transform: rotate(90deg);
+  }
+  .mobile-season-header:focus-visible {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: -2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .expand-icon,
+    .mobile-season-chevron,
+    .u102-arrow {
+      transition: none;
+    }
   }
   @media (max-width: 767px), (pointer: coarse) and (max-height: 500px) {
     .mobile-cards {
@@ -807,19 +737,16 @@
       background: color-mix(in srgb, var(--cui-secondary) 10%, var(--cui-surface-2));
     }
     .mobile-season-block {
-      border-bottom: 1px solid var(--cui-glass-border);
-    }
-    .mobile-season-block:last-child {
-      border-bottom: none;
+      min-width: 0;
     }
     .mobile-season-header {
       width: 100%;
       min-height: var(--cui-touch-min);
-      padding: 0.55rem 0.9rem 0.55rem 1.15rem;
+      padding: 8px 0;
       display: flex;
       align-items: center;
-      gap: 0.4rem;
-      background: color-mix(in srgb, var(--cui-primary) 4%, var(--cui-surface-1));
+      gap: 10px;
+      background: transparent;
       border: none;
       color: var(--cui-text-primary);
       text-align: left;
@@ -843,18 +770,29 @@
       font-size: var(--cui-text-xs);
       color: var(--cui-text-tertiary);
     }
-    .mobile-season-episodes .download-card-mobile.tier-3-mobile {
-      padding-left: 1.45rem !important;
-      background: var(--cui-surface-1);
+    .mobile-batch-children,
+    .mobile-season-episodes,
+    .u102-branch {
+      margin-inline-start: 14px;
+      padding-inline-start: 12px;
+      border-inline-start: 1px solid var(--ux-line-2);
+      min-width: 0;
     }
-    .card-progress-mobile {
-      height: 4px;
-      background: var(--cui-glass-border);
-      border-radius: 2px;
-      overflow: hidden;
-      margin-bottom: 0.75rem;
+    .mobile-batch-children .download-card-mobile {
+      padding: 12px 10px 12px 10px;
+      border: 0;
+      background: color-mix(in srgb, var(--cui-surface-0) 65%, var(--cui-surface-1));
+    }
+    .mobile-batch-children .download-card-mobile.expanded {
+      background: var(--ux-accent-soft);
+      box-shadow: inset 2px 0 var(--ux-accent);
+    }
+    .mobile-batch-children .card-name {
+      white-space: normal;
+      overflow-wrap: anywhere;
     }
     .card-meta-mobile {
+      margin-top: var(--cui-space-sm);
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 0.45rem 0.9rem;
@@ -925,6 +863,11 @@
       background: var(--cui-surface-1);
       border-top: 1px solid var(--cui-glass-border);
       overflow: hidden;
+      min-width: 0;
+    }
+    .mobile-batch-card:has(.mobile-batch-header[aria-expanded='true']) {
+      border-top-color: color-mix(in srgb, var(--cui-primary) 32%, var(--cui-glass-border));
+      box-shadow: inset 2px 0 var(--cui-primary);
     }
     .mobile-batch-header {
       width: 100%;
@@ -978,23 +921,6 @@
       gap: 0.3rem;
       padding-left: 1.6rem;
     }
-    .batch-progress-bar-mobile {
-      position: relative;
-      height: 4px;
-      background: var(--cui-glass-border);
-      border-radius: var(--cui-radius-md);
-      overflow: hidden;
-    }
-    .batch-progress-fill-mobile {
-      position: relative;
-      height: 100%;
-      border-radius: var(--cui-radius-md);
-      opacity: 0;
-      transition:
-        width var(--cui-duration-slow) var(--cui-ease-standard),
-        opacity 0.3s var(--cui-ease-standard),
-        background-color 0.4s var(--cui-ease-standard);
-    }
     .batch-meta-mobile {
       display: flex;
       flex-wrap: wrap;
@@ -1021,19 +947,12 @@
       color: var(--cui-text-tertiary);
     }
     .mobile-batch-children {
-      border-top: 1px solid var(--cui-glass-border);
+      border-top: 1px solid var(--cui-line);
+      padding-block: 4px;
       display: flex;
       flex-direction: column;
-      gap: 0;
-    }
-    .mobile-batch-children .download-card-mobile {
-      border-radius: 0;
-      border: none;
-      border-bottom: 1px solid var(--cui-glass-border);
-      padding: 0.75rem 1rem;
-    }
-    .mobile-batch-children .download-card-mobile:last-child {
-      border-bottom: none;
+      gap: 2px;
+      overflow-wrap: anywhere;
     }
     .mobile-card-actions {
       display: none;
@@ -1204,41 +1123,10 @@
     .mobile-bar-pagination {
       display: flex;
       align-items: center;
-      gap: 0.5rem;
-      flex: 1;
+      flex: 1 1 auto;
       justify-content: flex-end;
-      min-width: max-content;
-    }
-    .mobile-bar-page-btn {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      width: var(--cui-touch-min);
-      height: var(--cui-touch-min);
-      border-radius: 6px;
-      border: 1px solid var(--cui-glass-border);
-      background: var(--cui-surface-hover);
-      color: var(--cui-text-primary);
-      cursor: pointer;
-      transition: background var(--cui-duration-fast) var(--cui-ease-standard);
-      flex-shrink: 0;
-    }
-    .mobile-bar-page-btn:disabled {
-      opacity: 0.3;
-      cursor: not-allowed;
-    }
-    .mobile-bar-page-btn:not(:disabled):active {
-      background: var(--cui-surface-active);
-    }
-
-    .mobile-bar-page-info {
-      font-size: var(--cui-text-xs);
-      font-weight: 700;
-      color: var(--cui-primary);
-      font-family: var(--cui-font-mono);
-      font-variant-numeric: tabular-nums;
-      white-space: nowrap;
-      flex-shrink: 0;
+      min-width: 0;
+      max-width: 100%;
     }
   }
 </style>

@@ -5,6 +5,7 @@ use std::sync::Arc;
 use super::{
     test_support::{drain, request, test_config, Harness, ENGINE, LINK, RESOLVER},
     AcquisitionService, CreateOutcome, NewAcquisition, PipelineParts, Supervisor,
+    TorrentLocatorResolver,
 };
 use crate::{
     domain::{
@@ -14,7 +15,7 @@ use crate::{
         info_hash::InfoHash,
         locator::{Locator, SensitiveUrl, TorrentSource},
         plan::Executor,
-        ErrorClass,
+        CoreError, ErrorClass,
     },
     ports::{AcquisitionFilter, AcquisitionRepo, LinkResolver},
     testing::{FakeLinkResolver, FixedProviders, SequentialIds},
@@ -46,6 +47,7 @@ async fn a_new_link_is_stored_queued_with_a_plan_and_announced() {
             progress: None,
             step_index: 0,
             step_total: 1,
+            files: Vec::new(),
             fallback_reason: None,
         }]
     );
@@ -272,4 +274,95 @@ async fn an_http_torrent_url_becomes_a_torrent_locator_before_generic_http_resol
             url: SensitiveUrl::new(utf8_http),
         })
     );
+}
+
+#[tokio::test]
+async fn create_resolves_opaque_torrent_locator_before_dedupe_and_persistence() {
+    struct FakeLocatorResolver;
+
+    #[async_trait::async_trait]
+    impl TorrentLocatorResolver for FakeLocatorResolver {
+        async fn resolve_locator(&self, locator: Locator) -> Result<Locator, CoreError> {
+            if let Locator::Torrent {
+                source: TorrentSource::TorrentUrl { url },
+                ..
+            } = &locator
+            {
+                if url.expose().starts_with("prowlarr-ref://") {
+                    let hash =
+                        InfoHash::parse("6162636465666768696a6b6c6d6e6f7071727374").unwrap();
+                    return Ok(Locator::Torrent {
+                        info_hash: Some(hash.clone()),
+                        source: TorrentSource::Magnet {
+                            uri: SensitiveUrl::new(format!("magnet:?xt=urn:btih:{hash}")),
+                        },
+                    });
+                }
+            }
+            Ok(locator)
+        }
+    }
+
+    let harness = Harness::new();
+    let service = AcquisitionService::new(
+        Arc::clone(&harness.supervisor),
+        Arc::new(SequentialIds::new("acq")),
+    )
+    .with_locator_resolver(Arc::new(FakeLocatorResolver));
+
+    let ref_req = NewAcquisition {
+        locator: Locator::Torrent {
+            info_hash: None,
+            source: TorrentSource::TorrentUrl {
+                url: SensitiveUrl::new("prowlarr-ref://4fb67fd52b68987d5700195f4167156e"),
+            },
+        },
+        origin: Origin::Ui,
+        title: Some("Spidey S01".to_owned()),
+        media: None,
+        target: None,
+        cache_hint: None,
+        batch_id: None,
+        batch_name: None,
+    };
+
+    let created = match service.create(ref_req).await.unwrap() {
+        CreateOutcome::Created(acq) => acq,
+        other => panic!("expected Created, got {other:?}"),
+    };
+    match &created.locator {
+        Locator::Torrent {
+            info_hash: Some(hash),
+            source: TorrentSource::Magnet { uri },
+        } => {
+            assert_eq!(hash.as_str(), "6162636465666768696a6b6c6d6e6f7071727374");
+            assert!(uri.expose().starts_with("magnet:?xt=urn:btih:"));
+        }
+        other => panic!("expected resolved Magnet locator, got {other:?}"),
+    }
+
+    // Grabbing the equivalent magnet afterwards deduplicates against the resolved acquisition.
+    let magnet_req = NewAcquisition {
+        locator: Locator::Torrent {
+            info_hash: Some(
+                InfoHash::parse("6162636465666768696a6b6c6d6e6f7071727374").unwrap(),
+            ),
+            source: TorrentSource::Magnet {
+                uri: SensitiveUrl::new(
+                    "magnet:?xt=urn:btih:6162636465666768696a6b6c6d6e6f7071727374",
+                ),
+            },
+        },
+        origin: Origin::Ui,
+        title: Some("Spidey S01".to_owned()),
+        media: None,
+        target: None,
+        cache_hint: None,
+        batch_id: None,
+        batch_name: None,
+    };
+    match service.create(magnet_req).await.unwrap() {
+        CreateOutcome::Duplicate(existing) => assert_eq!(existing.id, created.id),
+        other => panic!("expected Duplicate, got {other:?}"),
+    }
 }

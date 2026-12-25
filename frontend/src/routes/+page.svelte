@@ -1,20 +1,22 @@
 <script lang="ts">
-  import { ArrowRight, CalendarDays, Pause, Play, Star, TrendingUp } from 'lucide-svelte';
+  import { ArrowRight, CalendarRange, Pause, Play, Star, Flame } from 'lucide-svelte';
+  import { Badge } from '@media-set/core-ui';
   import { onMount, untrack } from 'svelte';
   import { prefersReducedMotion } from 'svelte/motion';
   import { SvelteSet } from 'svelte/reactivity';
   import { resolve } from '$app/paths';
-  import Carousel3D from '$lib/components/Carousel3D.svelte';
+  import Carousel3D from '$lib/components/discover/Carousel3D.svelte';
   import ActiveQueueCard from '$lib/components/dashboard/ActiveQueueCard.svelte';
   import CalendarWidget from '$lib/components/dashboard/CalendarWidget.svelte';
   import DashboardStatusStrip from '$lib/components/dashboard/DashboardStatusStrip.svelte';
   import RecentlyAdded from '$lib/components/dashboard/RecentlyAdded.svelte';
   import NetflowStats from '$lib/components/dashboard/NetflowStats.svelte';
   import {
-    computeHeroCarouselDimensions,
+    mixHeroDiscoveryItems,
     normalizeMediaLookupKey,
     parseQueueMediaInfo,
     summarizeDashboardProviders,
+    type HeroDiscoveryItem,
   } from '$lib/components/dashboard/dashboardHelpers';
   import { engineStats, downloadStore, type DownloadTask } from '$lib/stores/downloads.svelte';
   import { get } from '$lib/api/client';
@@ -30,6 +32,7 @@
   } from '$lib/services/tmdb';
   import {
     fetchLibraryOverview,
+    onLibraryRefresh,
     libraryOverview,
     fetchArrStatus,
     arrStatus,
@@ -45,41 +48,14 @@
   import { pluginsStore } from '$lib/stores/plugins.svelte';
   import { pageHeader } from '$lib/stores/pageHeader.svelte';
 
-  interface TrendingHeroItem {
-    id: number | null;
-    title: string;
-    backdrop_path: string | null;
-    poster_path: string | null;
-    vote_average: number | null;
-    release_date: string;
-    overview: string;
-    media_type: 'movie' | 'tv';
-  }
-
-  type HeroFilter = 'all' | 'movie' | 'tv';
-
-  // Trending carousel state & live stage size
-  let allTrendingItems = $state<TrendingHeroItem[]>([]);
-  let heroFilter = $state<HeroFilter>('all');
+  // Mixed Trending + Popular carousel state
+  let allTrendingItems = $state<HeroDiscoveryItem[]>([]);
   let heroIndex = $state(0);
   let autoplay = $state(true);
   let trendingLoading = $state(true);
   let discoveryUnavailable = $state(false);
-  let heroStageW = $state(960);
-  let heroStageH = $state(284);
-  let heroDims = $derived(computeHeroCarouselDimensions(heroStageW, heroStageH));
-
-  let trendingItems = $derived(
-    heroFilter === 'all'
-      ? allTrendingItems
-      : allTrendingItems.filter((item) => item.media_type === heroFilter),
-  );
-
-  function selectHeroFilter(next: HeroFilter) {
-    if (heroFilter === next) return;
-    heroFilter = next;
-    heroIndex = 0;
-  }
+  let showWeek = $state(true);
+  let weekToggle = $state<HTMLButtonElement>();
 
   // Shared library cache for poster lookup + RecentlyAdded shelf
   let libraryMovies = $state<RadarrMovie[] | null>(null);
@@ -352,6 +328,7 @@
     if (hasArrIntegration) {
       loadLibraryData();
     }
+    const stopLibraryRefresh = onLibraryRefresh(loadLibraryData);
 
     get<SystemDoctorReportDto>('/api/system/doctor')
       .then((rep) => {
@@ -359,51 +336,50 @@
       })
       .catch(() => {});
 
-    // Fetch interleaved Trending Movies + Series for open 3D coverflow stage
+    // Fetch mixed Trending + Popular Movies and Series for the featured hero stage
     (async () => {
-      try {
-        const [moviesPage, seriesPage] = await Promise.all([
-          get<DiscoveryPageDto>('/api/discovery/trending', {
-            query: { kind: 'movie', page: 1 },
-          }),
-          get<DiscoveryPageDto>('/api/discovery/trending', {
-            query: { kind: 'series', page: 1 },
-          }).catch(() => ({ items: [], page: 1, total_pages: 1, header: null })),
-        ]);
-
-        const mappedMovies: TrendingHeroItem[] = moviesPage.items.slice(0, 8).map((item) => ({
-          id: item.tmdb_id,
-          title: item.title,
-          backdrop_path: item.backdrop_path ?? item.poster_path,
-          poster_path: item.poster_path,
-          vote_average: item.vote_average,
-          release_date: item.release_date ?? '',
-          overview: item.overview ?? '',
-          media_type: 'movie',
-        }));
-        const mappedSeries: TrendingHeroItem[] = seriesPage.items.slice(0, 8).map((item) => ({
-          id: item.tmdb_id,
-          title: item.title,
-          backdrop_path: item.backdrop_path ?? item.poster_path,
-          poster_path: item.poster_path,
-          vote_average: item.vote_average,
-          release_date: item.release_date ?? '',
-          overview: item.overview ?? '',
-          media_type: 'tv',
-        }));
-
-        const interleaved: TrendingHeroItem[] = [];
-        const maxLen = Math.max(mappedMovies.length, mappedSeries.length);
-        for (let idx = 0; idx < maxLen && interleaved.length < 14; idx += 1) {
-          if (mappedMovies[idx]) interleaved.push(mappedMovies[idx]!);
-          if (mappedSeries[idx] && interleaved.length < 14) interleaved.push(mappedSeries[idx]!);
+      let unavailableCount = 0;
+      let failedCount = 0;
+      const fetchList = async (
+        path: '/api/discovery/trending' | '/api/discovery/popular',
+        kind: 'movie' | 'series',
+      ): Promise<HeroDiscoveryItem[]> => {
+        try {
+          const page = await get<DiscoveryPageDto>(path, { query: { kind, page: 1 } });
+          return page.items.map((item) => ({
+            id: item.tmdb_id,
+            title: item.title,
+            backdrop_path: item.backdrop_path ?? item.poster_path,
+            poster_path: item.poster_path,
+            vote_average: item.vote_average,
+            release_date: item.release_date ?? '',
+            overview: item.overview ?? '',
+            media_type: kind === 'series' ? 'tv' : 'movie',
+          }));
+        } catch (err) {
+          failedCount += 1;
+          if (err instanceof ApiError && err.code === 'unavailable') unavailableCount += 1;
+          return [];
         }
+      };
 
+      try {
+        const [trendingMovies, trendingSeries, popularMovies, popularSeries] = await Promise.all([
+          fetchList('/api/discovery/trending', 'movie'),
+          fetchList('/api/discovery/trending', 'series'),
+          fetchList('/api/discovery/popular', 'movie'),
+          fetchList('/api/discovery/popular', 'series'),
+        ]);
+        if (failedCount === 4 && unavailableCount === 4) {
+          discoveryUnavailable = true;
+        }
+        const mixed = mixHeroDiscoveryItems(
+          [trendingMovies, trendingSeries, popularMovies, popularSeries],
+          16,
+        );
         untrack(() => {
-          allTrendingItems = interleaved;
+          allTrendingItems = mixed;
         });
-      } catch (e) {
-        discoveryUnavailable = e instanceof ApiError && e.code === 'unavailable';
       } finally {
         trendingLoading = false;
       }
@@ -411,6 +387,7 @@
 
     return () => {
       clearInterval(telemetryTimer);
+      stopLibraryRefresh();
     };
   });
 
@@ -441,55 +418,16 @@
 
 <div class="dashboard-page">
   <div class="column-a">
-    <section class="hero-section" aria-label="Trending movies and series">
+    <section class="hero-section" aria-label="Popular and trending movies and series">
       <div class="hero-header">
-        <div class="hero-title-cluster">
-          <h2><TrendingUp size={18} aria-hidden="true" /> Trending</h2>
-
-          {#if allTrendingItems.length > 0}
-            <div class="hero-filter-pills" role="tablist" aria-label="Filter trending media">
-              {#each [{ id: 'all', label: 'All' }, { id: 'movie', label: 'Movies' }, { id: 'tv', label: 'Series' }] as pill, idx (pill.id)}
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={heroFilter === pill.id}
-                  tabindex={heroFilter === pill.id ? 0 : -1}
-                  class="hero-pill"
-                  class:active={heroFilter === pill.id}
-                  onclick={() => selectHeroFilter(pill.id as 'all' | 'movie' | 'tv')}
-                  onkeydown={(e) => {
-                    const order = ['all', 'movie', 'tv'] as const;
-                    const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
-                    if (!keys.includes(e.key)) return;
-                    e.preventDefault();
-                    const next =
-                      e.key === 'Home'
-                        ? 0
-                        : e.key === 'End'
-                          ? order.length - 1
-                          : e.key === 'ArrowRight'
-                            ? (idx + 1) % order.length
-                            : (idx - 1 + order.length) % order.length;
-                    selectHeroFilter(order[next]);
-                    const parent = e.currentTarget.parentElement;
-                    queueMicrotask(() =>
-                      parent?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus(),
-                    );
-                  }}
-                >
-                  {pill.label}
-                </button>
-              {/each}
-            </div>
-          {/if}
-        </div>
-
+        <Flame size={18} aria-hidden="true" />
+        <h2 class="hero-title">Trending &amp; Popular</h2>
         <div class="hero-right-cluster">
-          {#if trendingItems.length > 1}
+          {#if allTrendingItems.length > 1}
             {#if !prefersReducedMotion.current}
               <button
                 type="button"
-                class="hero-pill"
+                class="cui-icon-button"
                 aria-label={autoplay ? 'Pause slideshow' : 'Play slideshow'}
                 onclick={() => (autoplay = !autoplay)}
               >
@@ -500,65 +438,62 @@
               </button>
             {/if}
             <span class="hero-slide-counter">
-              {String((heroIndex % trendingItems.length) + 1).padStart(2, '0')} / {String(
-                trendingItems.length,
+              {String((heroIndex % allTrendingItems.length) + 1).padStart(2, '0')} / {String(
+                allTrendingItems.length,
               ).padStart(2, '0')}
             </span>
           {/if}
-          <a href={resolve('/discover')} class="view-all"
-            >Discover <ArrowRight size={16} aria-hidden="true" /></a
-          >
         </div>
+        <a href={resolve('/discover')} class="view-all" aria-label="Explore more">
+          <span>Explore more</span>
+          <ArrowRight size={14} aria-hidden="true" />
+        </a>
       </div>
 
-      <div class="carousel-viewport" bind:clientWidth={heroStageW} bind:clientHeight={heroStageH}>
+      <div class="carousel-viewport" id="hero-panel">
         {#if trendingLoading}
-          <div class="hero-skeleton" role="status">Loading trending titles…</div>
-        {:else if trendingItems.length > 0}
-          <Carousel3D
-            items={trendingItems}
-            {autoplay}
-            bind:currentIndex={heroIndex}
-            height={heroDims.height}
-            width={Math.min(heroDims.width, heroStageW)}
-            space={heroDims.space}
-          >
+          <div class="hero-skeleton" role="status" aria-label="Loading trending titles">
+            Loading trending titles…
+          </div>
+        {:else if allTrendingItems.length > 0}
+          <Carousel3D items={allTrendingItems} {autoplay} bind:currentIndex={heroIndex}>
             {#snippet children(item, current)}
               <a
+                draggable="false"
                 tabindex={current ? 0 : -1}
                 href={item.media_type === 'tv'
-                  ? resolve('/tv/[id]', { id: String(item.id ?? 0) })
-                  : resolve('/movie/[id]', { id: String(item.id ?? 0) })}
+                  ? resolve('/tv/[id]', { id: String(item.id) })
+                  : resolve('/movie/[id]', { id: String(item.id) })}
                 class="banner-card"
-                style="background-image: url('{getBackdropUrlOrPlaceholder(
-                  item.backdrop_path,
-                  'w1280',
-                )}')"
               >
-                <div class="banner-overlay">
+                <img
+                  src={getBackdropUrlOrPlaceholder(item.backdrop_path, 'w780')}
+                  alt=""
+                  draggable="false"
+                  onerror={(event) => {
+                    event.currentTarget.setAttribute('hidden', '');
+                  }}
+                />
+                <div class="banner-overlay" class:has-overview={item.overview}>
                   <div class="overlay-main">
                     <div class="title-row">
-                      <h4 class="banner-title" title={item.title}>{item.title}</h4>
-                      {#if item.release_date}
-                        <span class="banner-year">{item.release_date.substring(0, 4)}</span>
-                      {/if}
+                      <h3 class="banner-title" title={item.title}>{item.title}</h3>
+                      <span class="banner-year">{item.release_date?.substring(0, 4) || ''}</span>
                     </div>
                     <div class="banner-stats">
-                      {#if item.vote_average && item.vote_average > 0}
-                        <span class="stat-rating"
-                          ><Star size={16} aria-hidden="true" />
-                          {item.vote_average.toFixed(1)}</span
-                        >
+                      {#if item.vote_average}
+                        <div class="stat-rating">
+                          <Star size={14} fill="currentColor" aria-hidden="true" />
+                          <span>{item.vote_average.toFixed(1)}</span>
+                        </div>
                       {/if}
-                      <span class="media-badge" class:is-tv={item.media_type === 'tv'}>
-                        {item.media_type === 'tv' ? 'SERIES' : 'MOVIE'}
-                      </span>
+                      <Badge variant="default" size="xs" noDot>
+                        {item.media_type === 'tv' ? 'Series' : 'Movie'}
+                      </Badge>
                     </div>
                   </div>
                   {#if item.overview}
-                    <div class="overlay-expand">
-                      <p class="expand-overview">{item.overview}</p>
-                    </div>
+                    <p class="expand-overview">{item.overview}</p>
                   {/if}
                 </div>
               </a>
@@ -582,40 +517,48 @@
 
     <DashboardStatusStrip
       {libraryStats}
+      {account}
+      {isAccountVip}
       {avgCoverage}
       {providerSummary}
       {radarrConnected}
       {sonarrConnected}
       {doctorReport}
+      instances={pluginsStore.instances}
+      statuses={pluginsStore.statuses}
     />
 
-    <section class="library-section">
-      <RecentlyAdded
+    <RecentlyAdded
+      enabled={sonarrConnected || radarrConnected}
+      prefetchedMovies={libraryMovies}
+      prefetchedSeries={librarySeries}
+    />
+  </div>
+  <div class="column-b">
+    <section class="upcoming-panel bento-card" aria-label="Upcoming schedule">
+      <div class="bento-head">
+        <button
+          class="cui-icon-button"
+          type="button"
+          bind:this={weekToggle}
+          aria-label="Filter schedule by day"
+          aria-expanded={showWeek}
+          onclick={() => (showWeek = !showWeek)}
+        >
+          <CalendarRange size={18} aria-hidden="true" />
+        </button>
+        <h2 class="panel-title">Upcoming</h2>
+        <a href={resolve('/calendar')} class="cui-icon-button" aria-label="Open calendar">
+          <ArrowRight size={18} aria-hidden="true" />
+        </a>
+      </div>
+      <CalendarWidget
+        {showWeek}
+        {weekToggle}
+        compact
         enabled={sonarrConnected || radarrConnected}
-        prefetchedMovies={libraryMovies}
-        prefetchedSeries={librarySeries}
       />
     </section>
-  </div>
-
-  <div class="column-b">
-    <section
-      class="drawer-card premium-card schedule-card no-hover-lift"
-      aria-label="Upcoming release schedule"
-    >
-      <div class="card-header-premium">
-        <CalendarDays size={18} aria-hidden="true" />
-        <h2 class="label-text">Upcoming schedule</h2>
-        <a href={resolve('/calendar')} class="view-link-premium"
-          >Calendar <ArrowRight size={16} aria-hidden="true" /></a
-        >
-      </div>
-
-      <div class="card-body-premium">
-        <CalendarWidget compact enabled={sonarrConnected || radarrConnected} />
-      </div>
-    </section>
-
     <NetflowStats
       {speedHistory}
       {sessionPeak}
@@ -625,7 +568,6 @@
       activeStreams={stats.active_downloads ||
         activeDownloads.filter((d) => d.state === 'DOWNLOADING').length}
     />
-
     <ActiveQueueCard {activeDownloads} resolvePoster={queuePosterFor} />
   </div>
 </div>
@@ -633,442 +575,235 @@
 <style>
   .dashboard-page {
     display: grid;
-    grid-template-columns: minmax(0, 7fr) minmax(320px, 3fr);
-    min-height: 0;
-    height: 100%;
+    grid-template-columns: minmax(0, 1fr) clamp(320px, 31%, 420px);
     gap: var(--cui-space-md);
-    padding: var(--cui-space-md);
-    overflow: auto;
+    padding: var(--cui-space-md) var(--cui-screen-margin);
+    height: 100%;
+    min-height: 0;
   }
+
   .column-a,
   .column-b {
     display: grid;
-    gap: var(--cui-space-md);
+    gap: var(--cui-space-sm);
     min-width: 0;
+    min-height: 0;
+    padding-block: 0;
   }
   .column-a {
-    grid-template-rows: minmax(320px, 47fr) auto minmax(210px, 37fr);
+    container: stage / inline-size;
+    grid-template-rows: minmax(220px, 1fr) auto auto;
+    overflow: visible;
   }
   .column-b {
-    grid-template-rows: repeat(3, minmax(204px, 1fr));
+    grid-template-rows: minmax(244px, 1.2fr) auto minmax(182px, 1fr);
+    overflow: hidden;
   }
-  .dashboard-page :global(.premium-card) {
+  .upcoming-panel {
     display: flex;
     flex-direction: column;
     min-height: 0;
-    min-width: 0;
-    padding: var(--cui-space-sm) var(--cui-space-md);
-    background: var(--cui-glass);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-xl);
-    box-shadow: var(--cui-shadow-glass);
-    overflow: hidden;
   }
-  .dashboard-page :global(.card-header-premium),
+  .panel-title {
+    flex: 1;
+  }
+  .hero-section {
+    min-height: 0;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: var(--cui-space-xs);
+  }
   .hero-header {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
+    min-height: 36px;
     gap: var(--cui-space-xs);
-    flex: none;
-  }
-  .dashboard-page :global(.card-header-premium > svg) {
     color: var(--cui-primary);
   }
-  .hero-header :global(h2 svg) {
-    color: var(--cui-gold);
+  .hero-title {
+    margin: 0;
+    font: 700 var(--cui-text-xl)/1.2 var(--cui-font-heading);
+    color: var(--cui-text-primary);
   }
-  .dashboard-page :global(.card-header-premium .label-text),
-  .hero-header h2 {
+  .hero-right-cluster,
+  .view-all {
     display: inline-flex;
     align-items: center;
     gap: var(--cui-space-xs);
-    margin: 0;
-    font: 800 0.69rem/1.3 var(--cui-font-mono);
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: var(--cui-text-secondary);
   }
-  .hero-header h2 {
-    font-size: 0.8rem;
-    color: var(--cui-text-primary);
+  .hero-right-cluster {
+    margin-inline-start: auto;
   }
-  .dashboard-page :global(.header-count-pill) {
-    padding: 1px 6px;
-    border-radius: var(--cui-radius-full);
-    border: 1px solid var(--cui-glass-border-active);
-    background: var(--cui-surface-active);
-  }
-  .dashboard-page :global(.header-count-pill),
   .hero-slide-counter {
-    font: 500 var(--cui-text-xs) var(--cui-font-mono);
+    font: var(--cui-text-xs) var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
     color: var(--cui-text-secondary);
   }
-  .dashboard-page :global(.view-link-premium),
   .view-all {
-    margin-inline-start: auto;
-    display: inline-flex;
-    align-items: center;
-    gap: var(--cui-space-xxs);
-    min-height: 32px;
-    font-size: var(--cui-text-xs);
+    min-height: var(--cui-control-height);
+    margin-inline-start: var(--cui-space-sm);
+    font-size: var(--cui-text-sm);
     font-weight: 600;
-    color: var(--cui-text-secondary);
-    text-decoration: none;
-  }
-  .dashboard-page :global(.card-body-premium) {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-  }
-  .hero-section {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    gap: var(--cui-space-xxs);
-    overflow: hidden;
-  }
-  .hero-header {
-    justify-content: space-between;
-  }
-  .hero-title-cluster,
-  .hero-right-cluster {
-    display: flex;
-    align-items: center;
-    gap: var(--cui-space-md);
-  }
-  .hero-filter-pills {
-    display: flex;
-    background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-full);
-  }
-  .hero-pill {
-    display: inline-grid;
-    place-items: center;
-    min-height: 34px;
-    padding: 0 var(--cui-space-sm);
-    border-radius: var(--cui-radius-full);
-    border: none;
-    background: transparent;
-    color: var(--cui-text-secondary);
-    font: 600 var(--cui-text-xs) var(--cui-font-body);
-    cursor: pointer;
-  }
-  .hero-pill.active {
-    background: var(--cui-surface-active);
-    color: var(--cui-primary);
-  }
-  @media (hover: hover) {
-    .hero-pill:hover,
-    .view-all:hover,
-    .dashboard-page :global(.view-link-premium:hover) {
-      color: var(--cui-primary);
-    }
-  }
-  .dashboard-page :global(:is(button, a):focus-visible) {
-    outline: 2px solid var(--cui-primary);
-    outline-offset: -2px;
   }
   .carousel-viewport {
     flex: 1;
     min-height: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    overflow: hidden;
   }
   .hero-skeleton,
   .hero-empty {
-    width: 100%;
     height: 100%;
-    background: var(--cui-glass);
-    border: 1px solid var(--cui-glass-border);
-    box-shadow: var(--cui-shadow-glass);
-    color: var(--cui-text-secondary);
-    font-size: var(--cui-text-sm);
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 0.35rem;
+    padding-inline: var(--cui-space-md);
     text-align: center;
-    padding: 1rem;
+    color: var(--cui-text-secondary);
+    font-size: var(--cui-text-sm);
   }
-
   .hero-empty strong {
-    font-size: 0.85rem;
     color: var(--cui-text-primary);
   }
-
   .hero-empty a {
     display: inline-flex;
     align-items: center;
-    min-height: 28px;
-    padding: 2px 6px;
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 700;
+    min-height: var(--cui-control-height);
+    gap: var(--cui-space-xxs);
     color: var(--cui-primary);
-    text-decoration: none;
+    font-weight: 600;
   }
-
   .banner-card {
+    position: relative;
     display: block;
+    height: 100%;
+    overflow: hidden;
+    border-radius: inherit;
+    background: var(--cui-surface-3);
+  }
+  .banner-card img {
+    position: absolute;
+    inset: 0;
     width: 100%;
     height: 100%;
-    border-radius: var(--cui-radius-xl);
-    border: 1px solid color-mix(in srgb, var(--cui-text-primary) 16%, transparent);
-    background-size: cover;
-    background-position: center 22%;
-    position: relative;
-    overflow: hidden;
-    text-decoration: none;
-    box-shadow: 0 18px 42px color-mix(in srgb, var(--cui-surface-0) 82%, transparent);
-    transition:
-      transform var(--cui-duration-base) var(--cui-ease-emphasized),
-      border-color var(--cui-duration-base) var(--cui-ease-standard),
-      box-shadow var(--cui-duration-base) var(--cui-ease-standard);
+    object-fit: cover;
+    object-position: center 25%;
   }
-
-  :global(.carousel-3d-item:not(.current)) .banner-overlay {
-    opacity: 0;
+  .banner-card:focus-visible {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: -4px;
   }
-
-  :global(.carousel-3d-item.current) .banner-card {
-    border-color: color-mix(in srgb, var(--cui-primary) 34%, var(--cui-glass-border));
-  }
-
-  @media (hover: hover) {
-    :global(.carousel-3d-item.current) .banner-card:hover {
-      transform: scale(1.015);
-      border-color: var(--cui-glass-border-active);
-      box-shadow:
-        0 20px 46px color-mix(in srgb, var(--cui-surface-0) 88%, transparent),
-        0 0 32px color-mix(in srgb, var(--cui-primary) 26%, transparent);
-    }
-  }
-
   .banner-overlay {
     position: absolute;
     inset: 0;
     display: flex;
     flex-direction: column;
     justify-content: flex-end;
-    padding: 1rem 1.2rem;
+    padding: var(--cui-space-md);
+    border-radius: inherit;
     background: linear-gradient(
       to top,
-      color-mix(in srgb, var(--cui-surface-0) 95%, transparent) 0%,
-      color-mix(in srgb, var(--cui-surface-0) 64%, transparent) 34%,
-      color-mix(in srgb, var(--cui-surface-0) 14%, transparent) 68%,
-      transparent 100%
+      var(--cui-surface-0),
+      color-mix(in srgb, var(--cui-surface-0) 82%, transparent) 27%,
+      color-mix(in srgb, var(--cui-surface-0) 60%, transparent) 47%,
+      transparent 83%
     );
-    transition:
-      opacity var(--cui-duration-base) var(--cui-ease-standard),
-      background var(--cui-duration-base) var(--cui-ease-standard);
+    box-shadow: inset 0 0 0 1px var(--cui-glass-border);
+    transition: background-color var(--cui-duration-base) var(--cui-ease-out);
   }
-
-  @media (hover: hover) {
-    .banner-card:hover .banner-overlay {
-      background: linear-gradient(
-        to top,
-        color-mix(in srgb, var(--cui-surface-0) 98%, transparent) 0%,
-        color-mix(in srgb, var(--cui-surface-0) 82%, transparent) 52%,
-        color-mix(in srgb, var(--cui-surface-0) 28%, transparent) 100%
-      );
-    }
-  }
-
-  .overlay-main {
-    display: flex;
-    flex-direction: column;
-    gap: 0.32rem;
-    min-width: 0;
-  }
-
-  .title-row {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 0.75rem;
-    min-width: 0;
-  }
-
-  .banner-title {
-    margin: 0;
-    font-family: var(--cui-font-heading);
-    font-size: 1.22rem;
-    font-weight: 800;
-    letter-spacing: -0.02em;
-    color: var(--cui-text-primary);
-    line-height: 1.18;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    min-width: 0;
-    overflow-wrap: anywhere;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-    text-shadow: 0 2px 10px color-mix(in srgb, var(--cui-surface-0) 90%, transparent);
-  }
-
-  .banner-year {
-    font-family: var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
-    font-size: 0.78rem;
-    font-weight: 700;
-    color: var(--cui-primary);
-    flex-shrink: 0;
-  }
-
-  .banner-stats {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-  }
-
+  .title-row,
+  .banner-stats,
   .stat-rating {
-    display: inline-flex;
+    display: flex;
     align-items: center;
-    gap: var(--cui-space-xxs);
-    font-family: var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
-    font-size: var(--cui-text-xs);
-    font-weight: 700;
-    color: var(--cui-gold);
+    gap: var(--cui-space-sm);
   }
-
-  .media-badge {
-    padding: 2px 7px;
-    border-radius: 4px;
-    background: color-mix(in srgb, var(--cui-text-primary) 10%, transparent);
-    border: 1px solid color-mix(in srgb, var(--cui-text-primary) 18%, transparent);
-    color: var(--cui-text-secondary);
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 800;
-    letter-spacing: 0.08em;
+  .title-row {
+    margin-bottom: var(--cui-space-xs);
+    justify-content: space-between;
   }
-
-  .media-badge.is-tv {
-    background: color-mix(in srgb, var(--cui-score-elite) 20%, transparent);
-    border-color: color-mix(in srgb, var(--cui-score-elite) 42%, transparent);
-    color: var(--cui-text-primary);
-  }
-
-  .overlay-expand {
-    block-size: 0;
-    overflow: hidden;
-    opacity: 0;
-    interpolate-size: allow-keywords;
-    transition:
-      block-size var(--cui-duration-slow) var(--cui-ease-emphasized),
-      opacity var(--cui-duration-base) var(--cui-ease-standard),
-      margin-top var(--cui-duration-base) var(--cui-ease-standard);
-  }
-
-  .banner-card:hover .overlay-expand,
-  .banner-card:focus-visible .overlay-expand {
-    block-size: auto;
-    opacity: 1;
-    margin-top: 0.45rem;
-  }
-
-  @supports not (interpolate-size: allow-keywords) {
-    .overlay-expand {
-      block-size: auto;
-      max-block-size: 0;
-      transition:
-        max-block-size var(--cui-duration-slow) var(--cui-ease-emphasized),
-        opacity var(--cui-duration-base) var(--cui-ease-standard),
-        margin-top var(--cui-duration-base) var(--cui-ease-standard);
-    }
-
-    .banner-card:hover .overlay-expand,
-    .banner-card:focus-visible .overlay-expand {
-      max-block-size: 58px;
-    }
-  }
-
+  .banner-title,
   .expand-overview {
     margin: 0;
-    font-size: 0.73rem;
-    line-height: 1.44;
-    color: var(--cui-text-secondary);
     display: -webkit-box;
     -webkit-line-clamp: 2;
     line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
+    overflow-wrap: anywhere;
   }
-
-  .library-section {
-    min-height: 0;
-    min-width: 0;
-    height: 100%;
-    overflow: hidden;
+  .banner-title {
+    font: 700 var(--cui-text-xl)/1.15 var(--cui-font-heading);
+    color: var(--cui-text-primary);
+    letter-spacing: -0.02em;
+    text-shadow: 0 2px 4px var(--cui-surface-0);
   }
-
-  .drawer-card {
-    display: flex;
-    flex-direction: column;
-    gap: 0.55rem;
-    min-height: 0;
-    overflow: hidden;
+  .banner-year {
+    font: 600 var(--cui-text-sm) var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+    color: var(--cui-primary);
   }
-
-  @media (pointer: coarse), (max-width: 768px) {
-    .hero-pill,
-    .view-all,
-    .dashboard-page :global(.view-link-premium) {
-      min-height: var(--cui-touch-min);
+  .stat-rating {
+    gap: var(--cui-space-xxs);
+    font-size: var(--cui-text-sm);
+    font-weight: 600;
+    color: var(--cui-gold);
+    font-variant-numeric: tabular-nums;
+  }
+  .expand-overview {
+    position: absolute;
+    inset: auto var(--cui-space-md) var(--cui-space-md);
+    font-size: var(--cui-text-sm);
+    line-height: 1.4;
+    color: var(--cui-text-primary);
+    opacity: 0;
+    transform: translateY(var(--cui-space-xs));
+  }
+  .overlay-main,
+  .expand-overview {
+    transition:
+      transform var(--cui-duration-base) var(--cui-ease-emphasized),
+      opacity var(--cui-duration-base) var(--cui-ease-out);
+  }
+  .banner-card:focus-visible .has-overview {
+    background-color: color-mix(in srgb, var(--cui-surface-0) 65%, transparent);
+  }
+  .banner-card:focus-visible .has-overview .overlay-main {
+    transform: translateY(-3.1rem);
+  }
+  .banner-card:focus-visible .expand-overview {
+    opacity: 1;
+    transform: none;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .view-all:hover {
+      color: var(--cui-text-primary);
+    }
+    .banner-card:hover .has-overview {
+      background-color: color-mix(in srgb, var(--cui-surface-0) 65%, transparent);
+    }
+    .banner-card:hover .has-overview .overlay-main {
+      transform: translateY(-3.1rem);
+    }
+    .banner-card:hover .expand-overview {
+      opacity: 1;
+      transform: none;
     }
   }
-  @media (min-width: 1025px) {
-    .column-a,
-    .column-b {
-      min-height: 0;
-      overflow-y: auto;
-      overflow-x: hidden;
+  @container stage (width < 670px) {
+    .view-all {
+      margin: 0;
+      min-width: var(--cui-control-height);
+      justify-content: center;
+    }
+    .view-all span {
+      display: none;
     }
   }
-  @media (max-width: 1024px) {
-    .dashboard-page {
-      grid-template-columns: minmax(0, 1fr);
-      flex: none;
-      height: auto;
-      overflow: visible;
-      padding: var(--cui-space-sm);
-    }
-    .column-a {
-      grid-template-rows: 320px auto auto;
-    }
-    .column-b {
-      grid-template-rows: minmax(248px, auto) minmax(220px, auto) auto;
-    }
-    .dashboard-page :global(.premium-card) {
-      padding-inline: var(--cui-space-sm);
-    }
-  }
-  @media (max-width: 540px) {
-    .column-a {
-      grid-template-rows: 324px auto auto;
-    }
-    .hero-title-cluster {
-      flex-wrap: wrap;
-      gap: var(--cui-space-xs);
-    }
-    .hero-right-cluster {
-      width: 100%;
-    }
-    .hero-header {
-      gap: 0;
-    }
-    .hero-pill {
-      padding-inline: var(--cui-space-xs);
-      min-width: var(--cui-touch-min);
+  @container stage (width < 585px) {
+    .hero-title {
+      font-size: var(--cui-text-lg);
     }
     .banner-title {
       font-size: var(--cui-text-base);
@@ -1077,9 +812,35 @@
       padding: var(--cui-space-sm);
     }
   }
-  @media (max-width: 340px) {
+  @media (max-width: 1080px), (max-height: 739px) {
+    .dashboard-page {
+      height: auto;
+      flex: none;
+    }
     .column-a {
-      grid-template-rows: 356px auto auto;
+      display: flex;
+      flex-direction: column;
+      overflow: visible;
+    }
+    .hero-section {
+      flex: none;
+      height: clamp(276px, 38dvh, 360px);
+    }
+    .column-b {
+      overflow: visible;
+      grid-template-rows: 288px auto 208px;
+    }
+  }
+  @media (max-width: 1080px) {
+    .dashboard-page {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .banner-overlay,
+    .overlay-main,
+    .expand-overview {
+      transition: none;
     }
   }
 </style>

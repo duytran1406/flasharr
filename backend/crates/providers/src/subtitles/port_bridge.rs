@@ -1,5 +1,6 @@
 //! Bridge implementing [`flasharr_core::ports::subtitles::SubtitleProvider`] for
-//! [`SubtitleAdapter`], [`OpenSubtitlesClient`], [`SubdlClient`], and [`PodnapisiClient`].
+//! [`SubtitleAdapter`], [`OpenSubtitlesClient`], [`SubdlClient`], [`PodnapisiClient`],
+//! and [`BazarrClient`].
 
 use std::sync::Arc;
 
@@ -14,6 +15,7 @@ use flasharr_core::{
 };
 
 use super::{
+    bazarr::{self, BazarrClient},
     descriptors::{subtitle_adapter_from_instance, SubtitleAdapter},
     models::{
         SubtitleCandidate as ProviderCandidate, SubtitlePayload as ProviderPayload,
@@ -132,6 +134,25 @@ impl SubtitleProvider for PodnapisiClient {
 
     async fn download(&self, download_id: &str) -> Result<PortPayload, CoreError> {
         PodnapisiClient::download(self, download_id)
+            .await
+            .map(to_port_payload)
+    }
+}
+
+#[async_trait]
+impl SubtitleProvider for BazarrClient {
+    fn id(&self) -> &str {
+        bazarr::PLUGIN
+    }
+
+    async fn search(&self, query: &PortQuery) -> Result<Vec<PortCandidate>, CoreError> {
+        let pq = to_provider_query(query);
+        let rows = BazarrClient::search(self, &pq).await?;
+        Ok(rows.into_iter().map(to_port_candidate).collect())
+    }
+
+    async fn download(&self, download_id: &str) -> Result<PortPayload, CoreError> {
+        BazarrClient::download(self, download_id)
             .await
             .map(to_port_payload)
     }

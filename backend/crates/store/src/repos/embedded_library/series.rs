@@ -29,13 +29,17 @@ const SERIES_SELECT: &str = "
            dp.name, s.tags_json, s.monitored, s.next_air_date_ms,
            COALESCE((SELECT SUM(f.size_bytes) FROM library_files f WHERE f.series_id = s.id), 0),
            (SELECT COUNT(*) FROM library_seasons sn WHERE sn.series_id = s.id),
-           (SELECT COUNT(*) FROM library_episodes ep WHERE ep.series_id = s.id AND ep.has_file = 1),
-           (SELECT COUNT(*) FROM library_episodes ep WHERE ep.series_id = s.id),
+           COUNT(ep.id) FILTER (WHERE ep.has_file = 1), COUNT(ep.id),
+           COUNT(ep.id) FILTER (WHERE ep.season_number > 0 AND
+               (ep.has_file = 1 OR ep.air_date_ms IS NULL OR
+                ep.air_date_ms <= unixepoch('subsec') * 1000)),
+           COUNT(ep.id) FILTER (WHERE ep.season_number > 0 AND ep.has_file = 1),
            s.refreshed_at, s.created_at, s.updated_at
     FROM library_series s
     LEFT JOIN library_root_folders rf ON rf.id = s.root_folder_id
     LEFT JOIN quality_profiles qp     ON qp.id = s.quality_profile_id
-    LEFT JOIN delay_profiles dp       ON dp.id = s.delay_profile_id";
+    LEFT JOIN delay_profiles dp       ON dp.id = s.delay_profile_id
+    LEFT JOIN library_episodes ep     ON ep.series_id = s.id";
 
 pub(super) const EPISODE_SELECT: &str = "
     SELECT ep.id, ep.series_id, ep.season_number, ep.episode_number,
@@ -95,9 +99,11 @@ fn read_series(row: &Row<'_>) -> Result<SeriesRecord, DbError> {
         season_count: i64_to_u32(row.get(30)?, "season_count")?,
         episode_file_count: i64_to_u32(row.get(31)?, "episode_file_count")?,
         total_episode_count: i64_to_u32(row.get(32)?, "total_episode_count")?,
-        refreshed_at: opt_ts(row.get(33)?),
-        created_at: Timestamp(row.get(34)?),
-        updated_at: Timestamp(row.get(35)?),
+        coverage_episode_count: i64_to_u32(row.get(33)?, "coverage_episode_count")?,
+        coverage_file_count: i64_to_u32(row.get(34)?, "coverage_file_count")?,
+        refreshed_at: opt_ts(row.get(35)?),
+        created_at: Timestamp(row.get(36)?),
+        updated_at: Timestamp(row.get(37)?),
     })
 }
 
@@ -157,21 +163,16 @@ pub(super) fn fetch_series_by_id(
     conn: &Connection,
     id: i64,
 ) -> Result<Option<SeriesRecord>, DbError> {
-    let sql = format!("{SERIES_SELECT} WHERE s.id = ?1");
-    let mut stmt = conn.prepare(&sql)?;
-    let mut rows = stmt.query([id])?;
-    match rows.next()? {
-        Some(row) => Ok(Some(read_series(row)?)),
-        None => Ok(None),
-    }
+    Ok(query_series_where(conn, "s.id = ?1", "", &[&id])?.pop())
 }
 
 fn query_series_where(
     conn: &Connection,
-    where_and_order: &str,
+    predicate: &str,
+    order: &str,
     params_slice: &[&dyn rusqlite::ToSql],
 ) -> Result<Vec<SeriesRecord>, DbError> {
-    let sql = format!("{SERIES_SELECT} {where_and_order}");
+    let sql = format!("{SERIES_SELECT} WHERE {predicate} GROUP BY s.id {order}");
     let mut stmt = conn.prepare(&sql)?;
     let mut rows = stmt.query(params_slice)?;
     let mut out = Vec::new();
@@ -573,7 +574,7 @@ impl SqliteEmbeddedLibraryRepo {
         self.store
             .run(move |conn| {
                 let mut list =
-                    query_series_where(conn, "WHERE s.tvdb_id = ?1", &[&i64::from(tvdb_id)])?;
+                    query_series_where(conn, "s.tvdb_id = ?1", "", &[&i64::from(tvdb_id)])?;
                 Ok(list.pop())
             })
             .await
@@ -591,7 +592,7 @@ impl SqliteEmbeddedLibraryRepo {
             .run(move |conn| {
                 if let Some(tvdb) = tvdb_id {
                     let mut list =
-                        query_series_where(conn, "WHERE s.tvdb_id = ?1", &[&i64::from(tvdb)])?;
+                        query_series_where(conn, "s.tvdb_id = ?1", "", &[&i64::from(tvdb)])?;
                     if let Some(found) = list.pop() {
                         return Ok(Some(found));
                     }
@@ -599,7 +600,8 @@ impl SqliteEmbeddedLibraryRepo {
                 if let Some(tmdb) = tmdb_id {
                     let mut list = query_series_where(
                         conn,
-                        "WHERE s.tmdb_id = ?1 ORDER BY s.id ASC LIMIT 1",
+                        "s.tmdb_id = ?1",
+                        "ORDER BY s.id ASC LIMIT 1",
                         &[&i64::from(tmdb)],
                     )?;
                     return Ok(list.pop());
@@ -611,7 +613,7 @@ impl SqliteEmbeddedLibraryRepo {
 
     pub async fn all_series(&self) -> Result<Vec<SeriesRecord>, CoreError> {
         self.store
-            .run(|conn| query_series_where(conn, "ORDER BY s.title_folded ASC, s.id ASC", &[]))
+            .run(|conn| query_series_where(conn, "1", "ORDER BY s.title_folded ASC, s.id ASC", &[]))
             .await
     }
 
@@ -691,11 +693,11 @@ impl SqliteEmbeddedLibraryRepo {
             .run(move |conn| {
                 query_series_where(
                     conn,
-                    "WHERE EXISTS (
+                    "EXISTS (
                          SELECT 1 FROM library_episodes ep
                          WHERE ep.series_id = s.id AND ep.air_date_ms BETWEEN ?1 AND ?2
-                     )
-                     ORDER BY (
+                     )",
+                    "ORDER BY (
                          SELECT MIN(ep.air_date_ms) FROM library_episodes ep
                          WHERE ep.series_id = s.id AND ep.air_date_ms BETWEEN ?1 AND ?2
                      ) ASC, s.id ASC",

@@ -197,6 +197,15 @@ pub async fn run(ctx: &Transfer<'_>, file: Arc<FileTarget>, total: u64) -> Resul
             Err(_) => {}
         }
     }
+    if !cancel.is_cancelled()
+        && !matches!(first_error, Some(Failure::StaleSegments { .. }))
+        && segments.complete()
+    {
+        // Every byte delivered: verify, drop the sidecar, finalize.
+        segments.drop_record(file.as_ref()).await?;
+        crate::resume::finalize(file.as_ref(), total).await?;
+        return Ok(true);
+    }
     if let Some(failure) = first_error {
         if let Failure::StaleSegments { ref reason } = failure {
             record::remove(&record_path).await?;
@@ -213,12 +222,6 @@ pub async fn run(ctx: &Transfer<'_>, file: Arc<FileTarget>, total: u64) -> Resul
         return Err(failure);
     }
 
-    if segments.complete() {
-        // Every byte delivered: verify, drop the sidecar, finalize.
-        segments.drop_record(file.as_ref()).await?;
-        crate::resume::finalize(file.as_ref(), total).await?;
-        return Ok(true);
-    }
     segments.flush(file.as_ref()).await?;
     // Incomplete but error-free (cancel): keep the sidecar for the resume.
     Err(Failure::Cancelled)
@@ -255,15 +258,32 @@ async fn worker(
             },
         };
         if let Err(failure) = fetch_segment(task, &file, &segments, index).await {
-            if matches!(failure, Failure::StaleSegments { .. }) {
+            if cancels_siblings(&failure) {
                 task.cancel.cancel();
             } else {
+                segments.release(index);
+            }
+            if !matches!(failure, Failure::StaleSegments { .. }) {
                 segments.flush(file.as_ref()).await?;
             }
             return Err(failure);
         }
         segments.flush(file.as_ref()).await?;
     }
+}
+
+fn cancels_siblings(failure: &Failure) -> bool {
+    matches!(
+        failure,
+        Failure::StaleSegments { .. }
+            | Failure::Status {
+                code: 400 | 401 | 402 | 403 | 404 | 410 | 429 | 451,
+                ..
+            }
+            | Failure::Local { .. }
+            | Failure::BadContent { .. }
+            | Failure::SizeMismatch { .. }
+    )
 }
 
 fn min_bytes(config: &Workers) -> u64 {
@@ -293,7 +313,10 @@ async fn fetch_segment(
     }
     let response = tokio::select! {
         () = task.cancel.cancelled() => return Err(Failure::Cancelled),
-        sent = request.send() => sent.map_err(|error| crate::transfer::classify(&error))?,
+        sent = tokio::time::timeout(task.idle_timeout, request.send()) => match sent {
+            Err(_) => return Err(Failure::Timeout),
+            Ok(sent) => sent.map_err(|error| crate::transfer::classify(&error))?,
+        },
     };
     let response = accept(response, &segment, segments.total_bytes()).await?;
 
@@ -324,17 +347,23 @@ async fn fetch_segment(
             () = task.cancel.cancelled() => break Err(Failure::Cancelled),
             () = task.limiter.take(chunk.len() as u64) => {}
         }
-        if let Err(error) = handle.write_all(&chunk).await {
+        let current_end = segments.segment_end(index).unwrap_or(segment.end);
+        if written >= current_end {
+            break Ok(());
+        }
+        let remaining = current_end - written;
+        let take = usize::try_from(remaining).map_or(chunk.len(), |limit| chunk.len().min(limit));
+        if let Err(error) = handle.write_all(&chunk[..take]).await {
             break Err(local(&error, &part, "write the file"));
         }
-        written += chunk.len() as u64;
-        segments.advance(index, chunk.len() as u64);
+        written += take as u64;
+        segments.advance(index, take as u64);
         file.done
             .store(segments.done_bytes(), std::sync::atomic::Ordering::Relaxed);
         if segments.flush_due(flush_interval) {
             segments.flush(file).await?;
         }
-        if written >= segment.end {
+        if written >= current_end {
             break Ok(());
         }
     }?;
@@ -413,5 +442,302 @@ fn local(error: &std::io::Error, path: &std::path::Path, action: &'static str) -
         kind: error.kind(),
         path: path.to_path_buf(),
         action,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use flasharr_core::{domain::locator::SensitiveUrl, ports::DirectLink};
+    use tokio::{io::AsyncReadExt, net::TcpListener};
+
+    use super::*;
+
+    fn test_file(path: std::path::PathBuf, url: String, size: u64) -> Arc<FileTarget> {
+        Arc::new(FileTarget::new(
+            DirectLink {
+                url: SensitiveUrl::new(url),
+                file_name: path
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned(),
+                size_bytes: Some(size),
+                expires_at: None,
+                reusable: true,
+                checksum: None,
+            },
+            path,
+        ))
+    }
+
+    fn test_transfer<'a>(
+        http: &'a reqwest::Client,
+        limiter: Arc<SpeedLimiter>,
+        cancel: &'a CancellationToken,
+        idle_timeout: Duration,
+        workers: Workers,
+    ) -> Transfer<'a> {
+        Transfer {
+            http,
+            idle_timeout,
+            limiter,
+            cancel,
+            workers,
+        }
+    }
+
+    fn parse_range(request: &str, total: u64) -> (u64, u64) {
+        for line in request.lines() {
+            if let Some(val) = line
+                .strip_prefix("range: bytes=")
+                .or_else(|| line.strip_prefix("Range: bytes="))
+            {
+                let (s, e) = val.trim().split_once('-').unwrap_or(("0", ""));
+                let start = s.parse::<u64>().unwrap_or(0);
+                let end = e
+                    .parse::<u64>()
+                    .unwrap_or_else(|_| total.saturating_sub(1))
+                    .min(total.saturating_sub(1));
+                return (start, end);
+            }
+        }
+        (0, total.saturating_sub(1))
+    }
+
+    #[tokio::test]
+    async fn header_stall_times_out_for_both_single_stream_and_segmented() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let mut held = Vec::new();
+            while let Ok((stream, _)) = listener.accept().await {
+                held.push(stream);
+            }
+        });
+
+        let dir = tempfile::tempdir().unwrap();
+        let http = reqwest::Client::new();
+        let limiter = Arc::new(SpeedLimiter::default());
+        let cancel = CancellationToken::new();
+        let idle = Duration::from_millis(200);
+
+        let single_file = test_file(
+            dir.path().join("single.bin"),
+            format!("http://{addr}/single.bin"),
+            1024,
+        );
+        single_file.disable_range();
+        let ctx_single = test_transfer(
+            &http,
+            Arc::clone(&limiter),
+            &cancel,
+            idle,
+            Workers {
+                segments_per_file: 1,
+                max_reassign_kib: 64,
+            },
+        );
+        let started = std::time::Instant::now();
+        let err = crate::transfer::attempt(&ctx_single, &single_file)
+            .await
+            .unwrap_err();
+        assert_eq!(err, Failure::Timeout);
+        assert!(started.elapsed() < Duration::from_secs(2));
+
+        let seg_file = test_file(
+            dir.path().join("seg.bin"),
+            format!("http://{addr}/seg.bin"),
+            1024,
+        );
+        let ctx_seg = test_transfer(
+            &http,
+            limiter,
+            &cancel,
+            idle,
+            Workers {
+                segments_per_file: 1,
+                max_reassign_kib: 64,
+            },
+        );
+        let started = std::time::Instant::now();
+        let err = run(&ctx_seg, seg_file, 1024).await.unwrap_err();
+        assert_eq!(err, Failure::Timeout);
+        assert!(started.elapsed() < Duration::from_secs(2));
+
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn sibling_403_cancels_stalled_worker_immediately() {
+        let total = 256 * 1024u64;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let req_count = Arc::new(AtomicUsize::new(0));
+        let req_count_bg = Arc::clone(&req_count);
+        let server = tokio::spawn(async move {
+            let mut held = Vec::new();
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let n = req_count_bg.fetch_add(1, Ordering::SeqCst);
+                if n == 0 {
+                    // First worker stalls before headers.
+                    held.push(stream);
+                } else {
+                    let mut buf = [0u8; 1024];
+                    let _ = stream.read(&mut buf).await;
+                    let resp = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                    let _ = stream.write_all(resp.as_bytes()).await;
+                }
+            }
+        });
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = test_file(
+            dir.path().join("auth.bin"),
+            format!("http://{addr}/auth.bin"),
+            total,
+        );
+        let http = reqwest::Client::new();
+        let cancel = CancellationToken::new();
+        let ctx = test_transfer(
+            &http,
+            Arc::new(SpeedLimiter::default()),
+            &cancel,
+            Duration::from_secs(10),
+            Workers {
+                segments_per_file: 2,
+                max_reassign_kib: 64,
+            },
+        );
+        let started = std::time::Instant::now();
+        let err = run(&ctx, file, total).await.unwrap_err();
+        assert!(matches!(err, Failure::Status { code: 403, .. }), "{err:?}");
+        assert!(started.elapsed() < Duration::from_secs(2));
+
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn reset_releases_segment_so_sibling_completes_file() {
+        let payload: Vec<u8> = (0..(256 * 1024)).map(|i| (i * 31 % 251) as u8).collect();
+        let total = payload.len() as u64;
+        let payload_arc = Arc::new(payload.clone());
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let req_count = Arc::new(AtomicUsize::new(0));
+        let req_count_bg = Arc::clone(&req_count);
+        let server = tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let n = req_count_bg.fetch_add(1, Ordering::SeqCst);
+                let data = Arc::clone(&payload_arc);
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 2048];
+                    let read = stream.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..read]);
+                    let (start, end) = parse_range(&req, total);
+                    if n == 0 {
+                        // Drop connection abruptly on the first segment request.
+                        let _ = stream.shutdown().await;
+                        return;
+                    }
+                    let slice = &data[start as usize..=end as usize];
+                    let hdr = format!(
+                        "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {start}-{end}/{total}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        slice.len()
+                    );
+                    let _ = stream.write_all(hdr.as_bytes()).await;
+                    let _ = stream.write_all(slice).await;
+                });
+            }
+        });
+
+        let dir = tempfile::tempdir().unwrap();
+        let final_path = dir.path().join("recovered.bin");
+        let file = test_file(final_path.clone(), format!("http://{addr}/recovered.bin"), total);
+        let http = reqwest::Client::new();
+        let cancel = CancellationToken::new();
+        let ctx = test_transfer(
+            &http,
+            Arc::new(SpeedLimiter::default()),
+            &cancel,
+            Duration::from_secs(5),
+            Workers {
+                segments_per_file: 2,
+                max_reassign_kib: 64,
+            },
+        );
+        let done = run(&ctx, file, total).await.unwrap();
+        assert!(done);
+        let on_disk = fs::read(&final_path).await.unwrap();
+        assert_eq!(on_disk, payload);
+
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn fetch_segment_stops_at_shortened_end_after_tail_steal() {
+        let total = 256 * 1024u64;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let mut buf = [0u8; 1024];
+                let _ = stream.read(&mut buf).await;
+                let body = vec![0xAAu8; total as usize];
+                let hdr = format!(
+                    "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-{}/{total}\r\nContent-Length: {total}\r\nConnection: close\r\n\r\n",
+                    total - 1
+                );
+                let _ = stream.write_all(hdr.as_bytes()).await;
+                let _ = stream.write_all(&body).await;
+            }
+        });
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = test_file(
+            dir.path().join("stolen.bin"),
+            format!("http://{addr}/stolen.bin"),
+            total,
+        );
+        let part = file.part_path();
+        let handle = fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .open(&part)
+            .await
+            .unwrap();
+        handle.set_len(total).await.unwrap();
+        drop(handle);
+
+        let segments = Arc::new(Segments::new(SegmentTable::split(total, 1), total));
+        assert_eq!(segments.take_unfinished(), Some(0));
+        // Steal the second half before the worker streams bytes.
+        let stolen = segments.claim_owned(64 * 1024).unwrap();
+        assert_eq!(stolen, 1);
+        let new_end = segments.segment_end(0).unwrap();
+        assert_eq!(new_end, total / 2);
+
+        let task = Task {
+            http: reqwest::Client::new(),
+            idle_timeout: Duration::from_secs(5),
+            limiter: Arc::new(SpeedLimiter::default()),
+            cancel: CancellationToken::new(),
+            config: Workers {
+                segments_per_file: 2,
+                max_reassign_kib: 64,
+            },
+        };
+        fetch_segment(&task, &file, &segments, 0).await.unwrap();
+        assert_eq!(segments.done_bytes(), new_end);
+        let bytes = fs::read(&part).await.unwrap();
+        assert!(bytes[..new_end as usize].iter().all(|&b| b == 0xAA));
+        assert!(bytes[new_end as usize..].iter().all(|&b| b == 0x00));
+
+        server.abort();
     }
 }

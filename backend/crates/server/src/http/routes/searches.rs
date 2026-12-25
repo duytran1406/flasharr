@@ -28,7 +28,7 @@ use std::{
 use axum::{extract::State, http::StatusCode, Json};
 use flasharr_core::{
     app::acquisition::{CreateOutcome, NewAcquisition},
-    app::search::{intent::SearchRequest, FanoutFuture, SearchSession, SourceState},
+    app::search::{intent::SearchRequest, FanoutFuture, SearchSession, SourceState, StartOutcome},
     domain::{
         acquisition::Origin,
         event::Topic,
@@ -118,19 +118,41 @@ impl SearchRuns {
     }
 }
 
-/// Starts a search session.
+/// Starts a search session, resumes an in-flight match, or returns a warm-cached hit.
 pub async fn start(
     State(state): State<AppState>,
     ApiJson(body): ApiJson<StartSearchRequest>,
 ) -> Result<(StatusCode, Json<SearchSessionDto>), ApiError> {
     let service = state.searches()?;
     let request = request_of(&body)?;
-    let (session, fanout) = service.start_request(request).await?;
-    let token = CancellationToken::new();
-    state.search_runs.start(session.id.clone(), token.clone());
-    spawn_fanout(&state, fanout, token);
-    spawn_no_subscriber_watch(&state, Arc::clone(&session));
-    Ok((StatusCode::CREATED, Json(session_dto(&session))))
+    match service
+        .start_or_resume(request, body.force_refresh.unwrap_or(false))
+        .await?
+    {
+        StartOutcome::Started {
+            session,
+            fanout,
+            evicted,
+        } => {
+            for old_id in evicted {
+                state.search_runs.stop(&old_id);
+            }
+            let token = CancellationToken::new();
+            state.search_runs.start(session.id.clone(), token.clone());
+            spawn_fanout(&state, fanout, token);
+            spawn_no_subscriber_watch(&state, Arc::clone(&session));
+            Ok((
+                StatusCode::CREATED,
+                Json(session_dto(&session, false, false)),
+            ))
+        }
+        StartOutcome::Resumed(session) => {
+            Ok((StatusCode::OK, Json(session_dto(&session, false, true))))
+        }
+        StartOutcome::Cached(session) => {
+            Ok((StatusCode::OK, Json(session_dto(&session, true, false))))
+        }
+    }
 }
 
 /// The session as it stands.
@@ -196,6 +218,13 @@ pub async fn grab(
     };
     let (media, target, collection) =
         correlate_grab_metadata(session.as_deref(), &candidate.release.coverage);
+    let identified_media = media.as_ref().ok_or_else(|| {
+        ApiError::new(
+            ErrorCode::Invalid,
+            "Cannot grab without an identified title. Select a title and search again.",
+        )
+    })?;
+    super::acquisitions::ensure_library_title(&state, identified_media).await?;
     let (batch_id, batch_name) = if body.batch_id.is_none() && body.batch_name.is_none() {
         if let Some(ref media_ref) = media {
             let coll_hint = collection
@@ -348,12 +377,19 @@ fn unknown_session() -> ApiError {
     ApiError::new(ErrorCode::NotFound, "That search has ended. Search again.")
 }
 
-fn session_dto(session: &SearchSession) -> SearchSessionDto {
+fn session_dto(session: &SearchSession, cached: bool, resumed: bool) -> SearchSessionDto {
     SearchSessionDto {
         id: session.id.to_string(),
         topic: search_topic(&session.id).key(),
         media: media_dto(&session.intent.media, session.intent.collection.as_ref()),
         target: (&session.intent.target).into(),
+        cached,
+        resumed,
+        cached_age_secs: if cached {
+            session.finished_elapsed_secs()
+        } else {
+            None
+        },
     }
 }
 

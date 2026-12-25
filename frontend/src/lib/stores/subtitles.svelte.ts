@@ -81,6 +81,7 @@ const PROVIDER_LABELS: Record<string, string> = {
   opensubtitles: 'OpenSubtitles',
   subdl: 'Subdl',
   podnapisi: 'Podnapisi',
+  bazarr: 'Bazarr',
   embedded: 'Embedded',
   disk: 'Disk Sidecar',
   local: 'Disk Sidecar',

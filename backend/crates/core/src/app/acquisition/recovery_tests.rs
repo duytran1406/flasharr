@@ -468,3 +468,35 @@ async fn every_unfinished_row_is_found_however_many_there_are() {
     assert_eq!(report.examined, 205);
     assert_eq!(report.advanced, 205);
 }
+
+#[tokio::test]
+async fn recovery_resubmit_staggers_unfinished_downloads() {
+    let mut config = super::test_support::test_config();
+    config.recovery_stagger = std::time::Duration::from_millis(500);
+    let harness = Harness::with_config(config);
+
+    let start = harness.clock.now();
+    for idx in 0..4 {
+        let id = format!("dl-{idx}");
+        harness.insert(&id, S::Downloading, Some(&id)).await;
+    }
+    let report = harness.supervisor.recover().await.unwrap();
+    assert_eq!(report.resubmitted, 4);
+
+    let mut offsets = Vec::new();
+    for idx in 0..4 {
+        let id = AcquisitionId::new(format!("dl-{idx}")).unwrap();
+        let acq = harness.get(&id).await;
+        match acq.plan.current().unwrap().status {
+            StepStatus::Waiting { until, .. } => offsets.push(until.millis() - start.millis()),
+            ref other if acq.state == S::Queued => {
+                // First item (offset 0) is immediately ticked from Waiting -> Queued.
+                let _ = other;
+                offsets.push(0);
+            }
+            ref other => panic!("unexpected state {:?} / status {:?}", acq.state, other),
+        }
+    }
+    offsets.sort_unstable();
+    assert_eq!(offsets, vec![0, 500, 1000, 1500]);
+}

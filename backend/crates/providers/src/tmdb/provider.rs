@@ -14,8 +14,8 @@ use flasharr_core::{
         CoreError,
     },
     ports::{
-        DiscoverQuery, MediaDetails, MediaSummary, MetadataProvider, Page, SeasonDetails,
-        TrailerVideo,
+        DiscoverQuery, MediaCredits, MediaDetails, MediaSummary, MetadataProvider, Page,
+        SeasonDetails, TrailerVideo,
     },
 };
 
@@ -202,6 +202,43 @@ impl MetadataProvider for TmdbProvider {
                 &self.client.series_details(id).await?,
             )),
         }
+    }
+
+    async fn movie_credits(&self, media: &MediaRef) -> Result<MediaCredits, CoreError> {
+        let id = self.tmdb_id(media).await?;
+        let record = self.client.movie_credits(id).await?;
+        let mut resolved = media.clone();
+        resolved.ids.tmdb = Some(id);
+        Ok(super::mapper::movie_credits(&resolved, &record))
+    }
+
+    async fn season_aggregate_credits(
+        &self,
+        media: &MediaRef,
+        season: u32,
+    ) -> Result<MediaCredits, CoreError> {
+        let id = self.tmdb_id(media).await?;
+        let record = self.client.season_aggregate_credits(id, season).await?;
+        let mut resolved = media.clone();
+        resolved.ids.tmdb = Some(id);
+        Ok(super::mapper::season_aggregate_credits(
+            &resolved, season, &record,
+        ))
+    }
+
+    async fn episode_credits(
+        &self,
+        media: &MediaRef,
+        season: u32,
+        episode: u32,
+    ) -> Result<MediaCredits, CoreError> {
+        let id = self.tmdb_id(media).await?;
+        let record = self.client.episode_credits(id, season, episode).await?;
+        let mut resolved = media.clone();
+        resolved.ids.tmdb = Some(id);
+        Ok(super::mapper::episode_credits(
+            &resolved, season, episode, &record,
+        ))
     }
 }
 

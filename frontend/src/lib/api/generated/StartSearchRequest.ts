@@ -14,4 +14,8 @@ media: MediaRefDto,
 /**
  * What part of the media is wanted.
  */
-target: TargetDto, };
+target: TargetDto, 
+/**
+ * When true, bypass and evict any running or cached session for this target.
+ */
+force_refresh?: boolean, };

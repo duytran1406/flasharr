@@ -1,12 +1,25 @@
+<!-- Lucian UX/UI Prompt #389 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#389 -->
 <script lang="ts">
-  import { SlidersHorizontal, Trash2, X } from 'lucide-svelte';
+  import {
+    AudioLines,
+    BellRing,
+    Captions,
+    Server,
+    SlidersHorizontal,
+    Trash2,
+    X,
+  } from 'lucide-svelte';
   import { onMount } from 'svelte';
   import { Button, Modal } from '@media-set/core-ui';
+  import ExpandingPanels, {
+    type ExpandingPanelItem,
+  } from '$lib/components/ui/ExpandingPanels.svelte';
   import { messageOf } from '$lib/api/fieldErrors';
   import type { PluginDto } from '$lib/api/generated/PluginDto';
   import type { PluginInstanceDto } from '$lib/api/generated/PluginInstanceDto';
   import AlertChannelsPanel from '$lib/components/settings/AlertChannelsPanel.svelte';
   import CalendarFeedCard from '$lib/components/settings/CalendarFeedCard.svelte';
+  import DubbingSettingsCard from '$lib/components/settings/DubbingSettingsCard.svelte';
   import IntegrationCards, {
     type RecentHealthCheck,
   } from '$lib/components/settings/IntegrationCards.svelte';
@@ -21,6 +34,7 @@
     integrationStatusValue?: IntegrationStatusState;
     libraryOverview?: LibraryOverview | null;
     indexerApiKey?: string;
+    requestedPanelId?: string | null;
   }
 
   let {
@@ -28,12 +42,63 @@
     integrationStatusValue = undefined,
     libraryOverview = null,
     indexerApiKey = $bindable(''),
+    requestedPanelId = null,
   }: Props = $props();
 
   function retainLegacyPropCompat() {
     return [integrationStatusValue, indexerApiKey];
   }
   void retainLegacyPropCompat;
+
+  const MEDIA_SLUGS = new Set(['jellyfin', 'emby']);
+  const ALERT_SLUGS = new Set(['discord', 'telegram', 'ntfy', 'webhook']);
+  const SUBTITLE_SLUGS = new Set(['opensubtitles', 'subdl', 'podnapisi', 'bazarr']);
+
+  const mediaInstanceCount = $derived(
+    pluginsStore.instances.filter((i) => MEDIA_SLUGS.has(i.plugin)).length,
+  );
+  const alertInstanceCount = $derived(
+    pluginsStore.instances.filter((i) => ALERT_SLUGS.has(i.plugin)).length,
+  );
+  const subtitleActiveCount = $derived(
+    pluginsStore.instances.filter((i) => SUBTITLE_SLUGS.has(i.plugin) && i.enabled).length,
+  );
+
+  const integrationPanels = $derived<ExpandingPanelItem[]>([
+    {
+      id: 'dubbing',
+      title: 'Dubarr V2 · Dubbing',
+      summary: 'Configure Vietnamese AI dubbing endpoint, API key, target language, and policies.',
+      statusText: 'Dubbing',
+      accent: '#9966CC',
+      bg: 'radial-gradient(80% 70% at 18% 0%, color-mix(in srgb, #9966CC 14%, transparent), transparent 68%)',
+    },
+    {
+      id: 'media',
+      title: 'Media Servers & Arr',
+      summary:
+        'Embedded Radarr-lite/Sonarr-lite status plus Jellyfin & Emby library refresh hooks.',
+      statusText: `${mediaInstanceCount} configured`,
+      accent: 'var(--cui-primary)',
+      bg: 'radial-gradient(80% 70% at 18% 0%, color-mix(in srgb, var(--cui-primary) 13%, transparent), transparent 68%)',
+    },
+    {
+      id: 'alerts',
+      title: 'Alerts & Calendar',
+      summary: 'Outbound Discord, Telegram, ntfy, webhook alerts and read-only iCal feed (.ics).',
+      statusText: `${alertInstanceCount} alerts`,
+      accent: 'var(--cui-gold)',
+      bg: 'radial-gradient(80% 70% at 18% 0%, color-mix(in srgb, var(--cui-gold) 12%, transparent), transparent 68%)',
+    },
+    {
+      id: 'subtitles',
+      title: 'Subtitles · Bazarr-lite',
+      summary: 'Manage OpenSubtitles, SubDL, Podnapisi, Bazarr, and extra registered plugins.',
+      statusText: `${subtitleActiveCount} active`,
+      accent: 'var(--cui-secondary)',
+      bg: 'radial-gradient(80% 70% at 18% 0%, color-mix(in srgb, var(--cui-secondary) 11%, transparent), transparent 68%)',
+    },
+  ]);
 
   let loading = $state(false);
   let refreshing = $state(false);
@@ -181,6 +246,8 @@
       case 'subdl':
       case 'podnapisi':
         return 'Used by the embedded Bazarr-lite pipeline for Vietnamese (VI) and English (EN) subtitle sidecars.';
+      case 'bazarr':
+        return 'Enter your Bazarr server address (port 6767 by default) and the API key from Bazarr -> Settings -> General -> Security.';
       case 'http_host':
         return 'Leave fields blank for direct HTTP/HTTPS downloads, or configure a debrid /unrestrict/link endpoint and auth headers.';
       default:
@@ -189,44 +256,101 @@
   }
 </script>
 
-<div class="integrations-tab-shell">
-  <!-- Promoted to Top: Push Notifications & Calendar .ics Feed -->
-  <AlertChannelsPanel
-    plugins={pluginsStore.plugins}
-    instances={pluginsStore.instances}
-    statuses={pluginsStore.statuses}
-    onOpenAdd={handleOpenAdd}
-    onOpenEdit={handleOpenEdit}
-    onToggleEnabled={(instance) => void handleToggleEnabled(instance)}
-    onRequestDelete={(instance) => {
-      deleteError = '';
-      deleteTarget = instance;
-    }}
-  />
+<div class="integrations-expanding-wrap">
+  <ExpandingPanels
+    items={integrationPanels}
+    ariaLabel="Integration settings sections"
+    initialActiveId="dubbing"
+    requestedActiveId={requestedPanelId}
+    fillHeight
+  >
+    {#snippet panelIcon(panelId)}
+      {#if panelId === 'dubbing'}
+        <AudioLines size={18} aria-hidden="true" />
+      {:else if panelId === 'media'}
+        <Server size={18} aria-hidden="true" />
+      {:else if panelId === 'alerts'}
+        <BellRing size={18} aria-hidden="true" />
+      {:else if panelId === 'subtitles'}
+        <Captions size={18} aria-hidden="true" />
+      {/if}
+    {/snippet}
 
-  <CalendarFeedCard />
-
-  <IntegrationCards
-    {apiKeySet}
-    plugins={pluginsStore.plugins}
-    instances={pluginsStore.instances}
-    statuses={pluginsStore.statuses}
-    {recentChecks}
-    {libraryOverview}
-    {loading}
-    {refreshing}
-    {loadError}
-    {testingInstanceIds}
-    {togglingIds}
-    onRefresh={() => void reloadPlugins(false)}
-    onOpenAdd={handleOpenAdd}
-    onOpenEdit={handleOpenEdit}
-    onTestInstance={(instance) => void handleTestInstance(instance)}
-    onToggleEnabled={(instance) => void handleToggleEnabled(instance)}
-    onRequestDelete={(instance) => {
-      deleteTarget = instance;
-    }}
-  />
+    {#snippet panelContent(panelId)}
+      {#if panelId === 'dubbing'}
+        <div class="integration-panel-body">
+          <DubbingSettingsCard />
+        </div>
+      {:else if panelId === 'media'}
+        <div class="integration-panel-body">
+          <IntegrationCards
+            {apiKeySet}
+            plugins={pluginsStore.plugins}
+            instances={pluginsStore.instances}
+            statuses={pluginsStore.statuses}
+            {recentChecks}
+            {libraryOverview}
+            {loading}
+            {refreshing}
+            {loadError}
+            {testingInstanceIds}
+            {togglingIds}
+            sectionFilter="media"
+            onRefresh={() => void reloadPlugins(false)}
+            onOpenAdd={handleOpenAdd}
+            onOpenEdit={handleOpenEdit}
+            onTestInstance={(instance) => void handleTestInstance(instance)}
+            onToggleEnabled={(instance) => void handleToggleEnabled(instance)}
+            onRequestDelete={(instance) => {
+              deleteTarget = instance;
+            }}
+          />
+        </div>
+      {:else if panelId === 'alerts'}
+        <div class="integration-panel-body">
+          <CalendarFeedCard />
+          <AlertChannelsPanel
+            plugins={pluginsStore.plugins}
+            instances={pluginsStore.instances}
+            statuses={pluginsStore.statuses}
+            onOpenAdd={handleOpenAdd}
+            onOpenEdit={handleOpenEdit}
+            onToggleEnabled={(instance) => void handleToggleEnabled(instance)}
+            onRequestDelete={(instance) => {
+              deleteError = '';
+              deleteTarget = instance;
+            }}
+          />
+        </div>
+      {:else if panelId === 'subtitles'}
+        <div class="integration-panel-body">
+          <IntegrationCards
+            {apiKeySet}
+            plugins={pluginsStore.plugins}
+            instances={pluginsStore.instances}
+            statuses={pluginsStore.statuses}
+            {recentChecks}
+            {libraryOverview}
+            {loading}
+            {refreshing}
+            {loadError}
+            {testingInstanceIds}
+            {togglingIds}
+            sectionFilter="subtitles"
+            includeExtra
+            onRefresh={() => void reloadPlugins(false)}
+            onOpenAdd={handleOpenAdd}
+            onOpenEdit={handleOpenEdit}
+            onTestInstance={(instance) => void handleTestInstance(instance)}
+            onToggleEnabled={(instance) => void handleToggleEnabled(instance)}
+            onRequestDelete={(instance) => {
+              deleteTarget = instance;
+            }}
+          />
+        </div>
+      {/if}
+    {/snippet}
+  </ExpandingPanels>
 </div>
 
 {#if modalTarget}
@@ -352,15 +476,29 @@
 {/if}
 
 <style>
-  .integrations-tab-shell {
+  .integrations-expanding-wrap {
+    width: 100%;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+  }
+
+  .integration-panel-body {
     display: flex;
     flex-direction: column;
     gap: var(--cui-space-md);
     width: 100%;
-    max-width: 1280px;
-    margin: 0 auto;
     min-width: 0;
-    padding-bottom: var(--cui-space-xl);
+  }
+
+  @media (max-width: 900px) {
+    .integrations-expanding-wrap {
+      flex: none;
+      padding-bottom: var(--cui-space-md);
+    }
   }
 
   .modal-title-wrap {
@@ -372,7 +510,7 @@
 
   .modal-title-icon {
     color: var(--cui-primary);
-    font-size: 1.25rem;
+    font-size: var(--cui-text-xl);
     margin-top: 2px;
   }
 
@@ -413,7 +551,7 @@
     margin: 0;
     padding: var(--cui-space-xs) var(--cui-space-sm);
     border-radius: var(--cui-radius-sm);
-    border: 1px solid color-mix(in srgb, var(--cui-danger) 42%, var(--cui-glass-border));
+    border: 1px solid color-mix(in srgb, var(--cui-danger) 42%, var(--cui-line));
     background: color-mix(in srgb, var(--cui-danger) 10%, var(--cui-surface-1));
     color: var(--cui-danger);
     font-size: var(--cui-text-xs);

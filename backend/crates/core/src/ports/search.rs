@@ -49,6 +49,9 @@ pub struct RawCandidate {
     /// Pre-known Debrid cache state reported directly by the source (for example,
     /// an instant-cached stream from a Debrid-configured Stremio add-on).
     pub cache_hint: Option<CacheState>,
+    /// Verified primary media files inside this candidate's pack/batch (for example,
+    /// from TorBox `torrents/mylist`). Empty when the source did not provide a manifest.
+    pub files: Vec<crate::domain::search::PackFileInfo>,
 }
 
 /// One configured search source.

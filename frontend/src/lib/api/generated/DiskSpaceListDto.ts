@@ -4,4 +4,12 @@ import type { DiskSpaceDto } from "./DiskSpaceDto";
 /**
  * Body of `GET /api/arr/disk-space`.
  */
-export type DiskSpaceListDto = { items: Array<DiskSpaceDto>, };
+export type DiskSpaceListDto = { items: Array<DiskSpaceDto>, 
+/**
+ * Deduplicated total capacity across distinct mounted volumes.
+ */
+unique_total_space?: number, 
+/**
+ * Deduplicated free space across distinct mounted volumes.
+ */
+unique_free_space?: number, };

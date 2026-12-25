@@ -16,7 +16,7 @@ use flasharr_core::{
 
 use super::{
     client::AccountInfo,
-    session::{Session, SessionManager},
+    session::{AccountHealth, SessionManager},
 };
 
 /// Health of one Fshare account.
@@ -32,30 +32,18 @@ impl FshareHealth {
     async fn status(&self) -> ProviderStatus {
         let started = Instant::now();
         let latency = || u64::try_from(started.elapsed().as_millis()).ok();
-        let session = match self.sessions.session().await {
-            Ok(session) => session,
+        let message = match self.sessions.account_health().await {
+            Ok(AccountHealth::Api(account)) => describe(&account),
+            Ok(AccountHealth::Web) => {
+                "Logged in through the Fshare website; account details are not available."
+                    .to_owned()
+            }
             Err(error) => {
                 return ProviderStatus {
                     healthy: false,
                     message: error.message().to_owned(),
                     latency_ms: latency(),
                 }
-            }
-        };
-        let message = match session {
-            Session::Api(api) => match self.sessions.client().account(&api).await {
-                Ok(account) => describe(&account),
-                Err(error) => {
-                    return ProviderStatus {
-                        healthy: false,
-                        message: error.message().to_owned(),
-                        latency_ms: latency(),
-                    }
-                }
-            },
-            Session::Web(_) => {
-                "Logged in through the Fshare website; account details are not available."
-                    .to_owned()
             }
         };
         ProviderStatus {

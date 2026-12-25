@@ -1,5 +1,6 @@
 <script lang="ts">
   import {
+    AudioLines,
     BellRing,
     CirclePause,
     Ellipsis,
@@ -13,8 +14,10 @@
   } from 'lucide-svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
+  import { capabilities } from '$lib/stores/capabilities.svelte';
+  import { dubbingStore } from '$lib/stores/dubbing.svelte';
   import { ui } from '$lib/stores/ui.svelte';
-  import { libraryActions, type LibraryRow } from './libraryCrud';
+  import { libraryActions, type LibraryRow } from '$lib/services/libraryCrud';
 
   interface Props {
     row: LibraryRow;
@@ -159,10 +162,14 @@
     busy = false;
   }
 
-  function openSeriesFiles(e: MouseEvent) {
+  function openLibraryDetail(e: MouseEvent) {
     e.stopPropagation();
     closeMenu();
-    void goto(resolve('/library/series/[id]', { id: String(row.id) }));
+    void goto(
+      row.kind === 'series'
+        ? resolve('/library/series/[id]', { id: String(row.id) })
+        : resolve('/library/movie/[id]', { id: String(row.id) }),
+    );
   }
 </script>
 
@@ -172,7 +179,7 @@
   <button
     bind:this={triggerEl}
     type="button"
-    class="menu-trigger"
+    class="cui-icon-button menu-trigger"
     class:is-open={open}
     aria-label="Manage {row.title}"
     aria-haspopup="menu"
@@ -181,7 +188,7 @@
     disabled={busy}
     onclick={toggleMenu}
   >
-    <Ellipsis size={16} aria-hidden="true" />
+    <Ellipsis size={18} aria-hidden="true" />
   </button>
 
   {#if open}
@@ -204,45 +211,65 @@
           onEdit(row);
         }}
       >
-        <SlidersHorizontal size={16} aria-hidden="true" />
-        <span>Edit Profile, Folder &amp; Tags</span>
+        <SlidersHorizontal size={18} aria-hidden="true" />
+        <span>Edit profile, folder &amp; tags</span>
       </button>
 
       <button type="button" role="menuitem" class="menu-item" onclick={toggleAutoGrab}>
-        {#if row.monitored}<CirclePause size={16} aria-hidden="true" />{:else}<BellRing
-            size={16}
+        {#if row.monitored}<CirclePause size={18} aria-hidden="true" />{:else}<BellRing
+            size={18}
             aria-hidden="true"
           />{/if}
         <span>{row.monitored ? 'Stop monitoring' : 'Monitor title'}</span>
       </button>
 
       <button type="button" role="menuitem" class="menu-item" onclick={triggerAutoSearch}>
-        <Search size={16} aria-hidden="true" />
-        <span>Auto-Search Missing</span>
+        <Search size={18} aria-hidden="true" />
+        <span>Auto-search missing</span>
       </button>
 
       <button type="button" role="menuitem" class="menu-item" onclick={openSmartSearch}>
-        <ScanSearch size={16} aria-hidden="true" />
-        <span>Choose Release (Smart Search)</span>
+        <ScanSearch size={18} aria-hidden="true" />
+        <span>Choose release (Smart Search)</span>
       </button>
 
-      {#if row.kind === 'series'}
-        <button type="button" role="menuitem" class="menu-item" onclick={openSeriesFiles}>
-          <Clapperboard size={16} aria-hidden="true" />
-          <span>Seasons, Files &amp; Subtitles</span>
+      {#if capabilities.has('dubbing')}
+        <button
+          type="button"
+          role="menuitem"
+          class="menu-item"
+          onclick={(e) => {
+            e.stopPropagation();
+            closeMenu();
+            void dubbingStore.openForScope(
+              row.kind === 'movies' ? 'movie' : 'series',
+              row.kind === 'movies' ? `movie:${row.id}` : `tv:${row.id}`,
+              row.title,
+            );
+          }}
+        >
+          <AudioLines size={18} aria-hidden="true" />
+          <span>Vietnamese Dub</span>
         </button>
       {/if}
+
+      <button type="button" role="menuitem" class="menu-item" onclick={openLibraryDetail}>
+        <Clapperboard size={18} aria-hidden="true" />
+        <span>
+          {row.kind === 'series' ? 'Seasons, files & subtitles' : 'Files, subtitles & activity'}
+        </span>
+      </button>
 
       <div class="menu-sep" role="separator"></div>
 
       <button type="button" role="menuitem" class="menu-item" onclick={triggerRefresh}>
-        <RefreshCw size={16} aria-hidden="true" />
-        <span>Refresh &amp; Rescan Disk</span>
+        <RefreshCw size={18} aria-hidden="true" />
+        <span>Refresh &amp; rescan disk</span>
       </button>
 
       <button type="button" role="menuitem" class="menu-item" onclick={triggerRename}>
-        <FilePen size={16} aria-hidden="true" />
-        <span>Organize &amp; Rename Files</span>
+        <FilePen size={18} aria-hidden="true" />
+        <span>Organize &amp; rename files</span>
       </button>
 
       <div class="menu-sep" role="separator"></div>
@@ -257,8 +284,8 @@
           onRemove(row);
         }}
       >
-        <Trash2 size={16} aria-hidden="true" />
-        <span>Remove from Library</span>
+        <Trash2 size={18} aria-hidden="true" />
+        <span>Remove from library</span>
       </button>
     </div>
   {/if}
@@ -269,50 +296,26 @@
     position: relative;
     display: inline-flex;
   }
-  .menu-trigger {
-    display: inline-grid;
-    place-items: center;
-    border-radius: var(--cui-radius-sm);
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    background: color-mix(in srgb, var(--cui-surface-0) 84%, var(--cui-surface-2));
-    border: 1px solid var(--cui-glass-border);
-    color: var(--cui-text-primary);
-    cursor: pointer;
-    transition:
-      border-color var(--cui-duration-fast) var(--cui-ease-standard),
-      background var(--cui-duration-fast) var(--cui-ease-standard);
-  }
-  .menu-trigger:hover,
-  .menu-trigger:focus-visible,
   .menu-trigger.is-open {
-    background: var(--cui-surface-2);
-    border-color: color-mix(in srgb, var(--cui-primary) 55%, var(--cui-glass-border));
+    background: var(--cui-surface-selected);
+    border-color: var(--cui-control-selected-border);
     color: var(--cui-primary);
-  }
-  .menu-trigger:focus-visible {
-    outline: 2px solid var(--cui-primary);
-    outline-offset: 2px;
-  }
-  @media (pointer: coarse), (max-width: 768px) {
-    .menu-trigger,
-    .menu-item {
-      min-width: var(--cui-touch-min);
-      min-height: var(--cui-touch-min);
-    }
   }
   .menu-popover {
     position: absolute;
-    top: calc(100% + 4px);
-    right: 0;
-    z-index: var(--cui-z-popover, 60);
-    min-width: min(240px, calc(100vw - 16px));
-    max-width: calc(100vw - 16px);
-    padding: 4px;
+    top: calc(100% + var(--cui-space-xxs));
+    inset-inline-end: 0;
+    z-index: var(--cui-z-popover);
+    width: min(280px, calc(100vw - 16px));
+    max-height: min(60dvh, 420px);
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    overscroll-behavior: contain;
+    padding: var(--cui-space-xs);
     background: var(--cui-surface-2);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 35%, var(--cui-glass-border));
-    box-shadow: var(--cui-shadow-glass);
+    border: 1px solid var(--cui-line-strong);
+    border-radius: var(--cui-radius-card);
+    box-shadow: var(--cui-shadow-overlay);
     display: flex;
     flex-direction: column;
     gap: 2px;
@@ -322,39 +325,52 @@
     align-items: center;
     gap: var(--cui-space-xs);
     width: 100%;
-    min-height: 36px;
-    padding: 6px 10px;
+    min-height: var(--cui-control-height);
+    padding: var(--cui-space-xs);
     border: 0;
+    border-radius: var(--cui-radius-sm);
     background: transparent;
     color: var(--cui-text-primary);
-    font-family: var(--cui-font-body);
-    font-size: var(--cui-text-xs);
-    font-weight: 600;
+    font: 500 var(--cui-text-sm) var(--cui-font-body);
     text-align: start;
     overflow-wrap: anywhere;
     cursor: pointer;
+    transition:
+      background-color var(--cui-duration-fast) var(--cui-ease-out),
+      color var(--cui-duration-fast) var(--cui-ease-out);
   }
-  .menu-item:hover,
+  .menu-item :global(svg) {
+    flex: none;
+  }
   .menu-item:focus-visible {
-    background: color-mix(in srgb, var(--cui-primary) 14%, var(--cui-surface-3));
-    color: var(--cui-primary);
-    outline: none;
+    background: var(--cui-surface-hover);
+    outline: 2px solid var(--cui-primary);
+    outline-offset: -2px;
   }
   .menu-item.danger {
     color: var(--cui-danger);
   }
-  .menu-item.danger:hover,
-  .menu-item.danger:focus-visible {
-    background: color-mix(in srgb, var(--cui-danger) 14%, var(--cui-surface-3));
-    color: var(--cui-danger);
-  }
-  .menu-item:focus-visible {
-    outline: 2px solid var(--cui-primary);
-    outline-offset: -2px;
-  }
   .menu-sep {
     height: 1px;
-    margin: 2px 4px;
-    background: var(--cui-glass-border);
+    margin: var(--cui-space-xxs);
+    background: var(--cui-line);
+  }
+  @media (hover: hover) {
+    .menu-item:hover {
+      background: var(--cui-surface-hover);
+    }
+    .menu-item.danger:hover {
+      background: color-mix(in srgb, var(--cui-danger) 12%, transparent);
+    }
+  }
+  @media (pointer: coarse) {
+    .menu-item {
+      min-height: var(--cui-touch-min);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .menu-item {
+      transition: none;
+    }
   }
 </style>

@@ -21,8 +21,8 @@ pub async fn health() -> Json<HealthResponse> {
     Json(HealthResponse {
         status: "ok",
         version: build_info::VERSION,
-        commit: build_info::COMMIT,
-        built_at: build_info::BUILT_AT,
+        commit: build_info::COMMIT.as_str(),
+        built_at: build_info::BUILT_AT.as_str(),
     })
 }
 
@@ -38,8 +38,8 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(json["status"], "ok");
         assert_eq!(json["version"], build_info::VERSION);
-        assert_eq!(json["commit"], build_info::COMMIT);
-        assert_eq!(json["built_at"], build_info::BUILT_AT);
+        assert_eq!(json["commit"], build_info::COMMIT.as_str());
+        assert_eq!(json["built_at"], build_info::BUILT_AT.as_str());
         assert_eq!(json.as_object().map(|object| object.len()), Some(4));
     }
 }

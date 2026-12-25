@@ -18,7 +18,8 @@ use std::{
 use crate::domain::{
     ids::{CandidateId, ProviderId, SearchId, SourceId},
     info_hash::InfoHash,
-    release::{CacheState, ReleaseCandidate, ReleaseIdentity},
+    release::{CacheState, Coverage, ReleaseCandidate, ReleaseIdentity},
+    search::{PackFileInfo, SearchRow},
 };
 
 use super::{
@@ -28,8 +29,8 @@ use super::{
     rank::rank_group,
 };
 
-/// How long a finished session keeps its results.
-pub const DEFAULT_RETENTION: Duration = Duration::from_secs(5 * 60);
+/// How long a finished session keeps its results (45-minute warm cache).
+pub const DEFAULT_RETENTION: Duration = Duration::from_secs(45 * 60);
 
 /// Where one source stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,6 +74,8 @@ pub struct SearchSession {
     /// Cache answers learned during streaming per-source checks so late-arriving
     /// candidates sharing an already-checked hash receive their badge immediately.
     known_cache: Mutex<HashMap<InfoHash, CacheState>>,
+    /// Verified pack file manifests learned from `mylist` or `checkcached?list_files=true`.
+    known_files: Mutex<HashMap<InfoHash, Vec<PackFileInfo>>>,
     created_at: Instant,
     finished_at: Mutex<Option<Instant>>,
     retention: Duration,
@@ -89,6 +92,7 @@ impl SearchSession {
             order: Mutex::new(Vec::new()),
             source_states: Mutex::new(BTreeMap::new()),
             known_cache: Mutex::new(HashMap::new()),
+            known_files: Mutex::new(HashMap::new()),
             created_at: Instant::now(),
             finished_at: Mutex::new(None),
             retention,
@@ -111,6 +115,7 @@ impl SearchSession {
         let mut groups = self.lock_groups();
         let mut by_id = self.lock_candidates();
         let known = self.lock_known_cache();
+        let mut known_files = self.lock_known_files();
         let mut touched: Vec<ReleaseIdentity> = Vec::new();
         let mut added: Vec<(ReleaseIdentity, CandidateId)> = Vec::new();
         for mut candidate in candidates {
@@ -122,6 +127,29 @@ impl SearchSession {
                     candidate.cache = state.clone();
                 }
             }
+            if let Some(ref hash) = candidate.info_hash {
+                if !candidate.files.is_empty() {
+                    let entry = known_files.entry(hash.clone()).or_default();
+                    if entry.len() < candidate.files.len() {
+                        *entry = candidate.files.clone();
+                    }
+                } else if let Some(files) = known_files.get(hash) {
+                    candidate.files = files.clone();
+                    if let Some(verified) = super::group::coverage_from_pack_files(files) {
+                        if matches!(
+                            (&candidate.release.coverage, &verified),
+                            (Coverage::Unknown, _)
+                                | (
+                                    Coverage::Episodes { .. },
+                                    Coverage::SeasonPack { .. } | Coverage::MultiSeason { .. }
+                                )
+                                | (Coverage::SeasonPack { .. }, Coverage::MultiSeason { .. })
+                        ) {
+                            candidate.release.coverage = verified;
+                        }
+                    }
+                }
+            }
             let candidate_id = candidate.id.clone();
             let identity = groups.insert(candidate.clone());
             by_id.insert(candidate_id.clone(), candidate);
@@ -130,6 +158,7 @@ impl SearchSession {
                 touched.push(identity);
             }
         }
+        drop(known_files);
         drop(known);
         let mut order = self.lock_order();
         let current: Vec<(ReleaseIdentity, f32)> = order.clone();
@@ -189,12 +218,22 @@ impl SearchSession {
             .collect()
     }
 
-    /// Info hashes belonging to candidates whose cache state is still unknown.
+    /// Info hashes belonging to candidates whose cache state is still unknown,
+    /// OR cached pack candidates whose verified file manifest has not been fetched yet.
     pub fn unchecked_torrent_hashes(&self) -> Vec<InfoHash> {
         let mut seen = HashSet::new();
         self.lock_candidates()
             .values()
-            .filter(|candidate| candidate.cache == CacheState::Unknown)
+            .filter(|candidate| {
+                candidate.cache == CacheState::Unknown
+                    || (candidate.files.is_empty()
+                        && matches!(
+                            candidate.release.coverage,
+                            Coverage::SeasonPack { .. }
+                                | Coverage::MultiSeason { .. }
+                                | Coverage::Unknown
+                        ))
+            })
             .filter_map(|candidate| candidate.info_hash.clone())
             .filter(|hash| seen.insert(hash.clone()))
             .collect()
@@ -210,11 +249,27 @@ impl SearchSession {
         &self,
         stats: &[(InfoHash, bool, ProviderId)],
     ) -> Vec<(CandidateId, CacheState)> {
+        let expanded: Vec<_> = stats
+            .iter()
+            .map(|(hash, cached, provider)| (hash.clone(), *cached, provider.clone(), Vec::new()))
+            .collect();
+        self.apply_cache_results(&expanded).0
+    }
+
+    /// Applies debrid cache answers AND verified pack file manifests, returning
+    /// `(cache_updates, updated_rows)` so live clients receive newly discovered
+    /// inner files and upgraded season-pack coverage immediately.
+    pub fn apply_cache_results(
+        &self,
+        stats: &[(InfoHash, bool, ProviderId, Vec<PackFileInfo>)],
+    ) -> (Vec<(CandidateId, CacheState)>, Vec<SearchRow>) {
         let mut by_id = self.lock_candidates();
         let mut groups = self.lock_groups();
         let mut known = self.lock_known_cache();
+        let mut known_files = self.lock_known_files();
         let mut answers: HashMap<&InfoHash, CacheState> = HashMap::new();
-        for (hash, cached, provider) in stats {
+        let mut file_answers: HashMap<&InfoHash, &[PackFileInfo]> = HashMap::new();
+        for (hash, cached, provider, files) in stats {
             let state = if *cached {
                 CacheState::Cached {
                     provider: provider.clone(),
@@ -230,31 +285,53 @@ impl SearchSession {
             if matches!(state, CacheState::Cached { .. }) {
                 *remembered = state;
             }
+            if !files.is_empty() {
+                let current_best = file_answers.get(hash).map_or(0, |f| f.len());
+                if current_best < files.len() {
+                    file_answers.insert(hash, files.as_slice());
+                }
+                let remembered_files = known_files.entry(hash.clone()).or_default();
+                if remembered_files.len() < files.len() {
+                    *remembered_files = files.clone();
+                }
+            }
         }
         let mut changed = Vec::new();
+        let mut touched_identities: Vec<ReleaseIdentity> = Vec::new();
         for candidate in by_id.values_mut() {
             let Some(hash) = candidate.info_hash.as_ref() else {
                 continue;
             };
-            let Some(state) = answers.get(&hash) else {
-                continue;
-            };
-            if matches!(candidate.cache, CacheState::Cached { .. })
-                && matches!(state, CacheState::NotCached)
-            {
-                continue;
+            if let Some(state) = answers.get(&hash) {
+                if !(matches!(candidate.cache, CacheState::Cached { .. })
+                    && matches!(state, CacheState::NotCached))
+                    && &candidate.cache != state
+                {
+                    candidate.cache = state.clone();
+                    // The row reads the group's copies of the candidates, so the
+                    // same offer must be updated there too; the group's identity,
+                    // quality and order do not change (B-SRCH-22).
+                    groups.set_cache(&candidate.id, state.clone());
+                    changed.push((candidate.id.clone(), state.clone()));
+                }
             }
-            if &candidate.cache != state {
-                candidate.cache = state.clone();
-                // The row reads the group's copies of the candidates, so the
-                // same offer must be updated there too; the group's identity,
-                // quality and order do not change (B-SRCH-22).
-                groups.set_cache(&candidate.id, state.clone());
-                changed.push((candidate.id.clone(), state.clone()));
+            if let Some(files) = file_answers.get(&hash) {
+                if candidate.files.len() < files.len() {
+                    candidate.files = (*files).to_vec();
+                    if let Some(identity) = groups.set_files(&candidate.id, files) {
+                        if !touched_identities.contains(&identity) {
+                            touched_identities.push(identity);
+                        }
+                    }
+                }
             }
         }
         changed.sort_by(|(a, _), (b, _)| a.as_str().cmp(b.as_str()));
-        changed
+        let updated_rows: Vec<SearchRow> = touched_identities
+            .iter()
+            .filter_map(|identity| groups.groups().get(identity)?.to_row())
+            .collect();
+        (changed, updated_rows)
     }
 
     /// Whether the session may still be read or grabbed from.
@@ -270,6 +347,12 @@ impl SearchSession {
     /// Whether the search has finished.
     pub fn is_finished(&self) -> bool {
         self.lock_finished().is_some()
+    }
+
+    /// Seconds elapsed since this session finished (`None` while still running).
+    pub fn finished_elapsed_secs(&self) -> Option<u32> {
+        let finished_at = (*self.lock_finished())?;
+        u32::try_from(finished_at.elapsed().as_secs()).ok()
     }
 
     /// How long the session has existed.
@@ -304,6 +387,12 @@ impl SearchSession {
 
     fn lock_known_cache(&self) -> std::sync::MutexGuard<'_, HashMap<InfoHash, CacheState>> {
         self.known_cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn lock_known_files(&self) -> std::sync::MutexGuard<'_, HashMap<InfoHash, Vec<PackFileInfo>>> {
+        self.known_files
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
     }

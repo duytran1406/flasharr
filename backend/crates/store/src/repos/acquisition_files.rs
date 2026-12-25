@@ -35,9 +35,9 @@ pub(super) fn write_files(
             None => None,
         };
         conn.execute(
-            "INSERT INTO acquisition_files (acquisition_id, position, name, size_bytes, placed_path)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![id, position, file.name, size, file.placed_path],
+            "INSERT INTO acquisition_files (acquisition_id, position, name, size_bytes, placed_path, tracking)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![id, position, file.name, size, file.placed_path, file.tracking.as_ref().map(serde_json::to_string).transpose().map_err(|e| CoreError::permanent(e.to_string()))?],
         )?;
     }
     Ok(())
@@ -63,7 +63,7 @@ fn load_chunk(
 ) -> Result<HashMap<String, Vec<AcquisitionFile>>, DbError> {
     let marks = vec!["?"; chunk.len()].join(", ");
     let sql = format!(
-        "SELECT acquisition_id, name, size_bytes, placed_path FROM acquisition_files
+        "SELECT acquisition_id, name, size_bytes, placed_path, tracking FROM acquisition_files
          WHERE acquisition_id IN ({marks}) ORDER BY acquisition_id, position"
     );
     let mut statement = conn.prepare(&sql)?;
@@ -75,12 +75,13 @@ fn load_chunk(
                 row.get::<_, String>(1)?,
                 row.get::<_, Option<i64>>(2)?,
                 row.get::<_, Option<String>>(3)?,
+                row.get::<_, Option<String>>(4)?,
             ))
         },
     )?;
     let mut found: HashMap<String, Vec<AcquisitionFile>> = HashMap::new();
     for row in rows {
-        let (id, name, size, placed_path) = row?;
+        let (id, name, size, placed_path, tracking) = row?;
         let size_bytes = match size {
             Some(size) => Some(u64::try_from(size).map_err(|_| {
                 CoreError::permanent(format!("acquisition {id}: stored file size is not valid"))
@@ -91,6 +92,10 @@ fn load_chunk(
             name,
             size_bytes,
             placed_path,
+            tracking: tracking
+                .map(|json| serde_json::from_str(&json))
+                .transpose()
+                .map_err(|e| CoreError::permanent(e.to_string()))?,
         });
     }
     Ok(found)

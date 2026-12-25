@@ -14,6 +14,7 @@ mod throttle;
 #[cfg(test)]
 mod tests;
 
+pub use crate::ports::UserRole;
 pub use api_key::{constant_time_eq, API_KEY_NAME, API_KEY_SCOPE};
 pub use password::{check_password, check_username};
 pub use service::{AuthPorts, AuthService, LoginOutcome, SetupOutcome, UserInfo};

@@ -190,7 +190,6 @@ function buildSeededRoutes(ids: SeededCatalogIds): ResponsiveRouteTarget[] {
     { path: '/', readySelector: '.dashboard-page' },
     { path: '/downloads', readySelector: '.downloads-container' },
     { path: '/discover', readySelector: '.discover-page' },
-    { path: '/search', readySelector: 'section h1' },
     {
       path: '/library',
       readySelector: '.library-page',
@@ -396,7 +395,6 @@ test.describe('04 · Responsive Mobile (390x844, 360x740), Tablet (768x1024) & L
       { path: '/', readySelector: '.dashboard-page' },
       { path: '/downloads', readySelector: '.downloads-container' },
       { path: '/discover', readySelector: '.discover-page' },
-      { path: '/search', readySelector: 'section h1' },
       { path: '/library', readySelector: '.library-page' },
       {
         path: `/movie/${catalogIds.movieTmdbId}?file_id=${catalogIds.movieFileId}`,
@@ -504,23 +502,26 @@ test.describe('04 · Responsive Mobile (390x844, 360x740), Tablet (768x1024) & L
     await page.goto(`${flasharrServer.baseURL}/settings?tab=general`);
     await waitForAppShellReady(page);
     await expect(page.locator('#settings-tabpanel-general')).toBeVisible();
-    await expect(page.locator('.kv-cell', { hasText: 'LIVE SOCKET' })).toContainText('Connected', {
-      timeout: 10_000,
-    });
+    const liveSocket = page.getByRole('status', { name: 'Live socket', exact: true });
+    const assertLiveSocket = async (timeout?: number) => {
+      await expect(liveSocket.getByText('Connected', { exact: true })).toBeVisible({ timeout });
+      await expect(liveSocket.getByText('/api/ws', { exact: true })).toBeVisible();
+    };
+    await assertLiveSocket(10_000);
     await assertZeroHorizontalOverflow(page, 'live-resize 1440x900 /settings?tab=general');
 
     // 1440x900 -> 768x1024 (Tablet)
     await page.setViewportSize({ width: 768, height: 1024 });
     await expect(page.locator('header.desktop-header')).toBeVisible();
     await expect(page.locator('nav.mobile-bottom-nav')).toBeHidden();
-    await expect(page.locator('.kv-cell', { hasText: 'LIVE SOCKET' })).toContainText('Connected');
+    await assertLiveSocket();
     await assertZeroHorizontalOverflow(page, 'live-resize 768x1024 /settings?tab=general');
 
     // 768x1024 -> 390x844 (Mobile) — open mobile drawer so we test stuck-overlay cleanup on desktop resize!
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.locator('header.mobile-header')).toBeVisible();
     await expect(page.locator('nav.mobile-bottom-nav')).toBeVisible();
-    await expect(page.locator('.kv-cell', { hasText: 'LIVE SOCKET' })).toContainText('Connected');
+    await assertLiveSocket();
     await assertZeroHorizontalOverflow(page, 'live-resize 390x844 /settings?tab=general');
 
     await page
@@ -541,7 +542,7 @@ test.describe('04 · Responsive Mobile (390x844, 360x740), Tablet (768x1024) & L
       .locator('main.main-viewport')
       .evaluate((el) => el.hasAttribute('inert'));
     expect(mainInertAfterResize).toBe(false);
-    await expect(page.locator('.kv-cell', { hasText: 'LIVE SOCKET' })).toContainText('Connected');
+    await assertLiveSocket();
     await assertZeroHorizontalOverflow(page, 'live-resize back to 1440x900 /settings?tab=general');
 
     // Repeat live breakpoint cycle on /arr/queue (verifying live WS pill) & /library (seeded cards)

@@ -29,6 +29,24 @@ pub struct ReleaseVerdict {
     pub rejection_reasons: Vec<String>,
 }
 
+/// One verified media file inside a multi-file pack/batch (e.g. from TorBox
+/// `mylist` or `checkcached?list_files=true`), analyzed via `analyze_metainfo`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PackFileInfo {
+    /// Short display filename (basename).
+    pub name: String,
+    /// Full relative path inside the torrent/batch.
+    pub path: String,
+    pub size_bytes: u64,
+    /// Remote debrid file ID when provided by `mylist` (`None` for `checkcached`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_id: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub season: Option<u32>,
+    #[serde(default)]
+    pub episodes: Vec<u32>,
+}
+
 /// One release in the result list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SearchRow {
@@ -53,4 +71,7 @@ pub struct SearchRow {
     /// Structured explainable verdict breakdown (quality rung, traits, source tier, rejections).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verdict: Option<ReleaseVerdict>,
+    /// Verified primary media files inside this batch/pack, when returned by a Debrid manifest.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<PackFileInfo>,
 }

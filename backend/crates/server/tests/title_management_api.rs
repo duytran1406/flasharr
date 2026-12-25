@@ -437,6 +437,61 @@ async fn movie_title_detail_manual_import_rename_search_and_patch_controls() {
 }
 
 #[tokio::test]
+async fn series_list_coverage_excludes_specials_and_only_unowned_future_episodes() {
+    let app = TestApp::boot().await;
+    let catalog: &dyn EmbeddedCatalogStore = &app.repo;
+    let roots = catalog
+        .list_root_folders(LibraryKind::Sonarr)
+        .await
+        .unwrap();
+    let profiles = catalog
+        .list_quality_profiles(LibraryKind::Sonarr)
+        .await
+        .unwrap();
+    let episode = |season_number, episode_number, air_date_ms, has_file| CatalogEpisode {
+        season_number,
+        episode_number,
+        air_date_ms,
+        has_file,
+        ..Default::default()
+    };
+    let past = Some(1);
+    let future = Some(i64::MAX);
+    catalog
+        .insert_series(
+            &CatalogSeries {
+                tvdb_id: 1,
+                title: "Coverage".into(),
+                root_folder_id: roots[0].id,
+                quality_profile_id: profiles[0].id,
+                ..Default::default()
+            },
+            &[],
+            &[
+                episode(0, 1, past, true),
+                episode(1, 1, past, true),
+                episode(1, 2, past, false),
+                episode(1, 3, None, false),
+                episode(2, 1, future, true),
+                episode(2, 2, future, false),
+                episode(2, 3, future, false),
+            ],
+            1,
+        )
+        .await
+        .unwrap();
+
+    let (status, list) = app.call(Method::GET, "/api/library/series", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let item = &list["items"][0];
+    assert_eq!(item["coverage_episode_count"], 4);
+    assert_eq!(item["coverage_file_count"], 2);
+    assert_eq!(item["total_episode_count"], 7);
+    assert_eq!(item["episode_file_count"], 3);
+    assert_eq!(item["has_file"], true);
+}
+
+#[tokio::test]
 async fn series_title_detail_persisted_monitoring_season_folders_import_and_search() {
     let app = TestApp::boot().await;
     let catalog: &dyn EmbeddedCatalogStore = &app.repo;
@@ -835,4 +890,110 @@ async fn title_detail_get_is_routed_and_never_405() {
         let (status, _) = app.call(Method::PUT, &uri, None).await;
         assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED, "PUT {uri}");
     }
+}
+
+#[tokio::test]
+async fn delete_series_removes_catalog_immediately_and_cleans_files_in_background() {
+    let app = TestApp::boot().await;
+    let catalog: &dyn EmbeddedCatalogStore = &app.repo;
+    let now = 1_000i64;
+    let tv_rf = catalog.list_root_folders(LibraryKind::Sonarr).await.unwrap()[0].id;
+    let show_dir = app.dir.path().join("tv").join("Async Delete Show (2025)");
+    let s1_dir = show_dir.join("Season 1");
+    std::fs::create_dir_all(&s1_dir).unwrap();
+    let ep1 = s1_dir.join("Async.Delete.Show.S01E01.1080p.BluRay.mkv");
+    let ep2 = s1_dir.join("Async.Delete.Show.S01E02.1080p.BluRay.mkv");
+    std::fs::write(&ep1, b"ep1").unwrap();
+    std::fs::write(&ep2, b"ep2").unwrap();
+
+    let series = catalog
+        .insert_series(
+            &CatalogSeries {
+                id: 0,
+                tvdb_id: 991_122,
+                tmdb_id: Some(771_122),
+                title: "Async Delete Show".to_owned(),
+                title_folded: "async delete show".to_owned(),
+                year: Some(2025),
+                series_type: "standard".to_owned(),
+                status: "continuing".to_owned(),
+                root_folder_id: tv_rf,
+                folder_path: show_dir.to_string_lossy().into_owned(),
+                season_folder: true,
+                quality_profile_id: 1,
+                monitored: false,
+                ..CatalogSeries::default()
+            },
+            &[CatalogSeason {
+                series_id: 0,
+                season_number: 1,
+                monitored: false,
+                poster: None,
+                overview: None,
+            }],
+            &[
+                CatalogEpisode {
+                    id: 0,
+                    series_id: 0,
+                    season_number: 1,
+                    episode_number: 1,
+                    title: "Ep 1".to_owned(),
+                    monitored: false,
+                    ..CatalogEpisode::default()
+                },
+                CatalogEpisode {
+                    id: 0,
+                    series_id: 0,
+                    season_number: 1,
+                    episode_number: 2,
+                    title: "Ep 2".to_owned(),
+                    monitored: false,
+                    ..CatalogEpisode::default()
+                },
+            ],
+            now,
+        )
+        .await
+        .unwrap();
+
+    // Adopt the two episode files into library_files via the refresh route.
+    let (ref_st, _) = app
+        .call(
+            Method::POST,
+            &format!("/api/library/series/{}/refresh", series.id),
+            None,
+        )
+        .await;
+    assert_eq!(ref_st, StatusCode::OK);
+
+    let (status, body) = app
+        .call(
+            Method::DELETE,
+            &format!(
+                "/api/library/series/{}?delete_files=true&add_import_list_exclusion=false",
+                series.id
+            ),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["files_removed"], 2);
+
+    // Catalog row is removed synchronously before disk unlink finishes.
+    let (get_st, _) = app
+        .call(
+            Method::GET,
+            &format!("/api/library/series/{}", series.id),
+            None,
+        )
+        .await;
+    assert_eq!(get_st, StatusCode::NOT_FOUND);
+
+    // Background worker removes both episode files from disk.
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(2);
+    while (ep1.exists() || ep2.exists()) && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    assert!(!ep1.exists(), "ep1 should be deleted in background");
+    assert!(!ep2.exists(), "ep2 should be deleted in background");
 }

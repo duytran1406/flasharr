@@ -12,7 +12,6 @@
 <script lang="ts">
   import { Film, Library, Plus } from 'lucide-svelte';
   import { resolve } from '$app/paths';
-  import { Badge } from '@media-set/core-ui';
   import { getMoviePoster } from '$lib/stores/arr';
 
   interface Props {
@@ -36,8 +35,12 @@
 {:else}
   <div class="col-lib-grid">
     {#each collections as collection (collection.tmdbId)}
-      <a href={resolve(`/collection/${collection.tmdbId}`)} class="col-lib-card">
-        <div class="col-lib-mosaic">
+      <a
+        href={resolve(`/collection/${collection.tmdbId}`)}
+        class="col-lib-card poster-card"
+        title={collection.title}
+      >
+        <div class="col-lib-mosaic poster-wrap">
           {#each collection.movies.slice(0, 4) as movie (movie.id)}
             {@const poster = getMoviePoster(movie)}
             <div class="col-lib-tile">
@@ -56,9 +59,10 @@
             </div>
           {/each}
         </div>
-        <div class="col-lib-info">
-          <span class="col-lib-title" title={collection.title}>{collection.title}</span>
-          <Badge variant="primary" size="xs">{collection.movies.length} IN LIBRARY</Badge>
+        <div class="col-lib-info poster-caption">
+          <span class="col-lib-title poster-title" title={collection.title}>{collection.title}</span
+          >
+          <span class="col-lib-count poster-meta">{collection.movies.length} in library</span>
         </div>
       </a>
     {/each}
@@ -66,111 +70,54 @@
 {/if}
 
 <style>
-  .col-lib-grid {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: var(--cui-space-md);
-  }
-  .col-lib-card {
-    position: relative;
-    text-decoration: none;
-    color: inherit;
-    display: flex;
-    flex-direction: column;
-    gap: var(--cui-space-sm);
-    min-width: 0;
-  }
-  .col-lib-card:focus-visible {
-    outline: 2px solid var(--cui-primary);
-    outline-offset: 2px;
-  }
-  @media (hover: hover) {
-    .col-lib-card:hover .col-lib-title {
-      color: var(--cui-primary);
-    }
-  }
   .col-lib-mosaic {
     display: grid;
-    grid-template-columns: repeat(2, 1fr);
+    grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr));
     gap: 2px;
-    aspect-ratio: 1.35;
-    overflow: hidden;
-    background: var(--cui-surface-1);
-    border: 1px solid var(--cui-glass-border);
   }
-  .col-lib-tile,
-  .col-lib-tile-blank {
-    position: relative;
+  .col-lib-tile {
+    min-height: 0;
     overflow: hidden;
-    background: var(--cui-surface-2);
   }
   .col-lib-tile img {
     width: 100%;
     height: 100%;
     object-fit: cover;
     display: block;
+    transition: transform 0.9s var(--ux-ease);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .col-lib-tile img {
+      transform: scale(var(--art-scale, 1));
+    }
   }
   .col-lib-tile-blank {
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    display: grid;
+    place-items: center;
     color: var(--cui-text-tertiary);
+    background: var(--cui-surface-1);
   }
   .col-lib-info {
-    position: relative;
-    z-index: 1;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--cui-space-xs);
-    padding: 0 var(--cui-space-xxs) var(--cui-space-xxs);
-  }
-  .col-lib-title {
-    font-family: var(--cui-font-heading);
-    font-size: var(--cui-text-sm);
-    font-weight: 700;
-    color: var(--cui-text-primary);
-    overflow-wrap: anywhere;
+    display: grid;
+    gap: var(--cui-space-xxs);
   }
   .empty-state {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
+    display: grid;
+    justify-items: center;
     gap: var(--cui-space-sm);
-    min-height: 36vh;
-    padding: var(--cui-space-xxl) var(--cui-space-lg);
-    color: var(--cui-text-tertiary);
+    padding-block: var(--cui-space-xxl);
+    color: var(--cui-text-secondary);
     text-align: center;
-    overflow: hidden;
   }
-  .empty-state h3 {
+  h3 {
     margin: 0;
-    font-family: var(--cui-font-heading);
-    font-size: var(--cui-text-lg);
+    font: 700 var(--cui-text-xl) var(--cui-font-heading);
     color: var(--cui-text-primary);
   }
-  .empty-state p {
+  p {
     margin: 0;
-    max-width: 52ch;
     font-size: var(--cui-text-sm);
-    color: var(--cui-text-secondary);
-  }
-  @media (max-width: 1024px) {
-    .col-lib-grid {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-  }
-  @media (max-width: 768px) {
-    .col-lib-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: var(--cui-space-sm);
-    }
-    .col-lib-info {
-      flex-direction: column;
-      align-items: flex-start;
-    }
+    max-width: 56ch;
+    line-height: 1.5;
   }
 </style>

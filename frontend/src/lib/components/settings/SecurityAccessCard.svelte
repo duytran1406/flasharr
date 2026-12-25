@@ -1,7 +1,17 @@
 <!-- Lucian UX/UI Prompt #185 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#185 -->
 <!-- Lucian UX/UI Prompt #008 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#008 -->
 <script lang="ts">
-  import { KeyRound, LockKeyhole, LogOut, RefreshCw, Shield, ShieldCheck, X } from 'lucide-svelte';
+  import {
+    Eye,
+    KeyRound,
+    LogOut,
+    RefreshCw,
+    Shield,
+    ShieldCheck,
+    Trash2,
+    UserPlus,
+    X,
+  } from 'lucide-svelte';
   /**
    * Compact Authentication, Reverse-Proxy SSO & API Key Status Tiles + Modals
    * (`SecurityAccessCard.svelte`).
@@ -10,12 +20,13 @@
    * and opening focused `<Modal>` dialogs for SSO diagnostics, Password Change, and Key Rotation.
    */
   import { onMount, untrack } from 'svelte';
-  import { Badge, Button, Modal } from '@media-set/core-ui';
+  import { Badge, Button, Modal, systemStatusBadge } from '@media-set/core-ui';
   import ApiKeyRotationVaultModal from '$lib/components/settings/ApiKeyRotationVaultModal.svelte';
   import { get } from '$lib/api/client';
   import { ApiError } from '$lib/api/errors';
   import type { AuthConfigResponse } from '$lib/api/generated/AuthConfigResponse';
   import type { AuthModeDto } from '$lib/api/generated/AuthModeDto';
+  import type { UserResponse } from '$lib/api/generated/UserResponse';
   import { authStore } from '$lib/stores/auth.svelte';
   import { toasts } from '$lib/stores/toasts';
   import { copyToClipboard } from '$lib/utils/clipboard';
@@ -47,9 +58,10 @@
   interface Props {
     initialAuthConfig?: AuthConfigResponse | null;
     initialApiKeySet?: boolean | null;
+    stacked?: boolean;
   }
 
-  let { initialAuthConfig = null, initialApiKeySet = null }: Props = $props();
+  let { initialAuthConfig = null, initialApiKeySet = null, stacked = false }: Props = $props();
 
   let authConfig = $state<AuthConfigResponse | null>(untrack(() => initialAuthConfig));
   let apiKeySet = $state<boolean | null>(untrack(() => initialApiKeySet));
@@ -112,7 +124,129 @@
     if (authConfig === null || apiKeySet === null) {
       void loadAuthPosture();
     }
+    void loadViewerUsers();
   });
+
+  // ── Read-only viewer accounts ──
+  let allUsers = $state<UserResponse[]>([]);
+  let loadingUsers = $state(false);
+  let usersError = $state('');
+  let createViewerOpen = $state(false);
+  let viewerUsername = $state('');
+  let viewerPassword = $state('');
+  let creatingViewer = $state(false);
+  let createViewerError = $state('');
+
+  let resetTarget = $state<UserResponse | null>(null);
+  let resetPassword = $state('');
+  let resettingPassword = $state(false);
+  let resetError = $state('');
+  let deletingUserId = $state<number | null>(null);
+
+  const viewerUsers = $derived(allUsers.filter((u) => u.role === 'viewer'));
+
+  async function loadViewerUsers() {
+    loadingUsers = true;
+    usersError = '';
+    try {
+      allUsers = await authStore.listUsers();
+    } catch (error) {
+      usersError =
+        error instanceof ApiError
+          ? error.message
+          : 'Unable to load viewer accounts. Check your administrator session.';
+    } finally {
+      loadingUsers = false;
+    }
+  }
+
+  function openCreateViewer() {
+    viewerUsername = '';
+    viewerPassword = '';
+    createViewerError = '';
+    createViewerOpen = true;
+  }
+
+  function closeCreateViewer() {
+    if (creatingViewer) return;
+    createViewerOpen = false;
+    viewerUsername = '';
+    viewerPassword = '';
+    createViewerError = '';
+  }
+
+  async function submitCreateViewer() {
+    createViewerError = '';
+    const trimmed = viewerUsername.trim();
+    if (!trimmed) {
+      createViewerError = 'Enter a username for the viewer account.';
+      return;
+    }
+    if (viewerPassword.length < 12) {
+      createViewerError = 'Password must be at least 12 characters.';
+      return;
+    }
+    creatingViewer = true;
+    try {
+      const created = await authStore.createViewer(trimmed, viewerPassword);
+      allUsers = [...allUsers, created];
+      toasts.success(`View-only account "${created.username}" created.`);
+      closeCreateViewer();
+    } catch (error) {
+      createViewerError =
+        error instanceof Error ? error.message : 'Could not create viewer account.';
+    } finally {
+      creatingViewer = false;
+    }
+  }
+
+  function openResetViewerPassword(user: UserResponse) {
+    resetTarget = user;
+    resetPassword = '';
+    resetError = '';
+  }
+
+  function closeResetViewerPassword() {
+    if (resettingPassword) return;
+    resetTarget = null;
+    resetPassword = '';
+    resetError = '';
+  }
+
+  async function submitResetViewerPassword() {
+    if (!resetTarget) return;
+    resetError = '';
+    if (resetPassword.length < 12) {
+      resetError = 'Password must be at least 12 characters.';
+      return;
+    }
+    resettingPassword = true;
+    try {
+      await authStore.resetViewerPassword(resetTarget.id, resetPassword);
+      toasts.success(`Password updated for "${resetTarget.username}".`);
+      closeResetViewerPassword();
+    } catch (error) {
+      resetError = error instanceof Error ? error.message : 'Could not reset viewer password.';
+    } finally {
+      resettingPassword = false;
+    }
+  }
+
+  async function handleDeleteViewer(user: UserResponse) {
+    if (deletingUserId !== null) return;
+    deletingUserId = user.id;
+    try {
+      await authStore.deleteViewer(user.id);
+      allUsers = allUsers.filter((u) => u.id !== user.id);
+      toasts.success(`Viewer account "${user.username}" removed.`);
+    } catch (error) {
+      toasts.error(
+        error instanceof Error ? error.message : `Could not remove "${user.username}".`,
+      );
+    } finally {
+      deletingUserId = null;
+    }
+  }
 
   // ── Admin API key rotation modal ──
   let apiKeyModalOpen = $state(false);
@@ -162,6 +296,13 @@
   // ── Session sign-out & Password change ──
   let signingOut = $state(false);
   let passwordModalOpen = $state(false);
+  export function canChangePassword() {
+    return localPasswordAllowed;
+  }
+  export function openPasswordDialog() {
+    if (localPasswordAllowed) passwordModalOpen = true;
+  }
+
   let currentPassword = $state('');
   let newPassword = $state('');
   let confirmPassword = $state('');
@@ -207,17 +348,17 @@
   }
 </script>
 
-<div class="security-tiles-grid">
+<div class="security-tiles-grid" class:stacked>
   <!-- Tile 1: Authentication & Reverse-Proxy SSO -->
   <article class="bento-card security-tile" aria-labelledby="general-auth-sso">
     <div class="tile-head bento-head cyan-accent">
       <div class="head-lead">
         <ShieldCheck size={16} aria-hidden="true" />
-        <h3 id="general-auth-sso">AUTHENTICATION &amp; TRUSTED REVERSE-PROXY SSO</h3>
+        <h3 id="general-auth-sso">Authentication &amp; trusted proxy SSO</h3>
       </div>
       {#if authConfig}
-        <Badge variant={activeModeMeta.badgeVariant} size="xs" noDot={false}>
-          MODE: {authConfig.auth_mode.toUpperCase()}
+        <Badge tone={activeModeMeta.badgeVariant} size="xs" dot>
+          Mode: {authConfig.auth_mode}
         </Badge>
       {/if}
     </div>
@@ -226,43 +367,46 @@
       <div class="pill-row">
         <strong class="user-name">{authStore.session?.username || 'Administrator'}</strong>
         {#if authConfig?.authenticated_via_proxy}
-          <Badge variant="primary" size="xs" noDot={false}>
+          <Badge tone="primary" size="xs" dot>
             SSO · {authConfig.proxy_user_header}
           </Badge>
         {:else if authStore.session?.authenticated}
-          <Badge variant="success" size="xs" noDot={false}>LOCAL SESSION</Badge>
+          <Badge tone="success" size="xs" dot>Local session</Badge>
         {:else}
-          <Badge variant="warning" size="xs" noDot={false}>UNVERIFIED</Badge>
+          <Badge tone="warning" size="xs" dot>Unverified</Badge>
         {/if}
         {#if proxyFailClosed}
-          <Badge variant="danger" size="xs">FAIL-CLOSED</Badge>
+          <Badge tone="danger" size="xs">Fail-closed</Badge>
         {/if}
       </div>
       <p class="tile-summary">{activeModeMeta.summary}</p>
+      <div class="mini-posture-list">
+        <div class="mini-posture-row">
+          <small>Local sign-in</small>
+          <b>{(authConfig?.local_auth_enabled ?? true) ? 'Enabled' : 'Disabled'}</b>
+        </div>
+        <div class="mini-posture-row">
+          <small>Trusted CIDRs</small>
+          <b>{authConfig?.trusted_proxies.length ?? 0} configured</b>
+        </div>
+      </div>
     </div>
 
     <div class="tile-foot">
       <Button variant="ghost" size="sm" onclick={() => (ssoModalOpen = true)}
         ><Shield size={16} aria-hidden="true" />
-        SSO &amp; Auth Details
+        SSO &amp; auth details
       </Button>
       <div class="foot-right">
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={!localPasswordAllowed}
-          onclick={() => (passwordModalOpen = true)}
-          ><LockKeyhole size={16} aria-hidden="true" />
-          Password
-        </Button>
         {#if !authConfig?.authenticated_via_proxy}
           <Button
-            variant="danger"
+            variant="primary"
+            accent="var(--cui-danger)"
             size="sm"
             loading={signingOut}
             onclick={() => void handleSignOut()}
             ><LogOut size={16} aria-hidden="true" />
-            Sign Out
+            Sign out
           </Button>
         {/if}
       </div>
@@ -274,14 +418,14 @@
     <div class="tile-head bento-head cyan-accent">
       <div class="head-lead">
         <KeyRound size={16} aria-hidden="true" />
-        <h3 id="general-api-key-title">ADMIN HEADER API KEY</h3>
+        <h3 id="general-api-key-title">Admin header API key</h3>
       </div>
       {#if authConfig && !authConfig.api_key_auth_enabled}
-        <Badge variant="warning" size="xs" noDot={false}>DISABLED</Badge>
+        <Badge tone="warning" size="xs" dot>Disabled</Badge>
       {:else if apiKeySet === true}
-        <Badge variant="success" size="xs" noDot={false}>SET · HASHED</Badge>
+        <Badge tone="success" size="xs" dot>Set · hashed</Badge>
       {:else if apiKeySet === false}
-        <Badge variant="warning" size="xs" noDot={false}>NOT SET</Badge>
+        <Badge tone="warning" size="xs" dot>Not set</Badge>
       {/if}
     </div>
 
@@ -294,6 +438,16 @@
         Authenticates Homepage widgets, scripts, and external Arr clients via HTTP headers (never
         URL query strings).
       </p>
+      <div class="mini-posture-list">
+        <div class="mini-posture-row">
+          <small>Header auth</small>
+          <b>{(authConfig?.api_key_auth_enabled ?? true) ? 'Enabled' : 'Disabled'}</b>
+        </div>
+        <div class="mini-posture-row">
+          <small>Key storage</small>
+          <b>SHA-256</b>
+        </div>
+      </div>
     </div>
 
     <div class="tile-foot">
@@ -307,7 +461,80 @@
         disabled={authConfig !== null && !authConfig.api_key_auth_enabled}
         onclick={openApiKeyModal}
         ><KeyRound size={16} aria-hidden="true" />
-        Rotate API Key
+        Rotate API key
+      </Button>
+    </div>
+  </article>
+
+  <!-- Tile 3: View-only guest accounts -->
+  <article
+    class="bento-card security-tile viewer-accounts-tile"
+    aria-labelledby="general-viewers-title"
+  >
+    <div class="tile-head bento-head cyan-accent">
+      <div class="head-lead">
+        <Eye size={16} aria-hidden="true" />
+        <h3 id="general-viewers-title">View-only guest accounts</h3>
+      </div>
+      <Badge tone={viewerUsers.length > 0 ? 'info' : 'neutral'} size="xs">
+        {viewerUsers.length} {viewerUsers.length === 1 ? 'viewer' : 'viewers'}
+      </Badge>
+    </div>
+
+    <div class="tile-body">
+      <p class="tile-summary">
+        Share read-only access to Library, Discover, Downloads, Library Ops, Dubbing, and Smart
+        Search previews. Grabbing releases, modifying settings, and viewing API keys are blocked by
+        the server.
+      </p>
+      {#if usersError}
+        <p class="form-error" role="alert">{usersError}</p>
+      {:else if viewerUsers.length === 0}
+        <p class="viewer-empty">No view-only guest accounts yet.</p>
+      {:else}
+        <div class="viewer-list" role="list" aria-label="View-only guest accounts">
+          {#each viewerUsers as viewer (viewer.id)}
+            {@const vBadge = systemStatusBadge('viewer')}
+            <div class="viewer-row" role="listitem">
+              <div class="viewer-identity">
+                <strong class="user-name">{viewer.username}</strong>
+                <Badge tone={vBadge.tone} size="xs" text={vBadge.label} />
+              </div>
+              <div class="viewer-actions">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onclick={() => openResetViewerPassword(viewer)}
+                >
+                  <KeyRound size={14} aria-hidden="true" />
+                  Reset password
+                </Button>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  iconOnly
+                  disabled={deletingUserId === viewer.id}
+                  aria-label={`Delete viewer ${viewer.username}`}
+                  title={`Delete viewer ${viewer.username}`}
+                  onclick={() => void handleDeleteViewer(viewer)}
+                >
+                  <Trash2 size={14} aria-hidden="true" />
+                </Button>
+              </div>
+            </div>
+          {/each}
+        </div>
+      {/if}
+    </div>
+
+    <div class="tile-foot">
+      <Button variant="ghost" size="sm" loading={loadingUsers} onclick={() => void loadViewerUsers()}>
+        <RefreshCw size={15} aria-hidden="true" />
+        Refresh
+      </Button>
+      <Button variant="primary" size="sm" onclick={openCreateViewer}>
+        <UserPlus size={15} aria-hidden="true" />
+        Create viewer
       </Button>
     </div>
   </article>
@@ -324,7 +551,7 @@
   {#snippet header()}
     <div class="modal-head">
       <div>
-        <p class="modal-title">AUTHENTICATION &amp; TRUSTED REVERSE-PROXY SSO</p>
+        <p class="modal-title">Authentication &amp; trusted proxy SSO</p>
         <p class="modal-sub">
           Session channels, Authelia / Authentik identity header, and CIDR verification.
         </p>
@@ -356,27 +583,27 @@
 
     <div class="telemetry-grid">
       <div class="telemetry-cell">
-        <small>ACTIVE AUTH MODE</small>
+        <small>Active auth mode</small>
         <b>{authConfig?.auth_mode ?? 'builtin'}</b>
         <span>{activeModeMeta.label}</span>
       </div>
       <div class="telemetry-cell">
-        <small>PROXY IDENTITY HEADER</small>
+        <small>Proxy identity header</small>
         <b><code>{authConfig?.proxy_user_header || 'Remote-User'}</code></b>
         <span>Authelia / Authentik</span>
       </div>
       <div class="telemetry-cell">
-        <small>LOCAL PASSWORD SIGN-IN</small>
+        <small>Local password sign-in</small>
         <b>{(authConfig?.local_auth_enabled ?? true) ? 'Enabled' : 'Disabled'}</b>
       </div>
       <div class="telemetry-cell">
-        <small>HEADER API KEY AUTH</small>
+        <small>Header API key auth</small>
         <b>{(authConfig?.api_key_auth_enabled ?? true) ? 'Enabled' : 'Disabled'}</b>
       </div>
     </div>
 
     <div class="cidr-box">
-      <small>TRUSTED REVERSE-PROXY CIDRS ({authConfig?.trusted_proxies.length ?? 0})</small>
+      <small>Trusted reverse-proxy CIDRS ({authConfig?.trusted_proxies.length ?? 0})</small>
       {#if authConfig && authConfig.trusted_proxies.length > 0}
         <div class="cidr-chips">
           {#each authConfig.trusted_proxies as cidr (cidr)}
@@ -420,7 +647,7 @@
   {#snippet header()}
     <div class="modal-head">
       <div>
-        <p class="modal-title">CHANGE PASSWORD</p>
+        <p class="modal-title">Change password</p>
         <p class="modal-sub">Use at least 12 characters. Other browser sessions will sign out.</p>
       </div>
       <button
@@ -443,10 +670,10 @@
       void changePassword();
     }}
   >
-    <label class="field-label" for="administrator-current-password">CURRENT PASSWORD</label>
+    <label class="field-label" for="administrator-current-password">Current password</label>
     <input
       id="administrator-current-password"
-      class="text-input"
+      class="cui-field text-input"
       name="current-password"
       type="password"
       bind:value={currentPassword}
@@ -455,11 +682,11 @@
     />
 
     <label class="field-label" for="administrator-new-password">
-      NEW PASSWORD (AT LEAST 12 CHARACTERS)
+      New password (at least 12 characters)
     </label>
     <input
       id="administrator-new-password"
-      class="text-input"
+      class="cui-field text-input"
       name="new-password"
       type="password"
       bind:value={newPassword}
@@ -468,10 +695,10 @@
       required
     />
 
-    <label class="field-label" for="administrator-confirm-password">CONFIRM NEW PASSWORD</label>
+    <label class="field-label" for="administrator-confirm-password">Confirm new password</label>
     <input
       id="administrator-confirm-password"
-      class="text-input"
+      class="cui-field text-input"
       name="confirm-password"
       type="password"
       bind:value={confirmPassword}
@@ -499,7 +726,157 @@
           !confirmPassword}
         onclick={() => void changePassword()}
       >
-        Save Password
+        Save password
+      </Button>
+    </div>
+  {/snippet}
+</Modal>
+
+<Modal
+  open={createViewerOpen}
+  onClose={closeCreateViewer}
+  maxWidth="460px"
+  accent="var(--cui-primary)"
+  ariaLabel="Create view-only guest account"
+>
+  {#snippet header()}
+    <div class="modal-head">
+      <div>
+        <p class="modal-title">Create view-only viewer</p>
+        <p class="modal-sub">
+          Read-only access to Library, queue monitoring, and Smart Search preview.
+        </p>
+      </div>
+      <button
+        type="button"
+        class="close-btn"
+        aria-label="Close create viewer dialog"
+        disabled={creatingViewer}
+        onclick={closeCreateViewer}
+      >
+        <X size={18} aria-hidden="true" />
+      </button>
+    </div>
+  {/snippet}
+
+  <form
+    class="modal-form"
+    onsubmit={(event) => {
+      event.preventDefault();
+      void submitCreateViewer();
+    }}
+  >
+    <label class="field-label" for="new-viewer-username">Username</label>
+    <input
+      id="new-viewer-username"
+      class="cui-field text-input"
+      type="text"
+      bind:value={viewerUsername}
+      autocomplete="off"
+      placeholder="e.g. tester"
+      required
+    />
+
+    <label class="field-label" for="new-viewer-password">Password (at least 12 characters)</label>
+    <input
+      id="new-viewer-password"
+      class="cui-field text-input"
+      type="password"
+      bind:value={viewerPassword}
+      autocomplete="new-password"
+      minlength="12"
+      required
+    />
+
+    {#if createViewerError}
+      <p class="form-error" role="alert">{createViewerError}</p>
+    {/if}
+  </form>
+
+  {#snippet footer()}
+    <div class="form-actions">
+      <Button size="sm" variant="ghost" disabled={creatingViewer} onclick={closeCreateViewer}>
+        Cancel
+      </Button>
+      <Button
+        size="sm"
+        loading={creatingViewer}
+        disabled={creatingViewer || !viewerUsername.trim() || viewerPassword.length < 12}
+        onclick={() => void submitCreateViewer()}
+      >
+        Create viewer
+      </Button>
+    </div>
+  {/snippet}
+</Modal>
+
+<Modal
+  open={resetTarget !== null}
+  onClose={closeResetViewerPassword}
+  maxWidth="460px"
+  accent="var(--cui-primary)"
+  ariaLabel="Reset viewer password"
+>
+  {#snippet header()}
+    <div class="modal-head">
+      <div>
+        <p class="modal-title">Reset password · {resetTarget?.username ?? ''}</p>
+        <p class="modal-sub">All active sessions for this viewer will be signed out.</p>
+      </div>
+      <button
+        type="button"
+        class="close-btn"
+        aria-label="Close reset viewer password dialog"
+        disabled={resettingPassword}
+        onclick={closeResetViewerPassword}
+      >
+        <X size={18} aria-hidden="true" />
+      </button>
+    </div>
+  {/snippet}
+
+  <form
+    class="modal-form"
+    onsubmit={(event) => {
+      event.preventDefault();
+      void submitResetViewerPassword();
+    }}
+  >
+    <label class="field-label" for="reset-viewer-password">
+      New password (at least 12 characters)
+    </label>
+    <input
+      id="reset-viewer-password"
+      class="cui-field text-input"
+      type="password"
+      bind:value={resetPassword}
+      autocomplete="new-password"
+      minlength="12"
+      required
+    />
+
+    {#if resetError}
+      <p class="form-error" role="alert">{resetError}</p>
+    {/if}
+  </form>
+
+  {#snippet footer()}
+    <div class="form-actions">
+      <Button
+        size="sm"
+        variant="ghost"
+        disabled={resettingPassword}
+        onclick={closeResetViewerPassword}
+      >
+        Cancel
+      </Button>
+      <Button
+        size="sm"
+        loading={resettingPassword}
+        disabled={resettingPassword || resetPassword.length < 12}
+        onclick={() => void submitResetViewerPassword()}
+      >
+        Update password
       </Button>
     </div>
   {/snippet}
@@ -508,8 +885,16 @@
 <style>
   .security-tiles-grid {
     display: grid;
+    flex: 1;
+    min-height: 0;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--cui-space-sm);
+    gap: var(--cui-space-md);
+    align-items: stretch;
+  }
+
+  .security-tiles-grid.stacked {
+    grid-template-columns: 1fr;
+    flex: none;
   }
 
   .security-tile {
@@ -517,6 +902,9 @@
     flex-direction: column;
     justify-content: space-between;
     min-width: 0;
+    border: 1px solid var(--cui-line);
+    clip-path: var(--cui-chamfer-sm);
+    background: color-mix(in srgb, var(--cui-surface-2) 84%, transparent);
   }
 
   .tile-head {
@@ -524,27 +912,29 @@
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 0.45rem;
-    padding: 0.75rem 1rem;
-    border-bottom: 1px solid var(--cui-glass-border);
+    gap: var(--cui-space-xs);
+    padding: var(--cui-space-sm) var(--cui-space-md);
+    border-bottom: 1px solid var(--cui-line);
   }
 
   .head-lead {
     display: flex;
     align-items: center;
-    gap: 0.45rem;
+    gap: var(--cui-space-xs);
     min-width: 0;
   }
 
   .head-lead :global(svg) {
     color: var(--cui-primary);
-    font-size: 1.1rem;
+    font-size: var(--cui-text-lg);
     flex-shrink: 0;
   }
 
   .head-lead h3 {
     margin: 0;
-    font: 600 var(--cui-text-sm)/1.3 var(--cui-font-heading);
+    font: 700 var(--cui-text-sm)/1.25 var(--cui-font-heading);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
     color: var(--cui-text-primary);
   }
 
@@ -552,15 +942,50 @@
     flex: 1;
     display: flex;
     flex-direction: column;
-    gap: 0.45rem;
-    padding: 0.85rem 1rem;
+    gap: var(--cui-space-sm);
+    padding: 16px 18px;
+  }
+
+  .security-tiles-grid.stacked .tile-body {
+    padding: 14px 18px;
+  }
+
+  .mini-posture-list {
+    display: flex;
+    flex-direction: column;
+    margin-top: auto;
+    padding-top: var(--cui-space-xs);
+    border-top: 1px solid var(--cui-line);
+  }
+
+  .mini-posture-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--cui-space-sm);
+    padding: 7px 0;
+  }
+
+  .mini-posture-row + .mini-posture-row {
+    border-top: 1px dashed color-mix(in srgb, var(--cui-line) 72%, transparent);
+  }
+
+  .mini-posture-row small {
+    color: var(--cui-text-tertiary);
+    font: 600 var(--cui-text-xs)/1.2 var(--cui-font-body);
+  }
+
+  .mini-posture-row b {
+    color: var(--cui-text-primary);
+    font: 700 var(--cui-text-xs)/1.2 var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
   }
 
   .pill-row {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: var(--cui-space-xs);
   }
 
   .user-name {
@@ -572,8 +997,8 @@
 
   .hdr-pill {
     padding: 2px 7px;
-    border-radius: var(--cui-radius-sm, 6px);
-    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-sm);
+    border: 1px solid var(--cui-line);
     background: var(--cui-input-bg);
     color: var(--cui-primary);
     font-family: var(--cui-font-mono);
@@ -593,9 +1018,9 @@
     justify-content: space-between;
     flex-wrap: wrap;
     gap: var(--cui-space-xs);
-    padding: 0.65rem 1rem;
-    border-top: 1px solid var(--cui-glass-border);
-    background: color-mix(in srgb, var(--cui-surface-1) 65%, transparent);
+    padding: 11px 18px;
+    border-top: 1px solid var(--cui-line);
+    background: transparent;
   }
 
   .foot-right {
@@ -617,8 +1042,7 @@
   .modal-title {
     margin: 0;
     color: var(--cui-text-primary);
-    font: 800 0.76rem/1.2 var(--cui-font-mono);
-    letter-spacing: 0.1em;
+    font: 700 var(--cui-text-xl)/1.25 var(--cui-font-heading);
   }
 
   .modal-sub {
@@ -636,8 +1060,8 @@
 
   .fail-closed-box {
     padding: var(--cui-space-sm);
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid color-mix(in srgb, var(--cui-gold) 42%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-control);
+    border: 1px solid color-mix(in srgb, var(--cui-gold) 42%, var(--cui-line));
     background: color-mix(in srgb, var(--cui-gold) 10%, var(--cui-surface-2));
     font-size: var(--cui-text-xs);
     line-height: 1.45;
@@ -653,20 +1077,18 @@
   .cidr-box {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    padding: 0.6rem 0.75rem;
-    border-radius: var(--cui-radius-control, 8px);
+    gap: var(--cui-space-xxs);
+    padding: var(--cui-space-xs) var(--cui-space-sm);
+    border-radius: var(--cui-radius-control);
     background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
   }
 
   .telemetry-cell small,
   .cidr-box small,
   .field-label {
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
+    font: 600 var(--cui-text-xs)/1.2 var(--cui-font-body);
     font-weight: 800;
-    letter-spacing: 0.08em;
     color: var(--cui-text-tertiary);
   }
 
@@ -688,16 +1110,6 @@
     gap: 5px;
   }
 
-  .text-input {
-    min-height: var(--cui-touch-min);
-    padding: 0 0.75rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-input-bg);
-    color: var(--cui-text-primary);
-    font-size: var(--cui-text-sm);
-  }
-
   .form-error {
     margin: 0;
     color: var(--cui-danger);
@@ -707,6 +1119,39 @@
   .form-actions {
     display: flex;
     justify-content: flex-end;
+    gap: var(--cui-space-xs);
+  }
+
+  .viewer-accounts-tile {
+    grid-column: 1 / -1;
+  }
+
+  .viewer-empty {
+    margin: 0;
+    color: var(--cui-text-tertiary);
+    font-size: var(--cui-text-xs);
+  }
+
+  .viewer-list {
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid var(--cui-line);
+  }
+
+  .viewer-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--cui-space-xs);
+    padding: 8px 0;
+    border-bottom: 1px dashed color-mix(in srgb, var(--cui-line) 72%, transparent);
+  }
+
+  .viewer-identity,
+  .viewer-actions {
+    display: flex;
+    align-items: center;
     gap: var(--cui-space-xs);
   }
 

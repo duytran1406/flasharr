@@ -1,6 +1,6 @@
 //! `PluginDescriptor` definitions, `ProviderHealth` probes, and unified
 //! [`SubtitleAdapter`] extension wiring (`"subtitle_provider"`) for OpenSubtitles,
-//! Subdl, and zero-API-key Podnapisi.
+//! Subdl, zero-API-key Podnapisi, and self-hosted Bazarr.
 
 use std::{
     sync::Arc,
@@ -18,6 +18,7 @@ use flasharr_core::{
 };
 
 use super::{
+    bazarr::{self, BazarrClient},
     models::{SubtitleCandidate, SubtitlePayload, SubtitleQuery, EXTENSION_KEY},
     opensubtitles::{self, OpenSubtitlesClient},
     podnapisi::{self, PodnapisiClient},
@@ -27,7 +28,7 @@ use super::{
 /// Unified concrete subtitle provider handle stored in
 /// [`PluginInstance::extensions`] under [`EXTENSION_KEY`] (`"subtitle_provider"`).
 ///
-/// Centralizing all three built-in subtitle clients behind one concrete enum allows
+/// Centralizing all built-in subtitle clients behind one concrete enum allows
 /// `Arc::downcast::<SubtitleAdapter>` from `PluginInstance::extensions` and lets
 /// `flasharr_core::ports::subtitles::SubtitleProvider` be implemented in one block.
 #[derive(Clone)]
@@ -35,6 +36,7 @@ pub enum SubtitleAdapter {
     OpenSubtitles(OpenSubtitlesClient),
     Subdl(SubdlClient),
     Podnapisi(PodnapisiClient),
+    Bazarr(BazarrClient),
 }
 
 impl SubtitleAdapter {
@@ -43,12 +45,13 @@ impl SubtitleAdapter {
         PodnapisiClient::default_client().map(Self::Podnapisi)
     }
 
-    /// Stable provider identifier (`"opensubtitles"`, `"subdl"`, or `"podnapisi"`).
+    /// Stable provider identifier (`"opensubtitles"`, `"subdl"`, `"podnapisi"`, or `"bazarr"`).
     pub fn id(&self) -> &'static str {
         match self {
             Self::OpenSubtitles(client) => client.id(),
             Self::Subdl(client) => client.id(),
             Self::Podnapisi(client) => client.id(),
+            Self::Bazarr(client) => client.id(),
         }
     }
 
@@ -58,6 +61,7 @@ impl SubtitleAdapter {
             Self::OpenSubtitles(_) => "OpenSubtitles",
             Self::Subdl(_) => "Subdl",
             Self::Podnapisi(_) => "Podnapisi",
+            Self::Bazarr(_) => "Bazarr",
         }
     }
 
@@ -67,6 +71,7 @@ impl SubtitleAdapter {
             Self::OpenSubtitles(client) => client.search(query).await,
             Self::Subdl(client) => client.search(query).await,
             Self::Podnapisi(client) => client.search(query).await,
+            Self::Bazarr(client) => client.search(query).await,
         }
     }
 
@@ -76,6 +81,7 @@ impl SubtitleAdapter {
             Self::OpenSubtitles(client) => client.download(download_id).await,
             Self::Subdl(client) => client.download(download_id).await,
             Self::Podnapisi(client) => client.download(download_id).await,
+            Self::Bazarr(client) => client.download(download_id).await,
         }
     }
 
@@ -85,6 +91,7 @@ impl SubtitleAdapter {
             Self::OpenSubtitles(client) => client.health_probe().await,
             Self::Subdl(client) => client.health_probe().await,
             Self::Podnapisi(client) => client.health_probe().await,
+            Self::Bazarr(client) => client.health_probe().await,
         }
     }
 }
@@ -95,12 +102,13 @@ pub fn subtitle_adapter_from_instance(instance: &PluginInstance) -> Option<Arc<S
     Arc::clone(any_arc).downcast::<SubtitleAdapter>().ok()
 }
 
-/// Returns all built-in subtitle provider descriptors (`opensubtitles`, `subdl`, `podnapisi`).
+/// Returns all built-in subtitle provider descriptors (`opensubtitles`, `subdl`, `podnapisi`, `bazarr`).
 pub fn descriptors() -> Vec<PluginDescriptor> {
     vec![
         opensubtitles_descriptor(),
         subdl_descriptor(),
         podnapisi_descriptor(),
+        bazarr_descriptor(),
     ]
 }
 
@@ -192,6 +200,36 @@ pub fn podnapisi_descriptor() -> PluginDescriptor {
     }
 }
 
+/// Descriptor for self-hosted Bazarr REST API (`PLUGIN = "bazarr"`).
+pub fn bazarr_descriptor() -> PluginDescriptor {
+    PluginDescriptor {
+        plugin: bazarr::PLUGIN,
+        name: "Bazarr",
+        ports: Vec::new(),
+        fields: vec![
+            FieldSpec {
+                name: "url",
+                label: "Server URL",
+                kind: FieldKind::Url,
+                required: true,
+                secret: false,
+                help: Some(
+                    "Bazarr server URL (for example http://192.168.1.10:6767 or 192.168.1.10:6767).",
+                ),
+            },
+            FieldSpec {
+                name: "api_key",
+                label: "API key",
+                kind: FieldKind::Text,
+                required: true,
+                secret: true,
+                help: Some("Bazarr API key from Settings -> General -> Security."),
+            },
+        ],
+        factory: Arc::new(BazarrFactory),
+    }
+}
+
 struct OpenSubtitlesFactory;
 
 impl PluginFactory for OpenSubtitlesFactory {
@@ -224,6 +262,17 @@ impl PluginFactory for PodnapisiFactory {
         let url = config.text("url").unwrap_or("");
         let client = PodnapisiClient::new(url)?;
         Ok(build_subtitle_instance(SubtitleAdapter::Podnapisi(client)))
+    }
+}
+
+struct BazarrFactory;
+
+impl PluginFactory for BazarrFactory {
+    fn build(&self, config: &InstanceConfig) -> Result<PluginInstance, CoreError> {
+        let url = config.text("url").unwrap_or("");
+        let api_key = config.secret("api_key")?.clone();
+        let client = BazarrClient::new(url, api_key)?;
+        Ok(build_subtitle_instance(SubtitleAdapter::Bazarr(client)))
     }
 }
 
@@ -310,10 +359,10 @@ mod tests {
     }
 
     #[test]
-    fn descriptors_register_all_three_providers_and_attach_extension() {
+    fn descriptors_register_all_four_providers_and_attach_extension() {
         let list = descriptors();
         let ids: Vec<&str> = list.iter().map(|d| d.plugin).collect();
-        assert_eq!(ids, vec!["opensubtitles", "subdl", "podnapisi"]);
+        assert_eq!(ids, vec!["opensubtitles", "subdl", "podnapisi", "bazarr"]);
 
         for plugin in ["opensubtitles", "subdl"] {
             let desc = list.iter().find(|d| d.plugin == plugin).unwrap();
@@ -346,6 +395,30 @@ mod tests {
         let pod_instance = pod_desc.factory.build(&make_config(None, None)).unwrap();
         let pod_adapter = subtitle_adapter_from_instance(&pod_instance).unwrap();
         assert_eq!(pod_adapter.id(), "podnapisi");
+
+        // Bazarr requires both url and secret api_key, and accepts bare IP:port.
+        let bazarr_desc = list.iter().find(|d| d.plugin == "bazarr").unwrap();
+        assert!(bazarr_desc.field("url").unwrap().required);
+        assert!(bazarr_desc.field("api_key").unwrap().secret);
+        assert!(bazarr_desc.field("api_key").unwrap().required);
+        assert!(matches!(
+            bazarr_desc
+                .factory
+                .build(&make_config(None, Some("TEST_KEY"))),
+            Err(err) if err.class() == &ErrorClass::Invalid
+        ));
+        assert!(matches!(
+            bazarr_desc
+                .factory
+                .build(&make_config(Some("192.168.1.10:6767"), None)),
+            Err(err) if err.class() == &ErrorClass::Auth
+        ));
+        let bazarr_instance = bazarr_desc
+            .factory
+            .build(&make_config(Some("192.168.1.10:6767"), Some("TEST_KEY")))
+            .unwrap();
+        let bazarr_adapter = subtitle_adapter_from_instance(&bazarr_instance).unwrap();
+        assert_eq!(bazarr_adapter.id(), "bazarr");
     }
 
     #[tokio::test]
@@ -358,6 +431,22 @@ mod tests {
                 get(|headers: axum::http::HeaderMap| async move {
                     if headers.get("Api-Key").and_then(|v| v.to_str().ok()) == Some("GOOD_KEY") {
                         (StatusCode::OK, Json(json!({"data": {}})))
+                    } else {
+                        (
+                            StatusCode::UNAUTHORIZED,
+                            Json(json!({"message": "bad key LEAK_ME_NOT"})),
+                        )
+                    }
+                }),
+            )
+            .route(
+                "/api/system/status",
+                get(|headers: axum::http::HeaderMap| async move {
+                    if headers.get("x-api-key").and_then(|v| v.to_str().ok()) == Some("GOOD_KEY") {
+                        (
+                            StatusCode::OK,
+                            Json(json!({"data": {"bazarr_version": "1.5.1"}})),
+                        )
                     } else {
                         (
                             StatusCode::UNAUTHORIZED,
@@ -395,5 +484,20 @@ mod tests {
             .build(&make_config(Some(&base_url), None))
             .unwrap();
         assert!(pod_inst.health.check().await.healthy);
+
+        let bazarr_desc = bazarr_descriptor();
+        let bazarr_ok = bazarr_desc
+            .factory
+            .build(&make_config(Some(&base_url), Some("GOOD_KEY")))
+            .unwrap();
+        assert!(bazarr_ok.health.check().await.healthy);
+
+        let bazarr_bad = bazarr_desc
+            .factory
+            .build(&make_config(Some(&base_url), Some("LEAK_ME_NOT")))
+            .unwrap();
+        let bazarr_bad_status = bazarr_bad.health.check().await;
+        assert!(!bazarr_bad_status.healthy);
+        assert!(!bazarr_bad_status.message.contains("LEAK_ME_NOT"));
     }
 }

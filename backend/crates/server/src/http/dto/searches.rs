@@ -21,6 +21,10 @@ pub struct StartSearchRequest {
     pub media: MediaRefDto,
     /// What part of the media is wanted.
     pub target: TargetDto,
+    /// When true, bypass and evict any running or cached session for this target.
+    #[serde(default)]
+    #[ts(optional)]
+    pub force_refresh: Option<bool>,
 }
 
 /// The media a search is for, as the browser states it.
@@ -174,6 +178,16 @@ pub struct SearchSessionDto {
     /// Media and target, as the session will search them.
     pub media: MediaRefDto,
     pub target: TargetDto,
+    /// True when this response reused a finished session from the warm cache.
+    #[serde(default)]
+    pub cached: bool,
+    /// True when this response attached to an already-running session.
+    #[serde(default)]
+    pub resumed: bool,
+    /// Seconds elapsed since a cached session finished (`None` while running/fresh).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub cached_age_secs: Option<u32>,
 }
 
 /// Response of `GET /api/searches/{id}`: the session as it stands.

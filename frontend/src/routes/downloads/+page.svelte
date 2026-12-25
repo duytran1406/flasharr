@@ -5,6 +5,8 @@
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { pageHeader } from '$lib/stores/pageHeader.svelte';
+  import { ui } from '$lib/stores/ui.svelte';
+  import { authStore } from '$lib/stores/auth.svelte';
   import {
     downloadStore,
     type DownloadState,
@@ -19,7 +21,12 @@
   } from '$lib/stores/system';
   import { toasts } from '$lib/stores/toasts';
   import { copyToClipboard } from '$lib/utils/clipboard';
-  import { buildTitleBatchGroups } from '$lib/components/downloads/batchHierarchy';
+  import { loadMediaPosterIndex, type MediaPosterIndex } from '$lib/utils/mediaPosterLookup';
+  import {
+    buildTitleBatchGroups,
+    titleGroupsToDisplayRows,
+    type BatchSubItem,
+  } from '$lib/components/downloads/batchHierarchy';
   import {
     countSources,
     filterBatchGroups,
@@ -27,6 +34,7 @@
     isDebridTask,
     isTorrentTask,
     parseSourceFilter,
+    resolveBatchMediaInfoPath,
     sortDisplayRows,
     type BatchDeleteTarget,
     type BatchGroup,
@@ -61,8 +69,6 @@
     'ETA',
     'Date added',
   ]);
-  let isStatusDropdownOpen = $state(false);
-  let isSourceDropdownOpen = $state(false);
 
   // Row selection, multi-select checkboxes, and completion highlight
   let selectedRowId = $state<string | null>(null);
@@ -83,9 +89,11 @@
 
   // Context menus
   let contextMenuId = $state<string | null>(null);
+  let contextSubItem = $state<BatchSubItem | null>(null);
   let contextMenuPos = $state<ContextMenuPosition>({ x: 0, y: 0 });
   let batchContextMenu = $state<BatchGroup | null>(null);
   let batchContextMenuPos = $state<ContextMenuPosition>({ x: 0, y: 0 });
+  let posterIndex = $state<MediaPosterIndex | null>(null);
 
   // Long press (mobile context menus)
   let longPressTimer: ReturnType<typeof setTimeout> | null = null;
@@ -94,18 +102,16 @@
   let longPressFired = $state(false);
 
   let filterCounts = $derived(downloadStore.statusCounts);
-  let sourceCounts = $derived(countSources(downloadStore.downloadList, downloadStore.batchList));
+  let sourceCounts = $derived(countSources(downloadStore.allTaskList, []));
 
   let sortBy = $derived(downloadStore.pagination.sortBy as SortColumn);
   let sortDir = $derived(downloadStore.pagination.sortDir);
   let titleBatchGroups = $derived(buildTitleBatchGroups(downloadStore.allTaskList, sourceFilter));
   let filteredBatches = $derived(filterBatchGroups(titleBatchGroups, searchQuery, statusFilter));
   let mediaRecordCount = $derived(filteredBatches.length);
-  let allDisplayRows = $derived<DisplayRow[]>(
-    filteredBatches.map((group) => ({ id: group.batchId, kind: 'batch', group })),
-  );
+  let allDisplayRows = $derived<DisplayRow[]>(titleGroupsToDisplayRows(filteredBatches));
   let sortedDisplayRows = $derived(sortDisplayRows(allDisplayRows, sortBy, sortDir));
-  let pageSize = $derived(downloadStore.pagination.limit || 20);
+  let pageSize = $derived(downloadStore.pagination.limit || 9);
   let totalFilteredRows = $derived(sortedDisplayRows.length);
   let totalPages = $derived(Math.max(1, Math.ceil(totalFilteredRows / pageSize)));
   let effectivePage = $derived(Math.min(Math.max(1, downloadStore.pagination.page), totalPages));
@@ -178,6 +184,9 @@
     pageHeader.set({ kind: 'title', icon: 'download', title: 'Downloads' });
     ensureRealtimeStatusSync();
     downloadStore.initWebSocket();
+    void loadMediaPosterIndex().then((idx) => {
+      posterIndex = idx;
+    });
     const storedStatus = downloadStore.pagination.statusFilter;
     statusFilter = storedStatus || 'ALL';
     sourceFilter = parseSourceFilter($page.url.searchParams.get('source'));
@@ -218,7 +227,6 @@
 
   function applyStatusFilter(status: string) {
     statusFilter = status;
-    isStatusDropdownOpen = false;
     downloadStore.setStatusFilter(status === 'ALL' ? null : (status as DownloadState));
   }
 
@@ -230,7 +238,11 @@
       if (next === 'ALL') url.searchParams.delete('source');
       else url.searchParams.set('source', next);
       // eslint-disable-next-line svelte/no-navigation-without-resolve -- preserving query string on resolved /downloads route
-      goto(`${resolve('/downloads')}${url.search}`, { replaceState: true, noScroll: true });
+      goto(`${resolve('/downloads')}${url.search}`, {
+        replaceState: true,
+        noScroll: true,
+        keepFocus: true,
+      });
     }
     downloadStore.setSourceFilter(next === 'ALL' ? null : next);
   }
@@ -265,14 +277,16 @@
 
   function hideContextMenu() {
     contextMenuId = null;
+    contextSubItem = null;
     batchContextMenu = null;
   }
 
-  function showContextMenu(e: MouseEvent, id: string) {
+  function showContextMenu(e: MouseEvent, id: string, subItem?: BatchSubItem) {
     e.preventDefault();
     e.stopPropagation();
     batchContextMenu = null;
     contextMenuId = id;
+    contextSubItem = subItem ?? null;
     contextMenuPos = { x: e.clientX, y: e.clientY };
   }
 
@@ -280,8 +294,15 @@
     e.preventDefault();
     e.stopPropagation();
     contextMenuId = null;
+    contextSubItem = null;
     batchContextMenu = group;
     batchContextMenuPos = { x: e.clientX, y: e.clientY };
+  }
+
+  async function copyFilePath(filePath: string) {
+    const ok = await copyToClipboard(filePath);
+    if (ok) toasts.success('File path copied');
+    else toasts.error('Failed to copy file path');
   }
 
   function toggleTaskSelect(ids: string[]) {
@@ -398,22 +419,30 @@
     window.location.href = task.info_path;
   }
 
-  async function pauseAll() {
-    const result = await downloadStore.pauseAll();
-    if (!result.success) toasts.error(`Failed to pause all: ${result.error}`);
+  function openBatchMediaInfo(group: BatchGroup) {
+    hideContextMenu();
+    const target = resolveBatchMediaInfoPath(group);
+    if (!target) {
+      toasts.error('No media info available for this batch');
+      return;
+    }
+    if (target.kind === 'collection') {
+      void goto(resolve('/collection/[id]', { id: target.id }));
+    } else if (target.kind === 'tv') {
+      void goto(resolve('/tv/[id]', { id: target.id }));
+    } else {
+      void goto(resolve('/movie/[id]', { id: target.id }));
+    }
   }
 
-  async function resumeAll() {
-    const result = await downloadStore.resumeAll();
-    if (!result.success) toasts.error(`Failed to resume all: ${result.error}`);
-  }
+  const pauseAll = () => downloadStore.pauseAll();
+  const resumeAll = () => downloadStore.resumeAll();
 
   async function confirmDelete() {
     if (!deleteConfirmTask) return;
     const id = deleteConfirmTask.id;
     deleteConfirmTask = null;
-    const result = await downloadStore.deleteDownload(id);
-    if (!result.success) toasts.error(`Failed to delete: ${result.error}`);
+    await downloadStore.deleteDownload(id);
   }
 
   async function confirmBatchDelete() {
@@ -501,7 +530,11 @@
 
   // Keyboard shortcuts on visible download rows on the current page
   function handleKeyboard(e: KeyboardEvent) {
+    // Never intercept browser/system chords (Ctrl+R etc.) or events already handled.
+    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+    if (!(e.target instanceof HTMLElement) || !e.target.closest('.data-table')) return;
     if (isEditableTarget(e.target) || document.querySelector('dialog[open], .modal-panel')) return;
+    const table = e.target.closest('.data-table')!;
     const list = pagedDisplayRows.flatMap((row) =>
       row.kind === 'download'
         ? [row.download]
@@ -512,15 +545,19 @@
     if (!list.length) return;
     const index = selectedRowId ? list.findIndex((task) => task.id === selectedRowId) : -1;
 
+    function selectRow(id: string) {
+      selectedRowId = id;
+      table.querySelector<HTMLElement>(`[data-download-id="${CSS.escape(id)}"]`)?.focus();
+    }
     switch (e.key) {
       case 'ArrowDown':
         e.preventDefault();
-        if (index < list.length - 1) selectedRowId = list[index + 1].id;
-        else if (index === -1) selectedRowId = list[0].id;
+        if (index < list.length - 1) selectRow(list[index + 1].id);
+        else if (index === -1) selectRow(list[0].id);
         break;
       case 'ArrowUp':
         e.preventDefault();
-        if (index > 0) selectedRowId = list[index - 1].id;
+        if (index > 0) selectRow(list[index - 1].id);
         break;
       case ' ': {
         e.preventDefault();
@@ -550,7 +587,7 @@
         if (failed.length) {
           const current = selectedRowId ? failed.findIndex((t) => t.id === selectedRowId) : -1;
           const next = (current + 1) % failed.length;
-          selectedRowId = failed[next].id;
+          selectRow(failed[next].id);
           toasts.info(`Error ${next + 1} of ${failed.length}`);
         }
         break;
@@ -623,8 +660,11 @@
     aria-live="polite"
     aria-label={`${mediaRecordCount} top-level media records`}>{mediaRecordCount} media</span
   >
-  <div class="section-box bento-card">
+
+  <div class="section-box">
     <DownloadsToolbar
+      loading={downloadStore.loading}
+      readOnly={authStore.isViewer}
       connectionText={$realtimeConnectionIndicator.text}
       connected={$isRealtimeConnected}
       onReconnect={() => {
@@ -634,6 +674,7 @@
       onResumeAll={resumeAll}
       onPauseAll={pauseAll}
       onRefresh={() => downloadStore.fetchAll()}
+      onAddDownload={() => ui.openAddDownload()}
       selectedCount={selectedTaskIds.size}
       onBulkResume={() => runSelectedBulk('resume')}
       onBulkPause={() => runSelectedBulk('pause')}
@@ -644,86 +685,93 @@
       onToggleColumn={toggleColumn}
       bind:searchQuery
     />
-    <div class="downloads-content">
-      <DownloadsTable
-        displayRows={pagedDisplayRows}
-        {visibleColumns}
-        {expandedBatches}
-        {selectedRowId}
-        {selectedTaskIds}
-        {justCompletedIds}
-        {statusFilter}
-        {sourceFilter}
-        {searchQuery}
-        {filterCounts}
-        {sourceCounts}
-        {isStatusDropdownOpen}
-        {isSourceDropdownOpen}
-        loading={downloadStore.loading}
-        error={downloadStore.error}
-        currentPage={effectivePage}
-        {totalPages}
-        totalItems={totalFilteredRows}
-        {pageSize}
-        {sortBy}
-        {sortDir}
-        onSort={toggleSort}
-        onSourceFilter={applySourceFilter}
-        onSourceDropdownToggle={(open) => (isSourceDropdownOpen = open)}
-        onStatusFilter={applyStatusFilter}
-        onStatusDropdownToggle={(open) => (isStatusDropdownOpen = open)}
-        onRowSelect={(id) => (selectedRowId = id)}
-        onClearStatus={() => applyStatusFilter('ALL')}
-        onClearSearch={() => (searchQuery = '')}
-        onPage={setPage}
-        onPageSizeChange={setPageSize}
-        onToggleBatch={toggleBatch}
-        onToggleTaskSelect={toggleTaskSelect}
-        onShowTaskDetails={(task) => (detailsTask = task)}
-        onBatchContextMenu={showBatchContextMenu}
-        onDownloadContextMenu={showContextMenu}
-      />
-      <DownloadsMobileView
-        displayRows={pagedDisplayRows}
-        {expandedMobileCardId}
-        {expandedMobileBatches}
-        {statusFilter}
-        {searchQuery}
-        {filterCounts}
-        {longPressFired}
-        currentPage={effectivePage}
-        {totalPages}
-        totalItems={totalFilteredRows}
-        {pageSize}
-        onStatusFilter={applyStatusFilter}
-        onToggleMobileCard={toggleMobileCard}
-        onToggleMobileBatch={toggleMobileBatch}
-        onStartCardLongPress={(e, id) => startLongPress(e, (me) => showContextMenu(me, id))}
-        onStartBatchLongPress={(e, group) =>
-          startLongPress(e, (me) => showBatchContextMenu(me, group))}
-        onMoveLongPress={moveLongPress}
-        onCancelLongPress={cancelLongPress}
-        onAction={handleAction}
-        onOpenInfo={openMediaInfo}
-        onShowTaskDetails={(task) => (detailsTask = task)}
-        onShowDeleteConfirm={(task) => (deleteConfirmTask = task)}
-        onCopySafeSource={copySafeSource}
-        onPage={setPage}
-        onPageSizeChange={setPageSize}
-        onResumeAll={resumeAll}
-        onPauseAll={pauseAll}
-        onRefresh={() => downloadStore.fetchAll()}
-        onLongPressFiredReset={resetLongPressFired}
-      />
-      {#if downloadStore.error}
-        <div class="downloads-error" role="alert">{downloadStore.error}</div>
-      {/if}
-    </div>
+
+    {#if downloadStore.error}
+      <div class="downloads-error" role="alert">
+        <span>Couldn’t refresh downloads. {downloadStore.error}</span>
+        <button class="cui-button" onclick={() => downloadStore.fetchAll()}>Retry</button>
+      </div>
+    {/if}
+    <DownloadsTable
+      displayRows={pagedDisplayRows}
+      {posterIndex}
+      {visibleColumns}
+      {expandedBatches}
+      {selectedRowId}
+      {selectedTaskIds}
+      {justCompletedIds}
+      {statusFilter}
+      {sourceFilter}
+      {searchQuery}
+      {filterCounts}
+      {sourceCounts}
+      loading={downloadStore.loading}
+      error={downloadStore.error}
+      currentPage={effectivePage}
+      {totalPages}
+      totalItems={totalFilteredRows}
+      {pageSize}
+      {sortBy}
+      {sortDir}
+      onSort={toggleSort}
+      onSourceFilter={applySourceFilter}
+      onStatusFilter={applyStatusFilter}
+      onRowSelect={(id) => (selectedRowId = id)}
+      onClearStatus={() => applyStatusFilter('ALL')}
+      onClearSearch={() => (searchQuery = '')}
+      onPage={setPage}
+      onPageSizeChange={setPageSize}
+      onToggleBatch={toggleBatch}
+      onToggleTaskSelect={toggleTaskSelect}
+      onShowTaskDetails={(task) => (detailsTask = task)}
+      onRetryFileImport={(id, name) => {
+        void downloadStore.retryFileImport(id, name);
+      }}
+      onBatchContextMenu={showBatchContextMenu}
+      onDownloadContextMenu={showContextMenu}
+    />
+    <DownloadsMobileView
+      displayRows={pagedDisplayRows}
+      {expandedMobileCardId}
+      {expandedMobileBatches}
+      {statusFilter}
+      {searchQuery}
+      {filterCounts}
+      {longPressFired}
+      currentPage={effectivePage}
+      {totalPages}
+      totalItems={totalFilteredRows}
+      {pageSize}
+      onStatusFilter={applyStatusFilter}
+      onToggleMobileCard={toggleMobileCard}
+      onToggleMobileBatch={toggleMobileBatch}
+      onStartCardLongPress={(e, id) => startLongPress(e, (me) => showContextMenu(me, id))}
+      onStartBatchLongPress={(e, group) =>
+        startLongPress(e, (me) => showBatchContextMenu(me, group))}
+      onMoveLongPress={moveLongPress}
+      onCancelLongPress={cancelLongPress}
+      onAction={handleAction}
+      onOpenInfo={openMediaInfo}
+      onShowTaskDetails={(task) => (detailsTask = task)}
+      onRetryFileImport={(id, name) => {
+        void downloadStore.retryFileImport(id, name);
+      }}
+      onShowDeleteConfirm={(task) => (deleteConfirmTask = task)}
+      onCopySafeSource={copySafeSource}
+      onPage={setPage}
+      onPageSizeChange={setPageSize}
+      onResumeAll={resumeAll}
+      onPauseAll={pauseAll}
+      onRefresh={() => downloadStore.fetchAll()}
+      onLongPressFiredReset={resetLongPressFired}
+    />
   </div>
 </div>
 
 <DownloadsContextMenus
   {contextMenuId}
+  readOnly={authStore.isViewer}
+  {contextSubItem}
   {contextMenuPos}
   {batchContextMenu}
   {batchContextMenuPos}
@@ -732,6 +780,14 @@
   onOpenInfo={openMediaInfo}
   onShowTaskDetails={(task) => {
     detailsTask = task;
+    hideContextMenu();
+  }}
+  onRetryFileImport={(id, name) => {
+    void downloadStore.retryFileImport(id, name);
+    hideContextMenu();
+  }}
+  onCopyFilePath={(filePath) => {
+    void copyFilePath(filePath);
     hideContextMenu();
   }}
   onCopySafeSource={(task) => {
@@ -747,6 +803,7 @@
     detailsBatch = batch;
     hideContextMenu();
   }}
+  onOpenBatchInfo={openBatchMediaInfo}
   onHide={hideContextMenu}
 />
 
@@ -763,16 +820,51 @@
   onConfirmBatchDelete={confirmBatchDelete}
   onBatchAction={handleBatchAction}
   onCopySafeSource={copySafeSource}
+  onOpenInfo={openMediaInfo}
+  onOpenBatchInfo={openBatchMediaInfo}
 />
 
 <style>
   .downloads-container {
-    padding: var(--cui-space-md) clamp(var(--cui-space-sm), 2vw, var(--cui-space-xl));
-    height: 100%;
+    padding: var(--cui-space-md) var(--cui-screen-margin) var(--cui-space-xl);
+    min-height: 0;
+    height: auto;
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
+    overflow: visible;
+  }
+  .section-box {
+    --section-edge: color-mix(in srgb, var(--cui-line-strong) 78%, var(--cui-primary) 16%);
+    flex: none;
+    height: auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
     overflow: hidden;
+    background:
+      linear-gradient(135deg, var(--section-edge) 0 9.8px, transparent 10.1px),
+      linear-gradient(315deg, var(--section-edge) 0 9.8px, transparent 10.1px),
+      linear-gradient(
+          90deg,
+          transparent,
+          color-mix(in srgb, var(--cui-primary) 42%, transparent) 24% 76%,
+          transparent
+        )
+        top center / 92% 1px no-repeat,
+      linear-gradient(
+        180deg,
+        color-mix(in srgb, var(--cui-surface-3) 82%, var(--cui-info) 4%) 0%,
+        color-mix(in srgb, var(--cui-surface-2) 86%, transparent) 100%
+      );
+    background-origin: border-box;
+    backdrop-filter: blur(18px);
+    border: 1px solid color-mix(in srgb, var(--cui-line-strong) 78%, var(--cui-primary) 12%);
+    border-radius: 0;
+    clip-path: var(--cui-chamfer-lg);
+    box-shadow:
+      0 18px 42px var(--cui-shadow-color-strong),
+      inset 0 1px 0 color-mix(in srgb, var(--cui-text-primary) 8%, transparent);
   }
   .sr-only {
     position: absolute;
@@ -786,51 +878,27 @@
     border: 0;
   }
   .downloads-error {
-    margin-top: 0.75rem;
-    padding: 0.85rem 1rem;
-    border: 1px solid color-mix(in srgb, var(--cui-danger) 40%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-md);
-    background: color-mix(in srgb, var(--cui-danger) 8%, transparent);
-    color: var(--cui-danger);
-    font-size: 0.8rem;
-  }
-  .section-box {
-    padding: 0;
     display: flex;
-    flex-direction: column;
-    flex: 1;
-    min-height: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--cui-space-sm);
+    overflow-wrap: anywhere;
+    margin: var(--cui-space-sm) var(--cui-space-lg) 0;
+    padding: var(--cui-space-sm) var(--cui-space-md);
+    border: 1px solid var(--cui-tone-danger-border);
+    border-radius: var(--cui-radius-tag);
+    background: var(--cui-tone-danger-bg);
+    color: var(--cui-tone-danger-fg);
+    font-size: var(--cui-text-sm);
   }
-  .downloads-content {
-    flex: 1;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-  }
-  @media (max-width: 768px) {
+  @media (max-width: 767px), (pointer: coarse) and (max-height: 500px) {
     .downloads-container {
-      padding: 0.75rem 0.75rem max(1rem, env(safe-area-inset-bottom, 0px));
+      padding: var(--cui-space-sm);
+    }
+    .downloads-container,
+    .section-box {
       height: auto;
       overflow: visible;
-    }
-    .downloads-content {
-      display: flex;
-      flex-direction: column;
-      overflow: visible;
-    }
-    .section-box {
-      display: flex;
-      overflow: visible;
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .downloads-container :global(*),
-    .downloads-container :global(*:before),
-    .downloads-container :global(*:after) {
-      animation: none !important;
-      transition: none !important;
-      scroll-behavior: auto !important;
     }
   }
 </style>

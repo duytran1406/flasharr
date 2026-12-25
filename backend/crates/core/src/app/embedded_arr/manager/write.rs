@@ -91,6 +91,9 @@ impl EmbeddedLibraryManager {
             options.monitored.unwrap_or(true),
         );
         let saved = self.store.save_movie(&movie, now_ms).await?;
+        if saved.collection_id.is_some() {
+            self.collection_updated();
+        }
         let search_now = options.search_on_add.unwrap_or(false);
         self.sync_movie_wanted(&saved, search_now, now_ms).await?;
 
@@ -228,6 +231,9 @@ impl EmbeddedLibraryManager {
             }
         }
         let saved = self.store.save_movie(&movie, now_ms).await?;
+        if saved.collection_id.is_some() {
+            self.collection_updated();
+        }
         self.sync_movie_wanted(&saved, false, now_ms).await?;
         let maps = LookupMaps::load(self.store.as_ref(), self.kind).await?;
         Ok(movie_to_item(&saved, &maps))
@@ -559,6 +565,9 @@ impl EmbeddedLibraryManager {
         let Some(col_ref) = details.and_then(|d| d.belongs_to_collection.as_ref()) else {
             return Ok(None);
         };
+        if col_ref.id == 0 {
+            return Ok(None);
+        }
         let title = col_ref
             .name
             .clone()
@@ -582,6 +591,16 @@ impl EmbeddedLibraryManager {
                 now_ms,
             )
             .await?;
+        if let Some(provider) = self.metadata.as_ref() {
+            super::super::collections::attach_discovered_members(
+                self.store.as_ref(),
+                std::slice::from_ref(provider),
+                col.id,
+                col_ref.id,
+                now_ms,
+            )
+            .await?;
+        }
         Ok(Some(col.id))
     }
 

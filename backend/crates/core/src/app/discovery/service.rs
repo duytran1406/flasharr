@@ -13,8 +13,9 @@ use crate::{
         CoreError,
     },
     ports::{
-        AcquisitionFilter, AcquisitionRepo, DiscoverQuery, LibraryManager, MediaDetails,
-        MediaSummary, MetadataProvider, Page, PageRequest, SeasonDetails,
+        AcquisitionFilter, AcquisitionRepo, CharacterArtwork, CreditEntry, DiscoverQuery,
+        LibraryManager, MediaDetails, MediaSummary, MetadataProvider, Page, PageRequest,
+        SeasonDetails,
     },
 };
 
@@ -242,6 +243,93 @@ impl DiscoveryService {
         }
         Err(last_error
             .unwrap_or_else(|| CoreError::unavailable("No metadata provider is configured.")))
+    }
+
+    /// Casting credits for one movie from the first provider that answers.
+    pub async fn movie_credits(
+        &self,
+        media: &MediaRef,
+    ) -> Result<crate::ports::MediaCredits, CoreError> {
+        let mut last_error = None;
+        for provider in &self.metadata_providers() {
+            match provider.movie_credits(media).await {
+                Ok(credits) => return Ok(credits),
+                Err(e) => record_provider_error(&mut last_error, e),
+            }
+        }
+        Err(last_error
+            .unwrap_or_else(|| CoreError::unavailable("No metadata provider is configured.")))
+    }
+
+    /// Aggregate casting credits for one season from the first provider that answers.
+    pub async fn season_credits(
+        &self,
+        media: &MediaRef,
+        season: u32,
+    ) -> Result<crate::ports::MediaCredits, CoreError> {
+        let mut last_error = None;
+        for provider in &self.metadata_providers() {
+            match provider.season_aggregate_credits(media, season).await {
+                Ok(mut credits) => {
+                    self.enrich_character_artwork(media, &mut credits).await;
+                    return Ok(credits);
+                }
+                Err(e) => record_provider_error(&mut last_error, e),
+            }
+        }
+        Err(last_error
+            .unwrap_or_else(|| CoreError::unavailable("No metadata provider is configured.")))
+    }
+
+    /// Episode casting credits, best-effort enriched with the season aggregate roster.
+    pub async fn episode_credits(
+        &self,
+        media: &MediaRef,
+        season: u32,
+        episode: u32,
+    ) -> Result<crate::ports::MediaCredits, CoreError> {
+        let mut last_error = None;
+        for provider in &self.metadata_providers() {
+            match provider.episode_credits(media, season, episode).await {
+                Ok(mut credits) => {
+                    if let Ok(agg) = provider.season_aggregate_credits(media, season).await {
+                        credits.season_aggregate_cast = agg.season_aggregate_cast;
+                    }
+                    self.enrich_character_artwork(media, &mut credits).await;
+                    return Ok(credits);
+                }
+                Err(e) => record_provider_error(&mut last_error, e),
+            }
+        }
+        Err(last_error
+            .unwrap_or_else(|| CoreError::unavailable("No metadata provider is configured.")))
+    }
+
+    async fn enrich_character_artwork(
+        &self,
+        media: &MediaRef,
+        credits: &mut crate::ports::MediaCredits,
+    ) {
+        if media.kind != MediaKind::Series {
+            return;
+        }
+        let mut artwork = Vec::new();
+        for provider in &self.metadata_providers() {
+            match provider.character_artwork(media).await {
+                Ok(items) if !items.is_empty() => {
+                    artwork = items;
+                    break;
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::debug!(%error, "character artwork lookup failed (best-effort)");
+                }
+            }
+        }
+        if artwork.is_empty() {
+            return;
+        }
+        apply_character_artwork(credits, &artwork);
     }
 
     /// Resolves a `/tv/:id` route param that may be either a TMDB id or a
@@ -726,6 +814,94 @@ impl DiscoveryService {
     }
 }
 
+fn apply_character_artwork(credits: &mut crate::ports::MediaCredits, artwork: &[CharacterArtwork]) {
+    let mut by_char: HashMap<String, &CharacterArtwork> = HashMap::new();
+    let mut by_person: HashMap<String, &CharacterArtwork> = HashMap::new();
+
+    for item in artwork {
+        let ckey = normalize_cast_key(&item.character_name);
+        if !ckey.is_empty() {
+            by_char.entry(ckey).or_insert(item);
+        }
+        if let Some(person) = item.person_name.as_deref() {
+            let pkey = normalize_cast_key(person);
+            if !pkey.is_empty() {
+                by_person.entry(pkey).or_insert(item);
+            }
+        }
+    }
+
+    let apply_entry = |entry: &mut CreditEntry| {
+        if entry.character_image.is_some() && entry.profile_path.is_some() {
+            return;
+        }
+        let mut matched: Option<&CharacterArtwork> = None;
+        if let Some(ch) = entry.character.as_deref() {
+            let key = normalize_cast_key(ch);
+            if let Some(hit) = by_char.get(&key) {
+                matched = Some(*hit);
+            } else {
+                for part in ch.split('/') {
+                    let pkey = normalize_cast_key(part);
+                    if let Some(hit) = by_char.get(&pkey) {
+                        matched = Some(*hit);
+                        break;
+                    }
+                }
+            }
+        }
+        if matched.is_none() {
+            for role in &entry.roles {
+                let key = normalize_cast_key(&role.character);
+                if let Some(hit) = by_char.get(&key) {
+                    matched = Some(*hit);
+                    break;
+                }
+            }
+        }
+        if matched.is_none() {
+            let pkey = normalize_cast_key(&entry.name);
+            if let Some(hit) = by_person.get(&pkey) {
+                matched = Some(*hit);
+            }
+        }
+        if let Some(hit) = matched {
+            if entry.character_image.is_none() {
+                entry.character_image = hit.character_image.clone();
+            }
+            if entry.profile_path.is_none() {
+                entry.profile_path = hit.person_image.clone();
+            }
+        }
+    };
+
+    for entry in &mut credits.cast {
+        apply_entry(entry);
+    }
+    for entry in &mut credits.guest_stars {
+        apply_entry(entry);
+    }
+    for entry in &mut credits.season_aggregate_cast {
+        apply_entry(entry);
+    }
+}
+
+fn normalize_cast_key(raw: &str) -> String {
+    let mut s = raw.trim().to_lowercase();
+    while let Some(idx) = s.rfind('(') {
+        if s.ends_with(')') {
+            let inside = &s[idx + 1..s.len() - 1];
+            if inside.contains("voice") || inside.contains("uncredited") {
+                s.truncate(idx);
+                s = s.trim_end().to_owned();
+                continue;
+            }
+        }
+        break;
+    }
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 fn record_provider_error(slot: &mut Option<CoreError>, next: CoreError) {
     let keep_existing = slot.as_ref().is_some_and(|prev| {
         prev.class() != &crate::domain::ErrorClass::Unavailable
@@ -782,4 +958,62 @@ fn normalize(title: &str) -> String {
         .collect::<Vec<_>>()
         .join(" ")
         .to_lowercase()
+}
+
+#[cfg(test)]
+mod artwork_tests {
+    use super::*;
+    use crate::ports::MediaCredits;
+
+    #[test]
+    fn applies_tvdb_character_artwork_matching_voice_suffix() {
+        let mut credits = MediaCredits {
+            media: MediaRef {
+                kind: MediaKind::Series,
+                ids: ExternalIds {
+                    tmdb: Some(12225),
+                    tvdb: Some(78804),
+                    imdb: None,
+                },
+                title: "Peppa Pig".to_owned(),
+                year: Some(2004),
+            },
+            season_number: Some(3),
+            episode_number: Some(1),
+            source: "TMDB".to_owned(),
+            cast: vec![CreditEntry {
+                person_id: 1,
+                name: "Richard Ridings".to_owned(),
+                character: Some("Daddy Pig (voice)".to_owned()),
+                roles: Vec::new(),
+                order: Some(0),
+                episode_count: None,
+                known_for_department: Some("Acting".to_owned()),
+                credit_group: "cast".to_owned(),
+                source: "TMDB".to_owned(),
+                profile_path: None,
+                character_image: None,
+                gender: Some(2),
+            }],
+            guest_stars: Vec::new(),
+            season_aggregate_cast: Vec::new(),
+        };
+
+        let artwork = vec![CharacterArtwork {
+            character_name: "Daddy Pig".to_owned(),
+            person_name: Some("Richard Ridings".to_owned()),
+            character_image: Some("https://artworks.thetvdb.com/char/daddy.jpg".to_owned()),
+            person_image: Some("https://artworks.thetvdb.com/actor/richard.jpg".to_owned()),
+        }];
+
+        apply_character_artwork(&mut credits, &artwork);
+        assert_eq!(
+            credits.cast[0].character_image.as_deref(),
+            Some("https://artworks.thetvdb.com/char/daddy.jpg")
+        );
+        assert_eq!(
+            credits.cast[0].profile_path.as_deref(),
+            Some("https://artworks.thetvdb.com/actor/richard.jpg")
+        );
+    }
 }

@@ -12,17 +12,10 @@
       "svelte": "./src/index.ts",
       "default": "./src/index.ts"
     },
-    "./animations": {
-      "types": "./src/animations/index.ts",
-      "default": "./src/animations/index.ts"
-    },
     "./styles/*": {
       "style": "./styles/*",
       "default": "./styles/*"
     }
-  },
-  "dependencies": {
-    "animejs": "^4.0.0"
   },
   "peerDependencies": {
     "svelte": "^5.0.0"

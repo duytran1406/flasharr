@@ -7,25 +7,19 @@
 web
 
 ## Users
-A single self-hoster — one person (or a household) running their own home media server. They
-keep a Fshare.vn VIP account (and optionally a TorBox debrid account), watch through Jellyfin,
-Emby, or a direct media player, and want automated movie, series, and anime management
-without maintaining a sprawling stack of separate Sonarr, Radarr, Prowlarr, Bazarr, Unpackerr,
-and qBittorrent containers. They are technically comfortable (they read API keys, paths, and
-CIDRs) and want setup, migration from legacy \*arr installs, and daily queue monitoring to be
-legible at a glance from a desktop browser or a phone in the evening.
+A self-hoster or household running a home media server. They may use Fshare.vn VIP or
+TorBox and watch through Jellyfin, Emby or a direct media player. They want to manage
+movies, series and anime without maintaining separate Sonarr, Radarr, Prowlarr, Bazarr,
+Unpackerr and qBittorrent containers. They're comfortable with API keys, paths and CIDRs.
+They need to set up or migrate a library on desktop and check a queue from a phone in
+the evening.
 
 ## Product Purpose
-Flasharr v3.0.0 is a self-contained media acquisition engine, multi-segment HTTP & native BitTorrent
-downloader, and embedded \*arr library suite in a single container. It discovers movies and
-series, searches Fshare's 6,178-folder FTS5 catalog alongside direct Torznab/RSS feeds,
-Stremio addons, and 5 built-in public trackers (`Nyaa`, `SubsPlease`, `YTS`, `EZTV`, `1337x`),
-downloads the best edition at line speed (`Fshare VIP → TorBox → Direct HTTP → Native
-BitTorrent`), unpacks archives, verifies container stream headers without `ffprobe`, places
-files into `/movies` and `/tv`, fetches Vietnamese and English subtitles, and notifies
-Jellyfin or Emby. Success means: a monitored title or manual grab downloads at full speed,
-passes stream verification, lands cleanly in the library with `vi`/`en` subtitles, and shows
-its entire lifecycle in one unified queue with zero external \*arr containers.
+Flasharr v3.0.0 combines media discovery, HTTP and BitTorrent downloads, and an embedded
+\*arr library suite in one container. Search the Fshare catalog, configured indexers and
+public trackers, then choose a release or explicitly opt into automatic grabs. Follow a
+transfer through verification and import, check subtitle availability and see what needs
+attention without switching tools.
 
 ## Positioning
 One container, one queue, one library truth. Traditional setups split discovery, indexing,
@@ -39,16 +33,16 @@ judge (`Vietnamese VIP Preferred` with `VietDub`/`VietSub`/DV/HDR scoring), and 
 - Runs as a single Docker container on a home server or NAS (`:8484`), optionally fronted by
   a trusted reverse proxy with Authelia / Authentik SSO (`FLASHARR_AUTH_MODE`: `builtin`,
   `trusted_proxy`, or `hybrid` with CIDR-verified `Remote-User` headers).
-- Existing Sonarr v3 / Radarr v3 users can migrate their libraries in one click
+- Existing Sonarr v3 / Radarr v3 users can preview and migrate their libraries
   (`/api/library/migrate/arr`) or adopt existing `/movies` and `/tv` folders directly from
   disk (`/api/library/scan`).
 - Provider credentials (Fshare VIP, TorBox, TMDB, TVDB, OpenSubtitles, Subdl, Torznab,
   Prowlarr, Jellyfin, Emby) are configured in Settings and stored encrypted with AES-256-GCM;
-  the API never returns secret values, only `"set"` / `"not set"`. Zero-key sources (5 public
-  trackers and Podnapisi subtitles) work out of the box.
+  show whether a credential is set without revealing it. Distinguish this from a newly
+  issued Flasharr API key, shown once for copying.
 - Media lives on disk behind a download root plus movie and series library roots (on a shared
   mount so native BitTorrent placement uses instant, seed-safe hardlinks).
-- The browser is dark-room viewing (evening / home theatre) — the UI is dark-only.
+- Design for dark rooms and evening use. The UI is dark-only.
 
 ## Capabilities and Constraints
 - Slices are compiled in and reported by `GET /api/capabilities` (`auth`, `settings`,
@@ -60,32 +54,33 @@ judge (`Vietnamese VIP Preferred` with `VietDub`/`VietSub`/DV/HDR scoring), and 
 - Indexers, resolvers, subtitle providers, metadata providers, and Jellyfin/Emby notifiers
   read through the plugin registry **live**, so an integration configured after boot takes
   effect immediately with no container restart.
-- Queue and library state are server-owned: every `Acquisition` state transition is persisted
-  before its side effect starts, and 5 background `TaskSupervisor` loops drive automated
-  delay gates, RSS + Fshare delta grabs, wanted searches, failover, and metadata refresh.
-- Lists are server-side sorted/filtered and paginated (`{items, next_cursor}` or `{items, total}`).
+- The server owns queue and library state. Background grabs (including RSS, wanted
+  searches and failover) require `LibrarySettings.auto_grab_enabled`. Monitoring a
+  title alone does not enable automatic downloads.
+- Distinguish a filtered view or a page of results from the total library or queue.
 - Every `/api/*` route requires authentication (session cookie, header API key, or
   CIDR-verified M10 proxy header) except the 5 explicit public bootstrap/health routes.
 
 ## Brand Commitments
-- Name: **Flasharr**. Voice: direct, technical, calm; states the fact and the next action.
-- Visual identity is pinned by the existing build and is binding: cyber sci-fi / "Cyber-Dark
-  Elite" — near-black surfaces, cyan `#00f3ff` primary, mint `#00ffa3` success, violet
-  `#7000ff` accent, gold `#ffb700` premium, layered glass panels, halftone polka-dot
-  texture, sharp corners on structural chrome, Outfit headings / Inter body / JetBrains
-  Mono for labels and numerals.
-- Dark-only. No light theme, no theme toggle.
-- The user explicitly chose to keep this world on 2026-11-24 rather than adopt a new palette.
+- Name: **Flasharr**. Voice: direct, technical, calm. State the fact and the next action.
+- **Flasharr Obsidian** is the dark-only v3 design language across desktop and mobile.
+  Its four dark surfaces, cyan-on-steel actions, glass edges and Neotriad wordmark
+  come from `core-ui` on `origin/main` (`b535d0c`). Let artwork lead browsing and
+  title pages. Keep fields opaque and operational rows aligned for comparison.
+- **Lucian UX/UI** sets the interaction standard. A press responds immediately, a marker
+  follows selection, and confirmation waits for the result. Preserve keyboard and touch
+  access and the same state information with motion reduced. Use Flasharr colors and type,
+  not a second theme. See the [visual contract](DESIGN.md) and [interaction guide](docs/DESIGN_LANGUAGE.md).
 
 ## Evidence on Hand
-- 18 real product screens in `frontend/src/routes/`: dashboard (`/`), discover (`/discover`),
-  library (`/library`, `/library/series/[id]`), calendar (`/calendar`), downloads
-  (`/downloads`), interactive search (`/search`), media details with probed stream badges and
-  `vi`/`en` subtitle controls (`/movie/[id]`, `/tv/[id]`, `/collection/[id]`), embedded \*arr
-  operations (`/arr/queue`, `/arr/wanted`, `/arr/history`, `/arr/blocklist`, `/arr/tasks`,
-  `/arr/settings`), multi-tab settings including Migration, Indexers, Subtitles, Media
-  Servers, and M10 Security (`/settings`), and onboarding (`/setup`).
-- Token source of truth: `core-ui/styles/tokens.css`; design rules: `docs/DESIGN_LANGUAGE.md`.
+- [Product routes](frontend/src/routes): Dashboard (`/`), Discover (`/discover`),
+  Library (`/library`, `/library/series/[id]`), Calendar (`/calendar`), Downloads
+  (`/downloads`), Smart Search (`/search`), title and collection details
+  (`/movie/[id]`, `/tv/[id]`, `/collection/[id]`), Library Ops (`/arr/queue`,
+  `/arr/wanted`, `/arr/history`, `/arr/blocklist`, `/arr/tasks`,
+  `/arr/settings`), [Settings sections](frontend/src/lib/components/settings/settingsTabs.ts)
+  (`/settings`), migration (`/settings?tab=migration`) and onboarding (`/setup`).
+- Token source of truth: [core-ui](core-ui/styles/tokens.css).
 - No marketing site, testimonials, pricing or unverified benchmark claims exist and none may
   be invented.
 
@@ -99,8 +94,10 @@ judge (`Vietnamese VIP Preferred` with `VietDub`/`VietSub`/DV/HDR scoring), and 
 4. **Density with calm.** Queue, library, and stream badges are information-dense, but one
    heading, one status line, and one primary action keep each surface readable.
 5. **Failures name the fix.** Every error states what broke and what to do next.
+6. **Automation is opt-in.** Default background auto-grab to off. Leave monitoring and
+   search on add unchecked on new entries. Keep manual search, single-title grabs and
+   Smart Grab available.
 
 ## Accessibility & Inclusion
-Keyboard-first operation for the queue, modals, and menus (focus ring on `--cui-primary`, 44px
-minimum targets), `prefers-reduced-motion` respected throughout, and text contrast kept at
-body 4.5:1 on the dark glass surfaces.
+Make the queue, dialogs and menus usable by keyboard. Keep focus visible, touch targets at least
+44px, body text contrast at least 4.5:1 and respect `prefers-reduced-motion`.

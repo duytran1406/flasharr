@@ -188,6 +188,33 @@ pub struct AcquisitionFile {
     pub size_bytes: Option<u64>,
     /// Where placement put it, once placed.
     pub placed_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tracking: Option<AcquisitionFileTracking>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AcquisitionFileState {
+    Pending,
+    Downloading,
+    Downloaded,
+    Importing,
+    Imported,
+    Skipped,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AcquisitionFileTracking {
+    pub index: Option<usize>,
+    pub done_bytes: u64,
+    pub selected: bool,
+    pub ready: bool,
+    pub state: AcquisitionFileState,
+    pub error: Option<String>,
+    pub ticket: Option<String>,
+    #[serde(default)]
+    pub import_started_at: Option<i64>,
 }
 
 /// One thing Flasharr is fetching or has fetched, whichever executor does it.

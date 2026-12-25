@@ -12,10 +12,7 @@ import { describe, expect, it } from 'vitest';
 import arrSource from '../stores/arr.ts?raw';
 import downloadsSource from '../stores/downloads.svelte.ts?raw';
 import netflowSource from '../components/dashboard/NetflowStats.svelte?raw';
-import fshareModalSource from '../components/fshare/FshareDetailModal.svelte?raw';
 import integrationCardsSource from '../components/settings/IntegrationCards.svelte?raw';
-import torboxModalSource from '../components/torbox/TorboxDetailModal.svelte?raw';
-import torrentModalSource from '../components/torrents/TorrentDetailModal.svelte?raw';
 
 type Formatter = (value: unknown) => string;
 
@@ -84,13 +81,7 @@ describe('legacy byte formatters, for 0, 1023, 1024, 1.5 GB, undefined, -1', () 
     `);
   });
 
-  it('three detail modals retain recorded legacy size formatting', () => {
-    // M3-9b removes resultUtils; new search uses format.ts byteStyles.results.
-    const reference = ['0 B', '1023 B', '1 KB', '1.5 GB', '0 B', 'NaN undefined'];
-    for (const source of [torboxModalSource, fshareModalSource, torrentModalSource]) {
-      expect(record(load(source, 'formatSize'))).toEqual(reference);
-    }
-  });
+  // Provider detail modals consolidated into downloads/ReleaseDetailModal.svelte (uses format.ts formatBytes).
 
   it('dashboard NetflowStats formatBytes (components/dashboard/NetflowStats.svelte)', () => {
     expect(record(load(netflowSource, 'formatBytes'))).toMatchInlineSnapshot(`

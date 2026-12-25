@@ -16,7 +16,7 @@ use flasharr_core::{
         locator::{decode_base64_bounded, Locator, TorrentSource, MAX_TORRENT_BYTES},
         media::Target,
     },
-    ports::JobPayload,
+    ports::{ClientFileSnapshot, JobPayload},
 };
 use librqbit::{
     api::TorrentIdOrHash, AddTorrent, AddTorrentOptions, AddTorrentResponse, ListenerOptions,
@@ -213,6 +213,41 @@ impl Bt {
     pub fn progress_of(&self, handle: &ManagedTorrentHandle) -> (u64, u64) {
         let stats = handle.stats();
         (stats.progress_bytes, stats.total_bytes)
+    }
+
+    /// Per-file payload covered by verified torrent pieces. Initializing stats have
+    /// no verified file counters yet; do not turn their checked-byte total into progress.
+    pub fn files_of(&self, handle: &ManagedTorrentHandle) -> Vec<ClientFileSnapshot> {
+        let stats = handle.stats();
+        let selected = handle.only_files();
+        let metadata = handle.metadata.load();
+        let Some(metadata) = metadata.as_ref() else {
+            return Vec::new();
+        };
+        metadata
+            .file_infos
+            .iter()
+            .enumerate()
+            .filter_map(|(index, file)| {
+                // Metadata paths are a trust boundary, even though rqbit validates them too.
+                let name = file.relative_filename.to_str()?;
+                if name.is_empty()
+                    || file
+                        .relative_filename
+                        .components()
+                        .any(|part| !matches!(part, Component::Normal(_)))
+                {
+                    return None;
+                }
+                Some(file_snapshot(
+                    name,
+                    index,
+                    file.len,
+                    stats.file_progress.get(index).copied(),
+                    selected.as_deref(),
+                ))
+            })
+            .collect()
     }
 
     /// Uploaded bytes and selected payload size for post-completion seeding goals.
@@ -699,5 +734,40 @@ mod tests {
         bt_cancel.cancel();
         seeder_cancel.cancel();
         http_task.abort();
+    }
+}
+
+/// Missing counters mean unknown verification, including zero-byte files during initialization.
+fn file_snapshot(
+    name: &str,
+    index: usize,
+    total: u64,
+    verified: Option<u64>,
+    selected: Option<&[usize]>,
+) -> ClientFileSnapshot {
+    let is_selected = selected.is_none_or(|indices| indices.contains(&index));
+    ClientFileSnapshot {
+        name: name.to_owned(),
+        index: Some(index),
+        total_bytes: Some(total),
+        done_bytes: verified.unwrap_or(0).min(total),
+        selected: is_selected,
+        ready: is_selected && verified.is_some_and(|bytes| bytes >= total),
+    }
+}
+
+#[cfg(test)]
+mod file_snapshot_tests {
+    use super::file_snapshot;
+    #[test]
+    fn multifile_verified_progress_is_independent() {
+        let a = file_snapshot("Season/01.mkv", 0, 100, Some(100), Some(&[0, 1]));
+        let b = file_snapshot("Season/02.mkv", 1, 200, Some(35), Some(&[0, 1]));
+        let c = file_snapshot("extra.mkv", 2, 50, Some(50), Some(&[0, 1]));
+        assert!(a.ready);
+        assert_eq!(b.done_bytes, 35);
+        assert!(!b.ready);
+        assert!(!c.selected && !c.ready);
+        assert!(!file_snapshot("empty", 3, 0, None, None).ready);
     }
 }

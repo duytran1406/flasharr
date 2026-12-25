@@ -418,6 +418,7 @@ describe('SubtitlesStore & media probe stream summaries (KR5.2)', () => {
       expect(formatProviderName('opensubtitles')).toBe('OpenSubtitles');
       expect(formatProviderName('subdl')).toBe('Subdl');
       expect(formatProviderName('podnapisi')).toBe('Podnapisi');
+      expect(formatProviderName('bazarr')).toBe('Bazarr');
       expect(
         subtitleCandidateKey({
           provider: 'OpenSubtitles',

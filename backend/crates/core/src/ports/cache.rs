@@ -9,6 +9,8 @@ use crate::domain::{ids::ProviderId, info_hash::InfoHash, CoreError};
 pub struct CacheStatus {
     pub hash: InfoHash,
     pub cached: bool,
+    /// Verified primary media files returned when the checker supports `list_files`.
+    pub files: Vec<crate::domain::search::PackFileInfo>,
 }
 
 /// One configured debrid account that can answer cache checks.

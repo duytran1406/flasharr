@@ -1,0 +1,101 @@
+/*
+ * Flasharr Obsidian — Layer 1 Primitives.
+ * Raw palette, geometry, spacing, typography, motion, and hit-target scales.
+ * Feature components must NEVER reference --cui-p-* directly; consume Layer 2
+ * semantic tokens (--cui-*) from tokens.css instead.
+ */
+
+:root {
+  /* Neutral Obsidian & Slate Ramp */
+  --cui-p-obsidian-950: #010203;
+  --cui-p-obsidian-900: #050810;
+  --cui-p-obsidian-850: #0a0c12;
+  --cui-p-obsidian-800: #0e1018;
+  --cui-p-obsidian-750: #0b0e14;
+  --cui-p-obsidian-700: #121722;
+  --cui-p-obsidian-600: #2a3644;
+  --cui-p-obsidian-500: #3a4a5c;
+  --cui-p-obsidian-400: #5d7389;
+
+  --cui-p-slate-100: #e2e8f0;
+  --cui-p-slate-300: #94a3b8;
+  --cui-p-slate-400: #8798ae;
+  --cui-p-slate-500: #5d6c7d;
+
+  /* Brand & Signal Hues */
+  --cui-p-cyan-400: #00f3ff;
+  --cui-p-cyan-950: #041012;
+  --cui-p-mint-400: #00ffa3;
+  --cui-p-emerald-400: #2ee6a6;
+  --cui-p-violet-600: #7000ff;
+  --cui-p-violet-300: #a78bfa;
+  --cui-p-gold-400: #ffb700;
+  --cui-p-imdb: #f5c518;
+  --cui-p-amber-400: #ffbf54;
+  --cui-p-rose-400: #ff8792;
+  --cui-p-sky-300: #85c6ff;
+
+  /* Neutral Alpha Ramp (tinted hues use color-mix, never raw rgba literals) */
+  --cui-p-white-3: #ffffff08;
+  --cui-p-white-4: #ffffff0a;
+  --cui-p-white-5: #ffffff0d;
+  --cui-p-white-7: #ffffff12;
+  --cui-p-white-8: #ffffff14;
+  --cui-p-white-12: #ffffff1f;
+  --cui-p-black-25: #00000040;
+  --cui-p-black-35: #00000059;
+  --cui-p-black-50: #00000080;
+  --cui-p-black-70: #000000b3;
+  --cui-p-black-82: #010203d1;
+  --cui-p-shadow-50: #04060a80;
+  --cui-p-shadow-80: #04060acc;
+
+  /* Monotonic 2px Radius Ladder */
+  --cui-p-radius-0: 0px;
+  --cui-p-radius-1: 4px;
+  --cui-p-radius-2: 6px;
+  --cui-p-radius-3: 8px;
+  --cui-p-radius-4: 10px;
+  --cui-p-radius-5: 12px;
+  --cui-p-radius-full: 9999px;
+
+  /* 4px Spacing Scale */
+  --cui-p-space-1: 4px;
+  --cui-p-space-2: 8px;
+  --cui-p-space-3: 12px;
+  --cui-p-space-4: 16px;
+  --cui-p-space-5: 20px;
+  --cui-p-space-6: 24px;
+  --cui-p-space-8: 32px;
+  --cui-p-space-12: 48px;
+
+  /* Fixed Rem Typography Scale */
+  --cui-p-text-xs: 0.75rem;       /* 12px */
+  --cui-p-text-2xs-ui: 0.8125rem; /* 13px */
+  --cui-p-text-sm: 0.875rem;      /* 14px */
+  --cui-p-text-base: 1rem;        /* 16px */
+  --cui-p-text-lg: 1.125rem;      /* 18px */
+  --cui-p-text-xl: 1.25rem;       /* 20px */
+  --cui-p-text-2xl: 1.5rem;       /* 24px */
+  --cui-p-text-3xl: 2rem;         /* 32px */
+  --cui-p-text-4xl: 2.5rem;       /* 40px */
+
+  /* Motion Durations & Curves */
+  --cui-p-dur-instant: 80ms;
+  --cui-p-dur-fast: 140ms;
+  --cui-p-dur-base: 200ms;
+  --cui-p-dur-slow: 300ms;
+  --cui-p-dur-glacial: 400ms;
+  --cui-p-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --cui-p-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --cui-p-ease-emphasized: cubic-bezier(0.16, 1, 0.3, 1);
+  --cui-p-ease-netflix: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  --cui-p-ease-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
+  --cui-p-ease-spring-glide: cubic-bezier(0.3, 1.25, 0.45, 1);
+
+  /* Hit Targets */
+  --cui-p-hit-sm: 32px;
+  --cui-p-hit-md: 40px;
+  --cui-p-hit-touch: 44px;
+  --cui-p-hit-lg: 48px;
+}

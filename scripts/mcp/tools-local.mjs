@@ -1272,6 +1272,12 @@ export function createMcpResources(repoRoot) {
       description: 'WebSocket topics, sequence replay, batching, and frame schemas.',
       mimeType: 'text/markdown',
     },
+    {
+      uri: 'flasharr://rules/workspace',
+      name: 'Flasharr Workspace Rules (AGENTS.md)',
+      description: 'Versioning, auto-grab defaults, metadata rules, Smart Search, and auth rules.',
+      mimeType: 'text/markdown',
+    },
   ];
 
   function readResource(uri) {
@@ -1304,6 +1310,14 @@ export function createMcpResources(repoRoot) {
         uri,
         mimeType: 'text/markdown',
         text: fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : 'websocket-protocol.md not found.',
+      };
+    }
+    if (uri === 'flasharr://rules/workspace') {
+      const p = path.join(repoRoot, 'AGENTS.md');
+      return {
+        uri,
+        mimeType: 'text/markdown',
+        text: fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : 'AGENTS.md not found.',
       };
     }
     return null;
@@ -1341,6 +1355,50 @@ export function createMcpPrompts() {
         },
       ],
     },
+    {
+      name: 'debug-stalled-downloads',
+      description:
+        'Triage stalled HTTP/Fshare/debrid downloads, slot saturation, and HTTP 429 retry storms.',
+      arguments: [
+        {
+          name: 'base_url',
+          description: 'Optional Flasharr base URL override.',
+          required: false,
+        },
+        {
+          name: 'acquisition_id',
+          description: 'Optional specific acquisition ID to inspect.',
+          required: false,
+        },
+        {
+          name: 'query',
+          description: 'Optional title substring filter.',
+          required: false,
+        },
+      ],
+    },
+    {
+      name: 'debug-dubbing-pipeline',
+      description:
+        'Diagnose Dubarr V2 health, batches, review exception cues, and live dubbing WebSocket events.',
+      arguments: [
+        {
+          name: 'base_url',
+          description: 'Optional Flasharr base URL override.',
+          required: false,
+        },
+        {
+          name: 'batch_id',
+          description: 'Optional Dubarr batch ID.',
+          required: false,
+        },
+        {
+          name: 'job_id',
+          description: 'Optional Dubarr job ID.',
+          required: false,
+        },
+      ],
+    },
   ];
 
   function getPrompt(name, promptArgs = {}) {
@@ -1357,10 +1415,11 @@ export function createMcpPrompts() {
               type: 'text',
               text:
                 `Diagnose the Flasharr instance (${targetNote}):\n` +
-                '1. Call `flasharr_doctor` to check SQLite WAL mount safety, hardlink st_dev topology, free space, and provider health.\n' +
-                '2. Call `flasharr_logs_query` with `level: "WARN"` to surface recent warnings/errors.\n' +
-                '3. Call `flasharr_plugin_probe` and `flasharr_acquisitions_inspect` to check degraded integrations or failed transfers.\n' +
-                '4. Summarize root causes and exact fixes without exposing or modifying secrets.',
+                '1. Call `flasharr_health_monitor` with `live: true` to collect ranked incidents, latency, slot utilization, error clusters, and log hotspots.\n' +
+                '2. Call `flasharr_doctor` with `live: true` and `only_issues: true` for detailed filesystem, hardlink, and provider diagnostics.\n' +
+                '3. Call `flasharr_logs_query` with `level: "WARN"` and `compact: true` to inspect top normalized error patterns.\n' +
+                '4. Call `flasharr_plugin_probe` (`only_unhealthy: true`) and `flasharr_acquisitions_inspect` (`only_problems: true`) as needed.\n' +
+                '5. Summarize root causes and exact fixes without exposing or modifying secrets.',
             },
           },
         ],
@@ -1381,6 +1440,59 @@ export function createMcpPrompts() {
                 '2. Call `flasharr_ui_kit` to look up `--cui-*` Cyber-Dark tokens (`color-mix(in srgb, var(--cui-*) N%, transparent)`) and `@media-set/core-ui` components.\n' +
                 '3. Route all frontend HTTP calls through `frontend/src/lib/api/` and realtime subscriptions through `realtime()` in `frontend/src/lib/api/socket.ts`.\n' +
                 '4. Run `flasharr_check_fast` (`["architecture", "ts_bindings", "frontend_check"]`) and `flasharr_ui_probe` before finishing.',
+            },
+          },
+        ],
+      };
+    }
+    if (name === 'debug-stalled-downloads') {
+      const targetNote = promptArgs?.base_url
+        ? `Target base_url: ${promptArgs.base_url}`
+        : 'Use default configured FLASHARR_MCP_URL.';
+      const focus = promptArgs?.acquisition_id
+        ? ` Focus acquisition_id: ${promptArgs.acquisition_id}.`
+        : promptArgs?.query
+          ? ` Filter query: "${promptArgs.query}".`
+          : '';
+      return {
+        description: 'Structured stalled-download and HTTP 429 triage workflow',
+        messages: [
+          {
+            role: 'user',
+            content: {
+              type: 'text',
+              text:
+                `Diagnose stalled or failing downloads (${targetNote}).${focus}\n` +
+                '1. Call `flasharr_health_monitor` with `sample_window_ms: 3000` to confirm 0-byte stalls vs queued jobs behind `max_concurrent` slots.\n' +
+                '2. Call `flasharr_acquisitions_inspect` with `only_problems: true` (or `acquisition_id`) to inspect error clusters and provider breakdown.\n' +
+                '3. Call `flasharr_logs_query` with `level: "WARN"` and inspect `top_patterns` (use `exclude_search` to filter noisy unrelated logs).\n' +
+                '4. Call `flasharr_ws_replay` with `topics: ["acquisition"]` and `event_kind: "acquisition_changed"` to verify live progress events.',
+            },
+          },
+        ],
+      };
+    }
+    if (name === 'debug-dubbing-pipeline') {
+      const targetNote = promptArgs?.base_url
+        ? `Target base_url: ${promptArgs.base_url}`
+        : 'Use default configured FLASHARR_MCP_URL.';
+      const scope = promptArgs?.batch_id
+        ? ` Focus batch_id: ${promptArgs.batch_id}.`
+        : promptArgs?.job_id
+          ? ` Focus job_id: ${promptArgs.job_id}.`
+          : '';
+      return {
+        description: 'Structured Dubarr V2 pipeline debugging workflow',
+        messages: [
+          {
+            role: 'user',
+            content: {
+              type: 'text',
+              text:
+                `Diagnose the Dubarr V2 dubbing pipeline (${targetNote}).${scope}\n` +
+                '1. Call `flasharr_dubbing_debug` with `view: "overview"` (then `batch_detail` or `job_cues` if IDs are provided).\n' +
+                '2. Call `flasharr_logs_query` with `target_prefix: "flasharr_core::app::dubbing"` and `level: "WARN"`.\n' +
+                '3. Call `flasharr_ws_replay` with `topics: ["dubbing"]` to inspect realtime status relays.',
             },
           },
         ],

@@ -288,6 +288,7 @@ fn append_movie_candidates(
             seeders: torrent.seeds,
             origin_label: Some(DISPLAY_NAME.to_owned()),
             cache_hint: None,
+            files: Vec::new(),
         });
     }
 }

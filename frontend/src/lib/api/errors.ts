@@ -78,6 +78,28 @@ export async function errorFromResponse(response: Response): Promise<ApiError> {
     const { code, message, details } = parsed.error;
     return new ApiError(code, message, response.status, details);
   }
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    const detail = (parsed as Record<string, unknown>).detail;
+    if (typeof detail === 'string' && detail.trim() !== '') {
+      return new ApiError('unexpected_response', detail.trim(), response.status);
+    }
+    if (Array.isArray(detail) && detail.length > 0) {
+      const formatted = detail
+        .slice(0, 2)
+        .map((item) => {
+          if (!item || typeof item !== 'object') return String(item);
+          const rec = item as Record<string, unknown>;
+          const loc = Array.isArray(rec.loc) ? rec.loc.join('.') : '';
+          const msg = typeof rec.msg === 'string' ? rec.msg : '';
+          return loc && msg ? `${loc}: ${msg}` : msg || loc;
+        })
+        .filter(Boolean)
+        .join('; ');
+      if (formatted) {
+        return new ApiError('unexpected_response', formatted, response.status);
+      }
+    }
+  }
   const reason = response.statusText ? ` ${response.statusText}` : '';
   return new ApiError(
     'unexpected_response',

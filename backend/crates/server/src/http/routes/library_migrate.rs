@@ -75,6 +75,7 @@ pub async fn execute_arr(
     let snapshot = client.export_snapshot(&mappings).await?;
     let monitored_only = req.monitored_only.unwrap_or(false);
     let resp = import_arr_snapshot(&repo, &snapshot, monitored_only).await?;
+    reconcile_imported_collections(&state, &repo).await?;
     Ok(Json(resp))
 }
 
@@ -88,5 +89,35 @@ pub async fn scan_disk(
     let targets = collect_scan_targets(&state, &repo, scope, req.path.as_deref()).await?;
     let scanner = build_disk_scanner(&state);
     let resp = run_disk_scan_adoption(&repo, &scanner, &targets).await?;
+    reconcile_imported_collections(&state, &repo).await?;
     Ok(Json(resp))
+}
+
+/// Refresh membership only; unavailable metadata must not block offline imports.
+async fn reconcile_imported_collections(
+    state: &AppState,
+    repo: &flasharr_store::SqliteEmbeddedLibraryRepo,
+) -> Result<(), ApiError> {
+    let providers = state
+        .config
+        .as_ref()
+        .map(|cfg| cfg.registry.metadata_providers())
+        .unwrap_or_default();
+    for collection in repo.list_collections().await? {
+        flasharr_core::app::embedded_arr::collections::attach_discovered_members(
+            repo,
+            &providers,
+            collection.id,
+            collection.tmdb_id,
+            helpers::now_epoch_ms(),
+        )
+        .await?;
+    }
+    state.events.publish(
+        flasharr_core::domain::event::Topic::Acquisition,
+        flasharr_core::domain::event::DomainEvent::SettingsChanged {
+            section: "library_collections".into(),
+        },
+    );
+    Ok(())
 }

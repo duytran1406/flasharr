@@ -33,6 +33,7 @@ pub struct ConfigServices {
     pub settings: Arc<SettingsService>,
     pub plugins: Arc<PluginService>,
     pub health: Arc<HealthMonitor>,
+    pub secrets: Arc<dyn flasharr_core::ports::SecretStore>,
     /// The same bus as [`AppState::events`]; wiring passes one bus to both.
     pub bus: Arc<EventBus>,
     /// The live plugin instances, for services that look up a port by id.
@@ -75,6 +76,8 @@ pub struct AppState {
     pub library: Option<Arc<flasharr_core::app::library::LibraryService>>,
     /// Built-in zero-config library managers (`Radarr` + `Sonarr`).
     pub library_managers: Arc<Vec<Arc<dyn flasharr_core::ports::LibraryManager>>>,
+    /// Serializes manual grab lookup/add without changing existing title settings.
+    pub(crate) manual_grab_library_lock: Arc<tokio::sync::Mutex<()>>,
     /// Built-in zero-config library admins (`Radarr` + `Sonarr`).
     pub library_admins: Arc<Vec<Arc<dyn flasharr_core::ports::LibraryAdmin>>>,
     /// The discovery service: browse media with library state. `None` only in
@@ -83,6 +86,8 @@ pub struct AppState {
     /// Embedded Bazarr-lite subtitle catalog, sidecar writer, and provider fallback.
     /// `None` only in tests that do not need it.
     pub subtitles: Option<Arc<SubtitleServices>>,
+    /// Dubarr V2 BFF application service. `None` only in minimal unit tests.
+    pub dubbing: Option<Arc<flasharr_core::app::dubbing::DubbingService>>,
     /// In-memory server log ring buffer served by `GET /api/system/logs`.
     pub log_buffer: Arc<LogBuffer>,
     /// Direct handle to the SQLite store (`None` in unit tests without a DB).
@@ -117,9 +122,11 @@ impl AppState {
             search_runs: Arc::new(SearchRuns::default()),
             library: None,
             library_managers: Arc::new(Vec::new()),
+            manual_grab_library_lock: Arc::new(tokio::sync::Mutex::new(())),
             library_admins: Arc::new(Vec::new()),
             discovery: None,
             subtitles: None,
+            dubbing: None,
             log_buffer: Arc::clone(LogBuffer::global()),
             store: None,
             embedded_library: None,
@@ -260,6 +267,26 @@ impl AppState {
     pub fn with_subtitles(mut self, subtitles: Arc<SubtitleServices>) -> Self {
         self.subtitles = Some(subtitles);
         self
+    }
+
+    /// Attaches the Dubarr V2 BFF service.
+    #[must_use]
+    pub fn with_dubbing(
+        mut self,
+        dubbing: Arc<flasharr_core::app::dubbing::DubbingService>,
+    ) -> Self {
+        self.dubbing = Some(dubbing);
+        self
+    }
+
+    /// Dubarr V2 BFF service, or `503 unavailable` if this build has none.
+    pub fn dubbing(&self) -> Result<&Arc<flasharr_core::app::dubbing::DubbingService>, ApiError> {
+        self.dubbing.as_ref().ok_or_else(|| {
+            ApiError::new(
+                ErrorCode::Unavailable,
+                "Dubbing integration is not available in this build.",
+            )
+        })
     }
 
     /// Embedded Bazarr-lite subtitle services, or `503 unavailable` if this build has none.

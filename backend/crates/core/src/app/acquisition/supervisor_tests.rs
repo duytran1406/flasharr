@@ -44,7 +44,8 @@ async fn a_hosted_file_goes_from_queued_to_completed() {
         vec![AcquisitionFile {
             name: "Movie.2010.mkv".into(),
             size_bytes: Some(1_000),
-            placed_path: None
+            placed_path: None,
+            tracking: None,
         }]
     );
     let step = downloading.plan.current().unwrap();
@@ -432,6 +433,7 @@ async fn an_unavailable_step_hands_over_to_the_next_one_and_releases_the_remote_
             name: "old.mkv".into(),
             size_bytes: Some(10),
             placed_path: None,
+            tracking: None,
         });
     harness
         .repo
@@ -720,4 +722,106 @@ fn the_helpers_build_what_the_tests_expect() {
     let built = links(&[("a.mkv", 1), ("b.mkv", 2)]);
     assert_eq!(built.len(), 2);
     assert_eq!(built[1].size_bytes, Some(2));
+}
+
+#[tokio::test]
+async fn rate_limited_retries_stagger_with_jitter() {
+    let mut config = super::test_support::test_config();
+    config.retry_jitter_max = secs(15);
+    let harness = Harness::with_config(config);
+
+    let now = crate::ports::Clock::now(harness.clock.as_ref());
+    let mut untils = std::collections::BTreeSet::new();
+    for idx in 0..5 {
+        let id = format!("rl-{idx}");
+        let acq = harness.insert(&id, S::Downloading, Some(&id)).await;
+        let limited = ErrorClass::RateLimited {
+            retry_after: secs(60),
+        };
+        harness
+            .report(harness.item(&acq.id, errored(limited), 0))
+            .await;
+        let saved = harness.get(&acq.id).await;
+        assert_eq!(saved.state, S::Waiting);
+        let StepStatus::Waiting { until, .. } = saved.plan.current().unwrap().status else {
+            panic!("expected Waiting status");
+        };
+        let delta_ms = until.millis() - now.millis();
+        assert!(
+            (60_000..=75_000).contains(&delta_ms),
+            "expected [60s, 75s], got {delta_ms}ms"
+        );
+        untils.insert(until.millis());
+    }
+    assert!(
+        untils.len() > 1,
+        "expected distinct jittered retry times, got {untils:?}"
+    );
+}
+
+#[tokio::test]
+async fn resolve_concurrency_caps_simultaneous_resolver_calls() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct CountingResolver {
+        active: Arc<AtomicUsize>,
+        max_active: Arc<AtomicUsize>,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::ports::LinkResolver for CountingResolver {
+        fn id(&self) -> ProviderId {
+            ProviderId::new(RESOLVER).unwrap()
+        }
+
+        fn handles(&self, _locator: &crate::domain::locator::Locator) -> bool {
+            true
+        }
+
+        async fn resolve(
+            &self,
+            _locator: &crate::domain::locator::Locator,
+        ) -> Result<ResolveOutcome, CoreError> {
+            let now = self.active.fetch_add(1, Ordering::SeqCst) + 1;
+            self.max_active.fetch_max(now, Ordering::SeqCst);
+            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+            self.active.fetch_sub(1, Ordering::SeqCst);
+            Ok(ResolveOutcome::Ready(links(&[("movie.mkv", 1_000)])))
+        }
+
+        async fn refresh(
+            &self,
+            _link: &crate::ports::DirectLink,
+        ) -> Result<crate::ports::DirectLink, CoreError> {
+            Err(CoreError::unavailable("unused"))
+        }
+
+        async fn release(&self, _locator: &crate::domain::locator::Locator) -> Result<(), CoreError> {
+            Ok(())
+        }
+    }
+
+    let mut config = super::test_support::test_config();
+    config.resolve_concurrency = 1;
+    let active = Arc::new(AtomicUsize::new(0));
+    let max_active = Arc::new(AtomicUsize::new(0));
+    let resolver: Arc<dyn crate::ports::LinkResolver> = Arc::new(CountingResolver {
+        active: Arc::clone(&active),
+        max_active: Arc::clone(&max_active),
+    });
+    let harness = Harness::with_config_and_resolver(config, resolver);
+
+    let mut ids = Vec::new();
+    for idx in 0..3 {
+        let created = harness
+            .create_for(&format!("https://host.example/file/CONC{idx}"))
+            .await;
+        ids.push(created.id);
+    }
+
+    let futs: Vec<_> = ids.iter().map(|id| harness.supervisor.advance(id)).collect();
+    for res in futures_util::future::join_all(futs).await {
+        res.unwrap();
+    }
+    assert_eq!(max_active.load(Ordering::SeqCst), 1);
 }

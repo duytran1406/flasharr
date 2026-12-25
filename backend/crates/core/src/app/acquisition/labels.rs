@@ -59,8 +59,8 @@ pub fn job_folder(id: &AcquisitionId) -> String {
 /// Derives a canonical `(batch_id, batch_name)` pair for a correlated title so
 /// every title (or TMDB movie collection) groups into one top-level batch item:
 /// - **TV Series**: `("media:tv:<tvdb>" | "media:tv-tmdb:<tmdb>" | "media:tv-title:<slug>", "<Series Title>")`
-/// - **Movie Collection**: `("media:collection:<id>" | "media:collection-title:<slug>", "<Collection Name>")`
-/// - **Standalone Movie**: `("media:movie:<tmdb>" | "media:movie-imdb:<imdb>" | "media:movie-title:<slug>", "<Movie Title> (<Year>)")`
+/// - **Movie Collection**: `("media:collection:<id>", "<Collection Name>")`
+/// - **Unconfirmed / standalone movie**: no batch.
 pub fn canonical_title_batch(
     media: &MediaRef,
     collection: Option<(Option<u32>, Option<&str>)>,
@@ -86,53 +86,14 @@ pub fn canonical_title_batch(
             Some((bound_batch_id(batch_id), title.to_owned()))
         }
         MediaKind::Movie => {
-            if let Some((collection_id, collection_name)) = collection {
-                let clean_cname = collection_name.map(str::trim).filter(|s| !s.is_empty());
-                let valid_cid = collection_id.filter(|id| *id > 0);
-                if valid_cid.is_some() || clean_cname.is_some() {
-                    let batch_id = if let Some(cid) = valid_cid {
-                        format!("media:collection:{cid}")
-                    } else {
-                        let slug = slugify_batch_key(clean_cname.unwrap_or(title), 88);
-                        if slug.is_empty() {
-                            return None;
-                        }
-                        format!("media:collection-title:{slug}")
-                    };
-                    let batch_name = clean_cname
-                        .map(ToOwned::to_owned)
-                        .unwrap_or_else(|| format!("{title} Collection"));
-                    return Some((bound_batch_id(batch_id), batch_name));
-                }
-            }
-
-            let batch_id = if let Some(tmdb) = media.ids.tmdb.filter(|id| *id > 0) {
-                format!("media:movie:{tmdb}")
-            } else if let Some(imdb) = media
-                .ids
-                .imdb
-                .as_deref()
+            let (collection_id, collection_name) = collection?;
+            let collection_id = collection_id.filter(|id| *id > 0)?;
+            let batch_name = collection_name
                 .map(str::trim)
-                .filter(|s| !s.is_empty())
-            {
-                format!("media:movie-imdb:{}", slugify_batch_key(imdb, 88))
-            } else {
-                let slug = slugify_batch_key(title, 88);
-                if slug.is_empty() {
-                    return None;
-                }
-                match media.year {
-                    Some(year) if year > 0 => format!("media:movie-title:{slug}-{year}"),
-                    _ => format!("media:movie-title:{slug}"),
-                }
-            };
-            let batch_name = match media.year {
-                Some(year) if year > 0 && !title.ends_with(&format!("({year})")) => {
-                    format!("{title} ({year})")
-                }
-                _ => title.to_owned(),
-            };
-            Some((bound_batch_id(batch_id), batch_name))
+                .filter(|name| !name.is_empty())
+                .map(ToOwned::to_owned)
+                .unwrap_or_else(|| format!("{title} Collection"));
+            Some((format!("media:collection:{collection_id}"), batch_name))
         }
     }
 }
@@ -290,9 +251,14 @@ mod tests {
             title: "Oppenheimer".into(),
             year: Some(2023),
         };
+        assert_eq!(canonical_title_batch(&standalone, None), None);
         assert_eq!(
-            canonical_title_batch(&standalone, None),
-            Some(("media:movie:872585".into(), "Oppenheimer (2023)".into()))
+            canonical_title_batch(&standalone, Some((None, Some("Nolan Collection")))),
+            None
+        );
+        assert_eq!(
+            canonical_title_batch(&standalone, Some((Some(0), Some("Nolan Collection")))),
+            None
         );
     }
 }

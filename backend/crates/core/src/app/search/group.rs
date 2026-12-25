@@ -16,6 +16,7 @@ use crate::{
     app::embedded_arr::profiles::{explain_candidate_verdict, Blocklist, ProfileRules, SourceTier},
     domain::{
         ids::{CandidateId, SourceId},
+        locator::Locator,
         media::Target,
         release::{
             score::{
@@ -24,7 +25,7 @@ use crate::{
             smart_parse, CacheState, Coverage, MediaType, ParsedMedia, Release, ReleaseCandidate,
             ReleaseIdentity, Resolution,
         },
-        search::SearchRow,
+        search::{PackFileInfo, SearchRow},
     },
     ports::RawCandidate,
 };
@@ -45,6 +46,26 @@ pub fn candidate_from_raw(
     id: CandidateId,
     intent: &SearchIntent,
 ) -> Option<ReleaseCandidate> {
+    candidate_from_raw_for_target(raw, source, id, intent, None)
+}
+
+/// Same as [`candidate_from_raw`], with the specific per-query [`Target`] that
+/// returned this candidate (e.g. an expanded episode query inside a season
+/// search).
+///
+/// Direct single-file HTTP/debrid playback URLs (`Locator::HostedFile`) can
+/// never be multi-file season packs even when the upstream stream title omits
+/// episode numbers (such as Jackettio season-only titles pointing at a single
+/// `S02E01E02.mkv`). When that happens, coverage falls back to the queried
+/// episode or [`Coverage::Unknown`] instead of mislabelling it as a
+/// [`Coverage::SeasonPack`].
+pub fn candidate_from_raw_for_target(
+    raw: &RawCandidate,
+    source: &SourceId,
+    id: CandidateId,
+    intent: &SearchIntent,
+    query_target: Option<Target>,
+) -> Option<ReleaseCandidate> {
     let name = release_name(raw);
     if is_archive(&name) || !answers_intent(&name, intent) {
         return None;
@@ -52,6 +73,22 @@ pub fn candidate_from_raw(
     let mut release = parse_release(&name, raw.size_bytes);
     if intent.target == Target::Movie {
         release.coverage = Coverage::Movie;
+    } else if matches!(raw.locator, Locator::HostedFile { .. })
+        && matches!(release.coverage, Coverage::SeasonPack { .. })
+    {
+        release.coverage = match query_target {
+            Some(Target::Episode { season, episode }) => Coverage::Episodes {
+                season,
+                episodes: vec![episode],
+            },
+            _ => Coverage::Unknown,
+        };
+    } else if !raw.files.is_empty() {
+        if let Some(verified) = coverage_from_pack_files(&raw.files) {
+            if should_upgrade_coverage(&release.coverage, &verified) {
+                release.coverage = verified;
+            }
+        }
     }
     Some(ReleaseCandidate {
         id,
@@ -61,6 +98,7 @@ pub fn candidate_from_raw(
         info_hash: raw.info_hash.clone(),
         seeders: raw.seeders,
         cache: raw.cache_hint.clone().unwrap_or(CacheState::Unknown),
+        files: raw.files.clone(),
     })
 }
 
@@ -127,7 +165,7 @@ impl CandidateGroup {
     fn merge(&mut self, candidate: ReleaseCandidate) {
         self.quality = self.quality.max(quality_of(&candidate.release.name));
         self.seeders = self.seeders.max(candidate.seeders);
-        if self.coverage == Coverage::Unknown {
+        if should_upgrade_coverage(&self.coverage, &candidate.release.coverage) {
             self.coverage = candidate.release.coverage.clone();
         }
         self.candidates.push(candidate);
@@ -183,6 +221,12 @@ impl CandidateGroup {
             &Blocklist::default(),
             None,
         ));
+        let files = self
+            .candidates
+            .iter()
+            .max_by_key(|candidate| candidate.files.len())
+            .map(|candidate| candidate.files.clone())
+            .unwrap_or_default();
         Some(SearchRow {
             id: lead.id.clone(),
             name: lead.release.name.clone(),
@@ -202,6 +246,7 @@ impl CandidateGroup {
                 .map(|candidate| candidate.source.to_string())
                 .collect(),
             verdict,
+            files,
         })
     }
 }
@@ -257,6 +302,38 @@ impl GroupSet {
             }
         }
     }
+
+    /// Attaches verified pack files to one candidate wherever it is held,
+    /// upgrading the group's coverage when the manifest proves multi-episode or
+    /// full-season coverage. Returns the touched group's identity when changed.
+    pub fn set_files(
+        &mut self,
+        id: &CandidateId,
+        files: &[PackFileInfo],
+    ) -> Option<ReleaseIdentity> {
+        if files.is_empty() {
+            return None;
+        }
+        let verified = coverage_from_pack_files(files);
+        for (identity, group) in self.groups.iter_mut() {
+            let mut changed = false;
+            for candidate in group.candidates.iter_mut() {
+                if &candidate.id == id && candidate.files.len() < files.len() {
+                    candidate.files = files.to_vec();
+                    changed = true;
+                }
+            }
+            if changed {
+                if let Some(ref cov) = verified {
+                    if should_upgrade_coverage(&group.coverage, cov) {
+                        group.coverage = cov.clone();
+                    }
+                }
+                return Some(identity.clone());
+            }
+        }
+        None
+    }
 }
 
 /// The [`Release`] fields of one name, parsed once.
@@ -288,13 +365,71 @@ pub fn coverage_of(name: &str) -> Coverage {
 
 fn coverage_from(parsed: &ParsedMedia) -> Coverage {
     match (parsed.season, parsed.episode) {
-        (Some(season), Some(episode)) => Coverage::Episodes {
-            season,
-            episodes: vec![episode],
-        },
+        (Some(season), Some(episode)) => {
+            if let Ok(Some((claim_season, episodes))) =
+                crate::domain::release::claims::explicit_claims(&parsed.original)
+            {
+                if claim_season == season && !episodes.is_empty() {
+                    return Coverage::Episodes { season, episodes };
+                }
+            }
+            Coverage::Episodes {
+                season,
+                episodes: vec![episode],
+            }
+        }
         (Some(season), None) => Coverage::SeasonPack { season },
         (None, _) if parsed.media_type == MediaType::Movie => Coverage::Movie,
         _ => Coverage::Unknown,
+    }
+}
+
+/// Derives verified [`Coverage`] from a Debrid manifest's primary media files.
+pub fn coverage_from_pack_files(files: &[PackFileInfo]) -> Option<Coverage> {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let mut by_season: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
+    for file in files {
+        let Some(season) = file.season else {
+            continue;
+        };
+        let entry = by_season.entry(season).or_default();
+        for &ep in &file.episodes {
+            if ep > 0 {
+                entry.insert(ep);
+            }
+        }
+    }
+    by_season.retain(|_, eps| !eps.is_empty());
+    if by_season.is_empty() {
+        return None;
+    }
+    if by_season.len() > 1 {
+        return Some(Coverage::MultiSeason {
+            seasons: by_season.into_keys().collect(),
+        });
+    }
+    let (season, eps) = by_season.into_iter().next()?;
+    if eps.len() >= 2 {
+        Some(Coverage::SeasonPack { season })
+    } else {
+        Some(Coverage::Episodes {
+            season,
+            episodes: eps.into_iter().collect(),
+        })
+    }
+}
+
+/// True when `incoming` represents strictly richer non-movie coverage than `current`.
+fn should_upgrade_coverage(current: &Coverage, incoming: &Coverage) -> bool {
+    match (current, incoming) {
+        (Coverage::Movie, _) | (_, Coverage::Unknown) => false,
+        (Coverage::Unknown, _) => true,
+        (Coverage::Episodes { .. }, Coverage::SeasonPack { .. } | Coverage::MultiSeason { .. }) => {
+            true
+        }
+        (Coverage::SeasonPack { .. }, Coverage::MultiSeason { .. }) => true,
+        _ => false,
     }
 }
 

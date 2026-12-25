@@ -16,6 +16,8 @@ export interface SmartGrabData {
   existingDownloads?: Set<string>;
   /** Active v2 search session ID when grabbing opaque candidate IDs (`download_ref`). */
   searchSessionId?: string | null;
+  /** Optional callback to return to the Smart Search results modal. */
+  onBackToSearch?: () => void;
 }
 
 function createSmartGrabStore() {

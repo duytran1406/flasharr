@@ -654,6 +654,7 @@ async fn rss_enriches_torbox_debrid_cache_and_supersedes_held_native_torrent() {
     cache_checker.results.set_default(Ok(vec![CacheStatus {
         hash: InfoHash::parse(HASH_B).unwrap(),
         cached: true,
+        files: Vec::new(),
     }]));
 
     let grabs = Arc::new(FakeGrabSubmitter::default());
@@ -1016,6 +1017,7 @@ async fn failed_acquisition_event_auto_blocklists_and_failover_grabs_second_best
             progress: None,
             step_index: 0,
             step_total: 1,
+            files: Vec::new(),
             fallback_reason: Some("Fshare file deleted upstream".to_owned()),
         },
     );
@@ -1146,6 +1148,7 @@ async fn failed_season_pack_acquisition_resets_all_grouped_episodes_for_failover
             progress: None,
             step_index: 0,
             step_total: 1,
+            files: Vec::new(),
             fallback_reason: Some("corrupt swarm".to_owned()),
         })
         .await
@@ -1231,6 +1234,7 @@ async fn completed_acquisition_event_fires_post_import_subtitle_and_mediaserver_
         progress: None,
         step_index: 1,
         step_total: 1,
+        files: Vec::new(),
         fallback_reason: None,
     };
     sched.handle_acquisition_event(&completed_ev).await.unwrap();
@@ -1642,10 +1646,12 @@ async fn port_search_executor_merges_fshare_fts5_remote_sources_and_debrid_cache
         CacheStatus {
             hash: InfoHash::parse(HASH_A).unwrap(),
             cached: true,
+            files: Vec::new(),
         },
         CacheStatus {
             hash: InfoHash::parse(HASH_B).unwrap(),
             cached: false,
+            files: Vec::new(),
         },
     ]));
 
@@ -1692,6 +1698,7 @@ fn sample_multi_tier_raw_candidates() -> Vec<RawCandidate> {
             seeders: Some(50),
             origin_label: None,
             cache_hint: None,
+            files: Vec::new(),
         },
         RawCandidate {
             name: "Oppenheimer.2023.1080p.WEB-DL.x265-DDL.mkv".to_owned(),
@@ -1702,6 +1709,7 @@ fn sample_multi_tier_raw_candidates() -> Vec<RawCandidate> {
             seeders: None,
             origin_label: None,
             cache_hint: None,
+            files: Vec::new(),
         },
         RawCandidate {
             name: "Oppenheimer.2023.1080p.WEB-DL.x265-SWARM".to_owned(),
@@ -1712,6 +1720,7 @@ fn sample_multi_tier_raw_candidates() -> Vec<RawCandidate> {
             seeders: Some(15),
             origin_label: None,
             cache_hint: None,
+            files: Vec::new(),
         },
     ]
 }
@@ -1847,4 +1856,63 @@ async fn auto_grab_is_disabled_by_default_and_resumes_when_enabled() {
     let w_on = sched.tick_wanted().await.unwrap();
     assert_eq!(w_on.grabbed, 1);
     assert_eq!(grabs.recorded().len(), 1);
+}
+
+#[tokio::test]
+async fn metadata_refresh_preserves_member_backfilled_earlier_in_same_pass() {
+    let store = Arc::new(FakeEmbeddedCatalogStore::with_seeded_defaults());
+    let clock = Arc::new(FakeClock::new(Timestamp(T0_MS)));
+    let meta = Arc::new(FakeMetadataProvider::new());
+    let b = seed_movie(&store, 22, "B", 2026, 1, None).await;
+    let a = seed_movie(&store, 11, "A", 2025, 1, None).await;
+    let media = |movie: &CatalogMovie| MediaRef {
+        kind: MediaKind::Movie,
+        ids: ExternalIds {
+            tmdb: Some(movie.tmdb_id),
+            ..Default::default()
+        },
+        title: movie.title.clone(),
+        year: movie.year,
+    };
+    meta.details.push(Ok(MediaDetails {
+        media: media(&b),
+        belongs_to_collection: Some(crate::ports::metadata::CollectionRef {
+            id: 999,
+            name: Some("Verified Collection".into()),
+            poster: None,
+            backdrop: None,
+        }),
+        ..Default::default()
+    }));
+    meta.pages.push(Ok(crate::ports::Page {
+        items: vec![crate::ports::MediaSummary {
+            media: media(&a),
+            original_title: None,
+            overview: None,
+            poster: None,
+            backdrop: None,
+            release_date: None,
+            rating: None,
+            genre_ids: Vec::new(),
+        }],
+        page: 1,
+        total_pages: 1,
+        header: None,
+    }));
+    meta.details.push(Ok(MediaDetails {
+        media: media(&a),
+        ..Default::default()
+    }));
+    let sched = EmbeddedArrScheduler::new(store.clone(), clock).with_metadata_provider(meta);
+    let report = sched
+        .tick_metadata_refresh_for_kind(Some(LibraryKind::Radarr))
+        .await
+        .unwrap();
+    assert_eq!(report.refreshed_movies, 2);
+    let a = store.get_movie(a.id).await.unwrap().unwrap();
+    let b = store.get_movie(b.id).await.unwrap().unwrap();
+    assert!(a.collection_id.is_some());
+    assert_eq!(a.collection_id, b.collection_id);
+    assert!(a.monitored);
+    assert_eq!(store.list_movies().await.unwrap().len(), 2);
 }

@@ -77,6 +77,53 @@ pub struct SeasonDetails {
     pub episodes: Vec<EpisodeInfo>,
 }
 
+/// One credited character role for an actor in an aggregate credits roster.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CreditRole {
+    pub character: String,
+    pub episode_count: Option<u32>,
+}
+
+/// Optional character and actor artwork metadata (e.g. from TVDB extended series records).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CharacterArtwork {
+    pub character_name: String,
+    pub person_name: Option<String>,
+    pub character_image: Option<String>,
+    pub person_image: Option<String>,
+}
+
+/// One cast or guest-star credit entry.
+///
+/// Credits are candidate metadata only and never prove which speaker owns a subtitle cue.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CreditEntry {
+    pub person_id: u32,
+    pub name: String,
+    pub character: Option<String>,
+    pub roles: Vec<CreditRole>,
+    pub order: Option<u32>,
+    pub episode_count: Option<u32>,
+    pub known_for_department: Option<String>,
+    pub credit_group: String,
+    pub source: String,
+    pub profile_path: Option<String>,
+    pub character_image: Option<String>,
+    pub gender: Option<u8>,
+}
+
+/// Normalized casting credits for a movie, season aggregate, or episode.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MediaCredits {
+    pub media: MediaRef,
+    pub season_number: Option<u32>,
+    pub episode_number: Option<u32>,
+    pub source: String,
+    pub cast: Vec<CreditEntry>,
+    pub guest_stars: Vec<CreditEntry>,
+    pub season_aggregate_cast: Vec<CreditEntry>,
+}
+
 /// Details of one title.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MediaDetails {
@@ -277,5 +324,43 @@ pub trait MetadataProvider: Send + Sync {
         _media: &MediaRef,
     ) -> Result<(Vec<u32>, Vec<String>), CoreError> {
         Ok((Vec::new(), Vec::new()))
+    }
+
+    /// Casting credits for a movie.
+    async fn movie_credits(&self, _media: &MediaRef) -> Result<MediaCredits, CoreError> {
+        Err(CoreError::unavailable(
+            "This metadata provider has no credits.",
+        ))
+    }
+
+    /// Aggregate casting credits across a season of a series.
+    async fn season_aggregate_credits(
+        &self,
+        _media: &MediaRef,
+        _season: u32,
+    ) -> Result<MediaCredits, CoreError> {
+        Err(CoreError::unavailable(
+            "This metadata provider has no credits.",
+        ))
+    }
+
+    /// Casting credits for a single episode of a series.
+    async fn episode_credits(
+        &self,
+        _media: &MediaRef,
+        _season: u32,
+        _episode: u32,
+    ) -> Result<MediaCredits, CoreError> {
+        Err(CoreError::unavailable(
+            "This metadata provider has no credits.",
+        ))
+    }
+
+    /// Best-effort character and actor portrait artwork for a title (e.g. TVDB extended records).
+    async fn character_artwork(
+        &self,
+        _media: &MediaRef,
+    ) -> Result<Vec<CharacterArtwork>, CoreError> {
+        Ok(Vec::new())
     }
 }

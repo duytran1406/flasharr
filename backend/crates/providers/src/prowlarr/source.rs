@@ -487,6 +487,7 @@ fn candidate_of(refs: &DownloadRefs, item: Item) -> RawCandidate {
         seeders: item.seeders,
         origin_label: item.indexer,
         cache_hint: None,
+        files: Vec::new(),
     }
 }
 

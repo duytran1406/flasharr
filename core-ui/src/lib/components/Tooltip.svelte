@@ -1,6 +1,12 @@
 <!-- Lucian UX/UI Prompt #076 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#076 -->
+<script lang="ts" module>
+  // A warm hand-off across adjacent controls, without mounting a second overlay.
+  let current: { tip: HTMLDivElement; dismiss: () => void } | undefined;
+  let warmUntil = 0;
+</script>
+
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import { onMount, type Snippet } from 'svelte';
 
   interface Props {
     /** Bubble text, shown above (or below) the trigger on hover / focus */
@@ -8,125 +14,189 @@
     /** Optional keyboard shortcut pill shown beside the label (#076) */
     shortcut?: string;
     /** Vertical placement relative to trigger */
-    placement?: "above" | "below";
+    placement?: 'above' | 'below';
     /** Trigger element(s) */
     children: Snippet;
   }
 
-  let { text, shortcut, placement = "above", children }: Props = $props();
-  let dismissed = $state(false);
+  let { text, shortcut, placement = 'above', children }: Props = $props();
+
+  const uid = $props.id();
+  let wrap: HTMLDivElement;
+  let tip: HTMLDivElement;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let entrance: Animation | undefined;
+
+  function place() {
+    const box = wrap.getBoundingClientRect();
+    const center = box.left + box.width / 2;
+    const left = Math.max(
+      8,
+      Math.min(innerWidth - tip.offsetWidth - 8, center - tip.offsetWidth / 2),
+    );
+    const above = box.top - tip.offsetHeight - 8;
+    const below =
+      above < 8 || (placement === 'below' && box.bottom + tip.offsetHeight + 16 <= innerHeight);
+    tip.classList.toggle('below', below);
+    tip.style.left = `${left}px`;
+    tip.style.top = `${below ? box.bottom + 8 : above}px`;
+    tip.style.setProperty('--arrow', `${center - left}px`);
+  }
+
+  function dismiss() {
+    clearTimeout(timer);
+    entrance?.cancel();
+    if (current?.dismiss !== dismiss) return;
+    current = undefined;
+    warmUntil = performance.now() + 300;
+    if (tip?.matches(':popover-open')) tip.hidePopover();
+    document.removeEventListener('keydown', escape, true);
+    window.removeEventListener('resize', place);
+    window.removeEventListener('scroll', place, true);
+  }
+
+  function escape(event: KeyboardEvent) {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    dismiss();
+  }
+
+  function reveal() {
+    if (!wrap?.isConnected || current?.tip === tip) return;
+    const previous = current?.tip.getBoundingClientRect();
+    current?.dismiss();
+    current = { tip, dismiss };
+    tip.showPopover();
+    place();
+    document.addEventListener('keydown', escape, true);
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const box = tip.getBoundingClientRect();
+    if (previous) {
+      entrance = tip.animate(
+        [
+          { transform: `translate(${previous.left - box.left}px, ${previous.top - box.top}px)` },
+          { transform: 'none' },
+        ],
+        { duration: 320, easing: getComputedStyle(tip).getPropertyValue('--cui-ease-spring').trim() },
+      );
+    } else {
+      entrance = tip.animate(
+        [
+          { opacity: 0, transform: 'scale(.92)' },
+          { opacity: 1, transform: 'none' },
+        ],
+        { duration: 160, easing: 'ease' },
+      );
+    }
+  }
+
+  function show(keyboard = false) {
+    clearTimeout(timer);
+    if (keyboard || current || performance.now() < warmUntil) reveal();
+    else timer = setTimeout(reveal, 450);
+  }
+
+  function hide() {
+    clearTimeout(timer);
+    timer = setTimeout(dismiss, 80);
+  }
+
+  onMount(() => {
+    const trigger = wrap.querySelector<HTMLElement>('button, a[href], [tabindex]');
+    const describedBy = trigger?.getAttribute('aria-describedby');
+    trigger?.setAttribute('aria-describedby', describedBy ? `${describedBy} ${uid}` : uid);
+    const root = wrap;
+    root.addEventListener('click', dismiss);
+    return () => {
+      root.removeEventListener('click', dismiss);
+      dismiss();
+    };
+  });
 </script>
 
-<!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
-  class="ux tooltip-wrap"
-  class:is-dismissed={dismissed}
-  onpointerleave={() => (dismissed = false)}
-  onfocusout={() => (dismissed = false)}
-  onkeydown={(e) => {
-    if (e.key === "Escape") {
-      dismissed = true;
-    }
+  class="tooltip-wrap"
+  bind:this={wrap}
+  onpointerenter={(e) => {
+    if (e.pointerType === 'mouse') show();
   }}
+  onpointerleave={(e) => {
+    if (e.pointerType === 'mouse') hide();
+  }}
+  onfocusin={(e) => {
+    if (e.target instanceof HTMLElement && e.target.matches(':focus-visible')) show(true);
+  }}
+  onfocusout={hide}
 >
   {@render children()}
-  <div
-    class="tooltip-bubble u076-tip"
-    class:below={placement === "below"}
-    role="tooltip"
-  >
-    <div class="tooltip-content u076-box">
-      <span>{text}</span>
-      {#if shortcut}
-        <kbd>{shortcut}</kbd>
-      {/if}
-    </div>
-    <div class="tooltip-arrow u076-arr" aria-hidden="true"></div>
+  <div id={uid} bind:this={tip} class="tooltip-bubble" role="tooltip" popover="manual">
+    <span>{text}</span>
+    {#if shortcut}<kbd>{shortcut}</kbd>{/if}
   </div>
 </div>
 
 <style>
   .tooltip-wrap {
-    position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
   }
-
   .tooltip-bubble {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    padding: 6px 11px;
+    min-height: 34px;
+    max-width: min(32ch, 100vw - 16px);
+    overflow: visible;
+    overflow-wrap: anywhere;
     pointer-events: none;
-    position: absolute;
-    bottom: calc(100% + 8px);
-    left: 50%;
-    transform: translateX(-50%) translateY(6px) scale(0.92);
-    transform-origin: 50% 100%;
-    z-index: var(--cui-z-dropdown, 100);
+    border: 1px solid var(--cui-line-strong);
+    border-radius: var(--cui-radius-tag);
+    background: var(--cui-surface-3);
+    color: var(--cui-text-primary);
+    box-shadow: var(--cui-shadow-overlay);
+    font: 600 var(--cui-text-xs)/1.35 var(--cui-font-body);
+    transform-origin: var(--arrow) 100%;
+  }
+  .tooltip-bubble:popover-open {
     display: flex;
-    flex-direction: column;
-    align-items: center;
-    opacity: 0;
-    transition:
-      opacity 0.16s var(--cui-ease-standard),
-      transform 0.32s var(--cui-ease-spring);
-  }
-
-  .tooltip-bubble.below {
-    bottom: auto;
-    top: calc(100% + 8px);
-    transform: translateX(-50%) translateY(-6px) scale(0.92);
-    transform-origin: 50% 0%;
-    flex-direction: column-reverse;
-  }
-
-  .tooltip-wrap:not(.is-dismissed):hover .tooltip-bubble,
-  .tooltip-wrap:not(.is-dismissed):focus-within .tooltip-bubble {
-    opacity: 1;
-    transform: translateX(-50%) translateY(0) scale(1);
-  }
-
-  .tooltip-content {
-    display: inline-flex;
     align-items: center;
     gap: 8px;
-    white-space: nowrap;
-    border-radius: var(--cui-radius-sm);
-    background: var(--cui-glass-heavy);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
-    border: 1px solid var(--cui-glass-border-active);
-    padding: 6px 10px;
+  }
+  .tooltip-bubble::after {
+    content: '';
+    position: absolute;
+    width: 10px;
+    height: 10px;
+    left: clamp(8px, var(--arrow) - 5px, 100% - 18px);
+    bottom: -5px;
+    transform: rotate(45deg);
+    background: inherit;
+    border-right: 1px solid var(--cui-line-strong);
+    border-bottom: 1px solid var(--cui-line-strong);
+    border-radius: 2px;
+  }
+  .tooltip-bubble:global(.below) {
+    transform-origin: var(--arrow) 0;
+  }
+  .tooltip-bubble:global(.below)::after {
+    top: -5px;
+    bottom: auto;
+    border-right: 0;
+    border-bottom: 0;
+    border-left: 1px solid var(--cui-line-strong);
+    border-top: 1px solid var(--cui-line-strong);
+  }
+  kbd {
+    padding: 2px 6px;
+    border-radius: var(--cui-radius-badge);
+    background: var(--cui-surface-2);
+    border: 1px solid var(--cui-line);
+    color: var(--cui-text-secondary);
     font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    color: var(--cui-text-primary);
-    box-shadow: var(--cui-shadow-glass), var(--cui-glow-primary);
-  }
-
-  .tooltip-content kbd {
-    height: 20px;
-    padding: 0 6px;
-    border-radius: 4px;
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-hover);
-    color: var(--cui-primary);
-    font-family: var(--cui-font-mono);
-    font-size: 0.68rem;
-    font-weight: 700;
-    display: inline-flex;
-    align-items: center;
-  }
-
-  .tooltip-arrow {
-    width: 0;
-    height: 0;
-    border-left: 5px solid transparent;
-    border-right: 5px solid transparent;
-    border-top: 6px solid var(--cui-glass-border-active);
-  }
-
-  .tooltip-bubble.below .tooltip-arrow {
-    border-top: 0;
-    border-bottom: 6px solid var(--cui-glass-border-active);
   }
 </style>

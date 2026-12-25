@@ -212,25 +212,39 @@ fn resolve_existing(path: &Path) -> Result<Option<PathBuf>, CoreError> {
     Ok(Some(resolved))
 }
 
-/// True when both paths are on one filesystem, judged by their nearest existing
-/// ancestors. Always false where the system gives no device number.
+/// Hardlinks need one mount, not just one device: two Docker bind mounts
+/// of the same filesystem have equal st_dev but link(2) returns EXDEV.
 #[cfg(unix)]
-pub(super) fn same_filesystem(a: &Path, b: &Path) -> Result<bool, CoreError> {
-    use std::os::unix::fs::MetadataExt;
-    let device = |path: &Path| -> Result<u64, CoreError> {
+pub(crate) fn same_filesystem(a: &Path, b: &Path) -> Result<bool, CoreError> {
+    let mount = |path: &Path| {
         let existing = path
             .ancestors()
             .find(|ancestor| fs::symlink_metadata(ancestor).is_ok())
             .ok_or_else(|| CoreError::not_found(format!("{} has no folder.", path.display())))?;
-        fs::metadata(existing)
-            .map(|metadata| metadata.dev())
-            .map_err(|error| io_error("look at", existing, &error))
+        mount_id(existing).map_err(|error| io_error("identify the mount for", existing, &error))
     };
-    Ok(device(a)? == device(b)?)
+    Ok(mount(a)? == mount(b)?)
+}
+
+#[cfg(target_os = "linux")]
+fn mount_id(path: &Path) -> io::Result<u64> {
+    use std::os::fd::AsRawFd;
+    let file = fs::File::open(path)?;
+    let info = fs::read_to_string(format!("/proc/self/fdinfo/{}", file.as_raw_fd()))?;
+    info.lines()
+        .find_map(|line| line.strip_prefix("mnt_id:"))
+        .and_then(|id| id.trim().parse().ok())
+        .ok_or(io::ErrorKind::InvalidData.into())
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+fn mount_id(path: &Path) -> io::Result<u64> {
+    use std::os::unix::fs::MetadataExt;
+    Ok(fs::metadata(path)?.dev())
 }
 
 #[cfg(not(unix))]
-pub(super) fn same_filesystem(_a: &Path, _b: &Path) -> Result<bool, CoreError> {
+pub(crate) fn same_filesystem(_a: &Path, _b: &Path) -> Result<bool, CoreError> {
     Ok(false)
 }
 

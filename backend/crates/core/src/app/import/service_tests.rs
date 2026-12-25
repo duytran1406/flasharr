@@ -64,6 +64,7 @@ fn acquisition_placing(id: &str) -> Acquisition {
             name: "film.mkv".into(),
             size_bytes: Some(1_000_000),
             placed_path: Some("/media/Movies/Film (2020)/Film.mkv".into()),
+            tracking: None,
         }],
         plan,
         error: None,
@@ -258,6 +259,64 @@ async fn imported_reaches_completed() {
     // request_import once, import_status once.
     assert_eq!(library.import_calls.count(), 1);
     assert!(library.status_calls.count() >= 1);
+}
+
+#[tokio::test]
+async fn import_request_failure_records_error_and_preserves_placed_files() {
+    for initial_state in [AcquisitionState::Placing, AcquisitionState::Importing] {
+        let repo = Arc::new(InMemoryAcquisitionRepo::new());
+        let mut acq = acquisition_placing("request-failed");
+        acq.state = initial_state;
+        if initial_state == AcquisitionState::Importing {
+            acq.plan.post_mut().import = StepStatus::Waiting {
+                until: at(1_000),
+                reason: "v1::0:1000".into(),
+            };
+        }
+        repo.insert(&acq).await.unwrap();
+        let library = Arc::new(FakeLibraryManager::new(LibraryKind::Radarr));
+        let message = "Target movie is not present in the embedded library.";
+        library
+            .imports
+            .push(Err(crate::domain::CoreError::not_found(message)));
+        let svc = service(
+            repo.clone(),
+            vec![library.clone()],
+            Arc::new(FakeClock::new(at(1_000))),
+        );
+
+        assert_eq!(svc.run(&acq.id, None).await.unwrap_err().message(), message);
+        let failed = repo.get(&acq.id).await.unwrap().unwrap();
+        assert_eq!(failed.state, AcquisitionState::Failed);
+        assert_eq!(failed.error.as_ref().unwrap().message(), message);
+        assert_eq!(
+            failed.plan.post().import,
+            StepStatus::Failed {
+                reason: message.into()
+            }
+        );
+        assert_eq!(failed.plan.post().placement, StepStatus::Done);
+        assert_eq!(failed.files, acq.files);
+        assert_eq!(library.status_calls.count(), 0);
+
+        // An import-only retry uses the placed files, never the transfer plan.
+        let mut retry = failed.clone();
+        retry.state = crate::domain::acquisition::transition(
+            failed.state,
+            crate::domain::acquisition::AcquisitionEvent::RetryImport,
+        )
+        .unwrap();
+        retry.plan.post_mut().import = StepStatus::Pending;
+        retry.error = None;
+        repo.save_if_state(&retry, failed.state).await.unwrap();
+        library.statuses.push(Ok(ImportStatus::Imported));
+        assert_eq!(
+            svc.run(&acq.id, None).await.unwrap(),
+            AcquisitionState::Completed
+        );
+        assert_eq!(repo.get(&acq.id).await.unwrap().unwrap().files, acq.files);
+        assert_eq!(library.import_calls.count(), 2);
+    }
 }
 
 #[tokio::test]

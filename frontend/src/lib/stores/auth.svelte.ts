@@ -6,14 +6,18 @@
  * `session_required`, which brings the login form back without a page reload.
  */
 
-import { get, post, put, rearmSessionRedirect } from '$lib/api/client';
+import { del, get, post, put, rearmSessionRedirect } from '$lib/api/client';
 import { ApiError } from '$lib/api/errors';
 import type { ApiKeyResponse } from '$lib/api/generated/ApiKeyResponse';
 import type { ApiKeyStatusResponse } from '$lib/api/generated/ApiKeyStatusResponse';
+import type { CreateViewerRequest } from '$lib/api/generated/CreateViewerRequest';
+import type { ResetViewerPasswordRequest } from '$lib/api/generated/ResetViewerPasswordRequest';
 import type { SessionResponse } from '$lib/api/generated/SessionResponse';
 import type { SetupResponse } from '$lib/api/generated/SetupResponse';
 import type { SetupStatusResponse } from '$lib/api/generated/SetupStatusResponse';
 import type { UserResponse } from '$lib/api/generated/UserResponse';
+import type { UserRoleDto } from '$lib/api/generated/UserRoleDto';
+import type { UsersListResponse } from '$lib/api/generated/UsersListResponse';
 
 /**
  * - `loading`: asking the server where things stand.
@@ -29,6 +33,7 @@ export interface AuthSessionView {
   configured: boolean;
   authenticated: boolean;
   username: string | null;
+  role: UserRoleDto | null;
 }
 
 export class AuthStore {
@@ -45,7 +50,20 @@ export class AuthStore {
       configured: this.phase !== 'setup',
       authenticated: this.phase === 'ready',
       username: this.user?.username ?? null,
+      role: this.user?.role ?? null,
     };
+  }
+
+  get role(): UserRoleDto | null {
+    return this.user?.role ?? null;
+  }
+
+  get isViewer(): boolean {
+    return this.user?.role === 'viewer';
+  }
+
+  get isAdmin(): boolean {
+    return this.user?.role === 'admin';
   }
 
   get loading(): boolean {
@@ -133,6 +151,29 @@ export class AuthStore {
   async rotateApiKey(): Promise<string> {
     const result = await post<ApiKeyResponse>('/api/auth/api-key/rotate');
     return result.api_key;
+  }
+
+  /** Admin: lists all accounts (admins and read-only viewers). */
+  async listUsers(): Promise<UserResponse[]> {
+    const res = await get<UsersListResponse>('/api/auth/users');
+    return res.users;
+  }
+
+  /** Admin: creates a read-only viewer account. */
+  async createViewer(username: string, password: string): Promise<UserResponse> {
+    const body: CreateViewerRequest = { username, password };
+    return await post<UserResponse>('/api/auth/users', body);
+  }
+
+  /** Admin: resets a viewer account's password. */
+  async resetViewerPassword(userId: number, newPassword: string): Promise<void> {
+    const body: ResetViewerPasswordRequest = { new_password: newPassword };
+    await put(`/api/auth/users/${userId}/password`, body);
+  }
+
+  /** Admin: deletes a viewer account and revokes its sessions. */
+  async deleteViewer(userId: number): Promise<void> {
+    await del(`/api/auth/users/${userId}`);
   }
 
   async logout(): Promise<void> {

@@ -28,6 +28,7 @@ fn torrent_candidate(source: &str, name: &str, hash: Option<&str>) -> ReleaseCan
         info_hash,
         seeders: None,
         cache: CacheState::Unknown,
+        files: Vec::new(),
     }
 }
 
@@ -42,6 +43,7 @@ fn movie_candidate(source: &str, name: &str) -> ReleaseCandidate {
         info_hash: None,
         seeders: None,
         cache: CacheState::Unknown,
+        files: Vec::new(),
     }
 }
 
@@ -115,6 +117,24 @@ fn coverage_comes_from_the_parse() {
     assert_eq!(
         coverage_of("Some.Show.S02.1080p.WEB-DL"),
         Coverage::SeasonPack { season: 2 }
+    );
+    assert_eq!(
+        coverage_of("Marvels Spidey And His Amazing Friends S01 1080p HULU WEBRip DDP5 1 x264-LAZY"),
+        Coverage::SeasonPack { season: 1 }
+    );
+    assert_eq!(
+        coverage_of("Marvels Spidey And His Amazing Friends S03E41E42 1080p HULU WEB-DL DDP5 1 H"),
+        Coverage::Episodes {
+            season: 3,
+            episodes: vec![41, 42]
+        }
+    );
+    assert_eq!(
+        coverage_of("Show.S01E01-E02.1080p.WEB-DL.DDP5.1.H.264-GRP"),
+        Coverage::Episodes {
+            season: 1,
+            episodes: vec![1, 2]
+        }
     );
     assert_eq!(coverage_of("Some.Movie.2019.1080p.BluRay"), Coverage::Movie);
 }
@@ -245,6 +265,7 @@ fn a_movie_name_with_a_year_answers_a_request_without_one() {
         seeders: None,
         origin_label: None,
         cache_hint: None,
+        files: Vec::new(),
     };
     let intent = SearchIntent::from_request(&crate::app::search::intent::SearchRequest {
         media: MediaRef {
@@ -270,4 +291,117 @@ fn a_movie_name_with_a_year_answers_a_request_without_one() {
         candidate.is_some(),
         "a movie with its year must answer a year-less request"
     );
+}
+
+fn spidey_season_intent(season: u32) -> SearchIntent {
+    use crate::domain::media::{ExternalIds, MediaKind, MediaRef, Target};
+    SearchIntent {
+        media: MediaRef {
+            kind: MediaKind::Series,
+            ids: ExternalIds {
+                tmdb: Some(123523),
+                tvdb: None,
+                imdb: None,
+            },
+            title: "Spidey and His Amazing Friends".to_owned(),
+            year: Some(2021),
+        },
+        target: Target::Season { season },
+        aliases: vec!["Marvel's Spidey and His Amazing Friends".to_owned()],
+        season_episodes: Some(25),
+        collection: None,
+    }
+}
+
+#[test]
+fn hosted_file_with_season_only_title_maps_to_queried_episode_not_season_pack() {
+    use crate::domain::media::Target;
+    let raw = RawCandidate {
+        name: "Marvel's Spidey and His Amazing Friends 2022 S02 720p DSNP WEB-DL".to_owned(),
+        file_name: None,
+        size_bytes: Some(457_087_431),
+        locator: Locator::HostedFile {
+            url: SensitiveUrl::new("https://jackettio.elfhosted.com/playback/single".to_owned()),
+        },
+        info_hash: None,
+        seeders: None,
+        origin_label: None,
+        cache_hint: None,
+        files: Vec::new(),
+    };
+    let candidate = candidate_from_raw_for_target(
+        &raw,
+        &SourceId::new("stremio-jackettio").unwrap(),
+        CandidateId::new("c-spidey-hf").unwrap(),
+        &spidey_season_intent(2),
+        Some(Target::Episode {
+            season: 2,
+            episode: 1,
+        }),
+    )
+    .expect("candidate must still match the season intent");
+    assert_eq!(
+        candidate.release.coverage,
+        Coverage::Episodes {
+            season: 2,
+            episodes: vec![1],
+        }
+    );
+}
+
+#[test]
+fn torrent_with_season_only_title_remains_a_season_pack() {
+    use crate::domain::media::Target;
+    let info_hash = crate::domain::InfoHash::parse(HASH_HEX).unwrap();
+    let raw = RawCandidate {
+        name: "Marvel's Spidey and His Amazing Friends 2022 S02 720p DSNP WEB-DL".to_owned(),
+        file_name: None,
+        size_bytes: Some(12_000_000_000),
+        locator: Locator::Torrent {
+            info_hash: Some(info_hash.clone()),
+            source: TorrentSource::Magnet {
+                uri: SensitiveUrl::new(format!("magnet:?xt=urn:btih:{HASH_HEX}")),
+            },
+        },
+        info_hash: Some(info_hash),
+        seeders: Some(15),
+        origin_label: None,
+        cache_hint: None,
+        files: Vec::new(),
+    };
+    let candidate = candidate_from_raw_for_target(
+        &raw,
+        &SourceId::new("prowlarr").unwrap(),
+        CandidateId::new("c-spidey-tor").unwrap(),
+        &spidey_season_intent(2),
+        Some(Target::Season { season: 2 }),
+    )
+    .expect("torrent must match season intent");
+    assert_eq!(candidate.release.coverage, Coverage::SeasonPack { season: 2 });
+}
+
+#[test]
+fn hosted_file_with_season_only_title_and_no_episode_target_becomes_unknown() {
+    let raw = RawCandidate {
+        name: "Marvel's Spidey and His Amazing Friends 2022 S02 720p DSNP WEB-DL".to_owned(),
+        file_name: None,
+        size_bytes: Some(457_087_431),
+        locator: Locator::HostedFile {
+            url: SensitiveUrl::new("https://jackettio.elfhosted.com/playback/single".to_owned()),
+        },
+        info_hash: None,
+        seeders: None,
+        origin_label: None,
+        cache_hint: None,
+        files: Vec::new(),
+    };
+    let candidate = candidate_from_raw_for_target(
+        &raw,
+        &SourceId::new("stremio-jackettio").unwrap(),
+        CandidateId::new("c-spidey-unknown").unwrap(),
+        &spidey_season_intent(2),
+        None,
+    )
+    .expect("candidate must still match season intent");
+    assert_eq!(candidate.release.coverage, Coverage::Unknown);
 }

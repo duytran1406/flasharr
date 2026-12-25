@@ -122,6 +122,10 @@ pub struct LibraryEntry {
     pub episode_file_count: Option<u32>,
     /// Series only: total episodes (for "missing" count).
     pub total_episode_count: Option<u32>,
+    /// Regular episodes, excluding only known future episodes without a file.
+    pub coverage_episode_count: Option<u32>,
+    /// Regular episodes with a file, including early releases.
+    pub coverage_file_count: Option<u32>,
     /// Movies only.
     pub runtime_minutes: Option<u32>,
     /// When the next episode airs, or when the movie came out.

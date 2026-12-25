@@ -76,21 +76,26 @@ pub async fn request_import(
 ) -> Result<ImportTicket, CoreError> {
     validate_placed_kind(ctx.kind, placed)?;
     let acq_str = placed.acquisition.as_str();
-    let ticket = ImporterContext::ticket_for(acq_str);
-
-    // Idempotency: asking twice for the same acquisition returns the same ticket.
+    // Persist exact requested paths in the ticket: another episode of the same
+    // torrent must never reuse the first episode's successful import.
+    let ticket = ImportTicket(format!(
+        "{TICKET_PREFIX}files:{}",
+        serde_json::to_string(&(acq_str, &placed.paths))
+            .map_err(|e| CoreError::permanent(e.to_string()))?
+    ));
     if ctx.cached_ticket(&ticket).is_some() {
         return Ok(ticket);
     }
-    if !ctx
-        .store
-        .find_files_by_acquisition(acq_str)
-        .await?
-        .is_empty()
-    {
+    let existing = ctx.store.find_files_by_acquisition(acq_str).await?;
+    let mut remaining = placed.clone();
+    remaining
+        .paths
+        .retain(|path| !existing.iter().any(|file| file.absolute_path == *path));
+    if !placed.paths.is_empty() && remaining.paths.is_empty() {
         ctx.remember_ticket(&ticket, ImportStatus::Imported);
         return Ok(ticket);
     }
+    let placed = &remaining;
     if placed.paths.is_empty() {
         return Err(CoreError::invalid(
             "No placed file paths were supplied for import.",
@@ -119,6 +124,24 @@ pub async fn import_status(
     ctx: &ImporterContext,
     ticket: &ImportTicket,
 ) -> Result<ImportStatus, CoreError> {
+    if let Some(encoded) = ticket.0.strip_prefix("embedded:files:") {
+        let (acq_id, paths): (String, Vec<String>) = serde_json::from_str(encoded)
+            .map_err(|_| CoreError::invalid("Invalid embedded file import ticket."))?;
+        if paths.is_empty() {
+            return Err(CoreError::invalid("Empty file import ticket."));
+        }
+        let files = ctx.store.find_files_by_acquisition(&acq_id).await?;
+        return Ok(
+            if paths
+                .iter()
+                .all(|path| files.iter().any(|file| file.absolute_path == *path))
+            {
+                ImportStatus::Imported
+            } else {
+                ImportStatus::Pending
+            },
+        );
+    }
     let Some(acq_id) = ticket.0.strip_prefix(TICKET_PREFIX) else {
         return Err(CoreError::invalid(format!(
             "Unrecognized embedded import ticket '{}'.",

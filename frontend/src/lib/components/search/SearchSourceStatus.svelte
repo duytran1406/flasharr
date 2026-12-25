@@ -1,20 +1,18 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { Check, Clock, TriangleAlert } from 'lucide-svelte';
   import type { SearchState } from '$lib/stores/search.reducer';
 
-  let { state: searchState }: { state: SearchState } = $props();
+  let { state: search, shown }: { state: SearchState; shown?: number } = $props();
   let now = $state(Date.now());
+  const pending = $derived(search.sources.filter((s) => s.state === 'searching').length);
+  const scanning = $derived(search.lifecycle === 'running' && pending > 0);
 
-  onMount(() => {
-    const timer = setInterval(() => {
-      now = Date.now();
-    }, 1000);
+  $effect(() => {
+    if (!scanning) return;
+    now = Date.now();
+    const timer = setInterval(() => (now = Date.now()), 1000);
     return () => clearInterval(timer);
   });
-
-  const answered = $derived(
-    searchState.sources.filter((s) => ['done', 'failed', 'timed_out'].includes(s.state)).length,
-  );
 
   function elapsed(start: number) {
     const seconds = Math.max(0, Math.floor((now - start) / 1000));
@@ -22,151 +20,70 @@
   }
 </script>
 
-<div class="telemetry-bar" aria-label="Indexer scan status">
-  <div class="source-pills">
-    {#each searchState.sources as source (source.source)}
-      <div
-        class="source-pill"
-        class:searching={source.state === 'searching'}
-        class:done={source.state === 'done'}
-        class:failed={source.state === 'failed' || source.state === 'timed_out'}
-        title={source.message ?? undefined}
-      >
-        <span class="dot" aria-hidden="true"></span>
-        <strong>{source.label}</strong>
-        <span class="meta">
-          {source.state === 'searching'
-            ? elapsed(source.startedAt)
-            : source.state === 'done'
-              ? `${source.count ?? 0}`
-              : source.state === 'timed_out'
-                ? 'timeout'
-                : 'failed'}
-        </span>
-      </div>
+<div class="source-status">
+  <ul aria-label="Source status">
+    {#each search.sources as source (source.source)}
+      <li>
+        {#if source.state === 'done'}
+          <Check size={16} aria-hidden="true" />
+          {source.label} <b>{source.count ?? 0}</b>
+        {:else if source.state === 'searching' && scanning}
+          <Clock size={16} aria-hidden="true" />
+          {source.label} <b>{elapsed(source.startedAt)}</b>
+        {:else}
+          <TriangleAlert size={16} aria-hidden="true" color="var(--cui-warning)" />
+          <span
+            >{source.label}: {source.message ||
+              (source.state === 'timed_out' ? 'Timed out' : 'Unavailable')}</span
+          >
+        {/if}
+      </li>
     {/each}
-  </div>
-
-  <p class="summary" role="status">
-    {#if searchState.lifecycle === 'finished'}
-      Done · <b>{searchState.rows.length}</b> releases ({searchState.total} offers)
-    {:else if searchState.lifecycle === 'cancelled'}
-      Cancelled
+  </ul>
+  <p role="status">
+    {#if search.lifecycle === 'cancelled'}
+      Search cancelled
+    {:else if search.lifecycle === 'running'}
+      {search.sources.length - pending} of {search.sources.length} sources responded
     {:else}
-      Scanning <b>{answered}/{searchState.sources.length}</b> sources…
+      {#if shown !== undefined && shown !== search.rows.length}<b>{shown}</b> of{/if}
+      <b>{search.rows.length}</b>
+      {search.rows.length === 1 ? 'release' : 'releases'}
+      {#if (shown === undefined || shown === search.rows.length) && search.total > search.rows.length}
+        · {search.total} offers{/if}
     {/if}
   </p>
 </div>
 
 <style>
-  .telemetry-bar {
+  .source-status,
+  ul,
+  li {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: var(--cui-space-sm);
-    padding-block: var(--cui-space-xs);
-    color: var(--cui-text-secondary);
-    font: 12px var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
+    gap: var(--cui-space-xs);
   }
 
-  .source-pills {
-    display: flex;
+  .source-status,
+  ul {
     flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
+    column-gap: var(--cui-space-md);
+    padding: 0;
+    margin: 0;
     min-width: 0;
   }
 
-  .source-pill {
-    overflow-wrap: anywhere;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 3px 9px;
-    border-radius: var(--cui-radius-full);
-    background: var(--cui-surface-1);
-    border: 1px solid var(--cui-glass-border);
-    font-size: var(--cui-text-xs);
-  }
-
-  .source-pill strong {
-    color: var(--cui-text-primary);
-    font-weight: 700;
-  }
-
-  .source-pill .meta {
-    color: var(--cui-text-tertiary);
-    font-weight: 700;
-  }
-
-  .source-pill.searching {
-    border-color: color-mix(in srgb, var(--cui-primary) 36%, var(--cui-glass-border));
-  }
-
-  .source-pill.searching .meta {
-    color: var(--cui-primary);
-  }
-
-  .source-pill.done {
-    border-color: color-mix(in srgb, var(--cui-secondary) 36%, var(--cui-glass-border));
-  }
-
-  .source-pill.done .meta {
-    color: var(--cui-secondary);
-  }
-
-  .source-pill.failed {
-    border-color: color-mix(in srgb, var(--cui-danger) 40%, var(--cui-glass-border));
-    color: var(--cui-danger);
-  }
-
-  .source-pill.failed strong,
-  .source-pill.failed .meta {
-    color: var(--cui-danger);
-  }
-
-  .dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--cui-text-tertiary);
-    flex-shrink: 0;
-  }
-
-  .searching .dot {
-    background: var(--cui-primary);
-  }
-
-  .done .dot {
-    background: var(--cui-secondary);
-  }
-
-  .failed .dot {
-    background: var(--cui-danger);
-  }
-
-  .summary {
-    margin: 0;
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-tertiary);
+  .source-status {
+    justify-content: space-between;
+    padding-block: var(--cui-space-xs);
+    color: var(--cui-text-secondary);
+    font-size: var(--cui-text-sm);
     overflow-wrap: anywhere;
   }
 
-  .summary b {
+  b {
+    font: 600 var(--cui-text-xs)/1.4 var(--cui-font-mono);
     color: var(--cui-text-primary);
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    .searching .dot {
-      animation: pulse 1.1s ease-in-out infinite;
-    }
-  }
-
-  @keyframes pulse {
-    50% {
-      opacity: 0.35;
-    }
+    font-variant-numeric: tabular-nums;
   }
 </style>

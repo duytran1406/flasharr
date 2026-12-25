@@ -2,9 +2,9 @@
 /**
  * Flasharr v3 Model Context Protocol (MCP) Server — Zero-Dependency Node 20/22 Stdio Server.
  *
- * Exposes 12 purpose-built Flasharr tools (7 read-only live diagnostic tools, 4 offline
+ * Exposes 15 purpose-built Flasharr tools (10 read-only live diagnostic/monitor tools, 4 offline
  * local-repo vibecoding & guardrail tools, and 1 opt-in env-gated `flasharr_safe_action`),
- * plus 4 MCP Resources and 2 MCP Prompts.
+ * plus 5 MCP Resources and 4 MCP Prompts.
  *
  * Environment variables:
  *   FLASHARR_MCP_URL              Default Flasharr URL (default: http://127.0.0.1:8484)
@@ -161,10 +161,10 @@ export function createFlasharrMcpServer({ env = process.env, client: customClien
         instructions:
           `Flasharr v3 MCP server connected (default target: ${client.config.defaultBaseUrl}, ` +
           `actions_enabled: ${client.config.allowActions}, repo: ${repoRoot}). ` +
-          'Use read-only live tools (`flasharr_doctor`, `flasharr_logs_query`, `flasharr_ws_replay`, ' +
-          '`flasharr_library_debug`, `flasharr_search_explain`, `flasharr_acquisitions_inspect`, `flasharr_plugin_probe`) ' +
-          'for runtime debugging, and offline tools (`flasharr_api_contract`, `flasharr_ui_kit`, ' +
-          '`flasharr_check_fast`, `flasharr_ui_probe`) for full-stack Rust + Svelte 5 vibecoding.',
+          'Use read-only live tools (`flasharr_health_monitor`, `flasharr_doctor`, `flasharr_logs_query`, `flasharr_ws_replay`, ' +
+          '`flasharr_library_debug`, `flasharr_search_explain`, `flasharr_acquisitions_inspect`, `flasharr_plugin_probe`, ' +
+          '`flasharr_dubbing_debug`, `flasharr_config_inspect`) for runtime health & debugging, and offline tools ' +
+          '(`flasharr_api_contract`, `flasharr_ui_kit`, `flasharr_check_fast`, `flasharr_ui_probe`) for full-stack Rust + Svelte 5 vibecoding.',
       });
     }
 

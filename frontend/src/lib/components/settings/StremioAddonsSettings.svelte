@@ -44,10 +44,17 @@
 
   const STREMIO_PLUGIN = 'stremio';
 
+  interface Props {
+    embeddedInBanner?: boolean;
+  }
+
+  let { embeddedInBanner = false }: Props = $props();
+
   let showAddModal = $state(false);
   let inspectedAddonId = $state<string | null>(null);
   let pendingDelete = $state<StremioAddonView | null>(null);
 
+  let quickUrl = $state('');
   let installUrl = $state('');
   let addons = $state<StremioAddonView[]>([]);
   let instances = $state<PluginInstanceDto[]>([]);
@@ -76,6 +83,22 @@
   const inspectedIndex = $derived(
     inspectedAddonId ? addons.findIndex((item) => item.id === inspectedAddonId) : -1,
   );
+  const availableQuickPresets = $derived(
+    STREMIO_PRESETS.filter((preset) => !isStremioPresetInstalled(preset, addons)),
+  );
+
+  function badgeToneForConfig(kind: string): 'success' | 'danger' | 'warning' | 'neutral' {
+    if (kind === 'configured') return 'success';
+    if (kind === 'required') return 'danger';
+    if (kind === 'optional') return 'warning';
+    return 'neutral';
+  }
+
+  function badgeToneForResource(tone: string): 'success' | 'accent' | 'neutral' {
+    if (tone === 'stream') return 'success';
+    if (tone === 'catalog' || tone === 'subtitles' || tone === 'meta') return 'accent';
+    return 'neutral';
+  }
 
   // Tracks legacy addons already queued for one-shot manifest enrichment (zero polling).
   const attemptedLegacySyncIds: Record<string, boolean> = {};
@@ -98,14 +121,32 @@
     }
   }
 
-  function openAddModal() {
-    installUrl = '';
+  function openAddModal(prefillUrl = '') {
+    installUrl = prefillUrl;
     preview = null;
     previewNormalizedUrl = '';
     previewLogoFailed = false;
     modalMessage = '';
     modalMessageIsError = false;
     showAddModal = true;
+  }
+
+  function handleQuickAddSubmit(event: SubmitEvent) {
+    event.preventDefault();
+    const candidate = quickUrl.trim();
+    if (!candidate) {
+      openAddModal();
+      return;
+    }
+    const normalized = normalizeStremioInstallUrl(candidate) ?? candidate;
+    quickUrl = '';
+    openAddModal(normalized);
+    void previewAddon(normalized);
+  }
+
+  function handleQuickPreset(preset: StremioPreset) {
+    openAddModal(preset.url);
+    void previewAddon(preset.url);
   }
 
   function instanceFor(id: string): PluginInstanceDto | undefined {
@@ -484,184 +525,273 @@
   });
 </script>
 
-<section class="stremio-cluster" aria-labelledby="stremio-addons-title">
-  <header class="cluster-header">
-    <div class="cluster-title-row">
-      <h3 id="stremio-addons-title">Stremio Stream &amp; Catalog Addons</h3>
-      <Badge
-        variant={addons.some((a) => a.enabled) ? 'success' : 'grey'}
-        text={`${addons.filter((a) => a.enabled).length}/${addons.length} Active`}
-        size="xs"
-        noDot={!addons.some((a) => a.enabled)}
-      />
-    </div>
-
-    <div class="cluster-actions">
-      <Button
-        variant="ghost"
-        size="sm"
-        loading={refreshing}
-        disabled={refreshing || busy || addons.length === 0}
+<section
+  class="stremio-surface"
+  class:embedded={embeddedInBanner}
+  aria-labelledby="stremio-addons-title"
+>
+  {#if embeddedInBanner}
+    <h2 id="stremio-addons-title" class="sr-only">Stremio stream &amp; catalog addons</h2>
+  {:else}
+    <div class="bento-head">
+      <span class="head-logo" aria-hidden="true"><Puzzle size={20} /></span>
+      <h2 id="stremio-addons-title">STREMIO ADDONS</h2>
+      <span class="installed-count">{addons.length} INSTALLED</span>
+      <button
+        class="refresh-action"
+        type="button"
+        title="Refresh addon manifests"
         aria-label="Refresh addon manifests"
+        disabled={refreshing || busy || addons.length === 0}
         onclick={refreshAll}
-        ><RefreshCw size={16} aria-hidden="true" />
-        Test All
-      </Button>
-      <Button variant="secondary" size="sm" onclick={openAddModal}
-        ><Plus size={16} aria-hidden="true" />
-        Add Stremio Addon
-      </Button>
+      >
+        <span class:spinning={refreshing}><RefreshCw size={16} aria-hidden="true" /></span>
+      </button>
     </div>
-  </header>
 
-  {#if message}
-    <p class="status-banner" class:error={messageIsError} role="status" aria-live="polite">
-      {message}
-    </p>
+    <div class="card-banner">
+      <div class="banner-dots" aria-hidden="true"></div>
+      <div class="banner-logo-ring" aria-hidden="true">
+        <Puzzle size={36} />
+      </div>
+    </div>
   {/if}
 
-  <div class="addon-tile-grid" role="group" aria-label="Installed Stremio addons">
-    {#each addons as addon, index (addon.id)}
-      {@const resourcePills = formatResourcePills(addon.resources, addon.catalogCount)}
-      {@const configStatus = getDebridConfigStatus({
-        configurable: addon.configurable,
-        configurationRequired: addon.configurationRequired,
-        hasCustomConfig: addon.hasCustomConfig,
-        transportHost: addon.transportHost,
-        configureUrl: addon.configureUrl,
-      })}
-      {@const health = healthById[addon.id]}
-      {@const isSyncing = syncingIds.includes(addon.id) || rowBusyId === addon.id}
-
-      <article class="bento-card addon-tile" class:disabled={!addon.enabled}>
+  <div class="bento-body">
+    <div class="add-block">
+      <form onsubmit={handleQuickAddSubmit}>
+        <input
+          id="stremio-quick-url"
+          aria-label="Addon manifest URL"
+          type="text"
+          inputmode="url"
+          spellcheck="false"
+          bind:value={quickUrl}
+          placeholder="https://addon.example.com/manifest.json"
+          autocomplete="url"
+          disabled={busy}
+        />
+        <Button
+          class="primary-add"
+          type="submit"
+          size="sm"
+          accent="var(--addon-accent)"
+          title="Add Stremio addon"
+          aria-label="Add Stremio addon"
+          disabled={busy}
+        >
+          <Plus size={18} aria-hidden="true" />
+        </Button>
+      </form>
+      <div class="quick-add">
+        {#if availableQuickPresets.length > 0}
+          <span>Quick add</span>
+          {#each availableQuickPresets as preset (preset.name)}
+            <button
+              type="button"
+              disabled={busy}
+              title={`${preset.name} — ${preset.tagline}`}
+              onclick={() => handleQuickPreset(preset)}
+            >
+              <Puzzle size={14} aria-hidden="true" />
+              <span>{preset.name}</span>
+            </button>
+          {/each}
+        {/if}
         <button
           type="button"
-          class="tile-main-hit"
-          aria-label={`Inspect and configure ${addon.name}`}
-          onclick={() => {
-            detailMessage = '';
-            detailMessageIsError = false;
-            inspectedAddonId = addon.id;
-          }}
+          class="quick-modal-trigger"
+          disabled={busy}
+          onclick={() => openAddModal()}
         >
-          <div class="tile-head">
-            <div class="addon-icon" aria-hidden="true">
-              {#if addon.logo && !failedLogos.includes(addon.id)}
-                <img
-                  src={addon.logo}
-                  alt=""
-                  referrerpolicy="no-referrer"
-                  onerror={() => (failedLogos = [...failedLogos, addon.id])}
-                />
-              {:else}
-                <span class="addon-monogram">{addonMonogram(addon.name)}</span>
-              {/if}
-            </div>
-
-            <div class="tile-title-block">
-              <div class="tile-name-line">
-                <strong>{addon.name}</strong>
-                <span class="priority-pill" title="Resolution priority">#{index + 1}</span>
-              </div>
-              <span class="tile-host mono">
-                {addon.transportHost || addon.manifestId || 'Stremio manifest'}
-                {#if addon.version}· v{addon.version}{/if}
-              </span>
-            </div>
-
-            {#if isSyncing}
-              <span class="health-pill syncing">Syncing…</span>
-            {:else if health}
-              <span
-                class="health-pill"
-                class:ok={health.healthy}
-                class:bad={!health.healthy}
-                title={health.message}
-              >
-                <span class="health-dot" aria-hidden="true"></span>
-                {#if health.healthy}
-                  {health.latency_ms !== null ? `${health.latency_ms}ms` : 'Healthy'}
-                {:else}
-                  Offline
-                {/if}
-              </span>
-            {:else}
-              <span class="health-pill idle">{addon.enabled ? 'Enabled' : 'Disabled'}</span>
-            {/if}
-          </div>
-
-          <div class="tile-pills">
-            <span class="cap-pill config-{configStatus.kind}">{configStatus.label}</span>
-            {#each resourcePills.slice(0, 3) as pill (pill.key)}
-              <span class="cap-pill tone-{pill.tone}">{pill.label}</span>
-            {/each}
-          </div>
+          <Plus size={14} aria-hidden="true" />
+          <span>Add Stremio addon</span>
         </button>
+      </div>
+    </div>
 
-        <div class="tile-controls">
-          <label class="quick-toggle">
-            <input
-              type="checkbox"
-              checked={addon.enabled}
-              disabled={rowBusyId !== null}
-              aria-label={`Toggle ${addon.name}`}
-              onchange={() => toggleAddon(addon)}
-            />
-            <span>{addon.enabled ? 'Enabled' : 'Paused'}</span>
-          </label>
+    <div class="block-divider"></div>
 
-          <div class="tile-mini-actions">
-            <button
-              type="button"
-              class="mini-icon-btn"
-              title="Move up in resolution priority"
-              aria-label={`Move ${addon.name} up`}
-              disabled={index === 0 || rowBusyId !== null}
-              onclick={() => moveAddon(addon, -1)}
-            >
-              ↑
-            </button>
-            <button
-              type="button"
-              class="mini-icon-btn"
-              title="Move down in resolution priority"
-              aria-label={`Move ${addon.name} down`}
-              disabled={index === addons.length - 1 || rowBusyId !== null}
-              onclick={() => moveAddon(addon, 1)}
-            >
-              ↓
-            </button>
-            <button
-              type="button"
-              class="mini-icon-btn"
-              title={`Details & options for ${addon.name}`}
-              aria-label={`Configure ${addon.name}`}
-              onclick={() => {
-                detailMessage = '';
-                detailMessageIsError = false;
-                inspectedAddonId = addon.id;
-              }}
-            >
-              <SlidersHorizontal size={16} aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-      </article>
-    {/each}
+    {#if message}
+      <p class="status-banner" class:error={messageIsError} role="status" aria-live="polite">
+        {message}
+      </p>
+    {/if}
 
-    <!-- Authentic Sonarr/Radarr '+' Add Tile -->
-    <button
-      type="button"
-      class="add-addon-tile"
-      aria-label="Add Stremio Addon"
-      onclick={openAddModal}
-    >
-      <span class="add-plus-circle" aria-hidden="true">
-        <Plus size={16} aria-hidden="true" />
-      </span>
-      <strong>Add Stremio Addon</strong>
-      <span>Torrentio · Comet · MediaFusion · Manifest URL</span>
-    </button>
+    <div class="list-header">
+      <h3>YOUR ADDONS</h3>
+      <div class="list-header-right">
+        <span
+          >{addons.length} installed · {addons.filter((addon) => addon.enabled).length} enabled</span
+        >
+        {#if embeddedInBanner}
+          <button
+            class="refresh-action compact"
+            type="button"
+            title="Refresh addon manifests"
+            aria-label="Refresh addon manifests"
+            disabled={refreshing || busy || addons.length === 0}
+            onclick={refreshAll}
+          >
+            <span class:spinning={refreshing}><RefreshCw size={14} aria-hidden="true" /></span>
+          </button>
+        {/if}
+      </div>
+    </div>
+
+    {#if addons.length}
+      <ol class="addon-list" aria-label="Addon resolution priority">
+        {#each addons as addon, index (addon.id)}
+          {@const resourcePills = formatResourcePills(addon.resources, addon.catalogCount)}
+          {@const configStatus = getDebridConfigStatus({
+            configurable: addon.configurable,
+            configurationRequired: addon.configurationRequired,
+            hasCustomConfig: addon.hasCustomConfig,
+            transportHost: addon.transportHost,
+            configureUrl: addon.configureUrl,
+          })}
+          {@const health = healthById[addon.id]}
+          {@const isSyncing = syncingIds.includes(addon.id) || rowBusyId === addon.id}
+
+          <li class="addon-card" class:disabled={!addon.enabled}>
+            <div class="card-summary">
+              <div class="addon-icon" aria-hidden="true">
+                {#if addon.logo && !failedLogos.includes(addon.id)}
+                  <img
+                    src={addon.logo}
+                    alt=""
+                    referrerpolicy="no-referrer"
+                    onerror={() => (failedLogos = [...failedLogos, addon.id])}
+                  />
+                {:else}
+                  <Puzzle size={22} />
+                {/if}
+              </div>
+
+              <div class="addon-row-name">
+                <strong>{addon.name}</strong>
+                <span class="priority-tag mono" title="Resolution priority">#{index + 1}</span>
+              </div>
+
+              <div class="addon-row-badges">
+                <span class="addon-version mono">v{addon.version || '—'}</span>
+                <span class="addon-sep" aria-hidden="true">-</span>
+                {#if isSyncing}
+                  <Badge tone="accent" size="xs" dot>Syncing…</Badge>
+                {:else if health}
+                  <Badge
+                    tone={health.healthy ? 'success' : 'danger'}
+                    size="xs"
+                    mono
+                    dot
+                    title={health.message}
+                  >
+                    {health.healthy
+                      ? health.latency_ms !== null
+                        ? `${health.latency_ms}ms`
+                        : 'Healthy'
+                      : 'Offline'}
+                  </Badge>
+                {:else}
+                  <Badge tone={addon.enabled ? 'neutral' : 'warning'} size="xs" mono>
+                    {addon.enabled ? 'Ready' : 'Paused'}
+                  </Badge>
+                {/if}
+                <Badge tone={badgeToneForConfig(configStatus.kind)} size="xs">
+                  {configStatus.label}
+                </Badge>
+                {#each resourcePills as pill (pill.key)}
+                  {@const rTone = badgeToneForResource(pill.tone)}
+                  <Badge tone={rTone} size="xs">
+                    {pill.label}
+                  </Badge>
+                {/each}
+              </div>
+
+              <p
+                class="addon-row-desc"
+                title={addon.description ||
+                  addon.transportHost ||
+                  addon.manifestId ||
+                  'No description provided.'}
+              >
+                {addon.description ||
+                  addon.transportHost ||
+                  addon.manifestId ||
+                  'No description provided.'}
+              </p>
+            </div>
+
+            <div class="card-divider"></div>
+
+            <div class="card-controls">
+              <label class="addon-toggle">
+                <input
+                  type="checkbox"
+                  checked={addon.enabled}
+                  disabled={rowBusyId !== null}
+                  aria-label={`Toggle ${addon.name}`}
+                  onchange={() => toggleAddon(addon)}
+                />
+                <span aria-hidden="true"></span>
+                <b>{addon.enabled ? 'Enabled' : 'Disabled'}</b>
+              </label>
+
+              <div class="row-actions">
+                <button
+                  type="button"
+                  class="icon-action"
+                  title="Move up in resolution priority"
+                  aria-label={`Move ${addon.name} up`}
+                  disabled={index === 0 || rowBusyId !== null}
+                  onclick={() => moveAddon(addon, -1)}
+                >
+                  ↑
+                </button>
+                <button
+                  type="button"
+                  class="icon-action"
+                  title="Move down in resolution priority"
+                  aria-label={`Move ${addon.name} down`}
+                  disabled={index === addons.length - 1 || rowBusyId !== null}
+                  onclick={() => moveAddon(addon, 1)}
+                >
+                  ↓
+                </button>
+                <button
+                  type="button"
+                  class="icon-action"
+                  title={`Details & options for ${addon.name}`}
+                  aria-label={`Configure ${addon.name}`}
+                  onclick={() => {
+                    detailMessage = '';
+                    detailMessageIsError = false;
+                    inspectedAddonId = addon.id;
+                  }}
+                >
+                  <SlidersHorizontal size={16} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  class="icon-action danger"
+                  title={`Delete ${addon.name}`}
+                  aria-label={`Delete ${addon.name}`}
+                  disabled={rowBusyId !== null}
+                  onclick={() => {
+                    deleteError = '';
+                    pendingDelete = addon;
+                  }}
+                >
+                  <Trash2 size={16} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </li>
+        {/each}
+      </ol>
+    {:else}
+      <p class="empty-state">No addons installed. Add a manifest URL or choose a preset.</p>
+    {/if}
   </div>
 </section>
 
@@ -672,14 +802,14 @@
     if (!busy) showAddModal = false;
   }}
   maxWidth="640px"
-  accent="var(--cui-primary)"
-  ariaLabel="Add Stremio Addon"
+  accent="#9966CC"
+  ariaLabel="Add Stremio addon"
 >
   {#snippet header()}
     <div class="modal-heading">
       <span class="modal-lead-icon"><Puzzle size={18} aria-hidden="true" /></span>
       <div>
-        <h3>Add Stremio Addon</h3>
+        <h3>Add Stremio addon</h3>
         <p class="modal-sub">
           Pick a curated Debrid-ready preset or paste any <code>https://</code> /
           <code>stremio://</code> manifest URL to inspect before installing.
@@ -689,7 +819,7 @@
     <button
       class="close-btn"
       type="button"
-      aria-label="Close Add Stremio Addon dialog"
+      aria-label="Close Add Stremio addon dialog"
       disabled={busy}
       onclick={() => {
         showAddModal = false;
@@ -967,7 +1097,7 @@
       inspectedAddonId = null;
     }}
     maxWidth="580px"
-    accent="var(--cui-primary)"
+    accent="#9966CC"
     ariaLabel={`Configure ${addon.name}`}
   >
     {#snippet header()}
@@ -1218,119 +1348,386 @@
 {/if}
 
 <style>
-  .stremio-cluster {
+  .stremio-surface {
+    --addon-accent: #9966cc;
     display: flex;
-    flex-direction: column;
-    gap: var(--cui-space-sm);
     width: 100%;
+    height: 100%;
+    flex: 1 1 0;
     min-width: 0;
-  }
-
-  .cluster-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--cui-space-xs);
-  }
-
-  .cluster-title-row {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 0.55rem;
-  }
-
-  .cluster-title-row h3 {
-    margin: 0;
-    font-family: var(--cui-font-heading);
-    font-size: 0.96rem;
-    font-weight: 800;
-    color: var(--cui-text-primary);
-  }
-
-  .cluster-actions {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 0.45rem;
-  }
-
-  .status-banner {
-    margin: 0;
-    padding: 0.5rem 0.75rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid color-mix(in srgb, var(--cui-secondary) 36%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-secondary) 9%, var(--cui-surface-1));
-    color: var(--cui-secondary);
-    font-size: 0.76rem;
-  }
-
-  .status-banner.error {
-    border-color: color-mix(in srgb, var(--cui-danger) 42%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-danger) 10%, var(--cui-surface-1));
-    color: var(--cui-danger);
-  }
-
-  .addon-tile-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
-    gap: var(--cui-space-sm);
-  }
-
-  .addon-tile {
-    display: flex;
+    min-height: 0;
+    box-sizing: border-box;
     flex-direction: column;
-    justify-content: space-between;
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 22%, var(--cui-glass-border));
     overflow: hidden;
-    transition: border-color var(--cui-duration-fast) var(--cui-ease-standard);
+    clip-path: var(--cui-chamfer-sm);
+    border: 1px solid color-mix(in srgb, var(--addon-accent) 28%, var(--cui-line));
+    background: color-mix(in srgb, var(--cui-surface-1) 88%, transparent);
   }
 
-  .addon-tile:hover {
-    border-color: color-mix(in srgb, var(--cui-primary) 52%, var(--cui-glass-border));
-  }
-
-  .addon-tile.disabled {
-    opacity: 0.72;
-    border-color: var(--cui-glass-border);
-  }
-
-  .tile-main-hit {
-    display: flex;
-    flex-direction: column;
-    gap: 0.65rem;
-    width: 100%;
-    padding: 0.85rem 0.95rem 0.7rem;
+  .stremio-surface.embedded {
     border: 0;
+    clip-path: none;
     background: transparent;
-    color: inherit;
-    text-align: left;
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .refresh-action.compact {
+    width: 28px;
+    height: 28px;
+  }
+
+  .list-header-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .bento-head,
+  .card-banner,
+  .quick-add,
+  .list-header,
+  .card-summary,
+  .card-controls,
+  .addon-toggle,
+  .row-actions {
+    display: flex;
+    align-items: center;
+  }
+
+  .bento-head {
+    position: relative;
+    flex: none;
+    gap: 0.55rem;
+    overflow: hidden;
+    padding: 0.65rem 0.9rem;
+    border-left: 3px solid var(--addon-accent);
+    font-family: var(--cui-font-mono);
+  }
+
+  .bento-head::after,
+  .banner-dots {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(rgba(0, 0, 0, 0.28) 1px, transparent 1px);
+    background-size: 6px 6px;
+    pointer-events: none;
+  }
+
+  .bento-head::after {
+    mask-image: linear-gradient(to right, #000, transparent 70%);
+  }
+
+  .bento-head > * {
+    position: relative;
+    z-index: 1;
+  }
+
+  .bento-head h2 {
+    flex: 1;
+    margin: 0;
+    color: var(--cui-text-primary);
+    font-size: var(--cui-text-xs);
+    font-weight: 800;
+    letter-spacing: 0.12em;
+  }
+
+  .head-logo {
+    display: grid;
+    place-items: center;
+    color: var(--addon-accent);
+    filter: drop-shadow(0 0 8px color-mix(in srgb, var(--addon-accent) 65%, transparent));
+  }
+
+  .installed-count {
+    color: color-mix(in srgb, var(--addon-accent) 82%, var(--cui-text-secondary));
+    font: 800 0.65rem/1 var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.08em;
+  }
+
+  .refresh-action {
+    display: grid;
+    width: 34px;
+    height: 34px;
+    place-items: center;
+    flex: none;
+    padding: 0;
+    border: 1px solid color-mix(in srgb, var(--addon-accent) 45%, var(--cui-line));
+    clip-path: var(--cui-chamfer-xs);
+    background: color-mix(in srgb, var(--addon-accent) 10%, var(--cui-surface-2));
+    color: var(--addon-accent);
+    cursor: pointer;
+    transition:
+      border-color var(--cui-duration-fast) var(--cui-ease-out),
+      background-color var(--cui-duration-fast) var(--cui-ease-out);
+  }
+
+  .refresh-action:hover:not(:disabled) {
+    border-color: var(--addon-accent);
+    background: color-mix(in srgb, var(--addon-accent) 18%, var(--cui-surface-2));
+  }
+
+  .refresh-action:focus-visible,
+  .quick-add button:focus-visible,
+  .icon-action:focus-visible,
+  .preset-pick:focus-visible,
+  .preset-configure:focus-visible {
+    outline: 2px solid var(--addon-accent);
+    outline-offset: 2px;
+  }
+
+  .refresh-action:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  .spinning {
+    display: inline-flex;
+    animation: stremio-spin 0.8s linear infinite;
+  }
+
+  @keyframes stremio-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  .card-banner {
+    position: relative;
+    justify-content: center;
+    height: 68px;
+    flex: none;
+    overflow: hidden;
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--addon-accent) 18%, transparent),
+      color-mix(in srgb, var(--addon-accent) 7%, transparent) 52%,
+      color-mix(in srgb, var(--cui-surface-0) 65%, transparent)
+    );
+  }
+
+  .banner-logo-ring {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    width: 48px;
+    height: 48px;
+    place-items: center;
+    color: var(--addon-accent);
+    filter: drop-shadow(0 0 12px color-mix(in srgb, var(--addon-accent) 72%, transparent));
+  }
+
+  .bento-body {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    flex: 1 1 0;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 14px 16px 12px;
+  }
+
+  .stremio-surface.embedded .bento-body {
+    padding: 0;
+  }
+
+  .add-block {
+    flex: none;
+  }
+
+  .add-block form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.5rem;
+  }
+
+  .add-block input {
+    min-width: 0;
+    min-height: 40px;
+    padding: 0.5rem 0.8rem;
+    border: 1px solid color-mix(in srgb, var(--addon-accent) 28%, var(--cui-line));
+    border-radius: 0;
+    clip-path: var(--cui-chamfer-xs);
+    background: var(--cui-input-bg);
+    color: var(--cui-text-primary);
+    font: 400 var(--cui-text-sm)/1.3 var(--cui-font-mono);
+  }
+
+  .add-block input:focus-visible {
+    outline: 2px solid var(--addon-accent);
+    outline-offset: 1px;
+  }
+
+  :global(.primary-add.flasharr-btn) {
+    display: grid;
+    width: 40px;
+    min-width: 40px;
+    height: 40px;
+    min-height: 40px;
+    place-items: center;
+    padding: 0;
+  }
+
+  .quick-add {
+    gap: 0.45rem;
+    margin-top: 0.65rem;
+    flex-wrap: wrap;
+  }
+
+  .quick-add > span {
+    margin-right: 0.2rem;
+    color: var(--cui-text-secondary);
+    font-size: var(--cui-text-xs);
+  }
+
+  .quick-add button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-height: 32px;
+    padding: 0.3rem 0.65rem;
+    border: 1px solid color-mix(in srgb, var(--addon-accent) 26%, var(--cui-line));
+    border-radius: 0;
+    clip-path: var(--cui-chamfer-xs);
+    background: color-mix(in srgb, var(--cui-surface-2) 86%, transparent);
+    color: var(--cui-text-secondary);
+    font-size: var(--cui-text-xs);
     cursor: pointer;
   }
 
-  .tile-main-hit:focus-visible {
-    outline: 2px solid var(--cui-primary);
-    outline-offset: -2px;
+  .quick-add button:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--addon-accent) 62%, var(--cui-line));
+    background: color-mix(in srgb, var(--addon-accent) 12%, var(--cui-surface-2));
+    color: var(--cui-text-primary);
   }
 
-  .tile-head {
+  .quick-add .quick-modal-trigger {
+    margin-inline-start: auto;
+    color: var(--addon-accent);
+    border-color: color-mix(in srgb, var(--addon-accent) 44%, var(--cui-line));
+  }
+
+  .preset-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--addon-accent);
+  }
+
+  .block-divider {
+    height: 1px;
+    flex: none;
+    margin: 12px 0;
+    background: color-mix(in srgb, var(--addon-accent) 20%, var(--cui-line));
+  }
+
+  .list-header {
+    justify-content: space-between;
+    gap: 1rem;
+    flex: none;
+    margin-bottom: 10px;
+  }
+
+  .list-header h3 {
+    margin: 0;
+    color: var(--cui-text-secondary);
+    font: 800 var(--cui-text-xs)/1 var(--cui-font-mono);
+    letter-spacing: 0.08em;
+  }
+
+  .list-header span {
+    color: var(--cui-text-secondary);
+    font-size: var(--cui-text-xs);
+  }
+
+  .empty-state {
+    margin: 0;
+    padding: 1.5rem 0;
+    color: var(--cui-text-secondary);
+    font-size: var(--cui-text-sm);
+  }
+
+  .addon-list {
     display: flex;
-    align-items: flex-start;
-    gap: 0.6rem;
+    flex-direction: column;
     width: 100%;
+    min-width: 0;
+    min-height: 0;
+    flex: 1 1 0;
+    gap: 0.55rem;
+    padding: 0 6px 8px 0;
+    margin: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    list-style: none;
+    scrollbar-gutter: stable;
+  }
+
+  .addon-card {
+    position: relative;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    padding: 11px 14px;
+    border: 1px solid color-mix(in srgb, var(--addon-accent) 26%, var(--cui-line));
+    clip-path: var(--cui-chamfer-xs);
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--addon-accent) 9%, var(--cui-surface-2)),
+      var(--cui-surface-2) 50%,
+      color-mix(in srgb, var(--cui-primary) 4%, var(--cui-surface-2))
+    );
+    box-shadow: inset 3px 0 color-mix(in srgb, var(--addon-accent) 62%, transparent);
+    transition:
+      opacity 0.18s var(--cui-ease-standard),
+      border-color 0.18s var(--cui-ease-standard);
+  }
+
+  .addon-card:hover {
+    border-color: color-mix(in srgb, var(--addon-accent) 52%, var(--cui-line));
+  }
+
+  .addon-card.disabled {
+    opacity: 0.62;
+  }
+
+  .card-summary {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr);
+    grid-template-rows: auto auto auto;
+    column-gap: 0.75rem;
+    row-gap: 0.28rem;
+    align-items: center;
+    min-width: 0;
   }
 
   .addon-icon {
-    width: 34px;
-    height: 34px;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-1);
+    grid-column: 1;
+    grid-row: 1 / 3;
     display: grid;
+    width: 40px;
+    height: 40px;
     place-items: center;
     overflow: hidden;
-    flex-shrink: 0;
+    border-radius: 50%;
+    border: 1px solid color-mix(in srgb, var(--addon-accent) 32%, var(--cui-line));
+    background: var(--cui-surface-1);
+    color: var(--addon-accent);
   }
 
   .addon-icon img {
@@ -1339,9 +1736,198 @@
     object-fit: cover;
   }
 
+  .addon-row-name {
+    grid-column: 2;
+    grid-row: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+
+  .addon-row-name strong {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--cui-text-primary);
+    font-family: var(--cui-font-heading);
+    font-size: var(--cui-text-sm);
+    font-weight: 700;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .priority-tag {
+    flex: none;
+    color: var(--addon-accent);
+    font-size: var(--cui-text-xs);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .addon-row-badges {
+    grid-column: 2;
+    grid-row: 2;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+    min-width: 0;
+  }
+
+  .addon-version {
+    color: var(--cui-text-secondary);
+    font-size: var(--cui-text-xs);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .addon-sep {
+    color: var(--cui-text-tertiary);
+    font-size: var(--cui-text-xs);
+  }
+
+  .addon-row-desc {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    margin: 0.1rem 0 0;
+    color: var(--cui-text-secondary);
+    font-size: var(--cui-text-xs);
+    line-height: 1.4;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .card-divider {
+    height: 1px;
+    background: color-mix(in srgb, var(--addon-accent) 24%, var(--cui-line));
+  }
+
+  .card-controls {
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+
+  .addon-toggle {
+    gap: 0.55rem;
+    min-height: 32px;
+    cursor: pointer;
+  }
+
+  .addon-toggle input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .addon-toggle > span {
+    position: relative;
+    width: 34px;
+    height: 20px;
+    border: 1px solid color-mix(in srgb, var(--addon-accent) 42%, var(--cui-line));
+    border-radius: 2px;
+    background: var(--cui-surface-0);
+  }
+
+  .addon-toggle > span::after {
+    content: '';
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 12px;
+    height: 12px;
+    border: 1px solid var(--cui-line-strong);
+    border-radius: 1px;
+    background: var(--cui-surface-3);
+    transition:
+      transform 0.14s var(--cui-ease-standard),
+      background 0.14s var(--cui-ease-standard),
+      box-shadow 0.14s var(--cui-ease-standard);
+  }
+
+  .addon-toggle input:checked + span {
+    border-color: var(--addon-accent);
+    background: color-mix(in srgb, var(--addon-accent) 18%, var(--cui-surface-0));
+    box-shadow:
+      inset 0 0 8px color-mix(in srgb, var(--addon-accent) 24%, transparent),
+      0 0 10px color-mix(in srgb, var(--addon-accent) 16%, transparent);
+  }
+
+  .addon-toggle input:checked + span::after {
+    transform: translateX(14px);
+    border-color: var(--addon-accent);
+    background: var(--addon-accent);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--addon-accent) 75%, transparent);
+  }
+
+  .addon-toggle input:focus-visible + span {
+    outline: 2px solid var(--addon-accent);
+    outline-offset: 2px;
+  }
+
+  .addon-toggle b {
+    color: var(--cui-text-secondary);
+    font: 800 0.7rem/1 var(--cui-font-mono);
+    letter-spacing: 0.04em;
+  }
+
+  .addon-toggle input:checked ~ b {
+    color: var(--addon-accent);
+  }
+
+  .row-actions {
+    gap: 0.2rem;
+  }
+
+  .icon-action {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--cui-radius-sm);
+    background: transparent;
+    color: var(--cui-text-secondary);
+    font: 700 var(--cui-text-sm)/1 var(--cui-font-mono);
+    cursor: pointer;
+  }
+
+  .icon-action:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--addon-accent) 36%, var(--cui-line));
+    background: var(--cui-surface-hover);
+    color: var(--cui-text-primary);
+  }
+
+  .icon-action.danger {
+    color: var(--cui-danger);
+  }
+
+  .icon-action:disabled {
+    opacity: 0.3;
+    cursor: not-allowed;
+  }
+
+  .status-banner {
+    margin: 0 0 10px;
+    padding: 0.5rem 0.75rem;
+    border-radius: var(--cui-radius-control);
+    border: 1px solid color-mix(in srgb, var(--cui-secondary) 36%, var(--cui-line));
+    background: color-mix(in srgb, var(--cui-secondary) 9%, var(--cui-surface-1));
+    color: var(--cui-secondary);
+    font-size: var(--cui-text-xs);
+  }
+
+  .status-banner.error {
+    border-color: color-mix(in srgb, var(--cui-danger) 42%, var(--cui-line));
+    background: color-mix(in srgb, var(--cui-danger) 10%, var(--cui-surface-1));
+    color: var(--cui-danger);
+  }
+
   .addon-monogram {
-    font: 800 0.74rem/1 var(--cui-font-mono);
-    color: var(--cui-primary);
+    font: 800 var(--cui-text-xs)/1 var(--cui-font-mono);
+    color: var(--addon-accent);
   }
 
   .tile-title-block {
@@ -1363,7 +1949,7 @@
   .tile-name-line h3 {
     margin: 0;
     font-family: var(--cui-font-heading);
-    font-size: 0.88rem;
+    font-size: var(--cui-text-sm);
     font-weight: 700;
     color: var(--cui-text-primary);
     overflow: hidden;
@@ -1374,14 +1960,14 @@
   .priority-pill {
     padding: 1px 6px;
     border-radius: var(--cui-radius-full);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 34%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-primary) 10%, var(--cui-surface-0));
-    color: var(--cui-primary);
-    font: 700 0.64rem/1.3 var(--cui-font-mono);
+    border: 1px solid color-mix(in srgb, var(--addon-accent) 42%, var(--cui-line));
+    background: color-mix(in srgb, var(--addon-accent) 12%, var(--cui-surface-0));
+    color: var(--addon-accent);
+    font: 700 var(--cui-text-xs)/1.3 var(--cui-font-mono);
   }
 
   .tile-host {
-    font-size: 0.68rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1398,9 +1984,9 @@
     gap: 0.3rem;
     padding: 2px 7px;
     border-radius: var(--cui-radius-full);
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
     background: var(--cui-surface-1);
-    font: 700 0.64rem/1.3 var(--cui-font-mono);
+    font: 700 var(--cui-text-xs)/1.3 var(--cui-font-mono);
     color: var(--cui-text-secondary);
     flex-shrink: 0;
   }
@@ -1413,17 +1999,17 @@
   }
 
   .health-pill.ok {
-    border-color: color-mix(in srgb, var(--cui-secondary) 38%, var(--cui-glass-border));
+    border-color: color-mix(in srgb, var(--cui-secondary) 38%, var(--cui-line));
     color: var(--cui-secondary);
   }
 
   .health-pill.bad {
-    border-color: color-mix(in srgb, var(--cui-danger) 42%, var(--cui-glass-border));
+    border-color: color-mix(in srgb, var(--cui-danger) 42%, var(--cui-line));
     color: var(--cui-danger);
   }
 
   .health-pill.syncing {
-    color: var(--cui-primary);
+    color: var(--addon-accent);
   }
 
   .tile-pills {
@@ -1437,135 +2023,50 @@
     align-items: center;
     padding: 2px 8px;
     border-radius: var(--cui-radius-full);
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
     background: var(--cui-surface-1);
     color: var(--cui-text-secondary);
-    font: 700 0.64rem/1.3 var(--cui-font-mono);
+    font: 700 var(--cui-text-xs)/1.3 var(--cui-font-mono);
   }
 
   .cap-pill.config-configured,
   .cap-pill.tone-stream {
-    border-color: color-mix(in srgb, var(--cui-secondary) 36%, var(--cui-glass-border));
+    border-color: color-mix(in srgb, var(--cui-secondary) 36%, var(--cui-line));
     background: color-mix(in srgb, var(--cui-secondary) 10%, var(--cui-surface-0));
     color: var(--cui-secondary);
   }
 
   .cap-pill.config-required {
-    border-color: color-mix(in srgb, var(--cui-danger) 42%, var(--cui-glass-border));
+    border-color: color-mix(in srgb, var(--cui-danger) 42%, var(--cui-line));
     background: color-mix(in srgb, var(--cui-danger) 10%, var(--cui-surface-0));
     color: var(--cui-danger);
   }
 
   .cap-pill.config-optional {
-    border-color: color-mix(in srgb, var(--cui-gold) 42%, var(--cui-glass-border));
+    border-color: color-mix(in srgb, var(--cui-gold) 42%, var(--cui-line));
     background: color-mix(in srgb, var(--cui-gold) 10%, var(--cui-surface-0));
     color: var(--cui-gold);
   }
 
   .cap-pill.tone-catalog,
   .cap-pill.tone-subtitles {
-    border-color: color-mix(in srgb, var(--cui-primary) 34%, var(--cui-glass-border));
-    color: var(--cui-primary);
-  }
-
-  .tile-controls {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.45rem;
-    padding: 0.5rem 0.95rem;
-    border-top: 1px solid var(--cui-glass-border);
-    background: color-mix(in srgb, var(--cui-surface-1) 75%, transparent);
+    border-color: color-mix(in srgb, var(--addon-accent) 40%, var(--cui-line));
+    color: var(--addon-accent);
   }
 
   .quick-toggle {
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
-    font: 700 0.7rem/1.2 var(--cui-font-mono);
+    font: 700 var(--cui-text-xs)/1.2 var(--cui-font-mono);
     color: var(--cui-text-secondary);
     cursor: pointer;
     user-select: none;
   }
 
   .quick-toggle input {
-    accent-color: var(--cui-primary);
+    accent-color: var(--addon-accent);
     cursor: pointer;
-  }
-
-  .tile-mini-actions {
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
-  }
-
-  .mini-icon-btn {
-    display: grid;
-    place-items: center;
-    width: 28px;
-    height: 28px;
-    padding: 0;
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-sm, 6px);
-    background: var(--cui-surface-2);
-    color: var(--cui-text-secondary);
-    font: 700 0.75rem/1 var(--cui-font-mono);
-    cursor: pointer;
-  }
-
-  .mini-icon-btn:hover:not(:disabled) {
-    color: var(--cui-primary);
-    border-color: var(--cui-primary);
-  }
-
-  .mini-icon-btn:disabled {
-    opacity: 0.35;
-    cursor: not-allowed;
-  }
-
-  .add-addon-tile {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 0.35rem;
-    min-height: 146px;
-    padding: 1rem;
-    border: 1.5px dashed color-mix(in srgb, var(--cui-primary) 38%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-md);
-    background: color-mix(in srgb, var(--cui-primary) 4%, var(--cui-surface-1));
-    color: var(--cui-text-primary);
-    cursor: pointer;
-    text-align: center;
-    transition:
-      border-color var(--cui-duration-fast) var(--cui-ease-standard),
-      background var(--cui-duration-fast) var(--cui-ease-standard);
-  }
-
-  .add-addon-tile:hover {
-    border-color: var(--cui-primary);
-    background: color-mix(in srgb, var(--cui-primary) 9%, var(--cui-surface-2));
-  }
-
-  .add-plus-circle {
-    width: 34px;
-    height: 34px;
-    border-radius: 50%;
-    display: grid;
-    place-items: center;
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 45%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-primary) 12%, var(--cui-surface-0));
-    color: var(--cui-primary);
-  }
-
-  .add-addon-tile strong {
-    font-family: var(--cui-font-heading);
-    font-size: 0.86rem;
-  }
-
-  .add-addon-tile > span:last-child {
-    font-size: 0.72rem;
-    color: var(--cui-text-secondary);
   }
 
   /* ── Modals ── */
@@ -1585,8 +2086,8 @@
   }
 
   .modal-lead-icon {
-    color: var(--cui-primary);
-    font-size: 1.3rem;
+    color: #9966cc;
+    font-size: var(--cui-text-xl);
     margin-top: 2px;
   }
 
@@ -1609,9 +2110,7 @@
   }
 
   .box-label {
-    font: 700 0.7rem/1.2 var(--cui-font-mono);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    font: 700 var(--cui-text-xs)/1.2 var(--cui-font-mono);
     color: var(--cui-text-secondary);
   }
 
@@ -1620,8 +2119,8 @@
     flex-direction: column;
     gap: 0.55rem;
     padding: 0.75rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control);
+    border: 1px solid var(--cui-line);
     background: var(--cui-surface-1);
   }
 
@@ -1632,7 +2131,7 @@
   }
 
   .presets-hint {
-    font-size: 0.73rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
     line-height: 1.4;
   }
@@ -1646,14 +2145,14 @@
   .preset-chip {
     display: inline-flex;
     align-items: center;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control);
+    border: 1px solid var(--cui-line);
     background: var(--cui-surface-2);
     overflow: hidden;
   }
 
   .preset-chip.installed {
-    border-color: color-mix(in srgb, var(--cui-secondary) 40%, var(--cui-glass-border));
+    border-color: color-mix(in srgb, #9966cc 42%, var(--cui-line));
   }
 
   .preset-pick {
@@ -1665,24 +2164,24 @@
     border: 0;
     background: transparent;
     color: var(--cui-text-primary);
-    font: 700 0.74rem/1 var(--cui-font-body);
+    font: 700 var(--cui-text-xs)/1 var(--cui-font-body);
     cursor: pointer;
   }
 
   .preset-pick:hover:not(:disabled) {
-    color: var(--cui-primary);
+    color: #9966cc;
   }
 
   .preset-monogram {
-    font: 800 0.64rem/1 var(--cui-font-mono);
-    color: var(--cui-primary);
+    font: 800 var(--cui-text-xs)/1 var(--cui-font-mono);
+    color: #9966cc;
   }
 
   .preset-installed-dot {
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: var(--cui-secondary);
+    background: #9966cc;
   }
 
   .preset-configure {
@@ -1690,13 +2189,13 @@
     place-items: center;
     width: 30px;
     height: 32px;
-    border-left: 1px solid var(--cui-glass-border);
+    border-left: 1px solid var(--cui-line);
     color: var(--cui-text-secondary);
     text-decoration: none;
   }
 
   .preset-configure:hover {
-    color: var(--cui-primary);
+    color: #9966cc;
     background: var(--cui-surface-1);
   }
 
@@ -1718,8 +2217,8 @@
     min-width: 0;
     display: flex;
     align-items: center;
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-control, 8px);
+    border: 1px solid var(--cui-input-border);
+    border-radius: var(--cui-radius-control);
     background: var(--cui-input-bg);
     padding-right: 0.3rem;
   }
@@ -1732,16 +2231,12 @@
     border: 0;
     background: transparent;
     color: var(--cui-text-primary);
-    font: 400 0.78rem/1.3 var(--cui-font-mono);
-  }
-
-  .url-input-wrap input:focus-visible {
-    outline: none;
+    font: 400 var(--cui-text-sm)/1.3 var(--cui-font-mono);
   }
 
   .url-input-wrap:focus-within {
-    border-color: var(--cui-primary);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--cui-primary) 35%, transparent);
+    border-color: #9966cc;
+    box-shadow: 0 0 0 2px color-mix(in srgb, #9966cc 32%, transparent);
   }
 
   .inline-url-tool {
@@ -1750,11 +2245,11 @@
     gap: 0.25rem;
     height: 28px;
     padding: 0 0.5rem;
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-sm, 6px);
+    border: 1px solid var(--cui-line);
+    border-radius: var(--cui-radius-sm);
     background: var(--cui-surface-2);
     color: var(--cui-text-secondary);
-    font: 700 0.66rem/1 var(--cui-font-mono);
+    font: 700 var(--cui-text-xs)/1 var(--cui-font-mono);
     cursor: pointer;
   }
 
@@ -1763,9 +2258,9 @@
     flex-direction: column;
     gap: 0.75rem;
     padding: 0.85rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 34%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-primary) 5%, var(--cui-surface-1));
+    border-radius: var(--cui-radius-control);
+    border: 1px solid color-mix(in srgb, #9966cc 32%, var(--cui-line));
+    background: color-mix(in srgb, #9966cc 6%, var(--cui-surface-1));
   }
 
   .preview-head {
@@ -1776,7 +2271,7 @@
 
   .modal-copy {
     margin: 0;
-    font-size: 0.78rem;
+    font-size: var(--cui-text-sm);
     line-height: 1.5;
     color: var(--cui-text-secondary);
   }
@@ -1797,8 +2292,7 @@
   .spec-label {
     width: 112px;
     flex-shrink: 0;
-    font: 700 0.66rem/1.6 var(--cui-font-mono);
-    text-transform: uppercase;
+    font: 700 var(--cui-text-xs)/1.6 var(--cui-font-mono);
     color: var(--cui-text-tertiary);
   }
 
@@ -1811,10 +2305,10 @@
 
   .preview-advisory {
     padding: 0.6rem 0.75rem;
-    border-radius: var(--cui-radius-sm, 6px);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 32%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-sm);
+    border: 1px solid color-mix(in srgb, #9966cc 28%, var(--cui-line));
     background: var(--cui-surface-2);
-    font-size: 0.74rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
     display: flex;
     flex-direction: column;
@@ -1822,7 +2316,7 @@
   }
 
   .preview-advisory.urgent {
-    border-color: color-mix(in srgb, var(--cui-gold) 45%, var(--cui-glass-border));
+    border-color: color-mix(in srgb, var(--cui-gold) 45%, var(--cui-line));
     color: var(--cui-gold);
   }
 
@@ -1838,11 +2332,11 @@
     gap: 0.3rem;
     height: 32px;
     padding: 0 0.7rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 36%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-control);
+    border: 1px solid color-mix(in srgb, #9966cc 34%, var(--cui-line));
     background: var(--cui-surface-0);
-    color: var(--cui-primary);
-    font: 700 0.72rem/1 var(--cui-font-mono);
+    color: #9966cc;
+    font: 700 var(--cui-text-xs)/1 var(--cui-font-mono);
     text-decoration: none;
     align-self: flex-start;
   }
@@ -1854,8 +2348,8 @@
     flex-wrap: wrap;
     gap: 0.5rem;
     padding: 0.6rem 0.75rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control);
+    border: 1px solid var(--cui-line);
     background: var(--cui-surface-1);
   }
 
@@ -1885,5 +2379,29 @@
 
   .modal-footer-right {
     width: 100%;
+  }
+
+  @media (max-width: 900px) {
+    .stremio-surface {
+      height: auto;
+      overflow: visible;
+    }
+    .addon-list {
+      height: auto;
+      overflow: visible;
+    }
+    .quick-add .quick-modal-trigger {
+      margin-inline-start: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .spinning {
+      animation: none;
+    }
+    .addon-card,
+    .addon-toggle > span::after {
+      transition: none;
+    }
   }
 </style>

@@ -85,6 +85,14 @@ DOCKER_BUILDKIT=1 docker build \
 
 BUILD_ELAPSED_S="$(( $(date +%s) - BUILD_START_EPOCH ))"
 
+# A new UI release changes the image stamp, never the Rust layer.
+DOCKER_BUILDKIT=1 docker build --progress=plain --target backend-builder --output=type=cacheonly \
+  --build-arg VCS_REF="${VCS_REF}-ui" --build-arg BUILD_DATE="2000-01-01T00:00:00Z" . 2>&1 |
+  awk '/RUN .*cargo build --release/ { step = $1 }
+       $1 == step && $2 == "CACHED" { hit = 1 }
+       END { exit !hit }' || fail "Changing the image stamp did not reuse the Rust build"
+log "PASS [Cache] Rust build cached across image revisions"
+
 IMAGE_INSPECT_JSON="$(docker image inspect "$IMAGE_TAG")"
 IMAGE_METRICS="$(
   IMAGE_INSPECT_ENV="$IMAGE_INSPECT_JSON" python3 - "$VERSION" "$VCS_REF" <<'PY'
@@ -220,6 +228,7 @@ docker run -d \
   --health-retries=5 \
   -v "${TEMP_DIR}/appData:/appData" \
   -v "${TEMP_DIR}/data:/data" \
+  -v "${TEMP_DIR}/data/downloads:/separate-mount" \
   "$IMAGE_TAG" >/dev/null
 
 PORT_BINDING="$(docker port "$CONTAINER_NAME" 8484/tcp | head -n 1)"
@@ -444,13 +453,22 @@ assert d.get("series_root") == "/data/tv", d
 assert d.get("link_kind") == "hardlink", d
 ' "$LIB_SETTINGS_JSON"
 
-# Verify /data/downloads and /data/movies share one filesystem device inside the container for zero-copy hardlinks
-docker exec "$CONTAINER_NAME" sh -ec '
-  dl_dev="$(stat -c "%d" /data/downloads)"
-  mv_dev="$(stat -c "%d" /data/movies)"
-  tv_dev="$(stat -c "%d" /data/tv)"
-  [ "$dl_dev" = "$mv_dev" ] && [ "$dl_dev" = "$tv_dev" ]
-'
+# A second bind of the same directory has the same st_dev but forbids hardlinks.
+check_topology() {
+  curl -fsS -b "$COOKIE_JAR" "${BASE_URL}/api/system/doctor" | python3 -c '
+import json,sys
+check = next(c for c in json.load(sys.stdin)["checks"] if c["id"] == "hardlink-topology")
+assert check["status"] == sys.argv[1], check
+' "$1"
+}
+check_topology OK
+# Library roots persist in the embedded catalog, so vary only the download root.
+for root in /separate-mount /data/downloads; do
+  curl -fsS -b "$COOKIE_JAR" -X PUT "${BASE_URL}/api/settings/downloads" \
+    -H 'Content-Type: application/json' \
+    -d "{\"download_root\":\"$root\"}" >/dev/null
+  if [[ "$root" == /separate-mount ]]; then check_topology WARN; else check_topology OK; fi
+done
 
 # 4.4 Trigger bundled Fshare catalog import inside container (`{"use_bundled_default":true}`)
 CATALOG_IMPORT_JSON="$(

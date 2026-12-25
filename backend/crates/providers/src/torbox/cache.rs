@@ -46,7 +46,18 @@ impl CacheChecker for TorBoxCache {
             .into_iter()
             .filter_map(|hit| {
                 let hash = InfoHash::parse(&hit.hash).ok()?;
-                Some(CacheStatus { hash, cached: true })
+                let raw_files: Vec<(Option<u64>, String, Option<String>, u64)> = hit
+                    .files
+                    .iter()
+                    .map(|f| (None, f.name.clone(), f.short_name.clone(), f.size))
+                    .collect();
+                let root_name = hit.name.as_deref().unwrap_or("");
+                let files = flasharr_core::domain::release::analyze_pack_files(root_name, &raw_files);
+                Some(CacheStatus {
+                    hash,
+                    cached: true,
+                    files,
+                })
             })
             .collect();
         Ok(results)

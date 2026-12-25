@@ -25,6 +25,7 @@ use crate::{
         event::{DomainEvent, Topic},
         ids::{CandidateId, SourceId},
         info_hash::InfoHash,
+        media::Target,
         search::SearchRow,
         CoreError,
     },
@@ -32,7 +33,7 @@ use crate::{
 };
 
 use super::{
-    group::candidate_from_raw,
+    group::candidate_from_raw_for_target,
     session::{Batch, SearchSession, SourceState},
 };
 
@@ -74,7 +75,7 @@ struct SourceAnswer {
     source: SourceId,
     /// Every query this source was asked (more than one when a season was
     /// expanded into episodes).
-    outcome: Result<Vec<RawCandidate>, CoreError>,
+    outcome: Result<Vec<(Target, RawCandidate)>, CoreError>,
     /// Queries that never answered within the source's own bound.
     unfinished: usize,
     /// How many queries the source was asked in total.
@@ -224,7 +225,10 @@ async fn run_source(
         let outcome = timeout(bound.min(left), source.search(&query)).await;
         drop(permit);
         match outcome {
-            Ok(Ok(found)) => candidates.extend(found),
+            Ok(Ok(found)) => {
+                let target = query.target;
+                candidates.extend(found.into_iter().map(|item| (target, item)));
+            }
             Ok(Err(error)) => failure = Some(error),
             Err(_) => unfinished += 1,
         }
@@ -297,9 +301,15 @@ fn apply_answer(
         Ok(raw) => {
             let candidates: Vec<_> = raw
                 .iter()
-                .filter_map(|item| {
+                .filter_map(|(query_target, item)| {
                     let id = CandidateId::new(ids.new_id()).ok()?;
-                    candidate_from_raw(item, &answer.source, id, &session.intent)
+                    candidate_from_raw_for_target(
+                        item,
+                        &answer.source,
+                        id,
+                        &session.intent,
+                        Some(*query_target),
+                    )
                 })
                 .collect();
             let count = candidates.len();
@@ -432,12 +442,21 @@ async fn run_cache_checks_for_hashes(
         return;
     }
     let mut updates = Vec::new();
+    let mut first_source: Option<SourceId> = None;
     for checker in checkers {
         for batch in hashes.chunks(checker.max_batch().max(1)) {
             match timeout(bound, checker.check(batch)).await {
                 Ok(Ok(statuses)) => {
+                    if first_source.is_none() {
+                        first_source = SourceId::new(checker.id().to_string()).ok();
+                    }
                     for status in statuses {
-                        updates.push((status.hash, status.cached, checker.id().clone()));
+                        updates.push((
+                            status.hash,
+                            status.cached,
+                            checker.id().clone(),
+                            status.files,
+                        ));
                     }
                 }
                 Ok(Err(error)) => {
@@ -461,18 +480,31 @@ async fn run_cache_checks_for_hashes(
     if updates.is_empty() {
         return;
     }
-    let changed = session.apply_cache_stats(&updates);
-    if changed.is_empty() {
-        return;
+    let (changed, updated_rows) = session.apply_cache_results(&updates);
+    if !changed.is_empty() {
+        publish(
+            bus,
+            session,
+            DomainEvent::SearchCacheUpdated {
+                search: session.id.clone(),
+                updates: changed,
+            },
+        );
     }
-    publish(
-        bus,
-        session,
-        DomainEvent::SearchCacheUpdated {
-            search: session.id.clone(),
-            updates: changed,
-        },
-    );
+    if !updated_rows.is_empty() {
+        if let Some(source) = first_source.or_else(|| SourceId::new("debrid").ok()) {
+            publish(
+                bus,
+                session,
+                DomainEvent::SearchCandidates {
+                    search: session.id.clone(),
+                    source,
+                    rows: updated_rows,
+                    placements: Vec::new(),
+                },
+            );
+        }
+    }
 }
 
 /// Publishes one event on the search topic.

@@ -49,6 +49,19 @@ describe('plugin form mapping', () => {
     }
   });
 
+  it('normalizes bare host, IP:port and reverse-proxy URLs for Bazarr', () => {
+    const bz = { ...plugin, plugin: 'bazarr' };
+    const form = initialForm(bz);
+    for (const build of [toCreatePayload, toUpdatePayload, toTestPayload]) {
+      form.values.url = '192.168.1.10';
+      expect(build(bz, form).payload.settings).toMatchObject({ url: 'http://192.168.1.10:6767' });
+      form.values.url = '192.168.1.10:6767';
+      expect(build(bz, form).payload.settings).toMatchObject({ url: 'http://192.168.1.10:6767' });
+      form.values.url = 'https://subs.example.org/bazarr';
+      expect(build(bz, form).payload.settings).toMatchObject({ url: form.values.url });
+    }
+  });
+
   it('starts a new form from the schema, with empty secrets', () => {
     const form = initialForm(plugin);
     expect(form).toEqual({

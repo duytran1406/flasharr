@@ -224,6 +224,7 @@ mod tests {
             seeders: None,
             origin_label: None,
             cache_hint: None,
+            files: Vec::new(),
         }
     }
 
@@ -263,6 +264,7 @@ mod tests {
         checker.results.push(Ok(vec![CacheStatus {
             hash: hash.clone(),
             cached: true,
+            files: Vec::new(),
         }]));
         assert!(checker.check(std::slice::from_ref(&hash)).await.unwrap()[0].cached);
         let three = vec![hash.clone(), hash.clone(), hash];

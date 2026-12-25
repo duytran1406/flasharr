@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 import type { CalendarEntry } from '$lib/stores/arr';
 import {
   buildCalendarWeekStrip,
-  computeHeroCarouselDimensions,
   formatCalendarEntryCode,
   formatRelativeAirDay,
   groupCalendarByDate,
+  mixHeroDiscoveryItems,
   parseQueueMediaInfo,
   summarizeDashboardProviders,
+  summarizeDashboardSystemHealth,
+  type HeroDiscoveryItem,
 } from './dashboardHelpers';
 
 describe('parseQueueMediaInfo', () => {
@@ -157,16 +159,6 @@ describe('buildCalendarWeekStrip and formatRelativeAirDay', () => {
   });
 });
 
-describe('computeHeroCarouselDimensions', () => {
-  it('scales hero cards proportionally to fill tall hero stages without hardcoded 180px clipping', () => {
-    const dims = computeHeroCarouselDimensions(980, 310);
-    expect(dims.height).toBeGreaterThanOrEqual(270);
-    expect(dims.height).toBeLessThanOrEqual(310);
-    expect(dims.width).toBeGreaterThan(450);
-    expect(dims.space).toBeGreaterThanOrEqual(170);
-  });
-});
-
 describe('summarizeDashboardProviders', () => {
   it('recognizes healthy TorBox Debrid without false No-VIP warnings when Fshare is absent', () => {
     const summary = summarizeDashboardProviders(
@@ -195,5 +187,98 @@ describe('summarizeDashboardProviders', () => {
     expect(summary.statusTag).toBe('VIP + Debrid');
     expect(summary.headline).toBe('vip@example.com');
     expect(summary.subline).toContain('TorBox');
+  });
+});
+
+describe('mixHeroDiscoveryItems', () => {
+  const makeItem = (id: number | null, media_type: 'movie' | 'tv'): HeroDiscoveryItem => ({
+    id,
+    title: `${media_type}-${id}`,
+    backdrop_path: null,
+    poster_path: null,
+    vote_average: 8.1,
+    release_date: '2026-01-01',
+    overview: '',
+    media_type,
+  });
+
+  it('interleaves trending and popular movies/series, deduplicates, and skips invalid ids', () => {
+    const mixed = mixHeroDiscoveryItems(
+      [
+        [makeItem(1, 'movie'), makeItem(null, 'movie'), makeItem(2, 'movie')],
+        [makeItem(1, 'tv'), makeItem(10, 'tv')],
+        [makeItem(1, 'movie'), makeItem(3, 'movie')],
+        [makeItem(10, 'tv'), makeItem(11, 'tv')],
+      ],
+      5,
+    );
+    expect(mixed.map((item) => `${item.media_type}:${item.id}`)).toEqual([
+      'movie:1',
+      'tv:1',
+      'tv:10',
+      'movie:3',
+      'tv:11',
+    ]);
+  });
+});
+
+describe('summarizeDashboardSystemHealth', () => {
+  it('summarizes Fshare, Debrid, Integrations, and Stremio addons cleanly', () => {
+    const health = summarizeDashboardSystemHealth(
+      { email: 'vip@flasharr.local', rank: 'VIP', expiry: '2027-05-01' },
+      true,
+      [
+        { id: 'fs-1', plugin: 'fshare', name: 'Fshare', enabled: true },
+        { id: 'tb-1', plugin: 'torbox', name: 'TorBox', enabled: true },
+        { id: 'pr-1', plugin: 'prowlarr', name: 'Prowlarr', enabled: true },
+        { id: 'bz-1', plugin: 'bazarr', name: 'Bazarr', enabled: true },
+        { id: 'st-1', plugin: 'stremio', name: 'Addon 1', enabled: true },
+        { id: 'st-2', plugin: 'stremio', name: 'Addon 2', enabled: true },
+        { id: 'st-3', plugin: 'stremio', name: 'Addon 3', enabled: true },
+        { id: 'st-4', plugin: 'stremio', name: 'Addon 4', enabled: true },
+        { id: 'st-5', plugin: 'stremio', name: 'Addon 5', enabled: true },
+      ],
+      {
+        'fs-1': { last_check: { healthy: true } },
+        'tb-1': { last_check: { healthy: true } },
+        'pr-1': { last_check: { healthy: true } },
+        'bz-1': { last_check: { healthy: true } },
+        'st-1': { last_check: { healthy: true } },
+        'st-2': { last_check: { healthy: true } },
+        'st-3': { last_check: { healthy: true } },
+        'st-4': { last_check: { healthy: false } },
+        'st-5': { last_check: { healthy: false } },
+      },
+      {
+        overall_status: 'OK',
+        checked_at_ms: 1_700_000_000_000,
+        summary: { ok: 6, warn: 0, fail: 0 },
+        seeding: [],
+        checks: [],
+      },
+    );
+    expect(health.label).toBe('Warning');
+    expect(health.tone).toBe('warning');
+    expect(health.okChecks).toBe(6);
+    expect(health.totalChecks).toBe(6);
+    expect(health.items).toEqual([
+      { key: 'fshare', label: 'Fshare', value: 'VIP', tone: 'success' },
+      { key: 'debrid', label: 'Debrid', value: 'TorBox OK', tone: 'success' },
+      { key: 'integrations', label: 'Integrations', value: '2/2 Healthy', tone: 'success' },
+      { key: 'stremio', label: 'Stremio', value: '3/5 Healthy', tone: 'warning' },
+    ]);
+  });
+
+  it('reports Degraded when doctor fails or Fshare health check fails', () => {
+    const health = summarizeDashboardSystemHealth(
+      { email: 'user@flasharr.local', rank: 'VIP', expiry: 'N/A' },
+      true,
+      [{ id: 'fs-1', plugin: 'fshare', name: 'Fshare', enabled: true }],
+      { 'fs-1': { last_check: { healthy: false } } },
+      null,
+    );
+    expect(health.label).toBe('Degraded');
+    expect(health.tone).toBe('danger');
+    expect(health.items[0]).toEqual({ key: 'fshare', label: 'Fshare', value: 'Error', tone: 'danger' });
   });
 });

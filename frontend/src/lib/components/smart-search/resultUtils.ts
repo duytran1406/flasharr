@@ -8,6 +8,7 @@
  * camelCase keys, so they are typed loosely.
  */
 
+import type { PackFileDto } from '$lib/api/generated/PackFileDto';
 import type { ReleaseVerdictDto } from '$lib/api/generated/ReleaseVerdictDto';
 import type { SearchRowDto } from '$lib/api/generated/SearchRowDto';
 import {
@@ -70,6 +71,8 @@ export interface RawSearchResult {
   /** Set on synthetic entries built from a multi-episode package. */
   packageSelection?: boolean;
   coveredEpisodes?: number[];
+  /** Verified inner media files returned by a Debrid pack manifest. */
+  packFiles?: PackFileDto[];
   _episodeContext?: { season: number; episode: number };
   resultSource?: string;
   providerId?: string;
@@ -120,6 +123,7 @@ export interface SmartSearchPackageLike {
   episode_files?: Record<number, RawSearchResult | undefined>;
   fileIndices?: Record<number, number | undefined>;
   file_indices?: Record<number, number | undefined>;
+  packFiles?: PackFileDto[];
   result?: RawSearchResult;
 }
 
@@ -575,6 +579,9 @@ export function seasonPackageReleases(
         ...(pkg.result ?? {}),
         packageSelection: target === undefined,
         coveredEpisodes: covered,
+        ...(pkg.packFiles?.length || pkg.result?.packFiles?.length
+          ? { packFiles: pkg.packFiles ?? pkg.result?.packFiles }
+          : {}),
         ...(target !== undefined && fileIndices[target] !== undefined
           ? { file_idx: fileIndices[target] }
           : {}),
@@ -1091,10 +1098,20 @@ export function adaptSearchRowToRaw(
     extracted_indexer: meta.extractedIndexer,
     quality_tags: meta.qualityTags,
     packageSelection: undefined,
+    packFiles: row.files?.length ? row.files : undefined,
     coveredEpisodes:
       row.coverage.kind === 'episodes'
         ? [...new Set(row.coverage.episodes.filter((n) => Number.isInteger(n) && n > 0))]
-        : undefined,
+        : (row.coverage.kind === 'season_pack' || row.coverage.kind === 'multi_season') &&
+            row.files?.length
+          ? [
+              ...new Set(
+                row.files
+                  .flatMap((f) => f.episodes ?? [])
+                  .filter((n) => Number.isInteger(n) && n > 0),
+              ),
+            ].sort((a, b) => a - b)
+          : undefined,
     verdict: row.verdict,
   };
 }
@@ -1169,8 +1186,42 @@ export function groupSearchRowsToLegacyResponse(
     } else if (coverage.kind === 'season_pack' || coverage.kind === 'multi_season') {
       const numbers = coverage.kind === 'season_pack' ? [coverage.season] : coverage.seasons;
       for (const number of new Set(numbers.filter((n) => Number.isInteger(n) && n > 0))) {
-        // ponytail: a pack label is not a manifest; only inspection can verify its episode coverage.
-        ensure(number).packages!.push({ result: file, coveredEpisodes: [] });
+        const seasonFiles = (file.packFiles ?? []).filter(
+          (pf) => pf.season === number || (pf.season == null && numbers.length === 1),
+        );
+        const verifiedEpisodes = [
+          ...new Set(
+            seasonFiles
+              .flatMap((pf) => pf.episodes ?? [])
+              .filter((n) => Number.isInteger(n) && n > 0),
+          ),
+        ].sort((a, b) => a - b);
+        const episodeFiles: Record<number, RawSearchResult> = {};
+        const fileIndices: Record<number, number | undefined> = {};
+        for (const pf of seasonFiles) {
+          for (const epNum of pf.episodes ?? []) {
+            if (!Number.isInteger(epNum) || epNum <= 0 || episodeFiles[epNum]) continue;
+            fileIndices[epNum] = pf.file_id ?? undefined;
+            episodeFiles[epNum] = {
+              ...file,
+              name: pf.name,
+              raw_title: pf.path || pf.name,
+              size: pf.size_bytes,
+              file_idx: pf.file_id ?? undefined,
+              packageSelection: false,
+              coveredEpisodes: [epNum],
+              packFiles: undefined,
+            };
+          }
+        }
+        // Only a verified Debrid manifest populates coveredEpisodes; unverified labels stay [].
+        ensure(number).packages!.push({
+          result: file,
+          coveredEpisodes: verifiedEpisodes,
+          episodeFiles,
+          fileIndices,
+          ...(seasonFiles.length ? { packFiles: seasonFiles } : {}),
+        });
       }
     } else ungrouped.push(file);
   });

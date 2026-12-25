@@ -3,17 +3,19 @@
 use std::net::SocketAddr;
 
 use axum::{
-    extract::{ConnectInfo, State},
+    extract::{ConnectInfo, Path, State},
     http::{HeaderMap, StatusCode},
     response::Response,
     Extension, Json,
 };
+use flasharr_core::ports::UserRole;
 
 use crate::http::{
     auth_layer::{session_token, SessionUser},
     dto::auth::{
         ApiKeyResponse, ApiKeyStatusResponse, AuthConfigResponse, ChangePasswordRequest,
-        CredentialsRequest, SessionResponse, UserResponse,
+        CreateViewerRequest, CredentialsRequest, ResetViewerPasswordRequest, SessionResponse,
+        UserResponse, UserRoleDto, UsersListResponse,
     },
     error::ApiError,
     extract::ApiJson,
@@ -73,6 +75,7 @@ pub async fn me(
             user: UserResponse {
                 id: user.user_id,
                 username: proxy.username,
+                role: UserRoleDto::Admin,
             },
         }));
     }
@@ -136,4 +139,63 @@ pub async fn rotate_api_key(
     Ok(Json(ApiKeyResponse {
         api_key: key.expose().to_owned(),
     }))
+}
+
+fn require_admin(user: &SessionUser) -> Result<(), ApiError> {
+    if user.role != UserRole::Admin {
+        return Err(ApiError::forbidden("Administrator access is required."));
+    }
+    Ok(())
+}
+
+/// `GET /api/auth/users`: lists all user accounts (admin only).
+pub async fn list_users(
+    State(state): State<AppState>,
+    Extension(user): Extension<SessionUser>,
+) -> Result<Json<UsersListResponse>, ApiError> {
+    require_admin(&user)?;
+    let users = state.auth()?.list_users().await?;
+    Ok(Json(UsersListResponse {
+        users: users.into_iter().map(Into::into).collect(),
+    }))
+}
+
+/// `POST /api/auth/users`: creates a read-only viewer account (admin only).
+pub async fn create_viewer(
+    State(state): State<AppState>,
+    Extension(user): Extension<SessionUser>,
+    ApiJson(body): ApiJson<CreateViewerRequest>,
+) -> Result<(StatusCode, Json<UserResponse>), ApiError> {
+    require_admin(&user)?;
+    let created = state
+        .auth()?
+        .create_viewer(&body.username, &body.password)
+        .await?;
+    Ok((StatusCode::CREATED, Json(created.into())))
+}
+
+/// `PUT /api/auth/users/:id/password`: resets a viewer password and revokes its sessions (admin only).
+pub async fn reset_viewer_password(
+    State(state): State<AppState>,
+    Extension(user): Extension<SessionUser>,
+    Path(id): Path<i64>,
+    ApiJson(body): ApiJson<ResetViewerPasswordRequest>,
+) -> Result<StatusCode, ApiError> {
+    require_admin(&user)?;
+    state
+        .auth()?
+        .reset_viewer_password(id, &body.new_password)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `DELETE /api/auth/users/:id`: deletes a viewer account and revokes its sessions (admin only).
+pub async fn delete_viewer(
+    State(state): State<AppState>,
+    Extension(user): Extension<SessionUser>,
+    Path(id): Path<i64>,
+) -> Result<StatusCode, ApiError> {
+    require_admin(&user)?;
+    state.auth()?.delete_viewer(id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

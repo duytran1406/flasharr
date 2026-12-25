@@ -30,7 +30,9 @@ describe('settingsUxHelpers', () => {
       });
 
       const ok = doctorImpactForCheck('hardlink-topology', 'OK');
-      expect(ok.whyItMatters).toContain('zero-byte hardlinks');
+      expect(ok.whyItMatters).toContain('share a mount');
+      expect(ok.whyItMatters).toContain('does not confirm');
+      expect(ok.whyItMatters).not.toContain('zero-byte');
       expect(ok.action).toBeUndefined();
     });
 
@@ -40,6 +42,17 @@ describe('settingsUxHelpers', () => {
 
       const movieWarn = doctorImpactForCheck('root-movies', 'WARN');
       expect(movieWarn.action?.href).toBe('/arr/settings');
+
+      const dubbingOk = doctorImpactForCheck('providers-dubbing', 'OK');
+      expect(dubbingOk.action).toBeUndefined();
+
+      const dubbingWarn = doctorImpactForCheck('providers-dubbing', 'WARN');
+      expect(dubbingWarn.action).toEqual({
+        label: 'Open Integrations',
+        href: '/settings',
+        tab: 'integrations',
+        icon: 'hub',
+      });
     });
   });
 

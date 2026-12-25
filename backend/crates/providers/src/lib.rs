@@ -25,6 +25,7 @@
 pub mod alerts;
 pub mod arr_migrate;
 pub mod common;
+pub mod dubbing;
 pub mod fshare;
 pub mod http_host;
 pub mod lists;

@@ -36,6 +36,8 @@ pub const UNFINISHED: [AcquisitionState; 7] = [
 
 /// How many acquisitions are read per page at start.
 const PAGE: u32 = 200;
+/// Maximum initial stagger applied when resubmitting recovered downloads.
+const MAX_RECOVERY_STAGGER: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// What to do with one unfinished acquisition at start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,6 +91,7 @@ impl Supervisor {
             ..RecoveryReport::default()
         };
         let (jobs, unreachable) = self.collect_jobs().await;
+        let mut resubmit_index = 0usize;
         for acquisition in self.list_unfinished().await? {
             report.examined += 1;
             if acquisition.state != AcquisitionState::Importing
@@ -98,7 +101,8 @@ impl Supervisor {
                 continue;
             }
             let job = jobs.get(&acquisition.id);
-            self.recover_one(acquisition, job, &mut report).await?;
+            self.recover_one(acquisition, job, &mut resubmit_index, &mut report)
+                .await?;
         }
         // Waits that are already over, such as a download resubmitted just now.
         self.tick().await?;
@@ -109,6 +113,7 @@ impl Supervisor {
         &self,
         acquisition: Acquisition,
         job: Option<&ClientItem>,
+        resubmit_index: &mut usize,
         report: &mut RecoveryReport,
     ) -> Result<(), CoreError> {
         let id = acquisition.id.clone();
@@ -128,9 +133,15 @@ impl Supervisor {
             }
             Recovery::ResubmitNow => {
                 report.resubmitted += 1;
+                let offset = self
+                    .config
+                    .recovery_stagger
+                    .saturating_mul(u32::try_from(*resubmit_index).unwrap_or(u32::MAX))
+                    .min(MAX_RECOVERY_STAGGER);
+                *resubmit_index += 1;
                 self.wait_until(
                     acquisition,
-                    self.now(),
+                    self.after(offset),
                     "The download was interrupted by a restart.",
                 )
                 .await?;
@@ -275,6 +286,7 @@ mod tests {
                 bytes_per_sec: 0,
             },
             content_path: None,
+            files: Vec::new(),
         }
     }
 

@@ -541,4 +541,65 @@ describe('smart-search resultUtils v3 adapter & DebridUI stream intelligence', (
     expect(ranked[0]?.name).toBe('Clean.1080p.WEBDL.mkv');
     expect(ranked[1]?.name).toBe('Blocklisted.4K.Remux.mkv');
   });
+
+  it('counts verified pack manifest episodes in seasonCoverage while exposing gaps', () => {
+    const grouped = groupSearchRowsToLegacyResponse(
+      [
+        makeRow({
+          id: 'spidey-s01',
+          name: 'Marvels Spidey And His Amazing Friends S01 1080p HULU WEBRip DDP5 1 x264-LAZY',
+          coverage: { kind: 'season_pack', season: 1 },
+          cache: { kind: 'cached', provider: 'torbox-1' },
+          sources: ['torbox-1'],
+          files: [
+            {
+              name: 'Marvels.Spidey.S01E01.1080p.mkv',
+              path: 'Marvels.Spidey.S01/Marvels.Spidey.S01E01.1080p.mkv',
+              size_bytes: 950_000_000,
+              file_id: 0,
+              season: 1,
+              episodes: [1],
+            },
+            {
+              name: 'Marvels.Spidey.S01E02.1080p.mkv',
+              path: 'Marvels.Spidey.S01/Marvels.Spidey.S01E02.1080p.mkv',
+              size_bytes: 920_000_000,
+              file_id: 1,
+              season: 1,
+              episodes: [2],
+            },
+          ],
+        }),
+        makeRow({
+          id: 'unverified-s01',
+          name: 'Marvels.Spidey.S01.720p.WEBRip',
+          coverage: { kind: 'season_pack', season: 1 },
+          sources: ['prowlarr'],
+        }),
+      ],
+      { 'torbox-1': 'TorBox', prowlarr: 'Prowlarr' },
+      [
+        {
+          season: 1,
+          episode_count: 4,
+          episode_metadata_known: true,
+          episodes_grouped: [1, 2, 3, 4].map((episode_number) => ({ episode_number })),
+        },
+      ],
+    );
+
+    const season = grouped.seasons[0];
+    expect(season.packages).toHaveLength(2);
+    expect(season.packages![0].coveredEpisodes).toEqual([1, 2]);
+    expect(season.packages![0].packFiles).toHaveLength(2);
+    expect(season.packages![0].episodeFiles?.[1]?.file_idx).toBe(0);
+    expect(season.packages![1].coveredEpisodes).toEqual([]);
+
+    const cov = seasonCoverage(season, 'all', new Set(['S01E03']));
+    expect(cov.covered).toBe(2);
+    expect(cov.existing).toBe(1);
+    expect(cov.ready).toBe(3);
+    expect(cov.missing).toBe(1);
+    expect(cov.unverifiedPacks).toBe(1);
+  });
 });

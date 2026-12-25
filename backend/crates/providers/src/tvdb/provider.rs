@@ -16,7 +16,9 @@ use flasharr_core::{
         media::{ExternalIds, MediaKind, MediaRef},
         CoreError,
     },
-    ports::{DiscoverQuery, MediaDetails, MediaSummary, MetadataProvider, Page},
+    ports::{
+        CharacterArtwork, DiscoverQuery, MediaDetails, MediaSummary, MetadataProvider, Page,
+    },
 };
 
 use super::{client::TvdbClient, mapper::series_details_with_counts, PROVIDER};
@@ -90,6 +92,41 @@ impl MetadataProvider for TvdbProvider {
         });
         out.tvdb = tvdb;
         Ok(out)
+    }
+
+    async fn character_artwork(
+        &self,
+        media: &MediaRef,
+    ) -> Result<Vec<CharacterArtwork>, CoreError> {
+        if media.kind == MediaKind::Movie {
+            return Ok(Vec::new());
+        }
+        let id = self.tvdb_id(media).await?;
+        let record = self.client.series(id).await?;
+        let mut chars = record.characters;
+        chars.sort_by_key(|c| c.sort.unwrap_or(u32::MAX));
+        let clean = |v: Option<&str>| {
+            v.map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        };
+        Ok(chars
+            .into_iter()
+            .filter_map(|c| {
+                let character_name = clean(c.name.as_deref())?;
+                let character_image = clean(c.image.as_deref());
+                let person_image = clean(c.person_img_url.as_deref());
+                if character_image.is_none() && person_image.is_none() {
+                    return None;
+                }
+                Some(CharacterArtwork {
+                    character_name,
+                    person_name: clean(c.person_name.as_deref()),
+                    character_image,
+                    person_image,
+                })
+            })
+            .collect())
     }
 }
 

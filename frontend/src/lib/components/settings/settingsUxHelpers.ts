@@ -32,11 +32,11 @@ export function doctorImpactForCheck(checkId: string, status: DoctorStatusDto): 
       };
     case 'hardlink-topology':
       return {
-        whatChecked: 'Device topology across Download Staging and Movie/TV Library folders',
+        whatChecked: 'Mount topology across download staging and movie/TV library folders',
         whyItMatters:
           status === 'OK'
-            ? 'Instant zero-byte hardlinks are active — imports finish in 0 seconds and use zero duplicate disk space while torrents keep seeding.'
-            : 'Separate Docker volumes force slow full-disk byte copies and consume 2× disk space while torrents remain seeding.',
+            ? 'Downloads and library roots share a mount. This topology check does not confirm that the filesystem or permissions allow hardlinks.'
+            : 'Hardlinks require a shared mount. If Flasharr copies instead, the two files can use 2× disk space while seeding.',
         action:
           status === 'OK'
             ? undefined
@@ -112,20 +112,37 @@ export function doctorImpactForCheck(checkId: string, status: DoctorStatusDto): 
         whyItMatters:
           status === 'OK'
             ? 'Smart Search and automatic grabs can query high-speed VIP/Debrid and torrent sources.'
-            : 'Adding Fshare VIP, TorBox Debrid, or built-in trackers unlocks full automated release discovery.',
+            : 'Adding Fshare VIP, TorBox debrid, or built-in trackers unlocks full automated release discovery.',
         action:
           status === 'OK'
             ? undefined
             : {
                 label: 'Open Accounts',
-                href: '/settings',
-                tab: 'accounts',
+                href: '/settings?tab=accounts',
+                tab: 'general',
                 icon: 'key',
+              },
+      };
+    case 'providers-dubbing':
+      return {
+        whatChecked: 'Dubarr V2 API key configuration and live service reachability',
+        whyItMatters:
+          status === 'OK'
+            ? 'Vietnamese dubbing jobs can reach Dubarr V2 through the server-side proxy.'
+            : 'Missing credentials or an unreachable Dubarr V2 endpoint blocks Vietnamese dubbing workflows.',
+        action:
+          status === 'OK'
+            ? undefined
+            : {
+                label: 'Open Integrations',
+                href: '/settings',
+                tab: 'integrations',
+                icon: 'hub',
               },
       };
     case 'providers-health':
       return {
-        whatChecked: 'Latest scheduled health checks across enabled accounts and plugins',
+        whatChecked: 'Live health checks across enabled accounts, indexers, and integrations',
         whyItMatters:
           status === 'OK'
             ? 'Every enabled account, indexer, and integration responded healthy on its last check.'

@@ -89,7 +89,7 @@ impl TorBoxClient {
             return Ok(Vec::new());
         }
         let response = self
-            .post("/torrents/checkcached")
+            .post("/torrents/checkcached?format=object&list_files=true")
             .json(&json!({ "hashes": normalized }))
             .send()
             .await
@@ -126,6 +126,30 @@ impl TorBoxClient {
             hit.hash = hash.to_ascii_lowercase();
         }
         Ok(hit)
+    }
+
+    /// All torrents in the user's TorBox account with their manifests (`mylist`).
+    pub async fn list_torrents(&self) -> Result<Vec<TorrentDetails>, CoreError> {
+        let response = self
+            .get("/torrents/mylist")
+            .send()
+            .await
+            .map_err(|error| errors::transport("listing torrents", &error))?;
+        let envelope = self.parse_envelope(response, "the torrent list").await?;
+        match envelope.data {
+            serde_json::Value::Null => Ok(Vec::new()),
+            serde_json::Value::Array(items) => Ok(items
+                .into_iter()
+                .filter_map(|item| match serde_json::from_value::<TorrentDetails>(item) {
+                    Ok(details) => Some(details),
+                    Err(error) => {
+                        tracing::debug!(%error, "skipping unreadable TorBox mylist entry");
+                        None
+                    }
+                })
+                .collect()),
+            _ => Err(errors::bad_body("the torrent list")),
+        }
     }
 
     /// A torrent's state and manifest (T11).

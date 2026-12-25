@@ -4,6 +4,7 @@ import { configureClient, get, resetClient } from '$lib/api/client';
 import { ApiError } from '$lib/api/errors';
 import { apiError, json, mockServer } from '$lib/testing/mockServer';
 import { AuthStore } from './auth.svelte';
+import { downloadStore } from './downloads.svelte';
 
 const user = { id: 1, username: 'admin' };
 
@@ -79,6 +80,20 @@ describe('AuthStore', () => {
     expect(onSessionRequired).toHaveBeenCalledTimes(1);
     expect(store.phase).toBe('login');
     expect(store.user).toBeNull();
+  });
+
+  it('routes an expired queue refresh to login without a second download error', async () => {
+    const { store, onSessionRequired } = setup({
+      'GET /api/setup/status': json(200, { setup_needed: false }),
+      'GET /api/auth/me': json(200, { user }),
+      'GET /api/acquisitions': apiError(401, 'session_required'),
+    });
+    await store.init();
+    await downloadStore.fetchAll();
+    expect(onSessionRequired).toHaveBeenCalledTimes(1);
+    expect(store.phase).toBe('login');
+    expect(downloadStore.loading).toBe(false);
+    expect(downloadStore.error).toBeNull();
   });
 
   it('does not treat auth_failed as an expired session', async () => {

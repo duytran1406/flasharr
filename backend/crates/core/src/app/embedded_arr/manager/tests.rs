@@ -382,7 +382,7 @@ async fn movie_import_idempotency_cutoff_upgrade_replacement_and_rename() {
         paths: vec![old_720p.into()],
     };
     let ticket = h.radarr.request_import(&placed_720).await.unwrap();
-    assert_eq!(ticket.0, "embedded:acq-720");
+    assert!(ticket.0.starts_with("embedded:files:"));
     assert_eq!(
         h.radarr.import_status(&ticket).await.unwrap(),
         ImportStatus::Imported
@@ -821,4 +821,176 @@ async fn admin_failed_import_blocklist_failover_and_search_missing() {
         *h.auto.missing_searches.lock().unwrap(),
         vec![(LibraryKind::Radarr, false)]
     );
+}
+
+#[tokio::test]
+async fn same_torrent_imports_later_episode_with_distinct_path_ticket() {
+    let h = TestHarness::new().await;
+    script_severance_metadata(&h.meta, 2);
+    h.sonarr
+        .add(&severance_ref(), &AddOptions::default())
+        .await
+        .unwrap();
+    let first = "/tv/Severance (2022)/Season 1/Severance.S01E01.1080p.WEB-DL.mkv";
+    let second = "/tv/Severance (2022)/Season 1/Severance.S01E02.1080p.WEB-DL.mkv";
+    h.fs.add_file(first, 1_200_000);
+    h.fs.add_file(second, 1_200_000);
+    let mut placed = PlacedFiles {
+        acquisition: AcquisitionId::new("one-shared-torrent").unwrap(),
+        media: severance_ref(),
+        target: Target::Season { season: 1 },
+        paths: vec![first.into()],
+    };
+    let first_ticket = h.sonarr.request_import(&placed).await.unwrap();
+    placed.paths = vec![second.into()];
+    let second_ticket = h.sonarr.request_import(&placed).await.unwrap();
+    assert_ne!(first_ticket, second_ticket);
+    assert_eq!(
+        h.sonarr.import_status(&first_ticket).await.unwrap(),
+        ImportStatus::Imported
+    );
+    assert_eq!(
+        h.sonarr.import_status(&second_ticket).await.unwrap(),
+        ImportStatus::Imported
+    );
+    assert_eq!(
+        h.sonarr.request_import(&placed).await.unwrap(),
+        second_ticket
+    );
+}
+
+#[tokio::test]
+async fn adding_collection_member_links_only_existing_verified_movies_without_search() {
+    let h = TestHarness::new().await;
+    let options = AddOptions {
+        monitored: Some(false),
+        search_on_add: Some(false),
+        ..Default::default()
+    };
+    let a = inception_ref();
+    let added_a = h.radarr.add(&a, &options).await.unwrap();
+    let mut nonmember = a.clone();
+    nonmember.ids.tmdb = Some(11);
+    nonmember.title = "Nolan Collection".into(); // Names are never membership evidence.
+    h.radarr.add(&nonmember, &options).await.unwrap();
+    let before = h
+        .store
+        .get_movie_by_tmdb(a.ids.tmdb.unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(before.collection_id, None);
+
+    let mut b = a.clone();
+    b.ids.tmdb = Some(22);
+    b.title = "Second Movie".into();
+    let mut details = inception_details();
+    details.media = b.clone();
+    h.meta.details.push(Ok(details.clone()));
+    let summary = |media| crate::ports::MediaSummary {
+        media,
+        original_title: None,
+        overview: None,
+        poster: None,
+        backdrop: None,
+        release_date: None,
+        rating: None,
+        genre_ids: Vec::new(),
+    };
+    let mut absent = a.clone();
+    absent.ids.tmdb = Some(33);
+    let page = crate::ports::Page {
+        items: vec![summary(a.clone()), summary(b.clone()), summary(absent)],
+        page: 1,
+        total_pages: 1,
+        header: None,
+    };
+    h.meta.pages.push(Ok(page.clone()));
+    let bus = Arc::new(crate::app::events::EventBus::new(8, 8));
+    let mut events = bus.receiver();
+    let radarr = build_manager(
+        LibraryKind::Radarr,
+        &h.store,
+        &h.fs,
+        &h.clock,
+        &h.meta,
+        &h.acqs,
+        &h.auto,
+    )
+    .with_event_bus(bus);
+    let added_b = radarr.add(&b, &options).await.unwrap();
+    let event = events.try_recv().unwrap();
+    assert_eq!(event.topic, crate::domain::event::Topic::Acquisition);
+    assert_eq!(
+        event.event,
+        crate::domain::event::DomainEvent::SettingsChanged {
+            section: "library_collections".into()
+        }
+    );
+    let collection = h.store.list_collections().await.unwrap()[0].id;
+    assert_eq!(added_b.collection.as_ref().unwrap().tmdb_id, 999);
+    let after = h
+        .store
+        .get_movie_by_tmdb(a.ids.tmdb.unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(after.collection_id, Some(collection));
+    assert_eq!(after.monitored, before.monitored);
+    assert_eq!(after.root_folder_id, before.root_folder_id);
+    assert_eq!(after.quality_profile_id, before.quality_profile_id);
+    assert_eq!(after.tags, before.tags);
+    assert_eq!(
+        h.radarr.lookup(&a).await.unwrap().unwrap().library_id,
+        added_a.library_id
+    );
+    assert_eq!(
+        h.store
+            .get_movie_by_tmdb(11)
+            .await
+            .unwrap()
+            .unwrap()
+            .collection_id,
+        None
+    );
+    assert!(h.store.get_movie_by_tmdb(33).await.unwrap().is_none());
+    assert_eq!(h.store.list_movies().await.unwrap().len(), 3);
+    assert!(h.auto.searches.lock().unwrap().is_empty());
+
+    h.meta.details.push(Ok(details));
+    h.meta.pages.push(Ok(page));
+    h.radarr.refresh(added_b.library_id).await.unwrap();
+    assert_eq!(
+        h.store.list_collections().await.unwrap()[0].movie_ids.len(),
+        2
+    );
+    assert_eq!(h.store.list_movies().await.unwrap().len(), 3);
+    let calls = h.meta.discover_calls.calls();
+    assert!(calls
+        .iter()
+        .all(|q| q.kind == MediaKind::Movie && q.list == "collection" && q.source_id == Some(999)));
+}
+
+#[tokio::test]
+async fn collection_discovery_outage_keeps_known_movie_add_successful() {
+    let h = TestHarness::new().await;
+    h.meta.details.push(Ok(inception_details()));
+    h.meta
+        .pages
+        .push(Err(CoreError::unavailable("provider offline")));
+    let movie = h
+        .radarr
+        .add(
+            &inception_ref(),
+            &AddOptions {
+                monitored: Some(false),
+                search_on_add: Some(false),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert!(movie.collection.is_some());
+    assert_eq!(h.store.list_movies().await.unwrap().len(), 1);
+    assert!(h.auto.searches.lock().unwrap().is_empty());
 }

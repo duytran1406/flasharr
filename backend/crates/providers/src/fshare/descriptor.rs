@@ -8,14 +8,14 @@ use flasharr_core::{
         PortKind,
     },
     domain::{CoreError, ProviderId},
-    ports::Secret,
+    ports::{Secret, SecretStore},
 };
 
 use super::{
     client::{Endpoints, FshareClient, Timeouts},
     health::FshareHealth,
     resolver::FshareResolver,
-    session::{Credentials, Now, SessionManager},
+    session::{credential_fingerprint, Credentials, Now, SessionManager},
 };
 
 /// The plugin identifier.
@@ -26,8 +26,18 @@ pub const PLUGIN: &str = "fshare";
 /// change by Fshare does not need a new build.
 const DEFAULT_APP_KEY: &str = "L2S7R6ZMagggC5wWkQhX2+aDi467PPuftWUMRFSn";
 
-/// The descriptor registered in the server's wiring.
+/// The descriptor registered without persistent session storage (tests/tools).
 pub fn descriptor() -> PluginDescriptor {
+    build_descriptor(None)
+}
+
+/// The descriptor registered in the server's wiring, persisting encrypted
+/// sessions and cached account status across restarts via `secrets`.
+pub fn descriptor_with_secrets(secrets: Arc<dyn SecretStore>) -> PluginDescriptor {
+    build_descriptor(Some(secrets))
+}
+
+fn build_descriptor(secrets: Option<Arc<dyn SecretStore>>) -> PluginDescriptor {
     PluginDescriptor {
         plugin: PLUGIN,
         name: "Fshare",
@@ -58,7 +68,11 @@ pub fn descriptor() -> PluginDescriptor {
                 help: Some("Leave empty to use the built-in key. Change it only if Fshare rejects logins with the built-in one."),
             },
         ],
-        factory: Arc::new(FshareFactory { endpoints: None, timeouts: Timeouts::default() }),
+        factory: Arc::new(FshareFactory {
+            endpoints: None,
+            timeouts: Timeouts::default(),
+            secrets,
+        }),
     }
 }
 
@@ -66,6 +80,7 @@ pub fn descriptor() -> PluginDescriptor {
 pub struct FshareFactory {
     pub endpoints: Option<Endpoints>,
     pub timeouts: Timeouts,
+    pub secrets: Option<Arc<dyn SecretStore>>,
 }
 
 impl PluginFactory for FshareFactory {
@@ -83,17 +98,24 @@ impl PluginFactory for FshareFactory {
             .filter(|key| !key.expose().trim().is_empty())
             .cloned()
             .unwrap_or_else(|| Secret::new(DEFAULT_APP_KEY));
+        let fingerprint = credential_fingerprint(&email, &password, &app_key);
         let endpoints = match &self.endpoints {
             Some(endpoints) => endpoints.clone(),
             None => Endpoints::fshare()?,
         };
         let client = Arc::new(FshareClient::new(endpoints, self.timeouts, app_key)?);
         let now: Now = Arc::new(Instant::now);
-        let sessions = Arc::new(SessionManager::new(
-            client,
-            Credentials { email, password },
-            now,
-        ));
+        let mut sessions = SessionManager::new(client, Credentials { email, password }, now);
+        if let Some(store) = &self.secrets {
+            if !config.id.trim().is_empty() && config.id != "unsaved" {
+                sessions = sessions.with_persistence(
+                    Arc::clone(store),
+                    config.id.clone(),
+                    fingerprint,
+                );
+            }
+        }
+        let sessions = Arc::new(sessions);
         let resolver =
             FshareResolver::new(ProviderId::new(config.id.clone())?, Arc::clone(&sessions));
         let mut instance = PluginInstance::health_only(Arc::new(FshareHealth::new(sessions)));

@@ -1,22 +1,11 @@
+<!-- Lucian UX/UI Prompt #044 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#044 -->
 <script lang="ts">
-  import {
-    Bookmark,
-    ChevronDown,
-    ChevronUp,
-    TextSearch,
-    ListX,
-    Search,
-    Trash2,
-  } from 'lucide-svelte';
-  import { Badge } from '@media-set/core-ui';
+  import { Badge, Disclosure } from '@media-set/core-ui';
+  import { Clock, ListX, TextSearch } from 'lucide-svelte';
+  import { getPosterUrl } from '$lib/services/tmdb';
   import type { TMDBEpisode, TMDBSeasonDetails, TMDBTVShowDetails } from '$lib/services/tmdb';
-  import { formatDiskSize } from '$lib/stores/arr';
   import { ui } from '$lib/stores/ui.svelte';
-  import MediaTracksBadges from '$lib/components/subtitles/MediaTracksBadges.svelte';
-  import SubtitleModal from '$lib/components/subtitles/SubtitleModal.svelte';
-  import DeleteFileDialog from './DeleteFileDialog.svelte';
-  import { episodeKey, realExternalId } from './libraryCrud';
-  import { tvArrController } from './libraryTitleController.svelte';
+  import { realExternalId } from '$lib/services/libraryCrud';
 
   interface Props {
     tv: TMDBTVShowDetails | null;
@@ -28,10 +17,6 @@
     onEpisodeSearch: (episode: TMDBEpisode) => void;
     /** true = in library, false = missing, null/undefined = unknown */
     getEpisodeAcquisition: (season: number, episode: number) => boolean | null | undefined;
-    /** Library id when the series is tracked; enables monitoring, file and subtitle controls. */
-    librarySeriesId?: number | null;
-    /** Called after a file is deleted so the page can refresh on-disk badges. */
-    onFilesChanged?: () => void;
   }
 
   let {
@@ -43,47 +28,10 @@
     onSeasonChange,
     onEpisodeSearch,
     getEpisodeAcquisition,
-    librarySeriesId = null,
-    onFilesChanged,
   }: Props = $props();
 
-  const managed = $derived(
-    librarySeriesId !== null && librarySeriesId > 0 && tvArrController.titleId === librarySeriesId,
-  );
-
-  interface EpisodeTarget {
-    season: number;
-    episode: number;
-    label: string;
-    fileId: number | null;
-    path: string | null;
-  }
-
-  let deleteTarget = $state<EpisodeTarget | null>(null);
-  let subtitleTarget = $state<EpisodeTarget | null>(null);
   let collapsedActive = $state(false);
-
   const regularSeasons = $derived((tv?.seasons ?? []).filter((s) => s.season_number > 0));
-
-  function targetFor(episode: TMDBEpisode): EpisodeTarget {
-    const key = episodeKey(episode.season_number, episode.episode_number);
-    const info = tvArrController.episodeFiles[key];
-    return {
-      season: episode.season_number,
-      episode: episode.episode_number,
-      label: `${key} · ${episode.name}`,
-      fileId: info?.fileId ?? null,
-      path: info?.path ?? null,
-    };
-  }
-
-  async function confirmDeleteFile() {
-    if (!deleteTarget?.fileId) return;
-    if (await tvArrController.deleteFile(deleteTarget.fileId, deleteTarget.label)) {
-      deleteTarget = null;
-      onFilesChanged?.();
-    }
-  }
 
   const dateFormatter = new Intl.DateTimeFormat(undefined, {
     year: 'numeric',
@@ -129,7 +77,7 @@
       {
         tmdbId: cleanTmdb ? String(cleanTmdb) : '',
         tvdbId: cleanTvdb ? String(cleanTvdb) : undefined,
-        imdbId: tv.external_ids?.imdb_id || (managed ? tvArrController.imdbId : null) || undefined,
+        imdbId: tv.external_ids?.imdb_id || undefined,
         type: 'tv',
         title: tv.name,
         year: yearStr,
@@ -145,55 +93,53 @@
     );
   }
 
-  function seasonSummaryFor(seasonNum: number, fallbackTotal: number) {
-    const summary = managed
-      ? tvArrController.seasonSummaries.find((s) => s.season_number === seasonNum)
-      : null;
-    if (summary) {
-      return {
-        acquired: summary.episode_file_count,
-        total: summary.episode_count || fallbackTotal,
-        sizeBytes: summary.size_on_disk,
-        tracked: true,
-      };
-    }
-    if (selectedSeason === seasonNum && seasonDetails) {
-      let acquired = 0;
-      let tracked = false;
-      for (const ep of seasonDetails.episodes) {
-        const acq = getEpisodeAcquisition(ep.season_number, ep.episode_number);
-        if (acq === true) {
-          acquired += 1;
-          tracked = true;
-        } else if (acq === false) {
-          tracked = true;
-        }
-      }
-      if (tracked) {
-        return {
-          acquired,
-          total: seasonDetails.episodes.length || fallbackTotal,
-          sizeBytes: 0,
-          tracked: true,
-        };
-      }
-    }
-    return {
-      acquired: 0,
-      total: fallbackTotal,
-      sizeBytes: 0,
-      tracked: false,
-    };
-  }
+  const groupId = $props.id();
 </script>
+
+{#snippet loadingEpisodes()}
+  {#each [1, 2, 3] as i (i)}
+    <div class="episode-card skeleton-bg">
+      <div class="episode-thumbnail skeleton"></div>
+      <div class="episode-info">
+        <div class="skeleton skeleton-title" style="height:1.5rem;width:60%"></div>
+        <div class="skeleton skeleton-text" style="margin-top:1rem"></div>
+        <div class="skeleton skeleton-text"></div>
+      </div>
+    </div>
+  {/each}
+{/snippet}
 
 <section class="seasons-section">
   <div class="section-header">
-    <h2 class="section-label">Seasons</h2>
-
+    <h2 class="section-label cui-heading">
+      {#if !loading && selectedSeason != null}
+        {@const sn = selectedSeason}
+        <button
+          type="button"
+          class="season-heading u044-q"
+          id="{groupId}-{sn}-trigger"
+          aria-controls="{groupId}-{sn}"
+          aria-expanded={!collapsedActive}
+          onclick={() => toggleSeasonAccordion(sn)}
+        >
+          Seasons <span class="cui-disclosure-trigger-pm" aria-hidden="true"></span>
+        </button>
+        <button
+          type="button"
+          class="cui-icon-button"
+          aria-label={`Interactive search Season ${sn}`}
+          title={`Interactive search Season ${sn} (Smart Search)`}
+          onclick={() => openInteractiveSeasonSearch(sn)}
+        >
+          <TextSearch size={16} aria-hidden="true" />
+        </button>
+      {:else}
+        Seasons
+      {/if}
+    </h2>
     {#if !loading && tv && regularSeasons.length > 1}
       <select
-        class="season-selector"
+        class="season-selector cui-field"
         aria-label="Select season"
         value={selectedSeason}
         onchange={handleSeasonSelect}
@@ -206,246 +152,80 @@
   </div>
 
   {#if loading}
-    <div class="accordions-stack">
-      {#each [1, 2] as idx (idx)}
-        <div class="season-accordion skeleton-bg">
-          <div class="skeleton" style="height: 2.25rem; width: 100%"></div>
-        </div>
-      {/each}
-    </div>
+    <div class="episodes-list">{@render loadingEpisodes()}</div>
   {:else if regularSeasons.length > 0}
-    <div class="accordions-stack">
-      {#each regularSeasons as season (season.season_number)}
+    <div class="accordions-stack u044-group bento-card">
+      {#each regularSeasons.filter((s) => s.season_number === selectedSeason) as season (season.season_number)}
         {@const sn = season.season_number}
         {@const isExpanded = selectedSeason === sn && !collapsedActive}
-        {@const monState = managed
-          ? (tvArrController.knownMonitorState(sn) ?? tvArrController.monitored)
-          : undefined}
-        {@const stats = seasonSummaryFor(sn, season.episode_count)}
         <div class="season-accordion" class:is-expanded={isExpanded}>
-          <div class="season-acc-header">
-            {#if managed}
-              <button
-                type="button"
-                class="bookmark-btn"
-                class:is-on={monState !== false}
-                aria-pressed={monState !== false}
-                aria-label={monState !== false ? `Unmonitor Season ${sn}` : `Monitor Season ${sn}`}
-                title={monState !== false ? 'Season monitored' : 'Season unmonitored'}
-                disabled={tvArrController.monitorBusyKey !== null}
-                onclick={() => tvArrController.setSeasonMonitored(sn, monState === false)}
-              >
-                <Bookmark
-                  size={18}
-                  fill={monState !== false ? 'currentColor' : 'none'}
-                  aria-hidden="true"
-                />
-              </button>
-            {/if}
-
-            <button
-              type="button"
-              class="season-acc-toggle"
-              aria-expanded={isExpanded}
-              onclick={() => toggleSeasonAccordion(sn)}
-            >
-              <span class="season-title">Season {sn}</span>
-              {#if stats.tracked}
-                <Badge
-                  variant={stats.total > 0 && stats.acquired >= stats.total
-                    ? 'success'
-                    : monState !== false
-                      ? 'warning'
-                      : 'default'}
-                  size="xs"
-                >
-                  {stats.acquired} / {stats.total}
-                </Badge>
-              {:else if stats.total > 0}
-                <Badge variant="default" size="xs">
-                  {stats.total}
-                  {stats.total === 1 ? 'Episode' : 'Episodes'}
-                </Badge>
-              {/if}
-
-              {#if stats.sizeBytes > 0}
-                <span class="season-size">{formatDiskSize(stats.sizeBytes)}</span>
-              {/if}
-
-              <span class="acc-chevron" aria-hidden="true"
-                >{#if isExpanded}<ChevronUp size={18} />{:else}<ChevronDown size={18} />{/if}</span
-              >
-            </button>
-
-            <div class="season-acc-actions">
-              {#if managed}
-                <button
-                  type="button"
-                  class="icon-action-btn"
-                  disabled={tvArrController.searching}
-                  aria-label={`Automatic search Season ${sn}`}
-                  title={`Automatic search Season ${sn}`}
-                  onclick={() => tvArrController.autoSearch({ season: sn })}
-                >
-                  <Search size={16} aria-hidden="true" />
-                </button>
-              {/if}
-              <button
-                type="button"
-                class="icon-action-btn"
-                aria-label={`Interactive search Season ${sn}`}
-                title={`Interactive search Season ${sn} (Smart Search)`}
-                onclick={() => openInteractiveSeasonSearch(sn)}
-              >
-                <TextSearch size={16} aria-hidden="true" />
-              </button>
-            </div>
-          </div>
-
-          {#if isExpanded}
-            <div class="episodes-list">
+          <div class:episodes-list={isExpanded}>
+            <Disclosure bodyOnly id="{groupId}-{sn}" open={isExpanded}>
               {#if loadingSeason}
-                <div class="episodes-loading">
-                  <div class="skeleton skeleton-row"></div>
-                  <div class="skeleton skeleton-row"></div>
-                  <div class="skeleton skeleton-row"></div>
-                </div>
+                {@render loadingEpisodes()}
               {:else if seasonDetails && seasonDetails.season_number === sn && seasonDetails.episodes.length > 0}
-                <div class="ep-table-head" aria-hidden="true">
-                  <span class="col-num">#</span>
-                  <span class="col-title">Title</span>
-                  <span class="col-air">Air Date</span>
-                  <span class="col-status">Status</span>
-                  <span class="col-actions">Actions</span>
-                </div>
-
                 {#each seasonDetails.episodes as episode (episode.id ?? episode.episode_number)}
                   {@const released = isReleased(episode)}
                   {@const acq = getEpisodeAcquisition(
                     episode.season_number,
                     episode.episode_number,
                   )}
-                  {@const fileInfo = managed
-                    ? tvArrController.episodeFiles[
-                        episodeKey(episode.season_number, episode.episode_number)
-                      ]
-                    : undefined}
-                  {@const catalogFile = managed
-                    ? tvArrController.fileForEpisode(episode.season_number, episode.episode_number)
-                    : null}
-                  {@const epMonitor = managed
-                    ? (tvArrController.knownMonitorState(
-                        episode.season_number,
-                        episode.episode_number,
-                      ) ?? monState)
-                    : undefined}
-                  <div class="ep-table-row" class:is-unreleased={!released}>
-                    <div class="col-num">
-                      {#if managed}
-                        <button
-                          type="button"
-                          class="ep-bookmark-btn"
-                          class:is-on={epMonitor !== false}
-                          aria-pressed={epMonitor !== false}
-                          aria-label={epMonitor !== false
-                            ? `Unmonitor S${String(sn).padStart(2, '0')}E${String(episode.episode_number).padStart(2, '0')}`
-                            : `Monitor S${String(sn).padStart(2, '0')}E${String(episode.episode_number).padStart(2, '0')}`}
-                          disabled={tvArrController.monitorBusyKey !== null}
-                          onclick={() =>
-                            tvArrController.setEpisodeMonitored(
-                              episode.season_number,
-                              episode.episode_number,
-                              epMonitor === false,
-                            )}
-                        >
-                          <Bookmark
-                            size={18}
-                            fill={epMonitor !== false ? 'currentColor' : 'none'}
-                            aria-hidden="true"
-                          />
-                        </button>
-                      {/if}
-                      <span class="ep-num-text">{episode.episode_number}</span>
-                    </div>
-
-                    <div class="col-title">
-                      <span class="episode-name">{episode.name}</span>
-                      {#if episode.overview}
-                        <p class="episode-overview" title={episode.overview}>{episode.overview}</p>
-                      {/if}
-                      {#if fileInfo?.fileId ?? catalogFile?.id}
-                        <div class="ep-tracks-inline">
-                          <MediaTracksBadges
-                            fileId={fileInfo?.fileId ?? catalogFile?.id ?? null}
-                            hasFile
-                            compact
-                            onOpenModal={() => (subtitleTarget = targetFor(episode))}
-                          />
+                  <div class="episode-card" class:episode-unreleased={!released}>
+                    <div class="episode-thumbnail">
+                      <img
+                        src={getPosterUrl(episode.still_path, 'w500') ||
+                          '/images/placeholder-poster.svg'}
+                        alt=""
+                        loading="lazy"
+                      />
+                      <div class="ep-badge">
+                        <Badge variant="episode" size="xs" noDot>EP {episode.episode_number}</Badge>
+                      </div>
+                      {#if !released}
+                        <div class="coming-soon-overlay">
+                          <Clock size={32} aria-hidden="true" />
                         </div>
                       {/if}
                     </div>
-
-                    <div class="col-air">
-                      <span class="air-label">Air date: </span><span
-                        >{formatAirDate(episode.air_date)}</span
-                      >
-                    </div>
-
-                    <div class="col-status">
-                      {#if !released}
-                        <Badge variant="default" size="xs" noDot>Unaired</Badge>
-                      {:else if acq === true}
-                        {#if catalogFile?.quality_name}
-                          <Badge variant="quality" size="xs">{catalogFile.quality_name}</Badge>
-                        {:else}
-                          <Badge variant="success" size="xs">On Disk</Badge>
-                        {/if}
-                      {:else if acq === false}
-                        <Badge variant={epMonitor !== false ? 'warning' : 'default'} size="xs">
-                          Missing
-                        </Badge>
-                      {/if}
-                    </div>
-
-                    <div class="col-actions">
-                      {#if managed && released}
-                        <button
-                          type="button"
-                          class="icon-action-btn"
-                          disabled={tvArrController.searching}
-                          aria-label={`Automatic search Season ${episode.season_number} Episode ${episode.episode_number}`}
-                          title="Automatic search episode"
-                          onclick={() =>
-                            tvArrController.autoSearch({
-                              season: episode.season_number,
-                              episode: episode.episode_number,
-                            })}
-                        >
-                          <Search size={16} aria-hidden="true" />
-                        </button>
-                      {/if}
-                      {#if released}
-                        <button
-                          type="button"
-                          class="icon-action-btn"
-                          aria-label={`Find release for Season ${episode.season_number} Episode ${episode.episode_number}: ${episode.name}`}
-                          title="Interactive Search (Smart Search)"
-                          onclick={() => onEpisodeSearch(episode)}
-                        >
-                          <TextSearch size={16} aria-hidden="true" />
-                        </button>
-                      {/if}
-                      {#if managed && fileInfo?.fileId}
-                        <button
-                          type="button"
-                          class="icon-action-btn danger"
-                          aria-label={`Delete file for Season ${episode.season_number} Episode ${episode.episode_number}`}
-                          title="Delete episode file from disk"
-                          onclick={() => (deleteTarget = targetFor(episode))}
-                        >
-                          <Trash2 size={16} aria-hidden="true" />
-                        </button>
-                      {/if}
+                    <div class="episode-info">
+                      <div class="episode-header">
+                        <div class="episode-title-row">
+                          <h4 class="episode-name">{episode.name}</h4>
+                          {#if released}
+                            <span class="episode-date">{formatAirDate(episode.air_date)}</span>
+                          {:else}
+                            <span class="coming-soon-tag">
+                              <Clock size={12} aria-hidden="true" />
+                              {formatAirDate(episode.air_date)}
+                            </span>
+                          {/if}
+                        </div>
+                        <div class="episode-actions">
+                          <div class="col-status">
+                            {#if !released}
+                              <Badge tone="neutral" size="xs">Unaired</Badge>
+                            {:else if acq === true}
+                              <Badge tone="success" size="xs" dot>On Disk</Badge>
+                            {:else if acq === false}
+                              <Badge tone="warning" size="xs" dot>Missing</Badge>
+                            {/if}
+                          </div>
+                          {#if released}
+                            <button
+                              type="button"
+                              class="cui-icon-button"
+                              aria-label={`Find release for Season ${episode.season_number} Episode ${episode.episode_number}: ${episode.name}`}
+                              title="Interactive Search (Smart Search)"
+                              onclick={() => onEpisodeSearch(episode)}
+                            >
+                              <TextSearch size={16} aria-hidden="true" />
+                            </button>
+                          {/if}
+                        </div>
+                      </div>
+                      <p class="episode-overview">
+                        {episode.overview || 'No overview available.'}
+                      </p>
                     </div>
                   </div>
                 {/each}
@@ -455,8 +235,8 @@
                   <p>No episodes listed for this season yet.</p>
                 </div>
               {/if}
-            </div>
-          {/if}
+            </Disclosure>
+          </div>
         </div>
       {/each}
     </div>
@@ -470,41 +250,24 @@
   {/if}
 </section>
 
-{#if managed}
-  <DeleteFileDialog
-    open={deleteTarget !== null}
-    label={deleteTarget?.label ?? ''}
-    path={deleteTarget?.path ?? null}
-    busy={tvArrController.deletingFileId !== null}
-    monitored={tvArrController.monitored}
-    onCancel={() => (deleteTarget = null)}
-    onConfirm={confirmDeleteFile}
-  />
-  <SubtitleModal
-    open={subtitleTarget !== null}
-    onClose={() => (subtitleTarget = null)}
-    title={subtitleTarget ? `${tv?.name ?? 'Series'} · ${subtitleTarget.label}` : 'Subtitles'}
-    fileId={subtitleTarget?.fileId ?? null}
-    seriesId={librarySeriesId}
-    season={subtitleTarget?.season ?? null}
-    episode={subtitleTarget?.episode ?? null}
-    hasFile={Boolean(subtitleTarget?.fileId)}
-  />
-{/if}
-
 <style>
-  .skeleton-bg,
-  .skeleton {
+  .skeleton-bg {
     position: relative;
     overflow: hidden;
   }
-  .skeleton-bg::after,
-  .skeleton::after {
+  .skeleton-bg:after,
+  .skeleton:after {
     content: '';
     position: absolute;
     inset: 0;
     background: linear-gradient(90deg, transparent, var(--cui-surface-hover), transparent);
     animation: shimmer 2s infinite linear;
+  }
+  .skeleton {
+    position: relative;
+    overflow: hidden;
+    border-radius: var(--cui-radius-sm);
+    background: var(--cui-surface-2);
   }
   @keyframes shimmer {
     0% {
@@ -514,350 +277,199 @@
       transform: translate(100%);
     }
   }
+  .skeleton-title {
+    margin-bottom: var(--cui-space-xs);
+  }
+  .skeleton-text {
+    width: 100%;
+    height: 1rem;
+    margin-bottom: var(--cui-space-sm);
+  }
   .seasons-section {
     margin-bottom: 0;
+    container-type: inline-size;
   }
   .section-header {
     display: flex;
-    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
-    gap: 0.75rem 1rem;
-    margin-bottom: 1rem;
+    gap: var(--cui-space-md);
+    margin-bottom: var(--cui-space-md);
   }
-  .section-label {
-    font: 650 var(--cui-text-lg)/1.3 var(--cui-font-heading);
+  .section-header .section-label {
     margin: 0;
-    color: var(--cui-text-primary);
+    display: flex;
+    align-items: center;
+    gap: var(--cui-space-xs);
   }
   .season-selector {
-    min-height: var(--cui-touch-min);
-    max-width: 100%;
-    padding: 0.35rem 0.85rem;
-    background: var(--cui-input-bg);
-    color: var(--cui-text-primary);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-control, 8px);
-    font-family: var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
-    font-size: var(--cui-text-base);
+    width: auto;
     cursor: pointer;
   }
-  .accordions-stack {
-    display: flex;
-    flex-direction: column;
-    gap: 0.65rem;
-  }
-  .season-accordion {
-    container-type: inline-size;
-    border-radius: var(--cui-radius-sm);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-1);
-    overflow: hidden;
-  }
-  .season-accordion.is-expanded {
-    border-color: color-mix(in srgb, var(--cui-primary) 28%, var(--cui-glass-border));
-  }
-  .season-acc-header {
-    flex-wrap: wrap;
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.6rem 0.85rem;
-    background: var(--cui-surface-2);
-  }
-  .season-accordion.is-expanded .season-acc-header {
-    border-bottom: 1px solid var(--cui-glass-border);
-  }
-  .bookmark-btn,
-  .ep-bookmark-btn {
-    display: inline-grid;
-    place-items: center;
-    width: var(--cui-touch-min);
-    height: var(--cui-touch-min);
-    padding: 0;
-    border: 0;
-    border-radius: var(--cui-radius-control, 6px);
-    background: transparent;
-    color: var(--cui-text-secondary);
-    cursor: pointer;
-    flex-shrink: 0;
-  }
-
-  .bookmark-btn.is-on,
-  .ep-bookmark-btn.is-on {
-    color: var(--cui-primary);
-  }
-  @media (hover: hover) and (pointer: fine) {
-    .bookmark-btn:hover:not(:disabled),
-    .ep-bookmark-btn:hover:not(:disabled) {
-      color: var(--cui-primary);
-      background: var(--cui-surface-hover);
-    }
-  }
-  .season-acc-toggle {
-    flex: 1 1 10rem;
-    min-width: 0;
-    min-height: var(--cui-touch-min);
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.65rem;
-    padding: 0 0.25rem;
-    border: 0;
-    background: transparent;
-    color: var(--cui-text-primary);
-    cursor: pointer;
-    text-align: left;
-  }
-  .season-title {
-    font-family: var(--cui-font-heading);
-    font-size: 0.98rem;
-    font-weight: 800;
-  }
-  .season-size {
-    font-family: var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
-    font-size: var(--cui-text-xs);
-    font-weight: 700;
-    color: var(--cui-text-secondary);
-  }
-  .acc-chevron {
-    flex-shrink: 0;
-    display: inline-flex;
-    margin-inline-start: auto;
-    font-size: 19px;
-    color: var(--cui-text-secondary);
-  }
-  .season-acc-actions {
-    margin-inline-start: auto;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    flex-shrink: 0;
-  }
-  .icon-action-btn {
-    display: inline-grid;
-    place-items: center;
-    width: var(--cui-touch-min);
-    height: var(--cui-touch-min);
-    padding: 0;
-    border-radius: var(--cui-radius-control, 6px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-1);
-    color: var(--cui-text-secondary);
-    cursor: pointer;
-    transition:
-      color var(--cui-duration-fast) var(--cui-ease-standard),
-      border-color var(--cui-duration-fast) var(--cui-ease-standard);
-  }
-  @media (hover: hover) and (pointer: fine) {
-    .icon-action-btn:hover:not(:disabled) {
-      color: var(--cui-primary);
-      border-color: color-mix(in srgb, var(--cui-primary) 50%, var(--cui-glass-border));
-    }
-  }
-  @media (hover: hover) and (pointer: fine) {
-    .icon-action-btn.danger:hover:not(:disabled) {
-      color: var(--cui-danger);
-      border-color: color-mix(in srgb, var(--cui-danger) 50%, var(--cui-glass-border));
-    }
+  .season-selector:focus-visible,
+  .section-header button:focus-visible {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 2px;
   }
   .episodes-list {
     display: flex;
     flex-direction: column;
   }
-  .episodes-loading {
+  .episode-card {
     display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-    padding: 0.85rem;
+    gap: var(--cui-space-md);
+    padding: var(--cui-space-md);
+    transition: background-color var(--cui-duration-fast) var(--cui-ease-out);
   }
-  .skeleton-row {
-    height: 44px;
-    border-radius: var(--cui-radius-control, 6px);
-  }
-  .ep-table-head {
-    display: grid;
-    grid-template-columns: 4.25rem minmax(0, 1fr) 6.5rem 6rem 8.75rem;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.5rem 0.75rem;
-    border-bottom: 1px solid var(--cui-glass-border);
-    background: color-mix(in srgb, var(--cui-surface-0) 40%, var(--cui-surface-1));
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 800;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    color: var(--cui-text-secondary);
-  }
-  .ep-table-row {
-    display: grid;
-    grid-template-columns: 4.25rem minmax(0, 1fr) 6.5rem 6rem 8.75rem;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.375rem 0.75rem;
-    border-bottom: 1px solid var(--cui-glass-border);
-    transition: background var(--cui-duration-fast) var(--cui-ease-standard);
-  }
-  .ep-table-row:last-child {
-    border-bottom: none;
+  .episode-card + .episode-card {
+    border-top: 1px solid var(--cui-line);
   }
   @media (hover: hover) {
-    .ep-table-row:hover {
+    .episode-card:hover {
       background: var(--cui-surface-hover);
     }
   }
-
-  .col-num {
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
-    font-family: var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
-    font-size: 0.78rem;
-    font-weight: 800;
-    color: var(--cui-text-secondary);
+  .episode-unreleased {
+    opacity: 0.72;
   }
-  .col-title {
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-  }
-  .episode-name {
-    font-size: 0.88rem;
-    font-weight: 700;
-    color: var(--cui-text-primary);
-    overflow-wrap: anywhere;
-  }
-  .episode-overview {
-    margin: 0;
-    font-size: 0.77rem;
-    line-height: 1.45;
-    color: var(--cui-text-secondary);
-    display: -webkit-box;
-    -webkit-line-clamp: 1;
-    line-clamp: 1;
-    -webkit-box-orient: vertical;
+  .episode-thumbnail {
+    position: relative;
+    width: 180px;
+    aspect-ratio: 16 / 9;
+    flex-shrink: 0;
     overflow: hidden;
+    border-radius: var(--cui-radius-tag);
+    background: var(--cui-surface-2);
   }
-  .ep-tracks-inline {
-    margin-top: 2px;
+  .episode-thumbnail img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
   }
-  .col-air {
+  .ep-badge {
+    position: absolute;
+    left: var(--cui-space-xs);
+    bottom: var(--cui-space-xs);
+  }
+  .coming-soon-overlay {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background: color-mix(in srgb, var(--cui-surface-0) 60%, transparent);
+    color: var(--cui-text-secondary);
+  }
+  .coming-soon-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
     font-size: var(--cui-text-xs);
+    color: var(--cui-warning);
+  }
+  .episode-info {
+    flex: 1;
+    min-width: 0;
+  }
+  .episode-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: var(--cui-space-sm);
+    margin-bottom: var(--cui-space-xs);
+  }
+  .episode-title-row {
+    flex: 1;
+    min-width: 0;
+  }
+  .episode-name {
+    font: 700 var(--cui-text-lg)/1.3 var(--cui-font-heading);
+    margin: 0 0 2px;
+    color: var(--cui-text-primary);
+    overflow-wrap: anywhere;
+  }
+  .episode-date {
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-tertiary);
+    font-variant-numeric: tabular-nums;
+  }
+  .episode-overview {
+    font-size: var(--cui-text-sm);
+    line-height: 1.55;
     color: var(--cui-text-secondary);
+    text-wrap: pretty;
+    margin: 0;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
   }
-  .col-status {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.35rem;
-  }
-  .col-actions {
+  .episode-actions {
     display: flex;
     align-items: center;
-    justify-content: flex-end;
-    gap: 4px;
+    gap: var(--cui-space-xs);
+    flex-shrink: 0;
   }
   .episodes-empty {
     display: flex;
     align-items: center;
-    gap: 0.65rem;
-    padding: 1.25rem 1rem;
+    gap: var(--cui-space-xs);
+    padding: var(--cui-space-lg) var(--cui-space-md);
     color: var(--cui-text-secondary);
-    font-family: var(--cui-font-mono);
-    font-size: 0.8rem;
+    font-size: var(--cui-text-sm);
   }
   .episodes-empty p {
     margin: 0;
-  }
-  @media (pointer: fine) and (min-width: 769px) {
-    .ep-bookmark-btn,
-    .ep-table-row .icon-action-btn {
-      width: 32px;
-      height: 32px;
-    }
-  }
-  .air-label {
-    display: none;
   }
   .col-status :global(.badge) {
     max-width: 100%;
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  @container (max-width: 38rem) {
-    .ep-table-head {
-      display: none;
+  .season-heading {
+    gap: var(--cui-space-xs);
+    min-height: var(--cui-touch-min);
+    display: inline-flex;
+    align-items: center;
+    background: none;
+    border: 0;
+    padding: 0;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+  }
+  @container (max-width: 42rem) {
+    .episode-card {
+      gap: var(--cui-space-sm);
     }
-    .ep-table-row {
-      grid-template-columns: auto minmax(0, 1fr) auto;
-      grid-template-areas: 'code title status' 'air air actions';
-      gap: 0.25rem 0.5rem;
-      padding: 0.5rem;
-    }
-    .col-num {
-      grid-area: code;
-    }
-    .col-title {
-      grid-area: title;
-    }
-    .col-air {
-      grid-area: air;
-    }
-    .col-status {
-      grid-area: status;
-      justify-content: flex-end;
-    }
-    .col-actions {
-      grid-area: actions;
-    }
-    .air-label {
-      display: inline;
+    .episode-thumbnail {
+      width: 140px;
     }
   }
-  @container (max-width: 31rem) {
-    .ep-table-row {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 8.75rem);
-      grid-template-areas: 'code status' 'title title' 'air actions';
+  @container (max-width: 32rem) {
+    .episode-card {
+      flex-direction: column;
     }
-  }
-  .season-accordion button:focus-visible {
-    outline: 2px solid var(--cui-primary);
-    outline-offset: 2px;
-  }
-  .season-accordion button:disabled {
-    opacity: 0.55;
-    cursor: not-allowed;
-  }
-  .icon-action-btn.danger {
-    color: var(--cui-danger);
-  }
-
-  @container (max-width: 22rem) {
-    .season-acc-header {
-      padding: 0.5rem;
-      gap: 0.25rem;
-    }
-    .season-acc-toggle {
-      gap: 0.375rem;
-    }
-    .season-acc-actions {
+    .episode-thumbnail {
       width: 100%;
-      justify-content: flex-end;
+    }
+  }
+  @media (max-width: 768px) {
+    .section-header {
+      gap: var(--cui-space-xs);
+      flex-wrap: wrap;
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    .skeleton-bg::after,
-    .skeleton::after,
-    .icon-action-btn,
-    .ep-table-row {
+    .skeleton-bg:after,
+    .skeleton:after {
       animation: none;
+    }
+    .episode-card {
       transition: none;
     }
   }

@@ -1,27 +1,20 @@
-/* Thin translucent scrollbars (standard CSS Scrollbars + legacy WebKit fallback) on Cyber-Dark Elite tokens. */
+/* Cutline scrollbars — thin, tokenized, no glow. */
 
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--cui-text-tertiary) 35%, transparent);
+  border-radius: var(--cui-radius-full);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--cui-text-tertiary) 55%, transparent);
+}
 * {
   scrollbar-width: thin;
-  scrollbar-color: var(--cui-glass-border) transparent;
-}
-
-@supports not (scrollbar-color: auto) {
-  ::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
-  }
-  ::-webkit-scrollbar-track {
-    background: transparent;
-  }
-  ::-webkit-scrollbar-thumb {
-    background: var(--cui-glass-border);
-    border-radius: 0;
-  }
-  ::-webkit-scrollbar-thumb:hover {
-    background: color-mix(
-      in srgb,
-      var(--cui-primary) 45%,
-      var(--cui-glass-border)
-    );
-  }
+  scrollbar-color: color-mix(in srgb, var(--cui-text-tertiary) 35%, transparent) transparent;
 }

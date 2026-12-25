@@ -35,9 +35,10 @@ import {
   scanSummary,
   selectRange,
   toggleId,
-} from './libraryCrud';
+} from '$lib/services/libraryCrud';
+import libraryAddModalSrc from './LibraryAddModal.svelte?raw';
 import libraryControlShellSrc from './LibraryControlShell.svelte?raw';
-import importDialogSrc from './ImportDialog.svelte?raw';
+import importDialogSrc from './LibraryImportModal.svelte?raw';
 import bulkActionBarSrc from './BulkActionBar.svelte?raw';
 import libraryItemMenuSrc from './LibraryItemMenu.svelte?raw';
 import libraryStatsStripSrc from './LibraryStatsStrip.svelte?raw';
@@ -474,5 +475,13 @@ describe('libraryCrud API integrations', () => {
     expect(libraryStatsStripSrc).not.toContain('innerHTML');
     expect(libraryPageSrc).toContain('<ImportDialog');
     expect(libraryPageSrc).toContain('<BulkActionBar');
+    expect(libraryPageSrc).toContain('<LibraryAddModal');
+    expect(libraryPageSrc).toContain('<LibraryEditModal');
+
+    // Auto-grab safety default: LibraryAddModal must default monitored & searchOnAdd to false
+    expect(libraryAddModalSrc).toContain('let monitored = $state(false);');
+    expect(libraryAddModalSrc).toContain('let searchOnAdd = $state(false);');
+    expect(libraryAddModalSrc).toContain('monitored = false;');
+    expect(libraryAddModalSrc).toContain('searchOnAdd = false;');
   });
 });

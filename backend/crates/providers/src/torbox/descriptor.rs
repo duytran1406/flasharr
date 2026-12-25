@@ -7,11 +7,15 @@ use flasharr_core::{
         FieldKind, FieldSpec, InstanceConfig, PluginDescriptor, PluginFactory, PluginInstance,
         PortKind,
     },
-    domain::{ids::ProviderId, CoreError},
+    domain::{
+        ids::{ProviderId, SourceId},
+        CoreError,
+    },
 };
 
 use super::{
     cache::TorBoxCache, client::TorBoxClient, health::TorBoxHealth, resolver::TorBoxResolver,
+    source::TorBoxSearchSource,
 };
 
 /// The plugin identifier.
@@ -25,7 +29,11 @@ pub fn descriptor() -> PluginDescriptor {
     PluginDescriptor {
         plugin: PLUGIN,
         name: "TorBox",
-        ports: vec![PortKind::CacheChecker, PortKind::LinkResolver],
+        ports: vec![
+            PortKind::CacheChecker,
+            PortKind::LinkResolver,
+            PortKind::SearchSource,
+        ],
         fields: vec![FieldSpec {
             name: "api_key",
             label: "API key",
@@ -51,12 +59,20 @@ impl PluginFactory for TorBoxFactory {
         }
         let client = Arc::new(TorBoxClient::new(api_key)?);
         let id = ProviderId::new(config.id.clone())?;
+        let source_id = SourceId::new(config.id.clone())?;
         let cache = Arc::new(TorBoxCache::new(id.clone(), Arc::clone(&client)));
-        let resolver = Arc::new(TorBoxResolver::new(id, Arc::clone(&client)));
+        let resolver = Arc::new(TorBoxResolver::new(id.clone(), Arc::clone(&client)));
+        let search = Arc::new(TorBoxSearchSource::new(
+            source_id,
+            id,
+            config.name.clone(),
+            Arc::clone(&client),
+        ));
         let health = Arc::new(TorBoxHealth::new(client));
         let mut instance = PluginInstance::health_only(health);
         instance.cache = Some(cache);
         instance.resolver = Some(resolver);
+        instance.search = Some(search);
         Ok(instance)
     }
 }
@@ -98,14 +114,14 @@ mod tests {
     }
 
     #[test]
-    fn a_valid_config_provides_cache_and_resolver() {
+    fn a_valid_config_provides_cache_resolver_and_search() {
         let instance = TorBoxFactory.build(&config("KEYTEST")).unwrap();
         assert!(instance.cache.is_some(), "cache checker must be provided");
         assert!(
             instance.resolver.is_some(),
             "link resolver must be provided"
         );
-        assert!(instance.search.is_none());
+        assert!(instance.search.is_some(), "search source must be provided");
         assert!(instance.client.is_none());
     }
 
@@ -115,6 +131,7 @@ mod tests {
         assert_eq!(descriptor.plugin, "torbox");
         assert!(descriptor.ports.contains(&PortKind::CacheChecker));
         assert!(descriptor.ports.contains(&PortKind::LinkResolver));
+        assert!(descriptor.ports.contains(&PortKind::SearchSource));
         let key = descriptor.field("api_key").unwrap();
         assert!(key.secret, "the api key must be marked secret");
         assert!(key.required);

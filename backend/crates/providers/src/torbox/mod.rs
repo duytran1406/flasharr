@@ -13,5 +13,6 @@ pub mod health;
 pub mod models;
 pub mod resolver;
 pub mod selection;
+pub mod source;
 
 pub use descriptor::{descriptor, PLUGIN};

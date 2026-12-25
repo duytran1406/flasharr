@@ -666,6 +666,82 @@ export function buildSmartGrabPlan(
   };
 }
 
+export interface SmartGrabPackCandidate {
+  id: string;
+  season: number;
+  name: string;
+  source: string;
+  quality: QualityTier;
+  size: number;
+  seeders: number | null;
+  cached: boolean;
+  verifiedEpisodeCount: number;
+  file: RawSearchResult;
+}
+
+/**
+ * Collects unique season-pack candidates (including unverified packs excluded
+ * from `buildSmartGrabPlan` episode % coverage) so users can still grab a
+ * whole season pack explicitly from the dedicated Season Packs tab.
+ */
+export function collectSeasonPackCandidates(
+  seasons: SmartGrabSeasonInput[],
+  targetSeason?: number,
+): SmartGrabPackCandidate[] {
+  const byId = new Map<string, SmartGrabPackCandidate>();
+
+  for (const season of seasons) {
+    if (season.season === 0) continue;
+    if (targetSeason && Number(season.season) !== targetSeason) continue;
+
+    for (const pkg of season.packages ?? []) {
+      const rawFile = pkg.result;
+      if (!rawFile || rawFile.verdict?.accepted === false) continue;
+      const id = grabIdentity(rawFile);
+      if (!id) continue;
+
+      const covered = pkg.coveredEpisodes ?? [];
+      const existing = byId.get(id);
+      if (existing && existing.verifiedEpisodeCount >= covered.length) continue;
+
+      const name = String(rawFile.raw_title ?? rawFile.name ?? 'Season Pack');
+      const cached =
+        rawFile.cached === true ||
+        rawFile.availability === 'cached' ||
+        rawFile.debrid_cache_state === 'instant';
+      const seedersRaw = Number(rawFile.seeders);
+      const sizeRaw = Number(rawFile.size ?? rawFile.size_bytes ?? 0);
+
+      byId.set(id, {
+        id,
+        season: season.season,
+        name,
+        source: scenarioSource(rawFile),
+        quality: scenarioQuality(name),
+        size: Number.isFinite(sizeRaw) && sizeRaw > 0 ? sizeRaw : 0,
+        seeders: Number.isFinite(seedersRaw) && seedersRaw >= 0 ? seedersRaw : null,
+        cached,
+        verifiedEpisodeCount: covered.length,
+        file: {
+          ...rawFile,
+          coveredEpisodes: covered,
+          packageSelection: true,
+        },
+      });
+    }
+  }
+
+  return [...byId.values()].sort((a, b) => {
+    if (b.verifiedEpisodeCount !== a.verifiedEpisodeCount) {
+      return b.verifiedEpisodeCount - a.verifiedEpisodeCount;
+    }
+    if (a.cached !== b.cached) return a.cached ? -1 : 1;
+    const qDiff = (QUALITY_RANK[b.quality] ?? 0) - (QUALITY_RANK[a.quality] ?? 0);
+    if (qDiff !== 0) return qDiff;
+    return (b.seeders ?? -1) - (a.seeders ?? -1);
+  });
+}
+
 // ============================================================================
 // Download requests
 // ============================================================================

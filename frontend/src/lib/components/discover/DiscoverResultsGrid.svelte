@@ -1,13 +1,13 @@
 <!-- Lucian UX/UI Prompt #079 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#079 -->
 <!-- Lucian UX/UI Prompt #092 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#092 -->
 <script lang="ts">
-  import { Compass, FunnelX, Plus, RotateCw, Settings } from 'lucide-svelte';
+  import { ArrowRight, Compass, RotateCw, SearchX, Settings } from 'lucide-svelte';
+  import type { CardLibraryState } from '$lib/utils/mediaCardStatus';
   import type { TMDBMovie, TMDBTVShow } from '$lib/types/tmdb';
   import { resolve } from '$app/paths';
-  import { Button, ErrorState, type BadgeVariant } from '@media-set/core-ui';
-  import MediaCard from '$lib/components/cards/MediaCard.svelte';
-  import SkeletonCard from '$lib/components/cards/SkeletonCard.svelte';
-  import type { DiscoverMediaType } from '$lib/components/DiscoverFilterBar.svelte';
+  import { Button, ErrorState, SkeletonCard, type BadgeVariant } from '@media-set/core-ui';
+  import MediaCard from '$lib/components/media/TmdbMediaCard.svelte';
+  import type { DiscoverMediaType } from '$lib/components/discover/DiscoverFilterBar.svelte';
 
   export type DiscoverItem = TMDBMovie | TMDBTVShow;
 
@@ -17,9 +17,6 @@
     visible: boolean;
     data: DiscoverItem | null;
   }
-
-  /** Library state colour: purple = downloading, gray = not in library. */
-  export type DiscoverStatusType = 'blue' | 'yellow' | 'red' | 'green' | 'purple' | 'gray';
 
   export interface DiscoverBadge {
     text: string;
@@ -45,8 +42,7 @@
     filterSuggestions?: DiscoverFilterSuggestion[];
     getTitle: (item: DiscoverItem) => string;
     getBadge: (item: DiscoverItem) => DiscoverBadge | null;
-    getStatusType: (item: DiscoverItem) => DiscoverStatusType;
-    getStatusLabel: (item: DiscoverItem) => string;
+    getLibraryState: (item: DiscoverItem) => CardLibraryState | null | undefined;
     isInLibrary?: (item: DiscoverItem) => boolean;
     onQuickAdd?: (item: DiscoverItem) => void;
     onRetry: () => void;
@@ -63,8 +59,7 @@
     filterSuggestions = [],
     getTitle,
     getBadge,
-    getStatusType,
-    getStatusLabel,
+    getLibraryState,
     isInLibrary = () => false,
     onQuickAdd,
     onRetry,
@@ -107,50 +102,40 @@
       <ErrorState title="Failed to load content" message={error} showRetry={true} {onRetry} />
     </div>
   {:else if visibleCount === 0}
-    <div class="empty-results u092-none" role="status">
-      <div class="u092-art" aria-hidden="true">
-        <svg viewBox="0 0 150 92">
-          <path class="u092-shelf" d="M8 30h134M8 56h134M8 82h134" />
-          <g class="u092-lens">
-            <circle cx="34" cy="38" r="20" />
-            <path class="gl" d="M24 30a12 12 0 0 1 8-5" />
-            <path d="M48 52l14 14" />
-          </g>
-        </svg>
-      </div>
+    <div class="empty-results" role="status">
+      <SearchX size={32} color="var(--cui-primary)" aria-hidden="true" />
       <h2>No titles found</h2>
       <p>
         {filterSuggestions.length > 0
-          ? 'Remove one filter below to widen matching titles, or reset all filters.'
+          ? 'Remove one filter or clear them all.'
           : 'Try different search terms or fewer filters.'}
       </p>
       {#if filterSuggestions.length > 0}
         <div class="u092-sgs" role="group" aria-label="Loosen active filters">
-          {#each filterSuggestions as suggestion, i (suggestion.id)}
-            <button type="button" class="u092-sg" style="--i: {i}" onclick={suggestion.onApply}>
+          {#each filterSuggestions as suggestion, index (suggestion.id)}
+            <button
+              type="button"
+              class="cui-button u092-sg"
+              style:--i={index}
+              onclick={suggestion.onApply}
+            >
               <s>{suggestion.strikeLabel}</s>
               <span><b>{suggestion.actionLabel}</b></span>
-              <svg viewBox="0 0 15 15" aria-hidden="true">
-                <path d="M3 7.5h9M8.5 4l3.5 3.5L8.5 11" />
-              </svg>
+              <ArrowRight size={15} aria-hidden="true" />
             </button>
           {/each}
         </div>
       {/if}
-      <Button variant="primary" size="sm" onclick={onClear}
-        ><FunnelX size={16} aria-hidden="true" />
-        Clear filters
-      </Button>
+      <button type="button" class="cui-button" data-variant="ghost" onclick={onClear}
+        >Clear filters</button
+      >
     </div>
   {:else}
     {#each pool as slot (slot.slotId)}
       {#if slot.visible && slot.data}
         {@const item = slot.data}
         {@const inLib = isInLibrary(item)}
-        <div
-          class="u079-bloom discover-card-wrap"
-          style="--d: {Math.min(slot.slotId % 20, 4) * 15}ms"
-        >
+        <div class="discover-card-wrap">
           <MediaCard
             id={item.id}
             title={getTitle(item)}
@@ -166,25 +151,9 @@
                   variant: getBadge(item)!.variant,
                 }
               : undefined}
-            statusType={getStatusType(item)}
-            statusLabel={getStatusLabel(item)}
+            libraryState={getLibraryState(item)}
+            onQuickAdd={!inLib && onQuickAdd ? () => onQuickAdd?.(item) : undefined}
           />
-          {#if !inLib && onQuickAdd}
-            <button
-              type="button"
-              class="discover-quick-add"
-              aria-label="Add {getTitle(item)} to library"
-              title="Add {getTitle(item)} to library"
-              onclick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                onQuickAdd(item);
-              }}
-            >
-              <Plus size={13} strokeWidth={2.5} aria-hidden="true" />
-              <span>Add</span>
-            </button>
-          {/if}
         </div>
       {/if}
     {/each}
@@ -192,7 +161,7 @@
 </div>
 
 {#if loading && visibleCount > 0}
-  <div class="loading-indicator" role="status">Loading more titles…</div>
+  <div class="loading-indicator" role="status">Loading more…</div>
 {/if}
 
 {#if !hasMore && visibleCount > 0 && !loading}
@@ -204,337 +173,107 @@
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: var(--cui-space-lg);
-    padding-bottom: var(--cui-space-xl);
   }
-
-  .setup-hint,
-  .empty-results {
+  .discover-card-wrap {
     position: relative;
-    padding: var(--cui-space-xxl) var(--cui-space-xl);
-    background: var(--cui-glass);
-    border: 1px solid var(--cui-glass-border);
-    box-shadow: var(--cui-shadow-glass);
-    overflow: hidden;
-    text-align: center;
-    color: var(--cui-text-secondary);
+    min-width: 0;
   }
-
-  .setup-hint::after,
-  .empty-results::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
-    background-size: 8px 8px;
-    opacity: 0.03;
-    pointer-events: none;
-    mask-image: linear-gradient(to left, black 0%, transparent 70%);
-    -webkit-mask-image: linear-gradient(to left, black 0%, transparent 70%);
-  }
-
-  .setup-hint h2 {
-    margin: 0;
-    color: var(--cui-text-primary);
-  }
-
-  .setup-hint p {
-    margin: 0;
-    max-width: 52ch;
-  }
-
-  .setup-hint ol {
-    margin: 0;
-    padding-left: 1.2rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.35rem;
-    text-align: left;
-  }
-
-  .setup-hint a {
-    color: var(--cui-primary);
-  }
-
-  .setup-actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    align-items: center;
-    gap: var(--cui-space-sm);
-  }
-
   .error-container,
   .empty-results,
   .setup-hint {
     grid-column: 1 / -1;
     display: flex;
     flex-direction: column;
-    justify-content: center;
     align-items: center;
-    min-height: 400px;
+    justify-content: center;
+    min-height: min(45dvh, 400px);
     gap: var(--cui-space-md);
-  }
-
-  .u079-bloom {
-    min-width: 0;
-    animation: u079-bloom-in var(--cui-duration-fast) var(--cui-ease-out) backwards;
-    animation-delay: var(--d, 0ms);
-  }
-
-  .discover-card-wrap {
-    position: relative;
-  }
-  .discover-quick-add {
-    position: absolute;
-    top: 0.55rem;
-    right: 0.55rem;
-    z-index: 7;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 3px;
-    min-height: 28px;
-    padding: 0 0.6rem 0 0.45rem;
-    border-radius: var(--cui-radius-full);
-    background: color-mix(in srgb, var(--cui-surface-0) 86%, var(--cui-surface-2));
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 55%, var(--cui-glass-border));
-    color: var(--cui-primary);
-    font-family: var(--cui-font-mono);
-    font-size: 0.66rem;
-    font-weight: 800;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
-    cursor: pointer;
-    box-shadow: var(--cui-shadow-glass);
-    transition:
-      background var(--cui-duration-fast) var(--cui-ease-standard),
-      color var(--cui-duration-fast) var(--cui-ease-standard),
-      transform var(--cui-duration-instant) var(--cui-ease-standard);
-  }
-  .discover-quick-add:hover,
-  .discover-quick-add:focus-visible {
-    background: var(--cui-primary);
-    color: var(--cui-surface-0);
-  }
-  .discover-quick-add:focus-visible {
-    outline: 2px solid var(--cui-primary);
-    outline-offset: 2px;
-  }
-  .discover-quick-add:active {
-    transform: scale(0.96);
-  }
-
-  @keyframes u079-bloom-in {
-    from {
-      opacity: 0;
-      transform: translateY(6px);
-    }
-    to {
-      opacity: 1;
-      transform: none;
-    }
-  }
-
-  .empty-results h2 {
-    position: relative;
-    z-index: 1;
-    margin: 0;
-    color: var(--cui-text-primary);
-  }
-
-  .empty-results p {
-    position: relative;
-    z-index: 1;
-    margin: 0;
-    max-width: 46ch;
-  }
-
-  /* Lucian #092 scanning magnifier + filter-loosening buttons */
-  .u092-art {
-    position: relative;
-    z-index: 1;
-    width: 150px;
-    height: 92px;
-  }
-
-  .u092-art svg {
-    width: 100%;
-    height: 100%;
-    overflow: visible;
-  }
-
-  .u092-shelf {
-    stroke: color-mix(in srgb, var(--cui-text-primary) 20%, transparent);
-    stroke-width: 3;
-    stroke-linecap: round;
-    stroke-dasharray: 2 9;
-  }
-
-  .u092-lens {
-    animation: u092-scan 3.6s ease-in-out infinite;
-  }
-
-  @keyframes u092-scan {
-    0%,
-    100% {
-      transform: translate(0, 0) rotate(0);
-    }
-    25% {
-      transform: translate(46px, 10px) rotate(8deg);
-    }
-    50% {
-      transform: translate(78px, -4px) rotate(-4deg);
-    }
-    75% {
-      transform: translate(30px, -8px) rotate(-10deg);
-    }
-  }
-
-  .u092-lens circle {
-    fill: color-mix(in srgb, var(--cui-primary) 14%, transparent);
-    stroke: var(--cui-primary);
-    stroke-width: 4.5;
-  }
-
-  .u092-lens path {
-    stroke: var(--cui-primary);
-    stroke-width: 6.5;
-    stroke-linecap: round;
-  }
-
-  .u092-lens .gl {
-    fill: none;
-    stroke: var(--cui-text-primary);
-    stroke-opacity: 0.72;
-    stroke-width: 2.8;
-  }
-
-  .u092-sgs {
-    position: relative;
-    z-index: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    width: min(380px, 100%);
-    margin-top: 4px;
-  }
-
-  .u092-sg {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    width: 100%;
-    min-height: 44px;
-    padding: 6px 12px 6px 8px;
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-control, 8px);
-    background: var(--cui-surface-2);
-    font-family: var(--cui-font-body);
-    font-size: 13px;
-    font-weight: 600;
+    text-align: center;
     color: var(--cui-text-secondary);
-    text-align: left;
-    cursor: pointer;
-    animation: u092-up 0.45s var(--cui-ease-spring, cubic-bezier(0.34, 1.45, 0.64, 1)) backwards;
-    animation-delay: calc(var(--i, 0) * 80ms + 0.08s);
-    transition:
-      background-color var(--cui-duration-fast) var(--cui-ease-standard),
-      border-color var(--cui-duration-fast) var(--cui-ease-standard),
-      color var(--cui-duration-fast) var(--cui-ease-standard),
-      transform 0.3s var(--cui-ease-spring, cubic-bezier(0.34, 1.45, 0.64, 1));
   }
-
-  .u092-sg:hover,
-  .u092-sg:focus-visible {
-    background: var(--cui-surface-3);
-    border-color: color-mix(in srgb, var(--cui-primary) 35%, var(--cui-glass-border));
+  h2 {
+    margin: 0;
+    font: 700 var(--cui-text-xl)/1.3 var(--cui-font-heading);
     color: var(--cui-text-primary);
   }
-
-  .u092-sg:focus-visible {
-    outline: 2px solid var(--cui-primary);
-    outline-offset: 2px;
+  .setup-hint p,
+  .empty-results p {
+    margin: 0;
+    max-width: 52ch;
   }
-
-  .u092-sg:active {
-    transform: scale(0.97);
+  .setup-hint ol {
+    margin: 0;
+    padding-inline-start: 1.25rem;
+    text-align: start;
   }
-
-  @keyframes u092-up {
-    from {
-      opacity: 0;
-      transform: translateY(12px) scale(0.96);
-    }
+  .setup-hint a {
+    color: var(--cui-primary);
   }
-
+  .setup-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--cui-space-xs);
+  }
+  .u092-sgs {
+    display: grid;
+    gap: var(--cui-space-xs);
+    width: min(380px, 100%);
+  }
+  .u092-sg {
+    white-space: normal;
+    text-align: start;
+    line-height: 1.4;
+    padding-block: var(--cui-space-xs);
+  }
   .u092-sg s {
-    min-height: 28px;
-    max-width: 160px;
-    padding: 0 10px;
-    border-radius: 999px;
-    display: inline-flex;
-    align-items: center;
-    background: var(--cui-surface-1);
-    box-shadow: inset 0 0 0 1px var(--cui-glass-border);
-    text-decoration: line-through;
+    max-width: 45%;
     text-decoration-color: var(--cui-danger);
-    font-family: var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
-    font-size: 11.5px;
-    font-weight: 700;
-    color: var(--cui-text-primary);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
+    color: var(--cui-text-secondary);
   }
-
   .u092-sg span {
     flex: 1;
-    min-width: 0;
-  }
-
-  .u092-sg b {
     color: var(--cui-primary);
-    font-weight: 700;
   }
-
-  .u092-sg svg {
-    width: 15px;
-    height: 15px;
-    flex: none;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 2;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-    transition: transform 0.3s var(--cui-ease-spring, cubic-bezier(0.34, 1.45, 0.64, 1));
-  }
-
-  .u092-sg:hover svg {
-    transform: translateX(3px);
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .u079-bloom,
-    .u092-lens,
-    .u092-sg {
-      animation: none;
-    }
-  }
-
   .loading-indicator,
   .end-label {
     text-align: center;
-    padding: var(--cui-space-lg) 0 var(--cui-space-xxl);
+    padding-block: var(--cui-space-lg);
     color: var(--cui-text-tertiary);
-    font-size: var(--cui-text-xs);
-    font-family: var(--cui-font-mono);
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
+    font-size: var(--cui-text-sm);
   }
-
+  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    .u092-sg :global(svg) {
+      transition: transform 0.3s var(--cui-ease-spring);
+    }
+    .u092-sg:hover :global(svg) {
+      transform: translateX(3px);
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .u092-sg {
+      animation: u092-up 0.45s var(--ux-spring) backwards;
+      animation-delay: calc(var(--i) * 80ms + 0.1s);
+      transition:
+        background-color 0.2s,
+        transform 0.3s var(--ux-spring);
+    }
+    .u092-sg:active {
+      transform: scale(0.97);
+    }
+    @keyframes u092-up {
+      from {
+        opacity: 0;
+        transform: translateY(14px) scale(0.95);
+      }
+    }
+  }
+  @media (min-width: 1680px) {
+    .discover-grid {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+  }
   @media (max-width: 1280px) {
     .discover-grid {
       grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -548,16 +287,13 @@
   }
   @media (max-width: 768px) {
     .discover-grid {
-      grid-template-columns: minmax(0, 1fr);
-      --poster-ratio: 16 / 10;
-      --poster-title-size: 1.2rem;
-      max-width: 430px;
-      margin-inline: auto;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--cui-space-sm);
     }
   }
-  @media (pointer: coarse) {
-    .discover-quick-add {
-      min-height: var(--cui-touch-min);
+  @media (max-width: 420px) {
+    .discover-grid {
+      gap: var(--cui-space-xs);
     }
   }
 </style>

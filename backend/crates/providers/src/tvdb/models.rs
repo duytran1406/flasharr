@@ -38,6 +38,24 @@ pub struct SeriesRecord {
     pub translations: serde_json::Map<String, serde_json::Value>,
     /// Present on `/extended`; `None` otherwise.
     pub seasons: Option<Vec<SeasonRecord>>,
+    /// Character roster present on `/extended` with character & actor portraits.
+    #[serde(default)]
+    pub characters: Vec<CharacterRecord>,
+}
+
+/// One character entry from TVDB `/series/{id}/extended`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CharacterRecord {
+    pub id: Option<u64>,
+    pub name: Option<String>,
+    pub people_id: Option<u64>,
+    pub person_name: Option<String>,
+    pub image: Option<String>,
+    #[serde(alias = "personImgURL")]
+    pub person_img_url: Option<String>,
+    pub people_type: Option<String>,
+    pub sort: Option<u32>,
 }
 
 /// One alias of a series. `language` is TVDB's name for what the legacy code
@@ -169,5 +187,38 @@ mod tests {
         .unwrap();
         assert_eq!(page.links.next, Some(2));
         assert_eq!(page.data.unwrap().episodes[0].number, Some(1));
+    }
+
+    #[test]
+    fn series_record_deserializes_character_portraits() {
+        let rec: SeriesRecord = serde_json::from_value(serde_json::json!({
+            "id": 78804,
+            "name": "Peppa Pig",
+            "characters": [
+                {
+                    "id": 10,
+                    "name": "Daddy Pig",
+                    "peopleId": 200,
+                    "personName": "Richard Ridings",
+                    "image": "https://artworks.thetvdb.com/banners/v4/character/10/primary.jpg",
+                    "personImgURL": "https://artworks.thetvdb.com/banners/v4/actor/200/photo.jpg",
+                    "peopleType": "Actor",
+                    "sort": 1
+                }
+            ]
+        }))
+        .unwrap();
+        assert_eq!(rec.characters.len(), 1);
+        let c = &rec.characters[0];
+        assert_eq!(c.name.as_deref(), Some("Daddy Pig"));
+        assert_eq!(c.person_name.as_deref(), Some("Richard Ridings"));
+        assert_eq!(
+            c.image.as_deref(),
+            Some("https://artworks.thetvdb.com/banners/v4/character/10/primary.jpg")
+        );
+        assert_eq!(
+            c.person_img_url.as_deref(),
+            Some("https://artworks.thetvdb.com/banners/v4/actor/200/photo.jpg")
+        );
     }
 }

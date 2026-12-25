@@ -25,7 +25,8 @@ use serde::de::DeserializeOwned;
 use super::{
     models::{
         Collection, FindResults, MovieDetails, MovieSummary, Page, SeasonDetails, SeriesDetails,
-        SeriesSummary, Videos,
+        SeriesSummary, TmdbEpisodeCreditsResponse, TmdbMovieCreditsResponse,
+        TmdbSeasonAggregateCreditsResponse, Videos,
     },
     PROVIDER,
 };
@@ -135,6 +136,41 @@ impl TmdbClient {
     pub async fn season_details(&self, id: u32, season: u32) -> Result<SeasonDetails, CoreError> {
         self.get_json(
             &format!("/tv/{id}/season/{season}"),
+            &[],
+            CacheKind::Details,
+        )
+        .await
+    }
+
+    /// `/movie/{id}/credits`: cast credits for a movie.
+    pub async fn movie_credits(&self, id: u32) -> Result<TmdbMovieCreditsResponse, CoreError> {
+        self.get_json(&format!("/movie/{id}/credits"), &[], CacheKind::Details)
+            .await
+    }
+
+    /// `/tv/{id}/season/{season}/aggregate_credits`: aggregate cast credits for a season.
+    pub async fn season_aggregate_credits(
+        &self,
+        id: u32,
+        season: u32,
+    ) -> Result<TmdbSeasonAggregateCreditsResponse, CoreError> {
+        self.get_json(
+            &format!("/tv/{id}/season/{season}/aggregate_credits"),
+            &[],
+            CacheKind::Details,
+        )
+        .await
+    }
+
+    /// `/tv/{id}/season/{season}/episode/{episode}/credits`: cast and guest stars for an episode.
+    pub async fn episode_credits(
+        &self,
+        id: u32,
+        season: u32,
+        episode: u32,
+    ) -> Result<TmdbEpisodeCreditsResponse, CoreError> {
+        self.get_json(
+            &format!("/tv/{id}/season/{season}/episode/{episode}/credits"),
             &[],
             CacheKind::Details,
         )

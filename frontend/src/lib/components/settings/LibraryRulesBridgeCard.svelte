@@ -1,12 +1,8 @@
 <script lang="ts">
   import {
     ArrowRight,
-    CircleAlert,
-    FolderOpen,
-    HardDrive,
     Layers,
     ListChecks,
-    Lock,
     Megaphone,
     Radar,
     SlidersHorizontal,
@@ -15,18 +11,10 @@
   import { get as getStoreValue } from 'svelte/store';
   import { resolve } from '$app/paths';
   import { Badge } from '@media-set/core-ui';
-  import { formatDiskSize } from '$lib/stores/arr';
   import { pageHeader } from '$lib/stores/pageHeader.svelte';
   import { pluginsStore } from '$lib/stores/plugins.svelte';
-  import type { StorageStatus } from '$lib/stores/system';
   import type { SettingsTabId } from './settingsTabs';
   import { isAlertPlugin } from './settingsUxHelpers';
-
-  interface Props {
-    storageStatus: StorageStatus | null;
-  }
-
-  let { storageStatus }: Props = $props();
 
   const activeAlertsCount = $derived(
     pluginsStore.instances.filter((inst) => isAlertPlugin(inst.plugin) && inst.enabled).length,
@@ -63,7 +51,7 @@
     <div class="head-left">
       <Layers size={16} aria-hidden="true" />
       <div>
-        <h3 id="general-library-bridge">MEDIA PROFILES, LISTS &amp; NOTIFICATIONS</h3>
+        <h3 id="general-library-bridge">Media profiles, lists &amp; notifications</h3>
         <p class="card-sub">
           Quick jump to Radarr / Sonarr automation rules, TRaSH presets, watchlists, and alerts.
         </p>
@@ -76,7 +64,7 @@
       <a class="bridge-tile primary-tile" href={resolve('/arr/settings')}>
         <div class="tile-head">
           <span class="tile-icon"><SlidersHorizontal size={18} aria-hidden="true" /></span>
-          <strong>Quality Profiles &amp; TRaSH Guides</strong>
+          <strong>Quality profiles &amp; TRaSH Guides</strong>
           <span class="arrow"><ArrowRight size={18} aria-hidden="true" /></span>
         </div>
         <p>
@@ -127,51 +115,6 @@
         </p>
       </a>
     </div>
-
-    <div class="storage-strip" aria-label="Mounted library storage capacity">
-      {#if storageStatus}
-        <div class="storage-top">
-          <div class="storage-copy">
-            {#if !storageStatus.mounted}<CircleAlert
-                size={18}
-                aria-hidden="true"
-              />{:else if storageStatus.read_only}<Lock
-                size={18}
-                aria-hidden="true"
-              />{:else}<HardDrive size={18} aria-hidden="true" />{/if}
-            <div class="storage-paths">
-              <b>{storageStatus.message || 'Library root mounted'}</b>
-              <small class="mono" title={storageStatus.path || 'Not mounted'}>
-                {storageStatus.path || 'Not mounted'}
-              </small>
-            </div>
-          </div>
-          <div class="storage-nums mono">
-            <strong>{formatDiskSize(storageStatus.available_bytes || 0)} free</strong>
-            <span>/ {formatDiskSize(storageStatus.total_bytes || 0)}</span>
-          </div>
-        </div>
-        <div
-          class="storage-meter"
-          role="progressbar"
-          aria-label="Storage used"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={storageStatus.used_percent || 0}
-        >
-          <span style={`width:${storageStatus.used_percent || 0}%`}></span>
-        </div>
-      {:else}
-        <div class="storage-empty">
-          <FolderOpen size={16} aria-hidden="true" />
-          <div class="storage-empty-copy">
-            <b>No Movie or TV library folders configured yet</b>
-            <span>Add your `/media/movies` and `/media/tv` root folders in Media Profiles.</span>
-          </div>
-          <a class="storage-cta" href={resolve('/arr/settings')}>Configure Folders</a>
-        </div>
-      {/if}
-    </div>
   </div>
 </section>
 
@@ -179,6 +122,8 @@
   .bridge-card {
     display: flex;
     flex-direction: column;
+    height: 100%;
+    flex: 1;
     min-width: 0;
     min-height: 0;
   }
@@ -190,14 +135,16 @@
   .head-left {
     display: flex;
     align-items: center;
-    gap: 0.55rem;
+    gap: var(--cui-space-xs);
     min-width: 0;
   }
 
   .head-left h3 {
     margin: 0;
     color: var(--cui-text-primary);
-    font: 600 var(--cui-text-sm)/1.3 var(--cui-font-heading);
+    font: 700 var(--cui-text-sm)/1.25 var(--cui-font-heading);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
   }
 
   .card-sub {
@@ -211,23 +158,28 @@
     display: flex;
     flex: 1;
     flex-direction: column;
-    gap: 0.75rem;
+    gap: var(--cui-space-sm);
     padding: var(--cui-space-md);
   }
 
   .bridge-grid {
     display: grid;
+    flex: 1;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.65rem;
+    grid-auto-rows: 1fr;
+    gap: 12px;
   }
 
   .bridge-tile {
     display: flex;
     flex-direction: column;
-    gap: 0.35rem;
-    padding: 0.75rem 0.85rem;
-    border-radius: var(--cui-radius-sm);
-    background: var(--cui-surface-hover);
+    justify-content: flex-start;
+    gap: var(--cui-space-xs);
+    padding: 14px 16px;
+    border: 1px solid var(--cui-line);
+    border-radius: 0;
+    clip-path: var(--cui-chamfer-xs);
+    background: var(--cui-surface-2);
     text-decoration: none;
     transition:
       border-color var(--cui-duration-fast) var(--cui-ease-standard),
@@ -239,18 +191,26 @@
   }
 
   .bridge-tile:hover {
-    background: var(--cui-surface-active);
+    border-color: color-mix(in srgb, var(--cui-primary) 45%, var(--cui-line));
+    background: var(--cui-surface-hover);
+  }
+
+  .bridge-tile:focus-visible {
+    outline: var(--cui-focus-ring);
+    outline-offset: -2px;
   }
 
   .tile-head {
     display: flex;
     align-items: center;
-    gap: 0.45rem;
+    gap: var(--cui-space-xs);
     min-width: 0;
   }
 
   .tile-icon {
-    font-size: 1.05rem;
+    display: inline-grid;
+    place-items: center;
+    font-size: var(--cui-text-base);
     color: var(--cui-primary);
     flex-shrink: 0;
   }
@@ -265,13 +225,19 @@
   }
 
   .arrow {
-    font-size: 0.95rem;
+    display: inline-grid;
+    place-items: center;
+    font-size: var(--cui-text-base);
     color: var(--cui-text-tertiary);
     flex-shrink: 0;
+    transition:
+      color var(--cui-duration-fast) var(--cui-ease-standard),
+      transform var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
   .bridge-tile:hover .arrow {
     color: var(--cui-primary);
+    transform: translateX(3px);
   }
 
   .bridge-tile p {
@@ -281,133 +247,6 @@
     line-height: 1.42;
   }
 
-  .storage-strip {
-    margin-top: auto;
-    padding: 0.7rem 0.85rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 20%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-primary) 4%, var(--cui-surface-1));
-    display: flex;
-    flex-direction: column;
-    gap: 0.45rem;
-  }
-
-  .storage-top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    min-width: 0;
-  }
-
-  .storage-copy {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    min-width: 0;
-    flex: 1;
-  }
-
-  .storage-copy :global(svg) {
-    color: var(--cui-primary);
-    font-size: 1.2rem;
-    flex-shrink: 0;
-  }
-
-  .storage-paths {
-    min-width: 0;
-  }
-
-  .storage-paths b {
-    display: block;
-    font-size: 0.78rem;
-    color: var(--cui-text-primary);
-  }
-
-  .storage-paths small {
-    display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-tertiary);
-  }
-
-  .storage-nums {
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-secondary);
-    white-space: nowrap;
-  }
-
-  .storage-nums strong {
-    color: var(--cui-primary);
-  }
-
-  .storage-meter {
-    height: 6px;
-    border-radius: var(--cui-radius-full);
-    background: var(--cui-surface-hover);
-    overflow: hidden;
-  }
-
-  .storage-meter span {
-    display: block;
-    height: 100%;
-    background: var(--cui-primary);
-  }
-
-  .storage-empty {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 0.55rem;
-  }
-
-  .storage-empty :global(svg) {
-    color: var(--cui-primary);
-    font-size: 1.25rem;
-  }
-
-  .storage-empty-copy {
-    flex: 1;
-    min-width: 180px;
-  }
-
-  .storage-empty-copy b {
-    display: block;
-    font-size: 0.78rem;
-    color: var(--cui-text-primary);
-  }
-
-  .storage-empty-copy span {
-    display: block;
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-secondary);
-  }
-
-  .storage-cta {
-    display: inline-flex;
-    align-items: center;
-    min-height: 32px;
-    padding: 0 0.7rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 38%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-primary) 10%, var(--cui-surface-0));
-    color: var(--cui-primary);
-    font: 700 var(--cui-text-xs)/1 var(--cui-font-mono);
-    text-decoration: none;
-  }
-
-  .storage-cta:hover {
-    border-color: var(--cui-primary);
-  }
-
-  .mono {
-    font-family: var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
-  }
-
   @media (max-width: 640px) {
     .bridge-grid {
       grid-template-columns: 1fr;
@@ -415,8 +254,13 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .bridge-tile {
+    .bridge-tile,
+    .arrow {
       transition: none;
+    }
+
+    .bridge-tile:hover .arrow {
+      transform: none;
     }
   }
 </style>

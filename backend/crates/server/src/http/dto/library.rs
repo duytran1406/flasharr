@@ -57,6 +57,14 @@ pub struct LibraryItemDto {
     pub collection: Option<CollectionRefDto>,
     /// The acquisition in flight for this title, if any.
     pub acquisition: Option<LibraryAcquisitionDto>,
+    // Regular episodes that have aired, have no known air date, or already have a file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub coverage_episode_count: Option<u32>,
+    // Regular episodes with a file, including early releases.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub coverage_file_count: Option<u32>,
 }
 
 /// A Radarr collection a movie belongs to.
@@ -289,6 +297,8 @@ impl From<LibraryRow> for LibraryItemDto {
             season_count,
             episode_file_count,
             total_episode_count,
+            coverage_episode_count,
+            coverage_file_count,
             runtime_minutes,
             air_date,
             quality_profile,
@@ -333,6 +343,8 @@ impl From<LibraryRow> for LibraryItemDto {
                 id: acq.id,
                 state: state_name(acq.state),
             }),
+            coverage_episode_count,
+            coverage_file_count,
         }
     }
 }

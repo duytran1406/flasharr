@@ -224,7 +224,10 @@ mod tests {
     #[async_trait]
     impl SessionValidator for AcceptCookie {
         async fn validate(&self, token: &str) -> Option<SessionUser> {
-            (token == "valid-session").then_some(SessionUser { user_id: 1 })
+            (token == "valid-session").then_some(SessionUser {
+                user_id: 1,
+                role: flasharr_core::ports::UserRole::Admin,
+            })
         }
     }
 

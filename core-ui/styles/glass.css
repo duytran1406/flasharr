@@ -1,430 +1,261 @@
-/*
- * Glass surfaces: sidebar/header/panel chrome, glow-edge panel variants,
- * texture helpers, inputs, layout shell and small shared controls.
- * Recovered from the compiled 2026-09-02 Flasharr CSS.
- */
-
+/* Lucian UX/UI Prompt #417 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#417 */
+/* Lucian UX/UI Prompt #416 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#416 */
+/* Obsidian layers. Keep the top catchlight on the surface, not on each row. */
 .glass-sidebar,
 .glass-header,
 .glass-panel,
+.bento-card,
 .stat-pill {
   background: var(--cui-glass);
-  -webkit-backdrop-filter: blur(24px);
-  backdrop-filter: blur(24px);
   border: 1px solid var(--cui-glass-border);
-  box-shadow: var(--cui-shadow-glass);
   position: relative;
+}
+
+.glass-panel,
+.bento-card {
+  --card-accent: var(--cui-primary);
+  --glow-color: var(--cui-glass-border-active);
+  --chamfer-edge: color-mix(in srgb, var(--card-accent) 46%, var(--cui-glass-border));
+  background:
+    linear-gradient(135deg, var(--chamfer-edge) 0 9.8px, transparent 10.1px),
+    linear-gradient(315deg, var(--chamfer-edge) 0 9.8px, transparent 10.1px),
+    linear-gradient(90deg, transparent, var(--glow-color) 30% 70%, transparent) top center / 90% 1px
+      no-repeat,
+    linear-gradient(160deg, var(--cui-surface-focus), transparent 40%),
+    var(--cui-glass);
+  background-origin: border-box;
+  border-top-color: var(--glow-color);
+  border-left-color: color-mix(in srgb, var(--card-accent) 42%, var(--cui-glass-border));
+  border-radius: 0;
+  clip-path: var(--cui-chamfer-lg);
+  box-shadow: var(--cui-shadow-glass);
+  transition:
+    transform 0.3s cubic-bezier(0.4, 0, 0.2, 1),
+    box-shadow 0.3s cubic-bezier(0.4, 0, 0.2, 1),
+    border-color 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.glass-panel::before,
+.bento-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: min(100%, 240px);
+  background: radial-gradient(circle, var(--card-accent) 1.2px, transparent 1.2px) center top / 8px
+    8px;
+  mask-image: radial-gradient(at 50% 0, black, transparent 60%);
+  opacity: 0.12;
+  transition: opacity 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  pointer-events: none;
+}
+
+.glass-panel::after,
+.bento-card::after {
+  content: '';
+  position: absolute;
+  top: 5%;
+  bottom: 5%;
+  left: 0;
+  width: 1px;
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    var(--card-accent) 25%,
+    var(--card-accent) 75%,
+    transparent 100%
+  );
+  filter: blur(0.5px);
+  opacity: 0.55;
+  transition: opacity 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.bento-card {
   overflow: hidden;
 }
-.glass-panel {
-  --glow-color: color-mix(in srgb, var(--cui-primary) 50%, transparent);
-  --glow-tint: color-mix(in srgb, var(--cui-primary) 2%, transparent);
-  --glow-color-solid: var(--cui-primary);
-  background: linear-gradient(160deg, var(--glow-tint) 0%, var(--bg-glass) 40%);
-  border-top: 1px solid var(--glow-color);
-  clip-path: polygon(
-    8px 0,
-    calc(100% - 8px) 0,
-    100% 8px,
-    100% calc(100% - 8px),
-    calc(100% - 8px) 100%,
-    8px 100%,
-    0 calc(100% - 8px),
-    0 8px
-  );
-  transition:
-    border-color var(--cui-duration-fast) var(--cui-ease-out),
-    box-shadow var(--cui-duration-fast) var(--cui-ease-out);
-}
-.glass-panel:before {
-  content: "";
-  pointer-events: none;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    var(--glow-color) 30%,
-    var(--glow-color) 70%,
-    transparent 100%
-  );
-  filter: blur(0.5px);
-  z-index: 2;
-  height: 1px;
-  position: absolute;
-  top: 0;
-  left: 5%;
-  right: 5%;
-}
-.glass-panel:after {
-  content: "";
-  background-image: radial-gradient(
-    circle,
-    var(--glow-color-solid) 1.2px,
-    transparent 1.2px
-  );
-  opacity: 0.22;
-  pointer-events: none;
-  z-index: 0;
-  background-size: 8px 8px;
-  height: 300px;
-  transition: opacity 0.3s;
-  position: absolute;
-  top: -60px;
-  left: -20px;
-  right: -20px;
-  mask-image: radial-gradient(
-    at 50% 0,
-    #000 0%,
-    #0009 10%,
-    #0003 30%,
-    #0000000d 50%,
-    #0000 70%
-  );
-}
-.glass-panel:hover {
-  border-color: var(--cui-glass-border);
-  border-top-color: var(--glow-color);
-  box-shadow:
-    0 8px 32px color-mix(in srgb, var(--cui-surface-0) 65%, transparent),
-    0 0 30px color-mix(in srgb, var(--glow-color) 25%, transparent);
-}
-.glass-panel:hover:after {
-  opacity: 0.35;
-}
-.glass-panel.glow-left,
-.glow-left {
-  border-top: 1px solid var(--border-glass);
-  border-left: 1px solid var(--glow-color);
-  background: linear-gradient(110deg, var(--glow-tint) 0%, var(--bg-glass) 35%);
-}
-.glass-panel.glow-left:before {
-  background: linear-gradient(
-    180deg,
-    transparent 0%,
-    var(--glow-color) 25%,
-    var(--glow-color) 75%,
-    transparent 100%
-  );
-  width: 1px;
-  height: auto;
-  inset: 5% auto 5% 0;
-}
-.glass-panel.glow-left:after {
-  background-image: radial-gradient(
-    circle,
-    var(--glow-color-solid) 1.2px,
-    transparent 1.2px
-  );
-  background-size: 8px 8px;
-  width: 300px;
-  height: auto;
-  inset: -20px auto -20px -60px;
-  mask-image: radial-gradient(
-    at 0%,
-    #000 0%,
-    #00000080 10%,
-    #00000026 30%,
-    #00000008 50%,
-    #0000 65%
-  );
-}
-.glass-panel.glow-left:hover {
-  border-top-color: var(--border-glass);
-  border-left-color: var(--glow-color);
-}
-.glass-panel.glow-right,
-.glow-right {
-  border-top: 1px solid var(--border-glass);
-  border-right: 1px solid var(--glow-color);
-  background: linear-gradient(250deg, var(--glow-tint) 0%, var(--bg-glass) 35%);
-}
-.glass-panel.glow-right:before {
-  background: linear-gradient(
-    180deg,
-    transparent 0%,
-    var(--glow-color) 25%,
-    var(--glow-color) 75%,
-    transparent 100%
-  );
-  width: 1px;
-  height: auto;
-  inset: 5% 0 5% auto;
-}
-.glass-panel.glow-right:after {
-  background-image: radial-gradient(
-    circle,
-    var(--glow-color-solid) 1.2px,
-    transparent 1.2px
-  );
-  background-size: 8px 8px;
-  width: 300px;
-  height: auto;
-  inset: -20px -60px -20px auto;
-  mask-image: radial-gradient(
-    at 100%,
-    #000 0%,
-    #00000080 10%,
-    #00000026 30%,
-    #00000008 50%,
-    #0000 65%
-  );
-}
-.glass-panel.glow-right:hover {
-  border-top-color: var(--border-glass);
-  border-right-color: var(--glow-color);
-}
-.glass-panel.glow-bottom,
-.glow-bottom {
-  border-top: 1px solid var(--border-glass);
-  border-bottom: 1px solid var(--glow-color);
-  background: linear-gradient(0deg, var(--glow-tint) 0%, var(--bg-glass) 40%);
-}
-.glass-panel.glow-bottom:before {
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    var(--glow-color) 30%,
-    var(--glow-color) 70%,
-    transparent 100%
-  );
-  width: auto;
-  height: 1px;
-  inset: auto 5% 0;
-}
-.glass-panel.glow-bottom:after {
-  background-image: radial-gradient(
-    circle,
-    var(--glow-color-solid) 1.2px,
-    transparent 1.2px
-  );
-  background-size: 8px 8px;
-  width: auto;
-  height: 300px;
-  inset: auto -20px -60px;
-  mask-image: radial-gradient(
-    at 50% 100%,
-    #000 0%,
-    #00000080 10%,
-    #00000026 30%,
-    #00000008 50%,
-    #0000 65%
-  );
-}
-.glass-panel.glow-bottom:hover {
-  border-top-color: var(--border-glass);
-  border-bottom-color: var(--glow-color);
-}
-.glass-panel.glow-top {
-  border-top: 1px solid var(--glow-color);
-}
-.glow-cyan {
-  --glow-color: color-mix(in srgb, var(--cui-primary) 50%, transparent);
-  --glow-color-solid: var(--cui-primary);
-  --glow-tint: color-mix(in srgb, var(--cui-primary) 2%, transparent);
-}
-.glow-green {
-  --glow-color: color-mix(in srgb, var(--cui-secondary) 50%, transparent);
-  --glow-color-solid: var(--cui-secondary);
-  --glow-tint: color-mix(in srgb, var(--cui-secondary) 2%, transparent);
-}
-.glow-amber {
-  --glow-color: color-mix(in srgb, var(--cui-gold) 50%, transparent);
-  --glow-color-solid: var(--cui-gold);
-  --glow-tint: color-mix(in srgb, var(--cui-gold) 2%, transparent);
-}
-.glow-purple {
-  --glow-color: color-mix(in srgb, var(--cui-accent) 50%, transparent);
-  --glow-color-solid: var(--cui-accent);
-  --glow-tint: color-mix(in srgb, var(--cui-accent) 3%, transparent);
-}
-.glow-magenta {
-  --glow-color: color-mix(
-    in srgb,
-    var(--cui-danger) 50%,
-    var(--cui-accent) 25%
-  );
-  --glow-color-solid: color-mix(
-    in srgb,
-    var(--cui-danger) 65%,
-    var(--cui-accent)
-  );
-  --glow-tint: color-mix(in srgb, var(--cui-danger) 2%, transparent);
-}
-.glow-dim {
-  --glow-color: var(--cui-glass-border);
-  --glow-color-solid: var(--cui-text-primary);
-  --glow-tint: color-mix(in srgb, var(--cui-text-primary) 1%, transparent);
-}
-.dot-grid {
-  position: relative;
-}
-.dot-grid:before {
-  content: "";
-  pointer-events: none;
-  z-index: 0;
-  background-image: radial-gradient(
-    circle,
-    color-mix(in srgb, var(--cui-primary) 8%, transparent) 1px,
-    transparent 1px
-  );
-  background-size: 18px 18px;
-  position: absolute;
-  inset: 0;
-  mask-image: radial-gradient(at 50% 35%, #000 25%, transparent 65%);
-}
-.texture-dots {
-  background-image: radial-gradient(
-    color-mix(in srgb, var(--cui-primary) 3%, transparent) 1px,
-    #0000 1px
-  );
-  background-size: 4px 4px;
-}
-.crt-scanlines {
-  pointer-events: none;
-  z-index: 0;
-  opacity: 0.5;
-  background: repeating-linear-gradient(
-    0deg,
-    #0000,
-    #0000 2px,
-    #00000008 2px 4px
-  );
-  position: fixed;
-  inset: 0;
-}
-.scan-line {
-  background: var(--color-primary);
-  width: 100%;
-  height: 2px;
-  box-shadow:
-    0 0 10px var(--color-primary),
-    0 0 20px var(--color-primary);
-  opacity: 0.7;
-  animation: 3s linear infinite scan;
-  position: absolute;
-  top: 0;
-  left: 0;
-}
-@keyframes scan {
-  0% {
-    transform: translateY(-100%);
+
+@media (hover: hover) and (pointer: fine) {
+  :is(.glass-panel, .bento-card):not(.no-hover-lift):hover {
+    --chamfer-edge: var(--card-accent);
+    transform: translateY(-4px);
+    border-color: color-mix(in srgb, var(--card-accent) 26%, var(--cui-glass-border));
+    border-left-color: var(--card-accent);
+    box-shadow:
+      0 20px 50px rgba(0, 0, 0, 0.5),
+      0 0 25px color-mix(in srgb, var(--card-accent) 25%, transparent);
   }
-  to {
-    transform: translateY(100%);
+  :is(.glass-panel, .bento-card):not(.no-hover-lift):hover::before {
+    opacity: 0.32;
+  }
+  :is(.glass-panel, .bento-card):not(.no-hover-lift):hover::after {
+    opacity: 1;
   }
 }
-.neon-scan-line {
-  filter: blur(0.5px);
-  pointer-events: none;
-  background: linear-gradient(
-    90deg,
-    #0000,
-    color-mix(in srgb, var(--cui-primary) 50%, transparent) 30% 70%,
-    #0000
-  );
-  height: 1px;
-  position: absolute;
-  top: 0;
-  left: 5%;
-  right: 5%;
+
+/* Nested forms share their parent's depth. Keep row separators local. */
+:is(.glass-panel, .bento-card, .modal-body) .bento-card {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  clip-path: none;
+  box-shadow: none;
 }
-.inset-input {
-  color: var(--cui-text-primary) !important;
-  font-family: var(--cui-font-body) !important;
-  background: var(--cui-input-bg)
-    repeating-linear-gradient(
-      0deg,
-      transparent,
-      transparent 3px,
-      color-mix(in srgb, var(--cui-surface-0) 15%, transparent) 3px 4px
-    ) !important;
-  border: 1px solid var(--cui-input-border) !important;
-  border-radius: var(--cui-radius-control, 8px) !important;
-  padding: 0.75rem 1rem !important;
-  font-size: 0.95rem !important;
-  transition:
-    border-color var(--cui-duration-fast) var(--cui-ease-standard),
-    box-shadow var(--cui-duration-fast) var(--cui-ease-standard) !important;
-  box-shadow: inset 0 2px 6px
-    color-mix(in srgb, var(--cui-surface-0) 45%, transparent) !important;
+:is(.glass-panel, .bento-card, .modal-body) .bento-card::before,
+:is(.glass-panel, .bento-card, .modal-body) .bento-card::after {
+  content: none;
 }
-.inset-input:focus {
-  border-color: color-mix(
-    in srgb,
-    var(--cui-primary) 45%,
-    transparent
-  ) !important;
-  outline: none !important;
-  box-shadow:
-    inset 0 2px 6px color-mix(in srgb, var(--cui-surface-0) 45%, transparent),
-    0 0 8px color-mix(in srgb, var(--cui-primary) 16%, transparent) !important;
-}
-.modal-input {
-  border: 1px solid var(--cui-glass-border);
-  color: var(--cui-text-primary);
-  background: var(--cui-input-bg-heavy);
-  border-radius: var(--cui-radius-control-lg, 10px);
-  padding: 1rem;
-}
-.modal-input:focus {
-  border-color: var(--cui-primary);
-  box-shadow: var(--cui-glow-primary);
-  outline: none;
-}
-@keyframes shimmer {
-  0% {
-    background-position: -200% 0;
-  }
-  to {
-    background-position: 200% 0;
+@media (hover: hover) and (pointer: fine) {
+  :is(.glass-panel, .bento-card, .modal-body) .bento-card:hover {
+    transform: none;
+    border-color: transparent;
+    box-shadow: none;
   }
 }
-.skeleton-shimmer {
-  background: linear-gradient(
-      90deg,
-      var(--cui-surface-hover),
-      var(--cui-glass-border),
-      var(--cui-surface-hover)
-    )
-    0 0/200% 100%;
-  animation: 1.5s infinite shimmer;
+
+@media (prefers-reduced-motion: reduce) {
+  .glass-sidebar,
+  .glass-panel,
+  .bento-card,
+  .glass-panel::before,
+  .bento-card::before,
+  .glass-panel::after,
+  .bento-card::after {
+    transition: none;
+  }
+  :is(.glass-panel, .bento-card):not(.no-hover-lift):hover {
+    transform: none;
+  }
 }
+
 .app-shell {
   width: 100%;
-  height: 100vh;
   height: 100dvh;
   display: flex;
   position: relative;
 }
+
 .glass-sidebar {
-  width: var(--cui-sidebar-width, 280px);
-  z-index: 50;
+  width: var(--cui-sidebar-width);
+  z-index: var(--cui-z-sidebar);
   flex-direction: column;
   flex-shrink: 0;
-  height: 100vh;
   height: 100dvh;
-  transition: width var(--cui-duration-slow) var(--cui-ease-standard);
+  transition: width 600ms cubic-bezier(0.3, 1.3, 0.45, 1);
   display: flex;
   overflow: hidden;
+  background:
+    linear-gradient(180deg, var(--cui-surface-focus), transparent 30%), var(--cui-glass-heavy);
+  border: 0;
+  border-right: 1px solid var(--cui-glass-border);
+  box-shadow: var(--cui-shadow-glass);
+  backdrop-filter: blur(24px);
 }
+
+.glass-sidebar::before,
+.glass-sidebar::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 0 auto;
+  pointer-events: none;
+}
+.glass-sidebar::before {
+  width: 180px;
+  background: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px) right top / 8px 8px;
+  mask-image: linear-gradient(to left, black, transparent 70%);
+  opacity: 0.025;
+}
+.glass-sidebar::after {
+  inset-block: 8%;
+  width: 1px;
+  background: linear-gradient(transparent, var(--cui-primary) 25% 75%, transparent);
+  opacity: 0.18;
+}
+
 body.sidebar-collapsed {
-  --sidebar-width: var(--cui-sidebar-collapsed-width, 96px);
+  --cui-sidebar-width: var(--cui-sidebar-collapsed-width);
 }
+
 .main-viewport {
   flex-direction: column;
   flex: 1;
+  min-width: 0;
   display: flex;
   position: relative;
   overflow: hidden;
 }
+
 .glass-header {
-  position: relative;
-  height: var(--header-height);
-  z-index: 40;
+  flex: none;
+  min-height: var(--cui-header-height);
+  z-index: var(--cui-z-header);
   justify-content: space-between;
   align-items: center;
-  padding: 0 2rem;
+  gap: var(--cui-space-md);
+  padding-inline: var(--cui-screen-margin);
   display: flex;
+  background: linear-gradient(110deg, var(--cui-surface-focus), transparent 45%), var(--cui-glass);
+  box-shadow: 0 6px 24px var(--cui-shadow-color);
+  backdrop-filter: blur(24px);
+  border: 0;
+  border-bottom: 1px solid var(--cui-glass-border);
 }
+
+/* Shared chamfered Obsidian face for native .cui-button[data-variant="primary"].
+   Svelte PrimaryButton owns its own component CSS in PrimaryButton.svelte. */
+.cui-button[data-variant='primary'] {
+  --action-ink: var(--btn-accent, var(--cui-primary));
+  color: var(--action-ink);
+  border: 0;
+  border-radius: 0;
+  font-family: var(--cui-font-mono);
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--cui-surface-1) 92%, transparent) 0%,
+    color-mix(in srgb, var(--cui-surface-3) 82%, var(--action-ink) 12%) 50%,
+    color-mix(in srgb, var(--cui-surface-1) 92%, transparent) 100%
+  );
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--action-ink) 78%, transparent);
+  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--action-ink) 20%, transparent));
+  clip-path: var(--cui-chamfer-md);
+}
+
+.cui-button[data-variant='primary']:focus-visible {
+  outline: none;
+  box-shadow:
+    inset 0 0 0 2px var(--cui-text-primary),
+    inset 0 0 0 4px var(--cui-surface-0);
+}
+
+@media (forced-colors: active) {
+  .cui-button[data-variant='primary']:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .cui-button[data-variant='primary']:hover:not(:disabled, [aria-disabled='true']) {
+    color: var(--cui-text-primary);
+    box-shadow: inset 0 0 0 1px var(--cui-text-primary);
+    filter: drop-shadow(0 0 18px color-mix(in srgb, var(--action-ink) 45%, transparent));
+    transform: translateY(-2px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cui-button[data-variant='primary']:hover:not(:disabled, [aria-disabled='true']) {
+    transform: none;
+  }
+}
+
+/* Badges use a consistent 4px radius across all browsers (no bevel flake).
+   Modals and structural panels use cross-browser --cui-chamfer-lg clip-path geometry. */
+
+/* Badges — chamfered Obsidian mono uppercase (adopted from main). */
 .badge:not(.badge--xs):not(.badge--sm):not(.badge--md) {
   background: var(--cui-surface-hover);
   border: 1px solid var(--cui-glass-border);
@@ -439,115 +270,207 @@ body.sidebar-collapsed {
     0 3px
   );
   font-size: var(--cui-text-xs);
-  letter-spacing: 0.05em;
   font-family: var(--cui-font-mono);
+  letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--cui-text-secondary);
   transition:
-    background var(--cui-duration-fast) var(--cui-ease-standard),
-    border-color var(--cui-duration-fast) var(--cui-ease-standard);
+    background var(--cui-duration-fast) var(--cui-ease-out),
+    border-color var(--cui-duration-fast) var(--cui-ease-out);
   align-items: center;
-  padding: 4px 12px;
+  gap: var(--cui-space-xxs);
+  padding: 4px 10px;
   font-weight: 700;
   display: inline-flex;
 }
 .badge.active-cyan {
   background: var(--cui-primary);
   border-color: var(--cui-primary);
-  color: var(--cui-surface-0);
+  color: var(--cui-on-primary);
   box-shadow: var(--cui-glow-primary-strong);
 }
+
+/* Fieldset-style group with a floating label. */
 .box-section {
-  border: 1px solid var(--border-glass);
-  background: var(--bg-glass);
-  border-radius: 6px;
-  padding: 1.25rem 0.5rem 0.5rem;
+  border: 1px solid var(--cui-line);
+  background: var(--cui-surface-1);
+  border-radius: var(--cui-radius-surface);
+  padding: var(--cui-space-lg) var(--cui-space-md) var(--cui-space-md);
   position: relative;
 }
 .box-label {
-  background: var(--bg-app);
-  font-size: var(--font-size-xs);
-  text-transform: uppercase;
-  padding: 0 0.4rem;
-  font-weight: 800;
-  position: absolute;
-  top: -0.6rem;
-  left: 0.8rem;
-}
-.btn-tactical-icon,
-.btn-tactical-icon-large {
-  background: var(--cui-glass-heavy);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
-  border: 1px solid var(--cui-glass-border);
-  color: var(--cui-text-primary);
-  transition: all var(--cui-duration-fast) var(--cui-ease-out);
-  cursor: pointer;
-  clip-path: polygon(
-    4px 0,
-    calc(100% - 4px) 0,
-    100% 4px,
-    100% calc(100% - 4px),
-    calc(100% - 4px) 100%,
-    4px 100%,
-    0 calc(100% - 4px),
-    0 4px
-  );
-  justify-content: center;
-  align-items: center;
-  display: flex;
-}
-.btn-tactical-icon {
-  width: 28px;
-  height: 28px;
-}
-.btn-tactical-icon-large {
-  width: 44px;
-  height: 44px;
-}
-.btn-tactical-icon:hover,
-.btn-tactical-icon-large:hover {
-  background: var(--cui-surface-hover);
-  border-color: var(--cui-glass-border-active);
-}
-.btn {
-  font-family: var(--cui-font-heading);
-  cursor: pointer;
-  border: none;
-  border-radius: var(--cui-radius-control, 8px);
-  justify-content: center;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.5rem 1.5rem;
+  background: var(--cui-surface-1);
+  color: var(--cui-text-secondary);
+  font-size: var(--cui-text-xs);
   font-weight: 600;
-  transition: all var(--cui-duration-fast) var(--cui-ease-out);
-  display: inline-flex;
+  padding: 0 var(--cui-space-xxs);
+  position: absolute;
+  top: -0.55rem;
+  left: var(--cui-space-md);
 }
-.connection-status {
-  background: color-mix(in srgb, var(--cui-secondary) 6%, transparent);
-  border: 1px solid color-mix(in srgb, var(--cui-secondary) 18%, transparent);
-  border-radius: var(--cui-radius-sm);
+
+/* Flat recessed fields. 16px text on mobile prevents iOS zoom. */
+.inset-input,
+.modal-input {
+  color: var(--cui-text-primary);
+  font-family: var(--cui-font-body);
+  background: var(--cui-input-bg);
+  border: 1px solid var(--cui-input-border);
+  border-radius: var(--cui-radius-control);
+  padding: 8px 12px;
+  font-size: var(--cui-text-sm);
+  transition:
+    border-color var(--cui-duration-fast) var(--cui-ease-out),
+    box-shadow var(--cui-duration-fast) var(--cui-ease-out);
+}
+.inset-input::placeholder,
+.modal-input::placeholder {
+  color: var(--cui-text-tertiary);
+}
+.inset-input:focus,
+.modal-input:focus {
+  border-color: var(--cui-input-focus);
+  box-shadow: var(--cui-glow-primary);
+}
+@media (max-width: 767px) {
+  .inset-input,
+  .modal-input {
+    font-size: var(--cui-text-base);
+  }
+}
+
+/* Skeleton loading — flat sweep, no shimmer glow. */
+@keyframes shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  to {
+    background-position: 200% 0;
+  }
+}
+.skeleton-shimmer {
+  background: linear-gradient(
+      90deg,
+      var(--cui-surface-2),
+      var(--cui-surface-3),
+      var(--cui-surface-2)
+    )
+    0 0/200% 100%;
+  animation: shimmer 1.6s var(--cui-ease-standard) infinite;
+  border-radius: var(--cui-radius-md);
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-shimmer {
+    animation: none;
+  }
+}
+
+/* Header stat pills and connection status. */
+.stat-pill {
+  display: inline-flex;
   align-items: center;
-  gap: 0.75rem;
-  padding: 0.5rem 1rem;
+  gap: var(--cui-space-xs);
+  padding: 0 var(--cui-space-sm);
+  height: var(--cui-control-height);
+  border-radius: 0;
+  clip-path: var(--cui-chamfer-sm);
+  background:
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--cui-primary) 26%, var(--cui-glass-border)) 0 5.5px,
+      transparent 5.8px
+    ),
+    linear-gradient(
+      315deg,
+      color-mix(in srgb, var(--cui-primary) 26%, var(--cui-glass-border)) 0 5.5px,
+      transparent 5.8px
+    ),
+    var(--cui-surface-hover);
+  background-origin: border-box;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.connection-status {
+  background: var(--cui-surface-1);
+  border: 1px solid var(--cui-line);
+  border-radius: var(--cui-radius-full);
+  align-items: center;
+  gap: var(--cui-space-sm);
+  padding: 4px 12px;
+  height: 32px;
   display: flex;
 }
 .status-text {
-  font-family: var(--cui-font-mono);
-  color: var(--cui-secondary);
+  color: var(--cui-text-secondary);
+  font-size: var(--cui-text-xs);
+  font-weight: 600;
 }
 .status-dot {
-  background: var(--cui-secondary);
+  background: var(--cui-success);
   width: 8px;
   height: 8px;
-  box-shadow: 0 0 8px var(--cui-secondary);
   border-radius: 50%;
-  transition: background var(--cui-duration-base) var(--cui-ease-standard);
+  transition: background var(--cui-duration-fast) var(--cui-ease-out);
 }
 .connection-status.disconnected .status-dot {
   background: var(--cui-danger);
-  box-shadow: 0 0 8px var(--cui-danger);
 }
 .connection-status.disconnected .status-text {
   color: var(--cui-danger);
+}
+
+/* Shared disclosure plus/minus indicator for custom accordion triggers (#044). */
+.cui-disclosure-trigger-pm {
+  position: relative;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--cui-radius-full);
+  background: var(--cui-surface-2);
+  border: 1px solid var(--cui-line);
+  transition:
+    background-color var(--cui-duration-slow) var(--cui-ease-out),
+    border-color var(--cui-duration-slow) var(--cui-ease-out),
+    transform var(--cui-duration-slow) var(--cui-ease-spring);
+}
+.cui-disclosure-trigger-pm::before,
+.cui-disclosure-trigger-pm::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 11px;
+  height: 2px;
+  margin: -1px 0 0 -5.5px;
+  border-radius: 2px;
+  background: var(--cui-text-primary);
+  transition:
+    transform var(--cui-duration-slow) var(--cui-ease-spring),
+    background-color var(--cui-duration-fast) var(--cui-ease-out);
+}
+.cui-disclosure-trigger-pm::after {
+  transform: rotate(90deg);
+}
+[aria-expanded='true'] > .cui-disclosure-trigger-pm,
+[aria-expanded='true'] .cui-disclosure-trigger-pm {
+  background: var(--cui-primary);
+  border-color: var(--cui-primary);
+}
+[aria-expanded='true'] > .cui-disclosure-trigger-pm::before,
+[aria-expanded='true'] > .cui-disclosure-trigger-pm::after,
+[aria-expanded='true'] .cui-disclosure-trigger-pm::before,
+[aria-expanded='true'] .cui-disclosure-trigger-pm::after {
+  background: var(--cui-on-primary);
+}
+[aria-expanded='true'] > .cui-disclosure-trigger-pm::after,
+[aria-expanded='true'] .cui-disclosure-trigger-pm::after {
+  transform: rotate(180deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .cui-disclosure-trigger-pm,
+  .cui-disclosure-trigger-pm::before,
+  .cui-disclosure-trigger-pm::after {
+    transition: none;
+  }
 }

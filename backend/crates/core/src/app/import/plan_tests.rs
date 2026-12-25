@@ -33,6 +33,35 @@ fn reasons(plan: &Plan) -> Vec<(&str, &SkipReason)> {
 }
 
 #[test]
+fn playback_slates_are_rejected_but_short_videos_and_direct_files_are_not() {
+    let mut acq = acquisition(
+        "a1",
+        Some(media(MediaKind::Series, "Show", None)),
+        Some(Target::Episode {
+            season: 1,
+            episode: 1,
+        }),
+        &[("slate.mp4", 6_103_098)],
+    );
+    let run = |a: &Acquisition| {
+        planned(plan(
+            a,
+            Path::new("/downloads/a1"),
+            &config(LinkKind::Hardlink),
+        ))
+    };
+    assert_eq!(run(&acq).moves.len(), 1);
+    acq.locator = Locator::HostedFile {
+        url: crate::domain::SensitiveUrl::new("https://addon.example/config/playback/opaque"),
+    };
+    let result = run(&acq);
+    assert!(result.moves.is_empty());
+    assert!(result.rejected[0].error.message().contains("placeholder"));
+    acq.files[0].name = "Show.S01E01.mp4".into();
+    assert_eq!(run(&acq).moves.len(), 1);
+}
+
+#[test]
 fn an_acquisition_that_says_nothing_about_its_media_is_left_alone() {
     let pasted = acquisition("a1", None, None, &[("clip.mkv", 10)]);
     let source = Path::new("/downloads/a1");
@@ -420,4 +449,37 @@ fn the_download_folder_is_the_acquisition_id() {
     assert_eq!(download_folder(&acq), "0123abcd");
     let odd = acquisition("a/../b", None, None, &[]);
     assert_eq!(download_folder(&odd), "a_.._b");
+}
+
+#[test]
+fn ready_smaller_movie_never_replaces_incomplete_larger_selected_movie() {
+    use crate::domain::acquisition::{AcquisitionFileState, AcquisitionFileTracking};
+    let mut acq = acquisition(
+        "file-selection",
+        Some(media(MediaKind::Movie, "Film", None)),
+        Some(Target::Movie),
+        &[("Film.small.mkv", 100), ("Film.large.mkv", 200)],
+    );
+    for (index, file) in acq.files.iter_mut().enumerate() {
+        file.tracking = Some(AcquisitionFileTracking {
+            index: Some(index),
+            done_bytes: 100,
+            selected: true,
+            ready: index == 0,
+            state: AcquisitionFileState::Downloading,
+            error: None,
+            ticket: None,
+            import_started_at: None,
+        });
+    }
+    let result = plan(
+        &acq,
+        Path::new("/downloads/file-selection"),
+        &config(LinkKind::Hardlink),
+    );
+    let PlanOutcome::Plan(result) = result else {
+        panic!("expected plan")
+    };
+    assert_eq!(result.moves.len(), 1);
+    assert_eq!(result.moves[0].index, 1);
 }

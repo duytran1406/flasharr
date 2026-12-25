@@ -1,3 +1,4 @@
+<!-- Lucian UX/UI Prompt #044 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#044 -->
 <script lang="ts">
   import {
     Bookmark,
@@ -9,10 +10,9 @@
     FolderInput,
     FolderOpen,
     History,
+    Library,
     TextSearch,
-    ListPlus,
     Pencil,
-    Play,
     Radar,
     RefreshCw,
     Search,
@@ -20,12 +20,12 @@
     Trash2,
   } from 'lucide-svelte';
   import type { Snippet } from 'svelte';
-  import { Badge } from '@media-set/core-ui';
+  import { Badge, Button, Disclosure } from '@media-set/core-ui';
   import { formatDiskSize } from '$lib/stores/arr';
   import RemoveTitleDialog from './RemoveTitleDialog.svelte';
   import TitleActivityModal from './TitleActivityModal.svelte';
-  import TitleAddModal from './TitleAddModal.svelte';
-  import TitleEditModal from './TitleEditModal.svelte';
+  import LibraryAddModal from '../library/LibraryAddModal.svelte';
+  import LibraryEditModal from '../library/LibraryEditModal.svelte';
   import TitleFilesModal from './TitleFilesModal.svelte';
   import TitleRenameModal from './TitleRenameModal.svelte';
   import type { FilesModalMode } from './TitleFilesPanel.svelte';
@@ -54,7 +54,6 @@
     removeModalOpen?: boolean;
     overview?: Snippet;
     onChooseRelease?: (target?: { season?: number; episode?: number }) => void;
-    onWatchTrailer?: () => void;
     onOpenSubtitles?: () => void;
     onOpenMonitorSeasons?: () => void;
     onLibraryAdded?: (libraryId: number | null) => void | Promise<void>;
@@ -80,7 +79,6 @@
     removeModalOpen = $bindable(false),
     overview,
     onChooseRelease,
-    onWatchTrailer,
     onOpenSubtitles,
     onOpenMonitorSeasons,
     onLibraryAdded,
@@ -89,6 +87,17 @@
   }: Props = $props();
 
   const isSeries = $derived(controller.kind === 'series');
+  const deckId = $props.id();
+  let openPanels = $state({
+    search: true,
+    files: true,
+    library: true,
+  });
+
+  function togglePanel(key: keyof typeof openPanels) {
+    openPanels[key] = !openPanels[key];
+  }
+
   const fileCount = $derived(controller.files.length);
   const hasAnyFile = $derived(controller.hasFile || fileCount > 0);
   const renameCount = $derived(controller.filesNeedingRenameCount);
@@ -100,9 +109,6 @@
     controller.sizeOnDisk ?? controller.files.reduce((sum, f) => sum + (f.size_bytes || 0), 0),
   );
   const displayPath = $derived(controller.titlePath ?? controller.rootFolderPath);
-  const canAddToLibrary = $derived(
-    Boolean(onLibraryAdded) && (isSeries ? Boolean(tvdbId || tmdbId) : Boolean(tmdbId)),
-  );
 
   function openFiles(mode: FilesModalMode = 'files') {
     filesModalMode = mode;
@@ -134,186 +140,251 @@
     aria-label="{title} command panels and library status"
   >
     {#if inLibrary && controller.titleId !== null}
-      <div class="command-grid" role="group" aria-label="{title} operations">
+      <div
+        class="command-grid glass-panel u044-group"
+        data-disclosure-group
+        role="group"
+        aria-label="{title} operations"
+      >
         <!-- Panel 1: Search & Monitoring -->
-        <div class="cmd-panel glass-panel" role="group" aria-label="Refresh and search">
-          <div class="cmd-panel-head">
-            <h2>
-              <Radar size={18} aria-hidden="true" />
-              Search &amp; Scan
-            </h2>
-            <button
-              type="button"
-              class="monitor-btn"
-              class:is-on={controller.monitored}
-              aria-pressed={controller.monitored}
-              disabled={controller.togglingMonitor}
-              title={controller.monitored ? 'Stop monitoring this title' : 'Monitor this title'}
-              onclick={handleToggleMonitored}
-            >
-              <Bookmark
-                size={18}
-                fill={controller.monitored ? 'currentColor' : 'none'}
-                aria-hidden="true"
-              />
-              <span>{controller.monitored ? 'Monitored' : 'Unmonitored'}</span>
-            </button>
-          </div>
+        <section
+          class="cmd-panel"
+          class:is-open={openPanels.search}
+          role="group"
+          aria-label="Refresh and search"
+        >
+          <Disclosure
+            id="{deckId}-search"
+            open={openPanels.search}
+            onToggle={() => togglePanel('search')}
+          >
+            {#snippet trigger()}
+              <div class="cmd-trigger-row">
+                <span class="cmd-heading">
+                  <Radar size={16} aria-hidden="true" />
+                  <span>Search and scan</span>
+                </span>
+                <Badge variant={controller.monitored ? 'success' : 'default'} size="xs">
+                  {controller.monitored ? 'Monitored' : 'Unmonitored'}
+                </Badge>
+              </div>
+            {/snippet}
 
-          <div class="cmd-actions">
-            {#if onChooseRelease}
-              <button
-                type="button"
-                class="cmd-btn is-primary is-span-2"
-                title="Interactive Search — compare releases, Debrid cache, and profile scores"
-                onclick={() => onChooseRelease()}
-              >
-                <TextSearch size={16} aria-hidden="true" />
-                <span>Interactive Search</span>
-              </button>
-            {/if}
-            <button
-              type="button"
-              class="cmd-btn"
-              disabled={controller.searching}
-              title={isSeries
-                ? 'Search indexers automatically for all monitored missing episodes'
-                : 'Search indexers automatically and grab the best release'}
-              onclick={() => controller.autoSearch()}
-            >
-              <Search size={16} aria-hidden="true" />
-              <span
-                >{controller.searching
-                  ? 'Searching…'
-                  : isSeries
-                    ? 'Search Monitored'
-                    : 'Auto Search'}</span
-              >
-            </button>
-            <button
-              type="button"
-              class="cmd-btn"
-              disabled={controller.refreshing}
-              title="Refresh metadata and rescan disk folder"
-              onclick={runQuickRefresh}
-            >
-              <RefreshCw size={16} aria-hidden="true" />
-              <span>{controller.refreshing ? 'Refreshing…' : 'Refresh & Scan'}</span>
-            </button>
-          </div>
-        </div>
+            <div class="cmd-body">
+              <div class="cmd-actions">
+                {#if onChooseRelease}
+                  <button
+                    type="button"
+                    class="cui-button is-span-2"
+                    data-variant="primary"
+                    title="Interactive search — compare releases, Debrid cache, and profile scores"
+                    onclick={() => onChooseRelease()}
+                  >
+                    <TextSearch size={16} aria-hidden="true" />
+                    <span>Interactive search</span>
+                  </button>
+                {/if}
+                <button
+                  type="button"
+                  class="cui-button"
+                  disabled={controller.searching}
+                  title={isSeries
+                    ? 'Search indexers automatically for all monitored missing episodes'
+                    : 'Search indexers automatically and grab the best release'}
+                  onclick={() => controller.autoSearch()}
+                >
+                  <Search size={16} aria-hidden="true" />
+                  <span
+                    >{controller.searching
+                      ? 'Searching…'
+                      : isSeries
+                        ? 'Search monitored'
+                        : 'Auto search'}</span
+                  >
+                </button>
+                <button
+                  type="button"
+                  class="cui-button"
+                  disabled={controller.refreshing}
+                  title="Refresh metadata and rescan disk folder"
+                  onclick={runQuickRefresh}
+                >
+                  <RefreshCw size={16} aria-hidden="true" />
+                  <span>{controller.refreshing ? 'Refreshing…' : 'Refresh and scan'}</span>
+                </button>
+                <button
+                  type="button"
+                  class="cui-button monitor-btn is-span-2"
+                  class:is-on={controller.monitored}
+                  aria-pressed={controller.monitored}
+                  aria-disabled={controller.togglingMonitor}
+                  title={controller.monitored
+                    ? 'Stop monitoring this title'
+                    : 'Monitor this title'}
+                  onclick={() => !controller.togglingMonitor && handleToggleMonitored()}
+                >
+                  <Bookmark
+                    size={16}
+                    fill={controller.monitored ? 'currentColor' : 'none'}
+                    aria-hidden="true"
+                  />
+                  <span>{controller.monitored ? 'Monitored' : 'Unmonitored'}</span>
+                </button>
+              </div>
+            </div>
+          </Disclosure>
+        </section>
 
         <!-- Panel 2: Files & Storage -->
-        <div class="cmd-panel glass-panel" role="group" aria-label="Files and rename">
-          <div class="cmd-panel-head">
-            <h2>
-              <FolderOpen size={18} aria-hidden="true" />
-              Files &amp; Storage
-            </h2>
-            <div class="cmd-head-badges">
-              {#if isSeries && episodeProgress && episodeProgress.total > 0}
-                <Badge
-                  variant={episodeProgress.acquired >= episodeProgress.total
-                    ? 'success'
-                    : controller.monitored
-                      ? 'warning'
-                      : 'default'}
-                  size="xs"
+        <section
+          class="cmd-panel"
+          class:is-open={openPanels.files}
+          role="group"
+          aria-label="Files and rename"
+        >
+          <Disclosure
+            id="{deckId}-files"
+            open={openPanels.files}
+            onToggle={() => togglePanel('files')}
+          >
+            {#snippet trigger()}
+              <div class="cmd-trigger-row">
+                <span class="cmd-heading">
+                  <FolderOpen size={16} aria-hidden="true" />
+                  <span>Files and storage</span>
+                </span>
+                {#if isSeries && episodeProgress && episodeProgress.total > 0}
+                  <Badge
+                    variant={episodeProgress.acquired >= episodeProgress.total
+                      ? 'success'
+                      : controller.monitored
+                        ? 'warning'
+                        : 'default'}
+                    size="xs"
+                  >
+                    {episodeProgress.acquired}/{episodeProgress.total} Ep
+                  </Badge>
+                {:else if hasAnyFile}
+                  <Badge variant={controller.cutoffMet ? 'success' : 'primary'} size="xs">
+                    {controller.cutoffMet ? 'Cutoff met' : 'Upgradeable'}
+                  </Badge>
+                {:else}
+                  <Badge variant={controller.monitored ? 'warning' : 'default'} size="xs">
+                    Missing
+                  </Badge>
+                {/if}
+              </div>
+            {/snippet}
+
+            <div class="cmd-body">
+              <div class="cmd-actions">
+                <button type="button" class="cui-button" onclick={() => openFiles('files')}>
+                  <Files size={16} aria-hidden="true" />
+                  <span>Manage files</span>
+                  {#if fileCount > 0}
+                    <span class="cmd-count">{fileCount}</span>
+                  {/if}
+                </button>
+                <button type="button" class="cui-button" onclick={() => openFiles('import')}>
+                  <FolderInput size={16} aria-hidden="true" />
+                  <span>Manual import</span>
+                </button>
+                <button
+                  type="button"
+                  class="cui-button is-span-2"
+                  class:is-accent={renameCount > 0}
+                  onclick={() => (renameModalOpen = true)}
                 >
-                  {episodeProgress.acquired}/{episodeProgress.total} Ep
-                </Badge>
-              {:else if hasAnyFile}
-                <Badge variant={controller.cutoffMet ? 'success' : 'primary'} size="xs">
-                  {controller.cutoffMet ? 'Cutoff Met' : 'Upgradeable'}
-                </Badge>
-              {:else}
-                <Badge variant={controller.monitored ? 'warning' : 'default'} size="xs">
-                  Missing
-                </Badge>
-              {/if}
-              {#if sizeBytes > 0}
-                <span class="size-tag">{formatDiskSize(sizeBytes)}</span>
+                  <FilePenLine size={16} aria-hidden="true" />
+                  <span>Preview rename</span>
+                  {#if renameCount > 0}
+                    <span class="cmd-count is-warn">{renameCount}</span>
+                  {/if}
+                </button>
+              </div>
+
+              {#if sizeBytes > 0 || displayPath}
+                <div class="cmd-storage-meta">
+                  {#if sizeBytes > 0}
+                    <div class="size-tag">{formatDiskSize(sizeBytes)}</div>
+                  {/if}
+                  {#if displayPath}
+                    <div class="cmd-path" title={displayPath}>
+                      <CornerDownRight size={14} aria-hidden="true" />
+                      <span>{displayPath}</span>
+                    </div>
+                  {/if}
+                </div>
               {/if}
             </div>
-          </div>
-
-          <div class="cmd-actions">
-            <button type="button" class="cmd-btn" onclick={() => openFiles('files')}>
-              <Files size={16} aria-hidden="true" />
-              <span>Manage Files</span>
-              {#if fileCount > 0}
-                <span class="cmd-count">{fileCount}</span>
-              {/if}
-            </button>
-            <button type="button" class="cmd-btn" onclick={() => openFiles('import')}>
-              <FolderInput size={16} aria-hidden="true" />
-              <span>Manual Import</span>
-            </button>
-            <button
-              type="button"
-              class="cmd-btn is-span-2"
-              class:is-accent={renameCount > 0}
-              onclick={() => (renameModalOpen = true)}
-            >
-              <FilePenLine size={16} aria-hidden="true" />
-              <span>Preview Rename</span>
-              {#if renameCount > 0}
-                <span class="cmd-count is-warn">{renameCount}</span>
-              {/if}
-            </button>
-          </div>
-
-          {#if displayPath}
-            <div class="cmd-path" title={displayPath}>
-              <CornerDownRight size={16} aria-hidden="true" />
-              <span>{displayPath}</span>
-            </div>
-          {/if}
-        </div>
+          </Disclosure>
+        </section>
 
         <!-- Panel 3: Library Controls -->
-        <div class="cmd-panel glass-panel" role="group" aria-label="History, edit and delete">
-          <div class="cmd-panel-head">
-            <h2>
-              <SlidersHorizontal size={18} aria-hidden="true" />
-              Library
-            </h2>
-            {#if controller.activeProfileName}
-              <span class="profile">{controller.activeProfileName}</span>
-            {/if}
-          </div>
+        <section
+          class="cmd-panel"
+          class:is-open={openPanels.library}
+          role="group"
+          aria-label="History, edit and delete"
+        >
+          <Disclosure
+            id="{deckId}-library"
+            open={openPanels.library}
+            onToggle={() => togglePanel('library')}
+          >
+            {#snippet trigger()}
+              <div class="cmd-trigger-row">
+                <span class="cmd-heading">
+                  <SlidersHorizontal size={16} aria-hidden="true" />
+                  <span>Library</span>
+                </span>
+                {#if controller.activeProfileName}
+                  <span class="profile" title={controller.activeProfileName}>
+                    {controller.activeProfileName}
+                  </span>
+                {/if}
+              </div>
+            {/snippet}
 
-          <div class="cmd-actions">
-            <button type="button" class="cmd-btn" onclick={() => (activityModalOpen = true)}>
-              <History size={16} aria-hidden="true" />
-              <span>History</span>
-              {#if activityCount > 0}
-                <span class="cmd-count">{activityCount}</span>
-              {/if}
-            </button>
-            <button type="button" class="cmd-btn" onclick={() => (editModalOpen = true)}>
-              <Pencil size={16} aria-hidden="true" />
-              <span>Edit</span>
-            </button>
-            {#if onOpenMonitorSeasons}
-              <button type="button" class="cmd-btn" onclick={onOpenMonitorSeasons}>
-                <Eye size={20} aria-hidden="true" />
-                <span>Monitor Seasons</span>
-              </button>
-            {/if}
-            <button
-              type="button"
-              class="cmd-btn is-danger"
-              class:is-span-2={!onOpenMonitorSeasons}
-              disabled={controller.removing}
-              aria-label="Delete {title} from library"
-              onclick={() => (removeModalOpen = true)}
-            >
-              <Trash2 size={16} aria-hidden="true" />
-              <span>Delete</span>
-            </button>
-          </div>
-        </div>
+            <div class="cmd-body">
+              <div class="cmd-actions">
+                <button
+                  type="button"
+                  class="cui-button"
+                  onclick={() => (activityModalOpen = true)}
+                >
+                  <History size={16} aria-hidden="true" />
+                  <span>History</span>
+                  {#if activityCount > 0}
+                    <span class="cmd-count">{activityCount}</span>
+                  {/if}
+                </button>
+                <button type="button" class="cui-button" onclick={() => (editModalOpen = true)}>
+                  <Pencil size={16} aria-hidden="true" />
+                  <span>Edit</span>
+                </button>
+                {#if onOpenMonitorSeasons}
+                  <button type="button" class="cui-button" onclick={onOpenMonitorSeasons}>
+                    <Eye size={16} aria-hidden="true" />
+                    <span>Monitor seasons</span>
+                  </button>
+                {/if}
+                <button
+                  type="button"
+                  class="cui-button"
+                  data-variant="danger"
+                  class:is-span-2={!onOpenMonitorSeasons}
+                  disabled={controller.removing}
+                  aria-label="Delete {title} from library"
+                  onclick={() => (removeModalOpen = true)}
+                >
+                  <Trash2 size={16} aria-hidden="true" />
+                  <span>Delete</span>
+                </button>
+              </div>
+            </div>
+          </Disclosure>
+        </section>
       </div>
     {:else}
       <div
@@ -321,31 +392,24 @@
         role="group"
         aria-label="{title} discovery actions"
       >
-        {#if canAddToLibrary}
-          <button type="button" class="cmd-btn is-primary" onclick={() => (addModalOpen = true)}>
-            <ListPlus size={18} aria-hidden="true" /> Add to Library
-          </button>
-        {/if}
+        <div class="library-status-row">
+          <Badge tone="neutral" size="sm">
+            <Library size={13} aria-hidden="true" /> Not in Library
+          </Badge>
+        </div>
         {#if onChooseRelease}
-          <button
-            type="button"
-            class="cmd-btn"
+          <Button
+            size="md"
+            width="100%"
             aria-label="Smart Search (Interactive Search)"
-            class:is-primary={!canAddToLibrary}
             onclick={() => onChooseRelease()}
+            ><TextSearch size={18} aria-hidden="true" /> Smart Search</Button
           >
-            <TextSearch size={18} aria-hidden="true" /> Smart Search
-          </button>
-        {/if}
-        {#if onWatchTrailer}
-          <button type="button" class="cmd-btn" onclick={onWatchTrailer}>
-            <Play size={18} aria-hidden="true" /> Watch Trailer
-          </button>
         {/if}
         {#if onOpenSubtitles}
-          <button type="button" class="cmd-btn" onclick={onOpenSubtitles}>
-            <Captions size={18} aria-hidden="true" /> Subtitles (VI/EN)
-          </button>
+          <Button variant="ghost" size="md" width="100%" onclick={onOpenSubtitles}
+            ><Captions size={18} aria-hidden="true" /> Subtitles (VI/EN)</Button
+          >
         {/if}
       </div>
     {/if}
@@ -384,7 +448,7 @@
     onChanged={onFilesChanged}
   />
 
-  <TitleEditModal
+  <LibraryEditModal
     open={editModalOpen}
     {controller}
     {title}
@@ -404,14 +468,14 @@
     onConfirm={confirmRemove}
   />
 {:else if onLibraryAdded}
-  <TitleAddModal
+  <LibraryAddModal
     open={addModalOpen}
     kind={controller.kind}
     {title}
     {tmdbId}
     {tvdbId}
     onClose={() => (addModalOpen = false)}
-    onAdded={onLibraryAdded}
+    onAdded={(libraryId) => onLibraryAdded(libraryId)}
   />
 {/if}
 
@@ -419,175 +483,139 @@
   .title-deck {
     container-type: inline-size;
     width: 100%;
-    margin-bottom: 1.5rem;
+    margin-bottom: 0;
   }
   .command-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--cui-space-sm);
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    overflow: hidden;
   }
   .cmd-panel {
     display: flex;
     flex-direction: column;
     min-width: 0;
-    gap: var(--cui-space-sm);
-    padding: var(--cui-space-md);
   }
-  .cmd-panel-head,
-  .cmd-head-badges,
-  h2,
-  .cmd-path {
+  .cmd-panel + .cmd-panel {
+    border-top: 1px solid var(--cui-line);
+  }
+  .cmd-panel :global(.cui-disclosure-trigger) {
+    padding: var(--cui-space-sm) var(--cui-space-md);
+    min-height: 48px;
+    transition: background var(--cui-duration-fast) var(--cui-ease-out);
+  }
+  @media (hover: hover) {
+    .cmd-panel :global(.cui-disclosure-trigger:hover) {
+      background: var(--cui-surface-hover);
+    }
+  }
+  .cmd-trigger-row {
     display: flex;
     align-items: center;
-    gap: var(--cui-space-xs);
-  }
-  .cmd-panel-head {
     justify-content: space-between;
-    flex-wrap: wrap;
-    min-height: var(--cui-touch-min);
+    gap: var(--cui-space-xs);
+    min-width: 0;
   }
-  h2 {
-    margin: 0;
-    font: 800 var(--cui-text-xs)/1.25 var(--cui-font-mono);
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
+  .cmd-heading {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--cui-space-xs);
+    font: 700 var(--cui-text-sm)/1.3 var(--cui-font-heading);
     color: var(--cui-text-primary);
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
-  h2 :global(svg) {
+  .cmd-heading :global(svg) {
     color: var(--cui-primary);
   }
-  .cmd-head-badges {
-    flex-wrap: wrap;
+  .cmd-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--cui-space-sm);
+    padding: 0 var(--cui-space-md) var(--cui-space-md);
+  }
+  .cmd-storage-meta {
+    display: flex;
+    flex-direction: column;
+    gap: var(--cui-space-xxs);
+    padding-top: var(--cui-space-xs);
+    border-top: 1px solid var(--cui-line);
+  }
+  .cmd-path {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--cui-space-xs);
+  }
+  .profile {
+    font: 500 var(--cui-text-xs)/1.4 var(--cui-font-mono);
+    color: var(--cui-text-secondary);
+    max-width: 11rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .size-tag,
   .cmd-count,
-  .cmd-path,
-  .profile {
+  .cmd-path {
     font: 500 var(--cui-text-xs)/1.5 var(--cui-font-mono);
     color: var(--cui-text-secondary);
     overflow-wrap: anywhere;
   }
-  .cmd-path {
-    align-items: flex-start;
-  }
   .cmd-count {
     color: var(--cui-primary);
+    font-variant-numeric: tabular-nums;
   }
   .is-warn,
-  .cmd-btn.is-accent {
+  .cui-button.is-accent {
     color: var(--cui-gold);
   }
-  .cmd-actions,
-  .discovery-grid {
+  .cmd-actions {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--cui-space-xs);
   }
-  .discovery-grid {
+  .action-panel {
+    display: grid;
     grid-template-columns: minmax(0, 1fr);
-    padding: 1.25rem;
+    gap: var(--cui-space-sm);
+    padding: var(--cui-space-lg);
   }
-  .action-panel::before {
-    inset: 0 auto 0 0;
-    width: 4px;
-    height: auto;
-    background: var(--cui-primary);
-    box-shadow: 0 0 15px var(--cui-primary);
+  .library-status-row {
+    display: flex;
+    justify-content: center;
   }
   .is-span-2 {
     grid-column: 1 / -1;
   }
-  .cmd-btn,
-  .monitor-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.375rem;
+  .cui-button {
+    font-size: 0.8125rem;
+    min-height: 40px;
     min-width: 0;
-    min-height: var(--cui-touch-min);
-    padding: 0.375rem 0.5rem;
-    border: 1px solid color-mix(in srgb, var(--cui-text-secondary) 26%, transparent);
-    border-radius: var(--cui-radius-sm);
-    background: var(--cui-surface-3);
-    color: var(--cui-text-primary);
-    font: 600 var(--cui-text-sm)/1.35 var(--cui-font-body);
-    cursor: pointer;
+    padding-inline: var(--cui-space-xs);
+    white-space: normal;
     overflow-wrap: anywhere;
+    line-height: 1.3;
   }
   .title-deck :global(svg) {
     flex-shrink: 0;
   }
-  .monitor-btn {
-    color: var(--cui-text-secondary);
-    font-size: var(--cui-text-xs);
-  }
   .monitor-btn.is-on {
-    color: var(--cui-secondary);
-  }
-  .cmd-btn.is-primary {
-    background: var(--cui-primary);
-    border-color: var(--cui-primary);
-    color: var(--cui-surface-0);
-  }
-  .cmd-btn.is-danger {
-    color: var(--cui-danger);
-  }
-  button:disabled {
-    opacity: 0.6;
-    cursor: not-allowed;
-  }
-  button:focus-visible {
-    outline: 2px solid var(--cui-primary);
-    outline-offset: 2px;
-  }
-  @media (hover: hover) and (pointer: fine) {
-    button:hover:enabled {
-      border-color: var(--cui-primary);
-      background: var(--cui-surface-active);
-    }
-    .cmd-btn.is-primary:hover {
-      background: color-mix(in srgb, var(--cui-primary) 80%, var(--cui-text-primary));
-    }
-    .cmd-btn.is-danger:hover {
-      border-color: currentColor;
-      background: color-mix(in srgb, var(--cui-danger) 10%, transparent);
-    }
+    color: var(--cui-success);
   }
   @media (max-width: 1024px) {
     .discovery-grid {
       grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
-      padding: 0.75rem;
-    }
-  }
-  @container (max-width: 65rem) {
-    .command-grid {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    .cmd-panel {
-      gap: var(--cui-space-xs);
       padding: var(--cui-space-sm);
     }
-    .cmd-actions {
-      grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr));
-    }
-    .is-span-2 {
-      grid-column: auto;
-    }
   }
-  @container (max-width: 35rem) {
-    .cmd-actions {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-    .is-span-2 {
-      grid-column: 1 / -1;
-    }
-    .cmd-btn {
-      font-size: var(--cui-text-xs);
-    }
-  }
-  @container (max-width: 20rem) {
+  @container (max-width: 17rem) {
     .cmd-actions {
       grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .cmd-panel :global(.cui-disclosure-trigger) {
+      transition: none;
     }
   }
 </style>

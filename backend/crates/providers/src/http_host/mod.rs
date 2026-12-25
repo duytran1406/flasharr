@@ -11,10 +11,12 @@
 //! | `descriptor.rs` | `http_host` plugin descriptor, settings schema, and factory |
 //! | `resolver.rs` | `HttpHostResolver` (`LinkResolver`) + SSRF-guarded probe & unrestrict client |
 //! | `filename.rs` | RFC 6266 / RFC 5987 `Content-Disposition` & URL filename parser |
+//! | `throttle.rs` | Per-host concurrency gate, spacing, and shared 429 cooldown |
 
 pub mod descriptor;
 pub mod filename;
 pub mod resolver;
+mod throttle;
 
 pub use descriptor::{descriptor, HttpHostFactory, PLUGIN};
 pub use filename::{extract_filename, parse_content_disposition, sanitize_filename};

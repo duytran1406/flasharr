@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ArrowRight, ListVideo, Plus } from 'lucide-svelte';
+  import { ArrowRight, CircleCheck, Download, Plus } from 'lucide-svelte';
   import { resolve } from '$app/paths';
   import { isActiveState, taskSource } from '$lib/components/downloads/downloadsHelpers';
   import { formatETA, formatSpeed, type DownloadTask } from '$lib/stores/downloads.svelte';
@@ -16,362 +16,225 @@
   let failedPosters = $state<Record<string, boolean>>({});
 </script>
 
-<section
-  class="drawer-card premium-card queue-card no-hover-lift"
-  aria-label="Active download queue"
->
-  <div class="card-header-premium">
-    <ListVideo size={18} aria-hidden="true" />
-    <h2 class="label-text">Active queue</h2>
+<section class="queue-panel bento-card" aria-label="Active download queue">
+  <div class="bento-head">
+    <Download size={18} aria-hidden="true" />
+    <h2 class="panel-title">Active queue</h2>
     {#if activeDownloads.length > 0}
-      <span class="header-count-pill">{activeDownloads.length}</span>
+      <span class="panel-count">{activeDownloads.length}</span>
+    {:else}
+      <button
+        type="button"
+        class="cui-icon-button"
+        aria-label="Add download"
+        onclick={() => ui.openAddDownload()}
+      >
+        <Plus size={16} aria-hidden="true" />
+      </button>
     {/if}
-    <a href={resolve('/downloads')} class="view-link-premium"
-      >Queue <ArrowRight size={16} aria-hidden="true" /></a
-    >
+    <a href={resolve('/downloads')} class="cui-icon-button" aria-label="Open downloads">
+      <ArrowRight size={18} aria-hidden="true" />
+    </a>
   </div>
 
-  <div class="card-body-premium queue-list">
-    {#if activeDownloads.length > 0}
+  {#if activeDownloads.length > 0}
+    <ul class="queue-list">
       {#each activeDownloads as dl (dl.id)}
         {@const mediaInfo = parseQueueMediaInfo(dl)}
         {@const posterUrl = resolvePoster(dl)}
         {@const source = taskSource(dl)}
         {@const active = isActiveState(dl.state)}
-        <a
-          href={resolve(`/downloads?task=${encodeURIComponent(dl.id)}` as '/downloads')}
-          class="queue-row"
-          class:is-active={active}
-        >
-          <div class="queue-poster">
-            {#if posterUrl && !failedPosters[dl.id]}
-              <img
-                src={posterUrl}
-                alt=""
-                loading="lazy"
-                onerror={() => {
-                  failedPosters = { ...failedPosters, [dl.id]: true };
-                }}
-              />
-            {:else}
-              <span class="queue-monogram">{mediaInfo.monogram}</span>
-            {/if}
-          </div>
+        <li>
+          <a
+            href={resolve(`/downloads?task=${encodeURIComponent(dl.id)}` as '/downloads')}
+            class="queue-item"
+          >
+            <span class="queue-poster">
+              {#if posterUrl && !failedPosters[dl.id]}
+                <img
+                  src={posterUrl}
+                  alt=""
+                  loading="lazy"
+                  onerror={() => {
+                    failedPosters = { ...failedPosters, [dl.id]: true };
+                  }}
+                />
+              {:else}
+                <span class="queue-monogram">{mediaInfo.monogram}</span>
+              {/if}
+            </span>
 
-          <div class="queue-main">
-            <div class="queue-top-line">
-              <span class="queue-title" title={dl.filename}>
+            <span class="queue-info">
+              <span class="queue-name" title={dl.filename}>
                 {mediaInfo.cleanTitle}{#if mediaInfo.episodeTag}
-                  <span class="queue-ep"> · {mediaInfo.episodeTag}</span>
-                {:else if mediaInfo.year}
-                  <span class="queue-year"> ({mediaInfo.year})</span>
-                {/if}
+                  · {mediaInfo.episodeTag}{:else if mediaInfo.year}
+                  ({mediaInfo.year}){/if}
               </span>
-              <span class="queue-pct">{(dl.progress || 0).toFixed(0)}%</span>
-            </div>
-
-            <div class="queue-sub-line">
-              <span class="src-tag src-{source}">{source}</span>
+              <span class="queue-progress-bar" aria-hidden="true">
+                <span
+                  class="progress-fill"
+                  style:transform={`scaleX(${Math.max(0, Math.min(100, dl.progress || 0)) / 100})`}
+                ></span>
+              </span>
               <span class="queue-telemetry">
-                {#if active && dl.speed && dl.speed > 0}
+                {source} · {#if active && dl.speed && dl.speed > 0}
                   {formatSpeed(dl.speed)}{#if dl.eta && dl.eta > 0}
                     · {formatETA(dl.eta)}{/if}
                 {:else}
                   {dl.state.charAt(0) + dl.state.slice(1).toLowerCase()}
                 {/if}
               </span>
-            </div>
-
-            <div class="queue-track">
-              <div
-                class="queue-fill"
-                class:is-waiting={!active}
-                style="width: {Math.max(2, dl.progress || 0)}%"
-              ></div>
-            </div>
-          </div>
-        </a>
+            </span>
+            <span class="queue-percent">{(dl.progress || 0).toFixed(0)}%</span>
+          </a>
+        </li>
       {/each}
-    {:else}
-      <div class="queue-idle">
-        <div class="queue-idle-copy">
-          <strong>No active transfers</strong>
-          <span>Queued Fshare, Debrid, and torrent jobs stream live here.</span>
-        </div>
-        <button type="button" class="queue-add-btn" onclick={() => ui.openAddDownload()}>
-          <Plus size={16} aria-hidden="true" /> Add
-        </button>
-      </div>
-    {/if}
-  </div>
+    </ul>
+  {:else}
+    <div class="queue-empty">
+      <CircleCheck size={28} aria-hidden="true" />
+      <span>No active downloads</span>
+    </div>
+  {/if}
 </section>
 
 <style>
-  .drawer-card {
+  .queue-panel {
     display: flex;
     flex-direction: column;
-    gap: 0.55rem;
     min-height: 0;
-    overflow: hidden;
+    min-width: 0;
+  }
+
+  .panel-title {
+    flex: 1;
+  }
+
+  .panel-count {
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-sm);
+    color: var(--cui-primary);
+    font-variant-numeric: tabular-nums;
   }
 
   .queue-list {
-    --queue-scrollbar-thumb: var(--cui-surface-active);
+    display: flex;
+    flex-direction: column;
+    gap: var(--cui-space-xxs);
+    margin: 0;
+    padding: var(--cui-space-xxs) var(--cui-space-xs);
+    list-style: none;
     overflow-y: auto;
-    overflow-x: hidden;
     overscroll-behavior: contain;
-    scrollbar-width: thin;
-    scrollbar-color: var(--queue-scrollbar-thumb) transparent;
-    gap: 0.42rem;
-    padding-right: 2px;
+    scrollbar-gutter: stable;
   }
 
-  .queue-row {
+  .queue-item {
     display: flex;
     align-items: center;
-    gap: 0.62rem;
-    padding: 0.42rem 0.55rem;
-    border-bottom: 1px solid var(--cui-glass-border);
-    text-decoration: none;
-    color: inherit;
-    min-width: 0;
-    transition:
-      border-color var(--cui-duration-fast) var(--cui-ease-standard),
-      background var(--cui-duration-fast) var(--cui-ease-standard);
-  }
-
-  @media (hover: hover) {
-    .queue-row:hover {
-      background: var(--cui-surface-hover);
-      border-color: color-mix(in srgb, var(--cui-primary) 36%, transparent);
-    }
-  }
-
-  .queue-row.is-active {
-    border-color: color-mix(in srgb, var(--cui-primary) 26%, var(--cui-glass-border));
+    gap: var(--cui-space-sm);
+    padding: var(--cui-space-xs);
+    border-radius: var(--cui-radius-control);
+    color: var(--cui-text-primary);
+    transition: background-color var(--cui-duration-fast) var(--cui-ease-out);
   }
 
   .queue-poster {
-    width: 30px;
-    height: 45px;
-    border-radius: 5px;
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 36px;
+    aspect-ratio: 2 / 3;
     overflow: hidden;
-    flex-shrink: 0;
+    border-radius: var(--cui-radius-sm);
     background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
-    display: flex;
-    align-items: center;
-    justify-content: center;
   }
 
   .queue-poster img {
     width: 100%;
     height: 100%;
     object-fit: cover;
-    display: block;
   }
 
   .queue-monogram {
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 800;
-    letter-spacing: 0.04em;
-    color: var(--cui-text-secondary);
+    font: 700 var(--cui-text-xs)/1 var(--cui-font-heading);
+    color: var(--cui-text-tertiary);
   }
 
-  .queue-main {
+  .queue-info {
     flex: 1;
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 0.22rem;
+    gap: var(--cui-space-xxs);
   }
 
-  .queue-top-line {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 0.5rem;
-    min-width: 0;
-  }
-
-  .queue-title {
-    font-size: 0.76rem;
-    font-weight: 700;
-    color: var(--cui-text-primary);
-    white-space: nowrap;
+  .queue-name {
     overflow: hidden;
     text-overflow: ellipsis;
-    min-width: 0;
-  }
-
-  .queue-ep {
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 700;
-    color: var(--cui-primary);
-  }
-
-  .queue-year {
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
+    white-space: nowrap;
+    font-size: var(--cui-text-sm);
     font-weight: 600;
-    color: var(--cui-text-secondary);
   }
 
-  .queue-pct {
-    font-family: var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
-    font-size: var(--cui-text-xs);
-    font-weight: 800;
-    color: var(--cui-primary);
-    flex-shrink: 0;
+  .queue-progress-bar {
+    height: 3px;
+    border-radius: 1px;
+    background: var(--cui-surface-3);
+    overflow: hidden;
   }
 
-  .queue-sub-line {
-    flex-wrap: wrap;
-    display: flex;
-    align-items: center;
-    gap: 0.45rem;
-    min-width: 0;
-  }
-
-  .src-tag {
-    padding: 1px 5px;
-    border-radius: 4px;
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 800;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
-    flex-shrink: 0;
-    background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
-    color: var(--cui-text-secondary);
-  }
-
-  .src-tag.src-debrid {
-    background: color-mix(in srgb, var(--cui-secondary) 13%, transparent);
-    border-color: color-mix(in srgb, var(--cui-secondary) 36%, transparent);
-    color: var(--cui-secondary);
-  }
-
-  .src-tag.src-fshare {
-    background: color-mix(in srgb, var(--cui-gold) 13%, transparent);
-    border-color: color-mix(in srgb, var(--cui-gold) 36%, transparent);
-    color: var(--cui-gold);
-  }
-
-  .src-tag.src-torrent {
-    background: color-mix(in srgb, var(--cui-primary) 13%, transparent);
-    border-color: color-mix(in srgb, var(--cui-primary) 36%, transparent);
-    color: var(--cui-primary);
+  .progress-fill {
+    display: block;
+    height: 100%;
+    background: var(--cui-primary);
+    transform-origin: left;
+    transition: transform var(--cui-duration-base) var(--cui-ease-out);
   }
 
   .queue-telemetry {
     font-family: var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
     font-size: var(--cui-text-xs);
-    color: var(--cui-text-secondary);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    color: var(--cui-text-tertiary);
+    font-variant-numeric: tabular-nums;
   }
 
-  .queue-track {
-    height: 3px;
-    border-radius: var(--cui-radius-full);
-    background: color-mix(in srgb, var(--cui-text-primary) 10%, transparent);
-    overflow: hidden;
+  .queue-percent {
+    flex: none;
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-sm);
+    font-weight: 700;
+    color: var(--cui-primary);
+    font-variant-numeric: tabular-nums;
   }
 
-  .queue-fill {
-    height: 100%;
-    border-radius: inherit;
-    background: linear-gradient(90deg, var(--cui-primary), var(--cui-secondary));
-    transition: width var(--cui-duration-base) var(--cui-ease-standard);
-  }
-
-  .queue-fill.is-waiting {
-    background: var(--cui-text-tertiary);
-    opacity: 0.55;
-  }
-
-  .queue-idle {
-    margin: auto 0;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-  }
-
-  .queue-idle-copy {
+  .queue-empty {
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-  }
-
-  .queue-idle-copy strong {
-    font-size: var(--cui-text-xs);
-    font-weight: 700;
-    color: var(--cui-text-primary);
-  }
-
-  .queue-idle-copy span {
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-secondary);
-    line-height: 1.35;
-  }
-
-  .queue-add-btn {
-    display: inline-flex;
     align-items: center;
-    gap: var(--cui-space-xxs);
-    min-height: var(--cui-touch-min);
-    flex-shrink: 0;
-    padding: 0.34rem 0.66rem;
-    border-radius: var(--cui-radius-sm, 6px);
-    background: color-mix(in srgb, var(--cui-primary) 12%, transparent);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 32%, transparent);
-    color: var(--cui-primary);
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 700;
-    cursor: pointer;
-    transition:
-      background var(--cui-duration-fast) var(--cui-ease-standard),
-      border-color var(--cui-duration-fast) var(--cui-ease-standard);
+    gap: var(--cui-space-xs);
+    flex: 1;
+    justify-content: center;
+    padding: var(--cui-space-sm) 0;
+    color: var(--cui-text-tertiary);
+    font-size: var(--cui-text-sm);
   }
 
   @media (hover: hover) {
-    .queue-add-btn:hover {
-      background: color-mix(in srgb, var(--cui-primary) 22%, transparent);
-      border-color: var(--cui-primary);
+    .queue-item:hover {
+      background: var(--cui-surface-hover);
     }
   }
 
-  @media (max-width: 1024px) {
-    .queue-list {
-      max-height: 360px;
-    }
+  .queue-item:focus-visible {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 2px;
   }
-  @supports not (scrollbar-color: auto) {
-    .queue-list {
-      scrollbar-width: auto;
-    }
 
-    .queue-list::-webkit-scrollbar {
-      width: 3px;
-    }
-
-    .queue-list::-webkit-scrollbar-track {
-      background: transparent;
-    }
-
-    .queue-list::-webkit-scrollbar-thumb {
-      background: var(--queue-scrollbar-thumb);
-      border-radius: 2px;
+  @media (prefers-reduced-motion: reduce) {
+    .progress-fill,
+    .queue-item {
+      transition: none;
     }
   }
 </style>

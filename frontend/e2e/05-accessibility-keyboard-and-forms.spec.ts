@@ -351,7 +351,7 @@ async function runDomAccessibilityAndContrastAudit(
         }
         cur = cur.parentElement;
       }
-      // Base Cyber-Dark Elite surface-0 (#010203)
+      // Base Obsidian surface-0 (#010203)
       let base: [number, number, number] = [1, 2, 3];
       for (let i = layers.length - 1; i >= 0; i--) {
         base = blendOver(layers[i], base);
@@ -373,7 +373,8 @@ async function runDomAccessibilityAndContrastAudit(
     const contrastFailures: string[] = [];
     let checkedContrastCount = 0;
     const contrastTargets = document.querySelectorAll(
-      'h1, h2, .flasharr-btn--primary:not(:disabled):not([aria-disabled="true"]), button[type="submit"]:not(:disabled)',
+      'h1, h2, button[type="submit"]:not(:disabled), ' +
+        ':is(.flasharr-btn--primary, .flasharr-btn--flash, .cui-button[data-variant="primary"]):not(:disabled):not([aria-disabled="true"])',
     );
 
     for (const el of contrastTargets) {
@@ -401,9 +402,8 @@ async function runDomAccessibilityAndContrastAudit(
 
       const fontSizePx = Number.parseFloat(cs.fontSize) || 16;
       const fontWeight = Number.parseInt(cs.fontWeight, 10) || 400;
-      const isHeading = el.tagName === 'H1' || el.tagName === 'H2';
-      const isLargeText =
-        isHeading || fontSizePx >= 24 || (fontSizePx >= 18.66 && fontWeight >= 700);
+      // WCAG 1.4.3 uses rendered size, not heading rank.
+      const isLargeText = fontSizePx >= 24 || (fontSizePx >= 18.67 && fontWeight >= 700);
       const minRequired = isLargeText ? 3.0 : 4.5;
 
       checkedContrastCount++;
@@ -450,7 +450,6 @@ test.describe('05 · WCAG Accessibility, Semantic Landmarks, Keyboard Navigation
     const primaryRoutes: A11yRouteTarget[] = [
       { path: '/', readySelector: '.dashboard-page' },
       { path: '/discover', readySelector: '.discover-page' },
-      { path: '/search', readySelector: 'section h1' },
       { path: '/downloads', readySelector: '.downloads-container' },
       {
         path: '/library',
@@ -529,6 +528,9 @@ test.describe('05 · WCAG Accessibility, Semantic Landmarks, Keyboard Navigation
         )
         .toEqual([]);
       expect.soft(audit.checkedControlsCount).toBeGreaterThan(0);
+      expect
+        .soft(audit.checkedContrastCount, `No contrast targets on ${route.path}`)
+        .toBeGreaterThan(0);
 
       diag.assertClean(`05-a11y after ${route.path}`);
     }
@@ -699,9 +701,9 @@ test.describe('05 · WCAG Accessibility, Semantic Landmarks, Keyboard Navigation
     const rootInput = page.locator('#new-root-folder-input');
     await rootInput.fill('relative/path/without/leading-slash');
     await rootInput.press('Enter');
-    await expect(page.getByRole('dialog', { name: /Add Root Folder/i }).getByRole('alert')).toContainText(
-      'Root folder path must be an absolute path starting with "/"',
-    );
+    await expect(
+      page.getByRole('dialog', { name: /Add Root Folder/i }).getByRole('alert'),
+    ).toContainText('Root folder path must be an absolute path starting with "/"');
 
     // ─────────────────────────────────────────────────────────────────────────
     // 4. End-to-End Keyboard Logout & Keyboard `Enter` Re-Authentication
@@ -749,5 +751,69 @@ test.describe('05 · WCAG Accessibility, Semantic Landmarks, Keyboard Navigation
     expect(meAfterRelogin.body.user.username).toBe(E2E_ADMIN_USERNAME);
 
     diag.assertClean('05-keyboard-modals-forms-and-auth');
+  });
+
+  test('Obsidian desktop routes share shell geometry, a single visible h1 and keyboard focus', async ({
+    page,
+    context,
+    flasharrServer,
+  }) => {
+    await bootstrapAuthenticatedContext(flasharrServer, context);
+    const diag = attachStrictDiagnostics(page);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    for (const [path, title] of [
+      ['/', 'Dashboard'],
+      ['/downloads', 'Downloads'],
+      ['/settings?tab=general', 'Settings'],
+    ]) {
+      await page.goto(`${flasharrServer.baseURL}${path}`);
+      await waitForAppShellReady(page);
+      const heading = page.getByRole('heading', { level: 1 });
+      await expect(heading).toHaveCount(1);
+      await expect(heading).toHaveAccessibleName(title);
+      await expect(heading).toBeVisible();
+      await expect(heading).toBeInViewport({ ratio: 1 });
+      await expect(heading).toHaveCSS('font-size', '24px');
+      await expect(heading).toHaveCSS('font-family', /^(Outfit|"Outfit"),/);
+      expect(
+        await heading.evaluate((el) => el.getBoundingClientRect().height),
+      ).toBeGreaterThanOrEqual(24);
+      if (title === 'Settings') {
+        await expect(page.getByRole('tablist', { name: 'Settings sections' })).toBeVisible();
+      }
+
+      const root = page.locator('html');
+      const header = page.locator('header.desktop-header');
+      const sidebar = page.locator('nav.glass-sidebar');
+      await expect(root).toHaveCSS('--cui-sidebar-width', '280px');
+      await expect(root).toHaveCSS('--cui-sidebar-collapsed-width', '96px');
+      await expect(root).toHaveCSS('--cui-header-height', '72px');
+      await expect(root).toHaveCSS('--cui-screen-margin', '32px');
+      await expect(sidebar).toHaveCSS('width', '280px');
+      await expect(header).toHaveCSS('height', '72px');
+      await expect(header).toHaveCSS('padding-inline-start', '32px');
+      await page.keyboard.press('Tab');
+      const focused = page.locator(':focus-visible');
+      await expect(focused).toBeInViewport();
+      await expect(focused).toHaveCSS('outline-color', 'rgb(0, 243, 255)');
+      await expect(focused).toHaveCSS('outline-style', 'solid');
+      await expect(focused).toHaveCSS('outline-width', '2px');
+      await expect(focused).toHaveCSS('outline-offset', '2px');
+
+      const collapse = sidebar.getByRole('button', { name: 'Collapse sidebar', expanded: true });
+      const expand = sidebar.getByRole('button', { name: 'Expand sidebar', expanded: false });
+      await collapse.press('Enter');
+      await expect(expand).toBeFocused();
+      await expect(sidebar).toHaveCSS('width', '96px');
+      await expect(sidebar.getByRole('link', { name: title, exact: true })).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
+      await page.keyboard.press('Space');
+      await expect(collapse).toBeFocused();
+      await expect(sidebar).toHaveCSS('width', '280px');
+    }
+
+    diag.assertClean('05-obsidian-system-geometry');
   });
 });

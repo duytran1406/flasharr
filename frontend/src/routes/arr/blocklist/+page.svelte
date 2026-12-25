@@ -1,4 +1,6 @@
+<!-- Lucian UX/UI Prompt #019 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#019 -->
 <script lang="ts">
+  import { authStore } from '$lib/stores/auth.svelte';
   import {
     CircleAlert,
     FunnelX,
@@ -21,7 +23,7 @@
    */
   import { onMount } from 'svelte';
   import { resolve } from '$app/paths';
-  import { Badge, Button, ErrorState, Modal } from '@media-set/core-ui';
+  import { Button, ErrorState, Modal, Tag } from '@media-set/core-ui';
   import type { BlocklistItemDto } from '$lib/api/generated/BlocklistItemDto';
   import {
     extractReleaseTraits,
@@ -29,7 +31,13 @@
     humanizeBlocklistReason,
   } from '$lib/components/arr/arrOpsHelpers';
   import BlocklistRow from '$lib/components/arr/BlocklistRow.svelte';
-  import LibraryOpsNav from '$lib/components/arr/LibraryOpsNav.svelte';
+  import {
+    computeTableSlots,
+    OPS_PAGE_SIZE_DEFAULT,
+    OPS_PAGE_SIZE_OPTIONS,
+    paginateWantedRows,
+  } from '$lib/components/arr/wantedHelpers';
+  import LucianPagination from '$lib/components/ui/LucianPagination.svelte';
   import admin, {
     itemRowKey,
     matchesLibraryScope,
@@ -39,6 +47,8 @@
 
   let scope = $state<LibraryScopeFilter>('all');
   let query = $state('');
+  let currentPage = $state(1);
+  let pageSize = $state<number>(OPS_PAGE_SIZE_DEFAULT);
   let selectedKeys = $state<Record<string, boolean>>({});
   let confirmClearAll = $state(false);
   let inspectedItem = $state<BlocklistItemDto | null>(null);
@@ -70,21 +80,33 @@
     });
   });
 
+  const paged = $derived(paginateWantedRows(filteredBlocklist, currentPage, pageSize));
+  const tableSlots = $derived(computeTableSlots(pageSize, paged.totalItems, paged.totalPages));
+
+  let prevFilterSig = '';
+  $effect(() => {
+    const sig = `${scope}|${query}|${pageSize}`;
+    if (prevFilterSig && sig !== prevFilterSig) {
+      currentPage = 1;
+    }
+    prevFilterSig = sig;
+  });
+
   const selectedItems = $derived(
     admin.blocklist.filter((item) => Boolean(selectedKeys[itemRowKey(item.library, item.id)])),
   );
 
   const allVisibleSelected = $derived(
-    filteredBlocklist.length > 0 &&
-      filteredBlocklist.every((item) => Boolean(selectedKeys[itemRowKey(item.library, item.id)])),
+    paged.items.length > 0 &&
+      paged.items.every((item) => Boolean(selectedKeys[itemRowKey(item.library, item.id)])),
   );
 
   onMount(() => {
     pageHeader.set({
       kind: 'title',
       icon: 'block',
-      title: 'Blocked Releases',
-      accent: 'var(--cui-gold)',
+      title: 'Blocked releases',
+      accent: 'var(--cui-warning)',
     });
     void admin.fetchBlocklist();
   });
@@ -99,11 +121,11 @@
   function toggleSelectAllVisible(): void {
     const next = { ...selectedKeys };
     if (allVisibleSelected) {
-      for (const item of filteredBlocklist) {
+      for (const item of paged.items) {
         delete next[itemRowKey(item.library, item.id)];
       }
     } else {
-      for (const item of filteredBlocklist) {
+      for (const item of paged.items) {
         next[itemRowKey(item.library, item.id)] = true;
       }
     }
@@ -138,10 +160,8 @@
   <title>Library Ops · Blocked Releases - Flasharr</title>
 </svelte:head>
 
-<section class="ops-page" aria-label="Release Blocklist">
-  <LibraryOpsNav active="blocklist" />
-
-  <div class="arr-toolbar bento-card" role="toolbar" aria-label="Blocklist operations and filters">
+<section class="ops-page glass-panel" aria-label="Release Blocklist">
+  <div class="arr-toolbar" role="toolbar" aria-label="Blocklist operations and filters">
     <div class="ops-cluster" role="group" aria-label="Blocklist operations">
       <Button
         variant="secondary"
@@ -152,29 +172,31 @@
         Refresh
       </Button>
 
-      <Button
-        variant="ghost"
-        size="sm"
-        disabled={selectedItems.length === 0 || admin.bulkBlocklistBusy}
-        onclick={handleRemoveSelected}
-        ><LockOpen size={16} aria-hidden="true" />
-        {selectedItems.length > 0
-          ? `Unblock Selected (${selectedItems.length})`
-          : 'Unblock Selected'}
-      </Button>
+      {#if !authStore.isViewer}
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={selectedItems.length === 0 || admin.bulkBlocklistBusy}
+          onclick={handleRemoveSelected}
+          ><LockOpen size={16} aria-hidden="true" />
+          {selectedItems.length > 0
+            ? `Unblock Selected (${selectedItems.length})`
+            : 'Unblock Selected'}
+        </Button>
 
-      <Button
-        variant="danger"
-        size="sm"
-        disabled={admin.blocklist.length === 0 || admin.bulkBlocklistBusy}
-        onclick={() => (confirmClearAll = true)}
-        ><Trash2 size={16} aria-hidden="true" />
-        Clear Blocklist
-      </Button>
+        <Button
+          variant="danger"
+          size="sm"
+          disabled={admin.blocklist.length === 0 || admin.bulkBlocklistBusy}
+          onclick={() => (confirmClearAll = true)}
+          ><Trash2 size={16} aria-hidden="true" />
+          Clear Blocklist
+        </Button>
+      {/if}
     </div>
 
     <div class="filter-cluster" role="group" aria-label="Blocklist filters">
-      <div class="pill-group" role="group" aria-label="Filter media type">
+      <div class="pill-group u019" role="group" aria-label="Filter media type">
         {#each SCOPE_OPTIONS as opt (opt.id)}
           <button
             type="button"
@@ -183,6 +205,7 @@
             aria-pressed={scope === opt.id}
             onclick={() => (scope = opt.id)}
           >
+            <i aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.4l3 3 6-6.4" /></svg></i>
             <span>{opt.label}</span>
             <span class="pill-count">
               {opt.id === 'all'
@@ -231,7 +254,7 @@
   {/if}
 
   {#if admin.loading && admin.blocklist.length === 0}
-    <div class="table-shell bento-card" aria-busy="true" aria-live="polite">
+    <div class="table-shell" aria-busy="true" aria-live="polite">
       <div class="skeleton-list">
         {#each [0, 1, 2, 3] as idx (idx)}
           <div class="skeleton-row">
@@ -245,7 +268,7 @@
       </div>
     </div>
   {:else if !admin.error && filteredBlocklist.length === 0}
-    <div class="empty-panel bento-card">
+    <div class="empty-panel">
       <span class="empty-icon"><ShieldCheck size={26} aria-hidden="true" /></span>
       {#if admin.blocklist.length === 0}
         <h3>No releases are blocked</h3>
@@ -280,7 +303,7 @@
       {/if}
     </div>
   {:else if filteredBlocklist.length > 0}
-    <div class="table-shell bento-card">
+    <div class="table-shell" style={`--cui-table-slots: ${tableSlots};`}>
       <table>
         <thead>
           <tr>
@@ -302,7 +325,7 @@
           </tr>
         </thead>
         <tbody>
-          {#each filteredBlocklist as item (itemRowKey(item.library, item.id))}
+          {#each paged.items as item (itemRowKey(item.library, item.id))}
             {@const key = itemRowKey(item.library, item.id)}
             <BlocklistRow
               {item}
@@ -316,6 +339,35 @@
           {/each}
         </tbody>
       </table>
+    </div>
+    <div class="ops-pagination-footer">
+      <div class="ops-page-meta">
+        <span class="ops-page-range">
+          Showing {paged.start}–{paged.end} of {paged.totalItems} items
+        </span>
+        <label class="ops-page-size">
+          <span class="sr-only">Rows per page</span>
+          <select
+            class="cui-field ops-page-size-select"
+            aria-label="Rows per page"
+            value={String(pageSize)}
+            onchange={(e) => {
+              pageSize =
+                Number((e.currentTarget as HTMLSelectElement).value) || OPS_PAGE_SIZE_DEFAULT;
+            }}
+          >
+            {#each OPS_PAGE_SIZE_OPTIONS as opt (opt)}
+              <option value={String(opt)}>{opt} / page</option>
+            {/each}
+          </select>
+        </label>
+      </div>
+      <LucianPagination
+        currentPage={paged.currentPage}
+        totalPages={paged.totalPages}
+        onPage={(p) => (currentPage = p)}
+        ariaLabel="Blocklist table pagination"
+      />
     </div>
   {/if}
 </section>
@@ -331,9 +383,9 @@
   ariaLabel="Clear Entire Blocklist"
 >
   {#snippet header()}
-    <div class="modal-head-wrap">
+    <div class="ops-modal-head">
       <div>
-        <h3>Clear Blocklist</h3>
+        <h3 class="modal-title">Clear Blocklist</h3>
       </div>
       <button
         type="button"
@@ -354,9 +406,9 @@
   </p>
 
   {#snippet footer()}
-    <div class="modal-footer-bar">
+    <div class="ops-modal-footer">
       <div></div>
-      <div class="footer-right">
+      <div class="ops-footer-actions">
         <Button
           variant="ghost"
           size="sm"
@@ -383,14 +435,14 @@
   open={inspectedItem !== null}
   onClose={() => (inspectedItem = null)}
   maxWidth="560px"
-  accent="var(--cui-gold)"
+  accent="var(--cui-warning)"
   ariaLabel="Blocked Release Details"
 >
   {#snippet header()}
-    <div class="modal-head-wrap">
+    <div class="ops-modal-head">
       <div>
-        <h3>Blocked Release Details</h3>
-        <p class="modal-sub">Skipped automatically by RSS and Wanted searches</p>
+        <h3 class="modal-title">Blocked Release Details</h3>
+        <p class="ops-modal-sub">Skipped automatically by RSS and Wanted searches</p>
       </div>
       <button
         type="button"
@@ -406,9 +458,9 @@
   {#if inspectedItem}
     {@const kindMeta = formatArrMediaKind(inspectedItem.library)}
     {@const traits = extractReleaseTraits(inspectedItem.title)}
-    <div class="inspect-stack">
+    <div class="ops-inspector inspect-stack">
       <div class="inspect-box">
-        <small>RELEASE TITLE</small>
+        <small>Release title</small>
         <code class="full-code">{inspectedItem.title}</code>
         {#if traits.length > 0}
           <div class="traits-row">
@@ -421,17 +473,17 @@
 
       <div class="inspect-grid">
         <div class="inspect-box">
-          <small>MEDIA TYPE</small>
+          <small>Media type</small>
           <b>{kindMeta.label} (#{inspectedItem.id})</b>
         </div>
         <div class="inspect-box">
-          <small>QUALITY</small>
-          <Badge variant="warning" size="xs">{inspectedItem.quality ?? 'Any tier'}</Badge>
+          <small>Quality</small>
+          <Tag variant="format" size="xs" label={inspectedItem.quality ?? 'Any tier'} />
         </div>
       </div>
 
       <div class="inspect-box">
-        <small>BLOCK REASON</small>
+        <small>Block reason</small>
         <p class="reason-copy">{humanizeBlocklistReason(inspectedItem.quality)}</p>
       </div>
     </div>
@@ -440,7 +492,7 @@
   {#snippet footer()}
     {#if inspectedItem}
       {@const current = inspectedItem}
-      <div class="modal-footer-bar">
+      <div class="ops-modal-footer">
         <div>
           <Button
             variant="danger"
@@ -455,7 +507,7 @@
             Unblock Release
           </Button>
         </div>
-        <div class="footer-right">
+        <div class="ops-footer-actions">
           <Button variant="primary" size="sm" onclick={() => (inspectedItem = null)}>Close</Button>
         </div>
       </div>
@@ -464,34 +516,6 @@
 </Modal>
 
 <style>
-  th.col-select {
-    width: 3rem;
-    text-align: center;
-  }
-
-  .checkbox-hit {
-    display: inline-grid;
-    place-items: center;
-    min-width: var(--cui-touch-min);
-    min-height: var(--cui-touch-min);
-    cursor: pointer;
-  }
-
-  .row-checkbox {
-    width: 24px;
-    height: 24px;
-    margin: 0;
-    accent-color: var(--cui-primary);
-    cursor: pointer;
-  }
-
-  .skeleton-list {
-    display: flex;
-    flex-direction: column;
-    gap: var(--cui-space-xs);
-    padding: var(--cui-space-md);
-  }
-
   .skeleton-row {
     display: grid;
     grid-template-columns: 2.5rem 2.4fr 0.8fr 0.8fr 0.8fr;
@@ -500,49 +524,7 @@
     padding: 4px 0;
   }
 
-  .sk {
-    display: block;
-    height: 16px;
-    border-radius: var(--cui-radius-sm);
-    background: var(--cui-surface-2);
-  }
-
-  .sk-check {
-    width: 18px;
-    height: 18px;
-    justify-self: center;
-  }
-
-  .sk-pill {
-    width: 5rem;
-  }
-
-  .sk-btn {
-    width: 5.5rem;
-    justify-self: end;
-  }
-
   /* ── Modals ── */
-  .modal-head-wrap {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: var(--cui-space-md);
-    width: 100%;
-  }
-
-  .modal-head-wrap h3 {
-    margin: 0;
-    font-family: var(--cui-font-heading);
-    font-size: var(--cui-text-lg);
-    color: var(--cui-text-primary);
-  }
-
-  .modal-sub {
-    margin: 4px 0 0;
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-secondary);
-  }
 
   .confirm-copy,
   .reason-copy {
@@ -555,83 +537,5 @@
 
   .confirm-copy strong {
     color: var(--cui-text-primary);
-  }
-
-  .inspect-stack {
-    display: flex;
-    flex-direction: column;
-    gap: var(--cui-space-sm);
-  }
-
-  .inspect-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--cui-space-xs);
-  }
-
-  .inspect-box {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    padding: 0.6rem 0.75rem;
-    border-radius: var(--cui-radius-control, 8px);
-    background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
-  }
-
-  .inspect-box small {
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 800;
-    color: var(--cui-text-tertiary);
-  }
-
-  .inspect-box b {
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-primary);
-  }
-
-  .full-code {
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-primary);
-    overflow-wrap: anywhere;
-  }
-
-  .traits-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-
-  .trait-pill {
-    padding: 1px 6px;
-    border-radius: var(--cui-radius-sm);
-    background: var(--cui-input-bg-heavy);
-    border: 1px solid var(--cui-glass-border);
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-secondary);
-  }
-
-  .modal-footer-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--cui-space-xs);
-    width: 100%;
-  }
-
-  .footer-right {
-    display: flex;
-    align-items: center;
-    gap: var(--cui-space-xs);
-  }
-
-  @media (max-width: 768px) {
-    .inspect-grid {
-      grid-template-columns: 1fr;
-    }
   }
 </style>

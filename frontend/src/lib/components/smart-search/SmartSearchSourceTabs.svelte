@@ -1,5 +1,8 @@
 <script lang="ts">
-  import { Zap } from 'lucide-svelte';
+  import type { Snippet } from 'svelte';
+  import type { SourceRow } from '$lib/stores/search.reducer';
+  import { Link2, Sparkles, Zap } from 'lucide-svelte';
+  import { Button, PrimaryButton } from '@media-set/core-ui';
   import {
     availableSourceTabs,
     collectResultFiles,
@@ -15,12 +18,28 @@
   } from '$lib/components/debrid/debridStreamParser';
 
   interface Props {
+    children: Snippet;
+    onManualAdd?: () => void;
+    onSmartGrab?: () => void;
+    onClearCache?: () => void;
+    cacheLabel?: string | null;
     results?: SmartSearchResponseLike | null;
+    sourceStatuses?: SourceRow[];
     active?: SourceFilter;
     onSelect?: (source: SourceFilter) => void;
   }
 
-  let { results = null, active = 'all', onSelect }: Props = $props();
+  let {
+    results = null,
+    sourceStatuses = [],
+    active = 'all',
+    onSelect,
+    onManualAdd,
+    onSmartGrab,
+    cacheLabel = null,
+    children,
+  }: Props = $props();
+  const uid = $props.id();
 
   const allFiles = $derived(collectResultFiles(results));
 
@@ -97,7 +116,7 @@
     active === 'best' || !tabs.some(([key]) => key === active) ? 'all' : active,
   );
 
-  /** Per-provider health lines shown under "Source diagnostics". */
+  /** Per-provider health lines shown under "Source health". */
   const diagnostics = $derived(
     (['fshare', 'torrent', 'stremio', 'torbox'] as const).flatMap((key) => {
       const status = results?.sources?.[key];
@@ -146,227 +165,271 @@
           );
         })
         .map((addon: SmartSearchAddonDiagnosticLike) => addon.name || addon.id || 'Addon');
-      return [{ key, label, details, addons, failedAddonNames }];
+      return [
+        {
+          key,
+          label,
+          details,
+          addons,
+          failedAddonNames,
+          unavailable:
+            Object.values(byFailure).some((count) => count > 0) ||
+            ['failed', 'timed_out', 'error', 'timeout', 'unhealthy'].includes(
+              (status.state ?? '').toLowerCase(),
+            ),
+        },
+      ];
     }),
   );
 
-  const unreachableAddons = $derived(
-    diagnostics
-      .flatMap((item) => item.failedAddonNames)
-      .filter((name, index, list) => list.indexOf(name) === index),
+  const sourcesUnavailable = $derived(
+    sourceStatuses.some((source) => source.state === 'failed' || source.state === 'timed_out') ||
+      diagnostics.some((item) => item.unavailable || item.failedAddonNames.length > 0),
+  );
+  const showDiagnostics = $derived(
+    sourceStatuses.length > 0 ||
+      diagnostics.length > 0 ||
+      debridTelemetry.instantCount > 0 ||
+      debridTelemetry.cloudCount > 0,
   );
 </script>
 
 <div class="source-bar">
-  <div class="source-pills" role="group" aria-label="Filter search results by source">
+  <div
+    class="source-filters"
+    role="group"
+    aria-label="Filter releases across entire search by source"
+  >
     {#each tabs as [key, label] (key)}
       <button
         type="button"
-        class="source-pill"
-        class:debrid-pill={key === 'debrid'}
-        class:active={normalizedActive === key}
+        aria-controls={uid}
         aria-pressed={normalizedActive === key}
+        title={`${counts[key] ?? 0} releases across the entire search`}
         onclick={() => onSelect?.(key)}
       >
-        {#if key === 'debrid'}<Zap size={16} aria-hidden="true" />{/if}<span>{label}</span>
+        {#if key === 'debrid'}<Zap size={14} aria-hidden="true" />{/if}
+        <span>{label}</span>
         <strong>{counts[key] ?? 0}</strong>
       </button>
     {/each}
   </div>
+  <div class="source-actions">
+    {#if onManualAdd}
+      <Button variant="ghost" size="sm" onclick={onManualAdd}>
+        <Link2 size={15} aria-hidden="true" /> Add Fshare URL
+      </Button>
+    {/if}
+    {#if onSmartGrab}
+      <PrimaryButton size="md" onclick={onSmartGrab}>
+        <Sparkles size={15} aria-hidden="true" /> Build season plan
+      </PrimaryButton>
+    {/if}
+  </div>
+</div>
 
-  {#if debridTelemetry.instantCount > 0 || debridTelemetry.cloudCount > 0 || unreachableAddons.length > 0}
-    <div class="debrid-telemetry" aria-label="Debrid stream cache summary">
-      {#if debridTelemetry.instantCount > 0}
-        <span
-          class="telemetry-chip instant-chip"
-          title="Cached on Debrid — starts downloading immediately over direct HTTP"
-        >
-          <Zap size={16} aria-hidden="true" />
-          {debridTelemetry.instantCount} Instant Cache
-        </span>
-      {/if}
-      {#each debridTelemetry.badges as [badge, count] (badge)}
-        <span class="telemetry-chip code-chip" class:is-plus={badge.endsWith('+')}>
-          {badge} <b>{count}</b>
-        </span>
-      {/each}
-      {#if unreachableAddons.length > 0}
-        <span class="telemetry-chip warn-chip" title={unreachableAddons.join(', ')}>
-          Unreachable: {unreachableAddons.slice(0, 2).join(', ')}{unreachableAddons.length > 2
-            ? ` +${unreachableAddons.length - 2}`
-            : ''}
-        </span>
-      {/if}
-    </div>
+<div class="status-meta-row">
+  <p class="count-scope">
+    Source counts cover the entire search.{#if cacheLabel}
+      · {cacheLabel}{/if}
+  </p>
+
+  {#if showDiagnostics}
+    <details class="source-status" class:has-warning={sourcesUnavailable}>
+      <summary>
+        {#if sourcesUnavailable}<span class="source-warning">Some sources unavailable</span> ·
+        {/if}Source health
+      </summary>
+      <div class="diagnostics-body">
+        {#if debridTelemetry.instantCount > 0 || debridTelemetry.cloudCount > 0}
+          <p class="cache-summary">
+            {debridTelemetry.instantCount} instant cache · {debridTelemetry.cloudCount} cloud download
+            {#each debridTelemetry.badges as [badge, count] (badge)}
+              · {badge}: {count}{/each}
+          </p>
+        {/if}
+        <ul>
+          {#each sourceStatuses as source (source.source)}
+            <li>
+              <strong>{source.label}</strong>: {source.state.replaceAll('_', ' ')}
+              {#if source.count !== undefined}
+                · {source.count} result{source.count === 1 ? '' : 's'}{/if}
+              {#if source.message}
+                · {source.message}{/if}
+            </li>
+          {/each}
+          {#each diagnostics as item (item.key)}
+            <li>
+              <strong>{item.label}</strong>: {item.details}
+              {#if item.addons.length > 0}
+                <ul class="addon-statuses">
+                  {#each item.addons as addon, idx (`${addon}-${idx}`)}
+                    <li>{addon}</li>
+                  {/each}
+                </ul>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      </div>
+    </details>
   {/if}
 </div>
 
-{#if diagnostics.length > 0}
-  <details class="source-status">
-    <summary>Source &amp; indexer health</summary>
-    <ul>
-      {#each diagnostics as item (item.key)}
-        <li>
-          <strong>{item.label}</strong>: {item.details}
-          {#if item.addons.length > 0}
-            <ul class="addon-statuses">
-              {#each item.addons as addon, idx (`${addon}-${idx}`)}
-                <li>{addon}</li>
-              {/each}
-            </ul>
-          {/if}
-        </li>
-      {/each}
-    </ul>
-  </details>
-{/if}
+<div id={uid}>
+  {@render children()}
+</div>
 
 <style>
-  .source-bar {
+  .source-bar,
+  .source-actions,
+  .source-filters,
+  .source-filters button {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
+    gap: var(--cui-space-xs);
+  }
+  .source-bar {
+    flex-wrap: wrap;
     justify-content: space-between;
     gap: var(--cui-space-sm);
-    margin: 0.25rem 0 0.75rem;
+    padding-bottom: var(--cui-space-sm);
+    border-bottom: 1px solid var(--cui-line);
   }
-
-  .source-pills {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
+  .source-filters {
+    --sf-edge: var(--cui-control-border);
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    padding: 3px;
+    border: 1px solid var(--sf-edge);
+    border-radius: 0;
+    clip-path: var(--cui-chamfer-sm);
+    background:
+      linear-gradient(135deg, var(--sf-edge) 0 5.5px, transparent 5.8px),
+      linear-gradient(315deg, var(--sf-edge) 0 5.5px, transparent 5.8px),
+      var(--cui-control-inset);
+    background-origin: border-box;
+    box-shadow: inset 0 2px 4px var(--cui-shadow-color);
   }
-
-  .source-pill {
-    overflow-wrap: anywhere;
-    min-height: 36px;
-    padding: 0.35rem 0.75rem;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.45rem;
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-control, 8px);
-    background: var(--cui-input-bg);
+  .source-filters button {
+    flex-shrink: 0;
+    justify-content: center;
+    min-height: 32px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 0;
+    clip-path: var(--cui-chamfer-xs);
     color: var(--cui-text-secondary);
+    background: transparent;
+    font: inherit;
+    font-size: var(--cui-text-xs);
+    font-weight: 700;
+    letter-spacing: 0.03em;
     cursor: pointer;
-    font: 600 var(--cui-text-sm) var(--cui-font-body);
-    font-variant-numeric: tabular-nums;
     transition:
-      background var(--cui-duration-fast) var(--cui-ease-standard),
-      border-color var(--cui-duration-fast) var(--cui-ease-standard),
-      color var(--cui-duration-fast) var(--cui-ease-standard);
+      background-color var(--cui-duration-fast) var(--cui-ease-out),
+      color var(--cui-duration-fast) var(--cui-ease-out),
+      box-shadow var(--cui-duration-fast) var(--cui-ease-out);
   }
-
-  .source-pill strong {
-    color: var(--cui-text-tertiary);
-    font-weight: 800;
+  @media (pointer: coarse) {
+    .source-filters button {
+      min-height: var(--cui-touch-min);
+    }
   }
-
-  .source-pill:hover:not(.active) {
-    background: var(--cui-surface-hover);
-    color: var(--cui-text-primary);
-    border-color: var(--cui-glass-border-active);
-  }
-
-  .source-pill.active {
-    background: color-mix(in srgb, var(--cui-primary) 15%, var(--cui-surface-2));
-    border-color: color-mix(in srgb, var(--cui-primary) 44%, var(--cui-glass-border));
+  .source-filters button[aria-pressed='true'] {
     color: var(--cui-primary);
+    background: color-mix(in srgb, var(--cui-primary) 16%, var(--cui-surface-2));
+    box-shadow:
+      inset 0 1px 0 color-mix(in srgb, var(--cui-primary) 24%, transparent),
+      0 0 10px color-mix(in srgb, var(--cui-primary) 18%, transparent);
   }
-
-  .source-pill.active strong {
-    color: var(--cui-primary);
-  }
-
-  .source-pill.debrid-pill.active {
-    background: color-mix(in srgb, var(--cui-secondary) 15%, var(--cui-surface-2));
-    border-color: color-mix(in srgb, var(--cui-secondary) 44%, var(--cui-glass-border));
-    color: var(--cui-secondary);
-  }
-
-  .source-pill.debrid-pill.active strong {
-    color: var(--cui-secondary);
-  }
-
-  .source-pill:focus-visible {
+  .source-filters button:focus-visible {
     outline: 2px solid var(--cui-primary);
-    outline-offset: 2px;
+    outline-offset: -2px;
   }
-
-  .debrid-telemetry {
+  .source-filters strong {
+    font: 600 var(--cui-text-xs) var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+    opacity: 0.85;
+  }
+  .source-actions {
+    flex-wrap: wrap;
+    margin-inline-start: auto;
+  }
+  .status-meta-row {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
-    gap: 5px;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--cui-space-xs) var(--cui-space-md);
+    margin-top: var(--cui-space-xs);
   }
-
-  .telemetry-chip {
+  .count-scope {
+    margin: 0;
+    padding-block: 4px;
+    color: var(--cui-text-tertiary);
+    font-family: var(--cui-font-mono);
+    font-size: 0.68rem;
+  }
+  .source-status {
+    color: var(--cui-text-secondary);
+    font-size: var(--cui-text-xs);
     overflow-wrap: anywhere;
+    max-width: 100%;
+  }
+  .source-status[open] {
+    width: 100%;
+  }
+  summary {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    padding: 3px 8px;
-    border-radius: var(--cui-radius-sm, 6px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-2);
-    color: var(--cui-text-secondary);
-    font: 700 var(--cui-text-xs)/1.2 var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
-    letter-spacing: 0.04em;
-  }
-
-  .instant-chip,
-  .code-chip.is-plus {
-    color: var(--cui-secondary);
-    border-color: color-mix(in srgb, var(--cui-secondary) 36%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-secondary) 10%, var(--cui-surface-1));
-  }
-
-  .warn-chip {
-    color: var(--cui-gold);
-    border-color: color-mix(in srgb, var(--cui-gold) 36%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-gold) 10%, var(--cui-surface-1));
-  }
-
-  .source-status {
-    max-width: 42rem;
-    margin: 0.35rem 0 0;
-    color: var(--cui-gold);
-    font-family: var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
-    font-size: var(--cui-text-xs);
-  }
-
-  .source-status summary {
-    padding-block: 8px;
     cursor: pointer;
-  }
-
-  .source-status > ul {
-    max-height: 8rem;
-    margin: 0.35rem 0 0;
-    padding-left: 1.1rem;
-    overflow: auto;
-    overscroll-behavior: contain;
-  }
-
-  .source-status li {
-    overflow-wrap: anywhere;
-  }
-
-  .addon-statuses {
-    max-height: 6rem;
-    margin: 0.25rem 0;
-    padding-left: 1rem;
-    overflow: auto;
-    overscroll-behavior: contain;
+    padding: 3px 9px;
+    border: 1px solid var(--cui-line-strong);
+    border-radius: 0;
+    clip-path: var(--cui-chamfer-xs);
+    background: var(--cui-surface-2);
+    font-family: var(--cui-font-mono);
+    font-size: 0.68rem;
+    font-weight: 600;
     color: var(--cui-text-secondary);
+    list-style: none;
   }
-
-  @media (max-width: 640px) {
-    .source-pill {
-      min-height: var(--cui-touch-min);
+  .source-status.has-warning summary {
+    border-color: color-mix(in srgb, var(--cui-warning) 45%, var(--cui-line-strong));
+  }
+  .diagnostics-body {
+    margin-top: var(--cui-space-xs);
+    padding: var(--cui-space-sm) var(--cui-space-md);
+    border: 1px solid var(--cui-line);
+    border-radius: 0;
+    clip-path: var(--cui-chamfer-sm);
+    background: var(--cui-surface-1);
+  }
+  .source-warning {
+    color: var(--cui-warning);
+  }
+  @media (hover: hover) {
+    summary:hover,
+    .source-filters button:hover {
+      color: var(--cui-text-primary);
+    }
+  }
+  .cache-summary {
+    margin: 0 0 var(--cui-space-sm);
+  }
+  ul {
+    margin: 0;
+    padding-inline-start: var(--cui-space-md);
+  }
+  li {
+    margin-bottom: var(--cui-space-xs);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .source-filters button {
+      transition: none;
     }
   }
 </style>

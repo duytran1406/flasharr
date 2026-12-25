@@ -2,7 +2,7 @@
   import { CircleCheck, FilePenLine, FolderOpen, HardDrive, X } from 'lucide-svelte';
   import { Badge, Button, Modal } from '@media-set/core-ui';
   import type { LibraryFileDto } from '$lib/api/generated/LibraryFileDto';
-  import { episodeKey } from './libraryCrud';
+  import { episodeKey } from '$lib/services/libraryCrud';
   import type { LibraryTitleController } from './libraryTitleController.svelte';
 
   interface Props {
@@ -38,53 +38,53 @@
 
 <Modal {open} {onClose} maxWidth="780px" ariaLabel={`Preview rename for ${title}`}>
   {#snippet header()}
-    <div class="header-lead">
-      <span class="modal-icon" aria-hidden="true"><FilePenLine size={20} aria-hidden="true" /></span
-      >
-      <div class="header-copy">
-        <h2 class="modal-title">Organize &amp; Preview Rename</h2>
-        <p class="modal-subtitle">{title}</p>
-      </div>
+    <div>
+      <h2 class="modal-title">Preview file names</h2>
+      <p class="modal-subtitle">{title}</p>
     </div>
-    <button type="button" class="close-btn" aria-label="Close rename preview" onclick={onClose}>
-      <X size={20} aria-hidden="true" />
+    <button
+      type="button"
+      class="cui-icon-button"
+      aria-label="Close rename preview"
+      onclick={onClose}
+    >
+      <X size={18} aria-hidden="true" />
     </button>
   {/snippet}
 
   <div class="rename-body">
     {#if controller.titlePath}
       <div class="root-bar">
-        <FolderOpen size={16} aria-hidden="true" />
+        <FolderOpen size={18} aria-hidden="true" />
         <span class="root-path" title={controller.titlePath}>{controller.titlePath}</span>
         {#if isSeries}
           <Badge variant="default" size="xs">
-            {controller.seasonFolder ? 'Season Folders' : 'Flat Folder'}
+            {controller.seasonFolder ? 'Season folders' : 'Flat folder'}
           </Badge>
         {/if}
       </div>
     {/if}
 
     {#if controller.files.length === 0}
-      <div class="state-card">
+      <div class="state-row">
         <span class="state-icon warn" aria-hidden="true"
-          ><HardDrive size={32} aria-hidden="true" /></span
+          ><HardDrive size={24} aria-hidden="true" /></span
         >
         <div class="state-copy">
           <h3>No tracked files on disk</h3>
-          <p>Download or manually import video files first to preview canonical file naming.</p>
+          <p>Download or import a video file to preview its new name.</p>
         </div>
       </div>
     {:else if pendingFiles.length === 0}
-      <div class="state-card is-ok">
+      <div class="state-row">
         <span class="state-icon ok" aria-hidden="true"
-          ><CircleCheck size={32} aria-hidden="true" /></span
+          ><CircleCheck size={24} aria-hidden="true" /></span
         >
         <div class="state-copy">
-          <h3>All files match your canonical naming format</h3>
+          <h3>File names match your settings</h3>
           <p>
             {controller.files.length}
-            {controller.files.length === 1 ? 'file is' : 'files are'} already organized cleanly for Jellyfin,
-            Emby, and Plex.
+            {controller.files.length === 1 ? 'file is' : 'files are'} already organized.
           </p>
         </div>
       </div>
@@ -99,25 +99,25 @@
       </div>
     {:else}
       <p class="lead-note">
-        The following {pendingFiles.length}
-        {pendingFiles.length === 1 ? 'file' : 'files'} will be renamed in-place inside the title folder:
+        {pendingFiles.length}
+        {pendingFiles.length === 1 ? 'file' : 'files'} will be renamed in the title folder:
       </p>
 
       <div class="diff-list">
         {#each pendingFiles as file (file.id)}
-          <div class="diff-card">
+          <div class="diff-row">
             <div class="diff-head">
               <span class="scope-tag">{scopeFor(file)}</span>
               {#if file.quality_name}
                 <Badge variant="quality" size="xs">{file.quality_name}</Badge>
               {/if}
             </div>
-            <div class="diff-line is-old">
-              <span class="diff-sign" aria-label="Current filename">−</span>
+            <div class="diff-line">
+              <span>Current</span>
               <code>{file.relative_path}</code>
             </div>
             <div class="diff-line is-new">
-              <span class="diff-sign" aria-label="New filename">+</span>
+              <span>New</span>
               <code>{file.expected_relative_path}</code>
             </div>
           </div>
@@ -127,234 +127,99 @@
   </div>
 
   {#snippet footer()}
-    <div class="footer-row">
-      <span class="footer-summary">
-        {#if pendingFiles.length > 0}
-          {pendingFiles.length}
-          {pendingFiles.length === 1 ? 'file ready to rename' : 'files ready to rename'}
-        {:else}
-          {controller.files.length}
-          {controller.files.length === 1 ? 'file organized' : 'files organized'}
-        {/if}
-      </span>
-      <div class="footer-actions">
-        <Button variant="ghost" size="sm" disabled={controller.renaming} onclick={onClose}>
-          Close
-        </Button>
-        {#if controller.files.length > 0}
-          <Button
-            variant={pendingFiles.length > 0 ? 'primary' : 'secondary'}
-            size="sm"
-            loading={controller.renaming}
-            disabled={controller.renaming}
-            onclick={handleOrganize}
-            ><FilePenLine size={16} aria-hidden="true" />
-            {pendingFiles.length > 0
-              ? `Organize & Rename (${pendingFiles.length})`
-              : 'Re-run Organize'}
-          </Button>
-        {/if}
-      </div>
-    </div>
+    <span class="footer-summary">
+      {#if pendingFiles.length > 0}
+        {pendingFiles.length}
+        {pendingFiles.length === 1 ? 'file ready to rename' : 'files ready to rename'}
+      {:else}
+        {controller.files.length}
+        {controller.files.length === 1 ? 'file organized' : 'files organized'}
+      {/if}
+    </span>
+
+    <Button variant="ghost" disabled={controller.renaming} onclick={onClose}>Close</Button>
+    {#if controller.files.length > 0}
+      <Button
+        variant={pendingFiles.length > 0 ? 'primary' : 'secondary'}
+        loading={controller.renaming}
+        disabled={controller.renaming}
+        onclick={handleOrganize}
+        ><FilePenLine size={18} aria-hidden="true" />
+        {pendingFiles.length > 0 ? `Organize & Rename (${pendingFiles.length})` : 'Re-run Organize'}
+      </Button>
+    {/if}
   {/snippet}
 </Modal>
 
 <style>
-  .header-lead {
-    display: flex;
-    align-items: center;
-    gap: 0.7rem;
-    min-width: 0;
-  }
-  .modal-icon {
-    color: var(--cui-primary);
-    font-size: 1.35rem;
-    flex-shrink: 0;
-  }
-  .header-copy {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-  }
-  .modal-title {
-    margin: 0;
-    font-family: var(--cui-font-heading);
-    font-size: var(--cui-text-base);
-    font-weight: 800;
-    color: var(--cui-text-primary);
-  }
-  .modal-subtitle {
-    margin: 0;
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-secondary);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
   .rename-body {
-    display: flex;
-    flex-direction: column;
-    gap: 0.9rem;
-  }
-  .root-bar {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.5rem 0.75rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-input-bg);
-    font-family: var(--cui-font-mono);
-    font-size: 0.74rem;
-    color: var(--cui-text-secondary);
-  }
-  .root-bar :global(svg) {
-    font-size: 16px;
-    color: var(--cui-primary);
-    flex-shrink: 0;
-  }
-  .root-path {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .lead-note {
-    margin: 0;
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-secondary);
-  }
-  .state-card {
-    display: flex;
-    align-items: flex-start;
-    gap: 0.75rem;
-    padding: 1rem;
-    border-radius: var(--cui-radius-control, 10px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-1);
-  }
-  .state-card.is-ok {
-    border-color: color-mix(in srgb, var(--cui-secondary) 35%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-secondary) 6%, var(--cui-surface-1));
-  }
-  .state-icon {
-    font-size: 1.5rem;
-    flex-shrink: 0;
-  }
-  .state-icon.ok {
-    color: var(--cui-secondary);
-  }
-  .state-icon.warn {
-    color: var(--cui-gold);
-  }
-  .state-copy h3 {
-    margin: 0 0 0.2rem;
-    font-family: var(--cui-font-heading);
-    font-size: var(--cui-text-sm);
-    font-weight: 800;
-    color: var(--cui-text-primary);
-  }
-  .state-copy p {
-    margin: 0;
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-secondary);
-    line-height: 1.45;
-  }
-  .organized-list,
-  .diff-list {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-  }
-  .organized-row {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    padding: 0.5rem 0.75rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-1);
-  }
-  .organized-row code {
-    font-family: var(--cui-font-mono);
-    font-size: 0.73rem;
-    color: var(--cui-text-secondary);
+    display: grid;
+    gap: var(--cui-space-md);
     overflow-wrap: anywhere;
+    font-size: var(--cui-text-sm);
   }
-  .scope-tag {
-    padding: 2px 8px;
-    border-radius: var(--cui-radius-full);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 40%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-primary) 12%, var(--cui-surface-2));
-    color: var(--cui-primary);
-    font-family: var(--cui-font-mono);
-    font-size: 0.66rem;
-    font-weight: 800;
-    flex-shrink: 0;
-  }
-  .diff-card {
-    display: flex;
-    flex-direction: column;
-    gap: 0.4rem;
-    padding: 0.75rem 0.85rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-1);
-  }
+  .root-bar,
+  .state-row,
+  .organized-row,
   .diff-head {
     display: flex;
+    gap: var(--cui-space-sm);
     align-items: center;
-    gap: 0.45rem;
   }
-  .diff-line {
-    display: flex;
-    align-items: flex-start;
-    gap: 0.5rem;
-    padding: 0.35rem 0.55rem;
-    border-radius: var(--cui-radius-sm, 6px);
-    font-family: var(--cui-font-mono);
-    font-size: 0.74rem;
-  }
-  .diff-line.is-old {
-    background: color-mix(in srgb, var(--cui-danger) 10%, var(--cui-surface-2));
+  .root-bar,
+  .state-copy p,
+  .lead-note,
+  .diff-line,
+  .footer-summary {
     color: var(--cui-text-secondary);
   }
-  .diff-line.is-new {
-    background: color-mix(in srgb, var(--cui-secondary) 11%, var(--cui-surface-2));
-    color: var(--cui-text-primary);
-  }
-  .diff-sign {
-    font-weight: 900;
+  .root-bar :global(svg),
+  .scope-tag {
     flex-shrink: 0;
   }
-  .diff-line.is-old .diff-sign {
-    color: var(--cui-danger);
+  .state-row {
+    padding-block: var(--cui-space-sm);
   }
-  .diff-line.is-new .diff-sign {
-    color: var(--cui-secondary);
+  .state-icon.warn {
+    color: var(--cui-warning);
   }
-  .diff-line code {
-    overflow-wrap: anywhere;
+  .state-icon.ok,
+  .is-new {
+    color: var(--cui-success);
   }
-  .footer-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 0.75rem;
-    width: 100%;
+  h3 {
+    font: 700 var(--cui-text-xl)/1.3 var(--cui-font-heading);
+    margin: 0 0 var(--cui-space-xxs);
   }
-  .footer-summary {
+  p {
+    margin: 0;
+  }
+  .diff-row,
+  .organized-row {
+    border-block-start: 1px solid var(--cui-line);
+    padding-block: var(--cui-space-sm);
+  }
+  .organized-row {
+    min-height: var(--cui-row-height);
+  }
+  .diff-line {
+    display: grid;
+    grid-template-columns: 5em minmax(0, 1fr);
+    gap: var(--cui-space-xs);
+    margin-block-start: var(--cui-space-xs);
+  }
+  code,
+  .root-path,
+  .scope-tag {
     font-family: var(--cui-font-mono);
     font-size: var(--cui-text-xs);
-    color: var(--cui-text-secondary);
   }
-  .footer-actions {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
+  .scope-tag {
+    color: var(--cui-primary);
+  }
+  .footer-summary {
+    margin-inline-end: auto;
+    font-size: var(--cui-text-sm);
+    font-variant-numeric: tabular-nums;
   }
 </style>

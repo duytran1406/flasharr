@@ -108,6 +108,37 @@ impl ImportService {
             })
     }
 
+    pub async fn request_file(
+        &self,
+        acquisition: &Acquisition,
+        path: String,
+    ) -> Result<ImportTicket, CoreError> {
+        let manager = self.manager_for(acquisition.media.as_ref())?;
+        manager
+            .request_import(&PlacedFiles {
+                acquisition: acquisition.id.clone(),
+                media: acquisition
+                    .media
+                    .clone()
+                    .ok_or_else(|| CoreError::invalid("Missing media"))?,
+                target: acquisition
+                    .target
+                    .ok_or_else(|| CoreError::invalid("Missing target"))?,
+                paths: vec![path],
+            })
+            .await
+    }
+
+    pub async fn poll_file(
+        &self,
+        acquisition: &Acquisition,
+        ticket: String,
+    ) -> Result<crate::ports::ImportStatus, CoreError> {
+        self.manager_for(acquisition.media.as_ref())?
+            .import_status(&ImportTicket(ticket))
+            .await
+    }
+
     /// Drives one acquisition from placement to a terminal import state.
     ///
     /// `hook` makes a poll run immediately when the library manager signals that
@@ -204,7 +235,16 @@ impl ImportService {
             }
         }
         let placed = placed_files(&acq)?;
-        let ticket = library.request_import(&placed).await?;
+        let ticket = match library.request_import(&placed).await {
+            Ok(ticket) => ticket,
+            Err(error) => {
+                // Placement already finished. Preserve its files and expose an
+                // import-only failure instead of leaving a ticketless import.
+                self.settle(id, false, Some(error.message().to_owned()))
+                    .await?;
+                return Err(error);
+            }
+        };
         self.store_ticket(&acq, &ticket, started_at).await?;
         Ok((ticket, 0, started_at))
     }
@@ -340,6 +380,7 @@ impl ImportService {
                 progress: acq.progress,
                 step_index: acq.plan.current_index(),
                 step_total: acq.plan.steps().len(),
+                files: acq.files.clone(),
                 fallback_reason: acq.plan.fallback_reason().map(str::to_owned),
             },
         );

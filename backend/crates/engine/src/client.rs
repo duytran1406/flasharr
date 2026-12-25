@@ -266,8 +266,11 @@ impl Engine {
                 entry
                     .tracker
                     .sample(now, entry.job.done_bytes(), entry.job.total_bytes());
-            if let Some(progress) = entry.tracker.publish_if_changed(sampled) {
-                changed.push(self.item_with(key, entry, progress));
+            let progress_changed = entry.tracker.publish_if_changed(sampled).is_some();
+            let item = self.item_with(key, entry, sampled);
+            if progress_changed || item.files != entry.last_files {
+                entry.last_files = item.files.clone();
+                changed.push(item);
             }
         }
         drop(inner);
@@ -381,15 +384,14 @@ impl Engine {
         root: &Path,
         cleanup_staging: bool,
     ) {
-        let should_delete_staging =
-            cleanup_staging && self.has_library_placement(key, &job.folder).await;
+        let should_delete_staging = cleanup_staging && self.has_library_placement(key).await;
         let folder = job.folder.display().to_string();
         bt.remove_job(&job.payload, &folder, should_delete_staging)
             .await;
         remove_files(job, root, should_delete_staging).await;
     }
 
-    async fn has_library_placement(&self, key: &str, folder: &Path) -> bool {
+    async fn has_library_placement(&self, key: &str) -> bool {
         let repo = self
             .acquisitions
             .lock()
@@ -398,11 +400,12 @@ impl Engine {
         if let Some(repo) = repo {
             if let Ok(acq_id) = AcquisitionId::new(key) {
                 if let Ok(Some(acq)) = repo.get(&acq_id).await {
-                    return acq.files.iter().any(|file| file.placed_path.is_some());
+                    return all_selected_files_imported(&acq.files, acq.state);
                 }
             }
         }
-        folder_has_hardlinked_file(folder)
+        // No durable manifest means no proof that every sibling is safe.
+        false
     }
 
     fn pause(&self, key: &str) -> Result<(), CoreError> {
@@ -580,30 +583,32 @@ fn seeding_goal_met(
     }
 }
 
-#[cfg(unix)]
-fn folder_has_hardlinked_file(dir: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return false;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            if folder_has_hardlinked_file(&path) {
-                return true;
-            }
-        } else if let Ok(meta) = std::fs::metadata(&path) {
-            if meta.is_file() && meta.nlink() > 1 {
-                return true;
-            }
-        }
-    }
-    false
-}
-
-#[cfg(not(unix))]
-fn folder_has_hardlinked_file(_dir: &Path) -> bool {
-    false
+fn all_selected_files_imported(
+    files: &[flasharr_core::domain::acquisition::AcquisitionFile],
+    state: flasharr_core::domain::acquisition::AcquisitionState,
+) -> bool {
+    use flasharr_core::domain::acquisition::{AcquisitionFileState, AcquisitionState};
+    let selected: Vec<_> = files
+        .iter()
+        .filter(|file| {
+            file.tracking
+                .as_ref()
+                .is_none_or(|tracking| tracking.selected)
+        })
+        .collect();
+    !selected.is_empty()
+        && selected.iter().all(|file| {
+            file.placed_path.is_some()
+                && file
+                    .tracking
+                    .as_ref()
+                    .map_or(state == AcquisitionState::Completed, |tracking| {
+                        matches!(
+                            tracking.state,
+                            AcquisitionFileState::Imported | AcquisitionFileState::Skipped
+                        )
+                    })
+        })
 }
 
 #[cfg(test)]
@@ -645,24 +650,37 @@ mod tests {
         ));
     }
 
-    #[cfg(unix)]
     #[test]
-    fn hardlinked_staging_detection_distinguishes_placed_from_standalone() {
-        let dir = tempfile::tempdir().unwrap();
-        let staging = dir.path().join("staging");
-        let library = dir.path().join("movies");
-        std::fs::create_dir_all(&staging).unwrap();
-        std::fs::create_dir_all(&library).unwrap();
-
-        let src = staging.join("film.mkv");
-        std::fs::write(&src, b"matroska-payload").unwrap();
-        // Standalone file (nlink == 1): never treated as placed in library.
-        assert!(!folder_has_hardlinked_file(&staging));
-
-        // Hardlinked into library (nlink == 2): safe to clean staging once seeding stops.
-        let dst = library.join("Film (2026).mkv");
-        std::fs::hard_link(&src, &dst).unwrap();
-        assert!(folder_has_hardlinked_file(&staging));
+    fn cleanup_requires_every_selected_file_imported() {
+        use flasharr_core::domain::acquisition::{
+            AcquisitionFile, AcquisitionFileState as F, AcquisitionFileTracking,
+            AcquisitionState as A,
+        };
+        let file = |name: &str, state, selected| AcquisitionFile {
+            name: name.to_owned(),
+            size_bytes: Some(100),
+            placed_path: Some(format!("/library/{name}")),
+            tracking: Some(AcquisitionFileTracking {
+                index: None,
+                done_bytes: 100,
+                selected,
+                ready: true,
+                state,
+                error: None,
+                ticket: None,
+                import_started_at: None,
+            }),
+        };
+        let mut files = vec![
+            file("01.mkv", F::Imported, true),
+            file("02.mkv", F::Downloaded, true),
+        ];
+        assert!(!all_selected_files_imported(&files, A::Downloading));
+        files[1].tracking.as_mut().unwrap().state = F::Imported;
+        assert!(all_selected_files_imported(&files, A::Downloading));
+        files.push(file("extra.mkv", F::Pending, false));
+        assert!(all_selected_files_imported(&files, A::Completed));
+        assert!(!all_selected_files_imported(&[], A::Completed));
     }
 
     #[cfg(unix)]
@@ -691,7 +709,6 @@ mod tests {
         // Hardlink only the main feature into `/movies` (leaving `.nfo` and `Sample/` at nlink == 1).
         let placed = library.join("Movie (2026).mkv");
         std::fs::hard_link(&video, &placed).unwrap();
-        assert!(folder_has_hardlinked_file(&acq_staging));
 
         let locator = Locator::Torrent {
             info_hash: Some(InfoHash::parse("0123456789abcdef0123456789abcdef01234567").unwrap()),

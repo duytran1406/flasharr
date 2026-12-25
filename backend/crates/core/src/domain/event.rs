@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::{
-    acquisition::AcquisitionState,
+    acquisition::{AcquisitionFile, AcquisitionState},
     ids::{AcquisitionId, CandidateId, ClientId, SearchId, SourceId},
     release::CacheState,
     search::SearchRow,
@@ -20,6 +20,7 @@ pub enum Topic {
     Settings,
     Provider,
     System,
+    Dubbing,
 }
 
 impl Topic {
@@ -32,6 +33,7 @@ impl Topic {
             Self::Settings => "settings".to_owned(),
             Self::Provider => "provider".to_owned(),
             Self::System => "system".to_owned(),
+            Self::Dubbing => "dubbing".to_owned(),
         }
     }
 }
@@ -56,6 +58,8 @@ pub enum DomainEvent {
         step_index: usize,
         step_total: usize,
         fallback_reason: Option<String>,
+        #[serde(default)]
+        files: Vec<AcquisitionFile>,
     },
     AcquisitionRemoved {
         id: AcquisitionId,
@@ -106,6 +110,19 @@ pub enum DomainEvent {
         search: SearchId,
         total: usize,
     },
+    /// A realtime progress event relayed from Dubarr V2 SSE (`/api/v1/events`).
+    DubbingEvent {
+        event_type: String,
+        batch_id: Option<String>,
+        job_id: Option<String>,
+        status: Option<String>,
+        /// Progress in basis points (`0..=10000`, so `9100` = `91%`).
+        progress_bps: Option<u16>,
+        label: Option<String>,
+        message: Option<String>,
+        error: Option<String>,
+        payload_json: String,
+    },
 }
 
 impl DomainEvent {
@@ -135,6 +152,25 @@ impl DomainEvent {
             }
             Self::SearchCacheUpdated { search, .. } => format!("search:{search}:cache"),
             Self::SearchDone { search, .. } => format!("search:{search}:done"),
+            Self::DubbingEvent {
+                event_type,
+                batch_id,
+                job_id,
+                ..
+            } => {
+                if matches!(event_type.as_str(), "batch.updated" | "batch.deleted") {
+                    format!(
+                        "dubbing:batch:{}",
+                        batch_id.as_deref().unwrap_or("unknown")
+                    )
+                } else if event_type == "settings.updated" {
+                    "dubbing:settings".to_owned()
+                } else if let Some(jid) = job_id.as_deref() {
+                    format!("dubbing:job:{jid}")
+                } else {
+                    format!("dubbing:event:{event_type}")
+                }
+            }
         }
     }
 }
@@ -152,6 +188,7 @@ mod tests {
             progress: None,
             step_index: 0,
             step_total: 1,
+            files: Vec::new(),
             fallback_reason: None,
         };
         let removed = DomainEvent::AcquisitionRemoved { id };
@@ -172,5 +209,39 @@ mod tests {
         assert_eq!(Topic::Settings.key(), "settings");
         assert_eq!(Topic::Provider.key(), "provider");
         assert_eq!(Topic::System.key(), "system");
+        assert_eq!(Topic::Dubbing.key(), "dubbing");
+    }
+
+    #[test]
+    fn dubbing_event_item_keys_group_batches_settings_and_jobs() {
+        let mk = |event_type: &str, batch_id: Option<&str>, job_id: Option<&str>| {
+            DomainEvent::DubbingEvent {
+                event_type: event_type.to_owned(),
+                batch_id: batch_id.map(str::to_owned),
+                job_id: job_id.map(str::to_owned),
+                status: None,
+                progress_bps: None,
+                label: None,
+                message: None,
+                error: None,
+                payload_json: "{}".to_owned(),
+            }
+        };
+        assert_eq!(
+            mk("batch.updated", Some("b1"), None).item_key(),
+            "dubbing:batch:b1"
+        );
+        assert_eq!(
+            mk("batch.deleted", Some("b1"), None).item_key(),
+            "dubbing:batch:b1"
+        );
+        assert_eq!(
+            mk("settings.updated", None, None).item_key(),
+            "dubbing:settings"
+        );
+        assert_eq!(
+            mk("job.deleted", Some("b1"), Some("j7")).item_key(),
+            "dubbing:job:j7"
+        );
     }
 }

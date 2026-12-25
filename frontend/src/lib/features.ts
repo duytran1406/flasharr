@@ -1,9 +1,8 @@
 /**
  * Which build feature each page needs (ARCHITECTURE section 11).
  *
- * A page whose feature is missing from `GET /api/capabilities` renders
- * `NotInThisBuild` instead of its content, so it never calls an endpoint the
- * server does not have. Feature names are the ones the server lists.
+ * Feature names are the ones returned by `GET /api/capabilities`, so pages
+ * avoid calling endpoints the server does not expose.
  */
 
 export interface PageFeature {
@@ -13,8 +12,9 @@ export interface PageFeature {
   label: string;
 }
 
+export const DUBBING_FEATURE = 'dubbing';
+
 const ROUTES: ReadonlyArray<readonly [prefix: string, feature: PageFeature]> = [
-  ['/search', { feature: 'search', label: 'Search' }],
   ['/settings', { feature: 'settings', label: 'Settings' }],
   ['/downloads', { feature: 'acquisitions', label: 'Downloads' }],
   ['/discover', { feature: 'discovery', label: 'Discover' }],
@@ -23,6 +23,7 @@ const ROUTES: ReadonlyArray<readonly [prefix: string, feature: PageFeature]> = [
   ['/collection', { feature: 'discovery', label: 'Collections' }],
   ['/library', { feature: 'library', label: 'Library' }],
   ['/calendar', { feature: 'library', label: 'Calendar' }],
+  ['/dubbing', { feature: DUBBING_FEATURE, label: 'Dubbing' }],
 ];
 
 const HOME: PageFeature = { feature: 'discovery', label: 'Home' };

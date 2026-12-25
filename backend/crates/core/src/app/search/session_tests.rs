@@ -27,6 +27,7 @@ fn candidate(source: &str, id: &str, name: &str) -> ReleaseCandidate {
         info_hash: None,
         seeders: Some(10),
         cache: CacheState::Unknown,
+        files: Vec::new(),
     }
 }
 

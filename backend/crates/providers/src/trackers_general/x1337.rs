@@ -262,6 +262,7 @@ fn candidate_from_row(row: X1337SearchRow, magnet: String, info_hash: InfoHash) 
         seeders: row.seeders,
         origin_label: Some(DISPLAY_NAME.to_owned()),
         cache_hint: None,
+        files: Vec::new(),
     }
 }
 

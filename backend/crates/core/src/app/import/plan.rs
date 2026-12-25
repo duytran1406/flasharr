@@ -23,7 +23,7 @@ use crate::{
         acquisition::Acquisition,
         media::{MediaKind, MediaRef, Target},
         plan::{Executor, Transport},
-        CoreError,
+        CoreError, Locator,
     },
     ports::LinkKind,
 };
@@ -200,6 +200,13 @@ impl Builder<'_> {
     fn classify_files(&mut self) -> Vec<Candidate> {
         let mut candidates = Vec::new();
         for (index, file) in self.acquisition.files.iter().enumerate() {
+            if file
+                .tracking
+                .as_ref()
+                .is_some_and(|tracking| !tracking.selected)
+            {
+                continue;
+            }
             let name = file.name.clone();
             let relative = match safe_relative(&name) {
                 Ok(relative) => relative,
@@ -208,6 +215,28 @@ impl Builder<'_> {
                     continue;
                 }
             };
+            // Playback endpoints can return a successful MP4 error screen instead of the release.
+            if matches!(&self.acquisition.locator, Locator::HostedFile { url }
+                if url.expose().split(['?', '#']).next().is_some_and(|path|
+                    path.contains("/playback/") || path.contains("/resolve/")))
+                && matches!(
+                    name.to_ascii_lowercase().as_str(),
+                    "slate.mp4"
+                        | "placeholder.mp4"
+                        | "error.mp4"
+                        | "uncached.mp4"
+                        | "downloading.mp4"
+                )
+            {
+                self.plan.rejected.push(Rejected {
+                    index,
+                    name,
+                    error: CoreError::permanent(
+                        "The provider returned a placeholder video. Choose another cached release.",
+                    ),
+                });
+                continue;
+            }
             match classify(&name) {
                 FileKind::NotVideo => self.skip(index, name, SkipReason::NotVideo),
                 FileKind::Extra => self.skip(index, name, SkipReason::Extra),

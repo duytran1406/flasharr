@@ -14,7 +14,7 @@
    * (`OutsideListsPanel.svelte`).
    * Renders each connected TMDB / Trakt / MDBList watchlist as a clickable tile with
    * provider badge, target folder/profile pills, and sync timestamp, followed by a
-   * `+` Add Import List tile. Clicking a tile opens a `<Modal>` with `Delete` on the left,
+   * `+` Add import list tile. Clicking a tile opens a `<Modal>` with `Delete` on the left,
    * and `Sync Now`, `Cancel`, `Save` on the right.
    */
   import { onMount } from 'svelte';
@@ -60,7 +60,7 @@
       placeholder: 'TMDB List ID (e.g. 8291401) or https://www.themoviedb.org/list/8291401',
       exampleValue: '8291401',
       helper:
-        'Paste any public TMDB list ID or URL. Uses your TMDB Metadata key configured in Settings.',
+        'Paste any public TMDB list ID or URL. Uses your TMDB metadata key configured in Settings.',
     },
     trakt: {
       title: 'Trakt Watchlist / Custom List',
@@ -338,7 +338,7 @@
           <span class="mini-pill">{folderLabelFor(item.root_folder_id)}</span>
           <span class="mini-pill">{intervalLabelFor(item.sync_interval_hours)}</span>
           {#if item.has_api_key}
-            <span class="mini-pill key">KEY SET</span>
+            <span class="mini-pill key">Key set</span>
           {/if}
         </div>
       </button>
@@ -380,7 +380,7 @@
     onclick={openAddModal}
   >
     <span class="add-plus"><Plus size={24} aria-hidden="true" /></span>
-    <strong>Add Import List</strong>
+    <strong>Add import list</strong>
     <span class="add-hint">TMDB · Trakt · MDBList Auto-Sync</span>
   </button>
 </div>
@@ -390,14 +390,14 @@
   onClose={closeModal}
   maxWidth="680px"
   accent="var(--cui-primary)"
-  ariaLabel={editingId === null ? 'Add Import List' : `Edit Import List - ${name}`}
+  ariaLabel={editingId === null ? 'Add import list' : `Edit Import List - ${name}`}
 >
   {#snippet header()}
     <div class="modal-head-wrap">
       <div>
         <div class="modal-title-line">
           <span class="modal-icon"><ListPlus size={18} aria-hidden="true" /></span>
-          <h3>{editingId === null ? 'Add Import List' : `Edit Import List - ${name}`}</h3>
+          <h3>{editingId === null ? 'Add import list' : `Edit Import List - ${name}`}</h3>
           <Badge
             variant="primary"
             size="xs"
@@ -448,7 +448,7 @@
 
     <div class="form-grid">
       <label class="field-col">
-        <span class="field-caption">NAME</span>
+        <span class="field-caption">Name</span>
         <input
           type="text"
           placeholder="e.g. Trakt Sci-Fi Picks"
@@ -459,7 +459,7 @@
       </label>
 
       <label class="field-col">
-        <span class="field-caption">LIST URL OR ID</span>
+        <span class="field-caption">List URL or ID</span>
         <input
           type="text"
           placeholder={activeGuide.placeholder}
@@ -501,7 +501,7 @@
 
     <div class="routing-grid">
       <label class="field-col">
-        <span class="field-caption">ROOT FOLDER</span>
+        <span class="field-caption">Root folder</span>
         <select aria-label="Target library folder" bind:value={rootFolderId}>
           {#if rootFolders.length === 0}
             <option value={0}>Default Library Folder</option>
@@ -514,7 +514,7 @@
       </label>
 
       <label class="field-col">
-        <span class="field-caption">QUALITY PROFILE</span>
+        <span class="field-caption">Quality profile</span>
         <select aria-label="Target quality profile" bind:value={qualityProfileId}>
           {#if profiles.length === 0}
             <option value={0}>Default Quality Profile</option>
@@ -527,7 +527,7 @@
       </label>
 
       <label class="field-col">
-        <span class="field-caption">REFRESH INTERVAL</span>
+        <span class="field-caption">Refresh interval</span>
         <select aria-label="Watchlist sync schedule" bind:value={syncIntervalHours}>
           {#each SYNC_INTERVAL_OPTIONS as opt (opt.hours)}
             <option value={opt.hours}>{opt.label}</option>
@@ -631,7 +631,7 @@
 <style>
   .arr-tile-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 265px), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 248px), 1fr));
     gap: var(--cui-space-sm);
   }
 
@@ -640,8 +640,8 @@
     flex-direction: column;
     justify-content: space-between;
     min-height: 142px;
-    background: var(--cui-glass);
-    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-surface-1);
+    border: 1px solid var(--cui-line);
     border-radius: var(--cui-radius-md);
     overflow: hidden;
     transition:
@@ -650,8 +650,8 @@
   }
 
   .arr-tile:hover {
-    border-color: color-mix(in srgb, var(--cui-primary) 50%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-primary) 4%, var(--cui-glass));
+    border-color: color-mix(in srgb, var(--cui-primary) 50%, var(--cui-line));
+    background: color-mix(in srgb, var(--cui-primary) 4%, var(--cui-surface-1));
   }
 
   .arr-tile.is-paused {
@@ -676,7 +676,6 @@
   .tile-hit:focus-visible {
     outline: 2px solid var(--cui-primary);
     outline-offset: -2px;
-    box-shadow: none;
   }
 
   .tile-top {
@@ -696,7 +695,7 @@
 
   .tile-name {
     font-family: var(--cui-font-heading);
-    font-size: 0.92rem;
+    font-size: var(--cui-text-sm);
     color: var(--cui-text-primary);
     min-width: 0;
     overflow: hidden;
@@ -706,7 +705,7 @@
 
   .tile-ref {
     font-family: var(--cui-font-mono);
-    font-size: 0.68rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -727,15 +726,15 @@
     padding: 1px 6px;
     border-radius: var(--cui-radius-sm);
     background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
     font-family: var(--cui-font-mono);
-    font-size: 0.62rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
   }
 
   .mini-pill.key {
     color: var(--cui-secondary);
-    border-color: color-mix(in srgb, var(--cui-secondary) 28%, var(--cui-glass-border));
+    border-color: color-mix(in srgb, var(--cui-secondary) 28%, var(--cui-line));
   }
 
   .tile-subbar {
@@ -744,13 +743,13 @@
     justify-content: space-between;
     gap: var(--cui-space-xs);
     padding: 0.36rem 0.85rem;
-    border-top: 1px solid var(--cui-glass-border);
+    border-top: 1px solid var(--cui-line);
     background: color-mix(in srgb, var(--cui-surface-1) 68%, transparent);
   }
 
   .sync-status {
     font-family: var(--cui-font-mono);
-    font-size: 0.64rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
     min-width: 0;
     overflow: hidden;
@@ -769,11 +768,11 @@
     gap: 3px;
     padding: 2px 8px;
     border-radius: var(--cui-radius-sm);
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
     background: var(--cui-surface-2);
     color: var(--cui-primary);
     font-family: var(--cui-font-mono);
-    font-size: 0.64rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     cursor: pointer;
     flex-shrink: 0;
@@ -792,7 +791,7 @@
     min-height: 142px;
     padding: var(--cui-space-md);
     border-radius: var(--cui-radius-md);
-    border: 1px dashed color-mix(in srgb, var(--cui-primary) 34%, var(--cui-glass-border));
+    border: 1px dashed color-mix(in srgb, var(--cui-primary) 34%, var(--cui-line));
     background: color-mix(in srgb, var(--cui-surface-2) 55%, transparent);
     color: var(--cui-text-secondary);
     cursor: pointer;
@@ -809,7 +808,7 @@
   }
 
   .add-plus {
-    font-size: 1.7rem;
+    font-size: var(--cui-text-2xl);
     color: var(--cui-primary);
   }
 
@@ -821,7 +820,7 @@
 
   .add-hint {
     font-family: var(--cui-font-mono);
-    font-size: 0.65rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
   }
 
@@ -843,7 +842,7 @@
 
   .modal-icon {
     color: var(--cui-primary);
-    font-size: 1.25rem;
+    font-size: var(--cui-text-xl);
   }
 
   .modal-title-line h3 {
@@ -878,8 +877,8 @@
     align-items: flex-start;
     gap: 2px;
     padding: 0.55rem 0.75rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control);
+    border: 1px solid var(--cui-line);
     background: var(--cui-surface-2);
     color: var(--cui-text-secondary);
     text-align: start;
@@ -893,12 +892,12 @@
   }
 
   .provider-card-btn span {
-    font-size: 0.68rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
   }
 
   .provider-card-btn.active {
-    border-color: var(--cui-glass-border-active);
+    border-color: var(--cui-input-focus);
     background: color-mix(in srgb, var(--cui-primary) 12%, var(--cui-surface-2));
   }
 
@@ -931,9 +930,8 @@
 
   .field-caption {
     font-family: var(--cui-font-mono);
-    font-size: 0.64rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
-    letter-spacing: 0.08em;
     color: var(--cui-text-tertiary);
   }
 
@@ -941,8 +939,8 @@
   .field-col select {
     min-height: 40px;
     padding: 0 0.75rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control);
+    border: 1px solid var(--cui-input-border);
     background: var(--cui-input-bg);
     color: var(--cui-text-primary);
     font-size: var(--cui-text-xs);
@@ -963,18 +961,18 @@
     padding: 6px 10px;
     border-radius: var(--cui-radius-sm);
     background: color-mix(in srgb, var(--cui-primary) 7%, var(--cui-surface-2));
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 24%, var(--cui-glass-border));
-    font-size: 0.72rem;
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 24%, var(--cui-line));
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
   }
 
   .example-btn {
     padding: 3px 8px;
     border-radius: var(--cui-radius-sm);
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
     background: var(--cui-input-bg);
     color: var(--cui-primary);
-    font-size: 0.68rem;
+    font-size: var(--cui-text-xs);
     cursor: pointer;
   }
 
@@ -1019,13 +1017,13 @@
 
   .modal-notice.is-error {
     background: color-mix(in srgb, var(--cui-danger) 10%, var(--cui-surface-2));
-    border: 1px solid color-mix(in srgb, var(--cui-danger) 42%, var(--cui-glass-border));
+    border: 1px solid color-mix(in srgb, var(--cui-danger) 42%, var(--cui-line));
     color: var(--cui-danger);
   }
 
   .modal-notice.is-ok {
     background: color-mix(in srgb, var(--cui-secondary) 10%, var(--cui-surface-2));
-    border: 1px solid color-mix(in srgb, var(--cui-secondary) 36%, var(--cui-glass-border));
+    border: 1px solid color-mix(in srgb, var(--cui-secondary) 36%, var(--cui-line));
     color: var(--cui-secondary);
   }
 

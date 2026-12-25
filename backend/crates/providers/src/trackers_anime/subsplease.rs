@@ -137,6 +137,7 @@ impl SubsPleaseSearchHit {
             seeders: None,
             origin_label: Some(self.origin_label),
             cache_hint: None,
+            files: Vec::new(),
         }
     }
 }

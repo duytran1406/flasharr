@@ -280,6 +280,7 @@ pub fn items_to_candidates(items: Vec<RssFeedItem>, default_origin: &str) -> Vec
             seeders: item.seeders,
             origin_label,
             cache_hint: None,
+            files: Vec::new(),
         });
     }
     out

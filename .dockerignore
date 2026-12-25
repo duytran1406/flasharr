@@ -18,6 +18,7 @@ backend-legacy/
 
 # Backend build artifacts
 backend/target/
+backend/crates/server/bindings/
 backend/flasharr.db
 backend/config.toml
 backend/backend.pid
@@ -26,6 +27,9 @@ backend/backend.pid
 frontend/node_modules/
 frontend/build/
 frontend/.svelte-kit/
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
 core-ui/node_modules/
 
 # Static files (will be built in Docker)

@@ -1,7 +1,7 @@
-//! Passes the build stamp into the binary.
+//! Embed fallback metadata for native builds.
 //!
 //! `VCS_REF` (git commit) and `BUILD_DATE` come from the environment of the build,
-//! normally as Docker build arguments. Both default to `unknown`.
+//! not the Docker image stamp. Both default to `unknown`.
 
 use std::env;
 

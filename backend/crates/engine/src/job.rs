@@ -3,7 +3,7 @@
 use std::{
     path::{Component, Path, PathBuf},
     sync::{
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Mutex,
     },
 };
@@ -27,6 +27,8 @@ pub struct FileTarget {
     pub path: PathBuf,
     /// Bytes on disk for this file, including what an earlier run left.
     pub done: AtomicU64,
+    /// True only after transfer completion and finalization, never from file length.
+    pub ready: AtomicBool,
     /// The size, from the provider or the server; 0 while unknown.
     pub size: AtomicU64,
     /// The transfer-mode probe result, taken once per attempt run.
@@ -40,6 +42,7 @@ impl FileTarget {
             link: Mutex::new(link),
             path,
             done: AtomicU64::new(0),
+            ready: AtomicBool::new(false),
             probed: Mutex::new(None),
         }
     }

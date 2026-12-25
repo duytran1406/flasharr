@@ -167,13 +167,37 @@ impl StremioSource {
             .or(stream.behavior_hints.parsed_size);
         let seeders = stream.behavior_hints.seeders;
         let origin_label = Some(self.addon_name.clone());
+        let parsed_hash = InfoHash::parse(&stream.info_hash).ok();
 
         if let Some(ref debrid) = stream.debrid {
             if debrid.instant_cached {
+                let cache_hint = ProviderId::new(&debrid.provider)
+                    .ok()
+                    .map(|provider| CacheState::Cached { provider });
+                let parsed = flasharr_core::domain::release::smart_parse(&name);
+                let looks_like_pack = parsed.season.is_some() && parsed.episode.is_none();
+                if looks_like_pack {
+                    if let Some(info_hash) = parsed_hash {
+                        let magnet = format!("magnet:?xt=urn:btih:{info_hash}");
+                        return Some(RawCandidate {
+                            name,
+                            file_name,
+                            size_bytes,
+                            locator: Locator::Torrent {
+                                info_hash: Some(info_hash.clone()),
+                                source: TorrentSource::Magnet {
+                                    uri: SensitiveUrl::new(magnet),
+                                },
+                            },
+                            info_hash: Some(info_hash),
+                            seeders,
+                            origin_label,
+                            cache_hint,
+                            files: Vec::new(),
+                        });
+                    }
+                }
                 if let Some(url) = stream.playback_url {
-                    let cache_hint = ProviderId::new(&debrid.provider)
-                        .ok()
-                        .map(|provider| CacheState::Cached { provider });
                     return Some(RawCandidate {
                         name,
                         file_name,
@@ -183,12 +207,32 @@ impl StremioSource {
                         seeders,
                         origin_label,
                         cache_hint,
+                        files: Vec::new(),
+                    });
+                }
+                if let Some(info_hash) = parsed_hash {
+                    let magnet = format!("magnet:?xt=urn:btih:{info_hash}");
+                    return Some(RawCandidate {
+                        name,
+                        file_name,
+                        size_bytes,
+                        locator: Locator::Torrent {
+                            info_hash: Some(info_hash.clone()),
+                            source: TorrentSource::Magnet {
+                                uri: SensitiveUrl::new(magnet),
+                            },
+                        },
+                        info_hash: Some(info_hash),
+                        seeders,
+                        origin_label,
+                        cache_hint,
+                        files: Vec::new(),
                     });
                 }
             } else {
                 // Never emit an uncached Debrid playback URL (addons serve placeholder clips);
                 // fall back to torrent hash when known so Flasharr checks cache or downloads safely.
-                let info_hash = InfoHash::parse(&stream.info_hash).ok()?;
+                let info_hash = parsed_hash?;
                 let magnet = format!("magnet:?xt=urn:btih:{info_hash}");
                 return Some(RawCandidate {
                     name,
@@ -204,11 +248,12 @@ impl StremioSource {
                     seeders,
                     origin_label,
                     cache_hint: None,
+                    files: Vec::new(),
                 });
             }
         }
 
-        if let Ok(info_hash) = InfoHash::parse(&stream.info_hash) {
+        if let Some(info_hash) = parsed_hash {
             let magnet = format!("magnet:?xt=urn:btih:{info_hash}");
             return Some(RawCandidate {
                 name,
@@ -224,6 +269,7 @@ impl StremioSource {
                 seeders,
                 origin_label,
                 cache_hint: None,
+                files: Vec::new(),
             });
         }
 
@@ -236,6 +282,7 @@ impl StremioSource {
             seeders,
             origin_label,
             cache_hint: None,
+            files: Vec::new(),
         })
     }
 

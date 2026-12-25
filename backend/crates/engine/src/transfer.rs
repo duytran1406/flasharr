@@ -116,7 +116,10 @@ pub async fn attempt(ctx: &Transfer<'_>, file: &Arc<FileTarget>) -> Result<(), F
     }
     let response = tokio::select! {
         () = ctx.cancel.cancelled() => return Err(Failure::Cancelled),
-        sent = request.send() => sent.map_err(|error| classify(&error))?,
+        sent = tokio::time::timeout(ctx.idle_timeout, request.send()) => match sent {
+            Err(_) => return Err(Failure::Timeout),
+            Ok(sent) => sent.map_err(|error| classify(&error))?,
+        },
     };
     let (start, server_total) = accept_response(&response, existing, &part).await?;
     if let Some(total) = server_total {

@@ -8,10 +8,12 @@ use flasharr_core::domain::{
     event::{DomainEvent, Progress},
     ids::CandidateId,
     release::{CacheState, Coverage},
-    search::{ReleaseVerdict, SearchRow, TraitScore},
+    search::{PackFileInfo, ReleaseVerdict, SearchRow, TraitScore},
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
+
+use super::acquisitions::FileDto;
 
 /// Where an acquisition stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -165,6 +167,37 @@ impl From<&ReleaseVerdict> for ReleaseVerdictDto {
     }
 }
 
+/// One verified media file inside a multi-file pack/batch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct PackFileDto {
+    pub name: String,
+    pub path: String,
+    #[ts(type = "number")]
+    pub size_bytes: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub file_id: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub season: Option<u32>,
+    #[serde(default)]
+    pub episodes: Vec<u32>,
+}
+
+impl From<&PackFileInfo> for PackFileDto {
+    fn from(file: &PackFileInfo) -> Self {
+        Self {
+            name: file.name.clone(),
+            path: file.path.clone(),
+            size_bytes: file.size_bytes,
+            file_id: file.file_id,
+            season: file.season,
+            episodes: file.episodes.clone(),
+        }
+    }
+}
+
 /// One release in the result list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -184,6 +217,9 @@ pub struct SearchRowDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub verdict: Option<ReleaseVerdictDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub files: Option<Vec<PackFileDto>>,
 }
 
 impl From<&SearchRow> for SearchRowDto {
@@ -199,6 +235,7 @@ impl From<&SearchRow> for SearchRowDto {
             candidates: row.candidates.iter().map(ToString::to_string).collect(),
             sources: row.sources.clone(),
             verdict: row.verdict.as_ref().map(ReleaseVerdictDto::from),
+            files: (!row.files.is_empty()).then(|| row.files.iter().map(PackFileDto::from).collect()),
         }
     }
 }
@@ -241,6 +278,8 @@ pub enum EventDto {
         step_index: usize,
         step_total: usize,
         fallback_reason: Option<String>,
+        #[serde(default)]
+        files: Vec<FileDto>,
     },
     AcquisitionRemoved {
         id: String,
@@ -284,6 +323,18 @@ pub enum EventDto {
         #[ts(type = "number")]
         total: usize,
     },
+    DubbingEvent {
+        event_type: String,
+        batch_id: Option<String>,
+        job_id: Option<String>,
+        status: Option<String>,
+        #[ts(type = "number | null")]
+        progress_bps: Option<u16>,
+        label: Option<String>,
+        message: Option<String>,
+        error: Option<String>,
+        payload_json: String,
+    },
 }
 
 impl From<&DomainEvent> for EventDto {
@@ -307,10 +358,12 @@ fn acquisition_or_settings_event(event: &DomainEvent) -> EventDto {
             step_index,
             step_total,
             fallback_reason,
+            files,
         } => EventDto::AcquisitionChanged {
             id: id.to_string(),
             state: (*state).into(),
             progress: progress.map(Into::into),
+            files: files.iter().map(FileDto::from).collect(),
             step_index: *step_index,
             step_total: *step_total,
             fallback_reason: fallback_reason
@@ -390,6 +443,27 @@ fn search_event(event: &DomainEvent) -> EventDto {
             search: search.to_string(),
             total: *total,
         },
+        DomainEvent::DubbingEvent {
+            event_type,
+            batch_id,
+            job_id,
+            status,
+            progress_bps,
+            label,
+            message,
+            error,
+            payload_json,
+        } => EventDto::DubbingEvent {
+            event_type: event_type.clone(),
+            batch_id: batch_id.clone(),
+            job_id: job_id.clone(),
+            status: status.clone(),
+            progress_bps: *progress_bps,
+            label: label.clone(),
+            message: message.clone(),
+            error: error.clone(),
+            payload_json: payload_json.clone(),
+        },
         _ => acquisition_or_settings_event(event),
     }
 }
@@ -415,6 +489,7 @@ mod tests {
                 progress: Some(progress),
                 step_index: 0,
                 step_total: 1,
+                files: Vec::new(),
                 fallback_reason: None,
             })
             .collect();
@@ -424,7 +499,22 @@ mod tests {
             progress: None,
             step_index: 0,
             step_total: 1,
+            files: Vec::new(),
             fallback_reason: None,
+        });
+        events.push(DomainEvent::AcquisitionChanged {
+            id: id.clone(),
+            state: AcquisitionState::Downloading,
+            progress: None,
+            step_index: 0,
+            step_total: 1,
+            fallback_reason: None,
+            files: vec![flasharr_core::domain::acquisition::AcquisitionFile {
+                name: "legacy.mkv".into(),
+                size_bytes: None,
+                placed_path: None,
+                tracking: None,
+            }],
         });
         events.push(DomainEvent::AcquisitionRemoved { id });
         events.push(DomainEvent::SettingsChanged {
@@ -435,7 +525,80 @@ mod tests {
             healthy: false,
             message: "down".into(),
         });
+        events.push(DomainEvent::SearchCandidates {
+            search: flasharr_core::domain::ids::SearchId::new("s-pack").unwrap(),
+            source: flasharr_core::domain::ids::SourceId::new("torbox-1").unwrap(),
+            rows: vec![SearchRow {
+                id: CandidateId::new("c-pack").unwrap(),
+                name: "Spidey S01".into(),
+                coverage: Coverage::SeasonPack { season: 1 },
+                quality: 1080,
+                size_bytes: Some(2_000),
+                seeders: None,
+                cache: CacheState::Cached {
+                    provider: flasharr_core::domain::ids::ProviderId::new("torbox-1").unwrap(),
+                },
+                candidates: vec![CandidateId::new("c-pack").unwrap()],
+                sources: vec!["torbox-1".into()],
+                verdict: None,
+                files: vec![PackFileInfo {
+                    name: "S01E01.mkv".into(),
+                    path: "Spidey S01/S01E01.mkv".into(),
+                    size_bytes: 1_000,
+                    file_id: Some(0),
+                    season: Some(1),
+                    episodes: vec![1],
+                }],
+            }],
+            placements: Vec::new(),
+        });
+        events.push(DomainEvent::DubbingEvent {
+            event_type: "job.mixing".into(),
+            batch_id: Some("b1".into()),
+            job_id: Some("j1".into()),
+            status: Some("mixing".into()),
+            progress_bps: Some(9100),
+            label: Some("S03E01".into()),
+            message: Some("Mixing".into()),
+            error: None,
+            payload_json: r#"{"type":"job.mixing"}"#.into(),
+        });
         events
+    }
+
+    #[test]
+    fn file_checkpoints_survive_event_conversion() {
+        use flasharr_core::domain::acquisition::{
+            AcquisitionFile, AcquisitionFileState, AcquisitionFileTracking,
+        };
+        let event = DomainEvent::AcquisitionChanged {
+            id: AcquisitionId::new("pack").unwrap(),
+            state: AcquisitionState::Downloading,
+            progress: None,
+            step_index: 0,
+            step_total: 1,
+            fallback_reason: None,
+            files: vec![AcquisitionFile {
+                name: "Season 01/S01E01.mkv".into(),
+                size_bytes: Some(100),
+                placed_path: Some("/library/S01E01.mkv".into()),
+                tracking: Some(AcquisitionFileTracking {
+                    index: Some(0),
+                    done_bytes: 100,
+                    selected: true,
+                    ready: true,
+                    state: AcquisitionFileState::Imported,
+                    error: None,
+                    ticket: Some("episode-one".into()),
+                    import_started_at: Some(1),
+                }),
+            }],
+        };
+        let wire = serde_json::to_value(EventDto::from(&event)).unwrap();
+        assert_eq!(wire["state"], "downloading");
+        assert_eq!(wire["files"][0]["tracking"]["state"], "imported");
+        assert_eq!(wire["files"][0]["tracking"]["done_bytes"], 100);
+        assert_eq!(wire["files"][0]["name"], "Season 01/S01E01.mkv");
     }
 
     #[test]

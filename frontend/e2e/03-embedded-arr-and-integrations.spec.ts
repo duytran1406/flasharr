@@ -44,7 +44,7 @@ test.describe('03 · Embedded *arr Engine, Pure-Rust MediaProbe, Bazarr-Lite & I
     // Register Movies root folder under Movies · Radarr-Lite scope
     await page.getByRole('button', { name: /Add Movie root folder/i }).click();
     await page.locator('#new-root-folder-input').fill(flasharrServer.dirs.movies);
-    await page.getByRole('button', { name: 'ADD ROOT FOLDER', exact: true }).click();
+    await page.getByRole('button', { name: 'Add root folder', exact: true }).click();
     await expect(page.locator('.root-list')).toContainText(flasharrServer.dirs.movies);
 
     // Switch to TV Series · Sonarr-Lite scope and register TV root folder
@@ -55,7 +55,7 @@ test.describe('03 · Embedded *arr Engine, Pure-Rust MediaProbe, Bazarr-Lite & I
     );
     await page.getByRole('button', { name: /Add TV Series root folder/i }).click();
     await page.locator('#new-root-folder-input').fill(flasharrServer.dirs.tv);
-    await page.getByRole('button', { name: 'ADD ROOT FOLDER', exact: true }).click();
+    await page.getByRole('button', { name: 'Add root folder', exact: true }).click();
     await expect(page.locator('.root-list')).toContainText(flasharrServer.dirs.tv);
 
     // Also persist movies_root & series_root into /api/settings/library so Settings -> Logs
@@ -77,7 +77,7 @@ test.describe('03 · Embedded *arr Engine, Pure-Rust MediaProbe, Bazarr-Lite & I
     );
 
     // Click "Scan Existing Disk Folders" across all configured roots
-    await page.getByRole('button', { name: 'Disk Scanner', exact: true }).click();
+    await page.getByRole('button', { name: 'Disk scanner', exact: true }).click();
     await page.locator('#disk-scan-scope').selectOption('all');
     await page.getByRole('button', { name: /Scan Existing Disk Folders/i }).click();
 
@@ -94,11 +94,11 @@ test.describe('03 · Embedded *arr Engine, Pure-Rust MediaProbe, Bazarr-Lite & I
       return out;
     });
 
-    expect(statMap['MOVIES ADOPTED']).toBe('1');
-    expect(statMap['SERIES ADOPTED']).toBe('1');
-    expect(statMap['EPISODES LINKED']).toBe('2');
-    expect(statMap['FILES PROBED']).toBe('2');
-    expect(Number(statMap['.VI / .EN SUBS LINKED'])).toBeGreaterThanOrEqual(1);
+    expect(statMap['Movies adopted']).toBe('1');
+    expect(statMap['Series adopted']).toBe('1');
+    expect(statMap['Episodes linked']).toBe('2');
+    expect(statMap['Files probed']).toBe('2');
+    expect(Number(statMap['.vi / .en subs linked'])).toBeGreaterThanOrEqual(1);
 
     // ─────────────────────────────────────────────────────────────────────────
     // 2. Library, Probed Media Tracks & Bazarr-Lite Modal
@@ -124,7 +124,7 @@ test.describe('03 · Embedded *arr Engine, Pure-Rust MediaProbe, Bazarr-Lite & I
     await severanceCard.click();
     await expect(page).toHaveURL(/\/tv\/\d+/);
     await expect(page.locator('h1.detail-title')).toHaveText('Severance');
-    await expect(page.locator('.detail-sidebar').last()).toContainText('IN LIBRARY');
+    await expect(page.locator('.detail-sidebar').last()).toContainText('In library');
     await expect(page.locator('.episodes-list')).toContainText('Episode 1');
     await expect(page.locator('.episodes-list')).toContainText('Episode 2');
     const filesAndSubsLink = page
@@ -154,7 +154,7 @@ test.describe('03 · Embedded *arr Engine, Pure-Rust MediaProbe, Bazarr-Lite & I
     await inceptionCard.click();
     await expect(page).toHaveURL(/\/movie\/\d+/);
     await expect(page.locator('h1.detail-title')).toHaveText('Inception');
-    await expect(page.locator('.detail-sidebar')).toContainText('IN LIBRARY');
+    await expect(page.locator('.detail-sidebar')).toContainText('In library');
     await expect(page.locator('.detail-sidebar')).toContainText('Acquired');
 
     // Resolve catalog file_id & series library_id so we also verify pure-Rust MediaProbe
@@ -264,7 +264,7 @@ test.describe('03 · Embedded *arr Engine, Pure-Rust MediaProbe, Bazarr-Lite & I
     // ─────────────────────────────────────────────────────────────────────────
     await page.goto(`${flasharrServer.baseURL}/arr/tasks`);
     await waitForAppShellReady(page);
-    await expect(page.locator('.ops-deck')).toContainText('5 Supervised Jobs');
+    await expect(page.locator('.ops-deck')).toContainText('5 supervised jobs');
 
     const rescanRow = page.locator('tbody tr', {
       hasText: 'Library Disk Rescan',
@@ -329,10 +329,10 @@ test.describe('03 · Embedded *arr Engine, Pure-Rust MediaProbe, Bazarr-Lite & I
     await waitForAppShellReady(page);
     const generalPanel = page.locator('#settings-tabpanel-general');
     await expect(generalPanel).toBeVisible();
-    await expect(generalPanel).toContainText('AUTHENTICATION & TRUSTED REVERSE-PROXY SSO');
-    await expect(generalPanel).toContainText('MODE: BUILTIN');
-    await expect(generalPanel).toContainText('LOCAL SESSION');
-    await expect(generalPanel).toContainText('SET · HASHED');
+    await expect(generalPanel).toContainText('Authentication & trusted proxy SSO');
+    await expect(generalPanel).toContainText('Mode: builtin');
+    await expect(generalPanel).toContainText('Local session');
+    await expect(generalPanel).toContainText('Set · hashed');
 
     // ─────────────────────────────────────────────────────────────────────────
     // 7. Radarr / Sonarr Importer Form (`Settings -> Migration & Scan`)
@@ -407,10 +407,10 @@ test.describe('03 · Embedded *arr Engine, Pure-Rust MediaProbe, Bazarr-Lite & I
     const storageTiles = logsPanel.locator('.storage-strip .storage-tile');
     await expect(storageTiles).toHaveCount(3);
     await expect(logsPanel.locator('.storage-strip [role="progressbar"]')).toHaveCount(3);
-    await expect(logsPanel.locator('.storage-strip')).toContainText('MOUNTED');
+    await expect(logsPanel.locator('.storage-strip')).toContainText('Mounted');
 
     // Verify live log entries from the server ring buffer
-    await expect(logsPanel.locator('#server-logs-heading')).toHaveText('SERVER LOGS');
+    await expect(logsPanel.locator('#server-logs-heading')).toHaveText('Server logs');
     await expect
       .poll(async () => logsPanel.locator('.log-row').count(), {
         timeout: 10_000,
@@ -418,6 +418,89 @@ test.describe('03 · Embedded *arr Engine, Pure-Rust MediaProbe, Bazarr-Lite & I
       .toBeGreaterThan(0);
 
     diag.assertClean('03-embedded-arr-and-integrations');
+  });
+
+  test('turning monitoring off clears search on add in the dialog and the submitted movie', async ({
+    page,
+    context,
+    flasharrServer,
+  }) => {
+    await bootstrapAuthenticatedContext(flasharrServer, context);
+    const diag = attachStrictDiagnostics(page);
+    await page.route('**/api/discovery/movie/45781', (route) =>
+      route.fulfill({
+        json: {
+          item: { tmdb_id: 45781, title: 'Night Crossing', genre_ids: [] },
+          genres: [],
+          keywords: [],
+          release_dates: [],
+          budget: null,
+          revenue: null,
+        },
+      }),
+    );
+    await page.route('**/api/discovery/related/movie/45781', (route) =>
+      route.fulfill({ json: { items: [], page: 1, total_pages: 1 } }),
+    );
+    // Reject the first real submission without enqueuing any library command.
+    const submissions: unknown[] = [];
+    await page.route('**/api/library/movies', (route) => {
+      const request = route.request();
+      if (request.method() !== 'POST') return route.continue();
+      submissions.push(request.postDataJSON());
+      if (submissions.length === 1) {
+        return route.fulfill({
+          status: 422,
+          json: { error: { code: 'validation', message: 'Library folder is not writable' } },
+        });
+      }
+      return route.fulfill({ status: 201, json: { id: 'fixture' } });
+    });
+    await page.goto(`${flasharrServer.baseURL}/movie/45781`);
+    await waitForAppShellReady(page);
+    const trigger = page.getByRole('button', { name: /^Add to library$/i });
+    await trigger.press('Enter');
+    const dialog = page.getByRole('dialog', { name: /Add Night Crossing to library/i });
+    const monitor = dialog.getByRole('checkbox', { name: /Monitor this title/i });
+    const search = dialog.getByRole('checkbox', { name: /Search on add/i });
+    await expect(monitor).not.toBeChecked();
+    await expect(search).not.toBeChecked();
+    await expect(search).toBeDisabled();
+    await monitor.check();
+    await search.check();
+    await monitor.uncheck();
+    await expect(search).toBeDisabled();
+    await expect(search).not.toBeChecked();
+
+    const submit = dialog.getByRole('button', { name: /^Add movie to library$/i });
+    await expect(submit).toBeEnabled();
+    await submit.press('Enter');
+    const error = dialog.getByRole('alert');
+    await expect(error).toBeVisible();
+    await expect(error).toContainText('Library folder is not writable');
+    await expect(submit).toBeEnabled();
+    await expect
+      .poll(() => dialog.evaluate((el) => el.contains(document.activeElement)))
+      .toBe(true);
+    const optOut = { tmdb_id: 45781, monitored: false, search_on_add: false };
+    expect(submissions).toMatchObject([optOut]);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+
+    await page.keyboard.press('Enter');
+    await expect(submit).toBeEnabled();
+    await submit.press('Enter');
+    await expect(dialog).toHaveCount(0);
+    expect(submissions).toMatchObject([optOut, optOut]);
+    // Ignore only Chromium's resource message for the single intentional 422 above.
+    const expectedError = diag.consoleErrors.findIndex((line) =>
+      line.includes(
+        `[${flasharrServer.baseURL}/api/library/movies] -> Failed to load resource: the server responded with a status of 422`,
+      ),
+    );
+    if (expectedError !== -1) diag.consoleErrors.splice(expectedError, 1);
+    diag.assertClean('03-library-add-opt-in');
   });
 
   test('verifies library TV detail edge cases: TVDB multi-season vs 1-season TMDB, raw TMDB poster paths, TVDB-only series, and canonical redirect with zero 404s', async ({

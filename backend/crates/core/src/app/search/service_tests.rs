@@ -59,6 +59,7 @@ fn raw_candidate() -> RawCandidate {
         seeders: None,
         origin_label: None,
         cache_hint: None,
+        files: Vec::new(),
     }
 }
 
@@ -423,4 +424,143 @@ impl crate::ports::MetadataProvider for CountingMetadata {
     ) -> Result<ExternalIds, crate::domain::CoreError> {
         Ok(ids.clone())
     }
+}
+
+fn series_request(season: u32, episode: Option<u32>) -> SearchRequest {
+    let target = match episode {
+        Some(ep) => Target::Episode {
+            season,
+            episode: ep,
+        },
+        None => Target::Season { season },
+    };
+    SearchRequest {
+        media: MediaRef {
+            kind: MediaKind::Series,
+            ids: ExternalIds {
+                tmdb: Some(95396),
+                tvdb: Some(371980),
+                imdb: None,
+            },
+            title: "Severance".into(),
+            year: Some(2022),
+        },
+        target,
+        collection: None,
+    }
+}
+
+#[tokio::test]
+async fn start_or_resume_reuses_running_session() {
+    let source = Arc::new(FakeSearchSource::new(SourceId::new("a").unwrap()));
+    source.results.push(Ok(vec![raw_candidate()]));
+    let service = service_with(Arc::clone(&source));
+    let request = SearchRequest {
+        media: movie_intent().media,
+        target: Target::Movie,
+        collection: None,
+    };
+
+    let StartOutcome::Started {
+        session: first,
+        fanout,
+        evicted,
+    } = service.start_or_resume(request.clone(), false).await.unwrap()
+    else {
+        panic!("expected Started");
+    };
+    assert!(evicted.is_empty());
+
+    let StartOutcome::Resumed(resumed) = service.start_or_resume(request, false).await.unwrap()
+    else {
+        panic!("expected Resumed");
+    };
+    assert_eq!(resumed.id, first.id);
+    fanout.run().await;
+    assert_eq!(source.calls.count(), 1);
+}
+
+#[tokio::test]
+async fn start_or_resume_caches_per_target_and_respects_force_refresh() {
+    let source = Arc::new(FakeSearchSource::new(SourceId::new("a").unwrap()));
+    source.results.push(Ok(vec![raw_candidate()]));
+    let service = service_with(Arc::clone(&source));
+
+    let s1 = series_request(1, None);
+    let s1e1 = series_request(1, Some(1));
+
+    let StartOutcome::Started {
+        session: first,
+        fanout,
+        ..
+    } = service.start_or_resume(s1.clone(), false).await.unwrap()
+    else {
+        panic!("expected Started");
+    };
+    fanout.run().await;
+    assert!(first.is_finished());
+    assert!(first.finished_elapsed_secs().is_some());
+
+    let StartOutcome::Cached(cached) = service.start_or_resume(s1.clone(), false).await.unwrap()
+    else {
+        panic!("expected Cached");
+    };
+    assert_eq!(cached.id, first.id);
+    assert_eq!(source.calls.count(), 1);
+
+    // Different episode target must not collide with the season cache entry.
+    let StartOutcome::Started {
+        session: ep_session,
+        fanout: ep_fanout,
+        ..
+    } = service.start_or_resume(s1e1, false).await.unwrap()
+    else {
+        panic!("expected Started for episode target");
+    };
+    assert_ne!(ep_session.id, first.id);
+    ep_fanout.run().await;
+
+    // force_refresh evicts the old season session and starts a fresh one.
+    let StartOutcome::Started {
+        session: refreshed,
+        evicted,
+        ..
+    } = service.start_or_resume(s1, true).await.unwrap()
+    else {
+        panic!("expected Started on force_refresh");
+    };
+    assert_ne!(refreshed.id, first.id);
+    assert_eq!(evicted, vec![first.id.clone()]);
+    assert!(service.session(&first.id).is_none());
+}
+
+#[tokio::test]
+async fn start_or_resume_ignores_expired_cached_session() {
+    let source = Arc::new(FakeSearchSource::new(SourceId::new("a").unwrap()));
+    source.results.push(Ok(vec![raw_candidate()]));
+    let service = service_with(Arc::clone(&source)).with_retention(Duration::from_nanos(1));
+    let request = SearchRequest {
+        media: movie_intent().media,
+        target: Target::Movie,
+        collection: None,
+    };
+
+    let StartOutcome::Started {
+        session: first,
+        fanout,
+        ..
+    } = service.start_or_resume(request.clone(), false).await.unwrap()
+    else {
+        panic!("expected Started");
+    };
+    fanout.run().await;
+    std::thread::sleep(Duration::from_millis(2));
+
+    let StartOutcome::Started {
+        session: second, ..
+    } = service.start_or_resume(request, false).await.unwrap()
+    else {
+        panic!("expected fresh Started after TTL expiry");
+    };
+    assert_ne!(second.id, first.id);
 }

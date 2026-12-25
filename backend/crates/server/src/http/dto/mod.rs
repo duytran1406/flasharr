@@ -9,6 +9,7 @@ pub mod acquisitions;
 pub mod auth;
 pub mod catalog;
 pub mod discovery;
+pub mod dubbing;
 pub mod events;
 pub mod library;
 pub mod library_admin;

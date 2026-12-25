@@ -9,6 +9,8 @@
  */
 
 import { writable } from 'svelte/store';
+import { realtime } from '$lib/api/socket';
+import type { CardLibraryState } from '$lib/utils/mediaCardStatus';
 import { get } from '$lib/api/client';
 import { getBackdropUrl, getPosterUrl } from '$lib/services/tmdb';
 import type { LibraryListDto } from '$lib/api/generated/LibraryListDto';
@@ -73,6 +75,7 @@ export interface SonarrSeries {
   images?: MediaImage[];
   qualityProfileId?: number;
   statistics?: SonarrStatistics;
+  cardState?: CardLibraryState;
 }
 
 export interface RadarrCollection {
@@ -90,6 +93,7 @@ export interface RadarrMovie {
   status?: string;
   monitored?: boolean;
   hasFile?: boolean;
+  cardState?: CardLibraryState;
   sizeOnDisk?: number;
   genres?: string[];
   rating?: number;
@@ -186,9 +190,9 @@ function isoFromMillis(ms: bigint | null | undefined): string | undefined {
  * a name string, so `overview` and `qualityProfileId` stay undefined. Statistics
  * come from the v2 season/episode/total counts; `sizeOnDisk` is per series.
  */
-function mapToSeries(item: LibraryItemDto): SonarrSeries {
-  const episodeFileCount = item.episode_file_count ?? undefined;
-  const totalEpisodeCount = item.total_episode_count ?? undefined;
+export function mapToSeries(item: LibraryItemDto): SonarrSeries {
+  const episodeFileCount = item.coverage_file_count ?? item.episode_file_count ?? undefined;
+  const totalEpisodeCount = item.coverage_episode_count ?? item.total_episode_count ?? undefined;
   return {
     id: Number(item.library_id),
     title: item.title,
@@ -199,6 +203,17 @@ function mapToSeries(item: LibraryItemDto): SonarrSeries {
     overview: undefined,
     status: item.status ?? undefined,
     monitored: item.monitored,
+    cardState: {
+      tvdbId: item.tvdb_id,
+      monitored: item.monitored,
+      hasFile: item.has_file,
+      status: item.status,
+      episodeCount: item.total_episode_count,
+      episodeFileCount: item.episode_file_count,
+      coverageEpisodeCount: item.coverage_episode_count,
+      coverageFileCount: item.coverage_file_count,
+      releaseDate: item.library === 'radarr' ? isoFromMillis(item.air_date) : null,
+    },
     genres: item.genres,
     rating: item.rating ?? undefined,
     images: item.poster ? [{ coverType: 'poster', remoteUrl: item.poster }] : [],
@@ -221,7 +236,7 @@ function mapToSeries(item: LibraryItemDto): SonarrSeries {
  * v2 LibraryItemDto -> legacy RadarrMovie.
  * Approximations: `overview` and `qualityProfileId` are not exposed by v2.
  */
-function mapToMovie(item: LibraryItemDto): RadarrMovie {
+export function mapToMovie(item: LibraryItemDto): RadarrMovie {
   const movie: RadarrMovie = {
     id: Number(item.library_id),
     title: item.title,
@@ -231,6 +246,16 @@ function mapToMovie(item: LibraryItemDto): RadarrMovie {
     overview: undefined,
     status: item.status ?? undefined,
     monitored: item.monitored,
+    cardState: {
+      monitored: item.monitored,
+      hasFile: item.has_file,
+      status: item.status,
+      episodeCount: item.total_episode_count,
+      episodeFileCount: item.episode_file_count,
+      coverageEpisodeCount: item.coverage_episode_count,
+      coverageFileCount: item.coverage_file_count,
+      releaseDate: item.library === 'radarr' ? isoFromMillis(item.air_date) : null,
+    },
     hasFile: item.has_file,
     sizeOnDisk: item.size_on_disk ?? undefined,
     genres: item.genres,
@@ -243,6 +268,95 @@ function mapToMovie(item: LibraryItemDto): RadarrMovie {
     movie.collection = { title: item.collection.name, tmdbId: item.collection.tmdb_id };
   }
   return movie;
+}
+
+/** Shared read-through snapshot for related cards; null means not loaded. */
+export const cardLibrary = writable<{
+  movies: RadarrMovie[] | null;
+  series: SonarrSeries[] | null;
+}>({ movies: null, series: null });
+
+const listRequests = new Map<string, Promise<LibraryItemDto[]>>();
+let cardLibraryGeneration = 0;
+
+/** Call at the signed-out boundary; late responses cannot restore the old session's snapshot. */
+export function resetCardLibrary(): void {
+  cardLibraryGeneration++;
+  listRequests.clear();
+  cardLibrary.set({ movies: null, series: null });
+}
+
+/** Concurrent consumers share the request; no persistent cache hides edits. */
+export function fetchCardLibraryItems(kind: 'movies' | 'series'): Promise<LibraryItemDto[]> {
+  const existing = listRequests.get(kind);
+  if (existing) return existing;
+  const generation = cardLibraryGeneration;
+  const request = get<LibraryListDto>(`/api/library/${kind}`, withTimeout())
+    .then((data) => {
+      const items = Array.isArray(data.items) ? data.items : [];
+      if (generation !== cardLibraryGeneration) return items;
+      cardLibrary.update((current) =>
+        kind === 'movies'
+          ? { ...current, movies: items.map(mapToMovie) }
+          : { ...current, series: items.map(mapToSeries) },
+      );
+      return items;
+    })
+    .finally(() => {
+      if (listRequests.get(kind) === request) listRequests.delete(kind);
+    });
+  listRequests.set(kind, request);
+  return request;
+}
+
+/** Refresh tracking registration and completion, never transfer progress. */
+export function onLibraryRefresh(refresh: () => void): () => void {
+  const registered = new Set<string>();
+  let active = true;
+  let pending = false;
+  const generation = cardLibraryGeneration;
+  async function refreshAfterRequests(): Promise<void> {
+    if (pending) return;
+    pending = true;
+    await Promise.allSettled([...listRequests.values()]);
+    pending = false;
+    if (active && generation === cardLibraryGeneration) refresh();
+  }
+  const unsubscribe = realtime().subscribe('acquisition', {
+    onEvents: (items) => {
+      let changed = false;
+      for (const { event } of items) {
+        if (event.kind === 'acquisition_removed') {
+          registered.delete(event.id);
+          continue;
+        }
+        if (event.kind !== 'acquisition_changed') continue;
+        if (
+          (event.state === 'queued' || event.state === 'resolving') &&
+          event.id &&
+          !registered.has(event.id)
+        ) {
+          registered.add(event.id);
+          changed = true;
+        }
+        if (
+          event.state === 'completed' ||
+          event.state === 'failed' ||
+          event.state === 'cancelled'
+        ) {
+          registered.delete(event.id);
+          if (event.state === 'completed') changed = true;
+        }
+      }
+      if (changed) void refreshAfterRequests();
+    },
+    onResync: () => void refreshAfterRequests(),
+  });
+  return () => {
+    active = false;
+    registered.clear();
+    unsubscribe();
+  };
 }
 
 // ============================================================================
@@ -262,18 +376,18 @@ export async function fetchLibraryOverview(): Promise<LibraryOverview | null> {
   try {
     arrLoading.set(true);
     const [seriesList, moviesList] = await Promise.all([
-      get<LibraryListDto>('/api/library/series', withTimeout()),
-      get<LibraryListDto>('/api/library/movies', withTimeout()),
+      fetchCardLibraryItems('series').then((items) => ({ items })),
+      fetchCardLibraryItems('movies').then((items) => ({ items })),
     ]);
 
     const series_count = seriesList.items.length;
     const movie_count = moviesList.items.length;
     const total_episodes = seriesList.items.reduce(
-      (sum, item) => sum + (item.total_episode_count ?? 0),
+      (sum, item) => sum + (item.coverage_episode_count ?? item.total_episode_count ?? 0),
       0,
     );
     const episodes_with_files = seriesList.items.reduce(
-      (sum, item) => sum + (item.episode_file_count ?? 0),
+      (sum, item) => sum + (item.coverage_file_count ?? item.episode_file_count ?? 0),
       0,
     );
     const movies_with_files = moviesList.items.filter((item) => item.has_file).length;
@@ -294,7 +408,7 @@ export async function fetchLibraryOverview(): Promise<LibraryOverview | null> {
       movie_count,
       total_episodes,
       episodes_with_files,
-      episodes_missing: total_episodes - episodes_with_files,
+      episodes_missing: Math.max(0, total_episodes - episodes_with_files),
       movies_with_files,
       movies_missing,
       series_size_on_disk,
@@ -386,11 +500,13 @@ export async function fetchCalendar(
 
     // Expand airing series into real SxxExx episodes inside [startMs, endMs] when available
     const seriesDetails = await Promise.all(
-      seriesItems.slice(0, 12).map((item) =>
-        get<SeriesDetailDto>(`/api/library/series/${item.library_id}`, withTimeout()).catch(
-          () => null,
+      seriesItems
+        .slice(0, 12)
+        .map((item) =>
+          get<SeriesDetailDto>(`/api/library/series/${item.library_id}`, withTimeout()).catch(
+            () => null,
+          ),
         ),
-      ),
     );
 
     const seriesEntries: CalendarEntry[] = [];
@@ -534,8 +650,7 @@ export async function fetchMissing(
 
 export async function fetchAllSeries(): Promise<SonarrSeries[]> {
   try {
-    const data = await get<LibraryListDto>('/api/library/series', withTimeout());
-    return data.items.map(mapToSeries);
+    return (await fetchCardLibraryItems('series')).map(mapToSeries);
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     toasts.error(`Series Fetch Error: ${message}`);
@@ -545,8 +660,7 @@ export async function fetchAllSeries(): Promise<SonarrSeries[]> {
 
 export async function fetchAllMovies(): Promise<RadarrMovie[]> {
   try {
-    const data = await get<LibraryListDto>('/api/library/movies', withTimeout());
-    return data.items.map(mapToMovie);
+    return (await fetchCardLibraryItems('movies')).map(mapToMovie);
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     toasts.error(`Movies Fetch Error: ${message}`);

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from './client';
-import { fetchTrailer } from './p0';
+import { fetchSystemDoctor, fetchTrailer } from './p0';
 import { adaptSearchRowToRaw } from '$lib/components/smart-search/resultUtils';
 import type { SearchRowDto } from './generated/SearchRowDto';
 
@@ -33,6 +33,24 @@ describe('HolyArrs P0 frontend adapters & helpers', () => {
     expect(first?.youtube_key).toBe('Way9Dexny3w');
     expect(second?.youtube_key).toBe('Way9Dexny3w');
     expect(api.get).toHaveBeenCalledTimes(1);
+  });
+
+  it('requests cached report by default and live probes when live=true', async () => {
+    vi.mocked(api.get).mockResolvedValue({
+      overall_status: 'OK',
+      checked_at_ms: 1,
+      summary: { ok: 1, warn: 0, fail: 0 },
+      seeding: [],
+      checks: [],
+    });
+
+    await fetchSystemDoctor();
+    expect(api.get).toHaveBeenNthCalledWith(1, '/api/system/doctor', { query: undefined });
+
+    await fetchSystemDoctor({ live: true });
+    expect(api.get).toHaveBeenNthCalledWith(2, '/api/system/doctor', {
+      query: { live: 'true' },
+    });
   });
 
   it('adapts SearchRowDto explainable verdict scores, rung, and traits cleanly', () => {

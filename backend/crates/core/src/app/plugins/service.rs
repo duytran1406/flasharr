@@ -245,6 +245,13 @@ impl PluginService {
             .collect())
     }
 
+    /// Runs live health checks across all enabled plugin instances in parallel
+    /// (each bounded by `HEALTH_CHECK_TIMEOUT`) and returns the refreshed statuses.
+    pub async fn check_all_now(&self) -> Result<Vec<InstanceStatus>, CoreError> {
+        self.health.check_all().await;
+        self.statuses().await
+    }
+
     async fn record(&self, id: &str) -> Result<PluginInstanceRecord, CoreError> {
         self.repo
             .get(id)

@@ -1,16 +1,20 @@
 /** The sidebar entries, Library Ops subnav entries, and `data-view` resolver for the root layout. */
 
+import { createContext } from 'svelte';
 import type { NavItem } from './AppSidebar.svelte';
+
+/** Use the viewport's history only for in-app visits; direct links keep their href. */
+export const [getBackHandler, setBackHandler] = createContext<(event: MouseEvent) => void>();
 
 /** Primary application navigation rail entries. */
 export const NAV_ITEMS = [
   { href: '/', label: 'Dashboard', icon: 'dashboard', route: 'dashboard' },
   { href: '/discover', label: 'Discover', icon: 'movie_filter', route: 'discover' },
-  { href: '/search', label: 'Smart Search', icon: 'search', route: 'search' },
+  { href: '/calendar', label: 'Calendar', icon: 'calendar_month', route: 'calendar' },
   { href: '/library', label: 'Library', icon: 'video_library', route: 'library' },
   { href: '/arr/wanted', label: 'Library Ops', icon: 'tune', route: 'arr' },
-  { href: '/calendar', label: 'Calendar', icon: 'calendar_month', route: 'calendar' },
   { href: '/downloads', label: 'Downloads', icon: 'cloud_download', route: 'downloads' },
+  { href: '/dubbing', label: 'Dubbing', icon: 'dubbing', route: 'dubbing' },
   { href: '/settings', label: 'Settings', icon: 'settings_suggest', route: 'settings' },
 ] as const satisfies readonly NavItem[];
 

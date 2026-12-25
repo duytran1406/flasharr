@@ -113,6 +113,11 @@ pub struct DiskSpaceDto {
     pub free_space: i64,
     #[ts(type = "number")]
     pub total_space: i64,
+    /// Stable underlying filesystem/volume identifier (`dev:<st_dev>` on Unix)
+    /// so multiple roots on the same pool/RAID are not double-counted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub volume_id: Option<String>,
 }
 
 /// Body of `GET /api/arr/disk-space`.
@@ -120,6 +125,14 @@ pub struct DiskSpaceDto {
 #[ts(export)]
 pub struct DiskSpaceListDto {
     pub items: Vec<DiskSpaceDto>,
+    /// Deduplicated total capacity across distinct mounted volumes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub unique_total_space: Option<i64>,
+    /// Deduplicated free space across distinct mounted volumes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub unique_free_space: Option<i64>,
 }
 
 /// A health issue.

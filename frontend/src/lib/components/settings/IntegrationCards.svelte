@@ -56,6 +56,8 @@
     loadError?: string;
     testingInstanceIds?: Record<string, boolean>;
     togglingIds?: Record<string, boolean>;
+    sectionFilter?: 'all' | 'media' | 'alerts' | 'subtitles' | 'extra';
+    includeExtra?: boolean;
     onRefresh: () => void;
     onOpenAdd: (slug: string) => void;
     onOpenEdit: (instance: PluginInstanceDto) => void;
@@ -113,6 +115,13 @@
       zeroKey: true,
       actionLabel: 'Configure',
     },
+    {
+      slug: 'bazarr',
+      fallbackName: 'Bazarr',
+      icon: Server,
+      summary: 'Connect your Bazarr server to pull indexed sidecars and provider searches.',
+      actionLabel: 'Configure',
+    },
   ];
 
   // Indexers are managed through Prowlarr under Sources; keep legacy indexer/host slugs out of Integrations.
@@ -151,6 +160,8 @@
     loadError = '',
     testingInstanceIds = {},
     togglingIds = {},
+    sectionFilter = 'all',
+    includeExtra = false,
     onRefresh,
     onOpenAdd,
     onOpenEdit,
@@ -390,87 +401,92 @@
       {/each}
     </div>
   {:else}
-    <!-- INTEGRATIONS MODE: Media Servers, Subtitles & Embedded Arr Bar -->
-    <section class="bento-card embedded-arr-bar" aria-labelledby="embedded-arr-heading">
-      <div class="embedded-bar-left">
-        <span class="embedded-icon" aria-hidden="true">
-          <Cpu size={16} aria-hidden="true" />
-        </span>
-        <h2 id="embedded-arr-heading">Embedded Radarr-lite &amp; Sonarr-lite</h2>
-        <Badge variant="success" text="Native" size="xs" noDot={false} />
-        <span class="bar-divider" aria-hidden="true"></span>
-        <span class="bar-meta">
-          API Key:
-          <strong>{apiKeySet === false ? 'Not set' : 'Set · Hashed'}</strong>
-        </span>
-        {#if libraryOverview}
-          <span class="bar-divider" aria-hidden="true"></span>
-          <span class="bar-meta mono">
-            {libraryOverview.movies_with_files}/{libraryOverview.movie_count} movies ·
-            {libraryOverview.series_count} series ·
-            {formatLibrarySize(libraryOverview.total_size_on_disk)}
+    {#if sectionFilter === 'all' || sectionFilter === 'media'}
+      <!-- INTEGRATIONS MODE: Media Servers, Subtitles & Embedded Arr Bar -->
+      <section class="bento-card embedded-arr-bar" aria-labelledby="embedded-arr-heading">
+        <div class="embedded-bar-left">
+          <span class="embedded-icon" aria-hidden="true">
+            <Cpu size={16} aria-hidden="true" />
           </span>
-        {/if}
-      </div>
-
-      <div class="embedded-bar-actions">
-        <a
-          class="bar-key-link"
-          href={resolve('/settings?tab=general' as '/settings')}
-          onclick={(event) => jumpToSettingsTab(event, 'general')}
-        >
-          <KeyRound size={16} aria-hidden="true" />
-          <span>API Key</span>
-        </a>
-        <Button variant="primary" size="sm" href={resolve('/arr/settings')}
-          ><SlidersHorizontal size={16} aria-hidden="true" />
-          Profiles, TRaSH &amp; Watchlists
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          loading={refreshing}
-          disabled={loading}
-          onclick={onRefresh}
-          ><RefreshCw size={16} aria-hidden="true" />
-          Refresh
-        </Button>
-      </div>
-    </section>
-
-    <section class="category-section" aria-labelledby="section-media-servers">
-      <header class="section-header">
-        <div class="section-title-row">
-          <h3 id="section-media-servers">Media Server Auto-Refresh (Jellyfin &amp; Emby)</h3>
+          <h2 id="embedded-arr-heading">Embedded Radarr-lite &amp; Sonarr-lite</h2>
+          <Badge variant="success" text="Native" size="xs" noDot={false} />
+          <span class="bar-divider" aria-hidden="true"></span>
+          <span class="bar-meta">
+            API Key:
+            <strong>{apiKeySet === false ? 'Not set' : 'Set · Hashed'}</strong>
+          </span>
+          {#if libraryOverview}
+            <span class="bar-divider" aria-hidden="true"></span>
+            <span class="bar-meta mono">
+              {libraryOverview.movies_with_files}/{libraryOverview.movie_count} movies ·
+              {libraryOverview.series_count} series ·
+              {formatLibrarySize(libraryOverview.total_size_on_disk)}
+            </span>
+          {/if}
         </div>
-      </header>
 
-      <div class="cards-grid">
-        {#each MEDIA_SERVERS as meta (meta.slug)}
-          {@render pluginCard(meta)}
-        {/each}
-      </div>
-    </section>
-
-    <section class="category-section" aria-labelledby="section-subtitles">
-      <header class="section-header">
-        <div class="section-title-row">
-          <h3 id="section-subtitles">Automatic Subtitles · Embedded Bazarr-lite (VI &amp; EN)</h3>
+        <div class="embedded-bar-actions">
+          <a
+            class="bar-key-link"
+            href={resolve('/settings?tab=general' as '/settings')}
+            onclick={(event) => jumpToSettingsTab(event, 'general')}
+          >
+            <KeyRound size={16} aria-hidden="true" />
+            <span>API Key</span>
+          </a>
+          <Button variant="primary" size="sm" href={resolve('/arr/settings')}
+            ><SlidersHorizontal size={16} aria-hidden="true" />
+            Profiles, TRaSH &amp; Watchlists
+          </Button>
+          <Button
+            variant="primary"
+            accent="var(--cui-info)"
+            size="sm"
+            loading={refreshing}
+            disabled={loading}
+            onclick={onRefresh}
+            ><RefreshCw size={16} aria-hidden="true" />
+            Refresh
+          </Button>
         </div>
-      </header>
+      </section>
 
-      <div class="cards-grid">
-        {#each SUBTITLE_PROVIDERS as meta (meta.slug)}
-          {@render pluginCard(meta)}
-        {/each}
-      </div>
-    </section>
+      <section class="category-section" aria-labelledby="section-media-servers">
+        <header class="section-header">
+          <div class="section-title-row">
+            <h3 id="section-media-servers">Media server auto-refresh (Jellyfin &amp; Emby)</h3>
+          </div>
+        </header>
 
-    {#if extraPlugins.length > 0}
+        <div class="cards-grid">
+          {#each MEDIA_SERVERS as meta (meta.slug)}
+            {@render pluginCard(meta)}
+          {/each}
+        </div>
+      </section>
+    {/if}
+
+    {#if sectionFilter === 'all' || sectionFilter === 'subtitles'}
+      <section class="category-section" aria-labelledby="section-subtitles">
+        <header class="section-header">
+          <div class="section-title-row">
+            <h3 id="section-subtitles">Automatic subtitles · Embedded Bazarr-lite (VI &amp; EN)</h3>
+          </div>
+        </header>
+
+        <div class="cards-grid">
+          {#each SUBTITLE_PROVIDERS as meta (meta.slug)}
+            {@render pluginCard(meta)}
+          {/each}
+        </div>
+      </section>
+    {/if}
+
+    {#if (sectionFilter === 'all' || sectionFilter === 'extra' || (includeExtra && sectionFilter === 'subtitles')) && extraPlugins.length > 0}
       <section class="category-section" aria-labelledby="section-extra-plugins">
         <header class="section-header">
           <div class="section-title-row">
-            <h3 id="section-extra-plugins">Additional Registered Plugins</h3>
+            <h3 id="section-extra-plugins">Additional registered plugins</h3>
             <Badge variant="count" text={`${extraPlugins.length}`} size="xs" />
           </div>
         </header>
@@ -500,13 +516,9 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--cui-space-sm);
-    padding: 0.65rem 0.95rem;
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 30%, var(--cui-glass-border));
-    background: linear-gradient(
-      90deg,
-      color-mix(in srgb, var(--cui-primary) 7%, var(--cui-surface-2)) 0%,
-      var(--cui-glass) 75%
-    );
+    padding: 12px 16px;
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 30%, var(--cui-line));
+    background: var(--cui-surface-1);
   }
 
   .embedded-bar-left {
@@ -523,8 +535,8 @@
     justify-content: center;
     width: 28px;
     height: 28px;
-    border-radius: var(--cui-radius-sm, 6px);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 38%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-sm);
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 38%, var(--cui-line));
     background: color-mix(in srgb, var(--cui-primary) 12%, var(--cui-surface-1));
     color: var(--cui-primary);
     flex-shrink: 0;
@@ -533,7 +545,7 @@
   .embedded-bar-left h2 {
     margin: 0;
     font-family: var(--cui-font-heading);
-    font-size: 0.9rem;
+    font-size: var(--cui-text-sm);
     font-weight: 800;
     color: var(--cui-text-primary);
     letter-spacing: -0.01em;
@@ -542,23 +554,23 @@
   .bar-divider {
     width: 1px;
     height: 14px;
-    background: var(--cui-glass-border);
+    background: var(--cui-line);
   }
 
   .bar-meta {
-    font-size: 0.75rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
   }
 
   .bar-meta strong {
     color: var(--cui-text-primary);
     font-family: var(--cui-font-mono);
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
   }
 
   .bar-meta.mono {
     font-family: var(--cui-font-mono);
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     font-variant-numeric: tabular-nums;
   }
 
@@ -575,11 +587,11 @@
     gap: 0.35rem;
     height: 32px;
     padding: 0 0.7rem;
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 34%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-control, 8px);
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 34%, var(--cui-line));
+    border-radius: var(--cui-radius-control);
     background: var(--cui-surface-0);
     color: var(--cui-primary);
-    font: 700 0.72rem/1 var(--cui-font-mono);
+    font: 700 var(--cui-text-xs)/1 var(--cui-font-mono);
     text-decoration: none;
     white-space: nowrap;
     transition:
@@ -592,14 +604,21 @@
     background: color-mix(in srgb, var(--cui-primary) 12%, var(--cui-surface-0));
   }
 
+  .bar-key-link:focus-visible,
+  .instance-identity:focus-visible,
+  .icon-action:focus-visible {
+    outline: var(--cui-focus-ring);
+    outline-offset: var(--cui-focus-offset);
+  }
+
   .error-callout {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--cui-space-sm);
     padding: var(--cui-space-sm) var(--cui-space-md);
-    border: 1px solid color-mix(in srgb, var(--cui-danger) 45%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-card, 12px);
+    border: 1px solid color-mix(in srgb, var(--cui-danger) 45%, var(--cui-line));
+    border-radius: var(--cui-radius-surface);
     background: color-mix(in srgb, var(--cui-danger) 10%, var(--cui-surface-1));
     color: var(--cui-danger);
   }
@@ -625,14 +644,14 @@
     flex-direction: column;
     gap: var(--cui-space-xs);
     padding: var(--cui-space-md);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-card, 12px);
-    background: var(--cui-glass);
+    border: 1px solid var(--cui-line);
+    border-radius: var(--cui-radius-surface);
+    background: var(--cui-surface-1);
   }
 
   .skeleton-bar {
     background: var(--cui-surface-hover);
-    border-radius: 4px;
+    border-radius: var(--cui-radius-md);
   }
 
   .skeleton-bar.title {
@@ -658,7 +677,7 @@
     justify-content: space-between;
     gap: var(--cui-space-sm);
     padding-bottom: var(--cui-space-xs);
-    border-bottom: 1px solid var(--cui-glass-border);
+    border-bottom: 1px solid var(--cui-line);
   }
 
   .section-title-row {
@@ -671,36 +690,32 @@
   .section-title-row h3 {
     margin: 0;
     font-family: var(--cui-font-heading);
-    font-size: 0.92rem;
+    font-size: var(--cui-text-sm);
     font-weight: 700;
     color: var(--cui-text-primary);
   }
 
   .cards-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 265px), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
     gap: var(--cui-space-sm);
   }
 
   .plugin-card {
     display: flex;
     flex-direction: column;
-    gap: 0.45rem;
-    padding: 0.8rem 0.9rem;
+    gap: 0.5rem;
+    padding: 14px 16px;
     transition: border-color var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
   .plugin-card:hover {
-    border-color: color-mix(in srgb, var(--cui-primary) 32%, var(--cui-glass-border));
+    border-color: color-mix(in srgb, var(--cui-primary) 32%, var(--cui-line));
   }
 
   .plugin-card.configured {
-    border-color: color-mix(in srgb, var(--cui-primary) 26%, var(--cui-glass-border));
-    background: linear-gradient(
-      160deg,
-      color-mix(in srgb, var(--cui-primary) 4%, var(--cui-surface-2)) 0%,
-      var(--cui-glass) 75%
-    );
+    border-color: color-mix(in srgb, var(--cui-primary) 26%, var(--cui-line));
+    background: var(--cui-surface-1);
   }
 
   .plugin-card-head {
@@ -724,8 +739,8 @@
     width: 30px;
     height: 30px;
     flex-shrink: 0;
-    border-radius: var(--cui-radius-sm, 6px);
-    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-sm);
+    border: 1px solid var(--cui-line);
     background: var(--cui-surface-1);
     color: var(--cui-primary);
   }
@@ -739,7 +754,7 @@
   .plugin-title-group h4 {
     margin: 0;
     font-family: var(--cui-font-heading);
-    font-size: 0.88rem;
+    font-size: var(--cui-text-sm);
     font-weight: 700;
     color: var(--cui-text-primary);
     overflow: hidden;
@@ -750,7 +765,7 @@
   .plugin-summary {
     margin: 0;
     color: var(--cui-text-secondary);
-    font-size: 0.74rem;
+    font-size: var(--cui-text-xs);
     line-height: 1.38;
   }
 
@@ -766,8 +781,8 @@
     justify-content: space-between;
     gap: 0.4rem;
     padding: 0.3rem 0.5rem;
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-sm, 6px);
+    border: 1px solid var(--cui-line);
+    border-radius: var(--cui-radius-sm);
     background: color-mix(in srgb, var(--cui-surface-0) 72%, transparent);
   }
 
@@ -776,7 +791,7 @@
   }
 
   .instance-row.unhealthy {
-    border-color: color-mix(in srgb, var(--cui-danger) 40%, var(--cui-glass-border));
+    border-color: color-mix(in srgb, var(--cui-danger) 40%, var(--cui-line));
   }
 
   .instance-identity {
@@ -808,17 +823,15 @@
 
   .health-dot.ok {
     background: var(--cui-secondary);
-    box-shadow: 0 0 6px var(--cui-secondary);
   }
 
   .health-dot.err {
     background: var(--cui-danger);
-    box-shadow: 0 0 6px var(--cui-danger);
   }
 
   .instance-name {
     color: var(--cui-text-primary);
-    font-size: 0.75rem;
+    font-size: var(--cui-text-xs);
     font-weight: 600;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -839,7 +852,7 @@
     height: 28px;
     padding: 0;
     border: 1px solid transparent;
-    border-radius: 5px;
+    border-radius: var(--cui-radius-md);
     background: transparent;
     color: var(--cui-text-secondary);
     cursor: pointer;

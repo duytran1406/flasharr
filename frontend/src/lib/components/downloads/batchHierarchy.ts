@@ -2,24 +2,25 @@
  * Canonical Title-Batch & Multi-Level Sub-Item Hierarchy Engine for `/downloads`.
  *
  * Rule:
- * - Every Title (Movie, Movie Collection, TV Series, or General/Archive transfer)
- *   is represented as a top-level `BatchGroup` row.
+ * - TV, confirmed movie collections, and general transfers have batch rows.
+ * - Unconfirmed movies project to standalone download rows.
  * - **TV Series (`hierarchyKind: 'series'`)** — 3-level tree:
  *     `Title (Batch) -> Season (SeasonSubGroup) -> Episode (BatchSubItem)`
  * - **Movie Collection / Franchise (`hierarchyKind: 'collection'`)** — 2-level tree:
  *     `Collection Title (Batch) -> Movie Part (BatchSubItem)`
- * - **Standalone Movie (`hierarchyKind: 'movie'`)** — 2-level tree:
- *     `Movie Title (Batch) -> Movie Release / File (BatchSubItem)`
+ * - **Standalone Movie (`hierarchyKind: 'movie'`)** — one acquisition per download row.
  * - **General / Unmatched (`hierarchyKind: 'general'`)** — 2-level tree:
  *     `Title / Archive (Batch) -> File (BatchSubItem)`
  *
  * Pure functions only (zero DOM, zero network, zero timers).
  */
-import type { DownloadTask } from '$lib/stores/downloads.svelte';
+import type { DownloadTask, DownloadState } from '$lib/stores/downloads.svelte';
+import type { FileDto } from '$lib/api/generated/FileDto';
 import {
   matchesSourceFilter,
   taskSource,
   type BatchGroup,
+  type DisplayRow,
   type SourceFilter,
 } from './downloadsHelpers';
 import { aggregateQueueSource } from './mediaQueue';
@@ -27,7 +28,7 @@ import { aggregateQueueSource } from './mediaQueue';
 export type BatchHierarchyKind = 'series' | 'collection' | 'movie' | 'general';
 
 export interface BatchSubItem {
-  /** Stable unique row key (`task.id`, or `${task.id}:file:${idx}` for multi-file pack children). */
+  /** Stable unique row key (`task.id`, or path-based file key for multi-file pack children). */
   key: string;
   /** Primary human-readable label (e.g. `"S01E01 · Good News About Hell"`, `"The Witch (2018)"`). */
   label: string;
@@ -49,6 +50,9 @@ export interface BatchSubItem {
   partNumber?: number | null;
   /** True when expanded from `task.files` of a single multi-file pack acquisition. */
   isPackFile?: boolean;
+  /** Relative file path; parent task.id remains the acquisition action target. */
+  fileName?: string;
+  progressKnown?: boolean;
 }
 
 export interface SeasonSubGroup {
@@ -89,6 +93,90 @@ interface RollupMetrics {
   pausedCount: number;
   queuedCount: number;
   createdAt: string;
+}
+
+/** Project verified file telemetry onto a leaf row, and terminal parent outcomes when tracking is absent. */
+export function acquisitionFileToTask(task: DownloadTask, file: FileDto): DownloadTask {
+  const tracking = file.tracking;
+  const size = file.size_bytes ?? 0;
+
+  let downloaded: number | undefined;
+  let state: DownloadState;
+  let progress: number;
+  let fileProgressKnown: boolean;
+
+  if (tracking != null) {
+    downloaded = Math.max(0, tracking.done_bytes);
+    state =
+      tracking.state === 'imported'
+        ? 'COMPLETED'
+        : tracking.state === 'failed'
+          ? 'FAILED'
+          : tracking.state === 'skipped'
+            ? 'SKIPPED'
+            : tracking.state === 'importing'
+              ? 'IMPORTING'
+              : tracking.state === 'downloaded'
+                ? 'WAITING'
+                : tracking.state === 'downloading'
+                  ? 'DOWNLOADING'
+                  : 'QUEUED';
+    progress = size > 0 ? Math.min(100, (downloaded / size) * 100) : 0;
+    fileProgressKnown = size > 0;
+  } else if (task.state === 'COMPLETED') {
+    const hasPlaced = Boolean(file.placed_path && file.placed_path.trim());
+    const hasAnyPlacedSibling = Boolean(
+      task.files?.some((f) => f.placed_path && f.placed_path.trim()),
+    );
+    if (hasPlaced || !hasAnyPlacedSibling) {
+      state = 'COMPLETED';
+      downloaded = size > 0 ? size : undefined;
+      progress = 100;
+      fileProgressKnown = true;
+    } else {
+      state = 'SKIPPED';
+      downloaded = undefined;
+      progress = 0;
+      fileProgressKnown = false;
+    }
+  } else if (task.state === 'FAILED' || task.state === 'CANCELLED') {
+    state = task.state;
+    downloaded = undefined;
+    progress = 0;
+    fileProgressKnown = false;
+  } else {
+    state = 'QUEUED';
+    downloaded = undefined;
+    progress = 0;
+    fileProgressKnown = false;
+  }
+
+  return {
+    ...task,
+    file_key: `${task.id}:file:${encodeURIComponent(file.name)}`,
+    file_name: file.name,
+    file_progress_known: fileProgressKnown,
+    file_size_known: file.size_bytes != null,
+    file_state: tracking?.state,
+    filename: file.name,
+    source_filename: file.name,
+    destination: file.placed_path ?? undefined,
+    file_idx: tracking?.index,
+    state,
+    size,
+    downloaded,
+    progress,
+    speed: 0,
+    eta: undefined,
+    error_message: tracking?.error ?? null,
+    completed_at: null,
+    task_state: null,
+    transfer_state: null,
+    transfer_active: false,
+    sync_health: null,
+    torbox_remote_state: null,
+    files: undefined,
+  };
 }
 
 const VIDEO_EXT_RE = /\.(mkv|mp4|avi|m2ts|ts|mov|wmv|webm|iso|m4v)$/i;
@@ -335,7 +423,10 @@ function extractEpisodeTitleFromTail(tail: string): string | null {
     titleTokens.push(cleanTok);
   }
   if (titleTokens.length === 0) return null;
-  const joined = titleTokens.join(' ').replace(/^[-–:]+|[-–:]+$/g, '').trim();
+  const joined = titleTokens
+    .join(' ')
+    .replace(/^[-–:]+|[-–:]+$/g, '')
+    .trim();
   if (!joined || /^episode\s*\d+$/i.test(joined) || joined.length > 72) return null;
   return joined;
 }
@@ -395,7 +486,8 @@ export function parseMovieFromName(
   }
 
   const titleEnd = yearIndex > 0 ? Math.min(cutIndex, yearIndex) : cutIndex;
-  const parsedTitle = normalizeSpacing(rawTokens.slice(0, titleEnd).join(' ')) || normalizeSpacing(noExt);
+  const parsedTitle =
+    normalizeSpacing(rawTokens.slice(0, titleEnd).join(' ')) || normalizeSpacing(noExt);
 
   const cleanTitle = explicitTitle?.trim()
     ? stripTrailingYearParen(explicitTitle.trim())
@@ -403,11 +495,16 @@ export function parseMovieFromName(
   const year =
     explicitYear != null && explicitYear > 0
       ? explicitYear
-      : extractYearFromExplicitTitle(explicitTitle) ?? detectedYear;
+      : (extractYearFromExplicitTitle(explicitTitle) ?? detectedYear);
 
   const isCollectionPack = COLLECTION_WORD_RE.test(cleanTitle) || COLLECTION_WORD_RE.test(noExt);
   const isMovieLike =
-    !isPlaceholder && (Boolean(explicitTitle?.trim()) || hasVideoExt || hasQualityToken || year != null || isCollectionPack);
+    !isPlaceholder &&
+    (Boolean(explicitTitle?.trim()) ||
+      hasVideoExt ||
+      hasQualityToken ||
+      year != null ||
+      isCollectionPack);
 
   const displayLabel =
     year != null && !cleanTitle.includes(`(${year})`) ? `${cleanTitle} (${year})` : cleanTitle;
@@ -482,7 +579,7 @@ function extractFranchiseRoot(cleanTitle: string): {
 function dedupeTasksById(tasks: DownloadTask[]): DownloadTask[] {
   const map = new Map<string, DownloadTask>();
   for (const task of tasks) {
-    map.set(task.id, task);
+    map.set(task.file_key ?? task.id, task);
   }
   return [...map.values()];
 }
@@ -641,18 +738,13 @@ function analyzeTask(task: DownloadTask): AnalyzedTask {
         episodeEnd: parsedTv?.episodeEnd,
         episodeTitle: parsedTv?.episodeTitle ?? null,
         isSeasonPack:
-          explicitTarget?.kind === 'season' ||
-          (parsedTv?.isSeasonPack === true && episode == null),
+          explicitTarget?.kind === 'season' || (parsedTv?.isSeasonPack === true && episode == null),
       },
       movie: null,
     };
   }
 
-  const isExplicitCollection =
-    Boolean(task.batch_id?.startsWith('media:collection')) ||
-    (task.collection_id != null && task.collection_id > 0) ||
-    Boolean(task.collection_name?.trim()) ||
-    Boolean(task.batch_name && COLLECTION_WORD_RE.test(task.batch_name));
+  const isExplicitCollection = confirmedCollectionId(task) != null;
 
   const movie = parseMovieFromName(task.filename, task.tmdb_title, task.tmdb_year);
 
@@ -663,7 +755,7 @@ function analyzeTask(task: DownloadTask): AnalyzedTask {
     explicitTarget?.kind === 'movie' ||
     Boolean(task.batch_id?.startsWith('media:movie'));
 
-  if (isExplicitCollection || movie.isCollectionPack) {
+  if (isExplicitCollection) {
     return { task, kind: 'collection', tv: null, movie };
   }
 
@@ -672,6 +764,30 @@ function analyzeTask(task: DownloadTask): AnalyzedTask {
   }
 
   return { task, kind: 'general', tv: null, movie: null };
+}
+
+/** Only authoritative positive collection IDs establish collection membership. */
+function confirmedCollectionId(task: DownloadTask): number | null {
+  if (Number.isSafeInteger(task.collection_id) && task.collection_id! > 0) {
+    return task.collection_id!;
+  }
+  const match = /^media:collection:([1-9]\d*)$/.exec(task.batch_id ?? '');
+  const id = match ? Number(match[1]) : NaN;
+  return Number.isSafeInteger(id) ? id : null;
+}
+
+/** Shared desktop/mobile row projection; unconfirmed movies have no batch wrapper. */
+export function titleGroupsToDisplayRows(groups: BatchGroup[]): DisplayRow[] {
+  return groups.flatMap((group): DisplayRow[] =>
+    group.hierarchyKind === 'movie'
+      ? group.downloads.map((download) => ({
+          id: download.id,
+          kind: 'download',
+          download,
+          subItems: group.subItems?.filter((item) => item.isPackFile),
+        }))
+      : [{ id: group.batchId, kind: 'batch', group }],
+  );
 }
 
 /**
@@ -707,104 +823,6 @@ export function buildTitleBatchGroups(
     }
   }
 
-  // Pass 1B: Map explicit collections by franchise root slug, and detect multi-part
-  // movie franchises across ungrouped movie tasks (e.g. "The Witch 2018" + "The Witch Part 2 2022").
-  const collectionRootToBatch = new Map<string, { key: string; name: string }>();
-  for (const entry of analyzed) {
-    const { task, movie } = entry;
-    const cname =
-      task.collection_name?.trim() ||
-      (task.batch_name && COLLECTION_WORD_RE.test(task.batch_name) ? task.batch_name.trim() : '') ||
-      (task.batch_id?.startsWith('media:collection') ? task.batch_name?.trim() || '' : '');
-    const cid =
-      task.collection_id && task.collection_id > 0
-        ? task.collection_id
-        : task.batch_id?.startsWith('media:collection:')
-          ? Number(task.batch_id.slice('media:collection:'.length)) || null
-          : null;
-    if (cid || cname) {
-      const key = cid
-        ? `media:collection:${cid}`
-        : task.batch_id || `media:collection-title:${slugifyTitle(cname)}`;
-      const displayName = cname || `${movie?.franchiseRoot || movie?.cleanTitle || 'Movie'} Collection`;
-      const rootFromCollection = displayName
-        .replace(/\s*[-–:]?\s*\b(?:collection|trilogy|quadrilogy|anthology|saga)\b.*$/i, '')
-        .trim();
-      for (const candidateRoot of [rootFromCollection, movie?.franchiseRoot, movie?.cleanTitle]) {
-        const rSlug = candidateRoot ? slugifyTitle(candidateRoot) : '';
-        if (rSlug && !collectionRootToBatch.has(rSlug)) {
-          collectionRootToBatch.set(rSlug, { key, name: displayName });
-        }
-      }
-    }
-  }
-
-  // Detect inferred franchises among movie tasks:
-  // Step 1: Collect all candidate roots that have at least one explicit part/sequel marker.
-  const explicitFranchiseRoots = new Map<string, string>(); // rootSlug -> display root
-  for (const entry of analyzed) {
-    if ((entry.kind !== 'movie' && entry.kind !== 'collection') || !entry.movie) continue;
-    if (entry.movie.hasExplicitPartMarker && entry.movie.franchiseRoot) {
-      const rSlug = slugifyTitle(entry.movie.franchiseRoot);
-      if (rSlug && !explicitFranchiseRoots.has(rSlug)) {
-        explicitFranchiseRoots.set(rSlug, entry.movie.franchiseRoot);
-      }
-    }
-  }
-
-  // Step 2: Group distinct movie parts matching each explicit franchise root.
-  const franchiseBucketParts = new Map<string, Set<string>>();
-  for (const entry of analyzed) {
-    if ((entry.kind !== 'movie' && entry.kind !== 'collection') || !entry.movie) continue;
-    const { task, movie } = entry;
-    const cleanSlug = slugifyTitle(movie.cleanTitle);
-    const rootSlug = movie.franchiseRoot
-      ? slugifyTitle(movie.franchiseRoot)
-      : explicitFranchiseRoots.has(cleanSlug)
-        ? cleanSlug
-        : '';
-    if (!rootSlug || !explicitFranchiseRoots.has(rootSlug)) continue;
-
-    const distinctPartIdentity =
-      task.tmdb_id && task.tmdb_id > 0
-        ? `tmdb:${task.tmdb_id}`
-        : `${cleanSlug}:${movie.year ?? ''}:${movie.partNumber ?? ''}`;
-    const set = franchiseBucketParts.get(rootSlug) ?? new Set<string>();
-    set.add(distinctPartIdentity);
-    franchiseBucketParts.set(rootSlug, set);
-  }
-
-  for (const [rootSlug, parts] of franchiseBucketParts) {
-    if (parts.size >= 2 && !collectionRootToBatch.has(rootSlug)) {
-      const rootDisplay = explicitFranchiseRoots.get(rootSlug) || rootSlug;
-      collectionRootToBatch.set(rootSlug, {
-        key: `media:collection-title:${rootSlug}`,
-        name: `${rootDisplay} Collection`,
-      });
-    }
-  }
-
-  // Pass 1C: Also detect explicit shared non-media `batch_id`s containing >= 2 movie tasks
-  const explicitBatchTaskCounts = new Map<string, number>();
-  for (const entry of analyzed) {
-    const bid = entry.task.batch_id;
-    if (bid) explicitBatchTaskCounts.set(bid, (explicitBatchTaskCounts.get(bid) ?? 0) + 1);
-  }
-
-  // Pass 1D: Map standalone movie title+year slug -> canonical movie batch key
-  const movieSlugToKey = new Map<string, { key: string; name: string }>();
-  for (const entry of analyzed) {
-    if (entry.kind !== 'movie' || !entry.movie) continue;
-    const { task, movie } = entry;
-    const mSlug = `${slugifyTitle(movie.cleanTitle)}:${movie.year ?? ''}`;
-    if (task.tmdb_id && task.tmdb_id > 0 && !movieSlugToKey.has(mSlug)) {
-      movieSlugToKey.set(mSlug, {
-        key: `media:movie:${task.tmdb_id}`,
-        name: movie.displayLabel,
-      });
-    }
-  }
-
   // Pass 2: Assign every task to its top-level Bucket
   interface Bucket {
     batchId: string;
@@ -836,50 +854,16 @@ export function buildTitleBatchGroups(
       }
       batchName = linked?.title || tv.seriesTitle;
     } else if ((kind === 'collection' || kind === 'movie') && movie) {
-      const cleanSlug = slugifyTitle(movie.cleanTitle);
-      const rootSlug = movie.franchiseRoot ? slugifyTitle(movie.franchiseRoot) : cleanSlug;
-      const matchedCollection =
-        collectionRootToBatch.get(rootSlug) ?? collectionRootToBatch.get(cleanSlug);
-
-      const hasMultiTaskExplicitBatch =
-        Boolean(task.batch_id) &&
-        !task.batch_id!.startsWith('media:movie:') &&
-        (explicitBatchTaskCounts.get(task.batch_id!) ?? 0) >= 2;
-
-      if (matchedCollection) {
+      const collectionId = confirmedCollectionId(task);
+      if (collectionId != null) {
         kind = 'collection';
-        batchId = matchedCollection.key;
-        batchName = matchedCollection.name;
-      } else if (kind === 'collection' || hasMultiTaskExplicitBatch) {
-        kind = 'collection';
-        batchId =
-          task.batch_id ||
-          `media:collection-title:${slugifyTitle(movie.cleanTitle) || task.id}`;
-        batchName =
-          task.collection_name?.trim() ||
-          task.batch_name?.trim() ||
-          (COLLECTION_WORD_RE.test(movie.cleanTitle)
-            ? movie.cleanTitle
-            : `${movie.cleanTitle} Collection`);
+        batchId = `media:collection:${collectionId}`;
+        batchName = task.collection_name?.trim() || task.batch_name?.trim() || 'Movie Collection';
       } else {
-        // Standalone Movie Title Batch
+        // No confirmed collection: each acquisition is an independent download.
         kind = 'movie';
-        const mSlug = `${cleanSlug}:${movie.year ?? ''}`;
-        const linkedMovie = movieSlugToKey.get(mSlug);
-        if (task.tmdb_id && task.tmdb_id > 0) {
-          batchId = `media:movie:${task.tmdb_id}`;
-        } else if (linkedMovie) {
-          batchId = linkedMovie.key;
-        } else if (task.batch_id) {
-          batchId = task.batch_id;
-        } else {
-          batchId = `media:movie-title:${cleanSlug || task.id}${movie.year ? `-${movie.year}` : ''}`;
-        }
-        batchName =
-          linkedMovie?.name ||
-          (task.batch_name?.trim() && !task.batch_name.includes('.')
-            ? task.batch_name.trim()
-            : movie.displayLabel);
+        batchId = `movie:task:${task.id}`;
+        batchName = movie.displayLabel;
       }
     } else {
       // General / unmatched direct file or archive
@@ -987,15 +971,31 @@ function buildSeriesSeasons(batchId: string, entries: AnalyzedTask[]): SeasonSub
 
   for (const entry of entries) {
     const { task, tv } = entry;
+    if (
+      task.files?.length &&
+      task.files.every(
+        (file) => file.tracking?.selected === false || file.tracking?.state === 'skipped',
+      )
+    )
+      continue;
     const videoFiles =
-      task.files?.filter((f) => VIDEO_EXT_RE.test(f.name) || SXXEYY_RE.test(f.name)) ?? [];
+      task.files?.filter(
+        (f) =>
+          f.tracking?.selected !== false &&
+          f.tracking?.state !== 'skipped' &&
+          (VIDEO_EXT_RE.test(f.name) || SXXEYY_RE.test(f.name)),
+      ) ?? [];
 
     // Multi-file pack expansion: when a single season/series pack acquisition resolves >= 2
     // episode files, show each episode cleanly inside its season!
-    if (videoFiles.length >= 2) {
+    if (
+      videoFiles.length > 0 &&
+      ((task.files?.length ?? 0) >= 2 || videoFiles.some((file) => file.tracking != null))
+    ) {
       let expandedAny = false;
       for (let idx = 0; idx < videoFiles.length; idx++) {
         const file = videoFiles[idx]!;
+        const fileTask = acquisitionFileToTask(task, file);
         const fileTv = parseTvFromName(file.name);
         const seasonNum = fileTv?.season ?? tv?.season ?? -1;
         const epNum = fileTv?.episode;
@@ -1008,11 +1008,13 @@ function buildSeriesSeasons(batchId: string, entries: AnalyzedTask[]): SeasonSub
         );
         const baseFile = baseNameOf(file.name);
         pushToSeason(seasonNum, {
-          key: `${task.id}:file:${idx}`,
+          key: fileTask.file_key!,
           label,
           sublabel: baseFile !== label ? baseFile : null,
-          task,
-          size: file.size_bytes ?? Math.round((task.size || 0) / videoFiles.length),
+          task: fileTask,
+          size: fileTask.size,
+          fileName: file.name,
+          progressKnown: fileTask.file_progress_known,
           season: seasonNum,
           episode: epNum,
           episodeEnd: fileTv?.episodeEnd,
@@ -1023,24 +1025,30 @@ function buildSeriesSeasons(batchId: string, entries: AnalyzedTask[]): SeasonSub
       if (expandedAny) continue;
     }
 
-    const seasonNum = tv?.season ?? -1;
-    const epNum = tv?.episode;
+    const singleFile = videoFiles.length === 1 ? videoFiles[0]! : null;
+    const fileTv = singleFile ? parseTvFromName(singleFile.name) : null;
+    const useFileTv = tv?.episode == null && fileTv?.episode != null;
+    const effectiveTv = useFileTv ? fileTv : tv;
+    const seasonNum = effectiveTv?.season ?? tv?.season ?? -1;
+    const epNum = effectiveTv?.episode;
+    const fallbackName = singleFile ? singleFile.name : task.filename;
     const label = formatEpisodeLabel(
       seasonNum >= 0 ? seasonNum : undefined,
       epNum,
-      tv?.episodeEnd,
-      tv?.episodeTitle,
-      task.filename,
+      effectiveTv?.episodeEnd,
+      effectiveTv?.episodeTitle,
+      fallbackName,
     );
+    const sublabelSource = useFileTv && singleFile ? baseNameOf(singleFile.name) : task.filename;
     pushToSeason(seasonNum, {
       key: task.id,
       label,
-      sublabel: task.filename !== label ? task.filename : null,
+      sublabel: sublabelSource !== label ? sublabelSource : null,
       task,
       size: task.size || 0,
       season: seasonNum,
       episode: epNum,
-      episodeEnd: tv?.episodeEnd,
+      episodeEnd: effectiveTv?.episodeEnd,
     });
   }
 
@@ -1056,15 +1064,19 @@ function buildSeriesSeasons(batchId: string, entries: AnalyzedTask[]): SeasonSub
         if (epA !== epB) return epA - epB;
         return a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: 'base' });
       });
-      const seasonTasks = dedupeTasksById(sortedEpisodes.map((ep) => ep.task));
-      const rollup = rollupTasks(seasonTasks);
+      const leafTasks = sortedEpisodes.map((ep) => ep.task);
+      const acquisitionIds = new Set(leafTasks.map((task) => task.id));
+      const seasonTasks = dedupeTasksById(
+        entries.map((entry) => entry.task).filter((task) => acquisitionIds.has(task.id)),
+      );
+      const rollup = rollupTasks(leafTasks);
       return {
         key: `${batchId}:s:${season}`,
         season,
         label: formatSeasonLabel(season),
         episodes: sortedEpisodes,
         downloads: seasonTasks,
-        totalItems: seasonTasks.length,
+        totalItems: sortedEpisodes.length,
         totalSize: rollup.totalSize,
         downloaded: rollup.downloaded,
         progress: rollup.progress,
@@ -1080,46 +1092,65 @@ function buildSeriesSeasons(batchId: string, entries: AnalyzedTask[]): SeasonSub
     });
 }
 
-function buildNonSeriesSubItems(
-  kind: BatchHierarchyKind,
-  entries: AnalyzedTask[],
-): BatchSubItem[] {
+function buildNonSeriesSubItems(kind: BatchHierarchyKind, entries: AnalyzedTask[]): BatchSubItem[] {
   const subItems: BatchSubItem[] = [];
 
   for (const entry of entries) {
     const { task, movie } = entry;
+    if (
+      task.files?.length &&
+      task.files.every(
+        (file) => file.tracking?.selected === false || file.tracking?.state === 'skipped',
+      )
+    )
+      continue;
     const childFiles =
-      kind === 'collection'
-        ? (task.files?.filter((f) => VIDEO_EXT_RE.test(f.name)) ?? [])
+      kind === 'collection' || kind === 'movie'
+        ? (task.files?.filter(
+            (f) =>
+              f.tracking?.selected !== false &&
+              f.tracking?.state !== 'skipped' &&
+              VIDEO_EXT_RE.test(f.name),
+          ) ?? [])
         : kind === 'general'
-          ? (task.files ?? [])
+          ? (task.files?.filter(
+              (f) => f.tracking?.selected !== false && f.tracking?.state !== 'skipped',
+            ) ?? [])
           : [];
 
     // Multi-file collection pack or multi-file general folder expansion
-    if (childFiles.length >= 2) {
+    if (
+      childFiles.length > 0 &&
+      ((task.files?.length ?? 0) >= 2 || childFiles.some((file) => file.tracking != null))
+    ) {
       for (let idx = 0; idx < childFiles.length; idx++) {
         const file = childFiles[idx]!;
+        const fileTask = acquisitionFileToTask(task, file);
         const baseFile = baseNameOf(file.name);
         if (kind === 'collection') {
           const parsedPart = parseMovieFromName(baseFile);
           const label = parsedPart.displayLabel || baseFile;
           subItems.push({
-            key: `${task.id}:file:${idx}`,
+            key: fileTask.file_key!,
             label,
             sublabel: baseFile !== label ? baseFile : null,
-            task,
-            size: file.size_bytes ?? Math.round((task.size || 0) / childFiles.length),
+            task: fileTask,
+            size: fileTask.size,
+            fileName: file.name,
+            progressKnown: fileTask.file_progress_known,
             year: parsedPart.year,
             partNumber: parsedPart.partNumber,
             isPackFile: true,
           });
         } else {
           subItems.push({
-            key: `${task.id}:file:${idx}`,
+            key: fileTask.file_key!,
             label: baseFile,
             sublabel: file.name !== baseFile ? file.name : null,
-            task,
-            size: file.size_bytes ?? Math.round((task.size || 0) / childFiles.length),
+            task: fileTask,
+            size: fileTask.size,
+            fileName: file.name,
+            progressKnown: fileTask.file_progress_known,
             isPackFile: true,
           });
         }

@@ -1,5 +1,34 @@
 import type { CalendarEntry } from '$lib/stores/arr';
 import type { DownloadTask } from '$lib/stores/downloads.svelte';
+import type { SystemDoctorReportDto } from '$lib/api/generated/SystemDoctorReportDto';
+
+export interface HeroDiscoveryItem {
+  id: number | null;
+  title: string;
+  backdrop_path: string | null;
+  poster_path: string | null;
+  vote_average: number | null;
+  release_date: string;
+  overview: string;
+  media_type: 'movie' | 'tv';
+}
+
+export type SystemSubStatusTone = 'success' | 'warning' | 'danger' | 'muted';
+
+export interface SystemSubStatusItem {
+  key: 'fshare' | 'debrid' | 'integrations' | 'stremio';
+  label: string;
+  value: string;
+  tone: SystemSubStatusTone;
+}
+
+export interface SystemStatusSummary {
+  label: 'Healthy' | 'Warning' | 'Degraded' | 'Setup';
+  tone: 'success' | 'warning' | 'danger' | 'default';
+  okChecks: number;
+  totalChecks: number;
+  items: SystemSubStatusItem[];
+}
 
 export interface ParsedQueueMedia {
   cleanTitle: string;
@@ -27,12 +56,6 @@ export interface CalendarDayGroup {
   isTomorrow: boolean;
   isPast: boolean;
   items: CalendarEntry[];
-}
-
-export interface HeroStageDimensions {
-  width: number;
-  height: number;
-  space: number;
 }
 
 export interface ProviderSummaryView {
@@ -275,29 +298,6 @@ export function groupCalendarByDate(
     });
 }
 
-/**
- * Responsive 16:9 widescreen sizing for the 3D Hero Carousel with wide wing
- * separation (matching origin/main's open coverflow depth without clipping).
- */
-export function computeHeroCarouselDimensions(
-  stageWidth: number,
-  stageHeight: number,
-): HeroStageDimensions {
-  const safeW = Number.isFinite(stageWidth) && stageWidth > 0 ? stageWidth : 960;
-  const safeH = Number.isFinite(stageHeight) && stageHeight > 0 ? stageHeight : 284;
-
-  const height = Math.max(204, Math.min(392, Math.round(safeH - 22)));
-  const idealWidth = Math.round(height * 1.78);
-  const maxWidth = Math.max(330, Math.round(safeW * 0.64));
-  const width = Math.min(idealWidth, maxWidth);
-  const space = Math.max(
-    195,
-    Math.min(350, Math.round(width * 0.58), Math.round((safeW - width) * 0.82)),
-  );
-
-  return { width, height, space };
-}
-
 const DEBRID_PLUGINS = new Set([
   'torbox',
   'realdebrid',
@@ -395,4 +395,154 @@ export function summarizeDashboardProviders(
     statusTag: indexerCount > 0 ? 'Torrent Only' : 'Setup',
     tone: 'idle',
   };
+}
+
+/**
+ * Round-robin interleaves TMDB trending/popular movie & series lists into a single
+ * deduplicated hero carousel sequence without invalid IDs.
+ */
+export function mixHeroDiscoveryItems(
+  lists: ReadonlyArray<readonly HeroDiscoveryItem[]>,
+  maxItems = 16,
+): HeroDiscoveryItem[] {
+  const seen = new Set<string>();
+  const out: HeroDiscoveryItem[] = [];
+  const maxLen = lists.reduce((max, list) => Math.max(max, list.length), 0);
+
+  for (let idx = 0; idx < maxLen && out.length < maxItems; idx += 1) {
+    for (const list of lists) {
+      if (out.length >= maxItems) break;
+      const item = list[idx];
+      if (!item || !item.id || item.id <= 0) continue;
+      const key = `${item.media_type}:${item.id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(item);
+    }
+  }
+  return out;
+}
+
+/**
+ * Aggregates Fshare, Debrid, Integrations, and Stremio addon health alongside
+ * System Doctor checks for the Dashboard System Status panel.
+ */
+export function summarizeDashboardSystemHealth(
+  fshare: { email: string; rank: string; expiry: string },
+  isFshareVip: boolean,
+  instances: Array<{ id: string; plugin: string; name: string; enabled: boolean }>,
+  statuses: Record<string, { last_check?: { healthy: boolean } | null }>,
+  doctorReport: SystemDoctorReportDto | null,
+): SystemStatusSummary {
+  const enabled = instances.filter((inst) => inst.enabled);
+  const hasFshareAccount = Boolean(fshare.email && fshare.email !== 'No Account');
+
+  const fshareInstances = enabled.filter((inst) => inst.plugin.toLowerCase() === 'fshare');
+  const debridInstances = enabled.filter((inst) => DEBRID_PLUGINS.has(inst.plugin.toLowerCase()));
+  const stremioInstances = enabled.filter((inst) => inst.plugin.toLowerCase() === 'stremio');
+  const integrationInstances = enabled.filter((inst) => {
+    const slug = inst.plugin.toLowerCase();
+    return slug !== 'fshare' && slug !== 'stremio' && !DEBRID_PLUGINS.has(slug);
+  });
+
+  const healthyCount = (list: typeof enabled) =>
+    list.filter((inst) => statuses[inst.id]?.last_check?.healthy !== false).length;
+
+  let fshareItem: SystemSubStatusItem;
+  if (fshareInstances.some((inst) => statuses[inst.id]?.last_check?.healthy === false)) {
+    fshareItem = { key: 'fshare', label: 'Fshare', value: 'Error', tone: 'danger' };
+  } else if (hasFshareAccount && isFshareVip) {
+    fshareItem = { key: 'fshare', label: 'Fshare', value: 'VIP', tone: 'success' };
+  } else if (hasFshareAccount) {
+    fshareItem = {
+      key: 'fshare',
+      label: 'Fshare',
+      value: fshare.rank || 'Standard',
+      tone: 'warning',
+    };
+  } else if (fshareInstances.length > 0) {
+    fshareItem = { key: 'fshare', label: 'Fshare', value: 'Connected', tone: 'success' };
+  } else {
+    fshareItem = { key: 'fshare', label: 'Fshare', value: 'Not set', tone: 'muted' };
+  }
+
+  let debridItem: SystemSubStatusItem;
+  if (debridInstances.length === 0) {
+    debridItem = { key: 'debrid', label: 'Debrid', value: 'Not set', tone: 'muted' };
+  } else {
+    const ok = healthyCount(debridInstances);
+    const total = debridInstances.length;
+    if (ok === total) {
+      debridItem = {
+        key: 'debrid',
+        label: 'Debrid',
+        value: total === 1 ? `${prettyDebridName(debridInstances[0]!.plugin)} OK` : `${ok}/${total} OK`,
+        tone: 'success',
+      };
+    } else {
+      debridItem = {
+        key: 'debrid',
+        label: 'Debrid',
+        value: `${ok}/${total} OK`,
+        tone: ok === 0 ? 'danger' : 'warning',
+      };
+    }
+  }
+
+  let integrationsItem: SystemSubStatusItem;
+  if (integrationInstances.length === 0) {
+    integrationsItem = {
+      key: 'integrations',
+      label: 'Integrations',
+      value: 'Not set',
+      tone: 'muted',
+    };
+  } else {
+    const ok = healthyCount(integrationInstances);
+    const total = integrationInstances.length;
+    integrationsItem = {
+      key: 'integrations',
+      label: 'Integrations',
+      value: `${ok}/${total} Healthy`,
+      tone: ok === total ? 'success' : ok === 0 ? 'danger' : 'warning',
+    };
+  }
+
+  let stremioItem: SystemSubStatusItem;
+  if (stremioInstances.length === 0) {
+    stremioItem = { key: 'stremio', label: 'Stremio', value: 'Not set', tone: 'muted' };
+  } else {
+    const ok = healthyCount(stremioInstances);
+    const total = stremioInstances.length;
+    stremioItem = {
+      key: 'stremio',
+      label: 'Stremio',
+      value: `${ok}/${total} Healthy`,
+      tone: ok === total ? 'success' : ok === 0 ? 'danger' : 'warning',
+    };
+  }
+
+  const items: SystemSubStatusItem[] = [fshareItem, debridItem, integrationsItem, stremioItem];
+  const okChecks = doctorReport?.summary.ok ?? 0;
+  const totalChecks = doctorReport
+    ? doctorReport.summary.ok + doctorReport.summary.warn + doctorReport.summary.fail
+    : 0;
+
+  let label: SystemStatusSummary['label'] = 'Setup';
+  let tone: SystemStatusSummary['tone'] = 'default';
+  if (doctorReport?.overall_status === 'FAIL' || items.some((item) => item.tone === 'danger')) {
+    label = 'Degraded';
+    tone = 'danger';
+  } else if (
+    doctorReport?.overall_status === 'WARN' ||
+    items.some((item) => item.tone === 'warning')
+  ) {
+    label = 'Warning';
+    tone = 'warning';
+  } else if (doctorReport || items.some((item) => item.tone === 'success')) {
+    label = 'Healthy';
+    tone = 'success';
+  }
+
+  return { label, tone, okChecks, totalChecks, items };
 }

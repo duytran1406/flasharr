@@ -8,6 +8,7 @@ fn file(id: u64, name: &str) -> TorBoxFile {
     TorBoxFile {
         id,
         name: name.into(),
+        short_name: None,
         size: 10,
         mimetype: None,
     }

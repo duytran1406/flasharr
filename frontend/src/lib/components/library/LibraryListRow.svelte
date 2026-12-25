@@ -1,13 +1,16 @@
 <script lang="ts">
   import { ArrowRight, Bookmark, Film, Square, SquareCheck, Tv } from 'lucide-svelte';
   import { resolve } from '$app/paths';
-  import { Badge } from '@media-set/core-ui';
+  import { Badge, Tag } from '@media-set/core-ui';
+  import { mediaCardStatus, type CardLibraryState } from '$lib/utils/mediaCardStatus';
+  import { downloadStore } from '$lib/stores/downloads.svelte';
   import { formatDiskSize } from '$lib/stores/arr';
   import LibraryItemMenu from './LibraryItemMenu.svelte';
-  import { resolveLibraryPoster, type LibraryRow } from './libraryCrud';
+  import { resolveLibraryPoster, type LibraryRow } from '$lib/services/libraryCrud';
 
   interface Props {
     row: LibraryRow;
+    cardState?: CardLibraryState;
     posterPath?: string | null;
     sizeOnDisk?: number;
     episodeFileCount?: number;
@@ -22,10 +25,11 @@
 
   let {
     row,
+    cardState,
     posterPath = null,
     sizeOnDisk = 0,
-    episodeFileCount = 0,
-    totalEpisodeCount = 0,
+    episodeFileCount,
+    totalEpisodeCount,
     selected,
     selectMode,
     onSelect,
@@ -33,6 +37,25 @@
     onRemove,
     onChanged,
   }: Props = $props();
+
+  const status = $derived(
+    mediaCardStatus({
+      kind: row.kind === 'series' ? 'series' : 'movie',
+      library: cardState ?? {
+        monitored: row.monitored,
+        hasFile: row.hasFile,
+        episodeCount: totalEpisodeCount,
+        episodeFileCount,
+      },
+      transfer: downloadStore.transferFor({
+        kind: row.kind === 'series' ? 'series' : 'movie',
+        tmdbId: row.tmdbId,
+        tvdbId: row.tvdbId,
+      }),
+    }),
+  );
+
+  const coverageLabel = $derived(status.verified ? 'released episodes' : 'catalog episodes');
 
   let posterFailed = $state(false);
   const poster = $derived(resolveLibraryPoster(posterPath, 'w185'));
@@ -44,14 +67,8 @@
 
   const detailHref = $derived(
     row.kind === 'series'
-      ? row.tvdbId
-        ? resolve('/tv/[id]', { id: String(row.tvdbId) })
-        : row.tmdbId
-          ? resolve('/tv/[id]', { id: String(row.tmdbId) })
-          : resolve('/library/series/[id]', { id: String(row.id) })
-      : row.tmdbId && row.tmdbId > 0
-        ? resolve('/movie/[id]', { id: String(row.tmdbId) })
-        : resolve('/movie/[id]', { id: `lib-${row.id}` }),
+      ? resolve('/library/series/[id]', { id: String(row.id) })
+      : resolve('/library/movie/[id]', { id: String(row.id) }),
   );
 </script>
 
@@ -59,7 +76,7 @@
   {#if selectMode}
     <button
       type="button"
-      class="row-check"
+      class="cui-icon-button row-check"
       class:checked={selected}
       role="checkbox"
       aria-checked={selected}
@@ -103,6 +120,7 @@
       <a
         class="row-title"
         title={row.title}
+        aria-label={`${row.title} · ${status.label}${row.kind === 'series' && status.total !== null && status.owned !== null ? ` · ${status.owned}/${status.total} ${coverageLabel}` : ''}`}
         href={detailHref}
         onclick={(e) => {
           if (selectMode) {
@@ -118,11 +136,11 @@
       {/if}
     </div>
     <div class="row-meta">
-      <Badge variant={row.monitored ? 'success' : 'default'} size="xs">
+      <Badge tone={row.monitored ? 'success' : 'neutral'} size="xs">
         {row.monitored ? 'Monitored' : 'Unmonitored'}
       </Badge>
       {#if row.qualityProfile}
-        <Badge variant="quality" size="xs">{row.qualityProfile}</Badge>
+        <Tag variant="format" size="xs" label={row.qualityProfile} />
       {/if}
       {#if row.rootFolderPath || row.path}
         <span class="row-folder" title={row.path ?? row.rootFolderPath ?? ''}>
@@ -130,27 +148,21 @@
         </span>
       {/if}
       {#each row.tags as tag (tag)}
-        <Badge variant="primary" size="xs">{tag}</Badge>
+        <Tag variant="user" size="xs" label={tag} />
       {/each}
     </div>
   </div>
 
   <div class="row-status">
-    {#if row.kind === 'series'}
-      <Badge
-        variant={totalEpisodeCount > 0 && episodeFileCount === totalEpisodeCount
-          ? 'success'
-          : row.monitored
-            ? 'warning'
-            : 'default'}
-        size="xs"
-      >
-        {episodeFileCount} / {totalEpisodeCount}
-      </Badge>
-    {:else}
-      <Badge variant={row.hasFile ? 'success' : row.monitored ? 'warning' : 'default'} size="xs">
-        {row.hasFile ? 'On Disk' : 'Missing'}
-      </Badge>
+    <span class="row-status-label" title={status.label}>{status.label}</span>
+    {#if row.kind === 'series' && status.total !== null && status.owned !== null}
+      <span class="row-episode-count">{status.owned} / {status.total} {coverageLabel}</span>
+      <div class="row-progress" title={`${status.progress}% acquired`}>
+        <div
+          style:background={status.color}
+          style:transform={`scaleX(${status.progress / 100})`}
+        ></div>
+      </div>
     {/if}
     <span class="row-size">{formatDiskSize(sizeOnDisk)}</span>
   </div>
@@ -160,7 +172,12 @@
       {#if onEdit && onRemove}
         <LibraryItemMenu {row} {onEdit} {onRemove} {onChanged} />
       {/if}
-      <a class="manage-link" href={detailHref} aria-label="Details for {row.title}">
+      <a
+        class="cui-button manage-link"
+        data-variant="ghost"
+        href={detailHref}
+        aria-label="Details for {row.title}"
+      >
         <span>Details</span>
         <ArrowRight size={16} aria-hidden="true" />
       </a>
@@ -172,102 +189,92 @@
   .lib-list-row {
     display: flex;
     align-items: center;
+    min-height: var(--cui-row-height);
     gap: var(--cui-space-sm);
     padding: var(--cui-space-xs) var(--cui-space-sm);
-    border-bottom: 1px solid var(--cui-glass-border);
-    transition: border-color var(--cui-duration-fast) var(--cui-ease-standard);
+    border-bottom: 1px solid var(--cui-line);
+    transition: background-color var(--cui-duration-fast) var(--cui-ease-out);
   }
-  .lib-list-row:hover {
-    border-color: color-mix(in srgb, var(--cui-primary) 30%, var(--cui-glass-border));
+  @media (hover: hover) {
+    .lib-list-row:hover {
+      background: var(--cui-surface-hover);
+    }
   }
   .lib-list-row.is-selected {
-    background: color-mix(in srgb, var(--cui-primary) 8%, var(--cui-surface-1));
-    border-color: color-mix(in srgb, var(--cui-primary) 55%, var(--cui-glass-border));
+    background: var(--cui-surface-selected);
   }
-  .row-check {
-    display: inline-grid;
-    place-items: center;
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--cui-text-secondary);
-    cursor: pointer;
-    flex: none;
-  }
-  .row-check.checked,
-  .row-check:hover,
-  .row-check:focus-visible {
+  .row-check.checked {
     color: var(--cui-primary);
   }
-  .row-check:focus-visible {
-    outline: 2px solid var(--cui-primary);
-    outline-offset: 2px;
+  .row-check,
+  .row-poster,
+  .row-actions,
+  .row-year,
+  .row-bookmark {
+    flex: none;
   }
   .row-poster {
-    width: 38px;
+    width: 32px;
     aspect-ratio: 2 / 3;
     object-fit: cover;
-    flex: none;
-    border-radius: var(--cui-radius-sm, 6px);
+    border-radius: var(--cui-radius-sm);
     background: var(--cui-surface-2);
   }
   .row-fallback {
     display: grid;
     place-items: center;
     color: var(--cui-text-secondary);
-    font-size: 18px;
   }
   .row-main {
     flex: 1;
     min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
+    display: grid;
+    gap: var(--cui-space-xxs);
   }
-  .row-title-line {
+  .row-title-line,
+  .row-meta,
+  .row-actions {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--cui-space-xs);
     min-width: 0;
   }
+  .row-title-line,
+  .row-meta {
+    flex-wrap: wrap;
+  }
   .row-bookmark {
-    font-size: 16px;
-    color: var(--cui-text-secondary);
-    flex-shrink: 0;
+    display: flex;
+    color: var(--cui-text-tertiary);
   }
   .row-bookmark.is-on {
     color: var(--cui-primary);
   }
   .row-title {
-    font-family: var(--cui-font-heading);
-    font-size: var(--cui-text-sm);
-    font-weight: 700;
+    font: 600 var(--cui-text-sm) var(--cui-font-body);
     color: var(--cui-text-primary);
     text-decoration: none;
     overflow-wrap: anywhere;
+    min-width: 0;
   }
-  .row-title:hover,
   .row-title:focus-visible {
-    color: var(--cui-primary);
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 2px;
+  }
+  .row-year,
+  .row-folder {
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-secondary);
   }
   .row-year {
     font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+  .row-size {
     font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
-    flex: none;
-  }
-  .row-meta {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 6px;
   }
   .row-folder {
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-secondary);
     min-width: 0;
     max-width: min(240px, 100%);
     overflow: hidden;
@@ -275,83 +282,70 @@
     white-space: nowrap;
   }
   .row-status {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 3px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 7.75rem;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    justify-items: end;
+    gap: var(--cui-space-xxs);
     flex: none;
+  }
+  .row-status-label,
+  .row-episode-count {
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-primary);
+  }
+  .row-episode-count {
+    font-variant-numeric: tabular-nums;
+  }
+  .row-progress {
+    width: 100%;
+    height: 4px;
+    overflow: hidden;
+    background: var(--cui-line-strong);
+  }
+  .row-progress > div {
+    height: 100%;
+    transform-origin: left;
   }
   .row-size {
     font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-secondary);
     font-variant-numeric: tabular-nums;
   }
-  .row-actions {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    flex: none;
-  }
   .manage-link {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-    min-height: 32px;
-    padding: 0 0.7rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-2);
-    color: var(--cui-text-primary);
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 700;
-    text-decoration: none;
-    white-space: nowrap;
     flex: none;
-    transition:
-      border-color var(--cui-duration-fast) var(--cui-ease-standard),
-      color var(--cui-duration-fast) var(--cui-ease-standard);
-  }
-  .manage-link:hover,
-  .manage-link:focus-visible {
-    border-color: var(--cui-primary);
-    color: var(--cui-primary);
-  }
-  .manage-link:focus-visible {
-    outline: 2px solid var(--cui-primary);
-    outline-offset: 2px;
   }
   .row-meta :global(.badge) {
     max-width: 100%;
     overflow-wrap: anywhere;
     white-space: normal;
   }
-  @media (pointer: coarse), (max-width: 768px) {
-    .row-check,
-    .manage-link {
-      min-width: var(--cui-touch-min);
-      min-height: var(--cui-touch-min);
+  @media (hover: hover) {
+    .row-title:hover {
+      color: var(--cui-primary);
     }
   }
   @container library-grid (width < 720px) {
     .lib-list-row {
       flex-wrap: wrap;
-      gap: var(--cui-space-xs);
-      padding-inline: 0;
+    }
+    .row-main {
+      flex: 1 1 calc(100% - 48px);
     }
     .lib-list-row.select-mode .row-main {
       flex-basis: calc(100% - 100px);
     }
-    .row-main {
-      flex: 1 1 calc(100% - 48px);
-      min-width: 0;
-    }
     .row-status {
-      flex-direction: row;
-      align-items: center;
-      gap: 8px;
+      display: grid;
+      justify-items: end;
+      gap: var(--cui-space-xs);
       margin-inline-start: auto;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .lib-list-row {
+      transition: none;
     }
   }
 </style>

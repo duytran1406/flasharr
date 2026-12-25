@@ -338,6 +338,29 @@ impl EmbeddedCatalogStore for SqliteEmbeddedLibraryRepo {
             .await
     }
 
+    async fn attach_collection_movies(
+        &self,
+        collection_id: i64,
+        tmdb_ids: &[u32],
+        now_ms: i64,
+    ) -> Result<(), CoreError> {
+        let ids = tmdb_ids.to_vec();
+        self.store
+            .tx(move |tx| {
+                if fetch_collection(tx, collection_id)?.is_none() {
+                    return Err(CoreError::not_found("collection").into());
+                }
+                let mut update = tx.prepare_cached(
+                "UPDATE library_movies SET collection_id = ?1, updated_at = ?2 WHERE tmdb_id = ?3"
+            )?;
+                for id in ids.into_iter().filter(|id| *id > 0) {
+                    update.execute(params![collection_id, now_ms, i64::from(id)])?;
+                }
+                Ok(())
+            })
+            .await
+    }
+
     async fn update_collection(
         &self,
         col: &CatalogCollection,

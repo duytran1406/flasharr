@@ -16,7 +16,7 @@ fn build_regex(pattern: &str) -> Regex {
 ///
 /// `Ok(None)` = no claim, `Err(())` = a claim that cannot be trusted (an
 /// ambiguous or out-of-bounds pattern).
-pub(super) fn explicit_claims(name: &str) -> Result<Option<(u32, Vec<u32>)>, ()> {
+pub(crate) fn explicit_claims(name: &str) -> Result<Option<(u32, Vec<u32>)>, ()> {
     static START: OnceLock<Regex> = OnceLock::new();
     let start = START.get_or_init(|| build_regex(r"(?i)(?:^|[^A-Za-z0-9])S(\d{1,2})E"));
     let Some(c) = start.captures(name) else {

@@ -73,6 +73,20 @@ pub enum ClientItemState {
     },
 }
 
+/// One file, identified by its path relative to the job's content folder.
+/// Bytes represent the client's verified/received data, never allocated disk size.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClientFileSnapshot {
+    pub name: String,
+    /// Stable metadata index, when the client exposes one.
+    pub index: Option<usize>,
+    pub total_bytes: Option<u64>,
+    pub done_bytes: u64,
+    pub selected: bool,
+    /// Complete and safe for placement, independently of other files.
+    pub ready: bool,
+}
+
 /// One job as the client reports it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClientItem {
@@ -83,6 +97,8 @@ pub struct ClientItem {
     pub progress: Progress,
     /// Where the files are, as the client sees the path.
     pub content_path: Option<String>,
+    /// Empty when the client cannot report truthful per-file progress.
+    pub files: Vec<ClientFileSnapshot>,
 }
 
 /// Something that changed in a client.

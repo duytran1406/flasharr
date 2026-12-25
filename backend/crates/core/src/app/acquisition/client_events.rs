@@ -51,6 +51,8 @@ impl Supervisor {
             tracing::debug!(client = %item.reference.client, "a client reported a job that is not ours");
             return Ok(());
         };
+        let lock = self.file_lock(&id);
+        let _guard = lock.lock().await;
         for _ in 0..RACE_RETRIES {
             let Some(acquisition) = self.repo.get(&id).await? else {
                 self.progress.forget(&id);
@@ -89,6 +91,7 @@ impl Supervisor {
         match acquisition.state {
             AcquisitionState::Resolving => self.adopt_job(acquisition, item).await,
             AcquisitionState::Downloading => {
+                let acquisition = self.merge_file_snapshot(acquisition, item).await?;
                 let reported = self.progress.observe(&acquisition.id, item.progress);
                 self.download_event(acquisition, item, reported).await
             }

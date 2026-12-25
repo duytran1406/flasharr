@@ -117,7 +117,10 @@ struct AcceptAll;
 #[async_trait]
 impl SessionValidator for AcceptAll {
     async fn validate(&self, _token: &str) -> Option<SessionUser> {
-        Some(SessionUser { user_id: 1 })
+        Some(SessionUser {
+            user_id: 1,
+            role: flasharr_core::ports::UserRole::Admin,
+        })
     }
 }
 
@@ -441,6 +444,7 @@ async fn every_acquisitions_route_needs_a_session() {
         (Method::POST, "/api/acquisitions/x/cancel"),
         (Method::POST, "/api/acquisitions/x/retry"),
         (Method::POST, "/api/acquisitions/x/retry-placement"),
+        (Method::POST, "/api/acquisitions/x/files/retry-import"),
     ] {
         let request = Request::builder()
             .method(method.clone())
@@ -562,6 +566,37 @@ async fn batch_identity_round_trips_and_filters_the_list() {
         .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
     assert_eq!(refused["error"]["code"], "invalid");
+    process.stop().await;
+}
+
+#[tokio::test]
+async fn file_retry_rejects_invalid_names_and_never_creates_a_download() {
+    let host = start_host().await;
+    let data = tempfile::tempdir().unwrap();
+    let downloads = tempfile::tempdir().unwrap();
+    let store = Store::open(data.path()).await.unwrap();
+    let process = Process::start(&store, downloads.path(), host).await;
+    for name in ["".to_owned(), "\0".to_owned(), "x".repeat(4097)] {
+        let (status, body) = process
+            .call(
+                Method::POST,
+                "/api/acquisitions/missing/files/retry-import",
+                Some(json!({"name": name})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(body["error"]["code"], "invalid");
+    }
+    let (status, body) = process
+        .call(
+            Method::POST,
+            "/api/acquisitions/missing/files/retry-import",
+            Some(json!({"name": "S01E01.mkv"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    let (_, list) = process.call(Method::GET, "/api/acquisitions", None).await;
+    assert!(list["items"].as_array().unwrap().is_empty(), "{list}");
     process.stop().await;
 }
 

@@ -218,6 +218,69 @@ pub fn parse_torrent_metadata(bytes: &[u8]) -> Result<ParsedTorrentMeta, CoreErr
     Ok(ParsedTorrentMeta { info_hash, name })
 }
 
+/// Encodes raw bytes using standard base64 with `=` padding.
+pub fn encode_base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] =
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0];
+        let b1 = chunk.get(1).copied().unwrap_or(0);
+        let b2 = chunk.get(2).copied().unwrap_or(0);
+        out.push(char::from(ALPHABET[usize::from(b0 >> 2)]));
+        out.push(char::from(
+            ALPHABET[usize::from(((b0 & 0x03) << 4) | (b1 >> 4))],
+        ));
+        if chunk.len() > 1 {
+            out.push(char::from(
+                ALPHABET[usize::from(((b1 & 0x0f) << 2) | (b2 >> 6))],
+            ));
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(char::from(ALPHABET[usize::from(b2 & 0x3f)]));
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+/// Validates and parses raw `.torrent` bytes into a `Locator::Torrent`
+/// carrying `TorrentSource::TorrentBytes` and the extracted `info_hash`, plus
+/// an optional default display title.
+pub fn locator_from_torrent_bytes(
+    bytes: &[u8],
+    filename: Option<&str>,
+) -> Result<(Locator, Option<String>), CoreError> {
+    if bytes.is_empty() {
+        return Err(CoreError::invalid("The .torrent payload is empty."));
+    }
+    if bytes.len() > MAX_TORRENT_BYTES {
+        return Err(CoreError::invalid(format!(
+            "The .torrent file exceeds the {MAX_TORRENT_BYTES}-byte limit."
+        )));
+    }
+    let meta = parse_torrent_metadata(bytes)?;
+    let clean_filename = filename.and_then(sanitize_filename);
+    let fallback_title = meta.name.or_else(|| {
+        clean_filename
+            .as_deref()
+            .map(strip_torrent_suffix)
+            .filter(|stem| !stem.is_empty())
+            .map(str::to_owned)
+    });
+    let locator = Locator::Torrent {
+        info_hash: Some(meta.info_hash),
+        source: TorrentSource::TorrentBytes {
+            bytes_base64: encode_base64(bytes),
+            filename: clean_filename,
+        },
+    };
+    Ok((locator, fallback_title))
+}
+
 /// Validates and parses an uploaded base64 `.torrent` file into a `Locator::Torrent`
 /// (with `info_hash: Some(...)` for `btih` deduplication and cached debrid lookup)
 /// plus an optional default display title.
@@ -431,34 +494,6 @@ mod tests {
 
     use super::*;
 
-    fn encode_b64(bytes: &[u8]) -> String {
-        const ALPHABET: &[u8; 64] =
-            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-        for chunk in bytes.chunks(3) {
-            let b0 = chunk[0];
-            let b1 = chunk.get(1).copied().unwrap_or(0);
-            let b2 = chunk.get(2).copied().unwrap_or(0);
-            out.push(char::from(ALPHABET[usize::from(b0 >> 2)]));
-            out.push(char::from(
-                ALPHABET[usize::from(((b0 & 0x03) << 4) | (b1 >> 4))],
-            ));
-            if chunk.len() > 1 {
-                out.push(char::from(
-                    ALPHABET[usize::from(((b1 & 0x0f) << 2) | (b2 >> 6))],
-                ));
-            } else {
-                out.push('=');
-            }
-            if chunk.len() > 2 {
-                out.push(char::from(ALPHABET[usize::from(b2 & 0x3f)]));
-            } else {
-                out.push('=');
-            }
-        }
-        out
-    }
-
     #[test]
     fn debug_and_display_hide_path_query_userinfo_and_torrent_bytes() {
         let url = SensitiveUrl::new("https://user:pw@indexer.example/api/dl?apikey=SECRET123&id=7");
@@ -472,7 +507,7 @@ mod tests {
         );
 
         let src = TorrentSource::TorrentBytes {
-            bytes_base64: encode_b64(b"passkey=SUPER_SECRET_TRACKER_KEY"),
+            bytes_base64: encode_base64(b"passkey=SUPER_SECRET_TRACKER_KEY"),
             filename: Some("release.torrent".to_owned()),
         };
         let debug_src = format!("{src:?}");
@@ -546,7 +581,7 @@ mod tests {
             b"d8:announce28:https://tracker.test/passkey4:infod6:lengthi123e4:name4:testee";
         let b64 = format!(
             "data:application/x-bittorrent;base64,\n  {} \r\n",
-            encode_b64(torrent)
+            encode_base64(torrent)
         );
         let (locator, default_title) =
             locator_from_torrent_base64(&b64, Some("/tmp/Ubuntu.torrent")).unwrap();
@@ -589,13 +624,43 @@ mod tests {
     }
 
     #[test]
+    fn locator_from_torrent_bytes_round_trips_and_dedupes_with_magnet() {
+        let torrent =
+            b"d8:announce28:https://tracker.test/passkey4:infod6:lengthi123e4:name4:testee";
+        let (locator, title) = locator_from_torrent_bytes(torrent, Some("release.torrent")).unwrap();
+        assert_eq!(title.as_deref(), Some("test"));
+        let hash = locator.info_hash().cloned().expect("info hash");
+        let magnet = Locator::Torrent {
+            info_hash: Some(hash),
+            source: TorrentSource::Magnet {
+                uri: SensitiveUrl::new("magnet:?xt=urn:btih:placeholder"),
+            },
+        };
+        assert_eq!(locator.dedupe_key(), magnet.dedupe_key());
+        match locator {
+            Locator::Torrent {
+                source: TorrentSource::TorrentBytes { bytes_base64, filename },
+                ..
+            } => {
+                assert_eq!(filename.as_deref(), Some("release.torrent"));
+                assert_eq!(
+                    decode_base64_bounded(&bytes_base64, MAX_TORRENT_BYTES).unwrap(),
+                    torrent
+                );
+            }
+            other => panic!("expected TorrentBytes locator, got {other:?}"),
+        }
+        assert!(locator_from_torrent_bytes(b"", None).is_err());
+    }
+
+    #[test]
     fn decode_base64_and_torrent_parser_reject_invalid_and_oversized_inputs() {
         assert!(decode_base64_bounded("   ", 1024).is_err());
         assert!(decode_base64_bounded("@@@not-b64@@@", 1024).is_err());
-        let oversized = encode_b64(&[b'a'; 128]);
+        let oversized = encode_base64(&[b'a'; 128]);
         assert!(decode_base64_bounded(&oversized, 64).is_err());
 
-        let not_torrent = encode_b64(b"<html>error</html>");
+        let not_torrent = encode_base64(b"<html>error</html>");
         assert!(locator_from_torrent_base64(&not_torrent, Some("bad.torrent")).is_err());
     }
 }

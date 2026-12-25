@@ -64,9 +64,54 @@ impl Supervisor {
         Ok(after)
     }
 
-    /// Starts a failed or cancelled download again from the first step. Bytes
-    /// already on disk are kept and continued.
+    /// Retry only placement when the transfer already finished.
     pub async fn retry(&self, id: &AcquisitionId) -> Result<Acquisition, CoreError> {
+        let current = self.load(id).await?;
+        if current.state == AcquisitionState::Failed
+            && current.plan.download_done()
+            && current.files.iter().any(|f| f.tracking.is_some())
+        {
+            let (_, after) = self
+                .change(id, "retried", AcquisitionEvent::RetryPlacement, |a| {
+                    for file in &mut a.files {
+                        if let Some(tracking) = file.tracking.as_mut() {
+                            if tracking.state
+                                == crate::domain::acquisition::AcquisitionFileState::Failed
+                            {
+                                tracking.state =
+                                    crate::domain::acquisition::AcquisitionFileState::Downloaded;
+                                tracking.error = None;
+                                tracking.ticket = None;
+                                tracking.import_started_at = None;
+                            }
+                        }
+                    }
+                    a.error = None;
+                })
+                .await?;
+            self.wake(id);
+            return Ok(after);
+        }
+        if current.state == AcquisitionState::Failed
+            && current.plan.download_done()
+            && matches!(current.plan.post().placement, StepStatus::Done)
+            && matches!(current.plan.post().import, StepStatus::Failed { .. })
+        {
+            let (_, after) = self
+                .change(id, "retried", AcquisitionEvent::RetryImport, |a| {
+                    a.plan.post_mut().import = StepStatus::Pending;
+                    a.error = None;
+                })
+                .await?;
+            self.wake(id);
+            return Ok(after);
+        }
+        if current.state == AcquisitionState::Failed
+            && current.plan.download_done()
+            && matches!(current.plan.post().placement, StepStatus::Failed { .. })
+        {
+            return self.retry_placement(id).await;
+        }
         let (_, after) = self
             .change(id, "retried", AcquisitionEvent::Retry, |a| {
                 a.plan.restart();
@@ -81,6 +126,31 @@ impl Supervisor {
     /// be placed. Nothing is downloaded again.
     pub async fn retry_placement(&self, id: &AcquisitionId) -> Result<Acquisition, CoreError> {
         let current = self.load(id).await?;
+        if current.state == AcquisitionState::Failed
+            && current.plan.download_done()
+            && current.files.iter().any(|file| file.tracking.is_some())
+        {
+            let (_, after) = self
+                .change(id, "retried", AcquisitionEvent::RetryPlacement, |a| {
+                    for file in &mut a.files {
+                        if let Some(tracking) = file.tracking.as_mut() {
+                            if tracking.state
+                                == crate::domain::acquisition::AcquisitionFileState::Failed
+                            {
+                                tracking.state =
+                                    crate::domain::acquisition::AcquisitionFileState::Downloaded;
+                                tracking.error = None;
+                                tracking.ticket = None;
+                                tracking.import_started_at = None;
+                            }
+                        }
+                    }
+                    a.error = None;
+                })
+                .await?;
+            self.wake(id);
+            return Ok(after);
+        }
         let placement_failed = matches!(current.plan.post().placement, StepStatus::Failed { .. });
         if !(current.plan.download_done() && placement_failed) {
             return Err(CoreError::invalid(
@@ -125,6 +195,19 @@ impl Supervisor {
         let to_clean = to_clean.ok_or_else(|| {
             CoreError::transient("This download keeps changing. Try again in a moment.")
         })?;
+        let file_lock = self.file_lock(id);
+        let _file_guard = file_lock.lock().await;
+        let latest = self.load(id).await?;
+        let expected = if to_clean.state.is_finished() {
+            to_clean.state
+        } else {
+            AcquisitionState::Cancelled
+        };
+        if latest.state != expected {
+            return Err(CoreError::transient(
+                "This download changed while being removed. Try again.",
+            ));
+        }
         if to_clean.state != AcquisitionState::Completed {
             self.remove_job(&to_clean, true).await;
         }
@@ -146,6 +229,8 @@ impl Supervisor {
         event: AcquisitionEvent,
         edit: impl Fn(&mut Acquisition),
     ) -> Result<(Acquisition, Acquisition), CoreError> {
+        let lock = self.file_lock(id);
+        let _guard = lock.lock().await;
         for _ in 0..RACE_RETRIES {
             let before = self.load(id).await?;
             if transition(before.state, event).is_err() {

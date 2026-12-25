@@ -78,4 +78,7 @@ pub struct ReleaseCandidate {
     pub info_hash: Option<InfoHash>,
     pub seeders: Option<u32>,
     pub cache: CacheState,
+    /// Verified primary media files inside this candidate's pack/batch, when known.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<crate::domain::search::PackFileInfo>,
 }

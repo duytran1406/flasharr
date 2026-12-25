@@ -26,7 +26,7 @@ pub struct AuthSessions(pub Arc<AuthService>);
 impl SessionValidator for AuthSessions {
     async fn validate(&self, token: &str) -> Option<SessionUser> {
         match self.0.validate(token).await {
-            Ok(user) => user.map(|user_id| SessionUser { user_id }),
+            Ok(user) => user.map(|(user_id, role)| SessionUser { user_id, role }),
             Err(error) => {
                 tracing::warn!(%error, "session check failed; treating the session as absent");
                 None

@@ -344,7 +344,40 @@ async fn ensure_scanned_movie_row(
             meta.media.ids.imdb.as_deref(),
         )
     });
+    // Provider metadata is authoritative; folder/title resemblance is not membership.
+    let collection_id =
+        if let Some(collection) = meta.belongs_to_collection.as_ref().filter(|c| c.id > 0) {
+            let saved = if let Some(existing) = repo.collection_by_tmdb_id(collection.id).await? {
+                existing
+            } else {
+                repo.upsert_collection(&flasharr_store::embedded_library::UpsertCollection {
+                    tmdb_id: collection.id,
+                    title: collection
+                        .name
+                        .clone()
+                        .unwrap_or_else(|| format!("Collection {}", collection.id)),
+                    monitored: false,
+                    root_folder_id: Some(root_folder_id),
+                    quality_profile_id: Some(quality_profile_id),
+                    overview: None,
+                    poster: collection.poster.clone(),
+                })
+                .await?
+            };
+            Some(saved.id)
+        } else {
+            None
+        };
     if let Some(existing) = repo.movie_by_tmdb_id(tmdb_id).await? {
+        if let Some(collection_id) = collection_id {
+            EmbeddedCatalogStore::attach_collection_movies(
+                repo,
+                collection_id,
+                &[tmdb_id],
+                now_epoch_ms(),
+            )
+            .await?;
+        }
         return Ok((existing, false));
     }
     if let Some(by_folder) = repo
@@ -375,7 +408,7 @@ async fn ensure_scanned_movie_row(
             backdrop: meta.backdrop.clone(),
             genres,
             rating: meta.vote_average,
-            collection_id: None,
+            collection_id,
             root_folder_id,
             folder_path: folder_str.to_owned(),
             quality_profile_id,
@@ -771,5 +804,87 @@ fn fallback_title_from_ids(kind: MediaKind, ids: &ExternalIds) -> String {
         format!("{prefix} {imdb}")
     } else {
         prefix.to_owned()
+    }
+}
+
+#[cfg(test)]
+mod collection_tests {
+    use super::*;
+    use flasharr_core::{app::embedded_arr::CatalogMovie, ports::metadata::CollectionRef};
+
+    #[tokio::test]
+    async fn scan_keeps_authoritative_collection_and_existing_movie_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo =
+            SqliteEmbeddedLibraryRepo::new(flasharr_store::Store::open(dir.path()).await.unwrap());
+        let root = repo
+            .add_root_folder(StoreMediaKind::Movie, "/movies")
+            .await
+            .unwrap();
+        let profile = repo
+            .default_quality_profile(StoreMediaKind::Movie)
+            .await
+            .unwrap()
+            .unwrap();
+        let existing = repo
+            .save_movie(
+                &CatalogMovie {
+                    tmdb_id: 603,
+                    title: "Old A".into(),
+                    root_folder_id: root.id,
+                    quality_profile_id: profile.id,
+                    folder_path: "/movies/A".into(),
+                    status: "released".into(),
+                    minimum_availability: "released".into(),
+                    monitored: false,
+                    ..Default::default()
+                },
+                1,
+            )
+            .await
+            .unwrap();
+        let mut scanned = ScannedMovie {
+            metadata: MediaDetails {
+                media: MediaRef {
+                    kind: MediaKind::Movie,
+                    ids: ExternalIds {
+                        tmdb: Some(603),
+                        ..Default::default()
+                    },
+                    title: "Old A".into(),
+                    year: None,
+                },
+                belongs_to_collection: Some(CollectionRef {
+                    id: 974787,
+                    name: Some("Confirmed".into()),
+                    poster: None,
+                    backdrop: None,
+                }),
+                ..Default::default()
+            },
+            folder_path: "/movies/A".into(),
+            file_path: "/movies/A/movie.mkv".into(),
+            size_bytes: 10,
+            quality: Default::default(),
+            sidecar_subtitles: vec![],
+        };
+        let (_, created) =
+            ensure_scanned_movie_row(&repo, root.id, profile.id, "/movies/A", &scanned)
+                .await
+                .unwrap();
+        assert!(!created);
+        let saved = repo.movie_by_tmdb_id(603).await.unwrap().unwrap();
+        assert_eq!(saved.collection_tmdb_id, Some(974787));
+        assert!(!saved.monitored);
+        assert_eq!(saved.folder_path, existing.folder_path);
+        scanned.metadata.media.ids.tmdb = Some(604);
+        scanned.metadata.media.title = "New B".into();
+        let (saved, created) =
+            ensure_scanned_movie_row(&repo, root.id, profile.id, "/movies/B", &scanned)
+                .await
+                .unwrap();
+        assert!(created);
+        assert_eq!(saved.collection_tmdb_id, Some(974787));
+        assert_eq!(repo.list_collections().await.unwrap().len(), 1);
     }
 }

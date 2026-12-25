@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Play, VideoOff, X } from 'lucide-svelte';
+  import { VideoOff, X } from 'lucide-svelte';
   import { Modal } from '@media-set/core-ui';
 
   interface Props {
@@ -18,23 +18,15 @@
   );
 </script>
 
-<Modal
-  {open}
-  {onClose}
-  maxWidth="920px"
-  accent="var(--cui-primary)"
-  ariaLabel={`${title} Official Trailer`}
->
+<Modal {open} {onClose} maxWidth="920px" noPad ariaLabel={`${title} Official Trailer`}>
   {#snippet header()}
-    <div class="trailer-head">
-      <div class="trailer-title-wrap">
-        <Play size={20} aria-hidden="true" />
-        <h3>{title} · Trailer</h3>
-      </div>
-      <button type="button" class="close-btn" aria-label="Close trailer" onclick={onClose}>
-        <X size={20} aria-hidden="true" />
-      </button>
+    <div>
+      <h2 class="modal-title">Trailer</h2>
+      <p class="modal-subtitle">{title}</p>
     </div>
+    <button type="button" class="cui-icon-button" aria-label="Close trailer" onclick={onClose}>
+      <X size={18} aria-hidden="true" />
+    </button>
   {/snippet}
 
   <div class="trailer-stage">
@@ -47,94 +39,32 @@
       ></iframe>
     {:else}
       <div class="trailer-empty">
-        <VideoOff size={32} aria-hidden="true" />
-        <p>No official trailer key is indexed for this title yet.</p>
+        <VideoOff size={24} aria-hidden="true" />
+        <p>No official trailer is available for this title.</p>
       </div>
     {/if}
   </div>
 </Modal>
 
 <style>
-  .trailer-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--cui-space-sm);
-    width: 100%;
-    padding: 0.75rem 1rem;
-    border-bottom: 1px solid var(--cui-glass-border);
-  }
-
-  .trailer-title-wrap {
-    display: flex;
-    align-items: center;
-    gap: 0.55rem;
-    min-width: 0;
-  }
-
-  .trailer-title-wrap :global(svg) {
-    color: var(--cui-primary);
-    font-size: 1.2rem;
-  }
-
-  .trailer-title-wrap h3 {
-    margin: 0;
-    font-size: var(--cui-text-sm);
-    font-weight: 800;
-    color: var(--cui-text-primary);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .close-btn {
-    width: 36px;
-    height: 36px;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-hover);
-    color: var(--cui-text-secondary);
-    display: grid;
-    place-items: center;
-    cursor: pointer;
-  }
-
-  .close-btn:hover {
-    color: var(--cui-text-primary);
-    border-color: var(--cui-glass-border-active);
-  }
-
   .trailer-stage {
-    position: relative;
-    width: 100%;
     aspect-ratio: 16 / 9;
     background: var(--cui-surface-0);
-    border-radius: 0 0 var(--cui-radius-card, 12px) var(--cui-radius-card, 12px);
-    overflow: hidden;
   }
-
-  .trailer-stage iframe {
-    position: absolute;
-    inset: 0;
+  iframe {
+    display: block;
     width: 100%;
     height: 100%;
     border: 0;
   }
-
   .trailer-empty {
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: var(--cui-space-xs);
     height: 100%;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 0.5rem;
-    color: var(--cui-text-tertiary);
-    padding: 2rem;
+    padding: var(--cui-space-md);
+    color: var(--cui-text-secondary);
     text-align: center;
-  }
-
-  .trailer-empty :global(svg) {
-    font-size: 2rem;
-    color: var(--cui-text-tertiary);
   }
 </style>

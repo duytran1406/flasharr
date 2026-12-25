@@ -54,7 +54,7 @@ async fn setup_creates_the_admin_the_api_key_and_a_live_session() {
         .validate(outcome.session.token.expose())
         .await
         .unwrap();
-    assert_eq!(user, Some(outcome.user.id));
+    assert_eq!(user, Some((outcome.user.id, UserRole::Admin)));
     assert!(!f.auth.setup_needed().await.unwrap());
 }
 
@@ -272,4 +272,72 @@ async fn the_api_key_checks_rotates_and_is_never_returned_by_a_read() {
     assert!(!f.auth.check_api_key(rotated.expose()).await.unwrap());
     let stored = f.secrets.get(API_KEY_SCOPE, API_KEY_NAME).await.unwrap();
     assert!(stored.is_none());
+}
+
+#[tokio::test]
+async fn viewer_lifecycle_revokes_sessions_and_protects_admin() {
+    let f = fixture();
+    let admin = set_up(&f).await;
+
+    let viewer = f
+        .auth
+        .create_viewer("friend", "viewer long password")
+        .await
+        .unwrap();
+    assert_eq!(viewer.role, UserRole::Viewer);
+
+    let all = f.auth.list_users().await.unwrap();
+    assert_eq!(all.len(), 2);
+
+    let login = f
+        .auth
+        .login("friend", "viewer long password", "c-viewer")
+        .await
+        .unwrap();
+    assert_eq!(login.user.role, UserRole::Viewer);
+    assert_eq!(
+        f.auth.validate(login.session.token.expose()).await.unwrap(),
+        Some((viewer.id, UserRole::Viewer))
+    );
+
+    // Refuse resetting or deleting the admin through viewer endpoints.
+    assert_eq!(
+        f.auth
+            .reset_viewer_password(admin.user.id, "another long password")
+            .await
+            .unwrap_err()
+            .class(),
+        &ErrorClass::Invalid
+    );
+    assert_eq!(
+        f.auth.delete_viewer(admin.user.id).await.unwrap_err().class(),
+        &ErrorClass::Invalid
+    );
+
+    // Resetting viewer password immediately revokes existing viewer sessions.
+    f.auth
+        .reset_viewer_password(viewer.id, "new viewer password")
+        .await
+        .unwrap();
+    assert!(f
+        .auth
+        .validate(login.session.token.expose())
+        .await
+        .unwrap()
+        .is_none());
+    let login2 = f
+        .auth
+        .login("friend", "new viewer password", "c-viewer")
+        .await
+        .unwrap();
+
+    // Deleting viewer revokes its session and removes the account.
+    f.auth.delete_viewer(viewer.id).await.unwrap();
+    assert!(f
+        .auth
+        .validate(login2.session.token.expose())
+        .await
+        .unwrap()
+        .is_none());
+    assert_eq!(f.auth.list_users().await.unwrap().len(), 1);
 }

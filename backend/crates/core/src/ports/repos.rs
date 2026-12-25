@@ -89,6 +89,45 @@ pub trait SettingsRepo: Send + Sync {
     async fn put(&self, section: &str, json: &str) -> Result<(), CoreError>;
 }
 
+/// Account authorization role stored on `users.role`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum UserRole {
+    /// Full administrator access.
+    #[default]
+    Admin,
+    /// Server-enforced read-only viewer access (Smart Search allowed, grabs/mutations blocked).
+    Viewer,
+}
+
+impl UserRole {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Admin => "admin",
+            Self::Viewer => "viewer",
+        }
+    }
+
+    #[must_use]
+    pub fn parse_role(raw: &str) -> Self {
+        if raw.trim().eq_ignore_ascii_case("viewer") {
+            Self::Viewer
+        } else {
+            Self::Admin
+        }
+    }
+
+    #[must_use]
+    pub const fn is_admin(self) -> bool {
+        matches!(self, Self::Admin)
+    }
+
+    #[must_use]
+    pub const fn is_viewer(self) -> bool {
+        matches!(self, Self::Viewer)
+    }
+}
+
 /// A stored user.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UserRecord {
@@ -96,6 +135,7 @@ pub struct UserRecord {
     pub username: String,
     /// A PHC string; never leaves the auth service.
     pub password_hash: String,
+    pub role: UserRole,
     pub created_at: Timestamp,
 }
 
@@ -104,6 +144,7 @@ pub struct UserRecord {
 pub struct NewUser {
     pub username: String,
     pub password_hash: String,
+    pub role: UserRole,
 }
 
 /// Users.
@@ -115,9 +156,17 @@ pub trait UserRepo: Send + Sync {
     /// requests racing cannot both create an administrator.
     async fn create_first(&self, user: &NewUser, now: Timestamp) -> Result<UserRecord, CoreError>;
 
+    /// Creates an additional user account (for example a read-only viewer).
+    /// Returns `Invalid` if a user with the same username already exists (case-insensitive).
+    async fn create(&self, user: &NewUser, now: Timestamp) -> Result<UserRecord, CoreError>;
+
+    /// Lists all users ordered by id ascending.
+    async fn list(&self) -> Result<Vec<UserRecord>, CoreError>;
+
     async fn find_by_username(&self, username: &str) -> Result<Option<UserRecord>, CoreError>;
     async fn get(&self, id: i64) -> Result<Option<UserRecord>, CoreError>;
     async fn set_password_hash(&self, id: i64, password_hash: &str) -> Result<(), CoreError>;
+    async fn delete(&self, id: i64) -> Result<(), CoreError>;
 }
 
 /// A stored session. Only a hash of the token is stored.

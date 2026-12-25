@@ -15,9 +15,9 @@
   /**
    * Authentic Sonarr/Radarr Root Folders Tile Grid + Modal (`RootFolderEditor.svelte`).
    * Renders each configured Root Folder as a compact tile with disk free space bar &
-   * health badge, followed by a `+` Add Root Folder tile. Clicking a folder tile opens
+   * health badge, followed by a `+` Add root folder tile. Clicking a folder tile opens
    * an inspector `<Modal>` with `Delete` on the left and `Scan Folder` / `Close` on the right;
-   * clicking `+` opens the Add Root Folder `<Modal>`.
+   * clicking `+` opens the Add root folder `<Modal>`.
    */
   import { Badge, Button, Modal } from '@media-set/core-ui';
   import { api } from '$lib/api/client';
@@ -241,14 +241,14 @@
     onclick={openAdd}
   >
     <span class="add-plus"><FolderPlus size={24} aria-hidden="true" /></span>
-    <strong>Add Root Folder</strong>
+    <strong>Add root folder</strong>
     <span class="add-hint">
       e.g. {mediaScope === 'movie' ? '/media/movies' : '/media/tv'}
     </span>
   </button>
 </div>
 
-<!-- Add Root Folder Modal -->
+<!-- Add root folder Modal -->
 <Modal
   open={addModalOpen}
   onClose={() => {
@@ -256,7 +256,7 @@
   }}
   maxWidth="540px"
   accent="var(--cui-primary)"
-  ariaLabel="Add Root Folder"
+  ariaLabel="Add root folder"
 >
   {#snippet header()}
     <div class="modal-head-wrap">
@@ -290,10 +290,10 @@
     }}
   >
     <label class="field-col" for="new-root-folder-input">
-      <span class="field-caption">CONTAINER PATH</span>
+      <span class="field-caption">Container path</span>
       <input
         id="new-root-folder-input"
-        class="cyber-input"
+        class="cui-field cyber-input"
         type="text"
         bind:value={newRootPath}
         placeholder={mediaScope === 'movie' ? '/media/movies' : '/media/tv'}
@@ -304,7 +304,7 @@
 
     <p class="helper-note">
       Mount downloads and media under one shared parent volume (e.g. <code>/data/downloads</code>
-      and <code>/data/media</code>) for instant zero-copy hardlinks.
+      and <code>/data/media</code>) to allow hardlinks where supported.
     </p>
 
     {#if rootError}
@@ -333,7 +333,7 @@
           loading={addingRoot}
           onclick={() => void submitNewRootFolder()}
           ><Plus size={16} aria-hidden="true" />
-          ADD ROOT FOLDER
+          Add root folder
         </Button>
       </div>
     </div>
@@ -355,7 +355,7 @@
       <div>
         <div class="modal-title-line">
           <span class="modal-icon"><FolderHeart size={18} aria-hidden="true" /></span>
-          <h3>Root Folder Details</h3>
+          <h3>Root folder details</h3>
         </div>
         <p class="modal-sub">Inspect disk free space, verify health, or scan existing files.</p>
       </div>
@@ -382,7 +382,7 @@
     {@const healthProblem = folderHealthIssue(inspectTarget.path)}
     <div class="modal-stack">
       <div class="inspect-box">
-        <span class="field-caption">MOUNTED PATH</span>
+        <span class="field-caption">Mounted path</span>
         <code class="inspect-path">{inspectTarget.path}</code>
         <div class="inspect-metrics">
           <span>Free: <b>{formatQueueBytes(freeBytes)}</b></span>
@@ -472,7 +472,7 @@
 <style>
   .arr-tile-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 265px), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 248px), 1fr));
     gap: var(--cui-space-sm);
   }
 
@@ -484,8 +484,8 @@
     gap: 0.65rem;
     min-height: 118px;
     padding: 0.85rem 1rem;
-    background: var(--cui-glass);
-    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-surface-1);
+    border: 1px solid var(--cui-line);
     border-radius: var(--cui-radius-md);
     color: inherit;
     text-align: start;
@@ -497,13 +497,13 @@
   }
 
   .arr-tile:hover {
-    border-color: color-mix(in srgb, var(--cui-primary) 50%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-primary) 5%, var(--cui-glass));
+    border-color: color-mix(in srgb, var(--cui-primary) 50%, var(--cui-line));
+    background: color-mix(in srgb, var(--cui-primary) 5%, var(--cui-surface-1));
   }
 
   .arr-tile.has-issue {
-    border-color: color-mix(in srgb, var(--cui-danger) 42%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-danger) 6%, var(--cui-glass));
+    border-color: color-mix(in srgb, var(--cui-danger) 42%, var(--cui-line));
+    background: color-mix(in srgb, var(--cui-danger) 6%, var(--cui-surface-1));
   }
 
   .tile-top {
@@ -523,14 +523,14 @@
   }
 
   .folder-icon {
-    font-size: 1.05rem;
+    font-size: var(--cui-text-base);
     color: var(--cui-primary);
     flex-shrink: 0;
   }
 
   .tile-path {
     font-family: var(--cui-font-mono);
-    font-size: 0.84rem;
+    font-size: var(--cui-text-sm);
     color: var(--cui-text-primary);
     min-width: 0;
     overflow: hidden;
@@ -550,7 +550,7 @@
     justify-content: space-between;
     gap: 6px;
     font-family: var(--cui-font-mono);
-    font-size: 0.68rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
   }
 
@@ -563,14 +563,14 @@
     height: 6px;
     border-radius: var(--cui-radius-full);
     background: var(--cui-input-bg-heavy);
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
     overflow: hidden;
   }
 
   .space-bar-fill {
     display: block;
     height: 100%;
-    background: linear-gradient(90deg, var(--cui-primary), var(--cui-secondary));
+    background: var(--cui-primary);
   }
 
   .space-bar-fill.warn {
@@ -586,7 +586,7 @@
     min-height: 118px;
     padding: var(--cui-space-md);
     border-radius: var(--cui-radius-md);
-    border: 1px dashed color-mix(in srgb, var(--cui-primary) 34%, var(--cui-glass-border));
+    border: 1px dashed color-mix(in srgb, var(--cui-primary) 34%, var(--cui-line));
     background: color-mix(in srgb, var(--cui-surface-2) 55%, transparent);
     color: var(--cui-text-secondary);
     cursor: pointer;
@@ -603,7 +603,7 @@
   }
 
   .add-plus {
-    font-size: 1.5rem;
+    font-size: var(--cui-text-2xl);
     color: var(--cui-primary);
   }
 
@@ -615,7 +615,7 @@
 
   .add-hint {
     font-family: var(--cui-font-mono);
-    font-size: 0.65rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
   }
 
@@ -636,7 +636,7 @@
 
   .modal-icon {
     color: var(--cui-primary);
-    font-size: 1.25rem;
+    font-size: var(--cui-text-xl);
   }
 
   .modal-title-line h3 {
@@ -667,21 +667,13 @@
 
   .field-caption {
     font-family: var(--cui-font-mono);
-    font-size: 0.64rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
-    letter-spacing: 0.08em;
     color: var(--cui-text-tertiary);
   }
 
   .cyber-input {
-    min-height: var(--cui-touch-min);
-    padding: 0 0.8rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-input-bg);
-    color: var(--cui-text-primary);
     font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
   }
 
   .helper-note {
@@ -701,9 +693,9 @@
     flex-direction: column;
     gap: 6px;
     padding: var(--cui-space-sm) var(--cui-space-md);
-    border-radius: var(--cui-radius-surface, 10px);
+    border-radius: var(--cui-radius-surface);
     background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
   }
 
   .inspect-path {
@@ -718,7 +710,7 @@
     flex-wrap: wrap;
     gap: 6px;
     font-family: var(--cui-font-mono);
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
   }
 

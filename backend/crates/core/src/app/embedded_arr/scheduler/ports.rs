@@ -272,6 +272,7 @@ impl AutomatedCandidate {
             info_hash,
             seeders,
             cache,
+            files: Vec::new(),
         };
         Ok(Self::from_release_candidate(candidate))
     }
@@ -402,6 +403,7 @@ impl PortSearchExecutor {
                     seeders: None,
                     origin_label: None,
                     cache_hint: None,
+                    files: Vec::new(),
                 };
                 if let Some(cand) = candidate_from_raw(
                     &raw,

@@ -1,152 +1,155 @@
 <script lang="ts">
-  import { ListChecks, X } from 'lucide-svelte';
-  import { Badge, Button } from '@media-set/core-ui';
+  import { X } from 'lucide-svelte';
+  import SmartSearchClearCacheButton from './SmartSearchClearCacheButton.svelte';
 
   interface Props {
     loading?: boolean;
     title?: string;
     year?: string | number | null;
-    canSmartGrab?: boolean;
+    context?: string;
+    cacheLabel?: string | null;
+    canClearCache?: boolean;
+    onClearCache?: () => void;
     onClose?: () => void;
-    onSmartGrab?: () => void;
   }
 
   let {
     loading = false,
     title = 'Results',
     year = null,
-    canSmartGrab = false,
+    context = 'Movie',
+    cacheLabel = null,
+    canClearCache = false,
+    onClearCache,
     onClose,
-    onSmartGrab,
   }: Props = $props();
 </script>
 
-<div class="header-main">
-  <div class="badge-row">
-    <Badge text="SMART SEARCH" variant="smart" size="sm" />
-    <span class="header-hint"
-      >{loading ? 'Searching configured sources' : 'Ranked by Quality Profile · all sources'}</span
-    >
+<div class="search-header">
+  <div class="header-main">
+    <h2 class="modal-title">
+      {title}{#if year}
+        <span>({year})</span>{/if}
+    </h2>
+    <p class="modal-subtitle">
+      {context} · {loading ? 'Searching configured sources' : cacheLabel || 'Smart Search'}
+    </p>
   </div>
-  <h2>
-    {title}
-    {#if year}<span class="year">({year})</span>{/if}
-  </h2>
-</div>
-<div class="header-actions">
-  {#if canSmartGrab}
-    <Button
-      size="md"
-      title="Combine eligible releases across sources and show season gaps"
-      onclick={() => onSmartGrab?.()}
-      ><ListChecks size={18} aria-hidden="true" /> Build season plan</Button
+
+  <div class="header-actions">
+    {#if !loading && (cacheLabel || (canClearCache && onClearCache))}
+      <div class="header-cache-group">
+        <span class="cache-pill" class:is-cached={Boolean(cacheLabel)}>
+          <span class="cache-dot" aria-hidden="true"></span>
+          <span>{cacheLabel || 'Live'}</span>
+        </span>
+        {#if canClearCache && onClearCache}
+          <SmartSearchClearCacheButton iconOnly onClear={onClearCache} label="Hold to clear cache" />
+        {/if}
+      </div>
+    {/if}
+
+    <button
+      type="button"
+      class="cui-icon-button close-btn"
+      onclick={onClose}
+      aria-label="Close Smart Search"
     >
-  {/if}
-  <button
-    type="button"
-    class="close-btn"
-    onclick={() => onClose?.()}
-    aria-label="Close Smart Search"
-  >
-    <X size={20} aria-hidden="true" />
-  </button>
+      <X size={18} aria-hidden="true" />
+    </button>
+  </div>
 </div>
 
 <style>
-  .header-main {
-    flex: 1;
-    min-width: 0;
-  }
-
-  .badge-row {
-    display: flex;
-    flex-wrap: wrap;
+  .search-header {
+    width: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     gap: var(--cui-space-sm);
   }
-
-  .header-hint {
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-tertiary);
-  }
-
-  h2 {
+  .header-main {
+    min-width: 0;
     overflow-wrap: anywhere;
-    margin: var(--cui-space-xs) 0 0;
-    font-size: var(--cui-text-xl);
-    font-weight: 800;
-    color: var(--cui-text-primary);
   }
-
-  .year {
+  .modal-title {
+    margin: 0;
+    font-size: 1.2rem;
+    line-height: 1.25;
+  }
+  .modal-subtitle {
+    margin: 2px 0 0;
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-secondary);
+  }
+  .modal-title span {
     color: var(--cui-text-tertiary);
-    font-family: var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
-    font-weight: 500;
-    margin-left: var(--cui-space-xs);
+    font-weight: 400;
   }
-
   .header-actions {
-    display: flex;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--cui-space-xs);
+    flex: none;
+  }
+  .header-cache-group {
+    display: inline-flex;
     align-items: center;
     gap: var(--cui-space-xs);
   }
-
-  .close-btn {
-    background: var(--cui-surface-hover);
-    border: 1px solid var(--cui-glass-border);
-    color: var(--cui-text-secondary);
-    width: var(--cui-touch-min);
-    height: var(--cui-touch-min);
-    border-radius: var(--cui-radius-full);
-    display: flex;
+  .cache-pill {
+    --cp-edge: var(--cui-line-strong);
+    display: inline-flex;
     align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    transition:
-      background var(--cui-duration-fast) var(--cui-ease-standard),
-      color var(--cui-duration-fast) var(--cui-ease-standard),
-      border-color var(--cui-duration-fast) var(--cui-ease-standard);
+    gap: 6px;
+    height: 30px;
+    padding: 0 10px;
+    border: 1px solid var(--cp-edge);
+    border-radius: 0;
+    clip-path: var(--cui-chamfer-xs);
+    background:
+      linear-gradient(135deg, var(--cp-edge) 0 4px, transparent 4.3px),
+      linear-gradient(315deg, var(--cp-edge) 0 4px, transparent 4.3px),
+      var(--cui-surface-2);
+    background-origin: border-box;
+    font-family: var(--cui-font-mono);
+    font-size: 0.68rem;
+    font-weight: 600;
+    color: var(--cui-text-secondary);
+    white-space: nowrap;
   }
-
-  @media (hover: hover) {
-    .close-btn:hover {
-      background: var(--cui-surface-active);
-      border-color: var(--cui-glass-border-active);
-      color: var(--cui-text-primary);
+  .cache-pill.is-cached {
+    --cp-edge: color-mix(in srgb, var(--cui-primary) 34%, var(--cui-line-strong));
+    color: var(--cui-primary);
+  }
+  .cache-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--cui-success);
+    flex: none;
+  }
+  .cache-pill.is-cached .cache-dot {
+    background: var(--cui-primary);
+  }
+  .close-btn {
+    min-width: 38px;
+    min-height: 38px;
+    border-radius: 0;
+    clip-path: var(--cui-chamfer-sm);
+  }
+  @media (pointer: coarse) {
+    .close-btn {
+      min-width: 44px;
+      min-height: 44px;
     }
   }
-
-  .close-btn:focus-visible {
-    outline: 2px solid var(--cui-primary);
-    outline-offset: 2px;
-  }
-
   @media (max-width: 640px) {
-    :global(.modal-header-content):has(.header-main) {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      gap: var(--cui-space-xs);
+    .search-header {
+      align-items: start;
     }
-    .header-actions {
-      display: contents;
-    }
-    .header-actions :global(.flasharr-btn) {
-      grid-column: 1 / -1;
-      justify-self: start;
-    }
-    .close-btn {
-      grid-column: 2;
-      grid-row: 1;
-    }
-    .header-hint {
+    .cache-pill {
       display: none;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .close-btn {
-      transition: none;
     }
   }
 </style>

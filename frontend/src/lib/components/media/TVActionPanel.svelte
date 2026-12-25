@@ -1,13 +1,11 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
-  import { Captions, ExternalLink, Play } from 'lucide-svelte';
+  import { Library, SlidersHorizontal, TextSearch } from 'lucide-svelte';
   import { resolve } from '$app/paths';
-  import { Button } from '@media-set/core-ui';
+  import { Button, PrimaryButton } from '@media-set/core-ui';
   import type { TMDBTVShowDetails } from '$lib/services/tmdb';
-  import { formatDiskSize, type SonarrSeries } from '$lib/stores/arr';
+  import type { SonarrSeries } from '$lib/stores/arr';
   import type { LibraryProgress } from './TVDetailHero.svelte';
-  import { realExternalId } from './libraryCrud';
-  import { tvArrController } from './libraryTitleController.svelte';
+  import { realExternalId } from '$lib/services/libraryCrud';
 
   interface Props {
     tv: TMDBTVShowDetails | null;
@@ -17,8 +15,7 @@
     libraryProgress: LibraryProgress | null;
     contentRating: string;
     tags: { id?: number; name: string }[];
-    discovery: Snippet;
-    onWatchTrailer?: () => void;
+    onSmartSearch: () => void;
     ratingSource: string;
   }
 
@@ -30,34 +27,9 @@
     libraryProgress,
     contentRating,
     tags,
-    discovery,
-    onWatchTrailer,
+    onSmartSearch,
     ratingSource,
   }: Props = $props();
-
-  $effect(() => {
-    if (inLibrary && librarySeries) {
-      tvArrController.sync({
-        id: librarySeries.id,
-        title: librarySeries.title,
-        monitored: librarySeries.monitored,
-        path: librarySeries.path,
-        qualityProfileId: librarySeries.qualityProfileId,
-      });
-    } else if (!inLibrary) {
-      tvArrController.sync(null);
-    }
-  });
-
-  const synced = $derived(
-    tvArrController.titleId !== null && tvArrController.titleId === librarySeries?.id,
-  );
-  const isMonitored = $derived(
-    synced ? tvArrController.monitored : Boolean(librarySeries?.monitored),
-  );
-  const selectedProfile = $derived(
-    tvArrController.qualityProfiles.find((p) => p.id === tvArrController.activeProfileId) ?? null,
-  );
 
   function formatFirstAir(dateStr: string, fallbackYear?: number): string {
     if (dateStr) {
@@ -75,27 +47,33 @@
 </script>
 
 <aside class="detail-sidebar">
-  {#if inLibrary && librarySeries?.id}
-    <div class="action-panel glass-panel">
-      <div class="sidebar-card-title">Media</div>
+  <div class="action-panel glass-panel">
+    {#if inLibrary && librarySeries?.id}
       <Button
         href={resolve('/library/series/[id]', { id: String(librarySeries.id) })}
         variant="secondary"
-        size="sm"
+        size="md"
         width="100%"
       >
-        <Captions size={16} aria-hidden="true" /> Files &amp; Subtitles
+        <SlidersHorizontal size={16} aria-hidden="true" />
+        <span>Manage</span>
+        {#if libraryProgress}
+          <span class="manage-meta">{libraryProgress.acquired}/{libraryProgress.total} ep</span>
+        {/if}
       </Button>
-      {#if onWatchTrailer}
-        <Button variant="ghost" size="sm" width="100%" disabled={loading} onclick={onWatchTrailer}
-          ><Play size={16} aria-hidden="true" /> Watch Trailer</Button
-        >
-      {/if}
-    </div>
-  {:else if !inLibrary}
-    {@render discovery()}
-  {/if}
-  <div class="stats-panel glass-panel">
+    {:else}
+      <div class="library-status-pill" role="status">
+        <span class="status-dot" aria-hidden="true"></span>
+        <Library size={15} aria-hidden="true" />
+        <span>Not in Library</span>
+      </div>
+    {/if}
+    <PrimaryButton size="md" width="100%" disabled={loading} onclick={onSmartSearch}>
+      <TextSearch size={18} aria-hidden="true" /> Smart Search
+    </PrimaryButton>
+  </div>
+
+  <div class="stats-panel bento-card">
     {#if loading}
       {#each [1, 2, 3, 4] as idx (idx)}
         <div class="info-row">
@@ -108,13 +86,13 @@
         <span class="value value-primary">{tv.status || 'Unknown'}</span>
       </div>
 
-      <div class="info-section-label">Broadcast Details</div>
+      <div class="info-section-label">Broadcast</div>
       <div class="info-row">
         <span class="label">First Air</span>
         <span class="value">{formatFirstAir(tv.first_air_date, librarySeries?.year)}</span>
       </div>
       <div class="info-row">
-        <span class="label">Content rating</span>
+        <span class="label">Rating</span>
         <span class="value value-gold">{contentRating}</span>
       </div>
       <div class="info-row">
@@ -133,9 +111,10 @@
       {/if}
 
       {#if tv.vote_average > 0}
+        <div class="info-section-label">Scores</div>
         <div class="info-row">
-          <span class="label">{ratingSource} rating</span>
-          <span class="value">{tv.vote_average.toFixed(1)} / 10</span>
+          <span class="label">{ratingSource} score</span>
+          <span class="value">{Math.round(tv.vote_average * 10)}%</span>
         </div>
       {/if}
 
@@ -145,7 +124,7 @@
       </div>
 
       {@const cleanTmdb = realExternalId(tv.id)}
-      {@const cleanImdb = tv.external_ids?.imdb_id || (synced ? tvArrController.imdbId : null)}
+      {@const cleanImdb = tv.external_ids?.imdb_id}
       {#if cleanTmdb !== null || cleanImdb}
         <div class="external-links">
           {#if cleanTmdb !== null}
@@ -153,11 +132,10 @@
               href="https://www.themoviedb.org/tv/{cleanTmdb}"
               target="_blank"
               rel="noreferrer"
-              class="ext-link-pill"
+              class="link-icon"
               aria-label="Open on TMDB"
             >
-              <span>TMDB</span>
-              <ExternalLink size={16} aria-hidden="true" />
+              <img src="/images/integrations/tmdb.svg" alt="TMDB" />
             </a>
           {/if}
           {#if cleanImdb}
@@ -165,40 +143,13 @@
               href="https://www.imdb.com/title/{cleanImdb}"
               target="_blank"
               rel="noreferrer"
-              class="ext-link-pill is-gold"
+              class="link-icon"
               aria-label="Open on IMDb"
             >
-              <span>IMDb</span>
-              <ExternalLink size={16} aria-hidden="true" />
+              <span class="imdb-mark">IMDb</span>
             </a>
           {/if}
         </div>
-      {/if}
-
-      {#if inLibrary && librarySeries}
-        <div class="info-section-label">IN LIBRARY</div>
-        <div class="info-row">
-          <span class="label">Monitoring</span>
-          <span class="value" class:value-mint={isMonitored} class:value-muted={!isMonitored}>
-            {isMonitored ? 'On' : 'Off'}
-          </span>
-        </div>
-        {#if tvArrController.activeProfileName || selectedProfile}
-          <div class="info-row">
-            <span class="label">Profile</span>
-            <span class="value">{selectedProfile?.name ?? tvArrController.activeProfileName}</span>
-          </div>
-        {/if}
-        {#if libraryProgress}
-          <div class="info-row">
-            <span class="label">Acquired</span>
-            <span class="value">{libraryProgress.acquired}/{libraryProgress.total}</span>
-          </div>
-          <div class="info-row">
-            <span class="label">On Disk</span>
-            <span class="value">{formatDiskSize(libraryProgress.sizeOnDisk)}</span>
-          </div>
-        {/if}
       {/if}
     {/if}
   </div>
@@ -216,9 +167,10 @@
   .skeleton {
     position: relative;
     overflow: hidden;
-    border-radius: var(--cui-radius-md);
+    border-radius: var(--cui-radius-sm);
+    background: var(--cui-surface-2);
   }
-  .skeleton::after {
+  .skeleton:after {
     content: '';
     position: absolute;
     inset: 0;
@@ -236,69 +188,56 @@
   .skeleton-small-text {
     width: 80%;
     height: 0.8rem;
-    margin-bottom: 0.4rem;
+    margin-bottom: var(--cui-space-xxs);
   }
-  .detail-sidebar {
-    position: relative;
-    z-index: 2;
+  .external-links {
     display: flex;
-    flex-direction: column;
-    gap: 1.25rem;
-    min-width: 0;
+    justify-content: flex-start;
+    gap: var(--cui-space-md);
+    padding: var(--cui-space-sm) var(--cui-space-md);
+    border-top: 1px solid var(--cui-line);
   }
-  .action-panel {
-    padding: 1.25rem;
+  .link-icon {
+    width: 44px;
+    height: var(--cui-touch-min);
     display: flex;
-    flex-direction: column;
-    gap: var(--cui-space-xs);
-  }
-  .action-panel::before {
-    inset: 0 auto 0 0;
-    width: 4px;
-    height: auto;
-    background: var(--cui-primary);
-    box-shadow: 0 0 15px var(--cui-primary);
-  }
-  .action-panel :global(.flasharr-btn) {
-    width: 100%;
-    min-height: var(--cui-touch-min);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 25%, var(--cui-glass-border));
-  }
-  .sidebar-card-title,
-  .info-section-label {
-    font: 800 var(--cui-text-xs)/1.3 var(--cui-font-mono);
-    text-transform: uppercase;
-    letter-spacing: 0.13em;
-    color: var(--cui-primary);
-    margin: 0;
-  }
-  .stats-panel {
-    padding: 0.5rem 1.25rem;
-  }
-  .info-row {
-    display: flex;
-    justify-content: space-between;
     align-items: center;
-    gap: 0.75rem;
-    padding: 0.625rem 0;
-    border-bottom: 1px solid var(--cui-glass-border);
+    justify-content: center;
+    opacity: 0.9;
+    text-decoration: none;
+    transition: opacity var(--cui-duration-fast) var(--cui-ease-out);
   }
-  .info-row:last-child {
-    border-bottom: none;
+  .link-icon:hover,
+  .link-icon:focus-visible {
+    opacity: 1;
   }
-  .info-row .label {
+  .link-icon img {
+    max-width: 100%;
+    max-height: 26px;
+    object-fit: contain;
+  }
+  .imdb-mark {
+    color: var(--cui-on-primary);
+    background: var(--cui-gold);
+    padding: 2px 4px;
+    border-radius: var(--cui-radius-sm);
+    font-weight: 800;
     font-size: var(--cui-text-xs);
-    font-weight: 600;
-    color: var(--cui-text-tertiary);
-    flex-shrink: 0;
   }
-  .info-row .value {
-    font-size: 0.84rem;
-    font-weight: 700;
-    color: var(--cui-text-primary);
-    font-family: var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
-    text-align: end;
+  .keywords-panel {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--cui-space-xxs);
+    padding: 0;
+  }
+  .keyword-tag {
+    background: var(--cui-surface-2);
+    border: 1px solid var(--cui-line);
+    border-radius: var(--cui-radius-sm);
+    padding: var(--cui-space-xxs) var(--cui-space-xs);
+    font-size: var(--cui-text-xs);
+    font-weight: 500;
+    color: var(--cui-text-secondary);
     overflow-wrap: anywhere;
   }
   .info-row .value.value-primary {
@@ -307,77 +246,11 @@
   .info-row .value.value-gold {
     color: var(--cui-gold);
   }
-  .info-row .value.value-mint {
-    color: var(--cui-secondary);
-  }
-  .info-row .value.value-muted {
-    color: var(--cui-text-secondary);
-  }
-  .info-section-label {
-    padding: var(--cui-space-md) 0 var(--cui-space-xxs);
-    font-variant-caps: all-small-caps;
-    letter-spacing: 0.03em;
-  }
-  .external-links {
-    display: flex;
-    gap: 0.6rem;
-    padding: 0.75rem 0;
-    flex-wrap: wrap;
-    border-top: 1px solid var(--cui-glass-border);
-    background: color-mix(in srgb, var(--cui-surface-0) 40%, transparent);
-  }
-  .ext-link-pill {
-    flex: 1;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.35rem;
-    min-height: var(--cui-touch-min);
-    padding: 0 0.75rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-2);
-    color: var(--cui-primary);
-    text-decoration: none;
-    font-family: var(--cui-font-mono);
-    font-size: 0.76rem;
-    font-weight: 700;
-    transition:
-      border-color 150ms var(--cui-ease-standard),
-      background 150ms var(--cui-ease-standard);
-  }
-  .ext-link-pill.is-gold {
-    color: var(--cui-gold);
-  }
-  .ext-link-pill:focus-visible {
-    outline: 2px solid var(--cui-primary);
-    outline-offset: 2px;
-  }
-  @media (hover: hover) {
-    .ext-link-pill:hover {
-      border-color: var(--cui-primary);
-      background: var(--cui-surface-hover);
-    }
-  }
-  .keywords-panel {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-  }
-  .keyword-tag {
-    overflow-wrap: anywhere;
-    background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-full);
-    padding: 0.25rem 0.65rem;
-    font-size: var(--cui-text-xs);
-    font-weight: 600;
-    color: var(--cui-text-secondary);
-  }
   @media (prefers-reduced-motion: reduce) {
-    .skeleton::after,
-    .ext-link-pill {
+    .skeleton:after {
       animation: none;
+    }
+    .link-icon {
       transition: none;
     }
   }

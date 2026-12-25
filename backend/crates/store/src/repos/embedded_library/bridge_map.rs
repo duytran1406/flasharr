@@ -166,6 +166,8 @@ pub(super) fn to_catalog_series(row: SeriesRecord) -> CatalogSeries {
         season_count: row.season_count,
         episode_file_count: row.episode_file_count,
         total_episode_count: row.total_episode_count,
+        coverage_episode_count: row.coverage_episode_count,
+        coverage_file_count: row.coverage_file_count,
         size_on_disk: row.size_on_disk,
         refreshed_at: row.refreshed_at.map(|t| t.millis()),
         created_at: row.created_at.millis(),

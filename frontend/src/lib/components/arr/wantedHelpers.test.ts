@@ -24,9 +24,11 @@ import {
 } from './arrOpsHelpers';
 import {
   buildWantedDisplayRows,
+  computeTableSlots,
   enrichWantedItems,
   filterEnrichedWantedItems,
   formatSeasonsSummary,
+  paginateWantedRows,
   parseSeriesWantedTitle,
 } from './wantedHelpers';
 
@@ -235,6 +237,51 @@ describe('wantedHelpers', () => {
     expect(filterEnrichedWantedItems(enriched, 'all', 'vietdub')).toHaveLength(1);
     expect(filterEnrichedWantedItems(enriched, 'movies', '')).toHaveLength(0);
   });
+
+  it('paginates wanted rows cleanly with safe clamping and accurate range bounds', () => {
+    expect(paginateWantedRows([], 1, 20)).toEqual({
+      items: [],
+      currentPage: 1,
+      totalPages: 1,
+      totalItems: 0,
+      start: 0,
+      end: 0,
+    });
+
+    const rows = Array.from({ length: 45 }, (_, idx) => idx + 1);
+    expect(paginateWantedRows(rows, 1, 20)).toEqual({
+      items: rows.slice(0, 20),
+      currentPage: 1,
+      totalPages: 3,
+      totalItems: 45,
+      start: 1,
+      end: 20,
+    });
+    expect(paginateWantedRows(rows, 2, 20)).toEqual({
+      items: rows.slice(20, 40),
+      currentPage: 2,
+      totalPages: 3,
+      totalItems: 45,
+      start: 21,
+      end: 40,
+    });
+    expect(paginateWantedRows(rows, 99, 20)).toEqual({
+      items: rows.slice(40, 45),
+      currentPage: 3,
+      totalPages: 3,
+      totalItems: 45,
+      start: 41,
+      end: 45,
+    });
+    expect(paginateWantedRows(rows, 0, 50)).toEqual({
+      items: rows,
+      currentPage: 1,
+      totalPages: 1,
+      totalItems: 45,
+      start: 1,
+      end: 45,
+    });
+  });
 });
 
 describe('arrOpsHelpers', () => {
@@ -353,5 +400,14 @@ describe('arrOpsHelpers', () => {
     expect(trashSummary.boosts).toHaveLength(1);
     expect(trashSummary.blocks).toHaveLength(1);
     expect(trashSummary.blocks[0]?.score).toBe(-10000);
+  });
+
+  it('computes table slots dynamically for single-page and multi-page views', () => {
+    expect(computeTableSlots(8, 0, 1)).toBe(0);
+    expect(computeTableSlots(8, 5, 1)).toBe(5);
+    expect(computeTableSlots(8, 8, 1)).toBe(8);
+    expect(computeTableSlots(16, 8, 1)).toBe(8);
+    expect(computeTableSlots(8, 10, 2)).toBe(8);
+    expect(computeTableSlots(9, 20, 3)).toBe(9);
   });
 });

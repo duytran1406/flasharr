@@ -20,6 +20,8 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use flasharr_core::ports::UserRole;
+
 use super::auth_layer::SessionUser;
 
 /// Environment variable selecting `builtin`, `trusted_proxy`, or `hybrid`.
@@ -409,6 +411,7 @@ impl ProxyAuthConfig {
         Some(ProxyIdentity {
             user: SessionUser {
                 user_id: OWNER_USER_ID,
+                role: UserRole::Admin,
             },
             username,
         })

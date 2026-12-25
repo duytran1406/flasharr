@@ -23,7 +23,10 @@ use reqwest::{
 
 use crate::common::{http, net_guard};
 
-use super::filename::{extract_filename, parse_content_disposition, sanitize_filename};
+use super::{
+    filename::{extract_filename, parse_content_disposition, sanitize_filename},
+    throttle::{self, HostThrottle},
+};
 
 /// Default [`ProviderId`] used by [`HttpHostResolver::direct_default`].
 pub const DEFAULT_PROVIDER_ID: &str = "http_host";
@@ -97,6 +100,8 @@ pub struct HttpHostResolver {
     config: HttpHostConfig,
     /// Maps resolved direct CDN URL -> original hosted URL for [`LinkResolver::refresh`].
     origins: Mutex<(HashMap<String, String>, VecDeque<String>)>,
+    /// Shared per-host concurrency gate, spacing, and HTTP 429 cooldown.
+    throttle: HostThrottle,
 }
 
 impl HttpHostResolver {
@@ -121,6 +126,7 @@ impl HttpHostResolver {
             id,
             config,
             origins: Mutex::new((HashMap::new(), VecDeque::new())),
+            throttle: HostThrottle::default(),
         }
     }
 
@@ -128,6 +134,23 @@ impl HttpHostResolver {
     pub fn with_ssrf_policy(mut self, policy: SsrfPolicy) -> Self {
         self.config.ssrf_policy = policy;
         self
+    }
+
+    fn probe_spacing(&self) -> Duration {
+        if matches!(self.config.ssrf_policy, SsrfPolicy::AllowPrivate) {
+            Duration::ZERO
+        } else {
+            throttle::DEFAULT_HOST_SPACING
+        }
+    }
+
+    fn throttle_host(&self, raw_url: &str) -> Option<String> {
+        if let Some(endpoint) = &self.config.unrestrict_url {
+            return endpoint.host_str().map(str::to_ascii_lowercase);
+        }
+        Url::parse(raw_url.trim())
+            .ok()
+            .and_then(|url| url.host_str().map(str::to_ascii_lowercase))
     }
 
     fn has_credentials(&self) -> bool {
@@ -481,8 +504,25 @@ impl LinkResolver for HttpHostResolver {
                 "Direct HTTP resolver handles hosted file URLs only",
             ));
         };
-        let link = self.resolve_url(url.expose()).await?;
-        Ok(ResolveOutcome::Ready(vec![link]))
+        let host = self.throttle_host(url.expose());
+        let _permit = match host.as_deref() {
+            Some(host) => match self.throttle.acquire(host, self.probe_spacing()).await {
+                Ok(permit) => Some(permit),
+                Err(retry_after) => return Ok(ResolveOutcome::Pending { retry_after }),
+            },
+            None => None,
+        };
+        match self.resolve_url(url.expose()).await {
+            Ok(link) => Ok(ResolveOutcome::Ready(vec![link])),
+            Err(error) => {
+                if let (Some(host), flasharr_core::domain::ErrorClass::RateLimited { retry_after }) =
+                    (host.as_deref(), error.class())
+                {
+                    self.throttle.record_rate_limit(host, *retry_after);
+                }
+                Err(error)
+            }
+        }
     }
 
     async fn refresh(&self, link: &DirectLink) -> Result<DirectLink, CoreError> {
@@ -495,7 +535,30 @@ impl LinkResolver for HttpHostResolver {
                 ));
             }
         };
-        let mut fresh = self.resolve_url(&source).await?;
+        let host = self.throttle_host(&source);
+        let _permit = match host.as_deref() {
+            Some(host) => match self.throttle.acquire(host, self.probe_spacing()).await {
+                Ok(permit) => Some(permit),
+                Err(retry_after) => {
+                    return Err(CoreError::rate_limited(
+                        retry_after,
+                        format!("{PROVIDER}: host is cooling down after HTTP 429"),
+                    ));
+                }
+            },
+            None => None,
+        };
+        let mut fresh = match self.resolve_url(&source).await {
+            Ok(fresh) => fresh,
+            Err(error) => {
+                if let (Some(host), flasharr_core::domain::ErrorClass::RateLimited { retry_after }) =
+                    (host.as_deref(), error.class())
+                {
+                    self.throttle.record_rate_limit(host, *retry_after);
+                }
+                return Err(error);
+            }
+        };
         fresh.file_name.clone_from(&link.file_name);
         Ok(fresh)
     }
@@ -1336,5 +1399,56 @@ mod tests {
         assert_eq!(links[0].file_name, "AllDebrid.Movie.2026.mkv");
         assert_eq!(links[0].size_bytes, Some(734_003_200));
         assert!(links[0].reusable);
+    }
+
+    #[tokio::test]
+    async fn resolve_returns_pending_without_hitting_server_during_429_cooldown() {
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc,
+        };
+
+        let hits = Arc::new(AtomicUsize::new(0));
+        let hits_bg = Arc::clone(&hits);
+        let app = axum::Router::new().route(
+            "/resolve/torbox/item",
+            axum::routing::any(move || {
+                let hits = Arc::clone(&hits_bg);
+                async move {
+                    hits.fetch_add(1, Ordering::SeqCst);
+                    (
+                        axum::http::StatusCode::TOO_MANY_REQUESTS,
+                        [(axum::http::header::RETRY_AFTER, "30")],
+                        "",
+                    )
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let resolver = HttpHostResolver::direct_default().with_ssrf_policy(SsrfPolicy::AllowPrivate);
+        let loc = file_locator(&format!("http://{addr}/resolve/torbox/item"));
+
+        let first = resolver.resolve(&loc).await.unwrap_err();
+        assert!(matches!(
+            first.class(),
+            flasharr_core::domain::ErrorClass::RateLimited { .. }
+        ));
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+        let second = resolver.resolve(&loc).await.unwrap();
+        match second {
+            ResolveOutcome::Pending { retry_after } => {
+                assert!(retry_after > Duration::from_secs(20) && retry_after <= Duration::from_secs(30));
+            }
+            other => panic!("expected Pending during cooldown, got {other:?}"),
+        }
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+        server.abort();
     }
 }

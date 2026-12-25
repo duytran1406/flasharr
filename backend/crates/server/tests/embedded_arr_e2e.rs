@@ -1068,6 +1068,7 @@ fn fshare_candidate(
         seeders: None,
         cache: CacheState::Unknown,
         info_hash: None,
+        files: Vec::new(),
     })
 }
 
@@ -1101,6 +1102,7 @@ fn torrent_candidate(
         seeders: Some(seeders),
         cache: CacheState::Unknown,
         info_hash: Some(parsed_hash),
+        files: Vec::new(),
     })
 }
 

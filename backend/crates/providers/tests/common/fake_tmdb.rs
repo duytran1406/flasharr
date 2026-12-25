@@ -27,8 +27,17 @@ pub async fn start() -> String {
     let addr = listener.local_addr().unwrap();
     let app = Router::new()
         .route("/movie/:id", get(movie_details))
+        .route("/movie/:id/credits", get(movie_credits))
         .route("/tv/:id", get(series_details))
         .route("/tv/:id/season/:season", get(season_details))
+        .route(
+            "/tv/:id/season/:season/aggregate_credits",
+            get(season_aggregate_credits),
+        )
+        .route(
+            "/tv/:id/season/:season/episode/:episode/credits",
+            get(episode_credits),
+        )
         .route("/search/:kind", get(search))
         .route("/find/:id", get(find))
         .route("/trending/:kind/:window", get(trending));
@@ -85,6 +94,51 @@ async fn find(Path(id): Path<String>, Query(params): Query<Value>) -> impl IntoR
         // The IMDb id of the movie.
         ("imdb_id", "tt0137523") => (StatusCode::OK, FIND_IMDB).into_response(),
         _ => (StatusCode::OK, r#"{"movie_results":[],"tv_results":[]}"#).into_response(),
+    }
+}
+
+async fn movie_credits(Path(id): Path<u32>) -> impl IntoResponse {
+    if id == 550 {
+        (
+            StatusCode::OK,
+            r#"{"id":550,"cast":[{"id":819,"name":"Edward Norton","character":"The Narrator","order":0,"known_for_department":"Acting","profile_path":"/5XBzD5WuTyVQZeS4VI25z2moMeY.jpg","gender":2}]}"#,
+        )
+            .into_response()
+    } else {
+        StatusCode::NOT_FOUND.into_response()
+    }
+}
+
+async fn season_aggregate_credits(Path((id, season)): Path<(u32, u32)>) -> impl IntoResponse {
+    if id == 12225 && season == 3 {
+        (
+            StatusCode::OK,
+            r#"{"id":12225,"cast":[
+                {"id":1001,"name":"Morwenna Banks","roles":[{"character":"Mummy Pig","episode_count":20},{"character":"Madame Gazelle","episode_count":8}],"total_episode_count":20,"order":0,"known_for_department":"Acting","profile_path":"/morwenna.jpg","gender":1},
+                {"id":1002,"name":"Oliver May","roles":[{"character":"George Pig","episode_count":10}],"total_episode_count":10,"order":1,"known_for_department":"Acting","gender":2},
+                {"id":1003,"name":"Alice May","roles":[{"character":"George Pig","episode_count":10}],"total_episode_count":10,"order":2,"known_for_department":"Acting","gender":1}
+            ]}"#,
+        )
+            .into_response()
+    } else {
+        StatusCode::NOT_FOUND.into_response()
+    }
+}
+
+async fn episode_credits(Path((id, season, episode)): Path<(u32, u32, u32)>) -> impl IntoResponse {
+    if id == 12225 && season == 3 && episode == 1 {
+        (
+            StatusCode::OK,
+            r#"{"id":475852,"cast":[
+                {"id":1001,"name":"Morwenna Banks","character":"Mummy Pig / Madame Gazelle","order":0,"known_for_department":"Acting"},
+                {"id":1002,"name":"Oliver May","character":"George Pig","order":1,"known_for_department":"Acting"}
+            ],"guest_stars":[
+                {"id":1003,"name":"Alice May","character":"George Pig","order":2,"known_for_department":"Acting"}
+            ]}"#,
+        )
+            .into_response()
+    } else {
+        StatusCode::NOT_FOUND.into_response()
     }
 }
 

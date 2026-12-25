@@ -9,6 +9,9 @@
  * HTTP calls reject hosts listed in `FLASHARR_MCP_PROTECTED_HOSTS` (default `192.168.1.112:8484`).
  */
 
+import { analyzeAcquisitions, summarizeLogPatterns } from './diagnostics.mjs';
+import { createMonitorTools } from './tools-monitor.mjs';
+
 const SUPERVISED_TASKS = [
   'air_date_gates',
   'rss_sync',
@@ -26,11 +29,19 @@ const SAFE_ACTIONS = [
   'resume_acquisition',
   'retry_acquisition',
   'retry_placement',
+  'retry_file_import',
+  'batch_retry_acquisitions',
   'test_plugin_instance',
   'test_alert_channel',
 ];
 
-const CANONICAL_WS_TOPICS = new Set(['acquisition', 'settings', 'provider', 'system']);
+const CANONICAL_WS_TOPICS = new Set([
+  'acquisition',
+  'settings',
+  'provider',
+  'system',
+  'dubbing',
+]);
 
 function isValidWsTopic(topic) {
   if (typeof topic !== 'string' || !topic.trim()) return false;
@@ -173,18 +184,64 @@ export function createLiveTools(client) {
             type: 'boolean',
             description: 'When true, filters doctor checks to warn/fail items only.',
           },
+          live: {
+            type: 'boolean',
+            description:
+              'When true, passes ?live=true to /api/system/doctor to actively probe enabled plugins and Dubarr V2.',
+          },
+          include_runtime: {
+            type: 'boolean',
+            description:
+              'When true (default), also summarizes provider statuses, catalog sync, and Dubarr V2 health into triage.',
+          },
         },
         additionalProperties: false,
       },
       async handler(args = {}) {
         const baseUrl = client.normalizeBaseUrl(args.base_url);
-        const [healthRes, capsRes, setupRes, doctorRes, storageRes] = await Promise.all([
-          client.request('GET', '/api/health', { baseUrl, includeAuth: false }),
-          client.request('GET', '/api/capabilities', { baseUrl, includeAuth: false }),
-          client.request('GET', '/api/setup/status', { baseUrl, includeAuth: false }),
-          client.request('GET', '/api/system/doctor', { baseUrl }),
-          client.request('GET', '/api/system/storage', { baseUrl }),
-        ]);
+        const live = Boolean(args.live);
+        const includeRuntime = args.include_runtime !== false;
+        const [healthRes, capsRes, setupRes, doctorRes, storageRes, providersRes, catalogRes] =
+          await Promise.all([
+            client.request('GET', '/api/health', { baseUrl, includeAuth: false }),
+            client.request('GET', '/api/capabilities', { baseUrl, includeAuth: false }),
+            client.request('GET', '/api/setup/status', { baseUrl, includeAuth: false }),
+            client.request('GET', '/api/system/doctor', {
+              baseUrl,
+              query: live ? { live: 'true' } : undefined,
+              timeoutMs: live ? 22_000 : 15_000,
+            }),
+            client.request('GET', '/api/system/storage', { baseUrl }),
+            includeRuntime
+              ? client.request('GET', '/api/providers/status', { baseUrl })
+              : Promise.resolve(null),
+            includeRuntime
+              ? client.request('GET', '/api/catalog/sync-status', { baseUrl })
+              : Promise.resolve(null),
+          ]);
+
+        let dubbingTriage = null;
+        let dubbingLatencyMs = null;
+        const features = Array.isArray(capsRes.json?.features) ? capsRes.json.features : [];
+        if (includeRuntime && features.includes('dubbing')) {
+          const [dubCfgRes, dubHealthRes] = await Promise.all([
+            client.request('GET', '/api/dubbing/settings', { baseUrl }),
+            client.request('GET', '/api/dubbing/health', { baseUrl }),
+          ]);
+          dubbingLatencyMs = dubHealthRes.durationMs ?? null;
+          if (dubCfgRes.ok && dubCfgRes.json) {
+            dubbingTriage = {
+              enabled: Boolean(dubCfgRes.json.enabled),
+              url: dubCfgRes.json.url ?? null,
+              api_key_set: Boolean(dubCfgRes.json.api_key_set),
+              healthy: dubHealthRes.ok ? true : dubHealthRes.status === 401 ? null : false,
+              health_status: dubHealthRes.status,
+              detail: dubHealthRes.ok
+                ? null
+                : formatApiFailure(dubHealthRes, client, baseUrl),
+            };
+          }
+        }
 
         const report = {
           target: baseUrl,
@@ -194,15 +251,21 @@ export function createLiveTools(client) {
           authenticated_diagnostics: null,
           storage: null,
           auth_note: null,
+          latency_ms: {
+            health: healthRes.durationMs ?? null,
+            doctor: doctorRes.durationMs ?? null,
+            dubbing_health: dubbingLatencyMs,
+          },
+          triage: null,
         };
 
+        let degradedChecks = [];
         if (doctorRes.ok && doctorRes.json) {
           const checks = Array.isArray(doctorRes.json.checks) ? doctorRes.json.checks : [];
+          degradedChecks = checks.filter((c) => c.status !== 'ok');
           report.authenticated_diagnostics = {
             ...doctorRes.json,
-            checks: args.only_issues
-              ? checks.filter((c) => c.status !== 'ok')
-              : checks,
+            checks: args.only_issues ? degradedChecks : checks,
           };
         } else if (doctorRes.status === 401) {
           report.auth_note =
@@ -218,6 +281,40 @@ export function createLiveTools(client) {
           report.storage = storageRes.json;
         } else if (storageRes.status !== 401) {
           report.storage = { error: formatApiFailure(storageRes, client, baseUrl) };
+        }
+
+        if (includeRuntime) {
+          const unhealthyProviders =
+            providersRes && providersRes.ok && Array.isArray(providersRes.json)
+              ? providersRes.json
+                  .filter(
+                    (p) => p && p.enabled !== false && p.last_check && p.last_check.healthy === false,
+                  )
+                  .map((p) => ({
+                    instance_id: p.instance_id,
+                    plugin: p.plugin,
+                    name: p.name,
+                    message: p.last_check.message,
+                    latency_ms: p.last_check.latency_ms ?? null,
+                  }))
+              : [];
+          report.triage = {
+            overall_status: !healthRes.ok
+              ? 'unreachable'
+              : doctorRes.ok
+                ? doctorRes.json?.overall_status ?? 'unknown'
+                : 'public_only',
+            live_probe_used: live,
+            degraded_checks: degradedChecks.map((c) => ({
+              id: c.id,
+              status: c.status,
+              title: c.title,
+              message: c.message,
+            })),
+            unhealthy_providers: unhealthyProviders,
+            dubbing: dubbingTriage,
+            catalog_sync: catalogRes && catalogRes.ok ? catalogRes.json : null,
+          };
         }
 
         return jsonToolResult(report, !healthRes.ok);
@@ -264,6 +361,21 @@ export function createLiveTools(client) {
             maximum: 500,
             description: 'Maximum entries to fetch from server (1..500, default 100).',
           },
+          exclude_search: {
+            type: 'string',
+            description: 'Optional case-insensitive substring to exclude from message/target.',
+          },
+          since_minutes: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 1440,
+            description: 'Optional filter returning only entries newer than N minutes ago (1..1440).',
+          },
+          compact: {
+            type: 'boolean',
+            description:
+              'When true, caps returned raw entries to the latest 20 while still computing counts and top_patterns across the full fetched slice.',
+          },
         },
         additionalProperties: false,
       },
@@ -295,6 +407,22 @@ export function createLiveTools(client) {
               .startsWith(prefix),
           );
         }
+        if (args.exclude_search) {
+          const excl = String(args.exclude_search).trim().toLowerCase();
+          if (excl) {
+            entries = entries.filter((item) => {
+              const hay = `${item.target || ''} ${item.message || ''}`.toLowerCase();
+              return !hay.includes(excl);
+            });
+          }
+        }
+        if (args.since_minutes !== undefined && args.since_minutes !== null) {
+          const mins = clampInt(args.since_minutes, 60, 1, 1440);
+          const cutoff = Date.now() - mins * 60_000;
+          entries = entries.filter(
+            (item) => typeof item.timestamp_ms === 'number' && item.timestamp_ms >= cutoff,
+          );
+        }
 
         const counts = { ERROR: 0, WARN: 0, INFO: 0, DEBUG: 0, OTHER: 0 };
         for (const item of entries) {
@@ -306,11 +434,16 @@ export function createLiveTools(client) {
           }
         }
 
+        const topPatterns = summarizeLogPatterns(entries, 12);
+        const outEntries = args.compact ? entries.slice(-20) : entries;
+
         return jsonToolResult({
           target: baseUrl,
-          returned: entries.length,
+          returned: outEntries.length,
+          matched: entries.length,
           counts,
-          entries,
+          top_patterns: topPatterns,
+          entries: outEntries,
         });
       },
     },
@@ -320,7 +453,7 @@ export function createLiveTools(client) {
       name: 'flasharr_ws_replay',
       description:
         'Connects to Flasharr multiplexed realtime feed (GET /api/ws), subscribes to one or more canonical topics ' +
-        '("acquisition", "settings", "provider", "system", or "search:<id>") with sequence replay cursor (`after`, default 0) ' +
+        '("acquisition", "settings", "provider", "system", "dubbing", or "search:<id>") with sequence replay cursor (`after`, default 0) ' +
         'or live-only head mode (`live_only: true`), captures replayed + live delta batches over a bounded window, answers heartbeats, and closes cleanly.',
       annotations: {
         title: 'Flasharr WebSocket Replay & Stream Inspector',
@@ -340,7 +473,12 @@ export function createLiveTools(client) {
             type: 'array',
             items: { type: 'string' },
             description:
-              'Topics to subscribe to (default: ["acquisition", "provider", "settings"]). Valid: acquisition, settings, provider, system, search:<id>.',
+              'Topics to subscribe to (default: ["acquisition", "provider", "settings"]). Valid: acquisition, settings, provider, system, dubbing, search:<id>.',
+          },
+          event_kind: {
+            type: 'string',
+            description:
+              'Optional case-insensitive filter on `item.event.kind` inside captured event batches.',
           },
           after: {
             type: 'integer',
@@ -380,7 +518,7 @@ export function createLiveTools(client) {
           if (!isValidWsTopic(t)) {
             return jsonToolResult(
               {
-                error: `Invalid WebSocket topic "${t}". Expected one of acquisition, settings, provider, system, or search:<id>.`,
+                error: `Invalid WebSocket topic "${t}". Expected one of acquisition, settings, provider, system, dubbing, or search:<id>.`,
               },
               true,
             );
@@ -403,6 +541,25 @@ export function createLiveTools(client) {
             durationMs,
             maxEvents,
           });
+          if (args.event_kind) {
+            const wanted = String(args.event_kind).trim().toLowerCase();
+            let filteredItems = 0;
+            const filteredBatches = (captured.events || [])
+              .map((batch) => {
+                const items = (batch.items || []).filter(
+                  (it) => String(it?.event?.kind || '').toLowerCase() === wanted,
+                );
+                filteredItems += items.length;
+                return items.length > 0 ? { ...batch, items } : null;
+              })
+              .filter(Boolean);
+            return jsonToolResult({
+              ...captured,
+              event_kind_filter: wanted,
+              filtered_event_items: filteredItems,
+              events: filteredBatches,
+            });
+          }
           return jsonToolResult(captured);
         } catch (err) {
           const hint =
@@ -774,6 +931,16 @@ export function createLiveTools(client) {
             type: 'boolean',
             description: 'When true, leaves an ephemeral search session open instead of cancelling it via DELETE /api/searches/:id.',
           },
+          force_refresh: {
+            type: 'boolean',
+            description:
+              'When true, bypasses Flasharr 45-minute warm search cache on POST /api/searches.',
+          },
+          only_rejected: {
+            type: 'boolean',
+            description:
+              'When true, filters returned rows to candidates rejected by release scoring.',
+          },
         },
         additionalProperties: false,
       },
@@ -783,6 +950,7 @@ export function createLiveTools(client) {
         let searchId = args.search_id ? String(args.search_id).trim() : '';
         let createdEphemeral = false;
         let wsSummary = null;
+        let cacheStatus = null;
 
         let statusSnapshot = null;
         let verdictsList = null;
@@ -838,19 +1006,21 @@ export function createLiveTools(client) {
             target = { kind: 'movie' };
           }
 
+          const startBody = {
+            media: {
+              type: mediaType,
+              title,
+              year: args.year ?? null,
+              tmdb: args.tmdb ?? null,
+              tvdb: args.tvdb ?? null,
+              imdb: args.imdb ?? null,
+            },
+            target,
+            ...(args.force_refresh ? { force_refresh: true } : {}),
+          };
           const startRes = await client.request('POST', '/api/searches', {
             baseUrl,
-            body: {
-              media: {
-                type: mediaType,
-                title,
-                year: args.year ?? null,
-                tmdb: args.tmdb ?? null,
-                tvdb: args.tvdb ?? null,
-                imdb: args.imdb ?? null,
-              },
-              target,
-            },
+            body: startBody,
           });
 
           if (!startRes.ok || !startRes.json?.id) {
@@ -861,6 +1031,17 @@ export function createLiveTools(client) {
           }
 
           searchId = String(startRes.json.id);
+          if (
+            startRes.json.cached !== undefined ||
+            startRes.json.resumed !== undefined ||
+            startRes.json.cached_age_secs !== undefined
+          ) {
+            cacheStatus = {
+              cached: Boolean(startRes.json.cached),
+              resumed: Boolean(startRes.json.resumed),
+              cached_age_secs: startRes.json.cached_age_secs ?? null,
+            };
+          }
           createdEphemeral = true;
           const waitMs = clampInt(args.wait_ms, 4000, 250, 15_000);
 
@@ -945,21 +1126,26 @@ export function createLiveTools(client) {
           };
         });
 
+        const outputRows = args.only_rejected
+          ? explainedRows.filter((row) => row.verdict && row.verdict.accepted === false)
+          : explainedRows;
+
         return jsonToolResult({
           target: baseUrl,
           search_id: searchId,
           ephemeral_session: createdEphemeral,
           cleaned_up: createdEphemeral && !args.keep_session,
+          cache_status: cacheStatus,
           state: statusSnapshot.json?.state,
           sources: statusSnapshot.json?.sources || [],
           ws_stream: wsSummary,
           summary: {
             total_rows: allRows.length,
-            returned_rows: Math.min(limit, explainedRows.length),
+            returned_rows: Math.min(limit, outputRows.length),
             accepted: acceptedCount,
             rejected: rejectedCount,
           },
-          rows: explainedRows.slice(0, limit),
+          rows: outputRows.slice(0, limit),
           verdicts_endpoint_error:
             verdictsList && !verdictsList.ok
               ? formatApiFailure(verdictsList, client, baseUrl)
@@ -1016,12 +1202,39 @@ export function createLiveTools(client) {
             maximum: 200,
             description: 'Page size (1..200, default 50).',
           },
+          cursor: {
+            type: 'string',
+            description: 'Optional pagination cursor returned by a previous call.',
+          },
+          only_problems: {
+            type: 'boolean',
+            description:
+              'When true, focuses on failed/waiting/resolving/errored items and suspected stalls.',
+          },
+          stall_threshold_secs: {
+            type: 'integer',
+            minimum: 15,
+            maximum: 3600,
+            description: 'Idle duration threshold in seconds for suspected stalls (default: 90).',
+          },
+          diagnose: {
+            type: 'boolean',
+            description:
+              'When true (default), includes slot utilization, suspected stalls, error clusters, and provider breakdown.',
+          },
         },
         additionalProperties: false,
       },
       async handler(args = {}) {
         const baseUrl = client.normalizeBaseUrl(args.base_url);
-        const doctorRes = await client.request('GET', '/api/system/doctor', { baseUrl });
+        const stallThresholdSecs = clampInt(args.stall_threshold_secs, 90, 15, 3600);
+        const diagnose = args.diagnose !== false;
+        const [doctorRes, dlSettingsRes] = await Promise.all([
+          client.request('GET', '/api/system/doctor', { baseUrl }),
+          diagnose && !args.acquisition_id
+            ? client.request('GET', '/api/settings/downloads', { baseUrl })
+            : Promise.resolve(null),
+        ]);
         const seeding = doctorRes.ok && Array.isArray(doctorRes.json?.seeding)
           ? doctorRes.json.seeding
           : [];
@@ -1048,13 +1261,19 @@ export function createLiveTools(client) {
         }
 
         const limit = clampInt(args.limit, 50, 1, 200);
+        const effectiveState =
+          args.state ||
+          (args.only_problems
+            ? 'downloading,waiting,resolving,failed,placing,importing'
+            : undefined);
         const res = await client.request('GET', '/api/acquisitions', {
           baseUrl,
           query: {
-            state: args.state,
+            state: effectiveState,
             origin: args.origin,
             q: args.q,
             batch: args.batch,
+            cursor: args.cursor,
             limit,
           },
         });
@@ -1065,9 +1284,30 @@ export function createLiveTools(client) {
           );
         }
 
-        const items = Array.isArray(res.json?.items) ? res.json.items : [];
+        const allItems = Array.isArray(res.json?.items) ? res.json.items : [];
+        const maxConcurrent =
+          dlSettingsRes && dlSettingsRes.ok
+            ? Number(dlSettingsRes.json?.max_concurrent ?? 0) || null
+            : null;
+        const diagnostics = diagnose
+          ? analyzeAcquisitions(allItems, { stallThresholdSecs, maxConcurrent })
+          : null;
+        const stallIds = new Set(
+          (diagnostics?.suspected_stalls || []).map((s) => String(s.id)),
+        );
+        const items = args.only_problems
+          ? allItems.filter(
+              (item) =>
+                item.state === 'failed' ||
+                item.state === 'waiting' ||
+                item.state === 'resolving' ||
+                Boolean(item.error) ||
+                stallIds.has(String(item.id)),
+            )
+          : allItems;
+
         const stateCounts = {};
-        for (const item of items) {
+        for (const item of allItems) {
           const st = String(item.state || 'unknown');
           stateCounts[st] = (stateCounts[st] || 0) + 1;
         }
@@ -1078,6 +1318,7 @@ export function createLiveTools(client) {
           next_cursor: res.json?.next_cursor ?? null,
           state_counts: stateCounts,
           active_seeding: seeding,
+          ...(diagnostics ? { diagnostics } : {}),
           items,
         });
       },
@@ -1116,12 +1357,31 @@ export function createLiveTools(client) {
             type: 'boolean',
             description: 'Include full compiled plugin field schemas from GET /api/plugins (default false unless `plugin` filter is set).',
           },
+          live_check: {
+            type: 'boolean',
+            description:
+              'When true, triggers GET /api/system/doctor?live=true before reading /api/providers/status so statuses reflect live probes.',
+          },
+          only_unhealthy: {
+            type: 'boolean',
+            description:
+              'When true, filters `provider_statuses` to enabled instances whose last_check reported healthy=false.',
+          },
         },
         additionalProperties: false,
       },
       async handler(args = {}) {
         const baseUrl = client.normalizeBaseUrl(args.base_url);
         const includeSchemas = Boolean(args.include_schemas || args.plugin);
+        const liveProbeUsed = Boolean(args.live_check);
+
+        if (liveProbeUsed) {
+          await client.request('GET', '/api/system/doctor', {
+            baseUrl,
+            query: { live: 'true' },
+            timeoutMs: 22_000,
+          });
+        }
 
         const [pluginsR, instancesR, statusR] = await Promise.all([
           client.request('GET', '/api/plugins', { baseUrl }),
@@ -1181,9 +1441,31 @@ export function createLiveTools(client) {
           );
         }
 
+        const enabledStatuses = statuses.filter((s) => s && s.enabled !== false);
+        const healthSummary = {
+          live_probe_used: liveProbeUsed,
+          total_enabled: enabledStatuses.length,
+          healthy: enabledStatuses.filter((s) => s.last_check?.healthy === true).length,
+          unhealthy: enabledStatuses.filter((s) => s.last_check?.healthy === false).length,
+          pending: enabledStatuses.filter((s) => !s.last_check).length,
+          slow_providers: enabledStatuses
+            .filter((s) => Number(s.last_check?.latency_ms ?? 0) >= 2000)
+            .map((s) => ({
+              instance_id: s.instance_id,
+              plugin: s.plugin,
+              name: s.name,
+              latency_ms: s.last_check.latency_ms,
+            })),
+        };
+
+        if (args.only_unhealthy) {
+          statuses = enabledStatuses.filter((s) => s.last_check?.healthy === false);
+        }
+
         return jsonToolResult({
           target: baseUrl,
           available_plugin_count: plugins.length,
+          health_summary: statusR.ok ? healthSummary : null,
           plugins: includeSchemas
             ? plugins
             : plugins.map((p) => ({
@@ -1240,7 +1522,18 @@ export function createLiveTools(client) {
           acquisition_id: {
             type: 'string',
             description:
-              'Target acquisition ID when action is pause_acquisition, resume_acquisition, retry_acquisition, or retry_placement.',
+              'Target acquisition ID when action is pause_acquisition, resume_acquisition, retry_acquisition, retry_placement, or retry_file_import.',
+          },
+          file_name: {
+            type: 'string',
+            description:
+              'Target file name when action="retry_file_import".',
+          },
+          acquisition_ids: {
+            type: 'array',
+            items: { type: 'string' },
+            description:
+              'Non-empty array of acquisition IDs (max 50) when action="batch_retry_acquisitions".',
           },
           instance_id: {
             type: 'string',
@@ -1320,6 +1613,37 @@ export function createLiveTools(client) {
             `/api/acquisitions/${encodeURIComponent(acqId)}/${suffixMap[action]}`,
             { baseUrl, body: {} },
           );
+        } else if (action === 'retry_file_import') {
+          const acqId = String(args.acquisition_id || '').trim();
+          const fileName = String(args.file_name || '').trim();
+          if (!acqId || !fileName) {
+            return jsonToolResult(
+              { error: 'acquisition_id and file_name are required for retry_file_import.' },
+              true,
+            );
+          }
+          res = await client.request(
+            'POST',
+            `/api/acquisitions/${encodeURIComponent(acqId)}/files/retry-import`,
+            { baseUrl, body: { name: fileName } },
+          );
+        } else if (action === 'batch_retry_acquisitions') {
+          const ids = Array.isArray(args.acquisition_ids)
+            ? [...new Set(args.acquisition_ids.map((id) => String(id || '').trim()).filter(Boolean))]
+            : [];
+          if (ids.length === 0 || ids.length > 50) {
+            return jsonToolResult(
+              {
+                error:
+                  'acquisition_ids must be a non-empty array of 1..50 acquisition IDs for batch_retry_acquisitions.',
+              },
+              true,
+            );
+          }
+          res = await client.request('POST', '/api/acquisitions/batch', {
+            baseUrl,
+            body: { action: 'retry', ids },
+          });
         } else if (action === 'test_plugin_instance') {
           const instId = String(args.instance_id || '').trim();
           if (!instId) {
@@ -1366,5 +1690,7 @@ export function createLiveTools(client) {
         });
       },
     },
+
+    ...createMonitorTools(client, { jsonToolResult, clampInt, formatApiFailure }),
   ];
 }

@@ -577,7 +577,10 @@ mod tests {
     #[async_trait]
     impl SessionValidator for AcceptTestSession {
         async fn validate(&self, token: &str) -> Option<SessionUser> {
-            (token == "valid-test-token").then_some(SessionUser { user_id: 1 })
+            (token == "valid-test-token").then_some(SessionUser {
+                user_id: 1,
+                role: flasharr_core::ports::UserRole::Admin,
+            })
         }
     }
 
@@ -677,7 +680,7 @@ mod tests {
         let plugins = Arc::new(PluginService::new(PluginServiceParts {
             registry: Arc::clone(&registry),
             repo: instance_repo,
-            secrets,
+            secrets: Arc::clone(&secrets) as _,
             bus: Arc::clone(&bus),
             clock: clock as _,
             ids: Arc::new(RandomIds),
@@ -691,6 +694,7 @@ mod tests {
             settings,
             plugins,
             health,
+            secrets: secrets as _,
             bus,
             registry,
         })

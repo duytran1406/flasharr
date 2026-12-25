@@ -315,3 +315,58 @@ export function buildWantedDisplayRows(
 
   return rows;
 }
+
+export interface PaginatedResult<T> {
+  items: T[];
+  currentPage: number;
+  totalPages: number;
+  totalItems: number;
+  start: number;
+  end: number;
+}
+
+export const OPS_PAGE_SIZE_DEFAULT = 8;
+export const OPS_PAGE_SIZE_OPTIONS = [8, 16, 25, 50] as const;
+
+/**
+ * Computes stable visual row slots so multi-page last pages stay locked without
+ * leaving empty gaps on single-page views.
+ */
+export function computeTableSlots(
+  pageSize: number,
+  totalItems: number,
+  totalPages: number,
+): number {
+  const safePage = Math.max(1, Math.trunc(pageSize));
+  const safeTotal = Math.max(0, Math.trunc(totalItems));
+  if (safeTotal === 0) return 0;
+  return totalPages > 1 ? safePage : Math.min(safePage, safeTotal);
+}
+
+/**
+ * Pure pagination helper for `/arr/*` operations tables. Safely clamps `page` to `[1, totalPages]`
+ * and returns 1-based inclusive display range bounds (`start`..`end`).
+ */
+export function paginateWantedRows<T>(
+  rows: readonly T[],
+  page: number,
+  pageSize: number,
+): PaginatedResult<T> {
+  const totalItems = rows.length;
+  const safeSize = Math.max(1, Math.trunc(pageSize || OPS_PAGE_SIZE_DEFAULT));
+  const totalPages = Math.max(1, Math.ceil(totalItems / safeSize));
+  const currentPage = Math.min(Math.max(1, Math.trunc(page || 1)), totalPages);
+  if (totalItems === 0) {
+    return { items: [], currentPage: 1, totalPages: 1, totalItems: 0, start: 0, end: 0 };
+  }
+  const offset = (currentPage - 1) * safeSize;
+  const items = rows.slice(offset, offset + safeSize);
+  return {
+    items,
+    currentPage,
+    totalPages,
+    totalItems,
+    start: offset + 1,
+    end: offset + items.length,
+  };
+}

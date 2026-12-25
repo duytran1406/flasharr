@@ -7,7 +7,10 @@
 use flasharr_core::{
     app::registry::Registry,
     domain::{
-        acquisition::{Acquisition, AcquisitionFile, AcquisitionState, Origin},
+        acquisition::{
+            Acquisition, AcquisitionFile, AcquisitionFileState, AcquisitionFileTracking,
+            AcquisitionState, Origin,
+        },
         event::Progress,
         locator::{Locator, SensitiveUrl},
         media::{MediaKind, MediaRef},
@@ -423,6 +426,56 @@ impl From<Progress> for TransferDto {
     }
 }
 
+/// Independent lifecycle of a file inside a shared transfer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum FileStateDto {
+    Pending,
+    Downloading,
+    Downloaded,
+    Importing,
+    Imported,
+    Failed,
+    Skipped,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct FileTrackingDto {
+    #[ts(type = "number | null")]
+    pub index: Option<usize>,
+    #[ts(type = "number")]
+    pub done_bytes: u64,
+    pub selected: bool,
+    pub ready: bool,
+    pub state: FileStateDto,
+    pub error: Option<String>,
+    pub ticket: Option<String>,
+}
+
+impl From<&AcquisitionFileTracking> for FileTrackingDto {
+    fn from(file: &AcquisitionFileTracking) -> Self {
+        Self {
+            index: file.index,
+            done_bytes: file.done_bytes,
+            selected: file.selected,
+            ready: file.ready,
+            state: match file.state {
+                AcquisitionFileState::Pending => FileStateDto::Pending,
+                AcquisitionFileState::Downloading => FileStateDto::Downloading,
+                AcquisitionFileState::Downloaded => FileStateDto::Downloaded,
+                AcquisitionFileState::Importing => FileStateDto::Importing,
+                AcquisitionFileState::Imported => FileStateDto::Imported,
+                AcquisitionFileState::Failed => FileStateDto::Failed,
+                AcquisitionFileState::Skipped => FileStateDto::Skipped,
+            },
+            error: file.error.as_deref().map(scrub_message),
+            ticket: file.ticket.clone(),
+        }
+    }
+}
+
 /// One file of an acquisition.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -432,6 +485,9 @@ pub struct FileDto {
     pub size_bytes: Option<u64>,
     /// Where placement put it, once placed.
     pub placed_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub tracking: Option<FileTrackingDto>,
 }
 
 impl From<&AcquisitionFile> for FileDto {
@@ -440,6 +496,7 @@ impl From<&AcquisitionFile> for FileDto {
             name: file.name.clone(),
             size_bytes: file.size_bytes,
             placed_path: file.placed_path.clone(),
+            tracking: file.tracking.as_ref().map(FileTrackingDto::from),
         }
     }
 }

@@ -21,7 +21,7 @@ use std::{
 
 use futures_util::{
     stream::{FuturesUnordered, SelectAll},
-    StreamExt,
+    FutureExt, StreamExt,
 };
 use tokio::sync::mpsc;
 
@@ -68,6 +68,12 @@ pub struct PipelineConfig {
     pub client_rescan: Duration,
     /// The label given to jobs, shown in clients that have labels.
     pub label: String,
+    /// Maximum simultaneous link-resolve calls across acquisitions.
+    pub resolve_concurrency: usize,
+    /// Maximum deterministic jitter added to retry/wait backoff delays.
+    pub retry_jitter_max: Duration,
+    /// Spacing between resubmissions of recovered unfinished downloads.
+    pub recovery_stagger: Duration,
 }
 
 impl Default for PipelineConfig {
@@ -78,6 +84,9 @@ impl Default for PipelineConfig {
             progress_flush: Duration::from_secs(3),
             client_rescan: Duration::from_secs(10),
             label: "flasharr".to_owned(),
+            resolve_concurrency: 2,
+            retry_jitter_max: Duration::from_secs(15),
+            recovery_stagger: Duration::from_millis(500),
         }
     }
 }
@@ -97,6 +106,7 @@ pub struct Supervisor {
     pub(super) providers: Arc<dyn Providers>,
     pub(super) placement: Arc<dyn PlacementStep>,
     pub(super) import: Option<Arc<ImportService>>,
+    pub(super) file_locks: Mutex<HashMap<AcquisitionId, Arc<tokio::sync::Mutex<()>>>>,
     import_hooks: Mutex<HashMap<AcquisitionId, HookTx>>,
     import_shutdown: tokio::sync::watch::Sender<bool>,
     /// A weak self-reference, so an import running alongside the loop can wake the
@@ -105,6 +115,7 @@ pub struct Supervisor {
     bus: Arc<EventBus>,
     clock: Arc<dyn Clock>,
     pub(super) config: PipelineConfig,
+    pub(super) resolve_semaphore: Arc<tokio::sync::Semaphore>,
     pub(super) progress: ProgressBuffer,
     timers: Mutex<HashMap<AcquisitionId, Timestamp>>,
     driving: Mutex<HashMap<AcquisitionId, bool>>,
@@ -124,11 +135,15 @@ impl Supervisor {
             providers: parts.providers,
             placement: parts.placement,
             import: parts.import,
+            file_locks: Mutex::new(HashMap::new()),
             import_hooks: Mutex::new(HashMap::new()),
             import_shutdown,
             me: me.clone(),
             bus: parts.bus,
             clock: parts.clock,
+            resolve_semaphore: Arc::new(tokio::sync::Semaphore::new(
+                config.resolve_concurrency.max(1),
+            )),
             config,
             progress: ProgressBuffer::default(),
             timers: Mutex::new(HashMap::new()),
@@ -211,6 +226,25 @@ impl Supervisor {
             .plus_millis(i64::try_from(delay.as_millis()).unwrap_or(i64::MAX))
     }
 
+    /// Deterministic per-acquisition jitter in `[0, retry_jitter_max]` so
+    /// batches that fail together do not retry in lockstep.
+    pub(super) fn jitter_for(&self, id: &AcquisitionId, salt: u32) -> Duration {
+        let max_ms = u64::try_from(self.config.retry_jitter_max.as_millis()).unwrap_or(u64::MAX);
+        if max_ms == 0 {
+            return Duration::ZERO;
+        }
+        let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+        for byte in id.as_str().bytes() {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        for byte in salt.to_le_bytes() {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        Duration::from_millis(hash % (max_ms + 1))
+    }
+
     /// The stored acquisition, or `NotFound`.
     pub(super) async fn load(&self, id: &AcquisitionId) -> Result<Acquisition, CoreError> {
         self.repo
@@ -281,6 +315,7 @@ impl Supervisor {
             Topic::Acquisition,
             DomainEvent::AcquisitionChanged {
                 id: acquisition.id.clone(),
+                files: acquisition.files.clone(),
                 state: acquisition.state,
                 progress,
                 step_index: acquisition.plan.current_index(),
@@ -432,11 +467,14 @@ impl Supervisor {
                     lock(&self.import_hooks).clear();
                     break;
                 },
-                Some(id) = wake_rx.recv() => in_flight.push(Arc::clone(&self).drive(id)),
+                Some(id) = wake_rx.recv() => in_flight.push(Arc::clone(&self).drive(id).boxed()),
                 Some(event) = streams.next() => {
-                    if let Err(error) = self.on_client_event(event).await {
-                        tracing::warn!(%error, "could not apply a download client event");
-                    }
+                    let supervisor = Arc::clone(&self);
+                    in_flight.push(async move {
+                        if let Err(error) = supervisor.on_client_event(event).await {
+                            tracing::warn!(%error, "could not apply a download client event");
+                        }
+                    }.boxed());
                 }
                 Some(()) = in_flight.next() => {}
                 _ = ticker.tick() => {

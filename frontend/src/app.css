@@ -1,16 +1,23 @@
+/* Lucian UX/UI Prompt #416 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#416 */
+/* Lucian UX/UI Prompt #076 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#076 */
+/* Lucian UX/UI Prompt #038 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#038 */
+/* Lucian UX/UI Prompt #433 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#433 */
 @import 'tailwindcss';
 @import '@media-set/core-ui/styles/fonts.css';
 @import '@media-set/core-ui/styles/tokens.css';
 @import '@media-set/core-ui/styles/glass.css';
+@import '@media-set/core-ui/styles/aurora.css';
 @import '@media-set/core-ui/styles/scrollbar.css';
 @import '@media-set/core-ui/styles/media-card.css';
-@import '@media-set/core-ui/styles/aurora.css';
+@import './lib/styles/lucian-tokens.css';
 
 @source "../../core-ui";
 
 /* ═══════════════════════════════════════════════════════════
-   Shared Design Tokens from @media-set/core-ui
-   These provide the canonical Cyber-Dark Elite token values.
+   Flasharr Obsidian — one continuous stage.
+   Shell geometry lives in core-ui/styles/glass.css (#426); this
+   file only keeps the dark base, modal scroll lock, shared panel
+   chrome and the shared native-control primitives (.cui-*).
    ═══════════════════════════════════════════════════════════ */
 
 @layer utilities {
@@ -23,11 +30,7 @@
   }
 }
 
-/* ═══════════════════════════════════════════════════════════
-   Flasharr — Force dark background AFTER Tailwind preflight
-   Tailwind 4's @import resets html/body to white bg.
-   These must come AFTER the @import to override the reset.
-   ═══════════════════════════════════════════════════════════ */
+/* Dark base — must come after the Tailwind import to beat preflight. */
 html,
 body {
   height: 100dvh;
@@ -56,148 +59,624 @@ body,
   box-sizing: border-box;
 }
 
+/* Lock background scrolling while a modal is open */
+body:has(dialog:modal) .view-container,
+body.cui-modal-open .view-container {
+  overflow: hidden !important;
+  overscroll-behavior: contain;
+}
+
 /* ═══════════════════════════════════════════════════════════
-   Critical Layout Overrides — Prevent Tailwind v4 Preflight Reset
-   Tailwind v4 processes @source and may reset flex-direction.
-   These rules MUST come after all @import statements.
+   Section hierarchy. Glass and bevels live in core-ui/styles/glass.css.
    ═══════════════════════════════════════════════════════════ */
-
-/* App shell — MUST be row to place sidebar beside main content */
-.app-shell {
-  display: flex !important;
-  flex-direction: row !important;
-  height: 100dvh !important;
-  width: 100% !important;
-  overflow: hidden !important;
-}
-
-/* Main viewport — fills the remaining width, stacks header + content vertically */
-.main-viewport {
-  display: flex !important;
-  flex-direction: column !important;
-  flex: 1 !important;
-  min-width: 0 !important;
-  height: 100dvh !important;
-  overflow: hidden !important;
-}
-
-/* Glass sidebar — fixed width, full height, never shrinks */
-.glass-sidebar {
-  flex-shrink: 0 !important;
-  height: 100dvh !important;
-}
-
-/* Glass header — fixed height, never grows */
-.glass-header {
-  flex-shrink: 0 !important;
-  height: var(--cui-header-height) !important;
-  min-height: var(--cui-header-height) !important;
-  max-height: var(--cui-header-height) !important;
-  display: flex !important;
-  align-items: center !important;
-  justify-content: space-between !important;
-  background: var(--cui-glass-heavy);
-  border-top: none;
-  border-left: none;
-  border-right: none;
+.bento-head {
+  display: flex;
+  align-items: center;
+  gap: var(--cui-space-sm);
+  padding: var(--cui-space-sm) var(--cui-space-md);
   border-bottom: 1px solid var(--cui-glass-border);
+}
+
+.bento-head.cyan-accent {
+  position: relative;
+}
+
+.bento-head.cyan-accent::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 3px;
+  background: var(--cui-rail);
+  pointer-events: none;
 }
 
 :where(.lucide) {
   flex: none;
 }
 
-/* View Container — scrollable content area, fills remaining height */
-.view-container {
-  flex: 1 !important;
-  min-height: 0 !important;
-  overflow-y: auto;
-  overflow-x: hidden;
-  position: relative;
-  z-index: 1;
-}
-
-/* Contain background overscroll while a modal dialog is open */
-body:has(dialog:modal) .view-container,
-body.cui-modal-open .view-container {
-  overscroll-behavior: contain;
-}
-
-/* ═══════════════════════════════════════════════════════════
-   Bento cards — shared panel chrome used across pages
-   ═══════════════════════════════════════════════════════════ */
-.bento-card {
-  position: relative;
-  background: var(--cui-glass);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid var(--cui-glass-border);
-  border-radius: 0;
-  box-shadow: var(--cui-shadow-glass);
-  overflow: hidden;
-}
-
-.bento-card::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
-  background-size: 8px 8px;
-  opacity: 0.025;
-  pointer-events: none;
-  mask-image: linear-gradient(to left, black 0%, transparent 70%);
-  -webkit-mask-image: linear-gradient(to left, black 0%, transparent 70%);
-}
-
-.bento-head {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  padding: 0.7rem 1rem;
-  border-bottom: 1px solid var(--cui-glass-border);
-}
-
-.bento-head.cyan-accent {
-  border-left: 3px solid var(--cui-primary);
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--cui-primary) 10%, transparent) 0%,
-    transparent 65%
-  );
-  border-bottom-color: color-mix(in srgb, var(--cui-primary) 24%, var(--cui-glass-border));
-}
-
-.bento-head span.material-icons,
-.bento-head svg.lucide {
+.bento-head > svg.lucide,
+.cui-heading > svg.lucide {
   color: var(--cui-primary);
-  font-size: 1.1rem;
-  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
 }
 
-.bento-head h3 {
+.bento-head :is(h2, h3),
+.cui-heading {
   margin: 0;
-  font-size: 0.7rem;
-  font-weight: 900;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
+  font: 700 var(--cui-text-lg)/1.25 var(--cui-font-heading);
+  letter-spacing: -0.015em;
   color: var(--cui-text-primary);
 }
 
-/* Sharp-edged surfaces: square off structural Cyber-Dark Elite chrome */
-:where(
-  .glass-panel,
-  .glass-sidebar,
-  .glass-header,
-  .stat-pill,
-  .modal-panel,
-  .toast-terminal,
-  .media-card-v3,
-  .media-card-v3 .card-inner,
-  .media-card-v3 .card-image-wrapper,
-  .media-card-v3 .card-overlay,
-  .setup-panel
-) {
-  border-radius: 0 !important;
+.cui-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--cui-space-xs);
+  font-size: var(--cui-text-xl);
+}
+.cui-heading::before {
+  content: '';
+  flex: none;
+  width: 3px;
+  height: 1em;
+  background: var(--cui-rail);
+  box-shadow: var(--cui-glow-primary-strong);
+}
+
+/* ═══════════════════════════════════════════════════════════
+   Shared native-control primitives.
+   Use these instead of page-local button/input/tab CSS.
+   ═══════════════════════════════════════════════════════════ */
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Button: <button class="cui-button" data-variant="primary|ghost|danger"> */
+.cui-button {
+  --btn-edge: var(--cui-control-border);
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--cui-space-xs);
+  min-height: var(--cui-control-height);
+  padding: 0 var(--cui-space-md);
+  border: 1px solid var(--btn-edge);
+  border-radius: 0;
+  clip-path: var(--cui-chamfer-sm);
+  background:
+    linear-gradient(135deg, var(--btn-edge) 0 5.5px, transparent 5.8px),
+    linear-gradient(315deg, var(--btn-edge) 0 5.5px, transparent 5.8px),
+    var(--cui-control-bg);
+  background-origin: border-box;
+  color: var(--cui-text-primary);
+  font-family: var(--cui-font-body);
+  font-size: var(--cui-text-sm);
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background-color var(--cui-duration-fast) var(--cui-ease-out),
+    border-color var(--cui-duration-fast) var(--cui-ease-out),
+    color var(--cui-duration-fast) var(--cui-ease-out),
+    box-shadow var(--cui-duration-slow) var(--cui-ease-out),
+    transform var(--cui-duration-slow) var(--cui-ease-spring);
+}
+
+@media (hover: hover) {
+  .cui-button:where(:not([data-variant]), [data-variant='secondary']):hover:not(
+      :disabled,
+      [aria-disabled='true']
+    ) {
+    --btn-edge: var(--cui-line-strong);
+    background:
+      linear-gradient(135deg, var(--btn-edge) 0 5.5px, transparent 5.8px),
+      linear-gradient(315deg, var(--btn-edge) 0 5.5px, transparent 5.8px),
+      var(--cui-control-hover);
+    background-origin: border-box;
+    border-color: var(--btn-edge);
+  }
+}
+
+.cui-button:active:not(:disabled, [aria-disabled='true']) {
+  transform: scale(0.94);
+}
+
+.cui-button:focus-visible {
+  outline: 2px solid var(--cui-primary);
+  outline-offset: 2px;
+}
+
+.cui-button:disabled,
+.cui-button[aria-disabled='true'] {
+  opacity: 0.4;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.cui-button[data-variant='ghost'] {
+  --btn-edge: transparent;
+  background: transparent;
+  border-color: transparent;
+  color: var(--cui-text-secondary);
+}
+
+@media (hover: hover) {
+  .cui-button[data-variant='ghost']:hover:not(:disabled, [aria-disabled='true']) {
+    background: var(--cui-control-hover);
+    color: var(--cui-text-primary);
+  }
+}
+
+.cui-button[data-variant='danger'] {
+  --btn-edge: color-mix(in srgb, var(--cui-danger) 45%, transparent);
+  background:
+    linear-gradient(135deg, var(--btn-edge) 0 5.5px, transparent 5.8px),
+    linear-gradient(315deg, var(--btn-edge) 0 5.5px, transparent 5.8px),
+    color-mix(in srgb, var(--cui-danger) 14%, transparent);
+  background-origin: border-box;
+  border-color: var(--btn-edge);
+  color: var(--cui-danger);
+}
+
+@media (hover: hover) {
+  .cui-button[data-variant='danger']:hover:not(:disabled, [aria-disabled='true']) {
+    --btn-edge: var(--cui-danger);
+    background:
+      linear-gradient(135deg, var(--btn-edge) 0 5.5px, transparent 5.8px),
+      linear-gradient(315deg, var(--btn-edge) 0 5.5px, transparent 5.8px),
+      color-mix(in srgb, var(--cui-danger) 22%, transparent);
+    background-origin: border-box;
+    border-color: var(--btn-edge);
+  }
+}
+
+/* Square icon button: <button class="cui-icon-button" aria-label="…"> */
+.cui-icon-button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--cui-control-height);
+  height: var(--cui-control-height);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 0;
+  clip-path: var(--cui-chamfer-xs);
+  background: transparent;
+  color: var(--cui-text-secondary);
+  cursor: pointer;
+  transition:
+    background-color var(--cui-duration-fast) var(--cui-ease-out),
+    color var(--cui-duration-fast) var(--cui-ease-out),
+    border-color var(--cui-duration-fast) var(--cui-ease-out),
+    transform 0.25s var(--cui-ease-spring);
+}
+
+.cui-icon-button:is([aria-pressed='true'], [aria-expanded='true']) {
+  background:
+    linear-gradient(135deg, var(--cui-control-selected-border) 0 4px, transparent 4.3px),
+    linear-gradient(315deg, var(--cui-control-selected-border) 0 4px, transparent 4.3px),
+    var(--cui-control-selected);
+  background-origin: border-box;
+  border-color: var(--cui-control-selected-border);
+  box-shadow: var(--cui-control-shadow);
+  color: var(--cui-primary);
+}
+
+@media (hover: hover) {
+  .cui-icon-button:hover:not(:disabled, [aria-disabled='true']) {
+    background-color: var(--cui-control-hover);
+    color: var(--cui-text-primary);
+  }
+}
+
+.cui-icon-button:active:not(:disabled, [aria-disabled='true']) {
+  transform: scale(0.9);
+}
+
+.cui-icon-button:focus-visible {
+  outline: 2px solid var(--cui-primary);
+  outline-offset: 2px;
+}
+
+.cui-icon-button:disabled,
+.cui-icon-button[aria-disabled='true'] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Field: <input|select|textarea class="cui-field"> */
+.cui-field {
+  width: 100%;
+  min-height: var(--cui-control-height);
+  padding: 0 var(--cui-space-sm);
+  background: var(--cui-input-bg);
+  color: var(--cui-text-primary);
+  border: 1px solid var(--cui-input-border);
+  border-radius: var(--cui-control-radius);
+  font-family: var(--cui-font-body);
+  font-size: var(--cui-text-sm);
+  line-height: 1.4;
+  transition:
+    border-color var(--cui-duration-fast) var(--cui-ease-out),
+    box-shadow var(--cui-duration-fast) var(--cui-ease-out);
+  caret-color: var(--cui-primary);
+}
+
+.cui-field::placeholder {
+  color: var(--cui-text-tertiary);
+}
+
+@media (hover: hover) {
+  .cui-field:hover:not(:disabled, :focus) {
+    border-color: var(--cui-text-tertiary);
+  }
+}
+
+.cui-field:focus {
+  border-color: var(--cui-input-focus);
+  box-shadow: var(--cui-glow-primary);
+}
+
+.cui-field:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.cui-field[aria-invalid='true'] {
+  border-color: var(--cui-danger);
+  box-shadow: none;
+}
+
+@media (max-width: 767px) {
+  .cui-field {
+    font-size: var(--cui-text-base);
+  }
+}
+
+textarea.cui-field {
+  padding: var(--cui-space-sm);
+  min-height: 88px;
+  resize: vertical;
+}
+
+select.cui-field {
+  appearance: none;
+  padding-right: var(--cui-space-xl);
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--cui-text-secondary) 50%),
+    linear-gradient(135deg, var(--cui-text-secondary) 50%, transparent 50%);
+  background-position:
+    calc(100% - 18px) 55%,
+    calc(100% - 13px) 55%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
+
+/* Tabs: <div class="cui-tabs" role="tablist"> + <TabIndicator active={…}/> */
+.cui-tabs {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  gap: var(--cui-space-xs);
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: none;
+  isolation: isolate;
+  padding: 3px;
+  border: 1px solid var(--cui-control-border);
+  border-radius: 0;
+  clip-path: var(--cui-chamfer-md);
+  background:
+    linear-gradient(135deg, var(--cui-control-border) 0 7px, transparent 7.3px),
+    linear-gradient(315deg, var(--cui-control-border) 0 7px, transparent 7.3px),
+    var(--cui-control-inset);
+  background-origin: border-box;
+  box-shadow: inset 0 2px 6px #00000040;
+}
+
+.cui-tabs [role='tab'],
+.cui-tabs a.cui-nav-tab {
+  position: relative;
+  z-index: 1;
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cui-space-xxs);
+  min-height: var(--cui-control-height);
+  padding: 0 var(--cui-space-sm);
+  border: 1px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: var(--cui-text-secondary);
+  font-family: var(--cui-font-body);
+  font-size: var(--cui-text-sm);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  flex: none;
+  transition: color 0.25s;
+}
+
+@media (hover: hover) {
+  .cui-tabs [role='tab']:hover,
+  .cui-tabs a.cui-nav-tab:hover {
+    color: var(--cui-text-primary);
+  }
+}
+
+.cui-tabs [role='tab'][aria-selected='true'],
+.cui-tabs a.cui-nav-tab[aria-current='page'] {
+  color: var(--cui-primary);
+}
+
+/* The moving plate owns the selected surface; static tracks retain the same state. */
+.cui-tabs:not(:has(.u416-th)) [role='tab'][aria-selected='true'],
+.cui-tabs:not(:has(.u416-th)) a.cui-nav-tab[aria-current='page'] {
+  clip-path: var(--cui-chamfer-sm);
+  background:
+    linear-gradient(135deg, var(--cui-control-selected-border) 0 5.5px, transparent 5.8px),
+    linear-gradient(315deg, var(--cui-control-selected-border) 0 5.5px, transparent 5.8px),
+    var(--cui-control-selected);
+  background-origin: border-box;
+  border-color: var(--cui-control-selected-border);
+  box-shadow: var(--cui-control-shadow);
+  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--cui-primary) 28%, transparent));
+}
+
+.cui-tabs [role='tab']:focus-visible,
+.cui-tabs a.cui-nav-tab:focus-visible {
+  outline: 2px solid var(--cui-primary);
+  outline-offset: -2px;
+}
+
+/* Shared recessed chamfered nav shell (matches SettingsMobileTabs .settings-nav-shell). */
+.cui-nav-shell {
+  position: relative;
+  width: 100%;
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--cui-control-border);
+  border-radius: 0;
+  clip-path: var(--cui-chamfer-md);
+  background:
+    linear-gradient(135deg, var(--cui-control-border) 0 7px, transparent 7.3px),
+    linear-gradient(315deg, var(--cui-control-border) 0 7px, transparent 7.3px),
+    var(--cui-control-inset);
+  background-origin: border-box;
+  box-shadow: inset 0 2px 6px var(--cui-p-black-25);
+  overflow: hidden;
+}
+
+.cui-nav-shell > .cui-tabs {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  clip-path: none;
+  padding: 5px 6px;
+  gap: var(--cui-space-xxs);
+  scroll-padding-inline: 24px;
+}
+
+.cui-nav-shell > .cui-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.cui-nav-shell > .cui-tabs [role='tab'],
+.cui-nav-shell > .cui-tabs a.cui-nav-tab {
+  min-height: 44px;
+  padding-inline: 14px;
+  gap: var(--cui-space-xs);
+  min-width: max-content;
+  font-weight: 500;
+}
+
+.cui-nav-fade-end:not(.cui-nav-fade-start) {
+  mask-image: linear-gradient(to right, black 0%, black calc(100% - 24px), transparent 100%);
+  -webkit-mask-image: linear-gradient(
+    to right,
+    black 0%,
+    black calc(100% - 24px),
+    transparent 100%
+  );
+}
+
+.cui-nav-fade-start:not(.cui-nav-fade-end) {
+  mask-image: linear-gradient(to right, transparent 0%, black 24px, black 100%);
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, black 24px, black 100%);
+}
+
+.cui-nav-fade-start.cui-nav-fade-end {
+  mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    black 24px,
+    black calc(100% - 24px),
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    black 24px,
+    black calc(100% - 24px),
+    transparent 100%
+  );
+}
+
+/* #038. The owner positions the menu, sets its origin and handles its keyboard model. */
+.cui-menu {
+  padding: 6px;
+  border: 1px solid var(--cui-line-strong);
+  border-radius: var(--cui-radius-lg);
+  background: var(--cui-surface-2);
+  box-shadow: 0 24px 48px -20px var(--cui-shadow-color-strong);
+  transform-origin: top left;
+  overscroll-behavior: contain;
+  transition:
+    opacity 0.15s var(--cui-ease-out),
+    transform 0.4s var(--cui-ease-spring);
+}
+@starting-style {
+  .cui-menu {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+}
+.cui-menu > :where(button) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 38px;
+  padding-inline: 10px;
+  border-radius: var(--cui-radius-control);
+  color: var(--cui-text-primary);
+  font-size: var(--cui-text-sm);
+  text-align: start;
+  cursor: pointer;
+}
+.cui-menu > button:focus-visible {
+  outline-offset: -2px;
+}
+.cui-menu > button:is([aria-selected='true'], [aria-checked='true'], [aria-expanded='true']) {
+  background: var(--cui-surface-selected);
+  color: var(--cui-primary);
+}
+.cui-menu > button:disabled {
+  color: var(--cui-text-disabled);
+  cursor: not-allowed;
+}
+@media (hover: hover) {
+  .cui-menu > button:where(:hover:not(:disabled)) {
+    background: var(--cui-surface-hover);
+  }
+}
+@media (pointer: coarse) {
+  .cui-menu > button {
+    min-height: var(--cui-touch-min);
+  }
+}
+
+/* #433. A native checkbox owns state, focus, form submission and activation. */
+input[type='checkbox'].cui-switch {
+  appearance: none;
+  display: inline-block;
+  position: relative;
+  flex: none;
+  width: 54px;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  clip-path: var(--cui-chamfer-sm);
+  background: var(--cui-surface-3);
+  box-shadow: inset 0 0 0 1px var(--cui-input-border);
+  cursor: pointer;
+  transition: background-color 0.3s var(--cui-ease-out);
+}
+.cui-switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 26px;
+  height: 26px;
+  border-radius: 0;
+  clip-path: var(--cui-chamfer-xs);
+  background: var(--cui-text-primary);
+  box-shadow:
+    0 1px 2px var(--cui-shadow-color),
+    0 3px 8px -2px var(--cui-shadow-color);
+  transition:
+    transform 0.55s cubic-bezier(0.3, 1.5, 0.5, 1),
+    width 0.3s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+input[type='checkbox'].cui-switch:checked {
+  background: var(--cui-primary);
+  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--cui-primary) 42%, transparent));
+}
+.cui-switch:checked::after {
+  transform: translateX(22px);
+  background: var(--cui-on-primary);
+}
+.cui-switch:active:not(:disabled)::after {
+  width: 33px;
+}
+.cui-switch:active:checked:not(:disabled)::after {
+  transform: translateX(15px);
+}
+input[type='checkbox'].cui-switch:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+@media (forced-colors: active) {
+  input[type='checkbox'].cui-switch {
+    appearance: auto;
+  }
+  .cui-switch::after {
+    content: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.cui-button, .cui-icon-button):active:not(:disabled, [aria-disabled='true']) {
+    transform: none;
+  }
+}
+
+/* Inline status: <span class="cui-status" data-tone="success">Ready</span> */
+.cui-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cui-space-xxs);
+  font-family: var(--cui-font-body);
+  font-size: var(--cui-text-xs);
+  font-weight: 600;
+  line-height: 1;
+  color: var(--cui-text-secondary);
+}
+
+.cui-status::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: var(--cui-radius-full);
+  background: currentColor;
+}
+
+.cui-status[data-tone='primary'] {
+  color: var(--cui-primary);
+}
+
+.cui-status[data-tone='success'] {
+  color: var(--cui-success);
+}
+
+.cui-status[data-tone='warning'] {
+  color: var(--cui-warning);
+}
+
+.cui-status[data-tone='danger'] {
+  color: var(--cui-danger);
 }

@@ -24,7 +24,10 @@ struct AcceptAll;
 #[async_trait]
 impl SessionValidator for AcceptAll {
     async fn validate(&self, _token: &str) -> Option<SessionUser> {
-        Some(SessionUser { user_id: 1 })
+        Some(SessionUser {
+            user_id: 1,
+            role: flasharr_core::ports::UserRole::Admin,
+        })
     }
 }
 
@@ -125,6 +128,7 @@ async fn external_arr_plugins_are_gone_and_all_m3_plugins_keep_secrets_private()
         "opensubtitles",
         "subdl",
         "podnapisi",
+        "bazarr",
         "jellyfin",
         "emby",
         "http_host",
@@ -410,8 +414,13 @@ async fn plugin_types_and_unsaved_tests_are_available() {
     let dir = tempfile::tempdir().unwrap();
     let state = state(services(dir.path(), 7).await);
     let (_, plugins) = call(&state, Method::GET, "/api/plugins", None).await;
-    assert_eq!(plugins[0]["plugin"], "demo");
-    assert_eq!(plugins[0]["fields"][1]["secret"], true);
+    let demo = plugins
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["plugin"] == "demo")
+        .expect("demo plugin must be registered");
+    assert_eq!(demo["fields"][1]["secret"], true);
     let body = json!({ "settings": { "healthy": false }, "secrets": { "token": "t" } });
     let (status, check) = call(&state, Method::POST, "/api/plugins/demo/test", Some(body)).await;
     assert_eq!(status, StatusCode::OK);
@@ -499,9 +508,10 @@ async fn the_acquisition_supervisor_runs_under_the_task_supervisor_and_stops_wit
     let app = build(&config).await.unwrap();
 
     // The health checks, the engine's progress ticker, settings follower and
-    // BitTorrent session, the acquisition supervisor, catalog sync, and the
-    // 5 embedded-arr automation loops (gates, rss, wanted, refresh, events).
-    assert_eq!(app.supervisor.running(), 11);
+    // BitTorrent session, the acquisition supervisor, catalog sync, the
+    // 5 embedded-arr automation loops (gates, rss, wanted, refresh, events),
+    // and the Dubarr V2 SSE relay.
+    assert_eq!(app.supervisor.running(), 12);
     assert!(
         app.supervisor.shutdown(Duration::from_secs(5)).await,
         "every background task, the acquisition supervisor included, stops on shutdown"
@@ -612,4 +622,60 @@ async fn built_app_wires_m4_scheduler_subtitles_disk_scan_and_proxy_auth() {
     assert_eq!(sub_resp.status(), StatusCode::NOT_FOUND);
 
     assert!(app.supervisor.shutdown(Duration::from_secs(2)).await);
+}
+
+#[tokio::test]
+async fn registry_torrent_locator_resolver_handles_passthrough_fallback_and_expiry() {
+    let dir = tempfile::tempdir().unwrap();
+    let services = services(dir.path(), 42).await;
+    let resolver = RegistryTorrentLocatorResolver {
+        registry: Arc::clone(&services.registry),
+    };
+
+    // Normal HTTP .torrent URLs pass through unchanged.
+    let http_locator = Locator::Torrent {
+        info_hash: None,
+        source: TorrentSource::TorrentUrl {
+            url: SensitiveUrl::new("https://tracker.example/file.torrent"),
+        },
+    };
+    assert_eq!(
+        resolver.resolve_locator(http_locator.clone()).await.unwrap(),
+        http_locator
+    );
+
+    // Expired prowlarr-ref:// with known info_hash falls back to a magnet URI.
+    let hash =
+        flasharr_core::domain::info_hash::InfoHash::parse("6162636465666768696a6b6c6d6e6f7071727374")
+            .unwrap();
+    let ref_with_hash = Locator::Torrent {
+        info_hash: Some(hash.clone()),
+        source: TorrentSource::TorrentUrl {
+            url: SensitiveUrl::new("prowlarr-ref://4fb67fd52b68987d5700195f4167156e"),
+        },
+    };
+    match resolver.resolve_locator(ref_with_hash).await.unwrap() {
+        Locator::Torrent {
+            info_hash: Some(out_hash),
+            source: TorrentSource::Magnet { uri },
+        } => {
+            assert_eq!(out_hash, hash);
+            assert_eq!(
+                uri.expose(),
+                "magnet:?xt=urn:btih:6162636465666768696a6b6c6d6e6f7071727374"
+            );
+        }
+        other => panic!("expected magnet fallback, got {other:?}"),
+    }
+
+    // Expired prowlarr-ref:// without info_hash returns a clean invalid error.
+    let ref_no_hash = Locator::Torrent {
+        info_hash: None,
+        source: TorrentSource::TorrentUrl {
+            url: SensitiveUrl::new("prowlarr-ref://4fb67fd52b68987d5700195f4167156e"),
+        },
+    };
+    let err = resolver.resolve_locator(ref_no_hash).await.unwrap_err();
+    assert!(err.message().contains("expired"), "unexpected error: {err}");
+    assert!(!err.message().contains("prowlarr-ref://"));
 }

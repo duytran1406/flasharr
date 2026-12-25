@@ -6,6 +6,7 @@
  * downloads page node (nodes/7). The file name is not attested anywhere;
  * it was chosen during the recovery.
  */
+import { downloadStatusBadge, sourceBadge, type BadgeTone } from '@media-set/core-ui';
 import type {
   BatchSummary,
   DisplayRowRef,
@@ -39,7 +40,9 @@ export type SortColumn =
 export type SortDirection = 'asc' | 'desc';
 export type PaginationItem = number | '...';
 
-export const PAGE_SIZE_OPTIONS = [20, 50, 100] as const;
+export const PAGE_SIZE_OPTIONS = [8, 16, 25, 50] as const;
+export const DOWNLOAD_PAGE_SIZE_DEFAULT = 9;
+export const DOWNLOAD_PAGE_SIZE_OPTIONS = [9, 18, 27, 50] as const;
 
 export interface SourceCounts {
   all: number;
@@ -74,7 +77,7 @@ export interface BatchGroup {
 
 export type DisplayRow =
   | { id: string; kind: 'batch'; group: BatchGroup }
-  | { id: string; kind: 'download'; download: DownloadTask };
+  | { id: string; kind: 'download'; download: DownloadTask; subItems?: BatchSubItem[] };
 
 export interface BatchStatus {
   state: string;
@@ -150,6 +153,40 @@ export function getStateColor(state: string): string {
   return 'var(--cui-text-tertiary)';
 }
 
+/** Leading-edge status line color for `CuiTableCell` in the Downloads table. */
+export function downloadRowStatusColor(state: string): string {
+  const s = state.trim().toUpperCase();
+  if (s === 'FAILED') return 'var(--cui-danger)';
+  if (s === 'DOWNLOADING') return 'var(--cui-primary)';
+  if (
+    s === 'STARTING' ||
+    s === 'RESOLVING' ||
+    s === 'EXTRACTING' ||
+    s === 'IMPORTING' ||
+    s === 'MIXED'
+  ) {
+    return 'var(--cui-accent)';
+  }
+  if (s === 'QUEUED' || s === 'WAITING') return 'var(--cui-info)';
+  if (s === 'PAUSED') return 'var(--cui-warning)';
+  if (s === 'COMPLETED' || s === 'IMPORTED' || s === 'SEEDING') return 'var(--cui-success)';
+  if (s === 'CANCELLED' || s === 'SKIPPED') return 'var(--cui-text-tertiary)';
+  return 'var(--cui-primary)';
+}
+
+/** Semantic `@media-set/core-ui` Badge tone for a download or batch state. */
+export function statusBadgeTone(state: string): BadgeTone {
+  const s = state.trim().toUpperCase();
+  if (s === 'EXTRACTING' || s === 'IMPORTING') return 'primary';
+  if (s === 'IMPORTED' || s === 'SEEDING') return 'success';
+  return downloadStatusBadge(state).tone;
+}
+
+/** Semantic `@media-set/core-ui` Badge tone for a download source label. */
+export function sourceBadgeTone(source: string): BadgeTone {
+  return sourceBadge(source).tone;
+}
+
 export function getStateIcon(state: string): string {
   if (state === 'COMPLETED') return 'check_circle';
   if (state === 'FAILED') return 'report_problem';
@@ -223,6 +260,73 @@ export function copySourceLabel(task: DownloadTask): string {
   if (s === 'debrid') return hash ? 'Copy info hash' : 'Copy Debrid source';
   if (s === 'fshare' || s === 'http') return 'Copy source host';
   return 'Copy source';
+}
+
+export interface BatchMediaInfoTarget {
+  kind: 'tv' | 'collection' | 'movie';
+  id: string;
+  path: string;
+}
+
+/**
+ * Resolve the detail-page route for a batch download row:
+ * - Movie Collection → `/collection/<id>`
+ * - TV Series (or season sub-group) → `/tv/<id>` (auto-resolves TMDB IDs)
+ * - Standalone Movie → `/movie/<id>`
+ */
+export function resolveBatchMediaInfoPath(group: BatchGroup): BatchMediaInfoTarget | null {
+  const collectionMatch = /^media:collection:([1-9]\d*)(?::|$)/.exec(group.batchId);
+  const taskCollectionId = group.downloads.find(
+    (t) => Number.isSafeInteger(t.collection_id) && (t.collection_id ?? 0) > 0,
+  )?.collection_id;
+  if (group.hierarchyKind === 'collection' || taskCollectionId != null || collectionMatch) {
+    const id = taskCollectionId != null ? String(taskCollectionId) : collectionMatch?.[1];
+    if (id) {
+      return { kind: 'collection', id, path: `/collection/${id}` };
+    }
+    return null;
+  }
+
+  const tvMatch = /^media:tv:([1-9]\d*)(?::|$)/.exec(group.batchId);
+  const tvTmdbMatch = /^media:tv-tmdb:([1-9]\d*)(?::|$)/.exec(group.batchId);
+  if (group.hierarchyKind === 'series' || tvMatch || tvTmdbMatch) {
+    const tvdbId = group.downloads.find(
+      (t) => Number.isSafeInteger(t.tvdb_id) && (t.tvdb_id ?? 0) > 0,
+    )?.tvdb_id;
+    if (tvdbId != null) {
+      return { kind: 'tv', id: String(tvdbId), path: `/tv/${tvdbId}` };
+    }
+    if (tvMatch?.[1]) {
+      return { kind: 'tv', id: tvMatch[1], path: `/tv/${tvMatch[1]}` };
+    }
+    const tmdbId = group.downloads.find(
+      (t) => Number.isSafeInteger(t.tmdb_id) && (t.tmdb_id ?? 0) > 0,
+    )?.tmdb_id;
+    if (tmdbId != null) {
+      return { kind: 'tv', id: String(tmdbId), path: `/tv/${tmdbId}` };
+    }
+    if (tvTmdbMatch?.[1]) {
+      return { kind: 'tv', id: tvTmdbMatch[1], path: `/tv/${tvTmdbMatch[1]}` };
+    }
+    for (const t of group.downloads) {
+      const m = /^\/tv\/(\d+)/.exec(t.info_path ?? '');
+      if (m?.[1]) {
+        return { kind: 'tv', id: m[1], path: `/tv/${m[1]}` };
+      }
+    }
+    return null;
+  }
+
+  if (group.hierarchyKind === 'movie') {
+    const tmdbId = group.downloads.find(
+      (t) => Number.isSafeInteger(t.tmdb_id) && (t.tmdb_id ?? 0) > 0,
+    )?.tmdb_id;
+    if (tmdbId != null) {
+      return { kind: 'movie', id: String(tmdbId), path: `/movie/${tmdbId}` };
+    }
+  }
+
+  return null;
 }
 
 export function isActiveState(state: string): boolean {
@@ -423,7 +527,7 @@ export function formatPaginationRange(
 ): string {
   const total = Math.max(0, Math.trunc(totalItems || 0));
   if (total === 0) return 'Showing 0 items';
-  const safeSize = Math.max(1, Math.trunc(pageSize || 20));
+  const safeSize = Math.max(1, Math.trunc(pageSize || 8));
   const totalPages = Math.max(1, Math.ceil(total / safeSize));
   const safePage = Math.min(Math.max(1, Math.trunc(currentPage || 1)), totalPages);
   const start = (safePage - 1) * safeSize + 1;

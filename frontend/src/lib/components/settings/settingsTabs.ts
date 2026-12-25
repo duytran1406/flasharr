@@ -1,5 +1,4 @@
-export type SettingsTabId =
-  'general' | 'accounts' | 'download' | 'sources' | 'integrations' | 'logs';
+export type SettingsTabId = 'general' | 'download' | 'sources' | 'integrations' | 'logs';
 
 export interface SettingsTab {
   id: SettingsTabId;
@@ -9,10 +8,9 @@ export interface SettingsTab {
 
 export const SETTINGS_TABS: readonly SettingsTab[] = [
   { id: 'general', label: 'General', icon: 'tune' },
-  { id: 'accounts', label: 'Accounts', icon: 'key' },
   { id: 'download', label: 'Download Config', icon: 'download' },
-  { id: 'sources', label: 'Sources', icon: 'travel_explore' },
   { id: 'integrations', label: 'Integrations', icon: 'hub' },
+  { id: 'sources', label: 'Sources', icon: 'travel_explore' },
   { id: 'logs', label: 'Logs', icon: 'terminal' },
 ];
 

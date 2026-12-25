@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import '$lib/components/media/title-stage.css';
+  import { onMount, untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
@@ -20,7 +21,9 @@
   import { pageHeader } from '$lib/stores/pageHeader.svelte';
   import { ui } from '$lib/stores/ui.svelte';
   import {
-    fetchAllSeries,
+    fetchCardLibraryItems,
+    mapToSeries,
+    onLibraryRefresh,
     fetchEpisodesBySonarrId,
     findSeriesInList,
     getSeriesPoster,
@@ -32,9 +35,7 @@
   import TVDetailHero from '$lib/components/media/TVDetailHero.svelte';
   import TVActionPanel from '$lib/components/media/TVActionPanel.svelte';
   import TVEpisodeList from '$lib/components/media/TVEpisodeList.svelte';
-  import TitleManagementDeck from '$lib/components/media/TitleManagementDeck.svelte';
-  import { realExternalId } from '$lib/components/media/libraryCrud';
-  import { tvArrController } from '$lib/components/media/libraryTitleController.svelte';
+  import { realExternalId } from '$lib/services/libraryCrud';
   import RelatedMediaSection from '$lib/components/media/RelatedMediaSection.svelte';
 
   // The /tv/:id route is keyed by TVDB id; legacy TMDB ids are resolved and redirected.
@@ -60,9 +61,6 @@
   let loadError = $state<string | null>(null);
   let trailerModalOpen = $state(false);
   let trailerKey = $state<string | null>(null);
-  let filesModalOpen = $state(false);
-  let editModalOpen = $state(false);
-  let addModalOpen = $state(false);
 
   async function handleWatchTrailer() {
     const idForTrailer = realExternalId(legacyTmdbId ?? tv?.id ?? Number(routeId));
@@ -75,7 +73,7 @@
   let loadSeq = 0;
   let seasonLoadSeq = 0;
   let redirectedToId: string | null = null;
-  let verifiedTmdbId: number | null = null;
+  let verifiedTmdbId = $state<number | null>(null);
   let tmdbSeasonNumbers: number[] = [];
 
   function formatSeriesStatus(raw?: string): string {
@@ -177,7 +175,7 @@
     try {
       let allSeries: SonarrSeries[] = [];
       try {
-        allSeries = await fetchAllSeries();
+        allSeries = (await fetchCardLibraryItems('series')).map(mapToSeries);
       } catch {
         // Library is optional
       }
@@ -402,11 +400,21 @@
     return true;
   }
 
+  onMount(() =>
+    onLibraryRefresh(() => {
+      void reloadLibraryState().catch(() => {});
+    }),
+  );
+
   async function reloadLibraryState() {
-    const allSeries = await fetchAllSeries();
+    const requestRoute = routeId;
+    const allSeries = (await fetchCardLibraryItems('series')).map(mapToSeries);
+    if (requestRoute !== routeId) return;
     const matched = findSeriesInList(allSeries, canonicalTvdbId, legacyTmdbId ?? tv?.id ?? null);
+    const episodes = matched ? await fetchEpisodesBySonarrId(matched.id) : [];
+    if (requestRoute !== routeId) return;
     librarySeries = matched;
-    sonarrEpisodes = matched ? await fetchEpisodesBySonarrId(matched.id) : [];
+    sonarrEpisodes = episodes;
     if (sonarrEpisodes.length > 0) {
       await applySonarrSeasons(sonarrEpisodes);
     }
@@ -414,32 +422,6 @@
       await loadSeason(selectedSeason);
     }
   }
-
-  async function handleLibraryAdded(libraryId: number | null) {
-    await reloadLibraryState();
-    if (!librarySeries && libraryId && tv) {
-      librarySeries = { id: libraryId, title: tv.name, monitored: true } as SonarrSeries;
-    }
-  }
-
-  async function handleLibraryRemoved() {
-    librarySeries = null;
-    sonarrEpisodes = [];
-    await reloadLibraryState();
-  }
-
-  function handleFilesChanged() {
-    void reloadLibraryState();
-  }
-
-  const regularSeasons = $derived(
-    (tv?.seasons ?? []).map((s) => s.season_number).filter((n) => n > 0),
-  );
-
-  const addTmdbId = $derived(
-    realExternalId(verifiedTmdbId ?? legacyTmdbId ?? (tv && tv.id > 0 ? tv.id : null)),
-  );
-  const addTvdbId = $derived(realExternalId(canonicalTvdbId ?? tv?.external_ids?.tvdb_id ?? null));
 
   function tvdbIdForSearch(show: TMDBTVShowDetails): string | undefined {
     const clean = realExternalId(canonicalTvdbId ?? show.external_ids?.tvdb_id ?? null);
@@ -535,7 +517,7 @@
       kind: 'title',
       icon: 'tv',
       title: tv?.name || 'Series Details',
-      backHref: inLibrary ? '/library' : '/discover',
+      backHref: '/discover',
     });
     return () => {
       pageHeader.set(null);
@@ -553,9 +535,6 @@
       untrack(() => {
         posterLoaded = false;
         backdropLoaded = false;
-        filesModalOpen = false;
-        editModalOpen = false;
-        addModalOpen = false;
         void loadData(id);
       });
     }
@@ -576,7 +555,7 @@
   <title>{tv?.name ? `${tv.name} - Flasharr` : 'TV Series - Flasharr'}</title>
 </svelte:head>
 
-<div class="media-detail-view" data-view="tv">
+<div class="media-detail-view title-view" data-view="tv">
   <div class="detail-container">
     {#if !loading && loadError && !tv}
       <div class="detail-error-wrap">
@@ -588,55 +567,27 @@
         />
       </div>
     {:else}
-      <TVDetailHero {tv} {loading} {libraryProgress} bind:posterLoaded bind:backdropLoaded />
-
-      {#snippet titleDeck()}
-        <div class="top-deck-wrap" class:discovery-deck={!inLibrary}>
-          <TitleManagementDeck
-            controller={tvArrController}
-            {inLibrary}
-            {loading}
-            title={tv?.name ?? librarySeries?.title ?? 'TV Series'}
-            tmdbId={addTmdbId}
-            tvdbId={addTvdbId}
-            seasons={regularSeasons}
-            episodeProgress={libraryProgress}
-            bind:filesModalOpen
-            bind:editModalOpen
-            bind:addModalOpen
-            onChooseRelease={handleSmartSearch}
-            onWatchTrailer={addTmdbId !== null ? handleWatchTrailer : undefined}
-            onLibraryAdded={handleLibraryAdded}
-            onRemoved={handleLibraryRemoved}
-            onFilesChanged={handleFilesChanged}
-          />
-        </div>
-      {/snippet}
-      {#if inLibrary}{@render titleDeck()}{/if}
+      <TVDetailHero
+        {tv}
+        {loading}
+        onWatchTrailer={realExternalId(verifiedTmdbId ?? legacyTmdbId ?? (tv && tv.id > 0 ? tv.id : null)) !== null
+          ? handleWatchTrailer
+          : undefined}
+        bind:posterLoaded
+        bind:backdropLoaded
+      />
 
       <div class="detail-grid">
-        <TVActionPanel
-          discovery={titleDeck}
-          {loading}
-          {inLibrary}
-          {librarySeries}
-          {libraryProgress}
-          {contentRating}
-          {tags}
-          {tv}
-          onWatchTrailer={addTmdbId !== null ? handleWatchTrailer : undefined}
-          {ratingSource}
-        />
         <div class="main-content">
-          <section class="overview-card glass-panel">
-            <h2 class="section-label">Overview</h2>
+          <section class="overview-section">
+            <h2 class="section-label cui-heading">Overview</h2>
             {#if loading}
               <div class="skeleton skeleton-text"></div>
               <div class="skeleton skeleton-text"></div>
               <div class="skeleton skeleton-text" style="width:60%"></div>
             {:else if tv}
               <p class="overview-text">
-                {tv.overview || tvArrController.overview || 'No overview available.'}
+                {tv.overview || 'No overview available.'}
               </p>
             {/if}
           </section>
@@ -651,8 +602,6 @@
             }}
             onEpisodeSearch={handleEpisodeSearch}
             {getEpisodeAcquisition}
-            librarySeriesId={librarySeries?.id ?? null}
-            onFilesChanged={handleFilesChanged}
             bind:selectedSeason
           />
 
@@ -680,6 +629,17 @@
             />
           {/if}
         </div>
+        <TVActionPanel
+          onSmartSearch={() => handleSmartSearch()}
+          {loading}
+          {inLibrary}
+          {librarySeries}
+          {libraryProgress}
+          {contentRating}
+          {tags}
+          {tv}
+          {ratingSource}
+        />
       </div>
     {/if}
   </div>
@@ -695,80 +655,14 @@
 {/if}
 
 <style>
-  .detail-error-wrap {
-    max-width: 720px;
-    width: 100%;
-    margin: 3rem auto;
-    padding: 0 1.5rem;
-  }
-  .media-detail-view {
-    width: 100%;
-    min-height: calc(100dvh - 80px);
-    padding-bottom: max(2rem, env(safe-area-inset-bottom));
-    background: var(--cui-surface-0);
-    color: var(--cui-text-primary);
-  }
-  .detail-container {
-    display: flex;
-    flex-direction: column;
-  }
-  .top-deck-wrap {
-    width: 100%;
-    max-width: 1400px;
-    margin: 0 auto;
-    padding: 1.5rem 2rem 0;
-  }
-  .top-deck-wrap.discovery-deck {
-    padding: 0;
-  }
-  .top-deck-wrap :global(.title-deck) {
-    margin-bottom: 0;
-  }
-  .detail-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 350px;
-    gap: 1.75rem;
-    padding: 1.5rem 2rem 3rem;
-    max-width: 1400px;
-    margin: 0 auto;
-    width: 100%;
-    align-items: start;
-  }
-  .main-content {
-    grid-area: 1 / 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 1.5rem;
-  }
-  .overview-card {
-    padding: clamp(1rem, 2vw, 1.5rem);
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    gap: var(--cui-space-sm);
-    overflow-wrap: anywhere;
-  }
-  .section-label {
-    font: 800 var(--cui-text-xs)/1.3 var(--cui-font-mono);
-    text-transform: uppercase;
-    letter-spacing: 0.13em;
-    margin: 0;
-    color: var(--cui-primary);
-  }
-  .overview-text {
-    font-size: 0.98rem;
-    line-height: 1.7;
-    color: var(--cui-text-secondary);
-    margin: 0;
-    max-width: 68ch;
-  }
   .skeleton {
     position: relative;
     overflow: hidden;
-    border-radius: var(--cui-radius-md);
+    max-width: 100%;
+    border-radius: var(--cui-radius-sm);
+    background: var(--cui-surface-2);
   }
-  .skeleton::after {
+  .skeleton:after {
     content: '';
     position: absolute;
     inset: 0;
@@ -786,38 +680,13 @@
   .skeleton-text {
     width: 100%;
     height: 1rem;
-    margin-bottom: 0.75rem;
+    margin-bottom: var(--cui-space-sm);
   }
-  @media (max-width: 1024px) {
-    .detail-grid :global(.detail-sidebar) {
-      display: contents;
-    }
-    .main-content {
-      grid-row: 2;
-    }
-    .detail-grid {
-      grid-template-columns: minmax(0, 1fr);
-    }
-  }
-  @media (max-width: 768px) {
-    .top-deck-wrap {
-      padding: 0.75rem 1rem 0.65rem;
-    }
-    .detail-grid {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 1.5rem;
-      padding: 1.5rem 1rem;
-    }
-    .overview-text {
-      font-size: 0.95rem;
-      line-height: 1.6;
-      margin-bottom: 0;
-    }
-  }
-  @media (max-width: 480px) {
-    .detail-grid {
-      padding: 1.25rem 0.75rem;
-    }
+  .detail-error-wrap {
+    max-width: 720px;
+    width: 100%;
+    margin: var(--cui-space-xl) auto;
+    padding: 0 var(--cui-screen-margin);
   }
   @media (prefers-reduced-motion: reduce) {
     .skeleton::after {

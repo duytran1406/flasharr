@@ -80,6 +80,9 @@ impl FshareResolver {
             Session::Api(api) => match client.download_link(&api, &page).await {
                 Ok(url) => return Ok(url),
                 Err(error) => {
+                    if matches!(error.class(), ErrorClass::RateLimited { .. }) {
+                        return Err(error);
+                    }
                     if error.class() == &ErrorClass::Auth {
                         self.sessions.drop_api().await;
                     }

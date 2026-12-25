@@ -253,6 +253,9 @@ impl EmbeddedLibraryManager {
         }
         movie.refreshed_at = Some(now_ms);
         let saved = self.store.save_movie(&movie, now_ms).await?;
+        if saved.collection_id.is_some() {
+            self.collection_updated();
+        }
         self.sync_movie_wanted(&saved, false, now_ms).await
     }
 

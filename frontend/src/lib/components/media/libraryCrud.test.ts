@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { render } from 'svelte/server';
 import { configureClient, resetClient } from '$lib/api/client';
 import { json, mockServer } from '$lib/testing/mockServer';
 import {
@@ -24,16 +25,19 @@ import {
   resolveMediaBackdropSrc,
   resolveMediaPosterSrc,
   rootFolderLabel,
-} from './libraryCrud';
+} from '$lib/services/libraryCrud';
 import { LibraryTitleController, describeQualityProfile } from './libraryTitleController.svelte';
+import TitleManagementDeck from './TitleManagementDeck.svelte';
 import titleDeckSrc from './TitleManagementDeck.svelte?raw';
 import titleRenameModalSrc from './TitleRenameModal.svelte?raw';
 import titleFilesModalSrc from './TitleFilesModal.svelte?raw';
 import titleActivityModalSrc from './TitleActivityModal.svelte?raw';
-import titleEditModalSrc from './TitleEditModal.svelte?raw';
-import titleAddModalSrc from './TitleAddModal.svelte?raw';
-import libraryManagePanelSrc from './LibraryManagePanel.svelte?raw';
+import libraryEditModalSrc from '../library/LibraryEditModal.svelte?raw';
+import libraryAddModalSrc from '../library/LibraryAddModal.svelte?raw';
 import tvEpisodeListSrc from './TVEpisodeList.svelte?raw';
+import tvDetailHeroSrc from './TVDetailHero.svelte?raw';
+import tvActionPanelSrc from './TVActionPanel.svelte?raw';
+import libraryMoviePageSrc from '../../../routes/library/movie/[id]/+page.svelte?raw';
 import moviePageSrc from '../../../routes/movie/[id]/+page.svelte?raw';
 import tvPageSrc from '../../../routes/tv/[id]/+page.svelte?raw';
 import librarySeriesPageSrc from '../../../routes/library/series/[id]/+page.svelte?raw';
@@ -148,7 +152,7 @@ describe('libraryCrud request builders & plain-English copy', () => {
     ).toBe(9);
 
     expect(formatFreeSpace(2 * 1024 ** 4)).toBe('2 TB free');
-    expect(formatFreeSpace(null)).toBe('');
+    expect(formatFreeSpace(null)).toBeNull();
     expect(rootFolderLabel(folders[1])).toBe('/media/tv-anime/ · 512 GB free');
     expect(episodeKey(1, 2)).toBe('S01E02');
 
@@ -642,62 +646,135 @@ describe('LibraryTitleController live Sonarr / Radarr CRUD', () => {
   });
 
   it('enforces Sonarr v4 / Radarr v5 clustered toolbar, modal zoning, and Season Accordions across title detail pages', () => {
-    // 1. Top toolbar uses 3 operational clusters and delegates Rename/Files/History/Edit/Add/Delete to Modals
+    // 1. Command sidebar uses 3 collapsible Disclosure clusters and delegates Rename/Files/History/Edit/Add/Delete to Modals
+    expect(titleDeckSrc).toContain('Disclosure');
+    expect(titleDeckSrc).toContain('data-disclosure-group');
     expect(titleDeckSrc).toContain('aria-label="Refresh and search"');
     expect(titleDeckSrc).toContain('aria-label="Files and rename"');
     expect(titleDeckSrc).toContain('aria-label="History, edit and delete"');
     expect(titleDeckSrc).toContain('TitleRenameModal');
     expect(titleDeckSrc).toContain('TitleFilesModal');
     expect(titleDeckSrc).toContain('TitleActivityModal');
-    expect(titleDeckSrc).toContain('TitleEditModal');
-    expect(titleDeckSrc).toContain('TitleAddModal');
+    expect(titleDeckSrc).toContain('LibraryEditModal');
+    expect(titleDeckSrc).toContain('LibraryAddModal');
     expect(titleDeckSrc).toContain('RemoveTitleDialog');
     expect(titleDeckSrc).not.toContain('workspace-tabs');
+
+    // Ensure no nested <button> exists inside any Disclosure trigger snippet
+    const triggerSnippets = [...titleDeckSrc.matchAll(/\{#snippet trigger\(\)\}([\s\S]*?)\{\/snippet\}/g)];
+    expect(triggerSnippets).toHaveLength(3);
+    for (const [, snippetBody] of triggerSnippets) {
+      expect(snippetBody).not.toContain('<button');
+    }
 
     for (const [modalName, src] of [
       ['TitleRenameModal.svelte', titleRenameModalSrc],
       ['TitleFilesModal.svelte', titleFilesModalSrc],
       ['TitleActivityModal.svelte', titleActivityModalSrc],
-      ['TitleEditModal.svelte', titleEditModalSrc],
-      ['TitleAddModal.svelte', titleAddModalSrc],
+      ['LibraryEditModal.svelte', libraryEditModalSrc],
+      ['LibraryAddModal.svelte', libraryAddModalSrc],
     ] as const) {
       expect(src, `${modalName} must wrap @media-set/core-ui Modal`).toContain('<Modal');
     }
 
-    // 2. Main detail pages mount TitleManagementDeck full-width at top (.top-deck-wrap) with zero inline LibraryManagePanel / LibraryAddPanel sprawl
+    // 2. Library Management pages mount TitleManagementDeck inside right-hand .detail-sidebar matching detail pages
     for (const [pageName, src] of [
-      ['routes/movie/[id]/+page.svelte', moviePageSrc],
-      ['routes/tv/[id]/+page.svelte', tvPageSrc],
       ['routes/library/series/[id]/+page.svelte', librarySeriesPageSrc],
+      ['routes/library/movie/[id]/+page.svelte', libraryMoviePageSrc],
     ] as const) {
-      expect(src, `${pageName} must mount full-width .top-deck-wrap`).toContain('top-deck-wrap');
+      expect(src, `${pageName} must use .detail-grid layout`).toContain('detail-grid');
+      expect(src, `${pageName} must mount .detail-sidebar`).toContain('detail-sidebar');
+      expect(src, `${pageName} must not use legacy .top-deck-wrap`).not.toContain('top-deck-wrap');
+      expect(src, `${pageName} must mount TitleManagementDeck`).toContain('TitleManagementDeck');
       expect(src, `${pageName} must not inline LibraryManagePanel`).not.toContain(
         'LibraryManagePanel',
       );
       expect(src, `${pageName} must not inline LibraryAddPanel`).not.toContain('LibraryAddPanel');
-      expect(src, `${pageName} must not duplicate mobile-action-panel-late`).not.toContain(
-        'mobile-action-panel-late',
-      );
     }
+
+    // Ensure FileDeleteDialog keeps onDeleted prop cleanly with no stray markup after DubbingContextMenu
+    const deleteDialogMatch = librarySeriesPageSrc.match(/<FileDeleteDialog[\s\S]*?\/>/);
+    expect(deleteDialogMatch?.[0]).toContain('onDeleted={reloadSeries}');
+    expect(librarySeriesPageSrc).not.toMatch(/<DubbingContextMenu[\s\S]*?\/>\s*onDeleted=/);
+
+    // Pure Title Info pages (/movie/[id], /tv/[id]) separate metadata from Library management
+    for (const [pageName, src] of [
+      ['routes/movie/[id]/+page.svelte', moviePageSrc],
+      ['routes/tv/[id]/+page.svelte', tvPageSrc],
+    ] as const) {
+      expect(src, `${pageName} must not mount TitleManagementDeck`).not.toContain(
+        'TitleManagementDeck',
+      );
+      expect(src, `${pageName} must not duplicate detail-back`).not.toContain('detail-back');
+    }
+    expect(moviePageSrc).toContain('/library/movie/[id]');
+    expect(moviePageSrc).toContain('library-status-pill');
+    expect(tvActionPanelSrc).toContain('library-status-pill');
 
     // Movie route validates invalid IDs cleanly via ErrorState with zero legacy placeholder text
     expect(moviePageSrc).toContain('Invalid movie identifier.');
     expect(moviePageSrc).not.toContain('SECURE_LEVEL');
     expect(moviePageSrc).not.toContain('Unknown Subject');
 
-    // LibraryManagePanel notifies parent pages on monitor/profile/tag/preset changes
-    expect(libraryManagePanelSrc).toContain('handleToggleMonitored');
-    expect(libraryManagePanelSrc).toContain('handleChangeProfile');
-    expect(libraryManagePanelSrc).toContain('handleApplyPreset');
+    // LibraryEditModal notifies parent pages on monitor/profile/tag/preset changes
+    expect(libraryEditModalSrc).toContain('handleToggleMonitored');
+    expect(libraryEditModalSrc).toContain('handleChangeProfile');
+    expect(libraryEditModalSrc).toContain('handleApplyPreset');
 
-    // 3. Sonarr v4 Season Accordions on /tv/[id] and /library/series/[id] + preserved E2E hooks
+    // 3. Season Accordions on /tv/[id] and /library/series/[id] + movie MediaTracksBadges in /library/movie/[id]
     expect(tvEpisodeListSrc).toContain('season-accordion');
     expect(tvEpisodeListSrc).toContain('aria-label="Select season"');
     expect(tvEpisodeListSrc).toContain('episodes-list');
     expect(librarySeriesPageSrc).toContain('season-accordion');
     expect(librarySeriesPageSrc).toContain('episode-list');
     expect(librarySeriesPageSrc).toContain('episode-row');
-    expect(moviePageSrc).toContain('MediaTracksBadges');
+    expect(libraryMoviePageSrc).toContain('MediaTracksBadges');
     expect(moviePageSrc).toContain('detail-sidebar');
+
+    // 4. Trailer icon button lives in hero; action panels show Not in Library or Manage
+    expect(tvDetailHeroSrc).toContain('hero-trailer-btn');
+    expect(moviePageSrc).toContain('hero-trailer-btn');
+    expect(tvActionPanelSrc).not.toContain('Watch Trailer');
+    expect(tvActionPanelSrc).not.toContain('Add to Library');
+    expect(tvActionPanelSrc).toContain('Not in Library');
+    expect(tvActionPanelSrc).toContain('/library/series/[id]');
+    expect(tvActionPanelSrc).toContain('Manage');
+    expect(titleDeckSrc).not.toContain('Watch Trailer');
+    expect(titleDeckSrc).not.toContain('Add to Library');
+    expect(titleDeckSrc).toContain('Not in Library');
+  });
+
+  it('renders TitleManagementDeck with 3 independently collapsible disclosure clusters expanded by default', () => {
+    const controller = new LibraryTitleController('series');
+    controller.titleId = 42;
+    controller.titleName = 'Severance';
+    controller.monitored = true;
+    controller.titlePath = '/media/tv/Severance (2022)';
+    controller.sizeOnDisk = 8_000_000_000;
+
+    const html = render(TitleManagementDeck, {
+      props: {
+        controller,
+        inLibrary: true,
+        title: 'Severance',
+        episodeProgress: { acquired: 1, total: 2 },
+        onChooseRelease: () => {},
+        onOpenMonitorSeasons: () => {},
+      },
+    }).body;
+
+    expect(html).toContain('data-disclosure-group');
+    expect(html).toContain('Search and scan');
+    expect(html).toContain('Files and storage');
+    expect(html).toContain('Library');
+    expect(html.match(/data-disclosure-trigger/g)).toHaveLength(3);
+    expect(html.match(/aria-expanded="true"/g)).toHaveLength(3);
+    expect(html.match(/data-disclosure-body/g)).toHaveLength(3);
+    expect(html).toContain('Interactive search');
+    expect(html).toContain('aria-pressed="true"');
+    expect(html).toContain('Manage files');
+    expect(html).toContain('Preview rename');
+    expect(html).toContain('Monitor seasons');
+    expect(html).toContain('Delete Severance from library');
   });
 });

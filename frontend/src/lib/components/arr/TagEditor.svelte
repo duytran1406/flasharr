@@ -1,11 +1,12 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { Check, Pencil, Plus, Tag, TriangleAlert, X } from 'lucide-svelte';
   /**
    * Routing & Organization Tags Summary Card + Modal (`TagEditor.svelte`).
    * Displays `#tag` pills concisely on `/arr/settings` and opens full tag creation,
    * 1-click starter suggestions, renaming, and deletion inside `<Modal>`.
    */
-  import { Badge, Button, Modal, Tooltip } from '@media-set/core-ui';
+  import { Badge, Button, Modal, Tag as CuiTag, Tooltip } from '@media-set/core-ui';
   import type { TagDto } from '$lib/api/generated/TagDto';
 
   interface Props {
@@ -22,6 +23,7 @@
   let newLabel = $state('');
   let editingId = $state<number | null>(null);
   let editLabel = $state('');
+  let renameInput = $state<HTMLInputElement>();
   let busy = $state(false);
   let errorMsg = $state('');
 
@@ -48,10 +50,22 @@
     }
   }
 
-  function startRename(tag: TagDto): void {
+  async function startRename(tag: TagDto): Promise<void> {
     editingId = tag.id;
     editLabel = tag.label;
     errorMsg = '';
+    await tick();
+    renameInput?.focus();
+    renameInput?.select();
+  }
+
+  async function finishRename(): Promise<void> {
+    const id = editingId;
+    editingId = null;
+    editLabel = '';
+    errorMsg = '';
+    await tick();
+    document.getElementById(`arr-rename-tag-${id}`)?.focus();
   }
 
   async function submitRename(event: SubmitEvent): Promise<void> {
@@ -66,8 +80,7 @@
     busy = true;
     try {
       await onSave({ id: editingId, label: clean });
-      editingId = null;
-      editLabel = '';
+      void finishRename();
     } catch (err) {
       errorMsg = err instanceof Error ? err.message : 'Could not rename tag.';
     } finally {
@@ -90,12 +103,10 @@
 </script>
 
 <article class="summary-tile" aria-labelledby="tags-heading">
-  <div class="tile-halftone" aria-hidden="true"></div>
-
   <header class="tile-head">
     <div class="tile-title-row">
       <span class="tile-icon"><Tag size={18} aria-hidden="true" /></span>
-      <h3 id="tags-heading">Routing &amp; Organization Tags</h3>
+      <h3 id="tags-heading">Routing &amp; organization tags</h3>
     </div>
     <Badge variant="default" size="xs" text={`${tags.length} TAGS`} />
   </header>
@@ -112,7 +123,7 @@
     {:else}
       <div class="tag-pills-preview">
         {#each previewTags as tag (tag.id)}
-          <span class="preview-tag"><b>#</b>{tag.label}</span>
+          <CuiTag variant="user" size="xs" label={tag.label} />
         {/each}
         {#if tags.length > previewTags.length}
           <span class="more-count">+{tags.length - previewTags.length} more</span>
@@ -143,7 +154,7 @@
       <div>
         <div class="modal-title-line">
           <span class="modal-icon"><Tag size={18} aria-hidden="true" /></span>
-          <h3>Routing &amp; Organization Tags</h3>
+          <h3>Routing &amp; organization tags</h3>
           <Badge variant="default" size="xs" text={String(tags.length)} />
         </div>
         <p class="modal-sub">
@@ -173,7 +184,7 @@
       <label class="sr-only" for="arr-new-tag-input">New tag label</label>
       <input
         id="arr-new-tag-input"
-        class="cyber-input"
+        class="cui-field cyber-input"
         type="text"
         bind:value={newLabel}
         placeholder="e.g. viet-vip, anime-4k, family"
@@ -211,11 +222,17 @@
     {#if editingId !== null}
       <form class="rename-form" onsubmit={submitRename}>
         <label class="field-col" for="arr-rename-tag-input">
-          <span class="field-caption">RENAME TAG</span>
-          <input id="arr-rename-tag-input" class="cyber-input" bind:value={editLabel} required />
+          <span class="field-caption">Rename tag</span>
+          <input
+            id="arr-rename-tag-input"
+            bind:this={renameInput}
+            class="cui-field cyber-input"
+            bind:value={editLabel}
+            required
+          />
         </label>
         <div class="rename-actions">
-          <Button variant="ghost" size="sm" onclick={() => (editingId = null)}>Cancel</Button>
+          <Button variant="ghost" size="sm" disabled={busy} onclick={finishRename}>Cancel</Button>
           <Button type="submit" variant="primary" size="sm" loading={busy}
             ><Check size={16} aria-hidden="true" />
             Save Name
@@ -235,6 +252,8 @@
             <Tooltip text={`Rename ${tag.label}`}>
               <button
                 type="button"
+                id="arr-rename-tag-{tag.id}"
+                disabled={busy}
                 class="tag-icon-btn"
                 aria-label={`Rename tag ${tag.label}`}
                 onclick={() => startRename(tag)}
@@ -276,7 +295,7 @@
     padding: 0;
     margin: -1px;
     overflow: hidden;
-    clip: rect(0, 0, 0, 0);
+    clip-path: inset(50%);
     white-space: nowrap;
     border: 0;
   }
@@ -287,27 +306,10 @@
     flex-direction: column;
     justify-content: space-between;
     min-width: 0;
-    background: var(--cui-glass);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 22%, var(--cui-glass-border));
+    background: var(--cui-surface-1);
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 22%, var(--cui-line));
     border-radius: var(--cui-radius-md);
-    box-shadow: var(--cui-shadow-glass);
     overflow: hidden;
-  }
-
-  .tile-halftone {
-    position: absolute;
-    inset: 0;
-    background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
-    background-size: 8px 8px;
-    opacity: 0.03;
-    pointer-events: none;
-    mask-image: linear-gradient(to left, var(--cui-surface-0) 0%, transparent 68%);
-    -webkit-mask-image: linear-gradient(to left, var(--cui-surface-0) 0%, transparent 68%);
-  }
-
-  .summary-tile > :not(.tile-halftone) {
-    position: relative;
-    z-index: var(--cui-z-base);
   }
 
   .tile-head {
@@ -316,12 +318,8 @@
     justify-content: space-between;
     gap: var(--cui-space-xs);
     padding: 0.75rem 1rem;
-    border-bottom: 1px solid var(--cui-glass-border);
-    background: linear-gradient(
-      90deg,
-      color-mix(in srgb, var(--cui-primary) 10%, transparent),
-      transparent 75%
-    );
+    border-bottom: 1px solid var(--cui-line);
+    background: var(--cui-surface-1);
   }
 
   .tile-title-row {
@@ -333,13 +331,13 @@
 
   .tile-icon {
     color: var(--cui-primary);
-    font-size: 1.15rem;
+    font-size: var(--cui-text-lg);
     flex-shrink: 0;
   }
 
   .tile-title-row h3 {
     margin: 0;
-    font: 700 0.92rem/1.25 var(--cui-font-heading);
+    font: 700 var(--cui-text-sm)/1.25 var(--cui-font-heading);
     color: var(--cui-text-primary);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -370,7 +368,7 @@
   .tile-empty {
     padding: 0.65rem 0.75rem;
     border-radius: var(--cui-radius-sm);
-    border: 1px dashed var(--cui-glass-border);
+    border: 1px dashed var(--cui-line);
     background: var(--cui-surface-2);
     font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
@@ -387,9 +385,9 @@
     padding: 3px 8px;
     border-radius: var(--cui-radius-full);
     background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
     font-family: var(--cui-font-mono);
-    font-size: 0.68rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-primary);
   }
 
@@ -400,7 +398,7 @@
 
   .more-count {
     font-family: var(--cui-font-mono);
-    font-size: 0.66rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
   }
 
@@ -409,7 +407,7 @@
     align-items: center;
     justify-content: flex-end;
     padding: 0.65rem 1rem;
-    border-top: 1px solid var(--cui-glass-border);
+    border-top: 1px solid var(--cui-line);
     background: color-mix(in srgb, var(--cui-surface-1) 65%, transparent);
   }
 
@@ -431,7 +429,7 @@
 
   .modal-icon {
     color: var(--cui-primary);
-    font-size: 1.25rem;
+    font-size: var(--cui-text-xl);
   }
 
   .modal-title-line h3 {
@@ -463,14 +461,7 @@
   .cyber-input {
     flex: 1 1 10rem;
     min-width: 0;
-    min-height: 40px;
-    padding: 0 0.75rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-input-bg);
-    color: var(--cui-text-primary);
     font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
   }
 
   .suggestions-row {
@@ -481,24 +472,24 @@
   }
 
   .suggest-caption {
-    font-size: 0.7rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
   }
 
   .suggest-chip {
     padding: 3px 8px;
     border-radius: var(--cui-radius-full);
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
     background: var(--cui-input-bg);
     color: var(--cui-text-secondary);
     font-family: var(--cui-font-mono);
-    font-size: 0.66rem;
+    font-size: var(--cui-text-xs);
     cursor: pointer;
   }
 
   .suggest-chip:hover {
     color: var(--cui-primary);
-    border-color: var(--cui-glass-border-active);
+    border-color: var(--cui-input-focus);
   }
 
   .inline-alert {
@@ -524,7 +515,7 @@
     padding: var(--cui-space-sm);
     border-radius: var(--cui-radius-sm);
     background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
   }
 
   .field-col {
@@ -535,7 +526,7 @@
 
   .field-caption {
     font-family: var(--cui-font-mono);
-    font-size: 0.64rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     color: var(--cui-text-tertiary);
   }
@@ -569,13 +560,13 @@
     padding: 4px 8px;
     border-radius: var(--cui-radius-full);
     background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
     font-family: var(--cui-font-mono);
     font-size: var(--cui-text-xs);
   }
 
   .tag-chip.editing {
-    border-color: var(--cui-glass-border-active);
+    border-color: var(--cui-input-focus);
   }
 
   .tag-hash {

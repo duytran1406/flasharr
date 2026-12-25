@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ArrowRight, ChevronLeft, ChevronRight, History } from 'lucide-svelte';
+  import { prefersReducedMotion } from 'svelte/motion';
   import { untrack } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { resolve } from '$app/paths';
@@ -10,7 +11,7 @@
     type SonarrSeries,
     type RadarrMovie,
   } from '$lib/stores/arr';
-  import MediaCard from '../MediaCard.svelte';
+  import MediaCard from '../media/LibraryMediaCard.svelte';
 
   interface Props {
     enabled?: boolean;
@@ -30,16 +31,36 @@
   let loading = $state(true);
   let scrollerEl = $state<HTMLDivElement | undefined>();
 
+  function parseRecordTimestamp(record: Record<string, unknown>): number {
+    const raw = record.created_at ?? record.date;
+    if (typeof raw === 'number' && Number.isFinite(raw)) {
+      return raw < 1e12 ? raw * 1000 : raw;
+    }
+    if (typeof raw === 'string' && raw.trim() !== '') {
+      const asNum = Number(raw);
+      if (Number.isFinite(asNum)) return asNum < 1e12 ? asNum * 1000 : asNum;
+      const parsed = Date.parse(raw);
+      if (!Number.isNaN(parsed)) return parsed;
+    }
+    return 0;
+  }
+
   function scrollShelf(dir: -1 | 1) {
     if (!scrollerEl) return;
-    const step = Math.max(240, Math.round(scrollerEl.clientWidth * 0.65));
-    scrollerEl.scrollBy({ left: dir * step });
+    const [first, second] = scrollerEl.children as HTMLCollectionOf<HTMLElement>;
+    if (!second) return;
+    const step = second.offsetLeft - first.offsetLeft;
+    scrollerEl.scrollBy({
+      left: dir * step * 2,
+      behavior: prefersReducedMotion.current ? 'instant' : 'smooth',
+    });
   }
 
   $effect(() => {
     const readyMovies = prefetchedMovies;
     const readySeries = prefetchedSeries;
     if (enabled) {
+      let current = true;
       untrack(async () => {
         try {
           const [history, series, movies] = await Promise.all([
@@ -48,6 +69,7 @@
             readyMovies ? Promise.resolve(readyMovies) : fetchAllMovies(),
           ]);
 
+          if (!current) return;
           const mapped: RecentItem[] = [];
           const seenIds = new SvelteSet<string>();
 
@@ -66,11 +88,7 @@
             .filter((r) =>
               /downloadfolderimported|imported/i.test(String(r?.event_type ?? r?.eventType ?? '')),
             )
-            .sort(
-              (a, b) =>
-                new Date(String(b.date ?? b.title ?? 0)).getTime() -
-                new Date(String(a.date ?? a.title ?? 0)).getTime(),
-            );
+            .sort((a, b) => parseRecordTimestamp(b) - parseRecordTimestamp(a));
 
           for (const record of allRecords) {
             let item: RecentItem | null = null;
@@ -89,15 +107,15 @@
             if (isSeries) {
               const s = series.find(
                 (entry: SonarrSeries) =>
-                  (title !== '' && entry.title.trim().toLowerCase() === title) ||
-                  (record.seriesId != null && entry.id === record.seriesId),
+                  (record.seriesId != null && entry.id === record.seriesId) ||
+                  (title !== '' && entry.title.trim().toLowerCase() === title),
               );
               if (s) item = { id: `tv-${s.id}`, raw: s, type: 'series' };
             } else {
               const m = movies.find(
                 (entry: RadarrMovie) =>
-                  (title !== '' && entry.title.trim().toLowerCase() === title) ||
-                  (record.movieId != null && entry.id === record.movieId),
+                  (record.movieId != null && entry.id === record.movieId) ||
+                  (title !== '' && entry.title.trim().toLowerCase() === title),
               );
               if (m) item = { id: `movie-${m.id}`, raw: m, type: 'movie' };
             }
@@ -106,51 +124,51 @@
               seenIds.add(item.id);
               mapped.push(item);
             }
-            if (mapped.length >= 16) break;
+            if (mapped.length >= 12) break;
           }
 
           if (mapped.length === 0 && (series.length > 0 || movies.length > 0)) {
-            items = [
-              ...movies.slice(0, 8).map((m: RadarrMovie) => ({
-                id: `movie-${m.id}`,
-                raw: m,
-                type: 'movie' as const,
-              })),
-              ...series.slice(0, 8).map((s: SonarrSeries) => ({
-                id: `tv-${s.id}`,
-                raw: s,
-                type: 'series' as const,
-              })),
-            ];
+            const newestMovies = [...movies].sort((a, b) => (b.id ?? 0) - (a.id ?? 0));
+            const newestSeries = [...series].sort((a, b) => (b.id ?? 0) - (a.id ?? 0));
+            const fallback: RecentItem[] = [];
+            const maxLen = Math.max(newestMovies.length, newestSeries.length);
+            for (let i = 0; i < maxLen && fallback.length < 12; i += 1) {
+              const m = newestMovies[i];
+              if (m) fallback.push({ id: `movie-${m.id}`, raw: m, type: 'movie' });
+              const s = newestSeries[i];
+              if (s && fallback.length < 12) {
+                fallback.push({ id: `tv-${s.id}`, raw: s, type: 'series' });
+              }
+            }
+            items = fallback;
           } else {
             items = mapped;
           }
         } catch (e: unknown) {
-          console.error('Failed to load Recently Added:', e);
+          if (current) console.error('Failed to load Recently Added:', e);
         } finally {
-          loading = false;
+          if (current) loading = false;
         }
       });
+      return () => {
+        current = false;
+      };
     } else {
       loading = false;
     }
   });
 </script>
 
-<div class="recently-added premium-card no-hover-lift">
-  <div class="card-header-premium shelf-header">
-    <History size={18} aria-hidden="true" />
-    <h2 class="label-text">Recently added</h2>
-    {#if items.length > 0}
-      <span class="header-count-pill">{items.length}</span>
-    {/if}
-
+<section class="recently-added bento-card" aria-label="Recently added media">
+  <div class="bento-head">
+    <History size={16} aria-hidden="true" />
+    <h2 class="panel-title">Recently Added</h2>
     <div class="shelf-actions">
       {#if items.length > 4}
         <div class="shelf-arrows">
           <button
             type="button"
-            class="shelf-arrow"
+            class="cui-icon-button"
             aria-label="Scroll recently added left"
             onclick={() => scrollShelf(-1)}
           >
@@ -158,7 +176,7 @@
           </button>
           <button
             type="button"
-            class="shelf-arrow"
+            class="cui-icon-button"
             aria-label="Scroll recently added right"
             onclick={() => scrollShelf(1)}
           >
@@ -166,8 +184,8 @@
           </button>
         </div>
       {/if}
-      <a href={resolve('/library')} class="view-link-premium" aria-label="Library: view all media">
-        Library <ArrowRight size={16} aria-hidden="true" />
+      <a href={resolve('/library')} class="cui-icon-button" aria-label="Open library">
+        <ArrowRight size={18} aria-hidden="true" />
       </a>
     </div>
   </div>
@@ -181,219 +199,134 @@
   {:else if items.length > 0}
     <div class="scroller" bind:this={scrollerEl}>
       {#each items as { raw, type, id } (id)}
-        <MediaCard item={raw} {type} viewMode="grid" disableTopStatusBar />
+        <MediaCard item={raw} {type} viewMode="grid" />
       {/each}
     </div>
   {:else}
     <div class="shelf-empty">
       <div class="shelf-empty-copy">
         <strong>Your library shelf is empty</strong>
-        <span>Imported movies and episodes appear here automatically as downloads finish.</span>
+        <span>Movies and episodes appear here after import.</span>
       </div>
-      <a href={resolve('/discover')} class="shelf-cta"
+      <a href={resolve('/discover')} class="cui-button" data-variant="ghost"
         >Discover <ArrowRight size={16} aria-hidden="true" /></a
       >
     </div>
   {/if}
-</div>
+</section>
 
 <style>
   .recently-added {
-    width: 100%;
-    height: 100%;
-    min-height: 0;
-    margin: 0 !important;
-    padding: 0.72rem 0 0.72rem !important;
+    --recent-card-width: clamp(112px, 14.5dvh, 144px);
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
-    overflow: hidden !important;
+    flex: none;
+    min-height: 0;
   }
 
-  .shelf-header {
-    padding: 0 1rem !important;
+  .panel-title {
+    flex: 1;
   }
 
   .shelf-actions {
-    margin-left: auto;
     display: flex;
     align-items: center;
-    gap: 0.6rem;
+    gap: var(--cui-space-xs);
   }
 
   .shelf-arrows {
     display: flex;
-    align-items: center;
-    gap: 3px;
-  }
-
-  .shelf-arrow {
-    width: 32px;
-    height: 32px;
-    border-radius: var(--cui-radius-sm, 6px);
-    background: color-mix(in srgb, var(--cui-surface-0) 50%, transparent);
-    border: 1px solid var(--cui-glass-border);
-    color: var(--cui-text-secondary);
-    font-family: var(--cui-font-mono);
-    font-size: 0.85rem;
-    line-height: 1;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    transition:
-      background var(--cui-duration-fast) var(--cui-ease-standard),
-      border-color var(--cui-duration-fast) var(--cui-ease-standard),
-      color var(--cui-duration-fast) var(--cui-ease-standard);
-  }
-
-  @media (hover: hover) {
-    .shelf-arrow:hover {
-      background: var(--cui-surface-hover);
-      border-color: var(--cui-glass-border-active);
-      color: var(--cui-primary);
-    }
+    gap: var(--cui-space-xxs);
   }
 
   .scroller {
-    position: relative;
-    z-index: 1;
-    flex: 1;
-    min-height: 0;
     display: flex;
-    align-items: stretch;
-    gap: 0.75rem;
+    gap: var(--cui-space-sm);
     overflow-x: auto;
-    overflow-y: hidden;
-    padding: 0.25rem 1rem 0.1rem;
-
+    overflow-y: visible;
+    overscroll-behavior-x: contain;
+    scroll-behavior: smooth;
     scroll-snap-type: x proximity;
+    scroll-padding-inline: var(--cui-space-md);
+    padding: var(--cui-space-xs) var(--cui-space-md) var(--cui-space-sm);
     scrollbar-width: none;
-    mask-image: linear-gradient(to right, black 0%, black calc(100% - 28px), transparent 100%);
-    -webkit-mask-image: linear-gradient(
-      to right,
-      black 0%,
-      black calc(100% - 28px),
-      transparent 100%
-    );
   }
 
   .scroller::-webkit-scrollbar {
     display: none;
   }
 
-  /* Fluid height-driven 2:3 posters: fill the remaining row height cleanly without ever causing vertical page scroll */
-  :global(.recently-added .scroller .media-card),
-  :global(.recently-added .scroller .media-card:focus-visible) {
-    flex: 0 0 auto;
-    height: 100%;
-    min-height: 104px;
-    aspect-ratio: 2 / 3;
-    width: auto;
-  }
-
-  :global(.recently-added .scroller .poster-wrap) {
-    height: 100%;
-    width: 100%;
-    aspect-ratio: 2 / 3;
+  .scroller > :global(*) {
+    flex: 0 0 var(--recent-card-width);
+    width: var(--recent-card-width);
+    scroll-snap-align: start;
   }
 
   .shelf-skeleton-row {
-    flex: 1;
-    min-height: 0;
     display: flex;
-    align-items: stretch;
-    gap: 0.75rem;
-    padding: 0.25rem 1rem 0.1rem;
+    gap: var(--cui-space-sm);
+    padding: var(--cui-space-xs) var(--cui-space-md) var(--cui-space-sm);
     overflow: hidden;
   }
 
   .poster-skeleton {
-    height: 100%;
-    min-height: 104px;
+    flex: 0 0 var(--recent-card-width);
+    width: var(--recent-card-width);
     aspect-ratio: 2 / 3;
-    border-radius: var(--cui-radius-surface, 10px);
-    background: color-mix(in srgb, var(--cui-surface-0) 55%, transparent);
-    border: 1px solid var(--cui-glass-border);
-    flex-shrink: 0;
+    border-radius: var(--cui-radius-card);
+    background: linear-gradient(
+      100deg,
+      var(--cui-surface-2) 40%,
+      var(--cui-surface-3) 50%,
+      var(--cui-surface-2) 60%
+    );
+    background-size: 200% 100%;
+    animation: shelf-shimmer 1.4s linear infinite;
+  }
+
+  @media (max-width: 768px) {
+    .recently-added {
+      --recent-card-width: 108px;
+    }
+    .scroller,
+    .shelf-skeleton-row {
+      padding: var(--cui-space-xs) var(--cui-space-sm) var(--cui-space-sm);
+    }
+  }
+
+  @keyframes shelf-shimmer {
+    to {
+      background-position: -200% 0;
+    }
   }
 
   .shelf-empty {
-    position: relative;
-    z-index: 1;
-    margin: auto 1rem;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 1rem;
+    gap: var(--cui-space-lg);
+    padding: var(--cui-space-xl) var(--cui-space-md);
+    flex-wrap: wrap;
   }
 
   .shelf-empty-copy {
     display: flex;
     flex-direction: column;
-    gap: 0.18rem;
-    min-width: 0;
+    gap: var(--cui-space-xxs);
+    font-size: var(--cui-text-sm);
+    color: var(--cui-text-secondary);
   }
 
   .shelf-empty-copy strong {
-    font-size: 0.78rem;
-    font-weight: 700;
     color: var(--cui-text-primary);
   }
 
-  .shelf-empty-copy span {
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-secondary);
-    line-height: 1.35;
-  }
-
-  .shelf-cta {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--cui-space-xxs);
-    flex-shrink: 0;
-    padding: 0.36rem 0.72rem;
-    border-radius: var(--cui-radius-sm, 6px);
-    background: color-mix(in srgb, var(--cui-primary) 12%, transparent);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 30%, transparent);
-    color: var(--cui-primary);
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 700;
-    text-decoration: none;
-    white-space: nowrap;
-  }
-
-  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-    .scroller {
-      scroll-behavior: smooth;
-    }
-  }
-  @media (pointer: coarse), (max-width: 768px) {
-    .shelf-arrow {
-      width: var(--cui-touch-min);
-      height: var(--cui-touch-min);
-    }
-    .shelf-cta {
-      min-height: var(--cui-touch-min);
-    }
-  }
-  @media (max-width: 1024px) {
-    .recently-added {
-      height: auto;
-      min-height: 215px;
+  @media (prefers-reduced-motion: reduce) {
+    .poster-skeleton {
+      animation: none;
     }
     .scroller {
-      flex: none;
-    }
-    .shelf-empty {
-      flex-wrap: wrap;
-    }
-
-    :global(.recently-added .scroller .media-card),
-    :global(.recently-added .scroller .poster-wrap) {
-      height: 162px;
-      width: 108px;
+      scroll-behavior: auto;
     }
   }
 </style>

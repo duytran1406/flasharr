@@ -114,7 +114,7 @@
         <span class="opt-icon"><ShellIcon name={option.icon} size={18} /></span>
         <span class="u015-txt">
           <b>{option.label}</b>
-          <small>DEFAULT :{option.defaultPort}</small>
+          <small>Default :{option.defaultPort}</small>
         </span>
       </button>
     {/each}
@@ -141,22 +141,16 @@
     border-radius: var(--cui-radius-sm);
     pointer-events: none;
     z-index: 1;
-    box-shadow:
-      0 0 0 1.5px var(--cui-primary),
-      0 14px 28px -18px color-mix(in srgb, var(--cui-primary) 65%, transparent);
-    background: linear-gradient(
-      135deg,
-      color-mix(in srgb, var(--cui-primary) 12%, transparent),
-      transparent 72%
-    );
+    box-shadow: 0 0 0 2px var(--cui-primary);
+    background: var(--cui-surface-1);
   }
 
   .u015-frame.is-ready {
     transition:
-      left 0.55s var(--cui-ease-spring, cubic-bezier(0.34, 1.45, 0.64, 1)),
-      top 0.55s var(--cui-ease-spring, cubic-bezier(0.34, 1.45, 0.64, 1)),
-      width 0.55s var(--cui-ease-spring, cubic-bezier(0.34, 1.45, 0.64, 1)),
-      height 0.55s var(--cui-ease-spring, cubic-bezier(0.34, 1.45, 0.64, 1)),
+      left 0.55s var(--cui-ease-out, cubic-bezier(0.34, 1.45, 0.64, 1)),
+      top 0.55s var(--cui-ease-out, cubic-bezier(0.34, 1.45, 0.64, 1)),
+      width 0.55s var(--cui-ease-out, cubic-bezier(0.34, 1.45, 0.64, 1)),
+      height 0.55s var(--cui-ease-out, cubic-bezier(0.34, 1.45, 0.64, 1)),
       opacity 0.2s var(--cui-ease-standard);
   }
 
@@ -168,22 +162,22 @@
     justify-content: flex-start;
     text-align: left;
     gap: 0.6rem;
-    min-height: var(--cui-touch-min);
+    min-height: var(--cui-control-height);
     padding: 0.6rem 0.75rem;
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
     border-radius: var(--cui-radius-sm);
     background: var(--cui-surface-0);
     color: var(--cui-text-secondary);
     cursor: pointer;
     transition:
-      transform 0.4s var(--cui-ease-spring, cubic-bezier(0.34, 1.45, 0.64, 1)),
+      transform 0.4s var(--cui-ease-out, cubic-bezier(0.34, 1.45, 0.64, 1)),
       border-color var(--cui-duration-fast) var(--cui-ease-standard),
       background var(--cui-duration-fast) var(--cui-ease-standard),
       color var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
   .u015-opt:hover:not(:disabled) {
-    border-color: color-mix(in srgb, var(--cui-primary) 40%, var(--cui-glass-border));
+    border-color: color-mix(in srgb, var(--cui-primary) 40%, var(--cui-line));
     background: var(--cui-surface-hover);
     color: var(--cui-text-primary);
   }
@@ -209,7 +203,7 @@
   }
 
   .opt-icon {
-    font-size: 1rem;
+    font-size: var(--cui-text-base);
     color: var(--cui-primary);
     flex: none;
   }
@@ -220,8 +214,7 @@
     height: 18px;
     flex: none;
     border-radius: 50%;
-    box-shadow: inset 0 0 0 2px
-      color-mix(in srgb, var(--cui-text-tertiary) 55%, var(--cui-glass-border));
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--cui-text-tertiary) 55%, var(--cui-line));
     transition: box-shadow 0.3s var(--cui-ease-standard);
   }
 
@@ -232,7 +225,7 @@
     border-radius: 50%;
     background: var(--cui-primary);
     transform: scale(0);
-    transition: transform 0.45s var(--cui-ease-spring, cubic-bezier(0.34, 1.45, 0.64, 1));
+    transition: transform 0.45s var(--cui-ease-out, cubic-bezier(0.34, 1.45, 0.64, 1));
   }
 
   .u015-opt[aria-checked='true'] .u015-dot {
@@ -251,14 +244,12 @@
   }
 
   .u015-txt b {
-    font: 700 0.76rem/1.2 var(--cui-font-mono);
-    letter-spacing: 0.04em;
+    font: 700 var(--cui-text-xs)/1.2 var(--cui-font-mono);
     color: var(--cui-text-primary);
   }
 
   .u015-txt small {
-    font: 600 0.62rem/1.1 var(--cui-font-mono);
-    letter-spacing: 0.08em;
+    font: 600 var(--cui-text-xs)/1.1 var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
     color: var(--cui-text-tertiary);
   }

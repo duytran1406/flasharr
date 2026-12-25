@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Check, FolderHeart, Pencil, TriangleAlert, X } from 'lucide-svelte';
   /**
-   * TMDB Franchise Collections Summary Card + Modal (`CollectionEditor.svelte`).
+   * TMDB Franchise collections Summary Card + Modal (`CollectionEditor.svelte`).
    * Concise summary tile on `/arr/settings` that opens the full franchise collections
    * inspector & editor inside `@media-set/core-ui` `<Modal>`.
    */
@@ -70,12 +70,10 @@
 </script>
 
 <article class="summary-tile" aria-labelledby="collections-heading">
-  <div class="tile-halftone" aria-hidden="true"></div>
-
   <header class="tile-head">
     <div class="tile-title-row">
       <span class="tile-icon"><FolderHeart size={18} aria-hidden="true" /></span>
-      <h3 id="collections-heading">Franchise Collections</h3>
+      <h3 id="collections-heading">Franchise collections</h3>
     </div>
     <Badge variant="purple" size="xs" text={`${collections.length} SAGAS`} />
   </header>
@@ -120,14 +118,14 @@
   }}
   maxWidth="620px"
   accent="var(--cui-accent)"
-  ariaLabel="Manage TMDB Franchise Collections"
+  ariaLabel="Manage TMDB Franchise collections"
 >
   {#snippet header()}
     <div class="modal-head-wrap">
       <div>
         <div class="modal-title-line">
           <span class="modal-icon"><FolderHeart size={18} aria-hidden="true" /></span>
-          <h3>Franchise Collections</h3>
+          <h3>Franchise collections</h3>
           <Badge variant="purple" size="xs" text={String(collections.length)} />
         </div>
         <p class="modal-sub">Inspect linked movie sagas or update TMDB collection bindings.</p>
@@ -158,15 +156,20 @@
     {#if editingId !== null}
       <form class="edit-form" onsubmit={submit}>
         <label class="field-col" for="col-edit-title">
-          <span class="field-caption">FRANCHISE TITLE</span>
-          <input id="col-edit-title" class="cyber-input" bind:value={draftTitle} required />
+          <span class="field-caption">Franchise title</span>
+          <input
+            id="col-edit-title"
+            class="cui-field cyber-input"
+            bind:value={draftTitle}
+            required
+          />
         </label>
 
         <label class="field-col" for="col-edit-tmdb">
-          <span class="field-caption">TMDB COLLECTION ID</span>
+          <span class="field-caption">TMDB collection ID</span>
           <input
             id="col-edit-tmdb"
-            class="cyber-input mono-input"
+            class="cui-field cyber-input mono-input"
             bind:value={draftTmdbId}
             placeholder="e.g. 726871"
           />
@@ -175,10 +178,10 @@
         <details class="advanced-ids">
           <summary>Advanced: Linked Library Movie IDs</summary>
           <label class="field-col" for="col-edit-movies">
-            <span class="field-caption">COMMA-SEPARATED CATALOG MOVIE IDS</span>
+            <span class="field-caption">Comma-separated catalog movie IDS</span>
             <input
               id="col-edit-movies"
-              class="cyber-input mono-input"
+              class="cui-field cyber-input mono-input"
               bind:value={draftMovieIds}
               placeholder="1, 2, 3"
             />
@@ -256,27 +259,10 @@
     flex-direction: column;
     justify-content: space-between;
     min-width: 0;
-    background: var(--cui-glass);
-    border: 1px solid color-mix(in srgb, var(--cui-accent) 26%, var(--cui-glass-border));
+    background: var(--cui-surface-1);
+    border: 1px solid color-mix(in srgb, var(--cui-accent) 26%, var(--cui-line));
     border-radius: var(--cui-radius-md);
-    box-shadow: var(--cui-shadow-glass);
     overflow: hidden;
-  }
-
-  .tile-halftone {
-    position: absolute;
-    inset: 0;
-    background-image: radial-gradient(circle, var(--cui-accent) 1px, transparent 1px);
-    background-size: 8px 8px;
-    opacity: 0.04;
-    pointer-events: none;
-    mask-image: linear-gradient(to left, var(--cui-surface-0) 0%, transparent 68%);
-    -webkit-mask-image: linear-gradient(to left, var(--cui-surface-0) 0%, transparent 68%);
-  }
-
-  .summary-tile > :not(.tile-halftone) {
-    position: relative;
-    z-index: var(--cui-z-base);
   }
 
   .tile-head {
@@ -285,12 +271,8 @@
     justify-content: space-between;
     gap: var(--cui-space-xs);
     padding: 0.75rem 1rem;
-    border-bottom: 1px solid var(--cui-glass-border);
-    background: linear-gradient(
-      90deg,
-      color-mix(in srgb, var(--cui-accent) 14%, transparent),
-      transparent 75%
-    );
+    border-bottom: 1px solid var(--cui-line);
+    background: var(--cui-surface-1);
   }
 
   .tile-title-row {
@@ -302,13 +284,13 @@
 
   .tile-icon {
     color: var(--cui-primary);
-    font-size: 1.15rem;
+    font-size: var(--cui-text-lg);
     flex-shrink: 0;
   }
 
   .tile-title-row h3 {
     margin: 0;
-    font: 700 0.92rem/1.25 var(--cui-font-heading);
+    font: 700 var(--cui-text-sm)/1.25 var(--cui-font-heading);
     color: var(--cui-text-primary);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -338,7 +320,7 @@
   .tile-empty {
     padding: 0.65rem 0.75rem;
     border-radius: var(--cui-radius-sm);
-    border: 1px dashed var(--cui-glass-border);
+    border: 1px dashed var(--cui-line);
     background: var(--cui-surface-2);
     font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
@@ -360,9 +342,9 @@
     justify-content: space-between;
     gap: var(--cui-space-xs);
     padding: 0.4rem 0.6rem;
-    border-radius: var(--cui-radius-control, 8px);
+    border-radius: var(--cui-radius-control);
     background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
     min-width: 0;
   }
 
@@ -378,7 +360,7 @@
 
   .col-count {
     font-family: var(--cui-font-mono);
-    font-size: 0.66rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
     flex-shrink: 0;
   }
@@ -388,7 +370,7 @@
     align-items: center;
     justify-content: flex-end;
     padding: 0.65rem 1rem;
-    border-top: 1px solid var(--cui-glass-border);
+    border-top: 1px solid var(--cui-line);
     background: color-mix(in srgb, var(--cui-surface-1) 65%, transparent);
   }
 
@@ -410,7 +392,7 @@
 
   .modal-icon {
     color: var(--cui-primary);
-    font-size: 1.25rem;
+    font-size: var(--cui-text-xl);
   }
 
   .modal-title-line h3 {
@@ -456,7 +438,7 @@
     padding: var(--cui-space-md);
     border-radius: var(--cui-radius-sm);
     background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
   }
 
   .field-col {
@@ -467,19 +449,9 @@
 
   .field-caption {
     font-family: var(--cui-font-mono);
-    font-size: 0.64rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     color: var(--cui-text-tertiary);
-  }
-
-  .cyber-input {
-    min-height: 40px;
-    padding: 0 0.75rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-input-bg);
-    color: var(--cui-text-primary);
-    font-size: var(--cui-text-xs);
   }
 
   .mono-input {
@@ -488,13 +460,13 @@
   }
 
   .advanced-ids {
-    border-top: 1px solid var(--cui-glass-border);
+    border-top: 1px solid var(--cui-line);
     padding-top: var(--cui-space-xs);
   }
 
   .advanced-ids summary {
     font-family: var(--cui-font-mono);
-    font-size: 0.68rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
     cursor: pointer;
     margin-bottom: 6px;
@@ -522,7 +494,7 @@
     padding: var(--cui-space-sm) var(--cui-space-md);
     border-radius: var(--cui-radius-sm);
     background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
   }
 
   .row-main {
@@ -553,7 +525,7 @@
 
   .meta {
     font-family: var(--cui-font-mono);
-    font-size: 0.68rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
   }
 </style>

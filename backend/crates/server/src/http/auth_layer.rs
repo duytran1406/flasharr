@@ -8,10 +8,11 @@
 use async_trait::async_trait;
 use axum::{
     extract::{Request, State},
-    http::{header, HeaderMap},
+    http::{header, HeaderMap, Method},
     middleware::Next,
     response::{IntoResponse, Response},
 };
+use flasharr_core::ports::UserRole;
 
 use super::{
     error::ApiError,
@@ -50,6 +51,50 @@ pub fn is_public(verb: Verb, path: &str) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SessionUser {
     pub user_id: i64,
+    pub role: UserRole,
+}
+
+/// Exact server-side allowlist for read-only viewer accounts.
+///
+/// Viewers may browse Dashboard, Library, Discover, Calendar, Downloads, Library Ops,
+/// and Dubbing readouts, and may start/cancel Smart Search sessions without grabbing.
+/// Sensitive read routes (settings, plugins, API key, users, auth config, logs,
+/// dubbing config/runtime settings, arr settings, catalog sources) and all other
+/// mutating verbs are rejected with `403 Forbidden`.
+pub fn is_viewer_allowed(method: &Method, path: &str) -> bool {
+    match *method {
+        Method::GET | Method::HEAD => !is_viewer_denied_read_path(path),
+        Method::POST => {
+            path == "/api/auth/logout"
+                || path == "/api/searches"
+                || path == "/api/dubbing/probe-status"
+        }
+        Method::DELETE => path
+            .strip_prefix("/api/searches/")
+            .is_some_and(|rest| !rest.is_empty() && !rest.contains('/')),
+        _ => false,
+    }
+}
+
+fn is_viewer_denied_read_path(path: &str) -> bool {
+    const DENIED_PREFIXES: &[&str] = &[
+        "/api/settings",
+        "/api/plugins",
+        "/api/plugin-instances",
+        "/api/auth/api-key",
+        "/api/auth/users",
+        "/api/auth/config",
+        "/api/system/logs",
+        "/api/dubbing/config",
+        "/api/dubbing/settings",
+        "/api/dubbing/runtime-settings",
+        "/api/dubbing/series-policies",
+        "/api/arr/settings",
+        "/api/catalog/sources",
+    ];
+    DENIED_PREFIXES
+        .iter()
+        .any(|prefix| path == *prefix || path.starts_with(&format!("{prefix}/")))
 }
 
 /// Checks a session token. The auth service implements it in task M1-5.
@@ -94,6 +139,10 @@ pub async fn require_session(
 
     if mode.accepts_local_session() {
         if let Some(user) = validate_session_cookie(&state, request.headers()).await {
+            if user.role.is_viewer() && !is_viewer_allowed(request.method(), request.uri().path()) {
+                return ApiError::forbidden("View-only account cannot perform this action.")
+                    .into_response();
+            }
             request.extensions_mut().insert(user);
             return next.run(request).await;
         }
@@ -115,6 +164,7 @@ pub async fn require_session(
     {
         request.extensions_mut().insert(SessionUser {
             user_id: OWNER_USER_ID,
+            role: UserRole::Viewer,
         });
         return next.run(request).await;
     }
@@ -150,6 +200,7 @@ async fn validate_header_api_key(state: &AppState, headers: &HeaderMap) -> Optio
     match auth.check_api_key(candidate).await {
         Ok(true) => Some(SessionUser {
             user_id: OWNER_USER_ID,
+            role: UserRole::Admin,
         }),
         Ok(false) => None,
         Err(error) => {
@@ -191,7 +242,10 @@ mod tests {
     #[async_trait]
     impl SessionValidator for AcceptToken {
         async fn validate(&self, token: &str) -> Option<SessionUser> {
-            (token == self.0).then_some(SessionUser { user_id: 7 })
+            (token == self.0).then_some(SessionUser {
+                user_id: 7,
+                role: UserRole::Admin,
+            })
         }
     }
 
@@ -257,5 +311,37 @@ mod tests {
         assert!(!is_public(Verb::Post, "/api/health"));
         assert!(!is_public(Verb::Get, "/api/health/"));
         assert!(!is_public(Verb::Get, "/api/healthz"));
+    }
+
+    #[test]
+    fn viewer_policy_allows_library_reads_and_smart_search_preview_only() {
+        assert!(is_viewer_allowed(&Method::GET, "/api/library/movies"));
+        assert!(is_viewer_allowed(&Method::GET, "/api/acquisitions"));
+        assert!(is_viewer_allowed(&Method::GET, "/api/dubbing/batches"));
+        assert!(is_viewer_allowed(&Method::GET, "/api/searches/abc"));
+        assert!(is_viewer_allowed(&Method::GET, "/api/searches/abc/verdicts"));
+        assert!(is_viewer_allowed(&Method::POST, "/api/searches"));
+        assert!(is_viewer_allowed(&Method::POST, "/api/dubbing/probe-status"));
+        assert!(is_viewer_allowed(&Method::DELETE, "/api/searches/abc"));
+        assert!(is_viewer_allowed(&Method::POST, "/api/auth/logout"));
+
+        assert!(!is_viewer_allowed(&Method::POST, "/api/searches/abc/grab"));
+        assert!(!is_viewer_allowed(&Method::POST, "/api/acquisitions"));
+        assert!(!is_viewer_allowed(&Method::DELETE, "/api/acquisitions/abc"));
+        assert!(!is_viewer_allowed(&Method::DELETE, "/api/searches/abc/extra"));
+        assert!(!is_viewer_allowed(&Method::PUT, "/api/settings/general"));
+        assert!(!is_viewer_allowed(&Method::PUT, "/api/auth/password"));
+        assert!(!is_viewer_allowed(&Method::GET, "/api/settings/general"));
+        assert!(!is_viewer_allowed(&Method::GET, "/api/plugins"));
+        assert!(!is_viewer_allowed(&Method::GET, "/api/plugin-instances"));
+        assert!(!is_viewer_allowed(&Method::GET, "/api/auth/api-key"));
+        assert!(!is_viewer_allowed(&Method::GET, "/api/auth/users"));
+        assert!(!is_viewer_allowed(&Method::GET, "/api/auth/config"));
+        assert!(!is_viewer_allowed(&Method::GET, "/api/system/logs"));
+        assert!(!is_viewer_allowed(&Method::GET, "/api/dubbing/config"));
+        assert!(!is_viewer_allowed(&Method::GET, "/api/dubbing/settings"));
+        assert!(!is_viewer_allowed(&Method::GET, "/api/dubbing/runtime-settings"));
+        assert!(!is_viewer_allowed(&Method::GET, "/api/arr/settings"));
+        assert!(!is_viewer_allowed(&Method::GET, "/api/catalog/sources"));
     }
 }

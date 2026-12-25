@@ -1,3 +1,5 @@
+<!-- Lucian UX/UI Prompt #389 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#389 -->
+<!-- Lucian UX/UI Prompt #244 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#244 -->
 <script lang="ts">
   import {
     CircleAlert,
@@ -6,16 +8,28 @@
     FolderHeart,
     ListChecks,
     Network,
+    Puzzle,
     RefreshCw,
     SlidersHorizontal,
     Trash2,
     TriangleAlert,
     X,
   } from 'lucide-svelte';
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { SvelteDate } from 'svelte/reactivity';
   import { get as getStore } from 'svelte/store';
   import { Badge, Button, Modal } from '@media-set/core-ui';
+  import ExpandingPanels, {
+    type ExpandingPanelItem,
+  } from '$lib/components/ui/ExpandingPanels.svelte';
+  import FormErrorSummary from '$lib/components/ui/FormErrorSummary.svelte';
+  import {
+    prefersReducedMotion,
+    scrollAndFocusField,
+    triggerShakeFields,
+    type ValidationSummaryItem,
+  } from '$lib/components/ui/formValidation';
+  import { serviceUrl } from '$lib/components/settings/pluginForm';
   import { api } from '$lib/api/client';
   import { ApiError } from '$lib/api/errors';
   import type { AddFolderSourceRequest } from '$lib/api/generated/AddFolderSourceRequest';
@@ -50,12 +64,14 @@
     integrationStatusValue: IntegrationStatusState;
     folderImportedSourceCountValue?: number;
     savedFolderSourceUrl?: string;
+    requestedPanelId?: string | null;
   }
 
   let {
     integrationStatusValue,
     folderImportedSourceCountValue = 0,
     savedFolderSourceUrl = '',
+    requestedPanelId = null,
   }: Props = $props();
 
   const INITIAL_VISIBLE_SOURCES = 50;
@@ -77,6 +93,65 @@
   let prowlarrHydrated = $state(false);
   let prowlarrFeedback = $state('');
   let prowlarrError = $state('');
+  let prowlarrTried = $state(false);
+  let prowlarrFieldErrors = $state<Record<string, string>>({});
+  let prowlarrSummaryKeys = $state<string[]>([]);
+  let prowlarrShakingKeys = $state<string[]>([]);
+  let stopProwlarrShake = () => {};
+  let prowlarrFocusTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function validateProwlarrForm(): Record<string, string> {
+    const errs: Record<string, string> = {};
+    if (!prowlarrUrl.trim()) {
+      errs.url = 'Enter the Prowlarr server URL.';
+    } else if (!serviceUrl(prowlarrUrl, 9696)) {
+      errs.url = 'Enter a host, IP:port, or valid HTTP(S) URL.';
+    }
+    if (!prowlarrApiKey.trim()) {
+      errs.api_key = 'Enter your Prowlarr API key.';
+    }
+    return errs;
+  }
+
+  function applyProwlarrValidation(errs: Record<string, string>) {
+    prowlarrTried = true;
+    prowlarrFieldErrors = errs;
+    const keys = Object.keys(errs);
+    prowlarrSummaryKeys = [...new Set([...prowlarrSummaryKeys, ...keys])];
+    stopProwlarrShake();
+    stopProwlarrShake = triggerShakeFields(keys, (next) => (prowlarrShakingKeys = next));
+    if (prowlarrFocusTimer) clearTimeout(prowlarrFocusTimer);
+    if (keys.length > 0) {
+      const firstId = keys[0] === 'url' ? 'prowlarr-url' : 'prowlarr-key';
+      prowlarrFocusTimer = setTimeout(
+        () => {
+          prowlarrFocusTimer = null;
+          scrollAndFocusField(firstId);
+        },
+        prefersReducedMotion() ? 0 : 200,
+      );
+    }
+  }
+
+  function revalidateProwlarr() {
+    if (!prowlarrTried) return;
+    prowlarrFieldErrors = validateProwlarrForm();
+  }
+
+  const prowlarrSummaryItems = $derived<ValidationSummaryItem[]>(
+    prowlarrSummaryKeys.map((key) => ({
+      key,
+      fieldId: key === 'url' ? 'prowlarr-url' : 'prowlarr-key',
+      label: key === 'url' ? 'Server URL' : 'API Key',
+      message: prowlarrFieldErrors[key] ?? '',
+      fixed: !prowlarrFieldErrors[key],
+    })),
+  );
+
+  onDestroy(() => {
+    stopProwlarrShake();
+    if (prowlarrFocusTimer) clearTimeout(prowlarrFocusTimer);
+  });
 
   $effect(() => {
     const p = $prowlarrSettings;
@@ -106,10 +181,19 @@
     resetProwlarrForm();
     prowlarrFeedback = '';
     prowlarrError = '';
+    prowlarrTried = false;
+    prowlarrFieldErrors = {};
+    prowlarrSummaryKeys = [];
+    prowlarrShakingKeys = [];
     showProwlarrModal = true;
   }
 
   async function testProwlarr() {
+    const errs = validateProwlarrForm();
+    if (showProwlarrModal && Object.keys(errs).length > 0) {
+      applyProwlarrValidation(errs);
+      return;
+    }
     testingProwlarr = true;
     prowlarrFeedback = '';
     prowlarrError = '';
@@ -122,6 +206,7 @@
     const message = result.message || (result.success ? 'Prowlarr connected.' : 'Prowlarr failed.');
     if (result.success) {
       prowlarrFeedback = message;
+      prowlarrSummaryKeys = [];
       toasts.success(message);
     } else {
       prowlarrError = message;
@@ -131,9 +216,16 @@
   }
 
   async function saveProwlarr() {
+    const errs = validateProwlarrForm();
+    if (Object.keys(errs).length > 0) {
+      applyProwlarrValidation(errs);
+      return;
+    }
     savingProwlarr = true;
     prowlarrFeedback = '';
     prowlarrError = '';
+    prowlarrFieldErrors = {};
+    prowlarrSummaryKeys = [];
     const result = await systemStore.saveProwlarrSettings({
       enabled: true,
       url: prowlarrUrl,
@@ -153,7 +245,7 @@
     }
   }
 
-  // ── Fshare Catalog Sources & Sync state ──
+  // ── Fshare catalog sources & Sync state ──
   let sources = $state<FolderSourceDto[]>([]);
   let syncStatus = $state<SyncStatusDto | null>(null);
   let loadingCatalog = $state(false);
@@ -407,153 +499,285 @@
   onMount(() => {
     void loadCatalogState();
   });
+
+  const sourcePanels = $derived<ExpandingPanelItem[]>([
+    {
+      id: 'prowlarr',
+      title: 'Prowlarr Multi-Indexer Bridge',
+      summary:
+        'Query your external Prowlarr server across all enabled torrent and Usenet indexers.',
+      statusText: prowlarrStatusText,
+      accent: '#f97316',
+      bg: 'radial-gradient(80% 70% at 18% 0%, color-mix(in srgb, #f97316 12%, transparent), transparent 68%)',
+    },
+    {
+      id: 'fshare',
+      title: 'Fshare catalog sources',
+      summary:
+        'Sync curated Vietnamese Fshare folders for fast direct HTTPS discovery and grabbing.',
+      statusText: `${displayedFolderCount.toLocaleString()} folders`,
+      accent: '#ef5350',
+      bg: 'radial-gradient(80% 70% at 18% 0%, color-mix(in srgb, #ef5350 11%, transparent), transparent 68%)',
+    },
+    {
+      id: 'stremio',
+      title: 'Stremio Addons',
+      summary:
+        'Install and prioritize Stremio manifest addons for streaming and torrent release search.',
+      statusText: 'Addons',
+      accent: '#9966CC',
+      bg: 'radial-gradient(80% 70% at 18% 0%, color-mix(in srgb, #9966CC 12%, transparent), transparent 68%)',
+    },
+  ]);
 </script>
 
-<div class="sources-tab-shell">
-  <!-- Functional Cluster 1: Catalogs & Multi-Indexer Bridges -->
-  <section class="cluster-section" aria-labelledby="cluster-bridges-heading">
-    <header class="cluster-header">
-      <div class="cluster-title-row">
-        <h3 id="cluster-bridges-heading">Catalogs &amp; Multi-Indexer Bridges</h3>
-        <Badge variant="primary" text="Fshare Offline FTS · Prowlarr Sync" size="xs" />
-      </div>
-    </header>
+<div class="sources-expanding-wrap">
+  <ExpandingPanels
+    items={sourcePanels}
+    ariaLabel="Source connections and addons"
+    initialActiveId="stremio"
+    requestedActiveId={requestedPanelId}
+    fillHeight
+    headerVariant="banner"
+    collapsedWidth="clamp(132px, 14.5vw, 212px)"
+  >
+    {#snippet panelIcon(panelId, isOpen)}
+      {#if panelId === 'prowlarr'}
+        <img class="panel-app-logo" src="/images/integrations/prowlarr.svg" alt="" />
+      {:else if panelId === 'fshare'}
+        <img class="panel-app-logo" src="/images/logo_fshare.png" alt="" />
+      {:else if panelId === 'stremio'}
+        <Puzzle size={isOpen ? 26 : 30} aria-hidden="true" />
+      {/if}
+    {/snippet}
 
-    <div class="bridges-tile-grid">
-      <!-- Tile 1: Fshare Catalog Sources -->
-      <article class="bento-card bridge-tile fshare-tile" aria-labelledby="source-fshare-title">
-        <div class="tile-top">
-          <div class="tile-identity">
-            <img class="tile-logo" src="/images/logo_fshare.png" alt="" />
-            <div>
-              <h4 id="source-fshare-title">Fshare Catalog Sources</h4>
-              <p class="tile-sub">Curated Vietnamese &amp; 4K Fshare folder full-text index</p>
+    {#snippet panelContent(panelId)}
+      {#if panelId === 'prowlarr'}
+        <div class="sources-workspace">
+          <article class="sub-card stretch-card" aria-labelledby="source-prowlarr-title">
+            <div class="sub-card-head">
+              <Network size={16} aria-hidden="true" />
+              <h3 id="source-prowlarr-title">Connection &amp; Telemetry</h3>
+              <div class="sub-card-head-end">
+                <Badge
+                  variant={prowlarrStatusState === 'connected'
+                    ? 'success'
+                    : prowlarrStatusState === 'unreachable'
+                      ? 'danger'
+                      : 'grey'}
+                  size="xs"
+                  noDot={prowlarrStatusState !== 'connected'}
+                >
+                  {prowlarrStatusText}
+                </Badge>
+              </div>
             </div>
-          </div>
-          <div class="tile-top-right">
-            <Badge
-              variant={syncBadgeVariant}
-              text={syncStateLabel}
-              size="xs"
-              noDot={syncBadgeVariant === 'grey'}
-            />
-            <button
-              type="button"
-              class="icon-refresh-btn"
-              title="Refresh catalog status"
-              aria-label="Refresh catalog status and folder list"
-              disabled={loadingCatalog}
-              onclick={loadCatalogState}
-            >
-              <span class:spinning={loadingCatalog}><RefreshCw size={16} aria-hidden="true" /></span
-              >
-            </button>
-          </div>
-        </div>
+            <div class="bento-body">
+              <div class="kv-stack">
+                <div class="kv-row">
+                  <span>Host URL</span>
+                  <strong class="mono kv-value" title={savedProwlarrUrl || prowlarrUrl}>
+                    {savedProwlarrUrl || prowlarrUrl || 'http://localhost:9696'}
+                  </strong>
+                </div>
+                <div class="kv-row">
+                  <span>Authentication</span>
+                  <strong>{savedProwlarrApiKey ? 'API Key Set' : 'Key Not Set'}</strong>
+                </div>
+                <div class="kv-row">
+                  <span>Connection</span>
+                  <Badge
+                    variant={prowlarrStatusState === 'connected'
+                      ? 'success'
+                      : prowlarrStatusState === 'unreachable'
+                        ? 'danger'
+                        : 'grey'}
+                    size="xs"
+                    noDot={prowlarrStatusState !== 'connected'}
+                  >
+                    {prowlarrStatusText}
+                  </Badge>
+                </div>
+              </div>
 
-        <div class="pill-strip" role="status" aria-live="polite">
-          <span class="metric-pill">
-            <span class="pill-key">Folders</span>
-            <strong>{displayedFolderCount.toLocaleString()}</strong>
-          </span>
-          <span class="metric-pill">
-            <span class="pill-key">Indexed</span>
-            <strong>{indexedItemCount.toLocaleString()}</strong>
-          </span>
-          <span class="metric-pill">
-            <span class="pill-key">Last Sync</span>
-            <strong>{formattedLastSync}</strong>
-          </span>
-        </div>
-
-        {#if syncStatus?.last_error}
-          <div class="tile-error-bar" role="alert" title={syncStatus.last_error}>
-            <CircleAlert size={16} aria-hidden="true" />
-            <span>{singleLineText(syncStatus.last_error)}</span>
-          </div>
-        {/if}
-
-        <div class="tile-footer">
-          <Button
-            size="sm"
-            variant="ghost"
-            loading={startingSync}
-            disabled={startingSync || syncStatus?.status === 'syncing'}
-            onclick={triggerSyncNow}
-            ><RefreshCw size={16} aria-hidden="true" />
-            {syncStatus?.status === 'syncing' ? 'Syncing…' : 'Sync Catalog'}
-          </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            onclick={() => {
-              showFshareModal = true;
-            }}
-            ><FolderHeart size={16} aria-hidden="true" />
-            Manage Folders ({displayedFolderCount.toLocaleString()})
-          </Button>
-        </div>
-      </article>
-
-      <!-- Tile 2: Prowlarr Multi-Indexer Sync -->
-      <article class="bento-card bridge-tile prowlarr-tile" aria-labelledby="source-prowlarr-title">
-        <div class="tile-top">
-          <div class="tile-identity">
-            <img class="tile-logo" src="/images/integrations/prowlarr.svg" alt="" />
-            <div>
-              <h4 id="source-prowlarr-title">Prowlarr Multi-Indexer Bridge</h4>
-              <p class="tile-sub">Search all external Prowlarr indexers in one pass</p>
+              <div class="tile-footer">
+                {#if savedProwlarrApiKey}
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    accent="var(--cui-primary)"
+                    loading={testingProwlarr}
+                    disabled={testingProwlarr || savingProwlarr}
+                    onclick={testProwlarr}
+                    ><Network size={16} aria-hidden="true" />
+                    Test
+                  </Button>
+                {/if}
+                <Button
+                  size="sm"
+                  variant="primary"
+                  accent="var(--cui-warning)"
+                  onclick={openProwlarrEditor}
+                  ><SlidersHorizontal size={16} aria-hidden="true" />
+                  Configure
+                </Button>
+              </div>
             </div>
-          </div>
-          <span
-            class="prowlarr-status-pill"
-            class:connected={prowlarrStatusState === 'connected'}
-            class:unreachable={prowlarrStatusState === 'unreachable'}
-            role="status"
-            aria-label={`Prowlarr: ${prowlarrStatusText}`}
-          >
-            <span class="status-dot" aria-hidden="true"></span>
-            <span>{prowlarrStatusText}</span>
-          </span>
-        </div>
+          </article>
 
-        <div class="pill-strip">
-          <span class="metric-pill mono-pill" title={savedProwlarrUrl || prowlarrUrl}>
-            <span class="pill-key">Host</span>
-            <strong>{savedProwlarrUrl || prowlarrUrl || 'http://localhost:9696'}</strong>
-          </span>
-          <span class="metric-pill">
-            <span class="pill-key">Auth</span>
-            <strong>{savedProwlarrApiKey ? 'API Key Set' : 'Key Not Set'}</strong>
-          </span>
+          <section class="sub-card stretch-card" aria-label="Indexer bridge overview">
+            <div class="sub-card-head">
+              <Network size={16} aria-hidden="true" />
+              <h3>Indexer Bridge Overview</h3>
+            </div>
+            <p class="overview-copy">
+              Routes Smart Search and Library Ops queries across all enabled Torznab and Newznab
+              indexers configured in Prowlarr.
+            </p>
+            <div class="kv-stack">
+              <div class="kv-row">
+                <span>URL format</span>
+                <span class="mono">IP:9696 or HTTP(S)</span>
+              </div>
+              <div class="kv-row">
+                <span>Result limit</span>
+                <span class="mono">50 / query</span>
+              </div>
+              <div class="kv-row">
+                <span>Status</span>
+                <strong>{savedProwlarrApiKey ? 'Ready' : 'Needs API Key'}</strong>
+              </div>
+            </div>
+          </section>
         </div>
+      {:else if panelId === 'fshare'}
+        <div class="sources-workspace">
+          <article class="sub-card stretch-card" aria-labelledby="source-fshare-title">
+            <div class="sub-card-head">
+              <FolderHeart size={16} aria-hidden="true" />
+              <h3 id="source-fshare-title">Catalog Sync &amp; Status</h3>
+              <div class="sub-card-head-end tile-top-right">
+                <Badge
+                  variant={syncBadgeVariant}
+                  text={syncStateLabel}
+                  size="xs"
+                  noDot={syncBadgeVariant === 'grey'}
+                />
+                <button
+                  type="button"
+                  class="icon-refresh-btn"
+                  title="Refresh catalog status"
+                  aria-label="Refresh catalog status and folder list"
+                  disabled={loadingCatalog}
+                  onclick={loadCatalogState}
+                >
+                  <span class:spinning={loadingCatalog}
+                    ><RefreshCw size={16} aria-hidden="true" /></span
+                  >
+                </button>
+              </div>
+            </div>
+            <div class="bento-body fshare-body">
+              <div class="kpi-grid-3" role="status" aria-live="polite">
+                <div class="kpi-cell">
+                  <small>Folders</small>
+                  <b>{displayedFolderCount.toLocaleString()}</b>
+                </div>
+                <div class="kpi-cell">
+                  <small>Indexed</small>
+                  <b>{indexedItemCount.toLocaleString()}</b>
+                </div>
+                <div class="kpi-cell">
+                  <small>Last Sync</small>
+                  <b class="kpi-date">{formattedLastSync}</b>
+                </div>
+              </div>
 
-        <div class="tile-footer">
-          {#if savedProwlarrApiKey}
-            <Button
-              size="sm"
-              variant="ghost"
-              loading={testingProwlarr}
-              disabled={testingProwlarr || savingProwlarr}
-              onclick={testProwlarr}
-              ><Network size={16} aria-hidden="true" />
-              Test
-            </Button>
-          {/if}
-          <Button size="sm" variant="secondary" onclick={openProwlarrEditor}
-            ><SlidersHorizontal size={16} aria-hidden="true" />
-            Configure
-          </Button>
+              {#if syncStatus?.last_error}
+                <div class="tile-error-bar" role="alert" title={syncStatus.last_error}>
+                  <CircleAlert size={16} aria-hidden="true" />
+                  <span>{singleLineText(syncStatus.last_error)}</span>
+                </div>
+              {/if}
+
+              <div class="tile-footer">
+                <Button
+                  size="sm"
+                  variant="primary"
+                  accent="var(--cui-secondary)"
+                  loading={startingSync}
+                  disabled={startingSync || syncStatus?.status === 'syncing'}
+                  onclick={triggerSyncNow}
+                  ><RefreshCw size={16} aria-hidden="true" />
+                  {syncStatus?.status === 'syncing' ? 'Syncing…' : 'Sync Catalog'}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  accent="var(--cui-danger)"
+                  onclick={() => {
+                    showFshareModal = true;
+                  }}
+                  ><FolderHeart size={16} aria-hidden="true" />
+                  Manage Folders ({displayedFolderCount.toLocaleString()})
+                </Button>
+              </div>
+            </div>
+          </article>
+
+          <section class="sub-card stretch-card" aria-label="Catalog folders preview">
+            <div class="sub-card-head">
+              <FolderHeart size={16} aria-hidden="true" />
+              <h3>Catalog Folders Preview</h3>
+            </div>
+            {#if sources.length > 0}
+              <ul class="preview-folder-list">
+                {#each sources.slice(0, 6) as folder (folder.source_id)}
+                  <li class="preview-folder-row">
+                    <strong title={folder.label}>{folder.label}</strong>
+                    <span class="source-code mono">{folder.code}</span>
+                  </li>
+                {/each}
+              </ul>
+              <div class="tile-footer">
+                <Button
+                  size="sm"
+                  variant="primary"
+                  accent="var(--cui-primary)"
+                  onclick={() => {
+                    showFshareModal = true;
+                  }}
+                >
+                  View all ({displayedFolderCount.toLocaleString()})
+                </Button>
+              </div>
+            {:else}
+              <p class="overview-copy">
+                No Fshare folders loaded yet. Import the curated Vietnamese &amp; 4K bundle to start
+                discovering direct HTTPS releases.
+              </p>
+              <div class="tile-footer">
+                <Button
+                  size="sm"
+                  variant="primary"
+                  accent="var(--cui-secondary)"
+                  loading={loadingBundled}
+                  disabled={loadingBundled || importingBulk}
+                  onclick={loadBundledFolderList}
+                  ><ListChecks size={16} aria-hidden="true" />
+                  Load Bundled List
+                </Button>
+              </div>
+            {/if}
+          </section>
         </div>
-      </article>
-    </div>
-  </section>
-
-  <!-- Functional Cluster 2: Stremio Stream & Catalog Addons -->
-  <StremioAddonsSettings />
+      {:else if panelId === 'stremio'}
+        <div class="sources-main"><StremioAddonsSettings embeddedInBanner /></div>
+      {/if}
+    {/snippet}
+  </ExpandingPanels>
 </div>
-
-<!-- Modal 1: Manage Fshare Catalog Sources -->
+<!-- Modal 1: Manage Fshare catalog sources -->
 <Modal
   open={showFshareModal}
   onClose={() => {
@@ -561,13 +785,13 @@
   }}
   maxWidth="720px"
   accent="var(--cui-primary)"
-  ariaLabel="Manage Fshare Catalog Sources"
+  ariaLabel="Manage Fshare catalog sources"
 >
   {#snippet header()}
     <div class="modal-title-wrap">
       <img class="tile-logo" src="/images/logo_fshare.png" alt="" />
       <div>
-        <h3>Fshare Catalog Sources</h3>
+        <h3>Fshare catalog sources</h3>
         <p class="modal-subtitle">
           Add individual Fshare folder URLs, import a <code>.txt</code> list, or load the bundled curated
           folder catalog.
@@ -634,7 +858,7 @@
     >
       <input
         id="fshare-single-url"
-        class="modal-input mono"
+        class="cui-field modal-input mono"
         aria-label="Fshare folder URL"
         bind:value={singleUrl}
         placeholder={singleUrlPlaceholder}
@@ -713,7 +937,7 @@
         </label>
         <input
           id="fshare-source-filter"
-          class="modal-input filter-input"
+          class="cui-field modal-input filter-input"
           aria-label="Filter configured Fshare sources"
           bind:value={filterQuery}
           oninput={() => {
@@ -811,13 +1035,13 @@
   }}
   maxWidth="520px"
   accent="var(--cui-gold)"
-  ariaLabel="Configure Prowlarr Bridge"
+  ariaLabel="Configure Prowlarr bridge"
 >
   {#snippet header()}
     <div class="modal-title-wrap">
       <img class="tile-logo" src="/images/integrations/prowlarr.svg" alt="" />
       <div>
-        <h3>Configure Prowlarr Bridge</h3>
+        <h3>Configure Prowlarr bridge</h3>
         <p class="modal-subtitle">
           Query your external Prowlarr server across all enabled torrent and Usenet indexers.
         </p>
@@ -837,41 +1061,74 @@
   {/snippet}
 
   <form
-    class="prowlarr-modal-form"
+    class="prowlarr-modal-form ux"
+    novalidate
     onsubmit={(event) => {
       event.preventDefault();
       void saveProwlarr();
     }}
   >
+    <FormErrorSummary items={prowlarrSummaryItems} />
+
     {#if prowlarrChangedElsewhere}
       <button type="button" class="reload-config" onclick={() => resetProwlarrForm()}>
         Configuration changed elsewhere · Reload latest values
       </button>
     {/if}
 
-    <div class="modal-field">
+    <div
+      class="modal-field u244-fd"
+      class:is-bad={Boolean(prowlarrFieldErrors.url)}
+      class:is-good={prowlarrTried && !prowlarrFieldErrors.url && prowlarrUrl.trim().length > 0}
+      class:is-shake={prowlarrShakingKeys.includes('url')}
+    >
       <label for="prowlarr-url">Server URL</label>
-      <input
-        id="prowlarr-url"
-        class="modal-input mono"
-        bind:value={prowlarrUrl}
-        placeholder="http://localhost:9696"
-        spellcheck="false"
-      />
+      <div class="u244-bx">
+        <input
+          id="prowlarr-url"
+          class="cui-field modal-input mono"
+          bind:value={prowlarrUrl}
+          placeholder="http://localhost:9696"
+          spellcheck="false"
+          aria-invalid={Boolean(prowlarrFieldErrors.url)}
+          aria-describedby={prowlarrFieldErrors.url ? 'prowlarr-err-url' : undefined}
+          oninput={revalidateProwlarr}
+        />
+        <span class="u244-ok" aria-hidden="true"></span>
+      </div>
+      <div class="u244-ms">
+        <div><span id="prowlarr-err-url">{prowlarrFieldErrors.url ?? ''}</span></div>
+      </div>
       <span class="field-hint">Base URL of your Prowlarr instance (including port).</span>
     </div>
 
-    <div class="modal-field">
+    <div
+      class="modal-field u244-fd"
+      class:is-bad={Boolean(prowlarrFieldErrors.api_key)}
+      class:is-good={prowlarrTried &&
+        !prowlarrFieldErrors.api_key &&
+        prowlarrApiKey.trim().length > 0}
+      class:is-shake={prowlarrShakingKeys.includes('api_key')}
+    >
       <label for="prowlarr-key">API Key</label>
-      <input
-        id="prowlarr-key"
-        class="modal-input mono"
-        type="password"
-        bind:value={prowlarrApiKey}
-        placeholder="Prowlarr Settings -> General -> API Key"
-        autocomplete="off"
-        spellcheck="false"
-      />
+      <div class="u244-bx">
+        <input
+          id="prowlarr-key"
+          class="cui-field modal-input mono"
+          type="password"
+          bind:value={prowlarrApiKey}
+          placeholder="Prowlarr Settings -> General -> API Key"
+          autocomplete="off"
+          spellcheck="false"
+          aria-invalid={Boolean(prowlarrFieldErrors.api_key)}
+          aria-describedby={prowlarrFieldErrors.api_key ? 'prowlarr-err-key' : undefined}
+          oninput={revalidateProwlarr}
+        />
+        <span class="u244-ok" aria-hidden="true"></span>
+      </div>
+      <div class="u244-ms">
+        <div><span id="prowlarr-err-key">{prowlarrFieldErrors.api_key ?? ''}</span></div>
+      </div>
       <span class="field-hint">Found in Prowlarr under Settings → General → Security.</span>
     </div>
 
@@ -923,102 +1180,293 @@
 </Modal>
 
 <style>
-  .sources-tab-shell {
+  .sources-expanding-wrap {
+    width: 100%;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+  }
+
+  .sources-workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(260px, 0.85fr);
+    gap: var(--cui-space-md);
+    align-items: stretch;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .sub-card {
     display: flex;
     flex-direction: column;
     gap: var(--cui-space-md);
-    width: 100%;
-    max-width: 1280px;
-    margin: 0 auto;
     min-width: 0;
-    padding-bottom: var(--cui-space-xl);
+    padding: 18px 20px;
+    border: 1px solid var(--cui-line);
+    border-radius: 0;
+    clip-path: var(--cui-chamfer-sm);
+    background: color-mix(in srgb, var(--cui-surface-2) 82%, transparent);
+    overflow: hidden;
   }
 
-  .cluster-section {
+  .stretch-card {
+    height: 100%;
+    min-height: 0;
+  }
+
+  .sub-card-head {
+    display: flex;
+    align-items: center;
+    gap: var(--cui-space-xs);
+    padding-bottom: var(--cui-space-xs);
+    border-bottom: 1px solid var(--cui-line);
+    color: var(--cui-primary);
+  }
+
+  .sub-card-head h3 {
+    margin: 0;
+    color: var(--cui-text-primary);
+    font: 700 var(--cui-text-sm)/1.25 var(--cui-font-heading);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+
+  .kv-stack {
     display: flex;
     flex-direction: column;
-    gap: var(--cui-space-sm);
   }
 
-  .cluster-header {
+  .kv-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    flex-wrap: wrap;
+    gap: var(--cui-space-sm);
+    padding: 10px 0;
+    font-size: var(--cui-text-sm);
+  }
+
+  .kv-row:not(:last-child) {
+    border-bottom: 1px solid var(--cui-line);
+  }
+
+  .kv-row > span:first-child {
+    color: var(--cui-text-secondary);
+    font-size: var(--cui-text-xs);
+  }
+
+  .kv-value {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 280px;
+  }
+
+  .overview-copy {
+    margin: 0;
+    color: var(--cui-text-secondary);
+    font-size: var(--cui-text-sm);
+    line-height: 1.5;
+  }
+
+  .kpi-grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--cui-space-xs);
   }
 
-  .cluster-title-row {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 0.55rem;
-  }
-
-  .cluster-title-row h3 {
-    margin: 0;
-    font-family: var(--cui-font-heading);
-    font-size: 0.96rem;
-    font-weight: 800;
-    color: var(--cui-text-primary);
-  }
-
-  .bridges-tile-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
-    gap: var(--cui-space-sm);
-  }
-
-  .bridge-tile {
+  .kpi-cell {
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
-    gap: 0.8rem;
-    padding: 0.95rem 1.05rem;
+    gap: 4px;
+    padding: 12px;
+    border: 1px solid var(--cui-line);
+    clip-path: var(--cui-chamfer-xs);
+    background: color-mix(in srgb, var(--cui-surface-1) 88%, transparent);
   }
 
-  .fshare-tile {
-    border-color: color-mix(in srgb, var(--cui-primary) 26%, var(--cui-glass-border));
+  .kpi-cell small {
+    color: var(--cui-text-tertiary);
+    font: 600 var(--cui-text-xs)/1.2 var(--cui-font-body);
   }
 
-  .prowlarr-tile {
-    border-color: color-mix(in srgb, var(--cui-gold) 26%, var(--cui-glass-border));
+  .kpi-cell b {
+    color: var(--cui-text-primary);
+    font: 700 var(--cui-text-lg)/1.2 var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
   }
 
-  .tile-top {
+  .kpi-cell b.kpi-date {
+    font-size: var(--cui-text-xs);
+    line-height: 1.4;
+  }
+
+  .preview-folder-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
     display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 0.65rem;
+    flex-direction: column;
+    gap: 6px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    min-height: 0;
   }
 
-  .tile-identity {
+  .preview-folder-row {
     display: flex;
     align-items: center;
-    gap: 0.65rem;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--cui-line);
+    clip-path: var(--cui-chamfer-xs);
+    background: color-mix(in srgb, var(--cui-surface-1) 84%, transparent);
+    font-size: var(--cui-text-xs);
+  }
+
+  .preview-folder-row strong {
     min-width: 0;
-  }
-
-  .tile-logo {
-    width: 28px;
-    height: 28px;
-    object-fit: contain;
-    flex-shrink: 0;
-  }
-
-  .tile-identity h4 {
-    margin: 0;
-    font-family: var(--cui-font-heading);
-    font-size: 0.9rem;
-    font-weight: 700;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     color: var(--cui-text-primary);
   }
 
-  .tile-sub {
-    margin: 2px 0 0;
-    font-size: 0.74rem;
-    color: var(--cui-text-secondary);
-    line-height: 1.35;
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .u244-bx {
+    position: relative;
+  }
+
+  .u244-bx input {
+    width: 100%;
+    padding-inline-end: 36px;
+  }
+
+  .u244-fd.is-bad input {
+    border-color: var(--ux-danger);
+    box-shadow: inset 0 0 0 1px var(--ux-danger);
+  }
+
+  .u244-fd.is-good input {
+    border-color: color-mix(in srgb, var(--ux-mint) 60%, transparent);
+  }
+
+  .u244-fd.is-shake .u244-bx {
+    animation: u244-sh 0.4s;
+  }
+
+  @keyframes u244-sh {
+    20%,
+    60% {
+      transform: translateX(-5px);
+    }
+    40%,
+    80% {
+      transform: translateX(5px);
+    }
+  }
+
+  .u244-ok {
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    margin-top: -9px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--ux-mint);
+    transform: scale(0);
+    pointer-events: none;
+    transition: transform 0.35s cubic-bezier(0.3, 1.7, 0.5, 1);
+  }
+
+  .u244-ok::after {
+    content: '';
+    position: absolute;
+    left: 6px;
+    top: 3px;
+    width: 4px;
+    height: 8px;
+    border: solid var(--ux-accent-ink);
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+  }
+
+  .u244-fd.is-good .u244-ok {
+    transform: none;
+  }
+
+  .u244-ms {
+    display: grid;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows 0.3s cubic-bezier(0.3, 1, 0.4, 1);
+  }
+
+  .u244-ms > div {
+    min-height: 0;
+    overflow: hidden;
+    font-size: var(--cui-text-xs);
+    font-weight: 600;
+    color: var(--ux-danger);
+  }
+
+  .u244-fd.is-bad .u244-ms {
+    grid-template-rows: 1fr;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .u244-ms,
+    .u244-ok {
+      transition: none;
+    }
+    .u244-fd.is-shake .u244-bx {
+      animation: none;
+    }
+  }
+
+  .sub-card-head-end {
+    margin-inline-start: auto;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .sources-main {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .panel-app-logo {
+    width: 24px;
+    height: 24px;
+    object-fit: contain;
+    display: block;
+  }
+
+  .bento-body {
+    gap: 0.75rem;
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    flex-direction: column;
+    padding: 0;
   }
 
   .tile-top-right {
@@ -1034,8 +1482,8 @@
     width: 28px;
     height: 28px;
     padding: 0;
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-sm, 6px);
+    border: 1px solid var(--cui-line);
+    border-radius: var(--cui-radius-sm);
     background: var(--cui-surface-1);
     color: var(--cui-text-secondary);
     cursor: pointer;
@@ -1044,6 +1492,15 @@
   .icon-refresh-btn:hover:not(:disabled) {
     color: var(--cui-primary);
     border-color: var(--cui-primary);
+  }
+
+  .icon-refresh-btn:focus-visible,
+  .upload-txt-btn:focus-visible,
+  .delete-source-btn:focus-visible,
+  .dismiss-notice-btn:focus-visible,
+  .reload-config:focus-visible {
+    outline: var(--cui-focus-ring);
+    outline-offset: var(--cui-focus-offset);
   }
 
   .spinning {
@@ -1069,17 +1526,15 @@
     max-width: 100%;
     padding: 3px 9px;
     border-radius: var(--cui-radius-full);
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
     background: var(--cui-surface-1);
-    font: 600 0.68rem/1.3 var(--cui-font-mono);
+    font: 600 var(--cui-text-xs)/1.3 var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
     color: var(--cui-text-primary);
   }
 
   .metric-pill .pill-key {
     color: var(--cui-text-tertiary);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
   }
 
   .metric-pill strong {
@@ -1089,54 +1544,16 @@
     max-width: 220px;
   }
 
-  .prowlarr-status-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-    padding: 3px 8px;
-    border-radius: var(--cui-radius-full);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-1);
-    font: 700 0.65rem/1.2 var(--cui-font-mono);
-    color: var(--cui-text-secondary);
-    white-space: nowrap;
-  }
-
-  .prowlarr-status-pill .status-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--cui-text-tertiary);
-  }
-
-  .prowlarr-status-pill.connected {
-    border-color: color-mix(in srgb, var(--cui-secondary) 40%, var(--cui-glass-border));
-    color: var(--cui-secondary);
-  }
-
-  .prowlarr-status-pill.connected .status-dot {
-    background: var(--cui-secondary);
-  }
-
-  .prowlarr-status-pill.unreachable {
-    border-color: color-mix(in srgb, var(--cui-danger) 40%, var(--cui-glass-border));
-    color: var(--cui-danger);
-  }
-
-  .prowlarr-status-pill.unreachable .status-dot {
-    background: var(--cui-danger);
-  }
-
   .tile-error-bar {
     display: flex;
     align-items: center;
     gap: 0.4rem;
     padding: 0.4rem 0.65rem;
-    border-radius: var(--cui-radius-sm, 6px);
-    border: 1px solid color-mix(in srgb, var(--cui-danger) 40%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-sm);
+    border: 1px solid color-mix(in srgb, var(--cui-danger) 40%, var(--cui-line));
     background: color-mix(in srgb, var(--cui-danger) 10%, var(--cui-surface-1));
     color: var(--cui-danger);
-    font-size: 0.73rem;
+    font-size: var(--cui-text-xs);
   }
 
   .tile-error-bar :global(svg) {
@@ -1152,13 +1569,33 @@
   }
 
   .tile-footer {
+    margin-top: auto;
     display: flex;
     align-items: center;
     justify-content: flex-end;
     flex-wrap: wrap;
     gap: 0.45rem;
-    padding-top: 0.55rem;
-    border-top: 1px solid var(--cui-glass-border);
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--cui-line);
+  }
+
+  @media (max-width: 1080px) {
+    .sources-workspace {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  @media (max-width: 900px) {
+    .sources-expanding-wrap {
+      flex: none;
+      padding-bottom: var(--cui-space-md);
+    }
+  }
+
+  @media (max-width: 560px) {
+    .kpi-grid-3 {
+      grid-template-columns: 1fr;
+    }
   }
 
   /* ── Modals ── */
@@ -1196,11 +1633,11 @@
     align-items: center;
     gap: 0.4rem;
     padding: 0.45rem 0.65rem;
-    border-radius: var(--cui-radius-sm, 6px);
-    border: 1px solid color-mix(in srgb, var(--cui-secondary) 36%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-sm);
+    border: 1px solid color-mix(in srgb, var(--cui-secondary) 36%, var(--cui-line));
     background: color-mix(in srgb, var(--cui-secondary) 9%, var(--cui-surface-1));
     color: var(--cui-secondary);
-    font-size: 0.75rem;
+    font-size: var(--cui-text-xs);
   }
 
   .dismiss-notice-btn {
@@ -1220,16 +1657,6 @@
     gap: 0.45rem;
   }
 
-  .modal-input {
-    min-height: 38px;
-    padding: 0.45rem 0.7rem;
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-control, 8px);
-    background: var(--cui-input-bg);
-    color: var(--cui-text-primary);
-    font-size: 0.8rem;
-  }
-
   .modal-input.mono {
     font-family: var(--cui-font-mono);
   }
@@ -1239,22 +1666,17 @@
     min-width: 0;
   }
 
-  .modal-input:focus-visible {
-    outline: 2px solid var(--cui-primary);
-    outline-offset: 1px;
-  }
-
   .upload-txt-btn {
     display: inline-flex;
     align-items: center;
     gap: 0.25rem;
     height: 38px;
     padding: 0 0.65rem;
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-control, 8px);
+    border: 1px solid var(--cui-line);
+    border-radius: var(--cui-radius-control);
     background: var(--cui-surface-2);
     color: var(--cui-text-secondary);
-    font: 700 0.72rem/1 var(--cui-font-mono);
+    font: 700 var(--cui-text-xs)/1 var(--cui-font-mono);
     cursor: pointer;
   }
 
@@ -1271,13 +1693,13 @@
     flex-wrap: wrap;
     gap: 0.5rem;
     padding: 0.6rem 0.75rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control);
+    border: 1px solid var(--cui-line);
     background: var(--cui-surface-1);
   }
 
   .staged-name {
-    font: 600 0.75rem/1.3 var(--cui-font-mono);
+    font: 600 var(--cui-text-xs)/1.3 var(--cui-font-mono);
     color: var(--cui-primary);
   }
 
@@ -1291,13 +1713,13 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    font-size: 0.74rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
   }
 
   .bundled-copy strong {
     color: var(--cui-text-primary);
-    font-size: 0.8rem;
+    font-size: var(--cui-text-sm);
   }
 
   .folders-list-section {
@@ -1305,7 +1727,7 @@
     flex-direction: column;
     gap: 0.55rem;
     padding-top: 0.4rem;
-    border-top: 1px solid var(--cui-glass-border);
+    border-top: 1px solid var(--cui-line);
   }
 
   .folders-list-head {
@@ -1317,9 +1739,7 @@
   }
 
   .list-label {
-    font: 700 0.72rem/1.2 var(--cui-font-mono);
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
+    font: 700 var(--cui-text-xs)/1.2 var(--cui-font-mono);
     color: var(--cui-text-secondary);
   }
 
@@ -1334,6 +1754,8 @@
     padding: 0;
     max-height: 260px;
     overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
     display: flex;
     flex-direction: column;
     gap: 0.35rem;
@@ -1345,8 +1767,8 @@
     justify-content: space-between;
     gap: 0.5rem;
     padding: 0.45rem 0.65rem;
-    border-radius: var(--cui-radius-sm, 6px);
-    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-sm);
+    border: 1px solid var(--cui-line);
     background: var(--cui-surface-2);
   }
 
@@ -1366,7 +1788,7 @@
   }
 
   .source-label {
-    font-size: 0.78rem;
+    font-size: var(--cui-text-sm);
     color: var(--cui-text-primary);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1378,12 +1800,12 @@
     border-radius: var(--cui-radius-sm, 4px);
     background: var(--cui-surface-0);
     color: var(--cui-text-tertiary);
-    font: 600 0.66rem/1.3 var(--cui-font-mono);
+    font: 600 var(--cui-text-xs)/1.3 var(--cui-font-mono);
     flex-shrink: 0;
   }
 
   .source-url {
-    font: 400 0.68rem/1.3 var(--cui-font-mono);
+    font: 400 var(--cui-text-xs)/1.3 var(--cui-font-mono);
     color: var(--cui-primary);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1401,7 +1823,7 @@
     width: 30px;
     height: 30px;
     border: 1px solid transparent;
-    border-radius: var(--cui-radius-sm, 6px);
+    border-radius: var(--cui-radius-sm);
     background: transparent;
     color: var(--cui-text-tertiary);
     cursor: pointer;
@@ -1410,14 +1832,14 @@
 
   .delete-source-btn:hover:not(:disabled) {
     color: var(--cui-danger);
-    border-color: color-mix(in srgb, var(--cui-danger) 40%, var(--cui-glass-border));
+    border-color: color-mix(in srgb, var(--cui-danger) 40%, var(--cui-line));
   }
 
   .empty-sources {
     margin: 0;
     padding: 1rem;
     text-align: center;
-    font-size: 0.78rem;
+    font-size: var(--cui-text-sm);
     color: var(--cui-text-secondary);
   }
 
@@ -1434,24 +1856,22 @@
   }
 
   .modal-field label {
-    font: 700 0.72rem/1.2 var(--cui-font-mono);
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
+    font: 700 var(--cui-text-xs)/1.2 var(--cui-font-mono);
     color: var(--cui-text-secondary);
   }
 
   .field-hint {
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
   }
 
   .reload-config {
     padding: 0.45rem 0.65rem;
-    border-radius: var(--cui-radius-sm, 6px);
-    border: 1px solid color-mix(in srgb, var(--cui-gold) 45%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-sm);
+    border: 1px solid color-mix(in srgb, var(--cui-gold) 45%, var(--cui-line));
     background: color-mix(in srgb, var(--cui-gold) 12%, var(--cui-surface-1));
     color: var(--cui-gold);
-    font: 700 0.72rem/1.3 var(--cui-font-mono);
+    font: 700 var(--cui-text-xs)/1.3 var(--cui-font-mono);
     cursor: pointer;
     text-align: left;
   }
@@ -1472,18 +1892,6 @@
     flex-wrap: wrap;
     gap: var(--cui-space-xs);
     width: 100%;
-  }
-
-  .sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    border: 0;
   }
 
   @media (prefers-reduced-motion: reduce) {

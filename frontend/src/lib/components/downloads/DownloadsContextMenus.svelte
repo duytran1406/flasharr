@@ -14,9 +14,11 @@
   } from 'lucide-svelte';
   import { tick } from 'svelte';
   import type { DownloadTask } from '$lib/stores/downloads.svelte';
+  import type { BatchSubItem } from './batchHierarchy';
   import {
     computeContextMenuPlacement,
     copySourceLabel,
+    resolveBatchMediaInfoPath,
     type BatchGroup,
     type ContextMenuPosition,
   } from './downloadsHelpers';
@@ -26,6 +28,8 @@
 
   interface Props {
     contextMenuId: string | null;
+    readOnly?: boolean;
+    contextSubItem?: BatchSubItem | null;
     contextMenuPos: ContextMenuPosition;
     batchContextMenu: BatchGroup | null;
     batchContextMenuPos: ContextMenuPosition;
@@ -33,16 +37,21 @@
     onAction: (action: DownloadAction, id: string) => void;
     onOpenInfo: (task: DownloadTask) => void;
     onShowTaskDetails: (task: DownloadTask) => void;
+    onRetryFileImport?: (taskId: string, fileName: string) => void;
+    onCopyFilePath?: (filePath: string) => void;
     onCopySafeSource: (task: DownloadTask) => void;
     onCopyError: (message: string) => void;
     onShowDeleteConfirm: (task: DownloadTask) => void;
     onBatchAction: (action: BatchAction, group: BatchGroup) => void;
     onShowBatchDetails: (batch: BatchGroup) => void;
+    onOpenBatchInfo?: (group: BatchGroup) => void;
     onHide: () => void;
   }
 
   let {
     contextMenuId,
+    readOnly = false,
+    contextSubItem = null,
     contextMenuPos,
     batchContextMenu,
     batchContextMenuPos,
@@ -50,17 +59,27 @@
     onAction,
     onOpenInfo,
     onShowTaskDetails,
+    onRetryFileImport,
+    onCopyFilePath,
     onCopySafeSource,
     onCopyError,
     onShowDeleteConfirm,
     onBatchAction,
     onShowBatchDetails,
+    onOpenBatchInfo,
     onHide,
   }: Props = $props();
 
   let contextTask = $derived(
     contextMenuId ? allDownloads.find((task) => task.id === contextMenuId) : undefined,
   );
+  let activeSubItem = $derived(
+    contextSubItem && contextTask && contextSubItem.task.id === contextTask.id
+      ? contextSubItem
+      : null,
+  );
+  let isPackFile = $derived(Boolean(activeSubItem?.isPackFile));
+  let headerTitle = $derived(activeSubItem ? activeSubItem.label : (contextTask?.filename ?? ''));
 
   /**
    * Portals the menu to `document.body` so ancestor transforms (such as
@@ -77,13 +96,16 @@
   }
 
   function menuKeyboard(node: HTMLElement) {
+    const previous = document.activeElement;
     tick().then(() => node.querySelector<HTMLElement>('[role="menuitem"]')?.focus());
     const onKeydown = (e: KeyboardEvent) => {
       const items = [...node.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])')];
       const index = items.indexOf(document.activeElement as HTMLElement);
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' || e.key === 'Tab') {
         e.preventDefault();
+        e.stopPropagation();
         onHide();
+        if (previous instanceof HTMLElement) previous.focus();
       } else if (e.key === 'ArrowDown') {
         e.preventDefault();
         items[(index + 1) % items.length]?.focus();
@@ -108,8 +130,7 @@
 
   /**
    * Positions the menu directly at `pointer` `(clientX, clientY)` using unscaled
-   * `offsetWidth`/`offsetHeight` (unaffected by the #038 `scale(0.85)` entrance
-   * keyframe) and updates cleanly whenever the user right-clicks a new spot.
+   * `offsetWidth`/`offsetHeight`; updates whenever the pointer anchor changes.
    */
   function anchorAtPointer(node: HTMLElement, initialPos: ContextMenuPosition) {
     let pos = initialPos;
@@ -144,9 +165,9 @@
 </script>
 
 {#if contextMenuId && contextTask}
-  {#key `${contextMenuId}:${contextMenuPos.x}:${contextMenuPos.y}`}
+  {#key `${activeSubItem?.key ?? contextMenuId}:${contextMenuPos.x}:${contextMenuPos.y}`}
     <div
-      class="context-menu"
+      class="context-menu cui-menu"
       role="menu"
       tabindex="-1"
       style="left:{contextMenuPos.x}px;top:{contextMenuPos.y}px;"
@@ -155,24 +176,35 @@
       use:menuKeyboard
       onclick={(e) => e.stopPropagation()}
       oncontextmenu={(e) => e.stopPropagation()}
-      onkeydown={(e) => e.key === 'Escape' && onHide()}
+      onkeydown={(e) => e.stopPropagation()}
     >
-      <div class="context-header">{truncate(contextTask.filename)}</div>
-      {#if contextTask.state === 'DOWNLOADING' || contextTask.state === 'STARTING'}
+      <div class="context-header">{truncate(headerTitle)}</div>
+      {#if isPackFile && activeSubItem?.fileName}
+        <div class="context-sub" title={activeSubItem.fileName}>{activeSubItem.fileName}</div>
+      {/if}
+      {#if !readOnly && isPackFile && activeSubItem?.fileName && activeSubItem.task.file_state === 'failed' && onRetryFileImport}
+        <button
+          role="menuitem"
+          class="context-item"
+          onclick={() => onRetryFileImport(contextTask.id, activeSubItem.fileName!)}
+          ><RefreshCw size={16} aria-hidden="true" />Retry File Import</button
+        >
+      {/if}
+      {#if !readOnly && (contextTask.state === 'DOWNLOADING' || contextTask.state === 'STARTING')}
         <button
           role="menuitem"
           class="context-item"
           onclick={() => onAction('pause', contextMenuId)}
           ><Pause size={16} aria-hidden="true" />Pause Download</button
         >
-      {:else if contextTask.state === 'PAUSED'}
+      {:else if !readOnly && contextTask.state === 'PAUSED'}
         <button
           role="menuitem"
           class="context-item"
           onclick={() => onAction('resume', contextMenuId)}
           ><Play size={16} aria-hidden="true" />Resume Download</button
         >
-      {:else if contextTask.state === 'QUEUED' || contextTask.state === 'WAITING'}
+      {:else if !readOnly && (contextTask.state === 'QUEUED' || contextTask.state === 'WAITING')}
         <button
           role="menuitem"
           class="context-item"
@@ -180,7 +212,7 @@
           ><Play size={16} aria-hidden="true" />Start Now</button
         >
       {/if}
-      {#if contextTask.state === 'FAILED'}
+      {#if !readOnly && contextTask.state === 'FAILED'}
         <button
           role="menuitem"
           class="context-item"
@@ -188,11 +220,10 @@
           ><RefreshCw size={16} aria-hidden="true" />Retry Download</button
         >
       {/if}
-      {#if contextTask.state === 'COMPLETED' || contextTask.state === 'FAILED' || contextTask.state === 'PAUSED' || contextTask.state === 'CANCELLED'}
+      {#if !readOnly && (contextTask.state === 'COMPLETED' || contextTask.state === 'FAILED' || contextTask.state === 'PAUSED' || contextTask.state === 'CANCELLED')}
         <button
           role="menuitem"
           class="context-item"
-          style="color:var(--cui-secondary)"
           onclick={() => onAction('redownload', contextMenuId)}
           ><CloudDownload size={16} aria-hidden="true" />Re-download Task</button
         >
@@ -204,6 +235,14 @@
         ><Info size={16} aria-hidden="true" />View Details</button
       >
       <div class="context-divider"></div>
+      {#if activeSubItem?.task.destination && onCopyFilePath}
+        <button
+          role="menuitem"
+          class="context-item"
+          onclick={() => onCopyFilePath(activeSubItem.task.destination!)}
+          ><Copy size={16} aria-hidden="true" />Copy File Path</button
+        >
+      {/if}
       <button
         role="menuitem"
         class="context-item"
@@ -220,21 +259,24 @@
           ><Bug size={16} aria-hidden="true" />Copy Error Message</button
         >
       {/if}
-      <div class="context-divider"></div>
-      <button
-        role="menuitem"
-        class="context-item danger"
-        onclick={() => onShowDeleteConfirm(contextTask)}
-        ><Trash2 size={16} aria-hidden="true" />Delete Task</button
-      >
+      {#if !readOnly}
+        <div class="context-divider"></div>
+        <button
+          role="menuitem"
+          class="context-item danger"
+          onclick={() => onShowDeleteConfirm(contextTask)}
+          ><Trash2 size={16} aria-hidden="true" />{isPackFile ? 'Delete Pack Task' : 'Delete Task'}</button
+        >
+      {/if}
     </div>
   {/key}
 {/if}
 
 {#if batchContextMenu}
+  {@const batchMediaTarget = resolveBatchMediaInfoPath(batchContextMenu)}
   {#key `${batchContextMenu.batchId}:${batchContextMenuPos.x}:${batchContextMenuPos.y}`}
     <div
-      class="context-menu"
+      class="context-menu cui-menu"
       role="menu"
       tabindex="-1"
       style="left:{batchContextMenuPos.x}px;top:{batchContextMenuPos.y}px;"
@@ -243,27 +285,37 @@
       use:menuKeyboard
       onclick={(e) => e.stopPropagation()}
       oncontextmenu={(e) => e.stopPropagation()}
-      onkeydown={(e) => e.key === 'Escape' && onHide()}
+      onkeydown={(e) => e.stopPropagation()}
     >
       <div class="context-header">{truncate(batchContextMenu.batchName)}</div>
-      <button
-        role="menuitem"
-        class="context-item"
-        onclick={() => onBatchAction('resume', batchContextMenu)}
-        ><Play size={16} aria-hidden="true" />Resume All</button
-      >
-      <button
-        role="menuitem"
-        class="context-item"
-        onclick={() => onBatchAction('pause', batchContextMenu)}
-        ><Pause size={16} aria-hidden="true" />Pause All</button
-      >
-      {#if batchContextMenu.failedCount > 0}
+      {#if !readOnly}
         <button
           role="menuitem"
           class="context-item"
-          onclick={() => onBatchAction('retry', batchContextMenu)}
-          ><RefreshCw size={16} aria-hidden="true" />Retry Failed ({batchContextMenu.failedCount})</button
+          onclick={() => onBatchAction('resume', batchContextMenu)}
+          ><Play size={16} aria-hidden="true" />Resume All</button
+        >
+        <button
+          role="menuitem"
+          class="context-item"
+          onclick={() => onBatchAction('pause', batchContextMenu)}
+          ><Pause size={16} aria-hidden="true" />Pause All</button
+        >
+        {#if batchContextMenu.failedCount > 0}
+          <button
+            role="menuitem"
+            class="context-item"
+            onclick={() => onBatchAction('retry', batchContextMenu)}
+            ><RefreshCw size={16} aria-hidden="true" />Retry Failed ({batchContextMenu.failedCount})</button
+          >
+        {/if}
+      {/if}
+      {#if batchMediaTarget && onOpenBatchInfo}
+        <button
+          role="menuitem"
+          class="context-item"
+          onclick={() => onOpenBatchInfo(batchContextMenu)}
+          ><ExternalLink size={16} aria-hidden="true" />Open Media Info</button
         >
       {/if}
       <button
@@ -280,20 +332,22 @@
           ><ScrollText size={16} aria-hidden="true" />View Transfer Plan</button
         >
       {/if}
-      <button
-        role="menuitem"
-        class="context-item"
-        style="color:var(--cui-secondary)"
-        onclick={() => onBatchAction('redownload', batchContextMenu)}
-        ><CloudDownload size={16} aria-hidden="true" />Re-download All Tasks</button
-      >
-      <div class="context-divider"></div>
-      <button
-        role="menuitem"
-        class="context-item danger"
-        onclick={() => onBatchAction('delete', batchContextMenu)}
-        ><Trash2 size={16} aria-hidden="true" />Delete ({batchContextMenu.totalItems})</button
-      >
+      {#if !readOnly}
+        <button
+          role="menuitem"
+          class="context-item"
+          style="color:var(--cui-secondary)"
+          onclick={() => onBatchAction('redownload', batchContextMenu)}
+          ><CloudDownload size={16} aria-hidden="true" />Re-download All Tasks</button
+        >
+        <div class="context-divider"></div>
+        <button
+          role="menuitem"
+          class="context-item danger"
+          onclick={() => onBatchAction('delete', batchContextMenu)}
+          ><Trash2 size={16} aria-hidden="true" />Delete ({batchContextMenu.totalItems})</button
+        >
+      {/if}
     </div>
   {/key}
 {/if}
@@ -301,102 +355,46 @@
 <style>
   .context-menu {
     position: fixed;
-    background: var(--cui-glass-heavy);
-    -webkit-backdrop-filter: blur(24px);
-    backdrop-filter: blur(24px);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-md);
-    padding: 0.5rem;
-    min-width: 220px;
-    max-height: calc(100dvh - 20px);
+    min-width: 240px;
+    max-width: min(360px, calc(100vw - 24px));
+    max-height: calc(100dvh - 24px);
     overflow: auto;
-    box-shadow: var(--cui-shadow-glass);
     z-index: var(--cui-z-overlay);
-    transform-origin: left top;
-    /* Lucian #038 bloom from the cursor-origin corner */
-    animation: ctx-bloom var(--cui-duration-slow) cubic-bezier(0.34, 1.45, 0.64, 1);
   }
-  @keyframes ctx-bloom {
-    0% {
-      opacity: 0;
-      transform: scale(0.85);
-    }
-    60% {
-      opacity: 1;
-    }
-    to {
-      opacity: 1;
-      transform: scale(1);
-    }
-  }
-  .context-item {
-    width: 100%;
-    min-height: var(--cui-touch-min);
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    padding: 0.75rem 1rem;
-    border: none;
-    background: transparent;
-    color: var(--cui-text-primary);
-    font-size: 0.8rem;
-    font-weight: 500;
-    cursor: pointer;
-    border-radius: 8px;
-    text-align: left;
-    transition:
-      background var(--cui-duration-fast) var(--cui-ease-standard),
-      color var(--cui-duration-fast) var(--cui-ease-standard);
-  }
-  .context-item:hover {
-    background: var(--cui-surface-hover);
-    color: var(--cui-text-primary);
-  }
-  .context-item:focus-visible {
-    outline: 2px solid var(--cui-primary);
-    outline-offset: -2px;
-  }
-  .context-item :global(svg) {
-    color: var(--cui-text-tertiary);
-  }
-  .context-item.danger:hover {
-    background: color-mix(in srgb, var(--cui-danger) 12%, transparent);
+  .context-item.danger {
     color: var(--cui-danger);
   }
-  .context-item.danger:hover :global(svg) {
-    color: var(--cui-danger);
-  }
-  .context-divider {
-    height: 1px;
-    background: var(--cui-glass-border);
-    margin: 0.5rem 0;
+  @media (hover: hover) {
+    .context-item.danger:hover {
+      background: color-mix(in srgb, var(--cui-danger) 10%, transparent);
+    }
   }
   .context-header {
-    padding: 0.75rem 1rem;
-    font-family: var(--cui-font-mono);
-    font-size: 0.65rem;
-    font-weight: 800;
-    letter-spacing: 0.08em;
-    color: var(--cui-text-tertiary);
-    text-transform: uppercase;
-    border-bottom: 1px solid var(--cui-glass-border);
-    margin-bottom: 0.5rem;
+    padding: var(--cui-space-xs) var(--cui-space-sm) var(--cui-space-sm);
+    color: var(--cui-text-secondary);
+    font-size: var(--cui-text-xs);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  @media (max-width: 767px) and (hover: none) and (pointer: coarse),
-    (hover: none) and (pointer: coarse) and (max-height: 500px) {
-    .context-menu {
-      left: 50% !important;
-      top: calc(50% - 36px) !important;
-      transform: translate(-50%, -50%) !important;
-      min-width: 260px;
-      max-width: calc(100vw - 2rem);
-      max-height: calc(100dvh - 92px);
-    }
+  .context-sub {
+    padding: 0 var(--cui-space-sm) var(--cui-space-xs);
+    margin-top: -6px;
+    color: var(--cui-text-tertiary);
+    font-family: var(--cui-font-mono);
+    font-size: 0.65rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .context-divider {
+    height: 1px;
+    margin: var(--cui-space-xs) 0;
+    background: var(--cui-line);
+  }
+  @media (pointer: coarse) {
     .context-item {
-      min-height: var(--cui-touch-min);
+      min-height: 44px;
     }
   }
 </style>

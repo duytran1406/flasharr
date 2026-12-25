@@ -97,12 +97,10 @@
 </script>
 
 <article class="summary-tile" aria-labelledby="disk-scanner-heading">
-  <div class="tile-halftone" aria-hidden="true"></div>
-
   <header class="tile-head">
     <div class="tile-title-row">
       <span class="tile-icon"><Radar size={18} aria-hidden="true" /></span>
-      <h3 id="disk-scanner-heading">Disk Adoption &amp; Media Naming</h3>
+      <h3 id="disk-scanner-heading">Disk adoption &amp; media naming</h3>
     </div>
     <Badge
       variant={scanResult ? 'success' : 'info'}
@@ -118,7 +116,7 @@
     </p>
 
     <div class="naming-preview-box">
-      <span class="naming-caption">CANONICAL PLACEMENT &amp; SIDECAR NAMING</span>
+      <span class="naming-caption">Canonical placement & sidecar naming</span>
       <code class="naming-code" title={namingTemplate}>{namingTemplate}</code>
     </div>
 
@@ -144,7 +142,7 @@
     </Button>
     <Button variant="primary" size="sm" onclick={() => (modalOpen = true)}
       ><Radar size={16} aria-hidden="true" />
-      Disk Scanner
+      Disk scanner
     </Button>
   </footer>
 </article>
@@ -184,18 +182,18 @@
 
   <div class="modal-stack">
     <div class="naming-rules-panel">
-      <span class="field-caption">STANDARDIZED PLACEMENT &amp; SUBTITLE SIDECAR FORMAT</span>
+      <span class="field-caption">Standardized placement & subtitle sidecar format</span>
       <div class="naming-grid">
         <div class="naming-item">
-          <small>MOVIES</small>
+          <small>Movies</small>
           <code>{'{Movie Title} ({Year})/{Movie Title} ({Year}) [{Quality}].mkv'}</code>
         </div>
         <div class="naming-item">
-          <small>TV SERIES</small>
+          <small>TV series</small>
           <code>{'{Series Title} ({Year})/Season {00}/{Series} - S{00}E{00}.mkv'}</code>
         </div>
         <div class="naming-item">
-          <small>SUBTITLE SIDECARS</small>
+          <small>Subtitle sidecars</small>
           <code>&lt;video_stem&gt;.vi.srt · &lt;video_stem&gt;.en.srt</code>
         </div>
       </div>
@@ -203,8 +201,8 @@
 
     <div class="scan-controls-grid">
       <label class="field-col" for="disk-scan-scope">
-        <span class="field-caption">WHAT TO SCAN</span>
-        <select id="disk-scan-scope" class="cyber-select" bind:value={scanScope}>
+        <span class="field-caption">What to scan</span>
+        <select id="disk-scan-scope" class="cui-field cyber-select" bind:value={scanScope}>
           <option value="all">All Library Folders (Movies &amp; TV Series)</option>
           <option value="movie">Movie Folders Only</option>
           <option value="series">TV Series Folders Only</option>
@@ -212,10 +210,10 @@
       </label>
 
       <label class="field-col" for="disk-scan-path">
-        <span class="field-caption">OPTIONAL CUSTOM FOLDER PATH</span>
+        <span class="field-caption">Optional custom folder path</span>
         <input
           id="disk-scan-path"
-          class="cyber-input"
+          class="cui-field cyber-input"
           type="text"
           bind:value={scanPathOverride}
           placeholder="Leave blank to scan all registered folders"
@@ -249,27 +247,27 @@
         <div class="scan-metrics-grid">
           <div class="scan-stat">
             <span class="stat-val">{scanResult.movies_adopted}</span>
-            <span class="stat-lbl">MOVIES ADOPTED</span>
+            <span class="stat-lbl">Movies adopted</span>
           </div>
           <div class="scan-stat">
             <span class="stat-val">{scanResult.series_adopted}</span>
-            <span class="stat-lbl">SERIES ADOPTED</span>
+            <span class="stat-lbl">Series adopted</span>
           </div>
           <div class="scan-stat">
             <span class="stat-val">{scanResult.episodes_linked}</span>
-            <span class="stat-lbl">EPISODES LINKED</span>
+            <span class="stat-lbl">Episodes linked</span>
           </div>
           <div class="scan-stat">
             <span class="stat-val">{scanResult.files_adopted}</span>
-            <span class="stat-lbl">FILES PROBED</span>
+            <span class="stat-lbl">Files probed</span>
           </div>
           <div class="scan-stat highlight">
             <span class="stat-val">{scanResult.subtitles_linked}</span>
-            <span class="stat-lbl">.VI / .EN SUBS LINKED</span>
+            <span class="stat-lbl">.vi / .en subs linked</span>
           </div>
           <div class="scan-stat muted">
             <span class="stat-val">{scanResult.skipped_existing}</span>
-            <span class="stat-lbl">ALREADY TRACKED</span>
+            <span class="stat-lbl">Already tracked</span>
           </div>
         </div>
 
@@ -347,27 +345,10 @@
     flex-direction: column;
     justify-content: space-between;
     min-width: 0;
-    background: var(--cui-glass);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 22%, var(--cui-glass-border));
+    background: var(--cui-surface-1);
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 22%, var(--cui-line));
     border-radius: var(--cui-radius-md);
-    box-shadow: var(--cui-shadow-glass);
     overflow: hidden;
-  }
-
-  .tile-halftone {
-    position: absolute;
-    inset: 0;
-    background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
-    background-size: 8px 8px;
-    opacity: 0.03;
-    pointer-events: none;
-    mask-image: linear-gradient(to left, var(--cui-surface-0) 0%, transparent 68%);
-    -webkit-mask-image: linear-gradient(to left, var(--cui-surface-0) 0%, transparent 68%);
-  }
-
-  .summary-tile > :not(.tile-halftone) {
-    position: relative;
-    z-index: var(--cui-z-base);
   }
 
   .tile-head {
@@ -376,12 +357,8 @@
     justify-content: space-between;
     gap: var(--cui-space-xs);
     padding: 0.75rem 1rem;
-    border-bottom: 1px solid var(--cui-glass-border);
-    background: linear-gradient(
-      90deg,
-      color-mix(in srgb, var(--cui-primary) 10%, transparent),
-      transparent 75%
-    );
+    border-bottom: 1px solid var(--cui-line);
+    background: var(--cui-surface-1);
   }
 
   .tile-title-row {
@@ -393,13 +370,13 @@
 
   .tile-icon {
     color: var(--cui-primary);
-    font-size: 1.15rem;
+    font-size: var(--cui-text-lg);
     flex-shrink: 0;
   }
 
   .tile-title-row h3 {
     margin: 0;
-    font: 700 0.92rem/1.25 var(--cui-font-heading);
+    font: 700 var(--cui-text-sm)/1.25 var(--cui-font-heading);
     color: var(--cui-text-primary);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -433,24 +410,23 @@
     flex-direction: column;
     gap: 4px;
     padding: 0.5rem 0.65rem;
-    border-radius: var(--cui-radius-control, 8px);
+    border-radius: var(--cui-radius-control);
     background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
     min-width: 0;
   }
 
   .naming-caption,
   .field-caption {
     font-family: var(--cui-font-mono);
-    font-size: 0.62rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
-    letter-spacing: 0.08em;
     color: var(--cui-text-tertiary);
   }
 
   .naming-code {
     font-family: var(--cui-font-mono);
-    font-size: 0.68rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-primary);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -464,9 +440,9 @@
     padding: 0.4rem 0.6rem;
     border-radius: var(--cui-radius-sm);
     background: color-mix(in srgb, var(--cui-secondary) 8%, var(--cui-surface-2));
-    border: 1px solid color-mix(in srgb, var(--cui-secondary) 28%, var(--cui-glass-border));
+    border: 1px solid color-mix(in srgb, var(--cui-secondary) 28%, var(--cui-line));
     font-family: var(--cui-font-mono);
-    font-size: 0.68rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
   }
 
@@ -482,7 +458,7 @@
     flex-wrap: wrap;
     gap: var(--cui-space-xs);
     padding: 0.65rem 1rem;
-    border-top: 1px solid var(--cui-glass-border);
+    border-top: 1px solid var(--cui-line);
     background: color-mix(in srgb, var(--cui-surface-1) 65%, transparent);
   }
 
@@ -504,7 +480,7 @@
 
   .modal-icon {
     color: var(--cui-primary);
-    font-size: 1.25rem;
+    font-size: var(--cui-text-xl);
   }
 
   .modal-title-line h3 {
@@ -532,9 +508,9 @@
     flex-direction: column;
     gap: var(--cui-space-xs);
     padding: var(--cui-space-sm) var(--cui-space-md);
-    border-radius: var(--cui-radius-surface, 10px);
+    border-radius: var(--cui-radius-surface);
     background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
   }
 
   .naming-grid {
@@ -552,14 +528,14 @@
 
   .naming-item small {
     font-family: var(--cui-font-mono);
-    font-size: 0.62rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     color: var(--cui-text-tertiary);
   }
 
   .naming-item code {
     font-family: var(--cui-font-mono);
-    font-size: 0.68rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-primary);
     overflow-wrap: anywhere;
   }
@@ -579,14 +555,7 @@
 
   .cyber-input,
   .cyber-select {
-    min-height: var(--cui-touch-min);
-    padding: 0 0.8rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-input-bg);
-    color: var(--cui-text-primary);
     font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
     min-width: 0;
   }
 
@@ -616,9 +585,9 @@
     flex-direction: column;
     gap: var(--cui-space-sm);
     padding: var(--cui-space-sm) var(--cui-space-md);
-    border-radius: var(--cui-radius-surface, 10px);
+    border-radius: var(--cui-radius-surface);
     background: var(--cui-surface-2);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 26%, var(--cui-glass-border));
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 26%, var(--cui-line));
   }
 
   .scan-metrics-grid {
@@ -634,11 +603,11 @@
     padding: 0.5rem 0.65rem;
     border-radius: var(--cui-radius-sm);
     background: var(--cui-surface-1);
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
   }
 
   .scan-stat.highlight {
-    border-color: color-mix(in srgb, var(--cui-secondary) 36%, var(--cui-glass-border));
+    border-color: color-mix(in srgb, var(--cui-secondary) 36%, var(--cui-line));
   }
 
   .stat-val {
@@ -659,9 +628,8 @@
 
   .stat-lbl {
     font-family: var(--cui-font-mono);
-    font-size: 0.6rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
-    letter-spacing: 0.06em;
     color: var(--cui-text-tertiary);
   }
 
@@ -705,7 +673,7 @@
     padding: 0.4rem 0.6rem;
     border-radius: var(--cui-radius-sm);
     background: var(--cui-surface-1);
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
   }
 
   .unmatched-top,
@@ -714,13 +682,13 @@
     align-items: center;
     flex-wrap: wrap;
     gap: 6px;
-    font-size: 0.7rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
   }
 
   .unmatched-path {
     font-family: var(--cui-font-mono);
-    font-size: 0.68rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-primary);
     overflow-wrap: anywhere;
   }

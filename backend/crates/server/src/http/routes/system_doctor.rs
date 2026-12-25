@@ -1,34 +1,52 @@
 //! Actionable System Doctor (`GET /api/system/doctor` — ADR 0020 P0.4 & P0.1).
 //!
 //! Emits structured `OK` / `WARN` / `FAIL` diagnostics with exact remediation guidance:
-//! 1. Hardlink filesystem mount topology (`st_dev` across `download_root` and library roots).
+//! 1. Hardlink filesystem mount topology (including Linux bind mounts).
 //! 2. SQLite WAL storage safety (`/proc/mounts` network filesystem detection on `appdata_dir`).
 //! 3. Write permissions & free-space thresholds (`< 2 GiB` fail, `< 10 GiB` warn).
 //! 4. Metadata, search source, resolver, and push-alert plugin readiness.
 //! 5. Native BitTorrent post-completion seeding & staging folder hygiene.
 
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
 
 use axum::{extract::State, Json};
-use flasharr_core::{app::settings::LibrarySettings, ports::LinkKind};
+use flasharr_core::app::{
+    dubbing::DubbingService, plugins::InstanceStatus, settings::LibrarySettings,
+};
 use flasharr_engine::DownloadSettings;
 use flasharr_store::embedded_library::CatalogMediaKind;
+use serde::Deserialize;
 
 use crate::http::{
     dto::system_doctor::{
         DoctorCheckDto, DoctorStatusDto, DoctorSummaryDto, SeedingTorrentDto, SystemDoctorReportDto,
     },
     error::{ApiError, ErrorCode},
+    extract::ApiQuery,
     routes::system_logs::inspect_root_for_doctor,
     state::AppState,
 };
 
 const TWO_GIB: u64 = 2 * 1024 * 1024 * 1024;
 const TEN_GIB: u64 = 10 * 1024 * 1024 * 1024;
+const LIVE_PLUGIN_PROBE_TIMEOUT: Duration = Duration::from_secs(12);
+
+/// Query flags for `GET /api/system/doctor`.
+#[derive(Debug, Default, Deserialize)]
+pub struct SystemDoctorQuery {
+    /// When `true`, actively runs live health checks against enabled plugins
+    /// and Dubarr V2 in parallel instead of reading cached statuses.
+    #[serde(default)]
+    pub live: bool,
+}
 
 /// `GET /api/system/doctor`
 pub async fn doctor(
     State(state): State<AppState>,
+    ApiQuery(query): ApiQuery<SystemDoctorQuery>,
 ) -> Result<Json<SystemDoctorReportDto>, ApiError> {
     let config = state.config()?;
     let downloads = config.settings.get::<DownloadSettings>().await?;
@@ -71,7 +89,7 @@ pub async fn doctor(
     .await
     .map_err(|_| ApiError::new(ErrorCode::Failed, "System Doctor filesystem probe failed."))?;
 
-    checks.extend(check_providers(config).await);
+    checks.extend(check_providers(state.dubbing.as_deref(), config, query.live).await);
 
     let seeding: Vec<SeedingTorrentDto> = state
         .engine
@@ -291,76 +309,45 @@ fn check_hardlink_topology(
     extra_roots: &[String],
 ) -> DoctorCheckDto {
     let dl_path = downloads.download_root.trim();
-    if dl_path.is_empty() {
-        return DoctorCheckDto {
-            id: "hardlink-topology".to_owned(),
-            section: "Mount Topology".to_owned(),
-            title: "Instant Hardlink Volume Topology".to_owned(),
-            status: DoctorStatusDto::Warn,
-            message: "Download root is unconfigured; hardlink topology could not be verified.".to_owned(),
-            fix: Some("Configure download_root and library roots under a shared parent mount such as `/data`.".to_owned()),
-            detail: None,
-        };
+    let mut roots: Vec<_> = [&library.movies_root, &library.series_root]
+        .into_iter()
+        .chain(extra_roots)
+        .map(|root| root.trim())
+        .filter(|root| !root.is_empty())
+        .collect();
+    roots.sort_unstable();
+    roots.dedup();
+    let mut check = DoctorCheckDto {
+        id: "hardlink-topology".to_owned(),
+        section: "Mount Topology".to_owned(),
+        title: "Instant Hardlink Volume Topology".to_owned(),
+        status: DoctorStatusDto::Warn,
+        message: "Configure download and library roots to check hardlink support.".to_owned(),
+        fix: Some("Use one shared mount for downloads and library folders. Separate bind mounts prevent hardlinks even on the same disk.".to_owned()),
+        detail: None,
+    };
+    if dl_path.is_empty() || roots.is_empty() {
+        return check;
     }
-    let dl_dev = device_id(&nearest_existing(Path::new(dl_path)));
-    let mut candidate_roots: Vec<String> = Vec::new();
-    for r in [&library.movies_root, &library.series_root] {
-        let t = r.trim();
-        if !t.is_empty() && !candidate_roots.iter().any(|x| x == t) {
-            candidate_roots.push(t.to_owned());
-        }
-    }
-    for r in extra_roots {
-        let t = r.trim();
-        if !t.is_empty() && !candidate_roots.iter().any(|x| x == t) {
-            candidate_roots.push(t.to_owned());
-        }
-    }
-
     let mut mismatched = Vec::new();
-    if let Some(d_dev) = dl_dev {
-        for root in &candidate_roots {
-            if let Some(r_dev) = device_id(&nearest_existing(Path::new(root))) {
-                if r_dev != d_dev {
-                    mismatched.push(root.clone());
-                }
+    for root in roots {
+        match crate::infra::same_filesystem(Path::new(dl_path), Path::new(root)) {
+            Ok(true) => {}
+            Ok(false) => mismatched.push(root),
+            Err(error) => {
+                check.message = format!("Cannot verify hardlink support: {}", error.message());
+                return check;
             }
         }
     }
-
-    if !mismatched.is_empty() {
-        let mode_note = if matches!(library.link_kind, LinkKind::Hardlink | LinkKind::Move) {
-            "BitTorrent imports and hardlink placements are forced to fall back to full-disk byte copies (2x disk space & slow I/O)."
-        } else {
-            "Cross-filesystem layout prevents zero-copy hardlinks."
-        };
-        DoctorCheckDto {
-            id: "hardlink-topology".to_owned(),
-            section: "Mount Topology".to_owned(),
-            title: "Instant Hardlink Volume Topology".to_owned(),
-            status: DoctorStatusDto::Warn,
-            message: format!(
-                "Download root ({dl_path}) sits on a different filesystem mount from library root(s): {}. {mode_note}",
-                mismatched.join(", ")
-            ),
-            fix: Some(
-                "Mount one shared parent volume in docker-compose.yml (for example `/mnt/storage:/data`) and place downloads at `/data/downloads` and media at `/data/media/{movies,tv}`.".to_owned(),
-            ),
-            detail: None,
-        }
+    if mismatched.is_empty() {
+        check.status = DoctorStatusDto::Ok;
+        check.message = format!("Downloads ({dl_path}) and library roots share a mount.");
+        check.fix = None;
     } else {
-        DoctorCheckDto {
-            id: "hardlink-topology".to_owned(),
-            section: "Mount Topology".to_owned(),
-            title: "Instant Hardlink Volume Topology".to_owned(),
-            status: DoctorStatusDto::Ok,
-            message: format!(
-                "Download root ({dl_path}) shares the same filesystem device (`st_dev`) with configured library roots — instant zero-byte hardlinks active."
-            ),
-            fix: None,
-            detail: None,
-        }
+        check.message = format!("Downloads ({dl_path}) and {} use separate mounts. Hardlink placement will copy files instead.", mismatched.join(", "));
     }
+    check
 }
 
 fn check_staging_hygiene(downloads: &DownloadSettings) -> DoctorCheckDto {
@@ -405,7 +392,11 @@ fn check_staging_hygiene(downloads: &DownloadSettings) -> DoctorCheckDto {
     }
 }
 
-async fn check_providers(config: &crate::http::state::ConfigServices) -> Vec<DoctorCheckDto> {
+async fn check_providers(
+    dubbing: Option<&DubbingService>,
+    config: &crate::http::state::ConfigServices,
+    live: bool,
+) -> Vec<DoctorCheckDto> {
     let mut out = Vec::new();
     let meta_count = config.registry.metadata_providers().len();
     if meta_count == 0 {
@@ -456,49 +447,188 @@ async fn check_providers(config: &crate::http::state::ConfigServices) -> Vec<Doc
         });
     }
 
-    let statuses = config.plugins.statuses().await.unwrap_or_default();
-    let unhealthy: Vec<(String, String)> = statuses
-        .into_iter()
-        .filter(|inst| inst.enabled)
-        .filter_map(|inst| {
-            let check = inst.last?;
-            if check.status.healthy {
-                None
-            } else {
-                Some((
-                    format!("{} ({})", inst.name, inst.plugin),
-                    check.status.message,
-                ))
-            }
-        })
-        .collect();
-    if !unhealthy.is_empty() {
-        let names = unhealthy
-            .iter()
-            .map(|(id, msg)| format!("{id}: {msg}"))
-            .collect::<Vec<_>>()
-            .join(" | ");
-        out.push(DoctorCheckDto {
-            id: "providers-health".to_owned(),
-            section: "Integrations".to_owned(),
-            title: "Live Plugin Health Monitor".to_owned(),
-            status: DoctorStatusDto::Warn,
-            message: format!("{} configured integration(s) reported degraded health.", unhealthy.len()),
-            fix: Some("Inspect failing credentials or network reachability in Settings -> Accounts / Sources / Integrations.".to_owned()),
-            detail: Some(names),
-        });
-    } else {
-        out.push(DoctorCheckDto {
+    let ((statuses, plugins_timed_out), dubbing_check) = tokio::join!(
+        fetch_plugin_statuses(config, live),
+        check_dubbing_provider(dubbing, live),
+    );
+
+    if let Some(check) = dubbing_check {
+        out.push(check);
+    }
+
+    out.push(build_plugin_health_check(
+        statuses,
+        live,
+        plugins_timed_out,
+    ));
+    out
+}
+
+async fn fetch_plugin_statuses(
+    config: &crate::http::state::ConfigServices,
+    live: bool,
+) -> (Vec<InstanceStatus>, bool) {
+    if !live {
+        return (config.plugins.statuses().await.unwrap_or_default(), false);
+    }
+    match tokio::time::timeout(LIVE_PLUGIN_PROBE_TIMEOUT, config.plugins.check_all_now()).await {
+        Ok(res) => (res.unwrap_or_default(), false),
+        Err(_) => (config.plugins.statuses().await.unwrap_or_default(), true),
+    }
+}
+
+fn build_plugin_health_check(
+    statuses: Vec<InstanceStatus>,
+    live: bool,
+    timed_out: bool,
+) -> DoctorCheckDto {
+    let enabled: Vec<InstanceStatus> = statuses.into_iter().filter(|inst| inst.enabled).collect();
+    if enabled.is_empty() {
+        return DoctorCheckDto {
             id: "providers-health".to_owned(),
             section: "Integrations".to_owned(),
             title: "Live Plugin Health Monitor".to_owned(),
             status: DoctorStatusDto::Ok,
-            message: "All monitored plugin instances passed their latest health check.".to_owned(),
+            message: "No external plugin instances are enabled.".to_owned(),
             fix: None,
+            detail: None,
+        };
+    }
+
+    let mut unhealthy_count = 0usize;
+    let mut summary_lines = Vec::with_capacity(enabled.len());
+    for inst in &enabled {
+        let line = match &inst.last {
+            Some(check) => {
+                let latency_suffix = check
+                    .status
+                    .latency_ms
+                    .map(|ms| format!(" ({ms}ms)"))
+                    .unwrap_or_default();
+                if check.status.healthy {
+                    format!(
+                        "{} ({}): OK{latency_suffix}",
+                        inst.name, inst.plugin
+                    )
+                } else {
+                    unhealthy_count += 1;
+                    format!(
+                        "{} ({}): FAIL - {}{latency_suffix}",
+                        inst.name, inst.plugin, check.status.message
+                    )
+                }
+            }
+            None => format!("{} ({}): pending", inst.name, inst.plugin),
+        };
+        summary_lines.push(line);
+    }
+
+    let mut detail = summary_lines.join(" | ");
+    if timed_out {
+        detail = format!("Outer live probe timeout (12s) reached; showing latest results. {detail}");
+    }
+
+    if unhealthy_count > 0 || timed_out {
+        let message = if unhealthy_count > 0 {
+            format!("{unhealthy_count} configured integration(s) reported degraded health.")
+        } else {
+            "Live plugin health probe timed out before all integrations finished.".to_owned()
+        };
+        DoctorCheckDto {
+            id: "providers-health".to_owned(),
+            section: "Integrations".to_owned(),
+            title: "Live Plugin Health Monitor".to_owned(),
+            status: DoctorStatusDto::Warn,
+            message,
+            fix: Some("Inspect failing credentials or network reachability in Settings -> Accounts / Sources / Integrations.".to_owned()),
+            detail: Some(detail),
+        }
+    } else {
+        let count = enabled.len();
+        let message = if live {
+            format!("Live probe passed for {count} enabled integration(s).")
+        } else {
+            format!("All {count} monitored plugin instance(s) passed their latest health check.")
+        };
+        DoctorCheckDto {
+            id: "providers-health".to_owned(),
+            section: "Integrations".to_owned(),
+            title: "Live Plugin Health Monitor".to_owned(),
+            status: DoctorStatusDto::Ok,
+            message,
+            fix: None,
+            detail: Some(detail),
+        }
+    }
+}
+
+async fn check_dubbing_provider(
+    dubbing: Option<&DubbingService>,
+    live: bool,
+) -> Option<DoctorCheckDto> {
+    let service = dubbing?;
+    let cfg = service.get_config().await.ok()?;
+    if !cfg.enabled {
+        return None;
+    }
+    if !cfg.api_key_set {
+        return Some(DoctorCheckDto {
+            id: "providers-dubbing".to_owned(),
+            section: "Integrations".to_owned(),
+            title: "Dubarr V2 Service".to_owned(),
+            status: DoctorStatusDto::Warn,
+            message: "Dubarr V2 is enabled but DUBBING_API_KEY is not configured.".to_owned(),
+            fix: Some("Add DUBBING_API_KEY in Settings -> Integrations -> Dubarr V2.".to_owned()),
             detail: None,
         });
     }
-    out
+    if !live {
+        return Some(DoctorCheckDto {
+            id: "providers-dubbing".to_owned(),
+            section: "Integrations".to_owned(),
+            title: "Dubarr V2 Service".to_owned(),
+            status: DoctorStatusDto::Ok,
+            message: "Dubarr V2 integration is enabled and configured.".to_owned(),
+            fix: None,
+            detail: Some(format!(
+                "Endpoint: {} (click Re-run probes for a live reachability check)",
+                cfg.url
+            )),
+        });
+    }
+    let started = Instant::now();
+    match service.health().await {
+        Ok(res) if (200..300).contains(&res.status) => {
+            let ms = started.elapsed().as_millis();
+            Some(DoctorCheckDto {
+                id: "providers-dubbing".to_owned(),
+                section: "Integrations".to_owned(),
+                title: "Dubarr V2 Service".to_owned(),
+                status: DoctorStatusDto::Ok,
+                message: format!("Dubarr V2 live health check passed ({ms}ms)."),
+                fix: None,
+                detail: Some(format!("Endpoint: {}", cfg.url)),
+            })
+        }
+        Ok(res) => Some(DoctorCheckDto {
+            id: "providers-dubbing".to_owned(),
+            section: "Integrations".to_owned(),
+            title: "Dubarr V2 Service".to_owned(),
+            status: DoctorStatusDto::Warn,
+            message: "Dubarr V2 live health check failed.".to_owned(),
+            fix: Some("Verify Dubarr V2 URL, service status, and DUBBING_API_KEY in Settings -> Integrations.".to_owned()),
+            detail: Some(format!("Endpoint: {} (HTTP {})", cfg.url, res.status)),
+        }),
+        Err(err) => Some(DoctorCheckDto {
+            id: "providers-dubbing".to_owned(),
+            section: "Integrations".to_owned(),
+            title: "Dubarr V2 Service".to_owned(),
+            status: DoctorStatusDto::Warn,
+            message: "Dubarr V2 live health check failed.".to_owned(),
+            fix: Some("Verify Dubarr V2 URL, service status, and DUBBING_API_KEY in Settings -> Integrations.".to_owned()),
+            detail: Some(format!("Endpoint: {} ({})", cfg.url, err.message())),
+        }),
+    }
 }
 
 fn nearest_existing(target: &Path) -> PathBuf {
@@ -513,17 +643,6 @@ fn nearest_existing(target: &Path) -> PathBuf {
         cursor = cand.parent();
     }
     PathBuf::from("/")
-}
-
-#[cfg(unix)]
-fn device_id(path: &Path) -> Option<u64> {
-    use std::os::unix::fs::MetadataExt;
-    std::fs::metadata(path).ok().map(|m| m.dev())
-}
-
-#[cfg(not(unix))]
-fn device_id(_path: &Path) -> Option<u64> {
-    None
 }
 
 fn can_write_dir(dir: &Path) -> bool {
@@ -583,4 +702,203 @@ fn detect_linux_fstype(target: &Path) -> Option<String> {
         }
     }
     best_fs
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+
+    use async_trait::async_trait;
+    use flasharr_core::{
+        app::{
+            events::EventBus,
+            plugins::{
+                HealthMonitor, InstanceConfig, PluginDescriptor, PluginFactory, PluginInstance,
+                PluginService, PluginServiceParts,
+            },
+            registry::Registry,
+            settings::SettingsService,
+        },
+        domain::{time::Timestamp, CoreError},
+        ports::{
+            PluginInstanceRecord, PluginInstanceRepo, ProviderHealth, ProviderStatus,
+        },
+        testing::{
+            FakeClock, InMemoryPluginInstanceRepo, InMemorySecretStore, InMemorySettingsRepo,
+            SequentialIds,
+        },
+    };
+    use serde_json::Map;
+
+    use super::*;
+    use crate::http::state::ConfigServices;
+
+    struct CountingHealth {
+        calls: Arc<AtomicUsize>,
+        healthy: bool,
+        message: &'static str,
+        latency_ms: u64,
+    }
+
+    #[async_trait]
+    impl ProviderHealth for CountingHealth {
+        async fn check(&self) -> ProviderStatus {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            ProviderStatus {
+                healthy: self.healthy,
+                message: self.message.to_owned(),
+                latency_ms: Some(self.latency_ms),
+            }
+        }
+    }
+
+    struct CountingFactory {
+        calls: Arc<AtomicUsize>,
+        healthy: bool,
+        message: &'static str,
+        latency_ms: u64,
+    }
+
+    impl PluginFactory for CountingFactory {
+        fn build(&self, _config: &InstanceConfig) -> Result<PluginInstance, CoreError> {
+            Ok(PluginInstance::health_only(Arc::new(CountingHealth {
+                calls: Arc::clone(&self.calls),
+                healthy: self.healthy,
+                message: self.message,
+                latency_ms: self.latency_ms,
+            })))
+        }
+    }
+
+    async fn make_config_services(
+        calls: Arc<AtomicUsize>,
+        healthy: bool,
+        message: &'static str,
+        latency_ms: u64,
+    ) -> Arc<ConfigServices> {
+        let bus = Arc::new(EventBus::new(16, 16));
+        let clock = Arc::new(FakeClock::new(Timestamp(1_000)));
+        let settings = Arc::new(SettingsService::new(
+            Arc::new(InMemorySettingsRepo::default()),
+            Arc::clone(&bus),
+        ));
+        let repo = Arc::new(InMemoryPluginInstanceRepo::default());
+        let secrets = Arc::new(InMemorySecretStore::default());
+        repo.upsert(&PluginInstanceRecord {
+            id: "inst-1".to_owned(),
+            plugin: "probe-test".to_owned(),
+            name: "Probe One".to_owned(),
+            enabled: true,
+            settings_json: "{}".to_owned(),
+            created_at: Timestamp(1),
+            updated_at: Timestamp(1),
+        })
+        .await
+        .expect("insert plugin record");
+
+        let descriptor = PluginDescriptor {
+            plugin: "probe-test",
+            name: "Probe Test",
+            ports: Vec::new(),
+            fields: Vec::new(),
+            factory: Arc::new(CountingFactory {
+                calls,
+                healthy,
+                message,
+                latency_ms,
+            }),
+        };
+        let registry = Arc::new(Registry::new(
+            vec![descriptor],
+            Arc::clone(&repo) as Arc<dyn PluginInstanceRepo>,
+            Arc::clone(&secrets) as Arc<dyn flasharr_core::ports::SecretStore>,
+        ));
+        registry
+            .load_all()
+            .await
+            .expect("load plugin into registry");
+        let health = Arc::new(HealthMonitor::new(
+            Arc::clone(&registry),
+            Arc::clone(&bus),
+            Arc::clone(&clock) as Arc<dyn flasharr_core::ports::Clock>,
+        ));
+        let plugins = Arc::new(PluginService::new(PluginServiceParts {
+            registry: Arc::clone(&registry),
+            repo: Arc::clone(&repo) as Arc<dyn PluginInstanceRepo>,
+            secrets: Arc::clone(&secrets) as Arc<dyn flasharr_core::ports::SecretStore>,
+            bus: Arc::clone(&bus),
+            clock: Arc::clone(&clock) as Arc<dyn flasharr_core::ports::Clock>,
+            ids: Arc::new(SequentialIds::new("p")),
+            health: Arc::clone(&health),
+        }));
+        let _ = Map::<String, serde_json::Value>::new();
+        Arc::new(ConfigServices {
+            settings,
+            plugins,
+            health,
+            secrets: Arc::clone(&secrets) as Arc<dyn flasharr_core::ports::SecretStore>,
+            bus,
+            registry,
+        })
+    }
+
+    #[tokio::test]
+    async fn cached_mode_skips_live_check_and_live_mode_executes_plugin_health() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let config = make_config_services(Arc::clone(&calls), true, "ok", 42).await;
+
+        let cached_checks = check_providers(None, &config, false).await;
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        let cached_health = cached_checks
+            .iter()
+            .find(|c| c.id == "providers-health")
+            .expect("providers-health check");
+        assert_eq!(cached_health.status, DoctorStatusDto::Ok);
+        assert!(cached_health
+            .detail
+            .as_deref()
+            .unwrap_or_default()
+            .contains("pending"));
+
+        let live_checks = check_providers(None, &config, true).await;
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        let live_health = live_checks
+            .iter()
+            .find(|c| c.id == "providers-health")
+            .expect("providers-health check");
+        assert_eq!(live_health.status, DoctorStatusDto::Ok);
+        assert_eq!(
+            live_health.message,
+            "Live probe passed for 1 enabled integration(s)."
+        );
+        assert!(live_health
+            .detail
+            .as_deref()
+            .unwrap_or_default()
+            .contains("Probe One (probe-test): OK (42ms)"));
+    }
+
+    #[tokio::test]
+    async fn live_mode_reports_unhealthy_plugin_and_latency() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let config =
+            make_config_services(Arc::clone(&calls), false, "connection refused", 180).await;
+
+        let checks = check_providers(None, &config, true).await;
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        let health = checks
+            .iter()
+            .find(|c| c.id == "providers-health")
+            .expect("providers-health check");
+        assert_eq!(health.status, DoctorStatusDto::Warn);
+        assert_eq!(
+            health.message,
+            "1 configured integration(s) reported degraded health."
+        );
+        let detail = health.detail.as_deref().unwrap_or_default();
+        assert!(detail.contains("Probe One (probe-test): FAIL - connection refused (180ms)"));
+    }
 }

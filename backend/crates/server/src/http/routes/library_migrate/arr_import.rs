@@ -230,6 +230,15 @@ async fn import_one_movie(
         now_ms,
     )
     .await?;
+    if let Some(collection_id) = collection_id {
+        EmbeddedCatalogStore::attach_collection_movies(
+            repo,
+            collection_id,
+            &[movie.tmdb_id],
+            now_ms,
+        )
+        .await?;
+    }
     if created {
         resp.movies_imported += 1;
     }
@@ -261,6 +270,9 @@ async fn upsert_migrated_collection(
     let title = col.title.trim();
     if title.is_empty() {
         return Ok(None);
+    }
+    if let Some(existing) = repo.collection_by_tmdb_id(tmdb_id).await? {
+        return Ok(Some(existing.id));
     }
     let saved = repo
         .upsert_collection(&UpsertCollection {

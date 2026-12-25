@@ -14,6 +14,7 @@ use flasharr_core::{
     app::{
         acquisition::{
             AcquisitionService, PipelineConfig, PipelineParts, RegistryProviders, Supervisor,
+            TorrentLocatorResolver,
         },
         auth::{AuthPorts, AuthService, SessionPolicy},
         embedded_arr::{
@@ -24,11 +25,15 @@ use flasharr_core::{
         import::Placement,
         plugins::{HealthMonitor, PluginDescriptor, PluginService, PluginServiceParts},
         registry::Registry,
-        settings::{LibrarySettings, OutsideListsSettings, SettingsSection, SettingsService},
+        settings::{
+            DubbingSettings, LibrarySettings, OutsideListsSettings, SettingsSection,
+            SettingsService,
+        },
     },
     domain::{
         event::DomainEvent,
         ids::{ClientId, ProviderId},
+        locator::{locator_from_torrent_bytes, Locator, SensitiveUrl, TorrentSource},
         media::{ExternalIds, MediaKind, MediaRef},
         CoreError,
     },
@@ -40,7 +45,11 @@ use flasharr_core::{
 };
 use flasharr_engine::{follow_settings, DownloadSettings, Engine, EngineConfig, ResolverLookup};
 use flasharr_providers::{
-    fshare::folders::sync::SyncService, http_host::HttpHostResolver,
+    fshare::folders::sync::SyncService,
+    http_host::HttpHostResolver,
+    prowlarr::resolver::{
+        ProwlarrResolver, ResolvedProwlarrRef, EXTENSION_KEY as PROWLARR_RESOLVER_KEY,
+    },
     stremio::library::EpisodeLibrary,
 };
 use flasharr_store::{
@@ -227,6 +236,7 @@ fn build_embedded_libraries(
     acquisitions: Arc<dyn AcquisitionRepo>,
     metadata: Arc<RegistryMetadataBridge>,
     automation: Arc<SchedulerAutomationBridge>,
+    bus: Arc<EventBus>,
 ) -> EmbeddedLibraries {
     let repo = Arc::new(SqliteEmbeddedLibraryRepo::new(store.clone()));
     let catalog_store = Arc::clone(&repo) as Arc<dyn EmbeddedCatalogStore>;
@@ -243,6 +253,7 @@ fn build_embedded_libraries(
             Arc::clone(&files),
         )
         .with_clock(Arc::clone(&clock))
+        .with_event_bus(Arc::clone(&bus))
         .with_disk_probe(Arc::clone(&disk_probe))
         .with_acquisitions(Arc::clone(&acquisitions))
         .with_metadata(Arc::clone(&meta))
@@ -251,6 +262,7 @@ fn build_embedded_libraries(
     let series = Arc::new(
         EmbeddedLibraryManager::new(LibraryKind::Sonarr, catalog_store, files)
             .with_clock(clock)
+            .with_event_bus(bus)
             .with_disk_probe(disk_probe)
             .with_acquisitions(acquisitions)
             .with_metadata(meta)
@@ -326,17 +338,20 @@ pub async fn build(config: &ServerConfig) -> Result<App, CoreError> {
     let acq_repo: Arc<dyn AcquisitionRepo> = Arc::new(SqliteAcquisitionRepo::new(store.clone()));
     let meta_bridge = Arc::new(RegistryMetadataBridge::default());
     let auto_bridge = Arc::new(SchedulerAutomationBridge::default());
+    let bus = Arc::new(EventBus::new(EVENT_RING_CAPACITY, EVENT_CHANNEL_CAPACITY));
     let embedded = build_embedded_libraries(
         &store,
         Arc::clone(&acq_repo),
         Arc::clone(&meta_bridge),
         Arc::clone(&auto_bridge),
+        Arc::clone(&bus),
     );
     let services = Arc::new(
         config_services_with_episode_library(
             store.clone(),
             key.clone(),
             demo_enabled(),
+            Some(bus),
             Some(Arc::clone(&embedded.series) as Arc<dyn EpisodeLibrary>),
         )
         .await?,
@@ -381,6 +396,10 @@ pub async fn build(config: &ServerConfig) -> Result<App, CoreError> {
         Arc::new(RealFileOps),
         Arc::new(SystemClock),
     ));
+    let searches = build_search_service(&catalog, &services);
+    let (library, discovery) =
+        build_library_and_discovery(built_in_managers.clone(), Arc::clone(&acq_repo), &services);
+    let dubbing = build_dubbing_service(&supervisor, &services, &embedded.repo, &discovery)?;
     let scheduler = start_embedded_scheduler(
         &supervisor,
         EmbeddedSchedulerDeps {
@@ -390,15 +409,13 @@ pub async fn build(config: &ServerConfig) -> Result<App, CoreError> {
             catalog_index: Arc::clone(&catalog.index),
             services: Arc::clone(&services),
             subtitles: Arc::clone(&subtitles),
+            dubbing: Some(Arc::clone(&dubbing)),
             managers: built_in_managers.clone(),
             store: store.clone(),
             secret_key: key.clone(),
         },
     );
     auto_bridge.bind(&scheduler);
-    let searches = build_search_service(&catalog, &services);
-    let (library, discovery) =
-        build_library_and_discovery(built_in_managers.clone(), acq_repo, &services);
     let state = AppState::new(sessions, capabilities())
         .with_config(services)
         .with_auth(auth, client_options)
@@ -409,6 +426,7 @@ pub async fn build(config: &ServerConfig) -> Result<App, CoreError> {
         .with_secret_key(key)
         .with_appdata_dir(config.data_dir.clone())
         .with_subtitles(subtitles)
+        .with_dubbing(dubbing)
         .with_acquisitions(acquisitions)
         .with_catalog(catalog)
         .with_searches(searches)
@@ -512,6 +530,7 @@ pub async fn config_services_on(
         store,
         key,
         demo_plugin,
+        None,
         Some(series as Arc<dyn EpisodeLibrary>),
     )
     .await
@@ -521,9 +540,11 @@ async fn config_services_with_episode_library(
     store: Store,
     key: SecretKey,
     demo_plugin: bool,
+    bus: Option<Arc<EventBus>>,
     episode_library: Option<Arc<dyn EpisodeLibrary>>,
 ) -> Result<ConfigServices, CoreError> {
-    let bus = Arc::new(EventBus::new(EVENT_RING_CAPACITY, EVENT_CHANNEL_CAPACITY));
+    let bus =
+        bus.unwrap_or_else(|| Arc::new(EventBus::new(EVENT_RING_CAPACITY, EVENT_CHANNEL_CAPACITY)));
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let repo: Arc<dyn PluginInstanceRepo> = Arc::new(SqlitePluginInstanceRepo::new(store.clone()));
     let secrets: Arc<dyn SecretStore> = Arc::new(SqliteSecretStore::new(store.clone(), key));
@@ -533,11 +554,17 @@ async fn config_services_with_episode_library(
     )
     .with_section::<DownloadSettings>()
     .with_section::<LibrarySettings>()
-    .with_section::<OutsideListsSettings>();
+    .with_section::<OutsideListsSettings>()
+    .with_section::<DubbingSettings>();
     let metadata_cache: Arc<dyn flasharr_core::ports::MetadataCache> =
         Arc::new(SqliteMetadataCache::new(store));
     let registry = Arc::new(Registry::new(
-        plugin_descriptors(demo_plugin, metadata_cache, episode_library),
+        plugin_descriptors(
+            demo_plugin,
+            metadata_cache,
+            episode_library,
+            Arc::clone(&secrets),
+        ),
         Arc::clone(&repo),
         Arc::clone(&secrets),
     ));
@@ -551,7 +578,7 @@ async fn config_services_with_episode_library(
     let plugins = PluginService::new(PluginServiceParts {
         registry: Arc::clone(&registry),
         repo,
-        secrets,
+        secrets: Arc::clone(&secrets),
         bus: Arc::clone(&bus),
         clock,
         ids: Arc::new(RandomIds),
@@ -561,6 +588,7 @@ async fn config_services_with_episode_library(
         settings: Arc::new(settings),
         plugins: Arc::new(plugins),
         health,
+        secrets,
         bus,
         registry,
     })
@@ -685,7 +713,90 @@ fn start_acquisitions(
         runner.run(token.cancelled_owned()).await;
         Ok(())
     });
-    Arc::new(AcquisitionService::new(pipeline, Arc::new(RandomIds)))
+    let locator_resolver = Arc::new(RegistryTorrentLocatorResolver {
+        registry: Arc::clone(&services.registry),
+    });
+    Arc::new(
+        AcquisitionService::new(pipeline, Arc::new(RandomIds))
+            .with_locator_resolver(locator_resolver),
+    )
+}
+
+/// Resolves opaque `prowlarr-ref://<id>` locators through any live
+/// [`ProwlarrResolver`] in the plugin registry before dedupe, planning,
+/// persistence, or handing a torrent URL to the BitTorrent engine.
+struct RegistryTorrentLocatorResolver {
+    registry: Arc<Registry>,
+}
+
+#[async_trait]
+impl TorrentLocatorResolver for RegistryTorrentLocatorResolver {
+    async fn resolve_locator(&self, locator: Locator) -> Result<Locator, CoreError> {
+        let (info_hash, reference) = match &locator {
+            Locator::Torrent {
+                info_hash,
+                source: TorrentSource::TorrentUrl { url },
+            } => {
+                let Some(reference) = url.expose().strip_prefix("prowlarr-ref://") else {
+                    return Ok(locator);
+                };
+                let reference = reference.trim();
+                if reference.is_empty() {
+                    return Err(CoreError::invalid(
+                        "Prowlarr download reference is empty; please search again.",
+                    ));
+                }
+                (info_hash.clone(), reference.to_owned())
+            }
+            _ => return Ok(locator),
+        };
+
+        let resolvers: Vec<Arc<ProwlarrResolver>> = self
+            .registry
+            .instances()
+            .into_iter()
+            .filter_map(|live| {
+                live.instance
+                    .extensions
+                    .get(PROWLARR_RESOLVER_KEY)
+                    .and_then(|ext| Arc::clone(ext).downcast::<ProwlarrResolver>().ok())
+            })
+            .collect();
+
+        for resolver in resolvers {
+            if let Some(resolved) = resolver.resolve_ref(&reference).await? {
+                return match resolved {
+                    ResolvedProwlarrRef::Magnet {
+                        info_hash: resolved_hash,
+                        uri,
+                    } => Ok(Locator::Torrent {
+                        info_hash: Some(resolved_hash),
+                        source: TorrentSource::Magnet {
+                            uri: SensitiveUrl::new(uri),
+                        },
+                    }),
+                    ResolvedProwlarrRef::Torrent(torrent) => {
+                        let (resolved_locator, _) =
+                            locator_from_torrent_bytes(&torrent.bytes, None)?;
+                        Ok(resolved_locator)
+                    }
+                };
+            }
+        }
+
+        if let Some(hash) = info_hash {
+            return Ok(Locator::Torrent {
+                info_hash: Some(hash.clone()),
+                source: TorrentSource::Magnet {
+                    uri: SensitiveUrl::new(format!("magnet:?xt=urn:btih:{hash}")),
+                },
+            });
+        }
+
+        Err(CoreError::invalid(
+            "Prowlarr download reference expired; please search again.",
+        ))
+    }
 }
 
 fn build_auth(store: &Store, key: SecretKey) -> AuthService {
@@ -706,13 +817,14 @@ fn plugin_descriptors(
     demo_plugin: bool,
     cache: Arc<dyn flasharr_core::ports::MetadataCache>,
     episode_library: Option<Arc<dyn EpisodeLibrary>>,
+    secrets: Arc<dyn SecretStore>,
 ) -> Vec<PluginDescriptor> {
     let stremio = match episode_library {
         Some(library) => flasharr_providers::stremio::descriptor_with_library(library),
         None => flasharr_providers::stremio::descriptor(),
     };
     let mut descriptors = vec![
-        flasharr_providers::fshare::descriptor(),
+        flasharr_providers::fshare::descriptor_with_secrets(secrets),
         flasharr_providers::prowlarr::descriptor(),
         stremio,
         flasharr_providers::tmdb::descriptor(Arc::clone(&cache)),
@@ -730,6 +842,35 @@ fn plugin_descriptors(
         descriptors.push(demo_plugin::descriptor());
     }
     descriptors
+}
+
+/// Starts the Dubarr V2 BFF service and its background SSE → WS relay task.
+fn build_dubbing_service(
+    supervisor: &TaskSupervisor,
+    services: &Arc<ConfigServices>,
+    embedded_repo: &Arc<SqliteEmbeddedLibraryRepo>,
+    discovery: &Arc<flasharr_core::app::discovery::DiscoveryService>,
+) -> Result<Arc<flasharr_core::app::dubbing::DubbingService>, CoreError> {
+    let client = Arc::new(flasharr_providers::dubbing::HttpDubbingClient::new()?)
+        as Arc<dyn flasharr_core::app::dubbing::DubbingClient>;
+    let service = Arc::new(flasharr_core::app::dubbing::DubbingService::new(
+        Arc::clone(&services.settings),
+        Arc::clone(&services.secrets),
+        Arc::clone(embedded_repo) as Arc<dyn EmbeddedCatalogStore>,
+        client,
+        Some(Arc::clone(discovery)),
+    ));
+    let (relay_settings, relay_secrets, relay_bus) = (
+        Arc::clone(&services.settings),
+        Arc::clone(&services.secrets),
+        Arc::clone(&services.bus),
+    );
+    supervisor.spawn("dubbing-sse-relay", move |token| async move {
+        super::dubbing_relay::run_dubbing_relay(relay_settings, relay_secrets, relay_bus, token)
+            .await;
+        Ok(())
+    });
+    Ok(service)
 }
 
 /// Runs the health checks on their own schedule (`ACCEPTANCE.md` B-RT-10).

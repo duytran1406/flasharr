@@ -136,15 +136,18 @@ impl SubdlClient {
     pub async fn download(&self, download_id: &str) -> Result<SubtitlePayload, CoreError> {
         let (raw_path, episode_tag) = decode_download_id(download_id);
         let target_url = self.resolve_download_url(raw_path)?;
+        let api_key = self.api_key.expose().trim();
 
         let policy = FetchPolicy {
             allow_private_origin: Some(&self.dl_base),
             allow_cross_origin: false,
-            api_key: None,
+            api_key: Some(api_key),
             max_bytes: MAX_SUBTITLE_BYTES,
             content_types: &[],
         };
-        let fetched = fetch_checked(target_url.as_str(), &policy).await?;
+        let fetched = fetch_checked(target_url.as_str(), &policy)
+            .await
+            .map_err(|err| map_download_error(err, api_key))?;
         extract_subtitle(&fetched.bytes, episode_tag)
     }
 
@@ -199,7 +202,15 @@ impl SubdlClient {
         } else {
             format!("/subtitle/{trimmed}")
         };
-        endpoint_url(&self.dl_base, PLUGIN, &rel)
+        let (path_part, query_part) = match rel.split_once('?') {
+            Some((path, query)) => (path, Some(query)),
+            None => (rel.as_str(), None),
+        };
+        let mut url = endpoint_url(&self.dl_base, PLUGIN, path_part)?;
+        if let Some(query) = query_part.filter(|q| !q.is_empty()) {
+            url.set_query(Some(query));
+        }
+        Ok(url)
     }
 
     async fn read_response_bytes(&self, response: Response) -> Result<Vec<u8>, CoreError> {
@@ -221,6 +232,30 @@ impl SubdlClient {
         }
         Ok(bytes.to_vec())
     }
+}
+
+fn map_download_error(err: CoreError, secret_key: &str) -> CoreError {
+    let msg = err.message();
+    if let Some(raw_code) = msg.strip_prefix("the fetch answered HTTP ") {
+        if let Ok(code) = raw_code.trim().parse::<u16>() {
+            return match code {
+                404 => CoreError::not_found("subdl: subtitle archive not found (HTTP 404)"),
+                401 | 403 => CoreError::auth(format!(
+                    "subdl: download rejected by Subdl (HTTP {code})"
+                )),
+                429 => CoreError::rate_limited(
+                    Duration::from_secs(60),
+                    "subdl: download rate limit exceeded (HTTP 429)",
+                ),
+                500..=599 => {
+                    CoreError::transient(format!("subdl: download upstream error (HTTP {code})"))
+                }
+                _ => CoreError::invalid(format!("subdl: download rejected (HTTP {code})")),
+            };
+        }
+    }
+    let cleaned = redact_secret(msg, Some(secret_key));
+    CoreError::unavailable(format!("subdl: {cleaned}"))
 }
 
 fn append_search_params(url: &mut Url, query: &SubtitleQuery, api_key: &str) {
@@ -414,7 +449,16 @@ mod tests {
             .with_state(state);
         let dl_app = Router::new()
             .route("/subtitle/33001-vi.zip", get(handle_dl_vi_zip))
-            .route("/subtitle/33002-en.zip", get(handle_dl_en_zip));
+            .route("/subtitle/33002-en.zip", get(handle_dl_en_zip))
+            .route("/subtitle/signed.zip", get(handle_dl_signed_zip))
+            .route(
+                "/subtitle/missing-404.zip",
+                get(|| async { (StatusCode::NOT_FOUND, "not found") }),
+            )
+            .route(
+                "/subtitle/forbidden-403.zip",
+                get(|| async { (StatusCode::FORBIDDEN, "download_token_required") }),
+            );
 
         tokio::spawn(async move {
             axum::serve(api_listener, api_app).await.unwrap();
@@ -512,6 +556,21 @@ mod tests {
         )])
     }
 
+    async fn handle_dl_signed_zip(
+        headers: axum::http::HeaderMap,
+        Query(params): Query<HashMap<String, String>>,
+    ) -> impl IntoResponse {
+        assert_eq!(params.get("token").map(String::as_str), Some("signed123"));
+        assert_eq!(
+            headers.get("x-api-key").and_then(|v| v.to_str().ok()),
+            Some("SUBDL_TOP_SECRET_888")
+        );
+        build_zip(&[(
+            "Signed.vi.srt",
+            "1\n00:00:01,000 --> 00:00:03,000\nSigned token preserved!\n".as_bytes(),
+        )])
+    }
+
     async fn handle_dl_en_zip() -> Vec<u8> {
         build_zip(&[
             (
@@ -586,5 +645,32 @@ mod tests {
             }
         );
         assert!(!err_429.message().contains("SUBDL_429_SECRET"));
+    }
+
+    #[tokio::test]
+    async fn subdl_preserves_signed_query_token_sends_key_header_and_maps_download_errors() {
+        let (api_url, dl_url) = spawn_fake_subdl("SUBDL_TOP_SECRET_888").await;
+        let client =
+            SubdlClient::new(&api_url, &dl_url, Secret::new("SUBDL_TOP_SECRET_888")).unwrap();
+
+        let signed = client
+            .download("/subtitle/signed.zip?token=signed123")
+            .await
+            .unwrap();
+        assert_eq!(signed.format, "srt");
+        assert!(std::str::from_utf8(&signed.bytes)
+            .unwrap()
+            .contains("Signed token preserved!"));
+
+        let err_404 = client.download("/subtitle/missing-404.zip").await.unwrap_err();
+        assert_eq!(err_404.class(), &ErrorClass::NotFound);
+        assert!(!err_404.message().contains("SUBDL_TOP_SECRET_888"));
+
+        let err_403 = client
+            .download("/subtitle/forbidden-403.zip")
+            .await
+            .unwrap_err();
+        assert_eq!(err_403.class(), &ErrorClass::Auth);
+        assert!(!err_403.message().contains("SUBDL_TOP_SECRET_888"));
     }
 }

@@ -316,3 +316,84 @@ async fn the_api_key_middleware_accepts_the_key_and_nothing_else() {
         StatusCode::UNAUTHORIZED
     );
 }
+
+#[tokio::test]
+async fn admin_manages_viewer_accounts_and_viewer_is_blocked_from_mutations_and_sensitive_reads() {
+    let router = api_router(state());
+    let setup = {
+        let mut req = call(Method::POST, "/api/setup");
+        req.body = credentials("admin", PASSWORD);
+        req.send(&router).await
+    };
+    assert_eq!(setup.status, StatusCode::OK);
+    assert_eq!(setup.json["user"]["role"], "admin");
+    let admin_session = setup.session();
+
+    // Admin creates a read-only viewer account.
+    let mut create = call(Method::POST, "/api/auth/users");
+    create.cookie = Some(&admin_session);
+    create.body = credentials("guest", "viewer long password");
+    let created = create.send(&router).await;
+    assert_eq!(created.status, StatusCode::CREATED);
+    assert_eq!(created.json["username"], "guest");
+    assert_eq!(created.json["role"], "viewer");
+    let viewer_id = created.json["id"].as_i64().unwrap();
+
+    // Admin lists users.
+    let mut list = call(Method::GET, "/api/auth/users");
+    list.cookie = Some(&admin_session);
+    let listed = list.send(&router).await;
+    assert_eq!(listed.status, StatusCode::OK);
+    assert_eq!(listed.json["users"].as_array().unwrap().len(), 2);
+
+    // Viewer logs in and sees role="viewer".
+    let mut v_login = call(Method::POST, "/api/auth/login");
+    v_login.body = credentials("guest", "viewer long password");
+    let v_reply = v_login.send(&router).await;
+    assert_eq!(v_reply.status, StatusCode::OK);
+    assert_eq!(v_reply.json["user"]["role"], "viewer");
+    let viewer_session = v_reply.session();
+
+    let mut v_me = call(Method::GET, "/api/auth/me");
+    v_me.cookie = Some(&viewer_session);
+    let me_reply = v_me.send(&router).await;
+    assert_eq!(me_reply.status, StatusCode::OK);
+    assert_eq!(me_reply.json["user"]["role"], "viewer");
+
+    // Viewer is rejected with 403 on mutations and sensitive reads.
+    for (method, path) in [
+        (Method::POST, "/api/searches/abc/grab"),
+        (Method::POST, "/api/acquisitions"),
+        (Method::PUT, "/api/settings/general"),
+        (Method::GET, "/api/settings/general"),
+        (Method::GET, "/api/plugins"),
+        (Method::GET, "/api/auth/api-key"),
+        (Method::GET, "/api/auth/users"),
+        (Method::PUT, "/api/auth/password"),
+        (Method::GET, "/api/system/logs"),
+        (Method::GET, "/api/dubbing/settings"),
+    ] {
+        let mut req = call(method.clone(), path);
+        req.cookie = Some(&viewer_session);
+        let reply = req.send(&router).await;
+        assert_eq!(reply.status, StatusCode::FORBIDDEN, "{method} {path}");
+        assert_eq!(reply.json["error"]["code"], "forbidden");
+    }
+
+    // Admin resets viewer password -> old viewer session is immediately invalidated.
+    let reset_path = format!("/api/auth/users/{viewer_id}/password");
+    let mut reset = call(Method::PUT, &reset_path);
+    reset.cookie = Some(&admin_session);
+    reset.body = Some(json!({ "new_password": "new viewer password" }));
+    assert_eq!(reset.send(&router).await.status, StatusCode::NO_CONTENT);
+
+    let mut v_me_old = call(Method::GET, "/api/auth/me");
+    v_me_old.cookie = Some(&viewer_session);
+    assert_eq!(v_me_old.send(&router).await.status, StatusCode::UNAUTHORIZED);
+
+    // Admin deletes viewer account.
+    let del_path = format!("/api/auth/users/{viewer_id}");
+    let mut del = call(Method::DELETE, &del_path);
+    del.cookie = Some(&admin_session);
+    assert_eq!(del.send(&router).await.status, StatusCode::NO_CONTENT);
+}

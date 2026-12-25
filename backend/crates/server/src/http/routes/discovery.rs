@@ -16,7 +16,8 @@ use crate::http::{
     dto::discovery::{
         CalendarFeedTokenDto, CollectionHeaderDto, ContentRatingDto, DiscoveryCalendarDto,
         DiscoveryDetailDto, DiscoveryEpisodeDto, DiscoveryItemDto, DiscoveryPageDto,
-        DiscoverySeasonDetailDto, GenreDto, KeywordDto, MediaCollectionRefDto, ReleaseDateDto,
+        DiscoverySeasonDetailDto, GenreDto, KeywordDto, MediaCollectionRefDto, MediaCreditsDto,
+        ReleaseDateDto,
         SeasonDto, TrailerDto, TvResolutionDto,
     },
     error::{ApiError, ErrorCode},
@@ -360,6 +361,74 @@ pub async fn season_detail(
             })
             .collect(),
     }))
+}
+
+/// `GET /api/discovery/movie/:id/credits`
+pub async fn movie_credits(
+    State(state): State<AppState>,
+    ApiPath(id): ApiPath<u32>,
+) -> Result<Json<MediaCreditsDto>, ApiError> {
+    let media = flasharr_core::domain::media::MediaRef {
+        kind: MediaKind::Movie,
+        ids: flasharr_core::domain::media::ExternalIds {
+            tmdb: Some(id),
+            tvdb: None,
+            imdb: None,
+        },
+        title: String::new(),
+        year: None,
+    };
+    let svc = state.discovery()?;
+    let credits = svc.movie_credits(&media).await?;
+    Ok(Json(MediaCreditsDto::from(credits)))
+}
+
+/// Optional query parameters for credits endpoints.
+#[derive(Debug, Default, serde::Deserialize)]
+pub struct CreditsQuery {
+    pub tvdb_id: Option<u32>,
+}
+
+/// `GET /api/discovery/series/:id/season/:season/credits`
+pub async fn season_credits(
+    State(state): State<AppState>,
+    ApiPath((id, season)): ApiPath<(u32, u32)>,
+    ApiQuery(query): ApiQuery<CreditsQuery>,
+) -> Result<Json<MediaCreditsDto>, ApiError> {
+    let media = flasharr_core::domain::media::MediaRef {
+        kind: MediaKind::Series,
+        ids: flasharr_core::domain::media::ExternalIds {
+            tmdb: Some(id),
+            tvdb: query.tvdb_id,
+            imdb: None,
+        },
+        title: String::new(),
+        year: None,
+    };
+    let svc = state.discovery()?;
+    let credits = svc.season_credits(&media, season).await?;
+    Ok(Json(MediaCreditsDto::from(credits)))
+}
+
+/// `GET /api/discovery/series/:id/season/:season/episode/:episode/credits`
+pub async fn episode_credits(
+    State(state): State<AppState>,
+    ApiPath((id, season, episode)): ApiPath<(u32, u32, u32)>,
+    ApiQuery(query): ApiQuery<CreditsQuery>,
+) -> Result<Json<MediaCreditsDto>, ApiError> {
+    let media = flasharr_core::domain::media::MediaRef {
+        kind: MediaKind::Series,
+        ids: flasharr_core::domain::media::ExternalIds {
+            tmdb: Some(id),
+            tvdb: query.tvdb_id,
+            imdb: None,
+        },
+        title: String::new(),
+        year: None,
+    };
+    let svc = state.discovery()?;
+    let credits = svc.episode_credits(&media, season, episode).await?;
+    Ok(Json(MediaCreditsDto::from(credits)))
 }
 
 /// `GET /api/discovery/tv/resolve/:id` — resolves a TV route id that may be

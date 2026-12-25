@@ -81,4 +81,4 @@ collection: CollectionRefDto | null,
 /**
  * The acquisition in flight for this title, if any.
  */
-acquisition: LibraryAcquisitionDto | null, };
+acquisition: LibraryAcquisitionDto | null, coverage_episode_count?: number | null, coverage_file_count?: number | null, };

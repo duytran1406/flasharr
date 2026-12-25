@@ -41,6 +41,7 @@ fn acquisition() -> Acquisition {
             name: "movie.mkv".to_owned(),
             size_bytes: Some(1_000),
             placed_path: None,
+            tracking: None,
         }],
         batch_id: None,
         batch_name: None,
@@ -152,4 +153,39 @@ fn locators_of_every_kind_have_a_safe_display() {
     };
     assert_eq!(source_of(&debrid).kind, SourceKindDto::DebridItem);
     assert!(!source_of(&debrid).display.contains("12345"));
+}
+
+#[test]
+fn file_tracking_is_optional_and_preserves_independent_progress() {
+    let legacy: FileDto = serde_json::from_value(serde_json::json!({
+        "name": "01.mkv", "size_bytes": 100, "placed_path": null,
+    }))
+    .unwrap();
+    assert!(legacy.tracking.is_none());
+    let mut acq = acquisition();
+    assert_eq!(
+        serde_json::to_value(&acq.files[0]).unwrap(),
+        serde_json::to_value(FileDto::from(&acq.files[0])).unwrap()
+    );
+    assert!(serde_json::to_value(&legacy)
+        .unwrap()
+        .get("tracking")
+        .is_none());
+    acq.files[0].tracking = Some(AcquisitionFileTracking {
+        index: Some(7),
+        done_bytes: 37,
+        selected: true,
+        ready: false,
+        state: AcquisitionFileState::Downloading,
+        error: Some("GET https://cdn.example/file?token=SECRET123 failed".to_owned()),
+        ticket: None,
+        import_started_at: None,
+    });
+    let dto = AcquisitionDto::from(&acq);
+    let file = dto.files[0].tracking.as_ref().unwrap();
+    assert_eq!(file.index, Some(7));
+    assert_eq!(file.done_bytes, 37);
+    assert_eq!(file.state, FileStateDto::Downloading);
+    assert!(!file.ready);
+    assert!(!serde_json::to_string(&dto).unwrap().contains("SECRET123"));
 }

@@ -403,6 +403,80 @@ pub struct WatchProviderEntry {
 }
 
 /// Reads the year out of an ISO date such as `2010-07-16`.
+/// One cast member entry from TMDB movie/episode credits.
+#[derive(Debug, Clone, Deserialize)]
+pub struct TmdbCastMember {
+    pub id: u32,
+    pub name: String,
+    #[serde(default)]
+    pub character: Option<String>,
+    #[serde(default)]
+    pub order: Option<u32>,
+    #[serde(default)]
+    pub known_for_department: Option<String>,
+    #[serde(default)]
+    pub profile_path: Option<String>,
+    #[serde(default)]
+    pub gender: Option<u8>,
+}
+
+/// Response of `GET /movie/{id}/credits`.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct TmdbMovieCreditsResponse {
+    #[serde(default)]
+    pub id: Option<u32>,
+    #[serde(default)]
+    pub cast: Vec<TmdbCastMember>,
+}
+
+/// Response of `GET /tv/{id}/season/{season}/episode/{episode}/credits`.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct TmdbEpisodeCreditsResponse {
+    #[serde(default)]
+    pub id: Option<u32>,
+    #[serde(default)]
+    pub cast: Vec<TmdbCastMember>,
+    #[serde(default)]
+    pub guest_stars: Vec<TmdbCastMember>,
+}
+
+/// One role entry from TMDB TV season `aggregate_credits`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct TmdbAggregateRole {
+    #[serde(default)]
+    pub character: Option<String>,
+    #[serde(default)]
+    pub episode_count: Option<u32>,
+}
+
+/// One cast member from TMDB TV season `aggregate_credits`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct TmdbAggregateCastMember {
+    pub id: u32,
+    pub name: String,
+    #[serde(default)]
+    pub roles: Vec<TmdbAggregateRole>,
+    #[serde(default)]
+    pub total_episode_count: Option<u32>,
+    #[serde(default)]
+    pub order: Option<u32>,
+    #[serde(default)]
+    pub known_for_department: Option<String>,
+    #[serde(default)]
+    pub profile_path: Option<String>,
+    #[serde(default)]
+    pub gender: Option<u8>,
+}
+
+/// Response of `GET /tv/{id}/season/{season}/aggregate_credits`.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct TmdbSeasonAggregateCreditsResponse {
+    #[serde(default)]
+    pub id: Option<u32>,
+    #[serde(default)]
+    pub cast: Vec<TmdbAggregateCastMember>,
+}
+
 pub fn year_of(date: Option<&str>) -> Option<u16> {
     let date = date?.trim();
     if date.len() < 4 {

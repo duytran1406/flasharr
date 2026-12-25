@@ -69,7 +69,7 @@ pub enum ServerMessage {
 /// a topic this server publishes.
 pub fn parse_topic(name: &str) -> Option<String> {
     match name {
-        "acquisition" | "settings" | "provider" | "system" => Some(name.to_owned()),
+        "acquisition" | "settings" | "provider" | "system" | "dubbing" => Some(name.to_owned()),
         _ if name.starts_with("search:") && name.len() > "search:".len() => Some(name.to_owned()),
         _ => None,
     }
@@ -123,7 +123,7 @@ mod tests {
 
     #[test]
     fn only_known_topics_are_accepted() {
-        for good in ["acquisition", "settings", "provider", "system", "search:s1"] {
+        for good in ["acquisition", "settings", "provider", "system", "dubbing", "search:s1"] {
             assert_eq!(parse_topic(good).as_deref(), Some(good));
         }
         for bad in [

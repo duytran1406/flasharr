@@ -16,7 +16,34 @@ import { get, post } from '$lib/api/client';
 import type { ApiError } from '$lib/api/errors';
 import type { FolderSourceListDto } from '$lib/api/generated/FolderSourceListDto';
 import type { SyncStatusDto } from '$lib/api/generated/SyncStatusDto';
-import type { FolderCacheStatus } from '$lib/components/settings/FolderCacheSyncModal.svelte';
+
+export interface FolderCacheSyncProgress {
+  phase: string;
+  total_sources: number;
+  completed_sources: number;
+  folders_scanned: number;
+  items_found: number;
+  current_source: string | null;
+  current_folder: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+  outcome: string | null;
+  errors: string[];
+}
+
+export interface FolderCacheStatus {
+  last_sync: string | null;
+  total_items: number;
+  folder_count: number;
+  file_count: number;
+  is_syncing: boolean;
+  last_diff_added: number;
+  last_diff_removed: number;
+  last_diff_changed: number;
+  last_sync_report: string | null;
+  last_error: string | null;
+  progress: FolderCacheSyncProgress;
+}
 
 export async function getFolderCacheStatus(): Promise<FolderCacheStatus | null> {
   try {

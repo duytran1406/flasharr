@@ -1,3 +1,4 @@
+<!-- Lucian UX/UI Prompt #431 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#431 -->
 <script lang="ts">
   import {
     CalendarDays,
@@ -73,36 +74,54 @@
 
 <div class="cal-toolbar">
   <div class="cal-toolbar-left">
-    <div class="view-toggle" role="group" aria-label="Calendar view mode">
+    <div class="view-toggle" role="tablist" aria-label="Calendar view mode">
       <button
         type="button"
+        role="tab"
+        id="cal-week"
+        aria-controls="cal-panel"
+        tabindex={viewMode === 'week' ? 0 : -1}
+        aria-selected={viewMode === 'week'}
         class:active={viewMode === 'week'}
-        aria-pressed={viewMode === 'week'}
         onclick={() => onSwitchView('week')}
       >
-        <CalendarRange size={18} aria-hidden="true" />
+        <CalendarRange size={15} aria-hidden="true" />
         <span>Week</span>
       </button>
       <button
         type="button"
+        role="tab"
+        id="cal-month"
+        aria-controls="cal-panel"
+        tabindex={viewMode === 'month' ? 0 : -1}
+        aria-selected={viewMode === 'month'}
         class:active={viewMode === 'month'}
-        aria-pressed={viewMode === 'month'}
         onclick={() => onSwitchView('month')}
       >
-        <CalendarDays size={18} aria-hidden="true" />
+        <CalendarDays size={15} aria-hidden="true" />
         <span>Month</span>
       </button>
     </div>
 
-    <div class="range-controls" role="group" aria-label="Calendar range">
-      <button type="button" onclick={onPrevious} aria-label="Previous range">
-        <ChevronLeft size={18} aria-hidden="true" />
-        <span>Previous</span>
+    <div class="range-controls u431" role="group" aria-label="Calendar range">
+      <button
+        type="button"
+        class="u431-nav"
+        onclick={onPrevious}
+        aria-label="Previous range"
+      >
+        <ChevronLeft size={15} aria-hidden="true" />
+        <span class="nav-label">Previous</span>
       </button>
-      <button type="button" class="today-button" onclick={onToday}>Today</button>
-      <button type="button" onclick={onNext} aria-label="Next range">
-        <span>Next</span>
-        <ChevronRight size={18} aria-hidden="true" />
+      <button type="button" class="today-button u431-nav" onclick={onToday}>Today</button>
+      <button
+        type="button"
+        class="u431-nav"
+        onclick={onNext}
+        aria-label="Next range"
+      >
+        <span class="nav-label">Next</span>
+        <ChevronRight size={15} aria-hidden="true" />
       </button>
     </div>
 
@@ -111,14 +130,28 @@
 
   <div class="cal-toolbar-right">
     {#if loading}
-      <span role="status">Loading calendar…</span>
+      <span class="cal-status" role="status">Loading calendar…</span>
     {:else}
-      <span>Episodes <strong>{totalEpisodes}</strong></span>
-      <span>Acquired <strong class="acquired">{acquiredCount}</strong></span>
-      <span>Pending <strong class="pending">{totalEpisodes - acquiredCount}</strong></span>
+      <div class="cal-stat">
+        <span class="csl">EPISODES</span><span class="csv">{totalEpisodes}</span>
+      </div>
+      <div class="cal-stat">
+        <span class="csl">ACQUIRED</span><span class="csv acquired">{acquiredCount}</span>
+      </div>
+      <div class="cal-stat">
+        <span class="csl">PENDING</span><span class="csv pending"
+          >{totalEpisodes - acquiredCount}</span
+        >
+      </div>
     {/if}
-    <button type="button" class="ics-btn" aria-haspopup="dialog" onclick={toggleIcsFeed}>
-      <Rss size={16} aria-hidden="true" /> Subscribe .ics
+    <button
+      type="button"
+      class="ics-btn"
+      aria-haspopup="dialog"
+      onclick={toggleIcsFeed}
+    >
+      <Rss size={14} aria-hidden="true" />
+      <span>Subscribe .ics</span>
     </button>
   </div>
 </div>
@@ -131,7 +164,12 @@
 >
   {#snippet header()}
     <h2>Subscribe to calendar</h2>
-    <button type="button" aria-label="Close" onclick={() => (icsOpen = false)}>
+    <button
+      class="cui-icon-button"
+      type="button"
+      aria-label="Close"
+      onclick={() => (icsOpen = false)}
+    >
       <X size={18} aria-hidden="true" />
     </button>
   {/snippet}
@@ -143,86 +181,172 @@
     <span role="status">Preparing feed URL…</span>
   {:else}
     <div class="ics-url-row">
-      <input type="text" readonly value={icsUrl} aria-label="Calendar .ics feed URL" />
-      <button type="button" class="ics-copy" onclick={copyIcsUrl}
-        ><Copy size={16} aria-hidden="true" /> Copy</button
+      <input
+        type="text"
+        class="cui-field"
+        readonly
+        value={icsUrl}
+        aria-label="Calendar .ics feed URL"
+      />
+      <button type="button" class="cui-button" data-variant="primary" onclick={copyIcsUrl}
+        ><Copy size={18} aria-hidden="true" /> Copy</button
       >
     </div>
   {/if}
 </Modal>
 
 <style>
-  .cal-toolbar,
+  .cal-toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0.55rem 1rem;
+    background: var(--cui-toolbar-bg);
+    border-bottom: 1px solid var(--cui-control-border);
+    flex-shrink: 0;
+    gap: 0.5rem 1rem;
+    flex-wrap: wrap;
+  }
+
   .cal-toolbar-left,
   .cal-toolbar-right,
-  .range-controls,
   .view-toggle,
+  .range-controls,
   .ics-url-row {
     display: flex;
     align-items: center;
-    gap: var(--cui-space-xs) var(--cui-space-md);
-    flex-wrap: wrap;
+    gap: 0.6rem;
     min-width: 0;
   }
-  .cal-toolbar {
-    justify-content: space-between;
-    padding: var(--cui-space-sm) var(--cui-space-md);
-    border-bottom: 1px solid var(--cui-glass-border);
-    font-size: var(--cui-text-xs);
-    font-variant-numeric: tabular-nums;
-    color: var(--cui-text-secondary);
+
+  .cal-toolbar-left,
+  .cal-toolbar-right {
+    flex-wrap: wrap;
   }
-  .range-controls,
-  .view-toggle {
-    gap: 0;
-    border-radius: var(--cui-radius-control);
-    background: var(--cui-surface-2);
+
+  .view-toggle,
+  .range-controls {
+    gap: 4px;
   }
-  button {
+
+  .view-toggle button,
+  .range-controls button,
+  .ics-btn {
+    --cal-edge: var(--cui-control-border);
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: var(--cui-space-xxs);
-    min-height: 36px;
-    padding: 0 var(--cui-space-xs);
-    border-radius: var(--cui-radius-sm);
-    border: 1px solid transparent;
-    background: transparent;
+    gap: 0.4rem;
+    min-height: 32px;
+    padding: 0 0.7rem;
+    background:
+      linear-gradient(135deg, var(--cal-edge) 0 5.5px, transparent 5.8px),
+      linear-gradient(315deg, var(--cal-edge) 0 5.5px, transparent 5.8px),
+      var(--cui-control-bg);
+    background-origin: border-box;
+    border: 1px solid var(--cal-edge);
+    border-radius: 0;
+    clip-path: var(--cui-chamfer-sm);
     color: var(--cui-text-secondary);
-    font: 600 var(--cui-text-xs) var(--cui-font-body);
-    cursor: pointer;
-  }
-  button.active,
-  .ics-copy {
-    background: var(--cui-surface-active);
-    color: var(--cui-primary);
-  }
-  .today-button,
-  strong {
-    color: var(--cui-text-primary);
-  }
-  .ics-btn {
-    border-color: var(--cui-glass-border);
-    color: var(--cui-primary);
-  }
-  strong {
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
     font-family: var(--cui-font-mono);
-    margin-inline-start: var(--cui-space-xxs);
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background-color var(--cui-duration-fast) var(--cui-ease-out),
+      border-color var(--cui-duration-fast) var(--cui-ease-out),
+      color var(--cui-duration-fast) var(--cui-ease-out),
+      transform 0.35s cubic-bezier(0.34, 1.7, 0.5, 1);
   }
-  .acquired {
-    color: var(--cui-secondary);
+
+  .view-toggle button.active,
+  .today-button {
+    --cal-edge: color-mix(in srgb, var(--cui-primary) 42%, transparent);
+    background:
+      linear-gradient(135deg, var(--cal-edge) 0 5.5px, transparent 5.8px),
+      linear-gradient(315deg, var(--cal-edge) 0 5.5px, transparent 5.8px),
+      color-mix(in srgb, var(--cui-primary) 13%, var(--cui-surface-2));
+    background-origin: border-box;
+    border-color: var(--cal-edge);
+    color: var(--cui-primary);
+    filter: drop-shadow(0 0 8px color-mix(in srgb, var(--cui-primary) 22%, transparent));
   }
-  .pending {
+
+  @media (hover: hover) {
+    .view-toggle button:hover:not(.active),
+    .range-controls button:hover:not(.today-button),
+    .ics-btn:hover {
+      --cal-edge: var(--cui-line-strong);
+      background:
+        linear-gradient(135deg, var(--cal-edge) 0 5.5px, transparent 5.8px),
+        linear-gradient(315deg, var(--cal-edge) 0 5.5px, transparent 5.8px),
+        var(--cui-control-hover);
+      background-origin: border-box;
+      border-color: var(--cal-edge);
+      color: var(--cui-text-primary);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .range-controls .u431-nav:active:not(:disabled) {
+      transform: scale(0.92);
+      transition: transform 0.1s var(--ux-ease);
+    }
+  }
+
+  .view-toggle button:focus-visible,
+  .range-controls button:focus-visible,
+  .ics-btn:focus-visible {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 2px;
+  }
+
+  .range-label {
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--cui-text-secondary);
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .cal-status {
+    font-size: var(--cui-text-xs);
+    font-family: var(--cui-font-mono);
+    color: var(--cui-text-secondary);
+  }
+
+  .cal-stat {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.65rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    font-family: var(--cui-font-mono);
+  }
+
+  .csl {
+    color: var(--cui-text-tertiary);
+  }
+  .csv {
+    color: var(--cui-primary);
+    font-variant-numeric: tabular-nums;
+  }
+  .csv.acquired {
+    color: var(--cui-success);
+  }
+  .csv.pending {
     color: var(--cui-warning);
   }
-  .range-label {
-    color: var(--cui-text-primary);
-    font-size: var(--cui-text-sm);
-    font-weight: 600;
-  }
+
   h2 {
     margin: 0;
-    font: 600 var(--cui-text-lg) var(--cui-font-heading);
+    font: 700 var(--cui-text-xl) var(--cui-font-heading);
+    letter-spacing: -0.01em;
   }
   p {
     margin: 0 0 var(--cui-space-md);
@@ -230,62 +354,56 @@
     color: var(--cui-text-secondary);
     line-height: 1.5;
   }
-  .ics-url-row {
-    gap: var(--cui-space-xs);
-  }
   input {
     min-width: 0;
     flex: 1;
-    padding: var(--cui-space-xs);
-    font: var(--cui-text-base) var(--cui-font-mono);
-    color: var(--cui-text-primary);
-    background: var(--cui-surface-0);
-    border: 1px solid var(--cui-glass-border-active);
-    border-radius: var(--cui-radius-sm);
+    font: var(--cui-text-sm) var(--cui-font-mono);
   }
-  button:focus-visible,
-  input:focus-visible {
-    outline: 2px solid var(--cui-primary);
-    outline-offset: 2px;
-  }
-  @media (hover: hover) {
-    button:hover {
-      background: var(--cui-surface-hover);
-      color: var(--cui-text-primary);
-    }
-  }
-  @media (pointer: coarse), (max-width: 768px) {
-    button {
-      min-height: var(--cui-touch-min);
-      min-width: var(--cui-touch-min);
-    }
-  }
+
   @container calendar (width < 768px) {
     .cal-toolbar {
-      padding: var(--cui-space-sm);
+      align-items: stretch;
+      padding: 0.75rem;
     }
-    .cal-toolbar-left,
-    .cal-toolbar-right {
+    .cal-toolbar-left {
       width: 100%;
-      justify-content: space-between;
-      gap: var(--cui-space-xs);
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+    .range-controls .nav-label {
+      display: none;
+    }
+    .range-controls button {
+      padding: 0 0.55rem;
     }
     .range-label {
       flex-basis: 100%;
     }
-    .range-controls button:not(.today-button) span {
-      display: none;
-    }
-    .range-controls button {
-      padding: 0 var(--cui-space-xxs);
+    .cal-toolbar-right {
+      width: 100%;
+      justify-content: space-between;
     }
   }
-  @container calendar (width < 350px) {
-    .cal-toolbar-left {
-      justify-content: center;
+  @container calendar (width < 450px) {
+    .view-toggle :global(svg) {
+      display: none;
     }
-    .range-label {
-      text-align: center;
+    .cal-stat {
+      font-size: 0.62rem;
+    }
+  }
+  @media (pointer: coarse) {
+    .view-toggle button,
+    .range-controls button,
+    .ics-btn {
+      min-height: var(--cui-touch-min);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .view-toggle button,
+    .range-controls button,
+    .ics-btn {
+      transition: none;
     }
   }
 </style>

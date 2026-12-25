@@ -92,6 +92,7 @@ impl SearchSource for FshareSearch {
                     seeders: None,
                     origin_label: Some("Fshare".to_owned()),
                     cache_hint: None,
+                    files: Vec::new(),
                 });
                 if candidates.len() >= MAX_CANDIDATES {
                     break;

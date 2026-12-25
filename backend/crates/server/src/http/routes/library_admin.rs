@@ -308,15 +308,83 @@ pub async fn disk_space(State(state): State<AppState>) -> Result<Json<DiskSpaceL
             items.push(disk_space_dto(d));
         }
     }
-    Ok(Json(DiskSpaceListDto { items }))
+    let (unique_total, unique_free) = deduplicate_disk_space(&items);
+    Ok(Json(DiskSpaceListDto {
+        items,
+        unique_total_space: Some(unique_total),
+        unique_free_space: Some(unique_free),
+    }))
 }
 
 fn disk_space_dto(d: DiskSpace) -> DiskSpaceDto {
+    let volume_id = resolve_volume_id(&d.path);
     DiskSpaceDto {
         path: d.path,
         free_space: d.free_space,
         total_space: d.total_space,
+        volume_id,
     }
+}
+
+fn resolve_volume_id(raw_path: &str) -> Option<String> {
+    let trimmed = raw_path.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let mut cursor = Some(std::path::Path::new(trimmed));
+    while let Some(candidate) = cursor {
+        if let Ok(meta) = std::fs::metadata(candidate) {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                return Some(format!("dev:{}", meta.dev()));
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = meta;
+                return None;
+            }
+        }
+        cursor = candidate.parent().filter(|p| !p.as_os_str().is_empty());
+    }
+    None
+}
+
+fn deduplicate_disk_space(items: &[DiskSpaceDto]) -> (i64, i64) {
+    let mut seen_volumes = std::collections::HashSet::<String>::new();
+    let mut seen_paths = std::collections::HashSet::<String>::new();
+    let mut seen_stats = Vec::<(i64, i64)>::new();
+    let mut total = 0i64;
+    let mut free = 0i64;
+
+    for item in items {
+        let item_total = item.total_space.max(0);
+        let item_free = item.free_space.max(0);
+        let normalized_path = item.path.trim_end_matches('/');
+        let path_key = if normalized_path.is_empty() {
+            "/"
+        } else {
+            normalized_path
+        };
+
+        let is_duplicate = if let Some(ref vol) = item.volume_id {
+            !seen_volumes.insert(vol.clone())
+        } else if !seen_paths.insert(path_key.to_owned()) {
+            true
+        } else {
+            item_total > 0 && seen_stats.contains(&(item_total, item_free))
+        };
+
+        if !is_duplicate {
+            if item.volume_id.is_none() && item_total > 0 {
+                seen_stats.push((item_total, item_free));
+            }
+            total = total.saturating_add(item_total);
+            free = free.saturating_add(item_free);
+        }
+    }
+
+    (total, free)
 }
 
 /// `GET /api/arr/health`
@@ -421,4 +489,79 @@ pub async fn sync(State(state): State<AppState>) -> Result<Json<SyncResultDto>, 
         refreshed += library.list(list_kind, None).await?.len();
     }
     Ok(Json(SyncResultDto { refreshed }))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod disk_space_tests {
+    use super::*;
+
+    #[test]
+    fn shared_volume_id_counts_once() {
+        let items = vec![
+            DiskSpaceDto {
+                path: "/data/media/movies".to_owned(),
+                free_space: 1_840_784_474_112,
+                total_space: 6_570_251_649_024,
+                volume_id: Some("dev:47".to_owned()),
+            },
+            DiskSpaceDto {
+                path: "/data/media/tv".to_owned(),
+                free_space: 1_840_784_474_112,
+                total_space: 6_570_251_649_024,
+                volume_id: Some("dev:47".to_owned()),
+            },
+        ];
+        let (total, free) = deduplicate_disk_space(&items);
+        assert_eq!(total, 6_570_251_649_024);
+        assert_eq!(free, 1_840_784_474_112);
+    }
+
+    #[test]
+    fn distinct_volume_ids_sum_even_when_equal_size() {
+        let items = vec![
+            DiskSpaceDto {
+                path: "/mnt/pool-a/movies".to_owned(),
+                free_space: 1_000,
+                total_space: 6_000,
+                volume_id: Some("dev:47".to_owned()),
+            },
+            DiskSpaceDto {
+                path: "/mnt/pool-b/tv".to_owned(),
+                free_space: 1_000,
+                total_space: 6_000,
+                volume_id: Some("dev:48".to_owned()),
+            },
+        ];
+        let (total, free) = deduplicate_disk_space(&items);
+        assert_eq!(total, 12_000);
+        assert_eq!(free, 2_000);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sibling_dirs_share_real_volume_id() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let movies = tmp.path().join("movies");
+        let tv = tmp.path().join("tv");
+        std::fs::create_dir_all(&movies).unwrap();
+        std::fs::create_dir_all(&tv).unwrap();
+
+        let items = vec![
+            disk_space_dto(DiskSpace {
+                path: movies.to_string_lossy().into_owned(),
+                free_space: 500,
+                total_space: 1_000,
+            }),
+            disk_space_dto(DiskSpace {
+                path: tv.to_string_lossy().into_owned(),
+                free_space: 500,
+                total_space: 1_000,
+            }),
+        ];
+        assert!(items[0].volume_id.as_deref().is_some_and(|v| v.starts_with("dev:")));
+        assert_eq!(items[0].volume_id, items[1].volume_id);
+        let (total, free) = deduplicate_disk_space(&items);
+        assert_eq!((total, free), (1_000, 500));
+    }
 }

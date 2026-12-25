@@ -564,7 +564,8 @@
 
                 {#if validFileId !== null}
                   <Button
-                    variant={isDownloaded ? 'success' : 'ghost'}
+                    variant={isDownloaded ? 'primary' : 'ghost'}
+                    accent={isDownloaded ? 'var(--cui-success)' : undefined}
                     size="sm"
                     loading={isDownloading}
                     disabled={subtitlesStore.downloadingKey !== null && !isDownloading}

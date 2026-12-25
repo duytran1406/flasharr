@@ -12,29 +12,28 @@
     SquareCheck,
   } from 'lucide-svelte';
   import { onMount } from 'svelte';
+  import { page } from '$app/state';
   import { SvelteSet } from 'svelte/reactivity';
   import { resolve } from '$app/paths';
   import { Button, ErrorState } from '@media-set/core-ui';
-  import MediaCard from '$lib/components/MediaCard.svelte';
-  import AddDialog from '$lib/components/library/AddDialog.svelte';
+  import MediaCard from '$lib/components/media/LibraryMediaCard.svelte';
+  import LibraryAddModal from '$lib/components/library/LibraryAddModal.svelte';
   import BulkActionBar from '$lib/components/library/BulkActionBar.svelte';
   import DeleteDialog from '$lib/components/library/DeleteDialog.svelte';
-  import EditDialog from '$lib/components/library/EditDialog.svelte';
+  import LibraryEditModal from '$lib/components/library/LibraryEditModal.svelte';
   import ImportDialog, {
     type LibraryDiskModalMode,
-  } from '$lib/components/library/ImportDialog.svelte';
+  } from '$lib/components/library/LibraryImportModal.svelte';
   import LibraryCollectionsGrid, {
     type LibraryCollection,
   } from '$lib/components/library/LibraryCollectionsGrid.svelte';
   import LibraryControlShell from '$lib/components/library/LibraryControlShell.svelte';
   import LibraryListRow from '$lib/components/library/LibraryListRow.svelte';
   import LibraryStatsStrip from '$lib/components/library/LibraryStatsStrip.svelte';
-  import QuickAddModal, {
-    type QuickAddSelection,
-  } from '$lib/components/library/QuickAddModal.svelte';
   import {
     fetchLibraryItems,
     pruneSelection,
+    realExternalId,
     rowFromItem,
     selectRange,
     toCardMovie,
@@ -42,15 +41,20 @@
     toggleId,
     type LibraryKind,
     type LibraryRow,
-  } from '$lib/components/library/libraryCrud';
-  import type { DiscoverMediaType, UnifiedGenre } from '$lib/components/DiscoverFilterBar.svelte';
+  } from '$lib/services/libraryCrud';
+  import type {
+    DiscoverMediaType,
+    UnifiedGenre,
+  } from '$lib/components/discover/DiscoverFilterBar.svelte';
   import { get } from '$lib/api/client';
   import type { DiscoveryDetailDto } from '$lib/api/generated/DiscoveryDetailDto';
+  import type { DiskSpaceListDto } from '$lib/api/generated/DiskSpaceListDto';
+  import { summarizeDiskSpace } from '$lib/utils/diskSpace';
   import type { LibraryItemDto } from '$lib/api/generated/LibraryItemDto';
+  import { onLibraryRefresh } from '$lib/stores/arr';
   import type { RadarrMovie, SonarrSeries } from '$lib/stores/arr';
   import { pageHeader } from '$lib/stores/pageHeader.svelte';
   import { radarrConfigured, sonarrConfigured } from '$lib/stores/system';
-  import { realExternalId } from '$lib/components/media/libraryCrud';
 
   type LibraryTab = 'tv' | 'movies' | 'collections';
 
@@ -91,13 +95,14 @@
   let loading = $state(true);
   let seriesError = $state<string | null>(null);
   let moviesError = $state<string | null>(null);
+  let diskTotalBytes = $state<number | null>(null);
+  let diskFreeBytes = $state<number | null>(null);
 
   // Bulk selection & library-scope modals
   let selectMode = $state(false);
   let selectedIds = $state<Set<number>>(new Set());
   let selectionAnchor = $state<number | null>(null);
   let quickAddOpen = $state(false);
-  let addTarget = $state<QuickAddSelection | null>(null);
   let diskModalOpen = $state(false);
   let diskModalMode = $state<LibraryDiskModalMode>('scan');
   let editingRow = $state<LibraryRow | null>(null);
@@ -147,17 +152,29 @@
   const filterMediaType = $derived<'movie' | 'tv'>(activeTab === 'tv' ? 'tv' : 'movie');
   const activeKind = $derived<LibraryKind>(activeTab === 'tv' ? 'series' : 'movies');
 
-  onMount(async () => {
-    if (hasRadarr && !hasSonarr) activeTab = 'movies';
+  onMount(() => {
+    const tabParam = page.url.searchParams.get('tab');
+    if (tabParam === 'movies') activeTab = 'movies';
+    else if (tabParam === 'tv' || tabParam === 'series') activeTab = 'tv';
+    else if (tabParam === 'collections') activeTab = 'collections';
+    else if (hasRadarr && !hasSonarr) activeTab = 'movies';
 
     pageHeader.set({
       kind: 'title',
       icon: 'video_library',
-      title: 'Media Library',
+      title: 'Media library',
       accent: 'var(--cui-primary)',
     });
 
-    await loadLibrary(false);
+    void loadLibrary(false);
+    return onLibraryRefresh(refreshLibrary);
+  });
+
+  $effect(() => {
+    const tabParam = page.url.searchParams.get('tab');
+    if (tabParam === 'movies') activeTab = 'movies';
+    else if (tabParam === 'tv' || tabParam === 'series') activeTab = 'tv';
+    else if (tabParam === 'collections') activeTab = 'collections';
   });
 
   async function loadLibrary(silent = false) {
@@ -165,10 +182,19 @@
     seriesError = null;
     moviesError = null;
 
-    const [seriesResult, moviesResult] = await Promise.allSettled([
+    const [seriesResult, moviesResult, diskResult] = await Promise.allSettled([
       hasSonarr ? fetchLibraryItems('series') : Promise.resolve(rawSeries),
       hasRadarr ? fetchLibraryItems('movies') : Promise.resolve(rawMovies),
+      get<DiskSpaceListDto>('/api/arr/disk-space'),
     ]);
+
+    if (diskResult.status === 'fulfilled') {
+      const summary = summarizeDiskSpace(diskResult.value);
+      if (summary.rootCount > 0) {
+        diskTotalBytes = summary.totalBytes;
+        diskFreeBytes = summary.freeBytes;
+      }
+    }
 
     if (seriesResult.status === 'fulfilled') {
       rawSeries = seriesResult.value;
@@ -325,11 +351,21 @@
   });
 
   function episodeCount(s: SonarrSeries): number {
-    return s.statistics?.episodeCount || 0;
+    return (
+      s.cardState?.coverageEpisodeCount ??
+      s.cardState?.episodeCount ??
+      s.statistics?.episodeCount ??
+      0
+    );
   }
 
   function episodeFileCount(s: SonarrSeries): number {
-    return s.statistics?.episodeFileCount || 0;
+    return (
+      s.cardState?.coverageFileCount ??
+      s.cardState?.episodeFileCount ??
+      s.statistics?.episodeFileCount ??
+      0
+    );
   }
 
   function seriesSize(s: SonarrSeries): number {
@@ -588,15 +624,7 @@
     filterProfile = 'all';
   }
 
-  function handleQuickAddPicked(selection: QuickAddSelection) {
-    quickAddOpen = false;
-    addTarget = selection;
-  }
-
   function handleTitleAdded() {
-    if (addTarget) {
-      activeTab = addTarget.kind === 'movies' ? 'movies' : 'tv';
-    }
     refreshLibrary();
   }
 </script>
@@ -609,7 +637,6 @@
   <LibraryControlShell
     {activeTab}
     {filterMediaType}
-    {collections}
     profileOptions={activeProfileOptions}
     {selectMode}
     selectedCount={selectedIdList.length}
@@ -641,19 +668,21 @@
     bind:filterStatus
   />
 
-  {#if !loading && activeTab !== 'collections'}
+  {#if !loading}
     <LibraryStatsStrip
       {activeTab}
       {seriesStats}
       {movieStats}
       collectionsCount={collections.length}
       collectionMovieCount={collections.reduce((sum, c) => sum + c.movies.length, 0)}
+      {diskTotalBytes}
+      {diskFreeBytes}
     />
   {/if}
 
   {#if loading}
     <div class="content-wrapper" aria-busy="true">
-      <div class="loading-state">Loading library…</div>
+      <div class="loading-state" role="status">Loading library…</div>
       <div
         class={viewMode === 'list' && activeTab !== 'collections'
           ? 'library-list-stack'
@@ -671,14 +700,14 @@
       <h2>Add movies and TV series</h2>
       <p>Add a title, import files from disk, or set up your library folders.</p>
       <div class="empty-actions">
-        <Button variant="primary" size="sm" onclick={() => (quickAddOpen = true)}>
-          <Plus size={16} aria-hidden="true" /> Add Title
+        <Button variant="secondary" onclick={() => (quickAddOpen = true)}>
+          <Plus size={18} aria-hidden="true" /> Add title
         </Button>
-        <Button variant="ghost" size="sm" onclick={() => openDiskModal('manual')}>
-          <FolderUp size={16} aria-hidden="true" /> Manual Import
+        <Button variant="ghost" onclick={() => openDiskModal('manual')}>
+          <FolderUp size={18} aria-hidden="true" /> Manual import
         </Button>
-        <Button href={resolve('/arr/settings')} variant="ghost" size="sm">
-          <FolderOpen size={16} aria-hidden="true" /> Configure Library Folders
+        <Button href={resolve('/arr/settings')} variant="ghost">
+          <FolderOpen size={18} aria-hidden="true" /> Configure library folders
         </Button>
       </div>
     </div>
@@ -709,18 +738,18 @@
           </p>
           <div class="empty-actions">
             {#if searchQuery || filterStatus !== 'all' || filterProfile !== 'all' || hasFilter}
-              <Button variant="ghost" size="sm" onclick={handleClearAll}>
-                <FunnelX size={16} aria-hidden="true" /> Reset Filters
+              <Button variant="ghost" onclick={handleClearAll}>
+                <FunnelX size={18} aria-hidden="true" /> Reset filters
               </Button>
             {:else}
-              <Button variant="primary" size="sm" onclick={() => (quickAddOpen = true)}>
-                <Plus size={16} aria-hidden="true" /> Add {activeTab === 'tv' ? 'Series' : 'Movie'}
+              <Button variant="secondary" onclick={() => (quickAddOpen = true)}>
+                <Plus size={18} aria-hidden="true" /> Add {activeTab === 'tv' ? 'series' : 'movie'}
               </Button>
-              <Button variant="ghost" size="sm" onclick={() => openDiskModal('scan')}>
-                <RefreshCw size={16} aria-hidden="true" /> Refresh &amp; Scan Disk
+              <Button variant="ghost" onclick={() => openDiskModal('scan')}>
+                <RefreshCw size={18} aria-hidden="true" /> Refresh &amp; scan disk
               </Button>
-              <Button href={resolve('/discover')} variant="ghost" size="sm">
-                <Compass size={16} aria-hidden="true" /> Discover Titles
+              <Button href={resolve('/discover')} variant="ghost">
+                <Compass size={18} aria-hidden="true" /> Discover titles
               </Button>
             {/if}
           </div>
@@ -735,8 +764,13 @@
               {row}
               posterPath={raw?.poster ?? null}
               sizeOnDisk={raw?.size_on_disk ?? 0}
-              episodeFileCount={raw?.episode_file_count ?? 0}
-              totalEpisodeCount={raw?.total_episode_count ?? 0}
+              cardState={item.cardState}
+              episodeFileCount={item.cardState?.coverageFileCount ??
+                item.cardState?.episodeFileCount ??
+                0}
+              totalEpisodeCount={item.cardState?.coverageEpisodeCount ??
+                item.cardState?.episodeCount ??
+                0}
               selected={selectedIds.has(item.id)}
               {selectMode}
               onSelect={handleItemSelect}
@@ -756,12 +790,7 @@
               class:select-mode={selectMode}
             >
               <div class="library-card-media" inert={selectMode}>
-                <MediaCard
-                  {item}
-                  type={activeTab === 'tv' ? 'series' : 'movie'}
-                  viewMode="grid"
-                  disableTopStatusBar={activeTab === 'tv'}
-                />
+                <MediaCard {item} type={activeTab === 'tv' ? 'series' : 'movie'} viewMode="grid" />
               </div>
 
               {#if selectMode}
@@ -814,23 +843,13 @@
   {/if}
 </div>
 
-<QuickAddModal
+<LibraryAddModal
   open={quickAddOpen}
-  defaultKind={activeTab === 'tv' ? 'series' : 'movies'}
+  mode="search"
+  kind={activeTab === 'tv' ? 'series' : 'movies'}
   {existingMovieTmdbIds}
   {existingSeriesTmdbIds}
   onClose={() => (quickAddOpen = false)}
-  onSelect={handleQuickAddPicked}
-/>
-
-<AddDialog
-  open={addTarget !== null}
-  kind={addTarget?.kind ?? activeKind}
-  tmdbId={addTarget?.tmdbId ?? null}
-  title={addTarget?.title ?? ''}
-  year={addTarget?.year ?? null}
-  posterPath={addTarget?.posterPath ?? null}
-  onClose={() => (addTarget = null)}
   onAdded={handleTitleAdded}
 />
 
@@ -843,7 +862,7 @@
   onImported={refreshLibrary}
 />
 
-<EditDialog
+<LibraryEditModal
   open={editingRow !== null}
   row={editingRow}
   onClose={() => (editingRow = null)}
@@ -868,39 +887,41 @@
     width: 100%;
     max-width: 100%;
   }
-  .library-page * {
-    min-width: 0;
-  }
   .scroll-sentinel {
     display: flex;
     justify-content: center;
     padding: var(--cui-space-lg);
   }
   .content-wrapper {
-    container: library-grid / inline-size;
-    width: 100%;
-    padding: var(--cui-space-sm) var(--cui-space-md) var(--cui-space-lg);
+    padding: 0 var(--cui-screen-margin) var(--cui-space-lg);
+  }
+  .media-grid,
+  .content-wrapper :global(.col-lib-grid) {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 176px), 1fr));
+    gap: var(--cui-space-md);
+  }
+  @media (max-width: 640px) {
+    .media-grid,
+    .content-wrapper :global(.col-lib-grid) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--cui-space-sm);
+    }
   }
   .content-wrapper.has-bulk-dock {
     padding-bottom: 5.5rem;
   }
-  .media-grid {
-    display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: var(--cui-space-md);
-  }
   .library-list-stack {
-    display: flex;
-    flex-direction: column;
-    gap: 0;
+    container: library-grid / inline-size;
+    border-top: 1px solid var(--cui-line);
   }
   .library-card-cell {
     position: relative;
-    width: 100%;
-    max-width: 100%;
     min-width: 0;
   }
-  .library-card-cell.is-selected {
+  .library-card-cell.is-selected,
+  .card-select-btn:focus-visible {
+    border-radius: var(--cui-radius-card);
     outline: 2px solid var(--cui-primary);
     outline-offset: 2px;
   }
@@ -914,53 +935,51 @@
   }
   .card-checkbox {
     position: absolute;
-    top: 8px;
-    left: 8px;
+    top: var(--cui-space-xs);
+    inset-inline-start: var(--cui-space-xs);
     z-index: 9;
     display: inline-grid;
     place-items: center;
     width: 32px;
     height: 32px;
     padding: 0;
-    border-radius: var(--cui-radius-control, 6px);
-    background: color-mix(in srgb, var(--cui-surface-0) 84%, var(--cui-surface-2));
-    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control);
+    background: var(--cui-surface-1);
+    border: 1px solid var(--cui-line);
     color: var(--cui-text-secondary);
     cursor: pointer;
     transition:
-      color var(--cui-duration-fast) var(--cui-ease-standard),
-      border-color var(--cui-duration-fast) var(--cui-ease-standard);
+      color var(--cui-duration-fast) var(--cui-ease-out),
+      border-color var(--cui-duration-fast) var(--cui-ease-out);
   }
   .card-select-btn:focus-visible .card-checkbox,
   .card-select-btn.checked .card-checkbox {
     color: var(--cui-primary);
-    border-color: color-mix(in srgb, var(--cui-primary) 55%, var(--cui-glass-border));
+    border-color: var(--cui-primary);
     background: var(--cui-surface-2);
-  }
-  .card-select-btn:focus-visible {
-    outline: 2px solid var(--cui-primary);
-    outline-offset: 2px;
   }
   @media (hover: hover) {
     .card-select-btn:hover .card-checkbox {
       color: var(--cui-primary);
     }
   }
+  .loading-state {
+    padding-block: var(--cui-space-md);
+  }
   .loading-state,
   .scroll-sentinel {
-    padding-block: var(--cui-space-sm);
     color: var(--cui-text-secondary);
     font-size: var(--cui-text-sm);
     font-variant-numeric: tabular-nums;
   }
   .placeholder {
     background: var(--cui-surface-2);
-    border-radius: var(--cui-radius-sm);
+    border-radius: var(--cui-radius-card);
     aspect-ratio: 2 / 3;
   }
   .library-list-stack .placeholder {
     aspect-ratio: auto;
-    height: 72px;
+    height: var(--cui-row-height);
     margin-bottom: var(--cui-space-xs);
   }
   .empty-panel {
@@ -974,7 +993,7 @@
   .empty-panel h2 {
     margin: 0;
     font-family: var(--cui-font-heading);
-    font-size: var(--cui-text-lg);
+    font-size: var(--cui-text-xl);
     color: var(--cui-text-primary);
   }
   .empty-panel p {
@@ -991,39 +1010,9 @@
     gap: var(--cui-space-xs);
     margin-top: var(--cui-space-xs);
   }
-  @container library-grid (inline-size < 920px) {
-    .media-grid {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-    }
-  }
-  @container library-grid (inline-size < 680px) {
-    .media-grid {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-  }
-  @container library-grid (inline-size < 460px) {
-    .media-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: var(--cui-space-sm);
-    }
-  }
   @media (max-width: 768px) {
-    .content-wrapper {
-      padding: var(--cui-space-sm);
-    }
     .content-wrapper.has-bulk-dock {
       padding-bottom: 7.5rem;
-    }
-  }
-  @media (max-width: 560px) {
-    .media-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: var(--cui-space-sm);
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .card-checkbox {
-      transition: none;
     }
   }
 </style>

@@ -1,10 +1,10 @@
 <script lang="ts">
   import {
     ArrowLeftRight,
+    AudioLines,
     Captions,
     Copy,
     FilePenLine,
-    Files,
     FolderInput,
     FolderOpen,
     HardDrive,
@@ -20,10 +20,13 @@
   import type { LibraryFileDto } from '$lib/api/generated/LibraryFileDto';
   import MediaTracksBadges from '$lib/components/subtitles/MediaTracksBadges.svelte';
   import SubtitleModal from '$lib/components/subtitles/SubtitleModal.svelte';
+  import TabIndicator from '$lib/components/ui/TabIndicator.svelte';
   import { formatDiskSize } from '$lib/stores/arr';
+  import { capabilities } from '$lib/stores/capabilities.svelte';
+  import { dubbingStore } from '$lib/stores/dubbing.svelte';
   import { toasts } from '$lib/stores/toasts';
   import DeleteFileDialog from './DeleteFileDialog.svelte';
-  import { episodeKey, formatPlacedKind } from './libraryCrud';
+  import { episodeKey, formatPlacedKind } from '$lib/services/libraryCrud';
   import type { LibraryTitleController } from './libraryTitleController.svelte';
 
   export type FilesModalMode = 'files' | 'import';
@@ -159,51 +162,24 @@
       toasts.info(path);
     }
   }
-
-  function handleModeKeydown(e: KeyboardEvent, current: FilesModalMode) {
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
-    e.preventDefault();
-    const next: FilesModalMode =
-      e.key === 'Home'
-        ? 'files'
-        : e.key === 'End'
-          ? 'import'
-          : current === 'files'
-            ? 'import'
-            : 'files';
-    mode = next;
-    const container = (e.currentTarget as HTMLElement).parentElement;
-    queueMicrotask(() => {
-      container?.querySelector<HTMLButtonElement>(`[data-files-tab="${next}"]`)?.focus();
-    });
-  }
 </script>
 
 <section
   class="files-panel"
   class:in-modal={inModal}
-  class:glass-panel={!inModal}
   aria-label="On-disk media files and manual import"
 >
-  {#if !inModal}
-    <div class="panel-halftone" aria-hidden="true"></div>
-  {/if}
-
   <div class="files-top-bar">
-    <div class="mode-tabs" role="tablist" aria-label="File management view">
+    <div class="cui-tabs" role="tablist" aria-label="File management view">
       <button
         type="button"
         role="tab"
         data-files-tab="files"
         aria-selected={mode === 'files'}
         tabindex={mode === 'files' ? 0 : -1}
-        class="mode-tab"
-        class:active={mode === 'files'}
         onclick={() => (mode = 'files')}
-        onkeydown={(e) => handleModeKeydown(e, 'files')}
       >
-        <Files size={16} aria-hidden="true" />
-        <span>Tracked Files &amp; Rename</span>
+        Tracked Files &amp; Rename
         <span class="tab-count" class:warn={renameNeededCount > 0}>
           {renameNeededCount > 0
             ? `${controller.files.length} · ${renameNeededCount} rename`
@@ -216,36 +192,31 @@
         data-files-tab="import"
         aria-selected={mode === 'import'}
         tabindex={mode === 'import' ? 0 : -1}
-        class="mode-tab"
-        class:active={mode === 'import'}
         onclick={() => (mode = 'import')}
-        onkeydown={(e) => handleModeKeydown(e, 'import')}
       >
-        <FolderInput size={16} aria-hidden="true" />
-        <span>Manual Import</span>
+        Manual Import
       </button>
+      <TabIndicator active={mode} />
     </div>
 
     <div class="files-toolbar">
       {#if controller.files.length > 0 && mode === 'files'}
         <Button
-          size="sm"
           variant={renameNeededCount > 0 ? 'primary' : 'secondary'}
           loading={controller.renaming}
           disabled={controller.renaming}
           title="Rename files and folders on disk to match Flasharr canonical Jellyfin/Plex naming"
           onclick={handleOrganizeRename}
-          ><FilePenLine size={16} aria-hidden="true" />
+          ><FilePenLine size={18} aria-hidden="true" />
           {renameNeededCount > 0 ? `Organize & Rename (${renameNeededCount})` : 'Organize & Rename'}
         </Button>
       {/if}
       <Button
-        size="sm"
         variant="ghost"
         loading={controller.refreshing}
         disabled={controller.refreshing}
         onclick={handleRescan}
-        ><RefreshCw size={16} aria-hidden="true" />
+        ><RefreshCw size={18} aria-hidden="true" />
         Rescan Disk
       </Button>
     </div>
@@ -277,15 +248,16 @@
 
     {#if controller.titlePath}
       <div class="folder-strip">
-        <FolderOpen size={16} aria-hidden="true" />
+        <FolderOpen size={18} aria-hidden="true" />
         <span class="folder-path" title={controller.titlePath}>{controller.titlePath}</span>
         <button
           type="button"
-          class="copy-btn"
+          class="cui-button"
+          data-variant="ghost"
           aria-label="Copy title folder path"
           onclick={() => controller.titlePath && copyPath(controller.titlePath)}
         >
-          <Copy size={16} aria-hidden="true" />
+          <Copy size={18} aria-hidden="true" />
           Copy
         </button>
       </div>
@@ -309,7 +281,7 @@
           <input
             id="{uid}-folder"
             type="text"
-            class="text-input"
+            class="cui-field"
             bind:value={importFolder}
             placeholder="/downloads/complete"
             autocomplete="off"
@@ -333,7 +305,7 @@
             <input
               id="{uid}-file"
               type="text"
-              class="text-input"
+              class="cui-field"
               bind:value={importFileInput}
               placeholder={isSeries
                 ? '/downloads/Show.S01E01.2160p.WEB-DL.mkv'
@@ -347,12 +319,8 @@
                 }
               }}
             />
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={!importFileInput.trim()}
-              onclick={addImportFile}
-              ><Plus size={16} aria-hidden="true" />
+            <Button variant="secondary" disabled={!importFileInput.trim()} onclick={addImportFile}
+              ><Plus size={18} aria-hidden="true" />
               Add
             </Button>
           </div>
@@ -364,6 +332,7 @@
                   <span title={path}>{path}</span>
                   <button
                     type="button"
+                    class="cui-icon-button"
                     aria-label="Remove {path}"
                     onclick={() => removeImportFile(path)}
                   >
@@ -385,7 +354,6 @@
         <div class="import-actions">
           {#if controller.files.length > 0}
             <Button
-              size="sm"
               variant="ghost"
               disabled={controller.importing}
               onclick={() => (mode = 'files')}
@@ -394,12 +362,11 @@
             </Button>
           {/if}
           <Button
-            size="sm"
             variant="primary"
             loading={controller.importing}
             disabled={!canImport}
             onclick={submitManualImport}
-            ><FolderInput size={16} aria-hidden="true" />
+            ><FolderInput size={18} aria-hidden="true" />
             Import into {isSeries ? 'Series' : 'Movie'}
           </Button>
         </div>
@@ -425,7 +392,7 @@
     </div>
   {:else if controller.files.length === 0}
     <div class="empty-files">
-      <span class="empty-icon" aria-hidden="true"><HardDrive size={32} aria-hidden="true" /></span>
+      <span class="empty-icon" aria-hidden="true"><HardDrive size={24} aria-hidden="true" /></span>
       <div class="empty-copy">
         <h4>No video files on disk yet</h4>
         <p>
@@ -435,22 +402,21 @@
         </p>
         <div class="empty-actions">
           <Button
-            size="sm"
             variant="primary"
             loading={controller.searching}
             disabled={controller.searching}
             onclick={() => controller.autoSearch()}
-            ><Search size={16} aria-hidden="true" />
+            ><Search size={18} aria-hidden="true" />
             {isSeries ? 'Auto-Search Missing Episodes' : 'Auto-Search Release Now'}
           </Button>
           {#if onChooseRelease}
             <Button size="sm" variant="secondary" onclick={() => onChooseRelease()}
-              ><TextSearch size={16} aria-hidden="true" />
+              ><TextSearch size={18} aria-hidden="true" />
               Choose Release (Smart Search)
             </Button>
           {/if}
           <Button size="sm" variant="ghost" onclick={() => (mode = 'import')}
-            ><FolderInput size={16} aria-hidden="true" />
+            ><FolderInput size={18} aria-hidden="true" />
             Import Existing File
           </Button>
         </div>
@@ -467,22 +433,21 @@
               <span class="file-relpath" title={file.absolute_path}>{file.relative_path}</span>
               <button
                 type="button"
-                class="copy-btn"
+                class="cui-icon-button"
                 aria-label="Copy path for {file.relative_path}"
                 onclick={() => copyPath(file.absolute_path)}
               >
-                <Copy size={16} aria-hidden="true" />
+                <Copy size={18} aria-hidden="true" />
               </button>
             </div>
 
             <div class="file-actions">
               <Button size="sm" variant="ghost" onclick={() => (subtitleFile = file)}
-                ><Captions size={16} aria-hidden="true" />
+                ><Captions size={18} aria-hidden="true" />
                 Subtitles
               </Button>
               {#if onChooseRelease}
                 <Button
-                  size="sm"
                   variant="ghost"
                   onclick={() =>
                     onChooseRelease(
@@ -490,16 +455,15 @@
                         ? { season: file.season, episode: file.episodes[0] }
                         : undefined,
                     )}
-                  ><ArrowLeftRight size={16} aria-hidden="true" />
+                  ><ArrowLeftRight size={18} aria-hidden="true" />
                   Replace
                 </Button>
               {/if}
               <Button
-                size="sm"
                 variant="ghost"
                 accent="var(--cui-danger)"
                 onclick={() => (deletingFile = file)}
-                ><Trash2 size={16} aria-hidden="true" />
+                ><Trash2 size={18} aria-hidden="true" />
                 Delete File
               </Button>
             </div>
@@ -540,14 +504,34 @@
 
           {#if file.needs_rename && file.expected_relative_path}
             <div class="rename-preview">
-              <FilePenLine size={16} aria-hidden="true" />
+              <FilePenLine size={18} aria-hidden="true" />
               <span class="rename-label">Rename preview:</span>
               <code>{file.expected_relative_path}</code>
             </div>
           {/if}
 
           <div class="file-tracks-row">
-            <MediaTracksBadges fileId={file.id} hasFile onOpenModal={() => (subtitleFile = file)} />
+            <MediaTracksBadges
+              fileId={file.id}
+              hasFile
+              dubbingPath={file.absolute_path}
+              onOpenModal={() => (subtitleFile = file)}
+            />
+            {#if capabilities.has('dubbing') && controller.titleId !== null}
+              <Button
+                variant="ghost"
+                size="sm"
+                onclick={() =>
+                  void dubbingStore.openForScope(
+                    isSeries ? 'episode' : 'movie',
+                    isSeries ? `ep:${file.id}` : `movie:${controller.titleId}`,
+                    `${title} · ${formatFileScope(file)}`,
+                    isSeries ? undefined : { fileId: file.id },
+                  )}
+              >
+                <AudioLines size={14} aria-hidden="true" /> Vietnamese Dub
+              </Button>
+            {/if}
           </div>
         </article>
       {/each}
@@ -580,130 +564,60 @@
 
 <style>
   .files-panel {
-    position: relative;
-    overflow: hidden;
     display: flex;
     flex-direction: column;
-    gap: 1rem;
-    padding: 1.25rem;
-    border-radius: var(--cui-radius-card, 12px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-glass);
+    gap: var(--cui-space-lg);
+    font-size: var(--cui-text-sm);
+    overflow-wrap: anywhere;
   }
-  .files-panel.in-modal {
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    overflow: visible;
-  }
-  .panel-halftone {
-    position: absolute;
-    inset: 0;
-    background-image: radial-gradient(circle, var(--cui-primary) 1px, transparent 1px);
-    background-size: 8px 8px;
-    opacity: 0.025;
-    pointer-events: none;
-    mask-image: linear-gradient(to left, black 0%, transparent 72%);
-    -webkit-mask-image: linear-gradient(to left, black 0%, transparent 72%);
+  .files-panel:not(.in-modal) {
+    padding: var(--cui-space-lg);
+    border: 1px solid var(--cui-line);
   }
   .files-top-bar {
-    position: relative;
-    z-index: 1;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 0.75rem;
-  }
-  .mode-tabs {
-    display: inline-flex;
-    flex-wrap: wrap;
-    gap: 3px;
-    padding: 3px;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-input-bg);
-  }
-  .mode-tab {
-    min-height: 36px;
-    padding: 0 0.85rem;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.45rem;
-    border-radius: var(--cui-radius-sm, 6px);
-    border: 1px solid transparent;
-    background: transparent;
-    color: var(--cui-text-secondary);
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 800;
-    letter-spacing: 0.04em;
-    cursor: pointer;
-    transition:
-      color var(--cui-duration-fast) var(--cui-ease-standard),
-      background var(--cui-duration-fast) var(--cui-ease-standard),
-      border-color var(--cui-duration-fast) var(--cui-ease-standard);
-  }
-  .mode-tab :global(svg) {
-    font-size: 16px;
-  }
-  .mode-tab:hover:not(.active) {
-    color: var(--cui-text-primary);
-    background: var(--cui-surface-hover);
-  }
-  .mode-tab.active {
-    background: color-mix(in srgb, var(--cui-primary) 16%, var(--cui-surface-2));
-    border-color: color-mix(in srgb, var(--cui-primary) 45%, transparent);
-    color: var(--cui-primary);
+    gap: var(--cui-space-md);
   }
   .tab-count {
-    padding: 1px 7px;
-    border-radius: var(--cui-radius-full);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-2);
-    font-size: var(--cui-text-xs);
-    font-variant-numeric: tabular-nums;
     color: var(--cui-text-secondary);
+    font-variant-numeric: tabular-nums;
   }
   .tab-count.warn {
-    border-color: color-mix(in srgb, var(--cui-gold) 45%, transparent);
-    background: color-mix(in srgb, var(--cui-gold) 14%, var(--cui-surface-2));
-    color: var(--cui-gold);
+    color: var(--cui-warning);
   }
-  .files-summary-row {
-    position: relative;
-    z-index: 1;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.65rem 1rem;
-  }
-  .files-summary-pills,
   .files-toolbar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.45rem;
+    gap: var(--cui-space-xs);
+  }
+  .files-summary-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--cui-space-sm) var(--cui-space-md);
+    padding-block-end: var(--cui-space-md);
+    border-block-end: 1px solid var(--cui-line);
+  }
+  .files-summary-pills {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--cui-space-xs);
   }
   .folder-strip {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
-    max-width: 100%;
+    gap: var(--cui-space-xs);
     min-width: 0;
     flex: 1 1 260px;
-    padding: 0.4rem 0.65rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-input-bg);
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
   }
   .folder-strip > :global(svg) {
-    font-size: 16px;
     color: var(--cui-primary);
     flex-shrink: 0;
   }
@@ -713,100 +627,42 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .copy-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.25rem;
-    min-height: 28px;
-    padding: 0.2rem 0.5rem;
-    border-radius: var(--cui-radius-control, 6px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-2);
-    color: var(--cui-text-secondary);
     font-family: var(--cui-font-mono);
     font-size: var(--cui-text-xs);
-    font-weight: 700;
-    cursor: pointer;
-    flex-shrink: 0;
-  }
-  @media (hover: hover) {
-    .copy-btn:hover {
-      border-color: var(--cui-primary);
-      color: var(--cui-primary);
-    }
-  }
-  .copy-btn:focus-visible {
-    outline: 2px solid var(--cui-primary);
-    outline-offset: 2px;
-  }
-  .copy-btn :global(svg) {
-    font-size: 14px;
   }
   .import-view {
-    position: relative;
-    z-index: 1;
     display: flex;
     flex-direction: column;
-    gap: 1rem;
-    padding: 1.1rem;
-    border-radius: var(--cui-radius-control, 10px);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 30%, var(--cui-glass-border));
-    background: var(--cui-surface-1);
+    gap: var(--cui-space-md);
   }
   .import-head h4 {
-    margin: 0 0 0.25rem;
-    font-family: var(--cui-font-heading);
-    font-size: 0.98rem;
-    font-weight: 800;
-    color: var(--cui-text-primary);
+    margin: 0 0 var(--cui-space-xxs);
+    font: 700 var(--cui-text-xl) / 1.3 var(--cui-font-heading);
   }
   .import-head p {
     margin: 0;
-    font-size: 0.78rem;
-    line-height: 1.45;
+    line-height: 1.5;
     color: var(--cui-text-secondary);
   }
   .import-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
-    gap: 0.9rem;
+    gap: var(--cui-space-md);
   }
   .field-col {
     display: flex;
     flex-direction: column;
-    gap: 0.35rem;
+    gap: var(--cui-space-xs);
     min-width: 0;
   }
   .field-label {
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 800;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    color: var(--cui-text-tertiary);
-  }
-  .text-input {
-    min-height: 40px;
-    width: 100%;
-    padding: 0.45rem 0.7rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-input-bg);
-    color: var(--cui-text-primary);
-    font-family: var(--cui-font-mono);
-    font-size: 0.76rem;
-  }
-  .text-input:focus-visible {
-    border-color: var(--cui-primary);
-    outline: 2px solid var(--cui-primary);
-    outline-offset: 2px;
+    font-weight: 600;
   }
   .field-hint {
     margin: 0;
     font-size: var(--cui-text-xs);
-    color: var(--cui-text-tertiary);
     line-height: 1.4;
+    color: var(--cui-text-secondary);
   }
   .field-error {
     margin: 0;
@@ -815,9 +671,9 @@
   }
   .file-add-row {
     display: flex;
-    gap: 0.45rem;
+    gap: var(--cui-space-xs);
   }
-  .file-add-row .text-input {
+  .file-add-row .cui-field {
     flex: 1;
     min-width: 0;
   }
@@ -827,58 +683,41 @@
     list-style: none;
     display: flex;
     flex-direction: column;
-    gap: 0.3rem;
   }
   .picked-files li {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.5rem;
-    padding: 0.35rem 0.6rem;
-    border-radius: var(--cui-radius-control, 6px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-2);
+    gap: var(--cui-space-sm);
+    padding-block: var(--cui-space-xs);
+    border-block-start: 1px solid var(--cui-line);
     font-family: var(--cui-font-mono);
     font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
+    min-width: 0;
   }
   .picked-files li span {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .picked-files li button {
-    display: inline-grid;
-    place-items: center;
-    width: 24px;
-    height: 24px;
-    border: 0;
-    background: transparent;
-    color: var(--cui-text-tertiary);
-    cursor: pointer;
-    flex-shrink: 0;
-  }
-  .picked-files li button:hover {
-    color: var(--cui-danger);
+    min-width: 0;
   }
   .import-footer {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 0.75rem;
+    gap: var(--cui-space-md);
   }
   .upgrade-check {
     display: inline-flex;
     align-items: center;
-    gap: 0.5rem;
-    font-size: 0.78rem;
-    color: var(--cui-text-primary);
+    gap: var(--cui-space-xs);
     cursor: pointer;
   }
   .upgrade-check input {
-    width: 16px;
-    height: 16px;
+    width: 18px;
+    height: 18px;
     accent-color: var(--cui-primary);
     flex-shrink: 0;
   }
@@ -886,49 +725,36 @@
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 0.5rem;
+    gap: var(--cui-space-xs);
   }
   .import-outcome {
-    padding: 0.5rem 0.75rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-2);
-    font-family: var(--cui-font-mono);
+    padding-block-start: var(--cui-space-md);
+    border-block-start: 1px solid var(--cui-line);
     font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
   }
   .empty-files {
-    position: relative;
-    z-index: 1;
     display: flex;
     align-items: flex-start;
-    gap: 1rem;
-    padding: 1.25rem;
-    border-radius: var(--cui-radius-control, 10px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-1);
+    gap: var(--cui-space-md);
+    padding-block: var(--cui-space-md);
   }
   .empty-icon {
-    font-size: 2rem;
-    color: var(--cui-gold);
+    color: var(--cui-warning);
     flex-shrink: 0;
   }
   .empty-copy {
     display: flex;
     flex-direction: column;
-    gap: 0.45rem;
+    gap: var(--cui-space-xs);
     min-width: 0;
   }
   .empty-copy h4 {
     margin: 0;
-    font-family: var(--cui-font-heading);
-    font-size: 0.98rem;
-    font-weight: 800;
-    color: var(--cui-text-primary);
+    font: 700 var(--cui-text-xl) / 1.3 var(--cui-font-heading);
   }
   .empty-copy p {
     margin: 0;
-    font-size: 0.82rem;
     line-height: 1.5;
     color: var(--cui-text-secondary);
     max-width: 62ch;
@@ -936,102 +762,86 @@
   .empty-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.5rem;
-    margin-top: 0.35rem;
+    gap: var(--cui-space-xs);
+    margin-top: var(--cui-space-sm);
   }
   .file-list {
-    position: relative;
-    z-index: 1;
     display: flex;
     flex-direction: column;
-    gap: 0.75rem;
   }
   .file-card {
     display: flex;
     flex-direction: column;
-    gap: 0.6rem;
-    padding: 0.95rem 1rem;
-    border-radius: var(--cui-radius-control, 10px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-1);
+    gap: var(--cui-space-sm);
+    padding: var(--cui-space-md) var(--cui-space-xs);
+    border-block-start: 1px solid var(--cui-line);
+    transition: background-color var(--cui-duration-fast) var(--cui-ease-out);
+  }
+  @media (hover: hover) {
+    .file-card:hover {
+      background: var(--cui-surface-hover);
+    }
   }
   .file-card.needs-rename {
-    border-color: color-mix(in srgb, var(--cui-gold) 36%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-gold) 5%, var(--cui-surface-1));
+    background: color-mix(in srgb, var(--cui-warning) 5%, transparent);
   }
   .file-card-top {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 0.6rem;
+    gap: var(--cui-space-sm);
   }
   .file-identity {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: var(--cui-space-xs);
     min-width: 0;
     flex: 1 1 220px;
   }
   .scope-pill {
-    padding: 2px 8px;
-    border-radius: var(--cui-radius-full);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 42%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-primary) 12%, var(--cui-surface-2));
     color: var(--cui-primary);
     font-family: var(--cui-font-mono);
     font-size: var(--cui-text-xs);
-    font-weight: 800;
-    letter-spacing: 0.06em;
+    font-weight: 700;
     flex-shrink: 0;
   }
   .file-relpath {
+    min-width: 0;
     font-family: var(--cui-font-mono);
-    font-size: 0.8rem;
-    font-weight: 700;
-    color: var(--cui-text-primary);
-    overflow-wrap: anywhere;
+    font-size: var(--cui-text-xs);
+    font-weight: 600;
   }
   .file-actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.35rem;
+    gap: var(--cui-space-xxs);
   }
   .file-specs {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.4rem;
+    gap: var(--cui-space-xs);
+    font-variant-numeric: tabular-nums;
   }
   .spec-chip {
-    padding: 2px 8px;
-    border-radius: var(--cui-radius-control, 6px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-2);
     font-family: var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
     font-size: var(--cui-text-xs);
-    font-weight: 700;
     color: var(--cui-text-secondary);
   }
   .spec-chip.is-hdr {
-    border-color: color-mix(in srgb, var(--cui-gold) 42%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-gold) 12%, var(--cui-surface-2));
-    color: var(--cui-gold);
+    color: var(--cui-warning);
   }
   .spec-date {
-    margin-left: auto;
-    font-family: var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
+    margin-inline-start: auto;
     font-size: var(--cui-text-xs);
+    font-variant-numeric: tabular-nums;
     color: var(--cui-text-tertiary);
   }
   .orig-release {
-    font-family: var(--cui-font-mono);
     font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
-    overflow-wrap: anywhere;
   }
   .orig-release span {
     color: var(--cui-text-secondary);
@@ -1040,42 +850,35 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.4rem;
-    padding: 0.45rem 0.7rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid color-mix(in srgb, var(--cui-gold) 38%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-gold) 9%, var(--cui-surface-2));
+    gap: var(--cui-space-xs);
     font-size: var(--cui-text-xs);
-    color: var(--cui-text-primary);
-  }
-  .rename-preview :global(svg) {
-    font-size: 16px;
-    color: var(--cui-gold);
+    color: var(--cui-warning);
   }
   .rename-label {
     font-weight: 700;
-    color: var(--cui-gold);
   }
   .rename-preview code {
     font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
     color: var(--cui-text-primary);
-    overflow-wrap: anywhere;
   }
   .file-tracks-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    padding-top: 0.2rem;
+    justify-content: space-between;
+    gap: var(--cui-space-xs);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .file-card {
+      transition: none;
+    }
   }
   @media (max-width: 640px) {
-    .files-panel:not(.in-modal) {
-      padding: 0.9rem;
-    }
     .empty-files {
       flex-direction: column;
     }
     .spec-date {
-      margin-left: 0;
+      margin-inline-start: 0;
       width: 100%;
     }
   }

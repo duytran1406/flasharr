@@ -28,6 +28,13 @@ import {
   tryDecodeWsFrame,
 } from './client.mjs';
 import {
+  analyzeAcquisitions,
+  buildHealthIncidents,
+  normalizeLogMessage,
+  summarizeDubbingReviewItems,
+  summarizeLogPatterns,
+} from './diagnostics.mjs';
+import {
   createFlasharrMcpServer,
   createStdioFrameParser,
   encodeStdioFrame,
@@ -77,6 +84,9 @@ async function startMockFlasharrV3({
     deletedSearches: [],
     tasksRun: [],
     pausedAcquisitions: [],
+    liveDoctorCalls: 0,
+    batchRetries: [],
+    fileImportRetries: [],
   };
 
   const sendJson = (res, status, body, extraHeaders = {}) => {
@@ -136,6 +146,9 @@ async function startMockFlasharrV3({
         '/api/providers/',
         '/api/catalog/',
         '/api/alerts/',
+        '/api/settings/',
+        '/api/dubbing/',
+        '/api/subtitles/',
       ];
       if (!knownPrefixes.some((p) => pathname.startsWith(p))) {
         sendJson(res, 404, { error: { code: 'not_found', message: 'No such API endpoint.' } });
@@ -167,7 +180,17 @@ async function startMockFlasharrV3({
     }
     if (req.method === 'GET' && pathname === '/api/capabilities') {
       sendJson(res, 200, {
-        features: ['auth', 'settings', 'plugins', 'acquisitions', 'catalog', 'search', 'library', 'discovery'],
+        features: [
+          'auth',
+          'settings',
+          'plugins',
+          'acquisitions',
+          'catalog',
+          'search',
+          'library',
+          'discovery',
+          'dubbing',
+        ],
       });
       return;
     }
@@ -176,6 +199,9 @@ async function startMockFlasharrV3({
       return;
     }
     if (req.method === 'GET' && pathname === '/api/system/doctor') {
+      if (parsed.searchParams.get('live') === 'true') {
+        stats.liveDoctorCalls += 1;
+      }
       sendJson(res, 200, {
         overall_status: 'warn',
         checked_at_ms: 1700000000000,
@@ -417,10 +443,133 @@ async function startMockFlasharrV3({
 
     // Acquisitions & Real PluginDto shape (`{ plugin, name, ports, fields }`)
     if (req.method === 'GET' && pathname === '/api/acquisitions') {
+      const staleUpdatedAt = Date.now() - 300_000;
       sendJson(res, 200, {
-        items: [{ id: 'acq_bt_1', title: 'Inception 2160p', state: 'completed' }],
+        items: [
+          { id: 'acq_bt_1', title: 'Inception 2160p', state: 'completed' },
+          {
+            id: 'acq_stalled_1',
+            title: 'Doraemon.2006.mkv',
+            state: 'downloading',
+            provider_label: 'Fshare',
+            transport: 'http',
+            updated_at: staleUpdatedAt,
+            progress: {
+              done_bytes: 500_000,
+              total_bytes: 2_000_000,
+              bytes_per_sec: 0,
+              percent: 25,
+            },
+          },
+          {
+            id: 'acq_429_1',
+            title: 'Bluey.S02E20.mkv',
+            state: 'failed',
+            provider_label: 'Direct HTTP',
+            transport: 'http',
+            updated_at: staleUpdatedAt,
+            error: {
+              class: 'rate_limited',
+              message: 'Direct HTTP: link probe answered HTTP 429',
+            },
+          },
+        ],
         next_cursor: null,
       });
+      return;
+    }
+    if (req.method === 'POST' && pathname === '/api/acquisitions/batch') {
+      let raw = '';
+      req.on('data', (c) => {
+        raw += c;
+      });
+      req.on('end', () => {
+        const body = JSON.parse(raw || '{}');
+        stats.batchRetries.push(body);
+        sendJson(res, 200, {
+          results: (body.ids || []).map((id) => ({ id, ok: true })),
+        });
+      });
+      return;
+    }
+    if (req.method === 'POST' && pathname === '/api/acquisitions/acq_bt_1/files/retry-import') {
+      let raw = '';
+      req.on('data', (c) => {
+        raw += c;
+      });
+      req.on('end', () => {
+        const body = JSON.parse(raw || '{}');
+        stats.fileImportRetries.push(body.name);
+        sendJson(res, 200, { id: 'acq_bt_1', state: 'importing' });
+      });
+      return;
+    }
+    if (req.method === 'GET' && pathname.startsWith('/api/settings/')) {
+      const section = pathname.slice('/api/settings/'.length);
+      if (section === 'downloads') {
+        sendJson(res, 200, { max_concurrent: 3, download_root: '/data/downloads' });
+      } else {
+        sendJson(res, 200, { section, ok: true });
+      }
+      return;
+    }
+    if (req.method === 'GET' && pathname === '/api/catalog/sync-status') {
+      sendJson(res, 200, { running: false, indexed_items: 1200, last_error: null });
+      return;
+    }
+    if (req.method === 'GET' && pathname === '/api/catalog/sources') {
+      sendJson(res, 200, [{ id: 'src_1', label: 'VN Movies' }]);
+      return;
+    }
+    if (req.method === 'GET' && pathname.startsWith('/api/subtitles/file/')) {
+      sendJson(res, 200, [{ language: 'vi', format: 'srt', external: true }]);
+      return;
+    }
+    if (req.method === 'GET' && pathname === '/api/dubbing/settings') {
+      sendJson(res, 200, { enabled: true, url: 'http://192.168.1.200:8000', api_key_set: true });
+      return;
+    }
+    if (req.method === 'GET' && pathname === '/api/dubbing/health') {
+      sendJson(res, 200, { status: 'ok', version: '2.2', credits: { vibi: 100 } });
+      return;
+    }
+    if (req.method === 'GET' && pathname === '/api/dubbing/batches') {
+      sendJson(res, 200, { items: [{ id: 'batch_1', status: 'review_required' }] });
+      return;
+    }
+    if (req.method === 'GET' && pathname === '/api/dubbing/batches/batch_1') {
+      sendJson(res, 200, { id: 'batch_1', status: 'review_required', jobs: [{ id: 'job_1' }] });
+      return;
+    }
+    if (req.method === 'GET' && pathname === '/api/dubbing/jobs/job_1/cues') {
+      sendJson(res, 200, { cues: [{ id: 1, text: 'Xin chào' }, { id: 2, text: 'Tạm biệt' }] });
+      return;
+    }
+    if (req.method === 'GET' && pathname === '/api/dubbing/jobs/job_1/review-items') {
+      sendJson(res, 200, [
+        { id: 'r1', reason: 'cps', speaker_id: 'UNKNOWN' },
+        { id: 'r2', reason: 'overlap' },
+      ]);
+      return;
+    }
+    if (req.method === 'GET' && pathname === '/api/dubbing/voices') {
+      sendJson(res, 200, { items: [{ id: 'v1', name: 'Minh', provider: 'vibi' }] });
+      return;
+    }
+    if (req.method === 'GET' && pathname.startsWith('/api/dubbing/rosters/')) {
+      sendJson(res, 200, { entries: [] });
+      return;
+    }
+    if (req.method === 'GET' && pathname.startsWith('/api/dubbing/voice-mappings/')) {
+      sendJson(res, 200, { mappings: [] });
+      return;
+    }
+    if (req.method === 'GET' && pathname.startsWith('/api/dubbing/glossaries/')) {
+      sendJson(res, 200, { terms: [] });
+      return;
+    }
+    if (req.method === 'GET' && pathname.startsWith('/api/dubbing/casting-profiles/')) {
+      sendJson(res, 200, { profile: {} });
       return;
     }
     if (req.method === 'POST' && pathname === '/api/acquisitions/acq_bt_1/pause') {
@@ -949,11 +1098,11 @@ test('Spawned flasharr-mcp.mjs subprocess speaks pure JSON-RPC over stdio and ex
   const parsed = lines.map((line) => JSON.parse(line));
   assert.equal(parsed[0].id, 1);
   assert.equal(parsed[1].id, 2);
-  assert.equal(parsed[1].result.tools.length, 12);
+  assert.equal(parsed[1].result.tools.length, 15);
   assert.equal(parsed[2].id, 3);
-  assert.equal(parsed[2].result.resources.length, 4);
+  assert.equal(parsed[2].result.resources.length, 5);
   assert.equal(parsed[3].id, 4);
-  assert.equal(parsed[3].result.prompts.length, 2);
+  assert.equal(parsed[3].result.prompts.length, 4);
 });
 
 // ============================================================================
@@ -1147,7 +1296,7 @@ test('All live diagnostic tools, multi-library fan-out, WebSocket >64KiB/truncat
     // 6. flasharr_acquisitions_inspect
     const acqs = await callTool('flasharr_acquisitions_inspect', {});
     assert.equal(acqs.isError, false);
-    assert.equal(acqs.data.returned, 1);
+    assert.equal(acqs.data.returned, 3);
     assert.equal(acqs.data.active_seeding[0].acquisition_id, 'acq_bt_1');
 
     // 7. flasharr_plugin_probe (default summary mode MUST preserve PluginDto.ports!)
@@ -1399,12 +1548,33 @@ test('Local vibecoding tools parse routes, DTOs, tokens, zero-false-positive CSS
     const badComp = await callTool('flasharr_ui_kit', { component: '../stores/toast' });
     assert.equal(badComp.isError, true);
 
-    // 11. flasharr_check_fast (architecture + non-destructive ts_bindings on compile error)
+    // 11. flasharr_check_fast (architecture via isolated passing repo + non-destructive ts_bindings on compile error)
     assert.equal(stripAnsi('\u001b[31mError\u001b[39m: bad type'), 'Error: bad type');
-    const checkFast = await callTool('flasharr_check_fast', { checks: ['architecture'] });
-    assert.equal(checkFast.isError, false);
-    assert.equal(checkFast.data.all_passed, true);
-    assert.equal(checkFast.data.results[0].check, 'architecture');
+    const passArchRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'flasharr-mcp-arch-ok-'));
+    try {
+      const scriptsDir = path.join(passArchRepo, 'scripts');
+      fs.mkdirSync(scriptsDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(scriptsDir, 'check-architecture.sh'),
+        '#!/usr/bin/env bash\necho "architecture check: ok"\n',
+        { mode: 0o755 },
+      );
+      const archSrv = createFlasharrMcpServer({
+        env: { FLASHARR_MCP_REPO_ROOT: passArchRepo },
+      });
+      const checkFastRpc = await archSrv.handleParsedPayload({
+        jsonrpc: '2.0',
+        id: 76,
+        method: 'tools/call',
+        params: { name: 'flasharr_check_fast', arguments: { checks: ['architecture'] } },
+      });
+      const checkFastData = JSON.parse(checkFastRpc.result.content[0].text);
+      assert.equal(Boolean(checkFastRpc.result.isError), false);
+      assert.equal(checkFastData.all_passed, true);
+      assert.equal(checkFastData.results[0].check, 'architecture');
+    } finally {
+      fs.rmSync(passArchRepo, { recursive: true, force: true });
+    }
 
     const badCheck = await callTool('flasharr_check_fast', { checks: ['rm -rf /'] });
     assert.equal(badCheck.isError, true);
@@ -1808,5 +1978,249 @@ test('All authenticated MCP tools work against real compiled flasharr Rust binar
       });
     });
     fs.rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
+
+// ============================================================================
+// 6. Diagnostics Analytics, Health Monitor, Dubbing & Config Inspector Tests
+// ============================================================================
+
+test('diagnostics analytics normalize log storms, detect stalls, cluster errors, and rank incidents', () => {
+  const normalized = normalizeLogMessage(
+    'a download step failed acquisition=d062a0de45c4e656aa9966d8d6ca4daf retry_after=60s url=https://torrentio.strem.fun/resolve/torbox/abc123',
+  );
+  assert.ok(normalized.includes('<id>'));
+  assert.ok(normalized.includes('<dur>'));
+  assert.ok(normalized.includes('https://torrentio.strem.fun/<path>'));
+
+  const patterns = summarizeLogPatterns([
+    { timestamp_ms: 1000, level: 'WARN', target: 'acq', message: 'HTTP 429 id=aaaaaaaaaaaa' },
+    { timestamp_ms: 2000, level: 'WARN', target: 'acq', message: 'HTTP 429 id=bbbbbbbbbbbb' },
+    { timestamp_ms: 3000, level: 'ERROR', target: 'engine', message: 'TCP reset' },
+  ]);
+  assert.equal(patterns[0].level, 'ERROR');
+  assert.equal(patterns[1].count, 2);
+
+  const nowMs = 1_000_000;
+  const acqAnalysis = analyzeAcquisitions(
+    [
+      {
+        id: 'st1',
+        title: 'Doraemon.mkv',
+        state: 'downloading',
+        provider_label: 'Fshare',
+        updated_at: nowMs - 150_000,
+        progress: { done_bytes: 700, total_bytes: 2000, bytes_per_sec: 0 },
+      },
+      {
+        id: 'rl1',
+        title: 'Bluey.S02E01.mkv',
+        state: 'failed',
+        provider_label: 'Direct HTTP',
+        updated_at: nowMs - 10_000,
+        error: { class: 'rate_limited', message: 'Direct HTTP: link probe answered HTTP 429' },
+      },
+      {
+        id: 'rl2',
+        title: 'Bluey.S02E02.mkv',
+        state: 'waiting',
+        provider_label: 'Direct HTTP',
+        updated_at: nowMs - 10_000,
+        error: { class: 'rate_limited', message: 'Direct HTTP: link probe answered HTTP 429' },
+      },
+    ],
+    { nowMs, stallThresholdSecs: 90, maxConcurrent: 3, deltaById: new Map([['st1', 0]]) },
+  );
+  assert.equal(acqAnalysis.suspected_stalls.length, 1);
+  assert.equal(acqAnalysis.suspected_stalls[0].delta_bytes, 0);
+  assert.equal(acqAnalysis.slot_utilization.all_slots_idle, true);
+  assert.equal(acqAnalysis.error_clusters[0].count, 2);
+
+  const reviewSummary = summarizeDubbingReviewItems([
+    { id: '1', reason: 'cps', speaker_id: 'UNKNOWN' },
+    { id: '2', reason: 'cps' },
+    { id: '3', reasons: ['overlap'] },
+  ]);
+  assert.equal(reviewSummary.total, 3);
+  assert.equal(reviewSummary.by_reason.cps, 2);
+  assert.equal(reviewSummary.by_reason.unknown_speaker, 1);
+  assert.equal(reviewSummary.by_reason.overlap, 1);
+
+  const report = buildHealthIncidents({
+    target: 'http://127.0.0.1:8686',
+    health: { status: 'ok' },
+    healthLatencyMs: 50,
+    acquisitionsAnalysis: acqAnalysis,
+    logHotspots: patterns,
+    dubbing: { enabled: true, api_key_set: false },
+  });
+  assert.equal(report.overall_status, 'degraded');
+  assert.ok(report.incidents.some((i) => i.category === 'dubbing'));
+  assert.ok(report.incidents.some((i) => i.category === 'acquisitions'));
+  assert.ok(report.incidents.some((i) => i.category === 'logs'));
+});
+
+test('health_monitor, dubbing_debug, config_inspect, upgraded live tools, and safe actions work', async () => {
+  const mock = await startMockFlasharrV3();
+  try {
+    const srv = createFlasharrMcpServer({
+      env: {
+        FLASHARR_MCP_URL: mock.baseUrl,
+        FLASHARR_MCP_API_KEY: mock.apiKey,
+        FLASHARR_MCP_ALLOW_ACTIONS: 'true',
+      },
+    });
+    const callTool = async (name, args = {}) => {
+      const rpc = await srv.handleParsedPayload({
+        jsonrpc: '2.0',
+        id: 300,
+        method: 'tools/call',
+        params: { name, arguments: args },
+      });
+      return {
+        isError: Boolean(rpc.result.isError),
+        data: JSON.parse(rpc.result.content[0].text),
+      };
+    };
+
+    // flasharr_health_monitor with live probe + sample_window_ms
+    const monitor = await callTool('flasharr_health_monitor', {
+      live: true,
+      sample_window_ms: 500,
+    });
+    assert.equal(monitor.isError, false);
+    assert.equal(monitor.data.live_probe_used, true);
+    assert.equal(mock.stats.liveDoctorCalls, 1);
+    assert.equal(monitor.data.overall_status, 'degraded');
+    assert.equal(monitor.data.sample_window.sampled_items, 1);
+    assert.equal(monitor.data.sample_window.zero_delta_in_window, 1);
+    assert.ok(monitor.data.acquisitions.suspected_stalls.length === 1);
+    assert.ok(monitor.data.acquisitions.error_clusters.length === 1);
+    assert.ok(monitor.data.latency_ms.health >= 0);
+
+    // upgraded flasharr_doctor with live + triage
+    const doctor = await callTool('flasharr_doctor', { live: true, only_issues: true });
+    assert.equal(doctor.isError, false);
+    assert.equal(doctor.data.triage.live_probe_used, true);
+    assert.equal(doctor.data.triage.dubbing.healthy, true);
+
+    // flasharr_dubbing_debug across views + traversal guard
+    const dubOverview = await callTool('flasharr_dubbing_debug', { view: 'overview' });
+    assert.equal(dubOverview.isError, false);
+    assert.equal(dubOverview.data.settings.api_key_set, true);
+    assert.equal(dubOverview.data.health.version, '2.2');
+
+    const dubBatch = await callTool('flasharr_dubbing_debug', {
+      view: 'batch_detail',
+      batch_id: 'batch_1',
+    });
+    assert.equal(dubBatch.isError, false);
+    assert.equal(dubBatch.data.batch.id, 'batch_1');
+
+    const dubCues = await callTool('flasharr_dubbing_debug', {
+      view: 'job_cues',
+      job_id: 'job_1',
+    });
+    assert.equal(dubCues.isError, false);
+    assert.equal(dubCues.data.cue_count, 2);
+    assert.equal(dubCues.data.review_summary.by_reason.unknown_speaker, 1);
+
+    const dubVoices = await callTool('flasharr_dubbing_debug', { view: 'voices', provider: 'vibi' });
+    assert.equal(dubVoices.isError, false);
+    assert.equal(dubVoices.data.voices.items.length, 1);
+
+    const dubRoster = await callTool('flasharr_dubbing_debug', {
+      view: 'roster',
+      scope_key: 'series:tmdb:1234',
+    });
+    assert.equal(dubRoster.isError, false);
+    assert.ok(dubRoster.data.roster);
+
+    const badBatch = await callTool('flasharr_dubbing_debug', {
+      view: 'batch_detail',
+      batch_id: '../secret',
+    });
+    assert.equal(badBatch.isError, true);
+
+    // flasharr_config_inspect across settings, catalog, subtitles
+    const cfgSettings = await callTool('flasharr_config_inspect', { view: 'settings' });
+    assert.equal(cfgSettings.isError, false);
+    assert.equal(cfgSettings.data.sections.downloads.max_concurrent, 3);
+
+    const cfgCatalog = await callTool('flasharr_config_inspect', { view: 'catalog' });
+    assert.equal(cfgCatalog.isError, false);
+    assert.equal(cfgCatalog.data.sync_status.indexed_items, 1200);
+
+    const cfgSubs = await callTool('flasharr_config_inspect', { view: 'subtitles', file_id: 42 });
+    assert.equal(cfgSubs.isError, false);
+    assert.equal(cfgSubs.data.tracks[0].language, 'vi');
+
+    // upgraded flasharr_logs_query
+    const logs = await callTool('flasharr_logs_query', {
+      level: 'WARN',
+      exclude_search: 'fshare',
+      compact: true,
+    });
+    assert.equal(logs.isError, false);
+    assert.equal(logs.data.entries.length, 1);
+    assert.equal(logs.data.top_patterns.length, 1);
+
+    // upgraded flasharr_ws_replay (dubbing topic + event_kind filter)
+    const wsDub = await callTool('flasharr_ws_replay', {
+      topics: ['dubbing', 'acquisition'],
+      after: 0,
+      duration_ms: 250,
+      event_kind: 'acquisition_changed',
+    });
+    assert.equal(wsDub.isError, false);
+    assert.equal(wsDub.data.event_kind_filter, 'acquisition_changed');
+
+    // upgraded flasharr_acquisitions_inspect
+    const acqProblems = await callTool('flasharr_acquisitions_inspect', {
+      only_problems: true,
+      stall_threshold_secs: 60,
+    });
+    assert.equal(acqProblems.isError, false);
+    assert.equal(acqProblems.data.returned, 2);
+    assert.equal(acqProblems.data.diagnostics.slot_utilization.max_concurrent, 3);
+
+    // upgraded flasharr_search_explain
+    const srch = await callTool('flasharr_search_explain', {
+      title: 'Inception',
+      force_refresh: true,
+      only_rejected: true,
+      wait_ms: 1000,
+    });
+    assert.equal(srch.isError, false);
+    assert.equal(srch.data.rows.length, 1);
+    assert.equal(srch.data.rows[0].verdict.accepted, false);
+
+    // upgraded flasharr_plugin_probe
+    const plugins = await callTool('flasharr_plugin_probe', {
+      live_check: true,
+      only_unhealthy: true,
+    });
+    assert.equal(plugins.isError, false);
+    assert.equal(plugins.data.health_summary.live_probe_used, true);
+    assert.equal(plugins.data.provider_statuses.length, 0);
+
+    // upgraded flasharr_safe_action
+    const retryFile = await callTool('flasharr_safe_action', {
+      action: 'retry_file_import',
+      acquisition_id: 'acq_bt_1',
+      file_name: 'Inception.mkv',
+    });
+    assert.equal(retryFile.isError, false);
+    assert.deepEqual(mock.stats.fileImportRetries, ['Inception.mkv']);
+
+    const batchRetry = await callTool('flasharr_safe_action', {
+      action: 'batch_retry_acquisitions',
+      acquisition_ids: ['acq_429_1', 'acq_stalled_1'],
+    });
+    assert.equal(batchRetry.isError, false);
+    assert.equal(mock.stats.batchRetries[0].action, 'retry');
+    assert.deepEqual(mock.stats.batchRetries[0].ids, ['acq_429_1', 'acq_stalled_1']);
+  } finally {
+    await mock.close();
   }
 });

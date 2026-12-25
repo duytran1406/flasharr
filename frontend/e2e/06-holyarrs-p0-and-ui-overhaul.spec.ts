@@ -25,34 +25,53 @@ test.describe('06 · HolyArrs P0.1–P0.6 End-to-End & Cyber-Dark UI/UX Regressi
 
     const doctorPanel = page.locator('.doctor-panel');
     await expect(doctorPanel).toBeVisible();
-    await expect(doctorPanel).toContainText('ACTIONABLE SYSTEM DOCTOR');
+    await expect(
+      doctorPanel.getByRole('heading', { name: 'System Doctor', exact: true }),
+    ).toBeVisible();
     await expect(doctorPanel.locator('.u072-row').first()).toBeVisible();
 
     // Re-run probes interactively
     await doctorPanel.getByRole('button', { name: /Run Probes/i }).click();
     await expect(doctorPanel.locator('.u238-banner')).toBeVisible();
 
-    // Verify surface radius hierarchy & unified Lucian #416 Settings header tab norm:
-    // cards use 12px, sidebar stays flush 0px, .media-toggle track uses 8px, and .u416-th active pill uses 6px with non-zero width!
-    const radii = await page.evaluate(() => {
-      const card = document.querySelector('.doctor-panel');
-      const sidebar = document.querySelector('.glass-sidebar');
-      const toggle = document.querySelector('.page-header .media-toggle');
-      const pill = document.querySelector('.page-header .u416-th');
-      const pillRect = pill?.getBoundingClientRect();
-      return {
-        cardRadius: card ? getComputedStyle(card).borderTopLeftRadius : '',
-        sidebarRadius: sidebar ? getComputedStyle(sidebar).borderTopLeftRadius : '',
-        toggleRadius: toggle ? getComputedStyle(toggle).borderTopLeftRadius : '',
-        pillRadius: pill ? getComputedStyle(pill).borderTopLeftRadius : '',
-        pillWidth: pillRect ? pillRect.width : 0,
-      };
-    });
-    expect(radii.cardRadius).toBe('12px');
-    expect(radii.sidebarRadius).toBe('0px');
-    expect(radii.toggleRadius).toBe('8px');
-    expect(radii.pillRadius).toBe('6px');
-    expect(radii.pillWidth).toBeGreaterThan(50);
+    const bevel = await page.evaluate(() => CSS.supports('corner-shape', 'bevel'));
+    await expect(doctorPanel).toHaveCSS('border-radius', bevel ? '8px' : '0px');
+    if (bevel) await expect(doctorPanel).toHaveCSS('corner-shape', 'bevel');
+
+    // The square, solid underline must fit inside the scrolling tablist, not just exist.
+    const tabs = page.getByRole('tablist', { name: 'Settings sections' });
+    const marker = tabs.locator('.u416-th');
+    for (const surface of [page.locator('.glass-sidebar'), tabs, marker]) {
+      await expect(surface).toHaveCSS('border-radius', '0px');
+    }
+    await expect(marker).toBeVisible();
+    await expect(marker).toHaveCSS('height', '2px');
+    await expect(marker).toHaveCSS('background-color', 'rgb(0, 243, 255)');
+    await expect(marker).toHaveCSS('opacity', '1');
+    const active = tabs.getByRole('tab', { selected: true });
+    const assertMarkerAligned = async () => {
+      await expect(marker).toBeInViewport({ ratio: 1 });
+      const tab = await active.boundingBox();
+      const line = await marker.boundingBox();
+      expect(line!.width).toBeGreaterThan(50);
+      expect(Math.abs(line!.width - tab!.width)).toBeLessThanOrEqual(1);
+      expect(Math.abs(line!.x - tab!.x)).toBeLessThanOrEqual(1);
+    };
+    await assertMarkerAligned();
+
+    // Lucian #416: reverse the traveling underline; the selected tab keeps keyboard focus.
+    await active.press('End');
+    await expect(active).toHaveAccessibleName('Logs');
+    await expect(active).toBeFocused();
+    await expect(page.locator('#settings-tabpanel-logs')).toBeVisible();
+    await expect(marker).toHaveCSS('transition-duration', '0.62s, 0.38s');
+    await page.keyboard.press('ArrowRight');
+    await expect(active).toHaveAccessibleName('General');
+    await expect(active).toBeFocused();
+    await expect(page.locator('#settings-tabpanel-general')).toBeVisible();
+    await expect(marker).toHaveCSS('transition-duration', '0.38s, 0.62s');
+    await expect.poll(() => marker.evaluate((el) => el.getAnimations().length)).toBe(0);
+    await assertMarkerAligned();
 
     // ─────────────────────────────────────────────────────────────────────────
     // 2. P0.1 BitTorrent Seeding Lifecycle (`/settings?tab=download`)
@@ -100,7 +119,7 @@ test.describe('06 · HolyArrs P0.1–P0.6 End-to-End & Cyber-Dark UI/UX Regressi
 
     const alertsCard = page.getByRole('region', { name: /Outbound Push Notifications/i });
     await expect(alertsCard).toBeVisible();
-    await expect(alertsCard).toContainText('0 Configured');
+    await expect(alertsCard).toContainText(/0 configured/i);
 
     // Open the channel picker and verify all four outbound channel types are offered
     await alertsCard.getByRole('button', { name: 'Add Notification Connection' }).click();
@@ -122,7 +141,7 @@ test.describe('06 · HolyArrs P0.1–P0.6 End-to-End & Cyber-Dark UI/UX Regressi
     await pluginDialog.getByRole('button', { name: /^Save$/i }).click();
 
     await expect(alertsCard).toContainText('Home Assistant Ops');
-    await expect(alertsCard).toContainText('1 Configured');
+    await expect(alertsCard).toContainText(/1 configured/i);
 
     // ─────────────────────────────────────────────────────────────────────────
     // 4. P0.3 1-Click TRaSH Guides Sync & P0.5 Outside Watchlists (`/arr/settings`)
@@ -138,8 +157,10 @@ test.describe('06 · HolyArrs P0.1–P0.6 End-to-End & Cyber-Dark UI/UX Regressi
 
     const trashCard = page.getByRole('group', { name: /TRaSH Guides custom format packs/i });
     await expect(trashCard).toBeVisible();
-    await expect(page.getByRole('heading', { name: /TRaSH Guides & Custom Format Sync/i })).toBeVisible();
-    await expect(trashCard).toContainText('Sync Pack');
+    await expect(
+      page.getByRole('heading', { name: /TRaSH Guides & Custom Format Sync/i }),
+    ).toBeVisible();
+    await expect(trashCard).toContainText(/Sync pack/i);
 
     // Open the first built-in TRaSH pack tile -> 1-Click Sync dialog
     await trashCard.locator('button.arr-tile').first().click();
@@ -172,14 +193,16 @@ test.describe('06 · HolyArrs P0.1–P0.6 End-to-End & Cyber-Dark UI/UX Regressi
 
     const listRow = listsCard.getByRole('listitem').filter({ hasText: 'Trakt Cyberpunk' });
     await expect(listRow).toHaveCount(1);
-    await expect(listRow).toContainText('KEY SET');
+    await expect(listRow).toContainText(/Key set/i);
 
     await listRow.getByRole('button', { name: /Edit import list Trakt Cyberpunk/i }).click();
     const editDialog = page.getByRole('dialog', { name: /Edit Import List/i });
     await editDialog.getByRole('button', { name: /^Delete$/i }).click();
     await editDialog.getByRole('button', { name: /Confirm Delete/i }).click();
     await expect(editDialog).toHaveCount(0);
-    await expect(listsCard.getByRole('listitem').filter({ hasText: 'Trakt Cyberpunk' })).toHaveCount(0);
+    await expect(
+      listsCard.getByRole('listitem').filter({ hasText: 'Trakt Cyberpunk' }),
+    ).toHaveCount(0);
 
     // ─────────────────────────────────────────────────────────────────────────
     // 5. P0.5 Calendar Scoped HMAC `.ics` Feed (`/calendar`)

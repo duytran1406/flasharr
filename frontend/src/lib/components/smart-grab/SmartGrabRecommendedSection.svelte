@@ -1,5 +1,7 @@
+<!-- Lucian UX/UI Prompt #044 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#044 -->
 <script lang="ts">
-  import { ChevronDown, ChevronUp, ListChecks } from 'lucide-svelte';
+  import { Disclosure, navigateDisclosure } from '@media-set/core-ui';
+  import { ListChecks } from 'lucide-svelte';
   import { Badge } from '@media-set/core-ui';
   import SmartGrabSetCard from './SmartGrabSetCard.svelte';
   import {
@@ -79,24 +81,31 @@
     coverageKnown: scenario.coverageKnown,
     files: scenario.files,
   });
+  const panelId = $props.id();
 </script>
 
 <div class="grab-section" class:expanded>
-  <button class="section-header" type="button" aria-expanded={expanded} onclick={onToggle}>
+  <button
+    class="section-header u044-q"
+    type="button"
+    id="{panelId}-trigger"
+    aria-controls={panelId}
+    onkeydown={navigateDisclosure}
+    aria-expanded={expanded}
+    onclick={onToggle}
+  >
     <div class="section-left">
       <span class="section-icon" aria-hidden="true"><ListChecks size={18} /></span><span
-        class="section-title">RECOMMENDED</span
-      ><Badge text="BALANCED" variant="best" size="xs" />
+        class="section-title">Recommended</span
+      ><Badge text="Balanced" variant="best" size="xs" />
     </div>
     <div class="section-right">
       <span class="section-meta">{balancedSet.episodeCount}/{plan.totalAvailableEpisodes}</span
-      ><span class="chevron" aria-hidden="true"
-        >{#if expanded}<ChevronUp size={18} />{:else}<ChevronDown size={18} />{/if}</span
-      >
+      ><span class="cui-disclosure-trigger-pm" aria-hidden="true"></span>
     </div>
   </button>
-  {#if expanded}
-    <div class="section-content">
+  <Disclosure bodyOnly id={panelId} open={expanded}>
+    <div class="section-content u044-group">
       <SmartGrabSetCard
         set={balancedSet}
         quick
@@ -135,20 +144,20 @@
         {/each}
       {/if}
     </div>
-  {/if}
+  </Disclosure>
 </div>
 
 <style>
   .grab-section {
-    border-bottom: 1px solid var(--cui-glass-border);
+    border-bottom: 1px solid var(--cui-line, var(--cui-glass-border));
   }
   .grab-section.expanded .section-header {
     background: var(--cui-surface-selected);
   }
   .section-header {
     width: 100%;
-    min-height: var(--cui-touch-min);
-    padding: var(--cui-space-sm);
+    min-height: var(--cui-row-height, 56px);
+    padding: var(--cui-space-sm) var(--cui-space-xs);
     gap: var(--cui-space-xs);
     flex-wrap: wrap;
     background: transparent;
@@ -158,17 +167,17 @@
     align-items: center;
     cursor: pointer;
     color: var(--cui-text-primary);
+    transition: background-color 0.4s var(--ux-ease);
   }
-
-  .section-header:hover {
-    background: var(--cui-surface-hover);
+  @media (hover: hover) {
+    .section-header:hover {
+      background: var(--cui-surface-hover);
+    }
   }
-
   .section-header:focus-visible {
     outline: 2px solid var(--cui-primary);
     outline-offset: -2px;
   }
-
   .section-left,
   .section-right,
   .facts {
@@ -177,68 +186,44 @@
     gap: var(--cui-space-xs);
     flex-wrap: wrap;
   }
-
   .section-icon {
     display: flex;
     color: var(--cui-primary);
   }
-
   .section-title {
-    font-family: var(--cui-font-body);
-    font-size: 12px;
-    font-weight: 800;
-    letter-spacing: 0.08em;
+    font-family: var(--cui-font-heading);
+    font-size: var(--cui-text-base);
+    font-weight: 700;
     color: var(--cui-text-primary);
   }
-
   .section-meta {
-    font-family: var(--cui-font-mono);
+    font: 400 var(--cui-text-xs) var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: 12px;
     color: var(--cui-text-secondary);
   }
-
-  .chevron {
-    display: flex;
-    color: var(--cui-text-tertiary);
-  }
-
   h3 {
-    margin: 1rem 0.25rem 0.5rem;
+    margin: var(--cui-space-md) 0 var(--cui-space-xs);
     color: var(--cui-text-secondary);
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-size: var(--cui-text-sm);
+    font-weight: 600;
   }
-
   .facts {
-    padding: 0.25rem 0.35rem var(--cui-space-sm);
-    flex-wrap: wrap;
+    padding-block: var(--cui-space-sm);
     color: var(--cui-text-secondary);
-    font-family: var(--cui-font-mono);
+    font: 400 var(--cui-text-xs) var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: var(--cui-text-xs);
   }
-
   .facts span {
-    padding: 0.2rem 0.5rem;
-    border-radius: var(--cui-radius-md);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-hover);
+    padding: var(--cui-space-xxs) var(--cui-space-xs);
+    border: 1px solid var(--cui-line, var(--cui-glass-border));
   }
-
   .facts .warning {
-    color: var(--cui-gold);
-    border-color: color-mix(in srgb, var(--cui-gold) 30%, var(--cui-glass-border));
+    color: var(--cui-warning);
+    border-color: color-mix(in srgb, var(--cui-warning) 30%, var(--cui-glass-border));
   }
-
-  @media (max-width: 768px) {
+  @media (prefers-reduced-motion: reduce) {
     .section-header {
-      padding: 0.75rem;
-    }
-    .section-title {
-      font-size: 0.75rem;
+      transition: none;
     }
   }
 </style>

@@ -1,4 +1,5 @@
 <!-- Lucian UX/UI Prompt #433 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#433 -->
+<!-- Lucian UX/UI Prompt #228 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#228 -->
 <script lang="ts">
   import {
     ArrowRight,
@@ -10,16 +11,9 @@
     Network,
     Save,
     X,
-    Zap,
+    Gauge,
   } from 'lucide-svelte';
-  /**
-   * Settings · Download Config Tab (`DownloadTab.svelte`).
-   * Authentic Sonarr/Radarr Download Clients & Media Management Tile-Grid + Modal Editors.
-   * Replaces 3 sprawling inline forms with 2 clean Functional Clusters of compact
-   * Status Tiles (`HTTP & VIP Segmented Engine`, `BitTorrent & Seeding Engine`,
-   * and `Download Staging & File Placement Strategy`) that open dedicated `<Modal>` editors.
-   */
-  import { onMount, untrack } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import { resolve } from '$app/paths';
   import { Badge, Button, Modal } from '@media-set/core-ui';
   import {
@@ -69,27 +63,27 @@
   }[] = [
     {
       value: 'hardlink',
-      label: 'HARDLINK',
+      label: 'Hardlink',
       icon: Link,
       recommended: true,
       summary:
-        'Instant 0s import with zero duplicate disk usage while torrents keep seeding (requires shared Docker mount).',
+        'Shares file data with the seeding torrent. Requires a shared mount, filesystem support and permission to create links.',
     },
     {
       value: 'move',
-      label: 'MOVE',
+      label: 'Move',
       icon: FolderInput,
       summary: 'Moves finished HTTP downloads directly; active torrents stay seeding-safe.',
     },
     {
       value: 'copy',
-      label: 'COPY',
+      label: 'Copy',
       icon: Copy,
       summary: 'Full independent file copy across separate disks; uses 2× space while seeding.',
     },
     {
       value: 'symlink',
-      label: 'SYMLINK',
+      label: 'Symlink',
       icon: CornerUpRight,
       summary: 'Symbolic pointer from library folder back to staging file.',
     },
@@ -140,6 +134,80 @@
   let loadingLibrary = $state(true);
   let savingFolders = $state(false);
   let foldersError = $state('');
+
+  // ── Lucian #228 cursor-lit border spotlight ──
+  let deckEl = $state<HTMLDivElement | null>(null);
+  let cardEls: Array<HTMLElement | null> = [];
+  let spotPos = { x: -500, y: -500 };
+  let spotOpacity = 0;
+  let spotTarget = 0;
+  let spotRaf = 0;
+  let spotLast = 0;
+
+  function applySpotlight() {
+    if (!deckEl) return;
+    const rb = deckEl.getBoundingClientRect();
+    const scaleX = deckEl.offsetWidth / (rb.width || 1);
+    for (const el of cardEls) {
+      if (!el) continue;
+      const r = el.getBoundingClientRect();
+      const lx = spotPos.x - (r.left - rb.left) * scaleX;
+      const ly = spotPos.y - (r.top - rb.top) * scaleX;
+      el.style.setProperty('--cx', `${lx.toFixed(1)}px`);
+      el.style.setProperty('--cy', `${ly.toFixed(1)}px`);
+      el.style.setProperty('--o', spotOpacity.toFixed(3));
+      const inner = el.firstElementChild as HTMLElement | null;
+      if (inner) {
+        inner.style.setProperty('--cx', `${(lx - 1.5).toFixed(1)}px`);
+        inner.style.setProperty('--cy', `${(ly - 1.5).toFixed(1)}px`);
+      }
+    }
+  }
+
+  function stepSpotlight(now: number) {
+    spotRaf = 0;
+    if (!deckEl) return;
+    const reduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const dt = Math.min(0.05, Math.max(0, (now - spotLast) / 1000));
+    spotLast = now;
+    spotOpacity +=
+      (spotTarget - spotOpacity) * (reduced ? 1 : Math.min(1, dt * (spotTarget ? 8 : 2.5)));
+    applySpotlight();
+    if (Math.abs(spotTarget - spotOpacity) > 0.005) {
+      spotRaf = requestAnimationFrame(stepSpotlight);
+    }
+  }
+
+  function kickSpotlight() {
+    if (!spotRaf && typeof requestAnimationFrame !== 'undefined') {
+      spotLast = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      spotRaf = requestAnimationFrame(stepSpotlight);
+    }
+  }
+
+  function onDeckPointerMove(e: PointerEvent) {
+    if (!deckEl) return;
+    const b = deckEl.getBoundingClientRect();
+    const scaleX = deckEl.offsetWidth / (b.width || 1);
+    spotPos = { x: (e.clientX - b.left) * scaleX, y: (e.clientY - b.top) * scaleX };
+    spotTarget = 1;
+    applySpotlight();
+    kickSpotlight();
+  }
+
+  function onDeckPointerLeave() {
+    spotTarget = 0;
+    kickSpotlight();
+  }
+
+  onDestroy(() => {
+    if (spotRaf && typeof cancelAnimationFrame !== 'undefined') {
+      cancelAnimationFrame(spotRaf);
+      spotRaf = 0;
+    }
+  });
 
   const activeSeedingPreset = $derived(
     matchingSeedingPresetId(
@@ -434,148 +502,206 @@
   });
 </script>
 
-<div class="download-clusters bento-download">
-  <!-- CLUSTER 1: Transfer & Seeding Engines -->
-  <section class="settings-cluster" aria-labelledby="dl-cluster-engines">
-    <header class="cluster-head">
-      <h2 id="dl-cluster-engines">Download &amp; Seeding Engines</h2>
-      <span class="cluster-sub">
-        Built-in multi-segment HTTP VIP accelerator and native BitTorrent post-import seeding
-      </span>
-    </header>
-
-    <div class="two-col-grid">
-      <!-- Tile 1: HTTP & VIP Segmented Engine -->
-      <button
-        type="button"
-        class="bento-card engine-tile"
-        aria-label="Configure HTTP & VIP Segmented Engine"
-        onclick={openHttpModal}
-      >
-        <div class="tile-top">
-          <div class="title-lead">
-            <span class="icon-cyan"><Zap size={18} aria-hidden="true" /></span>
-            <strong>HTTP &amp; VIP Segmented Engine</strong>
-          </div>
-          <Badge
-            variant="primary"
-            size="xs"
-            text={`${savedConcurrency}× FILES · ${savedSegments}× SEG`}
-          />
-        </div>
-
-        <p class="tile-desc">
-          Parallel HTTP Range byte-streaming for Fshare VIP, TorBox Cached Debrid, and direct HTTP
-          hosts.
-        </p>
-
-        <div class="pill-strip">
-          <span class="meta-pill">Concurrent: <b>{savedConcurrency}</b></span>
-          <span class="meta-pill">Segments: <b>{savedSegments}/file</b></span>
-          <span class="meta-pill">
-            Tail Split: <b>{savedAutoSpeedUp ? `Auto (${savedReassign} KiB)` : 'Off'}</b>
-          </span>
-        </div>
-
-        <div class="tile-foot">
-          <span>Active built-in engine</span>
-          <span class="cta-text">Configure →</span>
-        </div>
-      </button>
-
-      <!-- Tile 2: BitTorrent & Seeding Engine -->
-      <button
-        type="button"
-        class="bento-card engine-tile emerald"
-        aria-label="Configure BitTorrent & Seeding Engine"
-        onclick={openTorrentModal}
-      >
-        <div class="tile-top">
-          <div class="title-lead">
-            <span class="icon-emerald"><Network size={18} aria-hidden="true" /></span>
-            <strong>BitTorrent &amp; Seeding Engine</strong>
-          </div>
-          <Badge
-            variant="success"
-            size="xs"
-            text={Number(savedSeedRatioLimit) === 0
-              ? 'STOP ON IMPORT'
-              : `${savedSeedRatioLimit}× RATIO`}
-          />
-        </div>
-
-        <p class="tile-desc">
-          Imports finished torrents immediately while seeding quietly in the background until ratio
-          or time goals finish.
-        </p>
-
-        <div class="pill-strip">
-          <span class="meta-pill">Preset: <b>{savedSeedingPresetLabel}</b></span>
-          <span class="meta-pill">
-            Max Time: <b>{savedSeedTimeMinutes === 0 ? 'No cap' : `${savedSeedTimeMinutes}m`}</b>
-          </span>
-          <span class="meta-pill">
-            Staging: <b>{savedCleanupStaging ? 'Auto-Cleanup' : 'Keep Copy'}</b>
-          </span>
-        </div>
-
-        <div class="tile-foot">
-          <span>Native P2P fallback</span>
-          <span class="cta-text">Configure →</span>
-        </div>
-      </button>
-    </div>
-  </section>
-
-  <!-- CLUSTER 2: Staging & Library Placement -->
-  <section class="settings-cluster" aria-labelledby="dl-cluster-placement">
-    <header class="cluster-head">
-      <div class="head-left">
-        <h2 id="dl-cluster-placement">Staging &amp; File Placement Strategy</h2>
-      </div>
-      <a href={resolve('/arr/settings')} class="cluster-link">
-        <span>Multi-Root Library Folders &amp; Disk Scanner</span>
-        <ArrowRight size={16} aria-hidden="true" />
-      </a>
-    </header>
-
-    <button
-      type="button"
-      class="bento-card engine-tile gold"
-      aria-label="Configure Download Staging & File Placement Strategy"
-      onclick={openFoldersModal}
+<div
+  bind:this={deckEl}
+  class="download-deck u228"
+  role="region"
+  aria-label="Download engine settings"
+  onpointermove={onDeckPointerMove}
+  onpointerleave={onDeckPointerLeave}
+>
+  <div class="engine-grid">
+    <!-- Card 1: HTTP & VIP Segmented Engine -->
+    <article
+      bind:this={cardEls[0]}
+      class="u228-c engine-card"
+      style="--spot-a: var(--cui-primary); --spot-b: var(--cui-info);"
+      aria-labelledby="download-engine-title"
     >
-      <div class="tile-top">
-        <div class="title-lead">
-          <span class="icon-gold"><FolderOpen size={18} aria-hidden="true" /></span>
-          <strong>Download Staging &amp; Placement Mode</strong>
+      <div class="u228-in engine-inner">
+        <header class="engine-card-head">
+          <div class="engine-title-wrap">
+            <span class="engine-icon cyan" aria-hidden="true">
+              <Gauge size={18} aria-hidden="true" />
+            </span>
+            <div>
+              <h2 id="download-engine-title">HTTP &amp; VIP Segmented Engine</h2>
+              <p class="engine-sub">Parallel byte-range workers &amp; dynamic tail splitting</p>
+            </div>
+          </div>
+          <Badge tone={savedAutoSpeedUp ? 'success' : 'neutral'} size="xs" dot={savedAutoSpeedUp}>
+            {savedAutoSpeedUp ? 'Auto Speed-Up' : 'Fixed Segments'}
+          </Badge>
+        </header>
+
+        <div class="kpi-trio">
+          <div class="kpi-box">
+            <small>Concurrent</small>
+            <b class="mono">{savedConcurrency}</b>
+          </div>
+          <div class="kpi-box">
+            <small>Segments / File</small>
+            <b class="mono">{savedSegments}</b>
+          </div>
+          <div class="kpi-box">
+            <small>Tail Reassign</small>
+            <b class="mono">{savedReassign} <span class="kpi-unit">KiB</span></b>
+          </div>
         </div>
-        <Badge variant="warning" size="xs" text={savedLinkKind.toUpperCase()} />
+
+        <div class="engine-card-foot">
+          <span class="foot-path mono" title={savedDownloadPath || '/downloads'}>
+            {savedDownloadPath || '/downloads'}
+          </span>
+          <Button
+            variant="primary"
+            accent="var(--cui-primary)"
+            size="sm"
+            aria-label="Configure HTTP & VIP Segmented Engine"
+            onclick={openHttpModal}
+          >
+            Configure HTTP Engine
+          </Button>
+        </div>
+      </div>
+    </article>
+
+    <!-- Card 2: BitTorrent & Seeding Engine -->
+    <article
+      bind:this={cardEls[1]}
+      class="u228-c engine-card"
+      style="--spot-a: var(--cui-secondary); --spot-b: var(--cui-primary);"
+      aria-labelledby="torrent-engine-title"
+    >
+      <div class="u228-in engine-inner">
+        <header class="engine-card-head">
+          <div class="engine-title-wrap">
+            <span class="engine-icon mint" aria-hidden="true">
+              <Network size={18} aria-hidden="true" />
+            </span>
+            <div>
+              <h2 id="torrent-engine-title">BitTorrent &amp; Seeding Engine</h2>
+              <p class="engine-sub">
+                Instant library import with seeding-safe background ratio caps
+              </p>
+            </div>
+          </div>
+          <Badge tone="secondary" size="xs">{savedSeedingPresetLabel}</Badge>
+        </header>
+
+        <div class="kpi-trio">
+          <div class="kpi-box">
+            <small>Target Ratio</small>
+            <b class="mono">
+              {Number(savedSeedRatioLimit) === 0 ? '0×' : `${savedSeedRatioLimit}×`}
+            </b>
+          </div>
+          <div class="kpi-box">
+            <small>Max Seed Time</small>
+            <b class="mono">
+              {savedSeedTimeMinutes === 0 ? 'No cap' : `${savedSeedTimeMinutes}m`}
+            </b>
+          </div>
+          <div class="kpi-box">
+            <small>Staging Copy</small>
+            <b class="mono">{savedCleanupStaging ? 'Auto-clean' : 'Keep'}</b>
+          </div>
+        </div>
+
+        <div class="engine-card-foot">
+          <span class="foot-hint">
+            {Number(savedSeedRatioLimit) === 0
+              ? 'Stops seeding immediately after import'
+              : 'Seeds quietly until ratio or time cap finishes'}
+          </span>
+          <Button
+            variant="primary"
+            accent="var(--cui-secondary)"
+            size="sm"
+            aria-label="Configure BitTorrent & Seeding Engine"
+            onclick={openTorrentModal}
+          >
+            Configure BitTorrent
+          </Button>
+        </div>
+      </div>
+    </article>
+  </div>
+
+  <!-- Card 3: Staging & File Placement Strategy -->
+  <section
+    bind:this={cardEls[2]}
+    class="u228-c placement-deck"
+    style="--spot-a: var(--cui-gold); --spot-b: var(--cui-warning);"
+    aria-labelledby="dl-cluster-placement"
+  >
+    <div class="u228-in engine-inner">
+      <header class="engine-card-head">
+        <div class="engine-title-wrap">
+          <span class="engine-icon gold" aria-hidden="true">
+            <FolderOpen size={18} aria-hidden="true" />
+          </span>
+          <div>
+            <h2 id="dl-cluster-placement">Staging &amp; File Placement Strategy</h2>
+            <p class="engine-sub">
+              {PLACEMENT_MODES.find((m) => m.value === savedLinkKind)?.summary ??
+                'Controls where active downloads stage and how finished files enter your library.'}
+            </p>
+          </div>
+        </div>
+        <div class="placement-head-right">
+          <Badge tone="warning" size="xs" text={savedLinkKind.toUpperCase()} />
+          <a href={resolve('/arr/settings')} class="cluster-link">
+            <span>Multi-Root Library Folders &amp; Disk scanner</span>
+            <ArrowRight size={15} aria-hidden="true" />
+          </a>
+        </div>
+      </header>
+
+      <div class="placement-path-grid">
+        <div class="path-cell">
+          <small>Staging Folder</small>
+          <code class="mono">{savedDownloadPath || '/downloads'}</code>
+        </div>
+        <div class="path-cell">
+          <small>Movies Root</small>
+          <code class="mono">{savedMoviesRoot || 'Managed via /arr/settings'}</code>
+        </div>
+        <div class="path-cell">
+          <small>Series Root</small>
+          <code class="mono">{savedSeriesRoot || 'Managed via /arr/settings'}</code>
+        </div>
+        <div class="path-cell">
+          <small>Auto-Grab Policy</small>
+          <div class="path-badge-row">
+            <Badge
+              tone={savedAutoGrabEnabled ? 'success' : 'neutral'}
+              size="xs"
+              dot={savedAutoGrabEnabled}
+            >
+              {savedAutoGrabEnabled ? 'ON' : 'OFF'}
+            </Badge>
+          </div>
+        </div>
       </div>
 
-      <p class="tile-desc">
-        {PLACEMENT_MODES.find((m) => m.value === savedLinkKind)?.summary ??
-          'Controls where active downloads stage and how finished files enter your library.'}
-      </p>
-
-      <div class="pill-strip">
-        <span class="meta-pill mono">Staging: <b>{savedDownloadPath || '/downloads'}</b></span>
-        <span class="meta-pill mono">
-          Movies Default: <b>{savedMoviesRoot || 'Managed via /arr/settings'}</b>
+      <div class="engine-card-foot">
+        <span class="foot-hint">
+          {loadingLibrary
+            ? 'Checking paths…'
+            : 'Shared-mount hardlinks recommended for seeding safety'}
         </span>
-        <span class="meta-pill mono">
-          Series Default: <b>{savedSeriesRoot || 'Managed via /arr/settings'}</b>
-        </span>
-        <span class="meta-pill mono">
-          Auto-Grab: <b>{savedAutoGrabEnabled ? 'ON' : 'OFF'}</b>
-        </span>
+        <Button
+          variant="primary"
+          accent="var(--cui-gold)"
+          size="sm"
+          aria-label="Configure Download staging & File Placement Strategy"
+          onclick={openFoldersModal}
+        >
+          Configure Paths &amp; Mode
+        </Button>
       </div>
-
-      <div class="tile-foot">
-        <span>{loadingLibrary ? 'Checking paths…' : 'Shared-mount hardlinks recommended'}</span>
-        <span class="cta-text">Configure Paths &amp; Mode →</span>
-      </div>
-    </button>
+    </div>
   </section>
 </div>
 
@@ -590,7 +716,7 @@
   {#snippet header()}
     <div class="modal-head-wrap">
       <div>
-        <h3>HTTP &amp; VIP Segmented Engine</h3>
+        <h3>HTTP &amp; VIP segmented engine</h3>
         <p class="modal-sub">
           Tune concurrent transfers and parallel byte-range connections per file.
         </p>
@@ -616,10 +742,10 @@
   >
     <div class="two-field-grid">
       <label class="field-col" for="b-dl-concurrency">
-        <span class="field-label">CONCURRENT DOWNLOADS (1–10)</span>
+        <span class="field-label">Concurrent downloads (1–10)</span>
         <input
           id="b-dl-concurrency"
-          class="cyber-input mono"
+          class="cui-field cyber-input mono"
           type="number"
           min="1"
           max="10"
@@ -629,10 +755,10 @@
       </label>
 
       <label class="field-col" for="b-dl-segments">
-        <span class="field-label">SEGMENTS PER FILE (1–16)</span>
+        <span class="field-label">Segments per file (1–16)</span>
         <input
           id="b-dl-segments"
-          class="cyber-input mono"
+          class="cui-field cyber-input mono"
           type="number"
           min="1"
           max="16"
@@ -643,10 +769,10 @@
     </div>
 
     <label class="field-col" for="b-dl-reassign">
-      <span class="field-label">TAIL REASSIGN THRESHOLD (KiB)</span>
+      <span class="field-label">Tail reassign threshold (KiB)</span>
       <input
         id="b-dl-reassign"
-        class="cyber-input mono"
+        class="cui-field cyber-input mono"
         type="number"
         min="64"
         max="65536"
@@ -656,7 +782,13 @@
     </label>
 
     <label class="check-card" for="b-dl-autospeed">
-      <input id="b-dl-autospeed" type="checkbox" bind:checked={autoSpeedUp} />
+      <input
+        id="b-dl-autospeed"
+        class="cui-switch"
+        type="checkbox"
+        role="switch"
+        bind:checked={autoSpeedUp}
+      />
       <div>
         <strong>Auto Speed-Up Slow Tail Segments</strong>
         <small>
@@ -675,7 +807,7 @@
       <Button variant="ghost" size="sm" disabled={savingHttp} onclick={closeModal}>Cancel</Button>
       <Button variant="primary" size="sm" loading={savingHttp} onclick={() => void saveHttpConfig()}
         ><Save size={16} aria-hidden="true" />
-        SAVE HTTP ENGINE
+        Save HTTP engine
       </Button>
     </div>
   {/snippet}
@@ -692,7 +824,7 @@
   {#snippet header()}
     <div class="modal-head-wrap">
       <div>
-        <h3>BitTorrent &amp; Seeding Engine</h3>
+        <h3>BitTorrent &amp; seeding engine</h3>
         <p class="modal-sub">
           Post-import background seeding ratio, time cap, and staging cleanup.
         </p>
@@ -737,10 +869,10 @@
 
     <div class="two-field-grid">
       <label class="field-col" for="b-dl-seed-ratio">
-        <span class="field-label">TARGET SEED RATIO</span>
+        <span class="field-label">Target seed ratio</span>
         <input
           id="b-dl-seed-ratio"
-          class="cyber-input mono"
+          class="cui-field cyber-input mono"
           type="number"
           min="0"
           max="50"
@@ -751,10 +883,10 @@
       </label>
 
       <label class="field-col" for="b-dl-seed-time">
-        <span class="field-label">MAX SEED TIME (MINUTES)</span>
+        <span class="field-label">Max seed time (minutes)</span>
         <input
           id="b-dl-seed-time"
-          class="cyber-input mono"
+          class="cui-field cyber-input mono"
           type="number"
           min="0"
           max="43200"
@@ -766,7 +898,13 @@
     </div>
 
     <label class="check-card" for="b-dl-seed-cleanup">
-      <input id="b-dl-seed-cleanup" type="checkbox" bind:checked={cleanupStagingOnSeedStop} />
+      <input
+        id="b-dl-seed-cleanup"
+        class="cui-switch"
+        type="checkbox"
+        role="switch"
+        bind:checked={cleanupStagingOnSeedStop}
+      />
       <div>
         <strong>Auto-Cleanup Staging Copy on Seed Completion</strong>
         <small>
@@ -792,24 +930,24 @@
         loading={savingTorrent}
         onclick={() => void saveTorrentConfig()}
         ><Save size={16} aria-hidden="true" />
-        APPLY ENGINE
+        Apply engine
       </Button>
     </div>
   {/snippet}
 </Modal>
 
-<!-- MODAL 3: Download Staging & File Placement -->
+<!-- MODAL 3: Download staging & File Placement -->
 <Modal
   open={activeModal === 'folders'}
   onClose={closeModal}
   maxWidth="700px"
   accent="var(--cui-gold)"
-  ariaLabel="Configure Download Staging & File Placement"
+  ariaLabel="Configure Download staging & File Placement"
 >
   {#snippet header()}
     <div class="modal-head-wrap">
       <div>
-        <h3>Download Staging &amp; File Placement Strategy</h3>
+        <h3>Download staging &amp; file placement strategy</h3>
         <p class="modal-sub">
           Configure temporary download staging and how finished media lands in your library.
         </p>
@@ -834,10 +972,10 @@
     }}
   >
     <label class="field-col" for="b-dl-path">
-      <span class="field-label">DOWNLOAD STAGING FOLDER (CONTAINER PATH)</span>
+      <span class="field-label">Download staging folder (container path)</span>
       <input
         id="b-dl-path"
-        class="cyber-input mono"
+        class="cui-field cyber-input mono"
         bind:value={downloadPath}
         placeholder="/data/downloads"
       />
@@ -845,20 +983,20 @@
 
     <div class="two-field-grid">
       <label class="field-col" for="b-dl-movies-root">
-        <span class="field-label">DEFAULT MOVIES PLACEMENT ROOT (OPTIONAL)</span>
+        <span class="field-label">Default movies placement root (optional)</span>
         <input
           id="b-dl-movies-root"
-          class="cyber-input mono"
+          class="cui-field cyber-input mono"
           bind:value={moviesRoot}
           placeholder="/data/media/movies"
         />
       </label>
 
       <label class="field-col" for="b-dl-series-root">
-        <span class="field-label">DEFAULT TV SERIES PLACEMENT ROOT (OPTIONAL)</span>
+        <span class="field-label">Default TV series placement root (optional)</span>
         <input
           id="b-dl-series-root"
-          class="cyber-input mono"
+          class="cui-field cyber-input mono"
           bind:value={seriesRoot}
           placeholder="/data/media/tv"
         />
@@ -866,7 +1004,7 @@
     </div>
 
     <div class="field-col">
-      <span class="field-label">FILE PLACEMENT STRATEGY</span>
+      <span class="field-label">File placement strategy</span>
       <div class="placement-grid" role="radiogroup" aria-label="File placement strategy">
         {#each PLACEMENT_MODES as mode (mode.value)}
           <button
@@ -884,7 +1022,7 @@
               <mode.icon size={16} aria-hidden="true" />
               <strong>{mode.label}</strong>
               {#if mode.recommended}
-                <Badge variant="success" size="xs" text="RECOMMENDED" />
+                <Badge variant="success" size="xs" text="Recommended" />
               {/if}
             </div>
             <small>{mode.summary}</small>
@@ -893,15 +1031,20 @@
       </div>
     </div>
 
-    <label class="u433-row" for="b-dl-auto-grab">
-      <input id="b-dl-auto-grab" class="u433-in" type="checkbox" bind:checked={autoGrabEnabled} />
-      <span class="u433-box" aria-hidden="true"></span>
-      <span class="u433-copy">
-        <span class="u433-title">Background Auto-Grab</span>
-        <span class="u433-desc">
-          Off by default. Turn on only after reviewing Quality Profiles, Root Folders, and Indexers
+    <label class="check-card" for="b-dl-auto-grab">
+      <input
+        id="b-dl-auto-grab"
+        class="cui-switch"
+        type="checkbox"
+        role="switch"
+        bind:checked={autoGrabEnabled}
+      />
+      <span>
+        <strong>Background Auto-Grab</strong>
+        <small>
+          Off by default. Turn on only after reviewing Quality profiles, Root Folders, and Indexers
           to allow automatic Wanted, RSS, and Fshare catalog downloads.
-        </span>
+        </small>
       </span>
     </label>
 
@@ -928,42 +1071,228 @@
 </Modal>
 
 <style>
-  .download-clusters {
+  .download-deck {
     display: flex;
     flex-direction: column;
-    gap: var(--cui-space-lg);
-    max-width: 1240px;
+    gap: var(--cui-space-md);
     width: 100%;
-    margin: 0 auto;
-    padding-bottom: var(--cui-space-xl);
+    min-width: 0;
+    padding-bottom: var(--cui-space-md);
+    --o: 0;
   }
 
-  .settings-cluster {
+  .engine-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--cui-space-md);
+    align-items: stretch;
+  }
+
+  /* Lucian #228 cursor-lit glowing chamfered border wrapper */
+  .u228-c {
+    position: relative;
+    padding: 1.5px;
+    clip-path: var(--cui-chamfer-md);
+    background: color-mix(in srgb, var(--spot-a, var(--cui-primary)) 22%, var(--cui-line));
+  }
+
+  .u228-c::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    opacity: var(--o, 0);
+    background: radial-gradient(
+      260px circle at var(--cx, -500px) var(--cy, -500px),
+      color-mix(in srgb, var(--spot-a, var(--cui-primary)) 92%, transparent) 0%,
+      color-mix(in srgb, var(--spot-b, var(--cui-info)) 48%, transparent) 42%,
+      transparent 72%
+    );
+    pointer-events: none;
+  }
+
+  .u228-in {
+    position: relative;
+    z-index: 1;
+    height: 100%;
+    clip-path: var(--cui-chamfer-md);
+    background: color-mix(in srgb, var(--cui-surface-2) 94%, transparent);
+    overflow: hidden;
+  }
+
+  .u228-in::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    opacity: var(--o, 0);
+    background: radial-gradient(
+      340px circle at var(--cx, -500px) var(--cy, -500px),
+      color-mix(in srgb, var(--spot-a, var(--cui-primary)) 10%, transparent),
+      transparent 62%
+    );
+    pointer-events: none;
+  }
+
+  .engine-inner {
+    position: relative;
     display: flex;
     flex-direction: column;
+    gap: var(--cui-space-md);
+    padding: 20px;
+    box-sizing: border-box;
+  }
+
+  .engine-inner > * {
+    position: relative;
+    z-index: 1;
+  }
+
+  .engine-card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
     gap: var(--cui-space-sm);
   }
 
-  .cluster-head {
+  .engine-title-wrap {
     display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--cui-space-xs) var(--cui-space-md);
-    padding-bottom: 6px;
-    border-bottom: 1px solid var(--cui-glass-border);
+    align-items: flex-start;
+    gap: 12px;
+    min-width: 0;
   }
 
-  .cluster-head h2 {
+  .engine-icon {
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    flex: none;
+    clip-path: var(--cui-chamfer-xs);
+    border: 1px solid var(--cui-line);
+    background: var(--cui-surface-1);
+  }
+
+  .engine-icon.cyan {
+    color: var(--cui-primary);
+    border-color: color-mix(in srgb, var(--cui-primary) 42%, var(--cui-line));
+  }
+
+  .engine-icon.mint {
+    color: var(--cui-secondary);
+    border-color: color-mix(in srgb, var(--cui-secondary) 42%, var(--cui-line));
+  }
+
+  .engine-icon.gold {
+    color: var(--cui-gold);
+    border-color: color-mix(in srgb, var(--cui-gold) 42%, var(--cui-line));
+  }
+
+  .engine-title-wrap h2 {
     margin: 0;
     font-family: var(--cui-font-heading);
-    font-size: 1.05rem;
+    font-size: var(--cui-text-base);
+    font-weight: 800;
     color: var(--cui-text-primary);
   }
 
-  .cluster-sub {
+  .engine-sub {
+    margin: 3px 0 0;
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-secondary);
+    line-height: 1.4;
+  }
+
+  .kpi-trio {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--cui-space-xs);
+  }
+
+  .kpi-box {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px 14px;
+    border: 1px solid var(--cui-line);
+    clip-path: var(--cui-chamfer-xs);
+    background: color-mix(in srgb, var(--cui-surface-1) 86%, transparent);
+  }
+
+  .kpi-box small {
+    color: var(--cui-text-tertiary);
+    font: 600 var(--cui-text-xs)/1.2 var(--cui-font-body);
+  }
+
+  .kpi-box b {
+    color: var(--cui-text-primary);
+    font-size: var(--cui-text-xl);
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.1;
+  }
+
+  .kpi-unit {
+    font-size: var(--cui-text-xs);
+    font-weight: 600;
+    color: var(--cui-text-secondary);
+  }
+
+  .placement-head-right {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--cui-space-sm);
+  }
+
+  .placement-path-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--cui-space-xs);
+  }
+
+  .path-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px 14px;
+    border: 1px solid var(--cui-line);
+    clip-path: var(--cui-chamfer-xs);
+    background: color-mix(in srgb, var(--cui-surface-1) 86%, transparent);
+    min-width: 0;
+  }
+
+  .path-cell small {
+    color: var(--cui-text-tertiary);
+    font: 600 var(--cui-text-xs)/1.2 var(--cui-font-body);
+  }
+
+  .path-cell code {
+    color: var(--cui-text-primary);
+    font-size: var(--cui-text-xs);
+    overflow-wrap: anywhere;
+  }
+
+  .path-badge-row {
+    display: flex;
+    align-items: center;
+  }
+
+  .engine-card-foot {
+    margin-top: auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--cui-space-sm);
+    padding-top: 12px;
+    border-top: 1px solid var(--cui-line);
+  }
+
+  .foot-path,
+  .foot-hint {
     font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
+    overflow-wrap: anywhere;
   }
 
   .cluster-link {
@@ -972,7 +1301,7 @@
     min-height: 28px;
     gap: 4px;
     font-family: var(--cui-font-mono);
-    font-size: 0.7rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     color: var(--cui-primary);
     text-decoration: none;
@@ -982,117 +1311,30 @@
     text-decoration: underline;
   }
 
-  .two-col-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--cui-space-sm);
+  .cluster-link:focus-visible,
+  .seed-preset-btn:focus-visible,
+  .placement-card:focus-visible {
+    outline: var(--cui-focus-ring);
+    outline-offset: var(--cui-focus-offset);
   }
 
-  .engine-tile {
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    align-items: stretch;
-    gap: 0.65rem;
-    padding: 0.95rem 1.1rem;
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 26%, var(--cui-glass-border));
-    box-shadow: var(--cui-shadow-glass);
-    color: inherit;
-    text-align: start;
-    cursor: pointer;
-    min-width: 0;
-    transition:
-      border-color var(--cui-duration-fast) var(--cui-ease-standard),
-      background var(--cui-duration-fast) var(--cui-ease-standard);
+  @media (max-width: 1024px) {
+    .placement-path-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
 
-  .engine-tile.emerald {
-    border-color: color-mix(in srgb, var(--cui-secondary) 28%, var(--cui-glass-border));
+  @media (max-width: 960px) {
+    .engine-grid {
+      grid-template-columns: 1fr;
+    }
   }
 
-  .engine-tile.gold {
-    border-color: color-mix(in srgb, var(--cui-gold) 28%, var(--cui-glass-border));
-  }
-
-  .engine-tile:hover {
-    border-color: var(--cui-primary);
-    background: color-mix(in srgb, var(--cui-primary) 5%, var(--cui-glass));
-  }
-
-  .tile-top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--cui-space-xs);
-  }
-
-  .title-lead {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-  }
-
-  .title-lead strong {
-    font-family: var(--cui-font-heading);
-    font-size: 0.98rem;
-    color: var(--cui-text-primary);
-  }
-
-  .icon-cyan {
-    color: var(--cui-primary);
-  }
-
-  .icon-emerald {
-    color: var(--cui-secondary);
-  }
-
-  .icon-gold {
-    color: var(--cui-gold);
-  }
-
-  .tile-desc {
-    margin: 0;
-    font-size: 0.76rem;
-    line-height: 1.45;
-    color: var(--cui-text-secondary);
-  }
-
-  .pill-strip {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
-  .meta-pill {
-    padding: 3px 8px;
-    border-radius: var(--cui-radius-sm);
-    background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
-    font-family: var(--cui-font-mono);
-    font-size: 0.67rem;
-    color: var(--cui-text-tertiary);
-  }
-
-  .meta-pill b {
-    color: var(--cui-text-primary);
-  }
-
-  .tile-foot {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--cui-space-xs);
-    padding-top: 0.5rem;
-    border-top: 1px solid var(--cui-glass-border);
-    font-family: var(--cui-font-mono);
-    font-size: 0.67rem;
-    color: var(--cui-text-tertiary);
-  }
-
-  .cta-text {
-    color: var(--cui-primary);
-    font-weight: 700;
+  @media (max-width: 640px) {
+    .kpi-trio,
+    .placement-path-grid {
+      grid-template-columns: 1fr;
+    }
   }
 
   /* ── Modals ── */
@@ -1139,25 +1381,14 @@
 
   .field-label {
     font-family: var(--cui-font-mono);
-    font-size: 0.64rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
-    letter-spacing: 0.08em;
     color: var(--cui-text-tertiary);
   }
 
   .field-col small {
-    font-size: 0.7rem;
-    color: var(--cui-text-tertiary);
-  }
-
-  .cyber-input {
-    min-height: var(--cui-touch-min);
-    padding: 0 0.75rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-input-bg);
-    color: var(--cui-text-primary);
     font-size: var(--cui-text-xs);
+    color: var(--cui-text-tertiary);
   }
 
   .mono {
@@ -1167,33 +1398,28 @@
 
   .check-card {
     display: flex;
-    align-items: flex-start;
-    gap: 0.6rem;
-    padding: 0.7rem 0.85rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-2);
+    align-items: center;
+    gap: 14px;
+    min-height: var(--cui-touch-min);
+    padding-block: var(--cui-space-sm);
+    border-block-start: 1px solid var(--cui-glass-border);
     cursor: pointer;
   }
 
   .check-card input {
-    width: 18px;
-    height: 18px;
-    margin-top: 2px;
-    accent-color: var(--cui-primary);
-    flex-shrink: 0;
+    order: 1;
+    margin-inline-start: auto;
   }
-
   .check-card strong {
     display: block;
-    font-size: var(--cui-text-xs);
+    font-size: var(--cui-text-sm);
     color: var(--cui-text-primary);
   }
 
   .check-card small {
     display: block;
     margin-top: 2px;
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     line-height: 1.4;
     color: var(--cui-text-secondary);
   }
@@ -1216,12 +1442,20 @@
     align-items: flex-start;
     gap: 4px;
     padding: 0.6rem 0.75rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control);
+    border: 1px solid var(--cui-line);
     background: var(--cui-surface-2);
     color: var(--cui-text-secondary);
     text-align: start;
     cursor: pointer;
+    transition:
+      border-color var(--cui-duration-fast) var(--cui-ease-out),
+      background-color var(--cui-duration-fast) var(--cui-ease-out);
+  }
+
+  .seed-preset-btn:hover,
+  .placement-card:hover {
+    border-color: var(--cui-line-strong);
   }
 
   .seed-preset-btn.selected {
@@ -1248,7 +1482,7 @@
   .preset-top code {
     margin-inline-start: auto;
     font-family: var(--cui-font-mono);
-    font-size: 0.64rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-secondary);
   }
 
@@ -1258,7 +1492,7 @@
 
   .seed-preset-btn small,
   .placement-card small {
-    font-size: 0.7rem;
+    font-size: var(--cui-text-xs);
     line-height: 1.35;
     color: var(--cui-text-tertiary);
   }
@@ -1267,7 +1501,7 @@
     margin: 0;
     padding: var(--cui-space-xs) var(--cui-space-sm);
     border-radius: var(--cui-radius-sm);
-    border: 1px solid color-mix(in srgb, var(--cui-danger) 40%, var(--cui-glass-border));
+    border: 1px solid color-mix(in srgb, var(--cui-danger) 40%, var(--cui-line));
     background: color-mix(in srgb, var(--cui-danger) 10%, var(--cui-surface-1));
     color: var(--cui-danger);
     font-size: var(--cui-text-xs);
@@ -1279,12 +1513,6 @@
     gap: var(--cui-space-xs);
   }
 
-  @media (max-width: 900px) {
-    .two-col-grid {
-      grid-template-columns: 1fr;
-    }
-  }
-
   @media (max-width: 640px) {
     .two-field-grid,
     .placement-grid,
@@ -1294,7 +1522,8 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .engine-tile {
+    .seed-preset-btn,
+    .placement-card {
       transition: none;
     }
   }

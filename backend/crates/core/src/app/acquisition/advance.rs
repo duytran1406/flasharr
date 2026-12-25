@@ -70,6 +70,16 @@ impl Supervisor {
             let again = match acquisition.state {
                 AcquisitionState::Queued => self.start(&acquisition).await?,
                 AcquisitionState::Resolving => self.resolve_step(acquisition).await?,
+                AcquisitionState::Downloading | AcquisitionState::Placing
+                    if acquisition.files.iter().any(|f| f.tracking.is_some()) =>
+                {
+                    let lock = self.file_lock(id);
+                    let _guard = lock.lock().await;
+                    if let Some(current) = self.repo.get(id).await? {
+                        self.drive_files(current).await?;
+                    }
+                    false
+                }
                 AcquisitionState::Placing => self.place_step(acquisition).await?,
                 AcquisitionState::Importing => {
                     self.start_import(acquisition.id);
@@ -110,7 +120,9 @@ impl Supervisor {
                     self.wake(id);
                 }
             }
-            AcquisitionState::Resolving => self.wake(id),
+            AcquisitionState::Resolving
+            | AcquisitionState::Downloading
+            | AcquisitionState::Placing => self.wake(id),
             _ => {}
         }
         Ok(())
@@ -206,14 +218,21 @@ impl Supervisor {
                         "The download client for this link is no longer available.",
                     )
                 })?;
-                let links = match resolver
-                    .resolve_for_target(&acquisition.locator, acquisition.target.as_ref())
-                    .await?
-                {
-                    ResolveOutcome::Pending { retry_after } => {
-                        return Ok(Prepared::Pending(retry_after));
+                let links = {
+                    let _permit = self
+                        .resolve_semaphore
+                        .acquire()
+                        .await
+                        .map_err(|_| CoreError::unavailable("resolve gate closed"))?;
+                    match resolver
+                        .resolve_for_target(&acquisition.locator, acquisition.target.as_ref())
+                        .await?
+                    {
+                        ResolveOutcome::Pending { retry_after } => {
+                            return Ok(Prepared::Pending(retry_after));
+                        }
+                        ResolveOutcome::Ready(links) => links,
                     }
-                    ResolveOutcome::Ready(links) => links,
                 };
                 if links.is_empty() {
                     return Err(CoreError::not_found(
@@ -266,13 +285,19 @@ impl Supervisor {
     async fn record_plan(
         &self,
         acquisition: Acquisition,
-        files: Vec<AcquisitionFile>,
+        mut files: Vec<AcquisitionFile>,
         title: Option<String>,
     ) -> Result<Option<Acquisition>, CoreError> {
         let derived = acquisition.title == default_title(&acquisition.locator);
         let applied = self
             .save_same_state(&acquisition, |a| {
                 if !files.is_empty() {
+                    for file in &mut files {
+                        if let Some(existing) = a.files.iter().find(|old| old.name == file.name) {
+                            file.tracking = existing.tracking.clone();
+                            file.placed_path = existing.placed_path.clone();
+                        }
+                    }
                     a.files = files;
                 }
                 if let (true, Some(title)) = (derived, title) {
@@ -363,7 +388,8 @@ impl Supervisor {
         acquisition: Acquisition,
         delay: Duration,
     ) -> Result<bool, CoreError> {
-        let until = self.after(delay);
+        let attempts = acquisition.plan.current().map_or(0, |step| step.attempts);
+        let until = self.after(delay + self.jitter_for(&acquisition.id, attempts));
         let applied = self
             .save_same_state(&acquisition, |a| {
                 if let Some(step) = a.plan.current_mut() {
@@ -465,5 +491,6 @@ fn file_of(link: &DirectLink) -> AcquisitionFile {
         name: link.file_name.clone(),
         size_bytes: link.size_bytes,
         placed_path: None,
+        tracking: None,
     }
 }

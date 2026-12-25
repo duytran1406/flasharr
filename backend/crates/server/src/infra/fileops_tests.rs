@@ -345,6 +345,7 @@ fn movie_acquisition(id: &str, kind: MediaKind, target: Target, files: &[&str]) 
                 name: (*name).into(),
                 size_bytes: None,
                 placed_path: None,
+                tracking: None,
             })
             .collect(),
         plan: Plan::new(vec![engine]).unwrap(),

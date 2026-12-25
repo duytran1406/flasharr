@@ -1,5 +1,7 @@
 <!-- Lucian UX/UI Prompt #433 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#433 -->
+<!-- Lucian UX/UI Prompt #244 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#244 -->
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { Network, Trash2 } from 'lucide-svelte';
   /**
    * Creates or edits one plugin instance. The fields come from the plugin's
@@ -8,6 +10,13 @@
    * keeps the stored value, and "Clear" removes it.
    */
   import { Badge, Button } from '@media-set/core-ui';
+  import FormErrorSummary from '$lib/components/ui/FormErrorSummary.svelte';
+  import {
+    prefersReducedMotion,
+    scrollAndFocusField,
+    triggerShakeFields,
+    type ValidationSummaryItem,
+  } from '$lib/components/ui/formValidation';
   import { fieldErrorsOf, messageOf, type FieldErrors } from '$lib/api/fieldErrors';
   import type { HealthCheckDto } from '$lib/api/generated/HealthCheckDto';
   import type { PluginDto } from '$lib/api/generated/PluginDto';
@@ -59,6 +68,11 @@
   let saving = $state(false);
   let testing = $state(false);
   let testResult = $state<HealthCheckDto | null>(null);
+  let tried = $state(false);
+  let summaryKeys = $state<string[]>([]);
+  let shakingKeys = $state<string[]>([]);
+  let stopShake = () => {};
+  let focusTimer: ReturnType<typeof setTimeout> | null = null;
 
   const isAlert = $derived(isAlertPlugin(plugin.plugin));
   const regularSettingFields = $derived(
@@ -67,6 +81,75 @@
   const allAlertTriggersSelected = $derived(
     isAlert && ALERT_TRIGGER_SPECS.every((spec) => form.values[spec.key] === true),
   );
+
+  function fieldIdOf(name: string): string {
+    if (name === 'name') return 'pif-name';
+    if (secretFields(plugin).some((f) => f.name === name)) return `pif-secret-${name}`;
+    return `pif-setting-${name}`;
+  }
+
+  function fieldLabelOf(name: string): string {
+    if (name === 'name') return 'Name';
+    return plugin.fields.find((f) => f.name === name)?.label ?? name;
+  }
+
+  function collectProblems(): FieldErrors {
+    const built = instance ? toUpdatePayload(plugin, form) : toCreatePayload(plugin, form);
+    const next: FieldErrors = { ...built.problems };
+    if (!form.name.trim()) next.name = 'Enter a display name.';
+    for (const field of regularSettingFields) {
+      if (field.kind === 'bool' || !field.required) continue;
+      const val = String(form.values[field.name] ?? '').trim();
+      if (!val && !next[field.name]) next[field.name] = `${field.label} is required.`;
+    }
+    for (const field of secretFields(plugin)) {
+      const isSet = secretIsSet(instance, field.name) && !form.cleared.includes(field.name);
+      if (field.required && !isSet && !form.secrets[field.name]?.trim() && !next[field.name]) {
+        next[field.name] = `${field.label} is required.`;
+      }
+    }
+    return next;
+  }
+
+  function applyValidationFeedback(problems: FieldErrors) {
+    tried = true;
+    fields = problems;
+    const keys = Object.keys(problems);
+    summaryKeys = [...new Set([...summaryKeys, ...keys])];
+    stopShake();
+    stopShake = triggerShakeFields(keys, (next) => (shakingKeys = next));
+    if (focusTimer) clearTimeout(focusTimer);
+    if (keys.length > 0) {
+      const firstId = fieldIdOf(keys[0]!);
+      focusTimer = setTimeout(
+        () => {
+          focusTimer = null;
+          scrollAndFocusField(firstId);
+        },
+        prefersReducedMotion() ? 0 : 200,
+      );
+    }
+  }
+
+  function refreshLiveValidation() {
+    if (!tried) return;
+    fields = collectProblems();
+  }
+
+  const summaryItems = $derived<ValidationSummaryItem[]>(
+    summaryKeys.map((key) => ({
+      key,
+      fieldId: fieldIdOf(key),
+      label: fieldLabelOf(key),
+      message: fields[key] ?? '',
+      fixed: !fields[key],
+    })),
+  );
+
+  onDestroy(() => {
+    stopShake();
+    if (focusTimer) clearTimeout(focusTimer);
+  });
 
   function selectAllAlertTriggers() {
     for (const spec of ALERT_TRIGGER_SPECS) {
@@ -84,15 +167,18 @@
 
   /** Builds the payload and stores it; `false` when the browser already found problems. */
   async function submit(): Promise<boolean> {
+    const localProblems = collectProblems();
+    if (Object.keys(localProblems).length > 0) {
+      applyValidationFeedback(localProblems);
+      return false;
+    }
+    fields = {};
+    summaryKeys = [];
     if (instance) {
       const built = toUpdatePayload(plugin, form);
-      fields = built.problems;
-      if (Object.keys(built.problems).length > 0) return false;
       await pluginsStore.update(instance.id, built.payload);
     } else {
       const built = toCreatePayload(plugin, form);
-      fields = built.problems;
-      if (Object.keys(built.problems).length > 0) return false;
       await pluginsStore.create(built.payload);
     }
     return true;
@@ -106,7 +192,7 @@
       if (await submit()) onDone();
     } catch (err) {
       const problems = fieldErrorsOf(err);
-      if (problems) fields = problems;
+      if (problems) applyValidationFeedback(problems);
       else error = messageOf(err, 'The integration could not be saved.');
     } finally {
       saving = false;
@@ -131,8 +217,11 @@
     error = '';
     testResult = null;
     const built = toTestPayload(plugin, form);
-    fields = built.problems;
-    if (Object.keys(built.problems).length > 0) return;
+    const localProblems = { ...built.problems };
+    if (Object.keys(localProblems).length > 0) {
+      applyValidationFeedback(localProblems);
+      return;
+    }
     const useStoredKey =
       instance &&
       ['jellyfin', 'emby', 'prowlarr'].includes(plugin.plugin) &&
@@ -141,7 +230,7 @@
       useStoredKey &&
       (form.cleared.includes('api_key') || built.payload.settings.url !== instance.settings.url)
     ) {
-      fields = { api_key: 'Enter the API key to test a different server address.' };
+      applyValidationFeedback({ api_key: 'Enter the API key to test a different server address.' });
       return;
     }
     testing = true;
@@ -151,7 +240,7 @@
         : await pluginsStore.testUnsaved(plugin.plugin, built.payload);
     } catch (err) {
       const problems = fieldErrorsOf(err);
-      if (problems) fields = problems;
+      if (problems) applyValidationFeedback(problems);
       else error = messageOf(err, 'The test could not run.');
     } finally {
       testing = false;
@@ -159,11 +248,32 @@
   }
 </script>
 
-<form class="form-grid" onsubmit={save}>
-  <label class="form-field">
+<form class="form-grid ux u244-form" novalidate onsubmit={save}>
+  <FormErrorSummary items={summaryItems} />
+
+  <label
+    class="form-field u244-fd"
+    class:is-bad={Boolean(fields.name)}
+    class:is-good={tried && !fields.name && form.name.trim().length > 0}
+    class:is-shake={shakingKeys.includes('name')}
+    for="pif-name"
+  >
     <span>Name</span>
-    <input bind:value={form.name} maxlength="64" required />
-    {#if fields.name}<span class="field-error">{fields.name}</span>{/if}
+    <div class="u244-bx">
+      <input
+        id="pif-name"
+        bind:value={form.name}
+        maxlength="64"
+        required
+        aria-invalid={Boolean(fields.name)}
+        aria-describedby={fields.name ? 'pif-err-name' : undefined}
+        oninput={refreshLiveValidation}
+      />
+      <span class="u244-ok" aria-hidden="true"></span>
+    </div>
+    <div class="u244-ms">
+      <div><span id="pif-err-name">{fields.name ?? ''}</span></div>
+    </div>
   </label>
   <label class="form-check u433-row">
     <input class="u433-in" type="checkbox" bind:checked={form.enabled} />
@@ -183,28 +293,53 @@
         <span>{field.label}</span>
       </label>
     {:else}
-      <label class="form-field">
+      {@const bad = Boolean(fields[field.name])}
+      {@const filled = String(form.values[field.name] ?? '').trim().length > 0}
+      <label
+        class="form-field u244-fd"
+        class:is-bad={bad}
+        class:is-good={tried && !bad && filled}
+        class:is-shake={shakingKeys.includes(field.name)}
+        for={`pif-setting-${field.name}`}
+      >
         <span>{field.label}{field.required ? '' : ' (optional)'}</span>
-        <input
-          class:mono-input={isMonoField(field.kind, field.name)}
-          bind:value={form.values[field.name] as string}
-          type={field.kind === 'url' &&
-          !(field.name === 'url' && ['jellyfin', 'emby', 'prowlarr'].includes(plugin.plugin))
-            ? 'url'
-            : 'text'}
-          inputmode={field.kind === 'number' ? 'decimal' : undefined}
-          spellcheck={isMonoField(field.kind, field.name) ? 'false' : undefined}
-          required={field.required}
-        />
+        <div class="u244-bx">
+          <input
+            id={`pif-setting-${field.name}`}
+            class:mono-input={isMonoField(field.kind, field.name)}
+            bind:value={form.values[field.name] as string}
+            type={field.kind === 'url' &&
+            !(field.name === 'url' && ['jellyfin', 'emby', 'prowlarr'].includes(plugin.plugin))
+              ? 'url'
+              : 'text'}
+            inputmode={field.kind === 'number' ? 'decimal' : undefined}
+            spellcheck={isMonoField(field.kind, field.name) ? 'false' : undefined}
+            required={field.required}
+            aria-invalid={bad}
+            aria-describedby={bad ? `pif-err-${field.name}` : undefined}
+            oninput={refreshLiveValidation}
+          />
+          <span class="u244-ok" aria-hidden="true"></span>
+        </div>
         {#if field.help}<span class="field-help">{field.help}</span>{/if}
-        {#if fields[field.name]}<span class="field-error">{fields[field.name]}</span>{/if}
+        <div class="u244-ms">
+          <div><span id={`pif-err-${field.name}`}>{fields[field.name] ?? ''}</span></div>
+        </div>
       </label>
     {/if}
   {/each}
 
   {#each secretFields(plugin) as field (field.name)}
     {@const isSet = secretIsSet(instance, field.name)}
-    <label class="form-field">
+    {@const bad = Boolean(fields[field.name])}
+    {@const filled = (form.secrets[field.name] ?? '').trim().length > 0}
+    <label
+      class="form-field u244-fd"
+      class:is-bad={bad}
+      class:is-good={tried && !bad && (filled || (isSet && !form.cleared.includes(field.name)))}
+      class:is-shake={shakingKeys.includes(field.name)}
+      for={`pif-secret-${field.name}`}
+    >
       <span class="secret-label">
         {field.label}
         <Badge
@@ -213,17 +348,26 @@
           size="sm"
         />
       </span>
-      <input
-        class="mono-input"
-        type="password"
-        autocomplete="off"
-        spellcheck="false"
-        bind:value={form.secrets[field.name]}
-        placeholder={isSet ? 'Leave empty to keep the stored value' : ''}
-        required={field.required && !isSet}
-      />
+      <div class="u244-bx">
+        <input
+          id={`pif-secret-${field.name}`}
+          class="cui-field mono-input"
+          type="password"
+          autocomplete="off"
+          spellcheck="false"
+          bind:value={form.secrets[field.name]}
+          placeholder={isSet ? 'Leave empty to keep the stored value' : ''}
+          required={field.required && !isSet}
+          aria-invalid={bad}
+          aria-describedby={bad ? `pif-err-${field.name}` : undefined}
+          oninput={refreshLiveValidation}
+        />
+        <span class="u244-ok" aria-hidden="true"></span>
+      </div>
       {#if field.help}<span class="field-help">{field.help}</span>{/if}
-      {#if fields[field.name]}<span class="field-error">{fields[field.name]}</span>{/if}
+      <div class="u244-ms">
+        <div><span id={`pif-err-${field.name}`}>{fields[field.name] ?? ''}</span></div>
+      </div>
     </label>
     {#if instance && isSet && !field.required}
       <Button variant="ghost" size="sm" onclick={() => toggleClear(field.name)}>
@@ -312,14 +456,12 @@
     gap: var(--cui-space-xxs);
     color: var(--cui-text-secondary);
     font: 700 var(--cui-text-xs) / 1.2 var(--cui-font-mono);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
   }
 
   .form-field input:not([type='checkbox']) {
-    min-height: var(--cui-touch-min);
+    min-height: var(--cui-control-height);
     padding: 0.55rem 0.75rem;
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-input-border);
     border-radius: var(--cui-radius-sm);
     background: var(--cui-input-bg);
     color: var(--cui-text-primary);
@@ -336,7 +478,7 @@
   .form-field input:not([type='checkbox']):focus-visible {
     outline: 2px solid var(--cui-primary);
     outline-offset: 1px;
-    border-color: var(--cui-glass-border-active);
+    border-color: var(--cui-input-focus);
   }
 
   .form-check {
@@ -344,9 +486,9 @@
     display: flex;
     align-items: center;
     gap: var(--cui-space-xs);
-    min-height: var(--cui-touch-min);
+    min-height: var(--cui-control-height);
     padding: 0 var(--cui-space-sm);
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
     border-radius: var(--cui-radius-sm);
     background: color-mix(in srgb, var(--cui-surface-1) 75%, transparent);
     color: var(--cui-text-primary);
@@ -356,8 +498,8 @@
   }
 
   .triggers-fieldset {
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 24%, var(--cui-glass-border));
-    border-radius: var(--cui-radius-control, 8px);
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 24%, var(--cui-line));
+    border-radius: var(--cui-radius-control);
     padding: 0.75rem;
     margin: 0;
     background: color-mix(in srgb, var(--cui-primary) 3%, var(--cui-surface-1));
@@ -376,19 +518,17 @@
 
   .triggers-fieldset legend {
     padding: 0;
-    font: 800 0.68rem/1.2 var(--cui-font-mono);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font: 800 var(--cui-text-xs)/1.2 var(--cui-font-mono);
     color: var(--cui-text-secondary);
   }
 
   .select-all-btn {
     padding: 3px 8px;
-    border-radius: var(--cui-radius-sm, 6px);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 38%, var(--cui-glass-border));
+    border-radius: var(--cui-radius-sm);
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 38%, var(--cui-line));
     background: var(--cui-surface-0);
     color: var(--cui-primary);
-    font: 700 0.65rem/1.2 var(--cui-font-mono);
+    font: 700 var(--cui-text-xs)/1.2 var(--cui-font-mono);
     cursor: pointer;
   }
 
@@ -415,12 +555,12 @@
   }
 
   .trigger-copy strong {
-    font-size: 0.8rem;
+    font-size: var(--cui-text-sm);
     color: var(--cui-text-primary);
   }
 
   .trigger-copy small {
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     line-height: 1.35;
     color: var(--cui-text-secondary);
   }
@@ -445,8 +585,7 @@
     border-radius: var(--cui-radius-control, 6px);
     background: var(--cui-input-bg);
     color: var(--cui-surface-0);
-    box-shadow: inset 0 0 0 1.75px
-      color-mix(in srgb, var(--cui-primary) 38%, var(--cui-glass-border));
+    box-shadow: inset 0 0 0 1.75px color-mix(in srgb, var(--cui-primary) 38%, var(--cui-line));
     transition:
       background-color 0.2s var(--cui-ease-standard),
       box-shadow 0.2s var(--cui-ease-standard),
@@ -454,8 +593,7 @@
   }
 
   .u433-row:hover .u433-cb {
-    box-shadow: inset 0 0 0 1.75px
-      color-mix(in srgb, var(--cui-primary) 70%, var(--cui-glass-border));
+    box-shadow: inset 0 0 0 1.75px color-mix(in srgb, var(--cui-primary) 70%, var(--cui-line));
   }
 
   .u433-row:active .u433-cb {
@@ -529,7 +667,104 @@
     text-transform: none;
   }
 
-  .field-error,
+  .u244-bx {
+    position: relative;
+  }
+
+  .u244-bx input {
+    width: 100%;
+    padding-inline-end: 38px !important;
+    transition: box-shadow 0.2s, border-color 0.2s;
+  }
+
+  .u244-fd.is-bad input:not([type='checkbox']) {
+    border-color: var(--ux-danger);
+    box-shadow: inset 0 0 0 1px var(--ux-danger);
+  }
+
+  .u244-fd.is-good input:not([type='checkbox']) {
+    border-color: color-mix(in srgb, var(--ux-mint) 60%, transparent);
+  }
+
+  .u244-fd.is-shake .u244-bx {
+    animation: u244-sh 0.4s;
+  }
+
+  @keyframes u244-sh {
+    20%,
+    60% {
+      transform: translateX(-5px);
+    }
+    40%,
+    80% {
+      transform: translateX(5px);
+    }
+  }
+
+  .u244-ok {
+    position: absolute;
+    right: 11px;
+    top: 50%;
+    margin-top: -10px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--ux-mint);
+    transform: scale(0);
+    pointer-events: none;
+    transition: transform 0.35s cubic-bezier(0.3, 1.7, 0.5, 1);
+  }
+
+  .u244-ok::after {
+    content: '';
+    position: absolute;
+    left: 7px;
+    top: 4px;
+    width: 4px;
+    height: 8px;
+    border: solid var(--ux-accent-ink);
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+  }
+
+  .u244-fd.is-good .u244-ok {
+    transform: none;
+  }
+
+  .u244-ms {
+    display: grid;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows 0.3s cubic-bezier(0.3, 1, 0.4, 1);
+  }
+
+  .u244-ms > div {
+    min-height: 0;
+    overflow: hidden;
+    font: 600 var(--cui-text-xs) / 1.4 var(--cui-font-body);
+    color: var(--ux-danger);
+    letter-spacing: normal;
+    text-transform: none;
+  }
+
+  .u244-ms > div > span {
+    display: block;
+    padding-top: 3px;
+  }
+
+  .u244-fd.is-bad .u244-ms {
+    grid-template-rows: 1fr;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .u244-ms,
+    .u244-ok {
+      transition: none;
+    }
+    .u244-fd.is-shake .u244-bx {
+      animation: none;
+    }
+  }
+
   .form-error {
     margin: 0;
     color: var(--cui-danger);
@@ -540,14 +775,14 @@
 
   .form-error {
     padding: var(--cui-space-xs) var(--cui-space-sm);
-    border: 1px solid color-mix(in srgb, var(--cui-danger) 40%, var(--cui-glass-border));
+    border: 1px solid color-mix(in srgb, var(--cui-danger) 40%, var(--cui-line));
     background: color-mix(in srgb, var(--cui-danger) 10%, var(--cui-surface-1));
   }
 
   .form-ok {
     margin: 0;
     padding: var(--cui-space-xs) var(--cui-space-sm);
-    border: 1px solid color-mix(in srgb, var(--cui-secondary) 35%, var(--cui-glass-border));
+    border: 1px solid color-mix(in srgb, var(--cui-secondary) 35%, var(--cui-line));
     background: color-mix(in srgb, var(--cui-secondary) 8%, var(--cui-surface-1));
     color: var(--cui-secondary);
     font-size: var(--cui-text-xs);
@@ -560,7 +795,7 @@
     justify-content: space-between;
     gap: var(--cui-space-xs);
     padding-top: var(--cui-space-sm);
-    border-top: 1px solid var(--cui-glass-border);
+    border-top: 1px solid var(--cui-line);
   }
 
   .form-actions-left,

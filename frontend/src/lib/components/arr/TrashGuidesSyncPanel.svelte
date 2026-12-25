@@ -274,7 +274,7 @@
           <span class="modal-icon"><Sparkles size={18} aria-hidden="true" /></span>
           <h3>HolyArrs · 1-Click TRaSH Guides Custom-Format Sync</h3>
           {#if rules}
-            <Badge variant="primary" size="xs">{rules.custom_formats.length} FORMAT RULES</Badge>
+            <Badge variant="primary" size="xs">{rules.custom_formats.length} Format rules</Badge>
           {/if}
         </div>
         <p class="modal-sub">
@@ -297,7 +297,7 @@
   <div class="modal-stack">
     <div class="profile-bar">
       <label class="field-wrap" for="trash-target-profile">
-        <span>TARGET QUALITY PROFILE</span>
+        <span>Target quality profile</span>
         <select id="trash-target-profile" bind:value={selectedProfileId}>
           {#each profiles as prof (prof.id)}
             <option value={prof.id}>{prof.name}</option>
@@ -325,7 +325,7 @@
           <div class="pack-main">
             <div class="pack-top">
               <strong>{pack.name}</strong>
-              <Badge variant="info" size="xs">{pack.rule_count} RULES</Badge>
+              <Badge variant="info" size="xs">{pack.rule_count} Rules</Badge>
             </div>
             <p class="pack-desc">{pack.description}</p>
 
@@ -371,7 +371,7 @@
     {:else if rules && rules.custom_formats.length > 0}
       <div class="active-rules-block">
         <span class="active-rules-label">
-          ACTIVE CUSTOM FORMATS ON {selectedProfileName.toUpperCase()} ({rules.custom_formats
+          Active custom formats on {selectedProfileName.toUpperCase()} ({rules.custom_formats
             .length})
         </span>
         <div class="rules-list" aria-label="Active custom format rules">
@@ -401,7 +401,7 @@
     {/if}
 
     <div class="remote-import-box">
-      <span class="active-rules-label">IMPORT CUSTOM TRASH GITHUB JSON URL</span>
+      <span class="active-rules-label">Import custom TRaSH github JSON URL</span>
       <div class="remote-sync-row">
         <input
           type="url"
@@ -472,7 +472,7 @@
 <style>
   .arr-tile-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 265px), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 248px), 1fr));
     gap: var(--cui-space-sm);
   }
 
@@ -484,8 +484,8 @@
     gap: 0.5rem;
     min-height: 140px;
     padding: 0.85rem 1rem 0.7rem;
-    background: var(--cui-glass);
-    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-surface-1);
+    border: 1px solid var(--cui-line);
     border-radius: var(--cui-radius-md);
     color: inherit;
     text-align: start;
@@ -497,8 +497,8 @@
   }
 
   .arr-tile:hover {
-    border-color: color-mix(in srgb, var(--cui-primary) 50%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-primary) 5%, var(--cui-glass));
+    border-color: color-mix(in srgb, var(--cui-primary) 50%, var(--cui-line));
+    background: color-mix(in srgb, var(--cui-primary) 5%, var(--cui-surface-1));
   }
 
   .tile-top {
@@ -511,7 +511,7 @@
 
   .tile-name {
     font-family: var(--cui-font-heading);
-    font-size: 0.92rem;
+    font-size: var(--cui-text-sm);
     color: var(--cui-text-primary);
     min-width: 0;
     overflow: hidden;
@@ -521,7 +521,7 @@
 
   .tile-desc {
     margin: 0;
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     line-height: 1.4;
     color: var(--cui-text-secondary);
     display: -webkit-box;
@@ -541,7 +541,7 @@
     padding: 1px 6px;
     border-radius: var(--cui-radius-sm);
     font-family: var(--cui-font-mono);
-    font-size: 0.62rem;
+    font-size: var(--cui-text-xs);
   }
 
   .mini-pill.boost {
@@ -562,9 +562,9 @@
     justify-content: space-between;
     gap: var(--cui-space-xs);
     padding-top: 0.45rem;
-    border-top: 1px solid var(--cui-glass-border);
+    border-top: 1px solid var(--cui-line);
     font-family: var(--cui-font-mono);
-    font-size: 0.65rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
   }
 
@@ -586,7 +586,7 @@
     min-height: 140px;
     padding: var(--cui-space-md);
     border-radius: var(--cui-radius-md);
-    border: 1px dashed color-mix(in srgb, var(--cui-primary) 34%, var(--cui-glass-border));
+    border: 1px dashed color-mix(in srgb, var(--cui-primary) 34%, var(--cui-line));
     background: color-mix(in srgb, var(--cui-surface-2) 55%, transparent);
     color: var(--cui-text-secondary);
     cursor: pointer;
@@ -603,7 +603,7 @@
   }
 
   .add-plus {
-    font-size: 1.5rem;
+    font-size: var(--cui-text-2xl);
     color: var(--cui-primary);
   }
 
@@ -615,7 +615,7 @@
 
   .add-hint {
     font-family: var(--cui-font-mono);
-    font-size: 0.65rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
     text-align: center;
   }
@@ -638,7 +638,7 @@
 
   .modal-icon {
     color: var(--cui-primary);
-    font-size: 1.25rem;
+    font-size: var(--cui-text-xl);
   }
 
   .modal-title-line h3 {
@@ -679,9 +679,8 @@
   .field-wrap span,
   .active-rules-label {
     font-family: var(--cui-font-mono);
-    font-size: 0.65rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
-    letter-spacing: 0.08em;
     color: var(--cui-text-tertiary);
   }
 
@@ -689,8 +688,8 @@
   .remote-sync-row input {
     min-height: 40px;
     padding: 0 0.75rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control);
+    border: 1px solid var(--cui-input-border);
     background: var(--cui-input-bg);
     color: var(--cui-text-primary);
     font-size: var(--cui-text-xs);
@@ -722,13 +721,13 @@
 
   .modal-notice.is-error {
     background: color-mix(in srgb, var(--cui-danger) 10%, var(--cui-surface-2));
-    border: 1px solid color-mix(in srgb, var(--cui-danger) 42%, var(--cui-glass-border));
+    border: 1px solid color-mix(in srgb, var(--cui-danger) 42%, var(--cui-line));
     color: var(--cui-danger);
   }
 
   .modal-notice.is-ok {
     background: color-mix(in srgb, var(--cui-secondary) 10%, var(--cui-surface-2));
-    border: 1px solid color-mix(in srgb, var(--cui-secondary) 36%, var(--cui-glass-border));
+    border: 1px solid color-mix(in srgb, var(--cui-secondary) 36%, var(--cui-line));
     color: var(--cui-secondary);
   }
 
@@ -738,13 +737,13 @@
     justify-content: space-between;
     gap: 0.7rem;
     padding: 0.9rem;
-    border-radius: var(--cui-radius-surface, 10px);
+    border-radius: var(--cui-radius-surface);
     background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
   }
 
   .pack-tile.is-focused {
-    border-color: color-mix(in srgb, var(--cui-primary) 55%, var(--cui-glass-border));
+    border-color: color-mix(in srgb, var(--cui-primary) 55%, var(--cui-line));
     background: color-mix(in srgb, var(--cui-primary) 6%, var(--cui-surface-2));
   }
 
@@ -765,7 +764,7 @@
 
   .pack-desc {
     margin: 0;
-    font-size: 0.73rem;
+    font-size: var(--cui-text-xs);
     line-height: 1.45;
     color: var(--cui-text-secondary);
   }
@@ -775,7 +774,7 @@
     flex-direction: column;
     gap: 5px;
     padding-top: 6px;
-    border-top: 1px solid var(--cui-glass-border);
+    border-top: 1px solid var(--cui-line);
   }
 
   .preview-group {
@@ -787,9 +786,8 @@
 
   .preview-tag {
     font-family: var(--cui-font-mono);
-    font-size: 0.62rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
-    text-transform: uppercase;
   }
 
   .preview-tag.boost {
@@ -804,7 +802,7 @@
     padding: 1px 6px;
     border-radius: var(--cui-radius-sm);
     font-family: var(--cui-font-mono);
-    font-size: 0.64rem;
+    font-size: var(--cui-text-xs);
   }
 
   .preview-chip.boost {
@@ -825,7 +823,7 @@
     flex-direction: column;
     gap: 6px;
     padding-top: 0.5rem;
-    border-top: 1px solid var(--cui-glass-border);
+    border-top: 1px solid var(--cui-line);
   }
 
   .rules-list {
@@ -841,12 +839,12 @@
     padding: 0.25rem 0.6rem;
     border-radius: var(--cui-radius-full);
     background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
-    font-size: 0.72rem;
+    border: 1px solid var(--cui-line);
+    font-size: var(--cui-text-xs);
   }
 
   .rule-chip.is-block {
-    border-color: color-mix(in srgb, var(--cui-danger) 32%, var(--cui-glass-border));
+    border-color: color-mix(in srgb, var(--cui-danger) 32%, var(--cui-line));
   }
 
   .rule-name {
@@ -856,7 +854,7 @@
 
   .rule-score {
     font-family: var(--cui-font-mono);
-    font-size: 0.68rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     color: var(--cui-secondary);
   }
@@ -869,7 +867,7 @@
     border: 0;
     background: transparent;
     color: var(--cui-text-tertiary);
-    font-size: 0.95rem;
+    font-size: var(--cui-text-base);
     line-height: 1;
     cursor: pointer;
     padding: 2px 4px;

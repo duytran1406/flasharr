@@ -10,12 +10,13 @@
  *   never the purged legacy `wsClient` (`$lib/stores/websocket`).
  * - Purged 0-importer M1–M7 & qBittorrent orphaned stores/components remain absent.
  * - `+layout.svelte` respects `flasharr_setup_dismissed === '1'` and exposes
- *   `/search` plus all `/arr/*` Automation / Library Ops routes with `--cui-*` tokens.
+ *   the ordered primary navigation plus all `/arr/*` Automation / Library Ops routes with `--cui-*` tokens.
  */
 import { get as getStoreValue } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import statusCheckerSrc from '$lib/components/StatusChecker.svelte?raw';
+import statusCheckerSrc from '$lib/components/dashboard/StatusChecker.svelte?raw';
+import { NAV_ITEMS } from '$lib/components/layout/navigation';
 import navigationSrc from '$lib/components/layout/navigation.ts?raw';
 import arrAdminStoreSrc from '$lib/stores/arr-admin.svelte.ts?raw';
 import authStoreSrc from '$lib/stores/auth.svelte.ts?raw';
@@ -433,11 +434,31 @@ describe('no polling, dead-code hygiene & single multiplexed WebSocket (KR1.4 / 
     // Setup wizard skip-for-now loop prevention
     expect(layoutSrc).toContain('flasharr_setup_dismissed');
 
-    // Navigation shell (+layout.svelte + its layout/navigation.ts table) exposes /search and all 6 Automation / Library Ops routes
+    // Navigation shell (+layout.svelte + its layout/navigation.ts table) exposes ordered primary nav and all 6 Automation / Library Ops routes
     expect(layoutSrc).toContain('$lib/components/layout/navigation');
+    expect(NAV_ITEMS.map((item) => item.href)).toEqual([
+      '/',
+      '/discover',
+      '/calendar',
+      '/library',
+      '/arr/wanted',
+      '/downloads',
+      '/dubbing',
+      '/settings',
+    ]);
+    expect(NAV_ITEMS.map((item) => item.label)).toEqual([
+      'Dashboard',
+      'Discover',
+      'Calendar',
+      'Library',
+      'Library Ops',
+      'Downloads',
+      'Dubbing',
+      'Settings',
+    ]);
     const navigationShellSrc = `${layoutSrc}\n${navigationSrc}`;
+    expect(navigationShellSrc).not.toContain("'/search'");
     for (const route of [
-      '/search',
       '/arr/wanted',
       '/arr/queue',
       '/arr/history',

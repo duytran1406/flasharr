@@ -7,6 +7,7 @@ use async_trait::async_trait;
 use flasharr_core::{
     app::{
         acquisition::AcquisitionService,
+        dubbing::DubbingService,
         embedded_arr::{
             AcquisitionGrabSubmitter, EmbeddedArrScheduler, EmbeddedAutomationTrigger,
             EmbeddedCatalogStore, PostImportContext, PostImportHook, RawRssItem, RssFeedPoller,
@@ -220,6 +221,7 @@ fn map_anime_rss_item(source_id: &str, source_name: &str, entry: AnimeRssItem) -
 pub struct RegistryPostImportHook {
     registry: Arc<Registry>,
     subtitles: Arc<SubtitleServices>,
+    dubbing: Option<Arc<DubbingService>>,
 }
 
 impl RegistryPostImportHook {
@@ -227,7 +229,14 @@ impl RegistryPostImportHook {
         Self {
             registry,
             subtitles,
+            dubbing: None,
         }
+    }
+
+    #[must_use]
+    pub fn with_dubbing(mut self, dubbing: Option<Arc<DubbingService>>) -> Self {
+        self.dubbing = dubbing;
+        self
     }
 
     fn resolve_subtitle_providers(&self) -> Vec<Arc<dyn SubtitleProvider>> {
@@ -306,12 +315,28 @@ impl RegistryPostImportHook {
             }
         }
     }
+
+    async fn notify_dubbing(&self, ctx: &PostImportContext) {
+        if ctx.files.is_empty() {
+            return;
+        }
+        let Some(dubbing) = &self.dubbing else {
+            return;
+        };
+        if let Err(error) = dubbing
+            .notify_imported_media(&ctx.files, ctx.was_upgrade)
+            .await
+        {
+            tracing::warn!(%error, "post-import auto-dub notification failed");
+        }
+    }
 }
 
 #[async_trait]
 impl PostImportHook for RegistryPostImportHook {
     async fn on_imported(&self, ctx: &PostImportContext) -> Result<(), CoreError> {
         self.ensure_subtitles(ctx).await;
+        self.notify_dubbing(ctx).await;
         self.notify_media_servers(ctx).await;
         Ok(())
     }
@@ -325,6 +350,7 @@ pub struct EmbeddedSchedulerDeps {
     pub catalog_index: Arc<SqliteCatalogIndex>,
     pub services: Arc<ConfigServices>,
     pub subtitles: Arc<SubtitleServices>,
+    pub dubbing: Option<Arc<DubbingService>>,
     pub managers: Vec<Arc<dyn flasharr_core::ports::LibraryManager>>,
     pub store: flasharr_store::Store,
     pub secret_key: flasharr_store::SecretKey,
@@ -346,10 +372,10 @@ pub fn start_embedded_scheduler(
     let list_store = deps.store;
     let list_secret_key = deps.secret_key;
     let rss_poller = Arc::new(RegistryRssPoller::new(Arc::clone(&deps.services.registry)));
-    let post_import = Arc::new(RegistryPostImportHook::new(
-        Arc::clone(&deps.services.registry),
-        deps.subtitles,
-    ));
+    let post_import = Arc::new(
+        RegistryPostImportHook::new(Arc::clone(&deps.services.registry), deps.subtitles)
+            .with_dubbing(deps.dubbing),
+    );
     let grab_submitter = Arc::new(AcquisitionGrabSubmitter::new(deps.acquisitions));
     let scheduler = Arc::new(
         EmbeddedArrScheduler::new(store, Arc::new(SystemClock))
@@ -408,4 +434,209 @@ pub fn start_embedded_scheduler(
         Ok(())
     });
     scheduler
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use flasharr_core::{
+        app::{
+            dubbing::{
+                DubbingBinaryResponse, DubbingClient, DubbingJsonResponse, DubbingMethod,
+                DubbingService, UpdateDubbingConfig,
+            },
+            embedded_arr::{CatalogFile, CatalogMediaKind, CatalogMovie},
+            events::EventBus,
+            settings::{DubbingSettings, SettingsService},
+        },
+        domain::ids::AcquisitionId,
+        ports::{
+            subtitles::{SubtitleCandidate, SubtitlePayload, SubtitleProvider, SubtitleQuery},
+            Secret,
+        },
+        testing::{InMemoryPluginInstanceRepo, InMemorySecretStore, InMemorySettingsRepo},
+    };
+    use flasharr_store::Store;
+
+    use super::*;
+
+    struct OrderedSubProvider {
+        events: Arc<Mutex<Vec<&'static str>>>,
+    }
+
+    #[async_trait]
+    impl SubtitleProvider for OrderedSubProvider {
+        fn id(&self) -> &'static str {
+            "ordered-mock-sub"
+        }
+
+        async fn search(
+            &self,
+            _query: &SubtitleQuery,
+        ) -> Result<Vec<SubtitleCandidate>, CoreError> {
+            self.events.lock().unwrap().push("subtitles");
+            Ok(Vec::new())
+        }
+
+        async fn download(&self, _download_id: &str) -> Result<SubtitlePayload, CoreError> {
+            Ok(SubtitlePayload {
+                format: "srt".to_owned(),
+                bytes: Vec::new(),
+            })
+        }
+    }
+
+    struct OrderedDubClient {
+        events: Arc<Mutex<Vec<&'static str>>>,
+    }
+
+    #[async_trait]
+    impl DubbingClient for OrderedDubClient {
+        async fn health(
+            &self,
+            _base_url: &str,
+            _api_key: Option<&Secret>,
+            _timeout_ms: u64,
+        ) -> Result<DubbingJsonResponse, CoreError> {
+            Ok(DubbingJsonResponse {
+                status: 200,
+                body: serde_json::json!({ "status": "ok" }),
+            })
+        }
+
+        async fn request_json(
+            &self,
+            _base_url: &str,
+            _api_key: &Secret,
+            _method: DubbingMethod,
+            _path_and_query: &str,
+            _body: Option<serde_json::Value>,
+        ) -> Result<DubbingJsonResponse, CoreError> {
+            self.events.lock().unwrap().push("dubbing");
+            Ok(DubbingJsonResponse {
+                status: 200,
+                body: serde_json::json!({ "status": "queued" }),
+            })
+        }
+
+        async fn request_bytes(
+            &self,
+            _base_url: &str,
+            _api_key: &Secret,
+            _path_and_query: &str,
+        ) -> Result<DubbingBinaryResponse, CoreError> {
+            Ok(DubbingBinaryResponse {
+                status: 200,
+                content_type: "application/octet-stream".to_owned(),
+                bytes: Vec::new(),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn post_import_hook_runs_dubbing_after_subtitles() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).await.unwrap();
+        let repo = Arc::new(SqliteEmbeddedLibraryRepo::new(store));
+        let root_folder = EmbeddedCatalogStore::add_root_folder(
+            repo.as_ref(),
+            LibraryKind::Radarr,
+            &dir.path().display().to_string(),
+            1,
+        )
+        .await
+        .unwrap();
+        let quality_profile =
+            EmbeddedCatalogStore::list_quality_profiles(repo.as_ref(), LibraryKind::Radarr)
+                .await
+                .unwrap()
+                .remove(0);
+        let movie = repo
+            .save_movie(
+                &CatalogMovie {
+                    tmdb_id: 603,
+                    title: "The Matrix".to_owned(),
+                    root_folder_id: root_folder.id,
+                    folder_path: dir.path().display().to_string(),
+                    quality_profile_id: quality_profile.id,
+                    ..CatalogMovie::default()
+                },
+                1,
+            )
+            .await
+            .unwrap();
+        let video_path = dir.path().join("The Matrix.mkv");
+        let file = repo
+            .register_movie_file(
+                movie.id,
+                &CatalogFile {
+                    kind: CatalogMediaKind::Movie,
+                    movie_id: Some(movie.id),
+                    relative_path: "The Matrix.mkv".to_owned(),
+                    absolute_path: video_path.display().to_string(),
+                    size_bytes: 1024,
+                    probed_json: "{}".to_owned(),
+                    ..CatalogFile::default()
+                },
+                true,
+                1,
+            )
+            .await
+            .unwrap()
+            .stored;
+
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let mut subtitles = SubtitleServices::from_sqlite(
+            Arc::clone(&repo),
+            Arc::new(RealFileOps),
+            Arc::new(SystemClock),
+        );
+        subtitles.providers = vec![Arc::new(OrderedSubProvider {
+            events: Arc::clone(&events),
+        })];
+        subtitles.fallback_provider = None;
+
+        let bus = Arc::new(EventBus::new(16, 16));
+        let settings = Arc::new(
+            SettingsService::new(Arc::new(InMemorySettingsRepo::new()), bus)
+                .with_section::<DubbingSettings>(),
+        );
+        let secrets = Arc::new(InMemorySecretStore::new());
+        let dubbing = Arc::new(DubbingService::new(
+            settings,
+            Arc::clone(&secrets) as Arc<dyn flasharr_core::ports::SecretStore>,
+            repo as Arc<dyn EmbeddedCatalogStore>,
+            Arc::new(OrderedDubClient {
+                events: Arc::clone(&events),
+            }),
+            None,
+        ));
+        dubbing
+            .update_config(UpdateDubbingConfig {
+                enabled: true,
+                auto_dub_enabled: true,
+                api_key: Some("k-test".to_owned()),
+                ..UpdateDubbingConfig::default()
+            })
+            .await
+            .unwrap();
+
+        let registry = Arc::new(Registry::new(
+            Vec::new(),
+            Arc::new(InMemoryPluginInstanceRepo::new()),
+            secrets,
+        ));
+        let hook =
+            RegistryPostImportHook::new(registry, Arc::new(subtitles)).with_dubbing(Some(dubbing));
+        let ctx = PostImportContext {
+            acquisition_id: AcquisitionId::new("acq-1").unwrap(),
+            files: vec![file],
+            languages: vec!["vi".to_owned()],
+            was_upgrade: false,
+        };
+        hook.on_imported(&ctx).await.unwrap();
+
+        assert_eq!(*events.lock().unwrap(), vec!["subtitles", "dubbing"]);
+    }
 }

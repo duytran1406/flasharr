@@ -9,17 +9,22 @@
 //! rather than a single `{kind}` parameter, so the router rejects a wrong
 //! kind at match time instead of at runtime.
 
-use std::sync::Arc;
+use std::{path::Path, sync::Arc};
 
 use axum::{extract::State, Json};
 use flasharr_core::{
+    app::embedded_arr::{
+        CatalogFile, CatalogHistoryEntry, EmbeddedCatalogStore, HistoryEventType,
+    },
     domain::media::{ExternalIds, MediaRef},
     ports::{
-        AddOptions, ImportOptions, LibraryKind, LibraryManager, LibraryPatch, MonitorScope,
-        RemoveOptions, RenameScope, SearchTarget,
+        AddOptions, Clock, FileOps, ImportOptions, LibraryKind, LibraryManager, LibraryPatch,
+        MonitorScope, RemoveOptions, RenameScope, SearchTarget,
     },
 };
+use flasharr_store::SqliteEmbeddedLibraryRepo;
 
+use crate::bootstrap::system::SystemClock;
 use crate::http::dto::library_write::{
     AddTitleRequest, BulkDeleteRequest, BulkEditRequest, BulkResultDto, CommandTicketDto,
     DeleteResultDto, DeleteTitleQuery, EditTitleRequest, ImportedFileDto, ManualImportRequest,
@@ -30,6 +35,7 @@ use crate::http::{
     extract::{ApiJson, ApiPath, ApiQuery},
     state::AppState,
 };
+use crate::infra::RealFileOps;
 
 fn invalidate_library_cache(state: &AppState) {
     if let Some(lib) = &state.library {
@@ -103,6 +109,7 @@ async fn add_for(
         season_folder: body.season_folder,
         search_on_add: body.search_on_add,
     };
+    let _guard = state.manual_grab_library_lock.lock().await;
     let item = manager.add(&media, &options).await?;
     invalidate_library_cache(&state);
     Ok(Json(CommandTicketDto {
@@ -171,12 +178,113 @@ pub async fn edit_movies(
 // Delete
 // ---------------------------------------------------------------------------
 
+fn spawn_background_file_delete(
+    state: AppState,
+    repo: Arc<SqliteEmbeddedLibraryRepo>,
+    kind: LibraryKind,
+    jobs: Vec<(String, Vec<String>)>,
+) {
+    tokio::spawn(async move {
+        let files = RealFileOps;
+        let clock = SystemClock;
+        for (title, paths) in jobs {
+            let mut deleted = 0u32;
+            let mut failed = 0u32;
+            for raw_path in paths {
+                if let Err(err) = files.remove_file(Path::new(&raw_path)).await {
+                    failed = failed.saturating_add(1);
+                    tracing::warn!(
+                        kind = ?kind,
+                        title = %title,
+                        path = %raw_path,
+                        error = %err,
+                        "background library file delete failed"
+                    );
+                } else {
+                    deleted = deleted.saturating_add(1);
+                }
+            }
+            if deleted > 0 || failed > 0 {
+                let now_ms = clock.now().millis();
+                let message = if failed > 0 {
+                    format!("Deleted {deleted} file(s) with title ({failed} failed).")
+                } else {
+                    format!("Deleted {deleted} file(s) with title.")
+                };
+                let entry = CatalogHistoryEntry {
+                    id: 0,
+                    kind,
+                    movie_id: None,
+                    series_id: None,
+                    season_number: None,
+                    episode_number: None,
+                    event_type: HistoryEventType::Deleted,
+                    release_title: title,
+                    quality_name: None,
+                    score: None,
+                    source_id: None,
+                    dedupe_key: None,
+                    info_hash: None,
+                    acquisition_id: None,
+                    file_path: None,
+                    message: Some(message),
+                    created_at: now_ms,
+                };
+                if let Err(err) = repo.append_history(&entry, now_ms).await {
+                    tracing::warn!(error = %err, "failed to record background delete history");
+                }
+            }
+        }
+        invalidate_library_cache(&state);
+    });
+}
+
+async fn delete_catalog_entry(
+    repo: &SqliteEmbeddedLibraryRepo,
+    kind: LibraryKind,
+    id: i64,
+) -> Result<(String, Vec<CatalogFile>), ApiError> {
+    let store: &dyn EmbeddedCatalogStore = repo;
+    match kind {
+        LibraryKind::Radarr => {
+            let (movie, files) = store
+                .delete_movie(id)
+                .await?
+                .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("Movie {id} not found.")))?;
+            Ok((movie.title, files))
+        }
+        LibraryKind::Sonarr => {
+            let (series, files) = store
+                .delete_series(id)
+                .await?
+                .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("Series {id} not found.")))?;
+            Ok((series.title, files))
+        }
+    }
+}
+
 async fn remove_for(
     state: AppState,
     kind: LibraryKind,
     id: i64,
     query: DeleteTitleQuery,
 ) -> Result<Json<DeleteResultDto>, ApiError> {
+    if let Some(repo) = state.embedded_library.clone() {
+        let (title, removed_files) = delete_catalog_entry(&repo, kind, id).await?;
+        invalidate_library_cache(&state);
+        let paths: Vec<String> = removed_files.into_iter().map(|f| f.absolute_path).collect();
+        let queued = if query.delete_files {
+            u32::try_from(paths.len()).unwrap_or(u32::MAX)
+        } else {
+            0
+        };
+        if query.delete_files && !paths.is_empty() {
+            spawn_background_file_delete(state, repo, kind, vec![(title, paths)]);
+        }
+        return Ok(Json(DeleteResultDto {
+            files_removed: queued,
+        }));
+    }
     let manager = require_manager(&state, kind)?;
     let options = RemoveOptions {
         delete_files: query.delete_files,
@@ -248,6 +356,26 @@ async fn bulk_delete_for(
     kind: LibraryKind,
     body: BulkDeleteRequest,
 ) -> Result<Json<DeleteResultDto>, ApiError> {
+    if let Some(repo) = state.embedded_library.clone() {
+        let mut jobs: Vec<(String, Vec<String>)> = Vec::new();
+        let mut total_queued = 0u32;
+        for id in body.ids {
+            let (title, removed_files) = delete_catalog_entry(&repo, kind, id).await?;
+            let paths: Vec<String> = removed_files.into_iter().map(|f| f.absolute_path).collect();
+            if body.delete_files && !paths.is_empty() {
+                total_queued =
+                    total_queued.saturating_add(u32::try_from(paths.len()).unwrap_or(u32::MAX));
+                jobs.push((title, paths));
+            }
+        }
+        invalidate_library_cache(&state);
+        if body.delete_files && !jobs.is_empty() {
+            spawn_background_file_delete(state, repo, kind, jobs);
+        }
+        return Ok(Json(DeleteResultDto {
+            files_removed: total_queued,
+        }));
+    }
     let manager = require_manager(&state, kind)?;
     let options = RemoveOptions {
         delete_files: body.delete_files,

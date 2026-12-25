@@ -34,6 +34,7 @@ fn candidate(
         info_hash: hash.map(|h| InfoHash::parse(h).unwrap()),
         seeders: None,
         cache: CacheState::Unknown,
+        files: Vec::new(),
     }
 }
 

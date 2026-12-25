@@ -1,9 +1,9 @@
 <script lang="ts">
   import { Hourglass, Plus, Save, Trash2, TriangleAlert, X } from 'lucide-svelte';
   /**
-   * Authentic Sonarr/Radarr Delay Profiles Tile Grid + Modal Editor (`DelayProfileEditor.svelte`).
+   * Authentic Sonarr/Radarr Delay profiles Tile Grid + Modal Editor (`DelayProfileEditor.svelte`).
    * Renders the Default Protocol Order tile, each configured Delay Profile tile, and a
-   * `+` Add Delay Profile tile. Clicking a tile opens a `<Modal>` with `Delete` on the left
+   * `+` Add delay profile tile. Clicking a tile opens a `<Modal>` with `Delete` on the left
    * and `Cancel` / `Save` on the right.
    */
   import { Badge, Button, Modal } from '@media-set/core-ui';
@@ -111,7 +111,7 @@
   <div class="arr-tile is-default">
     <div class="tile-top">
       <strong class="tile-name">Default Protocol Priority</strong>
-      <Badge variant="success" size="xs" text="0 MIN · INSTANT" />
+      <Badge variant="success" size="xs" text="0 MIN · instant" />
     </div>
     <div class="proto-chain-pills">
       <span class="proto-pill vip">1. Fshare VIP (+45)</span>
@@ -141,7 +141,7 @@
 
   <button type="button" class="arr-add-tile" aria-label="Add delay profile" onclick={openCreate}>
     <span class="add-plus"><Plus size={24} aria-hidden="true" /></span>
-    <strong>Add Delay Profile</strong>
+    <strong>Add delay profile</strong>
     <span class="add-hint">Hold P2P torrents for VIP / Debrid</span>
   </button>
 </div>
@@ -151,14 +151,14 @@
   onClose={closeModal}
   maxWidth="580px"
   accent="var(--cui-primary)"
-  ariaLabel={draftId === 0 ? 'Add Delay Profile' : `Edit Delay Profile - ${draftName}`}
+  ariaLabel={draftId === 0 ? 'Add delay profile' : `Edit Delay Profile - ${draftName}`}
 >
   {#snippet header()}
     <div class="modal-head-wrap">
       <div>
         <div class="modal-title-line">
           <span class="modal-icon"><Hourglass size={18} aria-hidden="true" /></span>
-          <h3>{draftId === 0 ? 'Add Delay Profile' : `Edit Delay Profile - ${draftName}`}</h3>
+          <h3>{draftId === 0 ? 'Add delay profile' : `Edit Delay Profile - ${draftName}`}</h3>
         </div>
         <p class="modal-sub">
           Hold fallback torrents briefly so Fshare VIP or Cached Debrid uploads can win first.
@@ -191,10 +191,10 @@
     {/if}
 
     <label class="field-col" for="delay-rule-name">
-      <span class="field-caption">NAME</span>
+      <span class="field-caption">Name</span>
       <input
         id="delay-rule-name"
-        class="cyber-input"
+        class="cui-field cyber-input"
         type="text"
         bind:value={draftName}
         placeholder="e.g. Wait 30m for Fshare VIP / Debrid"
@@ -203,8 +203,8 @@
     </label>
 
     <label class="field-col" for="delay-rule-protocol">
-      <span class="field-caption">PREFERRED PROTOCOL (GRABS IMMEDIATELY)</span>
-      <select id="delay-rule-protocol" class="cyber-select" bind:value={draftProtocol}>
+      <span class="field-caption">Preferred protocol (grabs immediately)</span>
+      <select id="delay-rule-protocol" class="cui-field cyber-select" bind:value={draftProtocol}>
         {#each DELAY_PROTOCOL_OPTIONS as opt (opt.value)}
           <option value={opt.value}>{opt.label}</option>
         {/each}
@@ -212,7 +212,7 @@
     </label>
 
     <div class="field-col">
-      <span class="field-caption">FALLBACK TORRENT DELAY (MINUTES)</span>
+      <span class="field-caption">Fallback torrent delay (minutes)</span>
       <div class="preset-chips" role="group" aria-label="Quick delay duration presets">
         {#each DELAY_MINUTE_PRESETS as preset (preset.minutes)}
           <button
@@ -230,7 +230,7 @@
         <span>Custom minutes:</span>
         <input
           id="delay-rule-minutes"
-          class="cyber-input mono-input"
+          class="cui-field cyber-input mono-input"
           type="number"
           min="0"
           max="10080"
@@ -298,7 +298,7 @@
 <style>
   .arr-tile-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 265px), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 248px), 1fr));
     gap: var(--cui-space-sm);
   }
 
@@ -310,8 +310,8 @@
     gap: 0.5rem;
     min-height: 126px;
     padding: 0.85rem 1rem;
-    background: var(--cui-glass);
-    border: 1px solid var(--cui-glass-border);
+    background: var(--cui-surface-1);
+    border: 1px solid var(--cui-line);
     border-radius: var(--cui-radius-md);
     color: inherit;
     text-align: start;
@@ -319,7 +319,7 @@
   }
 
   .arr-tile.is-default {
-    border-color: color-mix(in srgb, var(--cui-secondary) 28%, var(--cui-glass-border));
+    border-color: color-mix(in srgb, var(--cui-secondary) 28%, var(--cui-line));
   }
 
   .arr-tile.is-clickable {
@@ -330,8 +330,8 @@
   }
 
   .arr-tile.is-clickable:hover {
-    border-color: color-mix(in srgb, var(--cui-primary) 50%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-primary) 5%, var(--cui-glass));
+    border-color: color-mix(in srgb, var(--cui-primary) 50%, var(--cui-line));
+    background: color-mix(in srgb, var(--cui-primary) 5%, var(--cui-surface-1));
   }
 
   .tile-top {
@@ -344,7 +344,7 @@
 
   .tile-name {
     font-family: var(--cui-font-heading);
-    font-size: 0.92rem;
+    font-size: var(--cui-text-sm);
     color: var(--cui-text-primary);
     min-width: 0;
     overflow: hidden;
@@ -363,20 +363,20 @@
     padding: 2px 6px;
     border-radius: var(--cui-radius-sm);
     background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
     font-family: var(--cui-font-mono);
-    font-size: 0.63rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
   }
 
   .proto-pill.vip {
     color: var(--cui-gold);
-    border-color: color-mix(in srgb, var(--cui-gold) 32%, var(--cui-glass-border));
+    border-color: color-mix(in srgb, var(--cui-gold) 32%, var(--cui-line));
   }
 
   .proto-pill.debrid {
     color: var(--cui-primary);
-    border-color: color-mix(in srgb, var(--cui-primary) 32%, var(--cui-glass-border));
+    border-color: color-mix(in srgb, var(--cui-primary) 32%, var(--cui-line));
   }
 
   .hold-pill {
@@ -386,7 +386,7 @@
 
   .tile-note {
     margin: 0;
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     line-height: 1.38;
     color: var(--cui-text-tertiary);
     display: -webkit-box;
@@ -405,7 +405,7 @@
     min-height: 126px;
     padding: var(--cui-space-md);
     border-radius: var(--cui-radius-md);
-    border: 1px dashed color-mix(in srgb, var(--cui-primary) 34%, var(--cui-glass-border));
+    border: 1px dashed color-mix(in srgb, var(--cui-primary) 34%, var(--cui-line));
     background: color-mix(in srgb, var(--cui-surface-2) 55%, transparent);
     color: var(--cui-text-secondary);
     cursor: pointer;
@@ -422,7 +422,7 @@
   }
 
   .add-plus {
-    font-size: 1.6rem;
+    font-size: var(--cui-text-2xl);
     color: var(--cui-primary);
   }
 
@@ -434,7 +434,7 @@
 
   .add-hint {
     font-family: var(--cui-font-mono);
-    font-size: 0.65rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
   }
 
@@ -455,7 +455,7 @@
 
   .modal-icon {
     color: var(--cui-primary);
-    font-size: 1.25rem;
+    font-size: var(--cui-text-xl);
   }
 
   .modal-title-line h3 {
@@ -502,21 +502,9 @@
 
   .field-caption {
     font-family: var(--cui-font-mono);
-    font-size: 0.64rem;
-    font-weight: 800;
-    letter-spacing: 0.08em;
-    color: var(--cui-text-tertiary);
-  }
-
-  .cyber-input,
-  .cyber-select {
-    min-height: 40px;
-    padding: 0 0.75rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-input-bg);
-    color: var(--cui-text-primary);
     font-size: var(--cui-text-xs);
+    font-weight: 800;
+    color: var(--cui-text-tertiary);
   }
 
   .cyber-select option {
@@ -540,11 +528,11 @@
     min-height: 32px;
     padding: 0 10px;
     border-radius: var(--cui-radius-sm);
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
     background: var(--cui-input-bg);
     color: var(--cui-text-secondary);
     font-family: var(--cui-font-mono);
-    font-size: 0.68rem;
+    font-size: var(--cui-text-xs);
     font-weight: 700;
     cursor: pointer;
   }
@@ -552,7 +540,7 @@
   .preset-chip.active {
     color: var(--cui-primary);
     background: color-mix(in srgb, var(--cui-primary) 14%, transparent);
-    border-color: var(--cui-glass-border-active);
+    border-color: var(--cui-input-focus);
   }
 
   .minutes-row {

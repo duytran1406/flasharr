@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Badge } from '@media-set/core-ui';
-  import SourceSummary from '../smart-search/SourceSummary.svelte';
+  import SmartGrabSourceSummary from './SmartGrabSourceSummary.svelte';
   import { formatResultSize } from '../smart-search/resultUtils';
   import type { SmartGrabFile } from './smartGrabUtils';
 
@@ -26,7 +26,7 @@
       />
       <div class="file-main">
         <div class="file-name" title={fileLabel(entry)}>{fileLabel(entry)}</div>
-        <SourceSummary file={entry.file} kind="episode" compact />
+        <SmartGrabSourceSummary file={entry.file} kind="episode" compact />
       </div>
       <span class="file-size"
         >{entry.file.packageSelection && !entry.file.size
@@ -39,54 +39,64 @@
 
 <style>
   .files-list {
-    border-top: 1px solid var(--cui-glass-border);
+    border-top: 1px solid var(--cui-line, var(--cui-glass-border));
     max-height: 300px;
     overflow-y: auto;
+    scrollbar-gutter: stable;
+    overscroll-behavior: contain;
   }
-
   .file-item {
     display: flex;
     align-items: flex-start;
-    gap: 10px;
-    padding: 8px 0;
-    border-bottom: 1px solid var(--cui-glass-border);
+    gap: var(--cui-space-xs);
+    padding: var(--cui-space-xs);
+    border-bottom: 1px solid var(--cui-line, var(--cui-glass-border));
+    transition: background-color var(--cui-duration-fast) var(--cui-ease-out);
   }
-
+  @media (hover: hover) {
+    .file-item:hover {
+      background: var(--cui-surface-hover);
+    }
+  }
   .file-item:last-child {
     border-bottom: none;
   }
-
   .file-main {
     flex: 1;
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 0.35rem;
+    gap: var(--cui-space-xxs);
   }
-
   .file-name {
-    font-size: 12px;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-primary);
     overflow-wrap: anywhere;
   }
-
   .file-size {
-    font-family: var(--cui-font-mono);
+    font: 500 var(--cui-text-xs) var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-tertiary);
+    color: var(--cui-text-secondary);
+    min-width: 5.5rem;
+    text-align: end;
     flex-shrink: 0;
   }
-
   @media (max-width: 768px) {
     .file-item {
       flex-wrap: wrap;
-      gap: 0.5rem;
-      padding: 0.5rem;
     }
     .file-main {
       flex-basis: 100%;
       order: 2;
+    }
+    .file-size {
+      min-width: 0;
+      margin-inline-start: auto;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .file-item {
+      transition: none;
     }
   }
 </style>

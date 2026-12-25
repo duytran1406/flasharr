@@ -1,210 +1,314 @@
 /*
- * Cyber-Dark Elite design tokens (--cui-*), legacy app aliases, reduced-motion
- * overrides and base element styles.
- * Recovered from the compiled 2026-09-02 Flasharr CSS (values as emitted by the
- * minifier, e.g. 8-digit hex instead of rgba()).
+ * Flasharr Obsidian — Layer 2 Semantic Tokens.
+ * Imports Layer 1 primitives (--cui-p-*) and maps them to semantic --cui-* roles.
+ * Surface ramp, glass, brand type and accent light preserve the Flasharr Obsidian
+ * dark-only contract while unifying control corners, glow, tones and layers.
  */
+@import './primitives.css';
 
 :root {
-  --cui-primary: #00f3ff;
-  --cui-secondary: #00ffa3;
-  --cui-accent: #7000ff;
-  --cui-gold: #ffb700;
-  --cui-success: #22c55e;
-  --cui-warning: gold;
-  --cui-danger: #ff5252;
-  --cui-info: #2196f3;
-  --cui-score-elite: #8b5cf6;
-  --cui-score-optimal: #10b981;
-  --cui-score-suboptimal: #f59e0b;
-  --cui-score-trash: #ef4444;
-  --cui-surface-0: #010203;
-  --cui-surface-1: #050810;
-  --cui-surface-2: #0a0c12;
-  --cui-surface-3: #0e1018;
+  color-scheme: dark;
+  accent-color: var(--cui-primary);
+  interpolate-size: allow-keywords;
+
+  /* Accent grammar — one color, one meaning. */
+  --cui-primary: var(--cui-p-cyan-400);
+  --cui-on-primary: var(--cui-p-cyan-950);
+  --cui-secondary: var(--cui-p-mint-400);
+  --cui-aurora: var(--cui-p-violet-600);
+  --cui-accent: var(--cui-p-violet-300);
+  --cui-gold: var(--cui-p-gold-400);
+  --cui-success: var(--cui-p-emerald-400);
+  --cui-warning: var(--cui-p-amber-400);
+  --cui-danger: var(--cui-p-rose-400);
+  --cui-info: var(--cui-p-sky-300);
+  --cui-score-elite: var(--cui-p-violet-300);
+  --cui-score-optimal: var(--cui-p-emerald-400);
+  --cui-score-suboptimal: var(--cui-p-amber-400);
+  --cui-score-trash: var(--cui-p-rose-400);
+
+  /* Surface ramp — one cool hue, four steps, each with a job. */
+  --cui-surface-0: var(--cui-p-obsidian-950);
+  --cui-surface-1: var(--cui-p-obsidian-900);
+  --cui-surface-2: var(--cui-p-obsidian-850);
+  --cui-surface-3: var(--cui-p-obsidian-800);
   --cui-surface-idle: transparent;
-  --cui-surface-hover: #ffffff0a;
-  --cui-surface-focus: #00f3ff0f;
-  --cui-surface-active: #00f3ff1a;
-  --cui-surface-selected: #00f3ff14;
+  --cui-surface-hover: var(--cui-p-white-4);
+  --cui-surface-focus: color-mix(in srgb, var(--cui-primary) 8%, transparent);
+  --cui-surface-active: color-mix(in srgb, var(--cui-primary) 10%, transparent);
+  --cui-surface-selected: color-mix(in srgb, var(--cui-primary) 12%, transparent);
+
+  /* Lines — structure. --cui-input-border is the 3:1 field edge. */
+  --cui-line: var(--cui-p-obsidian-600);
+  --cui-line-strong: var(--cui-p-obsidian-500);
+  --cui-input-border: var(--cui-p-obsidian-400);
+  --cui-glass-border: var(--cui-p-white-8);
+  --cui-glass-border-active: color-mix(in srgb, var(--cui-primary) 50%, transparent);
+  --cui-border-focus: var(--cui-primary);
+  --cui-border-accent-soft: color-mix(in srgb, var(--cui-primary) 30%, transparent);
+  --cui-border-accent-hover: color-mix(in srgb, var(--cui-primary) 40%, transparent);
+  --cui-border-accent-strong: color-mix(in srgb, var(--cui-primary) 55%, transparent);
+  --cui-rail: linear-gradient(180deg, var(--cui-primary), var(--cui-glass-border-active));
+  --cui-selected-wash: linear-gradient(0deg, var(--cui-surface-selected), transparent);
+
+  /* Shadows & glows. */
+  --cui-shadow-color: var(--cui-p-shadow-50);
+  --cui-shadow-color-strong: var(--cui-p-shadow-80);
   --cui-glass: #080a0fcc;
   --cui-glass-heavy: #040508f2;
-  --cui-glass-border: #ffffff14;
-  --cui-glass-border-active: #00f3ff80;
-  --cui-shadow-glass: 0 15px 35px #000000b3, inset 0 0 0 1px #ffffff0d;
-  --cui-shadow-glass-hover: 0 8px 32px #00000080, 0 0 30px #00f3ff20;
-  --cui-glow-primary: 0 0 20px #00f3ff33;
-  --cui-glow-primary-strong: 0 0 15px #00f3ff66;
-  --cui-input-bg: #0000004d;
-  --cui-input-bg-heavy: #ffffff0d;
-  --cui-input-border: #ffffff0a;
-  --cui-input-focus: #00f3ff4d;
-  --cui-text-primary: #e2e8f0;
-  --cui-text-secondary: #94a3b8;
-  --cui-text-tertiary: #718096;
-  --cui-text-disabled: #ffffff40;
-  --cui-font-heading: "Outfit", system-ui, sans-serif;
-  --cui-font-body: "Inter", system-ui, -apple-system, sans-serif;
-  --cui-font-mono: "JetBrains Mono", "Fira Code", ui-monospace, monospace;
-  --cui-font-display: "Neotriad", "Outfit", sans-serif;
-  --cui-text-xs: 0.75rem;
-  --cui-text-sm: 0.875rem;
-  --cui-text-base: 1rem;
-  --cui-text-lg: 1.125rem;
-  --cui-text-xl: 1.25rem;
-  --cui-text-2xl: 1.5rem;
-  --cui-space-unit: 8px;
-  --cui-space-xxs: 4px;
-  --cui-space-xs: 8px;
-  --cui-space-sm: 12px;
-  --cui-space-md: 16px;
-  --cui-space-lg: 24px;
-  --cui-space-xl: 32px;
-  --cui-space-xxl: 48px;
-  --cui-radius-none: 0px;
-  --cui-radius-sm: 0;
-  --cui-radius-md: 0;
-  --cui-radius-lg: 0;
-  --cui-radius-xl: 0;
-  --cui-radius-control: 8px;
-  --cui-radius-control-lg: 10px;
-  --cui-radius-surface: var(--cui-radius-lg);
-  --cui-radius-card: 12px;
-  --cui-radius-full: 9999px;
-  --cui-duration-instant: 80ms;
-  --cui-duration-fast: 0.15s;
-  --cui-duration-base: 0.25s;
-  --cui-duration-slow: 0.35s;
-  --cui-duration-glacial: 0.5s;
-  --cui-ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
-  --cui-ease-emphasized: cubic-bezier(0.16, 1, 0.3, 1);
-  --cui-ease-netflix: cubic-bezier(0.25, 0.46, 0.45, 0.94);
-  --cui-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-  --cui-ease-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
-  --cui-ease-jelly: cubic-bezier(0.3, 1.25, 0.45, 1);
+  --cui-shadow-glass: 0 15px 35px var(--cui-p-black-70), inset 0 0 0 1px var(--cui-p-white-5);
+  --cui-shadow-glass-hover:
+    0 8px 32px var(--cui-p-black-50),
+    0 0 30px color-mix(in srgb, var(--cui-primary) 13%, transparent);
+  --cui-shadow-overlay:
+    0 2px 8px var(--cui-shadow-color),
+    0 12px 32px var(--cui-shadow-color-strong);
+  --cui-glow-primary: 0 0 20px color-mix(in srgb, var(--cui-primary) 20%, transparent);
+  --cui-glow-primary-strong: 0 0 15px color-mix(in srgb, var(--cui-primary) 40%, transparent);
+
+  /* Fields. */
+  --cui-input-bg: var(--cui-p-obsidian-750);
+  --cui-input-bg-heavy: var(--cui-p-obsidian-700);
+  --cui-input-focus: var(--cui-primary);
+
+  /* Text ladder. */
+  --cui-text-primary: var(--cui-p-slate-100);
+  --cui-text-secondary: var(--cui-p-slate-300);
+  --cui-text-tertiary: var(--cui-p-slate-400);
+  --cui-text-disabled: var(--cui-p-slate-500);
+
+  /* Type. Outfit headings, Inter UI, JetBrains Mono for measurements only. */
+  --cui-font-heading: 'Outfit', system-ui, sans-serif;
+  --cui-font-body: 'Inter', system-ui, -apple-system, sans-serif;
+  --cui-font-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, monospace;
+  --cui-font-display: 'Neotriad', 'Outfit', sans-serif;
+
+  /* Fixed rem scale, never fluid. */
+  --cui-text-xs: var(--cui-p-text-xs);
+  --cui-text-sm: var(--cui-p-text-sm);
+  --cui-text-base: var(--cui-p-text-base);
+  --cui-text-lg: var(--cui-p-text-lg);
+  --cui-text-xl: var(--cui-p-text-xl);
+  --cui-text-2xl: var(--cui-p-text-2xl);
+  --cui-text-3xl: var(--cui-p-text-3xl);
+  --cui-text-4xl: var(--cui-p-text-4xl);
+
+  /* Space — 4px base. Between groups >= 2x within groups. */
+  --cui-space-unit: var(--cui-p-space-2);
+  --cui-space-xxs: var(--cui-p-space-1);
+  --cui-space-xs: var(--cui-p-space-2);
+  --cui-space-sm: var(--cui-p-space-3);
+  --cui-space-md: var(--cui-p-space-4);
+  --cui-space-lg: var(--cui-p-space-6);
+  --cui-space-xl: var(--cui-p-space-8);
+  --cui-space-xxl: var(--cui-p-space-12);
+
+  /* Unified Radius Contract (monotonic ladder: 0 / 4 / 6 / 8 / 10 / 12 / 9999) */
+  --cui-bevel: var(--cui-p-radius-3);
+  --cui-radius-surface: var(--cui-p-radius-0);
+  --cui-radius-badge: var(--cui-p-radius-1);
+  --cui-radius-tag: var(--cui-p-radius-2);
+  --cui-radius-card: var(--cui-p-radius-3);
+  --cui-radius-none: var(--cui-p-radius-0);
+  --cui-radius-sm: var(--cui-p-radius-1);
+  --cui-radius-md: var(--cui-p-radius-2);
+  --cui-radius-lg: var(--cui-p-radius-3);
+  --cui-radius-xl: var(--cui-p-radius-5);
+  --cui-radius-full: var(--cui-p-radius-full);
+
+  /* Chamfered Obsidian corner geometry (cross-browser clip-path scale) */
+  --cui-chamfer-xs: polygon(
+    4px 0%,
+    100% 0%,
+    100% calc(100% - 4px),
+    calc(100% - 4px) 100%,
+    0% 100%,
+    0% 4px
+  );
+  --cui-chamfer-sm: polygon(
+    6px 0%,
+    100% 0%,
+    100% calc(100% - 6px),
+    calc(100% - 6px) 100%,
+    0% 100%,
+    0% 6px
+  );
+  --cui-chamfer-md: polygon(
+    8px 0%,
+    100% 0%,
+    100% calc(100% - 8px),
+    calc(100% - 8px) 100%,
+    0% 100%,
+    0% 8px
+  );
+  --cui-chamfer-lg: polygon(
+    12px 0%,
+    100% 0%,
+    100% calc(100% - 12px),
+    calc(100% - 12px) 100%,
+    0% 100%,
+    0% 12px
+  );
+
+  /* Shared Control Material — single source of truth across Button, FilterPill,
+     SegmentedControl, Sidebar active, and MediaCard hover/focus glow. */
+  --cui-control-radius: var(--cui-p-radius-4);
+  --cui-control-radius-inner: var(--cui-p-radius-3);
+  --cui-radius-control: var(--cui-control-radius);
+  --cui-control-bg: var(--cui-p-white-3);
+  --cui-control-hover: var(--cui-p-white-7);
+  --cui-control-border: var(--cui-p-white-8);
+  --cui-control-inset: var(--cui-p-black-35);
+  --cui-control-selected-bg: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--cui-primary) 14%, transparent),
+    color-mix(in srgb, var(--cui-primary) 6%, transparent)
+  );
+  --cui-control-selected: var(--cui-control-selected-bg);
+  --cui-control-selected-border: var(--cui-border-accent-soft);
+  --cui-control-glow:
+    0 0 12px color-mix(in srgb, var(--cui-primary) 18%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--cui-primary) 15%, transparent);
+  --cui-control-shadow: var(--cui-control-glow);
+  --cui-toolbar-bg: linear-gradient(135deg, #12141ccc, #080a0fe6);
+
+  /* Status Tone Triads — shared across Badge, Toast, Alert, ConfirmDialog, ProgressBar */
+  --cui-tone-primary-fg: var(--cui-primary);
+  --cui-tone-primary-bg: color-mix(in srgb, var(--cui-primary) 12%, var(--cui-surface-1));
+  --cui-tone-primary-border: color-mix(in srgb, var(--cui-primary) 36%, var(--cui-line));
+
+  --cui-tone-secondary-fg: var(--cui-secondary);
+  --cui-tone-secondary-bg: color-mix(in srgb, var(--cui-secondary) 12%, var(--cui-surface-1));
+  --cui-tone-secondary-border: color-mix(in srgb, var(--cui-secondary) 36%, var(--cui-line));
+
+  --cui-tone-success-fg: var(--cui-success);
+  --cui-tone-success-bg: color-mix(in srgb, var(--cui-success) 12%, var(--cui-surface-1));
+  --cui-tone-success-border: color-mix(in srgb, var(--cui-success) 36%, var(--cui-line));
+
+  --cui-tone-warning-fg: var(--cui-warning);
+  --cui-tone-warning-bg: color-mix(in srgb, var(--cui-warning) 12%, var(--cui-surface-1));
+  --cui-tone-warning-border: color-mix(in srgb, var(--cui-warning) 36%, var(--cui-line));
+
+  --cui-tone-danger-fg: var(--cui-danger);
+  --cui-tone-danger-bg: color-mix(in srgb, var(--cui-danger) 12%, var(--cui-surface-1));
+  --cui-tone-danger-border: color-mix(in srgb, var(--cui-danger) 36%, var(--cui-line));
+
+  --cui-tone-info-fg: var(--cui-info);
+  --cui-tone-info-bg: color-mix(in srgb, var(--cui-info) 12%, var(--cui-surface-1));
+  --cui-tone-info-border: color-mix(in srgb, var(--cui-info) 36%, var(--cui-line));
+
+  --cui-tone-accent-fg: var(--cui-accent);
+  --cui-tone-accent-bg: color-mix(in srgb, var(--cui-accent) 12%, var(--cui-surface-1));
+  --cui-tone-accent-border: color-mix(in srgb, var(--cui-accent) 36%, var(--cui-line));
+
+  --cui-tone-gold-fg: var(--cui-gold);
+  --cui-tone-gold-bg: color-mix(in srgb, var(--cui-gold) 12%, var(--cui-surface-1));
+  --cui-tone-gold-border: color-mix(in srgb, var(--cui-gold) 36%, var(--cui-line));
+
+  /* Focus ring. */
+  --cui-focus-ring: 2px solid var(--cui-primary);
+  --cui-focus-offset: 2px;
+
+  /* Motion — ease-out, named properties, reduced-motion collapses all. */
+  --cui-duration-instant: var(--cui-p-dur-instant);
+  --cui-duration-fast: var(--cui-p-dur-fast);
+  --cui-duration-base: var(--cui-p-dur-base);
+  --cui-duration-slow: var(--cui-p-dur-slow);
+  --cui-duration-glacial: var(--cui-p-dur-glacial);
+  --cui-ease-standard: var(--cui-p-ease-standard);
+  --cui-ease-emphasized: var(--cui-p-ease-emphasized);
+  --cui-ease-netflix: var(--cui-p-ease-netflix);
+  --cui-ease-out: var(--cui-p-ease-out);
+  --cui-ease-spring: var(--cui-p-ease-spring);
+  --cui-ease-spring-glide: var(--cui-p-ease-spring-glide);
+
+  /* Layers. */
   --cui-z-base: 1;
   --cui-z-raised: 10;
+  --cui-z-header: 40;
+  --cui-z-sidebar: 50;
+  --cui-z-popover: 60;
   --cui-z-dropdown: 100;
   --cui-z-sticky: 500;
+  --cui-z-mobile-header: 800;
+  --cui-z-mobile-nav: 900;
   --cui-z-overlay: 1000;
   --cui-z-modal: 9000;
   --cui-z-toast: 1000000;
-  --cui-sidebar-width: 280px;
-  --cui-sidebar-collapsed-width: 96px;
-  --cui-header-height: 72px;
-  --cui-screen-margin: 5vw;
-  --cui-row-spacing: 64px;
-  --cui-touch-min: 44px;
+
+  /* Shell — desktop first. */
+  --cui-sidebar-width: 216px;
+  --cui-sidebar-collapsed-width: 72px;
+  --cui-header-height: 64px;
+  --cui-screen-margin: var(--cui-p-space-4);
+  --cui-row-spacing: var(--cui-p-space-8);
+  --cui-control-height: var(--cui-p-hit-md);
+  --cui-row-height: 56px;
+  --cui-touch-min: var(--cui-p-hit-touch);
   --cui-touch-comfortable: 56px;
-  --cui-touch-gap-min: 8px;
-  --cui-touch-gap-comfortable: 12px;
+  --cui-touch-gap-min: var(--cui-p-space-2);
+  --cui-touch-gap-comfortable: var(--cui-p-space-3);
   --cui-mobile-header-height: 56px;
   --cui-mobile-bottom-nav-height: 64px;
   --cui-mobile-safe-area-bottom: env(safe-area-inset-bottom, 0px);
   --cui-mobile-drawer-width: 280px;
-  --color-primary: var(--cui-primary);
-  --color-secondary: var(--cui-secondary);
-  --color-accent: var(--cui-accent);
-  --color-gold: var(--cui-gold);
-  --color-success: var(--cui-success);
-  --color-error: var(--cui-danger);
-  --color-warning: var(--cui-warning);
-  --score-elite: var(--cui-score-elite);
-  --score-optimal: var(--cui-score-optimal);
-  --score-suboptimal: var(--cui-score-suboptimal);
-  --score-trash: var(--cui-score-trash);
-  --bg-app: var(--cui-surface-0);
-  --bg-main: var(--cui-surface-1);
-  --bg-glass: var(--cui-glass);
-  --bg-glass-heavy: var(--cui-glass-heavy);
-  --border-glass: var(--cui-glass-border);
-  --border-glass-active: var(--cui-glass-border-active);
-  --shadow-glass: var(--cui-shadow-glass);
-  --glow-primary: var(--cui-glow-primary);
-  --bg-primary: var(--cui-surface-0);
-  --bg-secondary: var(--cui-surface-1);
-  --flasharr-cyan: var(--cui-primary);
-  --text-primary: var(--cui-text-primary);
-  --text-secondary: var(--cui-text-secondary);
-  --text-muted: var(--cui-text-tertiary);
-  --font-heading: var(--cui-font-heading);
-  --font-body: var(--cui-font-body);
-  --font-mono: var(--cui-font-mono);
-  --font-size-xs: var(--cui-text-xs);
-  --font-size-sm: var(--cui-text-sm);
-  --font-size-base: var(--cui-text-base);
-  --font-size-lg: var(--cui-text-lg);
-  --font-size-xl: var(--cui-text-xl);
-  --font-size-2xl: var(--cui-text-2xl);
-  --space-unit: var(--cui-space-unit);
-  --s-xs: var(--cui-space-xs);
-  --s-sm: var(--cui-space-md);
-  --s-md: var(--cui-space-lg);
-  --s-lg: var(--cui-space-xxl);
-  --s-xl: 80px;
-  --sidebar-width: var(--cui-sidebar-width);
-  --sidebar-collapsed-width: var(--cui-sidebar-collapsed-width);
-  --header-height: var(--cui-header-height);
-  --screen-margin: var(--cui-screen-margin);
-  --row-spacing: var(--cui-row-spacing);
-  --duration-fast: var(--cui-duration-fast);
-  --duration-normal: var(--cui-duration-base);
-  --duration-slow: var(--cui-duration-slow);
-  --ease-netflix: var(--cui-ease-netflix);
-  --ease-out: var(--cui-ease-out);
-  --anim-fast: var(--cui-duration-base) var(--cui-ease-out);
-  --anim-slow: var(--cui-duration-slow) var(--cui-ease-netflix);
-  --touch-target-min: var(--cui-touch-min);
-  --touch-target-comfortable: var(--cui-touch-comfortable);
-  --touch-spacing-min: var(--cui-touch-gap-min);
-  --touch-spacing-comfortable: var(--cui-touch-gap-comfortable);
-  --mobile-header-height: var(--cui-mobile-header-height);
-  --mobile-bottom-nav-height: var(--cui-mobile-bottom-nav-height);
-  --mobile-safe-area-bottom: var(--cui-mobile-safe-area-bottom);
-  --mobile-drawer-width: var(--cui-mobile-drawer-width);
-  --z-mobile-drawer: var(--cui-z-overlay);
-  --z-mobile-overlay: 999;
-  --z-mobile-bottom-nav: 900;
-  --z-mobile-header: 800;
-  --z-mobile-modal: var(--cui-z-modal);
 
-  /* Lucian UX/UI Prompt theme tokens · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/
-     Dark-only token bridge mapping --ux-* 100% onto Cyber-Dark Elite --cui-* tokens. */
-  color-scheme: dark;
-  interpolate-size: allow-keywords;
+  /* Detail-page aliases kept for v3 surfaces. */
+  --cui-detail-glass: var(--cui-glass);
+  --cui-detail-panel: var(--cui-surface-1);
+  --cui-detail-slate: var(--cui-surface-2);
+  --cui-imdb: var(--cui-p-imdb);
+  --cui-season-highlight: var(--cui-p-violet-300);
+  --cui-season-missing: var(--cui-p-amber-400);
+
+  /* Lucian UX/UI compatibility bridge — MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/
+     Dark-only bridge for feature-level Lucian ports during migration.
+     NEVER use --ux-* inside core-ui/ or frontend/src/app.css.
+     NEVER use --ux-ink as a background color. */
   --ux-page: var(--cui-surface-0);
-  --ux-surface: var(--cui-surface-2);
-  --ux-surface-2: var(--cui-surface-3);
-  --ux-surface-3: color-mix(
-    in srgb,
-    var(--cui-text-primary) 8%,
-    var(--cui-surface-3)
-  );
+  --ux-surface: var(--cui-surface-1);
+  --ux-surface-2: var(--cui-surface-2);
+  --ux-surface-3: var(--cui-surface-3);
   --ux-ink: var(--cui-text-primary);
   --ux-ink-2: var(--cui-text-secondary);
   --ux-ink-3: var(--cui-text-tertiary);
-  --ux-line: var(--cui-glass-border);
-  --ux-line-2: color-mix(in srgb, var(--cui-text-primary) 18%, transparent);
+  --ux-line: var(--cui-line);
+  --ux-line-2: var(--cui-line-strong);
   --ux-accent: var(--cui-primary);
-  --ux-accent-2: var(--cui-secondary);
-  --ux-accent-soft: color-mix(in srgb, var(--cui-primary) 14%, transparent);
-  --ux-accent-ink: var(--cui-surface-0);
-  --ux-mint: var(--cui-secondary);
+  --ux-accent-2: var(--cui-info);
+  --ux-accent-soft: var(--cui-surface-selected);
+  --ux-accent-ink: var(--cui-on-primary);
+  --ux-mint: var(--cui-success);
   --ux-warn: var(--cui-warning);
   --ux-danger: var(--cui-danger);
   --ux-glass: var(--cui-glass);
-  --ux-glass-line: var(--cui-glass-border-active);
-  --ux-shadow: color-mix(in srgb, var(--cui-surface-0) 65%, transparent);
-  --ux-shadow-strong: color-mix(in srgb, var(--cui-surface-0) 85%, transparent);
-  --ux-grad: linear-gradient(
-    120deg,
-    var(--cui-primary),
-    var(--cui-secondary) 55%,
-    var(--cui-accent)
-  );
-  --ux-ease: var(--cui-ease-emphasized);
+  --ux-glass-line: var(--cui-glass-border);
+  --ux-shadow: var(--cui-shadow-color);
+  --ux-shadow-strong: var(--cui-shadow-color-strong);
+  --ux-grad: var(--cui-control-selected-bg);
+  --ux-ease: var(--cui-ease-out);
   --ux-spring: var(--cui-ease-spring);
 }
+
+@media (min-width: 768px) {
+  :root {
+    --cui-screen-margin: var(--cui-p-space-6);
+  }
+}
+@media (min-width: 1280px) {
+  :root {
+    --cui-sidebar-width: 240px;
+    --cui-sidebar-collapsed-width: 76px;
+    --cui-header-height: 72px;
+    --cui-screen-margin: var(--cui-p-space-8);
+  }
+}
+@media (pointer: coarse) {
+  :root {
+    --cui-control-height: var(--cui-p-hit-touch);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root {
     --cui-duration-instant: 0.01ms !important;
@@ -217,11 +321,14 @@
   ::before,
   ::after {
     scroll-behavior: auto !important;
-    transition-duration: 0.01ms !important;
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
+    animation-delay: 0s !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
   }
 }
+
 *,
 ::before,
 ::after {
@@ -230,6 +337,7 @@
   margin: 0;
   padding: 0;
 }
+
 html,
 body {
   font-family: var(--cui-font-body);
@@ -237,9 +345,12 @@ body {
   color: var(--cui-text-primary);
 }
 body {
-  min-height: 100vh;
+  min-height: 100dvh;
   overflow-x: hidden;
+  font-size: var(--cui-text-sm);
+  line-height: 1.5;
 }
+
 h1,
 h2,
 h3,
@@ -249,38 +360,65 @@ h6 {
   font-family: var(--cui-font-heading);
   letter-spacing: -0.02em;
   font-weight: 700;
+  line-height: 1.2;
+  color: var(--cui-text-primary);
 }
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+h1 {
+  font-size: var(--cui-text-2xl);
+}
+h2 {
+  font-size: var(--cui-text-xl);
+}
+h3 {
+  font-size: var(--cui-text-lg);
+}
+h4 {
+  font-size: var(--cui-text-base);
+}
+h5,
+h6 {
+  font-size: var(--cui-text-sm);
+}
+
+::selection {
+  background: color-mix(in srgb, var(--cui-primary) 30%, transparent);
+  color: var(--cui-text-primary);
+}
+
+/* One focus treatment everywhere: 2px cyan outline, 2px offset. */
 :focus-visible {
-  outline: 2px solid var(--cui-primary);
-  outline-offset: 2px;
+  outline: var(--cui-focus-ring);
+  outline-offset: var(--cui-focus-offset);
 }
 button:focus-visible,
 a:focus-visible,
-[role="button"]:focus-visible {
-  box-shadow:
-    0 0 0 2px var(--cui-primary),
-    0 0 15px var(--cui-input-focus);
-  outline: none;
+[role='button']:focus-visible {
+  outline: var(--cui-focus-ring);
+  outline-offset: var(--cui-focus-offset);
 }
+
 .font-heading {
   font-family: var(--cui-font-heading);
   letter-spacing: -0.02em;
 }
 .font-mono {
   font-family: var(--cui-font-mono);
-  letter-spacing: 0.05em;
+  font-variant-numeric: tabular-nums;
 }
 .px-layout {
   padding-left: var(--cui-screen-margin);
   padding-right: var(--cui-screen-margin);
 }
+
 html.tv-mode :focus-visible {
   outline-offset: 4px;
   outline-width: 4px;
-  box-shadow:
-    0 0 0 8px color-mix(in srgb, var(--cui-primary) 20%, transparent),
-    0 0 40px color-mix(in srgb, var(--cui-primary) 60%, transparent),
-    0 0 80px color-mix(in srgb, var(--cui-primary) 20%, transparent);
+  box-shadow: 0 0 0 8px color-mix(in srgb, var(--cui-primary) 20%, transparent);
 }
 html.tv-mode a:focus-visible,
 html.tv-mode button:focus-visible,
@@ -290,7 +428,7 @@ html.tv-mode [data-tvfocus]:focus-visible {
   transform: scale(1.05);
 }
 
-/* Lucian UX/UI base element container (.ux) */
+/* Lucian UX/UI base element container (.ux) — mapped onto --cui-* */
 .ux,
 .ux *,
 .ux *::before,
@@ -299,7 +437,7 @@ html.tv-mode [data-tvfocus]:focus-visible {
 }
 .ux {
   font-family: var(--cui-font-body);
-  color: var(--ux-ink);
+  color: var(--cui-text-primary);
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
   overflow-wrap: break-word;
@@ -312,8 +450,8 @@ html.tv-mode [data-tvfocus]:focus-visible {
   cursor: pointer;
 }
 .ux :focus-visible {
-  outline: 2px solid var(--ux-accent);
-  outline-offset: 3px;
+  outline: var(--cui-focus-ring);
+  outline-offset: var(--cui-focus-offset);
 }
 .ux [hidden] {
   display: none !important;

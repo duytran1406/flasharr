@@ -1,34 +1,29 @@
 <script lang="ts">
+  import { ConfirmDialog, Modal, Button, Badge, Tag, mediaKindBadge, sourceBadge } from '@media-set/core-ui';
   import {
     CalendarDays,
     CircleAlert,
     CircleCheck,
     CirclePause,
     Clock,
-    CloudCheck,
     Copy,
     Download,
-    File,
+    ExternalLink,
     FingerprintPattern,
-    FolderArchive,
     FolderHeart,
-    FolderMinus,
     FolderOpen,
     Hash,
     Info,
+    Layers,
     Link,
-    Network,
     Pause,
     Play,
     RefreshCw,
     Route,
     Shapes,
     Timer,
-    Trash2,
     X,
-    Zap,
   } from 'lucide-svelte';
-  import { Modal, Button, Badge } from '@media-set/core-ui';
   import {
     formatBytes,
     formatSpeed,
@@ -44,7 +39,7 @@
     isActiveState,
     isDebridTask,
     isTorrentTask,
-    normalizeSource,
+    resolveBatchMediaInfoPath,
     taskSource,
     type BatchDeleteTarget,
     type BatchGroup,
@@ -66,6 +61,8 @@
     onConfirmBatchDelete: () => void;
     onBatchAction: (action: BatchAction, group: BatchGroup) => void;
     onCopySafeSource: (task: DownloadTask) => void;
+    onOpenInfo?: (task: DownloadTask) => void;
+    onOpenBatchInfo?: (group: BatchGroup) => void;
   }
 
   let {
@@ -81,9 +78,11 @@
     onConfirmBatchDelete,
     onBatchAction,
     onCopySafeSource,
+    onOpenInfo,
+    onOpenBatchInfo,
   }: Props = $props();
 
-  function formatTaskHierarchyBreadcrumb(task: DownloadTask): string | null {
+  function formatCompactCrumb(task: DownloadTask): string | null {
     const tv = parseTvFromName(task.filename);
     const isTv =
       task.media_kind === 'series' ||
@@ -100,202 +99,120 @@
           : (task.tmdb_season ?? tv?.season);
       const episode =
         task.target?.kind === 'episode' ? task.target.episode : (task.tmdb_episode ?? tv?.episode);
-      const crumbs = [series].filter(Boolean) as string[];
-      if (season != null) crumbs.push(formatSeasonLabel(season));
-      if (season != null && episode != null) {
-        crumbs.push(`S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}`);
+      if (series && season != null && episode != null) {
+        return `${series} › S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}`;
       }
-      return crumbs.length >= 2 ? crumbs.join(' › ') : (crumbs[0] ?? null);
+      if (series && season != null) return `${series} › ${formatSeasonLabel(season)}`;
+      return series || null;
     }
 
     const collection =
       task.collection_name ||
       (task.batch_id?.startsWith('media:collection') ? task.batch_name : null);
     const movie = parseMovieFromName(task.filename, task.tmdb_title, task.tmdb_year);
-    if (collection) {
-      return `${collection} › ${movie.displayLabel}`;
-    }
-    if (movie.isMovieLike && movie.displayLabel !== task.filename) {
-      return movie.displayLabel;
-    }
+    if (collection) return `${collection} › ${movie.displayLabel}`;
     return null;
   }
 
-  function formatSourceBadgeText(source: string, provider: string): string {
-    const norm = normalizeSource(source);
-    if (norm === 'mixed') return 'MIXED SOURCES';
-    if (norm === 'debrid') return `DEBRID · ${provider.toUpperCase()}`;
-    if (norm === 'torrent') return 'TORRENT · EMBEDDED BT';
-    if (norm === 'fshare' || provider.toLowerCase().includes('fshare')) {
-      return 'FSHARE VIP · HTTPS';
+  function shortMethodLabel(task: DownloadTask): string {
+    const torrent = isTorrentTask(task);
+    const debrid = isDebridTask(task);
+    const provider = task.external_provider || (debrid ? 'Debrid' : torrent ? 'BT' : 'Fshare');
+    const stepTotal = task.step_total ?? 1;
+    const stepIndex = task.step_index ?? 0;
+    const suffix = stepTotal > 1 ? ` · ${stepIndex + 1}/${stepTotal}` : '';
+    if (debrid) return `${provider} HTTPS${suffix}`;
+    if (torrent) return stepIndex > 0 ? `BT Fallback${suffix}` : `BT Swarm${suffix}`;
+    return `${provider} VIP${suffix}`;
+  }
+
+  function formatBatchStructure(group: BatchGroup): string {
+    if (group.hierarchyKind === 'series' && group.seasons && group.seasons.length > 0) {
+      const sc = group.seasons.length;
+      const epCount = group.seasons.reduce((acc, s) => acc + s.episodes.length, 0);
+      return `${sc} ${sc === 1 ? 'season' : 'seasons'} · ${epCount} ${epCount === 1 ? 'ep' : 'eps'}`;
     }
-    return `${provider.toUpperCase()} · HTTPS`;
+    if (group.itemSummaryLabel) return group.itemSummaryLabel;
+    return `${group.totalItems} ${group.totalItems === 1 ? 'item' : 'items'}`;
+  }
+
+  function segPct(count: number, total: number): number {
+    if (total <= 0 || count <= 0) return 0;
+    return (count / total) * 100;
   }
 </script>
 
 <!-- Delete Confirmation Modal -->
-<Modal
+<ConfirmDialog
   open={!!deleteConfirmTask}
   onClose={onHideDeleteConfirm}
-  maxWidth="420px"
-  accent="var(--cui-danger)"
-  ariaLabel="Confirm Delete Download"
->
-  {#snippet header()}
-    <div class="del-modal-title">
-      <span class="del-modal-icon"><Trash2 size={24} aria-hidden="true" /></span>
-      <div>
-        <div class="del-modal-heading">Delete Download</div>
-        <div class="del-modal-sub">This action cannot be undone</div>
-      </div>
-    </div>
-    <button class="close-btn" onclick={onHideDeleteConfirm} aria-label="Close">
-      <X size={18} aria-hidden="true" />
-    </button>
-  {/snippet}
-
-  <p class="del-confirm-text">Are you sure you want to delete this download?</p>
-  <div class="del-filename-pill">
-    <File size={16} aria-hidden="true" />
-    <span class="del-filename-text">
-      {deleteConfirmTask
-        ? deleteConfirmTask.filename.length > 48
-          ? deleteConfirmTask.filename.substring(0, 48) + '…'
-          : deleteConfirmTask.filename
-        : ''}
-    </span>
-  </div>
-  <div class="del-warning-row">
-    <span class="del-warn-icon"><FolderMinus size={18} aria-hidden="true" /></span>
-    <p class="del-warn-text">
-      <strong>Warning:</strong> The downloaded file will also be permanently deleted from disk.
-    </p>
-  </div>
-
-  {#snippet footer()}
-    <div class="del-modal-actions">
-      <Button variant="ghost" size="md" onclick={onHideDeleteConfirm}>Cancel</Button>
-      <Button variant="danger" size="md" onclick={onConfirmDelete}
-        ><Trash2 size={16} aria-hidden="true" /> Delete Permanently</Button
-      >
-    </div>
-  {/snippet}
-</Modal>
+  onConfirm={onConfirmDelete}
+  title="Delete Download"
+  description={deleteConfirmTask
+    ? `Delete "${deleteConfirmTask.filename}"? The downloaded file will also be permanently deleted from disk. This action cannot be undone.`
+    : 'This action cannot be undone.'}
+  tone="danger"
+  confirmLabel="Delete Permanently"
+  cancelLabel="Cancel"
+/>
 
 <!-- Batch Delete Confirmation Modal -->
-<Modal
+<ConfirmDialog
   open={!!deleteConfirmBatch}
   onClose={onHideBatchDeleteConfirm}
-  maxWidth="420px"
-  accent="var(--cui-danger)"
-  ariaLabel="Confirm Delete Batch"
->
-  {#snippet header()}
-    <div class="del-modal-title">
-      <span class="del-modal-icon"><Trash2 size={24} aria-hidden="true" /></span>
-      <div>
-        <div class="del-modal-heading">Delete Batch</div>
-        <div class="del-modal-sub">This action cannot be undone</div>
-      </div>
-    </div>
-    <button class="close-btn" onclick={onHideBatchDeleteConfirm} aria-label="Close">
-      <X size={18} aria-hidden="true" />
-    </button>
-  {/snippet}
+  onConfirm={onConfirmBatchDelete}
+  title="Delete Batch"
+  description={deleteConfirmBatch
+    ? `Delete "${deleteConfirmBatch.batchName}" and all ${deleteConfirmBatch.itemCount} ${deleteConfirmBatch.itemCount === 1 ? 'item' : 'items'} with associated files from disk? This action cannot be undone.`
+    : 'This action cannot be undone.'}
+  tone="danger"
+  confirmLabel="Delete Batch"
+  cancelLabel="Cancel"
+/>
 
-  <p class="del-confirm-text">Are you sure you want to delete this entire batch?</p>
-  <div class="del-filename-pill">
-    <FolderArchive size={16} aria-hidden="true" />
-    <span class="del-filename-text">
-      {deleteConfirmBatch
-        ? deleteConfirmBatch.batchName.length > 48
-          ? deleteConfirmBatch.batchName.substring(0, 48) + '…'
-          : deleteConfirmBatch.batchName
-        : ''}
-    </span>
-  </div>
-  <div class="del-warning-row">
-    <span class="del-warn-icon"><FolderMinus size={18} aria-hidden="true" /></span>
-    <p class="del-warn-text">
-      <strong>Warning:</strong> Deleting this batch will permanently remove
-      {#if deleteConfirmBatch}
-        <strong
-          >{deleteConfirmBatch.itemCount}
-          {deleteConfirmBatch.itemCount === 1 ? 'item' : 'items'}</strong
-        >
-      {/if}
-      and all associated files from disk.
-    </p>
-  </div>
-
-  {#snippet footer()}
-    <div class="del-modal-actions">
-      <Button variant="ghost" size="md" onclick={onHideBatchDeleteConfirm}>Cancel</Button>
-      <Button variant="danger" size="md" onclick={onConfirmBatchDelete}
-        ><Trash2 size={16} aria-hidden="true" /> Delete Batch</Button
-      >
-    </div>
-  {/snippet}
-</Modal>
-
-<!-- Task Details Modal -->
+<!-- Task Details Modal (visual-zoned, zero-scroll Obsidian layout) -->
 <Modal
   open={!!detailsTask}
   onClose={onHideTaskDetails}
-  maxWidth="600px"
+  maxWidth="720px"
   accent="var(--cui-primary)"
   ariaLabel="Download Details"
 >
   {#snippet header()}
-    <div class="detail-header-main">
-      {#if detailsTask}
-        {@const headerSource = taskSource(detailsTask)}
-        {@const headerProvider =
-          detailsTask.external_provider ||
-          (headerSource === 'debrid'
-            ? 'Debrid'
-            : headerSource === 'torrent'
-              ? 'Embedded BitTorrent'
-              : 'Fshare')}
-        <!-- Left: big fingerprint icon, UUID overlaid at bottom -->
+    {#if detailsTask}
+      {@const headerSource = taskSource(detailsTask)}
+      {@const tSrc = sourceBadge(headerSource)}
+      {@const crumb = formatCompactCrumb(detailsTask)}
+      <div class="dm-head">
         <button
-          class="id-badge-pill"
-          title="Click to copy full ID"
+          type="button"
+          class="dm-id-tile"
+          title="Copy full task ID"
           onclick={() =>
             copyToClipboard(detailsTask.id).then((ok) =>
               ok ? toasts.success('ID copied') : toasts.error('Failed to copy'),
             )}
         >
-          <span class="id-big-icon"><FingerprintPattern size={24} aria-hidden="true" /></span>
-          <span class="id-overlay-text">{detailsTask.id.substring(0, 8)}</span>
+          <FingerprintPattern size={18} aria-hidden="true" />
+          <span class="mono">{detailsTask.id.substring(0, 8)}</span>
         </button>
-        <!-- Right: filename row + source & quality badges -->
-        <div class="detail-name-block">
-          {#if formatTaskHierarchyBreadcrumb(detailsTask)}
-            <div class="detail-hierarchy-crumb">{formatTaskHierarchyBreadcrumb(detailsTask)}</div>
-          {/if}
-          <h3 class="filename-title" title={detailsTask.filename}>{detailsTask.filename}</h3>
-          <div class="detail-badge-row">
-            <Badge
-              variant={headerSource === 'debrid'
-                ? 'success'
-                : headerSource === 'torrent'
-                  ? 'info'
-                  : 'primary'}
-              size="sm"
-            >
-              {formatSourceBadgeText(headerSource, headerProvider)}
-            </Badge>
+        <div class="dm-head-info">
+          <h3 class="modal-title dm-title" title={detailsTask.filename}>
+            {detailsTask.filename}
+          </h3>
+          <div class="dm-badges">
+            <Badge tone={tSrc.tone} size="xs" text={tSrc.label} />
             {#if detailsTask.quality}
-              <Badge variant="purple" size="sm" title={detailsTask.quality}
-                >{detailsTask.quality}</Badge
-              >
+              <Tag variant="format" size="xs" label={detailsTask.quality} title={detailsTask.quality} />
+            {/if}
+            {#if crumb}
+              <span class="dm-crumb-pill" title={crumb}>{crumb}</span>
             {/if}
           </div>
         </div>
-      {/if}
-    </div>
-    <button class="close-btn" onclick={onHideTaskDetails} aria-label="Close">
+      </div>
+    {/if}
+    <button class="cui-icon-button" onclick={onHideTaskDetails} aria-label="Close">
       <X size={18} aria-hidden="true" />
     </button>
   {/snippet}
@@ -304,942 +221,1058 @@
     {@const torrent = isTorrentTask(detailsTask)}
     {@const debrid = isDebridTask(detailsTask)}
     {@const btih = detailsTask.info_hash || detailsTask.external_id || null}
-    {@const providerName =
-      detailsTask.external_provider ||
-      (debrid ? 'Debrid' : torrent ? 'Embedded BitTorrent' : 'Fshare')}
-    {@const stepTotal = detailsTask.step_total ?? 1}
-    {@const stepIndex = detailsTask.step_index ?? 0}
-    {@const planSummary =
-      debrid && stepTotal > 1
-        ? `Step ${stepIndex + 1}/${stepTotal} · ${providerName} HTTPS (BT fallback)`
-        : debrid
-          ? `${providerName} · Multi-Segment HTTPS`
-          : torrent && stepIndex > 0
-            ? `Step ${stepIndex + 1}/${stepTotal} · BitTorrent Fallback`
-            : torrent
-              ? 'Native BitTorrent Swarm'
-              : `${providerName} · Multi-Segment HTTPS`}
-    <!-- Main Progress & State -->
-    <div class="details-hero-section">
-      <div class="hero-stats">
-        <div class="stat-block">
-          <span class="label">STATUS</span><span
-            class="value state-text"
-            style="color:{getStateColor(detailsTask.state)};">{detailsTask.state}</span
-          >
-        </div>
-        <div class="stat-block">
-          <span class="label">PROGRESS</span><span class="value progress-text"
-            >{detailsTask.progress.toFixed(1)}%</span
-          >
-        </div>
-        <div class="stat-block">
-          <span class="label">SPEED</span><span class="value speed-text"
-            >{isActiveState(detailsTask.state) ? formatSpeed(detailsTask.speed || 0) : '--'}</span
-          >
-        </div>
-      </div>
+    {@const active = isActiveState(detailsTask.state)}
+    {@const stateColor = getStateColor(detailsTask.state)}
+    {@const progressClamped = Math.max(0, Math.min(100, detailsTask.progress || 0))}
+    {@const nodeOneValue = btih
+      ? btih
+      : debrid
+        ? 'Direct Debrid Cloud'
+        : torrent
+          ? active || detailsTask.state === 'QUEUED'
+            ? 'Fetching metadata…'
+            : 'Embedded in torrent'
+          : detailsTask.original_url || detailsTask.url || 'Resolved server-side'}
 
-      <div class="hero-progress-container">
-        <div class="progress-track">
+    <div class="dm-stack">
+      <!-- Zone 1: Telemetry Hero -->
+      <div class="dm-zone dm-hero" style:--hero-accent={stateColor}>
+        <div class="dm-hero-kpis">
+          <div class="dm-kpi">
+            <span class="dm-kpi-lbl">Status</span>
+            <span class="dm-kpi-val dm-kpi-state" style:color={stateColor}>
+              <span class="dm-dot" aria-hidden="true"></span>
+              {detailsTask.state}
+            </span>
+            <span class="dm-kpi-sub">{detailsTask.category || 'General'}</span>
+          </div>
+          <div class="dm-kpi">
+            <span class="dm-kpi-lbl">Progress</span>
+            <span class="dm-kpi-val mono">{progressClamped.toFixed(1)}%</span>
+            <span class="dm-kpi-sub mono">
+              {formatBytes(detailsTask.downloaded || 0)} / {detailsTask.size > 0
+                ? formatBytes(detailsTask.size)
+                : 'Pending'}
+            </span>
+          </div>
+          <div class="dm-kpi">
+            <span class="dm-kpi-lbl">Speed</span>
+            <span class="dm-kpi-val mono">
+              {active
+                ? formatSpeed(detailsTask.speed || 0)
+                : detailsTask.state === 'COMPLETED'
+                  ? 'Done'
+                  : 'Idle'}
+            </span>
+            <span class="dm-kpi-sub mono">
+              {#if active}
+                ETA {formatETA(detailsTask.eta)}
+              {:else if detailsTask.state === 'COMPLETED' && detailsTask.completed_at}
+                {formatAddedDate(detailsTask.completed_at)}
+              {:else}
+                {formatAddedDate(detailsTask.created_at)}
+              {/if}
+            </span>
+          </div>
+        </div>
+        <div class="dm-track" aria-hidden="true">
           <div
-            class="progress-bar-glow"
-            style="width:{detailsTask.progress}%;background:{getStateColor(detailsTask.state)};"
+            class="dm-track-fill"
+            style:width={`${progressClamped}%`}
+            style:background={stateColor}
           ></div>
         </div>
-        <div class="progress-meta">
-          <span>{formatBytes(detailsTask.downloaded || 0)}</span><span>OF</span><span
-            >{detailsTask.size > 0 ? formatBytes(detailsTask.size) : 'Pending size'}</span
-          >
-        </div>
-      </div>
-    </div>
-
-    <div class="details-grid-premium">
-      <!-- Technical Details Section -->
-      <div class="details-section">
-        <div class="section-label">TRANSFER OVERVIEW</div>
-
-        <div class="data-row-premium">
-          <div class="data-item">
-            <CalendarDays size={16} aria-hidden="true" />
-            <div class="item-content">
-              <span class="l">Added</span><span class="v"
-                >{formatAddedDate(detailsTask.created_at)}</span
-              >
-            </div>
-          </div>
-          <div class="data-item">
-            <Timer size={16} aria-hidden="true" />
-            <div class="item-content">
-              <span class="l"
-                >{detailsTask.state === 'COMPLETED' ? 'Completed At' : 'Estimated Time'}</span
-              ><span class="v">
-                {detailsTask.state === 'COMPLETED'
-                  ? detailsTask.completed_at
-                    ? formatAddedDate(detailsTask.completed_at)
-                    : '--'
-                  : isActiveState(detailsTask.state)
-                    ? formatETA(detailsTask.eta)
-                    : '--'}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <div class="data-row-premium">
-          <div class="data-item">
-            <Shapes size={16} aria-hidden="true" />
-            <div class="item-content">
-              <span class="l">Category</span><span class="v"
-                >{detailsTask.category || 'General'}</span
-              >
-            </div>
-          </div>
-          <div class="data-item">
-            <Route size={16} aria-hidden="true" />
-            <div class="item-content">
-              <span class="l">Execution Plan</span><span class="v">{planSummary}</span>
-            </div>
-          </div>
-        </div>
       </div>
 
-      <!-- Source & Transport Section -->
-      <div class="details-section">
-        <div class="section-label">SOURCE &amp; TRANSPORT</div>
-
-        <div class="link-item-premium">
-          <div class="link-info">
-            <span class="link-icon"
-              >{#if debrid}<Zap size={18} aria-hidden="true" />{:else if torrent}<Network
-                  size={18}
-                  aria-hidden="true"
-                />{:else}<CloudCheck size={18} aria-hidden="true" />{/if}</span
-            >
-            <div class="link-text">
-              <span class="l"
-                >{debrid ? 'Debrid Service' : torrent ? 'Torrent Engine' : 'Host Resolver'}</span
-              ><span class="v">
-                {#if debrid}
-                  {providerName} · Cached Direct HTTPS (1–16 segments)
-                {:else if torrent}
-                  {providerName} · Peer Swarm (DHT &amp; Trackers)
-                {:else}
-                  {providerName} · Direct Segmented HTTPS
-                {/if}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <div class="link-item-premium">
-          <div class="link-info">
-            <span class="link-icon"
-              >{#if debrid || torrent}<Hash size={18} aria-hidden="true" />{:else}<Link
-                  size={18}
-                  aria-hidden="true"
-                />{/if}</span
-            >
-            <div class="link-text">
-              <span class="l"
-                >{debrid || torrent ? 'Info Hash (BTIH)' : 'Source Host (Redacted)'}</span
-              ><span class="v" title={btih || detailsTask.original_url || detailsTask.url || ''}>
-                {#if debrid}
-                  {btih || 'Direct Debrid Cloud Item'}
-                {:else if torrent}
-                  {btih ||
-                    (detailsTask.state === 'QUEUED' ||
-                    detailsTask.state === 'STARTING' ||
-                    detailsTask.state === 'DOWNLOADING'
-                      ? 'Fetching .torrent metadata…'
-                      : 'Not embedded in .torrent URL')}
-                {:else}
-                  {detailsTask.original_url || detailsTask.url || 'Resolved server-side'}
-                {/if}
-              </span>
-            </div>
-          </div>
-          {#if btih || (!debrid && !torrent && (detailsTask.original_url || detailsTask.url))}
-            <button
-              class="copy-tiny"
-              aria-label={btih ? 'Copy info hash' : 'Copy source host'}
-              title={btih ? 'Copy info hash' : 'Copy source host'}
-              onclick={() => onCopySafeSource(detailsTask)}
-            >
-              <Copy size={16} aria-hidden="true" />
-            </button>
-          {/if}
-        </div>
-
-        {#if detailsTask.destination}
-          <div class="link-item-premium">
-            <div class="link-info">
-              <span class="link-icon"><FolderOpen size={18} aria-hidden="true" /></span>
-              <div class="link-text">
-                <span class="l">Placed Library Path</span><span
-                  class="v"
-                  title={detailsTask.destination}>{detailsTask.destination}</span
-                >
+      <!-- Zone 2: Framed Transfer & Access Nodes -->
+      <div class="dm-zones-2col">
+        <section class="dm-zone" aria-label="Transfer metadata">
+          <div class="dm-zone-head"><span>Transfer</span></div>
+          <div class="dm-mini-grid">
+            <div class="dm-mini">
+              <span class="dm-mini-icon"><CalendarDays size={14} aria-hidden="true" /></span>
+              <div class="dm-mini-copy">
+                <span class="dm-mini-lbl">Added</span>
+                <span class="dm-mini-val mono">{formatAddedDate(detailsTask.created_at)}</span>
               </div>
             </div>
-            <button
-              class="copy-tiny"
-              aria-label="Copy placed path"
-              title="Copy placed path"
-              onclick={() =>
-                copyToClipboard(detailsTask.destination ?? '').then((ok) =>
-                  ok ? toasts.success('Path copied') : toasts.error('Failed to copy path'),
-                )}
-            >
-              <Copy size={16} aria-hidden="true" />
-            </button>
+            <div class="dm-mini">
+              <span class="dm-mini-icon"><Timer size={14} aria-hidden="true" /></span>
+              <div class="dm-mini-copy">
+                <span class="dm-mini-lbl">
+                  {detailsTask.state === 'COMPLETED' ? 'Completed' : 'ETA'}
+                </span>
+                <span class="dm-mini-val mono">
+                  {detailsTask.state === 'COMPLETED'
+                    ? detailsTask.completed_at
+                      ? formatAddedDate(detailsTask.completed_at)
+                      : '--'
+                    : active
+                      ? formatETA(detailsTask.eta)
+                      : '--'}
+                </span>
+              </div>
+            </div>
+            <div class="dm-mini">
+              <span class="dm-mini-icon"><Route size={14} aria-hidden="true" /></span>
+              <div class="dm-mini-copy">
+                <span class="dm-mini-lbl">Method</span>
+                <span class="dm-mini-val" title={shortMethodLabel(detailsTask)}>
+                  {shortMethodLabel(detailsTask)}
+                </span>
+              </div>
+            </div>
+            <div class="dm-mini">
+              <span class="dm-mini-icon"><Shapes size={14} aria-hidden="true" /></span>
+              <div class="dm-mini-copy">
+                <span class="dm-mini-lbl">Category</span>
+                <span class="dm-mini-val">{detailsTask.category || 'General'}</span>
+              </div>
+            </div>
           </div>
-        {/if}
+        </section>
 
-        {#if detailsTask.fallback_reason}
-          <div class="fallback-note">
-            <Info size={16} aria-hidden="true" />
-            <span>Previous step fallback: {detailsTask.fallback_reason}</span>
+        <section class="dm-zone" aria-label="Access nodes">
+          <div class="dm-zone-head"><span>Access Nodes</span></div>
+          <div class="dm-nodes">
+            <div class="dm-node">
+              <span class="dm-node-icon">
+                {#if debrid || torrent}
+                  <Hash size={15} aria-hidden="true" />
+                {:else}
+                  <Link size={15} aria-hidden="true" />
+                {/if}
+              </span>
+              <div class="dm-node-copy">
+                <span class="dm-node-lbl">
+                  {debrid || torrent ? 'Info Hash' : 'Source Host'}
+                </span>
+                <span class="dm-node-val mono" title={nodeOneValue}>{nodeOneValue}</span>
+              </div>
+              {#if btih || (!debrid && !torrent && (detailsTask.original_url || detailsTask.url))}
+                <button
+                  type="button"
+                  class="dm-copy-btn"
+                  aria-label={btih ? 'Copy info hash' : 'Copy source host'}
+                  title={btih ? 'Copy info hash' : 'Copy source host'}
+                  onclick={() => onCopySafeSource(detailsTask)}
+                >
+                  <Copy size={14} aria-hidden="true" />
+                </button>
+              {/if}
+            </div>
+
+            <div class="dm-node">
+              <span class="dm-node-icon"><FolderOpen size={15} aria-hidden="true" /></span>
+              <div class="dm-node-copy">
+                <span class="dm-node-lbl">Library Path</span>
+                <span
+                  class="dm-node-val mono"
+                  class:is-muted={!detailsTask.destination}
+                  title={detailsTask.destination || 'Pending import'}
+                >
+                  {detailsTask.destination || 'Pending import'}
+                </span>
+              </div>
+              {#if detailsTask.destination}
+                <button
+                  type="button"
+                  class="dm-copy-btn"
+                  aria-label="Copy library path"
+                  title="Copy library path"
+                  onclick={() =>
+                    copyToClipboard(detailsTask.destination ?? '').then((ok) =>
+                      ok ? toasts.success('Path copied') : toasts.error('Failed to copy path'),
+                    )}
+                >
+                  <Copy size={14} aria-hidden="true" />
+                </button>
+              {/if}
+            </div>
           </div>
-        {/if}
+        </section>
       </div>
 
-      <!-- Error Handling -->
+      <!-- Zone 3: Conditional Alerts -->
+      {#if detailsTask.fallback_reason}
+        <div class="dm-alert dm-alert--warn" title={detailsTask.fallback_reason}>
+          <Info size={14} aria-hidden="true" />
+          <span class="dm-alert-text">{detailsTask.fallback_reason}</span>
+        </div>
+      {/if}
+
       {#if detailsTask.error_message}
-        <div class="details-section error">
-          <div class="section-label danger">LAST ERROR</div>
-          <div class="error-box-premium">
-            <CircleAlert size={16} aria-hidden="true" />
-            <p>{detailsTask.error_message}</p>
-          </div>
+        <div class="dm-alert dm-alert--danger" title={detailsTask.error_message}>
+          <CircleAlert size={14} aria-hidden="true" />
+          <span class="dm-alert-text">{detailsTask.error_message}</span>
+          <button
+            type="button"
+            class="dm-alert-copy"
+            onclick={() =>
+              copyToClipboard(detailsTask.error_message ?? '').then((ok) =>
+                ok ? toasts.success('Error copied') : toasts.error('Failed to copy'),
+              )}
+          >
+            Copy
+          </button>
         </div>
       {/if}
     </div>
-
-    <div class="details-footer-premium">
-      <Button variant="ghost" size="md" onclick={onHideTaskDetails}>Close</Button>
-    </div>
   {/if}
+
+  {#snippet footer()}
+    {#if detailsTask}
+      <div class="dm-footer">
+        <div class="dm-footer-left">
+          {#if detailsTask.info_path && onOpenInfo}
+            <Button
+              variant="ghost"
+              size="sm"
+              onclick={() => {
+                const t = detailsTask;
+                onHideTaskDetails();
+                onOpenInfo(t);
+              }}
+            >
+              <ExternalLink size={14} aria-hidden="true" /> Open Media Info
+            </Button>
+          {/if}
+          <Button variant="ghost" size="sm" onclick={() => onCopySafeSource(detailsTask)}>
+            <Copy size={14} aria-hidden="true" /> Copy Source
+          </Button>
+        </div>
+        <Button variant="secondary" size="sm" onclick={onHideTaskDetails}>Close</Button>
+      </div>
+    {/if}
+  {/snippet}
 </Modal>
 
-<!-- Batch Detail Modal -->
+<!-- Batch Detail Modal (visual-zoned, zero-scroll Obsidian layout) -->
 <Modal
   open={!!detailsBatch}
   onClose={onHideBatchDetails}
-  maxWidth="680px"
-  accent="var(--cui-secondary)"
+  maxWidth="740px"
+  accent="var(--cui-success)"
   ariaLabel="Batch Download Details"
 >
   {#snippet header()}
-    <div class="detail-header-main">
-      {#if detailsBatch}
-        <!-- Left: big icon, UUID overlaid at bottom -->
+    {#if detailsBatch}
+      {@const bSrc = sourceBadge(detailsBatch.source)}
+      <div class="dm-head">
         <button
-          class="id-badge-pill"
-          title="Click to copy full batch ID"
+          type="button"
+          class="dm-id-tile dm-id-tile--batch"
+          title="Copy full batch ID"
           onclick={() =>
             copyToClipboard(detailsBatch.batchId).then((ok) =>
               ok ? toasts.success('Batch ID copied') : toasts.error('Failed to copy'),
             )}
         >
-          <span class="id-big-icon"><FolderHeart size={24} aria-hidden="true" /></span>
-          <span class="id-overlay-text">{detailsBatch.batchId.substring(0, 8)}</span>
+          <FolderHeart size={18} aria-hidden="true" />
+          <span class="mono">{detailsBatch.batchId.substring(0, 8)}</span>
         </button>
-        <!-- Right: batch name stacked -->
-        <div class="detail-name-block">
-          <h3 class="filename-title" title={detailsBatch.batchName}>{detailsBatch.batchName}</h3>
-          <div class="detail-badge-row">
+        <div class="dm-head-info">
+          <h3 class="modal-title dm-title" title={detailsBatch.batchName}>
+            {detailsBatch.batchName}
+          </h3>
+          <div class="dm-badges">
             {#if detailsBatch.hierarchyKind}
-              <Badge variant="purple" size="sm">{detailsBatch.hierarchyKind.toUpperCase()}</Badge>
+              {@const bKind = mediaKindBadge(detailsBatch.hierarchyKind)}
+              <Badge tone={bKind.tone} size="xs" text={bKind.label} />
             {/if}
-            <Badge
-              variant={normalizeSource(detailsBatch.source) === 'debrid'
-                ? 'success'
-                : normalizeSource(detailsBatch.source) === 'torrent'
-                  ? 'info'
-                  : 'primary'}
-              size="sm"
-            >
-              {formatSourceBadgeText(
-                detailsBatch.source,
-                normalizeSource(detailsBatch.source) === 'debrid' ? 'TorBox' : 'Fshare',
-              )}
-            </Badge>
-            {#if detailsBatch.itemSummaryLabel}
-              <span class="batch-detail-summary">{detailsBatch.itemSummaryLabel}</span>
-            {/if}
+            <Badge tone={bSrc.tone} size="xs" text={bSrc.label} />
+            <span class="dm-crumb-pill mono">{formatBatchStructure(detailsBatch)}</span>
           </div>
         </div>
-      {/if}
-    </div>
-    <button class="close-btn" onclick={onHideBatchDetails} aria-label="Close">
+      </div>
+    {/if}
+    <button class="cui-icon-button" onclick={onHideBatchDetails} aria-label="Close">
       <X size={18} aria-hidden="true" />
     </button>
   {/snippet}
 
   {#if detailsBatch}
     {@const batchStatus = getBatchStatus(detailsBatch)}
+    {@const allDone =
+      detailsBatch.completedCount === detailsBatch.totalItems && detailsBatch.totalItems > 0}
+    {@const progressClamped = Math.max(0, Math.min(100, detailsBatch.progress || 0))}
     {@const estimatedTime =
-      detailsBatch.speed > 0
+      detailsBatch.speed > 0 && detailsBatch.totalSize > detailsBatch.downloaded
         ? Math.ceil((detailsBatch.totalSize - detailsBatch.downloaded) / detailsBatch.speed)
         : 0}
+    {@const total = detailsBatch.totalItems}
 
-    <!-- Hero Section: Stats & Progress -->
-    <div class="details-hero-section">
-      <div class="hero-stats">
-        <div class="stat-block">
-          <span class="label">STATUS</span><span
-            class="value state-text"
-            style="color:{batchStatus.color};"
-          >
-            {detailsBatch.completedCount === detailsBatch.totalItems && detailsBatch.totalItems > 0
-              ? 'COMPLETED'
-              : `${batchStatus.state} (${detailsBatch.completedCount}/${detailsBatch.totalItems})`}
-          </span>
-        </div>
-        <div class="stat-block">
-          <span class="label">PROGRESS</span><span class="value progress-text"
-            >{detailsBatch.progress.toFixed(1)}%</span
-          >
-        </div>
-        <div class="stat-block">
-          <span class="label">SPEED</span><span class="value speed-text"
-            >{detailsBatch.speed > 0 ? formatSpeed(detailsBatch.speed) : '0 B/s'}</span
-          >
-        </div>
-      </div>
-
-      <div class="hero-progress-container">
-        <div class="progress-track">
-          <div
-            class="progress-bar-glow"
-            style="width:{detailsBatch.progress}%;background:{batchStatus.color};"
-          ></div>
-        </div>
-        <div class="progress-meta">
-          <span>{formatBytes(detailsBatch.downloaded)}</span><span>OF</span><span
-            >{formatBytes(detailsBatch.totalSize)}</span
-          >
-        </div>
-      </div>
-    </div>
-
-    <!-- Statistics Grid -->
-    <div class="details-grid-premium batch-stats-grid">
-      <!-- Batch Overview -->
-      <div class="details-section">
-        <div class="section-label">BATCH OVERVIEW</div>
-
-        <div class="batch-stats-compact">
-          <div class="stat-row">
-            <span class="stat-label-compact">Total Files:</span><span class="stat-value-compact"
-              >{detailsBatch.totalItems}</span
-            >
+    <div class="dm-stack">
+      <!-- Zone 1: Batch Telemetry Hero -->
+      <div class="dm-zone dm-hero" style:--hero-accent={batchStatus.color}>
+        <div class="dm-hero-kpis">
+          <div class="dm-kpi">
+            <span class="dm-kpi-lbl">Status</span>
+            <span class="dm-kpi-val dm-kpi-state" style:color={batchStatus.color}>
+              <span class="dm-dot" aria-hidden="true"></span>
+              {allDone
+                ? 'COMPLETED'
+                : `${batchStatus.state} · ${detailsBatch.completedCount}/${total}`}
+            </span>
+            <span class="dm-kpi-sub mono">Created {formatAddedDate(detailsBatch.createdAt)}</span>
           </div>
-          <div class="stat-row">
-            <span class="stat-label-compact"
-              ><span class="stat-icon"><CirclePause size={18} aria-hidden="true" /></span> Paused:</span
-            ><span class="stat-value-compact" style="color:var(--cui-text-tertiary);"
-              >{detailsBatch.pausedCount}</span
-            >
+          <div class="dm-kpi">
+            <span class="dm-kpi-lbl">Progress</span>
+            <span class="dm-kpi-val mono">{progressClamped.toFixed(1)}%</span>
+            <span class="dm-kpi-sub mono">
+              {formatBytes(detailsBatch.downloaded)} / {formatBytes(detailsBatch.totalSize)}
+            </span>
           </div>
-          <div class="stat-row">
-            <span class="stat-label-compact"
-              ><span class="stat-icon" style="color:var(--cui-secondary)"
-                ><CircleCheck size={18} aria-hidden="true" /></span
-              > Completed:</span
-            ><span class="stat-value-compact" style="color:var(--cui-secondary);"
-              >{detailsBatch.completedCount}</span
-            >
-          </div>
-          <div class="stat-row">
-            <span class="stat-label-compact"
-              ><span class="stat-icon" style="color:var(--cui-warning)"
-                ><Clock size={18} aria-hidden="true" /></span
-              > Queued:</span
-            ><span class="stat-value-compact" style="color:var(--cui-warning);"
-              >{detailsBatch.queuedCount}</span
-            >
-          </div>
-          <div class="stat-row">
-            <span class="stat-label-compact"
-              ><span class="stat-icon" style="color:var(--cui-primary)"
-                ><Download size={18} aria-hidden="true" /></span
-              > Downloading:</span
-            ><span class="stat-value-compact" style="color:var(--cui-primary);"
-              >{detailsBatch.activeCount}</span
-            >
-          </div>
-          <div class="stat-row">
-            <span class="stat-label-compact"
-              ><span class="stat-icon" style="color:var(--cui-danger)"
-                ><CircleAlert size={18} aria-hidden="true" /></span
-              > Failed:</span
-            ><span class="stat-value-compact" style="color:var(--cui-danger);"
-              >{detailsBatch.failedCount}</span
-            >
-          </div>
-        </div>
-      </div>
-
-      <!-- Timing Info -->
-      <div class="details-section">
-        <div class="section-label">TIMING INFO</div>
-
-        <div class="batch-stats-compact">
-          <div class="stat-row">
-            <span class="stat-label-compact"
-              ><span class="stat-icon"><CalendarDays size={18} aria-hidden="true" /></span> Created:</span
-            ><span class="stat-value-compact">{formatAddedDate(detailsBatch.createdAt)}</span>
-          </div>
-          <div class="stat-row">
-            <span class="stat-label-compact"
-              ><span class="stat-icon"><Timer size={18} aria-hidden="true" /></span> Est. Complete:</span
-            ><span class="stat-value-compact">
-              {detailsBatch.completedCount === detailsBatch.totalItems &&
-              detailsBatch.totalItems > 0
-                ? 'Completed'
+          <div class="dm-kpi">
+            <span class="dm-kpi-lbl">Throughput</span>
+            <span class="dm-kpi-val mono">
+              {detailsBatch.speed > 0
+                ? formatSpeed(detailsBatch.speed)
+                : allDone
+                  ? 'Done'
+                  : 'Idle'}
+            </span>
+            <span class="dm-kpi-sub mono">
+              {allDone
+                ? 'All files finished'
                 : estimatedTime > 0
-                  ? formatETA(estimatedTime)
-                  : '--'}
+                  ? `ETA ${formatETA(estimatedTime)}`
+                  : 'Waiting'}
             </span>
           </div>
         </div>
+        <div class="dm-track" aria-hidden="true">
+          <div
+            class="dm-track-fill"
+            style:width={`${progressClamped}%`}
+            style:background={batchStatus.color}
+          ></div>
+        </div>
       </div>
-    </div>
 
-    <!-- Batch Actions Footer -->
-    <div class="details-footer-premium batch-actions-footer">
-      <div class="batch-action-buttons">
-        <Button
-          size="sm"
-          onclick={() => onBatchAction('resume', detailsBatch)}
-          disabled={detailsBatch.pausedCount === 0 && detailsBatch.queuedCount === 0}
-          ><Play size={16} aria-hidden="true" /> Resume All</Button
-        >
-        <Button
-          size="sm"
-          onclick={() => onBatchAction('pause', detailsBatch)}
-          disabled={detailsBatch.activeCount === 0}
-          ><Pause size={16} aria-hidden="true" /> Pause All</Button
-        >
-        <Button
-          variant="danger"
-          size="sm"
-          onclick={() => onBatchAction('retry', detailsBatch)}
-          disabled={detailsBatch.failedCount === 0}
-          ><RefreshCw size={16} aria-hidden="true" /> Retry Failed</Button
-        >
-      </div>
-      <Button variant="ghost" size="sm" onclick={onHideBatchDetails}>Close</Button>
+      <!-- Zone 2: Framed Queue Breakdown -->
+      <section class="dm-zone" aria-label="Queue breakdown">
+        <div class="dm-zone-head"><span>Queue Breakdown</span></div>
+        <div class="dm-stat-cards" role="list">
+          <div class="dm-stat-card" role="listitem">
+            <span class="dm-stat-ico"><Layers size={14} aria-hidden="true" /></span>
+            <span class="dm-stat-num mono">{total}</span>
+            <span class="dm-stat-lbl">Total</span>
+          </div>
+          <div
+            class="dm-stat-card"
+            class:is-dim={detailsBatch.activeCount === 0}
+            style:--stat-tone="var(--cui-primary)"
+            role="listitem"
+          >
+            <span class="dm-stat-ico"><Download size={14} aria-hidden="true" /></span>
+            <span class="dm-stat-num mono">{detailsBatch.activeCount}</span>
+            <span class="dm-stat-lbl">Active</span>
+          </div>
+          <div
+            class="dm-stat-card"
+            class:is-dim={detailsBatch.completedCount === 0}
+            style:--stat-tone="var(--cui-success)"
+            role="listitem"
+          >
+            <span class="dm-stat-ico"><CircleCheck size={14} aria-hidden="true" /></span>
+            <span class="dm-stat-num mono">{detailsBatch.completedCount}</span>
+            <span class="dm-stat-lbl">Done</span>
+          </div>
+          <div
+            class="dm-stat-card"
+            class:is-dim={detailsBatch.queuedCount === 0}
+            style:--stat-tone="var(--cui-warning)"
+            role="listitem"
+          >
+            <span class="dm-stat-ico"><Clock size={14} aria-hidden="true" /></span>
+            <span class="dm-stat-num mono">{detailsBatch.queuedCount}</span>
+            <span class="dm-stat-lbl">Queued</span>
+          </div>
+          <div
+            class="dm-stat-card"
+            class:is-dim={detailsBatch.pausedCount === 0}
+            style:--stat-tone="var(--cui-text-secondary)"
+            role="listitem"
+          >
+            <span class="dm-stat-ico"><CirclePause size={14} aria-hidden="true" /></span>
+            <span class="dm-stat-num mono">{detailsBatch.pausedCount}</span>
+            <span class="dm-stat-lbl">Paused</span>
+          </div>
+          <div
+            class="dm-stat-card"
+            class:is-dim={detailsBatch.failedCount === 0}
+            style:--stat-tone="var(--cui-danger)"
+            role="listitem"
+          >
+            <span class="dm-stat-ico"><CircleAlert size={14} aria-hidden="true" /></span>
+            <span class="dm-stat-num mono">{detailsBatch.failedCount}</span>
+            <span class="dm-stat-lbl">Failed</span>
+          </div>
+        </div>
+
+        <div class="dm-dist-bar" aria-hidden="true">
+          {#if detailsBatch.completedCount > 0}
+            <span
+              class="dm-dist-seg"
+              style:width={`${segPct(detailsBatch.completedCount, total)}%`}
+              style:background="var(--cui-success)"
+            ></span>
+          {/if}
+          {#if detailsBatch.activeCount > 0}
+            <span
+              class="dm-dist-seg"
+              style:width={`${segPct(detailsBatch.activeCount, total)}%`}
+              style:background="var(--cui-primary)"
+            ></span>
+          {/if}
+          {#if detailsBatch.queuedCount > 0}
+            <span
+              class="dm-dist-seg"
+              style:width={`${segPct(detailsBatch.queuedCount, total)}%`}
+              style:background="var(--cui-warning)"
+            ></span>
+          {/if}
+          {#if detailsBatch.pausedCount > 0}
+            <span
+              class="dm-dist-seg"
+              style:width={`${segPct(detailsBatch.pausedCount, total)}%`}
+              style:background="var(--cui-text-tertiary)"
+            ></span>
+          {/if}
+          {#if detailsBatch.failedCount > 0}
+            <span
+              class="dm-dist-seg"
+              style:width={`${segPct(detailsBatch.failedCount, total)}%`}
+              style:background="var(--cui-danger)"
+            ></span>
+          {/if}
+        </div>
+      </section>
     </div>
   {/if}
+
+  {#snippet footer()}
+    {#if detailsBatch}
+      {@const bSrc = sourceBadge(detailsBatch.source)}
+      {@const mediaTarget = resolveBatchMediaInfoPath(detailsBatch)}
+      <div class="dm-footer">
+        <div class="dm-footer-left">
+          <Button
+            variant="secondary"
+            size="sm"
+            onclick={() => onBatchAction('resume', detailsBatch)}
+            disabled={detailsBatch.pausedCount === 0 && detailsBatch.queuedCount === 0}
+          >
+            <Play size={14} aria-hidden="true" /> Resume All
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            onclick={() => onBatchAction('pause', detailsBatch)}
+            disabled={detailsBatch.activeCount === 0}
+          >
+            <Pause size={14} aria-hidden="true" /> Pause All
+          </Button>
+          <Button
+            variant="danger"
+            size="sm"
+            onclick={() => onBatchAction('retry', detailsBatch)}
+            disabled={detailsBatch.failedCount === 0}
+          >
+            <RefreshCw size={14} aria-hidden="true" /> Retry Failed
+          </Button>
+          {#if mediaTarget && onOpenBatchInfo}
+            <Button
+              variant="ghost"
+              size="sm"
+              onclick={() => {
+                const g = detailsBatch;
+                onHideBatchDetails();
+                onOpenBatchInfo(g);
+              }}
+            >
+              <ExternalLink size={14} aria-hidden="true" /> Open Media Info
+            </Button>
+          {/if}
+        </div>
+        <Button variant="secondary" size="sm" onclick={onHideBatchDetails}>Close</Button>
+      </div>
+    {/if}
+  {/snippet}
 </Modal>
 
 <style>
-  .close-btn {
-    background: none;
-    border: 0;
-    color: var(--cui-text-secondary);
+  /* ── Header Identity Tile ── */
+  .dm-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .dm-id-tile {
+    --id-edge: color-mix(in srgb, var(--cui-primary) 36%, var(--cui-line-strong));
+    flex: none;
+    width: 56px;
+    height: 46px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 4px;
+    border: 1px solid var(--id-edge);
+    border-radius: 0;
+    clip-path: var(--cui-chamfer-sm);
+    background:
+      linear-gradient(135deg, var(--id-edge) 0 5.5px, transparent 5.8px),
+      linear-gradient(315deg, var(--id-edge) 0 5.5px, transparent 5.8px),
+      color-mix(in srgb, var(--cui-primary) 8%, var(--cui-surface-2));
+    background-origin: border-box;
+    color: var(--cui-primary);
     cursor: pointer;
-    padding: 0;
+    transition:
+      border-color var(--cui-duration-fast) var(--cui-ease-out),
+      filter var(--cui-duration-fast) var(--cui-ease-out);
+  }
+
+  .dm-id-tile--batch {
+    --id-edge: color-mix(in srgb, var(--cui-success) 38%, var(--cui-line-strong));
+    background:
+      linear-gradient(135deg, var(--id-edge) 0 5.5px, transparent 5.8px),
+      linear-gradient(315deg, var(--id-edge) 0 5.5px, transparent 5.8px),
+      color-mix(in srgb, var(--cui-success) 8%, var(--cui-surface-2));
+    background-origin: border-box;
+    color: var(--cui-success);
+  }
+
+  .dm-id-tile span {
+    font-size: 0.58rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: var(--cui-text-secondary);
     line-height: 1;
+  }
+
+  @media (hover: hover) {
+    .dm-id-tile:hover {
+      filter: drop-shadow(0 0 8px color-mix(in srgb, var(--cui-primary) 28%, transparent));
+    }
+    .dm-id-tile--batch:hover {
+      filter: drop-shadow(0 0 8px color-mix(in srgb, var(--cui-success) 28%, transparent));
+    }
+  }
+
+  .dm-id-tile:focus-visible {
+    outline: var(--cui-focus-ring);
+    outline-offset: 2px;
+  }
+
+  .dm-head-info {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .dm-title {
+    margin: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .dm-badges {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .dm-crumb-pill {
     display: inline-flex;
     align-items: center;
-    border-radius: 8px;
-  }
-  .del-modal-title {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    flex: 1;
-    min-width: 0;
-  }
-  .del-modal-icon {
-    font-size: 1.6rem;
-    color: var(--cui-danger);
-    flex-shrink: 0;
-  }
-  .del-modal-heading {
-    font-size: 1rem;
-    font-weight: 800;
-    color: var(--cui-danger);
-    font-family: var(--cui-font-mono);
-    letter-spacing: 0.04em;
-  }
-  .del-modal-sub {
-    font-size: 0.72rem;
-    color: var(--cui-text-tertiary);
-    font-family: var(--cui-font-mono);
-    margin-top: 2px;
-  }
-  .del-confirm-text {
-    font-size: 0.88rem;
-    color: var(--cui-text-secondary);
-    margin: 0 0 1.1rem;
-    line-height: 1.5;
-  }
-  .del-filename-pill {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    background: var(--cui-surface-hover);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-md);
-    padding: 0.6rem 0.85rem;
-    margin-bottom: 1rem;
-    font-size: 0.78rem;
-    font-family: var(--cui-font-mono);
-    color: var(--cui-text-primary);
-    word-break: break-all;
-  }
-  .del-filename-pill :global(svg) {
-    color: var(--cui-text-tertiary);
-    flex-shrink: 0;
-  }
-  .del-filename-text {
-    flex: 1;
-    min-width: 0;
-  }
-  .del-warning-row {
-    display: flex;
-    align-items: flex-start;
-    gap: 0.65rem;
-    background: color-mix(in srgb, var(--cui-danger) 8%, transparent);
-    border: 1px solid color-mix(in srgb, var(--cui-danger) 24%, transparent);
-    border-radius: var(--cui-radius-md);
-    padding: 0.7rem 0.85rem;
-  }
-  .del-warn-icon {
-    font-size: 1.1rem;
-    color: var(--cui-danger);
-    flex-shrink: 0;
-    margin-top: 1px;
-  }
-  .del-warn-text {
-    margin: 0;
-    font-size: 0.78rem;
-    color: var(--cui-text-secondary);
-    line-height: 1.5;
-  }
-  .del-warn-text strong {
-    color: var(--cui-danger);
-  }
-  .del-modal-actions {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 0.65rem;
-    margin-inline: -1rem;
-  }
-  .detail-header-main {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: row;
-    align-items: stretch;
-    gap: 0.75rem;
-  }
-  .id-badge-pill {
-    position: relative;
-    align-self: stretch;
-    flex-shrink: 0;
-    background: none;
-    border: none;
-    border-radius: 0;
-    min-width: 3rem;
-    padding: 0.15rem 0.35rem 0;
-    cursor: pointer;
-    overflow: hidden;
-    transition: opacity 0.18s;
-  }
-  .id-big-icon {
-    font-size: 3rem !important;
-    color: var(--cui-primary);
-    opacity: 0.45;
-    display: block;
-    line-height: 1;
-    transition: opacity 0.18s;
-  }
-  .id-badge-pill:hover .id-big-icon {
-    opacity: 0.85;
-  }
-  .id-overlay-text {
-    position: absolute;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    padding: 0.1rem 0.2rem;
-    background: var(--cui-glass-heavy);
-    -webkit-backdrop-filter: blur(4px);
-    backdrop-filter: blur(4px);
-    font-family: var(--cui-font-mono);
-    font-size: 0.48rem;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    color: var(--cui-primary);
-    text-align: center;
-    line-height: 1.4;
-    pointer-events: none;
-  }
-  .detail-name-block {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 0.35rem;
-  }
-  .detail-badge-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.4rem;
-  }
-  .detail-hierarchy-crumb {
-    font-family: var(--cui-font-mono);
-    font-size: 0.65rem;
-    font-weight: 700;
-    letter-spacing: 0.05em;
-    color: var(--cui-primary);
+    height: 20px;
+    padding: 0 7px;
+    max-width: 280px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .batch-detail-summary {
-    font-family: var(--cui-font-mono);
+    border: 1px solid var(--cui-line);
+    border-radius: 0;
+    clip-path: var(--cui-chamfer-xs);
+    background: var(--cui-surface-2);
     font-size: 0.66rem;
     font-weight: 600;
-    color: var(--cui-text-tertiary);
-  }
-  .fallback-note {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.65rem 0.85rem;
-    border-radius: var(--cui-radius-md);
-    border: 1px solid color-mix(in srgb, var(--cui-gold) 30%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-gold) 8%, transparent);
     color: var(--cui-text-secondary);
-    font-size: 0.76rem;
-    line-height: 1.4;
   }
-  .fallback-note :global(svg) {
-    color: var(--cui-gold);
-    flex-shrink: 0;
-  }
-  .filename-title {
-    margin: 0;
-    font-size: 1.1rem;
-    font-weight: 800;
-    color: var(--cui-text-primary);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    letter-spacing: -0.01em;
-  }
-  .details-hero-section {
-    padding: 2rem;
-    background: var(--cui-surface-hover);
-  }
-  .hero-stats {
-    display: flex;
-    justify-content: space-between;
-    margin-bottom: 1.5rem;
-  }
-  .stat-block {
+
+  /* ── Framed Visual Zones ── */
+  .dm-stack {
     display: flex;
     flex-direction: column;
-    gap: 0.4rem;
+    gap: 12px;
   }
-  .stat-block .label {
-    font-size: 0.6rem;
-    font-weight: 900;
-    color: var(--cui-text-tertiary);
-    letter-spacing: 0.15em;
-  }
-  .stat-block .value {
-    font-family: var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
-    font-size: 1.1rem;
-    font-weight: 700;
-    color: var(--cui-text-primary);
-  }
-  .hero-progress-container {
-    margin-top: 1rem;
-  }
-  .progress-track {
-    height: 8px;
-    background: var(--cui-input-bg);
-    border-radius: 4px;
-    overflow: hidden;
-    position: relative;
-  }
-  .progress-bar-glow {
-    height: 100%;
-    transition: width var(--cui-duration-fast) var(--cui-ease-standard);
-    position: relative;
-  }
-  .progress-meta {
-    display: flex;
-    justify-content: center;
-    gap: 0.5rem;
-    margin-top: 0.75rem;
-    font-family: var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
-    font-size: 0.7rem;
-    font-weight: 700;
-    color: var(--cui-text-tertiary);
-  }
-  .progress-meta span:nth-child(2) {
-    opacity: 0.4;
-    font-size: 0.6rem;
-  }
-  .details-grid-premium {
-    padding: 0 2rem 2rem;
+
+  .dm-zone {
+    --z-edge: var(--cui-line-strong);
     display: flex;
     flex-direction: column;
-    gap: 1.5rem;
-    flex: 1;
-    overflow-y: auto;
+    gap: 12px;
+    padding: 14px 16px;
+    border: 1px solid var(--z-edge);
+    border-radius: 0;
+    clip-path: var(--cui-chamfer-md);
+    background:
+      linear-gradient(135deg, var(--z-edge) 0 7px, transparent 7.3px),
+      linear-gradient(315deg, var(--z-edge) 0 7px, transparent 7.3px),
+      color-mix(in srgb, var(--cui-surface-2) 82%, var(--cui-surface-1) 18%);
+    background-origin: border-box;
+    min-width: 0;
   }
-  .details-section {
-    display: flex;
-    flex-direction: column;
-    gap: 1rem;
-  }
-  .section-label {
-    font-size: 0.65rem;
-    font-weight: 900;
-    color: var(--cui-primary);
-    letter-spacing: 0.1em;
+
+  .dm-zone-head {
     display: flex;
     align-items: center;
-    gap: 0.75rem;
+    gap: 10px;
+    font: 800 0.64rem / 1 var(--cui-font-mono);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--cui-primary);
   }
-  .section-label:after {
+
+  .dm-zone-head::after {
     content: '';
     flex: 1;
     height: 1px;
     background: linear-gradient(
       90deg,
-      color-mix(in srgb, var(--cui-primary) 24%, transparent),
+      color-mix(in srgb, var(--cui-primary) 34%, transparent),
       transparent
     );
   }
-  .section-label.danger {
-    color: var(--cui-danger);
+
+  /* ── Zone 1: Telemetry Hero ── */
+  .dm-hero {
+    --hero-accent: var(--cui-primary);
+    --z-edge: color-mix(in srgb, var(--hero-accent) 34%, var(--cui-line-strong));
+    background:
+      radial-gradient(
+        100% 140% at 0% 0%,
+        color-mix(in srgb, var(--hero-accent) 12%, transparent),
+        transparent 58%
+      ),
+      linear-gradient(135deg, var(--z-edge) 0 7px, transparent 7.3px),
+      linear-gradient(315deg, var(--z-edge) 0 7px, transparent 7.3px),
+      color-mix(in srgb, var(--cui-surface-2) 86%, var(--cui-surface-3) 14%);
+    background-origin: border-box;
+    gap: 12px;
   }
-  .section-label.danger:after {
-    background: linear-gradient(
-      90deg,
-      color-mix(in srgb, var(--cui-danger) 24%, transparent),
-      transparent
-    );
-  }
-  .data-row-premium {
+
+  .dm-hero-kpis {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 1.5rem;
+    grid-template-columns: 1.2fr 1fr 1fr;
+    gap: 0;
   }
-  .data-item {
-    display: flex;
-    align-items: center;
-    gap: 0.85rem;
-  }
-  .data-item :global(svg) {
-    color: var(--cui-text-tertiary);
-  }
-  .item-content {
+
+  .dm-kpi {
     display: flex;
     flex-direction: column;
-    gap: 0.15rem;
-  }
-  .item-content .l {
-    font-size: 0.65rem;
-    color: var(--cui-text-tertiary);
-    font-weight: 600;
-  }
-  .item-content .v {
-    font-size: 0.85rem;
-    color: var(--cui-text-primary);
-    font-weight: 600;
-  }
-  .link-item-premium {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0.85rem 1rem;
-    background: var(--cui-surface-hover);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-md);
-    gap: 1rem;
-    transition:
-      background var(--cui-duration-fast) var(--cui-ease-standard),
-      border-color var(--cui-duration-fast) var(--cui-ease-standard);
-  }
-  .link-item-premium:hover {
-    background: color-mix(in srgb, var(--cui-text-primary) 5%, transparent);
-    border-color: var(--cui-glass-border-active);
-  }
-  .link-info {
-    display: flex;
-    align-items: center;
-    gap: 1rem;
+    gap: 3px;
     min-width: 0;
+    padding-inline: 14px;
   }
-  .link-icon {
-    font-size: 1.25rem;
-    color: var(--cui-primary);
+
+  .dm-kpi:first-child {
+    padding-inline-start: 0;
   }
-  .link-text {
-    display: flex;
-    flex-direction: column;
-    gap: 0.15rem;
-    min-width: 0;
+
+  .dm-kpi:last-child {
+    padding-inline-end: 0;
   }
-  .link-text .l {
-    font-size: 0.6rem;
-    font-weight: 800;
-    color: var(--cui-text-tertiary);
+
+  .dm-kpi + .dm-kpi {
+    border-inline-start: 1px solid color-mix(in srgb, var(--cui-line-strong) 75%, transparent);
+  }
+
+  .dm-kpi-lbl {
+    font: 700 0.62rem / 1 var(--cui-font-mono);
+    letter-spacing: 0.1em;
     text-transform: uppercase;
+    color: var(--cui-text-tertiary);
   }
-  .link-text .v {
-    font-size: 0.75rem;
+
+  .dm-kpi-val {
+    font-size: 1.15rem;
+    font-weight: 800;
+    line-height: 1.2;
+    color: var(--cui-text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .dm-kpi-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
     font-family: var(--cui-font-mono);
+    font-size: 1rem;
+    letter-spacing: 0.03em;
+  }
+
+  .dm-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex: none;
+    background: currentColor;
+    box-shadow: 0 0 8px currentColor;
+  }
+
+  .dm-kpi-sub {
+    font-size: 0.7rem;
     color: var(--cui-text-secondary);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .copy-tiny {
-    background: transparent;
-    border: none;
-    color: var(--cui-text-tertiary);
-    cursor: pointer;
-    transition: all 0.2s;
-    padding: 0.4rem;
-    border-radius: 6px;
+
+  .dm-track {
+    height: 6px;
+    width: 100%;
+    background: color-mix(in srgb, var(--cui-surface-0) 65%, var(--cui-surface-3));
+    overflow: hidden;
   }
-  .copy-tiny:hover {
+
+  .dm-track-fill {
+    height: 100%;
+    box-shadow: 0 0 10px color-mix(in srgb, var(--hero-accent) 45%, transparent);
+    transition: width var(--cui-duration-base) var(--cui-ease-out);
+  }
+
+  /* ── Zone 2 (Task): 2-Column Split Zones ── */
+  .dm-zones-2col {
+    display: grid;
+    grid-template-columns: 1fr 1.12fr;
+    gap: 12px;
+  }
+
+  .dm-mini-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 12px;
+  }
+
+  .dm-mini {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+  }
+
+  .dm-mini-icon {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--cui-line);
+    border-radius: 0;
+    clip-path: var(--cui-chamfer-xs);
+    background: var(--cui-surface-1);
     color: var(--cui-primary);
-    background: var(--cui-surface-active);
   }
-  .error-box-premium {
+
+  .dm-mini-copy {
     display: flex;
-    gap: 1rem;
-    padding: 1.25rem;
-    background: color-mix(in srgb, var(--cui-danger) 7%, transparent);
-    border: 1px solid color-mix(in srgb, var(--cui-danger) 20%, transparent);
-    border-radius: var(--cui-radius-md);
-    align-items: flex-start;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
   }
-  .error-box-premium :global(svg) {
-    color: var(--cui-danger);
+
+  .dm-mini-lbl {
+    font: 700 0.58rem / 1 var(--cui-font-mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--cui-text-tertiary);
   }
-  .error-box-premium p {
-    margin: 0;
-    font-size: 0.8rem;
-    color: var(--cui-danger);
-    line-height: 1.5;
+
+  .dm-mini-val {
+    font-size: 0.75rem;
+    font-weight: 650;
+    color: var(--cui-text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
-  .details-footer-premium {
-    padding: 1.25rem 1.5rem;
-    border-top: 1px solid var(--cui-glass-border);
+
+  .dm-nodes {
     display: flex;
-    justify-content: flex-end;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .dm-node {
+    --n-edge: var(--cui-line);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border: 1px solid var(--n-edge);
+    border-radius: 0;
+    clip-path: var(--cui-chamfer-xs);
+    background:
+      linear-gradient(135deg, var(--n-edge) 0 4px, transparent 4.3px),
+      linear-gradient(315deg, var(--n-edge) 0 4px, transparent 4.3px),
+      var(--cui-surface-1);
+    background-origin: border-box;
+    min-width: 0;
+    transition: border-color var(--cui-duration-fast) var(--cui-ease-out);
+  }
+
+  @media (hover: hover) {
+    .dm-node:hover {
+      --n-edge: color-mix(in srgb, var(--cui-primary) 34%, var(--cui-line-strong));
+    }
+  }
+
+  .dm-node-icon {
+    flex: none;
+    display: inline-flex;
+    color: var(--cui-primary);
+  }
+
+  .dm-node-copy {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .dm-node-lbl {
+    font: 700 0.58rem / 1 var(--cui-font-mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--cui-text-tertiary);
+  }
+
+  .dm-node-val {
+    font-size: 0.72rem;
+    color: var(--cui-text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .dm-node-val.is-muted {
+    color: var(--cui-text-tertiary);
+  }
+
+  .dm-copy-btn {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 1px solid var(--cui-line);
+    border-radius: 0;
+    clip-path: var(--cui-chamfer-xs);
+    background: var(--cui-surface-2);
+    color: var(--cui-text-secondary);
+    cursor: pointer;
+    transition:
+      color var(--cui-duration-fast) var(--cui-ease-out),
+      border-color var(--cui-duration-fast) var(--cui-ease-out);
+  }
+
+  @media (hover: hover) {
+    .dm-copy-btn:hover {
+      color: var(--cui-primary);
+      border-color: var(--cui-primary);
+    }
+  }
+
+  .dm-copy-btn:focus-visible {
+    outline: var(--cui-focus-ring);
+    outline-offset: 2px;
+  }
+
+  /* ── Zone 2 (Batch): Visual Stat Cards + Distribution Bar ── */
+  .dm-stat-cards {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .dm-stat-card {
+    --stat-tone: var(--cui-text-primary);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    padding: 10px 6px;
+    border: 1px solid color-mix(in srgb, var(--stat-tone) 24%, var(--cui-line));
+    border-radius: 0;
+    clip-path: var(--cui-chamfer-xs);
+    background: color-mix(in srgb, var(--stat-tone) 6%, var(--cui-surface-1));
+    transition: opacity var(--cui-duration-fast) var(--cui-ease-out);
+  }
+
+  .dm-stat-card.is-dim {
+    opacity: 0.4;
+    border-color: var(--cui-line);
     background: var(--cui-surface-1);
   }
-  .batch-stats-grid {
-    grid-template-columns: 1fr 1fr;
-  }
-  .batch-stats-compact {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0.5rem 1rem;
-    margin-top: 0.75rem;
-  }
-  .stat-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 0.5rem 0;
-  }
-  .stat-label-compact {
-    font-size: 0.875rem;
-    color: var(--cui-text-secondary);
+
+  .dm-stat-ico {
     display: inline-flex;
-    align-items: center;
-    gap: 4px;
+    color: var(--stat-tone);
   }
-  .stat-icon {
-    font-size: 0.9rem !important;
+
+  .dm-stat-num {
+    font-size: 1.25rem;
+    font-weight: 800;
+    line-height: 1.1;
+    color: var(--stat-tone);
+  }
+
+  .dm-stat-lbl {
+    font: 700 0.58rem / 1 var(--cui-font-mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
     color: var(--cui-text-tertiary);
-    vertical-align: middle;
   }
-  .stat-value-compact {
+
+  .dm-dist-bar {
+    display: flex;
+    gap: 2px;
+    height: 5px;
+    width: 100%;
+    background: color-mix(in srgb, var(--cui-surface-0) 65%, var(--cui-surface-3));
+    overflow: hidden;
+  }
+
+  .dm-dist-seg {
+    height: 100%;
+    min-width: 4px;
+    transition: width var(--cui-duration-base) var(--cui-ease-out);
+  }
+
+  /* ── Zone 3: Conditional Alerts ── */
+  .dm-alert {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 9px 12px;
+    border: 1px solid var(--cui-line);
+    border-radius: 0;
+    clip-path: var(--cui-chamfer-xs);
+    font-size: 0.74rem;
+    line-height: 1.35;
+  }
+
+  .dm-alert--warn {
+    border-color: color-mix(in srgb, var(--cui-warning) 42%, transparent);
+    background: color-mix(in srgb, var(--cui-warning) 8%, var(--cui-surface-1));
+    color: var(--cui-text-secondary);
+  }
+
+  .dm-alert--warn :global(svg) {
+    flex: none;
+    color: var(--cui-warning);
+  }
+
+  .dm-alert--danger {
+    border-color: var(--cui-tone-danger-border);
+    background: var(--cui-tone-danger-bg);
+    color: var(--cui-tone-danger-fg);
+  }
+
+  .dm-alert--danger :global(svg) {
+    flex: none;
+  }
+
+  .dm-alert-text {
+    flex: 1;
+    min-width: 0;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+
+  .dm-alert-copy {
+    flex: none;
+    padding: 3px 8px;
+    border: 1px solid var(--cui-tone-danger-border);
+    border-radius: 0;
+    clip-path: var(--cui-chamfer-xs);
+    background: transparent;
+    color: inherit;
+    font: 700 0.66rem / 1.2 var(--cui-font-mono);
+    cursor: pointer;
+  }
+
+  /* ── Footer ── */
+  .dm-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .dm-footer-left {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .mono {
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: 0.875rem;
-    font-weight: 700;
-    color: var(--cui-text-primary);
   }
-  .batch-actions-footer {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: center;
-    gap: 0.75rem;
-  }
-  .batch-actions-footer :global(button) {
-    flex-shrink: 0;
-  }
-  .batch-action-buttons {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-  }
-  @media (max-width: 767px) {
-    .details-hero-section {
-      padding: 1rem;
+
+  @media (max-width: 660px) {
+    .dm-hero-kpis {
+      grid-template-columns: 1fr;
+      gap: 10px;
     }
-    .hero-stats {
-      gap: 0.75rem;
-      flex-wrap: wrap;
+    .dm-kpi {
+      padding-inline: 0;
     }
-    .details-grid-premium {
-      padding: 0 1rem 1rem;
-      gap: 1rem;
+    .dm-kpi + .dm-kpi {
+      border-inline-start: 0;
+      border-top: 1px solid var(--cui-line);
+      padding-top: 8px;
     }
-    .data-row-premium,
-    .batch-stats-grid,
-    .batch-stats-compact {
+    .dm-zones-2col {
       grid-template-columns: 1fr;
     }
-    .batch-actions-footer,
-    .del-modal-actions {
-      flex-direction: column;
-      align-items: stretch;
-    }
-    .batch-action-buttons {
-      flex-direction: column;
-    }
-    .filename-title {
-      white-space: normal;
-    }
-    .details-footer-premium {
-      padding: 1rem;
+    .dm-stat-cards {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
     }
   }
+
   @media (prefers-reduced-motion: reduce) {
-    .progress-bar-glow,
-    .link-item-premium,
-    .copy-tiny,
-    .id-big-icon,
-    .id-badge-pill {
-      transition: none !important;
+    .dm-id-tile,
+    .dm-track-fill,
+    .dm-dist-seg,
+    .dm-node,
+    .dm-copy-btn,
+    .dm-stat-card {
+      transition: none;
     }
   }
 </style>

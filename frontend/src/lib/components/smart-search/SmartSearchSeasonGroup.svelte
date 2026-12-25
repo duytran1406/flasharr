@@ -35,52 +35,66 @@
   const packsEntry = $derived<SmartSearchEpisodeGroupLike>({
     episode_number: 'PACKS',
     name: 'Season packs',
-    overview: 'Pack titles do not verify episode coverage. Inspect contents before downloading.',
     files: packages,
   });
   const episodes = $derived(
     (season.episodes_grouped ?? []).filter((ep) => ep.episode_number !== 0),
   );
   const coverage = $derived(seasonCoverage(season, source, existingDownloads));
+  const coveragePct = $derived(
+    coverage.total !== null && coverage.total > 0
+      ? Math.min(100, Math.round((coverage.ready / coverage.total) * 100))
+      : null,
+  );
+  const ownedPct = $derived(
+    coverage.total !== null && coverage.total > 0
+      ? Math.min(100, Math.round((coverage.existing / coverage.total) * 100))
+      : 0,
+  );
 </script>
 
 {#if episodes.length > 0 || packages.length > 0}
   <div class="season-section">
     <header class="season-header">
-      <div>
+      <div class="season-head-top">
         <h3 class="season-title">Season {season.season}</h3>
-        <p>
-          {coverage.covered} episodes found · {coverage.existing} owned · {coverage.sources} sources
+        <p class="coverage-note">
+          {#if coverage.total !== null && coverage.total > 0}
+            {coverage.ready}/{coverage.total} episodes covered · {coverage.existing} owned ·
+            <strong class:gap={coverage.missing}
+              >{coverage.missing} gap{coverage.missing === 1 ? '' : 's'}</strong
+            >
+          {:else}
+            {coverage.existing} owned · Episode total unavailable; full-season coverage unknown.
+          {/if}
         </p>
       </div>
-      <div class="fill-rate">
-        <strong>{coverage.percent === null ? 'Unknown' : `${coverage.percent}%`}</strong><span
-          >fill rate</span
+      {#if coveragePct !== null}
+        <div
+          class="coverage-track-row"
+          role="progressbar"
+          aria-label={`Season ${season.season} coverage`}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={coveragePct}
         >
-      </div>
+          <div class="coverage-track">
+            <div class="coverage-fill-available" style:width={`${coveragePct}%`}></div>
+            {#if ownedPct > 0}
+              <div class="coverage-fill-owned" style:width={`${ownedPct}%`}></div>
+            {/if}
+          </div>
+          <span class="coverage-pct" class:is-complete={coverage.missing === 0}>
+            {coveragePct}%
+          </span>
+        </div>
+      {/if}
     </header>
-    {#if coverage.total !== null}
-      <progress
-        max={coverage.total || 1}
-        value={coverage.ready}
-        aria-label={`Season ${season.season} coverage: ${coverage.ready} of ${coverage.total} episodes`}
-      ></progress>
-      <p class="coverage-note">
-        {coverage.ready}/{coverage.total} episodes covered · {coverage.missing} gap{coverage.missing ===
-        1
-          ? ''
-          : 's'}. Fill rate combines this source view with owned episodes.
-      </p>
-    {:else}
-      <p class="coverage-note">
-        Episode total unavailable. Found releases do not establish full-season coverage.
-      </p>
-    {/if}
-    {#if coverage.unverifiedPacks}<p class="coverage-note">
+    {#if coverage.unverifiedPacks}<p class="coverage-note gap">
         {coverage.unverifiedPacks} pack{coverage.unverifiedPacks === 1 ? '' : 's'} with unverified contents;
-        excluded from fill rate.
+        excluded from coverage.
       </p>{/if}
-    <div class="episode-list">
+    <div class="episode-list u044-group">
       {#if packages.length > 0}
         <SmartSearchEpisodeGroup
           ep={packsEntry}
@@ -114,53 +128,87 @@
 
 <style>
   .season-section {
-    min-width: 0;
-    margin-block: var(--cui-space-md);
+    margin-block: var(--cui-space-lg);
+    font-variant-numeric: tabular-nums;
+  }
+  .season-section:last-child {
+    margin-bottom: 0;
   }
   .season-header {
-    flex-wrap: wrap;
     display: flex;
-    align-items: center;
+    flex-direction: column;
+    gap: var(--cui-space-xs);
+    padding: 4px 0 8px 12px;
+    box-shadow: inset 3px 0 var(--cui-primary);
+    border-bottom: 1px solid var(--cui-line);
+  }
+  .season-head-top {
+    display: flex;
+    align-items: baseline;
     justify-content: space-between;
-    gap: 0 var(--cui-space-md);
+    flex-wrap: wrap;
+    gap: var(--cui-space-xs) var(--cui-space-md);
   }
   .season-title {
     margin: 0;
-    font-size: var(--cui-text-lg);
+    font-size: var(--cui-text-base);
     color: var(--cui-text-primary);
   }
-  .season-header p,
   .coverage-note {
-    margin-block: var(--cui-space-xs);
     color: var(--cui-text-secondary);
     font-size: var(--cui-text-xs);
-    overflow-wrap: anywhere;
+    margin: 0;
   }
-  .fill-rate {
+  .coverage-track-row {
     display: flex;
-    gap: var(--cui-space-xs);
-    align-items: baseline;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    font-family: var(--cui-font-mono);
+    align-items: center;
+    gap: var(--cui-space-sm);
+  }
+  .coverage-track {
+    position: relative;
+    flex: 1;
+    height: 6px;
+    border-radius: var(--cui-radius-full);
+    background: var(--cui-surface-3);
+    overflow: hidden;
+  }
+  .coverage-fill-available,
+  .coverage-fill-owned {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    border-radius: inherit;
+    transition: width var(--cui-duration-base) var(--cui-ease-out);
+  }
+  .coverage-fill-available {
+    background: var(--cui-primary);
+  }
+  .coverage-fill-owned {
+    background: var(--cui-success);
+  }
+  .coverage-pct {
+    min-width: 3.5ch;
+    text-align: end;
+    font: 600 var(--cui-text-xs)/1 var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-  }
-  .fill-rate strong {
-    color: var(--cui-primary);
-    font-size: var(--cui-text-xl);
-  }
-  .fill-rate span {
     color: var(--cui-text-secondary);
-    font-size: var(--cui-text-xs);
   }
-  progress {
-    width: 100%;
-    height: 4px;
-    accent-color: var(--cui-primary);
+  .coverage-pct.is-complete {
+    color: var(--cui-success);
+  }
+  .gap {
+    color: var(--cui-warning);
   }
   .episode-list {
     display: flex;
     flex-direction: column;
-    margin-top: var(--cui-space-md);
+    gap: 8px;
+    margin-top: var(--cui-space-sm);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .coverage-fill-available,
+    .coverage-fill-owned {
+      transition: none;
+    }
   }
 </style>

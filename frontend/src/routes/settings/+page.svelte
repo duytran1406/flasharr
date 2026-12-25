@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ArrowLeft } from 'lucide-svelte';
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { page } from '$app/stores';
   import { get as getStoreValue } from 'svelte/store';
   import { Button, ErrorState } from '@media-set/core-ui';
@@ -8,6 +8,7 @@
   import type { ApiKeyStatusResponse } from '$lib/api/generated/ApiKeyStatusResponse';
   import type { AuthConfigResponse } from '$lib/api/generated/AuthConfigResponse';
   import type { DiskSpaceListDto } from '$lib/api/generated/DiskSpaceListDto';
+  import { summarizeDiskSpace } from '$lib/utils/diskSpace';
   import {
     systemStore,
     systemLogs,
@@ -28,13 +29,14 @@
     type TorBoxSettings,
   } from '$lib/stores/system';
   import { accountStore } from '$lib/stores/account.svelte';
+  import { authStore } from '$lib/stores/auth.svelte';
   import { fetchLibraryOverview, type LibraryOverview } from '$lib/stores/arr';
   import { resolve } from '$app/paths';
   import SettingsMobileTabs from '$lib/components/settings/SettingsMobileTabs.svelte';
+  import type { SettingsSearchTarget } from '$lib/components/settings/settingsSearchIndex';
   import { SETTINGS_TABS, type SettingsTabId } from '$lib/components/settings/settingsTabs';
   import { pageHeader } from '$lib/stores/pageHeader.svelte';
   import GeneralTab from '$lib/components/settings/tabs/GeneralTab.svelte';
-  import AccountsTab from '$lib/components/settings/tabs/AccountsTab.svelte';
   import DownloadTab from '$lib/components/settings/tabs/DownloadTab.svelte';
   import IntegrationsTab from '$lib/components/settings/tabs/IntegrationsTab.svelte';
   import MigrationTab from '$lib/components/settings/tabs/MigrationTab.svelte';
@@ -46,6 +48,7 @@
   function resolveViewFromParam(param: string | null): SettingsViewId {
     if (param === 'migration') return 'migration';
     if (param === 'indexers') return 'sources';
+    if (param === 'accounts') return 'general';
     if (SETTINGS_TABS.some((tab) => tab.id === param)) {
       return param as SettingsTabId;
     }
@@ -54,6 +57,12 @@
 
   // ── Tabs (?tab= query parameter, General is the default) ──
   let logCategory = $state<'services' | 'system'>('services');
+  let requestedGeneralPanelId = $state<string | null>(
+    $page.url.searchParams.get('tab') === 'accounts' ? 'accounts' : null,
+  );
+  let requestedSourcePanelId = $state<string | null>(null);
+  let requestedIntegrationPanelId = $state<string | null>(null);
+  let highlightTimer: ReturnType<typeof setTimeout> | null = null;
   let activeView = $state<SettingsViewId>(resolveViewFromParam($page.url.searchParams.get('tab')));
   let lastSyncedParam = $page.url.searchParams.get('tab');
 
@@ -62,6 +71,9 @@
     if (currentParam !== lastSyncedParam) {
       lastSyncedParam = currentParam;
       activeView = resolveViewFromParam(currentParam);
+      if (currentParam === 'accounts') {
+        requestedGeneralPanelId = 'accounts';
+      }
     }
   });
 
@@ -71,6 +83,43 @@
     if (tab === 'general') url.searchParams.delete('tab');
     else url.searchParams.set('tab', tab);
     history.replaceState(null, '', url);
+  }
+
+  async function navigateToSetting(target: SettingsSearchTarget) {
+    activeView = target.tab;
+    const url = new URL(window.location.href);
+    if (target.tab === 'general') url.searchParams.delete('tab');
+    else url.searchParams.set('tab', target.tab);
+    history.replaceState(null, '', url);
+
+    if (target.tab === 'general' && target.panelId) {
+      requestedGeneralPanelId = target.panelId;
+    }
+    if (target.tab === 'sources' && target.panelId) {
+      requestedSourcePanelId = target.panelId;
+    }
+    if (target.tab === 'integrations' && target.panelId) {
+      requestedIntegrationPanelId = target.panelId;
+    }
+
+    await tick();
+    requestAnimationFrame(() => {
+      const anchorId = target.anchorId;
+      if (!anchorId) return;
+      const el = document.getElementById(anchorId);
+      if (!el) return;
+      const focusTarget = (el.closest('article, section, .bento-card') as HTMLElement | null) ?? el;
+      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      focusTarget.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
+      focusTarget.classList.remove('settings-search-hit');
+      void focusTarget.offsetWidth;
+      focusTarget.classList.add('settings-search-hit');
+      if (highlightTimer) clearTimeout(highlightTimer);
+      highlightTimer = setTimeout(() => {
+        focusTarget.classList.remove('settings-search-hit');
+        highlightTimer = null;
+      }, 1400);
+    });
   }
 
   const activeHeaderTab = $derived<SettingsTabId>(
@@ -130,29 +179,26 @@
   async function loadMountedDiskSpace() {
     try {
       const diskList = await apiGet<DiskSpaceListDto>('/api/arr/disk-space');
-      const items = diskList.items ?? [];
-      if (items.length === 0) {
+      const summary = summarizeDiskSpace(diskList);
+      if (summary.rootCount === 0) {
         await systemStore.fetchStorageStatus();
         resolvedStorageStatus = getStoreValue(storageStatus);
         return;
       }
-      const totalBytes = items.reduce((sum, item) => sum + Math.max(0, item.total_space), 0);
-      const availableBytes = items.reduce((sum, item) => sum + Math.max(0, item.free_space), 0);
-      const usedBytes = Math.max(0, totalBytes - availableBytes);
-      const usedPercent =
-        totalBytes > 0 ? Math.min(100, Math.round((usedBytes / totalBytes) * 100)) : 0;
       resolvedStorageStatus = {
-        path: items.map((item) => item.path).join(' · '),
+        path: summary.paths.join(' · '),
         mounted: true,
         read_only: false,
-        total_bytes: totalBytes,
-        available_bytes: availableBytes,
-        used_bytes: usedBytes,
-        used_percent: usedPercent,
+        total_bytes: summary.totalBytes,
+        available_bytes: summary.freeBytes,
+        used_bytes: summary.usedBytes,
+        used_percent: summary.usedPercent,
         message:
-          items.length === 1
+          summary.rootCount === 1
             ? 'Embedded library root mounted'
-            : `${items.length} embedded library roots mounted`,
+            : summary.uniqueVolumes === 1
+              ? `${summary.rootCount} library roots sharing 1 volume`
+              : `${summary.rootCount} library roots across ${summary.uniqueVolumes} volumes`,
       };
     } catch {
       resolvedStorageStatus = getStoreValue(storageStatus);
@@ -207,6 +253,7 @@
   }
 
   onMount(() => {
+    if (authStore.isViewer) return;
     systemStore.initIntegrationStatusSync();
     void loadSettings();
 
@@ -218,12 +265,13 @@
     });
 
     return () => {
+      if (highlightTimer) clearTimeout(highlightTimer);
       unsubscribeLogs();
       unsubscribeActivity();
     };
   });
 
-  // Desktop tab strip lives in the shell header, rendered by PageHeader (single source of navigation).
+  // Visible tablist lives inside .settings-viewport; pageHeader drives the Breadcrumb and in-page tab jumps.
   $effect(() => {
     pageHeader.set({
       kind: 'tabs',
@@ -239,118 +287,118 @@
 </svelte:head>
 
 <div class="settings-viewport">
-  <SettingsMobileTabs active={activeMobileTab} onSelect={selectTab} />
-
-  <div class="settings-shell">
-    <div class="settings-main-column">
-      {#if loadError && !loaded}
-        <div class="settings-error-wrap">
-          <ErrorState
-            title="Settings unavailable"
-            message={loadError}
-            onRetry={() => {
-              void loadSettings();
-            }}
-          />
-        </div>
-      {:else if !loaded}
-        <div class="settings-skeleton-grid" aria-live="polite" aria-busy="true">
-          <div class="skeleton-card skeleton-wide"></div>
-          <div class="skeleton-card"></div>
-          <div class="skeleton-card"></div>
-          <span class="sr-only">Loading Settings…</span>
-        </div>
-      {:else if activeView === 'general'}
-        <div
-          id="settings-tabpanel-general"
-          class="settings-panel general-panel"
-          role="tabpanel"
-          aria-label="General settings"
-        >
-          <GeneralTab
-            metadataProviders={$metadataProviders}
-            storageStatus={resolvedStorageStatus ?? $storageStatus}
-            systemHealth={$systemHealth}
-            initialAuthConfig={authConfig}
-            initialApiKeySet={apiKeySet}
-            onRefresh={() => loadSettings(true)}
-          />
-        </div>
-      {:else if activeView === 'accounts'}
-        <div
-          id="settings-tabpanel-accounts"
-          class="settings-panel account-settings"
-          role="tabpanel"
-          aria-label="Accounts settings"
-        >
-          <AccountsTab {torboxConfig} {torboxAccountProfile} onReload={reloadAccounts} />
-        </div>
-      {:else if activeView === 'download'}
-        <div
-          id="settings-tabpanel-download"
-          class="settings-panel download-grid"
-          role="tabpanel"
-          aria-label="Download configuration"
-        >
-          <DownloadTab
-            initialDirectory={initialDownloadDir}
-            {initialConcurrency}
-            {initialSegments}
-            {initialReassign}
-            {initialAutoSpeedUp}
-          />
-        </div>
-      {:else if activeView === 'sources'}
-        <div
-          id="settings-tabpanel-sources"
-          class="settings-panel sources-panel"
-          role="tabpanel"
-          aria-label="Sources settings"
-        >
-          <SourcesTab
-            integrationStatusValue={$integrationStatus}
-            folderImportedSourceCountValue={$importedFolderSources}
-            savedFolderSourceUrl={$folderSourceUrl}
-          />
-        </div>
-      {:else if activeView === 'integrations'}
-        <div
-          id="settings-tabpanel-integrations"
-          class="settings-panel integrations-panel"
-          role="tabpanel"
-          aria-label="Integrations settings"
-        >
-          <IntegrationsTab
-            {apiKeySet}
-            integrationStatusValue={$integrationStatus}
-            {libraryOverview}
-            bind:indexerApiKey
-          />
-        </div>
-      {:else if activeView === 'migration'}
-        <div
-          id="settings-tabpanel-migration"
-          class="settings-panel migration-panel"
-          role="tabpanel"
-          aria-label="Migration and disk scan"
-        >
-          <Button size="sm" variant="ghost" href={resolve('/settings')}
-            ><ArrowLeft size={16} aria-hidden="true" /> Back to Settings</Button
-          >
-          <MigrationTab />
-        </div>
-      {:else}
-        <div
-          id="settings-tabpanel-logs"
-          class="settings-panel logs-panel"
-          role="tabpanel"
-          aria-label="Logs settings"
-        >
-          <LogsTab {logs} {activities} bind:activeCategory={logCategory} />
-        </div>
-      {/if}
+  {#if authStore.isViewer}
+    <div class="settings-error-wrap">
+      <ErrorState
+        title="View-only access"
+        message="Settings are restricted to administrators."
+      />
     </div>
-  </div>
+  {:else}
+    <SettingsMobileTabs
+      active={activeMobileTab}
+      onSelect={selectTab}
+      onNavigate={navigateToSetting}
+    />
+
+  {#if loadError && !loaded}
+    <div class="settings-error-wrap">
+      <ErrorState
+        title="Settings unavailable"
+        message={loadError}
+        onRetry={() => {
+          void loadSettings();
+        }}
+      />
+    </div>
+  {:else if !loaded}
+    <div class="settings-skeleton-grid" aria-live="polite" aria-busy="true">
+      <div class="skeleton-card skeleton-wide"></div>
+      <div class="skeleton-card"></div>
+      <div class="skeleton-card"></div>
+      <span class="sr-only">Loading Settings…</span>
+    </div>
+  {:else if activeView === 'general'}
+    <GeneralTab
+      metadataProviders={$metadataProviders}
+      storageStatus={resolvedStorageStatus ?? $storageStatus}
+      systemHealth={$systemHealth}
+      {libraryOverview}
+      initialAuthConfig={authConfig}
+      initialApiKeySet={apiKeySet}
+      requestedPanelId={requestedGeneralPanelId}
+      {torboxConfig}
+      {torboxAccountProfile}
+      onReloadAccounts={reloadAccounts}
+      onRefresh={() => loadSettings(true)}
+    />
+  {:else if activeView === 'download'}
+    <div
+      id="settings-tabpanel-download"
+      class="settings-panel download-grid"
+      role="tabpanel"
+      aria-label="Download configuration"
+    >
+      <DownloadTab
+        initialDirectory={initialDownloadDir}
+        {initialConcurrency}
+        {initialSegments}
+        {initialReassign}
+        {initialAutoSpeedUp}
+      />
+    </div>
+  {:else if activeView === 'sources'}
+    <div
+      id="settings-tabpanel-sources"
+      class="settings-panel sources-panel"
+      role="tabpanel"
+      aria-label="Sources settings"
+    >
+      <SourcesTab
+        integrationStatusValue={$integrationStatus}
+        folderImportedSourceCountValue={$importedFolderSources}
+        savedFolderSourceUrl={$folderSourceUrl}
+        requestedPanelId={requestedSourcePanelId}
+      />
+    </div>
+  {:else if activeView === 'integrations'}
+    <div
+      id="settings-tabpanel-integrations"
+      class="settings-panel integrations-panel"
+      role="tabpanel"
+      aria-label="Integrations settings"
+    >
+      <IntegrationsTab
+        {apiKeySet}
+        integrationStatusValue={$integrationStatus}
+        {libraryOverview}
+        requestedPanelId={requestedIntegrationPanelId}
+        bind:indexerApiKey
+      />
+    </div>
+  {:else if activeView === 'migration'}
+    <div
+      id="settings-tabpanel-migration"
+      class="settings-panel migration-panel"
+      role="tabpanel"
+      aria-label="Migration and disk scan"
+    >
+      <Button size="sm" variant="ghost" href={resolve('/settings')}
+        ><ArrowLeft size={16} aria-hidden="true" /> Back to Settings</Button
+      >
+      <MigrationTab />
+    </div>
+  {:else}
+    <div
+      id="settings-tabpanel-logs"
+      class="settings-panel logs-panel"
+      role="tabpanel"
+      aria-label="Logs settings"
+    >
+      <LogsTab {logs} {activities} bind:activeCategory={logCategory} />
+    </div>
+  {/if}
+  {/if}
 </div>
 
 <style>
@@ -358,32 +406,11 @@
     height: 100%;
     min-width: 0;
     overflow: hidden;
-    padding: var(--cui-space-md) clamp(var(--cui-space-sm), 2vw, var(--cui-space-xl));
+    padding: var(--cui-screen-margin);
     display: flex;
     flex-direction: column;
     gap: var(--cui-space-sm);
     color: var(--cui-text-primary);
-  }
-
-  .settings-shell {
-    display: flex;
-    flex-direction: column;
-    width: 100%;
-    max-width: 1400px;
-    margin: 0 auto;
-    flex: 1;
-    min-height: 0;
-    min-width: 0;
-  }
-
-  .settings-main-column {
-    display: flex;
-    flex-direction: column;
-    gap: var(--cui-space-sm);
-    width: 100%;
-    min-width: 0;
-    min-height: 0;
-    flex: 1;
   }
 
   .settings-error-wrap {
@@ -396,17 +423,16 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--cui-space-md);
-    max-width: 1220px;
     width: 100%;
-    margin: 0 auto;
     flex: 1;
     align-content: start;
   }
 
   .skeleton-card {
     min-height: 220px;
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-2);
+    border: 1px solid var(--cui-line);
+    border-radius: var(--cui-radius-surface);
+    background: var(--cui-surface-1);
   }
 
   .skeleton-wide {
@@ -420,36 +446,47 @@
     overflow-y: auto;
     overflow-x: hidden;
     overscroll-behavior: contain;
+    scrollbar-gutter: stable;
   }
 
-  .general-panel,
   .migration-panel {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--cui-space-sm);
     padding-bottom: var(--cui-space-md);
   }
 
-  .account-settings {
-    padding: var(--cui-space-xs);
-    box-sizing: border-box;
+  :global(.settings-search-hit) {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: 2px;
+    box-shadow: 0 0 24px color-mix(in srgb, var(--cui-primary) 28%, transparent);
+    transition:
+      outline-color var(--cui-duration-base) var(--cui-ease-out),
+      box-shadow var(--cui-duration-base) var(--cui-ease-out);
   }
 
   .download-grid {
     display: block;
-    padding-bottom: var(--cui-space-md);
+    padding-bottom: var(--cui-space-sm);
   }
 
   .integrations-panel {
+    flex: 1;
+    min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: var(--cui-space-md);
-    overflow-y: auto;
-    overflow-x: hidden;
+    overflow: hidden;
+    overscroll-behavior: contain;
   }
 
   .sources-panel {
+    flex: 1;
+    min-height: 0;
     display: flex;
     flex-direction: column;
-    overflow-y: auto;
-    overflow-x: hidden;
+    overflow: hidden;
+    overscroll-behavior: contain;
   }
 
   .logs-panel {
@@ -480,10 +517,6 @@
       height: auto;
       min-height: 100%;
     }
-    .settings-shell,
-    .settings-main-column {
-      flex: none;
-    }
     .settings-panel {
       flex: none;
       overflow: visible;
@@ -494,7 +527,9 @@
     .integrations-panel :global(.integration-grid) {
       height: auto;
     }
+    .integrations-panel,
     .sources-panel {
+      flex: none;
       overflow: visible;
     }
   }

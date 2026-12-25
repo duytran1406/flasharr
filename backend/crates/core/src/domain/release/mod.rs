@@ -4,7 +4,7 @@
 //! M3-2. `model.rs` holds the data; the other modules are pure functions over
 //! names and torrent file lists — no I/O, no logging.
 
-mod claims;
+pub(crate) mod claims;
 pub mod episodes;
 pub mod evidence;
 pub mod identity;
@@ -19,8 +19,8 @@ pub mod tokens;
 pub mod vietnamese;
 
 pub use evidence::{
-    analyze_metainfo, EpisodeClaim, EvidenceConfidence, MappingState, PayloadRole, TorrentEvidence,
-    TorrentScope,
+    analyze_metainfo, analyze_pack_files, EpisodeClaim, EvidenceConfidence, MappingState,
+    PayloadRole, TorrentEvidence, TorrentScope,
 };
 pub use identity::{build_magnet_url, hosted_file_id, ReleaseIdentity};
 pub use metainfo::{inspect_metainfo, is_media_path, Metainfo, MetainfoFile};

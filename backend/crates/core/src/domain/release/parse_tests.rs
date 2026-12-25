@@ -127,3 +127,34 @@ fn dvdrip_has_no_dolby_vision_badge() {
     assert!(!r.dolby_vision, "DVDRip must not set dolby_vision");
     assert!(!r.hdr);
 }
+
+#[test]
+fn spidey_season_packs_with_spaced_audio_channels_stay_season_packs() {
+    let s1 = smart_parse(
+        "Marvels Spidey And His Amazing Friends S01 1080p HULU WEBRip DDP5 1 x264-LAZY",
+    );
+    assert_eq!(s1.season, Some(1));
+    assert_eq!(s1.episode, None);
+
+    let s2 = smart_parse(
+        "Marvels Spidey And His Amazing Friends S02 720p HULU WEBRip DDP5 1 x264-LAZY",
+    );
+    assert_eq!(s2.season, Some(2));
+    assert_eq!(s2.episode, None);
+}
+
+#[test]
+fn multi_episode_tokens_and_spaced_h264_parse_without_corruption() {
+    let e41_42 = smart_parse(
+        "Marvels Spidey And His Amazing Friends S03E41E42 1080p HULU WEB-DL DDP5 1 H",
+    );
+    assert_eq!(e41_42.season, Some(3));
+    assert_eq!(e41_42.episode, Some(41));
+
+    let e07_08 = smart_parse(
+        "Marvels Spidey And His Amazing Friends S05E07E08 720p WEB H 264-JFF",
+    );
+    assert_eq!(e07_08.season, Some(5));
+    assert_eq!(e07_08.episode, Some(7));
+    assert_eq!(e07_08.video_codec, Some("h264".to_string()));
+}

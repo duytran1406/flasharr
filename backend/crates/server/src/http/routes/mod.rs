@@ -10,6 +10,7 @@ mod auth_tests;
 pub mod capabilities;
 pub mod catalog;
 pub mod discovery;
+pub mod dubbing;
 pub mod health;
 pub mod images;
 pub mod library_admin;
@@ -100,6 +101,7 @@ pub fn table() -> Vec<RouteEntry> {
     entries.extend(library_config_routes());
     entries.extend(library_migrate_routes());
     entries.extend(discovery_routes());
+    entries.extend(dubbing_routes());
     entries.extend(image_routes());
     entries.extend(subtitle_routes());
     entries.extend(system_routes());
@@ -446,8 +448,23 @@ fn discovery_routes() -> Vec<RouteEntry> {
         ),
         entry(
             Verb::Get,
+            "/api/discovery/movie/:id/credits",
+            discovery::movie_credits,
+        ),
+        entry(
+            Verb::Get,
             "/api/discovery/series/:id/season/:season",
             discovery::season_detail,
+        ),
+        entry(
+            Verb::Get,
+            "/api/discovery/series/:id/season/:season/credits",
+            discovery::season_credits,
+        ),
+        entry(
+            Verb::Get,
+            "/api/discovery/series/:id/season/:season/episode/:episode/credits",
+            discovery::episode_credits,
         ),
         entry(
             Verb::Get,
@@ -479,6 +496,305 @@ fn discovery_routes() -> Vec<RouteEntry> {
             Verb::Get,
             "/api/discovery/collection/:id",
             discovery::collection,
+        ),
+    ]
+}
+
+/// Dubarr V2 BFF proxy routes (all behind `require_session`, never public).
+fn dubbing_routes() -> Vec<RouteEntry> {
+    vec![
+        entry(Verb::Get, "/api/dubbing/settings", dubbing::get_settings),
+        entry(Verb::Put, "/api/dubbing/settings", dubbing::put_settings),
+        entry(Verb::Get, "/api/dubbing/health", dubbing::health),
+        entry(
+            Verb::Post,
+            "/api/dubbing/scope/expand",
+            dubbing::expand_scope,
+        ),
+        entry(Verb::Get, "/api/dubbing/voices", dubbing::voices),
+        entry(
+            Verb::Get,
+            "/api/dubbing/voices/:voice_id/sample.mp3",
+            dubbing::voice_sample,
+        ),
+        entry(
+            Verb::Post,
+            "/api/dubbing/probe-status",
+            dubbing::probe_status,
+        ),
+        entry(
+            Verb::Get,
+            "/api/dubbing/rosters/:scope_key",
+            dubbing::get_roster,
+        ),
+        entry(
+            Verb::Put,
+            "/api/dubbing/rosters/:scope_key",
+            dubbing::put_roster,
+        ),
+        entry(
+            Verb::Post,
+            "/api/dubbing/rosters/:scope_key/sync",
+            dubbing::sync_roster,
+        ),
+        entry(
+            Verb::Get,
+            "/api/dubbing/voice-mappings/:scope_key",
+            dubbing::get_voice_mapping,
+        ),
+        entry(
+            Verb::Post,
+            "/api/dubbing/voice-mappings/:scope_key",
+            dubbing::create_voice_mapping,
+        ),
+        entry(
+            Verb::Get,
+            "/api/dubbing/voice-mappings/:scope_key/resolve",
+            dubbing::resolve_voice_mapping,
+        ),
+        entry(
+            Verb::Post,
+            "/api/dubbing/batches/plan",
+            dubbing::plan_batch,
+        ),
+        entry(Verb::Get, "/api/dubbing/batches", dubbing::list_batches),
+        entry(
+            Verb::Get,
+            "/api/dubbing/batches/:batch_id",
+            dubbing::get_batch,
+        ),
+        entry(
+            Verb::Put,
+            "/api/dubbing/batches/:batch_id/casting",
+            dubbing::update_batch_casting,
+        ),
+        entry(
+            Verb::Post,
+            "/api/dubbing/batches/:batch_id/approve",
+            dubbing::approve_batch,
+        ),
+        entry(
+            Verb::Post,
+            "/api/dubbing/batches/:batch_id/cancel",
+            dubbing::cancel_batch,
+        ),
+        entry(
+            Verb::Get,
+            "/api/dubbing/jobs/:job_id/cues",
+            dubbing::get_job_cues,
+        ),
+        entry(
+            Verb::Patch,
+            "/api/dubbing/jobs/:job_id/cues",
+            dubbing::patch_job_cues,
+        ),
+        entry(
+            Verb::Get,
+            "/api/dubbing/jobs/:job_id/review-items",
+            dubbing::get_review_items,
+        ),
+        entry(
+            Verb::Get,
+            "/api/dubbing/jobs/:job_id/speakers/:speaker_file",
+            dubbing::speaker_audio,
+        ),
+        entry(
+            Verb::Post,
+            "/api/dubbing/jobs/:job_id/preview",
+            dubbing::preview_job,
+        ),
+        entry(
+            Verb::Get,
+            "/api/dubbing/jobs/:job_id/voice-recommendations",
+            dubbing::voice_recommendations,
+        ),
+        entry(
+            Verb::Get,
+            "/api/dubbing/jobs/:job_id/export.vtt",
+            dubbing::export_vtt,
+        ),
+        entry(
+            Verb::Get,
+            "/api/dubbing/jobs/:job_id/export.srt",
+            dubbing::export_srt,
+        ),
+        entry(
+            Verb::Delete,
+            "/api/dubbing/artifacts",
+            dubbing::delete_artifacts,
+        ),
+        entry(
+            Verb::Get,
+            "/api/dubbing/glossaries/:scope_key",
+            dubbing::get_glossary,
+        ),
+        entry(
+            Verb::Put,
+            "/api/dubbing/glossaries/:scope_key",
+            dubbing::put_glossary,
+        ),
+        entry(
+            Verb::Get,
+            "/api/dubbing/casting-profiles/:scope_key",
+            dubbing::get_casting_profile,
+        ),
+        entry(
+            Verb::Put,
+            "/api/dubbing/casting-profiles/:scope_key",
+            dubbing::put_casting_profile,
+        ),
+        entry(
+            Verb::Get,
+            "/api/dubbing/capabilities",
+            dubbing::capabilities,
+        ),
+        entry(
+            Verb::Get,
+            "/api/dubbing/runtime-settings",
+            dubbing::get_runtime_settings,
+        ),
+        entry(
+            Verb::Put,
+            "/api/dubbing/runtime-settings",
+            dubbing::put_runtime_settings,
+        ),
+        entry(Verb::Get, "/api/dubbing/jobs", dubbing::list_jobs),
+        entry(Verb::Post, "/api/dubbing/jobs/plan", dubbing::plan_job),
+        entry(Verb::Get, "/api/dubbing/jobs/:job_id", dubbing::get_job),
+        entry(
+            Verb::Put,
+            "/api/dubbing/jobs/:job_id/casting",
+            dubbing::update_job_casting,
+        ),
+        entry(
+            Verb::Post,
+            "/api/dubbing/jobs/:job_id/approve",
+            dubbing::approve_job,
+        ),
+        entry(
+            Verb::Post,
+            "/api/dubbing/jobs/:job_id/cancel",
+            dubbing::cancel_job,
+        ),
+        entry(
+            Verb::Post,
+            "/api/dubbing/jobs/:job_id/retry",
+            dubbing::retry_job,
+        ),
+        entry(
+            Verb::Post,
+            "/api/dubbing/jobs/:job_id/reconcile-tts",
+            dubbing::reconcile_job_tts,
+        ),
+        entry(
+            Verb::Delete,
+            "/api/dubbing/jobs/:job_id",
+            dubbing::delete_job,
+        ),
+        entry(
+            Verb::Delete,
+            "/api/dubbing/batches/:batch_id",
+            dubbing::delete_batch,
+        ),
+        entry(
+            Verb::Get,
+            "/api/dubbing/jobs/:job_id/cues/:cue_id/original.wav",
+            dubbing::cue_original_audio,
+        ),
+        entry(
+            Verb::Get,
+            "/api/dubbing/jobs/:job_id/cues/:cue_id/dub.wav",
+            dubbing::cue_dub_audio,
+        ),
+        entry(
+            Verb::Post,
+            "/api/dubbing/jobs/:job_id/cues/:cue_id/resynth",
+            dubbing::resynth_cue,
+        ),
+        entry(
+            Verb::Get,
+            "/api/dubbing/series-policies",
+            dubbing::list_series_policies,
+        ),
+        entry(
+            Verb::Get,
+            "/api/dubbing/series-policies/:scope_key",
+            dubbing::get_series_policy,
+        ),
+        entry(
+            Verb::Put,
+            "/api/dubbing/series-policies/:scope_key",
+            dubbing::put_series_policy,
+        ),
+        entry(
+            Verb::Delete,
+            "/api/dubbing/series-policies/:scope_key",
+            dubbing::delete_series_policy,
+        ),
+        entry(
+            Verb::Post,
+            "/api/dubbing/wizard/preflight",
+            dubbing::wizard_preflight,
+        ),
+        entry(
+            Verb::Post,
+            "/api/dubbing/wizard/casting",
+            dubbing::wizard_casting,
+        ),
+        entry(
+            Verb::Post,
+            "/api/dubbing/wizard/infer-genre",
+            dubbing::wizard_infer_genre,
+        ),
+        entry(
+            Verb::Patch,
+            "/api/dubbing/jobs/:job_id/downstream-options",
+            dubbing::patch_job_downstream_options,
+        ),
+        entry(
+            Verb::Patch,
+            "/api/dubbing/batches/:batch_id/pending-options",
+            dubbing::patch_batch_pending_options,
+        ),
+        entry(
+            Verb::Get,
+            "/api/dubbing/providers/llm/models",
+            dubbing::provider_llm_models,
+        ),
+        entry(
+            Verb::Post,
+            "/api/dubbing/providers/llm/test",
+            dubbing::provider_llm_test,
+        ),
+        entry(
+            Verb::Get,
+            "/api/dubbing/providers/tts/models",
+            dubbing::provider_tts_models,
+        ),
+        entry(
+            Verb::Post,
+            "/api/dubbing/providers/tts/test",
+            dubbing::provider_tts_test,
+        ),
+        entry(
+            Verb::Get,
+            "/api/dubbing/series-bible/:scope_key",
+            dubbing::get_series_bible,
+        ),
+        entry(
+            Verb::Put,
+            "/api/dubbing/series-bible/:scope_key",
+            dubbing::put_series_bible,
+        ),
+        entry(
+            Verb::Post,
+            "/api/dubbing/series-bible/:scope_key/regenerate",
+            dubbing::regenerate_series_bible,
+        ),
+        entry(
+            Verb::Post,
+            "/api/dubbing/jobs/:job_id/remix",
+            dubbing::remix_job,
         ),
     ]
 }
@@ -653,6 +969,11 @@ fn acquisition_routes() -> Vec<RouteEntry> {
         ),
         entry(
             Verb::Post,
+            "/api/acquisitions/:id/files/retry-import",
+            acquisitions::retry_file_import,
+        ),
+        entry(
+            Verb::Post,
             "/api/acquisitions/:id/retry-placement",
             acquisitions::retry_placement,
         ),
@@ -670,6 +991,14 @@ fn auth_routes() -> Vec<RouteEntry> {
         entry(Verb::Put, "/api/auth/password", auth::change_password),
         entry(Verb::Get, "/api/auth/api-key", auth::api_key_status),
         entry(Verb::Post, "/api/auth/api-key/rotate", auth::rotate_api_key),
+        entry(Verb::Get, "/api/auth/users", auth::list_users),
+        entry(Verb::Post, "/api/auth/users", auth::create_viewer),
+        entry(
+            Verb::Put,
+            "/api/auth/users/:id/password",
+            auth::reset_viewer_password,
+        ),
+        entry(Verb::Delete, "/api/auth/users/:id", auth::delete_viewer),
     ]
 }
 

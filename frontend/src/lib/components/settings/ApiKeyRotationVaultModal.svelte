@@ -93,7 +93,7 @@
   {#snippet header()}
     <div class="vault-modal-head">
       <div>
-        <p class="modal-title">ADMIN HEADER API KEY VAULT</p>
+        <p class="modal-title">Admin header API key vault</p>
         <p class="modal-sub">
           Authenticate external scripts via <code>X-Api-Key</code> or
           <code>Authorization: Bearer</code>.
@@ -115,7 +115,7 @@
     <div class="vault" class:rotated={isRotated}>
       <div class="key old">
         <div class="key-top">
-          <small>CURRENT HEADER KEY</small>
+          <small>Current header key</small>
           <span class="key-status">
             {isRotated ? 'Revoked immediately' : apiKeySet ? 'In use' : 'Unconfigured'}
           </span>
@@ -125,7 +125,7 @@
 
       <div class="key new" aria-hidden={!isRotated}>
         <div class="key-top">
-          <small>NEW API KEY (SHOWN ONCE)</small>
+          <small>New API key (shown once)</small>
           <span class="key-status active">Active now</span>
         </div>
 
@@ -227,8 +227,7 @@
 
   .modal-title {
     margin: 0;
-    font: 800 0.86rem/1.2 var(--cui-font-heading);
-    letter-spacing: 0.1em;
+    font: 800 var(--cui-text-sm)/1.2 var(--cui-font-heading);
     color: var(--cui-text-primary);
   }
 
@@ -242,11 +241,11 @@
   .modal-sub code,
   .key-warning code {
     padding: 0.08rem 0.3rem;
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
     background: var(--cui-input-bg);
     color: var(--cui-primary);
     font-family: var(--cui-font-mono);
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
   }
 
   .u185 {
@@ -265,12 +264,12 @@
   .key {
     position: relative;
     padding: 0.85rem 1rem;
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
     border-radius: var(--cui-radius-md);
     background: color-mix(in srgb, var(--cui-surface-2) 85%, transparent);
     transition:
       opacity 0.4s var(--cui-ease-standard),
-      transform 0.45s var(--cui-ease-spring, cubic-bezier(0.34, 1.45, 0.64, 1)),
+      transform 0.45s var(--cui-ease-out, cubic-bezier(0.34, 1.45, 0.64, 1)),
       background 0.4s var(--cui-ease-standard),
       border-color 0.4s var(--cui-ease-standard),
       max-height 0.45s var(--cui-ease-standard),
@@ -286,22 +285,19 @@
   }
 
   .key small {
-    font: 700 0.66rem/1.2 var(--cui-font-mono);
-    letter-spacing: 0.1em;
+    font: 700 var(--cui-text-xs)/1.2 var(--cui-font-mono);
     color: var(--cui-text-tertiary);
   }
 
   .key b {
     display: block;
     margin: 0.45rem 0 0;
-    font: 700 0.86rem/1.3 var(--cui-font-mono);
+    font: 700 var(--cui-text-sm)/1.3 var(--cui-font-mono);
     color: var(--cui-text-primary);
   }
 
   .key-status {
-    font: 700 0.66rem/1.1 var(--cui-font-mono);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font: 700 var(--cui-text-xs)/1.1 var(--cui-font-mono);
     color: var(--cui-text-secondary);
   }
 
@@ -352,7 +348,7 @@
     width: 100%;
     min-height: 52px;
     padding: 0.25rem 0.35rem 0.25rem 0.8rem;
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 28%, var(--cui-glass-border));
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 28%, var(--cui-line));
     border-radius: var(--cui-radius-sm);
     background: var(--cui-input-bg);
     overflow: visible;
@@ -368,7 +364,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font: 600 0.8rem/1.4 var(--cui-font-mono);
+    font: 600 var(--cui-text-sm)/1.4 var(--cui-font-mono);
     color: var(--cui-text-primary);
     user-select: all;
   }
@@ -381,12 +377,7 @@
     content: '';
     position: absolute;
     inset: 0;
-    background: linear-gradient(
-      100deg,
-      transparent 20%,
-      color-mix(in srgb, var(--cui-secondary) 32%, transparent) 50%,
-      transparent 80%
-    );
+    background: var(--cui-surface-1);
     transform: translateX(-110%);
     pointer-events: none;
   }
@@ -405,9 +396,9 @@
   .u008-btn {
     position: relative;
     flex: none;
-    width: var(--cui-touch-min);
-    height: var(--cui-touch-min);
-    border: 1px solid var(--cui-glass-border);
+    width: var(--cui-control-height);
+    height: var(--cui-control-height);
+    border: 1px solid var(--cui-line);
     padding: 0;
     border-radius: var(--cui-radius-control, 6px);
     background: var(--cui-surface-2);
@@ -419,13 +410,13 @@
       background-color 0.3s var(--cui-ease-standard),
       color 0.3s var(--cui-ease-standard),
       border-color 0.3s var(--cui-ease-standard),
-      transform 0.4s var(--cui-ease-spring, cubic-bezier(0.34, 1.45, 0.64, 1));
+      transform 0.4s var(--cui-ease-out, cubic-bezier(0.34, 1.45, 0.64, 1));
   }
 
   .reveal-btn:hover,
   .u008-btn:hover {
     background: var(--cui-surface-3);
-    border-color: color-mix(in srgb, var(--cui-primary) 45%, var(--cui-glass-border));
+    border-color: color-mix(in srgb, var(--cui-primary) 45%, var(--cui-line));
     color: var(--cui-text-primary);
   }
 
@@ -451,7 +442,7 @@
     stroke-linejoin: round;
     transition:
       opacity 0.25s var(--cui-ease-standard),
-      transform 0.5s var(--cui-ease-spring, cubic-bezier(0.34, 1.45, 0.64, 1));
+      transform 0.5s var(--cui-ease-out, cubic-bezier(0.34, 1.45, 0.64, 1));
   }
 
   .u008-ok {
@@ -499,9 +490,7 @@
     border-radius: var(--cui-radius-control, 6px);
     background: var(--cui-secondary);
     color: var(--cui-surface-0);
-    font: 800 0.7rem/1.2 var(--cui-font-mono);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    font: 800 var(--cui-text-xs)/1.2 var(--cui-font-mono);
     white-space: nowrap;
     pointer-events: none;
     opacity: 0;
@@ -509,7 +498,7 @@
     transform-origin: 80% 100%;
     transition:
       opacity 0.25s var(--cui-ease-standard),
-      transform 0.5s var(--cui-ease-spring, cubic-bezier(0.34, 1.45, 0.64, 1));
+      transform 0.5s var(--cui-ease-out, cubic-bezier(0.34, 1.45, 0.64, 1));
   }
 
   .u008.is-copied .u008-tip {
@@ -527,17 +516,17 @@
   .key-warning {
     margin: 0;
     padding: var(--cui-space-xs) var(--cui-space-sm);
-    border: 1px solid color-mix(in srgb, var(--cui-gold) 36%, var(--cui-glass-border));
+    border: 1px solid color-mix(in srgb, var(--cui-gold) 36%, var(--cui-line));
     background: color-mix(in srgb, var(--cui-gold) 8%, var(--cui-surface-1));
     color: var(--cui-text-primary);
-    font-size: 0.76rem;
+    font-size: var(--cui-text-xs);
     line-height: 1.45;
   }
 
   .vault-error {
     margin: 0;
     padding: var(--cui-space-xs) var(--cui-space-sm);
-    border: 1px solid color-mix(in srgb, var(--cui-danger) 40%, var(--cui-glass-border));
+    border: 1px solid color-mix(in srgb, var(--cui-danger) 40%, var(--cui-line));
     background: color-mix(in srgb, var(--cui-danger) 10%, var(--cui-surface-1));
     color: var(--cui-danger);
     font-size: var(--cui-text-xs);

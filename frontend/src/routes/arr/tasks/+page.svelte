@@ -1,10 +1,12 @@
+<!-- Lucian UX/UI Prompt #019 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#019 -->
 <script lang="ts">
   import { CircleAlert, CirclePause, Play, RefreshCw, X, Zap } from 'lucide-svelte';
+  import { authStore } from '$lib/stores/auth.svelte';
   import '../operations.css';
   /**
    * Library Ops · System Scheduled Tasks (`/arr/tasks`).
    * Authentic Sonarr/Radarr `System -> Tasks` layout:
-   *   - Left Operations Cluster (`ops-deck` compatible): Refresh + `5 Supervised Jobs` badge
+   *   - Left Operations Cluster (`ops-deck` compatible): Refresh + `{jobRows.length} supervised jobs` badge
    *   - Right Filter & Options Cluster: Task domain filter pills
    *   - Clean scannable table + `<Modal>` Task Details Inspector
    */
@@ -15,8 +17,14 @@
     formatRelativeFuture,
     formatRelativeTime,
   } from '$lib/components/arr/arrOpsHelpers';
-  import LibraryOpsNav from '$lib/components/arr/LibraryOpsNav.svelte';
   import TaskRow, { type TaskRowModel } from '$lib/components/arr/TaskRow.svelte';
+  import {
+    computeTableSlots,
+    OPS_PAGE_SIZE_DEFAULT,
+    OPS_PAGE_SIZE_OPTIONS,
+    paginateWantedRows,
+  } from '$lib/components/arr/wantedHelpers';
+  import LucianPagination from '$lib/components/ui/LucianPagination.svelte';
   import admin, {
     canonicalAutomationJobKey,
     EMBEDDED_AUTOMATION_JOBS,
@@ -26,6 +34,8 @@
   type TaskDomainFilter = 'all' | 'acquisition' | 'library';
 
   let domainFilter = $state<TaskDomainFilter>('all');
+  let currentPage = $state(1);
+  let pageSize = $state<number>(OPS_PAGE_SIZE_DEFAULT);
   let inspectedJob = $state<TaskRowModel | null>(null);
 
   const jobRows = $derived.by<TaskRowModel[]>(() => {
@@ -85,11 +95,23 @@
     );
   });
 
+  const paged = $derived(paginateWantedRows(visibleJobs, currentPage, pageSize));
+  const tableSlots = $derived(computeTableSlots(pageSize, paged.totalItems, paged.totalPages));
+
+  let prevFilterSig = '';
+  $effect(() => {
+    const sig = `${domainFilter}|${pageSize}`;
+    if (prevFilterSig && sig !== prevFilterSig) {
+      currentPage = 1;
+    }
+    prevFilterSig = sig;
+  });
+
   onMount(() => {
     pageHeader.set({
       kind: 'title',
       icon: 'schedule',
-      title: 'Scheduled Tasks',
+      title: 'Scheduled tasks',
       accent: 'var(--cui-primary)',
     });
     void admin.fetchTasks();
@@ -101,13 +123,8 @@
   <title>Library Ops · Scheduled Tasks - Flasharr</title>
 </svelte:head>
 
-<section class="ops-page" aria-label="Automation Tasks">
-  <LibraryOpsNav active="tasks" />
-
-  <header
-    class="ops-deck arr-toolbar bento-card"
-    aria-label="Scheduled task operations and filters"
-  >
+<section class="ops-page glass-panel" aria-label="Automation Tasks">
+  <header class="ops-deck arr-toolbar" aria-label="Scheduled task operations and filters">
     <div class="ops-cluster" role="group" aria-label="Task operations">
       <Button
         variant="secondary"
@@ -117,22 +134,24 @@
         ><RefreshCw size={16} aria-hidden="true" />
         Refresh
       </Button>
-      <Badge variant="primary" size="sm">5 Supervised Jobs</Badge>
-      <Button
-        variant={admin.autoGrabEnabled ? 'primary' : 'secondary'}
-        size="sm"
-        loading={admin.autoGrabBusy}
-        onclick={() => admin.setAutoGrabEnabled(!admin.autoGrabEnabled)}
-        >{#if admin.autoGrabEnabled}<Zap size={16} aria-hidden="true" />{:else}<CirclePause
-            size={16}
-            aria-hidden="true"
-          />{/if}
-        Auto-Grab: {admin.autoGrabEnabled ? 'On' : 'Off'}
-      </Button>
+      <Badge variant="primary" size="sm">{jobRows.length} supervised jobs</Badge>
+      {#if !authStore.isViewer}
+        <Button
+          variant={admin.autoGrabEnabled ? 'primary' : 'secondary'}
+          size="sm"
+          loading={admin.autoGrabBusy}
+          onclick={() => admin.setAutoGrabEnabled(!admin.autoGrabEnabled)}
+          >{#if admin.autoGrabEnabled}<Zap size={16} aria-hidden="true" />{:else}<CirclePause
+              size={16}
+              aria-hidden="true"
+            />{/if}
+          Auto-Grab: {admin.autoGrabEnabled ? 'On' : 'Off'}
+        </Button>
+      {/if}
     </div>
 
     <div class="filter-cluster" role="group" aria-label="Task domain filter">
-      <div class="pill-group">
+      <div class="pill-group u019">
         <button
           type="button"
           class="pill-btn"
@@ -140,6 +159,7 @@
           aria-pressed={domainFilter === 'all'}
           onclick={() => (domainFilter = 'all')}
         >
+          <i aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.4l3 3 6-6.4" /></svg></i>
           All ({jobRows.length})
         </button>
         <button
@@ -149,6 +169,7 @@
           aria-pressed={domainFilter === 'acquisition'}
           onclick={() => (domainFilter = 'acquisition')}
         >
+          <i aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.4l3 3 6-6.4" /></svg></i>
           Search &amp; RSS
         </button>
         <button
@@ -158,6 +179,7 @@
           aria-pressed={domainFilter === 'library'}
           onclick={() => (domainFilter = 'library')}
         >
+          <i aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.4l3 3 6-6.4" /></svg></i>
           Library &amp; Disk
         </button>
       </div>
@@ -188,7 +210,7 @@
   {/if}
 
   {#if admin.loading && admin.tasks.length === 0}
-    <div class="table-shell bento-card" aria-busy="true" aria-live="polite">
+    <div class="table-shell" aria-busy="true" aria-live="polite">
       <div class="skeleton-list">
         {#each [0, 1, 2, 3, 4] as idx (idx)}
           <div class="skeleton-row">
@@ -202,7 +224,7 @@
       </div>
     </div>
   {:else}
-    <div class="table-shell bento-card">
+    <div class="table-shell" style={`--cui-table-slots: ${tableSlots};`}>
       <table>
         <thead>
           <tr>
@@ -214,7 +236,7 @@
           </tr>
         </thead>
         <tbody>
-          {#each visibleJobs as job (job.displayKey)}
+          {#each paged.items as job (job.displayKey)}
             <TaskRow
               {job}
               running={admin.isTaskRunning(job.wireName) || admin.isTaskRunning(job.displayKey)}
@@ -225,6 +247,37 @@
         </tbody>
       </table>
     </div>
+    {#if visibleJobs.length > 0}
+      <div class="ops-pagination-footer">
+        <div class="ops-page-meta">
+          <span class="ops-page-range">
+            Showing {paged.start}–{paged.end} of {paged.totalItems} items
+          </span>
+          <label class="ops-page-size">
+            <span class="sr-only">Rows per page</span>
+            <select
+              class="cui-field ops-page-size-select"
+              aria-label="Rows per page"
+              value={String(pageSize)}
+              onchange={(e) => {
+                pageSize =
+                  Number((e.currentTarget as HTMLSelectElement).value) || OPS_PAGE_SIZE_DEFAULT;
+              }}
+            >
+              {#each OPS_PAGE_SIZE_OPTIONS as opt (opt)}
+                <option value={String(opt)}>{opt} / page</option>
+              {/each}
+            </select>
+          </label>
+        </div>
+        <LucianPagination
+          currentPage={paged.currentPage}
+          totalPages={paged.totalPages}
+          onPage={(p) => (currentPage = p)}
+          ariaLabel="Tasks table pagination"
+        />
+      </div>
+    {/if}
   {/if}
 </section>
 
@@ -237,10 +290,10 @@
   ariaLabel="Scheduled Task Details"
 >
   {#snippet header()}
-    <div class="modal-head-wrap">
+    <div class="ops-modal-head">
       <div>
-        <h3>{inspectedJob?.title ?? 'Scheduled Task'}</h3>
-        <p class="modal-sub">Supervised background automation job</p>
+        <h3 class="modal-title">{inspectedJob?.title ?? 'Scheduled Task'}</h3>
+        <p class="ops-modal-sub">Supervised background automation job</p>
       </div>
       <button
         type="button"
@@ -254,25 +307,25 @@
   {/snippet}
 
   {#if inspectedJob}
-    <div class="inspect-stack">
+    <div class="ops-inspector inspect-stack">
       <p class="summary-copy">{inspectedJob.summary}</p>
 
       <div class="inspect-grid">
         <div class="inspect-box">
-          <small>SCOPE</small>
+          <small>Scope</small>
           <b>{inspectedJob.scope}</b>
         </div>
         <div class="inspect-box">
-          <small>INTERVAL</small>
+          <small>Interval</small>
           <b>{inspectedJob.interval}</b>
         </div>
         <div class="inspect-box">
-          <small>LAST RUN</small>
+          <small>Last run</small>
           <b>{formatRelativeTime(inspectedJob.lastExecution)}</b>
           <span class="sub-ts">{formatExactTimestamp(inspectedJob.lastExecution)}</span>
         </div>
         <div class="inspect-box">
-          <small>NEXT RUN</small>
+          <small>Next run</small>
           <b>{formatRelativeFuture(inspectedJob.nextExecution)}</b>
           <span class="sub-ts">{formatExactTimestamp(inspectedJob.nextExecution)}</span>
         </div>
@@ -283,23 +336,25 @@
   {#snippet footer()}
     {#if inspectedJob}
       {@const current = inspectedJob}
-      <div class="modal-footer-bar">
+      <div class="ops-modal-footer">
         <div></div>
-        <div class="footer-right">
+        <div class="ops-footer-actions">
           <Button variant="ghost" size="sm" onclick={() => (inspectedJob = null)}>Close</Button>
-          <Button
-            variant="primary"
-            size="sm"
-            loading={admin.isTaskRunning(current.wireName) ||
-              admin.isTaskRunning(current.displayKey)}
-            onclick={async () => {
-              const target = current;
-              await admin.runTask(target.wireName);
-              inspectedJob = null;
-            }}
-            ><Play size={16} aria-hidden="true" />
-            Run Now
-          </Button>
+          {#if !authStore.isViewer}
+            <Button
+              variant="primary"
+              size="sm"
+              loading={admin.isTaskRunning(current.wireName) ||
+                admin.isTaskRunning(current.displayKey)}
+              onclick={async () => {
+                const target = current;
+                await admin.runTask(target.wireName);
+                inspectedJob = null;
+              }}
+              ><Play size={16} aria-hidden="true" />
+              Run Now
+            </Button>
+          {/if}
         </div>
       </div>
     {/if}
@@ -307,13 +362,6 @@
 </Modal>
 
 <style>
-  .skeleton-list {
-    display: flex;
-    flex-direction: column;
-    gap: var(--cui-space-xs);
-    padding: var(--cui-space-md);
-  }
-
   .skeleton-row {
     display: grid;
     grid-template-columns: 2.6fr 0.8fr 1fr 1fr 0.8fr;
@@ -322,57 +370,7 @@
     padding: 4px 0;
   }
 
-  .sk {
-    display: block;
-    height: 16px;
-    border-radius: var(--cui-radius-sm);
-    background: var(--cui-surface-2);
-  }
-
-  .sk-wide {
-    height: 28px;
-  }
-
-  .sk-pill {
-    width: 5rem;
-  }
-
-  .sk-time {
-    height: 24px;
-  }
-
-  .sk-btn {
-    width: 6rem;
-    justify-self: end;
-  }
-
   /* ── Modal ── */
-  .modal-head-wrap {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: var(--cui-space-md);
-    width: 100%;
-  }
-
-  .modal-head-wrap h3 {
-    margin: 0;
-    font-family: var(--cui-font-heading);
-    font-size: var(--cui-text-lg);
-    color: var(--cui-text-primary);
-  }
-
-  .modal-sub {
-    margin: 4px 0 0;
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-secondary);
-  }
-
-  .inspect-stack {
-    display: flex;
-    flex-direction: column;
-    gap: var(--cui-space-md);
-  }
 
   .summary-copy {
     margin: 0;
@@ -381,56 +379,9 @@
     color: var(--cui-text-secondary);
   }
 
-  .inspect-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--cui-space-xs);
-  }
-
-  .inspect-box {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 0.6rem 0.75rem;
-    border-radius: var(--cui-radius-control, 8px);
-    background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
-  }
-
-  .inspect-box small {
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 800;
-    color: var(--cui-text-tertiary);
-  }
-
-  .inspect-box b {
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-primary);
-  }
-
   .sub-ts {
     font-family: var(--cui-font-mono);
     font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
-  }
-
-  .modal-footer-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    width: 100%;
-  }
-
-  .footer-right {
-    display: flex;
-    align-items: center;
-    gap: var(--cui-space-xs);
-  }
-
-  @media (max-width: 768px) {
-    .inspect-grid {
-      grid-template-columns: 1fr;
-    }
   }
 </style>

@@ -24,7 +24,7 @@ export function formatArrMediaKind(libraryOrKind: string): ArrMediaKindMeta {
       label: 'Movie',
       pluralLabel: 'Movies',
       icon: 'movie',
-      badgeVariant: 'success',
+      badgeVariant: 'primary',
     };
   }
   return {
@@ -32,7 +32,7 @@ export function formatArrMediaKind(libraryOrKind: string): ArrMediaKindMeta {
     label: 'TV Series',
     pluralLabel: 'TV Series',
     icon: 'live_tv',
-    badgeVariant: 'primary',
+    badgeVariant: 'accent',
   };
 }
 

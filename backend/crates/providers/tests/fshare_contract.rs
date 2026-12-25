@@ -13,13 +13,13 @@ use std::{
 
 use axum::{http::StatusCode, response::IntoResponse, routing::get, Router};
 use common::fake_fshare::{self, session_for, ApiLogin, WebDownload};
-use flasharr_core::{domain::ErrorClass, ports::Secret};
+use flasharr_core::{domain::ErrorClass, ports::Secret, testing::InMemorySecretStore};
 use flasharr_providers::{
     common::http::{build_client, HttpProfile, RedirectRule},
     fshare::{
-        client::{Endpoints, FshareClient, Timeouts},
+        client::{Endpoints, FshareClient, Timeouts, WAF_LOGIN_COOLDOWN},
         links::FshareLink,
-        session::{Credentials, Now, SessionManager, API_SESSION_TRUST},
+        session::{credential_fingerprint, Credentials, Now, SessionManager, API_SESSION_TRUST},
     },
 };
 use reqwest::Url;
@@ -348,4 +348,132 @@ async fn every_request_ends_within_its_timeout_when_fshare_never_answers() {
         "took {:?}",
         started.elapsed()
     );
+}
+
+#[tokio::test]
+async fn persisted_api_session_is_reused_across_restart_without_relogin() {
+    let (base, fake) = fake_fshare::start().await;
+    let store = Arc::new(InMemorySecretStore::new());
+    let app_key = Secret::new("APPKEY-TEST");
+    let fp = credential_fingerprint(EMAIL, &password(), &app_key);
+
+    let (now1, _t1) = clock();
+    let mgr1 = SessionManager::new(
+        Arc::new(client(&base)),
+        Credentials {
+            email: EMAIL.into(),
+            password: password(),
+        },
+        now1,
+    )
+    .with_persistence(Arc::clone(&store) as _, "fshare-inst", fp.clone());
+    mgr1.session().await.unwrap();
+    assert_eq!(fake.count("/api/user/login"), 1);
+
+    // Simulate restart with a brand-new SessionManager sharing only the secret store.
+    let (now2, _t2) = clock();
+    let mgr2 = SessionManager::new(
+        Arc::new(client(&base)),
+        Credentials {
+            email: EMAIL.into(),
+            password: password(),
+        },
+        now2,
+    )
+    .with_persistence(store as _, "fshare-inst", fp);
+    mgr2.session().await.unwrap();
+    assert_eq!(fake.count("/api/user/login"), 1);
+    assert_eq!(fake.count("/api/user/get"), 1);
+}
+
+#[tokio::test]
+async fn credential_change_invalidates_persisted_session() {
+    let (base, fake) = fake_fshare::start().await;
+    let store = Arc::new(InMemorySecretStore::new());
+    let app_key = Secret::new("APPKEY-TEST");
+
+    let (now1, _t1) = clock();
+    let mgr1 = SessionManager::new(
+        Arc::new(client(&base)),
+        Credentials {
+            email: EMAIL.into(),
+            password: password(),
+        },
+        now1,
+    )
+    .with_persistence(
+        Arc::clone(&store) as _,
+        "fshare-inst",
+        credential_fingerprint(EMAIL, &password(), &app_key),
+    );
+    mgr1.session().await.unwrap();
+    assert_eq!(fake.count("/api/user/login"), 1);
+
+    let new_pw = Secret::new("NEW-PASSWORD");
+    let (now2, _t2) = clock();
+    let mgr2 = SessionManager::new(
+        Arc::new(client(&base)),
+        Credentials {
+            email: EMAIL.into(),
+            password: new_pw.clone(),
+        },
+        now2,
+    )
+    .with_persistence(
+        store as _,
+        "fshare-inst",
+        credential_fingerprint(EMAIL, &new_pw, &app_key),
+    );
+    mgr2.session().await.unwrap();
+    assert_eq!(fake.count("/api/user/login"), 2);
+}
+
+#[tokio::test]
+async fn waf_html_405_enters_cooldown_without_web_login_cascade() {
+    let (base, fake) = fake_fshare::start().await;
+    let (manager, time) = sessions(&base);
+    fake.set(|b| b.api_login = ApiLogin::WafHtml405);
+
+    let err = manager.session().await.unwrap_err();
+    assert!(
+        matches!(err.class(), ErrorClass::RateLimited { retry_after } if *retry_after >= WAF_LOGIN_COOLDOWN),
+        "{err:?}"
+    );
+    assert_eq!(fake.count("/api/user/login"), 1);
+    assert_eq!(fake.count("GET /site/login"), 0);
+    assert_eq!(fake.count("POST /site/login"), 0);
+
+    // Still blocked 60 seconds later (past HealthMonitor's 60s tick).
+    *time.lock().unwrap() += Duration::from_secs(60);
+    let blocked = manager.session().await.unwrap_err();
+    assert!(matches!(blocked.class(), ErrorClass::RateLimited { .. }));
+    assert_eq!(fake.count("/api/user/login"), 1);
+}
+
+#[tokio::test]
+async fn repeated_failures_escalate_backoff_past_health_interval() {
+    let (base, fake) = fake_fshare::start().await;
+    let (manager, time) = sessions(&base);
+    fake.set(|b| {
+        b.api_login = ApiLogin::Refuse;
+        b.web_login_ok = false;
+    });
+
+    // Failures 1..=4 with advancing clocks: 5s, 10s, 60s -> 4th enforces 5m cooldown.
+    manager.session().await.unwrap_err();
+    *time.lock().unwrap() += Duration::from_secs(6);
+    manager.session().await.unwrap_err();
+    *time.lock().unwrap() += Duration::from_secs(11);
+    manager.session().await.unwrap_err();
+    *time.lock().unwrap() += Duration::from_secs(61);
+    manager.session().await.unwrap_err();
+    assert_eq!(manager.failures().await, 4);
+
+    *time.lock().unwrap() += Duration::from_secs(61);
+    let err = manager.session().await.unwrap_err();
+    assert!(
+        matches!(err.class(), ErrorClass::RateLimited { retry_after } if *retry_after >= Duration::from_secs(3 * 60)),
+        "{err:?}"
+    );
+    assert_eq!(fake.count("/api/user/login"), 4);
 }

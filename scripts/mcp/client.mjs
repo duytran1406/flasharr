@@ -516,6 +516,7 @@ export function createFlasharrClient(env = process.env, { tlsOptions = {} } = {}
     }
 
     let rawRes;
+    const startedAt = Date.now();
     for (let hop = 0; hop <= MAX_SAME_ORIGIN_GET_REDIRECTS; hop += 1) {
       try {
         rawRes = await executeSingleHttpCall(
@@ -597,6 +598,7 @@ export function createFlasharrClient(env = process.env, { tlsOptions = {} } = {}
       setCookies: rawRes.setCookies,
       rawText: scrubSecrets(rawRes.rawText, cfg.knownSecrets),
       json,
+      durationMs: Date.now() - startedAt,
       url: `${targetBase}${routePath}`,
     };
   }

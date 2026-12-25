@@ -2,7 +2,8 @@
   import { Ban, History, LockOpen, ShieldCheck, Zap } from 'lucide-svelte';
   import { resolve } from '$app/paths';
   import { Badge, Button } from '@media-set/core-ui';
-  import { episodeKey, formatHistoryEvent, formatWantedStatus } from './libraryCrud';
+  import TabIndicator from '$lib/components/ui/TabIndicator.svelte';
+  import { episodeKey, formatHistoryEvent, formatWantedStatus } from '$lib/services/libraryCrud';
   import type { LibraryTitleController } from './libraryTitleController.svelte';
 
   export type ActivityFilterTab = 'all' | 'history' | 'blocklist' | 'wanted';
@@ -19,7 +20,18 @@
   const activeWanted = $derived(
     controller.wanted.filter((w) => w.state !== 'paused' || w.last_error),
   );
+  const uid = $props.id();
   let activeFilter = $state<ActivityFilterTab>('all');
+  const tabs = $derived([
+    { key: 'all', label: 'All' },
+    { key: 'history', label: `History (${controller.history.length})` },
+    { key: 'blocklist', label: `Blocklist (${controller.blocklist.length})` },
+    { key: 'wanted', label: `Automation (${activeWanted.length})` },
+  ] as const);
+
+  $effect(() => {
+    if (activeFilter === 'wanted' && !activeWanted.length) activeFilter = 'all';
+  });
 
   const showWanted = $derived(
     activeWanted.length > 0 && (activeFilter === 'all' || activeFilter === 'wanted'),
@@ -61,112 +73,44 @@
       onChanged?.();
     }
   }
-
-  const visibleTabs = $derived<ActivityFilterTab[]>(
-    activeWanted.length > 0
-      ? ['all', 'history', 'blocklist', 'wanted']
-      : ['all', 'history', 'blocklist'],
-  );
-
-  function handleFilterKeydown(e: KeyboardEvent, current: ActivityFilterTab) {
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
-    e.preventDefault();
-    const list = visibleTabs;
-    const idx = list.indexOf(current);
-    const nextIdx =
-      e.key === 'Home'
-        ? 0
-        : e.key === 'End'
-          ? list.length - 1
-          : e.key === 'ArrowRight'
-            ? (idx + 1) % list.length
-            : (idx - 1 + list.length) % list.length;
-    const next = list[nextIdx];
-    activeFilter = next;
-    const container = (e.currentTarget as HTMLElement).parentElement;
-    queueMicrotask(() => {
-      container?.querySelector<HTMLButtonElement>(`[data-act-tab="${next}"]`)?.focus();
-    });
-  }
 </script>
 
-<div class="activity-stack">
-  <div class="filter-bar">
-    <div class="filter-tabs" role="tablist" aria-label="Filter title activity">
+<div class="cui-tabs" role="tablist" aria-label="Filter title activity">
+  {#each tabs as tab (tab.key)}
+    {#if tab.key !== 'wanted' || activeWanted.length}
       <button
         type="button"
         role="tab"
-        data-act-tab="all"
-        aria-selected={activeFilter === 'all'}
-        tabindex={activeFilter === 'all' ? 0 : -1}
-        class="filter-tab"
-        class:active={activeFilter === 'all'}
-        onclick={() => (activeFilter = 'all')}
-        onkeydown={(e) => handleFilterKeydown(e, 'all')}
+        id="{uid}-{tab.key}"
+        data-act-tab={tab.key}
+        aria-selected={activeFilter === tab.key}
+        aria-controls="{uid}-activity"
+        tabindex={activeFilter === tab.key ? 0 : -1}
+        onclick={() => (activeFilter = tab.key)}>{tab.label}</button
       >
-        All
-      </button>
-      <button
-        type="button"
-        role="tab"
-        data-act-tab="history"
-        aria-selected={activeFilter === 'history'}
-        tabindex={activeFilter === 'history' ? 0 : -1}
-        class="filter-tab"
-        class:active={activeFilter === 'history'}
-        onclick={() => (activeFilter = 'history')}
-        onkeydown={(e) => handleFilterKeydown(e, 'history')}
-      >
-        History ({controller.history.length})
-      </button>
-      <button
-        type="button"
-        role="tab"
-        data-act-tab="blocklist"
-        aria-selected={activeFilter === 'blocklist'}
-        tabindex={activeFilter === 'blocklist' ? 0 : -1}
-        class="filter-tab"
-        class:active={activeFilter === 'blocklist'}
-        onclick={() => (activeFilter = 'blocklist')}
-        onkeydown={(e) => handleFilterKeydown(e, 'blocklist')}
-      >
-        Blocklist ({controller.blocklist.length})
-      </button>
-      {#if activeWanted.length > 0}
-        <button
-          type="button"
-          role="tab"
-          data-act-tab="wanted"
-          aria-selected={activeFilter === 'wanted'}
-          tabindex={activeFilter === 'wanted' ? 0 : -1}
-          class="filter-tab"
-          class:active={activeFilter === 'wanted'}
-          onclick={() => (activeFilter = 'wanted')}
-          onkeydown={(e) => handleFilterKeydown(e, 'wanted')}
-        >
-          Automation ({activeWanted.length})
-        </button>
-      {/if}
-    </div>
-  </div>
+    {/if}
+  {/each}
+  <TabIndicator active={activeFilter} />
+</div>
 
+<div
+  class="activity-stack"
+  id="{uid}-activity"
+  role="tabpanel"
+  aria-labelledby="{uid}-{activeFilter}"
+  tabindex="0"
+>
   {#if showWanted}
-    <section
-      class="activity-card"
-      class:in-modal={inModal}
-      class:glass-panel={!inModal}
-      aria-label="Active automation jobs for this title"
-    >
-      <div class="card-head">
-        <h3>Automation &amp; Wanted Status</h3>
-        <Badge variant="primary" size="xs">{activeWanted.length} tracked</Badge>
+    <section aria-label="Active automation jobs for this title">
+      <div class="section-head">
+        <h3>Automation</h3>
       </div>
 
       <div class="row-list">
         {#each activeWanted as job (job.id)}
           {@const status = formatWantedStatus(job.state, job.reason)}
           {@const epTag = targetLabel(job.season_number, job.episode_number)}
-          <div class="activity-row" class:is-held={job.state === 'held'}>
+          <div class="activity-row">
             <div class="row-main">
               <div class="row-badges">
                 <Badge variant={status.tone} size="xs">{status.label}</Badge>
@@ -177,7 +121,7 @@
               <div class="row-sub">
                 <span>Last searched: {formatDateTime(job.last_searched_at)}</span>
                 {#if job.hold_until_ms}
-                  <span>· Hold expires {formatDateTime(job.hold_until_ms)}</span>
+                  <span>Hold expires {formatDateTime(job.hold_until_ms)}</span>
                 {/if}
               </div>
               {#if job.last_error}
@@ -187,13 +131,12 @@
 
             {#if job.state === 'held'}
               <Button
-                size="sm"
-                variant="primary"
+                variant="secondary"
                 loading={controller.actingWantedId === job.id}
                 disabled={controller.actingWantedId !== null}
                 title="Bypass the delay hold timer and start downloading this release immediately"
                 onclick={() => handleGrabHeld(job.id)}
-                ><Zap size={16} aria-hidden="true" />
+                ><Zap size={18} aria-hidden="true" />
                 Grab Now
               </Button>
             {/if}
@@ -204,28 +147,19 @@
   {/if}
 
   {#if showHistory}
-    <section
-      class="activity-card"
-      class:in-modal={inModal}
-      class:glass-panel={!inModal}
-      aria-label="Release grab and import history"
-    >
-      <div class="card-head">
-        <h3>Release History</h3>
-        <div class="head-right">
-          <Badge variant="default" size="xs">
-            {controller.history.length}
-            {controller.history.length === 1 ? 'event' : 'events'}
-          </Badge>
-          {#if !inModal}
-            <a href={resolve('/arr/history')} class="ops-link">All Library History →</a>
-          {/if}
-        </div>
+    <section aria-label="Release grab and import history">
+      <div class="section-head">
+        <h3>Release history</h3>
+        {#if !inModal}
+          <a href={resolve('/arr/history')} class="cui-button" data-variant="ghost"
+            >All Library History</a
+          >
+        {/if}
       </div>
 
       {#if controller.history.length === 0}
-        <div class="empty-box">
-          <History size={16} aria-hidden="true" />
+        <div class="empty-row">
+          <History size={18} aria-hidden="true" />
           <p>No grabs, imports, or upgrades recorded for this title yet.</p>
         </div>
       {:else}
@@ -233,10 +167,12 @@
           {#each controller.history as entry (entry.id)}
             {@const evt = formatHistoryEvent(entry.event_type)}
             {@const epTag = targetLabel(entry.season_number, entry.episode_number)}
-            <div class="activity-row" class:is-failed={entry.failed}>
+            <div class="activity-row">
               <div class="row-main">
                 <div class="row-badges">
-                  <Badge variant={evt.tone} size="xs">{evt.label}</Badge>
+                  <Badge variant={entry.failed ? 'danger' : evt.tone} size="xs">{evt.label}</Badge>
+                  {#if entry.failed && evt.tone !== 'danger'}<span class="error-note">Failed</span
+                    >{/if}
                   {#if epTag}
                     <span class="target-chip">{epTag}</span>
                   {/if}
@@ -255,23 +191,22 @@
                 <div class="row-sub">
                   <span>{formatDateTime(entry.created_at)}</span>
                   {#if entry.file_path}
-                    <span class="sub-path" title={entry.file_path}>· {entry.file_path}</span>
+                    <span title={entry.file_path}>{entry.file_path}</span>
                   {/if}
                   {#if entry.message}
-                    <span>· {entry.message}</span>
+                    <span>{entry.message}</span>
                   {/if}
                 </div>
               </div>
 
               {#if entry.event_type !== 'deleted' && entry.event_type !== 'ignored'}
                 <Button
-                  size="sm"
                   variant="ghost"
                   loading={controller.actingHistoryId === entry.id}
                   disabled={controller.actingHistoryId !== null}
                   title="Block this release. Automatic replacement requires Auto-Grab in settings."
                   onclick={() => handleBlockAndRetry(entry.id)}
-                  ><Ban size={16} aria-hidden="true" />
+                  ><Ban size={18} aria-hidden="true" />
                   Block &amp; Search Again
                 </Button>
               {/if}
@@ -283,27 +218,19 @@
   {/if}
 
   {#if showBlocklist}
-    <section
-      class="activity-card"
-      class:in-modal={inModal}
-      class:glass-panel={!inModal}
-      aria-label="Blocked releases for this title"
-    >
-      <div class="card-head">
-        <h3>Blocked Releases (Blocklist)</h3>
-        <div class="head-right">
-          <Badge variant={controller.blocklist.length > 0 ? 'warning' : 'default'} size="xs">
-            {controller.blocklist.length} blocked
-          </Badge>
-          {#if !inModal}
-            <a href={resolve('/arr/blocklist')} class="ops-link">Library Blocklist →</a>
-          {/if}
-        </div>
+    <section aria-label="Blocked releases for this title">
+      <div class="section-head">
+        <h3>Blocked releases</h3>
+        {#if !inModal}
+          <a href={resolve('/arr/blocklist')} class="cui-button" data-variant="ghost"
+            >Library Blocklist</a
+          >
+        {/if}
       </div>
 
       {#if controller.blocklist.length === 0}
-        <div class="empty-box">
-          <ShieldCheck size={16} aria-hidden="true" />
+        <div class="empty-row">
+          <ShieldCheck size={18} aria-hidden="true" />
           <p>No releases are blocked for this title.</p>
         </div>
       {:else}
@@ -321,18 +248,17 @@
                 <div class="row-sub">
                   <span>{formatDateTime(item.created_at)}</span>
                   {#if item.reason}
-                    <span>· {item.reason}</span>
+                    <span>{item.reason}</span>
                   {/if}
                 </div>
               </div>
 
               <Button
-                size="sm"
                 variant="secondary"
                 loading={controller.actingBlocklistId === item.id}
                 disabled={controller.actingBlocklistId !== null}
                 onclick={() => handleUnblock(item.id)}
-                ><LockOpen size={16} aria-hidden="true" />
+                ><LockOpen size={18} aria-hidden="true" />
                 Unblock
               </Button>
             </div>
@@ -345,194 +271,63 @@
 
 <style>
   .activity-stack {
-    display: flex;
-    flex-direction: column;
-    gap: 1rem;
+    display: grid;
+    gap: var(--cui-space-lg);
+    margin-block-start: var(--cui-space-lg);
+    overflow-wrap: anywhere;
+    font-size: var(--cui-text-sm);
   }
-  .filter-bar {
+  .section-head,
+  .activity-row,
+  .empty-row,
+  .row-badges,
+  .row-sub {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-  }
-  .filter-tabs {
-    display: inline-flex;
     flex-wrap: wrap;
-    gap: 3px;
-    padding: 3px;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-input-bg);
+    gap: var(--cui-space-xs);
   }
-  .filter-tab {
-    min-height: 34px;
-    padding: 0 0.8rem;
-    border-radius: var(--cui-radius-sm, 6px);
-    border: 1px solid transparent;
-    background: transparent;
-    color: var(--cui-text-secondary);
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 800;
-    letter-spacing: 0.04em;
-    cursor: pointer;
-    transition:
-      color var(--cui-duration-fast) var(--cui-ease-standard),
-      background var(--cui-duration-fast) var(--cui-ease-standard),
-      border-color var(--cui-duration-fast) var(--cui-ease-standard);
-  }
-  .filter-tab:hover:not(.active) {
-    color: var(--cui-text-primary);
-    background: var(--cui-surface-hover);
-  }
-  .filter-tab.active {
-    background: color-mix(in srgb, var(--cui-primary) 16%, var(--cui-surface-2));
-    border-color: color-mix(in srgb, var(--cui-primary) 45%, transparent);
-    color: var(--cui-primary);
-  }
-  .activity-card {
-    display: flex;
-    flex-direction: column;
-    gap: 0.85rem;
-    padding: 1.15rem 1.25rem;
-    border-radius: var(--cui-radius-card, 12px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-glass);
-  }
-  .activity-card.in-modal {
-    padding: 0.95rem 1.05rem;
-    background: var(--cui-surface-2);
-  }
-  .card-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
+  .section-head {
     justify-content: space-between;
-    gap: 0.5rem 1rem;
+    padding-block-end: var(--cui-space-xs);
   }
-  .card-head h3 {
+  h3 {
     margin: 0;
-    font-family: var(--cui-font-heading);
-    font-size: 0.98rem;
-    font-weight: 800;
-    color: var(--cui-text-primary);
+    font: 700 var(--cui-text-xl)/1.3 var(--cui-font-heading);
   }
-  .head-right {
-    display: flex;
-    align-items: center;
-    gap: 0.65rem;
-  }
-  .ops-link {
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 700;
-    color: var(--cui-primary);
-    text-decoration: none;
-  }
-  @media (hover: hover) {
-    .ops-link:hover {
-      text-decoration: underline;
-    }
-  }
-  .ops-link:focus-visible {
-    outline: 2px solid var(--cui-primary);
-    outline-offset: 2px;
-  }
-  .empty-box {
-    display: flex;
-    align-items: center;
-    gap: 0.65rem;
-    padding: 0.9rem 1rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-1);
-    color: var(--cui-text-secondary);
-    font-size: 0.82rem;
-  }
-  .empty-box :global(svg) {
-    font-size: 18px;
-    color: var(--cui-text-tertiary);
-  }
-  .empty-box p {
-    margin: 0;
-  }
-  .row-list {
-    display: flex;
-    flex-direction: column;
-    gap: 0.6rem;
-  }
-  .activity-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-    padding: 0.8rem 0.95rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-1);
-  }
-  .activity-row.is-failed {
-    border-color: color-mix(in srgb, var(--cui-danger) 38%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-danger) 6%, var(--cui-surface-1));
-  }
-  .activity-row.is-held {
-    border-color: color-mix(in srgb, var(--cui-gold) 38%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-gold) 6%, var(--cui-surface-1));
+  .activity-row,
+  .empty-row {
+    min-height: var(--cui-row-height);
+    padding-block: var(--cui-space-sm);
+    border-block-start: 1px solid var(--cui-line);
+    gap: var(--cui-space-sm);
   }
   .row-main {
-    flex: 1 1 220px;
+    flex: 1 1 20rem;
     min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 0.35rem;
+    display: grid;
+    gap: var(--cui-space-xxs);
   }
-  .row-badges {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.4rem;
+  .row-badges,
+  .row-sub {
+    font-size: var(--cui-text-xs);
+    font-variant-numeric: tabular-nums;
+  }
+  .row-sub,
+  .empty-row {
+    color: var(--cui-text-secondary);
   }
   .target-chip,
   .score-chip {
-    padding: 2px 7px;
-    border-radius: var(--cui-radius-full);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-2);
     font-family: var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
-    font-size: var(--cui-text-xs);
-    font-weight: 800;
-    color: var(--cui-text-secondary);
   }
   .release-title {
-    font-family: var(--cui-font-mono);
-    font-size: 0.78rem;
-    font-weight: 700;
-    color: var(--cui-text-primary);
-    overflow-wrap: anywhere;
+    font-weight: 600;
   }
-  .row-sub {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.35rem;
-    font-family: var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-tertiary);
-  }
-  .sub-path {
-    max-width: min(420px, 100%);
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  p {
+    margin: 0;
   }
   .error-note {
-    margin: 0;
-    font-size: var(--cui-text-xs);
     color: var(--cui-danger);
   }
 </style>

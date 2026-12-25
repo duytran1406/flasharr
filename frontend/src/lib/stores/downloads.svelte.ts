@@ -10,7 +10,7 @@
  * server-side batch pagination (needs dedicated endpoint).
  */
 
-import { SvelteSet } from 'svelte/reactivity';
+import { cardTransfer, indexCardTransfers, type CardIdentity } from '$lib/utils/mediaCardStatus';
 import { del, get, post, type Query } from '$lib/api/client';
 import { ApiError } from '$lib/api/errors';
 import type { AcquisitionDto } from '$lib/api/generated/AcquisitionDto';
@@ -23,7 +23,10 @@ import type { MediaKindDto } from '$lib/api/generated/MediaKindDto';
 import type { MediaRefDto } from '$lib/api/generated/MediaRefDto';
 import type { TargetDto } from '$lib/api/generated/TargetDto';
 import { realtime, type TopicHandlers } from '$lib/api/socket';
-import { buildTitleBatchGroups } from '$lib/components/downloads/batchHierarchy';
+import {
+  buildTitleBatchGroups,
+  titleGroupsToDisplayRows,
+} from '$lib/components/downloads/batchHierarchy';
 import { fetchLibraryOverview } from './arr';
 import { toasts } from './toasts';
 
@@ -133,6 +136,12 @@ export interface DownloadTask {
   tmdb_episode?: number | null;
   target?: TargetDto | null;
   files?: FileDto[];
+  /** File-row identity only; id remains the acquisition command target. */
+  file_key?: string;
+  file_name?: string;
+  file_progress_known?: boolean;
+  file_size_known?: boolean;
+  file_state?: NonNullable<FileDto['tracking']>['state'];
   /** Detail route resolved by the backend (`/tv/:id` or `/movie/:id`) */
   info_path?: string | null;
 
@@ -739,7 +748,7 @@ export function groupRows(tasks: DownloadTask[]): {
 const LIMIT = 50;
 const CEILING = 2000;
 const NO_CONTENT = 204;
-const EVENT_KINDS = new Set(['acquisition_changed', 'acquisition_removed']);
+const EVENT_KINDS = new Set(['acquisition_changed', 'acquisition_removed', 'settings_changed']);
 
 class DownloadStore {
   // ---------------------------------------------------------------------------
@@ -754,36 +763,11 @@ class DownloadStore {
   batchItems = $state<Map<string, DownloadTask[]>>(new Map());
   /** Row order of top-level Title Batches */
   displayRows = $state<DisplayRowRef[]>([]);
-  /** Active TMDB IDs currently downloading/queued — O(1) lookup for MediaCard badges without per-card subscriptions. */
-  activeTmdbIds = $derived.by(() => {
-    const ids = new SvelteSet<number>();
-    const visit = (task: DownloadTask) => {
-      const state = String(task.state || '').toUpperCase();
-      if (
-        state === 'COMPLETED' ||
-        state === 'FAILED' ||
-        state === 'CANCELLED' ||
-        state === 'SKIPPED'
-      ) {
-        return;
-      }
-      const direct = Number(task.tmdb_id);
-      if (Number.isFinite(direct) && direct > 0) {
-        ids.add(direct);
-        return;
-      }
-      const match = String(task.info_path || '').match(/\/(movie|tv)\/(\d+)/i);
-      if (match?.[2]) {
-        const parsed = Number(match[2]);
-        if (Number.isFinite(parsed) && parsed > 0) ids.add(parsed);
-      }
-    };
-    for (const task of this.downloads.values()) visit(task);
-    for (const tasks of this.batchItems.values()) {
-      for (const task of tasks) visit(task);
-    }
-    return ids;
-  });
+  private cardTransfers = $derived(indexCardTransfers(this.allTasks.values()));
+
+  transferFor(identity: CardIdentity): string | null {
+    return cardTransfer(this.cardTransfers, identity);
+  }
   stats = $state<EngineStats>({
     active_downloads: 0,
     queued: 0,
@@ -804,7 +788,7 @@ class DownloadStore {
   });
   pagination = $state<PaginationState>({
     page: 1,
-    limit: 20,
+    limit: 9,
     total: 0,
     totalPages: 0,
     sortBy: 'added',
@@ -995,6 +979,7 @@ class DownloadStore {
     );
 
     for (const group of sortedGroups) {
+      if (group.hierarchyKind === 'movie') continue;
       let state: DownloadState = 'COMPLETED';
       if (group.failedCount > 0) state = 'FAILED';
       else if (group.activeCount > 0) state = 'DOWNLOADING';
@@ -1023,10 +1008,11 @@ class DownloadStore {
 
     this.batches = batchesMap;
     this.batchItems = nextBatchItems;
-    this.downloads = new Map();
-    this.displayRows = this.dedupeRows(
-      sortedGroups.map((g): DisplayRowRef => ({ kind: 'batch', id: g.batchId })),
+    const rows = titleGroupsToDisplayRows(sortedGroups);
+    this.downloads = new Map(
+      rows.flatMap((row) => (row.kind === 'download' ? [[row.id, row.download] as const] : [])),
     );
+    this.displayRows = this.dedupeRows(rows.map(({ kind, id }) => ({ kind, id })));
     this.recomputeStats();
   }
 
@@ -1083,10 +1069,11 @@ class DownloadStore {
       this.loading = false;
       this._notify();
     } catch (err) {
-      const errorMsg = err instanceof Error ? err.message : 'Failed to fetch acquisitions';
-      console.error('[DownloadStore] Fetch error:', errorMsg);
       this.loading = false;
-      this.error = errorMsg;
+      // The API client already routes an expired session to the login gate.
+      if (err instanceof ApiError && err.code === 'session_required') return;
+      this.error = err instanceof Error ? err.message : 'Failed to fetch acquisitions';
+      console.error('[DownloadStore] Fetch error:', this.error);
     }
   }
 
@@ -1300,6 +1287,26 @@ class DownloadStore {
       console.error('[DownloadStore] Delete error:', errorMsg);
       toasts.error(`Failed to delete: ${errorMsg}`);
       return { success: false, error: errorMsg };
+    }
+  }
+
+  async retryFileImport(id: string, name: string): Promise<ApiResponse<void>> {
+    const file = this.allTasks.get(id)?.files?.find((file) => file.name === name);
+    if (file?.tracking?.state !== 'failed') {
+      return { success: false, error: 'Only failed file imports can be retried' };
+    }
+    try {
+      const updated = await post<AcquisitionDto>(
+        `/api/acquisitions/${encodeURIComponent(id)}/files/retry-import`,
+        { name },
+      );
+      this.upsertFromDto(updated);
+      toasts.success('File import retry initiated');
+      return { success: true };
+    } catch (err) {
+      const error = err instanceof Error ? err.message : 'Failed to retry file import';
+      toasts.error(error);
+      return { success: false, error };
     }
   }
 
@@ -1564,6 +1571,14 @@ class DownloadStore {
   }
 
   private onEvents(items: EventItem[]): void {
+    // Metadata changes can regroup old acquisitions without changing their transfer state.
+    if (
+      items.some(
+        ({ event }) => event.kind === 'settings_changed' && event.section === 'library_collections',
+      )
+    ) {
+      void this.fetchBatches();
+    }
     const relevant = items.filter((item) => EVENT_KINDS.has(item.event.kind));
     if (relevant.length === 0) return;
 
@@ -1584,6 +1599,7 @@ class DownloadStore {
           const updated = this.clearErrorIfActive({
             ...existing,
             state: nextState,
+            files: event.files ?? existing.files,
             progress: percentOf(event.progress) ?? existing.progress,
             size: event.progress?.total_bytes ?? existing.size,
             downloaded: event.progress?.done_bytes ?? existing.downloaded,

@@ -381,3 +381,39 @@ fn placement_does_not_depend_on_a_library_default_that_places_something() {
         PlanOutcome::NotApplicable(NotApplicable::RootNotSet(MediaKind::Movie))
     );
 }
+
+#[tokio::test]
+async fn ready_file_does_not_bypass_full_pack_duplicate_arbitration() {
+    use crate::domain::acquisition::{AcquisitionFileState, AcquisitionFileTracking};
+    let (fs, placement) = setup(LinkKind::Hardlink);
+    let mut acq = pack(&["Show.S01E01.small.mkv", "Show.S01E01.large.mkv"]);
+    acq.files[0].size_bytes = Some(100);
+    acq.files[1].size_bytes = Some(200);
+    for (index, file) in acq.files.iter_mut().enumerate() {
+        file.tracking = Some(AcquisitionFileTracking {
+            index: Some(index),
+            done_bytes: if index == 0 { 100 } else { 50 },
+            selected: true,
+            ready: index == 0,
+            state: AcquisitionFileState::Downloading,
+            error: None,
+            ticket: None,
+            import_started_at: None,
+        });
+    }
+    fs.add_file("/downloads/p1/Show.S01E01.small.mkv", 100);
+    let first = placement.run(&acq).await.unwrap();
+    assert_eq!(places(&fs), 0);
+    assert!(first
+        .files
+        .iter()
+        .any(|file| file.index == 0 && matches!(file.outcome, FileOutcome::Skipped(_))));
+    acq.files[1].tracking.as_mut().unwrap().ready = true;
+    fs.add_file("/downloads/p1/Show.S01E01.large.mkv", 200);
+    let second = placement.run(&acq).await.unwrap();
+    assert_eq!(places(&fs), 1);
+    assert_eq!(second.placed_paths().len(), 1);
+    assert!(fs
+        .file_size(Path::new("/downloads/p1/Show.S01E01.large.mkv"))
+        .is_some());
+}

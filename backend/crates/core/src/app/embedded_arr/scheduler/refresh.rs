@@ -96,9 +96,22 @@ impl EmbeddedArrScheduler {
                 .await?
             {
                 movie.collection_id = Some(col_id);
+            } else if let Some(current) = self.store.get_movie_by_tmdb(movie.tmdb_id).await? {
+                // A prior movie in this pass may have backfilled this member.
+                movie.collection_id = current.collection_id;
             }
             movie.refreshed_at = Some(now_ms);
             let saved = self.store.save_movie(&movie, now_ms).await?;
+            if saved.collection_id.is_some() {
+                if let Some(bus) = &self.bus {
+                    bus.publish(
+                        crate::domain::event::Topic::Acquisition,
+                        crate::domain::event::DomainEvent::SettingsChanged {
+                            section: "library_collections".into(),
+                        },
+                    );
+                }
+            }
             let key = format!("movie:{}", saved.id);
             self.sync_refreshed_movie_wanted(&saved, existing_jobs.get(&key), now_ms)
                 .await?;
@@ -116,6 +129,9 @@ impl EmbeddedArrScheduler {
         let Some(col) = details.belongs_to_collection.as_ref() else {
             return Ok(None);
         };
+        if col.id == 0 {
+            return Ok(None);
+        }
         let title = col
             .name
             .clone()
@@ -139,6 +155,14 @@ impl EmbeddedArrScheduler {
                 now_ms,
             )
             .await?;
+        super::super::collections::attach_discovered_members(
+            self.store.as_ref(),
+            &self.all_metadata_providers(),
+            saved.id,
+            col.id,
+            now_ms,
+        )
+        .await?;
         Ok(Some(saved.id))
     }
 

@@ -301,7 +301,14 @@ impl SubtitleService {
                     }
                     all.extend(items);
                 }
-                Err(err) => last_err = Some(err),
+                Err(err) => {
+                    tracing::warn!(
+                        provider = provider.id(),
+                        error = %err,
+                        "subtitle provider search failed"
+                    );
+                    last_err = Some(err);
+                }
             }
         }
         if !any_ok {

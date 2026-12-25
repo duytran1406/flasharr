@@ -6,7 +6,7 @@
   import { resolve } from '$app/paths';
   import type { QualityProfileDto } from '$lib/api/generated/QualityProfileDto';
   import type { RootFolderDto } from '$lib/api/generated/RootFolderDto';
-  import { formatFreeSpace } from './libraryCrud';
+  import { formatFreeSpace } from '$lib/services/libraryCrud';
 
   interface Props {
     rootFolderId: number | null;
@@ -51,7 +51,7 @@
     <label class="lsf-label" for="{uid}-root">Library folder</label>
     <select
       id="{uid}-root"
-      class="lsf-select"
+      class="cui-field lsf-select"
       value={rootValue}
       onchange={onRoot}
       disabled={disabled || loading || (rootFolders.length === 0 && !allowUnchanged)}
@@ -84,7 +84,7 @@
     <label class="lsf-label" for="{uid}-profile">Quality profile</label>
     <select
       id="{uid}-profile"
-      class="lsf-select"
+      class="cui-field lsf-select"
       value={profileValue}
       onchange={onProfile}
       disabled={disabled || loading || (profiles.length === 0 && !allowUnchanged)}
@@ -117,45 +117,28 @@
 <style>
   .lsf {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-    gap: var(--cui-space-sm);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+    gap: var(--cui-space-md);
   }
   .lsf-field {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--cui-space-xs);
     min-width: 0;
   }
   .lsf-label {
-    font-family: var(--cui-font-mono);
-    color: var(--cui-text-secondary);
-    font-size: var(--cui-text-xs);
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    font-weight: 700;
+    font-size: var(--cui-text-sm);
+    font-weight: 600;
+    color: var(--cui-text-primary);
   }
   .lsf-select {
-    width: 100%;
-    min-height: var(--cui-touch-min, 40px);
-    padding: 0 0.6rem;
-    background: var(--cui-input-bg);
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-sm);
-    color: var(--cui-text-primary);
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-sm);
     text-overflow: ellipsis;
-  }
-  .lsf-select:focus-visible {
-    outline: none;
-    border-color: var(--cui-glass-border-active);
-    box-shadow: var(--cui-glow-primary);
   }
   .lsf-hint {
     margin: 0;
-    color: var(--cui-text-tertiary);
+    color: var(--cui-text-secondary);
     font-size: var(--cui-text-xs);
-    line-height: 1.45;
+    line-height: 1.5;
   }
   .lsf-hint.warn {
     color: var(--cui-warning);

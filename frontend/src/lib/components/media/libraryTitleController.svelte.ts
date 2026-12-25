@@ -43,7 +43,7 @@ import {
   type EditTitleChoices,
   type LibraryTitleKind,
   type MovieMinimumAvailability,
-} from './libraryCrud';
+} from '$lib/services/libraryCrud';
 
 const RUNG_SHORT_NAMES: Record<string, string> = {
   'remux-2160p': '4K Remux',
@@ -313,7 +313,7 @@ export class LibraryTitleController {
     this.inFlightId = targetId;
     const [{ item, episodes, seriesDetail, movieDetail }, options] = await Promise.all([
       this.fetchItem(targetId),
-      loadLibraryOptions(this.kind),
+      loadLibraryOptions(this.kind, { memoize: true }),
     ]);
     if (this.titleId !== targetId) return;
     this.inFlightId = null;

@@ -40,7 +40,10 @@ struct AcceptAll;
 #[async_trait]
 impl SessionValidator for AcceptAll {
     async fn validate(&self, _token: &str) -> Option<SessionUser> {
-        Some(SessionUser { user_id: 1 })
+        Some(SessionUser {
+            user_id: 1,
+            role: flasharr_core::ports::UserRole::Admin,
+        })
     }
 }
 
@@ -76,6 +79,7 @@ async fn state_and_server() -> (AppState, SocketAddr) {
         seeders: Some(5),
         origin_label: None,
         cache_hint: None,
+        files: Vec::new(),
     }]));
     let service = Arc::new(SearchService::new(
         vec![Arc::new(source) as Arc<dyn SearchSource>],
@@ -291,6 +295,7 @@ async fn grab_correlates_movie_collections_and_tv_series_episode_targets() {
         seeders: None,
         origin_label: None,
         cache_hint: None,
+        files: Vec::new(),
     }]));
     source.results.push(Ok(vec![RawCandidate {
         name: "Severance.S01E03.In.Perpetuity.2160p.ATVP.WEB-DL.x265.mkv".to_owned(),
@@ -303,6 +308,7 @@ async fn grab_correlates_movie_collections_and_tv_series_episode_targets() {
         seeders: None,
         origin_label: None,
         cache_hint: None,
+        files: Vec::new(),
     }]));
 
     // 2) Metadata provider returning `belongs_to_collection = The Witch Collection`
@@ -368,13 +374,20 @@ async fn grab_correlates_movie_collections_and_tv_series_episode_targets() {
         Arc::new(SequentialIds::new("acq-")) as Arc<dyn IdGenerator>,
     ));
 
+    let movies = Arc::new(flasharr_core::testing::FakeLibraryManager::new(
+        flasharr_core::ports::LibraryKind::Radarr,
+    ));
+    let series = Arc::new(flasharr_core::testing::FakeLibraryManager::new(
+        flasharr_core::ports::LibraryKind::Sonarr,
+    ));
     let state = AppState::new(
         Arc::new(AcceptAll),
         vec!["search".to_owned(), "downloads".to_owned()],
     )
     .with_events(bus)
     .with_searches(search_service)
-    .with_acquisitions(acquisitions);
+    .with_acquisitions(acquisitions)
+    .with_library_managers(vec![movies.clone(), series.clone()]);
 
     // Grab 1: Movie in "The Witch Collection"
     let (status, started) = call(
@@ -404,6 +417,40 @@ async fn grab_correlates_movie_collections_and_tv_series_episode_targets() {
     .await;
     let witch_cand = snap["rows"][0]["candidates"][0].as_str().unwrap();
 
+    // Missing manager, lookup failure, add failure: never enqueue a title.
+    let no_manager = state.clone().with_library_managers(vec![]);
+    let (status, error) = call(
+        &no_manager,
+        Method::POST,
+        &format!("/api/searches/{witch_sid}/grab"),
+        Some(json!({"candidate": witch_cand})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{error}");
+    for lookup_failure in [true, false] {
+        let failure = flasharr_core::domain::CoreError::unavailable("Library offline");
+        if lookup_failure {
+            movies.lookups.push(Err(failure));
+        } else {
+            movies.adds.push(Err(failure));
+        }
+        let (status, error) = call(
+            &state,
+            Method::POST,
+            &format!("/api/searches/{witch_sid}/grab"),
+            Some(json!({"candidate": witch_cand})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{error}");
+        assert!(error["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("no download was queued"));
+        let (_, page) = call(&state, Method::GET, "/api/acquisitions", None).await;
+        assert_eq!(page["items"].as_array().unwrap().len(), 0, "{page}");
+    }
+    movies.add_calls.clear();
+
     let (grab_status, grabbed) = call(
         &state,
         Method::POST,
@@ -412,6 +459,10 @@ async fn grab_correlates_movie_collections_and_tv_series_episode_targets() {
     )
     .await;
     assert_eq!(grab_status, StatusCode::CREATED, "{grabbed}");
+    let (_, options) = movies.add_calls.last().unwrap();
+    assert_eq!(options.monitored, Some(false));
+    assert_eq!(options.search_on_add, Some(false));
+    assert_eq!(movies.add_calls.count(), 1);
     assert_eq!(
         grabbed["acquisition"]["batch_id"],
         "media:collection:974787"
@@ -468,4 +519,234 @@ async fn grab_correlates_movie_collections_and_tv_series_episode_targets() {
         tv_grabbed["acquisition"]["target"],
         json!({ "kind": "episode", "season": 1, "episode": 3 })
     );
+    assert_eq!(series.add_calls.count(), 1);
+    assert_eq!(series.add_calls.last().unwrap().1.monitored, Some(false));
+
+    // Existing title: simultaneous grabs reuse it without changing configuration.
+    use flasharr_core::ports::{AddOptions, LibraryManager};
+    let tracked_media = movies.lookup_calls.last().unwrap();
+    let existing = movies
+        .add(
+            &tracked_media,
+            &AddOptions {
+                monitored: Some(true),
+                ..AddOptions::default()
+            },
+        )
+        .await
+        .unwrap();
+    movies.add_calls.clear();
+    movies.lookups.set_default(Ok(Some(existing.clone())));
+    let grab_uri = format!("/api/searches/{witch_sid}/grab");
+    let grab_body = json!({"candidate": witch_cand});
+    let (a, b) = tokio::join!(
+        call(&state, Method::POST, &grab_uri, Some(grab_body.clone())),
+        call(&state, Method::POST, &grab_uri, Some(grab_body))
+    );
+    assert_eq!(a.0, StatusCode::OK, "{}", a.1);
+    assert_eq!(b.0, StatusCode::OK, "{}", b.1);
+    assert_eq!(movies.add_calls.count(), 0);
+    assert_eq!(movies.update_calls.count(), 0);
+
+    // Concurrent absent-title grabs add only once, then reuse the tracked entry.
+    movies.lookups.push(Ok(None));
+    movies.lookups.push(Ok(Some(existing.clone())));
+    let (a, b) = tokio::join!(
+        call(
+            &state,
+            Method::POST,
+            &grab_uri,
+            Some(json!({"candidate": witch_cand}))
+        ),
+        call(
+            &state,
+            Method::POST,
+            &grab_uri,
+            Some(json!({"candidate": witch_cand}))
+        )
+    );
+    assert_eq!(a.0, StatusCode::OK, "{}", a.1);
+    assert_eq!(b.0, StatusCode::OK, "{}", b.1);
+    assert_eq!(movies.add_calls.count(), 1);
+
+    // Managers must not correlate a grab with a different title.
+    let mut wrong = existing.clone();
+    wrong.tmdb_id = Some(999999);
+    for lookup_mismatch in [true, false] {
+        if lookup_mismatch {
+            movies.lookups.push(Ok(Some(wrong.clone())));
+        } else {
+            movies.lookups.push(Ok(None));
+            movies.adds.push(Ok(wrong.clone()));
+        }
+        let (status, error) = call(&state, Method::POST, "/api/acquisitions",
+            Some(json!({"url": "https://fshare.vn/file/MISMATCH", "media": {"type": "movie", "tmdb": 523849, "title": "The Witch"}, "target": {"kind": "movie"}}))).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{error}");
+        assert!(error["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("different title"));
+    }
+
+    // A tracked series remains usable when search supplies TMDB but no TVDB.
+    let existing_series = series
+        .add(&tracked_media, &AddOptions::default())
+        .await
+        .unwrap();
+    series.lookups.push(Ok(Some(existing_series.clone())));
+    series.add_calls.clear();
+    let (status, created) = call(&state, Method::POST, "/api/acquisitions",
+        Some(json!({"url": "https://fshare.vn/file/TMDBSERIES", "media": {"type": "series", "tmdb": 95396, "title": "Severance"}, "target": {"kind": "season", "season": 1}}))).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    assert_eq!(series.add_calls.count(), 0);
+    // New TMDB-only titles let the manager resolve the canonical TVDB ID.
+    let mut resolved_series = existing_series;
+    resolved_series.tmdb_id = Some(95396);
+    resolved_series.tvdb_id = Some(371980);
+    series.adds.push(Ok(resolved_series));
+    let (status, created) = call(&state, Method::POST, "/api/acquisitions",
+        Some(json!({"url": "https://fshare.vn/file/RESOLVE_TVDB", "media": {"type": "series", "tmdb": 95396, "title": "Severance"}, "target": {"kind": "season", "season": 1}}))).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    assert_eq!(series.add_calls.count(), 1);
+    series
+        .adds
+        .push(Err(flasharr_core::domain::CoreError::invalid(
+            "Cannot resolve TVDB ID",
+        )));
+    let (status, error) = call(&state, Method::POST, "/api/acquisitions",
+        Some(json!({"url": "https://fshare.vn/file/NEEDS_TVDB", "media": {"type": "series", "tmdb": 95396, "title": "Severance"}, "target": {"kind": "season", "season": 1}}))).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+    assert!(error["error"]["message"].as_str().unwrap().contains("TVDB"));
+
+    // Typed pasted links obey tracking; raw unclassified intake stays supported.
+    let typed = json!({"url": "https://fshare.vn/file/TYPED", "media": {"type": "movie", "tmdb": 523849, "title": "The Witch"}, "target": {"kind": "movie"}});
+    let (status, error) = call(
+        &no_manager,
+        Method::POST,
+        "/api/acquisitions",
+        Some(typed.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{error}");
+    let (status, created) = call(
+        &state,
+        Method::POST,
+        "/api/acquisitions",
+        Some(typed.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let mut unidentified = typed;
+    unidentified["media"]
+        .as_object_mut()
+        .unwrap()
+        .remove("tmdb");
+    let (status, error) = call(
+        &state,
+        Method::POST,
+        "/api/acquisitions",
+        Some(unidentified),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+    assert!(error["error"]["message"].as_str().unwrap().contains("TMDB"));
+    let (status, raw) = call(
+        &no_manager,
+        Method::POST,
+        "/api/acquisitions",
+        Some(json!({"url": "https://fshare.vn/file/RAW"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{raw}");
+}
+
+#[tokio::test]
+async fn warm_cache_resumes_inflight_and_caches_finished_and_evicts_on_force_refresh() {
+    let bus = Arc::new(EventBus::new(256, 256));
+    let source = Arc::new(FakeSearchSource::new(SourceId::new("slow-cache").unwrap()));
+    source.set_delay(Some(Duration::from_millis(250)));
+    source.results.push(Ok(vec![RawCandidate {
+        name: "Inception 2010 1080p".to_owned(),
+        file_name: None,
+        locator: flasharr_core::domain::locator::Locator::Torrent {
+            info_hash: None,
+            source: flasharr_core::domain::locator::TorrentSource::Magnet {
+                uri: flasharr_core::domain::locator::SensitiveUrl::new("magnet:?xt=urn:btih:abc"),
+            },
+        },
+        size_bytes: Some(1_000_000),
+        info_hash: None,
+        seeders: Some(5),
+        origin_label: None,
+        cache_hint: None,
+        files: Vec::new(),
+    }]));
+    let service = Arc::new(SearchService::new(
+        vec![Arc::clone(&source) as Arc<dyn SearchSource>],
+        Vec::new(),
+        Arc::clone(&bus),
+        Arc::new(SequentialIds::new("wc")) as Arc<dyn IdGenerator>,
+    ));
+    let state = AppState::new(Arc::new(AcceptAll), vec!["search".to_owned()])
+        .with_events(bus)
+        .with_searches(service);
+
+    // First POST starts a new search (201).
+    let (status, first) = call(&state, Method::POST, "/api/searches", Some(movie_query())).await;
+    assert_eq!(status, StatusCode::CREATED, "{first}");
+    let first_id = first["id"].as_str().unwrap().to_owned();
+    assert_eq!(first["cached"], false);
+    assert_eq!(first["resumed"], false);
+
+    // Repeating while in-flight resumes the same session (200).
+    let (status, resumed) = call(&state, Method::POST, "/api/searches", Some(movie_query())).await;
+    assert_eq!(status, StatusCode::OK, "{resumed}");
+    assert_eq!(resumed["id"], first_id);
+    assert_eq!(resumed["resumed"], true);
+    assert_eq!(resumed["cached"], false);
+
+    // Wait for completion.
+    sleep(Duration::from_millis(350)).await;
+    assert_eq!(source.calls.count(), 1);
+
+    // Repeating after completion serves from warm cache (200).
+    let (status, cached) = call(&state, Method::POST, "/api/searches", Some(movie_query())).await;
+    assert_eq!(status, StatusCode::OK, "{cached}");
+    assert_eq!(cached["id"], first_id);
+    assert_eq!(cached["cached"], true);
+    assert_eq!(cached["resumed"], false);
+    assert!(cached["cached_age_secs"].is_u64());
+    assert_eq!(source.calls.count(), 1);
+
+    let (status, snap) = call(
+        &state,
+        Method::GET,
+        &format!("/api/searches/{first_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(snap["state"], "finished");
+    assert_eq!(snap["rows"].as_array().unwrap().len(), 1);
+
+    // force_refresh bypasses and evicts the old cached session (201).
+    let mut refresh = movie_query();
+    refresh["force_refresh"] = json!(true);
+    source.set_delay(Some(Duration::from_millis(10)));
+    let (status, fresh) = call(&state, Method::POST, "/api/searches", Some(refresh)).await;
+    assert_eq!(status, StatusCode::CREATED, "{fresh}");
+    assert_ne!(fresh["id"], first_id);
+    assert_eq!(fresh["cached"], false);
+    assert_eq!(fresh["resumed"], false);
+
+    let (old_status, _) = call(
+        &state,
+        Method::GET,
+        &format!("/api/searches/{first_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(old_status, StatusCode::NOT_FOUND);
+    sleep(Duration::from_millis(100)).await;
+    assert_eq!(source.calls.count(), 2);
 }

@@ -257,3 +257,61 @@ fn embedded_debrid_streams_become_cached_hosted_files_and_uncached_stay_torrents
         Some("cccccccccccccccccccccccccccccccccccccccc")
     );
 }
+
+#[test]
+fn instant_cached_season_pack_with_hash_keeps_torrent_locator_and_cache_hint() {
+    use crate::stremio::streams::{BehaviorHints, DebridStreamHint, StreamCandidate};
+    use flasharr_core::domain::{ids::ProviderId, locator::{Locator, SensitiveUrl}, release::CacheState};
+
+    let hash = "2a614c42af1a7809cc73a60c1e267a75b3bd671c";
+    let candidates = source(manifest(&["series"], None)).streams_to_candidates(vec![
+        StreamCandidate {
+            info_hash: hash.into(),
+            file_idx: None,
+            behavior_hints: BehaviorHints {
+                filename: Some(
+                    "Marvels Spidey And His Amazing Friends S01 1080p HULU WEBRip DDP5 1 x264-LAZY"
+                        .into(),
+                ),
+                video_size: Some(25_512_000_000),
+                ..BehaviorHints::default()
+            },
+            debrid: Some(DebridStreamHint {
+                provider: "torbox".into(),
+                instant_cached: true,
+            }),
+            playback_url: Some(SensitiveUrl::new(format!(
+                "https://torrentio.strem.fun/resolve/torbox/key/{hash}/0/ep1.mkv"
+            ))),
+        },
+        StreamCandidate {
+            info_hash: hash.into(),
+            file_idx: Some(0),
+            behavior_hints: BehaviorHints {
+                filename: Some("Marvels.Spidey.S01E01.1080p.WEB-DL.mkv".into()),
+                video_size: Some(950_000_000),
+                ..BehaviorHints::default()
+            },
+            debrid: Some(DebridStreamHint {
+                provider: "torbox".into(),
+                instant_cached: true,
+            }),
+            playback_url: Some(SensitiveUrl::new(format!(
+                "https://torrentio.strem.fun/resolve/torbox/key/{hash}/0/ep1.mkv"
+            ))),
+        },
+    ]);
+
+    assert_eq!(candidates.len(), 2);
+    assert!(matches!(candidates[0].locator, Locator::Torrent { .. }));
+    assert_eq!(candidates[0].info_hash.as_ref().map(|h| h.as_str()), Some(hash));
+    assert_eq!(
+        candidates[0].cache_hint,
+        Some(CacheState::Cached {
+            provider: ProviderId::new("torbox").unwrap(),
+        })
+    );
+    // Single-episode instant-cached stream still keeps HostedFile with no info_hash.
+    assert!(matches!(candidates[1].locator, Locator::HostedFile { .. }));
+    assert_eq!(candidates[1].info_hash, None);
+}

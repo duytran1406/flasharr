@@ -12,6 +12,7 @@ import type { DiscoveryItemDto } from '$lib/api/generated/DiscoveryItemDto';
 import type { DiscoveryPageDto } from '$lib/api/generated/DiscoveryPageDto';
 import type { DiscoveryDetailDto } from '$lib/api/generated/DiscoveryDetailDto';
 import type { DiscoverySeasonDetailDto } from '$lib/api/generated/DiscoverySeasonDetailDto';
+import type { MediaCreditsDto } from '$lib/api/generated/MediaCreditsDto';
 import type { ReleaseDateDto } from '$lib/api/generated/ReleaseDateDto';
 import type { TvResolutionDto } from '$lib/api/generated/TvResolutionDto';
 
@@ -583,6 +584,71 @@ export async function getRecommendations(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
 ): Promise<any[]> {
   return getSimilar(type, id);
+}
+
+/** Get cast credits for a movie by TMDB id. */
+export async function getMovieCredits(id: string | number): Promise<MediaCreditsDto | null> {
+  const num = Number(id);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  try {
+    return await get<MediaCreditsDto>(`/api/discovery/movie/${num}/credits`);
+  } catch {
+    return null;
+  }
+}
+
+/** Get aggregate cast credits for a TV season by TMDB id and season number. */
+export async function getSeasonCredits(
+  tvId: string | number,
+  seasonNumber: number,
+  tvdbId?: number | null,
+): Promise<MediaCreditsDto | null> {
+  const num = Number(tvId);
+  if (!Number.isFinite(num) || num <= 0 || !Number.isFinite(seasonNumber) || seasonNumber < 0) {
+    return null;
+  }
+  const qs =
+    typeof tvdbId === 'number' && Number.isFinite(tvdbId) && tvdbId > 0
+      ? `?tvdb_id=${encodeURIComponent(String(tvdbId))}`
+      : '';
+  try {
+    return await get<MediaCreditsDto>(
+      `/api/discovery/series/${num}/season/${seasonNumber}/credits${qs}`,
+    );
+  } catch {
+    return null;
+  }
+}
+
+/** Get cast and guest-star credits for a single TV episode. */
+export async function getEpisodeCredits(
+  tvId: string | number,
+  seasonNumber: number,
+  episodeNumber: number,
+  tvdbId?: number | null,
+): Promise<MediaCreditsDto | null> {
+  const num = Number(tvId);
+  if (
+    !Number.isFinite(num) ||
+    num <= 0 ||
+    !Number.isFinite(seasonNumber) ||
+    seasonNumber < 0 ||
+    !Number.isFinite(episodeNumber) ||
+    episodeNumber < 0
+  ) {
+    return null;
+  }
+  const qs =
+    typeof tvdbId === 'number' && Number.isFinite(tvdbId) && tvdbId > 0
+      ? `?tvdb_id=${encodeURIComponent(String(tvdbId))}`
+      : '';
+  try {
+    return await get<MediaCreditsDto>(
+      `/api/discovery/series/${num}/season/${seasonNumber}/episode/${episodeNumber}/credits${qs}`,
+    );
+  } catch {
+    return null;
+  }
 }
 
 /**

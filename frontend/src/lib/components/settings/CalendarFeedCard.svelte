@@ -85,7 +85,7 @@
     </span>
     <div class="tile-copy">
       <div class="tile-title-row">
-        <h3 id="calendar-feed-heading">Calendar iCal Feed (.ics)</h3>
+        <h3 id="calendar-feed-heading">Calendar iCal feed (.ics)</h3>
         <Badge
           variant={error ? 'danger' : fullIcsUrl ? 'success' : 'grey'}
           size="xs"
@@ -128,13 +128,13 @@
   }}
   maxWidth="540px"
   accent="var(--cui-primary)"
-  ariaLabel="Calendar iCal Feed (.ics)"
+  ariaLabel="Calendar iCal feed (.ics)"
 >
   {#snippet header()}
     <div class="modal-title-wrap">
       <span class="modal-icon"><CalendarCheck size={18} aria-hidden="true" /></span>
       <div>
-        <h3>Calendar iCal Subscription (.ics)</h3>
+        <h3>Calendar iCal subscription (.ics)</h3>
         <p class="modal-sub">
           Subscribe in Apple Calendar, Google Calendar, or Outlook using this read-only signed URL.
         </p>
@@ -228,24 +228,24 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: var(--cui-space-sm);
-    padding: 0.8rem 1rem;
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 24%, var(--cui-glass-border));
+    gap: var(--cui-space-sm) var(--cui-space-md);
+    padding: 14px 18px;
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 24%, var(--cui-line));
   }
 
   .tile-main {
     display: flex;
     align-items: center;
-    gap: 0.65rem;
+    gap: 12px;
     min-width: 0;
     flex: 1 1 280px;
   }
 
   .tile-icon-box {
-    width: 32px;
-    height: 32px;
-    border-radius: var(--cui-radius-sm, 6px);
-    border: 1px solid var(--cui-glass-border);
+    width: 36px;
+    height: 36px;
+    clip-path: var(--cui-chamfer-xs);
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 34%, var(--cui-line));
     background: var(--cui-surface-1);
     color: var(--cui-primary);
     display: grid;
@@ -270,7 +270,7 @@
   .tile-title-row h3 {
     margin: 0;
     font-family: var(--cui-font-heading);
-    font-size: 0.9rem;
+    font-size: var(--cui-text-sm);
     font-weight: 700;
     color: var(--cui-text-primary);
   }
@@ -284,16 +284,18 @@
   .summary-pill {
     padding: 2px 8px;
     border-radius: var(--cui-radius-full);
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
     background: var(--cui-surface-1);
     color: var(--cui-text-secondary);
-    font: 600 0.66rem/1.3 var(--cui-font-mono);
+    font: 600 var(--cui-text-xs)/1.3 var(--cui-font-mono);
   }
 
   .tile-actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
+    justify-content: flex-end;
+    margin-inline-start: auto;
     gap: 0.4rem;
   }
 
@@ -306,7 +308,7 @@
 
   .modal-icon {
     color: var(--cui-primary);
-    font-size: 1.25rem;
+    font-size: var(--cui-text-xl);
     margin-top: 2px;
   }
 
@@ -338,14 +340,12 @@
   }
 
   .field-label {
-    font: 700 0.7rem/1.2 var(--cui-font-mono);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    font: 700 var(--cui-text-xs)/1.2 var(--cui-font-mono);
     color: var(--cui-text-secondary);
   }
 
   .field-hint {
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
   }
 
@@ -355,8 +355,8 @@
     align-items: center;
     gap: 0.35rem;
     padding: 0.25rem 0.35rem 0.25rem 0.75rem;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-control);
+    border: 1px solid var(--cui-line);
     background: var(--cui-input-bg);
   }
 
@@ -367,7 +367,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     font-family: var(--cui-font-mono);
-    font-size: 0.76rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-primary);
   }
 
@@ -378,8 +378,8 @@
     height: 32px;
     flex-shrink: 0;
     padding: 0;
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-sm, 6px);
+    border: 1px solid var(--cui-line);
+    border-radius: var(--cui-radius-sm);
     background: var(--cui-surface-2);
     color: var(--cui-text-secondary);
     cursor: pointer;
@@ -390,13 +390,18 @@
     border-color: var(--cui-primary);
   }
 
+  .reveal-btn:focus-visible {
+    outline: var(--cui-focus-ring);
+    outline-offset: var(--cui-focus-offset);
+  }
+
   .feed-error {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
     gap: 0.5rem;
     color: var(--cui-danger);
-    font-size: 0.76rem;
+    font-size: var(--cui-text-xs);
   }
 
   .modal-footer-split {

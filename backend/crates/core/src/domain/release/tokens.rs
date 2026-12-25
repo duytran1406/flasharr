@@ -80,7 +80,7 @@ fn classifiers() -> Vec<(TokenType, &'static Regex)> {
         (TokenType::Extension, EXTENSION_RE.get_or_init(||
             rx(r"(?i)^(mkv|mp4|avi|mov|wmv|flv|webm|ts|m2ts|m4v|iso|rar|zip|7z)$"))),
         (TokenType::SeasonEpisode, SE_RE.get_or_init(||
-            rx(r"(?i)^S(\d{1,2})E(\d{1,4})$"))),
+            rx(r"(?i)^S(\d{1,2})E(\d{1,4})(?:(?:E|\+E|-E|-)(\d{1,4}))*$"))),
         (TokenType::Season, SEASON_RE.get_or_init(||
             rx(r"(?i)^(?:S(\d{1,2})|Season\s*(\d{1,2}))$"))),
         (TokenType::Episode, EPISODE_RE.get_or_init(||
@@ -102,7 +102,7 @@ fn classifiers() -> Vec<(TokenType, &'static Regex)> {
 
         // Audio Codec
         (TokenType::AudioCodec, AUDIO_CODEC_RE.get_or_init(||
-            rx(r"(?i)^(aac.*|ac3|dts|dts-hd|dtshd|dts-x|truehd|atmos|eac3|dd\+?|ddp|flac|mp3|opus)$"))),
+            rx(r"(?i)^(aac.*|ac3|dts|dts-hd|dtshd|dts-x|truehd|atmos|eac3|dd\+?\d?|ddp\d?|flac|mp3|opus)$"))),
 
         // Audio Channels
         (TokenType::AudioChannels, AUDIO_CHANNELS_RE.get_or_init(||
@@ -244,9 +244,12 @@ fn split_by_separators(s: &str) -> Vec<String> {
     for part in parts {
         // Check if this part contains a dash that should split
         if part.contains('-') {
-            // Don't split if it's a known compound (DTS-HD, WEB-DL, etc.)
+            // Don't split if it's a known compound (DTS-HD, WEB-DL, etc.) or a
+            // multi-episode range token like S01E01-E02 / S01E01-02.
             let lower = part.to_lowercase();
-            if is_known_dash_compound(&lower) {
+            let se_re = SE_RE
+                .get_or_init(|| rx(r"(?i)^S(\d{1,2})E(\d{1,4})(?:(?:E|\+E|-E|-)(\d{1,4}))*$"));
+            if is_known_dash_compound(&lower) || se_re.is_match(&part) {
                 result.push(part);
             } else {
                 // Split by dash
@@ -280,7 +283,10 @@ fn looks_like_episode_marker(lower: &str) -> bool {
                 return true;
             }
             if let Some(episode) = after.strip_prefix('e') {
-                return !episode.is_empty() && episode.chars().all(|ch| ch.is_ascii_digit());
+                return !episode.is_empty()
+                    && episode
+                        .chars()
+                        .all(|ch| ch.is_ascii_digit() || ch == 'e' || ch == '+' || ch == '-');
             }
         }
     }

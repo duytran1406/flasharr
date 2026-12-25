@@ -156,6 +156,7 @@ impl SearchSource for CatalogSearchSource {
                             seeders: None,
                             origin_label: Some("fshare-catalog".to_owned()),
                             cache_hint: None,
+                            files: Vec::new(),
                         });
                     }
                 }

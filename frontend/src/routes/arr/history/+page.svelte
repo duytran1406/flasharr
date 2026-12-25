@@ -1,3 +1,4 @@
+<!-- Lucian UX/UI Prompt #019 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#019 -->
 <script lang="ts">
   import {
     Ban,
@@ -28,7 +29,13 @@
     humanizeHistoryEvent,
   } from '$lib/components/arr/arrOpsHelpers';
   import HistoryRow from '$lib/components/arr/HistoryRow.svelte';
-  import LibraryOpsNav from '$lib/components/arr/LibraryOpsNav.svelte';
+  import {
+    computeTableSlots,
+    OPS_PAGE_SIZE_DEFAULT,
+    OPS_PAGE_SIZE_OPTIONS,
+    paginateWantedRows,
+  } from '$lib/components/arr/wantedHelpers';
+  import LucianPagination from '$lib/components/ui/LucianPagination.svelte';
   import admin, {
     itemRowKey,
     matchesLibraryScope,
@@ -41,6 +48,8 @@
   let eventFilter = $state<EventFilter>('all');
   let scope = $state<LibraryScopeFilter>('all');
   let query = $state('');
+  let currentPage = $state(1);
+  let pageSize = $state<number>(OPS_PAGE_SIZE_DEFAULT);
   let inspectedItem = $state<HistoryItemDto | null>(null);
 
   const EVENT_FILTERS: readonly { id: EventFilter; label: string }[] = [
@@ -90,12 +99,24 @@
     });
   });
 
+  const paged = $derived(paginateWantedRows(filteredHistory, currentPage, pageSize));
+  const tableSlots = $derived(computeTableSlots(pageSize, paged.totalItems, paged.totalPages));
+
+  let prevFilterSig = '';
+  $effect(() => {
+    const sig = `${eventFilter}|${scope}|${query}|${pageSize}`;
+    if (prevFilterSig && sig !== prevFilterSig) {
+      currentPage = 1;
+    }
+    prevFilterSig = sig;
+  });
+
   onMount(() => {
     pageHeader.set({
       kind: 'title',
       icon: 'history',
-      title: 'Import & Upgrade History',
-      accent: 'var(--cui-secondary)',
+      title: 'Import & upgrade history',
+      accent: 'var(--cui-success)',
     });
     void admin.fetchHistory();
   });
@@ -105,10 +126,8 @@
   <title>Library Ops · Import &amp; Upgrade History - Flasharr</title>
 </svelte:head>
 
-<section class="ops-page" aria-label="Release and Upgrade History">
-  <LibraryOpsNav active="history" />
-
-  <div class="arr-toolbar bento-card" role="toolbar" aria-label="History operations and filters">
+<section class="ops-page glass-panel" aria-label="Release and Upgrade History">
+  <div class="arr-toolbar" role="toolbar" aria-label="History operations and filters">
     <div class="ops-cluster" role="group" aria-label="History operations">
       <Button
         variant="secondary"
@@ -126,7 +145,7 @@
     </div>
 
     <div class="filter-cluster" role="group" aria-label="History filters">
-      <div class="pill-group" role="group" aria-label="Filter by history event">
+      <div class="pill-group u019" role="group" aria-label="Filter by history event">
         {#each EVENT_FILTERS as opt (opt.id)}
           {@const count =
             opt.id === 'all'
@@ -144,13 +163,14 @@
             aria-pressed={eventFilter === opt.id}
             onclick={() => (eventFilter = opt.id)}
           >
+            <i aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.4l3 3 6-6.4" /></svg></i>
             <span>{opt.label}</span>
             <span class="pill-count">{count}</span>
           </button>
         {/each}
       </div>
 
-      <div class="pill-group" role="group" aria-label="Filter media type">
+      <div class="pill-group u019" role="group" aria-label="Filter media type">
         {#each SCOPE_OPTIONS as opt (opt.id)}
           <button
             type="button"
@@ -159,6 +179,7 @@
             aria-pressed={scope === opt.id}
             onclick={() => (scope = opt.id)}
           >
+            <i aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.4l3 3 6-6.4" /></svg></i>
             {opt.label}
           </button>
         {/each}
@@ -200,7 +221,7 @@
   {/if}
 
   {#if admin.loading && admin.history.length === 0}
-    <div class="table-shell bento-card" aria-busy="true" aria-live="polite">
+    <div class="table-shell" aria-busy="true" aria-live="polite">
       <div class="skeleton-list">
         {#each [0, 1, 2, 3, 4] as idx (idx)}
           <div class="skeleton-row">
@@ -215,7 +236,7 @@
       </div>
     </div>
   {:else if !admin.error && filteredHistory.length === 0}
-    <div class="empty-panel bento-card">
+    <div class="empty-panel">
       <span class="empty-icon"><History size={26} aria-hidden="true" /></span>
       {#if admin.history.length === 0}
         <h3>No grabs or imports recorded yet</h3>
@@ -227,9 +248,9 @@
             ><ListChecks size={16} aria-hidden="true" />
             Wanted &amp; Upgrades
           </Button>
-          <Button href={resolve('/search')} variant="ghost" size="sm"
+          <Button href={resolve('/discover')} variant="ghost" size="sm"
             ><Search size={16} aria-hidden="true" />
-            Smart Search
+            Discover
           </Button>
         </div>
       {:else}
@@ -250,7 +271,7 @@
       {/if}
     </div>
   {:else if filteredHistory.length > 0}
-    <div class="table-shell bento-card">
+    <div class="table-shell" style={`--cui-table-slots: ${tableSlots};`}>
       <table>
         <thead>
           <tr>
@@ -263,7 +284,7 @@
           </tr>
         </thead>
         <tbody>
-          {#each filteredHistory as item (itemRowKey(item.library, item.id))}
+          {#each paged.items as item (itemRowKey(item.library, item.id))}
             <HistoryRow
               {item}
               resolving={admin.isHistoryResolving(item.id, item.library)}
@@ -274,6 +295,35 @@
         </tbody>
       </table>
     </div>
+    <div class="ops-pagination-footer">
+      <div class="ops-page-meta">
+        <span class="ops-page-range">
+          Showing {paged.start}–{paged.end} of {paged.totalItems} items
+        </span>
+        <label class="ops-page-size">
+          <span class="sr-only">Rows per page</span>
+          <select
+            class="cui-field ops-page-size-select"
+            aria-label="Rows per page"
+            value={String(pageSize)}
+            onchange={(e) => {
+              pageSize =
+                Number((e.currentTarget as HTMLSelectElement).value) || OPS_PAGE_SIZE_DEFAULT;
+            }}
+          >
+            {#each OPS_PAGE_SIZE_OPTIONS as opt (opt)}
+              <option value={String(opt)}>{opt} / page</option>
+            {/each}
+          </select>
+        </label>
+      </div>
+      <LucianPagination
+        currentPage={paged.currentPage}
+        totalPages={paged.totalPages}
+        onPage={(p) => (currentPage = p)}
+        ariaLabel="History table pagination"
+      />
+    </div>
   {/if}
 </section>
 
@@ -282,14 +332,14 @@
   open={inspectedItem !== null}
   onClose={() => (inspectedItem = null)}
   maxWidth="580px"
-  accent="var(--cui-secondary)"
+  accent="var(--cui-success)"
   ariaLabel="History Event Details"
 >
   {#snippet header()}
-    <div class="modal-head-wrap">
+    <div class="ops-modal-head">
       <div>
-        <h3>History Event Details</h3>
-        <p class="modal-sub">Automated grab, import, or failover audit record</p>
+        <h3 class="modal-title">History event details</h3>
+        <p class="ops-modal-sub">Automated grab, import, or failover audit record</p>
       </div>
       <button
         type="button"
@@ -306,9 +356,9 @@
     {@const kindMeta = formatArrMediaKind(inspectedItem.library)}
     {@const eventMeta = humanizeHistoryEvent(inspectedItem.event_type, inspectedItem.failed)}
     {@const traits = extractReleaseTraits(inspectedItem.title)}
-    <div class="inspect-stack">
+    <div class="ops-inspector inspect-stack">
       <div class="inspect-box">
-        <small>RELEASE TITLE</small>
+        <small>Release title</small>
         <code class="full-code">{inspectedItem.title}</code>
         {#if traits.length > 0}
           <div class="traits-row">
@@ -321,22 +371,22 @@
 
       <div class="inspect-grid">
         <div class="inspect-box">
-          <small>MEDIA TYPE</small>
+          <small>Media type</small>
           <b>{kindMeta.label} (#{inspectedItem.id})</b>
         </div>
         <div class="inspect-box">
-          <small>EVENT</small>
+          <small>Event</small>
           <Badge variant={eventMeta.variant} size="xs">{eventMeta.label}</Badge>
         </div>
         <div class="inspect-box">
-          <small>QUALITY TIER</small>
+          <small>Quality tier</small>
           <b>{inspectedItem.quality ?? 'Auto-detected'}</b>
         </div>
       </div>
 
       {#if inspectedItem.downloaded}
         <div class="inspect-box">
-          <small>PLACED FILE / ACQUISITION</small>
+          <small>Placed file / acquisition</small>
           <code class="full-code">{inspectedItem.downloaded}</code>
         </div>
       {/if}
@@ -348,7 +398,7 @@
   {#snippet footer()}
     {#if inspectedItem}
       {@const current = inspectedItem}
-      <div class="modal-footer-bar">
+      <div class="ops-modal-footer">
         <div>
           <Button
             variant="danger"
@@ -363,7 +413,7 @@
             Block &amp; Search Again (Mark Failed)
           </Button>
         </div>
-        <div class="footer-right">
+        <div class="ops-footer-actions">
           <Button variant="primary" size="sm" onclick={() => (inspectedItem = null)}>Close</Button>
         </div>
       </div>
@@ -382,13 +432,6 @@
     border-color: color-mix(in srgb, var(--cui-danger) 45%, transparent);
   }
 
-  .skeleton-list {
-    display: flex;
-    flex-direction: column;
-    gap: var(--cui-space-xs);
-    padding: var(--cui-space-md);
-  }
-
   .skeleton-row {
     display: grid;
     grid-template-columns: 2fr 0.7fr 0.9fr 0.8fr 1.3fr 0.9fr;
@@ -397,126 +440,12 @@
     padding: 4px 0;
   }
 
-  .sk {
-    display: block;
-    height: 16px;
-    border-radius: var(--cui-radius-sm);
-    background: var(--cui-surface-2);
-  }
-
-  .sk-pill {
-    width: 5rem;
-  }
-
-  .sk-btn {
-    width: 6rem;
-    justify-self: end;
-  }
-
   /* ── Modal ── */
-  .modal-head-wrap {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: var(--cui-space-md);
-    width: 100%;
-  }
-
-  .modal-head-wrap h3 {
-    margin: 0;
-    font-family: var(--cui-font-heading);
-    font-size: var(--cui-text-lg);
-    color: var(--cui-text-primary);
-  }
-
-  .modal-sub {
-    margin: 4px 0 0;
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-secondary);
-  }
-
-  .inspect-stack {
-    display: flex;
-    flex-direction: column;
-    gap: var(--cui-space-sm);
-  }
-
-  .inspect-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--cui-space-xs);
-  }
-
-  .inspect-box {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    padding: 0.6rem 0.75rem;
-    border-radius: var(--cui-radius-control, 8px);
-    background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
-  }
-
-  .inspect-box small {
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    font-weight: 800;
-    color: var(--cui-text-tertiary);
-  }
-
-  .inspect-box b {
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-primary);
-  }
-
-  .full-code {
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-primary);
-    overflow-wrap: anywhere;
-  }
-
-  .traits-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-
-  .trait-pill {
-    padding: 1px 6px;
-    border-radius: var(--cui-radius-sm);
-    background: var(--cui-input-bg-heavy);
-    border: 1px solid var(--cui-glass-border);
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-secondary);
-  }
 
   .explain-copy {
     margin: 0;
     font-size: var(--cui-text-xs);
     line-height: 1.5;
     color: var(--cui-text-secondary);
-  }
-
-  .modal-footer-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--cui-space-xs);
-    width: 100%;
-  }
-
-  .footer-right {
-    display: flex;
-    align-items: center;
-    gap: var(--cui-space-xs);
-  }
-
-  @media (max-width: 768px) {
-    .inspect-grid {
-      grid-template-columns: 1fr;
-    }
   }
 </style>

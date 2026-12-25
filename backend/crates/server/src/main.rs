@@ -31,7 +31,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         data_dir = %config.data_dir.display(),
         static_dir = %config.static_dir.display(),
         version = build_info::VERSION,
-        commit = build_info::COMMIT,
+        commit = build_info::COMMIT.as_str(),
         "flasharr listening"
     );
 

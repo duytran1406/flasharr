@@ -244,7 +244,7 @@
         <CircleAlert size={16} aria-hidden="true" />
         <span>{storageError}</span>
         <Button variant="ghost" size="sm" onclick={() => void refreshAll()}
-          ><RefreshCw size={16} aria-hidden="true" /> RETRY</Button
+          ><RefreshCw size={16} aria-hidden="true" /> Retry</Button
         >
       </div>
     {:else}
@@ -263,18 +263,18 @@
             <div class="storage-tile-head">
               <div class="storage-title">
                 <ShellIcon name={rootIcon(item.key)} size={16} />
-                <h3>{item.label.toUpperCase()}</h3>
+                <h3>{item.label}</h3>
               </div>
               {#if !item.configured}
-                <Badge variant="grey" size="xs">UNCONFIGURED</Badge>
+                <Badge variant="grey" size="xs">Unconfigured</Badge>
               {:else if item.exists}
-                <Badge variant="success" size="xs" noDot={false}>MOUNTED</Badge>
+                <Badge variant="success" size="xs" noDot={false}>Mounted</Badge>
               {:else}
                 <Badge
                   variant="warning"
                   size="xs"
                   title={`Directory not created yet; probed via ${item.resolved_path}`}
-                  >ANCESTOR</Badge
+                  >Ancestor</Badge
                 >
               {/if}
             </div>
@@ -294,11 +294,11 @@
               {#if item.configured && item.total_bytes > 0}
                 <div class="u472-sw">
                   <p class="u472-us">
-                    <b>{pct}%</b> USED
+                    <b>{pct}%</b> Used
                   </p>
                   <p class="u472-si" aria-hidden="true">
                     <i class={hl === 'avail' ? 'dot-avail' : `dot-${tone}`}></i>
-                    <span>{hl === 'avail' ? 'AVAIL' : 'USED'}</span>
+                    <span>{hl === 'avail' ? 'Avail' : 'Used'}</span>
                     <b>
                       {hl === 'avail'
                         ? formatBytes(item.available_bytes, byteStyles.disk)
@@ -357,7 +357,7 @@
                       onclick={() => setSegmentFocus(item.key, hl === 'used' ? null : 'used')}
                     >
                       <i class={`dot-${tone}`}></i>
-                      <span>USED <b>{formatBytes(usedBytes(item), byteStyles.disk)}</b></span>
+                      <span>Used <b>{formatBytes(usedBytes(item), byteStyles.disk)}</b></span>
                     </button>
                   </li>
                   <li>
@@ -372,7 +372,7 @@
                       onclick={() => setSegmentFocus(item.key, hl === 'avail' ? null : 'avail')}
                     >
                       <i class="dot-avail"></i>
-                      <span><b>{formatBytes(item.available_bytes, byteStyles.disk)}</b> AVAIL</span>
+                      <span><b>{formatBytes(item.available_bytes, byteStyles.disk)}</b> Avail</span>
                     </button>
                   </li>
                 </ul>
@@ -395,7 +395,7 @@
       <div class="log-ops-cluster">
         <div class="log-heading">
           <Terminal size={16} aria-hidden="true" />
-          <h2 id="server-logs-heading">SERVER LOGS</h2>
+          <h2 id="server-logs-heading">Server logs</h2>
           <Badge variant="primary" size="xs">{visibleEntries.length}</Badge>
         </div>
 
@@ -407,7 +407,7 @@
             disabled={loading}
             onclick={() => void refreshAll()}
             ><RefreshCw size={16} aria-hidden="true" />
-            REFRESH
+            Refresh
           </Button>
           <button
             type="button"
@@ -525,12 +525,12 @@
       : lvl === 'warn'
         ? 'var(--cui-gold)'
         : 'var(--cui-primary)'}
-    ariaLabel="Log Entry Details"
+    ariaLabel="Log entry details"
   >
     {#snippet header()}
       <div class="log-modal-head">
         <span class={`log-badge badge-${lvl}`}>{entry.level}</span>
-        <h3>Log Entry Details</h3>
+        <h3>Log entry details</h3>
       </div>
       <button
         type="button"
@@ -547,7 +547,7 @@
     <div class="log-modal-body">
       <div class="log-meta-pills">
         <span class="log-meta-pill">
-          <span>UTC</span>
+          <span>Utc</span>
           <strong>
             {Number.isFinite(entry.timestamp_ms) && entry.timestamp_ms > 0
               ? new Date(entry.timestamp_ms).toISOString()
@@ -632,8 +632,7 @@
   .storage-title h3 {
     margin: 0;
     color: var(--cui-text-primary);
-    font: 800 0.72rem/1 var(--cui-font-heading);
-    letter-spacing: 0.1em;
+    font: 800 var(--cui-text-xs)/1 var(--cui-font-heading);
   }
 
   .storage-meta-row {
@@ -650,7 +649,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font: 0.72rem/1.3 var(--cui-font-mono);
+    font: var(--cui-text-xs)/1.3 var(--cui-font-mono);
   }
 
   .storage-path {
@@ -660,7 +659,7 @@
   }
 
   .storage-unconfigured-link {
-    font: 700 0.7rem/1.3 var(--cui-font-mono);
+    font: 700 var(--cui-text-xs)/1.3 var(--cui-font-mono);
     color: var(--cui-primary);
     text-decoration: none;
   }
@@ -669,9 +668,17 @@
     text-decoration: underline;
   }
 
+  .storage-unconfigured-link:focus-visible,
+  .level-pill:focus-visible,
+  .clear-btn:focus-visible,
+  .log-row:focus-visible {
+    outline: var(--cui-focus-ring);
+    outline-offset: -2px;
+  }
+
   .storage-ancestor {
     color: var(--cui-gold);
-    font-size: 0.66rem;
+    font-size: var(--cui-text-xs);
   }
 
   .u472-sw {
@@ -689,7 +696,7 @@
     align-items: center;
     gap: 4px;
     margin: 0;
-    font: 700 0.68rem/1 var(--cui-font-mono);
+    font: 700 var(--cui-text-xs)/1 var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
     color: var(--cui-text-secondary);
     white-space: nowrap;
@@ -831,7 +838,7 @@
     justify-content: space-between;
     gap: var(--cui-space-xs);
     color: var(--cui-text-tertiary);
-    font: 600 0.68rem/1 var(--cui-font-mono);
+    font: 600 var(--cui-text-xs)/1 var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
   }
 
@@ -859,7 +866,7 @@
     border-radius: var(--cui-radius-control, 6px);
     background: transparent;
     color: var(--cui-text-secondary);
-    font: 600 0.66rem/1 var(--cui-font-mono);
+    font: 600 var(--cui-text-xs)/1 var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
     cursor: pointer;
     transition:
@@ -871,7 +878,7 @@
   .u472-lg button:hover,
   .u472-lg button.is-on {
     background: var(--cui-surface-hover);
-    border-color: var(--cui-glass-border);
+    border-color: var(--cui-line);
     color: var(--cui-text-primary);
   }
 
@@ -898,7 +905,7 @@
     align-items: center;
     gap: var(--cui-space-sm);
     padding: var(--cui-space-sm) var(--cui-space-md);
-    border: 1px solid color-mix(in srgb, var(--cui-danger) 40%, var(--cui-glass-border));
+    border: 1px solid color-mix(in srgb, var(--cui-danger) 40%, var(--cui-line));
     background: color-mix(in srgb, var(--cui-danger) 8%, var(--cui-surface-1));
     color: var(--cui-danger);
     font-size: var(--cui-text-xs);
@@ -922,11 +929,7 @@
     justify-content: space-between;
     gap: var(--cui-space-sm);
     border-left: none;
-    background: linear-gradient(
-      90deg,
-      color-mix(in srgb, var(--cui-primary) 10%, transparent),
-      transparent 75%
-    );
+    background: var(--cui-surface-1);
   }
 
   .log-ops-cluster {
@@ -945,8 +948,7 @@
   .log-heading h2 {
     margin: 0;
     color: var(--cui-text-primary);
-    font: 800 0.75rem/1 var(--cui-font-heading);
-    letter-spacing: 0.12em;
+    font: 800 var(--cui-text-xs)/1 var(--cui-font-heading);
   }
 
   .log-controls {
@@ -960,15 +962,13 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    min-height: 38px;
+    height: 38px;
     padding: 0 0.65rem;
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
     border-radius: var(--cui-radius-control, 6px);
     background: var(--cui-surface-0);
     color: var(--cui-text-secondary);
-    font: 700 0.68rem/1 var(--cui-font-mono);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    font: 700 var(--cui-text-xs)/1 var(--cui-font-mono);
     cursor: pointer;
     transition:
       background 0.2s var(--cui-ease-standard),
@@ -982,7 +982,7 @@
   }
 
   .u166-filter:hover {
-    border-color: color-mix(in srgb, var(--cui-danger) 45%, var(--cui-glass-border));
+    border-color: color-mix(in srgb, var(--cui-danger) 45%, var(--cui-line));
     color: var(--cui-text-primary);
   }
 
@@ -1003,21 +1003,22 @@
 
   .level-group {
     display: flex;
-    align-items: center;
+    align-items: stretch;
+    height: 38px;
     gap: 2px;
     padding: 2px;
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
     background: var(--cui-surface-0);
   }
 
   .level-pill {
-    min-height: 36px;
+    display: inline-flex;
+    align-items: center;
     padding: 0 var(--cui-space-xs);
     border: none;
     background: transparent;
     color: var(--cui-text-secondary);
-    font: 700 0.68rem/1 var(--cui-font-mono);
-    letter-spacing: 0.06em;
+    font: 700 var(--cui-text-xs)/1 var(--cui-font-mono);
     cursor: pointer;
     transition:
       color var(--cui-duration-fast),
@@ -1038,9 +1039,9 @@
     display: flex;
     align-items: center;
     gap: var(--cui-space-xxs);
-    min-height: 38px;
+    height: 38px;
     padding: 0 var(--cui-space-xs);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 22%, var(--cui-glass-border));
+    border: 1px solid var(--cui-input-border);
     background: var(--cui-surface-0);
   }
 
@@ -1057,10 +1058,9 @@
     width: 190px;
     min-height: 32px;
     border: none;
-    outline: none;
     background: transparent;
     color: var(--cui-text-primary);
-    font: 0.75rem var(--cui-font-mono);
+    font: var(--cui-text-xs) var(--cui-font-mono);
   }
 
   .search-input::placeholder {
@@ -1075,10 +1075,10 @@
 
   .clear-btn {
     display: grid;
-    width: var(--cui-touch-min);
-    height: var(--cui-touch-min);
+    width: 38px;
+    height: 38px;
     place-items: center;
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
     background: var(--cui-surface-0);
     color: var(--cui-text-secondary);
     cursor: pointer;
@@ -1097,9 +1097,11 @@
     min-width: 0;
     min-height: 0;
     overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
     padding: var(--cui-space-xs) var(--cui-space-sm);
     background: var(--cui-surface-0);
-    font: 0.73rem/1.55 var(--cui-font-mono);
+    font: var(--cui-text-xs)/1.55 var(--cui-font-mono);
   }
 
   .log-empty {
@@ -1154,6 +1156,7 @@
 
   .log-ts {
     color: var(--cui-text-tertiary);
+    font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
 
@@ -1161,9 +1164,8 @@
     display: inline-block;
     padding: 1px 4px;
     text-align: center;
-    font-size: 0.65rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
-    letter-spacing: 0.06em;
   }
 
   .badge-error {
@@ -1232,15 +1234,15 @@
     gap: 0.35rem;
     padding: 3px 9px;
     border-radius: var(--cui-radius-full);
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
     background: var(--cui-surface-1);
-    font: 600 0.68rem/1.3 var(--cui-font-mono);
+    font: 600 var(--cui-text-xs)/1.3 var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
     color: var(--cui-text-primary);
   }
 
   .log-meta-pill span {
     color: var(--cui-text-tertiary);
-    text-transform: uppercase;
   }
 
   .log-detail-pre {
@@ -1248,11 +1250,13 @@
     padding: 0.85rem;
     max-height: 320px;
     overflow: auto;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    border-radius: var(--cui-radius-control);
+    border: 1px solid var(--cui-line);
     background: var(--cui-surface-0);
     color: var(--cui-text-primary);
-    font: 400 0.76rem/1.55 var(--cui-font-mono);
+    font: 400 var(--cui-text-xs)/1.55 var(--cui-font-mono);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
@@ -1270,11 +1274,10 @@
     align-items: center;
     gap: var(--cui-space-xs);
     padding: var(--cui-space-xs) var(--cui-space-md);
-    border-top: 1px solid var(--cui-glass-border);
+    border-top: 1px solid var(--cui-line);
     background: var(--cui-surface-1);
     color: var(--cui-text-tertiary);
-    font: 600 0.66rem/1.3 var(--cui-font-mono);
-    letter-spacing: 0.04em;
+    font: 600 var(--cui-text-xs)/1.3 var(--cui-font-mono);
   }
 
   .status-indicator {
@@ -1282,7 +1285,6 @@
     height: 6px;
     border-radius: var(--cui-radius-full);
     background: var(--cui-primary);
-    box-shadow: var(--cui-glow-primary);
   }
 
   .u166-status {

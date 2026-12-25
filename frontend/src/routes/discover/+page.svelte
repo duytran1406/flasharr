@@ -7,22 +7,26 @@
     STREAMING_PROVIDERS,
     type DiscoverMediaType,
     type UnifiedGenre,
-  } from '$lib/components/DiscoverFilterBar.svelte';
+  } from '$lib/components/discover/DiscoverFilterBar.svelte';
   import FinishCollectionShelf from '$lib/components/discover/FinishCollectionShelf.svelte';
   import DiscoverResultsGrid, {
     type DiscoverBadge,
     type DiscoverFilterSuggestion,
     type DiscoverItem,
-    type DiscoverStatusType,
     type PoolSlot,
   } from '$lib/components/discover/DiscoverResultsGrid.svelte';
-  import AddDialog from '$lib/components/library/AddDialog.svelte';
-  import { fetchLibraryItems, type LibraryKind } from '$lib/components/library/libraryCrud';
+  import LibraryAddModal from '$lib/components/library/LibraryAddModal.svelte';
+  import {
+    fetchLibraryItems,
+    toCardMovie,
+    toCardSeries,
+    type LibraryKind,
+  } from '$lib/services/libraryCrud';
   import type { TMDBMovie, TMDBTVShow } from '$lib/types/tmdb';
   import type { DiscoveryItemDto } from '$lib/api/generated/DiscoveryItemDto';
   import type { LibraryItemDto } from '$lib/api/generated/LibraryItemDto';
-  import { onDownloadEvent } from '$lib/stores/downloads.svelte';
-  import { radarrConfigured, sonarrConfigured } from '$lib/stores/system';
+  import { onLibraryRefresh } from '$lib/stores/arr';
+  import type { CardLibraryState } from '$lib/utils/mediaCardStatus';
   import { get } from '$lib/api/client';
   import { ApiError } from '$lib/api/errors';
   import { fetchIncompleteCollections } from '$lib/api/p0';
@@ -34,16 +38,10 @@
   const POOL_SIZE = 1000; // Pre-create 1000 slots for extensive scrolling
 
   // ============= LIBRARY STATE (status badges & quick-add on cards) =============
-  interface CardLibrarySnap {
-    monitored: boolean;
-    hasFile: boolean;
-  }
-
-  let libraryMovies = $state<LibraryItemDto[]>([]);
-  let librarySeries = $state<LibraryItemDto[]>([]);
-  let discoveredLibrary = $state<Record<string, CardLibrarySnap>>({});
-  let optimisticAdded = $state<Record<string, CardLibrarySnap>>({});
-  let downloadingTmdbIds = $state(new Set<number>());
+  let libraryMovies = $state<LibraryItemDto[] | null>(null);
+  let librarySeries = $state<LibraryItemDto[] | null>(null);
+  let discoveredLibrary = $state<Record<string, CardLibraryState>>({});
+  let optimisticAdded = $state<Record<string, CardLibraryState>>({});
   let incompleteCollections = $state<IncompleteCollectionDto[]>([]);
 
   let addDialogTarget = $state<{
@@ -56,60 +54,41 @@
   } | null>(null);
 
   const movieSnapByTmdb = $derived(
-    new Map<number, CardLibrarySnap>(
-      libraryMovies
-        .filter((m): m is LibraryItemDto & { tmdb_id: number } =>
-          Boolean(m.tmdb_id && m.tmdb_id > 0),
-        )
-        .map((m) => [m.tmdb_id, { monitored: m.monitored, hasFile: m.has_file }]),
-    ),
+    new Map((libraryMovies ?? []).map((m) => [m.tmdb_id, toCardMovie(m).cardState])),
   );
-
   const seriesSnapByTmdb = $derived(
-    new Map<number, CardLibrarySnap>(
-      librarySeries
-        .filter((s): s is LibraryItemDto & { tmdb_id: number } =>
-          Boolean(s.tmdb_id && s.tmdb_id > 0),
-        )
-        .map((s) => [
-          s.tmdb_id,
-          {
-            monitored: s.monitored,
-            hasFile: s.has_file || (s.episode_file_count ?? 0) > 0,
-          },
-        ]),
-    ),
+    new Map((librarySeries ?? []).map((s) => [s.tmdb_id, toCardSeries(s).cardState])),
   );
 
   function cardKey(item: DiscoverItem): string {
-    const kind = 'title' in item ? 'movie' : 'tv';
-    return `${kind}:${Number(item.id)}`;
+    return `${'title' in item ? 'movie' : 'tv'}:${Number(item.id)}`;
   }
 
-  function lookupCardLibrary(item: DiscoverItem): CardLibrarySnap | null {
-    const tmdbId = Number(item.id);
-    if (!tmdbId) return null;
+  function getLibraryState(item: DiscoverItem): CardLibraryState | null | undefined {
+    const isMovie = 'title' in item;
+    const entries = isMovie ? movieSnapByTmdb : seriesSnapByTmdb;
+    const loaded = (isMovie ? libraryMovies : librarySeries) !== null;
     const key = cardKey(item);
-    if (key in optimisticAdded) return optimisticAdded[key];
-    const fromCatalog =
-      'title' in item ? movieSnapByTmdb.get(tmdbId) : seriesSnapByTmdb.get(tmdbId);
-    if (fromCatalog) return fromCatalog;
-    return discoveredLibrary[key] ?? null;
+    if (entries.has(Number(item.id))) return entries.get(Number(item.id));
+    if (optimisticAdded[key]) return optimisticAdded[key];
+    if (loaded) return null;
+    return discoveredLibrary[key];
   }
 
   async function loadLibrary() {
     const [moviesRes, seriesRes] = await Promise.allSettled([
-      $radarrConfigured ? fetchLibraryItems('movies') : Promise.resolve(libraryMovies),
-      $sonarrConfigured ? fetchLibraryItems('series') : Promise.resolve(librarySeries),
+      fetchLibraryItems('movies'),
+      fetchLibraryItems('series'),
     ]);
     if (moviesRes.status === 'fulfilled') libraryMovies = moviesRes.value;
     if (seriesRes.status === 'fulfilled') librarySeries = seriesRes.value;
-
-    fetchIncompleteCollections()
-      .then((cols) => {
-        incompleteCollections = cols;
-      })
-      .catch(() => {});
+    optimisticAdded = Object.fromEntries(
+      Object.entries(optimisticAdded).filter(([key]) =>
+        key.startsWith('movie:')
+          ? moviesRes.status !== 'fulfilled'
+          : seriesRes.status !== 'fulfilled',
+      ),
+    );
   }
 
   // ============= FILTER STATE =============
@@ -220,9 +199,10 @@
     if (!reset && (loading || !hasMore)) return;
 
     if (activeAbortController) activeAbortController.abort();
-    activeAbortController = new AbortController();
+    const controller = new AbortController();
+    activeAbortController = controller;
     const requestId = ++lastRequestId;
-    const timeoutId = setTimeout(() => activeAbortController?.abort(), 10000);
+    const timeoutId = setTimeout(() => controller.abort(), 10000);
 
     const requestType = mediaType;
     const requestQuery = searchQuery;
@@ -247,11 +227,11 @@
     try {
       let url = '';
 
-      if (requestSort === 'popular_today' && !hasActiveFilters()) {
-        url = `/api/discovery/popular?kind=${requestType}&page=${requestPage}`;
-      } else if (requestQuery.trim()) {
-        const q = encodeURIComponent(requestQuery);
+      if (requestQuery.trim()) {
+        const q = encodeURIComponent(requestQuery.trim());
         url = `/api/discovery/search?kind=${requestType}&q=${q}&page=${requestPage}`;
+      } else if (requestSort === 'popular_today' && !hasActiveFilters()) {
+        url = `/api/discovery/popular?kind=${requestType}&page=${requestPage}`;
       } else {
         // v2 discover takes a named list, not sort_by
         const list =
@@ -278,7 +258,7 @@
       }
 
       const data = await get<DiscoveryPageDto>(url, {
-        signal: activeAbortController.signal,
+        signal: controller.signal,
       });
       clearTimeout(timeoutId);
 
@@ -293,7 +273,7 @@
       }
 
       if (Array.isArray(data.items)) {
-        const nextDiscovered: Record<string, CardLibrarySnap> = { ...discoveredLibrary };
+        const nextDiscovered: Record<string, CardLibraryState> = { ...discoveredLibrary };
         let changed = false;
         for (const dto of data.items) {
           if (dto.tmdb_id && dto.library) {
@@ -345,7 +325,7 @@
       error = null;
       discoveryUnavailable = false;
     } catch (err) {
-      if (!(err instanceof Error && err.name === 'AbortError')) {
+      if (requestId === lastRequestId && !(err instanceof Error && err.name === 'AbortError')) {
         discoveryUnavailable = err instanceof ApiError && err.code === 'unavailable';
         error = discoveryUnavailable
           ? null
@@ -356,8 +336,10 @@
       }
     } finally {
       clearTimeout(timeoutId);
-      loading = false;
-      activeAbortController = null;
+      if (requestId === lastRequestId) {
+        loading = false;
+        activeAbortController = null;
+      }
     }
   }
 
@@ -469,6 +451,7 @@
         actionLabel: 'Clear title search',
         onApply: () => {
           searchQuery = '';
+          document.getElementById('filter-search')?.focus();
           fetchDiscoverData(true);
         },
       });
@@ -507,9 +490,9 @@
         ? parseInt(item.release_date?.substring(0, 4) || '0')
         : parseInt(item.first_air_date?.substring(0, 4) || '0');
 
-    if (rating >= 8.5) return { text: 'TOP RATED', variant: 'warning' };
+    if (rating >= 8.5) return { text: 'Top rated', variant: 'warning' };
     const now = new Date().getFullYear();
-    if (year && year <= now - 30) return { text: 'CLASSIC', variant: 'primary' };
+    if (year && year <= now - 30) return { text: 'Classic', variant: 'primary' };
     return null;
   }
 
@@ -518,36 +501,7 @@
   }
 
   function isInLibrary(item: DiscoverItem): boolean {
-    return lookupCardLibrary(item) !== null || downloadingTmdbIds.has(Number(item.id));
-  }
-
-  function getStatusType(item: DiscoverItem): DiscoverStatusType {
-    const tmdbId = Number(item.id);
-    if (downloadingTmdbIds.has(tmdbId)) return 'purple';
-
-    const libraryItem = lookupCardLibrary(item);
-    if (!libraryItem) return 'gray';
-
-    const releaseDate = 'release_date' in item ? item.release_date : item.first_air_date;
-    const unreleased = releaseDate ? new Date(releaseDate).getTime() > Date.now() : false;
-    const monitored = libraryItem.monitored === true;
-    const hasFile = libraryItem.hasFile === true;
-
-    if (monitored && unreleased) return 'blue';
-    if (!hasFile && !monitored) return 'yellow';
-    if (!hasFile && monitored) return 'red';
-    if (hasFile && monitored) return 'green';
-    return 'yellow';
-  }
-
-  function getStatusLabel(item: DiscoverItem): string {
-    const status = getStatusType(item);
-    if (status === 'blue') return 'IN LIBRARY · UNRELEASED';
-    if (status === 'yellow') return 'IN LIBRARY · PAUSED';
-    if (status === 'red') return 'IN LIBRARY · MONITORED';
-    if (status === 'green') return 'DOWNLOADED · MONITORED';
-    if (status === 'purple') return 'DOWNLOADING';
-    return 'NOT IN LIBRARY';
+    return Boolean(getLibraryState(item));
   }
 
   function handleQuickAdd(item: DiscoverItem) {
@@ -563,7 +517,7 @@
     };
   }
 
-  function handleAddedFromDiscover(_libraryId: number, monitored: boolean) {
+  function handleAddedFromDiscover(_libraryId: number | null, monitored: boolean) {
     if (addDialogTarget) {
       optimisticAdded = {
         ...optimisticAdded,
@@ -585,33 +539,19 @@
     pageHeader.set({ kind: 'title', icon: 'explore', title: 'Discover' });
     loadLibrary();
 
-    const stopTaskUpdated = onDownloadEvent('TASK_UPDATED', (event) => {
-      const task = (event.detail ?? {}) as unknown as Record<string, unknown>;
-      const tmdbId = Number(task.tmdb_id ?? task.tmdbId);
-      if (!tmdbId) return;
-      if (String(task.state || '').toUpperCase() === 'COMPLETED') {
-        downloadingTmdbIds = new Set([...downloadingTmdbIds].filter((id) => id !== tmdbId));
-        loadLibrary();
-      } else {
-        downloadingTmdbIds = new Set([...downloadingTmdbIds, tmdbId]);
-      }
-    });
-
-    const stopTaskCompleted = onDownloadEvent('TASK_COMPLETED', (event) => {
-      const task = (event.detail ?? {}) as unknown as Record<string, unknown>;
-      const tmdbId = Number(task.tmdb_id ?? task.tmdbId);
-      if (!tmdbId) return;
-      downloadingTmdbIds = new Set([...downloadingTmdbIds].filter((id) => id !== tmdbId));
-      loadLibrary();
-    });
+    const stopLibraryRefresh = onLibraryRefresh(loadLibrary);
+    void fetchIncompleteCollections()
+      .then((cols) => {
+        incompleteCollections = cols;
+      })
+      .catch(() => {});
 
     fetchDiscoverData(true);
 
     return () => {
       if (scrollTimeout) clearTimeout(scrollTimeout);
       if (activeAbortController) activeAbortController.abort();
-      stopTaskUpdated();
-      stopTaskCompleted();
+      stopLibraryRefresh();
     };
   });
 </script>
@@ -661,8 +601,7 @@
       {filterSuggestions}
       {getTitle}
       {getBadge}
-      {getStatusType}
-      {getStatusLabel}
+      {getLibraryState}
       {isInLibrary}
       onQuickAdd={handleQuickAdd}
       onRetry={() => fetchDiscoverData(true)}
@@ -671,7 +610,7 @@
   </div>
 </div>
 
-<AddDialog
+<LibraryAddModal
   open={addDialogTarget !== null}
   kind={addDialogTarget?.kind ?? 'movies'}
   tmdbId={addDialogTarget?.tmdbId ?? null}
@@ -701,13 +640,12 @@
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: var(--cui-space-xl) calc(var(--cui-space-xl) + var(--cui-space-xs))
-      var(--cui-space-xxl);
+    scrollbar-gutter: stable;
+    padding: var(--cui-space-lg) var(--cui-screen-margin) var(--cui-space-xl);
   }
-
-  @media (max-width: 768px) {
+  @media (max-width: 767px) {
     .discover-scroll-container {
-      padding: var(--cui-space-md) var(--cui-space-xs) var(--cui-space-xl);
+      padding-block-start: var(--cui-space-md);
     }
   }
 </style>

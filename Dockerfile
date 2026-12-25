@@ -1,11 +1,6 @@
 # syntax=docker/dockerfile:1.5
 # Multi-stage build for Flasharr
 
-# Build arguments for versioning
-ARG VERSION=3.0.0
-ARG BUILD_DATE
-ARG VCS_REF
-
 # ── Chef stage: install cargo-chef once (cached layer) ──────────────────────
 # Pin the builder to bookworm: the runtime stage is debian:12-slim (glibc 2.36).
 # A floating rust:slim can move to trixie/glibc 2.38+, producing a binary the
@@ -31,17 +26,9 @@ COPY --from=planner /build/recipe.json recipe.json
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo chef cook --release --recipe-path recipe.json
 
-# Now copy the real workspace and compile the server binary.
-# The build stamp is declared here, after the dependency layer, so a new commit
-# does not invalidate the cached dependencies. The server's build.rs reads
-# VCS_REF and BUILD_DATE and /api/health reports them.
+# Keep the cooked target visible. Only backend inputs should invalidate Rust.
 COPY backend/ ./
-ARG VERSION
-ARG BUILD_DATE
-ARG VCS_REF
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,id=flasharr-target-bookworm,target=/build/target \
-    VCS_REF="${VCS_REF:-unknown}" BUILD_DATE="${BUILD_DATE:-unknown}" \
     cargo build --release --locked --bin flasharr && \
     cp /build/target/release/flasharr /build/flasharr-binary
 
@@ -63,14 +50,14 @@ WORKDIR /build/frontend
 COPY core-ui/package.json core-ui/package-lock.json core-ui/.npmrc /build/core-ui/
 RUN --mount=type=cache,target=/root/.npm \
     cd /build/core-ui && npm ci --prefer-offline
-COPY core-ui/ /build/core-ui/
 
 # Cache dependencies (lockfile resolves native modules for the build platform)
 COPY frontend/package.json frontend/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm \
     npm ci --prefer-offline
 
-# Build frontend
+# UI source changes must not invalidate either npm install.
+COPY core-ui/ /build/core-ui/
 COPY frontend/ ./
 RUN npm run build
 
@@ -93,9 +80,6 @@ WORKDIR /app
 # Copy backend binary from build stage
 COPY --from=backend-builder /build/flasharr-binary /app/flasharr
 
-# Copy frontend static files
-COPY --from=frontend-builder /build/frontend/build /app/static
-
 # Copy bundled Fshare 6,178-folder catalog list for 1-click import inside Docker
 COPY fshare_folder_list.txt /app/fshare_folder_list.txt
 
@@ -103,10 +87,24 @@ COPY fshare_folder_list.txt /app/fshare_folder_list.txt
 COPY docker-entrypoint.sh /app/docker-entrypoint.sh
 RUN chmod +x /app/docker-entrypoint.sh
 
-# Add version metadata (must be before LABEL)
-ARG VERSION
+# Pre-create persistent /appData and unified TRaSH /data media hierarchy owned by flasharr (911:911)
+RUN mkdir -p \
+    /appData/config \
+    /appData/data \
+    /appData/downloads \
+    /appData/logs \
+    /data/downloads \
+    /data/movies \
+    /data/tv && \
+    chown -R flasharr:flasharr /appData /data /app
+
+COPY --from=frontend-builder --chown=911:911 /build/frontend/build /app/static
+
+# Stamp the assembled image, not the binary: a UI release reuses the Rust layer.
+ARG VERSION=3.0.0
 ARG BUILD_DATE
 ARG VCS_REF
+ENV FLASHARR_VCS_REF="${VCS_REF}" FLASHARR_BUILD_DATE="${BUILD_DATE}"
 
 LABEL org.opencontainers.image.title="Flasharr" \
     org.opencontainers.image.description="Self-contained media acquisition, segmented HTTP/BitTorrent downloader, and embedded *arr library suite" \
@@ -123,17 +121,6 @@ LABEL org.opencontainers.image.title="Flasharr" \
 RUN echo "${VERSION}" > /app/VERSION && \
     echo "Build Date: ${BUILD_DATE}" >> /app/BUILD_INFO && \
     echo "Git Commit: ${VCS_REF}" >> /app/BUILD_INFO
-
-# Pre-create persistent /appData and unified TRaSH /data media hierarchy owned by flasharr (911:911)
-RUN mkdir -p \
-    /appData/config \
-    /appData/data \
-    /appData/downloads \
-    /appData/logs \
-    /data/downloads \
-    /data/movies \
-    /data/tv && \
-    chown -R flasharr:flasharr /appData /data /app
 
 # Note: Container starts as root, entrypoint fixes volume permissions
 # then drops to flasharr user via gosu

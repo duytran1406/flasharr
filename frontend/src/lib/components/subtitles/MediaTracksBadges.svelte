@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Captions } from 'lucide-svelte';
   import { untrack } from 'svelte';
+  import DubbingStatusBadge from '$lib/components/dubbing/DubbingStatusBadge.svelte';
   import {
     formatProviderName,
     subtitlesStore,
@@ -14,6 +15,7 @@
     hasFile?: boolean;
     compact?: boolean;
     buttonLabel?: string;
+    dubbingPath?: string | null;
     onOpenModal?: () => void;
   }
 
@@ -23,6 +25,7 @@
     hasFile = false,
     compact = false,
     buttonLabel = 'Subtitles (VI/EN)',
+    dubbingPath = null,
     onOpenModal,
   }: Props = $props();
 
@@ -167,6 +170,10 @@
     <div class="stream-pills">
       <span class="pill pill-embedded-hint">FILE ACQUIRED</span>
     </div>
+  {/if}
+
+  {#if dubbingPath}
+    <DubbingStatusBadge path={dubbingPath} {compact} />
   {/if}
 
   {#if onOpenModal}

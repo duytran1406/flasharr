@@ -6,7 +6,7 @@ use tokio::sync::OnceCell;
 
 use crate::{
     domain::{CoreError, ErrorClass, FieldError},
-    ports::{Clock, NewUser, Secret, SecretStore, SessionRecord, SessionRepo, UserRepo},
+    ports::{Clock, NewUser, Secret, SecretStore, SessionRecord, SessionRepo, UserRepo, UserRole},
 };
 
 use super::{
@@ -32,6 +32,7 @@ pub struct AuthPorts {
 pub struct UserInfo {
     pub id: i64,
     pub username: String,
+    pub role: UserRole,
 }
 
 /// What setup produces. The API key is shown to the user this once.
@@ -105,6 +106,7 @@ impl AuthService {
         let new_user = NewUser {
             username,
             password_hash,
+            role: UserRole::Admin,
         };
         let record = match self
             .ports
@@ -127,6 +129,7 @@ impl AuthService {
         let user = UserInfo {
             id: record.id,
             username: record.username,
+            role: record.role,
         };
         Ok(SetupOutcome {
             user,
@@ -173,14 +176,15 @@ impl AuthService {
             user: UserInfo {
                 id: user.id,
                 username: user.username,
+                role: user.role,
             },
             session,
         })
     }
 
-    /// The user a session token belongs to, if the session is live. A dead
-    /// session is removed.
-    pub async fn validate(&self, token: &str) -> Result<Option<i64>, CoreError> {
+    /// The user and role a session token belongs to, if the session and user are live.
+    /// A dead or orphaned session is removed.
+    pub async fn validate(&self, token: &str) -> Result<Option<(i64, UserRole)>, CoreError> {
         let token_hash = session::hash_token(token);
         let Some(record) = self.ports.sessions.find(&token_hash).await? else {
             return Ok(None);
@@ -190,10 +194,14 @@ impl AuthService {
             self.ports.sessions.delete(&token_hash).await?;
             return Ok(None);
         }
+        let Some(user) = self.ports.users.get(record.user_id).await? else {
+            self.ports.sessions.delete(&token_hash).await?;
+            return Ok(None);
+        };
         if now.millis() - record.last_seen_at.millis() >= TOUCH_EVERY_MS {
             self.ports.sessions.touch(&token_hash, now).await?;
         }
-        Ok(Some(record.user_id))
+        Ok(Some((user.id, user.role)))
     }
 
     /// Ends the session of this token. Ending an unknown session is `Ok`.
@@ -211,7 +219,109 @@ impl AuthService {
         Ok(UserInfo {
             id: record.id,
             username: record.username,
+            role: record.role,
         })
+    }
+
+    /// Lists all accounts ordered by id ascending.
+    pub async fn list_users(&self) -> Result<Vec<UserInfo>, CoreError> {
+        let records = self.ports.users.list().await?;
+        Ok(records
+            .into_iter()
+            .map(|r| UserInfo {
+                id: r.id,
+                username: r.username,
+                role: r.role,
+            })
+            .collect())
+    }
+
+    /// Creates a new read-only viewer account.
+    pub async fn create_viewer(&self, username: &str, password: &str) -> Result<UserInfo, CoreError> {
+        let mut problems = Vec::new();
+        let username = password::check_username(username)
+            .map_err(|e| problems.push(e))
+            .ok();
+        if let Err(problem) = password::check_password("password", password) {
+            problems.push(problem);
+        }
+        let Some(username) = username.filter(|_| problems.is_empty()) else {
+            return Err(CoreError::invalid_fields(
+                "Check the highlighted fields.",
+                problems,
+            ));
+        };
+        let password_hash = password::hash(password).await?;
+        let record = self
+            .ports
+            .users
+            .create(
+                &NewUser {
+                    username,
+                    password_hash,
+                    role: UserRole::Viewer,
+                },
+                self.ports.clock.now(),
+            )
+            .await?;
+        tracing::info!(user_id = record.id, username = %record.username, "viewer account created");
+        Ok(UserInfo {
+            id: record.id,
+            username: record.username,
+            role: record.role,
+        })
+    }
+
+    /// Resets a viewer account's password and revokes all of its active sessions.
+    pub async fn reset_viewer_password(
+        &self,
+        target_user_id: i64,
+        new_password: &str,
+    ) -> Result<(), CoreError> {
+        if let Err(problem) = password::check_password("new_password", new_password) {
+            return Err(CoreError::invalid_fields(
+                "Check the new password.",
+                vec![problem],
+            ));
+        }
+        let record = self
+            .ports
+            .users
+            .get(target_user_id)
+            .await?
+            .ok_or_else(|| CoreError::not_found("No such user."))?;
+        if record.role != UserRole::Viewer {
+            return Err(CoreError::invalid(
+                "Only read-only viewer accounts can be reset here.",
+            ));
+        }
+        let password_hash = password::hash(new_password).await?;
+        self.ports
+            .users
+            .set_password_hash(target_user_id, &password_hash)
+            .await?;
+        self.ports.sessions.delete_for_user(target_user_id).await?;
+        tracing::info!(user_id = target_user_id, "viewer password reset; sessions revoked");
+        Ok(())
+    }
+
+    /// Deletes a viewer account and revokes all of its active sessions.
+    pub async fn delete_viewer(&self, target_user_id: i64) -> Result<(), CoreError> {
+        let record = self
+            .ports
+            .users
+            .get(target_user_id)
+            .await?
+            .ok_or_else(|| CoreError::not_found("No such user."))?;
+        if record.role != UserRole::Viewer {
+            return Err(CoreError::invalid(
+                "Administrator accounts cannot be deleted here.",
+            ));
+        }
+        self.ports.sessions.delete_for_user(target_user_id).await?;
+        self.ports.users.delete(target_user_id).await?;
+        tracing::info!(user_id = target_user_id, "viewer account deleted");
+        Ok(())
     }
 
     /// Changes the password, ends every session of the user and returns a new

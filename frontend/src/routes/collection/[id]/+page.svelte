@@ -1,9 +1,10 @@
 <script lang="ts">
+  import '$lib/components/media/title-stage.css';
+  import { getBackHandler } from '$lib/components/layout/navigation';
   import { page } from '$app/state';
   import { resolve } from '$app/paths';
   import {
     getCollectionDetails,
-    getPosterUrl,
     getBackdropUrl,
     getYear,
     type TMDBCollection,
@@ -12,19 +13,24 @@
   import { toasts } from '$lib/stores/toasts';
   import { pageHeader } from '$lib/stores/pageHeader.svelte';
   import { ui, type SmartSearchDownloadResult } from '$lib/stores/ui.svelte';
-  import { Check, HardDrive, Library, ListPlus, RefreshCw, Search, Star } from 'lucide-svelte';
-  import { SvelteSet } from 'svelte/reactivity';
-  import { ErrorState } from '@media-set/core-ui';
-  import { fetchAllMovies, type RadarrMovie } from '$lib/stores/arr';
-  import { onDownloadEvent } from '$lib/stores/downloads.svelte';
-  import { get, post } from '$lib/api/client';
+  import { ArrowLeft, AudioLines, ListPlus, RefreshCw, Search } from 'lucide-svelte';
+  import { Button, ErrorState } from '@media-set/core-ui';
+  import { capabilities } from '$lib/stores/capabilities.svelte';
+  import { dubbingStore } from '$lib/stores/dubbing.svelte';
+  import {
+    fetchCardLibraryItems,
+    mapToMovie,
+    onLibraryRefresh,
+    type RadarrMovie,
+  } from '$lib/stores/arr';
+  import { downloadStore } from '$lib/stores/downloads.svelte';
+  import MediaCard from '$lib/components/media/TmdbMediaCard.svelte';
+  import { post } from '$lib/api/client';
   import { ApiError } from '$lib/api/errors';
-  import type { AcquisitionPage } from '$lib/api/generated/AcquisitionPage';
   import type { CommandTicketDto } from '$lib/api/generated/CommandTicketDto';
 
-  type PartStatusKind = 'owned' | 'downloading' | 'failed' | 'unreleased' | 'missing' | 'untracked';
-
   const collectionId = $derived(page.params.id as string);
+  const goBack = getBackHandler();
 
   let collection = $state<TMDBCollection | null>(null);
   let loading = $state(true);
@@ -32,53 +38,20 @@
   let backdropLoaded = $state(false);
 
   // Library data
-  let allMovies = $state<RadarrMovie[]>([]);
+  let allMovies = $state<RadarrMovie[] | null>(null);
   let addingIds = $state<number[]>([]);
-  let downloadingIds = $state<number[]>([]);
   let failedIds = $state<number[]>([]);
 
-  async function refreshDownloadState() {
+  async function refreshLibrary() {
     try {
-      const result = await get<AcquisitionPage>('/api/acquisitions', {
-        query: {
-          state: 'queued,resolving,downloading,placing,importing',
-          limit: 200,
-        },
-      });
-
-      const activeTmdbIds = new Set(
-        result.items.map((a) => a.tmdb_id).filter((id): id is number => id != null && id > 0),
-      );
-      const activeTitles = result.items.map((a) => a.title.toLowerCase());
-
-      if (!collection?.parts?.length) return;
-
-      const matched = new SvelteSet(downloadingIds);
-      for (const part of collection.parts) {
-        const partTitleLower = part.title.toLowerCase();
-        const hasActiveDownload =
-          activeTmdbIds.has(part.id) ||
-          activeTitles.some((title) => title.includes(partTitleLower));
-        if (hasActiveDownload) matched.add(part.id);
-      }
-      downloadingIds = [...matched];
+      allMovies = (await fetchCardLibraryItems('movies')).map(mapToMovie);
     } catch {
-      // Best-effort refresh
+      /* Keep last authoritative state. */
     }
-  }
-
-  function markDownloading(tmdbId: number) {
-    if (!downloadingIds.includes(tmdbId)) {
-      downloadingIds = [...downloadingIds, tmdbId];
-    }
-    failedIds = failedIds.filter((id) => id !== tmdbId);
   }
 
   function markFailed(tmdbId: number) {
-    if (!failedIds.includes(tmdbId)) {
-      failedIds = [...failedIds, tmdbId];
-    }
-    downloadingIds = downloadingIds.filter((id) => id !== tmdbId);
+    if (!failedIds.includes(tmdbId)) failedIds = [...failedIds, tmdbId];
   }
 
   function clearFailed(tmdbId: number) {
@@ -88,8 +61,7 @@
   function handleDownloadResult(result: SmartSearchDownloadResult) {
     if (!result?.tmdbId) return;
     if (result.success) {
-      markDownloading(result.tmdbId);
-      void refreshDownloadState();
+      clearFailed(result.tmdbId);
     } else {
       markFailed(result.tmdbId);
     }
@@ -114,7 +86,7 @@
 
   const libraryByTmdbId = $derived.by(() => {
     const entries: Record<number, RadarrMovie> = {};
-    for (const m of allMovies) {
+    for (const m of allMovies ?? []) {
       entries[m.tmdbId] = m;
     }
     return entries;
@@ -128,21 +100,9 @@
     return libraryByTmdbId[tmdbId] !== undefined;
   }
 
-  function partStatus(movie: TMDBMovie): { kind: PartStatusKind; label: string } {
-    if (downloadingIds.includes(movie.id)) return { kind: 'downloading', label: 'Downloading' };
-    if (failedIds.includes(movie.id)) return { kind: 'failed', label: 'Failed' };
-    const managed = libraryMovie(movie.id);
-    const unreleased = movie.release_date
-      ? new Date(movie.release_date).getTime() > Date.now()
-      : false;
-    if (!managed) {
-      return unreleased
-        ? { kind: 'unreleased', label: 'Upcoming' }
-        : { kind: 'untracked', label: 'Not in Library' };
-    }
-    if (managed.hasFile) return { kind: 'owned', label: 'On Disk' };
-    if (unreleased) return { kind: 'unreleased', label: 'Upcoming' };
-    return { kind: 'missing', label: managed.monitored ? 'Missing · Monitored' : 'In Library' };
+  function grabFailed(tmdbId: number): boolean {
+    const transfer = downloadStore.transferFor({ kind: 'movie', tmdbId });
+    return transfer === 'FAILED' || (failedIds.includes(tmdbId) && !transfer);
   }
 
   const sortedParts = $derived.by(() => {
@@ -186,26 +146,30 @@
   });
 
   async function loadData() {
+    const requestId = collectionId;
     loading = true;
     loadError = null;
     try {
       const [details, movies] = await Promise.all([
-        getCollectionDetails(collectionId),
-        fetchAllMovies().catch(() => [] as RadarrMovie[]),
+        getCollectionDetails(requestId),
+        fetchCardLibraryItems('movies')
+          .then((items) => items.map(mapToMovie))
+          .catch(() => null),
       ]);
+      if (requestId !== collectionId) return;
       collection = details;
       if (!details) {
         loadError = 'Unable to load this collection. Check your connection and try again.';
         return;
       }
-      allMovies = movies;
-      await refreshDownloadState();
+      if (movies !== null) allMovies = movies;
     } catch (error) {
+      if (requestId !== collectionId) return;
       console.error('Failed to load collection data:', error);
       loadError = 'Unable to load collection details. Check your connection and try again.';
       toasts.error('Unable to load collection details');
     } finally {
-      loading = false;
+      if (requestId === collectionId) loading = false;
     }
   }
 
@@ -228,50 +192,19 @@
     }
   });
 
-  $effect(() => {
-    const offUpdated = onDownloadEvent('TASK_UPDATED', (event) => {
-      const task = (event.detail ?? {}) as unknown as Record<string, unknown>;
-      const tmdbId = Number(task.tmdb_id ?? task.tmdbId);
-      if (!tmdbId || !collection?.parts?.some((p) => p.id === tmdbId)) return;
-      const state = String(task.state || '').toUpperCase();
-      if (state && state !== 'COMPLETED') markDownloading(tmdbId);
-      void refreshDownloadState();
-    });
-    const offCompleted = onDownloadEvent('TASK_COMPLETED', (event) => {
-      const task = (event.detail ?? {}) as unknown as Record<string, unknown>;
-      const tmdbId = Number(task.tmdb_id ?? task.tmdbId);
-      if (!tmdbId || !collection?.parts?.some((p) => p.id === tmdbId)) return;
-      downloadingIds = downloadingIds.filter((id) => id !== tmdbId);
-      clearFailed(tmdbId);
-      void refreshDownloadState();
-      void loadData();
-    });
-    return () => {
-      offUpdated();
-      offCompleted();
-    };
-  });
+  $effect(() => onLibraryRefresh(refreshLibrary));
 
   async function handleAddToLibrary(movie: TMDBMovie) {
-    if (addingIds.includes(movie.id)) return;
+    if (allMovies === null || isInLibrary(movie.id) || addingIds.includes(movie.id)) return;
     addingIds = [...addingIds, movie.id];
     try {
-      const ticket = await post<CommandTicketDto>('/api/library/movies', {
+      await post<CommandTicketDto>('/api/library/movies', {
         tmdb_id: movie.id,
         monitored: false,
         search_on_add: false,
       });
       toasts.success(`Added "${movie.title}" to library`);
-      allMovies = [
-        ...allMovies,
-        {
-          id: Number(ticket.id),
-          title: movie.title,
-          tmdbId: movie.id,
-          monitored: false,
-          hasFile: false,
-        } as RadarrMovie,
-      ];
+      await refreshLibrary();
     } catch (e) {
       if (e instanceof ApiError && (e.code === 'conflict' || e.message.includes('already'))) {
         toasts.info(`"${movie.title}" is already in your library`);
@@ -304,7 +237,7 @@
   <title>{collection?.name ? `${collection.name} - Flasharr` : 'Collection - Flasharr'}</title>
 </svelte:head>
 
-<div class="collection-view">
+<div class="collection-view title-view">
   {#if !loading && loadError && !collection}
     <div class="collection-error-wrap">
       <ErrorState
@@ -315,684 +248,468 @@
       />
     </div>
   {:else}
-    <!-- Cinematic Obsidian Hero -->
-    <header class="collection-hero">
-      {#if collection?.backdrop_path}
-        <div
-          class="hero-backdrop"
-          class:loaded={backdropLoaded}
-          style={`background-image: url(${getBackdropUrl(collection.backdrop_path, 'w1280')})`}
-        ></div>
-        <img
-          src={getBackdropUrl(collection.backdrop_path, 'w1280')}
-          alt=""
-          class="hidden-loader"
-          decoding="async"
-          onload={() => (backdropLoaded = true)}
-        />
-      {/if}
-      <div class="hero-scrim" aria-hidden="true"></div>
-
-      <div class="hero-inner">
-        {#if collection?.poster_path}
-          <div class="hero-poster glass-panel">
-            <img src={getPosterUrl(collection.poster_path, 'w342')} alt="" decoding="async" />
-          </div>
+    <div class="collection-stage">
+      <!-- Hero Section -->
+      <header
+        class="collection-hero title-stage"
+        class:loading
+        style="background-image: url(/images/placeholder-banner.png)"
+      >
+        {#if collection?.backdrop_path}
+          <img
+            class="backdrop-real"
+            class:loaded={backdropLoaded}
+            src={getBackdropUrl(collection.backdrop_path, 'original')}
+            alt=""
+            decoding="async"
+            onload={() => (backdropLoaded = true)}
+          />
         {/if}
 
-        <div class="hero-copy">
-          {#if loading}
-            <div class="skeleton skeleton-title"></div>
-            <div class="skeleton skeleton-meta"></div>
-          {:else}
-            <h1 class="collection-title">{collection?.name || 'Collection'}</h1>
-            {#if stats}
-              <div class="collection-meta">
-                <span>{stats.yearSpan}</span>
-                {#if stats.avgScore > 0}
-                  <span class="meta-rating"
-                    ><Star
-                      size={14}
-                      fill="currentColor"
-                      aria-hidden="true"
-                    />{stats.avgScore.toFixed(1)} / 10 average</span
-                  >
-                {/if}
-                {#if stats.totalVotes > 0}<span>{stats.totalVotes.toLocaleString()} votes</span
-                  >{/if}
-                <span>{stats.total} {stats.total === 1 ? 'movie' : 'movies'}</span>
-              </div>
+        <div class="hero-overlay"></div>
+
+        <div class="hero-content">
+          <h1 class="collection-title">
+            {#if loading}
+              <div class="skeleton-title"></div>
+            {:else}
+              {collection?.name || 'Collection'}
             {/if}
+          </h1>
+
+          {#if stats}
+            <div class="hero-stats">
+              <div class="hero-stat">
+                <span class="stat-label">Items</span>
+                <span class="stat-value">{stats.total}</span>
+              </div>
+              <div class="hero-stat">
+                <span class="stat-label">In library</span>
+                <span class="stat-value owned">{stats.inLib}/{stats.total}</span>
+              </div>
+              <div class="hero-stat">
+                <span class="stat-label">Average score</span>
+                <span class="stat-value">{stats.avgScore ? stats.avgScore.toFixed(1) : '—'}</span>
+              </div>
+              {#if capabilities.has('dubbing') && collection?.id && stats.onDisk > 0}
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onclick={() =>
+                    void dubbingStore.openForScope(
+                      'collection',
+                      `col:${collection!.id}`,
+                      collection!.name || 'Collection',
+                    )}
+                >
+                  <AudioLines size={15} aria-hidden="true" /> Dub Collection (VI)
+                </Button>
+              {/if}
+            </div>
           {/if}
         </div>
-      </div>
-    </header>
-    <div class="collection-grid-container">
-      <div class="main-column">
-        <section class="overview-section glass-panel">
-          <h2>Overview</h2>
-          {#if loading}
-            <div class="skeleton skeleton-meta"></div>
-          {:else}
-            <p class="overview-text">{collection?.overview || 'No overview available.'}</p>
+      </header>
+
+      <!-- Content Area -->
+      <div class="collection-grid-container">
+        <section class="mobile-telemetry" aria-label="Collection telemetry">
+          <span>{collection?.parts.length || 0} items</span>
+          {#if stats}
+            <span>{stats.inLib}/{stats.total} in library</span><span>{stats.pct}% on disk</span
+            ><span>{stats.yearSpan}</span><span>{stats.totalVotes.toLocaleString()} votes</span>
           {/if}
         </section>
-        <section class="collection-body" aria-labelledby="movies-heading" aria-busy={loading}>
-          <div class="section-header">
-            <h2 id="movies-heading">
-              Asset Sequence{#if stats}
-                ({stats.total}){/if}
-            </h2>
-            {#if stats}<span>Release order</span>{/if}
-          </div>
-          {#if !loading && sortedParts.length === 0}
-            <p>No movies are listed in this collection yet.</p>
-          {/if}
-          <div class="movies-grid">
+
+        <div class="main-column">
+          <!-- Overview -->
+          <section class="overview-section">
+            <h2 class="section-label cui-heading">Overview</h2>
             {#if loading}
-              {#each [1, 2, 3, 4, 5, 6] as idx (idx)}
-                <div class="skeleton skeleton-poster"></div>
-              {/each}
+              <div class="skeleton-text"></div>
+              <div class="skeleton-text"></div>
+              <div class="skeleton-text" style="width: 60%"></div>
             {:else}
-              {#each sortedParts as movie (movie.id)}
-                {@const status = partStatus(movie)}
-                {@const year = getYear(movie.release_date)}
-                {@const inLib = isInLibrary(movie.id)}
-                <article class="movie-card col-card" data-status={status.kind}>
-                  <a
-                    href={resolve('/movie/[id]', { id: String(movie.id) })}
-                    class="poster-link"
-                    title={`${movie.title} · ${status.label}`}
-                    aria-label={`Open ${movie.title} · ${status.label}`}
-                  >
-                    <img
-                      src={movie.poster_path
-                        ? getPosterUrl(movie.poster_path, 'w342')
-                        : '/images/placeholder-poster.svg'}
-                      alt=""
-                      loading="lazy"
-                      decoding="async"
-                    />
-                    <span class="library-status-bar" aria-hidden="true"></span>
-                    {#if year}<span class="year-badge">{year}</span>{/if}
-                    <div class="card-overlay">
-                      <h3 class="card-title">{movie.title}</h3>
-                      <div class="card-meta">
-                        {#if movie.vote_average > 0}
-                          <span class="meta-rating"
-                            ><Star size={12} fill="currentColor" aria-hidden="true" />
-                            {movie.vote_average.toFixed(1)}</span
+              <p class="overview-text">
+                {collection?.overview || 'No overview is available for this collection.'}
+              </p>
+            {/if}
+          </section>
+
+          <!-- Parts Grid — Search Card Layout -->
+          <section class="parts-section" aria-labelledby="movies-heading" aria-busy={loading}>
+            <div class="section-header">
+              <h2 class="section-label cui-heading" id="movies-heading">Movies</h2>
+              <span class="asset-count"
+                >{collection?.parts.length || 0} movies · {stats?.yearSpan || 'TBA'}</span
+              >
+            </div>
+
+            <div class="collection-cards-grid">
+              {#if loading}
+                {#each [1, 2, 3, 4, 5, 6] as i (i)}
+                  <div class="card-skeleton"></div>
+                {/each}
+              {:else if !sortedParts.length}<p>
+                  No movies are listed in this collection yet.
+                </p>{:else}
+                {#each sortedParts as movie (movie.id)}
+                  {@const inLib = isInLibrary(movie.id)}
+                  <div class="collection-card">
+                    <MediaCard
+                      id={movie.id}
+                      title={movie.title}
+                      posterPath={movie.poster_path}
+                      backdropPath={movie.backdrop_path}
+                      releaseDate={movie.release_date}
+                      voteAverage={movie.vote_average}
+                      overview={movie.overview}
+                      libraryState={libraryMovie(movie.id)?.cardState ??
+                        (allMovies === null ? undefined : null)}
+                    >
+                      {#snippet actions()}
+                        <button
+                          type="button"
+                          class="collection-search-btn cui-button"
+                          aria-label={`Search for ${movie.title}`}
+                          onclick={(e) => handleSearchClick(e, movie)}
+                        >
+                          <Search size={16} aria-hidden="true" />
+                          <span>Search</span>
+                        </button>
+                        {#if !inLib}
+                          <button
+                            type="button"
+                            class="collection-add-btn cui-icon-button"
+                            disabled={allMovies === null || addingIds.includes(movie.id)}
+                            onclick={(e) => handleAddClick(e, movie)}
+                            aria-busy={addingIds.includes(movie.id)}
+                            aria-label={addingIds.includes(movie.id)
+                              ? `Adding ${movie.title} to library`
+                              : `Add ${movie.title} to library`}
+                            title="Add to library"
                           >
-                        {:else}
-                          <span>Unrated</span>
+                            {#if addingIds.includes(movie.id)}
+                              <RefreshCw size={18} aria-hidden="true" />
+                            {:else}
+                              <ListPlus size={18} aria-hidden="true" />
+                            {/if}
+                          </button>
                         {/if}
-                        <span class="status-chip"
-                          >{#if status.kind === 'owned'}<Check
-                              size={12}
-                              aria-hidden="true"
-                            />{/if}{status.label}</span
+                      {/snippet}
+                    </MediaCard>
+                    {#if grabFailed(movie.id)}
+                      <div class="grab-error" role="status">
+                        <span>Grab failed</span>
+                        <button
+                          type="button"
+                          class="cui-button"
+                          aria-label={`Retry search for ${movie.title}`}
+                          onclick={(e) => handleSearchClick(e, movie)}>Retry</button
                         >
                       </div>
-                    </div>
-                  </a>
-                  <div class="card-actions">
-                    <button
-                      type="button"
-                      class="card-btn is-search"
-                      aria-label={`Search for ${movie.title}`}
-                      onclick={(e) => handleSearchClick(e, movie)}
-                    >
-                      <Search size={16} aria-hidden="true" />
-                      <span>Search</span>
-                    </button>
-                    {#if !inLib}
-                      <button
-                        type="button"
-                        class="card-btn is-icon"
-                        disabled={addingIds.includes(movie.id)}
-                        onclick={(e) => handleAddClick(e, movie)}
-                        aria-busy={addingIds.includes(movie.id)}
-                        aria-label={addingIds.includes(movie.id)
-                          ? `Adding ${movie.title} to library`
-                          : `Add ${movie.title} to library`}
-                        title="Add to library"
-                      >
-                        {#if addingIds.includes(movie.id)}
-                          <RefreshCw size={18} aria-hidden="true" />
-                        {:else}
-                          <ListPlus size={18} aria-hidden="true" />
-                        {/if}
-                      </button>
                     {/if}
                   </div>
-                </article>
-              {/each}
-            {/if}
-          </div>
-        </section>
-      </div>
-      <aside class="sidebar-column" aria-label="Collection details">
-        <section class="telemetry-panel glass-panel">
-          <h2>Collection Status</h2>
-          {#if stats}
-            <div class="completion">
-              <strong>{stats.pct}%</strong> on disk
-              <progress
+                {/each}
+              {/if}
+            </div>
+          </section>
+        </div>
+
+        <aside class="sidebar-column">
+          <div class="telemetry-panel glass-panel">
+            <h2 class="section-badge">Collection status</h2>
+            <div class="telemetry-rows">
+              <div class="telemetry-row">
+                <span class="tel-label">Collection ID</span>
+                <span class="tel-value">#{collectionId}</span>
+              </div>
+              {#if stats}
+                <div class="telemetry-row">
+                  <span class="tel-label">On disk</span><span class="tel-value"
+                    >{stats.onDisk}/{stats.total} ({stats.pct}%)</span
+                  >
+                </div>
+                <div class="telemetry-row">
+                  <span class="tel-label">In library</span>
+                  <span
+                    class="tel-value"
+                    class:terminal-green={stats.inLib === stats.total}
+                    class:terminal-amber={stats.inLib > 0 && stats.inLib < stats.total}
+                    class:terminal-red={stats.inLib === 0}
+                  >
+                    {stats.inLib === stats.total ? 'Complete' : `${stats.inLib}/${stats.total}`}
+                  </span>
+                </div>
+                <div class="telemetry-row">
+                  <span class="tel-label">Votes</span>
+                  <span class="tel-value">{stats.totalVotes.toLocaleString()}</span>
+                </div>
+              {/if}
+            </div>
+            {#if stats}<progress
                 aria-label="Collection completion on disk"
                 max={stats.total}
                 value={stats.onDisk}>{stats.pct}%</progress
-              >
-            </div>
-            <dl>
-              <div>
-                <dt><HardDrive size={16} aria-hidden="true" /> On Disk</dt>
-                <dd>{stats.onDisk} / {stats.total}</dd>
-              </div>
-              <div>
-                <dt><Library size={16} aria-hidden="true" /> In Library</dt>
-                <dd>{stats.inLib} / {stats.total}</dd>
-              </div>
-              <div>
-                <dt>Release span</dt>
-                <dd>{stats.yearSpan}</dd>
-              </div>
-              <div>
-                <dt>Avg rating</dt>
-                <dd>{stats.avgScore > 0 ? `${stats.avgScore.toFixed(1)} / 10` : 'Unrated'}</dd>
-              </div>
-              <div>
-                <dt>TMDB ID</dt>
-                <dd>#{collectionId}</dd>
-              </div>
-            </dl>
-          {:else if loading}
-            <div class="skeleton skeleton-meta"></div>
-          {:else}
-            <p>No movies listed.</p>
-          {/if}
-        </section>
-      </aside>
+              >{/if}
+          </div>
+
+          <div class="action-panel">
+            <a class="tactical-btn cui-button" href={resolve('/discover')} onclick={goBack}
+              ><ArrowLeft size={16} aria-hidden="true" /> Back to Discover</a
+            >
+          </div>
+        </aside>
+      </div>
     </div>
   {/if}
 </div>
 
 <style>
-  .collection-view {
-    --gutter: 4rem;
-    flex: none;
-    width: 100%;
-    max-width: 1440px;
-    margin-inline: auto;
-    min-height: 100%;
-    background: var(--cui-surface-0);
-    color: var(--cui-text-primary);
-    padding-bottom: max(4rem, env(safe-area-inset-bottom));
-  }
-
   .collection-error-wrap {
     max-width: 680px;
-    margin: 3rem auto;
-    padding-inline: 1.5rem;
+    margin: var(--cui-space-xl) auto;
+    padding-inline: var(--cui-screen-margin);
   }
 
-  /* Hero */
   .collection-hero {
-    position: relative;
-    min-height: 500px;
-    display: flex;
-    align-items: flex-end;
-    overflow: hidden;
-    background: var(--cui-surface-0);
+    min-height: clamp(340px, 44dvh, 460px);
   }
-
-  .hero-backdrop {
-    position: absolute;
-    inset: 0;
-    background-size: cover;
-    background-position: center 22%;
-    opacity: 0;
-    transition: opacity 400ms var(--cui-ease-standard);
-  }
-
-  .hero-backdrop.loaded {
-    opacity: 1;
-  }
-
-  .hidden-loader {
-    display: none;
-  }
-
-  .hero-scrim {
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(
-      to bottom,
-      rgba(1, 2, 3, 0.35),
-      rgba(1, 2, 3, 0.85),
-      var(--cui-surface-0)
-    );
-    z-index: 1;
-  }
-
-  .hero-inner {
-    position: relative;
-    z-index: 2;
-    width: 100%;
-    padding: 3rem var(--gutter) 4rem;
-    display: flex;
-    align-items: flex-end;
-    gap: 1.75rem;
-  }
-
-  .hero-poster {
-    width: 180px;
-    aspect-ratio: 2 / 3;
-    flex-shrink: 0;
-    clip-path: none;
-    box-shadow: 0 20px 50px var(--ux-shadow-strong);
-  }
-
-  .hero-poster img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
+  .collection-hero .hero-content {
     display: block;
   }
-
-  .hero-copy {
-    flex: 1;
-    min-width: 0;
+  .collection-hero .hero-stats {
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .hero-stats {
+    display: flex;
+    gap: var(--cui-space-md) var(--cui-space-xl);
+    margin-top: var(--cui-space-lg);
+  }
+  .hero-stat {
     display: flex;
     flex-direction: column;
-    gap: 0.75rem;
+    gap: 2px;
   }
-
-  .collection-title {
-    font-family: var(--cui-font-heading);
-    margin: 0;
-    font-size: clamp(1.4rem, 4.5vw, 3rem);
-    font-weight: 900;
-    text-transform: uppercase;
-    line-height: 1.1;
-    letter-spacing: -0.02em;
-    color: var(--cui-text-primary);
-    overflow-wrap: anywhere;
-  }
-
-  .overview-text {
-    overflow-wrap: anywhere;
-    margin: 0;
-    font-size: 0.95rem;
-    line-height: 1.65;
+  .stat-label {
+    font-size: var(--cui-text-xs);
+    font-weight: 600;
     color: var(--cui-text-secondary);
-    max-width: 68ch;
   }
-
-  .collection-meta,
-  .collection-meta span,
-  .section-header {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--cui-space-xs) var(--cui-space-md);
-    color: var(--cui-text-secondary);
-    font-size: var(--cui-text-sm);
+  .stat-value {
+    font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    overflow-wrap: anywhere;
+    font-size: var(--cui-text-2xl);
+    font-weight: 700;
+    color: var(--cui-primary);
   }
-  .collection-meta span {
-    gap: 0.375rem;
+  .stat-value.owned {
+    color: var(--cui-success);
   }
+
+  /* Content grid. */
   .collection-grid-container {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 340px;
+    gap: var(--cui-space-xl);
+    padding-top: var(--cui-space-md);
     position: relative;
     z-index: 3;
-    gap: 2rem;
-    margin-top: -2rem;
-    padding-inline: var(--gutter);
   }
-  .main-column,
-  .sidebar-column {
+  .mobile-telemetry {
+    display: none;
+  }
+  .main-column {
+    display: flex;
+    flex-direction: column;
+    gap: var(--cui-row-spacing, var(--cui-space-xl));
     min-width: 0;
   }
-  .overview-section,
-  .telemetry-panel {
-    padding: clamp(1rem, 2vw, 1.5rem);
-  }
-  .collection-body {
-    container-type: inline-size;
-    margin-top: 2rem;
-  }
-  .section-header,
-  .glass-panel h2 {
-    margin-bottom: 1rem;
+  .parts-section {
+    margin-bottom: 0;
   }
   .section-header {
+    display: flex;
     justify-content: space-between;
+    align-items: baseline;
+    gap: var(--cui-space-md);
+    margin-bottom: var(--cui-space-md);
   }
-  h2 {
-    margin: 0;
-    font: 800 var(--cui-text-xs)/1.4 var(--cui-font-mono);
-    text-transform: uppercase;
-    letter-spacing: 0.13em;
-    color: var(--cui-primary);
+  .section-header .section-label {
+    margin-bottom: 0;
   }
-  .completion,
-  dt {
+  .asset-count {
+    font-size: var(--cui-text-xs);
+    font-weight: 600;
     color: var(--cui-text-secondary);
-    font-size: var(--cui-text-sm);
-  }
-  .completion strong {
-    font: 800 var(--cui-text-xl)/1.2 var(--cui-font-mono);
-    color: var(--cui-secondary);
-  }
-  progress {
-    display: block;
-    width: 100%;
-    margin-top: var(--cui-space-xs);
-    height: 0.5rem;
-    accent-color: var(--cui-secondary);
-  }
-  dl {
-    margin: 1rem 0 0;
-  }
-  dl div,
-  dt {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-  }
-  dl div {
-    justify-content: space-between;
-    padding: 0.75rem 0;
-    border-top: 1px solid var(--cui-glass-border);
-  }
-  dd {
-    margin: 0;
-    font: 700 var(--cui-text-sm)/1.3 var(--cui-font-mono);
-    text-align: end;
-    overflow-wrap: anywhere;
-  }
-  .movies-grid {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 1rem;
-  }
-  .col-card {
-    --status: var(--cui-text-secondary);
-    --action-height: 32px;
-    container-type: inline-size;
-    position: relative;
-    min-width: 0;
-    aspect-ratio: 2 / 3;
-    overflow: hidden;
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-2);
-  }
-  .col-card[data-status='owned'] {
-    --status: var(--cui-secondary);
-  }
-  .col-card[data-status='downloading'] {
-    --status: var(--cui-primary);
-  }
-  .col-card[data-status='missing'] {
-    --status: var(--cui-gold);
-  }
-  .col-card[data-status='failed'] {
-    --status: var(--cui-danger);
-  }
-  .poster-link {
-    display: block;
-    height: 100%;
-    color: var(--cui-text-primary);
-    text-decoration: none;
-  }
-  .poster-link:focus-visible {
-    outline: 2px solid var(--cui-primary);
-    outline-offset: -3px;
-  }
-  .poster-link img {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    transition: transform 300ms var(--cui-ease-standard);
-  }
-  .col-card:focus-within {
-    border-color: var(--cui-primary);
-  }
-  @media (hover: hover) {
-    .col-card:hover {
-      border-color: var(--cui-primary);
-    }
-    .col-card:hover img {
-      transform: scale(1.03);
-    }
-  }
-  .library-status-bar {
-    position: absolute;
-    inset: 0 0 auto;
-    height: 3px;
-    background: var(--status);
-    box-shadow: 0 0 8px var(--status);
-  }
-  .year-badge {
-    position: absolute;
-    inset-block-start: 0.625rem;
-    inset-inline-end: 0.5rem;
-    background: var(--cui-glass-heavy);
-    padding: 0.15rem 0.4rem;
-    font: 700 var(--cui-text-xs)/1.4 var(--cui-font-mono);
-  }
-  .card-overlay {
-    position: absolute;
-    inset: auto 0 0;
-    background: linear-gradient(
-      transparent,
-      color-mix(in srgb, var(--cui-surface-0) 86%, transparent) 33%,
-      var(--cui-surface-0) 100%
-    );
-    padding: 3rem 0.625rem calc(var(--action-height) + 1rem);
-  }
-  .card-title {
-    margin: 0;
-    font-size: 0.9rem;
-    font-weight: 700;
-    line-height: 1.25;
-    overflow-wrap: anywhere;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
-  .card-meta,
-  .status-chip,
-  .meta-rating {
-    display: flex;
-    align-items: center;
-    gap: 0.2rem;
     font-variant-numeric: tabular-nums;
   }
-  .card-meta {
-    margin-top: 0.25rem;
-    justify-content: space-between;
-    gap: 0.375rem;
+
+  .collection-cards-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 172px), 1fr));
+    gap: var(--cui-space-md);
+    width: 100%;
+  }
+  .collection-card {
+    min-width: 0;
+  }
+  .collection-search-btn,
+  .collection-add-btn {
+    background: var(--cui-glass-heavy);
+    min-height: 36px;
+  }
+  @media (pointer: coarse) {
+    .collection-search-btn,
+    .collection-add-btn {
+      min-height: var(--cui-touch-min);
+    }
+  }
+  .collection-search-btn {
+    padding-inline: var(--cui-space-xs);
     font-size: var(--cui-text-xs);
   }
-  .meta-rating :global(svg) {
-    color: var(--cui-gold);
-  }
-  .status-chip {
-    color: var(--status);
-    text-align: end;
-    overflow-wrap: anywhere;
-    line-height: 1.15;
-  }
-  .card-actions {
-    position: absolute;
-    inset: auto 0.5rem 0.5rem;
+  .grab-error {
     display: flex;
-    gap: 0.375rem;
-  }
-  .card-btn {
-    display: inline-flex;
     align-items: center;
-    justify-content: center;
-    gap: 0.35rem;
-    min-height: var(--action-height);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-2);
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--cui-space-xs);
+    padding-top: var(--cui-space-xs);
+    color: var(--cui-danger);
+    font-size: var(--cui-text-xs);
+  }
+  .sidebar-column {
+    display: flex;
+    flex-direction: column;
+    gap: var(--cui-space-md);
+    min-width: 0;
+  }
+  .telemetry-panel {
+    padding: var(--cui-space-lg);
+  }
+  .section-badge {
+    font: 700 var(--cui-text-base)/1.3 var(--cui-font-heading);
     color: var(--cui-text-primary);
-    font-family: var(--cui-font-body);
-    font-size: 0.78rem;
+    margin: 0 0 var(--cui-space-sm);
+  }
+  .telemetry-rows {
+    display: flex;
+    flex-direction: column;
+  }
+  .telemetry-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: var(--cui-space-sm);
+    padding: var(--cui-space-xs) 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--cui-line) 55%, transparent);
+  }
+  .telemetry-row:last-of-type {
+    border-bottom: none;
+  }
+  .tel-label {
+    font-size: var(--cui-text-xs);
     font-weight: 600;
-    cursor: pointer;
-    transition:
-      border-color 150ms var(--cui-ease-standard),
-      background 150ms var(--cui-ease-standard),
-      color 150ms var(--cui-ease-standard);
+    color: var(--cui-text-tertiary);
+  }
+  .tel-value {
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: var(--cui-text-sm);
+    font-weight: 600;
+    color: var(--cui-text-primary);
+  }
+  .terminal-green {
+    color: var(--cui-success);
+  }
+  .terminal-amber {
+    color: var(--cui-warning);
+  }
+  .terminal-red {
+    color: var(--cui-danger);
+  }
+  .telemetry-panel progress {
+    width: 100%;
+    height: 4px;
+    margin-top: var(--cui-space-sm);
+    accent-color: var(--cui-primary);
+  }
+  .tactical-btn {
+    width: 100%;
   }
 
-  .card-btn.is-search {
-    flex: 1;
-    padding-inline: 0.25rem;
-    color: var(--cui-primary);
-    border-color: color-mix(in srgb, var(--cui-primary) 35%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-primary) 10%, var(--cui-surface-2));
-  }
-
-  .card-btn.is-icon {
-    width: var(--action-height);
-    padding: 0;
-    flex-shrink: 0;
-    color: var(--cui-text-secondary);
-  }
-
-  .card-btn:disabled {
-    opacity: 0.55;
-    cursor: not-allowed;
-  }
-
-  .card-btn:focus-visible {
-    outline: 2px solid var(--cui-primary);
-    outline-offset: 2px;
-  }
-
-  @media (hover: hover) {
-    .card-btn.is-search:hover:not(:disabled) {
-      background: color-mix(in srgb, var(--cui-primary) 18%, var(--cui-surface-2));
-      border-color: var(--cui-primary);
-    }
-    .card-btn.is-icon:hover:not(:disabled) {
-      color: var(--cui-primary);
-      border-color: var(--cui-primary);
-      background: var(--cui-surface-hover);
-    }
-  }
-
-  /* Skeletons */
-  .skeleton {
-    border-radius: var(--cui-radius-sm, 6px);
-    background: var(--cui-surface-hover);
-    animation: pulse 1.6s ease-in-out infinite;
-  }
-
+  /* Skeletons. */
   .skeleton-title {
-    width: min(420px, 85%);
-    height: 2.5rem;
+    width: 60%;
+    height: 3rem;
+    background: var(--cui-surface-2);
+    border-radius: var(--cui-radius-sm);
+    animation: shimmer 2s infinite linear;
   }
-
-  .skeleton-meta {
-    width: min(260px, 60%);
-    height: 1.1rem;
+  .skeleton-text {
+    width: 100%;
+    height: 1rem;
+    background: var(--cui-surface-2);
+    border-radius: var(--cui-radius-sm);
+    margin-bottom: var(--cui-space-sm);
+    animation: shimmer 2s infinite linear;
   }
-
-  .skeleton-poster {
-    aspect-ratio: 2 / 3;
+  .card-skeleton {
+    aspect-ratio: 2/3;
+    background: var(--cui-surface-2);
+    border-radius: var(--cui-radius-card);
+    animation: shimmer 2s infinite linear;
   }
-  @keyframes pulse {
-    0%,
-    100% {
-      opacity: 0.45;
+  @keyframes shimmer {
+    0% {
+      opacity: 0.6;
     }
     50% {
-      opacity: 0.8;
+      opacity: 1;
+    }
+    to {
+      opacity: 0.6;
     }
   }
 
   @media (max-width: 1024px) {
-    .collection-view {
-      --gutter: 2rem;
-    }
     .collection-grid-container {
       grid-template-columns: minmax(0, 1fr);
     }
-  }
-  @media (pointer: coarse), (max-width: 768px) {
-    .col-card {
-      --action-height: var(--cui-touch-min);
-    }
-  }
-  @container (max-width: 40rem) {
-    .movies-grid {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-  }
-  @container (max-width: 31rem) {
-    .movies-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 1.25rem 0.75rem;
-    }
-    .card-actions {
-      gap: 0.25rem;
-    }
-  }
-  @container (max-width: 9.5rem) {
-    .card-meta {
-      font-size: 0.6875rem;
-    }
-    .card-btn.is-search :global(svg) {
+    .sidebar-column {
       display: none;
     }
-  }
-  @container (max-width: 17rem) {
-    .movies-grid {
-      grid-template-columns: minmax(0, 1fr);
+    .mobile-telemetry {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--cui-space-sm);
+      color: var(--cui-text-secondary);
+      font: 500 var(--cui-text-xs)/1.5 var(--cui-font-mono);
+      font-variant-numeric: tabular-nums;
     }
   }
   @media (max-width: 768px) {
-    .collection-view {
-      --gutter: 1rem;
+    .collection-grid-container {
+      gap: var(--cui-space-md);
+    }
+    .collection-cards-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--cui-space-sm);
     }
     .collection-hero {
-      min-height: 300px;
+      min-height: 280px;
     }
-    .hero-inner {
-      padding-block: 2rem;
-    }
-    .collection-grid-container {
-      margin-top: -1rem;
-      gap: 1rem;
-    }
-  }
-  @media (max-width: 640px) {
-    .hero-poster {
-      display: none;
-    }
-    .collection-meta,
-    .collection-meta span {
-      font-size: var(--cui-text-xs);
+    .hero-stats {
+      gap: var(--cui-space-lg);
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    *,
-    *::before,
-    *::after {
-      animation-duration: 0.01ms !important;
-      animation-iteration-count: 1 !important;
-      transition-duration: 0.01ms !important;
+    .skeleton-title,
+    .skeleton-text,
+    .card-skeleton {
+      animation: none;
+      transition: none;
     }
   }
 </style>

@@ -1,6 +1,6 @@
 //! Discovery DTOs (task M7-1).
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use flasharr_core::{
@@ -287,6 +287,93 @@ impl From<LibraryState> for LibraryStateDto {
             delay_profile: state.delay_profile,
             tags: state.tags,
             root_folder_path: state.root_folder_path,
+        }
+    }
+}
+
+/// One credited character role in an aggregate cast roster.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct CreditRoleDto {
+    pub character: String,
+    pub episode_count: Option<u32>,
+}
+
+/// One cast or guest-star credit entry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct CreditEntryDto {
+    pub person_id: u32,
+    pub name: String,
+    pub character: Option<String>,
+    pub roles: Vec<CreditRoleDto>,
+    pub order: Option<u32>,
+    pub episode_count: Option<u32>,
+    pub known_for_department: Option<String>,
+    pub credit_group: String,
+    pub source: String,
+    pub profile_path: Option<String>,
+    pub character_image: Option<String>,
+    pub gender: Option<u8>,
+}
+
+/// Casting credits response for a movie, season aggregate, or episode.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct MediaCreditsDto {
+    pub tmdb_id: Option<u32>,
+    pub season_number: Option<u32>,
+    pub episode_number: Option<u32>,
+    pub source: String,
+    pub cast: Vec<CreditEntryDto>,
+    pub guest_stars: Vec<CreditEntryDto>,
+    pub season_aggregate_cast: Vec<CreditEntryDto>,
+}
+
+impl From<flasharr_core::ports::CreditEntry> for CreditEntryDto {
+    fn from(entry: flasharr_core::ports::CreditEntry) -> Self {
+        Self {
+            person_id: entry.person_id,
+            name: entry.name,
+            character: entry.character,
+            roles: entry
+                .roles
+                .into_iter()
+                .map(|r| CreditRoleDto {
+                    character: r.character,
+                    episode_count: r.episode_count,
+                })
+                .collect(),
+            order: entry.order,
+            episode_count: entry.episode_count,
+            known_for_department: entry.known_for_department,
+            credit_group: entry.credit_group,
+            source: entry.source,
+            profile_path: entry.profile_path,
+            character_image: entry.character_image,
+            gender: entry.gender,
+        }
+    }
+}
+
+impl From<flasharr_core::ports::MediaCredits> for MediaCreditsDto {
+    fn from(credits: flasharr_core::ports::MediaCredits) -> Self {
+        Self {
+            tmdb_id: credits.media.ids.tmdb,
+            season_number: credits.season_number,
+            episode_number: credits.episode_number,
+            source: credits.source,
+            cast: credits.cast.into_iter().map(CreditEntryDto::from).collect(),
+            guest_stars: credits
+                .guest_stars
+                .into_iter()
+                .map(CreditEntryDto::from)
+                .collect(),
+            season_aggregate_cast: credits
+                .season_aggregate_cast
+                .into_iter()
+                .map(CreditEntryDto::from)
+                .collect(),
         }
     }
 }

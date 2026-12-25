@@ -3,8 +3,9 @@
  * 1. Prevents broken regex-tokenized 8-digit hex-alpha concatenations such as
  *    `var(--cui-primary) 08` or `var(--cui-primary)cc` (browsers drop these
  *    invalid declarations; tinted tokens must use `color-mix(in srgb, ...)`).
- * 2. Enforces the Cyber-Dark Elite dark-only contract: zero
- *    `@media (prefers-color-scheme: light)` or `[data-theme="light"]` rules.
+ * 2. Enforces the Flasharr Obsidian dark-only contract: zero light rules.
+ * 3. Blocks banned rgba(0, 243, 255, ...), --ux-* inside core-ui/ (outside
+ *    tokens.css bridge), and border-left danger/error accent bars.
  */
 import { describe, expect, it } from 'vitest';
 
@@ -60,6 +61,21 @@ export function findLightThemeRules(content: string): Array<{ line: number; matc
   return hits;
 }
 
+const BANNED_RGBA_CYAN_RE = /rgba\(\s*0\s*,\s*243\s*,\s*255\b/gi;
+const CORE_UI_UX_TOKEN_RE = /var\(--ux-[a-zA-Z0-9-]+\)/g;
+const BORDER_LEFT_DANGER_RE = /border-left(?:-color)?\s*:\s*[^;]*(?:--cui-danger|#ef\d)/gi;
+
+export function findRegexHits(content: string, re: RegExp): Array<{ line: number; match: string }> {
+  const hits: Array<{ line: number; match: string }> = [];
+  const lines = content.split('\n');
+  for (let i = 0; i < lines.length; i += 1) {
+    for (const match of lines[i].matchAll(re)) {
+      hits.push({ line: i + 1, match: match[0] });
+    }
+  }
+  return hits;
+}
+
 describe('Cyber-Dark Elite CSS token hygiene', () => {
   const allFiles: Array<[string, string]> = [
     ...Object.entries(CORE_UI_STYLE_FILES),
@@ -70,14 +86,18 @@ describe('Cyber-Dark Elite CSS token hygiene', () => {
     const corePaths = Object.keys(CORE_UI_STYLE_FILES);
     const frontendPaths = Object.keys(FRONTEND_STYLE_FILES);
 
+    expect(corePaths.some((p) => p.endsWith('/core-ui/styles/primitives.css'))).toBe(true);
     expect(corePaths.some((p) => p.endsWith('/core-ui/styles/glass.css'))).toBe(true);
     expect(corePaths.some((p) => p.endsWith('/core-ui/styles/media-card.css'))).toBe(true);
     expect(corePaths.some((p) => p.endsWith('/core-ui/styles/tokens.css'))).toBe(true);
     expect(
-      frontendPaths.some((p) => p.endsWith('/components/fshare/FshareManualAddModal.svelte')),
+      frontendPaths.some((p) => p.endsWith('/components/downloads/add/AddDownloadModal.svelte')),
     ).toBe(true);
     expect(
-      frontendPaths.some((p) => p.endsWith('/components/torrents/TorrentAddModal.svelte')),
+      frontendPaths.some((p) => p.endsWith('/components/downloads/ProviderGrabModal.svelte')),
+    ).toBe(true);
+    expect(
+      frontendPaths.some((p) => p.endsWith('/components/downloads/ReleaseDetailModal.svelte')),
     ).toBe(true);
     expect(frontendPaths.length).toBeGreaterThan(20);
   });
@@ -94,7 +114,7 @@ describe('Cyber-Dark Elite CSS token hygiene', () => {
     expect(violations).toEqual([]);
   });
 
-  it('has zero light-mode media queries or light theme selectors (dark-only contract)', () => {
+  it('keeps dark-only styling across all core-ui and frontend files', () => {
     const violations: string[] = [];
 
     for (const [filePath, content] of allFiles) {
@@ -104,6 +124,30 @@ describe('Cyber-Dark Elite CSS token hygiene', () => {
     }
 
     expect(violations).toEqual([]);
+  });
+
+  it('blocks rgba(0,243,255), --ux-* inside core-ui/, and border-left danger accent bars', () => {
+    const cyanHits: string[] = [];
+    const uxInCoreHits: string[] = [];
+    const borderLeftHits: string[] = [];
+
+    for (const [filePath, content] of allFiles) {
+      for (const hit of findRegexHits(content, BANNED_RGBA_CYAN_RE)) {
+        cyanHits.push(`${filePath}:${hit.line} -> ${hit.match}`);
+      }
+      if (filePath.includes('/core-ui/') && !filePath.endsWith('/core-ui/styles/tokens.css')) {
+        for (const hit of findRegexHits(content, CORE_UI_UX_TOKEN_RE)) {
+          uxInCoreHits.push(`${filePath}:${hit.line} -> ${hit.match}`);
+        }
+      }
+      for (const hit of findRegexHits(content, BORDER_LEFT_DANGER_RE)) {
+        borderLeftHits.push(`${filePath}:${hit.line} -> ${hit.match}`);
+      }
+    }
+
+    expect(cyanHits).toEqual([]);
+    expect(uxInCoreHits).toEqual([]);
+    expect(borderLeftHits).toEqual([]);
   });
 
   it('detector catches space-separated and concatenated hex-alpha suffixes while allowing color-mix percentages', () => {

@@ -605,6 +605,8 @@ pub struct SeriesRecord {
     pub season_count: u32,
     pub episode_file_count: u32,
     pub total_episode_count: u32,
+    pub coverage_episode_count: u32,
+    pub coverage_file_count: u32,
     pub refreshed_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,

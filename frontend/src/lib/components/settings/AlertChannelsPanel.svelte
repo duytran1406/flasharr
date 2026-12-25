@@ -119,7 +119,7 @@
 <section class="connect-cluster" aria-labelledby="outbound-alerts-heading">
   <header class="section-header">
     <div class="section-title-row">
-      <h3 id="outbound-alerts-heading">Outbound Push Notifications (Connect)</h3>
+      <h3 id="outbound-alerts-heading">Outbound push notifications (Connect)</h3>
       <Badge variant="primary" size="xs">{alertInstances.length} Configured</Badge>
     </div>
 
@@ -130,7 +130,7 @@
         showChannelPicker = true;
       }}
       ><Plus size={16} aria-hidden="true" />
-      Add Notification
+      Add notification
     </Button>
   </header>
 
@@ -243,7 +243,7 @@
     <button
       type="button"
       class="add-connect-tile"
-      aria-label="Add Notification Connection"
+      aria-label="Add notification connection"
       onclick={() => {
         showChannelPicker = true;
       }}
@@ -251,7 +251,7 @@
       <span class="add-plus-circle" aria-hidden="true">
         <Plus size={16} aria-hidden="true" />
       </span>
-      <strong>Add Notification</strong>
+      <strong>Add notification</strong>
       <span>Discord · Telegram · ntfy · Webhook</span>
     </button>
   </div>
@@ -265,13 +265,13 @@
   }}
   maxWidth="580px"
   accent="var(--cui-primary)"
-  ariaLabel="Add Notification Connection"
+  ariaLabel="Add notification connection"
 >
   {#snippet header()}
     <div class="modal-title-wrap">
       <span class="modal-icon"><Megaphone size={18} aria-hidden="true" /></span>
       <div>
-        <h3>Add Notification Connection</h3>
+        <h3>Add notification connection</h3>
         <p class="modal-sub">
           Choose a push channel to notify on release grab, library import, quality upgrade, or
           health warning.
@@ -339,7 +339,7 @@
     justify-content: space-between;
     gap: var(--cui-space-sm);
     padding-bottom: var(--cui-space-xs);
-    border-bottom: 1px solid var(--cui-glass-border);
+    border-bottom: 1px solid var(--cui-line);
   }
 
   .section-title-row {
@@ -352,7 +352,7 @@
   .section-title-row h3 {
     margin: 0;
     font-family: var(--cui-font-heading);
-    font-size: 0.92rem;
+    font-size: var(--cui-text-sm);
     font-weight: 700;
     color: var(--cui-text-primary);
   }
@@ -367,13 +367,13 @@
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 24%, var(--cui-glass-border));
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 24%, var(--cui-line));
     overflow: hidden;
   }
 
   .connect-tile.disabled {
     opacity: 0.72;
-    border-color: var(--cui-glass-border);
+    border-color: var(--cui-line);
   }
 
   .tile-hit {
@@ -403,8 +403,8 @@
   .channel-icon-box {
     width: 32px;
     height: 32px;
-    border-radius: var(--cui-radius-sm, 6px);
-    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-sm);
+    border: 1px solid var(--cui-line);
     background: var(--cui-surface-1);
     color: var(--cui-primary);
     display: grid;
@@ -429,7 +429,7 @@
 
   .tile-name-row strong {
     font-family: var(--cui-font-heading);
-    font-size: 0.88rem;
+    font-size: var(--cui-text-sm);
     color: var(--cui-text-primary);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -437,8 +437,7 @@
   }
 
   .channel-slug {
-    font: 700 0.64rem/1.2 var(--cui-font-mono);
-    letter-spacing: 0.06em;
+    font: 700 var(--cui-text-xs)/1.2 var(--cui-font-mono);
     color: var(--cui-text-tertiary);
   }
 
@@ -452,12 +451,10 @@
 
   .health-dot.ok {
     background: var(--cui-secondary);
-    box-shadow: 0 0 6px var(--cui-secondary);
   }
 
   .health-dot.err {
     background: var(--cui-danger);
-    box-shadow: 0 0 6px var(--cui-danger);
   }
 
   .trigger-pills {
@@ -470,11 +467,10 @@
   .trigger-pill {
     padding: 2px 8px;
     border-radius: var(--cui-radius-full);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 32%, var(--cui-glass-border));
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 32%, var(--cui-line));
     background: color-mix(in srgb, var(--cui-primary) 9%, var(--cui-surface-0));
     color: var(--cui-primary);
-    font: 700 0.63rem/1.3 var(--cui-font-mono);
-    letter-spacing: 0.03em;
+    font: 700 var(--cui-text-xs)/1.3 var(--cui-font-mono);
   }
 
   .no-triggers-pill {
@@ -483,30 +479,30 @@
     gap: 0.25rem;
     padding: 2px 8px;
     border-radius: var(--cui-radius-full);
-    border: 1px solid color-mix(in srgb, var(--cui-gold) 45%, var(--cui-glass-border));
+    border: 1px solid color-mix(in srgb, var(--cui-gold) 45%, var(--cui-line));
     background: color-mix(in srgb, var(--cui-gold) 11%, var(--cui-surface-0));
     color: var(--cui-gold);
-    font: 700 0.64rem/1.3 var(--cui-font-mono);
+    font: 700 var(--cui-text-xs)/1.3 var(--cui-font-mono);
   }
 
   .test-feedback {
     margin: 0 0.95rem 0.55rem;
     padding: 0.35rem 0.6rem;
-    border-radius: var(--cui-radius-sm, 6px);
+    border-radius: var(--cui-radius-sm);
     display: flex;
     align-items: center;
     gap: 0.35rem;
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
   }
 
   .test-feedback.ok {
-    border: 1px solid color-mix(in srgb, var(--cui-secondary) 36%, var(--cui-glass-border));
+    border: 1px solid color-mix(in srgb, var(--cui-secondary) 36%, var(--cui-line));
     background: color-mix(in srgb, var(--cui-secondary) 9%, var(--cui-surface-1));
     color: var(--cui-secondary);
   }
 
   .test-feedback.err {
-    border: 1px solid color-mix(in srgb, var(--cui-danger) 40%, var(--cui-glass-border));
+    border: 1px solid color-mix(in srgb, var(--cui-danger) 40%, var(--cui-line));
     background: color-mix(in srgb, var(--cui-danger) 10%, var(--cui-surface-1));
     color: var(--cui-danger);
   }
@@ -517,7 +513,7 @@
     justify-content: space-between;
     gap: 0.4rem;
     padding: 0.5rem 0.95rem;
-    border-top: 1px solid var(--cui-glass-border);
+    border-top: 1px solid var(--cui-line);
     background: color-mix(in srgb, var(--cui-surface-1) 75%, transparent);
   }
 
@@ -531,19 +527,29 @@
   .mini-btn {
     display: grid;
     place-items: center;
-    width: 28px;
-    height: 28px;
+    width: 30px;
+    height: 30px;
     padding: 0;
     border: 1px solid transparent;
-    border-radius: var(--cui-radius-sm, 6px);
+    border-radius: var(--cui-radius-sm);
     background: transparent;
     color: var(--cui-text-secondary);
     cursor: pointer;
+    transition:
+      color var(--cui-duration-fast) var(--cui-ease-out),
+      background-color var(--cui-duration-fast) var(--cui-ease-out);
   }
 
   .mini-btn:hover {
     color: var(--cui-primary);
     background: var(--cui-surface-2);
+  }
+
+  .mini-btn:focus-visible,
+  .add-connect-tile:focus-visible,
+  .picker-tile:focus-visible {
+    outline: var(--cui-focus-ring);
+    outline-offset: var(--cui-focus-offset);
   }
 
   .mini-btn.danger:hover {
@@ -558,12 +564,15 @@
     gap: 0.35rem;
     min-height: 140px;
     padding: 1rem;
-    border: 1.5px dashed color-mix(in srgb, var(--cui-primary) 38%, var(--cui-glass-border));
+    border: 1.5px dashed color-mix(in srgb, var(--cui-primary) 38%, var(--cui-line));
     border-radius: var(--cui-radius-md);
     background: color-mix(in srgb, var(--cui-primary) 4%, var(--cui-surface-1));
     color: var(--cui-text-primary);
     cursor: pointer;
     text-align: center;
+    transition:
+      border-color var(--cui-duration-fast) var(--cui-ease-out),
+      background-color var(--cui-duration-fast) var(--cui-ease-out);
   }
 
   .add-connect-tile:hover {
@@ -577,18 +586,18 @@
     border-radius: 50%;
     display: grid;
     place-items: center;
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 45%, var(--cui-glass-border));
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 45%, var(--cui-line));
     background: color-mix(in srgb, var(--cui-primary) 12%, var(--cui-surface-0));
     color: var(--cui-primary);
   }
 
   .add-connect-tile strong {
     font-family: var(--cui-font-heading);
-    font-size: 0.86rem;
+    font-size: var(--cui-text-sm);
   }
 
   .add-connect-tile > span:last-child {
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
   }
 
@@ -602,7 +611,7 @@
 
   .modal-icon {
     color: var(--cui-primary);
-    font-size: 1.25rem;
+    font-size: var(--cui-text-xl);
     margin-top: 2px;
   }
 
@@ -632,8 +641,8 @@
     flex-direction: column;
     gap: 0.45rem;
     padding: 0.85rem;
-    border-radius: var(--cui-radius-card, 10px);
-    border: 1px solid var(--cui-glass-border);
+    border-radius: var(--cui-radius-surface);
+    border: 1px solid var(--cui-line);
     background: var(--cui-surface-2);
     color: var(--cui-text-primary);
     text-align: left;
@@ -658,12 +667,12 @@
 
   .picker-top strong {
     font-family: var(--cui-font-heading);
-    font-size: 0.86rem;
+    font-size: var(--cui-text-sm);
   }
 
   .picker-tile p {
     margin: 0;
-    font-size: 0.74rem;
+    font-size: var(--cui-text-xs);
     line-height: 1.45;
     color: var(--cui-text-secondary);
   }
@@ -672,5 +681,12 @@
     display: flex;
     justify-content: flex-end;
     width: 100%;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .mini-btn,
+    .add-connect-tile {
+      transition: none;
+    }
   }
 </style>

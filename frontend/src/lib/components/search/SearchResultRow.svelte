@@ -6,15 +6,14 @@
     Cloud,
     Download,
     RotateCw,
-    Server,
     Zap,
   } from 'lucide-svelte';
   import { resolve } from '$app/paths';
-  import { Badge } from '@media-set/core-ui';
   import type { ReleaseVerdictDto } from '$lib/api/generated/ReleaseVerdictDto';
   import type { ResultRow } from '$lib/stores/search.reducer';
   import type { TargetDto } from '$lib/api/generated/TargetDto';
   import type { GrabPath } from '$lib/stores/search.paths';
+  import { Tag } from '@media-set/core-ui';
   import { byteStyles, formatBytes } from '$lib/utils/format';
   import {
     formatDebridBadgeCode,
@@ -61,18 +60,18 @@
 
   const effectiveDebridProvider = $derived.by(() => {
     if (row.cache.kind === 'cached') {
+      const provider = sourceLabels[row.cache.provider] ?? row.cache.provider;
       return (
-        normalizeDebridProviderName(row.cache.provider) ??
-        streamMeta.debridProvider ??
-        (row.cache.provider || 'Debrid')
+        normalizeDebridProviderName(provider) ??
+        (choosePath ? 'TorBox' : streamMeta.debridProvider) ??
+        (provider && !isOpaquePluginUuid(provider) ? provider : 'Debrid')
       );
     }
     return streamMeta.debridProvider;
   });
 
-  const isInstantCached = $derived(
-    row.cache.kind === 'cached' || streamMeta.debridCacheState === 'instant',
-  );
+  // Addon names may claim a cache hit before the server checks it.
+  const isInstantCached = $derived(row.cache.kind === 'cached');
 
   const isUncachedDebrid = $derived(
     !isInstantCached &&
@@ -112,108 +111,84 @@
 
   const coverage = $derived.by(() => {
     const c = row.coverage;
-    if (c.kind === 'season_pack')
-      return target.kind === 'episode' && target.season === c.season
-        ? `SEASON PACK · S${String(target.season).padStart(2, '0')}E${String(target.episode).padStart(2, '0')}`
-        : `SEASON ${String(c.season).padStart(2, '0')} PACK`;
-    if (c.kind === 'multi_season') return `SEASONS ${c.seasons.join(', ')}`;
+    if (c.kind === 'season_pack' || c.kind === 'multi_season') {
+      const pack =
+        c.kind === 'season_pack' ? `Season ${c.season} pack` : `Seasons ${c.seasons.join(', ')}`;
+      return `${pack} · ${target.kind === 'episode' ? 'Episode unverified' : 'Contents unverified'}`;
+    }
     if (c.kind === 'episodes')
       return `S${String(c.season).padStart(2, '0')}${
         c.episodes.length === 1
           ? `E${String(c.episodes[0]).padStart(2, '0')}`
-          : ` · ${c.episodes.length} EP`
+          : ` · ${c.episodes.length} episodes`
       }`;
     return '';
   });
 
   const hasDetails = $derived(
-    Boolean(effectiveVerdict) ||
+    displayTitle !== row.name ||
+      Boolean(effectiveVerdict) ||
       uniqueSources.length > 0 ||
       Boolean(coverage) ||
       Boolean(distinctIndexer),
   );
 </script>
 
-<article class="release-card" class:new={row.new} aria-label={displayTitle}>
+<article class="release-row" class:new={row.new} aria-label={displayTitle}>
   <div class="release-main">
     <div class="release-info">
-      <strong class="release-title" title={row.name !== displayTitle ? row.name : undefined}>
+      <strong
+        id="name-{uid}"
+        class="release-title"
+        title={row.name !== displayTitle ? row.name : undefined}
+      >
         {displayTitle}
       </strong>
 
-      <div class="badge-row">
-        {#if isInstantCached}
-          <Badge
-            variant="success"
-            size="xs"
-            noDot
-            title={debridBadgeCode
-              ? `${debridBadgeCode} · Instant Debrid cached stream`
-              : 'Instant Debrid cached stream'}
-            ><Zap size={14} aria-hidden="true" />{effectiveDebridProvider ?? 'Debrid'} Instant</Badge
-          >
-        {:else if isUncachedDebrid}
-          <Badge variant="info" size="xs" noDot title="Uncached — downloads to Debrid cloud first"
-            ><Cloud size={14} aria-hidden="true" />{effectiveDebridProvider ?? 'Debrid'} Cloud</Badge
-          >
-        {/if}
-        {#each uniqueSources as sourceName (sourceName)}
-          <Badge variant="source" size="xs" text={sourceName} />
-        {/each}
-        {#if distinctIndexer}
-          <span class="pill pill-indexer" title="Tracker / indexer origin">
-            <Server size={14} aria-hidden="true" />{distinctIndexer}
-          </span>
-        {/if}
-        {#if qualityLabel}
-          <span class="pill pill-quality">{qualityLabel}</span>
-        {/if}
-        {#if coverage}
-          <span class="pill pill-coverage">{coverage}</span>
-        {/if}
-        {#each releaseTraits as trait (trait.label)}
-          <span
-            class="pill"
-            class:pill-lang={trait.category === 'language'}
-            class:pill-hdr={trait.category === 'hdr'}
-            class:pill-codec={trait.category === 'video'}
-            class:pill-audio={trait.category === 'audio'}
-          >
-            {trait.label}
-          </span>
-        {/each}
-        {#if effectiveVerdict}
-          <span
-            class="pill"
-            class:pill-verdict-ok={effectiveVerdict.accepted}
-            class:pill-verdict-veto={!effectiveVerdict.accepted}
-            title={effectiveVerdict.accepted
-              ? `Accepted by profile (${effectiveVerdict.total_score} pts)`
-              : effectiveVerdict.rejection_reasons.join(' · ')}
-          >
-            {effectiveVerdict.accepted
-              ? `${effectiveVerdict.total_score >= 0 ? '+' : ''}${effectiveVerdict.total_score} PTS`
-              : 'PROFILE VETO'}
-          </span>
-        {/if}
-      </div>
-
       <div class="signals">
-        {#if debridBadgeCode}
-          <span class="debrid-code" class:instant={isInstantCached}>{debridBadgeCode}</span>
-        {/if}
-        {#if effectiveSizeBytes !== null}
-          <span>{formatBytes(effectiveSizeBytes, byteStyles.results)}</span>
-        {:else}
-          <span>Size unknown</span>
-        {/if}
+        {#if qualityLabel}<b>{qualityLabel}</b>{/if}
+        <span
+          >{effectiveSizeBytes === null
+            ? 'Size unknown'
+            : formatBytes(effectiveSizeBytes, byteStyles.results)}</span
+        >
         {#if effectiveSeeders !== null}
-          <span class:low-seed={effectiveSeeders === 0}>{effectiveSeeders} seeders</span>
+          <span class:warning={effectiveSeeders === 0}
+            >{effectiveSeeders} {effectiveSeeders === 1 ? 'seeder' : 'seeders'}</span
+          >
         {/if}
-        {#if row.candidates.length > 1}
-          <span>{row.candidates.length} offers</span>
+        {#if row.candidates.length > 1}<span>{row.candidates.length} offers</span>{/if}
+        {#if isInstantCached}
+          <span class="cached"
+            ><Zap size={16} aria-hidden="true" />{effectiveDebridProvider ?? 'Debrid'} cached</span
+          >
+        {:else if row.cache.kind === 'unknown' && streamMeta.debridCacheState === 'instant'}
+          <span>{effectiveDebridProvider ?? 'Debrid'} · Cache unverified</span>
+        {:else if isUncachedDebrid}
+          <span
+            ><Cloud size={16} aria-hidden="true" />{effectiveDebridProvider ?? 'Debrid'} cloud</span
+          >
+        {/if}
+        {#if coverage}<span>{coverage}</span>{/if}
+        {#if effectiveVerdict}
+          <span class:warning={!effectiveVerdict.accepted}>
+            {effectiveVerdict.accepted
+              ? `${effectiveVerdict.total_score >= 0 ? '+' : ''}${effectiveVerdict.total_score} pts`
+              : 'Rejected by profile'}
+          </span>
         {/if}
       </div>
+      {#if uniqueSources.length || distinctIndexer || releaseTraits.length}
+        <div class="metadata">
+          {#if uniqueSources.length}<span>{uniqueSources.join(', ')}</span>{/if}
+          {#if distinctIndexer}<span>{distinctIndexer}</span>{/if}
+          {#each releaseTraits as trait (trait.label)}<Tag
+              label={trait.label}
+              variant="format"
+              size="xs"
+            />{/each}
+        </div>
+      {/if}
     </div>
 
     <div class="actions">
@@ -223,8 +198,10 @@
           class="details-btn"
           onclick={() => (expanded = !expanded)}
           aria-expanded={expanded}
+          aria-controls={expanded ? `details-${uid}` : undefined}
+          aria-describedby="name-{uid}"
         >
-          {expanded ? 'Hide' : 'Why'}
+          Details
           {#if expanded}<ChevronUp size={16} aria-hidden="true" />{:else}<ChevronDown
               size={16}
               aria-hidden="true"
@@ -243,7 +220,7 @@
         </div>
       {:else}
         {#if choosePath}
-          <fieldset class="path-switch" aria-label="Download transport">
+          <fieldset class="path-switch" disabled={busy} aria-label="Download transport">
             <label class:selected={path === 'cached'}>
               <input type="radio" name="path-{uid}" value="cached" bind:group={path} />
               <span>{effectiveDebridProvider ?? 'TorBox'}</span>
@@ -255,11 +232,12 @@
           </fieldset>
         {/if}
         {#if grabbed === 'error'}
-          <span role="alert" class="grab-error">Failed</span>
+          <span role="alert" class="grab-error">Could not queue</span>
         {/if}
         <button
           type="button"
           class="get-btn"
+          aria-describedby="name-{uid}"
           disabled={busy || !candidate}
           aria-busy={busy}
           onclick={() => candidate && onGrab(candidate, choosePath ? path : undefined)}
@@ -275,16 +253,17 @@
   </div>
 
   {#if expanded}
-    <div class="details-drawer">
+    <div class="details-drawer" id="details-{uid}">
+      {#if displayTitle !== row.name}<p>{row.name}</p>{/if}
       <div class="detail-grid">
         <div>
-          <small>SOURCES</small>
+          <small>Sources</small>
           <span>
             {uniqueSources.join(', ') || 'Direct'}{distinctIndexer ? ` · ${distinctIndexer}` : ''}
           </span>
         </div>
         <div>
-          <small>CACHE STATUS</small>
+          <small>Cache status</small>
           <span>
             {isInstantCached
               ? `Instant HTTP via ${effectiveDebridProvider ?? 'Debrid'}`
@@ -292,18 +271,18 @@
                 ? `Cloud download via ${effectiveDebridProvider ?? 'Debrid'} (uncached)`
                 : row.cache.kind === 'not_cached'
                   ? 'Peer / host transfer'
-                  : 'Unchecked'}
+                  : 'Unchecked'}{debridBadgeCode ? ` · ${debridBadgeCode}` : ''}
           </span>
         </div>
         {#if coverage}
           <div>
-            <small>COVERAGE</small>
+            <small>Coverage</small>
             <span>{coverage}</span>
           </div>
         {/if}
         {#if effectiveVerdict}
           <div>
-            <small>QUALITY PROFILE VERDICT</small>
+            <small>Quality profile</small>
             <span>
               {effectiveVerdict.accepted ? 'Accepted' : 'Rejected'} · {effectiveVerdict.total_score} pts
               ({effectiveVerdict.source_tier.replaceAll('_', ' ')})
@@ -314,13 +293,13 @@
 
       {#if effectiveVerdict && (effectiveVerdict.matched_traits.length > 0 || effectiveVerdict.rejection_reasons.length > 0)}
         <div class="verdict-traits">
-          {#each effectiveVerdict.matched_traits as trait (trait.label)}
-            <span class="trait-chip" class:negative={trait.points < 0}>
+          {#each effectiveVerdict.matched_traits as trait, index (index)}
+            <span class:warning={trait.points < 0}>
               {trait.label} ({trait.points >= 0 ? `+${trait.points}` : trait.points})
             </span>
           {/each}
-          {#each effectiveVerdict.rejection_reasons as reason (reason)}
-            <span class="trait-chip veto">{reason}</span>
+          {#each effectiveVerdict.rejection_reasons as reason, index (index)}
+            <span class="warning">{reason}</span>
           {/each}
         </div>
       {/if}
@@ -329,20 +308,26 @@
 </article>
 
 <style>
-  .release-card {
+  .release-row {
     container: result-row / inline-size;
     padding: var(--cui-space-sm) var(--cui-space-xs);
-    border-bottom: 1px solid var(--cui-glass-border);
+    border-bottom: 1px solid var(--cui-line, var(--cui-glass-border));
     overflow-wrap: anywhere;
     font-variant-numeric: tabular-nums;
   }
   @media (hover: hover) {
-    .release-card:hover {
+    .release-row:hover {
       background: var(--cui-surface-hover);
     }
   }
-  .release-card.new {
+  .release-row.new {
     background: var(--cui-surface-selected);
+  }
+
+  .signals b,
+  .release-title {
+    color: var(--cui-text-primary);
+    font-weight: 600;
   }
 
   .release-main {
@@ -355,7 +340,7 @@
   .release-info {
     display: flex;
     flex-direction: column;
-    gap: 0.35rem;
+    gap: var(--cui-space-xxs);
     min-width: 0;
     flex: 1;
   }
@@ -363,87 +348,35 @@
   .release-title {
     display: block;
     overflow-wrap: anywhere;
-    color: var(--cui-text-primary);
     font-size: var(--cui-text-sm);
-    font-weight: 700;
-    line-height: 1.35;
+    line-height: 1.45;
   }
 
-  .badge-row {
+  .signals,
+  .metadata,
+  .verdict-traits {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 5px;
-  }
-
-  .badge-row :global(.badge),
-  .pill {
-    max-width: 100%;
-    white-space: normal;
-    font-size: var(--cui-text-xs);
-    letter-spacing: normal;
-    line-height: 1.35;
-  }
-  .pill {
-    display: inline-flex;
-    gap: 4px;
-    align-items: center;
-    padding: 2px 5px;
-    font-weight: 600;
+    gap: var(--cui-space-xxs) var(--cui-space-sm);
     color: var(--cui-text-secondary);
-  }
-  .pill-coverage,
-  .pill-quality {
-    color: var(--cui-primary);
-  }
-  .pill-indexer,
-  .pill-codec,
-  .pill-audio {
-    color: var(--cui-text-primary);
-  }
-  .pill-lang,
-  .pill-verdict-ok {
-    color: var(--cui-secondary);
-  }
-  .pill-hdr {
-    color: var(--cui-gold);
-  }
-  .pill-verdict-veto {
-    color: var(--cui-danger);
-  }
-  .pill-verdict-ok,
-  .pill-verdict-veto {
-    background: color-mix(in srgb, currentColor 10%, transparent);
-    border-radius: var(--cui-radius-sm);
+    font-size: var(--cui-text-xs);
+    line-height: 1.5;
   }
 
   .signals {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--cui-space-sm);
-    font: 600 var(--cui-text-xs)/1.2 var(--cui-font-mono);
+    font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    color: var(--cui-text-secondary);
   }
 
-  .signals span + span::before {
-    content: '·';
-    margin-right: var(--cui-space-sm);
-    opacity: 0.55;
+  .signals span {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--cui-space-xxs);
   }
 
-  .signals .debrid-code {
-    color: var(--cui-info);
-    font-weight: 800;
-  }
-
-  .signals .debrid-code.instant {
-    color: var(--cui-secondary);
-  }
-
-  .signals .low-seed {
-    color: var(--cui-danger);
+  .warning {
+    color: var(--cui-warning);
   }
 
   .actions {
@@ -451,7 +384,7 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: flex-end;
-    gap: 0.45rem;
+    gap: var(--cui-space-xs);
     max-width: 50%;
   }
 
@@ -461,8 +394,8 @@
     display: inline-flex;
     margin: 0;
     padding: 2px;
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-control, 8px);
+    border: 1px solid var(--cui-line, var(--cui-glass-border));
+    border-radius: min(var(--cui-radius-control, 6px), 6px);
     background: var(--cui-input-bg);
     gap: 2px;
   }
@@ -471,11 +404,10 @@
     position: relative;
     display: inline-flex;
     align-items: center;
-    min-height: 32px;
+    min-height: calc(var(--cui-control-height, 40px) - 8px);
     padding: 0 9px;
-    border-radius: 6px;
-    font: 700 var(--cui-text-xs)/1 var(--cui-font-mono);
-    text-transform: uppercase;
+    border-radius: min(var(--cui-radius-sm, 4px), 4px);
+    font: 600 var(--cui-text-xs)/1.35 var(--cui-font-body);
     color: var(--cui-text-secondary);
     cursor: pointer;
   }
@@ -499,10 +431,10 @@
     justify-content: center;
   }
   button {
-    min-height: 36px;
+    min-height: var(--cui-control-height, 40px);
     padding: 0 13px;
-    border: 1px solid var(--cui-glass-border);
-    border-radius: var(--cui-radius-control, 8px);
+    border: 1px solid var(--cui-line, var(--cui-glass-border));
+    border-radius: min(var(--cui-radius-control, 6px), 6px);
     background: var(--cui-input-bg);
     color: var(--cui-text-secondary);
     font: 600 var(--cui-text-sm) var(--cui-font-body);
@@ -513,10 +445,23 @@
       color var(--cui-duration-fast) var(--cui-ease-standard);
   }
 
-  button:hover:not(:disabled) {
-    color: var(--cui-text-primary);
-    border-color: var(--cui-glass-border-active);
-    background: var(--cui-surface-hover);
+  .details-btn {
+    border-color: transparent;
+    background: transparent;
+  }
+
+  @media (hover: hover) {
+    button:hover:not(:disabled) {
+      color: var(--cui-text-primary);
+      border-color: var(--cui-glass-border-active);
+      background: var(--cui-surface-hover);
+    }
+
+    .get-btn:hover:not(:disabled) {
+      color: var(--cui-surface-0);
+      background: var(--cui-primary);
+      border-color: var(--cui-primary);
+    }
   }
 
   .path-switch label:has(input:focus-visible),
@@ -536,18 +481,11 @@
     border-color: color-mix(in srgb, var(--cui-primary) 42%, var(--cui-glass-border));
   }
 
-  .get-btn:hover:not(:disabled) {
-    color: var(--cui-surface-0);
-    background: var(--cui-primary);
-    border-color: var(--cui-primary);
-  }
-
   .grabbed-cluster {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
+    gap: var(--cui-space-xs);
+    font-size: var(--cui-text-sm);
   }
 
   .cached {
@@ -566,56 +504,33 @@
   }
 
   .grab-error {
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
+    font-size: var(--cui-text-sm);
     color: var(--cui-danger);
   }
 
   .details-drawer {
     margin-top: var(--cui-space-sm);
     padding-top: var(--cui-space-sm);
-    border-top: 1px solid var(--cui-glass-border);
+    border-top: 1px solid var(--cui-line, var(--cui-glass-border));
+    color: var(--cui-text-secondary);
+    font-size: var(--cui-text-sm);
     display: flex;
     flex-direction: column;
-    gap: 0.45rem;
+    gap: var(--cui-space-xs);
   }
 
   .detail-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-    gap: 0.5rem;
-    font-size: 0.75rem;
-    color: var(--cui-text-secondary);
+    gap: var(--cui-space-xs);
   }
 
   .detail-grid small {
     display: block;
-    font: 800 var(--cui-text-xs)/1.2 var(--cui-font-mono);
-    letter-spacing: 0.08em;
-    color: var(--cui-text-secondary);
-    margin-bottom: 2px;
-  }
-
-  .verdict-traits {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 5px;
-  }
-
-  .trait-chip {
-    padding: 2px 8px;
-    border-radius: var(--cui-radius-full);
-    font: 700 var(--cui-text-xs)/1.3 var(--cui-font-mono);
-    background: color-mix(in srgb, var(--cui-secondary) 12%, var(--cui-surface-1));
-    border: 1px solid color-mix(in srgb, var(--cui-secondary) 36%, transparent);
-    color: var(--cui-secondary);
-  }
-
-  .trait-chip.negative,
-  .trait-chip.veto {
-    background: color-mix(in srgb, var(--cui-danger) 12%, var(--cui-surface-1));
-    border-color: color-mix(in srgb, var(--cui-danger) 36%, transparent);
-    color: var(--cui-danger);
+    font-size: var(--cui-text-xs);
+    font-weight: 600;
+    color: var(--cui-text-primary);
+    margin-block-end: var(--cui-space-xxs);
   }
 
   @container result-row (width < 690px) {
@@ -639,6 +554,11 @@
     .get-btn {
       flex: 1;
       min-height: var(--cui-touch-min);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    button {
+      transition: none;
     }
   }
 </style>

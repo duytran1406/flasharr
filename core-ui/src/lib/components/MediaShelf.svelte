@@ -1,26 +1,14 @@
-<!--
-  MediaShelf — horizontal, snap-scrolling row of media cards.
-
-  RECOVERY NOTE: the scoped <style> below is recovered verbatim from compiled
-  CSS (svelte-pv6a8e in every 2026-07..09 build, svelte-hblx8l in 2026-04-28).
-  The component's JS was tree-shaken out of every surviving build, so the
-  markup and script are a reconstruction from (a) the class names in that CSS,
-  (b) the delegated events registered by its module (touchstart/move/end,
-  mousedown/move/up, focusin/focusout, click) and (c) how the 2026-05-14
-  frontend calls it: <MediaShelf title items keyExtractor>{#snippet card(item, index, isHovered)}.
--->
+<!-- Lucian UX/UI Prompt #339 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#339 -->
 <script lang="ts" generics="T">
-  import type { Snippet } from "svelte";
+  import { onMount, type Snippet } from 'svelte';
 
   interface Props {
     items: T[];
-    /** Card renderer: (item, index, isHovered) */
     card: Snippet<[T, number, boolean]>;
     title?: string;
+    heading?: Snippet;
     keyExtractor?: (item: T, index: number) => string | number;
-    /** Netflix-style "Top 10" row with outlined rank numbers */
     top10?: boolean;
-    /** Card height (any CSS length); feeds --card-h */
     cardHeight?: string;
     class?: string;
   }
@@ -29,251 +17,321 @@
     items,
     card,
     title,
+    heading,
     keyExtractor,
     top10 = false,
     cardHeight,
-    class: cls = "",
+    class: cls = '',
   }: Props = $props();
-
-  let track = $state<HTMLElement>();
+  let track: HTMLDivElement;
+  let row: HTMLDivElement;
   let hoveredIndex = $state<number | null>(null);
+  let x = $state(0);
+  let max = $state(0);
+  let width = $state(0);
+  const atStart = $derived(x <= 1);
+  const atEnd = $derived(x >= max - 1);
+  const fraction = $derived(width / (max + width || 1));
+  let frame = 0;
+  let drag: { id: number; start: number; offset: number; samples: [number, number][] } | null =
+    null;
+  let moved = false;
 
-  // ── drag-to-scroll (mouse) ──
-  let dragging = false;
-  let dragMoved = false;
-  let dragStartX = 0;
-  let dragStartScroll = 0;
-
-  function onMouseDown(e: MouseEvent) {
-    if (e.button !== 0 || !track) return;
-    dragging = true;
-    dragMoved = false;
-    dragStartX = e.clientX;
-    dragStartScroll = track.scrollLeft;
+  function stop() {
+    cancelAnimationFrame(frame);
+    track?.classList.remove('is-gliding');
   }
 
-  function onMouseMove(e: MouseEvent) {
-    if (!dragging || !track) return;
-    const dx = e.clientX - dragStartX;
-    if (Math.abs(dx) > 5) dragMoved = true;
-    if (dragMoved) {
+  onMount(() => {
+    const observer = new ResizeObserver(() => {
+      stop();
+      width = track.clientWidth;
+      max = Math.max(0, track.scrollWidth - width);
+      x = track.scrollLeft;
+    });
+    observer.observe(track);
+    observer.observe(row);
+    return () => {
+      observer.disconnect();
+      stop();
+    };
+  });
+
+  // Scroll the real track, not a translated clone: Tab, touch and wheel stay native.
+  function glide(delta: number, velocity = 0) {
+    const [first, second] = row.children;
+    if (!first || !second) return;
+    stop();
+    const step = second.getBoundingClientRect().left - first.getBoundingClientRect().left;
+    if (step <= 0) return;
+    const from = track.scrollLeft;
+    const snapped = Math.round((from + velocity * 0.28) / step) * step;
+    const to = Math.max(0, Math.min(max, snapped + delta * step));
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      track.scrollLeft = to;
+      return;
+    }
+    const start = performance.now();
+    const duration = Math.min(650, 260 + Math.abs(to - from) * 0.9);
+    track.classList.add('is-gliding');
+    function paint(now: number) {
+      const t = Math.max(0, Math.min(1, (now - start) / duration));
+      track.scrollLeft = from + (to - from) * (1 - (1 - t) ** 3);
+      if (t < 1) frame = requestAnimationFrame(paint);
+      else stop();
+    }
+    frame = requestAnimationFrame(paint);
+  }
+
+  function startDrag(e: PointerEvent) {
+    stop();
+    moved = false;
+    if (e.pointerType !== 'mouse' || e.button !== 0 || !max) return;
+    drag = {
+      id: e.pointerId,
+      start: e.clientX,
+      offset: track.scrollLeft,
+      samples: [[performance.now(), e.clientX]],
+    };
+  }
+
+  function moveDrag(e: PointerEvent) {
+    if (!drag || drag.id !== e.pointerId) return;
+    const dx = drag.start - e.clientX;
+    if (!moved && Math.abs(dx) < 5) return;
+    if (!moved) {
+      moved = true;
+      track.setPointerCapture(e.pointerId);
+      track.classList.add('is-drag');
+    }
+    track.scrollLeft = drag.offset + dx;
+    drag.samples.push([performance.now(), e.clientX]);
+    if (drag.samples.length > 6) drag.samples.shift();
+  }
+
+  function endDrag(e: PointerEvent) {
+    if (!drag || drag.id !== e.pointerId) return;
+    const samples = drag.samples;
+    drag = null;
+    if (!moved) return;
+    track.classList.remove('is-drag');
+    const [t0, left] = samples[0];
+    const [t1, right] = samples[samples.length - 1];
+    const dt = (t1 - t0) / 1000;
+    const velocity = dt > 0.01 && performance.now() - t1 < 100 ? (left - right) / dt : 0;
+    glide(0, Math.max(-1800, Math.min(1800, velocity)));
+  }
+
+  function keydown(e: KeyboardEvent) {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    if ((e.target as Element).closest('input, textarea, select, [contenteditable]')) return;
+    const slot = (e.target as HTMLElement).closest('[data-index]');
+    if (!slot) return;
+    const next = e.key === 'ArrowRight' ? slot.nextElementSibling : slot.previousElementSibling;
+    const target = next?.querySelector<HTMLElement>(
+      'a[href]:not([tabindex="-1"]),button:not(:disabled)',
+    );
+    if (target) {
       e.preventDefault();
-      track.scrollLeft = dragStartScroll - dx;
+      stop();
+      target.focus();
     }
-  }
-
-  function onMouseUp() {
-    dragging = false;
-  }
-
-  /** Swallow the click that ends a drag so cards don't navigate. */
-  function onClick(e: MouseEvent) {
-    if (dragMoved) {
-      e.preventDefault();
-      e.stopPropagation();
-      dragMoved = false;
-    }
-  }
-
-  // ── touch: first tap "hovers" (expands) a card, scrolling cancels it ──
-  let touchStartX = 0;
-  let touchMoved = false;
-
-  function onTouchStart(e: TouchEvent) {
-    touchStartX = e.touches[0]?.clientX ?? 0;
-    touchMoved = false;
-  }
-
-  function onTouchMove(e: TouchEvent) {
-    const x = e.touches[0]?.clientX ?? 0;
-    if (Math.abs(x - touchStartX) > 8) {
-      touchMoved = true;
-      hoveredIndex = null;
-    }
-  }
-
-  function onTouchEnd(e: TouchEvent) {
-    if (touchMoved) return;
-    const slot = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-index]");
-    if (slot) hoveredIndex = Number(slot.dataset.index);
-  }
-
-  function keyOf(item: T, index: number) {
-    return keyExtractor ? keyExtractor(item, index) : index;
   }
 </script>
 
-<section
-  class="row-wrapper {cls}"
-  style={cardHeight ? `--card-h: ${cardHeight};` : undefined}
->
-  {#if title}
-    <h2 class="shelf-title font-heading">
-      {title}
-    </h2>
+<section class="ux u339 row-wrapper {cls}" style:--card-h={cardHeight} aria-label={title}>
+  {#if heading || title || max > 0}
+    <div class="u339-hd">
+      {#if heading}{@render heading()}{:else if title}<h2 class="row-title">{title}</h2>{/if}
+      {#if max > 0}
+        <button
+          type="button"
+          aria-label="Previous card"
+          aria-disabled={atStart}
+          onclick={() => !atStart && glide(-1)}
+        >
+          <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M9 2.5L4.5 7 9 11.5" /></svg>
+        </button>
+        <button
+          type="button"
+          aria-label="Next card"
+          aria-disabled={atEnd}
+          onclick={() => !atEnd && glide(1)}
+        >
+          <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M5 2.5L9.5 7 5 11.5" /></svg>
+        </button>
+      {/if}
+    </div>
   {/if}
-
-  <div class="balloon-overflow">
-    <!-- svelte-ignore a11y_no_noninteractive_element_interactions (drag-to-scroll) -->
-    <div
-      bind:this={track}
-      class="row-track no-scrollbar"
-      class:top10-track={top10}
-      role="list"
-      ontouchstart={onTouchStart}
-      ontouchmove={onTouchMove}
-      ontouchend={onTouchEnd}
-      onmousedown={onMouseDown}
-      onmousemove={onMouseMove}
-      onmouseup={onMouseUp}
-      onmouseleave={onMouseUp}
-    >
-      {#each items as item, index (keyOf(item, index))}
-        <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events (hover tracking; cards themselves are links) -->
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions (cards are keyboard-operable links) -->
+  <div
+    bind:this={track}
+    class="u339-tr row-track no-scrollbar"
+    class:top10-track={top10}
+    role="list"
+    onpointerdown={startDrag}
+    onpointermove={moveDrag}
+    onpointercancel={endDrag}
+    onpointerup={endDrag}
+    onpointerleave={(e) => {
+      if (!moved) endDrag(e);
+    }}
+    ondragstart={(e) => e.preventDefault()}
+    onwheel={stop}
+    onkeydown={keydown}
+    onscroll={() => (x = track.scrollLeft)}
+    onclickcapture={(e) => {
+      if (moved && e.detail) {
+        e.preventDefault();
+        e.stopPropagation();
+        moved = false;
+      }
+    }}
+  >
+    <div class="u339-rw" bind:this={row} role="presentation">
+      {#each items as item, index (keyExtractor ? keyExtractor(item, index) : index)}
         <div
           class="card-slot"
           class:top10-slot={top10}
           role="listitem"
           data-index={index}
-          onmouseenter={() => (hoveredIndex = index)}
-          onmouseleave={() => (hoveredIndex = null)}
+          onpointerenter={(e) => {
+            if (e.pointerType === 'mouse') hoveredIndex = index;
+          }}
+          onpointerleave={() => (hoveredIndex = null)}
           onfocusin={() => (hoveredIndex = index)}
           onfocusout={() => (hoveredIndex = null)}
-          onclick={onClick}
         >
-          {#if top10}
-            <span class="top10-number" aria-hidden="true">{index + 1}</span>
-            <div class="top10-card-wrapper">
-              {@render card(item, index, hoveredIndex === index)}
-            </div>
-          {:else}
-            {@render card(item, index, hoveredIndex === index)}
-          {/if}
+          {#if top10}<span class="top10-number" aria-hidden="true">{index + 1}</span>{/if}
+          {@render card(item, index, hoveredIndex === index)}
         </div>
       {/each}
     </div>
   </div>
+  {#if max > 0}
+    <div class="u339-pg" aria-hidden="true">
+      <i style:width={`${fraction * 100}%`} style:transform={`translateX(${(x / width) * 100}%)`}
+      ></i>
+    </div>
+  {/if}
 </section>
 
 <style>
   .row-wrapper {
     width: 100%;
-    max-width: 100%;
+    min-width: 0;
+    container-type: inline-size;
+    --inset: var(--shelf-inset, var(--cui-screen-margin));
   }
-
-  .shelf-title {
-    padding: 0 var(--cui-screen-margin);
-    font-size: var(--cui-text-lg);
-    font-weight: 700;
-    color: var(--cui-text-primary);
-  }
-
-  .row-wrapper:hover {
-    z-index: 50;
-  }
-
-  .row-track {
+  .u339-hd {
     display: flex;
-    flex-flow: row nowrap;
-    width: 100%;
-    gap: var(--s-sm);
-    overflow-x: auto;
-    overflow-y: visible;
-    padding: var(--s-md) var(--screen-margin);
-    scroll-padding-left: var(--screen-margin);
-    align-items: flex-start;
-    scroll-snap-type: x mandatory;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding-inline: var(--inset);
   }
-
-  .balloon-overflow {
-    overflow-x: hidden;
-    position: relative;
-    z-index: 1;
-    width: 100%;
+  .row-title {
+    margin-inline-end: auto;
+    font-size: var(--cui-text-xl);
   }
-
-  .row-track.top10-track {
-    padding-top: calc(var(--s-md) + 30px);
-    padding-bottom: calc(var(--s-md) + 40px);
-  }
-
-  .card-slot {
-    height: var(--card-h, 250px);
-    flex-shrink: 0;
-    scroll-snap-align: start;
-    position: relative;
-    z-index: 1;
+  .u339-hd button {
+    width: 32px;
+    height: 32px;
+    display: grid;
+    place-items: center;
+    background: var(--cui-surface-2);
+    box-shadow: inset 0 0 0 1px var(--cui-line);
+    color: var(--cui-text-primary);
+    border: 0;
+    border-radius: 50%;
     transition:
-      transform 0.5s cubic-bezier(0.25, 0.46, 0.45, 0.94),
-      z-index 0s;
+      opacity 0.2s,
+      transform 0.15s;
   }
-
-  .card-slot:hover {
-    z-index: 100;
+  .u339-hd button[aria-disabled='true'] {
+    opacity: 0.35;
+    cursor: default;
   }
-
-  @media (max-width: 768px) {
-    :global(.media-card) {
-      --card-h: 170px;
-    }
+  .u339-hd svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
-
-  /* ── Top 10 ── */
+  .u339-pg {
+    height: 4px;
+    border-radius: 2px;
+    margin-inline: var(--inset);
+    background: var(--cui-line);
+    overflow: hidden;
+  }
+  .u339-pg i {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--cui-primary);
+    transition: transform 0.3s;
+  }
+  .u339-tr {
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: var(--inset);
+    overscroll-behavior-x: contain;
+    touch-action: pan-y;
+    user-select: none;
+  }
+  .u339-tr.is-drag,
+  .u339-tr.is-gliding {
+    scroll-snap-type: none;
+  }
+  .u339-tr.is-drag,
+  .u339-tr.is-drag :global(*) {
+    cursor: grabbing;
+  }
+  .u339-rw {
+    display: flex;
+    width: max-content;
+    gap: var(--cui-space-md);
+    padding: var(--cui-space-sm) var(--inset);
+  }
+  .u339-rw:empty {
+    padding: 0;
+  }
+  .card-slot {
+    position: relative;
+    scroll-snap-align: start;
+    width: var(--shelf-width, auto);
+  }
   .top10-slot {
     display: flex;
     align-items: flex-end;
-    position: relative;
-    padding-left: 3rem;
-    overflow: visible;
+    padding-inline-start: 2.5rem;
   }
-
   .top10-number {
-    position: relative;
-    height: var(--card-h);
-    display: flex;
-    align-items: flex-end;
-    font-size: calc(var(--card-h) * 0.784);
-    line-height: 0.69;
-    font-weight: 250;
-    font-family: var(--cui-font-display);
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    font: 800 calc(var(--card-h, 264px) * 0.6)/0.75 var(--cui-font-heading);
     color: transparent;
-    -webkit-text-stroke: 3px var(--cui-text-tertiary);
-    letter-spacing: 0.05em;
-    margin-right: calc(var(--card-h) * -0.2);
-    z-index: 0;
-    user-select: none;
-    pointer-events: none;
-    transition: all 0.4s var(--cui-ease-netflix);
-    overflow: visible;
+    -webkit-text-stroke: 2px var(--cui-line-strong);
   }
-
-  .card-slot:hover .top10-number {
-    color: var(--cui-text-primary);
-    -webkit-text-stroke: 0px transparent;
-    text-shadow:
-      0 0 15px color-mix(in srgb, var(--cui-primary) 80%, transparent),
-      0 0 30px color-mix(in srgb, var(--cui-primary) 50%, transparent),
-      0 0 50px color-mix(in srgb, var(--cui-primary) 20%, transparent);
-    transform: translateX(-5px) scale(1.02);
-  }
-
-  .top10-slot:hover {
-    transform: none !important;
-  }
-
-  .top10-card-wrapper {
-    position: relative;
-    z-index: 2;
-  }
-
-  @media (max-width: 768px) {
-    .top10-number {
-      margin-right: calc(var(--card-h) * -0.2);
-      -webkit-text-stroke: 2px var(--cui-text-tertiary);
+  @media (prefers-reduced-motion: no-preference) {
+    .u339-hd button[aria-disabled='false']:active {
+      transform: scale(0.92);
     }
-
-    .top10-slot {
-      padding-left: 1rem;
+  }
+  @media (pointer: coarse) {
+    .u339-hd button {
+      width: var(--cui-touch-min);
+      height: var(--cui-touch-min);
+    }
+  }
+  @media (max-width: 768px) {
+    .card-slot {
+      --card-h: 170px;
     }
   }
 </style>

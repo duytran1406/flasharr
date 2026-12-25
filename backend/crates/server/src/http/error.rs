@@ -100,6 +100,11 @@ impl ApiError {
         Self::new(ErrorCode::SessionRequired, "Log in to continue.")
     }
 
+    /// Authenticated caller lacks permission for this action (403).
+    pub fn forbidden(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::Forbidden, message)
+    }
+
     /// The request could not be parsed.
     pub fn bad_request(message: impl Into<String>) -> Self {
         Self::new(ErrorCode::BadRequest, message)

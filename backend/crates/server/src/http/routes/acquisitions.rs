@@ -7,7 +7,7 @@
 //! already being fetched answers `409 conflict` with the existing id. An action
 //! the current state does not allow answers `409 conflict` with that state.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use axum::{extract::State, http::StatusCode, Json};
 use flasharr_core::{
@@ -16,10 +16,10 @@ use flasharr_core::{
         acquisition::{AcquisitionState, Origin},
         ids::AcquisitionId,
         locator::{locator_from_torrent_base64, Locator, SensitiveUrl},
-        media::{MediaRef, Target},
+        media::{MediaKind, MediaRef, Target},
         CoreError, ErrorClass,
     },
-    ports::{AcquisitionFilter, PageRequest},
+    ports::{AcquisitionFilter, AddOptions, LibraryKind, PageRequest},
 };
 
 use crate::http::{
@@ -49,6 +49,47 @@ fn dto_of(
     AcquisitionDto::from_with_registry(acquisition, registry)
 }
 
+/// Project current Library metadata without changing acquisition state or batch labels.
+async fn hydrate_collections(
+    state: &AppState,
+    items: &mut [AcquisitionDto],
+) -> Result<(), ApiError> {
+    let Some(repo) = state.embedded_library.as_ref() else {
+        return Ok(());
+    };
+    let ids: HashSet<u32> = items
+        .iter()
+        .filter_map(|item| item.media_ref.as_ref())
+        .filter(|media| matches!(media.kind, crate::http::dto::searches::MediaKindDto::Movie))
+        .filter_map(|media| media.tmdb)
+        .collect();
+    let collections: HashMap<_, _> = repo
+        .movie_collections_by_tmdb_ids(&ids.into_iter().collect::<Vec<_>>())
+        .await?
+        .into_iter()
+        .map(|(movie, id, name)| (movie, (id, name)))
+        .collect();
+    for item in items {
+        if let Some(media) = item.media_ref.as_mut() {
+            let collection = matches!(media.kind, crate::http::dto::searches::MediaKindDto::Movie)
+                .then(|| media.tmdb.and_then(|id| collections.get(&id)))
+                .flatten();
+            media.collection_id = collection.map(|(id, _)| *id);
+            media.collection_name = collection.map(|(_, name)| name.clone());
+        }
+    }
+    Ok(())
+}
+
+async fn hydrated_dto(
+    state: &AppState,
+    acquisition: &flasharr_core::domain::acquisition::Acquisition,
+) -> Result<AcquisitionDto, ApiError> {
+    let mut dto = dto_of(state, acquisition);
+    hydrate_collections(state, std::slice::from_mut(&mut dto)).await?;
+    Ok(dto)
+}
+
 /// One page of acquisitions, newest first.
 pub async fn list(
     State(state): State<AppState>,
@@ -60,10 +101,9 @@ pub async fn list(
         cursor: query.cursor.clone(),
     };
     let (items, next_cursor) = state.acquisitions()?.list(&filter, &page).await?;
-    Ok(Json(AcquisitionPage {
-        items: items.iter().map(|item| dto_of(&state, item)).collect(),
-        next_cursor,
-    }))
+    let mut items: Vec<_> = items.iter().map(|item| dto_of(&state, item)).collect();
+    hydrate_collections(&state, &mut items).await?;
+    Ok(Json(AcquisitionPage { items, next_cursor }))
 }
 
 /// One acquisition.
@@ -72,7 +112,7 @@ pub async fn get(
     ApiPath(id): ApiPath<String>,
 ) -> Result<Json<AcquisitionDto>, ApiError> {
     let acquisition = state.acquisitions()?.get(&id_of(&id)?).await?;
-    Ok(Json(dto_of(&state, &acquisition)))
+    Ok(Json(hydrated_dto(&state, &acquisition).await?))
 }
 
 /// Creates an acquisition from a pasted link or an uploaded `.torrent` file.
@@ -83,6 +123,9 @@ pub async fn create(
     let service = state.acquisitions()?;
     let (locator, title) = resolve_intake(service, &body)?;
     let (media, target) = parse_media_and_target(&body)?;
+    if let Some(media) = &media {
+        ensure_library_title(&state, media).await?;
+    }
     let (batch_id, batch_name) = if body.batch_id.is_none() && body.batch_name.is_none() {
         if let Some(ref media_ref) = media {
             let collection = body
@@ -108,14 +151,87 @@ pub async fn create(
         batch_name,
     };
     match service.create(request).await? {
-        CreateOutcome::Created(created) => {
-            Ok((StatusCode::CREATED, Json(dto_of(&state, &created))))
-        }
+        CreateOutcome::Created(created) => Ok((
+            StatusCode::CREATED,
+            Json(hydrated_dto(&state, &created).await?),
+        )),
         CreateOutcome::Duplicate(existing) => Err(ApiError::conflict(
             "That link is already being downloaded.",
             serde_json::json!({ "existing_id": existing.id.as_str() }),
         )),
     }
+}
+
+/// A title grab must be tracked before any acquisition can start. Existing
+/// titles remain untouched, including monitoring and per-title configuration.
+pub(super) async fn ensure_library_title(
+    state: &AppState,
+    media: &MediaRef,
+) -> Result<(), ApiError> {
+    let (kind, identity) = match media.kind {
+        MediaKind::Movie => (LibraryKind::Radarr, "TMDB"),
+        MediaKind::Series => (LibraryKind::Sonarr, "TVDB"),
+    };
+    if !media.ids.tmdb.is_some_and(|id| id > 0)
+        && !media.ids.tvdb.is_some_and(|id| id > 0)
+        && !media
+            .ids
+            .imdb
+            .as_deref()
+            .is_some_and(|id| !id.trim().is_empty())
+    {
+        return Err(ApiError::new(
+            ErrorCode::Invalid,
+            format!("Cannot grab this title without a {identity} ID. Select an identified title and search again."),
+        ));
+    }
+    let manager = state.library_manager(kind).ok_or_else(|| ApiError::new(
+        ErrorCode::Unavailable,
+        "Cannot grab before adding this title to Library. Configure its Library manager and try again.",
+    ))?;
+    // Smart Grab submits several candidates concurrently. Serialize lookup/add
+    // so a second add cannot overwrite the first title's saved configuration.
+    let _guard = state.manual_grab_library_lock.lock().await;
+    let tracking_error = |error: CoreError| {
+        let message = format!("Cannot track this title in Library; no download was queued. Check Library settings and try again. {}", error.message());
+        let api = ApiError::from(error);
+        ApiError::new(api.code(), message)
+    };
+    let item = if let Some(existing) = manager.lookup(media).await.map_err(tracking_error)? {
+        existing
+    } else {
+        let added = manager
+            .add(
+                media,
+                &AddOptions {
+                    monitored: Some(false),
+                    search_on_add: Some(false),
+                    ..AddOptions::default()
+                },
+            )
+            .await
+            .map_err(tracking_error)?;
+        if let Some(library) = &state.library {
+            library.invalidate();
+        }
+        added
+    };
+    if item.library_id <= 0
+        || media
+            .ids
+            .tmdb
+            .zip(item.tmdb_id)
+            .is_some_and(|(expected, actual)| expected != actual)
+        || media
+            .ids
+            .tvdb
+            .zip(item.tvdb_id)
+            .is_some_and(|(expected, actual)| expected != actual)
+    {
+        return Err(ApiError::new(ErrorCode::Conflict,
+            "Library returned a different title; no download was queued. Check the title IDs in Library and search again."));
+    }
+    Ok(())
 }
 
 fn resolve_intake(
@@ -178,7 +294,7 @@ pub async fn pause(
         .pause(&id)
         .await
         .map_err(|e| action_error(e, before.state))?;
-    Ok(Json(dto_of(&state, &after)))
+    Ok(Json(hydrated_dto(&state, &after).await?))
 }
 
 /// Resumes a paused download; it continues from the bytes on disk.
@@ -193,7 +309,7 @@ pub async fn resume(
         .resume(&id)
         .await
         .map_err(|e| action_error(e, before.state))?;
-    Ok(Json(dto_of(&state, &after)))
+    Ok(Json(hydrated_dto(&state, &after).await?))
 }
 
 /// Cancels a download and removes what it downloaded.
@@ -208,7 +324,7 @@ pub async fn cancel(
         .cancel(&id)
         .await
         .map_err(|e| action_error(e, before.state))?;
-    Ok(Json(dto_of(&state, &after)))
+    Ok(Json(hydrated_dto(&state, &after).await?))
 }
 
 /// Starts a failed or cancelled download again.
@@ -223,7 +339,54 @@ pub async fn retry(
         .retry(&id)
         .await
         .map_err(|e| action_error(e, before.state))?;
-    Ok(Json(dto_of(&state, &after)))
+    Ok(Json(hydrated_dto(&state, &after).await?))
+}
+
+/// Retries one file's placement/import without resubmitting the shared transfer.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RetryFileImportRequest {
+    pub name: String,
+}
+
+pub async fn retry_file_import(
+    State(state): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+    ApiJson(body): ApiJson<RetryFileImportRequest>,
+) -> Result<Json<AcquisitionDto>, ApiError> {
+    if body.name.is_empty() || body.name.len() > 4096 || body.name.contains('\0') {
+        return Err(ApiError::new(
+            ErrorCode::Invalid,
+            "Invalid acquisition file name.",
+        ));
+    }
+    let service = state.acquisitions()?;
+    let id = id_of(&id)?;
+    let after = service
+        .supervisor()
+        .retry_file_import(&id, &body.name)
+        .await?;
+    Ok(Json(hydrated_dto(&state, &after).await?))
+}
+
+#[cfg(test)]
+mod file_retry_request_tests {
+    use super::RetryFileImportRequest;
+
+    #[test]
+    fn retry_names_one_file_and_rejects_unknown_fields() {
+        let parsed = serde_json::from_value::<RetryFileImportRequest>(serde_json::json!({
+            "name": "Season 01/S01E01.mkv"
+        }));
+        assert!(parsed.is_ok());
+        assert!(serde_json::from_value::<RetryFileImportRequest>(serde_json::json!({})).is_err());
+        assert!(
+            serde_json::from_value::<RetryFileImportRequest>(serde_json::json!({
+                "name": "S01E01.mkv", "redownload": true
+            }))
+            .is_err()
+        );
+    }
 }
 
 /// Runs placement again without downloading anything again.
@@ -238,7 +401,7 @@ pub async fn retry_placement(
         .retry_placement(&id)
         .await
         .map_err(|e| action_error(e, before.state))?;
-    Ok(Json(dto_of(&state, &after)))
+    Ok(Json(hydrated_dto(&state, &after).await?))
 }
 
 /// Removes an acquisition from the list; a running one is stopped first.

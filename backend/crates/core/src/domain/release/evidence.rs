@@ -441,6 +441,116 @@ fn contextual_claim(
     )
 }
 
+/// Converts a Debrid manifest (`(file_id, path, short_name, size_bytes)`) into
+/// verified [`PackFileInfo`] entries using [`analyze_metainfo`], filtering out
+/// samples, extras, padding, zero-byte and non-media files.
+pub fn analyze_pack_files(
+    root_name: &str,
+    raw_files: &[(Option<u64>, String, Option<String>, u64)],
+) -> Vec<crate::domain::search::PackFileInfo> {
+    use super::metainfo::MetainfoFile;
+    use crate::domain::search::PackFileInfo;
+
+    let mut files = Vec::with_capacity(raw_files.len());
+    let mut id_by_idx: Vec<Option<u64>> = Vec::with_capacity(raw_files.len());
+    let mut short_by_idx: Vec<Option<String>> = Vec::with_capacity(raw_files.len());
+    let mut total_size = 0u64;
+    let mut media_file_count = 0usize;
+
+    for (file_id, raw_path, short_name, size_bytes) in raw_files {
+        let trimmed = raw_path.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let path_components: Vec<String> = trimmed
+            .split(['/', '\\'])
+            .filter(|part| !part.is_empty())
+            .map(str::to_owned)
+            .collect();
+        if path_components.is_empty() {
+            continue;
+        }
+        let path = path_components.join("/");
+        if is_media_path(&path) {
+            media_file_count += 1;
+        }
+        total_size = total_size.saturating_add(*size_bytes);
+        let index = files.len();
+        files.push(MetainfoFile {
+            path_components,
+            path,
+            length: *size_bytes,
+            index,
+        });
+        id_by_idx.push(*file_id);
+        short_by_idx.push(short_name.clone());
+    }
+
+    if files.is_empty() {
+        return Vec::new();
+    }
+
+    let meta = Metainfo {
+        root_name: root_name.to_owned(),
+        file_count: files.len(),
+        media_file_count,
+        files,
+        total_size,
+    };
+    let evidence = analyze_metainfo(&meta, None);
+    let root_season = smart_parse(root_name).season;
+
+    let mut out: Vec<PackFileInfo> = evidence
+        .files
+        .into_iter()
+        .filter(|file| file.role == PayloadRole::PrimaryMedia)
+        .map(|file| {
+            let mut episodes: Vec<u32> = file.episodes.iter().map(|claim| claim.episode).collect();
+            episodes.sort_unstable();
+            episodes.dedup();
+            let season = file
+                .episodes
+                .iter()
+                .find_map(|claim| claim.season)
+                .or_else(|| (!episodes.is_empty()).then_some(root_season).flatten());
+            let name = short_by_idx
+                .get(file.file_idx)
+                .and_then(|s| s.as_deref())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .unwrap_or_else(|| {
+                    file.path_components
+                        .last()
+                        .cloned()
+                        .unwrap_or_else(|| file.path.clone())
+                });
+            PackFileInfo {
+                name,
+                path: file.path,
+                size_bytes: file.bytes,
+                file_id: id_by_idx.get(file.file_idx).copied().flatten(),
+                season,
+                episodes,
+            }
+        })
+        .collect();
+
+    out.sort_by(|a, b| {
+        (
+            a.season.unwrap_or(u32::MAX),
+            a.episodes.first().copied().unwrap_or(u32::MAX),
+            a.name.to_ascii_lowercase(),
+        )
+            .cmp(&(
+                b.season.unwrap_or(u32::MAX),
+                b.episodes.first().copied().unwrap_or(u32::MAX),
+                b.name.to_ascii_lowercase(),
+            ))
+    });
+    out
+}
+
 #[cfg(test)]
 #[path = "evidence_tests.rs"]
 mod tests;

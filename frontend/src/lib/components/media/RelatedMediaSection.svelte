@@ -1,7 +1,9 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
+  import { cardLibrary, fetchCardLibraryItems, onLibraryRefresh } from '$lib/stores/arr';
   import { Film } from 'lucide-svelte';
-  import MediaCard from '../cards/MediaCard.svelte';
-  import SkeletonCard from '../cards/SkeletonCard.svelte';
+  import { SkeletonCard } from '@media-set/core-ui';
+  import MediaCard from './TmdbMediaCard.svelte';
 
   interface MediaItem {
     id: number;
@@ -24,8 +26,27 @@
 
   let { title, items, mediaType, loading = false, columns = 4 }: Props = $props();
 
-  // Safety: Ensure columns is always a valid positive integer
-  const safeColumns = $derived(Math.max(0, Math.floor(columns || 4)));
+  const safeColumns = $derived(Math.max(1, Math.floor(columns || 4)));
+
+  onMount(() => {
+    const refresh = () => {
+      void fetchCardLibraryItems(mediaType === 'movie' ? 'movies' : 'series').catch(() => {});
+    };
+    refresh();
+    return onLibraryRefresh(refresh);
+  });
+
+  const libraryByTmdb = $derived(
+    new Map(
+      (mediaType === 'movie' ? $cardLibrary.movies : $cardLibrary.series)?.map((item) => [
+        item.tmdbId,
+        item.cardState,
+      ]) ?? [],
+    ),
+  );
+  const libraryLoaded = $derived(
+    (mediaType === 'movie' ? $cardLibrary.movies : $cardLibrary.series) !== null,
+  );
 
   function getTitle(item: MediaItem): string {
     return item.title || item.name || 'Unknown';
@@ -37,8 +58,8 @@
 </script>
 
 <section class="related-section">
-  <h2 class="section-label">{title}</h2>
-  <div class="related-grid" style="--columns: {columns}">
+  <h2 class="section-label cui-heading">{title}</h2>
+  <div class="related-grid" style="--columns: {safeColumns}">
     {#if loading}
       {#each Array.from({ length: safeColumns }, (_, idx) => idx) as idx (idx)}
         <SkeletonCard mode="poster" />
@@ -53,6 +74,7 @@
           releaseDate={getReleaseDate(item)}
           overview={item.overview}
           {mediaType}
+          libraryState={libraryByTmdb.get(item.id) ?? (libraryLoaded ? null : undefined)}
         />
       {/each}
     {:else}
@@ -66,19 +88,14 @@
 
 <style>
   .related-section {
+    margin-bottom: 0;
     container-type: inline-size;
-  }
-
-  .section-label {
-    font: 650 var(--cui-text-lg)/1.3 var(--cui-font-heading);
-    margin: 0 0 0.75rem;
-    color: var(--cui-text-primary);
   }
 
   .related-grid {
     display: grid;
     grid-template-columns: repeat(var(--columns, 4), minmax(0, 1fr));
-    gap: 1.25rem;
+    gap: var(--cui-space-md);
   }
 
   .empty-state {
@@ -87,33 +104,29 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    padding: 3rem;
-    color: var(--cui-text-tertiary);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-glass);
+    gap: var(--cui-space-xs);
+    padding: var(--cui-space-xl);
+    color: var(--cui-text-secondary);
   }
 
   .empty-state :global(svg) {
-    font-size: 40px;
-    margin-bottom: 0.75rem;
     color: var(--cui-text-tertiary);
   }
 
   .empty-state p {
-    font-size: 0.8rem;
-    font-family: var(--cui-font-mono);
+    margin: 0;
+    font-size: var(--cui-text-sm);
   }
 
-  @container (max-width: 48rem) {
+  @container (max-width: 43rem) {
     .related-grid {
       grid-template-columns: repeat(3, minmax(0, 1fr));
     }
   }
-
-  @container (max-width: 36rem) {
+  @container (max-width: 30rem) {
     .related-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 0.9rem;
+      gap: var(--cui-space-sm);
     }
   }
 </style>

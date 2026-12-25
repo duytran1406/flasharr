@@ -48,6 +48,7 @@ fn instance(base: &str, email: &str, app_key: Option<&str>) -> PluginInstance {
     FshareFactory {
         endpoints: Some(endpoints),
         timeouts: Timeouts::default(),
+        secrets: None,
     }
     .build(&config)
     .unwrap()
@@ -264,6 +265,19 @@ async fn the_app_key_comes_from_the_instance_with_a_built_in_default() {
         .collect();
     assert_eq!(keys[0], "CUSTOM-KEY");
     assert!(!keys[1].is_empty() && keys[1] != "CUSTOM-KEY");
+}
+
+#[tokio::test]
+async fn repeated_health_checks_reuse_cached_account_without_hitting_fshare() {
+    let (base, fake) = fake_fshare::start().await;
+    let instance = instance(&base, "alice@example.test", None);
+    for _ in 0..5 {
+        let status = instance.health.check().await;
+        assert!(status.healthy, "{}", status.message);
+        assert_eq!(status.message, "Vip account, VIP until 2030-01-01");
+    }
+    assert_eq!(fake.count("/api/user/login"), 1);
+    assert_eq!(fake.count("/api/user/get"), 1);
 }
 
 /// Run by hand with a real account: `FSHARE_EMAIL=… FSHARE_PASSWORD=… cargo test -p

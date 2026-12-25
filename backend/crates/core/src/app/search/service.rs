@@ -16,6 +16,7 @@ use crate::{
     app::events::EventBus,
     domain::{
         ids::{CandidateId, SearchId},
+        media::{MediaKind, MediaRef, Target},
         release::ReleaseCandidate,
         CoreError,
     },
@@ -27,6 +28,81 @@ use super::{
     intent::{SearchIntent, SearchRequest},
     session::SearchSession,
 };
+
+/// Canonical identity of a media item used to match warm-cache entries.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum MediaCacheIdentity {
+    Tmdb(u32),
+    Tvdb(u32),
+    Imdb(String),
+    Title { title: String, year: Option<u16> },
+}
+
+/// Canonical cache key for warm-cache reuse and in-flight deduplication.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct SearchCacheKey {
+    pub kind: MediaKind,
+    pub identity: MediaCacheIdentity,
+    pub target: Target,
+}
+
+impl SearchCacheKey {
+    /// Builds a canonical key from a [`SearchRequest`].
+    pub fn from_request(request: &SearchRequest) -> Self {
+        Self::from_media_target(&request.media, request.target)
+    }
+
+    /// Builds a canonical key from a [`SearchIntent`].
+    pub fn from_intent(intent: &SearchIntent) -> Self {
+        Self::from_media_target(&intent.media, intent.target)
+    }
+
+    fn from_media_target(media: &MediaRef, target: Target) -> Self {
+        let identity = if let Some(tmdb) = media.ids.tmdb.filter(|id| *id > 0) {
+            MediaCacheIdentity::Tmdb(tmdb)
+        } else if let Some(tvdb) = media.ids.tvdb.filter(|id| *id > 0) {
+            MediaCacheIdentity::Tvdb(tvdb)
+        } else if let Some(imdb) = media
+            .ids
+            .imdb
+            .as_deref()
+            .map(|value| value.trim().to_ascii_lowercase())
+            .filter(|value| !value.is_empty())
+        {
+            MediaCacheIdentity::Imdb(imdb)
+        } else {
+            let title = media
+                .title
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .to_lowercase();
+            MediaCacheIdentity::Title {
+                title,
+                year: media.year,
+            }
+        };
+        Self {
+            kind: media.kind,
+            identity,
+            target,
+        }
+    }
+}
+
+/// Result of [`SearchService::start_or_resume`].
+pub enum StartOutcome {
+    /// A brand-new session was started (and any `evicted` sessions were stopped).
+    Started {
+        session: Arc<SearchSession>,
+        fanout: FanoutFuture,
+        evicted: Vec<SearchId>,
+    },
+    /// An already-running session for the same target was reused.
+    Resumed(Arc<SearchSession>),
+    /// A finished session still inside its warm-cache TTL was reused.
+    Cached(Arc<SearchSession>),
+}
 
 /// Creates search sessions and owns them for their retention.
 pub struct SearchService {
@@ -198,6 +274,65 @@ impl SearchService {
         self.start(intent)
     }
 
+    /// Reuses an alive running or warm-cached session for the same target when
+    /// `!force_refresh`; otherwise evicts matching sessions and starts fresh.
+    pub async fn start_or_resume(
+        &self,
+        request: SearchRequest,
+        force_refresh: bool,
+    ) -> Result<StartOutcome, CoreError> {
+        self.prune();
+        let key = SearchCacheKey::from_request(&request);
+        let evicted = match self.find_or_evict_cached(&key, force_refresh) {
+            CacheLookup::Resumed(session) => return Ok(StartOutcome::Resumed(session)),
+            CacheLookup::Cached(session) => return Ok(StartOutcome::Cached(session)),
+            CacheLookup::Miss(evicted) => evicted,
+        };
+        let intent = self.resolve(&request).await;
+        let (session, fanout) = self.start(intent)?;
+        Ok(StartOutcome::Started {
+            session,
+            fanout,
+            evicted,
+        })
+    }
+
+    fn find_or_evict_cached(&self, key: &SearchCacheKey, force_refresh: bool) -> CacheLookup {
+        let mut sessions = self.lock_sessions();
+        if force_refresh {
+            let matching: Vec<SearchId> = sessions
+                .iter()
+                .filter(|(_, session)| SearchCacheKey::from_intent(&session.intent) == *key)
+                .map(|(id, _)| id.clone())
+                .collect();
+            for id in &matching {
+                if let Some(session) = sessions.remove(id) {
+                    session.finish();
+                }
+            }
+            return CacheLookup::Miss(matching);
+        }
+        let mut best_cached: Option<Arc<SearchSession>> = None;
+        for session in sessions.values() {
+            if !session.is_alive() || SearchCacheKey::from_intent(&session.intent) != *key {
+                continue;
+            }
+            if !session.is_finished() {
+                return CacheLookup::Resumed(Arc::clone(session));
+            }
+            let is_newer = best_cached
+                .as_ref()
+                .is_none_or(|prev| session.age() < prev.age());
+            if is_newer {
+                best_cached = Some(Arc::clone(session));
+            }
+        }
+        match best_cached {
+            Some(session) => CacheLookup::Cached(session),
+            None => CacheLookup::Miss(Vec::new()),
+        }
+    }
+
     /// The session with the given id, when it exists and is still alive.
     pub fn session(&self, id: &SearchId) -> Option<Arc<SearchSession>> {
         let session = self.lock_sessions().get(id).cloned()?;
@@ -231,6 +366,12 @@ impl SearchService {
     fn lock_sessions(&self) -> std::sync::MutexGuard<'_, HashMap<SearchId, Arc<SearchSession>>> {
         self.sessions.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+enum CacheLookup {
+    Resumed(Arc<SearchSession>),
+    Cached(Arc<SearchSession>),
+    Miss(Vec<SearchId>),
 }
 
 /// The future that drives one search session.

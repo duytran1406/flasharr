@@ -157,6 +157,7 @@ pub struct EmbeddedLibraryManager {
     pub(super) files: Arc<dyn FileOps>,
     pub(super) clock: Arc<dyn Clock>,
     pub(super) metadata: Option<Arc<dyn MetadataProvider>>,
+    pub(super) bus: Option<Arc<crate::app::events::EventBus>>,
     pub(super) acquisitions: Option<Arc<dyn AcquisitionRepo>>,
     pub(super) automation: Option<Arc<dyn EmbeddedAutomationTrigger>>,
     pub(super) disk_probe: Option<Arc<dyn DiskSpaceProbe>>,
@@ -179,6 +180,7 @@ impl EmbeddedLibraryManager {
             files,
             clock: Arc::new(StdSystemClock),
             metadata: None,
+            bus: None,
             acquisitions: None,
             automation: None,
             disk_probe: None,
@@ -204,6 +206,23 @@ impl EmbeddedLibraryManager {
     pub fn with_metadata(mut self, metadata: Arc<dyn MetadataProvider>) -> Self {
         self.metadata = Some(metadata);
         self
+    }
+
+    /// Publishes collection projection invalidations after movie metadata writes.
+    pub fn with_event_bus(mut self, bus: Arc<crate::app::events::EventBus>) -> Self {
+        self.bus = Some(bus);
+        self
+    }
+
+    pub(super) fn collection_updated(&self) {
+        if let Some(bus) = &self.bus {
+            bus.publish(
+                crate::domain::event::Topic::Acquisition,
+                crate::domain::event::DomainEvent::SettingsChanged {
+                    section: "library_collections".into(),
+                },
+            );
+        }
     }
 
     /// Attaches [`AcquisitionRepo`] so `LibraryAdmin::queue` projects live downloads

@@ -208,3 +208,52 @@ async fn resolve_ids_returns_what_the_provider_knows() {
     assert_eq!(resolved.tmdb, Some(1399));
     assert_eq!(resolved.imdb.as_deref(), Some("tt0944947"), "no id is lost");
 }
+
+
+#[tokio::test]
+async fn credits_endpoints_map_movie_season_aggregate_and_episode() {
+    let cache = Arc::new(FakeCache::default());
+    let provider = provider(cache).await;
+
+    let m = provider.movie_credits(&movie_ref()).await.unwrap();
+    assert_eq!(m.source, "TMDB");
+    assert_eq!(m.cast.len(), 1);
+    assert_eq!(m.cast[0].name, "Edward Norton");
+    assert_eq!(m.cast[0].character.as_deref(), Some("The Narrator"));
+    assert_eq!(m.cast[0].credit_group, "cast");
+    assert_eq!(
+        m.cast[0].profile_path.as_deref(),
+        Some("/5XBzD5WuTyVQZeS4VI25z2moMeY.jpg")
+    );
+    assert_eq!(m.cast[0].gender, Some(2));
+
+    let peppa = MediaRef {
+        kind: MediaKind::Series,
+        ids: ExternalIds {
+            tmdb: Some(12225),
+            tvdb: None,
+            imdb: None,
+        },
+        title: "Peppa Pig".to_owned(),
+        year: None,
+    };
+
+    let agg = provider.season_aggregate_credits(&peppa, 3).await.unwrap();
+    assert_eq!(agg.season_number, Some(3));
+    assert_eq!(agg.season_aggregate_cast.len(), 3);
+    assert_eq!(agg.season_aggregate_cast[0].name, "Morwenna Banks");
+    assert_eq!(agg.season_aggregate_cast[0].roles.len(), 2);
+    assert_eq!(agg.season_aggregate_cast[0].credit_group, "season_aggregate");
+    assert_eq!(
+        agg.season_aggregate_cast[0].profile_path.as_deref(),
+        Some("/morwenna.jpg")
+    );
+    assert_eq!(agg.season_aggregate_cast[0].gender, Some(1));
+
+    let ep = provider.episode_credits(&peppa, 3, 1).await.unwrap();
+    assert_eq!(ep.season_number, Some(3));
+    assert_eq!(ep.episode_number, Some(1));
+    assert_eq!(ep.cast.len(), 2);
+    assert_eq!(ep.guest_stars.len(), 1);
+    assert_eq!(ep.guest_stars[0].credit_group, "guest_star");
+}

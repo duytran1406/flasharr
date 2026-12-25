@@ -3,4 +3,9 @@
 /**
  * Disk space for one root folder.
  */
-export type DiskSpaceDto = { path: string, free_space: number, total_space: number, };
+export type DiskSpaceDto = { path: string, free_space: number, total_space: number, 
+/**
+ * Stable underlying filesystem/volume identifier (`dev:<st_dev>` on Unix)
+ * so multiple roots on the same pool/RAID are not double-counted.
+ */
+volume_id?: string, };

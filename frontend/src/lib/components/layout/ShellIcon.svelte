@@ -1,7 +1,9 @@
 <script lang="ts" module>
   import {
+    AudioLines,
     Ban,
     CalendarDays,
+    CircleHelp,
     Clock,
     CloudDownload,
     Compass,
@@ -52,16 +54,13 @@
     live_tv: Tv,
     folder_open: FolderOpen,
     collections_bookmark: FolderHeart,
+    dubbing: AudioLines,
   };
 </script>
 
 <script lang="ts">
   let { name, size = 20 }: { name: string; size?: number } = $props();
-  const Icon = $derived(Object.hasOwn(icons, name) ? icons[name] : null);
+  const Icon = $derived(Object.hasOwn(icons, name) ? icons[name] : CircleHelp);
 </script>
 
-{#if Icon}
-  <Icon {size} strokeWidth={1.8} aria-hidden="true" />
-{:else}
-  <span class="material-icons" aria-hidden="true" style:font-size={`${size}px`}>{name}</span>
-{/if}
+<Icon {size} strokeWidth={1.8} aria-hidden="true" />

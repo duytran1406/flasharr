@@ -1,5 +1,4 @@
 <script lang="ts">
-  import SmartSearchSourceTabs from './SmartSearchSourceTabs.svelte';
   import SmartSearchSeasonGroup from './SmartSearchSeasonGroup.svelte';
   import {
     seasonsHaveReleases,
@@ -46,12 +45,16 @@
   const hasReleases = $derived(seasonsHaveReleases(seasons, source));
 </script>
 
-<SmartSearchSourceTabs {results} active={source} onSelect={onSelectSource} />
 {#if !hasReleases}
   <div class="filtered-empty" role="status">
     <span>No {source === 'all' ? '' : `${source} `}episodes in this view.</span>
     {#if source !== 'all'}
-      <button type="button" onclick={() => onSelectSource?.('all')}>Show all sources</button>
+      <button
+        type="button"
+        class="cui-button"
+        data-variant="ghost"
+        onclick={() => onSelectSource?.('all')}>Show all sources</button
+      >
     {/if}
   </div>
 {/if}
@@ -70,22 +73,8 @@
 
 <style>
   .filtered-empty {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    gap: var(--cui-space-sm);
-    min-height: 120px;
+    margin-top: var(--cui-space-md);
     color: var(--cui-text-secondary);
     font-size: var(--cui-text-sm);
-    text-align: center;
-  }
-
-  .filtered-empty button {
-    background: transparent;
-    border: 0;
-    color: var(--cui-primary);
-    cursor: pointer;
-    text-decoration: underline;
-    font: inherit;
   }
 </style>

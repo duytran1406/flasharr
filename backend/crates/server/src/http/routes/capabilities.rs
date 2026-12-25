@@ -18,9 +18,13 @@ pub struct CapabilitiesResponse {
 
 /// Lists the features wired into this build.
 pub async fn capabilities(State(state): State<AppState>) -> Json<CapabilitiesResponse> {
-    Json(CapabilitiesResponse {
-        features: state.capabilities.as_ref().clone(),
-    })
+    let mut features = state.capabilities.as_ref().clone();
+    if let Some(dubbing) = &state.dubbing {
+        if !features.iter().any(|f| f == "dubbing") && dubbing.is_capability_active().await {
+            features.push("dubbing".to_owned());
+        }
+    }
+    Json(CapabilitiesResponse { features })
 }
 
 #[cfg(test)]

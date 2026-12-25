@@ -58,10 +58,19 @@ pub enum CreateOutcome {
     Duplicate(Box<Acquisition>),
 }
 
+/// Optional grab-time resolver that turns opaque provider-scoped references
+/// (such as `prowlarr-ref://<id>`) into concrete torrent locators before
+/// deduplication, planning, persistence, and download submission.
+#[async_trait::async_trait]
+pub trait TorrentLocatorResolver: Send + Sync {
+    async fn resolve_locator(&self, locator: Locator) -> Result<Locator, CoreError>;
+}
+
 /// Creates acquisitions, answers queries and forwards commands.
 pub struct AcquisitionService {
     supervisor: Arc<Supervisor>,
     ids: Arc<dyn IdGenerator>,
+    locator_resolver: Option<Arc<dyn TorrentLocatorResolver>>,
     /// Two requests for the same link must not both pass the duplicate check.
     create_lock: tokio::sync::Mutex<()>,
 }
@@ -71,8 +80,16 @@ impl AcquisitionService {
         Self {
             supervisor,
             ids,
+            locator_resolver: None,
             create_lock: tokio::sync::Mutex::new(()),
         }
+    }
+
+    /// Attaches a grab-time locator resolver invoked before dedupe and planning.
+    #[must_use]
+    pub fn with_locator_resolver(mut self, resolver: Arc<dyn TorrentLocatorResolver>) -> Self {
+        self.locator_resolver = Some(resolver);
+        self
     }
 
     /// The supervisor behind this service, for starting its loop.
@@ -126,10 +143,14 @@ impl AcquisitionService {
     ///
     /// `Unavailable` when no enabled account or client can fetch the locator;
     /// the message says what to configure.
-    pub async fn create(&self, request: NewAcquisition) -> Result<CreateOutcome, CoreError> {
+    pub async fn create(&self, mut request: NewAcquisition) -> Result<CreateOutcome, CoreError> {
         let title = clean_title(request.title.as_deref())?;
         validate(&request.locator)?;
         validate_batch(request.batch_id.as_deref(), request.batch_name.as_deref())?;
+        if let Some(resolver) = &self.locator_resolver {
+            request.locator = resolver.resolve_locator(request.locator).await?;
+            validate(&request.locator)?;
+        }
         let _one_at_a_time = self.create_lock.lock().await;
         let repo = &*self.supervisor.repo;
         if let DuplicateCheck::Exists(existing) = dedupe::check(repo, &request.locator).await? {

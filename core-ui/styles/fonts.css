@@ -1,55 +1,8 @@
-/*
- * Display fonts used by the media-set apps.
- * The font files are served from the app's public dir (SvelteKit: static/fonts/).
- */
-
+/* Main's display face is local and reserved for the Flasharr wordmark. */
 @font-face {
-  font-family: "Neotriad";
-  src: url("/fonts/NeotriadFree-1jzAg.otf") format("opentype");
+  font-family: 'Neotriad';
+  src: url('/fonts/NeotriadFree-1jzAg.otf') format('opentype');
   font-weight: 400;
   font-style: normal;
   font-display: swap;
-}
-
-@font-face {
-  font-family: "Cyber City";
-  src: url("/fonts/Cyber%20City.otf") format("opentype");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Hybrid B";
-  src: url("/fonts/Hybrid_b.ttf") format("truetype");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-
-/*
- * Intrinsic 1em × 1em box for Material Icons so ligature text never blows out
- * flex/grid layouts before the webfont loads or in offline deployments.
- * Wrapped in :where() for zero specificity so component overrides always win.
- */
-:where(.material-icons) {
-  font-family: "Material Icons";
-  font-weight: normal;
-  font-style: normal;
-  font-size: 24px;
-  line-height: 1;
-  letter-spacing: normal;
-  text-transform: none;
-  display: inline-block;
-  width: 1em;
-  height: 1em;
-  overflow: hidden;
-  white-space: nowrap;
-  word-wrap: normal;
-  direction: ltr;
-  vertical-align: middle;
-  flex-shrink: 0;
-  font-feature-settings: "liga";
-  -webkit-font-feature-settings: "liga";
-  -webkit-font-smoothing: antialiased;
 }

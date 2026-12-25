@@ -1,0 +1,1497 @@
+<script lang="ts">
+  import { untrack } from 'svelte';
+  import {
+    AlertTriangle,
+    ArrowLeft,
+    Copy,
+    Download,
+    RefreshCw,
+    RotateCcw,
+    Square,
+    Terminal,
+    Trash2,
+    Volume2,
+    X,
+  } from 'lucide-svelte';
+  import { Badge, Button, Modal } from '@media-set/core-ui';
+  import { SvelteSet } from 'svelte/reactivity';
+  import LucianSelect from '$lib/components/ui/LucianSelect.svelte';
+  import {
+    approveDubbingBatch,
+    approveJob,
+    cancelDubbingBatch,
+    cancelJob,
+    deleteJob,
+    exportSrtUrl,
+    exportVttUrl,
+    fetchDubbingBatch,
+    formatDubbingApiError,
+    getJobDetail,
+    isTerminalDubbingStatus,
+    reconcileDubbingJobTts,
+    remixJob,
+    retryDubbingJob,
+    type DubbingJobDetail,
+    type DubbingJobRecord,
+    type DubbingResumeStep,
+  } from '$lib/api/dubbing';
+  import { dubbingStore } from '$lib/stores/dubbing.svelte';
+  import { toasts } from '$lib/stores/toasts';
+  import {
+    buildFallbackVoiceOptions,
+    buildMacroStageProgress,
+    buildPipelineStepMetrics,
+    buildPipelineSteps,
+    buildRestartStepOptions,
+    buildStageSubtasks,
+    classifyJobStatusGroup,
+    computeJobElapsedSeconds,
+    extractV6TelemetryBadges,
+    formatCheckpointLabel,
+    formatCredits,
+    formatDurationSec,
+    formatIntroOutroBadge,
+    formatLogTime,
+    formatStageLabel,
+    getJobActionFlags,
+    groupActivityLogByStep,
+    isApprovalCardStatus,
+    isRecoveryCardStatus,
+    jobIdOf,
+    mergeJobActivityLog,
+    parseCheckpoints,
+    resolvePipelineStepIndex,
+    resolveRecoveryPrimaryAction,
+    resolveVoiceLoaderState,
+    statusBadgeTone,
+  } from './dubbingManagementHelpers';
+  import { normalizeGateInfo } from './dubbingWizardHelpers';
+  import LucianApprovalCard from './lucian/LucianApprovalCard.svelte';
+  import LucianMacroProgressStrip from './lucian/LucianMacroProgressStrip.svelte';
+  import LucianPipelineSteps, { type LucianPipelineStep } from './lucian/LucianPipelineSteps.svelte';
+  import LucianVoiceLoaderBanner from './lucian/LucianVoiceLoaderBanner.svelte';
+
+  interface Props {
+    open: boolean;
+    onBackToWizard?: () => void;
+    onClose: () => void;
+  }
+
+  let { open, onBackToWizard, onClose }: Props = $props();
+
+  const uid = $props.id();
+
+  let selectedJobIndex = $state(0);
+  let lastSyncedJobId = $state<string | null>(null);
+  let detailCache = $state<DubbingJobDetail | null>(null);
+  let detailLoading = $state(false);
+  let detailError = $state('');
+
+  // Dual-mode action card state (#455)
+  let gateActionBusy = $state(false);
+  let gateActionState = $state<'ask' | 'run' | 'ok' | 'no'>('ask');
+  let gateRemember = $state(false);
+  let selectedFallbackVoiceId = $state('');
+  let restartStep = $state<string>('auto');
+  let actionBusy = $state(false);
+  let refreshBusy = $state(false);
+
+  // Unified inline tree expansion state (#454 + #453)
+  let selectedStepId = $state<string | null>(null);
+  let expandedStepIds = new SvelteSet<string>();
+  let userToggledSteps = new SvelteSet<string>();
+  let lastAutoStepId = '';
+  let loadedJobId = '';
+  let lastRestartInitJobId = '';
+
+  // Live elapsed clock
+  let nowMs = $state(Date.now());
+  let lastHydratedStatusKey = '';
+
+  const batch = $derived(dubbingStore.activeBatch);
+  const batchId = $derived(dubbingStore.activeBatchId);
+  const batchTitle = $derived(
+    String(
+      batch?.title ??
+        dubbingStore.context?.title ??
+        dubbingStore.selectedJobDetail?.title ??
+        'Dubbing Job',
+    ),
+  );
+
+  const jobs = $derived.by((): DubbingJobRecord[] => {
+    const raw = Array.isArray(batch?.jobs) ? (batch.jobs as DubbingJobRecord[]) : [];
+    if (raw.length > 0) return raw;
+    if (dubbingStore.selectedJobDetail) return [dubbingStore.selectedJobDetail];
+    return [];
+  });
+
+  $effect(() => {
+    const targetId = dubbingStore.selectedDetailJobId;
+    if (!targetId || jobs.length === 0) return;
+    const current = jobs[selectedJobIndex];
+    if (targetId === lastSyncedJobId && current && jobIdOf(current) === targetId) return;
+    const idx = jobs.findIndex((j) => jobIdOf(j) === targetId);
+    if (idx >= 0) {
+      selectedJobIndex = idx;
+      lastSyncedJobId = targetId;
+    }
+  });
+
+  const safeSelectedIndex = $derived(
+    jobs.length === 0 ? 0 : Math.min(Math.max(0, selectedJobIndex), jobs.length - 1),
+  );
+  const activeJob = $derived<DubbingJobRecord | null>(jobs[safeSelectedIndex] ?? null);
+  const activeJobId = $derived(activeJob ? jobIdOf(activeJob) : '');
+  const activeLive = $derived(activeJobId ? (dubbingStore.liveByJobId[activeJobId] ?? null) : null);
+
+  const activeDetail = $derived.by((): DubbingJobDetail | null => {
+    if (detailCache && jobIdOf(detailCache) === activeJobId) return detailCache;
+    if (dubbingStore.selectedJobDetail && jobIdOf(dubbingStore.selectedJobDetail) === activeJobId) {
+      return dubbingStore.selectedJobDetail;
+    }
+    return activeJob ? ({ ...activeJob } as DubbingJobDetail) : null;
+  });
+
+  const activeStatus = $derived(
+    String(
+      activeLive?.status ?? activeDetail?.status ?? activeJob?.status ?? batch?.status ?? 'queued',
+    )
+      .trim()
+      .toLowerCase(),
+  );
+  const statusGroup = $derived(classifyJobStatusGroup(activeStatus));
+  const isTerminal = $derived(isTerminalDubbingStatus(activeStatus));
+  const showApprovalCard = $derived(isApprovalCardStatus(activeStatus));
+  const showRecoveryCard = $derived(isRecoveryCardStatus(activeStatus));
+
+  const activeProgress = $derived.by((): number | null => {
+    const p = activeLive?.progress ?? activeDetail?.progress ?? activeJob?.progress;
+    if (typeof p === 'number' && Number.isFinite(p)) {
+      return p > 1
+        ? Math.min(100, Math.max(0, Math.round(p)))
+        : Math.min(100, Math.max(0, Math.round(p * 100)));
+    }
+    return statusGroup === 'done' ? 100 : null;
+  });
+
+  const activeError = $derived(
+    activeLive?.error ??
+      (typeof activeDetail?.error === 'string' && activeDetail.error.trim()
+        ? activeDetail.error.trim()
+        : null),
+  );
+
+  const activityLines = $derived(
+    mergeJobActivityLog({
+      stageLog: activeDetail?.stage_log,
+      liveLog: activeJobId ? dubbingStore.activityLogByJobId[activeJobId] : null,
+      currentStage: activeStatus,
+      currentMessage:
+        activeLive?.message ??
+        (typeof activeDetail?.stage_message === 'string' ? activeDetail.stage_message : null),
+      currentProgress: activeProgress,
+      currentError: activeError,
+    }),
+  );
+
+  const checkpoints = $derived(
+    parseCheckpoints(activeDetail?.checkpoints ?? activeJob?.checkpoints),
+  );
+
+  const checkpointPills = $derived(
+    checkpoints.map((key) => ({ key, label: formatCheckpointLabel(key) })),
+  );
+
+  const pipelineSteps = $derived(
+    buildPipelineSteps({
+      status: activeStatus,
+      stage: activeDetail?.stage,
+      phase: activeDetail?.phase,
+      error: activeError,
+      checkpoints,
+      failed_at_step: activeDetail?.failed_at_step ?? activeJob?.failed_at_step ?? null,
+      stage_log: activeDetail?.stage_log,
+    }),
+  );
+
+  const currentStepIndex = $derived(
+    resolvePipelineStepIndex({
+      status: activeStatus,
+      stage: activeDetail?.stage,
+      phase: activeDetail?.phase,
+      failed_at_step: activeDetail?.failed_at_step ?? activeJob?.failed_at_step ?? null,
+      stage_log: activeDetail?.stage_log,
+    }),
+  );
+
+  const macroProgress = $derived(
+    buildMacroStageProgress(
+      {
+        status: activeStatus,
+        stage: activeDetail?.stage,
+        phase: activeDetail?.phase,
+        failed_at_step: activeDetail?.failed_at_step ?? activeJob?.failed_at_step ?? null,
+        stage_log: activeDetail?.stage_log,
+      },
+      pipelineSteps,
+      activeProgress,
+    ),
+  );
+
+  const macroMode = $derived<'run' | 'done' | 'warn' | 'fail'>(
+    macroProgress.isDone
+      ? 'done'
+      : activeStatus === 'failed' || activeStatus === 'cancelled' || activeStatus === 'skipped'
+        ? 'fail'
+        : showApprovalCard || showRecoveryCard
+          ? 'warn'
+          : 'run',
+  );
+
+  const creditsValue = $derived(
+    activeDetail?.actual_credits ??
+      activeDetail?.stage_summary?.qc_report?.credits?.credits ??
+      activeDetail?.credits ??
+      activeJob?.actual_credits ??
+      activeJob?.credits ??
+      null,
+  );
+
+  const stepLogGroups = $derived(groupActivityLogByStep(activityLines, pipelineSteps));
+
+  const mergedJobForMetrics = $derived<Partial<DubbingJobDetail> | null>(
+    activeDetail
+      ? {
+          ...activeDetail,
+          status: activeStatus,
+          progress: activeProgress != null ? activeProgress / 100 : activeDetail.progress,
+          actual_credits: creditsValue,
+        }
+      : activeJob
+        ? {
+            ...activeJob,
+            status: activeStatus,
+            progress: activeProgress != null ? activeProgress / 100 : activeJob.progress,
+            actual_credits: creditsValue,
+          }
+        : null,
+  );
+
+  const stepMetrics = $derived(buildPipelineStepMetrics(mergedJobForMetrics, currentStepIndex));
+
+  const lucianTreeSteps = $derived.by((): LucianPipelineStep[] =>
+    pipelineSteps.map((step, idx) => {
+      const group = stepLogGroups[idx];
+      const uiState =
+        step.state === 'done'
+          ? 'done'
+          : step.state === 'active'
+            ? 'run'
+            : step.state === 'waiting'
+              ? 'warn'
+              : step.state === 'error'
+                ? 'fail'
+                : 'wait';
+      return {
+        id: step.id,
+        label: step.label,
+        status:
+          step.state === 'done'
+            ? 'done'
+            : step.state === 'active'
+              ? 'run'
+              : step.state === 'waiting'
+                ? 'held'
+                : step.state === 'error'
+                  ? 'error'
+                  : 'wait',
+        cached: step.cached,
+        summary: group?.shortSummary ?? '',
+        metric: stepMetrics[idx] ?? '',
+        subtasks: buildStageSubtasks(idx, mergedJobForMetrics, uiState),
+        logs: group?.lines ?? [],
+        expanded: expandedStepIds.has(step.id),
+        isActiveRunning: !isTerminal && step.state === 'active',
+        resumeStep: step.resumeStep,
+        canInlineResume: step.canInlineResume,
+        selected: selectedStepId === step.id,
+      };
+    }),
+  );
+
+  const voiceLoaderMode = $derived(resolveVoiceLoaderState(activeStatus));
+
+  const hybridFallbackBadge = $derived(
+    activeDetail?.hybrid_auto_fallback?.applied && activeDetail.hybrid_auto_fallback.badge
+      ? activeDetail.hybrid_auto_fallback.badge
+      : null,
+  );
+
+  const heartbeatLabel = $derived.by(() => {
+    const ts = dubbingStore.lastEventAt;
+    if (!ts) return isTerminal ? 'Synced' : 'SSE live';
+    const timeStr = formatLogTime(new Date(ts).toISOString());
+    return isTerminal ? `Updated ${timeStr}` : `SSE ${timeStr}`;
+  });
+
+  const elapsedLabel = $derived(
+    formatDurationSec(
+      computeJobElapsedSeconds(
+        {
+          status: activeStatus,
+          elapsed_seconds: activeDetail?.elapsed_seconds ?? activeJob?.elapsed_seconds,
+          started_at: activeDetail?.started_at ?? activeJob?.started_at,
+          created_at: activeDetail?.created_at ?? activeJob?.created_at,
+          completed_at: activeDetail?.completed_at ?? activeJob?.completed_at,
+          updated_at: activeDetail?.updated_at ?? activeJob?.updated_at,
+        },
+        nowMs,
+      ),
+    ),
+  );
+
+  const normalizedGate = $derived(
+    normalizeGateInfo(
+      (activeJobId ? dubbingStore.gateInfoByJobId[activeJobId] : null) ??
+        activeDetail?.gate_info ??
+        activeLive?.payload?.gate_info,
+      activeStatus,
+    ),
+  );
+
+  const fallbackVoiceOptions = $derived(
+    buildFallbackVoiceOptions(activeDetail).map((opt) => ({
+      value: opt.voiceId,
+      label: opt.recommended ? `${opt.name} (Recommended)` : opt.name,
+      sub: opt.gender ?? undefined,
+    })),
+  );
+
+  const recoveryAction = $derived(
+    resolveRecoveryPrimaryAction({
+      status: activeStatus,
+      resumable_from_step:
+        activeDetail?.resumable_from_step ?? activeJob?.resumable_from_step ?? null,
+      failed_at_step: activeDetail?.failed_at_step ?? activeJob?.failed_at_step ?? null,
+    }),
+  );
+
+  const actionFlags = $derived(
+    getJobActionFlags({
+      status: activeStatus,
+      error: activeError,
+      unknown_count: activeDetail?.unknown_count,
+      review_item_count: activeDetail?.review_item_count,
+    }),
+  );
+
+  const episodeSwitcherOptions = $derived(
+    jobs.map((ep, idx) => ({
+      value: String(idx),
+      label: `${ep.label || ep.title || `Item ${idx + 1}`} — ${formatStageLabel(ep.status)}`,
+    })),
+  );
+
+  const qcReport = $derived(activeDetail?.stage_summary?.qc_report ?? null);
+  const timingReport = $derived(
+    activeDetail?.stage_summary?.timing_report ?? qcReport?.timing ?? null,
+  );
+  const characterMatcher = $derived.by(() => {
+    const cm = activeDetail?.stage_summary?.character_matcher;
+    return cm && typeof cm === 'object' ? (cm as Record<string, unknown>) : null;
+  });
+  const durationLabel = $derived.by(() => {
+    const rawMs = activeDetail?.duration_ms ?? activeJob?.duration_ms;
+    if (typeof rawMs === 'number' && Number.isFinite(rawMs) && rawMs > 0) {
+      return formatDurationSec(rawMs / 1000);
+    }
+    const rawSec =
+      activeDetail?.duration_seconds ??
+      activeDetail?.duration_sec ??
+      activeJob?.duration_seconds ??
+      activeJob?.duration_sec;
+    if (typeof rawSec === 'number' && Number.isFinite(rawSec) && rawSec > 0) {
+      return formatDurationSec(rawSec);
+    }
+    return elapsedLabel;
+  });
+  const speakerMatcherSummary = $derived.by(() => {
+    if (characterMatcher && typeof characterMatcher.encoder_used === 'string' && characterMatcher.encoder_used) {
+      const resolved =
+        typeof characterMatcher.resolved_total === 'number' ? characterMatcher.resolved_total : 0;
+      return `${characterMatcher.encoder_used} (+${resolved})`;
+    }
+    if (timingReport?.start_deviation_ms?.p95 != null) {
+      return `p95 ${Math.round(timingReport.start_deviation_ms.p95)} ms`;
+    }
+    return '—';
+  });
+  const introOutroBadge = $derived(
+    formatIntroOutroBadge(activeDetail?.intro_outro ?? activeDetail?.stage_summary?.intro_outro ?? activeJob?.intro_outro),
+  );
+  const v6TelemetryBadges = $derived(extractV6TelemetryBadges(activeDetail?.stage_summary));
+  const sourcePath = $derived(
+    activeDetail?.source_path ?? activeDetail?.canonical_path ?? activeJob?.source_path ?? activeJob?.canonical_path ?? '—',
+  );
+  const outputVideo = $derived(
+    activeDetail?.output_video ?? activeDetail?.stage_summary?.output_video ?? null,
+  );
+  const outputMka = $derived(
+    activeDetail?.output_mka ?? activeDetail?.stage_summary?.output_mka ?? null,
+  );
+
+  const restartOptions = $derived(
+    buildRestartStepOptions(activeDetail?.resumable_from_step ?? activeJob?.resumable_from_step ?? null),
+  );
+
+  // Tick elapsed clock while modal is open and job is active
+  $effect(() => {
+    if (!open || isTerminal || typeof window === 'undefined') return;
+    const id = window.setInterval(() => {
+      nowMs = Date.now();
+    }, 1000);
+    return () => window.clearInterval(id);
+  });
+
+  // Sync default fallback voice & restart step when job detail changes
+  $effect(() => {
+    if (fallbackVoiceOptions.length > 0 && !selectedFallbackVoiceId) {
+      selectedFallbackVoiceId = fallbackVoiceOptions[0].value;
+    }
+  });
+
+  $effect(() => {
+    const jobId = activeJobId;
+    if (!jobId || jobId === lastRestartInitJobId) return;
+    const suggested = activeDetail?.resumable_from_step ?? activeJob?.resumable_from_step;
+    if (suggested && restartOptions.some((o) => o.value === suggested)) {
+      restartStep = suggested;
+      lastRestartInitJobId = jobId;
+    } else if (recoveryAction.fromStep) {
+      restartStep = recoveryAction.fromStep;
+      lastRestartInitJobId = jobId;
+    } else {
+      restartStep = 'auto';
+      lastRestartInitJobId = jobId;
+    }
+  });
+
+  // Smart auto-expand: open active/failed step and collapse previous auto-expanded step,
+  // while respecting every manual user toggle in userToggledSteps.
+  $effect(() => {
+    const focusStep =
+      pipelineSteps.find((s) => s.state === 'error' || s.state === 'waiting') ??
+      pipelineSteps.find((s) => s.state === 'active') ??
+      pipelineSteps[currentStepIndex] ??
+      pipelineSteps[pipelineSteps.length - 1];
+    if (!focusStep) return;
+    const curStepId = focusStep.id;
+    if (curStepId === lastAutoStepId) return;
+    if (lastAutoStepId && !userToggledSteps.has(lastAutoStepId)) {
+      expandedStepIds.delete(lastAutoStepId);
+    }
+    if (!userToggledSteps.has(curStepId)) {
+      expandedStepIds.add(curStepId);
+    }
+    lastAutoStepId = curStepId;
+    selectedStepId = curStepId;
+  });
+
+  // Quietly mirror store detail updates for the open job without resetting accordion/gate UI.
+  $effect(() => {
+    const detail = dubbingStore.selectedJobDetail;
+    const jobId = activeJobId;
+    if (!open || !jobId || !detail) return;
+    if (jobIdOf(detail) === jobId) {
+      detailCache = detail;
+    }
+  });
+
+  // Reset card state and load full detail ONLY when opening modal or switching to a different jobId.
+  $effect(() => {
+    const isOpen = open;
+    const jobId = activeJobId;
+    if (!isOpen || !jobId) {
+      loadedJobId = '';
+      lastRestartInitJobId = '';
+      return;
+    }
+    if (jobId === loadedJobId) return;
+    loadedJobId = jobId;
+
+    gateActionState = 'ask';
+    gateActionBusy = false;
+    gateRemember = false;
+    selectedFallbackVoiceId = '';
+    expandedStepIds.clear();
+    userToggledSteps.clear();
+    lastAutoStepId = '';
+
+    const preloaded = untrack(() =>
+      dubbingStore.selectedJobDetail && jobIdOf(dubbingStore.selectedJobDetail) === jobId
+        ? dubbingStore.selectedJobDetail
+        : null,
+    );
+    if (preloaded && Array.isArray(preloaded.stage_log)) {
+      detailCache = preloaded;
+      detailLoading = false;
+      detailError = '';
+      return;
+    }
+
+    let cancelled = false;
+    detailLoading = untrack(() => !activeDetail);
+    detailError = '';
+    void getJobDetail(jobId)
+      .then((detail) => {
+        if (cancelled) return;
+        detailCache = detail;
+        dubbingStore.selectedJobDetail = detail;
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        detailError = formatDubbingApiError(err, 'Could not load job details.');
+      })
+      .finally(() => {
+        if (!cancelled) detailLoading = false;
+      });
+    return () => {
+      cancelled = true;
+    };
+  });
+
+  // Hydrate full detail when WS transitions into a terminal or gated state
+  $effect(() => {
+    if (!open || !activeJobId) return;
+    if (!isTerminal && !showApprovalCard && !showRecoveryCard) return;
+    const statusKey = `${activeJobId}:${activeStatus}`;
+    if (statusKey === lastHydratedStatusKey) return;
+    lastHydratedStatusKey = statusKey;
+    void getJobDetail(activeJobId)
+      .then((detail) => {
+        if (jobIdOf(detail) === activeJobId) {
+          detailCache = detail;
+          dubbingStore.selectedJobDetail = detail;
+        }
+      })
+      .catch(() => {
+        /* Keep last known detail on transient failure. */
+      });
+  });
+
+  function handleToggleStep(stepId: string, nextOpen: boolean) {
+    userToggledSteps.add(stepId);
+    if (nextOpen) {
+      expandedStepIds.add(stepId);
+    } else {
+      expandedStepIds.delete(stepId);
+    }
+  }
+
+  function handleSelectStep(stepId: string) {
+    selectedStepId = stepId;
+    userToggledSteps.add(stepId);
+    expandedStepIds.add(stepId);
+  }
+
+  async function copyActivityLog() {
+    if (activityLines.length === 0) return;
+    const text = activityLines
+      .map((line) => {
+        const pct = line.progressPct != null ? ` (${line.progressPct}%)` : '';
+        return `[${line.timeLabel}] [${line.stageLabel}]${pct} ${line.message}`;
+      })
+      .join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      toasts.success('Copied activity log to clipboard.');
+    } catch {
+      toasts.error('Could not copy activity log.');
+    }
+  }
+
+  function selectEpisode(index: number) {
+    if (index < 0 || index >= jobs.length) return;
+    selectedJobIndex = index;
+    const jId = jobIdOf(jobs[index]);
+    if (jId) {
+      lastSyncedJobId = jId;
+      dubbingStore.selectedDetailJobId = jId;
+    }
+  }
+
+  function handleKeydown(event: KeyboardEvent) {
+    if (jobs.length <= 1) return;
+    const target = event.target as HTMLElement | null;
+    if (target) {
+      const tag = target.tagName.toLowerCase();
+      if (
+        tag === 'input' ||
+        tag === 'textarea' ||
+        tag === 'select' ||
+        tag === 'button' ||
+        target.isContentEditable
+      ) {
+        return;
+      }
+    }
+    if (event.key === 'ArrowDown' || event.key === 'j') {
+      event.preventDefault();
+      selectEpisode(Math.min(jobs.length - 1, safeSelectedIndex + 1));
+    } else if (event.key === 'ArrowUp' || event.key === 'k') {
+      event.preventDefault();
+      selectEpisode(Math.max(0, safeSelectedIndex - 1));
+    }
+  }
+
+  async function refreshAll() {
+    refreshBusy = true;
+    try {
+      await Promise.allSettled([
+        batchId ? dubbingStore.refreshActiveBatch() : Promise.resolve(null),
+        activeJobId
+          ? getJobDetail(activeJobId).then((d) => {
+              detailCache = d;
+              dubbingStore.selectedJobDetail = d;
+            })
+          : Promise.resolve(null),
+      ]);
+    } finally {
+      refreshBusy = false;
+    }
+  }
+
+  async function handleApprove(
+    strategy: 'recommended_fallback' | 'keep_original',
+    applyToBatch = false,
+  ) {
+    if (!activeJobId && !batchId) return;
+    gateActionBusy = true;
+    gateActionState = 'run';
+    const voiceId =
+      strategy === 'recommended_fallback' && selectedFallbackVoiceId.trim()
+        ? selectedFallbackVoiceId.trim()
+        : undefined;
+    try {
+      if ((applyToBatch || gateRemember) && batchId && jobs.length > 1) {
+        const res = await approveDubbingBatch(batchId, {
+          strategy,
+          ...(voiceId ? { fallback_voice_id: voiceId } : {}),
+          acknowledge_recheck: true,
+        });
+        const count = Array.isArray(res.approved_job_ids) ? res.approved_job_ids.length : 0;
+        toasts.success(
+          count > 0
+            ? `Approved ${count} queued job${count === 1 ? '' : 's'} with selected decision.`
+            : 'Approved batch decision.',
+        );
+      } else if (activeJobId) {
+        await approveJob(activeJobId, {
+          strategy,
+          ...(voiceId ? { fallback_voice_id: voiceId } : {}),
+          acknowledge_recheck: true,
+        });
+        toasts.success(
+          strategy === 'keep_original'
+            ? 'Approved job — keeping original audio for unmatched lines.'
+            : 'Approved job with recommended fallback voice.',
+        );
+      }
+      gateActionState = 'ok';
+      await refreshAll();
+      void dubbingStore.refreshBatches(50);
+    } catch (err) {
+      gateActionState = 'ask';
+      toasts.error(formatDubbingApiError(err, 'Could not approve this job.'));
+    } finally {
+      gateActionBusy = false;
+    }
+  }
+
+  async function handleResumeFromStep(step: string) {
+    if (!activeJobId) return;
+    gateActionBusy = true;
+    actionBusy = true;
+    gateActionState = 'run';
+    const normalizedStep = (step || 'auto').trim() as DubbingResumeStep;
+    try {
+      await retryDubbingJob(activeJobId, { from_step: normalizedStep });
+      toasts.success(`Resuming job from ${normalizedStep}.`);
+      gateActionState = 'ok';
+      await refreshAll();
+      void dubbingStore.refreshBatches(50);
+    } catch (err) {
+      gateActionState = 'ask';
+      toasts.error(formatDubbingApiError(err, 'Could not resume this job.'));
+    } finally {
+      gateActionBusy = false;
+      actionBusy = false;
+    }
+  }
+
+  async function handleRetryWithAsr() {
+    if (!activeJobId) return;
+    gateActionBusy = true;
+    actionBusy = true;
+    gateActionState = 'run';
+    try {
+      await retryDubbingJob(activeJobId, { from_step: 'transcribing', enable_asr: true });
+      toasts.success('Retrying job with Whisper ASR.');
+      gateActionState = 'ok';
+      await refreshAll();
+      void dubbingStore.refreshBatches(50);
+    } catch (err) {
+      gateActionState = 'ask';
+      toasts.error(formatDubbingApiError(err, 'Could not retry with Whisper ASR.'));
+    } finally {
+      gateActionBusy = false;
+      actionBusy = false;
+    }
+  }
+
+  async function handleReconcileTts() {
+    if (!activeJobId) return;
+    gateActionBusy = true;
+    actionBusy = true;
+    gateActionState = 'run';
+    try {
+      await reconcileDubbingJobTts(activeJobId, { resume: true, clear_provider_hold: true });
+      toasts.success('Reconciled TTS cache and resumed synthesis.');
+      gateActionState = 'ok';
+      await refreshAll();
+      void dubbingStore.refreshBatches(50);
+    } catch (err) {
+      gateActionState = 'ask';
+      toasts.error(formatDubbingApiError(err, 'Could not reconcile TTS holds.'));
+    } finally {
+      gateActionBusy = false;
+      actionBusy = false;
+    }
+  }
+
+  async function handleRetryPublish() {
+    if (!activeJobId) return;
+    gateActionBusy = true;
+    actionBusy = true;
+    gateActionState = 'run';
+    try {
+      await retryDubbingJob(activeJobId, { from_step: 'publishing' });
+      toasts.success('Retrying publish ($0 credit).');
+      gateActionState = 'ok';
+      await refreshAll();
+      void dubbingStore.refreshBatches(50);
+    } catch (err) {
+      gateActionState = 'ask';
+      toasts.error(formatDubbingApiError(err, 'Could not retry publish.'));
+    } finally {
+      gateActionBusy = false;
+      actionBusy = false;
+    }
+  }
+
+  async function handlePrimaryRecovery() {
+    switch (recoveryAction.kind) {
+      case 'retry_asr':
+        return handleRetryWithAsr();
+      case 'reconcile_tts':
+        return handleReconcileTts();
+      case 'retry_publish':
+        return handleRetryPublish();
+      case 'resume_step':
+        return handleResumeFromStep(recoveryAction.fromStep ?? 'auto');
+    }
+  }
+
+  async function handleCancel() {
+    if (isTerminal) return;
+    actionBusy = true;
+    try {
+      if (jobs.length > 1 && batchId) {
+        await cancelDubbingBatch(batchId);
+        toasts.info(`Cancelled batch ${batchTitle}.`);
+      } else if (activeJobId) {
+        await cancelJob(activeJobId);
+        toasts.info('Cancelled dubbing job.');
+      }
+      await refreshAll();
+      void dubbingStore.refreshBatches(50);
+    } catch (err) {
+      toasts.error(formatDubbingApiError(err, 'Could not cancel this job.'));
+    } finally {
+      actionBusy = false;
+    }
+  }
+
+  async function handleRemix() {
+    if (!activeJobId) return;
+    actionBusy = true;
+    try {
+      await remixJob(activeJobId, {});
+      toasts.success('Triggered Hot Remix & republish.');
+      await refreshAll();
+      void dubbingStore.refreshBatches(50);
+    } catch (err) {
+      toasts.error(formatDubbingApiError(err, 'Could not trigger Hot Remix.'));
+    } finally {
+      actionBusy = false;
+    }
+  }
+
+  async function handleDelete() {
+    if (!activeJobId) return;
+    actionBusy = true;
+    try {
+      await deleteJob(activeJobId);
+      toasts.success('Deleted dubbing job.');
+      await dubbingStore.refreshBatches(50);
+      if (batchId && jobs.length > 1) {
+        await fetchDubbingBatch(batchId)
+          .then((b) => (dubbingStore.activeBatch = b))
+          .catch(() => onClose());
+      } else {
+        onClose();
+      }
+    } catch (err) {
+      toasts.error(formatDubbingApiError(err, 'Could not delete this job.'));
+    } finally {
+      actionBusy = false;
+    }
+  }
+</script>
+
+<Modal
+  {open}
+  {onClose}
+  size="xl"
+  noPad
+  accent="var(--cui-primary)"
+  ariaLabel="Dubbing Job Inspector"
+>
+  {#snippet header()}
+    <div class="jm-header">
+      <div class="jm-header-left">
+        {#if onBackToWizard}
+          <Button variant="ghost" size="sm" onclick={onBackToWizard}>
+            <ArrowLeft size={14} aria-hidden="true" />
+            Wizard
+          </Button>
+        {/if}
+        <div class="jm-title-block">
+          <div class="jm-title-row">
+            <h2 class="jm-title">{batchTitle}</h2>
+            <Badge tone={statusBadgeTone(activeStatus)} size="xs" mono>
+              {formatStageLabel(activeStatus)}
+            </Badge>
+            {#if activeProgress != null && !isTerminal}
+              <span class="jm-pct mono">{activeProgress}%</span>
+            {/if}
+          </div>
+          {#if activeJob?.label && activeJob.label !== batchTitle}
+            <p class="jm-subtitle">{activeJob.label}</p>
+          {/if}
+        </div>
+      </div>
+
+      <div class="jm-header-actions">
+        <Button variant="ghost" size="sm" loading={refreshBusy} onclick={refreshAll}>
+          <RefreshCw size={14} aria-hidden="true" />
+          Refresh
+        </Button>
+        <button type="button" class="cui-icon-button" aria-label="Close" onclick={onClose}>
+          <X size={18} aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+  {/snippet}
+
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+  <div class="jm-shell" role="region" aria-label="Job status and controls" onkeydown={handleKeydown}>
+    {#if jobs.length > 1}
+      <div class="jm-ep-switcher">
+        <span class="jm-ep-label">Episode ({safeSelectedIndex + 1}/{jobs.length})</span>
+        <div class="jm-ep-select">
+          <LucianSelect
+            id="{uid}-ep-select"
+            ariaLabel="Select episode"
+            options={episodeSwitcherOptions}
+            value={String(safeSelectedIndex)}
+            onchange={(v) => selectEpisode(Number.parseInt(v, 10))}
+          />
+        </div>
+      </div>
+    {/if}
+
+    {#if detailLoading && !activeDetail}
+      <div class="jm-empty">Loading job details…</div>
+    {:else if detailError && !activeDetail}
+      <div class="jm-alert is-danger" role="alert">
+        <AlertTriangle size={15} aria-hidden="true" />
+        <span>{detailError}</span>
+      </div>
+    {:else}
+      <!-- #087 Top Full-Width Macro Progress Strip (flex: none) -->
+      <LucianMacroProgressStrip
+        stages={macroProgress.macroStages}
+        activeIndex={macroProgress.activeMacroIndex}
+        progressPct={macroProgress.progressPct}
+        {elapsedLabel}
+        creditsLabel={formatCredits(creditsValue)}
+        failedStepLabel={macroProgress.failedStepLabel}
+        isDone={macroProgress.isDone}
+        isMoving={macroProgress.isMoving}
+        mode={macroMode}
+        headline={activeLive?.message ?? activeDetail?.stage_message ?? formatStageLabel(activeStatus)}
+      />
+
+      <!-- 2-Pane Split: Unified #454 + #453 Tree (left ~60%) + Sticky Inspector (right ~40%) -->
+      <div class="jd-split-tree">
+        <!-- Left Wide Pane: Unified Expandable Pipeline & Live-Log Tree -->
+        <section class="jd-pane-tree" aria-label="Pipeline Steps and Live Logs">
+          <div class="jm-section-head jm-tree-head">
+            <span class="jm-log-title">
+              <Terminal size={13} aria-hidden="true" />
+              <span class="jm-kicker">Live Activity Log</span>
+              {#if !isTerminal}
+                <span class="jm-live-pill">LIVE</span>
+              {/if}
+              <Badge tone="neutral" size="xs" mono>{activityLines.length} events</Badge>
+            </span>
+
+            <div class="jm-log-actions">
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={activityLines.length === 0}
+                onclick={copyActivityLog}
+              >
+                <Copy size={12} aria-hidden="true" />
+                Copy
+              </Button>
+            </div>
+          </div>
+
+          <div role="log" aria-live="polite" aria-relevant="additions">
+            <LucianPipelineSteps
+              treeMode
+              steps={lucianTreeSteps}
+              ariaLabel="Pipeline task steps"
+              footerWorkingText={macroProgress.failedStepLabel
+                ? `Stopped at ${macroProgress.failedStepLabel}`
+                : formatStageLabel(activeStatus)}
+              footerDoneText="Published"
+              footerMeta={elapsedLabel !== '—' ? `· ${elapsedLabel}` : ''}
+              busy={actionBusy || gateActionBusy}
+              onSelectStep={handleSelectStep}
+              onToggleStep={handleToggleStep}
+              onResumeStep={(step) => void handleResumeFromStep(step)}
+              onRefresh={() => void refreshAll()}
+            />
+          </div>
+        </section>
+
+        <!-- Right Sticky Pane: #084 Voice Loader + #455 Action Card + 2x2 KPI + Metadata -->
+        <aside class="jd-pane-side" aria-label="Live Engine and Job Summary">
+          <LucianVoiceLoaderBanner
+            mode={voiceLoaderMode}
+            statusLabel={formatStageLabel(activeStatus)}
+            statusTone={statusBadgeTone(activeStatus)}
+            message={activeLive?.message ?? activeDetail?.stage_message ?? null}
+            {hybridFallbackBadge}
+            {heartbeatLabel}
+            isLive={!isTerminal}
+          />
+
+          {#if showApprovalCard}
+            <LucianApprovalCard
+              mode="approval"
+              title={normalizedGate?.title ?? `Action required: ${formatStageLabel(activeStatus)}`}
+              subtitle={normalizedGate?.cause ?? 'Review speaker fallback options before TTS synthesis begins.'}
+              detail={activeDetail?.recheck_reasons?.length ? activeDetail.recheck_reasons.join(' · ') : ''}
+              status={gateActionState}
+              busy={gateActionBusy}
+              allowLabel={gateRemember && jobs.length > 1
+                ? 'Approve Batch (Fallback)'
+                : 'Approve with Recommended Fallback'}
+              denyLabel="Keep Original for UNKNOWN"
+              reviewLabel={activeJobId && actionFlags.hasReviewExceptions
+                ? `Review Exceptions (${actionFlags.reviewExceptionCount})`
+                : activeJobId
+                  ? 'Review Cues (A/B)'
+                  : undefined}
+              rememberLabel={jobs.length > 1 && batchId ? 'Apply to all queued episodes' : undefined}
+              bind:remember={gateRemember}
+              voiceOptions={fallbackVoiceOptions}
+              bind:selectedVoiceId={selectedFallbackVoiceId}
+              onallow={(rememberBatch) => void handleApprove('recommended_fallback', rememberBatch)}
+              ondeny={() => void handleApprove('keep_original', false)}
+              onreview={activeJobId ? () => dubbingStore.openCueReview(activeJobId) : undefined}
+            />
+          {:else if showRecoveryCard}
+            <LucianApprovalCard
+              mode="recovery"
+              title={normalizedGate?.title ?? `Recovery required: ${formatStageLabel(activeStatus)}`}
+              subtitle={normalizedGate?.cause ?? `Job stopped at ${macroProgress.failedStepLabel ?? formatStageLabel(activeStatus)}.`}
+              detail={activeError ?? ''}
+              status={gateActionState}
+              busy={gateActionBusy || actionBusy}
+              {checkpointPills}
+              {restartOptions}
+              bind:restartStep
+              primaryRecoveryLabel={recoveryAction.label}
+              primaryRecoveryHint={recoveryAction.hint}
+              onPrimaryRecovery={() => void handlePrimaryRecovery()}
+              onResumeSelected={(step) => void handleResumeFromStep(step)}
+            />
+          {/if}
+
+          {#if activeError && !showRecoveryCard}
+            <div class="jm-error-box" role="alert">
+              <AlertTriangle size={14} aria-hidden="true" />
+              <span>{activeError}</span>
+            </div>
+          {/if}
+
+          {#if qcReport?.warnings?.length}
+            <div class="jm-warnings-box">
+              <strong>QC Warnings:</strong>
+              <ul class="jm-warning-list">
+                {#each qcReport.warnings as warning (warning)}
+                  <li>{warning}</li>
+                {/each}
+              </ul>
+            </div>
+          {/if}
+
+          <!-- Always-visible 2x2 KPI Stats Grid -->
+          <div class="jd-stats-grid" aria-label="Job metrics">
+            <div class="jm-stat">
+              <span class="jm-stat-label">Cues / UNKNOWN</span>
+              <span class="jm-stat-val mono">
+                {qcReport?.total_cues ?? activeDetail?.cue_count ?? 0} / {qcReport?.unknown_count ?? activeDetail?.unknown_count ?? 0}
+              </span>
+            </div>
+            <div class="jm-stat">
+              <span class="jm-stat-label">Credits Used</span>
+              <span class="jm-stat-val mono">{formatCredits(creditsValue)}</span>
+            </div>
+            <div class="jm-stat">
+              <span class="jm-stat-label">Duration</span>
+              <span class="jm-stat-val mono">{durationLabel}</span>
+            </div>
+            <div class="jm-stat">
+              <span class="jm-stat-label">Speaker Matcher</span>
+              <span class="jm-stat-val mono">{speakerMatcherSummary}</span>
+            </div>
+            {#if introOutroBadge}
+              <div class="jm-stat jm-stat-span">
+                <span class="jm-stat-label">Intro / Outro</span>
+                <span class="jm-stat-val">{introOutroBadge}</span>
+              </div>
+            {/if}
+          </div>
+
+          <!-- Job Metadata & Output Paths -->
+          <div class="jm-meta-block">
+            <div class="jm-path-row">
+              <span class="jm-path-label">Source</span>
+              <code class="jm-path-val">{sourcePath}</code>
+            </div>
+            {#if outputVideo}
+              <div class="jm-path-row">
+                <span class="jm-path-label">Output Video</span>
+                <code class="jm-path-val">{outputVideo}</code>
+              </div>
+            {/if}
+            {#if outputMka}
+              <div class="jm-path-row">
+                <span class="jm-path-label">Output Audio</span>
+                <code class="jm-path-val">{outputMka}</code>
+              </div>
+            {/if}
+
+            {#if v6TelemetryBadges.length > 0}
+              <div class="jm-v6-row">
+                {#each v6TelemetryBadges as badge (badge)}
+                  <span class="jm-v6-pill">{badge}</span>
+                {/each}
+              </div>
+            {/if}
+
+            {#if activeJobId && (isTerminal || outputVideo || outputMka || (activeDetail?.cue_count ?? 0) > 0)}
+              <div class="jm-export-links">
+                <!-- eslint-disable svelte/no-navigation-without-resolve -->
+                <a class="cui-button" data-variant="ghost" href={exportVttUrl(activeJobId)} download>
+                  <Download size={13} aria-hidden="true" />
+                  Download .vtt
+                </a>
+                <a class="cui-button" data-variant="ghost" href={exportSrtUrl(activeJobId)} download>
+                  <Download size={13} aria-hidden="true" />
+                  Download .srt
+                </a>
+                <!-- eslint-enable svelte/no-navigation-without-resolve -->
+                <Button variant="secondary" size="sm" loading={actionBusy} onclick={handleRemix}>
+                  <RefreshCw size={13} aria-hidden="true" />
+                  Hot Remix
+                </Button>
+              </div>
+            {/if}
+          </div>
+        </aside>
+      </div>
+    {/if}
+  </div>
+
+  {#snippet footer()}
+    <div class="jm-footer">
+      <div class="jm-footer-left">
+        {#if actionFlags.canReviewCues && activeJobId}
+          <Button
+            variant="secondary"
+            size="sm"
+            onclick={() => dubbingStore.openCueReview(activeJobId)}
+          >
+            <Volume2 size={14} aria-hidden="true" />
+            Review Cues (A/B)
+          </Button>
+        {/if}
+        {#if actionFlags.canRetry && !showRecoveryCard}
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={actionBusy}
+            onclick={() => void handleResumeFromStep('auto')}
+          >
+            <RotateCcw size={14} aria-hidden="true" />
+            Retry
+          </Button>
+        {/if}
+      </div>
+
+      <div class="jm-footer-right">
+        {#if !isTerminal && actionFlags.canCancel}
+          <Button variant="ghost" size="sm" disabled={actionBusy} onclick={handleCancel}>
+            <Square size={13} aria-hidden="true" />
+            {jobs.length > 1 && batchId ? 'Cancel Batch' : 'Cancel'}
+          </Button>
+        {/if}
+        {#if actionFlags.canDelete && activeJobId}
+          <Button
+            variant="ghost"
+            size="sm"
+            accent="var(--cui-danger)"
+            disabled={actionBusy}
+            onclick={handleDelete}
+          >
+            <Trash2 size={14} aria-hidden="true" />
+            Delete
+          </Button>
+        {/if}
+        <Button variant="secondary" size="sm" onclick={onClose}>Close</Button>
+      </div>
+    </div>
+  {/snippet}
+</Modal>
+
+<style>
+  .jm-header {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--cui-space-md);
+    padding: 0.85rem 1.2rem;
+    border-bottom: 1px solid var(--cui-line);
+    background: var(--cui-surface-1);
+  }
+  .jm-header-left,
+  .jm-header-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--cui-space-sm);
+    min-width: 0;
+  }
+  .jm-title-block {
+    min-width: 0;
+  }
+  .jm-title-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+  .jm-title {
+    margin: 0;
+    font: 700 var(--cui-text-lg) / 1.25 var(--cui-font-heading);
+    color: var(--cui-text-primary);
+  }
+  .jm-subtitle {
+    margin: 0.15rem 0 0;
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-secondary);
+  }
+  .jm-pct {
+    font-size: var(--cui-text-xs);
+    color: var(--cui-primary);
+    font-weight: 700;
+  }
+  .jm-shell {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overscroll-behavior: contain;
+  }
+  .jm-ep-switcher {
+    display: flex;
+    align-items: center;
+    gap: var(--cui-space-sm);
+    padding: 0.55rem 1rem;
+    border-bottom: 1px solid var(--cui-line);
+    background: var(--cui-surface-1);
+  }
+  .jm-ep-label {
+    font-size: var(--cui-text-xs);
+    font-weight: 600;
+    color: var(--cui-text-secondary);
+    white-space: nowrap;
+  }
+  :global(dialog:modal),
+  :global(dialog::backdrop) {
+    overscroll-behavior: contain;
+  }
+  .jm-ep-select {
+    flex: 1;
+    max-width: 380px;
+    min-width: 0;
+  }
+  .jd-split-tree {
+    flex: none;
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(340px, 0.95fr);
+    gap: 16px;
+    align-items: start;
+    padding: 14px 16px 16px;
+  }
+  .jd-pane-tree {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .jd-pane-side {
+    position: sticky;
+    top: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+  }
+  .jm-tree-head {
+    padding: 0 2px;
+  }
+  .jm-empty {
+    padding: 2rem;
+    text-align: center;
+    color: var(--cui-text-secondary);
+    font-size: var(--cui-text-sm);
+  }
+  .jm-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--cui-space-sm);
+    flex-wrap: wrap;
+  }
+  .jm-kicker {
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--cui-text-secondary);
+  }
+  .jm-alert {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    padding: 0.7rem 0.85rem;
+    border: 1px solid var(--cui-line);
+    font-size: var(--cui-text-xs);
+  }
+  .jm-alert.is-danger {
+    border-color: color-mix(in srgb, var(--cui-danger) 50%, var(--cui-line));
+    background: color-mix(in srgb, var(--cui-danger) 8%, var(--cui-surface-1));
+    color: var(--cui-danger);
+  }
+  .jm-error-box {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 11px 14px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--cui-danger) 10%, transparent);
+    border: 1px solid color-mix(in srgb, var(--cui-danger) 35%, transparent);
+    color: var(--cui-danger);
+    font-family: var(--cui-font-mono);
+    font-size: 12px;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .jm-warnings-box {
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--cui-warning) 10%, transparent);
+    border: 1px solid color-mix(in srgb, var(--cui-warning) 30%, transparent);
+    color: var(--cui-warning);
+    font-size: 12px;
+  }
+  .jm-log-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    color: var(--cui-primary);
+  }
+  .jm-live-pill {
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    padding: 0.1rem 0.35rem;
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 55%, transparent);
+    background: color-mix(in srgb, var(--cui-primary) 14%, transparent);
+    color: var(--cui-primary);
+    animation: jm-pulse 1.8s ease-in-out infinite;
+  }
+  @keyframes jm-pulse {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.45;
+    }
+  }
+  .jm-log-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+  }
+  .jd-stats-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .jm-stat {
+    border: 1px solid var(--cui-line);
+    background: var(--cui-surface-1);
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+  }
+  .jm-stat-span {
+    grid-column: 1 / -1;
+  }
+  .jm-stat-label {
+    font-size: 10.5px;
+    font-weight: 650;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--cui-text-secondary);
+  }
+  .jm-stat-val {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--cui-text-primary);
+  }
+  .jm-warning-list {
+    margin: 6px 0 0;
+    padding-left: 18px;
+    font-size: 12px;
+    color: var(--cui-warning);
+  }
+  .jm-meta-block {
+    padding: 11px 14px;
+    border: 1px solid var(--cui-line);
+    background: var(--cui-surface-1);
+    font-size: 12px;
+    display: grid;
+    gap: 6px;
+    overflow-wrap: break-word;
+  }
+  .jm-path-row {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .jm-path-label {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--cui-text-secondary);
+  }
+  .jm-path-val {
+    word-break: break-all;
+    font-size: 11.5px;
+    font-family: var(--cui-font-mono);
+    color: var(--cui-text-primary);
+  }
+  .jm-v6-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 4px;
+  }
+  .jm-v6-pill {
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--cui-surface-2, var(--cui-surface-0));
+    border: 1px solid var(--cui-line);
+    color: var(--cui-text-secondary);
+    white-space: nowrap;
+  }
+  .jm-export-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--cui-space-xs);
+    padding-top: 6px;
+    border-top: 1px solid var(--cui-line);
+  }
+  .jm-footer {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--cui-space-sm);
+    padding: 0.8rem 1.2rem;
+    border-top: 1px solid var(--cui-line);
+    background: var(--cui-surface-1);
+  }
+  .jm-footer-left,
+  .jm-footer-right {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--cui-space-xs);
+  }
+  .mono {
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+  @media (max-width: 900px) {
+    .jd-split-tree {
+      grid-template-columns: 1fr;
+    }
+    .jd-pane-side {
+      position: static;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .jm-live-pill {
+      animation: none !important;
+    }
+  }
+</style>

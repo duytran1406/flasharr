@@ -2,11 +2,22 @@
 
 use serde::{Deserialize, Serialize};
 
+fn deserialize_null_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    T: Default + Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
+}
+
 /// One file in a TorBox torrent manifest.
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 pub struct TorBoxFile {
+    #[serde(default)]
     pub id: u64,
     pub name: String,
+    #[serde(default)]
+    pub short_name: Option<String>,
     #[serde(default)]
     pub size: u64,
     #[serde(default)]
@@ -21,7 +32,7 @@ pub struct CacheHit {
     pub name: Option<String>,
     #[serde(default)]
     pub size: u64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_default")]
     pub files: Vec<TorBoxFile>,
 }
 
@@ -29,13 +40,19 @@ pub struct CacheHit {
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 pub struct TorrentDetails {
     pub id: u64,
+    #[serde(default)]
+    pub hash: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub size: u64,
     #[serde(rename = "download_state")]
     pub state: String,
     #[serde(default)]
     pub download_finished: bool,
     #[serde(default)]
     pub download_present: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_default")]
     pub files: Vec<TorBoxFile>,
 }
 
@@ -96,12 +113,16 @@ mod tests {
     fn a_cached_torrent_with_a_complete_manifest_is_ready() {
         let torrent = TorrentDetails {
             id: 42,
+            hash: String::new(),
+            name: String::new(),
+            size: 0,
             state: "cached".into(),
             download_finished: false,
             download_present: true,
             files: vec![TorBoxFile {
                 id: 7,
                 name: "movie.mkv".into(),
+                short_name: None,
                 size: 99,
                 mimetype: None,
             }],
@@ -114,12 +135,16 @@ mod tests {
     fn completed_needs_finished_and_a_present_manifest() {
         let mut torrent = TorrentDetails {
             id: 42,
+            hash: String::new(),
+            name: String::new(),
+            size: 0,
             state: "completed".into(),
             download_finished: false,
             download_present: true,
             files: vec![TorBoxFile {
                 id: 7,
                 name: "movie.mkv".into(),
+                short_name: None,
                 size: 99,
                 mimetype: None,
             }],
@@ -138,12 +163,16 @@ mod tests {
     fn a_zero_size_or_unnamed_file_is_not_ready() {
         let mut torrent = TorrentDetails {
             id: 1,
+            hash: String::new(),
+            name: String::new(),
+            size: 0,
             state: "cached".into(),
             download_finished: false,
             download_present: true,
             files: vec![TorBoxFile {
                 id: 7,
                 name: "movie.mkv".into(),
+                short_name: None,
                 size: 0,
                 mimetype: None,
             }],
@@ -158,6 +187,9 @@ mod tests {
     fn a_terminal_state_is_named() {
         let torrent = TorrentDetails {
             id: 9,
+            hash: String::new(),
+            name: String::new(),
+            size: 0,
             state: "reported missing".into(),
             download_finished: false,
             download_present: false,
@@ -167,6 +199,19 @@ mod tests {
             .terminal_error()
             .unwrap()
             .contains("reported missing"));
+    }
+
+    #[test]
+    fn cache_hit_tolerates_missing_file_id_and_null_files() {
+        let json = r#"{"hash":"abc","name":"Pack S01","size":100,"files":[{"name":"Pack S01/S01E01.mkv","size":50}]}"#;
+        let hit: CacheHit = serde_json::from_str(json).unwrap();
+        assert_eq!(hit.files.len(), 1);
+        assert_eq!(hit.files[0].id, 0);
+        assert_eq!(hit.files[0].name, "Pack S01/S01E01.mkv");
+
+        let null_json = r#"{"hash":"def","name":"Pack S02","size":0,"files":null}"#;
+        let null_hit: CacheHit = serde_json::from_str(null_json).unwrap();
+        assert!(null_hit.files.is_empty());
     }
 
     #[test]

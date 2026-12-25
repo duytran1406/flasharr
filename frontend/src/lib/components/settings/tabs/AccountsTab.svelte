@@ -1,10 +1,5 @@
 <script lang="ts">
-  import { Lightbulb, Plus, RefreshCw, Trash2, X } from 'lucide-svelte';
-  /**
-   * Settings · VIP & Debrid Accounts Tab (`AccountsTab.svelte`).
-   * Authentic Sonarr/Radarr Download Client Tile-Grid + `+` Add Account Tile + Modal Inspector
-   * (`Remove` on the left; `Verify / Refresh` and `Close` on the right).
-   */
+  import { KeyRound, Lightbulb, Plus, RefreshCw, Trash2, Wifi, X } from 'lucide-svelte';
   import { onMount } from 'svelte';
   import { get as getStoreValue } from 'svelte/store';
   import { resolve } from '$app/paths';
@@ -23,7 +18,7 @@
     type TorBoxSettings,
   } from '$lib/stores/system';
   import { toasts } from '$lib/stores/toasts';
-  import SwitchAccountModal from '$lib/components/SwitchAccountModal.svelte';
+  import SwitchAccountModal from '$lib/components/accounts/SwitchAccountModal.svelte';
   import { formatProfileDate, type AccountRow } from './settingsShared.svelte';
 
   interface EnrichedAccountRow extends AccountRow {
@@ -39,9 +34,10 @@
     torboxConfig: TorBoxSettings | null;
     torboxAccountProfile: TorBoxProfile | null;
     onReload: () => Promise<void>;
+    embedded?: boolean;
   }
 
-  let { torboxConfig, torboxAccountProfile, onReload }: Props = $props();
+  let { torboxConfig, torboxAccountProfile, onReload, embedded = false }: Props = $props();
 
   let addAccountOpen = $state(false);
   let inspectedAccount = $state<EnrichedAccountRow | null>(null);
@@ -303,85 +299,124 @@
   }
 </script>
 
-<div class="accounts-clusters">
-  <!-- CLUSTER 1: VIP & Cached Debrid Accounts -->
-  <section class="settings-cluster" aria-labelledby="accounts-cluster-title">
-    <header class="cluster-head">
-      <div class="head-left">
-        <h2 id="accounts-cluster-title">VIP &amp; Cached Debrid Accounts</h2>
-        <Badge variant="primary" size="xs">{rows.length} CONNECTED</Badge>
+<div class="accounts-embed" class:is-embedded={embedded} id="accounts-providers-section">
+  <div class="panel-heading account-heading">
+    {#if embedded}
+      <div class="embed-title-block">
+        <h3>Provider Accounts</h3>
+        <p>Fshare VIP &amp; TorBox debrid connections.</p>
       </div>
-      <span class="cluster-sub">
-        Tier 1 Fshare VIP (+45 pts) &amp; Tier 2 TorBox Debrid (+30 pts) — click any tile to inspect
-        or test
-      </span>
-    </header>
-
-    <div class="accounts-tile-grid" role="group" aria-label="Configured VIP and Debrid accounts">
-      {#each rows as account (account.id)}
-        <button
-          type="button"
-          class="bento-card account-tile"
-          class:is-torbox={account.provider === 'torbox'}
-          class:is-inactive={!account.active}
-          onclick={() => openAccountModal(account)}
-        >
-          <div class="tile-top">
-            <div class="provider-brand">
-              <span class="provider-avatar">
-                <img
-                  src={account.provider === 'fshare'
-                    ? '/images/logo_fshare.png'
-                    : '/images/logo_torbox.png'}
-                  alt=""
-                />
-              </span>
-              <div class="brand-copy">
-                <strong class="account-email" title={account.email}>{account.email}</strong>
-                <small>{account.provider === 'fshare' ? 'Fshare VIP' : 'TorBox Debrid'}</small>
-              </div>
-            </div>
-            <Badge
-              variant={!account.active
-                ? 'warning'
-                : account.provider === 'torbox'
-                  ? 'success'
-                  : 'vip'}
-              size="xs"
-            >
-              {account.statusLabel}
-            </Badge>
-          </div>
-
-          <div class="pill-strip">
-            <span class="meta-pill">Plan: <b>{account.plan}</b></span>
-            <span class="meta-pill" class:warn={account.expiryWarning}>
-              {account.expiry}
-            </span>
-            {#if account.latencyMs !== null}
-              <span class="meta-pill">{account.latencyMs}ms</span>
-            {/if}
-          </div>
-        </button>
-      {/each}
-
-      <button
-        type="button"
-        class="arr-add-tile account-add-button"
-        aria-label="Add VIP or Debrid account"
+    {:else}
+      <p>Gateway to the media universe.</p>
+    {/if}
+    <div class="panel-actions">
+      <Button
+        class="account-add-button"
+        variant="primary"
+        size={embedded ? 'sm' : 'md'}
         onclick={() => (addAccountOpen = true)}
+        ><Plus size={16} aria-hidden="true" />Add account</Button
       >
-        <span class="add-plus"><Plus size={24} aria-hidden="true" /></span>
-        <strong>Add Account</strong>
-        <span class="add-hint">Fshare VIP · TorBox Debrid</span>
-      </button>
     </div>
-  </section>
-
-  <!-- CLUSTER 2: Multi-Debrid Routing Bridges -->
+  </div>
+  <div class="account-list" aria-live="polite">
+    {#each rows as account (account.id)}
+      <article
+        class="status-card-v5 account-row-card"
+        class:torbox-account={account.provider === 'torbox'}
+        class:inactive={!account.active}
+      >
+        <Badge
+          class="account-status-badge"
+          variant={account.active
+            ? account.provider === 'torbox'
+              ? 'success'
+              : 'info'
+            : 'default'}>{account.statusLabel}</Badge
+        >
+        <div class="account-provider">
+          <img
+            src={account.provider === 'fshare'
+              ? '/images/logo_fshare.png'
+              : '/images/logo_torbox.png'}
+            alt={account.provider === 'fshare' ? 'Fshare' : 'TorBox'}
+          />{#if account.provider === 'fshare' && account.active}<span
+              class="account-online-dot"
+              aria-label="Online"
+            ></span>{/if}
+        </div>
+        <button
+          class="account-identity"
+          type="button"
+          title={`Inspect ${account.email}`}
+          onclick={() => openAccountModal(account)}
+          ><span class="account-email">{account.email}</span><small
+            >{account.provider === 'fshare'
+              ? 'Fshare'
+              : account.subtitle}{#if account.latencyMs !== null}
+              · {account.latencyMs}ms{/if}</small
+          ></button
+        >
+        <div class="account-detail account-plan-detail">
+          <span>PLAN</span><b class="account-plan">{account.plan}</b>
+        </div>
+        <div class="account-detail account-expiry-detail">
+          <span>EXPIRES</span><b class="account-expiry" class:warn={account.expiryWarning}
+            >{account.expiry}</b
+          >
+        </div>
+        <div class="account-actions">
+          <Button
+            class="account-icon-action"
+            variant="ghost"
+            size="sm"
+            title={account.provider === 'fshare' ? 'Refresh Fshare' : 'Test TorBox connection'}
+            disabled={refreshingAccountId !== null || removingAccount}
+            onclick={() => refreshAccount(account)}
+            >{#if account.provider === 'fshare'}<RefreshCw
+                size={16}
+                aria-hidden="true"
+              />{:else}<Wifi size={16} aria-hidden="true" />{/if}<span class="sr-only"
+              >{account.provider === 'fshare' ? 'Refresh Fshare' : 'Test TorBox connection'}</span
+            ></Button
+          ><Button
+            class="account-icon-action danger"
+            variant="danger"
+            size="sm"
+            title={account.provider === 'fshare' ? 'Delete Fshare' : 'Remove TorBox configuration'}
+            disabled={refreshingAccountId !== null || removingAccount}
+            onclick={() => {
+              openAccountModal(account);
+              confirmingRemoval = true;
+            }}
+            ><Trash2 size={16} aria-hidden="true" /><span class="sr-only"
+              >{account.provider === 'fshare'
+                ? 'Delete Fshare'
+                : 'Remove TorBox configuration'}</span
+            ></Button
+          >
+        </div>
+        {#if refreshingAccountId === account.id}<small class="account-action-status" role="status"
+            >Checking…</small
+          >{:else if accountActionResult?.id === account.id}<small
+            class="account-action-status"
+            role="status">{accountActionResult.message}</small
+          >{/if}
+      </article>
+    {:else}
+      <div class="empty-state">
+        <KeyRound size={24} aria-hidden="true" />
+        <h3>No accounts configured</h3>
+        <p>Add an Fshare or TorBox account to unlock provider downloads.</p>
+        <Button class="account-add-button" variant="primary" onclick={() => (addAccountOpen = true)}
+          ><Plus size={16} aria-hidden="true" />Add account</Button
+        >
+      </div>
+    {/each}
+  </div>
   <section class="settings-cluster" aria-labelledby="accounts-bridges-title">
     <header class="cluster-head">
-      <h2 id="accounts-bridges-title">Other Debrid &amp; Stream Bridges</h2>
+      <h2 id="accounts-bridges-title">Other debrid &amp; stream bridges</h2>
     </header>
 
     <div class="bento-card bridge-note-card">
@@ -438,19 +473,19 @@
     <div class="modal-stack">
       <div class="kv-grid">
         <div class="kv-box">
-          <small>STATUS</small>
+          <small>Status</small>
           <Badge variant={live.active ? 'success' : 'warning'} size="xs">{live.statusLabel}</Badge>
         </div>
         <div class="kv-box">
-          <small>PLAN / TIER</small>
+          <small>Plan / tier</small>
           <b>{live.plan}</b>
         </div>
         <div class="kv-box">
-          <small>EXPIRY</small>
+          <small>Expiry</small>
           <b>{live.expiry}</b>
         </div>
         <div class="kv-box">
-          <small>LATENCY</small>
+          <small>Latency</small>
           <b>{live.latencyMs !== null ? `${live.latencyMs} ms` : '—'}</b>
         </div>
       </div>
@@ -532,17 +567,449 @@
 </Modal>
 
 <style>
-  .accounts-clusters {
+  .accounts-embed {
+    container: accounts-embed / inline-size;
     display: flex;
     flex-direction: column;
-    gap: var(--cui-space-lg);
-    max-width: 1220px;
-    width: 100%;
-    margin: 0 auto;
-    padding-bottom: var(--cui-space-lg);
+    min-width: 0;
+    min-height: 0;
+    gap: 0.75rem;
   }
 
+  .accounts-embed.is-embedded {
+    flex: 1;
+  }
+
+  .embed-title-block h3 {
+    margin: 0;
+    font-family: var(--cui-font-heading);
+    font-size: var(--cui-text-sm);
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--cui-text-primary);
+  }
+
+  .embed-title-block p {
+    margin: 2px 0 0;
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-tertiary);
+  }
+
+  .accounts-embed.is-embedded .panel-heading {
+    margin-bottom: 0;
+  }
+
+  .accounts-embed.is-embedded .account-list {
+    max-height: none;
+    overflow: visible;
+    padding-top: 0.5rem;
+  }
+
+  .accounts-embed.is-embedded .account-row-card {
+    grid-template-columns: 40px minmax(0, 1.35fr) minmax(68px, 0.52fr) minmax(92px, 0.85fr) auto;
+    padding: 0.85rem 1rem;
+    min-height: 76px;
+  }
+
+  .accounts-embed.is-embedded .account-identity {
+    padding-left: 0.75rem;
+  }
+
+  .accounts-embed.is-embedded .account-detail {
+    padding-left: 0.75rem;
+  }
+
+  .accounts-embed.is-embedded .account-detail b {
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .accounts-embed.is-embedded .account-email {
+    font-size: 0.875rem;
+  }
+
+  .accounts-embed.is-embedded .account-actions :global(.account-icon-action) {
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+  }
+
+  @container accounts-embed (inline-size < 560px) {
+    .accounts-embed.is-embedded .account-row-card {
+      grid-template-columns: 40px minmax(0, 1fr) auto;
+      grid-template-areas:
+        'provider identity delete'
+        'provider plan expiry';
+      gap: 0.5rem 0.75rem;
+      min-height: 98px;
+    }
+
+    .accounts-embed.is-embedded .account-provider {
+      grid-area: provider;
+    }
+
+    .accounts-embed.is-embedded .account-identity {
+      grid-area: identity;
+      padding-left: 0;
+      min-height: 36px;
+    }
+
+    .accounts-embed.is-embedded .account-plan-detail {
+      grid-area: plan;
+    }
+
+    .accounts-embed.is-embedded .account-expiry-detail {
+      grid-area: expiry;
+    }
+
+    .accounts-embed.is-embedded .account-actions {
+      grid-area: delete;
+    }
+
+    .accounts-embed.is-embedded .account-detail {
+      padding-left: 0;
+      border-left: 0;
+    }
+  }
+
+  @media (pointer: coarse) {
+    .accounts-embed.is-embedded .account-actions :global(.account-icon-action) {
+      width: 44px;
+      height: 44px;
+      min-width: 44px;
+    }
+  }
+
+  .accounts-embed.is-embedded .settings-cluster {
+    margin-top: auto;
+    padding-top: var(--cui-space-sm);
+  }
+
+  .panel-heading p {
+    color: var(--cui-text-secondary, #91a0ae);
+    font-size: var(--cui-text-sm);
+    line-height: 1.5;
+  }
+
+  .panel-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 1rem;
+  }
+
+  .panel-actions {
+    display: flex;
+    gap: 0.5rem;
+  }
+
+  .account-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    max-height: calc(100% - 4.5rem);
+    overflow: auto;
+    padding-top: 0.75rem;
+  }
+
+  .empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.75rem;
+    padding: var(--cui-space-xl) var(--cui-space-md);
+    border: 1px dashed var(--cui-line-strong);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--cui-surface-1) 80%, transparent);
+    text-align: center;
+  }
+
+  :global(.account-add-button.flasharr-btn) {
+    min-height: 44px;
+    padding-inline: 1.15rem;
+    font-size: 0.82rem;
+    font-weight: 800;
+  }
+
+  .account-row-card {
+    --account-accent: #ef4444;
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    grid-template-columns: 42px calc(40% - 42px) 20% 25% 15%;
+    align-items: center;
+    column-gap: 0;
+    min-height: 86px;
+    box-sizing: border-box;
+    padding: 1rem 1.25rem;
+    border: 1px solid color-mix(in srgb, var(--account-accent) 35%, transparent);
+    border-radius: 12px;
+    background: linear-gradient(
+      110deg,
+      color-mix(in srgb, var(--account-accent) 9%, var(--cui-surface-1)),
+      var(--cui-surface-1)
+    );
+    box-shadow: inset 0 1px color-mix(in srgb, var(--cui-text-primary) 5%, transparent);
+    overflow: visible;
+    transition:
+      transform 0.25s cubic-bezier(0.16, 1, 0.3, 1),
+      border-color 0.25s,
+      box-shadow 0.35s;
+  }
+
+  .torbox-account {
+    --account-accent: var(--cui-success);
+  }
+
+  .account-row-card::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    border-radius: inherit;
+    opacity: 0.22;
+    background-image: radial-gradient(
+      color-mix(in srgb, var(--account-accent) 55%, transparent) 1px,
+      transparent 1px
+    );
+    background-size: 12px 12px;
+    mask-image: linear-gradient(90deg, #000, transparent 70%);
+    pointer-events: none;
+  }
+
+  .account-row-card.inactive {
+    opacity: 0.72;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .account-row-card:hover {
+      transform: translateY(-3px);
+      border-color: color-mix(in srgb, var(--account-accent) 80%, transparent);
+      box-shadow:
+        0 8px 32px var(--cui-shadow-color-strong),
+        0 0 28px color-mix(in srgb, var(--account-accent) 25%, transparent);
+    }
+  }
+
+  :global(.account-status-badge) {
+    position: absolute;
+    top: 0;
+    left: 1.25rem;
+    transform: translateY(-50%);
+    border: 1px solid var(--account-accent) !important;
+    background: var(--cui-surface-0) !important;
+    color: var(--account-accent) !important;
+    font: 700 0.6rem/1 var(--cui-font-mono) !important;
+    letter-spacing: 0.08em;
+    z-index: 1;
+  }
+
+  .account-provider {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 42px;
+    height: 42px;
+  }
+
+  .account-provider img {
+    max-width: 36px;
+    max-height: 36px;
+    object-fit: contain;
+    filter: drop-shadow(0 0 8px color-mix(in srgb, var(--account-accent) 80%, transparent));
+  }
+
+  .account-online-dot {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 9px;
+    height: 9px;
+    border: 2px solid var(--cui-surface-1);
+    border-radius: 50%;
+    background: var(--cui-success);
+    box-shadow: 0 0 8px var(--cui-success);
+  }
+
+  .account-identity {
+    border: 0;
+    background: none;
+    text-align: left;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+    min-height: 44px;
+    min-width: 0;
+    padding-left: 1rem;
+    border-radius: var(--cui-radius-sm);
+  }
+
+  .account-identity:focus-visible {
+    outline: var(--cui-focus-ring);
+    outline-offset: var(--cui-focus-offset);
+  }
+
+  .account-email {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--cui-text-primary);
+    font-size: 1rem;
+  }
+
+  .account-identity small,
+  .account-detail span {
+    display: block;
+    color: var(--cui-text-tertiary);
+    font: 700 0.625rem/1.4 var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.08em;
+  }
+
+  .account-detail {
+    overflow-wrap: anywhere;
+    padding-left: 1rem;
+    border-left: 1px solid color-mix(in srgb, var(--account-accent) 22%, transparent);
+  }
+
+  .account-detail b {
+    display: block;
+    margin-top: 0.2rem;
+    color: var(--account-accent);
+    font-size: 0.9rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .account-actions {
+    display: flex;
+    gap: 0.35rem;
+    justify-self: end;
+    align-items: center;
+  }
+
+  .account-actions :global(.account-icon-action) {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    padding: 0;
+    border: 1px solid var(--cui-glass-border);
+    border-radius: 0.5rem;
+  }
+
+  .account-actions :global(.account-icon-action:hover) {
+    border-color: var(--account-accent);
+    color: var(--account-accent);
+  }
+
+  .account-actions :global(.account-icon-action.danger:hover) {
+    border-color: var(--cui-danger);
+    color: var(--cui-danger);
+  }
+
+  .account-actions :global(.account-icon-action:disabled) {
+    opacity: 0.55;
+    cursor: wait;
+  }
+
+  .account-action-status {
+    position: absolute;
+    right: 1.25rem;
+    bottom: 0.25rem;
+    color: var(--cui-text-secondary);
+    font-size: 0.62rem;
+    overflow-wrap: anywhere;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .account-row-card {
+      transition: none;
+    }
+    .account-row-card:hover {
+      transform: none;
+    }
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  @media (max-width: 900px) {
+    .account-row-card {
+      grid-template-columns: 42px minmax(0, 1fr) auto;
+      grid-template-areas: 'provider identity delete' 'provider plan expiry';
+      gap: 0.6rem 1rem;
+      min-height: 104px;
+    }
+    .account-provider {
+      grid-area: provider;
+    }
+    .account-identity {
+      grid-area: identity;
+    }
+    .account-plan-detail {
+      grid-area: plan;
+    }
+    .account-expiry-detail {
+      grid-area: expiry;
+    }
+    .account-actions {
+      grid-area: delete;
+      align-items: center;
+    }
+    .account-detail {
+      padding-left: 0;
+      border-left: 0;
+    }
+  }
+
+  @media (max-width: 560px) {
+    .account-heading {
+      align-items: flex-start;
+      gap: 0.75rem;
+    }
+    .panel-actions {
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+    .account-row-card {
+      grid-template-columns: 40px minmax(0, 1fr) auto;
+      min-height: 112px;
+      padding: 1rem;
+    }
+    .account-provider {
+      width: 40px;
+      height: 40px;
+    }
+    .account-detail b {
+      font-size: 0.72rem;
+    }
+    :global(.account-status-badge) {
+      left: 1rem;
+    }
+  }
+
+  .account-expiry.warn {
+    color: var(--cui-warning);
+  }
+  @media (max-width: 767px) {
+    .account-list {
+      max-height: none;
+      overflow: visible;
+    }
+  }
   .settings-cluster {
+    margin-top: var(--cui-space-lg);
     display: flex;
     flex-direction: column;
     gap: var(--cui-space-sm);
@@ -555,186 +1022,14 @@
     flex-wrap: wrap;
     gap: var(--cui-space-xs) var(--cui-space-md);
     padding-bottom: 6px;
-    border-bottom: 1px solid var(--cui-glass-border);
-  }
-
-  .head-left {
-    display: flex;
-    align-items: center;
-    gap: var(--cui-space-xs);
+    border-bottom: 1px solid var(--cui-line);
   }
 
   .cluster-head h2 {
     margin: 0;
     font-family: var(--cui-font-heading);
-    font-size: 1.05rem;
+    font-size: var(--cui-text-base);
     color: var(--cui-text-primary);
-  }
-
-  .cluster-sub {
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-tertiary);
-  }
-
-  .accounts-tile-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
-    gap: var(--cui-space-sm);
-  }
-
-  .account-tile {
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    align-items: stretch;
-    gap: 0.7rem;
-    min-height: 128px;
-    padding: 0.9rem 1.05rem;
-    border: 1px solid color-mix(in srgb, var(--cui-gold) 32%, var(--cui-glass-border));
-    color: inherit;
-    text-align: start;
-    cursor: pointer;
-    min-width: 0;
-    transition:
-      border-color var(--cui-duration-fast) var(--cui-ease-standard),
-      background var(--cui-duration-fast) var(--cui-ease-standard);
-  }
-
-  .account-tile.is-torbox {
-    border-color: color-mix(in srgb, var(--cui-secondary) 32%, var(--cui-glass-border));
-  }
-
-  .account-tile.is-inactive {
-    border-color: var(--cui-glass-border);
-    opacity: 0.76;
-  }
-
-  .account-tile:hover {
-    border-color: var(--cui-primary);
-    background: color-mix(in srgb, var(--cui-primary) 5%, var(--cui-glass));
-  }
-
-  .tile-top {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: var(--cui-space-xs);
-    min-width: 0;
-  }
-
-  .provider-brand {
-    display: flex;
-    align-items: center;
-    gap: 0.65rem;
-    min-width: 0;
-    flex: 1;
-  }
-
-  .provider-avatar {
-    width: 38px;
-    height: 38px;
-    flex-shrink: 0;
-    display: grid;
-    place-items: center;
-    padding: 5px;
-    border-radius: var(--cui-radius-control, 8px);
-    border: 1px solid var(--cui-glass-border);
-    background: var(--cui-surface-0);
-  }
-
-  .provider-avatar img {
-    max-width: 100%;
-    max-height: 100%;
-    object-fit: contain;
-  }
-
-  .brand-copy {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-  }
-
-  .account-email {
-    font-family: var(--cui-font-heading);
-    font-size: 0.94rem;
-    color: var(--cui-text-primary);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .brand-copy small {
-    font-family: var(--cui-font-mono);
-    font-size: 0.65rem;
-    color: var(--cui-text-tertiary);
-  }
-
-  .pill-strip {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 5px;
-  }
-
-  .meta-pill {
-    padding: 2px 7px;
-    border-radius: var(--cui-radius-sm);
-    background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
-    font-family: var(--cui-font-mono);
-    font-size: 0.66rem;
-    color: var(--cui-text-secondary);
-  }
-
-  .meta-pill b {
-    color: var(--cui-text-primary);
-  }
-
-  .meta-pill.warn {
-    color: var(--cui-gold);
-    border-color: color-mix(in srgb, var(--cui-gold) 36%, var(--cui-glass-border));
-  }
-
-  .arr-add-tile {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-    min-height: 128px;
-    padding: var(--cui-space-md);
-    border-radius: var(--cui-radius-md);
-    border: 1px dashed color-mix(in srgb, var(--cui-primary) 34%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-surface-2) 55%, transparent);
-    color: var(--cui-text-secondary);
-    cursor: pointer;
-    transition:
-      border-color var(--cui-duration-fast) var(--cui-ease-standard),
-      color var(--cui-duration-fast) var(--cui-ease-standard),
-      background var(--cui-duration-fast) var(--cui-ease-standard);
-  }
-
-  .arr-add-tile:hover {
-    border-color: var(--cui-primary);
-    color: var(--cui-primary);
-    background: color-mix(in srgb, var(--cui-primary) 8%, var(--cui-surface-2));
-  }
-
-  .add-plus {
-    font-size: 1.7rem;
-    color: var(--cui-primary);
-  }
-
-  .arr-add-tile strong {
-    font-family: var(--cui-font-heading);
-    font-size: var(--cui-text-sm);
-    color: var(--cui-text-primary);
-  }
-
-  .add-hint {
-    font-family: var(--cui-font-mono);
-    font-size: 0.65rem;
-    color: var(--cui-text-tertiary);
   }
 
   .bridge-note-card {
@@ -742,7 +1037,7 @@
     align-items: center;
     gap: 0.6rem;
     padding: 0.7rem 0.95rem;
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
     background: color-mix(in srgb, var(--cui-surface-1) 80%, transparent);
     font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
@@ -811,14 +1106,14 @@
     align-items: flex-start;
     gap: 4px;
     padding: 0.6rem 0.75rem;
-    border-radius: var(--cui-radius-control, 8px);
+    border-radius: var(--cui-radius-control);
     background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
   }
 
   .kv-box small {
     font-family: var(--cui-font-mono);
-    font-size: 0.62rem;
+    font-size: var(--cui-text-xs);
     font-weight: 800;
     color: var(--cui-text-tertiary);
   }
@@ -826,17 +1121,18 @@
   .kv-box b {
     font-family: var(--cui-font-mono);
     font-size: var(--cui-text-xs);
+    font-variant-numeric: tabular-nums;
     color: var(--cui-text-primary);
   }
 
   .action-status {
     margin: 0;
     padding: 0.5rem 0.7rem;
-    border-radius: var(--cui-radius-control, 8px);
+    border-radius: var(--cui-radius-control);
     background: var(--cui-surface-2);
-    border: 1px solid var(--cui-glass-border);
+    border: 1px solid var(--cui-line);
     font-family: var(--cui-font-mono);
-    font-size: 0.72rem;
+    font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
   }
 
@@ -855,12 +1151,5 @@
     align-items: center;
     flex-wrap: wrap;
     gap: var(--cui-space-xs);
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .account-tile,
-    .arr-add-tile {
-      transition: none;
-    }
   }
 </style>

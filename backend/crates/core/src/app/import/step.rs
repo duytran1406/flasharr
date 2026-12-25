@@ -43,7 +43,7 @@ impl PlacementStep for Placement {
                     }
             )
         );
-        let root = if discover {
+        let root = if discover && !acquisition.files.iter().any(|file| file.tracking.is_some()) {
             let (root, mut files) = self.discover_external(content).await?;
             for file in &mut files {
                 file.placed_path = placed

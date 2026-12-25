@@ -223,12 +223,16 @@ fn ready_manifest_rejects_zero_size_and_empty_name() {
 fn remote_ready_rejects_incomplete_or_invalid_manifest() {
     let mut details = super::super::models::TorrentDetails {
         id: 42,
+        hash: String::new(),
+        name: String::new(),
+        size: 0,
         state: "downloading".into(),
         download_finished: true,
         download_present: true,
         files: vec![super::super::models::TorBoxFile {
             id: 7,
             name: "movie.mkv".into(),
+            short_name: None,
             size: 99,
             mimetype: None,
         }],
@@ -422,4 +426,51 @@ async fn errors_module_classify_response_check() {
         ),
         "default rate-limit is RateLimited"
     );
+}
+
+#[tokio::test]
+async fn check_cached_requests_object_format_and_list_files() {
+    let router = Router::new().route(
+        "/torrents/checkcached",
+        post(|req: Request| async move {
+            let query = req.uri().query().unwrap_or("");
+            assert!(query.contains("format=object"), "missing format=object: {query}");
+            assert!(query.contains("list_files=true"), "missing list_files=true: {query}");
+            json_response(
+                r#"{"success":true,"data":{"2a614c42af1a7809cc73a60c1e267a75b3bd671c":{"hash":"2a614c42af1a7809cc73a60c1e267a75b3bd671c","name":"Spidey S01","size":2000,"files":[{"name":"Spidey S01/Spidey.S01E01.mkv","size":1000}]}}}"#,
+            )
+        }),
+    );
+    let (client, _) = client_for(router).await;
+    let hits = client
+        .check_cached(&["2a614c42af1a7809cc73a60c1e267a75b3bd671c".into()])
+        .await
+        .unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].files.len(), 1);
+    assert_eq!(hits[0].files[0].id, 0);
+}
+
+#[tokio::test]
+async fn list_torrents_handles_null_and_array_payloads() {
+    let router = Router::new().route(
+        "/torrents/mylist",
+        get(|| async { json_response(r#"{"success":true,"data":null}"#) }),
+    );
+    let (client, _) = client_for(router).await;
+    assert!(client.list_torrents().await.unwrap().is_empty());
+
+    let router = Router::new().route(
+        "/torrents/mylist",
+        get(|| async {
+            json_response(
+                r#"{"success":true,"data":[{"id":7,"hash":"2a614c42af1a7809cc73a60c1e267a75b3bd671c","name":"Spidey S01","size":100,"download_state":"cached","download_present":true,"files":[{"id":0,"name":"Spidey.S01E01.mkv","short_name":"S01E01.mkv","size":100}]}]}"#,
+            )
+        }),
+    );
+    let (client, _) = client_for(router).await;
+    let list = client.list_torrents().await.unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].hash, "2a614c42af1a7809cc73a60c1e267a75b3bd671c");
+    assert_eq!(list[0].files[0].short_name.as_deref(), Some("S01E01.mkv"));
 }

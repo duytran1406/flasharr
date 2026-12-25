@@ -49,6 +49,7 @@ fn instance(base: &str, email: &str, app_key: &str) -> PluginInstance {
     FshareFactory {
         endpoints: Some(endpoints),
         timeouts: Timeouts::default(),
+        secrets: None,
     }
     .build(&config)
     .unwrap()

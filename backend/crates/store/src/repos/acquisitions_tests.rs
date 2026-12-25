@@ -90,11 +90,13 @@ fn rich(id: &str) -> Acquisition {
             name: "Breaking Bad/S01E01.mkv".into(),
             size_bytes: Some(5_000_000_000),
             placed_path: Some("/media/TV/Breaking Bad (2008)/Season 1/S01E01.mkv".into()),
+            tracking: None,
         },
         AcquisitionFile {
             name: "Breaking Bad/S01E01.srt".into(),
             size_bytes: None,
             placed_path: None,
+            tracking: None,
         },
     ];
     acquisition
@@ -105,6 +107,7 @@ fn file(name: &str, size: Option<u64>, placed: Option<&str>) -> AcquisitionFile 
         name: name.into(),
         size_bytes: size,
         placed_path: placed.map(Into::into),
+        tracking: None,
     }
 }
 
@@ -536,9 +539,10 @@ async fn migration_0002_applies_to_a_database_made_by_0001() {
         .await
         .unwrap();
     // 0001, 0002, the catalog of M3-4 part B (0003), the metadata cache
-    // of M3-1 (0004), the batch columns of ADR 0017 (0005) and the
-    // embedded *arr catalog of ADR 0019 (0006).
-    assert_eq!(versions, 6);
+    // of M3-1 (0004), the batch columns of ADR 0017 (0005), the
+    // embedded *arr catalog of ADR 0019 (0006), file lifecycle (0007),
+    // and user roles (0008).
+    assert_eq!(versions, MIGRATIONS.len() as i64);
     let repo = SqliteAcquisitionRepo::new(store);
     let item = rich("after-upgrade");
     repo.insert(&item).await.unwrap();
@@ -642,4 +646,107 @@ async fn a_stored_negative_size_is_an_error_naming_the_row() {
     let error = repo.get(&item.id).await.unwrap_err();
     assert!(error.message().contains("a1"), "{}", error.message());
     assert!(!error.message().contains("-5"), "{}", error.message());
+}
+
+#[tokio::test]
+async fn migration_0007_preserves_legacy_manifests_without_tracking() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("flasharr.db");
+    let old = Store::open_with(path.clone(), &MIGRATIONS[..6])
+        .await
+        .unwrap();
+    let mut expected = sample("legacy-files", "Legacy", 1, AcquisitionState::Downloading);
+    expected.files = vec![file("Season/01.mkv", Some(100), None)];
+    let mut row = expected.clone();
+    // The current writer knows migration 0007's tracking column; create only
+    // the parent row with it, then insert the manifest using the old schema.
+    row.files.clear();
+    old.run(move |conn| {
+        super::insert_row(conn, &row)?;
+        conn.execute("INSERT INTO acquisition_files (acquisition_id, position, name, size_bytes) VALUES ('legacy-files', 0, 'Season/01.mkv', 100)", [])?;
+        let columns: Vec<String> = conn.prepare("PRAGMA table_info(acquisition_files)")?.query_map([], |row| row.get(1))?.collect::<Result<_, _>>()?;
+        assert!(!columns.iter().any(|name| name == "tracking"));
+        Ok(())
+    }).await.unwrap();
+    drop(old);
+    let store = Store::open(dir.path()).await.unwrap();
+    let version: i64 = store
+        .run(|conn| {
+            Ok(
+                conn.query_row("SELECT max(version) FROM schema_migrations", [], |row| {
+                    row.get(0)
+                })?,
+            )
+        })
+        .await
+        .unwrap();
+    assert_eq!(version, MIGRATIONS.len() as i64);
+    let repo = SqliteAcquisitionRepo::new(store);
+    assert_eq!(repo.get(&expected.id).await.unwrap(), Some(expected));
+}
+
+#[tokio::test]
+async fn file_tracking_checkpoints_survive_database_reopen() {
+    use flasharr_core::domain::acquisition::{
+        AcquisitionFileState as State, AcquisitionFileTracking,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path()).await.unwrap();
+    let repo = SqliteAcquisitionRepo::new(store.clone());
+    let mut expected = sample(
+        "file-checkpoint",
+        "Season",
+        1,
+        AcquisitionState::Downloading,
+    );
+    let states = [
+        State::Pending,
+        State::Downloading,
+        State::Downloaded,
+        State::Importing,
+        State::Imported,
+        State::Failed,
+        State::Skipped,
+    ];
+    expected.files = states
+        .into_iter()
+        .enumerate()
+        .map(|(index, state)| AcquisitionFile {
+            name: format!("Season/{index:02}.mkv"),
+            size_bytes: Some(100),
+            placed_path: (index > 1).then(|| format!("/library/{index:02}.mkv")),
+            tracking: Some(AcquisitionFileTracking {
+                index: Some(index + 10),
+                done_bytes: index as u64 * 13,
+                selected: index != 6,
+                ready: index > 1,
+                state,
+                error: (state == State::Failed).then(|| "Import unavailable".to_owned()),
+                ticket: (index > 2).then(|| format!("file-ticket-{index}")),
+                import_started_at: (index > 2).then_some(1_234_567_890),
+            }),
+        })
+        .collect();
+    repo.insert(&expected).await.unwrap();
+    expected.files[0].tracking.as_mut().unwrap().done_bytes = 9;
+    expected.files[0].tracking.as_mut().unwrap().state = State::Downloading;
+    assert_eq!(
+        repo.save_if_state(&expected, AcquisitionState::Downloading)
+            .await
+            .unwrap(),
+        SaveOutcome::Saved
+    );
+    drop(repo);
+    drop(store);
+    let store = Store::open(dir.path()).await.unwrap();
+    let repo = SqliteAcquisitionRepo::new(store);
+    assert_eq!(
+        repo.get(&expected.id).await.unwrap(),
+        Some(expected.clone())
+    );
+    let (listed, _) = repo
+        .list(&AcquisitionFilter::default(), &page(10, None))
+        .await
+        .unwrap();
+    assert_eq!(listed, vec![expected]);
 }

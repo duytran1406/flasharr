@@ -205,6 +205,7 @@ impl Placement {
                 name: name.to_owned(),
                 size_bytes: Some(size),
                 placed_path: None,
+                tracking: None,
             });
         }
         files.sort_by(|a, b| a.name.cmp(&b.name));
@@ -240,6 +241,14 @@ impl Placement {
             });
         }
         for rejected in planned.rejected {
+            if acquisition
+                .files
+                .get(rejected.index)
+                .and_then(|file| file.tracking.as_ref())
+                .is_some_and(|tracking| !tracking.selected || !tracking.ready)
+            {
+                continue;
+            }
             files.push(FilePlacement {
                 index: rejected.index,
                 name: rejected.name,
@@ -247,6 +256,14 @@ impl Placement {
             });
         }
         for planned_move in &planned.moves {
+            if acquisition
+                .files
+                .get(planned_move.index)
+                .and_then(|file| file.tracking.as_ref())
+                .is_some_and(|tracking| !tracking.selected || !tracking.ready)
+            {
+                continue;
+            }
             let outcome = self.place_one(acquisition, planned_move).await;
             files.push(FilePlacement {
                 index: planned_move.index,

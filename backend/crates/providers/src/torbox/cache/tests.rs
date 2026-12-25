@@ -156,3 +156,28 @@ async fn a_checker_failure_is_an_error_the_search_skips() {
 fn json_response(body: &'static str) -> Response {
     ([("content-type", "application/json")], Body::from(body)).into_response()
 }
+
+#[tokio::test]
+async fn cached_pack_returns_verified_primary_media_files() {
+    let hash_hex = "2a614c42af1a7809cc73a60c1e267a75b3bd671c";
+    let router = Router::new().route(
+        "/torrents/checkcached",
+        post(move |_body: String| async move {
+            json_response(
+                r#"{"success":true,"data":{"2a614c42af1a7809cc73a60c1e267a75b3bd671c":{"hash":"2a614c42af1a7809cc73a60c1e267a75b3bd671c","name":"Spidey S01","size":2000,"files":[{"name":"Spidey S01/Spidey.S01E01.mkv","size":1000},{"name":"Spidey S01/sample.mkv","size":100}]}}}"#,
+            )
+        }),
+    );
+    let base = serve(router).await;
+    let cache = cache_for(&base);
+    let statuses = cache
+        .check(&[InfoHash::parse(hash_hex).unwrap()])
+        .await
+        .unwrap();
+    assert_eq!(statuses.len(), 1);
+    assert!(statuses[0].cached);
+    assert_eq!(statuses[0].files.len(), 1);
+    assert_eq!(statuses[0].files[0].season, Some(1));
+    assert_eq!(statuses[0].files[0].episodes, vec![1]);
+    assert_eq!(statuses[0].files[0].file_id, None);
+}

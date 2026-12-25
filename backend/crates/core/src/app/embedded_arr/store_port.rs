@@ -235,6 +235,8 @@ pub struct CatalogSeries {
     pub season_count: u32,
     pub episode_file_count: u32,
     pub total_episode_count: u32,
+    pub coverage_episode_count: u32,
+    pub coverage_file_count: u32,
     pub size_on_disk: i64,
     pub refreshed_at: Option<i64>,
     pub created_at: i64,
@@ -479,6 +481,13 @@ pub trait EmbeddedCatalogStore: Send + Sync {
         col: &CatalogCollection,
         now_ms: i64,
     ) -> Result<CatalogCollection, CoreError>;
+    /// Add authoritative TMDB members already tracked locally; preserve all settings.
+    async fn attach_collection_movies(
+        &self,
+        collection_id: i64,
+        tmdb_ids: &[u32],
+        now_ms: i64,
+    ) -> Result<(), CoreError>;
     async fn update_collection(
         &self,
         col: &CatalogCollection,
@@ -664,17 +673,19 @@ impl FakeStoreState {
         self.next_id
     }
 
-    fn recompute_series_rollups(&mut self, series_id: i64) {
+    fn recompute_series_rollups(&mut self, series_id: i64, now_ms: i64) {
         let season_count = self
             .seasons
             .keys()
             .filter(|(sid, snum)| *sid == series_id && *snum > 0)
             .count() as u32;
-        let (mut total_eps, mut file_eps) = (0u32, 0u32);
+        let (mut total_eps, mut file_eps, mut coverage_eps) = (0u32, 0u32, 0u32);
         for ep in self.episodes.values() {
             if ep.series_id == series_id && ep.season_number > 0 {
                 total_eps += 1;
                 file_eps += u32::from(ep.has_file);
+                coverage_eps +=
+                    u32::from(ep.has_file || ep.air_date_ms.is_none_or(|date| date <= now_ms));
             }
         }
         let size_on_disk: i64 = self
@@ -687,6 +698,8 @@ impl FakeStoreState {
             s.season_count = season_count;
             s.total_episode_count = total_eps;
             s.episode_file_count = file_eps;
+            s.coverage_episode_count = coverage_eps;
+            s.coverage_file_count = file_eps;
             s.size_on_disk = size_on_disk;
         }
     }
@@ -1106,6 +1119,26 @@ impl EmbeddedCatalogStore for FakeEmbeddedCatalogStore {
         })
     }
 
+    async fn attach_collection_movies(
+        &self,
+        collection_id: i64,
+        tmdb_ids: &[u32],
+        now_ms: i64,
+    ) -> Result<(), CoreError> {
+        self.with_lock(|st| {
+            if !st.collections.contains_key(&collection_id) {
+                return Err(CoreError::not_found("collection"));
+            }
+            for movie in st.movies.values_mut() {
+                if movie.tmdb_id > 0 && tmdb_ids.contains(&movie.tmdb_id) {
+                    movie.collection_id = Some(collection_id);
+                    movie.updated_at = now_ms;
+                }
+            }
+            Ok(())
+        })
+    }
+
     async fn update_collection(
         &self,
         col: &CatalogCollection,
@@ -1274,7 +1307,7 @@ impl EmbeddedCatalogStore for FakeEmbeddedCatalogStore {
             row.updated_at = now_ms;
             st.series.insert(id, row);
             upsert_seasons_and_episodes(st, id, seasons, episodes, now_ms);
-            st.recompute_series_rollups(id);
+            st.recompute_series_rollups(id, now_ms);
             st.series
                 .get(&id)
                 .cloned()
@@ -1295,7 +1328,7 @@ impl EmbeddedCatalogStore for FakeEmbeddedCatalogStore {
             updated.created_at = existing.created_at;
             updated.updated_at = now_ms;
             st.series.insert(series.id, updated);
-            st.recompute_series_rollups(series.id);
+            st.recompute_series_rollups(series.id, now_ms);
             Ok(st.series.get(&series.id).cloned())
         })
     }
@@ -1312,7 +1345,7 @@ impl EmbeddedCatalogStore for FakeEmbeddedCatalogStore {
                 return Err(CoreError::not_found("Series not found."));
             }
             upsert_seasons_and_episodes(st, series_id, seasons, episodes, now_ms);
-            st.recompute_series_rollups(series_id);
+            st.recompute_series_rollups(series_id, now_ms);
             Ok(sorted_episodes_for(st, series_id))
         })
     }
@@ -1883,7 +1916,7 @@ fn swap_episode_file_in_state(
         .filter_map(|fid| st.files.remove(&fid))
         .collect();
 
-    st.recompute_series_rollups(series_id);
+    st.recompute_series_rollups(series_id, now_ms);
     Ok(FileSwapOutcome {
         stored,
         replaced,
@@ -1960,7 +1993,7 @@ fn remove_file_from_state(
             ep.cutoff_met = false;
             ep.updated_at = now_ms;
         }
-        st.recompute_series_rollups(series_id);
+        st.recompute_series_rollups(series_id, now_ms);
     }
     Ok(Some(removed))
 }

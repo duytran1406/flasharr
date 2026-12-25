@@ -74,7 +74,7 @@ describe('Sonarr / Radarr / HolyArrs Tile-Grid + Modal Architecture', () => {
           onRemove: vi.fn(),
         },
       });
-      expect(emptyRender.body).toContain('Add Quality Profile');
+      expect(emptyRender.body).toContain('Add quality profile');
       expect(emptyRender.body).not.toContain('id="profile-name-input"');
 
       const populatedRender = render(ProfileEditor, {
@@ -92,7 +92,7 @@ describe('Sonarr / Radarr / HolyArrs Tile-Grid + Modal Architecture', () => {
         },
       });
       expect(populatedRender.body).toContain('4K Remux HDR');
-      expect(populatedRender.body).toContain('Add Quality Profile');
+      expect(populatedRender.body).toContain('Add quality profile');
     });
 
     it('renders TRaSH Sync, Delay Profiles, Root Folders, Disk Scanner, Import Lists, Tags & Collections as summary tiles', () => {
@@ -110,7 +110,7 @@ describe('Sonarr / Radarr / HolyArrs Tile-Grid + Modal Architecture', () => {
         props: { profiles: [], onSave: vi.fn(), onRemove: vi.fn() },
       });
       expect(delay.body).toContain('Default');
-      expect(delay.body).toContain('Add Delay Profile');
+      expect(delay.body).toContain('Add delay profile');
 
       const roots = render(RootFolderEditor, {
         props: {
@@ -121,13 +121,13 @@ describe('Sonarr / Radarr / HolyArrs Tile-Grid + Modal Architecture', () => {
           onRemove: vi.fn(),
         },
       });
-      expect(roots.body).toContain('Add Root Folder');
+      expect(roots.body).toContain('Add root folder');
       expect(roots.body).not.toContain('id="new-root-folder-input"');
 
       const scanner = render(DiskScannerCard, {
         props: { mediaScope: 'movie', folders: [] },
       });
-      expect(scanner.body).toContain('Media Naming');
+      expect(scanner.body).toContain('media naming');
       expect(scanner.body).not.toContain('id="disk-scan-path"');
 
       const lists = render(OutsideListsPanel, {
@@ -137,7 +137,7 @@ describe('Sonarr / Radarr / HolyArrs Tile-Grid + Modal Architecture', () => {
           rootFolders: [],
         },
       });
-      expect(lists.body).toContain('Add Import List');
+      expect(lists.body).toContain('Add import list');
 
       const tagsEmpty = render(TagEditor, {
         props: { tags: [], onSave: vi.fn(), onRemove: vi.fn() },
@@ -208,7 +208,7 @@ describe('Sonarr / Radarr / HolyArrs Tile-Grid + Modal Architecture', () => {
           initialApiKeySet: true,
         },
       });
-      expect(security.body).toContain('API Key');
+      expect(security.body).toContain('API key');
       expect(security.body).not.toContain('type="password"');
 
       const general = render(GeneralTab, {
@@ -247,7 +247,7 @@ describe('Sonarr / Radarr / HolyArrs Tile-Grid + Modal Architecture', () => {
           onReload: vi.fn().mockResolvedValue(undefined),
         },
       });
-      expect(accounts.body).toContain('Add Account');
+      expect(accounts.body).toContain('Add account');
 
       const download = render(DownloadTab, {
         props: {
@@ -281,14 +281,14 @@ describe('Sonarr / Radarr / HolyArrs Tile-Grid + Modal Architecture', () => {
           savedFolderSourceUrl: '',
         },
       });
-      expect(sources.body).toContain('Fshare Catalog Sources');
+      expect(sources.body).toContain('Fshare catalog sources');
       expect(sources.body).toContain('Prowlarr Multi-Indexer Bridge');
       expect(sources.body).toContain('6,178');
       expect(sources.body).not.toContain('id="prowlarr-key"');
       expect(sources.body).not.toContain('id="fshare-single-url"');
 
       const stremio = render(StremioAddonsSettings);
-      expect(stremio.body).toContain('Add Stremio Addon');
+      expect(stremio.body).toContain('Add Stremio addon');
       expect(stremio.body).not.toContain('id="stremio-install-url"');
 
       const alerts = render(AlertChannelsPanel, {
@@ -302,18 +302,18 @@ describe('Sonarr / Radarr / HolyArrs Tile-Grid + Modal Architecture', () => {
           onRequestDelete: vi.fn(),
         },
       });
-      expect(alerts.body).toContain('Outbound Push Notifications');
-      expect(alerts.body).toContain('Add Notification');
+      expect(alerts.body).toContain('Outbound push notifications');
+      expect(alerts.body).toContain('Add notification');
 
       const calendar = render(CalendarFeedCard);
-      expect(calendar.body).toContain('Calendar iCal Feed (.ics)');
+      expect(calendar.body).toContain('Calendar iCal feed (.ics)');
       expect(calendar.body).toContain('Copy .ics Link');
       expect(calendar.body).toContain('Feed Details');
 
       const logs = render(LogsTab, {
         props: { logs: [], activities: [], activeCategory: 'services' },
       });
-      expect(logs.body).toContain('SERVER LOGS');
+      expect(logs.body).toContain('Server logs');
     });
 
     it('renders populated Library Ops operational table rows without raw radarr/sonarr wire tokens', () => {
