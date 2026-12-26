@@ -85,6 +85,7 @@ const PROVIDER_LABELS: Record<string, string> = {
   embedded: 'Embedded',
   disk: 'Disk Sidecar',
   local: 'Disk Sidecar',
+  dubarr: 'Dubarr AI (Whisper + OCR)',
 };
 
 export interface AudioBadgeSummary {

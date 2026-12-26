@@ -875,6 +875,7 @@ export interface NormalizedQueueJob {
   batchId: string;
   label: string;
   inputSource: 'flasharr' | 'manual';
+  jobType: DubbingJobType;
   status: string;
   statusGroup: JobStatusGroup;
   progress: number | null;
@@ -924,6 +925,7 @@ export type DubbingQueueRow =
       title: string;
       scope: string;
       inputSource: 'flasharr' | 'manual';
+  jobType: DubbingJobType;
       batch: DubbingBatchRecord;
       jobs: NormalizedQueueJob[];
       aggregateStatus: string;
@@ -1007,6 +1009,20 @@ function resolveLatestTimestamp(timestamps: Array<string | null | undefined>): s
   return bestIso;
 }
 
+export type DubbingJobType = 'dub' | 'sub';
+
+export function resolveJobType(
+  job?: DubbingJobRecord | null,
+  batch?: DubbingBatchRecord | null,
+): DubbingJobType {
+  const raw =
+    job?.job_type ??
+    (job?.artifacts as Record<string, unknown> | undefined)?.job_type ??
+    (batch?.options as Record<string, unknown> | undefined)?.job_type ??
+    (String(batch?.scope ?? '').toLowerCase() === 'subtitle' ? 'sub' : 'dub');
+  return String(raw ?? 'dub').trim().toLowerCase() === 'sub' ? 'sub' : 'dub';
+}
+
 function normalizeJob(
   batch: DubbingBatchRecord,
   job: DubbingJobRecord,
@@ -1072,6 +1088,7 @@ function normalizeJob(
     batchId: bId,
     label,
     inputSource: resolveInputSource(job, batch),
+    jobType: resolveJobType(job, batch),
     status,
     statusGroup: classifyJobStatusGroup(status),
     progress,
@@ -1260,6 +1277,26 @@ export function reconcileBatchesWithJobs(
 }
 
 export type DubbingSourceFilter = 'all' | 'flasharr' | 'manual';
+export type DubbingTypeFilter = 'all' | 'dub' | 'sub';
+
+export interface DubbingTypeCounts {
+  all: number;
+  dub: number;
+  sub: number;
+}
+
+export function countDubbingTypes(batches: DubbingBatchRecord[]): DubbingTypeCounts {
+  const counts: DubbingTypeCounts = { all: 0, dub: 0, sub: 0 };
+  for (const batch of batches) {
+    const rawJobs = Array.isArray(batch.jobs) ? batch.jobs : [];
+    for (const j of rawJobs) {
+      const jt = resolveJobType(j, batch);
+      counts.all += 1;
+      counts[jt] += 1;
+    }
+  }
+  return counts;
+}
 export type DubbingSortColumn = 'label' | 'status' | 'progress' | 'credits' | 'updated';
 export type DubbingSortDirection = 'asc' | 'desc';
 
@@ -1484,6 +1521,7 @@ export function buildDubbingQueueRows(
   search: string,
   liveByJobId: Record<string, DubbingLiveEvent> = {},
   sourceFilter: DubbingSourceFilter = 'all',
+  typeFilter: DubbingTypeFilter = 'all',
 ): { rows: DubbingQueueRow[]; counts: DubbingQueueCounts } {
   const counts: DubbingQueueCounts = {
     all: 0,
@@ -1503,6 +1541,7 @@ export function buildDubbingQueueRows(
 
     for (const j of normalizedJobs) {
       if (sourceFilter !== 'all' && j.inputSource !== sourceFilter) continue;
+      if (typeFilter !== 'all' && j.jobType !== typeFilter) continue;
       counts.all += 1;
       counts[j.statusGroup] += 1;
     }
@@ -1514,6 +1553,7 @@ export function buildDubbingQueueRows(
     if (normalizedJobs.length === 1) {
       const single = normalizedJobs[0];
       if (sourceFilter !== 'all' && single.inputSource !== sourceFilter) continue;
+      if (typeFilter !== 'all' && single.jobType !== typeFilter) continue;
       if (filter !== 'all' && single.statusGroup !== filter) continue;
       if (!matchesSearch(batch, single, needle)) continue;
       rows.push({
@@ -1528,6 +1568,7 @@ export function buildDubbingQueueRows(
     const filteredJobs = normalizedJobs
       .filter((j) => {
         if (sourceFilter !== 'all' && j.inputSource !== sourceFilter) return false;
+        if (typeFilter !== 'all' && j.jobType !== typeFilter) return false;
         if (filter !== 'all' && j.statusGroup !== filter) return false;
         return matchesSearch(batch, j, needle);
       })
@@ -1573,6 +1614,7 @@ export function buildDubbingQueueRows(
       title: String(batch.title ?? batch.scope_ref ?? bId),
       scope: String(batch.scope ?? 'batch'),
       inputSource: resolveInputSource(null, batch),
+      jobType: filteredJobs.every((j) => j.jobType === 'sub') ? 'sub' : resolveJobType(null, batch),
       batch,
       jobs: filteredJobs,
       aggregateStatus,

@@ -2279,6 +2279,7 @@ export interface DubbingJobRecord {
   output_video?: string | null;
   output_mka?: string | null;
   input_source?: 'flasharr' | 'manual' | string | null;
+  job_type?: 'dub' | 'sub' | string | null;
   error?: string | null;
   message?: string | null;
   created_at?: string | null;

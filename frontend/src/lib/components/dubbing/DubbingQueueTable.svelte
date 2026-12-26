@@ -53,6 +53,7 @@
     buildDubbingQueueRows,
     buildPhaseChunks,
     countDubbingSources,
+    countDubbingTypes,
     formatBatchBreakdown,
     formatCredits,
     formatDubbingPaginationSummary,
@@ -67,6 +68,7 @@
     type DubbingSortColumn,
     type DubbingSortDirection,
     type DubbingSourceFilter,
+    type DubbingTypeFilter,
     type NormalizedQueueJob,
   } from './dubbingManagementHelpers';
 
@@ -167,6 +169,7 @@
   }: Props = $props();
 
   let sourceFilter = $state<DubbingSourceFilter>('all');
+  let typeFilter = $state<DubbingTypeFilter>('all');
   let sortBy = $state<DubbingSortColumn>('status');
   let sortDir = $state<DubbingSortDirection>('asc');
   let selectedRowId = $state<string | null>(null);
@@ -185,12 +188,13 @@
   }>({ open: false, x: 0, y: 0, header: '', items: [] });
 
   const sourceCounts = $derived(countDubbingSources(batches));
+  const typeCounts = $derived(countDubbingTypes(batches));
   const pageSizeOptions = PAGE_SIZE_OPTIONS.map((opt) => ({
     value: String(opt),
     label: `${opt} / page`,
   }));
 
-  const view = $derived(buildDubbingQueueRows(batches, filter, search, liveByJobId, sourceFilter));
+  const view = $derived(buildDubbingQueueRows(batches, filter, search, liveByJobId, sourceFilter, typeFilter));
   const sortedRows = $derived(sortDubbingQueueRows(view.rows, sortBy, sortDir));
   const filteredJobCount = $derived(
     sortedRows.reduce((sum, row) => sum + (row.kind === 'batch' ? row.jobs.length : 1), 0),
@@ -217,12 +221,12 @@
       sortedRows.every((r) => r.kind !== 'batch' || expandedBatches.has(r.batchId)),
   );
   const hasActiveFilters = $derived(
-    filter !== 'all' || sourceFilter !== 'all' || search.trim().length > 0,
+    filter !== 'all' || sourceFilter !== 'all' || typeFilter !== 'all' || search.trim().length > 0,
   );
 
   let prevResetSig = '';
   $effect(() => {
-    const sig = `${filter}|${sourceFilter}|${search}|${sortBy}|${sortDir}|${pageSize}`;
+    const sig = `${filter}|${sourceFilter}|${typeFilter}|${search}|${sortBy}|${sortDir}|${pageSize}`;
     if (prevResetSig && sig !== prevResetSig) {
       currentPage = 1;
     }
@@ -233,6 +237,12 @@
     { id: 'all', label: 'All' },
     { id: 'flasharr', label: 'Flasharr' },
     { id: 'manual', label: 'Manual' },
+  ];
+
+  const TYPE_OPTIONS: ReadonlyArray<{ id: DubbingTypeFilter; label: string }> = [
+    { id: 'all', label: 'All Types' },
+    { id: 'dub', label: 'Dub' },
+    { id: 'sub', label: 'Sub' },
   ];
 
   const STATUS_OPTIONS: ReadonlyArray<{ id: DubbingQueueFilter; label: string }> = [
@@ -458,6 +468,7 @@
   function resetFilters() {
     onFilterChange('all');
     sourceFilter = 'all';
+    typeFilter = 'all';
     onSearchChange('');
   }
 
@@ -893,6 +904,11 @@
     {/if}
   </div>
   <div class="dq-meta-row">
+    <Badge
+      tone={job.jobType === 'sub' ? 'info' : 'primary'}
+      size="xs"
+      text={job.jobType === 'sub' ? 'SUB' : 'DUB'}
+    />
     <Badge tone={jSrc.tone} size="xs" text={jSrc.label} />
     {#if fileName && fileName !== job.label}
       <span class="mono dq-filename" title={job.sourcePath}>{fileName}</span>
@@ -1234,6 +1250,21 @@
           >
             <span>{opt.label}</span>
             <span class="pill-count">{sourceCounts[opt.id]}</span>
+          </button>
+        {/each}
+      </div>
+
+      <div class="source-pills" role="group" aria-label="Filter dubbing queue by job type">
+        {#each TYPE_OPTIONS as opt (opt.id)}
+          <button
+            type="button"
+            class="source-pill"
+            class:active={typeFilter === opt.id}
+            aria-pressed={typeFilter === opt.id}
+            onclick={() => (typeFilter = opt.id)}
+          >
+            <span>{opt.label}</span>
+            <span class="pill-count">{typeCounts[opt.id]}</span>
           </button>
         {/each}
       </div>
@@ -1629,6 +1660,11 @@
                     <Tag variant="neutral" size="xs" label={row.scope.toUpperCase()} />
                   </div>
                   <div class="dq-meta-row">
+                    <Badge
+                      tone={row.jobType === 'sub' ? 'info' : 'primary'}
+                      size="xs"
+                      text={row.jobType === 'sub' ? 'SUB' : 'DUB'}
+                    />
                     <Badge tone={bSrc.tone} size="xs" text={bSrc.label} />
                     <span class="mono dq-id" title={row.batchId}>#{shortId(row.batchId)}</span>
                   </div>
