@@ -105,6 +105,22 @@ pub fn episode_number(name: &str) -> Option<(u32, u32)> {
     (0..base.len()).find_map(|start| episode_at(base, start))
 }
 
+/// Resolves `(season, episode)` for a file inside a season pack, trying strict
+/// `SxxEyy` first and falling back to season-context parsing (`E01`, `EP02`,
+/// `Tap 03`, `Show - 04`, `05.mkv`).
+pub fn episode_number_for_season(name: &str, expected_season: u32) -> Option<(u32, u32)> {
+    if let Some(pair) = episode_number(name) {
+        return Some(pair);
+    }
+    let (season_opt, episodes) =
+        crate::domain::release::file_select::parse_episode_coordinates(name)?;
+    let ep = episodes.first().copied()?;
+    let season = season_opt
+        .or_else(|| crate::domain::release::file_select::explicit_season_in_path(name))
+        .unwrap_or(expected_season);
+    Some((season, ep))
+}
+
 fn episode_at(bytes: &[u8], start: usize) -> Option<(u32, u32)> {
     if !bytes.get(start)?.eq_ignore_ascii_case(&b's') {
         return None;

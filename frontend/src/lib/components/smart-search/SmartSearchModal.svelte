@@ -192,7 +192,29 @@
     const candidate = file?.download_ref;
     if (!candidate) throw new Error('No candidate reference for this result');
     const tmdbIdNum = Number(ui.smartSearchData?.tmdbId || 0);
-    await search.grab(candidate);
+    const epCtx = file?._episodeContext as { season: number; episode: number } | undefined;
+    const targetOverride: TargetDto | undefined =
+      epCtx && epCtx.season > 0 && epCtx.episode > 0
+        ? { kind: 'episode', season: epCtx.season, episode: epCtx.episode }
+        : undefined;
+    let selectedFiles: string[] | undefined;
+    if (epCtx && Array.isArray(file?.packFiles) && file.packFiles.length > 0) {
+      const matched = file.packFiles.filter(
+        (pf) =>
+          (pf.season == null || pf.season === epCtx.season) &&
+          Array.isArray(pf.episodes) &&
+          pf.episodes.includes(epCtx.episode),
+      );
+      if (matched.length > 0) {
+        selectedFiles = matched
+          .map((pf) => (pf.path || pf.name || '').trim())
+          .filter((p) => p.length > 0);
+      }
+    }
+    await search.grab(candidate, {
+      ...(targetOverride ? { target: targetOverride } : {}),
+      ...(selectedFiles?.length ? { selected_files: selectedFiles } : {}),
+    });
     const status = search.grabbed[candidate];
     if (status === 'error') {
       if (tmdbIdNum > 0) {

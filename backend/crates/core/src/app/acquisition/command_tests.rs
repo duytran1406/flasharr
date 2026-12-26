@@ -127,12 +127,53 @@ async fn removing_a_running_download_stops_the_transfer_before_anything_is_delet
 }
 
 #[tokio::test]
-async fn removing_a_completed_download_leaves_its_files_alone() {
+async fn removing_a_completed_external_download_leaves_its_files_alone() {
+    use crate::domain::plan::{Executor, Plan};
+
     let harness = Harness::new();
-    let done = harness.insert("done", S::Completed, Some("done")).await;
+    let mut done = harness.insert("done-ext", S::Completed, Some("done-ext")).await;
+    done.plan = Plan::new(vec![Executor::External {
+        client: ClientId::new(ENGINE).unwrap(),
+    }])
+    .unwrap();
+    done.plan.current_mut().unwrap().remote_id = Some("done-ext".to_owned());
+    harness.repo.save_if_state(&done, S::Completed).await.unwrap();
+
     harness.service.remove(&done.id).await.unwrap();
     assert_eq!(harness.client.control_calls.count(), 0);
     assert!(harness.repo.get(&done.id).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn removing_a_completed_engine_download_cleans_staging_storage() {
+    let harness = Harness::new();
+    let done = harness.insert("done-eng", S::Completed, Some("done-eng")).await;
+    harness.service.remove(&done.id).await.unwrap();
+    assert_eq!(
+        harness.client.control_calls.last().unwrap(),
+        (
+            reference(&done.id),
+            ClientCommand::Remove { delete_files: true }
+        )
+    );
+    assert!(harness.repo.get(&done.id).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn removing_a_failed_download_without_remote_id_still_cleans_engine_staging() {
+    let harness = Harness::new();
+    let failed = harness.insert("bad-no-rid", S::Failed, None).await;
+    harness.service.remove(&failed.id).await.unwrap();
+    assert_eq!(
+        harness.client.control_calls.last().unwrap(),
+        (
+            crate::ports::ClientRef {
+                client: ClientId::new(ENGINE).unwrap(),
+                remote_id: failed.id.as_str().to_owned(),
+            },
+            ClientCommand::Remove { delete_files: true }
+        )
+    );
 }
 
 #[tokio::test]
@@ -516,4 +557,41 @@ async fn retry_after_import_failure_keeps_download_and_placement() {
     assert!(retried.error.is_none());
     assert_eq!(retried.files, acq.files);
     assert_eq!(harness.client.submit_calls.count(), 1);
+}
+
+#[tokio::test]
+async fn resolve_conflicts_transitions_failed_placement_and_stores_decisions() {
+    use crate::domain::plan::ConflictResolution;
+    use std::collections::BTreeMap;
+
+    let harness = Harness::new();
+    let id = harness.downloading().await.id;
+    let mut acq = harness.repo.get(&id).await.unwrap().unwrap();
+    let previous = acq.state;
+    acq.state = S::Failed;
+    acq.plan.current_mut().unwrap().status = StepStatus::Done;
+    acq.plan.post_mut().placement = StepStatus::Failed {
+        reason: "/data/media/tv/Show/S01E01.mkv already exists.".into(),
+    };
+    acq.error = Some(CoreError::invalid(
+        "/data/media/tv/Show/S01E01.mkv already exists.",
+    ));
+    harness.repo.save_if_state(&acq, previous).await.unwrap();
+
+    let mut decisions = BTreeMap::new();
+    decisions.insert("movie.mkv".to_owned(), ConflictResolution::Overwrite);
+    let updated = harness.service.resolve_conflicts(&id, decisions.clone()).await.unwrap();
+    assert_eq!(updated.state, S::Placing);
+    assert_eq!(updated.plan.post().placement, StepStatus::Pending);
+    assert_eq!(updated.plan.post().conflict_resolutions, decisions);
+    assert!(updated.error.is_none());
+
+    // Completed download cannot resolve conflicts.
+    let done = harness.insert("done-resolve", S::Completed, None).await;
+    let err = harness
+        .service
+        .resolve_conflicts(&done.id, decisions)
+        .await
+        .unwrap_err();
+    assert_eq!(err.class(), &ErrorClass::Invalid);
 }

@@ -1556,3 +1556,178 @@ async fn v620_checkpoint_resume_and_reconcile_tts_routes() {
         assert_eq!(parsed["path"], expected_upstream);
     }
 }
+
+#[tokio::test]
+async fn dubarr_v63_pause_resume_and_bulk_queue_endpoints_proxy_correctly() {
+    let (state, client) = build_state();
+    let cookie = format!("{SESSION_COOKIE}=ok");
+    let secret = "sk-v63-test-secret";
+    state
+        .dubbing()
+        .unwrap()
+        .update_config(flasharr_core::app::dubbing::UpdateDubbingConfig {
+            enabled: true,
+            url: "http://127.0.0.1:8787".to_owned(),
+            api_key: Some(secret.to_owned()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+    // Pause/resume single job and batch
+    for (local, upstream) in [
+        ("/api/dubbing/jobs/job_42/pause", "/api/v1/jobs/job_42/pause"),
+        ("/api/dubbing/jobs/job_42/resume", "/api/v1/jobs/job_42/resume"),
+        ("/api/dubbing/batches/batch_9/pause", "/api/v1/batches/batch_9/pause"),
+        ("/api/dubbing/batches/batch_9/resume", "/api/v1/batches/batch_9/resume"),
+    ] {
+        let (st, headers, bytes) =
+            send_with_headers(&state, Method::POST, local, Some(&cookie), None).await;
+        assert_eq!(st, StatusCode::OK, "expected 200 for {local}");
+        assert_eq!(
+            headers.get(header::CACHE_CONTROL).and_then(|v| v.to_str().ok()),
+            Some("private, no-store")
+        );
+        let raw = String::from_utf8(bytes).unwrap();
+        assert!(!raw.contains(secret));
+        let parsed: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(parsed["method"], "Post");
+        assert_eq!(parsed["path"], upstream);
+        assert_eq!(client.last_bearer.lock().unwrap().as_deref(), Some(secret));
+    }
+
+    // Invalid path segment rejected with 400
+    let (st, _) = send(
+        &state,
+        Method::POST,
+        "/api/dubbing/jobs/bad%2Fseg/pause",
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    // Bulk queue forwards valid action + job_ids/batch_ids
+    let bulk_body = json!({
+        "action": "pause",
+        "job_ids": ["j1", "j2"],
+        "batch_ids": ["b1"]
+    });
+    let (st, headers, bytes) = send_with_headers(
+        &state,
+        Method::POST,
+        "/api/dubbing/queue/bulk",
+        Some(&cookie),
+        Some(bulk_body.clone()),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(
+        headers.get(header::CACHE_CONTROL).and_then(|v| v.to_str().ok()),
+        Some("private, no-store")
+    );
+    let parsed: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(parsed["method"], "Post");
+    assert_eq!(parsed["path"], "/api/v1/queue/bulk");
+    assert_eq!(parsed["received"], bulk_body);
+
+    // Clean completed without ids
+    let clean_body = json!({ "action": "clean_completed" });
+    let (st, bytes) = send(
+        &state,
+        Method::POST,
+        "/api/dubbing/queue/bulk",
+        Some(&cookie),
+        Some(clean_body.clone()),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let parsed: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(parsed["received"], clean_body);
+
+    // Invalid bulk action rejected with 400/422
+    let (st, _) = send(
+        &state,
+        Method::POST,
+        "/api/dubbing/queue/bulk",
+        Some(&cookie),
+        Some(json!({ "action": "nuke_everything" })),
+    )
+    .await;
+    assert!(
+        st == StatusCode::BAD_REQUEST || st == StatusCode::UNPROCESSABLE_ENTITY,
+        "unexpected status {st}"
+    );
+}
+
+#[test]
+fn dubbing_job_status_v63_classification_and_telemetry_parse() {
+    use flasharr_core::app::dubbing::{DubbingJobStatus, DubbingLanesTelemetry};
+
+    for s in [
+        "queued_gpu",
+        "queued_cpu_dsp",
+        "queued_llm",
+        "queued_tts",
+        "queued_mix",
+        "queued_publish",
+    ] {
+        let st = DubbingJobStatus::from_str_lossy(s);
+        assert!(st.is_waiting(), "{s} should be waiting");
+        assert!(st.is_pausable(), "{s} should be pausable");
+        assert!(!st.is_active() && !st.is_held() && !st.is_terminal());
+        assert!(st.pool_hint().is_some());
+    }
+
+    let held = DubbingJobStatus::from_str_lossy("held");
+    assert!(held.is_held());
+    assert!(held.is_resumable());
+    assert!(!held.is_action_needed());
+    assert!(!held.is_terminal());
+
+    let raw = json!({
+        "mode": "pipeline_overlap",
+        "pools": {
+            "gpu_vram": {
+                "name": "gpu_vram",
+                "base_max_units": 1,
+                "dynamic_max_units": 1,
+                "reserved_units": 1,
+                "vip_waiters": 0,
+                "active_count": 1,
+                "active_leases": [{"job_id": "j1"}]
+            },
+            "cpu_dsp": {
+                "name": "cpu_dsp",
+                "base_max_units": 3,
+                "dynamic_max_units": 2,
+                "reserved_units": 2,
+                "vip_waiters": 1,
+                "active_count": 1,
+                "active_leases": []
+            }
+        },
+        "resource_governor": {
+            "zone": "YELLOW",
+            "signals": {
+                "active_nonreclaimable_mb": 4200.5,
+                "file_cache_mb": 1800.2,
+                "memory_high_mb": 12288.0,
+                "memory_max_mb": 14336.0,
+                "cpu_some_avg10": 14.3,
+                "vram_free_mb": 9800.0,
+                "ssd_free_gb": 85.4
+            }
+        },
+        "wip_ledger": {
+            "wip_jobs": 6,
+            "active_mix_jobs": 1,
+            "queued_by_status": { "queued_gpu": 3, "queued_tts": 2 }
+        }
+    });
+    let parsed: DubbingLanesTelemetry = serde_json::from_value(raw).unwrap();
+    assert_eq!(parsed.pools["cpu_dsp"].dynamic_max_units, 2);
+    assert_eq!(parsed.pools["cpu_dsp"].base_max_units, 3);
+    assert_eq!(parsed.resource_governor.as_ref().unwrap().zone, "YELLOW");
+    assert_eq!(parsed.wip_ledger.as_ref().unwrap().wip_jobs, 6);
+}

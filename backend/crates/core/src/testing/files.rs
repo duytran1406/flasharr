@@ -24,6 +24,11 @@ pub enum FileOp {
         target: PathBuf,
         kind: LinkKind,
     },
+    Replace {
+        source: PathBuf,
+        target: PathBuf,
+        kind: LinkKind,
+    },
     RemoveFile(PathBuf),
 }
 
@@ -107,6 +112,32 @@ impl FileOps for FakeFileOps {
                 target.display()
             )));
         }
+        let size = files
+            .get(source)
+            .copied()
+            .ok_or_else(|| CoreError::not_found(format!("{} does not exist", source.display())))?;
+        if kind == LinkKind::Move {
+            files.remove(source);
+        }
+        files.insert(target.to_path_buf(), size);
+        lock(&self.placed).insert(target.to_path_buf(), (source.to_path_buf(), kind));
+        Ok(())
+    }
+
+    async fn replace(&self, source: &Path, target: &Path, kind: LinkKind) -> Result<(), CoreError> {
+        self.ops.record(FileOp::Replace {
+            source: source.to_path_buf(),
+            target: target.to_path_buf(),
+            kind,
+        });
+        self.scripted_failure()?;
+        if lock(&self.dirs).contains(target) && !lock(&self.files).contains_key(target) {
+            return Err(CoreError::invalid(format!(
+                "{} is a directory and cannot be overwritten.",
+                target.display()
+            )));
+        }
+        let mut files = lock(&self.files);
         let size = files
             .get(source)
             .copied()

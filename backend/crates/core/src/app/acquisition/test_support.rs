@@ -234,6 +234,7 @@ impl Harness {
             },
             content_path: Some(format!("/downloads/{id}")),
             files: Vec::new(),
+            title: None,
         }
     }
 
@@ -324,6 +325,8 @@ pub(super) fn request(url: &str) -> NewAcquisition {
         cache_hint: None,
         batch_id: None,
         batch_name: None,
+        initial_files: Vec::new(),
+        selected_files: Vec::new(),
     }
 }
 

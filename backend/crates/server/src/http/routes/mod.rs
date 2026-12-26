@@ -579,6 +579,16 @@ fn dubbing_routes() -> Vec<RouteEntry> {
             dubbing::cancel_batch,
         ),
         entry(
+            Verb::Post,
+            "/api/dubbing/batches/:batch_id/pause",
+            dubbing::pause_batch,
+        ),
+        entry(
+            Verb::Post,
+            "/api/dubbing/batches/:batch_id/resume",
+            dubbing::resume_batch,
+        ),
+        entry(
             Verb::Get,
             "/api/dubbing/jobs/:job_id/cues",
             dubbing::get_job_cues,
@@ -675,6 +685,21 @@ fn dubbing_routes() -> Vec<RouteEntry> {
             Verb::Post,
             "/api/dubbing/jobs/:job_id/cancel",
             dubbing::cancel_job,
+        ),
+        entry(
+            Verb::Post,
+            "/api/dubbing/jobs/:job_id/pause",
+            dubbing::pause_job,
+        ),
+        entry(
+            Verb::Post,
+            "/api/dubbing/jobs/:job_id/resume",
+            dubbing::resume_job,
+        ),
+        entry(
+            Verb::Post,
+            "/api/dubbing/queue/bulk",
+            dubbing::bulk_queue_action,
         ),
         entry(
             Verb::Post,
@@ -976,6 +1001,36 @@ fn acquisition_routes() -> Vec<RouteEntry> {
             Verb::Post,
             "/api/acquisitions/:id/retry-placement",
             acquisitions::retry_placement,
+        ),
+        entry(
+            Verb::Get,
+            "/api/acquisitions/:id/evaluate",
+            acquisitions::evaluate,
+        ),
+        entry(
+            Verb::Post,
+            "/api/acquisitions/:id/evaluate/resolve",
+            acquisitions::resolve_evaluation,
+        ),
+        entry(
+            Verb::Get,
+            "/api/acquisitions/:id/torrent",
+            acquisitions::torrent_info,
+        ),
+        entry(
+            Verb::Post,
+            "/api/acquisitions/:id/torrent/reannounce",
+            acquisitions::torrent_reannounce,
+        ),
+        entry(
+            Verb::Post,
+            "/api/acquisitions/:id/torrent/recheck",
+            acquisitions::torrent_recheck,
+        ),
+        entry(
+            Verb::Post,
+            "/api/acquisitions/:id/torrent/stop-seeding",
+            acquisitions::torrent_stop_seeding,
         ),
     ]
 }

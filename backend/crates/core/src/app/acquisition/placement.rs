@@ -40,6 +40,13 @@ pub trait PlacementStep: Send + Sync {
         acquisition: &Acquisition,
         downloaded: &Downloaded,
     ) -> Result<PlacementOutcome, CoreError>;
+
+    /// True when any placed Library file of `acquisition` is a symbolic link
+    /// pointing into the acquisition's staging folder, meaning deleting the
+    /// staging folder would break the Library file.
+    async fn has_symlink_dependency(&self, _acquisition: &Acquisition) -> bool {
+        false
+    }
 }
 
 /// Leaves the files where the download client put them. Used until the real

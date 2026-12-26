@@ -7,6 +7,7 @@
 pub(crate) mod claims;
 pub mod episodes;
 pub mod evidence;
+pub mod file_select;
 pub mod identity;
 pub mod metainfo;
 pub mod model;
@@ -21,6 +22,10 @@ pub mod vietnamese;
 pub use evidence::{
     analyze_metainfo, analyze_pack_files, EpisodeClaim, EvidenceConfidence, MappingState,
     PayloadRole, TorrentEvidence, TorrentScope,
+};
+pub use file_select::{
+    episode_in_season_context, explicit_season_in_path, is_sample_or_extra, is_video_file,
+    normalize_selected_path, parse_episode_coordinates, select_torrent_file_indices,
 };
 pub use identity::{build_magnet_url, hosted_file_id, ReleaseIdentity};
 pub use metainfo::{inspect_metainfo, is_media_path, Metainfo, MetainfoFile};

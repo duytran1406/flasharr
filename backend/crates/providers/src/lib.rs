@@ -31,6 +31,7 @@ pub mod http_host;
 pub mod lists;
 pub mod mediaserver;
 pub mod prowlarr;
+pub mod qbittorrent;
 pub mod stremio;
 pub mod subtitles;
 pub mod tmdb;

@@ -12,6 +12,7 @@
 //! the state change.
 
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -22,13 +23,54 @@ use super::{
     config::PlacementConfigSource,
     plan::{
         download_folder, plan_with_target_folder, validate_existing_target, NotApplicable,
-        PlanOutcome, PlannedMove, SkipReason,
+        PlanOutcome, PlannedMove, Rejected, SkipReason,
     },
 };
 use crate::{
-    domain::{acquisition::Acquisition, media::MediaKind, CoreError},
+    domain::{
+        acquisition::Acquisition,
+        media::MediaKind,
+        plan::{ConflictResolution, Executor, Transport},
+        CoreError, ErrorClass,
+    },
     ports::{FileOps, LinkKind},
 };
+
+/// Status of one planned move during read-only conflict evaluation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InspectedMoveStatus {
+    /// Already placed in an earlier run.
+    AlreadyPlaced { path: PathBuf },
+    /// Destination does not exist yet; ready to place cleanly.
+    Ready {
+        source_exists: bool,
+        source_size: Option<u64>,
+    },
+    /// Destination already exists on disk and is not recognised as this placement.
+    Conflict {
+        source_exists: bool,
+        source_size: Option<u64>,
+        target_size: Option<u64>,
+    },
+    /// User previously decided to skip overwriting this conflict.
+    UserSkipped,
+}
+
+/// One planned move paired with its live filesystem inspection status.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InspectedMove {
+    pub planned: PlannedMove,
+    pub status: InspectedMoveStatus,
+}
+
+/// Read-only filesystem inspection of an acquisition's placement plan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlacementInspection {
+    pub not_applicable: Option<NotApplicable>,
+    pub moves: Vec<InspectedMove>,
+    pub skipped_count: usize,
+    pub rejected: Vec<Rejected>,
+}
 
 /// What happened to one file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -140,6 +182,10 @@ impl Placement {
         Self { files, config }
     }
 
+    pub(crate) fn files(&self) -> &Arc<dyn FileOps> {
+        &self.files
+    }
+
     /// Places the acquisition's files, found in its own download folder
     /// (`download root / download_folder(acquisition)`).
     ///
@@ -160,6 +206,173 @@ impl Placement {
     ) -> Result<PlacementReport, CoreError> {
         let config = self.config.current().await?;
         self.run_with(acquisition, source_dir, &config).await
+    }
+
+    /// Read-only inspection of an acquisition's placement plan against the
+    /// live filesystem, used to surface existing-file conflicts before the user
+    /// chooses Overwrite or Skip.
+    pub async fn inspect_for_evaluation(
+        &self,
+        acquisition: &Acquisition,
+        content_folder: Option<&Path>,
+    ) -> Result<PlacementInspection, CoreError> {
+        let config = self.config.current().await?;
+        let mut effective = acquisition.clone();
+        let default_content = config.download_root.join(download_folder(acquisition));
+        let content = content_folder.unwrap_or(&default_content);
+        let discover = matches!(
+            acquisition.plan.current().map(|step| &step.executor),
+            Some(
+                Executor::External { .. }
+                    | Executor::Engine {
+                        transport: Transport::NativeTorrent,
+                        ..
+                    }
+            )
+        );
+        let source_dir = if discover && !acquisition.files.iter().any(|f| f.tracking.is_some()) {
+            match self.discover_external(content).await {
+                Ok((root, mut files)) => {
+                    filter_selected_external_files(&effective, &mut files);
+                    for file in &mut files {
+                        file.placed_path = effective
+                            .files
+                            .iter()
+                            .find(|old| old.name == file.name)
+                            .and_then(|old| old.placed_path.clone());
+                    }
+                    effective.files = files;
+                    root
+                }
+                Err(err) if err.class() == &ErrorClass::NotFound => content.to_path_buf(),
+                Err(err) => return Err(err),
+            }
+        } else {
+            content.to_path_buf()
+        };
+
+        let existing = match &effective.media {
+            Some(media) => self.config.existing_title_folder(media).await?,
+            None => None,
+        };
+        let planned = match plan_with_target_folder(
+            &effective,
+            &source_dir,
+            &config,
+            existing.as_ref(),
+        ) {
+            PlanOutcome::NotApplicable(reason) => {
+                return Ok(PlacementInspection {
+                    not_applicable: Some(reason),
+                    moves: Vec::new(),
+                    skipped_count: 0,
+                    rejected: Vec::new(),
+                });
+            }
+            PlanOutcome::Plan(planned) => planned,
+        };
+
+        let mut dir_cache: HashMap<PathBuf, HashMap<PathBuf, u64>> = HashMap::new();
+        let mut moves = Vec::new();
+        for planned_move in planned.moves {
+            if effective
+                .files
+                .get(planned_move.index)
+                .and_then(|file| file.tracking.as_ref())
+                .is_some_and(|tracking| !tracking.selected || !tracking.ready)
+            {
+                continue;
+            }
+            let status = self
+                .inspect_one(&effective, &planned_move, &mut dir_cache)
+                .await?;
+            moves.push(InspectedMove {
+                planned: planned_move,
+                status,
+            });
+        }
+        Ok(PlacementInspection {
+            not_applicable: None,
+            moves,
+            skipped_count: planned.skipped.len(),
+            rejected: planned.rejected,
+        })
+    }
+
+    async fn inspect_one(
+        &self,
+        acquisition: &Acquisition,
+        planned: &PlannedMove,
+        dir_cache: &mut HashMap<PathBuf, HashMap<PathBuf, u64>>,
+    ) -> Result<InspectedMoveStatus, CoreError> {
+        if let Some(path) = acquisition
+            .files
+            .get(planned.index)
+            .and_then(|file| file.placed_path.as_deref())
+        {
+            return Ok(InspectedMoveStatus::AlreadyPlaced {
+                path: PathBuf::from(path),
+            });
+        }
+        for kind in kinds_that_count_as_placed(planned.kind) {
+            if self
+                .files
+                .is_placed(&planned.link_source, &planned.target, kind)
+                .await?
+            {
+                return Ok(InspectedMoveStatus::AlreadyPlaced {
+                    path: planned.target.clone(),
+                });
+            }
+        }
+        if acquisition
+            .plan
+            .post()
+            .conflict_resolutions
+            .get(&planned.name)
+            == Some(&ConflictResolution::Skip)
+        {
+            return Ok(InspectedMoveStatus::UserSkipped);
+        }
+        let source_exists = self.files.exists(&planned.source).await?;
+        let source_size = if source_exists {
+            self.file_size_in_dir(&planned.source, dir_cache).await
+        } else {
+            None
+        }
+        .or_else(|| {
+            acquisition
+                .files
+                .get(planned.index)
+                .and_then(|f| f.size_bytes)
+        });
+        let target_exists = self.files.exists(&planned.target).await?;
+        if target_exists {
+            let target_size = self.file_size_in_dir(&planned.target, dir_cache).await;
+            Ok(InspectedMoveStatus::Conflict {
+                source_exists,
+                source_size,
+                target_size,
+            })
+        } else {
+            Ok(InspectedMoveStatus::Ready {
+                source_exists,
+                source_size,
+            })
+        }
+    }
+
+    async fn file_size_in_dir(
+        &self,
+        path: &Path,
+        dir_cache: &mut HashMap<PathBuf, HashMap<PathBuf, u64>>,
+    ) -> Option<u64> {
+        let parent = path.parent()?.to_path_buf();
+        if !dir_cache.contains_key(&parent) {
+            let entries = self.files.list_files(&parent).await.ok()?;
+            dir_cache.insert(parent.clone(), entries.into_iter().collect());
+        }
+        dir_cache.get(&parent).and_then(|m| m.get(path)).copied()
     }
 
     pub(super) async fn discover_external(
@@ -318,6 +531,19 @@ impl Placement {
         acquisition: &Acquisition,
         planned: &PlannedMove,
     ) -> Result<FileOutcome, CoreError> {
+        let resolution = acquisition
+            .plan
+            .post()
+            .conflict_resolutions
+            .get(&planned.name)
+            .copied();
+        if resolution == Some(ConflictResolution::Skip) {
+            // Only remove staging files for Move; never delete seeding torrent sources.
+            if planned.kind == LinkKind::Move && planned.source != planned.target {
+                let _ = self.files.remove_file(&planned.source).await;
+            }
+            return Ok(FileOutcome::Skipped(SkipReason::UserSkippedConflict));
+        }
         // Recorded by an earlier run: done, whatever the file is called now.
         let recorded = acquisition
             .files
@@ -345,9 +571,15 @@ impl Placement {
         }
         let parent = self.prepare_folder(planned).await?;
         let (kind, fell_back) = self.choose_kind(planned, &parent).await?;
-        self.files
-            .place(&planned.link_source, &planned.target, kind)
-            .await?;
+        if resolution == Some(ConflictResolution::Overwrite) {
+            self.files
+                .replace(&planned.link_source, &planned.target, kind)
+                .await?;
+        } else {
+            self.files
+                .place(&planned.link_source, &planned.target, kind)
+                .await?;
+        }
         Ok(FileOutcome::Placed {
             path: planned.target.clone(),
             kind,
@@ -392,6 +624,31 @@ impl Placement {
             return Ok((LinkKind::Copy, true));
         }
         Ok((planned.kind, false))
+    }
+}
+
+/// When an acquisition specifies explicit `selected_files` from a multi-file
+/// torrent pack, keep only those matching files during external discovery so
+/// unselected boundary-piece files are never placed into the library.
+pub(super) fn filter_selected_external_files(
+    acquisition: &Acquisition,
+    files: &mut Vec<crate::domain::acquisition::AcquisitionFile>,
+) {
+    let selected = acquisition.plan.selected_files();
+    if selected.is_empty() || files.is_empty() {
+        return;
+    }
+    let paths: Vec<String> = files.iter().map(|f| f.name.clone()).collect();
+    if let Ok(Some(indices)) =
+        crate::domain::release::file_select::select_torrent_file_indices(&paths, None, selected)
+    {
+        let keep: std::collections::HashSet<usize> = indices.into_iter().collect();
+        let mut idx = 0;
+        files.retain(|_| {
+            let keep_this = keep.contains(&idx);
+            idx += 1;
+            keep_this
+        });
     }
 }
 

@@ -73,6 +73,19 @@
     return gb < 1024 ? `${gb.toFixed(1)} GB` : `${(gb / 1024).toFixed(1)} TB`;
   }
 
+  const DOWNLOAD_CLIENTS: readonly CatalogPluginMeta[] = [
+    {
+      slug: 'qbittorrent',
+      fallbackName: 'qBittorrent',
+      icon: Network,
+      summary:
+        'External BitTorrent daemon (TCP + uTP via libtorrent). When enabled, torrents route through qBittorrent with embedded engine fallback.',
+      zeroKey: true,
+      multiInstance: true,
+      actionLabel: 'Add',
+    },
+  ];
+
   const MEDIA_SERVERS: readonly CatalogPluginMeta[] = [
     {
       slug: 'jellyfin',
@@ -144,6 +157,7 @@
     'torznab',
     'rss',
     'http_host',
+    ...DOWNLOAD_CLIENTS.map((item) => item.slug),
     ...MEDIA_SERVERS.map((item) => item.slug),
     ...SUBTITLE_PROVIDERS.map((item) => item.slug),
   ]);
@@ -448,6 +462,20 @@
             ><RefreshCw size={16} aria-hidden="true" />
             Refresh
           </Button>
+        </div>
+      </section>
+
+      <section class="category-section" aria-labelledby="section-download-clients">
+        <header class="section-header">
+          <div class="section-title-row">
+            <h3 id="section-download-clients">External download clients (BitTorrent)</h3>
+          </div>
+        </header>
+
+        <div class="cards-grid">
+          {#each DOWNLOAD_CLIENTS as meta (meta.slug)}
+            {@render pluginCard(meta)}
+          {/each}
         </div>
       </section>
 

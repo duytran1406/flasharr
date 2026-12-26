@@ -167,6 +167,71 @@ impl Supervisor {
         }
     }
 
+    /// Removes jobs across every plan step. When `delete_files` is true and an
+    /// `Executor::Engine` step has no `remote_id` (e.g. failed or restarted
+    /// before recording one), falls back to the acquisition's staging folder id
+    /// so orphaned files under `download_root/<id>/` are cleaned up.
+    pub(super) async fn remove_all_jobs(&self, acquisition: &Acquisition, delete_files: bool) {
+        let mut targets: Vec<ClientRef> = Vec::new();
+        let may_have_staging = !matches!(acquisition.state, AcquisitionState::Queued)
+            || !acquisition.files.is_empty()
+            || acquisition
+                .plan
+                .steps()
+                .iter()
+                .any(|step| step.content_path.is_some());
+        for step in acquisition.plan.steps() {
+            let client = match &step.executor {
+                Executor::Engine { client, .. } | Executor::External { client } => client,
+            };
+            let remote_id = match (&step.remote_id, &step.executor) {
+                (Some(rid), _) => Some(rid.clone()),
+                (None, Executor::Engine { .. }) if delete_files && may_have_staging => {
+                    Some(super::labels::job_folder(&acquisition.id))
+                }
+                _ => None,
+            };
+            if let Some(remote_id) = remote_id {
+                let reference = ClientRef {
+                    client: client.clone(),
+                    remote_id,
+                };
+                if !targets.contains(&reference) {
+                    targets.push(reference);
+                }
+            }
+        }
+        for reference in targets {
+            self.control(&reference, ClientCommand::Remove { delete_files })
+                .await;
+        }
+    }
+
+    /// Cleans up internal engine staging folders (and stops any active seeding)
+    /// for a completed acquisition without touching external torrent clients.
+    pub(super) async fn remove_engine_staging(&self, acquisition: &Acquisition) {
+        let mut targets: Vec<ClientRef> = Vec::new();
+        for step in acquisition.plan.steps() {
+            if let Executor::Engine { client, .. } = &step.executor {
+                let remote_id = step
+                    .remote_id
+                    .clone()
+                    .unwrap_or_else(|| super::labels::job_folder(&acquisition.id));
+                let reference = ClientRef {
+                    client: client.clone(),
+                    remote_id,
+                };
+                if !targets.contains(&reference) {
+                    targets.push(reference);
+                }
+            }
+        }
+        for reference in targets {
+            self.control(&reference, ClientCommand::Remove { delete_files: true })
+                .await;
+        }
+    }
+
     /// Asks the current step's resolver to remove anything it created remotely.
     pub(super) async fn release_remote(&self, acquisition: &Acquisition) {
         let Some(Executor::Engine { resolver, .. }) =
@@ -182,10 +247,17 @@ impl Supervisor {
         }
     }
 
-    /// The acquisition is complete: the files are placed, so the client's job and
-    /// any remote item are no longer needed. The files themselves stay.
+    /// The acquisition is complete: the files are placed, so an internal
+    /// engine job and any remote item are no longer needed. External torrent
+    /// clients (e.g. qBittorrent) keep the torrent so seeding continues safely.
     pub(super) async fn after_completed(&self, acquisition: &Acquisition) {
-        self.remove_job(acquisition, false).await;
+        let is_external = matches!(
+            acquisition.plan.current().map(|step| &step.executor),
+            Some(Executor::External { .. })
+        );
+        if !is_external {
+            self.remove_job(acquisition, false).await;
+        }
         self.release_remote(acquisition).await;
     }
 }

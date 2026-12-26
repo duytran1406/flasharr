@@ -10,6 +10,7 @@ use async_trait::async_trait;
 use flasharr_core::{
     domain::{
         ids::{AcquisitionId, ClientId},
+        locator::Locator,
         CoreError,
     },
     ports::{
@@ -169,6 +170,138 @@ impl Engine {
             .unwrap_or_else(PoisonError::into_inner) = Some(repo);
     }
 
+    /// Resolves the live `librqbit` handle for a torrent job or post-completion seeder.
+    fn resolve_bt_handle(
+        &self,
+        key: &str,
+        locator: Option<&Locator>,
+    ) -> Option<(Arc<crate::bt::Bt>, crate::bt::ManagedTorrentHandle, bool)> {
+        let bt = self.run.bt()?;
+        let (job_payload, job_folder, is_seeding) = {
+            let inner = self.lock();
+            if let Some(seeder) = inner.seeding.get(key) {
+                return Some((bt, Arc::clone(&seeder.handle), true));
+            }
+            if let Some(entry) = inner.jobs.get(key) {
+                (
+                    Some(entry.job.payload.clone()),
+                    Some(entry.job.folder.display().to_string()),
+                    false,
+                )
+            } else {
+                (None, None, false)
+            }
+        };
+        if let (Some(payload), Some(folder)) = (job_payload, job_folder) {
+            if let Some(handle) = bt.handle(&payload, &folder) {
+                return Some((bt, handle, is_seeding));
+            }
+        }
+        if let Some(loc @ Locator::Torrent { .. }) = locator {
+            let payload = JobPayload::Torrent(loc.clone());
+            if let Some(handle) = bt.handle(&payload, "") {
+                return Some((bt, handle, false));
+            }
+        }
+        None
+    }
+
+    /// Returns a live swarm/peer/tracker inspection snapshot for a torrent job.
+    pub fn inspect_torrent(
+        &self,
+        key: &str,
+        locator: Option<&Locator>,
+    ) -> Option<(crate::bt::TorrentInspectSnapshot, bool)> {
+        let (bt, handle, is_seeding) = self.resolve_bt_handle(key, locator)?;
+        Some((bt.inspect(&handle), is_seeding))
+    }
+
+    /// Forces an immediate tracker re-announce for a live torrent job or seeder.
+    pub async fn reannounce_torrent(
+        &self,
+        key: &str,
+        locator: Option<&Locator>,
+    ) -> Result<(crate::bt::TorrentInspectSnapshot, bool), CoreError> {
+        let (bt, handle, is_seeding) = self.resolve_bt_handle(key, locator).ok_or_else(|| {
+            CoreError::invalid("This torrent is not currently active in the BitTorrent engine.")
+        })?;
+        bt.reannounce(&handle)
+            .await
+            .map_err(|err| CoreError::invalid(format!("{err:?}")))?;
+        Ok((bt.inspect(&handle), is_seeding))
+    }
+
+    /// Detaches a torrent from `librqbit` (preserving all files on disk) and
+    /// re-queues it so a fresh SHA-1 integrity check runs on startup.
+    pub async fn recheck_torrent(&self, key: &str, _locator: Option<&Locator>) -> Result<(), CoreError> {
+        let bt = self
+            .run
+            .bt()
+            .ok_or_else(|| CoreError::unavailable("BitTorrent engine is unavailable."))?;
+        let (payload, folder, join_handle) = {
+            let mut inner = self.lock();
+            let entry = inner.jobs.get_mut(key).ok_or_else(|| {
+                CoreError::invalid(
+                    "Only queued, paused, or active torrent jobs can be rechecked.",
+                )
+            })?;
+            if !matches!(entry.job.payload, JobPayload::Torrent(_)) {
+                return Err(CoreError::invalid("This download is not a BitTorrent job."));
+            }
+            let join_handle = match &mut entry.state {
+                EntryState::Running(run) => {
+                    run.stop = Some(StopReason::Pause);
+                    run.cancel.cancel();
+                    run.handle.take()
+                }
+                EntryState::Queued | EntryState::Paused | EntryState::Errored(_) => None,
+                EntryState::Finished => {
+                    return Err(CoreError::invalid(
+                        "Completed downloads cannot be rechecked from the active queue.",
+                    ));
+                }
+            };
+            (
+                entry.job.payload.clone(),
+                entry.job.folder.display().to_string(),
+                join_handle,
+            )
+        };
+        if let Some(handle) = join_handle {
+            let _ = handle.await;
+        }
+        bt.remove_job(&payload, &folder, false).await;
+        let mut inner = self.lock();
+        if let Some(entry) = inner.jobs.get_mut(key) {
+            entry.state = EntryState::Queued;
+            entry.tracker = crate::progress::Tracker::default();
+            let item = self.item(key, entry);
+            self.emit(ClientEvent::Changed(item));
+            self.pump(&mut inner);
+        }
+        Ok(())
+    }
+
+    /// Stops post-completion seeding immediately for `key` (cleaning up staging
+    /// only when library placement is verified and configured).
+    pub async fn stop_seeding_torrent(&self, key: &str) -> Result<bool, CoreError> {
+        let Some(bt) = self.run.bt() else {
+            return Ok(false);
+        };
+        let (entry, cleanup_staging, root) = {
+            let mut inner = self.lock();
+            let cleanup = inner.cleanup_staging_on_seed_stop;
+            let root = inner.root.clone();
+            (inner.seeding.remove(key), cleanup, root)
+        };
+        let Some(entry) = entry else {
+            return Ok(false);
+        };
+        self.finalize_torrent_cleanup(&bt, key, &entry.job, &root, cleanup_staging)
+            .await;
+        Ok(true)
+    }
+
     /// Snapshot of currently seeding completed BitTorrent jobs.
     pub fn seeding_snapshot(&self) -> Vec<SeedingStatus> {
         let Some(bt) = self.run.bt() else {
@@ -262,14 +395,21 @@ impl Engine {
             if !matches!(entry.state, EntryState::Running(_)) {
                 continue;
             }
-            let sampled =
+            let mut sampled =
                 entry
                     .tracker
                     .sample(now, entry.job.done_bytes(), entry.job.total_bytes());
+            if let Some(bt_speed) = entry.job.bt_speed_bps() {
+                sampled.bytes_per_sec = bt_speed;
+            }
             let progress_changed = entry.tracker.publish_if_changed(sampled).is_some();
             let item = self.item_with(key, entry, sampled);
-            if progress_changed || item.files != entry.last_files {
+            if progress_changed
+                || item.files != entry.last_files
+                || item.title != entry.last_title
+            {
                 entry.last_files = item.files.clone();
+                entry.last_title = item.title.clone();
                 changed.push(item);
             }
         }
@@ -311,18 +451,31 @@ impl Engine {
             return Ok(());
         }
 
-        let handle = {
+        let (handle, missing_job) = {
             let mut inner = self.lock();
-            let entry = inner.jobs.get_mut(key).ok_or_else(|| not_found(key))?;
-            match &mut entry.state {
-                EntryState::Running(run) => {
-                    run.stop = Some(StopReason::Remove);
-                    run.cancel.cancel();
-                    run.handle.take()
-                }
-                _ => None,
+            if let Some(entry) = inner.jobs.get_mut(key) {
+                let handle = match &mut entry.state {
+                    EntryState::Running(run) => {
+                        run.stop = Some(StopReason::Remove);
+                        run.cancel.cancel();
+                        run.handle.take()
+                    }
+                    _ => None,
+                };
+                (handle, false)
+            } else {
+                (None, true)
             }
         };
+        if missing_job {
+            if delete_files {
+                if let Some(dir) = dedicated_child_dir(&seeder_root, key) {
+                    remove_orphaned_staging_path(&dir).await;
+                    return Ok(());
+                }
+            }
+            return Err(not_found(key));
+        }
         // The transfer stops and closes its file before anything is removed
         // (bug B-ACQ-17).
         if let Some(handle) = handle {
@@ -539,6 +692,38 @@ fn not_found(key: &str) -> CoreError {
     CoreError::not_found(format!("The download engine has no job for \"{key}\"."))
 }
 
+/// Returns `root/<key>` only when `key` is a single safe path segment (no
+/// separators, traversal, empty string, or null bytes).
+fn dedicated_child_dir(root: &Path, key: &str) -> Option<PathBuf> {
+    let trimmed = key.trim();
+    if root.as_os_str().is_empty()
+        || trimmed.is_empty()
+        || trimmed == "."
+        || trimmed == ".."
+        || trimmed.contains('/')
+        || trimmed.contains('\\')
+        || trimmed.contains('\0')
+    {
+        return None;
+    }
+    let child = root.join(trimmed);
+    (child != root && child.parent() == Some(root)).then_some(child)
+}
+
+async fn remove_orphaned_staging_path(path: &Path) {
+    let Ok(meta) = fs::symlink_metadata(path).await else {
+        return;
+    };
+    let result = if meta.file_type().is_dir() {
+        fs::remove_dir_all(path).await
+    } else {
+        fs::remove_file(path).await
+    };
+    if let Err(error) = result {
+        tracing::warn!(path = %path.display(), %error, "could not remove download staging path");
+    }
+}
+
 /// Removes the job's partial files, and its finished files when asked. Only
 /// paths inside the job's own dedicated child folder under `root` are touched;
 /// `root` itself is never passed to `remove_dir_all`.
@@ -554,7 +739,7 @@ async fn remove_files(job: &Job, root: &Path, delete_files: bool) {
             let _ = fs::remove_file(&file.path).await;
         }
     }
-    if delete_files && matches!(job.payload, JobPayload::Torrent(_)) && is_dedicated_child {
+    if delete_files && is_dedicated_child {
         let _ = fs::remove_dir_all(&job.folder).await;
     } else if is_dedicated_child {
         let _ = fs::remove_dir(&job.folder).await;
@@ -726,6 +911,7 @@ mod tests {
                 label: "flasharr".to_owned(),
                 resolver: None,
                 target: None,
+                selected_files: Vec::new(),
             },
             &root,
         )
@@ -748,6 +934,7 @@ mod tests {
                 label: "flasharr".to_owned(),
                 resolver: None,
                 target: None,
+                selected_files: Vec::new(),
             },
             &root,
         )
@@ -755,5 +942,81 @@ mod tests {
         remove_files(&root_job, &root, true).await;
         assert!(root.exists());
         assert!(other.exists());
+    }
+
+    #[tokio::test]
+    async fn remove_deletes_orphaned_staging_folder_when_job_is_not_in_memory() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("downloads");
+        let orphan = root.join("acq-orphan-1");
+        let nested = orphan.join(".unpacked");
+        std::fs::create_dir_all(&nested).unwrap();
+        std::fs::write(orphan.join("movie.mkv"), b"payload").unwrap();
+        std::fs::write(nested.join("extra.srt"), b"sub").unwrap();
+
+        let sibling = root.join("acq-keep");
+        std::fs::create_dir_all(&sibling).unwrap();
+        std::fs::write(sibling.join("keep.mkv"), b"keep").unwrap();
+
+        let engine = Engine::new(
+            ClientId::new("engine").unwrap(),
+            EngineConfig::default(),
+            Arc::new(|_| None),
+        )
+        .unwrap();
+        engine.apply_settings(&DownloadSettings {
+            download_root: root.display().to_string(),
+            ..DownloadSettings::default()
+        });
+
+        // Orphan key is NOT in engine memory (simulates restart / post-completion eviction).
+        engine.remove("acq-orphan-1", true).await.unwrap();
+        assert!(!orphan.exists(), "orphan staging folder should be deleted");
+        assert!(sibling.exists(), "sibling folder must stay intact");
+
+        // Unsafe keys never escape download_root.
+        for bad in ["", ".", "..", "../escape", "a/b", "a\\b"] {
+            assert!(dedicated_child_dir(&root, bad).is_none(), "expected {bad:?} rejected");
+        }
+        assert!(engine.remove("../escape", true).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn remove_files_for_http_job_cleans_nested_subdirs_when_delete_files_true() {
+        use flasharr_core::{
+            domain::{ids::AcquisitionId, locator::SensitiveUrl},
+            ports::DirectLink,
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("downloads");
+        let job_dir = root.join("acq-http-1");
+        let unpacked = job_dir.join(".unpacked");
+        std::fs::create_dir_all(&unpacked).unwrap();
+        std::fs::write(job_dir.join("archive.rar"), b"rar").unwrap();
+        std::fs::write(unpacked.join("video.mkv"), b"vid").unwrap();
+
+        let job = Job::from_client_job(
+            &ClientJob {
+                acquisition: AcquisitionId::new("acq-http-1").unwrap(),
+                payload: JobPayload::Links(vec![DirectLink {
+                    url: SensitiveUrl::new("https://example.com/archive.rar"),
+                    file_name: "archive.rar".to_owned(),
+                    size_bytes: Some(3),
+                    expires_at: None,
+                    reusable: false,
+                    checksum: None,
+                }]),
+                folder: "acq-http-1".to_owned(),
+                label: "flasharr".to_owned(),
+                resolver: None,
+                target: None,
+                selected_files: Vec::new(),
+            },
+            &root,
+        )
+        .unwrap();
+        remove_files(&job, &root, true).await;
+        assert!(!job_dir.exists(), "HTTP staging folder with subdirs should be removed");
+        assert!(root.exists());
     }
 }

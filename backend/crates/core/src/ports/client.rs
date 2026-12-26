@@ -39,6 +39,8 @@ pub struct ClientJob {
     /// Optional media target so torrent clients can restrict multi-file packs
     /// to only the requested episode or season.
     pub target: Option<Target>,
+    /// Optional explicit torrent-relative file paths selected from a pack.
+    pub selected_files: Vec<String>,
 }
 
 /// A client's handle for a job.
@@ -99,6 +101,8 @@ pub struct ClientItem {
     pub content_path: Option<String>,
     /// Empty when the client cannot report truthful per-file progress.
     pub files: Vec<ClientFileSnapshot>,
+    /// Display title resolved by the client (e.g. torrent metadata name).
+    pub title: Option<String>,
 }
 
 /// Something that changed in a client.

@@ -1,5 +1,7 @@
 //! Domain types for the Flasharr V3 ↔ Dubarr V2 BFF.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -7,6 +9,268 @@ use serde_json::Value;
 pub const DUBBING_SECRET_SCOPE: &str = "dubbing";
 /// SecretStore key name holding `DUBBING_API_KEY`.
 pub const DUBBING_API_KEY_NAME: &str = "api_key";
+
+/// Lifecycle status of a Dubarr job (V6.3.0 5-pool phase scheduler + cooperative pause).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DubbingJobStatus {
+    // Active running in a worker pool
+    Probing,
+    Preparing,
+    Demucs,
+    Transcribing,
+    Diarizing,
+    Translating,
+    Synthesizing,
+    QcRetake,
+    Mixing,
+    Qc,
+    Publishing,
+    Running,
+    // Waiting / queued for a phase pool
+    Queued,
+    Approved,
+    QueuedGpu,
+    QueuedCpuDsp,
+    QueuedLlm,
+    QueuedTts,
+    QueuedMix,
+    QueuedPublish,
+    // Cooperative non-destructive paused state (distinct from awaiting_approval / needs_*)
+    Held,
+    // Human action / safe-fail gates
+    AwaitingApproval,
+    NeedsMediaRecheck,
+    NeedsAutoRecheck,
+    NeedsGpu,
+    NeedsTtsReconciliation,
+    NeedsPublishRecheck,
+    // Terminal states
+    Completed,
+    Published,
+    Partial,
+    Failed,
+    Cancelled,
+    Skipped,
+    #[serde(other)]
+    Unknown,
+}
+
+impl DubbingJobStatus {
+    pub fn from_str_lossy(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "probing" => Self::Probing,
+            "preparing" => Self::Preparing,
+            "demucs" => Self::Demucs,
+            "transcribing" => Self::Transcribing,
+            "diarizing" => Self::Diarizing,
+            "translating" => Self::Translating,
+            "synthesizing" => Self::Synthesizing,
+            "qc_retake" => Self::QcRetake,
+            "mixing" => Self::Mixing,
+            "qc" => Self::Qc,
+            "publishing" => Self::Publishing,
+            "running" => Self::Running,
+            "queued" => Self::Queued,
+            "approved" => Self::Approved,
+            "queued_gpu" => Self::QueuedGpu,
+            "queued_cpu_dsp" => Self::QueuedCpuDsp,
+            "queued_llm" => Self::QueuedLlm,
+            "queued_tts" => Self::QueuedTts,
+            "queued_mix" => Self::QueuedMix,
+            "queued_publish" => Self::QueuedPublish,
+            "held" => Self::Held,
+            "awaiting_approval" => Self::AwaitingApproval,
+            "needs_media_recheck" => Self::NeedsMediaRecheck,
+            "needs_auto_recheck" => Self::NeedsAutoRecheck,
+            "needs_gpu" => Self::NeedsGpu,
+            "needs_tts_reconciliation" => Self::NeedsTtsReconciliation,
+            "needs_publish_recheck" => Self::NeedsPublishRecheck,
+            "completed" => Self::Completed,
+            "published" => Self::Published,
+            "partial" => Self::Partial,
+            "failed" => Self::Failed,
+            "cancelled" | "canceled" => Self::Cancelled,
+            "skipped" => Self::Skipped,
+            _ => Self::Unknown,
+        }
+    }
+
+    pub fn is_active(self) -> bool {
+        matches!(
+            self,
+            Self::Probing
+                | Self::Preparing
+                | Self::Demucs
+                | Self::Transcribing
+                | Self::Diarizing
+                | Self::Translating
+                | Self::Synthesizing
+                | Self::QcRetake
+                | Self::Mixing
+                | Self::Qc
+                | Self::Publishing
+                | Self::Running
+        )
+    }
+
+    pub fn is_waiting(self) -> bool {
+        matches!(
+            self,
+            Self::Queued
+                | Self::Approved
+                | Self::QueuedGpu
+                | Self::QueuedCpuDsp
+                | Self::QueuedLlm
+                | Self::QueuedTts
+                | Self::QueuedMix
+                | Self::QueuedPublish
+        )
+    }
+
+    pub fn is_held(self) -> bool {
+        self == Self::Held
+    }
+
+    pub fn is_action_needed(self) -> bool {
+        matches!(
+            self,
+            Self::AwaitingApproval
+                | Self::NeedsMediaRecheck
+                | Self::NeedsAutoRecheck
+                | Self::NeedsGpu
+                | Self::NeedsTtsReconciliation
+                | Self::NeedsPublishRecheck
+        )
+    }
+
+    pub fn is_terminal(self) -> bool {
+        matches!(
+            self,
+            Self::Completed
+                | Self::Published
+                | Self::Partial
+                | Self::Failed
+                | Self::Cancelled
+                | Self::Skipped
+        )
+    }
+
+    pub fn is_pausable(self) -> bool {
+        self.is_active() || self.is_waiting()
+    }
+
+    pub fn is_resumable(self) -> bool {
+        self.is_held()
+    }
+
+    pub fn pool_hint(self) -> Option<&'static str> {
+        match self {
+            Self::Probing | Self::Preparing => Some("probe_nfs"),
+            Self::Demucs | Self::QueuedGpu | Self::NeedsGpu => Some("gpu_vram"),
+            Self::Transcribing | Self::Diarizing | Self::QueuedCpuDsp => Some("cpu_dsp"),
+            Self::Translating | Self::QueuedLlm => Some("llm_net"),
+            Self::Synthesizing | Self::QcRetake | Self::QueuedTts => Some("tts_synth"),
+            Self::Mixing | Self::Qc | Self::QueuedMix => Some("cpu_dsp"),
+            Self::Publishing | Self::QueuedPublish => Some("publish_io"),
+            _ => None,
+        }
+    }
+}
+
+/// Supported actions for `POST /api/v1/queue/bulk`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DubbingBulkQueueAction {
+    Pause,
+    Resume,
+    ApproveRecommended,
+    Retry,
+    Cancel,
+    Delete,
+    CleanCompleted,
+}
+
+/// Payload for `POST /api/v1/queue/bulk`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DubbingBulkQueueRequest {
+    pub action: DubbingBulkQueueAction,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub job_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub batch_ids: Vec<String>,
+}
+
+/// Per-pool unit telemetry reported by Dubarr V6.3.0 `GET /api/v1/health`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct DubbingPoolTelemetry {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub base_max_units: u32,
+    #[serde(default)]
+    pub dynamic_max_units: u32,
+    #[serde(default)]
+    pub reserved_units: u32,
+    #[serde(default)]
+    pub vip_waiters: u32,
+    #[serde(default)]
+    pub active_count: u32,
+    #[serde(default)]
+    pub active_leases: Vec<Value>,
+}
+
+/// Raw resource signals reported by Dubarr V6.3.0 `ResourceGovernor`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct DubbingGovernorSignals {
+    #[serde(default)]
+    pub active_nonreclaimable_mb: Option<f64>,
+    #[serde(default)]
+    pub file_cache_mb: Option<f64>,
+    #[serde(default)]
+    pub memory_high_mb: Option<f64>,
+    #[serde(default)]
+    pub memory_max_mb: Option<f64>,
+    #[serde(default)]
+    pub cpu_some_avg10: Option<f64>,
+    #[serde(default)]
+    pub vram_free_mb: Option<f64>,
+    #[serde(default)]
+    pub ssd_free_gb: Option<f64>,
+}
+
+/// `ResourceGovernor` snapshot reported under `lanes.resource_governor`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct DubbingResourceGovernor {
+    #[serde(default)]
+    pub zone: String,
+    #[serde(default)]
+    pub signals: DubbingGovernorSignals,
+}
+
+/// WIP & queued ledger reported under `lanes.wip_ledger`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct DubbingWipLedger {
+    #[serde(default)]
+    pub wip_jobs: u32,
+    #[serde(default)]
+    pub active_mix_jobs: u32,
+    #[serde(default)]
+    pub queued_by_status: BTreeMap<String, u32>,
+}
+
+/// Optional typed view of Dubarr V6.3.0 `lanes` telemetry on `GET /api/v1/health`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct DubbingLanesTelemetry {
+    #[serde(default)]
+    pub mode: Option<String>,
+    #[serde(default)]
+    pub pools: BTreeMap<String, DubbingPoolTelemetry>,
+    #[serde(default)]
+    pub resource_governor: Option<DubbingResourceGovernor>,
+    #[serde(default)]
+    pub wip_ledger: Option<DubbingWipLedger>,
+}
 
 /// The 5 supported handover scopes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

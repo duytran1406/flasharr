@@ -134,6 +134,7 @@ const sampleAcquisition: AcquisitionDto = {
   fallback_reason: null,
   batch_id: null,
   batch_name: null,
+  needs_evaluation: false,
   created_at: 1_700_000_000_000,
   updated_at: 1_700_000_000_000,
 };

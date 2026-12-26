@@ -145,6 +145,7 @@ mod tests {
             label: "flasharr".into(),
             resolver: None,
             target: None,
+            selected_files: Vec::new(),
         }
     }
 
@@ -210,6 +211,7 @@ mod tests {
                 bytes_per_sec: 1,
             },
             content_path: None,
+            title: None,
         };
         assert_eq!(client.emit(ClientEvent::Changed(item.clone())), 2);
         assert_eq!(client.emit(ClientEvent::Removed(reference.clone())), 2);

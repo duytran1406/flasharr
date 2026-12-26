@@ -22,11 +22,18 @@ pub enum LinkKind {
 #[async_trait]
 pub trait FileOps: Send + Sync {
     async fn exists(&self, path: &Path) -> Result<bool, CoreError>;
+    async fn is_symlink(&self, _path: &Path) -> Result<bool, CoreError> {
+        Ok(false)
+    }
     async fn create_dir_all(&self, path: &Path) -> Result<(), CoreError>;
 
     /// Puts `source` at `target` with the given method. Fails with `Invalid` if
     /// `target` exists; never overwrites.
     async fn place(&self, source: &Path, target: &Path, kind: LinkKind) -> Result<(), CoreError>;
+
+    /// Puts `source` at `target` with the given method, atomically replacing any
+    /// existing file or symlink at `target`. Refuses to replace a directory.
+    async fn replace(&self, source: &Path, target: &Path, kind: LinkKind) -> Result<(), CoreError>;
 
     /// Removes a file. Removing a missing file is `Ok`.
     async fn remove_file(&self, path: &Path) -> Result<(), CoreError>;

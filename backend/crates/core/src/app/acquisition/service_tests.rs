@@ -324,6 +324,8 @@ async fn create_resolves_opaque_torrent_locator_before_dedupe_and_persistence() 
         cache_hint: None,
         batch_id: None,
         batch_name: None,
+        initial_files: Vec::new(),
+        selected_files: Vec::new(),
     };
 
     let created = match service.create(ref_req).await.unwrap() {
@@ -360,9 +362,184 @@ async fn create_resolves_opaque_torrent_locator_before_dedupe_and_persistence() 
         cache_hint: None,
         batch_id: None,
         batch_name: None,
+        initial_files: Vec::new(),
+        selected_files: Vec::new(),
     };
     match service.create(magnet_req).await.unwrap() {
         CreateOutcome::Duplicate(existing) => assert_eq!(existing.id, created.id),
         other => panic!("expected Duplicate, got {other:?}"),
     }
+}
+
+#[tokio::test]
+async fn creating_from_torrent_bytes_prepopulates_files_and_title() {
+    use crate::domain::{info_hash::InfoHash, locator::encode_base64};
+
+    let torrent = concat!(
+        "d4:infod",
+        "5:filesl",
+        "d6:lengthi100e4:pathl7:E01.mkvee",
+        "d6:lengthi200e4:pathl7:E02.mkvee",
+        "e",
+        "4:name12:Show.S01.MP4",
+        "ee"
+    );
+    let harness = Harness::new();
+    let outcome = harness
+        .service
+        .create(NewAcquisition {
+            locator: Locator::Torrent {
+                info_hash: InfoHash::from_torrent_bytes(torrent.as_bytes()),
+                source: TorrentSource::TorrentBytes {
+                    bytes_base64: encode_base64(torrent.as_bytes()),
+                    filename: Some("fallback.torrent".to_owned()),
+                },
+            },
+            origin: Origin::Ui,
+            title: None,
+            media: None,
+            target: None,
+            cache_hint: None,
+            batch_id: None,
+            batch_name: None,
+            initial_files: Vec::new(),
+            selected_files: Vec::new(),
+        })
+        .await
+        .unwrap();
+    let CreateOutcome::Created(created) = outcome else {
+        panic!("expected Created");
+    };
+    assert_eq!(created.title, "Show.S01.MP4");
+    assert_eq!(created.files.len(), 2);
+    assert_eq!(created.files[0].name, "E01.mkv");
+    assert_eq!(created.files[0].size_bytes, Some(100));
+    assert!(created.files[0].tracking.is_none());
+    assert_eq!(created.files[1].name, "E02.mkv");
+    assert_eq!(created.files[1].size_bytes, Some(200));
+}
+
+#[tokio::test]
+async fn dedupe_allows_different_episodes_from_same_pack_and_blocks_overlaps() {
+    use crate::domain::{info_hash::InfoHash, media::Target};
+
+    let hash = InfoHash::parse("6162636465666768696a6b6c6d6e6f7071727374").unwrap();
+    let locator = Locator::Torrent {
+        info_hash: Some(hash),
+        source: TorrentSource::Magnet {
+            uri: SensitiveUrl::new(
+                "magnet:?xt=urn:btih:6162636465666768696a6b6c6d6e6f7071727374",
+            ),
+        },
+    };
+    let harness = Harness::new();
+
+    // Episode 1 created.
+    let ep1 = harness
+        .service
+        .create(NewAcquisition {
+            locator: locator.clone(),
+            origin: Origin::Ui,
+            title: Some("Show S01E01".to_owned()),
+            media: None,
+            target: Some(Target::Episode {
+                season: 1,
+                episode: 1,
+            }),
+            cache_hint: None,
+            batch_id: None,
+            batch_name: None,
+            initial_files: Vec::new(),
+            selected_files: vec!["E01.mkv".to_owned()],
+        })
+        .await
+        .unwrap();
+    let CreateOutcome::Created(ep1) = ep1 else {
+        panic!("expected Created for ep1");
+    };
+
+    // Episode 2 from the same torrent is NOT a duplicate.
+    let ep2 = harness
+        .service
+        .create(NewAcquisition {
+            locator: locator.clone(),
+            origin: Origin::Ui,
+            title: Some("Show S01E02".to_owned()),
+            media: None,
+            target: Some(Target::Episode {
+                season: 1,
+                episode: 2,
+            }),
+            cache_hint: None,
+            batch_id: None,
+            batch_name: None,
+            initial_files: Vec::new(),
+            selected_files: vec!["E02.mkv".to_owned()],
+        })
+        .await
+        .unwrap();
+    assert!(matches!(ep2, CreateOutcome::Created(_)));
+
+    // Episode 1 again IS a duplicate.
+    let ep1_dup = harness
+        .service
+        .create(NewAcquisition {
+            locator: locator.clone(),
+            origin: Origin::Ui,
+            title: Some("Show S01E01".to_owned()),
+            media: None,
+            target: Some(Target::Episode {
+                season: 1,
+                episode: 1,
+            }),
+            cache_hint: None,
+            batch_id: None,
+            batch_name: None,
+            initial_files: Vec::new(),
+            selected_files: vec!["E01.mkv".to_owned()],
+        })
+        .await
+        .unwrap();
+    assert!(matches!(ep1_dup, CreateOutcome::Duplicate(existing) if existing.id == ep1.id));
+
+    // Full Season 1 covers Episode 3 when created first.
+    let s1 = harness
+        .service
+        .create(NewAcquisition {
+            locator: locator.clone(),
+            origin: Origin::Ui,
+            title: Some("Show S01".to_owned()),
+            media: None,
+            target: Some(Target::Season { season: 1 }),
+            cache_hint: None,
+            batch_id: None,
+            batch_name: None,
+            initial_files: Vec::new(),
+            selected_files: Vec::new(),
+        })
+        .await
+        .unwrap();
+    let CreateOutcome::Created(s1) = s1 else {
+        panic!("expected Created for s1");
+    };
+    let ep3 = harness
+        .service
+        .create(NewAcquisition {
+            locator,
+            origin: Origin::Ui,
+            title: Some("Show S01E03".to_owned()),
+            media: None,
+            target: Some(Target::Episode {
+                season: 1,
+                episode: 3,
+            }),
+            cache_hint: None,
+            batch_id: None,
+            batch_name: None,
+            initial_files: Vec::new(),
+            selected_files: Vec::new(),
+        })
+        .await
+        .unwrap();
+    assert!(matches!(ep3, CreateOutcome::Duplicate(existing) if existing.id == s1.id));
 }

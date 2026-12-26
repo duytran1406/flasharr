@@ -66,6 +66,7 @@ function makeBatch(overrides: Partial<BatchGroup> & { batchId: string }): BatchG
     pausedCount: overrides.pausedCount ?? 0,
     queuedCount: overrides.queuedCount ?? 0,
     createdAt: overrides.createdAt ?? '2026-09-01T10:00:00.000Z',
+    hierarchyKind: overrides.hierarchyKind,
   };
 }
 
@@ -490,7 +491,20 @@ describe('resolveBatchMediaInfoPath', () => {
     expect(resolveBatchMediaInfoPath(byTmdb)).toEqual({
       kind: 'tv',
       id: '95396',
-      path: '/tv/95396',
+      path: '/tv/95396?source=tmdb',
+      source: 'tmdb',
+    });
+
+    const byInfoPathTmdb = makeBatch({
+      batchId: 'media:tv-info:294484',
+      hierarchyKind: 'series',
+      downloads: [makeTask({ id: 't4', info_path: '/tv/294484?source=tmdb' })],
+    });
+    expect(resolveBatchMediaInfoPath(byInfoPathTmdb)).toEqual({
+      kind: 'tv',
+      id: '294484',
+      path: '/tv/294484?source=tmdb',
+      source: 'tmdb',
     });
   });
 

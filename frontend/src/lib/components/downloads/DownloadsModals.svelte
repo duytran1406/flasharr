@@ -16,20 +16,27 @@
     Info,
     Layers,
     Link,
+    Network,
     Pause,
     Play,
+    Radio,
     RefreshCw,
     Route,
+    Scale,
     Shapes,
+    ShieldCheck,
+    Square,
     Timer,
     X,
   } from 'lucide-svelte';
   import {
+    downloadStore,
     formatBytes,
     formatSpeed,
     formatETA,
     type DownloadTask,
   } from '$lib/stores/downloads.svelte';
+  import type { TorrentInspectDto } from '$lib/api/generated/TorrentInspectDto';
   import { toasts } from '$lib/stores/toasts';
   import { copyToClipboard } from '$lib/utils/clipboard';
   import {
@@ -63,6 +70,8 @@
     onCopySafeSource: (task: DownloadTask) => void;
     onOpenInfo?: (task: DownloadTask) => void;
     onOpenBatchInfo?: (group: BatchGroup) => void;
+    onEvaluateTask?: (task: DownloadTask) => void;
+    readOnly?: boolean;
   }
 
   let {
@@ -80,7 +89,72 @@
     onCopySafeSource,
     onOpenInfo,
     onOpenBatchInfo,
+    onEvaluateTask,
+    readOnly = false,
   }: Props = $props();
+
+  let torrentInfo = $state<TorrentInspectDto | null>(null);
+  let torrentLoading = $state(false);
+  let torrentError = $state<string | null>(null);
+  let torrentActionBusy = $state<string | null>(null);
+  let lastInspectedTaskId = $state<string | null>(null);
+
+  async function loadTorrentInfo(taskId: string) {
+    torrentLoading = true;
+    torrentError = null;
+    try {
+      const info = await downloadStore.inspectTorrent(taskId);
+      if (detailsTask?.id === taskId) {
+        torrentInfo = info;
+      }
+    } catch (err) {
+      if (detailsTask?.id === taskId) {
+        torrentError = err instanceof Error ? err.message : 'Unable to load torrent details';
+      }
+    } finally {
+      if (detailsTask?.id === taskId) {
+        torrentLoading = false;
+      }
+    }
+  }
+
+  $effect(() => {
+    const task = detailsTask;
+    const isNativeBt = Boolean(task && isTorrentTask(task) && !isDebridTask(task));
+    if (!task || !isNativeBt) {
+      torrentInfo = null;
+      torrentError = null;
+      torrentLoading = false;
+      lastInspectedTaskId = null;
+      return;
+    }
+    if (lastInspectedTaskId === task.id) return;
+    lastInspectedTaskId = task.id;
+    torrentInfo = null;
+    void loadTorrentInfo(task.id);
+  });
+
+  async function runTorrentAction(
+    action: 'reannounce' | 'recheck' | 'stop-seeding',
+    taskId: string,
+  ) {
+    torrentActionBusy = action;
+    try {
+      if (action === 'reannounce') {
+        const res = await downloadStore.reannounceTorrent(taskId);
+        if (res.data?.torrent) torrentInfo = res.data.torrent;
+        else void loadTorrentInfo(taskId);
+      } else if (action === 'recheck') {
+        await downloadStore.recheckTorrent(taskId);
+        void loadTorrentInfo(taskId);
+      } else {
+        await downloadStore.stopSeedingTorrent(taskId);
+        void loadTorrentInfo(taskId);
+      }
+    } finally {
+      torrentActionBusy = null;
+    }
+  }
 
   function formatCompactCrumb(task: DownloadTask): string | null {
     const tv = parseTvFromName(task.filename);
@@ -149,7 +223,9 @@
   onConfirm={onConfirmDelete}
   title="Delete Download"
   description={deleteConfirmTask
-    ? `Delete "${deleteConfirmTask.filename}"? The downloaded file will also be permanently deleted from disk. This action cannot be undone.`
+    ? deleteConfirmTask.state === 'COMPLETED' && deleteConfirmTask.destination
+      ? `Remove "${deleteConfirmTask.filename}" from Downloads and delete any remaining temporary files in download storage? The imported file in your Library will be kept.`
+      : `Delete "${deleteConfirmTask.filename}"? Downloaded files in download storage will be permanently deleted from disk. This action cannot be undone.`
     : 'This action cannot be undone.'}
   tone="danger"
   confirmLabel="Delete Permanently"
@@ -393,7 +469,157 @@
         </section>
       </div>
 
-      <!-- Zone 3: Conditional Alerts -->
+      <!-- Zone 3: BitTorrent Swarm Inspector (native BitTorrent only) -->
+      {#if torrent && !debrid}
+        <section class="dm-zone dm-bt-zone" aria-label="BitTorrent swarm">
+          <div class="dm-bt-head">
+            <span class="dm-bt-title">
+              <Network size={14} aria-hidden="true" />
+              BitTorrent Swarm
+              {#if torrentInfo?.is_private}
+                <span class="dm-bt-tag dm-bt-tag--warn">Private</span>
+              {/if}
+              {#if torrentInfo?.seeding}
+                <span class="dm-bt-tag dm-bt-tag--ok">Seeding</span>
+              {/if}
+            </span>
+            <div class="dm-bt-actions">
+              <button
+                type="button"
+                class="dm-bt-btn"
+                disabled={torrentLoading || torrentActionBusy !== null}
+                onclick={() => void loadTorrentInfo(detailsTask.id)}
+              >
+                <RefreshCw size={12} aria-hidden="true" />
+                Refresh
+              </button>
+              {#if !readOnly && (detailsTask.state === 'DOWNLOADING' || detailsTask.state === 'STARTING' || torrentInfo?.seeding)}
+                <button
+                  type="button"
+                  class="dm-bt-btn dm-bt-btn--primary"
+                  disabled={torrentActionBusy !== null}
+                  onclick={() => void runTorrentAction('reannounce', detailsTask.id)}
+                >
+                  <Radio size={12} aria-hidden="true" />
+                  {torrentActionBusy === 'reannounce' ? 'Announcing…' : 'Re-announce'}
+                </button>
+              {/if}
+              {#if !readOnly && (detailsTask.state === 'DOWNLOADING' || detailsTask.state === 'STARTING' || detailsTask.state === 'PAUSED' || detailsTask.state === 'QUEUED')}
+                <button
+                  type="button"
+                  class="dm-bt-btn"
+                  disabled={torrentActionBusy !== null}
+                  onclick={() => void runTorrentAction('recheck', detailsTask.id)}
+                >
+                  <ShieldCheck size={12} aria-hidden="true" />
+                  {torrentActionBusy === 'recheck' ? 'Rechecking…' : 'Recheck'}
+                </button>
+              {/if}
+              {#if !readOnly && torrentInfo?.seeding}
+                <button
+                  type="button"
+                  class="dm-bt-btn dm-bt-btn--danger"
+                  disabled={torrentActionBusy !== null}
+                  onclick={() => void runTorrentAction('stop-seeding', detailsTask.id)}
+                >
+                  <Square size={12} aria-hidden="true" />
+                  Stop Seeding
+                </button>
+              {/if}
+            </div>
+          </div>
+
+          {#if torrentLoading && !torrentInfo}
+            <p class="dm-bt-note">Loading swarm status…</p>
+          {:else if torrentError}
+            <p class="dm-bt-note dm-bt-note--err">{torrentError}</p>
+          {:else if torrentInfo}
+            <div class="dm-bt-stats mono">
+              <div class="dm-bt-stat">
+                <span class="dm-bt-lbl">Peers</span>
+                <span>{torrentInfo.peers_live} live · {torrentInfo.peers_seeders} seed · {torrentInfo.peers_seen} seen</span>
+              </div>
+              <div class="dm-bt-stat">
+                <span class="dm-bt-lbl">Listen Port</span>
+                <span>{torrentInfo.listen_port ? `:${torrentInfo.listen_port} (TCP)` : '—'}</span>
+              </div>
+              <div class="dm-bt-stat">
+                <span class="dm-bt-lbl">Pieces</span>
+                <span>
+                  {torrentInfo.downloaded_pieces}/{torrentInfo.total_pieces}
+                  {#if torrentInfo.piece_length > 0}
+                    ({formatBytes(torrentInfo.piece_length)})
+                  {/if}
+                </span>
+              </div>
+              <div class="dm-bt-stat">
+                <span class="dm-bt-lbl">Uploaded</span>
+                <span>
+                  {formatBytes(torrentInfo.uploaded_bytes)} · {torrentInfo.ratio.toFixed(2)}x · {formatSpeed(torrentInfo.upload_speed_bps)}
+                </span>
+              </div>
+            </div>
+
+            {#if torrentInfo.trackers.length > 0}
+              <div class="dm-bt-trackers mono">
+                <span class="dm-bt-lbl">Trackers</span>
+                <div class="dm-bt-tracker-list">
+                  {#each torrentInfo.trackers as tr (tr)}
+                    <span class="dm-bt-tracker" title={tr}>{tr}</span>
+                  {/each}
+                </div>
+              </div>
+            {/if}
+
+            {#if torrentInfo.peers.length > 0}
+              <div class="dm-bt-peers-wrap">
+                <table class="dm-bt-peers mono">
+                  <thead>
+                    <tr>
+                      <th>Peer</th>
+                      <th>Dir</th>
+                      <th>Client</th>
+                      <th>Proto</th>
+                      <th>Down</th>
+                      <th>Up</th>
+                      <th>Err</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {#each torrentInfo.peers as peer (peer.addr)}
+                      <tr>
+                        <td title={peer.addr}>{peer.addr}</td>
+                        <td>
+                          <span class="dm-bt-dir" class:dm-bt-dir--in={peer.incoming}>
+                            {peer.incoming ? 'IN' : 'OUT'}
+                          </span>
+                        </td>
+                        <td class="dm-bt-client" title={peer.client_name ?? 'Unknown'}>
+                          {peer.client_name ?? '—'}
+                        </td>
+                        <td>{(peer.conn_kind ?? 'tcp').toUpperCase()}</td>
+                        <td>{formatBytes(peer.fetched_bytes)}</td>
+                        <td>{formatBytes(peer.uploaded_bytes)}</td>
+                        <td>{peer.errors}</td>
+                      </tr>
+                    {/each}
+                  </tbody>
+                </table>
+              </div>
+            {:else}
+              <p class="dm-bt-note">
+                {torrentInfo.state === 'initializing'
+                  ? 'Hash checking files before connecting to peers.'
+                  : torrentInfo.state === 'inactive'
+                    ? 'Torrent is not loaded in the live engine session.'
+                    : 'No connected peers yet. Try Re-announce to refresh tracker peers.'}
+              </p>
+            {/if}
+          {/if}
+        </section>
+      {/if}
+
+      <!-- Zone 4: Conditional Alerts -->
       {#if detailsTask.fallback_reason}
         <div class="dm-alert dm-alert--warn" title={detailsTask.fallback_reason}>
           <Info size={14} aria-hidden="true" />
@@ -405,6 +631,19 @@
         <div class="dm-alert dm-alert--danger" title={detailsTask.error_message}>
           <CircleAlert size={14} aria-hidden="true" />
           <span class="dm-alert-text">{detailsTask.error_message}</span>
+          {#if detailsTask.needs_evaluation && onEvaluateTask}
+            <button
+              type="button"
+              class="dm-alert-copy"
+              onclick={() => {
+                const t = detailsTask;
+                onHideTaskDetails();
+                onEvaluateTask(t);
+              }}
+            >
+              Evaluate
+            </button>
+          {/if}
           <button
             type="button"
             class="dm-alert-copy"
@@ -424,6 +663,19 @@
     {#if detailsTask}
       <div class="dm-footer">
         <div class="dm-footer-left">
+          {#if detailsTask.needs_evaluation && onEvaluateTask}
+            <Button
+              variant="primary"
+              size="sm"
+              onclick={() => {
+                const t = detailsTask;
+                onHideTaskDetails();
+                onEvaluateTask(t);
+              }}
+            >
+              <Scale size={14} aria-hidden="true" /> Evaluate
+            </Button>
+          {/if}
           {#if detailsTask.info_path && onOpenInfo}
             <Button
               variant="ghost"
@@ -1220,6 +1472,182 @@
     color: inherit;
     font: 700 0.66rem / 1.2 var(--cui-font-mono);
     cursor: pointer;
+  }
+
+  /* ── BitTorrent Swarm Inspector ── */
+  .dm-bt-zone {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .dm-bt-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .dm-bt-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font: 700 0.72rem / 1.2 var(--cui-font-mono);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--cui-primary);
+  }
+
+  .dm-bt-tag {
+    padding: 1px 6px;
+    font-size: 0.62rem;
+    border: 1px solid var(--cui-line-strong);
+    color: var(--cui-text-secondary);
+  }
+
+  .dm-bt-tag--warn {
+    border-color: var(--cui-tone-warning-border);
+    color: var(--cui-tone-warning-fg);
+  }
+
+  .dm-bt-tag--ok {
+    border-color: var(--cui-tone-success-border);
+    color: var(--cui-tone-success-fg);
+  }
+
+  .dm-bt-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .dm-bt-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 8px;
+    border: 1px solid var(--cui-line-strong);
+    background: transparent;
+    color: var(--cui-text-secondary);
+    font: 600 0.68rem / 1.2 var(--cui-font-mono);
+    cursor: pointer;
+  }
+
+  .dm-bt-btn:hover:not(:disabled) {
+    border-color: var(--cui-primary);
+    color: var(--cui-text-primary);
+  }
+
+  .dm-bt-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .dm-bt-btn--primary {
+    border-color: color-mix(in srgb, var(--cui-primary) 55%, var(--cui-line));
+    color: var(--cui-primary);
+  }
+
+  .dm-bt-btn--danger {
+    border-color: var(--cui-tone-danger-border);
+    color: var(--cui-tone-danger-fg);
+  }
+
+  .dm-bt-stats {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 12px;
+    font-size: 0.72rem;
+    color: var(--cui-text-primary);
+  }
+
+  .dm-bt-stat {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .dm-bt-lbl {
+    font-size: 0.62rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--cui-text-muted);
+  }
+
+  .dm-bt-trackers {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .dm-bt-tracker-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+
+  .dm-bt-tracker {
+    font-size: 0.68rem;
+    color: var(--cui-text-secondary);
+    overflow-wrap: anywhere;
+  }
+
+  .dm-bt-peers-wrap {
+    max-height: 180px;
+    overflow: auto;
+    border-top: 1px solid var(--cui-line);
+    padding-top: 6px;
+  }
+
+  .dm-bt-peers {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.68rem;
+  }
+
+  .dm-bt-peers th,
+  .dm-bt-peers td {
+    padding: 4px 6px;
+    text-align: left;
+    border-bottom: 1px solid color-mix(in srgb, var(--cui-line) 65%, transparent);
+    white-space: nowrap;
+  }
+
+  .dm-bt-peers th {
+    font-size: 0.62rem;
+    text-transform: uppercase;
+    color: var(--cui-text-muted);
+  }
+
+  .dm-bt-client {
+    max-width: 140px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .dm-bt-dir {
+    padding: 1px 5px;
+    font-size: 0.6rem;
+    border: 1px solid var(--cui-line-strong);
+    color: var(--cui-text-muted);
+  }
+
+  .dm-bt-dir--in {
+    border-color: color-mix(in srgb, var(--cui-primary) 65%, transparent);
+    color: var(--cui-primary);
+  }
+
+  .dm-bt-note {
+    margin: 0;
+    font-size: 0.72rem;
+    color: var(--cui-text-muted);
+  }
+
+  .dm-bt-note--err {
+    color: var(--cui-tone-danger-fg);
   }
 
   /* ── Footer ── */

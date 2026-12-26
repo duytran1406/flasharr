@@ -59,7 +59,7 @@ impl Supervisor {
             .await?;
         self.cancel_timer(id);
         self.fire_import_hook(id);
-        self.remove_job(&before, true).await;
+        self.remove_all_jobs(&before, true).await;
         self.release_remote(&before).await;
         Ok(after)
     }
@@ -167,6 +167,108 @@ impl Supervisor {
         Ok(after)
     }
 
+    /// Persists user conflict decisions (`overwrite` or `skip`) and resumes
+    /// placement without re-downloading the files.
+    pub async fn resolve_conflicts(
+        &self,
+        id: &AcquisitionId,
+        decisions: std::collections::BTreeMap<String, crate::domain::plan::ConflictResolution>,
+    ) -> Result<Acquisition, CoreError> {
+        if decisions.is_empty() {
+            return Err(CoreError::invalid(
+                "Provide at least one conflict resolution decision.",
+            ));
+        }
+        for name in decisions.keys() {
+            if name.is_empty() || name.len() > 4096 || name.contains('\0') {
+                return Err(CoreError::invalid("Invalid acquisition file name."));
+            }
+        }
+        let current = self.load(id).await?;
+        let has_failed_tracked = current.files.iter().any(|f| {
+            f.tracking
+                .as_ref()
+                .is_some_and(|t| t.selected && t.ready && t.state == crate::domain::acquisition::AcquisitionFileState::Failed)
+        });
+        if current.state == AcquisitionState::Failed && current.plan.download_done() {
+            let decisions_clone = decisions.clone();
+            let (_, after) = self
+                .change(id, "resolved", AcquisitionEvent::RetryPlacement, |a| {
+                    for (name, resolution) in &decisions_clone {
+                        a.plan
+                            .post_mut()
+                            .conflict_resolutions
+                            .insert(name.clone(), *resolution);
+                    }
+                    for file in &mut a.files {
+                        if let Some(tracking) = file.tracking.as_mut() {
+                            if tracking.state
+                                == crate::domain::acquisition::AcquisitionFileState::Failed
+                                && decisions_clone.contains_key(&file.name)
+                            {
+                                tracking.state =
+                                    crate::domain::acquisition::AcquisitionFileState::Downloaded;
+                                tracking.error = None;
+                                tracking.ticket = None;
+                                tracking.import_started_at = None;
+                            }
+                        }
+                    }
+                    a.plan.post_mut().placement = StepStatus::Pending;
+                    a.error = None;
+                })
+                .await?;
+            self.wake(id);
+            return Ok(after);
+        }
+        if matches!(
+            current.state,
+            AcquisitionState::Downloading | AcquisitionState::Placing
+        ) && has_failed_tracked
+        {
+            let lock = self.file_lock(id);
+            let _guard = lock.lock().await;
+            let latest = self.load(id).await?;
+            let applied = self
+                .save_same_state(&latest, |a| {
+                    for (name, resolution) in &decisions {
+                        a.plan
+                            .post_mut()
+                            .conflict_resolutions
+                            .insert(name.clone(), *resolution);
+                    }
+                    for file in &mut a.files {
+                        if let Some(tracking) = file.tracking.as_mut() {
+                            if tracking.state
+                                == crate::domain::acquisition::AcquisitionFileState::Failed
+                                && decisions.contains_key(&file.name)
+                            {
+                                tracking.state =
+                                    crate::domain::acquisition::AcquisitionFileState::Downloaded;
+                                tracking.error = None;
+                                tracking.ticket = None;
+                                tracking.import_started_at = None;
+                            }
+                        }
+                    }
+                    a.error = None;
+                })
+                .await?;
+            return match applied {
+                Applied::Saved(after) => {
+                    self.wake(id);
+                    Ok(*after)
+                }
+                Applied::Lost { .. } => Err(CoreError::transient(
+                    "This download keeps changing. Try again in a moment.",
+                )),
+            };
+        }
+        Err(CoreError::invalid(
+            "Only a download waiting on a file conflict can resolve conflicts.",
+        ))
+    }
+
     /// Removes a download from the list. One that is still running is stopped
     /// first: the client ends the transfer before anything is deleted
     /// (bug B-ACQ-17). A completed download's files are left alone.
@@ -209,7 +311,9 @@ impl Supervisor {
             ));
         }
         if to_clean.state != AcquisitionState::Completed {
-            self.remove_job(&to_clean, true).await;
+            self.remove_all_jobs(&to_clean, true).await;
+        } else if !self.placement.has_symlink_dependency(&to_clean).await {
+            self.remove_engine_staging(&to_clean).await;
         }
         self.release_remote(&to_clean).await;
         self.repo.delete(id).await?;

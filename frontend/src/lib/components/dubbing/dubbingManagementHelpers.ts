@@ -19,30 +19,51 @@ import type {
 } from '$lib/api/dubbing';
 import type { DubbingLiveEvent, DubbingQueueFilter } from '$lib/stores/dubbing.svelte';
 
-export type JobStatusGroup = 'active' | 'awaiting' | 'done' | 'stopped';
+export type JobStatusGroup = 'active' | 'waiting' | 'paused_action' | 'completed' | 'failed';
 
-export const ACTIVE_STATUSES = new Set([
-  'queued',
+export const RUNNING_STATUSES = new Set([
   'probing',
   'preparing',
   'demucs',
   'transcribing',
   'diarizing',
   'translating',
-  'approved',
   'synthesizing',
   'qc_retake',
   'mixing',
   'qc',
   'publishing',
   'running',
-  'needs_gpu',
 ]);
+
+export const WAITING_STATUSES = new Set([
+  'queued',
+  'approved',
+  'queued_gpu',
+  'queued_cpu_dsp',
+  'queued_llm',
+  'queued_tts',
+  'queued_mix',
+  'queued_publish',
+]);
+
+export const ACTIVE_STATUSES = RUNNING_STATUSES;
 
 export const AWAITING_STATUSES = new Set([
   'awaiting_approval',
   'needs_media_recheck',
   'needs_auto_recheck',
+  'needs_gpu',
+  'needs_tts_reconciliation',
+  'needs_publish_recheck',
+]);
+
+export const PAUSED_ACTION_STATUSES = new Set([
+  'held',
+  'awaiting_approval',
+  'needs_media_recheck',
+  'needs_auto_recheck',
+  'needs_gpu',
   'needs_tts_reconciliation',
   'needs_publish_recheck',
 ]);
@@ -51,12 +72,36 @@ export const DONE_STATUSES = new Set(['completed', 'published', 'partial']);
 
 export const STOPPED_STATUSES = new Set(['failed', 'cancelled', 'skipped']);
 
-export const INDETERMINATE_STATUSES = new Set(['queued', 'probing', 'preparing']);
+export const INDETERMINATE_STATUSES = new Set([
+  'queued',
+  'probing',
+  'preparing',
+  'queued_gpu',
+  'queued_cpu_dsp',
+  'queued_llm',
+  'queued_tts',
+  'queued_mix',
+  'queued_publish',
+]);
 
-export const DELETABLE_ACTIVE_STATUSES = new Set(['queued', 'approved']);
+export const DELETABLE_ACTIVE_STATUSES = new Set([
+  'queued',
+  'approved',
+  'queued_gpu',
+  'queued_cpu_dsp',
+  'queued_llm',
+  'queued_tts',
+  'queued_mix',
+  'queued_publish',
+  'held',
+]);
 
 export function normalizeStatus(status: unknown): string {
   return typeof status === 'string' ? status.trim().toLowerCase() : '';
+}
+
+export function isPausedStatus(status: unknown): boolean {
+  return normalizeStatus(status) === 'held';
 }
 
 export function jobIdOf(job: DubbingJobRecord): string {
@@ -73,9 +118,10 @@ export function batchIdOf(batch: DubbingBatchRecord): string {
 
 export function classifyJobStatusGroup(status: unknown): JobStatusGroup {
   const s = normalizeStatus(status);
-  if (AWAITING_STATUSES.has(s)) return 'awaiting';
-  if (DONE_STATUSES.has(s)) return 'done';
-  if (STOPPED_STATUSES.has(s)) return 'stopped';
+  if (PAUSED_ACTION_STATUSES.has(s)) return 'paused_action';
+  if (WAITING_STATUSES.has(s)) return 'waiting';
+  if (DONE_STATUSES.has(s)) return 'completed';
+  if (STOPPED_STATUSES.has(s)) return 'failed';
   return 'active';
 }
 
@@ -84,6 +130,8 @@ export function isIndeterminateJobStatus(status: unknown): boolean {
 }
 
 export interface JobActionFlags {
+  canPause: boolean;
+  canResume: boolean;
   canApprove: boolean;
   canReviewCues: boolean;
   hasReviewExceptions: boolean;
@@ -106,6 +154,7 @@ export function getJobActionFlags(job: {
 }): JobActionFlags {
   const s = normalizeStatus(job.status);
   const group = classifyJobStatusGroup(s);
+  const isHeld = s === 'held';
   const err = typeof job.error === 'string' ? job.error : '';
   const needsAsr =
     s === 'needs_media_recheck' || (s === 'failed' && /enable_asr|no text subtitles/i.test(err));
@@ -125,21 +174,23 @@ export function getJobActionFlags(job: {
   const isNeedsGpu = s === 'needs_gpu';
 
   return {
+    canPause: group === 'active' || group === 'waiting',
+    canResume: isHeld,
     canApprove: s === 'awaiting_approval' || s === 'needs_auto_recheck',
-    canReviewCues: group === 'awaiting' || group === 'done',
+    canReviewCues: !isHeld && (group === 'paused_action' || group === 'completed'),
     hasReviewExceptions: reviewCount > 0,
     reviewExceptionCount: reviewCount,
-    canCancel: group === 'active' || group === 'awaiting',
-    canRetry: group === 'stopped' || isMediaRecheck || isPublishRecheck || isNeedsGpu,
-    canRetryAsr: group === 'stopped' || isMediaRecheck,
+    canCancel: group === 'active' || group === 'waiting' || group === 'paused_action',
+    canRetry: group === 'failed' || isMediaRecheck || isPublishRecheck || isNeedsGpu,
+    canRetryAsr: group === 'failed' || isMediaRecheck,
     canRetryMediaAsr: isMediaRecheck,
     canReconcileTts: isTtsReconcile,
     canRetryPublish: isPublishRecheck,
     highlightRetryAsr: needsAsr,
     canDelete:
-      group === 'awaiting' ||
-      group === 'done' ||
-      group === 'stopped' ||
+      group === 'paused_action' ||
+      group === 'completed' ||
+      group === 'failed' ||
       DELETABLE_ACTIVE_STATUSES.has(s),
   };
 }
@@ -149,8 +200,9 @@ export function statusBadgeTone(status: unknown): BadgeTone {
   if (DONE_STATUSES.has(s)) return 'success';
   if (s === 'failed') return 'danger';
   if (s === 'cancelled' || s === 'skipped') return 'neutral';
+  if (s === 'held') return 'warning';
   if (AWAITING_STATUSES.has(s)) return 'warning';
-  if (INDETERMINATE_STATUSES.has(s) || s === 'needs_gpu') return 'info';
+  if (WAITING_STATUSES.has(s) || INDETERMINATE_STATUSES.has(s)) return 'info';
   return dubbingStatusBadge(s).tone;
 }
 
@@ -159,6 +211,13 @@ export function formatStageLabel(status: unknown): string {
   if (!s) return 'Unknown';
   const labels: Record<string, string> = {
     queued: 'Queued',
+    queued_gpu: 'Wait GPU',
+    queued_cpu_dsp: 'Wait DSP',
+    queued_llm: 'Wait LLM',
+    queued_tts: 'Wait TTS',
+    queued_mix: 'Wait Mix',
+    queued_publish: 'Wait Publish',
+    held: 'Paused',
     probing: 'Probing',
     preparing: 'Preparing',
     demucs: 'Demucs',
@@ -187,6 +246,161 @@ export function formatStageLabel(status: unknown): string {
   return labels[s] ?? s.replace(/_/g, ' ');
 }
 
+export interface PoolBadgeInfo {
+  label: string;
+  pool: string;
+  waiting: boolean;
+  tone: BadgeTone;
+}
+
+export function resolvePoolBadge(status: unknown): PoolBadgeInfo | null {
+  const s = normalizeStatus(status);
+  switch (s) {
+    case 'probing':
+    case 'preparing':
+      return { label: 'PROBE_NFS', pool: 'probe_nfs', waiting: false, tone: 'info' };
+    case 'demucs':
+      return { label: 'GPU_VRAM', pool: 'gpu_vram', waiting: false, tone: 'primary' };
+    case 'queued_gpu':
+    case 'needs_gpu':
+      return { label: 'Wait·GPU_VRAM', pool: 'gpu_vram', waiting: true, tone: 'info' };
+    case 'transcribing':
+    case 'diarizing':
+      return { label: 'CPU_DSP', pool: 'cpu_dsp', waiting: false, tone: 'primary' };
+    case 'queued_cpu_dsp':
+      return { label: 'Wait·CPU_DSP', pool: 'cpu_dsp', waiting: true, tone: 'info' };
+    case 'translating':
+      return { label: 'LLM_NET', pool: 'llm_net', waiting: false, tone: 'primary' };
+    case 'queued_llm':
+      return { label: 'Wait·LLM_NET', pool: 'llm_net', waiting: true, tone: 'info' };
+    case 'synthesizing':
+    case 'qc_retake':
+      return { label: 'TTS_SYNTH', pool: 'tts_synth', waiting: false, tone: 'primary' };
+    case 'queued_tts':
+      return { label: 'Wait·TTS_SYNTH', pool: 'tts_synth', waiting: true, tone: 'info' };
+    case 'mixing':
+    case 'qc':
+      return { label: 'CPU_DSP·2u', pool: 'cpu_dsp', waiting: false, tone: 'primary' };
+    case 'queued_mix':
+      return { label: 'Wait·CPU_DSP·2u', pool: 'cpu_dsp', waiting: true, tone: 'info' };
+    case 'publishing':
+      return { label: 'PUBLISH_IO', pool: 'publish_io', waiting: false, tone: 'primary' };
+    case 'queued_publish':
+      return { label: 'Wait·PUBLISH_IO', pool: 'publish_io', waiting: true, tone: 'info' };
+    case 'held':
+      return { label: 'PAUSED', pool: 'held', waiting: true, tone: 'warning' };
+    default:
+      return null;
+  }
+}
+
+export type PhaseChunkState = 'done' | 'active' | 'waiting' | 'paused' | 'error' | 'pending';
+
+export interface PhaseChunkView {
+  code: string;
+  label: string;
+  pool: string;
+  state: PhaseChunkState;
+}
+
+const PHASE_CHUNK_DEFS: ReadonlyArray<{ code: string; label: string; pool: string }> = [
+  { code: 'P0', label: 'Probe', pool: 'probe_nfs' },
+  { code: 'G1', label: 'GPU', pool: 'gpu_vram' },
+  { code: 'C1', label: 'DSP', pool: 'cpu_dsp' },
+  { code: 'L1', label: 'LLM', pool: 'llm_net' },
+  { code: 'T1', label: 'TTS', pool: 'tts_synth' },
+  { code: 'M1', label: 'Mix', pool: 'cpu_dsp' },
+  { code: 'P2', label: 'Pub', pool: 'publish_io' },
+];
+
+const STATUS_TO_CHUNK_INDEX: Readonly<Record<string, number>> = {
+  queued: 0,
+  probing: 0,
+  preparing: 0,
+  queued_gpu: 1,
+  demucs: 1,
+  needs_gpu: 1,
+  queued_cpu_dsp: 2,
+  transcribing: 2,
+  diarizing: 2,
+  needs_media_recheck: 2,
+  queued_llm: 3,
+  translating: 3,
+  awaiting_approval: 3,
+  needs_auto_recheck: 3,
+  approved: 4,
+  queued_tts: 4,
+  synthesizing: 4,
+  qc_retake: 4,
+  needs_tts_reconciliation: 4,
+  queued_mix: 5,
+  mixing: 5,
+  qc: 5,
+  queued_publish: 6,
+  publishing: 6,
+  needs_publish_recheck: 6,
+  completed: 7,
+  published: 7,
+  partial: 7,
+};
+
+export function buildPhaseChunks(job: {
+  status?: string | null;
+  failed_at_step?: string | null;
+  checkpoints?: string[] | null;
+  stage?: string | null;
+  phase?: string | null;
+}): PhaseChunkView[] {
+  const s = normalizeStatus(job.status);
+  const failedAt = normalizeStatus(job.failed_at_step);
+  const isDone = DONE_STATUSES.has(s);
+  const isError = s === 'failed' || s === 'cancelled' || s === 'skipped';
+  const isPaused = s === 'held';
+  const isWaiting = WAITING_STATUSES.has(s) || AWAITING_STATUSES.has(s);
+  const checkpointSet = new Set(parseCheckpoints(job.checkpoints));
+
+  let activeIdx = 0;
+  if (isDone) {
+    activeIdx = PHASE_CHUNK_DEFS.length;
+  } else if (s in STATUS_TO_CHUNK_INDEX) {
+    activeIdx = STATUS_TO_CHUNK_INDEX[s];
+  } else if (failedAt && failedAt in STATUS_TO_CHUNK_INDEX) {
+    activeIdx = STATUS_TO_CHUNK_INDEX[failedAt];
+  } else {
+    const hint = normalizeStatus(job.stage ?? job.phase);
+    if (hint && hint in STATUS_TO_CHUNK_INDEX) {
+      activeIdx = STATUS_TO_CHUNK_INDEX[hint];
+    } else if (checkpointSet.has('mixed_audio')) {
+      activeIdx = 6;
+    } else if (checkpointSet.has('tts_partial')) {
+      activeIdx = 4;
+    } else if (checkpointSet.has('translate')) {
+      activeIdx = 4;
+    } else if (checkpointSet.has('diarize')) {
+      activeIdx = 3;
+    } else if (checkpointSet.has('asr')) {
+      activeIdx = 2;
+    } else if (checkpointSet.has('stems')) {
+      activeIdx = 2;
+    }
+  }
+
+  return PHASE_CHUNK_DEFS.map((def, idx) => {
+    let state: PhaseChunkState;
+    if (isDone || idx < activeIdx) {
+      state = 'done';
+    } else if (idx === activeIdx) {
+      if (isError) state = 'error';
+      else if (isPaused) state = 'paused';
+      else if (isWaiting) state = 'waiting';
+      else state = 'active';
+    } else {
+      state = 'pending';
+    }
+    return { ...def, state };
+  });
+}
+
 export interface PipelineStepView {
   id: string;
   label: string;
@@ -201,22 +415,29 @@ export const STEP_INDEX: Readonly<Record<string, number>> = {
   queued: 0,
   probing: 0,
   preparing: 0,
+  queued_gpu: 1,
   demucs: 1,
+  queued_cpu_dsp: 2,
   transcribing: 2,
   needs_media_recheck: 2,
   diarizing: 3,
+  queued_llm: 4,
   translating: 4,
   awaiting_approval: 5,
   needs_auto_recheck: 5,
   approved: 5,
+  queued_tts: 6,
   synthesizing: 6,
   qc_retake: 6,
   needs_tts_reconciliation: 6,
   needs_gpu: 6,
+  queued_mix: 7,
   mixing: 7,
   qc: 7,
+  queued_publish: 7,
   publishing: 7,
   needs_publish_recheck: 7,
+  held: 0,
   completed: 8,
   published: 8,
   partial: 8,
@@ -416,7 +637,11 @@ export function buildPipelineSteps(
   const isDone = DONE_STATUSES.has(s);
   const isError = s === 'failed' || s === 'cancelled' || s === 'skipped';
   const isWaiting =
-    s === 'awaiting_approval' || s === 'needs_auto_recheck' || RECOVERY_GATE_STATUSES.has(s);
+    s === 'awaiting_approval' ||
+    s === 'needs_auto_recheck' ||
+    s === 'held' ||
+    WAITING_STATUSES.has(s) ||
+    RECOVERY_GATE_STATUSES.has(s);
   const canRecover = isError || RECOVERY_GATE_STATUSES.has(s);
 
   const currentIdx = resolvePipelineStepIndex(job);
@@ -509,7 +734,11 @@ export function buildMacroStageProgress(
     progressFraction: Math.max(0, Math.min(1, resolvedPct / 100)),
     progressPct: resolvedPct,
     isDone,
-    isMoving: !isDone && !isStopped && !AWAITING_STATUSES.has(s) && s !== 'needs_gpu',
+    isMoving:
+      !isDone &&
+      !isStopped &&
+      !PAUSED_ACTION_STATUSES.has(s) &&
+      !WAITING_STATUSES.has(s),
     failedStepLabel,
   };
 }
@@ -701,14 +930,19 @@ export type DubbingQueueRow =
       aggregateProgress: number | null;
       indeterminate: boolean;
       totalCredits: number;
+      createdAt: string | null;
       updatedAt: string | null;
       doneCount: number;
       activeCount: number;
+      waitingCount: number;
+      pausedCount: number;
       awaitingCount: number;
       failedCount: number;
       cancelledCount: number;
       approvableCount: number;
       canApproveBatch: boolean;
+      canPauseBatch: boolean;
+      canResumeBatch: boolean;
       canCancel: boolean;
       canDelete: boolean;
     };
@@ -716,9 +950,10 @@ export type DubbingQueueRow =
 export interface DubbingQueueCounts {
   all: number;
   active: number;
-  awaiting: number;
-  done: number;
-  stopped: number;
+  waiting: number;
+  paused_action: number;
+  completed: number;
+  failed: number;
 }
 
 function normalizeProgress(value: unknown): number | null {
@@ -901,14 +1136,50 @@ function matchesSearch(batch: DubbingBatchRecord, job: NormalizedQueueJob, needl
   return hay.includes(needle);
 }
 
+const NATURAL_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
+function extractSeasonEpisode(job: NormalizedQueueJob): { season: number | null; episode: number | null } {
+  const sRaw = asNum(job.raw.season_number);
+  const eRaw = asNum(job.raw.episode_number);
+  if (sRaw != null && eRaw != null) {
+    return { season: sRaw, episode: eRaw };
+  }
+  const hay = `${job.label} ${job.sourcePath}`;
+  const m = hay.match(/\bS(\d{1,3})\s*E(\d{1,4})\b/i);
+  if (m) {
+    return {
+      season: sRaw ?? Number.parseInt(m[1], 10),
+      episode: eRaw ?? Number.parseInt(m[2], 10),
+    };
+  }
+  return { season: sRaw, episode: eRaw };
+}
+
+export function compareJobsNaturalEpisode(a: NormalizedQueueJob, b: NormalizedQueueJob): number {
+  const ea = extractSeasonEpisode(a);
+  const eb = extractSeasonEpisode(b);
+  if (ea.season != null && eb.season != null && ea.season !== eb.season) {
+    return ea.season - eb.season;
+  }
+  if (ea.episode != null && eb.episode != null && ea.episode !== eb.episode) {
+    return ea.episode - eb.episode;
+  }
+  const labelCmp = NATURAL_COLLATOR.compare(a.label, b.label);
+  if (labelCmp !== 0) return labelCmp;
+  return NATURAL_COLLATOR.compare(a.sourcePath, b.sourcePath);
+}
+
 function aggregateBatchStatus(jobs: NormalizedQueueJob[], fallback: unknown): string {
   if (jobs.length === 0) return normalizeStatus(fallback || 'queued');
+  const active = jobs.find((j) => j.statusGroup === 'active');
+  if (active) return active.status;
   if (jobs.some((j) => j.status === 'awaiting_approval')) return 'awaiting_approval';
-  if (jobs.some((j) => j.statusGroup === 'awaiting')) return jobs.find((j) => j.statusGroup === 'awaiting')!.status;
-  if (jobs.some((j) => j.statusGroup === 'active')) {
-    return jobs.find((j) => j.statusGroup === 'active')!.status;
-  }
-  if (jobs.every((j) => j.statusGroup === 'done')) return 'completed';
+  const action = jobs.find((j) => AWAITING_STATUSES.has(j.status));
+  if (action) return action.status;
+  const waiting = jobs.find((j) => j.statusGroup === 'waiting');
+  if (waiting) return waiting.status;
+  if (jobs.some((j) => j.status === 'held')) return 'held';
+  if (jobs.every((j) => j.statusGroup === 'completed')) return 'completed';
   if (jobs.some((j) => j.status === 'failed')) return 'failed';
   if (jobs.every((j) => j.status === 'cancelled')) return 'cancelled';
   return normalizeStatus(fallback || jobs[0].status);
@@ -998,33 +1269,60 @@ export interface DubbingSourceCounts {
   manual: number;
 }
 
+// Downloader-first default ordering tier:
+// 1 = Active (running in a pool)
+// 2 = Action Needed (awaiting_approval / needs_*)
+// 3 = Waiting (queued_*, approved, queued)
+// 4 = Paused (held)
+// 5 = Terminal / History (completed, published, partial, failed, cancelled, skipped) -> created_at DESC
+function downloaderTier(status: unknown): number {
+  const s = normalizeStatus(status);
+  if (RUNNING_STATUSES.has(s)) return 1;
+  if (AWAITING_STATUSES.has(s)) return 2;
+  if (WAITING_STATUSES.has(s)) return 3;
+  if (s === 'held') return 4;
+  return 5;
+}
+
 const DUBBING_STATUS_SORT_RANK: Record<string, number> = {
+  // Tier 1: Active Running
+  synthesizing: 1,
+  qc_retake: 2,
+  mixing: 3,
+  qc: 4,
+  publishing: 5,
+  translating: 6,
+  diarizing: 7,
+  transcribing: 8,
+  demucs: 9,
+  preparing: 10,
+  probing: 11,
+  running: 12,
+  // Tier 2: Action Needed
+  needs_media_recheck: 1,
+  needs_auto_recheck: 2,
+  awaiting_approval: 3,
+  needs_tts_reconciliation: 4,
+  needs_publish_recheck: 5,
+  needs_gpu: 6,
+  // Tier 3: Waiting
+  queued_publish: 1,
+  queued_mix: 2,
+  queued_tts: 3,
+  queued_llm: 4,
+  queued_cpu_dsp: 5,
+  queued_gpu: 6,
+  approved: 7,
+  queued: 8,
+  // Tier 4: Paused
+  held: 1,
+  // Tier 5: Terminal (equal rank so created_at DESC decides)
+  partial: 1,
+  completed: 1,
+  published: 1,
   failed: 1,
-  needs_media_recheck: 2,
-  needs_auto_recheck: 3,
-  awaiting_approval: 4,
-  needs_tts_reconciliation: 5,
-  needs_publish_recheck: 6,
-  needs_gpu: 7,
-  synthesizing: 8,
-  qc_retake: 9,
-  mixing: 10,
-  qc: 11,
-  publishing: 12,
-  translating: 13,
-  diarizing: 14,
-  transcribing: 15,
-  demucs: 16,
-  preparing: 17,
-  probing: 18,
-  approved: 19,
-  queued: 20,
-  running: 21,
-  partial: 22,
-  completed: 23,
-  published: 24,
-  cancelled: 25,
-  skipped: 26,
+  cancelled: 1,
+  skipped: 1,
 };
 
 export function countDubbingSources(batches: DubbingBatchRecord[]): DubbingSourceCounts {
@@ -1058,6 +1356,16 @@ function rowCredits(row: DubbingQueueRow): number {
   return row.kind === 'batch' ? row.totalCredits : (row.job.actualCredits ?? row.job.credits);
 }
 
+function rowCreatedMs(row: DubbingQueueRow): number {
+  const iso =
+    row.kind === 'batch'
+      ? (row.createdAt ?? row.updatedAt)
+      : (row.job.createdAt ?? row.job.updatedAt);
+  if (!iso) return 0;
+  const ms = Date.parse(iso);
+  return Number.isNaN(ms) ? 0 : ms;
+}
+
 function rowUpdatedMs(row: DubbingQueueRow): number {
   const iso = row.kind === 'batch' ? row.updatedAt : (row.job.updatedAt ?? row.job.createdAt);
   if (!iso) return 0;
@@ -1073,41 +1381,37 @@ export function sortDubbingQueueRows(
   const dir = sortDir === 'asc' ? 1 : -1;
   return rows.toSorted((a, b) => {
     if (sortBy === 'label') {
-      return (
-        rowLabel(a).localeCompare(rowLabel(b), undefined, { numeric: true, sensitivity: 'base' }) *
-        dir
-      );
+      return NATURAL_COLLATOR.compare(rowLabel(a), rowLabel(b)) * dir;
     }
     if (sortBy === 'status') {
+      const tierA = downloaderTier(rowStatus(a));
+      const tierB = downloaderTier(rowStatus(b));
+      if (tierA !== tierB) return (tierA - tierB) * dir;
+      if (tierA === 5) {
+        const createdDiff = rowCreatedMs(b) - rowCreatedMs(a);
+        if (createdDiff !== 0) return createdDiff * dir;
+        return (rowUpdatedMs(b) - rowUpdatedMs(a)) * dir;
+      }
       const rankA = DUBBING_STATUS_SORT_RANK[normalizeStatus(rowStatus(a))] ?? 50;
       const rankB = DUBBING_STATUS_SORT_RANK[normalizeStatus(rowStatus(b))] ?? 50;
       if (rankA !== rankB) return (rankA - rankB) * dir;
       const progDiff = rowProgress(b) - rowProgress(a);
       if (progDiff !== 0) return progDiff * dir;
-      return (rowUpdatedMs(b) - rowUpdatedMs(a)) * dir;
+      return (rowCreatedMs(b) - rowCreatedMs(a)) * dir;
     }
     if (sortBy === 'progress') {
       const diff = rowProgress(a) - rowProgress(b);
       if (diff !== 0) return diff * dir;
-      return rowLabel(a).localeCompare(rowLabel(b), undefined, {
-        numeric: true,
-        sensitivity: 'base',
-      });
+      return NATURAL_COLLATOR.compare(rowLabel(a), rowLabel(b));
     }
     if (sortBy === 'updated') {
       const diff = rowUpdatedMs(a) - rowUpdatedMs(b);
       if (diff !== 0) return diff * dir;
-      return rowLabel(a).localeCompare(rowLabel(b), undefined, {
-        numeric: true,
-        sensitivity: 'base',
-      });
+      return NATURAL_COLLATOR.compare(rowLabel(a), rowLabel(b));
     }
     const diff = rowCredits(a) - rowCredits(b);
     if (diff !== 0) return diff * dir;
-    return rowLabel(a).localeCompare(rowLabel(b), undefined, {
-      numeric: true,
-      sensitivity: 'base',
-    });
+    return NATURAL_COLLATOR.compare(rowLabel(a), rowLabel(b));
   });
 }
 
@@ -1143,12 +1447,14 @@ export interface BatchBreakdownItem {
 export function formatBatchBreakdown(
   row: Pick<
     Extract<DubbingQueueRow, { kind: 'batch' }>,
-    'doneCount' | 'activeCount' | 'awaitingCount' | 'failedCount' | 'cancelledCount'
+    'doneCount' | 'activeCount' | 'waitingCount' | 'pausedCount' | 'awaitingCount' | 'failedCount' | 'cancelledCount'
   >,
 ): BatchBreakdownItem[] {
   const items: BatchBreakdownItem[] = [];
   if (row.activeCount > 0) items.push({ label: `${row.activeCount} running`, tone: 'primary' });
-  if (row.awaitingCount > 0) items.push({ label: `${row.awaitingCount} awaiting`, tone: 'warning' });
+  if (row.awaitingCount > 0) items.push({ label: `${row.awaitingCount} action`, tone: 'warning' });
+  if (row.waitingCount > 0) items.push({ label: `${row.waitingCount} waiting`, tone: 'info' });
+  if (row.pausedCount > 0) items.push({ label: `${row.pausedCount} paused`, tone: 'warning' });
   if (row.failedCount > 0) items.push({ label: `${row.failedCount} failed`, tone: 'danger' });
   if (row.doneCount > 0) items.push({ label: `${row.doneCount} done`, tone: 'success' });
   if (row.cancelledCount > 0) items.push({ label: `${row.cancelledCount} cancelled`, tone: 'neutral' });
@@ -1179,7 +1485,14 @@ export function buildDubbingQueueRows(
   liveByJobId: Record<string, DubbingLiveEvent> = {},
   sourceFilter: DubbingSourceFilter = 'all',
 ): { rows: DubbingQueueRow[]; counts: DubbingQueueCounts } {
-  const counts: DubbingQueueCounts = { all: 0, active: 0, awaiting: 0, done: 0, stopped: 0 };
+  const counts: DubbingQueueCounts = {
+    all: 0,
+    active: 0,
+    waiting: 0,
+    paused_action: 0,
+    completed: 0,
+    failed: 0,
+  };
   const needle = search.trim().toLowerCase();
   const rows: DubbingQueueRow[] = [];
 
@@ -1212,38 +1525,45 @@ export function buildDubbingQueueRows(
       continue;
     }
 
-    const filteredJobs = normalizedJobs.filter((j) => {
-      if (sourceFilter !== 'all' && j.inputSource !== sourceFilter) return false;
-      if (filter !== 'all' && j.statusGroup !== filter) return false;
-      return matchesSearch(batch, j, needle);
-    });
+    const filteredJobs = normalizedJobs
+      .filter((j) => {
+        if (sourceFilter !== 'all' && j.inputSource !== sourceFilter) return false;
+        if (filter !== 'all' && j.statusGroup !== filter) return false;
+        return matchesSearch(batch, j, needle);
+      })
+      .toSorted(compareJobsNaturalEpisode);
     if (filteredJobs.length === 0) continue;
 
     const aggregateStatus = aggregateBatchStatus(filteredJobs, batch.status);
     const progressValues = filteredJobs.map((j) =>
-      j.progress != null ? j.progress : j.statusGroup === 'done' ? 1 : 0,
+      j.progress != null ? j.progress : j.statusGroup === 'completed' ? 1 : 0,
     );
     const aggregateProgress =
       progressValues.length > 0
         ? progressValues.reduce((sum, v) => sum + v, 0) / progressValues.length
         : null;
     const totalCredits = filteredJobs.reduce((sum, j) => sum + (j.actualCredits ?? j.credits), 0);
+    const createdAt =
+      resolveIsoString(batch.created_at) ??
+      resolveLatestTimestamp(filteredJobs.map((j) => j.createdAt));
     const updatedAt = resolveLatestTimestamp([
       ...filteredJobs.map((j) => j.updatedAt ?? j.createdAt),
       resolveIsoString(batch.updated_at),
       resolveIsoString(batch.created_at),
     ]);
-    const doneCount = filteredJobs.filter((j) => j.statusGroup === 'done').length;
+    const doneCount = filteredJobs.filter((j) => j.statusGroup === 'completed').length;
     const activeCount = filteredJobs.filter((j) => j.statusGroup === 'active').length;
-    const awaitingCount = filteredJobs.filter((j) => j.statusGroup === 'awaiting').length;
+    const waitingCount = filteredJobs.filter((j) => j.statusGroup === 'waiting').length;
+    const pausedCount = filteredJobs.filter((j) => j.status === 'held').length;
+    const awaitingCount = filteredJobs.filter((j) => AWAITING_STATUSES.has(j.status)).length;
     const failedCount = filteredJobs.filter((j) => j.status === 'failed').length;
     const cancelledCount = filteredJobs.filter(
       (j) => j.status === 'cancelled' || j.status === 'skipped',
     ).length;
     const approvableCount = normalizedJobs.filter((j) => j.actions.canApprove).length;
-    const hasActiveRunning = normalizedJobs.some(
-      (j) => j.statusGroup === 'active' && !DELETABLE_ACTIVE_STATUSES.has(j.status),
-    );
+    const hasActiveRunning = normalizedJobs.some((j) => j.statusGroup === 'active');
+    const canPauseBatch = normalizedJobs.some((j) => j.actions.canPause);
+    const canResumeBatch = normalizedJobs.some((j) => j.actions.canResume);
     const canCancel = normalizedJobs.some((j) => j.actions.canCancel);
 
     rows.push({
@@ -1260,20 +1580,54 @@ export function buildDubbingQueueRows(
       indeterminate:
         filteredJobs.every((j) => j.indeterminate) && isIndeterminateJobStatus(aggregateStatus),
       totalCredits,
+      createdAt,
       updatedAt,
       doneCount,
       activeCount,
+      waitingCount,
+      pausedCount,
       awaitingCount,
       failedCount,
       cancelledCount,
       approvableCount,
       canApproveBatch: approvableCount > 0,
+      canPauseBatch,
+      canResumeBatch,
       canCancel,
       canDelete: !hasActiveRunning,
     });
   }
 
   return { rows, counts };
+}
+
+export interface TelemetryPoolItem {
+  name: string;
+  label: string;
+  baseMaxUnits: number;
+  dynamicMaxUnits: number;
+  reservedUnits: number;
+  vipWaiters: number;
+  activeCount: number;
+  throttled: boolean;
+}
+
+export interface TelemetryGovernorView {
+  zone: 'GREEN' | 'YELLOW' | 'ORANGE' | 'RED';
+  activeNonreclaimableMb: number | null;
+  fileCacheMb: number | null;
+  memoryHighMb: number | null;
+  memoryMaxMb: number | null;
+  cpuSomeAvg10: number | null;
+  vramFreeMb: number | null;
+  ssdFreeGb: number | null;
+}
+
+export interface TelemetryWipView {
+  wipJobs: number;
+  activeMixJobs: number;
+  totalQueued: number;
+  queuedByStatus: Record<string, number>;
 }
 
 export interface TelemetryView {
@@ -1290,7 +1644,19 @@ export interface TelemetryView {
   monthlyCredits: number | null;
   publisherReady: boolean;
   jellyfinReachable: boolean;
+  pools: TelemetryPoolItem[];
+  governor: TelemetryGovernorView | null;
+  wipLedger: TelemetryWipView | null;
 }
+
+const ORDERED_POOL_SPECS: ReadonlyArray<{ key: string; label: string }> = [
+  { key: 'probe_nfs', label: 'PROBE_NFS' },
+  { key: 'gpu_vram', label: 'GPU_VRAM' },
+  { key: 'cpu_dsp', label: 'CPU_DSP' },
+  { key: 'llm_net', label: 'LLM_NET' },
+  { key: 'tts_synth', label: 'TTS_SYNTH' },
+  { key: 'publish_io', label: 'PUBLISH_IO' },
+];
 
 function asRecord(val: unknown): Record<string, unknown> | null {
   return val && typeof val === 'object' && !Array.isArray(val)
@@ -1563,6 +1929,68 @@ export function extractTelemetry(health: DubbingHealthResponse | null): Telemetr
   );
   const jellyfinReachable = Boolean(health?.jellyfin_reachable ?? publisher?.jellyfin_reachable);
 
+  const rawPools = asRecord(lanes?.pools);
+  const pools: TelemetryPoolItem[] = [];
+  if (rawPools) {
+    for (const spec of ORDERED_POOL_SPECS) {
+      const entry = asRecord(rawPools[spec.key]);
+      if (!entry) continue;
+      const baseMaxUnits = asNum(entry.base_max_units) ?? 0;
+      const dynamicMaxUnits = asNum(entry.dynamic_max_units) ?? baseMaxUnits;
+      const reservedUnits = asNum(entry.reserved_units) ?? 0;
+      const vipWaiters = asNum(entry.vip_waiters) ?? 0;
+      const activeCount = asNum(entry.active_count) ?? 0;
+      pools.push({
+        name: spec.key,
+        label: spec.label,
+        baseMaxUnits,
+        dynamicMaxUnits,
+        reservedUnits,
+        vipWaiters,
+        activeCount,
+        throttled: dynamicMaxUnits < baseMaxUnits,
+      });
+    }
+  }
+
+  const rawGov = asRecord(lanes?.resource_governor);
+  let governor: TelemetryGovernorView | null = null;
+  if (rawGov) {
+    const zoneRaw = String(rawGov.zone ?? 'GREEN').trim().toUpperCase();
+    const zone: TelemetryGovernorView['zone'] =
+      zoneRaw === 'YELLOW' || zoneRaw === 'ORANGE' || zoneRaw === 'RED' ? zoneRaw : 'GREEN';
+    const sig = asRecord(rawGov.signals) ?? {};
+    governor = {
+      zone,
+      activeNonreclaimableMb: asNum(sig.active_nonreclaimable_mb),
+      fileCacheMb: asNum(sig.file_cache_mb),
+      memoryHighMb: asNum(sig.memory_high_mb),
+      memoryMaxMb: asNum(sig.memory_max_mb),
+      cpuSomeAvg10: asNum(sig.cpu_some_avg10),
+      vramFreeMb: asNum(sig.vram_free_mb) ?? freeMb,
+      ssdFreeGb: asNum(sig.ssd_free_gb),
+    };
+  }
+
+  const rawWip = asRecord(lanes?.wip_ledger);
+  let wipLedger: TelemetryWipView | null = null;
+  if (rawWip) {
+    const queuedRaw = asRecord(rawWip.queued_by_status) ?? {};
+    const queuedByStatus: Record<string, number> = {};
+    let totalQueued = 0;
+    for (const [k, v] of Object.entries(queuedRaw)) {
+      const n = asNum(v) ?? 0;
+      queuedByStatus[k] = n;
+      totalQueued += n;
+    }
+    wipLedger = {
+      wipJobs: asNum(rawWip.wip_jobs) ?? 0,
+      activeMixJobs: asNum(rawWip.active_mix_jobs) ?? 0,
+      totalQueued,
+      queuedByStatus,
+    };
+  }
+
   return {
     gpuName,
     gpuFreeMb: freeMb,
@@ -1577,6 +2005,9 @@ export function extractTelemetry(health: DubbingHealthResponse | null): Telemetr
     monthlyCredits,
     publisherReady,
     jellyfinReachable,
+    pools,
+    governor,
+    wipLedger,
   };
 }
 

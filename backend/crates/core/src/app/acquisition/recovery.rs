@@ -287,6 +287,7 @@ mod tests {
             },
             content_path: None,
             files: Vec::new(),
+            title: None,
         }
     }
 

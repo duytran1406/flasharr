@@ -154,6 +154,14 @@ pub struct GrabRequest {
     /// Display name of the batch. A name without a `batch_id` is refused.
     #[serde(default)]
     pub batch_name: Option<String>,
+    /// Optional target override (e.g. grabbing a single episode out of a season pack).
+    #[serde(default)]
+    #[ts(optional)]
+    pub target: Option<TargetDto>,
+    /// Optional explicit torrent-relative file paths selected from a pack.
+    #[serde(default)]
+    #[ts(optional)]
+    pub selected_files: Option<Vec<String>>,
 }
 
 /// Which plan path the user chose when both are available (A-M4-7).

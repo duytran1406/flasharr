@@ -43,6 +43,7 @@ impl TestApp {
         }
         let cfg = ServerConfig {
             port: 0,
+            bt_listen_port: None,
             data_dir: dir.path().to_path_buf(),
             static_dir: dir.path().join("static"),
             cors_origins: Vec::new(),

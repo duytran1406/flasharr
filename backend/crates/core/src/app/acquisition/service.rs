@@ -15,10 +15,13 @@ use super::{
 };
 use crate::{
     domain::{
-        acquisition::{validate_batch, Acquisition, AcquisitionState, Origin},
+        acquisition::{validate_batch, Acquisition, AcquisitionFile, AcquisitionState, Origin},
         ids::AcquisitionId,
         info_hash::InfoHash,
-        locator::{Locator, SensitiveUrl, TorrentSource},
+        locator::{
+            decode_base64_bounded, parse_torrent_metadata, Locator, SensitiveUrl, TorrentSource,
+            MAX_TORRENT_BYTES,
+        },
         media::{MediaRef, Target},
         CoreError,
     },
@@ -47,6 +50,12 @@ pub struct NewAcquisition {
     pub batch_id: Option<String>,
     /// Display name of the batch. A name without a `batch_id` is refused.
     pub batch_name: Option<String>,
+    /// Optional pre-known file list (e.g. from Smart Grab metadata or a
+    /// `.torrent` file) shown immediately before the download client reports
+    /// live progress.
+    pub initial_files: Vec<AcquisitionFile>,
+    /// Optional explicit torrent-relative file paths to download from a pack.
+    pub selected_files: Vec<String>,
 }
 
 /// The answer to a request to fetch something.
@@ -151,21 +160,65 @@ impl AcquisitionService {
             request.locator = resolver.resolve_locator(request.locator).await?;
             validate(&request.locator)?;
         }
+        let selected_files = clean_selected_files(&request.selected_files)?;
         let _one_at_a_time = self.create_lock.lock().await;
         let repo = &*self.supervisor.repo;
-        if let DuplicateCheck::Exists(existing) = dedupe::check(repo, &request.locator).await? {
+        if let DuplicateCheck::Exists(existing) =
+            dedupe::check(repo, &request.locator, request.target.as_ref(), &selected_files).await?
+        {
             return Ok(CreateOutcome::Duplicate(existing));
         }
-        let plan = plan_for(
+        let mut plan = plan_for(
             &request.locator,
             request.cache_hint.as_ref(),
             &*self.supervisor.providers,
         )?;
+        plan.set_selected_files(selected_files.clone());
+        let mut initial_files = request.initial_files;
+        let mut fallback_title = None;
+        if initial_files.is_empty() {
+            if let Locator::Torrent {
+                source: TorrentSource::TorrentBytes { bytes_base64, .. },
+                ..
+            } = &request.locator
+            {
+                if let Ok(bytes) = decode_base64_bounded(bytes_base64, MAX_TORRENT_BYTES) {
+                    if let Ok(meta) = parse_torrent_metadata(&bytes) {
+                        fallback_title = meta.name;
+                        let paths: Vec<String> =
+                            meta.files.iter().map(|f| f.path.clone()).collect();
+                        let allowed = crate::domain::release::file_select::select_torrent_file_indices(
+                            &paths,
+                            request.target.as_ref(),
+                            &selected_files,
+                        )
+                        .ok()
+                        .flatten();
+                        initial_files = meta
+                            .files
+                            .into_iter()
+                            .enumerate()
+                            .filter(|(idx, _)| {
+                                allowed.as_ref().is_none_or(|list| list.contains(idx))
+                            })
+                            .map(|(_, file)| AcquisitionFile {
+                                name: file.path,
+                                size_bytes: (file.size_bytes > 0).then_some(file.size_bytes),
+                                placed_path: None,
+                                tracking: None,
+                            })
+                            .collect();
+                    }
+                }
+            }
+        }
         let now = self.supervisor.now();
         let acquisition = Acquisition {
             id: AcquisitionId::new(self.ids.new_id())?,
             origin: request.origin,
-            title: title.unwrap_or_else(|| default_title(&request.locator)),
+            title: title
+                .or(fallback_title)
+                .unwrap_or_else(|| default_title(&request.locator)),
             media: request.media,
             target: request.target,
             locator: request.locator,
@@ -175,7 +228,7 @@ impl AcquisitionService {
             created_at: now,
             updated_at: now,
             progress: None,
-            files: Vec::new(),
+            files: initial_files,
             batch_id: request.batch_id,
             batch_name: request.batch_name,
         };
@@ -219,9 +272,32 @@ impl AcquisitionService {
         self.supervisor.retry_placement(id).await
     }
 
+    pub async fn resolve_conflicts(
+        &self,
+        id: &AcquisitionId,
+        decisions: std::collections::BTreeMap<String, crate::domain::plan::ConflictResolution>,
+    ) -> Result<Acquisition, CoreError> {
+        self.supervisor.resolve_conflicts(id, decisions).await
+    }
+
     pub async fn remove(&self, id: &AcquisitionId) -> Result<(), CoreError> {
         self.supervisor.remove(id).await
     }
+}
+
+fn clean_selected_files(raw: &[String]) -> Result<Vec<String>, CoreError> {
+    let mut out = Vec::with_capacity(raw.len());
+    for item in raw {
+        let Some(norm) = crate::domain::release::file_select::normalize_selected_path(item) else {
+            return Err(CoreError::invalid(
+                "One of the selected torrent file paths is invalid.",
+            ));
+        };
+        if !out.iter().any(|existing: &String| existing.eq_ignore_ascii_case(&norm)) {
+            out.push(norm);
+        }
+    }
+    Ok(out)
 }
 
 fn clean_title(title: Option<&str>) -> Result<Option<String>, CoreError> {

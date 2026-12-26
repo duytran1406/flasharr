@@ -65,6 +65,17 @@ pub trait LinkResolver: Send + Sync {
         self.resolve(locator).await
     }
 
+    /// Resolves the locator scoped to an optional media target and explicit
+    /// torrent-relative file selection.
+    async fn resolve_for_selection(
+        &self,
+        locator: &Locator,
+        target: Option<&crate::domain::media::Target>,
+        _selected_files: &[String],
+    ) -> Result<ResolveOutcome, CoreError> {
+        self.resolve_for_target(locator, target).await
+    }
+
     /// A fresh link for one that expired or was refused.
     async fn refresh(&self, link: &DirectLink) -> Result<DirectLink, CoreError>;
 

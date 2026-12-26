@@ -584,4 +584,51 @@ describe('DubbingStore', () => {
 
     store.closeModal();
   });
+
+  it('infers V6.3.0 queued_* and held statuses from SSE event_type when status field is omitted', () => {
+    const store = new DubbingStore();
+    const socket = new FakeSocket();
+    store.openHandover(
+      { scope: 'episode', scope_ref: 'ep:42', title: 'Test Ep', items: [] },
+      socket,
+    );
+
+    socket.emit('dubbing', [
+      {
+        seq: 1,
+        event: {
+          kind: 'dubbing_event',
+          event_type: 'job.queued_gpu',
+          batch_id: 'b63',
+          job_id: 'j63',
+          status: null,
+          progress_bps: null,
+          label: 'S01E01',
+          message: null,
+          error: null,
+          payload_json: '{"type":"job.queued_gpu"}',
+        },
+      },
+      {
+        seq: 2,
+        event: {
+          kind: 'dubbing_event',
+          event_type: 'job.held',
+          batch_id: 'b63',
+          job_id: 'j64',
+          status: null,
+          progress_bps: null,
+          label: 'S01E02',
+          message: 'Paused by user',
+          error: null,
+          payload_json: '{"type":"job.held"}',
+        },
+      },
+    ]);
+
+    expect(store.liveByJobId.j63.status).toBe('queued_gpu');
+    expect(store.liveByJobId.j64.status).toBe('held');
+    expect(store.liveByJobId.j64.error).toBeNull();
+    store.closeHandover();
+  });
 });

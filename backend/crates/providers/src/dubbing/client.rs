@@ -101,6 +101,9 @@ impl DubbingClient for HttpDubbingClient {
             .request(Self::to_reqwest_method(method), url)
             .bearer_auth(api_key.expose())
             .header(header::ACCEPT, "application/json");
+        if path_and_query.starts_with("/api/v1/subtitles/generate") {
+            req = req.timeout(Duration::from_secs(600));
+        }
         if let Some(payload) = body {
             req = req.json(&payload);
         }

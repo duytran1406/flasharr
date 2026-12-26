@@ -205,6 +205,8 @@ pub struct SubtitleQuery {
     pub file_size_bytes: Option<u64>,
     pub languages: Vec<String>,
     pub include_hearing_impaired: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video_path: Option<String>,
 }
 
 /// One downloadable subtitle candidate returned by a [`SubtitleProvider`].
@@ -234,6 +236,12 @@ pub struct SubtitlePayload {
 pub trait SubtitleProvider: Send + Sync {
     /// Stable provider identifier (e.g. `"opensubtitles"`, `"subdl"`, `"podnapisi"`).
     fn id(&self) -> &str;
+
+    /// Returns `true` for expensive/AI fallback providers (e.g. Dubarr Whisper+OCR)
+    /// that should only run automatically when all primary providers return `Missing`.
+    fn is_fallback(&self) -> bool {
+        false
+    }
 
     /// Searches for subtitle candidates matching `query`.
     async fn search(&self, query: &SubtitleQuery) -> Result<Vec<SubtitleCandidate>, CoreError>;

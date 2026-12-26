@@ -26,6 +26,27 @@
   );
   const activeLanesCount = $derived((t.gpuLaneJobId ? 1 : 0) + (t.ioLaneJobId ? 1 : 0));
   const creditsLabel = $derived(formatCredits(t.monthlyCredits));
+  const governorZoneTone = $derived<'success' | 'warning' | 'danger' | 'neutral'>(
+    t.governor?.zone === 'RED'
+      ? 'danger'
+      : t.governor?.zone === 'ORANGE' || t.governor?.zone === 'YELLOW'
+        ? 'warning'
+        : t.governor
+          ? 'success'
+          : 'neutral',
+  );
+  const totalPoolActive = $derived(
+    t.pools.reduce((sum, p) => sum + p.reservedUnits, 0),
+  );
+  const totalPoolCapacity = $derived(
+    t.pools.reduce((sum, p) => sum + p.dynamicMaxUnits, 0),
+  );
+  const throttledPoolCount = $derived(t.pools.filter((p) => p.throttled).length);
+
+  function fmtMb(val: number | null | undefined): string {
+    if (val == null || !Number.isFinite(val)) return '—';
+    return val >= 1024 ? `${(val / 1024).toFixed(1)} GiB` : `${Math.round(val)} MiB`;
+  }
 
   function parseParts(value: string): Array<{ isDigit: boolean; ch: string; k: number }> {
     let k = 0;
@@ -282,6 +303,75 @@
       </div>
     </li>
   </ul>
+
+  {#if t.pools.length > 0 || t.governor || t.wipLedger}
+    <div class="v63-telemetry-bar" role="region" aria-label="5-pool phase scheduler and resource governor">
+      {#if t.pools.length > 0}
+        <div class="v63-pools" role="list" aria-label="Worker pool utilization">
+          {#each t.pools as pool (pool.name)}
+            <div
+              class="v63-pool-pill"
+              class:is-busy={pool.reservedUnits > 0}
+              class:is-throttled={pool.throttled}
+              role="listitem"
+              title={`${pool.label}: ${pool.reservedUnits}/${pool.dynamicMaxUnits} units (base ${pool.baseMaxUnits})${pool.vipWaiters > 0 ? ` · ${pool.vipWaiters} VIP waiting` : ''}${pool.throttled ? ' · dynamically throttled' : ''}`}
+            >
+              <span class="v63-pool-dot" aria-hidden="true"></span>
+              <span class="v63-pool-name">{pool.label}</span>
+              <span class="v63-pool-units">{pool.reservedUnits}/{pool.dynamicMaxUnits}</span>
+              {#if pool.throttled}
+                <span class="v63-pool-flag is-warn">↓{pool.baseMaxUnits}</span>
+              {/if}
+              {#if pool.vipWaiters > 0}
+                <span class="v63-pool-flag is-vip">VIP {pool.vipWaiters}</span>
+              {/if}
+            </div>
+          {/each}
+        </div>
+      {/if}
+
+      {#if t.governor || t.wipLedger}
+        <div class="v63-governor">
+          {#if t.governor}
+            <span class="v63-gov-zone" data-zone={t.governor.zone}>
+              <Badge tone={governorZoneTone} size="xs" dot mono>{t.governor.zone}</Badge>
+            </span>
+            <span class="v63-gov-metric" title="Active non-reclaimable RAM vs OS file cache">
+              <span class="v63-gov-k">RAM</span>
+              <b>{fmtMb(t.governor.activeNonreclaimableMb)}</b>
+              <span class="v63-gov-sub">/ cache {fmtMb(t.governor.fileCacheMb)}</span>
+            </span>
+            <span class="v63-gov-metric" title="Free GPU VRAM reported by governor">
+              <span class="v63-gov-k">VRAM</span>
+              <b>{fmtMb(t.governor.vramFreeMb)}</b>
+            </span>
+            <span class="v63-gov-metric" title="CPU pressure stall information (some avg10)">
+              <span class="v63-gov-k">PSI</span>
+              <b>{t.governor.cpuSomeAvg10 != null ? `${t.governor.cpuSomeAvg10.toFixed(1)}%` : '—'}</b>
+            </span>
+          {/if}
+          {#if t.wipLedger}
+            <span class="v63-gov-metric" title="Work-in-progress jobs and active mix leases">
+              <span class="v63-gov-k">WIP</span>
+              <b>{t.wipLedger.wipJobs}</b>
+              {#if t.wipLedger.activeMixJobs > 0}
+                <span class="v63-gov-sub">({t.wipLedger.activeMixJobs} mix)</span>
+              {/if}
+            </span>
+          {/if}
+          {#if t.pools.length > 0}
+            <span class="v63-gov-metric" title="Total reserved units across scheduler pools">
+              <span class="v63-gov-k">Units</span>
+              <b>{totalPoolActive}/{totalPoolCapacity}</b>
+              {#if throttledPoolCount > 0}
+                <span class="v63-gov-warn">({throttledPoolCount} throttled)</span>
+              {/if}
+            </span>
+          {/if}
+        </div>
+      {/if}
+    </div>
+  {/if}
 </section>
 
 <style>
@@ -551,6 +641,136 @@
 
   .u426-subitem[data-tone='warning'] .u426-subval {
     color: var(--cui-warning);
+  }
+
+  .v63-telemetry-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 14px;
+    padding: 8px 14px;
+    border-top: 1px solid var(--cui-glass-border);
+    background: color-mix(in srgb, var(--cui-surface-2) 60%, transparent);
+  }
+
+  .v63-pools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .v63-pool-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    border: 1px solid var(--cui-line);
+    clip-path: var(--cui-chamfer-xs);
+    background: color-mix(in srgb, var(--cui-surface-3) 72%, transparent);
+    font-family: var(--cui-font-mono);
+    font-size: 10.5px;
+    font-variant-numeric: tabular-nums;
+    color: var(--cui-text-secondary);
+    white-space: nowrap;
+  }
+
+  .v63-pool-pill.is-busy {
+    border-color: var(--cui-tone-primary-border);
+    background: color-mix(in srgb, var(--cui-primary) 12%, var(--cui-surface-3));
+    color: var(--cui-text-primary);
+  }
+
+  .v63-pool-pill.is-throttled {
+    border-color: var(--cui-tone-warning-border);
+    background: color-mix(in srgb, var(--cui-warning) 12%, var(--cui-surface-3));
+  }
+
+  .v63-pool-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex: none;
+    background: var(--cui-text-tertiary);
+  }
+
+  .v63-pool-pill.is-busy .v63-pool-dot {
+    background: var(--cui-primary);
+  }
+
+  .v63-pool-pill.is-throttled .v63-pool-dot {
+    background: var(--cui-warning);
+  }
+
+  .v63-pool-name {
+    font-weight: 700;
+    letter-spacing: 0.03em;
+  }
+
+  .v63-pool-units {
+    font-weight: 700;
+    color: var(--cui-text-primary);
+  }
+
+  .v63-pool-flag {
+    padding: 0 4px;
+    font-size: 9.5px;
+    font-weight: 700;
+  }
+
+  .v63-pool-flag.is-warn {
+    color: var(--cui-warning);
+  }
+
+  .v63-pool-flag.is-vip {
+    color: var(--cui-primary);
+  }
+
+  .v63-governor {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    min-width: 0;
+    margin-left: auto;
+    font-family: var(--cui-font-mono);
+    font-size: 10.5px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .v63-gov-zone[data-zone='ORANGE'] :global(.cui-badge) {
+    color: var(--cui-warning);
+  }
+
+  .v63-gov-metric {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--cui-text-secondary);
+    white-space: nowrap;
+  }
+
+  .v63-gov-metric b {
+    color: var(--cui-text-primary);
+    font-weight: 700;
+  }
+
+  .v63-gov-k {
+    color: var(--cui-text-tertiary);
+    text-transform: uppercase;
+    font-size: 9.5px;
+    letter-spacing: 0.04em;
+  }
+
+  .v63-gov-sub {
+    color: var(--cui-text-tertiary);
+  }
+
+  .v63-gov-warn {
+    color: var(--cui-warning);
+    font-weight: 700;
   }
 
   @media (max-width: 1080px) {

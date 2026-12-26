@@ -168,11 +168,42 @@ impl Locator {
     }
 }
 
+/// One file entry extracted directly from a bencoded `.torrent` `info` dictionary.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParsedTorrentFile {
+    pub path: String,
+    pub size_bytes: u64,
+}
+
 /// Metadata extracted directly from a bencoded `.torrent` file's `info` dictionary.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParsedTorrentMeta {
     pub info_hash: InfoHash,
     pub name: Option<String>,
+    pub files: Vec<ParsedTorrentFile>,
+}
+
+/// Extracts and sanitizes the `dn=` display name from a magnet URI.
+/// Never returns tracker URLs (`tr=`) or other query parameters.
+pub fn magnet_display_name(uri: &str) -> Option<String> {
+    let trimmed = uri.trim();
+    if trimmed.len() < 7 || !trimmed.as_bytes()[..7].eq_ignore_ascii_case(b"magnet:") {
+        return None;
+    }
+    let query = trimmed.split_once('?')?.1;
+    for pair in query.split('&') {
+        let Some((key, value)) = pair.split_once('=') else {
+            continue;
+        };
+        if key.eq_ignore_ascii_case("dn") {
+            let decoded = percent_decode_utf8(value);
+            let cleaned = sanitize_display_text(&decoded);
+            if !cleaned.is_empty() {
+                return Some(cleaned);
+            }
+        }
+    }
+    None
 }
 
 /// Decodes a base64 payload (standard or URL-safe, with optional `data:*;base64,` prefix)
@@ -204,7 +235,7 @@ pub fn decode_base64_bounded(encoded: &str, max_bytes: usize) -> Result<Vec<u8>,
     Ok(decoded)
 }
 
-/// Extracts the SHA-1 `InfoHash` and optional `info.name` from raw `.torrent` bytes.
+/// Extracts the SHA-1 `InfoHash`, optional `info.name`, and file list from raw `.torrent` bytes.
 pub fn parse_torrent_metadata(bytes: &[u8]) -> Result<ParsedTorrentMeta, CoreError> {
     let (info_start, info_end) = find_bencode_info_slice(bytes)
         .ok_or_else(|| CoreError::invalid("The uploaded file is not a valid .torrent file."))?;
@@ -214,8 +245,12 @@ pub fn parse_torrent_metadata(bytes: &[u8]) -> Result<ParsedTorrentMeta, CoreErr
     let digest = Sha1::digest(info_slice);
     let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
     let info_hash = InfoHash::parse(&hex)?;
-    let name = extract_bencode_info_name(info_slice);
-    Ok(ParsedTorrentMeta { info_hash, name })
+    let (name, files) = extract_bencode_info_fields(info_slice);
+    Ok(ParsedTorrentMeta {
+        info_hash,
+        name,
+        files,
+    })
 }
 
 /// Encodes raw bytes using standard base64 with `=` padding.
@@ -380,19 +415,25 @@ fn find_bencode_info_slice(bytes: &[u8]) -> Option<(usize, usize)> {
     None
 }
 
-fn extract_bencode_info_name(info_dict: &[u8]) -> Option<String> {
-    if *info_dict.first()? != b'd' {
-        return None;
+fn extract_bencode_info_fields(info_dict: &[u8]) -> (Option<String>, Vec<ParsedTorrentFile>) {
+    if info_dict.first() != Some(&b'd') {
+        return (None, Vec::new());
     }
     let mut pos = 1;
     let mut plain_name: Option<String> = None;
     let mut utf8_name: Option<String> = None;
+    let mut single_length: Option<u64> = None;
+    let mut multi_files: Vec<ParsedTorrentFile> = Vec::new();
     while let Some(&marker) = info_dict.get(pos) {
         if marker == b'e' {
             break;
         }
-        let (key_start, key_end, val_start) = bencode_string(info_dict, pos)?;
-        let key = info_dict.get(key_start..key_end)?;
+        let Some((key_start, key_end, val_start)) = bencode_string(info_dict, pos) else {
+            break;
+        };
+        let Some(key) = info_dict.get(key_start..key_end) else {
+            break;
+        };
         if key == b"name.utf-8" || key == b"name" {
             if let Some((s_start, s_end, next_pos)) = bencode_string(info_dict, val_start) {
                 if let Some(raw) = info_dict.get(s_start..s_end) {
@@ -408,10 +449,184 @@ fn extract_bencode_info_name(info_dict: &[u8]) -> Option<String> {
                 pos = next_pos;
                 continue;
             }
+        } else if key == b"length" {
+            if let Some((len, next_pos)) = bencode_u64(info_dict, val_start) {
+                single_length = Some(len);
+                pos = next_pos;
+                continue;
+            }
+        } else if key == b"files" {
+            if let Some((files, next_pos)) = extract_bencode_files_list(info_dict, val_start) {
+                multi_files = files;
+                pos = next_pos;
+                continue;
+            }
         }
-        pos = bencode_end(info_dict, val_start, 0)?;
+        let Some(next_pos) = bencode_end(info_dict, val_start, 0) else {
+            break;
+        };
+        pos = next_pos;
     }
-    utf8_name.or(plain_name)
+    let name = utf8_name.or(plain_name);
+    let files = if !multi_files.is_empty() {
+        multi_files
+    } else if let (Some(single_name), Some(size_bytes)) = (&name, single_length) {
+        if let Some(valid_path) = sanitize_torrent_path_segments(std::slice::from_ref(single_name)) {
+            vec![ParsedTorrentFile {
+                path: valid_path,
+                size_bytes,
+            }]
+        } else {
+            Vec::new()
+        }
+    } else {
+        Vec::new()
+    };
+    (name, files)
+}
+
+fn extract_bencode_files_list(
+    bytes: &[u8],
+    start: usize,
+) -> Option<(Vec<ParsedTorrentFile>, usize)> {
+    if *bytes.get(start)? != b'l' {
+        return None;
+    }
+    let mut pos = start + 1;
+    let mut files = Vec::new();
+    while let Some(&marker) = bytes.get(pos) {
+        if marker == b'e' {
+            return Some((files, pos + 1));
+        }
+        if marker != b'd' {
+            return None;
+        }
+        let mut dict_pos = pos + 1;
+        let mut size_bytes: Option<u64> = None;
+        let mut plain_path: Option<Vec<String>> = None;
+        let mut utf8_path: Option<Vec<String>> = None;
+        while let Some(&d_marker) = bytes.get(dict_pos) {
+            if d_marker == b'e' {
+                dict_pos += 1;
+                break;
+            }
+            let (k_start, k_end, v_start) = bencode_string(bytes, dict_pos)?;
+            let key = bytes.get(k_start..k_end)?;
+            if key == b"length" {
+                let (len, next) = bencode_u64(bytes, v_start)?;
+                size_bytes = Some(len);
+                dict_pos = next;
+            } else if key == b"path.utf-8" || key == b"path" {
+                let (segments, next) = bencode_string_list(bytes, v_start)?;
+                if key == b"path.utf-8" {
+                    utf8_path = Some(segments);
+                } else {
+                    plain_path = Some(segments);
+                }
+                dict_pos = next;
+            } else {
+                dict_pos = bencode_end(bytes, v_start, 1)?;
+            }
+        }
+        if let (Some(segments), Some(size_bytes)) = (utf8_path.or(plain_path), size_bytes) {
+            if let Some(path) = sanitize_torrent_path_segments(&segments) {
+                files.push(ParsedTorrentFile { path, size_bytes });
+            }
+        }
+        pos = dict_pos;
+    }
+    None
+}
+
+fn bencode_u64(bytes: &[u8], start: usize) -> Option<(u64, usize)> {
+    if *bytes.get(start)? != b'i' {
+        return None;
+    }
+    let mut pos = start + 1;
+    let digits_start = pos;
+    while bytes.get(pos).is_some_and(u8::is_ascii_digit) {
+        pos += 1;
+    }
+    if pos == digits_start || *bytes.get(pos)? != b'e' {
+        return None;
+    }
+    let raw = std::str::from_utf8(bytes.get(digits_start..pos)?).ok()?;
+    let value = raw.parse::<u64>().ok()?;
+    Some((value, pos + 1))
+}
+
+fn bencode_string_list(bytes: &[u8], start: usize) -> Option<(Vec<String>, usize)> {
+    if *bytes.get(start)? != b'l' {
+        return None;
+    }
+    let mut pos = start + 1;
+    let mut items = Vec::new();
+    while let Some(&marker) = bytes.get(pos) {
+        if marker == b'e' {
+            return Some((items, pos + 1));
+        }
+        let (s_start, s_end, next) = bencode_string(bytes, pos)?;
+        let raw = bytes.get(s_start..s_end)?;
+        items.push(String::from_utf8_lossy(raw).into_owned());
+        pos = next;
+    }
+    None
+}
+
+fn sanitize_torrent_path_segments(segments: &[String]) -> Option<String> {
+    if segments.is_empty() {
+        return None;
+    }
+    let mut clean = Vec::with_capacity(segments.len());
+    for seg in segments {
+        let filtered: String = seg.chars().filter(|ch| !ch.is_control()).collect();
+        let trimmed = filtered.trim();
+        if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
+            return None;
+        }
+        if trimmed.contains('/') || trimmed.contains('\\') {
+            return None;
+        }
+        clean.push(trimmed.to_owned());
+    }
+    Some(clean.join("/"))
+}
+
+fn percent_decode_utf8(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            b'%' if i + 2 < bytes.len() => {
+                if let (Some(hi), Some(lo)) = (hex_nibble(bytes[i + 1]), hex_nibble(bytes[i + 2])) {
+                    out.push((hi << 4) | lo);
+                    i += 3;
+                } else {
+                    out.push(b'%');
+                    i += 1;
+                }
+            }
+            b => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
 }
 
 fn bencode_end(bytes: &[u8], start: usize, depth: usize) -> Option<usize> {
@@ -662,5 +877,58 @@ mod tests {
 
         let not_torrent = encode_base64(b"<html>error</html>");
         assert!(locator_from_torrent_base64(&not_torrent, Some("bad.torrent")).is_err());
+    }
+
+    #[test]
+    fn magnet_display_name_decodes_dn_and_ignores_trackers() {
+        let uri = "magnet:?xt=urn:btih:a0452fd10cee892cebcc49afe4e78252b4f6778f&dn=Pursuit+of+Jade%20S01%201080p&tr=http://tracker.example/announce?passkey=SECRET";
+        assert_eq!(
+            magnet_display_name(uri).as_deref(),
+            Some("Pursuit of Jade S01 1080p")
+        );
+        let no_dn = "magnet:?xt=urn:btih:a0452fd10cee892cebcc49afe4e78252b4f6778f&tr=http://tracker.example/announce";
+        assert_eq!(magnet_display_name(no_dn), None);
+        assert_eq!(magnet_display_name("https://example.com/?dn=not-magnet"), None);
+    }
+
+    #[test]
+    fn parse_torrent_metadata_extracts_single_and_multi_file_lists() {
+        let single =
+            b"d8:announce28:https://tracker.test/passkey4:infod6:lengthi1234e4:name9:Movie.mkvee";
+        let meta = parse_torrent_metadata(single).unwrap();
+        assert_eq!(meta.name.as_deref(), Some("Movie.mkv"));
+        assert_eq!(
+            meta.files,
+            vec![ParsedTorrentFile {
+                path: "Movie.mkv".to_owned(),
+                size_bytes: 1234,
+            }]
+        );
+
+        let multi = concat!(
+            "d4:infod",
+            "5:filesl",
+            "d6:lengthi100e4:pathl7:E01.mkvee",
+            "d6:lengthi200e4:pathl8:Season 17:E02.mkvee",
+            "d6:lengthi300e4:pathl2:..8:evil.mkvee",
+            "e",
+            "4:name12:Show.S01.MP4",
+            "ee"
+        );
+        let meta = parse_torrent_metadata(multi.as_bytes()).unwrap();
+        assert_eq!(meta.name.as_deref(), Some("Show.S01.MP4"));
+        assert_eq!(
+            meta.files,
+            vec![
+                ParsedTorrentFile {
+                    path: "E01.mkv".to_owned(),
+                    size_bytes: 100,
+                },
+                ParsedTorrentFile {
+                    path: "Season 1/E02.mkv".to_owned(),
+                    size_bytes: 200,
+                },
+            ]
+        );
     }
 }

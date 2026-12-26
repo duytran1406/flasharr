@@ -132,13 +132,62 @@ export interface DubbingHealthBudget {
   [key: string]: unknown;
 }
 
+export type DubbingGovernorZone = 'GREEN' | 'YELLOW' | 'ORANGE' | 'RED';
+
+export interface DubbingPoolTelemetry {
+  name?: string;
+  base_max_units?: number;
+  dynamic_max_units?: number;
+  reserved_units?: number;
+  vip_waiters?: number;
+  active_count?: number;
+  active_leases?: Array<Record<string, unknown>>;
+  [key: string]: unknown;
+}
+
+export interface DubbingGovernorSignals {
+  active_nonreclaimable_mb?: number | null;
+  file_cache_mb?: number | null;
+  memory_high_mb?: number | null;
+  memory_max_mb?: number | null;
+  cpu_some_avg10?: number | null;
+  vram_free_mb?: number | null;
+  ssd_free_gb?: number | null;
+  [key: string]: unknown;
+}
+
+export interface DubbingResourceGovernor {
+  zone?: DubbingGovernorZone | string;
+  signals?: DubbingGovernorSignals | null;
+  [key: string]: unknown;
+}
+
+export interface DubbingWipLedger {
+  wip_jobs?: number;
+  active_mix_jobs?: number;
+  queued_by_status?: Record<string, number>;
+  [key: string]: unknown;
+}
+
+export interface DubbingLanesTelemetry {
+  mode?: string | null;
+  gpu_lane?: Record<string, unknown> | null;
+  io_lane?: Record<string, unknown> | null;
+  pools?: Record<string, DubbingPoolTelemetry> | null;
+  resource_governor?: DubbingResourceGovernor | null;
+  wip_ledger?: DubbingWipLedger | null;
+  [key: string]: unknown;
+}
+
 export interface DubbingHealthResponse {
   status?: string;
+  version?: string;
   gpu?: Record<string, unknown> | string | null;
   vram?: Record<string, unknown> | string | null;
   publisher?: Record<string, unknown> | string | null;
   monthly_stats?: Record<string, unknown> | null;
   budget?: DubbingHealthBudget | null;
+  lanes?: DubbingLanesTelemetry | Record<string, unknown> | null;
   unknown_auto_fallback_threshold_pct?: number | null;
   unknown_fallback_strategy?: UnknownFallbackStrategy | string | null;
   default_intro_outro_policy?: IntroOutroPolicy | string | null;
@@ -1432,15 +1481,25 @@ export function classifyBatchPhase(
       [
         'approved',
         'synthesizing',
+        'qc_retake',
         'mixing',
+        'qc',
         'publishing',
         'awaiting_approval',
+        'held',
         'needs_media_recheck',
         'needs_auto_recheck',
         'needs_tts_reconciliation',
         'needs_publish_recheck',
         'queued',
+        'queued_gpu',
+        'queued_cpu_dsp',
+        'queued_llm',
+        'queued_tts',
+        'queued_mix',
+        'queued_publish',
         'running',
+        'probing',
         'preparing',
         'demucs',
         'transcribing',
@@ -1458,17 +1517,36 @@ export function classifyBatchPhase(
   ) {
     return 'failed';
   }
-  if (all.some((s) => ['approved', 'synthesizing', 'mixing', 'publishing'].includes(s))) {
+  if (
+    all.some((s) =>
+      [
+        'probing',
+        'preparing',
+        'demucs',
+        'transcribing',
+        'diarizing',
+        'translating',
+        'synthesizing',
+        'qc_retake',
+        'mixing',
+        'qc',
+        'publishing',
+        'running',
+      ].includes(s),
+    )
+  ) {
     return 'running';
   }
   if (
     all.some((s) =>
       [
         'awaiting_approval',
+        'held',
         'needs_media_recheck',
         'needs_auto_recheck',
         'needs_tts_reconciliation',
         'needs_publish_recheck',
+        'needs_gpu',
       ].includes(s),
     )
   ) {
@@ -1525,6 +1603,48 @@ export function cancelDubbingBatch(batchId: string): Promise<Record<string, unkn
     `/api/dubbing/batches/${encodeURIComponent(batchId)}/cancel`,
     {},
   );
+}
+
+export function pauseDubbingBatch(batchId: string): Promise<Record<string, unknown>> {
+  return post<Record<string, unknown>>(
+    `/api/dubbing/batches/${encodeURIComponent(batchId)}/pause`,
+    {},
+  );
+}
+
+export function resumeDubbingBatch(batchId: string): Promise<Record<string, unknown>> {
+  return post<Record<string, unknown>>(
+    `/api/dubbing/batches/${encodeURIComponent(batchId)}/resume`,
+    {},
+  );
+}
+
+export type DubbingBulkQueueAction =
+  | 'pause'
+  | 'resume'
+  | 'approve_recommended'
+  | 'retry'
+  | 'cancel'
+  | 'delete'
+  | 'clean_completed';
+
+export interface DubbingBulkQueueRequest {
+  action: DubbingBulkQueueAction;
+  job_ids?: string[];
+  batch_ids?: string[];
+}
+
+export function bulkQueueAction(
+  payload: DubbingBulkQueueRequest,
+): Promise<Record<string, unknown>> {
+  const body: Record<string, unknown> = { action: payload.action };
+  if (Array.isArray(payload.job_ids) && payload.job_ids.length > 0) {
+    body.job_ids = payload.job_ids;
+  }
+  if (Array.isArray(payload.batch_ids) && payload.batch_ids.length > 0) {
+    body.batch_ids = payload.batch_ids;
+  }
+  return post<Record<string, unknown>>('/api/dubbing/queue/bulk', body);
 }
 
 export function fetchJobCues(jobId: string): Promise<Record<string, unknown>> {
@@ -2139,6 +2259,8 @@ export interface DubbingJobRecord {
   batch_id?: string | null;
   label?: string | null;
   title?: string | null;
+  season_number?: number | null;
+  episode_number?: number | null;
   status?: string | null;
   stage?: string | null;
   phase?: string | null;
@@ -2305,6 +2427,14 @@ export function approveJob(
 
 export function cancelJob(jobId: string): Promise<Record<string, unknown>> {
   return post<Record<string, unknown>>(`/api/dubbing/jobs/${encodeURIComponent(jobId)}/cancel`, {});
+}
+
+export function pauseJob(jobId: string): Promise<Record<string, unknown>> {
+  return post<Record<string, unknown>>(`/api/dubbing/jobs/${encodeURIComponent(jobId)}/pause`, {});
+}
+
+export function resumeJob(jobId: string): Promise<Record<string, unknown>> {
+  return post<Record<string, unknown>>(`/api/dubbing/jobs/${encodeURIComponent(jobId)}/resume`, {});
 }
 
 function cleanRetryJobPayload(body: RetryDubbingJobRequest = {}): RetryDubbingJobRequest {

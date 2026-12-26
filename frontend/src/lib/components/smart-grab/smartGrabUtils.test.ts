@@ -252,5 +252,51 @@ describe('Smart Grab season coverage', () => {
     expect(packs[0].quality).toBe('720p');
     expect(packs[0].seeders).toBe(12);
     expect(packs[0].file.packageSelection).toBe(true);
+    expect(packs[0].packType).toBe('torrent_pack');
+    expect(packs[0].coveragePct).toBeNull();
+  });
+
+  it('collectSeasonPackCandidates excludes fshare and computes honest coverage for verified debrid packs', () => {
+    const input: SmartGrabSeasonInput[] = [
+      {
+        season: 1,
+        episode_count: 4,
+        episode_metadata_known: true,
+        episode_numbers: [1, 2, 3, 4],
+        episodes_grouped: [],
+        packages: [
+          {
+            coveredEpisodes: [1, 2],
+            result: {
+              ...file('fs-pack', 'fshare'),
+              result_source: 'fshare',
+              name: 'Show S01 Complete',
+              coverage: { kind: 'season_pack', season: 1 },
+            },
+          },
+          {
+            coveredEpisodes: [1, 2, 3],
+            result: {
+              ...file('tb-pack', 'debrid'),
+              result_source: 'debrid',
+              cached: true,
+              debrid_badge: 'TB INSTANT',
+              name: 'Show.S01.1080p.WEB-DL',
+              size: 3 * 1024 ** 3,
+              coverage: { kind: 'season_pack', season: 1 },
+            },
+          },
+        ],
+      },
+    ];
+    const packs = collectSeasonPackCandidates(input, {
+      targetSeason: 1,
+      tmdbSeasonEpisodeCounts: { 1: 4 },
+    });
+    expect(packs).toHaveLength(1);
+    expect(packs[0].packType).toBe('debrid_pack');
+    expect(packs[0].coveragePct).toBe(75);
+    expect(packs[0].missingEpisodes).toEqual([4]);
+    expect(packs[0].avgEpisodeSize).toBe(1024 ** 3);
   });
 });

@@ -77,6 +77,17 @@ impl FileOps for TempFsFileOps {
         }
     }
 
+    async fn replace(&self, source: &Path, target: &Path, kind: LinkKind) -> Result<(), CoreError> {
+        if target.is_dir() {
+            return Err(CoreError::invalid("target is a directory"));
+        }
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent).map_err(|e| CoreError::transient(e.to_string()))?;
+        }
+        let _ = fs::remove_file(target);
+        self.place(source, target, kind).await
+    }
+
     async fn remove_file(&self, path: &Path) -> Result<(), CoreError> {
         match fs::remove_file(path) {
             Ok(()) => Ok(()),

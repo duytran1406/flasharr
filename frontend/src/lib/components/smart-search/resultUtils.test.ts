@@ -17,6 +17,7 @@ import {
   resultBadges,
   resultSource,
   seasonCoverage,
+  isSeasonPackSource,
   collectResultFiles,
   summarizeVerdict,
 } from './resultUtils';
@@ -601,5 +602,36 @@ describe('smart-search resultUtils v3 adapter & DebridUI stream intelligence', (
     expect(cov.ready).toBe(3);
     expect(cov.missing).toBe(1);
     expect(cov.unverifiedPacks).toBe(1);
+  });
+
+  it('restricts season packages to torrent and debrid sources, excluding fshare', () => {
+    expect(isSeasonPackSource({ provider: 'torrent', result_source: 'torrent' })).toBe(true);
+    expect(isSeasonPackSource({ provider: 'torbox', result_source: 'debrid', cached: true })).toBe(
+      true,
+    );
+    expect(isSeasonPackSource({ provider: 'fshare', result_source: 'fshare' })).toBe(false);
+
+    const grouped = groupSearchRowsToLegacyResponse(
+      [
+        makeRow({
+          id: 'fs-pack',
+          name: 'Show S01 Complete',
+          coverage: { kind: 'season_pack', season: 1 },
+          sources: ['fshare'],
+        }),
+        makeRow({
+          id: 'tor-pack',
+          name: 'Show.S01.1080p.WEB-DL',
+          coverage: { kind: 'season_pack', season: 1 },
+          sources: ['prowlarr'],
+        }),
+      ],
+      { fshare: 'Fshare', prowlarr: 'Prowlarr' },
+      [{ season: 1, episode_count: 4, episode_metadata_known: true, episodes_grouped: [] }],
+    );
+
+    expect(grouped.seasons[0].packages).toHaveLength(1);
+    expect(grouped.seasons[0].packages![0].result!.download_ref).toBe('cand-tor-pack');
+    expect(grouped.groups[0].files.map((f) => f.download_ref)).toEqual(['cand-fs-pack']);
   });
 });

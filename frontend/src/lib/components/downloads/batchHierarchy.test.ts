@@ -273,8 +273,9 @@ describe('buildTitleBatchGroups — 3-level TV Series & 2-level Movie / Collecti
     expect(season.downloaded).toBe(160);
     expect(season.totalItems).toBe(2);
     expect(season.completedCount).toBe(1);
-    expect(season.speed).toBe(0);
+    expect(season.speed).toBe(80);
     expect(group.speed).toBe(80);
+    expect(season.episodes.every((leaf) => leaf.task.speed === 0)).toBe(true);
     expect(group.totalSize).toBe(400);
     const reordered = buildTitleBatchGroups([{ ...task, files: [...files].reverse() }])[0]!;
     expect(reordered.seasons![0]!.episodes.map((leaf) => leaf.key)).toEqual(
@@ -584,4 +585,90 @@ it('projects COMPLETED and FAILED pack children without tracking honestly instea
   });
   const failedEps = buildTitleBatchGroups([failedPack])[0]!.seasons![0]!.episodes;
   expect(failedEps.map((ep) => ep.task.state)).toEqual(['FAILED', 'FAILED']);
+});
+
+it('expands season-pack files lacking Sxx prefixes into Batch -> Season -> Episode rows', () => {
+  const pursuit = makeTask({
+    id: '515292dfbf242cd376d39bb8e3ee127a',
+    media_kind: 'series',
+    tmdb_title: 'Pursuit of Jade',
+    filename: 'Pursuit of Jade S01 2026 ViE 1080p Motchill WEB-DL HEVC',
+    target: { kind: 'season', season: 1 },
+    files: [
+      { name: 'E01.mkv', size_bytes: 500, placed_path: null, tracking: null },
+      { name: 'EP02.mkv', size_bytes: 500, placed_path: null, tracking: null },
+      { name: 'Tap 03.mkv', size_bytes: 500, placed_path: null, tracking: null },
+      { name: '04.mkv', size_bytes: 500, placed_path: null, tracking: null },
+    ],
+  });
+  const group = buildTitleBatchGroups([pursuit])[0]!;
+  expect(group.hierarchyKind).toBe('series');
+  const season = group.seasons![0]!;
+  expect(season.season).toBe(1);
+  expect(season.episodes.map((ep) => ep.label)).toEqual([
+    'S01E01 · Episode 01',
+    'S01E02 · Episode 02',
+    'S01E03 · Episode 03',
+    'S01E04 · Episode 04',
+  ]);
+
+  const directMagnet = makeTask({
+    id: 'dcb7172b3c7ce548147c2d7d34b28ebb',
+    filename: 'Show.S01.1080p',
+    files: [
+      { name: 'Show.S01E01.mkv', size_bytes: 1000, placed_path: null, tracking: null },
+      { name: 'Show.S01E02.mkv', size_bytes: 1000, placed_path: null, tracking: null },
+    ],
+  });
+  const magnetSeason = buildTitleBatchGroups([directMagnet])[0]!.seasons![0]!;
+  expect(magnetSeason.episodes.map((ep) => ep.label)).toEqual([
+    'S01E01 · Episode 01',
+    'S01E02 · Episode 02',
+  ]);
+});
+
+it('preserves live season-pack download speed on the Season header row', () => {
+  const pack = makeTask({
+    id: 'pursuit-speed',
+    media_kind: 'series',
+    tmdb_title: 'Pursuit of Jade',
+    filename: 'Pursuit of Jade S01 2026 1080p',
+    state: 'DOWNLOADING',
+    speed: 12_500_000,
+    target: { kind: 'season', season: 1 },
+    files: [
+      {
+        name: '01.mp4',
+        size_bytes: 500_000_000,
+        placed_path: null,
+        tracking: {
+          index: 0,
+          done_bytes: 250_000_000,
+          selected: true,
+          ready: false,
+          state: 'downloading',
+          error: null,
+          ticket: null,
+          import_started_at: null,
+        },
+      },
+      {
+        name: '02.mp4',
+        size_bytes: 500_000_000,
+        placed_path: null,
+        tracking: {
+          index: 1,
+          done_bytes: 0,
+          selected: true,
+          ready: false,
+          state: 'downloading',
+          error: null,
+          ticket: null,
+          import_started_at: null,
+        },
+      },
+    ],
+  });
+  const season = buildTitleBatchGroups([pack])[0]!.seasons![0]!;
+  expect(season.speed).toBe(12_500_000);
 });

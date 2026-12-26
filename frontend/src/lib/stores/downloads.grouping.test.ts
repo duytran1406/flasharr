@@ -23,6 +23,7 @@ function dto(overrides: Partial<AcquisitionDto> = {}): AcquisitionDto {
     fallback_reason: null,
     batch_id: null,
     batch_name: null,
+    needs_evaluation: false,
     ...overrides,
   };
 }

@@ -1,17 +1,18 @@
 <script lang="ts">
-  import { CheckCheck, Download, Layers, Package, Server, Sparkles, TriangleAlert, Video, Zap } from 'lucide-svelte';
-  import { Badge, Modal, PrimaryButton } from '@media-set/core-ui';
+  import { CheckCheck, Layers, Package, Server, Sparkles, TriangleAlert, Video } from 'lucide-svelte';
+  import { Modal } from '@media-set/core-ui';
   import { smartGrabStore } from '$lib/stores/smartGrab';
   import { downloadStore } from '$lib/stores/downloads.svelte';
   import { toasts } from '$lib/stores/toasts';
   import { post } from '$lib/api/client';
   import type { GrabResponse } from '$lib/api/generated/GrabResponse';
-  import { formatResultSize } from '../smart-search/resultUtils';
+  import SeasonPackBatchItem from '../smart-search/SeasonPackBatchItem.svelte';
   import SmartGrabHeader from './SmartGrabHeader.svelte';
   import SmartGrabSetCard from './SmartGrabSetCard.svelte';
   import {
     buildSmartGrabPlan,
     collectSeasonPackCandidates,
+    grabIdentity,
     uniqueGrabFiles,
     type QuickGrabScenario,
     type SmartGrabFile,
@@ -58,7 +59,10 @@
   const packCandidates = $derived.by(() => {
     const data = $smartGrabStore.data;
     return data?.seasons
-      ? collectSeasonPackCandidates(data.seasons, data.targetSeason)
+      ? collectSeasonPackCandidates(data.seasons, {
+          targetSeason: data.targetSeason,
+          tmdbSeasonEpisodeCounts: data.tmdbSeasonEpisodeCounts,
+        })
       : [];
   });
 
@@ -159,6 +163,13 @@
   async function grabFiles(files: SmartGrabFile[], fallbackCount: number) {
     const data = $smartGrabStore.data;
     if (!data || files.length === 0 || isGrabbing) return;
+    const grouped = new Map<string, SmartGrabFile[]>();
+    for (const entry of files) {
+      const id = grabIdentity(entry.file);
+      const list = grouped.get(id) ?? [];
+      list.push(entry);
+      grouped.set(id, list);
+    }
     const acquisitions = uniqueGrabFiles(files);
     isGrabbing = true;
     try {
@@ -180,6 +191,8 @@
         const chunk = acquisitions.slice(start, start + concurrency);
         const responses = await Promise.all(
           chunk.map(async (entry) => {
+            const id = grabIdentity(entry.file);
+            const groupEntries = grouped.get(id) ?? [entry];
             const candidate = entry.file.download_ref ?? entry.file.downloadRef;
             const rawUrl = entry.file.url;
             if (entry.file.verdict?.accepted === false)
@@ -188,6 +201,25 @@
             if (candidate && !candidate.includes('://') && !data.searchSessionId) {
               return { ok: false, msg: 'Search session expired. Search again before grabbing.' };
             }
+            const covKind = (entry.file.coverage as { kind?: string } | undefined)?.kind;
+            const isFromPack = covKind === 'season_pack' || covKind === 'multi_season';
+            const selectedFiles = isFromPack
+              ? [
+                  ...new Set(
+                    groupEntries
+                      .map((e) => (e.file.raw_title || e.file.name || '').trim())
+                      .filter((p) => p.length > 0),
+                  ),
+                ]
+              : [];
+            const targetOverride =
+              isFromPack && groupEntries.length === 1
+                ? {
+                    kind: 'episode' as const,
+                    season: groupEntries[0]!.seasonNum,
+                    episode: groupEntries[0]!.epNum,
+                  }
+                : undefined;
             try {
               if (candidate && data.searchSessionId && !candidate.includes('://')) {
                 await post<GrabResponse>(
@@ -196,6 +228,8 @@
                     candidate,
                     batch_id: batchId,
                     batch_name: batchName,
+                    ...(targetOverride ? { target: targetOverride } : {}),
+                    ...(selectedFiles.length > 0 ? { selected_files: selectedFiles } : {}),
                   },
                 );
                 return { ok: true };
@@ -276,7 +310,12 @@
       if (candidate && data.searchSessionId && !candidate.includes('://')) {
         await post<GrabResponse>(
           `/api/searches/${encodeURIComponent(data.searchSessionId)}/grab`,
-          { candidate, batch_id: batchId, batch_name: batchName },
+          {
+            candidate,
+            batch_id: batchId,
+            batch_name: batchName,
+            target: { kind: 'season', season: pack.season },
+          },
         );
       } else if (pack.file.url || candidate) {
         const res = await downloadStore.addDownload(
@@ -477,48 +516,16 @@
               directly below.
             </p>
             <div class="pack-list">
-              {#each packCandidates as pack (pack.id)}
-                <div class="pack-row">
-                  <div class="pack-info">
-                    <div class="pack-badges">
-                      <Badge tone="warning" size="xs" mono>
-                        S{String(pack.season).padStart(2, '0')} PACK
-                      </Badge>
-                      <Badge
-                        tone={pack.cached ? 'success' : pack.source === 'fshare' ? 'primary' : 'neutral'}
-                        size="xs"
-                        mono
-                      >
-                        {#if pack.cached}<Zap size={10} aria-hidden="true" />TB INSTANT{:else}{pack.source.toUpperCase()}{/if}
-                      </Badge>
-                      <Badge tone="info" size="xs" mono>{pack.quality}</Badge>
-                      {#if pack.verifiedEpisodeCount > 0}
-                        <Badge tone="success" size="xs" mono>
-                          {pack.verifiedEpisodeCount} verified eps
-                        </Badge>
-                      {:else}
-                        <Badge tone="neutral" size="xs">Unverified contents</Badge>
-                      {/if}
-                    </div>
-                    <div class="pack-title" title={pack.name}>{pack.name}</div>
-                    <div class="pack-meta">
-                      <span>{pack.size > 0 ? formatResultSize(pack.size) : 'Size unknown'}</span>
-                      {#if pack.seeders !== null}
-                        <span>· {pack.seeders} seeders</span>
-                      {/if}
-                    </div>
-                  </div>
-                  <div class="pack-action">
-                    <PrimaryButton
-                      size="sm"
-                      loading={isGrabbing}
-                      disabled={isGrabbing}
-                      onclick={() => void grabPackCandidate(pack)}
-                    >
-                      <Download size={14} aria-hidden="true" /> Grab pack
-                    </PrimaryButton>
-                  </div>
-                </div>
+              {#each packCandidates as pack, idx (pack.id)}
+                <SeasonPackBatchItem
+                  file={pack.file}
+                  season={pack.season}
+                  totalSeasonEpisodes={pack.totalSeasonEpisodes}
+                  expectedEpisodeNumbers={plan.allExpectedEpisodes}
+                  rank={idx + 1}
+                  {isGrabbing}
+                  onGrabPack={() => void grabPackCandidate(pack)}
+                />
               {/each}
             </div>
           {/if}
@@ -700,51 +707,8 @@
   .pack-list {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-  }
-
-  .pack-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: var(--cui-space-sm);
-    padding: 12px 14px;
-    border: 1px solid var(--cui-line);
-    clip-path: var(--cui-chamfer-sm);
-    background: var(--cui-surface-2);
-  }
-
-  .pack-info {
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  .pack-badges {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-  }
-
-  .pack-title {
-    font-size: var(--cui-text-sm);
-    font-weight: 700;
-    color: var(--cui-text-primary);
-    overflow-wrap: anywhere;
-  }
-
-  .pack-meta {
-    display: flex;
-    gap: 6px;
-    font-family: var(--cui-font-mono);
-    font-size: 0.72rem;
-    color: var(--cui-text-secondary);
-  }
-
-  .pack-action {
-    flex: none;
+    border-top: 1px solid var(--cui-line);
+    border-bottom: 1px solid var(--cui-line);
   }
 
   .panel-empty,
@@ -770,15 +734,6 @@
     max-width: 48ch;
     font-size: var(--cui-text-xs);
     color: var(--cui-text-tertiary);
-  }
-
-  @media (max-width: 640px) {
-    .pack-row {
-      grid-template-columns: 1fr;
-    }
-    .pack-action :global(button) {
-      width: 100%;
-    }
   }
 
   @media (prefers-reduced-motion: reduce) {

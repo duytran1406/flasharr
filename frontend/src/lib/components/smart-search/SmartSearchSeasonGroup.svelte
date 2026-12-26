@@ -1,6 +1,12 @@
 <script lang="ts">
+  import { Badge, Disclosure, navigateDisclosure } from '@media-set/core-ui';
+  import { Package } from 'lucide-svelte';
+  import SeasonPackBatchItem from './SeasonPackBatchItem.svelte';
   import SmartSearchEpisodeGroup from './SmartSearchEpisodeGroup.svelte';
   import {
+    formatResultSize,
+    rankReleases,
+    resultSource,
     seasonPackageReleases,
     seasonCoverage,
     type RawSearchResult,
@@ -31,12 +37,40 @@
     onManualAdd,
   }: Props = $props();
 
-  const packages = $derived(seasonPackageReleases(season, source));
-  const packsEntry = $derived<SmartSearchEpisodeGroupLike>({
-    episode_number: 'PACKS',
-    name: 'Season packs',
-    files: packages,
+  const packages = $derived(rankReleases(seasonPackageReleases(season, source)));
+  const packsPanelId = $props.id();
+  const packsExpanded = $derived(Boolean(expandedEpisodes[`packs-${season.season}`]));
+  const debridPackCount = $derived(
+    packages.filter(
+      (p) =>
+        resultSource(p) === 'debrid' ||
+        p.cached === true ||
+        p.availability === 'cached' ||
+        p.debrid_cache_state === 'instant',
+    ).length,
+  );
+  const torrentPackCount = $derived(packages.length - debridPackCount);
+  const verifiedPackCount = $derived(
+    packages.filter((p) => Boolean(p.packFiles?.length || p.coveredEpisodes?.length)).length,
+  );
+  const packSizeRange = $derived.by(() => {
+    const sizes = packages.map((p) => Number(p.size ?? p.size_bytes ?? 0)).filter((s) => s > 0);
+    if (sizes.length === 0) return null;
+    const min = Math.min(...sizes);
+    const max = Math.max(...sizes);
+    return min === max
+      ? formatResultSize(min)
+      : `${formatResultSize(min)}–${formatResultSize(max)}`;
   });
+  const expectedEpisodeNumbers = $derived(
+    season.episode_numbers?.length
+      ? season.episode_numbers
+      : season.episode_metadata_known && season.episodes_grouped?.length
+        ? season.episodes_grouped
+            .map((ep) => Number(ep.episode_number))
+            .filter((n) => Number.isInteger(n) && n > 0)
+        : [],
+  );
   const episodes = $derived(
     (season.episodes_grouped ?? []).filter((ep) => ep.episode_number !== 0),
   );
@@ -96,15 +130,62 @@
       </p>{/if}
     <div class="episode-list u044-group">
       {#if packages.length > 0}
-        <SmartSearchEpisodeGroup
-          ep={packsEntry}
-          season={season.season}
-          expanded={expandedEpisodes[`packs-${season.season}`]}
-          {source}
-          onToggle={() => onToggleEpisode?.(`packs-${season.season}`)}
-          {onDownload}
-          {onDetails}
-        />
+        <div class="packs-batch-row">
+          <button
+            class="packs-trigger u044-q"
+            type="button"
+            id="{packsPanelId}-trigger"
+            aria-controls={packsPanelId}
+            onkeydown={navigateDisclosure}
+            aria-expanded={packsExpanded}
+            onclick={() => onToggleEpisode?.(`packs-${season.season}`)}
+          >
+            <span class="packs-thumb" aria-hidden="true">
+              <Package size={18} />
+              <span class="packs-thumb-code">PACKS</span>
+            </span>
+            <span class="packs-main">
+              <span class="packs-head-line">
+                <Badge
+                  text={`S${String(season.season).padStart(2, '0')} PACKS`}
+                  tone="warning"
+                  size="xs"
+                  mono
+                  noDot
+                />
+                <strong class="packs-title">
+                  {packages.length} pack{packages.length === 1 ? '' : 's'}
+                </strong>
+                {#if verifiedPackCount > 0}
+                  <Badge text={`${verifiedPackCount} verified`} tone="success" size="xs" />
+                {/if}
+              </span>
+              <span class="packs-meta-line">
+                {#if debridPackCount > 0}<span>{debridPackCount} debrid</span>{/if}
+                {#if debridPackCount > 0 && torrentPackCount > 0}<span class="sep">·</span>{/if}
+                {#if torrentPackCount > 0}<span>{torrentPackCount} torrent</span>{/if}
+                {#if packSizeRange}<span class="sep">·</span><span>{packSizeRange}</span>{/if}
+              </span>
+            </span>
+            <span class="cui-disclosure-trigger-pm" aria-hidden="true"></span>
+          </button>
+          <Disclosure bodyOnly id={packsPanelId} open={packsExpanded}>
+            <div class="packs-batch-list">
+              {#each packages as pack, idx (`${pack.download_ref ?? pack.info_hash ?? pack.url ?? pack.name ?? 'pack'}-${idx}`)}
+                <SeasonPackBatchItem
+                  file={pack}
+                  season={season.season}
+                  totalSeasonEpisodes={coverage.total}
+                  {expectedEpisodeNumbers}
+                  rank={idx + 1}
+                  onGrabPack={(file, event) => onDownload?.(file, event)}
+                  onGrabFile={(file, event) => onDownload?.(file, event)}
+                  {onDetails}
+                />
+              {/each}
+            </div>
+          </Disclosure>
+        </div>
       {/if}
       {#each episodes as ep (ep.episode_number)}
         {@const key = `ep-${season.season}-${ep.episode_number}`}
@@ -205,9 +286,96 @@
     gap: 8px;
     margin-top: var(--cui-space-sm);
   }
+  .packs-batch-row {
+    border: 1px solid color-mix(in srgb, var(--cui-warning) 35%, var(--cui-line));
+    clip-path: var(--cui-chamfer-sm);
+    background: color-mix(in srgb, var(--cui-surface-2) 65%, transparent);
+    box-shadow: inset 2px 0 color-mix(in srgb, var(--cui-warning) 60%, transparent);
+    overflow: hidden;
+  }
+  .packs-trigger {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-height: 64px;
+    gap: var(--cui-space-sm);
+    padding: 8px 12px;
+    border: 0;
+    background: transparent;
+    color: var(--cui-text-primary);
+    cursor: pointer;
+    text-align: start;
+    font: inherit;
+    font-size: var(--cui-text-sm);
+    transition: background-color var(--cui-duration-fast) var(--cui-ease-out);
+  }
+  @media (hover: hover) {
+    .packs-trigger:hover {
+      background: var(--cui-surface-hover);
+    }
+  }
+  .packs-trigger[aria-expanded='true'] {
+    background: var(--cui-surface-selected);
+  }
+  .packs-trigger:focus-visible {
+    outline: 2px solid var(--cui-primary);
+    outline-offset: -2px;
+  }
+  .packs-thumb {
+    flex: none;
+    width: 88px;
+    height: 50px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    border: 1px solid color-mix(in srgb, var(--cui-warning) 35%, var(--cui-line));
+    clip-path: var(--cui-chamfer-xs);
+    color: var(--cui-warning);
+    background: color-mix(in srgb, var(--cui-warning) 8%, var(--cui-surface-1));
+  }
+  .packs-thumb-code {
+    font: 700 0.62rem/1 var(--cui-font-mono);
+    letter-spacing: 0.04em;
+  }
+  .packs-main {
+    display: grid;
+    gap: 4px;
+    flex: 1;
+    min-width: 0;
+  }
+  .packs-head-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+  }
+  .packs-title {
+    color: var(--cui-text-primary);
+    font-size: var(--cui-text-sm);
+    font-weight: 700;
+  }
+  .packs-meta-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    color: var(--cui-text-secondary);
+    font-family: var(--cui-font-mono);
+    font-size: 0.7rem;
+  }
+  .packs-meta-line .sep {
+    color: var(--cui-text-tertiary);
+  }
+  .packs-batch-list {
+    border-top: 1px solid var(--cui-line);
+    background: color-mix(in srgb, var(--cui-surface-0) 78%, var(--cui-surface-1));
+  }
   @media (prefers-reduced-motion: reduce) {
     .coverage-fill-available,
-    .coverage-fill-owned {
+    .coverage-fill-owned,
+    .packs-trigger {
       transition: none;
     }
   }

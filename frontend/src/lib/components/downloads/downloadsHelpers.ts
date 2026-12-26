@@ -15,6 +15,7 @@ import type {
 } from '$lib/stores/downloads.svelte';
 import type { BatchHierarchyKind, BatchSubItem, SeasonSubGroup } from './batchHierarchy';
 import { aggregateQueueSource } from './mediaQueue';
+import { appendTvTmdbSource, parseTvInfoPath, TV_TMDB_SOURCE } from '$lib/utils/tvRoute';
 
 /** Status priority for urgency-based sorting (lower = more urgent). */
 export const STATUS_PRIORITY: Record<string, number> = {
@@ -266,6 +267,7 @@ export interface BatchMediaInfoTarget {
   kind: 'tv' | 'collection' | 'movie';
   id: string;
   path: string;
+  source?: typeof TV_TMDB_SOURCE;
 }
 
 /**
@@ -303,15 +305,30 @@ export function resolveBatchMediaInfoPath(group: BatchGroup): BatchMediaInfoTarg
       (t) => Number.isSafeInteger(t.tmdb_id) && (t.tmdb_id ?? 0) > 0,
     )?.tmdb_id;
     if (tmdbId != null) {
-      return { kind: 'tv', id: String(tmdbId), path: `/tv/${tmdbId}` };
+      return {
+        kind: 'tv',
+        id: String(tmdbId),
+        path: appendTvTmdbSource(`/tv/${tmdbId}`),
+        source: TV_TMDB_SOURCE,
+      };
     }
     if (tvTmdbMatch?.[1]) {
-      return { kind: 'tv', id: tvTmdbMatch[1], path: `/tv/${tvTmdbMatch[1]}` };
+      return {
+        kind: 'tv',
+        id: tvTmdbMatch[1],
+        path: appendTvTmdbSource(`/tv/${tvTmdbMatch[1]}`),
+        source: TV_TMDB_SOURCE,
+      };
     }
     for (const t of group.downloads) {
-      const m = /^\/tv\/(\d+)/.exec(t.info_path ?? '');
-      if (m?.[1]) {
-        return { kind: 'tv', id: m[1], path: `/tv/${m[1]}` };
+      const parsed = parseTvInfoPath(t.info_path);
+      if (parsed) {
+        return {
+          kind: 'tv',
+          id: parsed.id,
+          path: parsed.source === TV_TMDB_SOURCE ? appendTvTmdbSource(`/tv/${parsed.id}`) : `/tv/${parsed.id}`,
+          ...(parsed.source ? { source: parsed.source } : {}),
+        };
       }
     }
     return null;

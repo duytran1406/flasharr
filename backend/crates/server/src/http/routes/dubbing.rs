@@ -16,10 +16,11 @@ use serde_json::Value;
 
 use crate::http::{
     dto::dubbing::{
-        DubbingBatchesQuery, DubbingConfigDto, DubbingExportQuery, DubbingHandoverContextDto,
-        DubbingJobsQuery, DubbingRefreshQuery, DubbingResolveMappingQuery, DubbingRetryJobQuery,
-        DubbingVoiceRecommendationsQuery, DubbingVoiceSampleQuery, DubbingVoicesQuery,
-        ExpandDubbingScopeRequest, SyncRosterRequestDto, UpdateDubbingConfigRequest,
+        DubbingBatchesQuery, DubbingBulkQueueRequestDto, DubbingConfigDto, DubbingExportQuery,
+        DubbingHandoverContextDto, DubbingJobsQuery, DubbingRefreshQuery,
+        DubbingResolveMappingQuery, DubbingRetryJobQuery, DubbingVoiceRecommendationsQuery,
+        DubbingVoiceSampleQuery, DubbingVoicesQuery, ExpandDubbingScopeRequest,
+        SyncRosterRequestDto, UpdateDubbingConfigRequest,
     },
     error::ApiError,
     extract::{ApiJson, ApiPath, ApiQuery},
@@ -372,6 +373,34 @@ pub async fn cancel_batch(
     ))
 }
 
+pub async fn pause_batch(
+    State(state): State<AppState>,
+    ApiPath(batch_id): ApiPath<String>,
+) -> Result<Response, ApiError> {
+    let id = validate_segment(&batch_id, "batch_id")?;
+    let path = format!("/api/v1/batches/{id}/pause");
+    Ok(json_response(
+        state
+            .dubbing()?
+            .proxy_json(DubbingMethod::Post, &path, None)
+            .await?,
+    ))
+}
+
+pub async fn resume_batch(
+    State(state): State<AppState>,
+    ApiPath(batch_id): ApiPath<String>,
+) -> Result<Response, ApiError> {
+    let id = validate_segment(&batch_id, "batch_id")?;
+    let path = format!("/api/v1/batches/{id}/resume");
+    Ok(json_response(
+        state
+            .dubbing()?
+            .proxy_json(DubbingMethod::Post, &path, None)
+            .await?,
+    ))
+}
+
 pub async fn get_job_cues(
     State(state): State<AppState>,
     ApiPath(job_id): ApiPath<String>,
@@ -679,6 +708,50 @@ pub async fn cancel_job(
         state
             .dubbing()?
             .proxy_json(DubbingMethod::Post, &path, None)
+            .await?,
+    ))
+}
+
+pub async fn pause_job(
+    State(state): State<AppState>,
+    ApiPath(job_id): ApiPath<String>,
+) -> Result<Response, ApiError> {
+    let id = validate_segment(&job_id, "job_id")?;
+    let path = format!("/api/v1/jobs/{id}/pause");
+    Ok(json_response(
+        state
+            .dubbing()?
+            .proxy_json(DubbingMethod::Post, &path, None)
+            .await?,
+    ))
+}
+
+pub async fn resume_job(
+    State(state): State<AppState>,
+    ApiPath(job_id): ApiPath<String>,
+) -> Result<Response, ApiError> {
+    let id = validate_segment(&job_id, "job_id")?;
+    let path = format!("/api/v1/jobs/{id}/resume");
+    Ok(json_response(
+        state
+            .dubbing()?
+            .proxy_json(DubbingMethod::Post, &path, None)
+            .await?,
+    ))
+}
+
+pub async fn bulk_queue_action(
+    State(state): State<AppState>,
+    ApiJson(req): ApiJson<DubbingBulkQueueRequestDto>,
+) -> Result<Response, ApiError> {
+    Ok(json_response(
+        state
+            .dubbing()?
+            .proxy_json(
+                DubbingMethod::Post,
+                "/api/v1/queue/bulk",
+                Some(req.to_upstream_json()),
+            )
             .await?,
     ))
 }

@@ -35,7 +35,7 @@
       <div class="title-block">
         <h2 class="modal-title">{title}</h2>
         <p class="modal-subtitle">
-          Smart Grab · Build Season Plan{downloadedCount > 0
+          Smart Grab · Multi-source cherry-pick{downloadedCount > 0
             ? ` · ${downloadedCount} already downloaded`
             : ''}
         </p>

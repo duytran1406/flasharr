@@ -1,12 +1,14 @@
 //! Embedded Bazarr-lite (`vi` + `en`) subtitle domain, deterministic scorer,
 //! UTF-8 normalizer, and sidecar orchestration service (`KR3.3`, `ADR-0020`).
 
+pub mod dubarr_fallback;
 pub mod scorer;
 pub mod service;
 
 #[cfg(test)]
 mod tests;
 
+pub use dubarr_fallback::{DubarrSubtitleProvider, DUBARR_SUBTITLE_PROVIDER_ID};
 pub use scorer::{
     rank_candidates, score_candidate, ScoredSubtitleCandidate, SubtitleScoreBreakdown,
     SubtitleVetoReason,

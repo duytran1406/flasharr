@@ -5,6 +5,7 @@
   import { prefersReducedMotion } from 'svelte/motion';
   import { SvelteSet } from 'svelte/reactivity';
   import { resolve } from '$app/paths';
+  import { appendTvTmdbSource } from '$lib/utils/tvRoute';
   import Carousel3D from '$lib/components/discover/Carousel3D.svelte';
   import ActiveQueueCard from '$lib/components/dashboard/ActiveQueueCard.svelte';
   import CalendarWidget from '$lib/components/dashboard/CalendarWidget.svelte';
@@ -458,14 +459,16 @@
         {:else if allTrendingItems.length > 0}
           <Carousel3D items={allTrendingItems} {autoplay} bind:currentIndex={heroIndex}>
             {#snippet children(item, current)}
+              <!-- eslint-disable svelte/no-navigation-without-resolve -- preserving source=tmdb query on resolved /tv/[id] route -->
               <a
                 draggable="false"
                 tabindex={current ? 0 : -1}
                 href={item.media_type === 'tv'
-                  ? resolve('/tv/[id]', { id: String(item.id) })
+                  ? appendTvTmdbSource(resolve('/tv/[id]', { id: String(item.id) }))
                   : resolve('/movie/[id]', { id: String(item.id) })}
                 class="banner-card"
               >
+              <!-- eslint-enable svelte/no-navigation-without-resolve -->
                 <img
                   src={getBackdropUrlOrPlaceholder(item.backdrop_path, 'w780')}
                   alt=""

@@ -302,6 +302,12 @@ export function matchesSourceFilter(result: RawSearchResult, filter: SourceFilte
   return filter === 'all' || filter === 'best' || resultSource(result) === filter;
 }
 
+/** True only when a release is a torrent season pack or debrid torrent pack ID. */
+export function isSeasonPackSource(result: RawSearchResult): boolean {
+  const src = resultSource(result);
+  return src === 'torrent' || src === 'debrid';
+}
+
 /** Every release of a response: season packages + episode files, or quality-group files. */
 export function collectResultFiles(
   response: SmartSearchResponseLike | null | undefined,
@@ -569,6 +575,8 @@ export function seasonPackageReleases(
 ): RawSearchResult[] {
   return (season?.packages ?? [])
     .map((pkg): RawSearchResult | null => {
+      if (!pkg.result) return null;
+      if (episode === undefined && !isSeasonPackSource(pkg.result)) return null;
       const covered: number[] = pkg.coveredEpisodes ?? pkg.covered_episodes ?? [];
       const target = episode ?? (covered.length === 1 ? covered[0] : undefined);
       const episodeFiles = pkg.episodeFiles ?? pkg.episode_files ?? {};
@@ -1214,14 +1222,30 @@ export function groupSearchRowsToLegacyResponse(
             };
           }
         }
-        // Only a verified Debrid manifest populates coveredEpisodes; unverified labels stay [].
-        ensure(number).packages!.push({
-          result: file,
-          coveredEpisodes: verifiedEpisodes,
-          episodeFiles,
-          fileIndices,
-          ...(seasonFiles.length ? { packFiles: seasonFiles } : {}),
-        });
+        if (isSeasonPackSource(file)) {
+          // Only a verified Debrid manifest populates coveredEpisodes; unverified labels stay [].
+          ensure(number).packages!.push({
+            result: file,
+            coveredEpisodes: verifiedEpisodes,
+            episodeFiles,
+            fileIndices,
+            ...(seasonFiles.length ? { packFiles: seasonFiles } : {}),
+          });
+        } else if (verifiedEpisodes.length > 0) {
+          const season = ensure(number);
+          for (const epNum of verifiedEpisodes) {
+            const epFile = episodeFiles[epNum];
+            if (!epFile) continue;
+            let group = season.episodes_grouped!.find((ep) => ep.episode_number === epNum);
+            if (!group) {
+              group = { episode_number: epNum, name: `Episode ${epNum}`, files: [] };
+              season.episodes_grouped!.push(group);
+            }
+            group.files!.push(epFile);
+          }
+        } else {
+          ungrouped.push(file);
+        }
       }
     } else ungrouped.push(file);
   });

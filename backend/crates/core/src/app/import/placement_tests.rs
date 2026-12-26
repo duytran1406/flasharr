@@ -497,3 +497,131 @@ async fn placement_reuses_existing_catalog_folder_and_falls_back_when_outside_ro
         )]
     );
 }
+
+#[tokio::test]
+async fn conflict_resolution_overwrite_and_skip_and_inspect_work() {
+    use crate::domain::plan::ConflictResolution;
+
+    // 1. Inspect detects conflict with sizes.
+    let fs = Arc::new(FakeFileOps::new());
+    fs.add_dir(MOVIES);
+    fs.add_file("/downloads/m1/Film.2000.1080p.mkv", 2_000);
+    fs.add_file("/media/Movies/Film (2000)/Film (2000).mkv", 1_000);
+    let mut acq = acquisition(
+        "m1",
+        Some(media(MediaKind::Movie, "Film", Some(2000))),
+        Some(Target::Movie),
+        &[("Film.2000.1080p.mkv", 2_000)],
+    );
+    let placement = Placement::new(fs.clone(), Arc::new(FixedConfig(config(LinkKind::Move))));
+
+    let inspection = placement.inspect_for_evaluation(&acq, None).await.unwrap();
+    assert_eq!(inspection.moves.len(), 1);
+    assert_eq!(
+        inspection.moves[0].status,
+        InspectedMoveStatus::Conflict {
+            source_exists: true,
+            source_size: Some(2_000),
+            target_size: Some(1_000),
+        }
+    );
+
+    // 2. Without resolution, placement fails without overwriting.
+    let failed = placement.run(&acq).await.unwrap();
+    assert_eq!(failed.outcome(), PlacementOutcome::Failed);
+    assert_eq!(
+        fs.file_size(Path::new("/media/Movies/Film (2000)/Film (2000).mkv")),
+        Some(1_000)
+    );
+
+    // 3. Overwrite replaces the existing target atomically.
+    acq.plan
+        .post_mut()
+        .conflict_resolutions
+        .insert("Film.2000.1080p.mkv".into(), ConflictResolution::Overwrite);
+    let replaced = placement.run(&acq).await.unwrap();
+    assert_eq!(replaced.outcome(), PlacementOutcome::Placed);
+    assert_eq!(
+        fs.file_size(Path::new("/media/Movies/Film (2000)/Film (2000).mkv")),
+        Some(2_000)
+    );
+    assert_eq!(fs.file_size(Path::new("/downloads/m1/Film.2000.1080p.mkv")), None);
+
+    // 4. Skip for Move cleans up staging source and leaves existing target intact.
+    let fs_skip_move = Arc::new(FakeFileOps::new());
+    fs_skip_move.add_dir(MOVIES);
+    fs_skip_move.add_file("/downloads/m2/Film.2000.720p.mkv", 800);
+    fs_skip_move.add_file("/media/Movies/Film (2000)/Film (2000).mkv", 1_500);
+    let mut skip_acq = acquisition(
+        "m2",
+        Some(media(MediaKind::Movie, "Film", Some(2000))),
+        Some(Target::Movie),
+        &[("Film.2000.720p.mkv", 800)],
+    );
+    skip_acq
+        .plan
+        .post_mut()
+        .conflict_resolutions
+        .insert("Film.2000.720p.mkv".into(), ConflictResolution::Skip);
+    let p_move = Placement::new(
+        fs_skip_move.clone(),
+        Arc::new(FixedConfig(config(LinkKind::Move))),
+    );
+    let skip_report = p_move.run(&skip_acq).await.unwrap();
+    assert_eq!(skip_report.outcome(), PlacementOutcome::NothingToPlace);
+    assert!(matches!(
+        skip_report.files[0].outcome,
+        FileOutcome::Skipped(SkipReason::UserSkippedConflict)
+    ));
+    assert_eq!(
+        fs_skip_move.file_size(Path::new("/media/Movies/Film (2000)/Film (2000).mkv")),
+        Some(1_500)
+    );
+    assert_eq!(
+        fs_skip_move.file_size(Path::new("/downloads/m2/Film.2000.720p.mkv")),
+        None,
+        "Move skip should remove staging file"
+    );
+
+    // 5. Skip for Hardlink keeps torrent source intact for seeding.
+    let fs_skip_hl = Arc::new(FakeFileOps::new());
+    fs_skip_hl.add_dir(MOVIES);
+    fs_skip_hl.add_file("/downloads/m2/Film.2000.720p.mkv", 800);
+    fs_skip_hl.add_file("/media/Movies/Film (2000)/Film (2000).mkv", 1_500);
+    let p_hl = Placement::new(
+        fs_skip_hl.clone(),
+        Arc::new(FixedConfig(config(LinkKind::Hardlink))),
+    );
+    let skip_hl_report = p_hl.run(&skip_acq).await.unwrap();
+    assert_eq!(skip_hl_report.outcome(), PlacementOutcome::NothingToPlace);
+    assert_eq!(
+        fs_skip_hl.file_size(Path::new("/downloads/m2/Film.2000.720p.mkv")),
+        Some(800),
+        "Hardlink skip must keep seeding source"
+    );
+}
+
+#[test]
+fn season_pack_without_sxx_prefix_plans_all_episodes() {
+    let acq = pack(&["E01.mkv", "EP02.mkv", "Tap 03.mkv", "04.mkv"]);
+    let cfg = config(LinkKind::Hardlink);
+    let PlanOutcome::Plan(built) = plan(&acq, Path::new("/downloads/p1"), &cfg) else {
+        panic!("expected plan");
+    };
+    assert!(built.skipped.is_empty(), "{:?}", built.skipped);
+    assert!(built.rejected.is_empty(), "{:?}", built.rejected);
+    let targets: Vec<String> = built
+        .moves
+        .iter()
+        .map(|m| m.target.display().to_string())
+        .collect();
+    assert_eq!(
+        targets,
+        vec![
+            "/media/TV/Show (2020)/Season 1/Show (2020) - S01E01.mkv",
+            "/media/TV/Show (2020)/Season 1/Show (2020) - S01E02.mkv",
+            "/media/TV/Show (2020)/Season 1/Show (2020) - S01E03.mkv",
+            "/media/TV/Show (2020)/Season 1/Show (2020) - S01E04.mkv",
+        ]
+    );
+}

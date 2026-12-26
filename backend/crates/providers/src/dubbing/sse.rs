@@ -88,10 +88,51 @@ impl SseParser {
 /// Returns true for Dubarr SSE event types relayed onto WS `Topic::Dubbing`.
 pub fn is_relayable_event(event_type: &str) -> bool {
     event_type.starts_with("job.")
-        || matches!(
-            event_type,
-            "batch.updated" | "batch.deleted" | "batch.options_patched" | "settings.updated"
-        )
+        || event_type.starts_with("batch.")
+        || event_type.starts_with("queue.")
+        || event_type.starts_with("pool.")
+        || matches!(event_type, "governor.zone_changed" | "settings.updated")
+}
+
+/// Infers a lifecycle status from `job.<status>` when the event payload omits `status`.
+fn infer_job_status(event_type: &str) -> Option<String> {
+    let raw = event_type.strip_prefix("job.")?;
+    let known = matches!(
+        raw,
+        "queued"
+            | "approved"
+            | "queued_gpu"
+            | "queued_cpu_dsp"
+            | "queued_llm"
+            | "queued_tts"
+            | "queued_mix"
+            | "queued_publish"
+            | "held"
+            | "probing"
+            | "preparing"
+            | "demucs"
+            | "transcribing"
+            | "diarizing"
+            | "translating"
+            | "awaiting_approval"
+            | "needs_media_recheck"
+            | "needs_auto_recheck"
+            | "needs_gpu"
+            | "needs_tts_reconciliation"
+            | "needs_publish_recheck"
+            | "synthesizing"
+            | "qc_retake"
+            | "mixing"
+            | "qc"
+            | "publishing"
+            | "completed"
+            | "published"
+            | "partial"
+            | "failed"
+            | "cancelled"
+            | "skipped"
+    );
+    known.then(|| raw.to_owned())
 }
 
 /// Converts a parsed [`SseFrame`] into [`DomainEvent::DubbingEvent`] when relayable.
@@ -106,6 +147,7 @@ pub fn parse_dubbing_event(frame: &SseFrame) -> Option<DomainEvent> {
         return None;
     }
     let data = payload.get("data").unwrap_or(&payload);
+    let status = str_field(data, "status").or_else(|| infer_job_status(&event_type));
     let progress_bps = data
         .get("progress")
         .and_then(Value::as_f64)
@@ -115,7 +157,7 @@ pub fn parse_dubbing_event(frame: &SseFrame) -> Option<DomainEvent> {
         event_type,
         batch_id: str_field(data, "batch_id"),
         job_id: str_field(data, "job_id"),
-        status: str_field(data, "status"),
+        status,
         progress_bps,
         label: str_field(data, "label"),
         message: str_field(data, "message"),
@@ -234,5 +276,48 @@ mod tests {
         };
         let event = parse_dubbing_event(&batch).unwrap();
         assert_eq!(event.item_key(), "dubbing:batch:b9");
+    }
+
+    #[test]
+    fn infers_v63_queued_phase_and_held_statuses_and_relays_queue_events() {
+        for (ev, expected_status) in [
+            ("job.queued_gpu", "queued_gpu"),
+            ("job.queued_cpu_dsp", "queued_cpu_dsp"),
+            ("job.queued_llm", "queued_llm"),
+            ("job.queued_tts", "queued_tts"),
+            ("job.queued_mix", "queued_mix"),
+            ("job.queued_publish", "queued_publish"),
+            ("job.held", "held"),
+        ] {
+            let frame = SseFrame {
+                event: Some(ev.to_owned()),
+                data: format!(
+                    r#"{{"type":"{ev}","data":{{"batch_id":"b63","job_id":"j63"}}}}"#
+                ),
+            };
+            match parse_dubbing_event(&frame).expect(ev) {
+                DomainEvent::DubbingEvent { status, .. } => {
+                    assert_eq!(status.as_deref(), Some(expected_status), "for {ev}");
+                }
+                other => panic!("unexpected event: {other:?}"),
+            }
+        }
+
+        for ev in [
+            "batch.paused",
+            "batch.resumed",
+            "queue.bulk",
+            "pool.updated",
+            "governor.zone_changed",
+        ] {
+            let frame = SseFrame {
+                event: Some(ev.to_owned()),
+                data: format!(r#"{{"type":"{ev}","data":{{"batch_id":"b63"}}}}"#),
+            };
+            assert!(
+                parse_dubbing_event(&frame).is_some(),
+                "expected {ev} to be relayable"
+            );
+        }
     }
 }

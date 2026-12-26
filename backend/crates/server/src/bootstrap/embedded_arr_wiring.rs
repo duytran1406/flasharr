@@ -14,7 +14,7 @@ use flasharr_core::{
             RssSeenStore,
         },
         registry::Registry,
-        subtitles::{EnsureSubtitlesOptions, SubtitleService},
+        subtitles::{DubarrSubtitleProvider, EnsureSubtitlesOptions, SubtitleService},
     },
     domain::{media::MediaRef, CoreError},
     ports::{
@@ -251,6 +251,9 @@ impl RegistryPostImportHook {
             if let Some(fallback) = &self.subtitles.fallback_provider {
                 active.push(Arc::clone(fallback));
             }
+        }
+        if let Some(dubbing) = &self.dubbing {
+            active.push(Arc::new(DubarrSubtitleProvider::new(Arc::clone(dubbing))));
         }
         active
     }

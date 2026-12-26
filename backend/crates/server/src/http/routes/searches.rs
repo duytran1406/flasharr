@@ -216,8 +216,14 @@ pub async fn grab(
             _ => None,
         },
     };
+    let target_override = body
+        .target
+        .as_ref()
+        .map(Target::try_from)
+        .transpose()
+        .map_err(|message| field_error("target", &message))?;
     let (media, target, collection) =
-        correlate_grab_metadata(session.as_deref(), &candidate.release.coverage);
+        correlate_grab_metadata(session.as_deref(), &candidate.release.coverage, target_override);
     let identified_media = media.as_ref().ok_or_else(|| {
         ApiError::new(
             ErrorCode::Invalid,
@@ -238,6 +244,51 @@ pub async fn grab(
     } else {
         (body.batch_id.clone(), body.batch_name.clone())
     };
+    let selected_files = body.selected_files.unwrap_or_default();
+    let candidate_paths: Vec<String> = candidate
+        .files
+        .iter()
+        .map(|file| {
+            let path = file.path.trim();
+            if path.is_empty() {
+                file.name.clone()
+            } else {
+                file.path.clone()
+            }
+        })
+        .collect();
+    let allowed_indices =
+        flasharr_core::domain::release::file_select::select_torrent_file_indices(
+            &candidate_paths,
+            target.as_ref(),
+            &selected_files,
+        )
+        .ok()
+        .flatten();
+    let initial_files = candidate
+        .files
+        .into_iter()
+        .enumerate()
+        .filter(|(idx, _)| {
+            allowed_indices
+                .as_ref()
+                .is_none_or(|list| list.contains(idx))
+        })
+        .map(|(_, file)| {
+            let path = file.path.trim();
+            let name = if path.is_empty() {
+                file.name
+            } else {
+                file.path
+            };
+            flasharr_core::domain::acquisition::AcquisitionFile {
+                name,
+                size_bytes: (file.size_bytes > 0).then_some(file.size_bytes),
+                placed_path: None,
+                tracking: None,
+            }
+        })
+        .collect();
     let request = NewAcquisition {
         locator: candidate.locator,
         origin: Origin::Ui,
@@ -247,6 +298,8 @@ pub async fn grab(
         cache_hint,
         batch_id,
         batch_name,
+        initial_files,
+        selected_files,
     };
     let (acquisition, duplicate) = match acquisitions.create(request).await? {
         CreateOutcome::Created(created) => (*created, false),
@@ -304,12 +357,19 @@ fn request_of(body: &StartSearchRequest) -> Result<SearchRequest, ApiError> {
 fn correlate_grab_metadata(
     session: Option<&SearchSession>,
     coverage: &Coverage,
+    target_override: Option<Target>,
 ) -> (Option<MediaRef>, Option<Target>, Option<CollectionRef>) {
     let Some(session) = session else {
-        return (None, None, None);
+        return (None, target_override, None);
     };
     let mut media = session.intent.media.clone();
     let has_ids = media.ids.tmdb.is_some() || media.ids.tvdb.is_some() || media.ids.imdb.is_some();
+    if let Some(explicit) = target_override {
+        if !has_ids && matches!(explicit, Target::Episode { .. } | Target::Season { .. }) {
+            media.kind = MediaKind::Series;
+        }
+        return (Some(media), Some(explicit), session.intent.collection.clone());
+    }
     let target = match (session.intent.target, coverage) {
         // Never widen a single-episode search/grab into a full-season download when
         // the selected candidate comes from a season or multi-season pack; keeping
@@ -533,7 +593,7 @@ mod tests {
             episode: 1,
         });
         let (_, target, _) =
-            correlate_grab_metadata(Some(&session), &Coverage::SeasonPack { season: 1 });
+            correlate_grab_metadata(Some(&session), &Coverage::SeasonPack { season: 1 }, None);
         assert_eq!(
             target,
             Some(Target::Episode {
@@ -547,6 +607,7 @@ mod tests {
             &Coverage::MultiSeason {
                 seasons: vec![1, 2, 3],
             },
+            None,
         );
         assert_eq!(
             target_multi,
@@ -565,7 +626,28 @@ mod tests {
             &Coverage::MultiSeason {
                 seasons: vec![1, 2, 3],
             },
+            None,
         );
         assert_eq!(target, Some(Target::Season { season: 2 }));
+    }
+
+    #[test]
+    fn explicit_target_override_keeps_single_episode_from_season_pack() {
+        let session = series_session(Target::Season { season: 1 });
+        let (_, target, _) = correlate_grab_metadata(
+            Some(&session),
+            &Coverage::SeasonPack { season: 1 },
+            Some(Target::Episode {
+                season: 1,
+                episode: 5,
+            }),
+        );
+        assert_eq!(
+            target,
+            Some(Target::Episode {
+                season: 1,
+                episode: 5
+            })
+        );
     }
 }

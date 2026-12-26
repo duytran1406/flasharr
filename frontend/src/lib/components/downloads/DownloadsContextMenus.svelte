@@ -6,10 +6,16 @@
     Copy,
     ExternalLink,
     Info,
+    Magnet,
+    Network,
     Pause,
     Play,
+    Radio,
     RefreshCw,
+    Scale,
     ScrollText,
+    ShieldCheck,
+    Square,
     Trash2,
   } from 'lucide-svelte';
   import { tick } from 'svelte';
@@ -18,6 +24,8 @@
   import {
     computeContextMenuPlacement,
     copySourceLabel,
+    isDebridTask,
+    isTorrentTask,
     resolveBatchMediaInfoPath,
     type BatchGroup,
     type ContextMenuPosition,
@@ -37,7 +45,12 @@
     onAction: (action: DownloadAction, id: string) => void;
     onOpenInfo: (task: DownloadTask) => void;
     onShowTaskDetails: (task: DownloadTask) => void;
+    onEvaluateTask?: (task: DownloadTask) => void;
     onRetryFileImport?: (taskId: string, fileName: string) => void;
+    onReannounceTorrent?: (taskId: string) => void;
+    onRecheckTorrent?: (taskId: string) => void;
+    onStopSeedingTorrent?: (taskId: string) => void;
+    onCopyMagnetLink?: (task: DownloadTask) => void;
     onCopyFilePath?: (filePath: string) => void;
     onCopySafeSource: (task: DownloadTask) => void;
     onCopyError: (message: string) => void;
@@ -59,7 +72,12 @@
     onAction,
     onOpenInfo,
     onShowTaskDetails,
+    onEvaluateTask,
     onRetryFileImport,
+    onReannounceTorrent,
+    onRecheckTorrent,
+    onStopSeedingTorrent,
+    onCopyMagnetLink,
     onCopyFilePath,
     onCopySafeSource,
     onCopyError,
@@ -79,6 +97,9 @@
       : null,
   );
   let isPackFile = $derived(Boolean(activeSubItem?.isPackFile));
+  let isNativeTorrent = $derived(
+    Boolean(contextTask && isTorrentTask(contextTask) && !isDebridTask(contextTask)),
+  );
   let headerTitle = $derived(activeSubItem ? activeSubItem.label : (contextTask?.filename ?? ''));
 
   /**
@@ -212,6 +233,14 @@
           ><Play size={16} aria-hidden="true" />Start Now</button
         >
       {/if}
+      {#if contextTask.needs_evaluation && onEvaluateTask}
+        <button
+          role="menuitem"
+          class="context-item"
+          onclick={() => onEvaluateTask(contextTask)}
+          ><Scale size={16} aria-hidden="true" />Evaluate Conflict</button
+        >
+      {/if}
       {#if !readOnly && contextTask.state === 'FAILED'}
         <button
           role="menuitem"
@@ -234,6 +263,46 @@
       <button role="menuitem" class="context-item" onclick={() => onShowTaskDetails(contextTask)}
         ><Info size={16} aria-hidden="true" />View Details</button
       >
+      {#if isNativeTorrent}
+        <div class="context-divider"></div>
+        <button role="menuitem" class="context-item" onclick={() => onShowTaskDetails(contextTask)}
+          ><Network size={16} aria-hidden="true" />Torrent Swarm &amp; Peers</button
+        >
+        {#if !readOnly && (contextTask.state === 'DOWNLOADING' || contextTask.state === 'STARTING' || contextTask.state === 'COMPLETED') && onReannounceTorrent}
+          <button
+            role="menuitem"
+            class="context-item"
+            onclick={() => onReannounceTorrent(contextTask.id)}
+            ><Radio size={16} aria-hidden="true" />Re-announce Trackers</button
+          >
+        {/if}
+        {#if !readOnly && (contextTask.state === 'DOWNLOADING' || contextTask.state === 'STARTING' || contextTask.state === 'PAUSED' || contextTask.state === 'QUEUED') && onRecheckTorrent}
+          <button
+            role="menuitem"
+            class="context-item"
+            onclick={() => onRecheckTorrent(contextTask.id)}
+            ><ShieldCheck size={16} aria-hidden="true" />Force Recheck Files</button
+          >
+        {/if}
+        {#if !readOnly && contextTask.state === 'COMPLETED' && onStopSeedingTorrent}
+          <button
+            role="menuitem"
+            class="context-item"
+            onclick={() => onStopSeedingTorrent(contextTask.id)}
+            ><Square size={16} aria-hidden="true" />Stop Seeding</button
+          >
+        {/if}
+        {#if contextTask.info_hash && onCopyMagnetLink}
+          <button
+            role="menuitem"
+            class="context-item"
+            onclick={() => {
+              onCopyMagnetLink(contextTask);
+              onHide();
+            }}><Magnet size={16} aria-hidden="true" />Copy Magnet Link</button
+          >
+        {/if}
+      {/if}
       <div class="context-divider"></div>
       {#if activeSubItem?.task.destination && onCopyFilePath}
         <button

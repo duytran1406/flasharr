@@ -8,15 +8,21 @@
   import {
     approveDubbingBatch,
     approveJob,
+    bulkQueueAction,
     cancelDubbingBatch,
     cancelJob,
     deleteBatch,
     deleteJob,
     fetchDubbingSettings,
     formatDubbingApiError,
+    pauseDubbingBatch,
+    pauseJob,
     reconcileDubbingJobTts,
+    resumeDubbingBatch,
+    resumeJob,
     retryDubbingJob,
     type DubbingApprovePayload,
+    type DubbingBulkQueueAction,
     type DubbingConfigDto,
     type RetryDubbingJobRequest,
   } from '$lib/api/dubbing';
@@ -42,9 +48,10 @@
   let config = $state<DubbingConfigDto | null>(null);
   let posterIndex = $state<MediaPosterIndex | null>(null);
 
-  type BusyActionKind = 'approve' | 'retry' | 'reconcile' | 'cancel' | 'delete';
+  type BusyActionKind = 'approve' | 'pause' | 'resume' | 'retry' | 'reconcile' | 'cancel' | 'delete';
   let busyIds = new SvelteSet<string>();
   let busyActions = new SvelteMap<string, BusyActionKind>();
+  let bulkBusy = $state(false);
   let handledQueryJob = '';
 
   let viewerMode = $derived(authStore.isViewer);
@@ -206,6 +213,56 @@
     void runAction(jobId, 'cancel', () => cancelJob(jobId), `Job ${jobId} cancelled.`);
   }
 
+  function handlePauseJob(jobId: string) {
+    void runAction(jobId, 'pause', () => pauseJob(jobId), `Job ${jobId} paused.`);
+  }
+
+  function handleResumeJob(jobId: string) {
+    void runAction(jobId, 'resume', () => resumeJob(jobId), `Job ${jobId} resumed.`);
+  }
+
+  function handlePauseBatch(batchId: string) {
+    void runAction(batchId, 'pause', () => pauseDubbingBatch(batchId), `Batch ${batchId} paused.`);
+  }
+
+  function handleResumeBatch(batchId: string) {
+    void runAction(batchId, 'resume', () => resumeDubbingBatch(batchId), `Batch ${batchId} resumed.`);
+  }
+
+  async function handleBulkAction(payload: {
+    action: DubbingBulkQueueAction;
+    jobIds?: string[];
+    batchIds?: string[];
+  }) {
+    if (bulkBusy) return;
+    bulkBusy = true;
+    try {
+      await bulkQueueAction({
+        action: payload.action,
+        job_ids: payload.jobIds,
+        batch_ids: payload.batchIds,
+      });
+      const labelMap: Record<DubbingBulkQueueAction, string> = {
+        pause: 'Paused selected jobs.',
+        resume: 'Resumed selected jobs.',
+        approve_recommended: 'Approved selected jobs with recommended fallback.',
+        retry: 'Queued selected jobs for retry.',
+        cancel: 'Cancelled selected jobs.',
+        delete: 'Deleted selected jobs.',
+        clean_completed: 'Cleaned completed jobs from queue.',
+      };
+      toasts.success(labelMap[payload.action]);
+      await Promise.allSettled([dubbingStore.refreshBatches(50), dubbingStore.refreshHealth()]);
+      if (dubbingStore.selectedDetailJobId) {
+        await dubbingStore.refreshSelectedJobDetail();
+      }
+    } catch (err) {
+      toasts.error(formatDubbingApiError(err));
+    } finally {
+      bulkBusy = false;
+    }
+  }
+
   function handleRetryJob(jobId: string, optionsOrEnableAsr?: boolean | RetryDubbingJobRequest) {
     const body: RetryDubbingJobRequest =
       typeof optionsOrEnableAsr === 'boolean'
@@ -304,14 +361,16 @@
       </div>
       {#if !loading && configured}
         <div class="dp-counters mono" aria-label="Dubbing queue summary">
-          <span>Running: <b class="c-cyan">{queueCounts.active}</b></span>
+          <span>Active: <b class="c-cyan">{queueCounts.active}</b></span>
           <span aria-hidden="true">·</span>
-          <span>Awaiting: <b class="c-amber">{queueCounts.awaiting}</b></span>
+          <span>Waiting: <b class="c-info">{queueCounts.waiting}</b></span>
           <span aria-hidden="true">·</span>
-          <span>Done: <b class="c-green">{queueCounts.done}</b></span>
-          {#if queueCounts.stopped > 0}
+          <span>Action: <b class="c-amber">{queueCounts.paused_action}</b></span>
+          <span aria-hidden="true">·</span>
+          <span>Done: <b class="cui-ok">{queueCounts.completed}</b></span>
+          {#if queueCounts.failed > 0}
             <span aria-hidden="true">·</span>
-            <span>Stopped: <b class="c-red">{queueCounts.stopped}</b></span>
+            <span>Failed: <b class="c-red">{queueCounts.failed}</b></span>
           {/if}
         </div>
       {/if}
@@ -388,6 +447,7 @@
       liveByJobId={dubbingStore.liveByJobId}
       {busyIds}
       {busyActions}
+      {bulkBusy}
       readOnly={viewerMode}
       onFilterChange={(f) => (dubbingStore.filter = f)}
       onSearchChange={(q) => (dubbingStore.search = q)}
@@ -397,6 +457,11 @@
       onOpenDetail={(jobId) => void dubbingStore.openJobInspector(jobId)}
       onApproveJob={handleApproveJob}
       onApproveBatch={handleApproveBatch}
+      onPauseJob={handlePauseJob}
+      onResumeJob={handleResumeJob}
+      onPauseBatch={handlePauseBatch}
+      onResumeBatch={handleResumeBatch}
+      onBulkAction={(p) => void handleBulkAction(p)}
       onReviewCues={(jobId) => dubbingStore.openCueReview(jobId)}
       onCancelJob={handleCancelJob}
       onRetryJob={handleRetryJob}
@@ -509,11 +574,16 @@
     color: var(--cui-primary);
   }
 
+  .c-info {
+    color: var(--cui-info);
+  }
+
   .c-amber {
     color: var(--cui-warning);
   }
 
-  .c-green {
+  .c-green,
+  .cui-ok {
     color: var(--cui-success);
   }
 

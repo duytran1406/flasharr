@@ -222,7 +222,7 @@
     {/if}
     {#if onSmartGrab}
       <PrimaryButton size="md" onclick={onSmartGrab}>
-        <Sparkles size={15} aria-hidden="true" /> Build season plan
+        <Sparkles size={15} aria-hidden="true" /> Smart Grab
       </PrimaryButton>
     {/if}
   </div>

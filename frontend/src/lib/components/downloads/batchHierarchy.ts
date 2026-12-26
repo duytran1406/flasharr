@@ -201,6 +201,78 @@ const SEASON_EP_WORDS_RE =
 
 const VIET_TAP_RE = /(?:^|[^a-z0-9])(?:tập|tap)[._\s-]*(\d{1,4})(?=$|[^a-z0-9])/i;
 
+const PACK_EP_TOKEN_RE =
+  /(?:^|[^a-z0-9])(?:ep?\.?|episode|tập|tap)[._\s-]*(\d{1,4})(?:(?:[._ -]?e|-e?|\+e)(\d{1,4}))?(?=$|[^a-z0-9])/i;
+
+const PACK_LEADING_NUM_RE = /^(\d{1,3})(?=$|[\s._-])/i;
+
+const PACK_DASH_NUM_RE = /[\s._-]+-\s*(\d{1,3})(?=$|[\s._[\]()-])/i;
+
+function isYearOrResolution(n: number): boolean {
+  return (n >= 1900 && n <= 2099) || n === 480 || n === 576 || n === 720 || n === 1080 || n === 2160;
+}
+
+/**
+ * Fallback episode parser for files inside a known season pack whose own names
+ * omit `S01` (e.g. `E01.mkv`, `EP02.mkv`, `EP.03.mkv`, `Tap 04.mkv`, `Title - 05.mkv`, `06.mkv`).
+ */
+export function parseEpisodeInSeasonPack(
+  rawName: string,
+  fallbackSeason: number,
+): ParsedTvCoordinates | null {
+  if (fallbackSeason < 0) return null;
+  const base = baseNameOf(rawName);
+  if (!base) return null;
+  const noExt = stripLeadingGroupTags(base.replace(GENERIC_EXT_RE, '')).trim();
+  if (!noExt) return null;
+
+  const epMatch = PACK_EP_TOKEN_RE.exec(noExt);
+  if (epMatch) {
+    const episode = Number(epMatch[1]);
+    const episodeEnd = epMatch[2] != null ? Number(epMatch[2]) : undefined;
+    if (Number.isInteger(episode) && episode > 0 && !isYearOrResolution(episode)) {
+      return {
+        isTv: true,
+        seriesTitle: '',
+        season: fallbackSeason,
+        episode,
+        episodeEnd,
+        episodeTitle: null,
+      };
+    }
+  }
+
+  const dashMatch = PACK_DASH_NUM_RE.exec(noExt);
+  if (dashMatch) {
+    const episode = Number(dashMatch[1]);
+    if (Number.isInteger(episode) && episode > 0 && !isYearOrResolution(episode)) {
+      return {
+        isTv: true,
+        seriesTitle: '',
+        season: fallbackSeason,
+        episode,
+        episodeTitle: null,
+      };
+    }
+  }
+
+  const leadingMatch = PACK_LEADING_NUM_RE.exec(noExt);
+  if (leadingMatch) {
+    const episode = Number(leadingMatch[1]);
+    if (Number.isInteger(episode) && episode > 0 && !isYearOrResolution(episode)) {
+      return {
+        isTv: true,
+        seriesTitle: '',
+        season: fallbackSeason,
+        episode,
+        episodeTitle: null,
+      };
+    }
+  }
+
+  return null;
+}
+
 const ANIME_SUB_RE = /^\[[^\]]+\]\s*(.+?)\s+-\s+(\d{1,4})(?:v\d)?\s*(?:\(|\[)/i;
 
 const SEASON_PACK_RE =
@@ -996,8 +1068,13 @@ function buildSeriesSeasons(batchId: string, entries: AnalyzedTask[]): SeasonSub
       for (let idx = 0; idx < videoFiles.length; idx++) {
         const file = videoFiles[idx]!;
         const fileTask = acquisitionFileToTask(task, file);
-        const fileTv = parseTvFromName(file.name);
-        const seasonNum = fileTv?.season ?? tv?.season ?? -1;
+        const parsedFileTv = parseTvFromName(file.name);
+        const fallbackSeason = parsedFileTv?.season ?? tv?.season ?? -1;
+        const fileTv =
+          parsedFileTv?.episode != null
+            ? parsedFileTv
+            : parseEpisodeInSeasonPack(file.name, fallbackSeason) ?? parsedFileTv;
+        const seasonNum = fileTv?.season ?? fallbackSeason;
         const epNum = fileTv?.episode;
         const label = formatEpisodeLabel(
           seasonNum >= 0 ? seasonNum : undefined,
@@ -1026,7 +1103,13 @@ function buildSeriesSeasons(batchId: string, entries: AnalyzedTask[]): SeasonSub
     }
 
     const singleFile = videoFiles.length === 1 ? videoFiles[0]! : null;
-    const fileTv = singleFile ? parseTvFromName(singleFile.name) : null;
+    const rawFileTv = singleFile ? parseTvFromName(singleFile.name) : null;
+    const fileTv =
+      rawFileTv?.episode != null
+        ? rawFileTv
+        : singleFile && tv?.season != null
+          ? parseEpisodeInSeasonPack(singleFile.name, tv.season) ?? rawFileTv
+          : rawFileTv;
     const useFileTv = tv?.episode == null && fileTv?.episode != null;
     const effectiveTv = useFileTv ? fileTv : tv;
     const seasonNum = effectiveTv?.season ?? tv?.season ?? -1;
@@ -1070,6 +1153,7 @@ function buildSeriesSeasons(batchId: string, entries: AnalyzedTask[]): SeasonSub
         entries.map((entry) => entry.task).filter((task) => acquisitionIds.has(task.id)),
       );
       const rollup = rollupTasks(leafTasks);
+      const seasonSpeed = rollup.speed > 0 ? rollup.speed : rollupTasks(seasonTasks).speed;
       return {
         key: `${batchId}:s:${season}`,
         season,
@@ -1080,7 +1164,7 @@ function buildSeriesSeasons(batchId: string, entries: AnalyzedTask[]): SeasonSub
         totalSize: rollup.totalSize,
         downloaded: rollup.downloaded,
         progress: rollup.progress,
-        speed: rollup.speed,
+        speed: seasonSpeed,
         source: rollup.source,
         activeCount: rollup.activeCount,
         completedCount: rollup.completedCount,

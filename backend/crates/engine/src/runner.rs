@@ -98,6 +98,7 @@ fn spawn_torrent_sampler(
     let folder = job.folder.display().to_string();
     let done = Arc::clone(&job.bt_done);
     let total = Arc::clone(&job.bt_total);
+    let speed = Arc::clone(&job.bt_speed);
     let handle = tokio::spawn(async move {
         loop {
             tokio::select! {
@@ -111,9 +112,11 @@ fn spawn_torrent_sampler(
                 .and_then(|id| bt.handle_by_id(id))
                 .or_else(|| bt.handle(&payload, &folder));
             if let Some(managed) = managed {
-                let (done_bytes, total_bytes) = bt.progress_of(&managed);
-                done.store(done_bytes, Ordering::Relaxed);
-                total.store(total_bytes, Ordering::Relaxed);
+                if let Some((done_bytes, total_bytes, speed_bps)) = bt.live_progress_of(&managed) {
+                    done.store(done_bytes, Ordering::Relaxed);
+                    total.store(total_bytes, Ordering::Relaxed);
+                    speed.store(speed_bps, Ordering::Relaxed);
+                }
             }
         }
     });
@@ -124,9 +127,11 @@ fn spawn_torrent_sampler(
 }
 
 fn record_bt_progress(bt: &Bt, handle: &ManagedTorrentHandle, job: &Job) {
-    let (done_bytes, total_bytes) = bt.progress_of(handle);
-    job.bt_done.store(done_bytes, Ordering::Relaxed);
-    job.bt_total.store(total_bytes, Ordering::Relaxed);
+    if let Some((done_bytes, total_bytes, speed_bps)) = bt.live_progress_of(handle) {
+        job.bt_done.store(done_bytes, Ordering::Relaxed);
+        job.bt_total.store(total_bytes, Ordering::Relaxed);
+        job.bt_speed.store(speed_bps, Ordering::Relaxed);
+    }
 }
 
 /// Runs `job` until it finishes, fails or is cancelled.
@@ -164,7 +169,7 @@ async fn run_torrent(ctx: &RunContext, job: &Job, cancel: &CancellationToken) ->
     loop {
         let added = tokio::select! {
             () = cancel.cancelled() => return RunEnd::Stopped,
-            result = bt.add_job_for_target(&job.payload, &folder, job.target.as_ref()) => result,
+            result = bt.add_job_for_selection(&job.payload, &folder, job.target.as_ref(), &job.selected_files) => result,
         };
         let outcome = match added {
             Ok((id, handle)) => {
@@ -179,20 +184,31 @@ async fn run_torrent(ctx: &RunContext, job: &Job, cancel: &CancellationToken) ->
             Err(failure) => Err(failure),
         };
         match outcome {
-            Ok(()) => return RunEnd::Finished,
-            Err(Failure::Cancelled) => return RunEnd::Stopped,
-            Err(failure) => match retry::action_for(&failure) {
-                retry::Action::Fail(error) => return RunEnd::Failed(error),
-                retry::Action::Retry { kind, max, delay } => {
-                    if !budget.allow(kind, max) {
-                        return RunEnd::Failed(retry::exhausted(&failure));
+            Ok(()) => {
+                job.bt_speed.store(0, Ordering::Relaxed);
+                return RunEnd::Finished;
+            }
+            Err(Failure::Cancelled) => {
+                job.bt_speed.store(0, Ordering::Relaxed);
+                return RunEnd::Stopped;
+            }
+            Err(failure) => {
+                job.bt_speed.store(0, Ordering::Relaxed);
+                match retry::action_for(&failure) {
+                    retry::Action::Fail(error) => return RunEnd::Failed(error),
+                    retry::Action::Retry { kind, max, delay } => {
+                        if !budget.allow(kind, max) {
+                            return RunEnd::Failed(retry::exhausted(&failure));
+                        }
+                        if wait(ctx, delay, cancel).await.is_err() {
+                            return RunEnd::Stopped;
+                        }
                     }
-                    if wait(ctx, delay, cancel).await.is_err() {
-                        return RunEnd::Stopped;
+                    retry::Action::Refresh { .. } => {
+                        return RunEnd::Failed(retry::exhausted(&failure))
                     }
                 }
-                retry::Action::Refresh { .. } => return RunEnd::Failed(retry::exhausted(&failure)),
-            },
+            }
         }
     }
 }
@@ -366,6 +382,7 @@ mod tests {
             label: "flasharr".to_owned(),
             resolver: None,
             target: None,
+            selected_files: Vec::new(),
         };
         Job::from_client_job(&client_job, root).unwrap()
     }

@@ -45,6 +45,7 @@ impl PlacementStep for Placement {
         );
         let root = if discover && !acquisition.files.iter().any(|file| file.tracking.is_some()) {
             let (root, mut files) = self.discover_external(content).await?;
+            super::placement::filter_selected_external_files(&placed, &mut files);
             for file in &mut files {
                 file.placed_path = placed
                     .files
@@ -71,6 +72,17 @@ impl PlacementStep for Placement {
                 })
             }
         }
+    }
+
+    async fn has_symlink_dependency(&self, acquisition: &Acquisition) -> bool {
+        for file in &acquisition.files {
+            if let Some(path) = file.placed_path.as_deref() {
+                if self.files().is_symlink(Path::new(path)).await.unwrap_or(false) {
+                    return true;
+                }
+            }
+        }
+        false
     }
 }
 

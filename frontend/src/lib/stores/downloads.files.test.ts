@@ -57,6 +57,7 @@ const snapshot = {
   fallback_reason: null,
   batch_id: null,
   batch_name: null,
+  needs_evaluation: false,
 } satisfies AcquisitionDto;
 let handlers: TopicHandlers;
 

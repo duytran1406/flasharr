@@ -160,7 +160,22 @@ pub(super) async fn load_profile_rules(
     delay_profile_id: Option<i64>,
 ) -> Result<ProfileRules, CoreError> {
     let catalog_qp = resolve_catalog_profile(store, kind, quality_profile_id).await?;
-    let mut rules = parse_or_preset_rules(&catalog_qp);
+    let mut rules = profile_rules_from_catalog(&catalog_qp);
+
+    if let Some(dp_id) = delay_profile_id {
+        let delays = store.list_delay_profiles().await?;
+        if let Some(dp) = delays.into_iter().find(|d| d.id == dp_id) {
+            if dp.delay_seconds > 0 && !dp.preferred_protocol.eq_ignore_ascii_case("torrent") {
+                rules.torrent_hold_seconds = rules.torrent_hold_seconds.max(dp.delay_seconds);
+            }
+        }
+    }
+    Ok(rules)
+}
+
+/// Builds [`ProfileRules`] from a persisted [`CatalogQualityProfile`] row.
+pub(crate) fn profile_rules_from_catalog(catalog_qp: &CatalogQualityProfile) -> ProfileRules {
+    let mut rules = parse_or_preset_rules(catalog_qp);
     rules.name.clone_from(&catalog_qp.name);
     rules.upgrade_allowed = catalog_qp.upgrade_allowed;
 
@@ -175,16 +190,7 @@ pub(super) async fn load_profile_rules(
     if let Some(cutoff) = QualityRung::parse_flexible(&catalog_qp.cutoff_quality) {
         rules.cutoff_quality = cutoff;
     }
-
-    if let Some(dp_id) = delay_profile_id {
-        let delays = store.list_delay_profiles().await?;
-        if let Some(dp) = delays.into_iter().find(|d| d.id == dp_id) {
-            if dp.delay_seconds > 0 && !dp.preferred_protocol.eq_ignore_ascii_case("torrent") {
-                rules.torrent_hold_seconds = rules.torrent_hold_seconds.max(dp.delay_seconds);
-            }
-        }
-    }
-    Ok(rules)
+    rules
 }
 
 async fn resolve_catalog_profile(

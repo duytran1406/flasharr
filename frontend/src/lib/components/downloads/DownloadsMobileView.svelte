@@ -16,6 +16,7 @@
     Pause,
     Play,
     RefreshCw,
+    Scale,
     Trash2,
   } from 'lucide-svelte';
   import { SvelteSet } from 'svelte/reactivity';
@@ -62,6 +63,7 @@
     onAction: (action: DownloadAction, id: string) => void;
     onOpenInfo: (task: DownloadTask) => void;
     onShowTaskDetails: (task: DownloadTask) => void;
+    onEvaluateTask?: (task: DownloadTask) => void;
     onRetryFileImport?: (taskId: string, name: string) => void;
     onShowDeleteConfirm: (task: DownloadTask) => void;
     onCopySafeSource: (task: DownloadTask) => void;
@@ -95,6 +97,7 @@
     onAction,
     onOpenInfo,
     onShowTaskDetails,
+    onEvaluateTask,
     onRetryFileImport,
     onShowDeleteConfirm,
     onCopySafeSource,
@@ -190,7 +193,15 @@
 </script>
 
 {#snippet primaryAction(task: DownloadTask)}
-  {#if task.state === 'DOWNLOADING' || task.state === 'STARTING'}
+  {#if task.needs_evaluation && onEvaluateTask}
+    <button
+      class="mobile-action-btn action-retry"
+      onclick={(e) => {
+        e.stopPropagation();
+        onEvaluateTask(task);
+      }}><Scale size={16} aria-hidden="true" />Evaluate</button
+    >
+  {:else if task.state === 'DOWNLOADING' || task.state === 'STARTING'}
     <button
       class="mobile-action-btn action-pause"
       onclick={(e) => {
@@ -243,9 +254,9 @@
   {@const stateColor = getStateColor(task.state)}
   {@const active = isActiveState(task.state)}
   {@const cardExpanded = expandedMobileCardId === subItem.key}
-  {@const mSt = downloadStatusBadge(
-    subItem.isPackFile ? (task.file_state ?? 'pending') : task.state,
-  )}
+  {@const mSt = task.needs_evaluation
+    ? { tone: 'warning' as const, label: 'EVALUATE', dot: true }
+    : downloadStatusBadge(subItem.isPackFile ? (task.file_state ?? 'pending') : task.state)}
   {@const mSrc = sourceBadge(taskSource(task))}
   <div
     class="download-card-mobile"

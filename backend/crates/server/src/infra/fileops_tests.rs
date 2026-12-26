@@ -249,6 +249,55 @@ async fn only_regular_files_are_placed() {
 }
 
 #[tokio::test]
+async fn replace_atomically_overwrites_files_for_all_link_kinds_and_refuses_directories() {
+    let dir = tempdir().unwrap();
+    let ops = RealFileOps;
+
+    for (name, kind) in [
+        ("copy", LinkKind::Copy),
+        ("hardlink", LinkKind::Hardlink),
+        ("symlink", LinkKind::Symlink),
+        ("move", LinkKind::Move),
+    ] {
+        let source = dir.path().join(format!("dl/{name}.mkv"));
+        let target = dir.path().join(format!("lib/{name}.mkv"));
+        write(&source, format!("new-{name}").as_bytes());
+        write(&target, b"old");
+
+        ops.replace(&source, &target, kind).await.unwrap();
+        assert_eq!(fs::read(&target).unwrap(), format!("new-{name}").as_bytes());
+        if kind == LinkKind::Move {
+            assert!(!source.exists(), "move should remove source");
+        } else {
+            assert!(source.exists(), "{kind:?} should keep source");
+        }
+        if kind == LinkKind::Symlink {
+            assert!(fs::symlink_metadata(&target).unwrap().file_type().is_symlink());
+            assert_eq!(fs::read_link(&target).unwrap(), source);
+        }
+    }
+
+    // Missing source leaves existing target intact.
+    let kept = dir.path().join("lib/kept.mkv");
+    write(&kept, b"original");
+    let err = ops
+        .replace(&dir.path().join("dl/missing.mkv"), &kept, LinkKind::Move)
+        .await
+        .unwrap_err();
+    assert_eq!(err.class(), &ErrorClass::NotFound);
+    assert_eq!(fs::read(&kept).unwrap(), b"original");
+
+    // Directory target is refused.
+    let src = dir.path().join("dl/file.mkv");
+    write(&src, b"payload");
+    let folder = dir.path().join("lib/folder");
+    fs::create_dir_all(&folder).unwrap();
+    let err = ops.replace(&src, &folder, LinkKind::Copy).await.unwrap_err();
+    assert_eq!(err.class(), &ErrorClass::Invalid);
+    assert!(folder.is_dir());
+}
+
+#[tokio::test]
 async fn hard_links_share_the_file_and_copies_do_not() {
     let dir = tempdir().unwrap();
     let source = dir.path().join("dl/f.mkv");
@@ -311,10 +360,13 @@ async fn a_move_across_filesystems_copies_and_removes_the_source() {
         .unwrap();
     assert!(!source.exists());
     assert_eq!(fs::read(&target).unwrap(), vec![9; 100]);
-    let hard = RealFileOps
-        .place(&target, &shm.path().join("hard.mkv"), LinkKind::Hardlink)
-        .await;
-    assert!(hard.is_err(), "a hard link cannot cross filesystems");
+    let hard_dst = shm.path().join("hard.mkv");
+    RealFileOps
+        .place(&target, &hard_dst, LinkKind::Hardlink)
+        .await
+        .unwrap();
+    assert_eq!(fs::read(&hard_dst).unwrap(), vec![9; 100]);
+    assert!(target.exists(), "source must remain after cross-fs copy fallback");
 }
 
 fn movie_acquisition(id: &str, kind: MediaKind, target: Target, files: &[&str]) -> Acquisition {

@@ -365,17 +365,23 @@ pub async fn build(config: &ServerConfig) -> Result<App, CoreError> {
     }
 
     start_health_checks(&supervisor, Arc::clone(&services.health));
+    super::qbit_tasks::start(
+        &supervisor,
+        Arc::clone(&services.registry),
+        Arc::clone(&services.bus),
+    );
     let direct_http: Arc<dyn LinkResolver> = Arc::new(HttpHostResolver::direct_default());
     let engine = start_engine(
         &supervisor,
         &services,
         Arc::clone(&embedded.repo),
         Arc::clone(&direct_http),
+        config.bt_listen_port,
     )
     .await?;
     engine.set_acquisitions(Arc::clone(&acq_repo));
     let built_in_managers = embedded.managers();
-    let acquisitions = start_acquisitions(
+    let (acquisitions, placement) = start_acquisitions(
         &supervisor,
         Arc::clone(&acq_repo),
         &services,
@@ -432,6 +438,7 @@ pub async fn build(config: &ServerConfig) -> Result<App, CoreError> {
         .with_subtitles(subtitles)
         .with_dubbing(dubbing)
         .with_acquisitions(acquisitions)
+        .with_placement(placement)
         .with_catalog(catalog)
         .with_searches(searches)
         .with_library(library)
@@ -607,6 +614,7 @@ async fn start_engine(
     services: &ConfigServices,
     embedded_repo: Arc<SqliteEmbeddedLibraryRepo>,
     direct_http: Arc<dyn LinkResolver>,
+    bt_listen_port: Option<u16>,
 ) -> Result<Arc<Engine>, CoreError> {
     let registry = Arc::clone(&services.registry);
     let lookup: ResolverLookup = Arc::new(move |id: &ProviderId| {
@@ -627,8 +635,15 @@ async fn start_engine(
     );
     let engine_for_bt = Arc::clone(&engine);
     supervisor.spawn("engine-bittorrent", move |token| async move {
-        match flasharr_engine::bt::Bt::start(bt_root, token.clone()).await {
+        match flasharr_engine::bt::Bt::start_with_listen_port(bt_root, bt_listen_port, token.clone())
+            .await
+        {
             Ok(bt) => {
+                tracing::info!(
+                    listen_addr = ?bt.listen_addr(),
+                    configured_port = ?bt_listen_port,
+                    "BitTorrent engine ready"
+                );
                 *(engine_for_bt
                     .set_bt()
                     .lock()
@@ -678,7 +693,7 @@ fn start_acquisitions(
     mut libraries: Vec<Arc<dyn LibraryManager>>,
     catalog_store: Arc<dyn EmbeddedCatalogStore>,
     direct_http: Arc<dyn LinkResolver>,
-) -> Arc<AcquisitionService> {
+) -> (Arc<AcquisitionService>, Arc<Placement>) {
     let providers = RegistryProviders::new(
         Arc::clone(&services.registry),
         vec![engine as Arc<dyn DownloadClient>],
@@ -702,16 +717,18 @@ fn start_acquisitions(
             },
         ),
     ));
+    let placement = Arc::new(Placement::new(
+        Arc::new(RealFileOps),
+        Arc::new(
+            SettingsPlacementConfig::new(Arc::clone(&services.settings))
+                .with_catalog(catalog_store),
+        ),
+    ));
     let parts = PipelineParts {
         repo,
         providers: Arc::new(providers),
-        placement: Arc::new(Placement::new(
-            Arc::new(RealFileOps),
-            Arc::new(
-                SettingsPlacementConfig::new(Arc::clone(&services.settings))
-                    .with_catalog(catalog_store),
-            ),
-        )),
+        placement: Arc::clone(&placement)
+            as Arc<dyn flasharr_core::app::acquisition::PlacementStep>,
         bus: Arc::clone(&services.bus),
         clock: Arc::new(SystemClock),
         import,
@@ -725,10 +742,11 @@ fn start_acquisitions(
     let locator_resolver = Arc::new(RegistryTorrentLocatorResolver {
         registry: Arc::clone(&services.registry),
     });
-    Arc::new(
+    let service = Arc::new(
         AcquisitionService::new(pipeline, Arc::new(RandomIds))
             .with_locator_resolver(locator_resolver),
-    )
+    );
+    (service, placement)
 }
 
 /// Resolves opaque `prowlarr-ref://<id>` locators through any live
@@ -835,6 +853,7 @@ fn plugin_descriptors(
     let mut descriptors = vec![
         flasharr_providers::fshare::descriptor_with_secrets(secrets),
         flasharr_providers::prowlarr::descriptor(),
+        flasharr_providers::qbittorrent::descriptor(),
         stremio,
         flasharr_providers::tmdb::descriptor(Arc::clone(&cache)),
         flasharr_providers::torbox::descriptor(),

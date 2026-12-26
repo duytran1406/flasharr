@@ -404,16 +404,29 @@ export class SearchStore {
     if (id) await cancelRemote(id);
   }
 
-  async grab(candidate: string, path?: GrabPath): Promise<void> {
-    if (!this.session || this.busy.has(candidate)) return;
+  async grab(
+    candidate: string,
+    pathOrOpts?: GrabPath | { path?: GrabPath; target?: TargetDto; selected_files?: string[] },
+  ): Promise<void> {
+    if (!this.session) return;
+    const opts = typeof pathOrOpts === 'string' ? { path: pathOrOpts } : (pathOrOpts ?? {});
+    const busyKey =
+      opts.target?.kind === 'episode'
+        ? `${candidate}:s${opts.target.season}e${opts.target.episode}`
+        : opts.selected_files?.length
+          ? `${candidate}:${opts.selected_files.join(',')}`
+          : candidate;
+    if (this.busy.has(busyKey)) return;
     const generation = this.generation;
     const entry = this.activeEntry;
     const id = this.session.id;
-    this.busy = new SvelteSet(this.busy).add(candidate);
+    this.busy = new SvelteSet(this.busy).add(busyKey);
     try {
       const res = await post<GrabResponse>(`/api/searches/${encodeURIComponent(id)}/grab`, {
         candidate,
-        ...(path ? { path } : {}),
+        ...(opts.path ? { path: opts.path } : {}),
+        ...(opts.target ? { target: opts.target } : {}),
+        ...(opts.selected_files?.length ? { selected_files: opts.selected_files } : {}),
       });
       const outcome: 'sent' | 'duplicate' = res.duplicate ? 'duplicate' : 'sent';
       if (entry) entry.grabbed = { ...entry.grabbed, [candidate]: outcome };
@@ -427,7 +440,7 @@ export class SearchStore {
       }
     } finally {
       if (generation === this.generation) {
-        this.busy = new SvelteSet([...this.busy].filter((c) => c !== candidate));
+        this.busy = new SvelteSet([...this.busy].filter((c) => c !== busyKey));
       }
     }
   }

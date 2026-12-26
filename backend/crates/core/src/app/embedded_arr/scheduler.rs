@@ -23,7 +23,7 @@
 
 mod events;
 mod gates;
-mod judge_support;
+pub(crate) mod judge_support;
 mod ports;
 mod refresh;
 mod rss;

@@ -507,11 +507,11 @@ async fn the_acquisition_supervisor_runs_under_the_task_supervisor_and_stops_wit
 
     let app = build(&config).await.unwrap();
 
-    // The health checks, the engine's progress ticker, settings follower and
-    // BitTorrent session, the acquisition supervisor, catalog sync, the
-    // 5 embedded-arr automation loops (gates, rss, wanted, refresh, events),
-    // and the Dubarr V2 SSE relay.
-    assert_eq!(app.supervisor.running(), 12);
+    // The health checks, qBittorrent poller supervisor, the engine's progress
+    // ticker, settings follower and BitTorrent session, the acquisition
+    // supervisor, catalog sync, the 5 embedded-arr automation loops (gates,
+    // rss, wanted, refresh, events), and the Dubarr V2 SSE relay.
+    assert_eq!(app.supervisor.running(), 13);
     assert!(
         app.supervisor.shutdown(Duration::from_secs(5)).await,
         "every background task, the acquisition supervisor included, stops on shutdown"

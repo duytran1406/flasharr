@@ -382,3 +382,48 @@ pub struct DubbingRefreshQuery {
     #[serde(default)]
     pub refresh: Option<bool>,
 }
+
+/// Supported bulk queue action verbs for `POST /api/dubbing/queue/bulk` (Dubarr V6.3.0).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum DubbingBulkQueueActionDto {
+    Pause,
+    Resume,
+    ApproveRecommended,
+    Retry,
+    Cancel,
+    Delete,
+    CleanCompleted,
+}
+
+/// Request body for `POST /api/dubbing/queue/bulk` (Dubarr V6.3.0).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct DubbingBulkQueueRequestDto {
+    pub action: DubbingBulkQueueActionDto,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub job_ids: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub batch_ids: Option<Vec<String>>,
+}
+
+impl DubbingBulkQueueRequestDto {
+    pub fn to_upstream_json(&self) -> Value {
+        let mut obj = serde_json::Map::new();
+        obj.insert(
+            "action".to_owned(),
+            serde_json::to_value(self.action).unwrap_or(Value::Null),
+        );
+        if let Some(job_ids) = &self.job_ids {
+            obj.insert("job_ids".to_owned(), serde_json::json!(job_ids));
+        }
+        if let Some(batch_ids) = &self.batch_ids {
+            obj.insert("batch_ids".to_owned(), serde_json::json!(batch_ids));
+        }
+        Value::Object(obj)
+    }
+}

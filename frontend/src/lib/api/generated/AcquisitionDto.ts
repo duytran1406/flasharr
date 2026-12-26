@@ -72,4 +72,9 @@ provider_label?: string | null,
 /**
  * Active step transport (`debrid_http`, `http`, or `bittorrent`).
  */
-transport?: string | null, };
+transport?: string | null, 
+/**
+ * True when placement failed because a destination file already exists and
+ * the user can evaluate and choose Overwrite or Skip.
+ */
+needs_evaluation: boolean, };

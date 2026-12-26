@@ -5,6 +5,7 @@ import type { UserResponse } from '$lib/api/generated/UserResponse';
 import DubbingQueueTable from './DubbingQueueTable.svelte';
 import DubbingJobModal from './DubbingJobModal.svelte';
 import DubbingCueReviewModal from './DubbingCueReviewModal.svelte';
+import DubbingTelemetryStrip from './DubbingTelemetryStrip.svelte';
 import queueTableSrc from './DubbingQueueTable.svelte?raw';
 import jobModalSrc from './DubbingJobModal.svelte?raw';
 import cueReviewSrc from './DubbingCueReviewModal.svelte?raw';
@@ -130,11 +131,22 @@ describe('DubbingQueueTable redesign & hold-to-confirm safety', () => {
 
     const { body } = render(DubbingQueueTable, { props: baseProps(batches) });
 
-    // Status filter pills with live counts
-    expect(body).toContain('Running');
-    expect(body).toContain('Awaiting');
-    expect(body).toContain('Done');
-    expect(body).toContain('Stopped');
+    // 6 V6.3.0 lifecycle tabs with live counts
+    expect(body).toContain('Active');
+    expect(body).toContain('Waiting');
+    expect(body).toContain('Paused / Action');
+    expect(body).toContain('Completed');
+    expect(body).toContain('Failed');
+
+    // Typed pool badge + 7-phase chunk progress strip
+    expect(body).toContain('TTS_SYNTH');
+    expect(body).toContain('P0');
+    expect(body).toContain('G1');
+    expect(body).toContain('C1');
+    expect(body).toContain('L1');
+    expect(body).toContain('T1');
+    expect(body).toContain('M1');
+    expect(body).toContain('P2');
 
     // Human-readable stage badges (not raw snake_case)
     expect(body).toContain('TTS Synth');
@@ -200,7 +212,7 @@ describe('DubbingQueueTable redesign & hold-to-confirm safety', () => {
     expect(body).toContain('Page 1 of 2');
     expect(body).toContain('Andor Season 1');
     expect(body).toContain('1 running');
-    expect(body).toContain('1 awaiting');
+    expect(body).toContain('1 action');
     expect(body).toContain('1 done');
     expect(body).toContain('aria-label="Hold to cancel batch Andor Season 1"');
     expect(body).toContain('is-icon-only');
@@ -247,9 +259,9 @@ describe('DubbingQueueTable redesign & hold-to-confirm safety', () => {
     expect(noMatchSearch.body).toContain('Clear search');
 
     const noMatchFilter = render(DubbingQueueTable, {
-      props: baseProps(withJob, { filter: 'awaiting' }),
+      props: baseProps(withJob, { filter: 'paused_action' }),
     });
-    expect(noMatchFilter.body).toContain('No awaiting dubbing jobs.');
+    expect(noMatchFilter.body).toContain('No paused / action dubbing jobs.');
     expect(noMatchFilter.body).toContain('Show all');
   });
 
@@ -284,22 +296,26 @@ describe('DubbingQueueTable redesign & hold-to-confirm safety', () => {
     expect(duringCancel.body).toContain('u003-spin');
   });
 
-  it('ranks recovery gates strictly ahead of active pipeline stages when sorting by status', () => {
+  it('ranks active running -> action needed -> waiting -> paused -> terminal (created_at DESC) by default', () => {
     const rows = buildDubbingQueueRows(
       [
         { id: 'b-mix', title: 'Mixing Job', jobs: [{ id: 'j-mix', label: 'Mixing Job', status: 'mixing' }] },
         { id: 'b-syn', title: 'Synth Job', jobs: [{ id: 'j-syn', label: 'Synth Job', status: 'synthesizing' }] },
         { id: 'b-gpu', title: 'GPU Wait Job', jobs: [{ id: 'j-gpu', label: 'GPU Wait Job', status: 'needs_gpu' }] },
         { id: 'b-pub', title: 'Publish Recheck', jobs: [{ id: 'j-pub', label: 'Publish Recheck', status: 'needs_publish_recheck' }] },
+        { id: 'b-q', title: 'Queued TTS', jobs: [{ id: 'j-q', label: 'Queued TTS', status: 'queued_tts' }] },
+        { id: 'b-held', title: 'Held Job', jobs: [{ id: 'j-held', label: 'Held Job', status: 'held' }] },
       ],
       'all',
       '',
     ).rows;
     expect(sortDubbingQueueRows(rows, 'status', 'asc').map((r) => r.key)).toEqual([
-      'job:j-pub',
-      'job:j-gpu',
       'job:j-syn',
       'job:j-mix',
+      'job:j-pub',
+      'job:j-gpu',
+      'job:j-q',
+      'job:j-held',
     ]);
   });
 
@@ -586,6 +602,8 @@ describe('DubbingQueueTable redesign & hold-to-confirm safety', () => {
     expect(
       formatBatchBreakdown({
         activeCount: 1,
+        waitingCount: 1,
+        pausedCount: 1,
         awaitingCount: 2,
         failedCount: 0,
         doneCount: 3,
@@ -593,7 +611,9 @@ describe('DubbingQueueTable redesign & hold-to-confirm safety', () => {
       }),
     ).toEqual([
       { label: '1 running', tone: 'primary' },
-      { label: '2 awaiting', tone: 'warning' },
+      { label: '2 action', tone: 'warning' },
+      { label: '1 waiting', tone: 'info' },
+      { label: '1 paused', tone: 'warning' },
       { label: '3 done', tone: 'success' },
     ]);
 
@@ -622,5 +642,110 @@ describe('DubbingQueueTable redesign & hold-to-confirm safety', () => {
       'job:j-new',
       'job:j-old',
     ]);
+  });
+
+  it('renders V6.3.0 5-pool utilization pills, ResourceGovernor zone, throttled highlight, bulk toolbar, checkboxes, and job stepper', () => {
+    const tel = render(DubbingTelemetryStrip, {
+      props: {
+        health: {
+          status: 'ok',
+          version: '6.3.0',
+          gpu: { name: 'RTX 5060 Ti', memory_free_mb: 12000, memory_total_mb: 16311 },
+          lanes: {
+            pools: {
+              probe_nfs: { name: 'probe_nfs', base_max_units: 2, dynamic_max_units: 2, reserved_units: 1, vip_waiters: 0, active_count: 1 },
+              gpu_vram: { name: 'gpu_vram', base_max_units: 1, dynamic_max_units: 1, reserved_units: 1, vip_waiters: 0, active_count: 1 },
+              cpu_dsp: { name: 'cpu_dsp', base_max_units: 3, dynamic_max_units: 2, reserved_units: 2, vip_waiters: 1, active_count: 1 },
+              llm_net: { name: 'llm_net', base_max_units: 3, dynamic_max_units: 3, reserved_units: 1, vip_waiters: 0, active_count: 1 },
+              tts_synth: { name: 'tts_synth', base_max_units: 3, dynamic_max_units: 3, reserved_units: 0, vip_waiters: 0, active_count: 0 },
+              publish_io: { name: 'publish_io', base_max_units: 2, dynamic_max_units: 2, reserved_units: 0, vip_waiters: 0, active_count: 0 },
+            },
+            resource_governor: {
+              zone: 'YELLOW',
+              signals: {
+                active_nonreclaimable_mb: 6144,
+                file_cache_mb: 2048,
+                cpu_some_avg10: 12.4,
+                vram_free_mb: 12000,
+                ssd_free_gb: 95.0,
+              },
+            },
+            wip_ledger: {
+              wip_jobs: 4,
+              active_mix_jobs: 1,
+              queued_by_status: { queued_gpu: 2, queued_tts: 1 },
+            },
+          },
+        },
+      },
+    });
+    expect(tel.body).toContain('PROBE_NFS');
+    expect(tel.body).toContain('GPU_VRAM');
+    expect(tel.body).toContain('CPU_DSP');
+    expect(tel.body).toContain('LLM_NET');
+    expect(tel.body).toContain('TTS_SYNTH');
+    expect(tel.body).toContain('PUBLISH_IO');
+    expect(tel.body).toContain('is-throttled');
+    expect(tel.body).toContain('↓3');
+    expect(tel.body).toContain('VIP 1');
+    expect(tel.body).toContain('YELLOW');
+    expect(tel.body).toContain('12.4%');
+    expect(tel.body).toContain('WIP');
+
+    const tbl = render(DubbingQueueTable, {
+      props: baseProps(
+        [
+          {
+            id: 'b-paused',
+            title: 'Paused Series',
+            scope: 'season',
+            jobs: [
+              { id: 'j-p1', label: 'S01E02', season_number: 1, episode_number: 2, status: 'held', progress: 0.4 },
+              { id: 'j-p2', label: 'S01E01', season_number: 1, episode_number: 1, status: 'queued_gpu', progress: 0.1 },
+            ],
+          },
+        ],
+        {
+          expandedBatches: new Set(['b-paused']),
+          onPauseJob: vi.fn(),
+          onResumeJob: vi.fn(),
+          onPauseBatch: vi.fn(),
+          onResumeBatch: vi.fn(),
+          onBulkAction: vi.fn(),
+        },
+      ),
+    });
+    expect(tbl.body).toContain('Pause All');
+    expect(tbl.body).toContain('Resume All');
+    expect(tbl.body).toContain('Clean Completed');
+    expect(tbl.body).toContain('aria-label="Select all visible jobs"');
+    expect(tbl.body).toContain('aria-label="More actions for batch Paused Series"');
+    expect(tbl.body).toContain('dq-ltree-branch');
+    expect(tbl.body).toContain('Wait·GPU_VRAM');
+    expect(tbl.body).toContain('PAUSED');
+    // Natural episode ordering: S01E01 before S01E02
+    expect(tbl.body.indexOf('S01E01')).toBeLessThan(tbl.body.indexOf('S01E02'));
+    expect(queueTableSrc).toContain('LucianBulkDock');
+    expect(queueTableSrc).toContain('DubbingContextMenu');
+    expect(queueTableSrc).toContain('e.stopPropagation()');
+
+    dubbingStore.reset();
+    authStore.user = null;
+    dubbingStore.activeBatchId = 'b-step';
+    dubbingStore.activeBatch = {
+      id: 'b-step',
+      title: 'Step Batch',
+      jobs: [
+        { id: 'j-s1', label: 'Ep 1', status: 'held', progress: 0.2 },
+        { id: 'j-s2', label: 'Ep 2', status: 'queued_tts', progress: 0.5 },
+      ],
+    };
+    dubbingStore.selectedDetailJobId = 'j-s1';
+    const modal = render(DubbingJobModal, { props: { open: true, onClose: vi.fn() } });
+    expect(modal.body).toContain('Previous job (Arrow Up / K)');
+    expect(modal.body).toContain('Next job (Arrow Down / J)');
+    expect(modal.body).toContain('Job Paused');
+    expect(modal.body).toContain('Resume Job');
+    dubbingStore.reset();
   });
 });

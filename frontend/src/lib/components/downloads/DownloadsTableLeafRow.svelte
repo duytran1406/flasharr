@@ -34,6 +34,7 @@
     onSelectRow: (taskId: string) => void;
     onToggleCheck: (taskId: string) => void;
     onShowDetails: (task: DownloadTask) => void;
+    onEvaluateTask?: (task: DownloadTask) => void;
     onContextMenu: (e: MouseEvent, taskId: string, subItem?: BatchSubItem) => void;
     onRetryFileImport?: (taskId: string, name: string) => void;
   }
@@ -48,6 +49,7 @@
     sortRowId,
     onSelectRow,
     onShowDetails,
+    onEvaluateTask,
     onContextMenu,
     onRetryFileImport,
   }: Props = $props();
@@ -63,9 +65,15 @@
   let active = $derived(isActiveState(task.state));
   let source = $derived(taskSource(task));
   let displayState = $derived(
-    subItem.isPackFile && task.file_state ? task.file_state.toUpperCase() : task.state,
+    subItem.isPackFile && task.file_state
+      ? task.file_state.toUpperCase()
+      : task.needs_evaluation
+        ? 'EVALUATE'
+        : task.state,
   );
-  let statusLineColor = $derived(downloadRowStatusColor(displayState));
+  let statusLineColor = $derived(
+    task.needs_evaluation ? 'var(--cui-warning)' : downloadRowStatusColor(displayState),
+  );
 
   function fileTypeKind(name: string): 'video' | 'archive' | 'text' | 'file' {
     if (/\.(mkv|mp4|avi|m2ts|ts|mov|wmv|webm|m4v|iso)$/i.test(name)) return 'video';
@@ -77,7 +85,11 @@
   let fileKind = $derived(fileTypeKind(subItem.fileName || task.filename || subItem.label));
   let showPoster = $derived(Boolean(posterUrl && !imgError && tier < 3 && !subItem.isPackFile));
   let srcBadge = $derived(sourceBadge(source));
-  let stBadge = $derived(downloadStatusBadge(displayState));
+  let stBadge = $derived(
+    task.needs_evaluation
+      ? { tone: 'warning' as const, label: 'EVALUATE', dot: true }
+      : downloadStatusBadge(displayState),
+  );
 
   function handleKeydown(e: KeyboardEvent) {
     if (e.target !== e.currentTarget) return;
@@ -144,6 +156,16 @@
           label={task.resolution || task.quality}
           title={task.quality}
         />
+      {/if}
+      {#if task.needs_evaluation && onEvaluateTask}
+        <button
+          type="button"
+          class="inline-evaluate-btn"
+          onclick={(e) => {
+            e.stopPropagation();
+            onEvaluateTask(task);
+          }}>Evaluate</button
+        >
       {/if}
       {#if subItem.isPackFile && subItem.fileName && task.file_state === 'failed' && onRetryFileImport}
         <button
@@ -260,5 +282,21 @@
     cursor: pointer;
     padding: 0 4px;
     text-decoration: underline;
+  }
+
+  .inline-evaluate-btn {
+    border: 1px solid color-mix(in srgb, var(--cui-warning) 55%, transparent);
+    background: color-mix(in srgb, var(--cui-warning) 12%, transparent);
+    color: var(--cui-warning);
+    font-size: 0.64rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    cursor: pointer;
+    padding: 1px 6px;
+  }
+
+  .inline-evaluate-btn:hover {
+    background: color-mix(in srgb, var(--cui-warning) 20%, transparent);
   }
 </style>

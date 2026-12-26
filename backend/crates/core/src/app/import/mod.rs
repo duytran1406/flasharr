@@ -14,6 +14,7 @@ mod plan;
 mod step;
 
 pub mod confirm;
+pub mod evaluate;
 pub mod service;
 
 #[cfg(test)]
@@ -28,7 +29,10 @@ pub use naming::{
     classify, episode_number, is_inside, normalize_video_extension, sanitize_name, sanitize_title,
     title_with_year, FileKind, VIDEO_EXTENSIONS,
 };
-pub use placement::{FileOutcome, FilePlacement, Placement, PlacementOutcome, PlacementReport};
+pub use placement::{
+    FileOutcome, FilePlacement, InspectedMove, InspectedMoveStatus, Placement,
+    PlacementInspection, PlacementOutcome, PlacementReport,
+};
 pub use plan::{
     download_folder, plan, plan_with_target_folder, NotApplicable, Plan, PlanOutcome, PlannedMove,
     Rejected, SkipReason, Skipped,

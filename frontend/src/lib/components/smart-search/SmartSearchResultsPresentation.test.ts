@@ -4,6 +4,7 @@ import { expect, test } from 'vitest';
 import SmartSearchSourceTabs from './SmartSearchSourceTabs.svelte';
 import SmartSearchReleaseRow from './SmartSearchReleaseRow.svelte';
 import SmartSearchEpisodeGroup from './SmartSearchEpisodeGroup.svelte';
+import SeasonPackBatchItem from './SeasonPackBatchItem.svelte';
 import type { RawSearchResult } from './resultUtils';
 
 const file: RawSearchResult = {
@@ -37,7 +38,8 @@ test('source filters remain ordinary keyboard buttons; primary CTA promoted; cle
   expect(html).toContain('Source counts cover the entire search');
   expect(html).toContain('Some sources unavailable');
   expect(html).toContain('Tracker unavailable');
-  expect(html).toContain('Build season plan');
+  expect(html).toContain('Smart Grab');
+  expect(html).not.toContain('Build season plan');
   expect(html).toContain('btn-dots');
   expect(html).not.toContain('u003-btn');
 });
@@ -129,4 +131,68 @@ test('live source statuses expose failures when result sources contain numeric c
     expect(html).toContain(state.replaceAll('_', ' '));
     expect(html).toContain('Connection unavailable');
   }
+});
+
+test('SeasonPackBatchItem shows debrid/torrent batch badges, coverage, size/ep, and files toggle', () => {
+  const debridHtml = render(SeasonPackBatchItem, {
+    props: {
+      season: 1,
+      totalSeasonEpisodes: 2,
+      file: {
+        name: 'Pursuit of Jade S01 2026 1080p WEB-DL',
+        provider: 'torbox',
+        result_source: 'debrid',
+        cached: true,
+        debrid_badge: 'TB INSTANT',
+        download_ref: 'cand-tb-pack',
+        size: 2 * 1024 ** 3,
+        coveredEpisodes: [1, 2],
+        packFiles: [
+          {
+            name: 'E01.mkv',
+            path: 'Pursuit of Jade S01/E01.mkv',
+            size_bytes: 1024 ** 3,
+            season: 1,
+            episodes: [1],
+          },
+          {
+            name: 'E02.mkv',
+            path: 'Pursuit of Jade S01/E02.mkv',
+            size_bytes: 1024 ** 3,
+            season: 1,
+            episodes: [2],
+          },
+        ],
+      },
+      onGrabPack: () => {},
+      onGrabFile: () => {},
+      onDetails: () => {},
+    },
+  }).body;
+  expect(debridHtml).toContain('DEBRID PACK');
+  expect(debridHtml).toContain('Complete · 2/2 eps');
+  expect(debridHtml).toContain('100%');
+  expect(debridHtml).toContain('Files (2)');
+  expect(debridHtml).toContain('Grab full pack');
+
+  const unverifiedHtml = render(SeasonPackBatchItem, {
+    props: {
+      season: 1,
+      totalSeasonEpisodes: 10,
+      file: {
+        name: 'Show.S01.1080p.WEB-DL-GRP',
+        provider: 'torrent',
+        result_source: 'torrent',
+        seeders: 12,
+        size: 10 * 1024 ** 3,
+        download_ref: 'cand-tor-pack',
+      },
+      onGrabPack: () => {},
+    },
+  }).body;
+  expect(unverifiedHtml).toContain('TORRENT PACK');
+  expect(unverifiedHtml).toContain('Unverified contents');
+  expect(unverifiedHtml).toContain('Unverified');
+  expect(unverifiedHtml).toContain('12 seeders');
+  expect(unverifiedHtml).toContain('Grab full pack');
 });

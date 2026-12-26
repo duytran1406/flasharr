@@ -24,10 +24,11 @@ export interface MediaPosterIndex {
 
 const CACHE_TTL_MS = 5 * 60 * 1000;
 const SEASON_CACHE_TTL_MS = 10 * 60 * 1000;
+const SEASON_ERROR_TTL_MS = 15 * 1000;
 let cachedIndex: MediaPosterIndex | null = null;
 let cachedAt = 0;
 let inFlightLoad: Promise<MediaPosterIndex> | null = null;
-const seasonPosterCache = new Map<number, { data: SeriesSeasonPosterMap | null; at: number }>();
+const seasonPosterCache = new Map<number, { data: SeriesSeasonPosterMap | null; at: number; ttl: number }>();
 const inFlightSeasonLoads = new Map<number, Promise<SeriesSeasonPosterMap | null>>();
 
 function toPositiveId(val: unknown): number | null {
@@ -186,7 +187,7 @@ export function resolveDownloadPosterUrl(
 
   const tmdbId = toPositiveId(task.tmdb_id);
   if (tmdbId !== null) {
-    const isTv = task.media_type === 'tv' || task.media_kind === 'tv';
+    const isTv = task.media_type === 'tv' || task.media_kind === 'series';
     const hit = isTv
       ? (index.bySeriesTmdbId.get(tmdbId) ?? index.byMovieTmdbId.get(tmdbId))
       : (index.byMovieTmdbId.get(tmdbId) ?? index.bySeriesTmdbId.get(tmdbId));
@@ -305,7 +306,7 @@ export async function loadSeriesSeasonPosters(
 
   const now = Date.now();
   const cached = seasonPosterCache.get(cleanId);
-  if (cached && now - cached.at < SEASON_CACHE_TTL_MS) {
+  if (cached && now - cached.at < cached.ttl) {
     return cached.data;
   }
   const existing = inFlightSeasonLoads.get(cleanId);
@@ -315,10 +316,10 @@ export async function loadSeriesSeasonPosters(
     try {
       const details = await getTVShowDetails(cleanId);
       const map = extractSeriesSeasonPosters(details);
-      seasonPosterCache.set(cleanId, { data: map, at: Date.now() });
+      seasonPosterCache.set(cleanId, { data: map, at: Date.now(), ttl: SEASON_CACHE_TTL_MS });
       return map;
     } catch {
-      seasonPosterCache.set(cleanId, { data: null, at: Date.now() });
+      seasonPosterCache.set(cleanId, { data: null, at: Date.now(), ttl: SEASON_ERROR_TTL_MS });
       return null;
     } finally {
       inFlightSeasonLoads.delete(cleanId);
@@ -430,6 +431,9 @@ export async function loadMediaPosterIndex(force = false): Promise<MediaPosterIn
         api.get<LibraryListDto>('/api/library/movies'),
         api.get<LibraryListDto>('/api/library/series'),
       ]);
+      if (moviesRes.status === 'rejected' && seriesRes.status === 'rejected') {
+        return cachedIndex ?? createEmptyMediaPosterIndex();
+      }
       const movies = moviesRes.status === 'fulfilled' ? moviesRes.value.items : [];
       const series = seriesRes.status === 'fulfilled' ? seriesRes.value.items : [];
       const built = buildMediaPosterIndex(movies, series);

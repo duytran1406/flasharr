@@ -11,17 +11,22 @@
  */
 
 import { cardTransfer, indexCardTransfers, type CardIdentity } from '$lib/utils/mediaCardStatus';
+import { buildTvRoutePath } from '$lib/utils/tvRoute';
 import { del, get, post, type Query } from '$lib/api/client';
 import { ApiError } from '$lib/api/errors';
 import type { AcquisitionDto } from '$lib/api/generated/AcquisitionDto';
+import type { AcquisitionEvaluationDto } from '$lib/api/generated/AcquisitionEvaluationDto';
 import type { AcquisitionPage } from '$lib/api/generated/AcquisitionPage';
 import type { BatchResponse } from '$lib/api/generated/BatchResponse';
 import type { CreateAcquisitionRequest } from '$lib/api/generated/CreateAcquisitionRequest';
 import type { EventItem } from '$lib/api/generated/EventItem';
 import type { FileDto } from '$lib/api/generated/FileDto';
+import type { FileResolutionDecisionDto } from '$lib/api/generated/FileResolutionDecisionDto';
 import type { MediaKindDto } from '$lib/api/generated/MediaKindDto';
 import type { MediaRefDto } from '$lib/api/generated/MediaRefDto';
 import type { TargetDto } from '$lib/api/generated/TargetDto';
+import type { TorrentActionResponseDto } from '$lib/api/generated/TorrentActionResponseDto';
+import type { TorrentInspectDto } from '$lib/api/generated/TorrentInspectDto';
 import { realtime, type TopicHandlers } from '$lib/api/socket';
 import {
   buildTitleBatchGroups,
@@ -154,6 +159,8 @@ export interface DownloadTask {
   step_index?: number;
   step_total?: number;
   fallback_reason?: string | null;
+  /** True when placement failed because a destination file already exists. */
+  needs_evaluation?: boolean;
 
   arr_series_id?: number | null;
   arr_movie_id?: number | null;
@@ -372,7 +379,7 @@ function percentOf(
   progress: { done_bytes: number; total_bytes: number | null } | null | undefined,
 ): number | null {
   if (!progress || progress.total_bytes == null || progress.total_bytes === 0) return null;
-  return Math.min(100, Math.round((progress.done_bytes / progress.total_bytes) * 100));
+  return Math.min(100, Math.round((progress.done_bytes / progress.total_bytes) * 1000) / 10);
 }
 
 function isTerminalOrPausedState(state: DownloadState): boolean {
@@ -564,11 +571,7 @@ export function acquisitionToTask(dto: AcquisitionDto): DownloadTask {
   const tmdbEpisode = target?.kind === 'episode' ? target.episode : null;
   const infoPath =
     mediaType === 'tv'
-      ? tvdbId != null
-        ? `/tv/${tvdbId}`
-        : tmdbId != null
-          ? `/tv/${tmdbId}`
-          : null
+      ? buildTvRoutePath({ tvdbId, tmdbId })
       : mediaType === 'movie' && tmdbId != null
         ? `/movie/${tmdbId}`
         : null;
@@ -624,6 +627,10 @@ export function acquisitionToTask(dto: AcquisitionDto): DownloadTask {
     step_index: dto.step_index,
     step_total: dto.step_total,
     fallback_reason: dto.fallback_reason,
+    needs_evaluation:
+      Boolean(dto.needs_evaluation) ||
+      (mappedState === 'FAILED' &&
+        Boolean(dto.error?.message?.toLowerCase().includes('already exists'))),
     info_path: infoPath,
   };
 }
@@ -1310,6 +1317,104 @@ class DownloadStore {
     }
   }
 
+  async evaluateDownload(id: string): Promise<AcquisitionEvaluationDto> {
+    return get<AcquisitionEvaluationDto>(
+      `/api/acquisitions/${encodeURIComponent(id)}/evaluate`,
+    );
+  }
+
+  async inspectTorrent(id: string): Promise<TorrentInspectDto> {
+    return get<TorrentInspectDto>(
+      `/api/acquisitions/${encodeURIComponent(id)}/torrent`,
+    );
+  }
+
+  async reannounceTorrent(id: string): Promise<ApiResponse<TorrentActionResponseDto>> {
+    try {
+      const data = await post<TorrentActionResponseDto>(
+        `/api/acquisitions/${encodeURIComponent(id)}/torrent/reannounce`,
+        {},
+      );
+      toasts.success(data.message || 'Re-announced to tracker(s)');
+      return { success: true, data };
+    } catch (err) {
+      const errorMsg = err instanceof Error ? err.message : 'Failed to re-announce torrent';
+      toasts.error(errorMsg);
+      return { success: false, error: errorMsg };
+    }
+  }
+
+  async recheckTorrent(id: string): Promise<ApiResponse<TorrentActionResponseDto>> {
+    try {
+      const data = await post<TorrentActionResponseDto>(
+        `/api/acquisitions/${encodeURIComponent(id)}/torrent/recheck`,
+        {},
+      );
+      toasts.success(data.message || 'Queued file integrity recheck');
+      return { success: true, data };
+    } catch (err) {
+      const errorMsg = err instanceof Error ? err.message : 'Failed to recheck torrent';
+      toasts.error(errorMsg);
+      return { success: false, error: errorMsg };
+    }
+  }
+
+  async stopSeedingTorrent(id: string): Promise<ApiResponse<TorrentActionResponseDto>> {
+    try {
+      const data = await post<TorrentActionResponseDto>(
+        `/api/acquisitions/${encodeURIComponent(id)}/torrent/stop-seeding`,
+        {},
+      );
+      if (data.ok) toasts.success(data.message || 'Seeding stopped');
+      else toasts.info(data.message || 'Torrent is not currently seeding');
+      return { success: true, data };
+    } catch (err) {
+      const errorMsg = err instanceof Error ? err.message : 'Failed to stop seeding';
+      toasts.error(errorMsg);
+      return { success: false, error: errorMsg };
+    }
+  }
+
+  async resolveDownloadEvaluation(
+    id: string,
+    decisions: FileResolutionDecisionDto[],
+  ): Promise<ApiResponse<DownloadTask>> {
+    try {
+      const updated = await post<AcquisitionDto>(
+        `/api/acquisitions/${encodeURIComponent(id)}/evaluate/resolve`,
+        { decisions },
+      );
+      this.upsertFromDto(updated);
+      const task = acquisitionToTask(updated);
+      toasts.success(
+        decisions.length === 1
+          ? `Conflict resolved (${decisions[0]!.action})`
+          : `Resolved ${decisions.length} file conflicts`,
+      );
+      return { success: true, data: task };
+    } catch (err) {
+      const errorMsg = err instanceof Error ? err.message : 'Failed to resolve conflict';
+      toasts.error(`Failed to resolve conflict: ${errorMsg}`);
+      return { success: false, error: errorMsg };
+    }
+  }
+
+  async retryPlacement(id: string): Promise<ApiResponse<DownloadTask>> {
+    try {
+      const updated = await post<AcquisitionDto>(
+        `/api/acquisitions/${encodeURIComponent(id)}/retry-placement`,
+        {},
+      );
+      this.upsertFromDto(updated);
+      toasts.success('Placement retry initiated');
+      return { success: true, data: acquisitionToTask(updated) };
+    } catch (err) {
+      const errorMsg = err instanceof Error ? err.message : 'Failed to retry placement';
+      toasts.error(`Failed to retry placement: ${errorMsg}`);
+      return { success: false, error: errorMsg };
+    }
+  }
+
   async retryDownload(id: string): Promise<ApiResponse<void>> {
     try {
       const updated = await post<AcquisitionDto>(
@@ -1592,7 +1697,16 @@ class DownloadStore {
         const existing = nextAll.get(id);
 
         if (existing) {
-          if (existing.step_index != null && event.step_index !== existing.step_index) {
+          const filesAppeared =
+            (existing.files?.length ?? 0) === 0 && (event.files?.length ?? 0) > 0;
+          const isPlaceholderTitle = /^Torrent(?:\s+[0-9a-f]{6,40})?$/i.test(
+            existing.filename?.trim() ?? '',
+          );
+          if (
+            (existing.step_index != null && event.step_index !== existing.step_index) ||
+            filesAppeared ||
+            (isPlaceholderTitle && (event.files?.length ?? 0) > 0)
+          ) {
             void this.fetchOne(id);
           }
           const nextState = mapState(event.state);

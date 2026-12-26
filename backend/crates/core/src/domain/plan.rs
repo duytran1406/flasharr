@@ -4,6 +4,8 @@
 //! `app/acquisition`; this module only holds the data and its invariants. The
 //! whole plan is stored with the acquisition, so every step survives a restart.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use super::{
@@ -76,11 +78,21 @@ pub struct PlanStep {
     pub content_path: Option<String>,
 }
 
+/// User decision for a destination file that already existed on disk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConflictResolution {
+    Overwrite,
+    Skip,
+}
+
 /// The steps after the download. Each is stored and can be retried alone.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PostSteps {
     pub placement: StepStatus,
     pub import: StepStatus,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub conflict_resolutions: BTreeMap<String, ConflictResolution>,
 }
 
 impl Default for PostSteps {
@@ -88,6 +100,7 @@ impl Default for PostSteps {
         Self {
             placement: StepStatus::Pending,
             import: StepStatus::Pending,
+            conflict_resolutions: BTreeMap::new(),
         }
     }
 }
@@ -99,6 +112,10 @@ pub struct Plan {
     current: usize,
     #[serde(default)]
     post: PostSteps,
+    /// Optional torrent-relative file paths selected from a multi-file pack.
+    /// Empty means select based on `target` (or the whole torrent).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    selected_files: Vec<String>,
 }
 
 impl Plan {
@@ -121,7 +138,18 @@ impl Plan {
             steps,
             current: 0,
             post: PostSteps::default(),
+            selected_files: Vec::new(),
         })
+    }
+
+    /// Explicit torrent-relative files requested for this acquisition.
+    pub fn selected_files(&self) -> &[String] {
+        &self.selected_files
+    }
+
+    /// Sets the explicit torrent-relative files requested for this acquisition.
+    pub fn set_selected_files(&mut self, files: Vec<String>) {
+        self.selected_files = files;
     }
 
     /// Every step, in order.
@@ -313,5 +341,23 @@ mod tests {
         };
         let json = serde_json::to_string(&status).unwrap();
         assert_eq!(serde_json::from_str::<StepStatus>(&json).unwrap(), status);
+    }
+
+    #[test]
+    fn post_steps_without_conflict_resolutions_still_load_and_round_trip() {
+        let old = r#"{"placement":{"kind":"failed","reason":"already exists"},"import":{"kind":"pending"}}"#;
+        let post: PostSteps = serde_json::from_str(old).unwrap();
+        assert!(post.conflict_resolutions.is_empty());
+
+        let mut with_resolutions = post;
+        with_resolutions
+            .conflict_resolutions
+            .insert("ep1.mkv".to_owned(), ConflictResolution::Overwrite);
+        with_resolutions
+            .conflict_resolutions
+            .insert("ep2.mkv".to_owned(), ConflictResolution::Skip);
+        let json = serde_json::to_string(&with_resolutions).unwrap();
+        let decoded: PostSteps = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded, with_resolutions);
     }
 }

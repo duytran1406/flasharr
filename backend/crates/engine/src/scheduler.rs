@@ -60,6 +60,7 @@ pub(crate) struct Entry {
     pub seq: u64,
     pub tracker: Tracker,
     pub last_files: Vec<ClientFileSnapshot>,
+    pub last_title: Option<String>,
 }
 
 #[derive(Debug)]
@@ -125,6 +126,7 @@ impl Inner {
                 seq,
                 tracker: Tracker::default(),
                 last_files: Vec::new(),
+                last_title: None,
             },
         );
     }
@@ -146,19 +148,23 @@ impl Engine {
         if free == 0 {
             return;
         }
-        let mut queued: Vec<(u64, u64, String)> = inner
+        let mut queued: Vec<(bool, u64, u64, String)> = inner
             .jobs
             .iter()
             .filter(|(_, entry)| matches!(entry.state, EntryState::Queued))
             .map(|(key, entry)| {
-                // Smallest remaining first, unknown sizes first, then arrival
-                // (`specs/acquisition.md` rule 12).
+                // Known-size jobs run ahead of unknown-size torrent metadata waits
+                // so stalled magnets cannot starve active HTTP/debrid downloads.
+                let is_unknown_torrent = matches!(
+                    entry.job.payload,
+                    flasharr_core::ports::JobPayload::Torrent(_)
+                ) && entry.job.total_bytes().is_none();
                 let remaining = entry.job.remaining_bytes().unwrap_or(0);
-                (remaining, entry.seq, key.clone())
+                (is_unknown_torrent, remaining, entry.seq, key.clone())
             })
             .collect();
         queued.sort();
-        for (_, _, key) in queued.into_iter().take(free) {
+        for (_, _, _, key) in queued.into_iter().take(free) {
             self.start(inner, &key);
         }
     }
@@ -248,7 +254,10 @@ impl Engine {
             done_bytes: entry.tracker.observe(entry.job.done_bytes()),
             total_bytes: entry.job.total_bytes(),
             bytes_per_sec: if running {
-                entry.tracker.last_speed()
+                entry
+                    .job
+                    .bt_speed_bps()
+                    .unwrap_or_else(|| entry.tracker.last_speed())
             } else {
                 0
             },
@@ -267,17 +276,19 @@ impl Engine {
                 class: error.class().clone(),
             },
         };
+        let (files, title) = self.snapshot_metadata(&entry.job);
         ClientItem {
             reference: self.reference(key),
             acquisition: Some(entry.job.acquisition.clone()),
             state,
             progress,
             content_path: Some(entry.job.folder.display().to_string()),
-            files: self.file_snapshots(&entry.job),
+            files,
+            title,
         }
     }
 
-    fn file_snapshots(&self, job: &Job) -> Vec<ClientFileSnapshot> {
+    fn snapshot_metadata(&self, job: &Job) -> (Vec<ClientFileSnapshot>, Option<String>) {
         if matches!(job.payload, flasharr_core::ports::JobPayload::Torrent(_)) {
             let bt = self
                 .run
@@ -288,11 +299,12 @@ impl Engine {
             return bt
                 .and_then(|bt| {
                     bt.handle(&job.payload, &job.folder.display().to_string())
-                        .map(|handle| bt.files_of(&handle))
+                        .map(|handle| (bt.files_of(&handle), bt.name_of(&handle)))
                 })
                 .unwrap_or_default();
         }
-        job.files
+        let files = job
+            .files
             .iter()
             .filter_map(|file| {
                 let name = file
@@ -312,7 +324,8 @@ impl Engine {
                     ready,
                 })
             })
-            .collect()
+            .collect();
+        (files, None)
     }
 
     pub(crate) fn reference(&self, key: &str) -> ClientRef {
@@ -371,6 +384,7 @@ mod tests {
             label: String::new(),
             resolver: None,
             target: None,
+            selected_files: Vec::new(),
         };
         let job = Job::from_client_job(&client_job, root.path()).unwrap();
         {
@@ -459,6 +473,7 @@ mod tests {
             label: "flasharr".to_owned(),
             resolver: None,
             target: None,
+            selected_files: Vec::new(),
         };
         engine.submit(&job).await.unwrap();
 
@@ -483,5 +498,60 @@ mod tests {
         }
         assert!(saw_errored);
         assert_eq!(engine.lock().running(), 0);
+    }
+
+    #[tokio::test]
+    async fn torrent_live_speed_publishes_smoothly_between_piece_boundaries() {
+        use std::sync::atomic::Ordering;
+
+        let root = tempfile::tempdir().unwrap();
+        let engine = Engine::new(
+            ClientId::new("engine").unwrap(),
+            EngineConfig::default(),
+            Arc::new(|_| None),
+        )
+        .unwrap();
+        let client_job = ClientJob {
+            acquisition: AcquisitionId::new("acq-bt-speed").unwrap(),
+            payload: JobPayload::Torrent(Locator::Torrent {
+                info_hash: None,
+                source: TorrentSource::Magnet {
+                    uri: SensitiveUrl::new(
+                        "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567",
+                    ),
+                },
+            }),
+            folder: "acq-bt-speed".to_owned(),
+            label: "flasharr".to_owned(),
+            resolver: None,
+            target: None,
+            selected_files: Vec::new(),
+        };
+        let job = Job::from_client_job(&client_job, root.path()).unwrap();
+        job.bt_done.store(16_777_216, Ordering::Relaxed);
+        job.bt_total.store(100_000_000, Ordering::Relaxed);
+        job.bt_speed.store(5_000_000, Ordering::Relaxed);
+        {
+            let mut inner = engine.lock();
+            inner.insert("acq-bt-speed".to_owned(), job);
+            inner.jobs.get_mut("acq-bt-speed").unwrap().state = EntryState::Running(Running {
+                started: 1,
+                cancel: CancellationToken::new(),
+                stop: None,
+                handle: None,
+            });
+        }
+        let mut events = engine.events();
+        engine.tick(Instant::now());
+        let ev = tokio::time::timeout(Duration::from_secs(1), events.next())
+            .await
+            .unwrap()
+            .unwrap();
+        let ClientEvent::Changed(item) = ev else {
+            panic!("expected changed event");
+        };
+        assert_eq!(item.progress.done_bytes, 16_777_216);
+        assert_eq!(item.progress.total_bytes, Some(100_000_000));
+        assert_eq!(item.progress.bytes_per_sec, 5_000_000);
     }
 }

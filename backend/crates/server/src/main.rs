@@ -2,6 +2,10 @@
 
 use std::{net::SocketAddr, time::Duration};
 
+#[cfg(not(target_env = "msvc"))]
+#[global_allocator]
+static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+
 use flasharr_server::{
     bootstrap::{log_buffer::LogBuffer, shutdown_signal, wiring},
     build_info,

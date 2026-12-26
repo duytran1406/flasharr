@@ -24,8 +24,10 @@ use flasharr_core::{
 
 use crate::http::{
     dto::acquisitions::{
-        AcquisitionDto, AcquisitionListQuery, AcquisitionPage, BatchAction, BatchItemError,
-        BatchItemResult, BatchRequest, BatchResponse, CreateAcquisitionRequest,
+        AcquisitionDto, AcquisitionEvaluationDto, AcquisitionListQuery, AcquisitionPage,
+        BatchAction, BatchItemError, BatchItemResult, BatchRequest, BatchResponse,
+        CreateAcquisitionRequest, ResolveEvaluationRequest, TorrentActionResponseDto,
+        TorrentInspectDto, TorrentPeerDto,
     },
     error::{ApiError, ErrorCode},
     extract::{ApiJson, ApiPath, ApiQuery},
@@ -149,6 +151,8 @@ pub async fn create(
         cache_hint: None,
         batch_id,
         batch_name,
+        initial_files: Vec::new(),
+        selected_files: body.selected_files.unwrap_or_default(),
     };
     match service.create(request).await? {
         CreateOutcome::Created(created) => Ok((
@@ -404,6 +408,69 @@ pub async fn retry_placement(
     Ok(Json(hydrated_dto(&state, &after).await?))
 }
 
+/// Evaluates an acquisition's placement plan and compares any existing target
+/// files against the incoming downloaded files and quality profile.
+pub async fn evaluate(
+    State(state): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Json<AcquisitionEvaluationDto>, ApiError> {
+    let acquisition = state.acquisitions()?.get(&id_of(&id)?).await?;
+    let placement = state.placement()?;
+    let catalog = state
+        .embedded_library
+        .as_deref()
+        .map(|repo| repo as &dyn flasharr_core::app::embedded_arr::EmbeddedCatalogStore);
+    let eval = flasharr_core::app::import::evaluate::evaluate_acquisition(
+        &acquisition,
+        placement,
+        catalog,
+    )
+    .await?;
+    Ok(Json(AcquisitionEvaluationDto::from(eval)))
+}
+
+/// Persists per-file conflict resolution decisions (`overwrite` or `skip`) and
+/// resumes placement without re-downloading.
+pub async fn resolve_evaluation(
+    State(state): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+    ApiJson(body): ApiJson<ResolveEvaluationRequest>,
+) -> Result<Json<AcquisitionDto>, ApiError> {
+    if body.decisions.is_empty() {
+        return Err(ApiError::new(
+            ErrorCode::Invalid,
+            "Provide at least one conflict resolution decision.",
+        ));
+    }
+    let mut decisions = std::collections::BTreeMap::new();
+    for item in body.decisions {
+        let name = item.file_name.trim().to_owned();
+        if name.is_empty() || name.len() > 4096 || name.contains('\0') {
+            return Err(ApiError::new(
+                ErrorCode::Invalid,
+                "Invalid acquisition file name.",
+            ));
+        }
+        let action: flasharr_core::domain::plan::ConflictResolution = item.action.into();
+        if let Some(prev) = decisions.insert(name.clone(), action) {
+            if prev != action {
+                return Err(ApiError::new(
+                    ErrorCode::Invalid,
+                    format!("Conflicting decisions provided for file '{name}'."),
+                ));
+            }
+        }
+    }
+    let service = state.acquisitions()?;
+    let id = id_of(&id)?;
+    let before = service.get(&id).await?;
+    let after = service
+        .resolve_conflicts(&id, decisions)
+        .await
+        .map_err(|e| action_error(e, before.state))?;
+    Ok(Json(hydrated_dto(&state, &after).await?))
+}
+
 /// Removes an acquisition from the list; a running one is stopped first.
 pub async fn remove(
     State(state): State<AppState>,
@@ -450,6 +517,388 @@ pub async fn batch(
         });
     }
     Ok(Json(BatchResponse { results }))
+}
+
+async fn require_torrent_acquisition(
+    state: &AppState,
+    raw_id: &str,
+) -> Result<
+    (
+        flasharr_core::domain::acquisition::Acquisition,
+        std::sync::Arc<flasharr_engine::Engine>,
+    ),
+    ApiError,
+> {
+    let id = id_of(raw_id)?;
+    let acq = state.acquisitions()?.get(&id).await?;
+    if !matches!(acq.locator, Locator::Torrent { .. }) {
+        return Err(ApiError::conflict(
+            "Torrent controls are only available for BitTorrent downloads.",
+            serde_json::json!({ "kind": "not_torrent" }),
+        ));
+    }
+    let engine = state.engine.clone().ok_or_else(|| {
+        ApiError::new(
+            ErrorCode::Unavailable,
+            "Download engine is not available.",
+        )
+    })?;
+    Ok((acq, engine))
+}
+
+fn torrent_dto_from_snapshot(
+    acquisition_id: &str,
+    snap: flasharr_engine::TorrentInspectSnapshot,
+    seeding: bool,
+) -> TorrentInspectDto {
+    let ratio = if snap.total_bytes > 0 {
+        snap.uploaded_bytes as f64 / snap.total_bytes as f64
+    } else {
+        0.0
+    };
+    let peers = snap
+        .peers
+        .into_iter()
+        .map(|p| TorrentPeerDto {
+            addr: p.addr,
+            state: p.state,
+            conn_kind: p.conn_kind,
+            client_name: p.client_name,
+            incoming: p.incoming,
+            fetched_bytes: p.fetched_bytes,
+            uploaded_bytes: p.uploaded_bytes,
+            errors: p.errors,
+        })
+        .collect();
+    TorrentInspectDto {
+        acquisition_id: acquisition_id.to_owned(),
+        info_hash: Some(snap.info_hash),
+        state: snap.state,
+        is_private: snap.is_private,
+        seeding,
+        listen_port: snap.listen_port,
+        piece_length: snap.piece_length,
+        total_pieces: snap.total_pieces,
+        downloaded_pieces: snap.downloaded_pieces,
+        downloaded_bytes: snap.downloaded_bytes,
+        uploaded_bytes: snap.uploaded_bytes,
+        total_bytes: snap.total_bytes,
+        ratio,
+        download_speed_bps: snap.download_speed_bps,
+        upload_speed_bps: snap.upload_speed_bps,
+        peers_live: snap.peers_live,
+        peers_seeders: snap.peers_seeders,
+        peers_connecting: snap.peers_connecting,
+        peers_queued: snap.peers_queued,
+        peers_dead: snap.peers_dead,
+        peers_seen: snap.peers_seen,
+        peers_live_tcp: snap.peers_live_tcp,
+        peers_live_utp: snap.peers_live_utp,
+        trackers: snap.trackers,
+        peers,
+    }
+}
+
+async fn external_qbit_for(
+    state: &AppState,
+    acq: &flasharr_core::domain::acquisition::Acquisition,
+) -> Option<(
+    std::sync::Arc<flasharr_providers::qbittorrent::client::QBitClient>,
+    String,
+)> {
+    let step = acq.plan.current()?;
+    let flasharr_core::domain::plan::Executor::External { client } = &step.executor else {
+        return None;
+    };
+    let hash = step.remote_id.clone()?;
+    let registry = state.config.as_ref()?.registry.clone();
+    let qbit = flasharr_providers::qbittorrent::client_for(&registry, client)?;
+    Some((qbit, hash))
+}
+
+fn map_qbit_peers(
+    peers_raw: Option<flasharr_providers::qbittorrent::models::PeersData>,
+) -> (Vec<TorrentPeerDto>, u32, u32) {
+    let mut peers = Vec::new();
+    let mut peers_live_tcp: u32 = 0;
+    let mut peers_live_utp: u32 = 0;
+    if let Some(data) = peers_raw {
+        for (addr, peer) in data.peers {
+            let conn = peer.connection.trim();
+            let conn_kind = if conn.to_ascii_lowercase().contains("utp") {
+                peers_live_utp = peers_live_utp.saturating_add(1);
+                "utp".to_owned()
+            } else {
+                peers_live_tcp = peers_live_tcp.saturating_add(1);
+                "tcp".to_owned()
+            };
+            peers.push(TorrentPeerDto {
+                addr,
+                state: peer.flags_desc,
+                conn_kind: Some(conn_kind),
+                client_name: (!peer.client.trim().is_empty()).then_some(peer.client),
+                incoming: peer.flags.contains('I'),
+                fetched_bytes: u64::try_from(peer.downloaded.max(0)).unwrap_or(0),
+                uploaded_bytes: u64::try_from(peer.uploaded.max(0)).unwrap_or(0),
+                errors: 0,
+            });
+        }
+    }
+    (peers, peers_live_tcp, peers_live_utp)
+}
+
+async fn qbit_inspect_dto(
+    acquisition_id: &str,
+    qbit: &flasharr_providers::qbittorrent::client::QBitClient,
+    hash: &str,
+) -> Result<TorrentInspectDto, ApiError> {
+    let info = qbit.torrent_info(hash).await?;
+    let props = qbit.torrent_properties(hash).await.ok();
+    let trackers = qbit
+        .torrent_trackers(hash)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|tr| !tr.url.starts_with("**"))
+        .map(|tr| flasharr_providers::qbittorrent::models::redact_tracker_url(&tr.url))
+        .collect();
+    let (peers, peers_live_tcp, peers_live_utp) =
+        map_qbit_peers(qbit.torrent_peers(hash, 0).await.ok());
+
+    let state_word = info.state.trim().to_ascii_lowercase();
+    let seeding = matches!(
+        state_word.as_str(),
+        "uploading" | "stalledup" | "forcedup" | "queuedup" | "checkingup"
+    );
+    let total_bytes = u64::try_from(info.size.max(0)).unwrap_or(0);
+    let left_bytes = u64::try_from(info.amount_left.max(0)).unwrap_or(0);
+    let downloaded_bytes = total_bytes.saturating_sub(left_bytes).min(total_bytes);
+    let uploaded_bytes = props
+        .as_ref()
+        .map(|p| u64::try_from(p.total_uploaded.max(0)).unwrap_or(0))
+        .unwrap_or(0);
+    let ratio = props
+        .as_ref()
+        .map(|p| p.share_ratio)
+        .filter(|r| r.is_finite() && *r >= 0.0)
+        .unwrap_or_else(|| {
+            if total_bytes > 0 {
+                uploaded_bytes as f64 / total_bytes as f64
+            } else {
+                0.0
+            }
+        });
+
+    Ok(TorrentInspectDto {
+        acquisition_id: acquisition_id.to_owned(),
+        info_hash: Some(info.hash),
+        state: info.state,
+        is_private: props.as_ref().is_some_and(|p| p.is_private),
+        seeding,
+        listen_port: None,
+        piece_length: props
+            .as_ref()
+            .map(|p| u64::try_from(p.piece_size.max(0)).unwrap_or(0))
+            .unwrap_or(0),
+        total_pieces: props
+            .as_ref()
+            .map(|p| u32::try_from(p.pieces_num.max(0)).unwrap_or(u32::MAX))
+            .unwrap_or(0),
+        downloaded_pieces: props
+            .as_ref()
+            .map(|p| u64::try_from(p.pieces_have.max(0)).unwrap_or(0))
+            .unwrap_or(0),
+        downloaded_bytes,
+        uploaded_bytes,
+        total_bytes,
+        ratio,
+        download_speed_bps: u64::try_from(info.dlspeed.max(0)).unwrap_or(0),
+        upload_speed_bps: u64::try_from(info.upspeed.max(0)).unwrap_or(0),
+        peers_live: u32::try_from(peers.len()).unwrap_or(u32::MAX),
+        peers_seeders: u32::try_from(info.num_seeds.max(0)).unwrap_or(u32::MAX),
+        peers_connecting: 0,
+        peers_queued: 0,
+        peers_dead: 0,
+        peers_seen: u32::try_from((info.num_seeds + info.num_leechs).max(0)).unwrap_or(u32::MAX),
+        peers_live_tcp,
+        peers_live_utp,
+        trackers,
+        peers,
+    })
+}
+
+/// Returns live swarm, peer, tracker, and piece telemetry for a torrent acquisition.
+pub async fn torrent_info(
+    State(state): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Json<TorrentInspectDto>, ApiError> {
+    let id_parsed = id_of(&id)?;
+    let acq = state.acquisitions()?.get(&id_parsed).await?;
+    if !matches!(acq.locator, Locator::Torrent { .. }) {
+        return Err(ApiError::conflict(
+            "Torrent controls are only available for BitTorrent downloads.",
+            serde_json::json!({ "kind": "not_torrent" }),
+        ));
+    }
+    if let Some((qbit, hash)) = external_qbit_for(&state, &acq).await {
+        let dto = qbit_inspect_dto(acq.id.as_str(), &qbit, &hash).await?;
+        return Ok(Json(dto));
+    }
+    let (acq, engine) = require_torrent_acquisition(&state, &id).await?;
+    let dto = if let Some((snap, seeding)) = engine.inspect_torrent(acq.id.as_str(), Some(&acq.locator))
+    {
+        torrent_dto_from_snapshot(acq.id.as_str(), snap, seeding)
+    } else {
+        TorrentInspectDto {
+            acquisition_id: acq.id.as_str().to_owned(),
+            info_hash: acq.locator.info_hash().map(|h| h.as_str().to_owned()),
+            state: "inactive".to_owned(),
+            is_private: false,
+            seeding: false,
+            listen_port: None,
+            piece_length: 0,
+            total_pieces: 0,
+            downloaded_pieces: 0,
+            downloaded_bytes: acq.progress.as_ref().map_or(0, |p| p.done_bytes),
+            uploaded_bytes: 0,
+            total_bytes: acq
+                .progress
+                .as_ref()
+                .and_then(|p| p.total_bytes)
+                .unwrap_or(0),
+            ratio: 0.0,
+            download_speed_bps: 0,
+            upload_speed_bps: 0,
+            peers_live: 0,
+            peers_seeders: 0,
+            peers_connecting: 0,
+            peers_queued: 0,
+            peers_dead: 0,
+            peers_seen: 0,
+            peers_live_tcp: 0,
+            peers_live_utp: 0,
+            trackers: Vec::new(),
+            peers: Vec::new(),
+        }
+    };
+    Ok(Json(dto))
+}
+
+/// Forces an immediate tracker re-announce for a live torrent acquisition.
+pub async fn torrent_reannounce(
+    State(state): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Json<TorrentActionResponseDto>, ApiError> {
+    let id_parsed = id_of(&id)?;
+    let acq = state.acquisitions()?.get(&id_parsed).await?;
+    if !matches!(acq.locator, Locator::Torrent { .. }) {
+        return Err(ApiError::conflict(
+            "Torrent controls are only available for BitTorrent downloads.",
+            serde_json::json!({ "kind": "not_torrent" }),
+        ));
+    }
+    if let Some((qbit, hash)) = external_qbit_for(&state, &acq).await {
+        qbit.reannounce(&hash)
+            .await
+            .map_err(|err| action_error(err, acq.state))?;
+        let dto = qbit_inspect_dto(acq.id.as_str(), &qbit, &hash).await.ok();
+        return Ok(Json(TorrentActionResponseDto {
+            ok: true,
+            action: "reannounce".to_owned(),
+            message: "Re-announced to tracker(s) via qBittorrent.".to_owned(),
+            torrent: dto,
+        }));
+    }
+    let (acq, engine) = require_torrent_acquisition(&state, &id).await?;
+    let (snap, seeding) = engine
+        .reannounce_torrent(acq.id.as_str(), Some(&acq.locator))
+        .await
+        .map_err(|err| action_error(err, acq.state))?;
+    Ok(Json(TorrentActionResponseDto {
+        ok: true,
+        action: "reannounce".to_owned(),
+        message: "Re-announced to tracker(s).".to_owned(),
+        torrent: Some(torrent_dto_from_snapshot(acq.id.as_str(), snap, seeding)),
+    }))
+}
+
+/// Detaches a torrent (preserving files on disk) and re-queues it for SHA-1 recheck.
+pub async fn torrent_recheck(
+    State(state): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Json<TorrentActionResponseDto>, ApiError> {
+    let id_parsed = id_of(&id)?;
+    let acq = state.acquisitions()?.get(&id_parsed).await?;
+    if !matches!(acq.locator, Locator::Torrent { .. }) {
+        return Err(ApiError::conflict(
+            "Torrent controls are only available for BitTorrent downloads.",
+            serde_json::json!({ "kind": "not_torrent" }),
+        ));
+    }
+    if let Some((qbit, hash)) = external_qbit_for(&state, &acq).await {
+        qbit.recheck(&hash)
+            .await
+            .map_err(|err| action_error(err, acq.state))?;
+        return Ok(Json(TorrentActionResponseDto {
+            ok: true,
+            action: "recheck".to_owned(),
+            message: "Queued full file integrity recheck in qBittorrent.".to_owned(),
+            torrent: None,
+        }));
+    }
+    let (acq, engine) = require_torrent_acquisition(&state, &id).await?;
+    engine
+        .recheck_torrent(acq.id.as_str(), Some(&acq.locator))
+        .await
+        .map_err(|err| action_error(err, acq.state))?;
+    Ok(Json(TorrentActionResponseDto {
+        ok: true,
+        action: "recheck".to_owned(),
+        message: "Queued full file integrity recheck.".to_owned(),
+        torrent: None,
+    }))
+}
+
+/// Stops post-completion seeding immediately for a torrent acquisition.
+pub async fn torrent_stop_seeding(
+    State(state): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Json<TorrentActionResponseDto>, ApiError> {
+    let id_parsed = id_of(&id)?;
+    let acq = state.acquisitions()?.get(&id_parsed).await?;
+    if !matches!(acq.locator, Locator::Torrent { .. }) {
+        return Err(ApiError::conflict(
+            "Torrent controls are only available for BitTorrent downloads.",
+            serde_json::json!({ "kind": "not_torrent" }),
+        ));
+    }
+    if let Some((qbit, hash)) = external_qbit_for(&state, &acq).await {
+        qbit.pause(&hash)
+            .await
+            .map_err(|err| action_error(err, acq.state))?;
+        return Ok(Json(TorrentActionResponseDto {
+            ok: true,
+            action: "stop_seeding".to_owned(),
+            message: "Seeding paused in qBittorrent.".to_owned(),
+            torrent: None,
+        }));
+    }
+    let (acq, engine) = require_torrent_acquisition(&state, &id).await?;
+    let stopped = engine
+        .stop_seeding_torrent(acq.id.as_str())
+        .await
+        .map_err(|err| action_error(err, acq.state))?;
+    let message = if stopped {
+        "Seeding stopped.".to_owned()
+    } else {
+        "This torrent is not currently seeding.".to_owned()
+    };
+    Ok(Json(TorrentActionResponseDto {
+        ok: stopped,
+        action: "stop_seeding".to_owned(),
+        message,
+        torrent: None,
+    }))
 }
 
 async fn run_one(

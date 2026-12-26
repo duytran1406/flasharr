@@ -42,6 +42,7 @@ import { toasts } from '$lib/stores/toasts';
 
 const HYDRATE_ON_STATUSES = new Set([
   'awaiting_approval',
+  'held',
   'needs_media_recheck',
   'needs_auto_recheck',
   'needs_gpu',
@@ -61,7 +62,13 @@ const DETAIL_REFRESH_MIN_INTERVAL_MS = 3000;
 const HEALTH_REFRESH_MIN_INTERVAL_MS = 10_000;
 const HEALTH_SILENT_GRACE_MS = 15_000;
 
-export type DubbingQueueFilter = 'all' | 'active' | 'awaiting' | 'done' | 'stopped';
+export type DubbingQueueFilter =
+  | 'all'
+  | 'active'
+  | 'waiting'
+  | 'paused_action'
+  | 'completed'
+  | 'failed';
 
 export interface DubbingLiveEvent {
   event_type: string;
@@ -842,8 +849,27 @@ export class DubbingStore {
 
       if (live.job_id) {
         const prevLive = this.liveByJobId[live.job_id];
+        const inferredFromEvent = (() => {
+          if (!live.event_type.startsWith('job.')) return null;
+          const suffix = live.event_type.slice('job.'.length).trim().toLowerCase();
+          if (
+            suffix === 'queued_gpu' ||
+            suffix === 'queued_cpu_dsp' ||
+            suffix === 'queued_llm' ||
+            suffix === 'queued_tts' ||
+            suffix === 'queued_mix' ||
+            suffix === 'queued_publish' ||
+            suffix === 'held' ||
+            suffix === 'queued' ||
+            suffix === 'approved'
+          ) {
+            return suffix;
+          }
+          return null;
+        })();
         const incomingStatus =
-          typeof live.status === 'string' && live.status.trim() ? live.status.trim() : null;
+          (typeof live.status === 'string' && live.status.trim() ? live.status.trim() : null) ??
+          inferredFromEvent;
         const nextStatus = incomingStatus ?? prevLive?.status ?? null;
         const statusLower = (nextStatus ?? '').toLowerCase();
         const isErrorOrGatedStatus =
@@ -1013,6 +1039,10 @@ export class DubbingStore {
         live.batch_id === this.activeBatchId &&
         ((live.status && HYDRATE_ON_STATUSES.has(live.status.toLowerCase())) ||
           live.event_type === 'batch.updated' ||
+          live.event_type === 'batch.paused' ||
+          live.event_type === 'batch.resumed' ||
+          live.event_type === 'queue.bulk' ||
+          live.event_type === 'job.held' ||
           live.event_type === 'job.completed' ||
           live.event_type === 'job.failed' ||
           live.event_type === 'job.options_patched' ||

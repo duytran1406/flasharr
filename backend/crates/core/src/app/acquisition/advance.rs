@@ -195,6 +195,7 @@ impl Supervisor {
                     label: self.config.label.clone(),
                     resolver: None,
                     target: acquisition.target,
+                    selected_files: acquisition.plan.selected_files().to_vec(),
                 };
                 Ok(Prepared::Job {
                     client,
@@ -225,7 +226,11 @@ impl Supervisor {
                         .await
                         .map_err(|_| CoreError::unavailable("resolve gate closed"))?;
                     match resolver
-                        .resolve_for_target(&acquisition.locator, acquisition.target.as_ref())
+                        .resolve_for_selection(
+                            &acquisition.locator,
+                            acquisition.target.as_ref(),
+                            acquisition.plan.selected_files(),
+                        )
                         .await?
                     {
                         ResolveOutcome::Pending { retry_after } => {
@@ -248,6 +253,7 @@ impl Supervisor {
                     label: self.config.label.clone(),
                     resolver: Some(resolver.id()),
                     target: acquisition.target,
+                    selected_files: acquisition.plan.selected_files().to_vec(),
                 };
                 Ok(Prepared::Job {
                     client,
@@ -269,6 +275,7 @@ impl Supervisor {
                     label: self.config.label.clone(),
                     resolver: None,
                     target: acquisition.target,
+                    selected_files: acquisition.plan.selected_files().to_vec(),
                 };
                 Ok(Prepared::Job {
                     client,

@@ -14,8 +14,8 @@ use std::path::{Component, Path, PathBuf};
 use super::{
     config::{ExistingTitleTarget, PlacementConfig},
     naming::{
-        classify, episode_file_name, episode_number, is_inside, movie_file_name, movie_folder,
-        safe_relative, season_folder, series_folder, FileKind,
+        classify, episode_file_name, episode_number_for_season, is_inside, movie_file_name,
+        movie_folder, safe_relative, season_folder, series_folder, FileKind,
     },
 };
 use crate::{
@@ -56,6 +56,8 @@ pub enum SkipReason {
     OtherSeason { found: u32 },
     /// Another file in the pack is the same episode and is larger.
     DuplicateEpisode { season: u32, episode: u32 },
+    /// The user chose to skip overwriting an existing file at the destination.
+    UserSkippedConflict,
 }
 
 /// One file to place.
@@ -366,7 +368,7 @@ impl Builder<'_> {
     fn season(&mut self, media: &MediaRef, season: u32, candidates: Vec<Candidate>) {
         let mut chosen: Vec<(u32, Candidate)> = Vec::new();
         for candidate in candidates {
-            let Some((found, episode)) = episode_number(&candidate.name) else {
+            let Some((found, episode)) = episode_number_for_season(&candidate.name, season) else {
                 self.skip(candidate.index, candidate.name, SkipReason::NoEpisodeNumber);
                 continue;
             };

@@ -7,9 +7,12 @@
 use std::{
     fs, io,
     path::{Component, Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
 };
 
 use flasharr_core::{domain::CoreError, ports::LinkKind};
+
+static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// A failed filesystem call as a [`CoreError`]. The message names the action,
 /// the path and the kind of failure, never an OS error number.
@@ -28,6 +31,14 @@ pub(super) fn io_error(action: &str, path: &Path, error: &io::Error) -> CoreErro
 pub(super) fn exists(path: &Path) -> Result<bool, CoreError> {
     match fs::metadata(path) {
         Ok(_) => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(io_error("look at", path, &error)),
+    }
+}
+
+pub(super) fn is_symlink(path: &Path) -> Result<bool, CoreError> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) => Ok(meta.file_type().is_symlink()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
         Err(error) => Err(io_error("look at", path, &error)),
     }
@@ -61,11 +72,105 @@ pub(super) fn place(source: &Path, target: &Path, kind: LinkKind) -> Result<(), 
     match kind {
         LinkKind::Symlink => symlink(source, target),
         LinkKind::Hardlink => {
-            fs::hard_link(source, target).map_err(|error| io_error("link", target, &error))
+            match fs::hard_link(source, target) {
+                Ok(()) => Ok(()),
+                Err(error) if error.kind() == io::ErrorKind::CrossesDevices => {
+                    tracing::warn!(
+                        source = %source.display(),
+                        target = %target.display(),
+                        "hardlink crossed mount boundary (EXDEV); falling back to copy"
+                    );
+                    copy_new(source, target)
+                }
+                Err(error) => Err(io_error("link", target, &error)),
+            }
         }
         LinkKind::Copy => copy_new(source, target),
         LinkKind::Move => move_file(source, target),
     }
+}
+
+/// Puts `source` at `target`, atomically replacing any existing file or symlink
+/// via a sibling temp path + `rename`. Refuses to replace a directory.
+pub(super) fn replace(source: &Path, target: &Path, kind: LinkKind) -> Result<(), CoreError> {
+    check_source(source, kind)?;
+    match fs::symlink_metadata(target) {
+        Ok(meta) => {
+            if meta.file_type().is_dir() {
+                return Err(CoreError::invalid(format!(
+                    "{} is a directory and cannot be overwritten.",
+                    target.display()
+                )));
+            }
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return place(source, target, kind);
+        }
+        Err(error) => return Err(io_error("look at", target, &error)),
+    }
+    let Some(parent) = target.parent() else {
+        return Err(CoreError::invalid(format!(
+            "{} has no parent folder.",
+            target.display()
+        )));
+    };
+    create_dir_all(parent)?;
+    if kind == LinkKind::Move {
+        match fs::rename(source, target) {
+            Ok(()) => return Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::CrossesDevices => {
+                let tmp = sibling_temp_path(parent, target);
+                copy_new(source, &tmp)?;
+                if let Err(error) = fs::rename(&tmp, target) {
+                    let _ = fs::remove_file(&tmp);
+                    return Err(io_error("replace", target, &error));
+                }
+                if let Err(error) = fs::remove_file(source) {
+                    return Err(io_error("remove the source", source, &error));
+                }
+                return Ok(());
+            }
+            Err(error) => return Err(io_error("replace", target, &error)),
+        }
+    }
+    let tmp = sibling_temp_path(parent, target);
+    let stage = match kind {
+        LinkKind::Symlink => symlink(source, &tmp),
+        LinkKind::Hardlink => {
+            match fs::hard_link(source, &tmp) {
+                Ok(()) => Ok(()),
+                Err(error) if error.kind() == io::ErrorKind::CrossesDevices => {
+                    tracing::warn!(
+                        source = %source.display(),
+                        target = %target.display(),
+                        "hardlink crossed mount boundary (EXDEV); falling back to copy"
+                    );
+                    copy_new(source, &tmp)
+                }
+                Err(error) => Err(io_error("link", &tmp, &error)),
+            }
+        }
+        LinkKind::Copy => copy_new(source, &tmp),
+        LinkKind::Move => unreachable!(),
+    };
+    if let Err(error) = stage {
+        let _ = fs::remove_file(&tmp);
+        return Err(error);
+    }
+    if let Err(error) = fs::rename(&tmp, target) {
+        let _ = fs::remove_file(&tmp);
+        return Err(io_error("replace", target, &error));
+    }
+    Ok(())
+}
+
+fn sibling_temp_path(parent: &Path, target: &Path) -> PathBuf {
+    let name = target
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("file");
+    let seq = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    parent.join(format!(".{name}.flasharr-tmp.{}.{seq}", std::process::id()))
 }
 
 /// A symlink may point through other symlinks; every other way needs the real file.

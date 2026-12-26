@@ -13,8 +13,12 @@
     FolderKanban,
     FunnelX,
     Inbox,
+    MoreHorizontal,
+    Pause,
+    Play,
     RotateCcw,
     Search,
+    Sparkles,
     X,
   } from 'lucide-svelte';
   import { SvelteSet } from 'svelte/reactivity';
@@ -31,18 +35,23 @@
   import type {
     DubbingApprovePayload,
     DubbingBatchRecord,
+    DubbingBulkQueueAction,
     RetryDubbingJobRequest,
   } from '$lib/api/dubbing';
   import type { DubbingLiveEvent, DubbingQueueFilter } from '$lib/stores/dubbing.svelte';
   import HoldToConfirmButton from '$lib/components/ui/HoldToConfirmButton.svelte';
   import LucianPagination from '$lib/components/ui/LucianPagination.svelte';
   import LucianSelect from '$lib/components/ui/LucianSelect.svelte';
+  import DubbingContextMenu, { type ContextMenuItem } from './DubbingContextMenu.svelte';
+  import DubbingStatusBadge from './DubbingStatusBadge.svelte';
+  import LucianBulkDock, { type LucianBulkAction } from './lucian/LucianBulkDock.svelte';
   import { PAGE_SIZE_OPTIONS } from '$lib/components/downloads/downloadsHelpers';
   import { copyToClipboard } from '$lib/utils/clipboard';
   import { toasts } from '$lib/stores/toasts';
   import { resolveDubbingPosterUrl, type MediaPosterIndex } from '$lib/utils/mediaPosterLookup';
   import {
     buildDubbingQueueRows,
+    buildPhaseChunks,
     countDubbingSources,
     formatBatchBreakdown,
     formatCredits,
@@ -71,6 +80,7 @@
     liveByJobId: Record<string, DubbingLiveEvent>;
     busyIds?: Set<string>;
     busyActions?: Map<string, string>;
+    bulkBusy?: boolean;
     readOnly?: boolean;
     onFilterChange: (filter: DubbingQueueFilter) => void;
     onSearchChange: (value: string) => void;
@@ -80,6 +90,15 @@
     onOpenDetail: (jobId: string) => void;
     onApproveJob: (jobId: string, payload?: DubbingApprovePayload) => void;
     onApproveBatch?: (batchId: string, payload?: DubbingApprovePayload) => void;
+    onPauseJob?: (jobId: string) => void;
+    onResumeJob?: (jobId: string) => void;
+    onPauseBatch?: (batchId: string) => void;
+    onResumeBatch?: (batchId: string) => void;
+    onBulkAction?: (payload: {
+      action: DubbingBulkQueueAction;
+      jobIds?: string[];
+      batchIds?: string[];
+    }) => void;
     onReviewCues?: (jobId: string) => void;
     onCancelJob: (jobId: string) => void;
     onRetryJob: (jobId: string, optionsOrEnableAsr?: boolean | RetryDubbingJobRequest) => void;
@@ -103,6 +122,14 @@
         title: string;
         status: string;
         detail: string;
+      }
+    | {
+        kind: 'bulk-cancel' | 'bulk-delete' | 'clean-completed';
+        id: string;
+        jobIds: string[];
+        title: string;
+        status: string;
+        detail: string;
       };
 
   let {
@@ -115,6 +142,7 @@
     liveByJobId,
     busyIds = new Set<string>(),
     busyActions,
+    bulkBusy = false,
     readOnly = false,
     onFilterChange,
     onSearchChange,
@@ -124,6 +152,11 @@
     onOpenDetail,
     onApproveJob,
     onApproveBatch,
+    onPauseJob,
+    onResumeJob,
+    onPauseBatch,
+    onResumeBatch,
+    onBulkAction,
     onReviewCues,
     onCancelJob,
     onRetryJob,
@@ -137,10 +170,19 @@
   let sortBy = $state<DubbingSortColumn>('status');
   let sortDir = $state<DubbingSortDirection>('asc');
   let selectedRowId = $state<string | null>(null);
+  let selectedJobIds = new SvelteSet<string>();
+  let lastCheckedJobId = $state<string | null>(null);
   let currentPage = $state(1);
   let pageSize = $state<number>(PAGE_SIZE_OPTIONS[0]);
   let pendingAction = $state<PendingDestructiveAction | null>(null);
   let failedPosters = new SvelteSet<string>();
+  let ctxMenu = $state<{
+    open: boolean;
+    x: number;
+    y: number;
+    header: string;
+    items: ContextMenuItem[];
+  }>({ open: false, x: 0, y: 0, header: '', items: [] });
 
   const sourceCounts = $derived(countDubbingSources(batches));
   const pageSizeOptions = PAGE_SIZE_OPTIONS.map((opt) => ({
@@ -195,11 +237,215 @@
 
   const STATUS_OPTIONS: ReadonlyArray<{ id: DubbingQueueFilter; label: string }> = [
     { id: 'all', label: 'All' },
-    { id: 'active', label: 'Running' },
-    { id: 'awaiting', label: 'Awaiting' },
-    { id: 'done', label: 'Done' },
-    { id: 'stopped', label: 'Stopped' },
+    { id: 'active', label: 'Active' },
+    { id: 'waiting', label: 'Waiting' },
+    { id: 'paused_action', label: 'Paused / Action' },
+    { id: 'completed', label: 'Completed' },
+    { id: 'failed', label: 'Failed' },
   ];
+
+  const visibleJobIds = $derived.by(() => {
+    const ids: string[] = [];
+    for (const row of pagedRows) {
+      if (row.kind === 'single') {
+        if (row.job.jobId) ids.push(row.job.jobId);
+      } else {
+        for (const j of row.jobs) {
+          if (j.jobId) ids.push(j.jobId);
+        }
+      }
+    }
+    return ids;
+  });
+
+  const allVisibleSelected = $derived(
+    visibleJobIds.length > 0 && visibleJobIds.every((id) => selectedJobIds.has(id)),
+  );
+  const someVisibleSelected = $derived(
+    visibleJobIds.some((id) => selectedJobIds.has(id)),
+  );
+
+  const allPausableCount = $derived(view.counts.active + view.counts.waiting);
+  const allResumableCount = $derived.by(() => {
+    let n = 0;
+    for (const row of view.rows) {
+      if (row.kind === 'single') {
+        if (row.job.actions.canResume) n += 1;
+      } else {
+        n += row.pausedCount;
+      }
+    }
+    return n;
+  });
+
+  const bulkActions = $derived<LucianBulkAction[]>([
+    { id: 'pause', label: 'Pause', disabled: bulkBusy },
+    { id: 'resume', label: 'Resume', primary: true, disabled: bulkBusy },
+    { id: 'approve_recommended', label: 'Approve', disabled: bulkBusy },
+    { id: 'retry', label: 'Retry', disabled: bulkBusy },
+    { id: 'cancel', label: 'Cancel…', disabled: bulkBusy },
+    { id: 'delete', label: 'Delete…', disabled: bulkBusy },
+    { id: 'clear', label: 'Clear', disabled: bulkBusy },
+  ]);
+
+  function toggleJobSelection(jobId: string, shiftKey = false) {
+    if (!jobId) return;
+    if (shiftKey && lastCheckedJobId) {
+      const start = visibleJobIds.indexOf(lastCheckedJobId);
+      const end = visibleJobIds.indexOf(jobId);
+      if (start >= 0 && end >= 0) {
+        const [lo, hi] = start <= end ? [start, end] : [end, start];
+        const select = !selectedJobIds.has(jobId);
+        for (let i = lo; i <= hi; i += 1) {
+          if (select) selectedJobIds.add(visibleJobIds[i]);
+          else selectedJobIds.delete(visibleJobIds[i]);
+        }
+        lastCheckedJobId = jobId;
+        return;
+      }
+    }
+    if (selectedJobIds.has(jobId)) selectedJobIds.delete(jobId);
+    else selectedJobIds.add(jobId);
+    lastCheckedJobId = jobId;
+  }
+
+  function toggleBatchSelection(row: Extract<DubbingQueueRow, { kind: 'batch' }>) {
+    const ids = row.jobs.map((j) => j.jobId).filter(Boolean);
+    if (ids.length === 0) return;
+    const allSelected = ids.every((id) => selectedJobIds.has(id));
+    for (const id of ids) {
+      if (allSelected) selectedJobIds.delete(id);
+      else selectedJobIds.add(id);
+    }
+  }
+
+  function toggleSelectAllVisible() {
+    if (allVisibleSelected) {
+      for (const id of visibleJobIds) selectedJobIds.delete(id);
+    } else {
+      for (const id of visibleJobIds) selectedJobIds.add(id);
+    }
+  }
+
+  function handleBulkDockAction(actionId: string) {
+    if (actionId === 'clear') {
+      selectedJobIds.clear();
+      return;
+    }
+    const ids = [...selectedJobIds];
+    if (ids.length === 0 || !onBulkAction) return;
+    if (actionId === 'cancel') {
+      requestDestructiveConfirm({
+        kind: 'bulk-cancel',
+        id: `${ids.length}-jobs`,
+        jobIds: ids,
+        title: `${ids.length} selected ${ids.length === 1 ? 'job' : 'jobs'}`,
+        status: 'Bulk Cancel',
+        detail: 'Active and waiting jobs in your selection will be cancelled. Checkpoints are preserved.',
+      });
+      return;
+    }
+    if (actionId === 'delete') {
+      requestDestructiveConfirm({
+        kind: 'bulk-delete',
+        id: `${ids.length}-jobs`,
+        jobIds: ids,
+        title: `${ids.length} selected ${ids.length === 1 ? 'job' : 'jobs'}`,
+        status: 'Bulk Delete',
+        detail: 'Selected jobs will be permanently removed from Dubarr.',
+      });
+      return;
+    }
+    onBulkAction({ action: actionId as DubbingBulkQueueAction, jobIds: ids });
+    selectedJobIds.clear();
+  }
+
+  function handleGlobalPauseAll() {
+    if (!onBulkAction) return;
+    const ids: string[] = [];
+    for (const row of view.rows) {
+      if (row.kind === 'single') {
+        if (row.job.actions.canPause && row.job.jobId) ids.push(row.job.jobId);
+      } else {
+        for (const j of row.jobs) {
+          if (j.actions.canPause && j.jobId) ids.push(j.jobId);
+        }
+      }
+    }
+    if (ids.length === 0) return;
+    onBulkAction({ action: 'pause', jobIds: ids });
+  }
+
+  function handleGlobalResumeAll() {
+    if (!onBulkAction) return;
+    const ids: string[] = [];
+    for (const row of view.rows) {
+      if (row.kind === 'single') {
+        if (row.job.actions.canResume && row.job.jobId) ids.push(row.job.jobId);
+      } else {
+        for (const j of row.jobs) {
+          if (j.actions.canResume && j.jobId) ids.push(j.jobId);
+        }
+      }
+    }
+    if (ids.length === 0) return;
+    onBulkAction({ action: 'resume', jobIds: ids });
+  }
+
+  function handleGlobalCleanCompleted() {
+    if (!onBulkAction) return;
+    requestDestructiveConfirm({
+      kind: 'clean-completed',
+      id: 'completed',
+      jobIds: [],
+      title: `${view.counts.completed} completed ${view.counts.completed === 1 ? 'job' : 'jobs'}`,
+      status: 'Clean Completed',
+      detail: 'Removes completed and published job records from the queue (published media files stay untouched on disk).',
+    });
+  }
+
+  function openContextMenuAt(
+    e: MouseEvent,
+    header: string,
+    items: ContextMenuItem[],
+  ) {
+    e.preventDefault();
+    e.stopPropagation();
+    const rect = (e.currentTarget as HTMLElement | null)?.getBoundingClientRect();
+    const x = e.clientX || (rect ? rect.left : 120);
+    const y = e.clientY || (rect ? rect.bottom + 4 : 120);
+    ctxMenu = { open: true, x, y, header, items };
+  }
+
+  function toContextMenuItems(items: CuiTableCellMenuItem[]): ContextMenuItem[] {
+    return items.map((item) => ({
+      id: item.id,
+      label: item.label,
+      accent: item.tone === 'primary',
+      danger: item.tone === 'danger',
+      separatorBefore: item.separatorBefore,
+      disabled: item.disabled,
+      icon:
+        item.id === 'inspect'
+          ? 'inspect'
+          : item.id === 'pause' || item.id === 'pause-batch'
+            ? 'pause'
+            : item.id === 'resume' || item.id === 'resume-batch'
+              ? 'resume'
+              : item.id.startsWith('approve')
+                ? 'approve'
+                : item.id.startsWith('retry') || item.id === 'reconcile-tts'
+                  ? 'retry'
+                  : item.id.startsWith('cancel')
+                    ? 'cancel'
+                    : item.id.startsWith('delete')
+                      ? 'delete'
+                      : item.id.startsWith('copy')
+                        ? 'copy'
+                        : undefined,
+      onSelect: item.onSelect,
+    }));
+  }
 
   function statusOptionLabel(id: DubbingQueueFilter): string {
     return STATUS_OPTIONS.find((opt) => opt.id === id)?.label ?? 'All';
@@ -257,7 +503,7 @@
     if (job.resumableFromStep && job.statusGroup === 'stopped') {
       return `Resume: ${formatStageLabel(job.resumableFromStep)}`;
     }
-    if (job.checkpoints.length > 0 && job.statusGroup !== 'done') {
+    if (job.checkpoints.length > 0 && job.statusGroup !== 'completed') {
       return `${job.checkpoints.length} ${job.checkpoints.length === 1 ? 'checkpoint' : 'checkpoints'}`;
     }
     if (job.dubCueCount != null && job.dubCueCount > 0) {
@@ -277,7 +523,7 @@
     if (job.speakerCount != null && job.speakerCount > 0 && job.dubCueCount != null) {
       return `${job.dubCueCount} cues · ${job.speakerCount} speakers`;
     }
-    if (job.statusGroup === 'done') {
+    if (job.statusGroup === 'completed') {
       return job.outputFormat === 'mkv'
         ? 'Remuxed MKV published'
         : job.outputFormat === 'mka'
@@ -326,6 +572,15 @@
     else if (target.kind === 'delete-job') onDeleteJob(target.id);
     else if (target.kind === 'cancel-batch') onCancelBatch(target.id);
     else if (target.kind === 'delete-batch') onDeleteBatch(target.id);
+    else if (target.kind === 'bulk-cancel' && onBulkAction) {
+      onBulkAction({ action: 'cancel', jobIds: target.jobIds });
+      selectedJobIds.clear();
+    } else if (target.kind === 'bulk-delete' && onBulkAction) {
+      onBulkAction({ action: 'delete', jobIds: target.jobIds });
+      selectedJobIds.clear();
+    } else if (target.kind === 'clean-completed' && onBulkAction) {
+      onBulkAction({ action: 'clean_completed' });
+    }
   }
 
   function copyText(value: string, label: string) {
@@ -358,6 +613,23 @@
       });
     }
     if (readOnly) return items;
+    if (job.actions.canResume && onResumeJob) {
+      items.push({
+        id: 'resume',
+        label: 'Resume Job',
+        tone: 'primary',
+        separatorBefore: true,
+        onSelect: () => onResumeJob(job.jobId),
+      });
+    } else if (job.actions.canPause && onPauseJob) {
+      items.push({
+        id: 'pause',
+        label: 'Pause Job',
+        tone: 'warning',
+        separatorBefore: true,
+        onSelect: () => onPauseJob(job.jobId),
+      });
+    }
     if (job.actions.canApprove) {
       items.push(
         {
@@ -480,6 +752,24 @@
       },
     ];
     if (readOnly) return items;
+    if (batch.canResumeBatch && onResumeBatch) {
+      items.push({
+        id: 'resume-batch',
+        label: 'Resume Batch',
+        tone: 'primary',
+        separatorBefore: true,
+        onSelect: () => onResumeBatch(batch.batchId),
+      });
+    }
+    if (batch.canPauseBatch && onPauseBatch) {
+      items.push({
+        id: 'pause-batch',
+        label: 'Pause Batch',
+        tone: 'warning',
+        separatorBefore: !batch.canResumeBatch,
+        onSelect: () => onPauseBatch(batch.batchId),
+      });
+    }
     if (batch.canApproveBatch && onApproveBatch) {
       items.push({
         id: 'approve-batch',
@@ -790,6 +1080,38 @@
       <Eye size={12} aria-hidden="true" /> Details
     </Button>
 
+    {#if !readOnly && job.actions.canResume && onResumeJob}
+      <Button
+        variant="primary"
+        size="sm"
+        disabled={isBusy}
+        loading={busyAction === 'resume'}
+        aria-label={`Resume ${job.label}`}
+        title="Resume paused job"
+        onclick={(e) => {
+          e.stopPropagation();
+          onResumeJob(job.jobId);
+        }}
+      >
+        <Play size={12} aria-hidden="true" /> Resume
+      </Button>
+    {:else if !readOnly && job.actions.canPause && onPauseJob}
+      <Button
+        variant="ghost"
+        size="sm"
+        disabled={isBusy}
+        loading={busyAction === 'pause'}
+        aria-label={`Pause ${job.label}`}
+        title="Cooperatively pause this job (checkpoints preserved)"
+        onclick={(e) => {
+          e.stopPropagation();
+          onPauseJob(job.jobId);
+        }}
+      >
+        <Pause size={12} aria-hidden="true" />
+      </Button>
+    {/if}
+
     {#if !readOnly && job.actions.canCancel}
       <HoldToConfirmButton
         label="Hold to Cancel"
@@ -823,6 +1145,31 @@
         onConfirm={() => onDeleteJob(job.jobId)}
       />
     {/if}
+    <button
+      type="button"
+      class="dq-more-btn"
+      aria-label={`More actions for ${job.label}`}
+      title="More actions"
+      onclick={(e) => openContextMenuAt(e, job.label, toContextMenuItems(buildJobMenuItems(job)))}
+      ondblclick={(e) => e.stopPropagation()}
+    >
+      <MoreHorizontal size={14} aria-hidden="true" />
+    </button>
+  </div>
+{/snippet}
+
+{#snippet phaseChunkStrip(job: NormalizedQueueJob)}
+  {@const chunks = buildPhaseChunks(job)}
+  <div class="dq-chunks" aria-label="Pipeline phase progress">
+    {#each chunks as chunk (chunk.code)}
+      <span
+        class="dq-chunk"
+        data-state={chunk.state}
+        title={`${chunk.code} ${chunk.label} (${chunk.pool}): ${chunk.state}`}
+      >
+        {chunk.code}
+      </span>
+    {/each}
   </div>
 {/snippet}
 
@@ -862,8 +1209,8 @@
             type="button"
             class="pill-btn"
             class:active={filter === opt.id}
-            class:is-attention={opt.id === 'awaiting' && count > 0 && filter !== opt.id}
-            class:is-danger={opt.id === 'stopped' && count > 0 && filter !== opt.id}
+            class:is-attention={opt.id === 'paused_action' && count > 0 && filter !== opt.id}
+            class:is-danger={opt.id === 'failed' && count > 0 && filter !== opt.id}
             aria-pressed={filter === opt.id}
             onclick={() => onFilterChange(opt.id)}
           >
@@ -920,6 +1267,36 @@
         </Button>
       {/if}
 
+      {#if !readOnly && onBulkAction}
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={bulkBusy || allPausableCount === 0}
+          onclick={handleGlobalPauseAll}
+          title="Cooperatively pause all active and waiting jobs"
+        >
+          <Pause size={13} aria-hidden="true" /> Pause All
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={bulkBusy || allResumableCount === 0}
+          onclick={handleGlobalResumeAll}
+          title="Resume all paused jobs"
+        >
+          <Play size={13} aria-hidden="true" /> Resume All
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={bulkBusy || view.counts.completed === 0}
+          onclick={handleGlobalCleanCompleted}
+          title="Clean completed jobs from the queue"
+        >
+          <Sparkles size={13} aria-hidden="true" /> Clean Completed
+        </Button>
+      {/if}
+
       {#if hasMultiJobBatches}
         <Button
           variant="secondary"
@@ -945,7 +1322,20 @@
     <table class="data-table" aria-label="Dubarr job queue">
       <thead>
         <tr>
-          <th style="width:30%;" aria-sort={getAriaSort('label')}>
+          {#if !readOnly}
+            <th class="dq-check-th">
+              <input
+                type="checkbox"
+                class="dq-checkbox"
+                aria-label="Select all visible jobs"
+                checked={allVisibleSelected}
+                indeterminate={someVisibleSelected && !allVisibleSelected}
+                onclick={(e) => e.stopPropagation()}
+                onchange={toggleSelectAllVisible}
+              />
+            </th>
+          {/if}
+          <th style="width:29%;" aria-sort={getAriaSort('label')}>
             <button type="button" class="sort-button" onclick={() => toggleSort('label')}>
               <span class="th-label">Media / Job</span>
               {@render sortIcon('label')}
@@ -1002,7 +1392,7 @@
           {/each}
         {:else if pagedRows.length === 0}
           <tr>
-            <td colspan="6" class="table-empty-cell">
+            <td colspan={readOnly ? 6 : 7} class="table-empty-cell">
               <div class="empty-state-inline" role="status" aria-live="polite">
                 <Inbox size={18} aria-hidden="true" />
                 <span>
@@ -1072,6 +1462,29 @@
                   }
                 }}
               >
+                {#snippet prefixCells()}
+                  {#if !readOnly}
+                    <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events -->
+                    <td
+                      class="dq-check-td"
+                      onclick={(e) => e.stopPropagation()}
+                      ondblclick={(e) => e.stopPropagation()}
+                    >
+                      <input
+                        type="checkbox"
+                        class="dq-checkbox"
+                        aria-label={`Select ${job.label}`}
+                        checked={selectedJobIds.has(job.jobId)}
+                        onclick={(e) => {
+                          e.stopPropagation();
+                          toggleJobSelection(job.jobId, e.shiftKey);
+                        }}
+                        ondblclick={(e) => e.stopPropagation()}
+                      />
+                    </td>
+                  {/if}
+                {/snippet}
+
                 {#snippet banner()}
                   {#if jobPoster && !failedPosters.has(jobPoster)}
                     <span class="dq-poster-thumb">
@@ -1095,12 +1508,7 @@
 
                 {#snippet cells()}
                   <td>
-                    <Badge
-                      tone={statusBadgeTone(job.status)}
-                      dot={jSt.dot}
-                      size="xs"
-                      text={formatStageLabel(job.status)}
-                    />
+                    <DubbingStatusBadge status={job.status} showPool />
                     {#if statusSub}
                       <div class="row-subline" title={statusSub}>{statusSub}</div>
                     {/if}
@@ -1113,6 +1521,7 @@
                       `Step ${job.stepIndex}/${job.stepTotal} · ${formatStageLabel(job.status)}`,
                       stageDetail,
                     )}
+                    {@render phaseChunkStrip(job)}
                   </td>
                   <td class="num-cell" title={creditsView.title}>
                     <div class="num-primary">{creditsView.primary}</div>
@@ -1166,6 +1575,34 @@
                   onToggleBatch(row.batchId);
                 }}
               >
+                {#snippet prefixCells()}
+                  {#if !readOnly}
+                    {@const batchIds = row.jobs.map((j) => j.jobId).filter(Boolean)}
+                    {@const allBatchSelected =
+                      batchIds.length > 0 && batchIds.every((id) => selectedJobIds.has(id))}
+                    {@const someBatchSelected = batchIds.some((id) => selectedJobIds.has(id))}
+                    <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events -->
+                    <td
+                      class="dq-check-td"
+                      onclick={(e) => e.stopPropagation()}
+                      ondblclick={(e) => e.stopPropagation()}
+                    >
+                      <input
+                        type="checkbox"
+                        class="dq-checkbox"
+                        aria-label={`Select batch ${row.title}`}
+                        checked={allBatchSelected}
+                        indeterminate={someBatchSelected && !allBatchSelected}
+                        onclick={(e) => {
+                          e.stopPropagation();
+                          toggleBatchSelection(row);
+                        }}
+                        ondblclick={(e) => e.stopPropagation()}
+                      />
+                    </td>
+                  {/if}
+                {/snippet}
+
                 {#snippet banner()}
                   {#if batchPoster && !failedPosters.has(batchPoster)}
                     <span class="dq-poster-thumb">
@@ -1260,6 +1697,38 @@
                           <Check size={12} aria-hidden="true" /> Approve All with Recommended
                         </Button>
                       {/if}
+                      {#if !readOnly && row.canResumeBatch && onResumeBatch}
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          disabled={bBusy}
+                          loading={bBusyAction === 'resume'}
+                          aria-label={`Resume batch ${row.title}`}
+                          title="Resume all paused jobs in this batch"
+                          onclick={(e) => {
+                            e.stopPropagation();
+                            onResumeBatch(row.batchId);
+                          }}
+                        >
+                          <Play size={12} aria-hidden="true" /> Resume
+                        </Button>
+                      {/if}
+                      {#if !readOnly && row.canPauseBatch && onPauseBatch}
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={bBusy}
+                          loading={bBusyAction === 'pause'}
+                          aria-label={`Pause batch ${row.title}`}
+                          title="Pause active and waiting jobs in this batch"
+                          onclick={(e) => {
+                            e.stopPropagation();
+                            onPauseBatch(row.batchId);
+                          }}
+                        >
+                          <Pause size={12} aria-hidden="true" />
+                        </Button>
+                      {/if}
                       {#if !readOnly && row.canCancel}
                         <HoldToConfirmButton
                           label="Hold to Cancel Batch"
@@ -1293,13 +1762,28 @@
                           onConfirm={() => onDeleteBatch(row.batchId)}
                         />
                       {/if}
+                      <button
+                        type="button"
+                        class="dq-more-btn"
+                        aria-label={`More actions for batch ${row.title}`}
+                        title="More batch actions"
+                        onclick={(e) =>
+                          openContextMenuAt(
+                            e,
+                            row.title,
+                            toContextMenuItems(buildBatchMenuItems(row)),
+                          )}
+                        ondblclick={(e) => e.stopPropagation()}
+                      >
+                        <MoreHorizontal size={14} aria-hidden="true" />
+                      </button>
                     </div>
                   </td>
                 {/snippet}
 
                 {#snippet expandedContent()}
-                  {#each row.jobs as child (child.jobId)}
-                    {@const cSt = dubbingStatusBadge(child.status)}
+                  {#each row.jobs as child, childIdx (child.jobId)}
+                    {@const isLastChild = childIdx === row.jobs.length - 1}
                     {@const childCredits = jobCreditsDisplay(child)}
                     {@const childSub = jobStatusSubline(child)}
                     {@const childDetail = jobStageDetail(child)}
@@ -1325,7 +1809,39 @@
                         }
                       }}
                     >
+                      {#snippet prefixCells()}
+                        {#if !readOnly}
+                          <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events -->
+                          <td
+                            class="dq-check-td"
+                            onclick={(e) => e.stopPropagation()}
+                            ondblclick={(e) => e.stopPropagation()}
+                          >
+                            <input
+                              type="checkbox"
+                              class="dq-checkbox"
+                              aria-label={`Select ${child.label}`}
+                              checked={selectedJobIds.has(child.jobId)}
+                              onclick={(e) => {
+                                e.stopPropagation();
+                                toggleJobSelection(child.jobId, e.shiftKey);
+                              }}
+                              ondblclick={(e) => e.stopPropagation()}
+                            />
+                          </td>
+                        {/if}
+                      {/snippet}
+
                       {#snippet banner()}
+                        <span class="dq-ltree-branch" aria-hidden="true">
+                          <svg viewBox="0 0 14 28" width="14" height="28" fill="none">
+                            <path
+                              d={isLastChild ? 'M3 0V14H14' : 'M3 0V28M3 14H14'}
+                              stroke="currentColor"
+                              stroke-width="1.25"
+                            />
+                          </svg>
+                        </span>
                         <span class="dq-row-banner is-child">
                           <FileAudio size={14} aria-hidden="true" />
                         </span>
@@ -1337,12 +1853,7 @@
 
                       {#snippet cells()}
                         <td>
-                          <Badge
-                            tone={statusBadgeTone(child.status)}
-                            dot={cSt.dot}
-                            size="xs"
-                            text={formatStageLabel(child.status)}
-                          />
+                          <DubbingStatusBadge status={child.status} showPool />
                           {#if childSub}
                             <div class="row-subline" title={childSub}>{childSub}</div>
                           {/if}
@@ -1355,6 +1866,7 @@
                             `Step ${child.stepIndex}/${child.stepTotal} · ${formatStageLabel(child.status)}`,
                             childDetail,
                           )}
+                          {@render phaseChunkStrip(child)}
                         </td>
                         <td class="num-cell" title={childCredits.title}>
                           <div class="num-primary">{childCredits.primary}</div>
@@ -1410,6 +1922,28 @@
     />
   </div>
 </section>
+
+{#if !readOnly && selectedJobIds.size > 0 && onBulkAction}
+  <div class="dq-bulk-float" role="region" aria-label="Bulk queue actions">
+    <LucianBulkDock
+      selectedCount={selectedJobIds.size}
+      totalCount={view.counts.all}
+      countLabel={`${selectedJobIds.size} selected`}
+      actions={bulkActions}
+      alwaysVisible={false}
+      onaction={handleBulkDockAction}
+    />
+  </div>
+{/if}
+
+<DubbingContextMenu
+  open={ctxMenu.open}
+  x={ctxMenu.x}
+  y={ctxMenu.y}
+  header={ctxMenu.header}
+  items={ctxMenu.items}
+  onClose={() => (ctxMenu = { ...ctxMenu, open: false })}
+/>
 
 <Modal
   open={pendingAction !== null}
@@ -1860,6 +2394,113 @@
     width: 24px;
     height: 24px;
     opacity: 0.85;
+  }
+
+  .dq-check-th,
+  .dq-check-td {
+    width: 34px;
+    text-align: center;
+    padding: 0.5rem 0.35rem !important;
+  }
+
+  .dq-checkbox {
+    width: 15px;
+    height: 15px;
+    accent-color: var(--cui-primary);
+    cursor: pointer;
+    vertical-align: middle;
+  }
+
+  .dq-ltree-branch {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 28px;
+    margin-right: 4px;
+    color: color-mix(in srgb, var(--cui-primary) 42%, var(--cui-line-strong));
+    flex: none;
+  }
+
+  .dq-more-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--cui-text-secondary);
+    cursor: pointer;
+    clip-path: var(--cui-chamfer-xs);
+  }
+
+  .dq-more-btn:hover {
+    color: var(--cui-primary);
+    background: var(--cui-surface-3);
+    border-color: var(--cui-line);
+  }
+
+  .dq-chunks {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    margin-top: 3px;
+  }
+
+  .dq-chunk {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 14px;
+    padding: 0 3px;
+    border: 1px solid var(--cui-line);
+    background: color-mix(in srgb, var(--cui-surface-0) 70%, transparent);
+    color: var(--cui-text-tertiary);
+    font-family: var(--cui-font-mono);
+    font-size: 8.5px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    line-height: 1;
+  }
+
+  .dq-chunk[data-state='done'] {
+    border-color: color-mix(in srgb, var(--cui-success) 45%, transparent);
+    background: color-mix(in srgb, var(--cui-success) 16%, transparent);
+    color: var(--cui-success);
+  }
+
+  .dq-chunk[data-state='active'] {
+    border-color: color-mix(in srgb, var(--cui-primary) 60%, transparent);
+    background: color-mix(in srgb, var(--cui-primary) 22%, transparent);
+    color: var(--cui-primary);
+  }
+
+  .dq-chunk[data-state='waiting'] {
+    border-color: color-mix(in srgb, var(--cui-info) 45%, transparent);
+    background: color-mix(in srgb, var(--cui-info) 14%, transparent);
+    color: var(--cui-info);
+  }
+
+  .dq-chunk[data-state='paused'] {
+    border-color: color-mix(in srgb, var(--cui-warning) 55%, transparent);
+    background: color-mix(in srgb, var(--cui-warning) 18%, transparent);
+    color: var(--cui-warning);
+  }
+
+  .dq-chunk[data-state='error'] {
+    border-color: color-mix(in srgb, var(--cui-danger) 55%, transparent);
+    background: color-mix(in srgb, var(--cui-danger) 18%, transparent);
+    color: var(--cui-danger);
+  }
+
+  .dq-bulk-float {
+    position: sticky;
+    bottom: 12px;
+    z-index: 30;
+    margin-top: 8px;
   }
 
   .data-table :global(tr.transfer-row) {

@@ -14,6 +14,7 @@ pub const DEFAULT_DATA_DIR: &str = "./appData";
 pub const DEFAULT_STATIC_DIR: &str = "/app/static";
 
 const PORT_VAR: &str = "FLASHARR_PORT";
+const BT_LISTEN_PORT_VAR: &str = "FLASHARR_BT_LISTEN_PORT";
 const DATA_DIR_VAR: &str = "FLASHARR_APPDATA_DIR";
 const STATIC_DIR_VAR: &str = "FLASHARR_STATIC_DIR";
 const CORS_ORIGINS_VAR: &str = "FLASHARR_CORS_ORIGINS";
@@ -24,6 +25,9 @@ const COOKIE_SECURE_VAR: &str = "FLASHARR_COOKIE_SECURE";
 pub struct ServerConfig {
     /// TCP port the HTTP server listens on.
     pub port: u16,
+    /// Optional fixed TCP port for the built-in BitTorrent engine (`FLASHARR_BT_LISTEN_PORT`),
+    /// used with VPN/router port forwarding. `None` binds an ephemeral port.
+    pub bt_listen_port: Option<u16>,
     /// Directory that holds the database, the key file and the logs.
     pub data_dir: PathBuf,
     /// Directory of the frontend build, served for every path outside `/api`.
@@ -49,6 +53,8 @@ pub struct ServerConfig {
 pub enum ConfigError {
     #[error("FLASHARR_PORT must be a port number from 1 to 65535, got {0:?}")]
     InvalidPort(String),
+    #[error("FLASHARR_BT_LISTEN_PORT must be a port number from 1 to 65535, got {0:?}")]
+    InvalidBtListenPort(String),
     #[error("FLASHARR_CORS_ORIGINS entries must look like https://host[:port], got {0:?}")]
     InvalidCorsOrigin(String),
     #[error("FLASHARR_TRUSTED_PROXIES entries must be IPv4/IPv6 addresses or CIDRs, got {0:?}")]
@@ -84,6 +90,13 @@ impl ServerConfig {
             Some(raw) => parse_port(&raw)?,
             None => DEFAULT_PORT,
         };
+        let bt_listen_port = match lookup(BT_LISTEN_PORT_VAR) {
+            Some(raw) if !raw.trim().is_empty() => match raw.trim().parse::<u16>() {
+                Ok(p) if p != 0 => Some(p),
+                _ => return Err(ConfigError::InvalidBtListenPort(raw)),
+            },
+            _ => None,
+        };
         let path_or = |var: &str, default: &str| {
             lookup(var)
                 .filter(|raw| !raw.trim().is_empty())
@@ -105,6 +118,7 @@ impl ServerConfig {
         };
         Ok(Self {
             port,
+            bt_listen_port,
             data_dir: path_or(DATA_DIR_VAR, DEFAULT_DATA_DIR),
             static_dir: path_or(STATIC_DIR_VAR, DEFAULT_STATIC_DIR),
             cors_origins,
@@ -180,9 +194,25 @@ mod tests {
     fn defaults_apply_when_nothing_is_set() {
         let config = ServerConfig::from_lookup(lookup_from(&[])).unwrap();
         assert_eq!(config.port, DEFAULT_PORT);
+        assert_eq!(config.bt_listen_port, None);
         assert_eq!(config.data_dir, PathBuf::from(DEFAULT_DATA_DIR));
         assert_eq!(config.static_dir, PathBuf::from(DEFAULT_STATIC_DIR));
         assert!(config.cors_origins.is_empty());
+    }
+
+    #[test]
+    fn bt_listen_port_parses_optional_valid_ports_and_rejects_bad_values() {
+        let empty = ServerConfig::from_lookup(single("FLASHARR_BT_LISTEN_PORT", "  ")).unwrap();
+        assert_eq!(empty.bt_listen_port, None);
+
+        let valid = ServerConfig::from_lookup(single("FLASHARR_BT_LISTEN_PORT", " 32721 ")).unwrap();
+        assert_eq!(valid.bt_listen_port, Some(32721));
+
+        for bad in ["0", "70000", "abc"] {
+            let err =
+                ServerConfig::from_lookup(single("FLASHARR_BT_LISTEN_PORT", bad)).unwrap_err();
+            assert_eq!(err, ConfigError::InvalidBtListenPort(bad.to_owned()));
+        }
     }
 
     #[test]

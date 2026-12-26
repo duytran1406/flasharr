@@ -140,3 +140,56 @@ async fn old_standalone_acquisitions_project_current_confirmed_library_collectio
     assert_eq!(dto.media_ref.as_ref().unwrap().collection_id, None);
     assert_eq!(dto.media_ref.as_ref().unwrap().collection_name, None);
 }
+
+#[test]
+fn needs_evaluation_flag_detects_already_exists_placement_conflicts() {
+    use flasharr_core::domain::{
+        acquisition::{Acquisition, AcquisitionState, Origin},
+        ids::{AcquisitionId, ClientId, ProviderId},
+        locator::{Locator, SensitiveUrl},
+        plan::{Executor, Plan, StepStatus, Transport},
+        time::Timestamp,
+        CoreError,
+    };
+    let mut acq = Acquisition {
+        id: AcquisitionId::new("acq-conflict").unwrap(),
+        origin: Origin::Ui,
+        title: "Spidey S03E27E28".into(),
+        media: None,
+        target: None,
+        locator: Locator::HostedFile {
+            url: SensitiveUrl::new("https://example.com/file.mkv"),
+        },
+        state: AcquisitionState::Failed,
+        progress: None,
+        files: Vec::new(),
+        plan: Plan::new(vec![Executor::Engine {
+            client: ClientId::new("engine").unwrap(),
+            resolver: ProviderId::new("torbox").unwrap(),
+            transport: Transport::Http,
+        }])
+        .unwrap(),
+        error: Some(CoreError::invalid(
+            "/data/media/tv/Spidey (2021)/Season 3/Spidey (2021) - S03E27.mkv already exists.",
+        )),
+        created_at: Timestamp(1),
+        updated_at: Timestamp(2),
+        batch_id: None,
+        batch_name: None,
+    };
+    // Download not finished yet -> not a placement conflict.
+    assert!(!crate::http::dto::acquisitions::has_placement_conflict(&acq));
+
+    // Download finished and placement failed with "already exists" -> needs evaluation.
+    acq.plan.current_mut().unwrap().status = StepStatus::Done;
+    acq.plan.post_mut().placement = StepStatus::Failed {
+        reason: "already exists".into(),
+    };
+    assert!(crate::http::dto::acquisitions::has_placement_conflict(&acq));
+
+    // After user submits resolution and state transitions back to Placing -> false.
+    acq.state = AcquisitionState::Placing;
+    acq.error = None;
+    acq.plan.post_mut().placement = StepStatus::Pending;
+    assert!(!crate::http::dto::acquisitions::has_placement_conflict(&acq));
+}

@@ -3,8 +3,12 @@
   import {
     AlertTriangle,
     ArrowLeft,
+    ChevronDown,
+    ChevronUp,
     Copy,
     Download,
+    Pause,
+    Play,
     RefreshCw,
     RotateCcw,
     Terminal,
@@ -27,8 +31,10 @@
     formatDubbingApiError,
     getJobDetail,
     isTerminalDubbingStatus,
+    pauseJob,
     reconcileDubbingJobTts,
     remixJob,
+    resumeJob,
     retryDubbingJob,
     type DubbingJobDetail,
     type DubbingJobRecord,
@@ -56,6 +62,7 @@
     getJobActionFlags,
     groupActivityLogByStep,
     isApprovalCardStatus,
+    isPausedStatus,
     isRecoveryCardStatus,
     jobIdOf,
     mergeJobActivityLog,
@@ -94,7 +101,7 @@
   let selectedFallbackVoiceId = $state('');
   let restartStep = $state<string>('auto');
   let actionBusy = $state(false);
-  let busyKind = $state<'retry' | 'remix' | 'cancel' | 'delete' | null>(null);
+  let busyKind = $state<'pause' | 'resume' | 'retry' | 'remix' | 'cancel' | 'delete' | null>(null);
   let refreshBusy = $state(false);
   const readOnly = $derived(authStore.isViewer);
 
@@ -165,7 +172,26 @@
   const statusGroup = $derived(classifyJobStatusGroup(activeStatus));
   const isTerminal = $derived(isTerminalDubbingStatus(activeStatus));
   const showApprovalCard = $derived(isApprovalCardStatus(activeStatus));
+  const showPausedCard = $derived(isPausedStatus(activeStatus));
   const showRecoveryCard = $derived(isRecoveryCardStatus(activeStatus));
+
+  const queueJobIds = $derived.by((): string[] => {
+    if (jobs.length > 1) {
+      return jobs.map((j) => jobIdOf(j)).filter(Boolean);
+    }
+    const ids: string[] = [];
+    for (const b of dubbingStore.batches) {
+      const bj = Array.isArray(b.jobs) ? b.jobs : [];
+      for (const j of bj) {
+        const id = jobIdOf(j);
+        if (id) ids.push(id);
+      }
+    }
+    return ids;
+  });
+  const stepperIndex = $derived(activeJobId ? queueJobIds.indexOf(activeJobId) : -1);
+  const canStepPrev = $derived(stepperIndex > 0);
+  const canStepNext = $derived(stepperIndex >= 0 && stepperIndex < queueJobIds.length - 1);
 
   const activeProgress = $derived.by((): number | null => {
     const p = activeLive?.progress ?? activeDetail?.progress ?? activeJob?.progress;
@@ -677,8 +703,23 @@
     }
   }
 
+  function stepJob(delta: -1 | 1) {
+    if (jobs.length > 1) {
+      const nextIdx = safeSelectedIndex + delta;
+      if (nextIdx >= 0 && nextIdx < jobs.length) {
+        selectEpisode(nextIdx);
+      }
+      return;
+    }
+    if (stepperIndex < 0) return;
+    const nextId = queueJobIds[stepperIndex + delta];
+    if (nextId) {
+      void dubbingStore.openJobInspector(nextId);
+    }
+  }
+
   function handleKeydown(event: KeyboardEvent) {
-    if (jobs.length <= 1) return;
+    if (queueJobIds.length <= 1) return;
     const target = event.target as HTMLElement | null;
     if (target) {
       const tag = target.tagName.toLowerCase();
@@ -692,12 +733,46 @@
         return;
       }
     }
-    if (event.key === 'ArrowDown' || event.key === 'j') {
+    if (event.key === 'ArrowDown' || event.key === 'j' || event.key === 'J') {
       event.preventDefault();
-      selectEpisode(Math.min(jobs.length - 1, safeSelectedIndex + 1));
-    } else if (event.key === 'ArrowUp' || event.key === 'k') {
+      stepJob(1);
+    } else if (event.key === 'ArrowUp' || event.key === 'k' || event.key === 'K') {
       event.preventDefault();
-      selectEpisode(Math.max(0, safeSelectedIndex - 1));
+      stepJob(-1);
+    }
+  }
+
+  async function handlePause() {
+    if (readOnly || !activeJobId) return;
+    actionBusy = true;
+    busyKind = 'pause';
+    try {
+      await pauseJob(activeJobId);
+      toasts.info('Paused dubbing job.');
+      await refreshAll();
+      void dubbingStore.refreshBatches(50);
+    } catch (err) {
+      toasts.error(formatDubbingApiError(err, 'Could not pause this job.'));
+    } finally {
+      actionBusy = false;
+      busyKind = null;
+    }
+  }
+
+  async function handleResume() {
+    if (readOnly || !activeJobId) return;
+    actionBusy = true;
+    busyKind = 'resume';
+    try {
+      await resumeJob(activeJobId);
+      toasts.success('Resumed dubbing job.');
+      await refreshAll();
+      void dubbingStore.refreshBatches(50);
+    } catch (err) {
+      toasts.error(formatDubbingApiError(err, 'Could not resume this job.'));
+    } finally {
+      actionBusy = false;
+      busyKind = null;
     }
   }
 
@@ -966,6 +1041,31 @@
       </div>
 
       <div class="jm-header-actions">
+        {#if queueJobIds.length > 1}
+          <div class="jm-stepper" role="group" aria-label="Step between jobs">
+            <button
+              type="button"
+              class="jm-step-btn"
+              disabled={!canStepPrev}
+              aria-label="Previous job (Arrow Up / K)"
+              title="Previous job (↑ / K)"
+              onclick={() => stepJob(-1)}
+            >
+              <ChevronUp size={14} aria-hidden="true" />
+            </button>
+            <span class="jm-step-pos mono">{stepperIndex + 1}/{queueJobIds.length}</span>
+            <button
+              type="button"
+              class="jm-step-btn"
+              disabled={!canStepNext}
+              aria-label="Next job (Arrow Down / J)"
+              title="Next job (↓ / J)"
+              onclick={() => stepJob(1)}
+            >
+              <ChevronDown size={14} aria-hidden="true" />
+            </button>
+          </div>
+        {/if}
         <Button variant="ghost" size="sm" loading={refreshBusy} onclick={refreshAll}>
           <RefreshCw size={14} aria-hidden="true" />
           Refresh
@@ -1099,6 +1199,30 @@
               ondeny={() => void handleApprove('keep_original', false)}
               onreview={activeJobId ? () => dubbingStore.openCueReview(activeJobId) : undefined}
             />
+          {:else if showPausedCard}
+            <div class="jm-readonly-gate is-info" role="status">
+              <div class="jm-readonly-gate-head">
+                <Pause size={14} aria-hidden="true" />
+                <strong>Job Paused</strong>
+              </div>
+              <p class="jm-readonly-gate-sub">
+                Cooperatively held without discarding checkpoints or TTS cache. Resume whenever you are ready.
+              </p>
+              {#if !readOnly && activeJobId}
+                <div class="jm-paused-actions">
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    disabled={actionBusy}
+                    loading={busyKind === 'resume'}
+                    onclick={() => void handleResume()}
+                  >
+                    <Play size={13} aria-hidden="true" />
+                    Resume Job
+                  </Button>
+                </div>
+              {/if}
+            </div>
           {:else if !readOnly && showRecoveryCard}
             <LucianApprovalCard
               mode="recovery"
@@ -1263,6 +1387,29 @@
             Review Cues (A/B)
           </Button>
         {/if}
+        {#if !readOnly && actionFlags.canResume && activeJobId}
+          <Button
+            variant="primary"
+            size="sm"
+            disabled={actionBusy}
+            loading={busyKind === 'resume'}
+            onclick={() => void handleResume()}
+          >
+            <Play size={14} aria-hidden="true" />
+            Resume
+          </Button>
+        {:else if !readOnly && actionFlags.canPause && activeJobId}
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={actionBusy}
+            loading={busyKind === 'pause'}
+            onclick={() => void handlePause()}
+          >
+            <Pause size={14} aria-hidden="true" />
+            Pause
+          </Button>
+        {/if}
         {#if !readOnly && actionFlags.canRetry && !showRecoveryCard}
           <Button
             variant="secondary"
@@ -1327,6 +1474,43 @@
     align-items: center;
     gap: var(--cui-space-sm);
     min-width: 0;
+  }
+  .jm-stepper {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--cui-line);
+    clip-path: var(--cui-chamfer-xs);
+    background: var(--cui-surface-2);
+  }
+  .jm-step-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--cui-text-secondary);
+    cursor: pointer;
+  }
+  .jm-step-btn:hover:not(:disabled) {
+    color: var(--cui-primary);
+    background: var(--cui-surface-3);
+  }
+  .jm-step-btn:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+  .jm-step-pos {
+    padding: 0 4px;
+    font-size: 11px;
+    color: var(--cui-text-secondary);
+  }
+  .jm-paused-actions {
+    margin-top: 8px;
   }
   .jm-title-block {
     min-width: 0;

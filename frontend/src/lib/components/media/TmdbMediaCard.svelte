@@ -6,6 +6,7 @@
   import { getBackdropUrl, getPosterUrl } from '$lib/services/tmdb';
   import { downloadStore } from '$lib/stores/downloads.svelte';
   import { mediaCardStatus, type CardLibraryState } from '$lib/utils/mediaCardStatus';
+  import { appendTvTmdbSource } from '$lib/utils/tvRoute';
 
   interface Props {
     id: number;
@@ -55,7 +56,9 @@
   const cardHref = $derived(
     href ??
       (mediaType === 'tv'
-        ? resolve('/tv/[id]', { id: String(libraryState?.tvdbId ?? id) })
+        ? libraryState?.tvdbId && libraryState.tvdbId > 0
+          ? resolve('/tv/[id]', { id: String(libraryState.tvdbId) })
+          : appendTvTmdbSource(resolve('/tv/[id]', { id: String(id) }))
         : resolve('/movie/[id]', { id: String(id) })),
   );
 

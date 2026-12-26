@@ -595,6 +595,10 @@ pub struct AcquisitionDto {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub transport: Option<String>,
+    /// True when placement failed because a destination file already exists and
+    /// the user can evaluate and choose Overwrite or Skip.
+    #[serde(default)]
+    pub needs_evaluation: bool,
 }
 
 impl AcquisitionDto {
@@ -665,8 +669,292 @@ impl AcquisitionDto {
             info_hash,
             provider_label,
             transport,
+            needs_evaluation: has_placement_conflict(acquisition),
         }
     }
+}
+
+fn message_mentions_already_exists(message: &str) -> bool {
+    message.to_ascii_lowercase().contains("already exists")
+}
+
+/// True when an acquisition has a destination-file conflict waiting for user evaluation.
+pub fn has_placement_conflict(acquisition: &Acquisition) -> bool {
+    let error_hit = acquisition
+        .error
+        .as_ref()
+        .is_some_and(|e| message_mentions_already_exists(e.message()));
+    let post_hit = matches!(
+        acquisition.plan.post().placement,
+        flasharr_core::domain::plan::StepStatus::Failed { ref reason }
+            if message_mentions_already_exists(reason)
+    );
+    if acquisition.state == AcquisitionState::Failed
+        && acquisition.plan.download_done()
+        && (error_hit || post_hit)
+    {
+        return true;
+    }
+    acquisition.files.iter().any(|f| {
+        f.tracking.as_ref().is_some_and(|t| {
+            t.state == AcquisitionFileState::Failed
+                && t.error.as_deref().is_some_and(message_mentions_already_exists)
+        })
+    })
+}
+
+/// User decision for a destination file conflict.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ConflictResolutionDto {
+    Overwrite,
+    Skip,
+}
+
+impl From<flasharr_core::domain::plan::ConflictResolution> for ConflictResolutionDto {
+    fn from(r: flasharr_core::domain::plan::ConflictResolution) -> Self {
+        match r {
+            flasharr_core::domain::plan::ConflictResolution::Overwrite => Self::Overwrite,
+            flasharr_core::domain::plan::ConflictResolution::Skip => Self::Skip,
+        }
+    }
+}
+
+impl From<ConflictResolutionDto> for flasharr_core::domain::plan::ConflictResolution {
+    fn from(r: ConflictResolutionDto) -> Self {
+        match r {
+            ConflictResolutionDto::Overwrite => Self::Overwrite,
+            ConflictResolutionDto::Skip => Self::Skip,
+        }
+    }
+}
+
+/// Recommendation produced by download conflict evaluation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ConflictRecommendationDto {
+    Overwrite,
+    Skip,
+    Review,
+}
+
+/// Verdict comparing the incoming release against the existing library file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ConflictVerdictDto {
+    Upgrade,
+    BetterCustomFormat,
+    AdditionalEpisodes,
+    SameQuality,
+    Downgrade,
+    UntrackedExisting,
+    Unknown,
+}
+
+/// Quality profile context for evaluation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct EvaluationProfileDto {
+    #[ts(type = "number")]
+    pub id: i64,
+    pub name: String,
+    pub cutoff_quality: String,
+    pub upgrade_allowed: bool,
+    pub allowed_qualities: Vec<String>,
+}
+
+/// Media and quality metadata snapshot for either side of a conflict.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct FileMediaSnapshotDto {
+    pub path: String,
+    pub file_name: String,
+    pub original_release: Option<String>,
+    #[ts(type = "number | null")]
+    pub size_bytes: Option<u64>,
+    pub quality_name: Option<String>,
+    pub quality_score: Option<i32>,
+    pub custom_format_score: Option<i32>,
+    pub total_score: Option<i32>,
+    pub resolution: Option<String>,
+    pub source: Option<String>,
+    pub video_codec: Option<String>,
+    pub audio_codec: Option<String>,
+    pub audio_channels: Option<u32>,
+    pub hdr_flags: Vec<String>,
+    pub languages: Vec<String>,
+    pub release_group: Option<String>,
+    pub container: Option<String>,
+    pub episodes: Vec<u32>,
+    pub cutoff_met: Option<bool>,
+    pub tracked_in_library: bool,
+    #[ts(type = "number | null")]
+    pub imported_at: Option<i64>,
+}
+
+impl From<flasharr_core::app::import::evaluate::FileMediaSnapshot> for FileMediaSnapshotDto {
+    fn from(s: flasharr_core::app::import::evaluate::FileMediaSnapshot) -> Self {
+        Self {
+            path: scrub_message(&s.path),
+            file_name: s.file_name,
+            original_release: s.original_release,
+            size_bytes: s.size_bytes,
+            quality_name: s.quality_name,
+            quality_score: s.quality_score,
+            custom_format_score: s.custom_format_score,
+            total_score: s.total_score,
+            resolution: s.resolution,
+            source: s.source,
+            video_codec: s.video_codec,
+            audio_codec: s.audio_codec,
+            audio_channels: s.audio_channels,
+            hdr_flags: s.hdr_flags,
+            languages: s.languages,
+            release_group: s.release_group,
+            container: s.container,
+            episodes: s.episodes,
+            cutoff_met: s.cutoff_met,
+            tracked_in_library: s.tracked_in_library,
+            imported_at: s.imported_at,
+        }
+    }
+}
+
+/// Side-by-side comparison metrics and recommendation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ConflictComparisonDto {
+    pub recommendation: ConflictRecommendationDto,
+    pub verdict: ConflictVerdictDto,
+    pub summary: String,
+    #[ts(type = "number | null")]
+    pub size_delta_bytes: Option<i64>,
+    pub score_delta: Option<i32>,
+    pub profile_reasons: Vec<String>,
+    pub covers_additional_episodes: Vec<u32>,
+}
+
+/// One conflicting file inside an acquisition evaluation report.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct FileConflictDto {
+    pub file_name: String,
+    pub target_path: String,
+    pub episode_label: Option<String>,
+    pub source_exists: bool,
+    pub current_resolution: Option<ConflictResolutionDto>,
+    pub existing: FileMediaSnapshotDto,
+    pub incoming: FileMediaSnapshotDto,
+    pub comparison: ConflictComparisonDto,
+}
+
+/// Full response of `GET /api/acquisitions/:id/evaluate`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AcquisitionEvaluationDto {
+    pub acquisition_id: String,
+    pub title: String,
+    pub state: AcquisitionStateDto,
+    pub can_resolve: bool,
+    pub cannot_resolve_reason: Option<String>,
+    pub library_title: Option<String>,
+    #[ts(type = "number | null")]
+    pub library_id: Option<i64>,
+    pub media_kind: Option<MediaKindDto>,
+    pub quality_profile: Option<EvaluationProfileDto>,
+    pub conflicts: Vec<FileConflictDto>,
+    #[ts(type = "number")]
+    pub ready_files: usize,
+    #[ts(type = "number")]
+    pub already_placed_files: usize,
+    #[ts(type = "number")]
+    pub skipped_files: usize,
+}
+
+impl From<flasharr_core::app::import::evaluate::AcquisitionEvaluation> for AcquisitionEvaluationDto {
+    fn from(eval: flasharr_core::app::import::evaluate::AcquisitionEvaluation) -> Self {
+        use flasharr_core::app::import::evaluate::{ConflictRecommendation, ConflictVerdict};
+        Self {
+            acquisition_id: eval.acquisition_id,
+            title: eval.title,
+            state: eval.state.into(),
+            can_resolve: eval.can_resolve,
+            cannot_resolve_reason: eval.cannot_resolve_reason,
+            library_title: eval.library_title,
+            library_id: eval.library_id,
+            media_kind: eval.media_kind.map(media_kind_dto),
+            quality_profile: eval.quality_profile.map(|p| EvaluationProfileDto {
+                id: p.id,
+                name: p.name,
+                cutoff_quality: p.cutoff_quality,
+                upgrade_allowed: p.upgrade_allowed,
+                allowed_qualities: p.allowed_qualities,
+            }),
+            conflicts: eval
+                .conflicts
+                .into_iter()
+                .map(|c| FileConflictDto {
+                    file_name: c.file_name,
+                    target_path: scrub_message(&c.target_path),
+                    episode_label: c.episode_label,
+                    source_exists: c.source_exists,
+                    current_resolution: c.current_resolution.map(Into::into),
+                    existing: c.existing.into(),
+                    incoming: c.incoming.into(),
+                    comparison: ConflictComparisonDto {
+                        recommendation: match c.comparison.recommendation {
+                            ConflictRecommendation::Overwrite => ConflictRecommendationDto::Overwrite,
+                            ConflictRecommendation::Skip => ConflictRecommendationDto::Skip,
+                            ConflictRecommendation::Review => ConflictRecommendationDto::Review,
+                        },
+                        verdict: match c.comparison.verdict {
+                            ConflictVerdict::Upgrade => ConflictVerdictDto::Upgrade,
+                            ConflictVerdict::BetterCustomFormat => {
+                                ConflictVerdictDto::BetterCustomFormat
+                            }
+                            ConflictVerdict::AdditionalEpisodes => {
+                                ConflictVerdictDto::AdditionalEpisodes
+                            }
+                            ConflictVerdict::SameQuality => ConflictVerdictDto::SameQuality,
+                            ConflictVerdict::Downgrade => ConflictVerdictDto::Downgrade,
+                            ConflictVerdict::UntrackedExisting => {
+                                ConflictVerdictDto::UntrackedExisting
+                            }
+                            ConflictVerdict::Unknown => ConflictVerdictDto::Unknown,
+                        },
+                        summary: c.comparison.summary,
+                        size_delta_bytes: c.comparison.size_delta_bytes,
+                        score_delta: c.comparison.score_delta,
+                        profile_reasons: c.comparison.profile_reasons,
+                        covers_additional_episodes: c.comparison.covers_additional_episodes,
+                    },
+                })
+                .collect(),
+            ready_files: eval.ready_files,
+            already_placed_files: eval.already_placed_files,
+            skipped_files: eval.skipped_files,
+        }
+    }
+}
+
+/// One per-file resolution decision in `POST /api/acquisitions/:id/evaluate/resolve`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct FileResolutionDecisionDto {
+    pub file_name: String,
+    pub action: ConflictResolutionDto,
+}
+
+/// Body of `POST /api/acquisitions/:id/evaluate/resolve`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct ResolveEvaluationRequest {
+    pub decisions: Vec<FileResolutionDecisionDto>,
 }
 
 impl From<&Acquisition> for AcquisitionDto {
@@ -744,6 +1032,74 @@ pub struct CreateAcquisitionRequest {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub target: Option<TargetDto>,
+    /// Optional explicit torrent-relative file paths selected from a pack.
+    #[serde(default)]
+    #[ts(optional)]
+    pub selected_files: Option<Vec<String>>,
+}
+
+/// Live snapshot of a single connected BitTorrent peer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TorrentPeerDto {
+    pub addr: String,
+    pub state: String,
+    pub conn_kind: Option<String>,
+    pub client_name: Option<String>,
+    pub incoming: bool,
+    #[ts(type = "number")]
+    pub fetched_bytes: u64,
+    #[ts(type = "number")]
+    pub uploaded_bytes: u64,
+    pub errors: u32,
+}
+
+/// Live swarm, peer, tracker, and piece telemetry for a BitTorrent acquisition.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TorrentInspectDto {
+    pub acquisition_id: String,
+    pub info_hash: Option<String>,
+    pub state: String,
+    pub is_private: bool,
+    pub seeding: bool,
+    pub listen_port: Option<u16>,
+    #[ts(type = "number")]
+    pub piece_length: u64,
+    pub total_pieces: u32,
+    #[ts(type = "number")]
+    pub downloaded_pieces: u64,
+    #[ts(type = "number")]
+    pub downloaded_bytes: u64,
+    #[ts(type = "number")]
+    pub uploaded_bytes: u64,
+    #[ts(type = "number")]
+    pub total_bytes: u64,
+    pub ratio: f64,
+    #[ts(type = "number")]
+    pub download_speed_bps: u64,
+    #[ts(type = "number")]
+    pub upload_speed_bps: u64,
+    pub peers_live: u32,
+    pub peers_seeders: u32,
+    pub peers_connecting: u32,
+    pub peers_queued: u32,
+    pub peers_dead: u32,
+    pub peers_seen: u32,
+    pub peers_live_tcp: u32,
+    pub peers_live_utp: u32,
+    pub trackers: Vec<String>,
+    pub peers: Vec<TorrentPeerDto>,
+}
+
+/// Outcome of a BitTorrent control action (`reannounce`, `recheck`, `stop_seeding`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TorrentActionResponseDto {
+    pub ok: bool,
+    pub action: String,
+    pub message: String,
+    pub torrent: Option<TorrentInspectDto>,
 }
 
 /// An action on many acquisitions at once.

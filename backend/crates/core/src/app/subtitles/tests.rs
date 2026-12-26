@@ -309,6 +309,7 @@ fn movie_query(release_name: Option<&str>, include_hi: bool) -> SubtitleQuery {
         file_size_bytes: Some(4_000_000_000),
         languages: vec!["vi".to_owned(), "en".to_owned()],
         include_hearing_impaired: include_hi,
+        video_path: None,
     }
 }
 
@@ -334,6 +335,7 @@ fn episode_query(season: u32, episode: u32, release_name: Option<&str>) -> Subti
         file_size_bytes: Some(1_500_000_000),
         languages: vec!["vi".to_owned(), "en".to_owned()],
         include_hearing_impaired: false,
+        video_path: None,
     }
 }
 
@@ -1433,6 +1435,12 @@ impl FileOps for MiniRealFs {
         }
         std::fs::rename(source, target).map_err(|e| CoreError::transient(e.to_string()))
     }
+    async fn replace(&self, source: &Path, target: &Path, _kind: LinkKind) -> Result<(), CoreError> {
+        if target.is_dir() {
+            return Err(CoreError::invalid("target is a directory"));
+        }
+        std::fs::rename(source, target).map_err(|e| CoreError::transient(e.to_string()))
+    }
     async fn remove_file(&self, path: &Path) -> Result<(), CoreError> {
         match std::fs::remove_file(path) {
             Ok(()) => Ok(()),
@@ -1477,4 +1485,110 @@ async fn t24_staging_sidecar_writer_places_and_overwrites_real_utf8_file() {
     let on_disk = std::fs::read_to_string(&target).unwrap();
     assert_eq!(on_disk, VIET_SRT_SAMPLE);
     let _ = std::fs::remove_dir_all(&unique_dir);
+}
+
+
+struct FakeFallbackSubtitleProvider {
+    inner: FakeSubtitleProvider,
+}
+
+#[async_trait]
+impl SubtitleProvider for FakeFallbackSubtitleProvider {
+    fn id(&self) -> &str {
+        self.inner.id()
+    }
+
+    fn is_fallback(&self) -> bool {
+        true
+    }
+
+    async fn search(&self, query: &SubtitleQuery) -> Result<Vec<SubtitleCandidate>, CoreError> {
+        self.inner.search(query).await
+    }
+
+    async fn download(&self, download_id: &str) -> Result<SubtitlePayload, CoreError> {
+        self.inner.download(download_id).await
+    }
+}
+
+#[tokio::test]
+async fn t25_fallback_provider_runs_only_for_missing_languages() {
+    let h = TestHarness::new();
+    let video = "/media/tv/Us In Wonderland (2026)/Season 1/Us in Wonderland (2026) - S01E01.mkv";
+    let file_id = h
+        .seed_episode_file(
+            "Us In Wonderland",
+            1,
+            1,
+            video,
+            Some("Us.In.Wonderland.S01E01.WEB-DL"),
+        )
+        .await;
+
+    let primary = Arc::new(FakeSubtitleProvider::new("opensubtitles"));
+    primary.add_candidate(make_cand(
+        "opensubtitles",
+        "os-en-1",
+        "en",
+        "Us.In.Wonderland.S01E01.WEB-DL",
+        "srt",
+        true,
+        50,
+    ));
+    primary.add_payload(
+        "os-en-1",
+        SubtitlePayload {
+            format: "srt".to_owned(),
+            bytes: ENG_SRT_SAMPLE.as_bytes().to_vec(),
+        },
+    );
+
+    let fb_inner = FakeSubtitleProvider::new("dubarr");
+    fb_inner.add_candidate(make_cand(
+        "dubarr",
+        "dubarr-vi-1",
+        "vi",
+        "Us.In.Wonderland.S01E01 [Dubarr AI Whisper+OCR]",
+        "srt",
+        false,
+        0,
+    ));
+    fb_inner.add_payload(
+        "dubarr-vi-1",
+        SubtitlePayload {
+            format: "srt".to_owned(),
+            bytes: VIET_SRT_SAMPLE.as_bytes().to_vec(),
+        },
+    );
+    let fallback = Arc::new(FakeFallbackSubtitleProvider { inner: fb_inner });
+
+    let providers: Vec<Arc<dyn SubtitleProvider>> = vec![primary, fallback];
+    let service = SubtitleService::new(
+        Arc::clone(&h.catalog) as Arc<dyn EmbeddedCatalogStore>,
+        Arc::clone(&h.fs) as Arc<dyn FileOps>,
+        providers,
+        Arc::clone(&h.clock) as Arc<dyn Clock>,
+    )
+    .with_sidecar_writer(Arc::clone(&h.writer) as Arc<dyn SidecarWriter>);
+
+    let report = service
+        .ensure_subtitles_for_file(file_id, &EnsureSubtitlesOptions::default())
+        .await
+        .expect("ensure subtitles with fallback");
+
+    assert!(report.errors.is_empty(), "errors={:?}", report.errors);
+    assert_eq!(report.outcomes.len(), 2);
+    assert!(report.outcomes.iter().any(|o| matches!(
+        o,
+        SubtitleSatisfied::Downloaded { language, provider, .. }
+            if language == "en" && provider == "opensubtitles"
+    )));
+    assert!(report.outcomes.iter().any(|o| matches!(
+        o,
+        SubtitleSatisfied::Downloaded { language, provider, .. }
+            if language == "vi" && provider == "dubarr"
+    )));
+    let vi_path = Path::new("/media/tv/Us In Wonderland (2026)/Season 1/Us in Wonderland (2026) - S01E01.vi.srt");
+    let vi_text = h.writer.read_utf8(vi_path).expect("vi sidecar written");
+    assert_eq!(vi_text, VIET_SRT_SAMPLE);
 }

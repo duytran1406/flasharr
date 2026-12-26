@@ -10,7 +10,9 @@ pub mod service;
 pub use client::DubbingClient;
 pub use expand::expand_scope;
 pub use models::{
-    DubbingBinaryResponse, DubbingConfigView, DubbingJsonResponse, DubbingMethod, DubbingScope,
+    DubbingBinaryResponse, DubbingBulkQueueAction, DubbingBulkQueueRequest, DubbingConfigView,
+    DubbingGovernorSignals, DubbingJobStatus, DubbingJsonResponse, DubbingLanesTelemetry,
+    DubbingMethod, DubbingPoolTelemetry, DubbingResourceGovernor, DubbingScope, DubbingWipLedger,
     ExpandedDubbingItem, ExpandedDubbingScope, ProbedTrackSummary, SyncRosterRequest,
     UpdateDubbingConfig, DUBBING_API_KEY_NAME, DUBBING_SECRET_SCOPE,
 };

@@ -153,10 +153,14 @@ pub struct Job {
     pub payload: JobPayload,
     /// Optional episode/season scope so native BT downloads only matching files.
     pub target: Option<Target>,
+    /// Optional explicit torrent-relative file paths selected from a pack.
+    pub selected_files: Vec<String>,
     /// Bytes on disk for a torrent job, sampled from rqbit's stats.
     pub bt_done: Arc<AtomicU64>,
     /// The torrent's total size, sampled from rqbit's stats.
     pub bt_total: Arc<AtomicU64>,
+    /// Live chunk-level download speed in bytes/sec from rqbit's estimator.
+    pub bt_speed: Arc<AtomicU64>,
 }
 
 impl Job {
@@ -173,8 +177,10 @@ impl Job {
                 files: Vec::new(),
                 payload: payload.clone(),
                 target: job.target,
+                selected_files: job.selected_files.clone(),
                 bt_done: Arc::new(AtomicU64::new(0)),
                 bt_total: Arc::new(AtomicU64::new(0)),
+                bt_speed: Arc::new(AtomicU64::new(0)),
             }),
             JobPayload::Links(links) => {
                 if links.is_empty() {
@@ -192,8 +198,10 @@ impl Job {
                     files,
                     payload: job.payload.clone(),
                     target: job.target,
+                    selected_files: job.selected_files.clone(),
                     bt_done: Arc::new(AtomicU64::new(0)),
                     bt_total: Arc::new(AtomicU64::new(0)),
+                    bt_speed: Arc::new(AtomicU64::new(0)),
                 })
             }
         }
@@ -220,6 +228,12 @@ impl Job {
             .iter()
             .map(|file| Some(file.size.load(Ordering::Relaxed)).filter(|size| *size > 0))
             .sum()
+    }
+
+    /// Live chunk-level download speed for native torrent jobs.
+    pub fn bt_speed_bps(&self) -> Option<u64> {
+        matches!(self.payload, JobPayload::Torrent(_))
+            .then(|| self.bt_speed.load(Ordering::Relaxed))
     }
 
     /// Bytes still to fetch, for queue order; `None` when a size is unknown.
@@ -275,6 +289,7 @@ mod tests {
             label: "flasharr".to_owned(),
             resolver: None,
             target: None,
+            selected_files: Vec::new(),
         }
     }
 

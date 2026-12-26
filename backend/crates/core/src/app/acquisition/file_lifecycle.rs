@@ -33,6 +33,13 @@ impl Supervisor {
         mut acquisition: Acquisition,
         item: &ClientItem,
     ) -> Result<Acquisition, CoreError> {
+        let before = acquisition.clone();
+        if let Some(resolved_title) = item.title.as_deref().map(str::trim).filter(|t| !t.is_empty())
+        {
+            if is_placeholder_torrent_title(&acquisition.title) {
+                acquisition.title = resolved_title.chars().take(200).collect();
+            }
+        }
         // ponytail: early import is native-torrent-only; HTTP needs durable
         // resume checkpoints and non-moving early placement before enabling it.
         if item.files.is_empty()
@@ -44,9 +51,13 @@ impl Supervisor {
                 })
             )
         {
+            if acquisition != before
+                && self.repo.save_if_state(&acquisition, before.state).await? == SaveOutcome::Saved
+            {
+                self.publish_changed(&acquisition);
+            }
             return Ok(acquisition);
         }
-        let before = acquisition.clone();
         for snapshot in &item.files {
             if snapshot.name.is_empty()
                 || snapshot.name.contains('\\')
@@ -57,10 +68,21 @@ impl Supervisor {
             {
                 return Err(CoreError::invalid("Invalid download file path."));
             }
+            let snap_base = base_name(&snapshot.name);
             let position = acquisition
                 .files
                 .iter()
-                .position(|f| f.name == snapshot.name);
+                .position(|f| f.name == snapshot.name)
+                .or_else(|| {
+                    acquisition.files.iter().position(|f| {
+                        f.tracking.is_none()
+                            && base_name(&f.name) == snap_base
+                            && match (f.size_bytes, snapshot.total_bytes) {
+                                (Some(a), Some(b)) => a == b,
+                                _ => true,
+                            }
+                    })
+                });
             let position = position.unwrap_or_else(|| {
                 acquisition.files.push(AcquisitionFile {
                     name: snapshot.name.clone(),
@@ -71,6 +93,7 @@ impl Supervisor {
                 acquisition.files.len() - 1
             });
             let file = &mut acquisition.files[position];
+            file.name = snapshot.name.clone();
             file.size_bytes = snapshot.total_bytes.or(file.size_bytes);
             let tracking = file.tracking.get_or_insert(AcquisitionFileTracking {
                 index: snapshot.index,
@@ -379,6 +402,24 @@ impl Supervisor {
         self.wake(id);
         Ok(acquisition)
     }
+}
+
+fn base_name(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
+}
+
+fn is_placeholder_torrent_title(title: &str) -> bool {
+    let trimmed = title.trim();
+    if trimmed.eq_ignore_ascii_case("torrent") {
+        return true;
+    }
+    if let Some(rest) = trimmed
+        .strip_prefix("Torrent ")
+        .or_else(|| trimmed.strip_prefix("torrent "))
+    {
+        return (6..=40).contains(&rest.len()) && rest.chars().all(|c| c.is_ascii_hexdigit());
+    }
+    false
 }
 
 #[cfg(test)]
@@ -711,5 +752,34 @@ mod tests {
         );
         assert_eq!(retried.files[1], failed.files[1]);
         assert_eq!(h.client.submit_calls.count(), submits);
+    }
+
+    #[tokio::test]
+    async fn updates_placeholder_title_and_merges_prepopulated_files_without_duplicates() {
+        let (h, supervisor, _, mut acquisition) = setup().await;
+        acquisition.title = "Torrent a0452fd1".to_owned();
+        acquisition.files = vec![AcquisitionFile {
+            name: "E01.mkv".to_owned(),
+            size_bytes: Some(100),
+            placed_path: None,
+            tracking: None,
+        }];
+        h.repo
+            .save_if_state(&acquisition, AcquisitionState::Downloading)
+            .await
+            .unwrap();
+
+        let mut item = h.item(&acquisition.id, ClientItemState::Downloading, 0);
+        item.title = Some("Pursuit of Jade S01 2026".to_owned());
+        item.files = Vec::new();
+        supervisor.on_client_item(item.clone()).await.unwrap();
+        assert_eq!(h.get(&acquisition.id).await.title, "Pursuit of Jade S01 2026");
+
+        item.files = vec![snapshot("Season 1/E01.mkv", false)];
+        supervisor.on_client_item(item).await.unwrap();
+        let updated = h.get(&acquisition.id).await;
+        assert_eq!(updated.files.len(), 1);
+        assert_eq!(updated.files[0].name, "Season 1/E01.mkv");
+        assert!(updated.files[0].tracking.is_some());
     }
 }

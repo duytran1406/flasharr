@@ -35,4 +35,8 @@ media?: MediaRefDto | null,
 /**
  * Optional target part of the title (movie, season, or episode).
  */
-target?: TargetDto | null, };
+target?: TargetDto | null, 
+/**
+ * Optional explicit torrent-relative file paths selected from a pack.
+ */
+selected_files?: Array<string>, };

@@ -36,10 +36,18 @@
   import TVActionPanel from '$lib/components/media/TVActionPanel.svelte';
   import TVEpisodeList from '$lib/components/media/TVEpisodeList.svelte';
   import { realExternalId } from '$lib/services/libraryCrud';
+  import {
+    isTmdbRouteSource,
+    resolveInitialTvRouteIds,
+    tvRouteKey,
+  } from '$lib/utils/tvRoute';
   import RelatedMediaSection from '$lib/components/media/RelatedMediaSection.svelte';
 
   // The /tv/:id route is keyed by TVDB id; legacy TMDB ids are resolved and redirected.
+  // Links originating from TMDB-only surfaces pass ?source=tmdb to avoid TVDB/TMDB ID collisions.
   const routeId = $derived(page.params.id as string);
+  const routeSource = $derived(page.url.searchParams.get('source'));
+  const routeKey = $derived(tvRouteKey(routeId, routeSource));
 
   let tv = $state<TMDBTVShowDetails | null>(null);
   let ratingSource = $state('TMDB');
@@ -72,7 +80,7 @@
 
   let loadSeq = 0;
   let seasonLoadSeq = 0;
-  let redirectedToId: string | null = null;
+  let redirectedToKey: string | null = null;
   let verifiedTmdbId = $state<number | null>(null);
   let tmdbSeasonNumbers: number[] = [];
 
@@ -149,7 +157,7 @@
     };
   }
 
-  async function loadData(currentRouteId: string) {
+  async function loadData(currentRouteId: string, currentRouteSource: string | null) {
     const seq = ++loadSeq;
     loading = true;
     loadError = null;
@@ -172,6 +180,8 @@
       return;
     }
 
+    const isTmdbSource = isTmdbRouteSource(currentRouteSource);
+
     try {
       let allSeries: SonarrSeries[] = [];
       try {
@@ -181,56 +191,60 @@
       }
       if (seq !== loadSeq) return;
 
-      let matchedSeries: SonarrSeries | null = null;
-      let resolvedTvdbId: number | null = null;
-      let resolvedTmdbId: number | null = null;
-      let shouldCanonicalize = false;
+      const initial = await resolveInitialTvRouteIds({
+        numericId,
+        isTmdbSource,
+        allSeries,
+        resolveTvRoute,
+        findSeriesInList,
+      });
+      if (seq !== loadSeq) return;
 
-      const byTvdb = allSeries.find((s) => s.tvdbId === numericId) ?? null;
-      const byTmdb = !byTvdb ? (allSeries.find((s) => s.tmdbId === numericId) ?? null) : null;
-
-      if (byTvdb) {
-        matchedSeries = byTvdb;
-        resolvedTvdbId = byTvdb.tvdbId ?? numericId;
-        resolvedTmdbId = byTvdb.tmdbId && byTvdb.tmdbId > 0 ? byTvdb.tmdbId : null;
-      } else if (byTmdb) {
-        matchedSeries = byTmdb;
-        resolvedTvdbId = byTmdb.tvdbId ?? null;
-        resolvedTmdbId = numericId;
-        shouldCanonicalize = Boolean(resolvedTvdbId && resolvedTvdbId !== numericId);
-      } else {
-        const resolvableId = realExternalId(numericId);
-        const route = resolvableId !== null ? await resolveTvRoute(resolvableId) : null;
-        if (seq !== loadSeq) return;
-        if (route) {
-          resolvedTvdbId = route.canonical_tvdb_id > 0 ? route.canonical_tvdb_id : null;
-          resolvedTmdbId = route.legacy_tmdb_id > 0 ? route.legacy_tmdb_id : null;
-          shouldCanonicalize = Boolean(
-            !route.is_canonical_tv_route && resolvedTvdbId && resolvedTvdbId !== numericId,
-          );
-          matchedSeries = findSeriesInList(allSeries, resolvedTvdbId, resolvedTmdbId);
-        } else {
-          resolvedTmdbId = resolvableId;
-        }
-      }
+      let matchedSeries = initial.matchedSeries;
+      let resolvedTvdbId = initial.resolvedTvdbId;
+      const resolvedTmdbId = initial.resolvedTmdbId;
+      const shouldCanonicalize = initial.shouldCanonicalize;
 
       canonicalTvdbId = resolvedTvdbId;
       legacyTmdbId = resolvedTmdbId;
       librarySeries = matchedSeries;
 
-      if (shouldCanonicalize && resolvedTvdbId) {
-        redirectedToId = String(resolvedTvdbId);
-        goto(resolve('/tv/[id]', { id: redirectedToId }), {
+      if (!isTmdbSource && shouldCanonicalize && resolvedTvdbId) {
+        redirectedToKey = tvRouteKey(String(resolvedTvdbId), null);
+        goto(resolve('/tv/[id]', { id: String(resolvedTvdbId) }), {
           replaceState: true,
           noScroll: true,
         });
       }
 
-      const [fetchedTv, fetchedEpisodes] = await Promise.all([
+      let [fetchedTv, fetchedEpisodes] = await Promise.all([
         resolvedTmdbId ? getTVShowDetails(resolvedTmdbId) : Promise.resolve(null),
         matchedSeries ? fetchEpisodesBySonarrId(matchedSeries.id) : Promise.resolve([]),
       ]);
       if (seq !== loadSeq) return;
+
+      if (isTmdbSource) {
+        if (!resolvedTvdbId) {
+          resolvedTvdbId = realExternalId(fetchedTv?.external_ids?.tvdb_id ?? null);
+        }
+        if (!matchedSeries && resolvedTvdbId !== null) {
+          matchedSeries = findSeriesInList(allSeries, resolvedTvdbId, resolvedTmdbId);
+          if (matchedSeries) {
+            fetchedEpisodes = await fetchEpisodesBySonarrId(matchedSeries.id);
+            if (seq !== loadSeq) return;
+          }
+        }
+        canonicalTvdbId = resolvedTvdbId;
+        legacyTmdbId = resolvedTmdbId;
+        librarySeries = matchedSeries;
+        if (resolvedTvdbId !== null) {
+          redirectedToKey = tvRouteKey(String(resolvedTvdbId), null);
+          goto(resolve('/tv/[id]', { id: String(resolvedTvdbId) }), {
+            replaceState: true,
+            noScroll: true,
+          });
+        }
+      }
 
       const activeTmdbId = fetchedTv && fetchedTv.id > 0 ? fetchedTv.id : null;
       verifiedTmdbId = activeTmdbId;
@@ -407,12 +421,12 @@
   );
 
   async function reloadLibraryState() {
-    const requestRoute = routeId;
+    const requestRoute = routeKey;
     const allSeries = (await fetchCardLibraryItems('series')).map(mapToSeries);
-    if (requestRoute !== routeId) return;
+    if (requestRoute !== routeKey) return;
     const matched = findSeriesInList(allSeries, canonicalTvdbId, legacyTmdbId ?? tv?.id ?? null);
     const episodes = matched ? await fetchEpisodesBySonarrId(matched.id) : [];
-    if (requestRoute !== routeId) return;
+    if (requestRoute !== routeKey) return;
     librarySeries = matched;
     sonarrEpisodes = episodes;
     if (sonarrEpisodes.length > 0) {
@@ -526,16 +540,18 @@
 
   $effect(() => {
     const id = routeId;
+    const source = routeSource;
+    const key = routeKey;
     if (id) {
-      const skippedRedirect = redirectedToId;
-      redirectedToId = null;
-      if (skippedRedirect === id) {
+      const skippedRedirect = redirectedToKey;
+      redirectedToKey = null;
+      if (skippedRedirect === key) {
         return;
       }
       untrack(() => {
         posterLoaded = false;
         backdropLoaded = false;
-        void loadData(id);
+        void loadData(id, source);
       });
     }
   });
@@ -563,7 +579,7 @@
           title="TV series unavailable"
           message={loadError}
           showRetry
-          onRetry={() => loadData(routeId)}
+          onRetry={() => loadData(routeId, routeSource)}
         />
       </div>
     {:else}

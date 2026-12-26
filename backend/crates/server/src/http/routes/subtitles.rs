@@ -12,7 +12,7 @@ use axum::{body::Bytes, extract::State, Json};
 use flasharr_core::{
     app::{
         embedded_arr::{CatalogEpisode, CatalogFile, EmbeddedCatalogStore},
-        subtitles::{EnsureSubtitlesOptions, SubtitleService},
+        subtitles::{DubarrSubtitleProvider, EnsureSubtitlesOptions, SubtitleService},
     },
     domain::{
         media::{ExternalIds, MediaKind, MediaRef},
@@ -149,6 +149,9 @@ pub fn resolve_subtitle_providers(
         if let Some(fallback) = &sub.fallback_provider {
             active.push(Arc::clone(fallback));
         }
+    }
+    if let Some(dubbing) = &state.dubbing {
+        active.push(Arc::new(DubarrSubtitleProvider::new(Arc::clone(dubbing))));
     }
     active
 }
@@ -353,6 +356,7 @@ async fn build_movie_search_query(
         .ok_or_else(|| CoreError::not_found(format!("Catalog movie {movie_id} not found.")))?;
     let files = sub.catalog.list_files_for_movie(movie_id).await?;
     let (release_name, file_size_bytes) = file_hint(files.first());
+    let video_path = files.first().map(|f| f.absolute_path.clone());
     let tmdb_id = Some(movie.tmdb_id).filter(|&id| id > 0);
     let imdb_id = movie.imdb_id.clone();
 
@@ -377,6 +381,7 @@ async fn build_movie_search_query(
         file_size_bytes,
         languages,
         include_hearing_impaired,
+        video_path,
     })
 }
 
@@ -394,6 +399,7 @@ async fn build_series_search_query(
         })?;
     let matched_file = find_episode_file(sub, series_id, season, episode).await?;
     let (release_name, file_size_bytes) = file_hint(matched_file.as_ref());
+    let video_path = matched_file.as_ref().map(|f| f.absolute_path.clone());
     let tvdb_id = Some(series.tvdb_id).filter(|&id| id > 0);
     let imdb_id = series.imdb_id.clone();
 
@@ -418,6 +424,7 @@ async fn build_series_search_query(
         file_size_bytes,
         languages,
         include_hearing_impaired,
+        video_path,
     })
 }
 

@@ -21,6 +21,7 @@
   } from '$lib/stores/system';
   import { toasts } from '$lib/stores/toasts';
   import { copyToClipboard } from '$lib/utils/clipboard';
+  import { appendTvTmdbSource } from '$lib/utils/tvRoute';
   import { loadMediaPosterIndex, type MediaPosterIndex } from '$lib/utils/mediaPosterLookup';
   import {
     buildTitleBatchGroups,
@@ -49,6 +50,7 @@
   import DownloadsMobileView from '$lib/components/downloads/DownloadsMobileView.svelte';
   import DownloadsContextMenus from '$lib/components/downloads/DownloadsContextMenus.svelte';
   import DownloadsModals from '$lib/components/downloads/DownloadsModals.svelte';
+  import EvaluateDownloadModal from '$lib/components/downloads/EvaluateDownloadModal.svelte';
 
   type DownloadAction = 'pause' | 'resume' | 'delete' | 'retry' | 'redownload';
   type BatchAction = 'pause' | 'resume' | 'retry' | 'redownload' | 'delete';
@@ -86,6 +88,7 @@
   let deleteConfirmBatch = $state<BatchDeleteTarget | null>(null);
   let detailsTask = $state<DownloadTask | null>(null);
   let detailsBatch = $state<BatchGroup | null>(null);
+  let evaluateTask = $state<DownloadTask | null>(null);
 
   // Context menus
   let contextMenuId = $state<string | null>(null);
@@ -122,6 +125,11 @@
   let allDownloads = $derived(downloadStore.allTaskList);
   let liveDetailsTask = $derived(
     detailsTask ? (allDownloads.find((task) => task.id === detailsTask!.id) ?? detailsTask) : null,
+  );
+  let liveEvaluateTask = $derived(
+    evaluateTask
+      ? (allDownloads.find((task) => task.id === evaluateTask!.id) ?? evaluateTask)
+      : null,
   );
   let liveDetailsBatch = $derived.by(() => {
     if (!detailsBatch) return null;
@@ -429,7 +437,9 @@
     if (target.kind === 'collection') {
       void goto(resolve('/collection/[id]', { id: target.id }));
     } else if (target.kind === 'tv') {
-      void goto(resolve('/tv/[id]', { id: target.id }));
+      const base = resolve('/tv/[id]', { id: target.id });
+      // eslint-disable-next-line svelte/no-navigation-without-resolve -- preserving source=tmdb query on resolved /tv/[id] route
+      void goto(target.source === 'tmdb' ? appendTvTmdbSource(base) : base);
     } else {
       void goto(resolve('/movie/[id]', { id: target.id }));
     }
@@ -724,6 +734,10 @@
       onToggleBatch={toggleBatch}
       onToggleTaskSelect={toggleTaskSelect}
       onShowTaskDetails={(task) => (detailsTask = task)}
+      onEvaluateTask={(task) => {
+        evaluateTask = task;
+        hideContextMenu();
+      }}
       onRetryFileImport={(id, name) => {
         void downloadStore.retryFileImport(id, name);
       }}
@@ -753,6 +767,10 @@
       onAction={handleAction}
       onOpenInfo={openMediaInfo}
       onShowTaskDetails={(task) => (detailsTask = task)}
+      onEvaluateTask={(task) => {
+        evaluateTask = task;
+        hideContextMenu();
+      }}
       onRetryFileImport={(id, name) => {
         void downloadStore.retryFileImport(id, name);
       }}
@@ -782,9 +800,33 @@
     detailsTask = task;
     hideContextMenu();
   }}
+  onEvaluateTask={(task) => {
+    evaluateTask = task;
+    hideContextMenu();
+  }}
   onRetryFileImport={(id, name) => {
     void downloadStore.retryFileImport(id, name);
     hideContextMenu();
+  }}
+  onReannounceTorrent={(id) => {
+    void downloadStore.reannounceTorrent(id);
+    hideContextMenu();
+  }}
+  onRecheckTorrent={(id) => {
+    void downloadStore.recheckTorrent(id);
+    hideContextMenu();
+  }}
+  onStopSeedingTorrent={(id) => {
+    void downloadStore.stopSeedingTorrent(id);
+    hideContextMenu();
+  }}
+  onCopyMagnetLink={(task) => {
+    if (!task.info_hash) return;
+    const dn = encodeURIComponent(task.filename || task.tmdb_title || task.info_hash);
+    const magnet = `magnet:?xt=urn:btih:${task.info_hash}&dn=${dn}`;
+    void copyToClipboard(magnet).then((ok) =>
+      ok ? toasts.success('Magnet link copied') : toasts.error('Failed to copy magnet link'),
+    );
   }}
   onCopyFilePath={(filePath) => {
     void copyFilePath(filePath);
@@ -812,6 +854,7 @@
   {deleteConfirmBatch}
   detailsTask={liveDetailsTask}
   detailsBatch={liveDetailsBatch}
+  readOnly={authStore.isViewer}
   onHideDeleteConfirm={() => (deleteConfirmTask = null)}
   onHideBatchDeleteConfirm={() => (deleteConfirmBatch = null)}
   onHideTaskDetails={() => (detailsTask = null)}
@@ -822,6 +865,20 @@
   onCopySafeSource={copySafeSource}
   onOpenInfo={openMediaInfo}
   onOpenBatchInfo={openBatchMediaInfo}
+  onEvaluateTask={(task) => {
+    evaluateTask = task;
+    hideContextMenu();
+  }}
+/>
+
+<EvaluateDownloadModal
+  task={liveEvaluateTask}
+  readOnly={authStore.isViewer}
+  onClose={() => (evaluateTask = null)}
+  onRequestDelete={(t) => {
+    evaluateTask = null;
+    deleteConfirmTask = t;
+  }}
 />
 
 <style>

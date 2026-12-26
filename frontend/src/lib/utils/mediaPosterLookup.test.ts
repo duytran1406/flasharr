@@ -1,8 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { api } from '$lib/api/client';
 import type { LibraryItemDto } from '$lib/api/generated/LibraryItemDto';
+import * as tmdbService from '$lib/services/tmdb';
 import {
   buildMediaPosterIndex,
   extractSeriesSeasonPosters,
+  loadMediaPosterIndex,
+  loadSeriesSeasonPosters,
   normalizePosterTitleKey,
   resolveBatchPosterUrl,
   resolveBatchSeriesTmdbId,
@@ -170,5 +174,82 @@ describe('mediaPosterLookup', () => {
     expect(map!.bySeason.get(2)).toContain('s2.jpg');
     expect(map!.bySeason.has(3)).toBe(false);
     expect(extractSeriesSeasonPosters(null)).toBeNull();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it('prefers series posters when media_kind is series and TMDB IDs collide', () => {
+    const collidingIndex = buildMediaPosterIndex(
+      [
+        makeItem({
+          library_id: 1n,
+          library: 'radarr',
+          title: 'Movie Collision',
+          tmdb_id: 555,
+          poster: '/movie-555.jpg',
+        }),
+      ],
+      [
+        makeItem({
+          library_id: 2n,
+          library: 'sonarr',
+          title: 'Series Collision',
+          tmdb_id: 555,
+          poster: '/series-555.jpg',
+        }),
+      ],
+    );
+    expect(
+      resolveDownloadPosterUrl(collidingIndex, { tmdb_id: 555, media_kind: 'series' }),
+    ).toContain('series-555.jpg');
+  });
+
+  it('does not cache empty poster index when both library endpoints reject', async () => {
+    const getSpy = vi
+      .spyOn(api, 'get')
+      .mockRejectedValueOnce(new Error('timeout movies'))
+      .mockRejectedValueOnce(new Error('timeout series'))
+      .mockResolvedValueOnce({ items: movies } as never)
+      .mockResolvedValueOnce({ items: series } as never);
+
+    const first = await loadMediaPosterIndex(true);
+    expect(first.byMovieTmdbId.size).toBe(0);
+    expect(first.bySeriesTmdbId.size).toBe(0);
+
+    // Subsequent non-forced call should retry because the failed load was not cached.
+    const second = await loadMediaPosterIndex(false);
+    expect(getSpy).toHaveBeenCalledTimes(4);
+    expect(second.byMovieTmdbId.get(693134)).toContain('dune.jpg');
+    expect(second.bySeriesTmdbId.get(82728)).toContain('bluey.jpg');
+  });
+
+  it('uses a short TTL when season poster lookup fails', async () => {
+    vi.useFakeTimers();
+    const tmdbSpy = vi
+      .spyOn(tmdbService, 'getTVShowDetails')
+      .mockRejectedValueOnce(new Error('timeout'))
+      .mockResolvedValueOnce({
+        poster_path: '/recovered.jpg',
+        seasons: [{ season_number: 1, poster_path: '/recovered-s1.jpg' }],
+      } as never);
+
+    const failed = await loadSeriesSeasonPosters(999123);
+    expect(failed).toBeNull();
+    expect(tmdbSpy).toHaveBeenCalledTimes(1);
+
+    // Still cached briefly within 15s error TTL.
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(await loadSeriesSeasonPosters(999123)).toBeNull();
+    expect(tmdbSpy).toHaveBeenCalledTimes(1);
+
+    // After 15s error TTL expires, it retries and recovers.
+    await vi.advanceTimersByTimeAsync(11_000);
+    const recovered = await loadSeriesSeasonPosters(999123);
+    expect(tmdbSpy).toHaveBeenCalledTimes(2);
+    expect(recovered?.seriesPoster).toContain('recovered.jpg');
+    expect(recovered?.bySeason.get(1)).toContain('recovered-s1.jpg');
   });
 });

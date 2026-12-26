@@ -9,6 +9,7 @@ FROM rust:1.99.1-slim-bookworm AS chef
 RUN cargo install cargo-chef --locked
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libssl-dev \
+    make \
     pkg-config \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /build
@@ -27,6 +28,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo chef cook --release --recipe-path recipe.json
 
 # Keep the cooked target visible. Only backend inputs should invalidate Rust.
+ENV RUST_MIN_STACK=33554432
 COPY backend/ ./
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo build --release --locked --bin flasharr && \
@@ -134,7 +136,9 @@ ENV FLASHARR_PORT=8484 \
     PGID=911 \
     UMASK=002 \
     FLASHARR_RUN_AS_ROOT=false \
-    RUST_LOG=info,tower_http=info
+    RUST_LOG=info,tower_http=info \
+    MALLOC_CONF="dirty_decay_ms:1000,muzzy_decay_ms:1000" \
+    _RJEM_MALLOC_CONF="dirty_decay_ms:1000,muzzy_decay_ms:1000"
 
 # Expose application port
 EXPOSE 8484

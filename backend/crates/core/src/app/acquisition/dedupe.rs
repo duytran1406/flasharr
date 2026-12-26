@@ -11,7 +11,7 @@
 //! by locator, and a second copy is harmless because placement never overwrites.
 
 use crate::{
-    domain::{acquisition::Acquisition, locator::Locator, CoreError},
+    domain::{acquisition::Acquisition, locator::Locator, media::Target, CoreError},
     ports::AcquisitionRepo,
 };
 
@@ -24,17 +24,50 @@ pub enum DuplicateCheck {
     Exists(Box<Acquisition>),
 }
 
-/// Looks for an unfinished acquisition with the same locator.
+/// Looks for an unfinished acquisition with the same locator whose requested
+/// file selection overlaps `(target, selected_files)`.
 pub async fn check(
     repo: &dyn AcquisitionRepo,
     locator: &Locator,
+    target: Option<&Target>,
+    selected_files: &[String],
 ) -> Result<DuplicateCheck, CoreError> {
     let active = repo.find_active_by_locator(&locator.dedupe_key()).await?;
-    // The oldest unfinished one is "the" existing acquisition.
+    // The oldest conflicting unfinished one is "the" existing acquisition.
     Ok(active
         .into_iter()
+        .filter(|existing| selection_conflicts(existing, target, selected_files))
         .min_by_key(|acquisition| acquisition.created_at)
         .map_or(DuplicateCheck::Free, |existing| {
             DuplicateCheck::Exists(Box::new(existing))
         }))
+}
+
+fn selection_conflicts(
+    existing: &Acquisition,
+    target: Option<&Target>,
+    selected_files: &[String],
+) -> bool {
+    let existing_files = existing.plan.selected_files();
+    if existing.target.as_ref() == target && existing_files == selected_files {
+        return true;
+    }
+    if existing_files.is_empty() && matches!(existing.target, None | Some(Target::Movie)) {
+        return true;
+    }
+    if existing_files.is_empty() {
+        if let (Some(Target::Season { season: es }), Some(Target::Episode { season: ns, .. })) =
+            (existing.target.as_ref(), target)
+        {
+            if es == ns {
+                return true;
+            }
+        }
+    }
+    if !existing_files.is_empty() && !selected_files.is_empty() {
+        return existing_files
+            .iter()
+            .any(|ef| selected_files.iter().any(|nf| ef.eq_ignore_ascii_case(nf)));
+    }
+    false
 }

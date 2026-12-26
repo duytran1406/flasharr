@@ -51,6 +51,11 @@ impl FileOps for RealFileOps {
         blocking(move || sync::exists(&path)).await
     }
 
+    async fn is_symlink(&self, path: &Path) -> Result<bool, CoreError> {
+        let path = path.to_path_buf();
+        blocking(move || sync::is_symlink(&path)).await
+    }
+
     async fn create_dir_all(&self, path: &Path) -> Result<(), CoreError> {
         let path = path.to_path_buf();
         blocking(move || sync::create_dir_all(&path)).await
@@ -59,6 +64,11 @@ impl FileOps for RealFileOps {
     async fn place(&self, source: &Path, target: &Path, kind: LinkKind) -> Result<(), CoreError> {
         let (source, target) = (source.to_path_buf(), target.to_path_buf());
         blocking(move || sync::place(&source, &target, kind)).await
+    }
+
+    async fn replace(&self, source: &Path, target: &Path, kind: LinkKind) -> Result<(), CoreError> {
+        let (source, target) = (source.to_path_buf(), target.to_path_buf());
+        blocking(move || sync::replace(&source, &target, kind)).await
     }
 
     async fn remove_file(&self, path: &Path) -> Result<(), CoreError> {

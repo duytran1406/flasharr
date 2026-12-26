@@ -257,6 +257,8 @@ async fn create(process: &Process, addr: SocketAddr) -> AcquisitionId {
         cache_hint: None,
         batch_id: None,
         batch_name: None,
+        initial_files: Vec::new(),
+        selected_files: Vec::new(),
     };
     match process.service.create(request).await.unwrap() {
         CreateOutcome::Created(created) => created.id,

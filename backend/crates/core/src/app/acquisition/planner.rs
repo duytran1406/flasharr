@@ -88,43 +88,50 @@ fn unreachable_resolver() -> ProviderId {
     unreachable!("no static provider id could be constructed")
 }
 
-/// A torrent: the engine always, with the debrid step in front when the caller
-/// knows a provider already holds it (A-M4-4). No external torrent client is
-/// a planner target.
+/// A torrent: tries debrid first when the caller knows a provider already
+/// holds it, then an enabled external torrent client (e.g. qBittorrent),
+/// and falls back to the embedded native engine.
 fn through_torrent(
     locator: &Locator,
     cache_hint: Option<&ProviderId>,
     providers: &dyn Providers,
 ) -> Result<Vec<Executor>, CoreError> {
-    // The engine accepts both links and torrents (ADR-0018). An external
-    // torrent client is not a planner target.
-    let client = providers
-        .clients()
-        .into_iter()
-        .find(|client| {
-            client.accepts(&JobPayload::Links(Vec::new()))
-                && client.accepts(&JobPayload::Torrent(locator.clone()))
-        })
-        .map(|client| client.id())
-        .ok_or_else(|| {
-            CoreError::unavailable("No download client can fetch torrents right now.")
-        })?;
-    let native = native_engine_step(client.clone());
+    let clients = providers.clients();
+    let payload = JobPayload::Torrent(locator.clone());
+    let links_payload = JobPayload::Links(Vec::new());
 
-    // The debrid step exists only when the caller said which provider has it and
-    // that provider's resolver is still installed. B-TOR-06: no provider call.
-    let debrid_step = cache_hint.and_then(|hint| {
-        let resolver = providers.resolver(hint)?;
-        Some(Executor::Engine {
-            client: client.clone(),
-            resolver: resolver.id(),
-            transport: Transport::Http,
-        })
-    });
-    Ok(match debrid_step {
-        Some(debrid) => vec![debrid, native],
-        None => vec![native],
-    })
+    let external_client = clients
+        .iter()
+        .find(|client| client.accepts(&payload) && !client.accepts(&links_payload))
+        .map(|client| client.id());
+
+    let engine_client = clients
+        .iter()
+        .find(|client| client.accepts(&links_payload) && client.accepts(&payload))
+        .map(|client| client.id());
+
+    let mut steps = Vec::new();
+    if let (Some(hint), Some(engine)) = (cache_hint, &engine_client) {
+        if let Some(resolver) = providers.resolver(hint) {
+            steps.push(Executor::Engine {
+                client: engine.clone(),
+                resolver: resolver.id(),
+                transport: Transport::Http,
+            });
+        }
+    }
+    if let Some(external) = external_client {
+        steps.push(Executor::External { client: external });
+    }
+    if let Some(engine) = engine_client {
+        steps.push(native_engine_step(engine));
+    }
+    if steps.is_empty() {
+        return Err(CoreError::unavailable(
+            "No download client can fetch torrents right now.",
+        ));
+    }
+    Ok(steps)
 }
 
 #[cfg(test)]
@@ -241,15 +248,21 @@ mod tests {
             }
         );
 
-        // A client that takes only torrents stays external (ADR-0018's
-        // external-client fallback for user-managed instances).
+        // A client that takes only torrents is an external torrent client target.
         let torrent_only = Arc::new(
             FakeDownloadClient::new(ClientId::new("client-3").unwrap())
                 .with_accepts(|payload| matches!(payload, JobPayload::Torrent(_))),
         );
         let with_torrent_only =
             FixedProviders::new(Vec::new(), vec![torrent_only as Arc<dyn DownloadClient>]);
-        assert!(plan_for(&torrent, None, &with_torrent_only).is_err());
+        let plan = plan_for(&torrent, None, &with_torrent_only).unwrap();
+        assert_eq!(plan.steps().len(), 1);
+        assert_eq!(
+            plan.current().unwrap().executor,
+            Executor::External {
+                client: ClientId::new("client-3").unwrap(),
+            }
+        );
     }
 
     #[test]
@@ -284,7 +297,7 @@ mod tests {
         Arc::new(FakeLinkResolver::new(ProviderId::new(id).unwrap()))
     }
 
-    /// A-M4-2: a cached torrent tries debrid first, then the native engine.
+    /// A cached torrent tries debrid first, then external client, then native engine.
     #[test]
     fn a_cached_torrent_gets_the_debrid_step_then_the_native_engine() {
         let providers = FixedProviders::new(
@@ -296,13 +309,47 @@ mod tests {
         );
         let hint = ProviderId::new("debrid-1").unwrap();
         let plan = plan_for(&torrent_locator(), Some(&hint), &providers).unwrap();
-        assert_eq!(plan.steps().len(), 2, "cached torrent has two steps");
+        assert_eq!(plan.steps().len(), 3, "cached torrent has debrid, external, native");
         assert_eq!(
             plan.steps()[0].executor,
             Executor::Engine {
                 client: ClientId::new("engine").unwrap(),
                 resolver: ProviderId::new("debrid-1").unwrap(),
                 transport: Transport::Http,
+            }
+        );
+        assert_eq!(
+            plan.steps()[1].executor,
+            Executor::External {
+                client: ClientId::new("external-client").unwrap(),
+            }
+        );
+        assert_eq!(
+            plan.steps()[2].executor,
+            Executor::Engine {
+                client: ClientId::new("engine").unwrap(),
+                resolver: ProviderId::new("engine").unwrap(),
+                transport: Transport::NativeTorrent,
+            }
+        );
+    }
+
+    /// An uncached torrent prefers an enabled external client with native engine fallback.
+    #[test]
+    fn an_uncached_torrent_goes_only_to_the_native_engine() {
+        let providers = FixedProviders::new(
+            vec![debrid_resolver("debrid-1") as Arc<dyn LinkResolver>],
+            vec![
+                engine() as Arc<dyn DownloadClient>,
+                torrent_client("external-client") as Arc<dyn DownloadClient>,
+            ],
+        );
+        let plan = plan_for(&torrent_locator(), None, &providers).unwrap();
+        assert_eq!(plan.steps().len(), 2);
+        assert_eq!(
+            plan.steps()[0].executor,
+            Executor::External {
+                client: ClientId::new("external-client").unwrap(),
             }
         );
         assert_eq!(
@@ -315,31 +362,7 @@ mod tests {
         );
     }
 
-    /// A-M4-3: an uncached torrent goes straight to the native engine,
-    /// even when an external torrent client is configured.
-    #[test]
-    fn an_uncached_torrent_goes_only_to_the_native_engine() {
-        let providers = FixedProviders::new(
-            vec![debrid_resolver("debrid-1") as Arc<dyn LinkResolver>],
-            vec![
-                engine() as Arc<dyn DownloadClient>,
-                torrent_client("external-client") as Arc<dyn DownloadClient>,
-            ],
-        );
-        let plan = plan_for(&torrent_locator(), None, &providers).unwrap();
-        assert_eq!(plan.steps().len(), 1);
-        assert_eq!(
-            plan.current().unwrap().executor,
-            Executor::Engine {
-                client: ClientId::new("engine").unwrap(),
-                resolver: ProviderId::new("engine").unwrap(),
-                transport: Transport::NativeTorrent,
-            }
-        );
-    }
-
-    /// A configured external torrent client must not replace the engine as the
-    /// torrent executor once the engine accepts torrents itself (ADR-0018).
+    /// An external torrent client takes priority over the native engine, which remains fallback.
     #[test]
     fn a_configured_external_client_does_not_take_torrent_jobs_from_the_engine() {
         let providers = FixedProviders::new(
@@ -350,22 +373,24 @@ mod tests {
             ],
         );
         let plan = plan_for(&torrent_locator(), None, &providers).unwrap();
-        assert_eq!(plan.steps().len(), 1);
+        assert_eq!(plan.steps().len(), 2);
         assert_eq!(
             plan.current().unwrap().executor,
+            Executor::External {
+                client: ClientId::new("external-client:1").unwrap(),
+            }
+        );
+        assert_eq!(
+            plan.steps()[1].executor,
             Executor::Engine {
                 client: ClientId::new("engine").unwrap(),
                 resolver: ProviderId::new("engine").unwrap(),
                 transport: Transport::NativeTorrent,
             }
         );
-        assert!(!plan
-            .steps()
-            .iter()
-            .any(|step| matches!(step.executor, Executor::External { .. })));
     }
 
-    /// A hint naming a deleted resolver leaves only the native engine step.
+    /// A hint naming a deleted resolver falls through to external then native engine.
     #[test]
     fn a_hint_for_a_deleted_resolver_leaves_the_native_engine() {
         let providers = FixedProviders::new(
@@ -377,9 +402,15 @@ mod tests {
         );
         let hint = ProviderId::new("gone").unwrap();
         let plan = plan_for(&torrent_locator(), Some(&hint), &providers).unwrap();
-        assert_eq!(plan.steps().len(), 1);
+        assert_eq!(plan.steps().len(), 2);
         assert_eq!(
-            plan.current().unwrap().executor,
+            plan.steps()[0].executor,
+            Executor::External {
+                client: ClientId::new("external-client").unwrap(),
+            }
+        );
+        assert_eq!(
+            plan.steps()[1].executor,
             Executor::Engine {
                 client: ClientId::new("engine").unwrap(),
                 resolver: ProviderId::new("engine").unwrap(),

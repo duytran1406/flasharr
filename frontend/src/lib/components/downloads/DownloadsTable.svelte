@@ -76,6 +76,7 @@
     onToggleBatch: (batchId: string) => void;
     onToggleTaskSelect?: (taskIds: string[]) => void;
     onShowTaskDetails?: (task: DownloadTask) => void;
+    onEvaluateTask?: (task: DownloadTask) => void;
     onRetryFileImport?: (taskId: string, name: string) => void;
     onBatchContextMenu: (e: MouseEvent, group: BatchGroup) => void;
     onDownloadContextMenu: (e: MouseEvent, id: string, subItem?: BatchSubItem) => void;
@@ -113,6 +114,7 @@
     onToggleBatch,
     onToggleTaskSelect,
     onShowTaskDetails,
+    onEvaluateTask,
     onRetryFileImport,
     onBatchContextMenu,
     onDownloadContextMenu,
@@ -674,6 +676,7 @@
                             onSelectRow={onRowSelect}
                             onToggleCheck={(id) => onToggleTaskSelect?.([id])}
                             onShowDetails={(t) => onShowTaskDetails?.(t)}
+                            {onEvaluateTask}
                             {onRetryFileImport}
                             onContextMenu={onDownloadContextMenu}
                           />
@@ -695,6 +698,7 @@
                       onSelectRow={onRowSelect}
                       onToggleCheck={(id) => onToggleTaskSelect?.([id])}
                       onShowDetails={(t) => onShowTaskDetails?.(t)}
+                      {onEvaluateTask}
                       {onRetryFileImport}
                       onContextMenu={onDownloadContextMenu}
                     />
@@ -722,6 +726,7 @@
               onSelectRow={onRowSelect}
               onToggleCheck={(id) => onToggleTaskSelect?.([id])}
               onShowDetails={(t) => onShowTaskDetails?.(t)}
+              {onEvaluateTask}
               onContextMenu={onDownloadContextMenu}
             />
             {#each row.subItems ?? [] as subItem (subItem.key)}
@@ -734,6 +739,7 @@
                 onSelectRow={onRowSelect}
                 onToggleCheck={(id) => onToggleTaskSelect?.([id])}
                 onShowDetails={(t) => onShowTaskDetails?.(t)}
+                {onEvaluateTask}
                 {onRetryFileImport}
                 onContextMenu={onDownloadContextMenu}
               />

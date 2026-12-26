@@ -5,7 +5,7 @@ use crate::{
     domain::{
         acquisition::MAX_BATCH_ID_BYTES,
         ids::AcquisitionId,
-        locator::{strip_torrent_suffix, Locator, TorrentSource},
+        locator::{magnet_display_name, strip_torrent_suffix, Locator, TorrentSource},
         media::{MediaKind, MediaRef},
     },
     ports::DirectLink,
@@ -17,6 +17,11 @@ pub fn default_title(locator: &Locator) -> String {
     match locator {
         Locator::HostedFile { url } => format!("File from {}", host_of(&url.redacted())),
         Locator::HostedFolder { url } => format!("Folder from {}", host_of(&url.redacted())),
+        Locator::Torrent {
+            source: TorrentSource::Magnet { uri },
+            ..
+        } if magnet_display_name(uri.expose()).is_some() => magnet_display_name(uri.expose())
+            .unwrap_or_else(|| "Torrent".to_owned()),
         Locator::Torrent {
             source:
                 TorrentSource::TorrentBytes {
@@ -180,6 +185,15 @@ mod tests {
             },
         };
         assert_eq!(default_title(&torrent), "Torrent 61626364");
+        let named_magnet = Locator::Torrent {
+            info_hash: Some(InfoHash::parse("a0452fd10cee892cebcc49afe4e78252b4f6778f").unwrap()),
+            source: TorrentSource::Magnet {
+                uri: SensitiveUrl::new(
+                    "magnet:?xt=urn:btih:a0452fd10cee892cebcc49afe4e78252b4f6778f&dn=Ubuntu+24.04+LTS&tr=http://t/?passkey=K",
+                ),
+            },
+        };
+        assert_eq!(default_title(&named_magnet), "Ubuntu 24.04 LTS");
     }
 
     #[test]

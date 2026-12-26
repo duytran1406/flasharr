@@ -1,13 +1,38 @@
 <!-- Lucian UX/UI Prompt #038 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#038 -->
 <script lang="ts">
-  import { AudioLines, Captions, FolderOpen, TextSearch } from 'lucide-svelte';
+  import {
+    AudioLines,
+    Ban,
+    Captions,
+    Check,
+    Copy,
+    Eye,
+    FolderOpen,
+    Pause,
+    Play,
+    RotateCcw,
+    TextSearch,
+    Trash2,
+  } from 'lucide-svelte';
   import { tick } from 'svelte';
   import {
     computeContextMenuPlacement,
     type ContextMenuPosition,
   } from '$lib/components/downloads/downloadsHelpers';
 
-  export type ContextMenuIcon = 'dub' | 'subtitles' | 'search' | 'files';
+  export type ContextMenuIcon =
+    | 'dub'
+    | 'subtitles'
+    | 'search'
+    | 'files'
+    | 'pause'
+    | 'resume'
+    | 'inspect'
+    | 'approve'
+    | 'retry'
+    | 'cancel'
+    | 'delete'
+    | 'copy';
 
   export interface ContextMenuItem {
     id: string;
@@ -168,6 +193,22 @@
             <TextSearch size={16} aria-hidden="true" />
           {:else if item.icon === 'files'}
             <FolderOpen size={16} aria-hidden="true" />
+          {:else if item.icon === 'pause'}
+            <Pause size={15} aria-hidden="true" />
+          {:else if item.icon === 'resume'}
+            <Play size={15} aria-hidden="true" />
+          {:else if item.icon === 'inspect'}
+            <Eye size={15} aria-hidden="true" />
+          {:else if item.icon === 'approve'}
+            <Check size={15} aria-hidden="true" />
+          {:else if item.icon === 'retry'}
+            <RotateCcw size={15} aria-hidden="true" />
+          {:else if item.icon === 'cancel'}
+            <Ban size={15} aria-hidden="true" />
+          {:else if item.icon === 'delete'}
+            <Trash2 size={15} aria-hidden="true" />
+          {:else if item.icon === 'copy'}
+            <Copy size={15} aria-hidden="true" />
           {/if}
           <span class="context-item-copy">
             <span class="context-item-label">{item.label}</span>

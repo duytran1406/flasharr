@@ -160,6 +160,21 @@ export function dubbingStatusBadge(status: string | null | undefined): BadgeSpec
       return { tone: 'primary', label: 'IN PROGRESS', dot: true };
     case 'queued':
       return { tone: 'info', label: 'QUEUED' };
+    case 'queued_gpu':
+      return { tone: 'info', label: 'WAIT GPU' };
+    case 'queued_cpu_dsp':
+      return { tone: 'info', label: 'WAIT DSP' };
+    case 'queued_llm':
+      return { tone: 'info', label: 'WAIT LLM' };
+    case 'queued_tts':
+      return { tone: 'info', label: 'WAIT TTS' };
+    case 'queued_mix':
+      return { tone: 'info', label: 'WAIT MIX' };
+    case 'queued_publish':
+      return { tone: 'info', label: 'WAIT PUB' };
+    case 'held':
+    case 'paused':
+      return { tone: 'warning', label: 'PAUSED' };
     case 'planning':
       return { tone: 'info', label: 'PLANNING' };
     case 'pending':

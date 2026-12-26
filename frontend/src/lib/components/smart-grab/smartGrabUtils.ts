@@ -4,7 +4,12 @@
  * pattern sets with coverage + uncut detection).
  */
 import type { CreateAcquisitionRequest } from '$lib/api/generated/CreateAcquisitionRequest';
-import { type RawSearchResult } from '$lib/components/smart-search/resultUtils';
+import type { PackFileDto } from '$lib/api/generated/PackFileDto';
+import {
+  isSeasonPackSource,
+  resultSource,
+  type RawSearchResult,
+} from '$lib/components/smart-search/resultUtils';
 
 // ============================================================================
 // Types
@@ -670,37 +675,88 @@ export interface SmartGrabPackCandidate {
   id: string;
   season: number;
   name: string;
+  packType: 'debrid_pack' | 'torrent_pack';
   source: string;
+  providerLabel: string;
+  indexer: string | null;
   quality: QualityTier;
+  qualityLabel: string;
+  tags: string[];
   size: number;
+  avgEpisodeSize: number | null;
   seeders: number | null;
   cached: boolean;
   verifiedEpisodeCount: number;
+  coveredEpisodes: number[];
+  totalSeasonEpisodes: number | null;
+  coveragePct: number | null;
+  missingEpisodes: number[];
+  packFiles: PackFileDto[];
   file: RawSearchResult;
 }
 
+export interface CollectSeasonPackOptions {
+  targetSeason?: number;
+  tmdbSeasonEpisodeCounts?: Record<number, number>;
+}
+
 /**
- * Collects unique season-pack candidates (including unverified packs excluded
- * from `buildSmartGrabPlan` episode % coverage) so users can still grab a
- * whole season pack explicitly from the dedicated Season Packs tab.
+ * Collects unique torrent/debrid season-pack candidates (including unverified
+ * packs excluded from `buildSmartGrabPlan` episode % coverage) so users can
+ * inspect full batch metadata and grab a whole season pack explicitly.
  */
 export function collectSeasonPackCandidates(
   seasons: SmartGrabSeasonInput[],
-  targetSeason?: number,
+  optionsOrSeason?: number | CollectSeasonPackOptions,
 ): SmartGrabPackCandidate[] {
+  const opts: CollectSeasonPackOptions =
+    typeof optionsOrSeason === 'number'
+      ? { targetSeason: optionsOrSeason }
+      : (optionsOrSeason ?? {});
   const byId = new Map<string, SmartGrabPackCandidate>();
 
   for (const season of seasons) {
     if (season.season === 0) continue;
-    if (targetSeason && Number(season.season) !== targetSeason) continue;
+    if (opts.targetSeason && Number(season.season) !== opts.targetSeason) continue;
+
+    const knownEpNumbers = season.episode_numbers?.length
+      ? [...new Set(season.episode_numbers.filter((n) => Number.isInteger(n) && n > 0))].sort(
+          (a, b) => a - b,
+        )
+      : season.episode_metadata_known && season.episodes_grouped?.length
+        ? [
+            ...new Set(
+              season.episodes_grouped
+                .map((ep) => Number(ep.episode_number))
+                .filter((n) => Number.isInteger(n) && n > 0),
+            ),
+          ].sort((a, b) => a - b)
+        : [];
+    const expectedCount =
+      opts.tmdbSeasonEpisodeCounts?.[season.season] ??
+      (knownEpNumbers.length > 0 ? knownEpNumbers.length : (season.episode_count ?? 0));
+    const totalSeasonEpisodes = expectedCount > 0 ? expectedCount : null;
+    const expectedEpSet =
+      knownEpNumbers.length > 0
+        ? knownEpNumbers
+        : totalSeasonEpisodes
+          ? Array.from({ length: totalSeasonEpisodes }, (_, i) => i + 1)
+          : [];
 
     for (const pkg of season.packages ?? []) {
       const rawFile = pkg.result;
       if (!rawFile || rawFile.verdict?.accepted === false) continue;
+      if (!isSeasonPackSource(rawFile)) continue;
       const id = grabIdentity(rawFile);
       if (!id) continue;
 
-      const covered = pkg.coveredEpisodes ?? [];
+      const covered = [
+        ...new Set(
+          (pkg.coveredEpisodes ?? [])
+            .map((n) => Number(n))
+            .filter((n) => Number.isInteger(n) && n > 0),
+        ),
+      ].sort((a, b) => a - b);
       const existing = byId.get(id);
       if (existing && existing.verifiedEpisodeCount >= covered.length) continue;
 
@@ -709,23 +765,74 @@ export function collectSeasonPackCandidates(
         rawFile.cached === true ||
         rawFile.availability === 'cached' ||
         rawFile.debrid_cache_state === 'instant';
+      const src = resultSource(rawFile);
+      const packType: 'debrid_pack' | 'torrent_pack' =
+        cached || src === 'debrid' ? 'debrid_pack' : 'torrent_pack';
       const seedersRaw = Number(rawFile.seeders);
       const sizeRaw = Number(rawFile.size ?? rawFile.size_bytes ?? 0);
+      const size = Number.isFinite(sizeRaw) && sizeRaw > 0 ? sizeRaw : 0;
+      const quality = scenarioQuality(name);
+      const qualityLabel = String(rawFile.verdict?.quality_rung ?? quality);
+      const indexer =
+        rawFile.indexer ?? rawFile.origin_indexer ?? rawFile.extracted_indexer ?? null;
+      const providerLabel =
+        rawFile.debrid_badge ??
+        (cached
+          ? `${rawFile.debrid_provider ?? 'TorBox'} · Instant`
+          : (indexer ?? 'Torrent'));
+
+      const tagSet = new Set<string>();
+      for (const t of rawFile.quality_tags ?? []) {
+        if (/^(?:DV|HDR10?\+?|VietSub|VietDub|Remux|WEB-DL|BluRay)$/i.test(t)) tagSet.add(t);
+      }
+      if (rawFile.dolby_vision) tagSet.add('DV');
+      if (rawFile.hdr && !tagSet.has('HDR10+')) tagSet.add('HDR');
+      if (rawFile.vietsub) tagSet.add('VietSub');
+      if (rawFile.vietdub) tagSet.add('VietDub');
+
+      const verifiedEpisodeCount = covered.length;
+      const coveragePct =
+        verifiedEpisodeCount > 0 && totalSeasonEpisodes
+          ? Math.min(100, Math.round((verifiedEpisodeCount / totalSeasonEpisodes) * 100))
+          : null;
+      const missingEpisodes =
+        verifiedEpisodeCount > 0 && expectedEpSet.length > 0
+          ? expectedEpSet.filter((n) => !covered.includes(n))
+          : [];
+      const avgEpisodeSize =
+        size > 0 && verifiedEpisodeCount > 0
+          ? size / verifiedEpisodeCount
+          : size > 0 && totalSeasonEpisodes
+            ? size / totalSeasonEpisodes
+            : null;
+      const packFiles: PackFileDto[] = pkg.packFiles ?? rawFile.packFiles ?? [];
 
       byId.set(id, {
         id,
         season: season.season,
         name,
-        source: scenarioSource(rawFile),
-        quality: scenarioQuality(name),
-        size: Number.isFinite(sizeRaw) && sizeRaw > 0 ? sizeRaw : 0,
+        packType,
+        source: src,
+        providerLabel,
+        indexer,
+        quality,
+        qualityLabel,
+        tags: [...tagSet],
+        size,
+        avgEpisodeSize,
         seeders: Number.isFinite(seedersRaw) && seedersRaw >= 0 ? seedersRaw : null,
         cached,
-        verifiedEpisodeCount: covered.length,
+        verifiedEpisodeCount,
+        coveredEpisodes: covered,
+        totalSeasonEpisodes,
+        coveragePct,
+        missingEpisodes,
+        packFiles,
         file: {
           ...rawFile,
           coveredEpisodes: covered,
           packageSelection: true,
+          ...(packFiles.length ? { packFiles } : {}),
         },
       });
     }

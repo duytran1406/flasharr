@@ -663,6 +663,8 @@ impl AutomatedGrabSubmitter for AcquisitionGrabSubmitter {
                 cache_hint: request.cache_hint.clone(),
                 batch_id,
                 batch_name,
+                initial_files: Vec::new(),
+                selected_files: Vec::new(),
             })
             .await?;
         match outcome {

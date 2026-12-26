@@ -63,6 +63,8 @@ pub struct AppState {
     pub proxy_auth: Arc<ProxyAuthConfig>,
     /// The acquisition pipeline. `None` only in tests that do not need it.
     pub acquisitions: Option<Arc<AcquisitionService>>,
+    /// Placement engine shared with the acquisition supervisor for read-only conflict evaluation.
+    pub placement: Option<Arc<flasharr_core::app::import::Placement>>,
     /// The catalog index, its folder sources and the sync service.
     /// `None` only in tests that do not need it.
     pub catalog: Option<Arc<CatalogServices>>,
@@ -117,6 +119,7 @@ impl AppState {
             client_options: Arc::new(ClientOptions::default()),
             proxy_auth: Arc::new(ProxyAuthConfig::default()),
             acquisitions: None,
+            placement: None,
             catalog: None,
             searches: None,
             search_runs: Arc::new(SearchRuns::default()),
@@ -180,6 +183,15 @@ impl AppState {
     /// The same state with the acquisition service.
     pub fn with_acquisitions(mut self, acquisitions: Arc<AcquisitionService>) -> Self {
         self.acquisitions = Some(acquisitions);
+        self
+    }
+
+    /// The same state with the shared placement engine.
+    pub fn with_placement(
+        mut self,
+        placement: Arc<flasharr_core::app::import::Placement>,
+    ) -> Self {
+        self.placement = Some(placement);
         self
     }
 
@@ -459,6 +471,16 @@ impl AppState {
             ApiError::new(
                 ErrorCode::Unavailable,
                 "Downloads are not available in this build.",
+            )
+        })
+    }
+
+    /// The shared placement engine, or `503 unavailable` if this build has none.
+    pub fn placement(&self) -> Result<&Arc<flasharr_core::app::import::Placement>, ApiError> {
+        self.placement.as_ref().ok_or_else(|| {
+            ApiError::new(
+                ErrorCode::Unavailable,
+                "Placement evaluation is not available in this build.",
             )
         })
     }

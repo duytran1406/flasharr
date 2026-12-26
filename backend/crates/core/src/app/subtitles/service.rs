@@ -254,13 +254,29 @@ impl SubtitleService {
             return Ok(report);
         }
 
+        let primary_providers: Vec<Arc<dyn SubtitleProvider>> = self
+            .providers
+            .iter()
+            .filter(|p| !p.is_fallback())
+            .cloned()
+            .collect();
+        let fallback_providers: Vec<Arc<dyn SubtitleProvider>> = self
+            .providers
+            .iter()
+            .filter(|p| p.is_fallback())
+            .cloned()
+            .collect();
+
         let (_, query) = self
             .build_query_for_file(file_id, &needed_langs, include_hi)
             .await?;
-        let (raw_candidates, search_errors) = self.collect_provider_candidates(&query).await;
+        let (raw_candidates, search_errors) = self
+            .collect_provider_candidates_from(&primary_providers, &query)
+            .await;
         report.errors.extend(search_errors);
         let ranked = rank_candidates(&query, &raw_candidates);
 
+        let mut still_missing_indices: Vec<(usize, String)> = Vec::new();
         for (lang, pre) in pre_outcomes {
             if let Some(done) = pre {
                 report.outcomes.push(done);
@@ -269,8 +285,40 @@ impl SubtitleService {
             let outcome = self
                 .download_best_for_language(&file, &video_path, &lang, &ranked, &mut report.errors)
                 .await?;
+            if matches!(outcome, SubtitleSatisfied::Missing { .. }) {
+                still_missing_indices.push((report.outcomes.len(), lang));
+            }
             report.outcomes.push(outcome);
         }
+
+        if !still_missing_indices.is_empty() && !fallback_providers.is_empty() {
+            let missing_langs: Vec<String> = still_missing_indices
+                .iter()
+                .map(|(_, l)| l.clone())
+                .collect();
+            let mut fb_query = query.clone();
+            fb_query.languages = missing_langs;
+            let (fb_raw, fb_errors) = self
+                .collect_provider_candidates_from(&fallback_providers, &fb_query)
+                .await;
+            report.errors.extend(fb_errors);
+            let fb_ranked = rank_candidates(&fb_query, &fb_raw);
+            for (idx, lang) in still_missing_indices {
+                let fb_outcome = self
+                    .download_best_for_language(
+                        &file,
+                        &video_path,
+                        &lang,
+                        &fb_ranked,
+                        &mut report.errors,
+                    )
+                    .await?;
+                if !matches!(fb_outcome, SubtitleSatisfied::Missing { .. }) {
+                    report.outcomes[idx] = fb_outcome;
+                }
+            }
+        }
+
         Ok(report)
     }
 
@@ -529,13 +577,14 @@ impl SubtitleService {
         Ok(None)
     }
 
-    async fn collect_provider_candidates(
+    async fn collect_provider_candidates_from(
         &self,
+        providers: &[Arc<dyn SubtitleProvider>],
         query: &SubtitleQuery,
     ) -> (Vec<SubtitleCandidate>, Vec<String>) {
         let mut all = Vec::new();
         let mut errors = Vec::new();
-        for provider in &self.providers {
+        for provider in providers {
             match provider.search(query).await {
                 Ok(mut list) => {
                     for item in &mut list {
@@ -711,6 +760,7 @@ impl SubtitleService {
             file_size_bytes: u64::try_from(file.size_bytes).ok().filter(|&s| s > 0),
             languages,
             include_hearing_impaired,
+            video_path: Some(file.absolute_path.clone()),
         })
     }
 
@@ -771,6 +821,7 @@ impl SubtitleService {
             file_size_bytes: u64::try_from(file.size_bytes).ok().filter(|&s| s > 0),
             languages,
             include_hearing_impaired,
+            video_path: Some(file.absolute_path.clone()),
         })
     }
 }

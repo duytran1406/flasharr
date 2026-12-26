@@ -5,10 +5,12 @@ import {
   buildDubbingQueueRows,
   buildFallbackVoiceOptions,
   buildMacroStageProgress,
+  buildPhaseChunks,
   buildPipelineStepMetrics,
   buildPipelineSteps,
   buildStageSubtasks,
   classifyJobStatusGroup,
+  compareJobsNaturalEpisode,
   computeJobElapsedSeconds,
   countDubbingSources,
   extractTelemetry,
@@ -20,6 +22,7 @@ import {
   groupActivityLogByStep,
   isApprovalCardStatus,
   isIndeterminateJobStatus,
+  isPausedStatus,
   isRecoveryCardStatus,
   mergeJobActivityLog,
   parseCheckpoints,
@@ -27,6 +30,7 @@ import {
   parseWindowMsPair,
   reconcileBatchesWithJobs,
   resolvePipelineStepIndex,
+  resolvePoolBadge,
   resolveRecoveryPrimaryAction,
   resolveSeparationStepBadge,
   resolveVoiceLoaderState,
@@ -34,22 +38,38 @@ import {
 } from './dubbingManagementHelpers';
 
 describe('dubbingManagementHelpers', () => {
-  it('groups statuses and computes valid per-job actions per spec 2.1', () => {
+  it('groups statuses and computes valid per-job actions per V6.3.0 spec', () => {
     expect(classifyJobStatusGroup('demucs')).toBe('active');
-    expect(classifyJobStatusGroup('awaiting_approval')).toBe('awaiting');
-    expect(classifyJobStatusGroup('published')).toBe('done');
-    expect(classifyJobStatusGroup('failed')).toBe('stopped');
+    expect(classifyJobStatusGroup('queued_gpu')).toBe('waiting');
+    expect(classifyJobStatusGroup('queued_tts')).toBe('waiting');
+    expect(classifyJobStatusGroup('held')).toBe('paused_action');
+    expect(classifyJobStatusGroup('awaiting_approval')).toBe('paused_action');
+    expect(classifyJobStatusGroup('published')).toBe('completed');
+    expect(classifyJobStatusGroup('failed')).toBe('failed');
+    expect(isPausedStatus('held')).toBe(true);
+    expect(isPausedStatus('awaiting_approval')).toBe(false);
     expect(isIndeterminateJobStatus('queued')).toBe(true);
+    expect(isIndeterminateJobStatus('queued_gpu')).toBe(true);
     expect(isIndeterminateJobStatus('synthesizing')).toBe(false);
 
     const activeRun = getJobActionFlags({ status: 'synthesizing' });
+    expect(activeRun.canPause).toBe(true);
+    expect(activeRun.canResume).toBe(false);
     expect(activeRun.canCancel).toBe(true);
     expect(activeRun.canDelete).toBe(false);
     expect(activeRun.canApprove).toBe(false);
 
     const queued = getJobActionFlags({ status: 'queued' });
+    expect(queued.canPause).toBe(true);
     expect(queued.canDelete).toBe(true);
     expect(queued.canCancel).toBe(true);
+
+    const held = getJobActionFlags({ status: 'held' });
+    expect(held.canPause).toBe(false);
+    expect(held.canResume).toBe(true);
+    expect(held.canApprove).toBe(false);
+    expect(held.canReviewCues).toBe(false);
+    expect(held.canDelete).toBe(true);
 
     const awaiting = getJobActionFlags({ status: 'awaiting_approval' });
     expect(awaiting.canApprove).toBe(true);
@@ -129,9 +149,16 @@ describe('dubbingManagementHelpers', () => {
       expect(all.rows[1].aggregateStatus).toBe('awaiting_approval');
       expect(all.rows[1].canCancel).toBe(true);
     }
-    expect(all.counts).toEqual({ all: 3, active: 1, awaiting: 1, done: 1, stopped: 0 });
+    expect(all.counts).toEqual({
+      all: 3,
+      active: 0,
+      waiting: 1,
+      paused_action: 1,
+      completed: 1,
+      failed: 0,
+    });
 
-    const filtered = buildDubbingQueueRows(batches, 'awaiting', 's03e02');
+    const filtered = buildDubbingQueueRows(batches, 'paused_action', 's03e02');
     expect(filtered.rows).toHaveLength(1);
     expect(filtered.rows[0].kind).toBe('batch');
     if (filtered.rows[0].kind === 'batch') {
@@ -451,9 +478,9 @@ describe('dubbingManagementHelpers', () => {
       'job:j1',
     ]);
     expect(sortDubbingQueueRows(all.rows, 'status', 'asc').map((r) => r.key)).toEqual([
-      'job:j2',
       'job:j3',
       'job:j1',
+      'job:j2',
     ]);
     expect(sortDubbingQueueRows(all.rows, 'progress', 'desc').map((r) => r.key)).toEqual([
       'job:j1',
@@ -792,5 +819,102 @@ describe('dubbingManagementHelpers', () => {
     });
     expect(noTs[0].ts).toBeNull();
     expect(noTs[0].timeLabel).toBe('--:--:--');
+  });
+
+  it('resolves V6.3.0 pool badges, 7-phase chunks, natural episode order, downloader sort order, and 5-pool telemetry', () => {
+    expect(resolvePoolBadge('demucs')?.label).toBe('GPU_VRAM');
+    expect(resolvePoolBadge('mixing')?.label).toBe('CPU_DSP·2u');
+    expect(resolvePoolBadge('queued_gpu')).toMatchObject({ label: 'Wait·GPU_VRAM', waiting: true });
+    expect(resolvePoolBadge('queued_mix')).toMatchObject({ label: 'Wait·CPU_DSP·2u', waiting: true });
+    expect(resolvePoolBadge('held')).toMatchObject({ label: 'PAUSED', waiting: true, tone: 'warning' });
+
+    const chunks = buildPhaseChunks({ status: 'queued_tts' });
+    expect(chunks.map((c) => c.code)).toEqual(['P0', 'G1', 'C1', 'L1', 'T1', 'M1', 'P2']);
+    expect(chunks.map((c) => c.state)).toEqual([
+      'done',
+      'done',
+      'done',
+      'done',
+      'waiting',
+      'pending',
+      'pending',
+    ]);
+
+    const heldChunks = buildPhaseChunks({ status: 'held', checkpoints: ['stems', 'asr'] });
+    expect(heldChunks[2].state).toBe('paused');
+
+    const sortedBatch = buildDubbingQueueRows(
+      [
+        {
+          id: 'b-nat',
+          title: 'Show S03',
+          scope: 'season',
+          jobs: [
+            { id: 'j-10', label: 'S03E10', season_number: 3, episode_number: 10, status: 'queued_gpu' },
+            { id: 'j-2', label: 'S03E02', season_number: 3, episode_number: 2, status: 'queued_gpu' },
+            { id: 'j-1', label: 'S03E01', season_number: 3, episode_number: 1, status: 'queued_gpu' },
+          ],
+        },
+      ],
+      'all',
+      '',
+    ).rows[0];
+    expect(sortedBatch.kind).toBe('batch');
+    if (sortedBatch.kind === 'batch') {
+      expect(sortedBatch.jobs.map((j) => j.label)).toEqual(['S03E01', 'S03E02', 'S03E10']);
+      expect(compareJobsNaturalEpisode(sortedBatch.jobs[0], sortedBatch.jobs[1])).toBeLessThan(0);
+    }
+
+    // Downloader default sort: Active -> Action Needed -> Waiting -> Paused -> Terminal (created_at DESC)
+    const orderRows = buildDubbingQueueRows(
+      [
+        { id: 'b-old-fail', title: 'Old Fail', created_at: '2026-12-01T00:00:00Z', jobs: [{ id: 'j-old-fail', status: 'failed' }] },
+        { id: 'b-new-done', title: 'New Done', created_at: '2026-12-25T10:00:00Z', jobs: [{ id: 'j-new-done', status: 'published' }] },
+        { id: 'b-held', title: 'Paused Job', created_at: '2026-12-20T00:00:00Z', jobs: [{ id: 'j-held', status: 'held' }] },
+        { id: 'b-wait', title: 'Waiting GPU', created_at: '2026-12-20T00:00:00Z', jobs: [{ id: 'j-wait', status: 'queued_gpu' }] },
+        { id: 'b-act', title: 'Needs Approval', created_at: '2026-12-20T00:00:00Z', jobs: [{ id: 'j-act', status: 'awaiting_approval' }] },
+        { id: 'b-run', title: 'Running Mix', created_at: '2026-12-20T00:00:00Z', jobs: [{ id: 'j-run', status: 'mixing' }] },
+      ],
+      'all',
+      '',
+    ).rows;
+    expect(sortDubbingQueueRows(orderRows, 'status', 'asc').map((r) => r.key)).toEqual([
+      'job:j-run',
+      'job:j-act',
+      'job:j-wait',
+      'job:j-held',
+      'job:j-new-done',
+      'job:j-old-fail',
+    ]);
+
+    const tel = extractTelemetry({
+      lanes: {
+        pools: {
+          probe_nfs: { name: 'probe_nfs', base_max_units: 2, dynamic_max_units: 2, reserved_units: 1, vip_waiters: 0, active_count: 1 },
+          cpu_dsp: { name: 'cpu_dsp', base_max_units: 3, dynamic_max_units: 2, reserved_units: 2, vip_waiters: 1, active_count: 1 },
+        },
+        resource_governor: {
+          zone: 'ORANGE',
+          signals: {
+            active_nonreclaimable_mb: 7200,
+            file_cache_mb: 2400,
+            cpu_some_avg10: 21.5,
+            vram_free_mb: 8200,
+            ssd_free_gb: 60.2,
+          },
+        },
+        wip_ledger: {
+          wip_jobs: 5,
+          active_mix_jobs: 1,
+          queued_by_status: { queued_gpu: 2, queued_tts: 1 },
+        },
+      },
+    });
+    expect(tel.pools.find((p) => p.name === 'cpu_dsp')?.throttled).toBe(true);
+    expect(tel.pools.find((p) => p.name === 'probe_nfs')?.throttled).toBe(false);
+    expect(tel.governor?.zone).toBe('ORANGE');
+    expect(tel.governor?.activeNonreclaimableMb).toBe(7200);
+    expect(tel.wipLedger?.wipJobs).toBe(5);
+    expect(tel.wipLedger?.totalQueued).toBe(3);
   });
 });

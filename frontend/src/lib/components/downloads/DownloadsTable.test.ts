@@ -202,4 +202,34 @@ describe('DownloadsTable (origin/main exact port)', () => {
     }).body;
     expect(empty).toContain('Queue empty.');
   });
+
+  it('renders EVALUATE badge and inline Evaluate button for destination conflict tasks', () => {
+    const conflictTask = makeTask({
+      id: '57becff0dc074e3acb0b3650a43ecb97',
+      filename: 'Spidey.S03E27E28.1080p.WEB-DL.mkv',
+      state: 'FAILED',
+      progress: 100,
+      needs_evaluation: true,
+      error_message:
+        '/data/media/tv/Spidey and His Amazing Friends (2021)/Season 3/Spidey and His Amazing Friends (2021) - S03E27.mkv already exists.',
+      tvdb_id: 404491,
+      media_kind: 'series',
+      media_type: 'tv',
+      tmdb_title: 'Spidey and His Amazing Friends',
+      target: { kind: 'season', season: 3 },
+    });
+    const groups = buildTitleBatchGroups([conflictTask]);
+    const displayRows = titleGroupsToDisplayRows(groups);
+    const html = render(DownloadsTable, {
+      props: {
+        ...baseProps(),
+        displayRows,
+        expandedBatches: new Set(['media:tv:404491']),
+        onEvaluateTask: vi.fn(),
+      },
+    }).body;
+
+    expect(html).toContain('EVALUATE');
+    expect(html).toContain('Evaluate');
+  });
 });
