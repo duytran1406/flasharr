@@ -337,9 +337,12 @@
     };
   });
 
-  // Clear the dynamic header on route change to prevent "ghost" headers
-  beforeNavigate(({ to }) => {
-    if (to?.url.pathname === currentRoute) return;
+  // Clear the dynamic header on route change to prevent "ghost" headers.
+  // Skip clearing when staying on the same SvelteKit route pattern (e.g. /tv/<tmdb> -> /tv/<tvdb>
+  // canonicalization or switching between two /movie/[id] items) so the breadcrumb never vanishes.
+  beforeNavigate(({ from, to }) => {
+    if (!to || to.url.pathname === currentRoute) return;
+    if (from?.route.id && from.route.id === to.route.id) return;
     pageHeader.set(null);
   });
 

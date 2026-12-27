@@ -527,15 +527,13 @@
   let tags = $derived(tv?.keywords?.results || []);
 
   $effect(() => {
+    void routeKey;
     pageHeader.set({
       kind: 'title',
       icon: 'tv',
       title: tv?.name || 'Series Details',
       backHref: '/discover',
     });
-    return () => {
-      pageHeader.set(null);
-    };
   });
 
   $effect(() => {

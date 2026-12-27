@@ -174,15 +174,13 @@
   }
 
   $effect(() => {
+    void collectionId;
     pageHeader.set({
       kind: 'title',
       icon: 'collections_bookmark',
       title: collection?.name || 'Collection',
       backHref: '/discover',
     });
-    return () => {
-      pageHeader.set(null);
-    };
   });
 
   $effect(() => {

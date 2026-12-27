@@ -138,4 +138,22 @@ describe('buildHeaderBreadcrumbs', () => {
     expect(html).toContain('aria-selected="true"');
     expect(settingsTabsBarSrc).toMatch(/\.settings-tab-bar\s*\{[^}]*display:\s*flex;/);
   });
+
+  it('preserves Discover detail breadcrumbs even when pageHeader is temporarily null', () => {
+    expect(buildHeaderBreadcrumbs('/movie/603', null)).toEqual([
+      { label: 'Home', href: '/', isHome: true },
+      { label: 'Discover', href: '/discover' },
+      { label: 'Movie Details' },
+    ]);
+    expect(buildHeaderBreadcrumbs('/tv/1396', null)).toEqual([
+      { label: 'Home', href: '/', isHome: true },
+      { label: 'Discover', href: '/discover' },
+      { label: 'Series Details' },
+    ]);
+    expect(buildHeaderBreadcrumbs('/collection/10', null)).toEqual([
+      { label: 'Home', href: '/', isHome: true },
+      { label: 'Discover', href: '/discover' },
+      { label: 'Collection' },
+    ]);
+  });
 });

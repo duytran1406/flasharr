@@ -14,7 +14,7 @@
   const crumbs = $derived(buildHeaderBreadcrumbs(currentRoute, $pageHeader));
 </script>
 
-{#if $pageHeader}
+{#if crumbs.length > 0}
   <div class="page-header">
     <div class="title-group">
       <Breadcrumb items={crumbs} currentAsHeading={!pageContext} />

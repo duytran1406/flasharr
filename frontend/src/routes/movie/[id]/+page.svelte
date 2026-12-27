@@ -223,15 +223,13 @@
   }
 
   $effect(() => {
+    void movieId;
     pageHeader.set({
       kind: 'title',
       icon: 'movie',
       title: movie?.title || 'Movie Details',
       backHref: '/discover',
     });
-    return () => {
-      pageHeader.set(null);
-    };
   });
 
   $effect(() => {

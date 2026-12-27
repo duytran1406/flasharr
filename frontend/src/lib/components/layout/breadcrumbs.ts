@@ -16,7 +16,37 @@ export function buildHeaderBreadcrumbs(
   currentRoute: string,
   header: PageHeaderState,
 ): BreadcrumbItem[] {
-  if (!header) return [HOME];
+  if (!header) {
+    if (currentRoute.startsWith('/movie/')) {
+      return [HOME, { label: 'Discover', href: '/discover' }, { label: 'Movie Details' }];
+    }
+    if (currentRoute.startsWith('/tv/')) {
+      return [HOME, { label: 'Discover', href: '/discover' }, { label: 'Series Details' }];
+    }
+    if (currentRoute.startsWith('/collection/')) {
+      return [HOME, { label: 'Discover', href: '/discover' }, { label: 'Collection' }];
+    }
+    if (currentRoute.startsWith('/library/series/')) {
+      return [
+        HOME,
+        { label: 'Library', href: '/library' },
+        { label: 'Series', href: '/library?tab=tv' },
+        { label: 'Series Detail' },
+      ];
+    }
+    if (currentRoute.startsWith('/library/movie/')) {
+      return [
+        HOME,
+        { label: 'Library', href: '/library' },
+        { label: 'Movies', href: '/library?tab=movies' },
+        { label: 'Movie Detail' },
+      ];
+    }
+    if (currentRoute === '/discover' || currentRoute.startsWith('/discover/')) {
+      return [HOME, { label: 'Discover' }];
+    }
+    return [HOME];
+  }
 
   if (header.kind === 'tabs') {
     return [HOME, { label: 'Settings' }];
