@@ -128,6 +128,15 @@ impl DubbingService {
         Ok(config_view_from(cfg, api_key_set))
     }
 
+    /// Returns `true` when post-import subtitle lookup may fall back to Dubarr.
+    pub async fn auto_subtitle_fallback_enabled(&self) -> bool {
+        self.settings
+            .get::<DubbingSettings>()
+            .await
+            .map(|cfg| cfg.enabled && cfg.dubarr_auto_subtitle_fallback)
+            .unwrap_or(false)
+    }
+
     /// Updates Dubarr settings and optionally sets or deletes the secret key.
     pub async fn update_config(
         &self,
@@ -141,6 +150,7 @@ impl DubbingService {
             default_mix_mode: input.default_mix_mode.trim().to_owned(),
             default_output_mode: input.default_output_mode.trim().to_owned(),
             auto_dub_enabled: input.auto_dub_enabled,
+            dubarr_auto_subtitle_fallback: input.dubarr_auto_subtitle_fallback,
             auto_dub_auto_approve: input.auto_dub_auto_approve,
             auto_dub_max_unknown_bps: input.auto_dub_max_unknown_bps,
             auto_dub_budget_cap_cents: input.auto_dub_budget_cap_cents,
@@ -827,6 +837,7 @@ fn config_view_from(cfg: DubbingSettings, api_key_set: bool) -> DubbingConfigVie
         default_mix_mode: cfg.default_mix_mode,
         default_output_mode: cfg.default_output_mode,
         auto_dub_enabled: cfg.auto_dub_enabled,
+        dubarr_auto_subtitle_fallback: cfg.dubarr_auto_subtitle_fallback,
         auto_dub_auto_approve: cfg.auto_dub_auto_approve,
         auto_dub_max_unknown_bps: cfg.auto_dub_max_unknown_bps,
         auto_dub_budget_cap_cents: cfg.auto_dub_budget_cap_cents,

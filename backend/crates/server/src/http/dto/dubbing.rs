@@ -24,6 +24,8 @@ pub struct DubbingConfigDto {
     pub default_output_mode: String,
     #[serde(default)]
     pub auto_dub_enabled: bool,
+    #[serde(default)]
+    pub dubarr_auto_subtitle_fallback: bool,
     #[serde(default = "default_auto_approve")]
     pub auto_dub_auto_approve: bool,
     #[serde(default)]
@@ -43,6 +45,7 @@ impl From<DubbingConfigView> for DubbingConfigDto {
             default_mix_mode: v.default_mix_mode,
             default_output_mode: v.default_output_mode,
             auto_dub_enabled: v.auto_dub_enabled,
+            dubarr_auto_subtitle_fallback: v.dubarr_auto_subtitle_fallback,
             auto_dub_auto_approve: v.auto_dub_auto_approve,
             auto_dub_max_unknown_bps: v.auto_dub_max_unknown_bps,
             auto_dub_budget_cap_cents: v.auto_dub_budget_cap_cents,
@@ -75,6 +78,8 @@ pub struct UpdateDubbingConfigRequest {
     pub default_output_mode: Option<String>,
     #[serde(default)]
     pub auto_dub_enabled: bool,
+    #[serde(default)]
+    pub dubarr_auto_subtitle_fallback: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub auto_dub_auto_approve: Option<bool>,
@@ -102,6 +107,7 @@ impl From<UpdateDubbingConfigRequest> for UpdateDubbingConfig {
             default_mix_mode: r.default_mix_mode.unwrap_or(defaults.default_mix_mode),
             default_output_mode: r.default_output_mode.unwrap_or(defaults.default_output_mode),
             auto_dub_enabled: r.auto_dub_enabled,
+            dubarr_auto_subtitle_fallback: r.dubarr_auto_subtitle_fallback,
             auto_dub_auto_approve: r
                 .auto_dub_auto_approve
                 .unwrap_or(defaults.auto_dub_auto_approve),

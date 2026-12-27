@@ -3,4 +3,4 @@
 /**
  * Section `dubbing` (non-secret Dubarr V2 defaults; API key lives in SecretStore).
  */
-export type DubbingSettingsDto = { enabled: boolean, url: string, default_model: string, default_target_language: string, default_mix_mode: string, default_output_mode: string, auto_dub_enabled: boolean, auto_dub_auto_approve: boolean, auto_dub_max_unknown_bps: number | null, auto_dub_budget_cap_cents: number | null, };
+export type DubbingSettingsDto = { enabled: boolean, url: string, default_model: string, default_target_language: string, default_mix_mode: string, default_output_mode: string, auto_dub_enabled: boolean, dubarr_auto_subtitle_fallback: boolean, auto_dub_auto_approve: boolean, auto_dub_max_unknown_bps: number | null, auto_dub_budget_cap_cents: number | null, };

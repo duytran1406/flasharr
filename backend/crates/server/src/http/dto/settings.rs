@@ -36,6 +36,8 @@ pub struct DubbingSettingsDto {
     pub default_output_mode: String,
     #[serde(default)]
     pub auto_dub_enabled: bool,
+    #[serde(default)]
+    pub dubarr_auto_subtitle_fallback: bool,
     #[serde(default = "default_auto_approve")]
     pub auto_dub_auto_approve: bool,
     #[serde(default)]

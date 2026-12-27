@@ -45,6 +45,7 @@
   let enabled = $state(false);
   let url = $state('http://192.168.1.200:8787');
   let autoDubEnabled = $state(false);
+  let dubarrAutoSubtitleFallback = $state(false);
 
   let apiKeySet = $state(false);
   let apiKeyInput = $state('');
@@ -145,6 +146,7 @@
       enabled = cfg.enabled;
       url = cfg.url;
       autoDubEnabled = cfg.auto_dub_enabled;
+      dubarrAutoSubtitleFallback = Boolean(cfg.dubarr_auto_subtitle_fallback);
       apiKeySet = cfg.api_key_set;
       apiKeyInput = '';
       clearApiKey = false;
@@ -170,6 +172,7 @@
         enabled,
         url: url.trim(),
         auto_dub_enabled: autoDubEnabled,
+        dubarr_auto_subtitle_fallback: dubarrAutoSubtitleFallback,
         ...(clearApiKey
           ? { api_key: '' }
           : apiKeyInput.trim()
@@ -180,6 +183,7 @@
       enabled = saved.enabled;
       url = saved.url;
       autoDubEnabled = saved.auto_dub_enabled;
+      dubarrAutoSubtitleFallback = Boolean(saved.dubarr_auto_subtitle_fallback);
       apiKeySet = saved.api_key_set;
       apiKeyInput = '';
       clearApiKey = false;
@@ -241,6 +245,9 @@
         <span class="summary-pill">{displayHost}</span>
         {#if autoDubEnabled}
           <span class="summary-pill is-ok">Auto-dub: On</span>
+        {/if}
+        {#if dubarrAutoSubtitleFallback}
+          <span class="summary-pill is-ok">Auto-sub fallback: On</span>
         {/if}
         {#if health?.gpu}
           <span class="summary-pill is-ok">GPU: {formatHealthValue(health.gpu)}</span>
@@ -431,6 +438,13 @@
 
     <div class="ds-switch-row">
       <Switch bind:checked={autoDubEnabled} label="Auto-dub newly imported media" />
+    </div>
+
+    <div class="ds-switch-row">
+      <Switch
+        bind:checked={dubarrAutoSubtitleFallback}
+        label="Auto-generate missing subtitles via Dubarr on import"
+      />
     </div>
 
     <p class="ds-policy">

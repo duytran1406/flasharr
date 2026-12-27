@@ -50,6 +50,9 @@ pub struct DubbingSettings {
     pub default_output_mode: String,
     /// Whether newly imported media automatically notifies Dubarr for auto-dubbing.
     pub auto_dub_enabled: bool,
+    /// Whether post-import subtitle lookup may automatically fall back to Dubarr (`Whisper + OCR`).
+    #[serde(default)]
+    pub dubarr_auto_subtitle_fallback: bool,
     /// Deprecated / ignored (Single Source of Truth = Dubarr V5.0.1 runtime settings).
     /// Retained for backward-compatible DB deserialization.
     pub auto_dub_auto_approve: bool,
@@ -71,6 +74,7 @@ impl Default for DubbingSettings {
             default_mix_mode: DEFAULT_DUBBING_MIX_MODE.to_owned(),
             default_output_mode: DEFAULT_DUBBING_OUTPUT_MODE.to_owned(),
             auto_dub_enabled: DEFAULT_DUBBING_AUTO_DUB_ENABLED,
+            dubarr_auto_subtitle_fallback: false,
             auto_dub_auto_approve: DEFAULT_DUBBING_AUTO_APPROVE,
             auto_dub_max_unknown_bps: DEFAULT_DUBBING_AUTO_APPROVE_MAX_UNKNOWN_BPS,
             auto_dub_budget_cap_cents: None,

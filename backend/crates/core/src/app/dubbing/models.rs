@@ -363,6 +363,8 @@ pub struct DubbingConfigView {
     pub default_output_mode: String,
     #[serde(default)]
     pub auto_dub_enabled: bool,
+    #[serde(default)]
+    pub dubarr_auto_subtitle_fallback: bool,
     #[serde(default = "default_auto_approve")]
     pub auto_dub_auto_approve: bool,
     #[serde(default)]
@@ -386,6 +388,7 @@ pub struct UpdateDubbingConfig {
     pub default_mix_mode: String,
     pub default_output_mode: String,
     pub auto_dub_enabled: bool,
+    pub dubarr_auto_subtitle_fallback: bool,
     pub auto_dub_auto_approve: bool,
     pub auto_dub_max_unknown_bps: Option<u16>,
     pub auto_dub_budget_cap_cents: Option<u32>,
@@ -403,6 +406,7 @@ impl Default for UpdateDubbingConfig {
             default_mix_mode: defaults.default_mix_mode,
             default_output_mode: defaults.default_output_mode,
             auto_dub_enabled: defaults.auto_dub_enabled,
+            dubarr_auto_subtitle_fallback: defaults.dubarr_auto_subtitle_fallback,
             auto_dub_auto_approve: defaults.auto_dub_auto_approve,
             auto_dub_max_unknown_bps: defaults.auto_dub_max_unknown_bps,
             auto_dub_budget_cap_cents: defaults.auto_dub_budget_cap_cents,

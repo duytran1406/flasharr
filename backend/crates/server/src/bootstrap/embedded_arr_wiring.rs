@@ -239,7 +239,7 @@ impl RegistryPostImportHook {
         self
     }
 
-    fn resolve_subtitle_providers(&self) -> Vec<Arc<dyn SubtitleProvider>> {
+    fn resolve_subtitle_providers(&self, include_dubarr: bool) -> Vec<Arc<dyn SubtitleProvider>> {
         let mut active: Vec<Arc<dyn SubtitleProvider>> = self
             .registry
             .instances()
@@ -252,8 +252,10 @@ impl RegistryPostImportHook {
                 active.push(Arc::clone(fallback));
             }
         }
-        if let Some(dubbing) = &self.dubbing {
-            active.push(Arc::new(DubarrSubtitleProvider::new(Arc::clone(dubbing))));
+        if include_dubarr {
+            if let Some(dubbing) = &self.dubbing {
+                active.push(Arc::new(DubarrSubtitleProvider::new(Arc::clone(dubbing))));
+            }
         }
         active
     }
@@ -262,7 +264,11 @@ impl RegistryPostImportHook {
         if ctx.languages.is_empty() || ctx.files.is_empty() {
             return;
         }
-        let providers = self.resolve_subtitle_providers();
+        let include_dubarr = match &self.dubbing {
+            Some(dubbing) => dubbing.auto_subtitle_fallback_enabled().await,
+            None => false,
+        };
+        let providers = self.resolve_subtitle_providers(include_dubarr);
         if providers.is_empty() {
             return;
         }
@@ -643,5 +649,8 @@ mod tests {
         hook.on_imported(&ctx).await.unwrap();
 
         assert_eq!(*events.lock().unwrap(), vec!["subtitles", "dubbing"]);
+        // Default dubarr_auto_subtitle_fallback is false -> DubarrSubtitleProvider omitted on post-import.
+        assert_eq!(hook.resolve_subtitle_providers(false).len(), 1);
+        assert_eq!(hook.resolve_subtitle_providers(true).len(), 2);
     }
 }
