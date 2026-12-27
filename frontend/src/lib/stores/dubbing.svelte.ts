@@ -10,6 +10,7 @@ import {
   fetchDubbingBatch,
   fetchDubbingBatches,
   fetchDubbingHealth,
+  fetchDubbingSettings,
   findConflictingActiveBatch,
   formatDubbingApiError,
   getJobDetail,
@@ -45,6 +46,8 @@ const HYDRATE_ON_STATUSES = new Set([
   'held',
   'needs_media_recheck',
   'needs_auto_recheck',
+  'needs_casting_review',
+  'needs_studio_review',
   'needs_gpu',
   'needs_tts_reconciliation',
   'needs_publish_recheck',
@@ -113,6 +116,7 @@ export class DubbingStore {
   // Management page state (/dubbing)
   health = $state<DubbingHealthResponse | null>(null);
   healthError = $state<string | null>(null);
+  dubbingPublicUrl = $state<string | null>(null);
   batches = $state<DubbingBatchRecord[]>([]);
   batchesLoading = $state(false);
   lastSyncedAt = $state<number | null>(null);
@@ -479,12 +483,26 @@ export class DubbingStore {
     };
   }
 
+  async loadPublicUrl(): Promise<string | null> {
+    try {
+      const cfg = await fetchDubbingSettings();
+      const url = typeof cfg?.url === 'string' && cfg.url.trim() ? cfg.url.trim() : null;
+      if (url) this.dubbingPublicUrl = url;
+      return url;
+    } catch {
+      return this.dubbingPublicUrl;
+    }
+  }
+
   async refreshHealth(silent = false): Promise<DubbingHealthResponse | null> {
     this.lastHealthRefreshAt = Date.now();
     try {
       const h = await fetchDubbingHealth();
       this.health = h;
       this.healthError = null;
+      if (!this.dubbingPublicUrl) {
+        void this.loadPublicUrl();
+      }
       return h;
     } catch (err) {
       const recentStreamActivity =
@@ -499,14 +517,17 @@ export class DubbingStore {
     }
   }
 
-  async refreshBatches(limit = 50): Promise<DubbingBatchRecord[]> {
+  async refreshBatches(
+    limit = 50,
+    jobType: 'all' | 'dub' | 'sub' = 'all',
+  ): Promise<DubbingBatchRecord[]> {
     this.lastBatchesRefreshAt = Date.now();
     this.batchesLoading = true;
     try {
       const jobsLimit = Math.min(500, Math.max(limit * 4, 500));
       const [batchesRes, jobsRes] = await Promise.allSettled([
         fetchDubbingBatches(limit),
-        listJobs({ limit: jobsLimit }),
+        listJobs({ limit: jobsLimit, job_type: jobType === 'all' ? undefined : jobType }),
       ]);
 
       const rawBatches =
@@ -531,7 +552,7 @@ export class DubbingStore {
 
       let reconciled: DubbingBatchRecord[] | null = null;
       if (liveJobs !== null) {
-        const pruneMissing = liveJobs.length < jobsLimit;
+        const pruneMissing = jobType === 'all' && liveJobs.length < jobsLimit;
         reconciled = reconcileBatchesWithJobs(rawBatches ?? this.batches, liveJobs, {
           pruneMissing,
         });

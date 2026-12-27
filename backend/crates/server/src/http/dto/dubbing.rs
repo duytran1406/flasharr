@@ -362,6 +362,8 @@ pub struct DubbingJobsQuery {
     #[serde(default)]
     pub batch_id: Option<String>,
     #[serde(default)]
+    pub job_type: Option<String>,
+    #[serde(default)]
     pub limit: Option<u32>,
 }
 

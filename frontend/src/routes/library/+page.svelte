@@ -54,11 +54,14 @@
   import { onLibraryRefresh } from '$lib/stores/arr';
   import type { RadarrMovie, SonarrSeries } from '$lib/stores/arr';
   import { pageHeader } from '$lib/stores/pageHeader.svelte';
+  import {
+    loadLibraryState,
+    saveLibraryState,
+    type LibraryTab,
+  } from '$lib/stores/libraryState';
   import { radarrConfigured, sonarrConfigured } from '$lib/stores/system';
 
-  type LibraryTab = 'tv' | 'movies' | 'collections';
-
-  let activeTab = $state<LibraryTab>('tv');
+  let activeTab = $state<LibraryTab>('movies');
   let viewMode = $state<'grid' | 'list'>('grid');
 
   // Filter bar state (shared DiscoverFilterBar contract)
@@ -88,6 +91,10 @@
   let visibleCount = $state(36);
   const PAGE_SIZE = 36;
   let sentinel = $state<HTMLDivElement | undefined>(undefined);
+  let stateRestored = $state(false);
+  let skipNextVisibleReset = false;
+  let pendingScrollTop: number | null = null;
+  let scrollEl: HTMLElement | null = null;
 
   // Raw library DTOs
   let rawSeries = $state<LibraryItemDto[]>([]);
@@ -152,12 +159,75 @@
   const filterMediaType = $derived<'movie' | 'tv'>(activeTab === 'tv' ? 'tv' : 'movie');
   const activeKind = $derived<LibraryKind>(activeTab === 'tv' ? 'series' : 'movies');
 
+  function getScrollContainer(): HTMLElement | null {
+    if (scrollEl && scrollEl.isConnected) return scrollEl;
+    if (typeof document === 'undefined') return null;
+    scrollEl = document.querySelector<HTMLElement>('.view-container');
+    return scrollEl;
+  }
+
+  function snapshotLibraryState(scrollTopOverride?: number) {
+    saveLibraryState({
+      activeTab,
+      viewMode,
+      searchQuery,
+      sortBy,
+      filterStatus,
+      filterProfile,
+      selectedGenres,
+      selectedProviders,
+      originCountry,
+      fromYear,
+      toYear,
+      minRating,
+      maxRating,
+      visibleCount,
+      scrollTop: scrollTopOverride ?? pendingScrollTop ?? getScrollContainer()?.scrollTop ?? 0,
+    });
+  }
+
+  function hasActiveFilterControls(): boolean {
+    return (
+      selectedGenres.length > 0 ||
+      selectedProviders.length > 0 ||
+      originCountry !== '' ||
+      fromYear !== '' ||
+      toYear !== '' ||
+      minRating > 0 ||
+      maxRating < 10
+    );
+  }
+
   onMount(() => {
     const tabParam = page.url.searchParams.get('tab');
+    const saved = loadLibraryState();
+
+    if (saved) {
+      activeTab = saved.activeTab;
+      viewMode = saved.viewMode;
+      searchQuery = saved.searchQuery;
+      sortBy = saved.sortBy;
+      filterStatus = saved.filterStatus;
+      filterProfile = saved.filterProfile;
+      selectedGenres = saved.selectedGenres;
+      selectedProviders = saved.selectedProviders;
+      originCountry = saved.originCountry;
+      fromYear = saved.fromYear;
+      toYear = saved.toYear;
+      minRating = saved.minRating;
+      maxRating = saved.maxRating;
+      visibleCount = saved.visibleCount;
+      hasFilter = hasActiveFilterControls();
+      skipNextVisibleReset = true;
+      pendingScrollTop = saved.scrollTop > 0 ? saved.scrollTop : null;
+    }
+
     if (tabParam === 'movies') activeTab = 'movies';
     else if (tabParam === 'tv' || tabParam === 'series') activeTab = 'tv';
     else if (tabParam === 'collections') activeTab = 'collections';
-    else if (hasRadarr && !hasSonarr) activeTab = 'movies';
+    else if (!saved && hasSonarr && !hasRadarr) activeTab = 'tv';
+
+    stateRestored = true;
 
     pageHeader.set({
       kind: 'title',
@@ -166,8 +236,13 @@
       accent: 'var(--cui-primary)',
     });
 
+    const stopLibraryRefresh = onLibraryRefresh(refreshLibrary);
     void loadLibrary(false);
-    return onLibraryRefresh(refreshLibrary);
+
+    return () => {
+      snapshotLibraryState();
+      stopLibraryRefresh();
+    };
   });
 
   $effect(() => {
@@ -175,6 +250,39 @@
     if (tabParam === 'movies') activeTab = 'movies';
     else if (tabParam === 'tv' || tabParam === 'series') activeTab = 'tv';
     else if (tabParam === 'collections') activeTab = 'collections';
+  });
+
+  $effect(() => {
+    if (!stateRestored) return;
+    void [
+      activeTab,
+      viewMode,
+      searchQuery,
+      sortBy,
+      filterStatus,
+      filterProfile,
+      selectedGenres,
+      selectedProviders,
+      originCountry,
+      fromYear,
+      toYear,
+      minRating,
+      maxRating,
+      visibleCount,
+    ];
+    snapshotLibraryState();
+  });
+
+  $effect(() => {
+    if (loading || pendingScrollTop === null) return;
+    const target = pendingScrollTop;
+    pendingScrollTop = null;
+    requestAnimationFrame(() => {
+      const container = getScrollContainer();
+      if (container && target > 0) {
+        container.scrollTop = target;
+      }
+    });
   });
 
   async function loadLibrary(silent = false) {
@@ -531,6 +639,10 @@
       minRating,
       maxRating,
     ];
+    if (skipNextVisibleReset) {
+      skipNextVisibleReset = false;
+      return;
+    }
     visibleCount = PAGE_SIZE;
   });
 

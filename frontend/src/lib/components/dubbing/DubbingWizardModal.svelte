@@ -164,6 +164,7 @@
   let exportViSrt = $state(true);
   let setViDefaultTrack = $state(false);
   let autoRefreshJellyfin = $state(true);
+  let reviewInStudio = $state(false);
   let forceOverwrite = $state(false);
   let onItemError = $state<OnItemErrorPolicy>('skip_and_retry_end');
   let launchMode = $state<'auto' | 'pause_review'>('auto');
@@ -962,6 +963,7 @@
         exportViSrt,
         setViDefaultTrack,
         autoRefreshJellyfin,
+        reviewInStudio,
         forceOverwrite,
         onItemError,
         launchMode,
@@ -1444,6 +1446,10 @@
                     <label class="dw-cb-row">
                       <input type="checkbox" class="dw-checkbox" bind:checked={forceOverwrite} />
                       <span>Force overwrite</span>
+                    </label>
+                    <label class="dw-cb-row">
+                      <input type="checkbox" class="dw-checkbox" bind:checked={reviewInStudio} />
+                      <span>Review in Dubarr Studio before publish</span>
                     </label>
                   </div>
 

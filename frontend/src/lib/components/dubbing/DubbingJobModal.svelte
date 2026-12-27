@@ -7,6 +7,7 @@
     ChevronUp,
     Copy,
     Download,
+    ExternalLink,
     Pause,
     Play,
     RefreshCw,
@@ -25,6 +26,7 @@
     cancelDubbingBatch,
     cancelJob,
     deleteJob,
+    dubarrStudioUrl,
     exportSrtUrl,
     exportVttUrl,
     fetchDubbingBatch,
@@ -1070,6 +1072,20 @@
           <RefreshCw size={14} aria-hidden="true" />
           Refresh
         </Button>
+        {#if activeStatus === 'needs_studio_review'}
+          {@const studioHref = dubarrStudioUrl(dubbingStore.dubbingPublicUrl, activeJobId)}
+          {#if studioHref}
+            <a
+              class="jm-studio-link"
+              href={studioHref}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <ExternalLink size={13} aria-hidden="true" />
+              Open in Dubarr Studio
+            </a>
+          {/if}
+        {/if}
         <button type="button" class="cui-icon-button" aria-label="Close" onclick={onClose}>
           <X size={18} aria-hidden="true" />
         </button>
@@ -1855,6 +1871,24 @@
   .mono {
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
+  }
+  .jm-studio-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 10px;
+    height: 30px;
+    border-radius: var(--cui-radius-md);
+    border: 1px solid var(--cui-warning);
+    background: color-mix(in srgb, var(--cui-warning) 14%, transparent);
+    color: var(--cui-warning);
+    font-size: var(--cui-text-xs);
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .jm-studio-link:hover {
+    background: color-mix(in srgb, var(--cui-warning) 22%, transparent);
   }
   @media (max-width: 900px) {
     .jm-shell {

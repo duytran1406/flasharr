@@ -1026,4 +1026,23 @@
         animation: none !important;
       }
     }
+
+    .dq-studio-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 0 8px;
+      height: 26px;
+      border-radius: var(--cui-radius-md);
+      border: 1px solid var(--cui-warning);
+      background: color-mix(in srgb, var(--cui-warning) 14%, transparent);
+      color: var(--cui-warning);
+      font-size: var(--cui-text-xs);
+      font-weight: 600;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+    .dq-studio-link:hover {
+      background: color-mix(in srgb, var(--cui-warning) 22%, transparent);
+    }
 }

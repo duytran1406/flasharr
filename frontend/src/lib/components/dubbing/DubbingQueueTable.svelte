@@ -17,6 +17,7 @@
     ChevronUp,
     ChevronsDownUp,
     ChevronsUpDown,
+    ExternalLink,
     Eye,
     FileAudio,
     FolderKanban,
@@ -41,13 +42,14 @@
     sourceBadge,
     type CuiTableCellMenuItem,
   } from '@media-set/core-ui';
-  import type {
-    DubbingApprovePayload,
-    DubbingBatchRecord,
-    DubbingBulkQueueAction,
-    RetryDubbingJobRequest,
+  import {
+    dubarrStudioUrl,
+    type DubbingApprovePayload,
+    type DubbingBatchRecord,
+    type DubbingBulkQueueAction,
+    type RetryDubbingJobRequest,
   } from '$lib/api/dubbing';
-  import type { DubbingLiveEvent, DubbingQueueFilter } from '$lib/stores/dubbing.svelte';
+  import { dubbingStore, type DubbingLiveEvent, type DubbingQueueFilter } from '$lib/stores/dubbing.svelte';
   import HoldToConfirmButton from '$lib/components/ui/HoldToConfirmButton.svelte';
   import LucianPagination from '$lib/components/ui/LucianPagination.svelte';
   import LucianSelect from '$lib/components/ui/LucianSelect.svelte';
@@ -249,9 +251,9 @@
   ];
 
   const TYPE_OPTIONS: ReadonlyArray<{ id: DubbingTypeFilter; label: string }> = [
-    { id: 'all', label: 'All Types' },
-    { id: 'dub', label: 'Dub' },
-    { id: 'sub', label: 'Sub' },
+    { id: 'all', label: 'All' },
+    { id: 'dub', label: 'Dubbing' },
+    { id: 'sub', label: 'Subtitling' },
   ];
 
   const STATUS_OPTIONS: ReadonlyArray<{ id: DubbingQueueFilter; label: string }> = [
@@ -884,6 +886,21 @@
     onclick={(e) => e.stopPropagation()}
     ondblclick={(e) => e.stopPropagation()}
   >
+    {#if job.status === 'needs_studio_review'}
+      {@const studioHref = dubarrStudioUrl(dubbingStore.dubbingPublicUrl, job.jobId)}
+      {#if studioHref}
+        <a
+          class="dq-studio-link"
+          href={studioHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          onclick={(e) => e.stopPropagation()}
+        >
+          <ExternalLink size={12} aria-hidden="true" /> Open in Dubarr Studio
+        </a>
+      {/if}
+    {/if}
+
     {#if !readOnly && job.actions.canApprove}
       {@const recName = job.recommendedFallbackVoice?.voice_name}
       <Button

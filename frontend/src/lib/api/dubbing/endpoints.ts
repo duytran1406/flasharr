@@ -595,12 +595,18 @@ export function putRuntimeSettings(
 }
 
 export function listJobs(
-  params: { status?: string; batch_id?: string; limit?: number } = {},
+  params: {
+    status?: string;
+    batch_id?: string;
+    job_type?: 'all' | 'dub' | 'sub' | string;
+    limit?: number;
+  } = {},
 ): Promise<DubbingJobsListResponse> {
   return get<DubbingJobsListResponse>('/api/dubbing/jobs', {
     query: {
       status: params.status || undefined,
       batch_id: params.batch_id || undefined,
+      job_type: params.job_type || undefined,
       limit: params.limit,
     },
   });

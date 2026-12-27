@@ -38,6 +38,8 @@ struct DubarrGenerateToken {
     target_lang: String,
     #[serde(default = "default_mode")]
     mode: String,
+    #[serde(default = "default_hardsub_ocr_mode")]
+    hardsub_ocr_mode: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     title: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -51,6 +53,10 @@ struct DubarrGenerateToken {
 }
 
 fn default_mode() -> String {
+    "auto".to_owned()
+}
+
+fn default_hardsub_ocr_mode() -> String {
     "auto".to_owned()
 }
 
@@ -230,6 +236,7 @@ impl SubtitleProvider for DubarrSubtitleProvider {
                 canonical_path: video_path.to_owned(),
                 target_lang: lang.clone(),
                 mode: default_mode(),
+                hardsub_ocr_mode: default_hardsub_ocr_mode(),
                 title: (!query.title.trim().is_empty()).then(|| query.title.clone()),
                 year: query.year,
                 tmdb_id: query.tmdb_id.or(query.media.ids.tmdb),
@@ -417,6 +424,7 @@ mod tests {
             canonical_path: "/data/media/tv/Show/S01E01.mkv".to_owned(),
             target_lang: "en".to_owned(),
             mode: "auto".to_owned(),
+            hardsub_ocr_mode: default_hardsub_ocr_mode(),
             title: Some("Show".to_owned()),
             year: Some(2025),
             tmdb_id: Some(123),
@@ -507,5 +515,18 @@ mod tests {
         let provider = build_provider(client).await;
         let err = provider.download(&sample_download_id()).await.unwrap_err();
         assert!(err.message().contains("GPU OOM"), "{err}");
+    }
+
+    #[test]
+    fn generate_token_defaults_hardsub_ocr_mode_to_auto() {
+        let token: DubarrGenerateToken = serde_json::from_value(json!({
+            "canonical_path": "/data/media/movies/Test.mkv",
+            "target_lang": "vi",
+            "mode": "auto"
+        }))
+        .unwrap();
+        assert_eq!(token.hardsub_ocr_mode, "auto");
+        let serialized = serde_json::to_value(&token).unwrap();
+        assert_eq!(serialized["hardsub_ocr_mode"], "auto");
     }
 }

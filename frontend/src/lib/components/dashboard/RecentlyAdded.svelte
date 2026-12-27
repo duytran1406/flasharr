@@ -199,7 +199,7 @@
   {:else if items.length > 0}
     <div class="scroller" bind:this={scrollerEl}>
       {#each items as { raw, type, id } (id)}
-        <MediaCard item={raw} {type} viewMode="grid" />
+        <MediaCard item={raw} {type} viewMode="grid" showMediaType={false} />
       {/each}
     </div>
   {:else}

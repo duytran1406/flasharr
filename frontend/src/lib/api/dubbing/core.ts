@@ -474,6 +474,7 @@ export interface DubbingOptionsOverride {
   export_vi_srt?: boolean | null;
   set_vi_default_track?: boolean | null;
   auto_refresh_jellyfin?: boolean | null;
+  review_in_studio?: boolean | null;
   on_item_error?: OnItemErrorPolicy | string | null;
   [key: string]: unknown;
 }
@@ -1235,6 +1236,18 @@ export function exportVttUrl(jobId: string, useTranslated = true): string {
 /** Same-origin authenticated export URL for SDH SRT subtitles. */
 export function exportSrtUrl(jobId: string, useTranslated = true): string {
   return `/api/dubbing/jobs/${encodeURIComponent(jobId)}/export.srt?use_translated=${useTranslated ? 'true' : 'false'}`;
+}
+
+/** Builds a safe external deep-link URL to Dubarr MiniUI Studio for a job. */
+export function dubarrStudioUrl(
+  baseUrl: string | null | undefined,
+  jobId: string | null | undefined,
+): string | null {
+  const base = (baseUrl ?? '').trim().replace(/\/+$/, '');
+  const id = (jobId ?? '').trim();
+  if (!base || !id) return null;
+  if (!/^https?:\/\//i.test(base)) return null;
+  return `${base}/#studio/${encodeURIComponent(id)}`;
 }
 
 export function fetchDubbingSettings(): Promise<DubbingConfigDto> {

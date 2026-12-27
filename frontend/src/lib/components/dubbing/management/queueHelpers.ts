@@ -23,10 +23,12 @@ import type { DubbingLiveEvent, DubbingQueueFilter } from '$lib/stores/dubbing.s
 export type JobStatusGroup = 'active' | 'waiting' | 'paused_action' | 'completed' | 'failed';
 
 export const RUNNING_STATUSES = new Set([
+  'initializing_title',
   'probing',
   'preparing',
   'demucs',
   'transcribing',
+  'ocr_checking',
   'diarizing',
   'translating',
   'synthesizing',
@@ -52,6 +54,8 @@ export const ACTIVE_STATUSES = RUNNING_STATUSES;
 
 export const AWAITING_STATUSES = new Set([
   'awaiting_approval',
+  'needs_casting_review',
+  'needs_studio_review',
   'needs_media_recheck',
   'needs_auto_recheck',
   'needs_gpu',
@@ -62,6 +66,8 @@ export const AWAITING_STATUSES = new Set([
 export const PAUSED_ACTION_STATUSES = new Set([
   'held',
   'awaiting_approval',
+  'needs_casting_review',
+  'needs_studio_review',
   'needs_media_recheck',
   'needs_auto_recheck',
   'needs_gpu',
@@ -219,6 +225,10 @@ export function formatStageLabel(status: unknown): string {
     queued_mix: 'Wait Mix',
     queued_publish: 'Wait Publish',
     held: 'Paused',
+    initializing_title: 'Initializing Title & TMDB Cast...',
+    needs_casting_review: 'Waiting for Casting Review',
+    ocr_checking: 'Checking Hardsub OCR',
+    needs_studio_review: 'Waiting in Dubarr Studio',
     probing: 'Probing',
     preparing: 'Preparing',
     demucs: 'Demucs',
@@ -257,11 +267,16 @@ export interface PoolBadgeInfo {
 export function resolvePoolBadge(status: unknown): PoolBadgeInfo | null {
   const s = normalizeStatus(status);
   switch (s) {
+    case 'initializing_title':
     case 'probing':
     case 'preparing':
       return { label: 'PROBE_NFS', pool: 'probe_nfs', waiting: false, tone: 'info' };
     case 'demucs':
+    case 'ocr_checking':
       return { label: 'GPU_VRAM', pool: 'gpu_vram', waiting: false, tone: 'primary' };
+    case 'needs_casting_review':
+    case 'needs_studio_review':
+      return { label: 'REVIEW', pool: 'review', waiting: true, tone: 'warning' };
     case 'queued_gpu':
     case 'needs_gpu':
       return { label: 'Wait·GPU_VRAM', pool: 'gpu_vram', waiting: true, tone: 'info' };
@@ -317,6 +332,8 @@ const PHASE_CHUNK_DEFS: ReadonlyArray<{ code: string; label: string; pool: strin
 
 const STATUS_TO_CHUNK_INDEX: Readonly<Record<string, number>> = {
   queued: 0,
+  initializing_title: 0,
+  needs_casting_review: 0,
   probing: 0,
   preparing: 0,
   queued_gpu: 1,
@@ -324,12 +341,14 @@ const STATUS_TO_CHUNK_INDEX: Readonly<Record<string, number>> = {
   needs_gpu: 1,
   queued_cpu_dsp: 2,
   transcribing: 2,
+  ocr_checking: 2,
   needs_media_recheck: 2,
   diarizing: 3,
   queued_llm: 4,
   translating: 4,
   awaiting_approval: 4,
   needs_auto_recheck: 4,
+  needs_studio_review: 6,
   approved: 5,
   queued_tts: 5,
   synthesizing: 5,
@@ -415,12 +434,15 @@ export interface PipelineStepView {
 
 export const STEP_INDEX: Readonly<Record<string, number>> = {
   queued: 0,
+  initializing_title: 0,
+  needs_casting_review: 0,
   probing: 0,
   preparing: 0,
   queued_gpu: 1,
   demucs: 1,
   queued_cpu_dsp: 2,
   transcribing: 2,
+  ocr_checking: 2,
   needs_media_recheck: 2,
   diarizing: 3,
   queued_llm: 4,
@@ -433,6 +455,7 @@ export const STEP_INDEX: Readonly<Record<string, number>> = {
   qc_retake: 6,
   needs_tts_reconciliation: 6,
   needs_gpu: 6,
+  needs_studio_review: 7,
   queued_mix: 7,
   mixing: 7,
   qc: 7,

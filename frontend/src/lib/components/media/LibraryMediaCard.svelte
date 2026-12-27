@@ -30,9 +30,10 @@
     item: LibraryCardItem;
     type: 'series' | 'movie';
     viewMode?: 'grid' | 'list';
+    showMediaType?: boolean;
   }
 
-  let { item, type, viewMode = 'grid' }: Props = $props();
+  let { item, type, viewMode = 'grid', showMediaType = true }: Props = $props();
 
   const isSeries = $derived(type === 'series');
   const libraryState = $derived({
@@ -99,7 +100,7 @@
   {coverage}
   year={item.year}
   rating={item.rating ?? null}
-  mediaType={isSeries ? 'tv' : 'movie'}
+  mediaType={showMediaType ? (isSeries ? 'tv' : 'movie') : undefined}
   {metadata}
   overview={item.overview ?? ''}
 >

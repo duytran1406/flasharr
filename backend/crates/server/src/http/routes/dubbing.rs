@@ -665,6 +665,12 @@ pub async fn list_jobs(
             pairs.push(("batch_id", trimmed));
         }
     }
+    if let Some(job_type) = q.job_type {
+        let trimmed = job_type.trim().to_ascii_lowercase();
+        if matches!(trimmed.as_str(), "all" | "dub" | "sub") {
+            pairs.push(("job_type", trimmed));
+        }
+    }
     if let Some(limit) = q.limit {
         pairs.push(("limit", limit.to_string()));
     }

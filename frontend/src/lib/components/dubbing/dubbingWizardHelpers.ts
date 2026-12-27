@@ -868,6 +868,7 @@ export interface LaunchPayloadInput {
   exportViSrt: boolean;
   setViDefaultTrack: boolean;
   autoRefreshJellyfin: boolean;
+  reviewInStudio?: boolean;
   forceOverwrite: boolean;
   onItemError: OnItemErrorPolicy;
   launchMode: 'auto' | 'pause_review';
@@ -935,6 +936,7 @@ export function buildLaunchPayload(input: LaunchPayloadInput): DubbingBatchPlanP
     export_vi_srt: input.exportViSrt,
     set_vi_default_track: input.setViDefaultTrack,
     auto_refresh_jellyfin: input.autoRefreshJellyfin,
+    review_in_studio: Boolean(input.reviewInStudio),
     force: input.forceOverwrite,
     auto_approve: autoApprove,
     review_mode: autoApprove ? 'auto' : 'preview_required',
