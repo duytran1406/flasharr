@@ -92,6 +92,29 @@
     font-weight: 600;
     color: var(--cui-text-secondary);
   }
+
+  .dw-textarea {
+    width: 100%;
+    padding: 0.5rem 0.65rem;
+    border-radius: 6px;
+    border: 1px solid var(--cui-line);
+    background: var(--cui-surface-0);
+    color: var(--cui-text-primary);
+    font-size: var(--cui-text-xs);
+    line-height: 1.45;
+    resize: vertical;
+  }
+
+  .dw-textarea:focus {
+    outline: var(--cui-focus-ring);
+    border-color: var(--cui-accent);
+  }
+
+  .dw-hint {
+    font-size: 11px;
+    color: var(--cui-text-muted);
+    line-height: 1.35;
+  }
   .dw-muted {
     margin: 0;
     font-size: var(--cui-text-xs);

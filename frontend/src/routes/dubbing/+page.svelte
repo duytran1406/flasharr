@@ -47,6 +47,7 @@
     statusBadgeTone,
   } from '$lib/components/dubbing/dubbingManagementHelpers';
   import DubbingCueStudio from '$lib/components/dubbing/DubbingCueStudio.svelte';
+  import DubbingDegradationsPills from '$lib/components/dubbing/DubbingDegradationsPills.svelte';
   import DubbingNavRail, {
     type DubbingNavSection,
   } from '$lib/components/dubbing/DubbingNavRail.svelte';
@@ -606,6 +607,8 @@
           onDeleteJob={handleDeleteJob}
           onCancelBatch={handleCancelBatch}
           onDeleteBatch={handleDeleteBatch}
+          onReorderBatches={(ids) => void dubbingStore.reorderBatches(ids)}
+          onReorderBatchJobs={(bid, ids) => void dubbingStore.reorderBatchJobs(bid, ids)}
         />
 
         {#if drawerItems.length > 0}
@@ -631,6 +634,10 @@
                       </Badge>
                     </div>
                     <p class="dp-drawer-path mono">{job.sourcePath || job.jobId}</p>
+
+                    {#if job.degradations.length > 0}
+                      <DubbingDegradationsPills degradations={job.degradations} />
+                    {/if}
 
                     <div class="dp-drawer-phases" aria-label="8-segment phase progress">
                       {#each chunks as ch (ch.code)}

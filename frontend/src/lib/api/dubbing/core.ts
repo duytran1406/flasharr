@@ -816,6 +816,21 @@ export interface WizardCastingResponse {
 export type DownstreamOptionsPatchRequest = DubbingOptionsOverride;
 export type BatchPendingOptionsPatchRequest = DubbingOptionsOverride;
 
+export interface DubbingDegradation {
+  stage?: string | null;
+  component?: string | null;
+  reason?: string | null;
+  fallback?: string | null;
+  severity?: 'info' | 'warn' | 'error' | string | null;
+  ts?: string | null;
+}
+
+export interface DubbingReorderResponse {
+  ok: boolean;
+  batch_id?: string;
+  order: string[];
+}
+
 export interface DubbingBatchPlanOptions {
   voice_mode?: 'multi_voice' | 'single_voice' | string;
   mix_mode?: 'broadcast_v5' | 'demucs' | 'ducking' | string;
@@ -828,6 +843,8 @@ export interface DubbingBatchPlanOptions {
   review_mode?: 'exceptions_only' | 'auto' | 'preview_required' | string;
   auto_approve?: boolean;
   review_in_studio?: boolean;
+  pause_after_translate?: boolean;
+  approved_translation_srt?: string | null;
   enable_emotion_director?: boolean;
   unknown_fallback_policy?: DubbingUnknownFallbackPolicy;
   unknown_auto_fallback_threshold_pct?: number;
@@ -895,6 +912,7 @@ export interface DubbingBatchPlanPayload {
     outro_window?: IntroOutroWindowMs;
   }>;
   options?: DubbingBatchPlanOptions;
+  approved_translation_srt?: string | null;
 }
 
 export interface DubbingCueItem {
@@ -1680,6 +1698,22 @@ export function bulkQueueAction(
     body.batch_ids = payload.batch_ids;
   }
   return post<Record<string, unknown>>('/api/dubbing/queue/bulk', body);
+}
+
+export function reorderDubbingBatches(batchIds: string[]): Promise<DubbingReorderResponse> {
+  return post<DubbingReorderResponse>('/api/dubbing/batches/reorder', {
+    batch_ids: batchIds,
+  });
+}
+
+export function reorderDubbingBatchJobs(
+  batchId: string,
+  jobIds: string[],
+): Promise<DubbingReorderResponse> {
+  return post<DubbingReorderResponse>(
+    `/api/dubbing/batches/${encodeURIComponent(batchId)}/jobs/reorder`,
+    { job_ids: jobIds },
+  );
 }
 
 export function fetchJobCues(jobId: string): Promise<Record<string, unknown>> {

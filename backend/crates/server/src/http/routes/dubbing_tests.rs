@@ -1890,3 +1890,95 @@ async fn v71_unified_titles_and_multitag_voices_proxy() {
         );
     }
 }
+
+#[tokio::test]
+async fn v80_queue_reorder_proxies_and_validates_ids() {
+    let (state, client) = build_state();
+    let cookie = format!("{SESSION_COOKIE}=ok");
+    let secret = "v80-reorder-secret";
+
+    // Both reorder routes require session
+    for (path, body) in [
+        (
+            "/api/dubbing/batches/reorder",
+            json!({ "batch_ids": ["b1"] }),
+        ),
+        (
+            "/api/dubbing/batches/b1/jobs/reorder",
+            json!({ "job_ids": ["j1"] }),
+        ),
+    ] {
+        let (st, _) = send(&state, Method::POST, path, None, Some(body)).await;
+        assert_eq!(st, StatusCode::UNAUTHORIZED, "expected 401 for {path}");
+    }
+
+    let (cfg_status, _) = send(
+        &state,
+        Method::PUT,
+        "/api/dubbing/settings",
+        Some(&cookie),
+        Some(json!({
+            "enabled": true,
+            "url": "http://192.168.1.200:8787",
+            "default_model": "eleven_v4",
+            "default_target_language": "vi",
+            "default_mix_mode": "demucs",
+            "default_output_mode": "new_file",
+            "api_key": secret
+        })),
+    )
+    .await;
+    assert_eq!(cfg_status, StatusCode::OK);
+
+    // Reject missing array or invalid traversal IDs
+    let (st, _) = send(
+        &state,
+        Method::POST,
+        "/api/dubbing/batches/reorder",
+        Some(&cookie),
+        Some(json!({ "batch_ids": ["b1", "../evil"] })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    let (st, _) = send(
+        &state,
+        Method::POST,
+        "/api/dubbing/batches/b1/jobs/reorder",
+        Some(&cookie),
+        Some(json!({ "job_ids": "not-an-array" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    // Forward valid batch reorder
+    let (st, _, bytes) = send_with_headers(
+        &state,
+        Method::POST,
+        "/api/dubbing/batches/reorder",
+        Some(&cookie),
+        Some(json!({ "batch_ids": ["b3", "b1", "b2"] })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let parsed: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(parsed["method"], "Post");
+    assert_eq!(parsed["path"], "/api/v1/batches/reorder");
+    assert_eq!(parsed["received"]["batch_ids"], json!(["b3", "b1", "b2"]));
+    assert_eq!(client.last_bearer.lock().unwrap().as_deref(), Some(secret));
+
+    // Forward valid child job reorder
+    let (st, _, bytes) = send_with_headers(
+        &state,
+        Method::POST,
+        "/api/dubbing/batches/b1/jobs/reorder",
+        Some(&cookie),
+        Some(json!({ "job_ids": ["j3", "j1", "j2"] })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let parsed: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(parsed["method"], "Post");
+    assert_eq!(parsed["path"], "/api/v1/batches/b1/jobs/reorder");
+    assert_eq!(parsed["received"]["job_ids"], json!(["j3", "j1", "j2"]));
+}

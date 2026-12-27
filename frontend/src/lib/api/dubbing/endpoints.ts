@@ -7,7 +7,7 @@ import type { DubbingScopeDto } from '$lib/api/generated/DubbingScopeDto';
 import type { SyncRosterRequestDto } from '$lib/api/generated/SyncRosterRequestDto';
 import type { UpdateDubbingConfigRequest } from '$lib/api/generated/UpdateDubbingConfigRequest';
 import { cleanApprovePayload, stripForbiddenV62Keys } from './core';
-import type { BatchPendingOptionsPatchRequest, DownstreamOptionsPatchRequest, DubbingApprovePayload, DubbingCapabilitiesResponse, DubbingCapabilityOption, DubbingCastingUpdatePayload, DubbingComputeDevice, DubbingGateInfo, DubbingHealthResponse, DubbingLlmModelEntry, DubbingLlmProvider, DubbingOptionsOverride, DubbingPreviewResponse, DubbingProviderModelsResponse, DubbingQcReport, DubbingTimingStats, DubbingTtsProvider, DynamicOptionMeta, DynamicSelectOption, HybridAutoFallbackInfo, IntroOutroPolicy, JobIntroOutroInfo, LlmTaskGroupKey, LlmTaskModels, LlmTaskPresetId, RecommendedFallbackCandidate, RecommendedFallbackVoice, SeriesBiblePutRequest, SeriesBibleRecord, SeriesBibleRegenerateRequest, SeriesPoliciesResponse, SeriesPolicyRecord, SeriesPolicyUpsertRequest, UnknownFallbackStrategy, WizardCastingRequest, WizardCastingResponse, WizardInferGenreRequest, WizardInferGenreResponse, WizardPreflightRequest, WizardPreflightResponse } from './core';
+import type { BatchPendingOptionsPatchRequest, DownstreamOptionsPatchRequest, DubbingApprovePayload, DubbingCapabilitiesResponse, DubbingCapabilityOption, DubbingCastingUpdatePayload, DubbingComputeDevice, DubbingDegradation, DubbingGateInfo, DubbingHealthResponse, DubbingLlmModelEntry, DubbingLlmProvider, DubbingOptionsOverride, DubbingPreviewResponse, DubbingProviderModelsResponse, DubbingQcReport, DubbingTimingStats, DubbingTtsProvider, DynamicOptionMeta, DynamicSelectOption, HybridAutoFallbackInfo, IntroOutroPolicy, JobIntroOutroInfo, LlmTaskGroupKey, LlmTaskModels, LlmTaskPresetId, RecommendedFallbackCandidate, RecommendedFallbackVoice, SeriesBiblePutRequest, SeriesBibleRecord, SeriesBibleRegenerateRequest, SeriesPoliciesResponse, SeriesPolicyRecord, SeriesPolicyUpsertRequest, UnknownFallbackStrategy, WizardCastingRequest, WizardCastingResponse, WizardInferGenreRequest, WizardInferGenreResponse, WizardPreflightRequest, WizardPreflightResponse } from './core';
 
 export interface DubbingProviderTestResponse {
   ok?: boolean;
@@ -508,6 +508,10 @@ export interface DubbingJobRecord {
   intro_outro?: JobIntroOutroInfo | null;
   gate_info?: DubbingGateInfo | null;
   options_override?: DubbingOptionsOverride | null;
+  queue_order?: number | null;
+  batch_queue_order?: number | null;
+  pause_after_translate?: boolean | null;
+  degradations?: DubbingDegradation[] | null;
   [key: string]: unknown;
 }
 
@@ -564,6 +568,7 @@ export interface DubbingBatchRecord {
   scope_ref?: string | null;
   status?: string | null;
   input_source?: 'flasharr' | 'manual' | string | null;
+  queue_order?: number | null;
   created_at?: string | null;
   updated_at?: string | null;
   jobs?: DubbingJobRecord[];

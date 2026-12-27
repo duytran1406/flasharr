@@ -557,11 +557,21 @@ fn dubbing_routes() -> Vec<RouteEntry> {
             "/api/dubbing/batches/plan",
             dubbing::plan_batch,
         ),
+        entry(
+            Verb::Post,
+            "/api/dubbing/batches/reorder",
+            dubbing::reorder_batches,
+        ),
         entry(Verb::Get, "/api/dubbing/batches", dubbing::list_batches),
         entry(
             Verb::Get,
             "/api/dubbing/batches/:batch_id",
             dubbing::get_batch,
+        ),
+        entry(
+            Verb::Post,
+            "/api/dubbing/batches/:batch_id/jobs/reorder",
+            dubbing::reorder_batch_jobs,
         ),
         entry(
             Verb::Put,

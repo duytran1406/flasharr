@@ -1045,4 +1045,37 @@
     .dq-studio-link:hover {
       background: color-mix(in srgb, var(--cui-warning) 22%, transparent);
     }
+
+    .dq-order-handle {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      height: 20px;
+      padding: 0 5px;
+      border-radius: 5px;
+      border: 1px solid var(--cui-line);
+      background: var(--cui-surface-2, var(--cui-surface-0));
+      color: var(--cui-text-muted);
+      font-size: 10px;
+      font-weight: 600;
+      cursor: grab;
+      flex-shrink: 0;
+      transition: border-color 120ms ease, color 120ms ease, background 120ms ease;
+    }
+    .dq-order-handle:hover:not(:disabled) {
+      border-color: var(--cui-accent);
+      color: var(--cui-accent);
+    }
+    .dq-order-handle:active:not(:disabled) {
+      cursor: grabbing;
+    }
+    .dq-order-handle.is-drag-over {
+      border-color: var(--cui-accent);
+      background: color-mix(in srgb, var(--cui-accent) 18%, transparent);
+      color: var(--cui-accent);
+    }
+    .dq-order-handle:disabled {
+      cursor: default;
+      opacity: 0.65;
+    }
 }

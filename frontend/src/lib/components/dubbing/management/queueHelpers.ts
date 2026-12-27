@@ -6,6 +6,7 @@ import {
 import type {
   DubbingBatchApproveResponse,
   DubbingBatchRecord,
+  DubbingDegradation,
   DubbingHealthResponse,
   DubbingJobDetail,
   DubbingJobRecord,
@@ -932,6 +933,8 @@ export interface NormalizedQueueJob {
   recheckReasons: string[];
   recheckHardBlockers: string[];
   introOutro: JobIntroOutroInfo | null;
+  queueOrder: number;
+  degradations: DubbingDegradation[];
   actions: JobActionFlags;
   raw: DubbingJobRecord;
 }
@@ -942,6 +945,7 @@ export type DubbingQueueRow =
       key: string;
       batch: DubbingBatchRecord;
       job: NormalizedQueueJob;
+      queueOrder: number;
     }
   | {
       kind: 'batch';
@@ -950,7 +954,8 @@ export type DubbingQueueRow =
       title: string;
       scope: string;
       inputSource: 'flasharr' | 'manual';
-  jobType: DubbingJobType;
+      jobType: DubbingJobType;
+      queueOrder: number;
       batch: DubbingBatchRecord;
       jobs: NormalizedQueueJob[];
       aggregateStatus: string;
@@ -1048,6 +1053,34 @@ export function resolveJobType(
   return String(raw ?? 'dub').trim().toLowerCase() === 'sub' ? 'sub' : 'dub';
 }
 
+export function parseDegradations(raw: unknown): DubbingDegradation[] {
+  if (!Array.isArray(raw)) return [];
+  const out: DubbingDegradation[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const stage = typeof rec.stage === 'string' && rec.stage.trim() ? rec.stage.trim() : 'unknown';
+    const component =
+      typeof rec.component === 'string' && rec.component.trim() ? rec.component.trim() : 'unknown';
+    const reason = typeof rec.reason === 'string' ? rec.reason.trim() : '';
+    const fallback = typeof rec.fallback === 'string' ? rec.fallback.trim() : '';
+    const rawSeverity = typeof rec.severity === 'string' ? rec.severity.trim().toLowerCase() : '';
+    const severity =
+      rawSeverity === 'info' || rawSeverity === 'warn' || rawSeverity === 'error'
+        ? rawSeverity
+        : 'warn';
+    const ts = typeof rec.ts === 'string' && rec.ts.trim() ? rec.ts.trim() : null;
+    out.push({ stage, component, reason, fallback, severity, ts });
+  }
+  return out;
+}
+
+function normalizeQueueOrder(raw: unknown): number {
+  const n = asNum(raw);
+  if (n == null || !Number.isFinite(n) || n <= 0) return 0;
+  return Math.trunc(n);
+}
+
 function normalizeJob(
   batch: DubbingBatchRecord,
   job: DubbingJobRecord,
@@ -1100,6 +1133,8 @@ function normalizeJob(
   const recheckReasons = parseStringArray(job.recheck_reasons);
   const recheckHardBlockers = parseStringArray(job.recheck_hard_blockers);
   const introOutro = parseIntroOutro(job.intro_outro);
+  const queueOrder = normalizeQueueOrder(job.queue_order);
+  const degradations = parseDegradations(job.degradations);
   const stepIdxZero = resolvePipelineStepIndex({
     status,
     stage: job.stage,
@@ -1151,6 +1186,8 @@ function normalizeJob(
     recheckReasons,
     recheckHardBlockers,
     introOutro,
+    queueOrder,
+    degradations,
     actions: getJobActionFlags({
       status,
       error,
@@ -1322,7 +1359,7 @@ export function countDubbingTypes(batches: DubbingBatchRecord[]): DubbingTypeCou
   }
   return counts;
 }
-export type DubbingSortColumn = 'label' | 'status' | 'progress' | 'credits' | 'updated';
+export type DubbingSortColumn = 'queue_order' | 'label' | 'status' | 'progress' | 'credits' | 'updated';
 export type DubbingSortDirection = 'asc' | 'desc';
 
 export interface DubbingSourceCounts {
@@ -1435,6 +1472,10 @@ function rowUpdatedMs(row: DubbingQueueRow): number {
   return Number.isNaN(ms) ? 0 : ms;
 }
 
+function rowQueueOrder(row: DubbingQueueRow): number {
+  return row.queueOrder > 0 ? row.queueOrder : Number.MAX_SAFE_INTEGER;
+}
+
 export function sortDubbingQueueRows(
   rows: DubbingQueueRow[],
   sortBy: DubbingSortColumn,
@@ -1442,6 +1483,11 @@ export function sortDubbingQueueRows(
 ): DubbingQueueRow[] {
   const dir = sortDir === 'asc' ? 1 : -1;
   return rows.toSorted((a, b) => {
+    if (sortBy === 'queue_order') {
+      const diff = rowQueueOrder(a) - rowQueueOrder(b);
+      if (diff !== 0) return diff * dir;
+      return (rowCreatedMs(a) - rowCreatedMs(b)) * dir;
+    }
     if (sortBy === 'label') {
       return NATURAL_COLLATOR.compare(rowLabel(a), rowLabel(b)) * dir;
     }
@@ -1586,10 +1632,12 @@ export function buildDubbingQueueRows(
         key: `job:${single.jobId || bId}`,
         batch,
         job: single,
+        queueOrder: normalizeQueueOrder(batch.queue_order ?? single.raw.batch_queue_order ?? single.queueOrder),
       });
       continue;
     }
 
+    const hasPersistedOrder = normalizedJobs.some((j) => j.queueOrder > 0);
     const filteredJobs = normalizedJobs
       .filter((j) => {
         if (sourceFilter !== 'all' && j.inputSource !== sourceFilter) return false;
@@ -1597,7 +1645,14 @@ export function buildDubbingQueueRows(
         if (filter !== 'all' && j.statusGroup !== filter) return false;
         return matchesSearch(batch, j, needle);
       })
-      .toSorted(compareJobsNaturalEpisode);
+      .toSorted((a, b) => {
+        if (hasPersistedOrder) {
+          const oa = a.queueOrder > 0 ? a.queueOrder : Number.MAX_SAFE_INTEGER;
+          const ob = b.queueOrder > 0 ? b.queueOrder : Number.MAX_SAFE_INTEGER;
+          if (oa !== ob) return oa - ob;
+        }
+        return compareJobsNaturalEpisode(a, b);
+      });
     if (filteredJobs.length === 0) continue;
 
     const aggregateStatus = aggregateBatchStatus(filteredJobs, batch.status);
@@ -1640,6 +1695,7 @@ export function buildDubbingQueueRows(
       scope: String(batch.scope ?? 'batch'),
       inputSource: resolveInputSource(null, batch),
       jobType: filteredJobs.every((j) => j.jobType === 'sub') ? 'sub' : resolveJobType(null, batch),
+      queueOrder: normalizeQueueOrder(batch.queue_order),
       batch,
       jobs: filteredJobs,
       aggregateStatus,

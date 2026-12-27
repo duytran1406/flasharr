@@ -75,6 +75,7 @@
     statusBadgeTone,
   } from './dubbingManagementHelpers';
   import { normalizeGateInfo } from './dubbingWizardHelpers';
+  import DubbingDegradationsPills from './DubbingDegradationsPills.svelte';
   import LucianApprovalCard from './lucian/LucianApprovalCard.svelte';
   import LucianMacroProgressStrip from './lucian/LucianMacroProgressStrip.svelte';
   import LucianPipelineSteps, { type LucianPipelineStep } from './lucian/LucianPipelineSteps.svelte';
@@ -1290,6 +1291,10 @@
               <AlertTriangle size={14} aria-hidden="true" />
               <span>{activeError}</span>
             </div>
+          {/if}
+
+          {#if activeDetail?.degradations?.length}
+            <DubbingDegradationsPills degradations={activeDetail.degradations} />
           {/if}
 
           {#if qcReport?.warnings?.length}

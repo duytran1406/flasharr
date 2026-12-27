@@ -293,6 +293,7 @@ mod tests {
             "batch.delta",
             "batch.options_patched",
             "batch.deleted",
+            "queue.reordered",
             "pool.telemetry",
             "series_policy.updated",
             "series_policy.deleted",

@@ -18,6 +18,8 @@ import {
   listJobs,
   parseProbeStatusResponse,
   probeDubbingStatus,
+  reorderDubbingBatches,
+  reorderDubbingBatchJobs,
   type DubbingBatchPhase,
   type DubbingBatchRecord,
   type DubbingGateInfo,
@@ -119,6 +121,7 @@ export class DubbingStore {
   dubbingPublicUrl = $state<string | null>(null);
   batches = $state<DubbingBatchRecord[]>([]);
   batchesLoading = $state(false);
+  queueReorderPending = $state(false);
   lastSyncedAt = $state<number | null>(null);
   filter = $state<DubbingQueueFilter>('all');
   search = $state('');
@@ -1104,7 +1107,21 @@ export class DubbingStore {
         continue;
       }
 
+      if (live.event_type === 'queue.reordered') {
+        if (!this.queueReorderPending && this.managementMounted) {
+          sawStructuralChange = true;
+        }
+        continue;
+      }
+
       if (live.event_type === 'batch.delta' && live.batch_id) {
+        const action = typeof unwrapped.action === 'string' ? unwrapped.action : '';
+        if (action === 'reordered' || action === 'jobs_reordered') {
+          if (!this.queueReorderPending && this.managementMounted) {
+            sawStructuralChange = true;
+          }
+          continue;
+        }
         const deltaPatch =
           unwrapped.delta && typeof unwrapped.delta === 'object' && !Array.isArray(unwrapped.delta)
             ? (unwrapped.delta as Record<string, unknown>)
@@ -1114,6 +1131,14 @@ export class DubbingStore {
         if (live.progress !== null) batchPatch.progress = live.progress;
         const applied = this.applyBatchPatchInPlace(live.batch_id, batchPatch);
         if (!applied && this.managementMounted) {
+          sawStructuralChange = true;
+        }
+        continue;
+      }
+
+      if (live.event_type === 'batch.delta' && !live.batch_id) {
+        const action = typeof unwrapped.action === 'string' ? unwrapped.action : '';
+        if (action === 'reordered' && !this.queueReorderPending && this.managementMounted) {
           sawStructuralChange = true;
         }
         continue;
@@ -1200,6 +1225,101 @@ export class DubbingStore {
         .catch(() => {
           /* Keep last known state on transient refresh error. */
         });
+    }
+  }
+
+  async reorderBatches(batchIds: string[]): Promise<boolean> {
+    if (this.queueReorderPending || batchIds.length === 0) return false;
+    const snapshot = this.batches.map((b) => ({ ...b }));
+    const orderRank = new Map<string, number>();
+    batchIds.forEach((id, idx) => orderRank.set(id, (idx + 1) * 10));
+
+    let nextRank = (batchIds.length + 1) * 10;
+    const reordered = this.batches
+      .map((b) => {
+        const id = batchIdOf(b);
+        const rank = orderRank.get(id);
+        return {
+          ...b,
+          queue_order: rank ?? nextRank++,
+        } as DubbingBatchRecord;
+      })
+      .toSorted((a, b) => Number(a.queue_order ?? 0) - Number(b.queue_order ?? 0));
+
+    this.queueReorderPending = true;
+    this.batches = reordered;
+    try {
+      const res = await reorderDubbingBatches(batchIds);
+      if (Array.isArray(res?.order) && res.order.length > 0) {
+        const persisted = new Map<string, number>();
+        res.order.forEach((id, idx) => persisted.set(id, (idx + 1) * 10));
+        this.batches = this.batches
+          .map((b) => {
+            const id = batchIdOf(b);
+            const r = persisted.get(id);
+            return r != null ? ({ ...b, queue_order: r } as DubbingBatchRecord) : b;
+          })
+          .toSorted((a, b) => Number(a.queue_order ?? 0) - Number(b.queue_order ?? 0));
+      }
+      return true;
+    } catch (err) {
+      this.batches = snapshot;
+      toasts.error(formatDubbingApiError(err, 'Failed to reorder batches. Order restored.'));
+      return false;
+    } finally {
+      this.queueReorderPending = false;
+    }
+  }
+
+  async reorderBatchJobs(batchId: string, jobIds: string[]): Promise<boolean> {
+    if (this.queueReorderPending || !batchId || jobIds.length === 0) return false;
+    const targetIdx = this.batches.findIndex((b) => batchIdOf(b) === batchId);
+    if (targetIdx < 0) return false;
+
+    const targetBatch = this.batches[targetIdx];
+    const origJobs = Array.isArray(targetBatch.jobs) ? targetBatch.jobs.map((j) => ({ ...j })) : [];
+    const orderRank = new Map<string, number>();
+    jobIds.forEach((id, idx) => orderRank.set(id, (idx + 1) * 10));
+    let nextRank = (jobIds.length + 1) * 10;
+
+    const reorderedJobs = origJobs
+      .map((j) => {
+        const id = jobIdOf(j);
+        const rank = orderRank.get(id);
+        return { ...j, queue_order: rank ?? nextRank++ } as DubbingJobRecord;
+      })
+      .toSorted((a, b) => Number(a.queue_order ?? 0) - Number(b.queue_order ?? 0));
+
+    this.queueReorderPending = true;
+    this.batches = this.batches.map((b, i) =>
+      i === targetIdx ? ({ ...b, jobs: reorderedJobs } as DubbingBatchRecord) : b,
+    );
+    try {
+      const res = await reorderDubbingBatchJobs(batchId, jobIds);
+      if (Array.isArray(res?.order) && res.order.length > 0) {
+        const persisted = new Map<string, number>();
+        res.order.forEach((id, idx) => persisted.set(id, (idx + 1) * 10));
+        this.batches = this.batches.map((b) => {
+          if (batchIdOf(b) !== batchId || !Array.isArray(b.jobs)) return b;
+          const sorted = b.jobs
+            .map((j) => {
+              const id = jobIdOf(j);
+              const r = persisted.get(id);
+              return r != null ? ({ ...j, queue_order: r } as DubbingJobRecord) : j;
+            })
+            .toSorted((a, b2) => Number(a.queue_order ?? 0) - Number(b2.queue_order ?? 0));
+          return { ...b, jobs: sorted } as DubbingBatchRecord;
+        });
+      }
+      return true;
+    } catch (err) {
+      this.batches = this.batches.map((b) =>
+        batchIdOf(b) === batchId ? ({ ...b, jobs: origJobs } as DubbingBatchRecord) : b,
+      );
+      toasts.error(formatDubbingApiError(err, 'Failed to reorder jobs. Order restored.'));
+      return false;
+    } finally {
+      this.queueReorderPending = false;
     }
   }
 

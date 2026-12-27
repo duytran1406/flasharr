@@ -869,6 +869,8 @@ export interface LaunchPayloadInput {
   setViDefaultTrack: boolean;
   autoRefreshJellyfin: boolean;
   reviewInStudio?: boolean;
+  pauseAfterTranslate?: boolean;
+  approvedTranslationSrt?: string;
   forceOverwrite: boolean;
   onItemError: OnItemErrorPolicy;
   launchMode: 'auto' | 'pause_review';
@@ -937,6 +939,7 @@ export function buildLaunchPayload(input: LaunchPayloadInput): DubbingBatchPlanP
     set_vi_default_track: input.setViDefaultTrack,
     auto_refresh_jellyfin: input.autoRefreshJellyfin,
     review_in_studio: Boolean(input.reviewInStudio),
+    pause_after_translate: Boolean(input.pauseAfterTranslate),
     force: input.forceOverwrite,
     auto_approve: autoApprove,
     review_mode: autoApprove ? 'auto' : 'preview_required',
@@ -988,6 +991,14 @@ export function buildLaunchPayload(input: LaunchPayloadInput): DubbingBatchPlanP
   ).trim();
   if (resolvedHonorificHint) {
     options.honorific_hint = resolvedHonorificHint;
+  }
+
+  const trimmedApprovedSrt =
+    typeof input.approvedTranslationSrt === 'string'
+      ? input.approvedTranslationSrt.trim()
+      : '';
+  if (trimmedApprovedSrt) {
+    options.approved_translation_srt = input.approvedTranslationSrt;
   }
 
   // Merge ONLY user-changed engine overrides (thin delta), never forwarding removed keys.

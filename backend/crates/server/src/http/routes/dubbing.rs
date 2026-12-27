@@ -462,6 +462,63 @@ pub async fn resume_batch(
     ))
 }
 
+pub async fn reorder_batches(
+    State(state): State<AppState>,
+    ApiJson(body): ApiJson<Value>,
+) -> Result<Response, ApiError> {
+    let Some(batch_ids) = body.get("batch_ids").and_then(Value::as_array) else {
+        return Err(ApiError::bad_request("batch_ids must be an array of IDs."));
+    };
+    let clean_ids: Vec<String> = batch_ids
+        .iter()
+        .map(|v| {
+            v.as_str()
+                .ok_or_else(|| ApiError::bad_request("batch_ids must contain only strings."))
+                .and_then(|s| validate_segment(s, "batch_id"))
+        })
+        .collect::<Result<_, _>>()?;
+    Ok(json_response(
+        state
+            .dubbing()?
+            .proxy_json(
+                DubbingMethod::Post,
+                "/api/v1/batches/reorder",
+                Some(serde_json::json!({ "batch_ids": clean_ids })),
+            )
+            .await?,
+    ))
+}
+
+pub async fn reorder_batch_jobs(
+    State(state): State<AppState>,
+    ApiPath(batch_id): ApiPath<String>,
+    ApiJson(body): ApiJson<Value>,
+) -> Result<Response, ApiError> {
+    let id = validate_segment(&batch_id, "batch_id")?;
+    let Some(job_ids) = body.get("job_ids").and_then(Value::as_array) else {
+        return Err(ApiError::bad_request("job_ids must be an array of IDs."));
+    };
+    let clean_ids: Vec<String> = job_ids
+        .iter()
+        .map(|v| {
+            v.as_str()
+                .ok_or_else(|| ApiError::bad_request("job_ids must contain only strings."))
+                .and_then(|s| validate_segment(s, "job_id"))
+        })
+        .collect::<Result<_, _>>()?;
+    let path = format!("/api/v1/batches/{id}/jobs/reorder");
+    Ok(json_response(
+        state
+            .dubbing()?
+            .proxy_json(
+                DubbingMethod::Post,
+                &path,
+                Some(serde_json::json!({ "job_ids": clean_ids })),
+            )
+            .await?,
+    ))
+}
+
 pub async fn get_job_cues(
     State(state): State<AppState>,
     ApiPath(job_id): ApiPath<String>,

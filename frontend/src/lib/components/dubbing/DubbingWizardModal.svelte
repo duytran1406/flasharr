@@ -165,6 +165,8 @@
   let setViDefaultTrack = $state(false);
   let autoRefreshJellyfin = $state(true);
   let reviewInStudio = $state(false);
+  let pauseAfterTranslate = $state(false);
+  let approvedTranslationSrt = $state('');
   let forceOverwrite = $state(false);
   let onItemError = $state<OnItemErrorPolicy>('skip_and_retry_end');
   let launchMode = $state<'auto' | 'pause_review'>('auto');
@@ -964,6 +966,8 @@
         setViDefaultTrack,
         autoRefreshJellyfin,
         reviewInStudio,
+        pauseAfterTranslate,
+        approvedTranslationSrt,
         forceOverwrite,
         onItemError,
         launchMode,
@@ -1451,6 +1455,26 @@
                       <input type="checkbox" class="dw-checkbox" bind:checked={reviewInStudio} />
                       <span>Review in Dubarr Studio before publish</span>
                     </label>
+                    <label class="dw-cb-row">
+                      <input type="checkbox" class="dw-checkbox" bind:checked={pauseAfterTranslate} />
+                      <span>Pause after translate before paid TTS</span>
+                    </label>
+                  </div>
+
+                  <div class="dw-field">
+                    <label class="dw-label" for="{uid}-approved-srt">
+                      Pre-approved Vietnamese SRT (optional)
+                    </label>
+                    <textarea
+                      id="{uid}-approved-srt"
+                      class="dw-textarea mono"
+                      rows="4"
+                      placeholder={"1\n00:00:01,000 --> 00:00:03,000\nXin chào mọi người!"}
+                      bind:value={approvedTranslationSrt}
+                    ></textarea>
+                    <span class="dw-hint">
+                      Bypasses LLM translation while preserving casting, alignment, TTS, and mix.
+                    </span>
                   </div>
 
                   {#if !isSingleItem}

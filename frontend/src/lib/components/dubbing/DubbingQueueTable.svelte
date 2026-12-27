@@ -22,6 +22,7 @@
     FileAudio,
     FolderKanban,
     FunnelX,
+    GripVertical,
     Inbox,
     MoreHorizontal,
     Pause,
@@ -54,6 +55,7 @@
   import LucianPagination from '$lib/components/ui/LucianPagination.svelte';
   import LucianSelect from '$lib/components/ui/LucianSelect.svelte';
   import DubbingContextMenu, { type ContextMenuItem } from './DubbingContextMenu.svelte';
+  import DubbingDegradationsPills from './DubbingDegradationsPills.svelte';
   import DubbingStatusBadge from './DubbingStatusBadge.svelte';
   import LucianBulkDock, { type LucianBulkAction } from './lucian/LucianBulkDock.svelte';
   import { PAGE_SIZE_OPTIONS } from '$lib/components/downloads/downloadsHelpers';
@@ -119,6 +121,8 @@
     onDeleteJob: (jobId: string) => void;
     onCancelBatch: (batchId: string) => void;
     onDeleteBatch: (batchId: string) => void;
+    onReorderBatches?: (batchIds: string[]) => void;
+    onReorderBatchJobs?: (batchId: string, jobIds: string[]) => void;
   }
 
   type PendingDestructiveAction =
@@ -177,6 +181,8 @@
     onDeleteJob,
     onCancelBatch,
     onDeleteBatch,
+    onReorderBatches,
+    onReorderBatchJobs,
   }: Props = $props();
 
   let sourceFilter = $state<DubbingSourceFilter>('all');
@@ -188,6 +194,8 @@
   let lastCheckedJobId = $state<string | null>(null);
   let currentPage = $state(1);
   let pageSize = $state<number>(PAGE_SIZE_OPTIONS[0]);
+  let dragSource = $state<{ scope: 'batch'; id: string } | { scope: 'job'; batchId: string; id: string } | null>(null);
+  let dragOverKey = $state<string | null>(null);
   let pendingAction = $state<PendingDestructiveAction | null>(null);
   let failedPosters = new SvelteSet<string>();
   let ctxMenu = $state<{
@@ -497,6 +505,100 @@
     return sortDir === 'asc' ? 'ascending' : 'descending';
   }
 
+  function orderedBatchIds(): string[] {
+    return batches
+      .toSorted((a, b) => {
+        const oa = Number(a.queue_order ?? 0) > 0 ? Number(a.queue_order) : Number.MAX_SAFE_INTEGER;
+        const ob = Number(b.queue_order ?? 0) > 0 ? Number(b.queue_order) : Number.MAX_SAFE_INTEGER;
+        return oa - ob;
+      })
+      .map((b) => String(b.batch_id ?? b.id ?? '').trim())
+      .filter(Boolean);
+  }
+
+  function orderedChildJobIds(batchId: string): string[] {
+    const target = batches.find((b) => String(b.batch_id ?? b.id ?? '').trim() === batchId);
+    const jobs = Array.isArray(target?.jobs) ? target.jobs : [];
+    return jobs
+      .toSorted((a, b) => {
+        const oa = Number(a.queue_order ?? 0) > 0 ? Number(a.queue_order) : Number.MAX_SAFE_INTEGER;
+        const ob = Number(b.queue_order ?? 0) > 0 ? Number(b.queue_order) : Number.MAX_SAFE_INTEGER;
+        return oa - ob;
+      })
+      .map((j) => String(j.job_id ?? j.id ?? '').trim())
+      .filter(Boolean);
+  }
+
+  function moveBatchByDelta(batchId: string, delta: number) {
+    if (!onReorderBatches || readOnly) return;
+    const ids = orderedBatchIds();
+    const from = ids.indexOf(batchId);
+    if (from < 0) return;
+    const to = Math.max(0, Math.min(ids.length - 1, from + delta));
+    if (to === from) return;
+    const [moved] = ids.splice(from, 1);
+    ids.splice(to, 0, moved);
+    sortBy = 'queue_order';
+    sortDir = 'asc';
+    onReorderBatches(ids);
+  }
+
+  function moveChildJobByDelta(batchId: string, jobId: string, delta: number) {
+    if (!onReorderBatchJobs || readOnly) return;
+    const ids = orderedChildJobIds(batchId);
+    const from = ids.indexOf(jobId);
+    if (from < 0) return;
+    const to = Math.max(0, Math.min(ids.length - 1, from + delta));
+    if (to === from) return;
+    const [moved] = ids.splice(from, 1);
+    ids.splice(to, 0, moved);
+    sortBy = 'queue_order';
+    sortDir = 'asc';
+    onReorderBatchJobs(batchId, ids);
+  }
+
+  function moveBatchToTarget(fromId: string, toId: string) {
+    if (!onReorderBatches || readOnly || fromId === toId) return;
+    const ids = orderedBatchIds();
+    const from = ids.indexOf(fromId);
+    const to = ids.indexOf(toId);
+    if (from < 0 || to < 0) return;
+    const [moved] = ids.splice(from, 1);
+    ids.splice(to, 0, moved);
+    sortBy = 'queue_order';
+    sortDir = 'asc';
+    onReorderBatches(ids);
+  }
+
+  function moveChildJobToTarget(batchId: string, fromId: string, toId: string) {
+    if (!onReorderBatchJobs || readOnly || fromId === toId) return;
+    const ids = orderedChildJobIds(batchId);
+    const from = ids.indexOf(fromId);
+    const to = ids.indexOf(toId);
+    if (from < 0 || to < 0) return;
+    const [moved] = ids.splice(from, 1);
+    ids.splice(to, 0, moved);
+    sortBy = 'queue_order';
+    sortDir = 'asc';
+    onReorderBatchJobs(batchId, ids);
+  }
+
+  function handleHandleKeydown(
+    e: KeyboardEvent,
+    scope: 'batch' | 'job',
+    batchId: string,
+    jobId: string,
+  ) {
+    if (!e.altKey) return;
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      e.stopPropagation();
+      const delta = e.key === 'ArrowUp' ? -1 : 1;
+      if (scope === 'batch') moveBatchByDelta(batchId, delta);
+      else moveChildJobByDelta(batchId, jobId, delta);
+    }
+  }
+
   function requestDestructiveConfirm(action: PendingDestructiveAction) {
     pendingAction = action;
   }
@@ -804,11 +906,82 @@
   </span>
 {/snippet}
 
-{#snippet jobLeadContent(job: NormalizedQueueJob, scopeFallback?: string | null)}
+{#snippet queueOrderHandle(
+  scope: 'batch' | 'job',
+  batchId: string,
+  jobId: string,
+  orderValue: number,
+  disabled: boolean,
+)}
+  {@const handleKey = scope === 'batch' ? `batch:${batchId}` : `job:${batchId}:${jobId}`}
+  {@const displayRank = orderValue > 0 ? `#${orderValue}` : '—'}
+  <button
+    type="button"
+    class="dq-order-handle"
+    class:is-drag-over={dragOverKey === handleKey}
+    draggable={!disabled && !readOnly}
+    disabled={disabled || readOnly}
+    aria-label={`Queue order ${displayRank}. Use Alt+Up or Alt+Down to reorder`}
+    title="Drag to reorder · Alt+↑ / Alt+↓ (affects next claim; never kills running jobs)"
+    onclick={(e) => e.stopPropagation()}
+    ondblclick={(e) => e.stopPropagation()}
+    onkeydown={(e) => handleHandleKeydown(e, scope, batchId, jobId)}
+    ondragstart={(e) => {
+      dragSource = scope === 'batch' ? { scope: 'batch', id: batchId } : { scope: 'job', batchId, id: jobId };
+      e.dataTransfer?.setData('text/plain', handleKey);
+      if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+    }}
+    ondragover={(e) => {
+      if (!dragSource) return;
+      if (dragSource.scope !== scope) return;
+      if (scope === 'job' && dragSource.scope === 'job' && dragSource.batchId !== batchId) return;
+      e.preventDefault();
+      dragOverKey = handleKey;
+    }}
+    ondragleave={() => {
+      if (dragOverKey === handleKey) dragOverKey = null;
+    }}
+    ondrop={(e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const src = dragSource;
+      dragSource = null;
+      dragOverKey = null;
+      if (!src || src.scope !== scope) return;
+      if (scope === 'batch' && src.scope === 'batch') {
+        moveBatchToTarget(src.id, batchId);
+      } else if (scope === 'job' && src.scope === 'job' && src.batchId === batchId) {
+        moveChildJobToTarget(batchId, src.id, jobId);
+      }
+    }}
+    ondragend={() => {
+      dragSource = null;
+      dragOverKey = null;
+    }}
+  >
+    <GripVertical size={11} aria-hidden="true" />
+    <span class="mono">{displayRank}</span>
+  </button>
+{/snippet}
+
+{#snippet jobLeadContent(
+  job: NormalizedQueueJob,
+  scopeFallback?: string | null,
+  reorderCtx?: { scope: 'batch' | 'job'; batchId: string; orderValue: number },
+)}
   {@const jSrc = sourceBadge(job.inputSource)}
   {@const fileName = formatSourceFileName(job.sourcePath)}
   {@const ioBadge = formatIntroOutroBadge(job.introOutro)}
   <div class="dq-title-row">
+    {#if reorderCtx && (reorderCtx.scope === 'batch' ? onReorderBatches : onReorderBatchJobs)}
+      {@render queueOrderHandle(
+        reorderCtx.scope,
+        reorderCtx.batchId,
+        job.jobId,
+        reorderCtx.orderValue,
+        dubbingStore.queueReorderPending,
+      )}
+    {/if}
     <button
       type="button"
       class="dq-title-btn"
@@ -843,6 +1016,9 @@
       #{shortId(job.jobId || scopeFallback || '')}
     </span>
   </div>
+  {#if job.degradations.length > 0}
+    <DubbingDegradationsPills degradations={job.degradations} compact />
+  {/if}
   {#if job.error}
     <div class="dq-error-line" title={job.error}>
       <AlertTriangle size={12} aria-hidden="true" />
@@ -1244,6 +1420,15 @@
         </Button>
       {/if}
 
+      <Button
+        variant={sortBy === 'queue_order' ? 'secondary' : 'ghost'}
+        size="sm"
+        onclick={() => toggleSort('queue_order')}
+        title="Sort by persisted queue_order (next-claim priority)"
+      >
+        <GripVertical size={13} aria-hidden="true" /> Order
+      </Button>
+
       {#if !readOnly && onBulkAction}
         <Button
           variant="ghost"
@@ -1480,7 +1665,11 @@
                 {/snippet}
 
                 {#snippet lead()}
-                  {@render jobLeadContent(job, row.batch.scope_ref)}
+                  {@render jobLeadContent(job, row.batch.scope_ref, {
+                    scope: 'batch',
+                    batchId: job.batchId || String(row.batch.batch_id ?? row.batch.id ?? ''),
+                    orderValue: row.queueOrder,
+                  })}
                 {/snippet}
 
                 {#snippet cells()}
@@ -1599,6 +1788,15 @@
 
                 {#snippet lead()}
                   <div class="batch-name-row">
+                    {#if onReorderBatches}
+                      {@render queueOrderHandle(
+                        'batch',
+                        row.batchId,
+                        '',
+                        row.queueOrder,
+                        dubbingStore.queueReorderPending,
+                      )}
+                    {/if}
                     <span class="batch-name" title={row.title}>{row.title}</span>
                     <span class="batch-count">
                       ({row.jobs.length} {row.jobs.length === 1 ? 'job' : 'jobs'})
@@ -1830,7 +2028,11 @@
                       {/snippet}
 
                       {#snippet lead()}
-                        {@render jobLeadContent(child, row.batchId)}
+                        {@render jobLeadContent(child, row.batchId, {
+                          scope: 'job',
+                          batchId: row.batchId,
+                          orderValue: child.queueOrder,
+                        })}
                       {/snippet}
 
                       {#snippet cells()}
