@@ -24,8 +24,9 @@ pub use evidence::{
     PayloadRole, TorrentEvidence, TorrentScope,
 };
 pub use file_select::{
-    episode_in_season_context, explicit_season_in_path, is_sample_or_extra, is_video_file,
-    normalize_selected_path, parse_episode_coordinates, select_torrent_file_indices,
+    episode_in_season_context, explicit_season_in_path, find_dangerous_files, has_playable_video,
+    is_dangerous_file, is_sample_or_extra, is_video_file, normalize_selected_path,
+    parse_episode_coordinates, select_torrent_file_indices, DANGEROUS_EXTS,
 };
 pub use identity::{build_magnet_url, hosted_file_id, ReleaseIdentity};
 pub use metainfo::{inspect_metainfo, is_media_path, Metainfo, MetainfoFile};

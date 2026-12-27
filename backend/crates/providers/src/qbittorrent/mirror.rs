@@ -7,11 +7,11 @@
 
 use std::collections::HashMap;
 
-use flasharr_core::ports::{ClientItem, ClientItemState, ClientRef};
+use flasharr_core::ports::{ClientFileSnapshot, ClientItem, ClientItemState, ClientRef};
 
 use super::{
     download_client::acquisition_from_tags,
-    models::{SyncData, Torrent, TransferInfo},
+    models::{SyncData, Torrent, TorrentFile, TransferInfo},
     settings::PathMap,
     state,
 };
@@ -52,6 +52,8 @@ pub struct Mirror {
     rows: HashMap<String, Row>,
     /// Lower-case info hash → primary tracker host, from `sync/maindata`.
     tracker_hosts: HashMap<String, String>,
+    /// Lower-case info hash → latest per-file progress snapshots from `torrents/files`.
+    file_snapshots: HashMap<String, Vec<ClientFileSnapshot>>,
     /// Categories and tags from the last sync.
     categories: Vec<String>,
     tags: Vec<String>,
@@ -75,6 +77,7 @@ impl Mirror {
             path_map,
             rows: HashMap::new(),
             tracker_hosts: HashMap::new(),
+            file_snapshots: HashMap::new(),
             categories: Vec::new(),
             tags: Vec::new(),
             last_health: None,
@@ -87,6 +90,7 @@ impl Mirror {
     pub fn reset(&mut self) {
         self.rows.clear();
         self.tracker_hosts.clear();
+        self.file_snapshots.clear();
         self.categories.clear();
         self.tags.clear();
         self.last_rid = 0;
@@ -101,6 +105,7 @@ impl Mirror {
         if sync.full_update {
             self.rows.clear();
             self.tracker_hosts.clear();
+            self.file_snapshots.retain(|h, _| sync.torrents.contains_key(h));
         }
         let mut changed = Vec::new();
         let mut removed = Vec::new();
@@ -129,7 +134,14 @@ impl Mirror {
                 .map(|row| row.torrent.clone())
                 .unwrap_or_default();
             patch.apply_to(&mut torrent);
-            let item = make_item(&self.client_id, self.path_map.as_ref(), &hash, &torrent);
+            let files = self.file_snapshots.get(&hash).cloned().unwrap_or_default();
+            let item = make_item(
+                &self.client_id,
+                self.path_map.as_ref(),
+                &hash,
+                &torrent,
+                files,
+            );
             match self.rows.get(&hash) {
                 Some(existing) if existing.item == item => {}
                 _ => changed.push(item.clone()),
@@ -140,6 +152,7 @@ impl Mirror {
         // Apply removals.
         for hash in sync.torrents_removed {
             self.tracker_hosts.remove(&hash);
+            self.file_snapshots.remove(&hash);
             if self.rows.remove(&hash).is_some() {
                 removed.push(ClientRef {
                     client: self.client_id.clone(),
@@ -153,6 +166,75 @@ impl Mirror {
             removed,
             health: None,
         }
+    }
+
+    /// Updates cached per-file progress snapshots for `hash` and rebuilds the
+    /// tracked `ClientItem`. Returns `Some(item)` only when the item changed so
+    /// redundant events are suppressed.
+    pub fn set_files(&mut self, hash: &str, files: Vec<ClientFileSnapshot>) -> Option<ClientItem> {
+        let key = hash.trim().to_ascii_lowercase();
+        let row = self.rows.get_mut(&key)?;
+        self.file_snapshots.insert(key.clone(), files.clone());
+        let item = make_item(
+            &self.client_id,
+            self.path_map.as_ref(),
+            &key,
+            &row.torrent,
+            files,
+        );
+        if row.item == item {
+            None
+        } else {
+            row.item = item.clone();
+            Some(item)
+        }
+    }
+
+    /// Converts qBittorrent `/api/v2/torrents/files` entries into normalized
+    /// [`ClientFileSnapshot`] values, stripping a leading `{torrent_name}/`
+    /// folder prefix when all files share that single wrapper directory.
+    pub fn files_to_snapshots(torrent_name: &str, files: &[TorrentFile]) -> Vec<ClientFileSnapshot> {
+        let wrapper = torrent_name.trim().replace('\\', "/");
+        let wrapper_prefix = (!wrapper.is_empty()).then(|| format!("{}/", wrapper.trim_end_matches('/')));
+        files
+            .iter()
+            .filter_map(|file| {
+                let raw = file.name.trim().replace('\\', "/");
+                let cleaned = raw.trim_start_matches("./").trim_start_matches('/');
+                if cleaned.is_empty() || cleaned.contains('\0') {
+                    return None;
+                }
+                let relative = wrapper_prefix
+                    .as_deref()
+                    .and_then(|prefix| cleaned.strip_prefix(prefix))
+                    .filter(|rest| !rest.is_empty())
+                    .unwrap_or(cleaned);
+                if relative
+                    .split('/')
+                    .any(|seg| seg.is_empty() || seg == "." || seg == "..")
+                {
+                    return None;
+                }
+                let total = u64::try_from(file.size.max(0)).unwrap_or(0);
+                let ratio = if file.progress.is_finite() {
+                    file.progress.clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                let done_bytes = ((total as f64) * ratio).round().clamp(0.0, total as f64) as u64;
+                let selected = file.priority != 0;
+                let ready = selected && total > 0 && ratio >= 1.0;
+                let index = usize::try_from(file.index).ok();
+                Some(ClientFileSnapshot {
+                    name: relative.to_owned(),
+                    index,
+                    total_bytes: Some(total),
+                    done_bytes,
+                    selected,
+                    ready,
+                })
+            })
+            .collect()
     }
 
     /// Applies a transfer info update (no events emitted for this).
@@ -243,6 +325,7 @@ fn make_item(
     path_map: Option<&PathMap>,
     hash: &str,
     torrent: &super::models::Torrent,
+    files: Vec<ClientFileSnapshot>,
 ) -> ClientItem {
     let reference = ClientRef {
         client: client_id.clone(),
@@ -263,7 +346,7 @@ fn make_item(
         state: state::map(torrent),
         progress: state::progress_of(torrent),
         content_path,
-        files: Vec::new(),
+        files,
         title,
     }
 }
@@ -504,5 +587,73 @@ mod tests {
         hashes.sort_unstable();
         assert_eq!(hashes, vec!["aaa", "bbb"]);
         assert_eq!(m.client_id(), &id());
+    }
+
+    #[test]
+    fn files_to_snapshots_strips_wrapper_prefix_and_computes_bytes_and_selection() {
+        let raw = vec![
+            TorrentFile {
+                index: 0,
+                name: "Pursuit.of.Jade.S01/01.mp4".into(),
+                size: 1000,
+                progress: 0.917,
+                priority: 1,
+                ..TorrentFile::default()
+            },
+            TorrentFile {
+                index: 1,
+                name: "Pursuit.of.Jade.S01/02.mp4".into(),
+                size: 500,
+                progress: 1.0,
+                priority: 1,
+                ..TorrentFile::default()
+            },
+            TorrentFile {
+                index: 2,
+                name: "Pursuit.of.Jade.S01/sample.mp4".into(),
+                size: 200,
+                progress: 0.0,
+                priority: 0,
+                ..TorrentFile::default()
+            },
+        ];
+        let snaps = Mirror::files_to_snapshots("Pursuit.of.Jade.S01", &raw);
+        assert_eq!(snaps.len(), 3);
+        assert_eq!(snaps[0].name, "01.mp4");
+        assert_eq!(snaps[0].index, Some(0));
+        assert_eq!(snaps[0].done_bytes, 917);
+        assert!(snaps[0].selected && !snaps[0].ready);
+        assert_eq!(snaps[1].name, "02.mp4");
+        assert_eq!(snaps[1].done_bytes, 500);
+        assert!(snaps[1].selected && snaps[1].ready);
+        assert_eq!(snaps[2].name, "sample.mp4");
+        assert!(!snaps[2].selected && !snaps[2].ready);
+    }
+
+    #[test]
+    fn set_files_emits_only_on_change_and_survives_partial_sync() {
+        let mut m = Mirror::new(id());
+        m.apply(sync(true, &[("aaa", "downloading", 0.5)], vec![]));
+        let snap = Mirror::files_to_snapshots(
+            "Show",
+            &[TorrentFile {
+                index: 0,
+                name: "Show/01.mp4".into(),
+                size: 1000,
+                progress: 0.5,
+                priority: 1,
+                ..TorrentFile::default()
+            }],
+        );
+        let first = m.set_files("aaa", snap.clone()).expect("first set emits");
+        assert_eq!(first.files.len(), 1);
+        assert_eq!(first.files[0].done_bytes, 500);
+        assert!(m.set_files("aaa", snap).is_none(), "identical files suppressed");
+
+        // Partial maindata update without files retains cached file snapshots
+        let d = m.apply(sync(false, &[("aaa", "downloading", 0.6)], vec![]));
+        assert_eq!(d.changed.len(), 1);
+        assert_eq!(d.changed[0].files.len(), 1);
+        assert_eq!(d.changed[0].files[0].done_bytes, 500);
     }
 }

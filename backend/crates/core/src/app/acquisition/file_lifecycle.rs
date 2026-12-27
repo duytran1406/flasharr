@@ -40,17 +40,21 @@ impl Supervisor {
                 acquisition.title = resolved_title.chars().take(200).collect();
             }
         }
-        // ponytail: early import is native-torrent-only; HTTP needs durable
-        // resume checkpoints and non-moving early placement before enabling it.
-        if item.files.is_empty()
-            || !matches!(
-                acquisition.plan.current().map(|step| &step.executor),
-                Some(crate::domain::plan::Executor::Engine {
-                    transport: crate::domain::plan::Transport::NativeTorrent,
-                    ..
-                })
-            )
-        {
+        let is_native_torrent = matches!(
+            acquisition.plan.current().map(|step| &step.executor),
+            Some(crate::domain::plan::Executor::Engine {
+                transport: crate::domain::plan::Transport::NativeTorrent,
+                ..
+            })
+        );
+        let is_external = matches!(
+            acquisition.plan.current().map(|step| &step.executor),
+            Some(crate::domain::plan::Executor::External { .. })
+        );
+        // NativeTorrent supports early per-file placement; External clients (qBittorrent)
+        // merge truthful per-file progress/status for UI visibility and wait for full completion
+        // before placement.
+        if item.files.is_empty() || (!is_native_torrent && !is_external) {
             if acquisition != before
                 && self.repo.save_if_state(&acquisition, before.state).await? == SaveOutcome::Saved
             {
@@ -113,7 +117,9 @@ impl Supervisor {
                 tracking.state,
                 State::Pending | State::Downloading | State::Downloaded
             ) {
-                tracking.state = if snapshot.ready {
+                tracking.state = if !snapshot.selected {
+                    State::Skipped
+                } else if snapshot.ready {
                     State::Downloaded
                 } else {
                     State::Downloading
@@ -129,15 +135,19 @@ impl Supervisor {
             && self.repo.save_if_state(&acquisition, before.state).await? == SaveOutcome::Saved
         {
             self.publish_changed(&acquisition);
-            self.wake(&acquisition.id);
+            if is_native_torrent {
+                self.wake(&acquisition.id);
+            }
         }
-        if acquisition.files.iter().any(|f| {
-            f.tracking.as_ref().is_some_and(|t| {
-                t.selected
-                    && t.ready
-                    && !matches!(t.state, State::Imported | State::Skipped | State::Failed)
+        if is_native_torrent
+            && acquisition.files.iter().any(|f| {
+                f.tracking.as_ref().is_some_and(|t| {
+                    t.selected
+                        && t.ready
+                        && !matches!(t.state, State::Imported | State::Skipped | State::Failed)
+                })
             })
-        }) {
+        {
             self.wake(&acquisition.id);
         }
         Ok(acquisition)
@@ -781,5 +791,67 @@ mod tests {
         assert_eq!(updated.files.len(), 1);
         assert_eq!(updated.files[0].name, "Season 1/E01.mkv");
         assert!(updated.files[0].tracking.is_some());
+    }
+
+    #[tokio::test]
+    async fn external_client_merges_per_file_progress_and_skips_unselected_without_early_place() {
+        use crate::ports::DownloadClient;
+        let (h, supervisor, _, mut acquisition) = setup().await;
+        if let Some(step) = acquisition.plan.current_mut() {
+            step.executor = crate::domain::plan::Executor::External {
+                client: h.client.id(),
+            };
+        }
+        acquisition.files = vec![
+            AcquisitionFile {
+                name: "01.mp4".to_owned(),
+                size_bytes: Some(1000),
+                placed_path: None,
+                tracking: None,
+            },
+            AcquisitionFile {
+                name: "02.mp4".to_owned(),
+                size_bytes: Some(500),
+                placed_path: None,
+                tracking: None,
+            },
+        ];
+        h.repo
+            .save_if_state(&acquisition, AcquisitionState::Downloading)
+            .await
+            .unwrap();
+
+        let mut item = h.item(&acquisition.id, ClientItemState::Downloading, 0);
+        item.files = vec![
+            ClientFileSnapshot {
+                name: "01.mp4".into(),
+                index: Some(0),
+                total_bytes: Some(1000),
+                done_bytes: 917,
+                selected: true,
+                ready: false,
+            },
+            ClientFileSnapshot {
+                name: "02.mp4".into(),
+                index: Some(1),
+                total_bytes: Some(500),
+                done_bytes: 0,
+                selected: false,
+                ready: false,
+            },
+        ];
+        supervisor.on_client_item(item).await.unwrap();
+        let updated = h.get(&acquisition.id).await;
+        assert_eq!(updated.state, AcquisitionState::Downloading);
+        assert_eq!(updated.files[0].tracking.as_ref().unwrap().done_bytes, 917);
+        assert_eq!(
+            updated.files[0].tracking.as_ref().unwrap().state,
+            State::Downloading
+        );
+        assert_eq!(
+            updated.files[1].tracking.as_ref().unwrap().state,
+            State::Skipped
+        );
+        assert!(updated.files[0].placed_path.is_none());
     }
 }

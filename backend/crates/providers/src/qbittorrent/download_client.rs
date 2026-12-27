@@ -23,6 +23,7 @@ use flasharr_core::{
 };
 
 use super::{
+    cleaner::QBitCleaner,
     client::{AddOptions, AddOutcome, QBitClient, FLASHARR_TAG},
     sync::QBitSync,
 };
@@ -91,11 +92,16 @@ impl QBitDownloadClient {
         self.client.add_tags(remote_id, &tag_for(acquisition)).await
     }
 
-    async fn apply_file_selection(&self, remote_id: &str, job: &ClientJob) {
+    async fn apply_file_selection(&self, remote_id: &str, job: &ClientJob) -> Result<(), CoreError> {
         for _ in 0..FILE_SELECT_MAX_ATTEMPTS {
             match self.client.torrent_files(remote_id).await {
                 Ok(files) if !files.is_empty() => {
                     let paths: Vec<String> = files.iter().map(|f| f.name.clone()).collect();
+                    if let Some(reason) = QBitCleaner::evaluate_files(&paths) {
+                        tracing::warn!(hash = remote_id, %reason, "qBittorrent: blocking malicious/non-video torrent on submit");
+                        let _ = self.client.delete_bulk(&[remote_id], true).await;
+                        return Err(CoreError::permanent(reason));
+                    }
                     match select_torrent_file_indices(
                         &paths,
                         job.target.as_ref(),
@@ -129,7 +135,7 @@ impl QBitDownloadClient {
                         }
                     }
                     let _ = self.client.resume(remote_id).await;
-                    return;
+                    return Ok(());
                 }
                 Ok(_) | Err(_) => tokio::time::sleep(FILE_SELECT_POLL_DELAY).await,
             }
@@ -139,6 +145,24 @@ impl QBitDownloadClient {
             "qBittorrent: metadata not ready for file selection; resuming full torrent"
         );
         let _ = self.client.resume(remote_id).await;
+        Ok(())
+    }
+
+    async fn resolve_qbit_hashes(&self, remote_id: &str) -> Vec<String> {
+        let target = remote_id.trim().to_ascii_lowercase();
+        let mut hashes = vec![target.clone()];
+        if let Ok(torrents) = self.client.torrents_by_tag(FLASHARR_TAG).await {
+            for torrent in torrents {
+                let t_hash = torrent.hash.trim().to_ascii_lowercase();
+                let matches = t_hash == target
+                    || torrent.infohash_v1.trim().eq_ignore_ascii_case(&target)
+                    || torrent.infohash_v2.trim().eq_ignore_ascii_case(&target);
+                if matches && !t_hash.is_empty() && !hashes.contains(&t_hash) {
+                    hashes.push(t_hash);
+                }
+            }
+        }
+        hashes
     }
 }
 
@@ -190,7 +214,14 @@ impl DownloadClient for QBitDownloadClient {
         let remote_id = locator_hash(locator).ok_or_else(|| {
             CoreError::invalid("qBittorrent needs an info hash to track the torrent")
         })?;
-        let select_files = needs_file_selection(job);
+        let select_files = needs_file_selection(job)
+            && matches!(
+                locator,
+                Locator::Torrent {
+                    source: TorrentSource::TorrentBytes { .. },
+                    ..
+                }
+            );
         let options = self.add_options(job, select_files);
         let outcome = match locator {
             Locator::Torrent {
@@ -225,7 +256,7 @@ impl DownloadClient for QBitDownloadClient {
             self.adopt_duplicate(&remote_id, &job.acquisition).await?;
         }
         if select_files {
-            self.apply_file_selection(&remote_id, job).await;
+            self.apply_file_selection(&remote_id, job).await?;
         }
         self.sync.poke();
         Ok(ClientRef {
@@ -239,7 +270,18 @@ impl DownloadClient for QBitDownloadClient {
             ClientCommand::Pause => self.client.pause(&item.remote_id).await,
             ClientCommand::Resume => self.client.resume(&item.remote_id).await,
             ClientCommand::Remove { delete_files } => {
-                self.client.delete(&item.remote_id, delete_files).await
+                let hashes = self.resolve_qbit_hashes(&item.remote_id).await;
+                let refs: Vec<&str> = hashes.iter().map(String::as_str).collect();
+                let res = self.client.delete_bulk(&refs, delete_files).await;
+                if res.is_ok() {
+                    tracing::info!(
+                        client = %self.id,
+                        hashes = ?hashes,
+                        delete_files,
+                        "qBittorrent: removed torrent(s)"
+                    );
+                }
+                res
             }
         };
         self.sync.poke();
@@ -333,5 +375,122 @@ mod tests {
         let sync = Arc::new(QBitSync::new(http.clone(), mirror, Intervals::default()));
         let client = QBitDownloadClient::new(id, http, sync, None, None);
         assert!(client.snapshot().await.is_err());
+    }
+
+    #[tokio::test]
+    async fn remove_resolves_hybrid_torrent_hash_via_infohash_v1() {
+        use super::super::{mirror::Mirror, sync::Intervals};
+        use axum::{
+            extract::Query,
+            routing::{get, post},
+            Json, Router,
+        };
+        use std::collections::HashMap;
+        use tokio::sync::Mutex;
+
+        let captured = Arc::new(Mutex::new(String::new()));
+        let captured_clone = Arc::clone(&captured);
+        let app = Router::new()
+            .route(
+                "/api/v2/torrents/info",
+                get(|Query(_q): Query<HashMap<String, String>>| async {
+                    Json(serde_json::json!([{
+                        "hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                        "infohash_v1": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "infohash_v2": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                        "tags": "flasharr,flasharr:a1"
+                    }]))
+                }),
+            )
+            .route(
+                "/api/v2/torrents/delete",
+                post(move |body: String| {
+                    let captured = Arc::clone(&captured_clone);
+                    async move {
+                        *captured.lock().await = body;
+                        "Ok."
+                    }
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let id = ClientId::new("qbit-test").unwrap();
+        let http = Arc::new(QBitClient::without_auth(&format!("http://{addr}")).unwrap());
+        let mirror = Arc::new(tokio::sync::Mutex::new(Mirror::new(id.clone())));
+        let sync = Arc::new(QBitSync::new(http.clone(), mirror, Intervals::default()));
+        let client = QBitDownloadClient::new(id.clone(), http, sync, None, None);
+
+        client
+            .control(
+                &ClientRef {
+                    client: id,
+                    remote_id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(),
+                },
+                ClientCommand::Remove { delete_files: true },
+            )
+            .await
+            .unwrap();
+
+        let body = captured.lock().await.clone();
+        assert!(body.contains("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), "{body}");
+        assert!(body.contains("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"), "{body}");
+        assert!(body.contains("deleteFiles=true"), "{body}");
+    }
+
+    #[tokio::test]
+    async fn magnet_submit_does_not_pause_for_selection() {
+        use super::super::{mirror::Mirror, sync::Intervals};
+        use axum::{routing::post, Router};
+        use tokio::sync::Mutex;
+
+        let captured = Arc::new(Mutex::new(String::new()));
+        let captured_clone = Arc::clone(&captured);
+        let app = Router::new().route(
+            "/api/v2/torrents/add",
+            post(move |body: String| {
+                let captured = Arc::clone(&captured_clone);
+                async move {
+                    *captured.lock().await = body;
+                    "Ok."
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let id = ClientId::new("qbit-test").unwrap();
+        let http = Arc::new(QBitClient::without_auth(&format!("http://{addr}")).unwrap());
+        let mirror = Arc::new(tokio::sync::Mutex::new(Mirror::new(id.clone())));
+        let sync = Arc::new(QBitSync::new(http.clone(), mirror, Intervals::default()));
+        let client = QBitDownloadClient::new(id, http, sync, None, None);
+        let hash = "52dac0bbaf24e54c167a07fde4b894e7e7bd5406";
+        let job = ClientJob {
+            acquisition: AcquisitionId::new("a1").unwrap(),
+            payload: JobPayload::Torrent(Locator::Torrent {
+                info_hash: Some(flasharr_core::domain::info_hash::InfoHash::parse(hash).unwrap()),
+                source: TorrentSource::Magnet {
+                    uri: flasharr_core::domain::SensitiveUrl::new(format!(
+                        "magnet:?xt=urn:btih:{hash}"
+                    )),
+                },
+            }),
+            folder: "a1".into(),
+            label: String::new(),
+            resolver: None,
+            target: Some(Target::Season { season: 1 }),
+            selected_files: Vec::new(),
+        };
+
+        client.submit(&job).await.unwrap();
+        let body = captured.lock().await.clone();
+        assert!(!body.contains("paused=true"), "{body}");
+        assert!(!body.contains("stopped=true"), "{body}");
     }
 }

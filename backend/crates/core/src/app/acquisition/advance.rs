@@ -71,7 +71,13 @@ impl Supervisor {
                 AcquisitionState::Queued => self.start(&acquisition).await?,
                 AcquisitionState::Resolving => self.resolve_step(acquisition).await?,
                 AcquisitionState::Downloading | AcquisitionState::Placing
-                    if acquisition.files.iter().any(|f| f.tracking.is_some()) =>
+                    if matches!(
+                        acquisition.plan.current().map(|step| &step.executor),
+                        Some(Executor::Engine {
+                            transport: Transport::NativeTorrent,
+                            ..
+                        })
+                    ) && acquisition.files.iter().any(|f| f.tracking.is_some()) =>
                 {
                     let lock = self.file_lock(id);
                     let _guard = lock.lock().await;
@@ -350,14 +356,29 @@ impl Supervisor {
         resuming: bool,
     ) -> Result<(), CoreError> {
         let remote_id = reference.remote_id.clone();
-        let applied = self
+        let applied = match self
             .apply(&acquisition, AcquisitionEvent::Resolved, |a| {
                 if let Some(step) = a.plan.current_mut() {
                     step.status = StepStatus::Running;
                     step.remote_id = Some(remote_id);
                 }
             })
-            .await?;
+            .await
+        {
+            Ok(applied) => applied,
+            Err(error) if error.class() == &ErrorClass::NotFound => {
+                tracing::debug!(
+                    acquisition = %acquisition.id,
+                    client = %reference.client,
+                    remote_id = %reference.remote_id,
+                    "acquisition was removed while submitting; removing orphan job"
+                );
+                self.control(&reference, ClientCommand::Remove { delete_files: true })
+                    .await;
+                return Ok(());
+            }
+            Err(error) => return Err(error),
+        };
         match applied {
             Applied::Saved(_) if resuming => {
                 // A job that was paused may have finished while we were not

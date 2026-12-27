@@ -240,7 +240,7 @@
       case 'emby':
         return 'Set path_from and path_to when Flasharr and your media server mount the library at different container paths.';
       case 'qbittorrent':
-        return 'Enter your qBittorrent WebUI URL (e.g. http://127.0.0.1:8080 when sharing Gluetun). Leave username/password blank if LocalHostAuth bypass is enabled.';
+        return 'Enter your qBittorrent WebUI URL (e.g. http://127.0.0.1:8080 when sharing Gluetun). Authenticate with an API key (recommended for qBittorrent v5+, sent as Bearer token) or Username & Password — API key takes precedence when both are set. Leave all blank only if LocalHostAuth bypass is enabled.';
       case 'torznab':
       case 'rss':
         return 'Supports Torznab, Newznab, and plain RSS feed formats with automatic polite request pacing.';

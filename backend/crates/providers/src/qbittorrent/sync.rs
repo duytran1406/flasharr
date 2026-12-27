@@ -11,6 +11,7 @@
 //! poll now without changing state by itself (ARCHITECTURE section 7).
 
 use std::{
+    collections::HashMap,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -28,6 +29,7 @@ use flasharr_core::{
 };
 
 use super::{
+    cleaner::{QBitCleaner, QBitCleanupPolicy, DEFAULT_SWEEP_INTERVAL},
     client::QBitClient,
     mirror::{Delta, Mirror},
 };
@@ -80,6 +82,9 @@ pub struct Polled {
     pub full_sync: bool,
 }
 
+/// Minimum interval between per-file progress polls per active `flasharr:` torrent.
+const DEFAULT_FILES_POLL_INTERVAL: Duration = Duration::from_secs(3);
+
 /// The poller for one instance.
 pub struct QBitSync {
     client: Arc<QBitClient>,
@@ -89,6 +94,10 @@ pub struct QBitSync {
     intervals: Intervals,
     /// True when the next poll must send `rid=0`.
     needs_full_sync: Mutex<bool>,
+    /// Last time `/api/v2/torrents/files` was refreshed for each active hash.
+    last_files_poll: Mutex<HashMap<String, Instant>>,
+    /// Built-in queue hygiene (malware guard, stalled strikes, seed cleanup).
+    cleaner: Mutex<QBitCleaner>,
 }
 
 impl QBitSync {
@@ -101,6 +110,16 @@ impl QBitSync {
             poke: Notify::new(),
             intervals,
             needs_full_sync: Mutex::new(true),
+            last_files_poll: Mutex::new(HashMap::new()),
+            cleaner: Mutex::new(QBitCleaner::new(QBitCleanupPolicy::default())),
+        }
+    }
+
+    /// Replaces the default queue hygiene policy for this instance.
+    pub fn with_cleanup_policy(self, policy: QBitCleanupPolicy) -> Self {
+        Self {
+            cleaner: Mutex::new(QBitCleaner::new(policy)),
+            ..self
         }
     }
 
@@ -182,7 +201,86 @@ impl QBitSync {
         if let Ok(info) = self.client.transfer_info().await {
             self.mirror.lock().await.set_transfer(info);
         }
+
+        // Refresh truthful per-file progress for active `flasharr:`-tagged torrents
+        // so season/pack views show real per-episode % and status instead of 0% QUEUED.
+        let now = Instant::now();
+        self.refresh_active_torrent_files(now).await;
+
+        // Queue hygiene sweep runs at most once per minute and only touches `flasharr:` torrents.
+        let sweep_due = self.cleaner.lock().await.is_due(now, DEFAULT_SWEEP_INTERVAL);
+        if sweep_due {
+            let (cid, torrents) = {
+                let mirror = self.mirror.lock().await;
+                let list: Vec<_> = mirror.torrents().map(|(_, t)| t.clone()).collect();
+                (mirror.client_id().clone(), list)
+            };
+            let cleanup_events = self
+                .cleaner
+                .lock()
+                .await
+                .sweep(&cid, &self.client, &torrents, now)
+                .await;
+            for event in cleanup_events {
+                let _ = self.events.send(event);
+            }
+        }
         Ok(Polled { delta, full_sync })
+    }
+
+    async fn refresh_active_torrent_files(&self, now: Instant) {
+        let candidates: Vec<(String, String)> = {
+            let mirror = self.mirror.lock().await;
+            let live_hashes: std::collections::HashSet<&str> =
+                mirror.torrents().map(|(h, _)| h).collect();
+            let mut last_map = self.last_files_poll.lock().await;
+            last_map.retain(|h, _| live_hashes.contains(h.as_str()));
+            mirror
+                .torrents()
+                .filter_map(|(hash, torrent)| {
+                    super::download_client::acquisition_from_tags(&torrent.tags)?;
+                    let mapped = super::state::map(torrent);
+                    let active = matches!(
+                        mapped,
+                        flasharr_core::ports::ClientItemState::Downloading
+                            | flasharr_core::ports::ClientItemState::Queued
+                    );
+                    let finished_missing_files = matches!(
+                        mapped,
+                        flasharr_core::ports::ClientItemState::Finished
+                    ) && mirror
+                        .get(hash)
+                        .is_some_and(|item| item.files.is_empty());
+                    if !active && !finished_missing_files {
+                        return None;
+                    }
+                    let due = last_map.get(hash).is_none_or(|prev| {
+                        now.saturating_duration_since(*prev) >= DEFAULT_FILES_POLL_INTERVAL
+                    });
+                    if !due {
+                        return None;
+                    }
+                    last_map.insert(hash.to_owned(), now);
+                    Some((hash.to_owned(), torrent.name.clone()))
+                })
+                .collect()
+        };
+
+        for (hash, torrent_name) in candidates {
+            let Ok(raw_files) = self.client.torrent_files(&hash).await else {
+                continue;
+            };
+            if raw_files.is_empty() {
+                continue;
+            }
+            let snapshots = Mirror::files_to_snapshots(&torrent_name, &raw_files);
+            if snapshots.is_empty() {
+                continue;
+            }
+            if let Some(updated_item) = self.mirror.lock().await.set_files(&hash, snapshots) {
+                let _ = self.events.send(ClientEvent::Changed(updated_item));
+            }
+        }
     }
 
     /// Runs until `shutdown` fires.

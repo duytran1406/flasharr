@@ -611,3 +611,159 @@ fn url_decode_form(body: &str) -> std::collections::HashMap<String, String> {
 fn percent_decode(value: &str) -> String {
     value.replace("%7C", "|").replace('+', " ")
 }
+
+#[tokio::test]
+async fn api_key_sends_bearer_header_without_calling_login() {
+    use axum::http::HeaderMap;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    let login_called = Arc::new(AtomicBool::new(false));
+    let auth_ok = Arc::new(AtomicUsize::new(0));
+    let expected = "Bearer test_api_key_123";
+
+    let login_flag = Arc::clone(&login_called);
+    let check_auth = |headers: &HeaderMap, ok_count: &Arc<AtomicUsize>| {
+        if headers.get("authorization").and_then(|v| v.to_str().ok()) == Some(expected) {
+            ok_count.fetch_add(1, Ordering::SeqCst);
+            true
+        } else {
+            false
+        }
+    };
+
+    let c1 = Arc::clone(&auth_ok);
+    let c2 = Arc::clone(&auth_ok);
+    let c3 = Arc::clone(&auth_ok);
+    let c4 = Arc::clone(&auth_ok);
+    let c5 = Arc::clone(&auth_ok);
+    let c6 = Arc::clone(&auth_ok);
+    let c7 = Arc::clone(&auth_ok);
+
+    let router = Router::new()
+        .route(
+            "/api/v2/auth/login",
+            post(move || {
+                let flag = Arc::clone(&login_flag);
+                async move {
+                    flag.store(true, Ordering::SeqCst);
+                    StatusCode::FORBIDDEN
+                }
+            }),
+        )
+        .route(
+            "/api/v2/app/version",
+            get(move |h: HeaderMap| {
+                let ok = check_auth(&h, &c1);
+                async move { if ok { (StatusCode::OK, "v5.3.0") } else { (StatusCode::FORBIDDEN, "no") } }
+            }),
+        )
+        .route(
+            "/api/v2/app/webapiVersion",
+            get(move |h: HeaderMap| {
+                let ok = check_auth(&h, &c2);
+                async move { if ok { (StatusCode::OK, "2.11.4") } else { (StatusCode::FORBIDDEN, "no") } }
+            }),
+        )
+        .route(
+            "/api/v2/transfer/info",
+            get(move |h: HeaderMap| {
+                let ok = check_auth(&h, &c3);
+                async move { if ok { (StatusCode::OK, "{}") } else { (StatusCode::FORBIDDEN, "no") } }
+            }),
+        )
+        .route(
+            "/api/v2/sync/maindata",
+            get(move |h: HeaderMap| {
+                let ok = check_auth(&h, &c4);
+                async move { if ok { (StatusCode::OK, "{\"rid\":1,\"full_update\":true}") } else { (StatusCode::FORBIDDEN, "no") } }
+            }),
+        )
+        .route(
+            "/api/v2/torrents/info",
+            get(move |h: HeaderMap| {
+                let ok = check_auth(&h, &c5);
+                async move { if ok { (StatusCode::OK, "[]") } else { (StatusCode::FORBIDDEN, "no") } }
+            }),
+        )
+        .route(
+            "/api/v2/torrents/add",
+            post(move |h: HeaderMap| {
+                let ok = check_auth(&h, &c6) && h.get("authorization").is_some();
+                let _ = &c7;
+                async move { if ok { (StatusCode::OK, "Ok.") } else { (StatusCode::FORBIDDEN, "no") } }
+            }),
+        );
+
+    let base = serve(router).await;
+    let client = QBitClient::with_api_key(&base, test_secret("test_api_key_123")).unwrap();
+    assert!(client.uses_api_key());
+
+    let info = client.app_info().await.unwrap();
+    assert_eq!(info.version, "v5.3.0");
+    assert_eq!(info.webapi_version, "2.11.4");
+    client.transfer_info().await.unwrap();
+    client.sync_maindata(0).await.unwrap();
+    assert!(client.torrents().await.unwrap().is_empty());
+    assert_eq!(
+        client
+            .add_by_url("magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567", &AddOptions::default())
+            .await
+            .unwrap(),
+        AddOutcome::Added
+    );
+    assert_eq!(
+        client
+            .add_by_file(b"d4:infode".to_vec(), "sample.torrent", &AddOptions::default())
+            .await
+            .unwrap(),
+        AddOutcome::Added
+    );
+
+    assert!(!login_called.load(Ordering::SeqCst), "API key auth must never call /auth/login");
+    assert_eq!(auth_ok.load(Ordering::SeqCst), 7);
+}
+
+#[test]
+fn api_key_strips_bearer_prefix_and_rejects_empty() {
+    let ok = QBitClient::with_api_key("http://127.0.0.1:8080", test_secret("  Bearer  my_key_99  "));
+    assert!(ok.is_ok());
+    assert!(ok.unwrap().uses_api_key());
+
+    for bad in ["", "   ", "Bearer ", "bearer   "] {
+        let err = match QBitClient::with_api_key("http://127.0.0.1:8080", test_secret(bad)) {
+            Err(e) => e,
+            Ok(_) => panic!("expected invalid error for empty key {bad:?}"),
+        };
+        assert_eq!(err.class(), &ErrorClass::Invalid);
+    }
+}
+
+#[tokio::test]
+async fn api_key_rejection_returns_clear_auth_error() {
+    let router = Router::new()
+        .route("/api/v2/app/version", get(|| async { StatusCode::FORBIDDEN }))
+        .route(
+            "/api/v2/torrents/add",
+            post(|| async { StatusCode::UNAUTHORIZED }),
+        );
+    let base = serve(router).await;
+    let client = QBitClient::with_api_key(&base, test_secret("bad_key")).unwrap();
+
+    let err_403 = client.app_info().await.unwrap_err();
+    assert_eq!(err_403.class(), &ErrorClass::Auth);
+    assert!(
+        err_403.message().contains("API key was rejected") && err_403.message().contains("403"),
+        "unexpected error: {}",
+        err_403.message()
+    );
+
+    let err_401 = client
+        .add_by_url("magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567", &AddOptions::default())
+        .await
+        .unwrap_err();
+    assert_eq!(err_401.class(), &ErrorClass::Auth);
+    assert!(
+        err_401.message().contains("API key was rejected") && err_401.message().contains("401"),
+        "unexpected error: {}",
+        err_401.message()
+    );
+}

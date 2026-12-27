@@ -13,6 +13,10 @@ pub struct Torrent {
     #[serde(default)]
     pub hash: String,
     #[serde(default)]
+    pub infohash_v1: String,
+    #[serde(default)]
+    pub infohash_v2: String,
+    #[serde(default)]
     pub name: String,
     #[serde(default)]
     pub size: i64,
@@ -49,6 +53,10 @@ pub struct Torrent {
     pub added_on: i64,
     #[serde(default)]
     pub completion_on: i64,
+    #[serde(default)]
+    pub ratio: f64,
+    #[serde(default)]
+    pub seeding_time: i64,
 }
 
 impl Torrent {
@@ -65,6 +73,8 @@ impl Torrent {
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
 pub struct TorrentPatch {
     pub hash: Option<String>,
+    pub infohash_v1: Option<String>,
+    pub infohash_v2: Option<String>,
     pub name: Option<String>,
     pub size: Option<i64>,
     pub progress: Option<f64>,
@@ -82,6 +92,8 @@ pub struct TorrentPatch {
     pub num_leechs: Option<i64>,
     pub added_on: Option<i64>,
     pub completion_on: Option<i64>,
+    pub ratio: Option<f64>,
+    pub seeding_time: Option<i64>,
 }
 
 impl TorrentPatch {
@@ -92,6 +104,8 @@ impl TorrentPatch {
         }
         set!(
             hash,
+            infohash_v1,
+            infohash_v2,
             name,
             size,
             progress,
@@ -108,7 +122,9 @@ impl TorrentPatch {
             num_seeds,
             num_leechs,
             added_on,
-            completion_on
+            completion_on,
+            ratio,
+            seeding_time
         );
     }
 }
@@ -117,6 +133,8 @@ impl From<Torrent> for TorrentPatch {
     fn from(t: Torrent) -> Self {
         Self {
             hash: Some(t.hash),
+            infohash_v1: Some(t.infohash_v1),
+            infohash_v2: Some(t.infohash_v2),
             name: Some(t.name),
             size: Some(t.size),
             progress: Some(t.progress),
@@ -134,6 +152,8 @@ impl From<Torrent> for TorrentPatch {
             num_leechs: Some(t.num_leechs),
             added_on: Some(t.added_on),
             completion_on: Some(t.completion_on),
+            ratio: Some(t.ratio),
+            seeding_time: Some(t.seeding_time),
         }
     }
 }

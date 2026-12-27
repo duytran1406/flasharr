@@ -1,6 +1,7 @@
 //! The `qbittorrent` plugin: one instance per qBittorrent Web API server.
 
 pub mod auth;
+pub mod cleaner;
 pub mod client;
 pub mod descriptor;
 pub mod download_client;

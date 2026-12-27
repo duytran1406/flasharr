@@ -113,14 +113,27 @@ impl QBitClient {
         )
     }
 
-    /// Builds the client with API-key (Bearer token) auth. The key is
-    /// validated as a header value at construction time; no login call is
-    /// ever made. Supported by qBittorrent v5+.
+    /// Builds the client with API-key (Bearer token) auth. The key is trimmed,
+    /// any accidental `Bearer ` prefix is stripped, and it is validated as a
+    /// header value at construction time; no login call is ever made.
+    /// Supported by qBittorrent v5+.
     pub fn with_api_key(base: &str, api_key: Secret) -> Result<Self, CoreError> {
-        let header = HeaderValue::from_str(&format!("Bearer {}", api_key.expose().trim()))
-            .map_err(|_| {
-                CoreError::invalid("qBittorrent: the API key is not a valid header value")
-            })?;
+        let raw = api_key.expose().trim();
+        let token = if raw.eq_ignore_ascii_case("bearer") {
+            ""
+        } else {
+            raw.get(..7)
+                .filter(|prefix| prefix.eq_ignore_ascii_case("bearer "))
+                .map_or(raw, |prefix| raw[prefix.len()..].trim())
+        };
+        if token.is_empty() {
+            return Err(CoreError::invalid(
+                "qBittorrent: the API key cannot be empty",
+            ));
+        }
+        let header = HeaderValue::from_str(&format!("Bearer {token}")).map_err(|_| {
+            CoreError::invalid("qBittorrent: the API key is not a valid header value")
+        })?;
         Self::build(base, AuthMode::ApiKey { header })
     }
 
@@ -215,6 +228,13 @@ impl QBitClient {
     pub async fn torrents(&self) -> Result<Vec<Torrent>, CoreError> {
         let resp = self.get_authed("/api/v2/torrents/info").await?;
         ok_json(resp, "torrents/info").await
+    }
+
+    /// `GET /api/v2/torrents/info?tag=<tag>`.
+    pub async fn torrents_by_tag(&self, tag: &str) -> Result<Vec<Torrent>, CoreError> {
+        let path = format!("/api/v2/torrents/info?tag={}", urlencoded(tag));
+        let resp = self.get_authed(&path).await?;
+        ok_json(resp, "torrents/info?tag").await
     }
 
     /// Adds a torrent by magnet or URL (Q8, Q10, B-TOR-13).
@@ -621,7 +641,7 @@ impl QBitClient {
 
     async fn get_text(&self, path: &str) -> Result<String, CoreError> {
         let resp = self.get_authed(path).await?;
-        require_success(resp.status(), path)?;
+        self.check_status(resp.status(), path)?;
         resp.text()
             .await
             .map_err(|_| CoreError::unavailable("qBittorrent: response body could not be read"))
@@ -650,7 +670,7 @@ impl QBitClient {
                 if status == StatusCode::CONFLICT {
                     return Ok(status);
                 }
-                require_success(status, path)?;
+                self.check_status(status, path)?;
                 Ok(status)
             }
             AuthMode::Password { .. } => {
@@ -690,7 +710,7 @@ impl QBitClient {
                 if status == StatusCode::CONFLICT {
                     return Ok(status);
                 }
-                require_success(status, path)?;
+                self.check_status(status, path)?;
                 Ok(status)
             }
         }
@@ -783,6 +803,10 @@ impl QBitClient {
         })
     }
 
+    fn check_status(&self, status: StatusCode, what: &str) -> Result<(), CoreError> {
+        require_success_for_auth(status, what, self.uses_api_key())
+    }
+
     fn url(&self, path: &str) -> Result<Url, CoreError> {
         self.inner
             .base
@@ -809,13 +833,28 @@ fn is_auth_status(status: StatusCode) -> bool {
 /// Returns `Unavailable` when qBittorrent answered a non-success status.
 /// Never returns a silent empty result (B-TOR-14 for `torrents/info`).
 fn require_success(status: StatusCode, what: &str) -> Result<(), CoreError> {
+    require_success_for_auth(status, what, false)
+}
+
+fn require_success_for_auth(
+    status: StatusCode,
+    what: &str,
+    uses_api_key: bool,
+) -> Result<(), CoreError> {
     if status.is_success() {
         Ok(())
     } else if is_auth_status(status) {
-        Err(CoreError::auth(format!(
-            "qBittorrent: {what} returned {}",
-            status.as_u16()
-        )))
+        if uses_api_key {
+            Err(CoreError::auth(format!(
+                "qBittorrent: API key was rejected on {what} (HTTP {}); verify or rotate it in Web UI settings",
+                status.as_u16()
+            )))
+        } else {
+            Err(CoreError::auth(format!(
+                "qBittorrent: {what} returned {}",
+                status.as_u16()
+            )))
+        }
     } else {
         Err(CoreError::unavailable(format!(
             "qBittorrent: {what} answered HTTP {}",

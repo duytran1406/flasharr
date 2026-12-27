@@ -14,6 +14,13 @@ const VIDEO_EXTS: &[&str] = &[
     ".mkv", ".mp4", ".avi", ".mov", ".m4v", ".ts", ".m2ts", ".wmv", ".webm",
 ];
 
+/// Executable, shortcut, script, and spoofed archive extensions commonly used
+/// by malware torrents masquerading as media releases.
+pub const DANGEROUS_EXTS: &[&str] = &[
+    ".lnk", ".exe", ".scr", ".bat", ".cmd", ".ps1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh",
+    ".hta", ".msi", ".dll", ".com", ".pif", ".arj", ".cpl", ".reg", ".jar",
+];
+
 const EXTRA_TOKENS: &[&str] = &[
     "sample",
     "trailer",
@@ -29,6 +36,26 @@ const EXTRA_TOKENS: &[&str] = &[
 pub fn is_video_file(path: &str) -> bool {
     let lower = path.trim().to_ascii_lowercase();
     VIDEO_EXTS.iter().any(|ext| lower.ends_with(ext))
+}
+
+/// True when `path` ends with a known dangerous executable/script extension.
+pub fn is_dangerous_file(path: &str) -> bool {
+    let lower = path.trim().to_ascii_lowercase();
+    DANGEROUS_EXTS.iter().any(|ext| lower.ends_with(ext))
+}
+
+/// Returns all paths in a torrent file list that match [`DANGEROUS_EXTS`].
+pub fn find_dangerous_files(paths: &[String]) -> Vec<String> {
+    paths
+        .iter()
+        .filter(|path| is_dangerous_file(path))
+        .cloned()
+        .collect()
+}
+
+/// True when the torrent file list contains at least one supported video file.
+pub fn has_playable_video(paths: &[String]) -> bool {
+    paths.iter().any(|path| is_video_file(path))
 }
 
 /// True when `path` looks like a sample, trailer, extra, OP/ED, or bonus clip.
@@ -695,5 +722,23 @@ mod tests {
         assert_eq!(episode_in_season_context("Show.2026.1080p.mkv", 1), None);
         assert_eq!(episode_in_season_context("Season 1/E03.mkv", 1), Some(3));
         assert_eq!(episode_in_season_context("Season 2/E03.mkv", 1), None);
+    }
+
+    #[test]
+    fn detects_dangerous_extensions_and_missing_video() {
+        assert!(is_dangerous_file("Movie.2026.1080p.mkv.lnk"));
+        assert!(is_dangerous_file("setup.EXE"));
+        assert!(is_dangerous_file("codec/patch.ps1"));
+        assert!(is_dangerous_file("archive.arj"));
+        assert!(!is_dangerous_file("Movie.2026.1080p.mkv"));
+        assert!(!is_dangerous_file("subs/english.srt"));
+
+        let fake = paths(&["Movie.2026.mkv.lnk", "README.txt"]);
+        assert_eq!(find_dangerous_files(&fake), vec!["Movie.2026.mkv.lnk"]);
+        assert!(!has_playable_video(&fake));
+
+        let valid = paths(&["Movie.2026.1080p.mkv", "Movie.2026.vi.srt"]);
+        assert!(find_dangerous_files(&valid).is_empty());
+        assert!(has_playable_video(&valid));
     }
 }

@@ -189,6 +189,10 @@ impl Supervisor {
                 (None, Executor::Engine { .. }) if delete_files && may_have_staging => {
                     Some(super::labels::job_folder(&acquisition.id))
                 }
+                (None, Executor::External { .. }) => acquisition
+                    .locator
+                    .info_hash()
+                    .map(|hash| hash.as_str().to_owned()),
                 _ => None,
             };
             if let Some(remote_id) = remote_id {

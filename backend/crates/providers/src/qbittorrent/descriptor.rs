@@ -52,11 +52,10 @@ impl PluginFactory for QBitFactory {
             Duration::from_secs(settings.poll_interval_secs),
             Duration::from_secs(settings.poll_interval_secs.saturating_mul(3)),
         );
-        let sync = Arc::new(QBitSync::new(
-            Arc::clone(&http),
-            Arc::clone(&mirror),
-            intervals,
-        ));
+        let sync = Arc::new(
+            QBitSync::new(Arc::clone(&http), Arc::clone(&mirror), intervals)
+                .with_cleanup_policy(settings.cleanup_policy),
+        );
         let download_client = Arc::new(QBitDownloadClient::new(
             client_id,
             Arc::clone(&http),
@@ -141,5 +140,37 @@ mod tests {
         assert!(descriptor.field("remote_path_prefix").is_some());
         assert!(descriptor.field("local_path_prefix").is_some());
         assert!(descriptor.field("poll_interval_secs").is_some());
+    }
+
+    #[test]
+    fn api_key_field_is_declared_as_optional_secret() {
+        let descriptor = descriptor();
+        let api_key = descriptor.field("api_key").unwrap();
+        assert!(api_key.secret);
+        assert!(!api_key.required);
+    }
+
+    #[test]
+    fn api_key_takes_precedence_over_password_in_factory() {
+        let mut cfg = config("http://127.0.0.1:8080", "pw");
+        let pw_inst = QBitFactory.build(&cfg).unwrap();
+        let pw_client = pw_inst
+            .extensions
+            .get("qbit_client")
+            .unwrap()
+            .downcast_ref::<Arc<QBitClient>>()
+            .unwrap();
+        assert!(!pw_client.uses_api_key());
+
+        cfg.secrets
+            .insert("api_key".into(), Secret::new("qbt_test_key"));
+        let key_inst = QBitFactory.build(&cfg).unwrap();
+        let key_client = key_inst
+            .extensions
+            .get("qbit_client")
+            .unwrap()
+            .downcast_ref::<Arc<QBitClient>>()
+            .unwrap();
+        assert!(key_client.uses_api_key());
     }
 }

@@ -177,6 +177,46 @@ async fn removing_a_failed_download_without_remote_id_still_cleans_engine_stagin
 }
 
 #[tokio::test]
+async fn removing_an_external_download_without_remote_id_falls_back_to_info_hash() {
+    use crate::domain::{
+        info_hash::InfoHash,
+        locator::{Locator, SensitiveUrl, TorrentSource},
+        plan::{Executor, Plan},
+    };
+
+    let hash = "52dac0bbaf24e54c167a07fde4b894e7e7bd5406";
+    let harness = Harness::new();
+    let mut resolving = harness.insert("ext-no-rid", S::Resolving, None).await;
+    resolving.locator = Locator::Torrent {
+        info_hash: Some(InfoHash::parse(hash).unwrap()),
+        source: TorrentSource::Magnet {
+            uri: SensitiveUrl::new(format!("magnet:?xt=urn:btih:{hash}")),
+        },
+    };
+    resolving.plan = Plan::new(vec![Executor::External {
+        client: ClientId::new(ENGINE).unwrap(),
+    }])
+    .unwrap();
+    harness
+        .repo
+        .save_if_state(&resolving, S::Resolving)
+        .await
+        .unwrap();
+
+    harness.service.remove(&resolving.id).await.unwrap();
+    assert_eq!(
+        harness.client.control_calls.last().unwrap(),
+        (
+            crate::ports::ClientRef {
+                client: ClientId::new(ENGINE).unwrap(),
+                remote_id: hash.to_owned(),
+            },
+            ClientCommand::Remove { delete_files: true }
+        )
+    );
+}
+
+#[tokio::test]
 async fn removing_a_failed_download_removes_its_partial_files() {
     let harness = Harness::new();
     let failed = harness.insert("bad", S::Failed, Some("bad")).await;

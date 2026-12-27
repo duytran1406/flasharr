@@ -47,6 +47,8 @@ fn normalize_prefix(raw: &str) -> Option<String> {
     }
 }
 
+use super::cleaner::{QBitCleanupPolicy, DEFAULT_STALL_MIN_SPEED_BPS};
+
 /// The resolved settings for one instance.
 #[derive(Debug, Clone)]
 pub struct QBitSettings {
@@ -62,6 +64,8 @@ pub struct QBitSettings {
     pub path_map: Option<PathMap>,
     /// Seconds between sync polls when active.
     pub poll_interval_secs: u64,
+    /// Built-in queue hygiene policy (`flasharr:`-tagged torrents only).
+    pub cleanup_policy: QBitCleanupPolicy,
 }
 
 impl QBitSettings {
@@ -112,6 +116,31 @@ impl QBitSettings {
             .map(|n| n as u64)
             .unwrap_or(3)
             .max(2);
+        let malware_guard_enabled = config.flag("malware_guard").unwrap_or(true);
+        let stall_timeout_mins = config
+            .number("stall_timeout_mins")
+            .map(|n| n.max(0.0) as u64)
+            .unwrap_or(15);
+        let stall_max_strikes = config
+            .number("stall_max_strikes")
+            .map(|n| n.max(0.0) as u32)
+            .unwrap_or(3);
+        let max_seed_ratio = config
+            .number("max_seed_ratio")
+            .filter(|n| n.is_finite() && *n > 0.0);
+        let max_seed_minutes = config
+            .number("max_seed_minutes")
+            .filter(|n| n.is_finite() && *n > 0.0)
+            .map(|n| n as u64);
+        let cleanup_policy = QBitCleanupPolicy {
+            malware_guard_enabled,
+            stall_timeout_mins,
+            stall_max_strikes,
+            stall_min_speed_bps: DEFAULT_STALL_MIN_SPEED_BPS,
+            max_seed_ratio,
+            max_seed_minutes,
+            ..QBitCleanupPolicy::default()
+        };
         Ok(QBitSettings {
             base_url,
             username,
@@ -121,6 +150,7 @@ impl QBitSettings {
             save_path,
             path_map,
             poll_interval_secs,
+            cleanup_policy,
         })
     }
 }
@@ -200,6 +230,46 @@ pub fn field_specs() -> Vec<FieldSpec> {
             secret: false,
             help: Some("Seconds between active sync polls. Minimum 2. Default 3."),
         },
+        FieldSpec {
+            name: "malware_guard",
+            label: "Malware file guard",
+            kind: FieldKind::Bool,
+            required: false,
+            secret: false,
+            help: Some("Auto-delete flasharr: torrents containing executable/script extensions or no playable video. Default enabled."),
+        },
+        FieldSpec {
+            name: "stall_timeout_mins",
+            label: "Stall timeout (min)",
+            kind: FieldKind::Number,
+            required: false,
+            secret: false,
+            help: Some("Minutes a stalled flasharr: download waits before failover removal. Set 0 to disable. Default 15."),
+        },
+        FieldSpec {
+            name: "stall_max_strikes",
+            label: "Stall strikes",
+            kind: FieldKind::Number,
+            required: false,
+            secret: false,
+            help: Some("Consecutive stalled checks required before removal. Set 0 to disable. Default 3."),
+        },
+        FieldSpec {
+            name: "max_seed_ratio",
+            label: "Max seed ratio",
+            kind: FieldKind::Number,
+            required: false,
+            secret: false,
+            help: Some("Optional ratio limit after completion to remove flasharr: torrent entries (keeps imported files)."),
+        },
+        FieldSpec {
+            name: "max_seed_minutes",
+            label: "Max seed time (min)",
+            kind: FieldKind::Number,
+            required: false,
+            secret: false,
+            help: Some("Optional seeding duration (minutes) to remove flasharr: torrent entries (keeps imported files)."),
+        },
     ]
 }
 
@@ -244,6 +314,33 @@ mod tests {
         let s = QBitSettings::from_config(&c).unwrap();
         assert!(s.api_key.is_none());
         assert!(s.password.is_none());
+    }
+
+    #[test]
+    fn api_key_only_config_is_valid() {
+        let mut settings = serde_json::Map::new();
+        settings.insert("url".into(), "http://127.0.0.1:8080".into());
+        let mut secrets = std::collections::HashMap::new();
+        secrets.insert("api_key".into(), Secret::new("  qbt_test_key  "));
+        let c = InstanceConfig {
+            id: "qbit-1".into(),
+            name: "qBit".into(),
+            settings,
+            secrets,
+        };
+        let s = QBitSettings::from_config(&c).unwrap();
+        assert_eq!(s.api_key.as_ref().map(Secret::expose), Some("qbt_test_key"));
+        assert!(s.password.is_none());
+    }
+
+    #[test]
+    fn api_key_and_password_can_coexist_with_api_key_present() {
+        let mut c = config("http://localhost:8080", "pass");
+        c.secrets
+            .insert("api_key".into(), Secret::new("qbt_test_key"));
+        let s = QBitSettings::from_config(&c).unwrap();
+        assert!(s.api_key.is_some());
+        assert!(s.password.is_some());
     }
 
     #[test]
