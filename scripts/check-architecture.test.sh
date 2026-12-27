@@ -46,15 +46,15 @@ echo '<p>page</p>' > "$FIX/frontend/src/routes/+page.svelte"
 expect_pass "clean tree"
 
 # Rule 1: Rust file size.
-lines 2001 > "$FIX/backend/crates/server/src/big.rs"
-expect_fail "rust file over 2000 lines" rust-size
+lines 4001 > "$FIX/backend/crates/server/src/big.rs"
+expect_fail "rust file over 4000 lines" rust-size
 rm "$FIX/backend/crates/server/src/big.rs"
-lines 2001 > "$FIX/backend/crates/server/src/tests.rs"
-lines 2001 > "$FIX/backend/crates/server/src/thing_tests.rs"
+lines 4001 > "$FIX/backend/crates/server/src/tests.rs"
+lines 4001 > "$FIX/backend/crates/server/src/thing_tests.rs"
 expect_pass "test files are exempt from the size limit"
 rm "$FIX/backend/crates/server/src/tests.rs" "$FIX/backend/crates/server/src/thing_tests.rs"
-lines 2000 > "$FIX/backend/crates/server/src/edge.rs"
-expect_pass "exactly 2000 lines is allowed"
+lines 4000 > "$FIX/backend/crates/server/src/edge.rs"
+expect_pass "exactly 4000 lines is allowed"
 rm "$FIX/backend/crates/server/src/edge.rs"
 
 # Rule 2: frontend file size and its allowlist.

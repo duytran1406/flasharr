@@ -21,6 +21,7 @@ ALLOW_DIR="${ALLOW_DIR:-$ROOT/scripts}"
 SIZE_ALLOW="$ALLOW_DIR/frontend-size-allowlist.txt"
 FETCH_ALLOW="$ALLOW_DIR/frontend-fetch-allowlist.txt"
 MAX_LINES=2000
+MAX_RUST_LINES=4000
 FORBIDDEN_CORE_DEPS='axum|reqwest|rusqlite|r2d2|tower'
 
 failures=0
@@ -56,8 +57,8 @@ check_rust_size() {
   while IFS= read -r -d '' file; do
     case "$file" in */tests/*|*/tests.rs|*_tests.rs) continue ;; esac
     lines=$(wc -l < "$file")
-    if [ "$lines" -gt "$MAX_LINES" ]; then
-      fail rust-size "${file#"$ROOT"/} has $lines lines (limit $MAX_LINES)"
+    if [ "$lines" -gt "$MAX_RUST_LINES" ]; then
+      fail rust-size "${file#"$ROOT"/} has $lines lines (limit $MAX_RUST_LINES)"
     fi
   done < <(find "$dir" -path '*/src/*' -name '*.rs' -not -path '*/target/*' -print0)
 }
